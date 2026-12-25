@@ -47,14 +47,15 @@ def mask(code):
     return bytes(out)
 
 
-def lower(version, was=None):
+def lower(version, was=None, clock=None):
     """The program of a version, from what `core_spec.lean --version` prints, and the places of its storage.
 
     `was` holds the hints of the version that it replaces. Without them no layout is fixed and the places are None.
+    With `clock` block times are below 2^clock.
     """
     from . import stock
     from .ir import IRError
-    program, _ = stock.lower(version["host"])
+    program, _ = stock.lower(version["host"], clock=clock)
     gate = version["upgradeable"]
     if gate or version["upgrade"]:
         program.others = ()     # the other version may lack the invariant, so every field has a slot
@@ -64,7 +65,7 @@ def lower(version, was=None):
         if gate:
             raise IRError("a second version that can be upgraded again is not supported yet, so there are at most two versions")
         try:
-            return follow(program, version, was)
+            return follow(program, version, was, clock)
         except IRError as exc:
             # What belongs to no single line belongs to the upgrade as a whole.
             raise IRError(str(exc) if str(exc).startswith("line ") else f"line {version['upgrade']['line']}: {exc}") from exc
@@ -157,7 +158,7 @@ def empty(families, blank, places, was):
         tag += 1
 
 
-def follow(program, version, was):
+def follow(program, version, was, clock=None):
     """The program of a second version whose method `gate` changes the storage of the first one."""
     from . import ir, layout, stock, texts
     from .ir import IRError
@@ -169,7 +170,7 @@ def follow(program, version, was):
         for t in spec["tables"]:
             if texts.is_text(t["value"]):
                 raise IRError(f"upgrades do not support strings in the storage yet, such as {t['name']}")
-    mover, _ = stock.lower(move["spec"])
+    mover, _ = stock.lower(move["spec"], clock=clock)
     fresh = set(move["new"])
     olds = {n: f for n, f in mover.families.items() if not fresh & {x for x, _ in f.fields}}
     before = places_of(olds, was)

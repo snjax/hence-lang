@@ -7,6 +7,9 @@ them from the theorem. Here two packages get different limits of the time, and o
 report has to state the lowest limit of the time and the largest block, and Lean has to confirm that no
 history reaches a later block time.
 
+The compiler uses the limit too: a product with the time needs no second word then. After the limit such code does
+not do what its specification says, so it must not verify without the option.
+
 The list of reasons to revert has the same limit. A result of `now + 3 * day` can be too large without it, and the
 report has to say so. With it this reason is gone.
 """
@@ -18,7 +21,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "untrusted"), str(ROOT / "scripts")]
 import core
-from core_suite import DRIVER, FAST, accept, need, reject
+from core_suite import BEHAVIOR, DRIVER, FAST, accept, need, read_hex, reject
 
 SMALL = ROOT / "tests/core/small"
 LESS = core.BLOCK - 1000
@@ -72,6 +75,13 @@ def main():
                  for row in m["reverts"]} for k, options in enumerate(((), clock))]
         need("result-width" in wide[0], "without a limit of the time the report does not say that the result can be too large")
         need("result-width" not in wide[1], "with a limit of the time the report still says that the result can be too large")
+        sizes = []
+        for k, options in enumerate(((), clock)):
+            accept(DRIVER, "build", SMALL / "Ramp.hence", tmp / f"Ramp{k}", *options)
+            sizes.append(len(read_hex(tmp / f"Ramp{k}/runtime.hex")))
+        need(2*sizes[1] < sizes[0], f"the code of Ramp has {sizes[1]} bytes with a limit of the time and {sizes[0]} without it")
+        reject(DRIVER, "code for a limited time, for every time", "verify", SMALL / "Ramp.hence", tmp / "Ramp1", *FAST,
+               reasons=BEHAVIOR, methods=["move()"])
         # The same packages without the limit.
         reject(DRIVER, "the first version for every time", "verify", old, tmp / "Term", *FAST, reasons={"condition"}, methods=["extend()"])
         reject(DRIVER, "the second version for every time", "verify", new, tmp / "TermV2", *FAST, "--callee", old, tmp / "Term",
@@ -85,7 +95,7 @@ def main():
                 found = core.check(parts[0], parts[1:], core.BLOCK, False)
             need((found["clock"], found["blockGasLimit"]) == (OTHER, core.BLOCK),
                  f"the report of {name} states clock {found['clock']} and block {found['blockGasLimit']}, but {other} has {OTHER} and {core.BLOCK}")
-    print("clock: two versions verify with it and not without it, two reports state the lowest limit, no history goes beyond it, "
+    print("clock: two versions and shorter code verify with it and not without it, two reports state the lowest limit, no history goes beyond it, "
           "and a sum with the block time can only be too large without it")
 
 

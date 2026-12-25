@@ -247,13 +247,14 @@ class Result:
 
 
 class Stock:
-    def __init__(self, spec, plan=None, probe=False, gone=None):
+    def __init__(self, spec, plan=None, probe=False, gone=None, clock=None):
         if spec.get("format") != "hence-core-spec/1":
             raise IRError("expected hence-core-spec/1")
         self.spec = spec
         self.tables = {t["name"]: t for t in spec["tables"]}
         self.homes = self.families(spec["tables"])
         self.gone = gone or {}      # fields without a slot, see computed.py
+        self.widest = {"sender": (1 << 160)-1, "self": (1 << 160)-1, "time": MAX if clock is None else (1 << clock)-1}
         self.errors = {e["name"]: e for e in spec["errors"]}
         self.events = {e["name"]: e for e in spec["events"]}
         self.count, self.versions = 0, 0
@@ -418,7 +419,7 @@ class Stock:
         if op == "ctx":
             if e[1] == "value" and not self.payable:
                 return ZERO, []
-            return term("ctx", e[1], {"sender": (1 << 160)-1, "self": (1 << 160)-1}.get(e[1], MAX)), []
+            return term("ctx", e[1], self.widest.get(e[1], MAX)), []
         if op == "read":
             keys, obls = [], []
             for k in e[2]:
@@ -1362,16 +1363,18 @@ class Stock:
         return "uint256" if top is None else f"uint{max(8, (top.bit_length()+7)//8*8)}"
 
 
-def lower(spec, gone=None):
-    """The program and the facts its certificate must prove. `gone` are the fields to compute, see computed.py."""
+def lower(spec, gone=None, clock=None):
+    """The program and the facts its certificate must prove. `gone` are the fields to compute, see computed.py.
+
+    With `clock` the certificate assumes block times below 2^clock, so the code may do so too."""
     source, spec, gone = spec, texts.rewrite(spec), gone or {}
-    s = Stock(spec, gone=gone)
+    s = Stock(spec, gone=gone, clock=clock)
     program = s.program()
     if s.uses or any(site.count > 1 for site in s.sites.values()):
-        s = Stock(spec, s, gone=gone)
+        s = Stock(spec, s, gone=gone, clock=clock)
         program = s.program()
     if s.large and not any(excess.creates(m["body"]) for m in [spec["constructor"], *spec["methods"], spec["receive"]] if m):
-        probe = Stock(spec, probe=True, gone=gone)
+        probe = Stock(spec, probe=True, gone=gone, clock=clock)
         found = excess.Search(spec, probe.program()).find()
         if found:
             table, line = probe.large[found[0]]
@@ -1382,7 +1385,7 @@ def lower(spec, gone=None):
                               f"{', then '.join(calls) or 'the constructor'}. Write a `require` for it where {table} changes")
             raise IRError(f"line {line}: {table} can need more than one word, for example after {', then '.join(found[1])}")
     kept.check(s, program)
-    program.others = tuple(partial(lower, source, gone | {t: sums}) for t, *sums in computed.candidates(spec, gone))
+    program.others = tuple(partial(lower, source, gone | {t: sums}, clock) for t, *sums in computed.candidates(spec, gone))
     program.notes = s.notes
     return program, s.notes
 

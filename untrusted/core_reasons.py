@@ -81,7 +81,7 @@ def unproved(source, clock=None):
     from backend.core import codegen, stock
     core.tactics("compiled")
     path = (ROOT / source).resolve()
-    program, _ = stock.lower(json.loads(core.specification(path)))
+    program, _ = stock.lower(json.loads(core.specification(path)), clock=clock)
     out = codegen.compile(program, codegen.Options(packing=False))
     text = core.certificate(core.Part("", joined(path), out.creation, out.runtime, out.hints), [], core.BLOCK, False, clock, alone=True)
     head, start, _ = text.partition("core_member member :")

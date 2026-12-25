@@ -49,7 +49,7 @@ The report lists the most gas that each method needs, the reasons to revert that
 | `--library ADDRESS` | Moves shared mathematics to a second contract at this address. The folder `library` in the package holds its code |
 | `--example JSON` | A creation that succeeds, if the search finds none, such as `{"arguments": [1, 2], "value": 0, "sender": 5, "time": 1800000000}`. See [State](reference/state.md#a-contract-that-can-exist) |
 | `--callee SOURCE PACKAGE` | The package of another contract. You need it once for each contract that the source calls as `certified` or replaces, and for those that these need in turn. For a contract that the source creates it is optional, because `build` makes that package itself |
-| `--clock N` | Assumes block times below 2^N seconds, with N from 32 to 256. The report says so. It helps where a method computes with the time |
+| `--clock N` | Assumes block times below 2^N seconds, with N from 32 to 256. The report says so. It helps where a method computes with the time, and makes such code shorter |
 | `--block-gas-limit N` | The gas limit of one transaction, from 21,000 to 2^32. The default is 16,777,216. Every method has to fit, together with 40 gas for each byte of its longest arguments |
 | `--first` | Ends at the first open condition |
 | `--jobs N` | Proves up to N paths of a method at the same time, from 1 to 64. The default is 6, and up to 14 on a machine with 16 or more threads and 12 GB of free memory. It changes the time and not the result |
@@ -61,7 +61,7 @@ The report lists the most gas that each method needs, the reasons to revert that
 
 `hence verify SOURCE PACKAGE` proves everything again and trusts nothing in the package. Supply the source that you reviewed yourself, since the command reads the expected behavior from that file alone. The copy in the package could describe another contract. Even a changed space makes `verify` refuse the package.
 
-It takes the options of `build`, except `--runs`, `--library` and `--example`, which the package keeps. `--callee`, `--clock` and `--block-gas-limit` are a part of what is proved. Give the same callees as for `build`, and choose the limits that you rely on.
+It takes the options of `build`, except `--runs`, `--library` and `--example`, which the package keeps. `--callee`, `--clock` and `--block-gas-limit` are a part of what is proved. Give the same callees as for `build`. The code can rely on `--clock`, so give a package that was built with it the same number or a lower one. Choose the limits that you rely on.
 
 A script that has to be sure asks for both, exit code 0 and `"status": "verified"` in the output of `--json`:
 
