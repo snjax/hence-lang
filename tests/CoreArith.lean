@@ -2570,14 +2570,6 @@ example (x y d e : Nat) : (e + (x*(y+1)/10%100*7 + x*(y+1)/1000*700))/d + e = e 
 #guard_msgs (error, substring := true) in
 example (x y d e : Nat) (_ : ¬d = 0) : (e + (x*(y+1)/10%100*7 + x*(y+1)/1000*70))/d + e = e + (e + x*(y+1)/10*7)/d := by core_arith
 
-/-! ### A quotient that fits a word has no second one, also if a fact says that it has -/
-
-example (n s a r v w : Nat) (_ : v = n*(s+1)/(a+1-r)) (_ : v < modulus) (_ : w = n*(s+1)/modulus/(a+1-r)) (_ : ¬w = 0) : False := by core_arith
-example (n s a u r v w : Nat) (_ : v = n*s/(a+u*1000+1-r)) (_ : v < modulus) (_ : ¬n*s/((a+u*1000+1-r)*modulus) = 0) : False := by core_arith
-/-- error: core_arith: the condition is false for -/
-#guard_msgs (error, substring := true) in
-example (n s a r v w : Nat) (_ : v = n*(s+1)/(a+1-r)) (_ : v < modulus^2) (_ : w = n*(s+1)/modulus/(a+1-r)) (_ : ¬w = 0) : False := by core_arith
-
 /-! ### A cap bounds the value that it lets through -/
 
 example (x u a : Nat) (_ : u ≤ 1000) (_ : a < modulus) : (a + u*(if 10^30 < x then 10^30 else x))/modulus ≤ 1 := by core_arith
@@ -2678,5 +2670,23 @@ example (_ : o ≤ 10001) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) :
 #guard_msgs (error, substring := true) in
 example (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G < A) : (A+1)*(T-u+1) ≤ (A - (G-G/100+1) + 1)*(T+1) := by core_arith
 end
+
+/-! ### The bound of a share next to something else -/
+
+example (A S n f : Nat) (_ : ¬S = 0) (_ : n ≤ S) (_ : S ≤ A) : S - n ≤ A - n*A/S + f := by core_arith
+example (A S n f : Nat) (_ : ¬S = 0) (_ : n ≤ S) (_ : S ≤ A) (_ : f ≤ n*A/S) : S - n ≤ A - (n*A/S - f) := by core_arith
+example (A S n : Nat) (_ : 0 < n) (_ : ¬S = 0) (_ : n ≤ S) (_ : S ≤ A) : S - n ≤ A - ((n*A-1)/S+1) := by core_arith
+example (A S n f : Nat) (_ : ¬S = 0) (_ : n ≤ S) (_ : A ≤ S) : A - n*A/S ≤ S - n + f := by core_arith
+example (p o n : Nat) (_ : ¬o = 0) (_ : p ≤ 2*o) : p + n*p/o ≤ 2*(o+n) := by core_arith
+example (p o n : Nat) (_ : ¬o = 0) (_ : p ≤ 2*o) (_ : ¬n*p = 0) : p + ((n*p-1)/o+1) ≤ 2*(o+n) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (A S n : Nat) (_ : ¬S = 0) (_ : n ≤ S) : n*A/S + S ≤ A + n := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (A S n : Nat) (_ : ¬S = 0) (_ : n ≤ S) (_ : S ≤ A) : (n*A-1)/S + 1 + S ≤ A + n := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (p o n : Nat) (_ : ¬o = 0) (_ : p ≤ 2*o) : p + n*p/o ≤ 2*o + n := by core_arith
 
 end Hence.Core.Tactic.Tests

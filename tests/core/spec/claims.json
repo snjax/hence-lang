@@ -539,6 +539,16 @@
  "tests/core/small/DebtOverTime.hence": [
   "5 proved"
  ],
+ "tests/core/small/DebtParts.hence": [
+  "6 proved",
+  "7 proved",
+  "8 open"
+ ],
+ "tests/core/small/DebtPartsUp.hence": [
+  "6 proved",
+  "7 proved",
+  "8 refuted"
+ ],
  "tests/core/small/Desk.hence": [
   "14 proved",
   "0 proved"
@@ -765,6 +775,14 @@
  "tests/core/small/LeastField.hence": [
   "7 proved",
   "8 refuted"
+ ],
+ "tests/core/small/LeaveFeeStays.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/LeaveFeeTaken.hence": [
+  "6 proved",
+  "7 refuted"
  ],
  "tests/core/small/LevelOfThree.hence": [
   "5 proved"

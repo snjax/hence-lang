@@ -108,8 +108,11 @@ private partial def without? (c : Nat) (e : Expr) : Option Expr :=
     | _, _, some (a,b) => return mkNatSub (← without? c a) (← without? c b)
     | _, _, _ => none
 
-/-- The unknown number `K` and the power `c` of `N` with `D = K*c`, and the proof. -/
-private def withoutPower? (N : Nat) (D : Expr) : M (Option (Expr × Nat × Expr)) := do
+/-- `T/(K*c) < m` from a bound for the whole quotient `T/K` by the unknown number `K`, where `c` is a power
+of `m`: the upper part of a quotient that fits its words is a word. -/
+def quotientPartUnder? (below : Expr → Expr → M (Option Expr)) (x m : Expr) : M (Option Expr) := do
+  let some (T,D) := bin? x ``HDiv.hDiv | return none
+  let some N := lit? m | return none
   if (lit? D).isSome || N < 2 then return none
   let mut (K,c) := (D,1)
   repeat
@@ -117,24 +120,6 @@ private def withoutPower? (N : Nat) (D : Expr) : M (Option (Expr × Nat × Expr)
     K := K'; c := c*N
   if c = 1 then return none
   let some h ← productIs D K (mkNatLit c) | return none
-  return some (K,c,h)
-
-theorem quotient_vanishes {T K D c : Nat} (h : D = K*c) (lt : T/K < c) : T/D = 0 := by
-  rw [h,← Nat.div_div_eq_div_mul]; exact Nat.div_eq_of_lt lt
-
-/-- `T/(K*c) = 0` for a power `c` of `2^256`, if the whole quotient `T/K` by the unknown number `K` is below `c`: a
-quotient that fits its words has nothing above them. -/
-def quotientVanishes? (below : Expr → Expr → M (Option Expr)) (T D : Expr) : M (Option Expr) := do
-  let some (K,c,h) ← withoutPower? EVM.modulus D | return none
-  let some lt ← below (mkNatDiv T K) (mkNatLit c) | return none
-  return some (mkAppN (mkConst ``quotient_vanishes) #[T,K,D,mkNatLit c,h,lt])
-
-/-- `T/(K*c) < m` from a bound for the whole quotient `T/K` by the unknown number `K`, where `c` is a power
-of `m`: the upper part of a quotient that fits its words is a word. -/
-def quotientPartUnder? (below : Expr → Expr → M (Option Expr)) (x m : Expr) : M (Option Expr) := do
-  let some (T,D) := bin? x ``HDiv.hDiv | return none
-  let some N := lit? m | return none
-  let some (K,c,h) ← withoutPower? N D | return none
   let whole := mkNatLit (c*N)
   let some lt ← below (mkNatDiv T K) whole | return none
   let yes := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
