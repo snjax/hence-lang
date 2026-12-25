@@ -28,7 +28,7 @@ jobs:
           node-version: '22'
       - name: Package and smoke-test the CLI
         run: |
-          npm run bundle
+          python -B npm/repack.py --bundle
           npm install --global --prefix "$RUNNER_TEMP/hence" --offline --ignore-scripts ./dist/hence-lang-cli-*.tgz
           "$RUNNER_TEMP/hence/bin/hence" --help
       - id: pages

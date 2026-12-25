@@ -1,5 +1,6 @@
 """Check both exit paths of the local CI runner without compiling a contract."""
 import ast
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -12,8 +13,9 @@ import unittest
 
 import beta_ci
 
-sys.path.insert(0, str(beta_ci.ROOT / "scripts"))
+sys.path[:0] = [str(beta_ci.ROOT / "scripts"), str(beta_ci.ROOT / "npm")]
 import core_corpus
+import repack
 
 
 class Evidence(unittest.TestCase):
@@ -362,6 +364,18 @@ class Evidence(unittest.TestCase):
             report = json.loads((Path(tmp) / "archive.json").read_text())
             self.assertEqual(report["status"], "failed")
             self.assertEqual(report["archive"]["sha256"], hashlib.sha256(b"original").hexdigest())
+
+    def test_same_bytes_from_every_compressor(self):
+        for size in (0, 1, repack.BLOCK, repack.BLOCK + 1, 200_000):
+            data = (b"hence" * size)[:size]
+            with TemporaryDirectory() as tmp:
+                digests = set()
+                for level in (1, 9):
+                    path = Path(tmp) / f"{level}.tgz"
+                    path.write_bytes(gzip.compress(data, level, mtime=level))
+                    digests.add(repack.repack(path))
+                    self.assertEqual(gzip.decompress(path.read_bytes()), data)
+                self.assertEqual(len(digests), 1)
 
 
 if __name__ == "__main__":
