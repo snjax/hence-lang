@@ -108,7 +108,7 @@ def literals(e):
 def transact(world, contract, method, call):
     """One transaction. If the specification gives it no result, it changes nothing."""
     old = dict(contract.state), dict(world.ether)
-    world.time, world.answers = call["now"], []
+    world.time, world.answers = call.get("now", 0), []
     world.ether[call["caller"]] = world.ether.get(call["caller"], 0) + call["paid"]
     try:
         world.pay(call["caller"], ME, call["paid"])
@@ -220,6 +220,9 @@ def main():
         except Exception as exc:
             print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
             found = {}
+        # The time says something only where the contract reads it.
+        if '["ctx", "time"]' not in json.dumps([spec, claims]):
+            found = {at: [{k: v for k, v in call.items() if k != "now"} for call in calls] for at, calls in found.items()}
         print(json.dumps([[*at, calls] for at, calls in found.items()]), flush=True)
 
 

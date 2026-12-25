@@ -442,7 +442,7 @@ property Both of Deals {
                                         "Rises": ("open", [("close(uint256)", True, True)]), "Both": ("proved", [])}:
         yield f"examples with and without a history\n    got: {run.stderr or found}"
     said = command(sys.executable, ROOT / "scripts/core_property.py", path).stdout.split("Few of Deals")[0]
-    if "is not proved in open(uint256)" not in said or "One call would break it from this state" not in said or "fails in" in said:
+    if "Deal.amount[count] 1" not in said or "is not proved in open(uint256)" not in said or "One call would break it from this state" not in said or "fails in" in said:
         yield f"an example without a history as text\n    got: {said}"
 
 

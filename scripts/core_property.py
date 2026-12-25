@@ -199,9 +199,15 @@ def numbers(xs):
     return ", ".join(map(str, xs))
 
 
+def plain(text):
+    """A field in the key of an entry has its name of the source, not that of the prover."""
+    return re.sub(r'\b(s|after) "([^"]+)" \[\]', lambda m: m[2] + " after the call" * (m[1] == "after"), text)
+
+
 def called(call):
-    paid = f" with {call['paid']} wei" if call["paid"] else ""
-    return f"{call['entry'].split('(')[0]}({numbers(call['args'])}){paid} by {call['caller']}"
+    """A call of a history, with everything that is needed to repeat it."""
+    return (f"{call['entry'].split('(')[0]}({numbers(call['args'])}) by caller {call['caller']}" + f" with {call['paid']} wei" * bool(call["paid"]) +
+            (f" at time {call['now']}" if "now" in call else "") + f", where other contracts answer {numbers(call['answers'])}" * bool(call["answers"]))
 
 
 def show(report):
@@ -228,10 +234,10 @@ def show(report):
                 said.add(text)
                 if example:
                     yield "      " + ", ".join(f"{k} = {v}" for k, v in example["call"])
-                    yield "      " + ", ".join(f"{k} {a}" if b in (a, None) else f"{k} {'?' if a is None else a} → {b}"
+                    yield "      " + ", ".join(f"{plain(k)} {a}" if b in (a, None) else f"{plain(k)} {'?' if a is None else a} → {b}"
                                                for k, a, b in example["state"])
                 if o["history"]:
-                    yield "      these calls break it: " + "; ".join(map(called, o["history"]))
+                    yield "      these calls break it: " + "; then ".join(map(called, o["history"]))
     for a in report["assumptions"]:
         yield f"  assumes {a['name']}: {a['condition']}"
         if "witness" in a:

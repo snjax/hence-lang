@@ -470,7 +470,7 @@ Reversed of ShareLedger: open
     fails in mint(uint256,uint256), ShareLedger.hence, line 24
       caller = 0, n = 1, limit = 1, due = 1
       issued 2 → 3, assets 1 → 2, Member.units[caller] 0 → 1
-      these calls break it: constructor() by 3; mint(2167613558, 1000000000000000001) by 4
+      these calls break it: constructor() by caller 3; then mint(2167613558, 1000000000000000001) by caller 4
 ```
 
 Here the report goes on with an example in `withdraw` and one in `redeem`. The search looks at every method and shows each example that it finds. If there is one, the longer proofs do not start, so a method that is not listed can break the claim too.
@@ -482,7 +482,7 @@ Held of Deals: open
   sum(Deal.amount) = held
     is not proved in open(uint256), Deals.hence, line 8. One call would break it from this state, but no calls from the constructor on were found that do
       caller = 0, n = 0
-      held 1, Deal.amount[s "count" []] 1 → 0, count 0 → 1
+      held 1, Deal.amount[count] 1 → 0, count 0 → 1
 ```
 
 Here a deal has an amount although the counter has not reached its number. If your contract cannot get into such a state, add that fact as another line of the property. With `each d: Deal, count > d || d.amount == 0` this one is proved.
