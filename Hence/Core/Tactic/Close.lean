@@ -486,6 +486,15 @@ def wholeNumbers? (p pf : Expr) : M (Option (Expr × Expr × Expr)) := do
     if a' == a && b' == b && m' == m then return some (f,whole a b m rule pf low)
   return none
 
+/-- Remembers what stands in place of the fact `f` since the state `old`: the new facts, and what the new form was found with. -/
+def noteGone (f : Expr) (old : State) (proof? : Option Expr) : M Unit := do
+  let s ← get
+  let new := (s.facts ++ s.eqs.map (·.2.2)).filter fun h => h.isFVar && !old.facts.contains h && old.eqs.all (·.2.2 != h)
+  let used ← match proof? with
+    | some pf => pure ((collectFVars {} (← instantiateMVars pf)).fvarIds.map mkFVar)
+    | none => pure #[]
+  modify fun s => {s with gone := s.gone.push (f,new ++ used)}
+
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
 partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) := g.withContext do
   let mut p ← instantiateMVars p
@@ -535,8 +544,11 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
     learn g (P.beta #[x]) (← mkAppM ``And.left #[pf])
   | _ =>
     if let some (f,whole,h) ← wholeNumbers? p pf then
-      modify fun s => {s with facts := s.facts.filter (· != f)}
-      return ← learn g whole h
+      let old ← get
+      set {old with facts := old.facts.filter (· != f)}
+      let some g ← learn g whole h | return none
+      noteGone f old none
+      return some g
     let (h,g) ← haveFact g `h p pf
     g.withContext do
       let mut seen := true
@@ -568,6 +580,55 @@ def withoutFact {α : Type} (f : Expr) (k : M α) : M α := do
   -- A choice of values that was found meanwhile satisfies all facts, and the next question may need it.
   set {s with failed := t.failed, models := if t.models.size > s.models.size then t.models else s.models}
   return a
+
+/-- The normal form of a fact among the other facts, and the bounds that have to stand beside it. When a fact is taken out,
+the bounds that were noted from it (`noteBound`, `orderDifferences`) stay, since to prove them again for each fact takes too
+long. The same goes for the bounds from a fact that is gone and of which this one says a part. They do not get into the
+context, so a fact that is simplified with them could count as known, and what it says would be lost. But the new form
+and these bounds together say as much as the fact did. Only if nothing but `True` is left, the fact stays as it is. -/
+def readAgain (f p : Expr) : M (Simp.Result × Array Expr) := do
+  let r ← withoutFact f <| normalize p
+  let some pf := r.proof? | return (r,#[])
+  if r.expr == p then return (r,#[])
+  let {eqs,raw,gone,facts,..} ← get
+  -- a definition stays, whatever becomes of the fact that gave it
+  let stays (h : Expr) : Bool := eqs.any (·.2.2 == h) || raw.any (·.2 == h)
+  if stays f then return (r,#[])
+  let mut own := #[f]
+  let mut size := 0
+  while size < own.size do
+    size := own.size
+    for (h,now) in gone do
+      if !own.contains h && !stays h && now.any own.contains then own := own.push h
+  let isOwn (e : Expr) : Bool := e.isFVar && own.contains e
+  let pf ← instantiateMVars pf
+  if (pf.find? isOwn).isNone then return (r,#[])
+  if r.expr.isConstOf ``True then return ({expr := p},#[])
+  let mut notes := #[]
+  for h in facts do
+    if h.isFVar then continue
+    let note ← instantiateMVars h
+    if (note.find? isOwn).isSome && (pf.find? (· == note)).isSome then notes := notes.push (h,note)
+  -- a bound inside of the proof of another one follows from that
+  let without (ns : Array (Expr × Expr)) := pf.replace fun e => if ns.any (·.2 == e) then some (mkConst ``True) else none
+  let rest := without notes
+  let all := notes
+  notes := all.filter fun (_,note) => ((without (all.filter (·.2 != note))).find? (· == note)).isSome
+  if (rest.find? isOwn).isSome then return ({expr := p},#[])
+  return (r,notes.map (·.1))
+
+/-- Puts the form that `readAgain` found in place of a fact, and the bounds beside it. The result is `none` if this closes
+the goal. -/
+def replaceFact (g : MVarId) (f : Expr) (r : Simp.Result) (notes : Array Expr) : M (Option MVarId) := do
+  let old ← get
+  set {old with facts := old.facts.filter fun h => h != f && !notes.contains h}
+  let mut g := g
+  for h in notes do
+    let some g' ← learn g (← g.withContext <| inferType h) h false | return none
+    g := g'
+  let some g' ← learn g r.expr (← g.withContext <| r.mkCast f) false | return none
+  noteGone f old r.proof?
+  return some g'
 
 /-- An integer combination: atoms with their factors, and the constant. -/
 partial def combination (e : Expr) (k : Int) (acc : Array (Expr × Int) × Int) : Array (Expr × Int) × Int := Id.run do
@@ -739,11 +800,10 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
     if let .forallE _ a b _ := p then
       unless stale || b.hasLooseBVars do stale ← g.withContext <| answered a <||> answered b
     if stale then
-      let r ← g.withContext <| Verify.stageOf (return m!"settle {← Verify.brief p}") <| withoutFact f <| normalize p
+      let (r,notes) ← g.withContext <| Verify.stageOf (return m!"settle {← Verify.brief p}") <| readAgain f p
       if r.expr != p then
         changed := true
-        modify fun s => {s with facts := s.facts.filter (· != f)}
-        let some g' ← learn g r.expr (← g.withContext <| r.mkCast f) false | return none
+        let some g' ← replaceFact g f r notes | return none
         g := g'
   if changed then settle g (fuel-1) else return some g
 
@@ -770,10 +830,9 @@ def refresh (g : MVarId) : M (Option MVarId) := g.withContext do
     for f in (← get).facts do
       let p ← g.withContext <| inferType f
       if ← stale p then
-        let r ← g.withContext <| Verify.stageOf (return m!"refresh {← Verify.brief p}") <| withoutFact f <| normalize p
+        let (r,notes) ← g.withContext <| Verify.stageOf (return m!"refresh {← Verify.brief p}") <| readAgain f p
         if r.expr != p then
-          modify fun s => {s with facts := s.facts.filter (· != f)}
-          let some g' ← learn g r.expr (← g.withContext <| r.mkCast f) false | return none
+          let some g' ← replaceFact g f r notes | return none
           g := g'
   -- a definition does not replace an older one
   g.withContext rebuild
