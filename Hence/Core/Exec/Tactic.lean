@@ -579,7 +579,7 @@ def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
   own ← own.add ``Spec.piece_known true
   for d in [``Spec.text_known,``Spec.line_choice,``Spec.line_picks,``Spec.avoids_first,``Spec.spread_first] do
     own ← own.add d false
-  return (ctx,#[← Simp.getSimprocs,own])
+  return (ctx,#[← Core.Tactic.simprocs,own])
 
 /-- Simplifies the goal. `none` when it is closed. -/
 def simpGoal (g : MVarId) (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
@@ -2893,7 +2893,7 @@ private def rewriting (g : MVarId) (proofs : Array Expr) (more : List Name := []
   for n in more do thms ← thms.addDeclToUnfold n
   let ctx ← Simp.mkContext (config := {implicitDefEqProofs := false}) (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
   let hyps := (← factsOf).filterMap fun (h,_) => if proofs.contains (.fvar h) then none else some h
-  return (← Lean.Meta.simpGoal g ctx (simprocs := #[← Simp.getSimprocs]) (fvarIdsToSimp := hyps)).1.map (·.2)
+  return (← Lean.Meta.simpGoal g ctx (simprocs := #[← Core.Tactic.simprocs]) (fvarIdsToSimp := hyps)).1.map (·.2)
 
 theorem choice_le {c : Prop} [Decidable c] {a b n : Nat} (ha : a ≤ n) (hb : b ≤ n) : (if c then a else b) ≤ n := by
   split <;> assumption
@@ -4863,7 +4863,7 @@ namespace Hence.Core.Exec
 
 /-- The flow of a literal method as nested cases over arguments and tables. -/
 macro "core_normal " m:ident : tactic => `(tactic|
-  (simp -implicitDefEqProofs (maxSteps := 5000000) [-ite_not,-Classical.ite_not,-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,Exec.behind,Exec.ctx_entry,Abi.received,Abi.values,Abi.head,Abi.split,Abi.words,Abi.Wire.words,
+  (simp -implicitDefEqProofs (maxSteps := 5000000) [-ite_not,-Classical.ite_not,-Fin.val_eq_zero_iff,-Fin.val_inj,-reduceCtorEq,Core.Tactic.distinct,$m:ident,Exec.called,Exec.supplied,Exec.behind,Exec.ctx_entry,Abi.received,Abi.values,Abi.head,Abi.split,Abi.words,Abi.Wire.words,
      List.range,List.range.loop,Spec.Method.flow,core_flow,↓Spec.named_brief,↓Spec.given_first,↓Spec.pick_first,
      ↓Spec.namedAll_first,↓Spec.step_first,↓Spec.body_first,Spec.piece_known,Spec.line_choice,Spec.Frame.eval,Spec.Frame.evalAll,
      Spec.Frame.bind,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,Spec.Change.eval,Spec.Reason.eval,
