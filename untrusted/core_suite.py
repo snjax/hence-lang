@@ -1082,7 +1082,10 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
         others_code = [read_hex(path / "creation.hex") for name, _, path in others if name in case.get("creates", {})]
         own = min((at for code in others_code if (at := runtime.find(code)) >= 0), default=len(runtime))
         for before, after in case["opcodes"]:
-            image(f"{before} replaced by {after}", swap(runtime[:own], before, after) + runtime[own:], reasons=BEHAVIOR | {"layout"})
+            # The checker follows no call after a write to transient storage, except for the lock, and then it names the write.
+            also = {"unsupported"} if after == "TSTORE" else set()
+            image(f"{before} replaced by {after}", swap(runtime[:own], before, after) + runtime[own:], reasons=BEHAVIOR | {"layout"} | also,
+                  step="a call after a write to transient storage")
         # The verified theorem says of every contract that this one creates that its constructor calls
         # nobody (`Package.Checked.kids`). So only code without any call may run it with an open lock.
         proved = case.get("creates", {}).keys() <= {row["contract"] for row in said["callees"]}
