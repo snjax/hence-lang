@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""Random contracts: the compiled code against the meaning of the language.
+
+    python3 -B scripts/test_core_meaning.py                           a fixed seed and the seed of the day, about a minute
+    python3 -B scripts/test_core_meaning.py --seed 7 --count 20000     a long search
+    python3 -B scripts/test_core_meaning.py --seed 7 --only 153        one program again, with its source
+
+A certificate refuses wrong code, but its author only reads that a proof is missing. So this test looks for the mistakes
+themselves. It writes ordinary contracts with many branches and fields that depend on each other, compiles them and makes
+random calls. Status, returned data, logs and storage have to be those of scripts/core_simulate.py, which knows nothing of
+the compiler. Most programs run in the interpreter of the lowered code, the first ones of each seed also on Anvil.
+scripts/test_core_random.py covers the other half, from random lowered code to the bytecode.
+
+A program that differs is made smaller and printed. A crash of the compiler is a failure too, a refusal is only counted.
+"""
+import argparse
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from itertools import islice
+import json
+from pathlib import Path
+import random
+import re
+import signal
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT/"scripts")]
+import test_core_stock as stock_test
+from backend.core import chain, codegen, interp, ir, stock
+
+FIELDS = {"a": "uint256", "b": "uint256", "c": "uint128", "d": "uint64", "count": "uint256", "f": "bool", "g": "bool", "h": "address"}
+RECORD = {"m": "uint256", "l": "uint128", "ok": "bool", "to": "address"}
+ARGUMENTS = {"p": "UInt", "r": "UInt", "u": "uint8", "w": "bool", "k": "address", "z": "Side"}
+# An invariant, the field that `= ?` can take from it and how, and changes that keep it
+RULES = {
+    "sum(Box.m) = a": ("a", "?", {"Box.m": "Box(who).m += n", "a": "a += n"}),
+    "b == c + d": ("b", "?", {"c": "c += n", "b": "b += n"}),
+    "count * 100 <= a": ("count", "max ?", {}),
+    "each x: Box, x.l <= x.m": (None, None, {"Box.m": "Box(who).m += n", "Box.l": "Box(who).l = 0"}),
+    "a <= 2^200": (None, None, {}),
+    "f || a == 0 || g": (None, None, {"f": "f = true"}),
+}
+
+
+def kind(ty):
+    return ty if ty in ("bool", "address") else "number"
+
+
+class Writer:
+    """One random contract as a list of parts (head, body). A statement is a text, or an `if` or `each` as a list."""
+
+    def __init__(self, seed, size):
+        self.r, self.names, self.steps = random.Random(seed), 0, []
+        size = self.r.randint(1, size)      # short methods as well, where nothing further down hides a mistake
+        self.rules = [rule for rule in RULES if self.r.random() < (.4 if rule.startswith("sum") else .15)]
+        # Few fields, those of the rules among them, so that the changes of a method depend on each other.
+        self.fields = [x for x in FIELDS if re.search(rf"\b{x}\b", " ".join(self.rules)) or self.r.random() < .4] or ["a"]
+        self.record = [x for x in RECORD if re.search(rf"\.{x}\b", " ".join(self.rules)) or self.r.random() < .4]
+        parts = [self.part(f"transition step{i}", 1, 2) for i in range(self.r.choice((0, 0, 1)))]
+        self.steps = [(head.split()[1], body, self.changed) for head, body in parts]
+        self.parts = parts+[self.part(f"external go{i}", 2, size) for i in range(2)]
+
+    def part(self, head, depth, size):
+        # The values of `let`, the places that were changed before, and whether it is a method
+        self.known, self.used, self.open = [], [], head.startswith("external")
+        changed = set()
+        body = self.block(depth, self.r.randint(1, size), changed)
+        for rule in self.rules if self.open and self.r.random() < .8 else ():
+            field, how, _ = RULES[rule]
+            if field and self.allowed("set", field, changed):
+                body.append(f"{field} = {how}")
+        if self.r.random() < .4 and self.open:
+            body.append(f"return ({self.number()}, {self.condition()})")
+        self.changed = changed
+        return head, body
+
+    # Expressions
+    def of(self, name):
+        """A place with a value of this kind."""
+        fields = [x for x in self.fields if kind(FIELDS[x]) == name]
+        entries = [f"Box({who}).{x}" for x in self.record if kind(RECORD[x]) == name for who in ("caller", "caller", "k")]
+        members = ["pot[buy]", "pot[sell]", "pot[z]"] if name == "number" else []
+        some = [xs for xs in (fields, fields, fields, entries, entries, entries, members) if xs]
+        return self.r.choice(self.r.choice(some)) if some else {"bool": "w", "address": "k"}[name]
+
+    def number(self, depth=1):
+        k = self.r.random()
+        if depth and k < .45:
+            return f"({self.number(depth-1)} {self.r.choice('++--*/%')} {self.number(depth-1)})"
+        if depth and k < .5:
+            return f"(if {self.condition()} then {self.number(0)} else {self.number(0)})"
+        if self.known and k < .6:
+            return self.r.choice(self.known)
+        if self.used and k < .75:
+            return self.r.choice(self.used)
+        return self.r.choice(["p", "r", "u", "now", "paid", "0", "1", "3", "100"]) if k < .85 else self.of("number")
+
+    def address(self):
+        return self.r.choice(["caller", "caller", "k", "zero", "self", self.of("address")])
+
+    def condition(self):
+        k = self.r.random()
+        if k < .4:
+            return f"{self.number(0)} {self.r.choice(['==', '!=', '<', '<=', '>', '>='])} {self.number(0)}"
+        if k < .5:
+            return f"{self.address()} {self.r.choice(['==', '!='])} {self.address()}"
+        return self.r.choice([f"({self.condition()} && {self.condition()})", "w", self.of("bool"), f"!{self.of('bool')}"]) if k < .6 else \
+            self.r.choice(["w", self.of("bool")])
+
+    # Statements
+    def block(self, depth, count, changed):
+        return [self.statement(depth, changed) for _ in range(count)]
+
+    def allowed(self, how, table, changed):
+        """An assignment excludes any other change of its field on the same way."""
+        if ("set", table) in changed or how == "set" and ("add", table) in changed:
+            return False
+        changed.add((how, table))
+        return True
+
+    def change(self, changed):
+        for _ in range(8):
+            name = self.r.choice(["number"]*5+["bool", "address"])
+            place = self.of(name)
+            if place in ARGUMENTS:
+                continue
+            table = re.sub(r"\(.*\)|\[.*\]", "", place)
+            how = "add" if name == "number" and self.r.random() < .55 else "set"
+            if self.allowed(how, table, changed):
+                value = {"number": self.number, "bool": self.condition, "address": self.address}[name]()
+                if name == "number":
+                    if how == "set" and self.r.random() < .3:
+                        value = f"{place} {self.r.choice('+-**/')} {self.number(0)}"
+                    self.used.append(place)
+                return f"{place} {self.r.choice(['+=', '-=']) if how == 'add' else '='} {value}"
+        return f"emit Seen({self.number()}, {self.address()})"
+
+    def name(self):
+        self.names += 1
+        self.known.append(f"v{self.names}")
+        return self.known[-1]
+
+    def statement(self, depth, changed):
+        k, r = self.r.random(), self.r
+        if k < .4:
+            return self.change(changed)
+        if k < .66 and depth:
+            head, known, before = f"if {self.condition()}", list(self.known), set(changed)
+            yes = self.block(depth-1, r.randint(1, 4), changed)
+            self.known, other = list(known), set(before)
+            no = self.block(depth-1, r.randint(1, 3), other) if r.random() < .5 else None
+            self.known = known
+            changed |= other
+            return [head, yes, no]
+        if k < .78:
+            return f"require {self.condition()}"+r.choice(["", "", ' else "wrong"', f" else Bad({self.number()})", f" else Bad({self.number()})"])
+        if k < .84:
+            value = self.number(2)
+            return f"let {self.name()} = {value}"
+        if k < .87:
+            x, y = self.number(0), self.number()
+            v = self.name()
+            return f"let {v} = {r.choice(['max ? { %s * %s <= %s }', 'min ? { %s * %s >= %s }']) % (v, x, y)}"
+        if k < .9 and self.allowed("set", "pot", changed):
+            body = [f"pot[t] {r.choice(['=', '+=', '-='])} {self.number(0)}"]
+            return ["each t in Side", [f"require pot[t] {r.choice(['<', '>=', '=='])} {self.number(0)} else Bad(pot[t])", *body][r.randrange(2):], None]
+        if k < .94 and self.steps and self.open:
+            name, _, does = r.choice(self.steps)
+            if not any(("set", t) in changed or how == "set" and ("add", t) in changed for how, t in does):
+                changed |= does
+                return f"{name}({', '.join(self.number(0) for _ in 'pru')}, {self.condition()}, {self.address()}, {r.choice(['buy', 'sell', 'z'])})"
+        return f"send({self.address()}, {self.number(0)})" if k > .98 else f"emit Seen({self.number()}, {self.address()})"
+
+
+def lines(body, pad="    "):
+    for s in body:
+        if isinstance(s, str):
+            yield pad+s
+            continue
+        head, yes, no = s
+        yield f"{pad}{head} {{"
+        yield from lines(yes, pad+"  ")
+        if no:
+            yield pad+"} else {"
+            yield from lines(no, pad+"  ")
+        yield pad+"}"
+
+
+def show(name, rules, parts):
+    """The source, with the declarations that it needs and a method that fills the fields."""
+    text = "\n".join("\n".join(lines(body)) for _, body in parts)
+    used = lambda x, where: re.search(rf"(?<![.\w]){x}\b", where)
+    bodies = []
+    for head, body in parts:
+        code = "\n".join(lines(body))
+        if head.startswith("transition"):
+            bodies.append(f"  {head}(p: UInt, r: UInt, u: UInt, w: bool, k: address, z: Side) {{\n{code}\n  }}")
+        else:
+            given = ", ".join(f"{x}: {t}" for x, t in ARGUMENTS.items() if used(x, code))
+            _, how, method = head.partition("external ")
+            bodies.append(f"  {how}{'payable ' if used('paid', code) else ''}{method}({given}) {{\n{code}\n  }}")
+    where = text+" "+" ".join(rules)
+    fields = {x: t for x, t in FIELDS.items() if used(x, where)}
+    record = {x: t for x, t in RECORD.items() if re.search(rf"(Box(\([^()]*\))?|\bx)\.{x}\b", where)}
+    kept = {k: v for rule in rules for k, v in RULES[rule][2].items()}
+    fill, given = [], ["who: address", "n: uint256"]
+    for table, t in [*fields.items(), *((f"Box.{x}", t) for x, t in record.items()), *([("pot", "uint256")] if used("pot", text) else [])]:
+        if table in kept:
+            fill.append(kept[table])
+        elif not any(re.search(rf"\b{table}\b", rule) for rule in rules):
+            given.append(f"x{len(given)}: {t}")
+            place = "pot[buy]" if table == "pot" else table.replace("Box.", "Box(who).")
+            fill.append(f"{place} = x{len(given)-1}")
+    out = [f"contract {name} {{", "  enum Side { none, buy, sell }"]
+    if record:
+        out.append("  entity Box(owner: address) { "+" ".join(f"{x}: {t}" for x, t in record.items())+" }")
+    out += [f"  state {x}: {t}" for x, t in fields.items()]+["  state pot: uint256[Side]"]*bool(used("pot", text))
+    out += [f"  invariant {rule}" for rule in rules]+["  error Bad(UInt)", "  event Seen(UInt, address)", *bodies]
+    return "\n".join([*out, f"  external payable setup({', '.join(given)}) {{ {'  '.join(fill) or 'require n > 0'} }}", "}"])+"\n"
+
+
+def smaller(body):
+    """The body with one statement less, or with one of its arms in place of an `if`."""
+    for i, s in enumerate(body):
+        a, b = body[:i], body[i+1:]
+        yield [*a, *b]
+        if isinstance(s, list):
+            head, yes, no = s
+            if head.startswith("if"):
+                yield [*a, *yes, *b]
+            if no:
+                yield [*a, *no, *b]
+                yield [*a, [head, yes, None], *b]
+            yield from ([*a, [head, x, no], *b] for x in smaller(yes) if x)
+            yield from ([*a, [head, yes, x], *b] for x in smaller(no or []))
+
+
+def export(texts):
+    """The specifications by name, and what the reader says about the others."""
+    with TemporaryDirectory(prefix="hence-meaning-") as tmp:
+        files = [Path(tmp)/f"{name}.hence" for name in texts]
+        for file, text in zip(files, texts.values()):
+            file.write_text(text)
+        run = subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", *files], cwd=ROOT, capture_output=True, text=True)
+    specs, i, reader = {}, 0, json.JSONDecoder()
+    while i < len(run.stdout.rstrip()):
+        spec, i = reader.raw_decode(run.stdout, i)
+        specs[spec["name"]] = spec
+        i += len(run.stdout[i:])-len(run.stdout[i:].lstrip())
+    said = dict(re.findall(r"/(\w+)\.hence: (.*)", run.stderr))
+    assert len(specs)+len(said) == len(texts), run.stderr[-2000:]
+    return specs, said
+
+
+class Quick:
+    """A chain without a node: the interpreter alone, in the place of `chain.Pair`."""
+    now = 10**9
+    world = None
+
+    def rpc(self, method, address, block):
+        return hex(self.world.at(int(address, 16)).nonce if self.world else 0)
+
+
+class Interpreter:
+    def __init__(self, node, senders):
+        self.node, self.world, self.claimed = node, interp.World(), 0
+        node.world = self.world
+        for s in senders:
+            self.world.at(s).balance = 10**24
+
+    def tick(self):
+        self.node.now += 1
+        self.world.timestamp = self.node.now
+        self.world.logs.clear()
+
+    def deploy(self, sender, output, args):
+        self.tick()
+        return self.world.deploy(sender, output.program, args, 0)
+
+    def call(self, sender, to, data, value):
+        self.tick()
+        return *self.world.transact(sender, to, data, value), 0
+
+
+class Slow(Exception):
+    pass
+
+
+def late(*_):
+    raise Slow
+
+
+def judge(name, spec, calls, node=None):
+    """What happened to one program: a word, and the numbers or the reason."""
+    signal.signal(signal.SIGALRM, late)
+    signal.alarm(120)
+    try:
+        try:
+            out = codegen.compile(stock.lower(spec)[0], codegen.Options(packing=False))
+        except (ir.IRError, Slow):
+            raise
+        except Exception as e:
+            return "CRASH", f"{type(e).__name__}: {e}"
+        stats = stock_test.check(node or Quick(), name, spec, out, calls, 1, pair=chain.Pair if node else Interpreter)
+        return "same", stats
+    except ir.IRError as e:
+        return "refused", str(e).partition("\n")[0]
+    except interp.Broken as e:
+        # The code computes the amount of a change outside of its condition, as in `if c { a += v % b }` with b = 0. The value is
+        # not used then, and no arithmetic of the EVM fails. The interpreter is stricter for a dividend of two words.
+        return ("strict" if str(e) == "divwide quotient exceeds a word" else "DIFFERENT"), str(e)
+    except AssertionError as e:
+        return "DIFFERENT", str(e)
+    except Slow:
+        return "slow", ""
+    finally:
+        signal.alarm(0)
+
+
+def written(seed, i, size):
+    w = Writer(f"{seed}/{i}", size)
+    return w.rules, w.parts
+
+
+def batch(job):
+    seed, first, count, size, calls = job
+    texts = {f"R{i}": show(f"R{i}", *written(seed, i, size)) for i in range(first, first+count)}
+    specs, said = export(texts)
+    return [(seed, int(n[1:]), *(judge(n, specs[n], calls) if n in specs else ("unread", said[n]))) for n in texts]
+
+
+def shrunk(seed, i, size, calls, seconds=60):
+    """The smallest program that still fails in the same way."""
+    rules, parts = written(seed, i, size)
+    word = lambda text: judge("Small", text, calls)[0]
+    start, goal = time.time(), judge("Small", export({"Small": show("Small", rules, parts)})[0]["Small"], calls)[0]
+
+    def candidates():
+        yield from ((rules[:j]+rules[j+1:], parts) for j in range(len(rules)))
+        for j, (head, body) in enumerate(parts):
+            if len(parts) > 1:
+                yield rules, parts[:j]+parts[j+1:]
+            yield from ((rules, [*parts[:j], (head, x), *parts[j+1:]]) for x in smaller(body) if x)
+    while time.time()-start < seconds:
+        rest = candidates()
+        while some := list(islice(rest, 30)):
+            specs, _ = export({f"S{j}": show(f"S{j}", *x) for j, x in enumerate(some)})
+            if (found := next((j for j in range(len(some)) if f"S{j}" in specs and word(specs[f"S{j}"]) == goal), None)) is not None:
+                rules, parts = some[found]
+                break
+        else:
+            break
+    return show("Small", rules, parts)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--seed", help="one seed in place of the two")
+    ap.add_argument("--count", type=int, default=400, help="programs for each seed")
+    ap.add_argument("--only", type=int, help="one program of the seed, by its number")
+    ap.add_argument("--size", type=int, default=7, help="the most statements of a method, without those of its branches")
+    ap.add_argument("--calls", type=int, default=30)
+    ap.add_argument("--anvil", type=int, default=25, help="programs of each seed that also run as bytecode")
+    ap.add_argument("--jobs", type=int, default=4)
+    a = ap.parse_args()
+    if a.only is not None:
+        text = show("One", *written(a.seed, a.only, a.size))
+        specs, said = export({"One": text})
+        print(text, *(judge("One", specs["One"], a.calls) if specs else said.values()), sep="\n")
+        sys.exit()
+    seeds = [a.seed] if a.seed else ["1", time.strftime("%Y-%m-%d")]
+    print("seeds", *seeds, flush=True)
+    start, rows = time.time(), []
+    jobs = [(s, i, min(50, a.count-i), a.size, a.calls) for i in range(0, a.count, 50) for s in seeds]
+    with ProcessPoolExecutor(a.jobs) as pool:
+        running = [pool.submit(batch, job) for job in jobs]
+        with chain.anvil() as node:
+            for s in seeds:
+                specs, _ = export({f"R{i}": show(f"R{i}", *written(s, i, a.size)) for i in range(min(a.anvil, a.count))})
+                rows += [(s, int(n[1:]), *(w if w == "same" else f"{w} on Anvil" for w in found[:1]), found[1])
+                         for n, spec in specs.items() for found in [judge(n, spec, a.calls//2, node)] if found[0] != "refused"]
+        onchain = len(rows)
+        for job in running:
+            rows += job.result()
+    words = Counter(r[2] for r in rows)
+    total = Counter()
+    for *_, word, stats in rows:
+        if word == "same":
+            total.update(stats or {"without a deployment": 1})
+    print(f"{len(rows)-onchain} programs in the interpreter and {onchain} on Anvil: {dict(words)}, calls {dict(total)}, {time.time()-start:.0f} s")
+    for why, n in Counter(re.sub(r"\d+", "#", r[3]) for r in rows if r[2] in ("refused", "unread", "strict")).most_common(6):
+        print(f"  {n} not compared: {why[:150]}")
+    bad = [r for r in rows if r[2].split()[0] in ("DIFFERENT", "CRASH")]
+    for s, i, word, why in bad[:5]:
+        print(f"\nFAIL {word}, --seed {s} --only {i} --size {a.size}: {why[:400]}\n{shrunk(s, i, a.size, a.calls)}", flush=True)
+    # Without enough programs and calls the test would say nothing.
+    few = words["same"] < .9*len(rows) or total["ok"] < 5*words["same"] or total["reverted"] < words["same"]
+    if few:
+        print("FAIL too few programs or calls were compared")
+    sys.exit(bool(bad or few))

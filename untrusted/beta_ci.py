@@ -170,6 +170,7 @@ SUITES = {
         (*PY, "scripts/test_core_token.py"),
         (*PY, "scripts/test_core_stock.py"),
         (*PY, "scripts/test_core_random.py"),
+        (*PY, "scripts/test_core_meaning.py"),
         (*PY, "scripts/test_core_pool.py"),
         (*PY, "scripts/test_core_runs.py"),
         (*PY, "scripts/test_core_upgrade.py"),
