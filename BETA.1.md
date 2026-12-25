@@ -198,7 +198,7 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 
 **For the draft only, to be removed before publication.** The commits below are those of the runs. This release is `108c356be`. The runs on it have not ended.
 
-After the freeze two expectations of tests were corrected, a stored result (CapNamed) and a source without a possible call (FeeOnQuotient). Neither is in the archive. **Both tests are still to be repeated on the commit that is published.**
+Three expectations of tests were corrected. Two of them, a stored result (CapNamed) and a source without a possible call (FeeOnQuotient), are part of the release commit already. The third came after it: nobody can join [RipeClub](tests/core/small/RipeClub.hence), so none of its calls can succeed, and its first line says so now. Tests are not in the archive.
 
 Some rows name the archive of a run by the beginning of its SHA-256 digest. For this release it is 826c5c9604bfff55. Another version of Node compresses the same files differently, so an archive that you pack yourself from this commit can have another digest. The engine inside is the same: `npm/engine.sha256` in the archive says bbb8fcdd60795eaebdb471207867f46a7f63e6871d550ac9b617cd340187d669.
 
@@ -216,6 +216,9 @@ Some rows name the archive of a run by the beginning of its SHA-256 digest. For 
 | Rules of the examples, tried as properties: 794 in 600 sources, 672 of them proved. One is worse than recorded: the stored result of CapNamed, see above | `untrusted/beta_ci.py spec-claims` in the clean container | 6e295e9ee |
 | Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice` in four parts in the clean container, 42 of 42 checks, packages e4912c3fcd5b9025 | 6e295e9ee |
 | Faulty variants of the Uniswap market, 177, and of its factory, 42, all rejected | `untrusted/core_suite.py --milestone uniswap-v1` in six parts, 221 of 221 checks, packages e11ccda9b37d4775 | 6e295e9ee |
+| 307 small sources, 306 of them with the result in their first line. In that of RipeClub, which verifies, a remark was missing. With the corrected line it passed on its own | `untrusted/core_small.py` | 108c356be |
+| Creation and runtime code of 600 sources are the same as on 6e295e9ee. 24 of them compile on neither | Our own comparison, without proofs | 108c356be |
+| 218 more contracts that we wrote while we worked on the engine: 215 verified. Three are right and are refused all the same, for [a reason that we know](docs/troubleshooting.md#a-correct-contract-is-refused) | `scripts/core.py build` on contracts that are not in this repository | 108c356be |
 | The 56 usual formulas: all 48 marked `VERIFIED` verify, the slowest in 64 s. Of the eight marked `OPEN` the reward per token verifies in 544 s, six are refused after 10 to 725 s, and one has no answer in 900 s. The reward per token with three limits: 28 s | `untrusted/core_small.py --folder tests/core/formulas` with 300 s for each source, and with `--open` and 900 s for the eight | 108c356be. With three limits: e0bb3788d |
 | 50 altered packages with false hints, all refused | Our own tests, which are not part of this release | 05573f0fd |
 | A market with offers counted by number: verified in 563 s, on earlier commits in 592, 689 and 916 s. Three paths of one method took 144, 147 and 125 s, with a repair that is not in this release 14, 14 and 20 s | `scripts/core.py build` on a contract that is not in this repository | 108c356be. Earlier: e0bb3788d, 8a25ac639 and 1a5fa413e. The three paths: 108c356be and 1a215edd6 |

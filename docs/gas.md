@@ -4,7 +4,7 @@ Hence does not always win, and with large contracts it loses clearly. The calls 
 
 This page shows what verified packages cost next to the best builds of three other compilers.
 
-The numbers are from the fourth candidate of the beta, `6e295e9ee`. On the earlier commits `115e90086`, `e6b08aa1d` and `3a1acdc49` they were the same. This release, `108c356be`, changes the engine and the compiler. **They are not repeated on it yet.**
+The numbers are from the fourth candidate of the beta, `6e295e9ee`. On the earlier commits `115e90086`, `e6b08aa1d` and `3a1acdc49` they were the same. This release, `108c356be`, compiles these contracts to the same creation and runtime code, so the numbers should be the same. **The measurement is not repeated on it yet.**
 
 <!-- gas-table -->
 
