@@ -522,6 +522,10 @@
   "12 proved",
   "13 proved"
  ],
+ "tests/core/small/EachBelowUnknown.hence": [
+  "6 refuted",
+  "7 proved"
+ ],
  "tests/core/small/ExactPayment.hence": [
   "5 proved"
  ],
@@ -1031,7 +1035,7 @@
   "16 proved"
  ],
  "tests/core/small/ZeroReported.hence": [
-  "7 proved"
+  "8 proved"
  ],
  "tests/core/spec/TwoFields.hence": [
   "6 refuted"
