@@ -8,6 +8,7 @@ Here the hints know the hidden word too, it is written during the creation, or i
     python3 -B scripts/test_core_confined.py
 """
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -17,7 +18,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT)]
 import core
-from backend.core import codegen
+from backend.core import codegen, layout
 from backend.core.ir import Family, Node
 
 SOURCE = """contract Bell {
@@ -58,6 +59,11 @@ def ghost(hints):
 
 def strange(name):
     return None, "layout", f"the storage has a place for {name}, and the source has no field like this"
+
+
+def setUpModule():
+    """Without this Lean would interpret the tactics, and the second version of Booth would take ten times as long."""
+    core.tactics("compiled", "test_core_confined", make=False)
 
 
 def write(transient):
@@ -155,6 +161,25 @@ class Hidden(unittest.TestCase):
                 (row,) = caught.exception.open
                 self.assertEqual((row["method"], row["reason"]), ("constructor", "unsupported"))
                 self.assertRegex(row["goal"], f"^pc [0-9]+: {why}$")
+
+    def test_a_new_table_in_the_place_of_an_old_one(self):
+        """The second version drops the votes and begins to count strikes. Nobody has erased the votes."""
+        one, two = (ROOT / f"tests/core/small/{name}.hence" for name in ("Booth", "BoothV2"))
+
+        def over(families, blank, places, was):
+            for name in blank:
+                votes = places["votes"]
+                places[name] = replace(votes, name=name, fields=(replace(votes.fields[0], name=name),))
+
+        with TemporaryDirectory(prefix="hence-booth-") as folder:
+            first = Path(folder) / "Booth"
+            core.build(one, first, 1 << 24)
+            with patch.object(core.upgrade, "empty", over), patch.object(layout, "check", lambda _: None), \
+                    self.assertRaises(core.Rejected) as caught:
+                core.build(two, Path(folder) / "BoothV2", 1 << 24, [(one, first)])
+        (row,) = caught.exception.open
+        self.assertEqual((row["method"], row["reason"]), (None, "layout"))
+        self.assertRegex(row["goal"], "^the storage layout keeps all entries apart ")
 
 
 if __name__ == "__main__":
