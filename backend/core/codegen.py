@@ -334,9 +334,10 @@ def grown(g):
 PATHS = 8          # a routine with more paths shares some of them
 
 
-def choose_meets(graph):
-    """Joins whose paths should go on as one: those that save most, until the routine has few paths."""
-    told = graph.told()
+def choose_meets(graph, unsaid=frozenset()):
+    """Joins whose paths should go on as one: those that save most, until the routine has few paths. Nobody can say what
+    the paths to those in `unsaid` have in common."""
+    told = [b for b in graph.told() if b not in unsaid]
     left = graph.paths(frozenset())
     while left > PATHS and told:
         best, b = min((graph.paths(graph.meets | {b}), b) for b in told)
@@ -364,8 +365,12 @@ def assembled(program, places, method, names, options, prefix, base, guard_value
     graph.apart = graph.differing()
     choose_meets(graph)
     routine = Routine(graph, prefix, options, base)
+    without = frozenset()
     while graph.meets and (lost := unsaid(routine)):
-        graph.meets -= lost
+        # Without them another choice can be better.
+        without |= lost
+        graph.meets = frozenset()
+        choose_meets(graph, without)
         routine = Routine(graph, prefix, options, base)
     while lost := missing(routine):
         new = {b: tuple(sorted({*graph.blocks[b].keeps, *(x for x in xs if x not in graph.leaves)})) for b, xs in lost.items()}
