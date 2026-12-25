@@ -2556,4 +2556,35 @@ example (n h s a : Nat) (_ : ¬s = 0) (_ : n ≤ h) (_ : h ≤ s) (_ : s - n = 0
 #guard_msgs (error, substring := true) in
 example (n s a : Nat) (_ : ¬s = 0) (_ : n ≤ s) : a ≤ n*a/s := by core_arith
 
+/-! ### The parts of an amount
+
+The sum of the rates has a number as its bound, and each part is rounded down. The bound has to be multiplied by the
+amount before the linear solver can use it. One part may be rounded up, and from below one of them has to be. -/
+
+section
+variable (f a b c d s t : Nat)
+example (_ : a+b ≤ 10000) : f*a/10000 + f*b/10000 ≤ f := by core_arith
+example (_ : a+b ≤ 10000) (_ : s ≤ t) : s + (f*a/10000 + f*b/10000) ≤ t + f := by core_arith
+example (_ : a+b+c < 10001) : f*a/10000 + f*b/10000 + f*c/10000 ≤ f := by core_arith
+example (_ : a+b+c ≤ 10000) : f*a/10000 + f*b/10000 ≤ f := by core_arith
+example (_ : 2*a+b ≤ 10000) : f*(2*a)/10000 + f*b/10000 ≤ f := by core_arith
+example (_ : a+b ≤ 5000) : f*a/10000 + f*b/10000 ≤ f/2 := by core_arith
+example (_ : a+b ≤ 10000) : f*s*a/10000 + f*s*b/10000 ≤ f*s := by core_arith
+example (_ : a+b ≤ 10000) : (f*a+9999)/10000 + f*b/10000 ≤ f := by core_arith
+example (_ : a+b ≤ 10000) : f*a/10000 ≤ f - f*b/10000 := by core_arith
+example (_ : 10000 ≤ a+b) : f ≤ (f*a+9999)/10000 + f*b/10000 := by core_arith
+-- a divisor that is no number, and a bound that is none
+example (_ : 0 < d) (_ : a+b+c ≤ d) : f*a/d + f*b/d + f*c/d ≤ f := by core_arith
+example (_ : a+b ≤ c) (_ : c ≤ 10000) : f*a/10000 + f*b/10000 ≤ f := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : a+b ≤ 10001) : f*a/10000 + f*b/10000 ≤ f := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : a+b ≤ 10000) : (f*a+9999)/10000 + (f*b+9999)/10000 ≤ f := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : 10000 ≤ a+b) : f ≤ f*a/10000 + f*b/10000 := by core_arith
+end
+
 end Hence.Core.Tactic.Tests
