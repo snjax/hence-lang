@@ -701,6 +701,38 @@
  "tests/core/small/Ringing.hence": [
   "0 proved"
  ],
+ "tests/core/small/Room.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/small/RoomBound.hence": [
+  "6 proved",
+  "8 proved",
+  "9 proved"
+ ],
+ "tests/core/small/RoomLess.hence": [
+  "6 proved",
+  "7 refuted"
+ ],
+ "tests/core/small/RoomMove.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/small/RoomRedeem.hence": [
+  "11 proved",
+  "13 proved"
+ ],
+ "tests/core/small/RoomThird.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/small/RoomTwo.hence": [
+  "9 proved",
+  "10 proved",
+  "11 proved",
+  "12 proved",
+  "13 proved"
+ ],
  "tests/core/small/RootAfter.hence": [
   "10 proved"
  ],

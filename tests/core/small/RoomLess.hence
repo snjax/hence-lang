@@ -1,0 +1,19 @@
+// REFUSED condition
+// The cap falls below the supply. One holder can have everything that is left, and that is one too much.
+contract RoomLess {
+  entity Holder(owner: address) { shares: uint256 }
+  state supply, cap: uint256
+  invariant sum(Holder.shares) = supply
+  invariant each h: Holder, h.shares <= cap
+  external put(amount: UInt) {
+    supply += amount
+    cap = supply + amount
+    Holder(caller).shares += amount
+  }
+  external take(amount: UInt) {
+    require amount <= Holder(caller).shares && amount < supply
+    Holder(caller).shares -= amount
+    supply -= amount
+    cap = supply - amount - 1
+  }
+}

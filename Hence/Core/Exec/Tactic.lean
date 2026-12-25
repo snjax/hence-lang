@@ -1864,6 +1864,56 @@ where
       if sure.isSome then return mkApp2 h list (← instantiateMVars goal)
       return .app h list
 
+/-- The entries in a term, as state, table and keys. -/
+private def entriesIn (e : Expr) : MetaM (Array (Expr × Expr × List Expr)) := do
+  let hits ← IO.mkRef #[]
+  e.forEach fun e => do
+    unless e.getAppNumArgs == 2 && e.getAppFn.isFVar && !e.hasLooseBVars do return
+    let (.lit (.strVal _),some (_,ks)) := (e.getArg! 0,(e.getArg! 1).listLit?) | return
+    let x := (e.getAppFn,e.getArg! 0,ks)
+    unless (← hits.get).contains x do hits.modify (·.push x)
+  hits.get
+
+/-- A rule about every key speaks of entries that the method did not touch. Together with the touched ones they are at
+most the sum of their table. Only entries count that the goal needs, directly or through the rules about them. -/
+private def beside (g : MVarId) (xs : Array (Expr × List Expr)) : TacticM (Option MVarId) := g.withContext do
+  let mut totals := #[]
+  let mut rules := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let type ← instantiateMVars d.type
+    if type.isAppOfArity ``Spec.Total 3 then totals := totals.push (d.fvarId,type.getArg! 0,type.getArg! 1)
+    else if d.userName.eraseMacroScopes == `rule then rules := rules.push (← entriesIn type)
+  if totals.isEmpty then return some g
+  let mut needed ← entriesIn (← instantiateMVars (← g.getType))
+  for _ in [0:rules.size] do
+    let before := needed.size
+    for es in rules do
+      if es.any needed.contains then needed := needed ++ es.filter (!needed.contains ·)
+    if needed.size == before then break
+  let mut proofs := #[]
+  for (h,s,T) in totals do
+    let touched := (xs.filterMap fun (t,ks) => if t == T then some ks else none).toList.eraseDups
+    let others := (needed.filterMap fun (s',t,ks) =>
+      if s' == s && t == T && !touched.contains ks then some ks else none).toList
+    if others.isEmpty then continue
+    let least (kss : List (List Expr)) : TacticM (Option Expr) := observing? do
+      let some list ← keysIn T (kss.toArray.map ((T,·))) | throwError "no keys"
+      mkAppM ``Spec.Total.le #[.fvar h,list,← proved (← mkAppM ``List.Nodup #[list])]
+    if let some proof ← least (touched ++ others) then proofs := proofs.push proof
+    else
+      -- places that may be one are taken in pairs
+      for o in others do
+        let pairs ← touched.filterMapM fun ks => least [ks,o]
+        let single ← if pairs.isEmpty then least [o] else pure none
+        proofs := proofs ++ (if pairs.isEmpty then single.toArray else pairs.toArray)
+  let mut g := g
+  for proof in proofs do
+    let (h,g') ← note g proof `sum
+    let some g' ← simplify g' h | return none
+    g := g'
+  return some g
+
 /-- One invariant holds after the transition. -/
 private partial def keepInvariant (g : MVarId) (total : Option Expr) (xs : Array (Expr × List Expr)) :
     TacticM Unit := g.withContext do
@@ -1929,14 +1979,15 @@ where
           | throwError "cannot identify the keys {a} and {b}"
         split y (keys.map σ.apply) (xs.map fun (t,ks) => (t,ks.map σ.apply))
       return
-    done g
-  done (start : MVarId) : TacticM Unit := do
+    done g xs
+  done (start : MVarId) (xs : Array (Expr × List Expr)) : TacticM Unit := do
     let mut g := start
     for d in (← start.getDecl).lctx do
       if d.userName.eraseMacroScopes == `rule then
         let some g' ← simplify g d.fvarId | return
         g := g'
-    for h in ← compute g [``Spec.Expr.True] do for h in ← pieces h do arith h
+    for h in ← compute g [``Spec.Expr.True] do for h in ← pieces h do
+      if let some h ← beside h xs then arith h
 
 /-- The specification leaves no better final value where it asks for one, or none
 at all. The first premise is about cover. -/

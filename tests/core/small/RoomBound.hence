@@ -1,0 +1,24 @@
+// VERIFIED
+// The bound of each holder is above the sum, and it can fall.
+contract RoomBound {
+  entity Holder(owner: address) { shares: uint256 }
+  state supply: uint256
+  invariant sum(Holder.shares) = supply
+  state cap: uint256
+  invariant supply <= cap
+  invariant each h: Holder, h.shares <= cap
+  external put(amount: UInt) {
+    require supply + amount <= cap
+    supply += amount
+    Holder(caller).shares += amount
+  }
+  external take(amount: UInt) {
+    require amount <= Holder(caller).shares
+    Holder(caller).shares -= amount
+    supply -= amount
+  }
+  external lower(to: UInt) {
+    require supply <= to
+    cap = to
+  }
+}

@@ -1,0 +1,23 @@
+// VERIFIED
+// Shares are redeemed at a rate.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+}
+contract RoomRedeem {
+  endpoint Asset using IToken
+  state asset: Asset
+  entity Holder(owner: address) { shares: uint256 }
+  state supply: uint256
+  invariant sum(Holder.shares) = supply
+  state held: uint256
+  invariant each h: Holder, h.shares <= supply
+  external redeem(shares: UInt) {
+    require shares > 0 && shares <= Holder(caller).shares
+    let paid = shares * held / supply
+    Holder(caller).shares -= shares
+    supply -= shares
+    held -= paid
+    pay paid of asset to caller
+    return paid
+  }
+}

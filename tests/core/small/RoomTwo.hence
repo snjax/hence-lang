@@ -1,0 +1,22 @@
+// VERIFIED
+// Two sums over the fields of one entity.
+contract RoomTwo {
+  entity Holder(owner: address) {
+    shares: uint256
+    debt: uint256
+  }
+  state supply, owed: uint256
+  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.debt) = owed
+  invariant owed <= supply
+  invariant each h: Holder, h.shares <= supply
+  invariant each h: Holder, h.debt <= owed
+  external leave(amount: UInt, repaid: UInt) {
+    require amount <= Holder(caller).shares && repaid <= Holder(caller).debt
+    require owed - repaid <= supply - amount
+    Holder(caller).shares -= amount
+    Holder(caller).debt -= repaid
+    supply -= amount
+    owed -= repaid
+  }
+}

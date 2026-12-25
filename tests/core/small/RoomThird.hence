@@ -1,0 +1,15 @@
+// VERIFIED
+// The method writes to two holders and burns a fee. The rule speaks of a third one.
+contract RoomThird {
+  entity Holder(owner: address) { shares: uint256 }
+  state supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant each h: Holder, h.shares <= supply
+  external pull(from: address, to: address, amount: UInt, fee: UInt) {
+    require from != to
+    require amount + fee <= Holder(from).shares
+    Holder(from).shares -= amount + fee
+    Holder(to).shares += amount
+    supply -= fee
+  }
+}

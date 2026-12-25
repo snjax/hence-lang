@@ -1,0 +1,18 @@
+// VERIFIED
+// Nobody holds more than the supply, also after somebody else leaves: two holders together are at most the sum.
+contract Room {
+  entity Holder(owner: address) { shares: uint256 }
+  state supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant each h: Holder, h.shares <= supply
+  external put(amount: UInt) {
+    require amount > 0
+    supply += amount
+    Holder(caller).shares += amount
+  }
+  external take(amount: UInt) {
+    require amount > 0 && amount <= Holder(caller).shares
+    Holder(caller).shares -= amount
+    supply -= amount
+  }
+}
