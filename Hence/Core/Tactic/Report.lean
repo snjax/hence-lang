@@ -26,6 +26,13 @@ register_option hence.core.names : Bool := {
   descr := "a word whose value is a choice keeps its name in all facts, instead of the choice being written out"
 }
 
+/-- Set by the prover itself, for one more attempt at a path on which an earlier one met a cap. The better bound sends the
+search another way, so a path that needs no such bound can cost twenty times as much with it. -/
+register_option hence.core.caps : Bool := {
+  defValue := false
+  descr := "the arm of a cap `if K < x then K else x` is bounded by the cap"
+}
+
 /-- What was set back, by thread. -/
 initialize forgotten : IO.Ref (List (UInt64 × Nat)) ← IO.mkRef []
 

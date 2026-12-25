@@ -888,6 +888,9 @@
  "tests/core/small/Opening.hence": [
   "12 proved"
  ],
+ "tests/core/small/OpeningPrize.hence": [
+  "7 proved"
+ ],
  "tests/core/small/OrdersTaken.hence": [
   "6 proved",
   "7 proved"

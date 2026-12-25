@@ -3860,6 +3860,18 @@ private partial def condensedBy (g : MVarId) (next : Tactic.SavedState → MVarI
   let (yes,no) ← g.byCases (← g.withContext <| mkEq d (mkNatLit 0))
   for g in [yes.mvarId,no.mvarId] do condensedBy g next (cases-1)
 
+/-- One of the attempts at a path: from which state and with which facts, and how much it may do. -/
+private structure Attempt where
+  state : Tactic.SavedState
+  goal : MVarId
+  effort : Nat
+  /-- The facts are in their normal form. -/
+  short : Bool := false
+  /-- Words keep their names while their values are choices, see `hence.core.names`. -/
+  names : Bool := false
+  /-- The arm of a cap is bounded by the cap, see `hence.core.caps`. -/
+  caps : Bool := false
+
 /-- Replaces the method by its cases, names the unknowns and follows them. The goal lies behind one step
 for every fact of the path, and each case behind several for every word. Lean keeps a copy of the whole
 proof for each step, so both are theorems of their own. -/
@@ -3888,8 +3900,6 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
   numbered g valid s fun g valid s => Core.Tactic.Seal.part g fun g => do
     let some g ← entries k g (.fvar valid) | return
     let alone := fun (g : MVarId) (valid s : FVarId) => condensedBy g fun plain g short => do
-      -- a normal form that was not found must not cost the path its own effort
-      if short == g then withCurrHeartbeats <| follow k g valid s else
       let ready ← saveState
       let effort := (← readThe Core.Context).maxHeartbeats
       -- The normal form makes most long paths easier and a few harder. A path that ends at its budget gets
@@ -3901,25 +3911,38 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
       -- A search that ends before its budget without a counterexample has not decided anything either, so the facts as
       -- they were get their turn as well. More of the same budget would not help it. If nothing proves the path, the
       -- report is about what that search left open.
-      let rec tries (deep ended : Option MVarId) (last : Option Exception) :
-          List (Tactic.SavedState × MVarId × Nat × Bool) → TacticM Unit
+      -- The bounds of caps come late, and only if an attempt has met a cap: they lead the search another way, which is far
+      -- longer for some paths. What proves the path without them stays as cheap as it is. The normal form is the one that
+      -- was found without them. With them the first of two long divisions can end so early that the second one is no
+      -- longer recognized, and then its steps are in all facts.
+      let rec tries (deep ended : Option MVarId) (last : Option Exception) : List Attempt → TacticM Unit
         | [] => do if let some e := last then throw e
-        | (state,g,effort,names) :: rest => do
-          if deep == some g || ended == some g && !names then return ← tries deep ended last rest
-          state.restore
+        | a :: rest => do
+          let met := (← (← Core.Tactic.Undecided.store).get).capped
+          let vain := if a.caps then !met else deep == some a.goal || ended == some a.goal && !a.names
+          if vain then return ← tries deep ended last rest
+          a.state.restore
+          let g := a.goal
           let with_ (c : Core.Context) : Core.Context := {c with
-            maxHeartbeats := effort, options := if names then hence.core.names.set c.options true else c.options}
+            maxHeartbeats := a.effort, options :=
+              let options := if a.names then hence.core.names.set c.options true else c.options
+              if a.caps then hence.core.caps.set options true else options}
           tryCatchRuntimeEx (withTheReader Core.Context with_ <|
-              withCurrHeartbeats <| if names then condensedBy g fun _ g short =>
+              withCurrHeartbeats <| if a.names then condensedBy g fun _ g short =>
                   if short == g then follow k g valid s else followShort k short valid s
-                else if g == short then followShort k g valid s else follow k g valid s) fun e => do
+                else if a.short then followShort k g valid s else follow k g valid s) fun e => do
             if e.isInterrupt || !e.isRuntime && Blame.hasExample e.toMessageData then throw e
             if hence.core.steps.get (← getOptions) then say m!"    an attempt ended: {e.toMessageData}"
+            -- What ended with the bounds of caps says nothing about the same facts without them.
             if e.isRuntime then
-              tries (if e.isMaxRecDepth then some g else deep) ended (if last.any (!·.isRuntime) then last else some e) rest
-            else tries deep (some g) (some <| (last.filter (!·.isRuntime)).getD e) rest
-      let last := if hence.core.patient.get (← getOptions) then [(ready,short,3*effort,false)] else []
-      tries none none none ([(ready,short,effort,false),(plain,g,effort/2,false),(plain,g,effort,true)] ++ last)
+              tries (if e.isMaxRecDepth && !a.caps then some g else deep) ended (if last.any (!·.isRuntime) then last else some e) rest
+            else tries deep (if a.caps then ended else some g) (some <| (last.filter (!·.isRuntime)).getD e) rest
+      -- a normal form that was not found must not cost the path its own effort
+      if short == g then return ← tries none none none [{state := ready, goal := g, effort},{state := ready, goal := g, effort, caps := true}]
+      let first : Attempt := {state := ready, goal := short, effort, short := true}
+      let last := if hence.core.patient.get (← getOptions) then [{first with effort := 3*effort}] else []
+      tries none none none ([first,{state := plain, goal := g, effort := effort/2},{state := plain, goal := g, effort, names := true},
+        {first with caps := true}] ++ last)
     if (← choosing g).isEmpty then return ← alone g valid s
     -- To find the normal form takes longer than all that comes after it, and it is the same for every number of such
     -- an unknown. So the numbers share one. Whatever is open then is tried with a form for each number of its own.
@@ -4311,6 +4334,18 @@ private def owing (g : MVarId) (shared := false) : TacticM Unit := do
     let most := if hence.core.patient.get (← getOptions) then 3*effort else effort
     within (if shared then effort/2 else most) g
 
+/-- Runs `find`, and once more with the bounds of caps if it ends undecided and has met a cap, as `cases_` does for a
+path. The report is about what the first run left open. -/
+private def capsLast (find : TacticM Unit) : TacticM Unit := do
+  let saved ← saveState
+  let vain (e : Exception) := e.isInterrupt || !e.isRuntime && Blame.hasExample e.toMessageData
+  tryCatchRuntimeEx find fun e => do
+    if vain e || !(← (← Core.Tactic.Undecided.store).get).capped then throw e
+    if hence.core.steps.get (← getOptions) then say m!"    ended without the bounds of caps: {e.toMessageData}"
+    saved.restore
+    tryCatchRuntimeEx (withTheReader Core.Context (fun c => {c with options := hence.core.caps.set c.options true}) <|
+        withCurrHeartbeats find) fun e' => throw (if vain e' then e' else e)
+
 /-- One arrival at the head of a loop, or the bounds of the arguments at a call of a library. -/
 def arrival (k : Known) (bounds := false) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
@@ -4322,7 +4357,7 @@ def arrival (k : Known) (bounds := false) (g : MVarId) : TacticM Unit := do
   let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let some g ← limited k g (rests free) s | return
   let some g ← entries k g (.fvar valid) | return
-  if bounds then arith g else owing g
+  capsLast <| if bounds then arith g else owing g
 
 /-- What a function owes at a loop or a join, whatever its arguments are. -/
 def always (k : Known) (g : MVarId) : TacticM Unit := do
