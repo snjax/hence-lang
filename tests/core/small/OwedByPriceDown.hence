@@ -1,0 +1,22 @@
+// REFUSED condition
+// Like OwedByPrice, but the part is rounded down: what stays can be more than the rest of the shares is worth.
+contract OwedByPriceDown {
+  entity Holder(owner: address) { shares: uint256 owed: uint256 }
+  state supply, promised: uint256
+  state top: UInt
+  invariant top <= 10^33
+  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.owed) = promised
+  invariant each h: Holder, h.owed * 10^27 <= h.shares * top
+  invariant promised * 10^27 <= supply * top
+  error TooMany(UInt)
+  external leave(units: UInt) {
+    let had = Holder(caller).shares
+    require units > 0 && units <= had else TooMany(units)
+    let part = max ? { part * had <= Holder(caller).owed * units }
+    Holder(caller).shares -= units
+    Holder(caller).owed -= part
+    supply -= units
+    promised -= part
+  }
+}

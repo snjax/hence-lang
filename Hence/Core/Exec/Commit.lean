@@ -278,6 +278,14 @@ theorem total_of {T : String} {tys : List Ty} {e : Expr} {v : Nat} (valid : Vali
 theorem holds_sum {T : String} {tys : List Ty} {e : Expr} {v : Nat} (eval : e.eval s nobody [] = some v)
     (total : Total s T tys v) : (Rule.sum T tys e).Holds s := ⟨v,eval,total⟩
 
+/-- The total that a rule about a sum fixes, from the rule alone. -/
+theorem total_holds {T : String} {tys : List Ty} {e : Expr} {v : Nat} (rule : (Rule.sum T tys e).Holds s)
+    (eval : e.eval s nobody [] = some v) : Total s T tys v := by
+  obtain ⟨n,h,total⟩ := rule
+  rw [eval] at h
+  cases h
+  exact total
+
 /-- Another solution does not lower the fraction of an invariant either. -/
 theorem solution_grows {t : State} (sol : Solution p first us s t) (later : first = false) (i : Invariant)
     (mem : i ∈ p.invariants) {x y : Expr} (rule : i.rule = .grows x y) {n d n' d' : Nat}
