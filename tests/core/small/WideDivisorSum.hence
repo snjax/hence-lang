@@ -1,0 +1,15 @@
+// VERIFIED
+// What a swap pays. The input is unlimited, so the divisor can be wider than one word.
+contract WideDivisorSum {
+  const MAX = 2^112
+  state ethers, tokens: uint256
+  invariant ethers <= MAX && tokens <= MAX
+
+  constructor(a: UInt, b: UInt) {
+    require a <= MAX && b <= MAX
+    ethers = a
+    tokens = b
+  }
+
+  external view quote(input: UInt) = input * 997 * tokens / (ethers * 1000 + input * 997)
+}

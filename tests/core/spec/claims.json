@@ -1291,6 +1291,12 @@
   "8 refuted",
   "9 open"
  ],
+ "tests/core/small/WideDivisorSum.hence": [
+  "6 proved"
+ ],
+ "tests/core/small/WideDivisorUp.hence": [
+  "7 proved"
+ ],
  "tests/core/small/WriteOff.hence": [
   "15 proved",
   "16 proved"
