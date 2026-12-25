@@ -30,14 +30,16 @@ theorem cells {s : State} (zero : ∀ ks, s "a" ks = 0) (c : Storage.Cell) : (pa
 /-- States that differ in `b` have the same storage. -/
 theorem missing : ¬ (package []).Determined := fun h => by
   let state (n : Nat) : State := fun t _ => if t = "b" then n else 0
-  have stands (n : Nat) : @Storage.Represents Hash.keccak (package []).layout [] (fun _ => 0) ((package []).cells (state n)) :=
-    @Storage.Represents.mk Hash.keccak _ _ _ _ (fun _ _ => (cells (fun _ => rfl) _).symm) (fun _ _ => cells (fun _ => rfl) _)
+  have stands (n : Nat) : @Storage.Represents Hash.keccak (package []).layout [] (fun _ => 0) ((package []).cells (state n))
+      (fun _ => 0) :=
+    @Storage.Represents.mk Hash.keccak _ _ _ _ _ (fun _ _ => (cells (fun _ => rfl) _).symm) (fun _ _ => cells (fun _ => rfl) _)
+      fun _ _ => rfl
   have valid (n : Nat) : Valid (package []).spec (state n) := by
     refine ⟨fun t m _ => ?_,fun _ m => absurd m List.not_mem_nil⟩
     rcases List.mem_cons.mp m with rfl | m
     · rfl
     · rw [List.mem_singleton.mp m]; rfl
-  have same := @h Hash.keccak _ _ _ _ (stands 0) (valid 0) (stands 1) (valid 1) _ (List.mem_cons_of_mem _ List.mem_cons_self) [] trivial
+  have same := @h Hash.keccak _ _ _ _ _ (stands 0) (valid 0) (stands 1) (valid 1) _ (List.mem_cons_of_mem _ List.mem_cons_self) [] trivial
   exact absurd same (by decide)
 
 def equation (b : Expr) : Expr := .op .eq (.op .add (.read "a" []) b) (.lit 100)

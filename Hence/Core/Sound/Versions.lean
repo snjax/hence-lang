@@ -93,8 +93,8 @@ namespace Succession
 /-- Where the contract stands. -/
 inductive Stage where
   | first (s : Spec.State)
-  /-- The second version at the address `x` runs. -/
-  | second (x : Address) (s : Spec.State)
+  /-- The second version at the address `x` runs. The first one left its storage in the state `was`. -/
+  | second (x : Address) (was s : Spec.State)
   /-- The authority has named the address `x` when its code was `c` and not the second version. -/
   | astray (x : Address) (c : Bytes)
 
@@ -114,13 +114,15 @@ def heritage (s : Spec.State) (x : Address) : Spec.State := C.upgrade.state (C.l
 
 def Ticks (now : Nat) : Prop := C.old.Ticks now ∧ C.new.Ticks now ∧ C.mover.Ticks now
 
-/-- What the world looks like in a stage. -/
+/-- What the world looks like in a stage. The second version finds the storage of the first one. A slot where it has no
+    entry holds what was left there, so the tables that it drops keep their last values. -/
 def At [Hash] (asked : List Bytes) (me : Address) (j : State) : Stage → Prop
   | .first s => j.ledger.code me = C.code ∧ C.Ticks (blockTime j) ∧
       C.old.At asked (account me (install me C.old.runtime j)) (.idle s)
-  | .second x s => j.ledger.code me = C.code ∧ C.Ticks (blockTime j) ∧ j.ledger.code x = C.new.runtime ∧ precompile x = false ∧
+  | .second x was s => j.ledger.code me = C.code ∧ C.Ticks (blockTime j) ∧ j.ledger.code x = C.new.runtime ∧ precompile x = false ∧
       s Spec.seat [] = Spec.seated (C.upgrade.number+1) x.val ∧
-      C.new.At asked (account me (install me C.new.runtime j)) (.idle s)
+      ∃ left, Represents C.old.layout asked left (C.old.cells was) ∧
+        C.new.At asked (account me (install me C.new.runtime j)) (.idle s) left
   | .astray _ _ => j.ledger.code me = C.code
 
 /-- How the stage changes in one entry. An upgrade happens once, and only the authority can do it. -/
@@ -128,8 +130,9 @@ inductive Later (me : Address) (now : Nat) : Stage → Stage → Prop
   | first {s t : Spec.State} (moves : C.old.Moves me now none s t) : Later me now (.first s) (.first t)
   | upgrade {s u t : Spec.State} {x : Address} {c : Spec.Ctx} (before : C.old.Moves me now none s u) (real : Genuine me now c)
       (allowed : C.upgrade.gate.Allows u c) (after : C.new.Moves me now none (C.heritage u x) t) :
-      Later me now (.first s) (.second x t)
-  | second {x : Address} {s t : Spec.State} (moves : C.new.Moves me now none s t) : Later me now (.second x s) (.second x t)
+      Later me now (.first s) (.second x (C.leaving u x) t)
+  | second {x : Address} {was s t : Spec.State} (moves : C.new.Moves me now none s t) :
+      Later me now (.second x was s) (.second x was t)
   | leave {s u : Spec.State} {x : Address} {code : Bytes} {c : Spec.Ctx} (before : C.old.Moves me now none s u)
       (real : Genuine me now c) (allowed : C.upgrade.gate.Allows u c) (some_ : code ≠ []) (other : code ≠ C.new.runtime) :
       Later me now (.first s) (.astray x code)
@@ -148,7 +151,7 @@ inductive Does [Hash] (asked : List Bytes) (j : State) (f : Frame) (a : Outcome)
   | upgrade {s : Spec.State} (x : Address) (named : Abi.input C.old.spec f.data = .method C.sig [x.val])
       (allowed : C.upgrade.gate.Allows s (ctx j f)) (exit : a.exit = .returned []) (kept : Kept f.owner j a.pending)
       (logs : a.pending.ledger.state.logs = j.ledger.state.logs) :
-      Does asked j f a (.first s) (.second x (C.heritage s x))
+      Does asked j f a (.first s) (.second x (C.leaving s x) (C.heritage s x))
   /-- The authority has called for an upgrade, and nothing has changed. There are no other reasons. -/
   | undone {s : Spec.State} (x : Address) (named : Abi.input C.old.spec f.data = .method C.sig [x.val])
       (allowed : C.upgrade.gate.Allows s (ctx j f)) (fail : a.exit.success = false) (back : a.pending = j)
@@ -157,9 +160,17 @@ inductive Does [Hash] (asked : List Bytes) (j : State) (f : Frame) (a : Outcome)
   | leave {s : Spec.State} (x : Address) (named : Abi.input C.old.spec f.data = .method C.sig [x.val])
       (allowed : C.upgrade.gate.Allows s (ctx j f)) (some_ : j.ledger.code x ≠ []) (other : j.ledger.code x ≠ C.new.runtime) :
       Does asked j f a (.first s) (.astray x (j.ledger.code x))
-  | second {x : Address} {s t : Spec.State} (passes : C.new.Passes asked j f s a t) :
-      Does asked j f a (.second x s) (.second x t)
+  | second {x : Address} {was s t : Spec.State} (passes : C.new.Passes asked j f s a t) :
+      Does asked j f a (.second x was s) (.second x was t)
   | astray (x : Address) (c : Bytes) : Does asked j f a (.astray x c) (.astray x c)
+
+/-- Whatever the change writes is a field of the second version. All these fields are single words. -/
+def tidy : Bool := C.mover.places.all fun (t,p) => !((C.upgrade.writes C.keep).map (·.1)).contains t ||
+  match C.mover.layout.entries[p.entry]? with
+  | some (.scalar slots) => C.new.layout.entries.any fun
+    | .scalar mine => mine.contains (slots[p.field]?.getD 0)
+    | _ => false
+  | _ => false
 
 /-- What the checker has proved. All but `sound` is computed. -/
 structure Checked : Prop where
@@ -179,6 +190,7 @@ structure Checked : Prop where
   before : placed C.mover C.old (C.old.spec.tables.map fun t => (t.name,t.name)) [] (C.upgrade.fresh C.keep) = true
   after : placed C.new C.mover (C.upgrade.carry C.keep)
     (C.upgrade.fields.filterMap fun l => match l.2 with | .value _ => some l.1 | .table _ => none) [] = true
+  tidy : C.tidy = true
   seated : C.upgrade.fields.lookup Spec.seat = some (.value
     (.op .add (.lit ((C.upgrade.number+1) * 2^160)) (.op .mod Spec.held (.lit (2^160)))))
   seatBefore : C.mover.seats = true

@@ -54,6 +54,7 @@ def Succession.conditions (C : Succession) : List (String × Bool) := [
     Sound.placed C.mover C.old (C.old.spec.tables.map fun t => (t.name,t.name)) [] (C.upgrade.fresh C.keep)),
   ("the second version finds every field where the change has left it",Sound.placed C.new C.mover (C.upgrade.carry C.keep)
     (C.upgrade.fields.filterMap fun l => match l.2 with | .value _ => some l.1 | .table _ => none) []),
+  ("every field that the change writes has a place in the second version",C.tidy),
   ("the upgrade writes the number of the next version",decide (C.upgrade.fields.lookup Spec.seat = some (.value
     (.op .add (.lit ((C.upgrade.number+1) * 2^160)) (.op .mod Spec.held (.lit (2^160))))))),
   ("the number of the version has a word of its own",C.mover.seats && C.new.seats)]
@@ -65,8 +66,8 @@ theorem Succession.passes_sound {C : Succession} (h : C.passes = true) (base : C
     (single : C.mover.Single (C.upgrade.mover C.keep)) (sound : C.upgrade.Sound C.new.spec) : C.Checked := by
   simp only [Succession.passes,Succession.conditions,List.all_cons,List.all_nil,Bool.and_true,Bool.and_eq_true,
     decide_eq_true_eq,bne_iff_ne,ne_eq,beq_iff_eq,Option.isNone_iff_eq_none] at h
-  obtain ⟨was,⟨alone,free⟩,other,still,orderly,move,⟨same,unlocked⟩,name,before,after,seated,seatBefore,seatAfter⟩ := h
-  exact ⟨base,was,next,alone,other,still,free,orderly,move,same,single,name,unlocked,before,after,seated,seatBefore,
+  obtain ⟨was,⟨alone,free⟩,other,still,orderly,move,⟨same,unlocked⟩,name,before,after,tidy,seated,seatBefore,seatAfter⟩ := h
+  exact ⟨base,was,next,alone,other,still,free,orderly,move,same,single,name,unlocked,before,after,tidy,seated,seatBefore,
     seatAfter,sound⟩
 
 /-- What two verified versions prove. `init` creates the second one by itself, and `init'` the first one, which

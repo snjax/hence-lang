@@ -1,6 +1,7 @@
 import Hence.Core.Sound.System
 import Hence.Core.Sound.Alone
 import Hence.Core.Sound.Says
+import Hence.Core.Sound.Confined
 
 /-! Our contracts in an open world.
 
@@ -524,9 +525,9 @@ structure Frames (P : Package) : Prop where
     words of their types. So no field is missing in what the theorem says about the storage. A field without a slot of
     its own follows from the others by an invariant. -/
 def _root_.Hence.Core.Package.Determined (P : Package) : Prop :=
-  ∀ [Hash] {asked : List Bytes} {storage : Nat → Nat} {s t : Spec.State},
-    Represents P.layout asked storage (P.cells s) → Spec.Valid P.spec s →
-    Represents P.layout asked storage (P.cells t) → Spec.Valid P.spec t →
+  ∀ [Hash] {asked : List Bytes} {storage left : Nat → Nat} {s t : Spec.State},
+    Represents P.layout asked storage (P.cells s) left → Spec.Valid P.spec s →
+    Represents P.layout asked storage (P.cells t) left → Spec.Valid P.spec t →
     ∀ T ∈ P.spec.tables, ∀ ks, Spec.keysFit (T.keys.map Spec.Ty.key) ks → s T.name ks = t T.name ks
 
 /-- Everything that is computed for a family of contracts. A single contract is
@@ -562,6 +563,8 @@ structure Guarantee (cs : List Child) : Prop where
   peers : ∀ C ∈ cs, ∀ x ∈ C.package.peers, ∃ D ∈ cs, D.name = x.1 ∧ D.package.spec = x.2
   /-- No field is missing in the states that `exact` speaks about. -/
   determined : ∀ C ∈ cs, C.package.Determined
+  /-- No storage changes but that of the entries that the specification changes. See `Visit.Spares` for one call. -/
+  confined : ∀ C ∈ cs, C.package.Confined
   /-- Every history is explained, if no two of the hashed inputs collide. This holds at the end of
       each transaction. A callee that is replaced later changes nothing about the time before. -/
   exact : ∀ [H : Hash] (asked : List Bytes) (j : State) (log : List Deed) (w : Chain),

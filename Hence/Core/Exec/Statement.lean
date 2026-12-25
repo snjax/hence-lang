@@ -96,8 +96,8 @@ def cells (s : Spec.State) (c : Storage.Cell) : Nat :=
   | none => 0
 
 /-- `asked` lists every preimage hashed in the whole history. -/
-def Stands [Hash] (asked : List EVM.Bytes) (a : Address) (j : State) (s : Spec.State) : Prop :=
-  Storage.Represents P.layout asked (j.ledger.state.current a) (P.cells s)
+def Stands [Hash] (asked : List EVM.Bytes) (a : Address) (j : State) (s : Spec.State) (left : Nat → Nat := fun _ => 0) : Prop :=
+  Storage.Represents P.layout asked (j.ledger.state.current a) (P.cells s) left
 
 /-- The bound of a call without calldata. -/
 def bare : Nat := if P.spec.receive.isSome then (P.gas.lookup "receive()").getD 0 else P.idle
@@ -153,7 +153,7 @@ inductive Package.Meets (P : Package) [Hash] (asked : List EVM.Bytes) (j : State
         (Abi.encode (Abi.outputs P.spec (Abi.input P.spec f.data)) r.values))
       (logs : o.pending.ledger.state.logs =
         j.ledger.state.logs ++ r.logs.map (Abi.log P.spec f.owner.val))
-      (stands : P.Stands asked f.owner o.pending r.state) (kept : Kept f.owner j o.pending)
+      (stands : ∀ left, P.Stands asked f.owner j s left → P.Stands asked f.owner o.pending r.state left) (kept : Kept f.owner j o.pending)
       (seen : o.observed = []) : Meets P asked j f s o r.state
 
 end Hence.Core

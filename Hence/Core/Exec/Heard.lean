@@ -134,7 +134,7 @@ the specification came as far as this call. The newest call is the first. -/
 def Past (P : Package) [Hash] (σ : Val) (f : Spec.Flow) : List Sent → Prop
   | [] => True
   | x :: xs => Past P σ f xs ∧ (x.during ≠ [] →
-      Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) ∧
+      Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) σ.left ∧
       Spec.Valid P.spec (σ.state x.id) ∧ (∃ g, Follows f ((x :: xs).reverse.map (·.heard σ)) g) ∧
       Stays P.spec f ((x :: xs).reverse.map (·.heard σ)))
 
@@ -188,7 +188,7 @@ theorem Past.stays [Hash] {P : Package} {σ : Val} {f g : Spec.Flow} {xs : List 
 
 theorem Past.known [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sent} (h : Past P σ f xs) :
     ∀ x ∈ xs, x.during ≠ [] →
-      Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) ∧ Spec.Valid P.spec (σ.state x.id) := by
+      Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) σ.left ∧ Spec.Valid P.spec (σ.state x.id) := by
   induction xs with
   | nil => nofun
   | cons x xs ih =>
@@ -207,7 +207,7 @@ def Leaf.Shows (P : Package) [Hash] (l : Leaf) (σ : Val) (f : Spec.Flow) : Prop
   | [] => False
   | x :: xs => ∃ q t k, Follows f (xs.reverse.map (·.heard σ)) (.call q (some ⟨t,x.during⟩) k) ∧
       Abi.sent q = some (x.asks σ) ∧ Spec.Valid P.spec t ∧
-      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells t)
+      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells t) σ.left
 
 /-- `Fulfills` for a path with calls. -/
 def Leaf.Obeys (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop :=
@@ -222,7 +222,7 @@ def Leaf.Obeys (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Pro
       l.data.den σ = Abi.encode (Abi.outputs P.spec i) r.values ∧
       logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) =
         r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
-      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells r.state)
+      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells r.state) σ.left
 
 /-- What is known when a frame finds its way open. -/
 structure _root_.Hence.Core.Package.Free (P : Package) (doors : List Nat) (σ : Val) (s : Spec.State) : Prop where

@@ -16,9 +16,9 @@ def _root_.Hence.Core.Package.solitary (P : Package) : Bool :=
 
 /-- The checked theorem about one call, for the calldata that `sel` accepts. -/
 def _root_.Hence.Core.Package.Serves (P : Package) (sel : Bytes → Prop) : Prop := ∀ [H : Hash] {asked : List Bytes} {a : Address} {j : State}
-  {f : Frame} {s : Spec.State}, P.Ready asked a j s → Physical a f → f.value ≤ j.ledger.balance a → supply j.ledger.balance < modulus → sel f.data →
+  {f : Frame} {s : Spec.State} {left : Nat → Nat}, P.Ready asked a j s left → Physical a f → f.value ≤ j.ledger.balance a → supply j.ledger.balance < modulus → sel f.data →
   (∀ b ∈ hashed j (start j f), b ∈ asked) → ¬ Collides H P.layout.fieldBits asked →
-  ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t
+  ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t left
 
 theorem serves_all {P : Package} (cert : P.Runtime) : Package.Serves P fun _ => True :=
   fun ready phys funds ether _ hashes safe => cert.call ready phys funds ether hashes safe
@@ -33,9 +33,9 @@ structure _root_.Hence.Core.Package.Single (P : Package) (m : Spec.Method) : Pro
 
 theorem serves_one {P : Package} {m : Spec.Method} (cert : Package.Single P m) :
     Package.Serves P (Selects · m.canonical) := by
-  intro H asked a j f s ready phys funds ether chosen hashes safe
+  intro H asked a j f s left ready phys funds ether chosen hashes safe
   obtain ⟨n,ls,ok,plain,bound,good⟩ := cert.explored
-  have route : ∀ x ∈ (Exec.Way.method m).route P.spec, x.holds (Exec.entryVal asked j f) := by
+  have route : ∀ x ∈ (Exec.Way.method m).route P.spec, x.holds (Exec.entryVal asked j f left) := by
     unfold Exec.Way.route Exec.filled
     rw [cert.bare]
     intro x mem
@@ -52,20 +52,21 @@ theorem serves_one {P : Package} {m : Spec.Method} (cert : Package.Single P m) :
     plain fun l ml => claim ▸ bound l ml
 
 variable [H : Hash] {P : Package} {me x : Address} {j : State} {f : Frame} {s : Spec.State} {asked : List Bytes}
+  {left : Nat → Nat}
 
 /-- One call of the account that the code at `x` answers. -/
 theorem guest {sel : Bytes → Prop} (closed : Package.solitary P = true) (cert : Package.Serves P sel) (chosen : sel f.data) (owner : f.owner = me) (at_x : f.codeAt = x)
     (native : precompile me = false) (native' : precompile x = false) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (code : j.ledger.code x = P.runtime)
-    (tick : P.Ticks (blockTime j)) (at_ : P.At asked (account me (install me P.runtime j)) (.idle s))
+    (tick : P.Ticks (blockTime j)) (at_ : P.At asked (account me (install me P.runtime j)) (.idle s) left)
     (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H P.layout.fieldBits asked) :
     ∃ b t, run j f = some b ∧ (∀ Q, Watched Q j (start j f) b) ∧ b.observed = [] ∧
       P.Meets asked (install me P.runtime j) {f with codeAt := me} s
         {b with pending := install me P.runtime b.pending} t ∧
-      P.Ready asked me (install me P.runtime b.pending) t := by
+      P.Ready asked me (install me P.runtime b.pending) t left := by
   simp only [Package.solitary,Bool.and_eq_true] at closed
   obtain ⟨⟨same,_⟩,some_⟩ := closed
-  have ready : P.Ready asked me (install me P.runtime j) s :=
-    ⟨at_.code,at_.phase.2.1,at_.phase.2.2,at_.words,at_.brief,tick⟩
+  have ready : P.Ready asked me (install me P.runtime j) s left :=
+    ⟨at_.code,at_.phase.2.1,at_.phase.2.2,at_.words,at_.brief,at_.quiet,tick⟩
   have img : image (start j f) = P.runtime := by
     change j.ledger.code f.codeAt = _
     rw [at_x]; exact code

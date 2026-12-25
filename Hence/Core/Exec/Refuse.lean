@@ -492,7 +492,7 @@ def Package.Stored (P : Package) (s : Spec.State) : Prop :=
   ∀ c, P.layout.Valid c → P.cells s c < modulus
 
 theorem Package.Stands.stored {P : Package} [Hash] {asked : List EVM.Bytes} {a : World.Address}
-    {j : World.Execution.State} {s : Spec.State} (wf : P.layout.WellFormed) (h : P.Stands asked a j s)
+    {j : World.Execution.State} {s : Spec.State} {left : Nat → Nat} (wf : P.layout.WellFormed) (h : P.Stands asked a j s left)
     (words : ∀ k, k < modulus → j.ledger.state.current a k < modulus) : P.Stored s := by
   intro c valid
   by_cases known : P.layout.Asked asked c

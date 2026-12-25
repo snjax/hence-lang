@@ -28,7 +28,7 @@ theorem Package.At.like {x y : Account} {φ : Phase} (h : P.At asked x φ) (code
   cases code
   cases storage
   cases transient
-  exact ⟨h.code,h.words,h.brief,h.phase⟩
+  exact ⟨h.code,h.words,h.brief,h.quiet,h.phase⟩
 
 theorem Package.like_rel {x y : Account} (code : y.code = x.code) (storage : y.storage = x.storage)
     (transient : y.transient = x.transient) (time : y.time = x.time) : (P.rules asked me).Rel x y :=
@@ -1075,24 +1075,7 @@ structure Rested (K : Lore) (asked : List Bytes) (w : Chain) : Prop where
 theorem Opens.rests (opens : Opens K.cs w k) (h : (a,C) ∈ w.ours) (rests : Rests K asked a C w.state)
     (ages : K.Ages (blockTime w.state) (blockTime k)) : Rests K asked a C k := by
   obtain ⟨s,past,at_⟩ := rests
-  obtain ⟨code,words,brief,lock,stands,valid⟩ := at_
-  refine ⟨s,K.ages past ages,(opens.code a C h).trans code,?_,?_,?_,?_,valid⟩
-  · change ∀ x, _ → k.ledger.state.current a x < _
-    rw [opens.storage a C h]; exact words
-  · change ∀ x, _ → k.ledger.state.transient a x < _
-    rcases opens.transient a C h with e | e <;> rw [e]
-    · exact brief
-    · exact fun _ _ => Nat.two_pow_pos 256
-  · unfold Package.lock at lock ⊢
-    split
-    · rfl
-    next g eq =>
-      rw [eq] at lock
-      change k.ledger.state.transient a g = 0
-      rcases opens.transient a C h with e | e <;> rw [e]
-      exact lock
-  · change Represents _ _ (k.ledger.state.current a) _
-    rw [opens.storage a C h]; exact stands
+  exact ⟨s,K.ages past ages,at_.later (opens.code a C h) (opens.storage a C h) (opens.transient a C h)⟩
 
 /-- A history whose block times follow each other as this lore needs. -/
 inductive Chronicle (K : Lore) (asked : List Bytes) : Chain → List Deed → Chain → Prop
