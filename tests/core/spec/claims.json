@@ -548,6 +548,14 @@
   "7 proved",
   "8 proved"
  ],
+ "tests/core/small/FeeInParts.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/FeeInPartsOver.hence": [
+  "7 proved",
+  "8 refuted"
+ ],
  "tests/core/small/FeeOnExit.hence": [
   "9 proved",
   "10 proved",
@@ -795,6 +803,16 @@
  ],
  "tests/core/small/PartOfAllUp.hence": [
   "5 refuted"
+ ],
+ "tests/core/small/PartsOfPayout.hence": [
+  "8 proved",
+  "9 proved",
+  "10 open"
+ ],
+ "tests/core/small/PartsOfPayoutUp.hence": [
+  "7 proved",
+  "8 proved",
+  "9 refuted"
  ],
  "tests/core/small/PartsPerDay.hence": [
   "5 proved"

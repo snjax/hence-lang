@@ -4,6 +4,7 @@ import Hence.Core.Tactic.Stages
 import Hence.Core.Tactic.Balance
 import Hence.Core.Tactic.Pin
 import Hence.Core.Tactic.Middle
+import Hence.Core.Tactic.Payout
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
 namespace Hence.Core.Tactic
@@ -1183,6 +1184,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
           if ok then return none
   if ← quickly (Optima.compare g t fun g => quickly (return (← solve g 0).isNone)) then return none
   if ← Verify.stage "the next number" <| beyond g t then return none
+  if ← payout g t fun g => quickly (return (← solve g 0).isNone) then return none
   for (a,b,p) in ← Optima.passed normalize do
     if (← quickLe a b).isNone then
       modify fun s => {s with normal := {}, fruitless := {}, facts := s.facts.push (mkExpectedPropHint p (mkNatLE a b))}

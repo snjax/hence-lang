@@ -2599,4 +2599,58 @@ example (n v t o Y : Nat) (_ : ¬t = 0) (_ : 5*(n*v)/(5*t+o) ≤ Y % modulus) (_
 #guard_msgs (error, substring := true) in
 example (X d Y : Nat) (_ : ¬d = 0) (_ : X/d ≤ Y % 8) (_ : 7*d ≤ X) : False := by core_arith
 
+/-! ### The parts of an amount
+
+The sum of the rates has a number as its bound, and each part is rounded down. The bound has to be multiplied by the
+amount before the linear solver can use it. One part may be rounded up, and from below one of them has to be. -/
+
+section
+variable (f a b c d s t : Nat)
+example (_ : a+b ≤ 10000) : f*a/10000 + f*b/10000 ≤ f := by core_arith
+example (_ : a+b ≤ 10000) (_ : s ≤ t) : s + (f*a/10000 + f*b/10000) ≤ t + f := by core_arith
+example (_ : a+b+c < 10001) : f*a/10000 + f*b/10000 + f*c/10000 ≤ f := by core_arith
+example (_ : a+b+c ≤ 10000) : f*a/10000 + f*b/10000 ≤ f := by core_arith
+example (_ : 2*a+b ≤ 10000) : f*(2*a)/10000 + f*b/10000 ≤ f := by core_arith
+example (_ : a+b ≤ 5000) : f*a/10000 + f*b/10000 ≤ f/2 := by core_arith
+example (_ : a+b ≤ 10000) : f*s*a/10000 + f*s*b/10000 ≤ f*s := by core_arith
+example (_ : a+b ≤ 10000) : (f*a+9999)/10000 + f*b/10000 ≤ f := by core_arith
+example (_ : a+b ≤ 10000) : f*a/10000 ≤ f - f*b/10000 := by core_arith
+example (_ : 10000 ≤ a+b) : f ≤ (f*a+9999)/10000 + f*b/10000 := by core_arith
+-- a divisor that is no number, and a bound that is none
+example (_ : 0 < d) (_ : a+b+c ≤ d) : f*a/d + f*b/d + f*c/d ≤ f := by core_arith
+example (_ : a+b ≤ c) (_ : c ≤ 10000) : f*a/10000 + f*b/10000 ≤ f := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : a+b ≤ 10001) : f*a/10000 + f*b/10000 ≤ f := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : a+b ≤ 10000) : (f*a+9999)/10000 + (f*b+9999)/10000 ≤ f := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : 10000 ≤ a+b) : f ≤ f*a/10000 + f*b/10000 := by core_arith
+end
+
+/-! ### A payout that is computed from a share
+
+The price does not fall if no more is paid than the share `G`. What is paid is less a fee, or a part of `G`, or both. -/
+
+section
+variable (A T u G F o w Z : Nat)
+example (_ : Z ≤ G) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) : (A+1)*(T-u+1) ≤ (A - Z + 1)*(T+1) := by core_arith
+example (_ : o ≤ 10000) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) :
+    (A+1)*(T-u+1) ≤ (A - G*o/10000 + 1)*(T+1) := by core_arith
+example (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) : (A+1)*(T-u+1) ≤ (A - (G-G/100) + 1)*(T+1) := by core_arith
+example (_ : o+w ≤ 10000) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : F = G/100) (_ : F*o/10000 + (G-F) + F*w/10000 ≤ A) :
+    (A+1)*(T-u+1) ≤ (A - (F*o/10000 + (G-F) + F*w/10000) + 1)*(T+1) := by core_arith
+example (_ : o+w ≤ 10000) (_ : F ≤ G) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) :
+    (A+1)*(T-u+1) ≤ (A - (G-F+F*o/10000+F*w/10000) + 1)*(T+1) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : o ≤ 10001) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) :
+    (A+1)*(T-u+1) ≤ (A - G*o/10000 + 1)*(T+1) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G < A) : (A+1)*(T-u+1) ≤ (A - (G-G/100+1) + 1)*(T+1) := by core_arith
+end
+
 end Hence.Core.Tactic.Tests
