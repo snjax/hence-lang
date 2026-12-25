@@ -1,6 +1,6 @@
 # Your first contract
 
-**This is a beta.** Hence still refuses many correct contracts, and there was no independent audit. The [release notes](../BETA.1.md) name what it cannot do yet.
+**This is a beta, without an independent audit.** Hence still refuses [many correct contracts](../BETA.1.md#limits). Read [what you have to trust and what is not proved](trust.md).
 
 Reserve 250 units from a budget of 10,000 and charge a fee of 3. What does the fee balance have to be afterwards? You do not have to write it down. The invariant leaves **one** answer, and Hence finds it.
 
