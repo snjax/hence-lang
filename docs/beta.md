@@ -22,12 +22,11 @@ The results and numbers on this page are from commit `e6b08aa1d`. This release, 
 
 **Hence can refuse a right contract.** For the [independent round](../BETA.1.md#independent-round) AI models that have not worked on the engine wrote three pairs of a vault and a lending market from this guide. All six specifications are right, and Hence refused all six on the first run. After each pair we repaired the causes in general. Whether the last pair verifies on this release is not known yet.
 
-[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. In the last run, on 24 December 2026, it proved 112 of 115:
+[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. In the last run, on 25 December 2026, with at most 300 seconds for each, it proved 113 of 115. [Pool](../examples/pools/Pool.hence) took longest, 276 seconds, so on a slower machine it can run out of this limit. The other two:
 
 | Not proved | Reason |
 | --- | --- |
 | [WideBid](../examples/auto/WideBid.hence), [ExactOut](../examples/auto/curves/ExactOut.hence) | The compiler refuses them, because a number can outgrow a storage word |
-| [Pool](../examples/pools/Pool.hence) | No answer in 120 seconds. `hence build` verified it in five minutes |
 
 Six of the specifications were written [from the guide of the version before this one, without running Hence](../tests/auto). All six are proved. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 

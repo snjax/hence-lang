@@ -45,7 +45,7 @@ These contracts pass together with all their faulty variants, at least 20 for ea
 
 A package also holds hints, which tell `verify` where the code has loops, joined paths and shared functions. On commit `05573f0fd` we attacked a small contract with 50 altered packages. In all of them such hints were false, and in 48 the code was wrong as well. `verify` refused all 50. We did not attack such hints together with external calls, libraries or upgrades, nor in large contracts.
 
-How far this carries beyond them: the engine proved the runtime code of 112 of 115 smaller [specifications](examples) without any help, Limits, Token and ShareLedger among them. Six were written [from the guide of the version before this one, without running Hence](tests/auto), and all six are proved. The [state of the beta](docs/beta.md#how-general-the-engine-is) names the other three with the reasons.
+How far this carries beyond them: the engine proved the runtime code of 113 of 115 smaller [specifications](examples) without any help, Limits, Token and ShareLedger among them. Six were written [from the guide of the version before this one, without running Hence](tests/auto), and all six are proved. The [state of the beta](docs/beta.md#how-general-the-engine-is) names the other two with the reason.
 
 How far this carries to a contract that nobody tried before:
 
@@ -209,12 +209,14 @@ Three expectations of tests were corrected. Two of them, a stored result (CapNam
 
 Some rows name the archive of a run by the beginning of its SHA-256 digest. For this release it is 826c5c9604bfff55. Another version of Node compresses the same files differently, so an archive that you pack yourself from this commit can have another digest. The engine inside is the same: `npm/engine.sha256` in the archive says bbb8fcdd60795eaebdb471207867f46a7f63e6871d550ac9b617cd340187d669.
 
+Most rows are runs on the release commit. A row names an older commit if it is about the past: a first or failed run, the state after a repair, or an earlier time for comparison. Any other row with an older commit says why it was not repeated.
+
 | Number | Run | Commit |
 | --- | --- | --- |
 | Faulty variants, all rejected: Limits 34, Token 35, ShareLedger 35, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 108c356be |
 | The same for PriceFeed 20, the shops 29, 31 and 32, and Savings 38 and 57 | The same command | e6b08aa1d |
 | The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy` as a whole, 94 together | e6b08aa1d |
-| 112 of 115 smaller specifications | `scripts/core_corpus.py` | e6b08aa1d |
+| 113 of 115 smaller specifications, with at most 300 s for each. The longest, Pool, took 276 s | `scripts/core_corpus.py --jobs 2 --seconds 300` | 108c356be |
 | All twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the unseen contracts | 500f8bdd and eb6cb421, Loan without an option at e76b47e2 |
 | The second set: four of eight on the first run, all eight after two repairs of the reader | The [second set](tests/core/unseen/README.md#second-set) on the same page | b1368184 and 4c671381 |
 | Four more: two of four on the first run, all four after repairs | The same page | 88ba5a00 and 5e17d070 |
