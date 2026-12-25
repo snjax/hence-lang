@@ -407,7 +407,7 @@ The types give every method, event and error its signature. The `abi` section ad
 contract Market {
   enum Coin { dai, usdc }
   entity Member(owner: address) { points: UInt }
-  state reserve: UInt[Coin]
+  state reserve: uint256[Coin]
   state feeRate: UInt
   invariant feeRate <= 100
   event Traded(address, Coin, UInt)
