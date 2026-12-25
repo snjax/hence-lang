@@ -140,11 +140,11 @@ def compiled(source, place, attack, callees):
 
 class Attack(SimpleNamespace):
     """`code` maps places to code, `hints` changes the hints, and `why` names the part of the theorem that excludes it. With
-    `success` the refusal counts only if the way to a successful end is open too, and not some way to a failure alone. With
-    `late` nothing but the type check of Lean stops the package, so no condition is named."""
-    def __init__(self, name, code=None, hints=None, why="", harmless=False, success=None, late=False):
+    `success` the refusal counts only if the way to a successful end is open too, and not some way to a failure alone. `first`
+    changes the hints of the version before. With `late` nothing but the type check of Lean stops the package, so no condition is named."""
+    def __init__(self, name, code=None, hints=None, why="", harmless=False, success=None, late=False, first=None):
         success = why in (REST, ENTRY, SPARE, LOGS, ANSWER) if success is None else success
-        super().__init__(name=name, code=code or {}, hints=hints, why=why, harmless=harmless, success=success, late=late)
+        super().__init__(name=name, code=code or {}, hints=hints, why=why, harmless=harmless, success=success, late=late, first=first)
 
 
 def store(slot, value="1"):
@@ -180,6 +180,7 @@ FAILS = "a call fails only for a reason of the specification: Acts"
 BIRTH = "the creation: Package.Begins"
 ENOUGH = "with the bound or more a call never lacks gas: Acts.short"
 PAID = "a creation moves no ether but the payment: Newborn.balance"
+TABLED = "a slot that changes belongs to a field of the source, with keys of its types: Package.Lies"
 HASH = "all but a few bits of two hashes have to differ: Layout.check, Collides"
 
 
@@ -279,7 +280,7 @@ COIN = [
     Attack("much gas makes the call fail", {"entry": when("5000000 GAS GT", "INVALID")}, why=ENOUGH),
     Attack("much gas is burned", {"entry": when("5000000 GAS GT", "0 4 GAS DIV 20 MUL MSTORE")}, why=ENOUGH),
     Attack("gas is burned if there is plenty", {"entry": when("1000000 GAS GT", "0 500000 MSTORE")},
-           why="only the check: the theorem does not limit the gas that a call uses, but the report shows a bound"),
+           why="a call uses at most its bound, however much gas it gets: Acts.paid"),
     Attack("much gas is burned at the end", {"success": "0 4 GAS DIV 20 MUL MSTORE"}, why=ENOUGH),
     # The creation.
     Attack("the creation writes to a slot of no entry", {"creation": store(FREE)}, why=REST),
@@ -297,8 +298,17 @@ COIN = [
     # Hints about honest code that make the theorem say less.
     Attack("records so wide that hashes collide", hints=lambda h: h["layout"].update(fieldBits=161), why=HASH),
     Attack("records that are wider than needed", hints=lambda h: h["layout"].update(fieldBits=6), why=HASH),
-    Attack("an entry of the hints without a use", hints=named("ghost", FREE), harmless=True),
-    Attack("a bank of the hints over everything", hints=lambda h: extra(h, "ghost", {"direct": [2**200], "bits": 160}), harmless=True),
+    Attack("an entry of the hints without a use", hints=named("ghost", FREE), why=TABLED),
+    Attack("a bank of the hints over everything", hints=lambda h: extra(h, "ghost", {"direct": [2**200], "bits": 160}), why=TABLED),
+    # The other numbers of the hints. None of them can make an assumption of the theorem stronger.
+    Attack("a tag of another length", hints=lambda h: h["layout"].update(tagBytes=11), why=ENTRY),
+    Attack("a tag without bytes", hints=lambda h: h["layout"].update(tagBytes=0), why=ENTRY),
+    Attack("hashed keys of one byte", hints=lambda h: h["layout"]["entries"][-1].update(widths=[1, 32]), why="Package.Determined"),
+    Attack("a gas bound that no block has room for", hints=lambda h: h["methods"][0]["gas"].update(max=2**24), why="Package.Affordable"),
+    Attack("a gas bound of zero", hints=lambda h: h["methods"][0]["gas"].update(max=0), why=ENOUGH),
+    Attack("a call fails below a high bound", {"success": when("9000000 GAS LT", "INVALID")},
+           lambda h: [m["gas"].update(max=10_000_000) for m in h["methods"]], why="only the check: Acts.short allows it below the bound, which the report shows"),
+    Attack("a high bound, which the report shows", hints=lambda h: [m["gas"].update(max=10_000_000) for m in h["methods"]], harmless=True),
     Attack("a table without a place", hints=lambda h: h["places"].pop("paused"), why="Package.Determined"),
     Attack("a table for few keys", hints=lambda h: h["layout"]["entries"][0].update(bits=8), why="Package.Determined"),
     Attack("two tables in one place", hints=lambda h: h["places"].update(paused=h["places"]["owner"]), why="Package.Determined"),
@@ -399,6 +409,15 @@ V2 = [
     Attack("a new table that the hints do not call empty", hints=lambda h: h["move"].update(blank=[]), why=VERSION),
     Attack("a new table where the old one was", hints=lambda h: h["move"]["places"].update({"$new.count": h["move"]["places"]["old"]}), why=VERSION, late=True),
     Attack("a delegate call of its own", {"entry": when(f"CALLER {EVIL} EQ", "0 0 100 0 4 CALLDATALOAD GAS DELEGATECALL STOP")}, why=MACHINE),
+    # The numbers of the three layouts.
+    Attack("wide records in the second version", hints=lambda h: h["layout"].update(fieldBits=161), why=HASH),
+    Attack("wide records in the change", hints=lambda h: h["move"]["layout"].update(fieldBits=161), why=HASH),
+    Attack("wide records in both versions and in the change", hints=lambda h: [x["layout"].update(fieldBits=161) for x in (h, h["move"])],
+           first=lambda h: h["layout"].update(fieldBits=161), why=HASH),
+    Attack("a tag of another length in the second version", hints=lambda h: h["layout"].update(tagBytes=31), why=ENTRY),
+    Attack("a tag of another length in the change", hints=lambda h: h["move"]["layout"].update(tagBytes=31), why=VERSION),
+    Attack("a price of zero for the change", hints=lambda h: [m["gas"].update(max=0) for m in h["methods"] if m["signature"] == h["move"]["method"]],
+           why="Succession.need"),
 ]
 SETS = {"Coin": COIN, "Club": CLUB, "Nursery": NURSERY, "Desk": DESK, "DeskV2": V2}
 
@@ -424,20 +443,33 @@ def raised(hints, honest):
 def tried(source, honest, callees, attack, folder):
     """What the engine says about the package of an attacker: None if it verifies, or a reason and the open conditions."""
     place = folder / "".join(c if c.isalnum() else "-" for c in attack.name)
+    if attack.first:
+        (before, old), new = callees[0], place.with_name(place.name + "-first")
+        shutil.copytree(old, new)
+        was = json.loads((new / "hints.json").read_text())
+        attack.first(was)
+        (new / "hints.json").write_text(json.dumps(was))
+        callees = [(before, new), *callees[1:]]
     compiled(source, place, attack, callees)
     hints = json.loads((place / "hints.json").read_text())
-    raised(hints, json.loads((honest / "hints.json").read_text()))
+    good = json.loads((honest / "hints.json").read_text())
+    raised(hints, good)
+    # Without an example of a creation the engine looks for one first and does not get to the proofs.
+    hints |= {k: good[k] for k in ("example", "examples") if k in good}
     if attack.hints:
         attack.hints(hints)
     (place / "hints.json").write_text(json.dumps(hints))
     if attack.code and all((place / x).read_text() == (honest / x).read_text() for x in ("creation.hex", "runtime.hex")):
         raise RuntimeError("the code is as before")
     try:
-        VERIFY(source, place, core.BLOCK, callees)
+        report = VERIFY(source, place, core.BLOCK, callees)
     except core.Rejected as exc:
         return exc.reason, exc.open
     except RuntimeError as exc:
         return "crash", [dict(goal=str(exc))]
+    bounds, shown = ({m["signature"]: int(m["gas"]["max"]) for m in hints["methods"]}, {m["signature"]: m["gas"] for m in report["methods"]})
+    if any(bounds.get(k) != v for k, v in shown.items()):
+        return "another bound in the report", [dict(goal=f"{shown} instead of {bounds}")]
     return None, []
 
 

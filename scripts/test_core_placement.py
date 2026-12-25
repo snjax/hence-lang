@@ -206,6 +206,9 @@ example (v : Talk) (value target : Nat) (input : EVM.Bytes) (h : v.asks = some (
         "the contract asks another address than the package says": (bytes_at(named, there(ADDRESS), there(ADDRESS-1)), "condition"),
         "the package names another address than the contract asks": (changed(hints=whole.hints | {
             "placement": whole.hints["placement"] | {"address": ADDRESS-1}}), "condition"),
+        # Accounts without code in the model of the EVM, but contracts of a later fork answer there.
+        **{f"the library is at the address {x:#x}, which is kept for precompiled contracts": (asking(root, address=x), "callee")
+           for x in (0x2, 0xb, 0x100, 0xffff)},
         "the call of another contract is named as one of the library": (changed(hints=whole.hints | {
             "calls": [c if c.get("library") else c | {"library": True, "signature": whole.library.hints["requires"][0]["signature"]}
                       for c in whole.hints["calls"]]}), "callee"),

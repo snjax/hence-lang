@@ -95,8 +95,10 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (
   if let some m := (P.spec.creation :: P.spec.methods ++ P.spec.receive.toList).find? (!·.keyed P.spec) then
     return ← fault "layout" s!"{m.name} writes an entry, and nothing in the text of the source keeps its key within the type of the key"
   unless P.sane do return ← fault "layout" "the storage layout keeps all entries apart and has a place for every table that no invariant determines"
-  unless P.libraries.all (fun L => L.address < 2^160 && L.place.val ≠ 0 && !World.Calls.precompile L.place) do
-    return ← fault "callee" "a library has an address of its own, not one of a precompiled contract"
+  -- The theorem allows an account without code there, and in the model of Cancun it answers nothing. Later forks have added
+  -- precompiled contracts, and more will come, so all their numbers are left out, as in `hence build --library`.
+  unless P.libraries.all (fun L => 0xFFFF < L.address && L.address < 2^160) do
+    return ← fault "callee" "a library has an address of its own, above those that are kept for precompiled contracts"
   let rows := ("constructor",need,P.creationPrice init) :: P.spec.methods.map fun m =>
     (m.canonical,(P.gas.lookup m.canonical).getD 0,Package.callPrice m)
   let rows := rows ++ P.spec.receive.toList.map fun _ => ("receive()",P.bare,21000)
