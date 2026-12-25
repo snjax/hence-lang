@@ -1,0 +1,34 @@
+// VERIFIED
+// Whoever leaves takes a part of the gift: the units times a percentage, rounded once over the product of both divisors.
+// Not all units leave, so a part of the gift stays.
+contract GiftPart {
+  entity Holder(owner: address) { units: uint256 }
+  state total, funds, opened: uint256
+  state part: uint256
+
+  invariant sum(Holder.units) = total
+  invariant total <= funds
+  invariant funds > total || opened == 0
+  invariant part <= 100
+
+  external join(n: UInt) {
+    require opened == 0 && n > 0
+    Holder(caller).units += n
+    total += n
+    funds += n
+  }
+
+  external gift(n: UInt) {
+    require opened == 0 && n > 0
+    funds += n
+    opened = now
+  }
+
+  external leave(n: UInt) {
+    require n > 0 && n <= Holder(caller).units && n < total
+    let extra = max ? { extra * total * 100 <= n * (funds - total) * part }
+    Holder(caller).units -= n
+    total -= n
+    funds -= n + extra
+  }
+}

@@ -2500,6 +2500,14 @@ example (r w : Nat) (_ : q < s) (_ : s < a) (_ : t ≤ v) (_ : 0 < v) (_ : r ≤
     s - q < a - q - q*(a-s)*t*r/(s*v*w) := by core_arith
 example (_ : q < s) (_ : s < a) (_ : t ≤ 365) : s - q < a - q - q*(a-s)*t/(s*365) := by core_arith
 example (b : Nat) (_ : q < s) (_ : s < a) (_ : t ≤ v) (_ : 0 < v) (_ : b*(s*v) ≤ q*(a-s)*t) : s - q < a - (q + b) := by core_arith
+example (f : Nat) (_ : q < s) (_ : s < a) (_ : f ≤ 10000) : s - q < a - q - q*(a-s)*(10000-f)/(s*10000) := by core_arith
+example (_ : q < s) (_ : s < a) (_ : t ≤ 50) : s - q < a - q - q*(a-s)*(2*t)/(s*100) := by core_arith
+example (_ : q ≤ s) (_ : 0 < s) (_ : s < a) : s - q < a - q - q*(a-s)*60/(s*100) := by core_arith
+example (p r w : Nat) (_ : q < s) (_ : s < a) (_ : t ≤ v) (_ : 0 < v) (_ : r ≤ w) (_ : 0 < w) (_ : p ≤ 100) :
+    s - q < a - q - q*(a-s)*t*r*p/(s*v*w*100) := by core_arith
+-- A divisor can have a sum as a factor.
+example (_ : q < s) (_ : s < a) (_ : t ≤ v) (_ : 0 < v) : s - q < a - q - q*(a-s)*t/((s+1)*v) := by core_arith
+example (w : Nat) (_ : q < s) (_ : s < a) (_ : 0 < v) : s - q < a - q - q*(a-s)*v/(s*(v+w)) := by core_arith
 -- Rounded up, for all shares, without a surplus, or with more than the whole of it nothing may be left.
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
@@ -2519,6 +2527,12 @@ example (_ : q ≤ s) (_ : 0 < s) (_ : 0 < d) (_ : t ≤ v) (_ : 0 < v) : q*d*t/
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (_ : q < s) (_ : 0 < d) (_ : t ≤ v) (_ : 0 < v) : (q*d*t + s*v - 1)/(s*v) < d := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : q < s) (_ : 0 < d) (_ : t ≤ 51) : q*d*(2*t)/(s*100) < d := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (w : Nat) (_ : q ≤ s) (_ : 0 < s) (_ : 0 < d) (_ : 0 < v) : q*d*v/(s*(v+w)) < d := by core_arith
 end
 
 end Hence.Core.Tactic.Tests
