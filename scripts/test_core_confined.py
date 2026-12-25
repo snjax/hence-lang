@@ -137,7 +137,7 @@ class Hidden(unittest.TestCase):
     def test_the_ether_of_a_constructor(self):
         link = codegen.link
 
-        def verify(added):
+        def verify(added, example=None):
             def linked(items, *rest):
                 if ("data", "runtime") in items:
                     # Directly before the size, DUP1 and the place of the runtime, which the constructor returns.
@@ -149,16 +149,18 @@ class Hidden(unittest.TestCase):
                 source = Path(folder) / "Purse.hence"
                 source.write_text(PURSE)
                 with patch.object(codegen, "link", linked):
-                    return core.build(source, Path(folder) / "package", 1 << 24)
+                    return core.build(source, Path(folder) / "package", 1 << 24, example=example)
 
-        self.assertEqual(verify([])["status"], "verified")
+        honest = verify([])
+        self.assertEqual(honest["status"], "verified")
         # PUSH0, POP. So it is not the place of the added code that is refused.
         self.assertEqual(verify([b"\x5f\x50"])["status"], "verified")
         for name, (added, why) in THEFTS.items():
             with self.subTest(theft=name):
+                # No example of a creation is found with this code. The proofs come first only if the package names one.
                 with self.assertRaises(core.Rejected) as caught:
-                    verify(added)
-                (row,) = caught.exception.open
+                    verify(added, honest["example"])
+                row = caught.exception.open[0]
                 self.assertEqual((row["method"], row["reason"]), ("constructor", "unsupported"))
                 self.assertRegex(row["goal"], f"^pc [0-9]+: {why}$")
 
