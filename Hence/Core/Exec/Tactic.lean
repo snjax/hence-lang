@@ -2025,13 +2025,15 @@ private def together (g : MVarId) (ps : Array Paired) (xs : Array (Expr × List 
   return some g
 
 /-- Proves a condition after a commit. An entry that it names can be a touched one, such as that of the owner if the owner
-calls. The condition asks the same, so these are its cases. If it names two sums that a rule compares, `ps` says how. This is
-tried first with the linear solver, and once more at the end, then also with the cases whether two touched places are one. -/
+calls. The condition asks the same, so these are its cases. `ps` says which sums a rule compares. If the condition names both of
+them, this is tried first with the linear solver. If it names one, this comes last, after the condition has failed without it.
+Then there are also the cases whether two touched places are one. -/
 private partial def settle (g : MVarId) (ps : Array Paired) (xs : Array (Expr × List Expr)) (depth := 8) (last := false) : TacticM Unit := do
   let places := (← untouched g xs).flatMap fun (_,T,touched,others) => ((touched ++ others).map ((T,·))).toArray
-  let near ← if ps.isEmpty then pure ps else g.withContext do
-    let named ← fields (namesOf (← factsOf)) (← instantiateMVars (← g.getType))
-    return ps.filter fun p => p.fields.all fun ts => ts.isEmpty || ts.any (named.contains <| toExpr ·)
+  let named ← if ps.isEmpty then pure #[] else g.withContext do
+    fields (namesOf (← factsOf)) (← instantiateMVars (← g.getType))
+  let names := fun (ts : List String) => ts.any (named.contains <| toExpr ·)
+  let near := ps.filter (·.fields.any names)
   let places := if last then places ++ near.flatMap fun p => ((p.places xs).map (mkConst ``Unit,·)).toArray else places
   let pair ← if depth == 0 then pure none else undecided g places
   let some (a,b) := pair | do
@@ -2041,9 +2043,11 @@ private partial def settle (g : MVarId) (ps : Array Paired) (xs : Array (Expr ×
       if let some g ← together g near xs then arith g
       return
     let s ← saveState
-    let some h ← together g near xs | return
-    if ← linear h then return
-    s.restore
+    let both := near.filter (·.fields.all fun ts => ts.isEmpty || names ts)
+    unless both.isEmpty do
+      let some h ← together g both xs | return
+      if ← linear h then return
+      s.restore
     try arith g catch _ =>
       s.restore
       settle g near xs depth true

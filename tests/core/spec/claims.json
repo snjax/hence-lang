@@ -564,6 +564,13 @@
   "7 proved",
   "8 refuted"
  ],
+ "tests/core/small/FillsBelowCap.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 open"
+ ],
  "tests/core/small/FillsBelowSizes.hence": [
   "6 proved",
   "7 proved",
