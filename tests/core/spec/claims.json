@@ -393,8 +393,14 @@
  "tests/core/formulas/RateLimit.hence": [
   "7 proved"
  ],
+ "tests/core/formulas/RewardClaimed.hence": [
+  "6 proved"
+ ],
  "tests/core/formulas/RewardPerToken.hence": [
   "7 proved"
+ ],
+ "tests/core/formulas/RewardStored.hence": [
+  "6 proved"
  ],
  "tests/core/formulas/VaultOffset.hence": [
   "7 proved",

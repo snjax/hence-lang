@@ -929,8 +929,22 @@ def quotientBound? (e : Expr) : M (Option Simp.Result) := do
     return some {expr := r, proof? := ← mkExpectedTypeHint pf (← mkEq e r)}
   return none
 
+theorem not_right {p q : Prop} (h : ¬q) : (p ∨ q) = p := propext ⟨fun x => x.resolve_right h,Or.inl⟩
+theorem not_left {p q : Prop} (h : ¬q) : (q ∨ p) = p := propext ⟨fun x => x.resolve_left h,Or.inr⟩
+
+/-- `p ∨ K*D ≤ A` is `p` if a fact bounds the quotient `A/D` below `K`. Alone `K*D ≤ A` is not decided this way: its
+negation is a fact that later steps read in this form. -/
+def otherHalf? (e : Expr) : M (Option Simp.Result) := do
+  let .app (.app (.const ``Or _) p) q := e | return none
+  for (r,s,rule) in [(p,q,``not_right),(q,p,``not_left)] do
+    let some (b,A) := rel? s ``LE.le | continue
+    let some lt ← belowMultiple? A b proveLe | continue
+    return some {expr := r, proof? := ← mkExpectedTypeHint (C rule #[r,s,C ``Nat.not_le_of_lt #[A,b,lt]]) (← mkEq e r)}
+  return none
+
 /-- Numbers compared part by part: the high parts, then the low parts if the high ones agree. -/
 partial def byParts (e : Expr) : M (Option Simp.Result) := do
+  if let some r ← otherHalf? e then return r
   if let some r ← positiveParts? e then return r
   if let some r ← quotientBound? e then return r
   if let some (e',h) ← arranged e then
@@ -1216,6 +1230,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if let some r ← wholeShare? proveLt proveLe x d then return some r
     if (lit? d).isNone then
       if let some lt ← belowDivisor x d then return ← done (L 0) (C ``Nat.div_eq_of_lt #[x,d,lt])
+      if let some lt ← belowMultiple? x d proveLe then return ← done (L 0) (C ``Nat.div_eq_of_lt #[x,d,lt])
     let p ← ordered x (lit? d).isSome
     let q ← orderedDivisor d
     if p.isNone && q.isNone then

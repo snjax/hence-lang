@@ -114,6 +114,19 @@ def someProducts (a b : Expr) : M (Option Expr) := do
   if r.isNone then set s
   return r.join
 
+theorem below_multiple {A D K : Nat} (pos : 0 < D) (h : A/D < K) : A < K*D := (Nat.div_lt_iff_lt_mul pos).mp h
+
+/-- `A < K*D` from `A/D < K`, for a number `K`. Only if a fact is about the quotient `A/D`: then this bound is often
+known, and the one of the product would need a multiplication of two inequalities. -/
+def belowMultiple? (A b : Expr) (prove : Expr → Expr → M (Option Expr)) : M (Option Expr) := do
+  let some (k,D) := bin? b ``HMul.hMul | return none
+  unless (lit? k).isSome && (lit? D).isNone do return none
+  let q := mkNatDiv A D
+  unless ← (← get).facts.anyM fun f => return ((← inferType f).find? (· == q)).isSome do return none
+  let some pos ← prove (L 1) D | return none
+  let some h ← prove (mkNatAdd q (L 1)) k | return none
+  return some (C ``below_multiple #[A,D,k,pos,h])
+
 /-- `a ≤ b`, by the cheap rules first. -/
 partial def proveLe (a b : Expr) : M (Option Expr) := do
   if let some p ← quickLe a b then return some p
@@ -139,6 +152,9 @@ partial def proveLe (a b : Expr) : M (Option Expr) := do
   route.set s!"models {models} direct {direct.isSome}"
   let direct ← if direct.isSome then pure direct else boundedLe a b
   let direct ← if direct.isSome then pure direct else termwise? a b
+  let direct ← match direct, bin? a ``HAdd.hAdd with
+    | none, some (A,k) => if lit? k == some 1 then belowMultiple? A b proveLe else pure none
+    | _, _ => pure direct
   let r ← match direct with
     | some p => pure (some p)
     | none =>
