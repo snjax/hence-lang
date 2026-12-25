@@ -11,6 +11,7 @@ Rejected  source
 
 | Message | Meaning |
 | --- | --- |
+| `the certificate failed for no stated reason` | Lean ended without a result, for example because the system stopped it when the memory was full. Nothing is decided about the contract. Try again on a machine with more memory. If there was enough, see [the limits](../BETA.1.md#limits) |
 | `Rejected  source` | The source has an error, or the package was built from a different source. Even a space counts |
 | `Rejected  condition` | A condition of the proof is open. The report shows it with the method, the line and the facts that were known. See [below](#a-condition-of-the-proof-is-open) |
 | `Rejected  gas` | No bound was proved, or a method needs more gas than a transaction can have |
