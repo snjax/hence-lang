@@ -2600,7 +2600,7 @@ private def choose (g : MVarId) (f : Expr) (closed : Bool) (picked : Array Expr)
       first := first <|> some e
       saved.restore
   if let some e := first then throw e
-  throwError "no loop has found it"
+  throwError "no number that the code computes was recognized as this one"
 
 /-- Refutes the assumption `none_` that the specification has no number to pick. -/
 private def meets (g : MVarId) (none_ : FVarId) (P : Expr) (greatest : Bool) : TacticM Unit := do
@@ -3135,7 +3135,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
         first := first <|> some e
         saved.restore
     if let some e := first then
-      throwError "the code gives up before a call, but its answer matters{indentD e.toMessageData}"
+      throwError "the code gives up before a call, and it is not proved that its answer makes no difference{indentD e.toMessageData}"
   else if f.isAppOf ``Spec.Flow.fail && fated then
     let [is] ← g.applyConst ``Exec.Fated.fail | throwError "fail"
     same is
@@ -3164,7 +3164,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     | .error e =>
       saved.restore
       unless reverts do
-        g.withContext <| throwError "the code does not find the number{indentExpr f.appFn!}{indentD e.toMessageData}"
+        g.withContext <| throwError "it is not proved that the code finds the number{indentExpr f.appFn!}{indentD e.toMessageData}"
       -- the code reverts first: either no call comes here, or every number leads to this failure
       let some_ ← g.withContext <| observing? do arith (← lastly (← g.exfalso) true)
       if some_.isSome then return
@@ -3188,9 +3188,9 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     tryCatchRuntimeEx (arith goal) fun e => do
       unless f.isAppOf ``Spec.Flow.fail || f.isAppOf ``Spec.Flow.done do
         withLCtx context.lctx context.localInstances do
-          throwError "the specification has no normal form here:{indentExpr f}{indentD e.toMessageData}"
-      let verb := if ended then "rejects" else "accepts"
-      throwError "the specification {verb} a request on this path{indentD e.toMessageData}"
+          throwError "no normal form of the specification was found here:{indentExpr f}{indentD e.toMessageData}"
+      let verb := if ended then "accepts" else "rejects"
+      throwError "the code {verb} the request on this path, and it is not proved that the specification does so too{indentD e.toMessageData}"
 where
   failure : List Name := [``Option.getD_some,``Option.getD_none,``Option.map_some,``Option.map_none] ++ wire
 
@@ -4171,7 +4171,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     kind.refl; view.refl
     long size
     unless ← withReducible ro.assumptionCore do
-      throwError "the code throws although the call is not static"
+      throwError "the code throws on this path, and it is not proved that the call is static"
   | .reverted =>
     let (kind :: is :: old :: hs :: rest) ← g.applyConst ``Exec.asks_reverted | throwError "reverted"
     kind.refl

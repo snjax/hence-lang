@@ -612,7 +612,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
             return {same := [({debt with goal := "open like another path of the same function"},m!"{at_}: open condition")]}
           try
             let some run := goal (tag "leaf") (tag "tables") l
-              | throwError "the code does not refuse a call that selects no method"
+              | throwError "on this path the code does not refuse a call that selects no method. Whether a call can take it was not examined"
             stage "path" <| budget <| solve (tag "path") (← condition leaf (basis tables)) run
             out := {decls := ← proof_}
           catch e =>
@@ -922,7 +922,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
       (fun leaf low => return mkAppN (.const ``Exec.Founding []) #[s.package,mkNatLit code.length,leaf,low])
       (fun leaf low l => some fun g => do
         if l.kind == .returned && !l.carries s.P code then
-          throwError "the constructor does not return the runtime"
+          throwError "on this path the constructor does not return the runtime. Whether a deployment can take it was not examined"
         founding {
           package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
           flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true, computed := s.P.recipes
