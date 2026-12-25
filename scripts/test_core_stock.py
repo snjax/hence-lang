@@ -457,6 +457,23 @@ def unused_result(options):
         codegen.compile(stock.lower(export(path))[0], options)
 
 
+def closed_arm(options):
+    """An arm whose own last choice fails on both ways goes nowhere, although it does not end with a failure itself."""
+    source = """contract Closed {
+  state a: uint256
+  error Bad(UInt)
+  external go(q: UInt, w: bool) {
+    let half = q / 2
+    if w { if !w { a = 1 } else { require !w else Bad(half * half)  a -= q } }
+  }
+}
+"""
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp)/"Closed.hence"
+        path.write_text(source)
+        codegen.compile(stock.lower(export(path))[0], options)
+
+
 def unplaced(hints):
     """Words in the annotations of loops that the checker cannot find: it would refuse the whole package."""
     cuts, out = {c["id"]: c for c in hints["cuts"]}, []
@@ -494,6 +511,7 @@ if __name__ == "__main__":
         same_before(options)
         one_formula(options)
         unused_result(options)
+        closed_arm(options)
     with chain.anvil() as node:
         for f, plans in PLANS.items() if not a.files else ():
             spec = export(ROOT/f)
