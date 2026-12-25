@@ -1,6 +1,9 @@
 """The universal IR to EVM compiler: passes, scheduling, dispatch and creation code."""
+from concurrent.futures import ProcessPoolExecutor
 from copy import copy, deepcopy
 from dataclasses import dataclass, field, replace
+from multiprocessing import get_context
+import os
 
 from . import cfg, evm, ir, layout, opt, upgrade
 from .cfg import FAIL, RET
@@ -36,29 +39,53 @@ class Output:
     spills: int = 0
 
 
+NARROW = 4              # states that the search for values in memory keeps
+KEPT = 11, 9, 13        # values that stay on the stack where it is too deep, one form of the routine for each
+
+
+def fitted(routine, kept):
+    """The routine with this many values kept, or None if that leads nowhere."""
+    try:
+        routine.fit(kept)
+        return routine
+    except ir.IRError:
+        return None
+
+
 class Routine:
     """A scheduled method or constructor before linking."""
     def __init__(self, graph, prefix, options, base):
         self.source, self.prefix, self.o = graph, prefix, options
         self.base, self.spilled = base, {}
-        # A narrow search finds which values must live in memory. Only then
-        # is the full width worth its time.
         self.params = base
-        width = min(4, options.width)
+        width = min(NARROW, options.width)
+        try:
+            self.attempt(width)
+            self.widen(width, options.width)
+        except Spill:
+            # Which values go to memory first decides about all that follows, and no rule finds the best ones.
+            with ProcessPoolExecutor(min(len(KEPT), os.cpu_count() or 1), mp_context=get_context("fork")) as pool:
+                found = [r for r in pool.map(fitted, [self]*len(KEPT), KEPT) if r]
+            if not found:
+                raise ir.IRError(f"{graph.method.name}: cannot schedule the stack")
+            self.__dict__ = min(found, key=lambda r: r.cost).__dict__
+        self.audit()
+
+    def fit(self, kept):
+        """Move values into memory until every block has its stack. `kept` values stay at a place that is too deep.
+
+        A narrow search finds the values. Only then is the full width worth its time.
+        """
+        width = min(NARROW, self.o.width)
         while True:
             try:
                 self.attempt(width)
                 break
             except Spill as s:
                 live = {x for x in s.stack if x and x not in (SELECTOR, RET)}
-                self.evict(s.stack, max(1, len(live)-11))
+                self.evict(s.stack, max(1, len(live)-kept))
         self.reclaim(width)
-        narrow = self.layouts, self.code
-        try:
-            self.compile(options.width)
-        except Spill:
-            self.layouts, self.code = narrow
-        self.audit()
+        self.widen(width, self.o.width)
 
     def attempt(self, width):
         self.g = touch(spill(self.source, self.spilled))
@@ -94,6 +121,43 @@ class Routine:
             if self.effort() < effort:
                 best, effort = (self.g, self.layouts, self.code, self.spilled, self.base), self.effort()
         self.g, self.layouts, self.code, self.spilled, self.base = best
+
+    def widen(self, narrow, wide):
+        """Search again with the full width, with the same values in memory.
+
+        The cheapest stack of one block can be too deep for a later one. Then the later block is searched narrowly, and
+        if it is too deep still, the block that gave it this stack, and so on back to the entry. The narrow search finds
+        a way through all blocks, so this ends. Then each of these blocks gets its width back if that is cheaper.
+        """
+        known, slim = {}, set()
+        try:
+            return self.compile(wide, known)
+        except Spill as s:
+            slim.add(s.block)
+        self.compile(narrow, known)
+        found = [(self.cost, self.layouts, self.code)]
+
+        def attempt(slim):
+            self.compile(wide, known, narrow, slim)
+            found.append((self.cost, self.layouts, self.code))
+            return self.cost
+        cost = None
+        while cost is None:
+            try:
+                cost = attempt(slim)
+            except Spill as s:
+                b = s.block
+                while b in slim:
+                    b = self.origin.get(b)
+                # The stack that a jump has to meet can come from elsewhere. Without any block left this is the narrow result.
+                slim |= {b} if b is not None else set(self.g.blocks)
+        for b in sorted(slim, key=lambda b: -self.g.blocks[b].depth) if len(slim) > 1 else ():
+            try:
+                if (c := attempt(slim - {b})) < cost:
+                    cost, slim = c, slim - {b}
+            except Spill:
+                pass
+        self.cost, self.layouts, self.code = min(found, key=lambda x: x[0])
 
     def enter(self):
         """Parameters that live in memory are stored first. Their stack names differ."""
@@ -158,26 +222,45 @@ class Routine:
         for v in options[:count]:
             self.spilled[v] = g.top + 32*len(self.spilled)
 
-    def compile(self, width):
+    def compile(self, width, known=None, narrow=None, slim=()):
+        """Schedule all blocks, those in `slim` with the width `narrow`. `known` keeps the answers for the same graph."""
         g = self.g
         s = self.s = Scheduler(g, self.o.weight, width)
-        self.layouts, self.code = {g.entry: self.base}, {}
+        self.layouts, self.code, self.cost = {g.entry: self.base}, {}, 0
+        self.origin = {}            # the block that decided the layout of another one
         for b in g.order():
             block = g.blocks[b]
             entry = self.layouts[b]
             target = self.layouts.get(block.term[1]) if block.term[0] == "jump" else None
-            cost, items, final = s.schedule(block, entry, target)
+            s.width = narrow if b in slim else width
+            key = b, entry, target, s.width
+            if known is None or key not in known:
+                try:
+                    found = s.schedule(block, entry, target)
+                except Spill as e:
+                    e.block = b
+                    raise
+                if known is not None:
+                    known[key] = found
+            else:
+                found = known[key]
+            cost, items, final = found
+            self.cost += cost * 8**block.depth
             self.code[b] = items
             for i in items:
                 if isinstance(i, tuple) and i[0] == "guard" and i[1] != FAIL and i[1] not in self.layouts:
                     self.layouts[i[1]] = i[2]
+                    self.origin[i[1]] = b
             if block.term[0] == "jump":
-                self.layouts.setdefault(block.term[1], final)
+                if block.term[1] not in self.layouts:
+                    self.layouts[block.term[1]] = final
+                    self.origin[block.term[1]] = b
             elif block.term[0] == "branch":
                 self.layouts["end", b] = final
                 for t in block.term[2:]:
                     keep = s.live[t]
                     self.layouts[t] = tuple(x if x in keep or x == SELECTOR else None for x in final)
+                    self.origin[t] = b
 
     # Linking
     def label(self, b):
