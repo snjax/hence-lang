@@ -359,6 +359,13 @@ def logs(spec, address, items):
     return out
 
 
+def computed_fields(spec, out):
+    """The fields without a slot. They show only in what the methods return."""
+    gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"}-{f.name for p in out.places.values() for f in p.fields}
+    assert gone <= {t for t, *_ in computed.candidates(spec, {})}, f"no slot for {gone}"
+    return gone
+
+
 def check(node, name, spec, out, calls, seed, plan=None, pair=chain.Pair):
     """Compares random calls, or those of a plan, which must succeed. `pair` runs the code."""
     rng = random.Random(seed)
@@ -366,13 +373,11 @@ def check(node, name, spec, out, calls, seed, plan=None, pair=chain.Pair):
     pair, ref = pair(node, PEOPLE[:3]), simulate.World()
     for p in PEOPLE[:3]:
         ref.ether[p] = 10**24
-    gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"}-{f.name for p in out.places.values() for f in p.fields}
-    assert gone <= {t for t, *_ in computed.candidates(spec, {})}, f"no slot for {gone}"
+    gone = computed_fields(spec, out)
     stats = {"ok": 0, "reverted": 0, "stuck": 0, "large": 0, "unjudged": 0, "gas": 0}
 
     def same_state(a, b):
         got = {(f, k): v for (_, k, f), v in pair.world.at(a).storage.items() if v}
-        # A field without a slot shows only in what the methods return.
         want = {k: v for k, v in stored(spec, ref.at[b].state).items() if k[0] not in gone}
         assert got == want, f"state {got}, specification {want}"
     for _ in range(60):

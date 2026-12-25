@@ -25,13 +25,13 @@ MAX = (1 << 256)-1
 
 
 class Worlds:
-    """Several contracts at the same addresses everywhere."""
-    def __init__(self, node, people):
+    """Several contracts at the same addresses everywhere. `pair` runs the code."""
+    def __init__(self, node, people, pair=chain.Pair):
         self.node, self.people = node, people
-        self.pair, self.ref = chain.Pair(node, people), simulate.World()
+        self.pair, self.ref = pair(node, people), simulate.World()
         for p in people:
             self.ref.ether[p] = 10**24
-        self.specs, self.gas, self.count = {}, {}, {True: 0, False: 0}
+        self.specs, self.gone, self.gas, self.count = {}, {}, {}, {True: 0, False: 0}
 
     def deploy(self, sender, spec, out, *args, value=0):
         nonce = int(self.node.rpc("eth_getTransactionCount", chain.address(sender), "latest"), 16)
@@ -40,7 +40,7 @@ class Worlds:
         b = self.ref.deploy(spec, sender, *args, value=value)
         a, r = self.pair.deploy(sender, out, interp.words(single.encoded(spec["constructor"]["inputs"], args)), value)
         assert a == b, "deployment differs"
-        self.specs[a] = spec
+        self.specs[a], self.gone[a] = spec, single.computed_fields(spec, out)
         self.compare()
         return a
 
@@ -68,7 +68,7 @@ class Worlds:
     def compare(self):
         for a in self.specs:
             got = {(f, k): v for (_, k, f), v in self.pair.world.at(a).storage.items() if v}
-            want = single.stored(self.specs[a], self.ref.at[a].state)
+            want = {k: v for k, v in single.stored(self.specs[a], self.ref.at[a].state).items() if k[0] not in self.gone.get(a, ())}
             assert got == want, f"state of {self.specs[a]['name']}: {got}, specification {want}"
             ether = int(self.node.rpc("eth_getBalance", chain.address(a), "latest"), 16)
             assert ether == self.pair.world.at(a).balance == self.ref.ether.get(a, 0), f"ether of {self.specs[a]['name']}"
@@ -85,13 +85,13 @@ class Worlds:
             ok = True
         except Revert as e:
             # A caller answers with empty data when its callee fails, whatever the reason was.
-            ok, (want, whole) = False, single.failure(spec, str(e)) if e.why is not None else (b"", True)
+            ok, want = False, single.refusal(spec, e.why)
         try:
             got, reply, gas = self.pair.call(sender, a, single.request(m, args), value)
         except AssertionError as e:
             raise AssertionError(f"{shown}: bytecode against IR: {e}") from None
         assert got == ok, f"{shown}: {'succeeds' if got else 'fails'}, the specification says otherwise"
-        assert reply == want or not ok and not whole, f"{shown}: returns {reply.hex()}, not {want.hex()}"
+        assert reply == want, f"{shown}: returns {reply.hex()}, not {want.hex()}"
         self.compare()
         if ok:
             logs = [x for item in self.ref.logs for x in single.logs(self.specs[item[0]], item[0], [item])]

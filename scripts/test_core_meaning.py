@@ -8,7 +8,8 @@
 A certificate refuses wrong code, but its author only reads that a proof is missing. So this test looks for the mistakes
 themselves. It writes ordinary contracts with many branches and fields that depend on each other, compiles them and makes
 random calls. Status, returned data, logs and storage have to be those of scripts/core_simulate.py, which knows nothing of
-the compiler. Most programs run in the interpreter of the lowered code, the first ones of each seed also on Anvil.
+the compiler. Some contracts call a token, which can refuse, answer `false` or have too little. Most programs run in the
+interpreter of the lowered code, the first ones of each seed also on Anvil.
 scripts/test_core_random.py covers the other half, from random lowered code to the bytecode.
 
 A program that differs is made smaller and printed. A crash of the compiler is a failure too, a refusal is only counted.
@@ -16,6 +17,7 @@ A program that differs is made smaller and printed. A crash of the compiler is a
 import argparse
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
 from itertools import islice
 import json
 from pathlib import Path
@@ -29,6 +31,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"scripts")]
+import test_core_pool as pool_test
 import test_core_stock as stock_test
 from backend.core import chain, codegen, interp, ir, stock
 
@@ -45,6 +48,40 @@ RULES = {
     "f || a == 0 || g": (None, None, {"f": "f = true"}),
 }
 
+# `mode` says how the next calls end. The event shows their place among the events of the caller.
+COIN = """contract Coin {
+  entity Holder(owner: address) { units: uint256 }
+  state mode: uint8
+  event Moved(address, address, UInt)
+  error Refused(UInt)
+  external set(m: uint8) { mode = m }
+  external mint(to: address, n: uint256) { Holder(to).units = n }
+  external view balanceOf(owner: address): UInt { require mode != 1 else Refused(7) return Holder(owner).units }
+  external transfer(to: address, n: UInt): bool {
+    require mode != 2
+    if mode == 3 { return false }
+    Holder(caller).units -= n
+    Holder(to).units += n
+    emit Moved(caller, to, n)
+    return true
+  }
+  external transferFrom(from: address, to: address, n: UInt): bool {
+    require mode != 2 else Refused(1)
+    if mode == 3 { return false }
+    Holder(from).units -= n
+    Holder(to).units += n
+    emit Moved(from, to, n)
+    return true
+  }
+}
+"""
+ERC20 = """interface ERC20 {
+  view balanceOf(owner: address): UInt
+  transfer(to: address, n: UInt): bool
+  transferFrom(from: address, to: address, n: UInt): bool
+}
+"""
+
 
 def kind(ty):
     return ty if ty in ("bool", "address") else "number"
@@ -56,6 +93,8 @@ class Writer:
     def __init__(self, seed, size):
         self.r, self.names, self.steps = random.Random(seed), 0, []
         size = self.r.randint(1, size)      # short methods as well, where nothing further down hides a mistake
+        # Not from `self.r`, so that a contract without a token does not depend on this choice.
+        self.token = random.Random(f"{seed}/token").random() < .25
         self.rules = [rule for rule in RULES if self.r.random() < (.4 if rule.startswith("sum") else .15)]
         # Few fields, those of the rules among them, so that the changes of a method depend on each other.
         self.fields = [x for x in FIELDS if re.search(rf"\b{x}\b", " ".join(self.rules)) or self.r.random() < .4] or ["a"]
@@ -144,7 +183,18 @@ class Writer:
         self.known.append(f"v{self.names}")
         return self.known[-1]
 
+    def ask(self):
+        """A call to the token."""
+        k, who, n = self.r.random(), self.address(), self.number(0) if self.r.random() < .4 else self.r.choice(["1", "3", "100", *self.known])
+        if k < .3:
+            return f"let {self.name()} = call token.balanceOf({who})"
+        if k < .8:
+            return self.r.choice([f"receive {n} of token", f"receive {n} of token from {who}", f"pay {n} of token", f"pay {n} of token to {who}"])
+        return f"require call token.transfer({who}, {n})"+self.r.choice(["", ' else "wrong"', f" else Bad({self.number()})"])
+
     def statement(self, depth, changed):
+        if self.token and self.open and self.r.random() < .2:
+            return self.ask()
         k, r = self.r.random(), self.r
         if k < .4:
             return self.change(changed)
@@ -216,6 +266,8 @@ def show(name, rules, parts):
             place = "pot[buy]" if table == "pot" else table.replace("Box.", "Box(who).")
             fill.append(f"{place} = x{len(given)-1}")
     out = [f"contract {name} {{", "  enum Side { none, buy, sell }"]
+    if used("token", text):
+        out = [ERC20+out[0], *out[1:], "  endpoint Token using ERC20", "  state token: Token", "  constructor(t: Token) { token = t }"]
     if record:
         out.append("  entity Box(owner: address) { "+" ".join(f"{x}: {t}" for x, t in record.items())+" }")
     out += [f"  state {x}: {t}" for x, t in fields.items()]+["  state pot: uint256[Side]"]*bool(used("pot", text))
@@ -262,7 +314,8 @@ class Quick:
     world = None
 
     def rpc(self, method, address, block):
-        return hex(self.world.at(int(address, 16)).nonce if self.world else 0)
+        account = self.world and self.world.at(int(address, 16))
+        return hex(0 if not account else account.balance if method == "eth_getBalance" else account.nonce)
 
 
 class Interpreter:
@@ -277,9 +330,9 @@ class Interpreter:
         self.world.timestamp = self.node.now
         self.world.logs.clear()
 
-    def deploy(self, sender, output, args):
+    def deploy(self, sender, output, args, value=0):
         self.tick()
-        return self.world.deploy(sender, output.program, args, 0)
+        return self.world.deploy(sender, output.program, args, value)
 
     def call(self, sender, to, data, value):
         self.tick()
@@ -305,6 +358,44 @@ def lenient(op, args):
         return 0
 
 
+@lru_cache
+def coin():
+    spec = export({"Coin": COIN})[0]["Coin"]
+    return spec, codegen.compile(stock.lower(spec)[0], codegen.Options(packing=False))
+
+
+def beside(node, spec, out, calls, pair):
+    """As `check` of test_core_stock.py, next to a token. The states of both contracts are compared."""
+    rng, people = random.Random(1), stock_test.PEOPLE
+    w, stats = pool_test.Worlds(node, people[:3], pair), Counter()
+    token = w.deploy(people[0], *coin())
+    a = w.deploy(people[0], spec, out, token)
+    if out.hints["calls"] and pair is chain.Pair:
+        # The hints say how many calls the dearest way of a method makes. Another way can make more, which the claim leaves out.
+        methods, idle = w.pair.claims[a]
+        w.pair.claims[a] = {k: gas | {"calls": 1} for k, gas in methods.items()}, idle
+    for who in (a, *people[:3]):
+        w.call(people[0], token, "mint", who, rng.choice([0, 10**6, 10**12, 2**200]))
+    for _ in range(calls):
+        sender = rng.choice(people[:3])
+        if rng.random() < .15:
+            w.call(sender, token, "set", rng.choice([0]*6+[1, 2, 3]))
+        m = rng.choice(spec["methods"])
+        args = stock_test.arguments(rng, m["inputs"], w.ref.at[a].state, people+[0, a, token])
+        value = rng.choice([0, 1, 10**9]) if m["payable"] else rng.choice([0]*20+[1])
+        saved, before = {x: (dict(c.state), c.running) for x, c in w.ref.at.items()}, dict(w.ref.ether)
+        try:
+            ok = w.call(sender, a, m["name"], *args, value=value)
+            stats["ok" if ok else "reverted"] += 1
+            stats["moved"] += saved[token][0] != w.ref.at[token].state
+        except (stock_test.Stuck, stock_test.Unjudged) as e:
+            stats["stuck" if isinstance(e, stock_test.Stuck) else "unjudged"] += 1
+            for x, c in w.ref.at.items():
+                c.state, c.running = saved[x]
+            w.ref.ether = before
+    return stats
+
+
 def judge(name, spec, calls, node=None):
     """What happened to one program: a word, and the numbers or the reason."""
     # The code can compute the amount of a change outside of its condition, as in `if c { a += v % b }` with b = 0. If the
@@ -320,7 +411,10 @@ def judge(name, spec, calls, node=None):
             raise
         except Exception as e:
             return "CRASH", f"{type(e).__name__}: {e}"
-        stats = stock_test.check(node or Quick(), name, spec, out, calls, 1, pair=chain.Pair if node else Interpreter)
+        chosen = node or Quick(), chain.Pair if node else Interpreter
+        if spec["constructor"]["inputs"]:       # only the address of the token
+            return "same", beside(chosen[0], spec, out, calls, chosen[1])
+        stats = stock_test.check(chosen[0], name, spec, out, calls, 1, pair=chosen[1])
         return "same", stats
     except ir.IRError as e:
         return "refused", str(e).partition("\n")[0]
@@ -427,7 +521,8 @@ if __name__ == "__main__":
     for s, i, word, why in bad[:5]:
         print(f"\nFAIL {word}, --seed {s} --only {i} --size {a.size}: {why[:400]}\n{shrunk(s, i, a.size, a.calls)}", flush=True)
     # Without enough programs and calls the test would say nothing.
-    few = words["same"] < .9*len(rows) or total["ok"] < 5*words["same"] or total["reverted"] < words["same"]
+    few = (words["same"] < .9*len(rows) or total["ok"] < 5*words["same"] or total["reverted"] < words["same"]
+           or total["moved"] < .1*words["same"])
     if few:
         print("FAIL too few programs or calls were compared")
     sys.exit(bool(bad or few))

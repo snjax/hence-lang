@@ -176,7 +176,7 @@ class Run:
         self.w, self.c = world, contract
         self.choices, self.calls, self.values = [], [], []
         self.state = dict(contract.state)
-        self.updates, self.logs = [], []
+        self.updates, self.logs, self.told = [], [], 0
         # The statement that runs, its line, its variables and the branches on the way. A return has the line of the
         # statement before it, or of the method. `wrote` has all four for each update, the last ones for those that are not booked yet.
         self.at, self.line, self.env, self.path, self.wrote = None, 0, [], (), []
@@ -280,7 +280,7 @@ class Run:
                 pass
             raise Revert("result too large")
         self.commit(first)
-        self.w.logs += self.logs
+        self.tell()
         self.values = values
         return values[0] if len(values) == 1 else tuple(values)
 
@@ -330,6 +330,12 @@ class Run:
         decl = next(e for e in self.c.spec["errors"] if e["name"] == why[1])
         return ["error", why[1], values] if accepts(decl["inputs"], values) else None
 
+    def tell(self):
+        """The events so far stand before those of the contract that is called next, as in the text. The theorem fixes only
+        the order of a contract's own events."""
+        self.w.logs += self.logs[self.told:]
+        self.told = len(self.logs)
+
     def outside(self, s, ev):
         op, me, value = s["op"], self.ctx["self"], ev(s["value"])
         target = ev(s["target"]) if "target" in s else None
@@ -345,6 +351,7 @@ class Run:
                             "call": ["call", target, value, s.get("method"), s.get("trust"), args]}[op],
                 "window": window and [rows(window[0]), window[1]], "reply": None}
         self.calls.append(call)
+        self.tell()
         before = self.c.running
         # A view changes nothing, so it closes nothing. The contract still answers other views, its own calls too.
         if not self.view:
