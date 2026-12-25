@@ -2169,6 +2169,27 @@ private def together (g : MVarId) (ps : Array Paired) (xs : Array (Expr × List 
     g := g'
   return some g
 
+/-- Adds that the number after the result of a search is too large. A root that rounds down is known to the arithmetic by what it
+does not exceed, but that it is not zero follows only from the other side. -/
+private def pastRoots (g : MVarId) : MetaM (Option MVarId) := g.withContext do
+  let mut out := g
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    unless (← instantiateMVars d.type).isAppOfArity ``Math.Top 2 do continue
+    let proof ← mkAppM ``Math.Top.next #[d.toExpr]
+    let (type,same) ← simpTerm (← inferType proof) true [``Math.Convex.Below,``Math.Poly.eval]
+    if type.isConstOf ``True || type.isConstOf ``False then continue
+    out := (← Core.Tactic.haveFact out `next type (← mkEqMP same proof)).2
+  return if out == g then none else some out
+
+/-- The arithmetic of a condition after a commit, with `pastRoots` once it has failed without. -/
+private def finish (g : MVarId) : TacticM Unit := do
+  let s ← saveState
+  try arith g catch e =>
+    s.restore
+    let some g ← pastRoots g | throw e
+    arith g
+
 /-- Proves a condition after a commit. An entry that it names can be a touched one, such as that of the owner if the owner
 calls. The condition asks the same, so these are its cases. `ps` says which sums a rule compares. If the condition names both of
 them, this is tried first with the linear solver. If it names one, this comes last, after the condition has failed without it.
@@ -2183,9 +2204,9 @@ private partial def settle (g : MVarId) (ps : Array Paired) (xs : Array (Expr ×
   let pair ← if depth == 0 then pure none else undecided g places
   let some (a,b) := pair | do
     let some g ← beside g xs | return
-    if near.isEmpty then return ← arith g
+    if near.isEmpty then return ← finish g
     if last then
-      if let some g ← together g near xs then arith g
+      if let some g ← together g near xs then finish g
       return
     let s ← saveState
     let both := near.filter (·.fields.all fun ts => ts.isEmpty || names ts)

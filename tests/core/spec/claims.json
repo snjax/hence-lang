@@ -1138,6 +1138,16 @@
  "tests/core/small/RootOfSums.hence": [
   "6 proved"
  ],
+ "tests/core/small/RootStart.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/RootStartNone.hence": [
+  "6 proved",
+  "7 proved",
+  "8 refuted"
+ ],
  "tests/core/small/RootStored.hence": [
   "6 proved"
  ],
