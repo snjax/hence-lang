@@ -227,8 +227,14 @@ def command(*parts):
 
 
 def prove(path, *options):
+    """The run with its reports, or with the reasons of a refusal in `refused`."""
     run = command(sys.executable, ROOT / "scripts/core_property.py", "--json", *options, path)
-    return run, json.loads(run.stdout) if run.stdout else []
+    said = json.loads(run.stdout) if run.stdout else []
+    refused = type(said) is dict
+    run.refused = "\n".join(o["goal"] for o in said["open"]) if refused else ""
+    if refused:
+        run.stderr += run.refused
+    return run, [] if refused else said
 
 
 def importing(tmp, source, text):
@@ -266,7 +272,7 @@ def claim(tmp, source, contract, claims, expected):
 
 def rejected(tmp, text, expected):
     run, _ = prove(importing(tmp, LEDGER, text))
-    if run.returncode != 3 or "Property.hence: line 2: " not in run.stderr or expected not in run.stderr:
+    if run.returncode != 3 or "line 2: " not in run.refused or expected not in run.refused:
         yield f"{text}\n    expected: {expected}\n    got: {run.stderr or run.stdout}"
 
 
@@ -295,7 +301,7 @@ def packaged(tmp, name):
         # The proof of the claims alone rests on one result of compiled code, the reading of the source.
         elif len(reports[0]["native"]) < 3:
             yield f"a property of a package does not say what its certificate rests on\n    got: {reports[0]['native']}"
-    elif run.returncode != 3 or reports or "is not a package of the contract" not in run.stderr:
+    elif run.returncode != 3 or reports or "the package was built from another Meter" not in run.refused:
         yield f"a package of another contract\n    got: {run.stderr or reports}"
 
 

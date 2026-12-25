@@ -173,10 +173,51 @@ class Command(unittest.TestCase):
         """Without the option of the build it is another theorem, and the refusal says so."""
         (self.folder / "Later.hence").write_text("contract Later {\n  state until: uint256\n  invariant until <= 2^64 + 3600\n"
                                                  "  external wait() { until = now + 3600 }\n  external view left() = until\n}\n")
-        said = "If the package was built with --clock N, verify it with the same option"
+        said = "If the package was built with --clock N, this command needs the same option"
         self.assertNotIn(said, self.hence("build", "Later.hence", "out/Later", "--clock", 64))
         self.assertNotIn(said, self.hence("verify", "Later.hence", "out/Later", "--clock", 64))
         self.assertIn(said, self.hence("verify", "Later.hence", "out/Later", code=3))
+
+    def test_a_property_of_a_refused_package(self):
+        """The refusal is as complete as that of verify, also with --json, and says what to do."""
+        (self.folder / "Later.hence").write_text("contract Later {\n  state until: uint256\n  invariant until <= 2^64 + 3600\n"
+                                                 "  external wait() { until = now + 3600 }\n  external view left() = until\n}\n")
+        for name, limit in ("Later", "until <= 2^64 + 4000"), ("Count", "count <= 200"):
+            (self.folder / f"{name}Rule.hence").write_text(f'import "{name}.hence"\n\nproperty P of {name} {{ {limit} }}\n')
+        (self.folder / "Count.hence").write_text(COUNT)
+        self.hence("build", "Later.hence", "later", "--clock", 64)
+        self.hence("build", "Count.hence", "count")
+        self.assertIn("P of Later: proved", self.hence("prove", "LaterRule.hence", "--package", "later", "--clock", 64))
+        self.assertIn("P of Count: proved", self.hence("prove", "CountRule.hence", "--package", "count"))
+        shutil.copytree(self.folder / "count", self.folder / "damaged")
+        (self.folder / "damaged/hints.json").write_text("{}")
+        # What cannot be proved for a package yet is said before anything is proved.
+        shutil.copytree(ROOT / "examples/core/external", self.folder / "shops")
+        for name, said in ("BoundShop", "BoundShop relies on PriceFeed. A property"), ("TrustingShop", "TrustingShop assumes PositivePrice. A property"):
+            (self.folder / "ShopRule.hence").write_text(f'import "shops/{name}.hence"\nproperty P of {name} {{ true }}\n')
+            shutil.copytree(self.folder / "count", self.folder / name)
+            (self.folder / name / "source.hence").write_text(core.joined(self.folder / f"shops/{name}.hence"))
+            text = self.hence("prove", "ShopRule.hence", "--package", name, code=3)
+            self.assertRegex(text, f"^Rejected  unsupported\n    {said}")
+        cases = [("LaterRule", "later", [], "condition", r"  wait\(\), line 4, .*\n(.*\n)*.*If the package was built with --clock N, this command needs the same option"),
+                 ("CountRule", "later", [], "source", "the property P is about Count, and this is a package of Later. Give the package of Count with --package"),
+                 ("CountRule", "damaged", [], "hints", "hints.json does not describe a package"),
+                 ("CountRule", "count", ["--block-gas-limit", 30_000], "gas", r"  add\(uint256\), transaction\n    [\d+ ]+ ≤ 30000")]
+        for source, package, options, reason, said in cases:
+            with self.subTest(package, reason=reason):
+                text = self.hence("prove", f"{source}.hence", "--package", package, *options, code=3)
+                self.assertRegex(text, rf"^Rejected  {reason}\n(.*\n)*.*{said}")
+                self.assertIn(f"\nNothing is proved about the bytecode in {package}", text)
+                row = json.loads(self.hence("prove", f"{source}.hence", "--package", package, *options, "--json", code=3))
+                self.assertEqual([row[x] for x in ("schema", "status", "reason", "package")], ["hence.core.rejection.v1", "rejected", reason, package])
+                self.assertTrue(all(o["goal"] for o in row["open"]))
+        # The contract in the file and that of the package differ in a number, or only in the place of the lines.
+        for text, said in (COUNT.replace("n <= 100", "n <= 99"), "another Count than the one that the file imports"), \
+                ("// A comment.\n" + COUNT, "a text of Count with other line numbers"):
+            (self.folder / "Count.hence").write_text(text)
+            self.assertIn(said, self.hence("prove", "CountRule.hence", "--package", "count", code=3))
+        row = json.loads(self.hence("prove", NAME, "--json", code=3))
+        self.assertEqual((row["reason"], "package" in row), ("source", False))
 
     def test_a_given_package_belongs_to_the_source(self):
         """A given package is never replaced, and it has to be the contract that stands in the source."""

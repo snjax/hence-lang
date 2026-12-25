@@ -897,7 +897,7 @@ def undated(rows, spec, clock):
     for row in rows:
         if not clock and row.get("reason") == "condition" and row.get("method") in timed(spec) and not row.get("contract"):
             row["hint"] = "\n".join([*filter(None, [row.get("hint")]), "This method computes with the time of the block. If the package was built with --clock N, "
-                                     "verify it with the same option"])
+                                     "this command needs the same option"])
 
 
 def timeless(rows, spec, clock):
@@ -1034,12 +1034,15 @@ def ending(text, name):
     return None
 
 
+def bare(x):
+    """A specification without its lines."""
+    if isinstance(x, dict):
+        return {k: bare(v) for k, v in x.items() if k not in ("line", "files")}
+    return [bare(v) for v in x] if isinstance(x, list) else x
+
+
 def meaning(text):
     """What the last contract of a text says, wherever its lines stand."""
-    def bare(x):
-        if isinstance(x, dict):
-            return {k: bare(v) for k, v in x.items() if k not in ("line", "files")}
-        return [bare(v) for v in x] if isinstance(x, list) else x
     with TemporaryDirectory(prefix="hence-meaning-") as tmp:
         path = Path(tmp) / "Text.hence"
         path.write_text(text)
