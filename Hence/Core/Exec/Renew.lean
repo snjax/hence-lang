@@ -1,5 +1,5 @@
 import Hence.Core.Exec.Verify
-import Hence.Core.Sound.Upgrades
+import Hence.Core.Sound.Handed
 
 /-! Certificates of contracts with upgrades.
 

@@ -1,4 +1,5 @@
 import Hence.Core.Sound.Calls
+import Hence.Core.Exec.Text
 
 /-! The storage changes only where the specification changes its state.
 
@@ -37,18 +38,19 @@ theorem Package.At.exact (h : P.At asked x φ left) (is : φ.state? = some s) :
   | .busy none, _ => cases is
   | .busy (some _), h => cases is; exact h.2.2.1
 
-omit H in
-theorem Package.confined (P : Package) : P.Confined := by
-  intro H asked left x y φ ψ s t a b hs ht k moved
-  have ra := a.exact hs
-  have rb := b.exact ht
+/-- Two storages, two states. A slot differs only where an entry is different, or where no entry lies and there was
+    something else before the contract. -/
+theorem Package.differs {p q l m : Nat → Nat} {s t : Spec.State} (a : Represents P.layout asked p (P.cells s) l)
+    (b : Represents P.layout asked q (P.cells t) m) {k : Nat} (moved : q k ≠ p k) :
+    (∃ T ks, P.Lies asked T ks k ∧ s T ks ≠ t T ks) ∨ P.layout.Outside asked k ∧ m k ≠ l k := by
   by_cases out : P.layout.Outside asked k
-  · exact absurd ((rb.rest k out).trans (ra.rest k out).symm) moved
+  · exact .inr ⟨out,by rwa [← b.rest k out,← a.rest k out]⟩
+  refine .inl ?_
   obtain ⟨c,h⟩ := Classical.not_forall.mp out
   obtain ⟨valid,h⟩ := Classical.not_imp.mp h
   obtain ⟨known,h⟩ := Classical.not_imp.mp h
   obtain rfl := Classical.not_not.mp h
-  rw [ra.read valid known,rb.read valid known] at moved
+  rw [a.read valid known,b.read valid known] at moved
   unfold Package.cells at moved
   split at moved
   · next T p found =>
@@ -59,5 +61,21 @@ theorem Package.confined (P : Package) : P.Confined := by
     obtain ⟨rfl,rfl⟩ := here
     exact ⟨valid,known,rfl⟩
   · exact absurd rfl moved
+
+/-- A slot has a value only where an entry with a value lies, or where no entry lies and there was one before the contract. -/
+theorem Package.holds {p l : Nat → Nat} {s : Spec.State} (a : Represents P.layout asked p (P.cells s) l) {k : Nat}
+    (some_ : p k ≠ 0) : (∃ T ks, P.Lies asked T ks k ∧ s T ks ≠ 0) ∨ P.layout.Outside asked k ∧ l k ≠ 0 := by
+  have none_ : P.cells (fun _ _ => 0) = fun _ => 0 := funext fun c => by
+    unfold Package.cells
+    split
+    · exact Piece.of_zero _
+    · rfl
+  have zero : Represents P.layout asked (fun _ => 0) (P.cells fun _ _ => 0) := by rw [none_]; exact .empty
+  exact (P.differs zero a some_).imp (fun ⟨T,ks,lies,other⟩ => ⟨T,ks,lies,Ne.symm other⟩) id
+
+omit H in
+theorem Package.confined (P : Package) : P.Confined := by
+  intro H asked left x y φ ψ s t a b hs ht k moved
+  exact (P.differs (a.exact hs) (b.exact ht) moved).elim id fun h => absurd rfl h.2
 
 end Hence.Core
