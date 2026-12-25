@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with the first error, since later ones often follow from it. The exit code is 3 if a source or a package was rejected, 2 for wrong options and 1 for any other error.
+Start with the first error, since later ones often follow from it. The exit code is 3 if a source or a package was rejected, 2 for a mistake in the command, 130 if you stopped it and 1 for any other error.
 
 ## The source or the package is rejected
 

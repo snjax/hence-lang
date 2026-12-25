@@ -66,6 +66,40 @@ def read(path):
                                     if r["file"] == Path(main).name and r["reading"].startswith("property ")}, found["properties"]
 
 
+def of(rejected, package):
+    """A refusal of the package, and not of the file with the properties."""
+    rejected.package = package
+    return rejected
+
+
+def received(package, properties):
+    """The files of a package, if it is one of the contract that the properties are about. The theorem demands the same, but if the
+    package is refused as well, for example without the --clock of its build, only that would be reported."""
+    try:
+        files = core.read(package)
+    except core.Rejected as exc:
+        raise of(exc, package) from exc
+    try:
+        spec = json.loads(core.specification(package.resolve() / "source.hence"))
+    except core.Rejected as exc:
+        raise of(core.Rejected("source", f"source.hence in the package cannot be read: {exc}"), package) from exc
+    for x in properties:
+        name = x["spec"]["name"]
+        if name != spec["name"]:
+            raise of(core.Rejected("source", f"the property {x['name']} is about {name}, and this is a package of {spec['name']}. "
+                                   f"Give the package of {name} with --package"), package)
+        if x["spec"] != spec:
+            other = f"another {name} than the one" if core.bare(x["spec"]) != core.bare(spec) else f"a text of {name} with other line numbers than the one"
+            raise of(core.Rejected("source", f"the package was built from {other} that the file imports. "
+                                   "Import the source of the package, or build the package again from yours"), package)
+    more = ([f"creates {x}" for x in core.created(spec)] + [f"relies on {x}" for x in core.relied(spec)]
+            + [f"assumes {x['name']}" for x in spec["assumptions"]])
+    if more:
+        raise of(core.Rejected("unsupported", f"{spec['name']} {' and '.join(more)}. A property cannot be proved yet for the package of such a contract. "
+                               "Without --package it is proved for the specification alone"), package)
+    return files
+
+
 def prove(path, package=None, limit=core.BLOCK, clock=None):
     """One report for each property."""
     source, place, readings, properties = read(path)
@@ -73,7 +107,7 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
     if package is None:
         text = f"import {ENGINE}\n{text}"
     else:
-        creation, runtime, hints = core.read(package)
+        creation, runtime, hints = received(package, properties)
         # Everything stands in one file, the certificate first.
         part = core.Part("", (package / "source.hence").read_text(), creation, runtime, hints, library=core.asked(package, package.name, hints))
         about = core.certificate(part, [], limit, False, clock)
@@ -101,9 +135,11 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
             failures.append(message["data"])
     open_ = any(r["status"] != "proved" for r in reports)
     if package is not None and found:
-        raise core.opened(found, hints, part.source)
+        rejected = core.opened(found, hints, part.source)
+        core.undated(rejected.open, properties[0]["spec"], clock)
+        raise of(rejected, package)
     if package is not None and done and verified and not carried:
-        raise core.Rejected("source", f"{package} is not a package of the contract that the properties are about")
+        raise of(core.Rejected("source", "it is not a package of the contract that the properties are about"), package)
     # The theorem about the whole file exists exactly if nothing is open.
     if not reports or done == open_ or (code == 0) != (done and carried == (package is not None)):
         raise RuntimeError("the proof failed for no stated reason\n" + "\n".join(failures or [out, err]))
@@ -226,9 +262,10 @@ def main(argv=None, command=None):
     parser.add_argument("--memory", type=float, metavar="GB", help="how much memory Lean may use (default: what is free, but at least three quarters of the whole)")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="compiled", help="default: %(default)s")
     args = parser.parse_args(argv)
-    if args.clock is not None and (args.clock < 32 or not args.package):
-        parser.error("--clock is a number of bits from 32 on and belongs to a --package")
-    core.present(parser, args.source)
+    if args.clock is not None and not args.package:
+        parser.error("--clock belongs to a --package")
+    core.limits(parser, args)
+    core.present(parser, args.source, packages=[args.package] if args.package else ())
     core.core_solvers.find()
     make = command is not None
     core.built(name, *(core.core_native.ROOTS if make else [CARRY if args.package else ENGINE]), make=make)
@@ -236,7 +273,14 @@ def main(argv=None, command=None):
     try:
         reports = prove(args.source, args.package, args.block_gas_limit, args.clock)
     except core.Rejected as exc:
-        print("\n".join(x for x in dict.fromkeys([str(exc)] + [o.get("goal") for o in exc.open]) if x), file=sys.stderr)
+        package = getattr(exc, "package", None)
+        if args.json:
+            print(json.dumps(core.refusal(exc) | ({"package": str(package)} if package else {}), ensure_ascii=False))
+        else:
+            print("\n".join(core.text().rejection(exc)))
+            if package:
+                print(f"Nothing is proved about the bytecode in {package}" + (
+                    "" if exc.reason in ("source", "unsupported") else f". hence verify SOURCE {package}, with the options of its build, checks the package alone"))
         return 3
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"{name}: {exc}", file=sys.stderr)
