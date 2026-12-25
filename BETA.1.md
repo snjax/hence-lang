@@ -81,10 +81,10 @@ For your own contract the first runs are the better guide, here and in the table
 
 | Part | Why |
 | --- | --- |
-| Your specification | A wrong formula gives a correct proof of the wrong thing |
+| Your specification, and that Hence reads it as you do | A wrong formula gives a correct proof of the wrong thing. The theorem is about the meaning that our reader gives to the text, and there is no second reader to compare it with |
 | Lean 4.35.0, with its native evaluation and the C compiler that ships with it | Large finite checks run as compiled code. The report lists them under `native` |
 | Z3 5.5.0, cvc5 1.5.0, our translation of conditions for them, and the program that puts their answers together | Lean believes either one when it says that a condition has no counterexample, without checking it. The report lists these conditions under `solvers` |
-| The model of the EVM | It describes Cancun. Ethereum has had two upgrades since then, Pectra in May 2025 and Fusaka in December 2025. We have not compared the model with their rules. It does not describe errors in a client either |
+| The model of the EVM | It describes Cancun. Ethereum has had two upgrades since then, Pectra in May 2025 and Fusaka in December 2025. We have not compared the model with their rules. The gas bounds hold for the prices of Cancun. The next upgrade, Glamsterdam, [raises the prices of storage](https://blog.ethereum.org/2026/08/24/glamsterdam-repricing-testing). After it a call can need more gas than its bound. The model does not describe errors in a client either |
 | Each contract that yours calls as `certified` was created with the creation code of its package | The certificate cannot see this. The report lists it under `deployment`. Equal runtime code is not enough |
 | Keccak-256 behaves like a random function | The bound for collisions is a theorem about random functions |
 
@@ -197,7 +197,7 @@ hence verify examples/core/Lender.hence Lender
 hence prove examples/core/properties/ShareLedger.hence
 ```
 
-The first command compiles the engine, and the first `build` also its tactics. Together this took over 4 minutes here with 16 threads, once for each version. `verify` is what the recipient of a package runs. The report names what you still have to check yourself.
+The first command compiles the engine, and the first `build` also its tactics. Together this took over 4 minutes here with 16 threads and about 8 with four, once for each version. `verify` is what the recipient of a package runs. The report names what you still have to check yourself.
 
 To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py jobs --candidate` for the list of suites, and then `python3 -B untrusted/beta_ci.py SUITE` for each of them. The [beta plan](BETA.md#release-gates) says what each one covers. The proof of 3pool as a whole is one process. On four processors of our own machine, as many as one of GitHub has, the job `core-three-pool-1` with this proof took 65 minutes and 8.2 GB of memory, measured on `108c356be`. `core-three-pool-packages`, which contains the proof too, took 74 minutes there. We have not run them on GitHub itself.
 

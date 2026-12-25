@@ -43,7 +43,7 @@ hence examples
 
 ## Build and verify
 
-Elan downloads the [pinned Lean toolchain](../lean-toolchain) on first use. The first command compiles the engine, and the first `build` also its tactics. Here it took 3 minutes for the first command and over one more for the first `build`, with 16 threads. Fewer threads take longer. This happens once for each version of Hence. No wallet or RPC endpoint is needed.
+Elan downloads the [pinned Lean toolchain](../lean-toolchain) on first use. The first command compiles the engine, and the first `build` also its tactics. Here it took 3 minutes for the first command and over one more for the first `build`, with 16 threads. With four threads both together took about 8 minutes. This happens once for each version of Hence. No wallet or RPC endpoint is needed.
 
 The code above is already in [Allocation.hence](../examples/auto/Allocation.hence). Ask what can make a call fail, build the contract into a new directory and verify the result.
 

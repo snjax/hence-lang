@@ -17,7 +17,7 @@ hence prove examples/core/properties/ShareLedger.hence
 | `verify` | The same for a package that you received. Nothing in the package is trusted |
 | `prove` | The [properties](core-language.md#properties) in a file. Add `--package DIR` to state them for the bytecode |
 
-The first command compiles the engine, and the first `build` also its tactics. Together this took over 4 minutes here with 16 threads, once for each version of Hence. The exit code is 0 for a verified package or a proved file, 3 for a rejection, 2 for wrong options and 1 for any other error. `--json` prints one line for scripts.
+The first command compiles the engine, and the first `build` also its tactics. Together this took over 4 minutes here with 16 threads and about 8 with four, once for each version of Hence. The exit code is 0 for a verified package or a proved file, 3 for a rejection, 2 for wrong options and 1 for any other error. `--json` prints one line for scripts.
 
 ## Build a package
 

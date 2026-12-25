@@ -10,7 +10,7 @@ Give an engineer the installed CLI and a new DeFi specification. They change its
 
 ## What every Core certificate must say
 
-For these bytes and every caller, input, gas budget and call history, the behavior is the one the specification requires, except with a stated probability over the hash oracle.
+For these bytes and every caller, input, gas budget and call history, the behavior is the one the specification requires, as long as the certified callees and the assumptions are as stated, and except with a stated probability over the hash oracle.
 
 | Requirement | Consequence for a release |
 | --- | --- |
@@ -18,7 +18,7 @@ For these bytes and every caller, input, gas budget and call history, the behavi
 | No undeclared reverts | A request reverts only where the specification fails, where the ABI rejects it or when gas is short. `hence explain` lists every condition, including implicit ones. |
 | Convergence | A runtime check of a solver result does not replace a proof that the solver returns the solution. |
 | Storage | The theorem holds for every hash function without a collision among the queried preimages. The probability of a collision has a proved bound in the random oracle model. No certificate assumes separated keys. |
-| Representable values | If a reachable value does not fit, the build fails and shows the state. The compiler never adds a restriction. |
+| Representable values | If a reachable value may not fit, the build fails and says which one. The compiler never adds a restriction. |
 | One mechanism | No rule depends on a contract, method or field name. |
 
 The [trust assumptions](docs/trust.md#core-engine) list what a reader still has to believe.
@@ -47,7 +47,7 @@ A pending milestone has its specifications, expected reverts and negative contro
 
 A [separate check](untrusted/core_cases.py) keeps the expectations honest before the engine can run a case. For every expected kind of revert there is a recorded call that fails for this reason, and every edited source has a call that it answers differently. If the specification alone cannot exclude a kind that never occurs, the case has to give the mathematical reason.
 
-The suite checks each case as follows. It builds the package, moves it to another directory and verifies it again. Both reports must match, name the hashes of the actual files, bind the exact bytes of every callee, list only the premises that the case expects, stay within the block gas limit and give exactly the expected kinds of revert. It then requires a rejection of each of these changes:
+The suite checks each case as follows. It builds the package, moves it to another directory and verifies it again. Both reports must match apart from the list of solver answers, name the hashes of the actual files, bind the exact bytes of every callee, list only the premises that the case expects, stay within the block gas limit and give exactly the expected kinds of revert. It then requires a rejection of each of these changes:
 
 * the whole runtime, one method or the constructor always reverts, hits an invalid opcode or, for the runtime, stops at once
 * the package comes from a source that also refuses one input value
@@ -71,7 +71,7 @@ An altered image keeps correct hashes in its hints, and the rejection must name 
 
 After the last milestone the compiler and verifier are frozen. A separate author who has not seen the engine writes two projects from the public documentation: a share vault and a collateralized lending market. Both must build and verify with the installed CLI, unchanged. The author starts from this [brief](docs/pair-brief.md), and the operator follows the [recorded procedure](docs/pair-round.md). Any fix to the engine needs a new freeze and a new pair. The pairs used so far are regressions now and cannot show generality.
 
-**The first round failed** on 25 December 2026. The [notes](BETA.1.md#independent-round) say what happened. The next one needs a new author and a new pair.
+**No round has passed so far.** Hence refused all three sealed pairs on their first run, the last one on 25 December 2026. The [notes](BETA.1.md#independent-round) say what happened. The next one needs a new author and a new pair.
 
 ## Release gates
 
@@ -112,7 +112,7 @@ The summary requires a report from every suite, the same clean commit at the sta
 
 ## Before publishing
 
-1. The Core milestones and the unseen projects pass on the commit of the release.
+1. The Core milestones and the unseen projects pass on the commit of the release. **0.1.0-beta.1 does not meet the second part:** the independent round has failed. To publish it all the same is a decision of the owner.
 2. `summary` accepts all reports, and its output is published with the archive.
 3. The documentation describes this commit. Its "pending" notes match what the commit passes.
 4. Gas losses against other compilers are published next to the gains.

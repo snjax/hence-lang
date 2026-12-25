@@ -1,6 +1,6 @@
 # Run an independent round
 
-The [beta plan](../BETA.md#unseen-projects) asks a separate author for a share vault and a collateralized lending market after the engine is frozen. Both must build and verify with the frozen command-line tool, unchanged. This page is for the operator. The author gets the [brief](pair-brief.md) and needs no other page of the repository.
+The [beta plan](../BETA.md#unseen-projects) asks a separate author for a share vault and a collateralized lending market after the engine is frozen. Both must build and verify with the frozen command-line tool, unchanged. This page is for the operator. The author gets the [brief](pair-brief.md) and needs no other page of the repository. The brief forbids limits that only help the tool, although the guide advises them for some quotients: the round has to show what Hence does with a specification that nobody has bent for it.
 
 [The rounds so far](#the-rounds-so-far) are at the end of this page. The next one needs a new author and a new pair. The [runner](../untrusted/core_round.py) exists. The suite `round` of the [release gates](../BETA.md#release-gates) runs it on a pair that we wrote ourselves.
 

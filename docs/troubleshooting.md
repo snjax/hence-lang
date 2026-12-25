@@ -78,7 +78,7 @@ Vault: 4 min: 110 parts checked, busy for 75 s with deposit(uint256), success at
 
 This version has no proof for some correct forms. The build then refuses them or gives no answer. Two rules help with many of them:
 
-* **Limit what goes into a quotient,** both the numbers that are multiplied and the divisor. Without limits the proof has to cover numbers near 2^256, and a divisor that can exceed a word is the hardest case. Choose a limit that no real amount reaches, such as 2^112 for a token and 2^96 for a price. A call beyond it reverts.
+* **A sum needs no limit of your own:** store it as `uint256`. **A quotient often needs one,** on the numbers that are multiplied and on the divisor: as an invariant that is checked where the number grows, or as a `require` above the quotient. Choose a number that no real amount reaches, such as 2^112 for a token, because every call beyond it reverts, also a repayment. Build without a limit first, since one that the proof does not need can also cost it.
 * **Write the `require` with the limit above the `let` with the quotient.** If the number is a field, state the limit as an invariant as well.
 
 Not every contract with a form on the left is refused. Build yours first, and look here if it is. Each form on the right was proved in a small contract. A larger contract can still need another limit.
@@ -169,7 +169,7 @@ The report names the method that can break it, with the line and the values. If 
 | Message | What to do |
 | --- | --- |
 | `Install Elan (https://lean-lang.org/install/) and add lake to PATH.` | The command needs Lean, which Elan installs |
-| `compiling the engine. This happens once and takes several minutes` | Wait. Each version of Hence does this at its first use. It took about 3 minutes here with 16 threads, and takes longer with fewer |
+| `compiling the engine. This happens once and takes several minutes` | Wait. Each version of Hence does this at its first use. It took about 3 minutes here with 16 threads, and 6 with four |
 | `the engine needs Z3 and cvc5` | Only in a checkout, since the installed command brings both. The message names the command that installs them |
 | `PACKAGE exists` | `build` never overwrites. Choose a new path |
 | `no such file` | The path is relative to the folder in which you run the command |

@@ -11,6 +11,8 @@ Hence is a beta, and the [plan](../BETA.md#milestones) says which milestones pas
 | Assumption | Why it is needed | What it does not cover |
 | --- | --- | --- |
 | The specification says what you want | The theorem compares the bytes with the approved source | A wrong price formula in the source gives a correct proof of a wrong price |
+| Hence reads the source as you do | The theorem is about the meaning that our [reader](../Hence/Core/Spec/Parse.lean) and our [definition of the language](../Hence/Core/Spec/Meaning.lean) give to your text, and about our [encoding of calls](../Hence/Core/Exec/Abi.lean) | There is no second reader to compare it with. The report prints conditions that are easy to misread with all parentheses, see [how a source is read](core-language.md#order-of-operators) |
+| Each contract that yours calls as `certified` was created with the creation code of its package | The proof uses what the package of the called contract guarantees | Any other contract at this address, also a correct one with the same interface or the same runtime code. The certificate cannot see this. The report lists it under `deployment` |
 | The Lean model of the EVM matches Cancun | The theorem is about the model's execution | Other forks, consensus rules and client bugs. Ethereum has had two upgrades since then, Pectra in May 2025 and Fusaka in December 2025. We have not compared the model with their rules |
 | Keccak-256 behaves like a random function | Storage uses hashed slots for tables with several keys | See below |
 | Native Lean evaluation is correct | Large finite checks run as compiled code | The report lists every fact established this way |
@@ -52,6 +54,7 @@ It does not say:
 * that an upgrade clears old storage. The slots of a field that the second version no longer has keep their last values, unless a new field takes the slot. The second version never changes them, `Succession.kept` in [Handed.lean](../Hence/Core/Sound/Handed.lean).
 * that the upgrade itself uses at most `gas` under `upgrade`, or a call after it at most `gasAfterUpgrade`. These numbers are proved to be enough, and no more than that. In the report of the first version, `gas` of the method that upgrades is an upper bound only for callers who may not upgrade.
 * that an upgrade, or a call after it, fails only for a reason in the specification if 1,024 calls are already open. It can then fail without effect. In a transaction with 2^24 gas at most 63 gas can be left at this depth, which is too little to get there. This is a calculation of ours and not part of the proof.
+* that the gas bounds are enough under other gas prices than those of Cancun. The next upgrade, Glamsterdam, [raises the prices of storage](https://blog.ethereum.org/2026/08/24/glamsterdam-repricing-testing). After it a call can need more gas than its proved bound.
 * that the gas bounds are close to what a call really uses. The package chooses them, and they can be as high as the gas limit of a transaction, `blockGasLimit` in the report. The report shows the proved bounds as `gas`. If you check a package of others, look at these numbers.
 * anything about an upgraded contract if its authority has installed other code than the certified second version.
 * anything about the fee that the sender of a transaction pays for gas. The model does not have it. That no other balance changes is meant for the ether that calls and creations send.
@@ -59,7 +62,7 @@ It does not say:
 * where the events of a contract stand among those of the contracts that it calls or creates. The theorem fixes which events the contract itself writes in a call, and their order, see `Threads` in [Calls.lean](../Hence/Core/Sound/Calls.lean). The compiler writes each event where its `emit` stands in the source, before or after the external call, but this is not proved.
 * anything about a contract that was created in another way than with this creation code and some arguments behind it. Equal runtime code is not enough.
 * that a call which reverts asks other contracts only what the specification says. After the failure is certain it may call others. Nothing of it remains except the gas used.
-* anything about a contract with certified callees or assumptions once one of them turns out to be wrong. What happened in earlier transactions stays true.
+* anything about a contract with certified callees if one of them was not created from its package, or about one with assumptions once an answer breaks them. What happened in earlier transactions stays true.
 * anything about a contract with a library (`--library`) once the account of the library holds other code. While that account is empty, a method that asks the library can revert without effect. The same can happen at a call depth of 1024. The report says so under `libraries` and `deployment`.
 * that a method can succeed. The report shows one creation that succeeds and, for each method, a successful call that was run on the model. For a method the entry can be `null`. Then the package shows none, which does not mean that there is none.
 * that our description of foreign code covers a real chain. The rules for `CREATE2`, `SELFDESTRUCT` and precompiles of other contracts are definitions, and no proof compares them with a client.
@@ -85,14 +88,14 @@ Two different table entries could share a storage slot if their hashes collide. 
 * The execution model takes the hash of the `KECCAK256` opcode as a parameter. A theorem holds for **every** hash function under which the queried inputs do not collide. No axiom about Keccak is added.
 * A fixed bit in each hashed slot keeps the tables apart from ordinary fields. That separation holds for every hash function and needs no probability.
 * For a uniformly random hash function, the probability of a collision is at most `q · (q − 1) · 2^f / 2^256`. Here `q` bounds all hash queries made by anyone, including the attacker's own computation, and a table record has at most `2^f` fields. The fields of a record lie next to each other, so two hashes count as a collision already if they differ only in the lowest `f` bits or in the fixed bit. The compiler of a package chooses `f`, and [the check](../Hence/Core/Storage/Layout.lean) refuses more than 5. For `q = 2^64` the probability is below `2^−123` with every package, and below `2^−125` with four fields.
-* Lean proves this bound for an attacker who creates contracts, runs any other code and adapts to earlier results, as `likely` in [`Open.Guarantee`](../Hence/Core/Sound/Open.lean). In `q`, 30 gas burned by our contracts count as one query. For a creation by a transaction its whole gas limit counts. The field `exact` of the same theorem states correct behavior for every hash function without a collision. The report shows the bound under `storage`.
+* Lean proves this bound for an attacker who creates contracts, runs any other code and adapts to earlier results, as `likely` in [`Open.Guarantee`](../Hence/Core/Sound/Open.lean). In `q`, 30 gas burned by our contracts count as one query. For a creation by others all the gas that it may use counts. The field `exact` of the same theorem states correct behavior for every hash function without a collision. The report shows the bound under `storage`.
 * The deployed chain uses Keccak-256, which is not a random function. Applying the bound to it is the **random oracle assumption**. It is a standard heuristic and not a theorem.
 
 Selectors, event topics and contract addresses use the concrete Keccak-256.
 
 ### Solvers and native evaluation
 
-[TASK.md](../TASK.md) allows both in the trusted base for the first release. The report of each package says what its proof rests on. The report about a [property](core-language.md#properties) has the last three fields too.
+[TASK.md](../TASK.md) allows both in the trusted base for the first release. With `--json` the report of each package says what its proof rests on. The report about a [property](core-language.md#properties) has the last three fields too.
 
 | Field | What it lists |
 | --- | --- |
@@ -113,7 +116,7 @@ Replacing solver answers and native checks with kernel proofs is planned after t
 
 ## Check a package yourself
 
-`hence verify SOURCE PACKAGE` reads the expected behavior only from your copy of the source, and proves the theorem about the bytes of the package again. Nothing in the package has to be trusted, but look at these three in the report: its gas bounds, the number `f` in the bound for collisions, and the address of a library.
+`hence verify SOURCE PACKAGE` reads the expected behavior only from your copy of the source, and proves the theorem about the bytes of the package again. Nothing in the package has to be trusted, but look at these three in the report: its gas bounds, the number `f` in the bound for collisions, and the address of a library. Read under which conditions the theorem holds, too: `--json` shows them under `deployment` and `premises`.
 
 The program that does this is [scripts/core.py](../scripts/core.py). It writes the source and the bytes into a Lean file whose last command is `core_verified`, starts Lean, and reads which axioms the theorem uses. [Certify.lean](../Hence/Core/Certify.lean) defines the command. The report names every solver answer and every native check that the theorem rests on.
 
