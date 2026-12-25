@@ -331,6 +331,37 @@ theorem typed_puts {tables : List Table} {ps : List (String × List Nat × Nat)}
 theorem typed_zero {tables : List Table} (zero : ∀ t ∈ tables, t.value.has 0 = true) :
     Typed tables State.empty := fun t m _ => zero t m
 
+/-- No entry appears at keys that fit no record if every written key fits. -/
+theorem only_puts {T : String} {tys : List Ty} {ps : List (String × List Nat × Nat)} (old : (Rule.only T tys).Holds s)
+    (new : ∀ q ∈ ps, q.1 = T → keysFit tys q.2.1) : (Rule.only T tys).Holds (s.puts ps) := by
+  intro ks no
+  induction ps with
+  | nil => exact old ks no
+  | cons q ps ih =>
+    change (if T = q.1 ∧ ks = q.2.1 then q.2.2 else s.puts ps T ks) = 0
+    split
+    · next h => exact absurd (h.2 ▸ new q List.mem_cons_self h.1.symm) no
+    · exact ih fun x m => new x (List.mem_cons_of_mem _ m)
+
+theorem fits_none (T : String) (tys : List Ty) : ∀ q ∈ ([] : List (String × List Nat × Nat)), q.1 = T → keysFit tys q.2.1 := by simp
+
+/-- The written places one by one: this one is in another table, or its keys fit. -/
+theorem fits_other {T U : String} {tys : List Ty} {ks : List Nat} {v : Nat} {ps : List (String × List Nat × Nat)}
+    (other : ¬U = T) (rest : ∀ q ∈ ps, q.1 = T → keysFit tys q.2.1) : ∀ q ∈ (U,ks,v) :: ps, q.1 = T → keysFit tys q.2.1 :=
+  List.forall_mem_cons.mpr ⟨fun h => absurd h other,rest⟩
+
+theorem fits_here {T U : String} {tys : List Ty} {ks : List Nat} {v : Nat} {ps : List (String × List Nat × Nat)}
+    (fits : keysFit tys ks) (rest : ∀ q ∈ ps, q.1 = T → keysFit tys q.2.1) : ∀ q ∈ (U,ks,v) :: ps, q.1 = T → keysFit tys q.2.1 :=
+  List.forall_mem_cons.mpr ⟨fun _ => fits,rest⟩
+
+theorem keysFit_nil : keysFit [] [] := trivial
+
+theorem keysFit_cons {t : Ty} {tys : List Ty} {k : Nat} {ks : List Nat} (here : t.has k = true) (rest : keysFit tys ks) :
+    keysFit (t :: tys) (k :: ks) := ⟨here,rest⟩
+
+theorem has_below {t : Ty} {b k : Nat} (bound : t.bound = some b) (h : k < b) : t.has k = true := by
+  simp [Ty.has,bound,h]
+
 /-- Nothing changes, although the code may write old values again. -/
 theorem commit_quiet {ps : List (String × List Nat × Nat)}
     (same : ∀ q ∈ ps, q.2.2 = s q.1 q.2.1) : commit p false s [] = .ok (s.puts ps) := by
@@ -379,6 +410,8 @@ theorem solution_facts {t : State} (sol : Solution p first us s t) (xs : List (S
 
 /-- Every table is empty. -/
 def State.Blank (s : State) : Prop := ∀ t ks, s t ks = 0
+
+theorem State.Blank.only (h : s.Blank) (T : String) (tys : List Ty) : (Rule.only T tys).Holds s := fun ks _ => h T ks
 
 theorem State.Blank.total (h : s.Blank) (T : String) : Total s T 0 := by
   have : s = State.empty := funext fun t => funext fun ks => h t ks

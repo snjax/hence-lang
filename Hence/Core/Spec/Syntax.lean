@@ -264,6 +264,9 @@ inductive Rule where
   | every (keys : List Ty) (test : Expr)
   /-- The sum over all keys. -/
   | sum (table : String) (total : Expr)
+  /-- Every entry is zero at keys that do not fit these types. The parser adds it to each sum over a table with keys,
+      so that the sum counts nothing but records. -/
+  | only (table : String) (keys : List Ty)
   /-- The fraction never decreases. Compared exactly, without rounding. -/
   | grows (num den : Expr)
   deriving Repr, DecidableEq

@@ -8,7 +8,7 @@ As a program it reads a list of cases as JSON from its input and prints one line
 import json, re, resource, subprocess, sys
 from pathlib import Path
 
-from core_simulate import Contract, Revert, Run, Stuck, World
+from core_simulate import Contract, Revert, Run, Stuck, World, bound
 
 AMBIENT = {"caller": 0, "self": 1, "paid": 0, "balance": 0, "now": 0}
 # Accounts that the example does not name, for the rest of a sum.
@@ -72,9 +72,12 @@ def completed(run, rules, before):
     for n in (1, 2, 3, 4, 8, 16, 64):
         state = dict(before)
         for table, gap in gaps.items():
-            types = next(t["keys"] for t in run.c.spec["tables"] if t["name"] == table)
-            for i in range(n if gap > 0 else 0):
-                state[table, tuple(OTHERS + i for _ in types)] = gap // n + (i < gap % n)
+            tops = [bound(ty) for ty in next(t["keys"] for t in run.c.spec["tables"] if t["name"] == table)]
+            # A type with few values has no such accounts, so there it is the first keys that the example leaves out.
+            keys = dict.fromkeys((table, tuple(OTHERS + i if b is None or b > OTHERS + 64 else i % b for b in tops)) for i in range(64))
+            keys = [k for k in keys if k not in before][:n if gap > 0 else 0]
+            for i, k in enumerate(keys):
+                state[k] = gap // len(keys) + (i < gap % len(keys))
         # A rule about the change says nothing about one state.
         run.state = dict(state)
         wrong = next((r for r in rules if not holds(run, state, r["rule"])), None)

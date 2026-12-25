@@ -374,6 +374,12 @@ class Run:
                 raise Stuck(f"{self.name} breaks {r}")
             if r[0] == "sum" and table_sum(r[1]) != self.eval(r[2], [], state):
                 raise Stuck(f"{self.name} breaks the sum of {r[1]}")
+            if r[0] == "only":
+                top = [bound(t) for t in r[2]]
+                for (table, keys), v in state.items():
+                    fits = len(keys) == len(top) and all(b is None or k < b for k, b in zip(keys, top))
+                    if table == r[1] and v and not fits:
+                        raise Stuck(f"{self.name} has an entry of {table} at {keys}, which is no record")
             if r[0] == "every":
                 # Numbers that occur, and one that does not.
                 seen = {k for (_, keys) in state for k in keys}
@@ -386,7 +392,7 @@ class Run:
                 (n, d), (n2, d2) = ([self.eval(e, [], s) for e in r[1:]] for s in (self.state, state))
                 if n * d2 > n2 * d:
                     raise Stuck(f"{self.name} lowers {r}")
-            assert r[0] in ("holds", "sum", "every", "grows"), "rule is not supported"
+            assert r[0] in ("holds", "sum", "only", "every", "grows"), "rule is not supported"
 
     def commit(self, first):
         places = {}

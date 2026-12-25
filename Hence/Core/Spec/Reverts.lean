@@ -210,6 +210,12 @@ def large (w : Site) (b : Caps) (use abi : String) (limit : Option Nat) (e : Exp
 def fits (w : Site) (b : Caps) (use : String) (slots : List Slot) (es : List Expr) : List Revert :=
   ((flat slots).zip es).flatMap fun (s,e) => w.large b use s.wire.abi s.limit e
 
+/-- The keys are of the types at which the invariants allow entries of the table. -/
+def placed (w : Site) (p : Spec) (b : Caps) (t : String) (keys : List Expr) : Bool :=
+  p.invariants.all fun i => match i.rule with
+    | .only t' tys => t' != t || tys.length == keys.length && (tys.zip keys).all fun (ty,e) => ty.bound.all (!w.exceeds b e ·)
+    | _ => true
+
 /-- The reasons why an update cannot be committed. -/
 def update (w : Site) (p : Spec) (l : Limits) (t : String) (keys : List Expr) (change : Change) : List Revert :=
   let types := (p.tables.filter (·.name == t)).map (·.value)
@@ -219,7 +225,7 @@ def update (w : Site) (p : Spec) (l : Limits) (t : String) (keys : List Expr) (c
     | none => []
   | .add _ => (types.filter (·.bound.isSome)).map fun ty => w.row (.outside t keys ty)
   | .sub e => [w.row (.uncovered t keys e)]
-  | .solve c => if l.solves then [] else [w.row (.unbalanced t keys c)]
+  | .solve c => if l.solves && w.placed p l.caps t keys then [] else [w.row (.unbalanced t keys c)]
 
 /-- New variables, with a name for those that have none in the source. -/
 def bind (w : Site) (names : List String) (other : Nat → String) (bounds : List (Option Nat)) : Site :=
@@ -597,10 +603,11 @@ end
 /-- The rule depends on single entries of the table. -/
 def Rule.reads (t : String) : Rule → Bool
   | .holds e | .every _ e | .sum _ e => e.reads t
+  | .only .. => false
   | .grows x y => x.reads t || y.reads t
 
 def Rule.sums? (t : String) : Rule → Bool
-  | .sum t' _ => t' == t
+  | .sum t' _ | .only t' _ => t' == t
   | _ => false
 
 /-- After this update and one open value in `t`, the invariants still have a

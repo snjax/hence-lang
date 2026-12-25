@@ -585,10 +585,16 @@ theorem shape_of (l : Store) : ∀ {ts : List Ty} {ks : List Nat}, keysFit ts ks
         | succ i => exact hides.new i (by simpa using hi)
   | [], _ :: _, h | _ :: _, [], h => by cases h
 
+instance fitting : ∀ (tys : List Ty) (ks : List Nat), Decidable (keysFit tys ks)
+  | [], [] => .isTrue trivial
+  | t :: ts, k :: ks => have := fitting ts ks; inferInstanceAs (Decidable (t.has k = true ∧ keysFit ts ks))
+  | [], _ :: _ | _ :: _, [] => .isFalse id
+
 def Rule.check (l : Store) : Rule → Bool
   | .holds p => p.True l.state nobody []
   | .every tys p => (shapes l.marks tys).all fun env => p.blind l nobody env == some 1
   | .sum table total => total.eval l.state nobody [] == some (l.total table)
+  | .only table tys => l.all fun ((t,ks),_) => t != table || decide (keysFit tys ks) || l.state t ks == 0
   | .grows .. => true
 
 theorem Rule.check_sound {l : Store} : ∀ {r : Rule}, r.check l = true → r.Holds l.state
@@ -599,6 +605,11 @@ theorem Rule.check_sound {l : Store} : ∀ {r : Rule}, r.check l = true → r.Ho
     simp only [Rule.check,List.all_eq_true,beq_iff_eq] at h
     exact blind_eval hides p 1 (h env mem)
   | .sum t total, h => ⟨l.total t,by simpa [Rule.check] using h,l.total_sound t⟩
+  | .only t tys, h => by
+    intro ks no
+    refine Classical.byContradiction fun some_ => ?_
+    have := List.all_eq_true.mp h _ (Store.entry some_)
+    simp [no,some_] at this
   | .grows .., _ => trivial
 
 def Rule.kept (l l' : Store) : Rule → Bool

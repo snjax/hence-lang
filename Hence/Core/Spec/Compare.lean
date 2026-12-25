@@ -246,6 +246,9 @@ def Rule.over (fs : List (String × Carried)) : Rule → Option Rule
   | .sum t e => match fs.lookup t with
     | some (.table t') => (e.over fs).map (.sum t')
     | _ => none
+  | .only t tys => match fs.lookup t with
+    | some (.table t') => some (.only t' tys)
+    | _ => none
   | .grows .. => some (.holds (.lit 1))
 
 theorem Rule.over_holds (S : u.Settled ts s) {r r' : Rule} (h : r.over u.fields = some r') (holds : r'.Holds s) :
@@ -267,6 +270,15 @@ theorem Rule.over_holds (S : u.Settled ts s) {r r' : Rule} (h : r.over u.fields 
       have same : u.state s t = s t' := by funext ks; simp [Upgrade.state,look]
       unfold Total at all ⊢
       rw [same]; exact all
+    · cases h
+  | only t tys =>
+    rw [Rule.over] at h
+    split at h
+    · next t' look =>
+      cases h
+      intro ks no
+      have same : u.state s t = s t' := by funext ks; simp [Upgrade.state,look]
+      rw [same]; exact holds ks no
     · cases h
   | grows => trivial
 

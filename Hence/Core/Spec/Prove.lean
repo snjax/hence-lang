@@ -1045,9 +1045,25 @@ private def conclude (root : Name) (x : Spec.Property) (type : Expr) (rule : Nam
   | some h => for c in ← c.applyConst ``some_one do c.assign (← mkExpectedTypeHint h (← c.getType))
   return .ok (← add (root ++ `holds) type goal)
 
+/-- Nothing lies at keys that fit no record. The specification says so itself, or it says that the table is empty. -/
+private def nowhere? (spec : Core.Spec) (p : Expr) (T : String) (tys : List Ty) : MetaM (Option Expr) := do
+  let at_ (rule : Rule) (thm : Name) : MetaM (Option Expr) := do
+    let some (i,k) := spec.invariants.zipIdx.find? (·.1.rule == rule) | return none
+    let some_ ← mkAppM ``Option.some #[toExpr i]
+    let hit ← mkExpectedTypeHint (← mkEqRefl some_)
+      (← mkEq (← mkAppM ``GetElem?.getElem? #[← mkAppM ``Core.Spec.invariants #[p],mkNatLit k]) some_)
+    withLocalDeclD `s (.const ``Spec.State []) fun s => do
+      withLocalDeclD `valid (← mkAppM ``Valid #[p,s]) fun valid => do
+        let holds ← mkAppM ``invariant_at #[valid,mkNatLit k,toExpr i,hit]
+        let proof ← if thm.isAnonymous then pure holds else mkAppM thm #[toExpr tys,holds]
+        some <$> mkLambdaFVars #[s,valid] (← mkExpectedTypeHint proof (← mkAppM ``Rule.Holds #[s,toExpr (Rule.only T tys)]))
+  if let some proof ← at_ (.only T tys) .anonymous then return some proof
+  at_ (.sum T (.lit 0)) ``only_of_none
+
 /-- Proves that a rule holds in every state that the specification allows. `text` names it in reports. -/
 def restful (name : Name) (spec : Core.Spec) (p : Expr) (r : Rule) (line : Nat) (text : String) :
     TermElabM (Except (Array Open) Expr) := do
+  if let .only T tys := r then if let some proof ← nowhere? spec p T tys then return .ok proof
   let k : Job := {spec, claims := [{line,rule := r}], entry := text, first := true, laws := false}
   let type ← withLocalDeclD `s (.const ``Spec.State []) fun s => do
     mkForallFVars #[s] (← mkArrow (← mkAppM ``Valid #[p,s]) (← mkAppM ``Rule.Holds #[s,toExpr r]))

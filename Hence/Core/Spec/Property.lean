@@ -437,6 +437,14 @@ theorem sum_kept {T : String} {e : Expr} {us : List Update} {s t : State} {n : N
   obtain ⟨m,hm,eq⟩ := h (old.le xs nd)
   exact ⟨m,hm,old.move xs nd (change.still cover) eq⟩
 
+/-- An empty table has no entry anywhere. -/
+theorem only_of_none {T : String} {s : State} (tys : List Ty) (h : (Rule.sum T (.lit 0)).Holds s) : (Rule.only T tys).Holds s := by
+  intro ks _
+  obtain ⟨n,e,total⟩ := h
+  cases e
+  have := total.le [ks] (by simp)
+  simpa using this
+
 theorem sum_old {T : String} {e : Expr} {s : State} {q : Prop} (old : (Rule.sum T e).Holds s)
     (h : ∀ n, e.eval s nobody [] = some n → Total s T n → q) : q := by
   obtain ⟨n,hn,a⟩ := old
@@ -528,6 +536,7 @@ private theorem firm_at {s t : State} {us : List Update} (firm : Firm p first us
       · obtain ⟨n,a,b⟩ := old
         refine ⟨n,(same _ _ _ no.1).trans a,?_⟩
         unfold Total; rw [other _ (by simpa using no.2)]; exact b
+      · intro keys out; rw [other _ (by simpa using no.2)]; exact old keys out
       · trivial
   · by_cases start : first = true
     · exact .inl start
@@ -540,6 +549,7 @@ private theorem firm_at {s t : State} {us : List Update} (firm : Firm p first us
       have old := keeps i hi
       revert old reads
       cases i.rule <;> simp only [Rule.reads,Rule.sums?,Rule.Keeps,Bool.or_eq_false_iff] <;> intro no old
+      · trivial
       · trivial
       · trivial
       · trivial

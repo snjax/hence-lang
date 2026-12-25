@@ -317,7 +317,7 @@ theorem Rule.caps_true {r : Rule} (h : r.Holds s) : ∀ c ∈ r.caps, c.True s :
       have len : tys.length = at'.length := by simpa using inside.1
       exact ⟨at',h at' (keysFit_of len inside.2),fun vs ev => whole_eval len (beq_iff_eq.mp same ▸ ev)⟩
     · cases hb
-  | sum | grows => intro c hc; cases hc
+  | sum | only | grows => intro c hc; cases hc
 
 private theorem mem_le_sum {α} (f : α → Nat) {x : α} : ∀ {xs : List α}, x ∈ xs → f x ≤ (xs.map f).sum
   | a :: xs, h => by
@@ -345,7 +345,7 @@ theorem Rule.sums_true {r : Rule} (low : Low b s) (h : r.Holds s) : ∀ c ∈ r.
     have := upper_sound nobody_real low .nil total n ev m (by simpa using hm)
     have := sum.entry ks
     exact Nat.lt_of_le_of_lt this ‹_›
-  | holds | every | grows => intro c hc; cases hc
+  | holds | every | only | grows => intro c hc; cases hc
 
 theorem Low.stored (h : Stored p s) : Low (.stored p) s := by
   have first : Low ((Caps.words p).min (.of (p.invariants.flatMap (·.rule.caps)))) s := by
@@ -408,7 +408,7 @@ private theorem restores_kind {T table : String} {d : Delta} : restores p T tabl
 /-- If only a covered part of a known sum moves, the open entry has a value that
     restores every invariant. -/
 theorem restored {T : String} {us : List Update} (low : Low b s) (valid : Valid p s)
-    (mild : ∀ u ∈ us, restores p T u.table u.delta = true) (open_ : ∃ u ∈ us, ∃ k, u.delta = .solve k)
+    (mild : ∀ u ∈ us, restores p T u.table u.delta = true) (open_ : ∃ u ∈ us, (∃ k, u.delta = .solve k) ∧ Placed p u)
     (paid : ∀ u ∈ us, funded (deltas us u.table u.keys) (s u.table u.keys) = true)
     (fits : ∃ i ∈ p.invariants, ∃ total, i.rule = .sum T total ∧
       ∀ r ∈ p.tables, r.name = T → ∀ n, r.value.bound = some n → total.exceeds b [] n = false)
@@ -418,7 +418,7 @@ theorem restored {T : String} {us : List Update} (low : Low b s) (valid : Valid 
   rw [rule] at holds
   obtain ⟨n,value,support,cover,sum⟩ := holds
   have known : Total s T n := ⟨support,cover,sum⟩
-  obtain ⟨o,ho,k,ok⟩ := open_
+  obtain ⟨o,ho,⟨k,ok⟩,placed⟩ := open_
   have unread : ∀ u ∈ us, ∀ i ∈ p.invariants, i.rule.reads u.table = false := fun u hu i hi => by
     have := mild u hu
     simp only [restores,Bool.and_eq_true,Bool.not_eq_true',List.any_eq_false] at this
@@ -540,6 +540,23 @@ theorem restored {T : String} {us : List Update} (low : Low b s) (valid : Valid 
           cases ed : u.delta <;> simp [restores,ed,summed,other] at this
         obtain ⟨u,c,q⟩ := tot
         exact ⟨u,this ▸ c,this ▸ q⟩
+    | only tb tys =>
+      rw [er] at old
+      intro ks no
+      by_cases e : tb = T
+      · subst e
+        rw [onT,ite_eq_right fun e : ks = o.keys => no (e ▸ placed j hj tys (here ▸ er))]
+        simp only [g]
+        split
+        · rfl
+        · rw [old ks no]; exact Nat.zero_sub _
+      · rw [← same tb fun u hu ht => ?_]
+        · exact old ks no
+        · have := mild u hu
+          have summed : (p.invariants.any (·.rule.sums? u.table)) = true :=
+            List.any_eq_true.mpr ⟨j,hj,by rw [er,ht]; simp [Rule.sums?]⟩
+          have other : u.table ≠ T := fun x => e (ht.symm.trans x)
+          cases ed : u.delta <;> simp [restores,ed,summed,other] at this
   · intro j hj
     cases er : j.rule with
     | grows x y => exact absurd er (still j hj x y)

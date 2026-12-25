@@ -1796,6 +1796,8 @@ def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × Li
   let mut g := g
   let mut totals := []
   for (i,n) in k.spec.invariants.zipIdx do
+    -- only a commit needs it, see `keepOnly`
+    if i.rule matches .only .. then totals := totals ++ [none]; continue
     if k.first && s.isFVar && (← g.withContext <| isBlank valid) then
       -- `valid` says here that all tables are empty
       if let .sum T _ := i.rule then
@@ -1988,6 +1990,36 @@ private def stated (g : MVarId) : MetaM Bool := g.withContext do
       return true
   return false
 
+/-- No entry appears at keys that fit no record: the state at entry has none, and the written keys fit. -/
+private def keepOnly (k : Known) (g : MVarId) (valid : Expr) (i : Spec.Invariant) (n : Nat) : TacticM Unit := g.withContext do
+  let .only T tys := i.rule | throwError "not a rule about keys"
+  let old ← if k.first then mkAppM ``Spec.State.Blank.only #[valid,toExpr T,toExpr tys] else do
+    let mem ← match ← k.fact? (memberName · n) with
+      | some e => pure e
+      | none => member k i
+    pure <| mkApp2 (← mkAppM ``And.right #[valid]) (toExpr i) mem
+  -- The proof follows the list of the written places. The simplifier would go through all facts of the path.
+  let facts ← factsOf
+  let has (ty : Spec.Ty) (key : Expr) : TacticM Expr := do
+    let some b := ty.bound | mkExpectedTypeHint (← mkEqRefl (toExpr true)) (← mkEq (← mkAppM ``Spec.Ty.has #[toExpr ty,key]) (toExpr true))
+    let below ← mkLt key (mkNatLit b)
+    let below ← match facts.find? (·.2 == below) with
+      | some (h,_) => pure (.fvar h)
+      | none => proved below
+    mkAppOptM ``Spec.has_below #[toExpr ty,mkNatLit b,none,← mkEqRefl (toExpr ty.bound),below]
+  let some ps ← listLit? (← instantiateMVars (← g.getType)).appFn!.appArg!.appArg! | throwError "the written places are not known"
+  let mut all ← mkAppOptM ``Spec.fits_none #[toExpr T,toExpr tys]
+  for q in ps.reverse do
+    let some (_,_,U,q) := q.app4? ``Prod.mk | throwError "a written place is not known"
+    let some (_,_,ks,v) := q.app4? ``Prod.mk | throwError "a written place is not known"
+    if U != toExpr T then all ← mkAppOptM ``Spec.fits_other #[none,U,none,ks,v,none,← mkDecideProof (mkNot (← mkEq U (toExpr T))),all]; continue
+    let some (_,keys) := ks.listLit? | throwError "the written keys are not known"
+    unless keys.length == tys.length do throwError "a wrong number of keys"
+    let mut fit := mkConst ``Spec.keysFit_nil
+    for (ty,key) in (tys.zip keys).reverse do fit ← mkAppM ``Spec.keysFit_cons #[← has ty key,fit]
+    all ← mkAppOptM ``Spec.fits_here #[none,U,none,none,v,none,fit,all]
+  g.assign (← mkAppM ``Spec.only_puts #[old,all])
+
 /-- One invariant holds after the transition. -/
 private partial def keepInvariant (g : MVarId) (total : Option Expr) (xs : Array (Expr × List Expr)) :
     TacticM Unit := g.withContext do
@@ -2147,7 +2179,10 @@ private def sides (k : Known) (gs : List MVarId) (valid s : Expr) (usl : List Ex
       for g in gs do discharge g
       if let some rules ← simpGoal rules false facts_ then
         for ((g,t),n) in ((← pieces rules).zip (totals ++ [none])).zipIdx do
-          Blame.saying scene (.kept (k.spec.invariants[n]?).toList) <| keepInvariant g t xs
+          let i? := k.spec.invariants[n]?
+          Blame.saying scene (.kept i?.toList) <| match i? with
+            | some i => if i.rule matches .only .. then keepOnly k g valid i n else keepInvariant g t xs
+            | none => keepInvariant g t xs
     | `keeps => Blame.saying scene (.kept (k.spec.invariants.filter (·.rule matches .grows ..))) <| discharge g
     | `alone =>
       let open_ := usl.filter fun u => (u.getArg! 2).isAppOf ``Spec.Delta.solve

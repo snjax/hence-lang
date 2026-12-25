@@ -78,6 +78,7 @@ end
 def Rule.within (ts : List String) : Rule → Bool
   | .holds e | .every _ e => e.within ts
   | .sum t e => ts.contains t && e.within ts
+  | .only t _ => ts.contains t
   | .grows x y => x.within ts && y.within ts
 
 /-- Conditions on the lines, all of them computed. -/
@@ -133,6 +134,10 @@ theorem Rule.holds_within (same : ∀ t ∈ ts, s t = s' t) {r : Rule} (inside :
     unfold Total at all ⊢
     rw [← same t inside.1]
     exact all
+  | only t tys =>
+    intro keys no
+    rw [← same t (List.contains_iff_mem.mp inside)]
+    exact h keys no
   | grows => trivial
 
 /-- The updates of a list of writes. -/

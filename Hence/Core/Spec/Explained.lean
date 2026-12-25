@@ -280,11 +280,14 @@ theorem Bounded.cons {b : Option Nat} {k : List (Option Nat)} {v : Nat} {vs : Li
 /-- The bounds of the tables are true in this state. -/
 def Low (cap : Caps) (s : State) : Prop := ∀ t us ks, Bounded us ks → Below (cap t us) (s t ks)
 
+/-- The invariants allow an entry at this place. -/
+def Placed (p : Spec) (u : Update) : Prop := ∀ i ∈ p.invariants, ∀ tys, i.rule = .only u.table tys → keysFit tys u.keys
+
 /-- What `l` claims is true in all states of `G` for updates of `K`. -/
 structure Fine (p : Spec) (first : Bool) (l : Limits) (G : State → Prop) (K : Update → Prop) : Prop where
   typed : ∀ {s}, G s → Typed p.tables s
   low : ∀ {s}, G s → Low l.caps s
-  solves : l.solves = true → ∀ {s us}, G s → (∀ u ∈ us, K u) → (∃ u ∈ us, ∃ k, u.delta = .solve k) →
+  solves : l.solves = true → ∀ {s us}, G s → (∀ u ∈ us, K u) → (∃ u ∈ us, (∃ k, u.delta = .solve k) ∧ Placed p u) →
     (∀ u ∈ us, clash (deltas us u.table u.keys) = false ∧ funded (deltas us u.table u.keys) (s u.table u.keys) = true) →
     ∃ t, Solution p first us s t
 
@@ -917,6 +920,31 @@ theorem outgrown {ds : List Delta} {ty : Ty} {start : Nat} (before : ty.has star
       simp [(Ty.has_iff _ _).mpr b] at after
     exact this fun n hn => by have := (Ty.has_iff _ _).mp before n hn; omega
 
+/-- What `Site.placed` computes. -/
+theorem Fits.placed {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) (real : c.Real) (low : Low cap f.state)
+    {keys : List Expr} {u : Update} (ev : f.evalAll c keys = some u.keys) (ok : w.placed p cap u.table keys = true) : Placed p u := by
+  intro i hi tys rule
+  have := List.all_eq_true.mp ok i hi
+  simp only [rule,bne_self_eq_false,Bool.false_or,Bool.and_eq_true,beq_iff_eq] at this
+  obtain ⟨len,each⟩ := this
+  revert ev len each
+  generalize u.keys = vs
+  clear rule ok
+  induction tys generalizing keys vs with
+  | nil => intro ev len _; cases keys <;> simp_all [Frame.evalAll,evalAll,keysFit]
+  | cons ty tys ih =>
+    intro ev len each
+    cases keys with
+    | nil => cases len
+    | cons e keys =>
+      simp only [Frame.evalAll,evalAll,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,Option.some.injEq] at ev
+      obtain ⟨v,hv,vs',hvs,rfl⟩ := ev
+      simp only [List.zip_cons_cons,List.all_cons,Bool.and_eq_true] at each
+      refine ⟨(Ty.has_iff _ _).mpr fun n hn => Nat.lt_of_not_le fun big => ?_,ih vs' hvs (Nat.succ.inj len) each.2⟩
+      have := each.1
+      rw [hn,Option.all_some,fit.exceeds real low hv big] at this
+      cases this
+
 theorem commit_fail {s : State} {us : List Update} (typed : Typed p.tables s)
     (h : commit p first s us = .fail) :
     (∃ u ∈ us, ∃ n, u.delta = .sub n ∧ s u.table u.keys < debits (deltas us u.table u.keys)) ∨
@@ -1000,8 +1028,9 @@ theorem Held.blame (fine : Fine p first l G K) {t : Track} (held : Held p G K l 
   · refine ⟨u,hu,fun pt ⟨w,keys,change,fit,st,ks,dv,rows⟩ => ?_⟩
     cases change with
     | solve k' =>
-      have open_ : l.solves = false := Bool.eq_false_iff.mpr fun yes =>
-        none_ (fine.solves yes held.good held.kinds ⟨u,hu,k,d⟩ calm)
+      have open_ : (l.solves && w.placed p l.caps u.table keys) = false := Bool.eq_false_iff.mpr fun yes =>
+        have ⟨yes,placed⟩ := (Bool.and_eq_true _ _).mp yes
+        none_ (fine.solves yes held.good held.kinds ⟨u,hu,⟨k,d⟩,fit.placed real (st ▸ fine.low held.good) ks placed⟩ calm)
       refine fit.row (cause := .unbalanced u.table keys k') (data := .empty) (rows (by simp [Site.update,open_]))
         {pt with updates := t.updates} rfl rfl rfl ?_
       show (∀ u ∈ t.updates, debits (deltas t.updates u.table u.keys) ≤ pt.frame.state u.table u.keys) ∧

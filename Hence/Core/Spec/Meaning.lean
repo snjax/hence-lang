@@ -112,6 +112,7 @@ def Rule.Holds (s : State) : Rule → Prop
   | .holds p => p.True s nobody []
   | .every tys p => ∀ keys, keysFit tys keys → p.True s nobody keys
   | .sum table total => ∃ n, total.eval s nobody [] = some n ∧ Total s table n
+  | .only table tys => ∀ keys, ¬ keysFit tys keys → s table keys = 0
   | .grows .. => True
 
 /-- Rules that compare the states before and after a transition. -/
