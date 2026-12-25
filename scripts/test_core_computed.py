@@ -163,7 +163,9 @@ class Computed(unittest.TestCase):
         self.assertLess(store, first("call", entry["visit(address,uint256)"]))
         self.assertEqual(judge(source, out)[0], "verified")
         self.assertEqual(judge(source, out, put(view, "add"))[0], "condition")
-        self.assertEqual(judge(source, out, put(store, "tstore"))[0], "condition")
+        reason, goal = judge(source, out, put(store, "tstore"))
+        self.assertEqual(reason, "unsupported")
+        self.assertIn("a call after a write to transient storage", goal)
         # The equation does not hold yet when the others come in.
         with TemporaryDirectory(prefix="hence-computed-") as tmp:
             late = Path(tmp) / "Float.hence"

@@ -10,26 +10,9 @@ open World.Calls World.Execution Storage Sound
 variable {P : Package} [H : Hash] {asked : List Bytes}
 
 /-- Whenever others can see a state, a slot has a value only where an entry with a value lies. -/
-theorem Package.At.held {x : Sound.Account} {φ : Phase} {s : Spec.State} (h : P.At asked x φ) (is : φ.state? = some s)
-    {k : Nat} (some_ : x.storage k ≠ 0) : ∃ T ks, P.Lies asked T ks k ∧ s T ks ≠ 0 := by
-  have rep := h.exact is
-  by_cases out : P.layout.Outside asked k
-  · exact absurd (rep.rest k out) some_
-  obtain ⟨c,h⟩ := Classical.not_forall.mp out
-  obtain ⟨valid,h⟩ := Classical.not_imp.mp h
-  obtain ⟨known,h⟩ := Classical.not_imp.mp h
-  obtain rfl := Classical.not_not.mp h
-  rw [rep.read valid known] at some_
-  unfold Package.cells at some_
-  split at some_
-  · next T p found =>
-    have here := List.find?_some found
-    simp only [decide_eq_true_eq] at here
-    refine ⟨T,c.keys,⟨p,List.mem_of_find?_eq_some found,?_⟩,fun zero => some_ (by rw [zero]; exact Piece.of_zero _)⟩
-    obtain ⟨entry,keys,field⟩ := c
-    obtain ⟨rfl,rfl⟩ := here
-    exact ⟨valid,known,rfl⟩
-  · exact absurd rfl some_
+theorem Package.At.held {x : Sound.Account} {φ : Phase} {s : Spec.State} (h : P.At asked x φ) (confined : P.Confined)
+    (is : φ.state? = some s) {k : Nat} (some_ : x.storage k ≠ 0) : ∃ T ks, P.Lies asked T ks k ∧ s T ks ≠ 0 :=
+  (confined.values h is k some_).resolve_right some_
 
 /-- The world `j` became `k` when `payer` created the contract `me` in the state `s` and paid `value` to it. -/
 structure Package.Founds (P : Package) [Hash] (asked : List Bytes) (payer me : World.Address) (value : Nat) (s : Spec.State)
@@ -44,9 +27,9 @@ structure Package.Founds (P : Package) [Hash] (asked : List Bytes) (payer me : W
 
 omit H in
 theorem Package.At.founds [Hash] {payer me : World.Address} {value : Nat} {s : Spec.State} {j k : State}
-    (h : P.At asked (account me k) (.idle s)) (world : Newborn j k payer me value) :
+    (h : P.At asked (account me k) (.idle s)) (confined : P.Confined) (world : Newborn j k payer me value) :
     P.Founds asked payer me value s j k := by
-  refine ⟨world,funext fun x => ?_,fun x some_ => h.held rfl some_⟩
+  refine ⟨world,funext fun x => ?_,fun x some_ => h.held confined rfl some_⟩
   by_cases lock : P.guard = some x
   · have zero := h.phase.1
     unfold Package.lock at zero
@@ -71,14 +54,20 @@ def Deed.Spares [Hash] (asked : List Bytes) : Deed → Prop
         (Abi.create C.package.spec (v.birth value) data).Permits [] (.success r) ∧
         C.package.Founds asked v.parent.env.owner v.fresh value r.state start v.after)
 
-theorem Deed.Meets.spares {d : Deed} (h : d.Meets asked) : d.Spares asked := by
+/-- The package of the contract that the deed is about. -/
+def Deed.package : Deed → Package
+  | .visit v => v.contract.package
+  | .birth C .. | .child C .. => C.package
+
+/-- `Guarantee.confined` gives the premise for every contract of the family. -/
+theorem Deed.Meets.spares {d : Deed} (h : d.Meets asked) (confined : d.package.Confined) : d.Spares asked := by
   match d, h with
-  | .visit v, h => exact Visit.Meets.spares h
+  | .visit v, h => exact Visit.Meets.spares h confined
   | .birth C o b, ⟨_,made,begins,_⟩ =>
     intro j e
     cases made.symm.trans e
     cases begins with
-    | done _ r flow _ ready world => exact ⟨r,flow,ready.founds world⟩
+    | done _ r flow _ ready world => exact ⟨r,flow,ready.founds confined world⟩
   | .child C data value v, ⟨raised,leaves⟩ =>
     unfold Deed.Spares
     dsimp only
@@ -90,7 +79,7 @@ theorem Deed.Meets.spares {d : Deed} (h : d.Meets asked) : d.Spares asked := by
       (Classical.em (v.Halted value)).elim (fun y => .inl (h.1 y)) fun n => .inr (h.2 n)
     cases raised with
     | barred | short | failed => exact ⟨fun _ => lost leaves,fun made => absurd rfl made⟩
-    | done r flow ready => exact ⟨nofun,fun _ => ⟨r,flow,ready.founds leaves.2⟩⟩
+    | done r flow ready => exact ⟨nofun,fun _ => ⟨r,flow,ready.founds confined leaves.2⟩⟩
 
 end Open
 end Hence.Core

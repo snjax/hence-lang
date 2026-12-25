@@ -100,7 +100,7 @@ theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
     (small : ∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) : s t.name ks = u t.name ks := by
   have all := ok
   simp only [Package.housed,Bool.and_eq_true,List.all_eq_true,Bool.or_eq_true] at all
-  rcases all.2 t mem with placed | computed
+  rcases all.2.2 t mem with placed | computed
   · exact P.placed_same ok placed same len small (hs.1 t mem ks) (hu.1 t mem ks)
   simp only [Package.computed,Bool.and_eq_true,List.isEmpty_iff] at computed
   obtain ⟨none_,computed⟩ := computed

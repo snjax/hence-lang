@@ -40,6 +40,16 @@ theorem Replaceable.passes_sound {B : Replaceable} {steps : Nat} (h : B.passes s
 
 /-! ### Two versions -/
 
+/-- The fields that the change writes and the second version does not have there, for the reader. -/
+def Succession.astray (C : Succession) : String :=
+  let names := (C.mover.places.filter fun (t,p) => !C.settled t p).map (·.1)
+  if names.isEmpty then "" else s!", but {", ".intercalate names} has none"
+
+/-- The fields for which this is not true. -/
+def Succession.cramped (C : Succession) : String :=
+  let names := (C.upgrade.fields.filter (!C.typedLine ·)).map (·.1)
+  if names.isEmpty then "" else s!", but not {", ".intercalate names}"
+
 /-- What is computed about two versions and the change between them, each with a text for the reader. -/
 def Succession.conditions (C : Succession) : List (String × Bool) := [
   ("the upgrade starts from the version whose package is given",decide (C.upgrade.old = C.old.spec)),
@@ -54,7 +64,8 @@ def Succession.conditions (C : Succession) : List (String × Bool) := [
     Sound.placed C.mover C.old (C.old.spec.tables.map fun t => (t.name,t.name)) [] (C.upgrade.fresh C.keep)),
   ("the second version finds every field where the change has left it",Sound.placed C.new C.mover (C.upgrade.carry C.keep)
     (C.upgrade.fields.filterMap fun l => match l.2 with | .value _ => some l.1 | .table _ => none) []),
-  ("every field that the change writes has a place in the second version",C.tidy),
+  (s!"every field that the change writes has a place in the second version{C.astray}",C.tidy),
+  (s!"every field of the second version has room for the keys of the table that it takes over{C.cramped}",C.typed),
   ("the upgrade writes the number of the next version",decide (C.upgrade.fields.lookup Spec.seat = some (.value
     (.op .add (.lit ((C.upgrade.number+1) * 2^160)) (.op .mod Spec.held (.lit (2^160))))))),
   ("the number of the version has a word of its own",C.mover.seats && C.new.seats)]
@@ -66,8 +77,8 @@ theorem Succession.passes_sound {C : Succession} (h : C.passes = true) (base : C
     (single : C.mover.Single (C.upgrade.mover C.keep)) (sound : C.upgrade.Sound C.new.spec) : C.Checked := by
   simp only [Succession.passes,Succession.conditions,List.all_cons,List.all_nil,Bool.and_true,Bool.and_eq_true,
     decide_eq_true_eq,bne_iff_ne,ne_eq,beq_iff_eq,Option.isNone_iff_eq_none] at h
-  obtain ⟨was,⟨alone,free⟩,other,still,orderly,move,⟨same,unlocked⟩,name,before,after,tidy,seated,seatBefore,seatAfter⟩ := h
-  exact ⟨base,was,next,alone,other,still,free,orderly,move,same,single,name,unlocked,before,after,tidy,seated,seatBefore,
+  obtain ⟨was,⟨alone,free⟩,other,still,orderly,move,⟨same,unlocked⟩,name,before,after,tidy,typed,seated,seatBefore,seatAfter⟩ := h
+  exact ⟨base,was,next,alone,other,still,free,orderly,move,same,single,name,unlocked,before,after,tidy,typed,seated,seatBefore,
     seatAfter,sound⟩
 
 /-- What two verified versions prove. `init` creates the second one by itself, and `init'` the first one, which
@@ -224,8 +235,8 @@ def Session.single (s : Session) (name : Name) : TermElabM Unit := do
     prove (name ++ `checked) (← mkEq (← mkAppM ``Package.checkOne #[s.package,E,mkNatLit fuel,part]) (.const ``Bool.true []))
       (← `(by native_decide))
     prove name (← mkAppM ``Package.Single #[s.package,E])
-      (← `(let ⟨size,only,bare,explored⟩ := Package.checkOne_sound $(global (name ++ `checked)) $(global (name ++ `paths))
-        ⟨size,only,bare,explored⟩))
+      (← `(let ⟨size,only,bare,typed,explored⟩ := Package.checkOne_sound $(global (name ++ `checked)) $(global (name ++ `paths))
+        ⟨size,only,bare,typed,explored⟩))
   s.settle
 
 end Verify

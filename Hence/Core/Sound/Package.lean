@@ -213,7 +213,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
     have rest := e.at_.phase
     match φ, rest with
     | .idle s, ⟨_,stands,valid⟩ =>
-      exact ⟨s,rfl,cert.call ⟨e.at_.code,stands,valid,e.at_.words,e.at_.brief,e.at_.quiet,e.tick⟩
+      exact ⟨s,rfl,cert.call ⟨e.at_.code,stands,valid,e.at_.keyed _ rfl,e.at_.words,e.at_.brief,e.at_.quiet,e.tick⟩
         ⟨e.own.1,e.own.2,e.native,e.sane.gas,e.sane.value,e.sane.data⟩ e.funds e.sane.ether
         (fun b m => e.known b (hashed_within b m (by rw [e.own.2]; exact e.native))) e.safe⟩
     | .busy none, ⟨off,_⟩ => exact absurd (still _) off
@@ -234,7 +234,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
     obtain ⟨s,rfl,o,t,done,meets,ready⟩ := enter e
     rw [ran] at done
     cases done
-    refine ⟨.idle t,?_,⟨ready.code,ready.words,ready.brief,ready.quiet,still _,ready.stands,ready.valid⟩⟩
+    refine ⟨.idle t,?_,⟨ready.code,ready.words,ready.brief,ready.quiet,fun _ e => by cases e; exact ready.keyed,still _,ready.stands,ready.valid⟩⟩
     have idle := none_ meets ran
     cases meets with
     | short low out => exact .short (Nat.lt_of_lt_of_le low (Nat.le_add_right _ _)) (by rw [out]) (by rw [out])

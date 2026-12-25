@@ -70,6 +70,7 @@ theorem tidy_rest (h : C.tidy = true) {s : Spec.State} {before after : Nat → N
     simp only [decide_eq_true_eq] at place
     have all := List.all_eq_true.mp h _ (List.mem_of_find?_eq_some found)
     dsimp only at all
+    unfold Succession.settled at all
     rw [List.contains_iff_mem.mpr written,Bool.not_true,Bool.false_or] at all
     split at all <;> try contradiction
     next slots at_ =>
@@ -103,7 +104,7 @@ theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owne
   have O := Spec.Upgrade.orderly_sound h.orderly
   have valid : Spec.Valid C.upgrade.old s₁ := by rw [h.was]; exact at_.phase.2.2
   let s₂ : Spec.State := fun t ks =>
-    if t ∈ C.upgrade.fresh C.keep then J.ledger.state.current me (C.mover.slotOf t) else s₁ t ks
+    if t ∈ C.upgrade.fresh C.keep then if ks = [] then J.ledger.state.current me (C.mover.slotOf t) else 0 else s₁ t ks
   have same : ∀ t ∈ C.upgrade.old.tables.map (·.name), s₁ t = s₂ t := fun t m => by
     funext ks
     exact (ite_eq_right fun f => O.apart t f m).symm
@@ -112,10 +113,38 @@ theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owne
       have look : ((C.old.spec.tables.map (·.name)).map fun t => (t,t)).lookup y = some y' := by
         rw [List.map_map]; exact look
       rw [lookup_self look]
-      exact ite_eq_right nf) (fun y m => ite_eq_left m) fun _ _ => rfl
+      exact ite_eq_right nf) (fun y m => (ite_eq_left m).trans (ite_eq_left rfl)) fun _ _ => rfl
   have valid₂ : Spec.Valid C.mover.spec s₂ := by rw [h.move]; exact Spec.Upgrade.move_valid O same valid
+  have before := at_.keyed s₁ rfl
+  have keyed₂ : Spec.Keyed C.mover.spec s₂ := fun T ks some_ => by
+    rw [h.move]
+    by_cases new : T ∈ C.upgrade.fresh C.keep
+    · by_cases flat : ks = []
+      · subst flat
+        exact ⟨{name := T, value := .uint},List.mem_append_right _ (List.mem_map_of_mem new),rfl,trivial⟩
+      · exact absurd ((ite_eq_left new).trans (ite_eq_right flat)) some_
+    · have e : s₂ T ks = s₁ T ks := ite_eq_right new
+      obtain ⟨u,m,name,suits⟩ := before T ks (e ▸ some_)
+      exact ⟨u,List.mem_append_left _ (h.was ▸ m),name,suits⟩
+  have keyed : Spec.Keyed C.new.spec (C.upgrade.state s₁) := fun T ks some_ => by
+    unfold Spec.Upgrade.state at some_
+    split at some_
+    · next e found =>
+      split at some_
+      · next flat =>
+        obtain ⟨u,m,ok⟩ := List.any_eq_true.mp (List.all_eq_true.mp h.typed _ (Spec.lookup_mem found))
+        simp only [Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at ok
+        exact ⟨u,m,ok.1,by rw [ok.2,flat]; trivial⟩
+      · exact absurd rfl some_
+    · next t found =>
+      obtain ⟨u,m,ok⟩ := List.any_eq_true.mp (List.all_eq_true.mp h.typed _ (Spec.lookup_mem found))
+      simp only [Bool.and_eq_true,beq_iff_eq,List.all_eq_true,Bool.or_eq_true,bne_iff_ne] at ok
+      obtain ⟨v,mv,name,suits⟩ := before t ks some_
+      exact ⟨u,m,ok.1,suits.roomier ((ok.2 v mv).resolve_left fun no => no name)⟩
+    · exact absurd rfl some_
   have there : C.mover.At asked (account me (install me C.mover.runtime J)) (.idle s₂) (J.ledger.state.current me) :=
-    ⟨ite_eq_left rfl,at_.words,at_.brief,fun k _ => at_.quiet k (by rw [show C.old.guard = none from h.base.fronts.free]; nofun),by unfold Package.lock; rw [h.unlocked],rep,valid₂⟩
+    ⟨ite_eq_left rfl,at_.words,at_.brief,fun k _ => at_.quiet k (by rw [show C.old.guard = none from h.base.fronts.free]; nofun),fun _ e => by cases e; exact keyed₂,
+      by unfold Package.lock; rw [h.unlocked],rep,valid₂⟩
   have closed : C.mover.solitary = true := by
     have := h.alone
     simp only [Package.solitary,Bool.and_eq_true] at this ⊢
@@ -159,7 +188,7 @@ theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owne
     subst own
     refine ⟨by rw [exit]; rfl,.inr ⟨by rw [exit]; rfl,?_,by simpa using logs,kept⟩⟩
     refine ⟨ite_eq_left rfl,ready.words,ready.brief,fun k _ => ready.quiet k (by rw [h.unlocked]; nofun),
-      by unfold Package.lock; rw [h.free],?_,h.sound.valid s₁ valid⟩
+      fun _ e => by cases e; exact keyed,by unfold Package.lock; rw [h.free],?_,h.sound.valid s₁ valid⟩
     have stands := stands _ rep
     refine placed_sound h.after stands (fun y y' ks _ look one => ?_) (fun _ m => absurd m List.not_mem_nil) (tidy_rest h.tidy rep stands)
     rw [Spec.Upgrade.state_within O same]
