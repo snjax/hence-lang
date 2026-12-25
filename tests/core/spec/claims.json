@@ -464,7 +464,7 @@
  "tests/core/small/CapNamed.hence": [
   "7 proved",
   "8 proved",
-  "9 refuted unchecked"
+  "9 open"
  ],
  "tests/core/small/ChargedFee.hence": [
   "7 open"
@@ -668,7 +668,7 @@
   "6 proved",
   "9 proved",
   "10 proved",
-  "11 refuted unchecked"
+  "11 refuted"
  ],
  "tests/core/small/NamedMove.hence": [
   "7 proved",
