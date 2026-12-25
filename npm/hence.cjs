@@ -62,10 +62,15 @@ function main(args) {
       throw Error('Install Elan (https://lean-lang.org/install/) and add lake to PATH.');
     }
   }
+  // Ctrl-C reaches both processes. This one waits for the last words of the other, so that they come before the prompt.
+  process.on('SIGINT', () => {});
   const result = spawnSync(python, ['-E', '-s', '-B', path.join(root, 'scripts/hence.py'), ...args],
     { env, stdio: 'inherit' });
   if (result.error) throw result.error;
-  if (result.signal) process.kill(process.pid, result.signal);
+  // A shell ends a loop only if the signal ends this process too.
+  const signal = result.signal ?? (result.status === 130 ? 'SIGINT' : null);
+  process.removeAllListeners('SIGINT');
+  if (signal) process.kill(process.pid, signal);
   else process.exitCode = result.status;
 }
 
