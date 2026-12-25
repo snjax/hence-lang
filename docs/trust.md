@@ -19,7 +19,7 @@ Hence is a beta, and the [plan](../BETA.md#milestones) says which milestones pas
 | Our translation gives the solvers the condition that Lean has to prove, and the answers about its cases are put together correctly | Lean sees only the answer, not the query | See [below](#solvers-and-native-evaluation) |
 | The compiled engine in `.lake/build` was made from the sources beside it | `core.py` asks Lake whether anything has to be compiled again, and Lake compares the sources with its own records | A compiled file that somebody replaced. Lake does not notice it. If others can write to that folder, delete it and build the engine again |
 
-The compiler, its intermediate representation, the hints and any generated implementation are not trusted. A mistake there can only make a check fail.
+The compiler, its intermediate representation, the hints and any generated implementation are not trusted. A mistake there can make a check fail, but it cannot make a certificate false. The package does choose three things that the theorem then speaks about: its gas bounds, the number `f` in the [bound for collisions](#the-hash-function), and the address of a library. The report shows them under `gas`, `storage` and `libraries`.
 
 ### What the theorem says
 
@@ -113,7 +113,7 @@ Replacing solver answers and native checks with kernel proofs is planned after t
 
 ## Check a package yourself
 
-`hence verify SOURCE PACKAGE` reads the expected behavior only from your copy of the source, and proves the theorem about the bytes of the package again. Nothing in the package has to be trusted.
+`hence verify SOURCE PACKAGE` reads the expected behavior only from your copy of the source, and proves the theorem about the bytes of the package again. Nothing in the package has to be trusted, but look at these three in the report: its gas bounds, the number `f` in the bound for collisions, and the address of a library.
 
 The program that does this is [scripts/core.py](../scripts/core.py). It writes the source and the bytes into a Lean file whose last command is `core_verified`, starts Lean, and reads which axioms the theorem uses. [Certify.lean](../Hence/Core/Certify.lean) defines the command. The report names every solver answer and every native check that the theorem rests on.
 
