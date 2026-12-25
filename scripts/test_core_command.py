@@ -613,7 +613,7 @@ BUSY = '''import subprocess, tempfile
 def main(argv, command):
     with tempfile.TemporaryDirectory(dir=".", prefix="begun-"):
         import core_stop
-        core_stop.output(["sh", "-c", "sleep 98765 & touch ready; wait"])
+        core_stop.output(["sh", "-c", "sleep %d & touch ready; wait"])
 '''
 
 
@@ -632,7 +632,9 @@ class Launcher(unittest.TestCase):
         python.chmod(0o755)
         for name in "hence.py", "core_stop.py":
             shutil.copy(ROOT / "scripts" / name, engine / "scripts")
-        (engine / "scripts/core_explain.py").write_text(BUSY)
+        # The test looks for this number on the whole machine, where other runs of it can be busy.
+        self.seconds = 10**7 + os.getpid()
+        (engine / "scripts/core_explain.py").write_text(BUSY % self.seconds)
         shutil.copy(ROOT / "lean-toolchain", engine)
         shutil.copy(ROOT / "npm/hence.cjs", package)
         shutil.copy(ROOT / "package.json", package.parent)
@@ -699,7 +701,7 @@ class Launcher(unittest.TestCase):
                     code = -sign if sign == signal.SIGINT else 130
                     self.assertEqual(self.stopped(lambda pid: how(pid, sign), "explain", "x"), (code, "", "hence: stopped\n"))
                     self.assertEqual([x.name for x in self.folder.glob("begun-*")], [])
-                    self.assertNotEqual(subprocess.run(["pgrep", "-f", "sleep 98765"], capture_output=True).returncode, 0)
+                    self.assertNotEqual(subprocess.run(["pgrep", "-f", f"sleep {self.seconds}"], capture_output=True).returncode, 0)
 
     def test_an_unpacking_that_is_stopped(self):
         (self.folder / "bin").mkdir()
@@ -768,6 +770,43 @@ os.kill(os.getpid(), number)
                 run = subprocess.run(["bash", "-c", command], cwd=self.folder, env=self.env, text=True, capture_output=True)
                 self.assertEqual((run.returncode, len(run.stderr.splitlines())), (1, 1), run.stderr)
                 self.assertIn(reason, run.stderr)
+
+
+class Stop(unittest.TestCase):
+    def test_a_signal_while_a_program_starts(self):
+        """The program runs already, and nobody knows its number yet. It has to end too, in the main thread and in others."""
+        number = 2 * 10**7 + os.getpid()
+        with TemporaryDirectory() as tmp:
+            for where in "core_stop.output(command)", "pooled()":
+                with self.subTest(where):
+                    run = subprocess.run([sys.executable, "-B", "-c", f"""
+import os, signal, subprocess, sys
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+import core_native, core_stop
+start = subprocess.Popen
+def slow(*args, **options):
+    run = start(*args, **options)
+    os.kill(os.getpid(), signal.SIGTERM)
+    return run
+subprocess.Popen = slow
+def pooled():
+    # as core_native.build does it
+    with core_native.ThreadPoolExecutor(1) as pool:
+        try:
+            pool.submit(core_stop.output, command, core_native.running).result()
+        except BaseException:
+            for run in list(core_native.running):
+                core_stop.end(run)
+            raise
+command = ["sleep", "{number}"]
+core_stop.ready()
+try:
+    {where}
+except KeyboardInterrupt:
+    print("stopped")
+"""], cwd=tmp, text=True, capture_output=True, timeout=60)
+                    self.assertEqual((run.returncode, run.stdout), (0, "stopped\n"), run.stderr)
+                    self.assertNotEqual(subprocess.run(["pgrep", "-f", f"sleep {number}"], capture_output=True).returncode, 0)
 
 
 class Text(unittest.TestCase):

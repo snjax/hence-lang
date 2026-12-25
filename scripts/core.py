@@ -249,14 +249,8 @@ def running():
 
 def lean(*args):
     """Run Lean on the compiled engine. Returns its output and the exit code."""
-    run = subprocess.Popen([*BOUND, "lean", *running(), *map(str, args)], cwd=ROOT, env=environment(), text=True, errors="replace",
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
-    try:
-        out, err = run.communicate()
-    except BaseException:
-        core_stop.end(run)
-        raise
-    return out, err, run.returncode
+    run = core_stop.output([*BOUND, "lean", *running(), *map(str, args)], cwd=ROOT, env=environment())
+    return run.stdout, run.stderr, run.returncode
 
 
 def bounded(*args):
