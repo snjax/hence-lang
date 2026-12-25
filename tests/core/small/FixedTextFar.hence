@@ -1,0 +1,5 @@
+// OPEN
+// With 128 bytes this verifies. Here words behind the end of the text stay unknown, and they are zero.
+contract FixedTextFar {
+  external view same(text: String[256]): bool { return text == "hello" }
+}

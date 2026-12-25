@@ -1,16 +1,49 @@
-// VERIFIED
-// A condition compares a text with one that the source fixes: with five letters, with none, and in a choice.
+// VERIFIED without a successful short(string), longer(string), asked(string), named(string), stored()
+// A condition compares a text with one that the source fixes: with a short, a long and an empty one, through a name, in a branch, in a choice, in a view and in the storage.
+// The search for examples does not try the fixed texts.
 contract FixedText {
   state kind: uint256
-  state plan: String[40]
+  state plan: String[32]
 
-  external set(text: String[40]) {
+  external short(text: String[32]) {
+    require text == "Terms"
+    kind = 1
+  }
+
+  external longer(text: String[128]) {
+    require text == "Terms"
+    kind = 2
+  }
+
+  external view asked(text: String[128]): uint256 {
+    require text == "hello"
+    return 1
+  }
+
+  external other(text: String[32]) {
+    require text != "Terms of this offer"
+    kind = 3
+  }
+
+  external some(text: String[32]) {
     require text != ""
     plan = text
   }
 
-  external accept(text: String[32]) {
-    require text == "Terms"
-    kind = if plan == "Gold" then 2 else 1
+  external named(text: String[32]) {
+    let fixed = "Terms of this offer"
+    require text == fixed
+    kind = 4
   }
+
+  external either(text: String[32]) {
+    if text == "Terms of this offer" { kind = 5 } else { kind = 6 }
+  }
+
+  external stored() {
+    require plan == "Terms of this offer"
+    kind = 7
+  }
+
+  external choose() { kind = if plan == "Gold" then 8 else 9 }
 }

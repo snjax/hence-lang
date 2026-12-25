@@ -701,6 +701,9 @@
   "6 proved",
   "7 proved"
  ],
+ "tests/core/small/FixedTextWrong.hence": [
+  "5 refuted"
+ ],
  "tests/core/small/Float.hence": [
   "10 proved",
   "11 proved"

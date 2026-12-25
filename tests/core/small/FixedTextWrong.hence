@@ -1,0 +1,11 @@
+// REFUSED condition
+// Whoever sends the fixed text breaks the rule, so knowing that text must not prove more than there is.
+contract FixedTextWrong {
+  state kind: uint256
+  invariant kind <= 0
+
+  external up(text: String[32]) {
+    require text == "Terms"
+    kind = 1
+  }
+}

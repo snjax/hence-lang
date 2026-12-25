@@ -1,0 +1,13 @@
+// OPEN
+// Each of the two comparisons is proved alone, see FixedText. Behind the first one the number that the second one chooses is not found.
+contract FixedTextChoice {
+  state kind: uint256
+  state plan: String[40]
+
+  external set(text: String[40]) { plan = text }
+
+  external accept(text: String[32]) {
+    require text == "Terms"
+    kind = if plan == "Gold" then 2 else 1
+  }
+}
