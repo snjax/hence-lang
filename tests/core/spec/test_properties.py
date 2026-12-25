@@ -385,6 +385,13 @@ def pretended(tmp, source, contract, text):
         yield f"{text} as text\n    got: {run.stderr or run.stdout}"
 
 
+def told(tmp, source, contract, text):
+    """The claim is true and proved. The prover once lost that two fields with one address contradict another rule."""
+    run, reports = prove(importing(tmp, source, f"property P of {contract} {{ {text} }}"))
+    if run.returncode != 0 or [r["status"] for r in reports] != ["proved"]:
+        yield f"{text}: not proved\n    got: {run.stderr or reports}"
+
+
 def played(tmp):
     """Which numbers count as an example, without the prover. Trouble in the evaluation means no and nothing more."""
     import core_example
@@ -472,7 +479,7 @@ def main():
     core_solvers.find()
     cases = [(whole_file, x) for x in FILES] + [(claim, *x) for x in CLAIMS] + [(rejected, *x) for x in REJECTED] + [
         (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (limited,), (played,), (pretended, PARTS, "Parts", "released <= totals"),
-        (pretended, TEAMS, "Teams", "team != pool"), (empty,), (alone,), (timed,), (placed,), (shares,), (listed,)]
+        (told, TEAMS, "Teams", "team != pool"), (empty,), (alone,), (timed,), (placed,), (shares,), (listed,)]
     with ThreadPoolExecutor(WORKERS) as pool:
         failures = [x for found in pool.map(check, cases) for x in found]
     for x in failures:
