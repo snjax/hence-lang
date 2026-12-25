@@ -916,7 +916,7 @@ def interface(source):
 
 
 def read_image(path):
-    text = path.read_text()
+    text = path.read_text(errors="replace")
     if not re.fullmatch(r"0x(?:[0-9a-f]{2})+\n?", text):
         raise Rejected("bytes", f"{path.name} is not a hexadecimal image")
     return bytes.fromhex(text.strip()[2:])
@@ -932,8 +932,10 @@ def read(package, files=FILES):
         for name, image in ("creation", creation), ("runtime", runtime):
             if hints[name]["size"] != len(image) or hints[name]["sha256"] != digest(image):
                 raise Rejected("hints", f"the hints belong to a different {name}")
-        offset = hints["creation"]["runtimeOffset"]
-    except (ValueError, KeyError, TypeError) as exc:
+        offset = int(number(hints["creation"]["runtimeOffset"]))
+        for pc, line in hints.get("lines", []):     # a report reads them after the proof
+            number(pc), number(line)
+    except (ValueError, KeyError, TypeError, RecursionError) as exc:
         raise Rejected("hints", f"hints.json does not describe a package: {type(exc).__name__}: {exc}") from exc
     if creation[offset:offset + len(runtime)] != runtime or creation.count(runtime) != 1:
         raise Rejected("bytes", "the creation code does not install runtime.hex")
@@ -961,6 +963,8 @@ def relied(spec):
 
 def ending(text, name):
     """The text up to the end of the contract NAME, which is its subject then, or None if there is none."""
+    if missing and (package / "manifest.json").is_file() and (package / "plan.json").is_file():
+        raise Rejected("bytes", "this package was made by Hence 0.1.0-alpha.3 or an older version. Build it again from its source")
     depth, inside = 0, None
     for m in re.finditer(r'//[^\n]*|"[^"\n]*"|[{}]|\bcontract\s+(\w+)', text):
         if m[1] and not depth:
@@ -1173,7 +1177,7 @@ def sample(text):
 
 
 def build(source, package, limit, callees=(), first=False, clock=None, runs=None, address=None, example=None, scope=None):
-    if package.exists():
+    if os.path.lexists(package):    # also a link that leads nowhere
         raise FileExistsError(f"{package} exists")
     package.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=package.parent, prefix=f".{package.name}-") as tmp:
@@ -1182,9 +1186,9 @@ def build(source, package, limit, callees=(), first=False, clock=None, runs=None
         try:
             report = made(source, folder, limit, callees, first, clock, runs, address, example, scope)
         except Partial:
-            folder.rename(package)
+            stored(folder, package)
             raise
-        folder.rename(package)
+        stored(folder, package)
     return report
 
 
@@ -1245,6 +1249,16 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
         # A contract creates others with the bytes of their packages.
         library = {json.loads(specification(path.resolve()))["name"]: SimpleNamespace(creation=read_image(folder / "creation.hex"))
                    for path, folder in offspring(source, version, folder / "created", callees, limit, first, clock)}
+def stored(folder, package):
+    """Moves the finished package to its place, unless another build was faster."""
+    try:
+        folder.rename(package)
+    except OSError as exc:
+        if not os.path.lexists(package):
+            raise
+        raise FileExistsError(f"{package} exists now, although it did not when this build began. It stays as it is") from exc
+
+
         for name in codegen.children(program):
             if name not in library:
                 raise Rejected("callee", f"{name} is created, so its package is needed")

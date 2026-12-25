@@ -403,6 +403,23 @@ contract Main extends Base {
         self.assertEqual((self.folder / NAME).read_bytes(), (ROOT / NAME).read_bytes())
 
 
+    def test_a_damaged_package(self):
+        """It is refused with a reason, whatever stands in its files."""
+        good = {name: {"size": 2, "sha256": core.digest(b"\1\2")} for name in ("creation", "runtime")}
+        good["creation"]["runtimeOffset"] = 0
+        def package(hints, image=b"0x0102"):
+            for name, data in ("source.hence", COUNT.encode()), ("abi.json", b"[]"), ("creation.hex", image), ("runtime.hex", b"0x0102\n"), ("hints.json", hints):
+                (self.folder / name).write_bytes(data)
+            return core.read(self.folder)
+        package(json.dumps(good).encode())
+        offset = lambda x: json.dumps(good | {"creation": good["creation"] | {"runtimeOffset": x}}).encode()
+        for hints in (offset("x"), offset([1]), offset(-1), offset(None), json.dumps(good | {"lines": 5}).encode(), json.dumps(good | {"lines": [[1]]}).encode(),
+                      json.dumps(good | {"lines": [["a", 2]]}).encode(), b"[]", b"", b"\xff", b"[" * 100_000):
+            with self.subTest(hints[-60:]), self.assertRaisesRegex(core.Rejected, "hints.json does not describe a package"):
+                package(hints)
+        with self.assertRaisesRegex(core.Rejected, "creation.hex is not a hexadecimal image"):
+            package(json.dumps(good).encode(), b"\xff\xfe")
+
 # A command that has begun something and takes long.
 BUSY = '''import subprocess, tempfile
 def main(argv, command):
