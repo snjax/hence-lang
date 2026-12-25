@@ -20,12 +20,14 @@ The results and numbers on this page are from the second candidate, `e6b08aa1d`.
 
 ## How general the engine is
 
+**Hence can refuse a right contract.** In the [independent round](../BETA.1.md#independent-round) of 25 December 2026 a new author wrote a vault and a lending market from this guide alone. Both specifications are right, and Hence refused both.
+
 [core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. In the last run, on 24 December 2026, it proved 112 of 115:
 
 | Not proved | Reason |
 | --- | --- |
 | [WideBid](../examples/auto/WideBid.hence), [ExactOut](../examples/auto/curves/ExactOut.hence) | The compiler refuses them, because a number can outgrow a storage word |
-| [Pool](../examples/pools/Pool.hence) | No answer in 120 seconds. `hence build` verified it in five minutes on 8 threads |
+| [Pool](../examples/pools/Pool.hence) | No answer in 120 seconds. `hence build` verified it in five minutes |
 
 Six of the specifications were written [from the guide of the version before this one, without running Hence](../tests/auto). All six are proved. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 

@@ -2,7 +2,7 @@
 
 The beta has one engine. A developer writes a protocol as mathematics in `.hence`. The compiler finds an implementation, and Lean checks one theorem about the exact creation and runtime bytes. [design/Core.md](design/Core.md) is the binding contract for that engine. This page says what must pass before a release.
 
-**Status.** The results and numbers below are from the second candidate, `e6b08aa1d`. The third one repairs the engine. **They are not repeated on it yet.** All eleven Core milestones pass, together with all their negative controls. Among them are two whole protocols, [Uniswap V1](examples/core/uniswap/Exchange.hence) with its factory and [3pool](examples/core/ThreePool.hence) with its LP token. **3pool is proved with the tokens of this repository, not with DAI, USDC and USDT:** its theorem holds only if all three coins were created with the package of our [Token](examples/fixed/Token.hence). The [independent pair](#unseen-projects) has not taken place yet. What ran is a [trial with an earlier pair](BETA.1.md#trial-pair). It passed only after repairs.
+**Status.** The results and numbers below are from the second candidate, `e6b08aa1d`. The third one repairs the engine. **They are not repeated on it yet.** All eleven Core milestones pass, together with all their negative controls. Among them are two whole protocols, [Uniswap V1](examples/core/uniswap/Exchange.hence) with its factory and [3pool](examples/core/ThreePool.hence) with its LP token. **3pool is proved with the tokens of this repository, not with DAI, USDC and USDT:** its theorem holds only if all three coins were created with the package of our [Token](examples/fixed/Token.hence). **The [independent round](BETA.1.md#independent-round) has failed:** Hence refused both contracts of a new author, although both specifications are right.
 
 ## Acceptance test
 
@@ -70,6 +70,8 @@ An altered image keeps correct hashes in its hints, and the rejection must name 
 ## Unseen projects
 
 After the last milestone the compiler and verifier are frozen. A separate author who has not seen the engine writes two projects from the public documentation: a share vault and a collateralized lending market. Both must build and verify with the installed CLI, unchanged. The author starts from this [brief](docs/pair-brief.md), and the operator follows the [recorded procedure](docs/pair-round.md). Any fix to the engine starts a new candidate and needs a new pair. The pairs used so far are regressions now and cannot show generality.
+
+**The first round failed** on 25 December 2026. The [notes](BETA.1.md#independent-round) say what happened. The next one needs a new author and a new pair.
 
 ## Release gates
 
