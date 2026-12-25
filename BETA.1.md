@@ -1,6 +1,6 @@
 # Hence 0.1.0-beta.1, draft notes
 
-**Draft of 25 December 2026. There is no beta release.** The owner decides whether and when this is published. The engine and the compiler of this release are those of commit `108c356be`. The results and numbers on this page are from this commit, or from another one where the [table of the runs](#where-the-numbers-come-from) names it. **Three runs have not ended:** the last sealed pair, the gas table, which is still that of `6e295e9ee`, and ten branches with a root.
+**Draft of 25 December 2026. There is no beta release.** The owner decides whether and when this is published. The engine and the compiler of this release are those of commit `108c356be`. The results and numbers on this page are from this commit, or from another one where the [table of the runs](#where-the-numbers-come-from) names it. **Two runs have not ended:** the last sealed pair, and ten branches with a root.
 
 This beta is for people who want to try Hence on small contracts of their own. Do not put other people's money into a contract because Hence has verified it, unless somebody has reviewed its specification and read the reports.
 
@@ -164,7 +164,7 @@ The table compares it with the cheapest builds of three other compilers, solc, S
 
 The factory has no reference. Its `createExchange` cost 1,337,545 gas, with the creation of the market. The frame of the factory used 124,070 of it, and its bound is 124,070.
 
-Measured at `6e295e9ee`. Every package was verified first, and no frame used more gas than its proved bound.
+Measured at `108c356be`. Every package was verified first, and no frame used more gas than its proved bound.
 
 <!-- /gas-table -->
 
@@ -246,4 +246,4 @@ Most rows are runs on the release commit. A row names an older commit if it is a
 | The second pair again, unchanged, on the repaired engine: both verify, 420 calls and 13 refused deployments agree. The market took 29 minutes to build and 28 to verify, most of it for one path | `untrusted/core_round.py run` on the submission 0b8eecd78b672447, with the archive 826c5c9604bfff55. Before that with the archive 8c4a8a81b53aaae3 | 108c356be. Before that: 6e295e9ee |
 | The second pair, failed on its first run: 17 and 20 histories with 420 calls. Both builds refused, after 350 s with the compilation of the engine and after 4,402 s | `untrusted/core_round.py run` on the unchanged submission 0b8eecd78b672447, with the archive 0726079f74010cdf | e6b08aa1d |
 | The trial pair again, unchanged, on the repaired engine: both verify, 440 calls and three refused deployments agree | `untrusted/core_round.py run` on the submission ed6bb19f1736cf84, with the archive 826c5c9604bfff55. Before that with the archives 652f4f847f8f4978, 242076f373dcb5fb and 8c4a8a81b53aaae3 | 108c356be. Before that: 115e90086, 3a1acdc49 and 6e295e9ee. First run, with the market refused: 5276be175 |
-| Gas of all five contracts | `untrusted/beta_ci.py core-gas` in the clean container, with the packages of `uniswap-v1` (e11ccda9b37d4775) and of `three-pool` (c93239c5651ae016). All 877 values are as on e6b08aa1d and 3a1acdc49 | 6e295e9ee |
+| Gas of all five contracts | `bench/core_packages.py --build` with the packages of `uniswap-v1` (a8c63c69cbf2b732) and of `three-pool` (c1540c055d27a344). All 877 values are as on e6b08aa1d, 3a1acdc49 and 6e295e9ee | 108c356be |
