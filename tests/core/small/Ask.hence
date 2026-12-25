@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // The least payment for an amount: the unknown stands on both sides.
 contract Ask {
   function fair(x, y, sold, bought) = bought * (1000*x + 997*sold) <= 997 * sold * y
