@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -401,6 +402,15 @@ contract Main extends Base {
         self.assertEqual((self.folder / NAME).read_bytes(), (ROOT / NAME).read_bytes())
 
 
+# A command that has begun something and takes long.
+BUSY = '''import subprocess, tempfile
+def main(argv, command):
+    with tempfile.TemporaryDirectory(dir=".", prefix="begun-"):
+        import core_stop
+        core_stop.output(["sh", "-c", "sleep 98765 & touch ready; wait"])
+'''
+
+
 @unittest.skipUnless(shutil.which("node"), "needs Node")
 class Launcher(unittest.TestCase):
     """npm/hence.cjs with an engine that has nothing but the files that the launcher and `hence --help` need."""
@@ -414,7 +424,9 @@ class Launcher(unittest.TestCase):
         python = engine / "python/bin/python3.12"
         python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
         python.chmod(0o755)
-        shutil.copy(ROOT / "scripts/hence.py", engine / "scripts")
+        for name in "hence.py", "core_stop.py":
+            shutil.copy(ROOT / "scripts" / name, engine / "scripts")
+        (engine / "scripts/core_explain.py").write_text(BUSY)
         shutil.copy(ROOT / "lean-toolchain", engine)
         shutil.copy(ROOT / "npm/hence.cjs", package)
         shutil.copy(ROOT / "package.json", package.parent)
@@ -453,6 +465,47 @@ class Launcher(unittest.TestCase):
                 self.assertIn(f"The engine in {root} may be damaged", said)
                 (root / name).write_bytes(kept)
                 (root / name).chmod(0o755)
+        self.hence("--help")
+
+    def stopped(self, how, *args):
+        """Stops the command once the file `ready` is there. HOW is os.kill for the launcher alone, or os.killpg as a terminal does it."""
+        ready = self.folder / "ready"
+        ready.unlink(missing_ok=True)
+        run = subprocess.Popen(["node", self.folder / "package/npm/hence.cjs", *args], cwd=self.folder, env=self.env, text=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        while run.poll() is None and not ready.exists():
+            time.sleep(.02)
+        how(run.pid)
+        out, err = run.communicate(timeout=20)
+        return run.returncode, out, err
+
+    def test_a_command_that_is_stopped(self):
+        """Nothing goes on and nothing stays, whoever gets the signal."""
+        (self.folder / "bin").mkdir()
+        (self.folder / "bin/lake").touch()
+        self.env["PATH"] = f"{self.folder / 'bin'}:{self.env['PATH']}"
+        for sign in signal.SIGINT, signal.SIGTERM, signal.SIGHUP:
+            for how in os.kill, os.killpg:
+                with self.subTest(sign.name, how=how.__name__):
+                    self.assertEqual(self.stopped(lambda pid: how(pid, sign), "explain", "x"), (130, "", "hence: stopped\n"))
+                    self.assertEqual([x.name for x in self.folder.glob("begun-*")], [])
+                    self.assertNotEqual(subprocess.run(["pgrep", "-f", "sleep 98765"], capture_output=True).returncode, 0)
+
+    def test_an_unpacking_that_is_stopped(self):
+        (self.folder / "bin").mkdir()
+        tar = self.folder / "bin/tar"
+        tar.write_text(f'#!/bin/sh\ntouch "$4/part"; touch "{self.folder}/ready"; exec sleep 60\n')
+        tar.chmod(0o755)
+        (self.cache / ".install-other").mkdir(parents=True, mode=0o700)    # another first start, which goes on
+        self.cache.chmod(0o700)
+        path = self.env["PATH"]
+        self.env["PATH"] = f"{self.folder / 'bin'}:{path}"
+        for sign in signal.SIGINT, signal.SIGTERM, signal.SIGHUP:
+            for how in os.kill, os.killpg:
+                with self.subTest(sign.name, how=how.__name__):
+                    self.assertEqual(self.stopped(lambda pid: how(pid, sign), "--help"), (130, "", "hence: stopped\n"))
+                    self.assertEqual([x.name for x in self.cache.iterdir()], [".install-other"])
+        self.env["PATH"] = path
         self.hence("--help")
 
     def test_an_output_that_cannot_be_written(self):

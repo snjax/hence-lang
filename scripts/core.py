@@ -58,6 +58,7 @@ from types import SimpleNamespace
 
 import core_native
 import core_solvers
+import core_stop
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -138,10 +139,10 @@ def environment():
 def built(program, *modules, make=False):
     """Stop unless the compiled engine belongs to its sources. An older one could still accept what the sources refuse.
     With `make` it is compiled now."""
-    run = subprocess.run(["lake", "build", "--no-build", *modules], cwd=ROOT, capture_output=True, text=True)
+    run = core_stop.output(["lake", "build", "--no-build", *modules], cwd=ROOT)
     if run.returncode == 3 and make:
         print(f"{program}: compiling the engine. This happens once and takes several minutes", file=sys.stderr, flush=True)
-        run = subprocess.run(["lake", "build", *modules], cwd=ROOT, capture_output=True, text=True)
+        run = core_stop.output(["lake", "build", *modules], cwd=ROOT)
         if run.returncode:
             raise SystemExit(f"{program}: the engine does not compile\n{(run.stdout + run.stderr).strip()[-3000:]}")
     if run.returncode:
@@ -234,7 +235,7 @@ def lean(*args):
     try:
         out, err = run.communicate()
     except BaseException:
-        os.killpg(run.pid, signal.SIGKILL)
+        core_stop.end(run)
         raise
     return out, err, run.returncode
 
@@ -1366,7 +1367,7 @@ def main(argv=None, command=None):
     if since is not None and args.action != "verify":
         parser.error("--since is for verify, a new package has no earlier version")
     present(parser, args.source, *(source for source, _ in args.callee))
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    core_stop.ready()
     core_solvers.find()
     make = command is not None
     global jobs, memory
@@ -1378,7 +1379,7 @@ def main(argv=None, command=None):
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first, args.clock
         report = build(*shared, args.runs, args.library, args.example, scope) if args.action == "build" else verify(*shared, scope)
     except KeyboardInterrupt as exc:
-        print(f"{name}: {exc or 'stopped'}", file=sys.stderr)
+        print(f"{name}: {str(exc) or 'stopped'}", file=sys.stderr)
         return 130
     except Partial:
         print(json.dumps({"schema": "hence.core.partial.v1", "status": "partial", "since": since and str(since), "only": only, "part": part}))

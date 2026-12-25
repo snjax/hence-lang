@@ -12,6 +12,8 @@ from pathlib import Path
 import shutil
 import sys
 
+import core_stop
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -59,6 +61,7 @@ def answered(code):
 
 if __name__ == "__main__":
     channel = os.environ.pop("HENCE_ANSWER", None)  # not for the programs that this one starts
+    core_stop.ready()
     try:
         code = main(sys.argv[1:])
         sys.stdout.flush()
@@ -67,6 +70,9 @@ if __name__ == "__main__":
         print(f"hence: {exc}", file=sys.stderr)
         os.dup2(os.open(os.devnull, os.O_WRONLY), 1)    # Python would try the rest once more and report it again
         code = 1
+    except KeyboardInterrupt:
+        print("hence: stopped", file=sys.stderr)
+        code = 130
     except SystemExit as exc:
         code = exc.code or 0
         if isinstance(code, str):
