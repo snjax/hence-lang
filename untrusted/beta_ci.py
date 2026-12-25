@@ -38,11 +38,12 @@ for some in MADE, CORE:
 WAIT = {*(job for job, (name, *_) in CORE.items() if name in PARTS), "core-gas"}
 INSTALLED = {"round"}
 FIRST = "core-first-1", "core-first-2", "core-first-3"
+SMALL = "core-small-1", "core-small-2"
 # Every push runs these and the ready Core milestones. Of a divided one it runs the second part, since the first has only the
 # complete proofs of the long contracts. A release candidate runs all suites, and a nightly run those that can pass today.
 PUSH = (*(job for job, (name, *_) in {**MADE, **CORE}.items()
           if READY[name] and name not in RELEASE and (name not in PARTS or job.endswith(("-packages", "-2")))),
-        "core-first", *FIRST, "core-library", "core-small", "core-faults",
+        "core-first", *FIRST, "core-library", *SMALL, "core-formulas", "core-faults",
         "core-shared", "core-backend", "core-chain", "core-corpus", "spec-properties", "spec-upgrades")
 
 
@@ -97,12 +98,12 @@ SUITES = {
         (*PY, "untrusted/test_core_round.py", "--anvil"),
         (*PY, "bench/test_core_packages.py"),
     ],
-    # The smallest contracts that show one step of the engine, and what a report says about them.
-    "core-small": [
+    # The smallest contracts that show one step of the engine. There are hundreds, so two jobs share them.
+    # The search has its own budget. This limit only ends a hang, also on a slow machine.
+    **{name: [ENGINE, (*PY, "untrusted/core_small.py", "--seconds", "1200", "--jobs", "3", "--part", f"{k}/{len(SMALL)}")] for k, name in enumerate(SMALL, 1)},
+    # Fees, shares, interest and other formulas of most contracts, as an author writes them, and what a report says.
+    "core-formulas": [
         ENGINE,
-        # The search has its own budget. This limit only ends a hang, also on a slow machine.
-        (*PY, "untrusted/core_small.py", "--seconds", "1200", "--jobs", "3"),
-        # Fees, shares, interest and other formulas of most contracts, as an author writes them.
         (*PY, "untrusted/core_small.py", "--folder", "tests/core/formulas", "--seconds", "1200", "--jobs", "3"),
         (*PY, "scripts/test_core_trust.py"),
         (*PY, "scripts/test_core_computed.py"),
@@ -140,9 +141,10 @@ SUITES = {
         ENGINE,
         (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300"),
     ],
-    # Contracts written from the guide alone. Each has to do what is stored, also those that do not verify yet. These use
-    # their whole time limit, so a push does not run them.
-    **{f"core-unseen-{k}": [ENGINE, (*PY, "untrusted/core_unseen.py", "--jobs", "2", "--seconds", "1500", "--part", f"{k}/2")] for k in (1, 2)},
+    # Contracts written from the guide alone. Each has to do what is stored, also those that do not verify yet. These can use
+    # their whole time limit, so a push does not run them. The longest that verifies, BasketSwap, took 15 minutes with four
+    # threads of our machine, and here each source has two. A verified one that runs out of time fails the job.
+    **{f"core-unseen-{k}": [ENGINE, (*PY, "untrusted/core_unseen.py", "--jobs", "2", "--seconds", "3000", "--part", f"{k}/2")] for k in (1, 2)},
     "spec-properties": [
         ENGINE,
         (*PY, "tests/core/spec/test_properties.py"),

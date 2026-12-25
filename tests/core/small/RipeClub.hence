@@ -26,6 +26,10 @@ contract RipeClub {
   constructor(c: Money) {
     coin = c
     founder = caller
+    Member(caller).parts = 1000
+    total = 1000
+    pot = 1100
+    since = now
   }
   transition share(n: UInt) {
     let past = if pot > total then now - since else 0

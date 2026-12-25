@@ -977,6 +977,17 @@ class Gate(unittest.TestCase):
                   contextlib.redirect_stdout(io.StringIO()) as said, self.assertRaisesRegex(SystemExit, "^unmarked: B$")):
                 core_small.main()
             self.assertEqual([x.split()[0] for x in said.getvalue().splitlines()], ["B", "A", "C"])
+            # Two parts have every source once, and only the part with B fails.
+            for part, names, fault in ("1/2", ["A", "C"], "^0$"), ("2/2", ["B"], "^unmarked: B$"):
+                with (patch.object(core_small, "attempt", return_value=(True, None, "verified")), patch.object(sys, "argv", ["core_small", "--part", part]),
+                      contextlib.redirect_stdout(io.StringIO()) as said, self.assertRaisesRegex(SystemExit, fault)):
+                    core_small.main()
+                self.assertEqual([x.split()[0] for x in said.getvalue().splitlines()], names)
+            # A part that does not exist or has no source is a mistake in the call, and no success.
+            for part in "0/2", "3/2", "4/4", "2", "1/0", "":
+                with (self.subTest(part), patch.object(sys, "argv", ["core_small", "--part", part]),
+                      contextlib.redirect_stderr(io.StringIO()), self.assertRaisesRegex(SystemExit, "^2$")):
+                    core_small.main()
 
     def test_lines_of_premises(self):
         with TemporaryDirectory() as tmp:

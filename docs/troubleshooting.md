@@ -60,6 +60,28 @@ If `hence prove` proves the property, the source is right in this point, and onl
 
 Some invariants hold already because of the others and the methods, and the proof does not always see it. If no other proof needs such an invariant, you can leave it out.
 
+## A correct contract is refused
+
+This version has no proof for some correct forms. The build then refuses them or gives no answer. Two rules help with many of them:
+
+* **Limit what goes into a quotient,** both the numbers that are multiplied and the divisor. Without limits the proof has to cover numbers near 2^256, and a divisor that can exceed a word is the hardest case. Choose a limit that no real amount reaches, such as 2^112 for a token and 2^96 for a price. A call beyond it reverts.
+* **Write the `require` with the limit above the `let` with the quotient.** If the number is a field, state the limit as an invariant as well.
+
+Each form on the right was proved in a small contract. A larger contract can still need another limit.
+
+| Refused for now | What verifies |
+| --- | --- |
+| A vault that divides by `supply + 1`, without a limit on `supply`. Our small examples verify without one, a larger vault with ranks and a divided exit fee does not | `invariant supply < 2^256 - 1`, and `require supply + minted < 2^256 - 1` in each method that adds shares |
+| A divisor with a number that the method has just computed: `(mine + units) * (loans + n) / (shares + units)` after `let units = min ? { ... }`, also if `loans` has a limit | `require shares + units < 2^256` above the quotient, with a limit on `loans` such as `2^112` |
+| A product of two unknown numbers as the divisor: `min ? { a * b * c <= n * (d * e) }` | `require d * e < 2^256` above it |
+| The least pledge for a loan at a price from another contract: `min ? { least * price * limit >= owed * 10^20 }`, also with `invariant limit <= 90` | `require owed <= 2^128` above it, with the same invariant |
+| A share price that subtracts a reserve and has an interest index with a cap: `cash + loans * next - reserve` as the divisor, after `let next = if grown <= top then grown else top` | Pay the reserve in new shares of the pool, so that the divisor is a sum. With the invariant that no call lowers the price of a share, this form is refused too |
+| A divisor that subtracts from a sum with a capped value: `max ? { m * (a + u * next - r) <= n * (s + 1) }`, after `let next = if x <= top then x else top` | `require a + u * next < 2^256` between the two lines, so that the sum fits one word. This does not help with every divisor of this kind |
+| Two parts of one amount that have to be at most `price` together, such as `price * house / 10000 + price * a.part / 10000`, if `a.part` is bounded only by another field: `a.part <= most` and `house + most <= 10000` | State the sum for the rate itself as well: `invariant each a: Artist, house + a.part <= 10000`. It follows from the other two, so the contract stays the same. Or `require house + a.part <= 10000` in the method |
+| `supply = ?` in a branch, or in a transition that a method uses twice | Let branches and transitions change only the shares, and write `supply = ?` once, below them |
+| An invariant that compares a stored time with another field, such as `until <= from + 100`, if a method writes `from = now` | `require from <= now` in this method |
+| A `property` about one account that follows from a rule for every account, such as `Account(agent).debt <= cap`, if a method changes `cap` | Claim it for every account, `each a: Account, a.debt <= cap`, or write it as an `invariant` of the contract |
+
 ## A number can outgrow its storage
 
 ```hence

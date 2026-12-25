@@ -194,11 +194,19 @@ class Evidence(unittest.TestCase):
             self.assertEqual(parts, [("--build", *stock), *(("--part", f"{k}/{n}", *stock) for k in range(1, n + 1))] if n else [()])
 
     def test_core_library_runs_on_every_push(self):
-        self.assertLessEqual({"core-library", "core-small", "core-faults", "core-backend"}, set(beta_ci.jobs(False)["checks"]))
+        self.assertLessEqual({"core-library", *beta_ci.SMALL, "core-formulas", "core-faults", "core-backend"}, set(beta_ci.jobs(False)["checks"]))
         # The first stage builds the modules that the others import.
         stages = [row[-1] for row in beta_ci.SUITES["core-library"]]
         first = stages.index("scripts/test_core_library.py")
         self.assertTrue(all(i > first for i, x in enumerate(stages) if x.startswith("tests/Core")))
+
+    def test_the_jobs_share_all_small_sources(self):
+        """Each part once, with the same limits. A run of every part has every source."""
+        rows = [command[command.index("untrusted/core_small.py") + 1:] for suite, commands in beta_ci.SUITES.items() for command in commands
+                if "untrusted/core_small.py" in command and "--folder" not in command]
+        n = len(beta_ci.SMALL)
+        self.assertEqual(rows, [("--seconds", "1200", "--jobs", "3", "--part", f"{k}/{n}") for k in range(1, n + 1)])
+        self.assertEqual([len(beta_ci.SUITES[name]) for name in beta_ci.SMALL], [2] * n)
 
     def test_every_core_test_belongs_to_a_suite(self):
         """A new part of the engine comes with its own test. One that no job runs is forgotten."""

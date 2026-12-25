@@ -14,18 +14,19 @@ These contracts verify, and every faulty variant of them was rejected, at least 
 * the market of Uniswap V1 with all its methods, for any token that answers, and the factory that creates it. With a token that returns nothing, such as USDT, every payment reverts,
 * the mathematics and the interface of Curve's 3pool with all its methods, together with its LP token. It is not equivalent to the deployed contract. It rounds the exact solutions in favour of the pool, where the old code stops an iteration. So amounts can differ in their last digits, and by more in a very uneven pool. It refuses tiny deposits, in our samples up to about 10^-12 dollars, and holds at most 10^12 dollars of each coin ([all differences](../examples/core/README.md#where-the-pool-differs-from-the-2020-contract)).
 
-The results and numbers on this page are from the second candidate, `e6b08aa1d`. This is a later candidate with a repaired engine. **They are not repeated on it yet.**
+The results and numbers on this page are from commit `108c356be`, whose engine and compiler are those of this release. Only the first runs further down are older. The [release notes](../BETA.1.md#where-the-numbers-come-from) list all runs.
 
-**3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** Its theorem holds only if all three coins were created with the package of our [Token](../examples/fixed/Token.hence) and the LP token with that of [CurveLP](../examples/core/CurveLP.hence). It says nothing about a pool that holds the real coins. The proof has 943 paths and took 35 minutes on a machine with 32 threads.
+**3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** Its theorem holds only if all three coins were created with the package of our [Token](../examples/fixed/Token.hence) and the LP token with that of [CurveLP](../examples/core/CurveLP.hence). It says nothing about a pool that holds the real coins. The proof has 943 paths and took 46 minutes on a machine with 32 threads.
 
 ## How general the engine is
 
-[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. In the last run, on 24 December 2026, it proved 112 of 115:
+**Hence can refuse a right contract.** For the [independent round](../BETA.1.md#independent-round) AI models that have not worked on the engine wrote three pairs of a vault and a lending market from this guide. All six specifications are right, and Hence refused all six on the first run. After each pair we repaired causes of the refusals in general. The first two pairs verify on this release, unchanged. **It still refuses both contracts of the last pair.**
+
+[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. In the last run, on 25 December 2026, with at most 300 seconds for each, it proved 113 of 115. [Pool](../examples/pools/Pool.hence) took longest, 276 seconds, so on a slower machine it can run out of this limit. The other two:
 
 | Not proved | Reason |
 | --- | --- |
 | [WideBid](../examples/auto/WideBid.hence), [ExactOut](../examples/auto/curves/ExactOut.hence) | The compiler refuses them, because a number can outgrow a storage word |
-| [Pool](../examples/pools/Pool.hence) | No answer in 120 seconds. `hence build` verified it in five minutes on 8 threads |
 
 Six of the specifications were written [from the guide of the version before this one, without running Hence](../tests/auto). All six are proved. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 

@@ -1,10 +1,10 @@
 # Gas
 
-Hence does not always win, and with large contracts it loses clearly. The calls of 3pool cost 39 % more gas than the best reference and its deployment 153 % more. For the market of Uniswap V1 it is 7 % and 78 %. The largest loss in a single call is 58.5 %, for adding one coin to 3pool. Hence is cheaper in 5 of 30 calls of 3pool and in 2 of 27 of the market.
+Hence does not always win, and with large contracts it loses clearly. The calls of 3pool cost 39 % more gas than the best reference and its deployment 153 % more. For the market of Uniswap V1 it is 7 % and 78 %. The largest loss in a single call is 52,629 gas, for adding one coin to 3pool, which is 58.5 % more. In percent the largest is 149.7 %, for `ramp_A` of 3pool, and five of its six exchanges cost about 60 % more. Hence is cheaper in 5 of 30 calls of 3pool and in 2 of 27 of the market.
 
 This page shows what verified packages cost next to the best builds of three other compilers.
 
-The numbers are from the second candidate of the beta, `e6b08aa1d`. On the first one, `115e90086`, they were the same. This is a later candidate, and it changes the engine and the compiler. **They are not repeated on it yet.**
+The numbers are from commit `108c356be`, whose engine and compiler are those of this release. On the earlier commits `115e90086`, `e6b08aa1d`, `3a1acdc49` and `6e295e9ee` they were the same.
 
 <!-- gas-table -->
 
@@ -22,14 +22,14 @@ The numbers are from the second candidate of the beta, `e6b08aa1d`. On the first
 | 3pool, deployment | 3,807,030 | 2,147,655 | **1,501,966** | 1,965,610 | +2,305,064 (+153.5 %) |
 | 3pool, 30 calls | 2,509,862 | 1,841,142 | **1,801,777** | 1,812,925 | +708,085 (+39.3 %) |
 
-| Single calls | Hence is cheaper | Hence costs more | Largest gain | Largest loss |
+| Single calls | Hence is cheaper | Hence costs more | Largest gain in gas | Largest loss in gas |
 | --- | ---: | ---: | ---: | ---: |
 | Uniswap V1 market | 2 of 27 | 25 of 27 | −273 (−0.5 %) in `transfer approved shares` | +10,787 (+13.2 %) in `tokenToTokenSwapOutput` |
 | 3pool | 5 of 30 | 25 of 30 | −8,497 (−9.9 %) in `withdraw_admin_fees` | +52,629 (+58.5 %) in `add one coin` |
 
 The factory has no reference. Its `createExchange` cost 1,337,545 gas, with the creation of the market. The frame of the factory used 124,070 of it, and its bound is 124,070.
 
-Measured at `e6b08aa1d`. Every package was verified first, and no frame used more gas than its proved bound.
+Measured at `108c356be`. Every package was verified first, and no frame used more gas than its proved bound.
 
 <!-- /gas-table -->
 

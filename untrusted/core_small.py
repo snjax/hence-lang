@@ -3,6 +3,7 @@
     python3 -B untrusted/core_small.py           sources marked VERIFIED must verify, REFUSED ones must not
     python3 -B untrusted/core_small.py --open    try the others and name those that verify now
     python3 -B untrusted/core_small.py --folder tests/core/formulas   what most contracts compute: fees, shares, interest
+    python3 -B untrusted/core_small.py --part K/N   every N-th source, from the K-th on. All parts together have every source
 
 The first line of each source in tests/core/small says what it is. A source that does not say it
 is named and makes the run fail, after the others have been tried.
@@ -97,16 +98,21 @@ def main():
     parser.add_argument("--folder", type=Path, help="where the sources are, tests/core/small unless given")
     parser.add_argument("--seconds", type=int, default=300, help="limit for each source")
     parser.add_argument("--jobs", type=int, default=1, help="sources at the same time, which share the threads of Lean")
+    parser.add_argument("--part", default="1/1", metavar="K/N", help="only every N-th source, from the K-th on")
     args = parser.parse_args()
+    part = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", args.part)
+    if not part or int(part[1]) > int(part[2]):
+        parser.error("--part needs K/N with K from 1 to N")
+    k, n = map(int, part.groups())
     if args.jobs > 1:
         threads = int(os.environ.get("LEAN_NUM_THREADS") or os.cpu_count())
         os.environ["LEAN_NUM_THREADS"] = str(max(2, threads // args.jobs))
     core_solvers.find()
     (ROOT / ".work").mkdir(exist_ok=True)
     failed = []
-    found = sources(args.folder and args.folder.resolve())
+    found = dict(list(sources(args.folder and args.folder.resolve()).items())[k - 1::n])
     if not found:
-        parser.error(f"no source in {args.folder}")
+        parser.error(f"no source in {args.folder or 'tests/core/small'} for part {args.part}")
     unmarked = [source.stem for source, (mark, _) in found.items() if not mark]
     for name in unmarked:
         print(f"{name}  not tried, the first line has to be // VERIFIED, // OPEN or // REFUSED reason", flush=True)
