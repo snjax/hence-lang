@@ -534,6 +534,9 @@
   "7 refuted",
   "8 proved"
  ],
+ "tests/core/small/FeeAboveAll.hence": [
+  "6 refuted"
+ ],
  "tests/core/small/FeeFirst.hence": [
   "7 proved",
   "8 proved"

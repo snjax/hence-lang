@@ -13,6 +13,7 @@ from .ir import IRError, Node
 from .opt import fold
 
 INF = 1 << 4096
+CAP_STEPS = 200    # bounds that one new fact may lower, each two calls deep
 
 
 class Term:
@@ -258,6 +259,7 @@ class Path:
         self.low = dict(parent.low) if parent else {}
         self.high = dict(parent.high) if parent else {}
         self.truths = dict(parent.truths) if parent else {}     # condition -> bool
+        self.steps = None    # what is left while a bound is passed on
         self.below = {k: list(v) for k, v in parent.below.items()} if parent else {}    # known smaller terms
         self.safe = set(parent.safe) if parent else set()       # places whose invariants are known
         self.versions = dict(parent.versions) if parent else {} # tables written so far
@@ -351,9 +353,22 @@ class Path:
         return memo[t.id]
 
     def cap(self, t, v):
-        """Learn t <= v and what follows for its parts."""
+        """Learn t <= v and what follows for its parts.
+
+        Two facts can lower each other's bounds without an end in sight: with fee <= x and
+        fee = (x*10001 + 9999)/10000 each round takes a ten-thousandth away. So one new fact has a
+        number of steps. Every bound found until then holds, and a tighter one is not looked for."""
         if v >= self.hi(t):
             return
+        outer, self.steps = self.steps, CAP_STEPS if self.steps is None else self.steps-1
+        try:
+            if outer is None or self.steps > 0:
+                self.lower(t, v)
+        finally:
+            if outer is None:
+                self.steps = None
+
+    def lower(self, t, v):
         if v < self.lo(t):
             self.dead = True
             return
