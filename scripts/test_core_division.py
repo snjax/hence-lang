@@ -48,8 +48,8 @@ FAULTS = [
      "5f52811060c4", "5f52811160c4"),
     # DUP7 LT: the second word of the divisor, a number from storage plus one.
     ("a lost carry in a divisor from storage", "StockPlusOne", "share(uint256)", "60018601958610", "60018601958611"),
-    # SWAP7 PUSH1 100 MUL: what a round subtracts is the estimate times both factors of the divisor.
-    ("a wrong factor of the divisor in a round", "ShareLessFee", "paid(uint256,uint256,uint256)", "96606402808803", "96606302808803"),
+    # PUSH1 100 DUP5 MUL SWAP10: what a round subtracts is the estimate times both factors of the divisor.
+    ("a wrong factor of the divisor in a round", "ShareLessFee", "paid(uint256,uint256,uint256)", "11606484029903", "11606384029903"),
     # SHL PUSH2 257 SWAP1 SWAP2 SUB: the upper word of the start value, which only products from 2^510 on have.
     ("a start above one word at the wrong bit", "WideRoot", "root(uint256,uint256)", "1b610101909103", "1b610100909103"),
     # ADD SWAP5 SUB SWAP1 DUP5 LT ADD: the carry of the sum in the divisor.
