@@ -1,0 +1,23 @@
+// VERIFIED
+// As OldCount, but the word that an `if` changes before the ways part is an entry of the caller.
+contract OldEntry {
+  entity Box(owner: address) { last: uint256 }
+  error Taken(uint256)
+  error Closed(uint256)
+  error Odd(uint256)
+  error Late(uint256)
+  state booked: uint256
+
+  external book(n: UInt, m: UInt): UInt {
+    require n <= 2^100 && m <= 2^100
+    let before = Box(caller).last
+    if n > 7 { Box(caller).last = n }
+    let units = if before > 5 then n / 3 else m * 2
+    require units != 11 else Taken(units)
+    require m != 13 else Closed(m)
+    require units != 14 else Odd(units)
+    require n != 15 else Late(n)
+    booked = units
+    return units
+  }
+}
