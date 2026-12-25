@@ -393,6 +393,7 @@ contract Main extends Base {
         text = self.hence("--help")
         for name in "examples", "explain", "build", "verify", "prove":
             self.assertIn(f"  hence {name} ", text)
+        self.assertIn("The guide is at https://hence-lang.org/docs/", text)
         self.assertIn("--callee SOURCE PACKAGE", self.hence("build", "--help"))
 
     def test_paths_at_the_same_time(self):
