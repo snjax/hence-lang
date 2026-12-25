@@ -704,6 +704,10 @@
  "tests/core/small/GuestList.hence": [
   "10 proved"
  ],
+ "tests/core/small/HalfRepaid.hence": [
+  "6 proved",
+  "7 proved"
+ ],
  "tests/core/small/HalfRoots.hence": [
   "7 proved",
   "8 proved"
