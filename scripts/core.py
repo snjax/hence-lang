@@ -70,6 +70,7 @@ FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json"
 LIBRARY_FILES = ("source.hence", "creation.hex", "runtime.hex", "hints.json")
 BLOCK = 2**24
 # What `hence build --help` says instead of the text above.
+sys.set_int_max_str_digits(0)    # a source can have a number with thousands of digits
 ABOUT = """Compile a contract from its specification, and prove one theorem about the bytecode.
 
   hence explain SOURCE            the methods and what can make them revert

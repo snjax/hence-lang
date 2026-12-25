@@ -64,6 +64,27 @@ def withCauses (p : Hence.Core.Spec) (rows : Lean.Json) : Lean.Json := Id.run do
     out := out.push <| m.setObjVal! "reverts" <| .arr <| mine.map fun row => row.setObjVal! "causes" (.arr (causes row).toArray)
   return .arr out
 
+/-- Why the files cannot be read, at the import that asks for the one that is no text. -/
+partial def unreadable (path : System.FilePath) : IO (Option Fault) := do
+  let folder := path.parent.getD "."
+  let main := path.fileName.getD ""
+  let rec go (done : List String) : List (String × String × Nat × String) → IO (Option Fault)
+    | [] => return none
+    | (name,asked,line,said) :: rest => do
+      if done.contains name || !(← (folder / name).pathExists) then go done rest
+      else if ← (folder / name).isDir then return some (asked,line,s!"{said} is a folder")
+      else match String.fromUTF8? (← IO.FS.readBinFile (folder / name)) with
+        | none => return some (asked,line,s!"{said} is not a text in UTF-8")
+        | some text =>
+          if text.startsWith "\uFEFF" then return some (name,1,"the file begins with a byte order mark. Save it as UTF-8 without one")
+          go (name :: done) ((File.mk name text).imports.map (fun (x,n) => (resolve name x,name,n,s!"\"{x}\"")) ++ rest)
+  go [] [(main,main,1,"the source")]
+
+/-- The files of a protocol for one of the readers. -/
+def read {α} (reader : List File → Except Fault α) (path : String) : IO (Except Fault α) := do
+  if let some e ← unreadable path then return .error e
+  return reader (← readFiles path)
+
 def main (args : List String) : IO UInt32 := do
   let has := args.contains
   let mut failed := false
@@ -74,7 +95,7 @@ def main (args : List String) : IO UInt32 := do
     else IO.eprintln s!"{shown file name}: line {line}: {message}"
   for file in args.filter (!·.startsWith "--") do
     if has "--properties" then
-      match readProperties (← readFiles file) with
+      match ← read readProperties file with
       | .error e => failed := true; fault file e
       | .ok (xs,j) =>
         let rules := fun (x : Property) => {x.spec with
@@ -84,11 +105,11 @@ def main (args : List String) : IO UInt32 := do
             ("claims",(rules x).json.getObjValD "invariants")]).toArray)]).compress
       continue
     if has "--version" then
-      match readVersion (← readFiles file) with
+      match ← read readVersion file with
       | .error e => failed := true; fault file e
       | .ok (v,j) => IO.println ((v.json.setObjVal! "readings" (readings j)).setObjVal! "files" (files file j)).compress
       continue
-    match parseFiles (← readFiles file) with
+    match ← read parseFiles file with
     | .error e => failed := true; fault file e
     | .ok (p,j) =>
       let place := fun n => let (name,n) := j.locate n; (if shown file name == file then none else some (shown file name),n)
