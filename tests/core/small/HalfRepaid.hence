@@ -1,0 +1,20 @@
+// VERIFIED
+// Half of a debt that grew with an index, as a share at the new index. The index can need two words where the code divides by
+// it, so it divides in a loop. That the quotient fits needs only the size of what is divided, not how it was calculated.
+contract HalfRepaid {
+  state index, rate, last: uint256
+  invariant index >= 10^18 && index <= 2^112
+  invariant rate <= 10000
+  error TooLittle()
+  constructor() { index = 10^18 }
+  function up(a: UInt, b: UInt) = (a + b - 1) / b
+  external view shares(scaled: uint112, wish: UInt, least: UInt) {
+    let fresh = index + index * rate * (now - last) / (10000 * 365 * 86400)
+    let half = up(up(scaled * fresh, 10^18) * 5000, 10000)
+    let repaid = if wish < half then wish else half
+    let part = repaid * 10^18 / fresh
+    require part >= least else TooLittle()
+    require fresh <= 2^112
+    return part
+  }
+}

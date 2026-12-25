@@ -422,9 +422,18 @@ def divisionRound (g : MVarId) (prove : MVarId → Bool → MetaM (Option Open))
       (mkNatEq r' (mkNatSub r (number ls))) false with
     | .ok pf => mkEqTrans pf (← mkCongrArg (.lam `n (mkConst ``Nat) (mkNatSub r (.bvar 0)) .default) hl)
     | .error o => return some (some o)
+  -- The new quotient has to fit in its words. For that only the size of the dividend counts, and the dividend can be the
+  -- result of a long calculation. So it is a number with a bound at first, and what it is comes only if that fails.
   let last := context ++ #[(← inferType total,total),(mkNatLT (L 0) x,pos)]
+  let next := mkNatEq q' (mkNatAdd q E)
   let state ← saveState
-  let hq ← match ← ask opaque_ last (mkNatEq q' (mkNatAdd q E)) with
+  let quick ← match most with
+    | some (K,le) =>
+      match ← ask (opaque_.push a) (last.push (mkNatLE a (L K),le)) next with
+      | .ok pf => pure (some pf)
+      | .error _ => do state.restore; pure none
+    | none => pure none
+  let hq ← if let some pf := quick then pure pf else match ← ask opaque_ last next with
     | .ok pf => pure pf
     | .error _ => do
       state.restore
