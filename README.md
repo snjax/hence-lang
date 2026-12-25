@@ -23,9 +23,11 @@ contract Allocation {
 
 **This is a beta.** The [state of the beta](docs/beta.md) says what verifies and what does not work yet, and the [beta plan](BETA.md) has the milestones. Use it for local experiments. There was no independent audit, and a contract that holds real assets needs one.
 
+**Expect refusals.** Of 58 contracts that we wrote from the guide alone, 22 verified on the first run, and of the six in the independent round none. A refusal does not mean that your contract is wrong. The [limits](BETA.1.md#limits) say what does not work yet, and [this page](docs/troubleshooting.md#a-correct-contract-is-refused) says what helps.
+
 ## Try it
 
-You need Linux x86-64 with glibc 2.27 or later, Node.js 18+ with npm, tar, gzip and [Elan](https://lean-lang.org/install/). Build the command from a checkout of this repository:
+You need Linux x86-64 with glibc 2.27 or later, Node.js 18+ with npm, tar, gzip and [Elan](https://lean-lang.org/install/). To build the command from a checkout of this repository, you also need Git, Bash, curl, unzip and sha256sum. The build downloads Python and both solvers:
 
 ```sh
 npm install --global .
@@ -47,7 +49,7 @@ hence prove examples/core/properties/ShareLedger.hence
 * `verify` proves the theorem again for a package that you received, from the source that you approved. Even a changed space requires a new build.
 * `prove` proves properties of a contract from its source alone. With `--package DIR` they hold for the bytecode.
 
-The first command that reads a contract compiles the engine, and the first `build` also its tactics. Together this takes several minutes, once for each version. The command brings its own Python and both solvers.
+The first command that reads a contract compiles the engine, and the first `build` also its tactics. Together this took over 4 minutes here with 16 threads, and takes longer with fewer. It happens once for each version. The command brings its own Python and both solvers.
 
 ## What a certificate says
 
