@@ -143,7 +143,7 @@ The list has every reason that can occur, and also those that the engine could n
 
 ## A property is not proved
 
-The report names the method that can break it, with the line and the values. If it shows no values, the property may still be false, or too hard for the search. Check first whether one call can break the claim. Often an invariant is missing that makes it true, and `hence prove` can prove that one as well.
+The report names the method, with the line and the values. If it says `fails`, it also lists calls that break the property, so the property is false. If it says `is not proved`, the property can be true or false. Values below that line are only a hint: one call would break the property from that state, but the state may be impossible. Check first whether your contract can get there. Often an invariant is missing that makes it true, and `hence prove` can prove that one as well.
 
 ## Commands and files
 

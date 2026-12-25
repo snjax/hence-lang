@@ -462,7 +462,7 @@ Such a proof says something about a contract only together with a verified packa
 
 With `--package PACKAGE` the property is also stated for the bytecode of a package that `hence build` made. The command verifies the package again and joins both results in one theorem: the claims hold for the state in the storage of the deployed contract, after its creation, before and after every transaction, and whenever a transaction to another contract calls it. The conditions are those of the certificate itself, including its bound on colliding hashes. The contract has to be the same in both, and it cannot have assumptions about other contracts yet. A package that was built with `--clock N` needs the same option here, and then the claims hold as long as block times are below 2^N seconds. For a claim with `except` the theorem about the bytecode says nothing about single changes; the proof from the specification does.
 
-If the proof fails, the report names the method. If it finds numbers that break the claim, it prints them:
+If the proof fails, the report names the method. If it finds numbers and calls that break the claim, it prints both:
 
 ```text
 Reversed of ShareLedger: open
@@ -470,9 +470,22 @@ Reversed of ShareLedger: open
     fails in mint(uint256,uint256), ShareLedger.hence, line 24
       caller = 0, n = 1, limit = 1, due = 1
       issued 2 → 3, assets 1 → 2, Member.units[caller] 0 → 1
+      these calls break it: constructor() by 3; mint(2167613558, 1000000000000000001) by 4
 ```
 
-Here the report goes on with an example in `withdraw` and one in `redeem`. The search looks at every method and shows each example that it finds. If there is one, the longer proofs do not start, so a method that is not listed can break the claim too. The proof looks at one call at a time. It knows about the state before the call only what the invariants and the property itself say. So it can be that no sequence of calls leads to these numbers. Then add the missing fact as another line of the property.
+Here the report goes on with an example in `withdraw` and one in `redeem`. The search looks at every method and shows each example that it finds. If there is one, the longer proofs do not start, so a method that is not listed can break the claim too.
+
+The proof looks at one call at a time. It knows about the state before the call only what the invariants and the property itself say. So it can be that no sequence of calls leads to the numbers in the first two lines. That is why the report says `fails` only if it also has calls from the constructor on that break the claim. They are tried at random for a few seconds, and they start from a state of their own, so their numbers differ from those above. Without such calls the claim can be true or false, and the numbers are only a hint:
+
+```text
+Held of Deals: open
+  sum(Deal.amount) = held
+    is not proved in open(uint256), Deals.hence, line 8. One call would break it from this state, but no calls from the constructor on were found that do
+      caller = 0, n = 0
+      held 1, Deal.amount[s "count" []] 1 → 0, count 0 → 1
+```
+
+Here a deal has an amount although the counter has not reached its number. If your contract cannot get into such a state, add that fact as another line of the property. With `each d: Deal, count > d || d.amount == 0` this one is proved.
 
 `nondecreasing(assets / issued) except (spoil)` leaves out the changes made by the method `spoil`. The report always prints the exceptions with the claim. It also lists the assumptions about other contracts that the proof needed.
 
