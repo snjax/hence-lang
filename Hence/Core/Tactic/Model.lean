@@ -649,13 +649,29 @@ def speaksOfNumbers (e : Expr) : MetaM Bool := do
     return true
   found.get
 
-/-- `low + high*2^256` for two variables. -/
-def twoWords? (e : Expr) : Option (Expr × Expr) := do
-  let (low,rest) ← bin? e ``HAdd.hAdd
-  let (a,b) ← bin? rest ``HMul.hMul
-  let high ← if lit? b == some EVM.modulus then some a else if lit? a == some EVM.modulus then some b else none
-  guard (low.isFVar && high.isFVar)
-  return (low,high)
+/-- The unknowns in a number that is written in words, each with what it takes from the value of the number: the words of
+`low + high*2^256`, also if there are more of them, or `x` itself in `x % 2^256 + x/2^256*2^256`. -/
+def words? (e : Expr) : Option (Array (Expr × (Nat → Nat))) := do
+  let rec parts (e : Expr) (fuel : Nat) : List (Expr × Nat) := match fuel, bin? e ``HAdd.hAdd with
+    | fuel+1, some (a,b) => parts a fuel ++ parts b fuel
+    | _, _ => match bin? e ``HMul.hMul with
+      | some (a,b) => match lit? b, lit? a with
+        | some k, _ => [(a,k)]
+        | _, some k => [(b,k)]
+        | _, _ => [(e,1)]
+      | none => [(e,1)]
+  let all := parts e 8
+  guard (1 < all.length)
+  if let [(low,1),(high,k)] := all then
+    if let (some (x,m),some (y,n)) := (bin? low ``HMod.hMod,bin? high ``HDiv.hDiv) then
+      guard (x.isFVar && x == y && k == EVM.modulus && lit? m == some k && lit? n == some k)
+      return #[(x,id)]
+  let mut out := #[]
+  for i in [0:all.length] do
+    let (x,_) ← all.find? (·.2 == EVM.modulus^i)
+    guard (x.isFVar && !out.any (·.1 == x))
+    out := out.push (x,fun n => if i+1 = all.length then n / EVM.modulus^i else n / EVM.modulus^i % EVM.modulus)
+  return out
 
 /-- The least or the greatest number with a property, if `h` denies the property for the number before or
 after `x` and another fact states it for `x`. -/
@@ -720,15 +736,14 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
     for h in hyps do
       if let some (a,b) := eq? h then
         for (x,y) in [(a,b),(b,a)] do
-          -- a number in two words gives a value to both of them
-          if let some (low,high) := twoWords? x then
-            if let (some i,some j) := (← index low,← index high) then
-              if i != j then
-                let c ← term y [] 60
-                -- one of them may have a value already, such as an upper word that is zero
-                for (i,part) in [(i,(· % EVM.modulus)),(j,(· / EVM.modulus))] do
-                  unless !free sources i || reaches sources c.uses i do
-                    sources := sources.set! i (.value ⟨c.uses,fun ρ => part (c.run ρ)⟩)
+          -- a number in several words gives a value to each of them
+          if let some words := words? x then
+            let c ← term y [] 60
+            -- one of them may have a value already, such as an upper word that is zero
+            for (w,part) in words do
+              if let some i ← index w then
+                unless !free sources i || reaches sources c.uses i do
+                  sources := sources.set! i (.value ⟨c.uses,fun ρ => part (c.run ρ)⟩)
           if let some i ← index x then
             if free sources i then
               let c ← term y [] 60
