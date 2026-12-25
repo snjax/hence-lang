@@ -193,6 +193,8 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 
 **For the draft only, to be removed before publication.** The commits below are those of the runs. This release is `6e295e9ee`.
 
+After the freeze two expectations of tests were corrected, a stored result (CapNamed) and a source without a possible call (FeeOnQuotient). Neither is in the archive. **Both tests are still to be repeated on the commit that is published.**
+
 | Number | Run | Commit |
 | --- | --- | --- |
 | Faulty variants, all rejected: Limits 34, Token 35, ShareLedger 35, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | e6b08aa1d |
@@ -204,7 +206,7 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | Four more: two of four on the first run, all four after repairs | The same page | 88ba5a00 and 5e17d070 |
 | The third set: two of eight on the first run, six after repairs | The [third set](tests/core/unseen/README.md#third-set) on the same page | af5b0583 and adf62cac |
 | All 32 unseen contracts again, each with its recorded result | `untrusted/core_unseen.py`, 57 sources: these contracts, four with a few other lines, and small ones for the causes of the failures | e6b08aa1d |
-| Rules of the examples, tried as properties: 631 in 541 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 3a1acdc49 |
+| Rules of the examples, tried as properties: 794 in 600 sources, 672 of them proved. One is worse than recorded: the stored result of CapNamed, see above | `untrusted/beta_ci.py spec-claims` in the clean container | 6e295e9ee |
 | Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice` in four parts in the clean container, 42 of 42 checks, packages afa595464305b804 | 3a1acdc49 |
 | Faulty variants of the Uniswap market, 177, and of its factory, 42, all rejected | `untrusted/core_suite.py --milestone uniswap-v1` in six parts, 221 of 221 checks, packages e11ccda9b37d4775 | 6e295e9ee |
 | 3pool as a whole: 37 methods, 943 paths, 226 of 226 checks with 224 rejected variants. The complete proof took 35 minutes, 12 paths at a time | `untrusted/core_suite.py --milestone three-pool` in eight parts, packages 1acdb8836b6099f0 | e6b08aa1d |
