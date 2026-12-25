@@ -26,6 +26,9 @@ import solver_unknowns
 # so no query comes near the limit of the clock.
 FIRST, STEP, LAST, SEARCH, TOTAL = 60_000, 20_000, 400_000, 50_000, 2_000_000
 SECONDS, CLOCK = 60, 900
+# The same for each of the solvers that try a hard linear query side by side. What they can decide they decide in a few
+# seconds. The others would run for the whole minute, since their units do not count how long the numbers are.
+HARD = 20
 # For a query that only asks whether a proof is worth its effort. The answers that say so come early.
 QUICK = 400_000
 # For a query with products of unknowns. What Z3 can decide there it decides early.
@@ -162,7 +165,7 @@ def race(*ways):
             pid = os.fork()
             if not pid:
                 try:
-                    limited()
+                    limited(HARD)
                     os.write(into, way().encode())
                 finally:
                     os._exit(0)
