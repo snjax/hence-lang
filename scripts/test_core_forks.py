@@ -4,7 +4,11 @@
 
 An account can delegate to the code of another one (EIP-7702), and a call to it costs up to 2,600 more. Each call here
 gets its bound and the gas of the called code. It has to succeed, for a delegating account it has to need all of it if no
-ether is sent. Needs Anvil. The engine has to be compiled before.
+ether is sent.
+
+A transaction pays at least 40 for each byte of data that is not zero, whatever it executes (EIP-7623). So a text can be
+too long for the gas limit although 16 per byte and the bound of the method would fit. Needs Anvil. The engine has to be
+compiled before.
 """
 import json
 from pathlib import Path
@@ -64,9 +68,44 @@ def delegating(images):
     return wrong
 
 
+def longest(folder):
+    """The longest text for which a method is proved with a gas limit of 100,000, and one byte more."""
+    core.tactics("compiled")
+    limit, most, wrong = 100_000, 1888, 0
+    for length in most, most + 1:
+        source, package = folder / f"Note{length}.hence", folder / f"note{length}"
+        source.write_text(f"contract Note {{\n  state last: address\n  external take(text: String[{length}]) {{ last = caller }}\n}}\n")
+        try:
+            core.build(source, package, limit)
+            said = "verified"
+        except core.Rejected as exc:
+            said = ", ".join(row["goal"] for row in exc.open)
+        good = said == ("verified" if length == most else f"21000 + 40 * {4 + 64 + 1920} bytes of data ≤ {limit}")
+        print(f"a text of {length} bytes: {said}{'' if good else '  WRONG'}", flush=True)
+        wrong += not good
+    method, = json.loads((folder / f"note{most}/hints.json").read_text())["methods"]
+    code = (folder / f"note{most}/runtime.hex").read_text().strip().removeprefix("0x")
+    data = bytes.fromhex(method["selector"][2:]) + (32).to_bytes(32, "big") + most.to_bytes(32, "big") + b"a" * most
+    old, least = (21000 + sum(full if b else empty for b in data) for full, empty in ((16, 4), (40, 10)))
+    assert old + method["gas"]["max"] < least <= limit
+    for fork in "prague", "osaka":
+        with chain.anvil(fork) as node:
+            node.rpc("anvil_setCode", DOOR, "0x" + code)
+            call = lambda gas: node.rpc("eth_call", {"from": SENDER, "to": DOOR, "data": "0x" + data.hex(), "gas": hex(gas)}, "latest")
+            good = call(least) == "0x"
+            try:
+                call(least - 1)
+                good = False
+            except RuntimeError as exc:
+                good = good and "gas" in str(exc)
+            print(f"{fork}: a call with this text needs {least} gas, not {old + method['gas']['max']}{'' if good else '  WRONG'}", flush=True)
+            wrong += not good
+    return wrong
+
+
 def main():
     with TemporaryDirectory(prefix="hence-forks-") as tmp:
-        wrong = delegating({name: compiled(source, Path(tmp)) for name, source in SOURCES.items()})
+        wrong = delegating({name: compiled(source, Path(tmp)) for name, source in SOURCES.items()}) + longest(Path(tmp))
     raise SystemExit(f"{wrong} wrong" if wrong else 0)
 
 

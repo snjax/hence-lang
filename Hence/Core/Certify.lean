@@ -105,7 +105,11 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (
   let rows := (rows.toArray.qsort (·.2.1 > ·.2.1)).filter fun (_,gas,price) => P.block < gas + price
   for (m,gas,price) in rows do
     owe at_ {reason := "gas", method := m, path := "transaction", pc := 0, goal := s!"{price} + {gas} ≤ {P.block}", contract}
-  return rows.isEmpty
+  let sizes := ("constructor",init.length + Abi.size P.spec.creation.inputs) :: P.spec.methods.map fun m => (m.canonical,4 + Abi.size m.inputs)
+  let long := sizes.filter fun (_,n) => P.block < Package.floorPrice n
+  for (m,n) in long do
+    owe at_ {reason := "gas", method := m, path := "transaction", pc := 0, goal := s!"21000 + 40 * {n} bytes of data ≤ {P.block}", contract}
+  return rows.isEmpty && long.isEmpty
 
 /-- A library has an address that belongs to nobody else. The code tells it from the contracts of the family, see
 `Open.Elsewhere`. Two libraries at one address have to be the same, or one of them is never there. -/
