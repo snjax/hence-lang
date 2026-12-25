@@ -93,6 +93,14 @@ class Command(unittest.TestCase):
                            (steps.replace(" at `isDefEq`", ""), "too many steps")):
             self.assertEqual(core.split(text)["goal"], said)
 
+    def test_a_refusal_without_a_reason(self):
+        """What is refused before any proof has no open condition, for example without the package of a callee. It gets no hint."""
+        spec = {"methods": [{"signature": "put(string)", "inputs": [{"type": ["text", 500]}], "outputs": []}]}
+        row = dict(method="put(string)")
+        core.unlimited([row], ["put, nothing limits a field"], None)
+        core.wordy([row], spec)
+        self.assertEqual(row, dict(method="put(string)"))
+
     def test_a_long_text(self):
         """A refusal names the length of a text, if it can be the reason."""
         source = self.folder / "Memo.hence"

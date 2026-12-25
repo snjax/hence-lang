@@ -882,7 +882,7 @@ def unlimited(rows, notes, clock):
     for row in rows:
         found = [n.partition(", ")[2] for n in notes if n.startswith(f"{(row['method'] or '').partition('(')[0]}, ")
                  and "proved unique" not in n]      # the row says itself what is not unique
-        if found and row["reason"] == "condition" and str(2**256) in row["goal"] and not row.get("contract"):
+        if found and row.get("reason") == "condition" and str(2**256) in row.get("goal", "") and not row.get("contract"):
             row["hint"] = "\n".join([*found, "If nothing limits such a field yet, declare it as uint256, or state an invariant and require it where the field grows",
                                      *["With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them"] * ("timestamp" in row["goal"] and not clock)])
 
@@ -917,7 +917,7 @@ def wordy(rows, spec):
             for m in spec["methods"]}
     for row in rows:
         if row.get("reason") == "condition" and (n := most.get(row["method"], 0)) > 128 and not row.get("contract"):
-            likely = "is likely" if "ran out of its budget" in row["goal"] else "can be"
+            likely = "is likely" if "ran out of its budget" in row.get("goal", "") else "can be"
             row["hint"] = "\n".join([*filter(None, [row.get("hint")]), f"The longest text of this method has {n} bytes, and that {likely} the reason: every 32 bytes make the proof longer",
                                      "A lower limit in its type helps, for example String[128]"])
 
