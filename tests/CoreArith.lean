@@ -2565,4 +2565,18 @@ example (n a h : Nat) (_ : ¬a = 0) (_ : n/a + h ≤ 6) : n < 7*a := by core_ari
 #guard_msgs (error, substring := true) in
 example (n a h : Nat) (_ : ¬a = 0) (_ : ¬n/a + h/2 = 0) (_ : h ≤ 2) : a ≤ n := by core_arith
 
+/-! ### Two fractions with a third one between them -/
+
+example (a b x y u v : Nat) (_ : 0 < y) (_ : a*y ≤ b*x) (_ : x*v ≤ y*u) : a*v ≤ b*u := by core_arith
+example (h d n : Nat) (_ : ¬d = 0) (_ : n ≤ d) (_ : d*10000 ≤ h*7500) : (d-n)*10000 ≤ (h - h*n/d)*7500 := by core_arith
+example (h d n p : Nat) (_ : ¬d = 0) (_ : n ≤ d) (_ : d ≤ h*p) : d-n ≤ (h - h*n/d)*p := by core_arith
+example (p o m : Nat) (_ : m < p) (_ : p ≤ 2*o) : p - m ≤ 2*(o - m*o/p) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b x y u v : Nat) (_ : a*y ≤ b*x) (_ : x*v ≤ y*u) : a*v ≤ b*u := by core_arith
+-- False for h = 3, d = 2, n = 1. It is refused, but the search does not find these numbers.
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (h d n : Nat) (_ : ¬d = 0) (_ : n ≤ d) (_ : d*4 ≤ h*3) : (d-n)*4 ≤ (h - (h*n+d-1)/d)*3 := by core_arith
+
 end Hence.Core.Tactic.Tests

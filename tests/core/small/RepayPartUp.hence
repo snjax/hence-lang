@@ -1,0 +1,22 @@
+// REFUSED condition
+// The part of the collateral is rounded up, so the rest can be too little.
+contract RepayPartUp {
+  const BPS = 10000
+  const LTV = 7500
+  entity Account(owner: address) { held: uint256 debt: uint256 }
+  invariant each a: Account, a.debt * BPS <= a.held * LTV
+  external give(n: UInt) { Account(caller).held += n }
+  external borrow(n: UInt) {
+    let me = Account(caller)
+    require (me.debt + n) * BPS <= me.held * LTV
+    me.debt += n
+  }
+  external repay(n: UInt) {
+    let me = Account(caller)
+    require n <= me.debt && me.debt > 0
+    let free = min ? { free * me.debt >= me.held * n }
+    me.debt -= n
+    me.held -= free
+    return free
+  }
+}

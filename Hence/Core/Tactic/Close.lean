@@ -1213,6 +1213,8 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
   orderDifferences t
   for (level,focus) in [(1,true),(2,true),(1,false),(2,false),(3,false)] do
     if ← Verify.stageOf (pure m!"products {level}, {focus}") <| quickly (contradictionOf g level focus) then return none
+  if let some (a,b) := rel? t ``LE.le then
+    if let some p ← Verify.stage "through a third fraction" <| throughMiddle a b then g.assign p; return none
   return some ⟨g,"no rule applies"⟩
 end
 

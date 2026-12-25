@@ -801,6 +801,15 @@
  "tests/core/small/RelayedFee.hence": [
   "7 open"
  ],
+ "tests/core/small/RepayPart.hence": [
+  "8 proved"
+ ],
+ "tests/core/small/RepayPartUp.hence": [
+  "7 refuted"
+ ],
+ "tests/core/small/RepayPriced.hence": [
+  "7 proved"
+ ],
  "tests/core/small/Repayment.hence": [
   "8 proved",
   "9 proved"
