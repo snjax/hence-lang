@@ -1,0 +1,14 @@
+// REFUSED condition
+// As FailsWhenMade, but the bound is one too low: with i = 3 the constructor does not fail and writes 4.
+contract FailsWhenMadeTooLow {
+  state a: UInt
+  error Bad(UInt)
+  invariant a <= 3
+
+  constructor(i: UInt) {
+    if i > 3 { require a > 0 else Bad(i) }
+    a = i + 1
+  }
+
+  external view get() = a
+}
