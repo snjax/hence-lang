@@ -234,8 +234,11 @@ def consequences (level : Nat) : M (Array Expr) := do
   let mut queue : Array Expr := #[]
   -- Quotients by a term, and quotients of products that stay below a factor.
   let quots := types.foldl (fun acc t => heads (fun e => (bin? e ``HDiv.hDiv).isSome) t acc) {}
+  -- The choices that are divided, such as a part of the smaller of two numbers.
+  let mut choices : ExprSet := {}
   for q in quots.toArray do
     let some (a,b) := bin? q ``HDiv.hDiv | continue
+    choices := heads (·.isAppOfArity ``ite 5) a choices
     if (lit? b).isNone then
       out := out.push (C ``quotient_low #[a,b])
       let (l,p) ← lo b
@@ -344,9 +347,10 @@ def consequences (level : Nat) : M (Array Expr) := do
         if let some (K,h) := own then rel := rel.push (t,L K,L K,h)
         -- The greatest value of a quotient by a number, such as a rate, is computed and stands in no table. The same
         -- for a remainder: `t ≤ x % 2^256` makes the fact `t < 2^256` redundant, and only the first one is kept. And for
-        -- a choice, such as the smaller of two words: the facts are about the two, not about the one that is taken.
+        -- a choice that is divided, such as the smaller of two words: the facts are about the two, not about the one that
+        -- is taken. The products with every other choice would only make the questions longer.
         let byNumber (op : Name) (e : Expr) := (bin? e op).any (lit? ·.2 |>.isSome)
-        let computed := byNumber ``HDiv.hDiv t || t.isAppOfArity ``ite 5 || above.any (byNumber ``HMod.hMod ·.1)
+        let computed := byNumber ``HDiv.hDiv t || choices.contains t || above.any (byNumber ``HMod.hMod ·.1)
         if computed && !above.any (lit? ·.1 |>.isSome) then
           if let some (K,h) ← hi t then rel := rel.push (t,L K,L K,h)
         -- A tenth of a gain is at most the gain. That is no fact, since it is always true, so no table has it.
