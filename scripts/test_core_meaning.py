@@ -8,7 +8,7 @@
 A certificate refuses wrong code, but its author only reads that a proof is missing. So this test looks for the mistakes
 themselves. It writes ordinary contracts with many branches and fields that depend on each other, compiles them and makes
 random calls. Status, returned data, logs and storage have to be those of scripts/core_simulate.py, which knows nothing of
-the compiler. Some contracts call a token, which can refuse, answer `false` or have too little. Most programs run in the
+the compiler. Some contracts call a token, which can refuse, answer `false` or nothing, or have too little. Most programs run in the
 interpreter of the lowered code, the first ones of each seed also on Anvil.
 scripts/test_core_random.py covers the other half, from random lowered code to the bytecode.
 
@@ -75,12 +75,17 @@ COIN = """contract Coin {
   }
 }
 """
+# The same token without `false`. Its code has no answer in `transfer`, and its meaning is that of an answer `true`.
+SURE = COIN.replace("    if mode == 3 { return false }\n", "")
+SILENT = SURE.replace("transfer(to: address, n: UInt): bool {", "transfer(to: address, n: UInt) {").replace("    return true\n", "", 1)
 ERC20 = """interface ERC20 {
   view balanceOf(owner: address): UInt
   transfer(to: address, n: UInt): bool
   transferFrom(from: address, to: address, n: UInt): bool
 }
 """
+# Some tokens return nothing from `transfer`, which counts as `true`. `transferFrom` keeps an answer that has to come.
+LENIENT = "  abi { ERC20.transfer(address, uint256): bool? }"
 
 
 def kind(ty):
@@ -272,6 +277,7 @@ def show(name, rules, parts):
         out.append("  entity Box(owner: address) { "+" ".join(f"{x}: {t}" for x, t in record.items())+" }")
     out += [f"  state {x}: {t}" for x, t in fields.items()]+["  state pot: uint256[Side]"]*bool(used("pot", text))
     out += [f"  invariant {rule}" for rule in rules]+["  error Bad(UInt)", "  event Seen(UInt, address)", *bodies]
+    out += [LENIENT]*bool(used("token", text))
     return "\n".join([*out, f"  external payable setup({', '.join(given)}) {{ {'  '.join(fill) or 'require n > 0'} }}", "}"])+"\n"
 
 
@@ -359,16 +365,24 @@ def lenient(op, args):
 
 
 @lru_cache
-def coin():
-    spec = export({"Coin": COIN})[0]["Coin"]
-    return spec, codegen.compile(stock.lower(spec)[0], codegen.Options(packing=False))
+def coins():
+    """What each token means, and the code of it."""
+    # The reader takes the name of the file, and all three contracts are called Coin.
+    specs = [export({"Coin": text})[0]["Coin"] for text in (COIN, SURE, SILENT)]
+    code = [codegen.compile(stock.lower(spec)[0], codegen.Options(packing=False)) for spec in specs]
+    return (specs[0], code[0]), (specs[1], code[2])
 
 
 def beside(node, spec, out, calls, pair):
-    """As `check` of test_core_stock.py, next to a token. The states of both contracts are compared."""
+    """As `check` of test_core_stock.py, next to each of the tokens."""
+    return sum((near(node, coin, spec, out, calls//2, pair) for coin in coins()), Counter())
+
+
+def near(node, coin, spec, out, calls, pair):
+    """Random calls next to this token. The states of both contracts are compared."""
     rng, people = random.Random(1), stock_test.PEOPLE
     w, stats = pool_test.Worlds(node, people[:3], pair), Counter()
-    token = w.deploy(people[0], *coin())
+    token = w.deploy(people[0], *coin)
     a = w.deploy(people[0], spec, out, token)
     if out.hints["calls"] and pair is chain.Pair:
         # The hints say how many calls the dearest way of a method makes. Another way can make more, which the claim leaves out.
