@@ -94,7 +94,7 @@ structure Built where
 
 private def Built.table (b : Built) (name group : String) (keys : List Resolved) (r : Resolved) : M Built := do
   let last ← r.set.mapM fun set => return Ty.index (← b.g.size set)
-  let row : Table := ⟨name,group,keys.map (·.ty) ++ last.toList,r.ty⟩
+  let row : Table := ⟨name,group,keys.map (·.word) ++ last.toList,r.ty⟩
   let info : TableInfo := ⟨r.toShape,keys.map (·.kind)⟩
   return {b with tables := b.tables ++ [row], g := {b.g with tables := (name,info) :: b.g.tables}}
 
@@ -276,7 +276,7 @@ def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
     let some named := b.g.types.lookup type | throw s!"unknown entity {type}"
     unless named.isEntity do throw s!"{type} is not an entity"
     let sc : Scope := {names := [(x,value (.named type) (.var 0))], depth := 1}
-    return (← (← conditions b.g sc fuel t).mapM closed).map (.every [named.key.ty])
+    return (← (← conditions b.g sc fuel t).mapM closed).map (.every [named.key.word])
   | .sum t total =>
     let name := match t with
       | .name x => x

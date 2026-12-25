@@ -58,9 +58,6 @@ end
 
 /-! ### In the storage -/
 
-/-- Every value of this type is below `n`. -/
-def Spec.Ty.under (t : Spec.Ty) (n : Nat) : Bool := t.bound.any (· ≤ n)
-
 theorem Spec.Ty.under_lt {t : Spec.Ty} {n k : Nat} (h : t.under n = true) (fits : t.has k = true) : k < n := by
   unfold under at h
   unfold has at fits
@@ -126,8 +123,9 @@ theorem Package.determined {P : Package} (ok : P.housed = true) : P.Determined :
 theorem Package.Determined.sum {P : Package} (d : P.Determined) [Hash] {asked : List EVM.Bytes} {store : Nat → Nat}
     {s t : Spec.State} (a : Storage.Represents P.layout asked store (P.cells s)) (hs : Spec.Valid P.spec s)
     (b : Storage.Represents P.layout asked store (P.cells t)) (ht : Spec.Valid P.spec t) {T : Spec.Table}
-    (mem : T ∈ P.spec.tables) {n : Nat} (h : Spec.Total s T.name T.keys n) : Spec.Total t T.name T.keys n :=
-  h.adds.congr fun k real => d b ht a hs T mem k real
+    (mem : T ∈ P.spec.tables) (words : T.keys.all (·.under (2^256)) = true) {n : Nat} (h : Spec.Total s T.name T.keys n) :
+    Spec.Total t T.name T.keys n :=
+  h.adds.congr fun k real => d b ht a hs T mem k (by rwa [Spec.keys_words words])
 
 /-- Every value that the limit speaks about has a place in the storage, or it is a single value that the invariants
 determine. -/

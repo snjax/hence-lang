@@ -412,7 +412,7 @@ theorem type_at {s : State} (valid : Valid p s) (i : Nat) (x : Table) (e : p.tab
 /-- What a sum says about the entries that changed. `xs` contains all of them, and they belong to objects. -/
 theorem sum_moves {T : String} {tys : List Ty} {e : Expr} {us : List Update} {s t : State} (old : (Rule.sum T tys e).Holds s)
     (new : (Rule.sum T tys e).Holds t) (change : Changes us s t) (xs : List (List Nat)) (nd : xs.Nodup)
-    (real : ∀ k ∈ xs, Object tys k) (cover : ∀ u ∈ us, u.table = T → u.keys ∈ xs) :
+    (real : ∀ k ∈ xs, keysFit tys k) (cover : ∀ u ∈ us, u.table = T → u.keys ∈ xs) :
     ∃ n m, e.eval s nobody [] = some n ∧ e.eval t nobody [] = some m ∧
       n + (xs.map (t T)).sum = m + (xs.map (s T)).sum ∧ (xs.map (s T)).sum ≤ n ∧ (xs.map (t T)).sum ≤ m := by
   obtain ⟨n,hn,a⟩ := old
@@ -422,7 +422,7 @@ theorem sum_moves {T : String} {tys : List Ty} {e : Expr} {us : List Update} {s 
 /-- The same after a constructor, where all tables were empty. -/
 theorem sum_starts {T : String} {tys : List Ty} {e : Expr} {us : List Update} {t : State}
     (new : (Rule.sum T tys e).Holds t) (change : Changes us .empty t) (xs : List (List Nat)) (nd : xs.Nodup)
-    (real : ∀ k ∈ xs, Object tys k) (cover : ∀ u ∈ us, u.table = T → u.keys ∈ xs) :
+    (real : ∀ k ∈ xs, keysFit tys k) (cover : ∀ u ∈ us, u.table = T → u.keys ∈ xs) :
     ∃ m, e.eval t nobody [] = some m ∧ (xs.map (t T)).sum = m := by
   obtain ⟨m,hm,b⟩ := new
   have eq := (Total.empty T tys).diff b xs nd real (change.still cover)
@@ -431,7 +431,7 @@ theorem sum_starts {T : String} {tys : List Ty} {e : Expr} {us : List Update} {t
 
 /-- A sum stays right if both sides change by the same amount. -/
 theorem sum_kept {T : String} {tys : List Ty} {e : Expr} {us : List Update} {s t : State} {n : Nat} (old : Total s T tys n)
-    (change : Changes us s t) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, Object tys k)
+    (change : Changes us s t) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
     (cover : ∀ u ∈ us, u.table = T → u.keys ∈ xs)
     (h : (xs.map (s T)).sum ≤ n → ∃ m, e.eval t nobody [] = some m ∧ n + (xs.map (t T)).sum = m + (xs.map (s T)).sum) :
     (Rule.sum T tys e).Holds t := by

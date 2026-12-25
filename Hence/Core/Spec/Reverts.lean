@@ -213,7 +213,7 @@ def fits (w : Site) (b : Caps) (use : String) (slots : List Slot) (es : List Exp
 /-- The keys are those of an object of the table, so its sums count the entry. -/
 def placed (w : Site) (p : Spec) (b : Caps) (t : String) (keys : List Expr) : Bool :=
   p.invariants.all fun i => match i.rule with
-    | .sum t' tys _ => t' != t || tys.length == keys.length && (tys.zip keys).all fun (ty,e) => ty.key.bound.all (!w.exceeds b e ·)
+    | .sum t' tys _ => t' != t || tys.length == keys.length && (tys.zip keys).all fun (ty,e) => ty.bound.all (!w.exceeds b e ·)
     | _ => true
 
 /-- The reasons why an update cannot be committed. -/
@@ -563,7 +563,7 @@ def Rule.caps : Rule → List Cap
 
 /-- The entry of an object is not larger than the sum over all. -/
 def Rule.sums (b : Caps) : Rule → List Cap
-  | .sum t tys total => (total.upper b []).toList.map fun n => ⟨t,some (tys.map fun ty => (0,ty.key.bound)),n⟩
+  | .sum t tys total => (total.upper b []).toList.map fun n => ⟨t,some (tys.map fun ty => (0,ty.bound)),n⟩
   | _ => []
 
 mutual

@@ -43,6 +43,11 @@ structure Resolved extends Shape where
   ty : Ty
   wire : Wire
 
+/-- The type as a key. Every key in a storage is a word, so there is no object whose number is not one. -/
+def Resolved.word (r : Resolved) : Ty := match r.ty with
+  | .uint => .word 256
+  | t => t
+
 structure PeerMethod where
   sig : Signature
   inputs : List Shape

@@ -281,7 +281,7 @@ theorem Bounded.cons {b : Option Nat} {k : List (Option Nat)} {v : Nat} {vs : Li
 def Low (cap : Caps) (s : State) : Prop := ∀ t us ks, Bounded us ks → Below (cap t us) (s t ks)
 
 /-- The sums over the table count the entry at this place. -/
-def Placed (p : Spec) (u : Update) : Prop := ∀ i ∈ p.invariants, ∀ tys total, i.rule = .sum u.table tys total → Object tys u.keys
+def Placed (p : Spec) (u : Update) : Prop := ∀ i ∈ p.invariants, ∀ tys total, i.rule = .sum u.table tys total → keysFit tys u.keys
 
 /-- What `l` claims is true in all states of `G` for updates of `K`. -/
 structure Fine (p : Spec) (first : Bool) (l : Limits) (G : State → Prop) (K : Update → Prop) : Prop where
@@ -931,7 +931,7 @@ theorem Fits.placed {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) (real
   generalize u.keys = vs
   clear rule ok
   induction tys generalizing keys vs with
-  | nil => intro ev len _; cases keys <;> simp_all [Frame.evalAll,evalAll,Object,keysFit]
+  | nil => intro ev len _; cases keys <;> simp_all [Frame.evalAll,evalAll,keysFit]
   | cons ty tys ih =>
     intro ev len each
     cases keys with

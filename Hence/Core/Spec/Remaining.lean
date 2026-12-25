@@ -320,7 +320,7 @@ theorem Rule.caps_true {r : Rule} (h : r.Holds s) : ∀ c ∈ r.caps, c.True s :
   | sum | grows => intro c hc; cases hc
 
 /-- The entry of an object is part of the sum. -/
-theorem Total.entry {T : String} {tys : List Ty} {n : Nat} (h : Total s T tys n) (ks : List Nat) (real : Object tys ks) :
+theorem Total.entry {T : String} {tys : List Ty} {n : Nat} (h : Total s T tys n) (ks : List Nat) (real : keysFit tys ks) :
     s T ks ≤ n := by
   simpa using h.adds.le [ks] (by simp) (by simpa using real)
 
@@ -334,7 +334,7 @@ theorem Rule.sums_true {r : Rule} (low : Low b s) (h : r.Holds s) : ∀ c ∈ r.
     obtain ⟨m,hm,rfl⟩ := List.mem_map.mp hc
     have := upper_sound nobody_real low .nil total n ev m (by simpa using hm)
     simp only [Cap.contains,Option.all_some,Bool.and_eq_true,beq_iff_eq] at inside
-    have := sum.entry ks (keysFit_of (tys := tys.map Ty.key) (by simpa using inside.1) (by simpa [Function.comp_def] using inside.2))
+    have := sum.entry ks (keysFit_of (by simpa using inside.1) inside.2)
     exact Nat.lt_of_le_of_lt this ‹_›
   | holds | every | grows => intro c hc; cases hc
 
@@ -350,7 +350,7 @@ theorem Low.stored (h : Stored p s) : Low (.stored p) s := by
 /- ## Open values -/
 
 /-- The open entry `k` takes whatever the smaller entries `g` leave of the sum. -/
-private theorem Adds.refill {tys : List Ty} {f g : List Nat → Nat} {n : Nat} (sum : Adds tys f n) (k : List Nat) (real : Object tys k)
+private theorem Adds.refill {tys : List Ty} {f g : List Nat → Nat} {n : Nat} (sum : Adds tys f n) (k : List Nat) (real : keysFit tys k)
     (less : ∀ x, g x ≤ f x) (zero : g k = 0) : ∃ v ≤ n, Adds tys (fun x => if x = k then v else g x) n := by
   obtain ⟨S,nd,sub,all,cover,rfl,_⟩ := sum.common sum [k] (by simpa using real)
   have small := sum_le_each g f S fun x _ => less x

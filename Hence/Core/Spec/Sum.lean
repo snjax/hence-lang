@@ -75,39 +75,33 @@ theorem sum_none_each (f g : List Nat → Nat) : ∀ ks : List (List Nat), (∀ 
 
 /- ## All objects -/
 
-theorem keysFit_key : ∀ {ts : List Ty} {ks : List Nat}, Object ts ks → keysFit ts ks
-  | [], [], _ => trivial
-  | t :: ts, k :: ks, h => ⟨by cases t <;> first | rfl | exact h.1,keysFit_key h.2⟩
-
 instance fitting : ∀ (tys : List Ty) (ks : List Nat), Decidable (keysFit tys ks)
   | [], [] => .isTrue trivial
   | t :: ts, k :: ks => have := fitting ts ks; inferInstanceAs (Decidable (t.has k = true ∧ keysFit ts ks))
   | [], _ :: _ | _ :: _, [] => .isFalse id
 
-instance (tys : List Ty) (ks : List Nat) : Decidable (Object tys ks) := fitting _ _
+theorem keysFit_nil : keysFit [] [] := trivial
 
-theorem object_nil : Object [] [] := trivial
-
-theorem object_cons {t : Ty} {tys : List Ty} {k : Nat} {ks : List Nat} (here : t.key.has k = true) (rest : Object tys ks) :
-    Object (t :: tys) (k :: ks) := ⟨here,rest⟩
+theorem keysFit_cons {t : Ty} {tys : List Ty} {k : Nat} {ks : List Nat} (here : t.has k = true) (rest : keysFit tys ks) :
+    keysFit (t :: tys) (k :: ks) := ⟨here,rest⟩
 
 theorem has_below {t : Ty} {b k : Nat} (bound : t.bound = some b) (h : k < b) : t.has k = true := by
   simp [Ty.has,bound,h]
 
-theorem objects_nil (tys : List Ty) : ∀ k ∈ ([] : List (List Nat)), Object tys k := by simp
+theorem objects_nil (tys : List Ty) : ∀ k ∈ ([] : List (List Nat)), keysFit tys k := by simp
 
-theorem objects_cons {tys : List Ty} {k : List Nat} {ks : List (List Nat)} (here : Object tys k)
-    (rest : ∀ k ∈ ks, Object tys k) : ∀ x ∈ k :: ks, Object tys x := List.forall_mem_cons.mpr ⟨here,rest⟩
+theorem objects_cons {tys : List Ty} {k : List Nat} {ks : List (List Nat)} (here : keysFit tys k)
+    (rest : ∀ k ∈ ks, keysFit tys k) : ∀ x ∈ k :: ks, keysFit tys x := List.forall_mem_cons.mpr ⟨here,rest⟩
 
 /-- `n` is the sum of `f` over all objects of these types. -/
 def Adds (tys : List Ty) (f : List Nat → Nat) (n : Nat) : Prop :=
-  ∃ owners : List (List Nat), owners.Nodup ∧ (∀ k, k ∈ owners ↔ Object tys k ∧ f k ≠ 0) ∧ (owners.map f).sum = n
+  ∃ owners : List (List Nat), owners.Nodup ∧ (∀ k, k ∈ owners ↔ keysFit tys k ∧ f k ≠ 0) ∧ (owners.map f).sum = n
 
 namespace Adds
 variable {tys : List Ty} {f g : List Nat → Nat} {n m : Nat}
 
 /-- Any list of objects that has all values other than zero gives the sum. -/
-theorem of (ks : List (List Nat)) (nd : ks.Nodup) (real : ∀ k ∈ ks, Object tys k) (cover : ∀ k, Object tys k → f k ≠ 0 → k ∈ ks) :
+theorem of (ks : List (List Nat)) (nd : ks.Nodup) (real : ∀ k ∈ ks, keysFit tys k) (cover : ∀ k, keysFit tys k → f k ≠ 0 → k ∈ ks) :
     Adds tys f (ks.map f).sum :=
   ⟨ks.filter (f · ≠ 0),nd.filter _,fun k => by
     simp only [List.mem_filter,decide_eq_true_eq]
@@ -119,47 +113,47 @@ theorem unique (a : Adds tys f n) (b : Adds tys f m) : n = m := by
   exact (((List.perm_ext_iff_of_nodup nu nv).mpr fun k => (hu k).trans (hv k).symm).map f).sum_nat
 
 /-- Values at keys of no object do not matter. -/
-theorem congr (a : Adds tys f n) (same : ∀ k, Object tys k → g k = f k) : Adds tys g n := by
+theorem congr (a : Adds tys f n) (same : ∀ k, keysFit tys k → g k = f k) : Adds tys g n := by
   obtain ⟨u,nd,hu,rfl⟩ := a
   refine ⟨u,nd,fun k => (hu k).trans (and_congr_right fun o => by rw [same k o]),congrArg _ (List.map_congr_left fun k m => ?_)⟩
   exact same k ((hu k).mp m).1
 
 /-- Two sums over one list of objects, which also has those of `xs`. -/
-theorem common (a : Adds tys f n) (b : Adds tys g m) (xs : List (List Nat)) (real : ∀ k ∈ xs, Object tys k) :
-    ∃ ks : List (List Nat), ks.Nodup ∧ xs ⊆ ks ∧ (∀ k ∈ ks, Object tys k) ∧
-      (∀ k, Object tys k → f k ≠ 0 ∨ g k ≠ 0 → k ∈ ks) ∧ (ks.map f).sum = n ∧ (ks.map g).sum = m := by
+theorem common (a : Adds tys f n) (b : Adds tys g m) (xs : List (List Nat)) (real : ∀ k ∈ xs, keysFit tys k) :
+    ∃ ks : List (List Nat), ks.Nodup ∧ xs ⊆ ks ∧ (∀ k ∈ ks, keysFit tys k) ∧
+      (∀ k, keysFit tys k → f k ≠ 0 ∨ g k ≠ 0 → k ∈ ks) ∧ (ks.map f).sum = n ∧ (ks.map g).sum = m := by
   have ⟨u,_,hu,_⟩ := a
   have ⟨v,_,hv,_⟩ := b
   have mem (k) : k ∈ distinct (u ++ v ++ xs) ↔ k ∈ u ∨ k ∈ v ∨ k ∈ xs := by simp [mem_distinct]
-  have all (k) (h : k ∈ distinct (u ++ v ++ xs)) : Object tys k :=
+  have all (k) (h : k ∈ distinct (u ++ v ++ xs)) : keysFit tys k :=
     ((mem k).mp h).elim (fun h => ((hu k).mp h).1) (·.elim (fun h => ((hv k).mp h).1) (real k))
-  have cover (k) (o : Object tys k) (nz : f k ≠ 0 ∨ g k ≠ 0) : k ∈ distinct (u ++ v ++ xs) :=
+  have cover (k) (o : keysFit tys k) (nz : f k ≠ 0 ∨ g k ≠ 0) : k ∈ distinct (u ++ v ++ xs) :=
     (mem k).mpr (nz.elim (fun h => .inl ((hu k).mpr ⟨o,h⟩)) fun h => .inr (.inl ((hv k).mpr ⟨o,h⟩)))
   have nd := nodup_distinct (u ++ v ++ xs)
   exact ⟨_,nd,fun k h => (mem k).mpr (.inr (.inr h)),all,cover,(of _ nd all fun k o h => cover k o (.inl h)).unique a,
     (of _ nd all fun k o h => cover k o (.inr h)).unique b⟩
 
 /-- Both sums over one list of objects, those of `xs` apart from the others. -/
-theorem split (a : Adds tys f n) (b : Adds tys g m) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, Object tys k) :
-    ∃ ks : List (List Nat), (∀ k ∈ ks, Object tys k ∧ k ∉ xs) ∧ n = (xs.map f).sum + (ks.map f).sum ∧
+theorem split (a : Adds tys f n) (b : Adds tys g m) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k) :
+    ∃ ks : List (List Nat), (∀ k ∈ ks, keysFit tys k ∧ k ∉ xs) ∧ n = (xs.map f).sum + (ks.map f).sum ∧
       m = (xs.map g).sum + (ks.map g).sum := by
   obtain ⟨ks,nk,sub,all,_,rfl,rfl⟩ := a.common b xs real
   exact ⟨ks.filter (· ∉ xs),fun k h => ⟨all k (List.mem_filter.mp h).1,by simpa using (List.mem_filter.mp h).2⟩,
     sum_split _ xs ks nd sub nk,sum_split _ xs ks nd sub nk⟩
 
-theorem le (h : Adds tys f n) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, Object tys k) : (xs.map f).sum ≤ n := by
+theorem le (h : Adds tys f n) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k) : (xs.map f).sum ≤ n := by
   obtain ⟨ks,_,rfl,_⟩ := h.split h xs nd real
   exact Nat.le_add_right _ _
 
 /-- Two sums differ by the places where the functions differ. -/
-theorem diff (a : Adds tys f n) (b : Adds tys g m) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, Object tys k)
+theorem diff (a : Adds tys f n) (b : Adds tys g m) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
     (same : ∀ k, k ∉ xs → g k = f k) : n + (xs.map g).sum = m + (xs.map f).sum := by
   obtain ⟨ks,others,rfl,rfl⟩ := a.split b xs nd real
   rw [List.map_congr_left fun k m => same k (others k m).2]
   omega
 
 /-- The new sum, given the change at the touched places. -/
-theorem move (a : Adds tys f n) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, Object tys k)
+theorem move (a : Adds tys f n) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
     (same : ∀ k, k ∉ xs → g k = f k) (eq : n + (xs.map g).sum = m + (xs.map f).sum) : Adds tys g m := by
   obtain ⟨ks,nk,sub,all,cover,e,_⟩ := a.common a xs real
   have b : Adds tys g (ks.map g).sum := .of ks nk all fun k o nz => by
@@ -187,18 +181,18 @@ theorem times' (c : Nat) (a : Adds tys f n) : Adds tys (fun k => f k * c) (n*c) 
 
 /-- If each value of the first is at most that of the second, the same holds for what lies outside of the places `xs`. -/
 theorem pair (a : Adds tys f n) (b : Adds tys g m) (each : ∀ ks, keysFit tys ks → f ks ≤ g ks) (xs : List (List Nat))
-    (nd : xs.Nodup) (real : ∀ k ∈ xs, Object tys k) : n + (xs.map g).sum ≤ m + (xs.map f).sum := by
+    (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k) : n + (xs.map g).sum ≤ m + (xs.map f).sum := by
   obtain ⟨ks,others,rfl,rfl⟩ := a.split b xs nd real
-  have := sum_le_each f g ks fun k h => each k (keysFit_key (others k h).1)
+  have := sum_le_each f g ks fun k h => each k (others k h).1
   omega
 
 /-- If the first has values only where the second has some, nothing of it lies outside of the places `xs` unless there is
 something of the second. -/
 theorem none (a : Adds tys f n) (b : Adds tys g m) (each : ∀ ks, keysFit tys ks → g ks = 0 → f ks = 0) (xs : List (List Nat))
-    (nd : xs.Nodup) (real : ∀ k ∈ xs, Object tys k) : n = (xs.map f).sum ∨ (xs.map g).sum < m := by
+    (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k) : n = (xs.map f).sum ∨ (xs.map g).sum < m := by
   obtain ⟨ks,others,rfl,rfl⟩ := a.split b xs nd real
   by_cases z : (ks.map g).sum = 0
-  · exact .inl (by rw [sum_none_each f g ks (fun k h => each k (keysFit_key (others k h).1)) z,Nat.add_zero])
+  · exact .inl (by rw [sum_none_each f g ks (fun k h => each k (others k h).1) z,Nat.add_zero])
   · exact .inr (by omega)
 
 end Adds
@@ -208,13 +202,13 @@ variable {s t : State} {T : String} {tys : List Ty} {n m : Nat}
 
 theorem adds (h : Total s T tys n) : Adds tys (s T) n := h
 
-theorem le (h : Total s T tys n) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, Object tys k) : (xs.map (s T)).sum ≤ n :=
+theorem le (h : Total s T tys n) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k) : (xs.map (s T)).sum ≤ n :=
   h.adds.le xs nd real
 
-theorem diff (a : Total s T tys n) (b : Total t T tys m) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, Object tys k)
+theorem diff (a : Total s T tys n) (b : Total t T tys m) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
     (same : ∀ k, k ∉ xs → t T k = s T k) : n + (xs.map (t T)).sum = m + (xs.map (s T)).sum := a.adds.diff b.adds xs nd real same
 
-theorem move (a : Total s T tys n) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, Object tys k)
+theorem move (a : Total s T tys n) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
     (same : ∀ k, k ∉ xs → t T k = s T k) (eq : n + (xs.map (t T)).sum = m + (xs.map (s T)).sum) : Total t T tys m :=
   a.adds.move xs nd real same eq
 

@@ -1856,7 +1856,6 @@ private def objects (g : MVarId) (types : Expr) (places : List (List Expr)) : Ta
   let some (_,tys) := types.listLit? | throwError "the types of the keys are not known"
   let tys ← tys.mapM fun t => return (t,← typeOf t)
   let below (ty : Spec.Ty) (key : Expr) : TacticM Expr := do
-    let ty := ty.key
     let some b := ty.bound | throwError "a key without a bound"
     let lt ← mkLt key (mkNatLit b)
     let lt ← match facts.find? (·.2 == lt) with
@@ -1869,9 +1868,9 @@ private def objects (g : MVarId) (types : Expr) (places : List (List Expr)) : Ta
     mkAppOptM ``Spec.has_below #[toExpr ty,mkNatLit b,key,← mkEqRefl (toExpr ty.bound),lt]
   let object (ks : List Expr) : TacticM Expr := do
     unless ks.length == tys.length do throwError "a wrong number of keys"
-    let (_,_,proof) ← (tys.zip ks).foldrM (init := ([],[],mkConst ``Spec.object_nil)) fun ((t,ty),key) (ts,ks,rest) => do
+    let (_,_,proof) ← (tys.zip ks).foldrM (init := ([],[],mkConst ``Spec.keysFit_nil)) fun ((t,ty),key) (ts,ks,rest) => do
       let more ← mkListLit (.const ``Spec.Ty []) ts
-      return (t :: ts,key :: ks,mkAppN (.const ``Spec.object_cons []) #[t,more,key,← natList ks,← below ty key,rest])
+      return (t :: ts,key :: ks,mkAppN (.const ``Spec.keysFit_cons []) #[t,more,key,← natList ks,← below ty key,rest])
     return proof
   let (_,proof) ← places.foldrM (init := ([],mkApp (.const ``Spec.objects_nil []) types)) fun ks (done,rest) => do
     let list ← natList ks

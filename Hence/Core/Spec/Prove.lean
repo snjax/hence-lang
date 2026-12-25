@@ -62,7 +62,7 @@ private def put (g : MVarId) (proof : Expr) (name : Name := `raw) : MetaM MVarId
 
 private def more : List Name := lists ++ [``Tally.named,``Frame.eval,``Frame.evalAll,``Change.eval,``Slot.accepts,
   ``Wire.carries,``Rule.Holds,``State.empty,``lawful,``Trust.Obeyed,``Slotted,``Suits,``Choice.Picks,
-  ``Object,``Ty.key,``List.map,``keysFit,``yes_some,``yes_none,``yes_ite,``off_one,``on_one,``and_assoc,``exists_and_left]
+  ``keysFit,``yes_some,``yes_none,``yes_ite,``off_one,``on_one,``and_assoc,``exists_and_left]
 
 /-- Decided equations between keys. They compute which updates meet. -/
 private def keyFacts (g : MVarId) : MetaM (Array Expr) := g.withContext do
@@ -267,6 +267,8 @@ private def places (g : MVarId) (s : Expr) (us : List Expr) : MetaM (Array Place
     let u ← whnf u
     let (.lit (.strVal table),keys) := (← whnf (u.getArg! 0),← listOf (u.getArg! 1)) | continue
     hits.modify fun xs => let x := ⟨s,table,keys⟩; if xs.contains x then xs else xs.push x
+    -- A sum counts the entry only if a field that is its key has a value of the right type.
+    keys.forM visit
   hits.get
 
 /-- Two keys whose equality decides whether two places are one. -/
@@ -500,9 +502,9 @@ private def close (x : Commit) (g : MVarId) : M Unit := do
     | none => modify fun f => {f with later := f.later.push (x,g)}
 
 /-- That these keys belong to objects of the types. -/
-private def ofObjects (xs : Expr) (tys : List Ty) (fit := ``Object) : MetaM Expr :=
+private def ofObjects (xs : Expr) (tys : List Ty) : MetaM Expr :=
   withLocalDeclD `k nats fun k => do
-    mkForallFVars #[k] (← mkArrow (← mkAppM ``Membership.mem #[xs,k]) (← mkAppM fit #[toExpr tys,k]))
+    mkForallFVars #[k] (← mkArrow (← mkAppM ``Membership.mem #[xs,k]) (← mkAppM ``keysFit #[toExpr tys,k]))
 
 /-- Proves a condition that was set aside. -/
 private def settled (x : Commit) (g : MVarId) : M Unit := do
@@ -563,7 +565,7 @@ private partial def moved (x : Commit) (y : Tally) (done : Array Place) (rounds 
     let xs ← keyLists ks.eraseDups
     let some nd ← sure (← mkAppM ``List.Nodup #[xs]) | throwError "equal keys"
     let some cover ← sure (← covers (← mkListLit (.const ``Update []) us) (toExpr y.table) xs) | throwError "an entry is missing"
-    let typed ← ofObjects xs y.keys ``keysFit
+    let typed ← ofObjects xs y.keys
     let some typed ← sure typed | throwError "a key without its type"
     let goal := (← instantiateMVars (← g.getType)).headBeta
     let part ← mkAppOptM ``Tally.Moves.of #[x.s,x.t,goal.appArg!,toExpr y.counter,toExpr y.table,toExpr y.fields,toExpr y.keys,
@@ -625,6 +627,9 @@ private partial def gather (x : Commit) (done : Array Place) (rounds : Nat) (g :
         g ← put g (← g.withContext do mkAppM ``every_at #[proof,← mkListLit nat ks,fit])
   -- sums over tables
   if done.isEmpty then
+    let some g' ← learn g | return
+    g := g'
+    let (change,us) ← updates g
     let olds ← x.rules g x.s
     for (r,new) in ← x.rules g x.t do
       let .sum T tys _ := r | continue

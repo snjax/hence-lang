@@ -91,14 +91,18 @@ def Method.formed (p : Spec) (m : Method) : Bool :=
 
 end Spec
 
-/-- A sum is over the objects of its table. -/
-def Spec.sums (p : Spec) (i : Spec.Invariant) : Bool := match i.rule with
-  | .sum t keys _ => p.tables.any fun r => r.name == t && r.keys == keys
-  | _ => true
+/-- Every key is one word, as in a storage. So the storage can hold an entry of each object, and rules speak about no
+others. A sum is over the objects of its table. -/
+def Spec.objects (p : Spec) : Bool :=
+  let words := fun (keys : List Spec.Ty) => keys.all (·.under (2^256))
+  p.tables.all (words ·.keys) && p.invariants.all fun i => match i.rule with
+    | .sum t keys _ => p.tables.any fun r => r.name == t && r.keys == keys
+    | .every keys _ => words keys
+    | _ => true
 
 /-- Zero is a value of every table, because every table starts with zeros. -/
 def Spec.formed (p : Spec) : Bool :=
-  p.tables.all (·.value.has 0) && p.invariants.all p.sums && p.creation.formed p && p.methods.all (·.formed p) &&
+  p.tables.all (·.value.has 0) && p.objects && p.creation.formed p && p.methods.all (·.formed p) &&
     p.receive.toList.all fun m => m.formed p && m.inputs.isEmpty
 
 end Hence.Core

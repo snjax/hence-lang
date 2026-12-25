@@ -40,6 +40,9 @@ def Ty.bound : Ty → Option Nat
 
 def Ty.has (t : Ty) (n : Nat) : Bool := t.bound.all (n < ·)
 
+/-- Every value of this type is below `n`. -/
+def Ty.under (t : Ty) (n : Nat) : Bool := t.bound.any (· ≤ n)
+
 /-- How one value travels in calldata, return data, logs and errors. -/
 inductive Wire where
   | uint (bits : Nat)

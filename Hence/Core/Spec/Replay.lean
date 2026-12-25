@@ -397,7 +397,7 @@ theorem mem_keys {l : Store} {t : String} {ks : List Nat} (h : l.state t ks ≠ 
   rw [keys,mem_distinct,List.mem_map]
   exact ⟨_,List.mem_filter.mpr ⟨entry h,by simp⟩,rfl⟩
 
-def objects (l : Store) (t : String) (tys : List Ty) : List (List Nat) := (l.keys t).filter (Object tys)
+def objects (l : Store) (t : String) (tys : List Ty) : List (List Nat) := (l.keys t).filter (keysFit tys)
 
 def total (l : Store) (t : String) (tys : List Ty) : Nat := ((l.objects t tys).map (l.state t)).sum
 
@@ -642,7 +642,7 @@ def Store.forced (p : Spec) (base : Store) (t : String) (ks : List Nat) : Option
   p.invariants.findSome? fun i => match i.rule with
     | .sum table tys total =>
       if table = t then
-        if total.avoids t ∧ Object tys ks then (total.eval base.state nobody []).map fun n =>
+        if total.avoids t ∧ keysFit tys ks then (total.eval base.state nobody []).map fun n =>
           if n < base.total t tys then none else some (n - base.total t tys)
         else none
       else if ks = [] ∧ total = .read t [] then some (some (base.total table tys))
