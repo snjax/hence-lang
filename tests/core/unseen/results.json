@@ -96,10 +96,7 @@
   "result": "open"
  },
  "causes/FeeThenChoice.hence": {
-  "result": "open",
-  "methods": [
-   "join(uint256)"
-  ]
+  "result": "verified"
  },
  "causes/FixedPoint.hence": {
   "result": "verified"

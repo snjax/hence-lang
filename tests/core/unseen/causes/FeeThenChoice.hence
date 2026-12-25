@@ -1,4 +1,4 @@
-// A fee in front of a choice inside of `max ?`, both in one method. Without the fee it verifies, see ChoiceInUnknown.
+// A fee in front of a choice inside of `max ?`, both in one method. ChoiceInUnknown is the same without the fee.
 contract FeeThenChoice {
   state assets, supply: uint256
   external join(amount: UInt) {
