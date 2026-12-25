@@ -1,4 +1,6 @@
 import Hence.Core.Sound.Calls
+import Hence.Core.Exec.Placed
+import Hence.Core.Exec.Text
 
 /-! The storage changes only where the specification changes its state.
 
@@ -9,23 +11,24 @@ namespace Hence.Core
 open EVM (Bytes Hash)
 open World.Calls Storage
 
-/-- The state that others can see in this phase. There is none while a call leaves no method open. -/
-def Phase.state? : Phase → Option Spec.State
-  | .idle s => some s
-  | .busy w => w.map (·.state)
-
-/-- The entry `T[ks]`, or a part of it, lies in the slot `x`. -/
+/-- The entry `T[ks]`, or a part of it, lies in the slot `x`. It is a table of the specification, and the keys have its types. -/
 def Package.Lies (P : Package) [Hash] (asked : List Bytes) (T : String) (ks : List Nat) (x : Nat) : Prop :=
-  ∃ p, (T,p) ∈ P.places ∧ P.layout.Valid ⟨p.entry,ks,p.field⟩ ∧ P.layout.Asked asked ⟨p.entry,ks,p.field⟩ ∧
+  (∃ t ∈ P.spec.tables, t.name = T ∧ Spec.Object t.keys ks) ∧ ∃ p, (T,p) ∈ P.places ∧ P.layout.Valid ⟨p.entry,ks,p.field⟩ ∧ P.layout.Asked asked ⟨p.entry,ks,p.field⟩ ∧
     P.layout.slot ⟨p.entry,ks,p.field⟩ = x
 
-/-- The storage changes only where the specification changes its state. Between two moments of a history, let the state
-    be `s` at the first one and `t` at the second one. If a slot has another value now, an entry lies there that is
-    different in `s` and `t`. -/
-def Package.Confined (P : Package) : Prop :=
-  ∀ [Hash] {asked : List Bytes} {left : Nat → Nat} {x y : Sound.Account} {φ ψ : Phase} {s t : Spec.State},
+/-- Nothing is in the storage but the state of the specification. -/
+structure Package.Confined (P : Package) : Prop where
+  /-- The storage changes only where the specification changes its state. Between two moments of a history, let the state
+      be `s` at the first one and `t` at the second one. If a slot has another value now, an entry lies there that is
+      different in `s` and `t`. -/
+  changes : ∀ [Hash] {asked : List Bytes} {left : Nat → Nat} {x y : Sound.Account} {φ ψ : Phase} {s t : Spec.State},
     P.At asked x φ left → P.At asked y ψ left → φ.state? = some s → ψ.state? = some t →
     ∀ k, y.storage k ≠ x.storage k → ∃ T ks, P.Lies asked T ks k ∧ s T ks ≠ t T ks
+  /-- A slot has another value than before the contract only where an entry with a value lies, or it is zero now. In a new
+      account it was zero before, and after an upgrade it was what the first version left there. -/
+  values : ∀ [Hash] {asked : List Bytes} {left : Nat → Nat} {x : Sound.Account} {φ : Phase} {s : Spec.State},
+    P.At asked x φ left → φ.state? = some s →
+    ∀ k, x.storage k ≠ left k → (∃ T ks, P.Lies asked T ks k ∧ s T ks ≠ 0) ∨ x.storage k = 0
 
 variable {P : Package} [H : Hash] {asked : List Bytes} {left : Nat → Nat} {x : Sound.Account} {φ : Phase} {s : Spec.State}
 
@@ -37,27 +40,93 @@ theorem Package.At.exact (h : P.At asked x φ left) (is : φ.state? = some s) :
   | .busy none, _ => cases is
   | .busy (some _), h => cases is; exact h.2.2.1
 
+private theorem fits_words : ∀ {ks ws : List Nat}, (∀ w ∈ ws, w ≤ 32) → Fits ks ws → ∀ k ∈ ks, k < 2^256
+  | [], _, _, _, _, m => absurd m List.not_mem_nil
+  | _ :: _, [], _, h, _, _ => h.elim
+  | k :: ks, w :: ws, small, h, x, m => by
+    rcases List.mem_cons.mp m with rfl | m
+    · refine Nat.lt_of_lt_of_le h.1 (Nat.le_trans (Nat.pow_le_pow_right (by decide) (small w List.mem_cons_self)) ?_)
+      decide
+    · exact fits_words (fun w m => small w (List.mem_cons_of_mem _ m)) h.2 x m
+
 omit H in
-theorem Package.confined (P : Package) : P.Confined := by
-  intro H asked left x y φ ψ s t a b hs ht k moved
-  have ra := a.exact hs
-  have rb := b.exact ht
+/-- The keys of an entry that has a slot are words. -/
+theorem Package.owns_words {T : String} {p : Place} {ks : List Nat} (owns : P.owns T p = true)
+    (valid : P.layout.Valid ⟨p.entry,ks,p.field⟩) : ∀ k ∈ ks, k < 2^256 := by
+  obtain ⟨t,_,one⟩ := List.any_eq_true.mp owns
+  simp only [Bool.and_eq_true] at one
+  obtain ⟨e,at_,admits⟩ := valid
+  rw [show P.layout.entries[p.entry]? = some e from at_,Option.any_some] at one
+  have one := one.2
+  intro k mem
+  cases e with
+  | scalar slots =>
+    obtain ⟨rfl,_⟩ := admits
+    exact absurd mem List.not_mem_nil
+  | direct banks bits =>
+    obtain ⟨⟨x,rfl,lt⟩,_⟩ := admits
+    simp only [Entry.takes,Bool.and_eq_true,decide_eq_true_eq] at one
+    rw [List.mem_singleton.mp mem]
+    exact Nat.lt_of_lt_of_le lt (Nat.pow_le_pow_right (by decide) one.2)
+  | hashed tag widths fields =>
+    simp only [Entry.takes,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at one
+    exact fits_words one.2 admits.1 k mem
+
+/-- Which entry a cell is part of, if some state has a value there. -/
+private theorem lies (ok : P.housed = true) (h : P.At asked x φ left) (is : φ.state? = some s) {c : Cell}
+    (valid : P.layout.Valid c) (known : P.layout.Asked asked c) {T : String} {p : Place}
+    (found : P.places.find? (fun q => q.2.entry = c.entry ∧ q.2.field = c.field) = some (T,p)) (some_ : s T c.keys ≠ 0) :
+    P.Lies asked T c.keys (P.layout.slot c) := by
+  have here := List.find?_some found
+  simp only [decide_eq_true_eq] at here
+  have mem := List.mem_of_find?_eq_some found
+  obtain ⟨entry,keys,field⟩ := c
+  obtain ⟨rfl,rfl⟩ := here
+  obtain ⟨u,there,name,suits⟩ := h.keyed s is T keys some_
+  exact ⟨⟨u,there,name,suits.object (P.owns_words (P.housed_owns ok mem) valid)⟩,p,mem,valid,known,rfl⟩
+
+omit H in
+/-- A slot that is not a cell of the storage, or the cell that it is. -/
+private theorem cell_of [Hash] (P : Package) (asked : List Bytes) (k : Nat) :
+    P.layout.Outside asked k ∨ ∃ c, P.layout.Valid c ∧ P.layout.Asked asked c ∧ P.layout.slot c = k := by
   by_cases out : P.layout.Outside asked k
-  · exact absurd ((rb.rest k out).trans (ra.rest k out).symm) moved
+  · exact .inl out
   obtain ⟨c,h⟩ := Classical.not_forall.mp out
   obtain ⟨valid,h⟩ := Classical.not_imp.mp h
   obtain ⟨known,h⟩ := Classical.not_imp.mp h
-  obtain rfl := Classical.not_not.mp h
-  rw [ra.read valid known,rb.read valid known] at moved
-  unfold Package.cells at moved
-  split at moved
-  · next T p found =>
-    have here := List.find?_some found
-    simp only [decide_eq_true_eq] at here
-    refine ⟨T,c.keys,⟨p,List.mem_of_find?_eq_some found,?_⟩,fun same => moved (by rw [same])⟩
-    obtain ⟨entry,keys,field⟩ := c
-    obtain ⟨rfl,rfl⟩ := here
-    exact ⟨valid,known,rfl⟩
-  · exact absurd rfl moved
+  exact .inr ⟨c,valid,known,Classical.not_not.mp h⟩
+
+omit H in
+theorem Package.confined (ok : P.housed = true) : P.Confined where
+  changes := by
+    intro H asked left x y φ ψ s t a b hs ht k moved
+    have ra := a.exact hs
+    have rb := b.exact ht
+    rcases cell_of P asked k with out | ⟨c,valid,known,rfl⟩
+    · exact absurd ((rb.rest k out).trans (ra.rest k out).symm) moved
+    rw [ra.read valid known,rb.read valid known] at moved
+    unfold Package.cells at moved
+    split at moved
+    · next T p found =>
+      have changed : s T c.keys ≠ t T c.keys := fun same => moved (by rw [same])
+      refine ⟨T,c.keys,?_,changed⟩
+      -- a value that differs is not zero on one side
+      by_cases zero : s T c.keys = 0
+      · exact lies ok b ht valid known found fun e => changed (zero.trans e.symm)
+      · exact lies ok a hs valid known found zero
+    · exact absurd rfl moved
+  values := by
+    intro H asked left x φ s a hs k new
+    have rep := a.exact hs
+    rcases cell_of P asked k with out | ⟨c,valid,known,rfl⟩
+    · exact absurd (rep.rest k out) new
+    rw [rep.read valid known]
+    unfold Package.cells
+    split
+    · next T p found =>
+      by_cases zero : s T c.keys = 0
+      · exact .inr (by rw [zero]; exact Piece.of_zero _)
+      · exact .inl ⟨T,c.keys,lies ok a hs valid known found zero,zero⟩
+    · exact .inr rfl
 
 end Hence.Core

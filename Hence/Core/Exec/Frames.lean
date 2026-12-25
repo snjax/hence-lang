@@ -391,6 +391,27 @@ theorem entry_doors (cert : P.CheckedFor N helps) {w : Way} (e : Open.Entry P as
       · exact .inl ⟨nofun,W.state,⟨o,fun rests => absurd (rests g guard) here.1,tick⟩,h,here.2.2⟩
       · exact .inr ⟨o,h⟩
 
+/-- Every state that this entry commits makes sense. -/
+theorem kept_flow (ok : P.housed = true) (e : Open.Entry P asked me j f φ) :
+    (P.flow (ctx j f) (Abi.input P.spec f.data) φ).Holds (Spec.Proper P.spec) := by
+  have real : (ctx j f).Real := ⟨f.sender.isLt,f.owner.isLt,e.sane.value,
+    Nat.lt_of_le_of_lt (Sound.le_supply _ _) e.sane.ether,j.ledger.state.timestamp.isLt,by
+      change _ ≤ j.ledger.balance f.owner; rw [e.own.1]; exact e.funds⟩
+  have typed := Package.housed_keyed ok
+  have here := e.at_.phase
+  match φ with
+  | .idle s => exact Spec.enter_holds typed real ⟨here.2.2,e.at_.keyed _ rfl⟩ _
+  | .busy none => trivial
+  | .busy (some W) =>
+    have good : Spec.Proper P.spec W.state := ⟨here.2.2.2,e.at_.keyed _ rfl⟩
+    unfold Package.flow Package.turn Spec.reenter
+    dsimp only
+    split
+    · split
+      · exact Spec.enter_holds typed real good _
+      · trivial
+    · trivial
+
 /-- What a leaf needs to know when its way is open. -/
 theorem assumes (e : Open.Entry P asked me j f φ) {σ : Val} {l : Leaf} {s : Spec.State} (frame : σ.frame = f)
     (base : σ.base = j) (same : σ.asked = asked) (wf : σ.WF) (holds : l.state.holds σ)
@@ -417,7 +438,7 @@ theorem owes (cert : P.CheckedFor N helps) {w : Way} (e : Open.Entry P asked me 
     rcases entry_doors cert e ag.frame ag.base target with ⟨_,s,free,flow,stands,valid⟩ | ⟨no,_⟩
     · exact ⟨s,flow,assumes e ag.frame ag.base ag.asked wf holds asks ag.left stands valid,free,owes⟩
     · exact absurd opens no
-  constructor
+  refine ⟨?_,kept_flow cert.complete e,?_⟩
   · intro l mem g owed σ ag wf holds asks
     obtain ⟨s,_,known,opens,owes⟩ := both mem owed ag wf holds asks
     cases g with
@@ -627,14 +648,16 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
       have stands : Storage.Represents P.layout asked (account me p.journal).storage (P.cells r.state) := by
         change Storage.Represents _ _ (p.journal.ledger.state.current me) _ _
         rw [stored,← asks,← bare]; exact store
-      have valid : Spec.Valid P.spec r.state := follows.ends (Spec.enter_ends valid) fun x m some_ => by
+      have keeps := kept_flow cert.complete e
+      rw [flow] at keeps past
+      have good : Spec.Proper P.spec r.state := follows.holds keeps fun x m some_ => by
         obtain ⟨y,mem,rfl⟩ := List.mem_map.mp m
-        exact (past.known y (List.mem_reverse.mp mem) some_).2
+        exact past.good y (List.mem_reverse.mp mem) some_
       have here := e.at_.phase
       match φ with
-      | .idle _ => exact ⟨code,words,small,quiet,by rw [lock]; exact here.1,stands,valid⟩
+      | .idle _ => exact ⟨code,words,small,quiet,fun _ e => by cases e; exact good.2,by rw [lock]; exact here.1,stands,good.1⟩
       | .busy none => exact absurd rfl phase
-      | .busy (some _) => exact ⟨code,words,small,quiet,by rw [lock]; exact here.1,by rw [lock]; exact here.2.1,stands,valid⟩
+      | .busy (some _) => exact ⟨code,words,small,quiet,fun _ e => by cases e; exact good.2,by rw [lock]; exact here.1,by rw [lock]; exact here.2.1,stands,good.1⟩
 
 omit H in
 /-- The certificate of a contract, with all its calls. -/

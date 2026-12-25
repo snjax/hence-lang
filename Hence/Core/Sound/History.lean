@@ -28,7 +28,7 @@ theorem Package.At.like {x y : Account} {φ : Phase} (h : P.At asked x φ) (code
   cases code
   cases storage
   cases transient
-  exact ⟨h.code,h.words,h.brief,h.quiet,h.phase⟩
+  exact ⟨h.code,h.words,h.brief,h.quiet,h.keyed,h.phase⟩
 
 theorem Package.like_rel {x y : Account} (code : y.code = x.code) (storage : y.storage = x.storage)
     (transient : y.transient = x.transient) (time : y.time = x.time) : (P.rules asked me).Rel x y :=

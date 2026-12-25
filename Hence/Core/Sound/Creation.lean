@@ -15,6 +15,23 @@ theorem Order.entry_state (o : Order) (c : Bytes) :
   unfold World.Calls.Ledger.transfer
   split <;> rfl
 
+theorem Abi.create_holds {p : Core.Spec} {c : Spec.Ctx} (ok : p.keyed = true) (real : c.Real) (data : Bytes) :
+    (Abi.create p c data).Holds (Spec.Proper p) := by
+  unfold Abi.create
+  dsimp only
+  split
+  · trivial
+  · exact Spec.create_holds ok real _
+
+/-- What a constructor can rely on. -/
+theorem Order.Lawful.real {o : Order} {c : Bytes} (ok : o.Lawful) : (ctx (o.entry c) (o.frame c)).Real where
+  sender := o.sender.isLt
+  self := o.me.isLt
+  value := Nat.lt_of_le_of_lt (Nat.le_trans ok.funds (le_supply _ _)) ok.ether
+  balance := Nat.lt_of_le_of_lt (le_supply _ _) (supply_transfer _ ok.funds ▸ ok.ether)
+  time := (o.entry c).ledger.state.timestamp.isLt
+  funds := transfer_held _ ok.funds
+
 theorem Order.Lawful.wf [Hash] {o : Order} {c : Bytes} {asked : List Bytes} (ok : o.Lawful)
     (small : c.length < modulus) : (Exec.entryVal asked (o.entry c) (o.frame c)).WF := by
   refine ⟨Nat.lt_of_le_of_lt (Nat.sub_le ..) ok.gas,
@@ -66,6 +83,8 @@ end Exec
 /-- The computed part of a creation certificate and its proof obligations.
     `need` covers every path and the deposit of the code. -/
 structure Package.Built (P : Package) (init : Bytes) (need : Nat) : Prop where
+  /-- Every table has a place in the storage, or an invariant determines it. -/
+  complete : P.housed = true
   /-- A longer initcode is never valid. The arguments count as well. -/
   size : init.length + Abi.size P.spec.creation.inputs ≤ 49152
   deposit : EVM.Deployment.validCode P.runtime = true
@@ -159,7 +178,7 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
             change (σ.world 0).ledger.state.transient σ.frame.owner = _
             rw [show σ.world 0 = j from base,frame]
             exact clear
-          refine ⟨_,rfl,.done _ r ⟨_,Exec.after_nil _,flow⟩ ?_ ⟨ite_eq_left rfl,?_,?_,fun x _ => congrFun tran x,?_,?_,valid⟩ fun a other => ?_⟩
+          refine ⟨_,rfl,.done _ r ⟨_,Exec.after_nil _,flow⟩ ?_ ⟨ite_eq_left rfl,?_,?_,fun x _ => congrFun tran x,fun _ e => ?_,?_,?_,valid⟩ fun a other => ?_⟩
           · refine links.logs.trans ?_
             rw [out,show σ.world 0 = j from base,accounts,logs]
             rfl
@@ -179,6 +198,10 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
           · intro x _
             change q.journal.ledger.state.transient o.me x < _
             rw [tran]; exact Nat.two_pow_pos 256
+          · cases e
+            have := Abi.create_holds (Package.housed_keyed built.complete) ok.real o.data (c := ctx j f)
+            rw [flow] at this
+            exact this.2
           · unfold Package.lock
             split
             · rfl

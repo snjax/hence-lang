@@ -551,6 +551,7 @@ structure Certificate (cs : List Child) : Prop where
       instructions. -/
   contained : ∀ C ∈ cs, C.package.Unaided ∨ C.package.contained = true
   determined : ∀ C ∈ cs, C.package.Determined
+  confined : ∀ C ∈ cs, C.package.Confined
 
 /-- The widest storage record of the family. -/
 def width (cs : List Child) : Nat := cs.foldr (fun C n => max C.package.layout.fieldBits n) 0

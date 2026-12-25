@@ -34,7 +34,7 @@ private theorem walk_fails {P : Package} {me : World.Address} {now : Nat} {φ : 
   | skip _ _ ih => exact ih fails
   | shut | window => cases fails
 
-theorem Visit.Meets.spares (h : v.Meets asked) : v.Spares asked := by
+theorem Visit.Meets.spares (h : v.Meets asked) (confined : v.contract.package.Confined) : v.Spares asked := by
   obtain ⟨φ,at_,_⟩ := h.phase
   obtain ⟨ψ,acts,_⟩ := h.acts φ at_
   refine ⟨fun fail => ?_,fun at_ => ?_,?_,fun φ s at_ is => ?_⟩
@@ -57,6 +57,6 @@ theorem Visit.Meets.spares (h : v.Meets asked) : v.Spares asked := by
         | .idle _ => exact ⟨_,rfl⟩
         | .busy none => cases is
         | .busy (some _) => exact ⟨_,rfl⟩
-    exact ⟨ψ,t,acts,after,there,v.contract.package.confined at_ after is there⟩
+    exact ⟨ψ,t,acts,after,there,confined.changes at_ after is there⟩
 
 end Hence.Core.Open

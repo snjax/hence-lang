@@ -1,6 +1,6 @@
 import Hence.Core.Exec.Run
 import Hence.Core.Exec.Statement
-import Hence.Core.Exec.Preserve
+import Hence.Core.Spec.Keyed
 import Hence.Core.Sound.Machine
 
 /-! From verified leaves to the statement about one entry. -/
@@ -13,6 +13,7 @@ structure Package.Ready (P : Package) [Hash] (asked : List EVM.Bytes) (a : Addre
   code : j.ledger.code a = P.runtime
   stands : P.Stands asked a j s left
   valid : Spec.Valid P.spec s
+  keyed : Spec.Keyed P.spec s
   words : ∀ k, k < modulus → j.ledger.state.current a k < modulus
   brief : ∀ k, k < modulus → j.ledger.state.transient a k < modulus
   quiet : ∀ k, P.guard ≠ some k → j.ledger.state.transient a k = 0
@@ -26,6 +27,16 @@ structure Physical (a : Address) (f : World.Frame) : Prop where
   gas : f.gas < modulus
   value : f.value < modulus
   data : f.data.length < modulus
+
+/-- What every call can rely on. -/
+theorem Physical.real {a : Address} {f : World.Frame} {j : State} (phys : Physical a f) (funds : f.value ≤ j.ledger.balance a)
+    (ether : Sound.supply j.ledger.balance < modulus) : (ctx j f).Real where
+  sender := f.sender.isLt
+  self := f.owner.isLt
+  value := phys.value
+  balance := Nat.lt_of_le_of_lt (Sound.le_supply _ _) ether
+  time := j.ledger.state.timestamp.isLt
+  funds := by change _ ≤ j.ledger.balance f.owner; rw [phys.owner]; exact funds
 
 namespace Exec
 
@@ -104,7 +115,7 @@ theorem after_nil (g : Spec.Flow) : g.after [] = some g := by cases g <;> rfl
 /-- One entry through one route. -/
 theorem entry_sound (ready : P.Ready asked a j s left) (phys : Physical a f) (funds : f.value ≤ j.ledger.balance a)
     (ether : Sound.supply j.ledger.balance < modulus)
-    (size : P.runtime.length < modulus) {c : Code} (closed : c.outside = none) (uncut : c.cuts = []) (img : c.For P.runtime)
+    (size : P.runtime.length < modulus) (typed : P.spec.keyed = true) {c : Code} (closed : c.outside = none) (uncut : c.cuts = []) (img : c.For P.runtime)
     (hashes : ∀ b ∈ Storage.hashed j (start j f), b ∈ asked)
     (safe : ¬ Storage.Collides H P.layout.fieldBits asked)
     {r : Route} {n : Nat} {ls : List Leaf} (run_ : exec c n r.start = .ok ls)
@@ -176,7 +187,10 @@ theorem entry_sound (ready : P.Ready asked a j s left) (phys : Physical a f) (fu
       · intro l h
         change Storage.Represents _ _ (q.journal.ledger.state.current f.owner) _ _
         rw [cur]; exact store.trade (by have := ready.stands; rwa [← phys.owner] at this) h
-      · refine ⟨?_,?_,Spec.enter_valid ready.valid flow,?_,?_,fun x other => ?_,?_⟩
+      · have good : Spec.Proper P.spec r.state := by
+          have := Spec.enter_holds typed (phys.real funds ether) ⟨ready.valid,ready.keyed⟩ (Abi.input P.spec f.data)
+          rw [flow] at this; exact this
+        refine ⟨?_,?_,good.1,good.2,?_,?_,fun x other => ?_,?_⟩
         · change q.journal.ledger.code a = _
           rw [code]; exact ready.code
         · change Storage.Represents _ _ (q.journal.ledger.state.current a) _ _
