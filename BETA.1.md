@@ -45,7 +45,7 @@ These contracts pass together with all their faulty variants, at least 20 for ea
 
 A package also holds hints, which tell `verify` where the code has loops, joined paths and shared functions. On commit `108c356be` we attacked a small contract with 50 altered packages. In all of them such hints were false, and in 48 the code was wrong as well. `verify` refused all 50. We did not attack such hints together with external calls, libraries or upgrades, nor in large contracts.
 
-How far this carries beyond them: the engine proved the runtime code of 113 of 115 smaller [specifications](examples) without any help, Limits, Token and ShareLedger among them. Six were written [from the guide of the version before this one, without running Hence](tests/auto), and all six are proved. The [state of the beta](docs/beta.md#how-general-the-engine-is) names the other two with the reason.
+How far this carries beyond them: the engine proved the runtime code of 113 of 115 smaller [specifications](examples) without any help, Limits, Token and ShareLedger among them. The count depends on the machine: [Pool](examples/pools/Pool.hence) needs most of the 300 seconds that each one gets, and on a busy machine it runs out of them. Then it is 112. Six were written [from the guide of the version before this one, without running Hence](tests/auto), and all six are proved. The [state of the beta](docs/beta.md#how-general-the-engine-is) names the two that are left with the reason.
 
 How far this carries to a contract that nobody tried before:
 
@@ -220,7 +220,7 @@ Most rows are runs on the release commit. A row names an older commit if it is a
 | Faulty variants, all rejected: Limits 34, Token 35, ShareLedger 35, Pot 39, and Allocation 19 in the milestone `gas` | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | **Pending.** So far: 108c356be |
 | The same for PriceFeed 20, the shops 29, 31 and 32, and Savings 38 and 57 | The same command | **Pending.** So far: 108c356be |
 | The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy` as a whole, 94 together | **Pending.** So far: 108c356be |
-| 113 of 115 smaller specifications, with at most 300 s for each. The longest, Pool, took 276 s | `scripts/core_corpus.py --jobs 2 --seconds 300` | **Pending.** So far: 108c356be |
+| 113 of 115 smaller specifications, with at most 300 s for each. The longest, Pool, took 276 s. On a server with a load of about 60 it ran out of its time on 533e1899a, so that run has 112. Built alone it verified there in 268 s | `scripts/core_corpus.py --jobs 2 --seconds 300`, and `scripts/core.py build` for Pool alone | **Pending:** a second run on 533e1899a on a quieter machine. The 113 are from 108c356be |
 | All twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the unseen contracts | 500f8bdd and eb6cb421, Loan without an option at e76b47e2 |
 | The second set: four of eight on the first run, all eight after two repairs of the reader | The [second set](tests/core/unseen/README.md#second-set) on the same page | b1368184 and 4c671381 |
 | Four more: two of four on the first run, all four after repairs | The same page | 88ba5a00 and 5e17d070 |
