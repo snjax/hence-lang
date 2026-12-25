@@ -147,6 +147,9 @@ def alike? (t : Expr) : M (Option (Expr × Expr)) := do
     return some (v,← mkEqTrans (← r.getProof) (← mkEqTrans (← mkEqSymm (← r'.getProof)) h))
   return none
 
+theorem le_of_no_difference {x y : Nat} (h : x-y = 0) : x ≤ y := Nat.sub_eq_zero_iff_le.mp h
+theorem lt_of_difference {x y : Nat} (h : ¬x-y = 0) : y+1 ≤ x := by omega
+
 /-- Records a normalized fact. The bounds stay valid while it is taken apart: to forget them after each of its parts
 costs more than a new table of all facts. -/
 def record (p pf : Expr) : M Unit := do
@@ -178,9 +181,15 @@ def record (p pf : Expr) : M Unit := do
     | none => define a b pf
     order a b (C ``Nat.le_of_eq #[a,b,pf])
     order b a (C ``Nat.le_of_eq #[b,a,← mkEqSymm pf])
+    -- A difference that is zero is also a comparison. The fact stays an equation: as one it clears the difference out of
+    -- all products, which the comparison would not do.
+    if lit? b == some 0 then
+      if let some (x,y) := bin? a ``HSub.hSub then order x y (C ``le_of_no_difference #[x,y,pf])
   if let some q := p.not? then
     if let some (a,b) := eq? q then
-      if lit? b == some 0 then order (L 1) a (C ``ne_one #[a,pf])
+      if lit? b == some 0 then
+        order (L 1) a (C ``ne_one #[a,pf])
+        if let some (x,y) := bin? a ``HSub.hSub then order (mkNatAdd y (L 1)) x (C ``lt_of_difference #[x,y,pf])
       if lit? a == some 0 then order (L 1) b (C ``ne_one' #[b,pf])
       -- different numbers of which one is not above the other, as after a check for an underflow
       if (lit? a).isNone && (lit? b).isNone then
@@ -591,7 +600,7 @@ def absent (g : MVarId) (h : Expr) (terms : Array (Expr × Int)) (c : Int) :
     return some (← learn g (mkNatEq v (L 0)) h)
   return none
 
-/-- Reads a linear equation as the value of its newest unknown, if that unknown also occurs in
+/-- Reads a linear equation, or two opposite comparisons, as the value of its newest unknown, if that unknown also occurs in
 a product or a quotient. Linear uses need no such help. -/
 def express (g : MVarId) : M (Option MVarId) := g.withContext do
   let lctx ← getLCtx
@@ -608,10 +617,21 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
       if (← whnfR (← inferType e)).isConstOf ``Nat then products := products.push e
   let age (e : Expr) := (collectFVars {} e).fvarIds.foldl (fun m v => max m ((lctx.find? v).elim 0 (·.index+1))) 0
   let mut g := g
+  let mut equations := #[]
   for (h,p) in facts.zip props do
-    let some (a,b) := eq? p | continue
-    if (bin? a ``HAdd.hAdd).isNone && (bin? a ``HSub.hSub).isNone && (bin? b ``HAdd.hAdd).isNone &&
-      (bin? b ``HSub.hSub).isNone then continue
+    if let some (a,b) := eq? p then
+      if (bin? a ``HAdd.hAdd).isSome || (bin? a ``HSub.hSub).isSome || (bin? b ``HAdd.hAdd).isSome ||
+        (bin? b ``HSub.hSub).isSome then equations := equations.push (h,p,a,b)
+      if let some (x,y) := bin? a ``HSub.hSub then
+        if lit? b == some 0 && x != y then
+          if let some q := listed (← get).above y x then
+            equations := equations.push (mkAppN (mkConst ``Nat.le_antisymm) #[x,y,mkAppN (mkConst ``le_of_no_difference) #[x,y,h],q],mkNatEq x y,x,y)
+    -- Two opposite comparisons are an equation too.
+    if let some (a,b) := rel? p ``LE.le then
+      if (lit? a).isSome || (lit? b).isSome || a == b then continue
+      if let some q := listed (← get).above b a then
+        equations := equations.push (mkAppN (mkConst ``Nat.le_antisymm) #[a,b,h,q],mkNatEq a b,a,b)
+  for (h,p,a,b) in equations do
     let (terms,c) := combination b (-1) (combination a 1 (#[],0))
     let terms := terms.filter (·.2 != 0)
     -- An unknown that counts for more than the other side of the equation can be is zero: the high word of a
@@ -646,7 +666,8 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
     if ← g.withContext (circular v value) then continue
     let atoms := linearAtoms p
     let near := (facts.zip props).filter fun (_,q) => (linearAtoms q).any atoms.contains
-    if let some h ← g.withContext <| omega? (near.toList.map (·.1)) (mkNatEq v value) then
+    let known := near.toList.map (·.1)
+    if let some h ← g.withContext <| omega? (if known.contains h then known else h :: known) (mkNatEq v value) then
       let some g' ← learn g (mkNatEq v value) h | return none
       g := g'
   return some g

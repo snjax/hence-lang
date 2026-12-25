@@ -2689,4 +2689,25 @@ example (A S n : Nat) (_ : ¬S = 0) (_ : n ≤ S) (_ : S ≤ A) : (n*A-1)/S + 1 
 #guard_msgs (error, substring := true) in
 example (p o n : Nat) (_ : ¬o = 0) (_ : p ≤ 2*o) : p + n*p/o ≤ 2*o + n := by core_arith
 
+/-! ### A difference that is zero is a comparison -/
+
+example (n s a : Nat) (_ : n ≤ s) (_ : ¬a = 0) (_ : ¬s-n = 0) : ¬a - n*a/s = 0 := by core_arith
+example (n s a : Nat) (_ : s < modulus) (_ : n ≤ s) (_ : ¬a = 0) (_ : ¬(s+modulus-n)%modulus = 0) : n*a/s < a := by core_arith
+example (x y : Nat) (_ : x-y = 0) (_ : y-x = 0) : x = y := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n s a : Nat) (_ : n ≤ s) (_ : ¬a = 0) (_ : ¬s-n = 0) : ¬a - (n*a+s-1)/s = 0 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y : Nat) (_ : x-y = 0) : x = y := by core_arith
+
+/-! ### Two opposite comparisons are an equation -/
+
+example (n s a : Nat) (_ : ¬s = 0) (_ : n ≤ s) (_ : s ≤ n) : a ≤ n*a/s := by core_arith
+example (n s a f c : Nat) (_ : ¬s = 0) (_ : n ≤ s) (_ : s ≤ n) (_ : c ≤ n*a/s) : a+f-(n*a/s-c) ≤ f+c := by core_arith
+example (n h s a : Nat) (_ : ¬s = 0) (_ : n ≤ h) (_ : h ≤ s) (_ : s - n = 0) : a - h*a/s = 0 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n s a : Nat) (_ : ¬s = 0) (_ : n ≤ s) : a ≤ n*a/s := by core_arith
+
 end Hence.Core.Tactic.Tests
