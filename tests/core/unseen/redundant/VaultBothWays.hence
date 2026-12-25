@@ -1,0 +1,24 @@
+// Assets and shares are zero together, said in both directions, and no holder has more than all shares.
+contract VaultBothWays {
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply == 0 || assets > 0
+  invariant assets == 0 || supply > 0
+  invariant each h: Holder, h.shares <= supply
+  external join(amount: UInt) {
+    require amount > 0
+    let minted = if supply == 0 then amount else amount * supply / assets
+    require minted > 0
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+  }
+  external leave(shares: UInt) {
+    require shares > 0 && shares <= Holder(caller).shares
+    let out = max ? { out * supply <= shares * assets }
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets -= out
+  }
+}

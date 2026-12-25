@@ -1,0 +1,18 @@
+// Each part is at most its whole, so the sum of the parts is at most the sum of the wholes.
+contract PartsBelowWholes {
+  entity Plan(owner: address) { total: uint256 released: uint256 }
+  state totals, released: uint256
+  invariant sum(Plan.total) = totals
+  invariant sum(Plan.released) = released
+  invariant each p: Plan, p.released <= p.total
+  invariant released <= totals
+  external grant(n: UInt) {
+    Plan(caller).total += n
+    totals += n
+  }
+  external release(n: UInt) {
+    require Plan(caller).released + n <= Plan(caller).total
+    Plan(caller).released += n
+    released += n
+  }
+}

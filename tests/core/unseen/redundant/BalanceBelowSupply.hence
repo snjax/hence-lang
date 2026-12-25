@@ -1,0 +1,19 @@
+// Every balance is at most the supply, which follows from the sum.
+contract BalanceBelowSupply {
+  entity Holder(owner: address) { balance: uint256 }
+  state supply: uint256
+  invariant sum(Holder.balance) = supply
+  invariant each h: Holder, h.balance <= supply
+  constructor(first: address, amount: uint256) {
+    Holder(first).balance = amount
+    supply = amount
+  }
+  external transfer(to: Holder, n: UInt) {
+    Holder(caller).balance -= n
+    to.balance += n
+  }
+  external burn(n: UInt) {
+    Holder(caller).balance -= n
+    supply -= n
+  }
+}

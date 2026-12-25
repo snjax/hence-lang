@@ -1,0 +1,20 @@
+// PartsBelowWholes with the rest in the table. Then the sums are linear.
+contract PartsWithRest {
+  entity Plan(owner: address) { left: uint256 released: uint256 }
+  state left, released, totals: uint256
+  invariant sum(Plan.left) = left
+  invariant sum(Plan.released) = released
+  invariant left + released == totals
+  invariant released <= totals
+  external grant(n: UInt) {
+    Plan(caller).left += n
+    left += n
+    totals += n
+  }
+  external release(n: UInt) {
+    Plan(caller).left -= n
+    left -= n
+    Plan(caller).released += n
+    released += n
+  }
+}

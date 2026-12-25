@@ -1,0 +1,17 @@
+// The share of one holder is worth at most all assets.
+contract VaultWorth {
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant each h: Holder, h.shares * assets <= supply * assets
+  external join(amount: UInt) {
+    require supply == 0 || assets > 0
+    let minted = if supply == 0 then amount else amount * supply / assets
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+  }
+  external gain(amount: UInt) {
+    assets += amount
+  }
+}

@@ -1350,6 +1350,121 @@
   "11 proved",
   "12 proved"
  ],
+ "tests/core/unseen/redundant/BalanceBelowSupply.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/redundant/CountedMembers.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/redundant/EntryBelowSum.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/redundant/EntryOrEmpty.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/redundant/EntryTimesPrice.hence": [
+  "5 proved",
+  "7 proved"
+ ],
+ "tests/core/unseen/redundant/EntryWithBonus.hence": [
+  "5 proved",
+  "7 proved"
+ ],
+ "tests/core/unseen/redundant/Locked.hence": [
+  "5 proved",
+  "6 proved",
+  "7 proved",
+  "8 wrong"
+ ],
+ "tests/core/unseen/redundant/Members.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 proved",
+  "11 proved",
+  "12 wrong"
+ ],
+ "tests/core/unseen/redundant/NamedMint.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/unseen/redundant/NamedTransfer.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/unseen/redundant/NoHolderWithoutSupply.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/redundant/NoMembersNoShares.hence": [
+  "5 proved",
+  "6 proved",
+  "7 proved",
+  "8 wrong"
+ ],
+ "tests/core/unseen/redundant/PaidBelowIncome.hence": [
+  "5 proved",
+  "6 proved",
+  "7 proved",
+  "8 wrong"
+ ],
+ "tests/core/unseen/redundant/PartLeavesSome.hence": [
+  "4 proved"
+ ],
+ "tests/core/unseen/redundant/PartsBelowWholes.hence": [
+  "5 proved",
+  "6 proved",
+  "7 proved",
+  "8 wrong"
+ ],
+ "tests/core/unseen/redundant/PartsWithRest.hence": [
+  "5 proved",
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/unseen/redundant/ProperPart.hence": [
+  "4 proved"
+ ],
+ "tests/core/unseen/redundant/TwoBalances.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/unseen/redundant/TwoRulesForOne.hence": [
+  "5 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/unseen/redundant/TwoStakes.hence": [
+  "5 proved",
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/unseen/redundant/VaultBothWays.hence": [
+  "5 proved",
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/unseen/redundant/VaultWorth.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/redundant/VestingMany.hence": [
+  "5 proved",
+  "6 proved",
+  "7 proved",
+  "8 wrong"
+ ],
  "tests/core/unseen/second/BondingCurve.hence": [
   "8 proved",
   "9 proved",

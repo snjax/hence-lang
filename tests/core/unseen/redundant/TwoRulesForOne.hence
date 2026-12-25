@@ -1,0 +1,19 @@
+// EntryWithBonus, where the rule for one entry is stated too.
+contract TwoRulesForOne {
+  entity Holder(owner: address) { shares: uint256 }
+  state supply: uint256
+  invariant sum(Holder.shares) = supply
+  state bonus: uint256
+  invariant each h: Holder, h.shares <= supply
+  invariant each h: Holder, h.shares <= supply + bonus
+  external mint(n: UInt) {
+    supply += n
+    Holder(caller).shares += n
+  }
+  external put(n: UInt) {
+    bonus += n
+  }
+  external reset() {
+    bonus = 0
+  }
+}

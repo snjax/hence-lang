@@ -1,0 +1,16 @@
+// Who takes a real part of the shares leaves some of the assets.
+contract PartLeavesSome {
+  state a, s: uint256
+  invariant s == 0 || a > 0
+  external put(n: UInt) {
+    require s == 0 && n > 0
+    a += n
+    s += n
+  }
+  external leave(n: UInt) {
+    require n <= s
+    let out = n * a / s
+    s -= n
+    a -= out
+  }
+}

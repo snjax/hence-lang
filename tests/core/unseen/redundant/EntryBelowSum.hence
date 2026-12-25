@@ -1,0 +1,15 @@
+// One entry is at most the total, and a burn changes another one.
+contract EntryBelowSum {
+  entity Holder(owner: address) { shares: uint256 }
+  state supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant each h: Holder, h.shares <= supply
+  external mint(n: UInt) {
+    supply += n
+    Holder(caller).shares += n
+  }
+  external burn(n: UInt) {
+    supply -= n
+    Holder(caller).shares -= n
+  }
+}

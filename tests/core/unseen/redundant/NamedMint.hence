@@ -1,0 +1,18 @@
+// Two named entries together are at most the total. The caller can be one of them.
+contract NamedMint {
+  entity Holder(owner: address) { shares: uint256 }
+  state team, pool: address
+  state supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant team != pool
+  invariant Holder(team).shares + Holder(pool).shares <= supply
+  constructor(a: address, b: address) {
+    require a != b
+    team = a
+    pool = b
+  }
+  external mint(n: UInt) {
+    supply += n
+    Holder(caller).shares += n
+  }
+}

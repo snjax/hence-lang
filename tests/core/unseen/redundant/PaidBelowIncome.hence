@@ -1,0 +1,25 @@
+// The payments together are at most the income, since each one is at most its part.
+contract PaidBelowIncome {
+  entity Payee(owner: address) { weight: uint256 paid: uint256 }
+  state weights, income, paid: uint256
+  invariant sum(Payee.weight) = weights
+  invariant sum(Payee.paid) = paid
+  invariant each p: Payee, p.paid * weights <= income * p.weight
+  invariant paid <= income
+  constructor(a: address, b: address) {
+    require a != b
+    Payee(a).weight = 60
+    Payee(b).weight = 40
+    weights = 100
+  }
+  external receiveIncome(n: UInt) {
+    income += n
+  }
+  external claim() {
+    let me = Payee(caller)
+    let due = max ? { due * weights <= income * me.weight }
+    require due > me.paid
+    paid += due - me.paid
+    me.paid = due
+  }
+}

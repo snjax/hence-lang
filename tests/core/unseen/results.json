@@ -348,6 +348,99 @@
  "forms/ZeroPayment.hence": {
   "result": "verified"
  },
+ "redundant/BalanceBelowSupply.hence": {
+  "result": "verified"
+ },
+ "redundant/CountedMembers.hence": {
+  "result": "verified"
+ },
+ "redundant/EntryBelowSum.hence": {
+  "result": "verified"
+ },
+ "redundant/EntryOrEmpty.hence": {
+  "result": "verified"
+ },
+ "redundant/EntryTimesPrice.hence": {
+  "result": "verified"
+ },
+ "redundant/EntryWithBonus.hence": {
+  "result": "verified"
+ },
+ "redundant/Locked.hence": {
+  "result": "open",
+  "methods": [
+   "lock(uint256)"
+  ]
+ },
+ "redundant/Members.hence": {
+  "result": "open",
+  "methods": [
+   "quit()"
+  ]
+ },
+ "redundant/NamedMint.hence": {
+  "result": "verified"
+ },
+ "redundant/NamedTransfer.hence": {
+  "result": "verified"
+ },
+ "redundant/NoHolderWithoutSupply.hence": {
+  "result": "verified"
+ },
+ "redundant/NoMembersNoShares.hence": {
+  "result": "open",
+  "methods": [
+   "quit()"
+  ]
+ },
+ "redundant/PaidBelowIncome.hence": {
+  "result": "open",
+  "methods": [
+   "claim()"
+  ]
+ },
+ "redundant/PartLeavesSome.hence": {
+  "result": "open",
+  "methods": [
+   "leave(uint256)"
+  ]
+ },
+ "redundant/PartsBelowWholes.hence": {
+  "result": "open",
+  "methods": [
+   "release(uint256)"
+  ]
+ },
+ "redundant/PartsWithRest.hence": {
+  "result": "verified"
+ },
+ "redundant/ProperPart.hence": {
+  "result": "verified"
+ },
+ "redundant/TwoBalances.hence": {
+  "result": "verified"
+ },
+ "redundant/TwoRulesForOne.hence": {
+  "result": "verified"
+ },
+ "redundant/TwoStakes.hence": {
+  "result": "verified"
+ },
+ "redundant/VaultBothWays.hence": {
+  "result": "open",
+  "methods": [
+   "leave(uint256)"
+  ]
+ },
+ "redundant/VaultWorth.hence": {
+  "result": "verified"
+ },
+ "redundant/VestingMany.hence": {
+  "result": "open",
+  "methods": [
+   "release(uint256)"
+  ]
+ },
  "second/BondingCurve.hence": {
   "result": "verified"
  },

@@ -1,0 +1,29 @@
+// Members are counted by a sum of ones, so a member means that the count is not zero.
+contract Members {
+  const MOST = 20
+  entity Member(owner: address) { inside: uint256 share: uint256 }
+  state members, shares: uint256
+  invariant sum(Member.inside) = members
+  invariant sum(Member.share) = shares
+  invariant each m: Member, m.inside <= 1
+  invariant members <= MOST
+  invariant each m: Member, m.inside == 0 || members > 0
+  invariant each m: Member, m.inside == 1 || m.share == 0
+  invariant shares == 0 || members > 0
+  external enter(n: UInt) {
+    let me = Member(caller)
+    require me.inside == 0 && members < MOST
+    me.inside = 1
+    me.share += n
+    members += 1
+    shares += n
+  }
+  external quit() {
+    let me = Member(caller)
+    require me.inside == 1
+    shares -= me.share
+    members -= 1
+    me.share = 0
+    me.inside = 0
+  }
+}

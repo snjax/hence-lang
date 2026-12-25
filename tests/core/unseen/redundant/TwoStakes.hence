@@ -1,0 +1,25 @@
+// Stakes and rewards are kept in two sums, and both together are at most what is held.
+contract TwoStakes {
+  entity Staker(owner: address) { stake: uint256 reward: uint256 }
+  state staked, owed, held: uint256
+  invariant sum(Staker.stake) = staked
+  invariant sum(Staker.reward) = owed
+  invariant staked + owed <= held
+  invariant each s: Staker, s.stake + s.reward <= held
+  external stake(n: UInt) {
+    held += n
+    staked += n
+    Staker(caller).stake += n
+  }
+  external reward(who: Staker, n: UInt) {
+    held += n
+    owed += n
+    who.reward += n
+  }
+  external claim() {
+    let me = Staker(caller)
+    held -= me.reward
+    owed -= me.reward
+    me.reward = 0
+  }
+}

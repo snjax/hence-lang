@@ -1,0 +1,22 @@
+// The balances of two named accounts together are at most the supply.
+contract TwoBalances {
+  entity Holder(owner: address) { balance: uint256 }
+  state team, pool: address
+  state supply: uint256
+  invariant sum(Holder.balance) = supply
+  invariant team != pool
+  invariant Holder(team).balance + Holder(pool).balance <= supply
+  constructor(a: address, b: address) {
+    require a != b
+    team = a
+    pool = b
+  }
+  external mint(n: UInt) {
+    supply += n
+    Holder(caller).balance += n
+  }
+  external transfer(to: Holder, n: UInt) {
+    Holder(caller).balance -= n
+    to.balance += n
+  }
+}

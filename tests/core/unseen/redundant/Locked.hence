@@ -1,0 +1,25 @@
+// A part of a balance can be locked. All locked parts together are at most the supply.
+contract Locked {
+  entity Holder(owner: address) { balance: uint256 locked: uint256 }
+  state supply, locked: uint256
+  invariant sum(Holder.balance) = supply
+  invariant sum(Holder.locked) = locked
+  invariant each h: Holder, h.locked <= h.balance
+  invariant locked <= supply
+  external mint(n: UInt) {
+    supply += n
+    Holder(caller).balance += n
+  }
+  external lock(n: UInt) {
+    let me = Holder(caller)
+    require me.locked + n <= me.balance
+    me.locked += n
+    locked += n
+  }
+  external transfer(to: Holder, n: UInt) {
+    let me = Holder(caller)
+    require me.locked + n <= me.balance
+    me.balance -= n
+    to.balance += n
+  }
+}

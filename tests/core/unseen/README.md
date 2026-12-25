@@ -7,6 +7,7 @@ Specifications of common kinds of contracts. They were written on 24 December 20
 - `second/` has eight more contracts, written when the engine already proved most of the first twelve. See [below](#second-set).
 - `third/` has eight contracts of kinds that need more of the language and of the prover. See [below](#third-set).
 - `forms/` has 65 small contracts, one for each way of writing shares, fees and rounding. See [below](#small-forms).
+- `redundant/` has 23 small contracts with an invariant that follows from the others. See [below](#rules-that-follow-from-others).
 - `causes/` has a contract of a few lines for each cause of a failure. Its first line says what it shows. `StockPlusOne` and `ShareLessFee` come from the [vault of the rehearsal round](../round/Cellar/Cellar.hence). When a cause is repaired, copy the file to `tests/core/small`.
 - `earlier/` has `NextD`, an example of alpha.3 in the present notation. It divides by a value of five words, and the compiler refuses it. Four others verify by now and are in `examples/`.
 
@@ -125,3 +126,20 @@ What the runs found:
 Six sources differ from the first draft. FeeOwner has the condition named above. ExactOut and ExactOutRight got the method `gain`: without it assets and shares were always equal, so no sequence of calls could reach the state that the build shows. In Classes nobody could get junior shares, so `leaveJunior` could never succeed, and a method was added after the first run. TransferFee and LiquidationReward had a record as a field, as in `state treasury: Holder`, and `treasury.shares += fee` is refused with "only state can be assigned". They store the address now and write `Holder(treasury).shares += fee`. The first run came after that.
 
 `scripts/test_core_examples.py` plays the example calls of all of them on Anvil, and they do what the sources say.
+
+## Rules that follow from others
+
+An author may write an invariant as documentation although it follows from the rest. With `sum(Holder.shares) = supply`, for example, no holder has more than `supply`. Such a rule was refused in a contract that is right, so 26 contracts with such rules were written on 25 December 2026: tokens, vaults, fees, staking, vesting and members. The author had worked on the engine. Random calls from the constructor on broke no rule in any of them.
+
+| Engine | Verified | Refused |
+| --- | --- | --- |
+| 3a1acdc49 | 16 | 10 |
+| 54909f1d1 | 20 | 6 |
+| 2796c84cb | 21 | 5 |
+
+`redundant/` has the ten that were refused in the first run, and 13 smaller contracts that separate the causes. Each of them is right, so a refusal is a gap of the engine:
+
+- **One entry is at most the sum,** also after another entry and the sum have fallen. BalanceBelowSupply, NoHolderWithoutSupply, TwoStakes, VaultWorth, and in a few lines EntryBelowSum, EntryOrEmpty, CountedMembers, EntryWithBonus, EntryTimesPrice, TwoRulesForOne. Repaired, all of them verify on 54909f1d1.
+- **Two sums over one map.** If each part is at most its whole, so are the sums. Open: Locked, VestingMany, PaidBelowIncome, Members, and in a few lines PartsBelowWholes and NoMembersNoShares. PartsWithRest stores the difference too and verifies. `hence prove` has no proof for these six either. The numbers that the search finds there break another invariant before the call, so the command does not show them.
+- **Two named entries together are at most the sum,** if the caller can be one of them. TwoBalances, NamedMint, NamedTransfer. Repaired (d46141db6).
+- **A part of the shares takes only a part of the assets.** So something is left as long as there are shares. Open: VaultBothWays, PartLeavesSome. ProperPart, where the last share cannot be taken, verifies. The rule of a4e157a53 proves both, but it was taken back, since FeeOwner and FeeOwnerLate had no proof with it.

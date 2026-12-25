@@ -1,0 +1,23 @@
+// Who is no member has no share, so without members there are no shares.
+contract NoMembersNoShares {
+  entity Member(owner: address) { inside: uint256 share: uint256 }
+  state members, shares: uint256
+  invariant sum(Member.inside) = members
+  invariant sum(Member.share) = shares
+  invariant each m: Member, m.inside == 1 || m.share == 0
+  invariant shares == 0 || members > 0
+  external enter(n: UInt) {
+    require Member(caller).inside == 0
+    Member(caller).inside = 1
+    Member(caller).share = n
+    members += 1
+    shares += n
+  }
+  external quit() {
+    require Member(caller).inside == 1
+    shares -= Member(caller).share
+    members -= 1
+    Member(caller).share = 0
+    Member(caller).inside = 0
+  }
+}
