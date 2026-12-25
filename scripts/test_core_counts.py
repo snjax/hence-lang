@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / p) for p in ("untrusted", "scripts", "tests/core/machine", "tests/core/spec")] + [str(ROOT)]
 import core_prices
 import core_small
+import test_core_callees
+import test_core_malicious
 import test_core_random
 import test_model
 import test_pools
@@ -135,6 +137,25 @@ class Small(unittest.TestCase):
             for path, (mark, _) in core_small.sources(ROOT / "tests/core" / folder).items():
                 if mark == "VERIFIED":
                     self.assertIn(str(path.relative_to(ROOT)), stored)
+
+
+class Refused(unittest.TestCase):
+    """A package that is refused for another fault says nothing about the one that was planted. Nothing is proved here."""
+
+    def test_an_attack_that_does_not_fit_any_more(self):
+        stored = test_core_malicious.stored()
+        names = {(name, a.name) for name, attacks in test_core_malicious.SETS.items() for a in attacks if not a.harmless}
+        self.assertEqual(stored.keys(), names)
+        dull = next(a.name for a in test_core_malicious.SETS["Desk"] if stored.get(("Desk", a.name)) == "condition")
+        for reason, wrong in ("condition", 0), ("unsupported", 1):
+            def tried(source, honest, callees, attack, folder):
+                if attack.harmless:
+                    return None, []
+                return reason if attack.name == dull else stored["Desk", attack.name], [dict(method="f()", path="success 2.1", goal="")]
+            with patch.object(test_core_malicious, "package", lambda *_: (None, None, [])), patch.object(test_core_malicious, "tried", tried), \
+                    patch.object(sys, "argv", ["test_core_malicious.py", "Desk"]):
+                code, text = printed(test_core_malicious.main)
+            self.assertEqual((code, f" {wrong} wrong" in text), (bool(wrong), True), text)
 
 
 class Prices(unittest.TestCase):

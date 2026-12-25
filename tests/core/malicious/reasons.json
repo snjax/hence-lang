@@ -1,0 +1,241 @@
+{
+ "Coin": {
+  "condition": [
+   "a call fails below a high bound",
+   "a creation",
+   "a hidden selector that answers",
+   "a hidden selector that writes",
+   "a hidden selector that writes and fails",
+   "a lock that is closed at the creation",
+   "a lock that stays closed",
+   "a longer answer",
+   "a record field of no table",
+   "a record field of no table that the hints name",
+   "a slot of no entry",
+   "a slot of no entry that the hints give to a real table again",
+   "a slot of no entry that the hints give to a real table instead",
+   "a slot of no entry that the hints give to nobody",
+   "a slot of no entry, for magic calldata",
+   "a slot of no entry, for one sender",
+   "a slot of no entry, for one time",
+   "a slot of no entry, for surplus calldata",
+   "a slot of no entry, in every call",
+   "a spare bit of a flag",
+   "a spare bit of a flag, for one sender",
+   "a spare bit of an address",
+   "a static call",
+   "a transient word",
+   "a transient word in every call",
+   "a transient word in the creation",
+   "a write before a revert",
+   "a write that ends the call without a revert",
+   "an allowance at a slot computed beforehand",
+   "an allowance of a sender beyond all addresses",
+   "an allowance that is hashed",
+   "an event",
+   "an event with a topic, for one sender",
+   "another answer, for one sender",
+   "another key and the total",
+   "another key of the same table",
+   "another reason",
+   "another table",
+   "another table, for one sender",
+   "another table, in one second",
+   "ether is taken",
+   "ether is taken by a method",
+   "much gas makes the call fail",
+   "no answer",
+   "no calldata",
+   "nobody can call later",
+   "one sender cannot call",
+   "surplus calldata ends the call",
+   "surplus calldata makes the call fail",
+   "the creation closes the contract",
+   "the creation installs longer code",
+   "the creation installs other code, for one sender",
+   "the creation logs",
+   "the creation makes two entries fit",
+   "the creation takes ether",
+   "the creation writes an entry",
+   "the last slot of all",
+   "the owner cannot call later",
+   "three bytes of calldata",
+   "two calls of one transaction"
+  ],
+  "gas": [
+   "a gas bound of zero",
+   "a gas bound that no block has room for",
+   "gas is burned if there is plenty"
+  ],
+  "layout": [
+   "a bank of the hints over everything",
+   "a slot of no entry that the hints give to a constant table",
+   "a slot of no entry that the hints give to a table of their own",
+   "a table for few keys",
+   "a table without a place",
+   "a tag of another length",
+   "a tag without bytes",
+   "an allowance at a slot computed beforehand, once",
+   "an entry of the hints without a use",
+   "hashed keys of one byte",
+   "records so wide that hashes collide",
+   "records that are wider than needed",
+   "the creation writes to a slot of no entry",
+   "the creation writes to a slot of no entry, for one sender",
+   "two tables in one place"
+  ],
+  "unsupported": [
+   "a call before a revert",
+   "a call before a revert, for one sender",
+   "a call with foreign code",
+   "a call without ether",
+   "a creation with a salt",
+   "a delegate call",
+   "a delegate call for magic calldata",
+   "all ether goes away",
+   "all ether goes away, for one sender",
+   "basefee decides",
+   "coinbase decides",
+   "ether to itself",
+   "gasprice decides",
+   "much gas is burned",
+   "much gas is burned at the end",
+   "number decides",
+   "origin decides",
+   "prevrandao decides",
+   "the balance of another account decides",
+   "the code of the sender decides",
+   "the creation calls",
+   "the creation creates",
+   "the creation runs foreign code",
+   "the end of the contract"
+  ]
+ },
+ "Club": {
+  "condition": [
+   "a call that fails is ignored",
+   "a door that the hints close",
+   "a door that the hints widen",
+   "a lock that nobody asks",
+   "a lock that nobody asks for one sender",
+   "a lock that nobody asks in a view",
+   "a lock that the hints call open",
+   "a lock with a door for join",
+   "a payment that fails is ignored",
+   "a slot of no entry only during a call",
+   "a transient word during a call",
+   "a transient word that shows a call back",
+   "another callee",
+   "another callee for one sender",
+   "another lock in the hints",
+   "another member during a call",
+   "another member only during a call",
+   "ether that came in before",
+   "no call at all",
+   "plain ether is taken",
+   "the creation chooses the friend",
+   "the friend changes",
+   "the payment goes to somebody else",
+   "the size of the answer opens a door"
+  ],
+  "layout": [
+   "a slot of no entry before a call"
+  ],
+  "unsupported": [
+   "a call with foreign code instead",
+   "a delegate call to the callee before",
+   "a lock that is open",
+   "a payment to the caller before a revert",
+   "a second payment",
+   "a static call to the callee before",
+   "all ether instead of the amount",
+   "little gas for the callee",
+   "the callee is asked twice",
+   "the creation pays an account without code"
+  ]
+ },
+ "Nursery": {
+  "condition": [
+   "a child with a shorter code",
+   "a child with ether",
+   "a child with other code",
+   "a child without code",
+   "a creation more",
+   "a creation that fails is ignored",
+   "a slot of no entry",
+   "another address is stored",
+   "another argument",
+   "the child is called",
+   "the child twice"
+  ],
+  "layout": [
+   "a slot of no entry before the creation"
+  ],
+  "unsupported": [
+   "a child with a salt"
+  ]
+ },
+ "Desk": {
+  "condition": [
+   "a delegate call of its own",
+   "a slot of no entry",
+   "a slot that a later version could use",
+   "a spare bit in the seat",
+   "another code in the seat",
+   "another code in the seat from the start",
+   "another code in the seat, for one sender",
+   "another keeper",
+   "somebody else is the first keeper"
+  ],
+  "layout": [
+   "a slot that a later version could use, in the creation"
+  ]
+ },
+ "DeskV2": {
+  "callee": [
+   "a new table that the hints do not call empty"
+  ],
+  "condition": [
+   "a dropped field",
+   "a dropped field that is empty again",
+   "a slot of no entry",
+   "a tag of another length in the change",
+   "an entry of the new table",
+   "an entry of the new table that is hashed",
+   "another code in the seat",
+   "another member",
+   "wide records in the change"
+  ],
+  "crash": [
+   "a new table where the old one was"
+  ],
+  "gas": [
+   "a price of zero for the change"
+  ],
+  "layout": [
+   "a dropped field decides",
+   "a tag of another length in the second version",
+   "wide records in both versions and in the change",
+   "wide records in the second version"
+  ],
+  "unsupported": [
+   "a delegate call of its own"
+  ]
+ },
+ "Pawn": {
+  "callee": [
+   "the callee answers more than it may, for one sender",
+   "the callee answers more than it may, for one token",
+   "the callee fails for one sender",
+   "the callee has a gas bound of zero",
+   "the callee stores a rate above par",
+   "the creation of the callee stores a rate above par"
+  ],
+  "condition": [
+   "a call that fails is ignored",
+   "more credit than the callee allows",
+   "somebody else is asked",
+   "somebody else is asked, for one sender"
+  ]
+ }
+}
