@@ -569,4 +569,4 @@ The engine proves every way through the branches of a method on its own, and bra
 
 Entries that can be the same multiply as well. If a method pays into the accounts of several people, any two of them may be one person, and the engine proves each combination: 5 for three people, 52 for five, 203 for six, 4,140 for eight. A condition such as `require a != b` rules combinations out.
 
-Both numbers together make at most 1,024 cases for one method or constructor. A method with more is refused at once, and the report names the lines. Near this limit a proof can take an hour. Let such a method handle fewer people in one call, or let each person claim on their own.
+Both numbers together make at most 1,024 cases for one method or constructor. A method with more is refused at once, and the report names the lines. Near this limit a proof can take an hour and a half on four threads, and 13 GB of memory. Let such a method handle fewer people in one call, or let each person claim on their own.
