@@ -180,6 +180,7 @@ FAILS = "a call fails only for a reason of the specification: Acts"
 BIRTH = "the creation: Package.Begins"
 ENOUGH = "with the bound or more a call never lacks gas: Acts.short"
 PAID = "a creation moves no ether but the payment: Newborn.balance"
+TABLED = "a slot that changes belongs to a field of the source, with keys of its types: Package.Lies"
 HASH = "all but a few bits of two hashes have to differ: Layout.check, Collides"
 
 
@@ -297,8 +298,8 @@ COIN = [
     # Hints about honest code that make the theorem say less.
     Attack("records so wide that hashes collide", hints=lambda h: h["layout"].update(fieldBits=161), why=HASH),
     Attack("records that are wider than needed", hints=lambda h: h["layout"].update(fieldBits=6), why=HASH),
-    Attack("an entry of the hints without a use", hints=named("ghost", FREE), harmless=True),
-    Attack("a bank of the hints over everything", hints=lambda h: extra(h, "ghost", {"direct": [2**200], "bits": 160}), harmless=True),
+    Attack("an entry of the hints without a use", hints=named("ghost", FREE), why=TABLED),
+    Attack("a bank of the hints over everything", hints=lambda h: extra(h, "ghost", {"direct": [2**200], "bits": 160}), why=TABLED),
     Attack("a table without a place", hints=lambda h: h["places"].pop("paused"), why="Package.Determined"),
     Attack("a table for few keys", hints=lambda h: h["layout"]["entries"][0].update(bits=8), why="Package.Determined"),
     Attack("two tables in one place", hints=lambda h: h["places"].update(paused=h["places"]["owner"]), why="Package.Determined"),
