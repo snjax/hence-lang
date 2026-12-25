@@ -1,0 +1,12 @@
+// VERIFIED
+// The dividend has three words, and the high word of the divisor is only the carry of a sum.
+contract WideByOneMore {
+  external view share(a: UInt, b: UInt, c: UInt, d: UInt) {
+    let n = max ? { n * (d + 1) <= a * b * (c + 1) }
+    return n
+  }
+  external view part(a: UInt, b: UInt, c: UInt, d: UInt, e: UInt) {
+    let n = max ? { n * (d + e) <= a * b * c }
+    return n
+  }
+}
