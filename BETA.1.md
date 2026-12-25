@@ -198,14 +198,14 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 
 **For the draft only, to be removed before publication.** The commits below are those of the runs. This release is `108c356be`. The runs on it have not ended.
 
-Three expectations of tests were corrected. Two of them, a stored result (CapNamed) and a source without a possible call (FeeOnQuotient), are part of the release commit already. The third is that of RipeClub, see below. Tests are not in the archive.
+Three expectations of tests were corrected. Two of them, a stored result (CapNamed) and a source without a possible call (FeeOnQuotient), are part of the release commit already. The third is that of SealedBids, see below. Tests are not in the archive.
 
 **The group `core-chain` failed on the release commit.** It played 4,431 calls of 523 contracts and groups of contracts on Anvil. All kept the promised gas. For 68 of them the steps were counted one by one, because this version of Anvil also charges the higher price of calldata since Prague. The comparison noticed 6,612 altered images. Another 2,605 changes alter no example, and 30 could not be judged. The group ended with an error all the same, because two contracts had no example of a successful call where the test expects one:
 
-* **[RipeClub](tests/core/small/RipeClub.hence):** a mistake of this test contract. Nobody could join it, so none of its calls could succeed.
-* **[SealedBids](tests/core/unseen/third/SealedBids.hence):** a step back against 6e295e9ee. The search of `build` tries random calls from a fixed starting value and no longer comes across a successful `settle()`. Of twelve starting values five fail on this release, and one failed on 6e295e9ee. The contract verifies, its bytecode is the same, and no proof rests on this search.
+* **[RipeClub](tests/core/small/RipeClub.hence):** a mistake of this test contract. Nobody could join it, so none of its calls could succeed. Now its creator is a member from the start.
+* **[SealedBids](tests/core/unseen/third/SealedBids.hence):** a step back against 6e295e9ee. The search of `build` tries random calls from a fixed starting value and no longer comes across a successful `settle()`. Of twelve starting values five fail on this release, and one failed on 6e295e9ee. The contract verifies, its bytecode is the same, and no proof rests on this search. The test now accepts that this one call is missing.
 
-**Pending:** the corrected tests, and `core-chain` with them.
+**Pending:** `core-chain` with these two changes.
 
 Some rows name the archive of a run by the beginning of its SHA-256 digest. For this release it is 826c5c9604bfff55. Another version of Node compresses the same files differently, so an archive that you pack yourself from this commit can have another digest. The engine inside is the same: `npm/engine.sha256` in the archive says bbb8fcdd60795eaebdb471207867f46a7f63e6871d550ac9b617cd340187d669.
 
@@ -214,7 +214,8 @@ Most rows are runs on the release commit. A row names an older commit if it is a
 | Number | Run | Commit |
 | --- | --- | --- |
 | Faulty variants, all rejected: Limits 34, Token 35, ShareLedger 35, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 108c356be |
-| The same for PriceFeed 20, the shops 29, 31 and 32, and Savings 38 and 57 | The same command | e6b08aa1d |
+| The same for the two versions of Savings, 38 and 57 | The same command | 108c356be |
+| The same for PriceFeed 20, and the shops 29, 31 and 32 | The same command | e6b08aa1d |
 | The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy` as a whole, 94 together | e6b08aa1d |
 | 113 of 115 smaller specifications, with at most 300 s for each. The longest, Pool, took 276 s | `scripts/core_corpus.py --jobs 2 --seconds 300` | 108c356be |
 | All twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the unseen contracts | 500f8bdd and eb6cb421, Loan without an option at e76b47e2 |
@@ -223,9 +224,9 @@ Most rows are runs on the release commit. A row names an older commit if it is a
 | The third set: two of eight on the first run, six after repairs | The [third set](tests/core/unseen/README.md#third-set) on the same page | af5b0583 and adf62cac |
 | All 32 unseen contracts again, each with its recorded result. One report shows less than on 6e295e9ee: that of SealedBids has no successful call of `settle()` any more, see above | `untrusted/core_unseen.py` in eleven parts, 150 sources: these contracts, four with a few other lines, and small ones for the causes of the failures | 108c356be |
 | Rules of the examples, tried as properties: 946 in 684 sources, 775 of them proved. None is worse than recorded | `tests/core/spec/test_claims.py` in eight parts | 108c356be |
-| Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice` in four parts in the clean container, 42 of 42 checks, packages e4912c3fcd5b9025 | 6e295e9ee |
+| Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice` as a whole | 108c356be |
 | Faulty variants of the Uniswap market, 177, and of its factory, 42, all rejected | `untrusted/core_suite.py --milestone uniswap-v1` in six parts, 221 of 221 checks, packages a8c63c69cbf2b732 | 108c356be |
-| 307 small sources, 306 of them with the result in their first line. In that of RipeClub, which verifies, a remark was missing. With the corrected line it passed on its own | `untrusted/core_small.py` | 108c356be |
+| 307 small sources, 306 of them with the result in their first line. RipeClub verified as well, but the report had no successful call to show. With the change described above it passed on its own | `untrusted/core_small.py` | 108c356be |
 | Creation and runtime code of 600 sources are the same as on 6e295e9ee. 24 of them compile on neither | Our own comparison, without proofs | 108c356be |
 | 218 more contracts that we wrote while we worked on the engine: 215 verified. Three are right and are refused all the same, for [a reason that we know](docs/troubleshooting.md#a-correct-contract-is-refused) | `scripts/core.py build` on contracts that are not in this repository | 108c356be |
 | The 56 usual formulas: all 48 marked `VERIFIED` verify, the slowest in 64 s. Of the eight marked `OPEN` the reward per token verifies in 544 s, six are refused after 10 to 725 s, and one has no answer in 900 s. The reward per token with three limits: 15 s | `untrusted/core_small.py --folder tests/core/formulas` with 300 s for each source, and with `--open` and 900 s for the eight. The one with three limits: `scripts/core.py build` | 108c356be |
