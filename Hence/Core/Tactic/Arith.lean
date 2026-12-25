@@ -80,6 +80,8 @@ structure State where
   pause : Nat := 0
   /-- Reading a part of a term under an assumption. Only cheap questions are asked there. -/
   inside : Bool := false
+  /-- Proving a part of a comparison of two products, which `stocks` does not take apart once more. -/
+  apart : Bool := false
   /-- How many more conditions may be decided from the facts instead of by a case distinction. -/
   decisions : Nat := 16
   /-- Results of the linear solver on side conditions. -/

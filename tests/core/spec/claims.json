@@ -1238,6 +1238,12 @@
  "tests/core/small/StartNever.hence": [
   "5 refuted"
  ],
+ "tests/core/small/StocksPerShare.hence": [
+  "10 proved",
+  "11 proved",
+  "12 proved",
+  "13 proved"
+ ],
  "tests/core/small/StoredBonus.hence": [
   "5 proved",
   "6 proved"

@@ -2734,4 +2734,48 @@ example (A S g : Nat) : (A+1)*(g/10*(S+1)/(A+g+1)) ≤ g*(S+1) := by core_arith
 #guard_msgs (error, substring := true) in
 example (A S g : Nat) : (A+1)*(g*2*(S+1)/(A+g+1) + S+1) ≤ (A+g+1)*(S+1) := by core_arith
 
+/-! ### The product of two stocks for each share
+
+A trade at a rounded price of which a part of the fee leaves the stock, both ways of rounding, and who joins or leaves.
+-/
+
+example (x y v f s : Nat) (_ : 0 < v) (_ : 0 < x) (_ : f ≤ 30) (_ : 0 < y) (_ : 0 < s) :
+  x*y*(s*s) ≤ (x + (v - v*f/5000)) * (y - v*((1000-f)*y)/(v*(1000-f) + 1000*x)) * (s*s) := by core_arith
+example (x y o f s : Nat) (_ : 0 < o) (_ : 0 < x) (_ : f ≤ 30) (_ : o < y) (_ : 0 < s) :
+  x*y*(s*s) ≤ (x + ((1000*(o*x) - 1)/((1000-f)*(y-o)) + 1)) * (y-o) * (s*s) := by core_arith
+example (x y o f s : Nat) (_ : 0 < o) (_ : 0 < x) (_ : f ≤ 30) (_ : o < y) (_ : 0 < s) :
+  x*y*(s*s) ≤ (x + ((1000*(o*x) - 1)/((1000-f)*(y-o)) + 1 - f*(1 + (1000*(o*x) - 1)/((1000-f)*(y-o)))/5000)) *
+    (y-o) * (s*s) := by core_arith
+example (x y s u : Nat) (_ : 0 < u) (_ : u < s) :
+  x*y*((s-u)*(s-u)) ≤ (x - u*x/s) * (y - u*y/s) * (s*s) := by core_arith
+example (x y s v : Nat) (_ : 0 < v) (_ : 0 < x) (_ : 0 < s) :
+  x*y*((s + s*v/x)*(s + s*v/x)) ≤ (x + v) * (y + (v*y + x - 1)/x) * (s*s) := by core_arith
+example (x y s v : Nat) (_ : 0 < v) (_ : 0 < x) (_ : 0 < s) : y*(s + s*v/x) ≤ (y + (v*y+x-1)/x)*s := by core_arith
+-- ten times as much of the fee leaves
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y v f s : Nat) (_ : 0 < v) (_ : 0 < x) (_ : f ≤ 30) (_ : 0 < y) (_ : 0 < s) :
+  x*y*(s*s) ≤ (x + (v - v*f/500)) * (y - v*((1000-f)*y)/(v*(1000-f) + 1000*x)) * (s*s) := by core_arith
+-- the trade pays out one more
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y v f s : Nat) (_ : 0 < v) (_ : 0 < x) (_ : f ≤ 30) (_ : 0 < y) (_ : 0 < s) :
+  x*y*(s*s) ≤ (x + (v - v*f/5000)) * (y - (v*((1000-f)*y)/(v*(1000-f) + 1000*x) + 1)) * (s*s) := by core_arith
+-- the price is rounded down
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y o f s : Nat) (_ : 0 < o) (_ : 0 < x) (_ : f ≤ 30) (_ : o < y) (_ : 0 < s) :
+  x*y*(s*s) ≤ (x + ((1000*(o*x) - 1)/((1000-f)*(y-o)) - f*((1000*(o*x) - 1)/((1000-f)*(y-o)))/5000)) *
+    (y-o) * (s*s) := by core_arith
+-- one of the two parts is rounded up
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y s u : Nat) (_ : 0 < u) (_ : u < s) :
+  x*y*((s-u)*(s-u)) ≤ (x - (u*x/s + 1)) * (y - u*y/s) * (s*s) := by core_arith
+-- who joins pays the second stock rounded down
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y s v : Nat) (_ : 0 < v) (_ : 0 < x) (_ : 0 < s) :
+  x*y*((s + s*v/x)*(s + s*v/x)) ≤ (x + v) * (y + v*y/x) * (s*s) := by core_arith
+
 end Hence.Core.Tactic.Tests

@@ -5,6 +5,7 @@ import Hence.Core.Tactic.Balance
 import Hence.Core.Tactic.Pin
 import Hence.Core.Tactic.Middle
 import Hence.Core.Tactic.Payout
+import Hence.Core.Tactic.Stocks
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
 namespace Hence.Core.Tactic
@@ -1232,6 +1233,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     if ← Verify.stageOf (pure m!"products {level}, {focus}") <| quickly (contradictionOf g level focus) then return none
   if let some (a,b) := rel? t ``LE.le then
     if let some p ← Verify.stage "through a third fraction" <| throughMiddle a b then g.assign p; return none
+  if ← stocks g t fun g => quickly (return (← solve g 0).isNone) then return none
   return some ⟨g,"no rule applies"⟩
 end
 
