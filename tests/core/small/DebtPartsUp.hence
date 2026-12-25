@@ -1,0 +1,30 @@
+// REFUSED condition
+// The payment is rounded up as well, so the parts that are left can be worth less than one half.
+contract DebtPartsUp {
+  entity Debtor(owner: address) { parts: uint256 }
+  state parts, owed: uint256
+  invariant sum(Debtor.parts) = parts
+  invariant parts == 0 || owed > 0
+  invariant parts <= 2 * owed
+  external open(n: UInt) {
+    require parts == 0 && n > 0
+    parts += n
+    owed += n
+    Debtor(caller).parts += n
+  }
+  external accrue(n: UInt) { require parts > 0  owed += n }
+  external borrow(n: UInt) {
+    require parts > 0
+    let made = min ? { made * owed >= n * parts }
+    Debtor(caller).parts += made
+    parts += made
+    owed += n
+  }
+  external repay(made: UInt) {
+    require made <= Debtor(caller).parts && made < parts
+    let n = min ? { n * parts >= made * owed }
+    Debtor(caller).parts -= made
+    parts -= made
+    owed -= n
+  }
+}
