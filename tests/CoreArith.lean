@@ -2710,4 +2710,12 @@ example (n h s a : Nat) (_ : ¬s = 0) (_ : n ≤ h) (_ : h ≤ s) (_ : s - n = 0
 #guard_msgs (error, substring := true) in
 example (n s a : Nat) (_ : ¬s = 0) (_ : n ≤ s) : a ≤ n*a/s := by core_arith
 
+/-! ### A tenth is at most the whole -/
+
+example (A S g : Nat) : (A+1)*(g/10*(S+1)/(A+g+1) + S+1) ≤ (A+g+1)*(S+1) := by core_arith
+example (A S g : Nat) : (A+1)*(g/10*(S+1)/(A+g+1)) ≤ g*(S+1) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (A S g : Nat) : (A+1)*(g*2*(S+1)/(A+g+1) + S+1) ≤ (A+g+1)*(S+1) := by core_arith
+
 end Hence.Core.Tactic.Tests

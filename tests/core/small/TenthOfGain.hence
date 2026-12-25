@@ -1,0 +1,17 @@
+// VERIFIED
+// Shares for a tenth of a gain. The price does not fall, since a tenth of the gain is at most the gain. Reduced by
+// core-keys from a market.
+contract TenthOfGain {
+  state assets, shares: uint256
+  invariant nondecreasing((assets + 1) / (shares + 1))
+  external collect(gain: UInt) {
+    let kept = max ? { kept * (assets + gain + 1) <= gain / 10 * (shares + 1) }
+    assets += gain
+    shares += kept
+  }
+  external deposit(amount: UInt) {
+    let minted = max ? { minted * (assets + 1) <= amount * (shares + 1) }
+    assets += amount
+    shares += minted
+  }
+}
