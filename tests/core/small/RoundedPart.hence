@@ -1,0 +1,36 @@
+// VERIFIED
+// A part of a lot is bought at a price, and the cost is rounded up. No debt too small for anybody is left, and what
+// remains of the debt or of the lot is given up when the other one is gone. The cost is the exact quotient of a product
+// of two words, and the part is a choice. While the engine did not see that this product is not zero, three of the 14
+// paths of `take` had no answer after seven minutes.
+contract RoundedPart {
+  const ONE = 10^18
+  const DUST = 100 * 10^18
+  state tab, lot: uint256
+  invariant tab == 0 || tab >= DUST
+  invariant lot == 0 || tab > 0
+  invariant tab == 0 || lot > 0
+  constructor(debt: uint256, pledge: uint256) {
+    require debt >= DUST && pledge > 0
+    tab = debt
+    lot = pledge
+  }
+  function up(a: UInt, b: UInt) = (a + b - 1) / b
+  external take(wish: UInt, price: UInt) {
+    require wish > 0 && lot > 0 && price > 0
+    let first = if wish < lot then wish else lot
+    let cost = up(first * price, ONE)
+    let small = cost < tab && first < lot && tab - cost < DUST
+    require !small || tab > DUST
+    let owe = if cost > tab then tab else if small then tab - DUST else cost
+    let slice = if cost > tab || small then owe * ONE / price else first
+    require slice > 0
+    let restTab = tab - owe
+    let restLot = lot - slice
+    let lost = if restLot == 0 then restTab else 0
+    let back = if restTab == 0 then restLot else 0
+    tab = restTab - lost
+    lot = restLot - back
+    return (owe, slice, lost, back)
+  }
+}
