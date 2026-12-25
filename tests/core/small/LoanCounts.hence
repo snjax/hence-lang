@@ -1,0 +1,15 @@
+// VERIFIED
+// Each loan is a share of a growing index and rounded up, so it counts as at least one. LoanVanishes rounds it down.
+contract LoanCounts {
+  state index, loans, shares: uint256
+  invariant index >= 10^18 && index <= 2^112
+  invariant shares >= loans
+  constructor() { index = 10^18 }
+  function up(a: UInt, b: UInt) = (a + b - 1) / b
+  external take(amount: uint112) {
+    let more = up(amount * 10^18, index)
+    require amount > 0 && loans < 2^112 && shares + more <= 2^112
+    loans += 1
+    shares += more
+  }
+}

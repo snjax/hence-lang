@@ -463,6 +463,18 @@ partial def multiple (e z : Expr) : M (Option (Nat × Expr)) := do
     return best
   return none
 
+/-- `b+K ≤ e` if `b` is a summand of `e`: `K` is what the other summands are at least. -/
+partial def beside (e b : Expr) : M (Option (Nat × Expr)) := do
+  if e == b then return some (0,C ``Nat.le_refl #[mkNatAdd b (L 0)])
+  let some (u,v) := bin? e ``HAdd.hAdd | return none
+  if let some (K,h) ← beside u b then
+    let (V,q) ← lo v
+    return some (K+V,C ``beside_left #[b,u,v,L K,L V,h,q])
+  if let some (K,h) ← beside v b then
+    let (U,q) ← lo u
+    return some (K+U,C ``beside_right #[b,u,v,L K,L U,h,q])
+  return none
+
 partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
   if let some (a,b) := bin? e ``HAdd.hAdd then
     let (A,p) ← lo a; let (B,q) ← lo b
@@ -501,6 +513,11 @@ partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
     -- The divisor is at most the dividend, and only a fact says so.
     if let some le := listed (← get).above b a then
       return (1,C ``lo_whole #[a,b,le,C ``lo_weaken #[b,L l,L 1,pos,yes]])
+    -- A quotient that is rounded up, `(x+b-1)/b`, is not zero if `x` is not.
+    if let some (n,c) := bin? a ``HSub.hSub then
+      if let some c := lit? c then
+        if let some (K,h) ← beside n b then
+          if c ≤ K then return (1,C ``lo_up #[b,n,L c,L K,h,yes,C ``lo_weaken #[b,L l,L 1,pos,yes]])
     return zero
   if let some (a,n) := bin? e ``HPow.hPow then
     let (A,p) ← lo a

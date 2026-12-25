@@ -1,0 +1,22 @@
+// VERIFIED
+// A loan is checked against its pledge before the limit of all debts, so the new debt can need two words there. It is rounded up
+// from a share that is itself rounded up by the index, and the code divides by the inverse of 10^18. That gives the rounded up
+// quotient only for a number that is not zero, and this follows from the amount through the first quotient.
+contract NewDebt {
+  state index, cash, scaledTotal: uint256
+  invariant index >= 10^18 && index <= 2^112
+  invariant scaledTotal <= 2^112
+  error Unhealthy()
+  constructor(c: UInt) {
+    index = 10^18
+    cash = c
+  }
+  function up(a: UInt, b: UInt) = (a + b - 1) / b
+  external view may(scaled: uint112, amount: UInt, p: UInt, pledge: uint256, q: UInt) {
+    let more = up(amount * 10^18, index)
+    require amount > 0 && amount <= cash
+    require up((scaled + more) * index, 10^18) * p * 10000 <= pledge * q * 7500 else Unhealthy()
+    require scaledTotal + more <= 2^112
+    return more
+  }
+}
