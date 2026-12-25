@@ -3954,6 +3954,9 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
       -- Before that comes an attempt in which words keep their names while their values are choices. It decides some
       -- paths that nothing else does, and it loses others. It needs a normal form of its own: in the first one the
       -- choices are written out.
+      -- The normal form can say less than the facts did, such as when it has used a test to simplify that same test. So a
+      -- counterexample to it is not one to the path yet: the facts as they were get one attempt, and only what they
+      -- are false for ends the search. The report stays the one about the normal form.
       -- A search that ends before its budget without a counterexample has not decided anything either, so the facts as
       -- they were get their turn as well. More of the same budget would not help it. If nothing proves the path, the
       -- report is about what that search left open.
@@ -3961,12 +3964,13 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
       -- longer for some paths. What proves the path without them stays as cheap as it is. The normal form is the one that
       -- was found without them. With them the first of two long divisions can end so early that the second one is no
       -- longer recognized, and then its steps are in all facts.
-      let rec tries (deep ended : Option MVarId) (last : Option Exception) : List Attempt → TacticM Unit
+      let rec tries (deep ended : Option MVarId) (refuted : Bool) (last : Option Exception) : List Attempt → TacticM Unit
         | [] => do if let some e := last then throw e
         | a :: rest => do
           let met := (← (← Core.Tactic.Undecided.store).get).capped
-          let vain := if a.caps then !met else deep == some a.goal || ended == some a.goal && !a.names
-          if vain then return ← tries deep ended last rest
+          let vain := if refuted then a.names || a.caps || a.short else
+            if a.caps then !met else deep == some a.goal || ended == some a.goal && !a.names
+          if vain then return ← tries deep ended refuted last rest
           a.state.restore
           let g := a.goal
           let with_ (c : Core.Context) : Core.Context := {c with
@@ -3977,17 +3981,19 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
               withCurrHeartbeats <| if a.names then condensedBy g fun _ g short =>
                   if short == g then follow k g valid s else followShort k short valid s
                 else if a.short then followShort k g valid s else follow k g valid s) fun e => do
-            if e.isInterrupt || !e.isRuntime && Blame.hasExample e.toMessageData then throw e
+            if e.isInterrupt then throw e
+            let example_ := !e.isRuntime && Blame.hasExample e.toMessageData
+            if example_ && !a.short then throw ((last.filter fun _ => refuted).getD e)
             if hence.core.steps.get (← getOptions) then say m!"    an attempt ended: {e.toMessageData}"
             -- What ended with the bounds of caps says nothing about the same facts without them.
             if e.isRuntime then
-              tries (if e.isMaxRecDepth && !a.caps then some g else deep) ended (if last.any (!·.isRuntime) then last else some e) rest
-            else tries deep (if a.caps then ended else some g) (some <| (last.filter (!·.isRuntime)).getD e) rest
+              tries (if e.isMaxRecDepth && !a.caps then some g else deep) ended refuted (if last.any (!·.isRuntime) then last else some e) rest
+            else tries deep (if a.caps then ended else some g) (refuted || example_) (some <| (last.filter (!·.isRuntime)).getD e) rest
       -- a normal form that was not found must not cost the path its own effort
-      if short == g then return ← tries none none none [{state := ready, goal := g, effort},{state := ready, goal := g, effort, caps := true}]
+      if short == g then return ← tries none none false none [{state := ready, goal := g, effort},{state := ready, goal := g, effort, caps := true}]
       let first : Attempt := {state := ready, goal := short, effort, short := true}
       let last := if hence.core.patient.get (← getOptions) then [{first with effort := 3*effort}] else []
-      tries none none none ([first,{state := plain, goal := g, effort := effort/2},{state := plain, goal := g, effort, names := true},
+      tries none none false none ([first,{state := plain, goal := g, effort := effort/2},{state := plain, goal := g, effort, names := true},
         {first with caps := true}] ++ last)
     if (← choosing g).isEmpty then return ← alone g valid s
     -- To find the normal form takes longer than all that comes after it, and it is the same for every number of such
