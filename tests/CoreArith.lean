@@ -2492,6 +2492,14 @@ example (_ : q < s) (_ : s < a) : s + q*(a-s)/s < a := by core_arith
 example (_ : q < s) (_ : s < a) (_ : a < 2^256) : s - q < a - q - q*(a-s)/s := by core_arith
 example (b : Nat) (_ : q < s) (_ : s < a) (_ : t ≤ v) (_ : 0 < v) (_ : b = q*((a-s)*t/v)/s) : s - q < a - q - b := by core_arith
 example (b : Nat) (_ : q < s) (_ : s < a) (_ : t ≤ v) (_ : 0 < v) (_ : b = q*(a-s)/s*t/v) : s - q < a - q - b := by core_arith
+-- Several fractions, rounded once over the product of their divisors: one proper one is enough.
+example (r w : Nat) (_ : q < s) (_ : 0 < d) (_ : t ≤ v) (_ : 0 < v) (_ : r ≤ w) (_ : 0 < w) : q*d*t*r/(s*v*w) < d := by core_arith
+example (_ : q ≤ s) (_ : 0 < d) (_ : t < v) (_ : 0 < s) : q*d*t/(s*v) < d := by core_arith
+example (_ : q < s) (_ : s < a) (_ : t ≤ v) (_ : 0 < v) (_ : a < 2^256) : s - q < a - q - q*(a-s)*t/(s*v) := by core_arith
+example (r w : Nat) (_ : q < s) (_ : s < a) (_ : t ≤ v) (_ : 0 < v) (_ : r ≤ w) (_ : 0 < w) :
+    s - q < a - q - q*(a-s)*t*r/(s*v*w) := by core_arith
+example (_ : q < s) (_ : s < a) (_ : t ≤ 365) : s - q < a - q - q*(a-s)*t/(s*365) := by core_arith
+example (b : Nat) (_ : q < s) (_ : s < a) (_ : t ≤ v) (_ : 0 < v) (_ : b*(s*v) ≤ q*(a-s)*t) : s - q < a - (q + b) := by core_arith
 -- Rounded up, for all shares, without a surplus, or with more than the whole of it nothing may be left.
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
@@ -2505,6 +2513,12 @@ example (_ : q < s) : q*d/s < d := by core_arith
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (_ : q < s) (_ : 0 < d) (_ : 0 < v) : q*(d*t/v)/s < d := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : q ≤ s) (_ : 0 < s) (_ : 0 < d) (_ : t ≤ v) (_ : 0 < v) : q*d*t/(s*v) < d := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : q < s) (_ : 0 < d) (_ : t ≤ v) (_ : 0 < v) : (q*d*t + s*v - 1)/(s*v) < d := by core_arith
 end
 
 end Hence.Core.Tactic.Tests

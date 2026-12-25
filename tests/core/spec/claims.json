@@ -846,6 +846,22 @@
  "tests/core/small/Stuck.hence": [
   "6 proved"
  ],
+ "tests/core/small/SurplusEarned.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved"
+ ],
+ "tests/core/small/SurplusEarnedMost.hence": [
+  "8 proved",
+  "9 proved",
+  "10 proved",
+  "11 proved"
+ ],
+ "tests/core/small/SurplusEarnedUp.hence": [
+  "7 proved",
+  "8 open",
+  "9 refuted"
+ ],
  "tests/core/small/SurplusGone.hence": [
   "7 proved",
   "8 proved",

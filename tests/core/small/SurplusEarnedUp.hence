@@ -1,0 +1,32 @@
+// REFUSED condition
+// SurplusEarned rounded up: after the first second nothing is left of a surplus of 1, although shares are.
+contract SurplusEarnedUp {
+  entity Holder(owner: address) { shares: uint96  since: uint40 }
+  state assets, supply: uint96
+  state open: bool
+  invariant sum(Holder.shares) = supply
+  invariant assets >= supply
+  invariant !open || assets > supply
+  external put(amount: UInt) {
+    require amount > 0
+    supply += amount
+    assets += amount
+    Holder(caller).shares += amount
+    Holder(caller).since = now
+  }
+  external gift(amount: UInt) {
+    require amount > 0 && supply > 0
+    assets += amount
+    open = true
+  }
+  external leave(shares: UInt) {
+    require shares > 0 && shares <= Holder(caller).shares && shares < supply
+    let held = now - Holder(caller).since
+    let time = if held < 31536000 then held else 31536000
+    let bonus = min ? { bonus * (supply * 31536000) >= shares * (assets - supply) * time }
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets -= shares + bonus
+    return shares + bonus
+  }
+}
