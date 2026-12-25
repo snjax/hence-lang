@@ -348,6 +348,68 @@ def limited(tmp):
         yield f"a search with a tiny budget\n    got: {text}"
 
 
+# The prover once gave numbers for each of these, and they broke another rule or not the claim.
+PARTS = """contract Parts {
+  entity Plan(owner: address) { total, released: uint256 }
+  state totals, released: uint256
+  invariant sum(Plan.total) = totals
+  invariant sum(Plan.released) = released
+  invariant each p: Plan, p.released <= p.total
+  external grant(n: UInt) { Plan(caller).total += n totals += n }
+  external release(n: UInt) {
+    let me = Plan(caller)
+    require me.released + n <= me.total
+    me.released += n
+    released += n
+  }
+}
+"""
+TEAMS = """contract Teams {
+  entity Holder(owner: address) { shares: uint256 }
+  state team, pool: address
+  invariant Holder(team).shares <= 5
+  constructor(a: address, b: address) { require a != b team = a pool = b }
+  external tick() { Holder(caller).shares = 0 }
+}
+"""
+
+
+def pretended(tmp, source, contract, text):
+    """The claim is true and not proved. Numbers that do not break it are no example, and the answer says that there is none."""
+    path = importing(tmp, source, f"property P of {contract} {{ {text} }}")
+    run, reports = prove(path)
+    if run.returncode != 3 or [r["status"] for r in reports] != ["open"] or any(o["example"] for o in reports[0]["open"]):
+        yield f"{text}: an example that is none\n    got: {run.stderr or reports}"
+    run = command(sys.executable, ROOT / "scripts/core_property.py", path)
+    if run.returncode != 3 or "No example was found" not in run.stdout or "fails in" in run.stdout:
+        yield f"{text} as text\n    got: {run.stderr or run.stdout}"
+
+
+def played(tmp):
+    """Which numbers count as an example, without the prover. Trouble in the evaluation means no and nothing more."""
+    import core_example
+    (tmp / "Few.hence").write_text("""contract Few {
+  entity Holder(owner: address) { units: uint256 }
+  state supply, high: uint256
+  invariant sum(Holder.units) = supply
+  invariant each h: Holder, h.units <= 5
+  invariant nondecreasing(1 / (high + 1))
+  external put(n: UInt) { require Holder(caller).units + n <= 5 Holder(caller).units += n supply += n }
+}
+""")
+    spec, claim = load(str(tmp / "Few.hence")), {"line": 10, "rule": ["holds", ["le", ["read", "supply", []], 12]]}
+    case = lambda supply, n, more=0: [spec, [claim], claim, "put(uint256)", {"call": [["caller", "1"], ["n", str(n)]], "state": [
+        ["high", "7", None], ["supply", str(supply), str(supply + n + more)], ["Holder.units[caller]", "0", str(n)]]}]
+    # The rest of 12 units needs three other holders, because nobody may have more than five.
+    broken = [spec, [claim], claim, "nothing()", {"call": [], "state": []}]
+    got = core_example.confirmed([case(12, 1), case(3, 1), case(13, 1), broken, case(12, 6), case(12, 2)])
+    if got != [True, False, False, False, False, True]:
+        yield f"examples that are played\n    got: {got}"
+    with mock.patch.object(core_example, "SECONDS", 0.001):
+        if core_example.confirmed([case(12, 1)]) != [False]:
+            yield "an evaluation without an end"
+
+
 def beside(tmp):
     """The certificate of a contract would not mention a property in its source."""
     path = tmp / "Property.hence"
@@ -409,7 +471,8 @@ def check(case):
 def main():
     core_solvers.find()
     cases = [(whole_file, x) for x in FILES] + [(claim, *x) for x in CLAIMS] + [(rejected, *x) for x in REJECTED] + [
-        (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (limited,), (empty,), (alone,), (timed,), (placed,), (shares,), (listed,)]
+        (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (limited,), (played,), (pretended, PARTS, "Parts", "released <= totals"),
+        (pretended, TEAMS, "Teams", "team != pool"), (empty,), (alone,), (timed,), (placed,), (shares,), (listed,)]
     with ThreadPoolExecutor(WORKERS) as pool:
         failures = [x for found in pool.map(check, cases) for x in found]
     for x in failures:

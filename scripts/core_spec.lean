@@ -10,7 +10,8 @@ import Hence.Core.Spec.Import
    on the way and what fails there. Several places in one line can have the same text. Lines count in the joined text.
    --source prints the file together with everything it imports as one source.
    --properties reads files of properties and prints for each one JSON value with
-   that source, the number of lines that every file has in it and its readings.
+   that source, the number of lines that every file has in it, its readings, and for each property the
+   specification and the rules of its claims.
    --version prints the specification with who may upgrade it, what an upgrade does, its readings and its files
    with the number of lines that each has in the joined text.
    The exit code is 1 if a source is invalid. -/
@@ -75,8 +76,12 @@ def main (args : List String) : IO UInt32 := do
     if has "--properties" then
       match readProperties (← readFiles file) with
       | .error e => failed := true; fault file e
-      | .ok (_,j) => IO.println (Lean.Json.mkObj [("source",j.text),
-          ("files",files file j),("readings",readings j)]).compress
+      | .ok (xs,j) =>
+        let rules := fun (x : Property) => {x.spec with
+          invariants := x.claims.map fun (c : Claim) => ({line := c.line, rule := c.rule} : Invariant)}
+        IO.println (Lean.Json.mkObj [("source",j.text),("files",files file j),("readings",readings j),
+          ("properties",.arr (xs.map fun x => .mkObj [("name",x.name),("spec",x.spec.json),
+            ("claims",(rules x).json.getObjValD "invariants")]).toArray)]).compress
       continue
     if has "--version" then
       match readVersion (← readFiles file) with

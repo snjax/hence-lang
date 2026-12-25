@@ -21,6 +21,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 import core
+import core_example
 
 ABOUT = """Prove the properties in a file from the specification that it imports.
 
@@ -38,7 +39,7 @@ TIMED = "The claims hold as long as every block time is below 2^{0} seconds. Not
 
 
 def read(path):
-    """The joined source, a function that finds a line of it in its file, and by the line how a claim is read."""
+    """The joined source, a function that finds a line of it in its file, by the line how a claim is read, and the properties."""
     # Lean runs in the folder of the engine, where the same path can name another file.
     away = Path.cwd() != core.ROOT
     if away:
@@ -61,12 +62,12 @@ def read(path):
     *imported, (main, _) = found["files"]
     before = sum(count for _, count in imported)
     return found["source"], place, {before + r["line"]: r["reading"].split(": ", 1)[1] for r in found["readings"]
-                                    if r["file"] == Path(main).name and r["reading"].startswith("property ")}
+                                    if r["file"] == Path(main).name and r["reading"].startswith("property ")}, found["properties"]
 
 
 def prove(path, package=None, limit=core.BLOCK, clock=None):
     """One report for each property."""
-    source, place, readings = read(path)
+    source, place, readings, properties = read(path)
     text = f"def claimed : String := {core.quote(source)}\ncore_properties proved := claimed\n"
     if package is None:
         text = f"import {ENGINE}\n{text}"
@@ -116,6 +117,7 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
         r["limits"] = ALONE if package is None else " ".join(
             [TIMED.format(clock)] * bool(clock) + [core.STANDING.format(caller=x["contract"], address=f"0x{x['address']}")
                                                    for x in (verified or {}).get("libraries", ())]) or None
+    played(reports, properties)
     lines = [c["line"] for r in reports for c in r["claims"]]
     for r in reports:
         for c in r["claims"]:
@@ -124,6 +126,19 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
         for o in r["open"]:
             o["claim"], (o["file"], o["line"]) = place(o["claim"])[1], place(o["line"])
     return reports
+
+
+def played(reports, properties):
+    """Take away the examples that break no claim when they are played. The verdict stays as it is."""
+    known, cases = {x["name"]: x for x in properties}, []
+    for r in reports:
+        x = known[r["name"]]
+        cases += [(o, [x["spec"], x["claims"], next(c for c in x["claims"] if c["line"] == o["claim"]), o["entry"], o["example"]])
+                  for o in r["open"] if o["example"]]
+    if cases:
+        for (o, _), right in zip(cases, core_example.confirmed([case for _, case in cases])):
+            if not right:
+                o["example"] = None
 
 
 def numbers(xs):
@@ -138,13 +153,18 @@ def show(report):
             yield f"    with all parentheses: {c['reading']}"
         if report["status"] != "proved" and all(o["claim"] != c["line"] for o in report["open"]):
             yield "    is not proved, because another claim is open"
+        said = set()
         for o in report["open"]:
             if o["claim"] == c["line"]:
                 example = o["example"]
                 # Such a claim can be true. The engine writes why it stopped in front of the details.
                 stopped = (o["goal"] or "").startswith("the search hit a limit")
                 how = "fails" if example else "is not proved, because the search hit its limit," if stopped else "is not proved"
-                yield f"    {how} in {o['entry']}, {o['file']}, line {o['line']}"
+                text = f"    {how} in {o['entry']}, {o['file']}, line {o['line']}" + (". No example was found" if how == "is not proved" else "")
+                # Several cases of a method can stay open. Without numbers they look the same.
+                if example or text not in said:
+                    yield text
+                said.add(text)
                 if example:
                     yield "      " + ", ".join(f"{k} = {v}" for k, v in example["call"])
                     yield "      " + ", ".join(f"{k} {a}" if b in (a, None) else f"{k} {'?' if a is None else a} → {b}"
