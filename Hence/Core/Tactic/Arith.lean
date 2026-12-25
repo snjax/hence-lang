@@ -25,6 +25,8 @@ structure State where
   below : ExprMap (Array (Expr × Expr)) := {}
   /-- Proofs of all normalized facts, for the linear solver. -/
   facts : Array Expr := #[]
+  /-- Facts that were replaced, each with those that say the same now. Bounds noted from it can still be in `facts`. -/
+  gone : Array (Expr × Array Expr) := #[]
   hi : ExprMap (Option (Nat × Expr)) := {}
   lo : ExprMap (Nat × Expr) := {}
   /-- Known optima: greatest or least, condition, value, proof. -/
@@ -60,6 +62,8 @@ structure State where
   named : ExprMap (Expr × Expr) := {}
   /-- Whether such words keep their names: the option `hence.core.names`, read once at the start of a run. -/
   names : Bool := false
+  /-- The same for quotients: the option `hence.core.quotients`. -/
+  shares : Bool := false
   /-- Propositions known to hold or to fail. -/
   truths : ExprMap (Bool × Expr) := {}
   /-- Terms whose bounds are being computed, with their depth. -/
@@ -80,6 +84,8 @@ structure State where
   pause : Nat := 0
   /-- Reading a part of a term under an assumption. Only cheap questions are asked there. -/
   inside : Bool := false
+  /-- Proving a part of a comparison of two products, which `stocks` does not take apart once more. -/
+  apart : Bool := false
   /-- How many more conditions may be decided from the facts instead of by a case distinction. -/
   decisions : Nat := 16
   /-- Results of the linear solver on side conditions. -/
@@ -463,6 +469,18 @@ partial def multiple (e z : Expr) : M (Option (Nat × Expr)) := do
     return best
   return none
 
+/-- `b+K ≤ e` if `b` is a summand of `e`: `K` is what the other summands are at least. -/
+partial def beside (e b : Expr) : M (Option (Nat × Expr)) := do
+  if e == b then return some (0,C ``Nat.le_refl #[mkNatAdd b (L 0)])
+  let some (u,v) := bin? e ``HAdd.hAdd | return none
+  if let some (K,h) ← beside u b then
+    let (V,q) ← lo v
+    return some (K+V,C ``beside_left #[b,u,v,L K,L V,h,q])
+  if let some (K,h) ← beside v b then
+    let (U,q) ← lo u
+    return some (K+U,C ``beside_right #[b,u,v,L K,L U,h,q])
+  return none
+
 partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
   if let some (a,b) := bin? e ``HAdd.hAdd then
     let (A,p) ← lo a; let (B,q) ← lo b
@@ -501,6 +519,11 @@ partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
     -- The divisor is at most the dividend, and only a fact says so.
     if let some le := listed (← get).above b a then
       return (1,C ``lo_whole #[a,b,le,C ``lo_weaken #[b,L l,L 1,pos,yes]])
+    -- A quotient that is rounded up, `(x+b-1)/b`, is not zero if `x` is not.
+    if let some (n,c) := bin? a ``HSub.hSub then
+      if let some c := lit? c then
+        if let some (K,h) ← beside n b then
+          if c ≤ K then return (1,C ``lo_up #[b,n,L c,L K,h,yes,C ``lo_weaken #[b,L l,L 1,pos,yes]])
     return zero
   if let some (a,n) := bin? e ``HPow.hPow then
     let (A,p) ← lo a
@@ -1170,10 +1193,6 @@ def connected (facts : Array Expr) (goal : Expr) : MetaM (Array Expr) := do
     rest := next
   return out
 
-/-- Linear arithmetic from the facts. -/
-def linear (goal : Expr) (extra : Array Expr := #[]) : M (Option Expr) := do
-  omega? (← connected ((← get).facts ++ extra) goal).toList goal
-
 /-- Some values satisfy all facts and not this condition, so it has no proof. -/
 def falsified (e : Expr) (look := false) : M Bool :=
   (if look then Verify.stage "values against a condition" else id) do
@@ -1201,11 +1220,17 @@ def falsified (e : Expr) (look := false) : M Bool :=
     pause := if found.isEmpty then 2^(min s.barren 6) - 1 else 0}
   return !found.isEmpty
 
+/-- Linear arithmetic from the facts. Values that satisfy them and not the goal end the search before it begins. -/
+def linear (goal : Expr) (extra : Array Expr := #[]) : M (Option Expr) := do
+  if ← falsified goal then return none
+  Verify.stageOf (return m!"linear {← Verify.brief goal}") do
+    omega? (← connected ((← get).facts ++ extra) goal).toList goal
+
 /-- The condition or its negation, with a proof, if it follows from the linear facts. Values that satisfy it
 and values that do not show at once that neither does. -/
 def decided? (p : Expr) : M (Option (Expr × Expr)) := do
   for q in [p,mkNot p] do
-    unless ← falsified q do if let some h ← linear q then return some (q,h)
+    if let some h ← linear q then return some (q,h)
   return none
 
 /-- A new unknown. The models stay: nothing is known about it yet. -/

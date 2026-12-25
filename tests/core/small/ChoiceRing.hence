@@ -1,0 +1,27 @@
+// VERIFIED
+// Two conditions define two numbers by each other, each through the last branch of a choice, before a search for a root.
+contract ChoiceRing {
+  external view root(a: UInt, b: UInt, p: UInt, q: UInt, c: UInt) {
+    require a <= 2^100 && p <= 2^100 && b <= 2^100 && q <= 2^100
+    require a == (if c > 5 then b else p)
+    require p == (if c > 9 then q else a)
+    let s = max ? { s * s <= a * p + a }
+    return s
+  }
+  external view named(low: UInt, high: UInt, x: UInt) {
+    require low <= 2^100 && high <= 2^100 && x <= 2^100
+    let least = if x < high then x else high
+    require least == low
+    let most = if x > low then x else low
+    require most == high
+    let s = max ? { s * s <= low * high }
+    return s
+  }
+  external view numbers(a: UInt, p: UInt, c: UInt) {
+    require a <= 2^100 && p <= 2^100
+    require a == (if c > 5 then 0 else p)
+    require p == (if c > 9 then 1 else a)
+    let s = max ? { s * s <= a }
+    return s
+  }
+}

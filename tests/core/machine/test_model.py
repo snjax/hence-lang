@@ -7,8 +7,9 @@ Every certificate is about runs of `Hence.World.Execution.LocalCreate.run`. This
 worlds of contracts that call and create each other, sends one transaction to each and compares
 status, output, gas, logs, storage, nonces and balances. Half of the cases run again with a gas
 limit at the edge of what the first run used. Further cases run each of the 256 opcodes alone on
-several stacks. The model may refuse an instruction, but it must never answer differently.
-The last line names the opcodes that it refused in all of these. Needs Anvil and `lake build Hence.World.LocalCreate`.
+several stacks. The model must never answer differently. It may refuse an instruction, and such a case compares nothing.
+So the test also fails if the model refuses other opcodes than those that docs/trust.md names, or too many random cases.
+Needs Anvil and `lake build Hence.World.LocalCreate`.
 """
 import argparse
 from collections import Counter
@@ -29,6 +30,12 @@ NUMBERS = [0, 1, 2, 3, 31, 32, 33, 255, 256, 257, 2**64, 2**128 - 1, 2**128, 2**
 OFFSETS, SIZES = [0, 1, 31, 32, 33, 64, 100, 700], [0, 0, 1, 31, 32, 33, 64, 200]
 PURE = {1: [0x15, 0x19, 0x35], 2: [1, 2, 3, 4, 6, 0x10, 0x11, 0x12, 0x13, 0x14, 0x16, 0x17, 0x18, 0x1a, 0x1b, 0x1c], 3: [9]}
 READS = [0x30, 0x33, 0x34, 0x36, 0x38, 0x3d, 0x42, 0x47, 0x58, 0x59, 0x5a, 0x5b, 0x5f]
+
+# The least part of the random cases that the model has to run.
+LEAST = .75
+# Every other opcode is outside of the model. docs/trust.md names those that Cancun defines.
+INSIDE = {*range(0x05), 0x06, 0x09, *range(0x10, 0x1d), 0x20, 0x30, 0x31, *range(0x33, 0x3a), 0x3b, 0x3d, 0x3e, 0x42, 0x47, *range(0x50, 0x53),
+          *range(0x54, 0xa5), 0xf0, 0xf1, 0xf3, 0xf4, 0xfa, 0xfd, 0xfe}
 
 # The model builds the whole memory before it looks at the gas, so an arbitrary offset takes it forever.
 MEMORY = {0x20, 0x37, 0x39, 0x3c, 0x3e, 0x51, 0x52, 0x53, 0x5e, *range(0xa0, 0xa5), *range(0xf0, 0x100)}
@@ -279,6 +286,16 @@ def settled(case, answer, floored):
                 logs=answer["logs"], accounts=accounts)
 
 
+def little(ends, accepted):
+    """Why the runs say too little about the model: how the random cases ended, and the opcodes that it ran."""
+    compared, names = sum(x != "unsupported" for x in ends), lambda ops: " ".join(f"{op:02x}" for op in sorted(ops))
+    print(f"{compared} of {len(ends)} random cases compared, refused opcodes: {names(set(range(256)) - accepted)}")
+    return [text for text, bad in (
+        (f"the model refuses too many of the random cases, {len(ends) - compared} of {len(ends)}", compared < LEAST * len(ends)),
+        (f"the model refuses opcodes that it should know: {names(INSIDE - accepted)}", INSIDE - accepted),
+        (f"the model knows more opcodes than docs/trust.md says: {names(accepted - INSIDE)}", accepted - INSIDE)) if bad]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--cases", type=int, default=2000)
@@ -313,10 +330,11 @@ def main():
                 for k in got:
                     if got[k] != want[k]:
                         print(f"  {k}: Anvil {got[k]}\n  {' ' * len(k)}  model {want[k]}")
-    refused = {op for op, _ in alone} - {op for (op, _), answer in zip(alone, answers[args.cases:]) if answer["exit"] != "unsupported"}
     print(f"{len(cases)} cases, {wrong} different:", ", ".join(f"{n} {k}" for k, n in tally.most_common()))
-    print("Refused opcodes:", " ".join(f"{op:02x}" for op in sorted(refused)))
-    return bool(wrong)
+    faults = little([x["exit"] for x in answers[:args.cases]], {op for (op, _), x in zip(alone, answers[args.cases:]) if x["exit"] != "unsupported"})
+    for line in faults:
+        print(line)
+    return bool(wrong or faults)
 
 
 if __name__ == "__main__":

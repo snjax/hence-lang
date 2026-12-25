@@ -123,7 +123,8 @@ class Pair:
     """The same world on Anvil and in the interpreter."""
     def __init__(self, node, senders):
         self.node, self.world, self.places = node, interp.World(), {}
-        self.claims, self.claimed = {}, 0
+        # What the successful calls with a claim used, and what they could have used.
+        self.claims, self.claimed, self.used, self.promised = {}, 0, 0, 0
         self.senders = senders
         node.many([x for s in senders for x in (("anvil_setBalance", address(s), hex(10**24)),
                                                 ("anvil_impersonateAccount", address(s)))])
@@ -182,8 +183,9 @@ class Pair:
     def call(self, sender, to, data, value=0, check=True):
         """Run on both sides and compare status, output, logs and storage."""
         self.world.timestamp = self.clock()
+        claimed, limit = self.claimed, self.limit(to, data)
         tx = {"from": address(sender), "to": address(to), "data": "0x"+data.hex(),
-              "value": hex(value), "gas": hex(self.limit(to, data)), "gasPrice": "0x0"}
+              "value": hex(value), "gas": hex(limit), "gasPrice": "0x0"}
         # Anvil works on the parts of a batch at the same time, so the question has to be answered first.
         [out] = self.node.many([("eth_call", tx, "pending")])
         h = self.node.rpc("eth_sendTransaction", tx)
@@ -200,7 +202,10 @@ class Pair:
         if check:
             for a in self.places:
                 self.storage(a)
-        return ok, reply, int(r["gasUsed"], 16)
+        used = int(r["gasUsed"], 16)
+        if ok and self.claimed > claimed:
+            self.used, self.promised = self.used + used, self.promised + limit
+        return ok, reply, used
 
     def storage(self, a):
         """Every logical cell of the interpreter must sit at its slot."""

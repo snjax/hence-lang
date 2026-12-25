@@ -1,0 +1,13 @@
+// VERIFIED
+// The invariant and a condition state the same equation in opposite directions.
+contract SumEqual {
+  state x, y, z: UInt
+  invariant x + y == z
+  external set(a: UInt) { require a <= 2^100 x = a y = a z = a + a }
+  external again() {
+    require z == x + y
+    x = 1
+    y = 1
+    z = 2
+  }
+}

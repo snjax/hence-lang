@@ -1,0 +1,16 @@
+// VERIFIED
+// Equations between state variables that lead back to the first one, for numbers and for strings.
+contract RingEqual {
+  state x, y, z: UInt
+  state one, two: String[40]
+  external set(a: UInt, name: String[40]) { x = a y = a z = a one = name two = name }
+  external numbers() {
+    require x == y && y == z && z == x
+    x = 1
+  }
+  external names() {
+    require one == two
+    require two == one
+    one = two
+  }
+}

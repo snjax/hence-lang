@@ -1,0 +1,48 @@
+// OPEN
+// Correct methods that a sweep over equal arguments, equal factors, 0 and 1 found refused. Nobody has looked for the
+// causes yet. Every method but `set` is refused, so this source stays OPEN until all pass. FirstOfTwo.hence is one more.
+//
+// Two searches of Tactic/Close.lean end only with the effort. No source reaches them so far, only these conditions:
+//   -- `exponents`: from `n ≤ b` to `m ≤ b+1` to `n ≤ b+2` and on, for two powers of one base
+//   example (n m b x y : Nat) (_ : x*x*x + y*y*y = 2^n) (_ : x*y + 7 ≤ 2^m) (_ : 2^m ≤ 2^b + x*y) (_ : 2^n ≤ 2^m*3) :
+//       n ≤ b := by core_arith
+//   -- `close`: the property of the least number is the goal itself, with its sides exchanged
+//   example (a x y : Nat) (_ : Math.IsMin (fun n => a = n) y) (_ : x*x*x = a*a*a) : x = y := by core_arith
+contract Unanswered {
+  state x: UInt
+
+  external set(a: UInt) { require a <= 2^60 x = a }
+
+  external view same(a: String[40], b: String[40]) = if a == b then 1 else 0
+
+  external view itself(a: UInt) {
+    require a > 0
+    return a * a / a + a % a + a / a
+  }
+
+  external square() {
+    let s = min ? { s * s >= x * x }
+    x = s
+  }
+
+  // Without a number if `a` is zero, and zero otherwise.
+  external view nothing(a: UInt) {
+    let s = max ? { s * a <= 0 }
+    return s
+  }
+
+  // Four fees with a minimum. With three of them it verifies, and with four without the root.
+  external view fees(a: UInt) {
+    require a <= 2^60
+    let fee0 = if a / 100 > 1 then a / 100 else 1
+    let v1 = if a > fee0 then a - fee0 else 0
+    let fee1 = if v1 / 101 > 2 then v1 / 101 else 2
+    let v2 = if v1 > fee1 then v1 - fee1 else 0
+    let fee2 = if v2 / 102 > 3 then v2 / 102 else 3
+    let v3 = if v2 > fee2 then v2 - fee2 else 0
+    let fee3 = if v3 / 103 > 4 then v3 / 103 else 4
+    let v4 = if v3 > fee3 then v3 - fee3 else 0
+    let s = max ? { s * s <= v4 }
+    return s
+  }
+}

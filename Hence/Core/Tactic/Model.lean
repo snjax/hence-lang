@@ -86,16 +86,19 @@ private partial def sumOfWords (e : Expr) : Bool :=
   else false
 
 /-- Equations `a + b * 2^256 = t` for the words of a number that the code computes as a whole, by their places and
-with these words. Neither word has an operation of its own, so such an equation defines both. -/
+with the words that they define. None of the words has an operation of its own. A test may have given one of them a
+number, such as an upper word that has to be zero, and the equation still defines the others. -/
 def wholes (facts : Array Expr) : Array (Nat × Array FVarId) := Id.run do
   let own := definitions facts
+  let computed (v : FVarId) := (own.get? v).any fun k => (eq? facts[k]!).all fun (_,t) => (lit? t).isNone
   let mut out := #[]
   for h : i in [0:facts.size] do
     let some (a,t) := eq? facts[i] | continue
     unless sumOfWords a do continue
     let words := (collectFVars {} a).fvarIds
-    if words.size < 2 || words.any fun v => own.contains v || t.containsFVar v then continue
-    out := out.push (i,words)
+    if words.size < 2 || words.any fun v => computed v || t.containsFVar v then continue
+    let open_ := words.filter (!own.contains ·)
+    unless open_.isEmpty do out := out.push (i,open_)
   return out
 
 /-- Subterms with a given head. -/
@@ -649,13 +652,29 @@ def speaksOfNumbers (e : Expr) : MetaM Bool := do
     return true
   found.get
 
-/-- `low + high*2^256` for two variables. -/
-def twoWords? (e : Expr) : Option (Expr × Expr) := do
-  let (low,rest) ← bin? e ``HAdd.hAdd
-  let (a,b) ← bin? rest ``HMul.hMul
-  let high ← if lit? b == some EVM.modulus then some a else if lit? a == some EVM.modulus then some b else none
-  guard (low.isFVar && high.isFVar)
-  return (low,high)
+/-- The unknowns in a number that is written in words, each with what it takes from the value of the number: the words of
+`low + high*2^256`, also if there are more of them, or `x` itself in `x % 2^256 + x/2^256*2^256`. -/
+def words? (e : Expr) : Option (Array (Expr × (Nat → Nat))) := do
+  let rec parts (e : Expr) (fuel : Nat) : List (Expr × Nat) := match fuel, bin? e ``HAdd.hAdd with
+    | fuel+1, some (a,b) => parts a fuel ++ parts b fuel
+    | _, _ => match bin? e ``HMul.hMul with
+      | some (a,b) => match lit? b, lit? a with
+        | some k, _ => [(a,k)]
+        | _, some k => [(b,k)]
+        | _, _ => [(e,1)]
+      | none => [(e,1)]
+  let all := parts e 8
+  guard (1 < all.length)
+  if let [(low,1),(high,k)] := all then
+    if let (some (x,m),some (y,n)) := (bin? low ``HMod.hMod,bin? high ``HDiv.hDiv) then
+      guard (x.isFVar && x == y && k == EVM.modulus && lit? m == some k && lit? n == some k)
+      return #[(x,id)]
+  let mut out := #[]
+  for i in [0:all.length] do
+    let (x,_) ← all.find? (·.2 == EVM.modulus^i)
+    guard (x.isFVar && !out.any (·.1 == x))
+    out := out.push (x,fun n => if i+1 = all.length then n / EVM.modulus^i else n / EVM.modulus^i % EVM.modulus)
+  return out
 
 /-- The least or the greatest number with a property, if `h` denies the property for the number before or
 after `x` and another fact states it for `x`. -/
@@ -718,17 +737,20 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
             todo := (sources[j]?.map (·.uses.toList)).getD [] ++ todo
       return true
     for h in hyps do
-      if let some (a,b) := eq? h then
+      -- What a long division has left follows from the part of the quotient that it has found.
+      let equation := match h.consumeMData.getAppFnArgs with
+        | (``Math.Division.Inv,#[a,b,q,r]) => some (r,mkNatSub a (mkNatMul q b))
+        | _ => eq? h
+      if let some (a,b) := equation then
         for (x,y) in [(a,b),(b,a)] do
-          -- a number in two words gives a value to both of them
-          if let some (low,high) := twoWords? x then
-            if let (some i,some j) := (← index low,← index high) then
-              if i != j then
-                let c ← term y [] 60
-                -- one of them may have a value already, such as an upper word that is zero
-                for (i,part) in [(i,(· % EVM.modulus)),(j,(· / EVM.modulus))] do
-                  unless !free sources i || reaches sources c.uses i do
-                    sources := sources.set! i (.value ⟨c.uses,fun ρ => part (c.run ρ)⟩)
+          -- a number in several words gives a value to each of them
+          if let some words := words? x then
+            let c ← term y [] 60
+            -- one of them may have a value already, such as an upper word that is zero
+            for (w,part) in words do
+              if let some i ← index w then
+                unless !free sources i || reaches sources c.uses i do
+                  sources := sources.set! i (.value ⟨c.uses,fun ρ => part (c.run ρ)⟩)
           if let some i ← index x then
             if free sources i then
               let c ← term y [] 60

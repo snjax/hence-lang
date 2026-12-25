@@ -207,7 +207,7 @@ def product (e : Expr) : Bool :=
     | none => false).isSome
 
 /-- Definitions `v = t` with those of the variables in `t` first, otherwise in the given order. An equation for the
-two words of a number (`wholes`) stands before the operations that use them. What
+words of a number (`wholes`) stands before the operations that use them. What
 the tests without a product need comes before everything else: they bound the inputs, and an operation
 that is learned before its bounds keeps its wrap in all that uses it. -/
 partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.run do
@@ -256,7 +256,8 @@ partial def isWord (words : VarSet) (e : Expr) : Bool := Id.run do
 /-- Learns the hypotheses: every operation after those it uses, and every other fact as soon as its
 variables are defined, with those that have several cases last. The steps of a sequence are left out, unless something else uses them. A hypothesis waits for the others if the conditions of its sequences do not hold yet. `later` are
 statements that the caller reads afterwards, next to the goal. -/
-def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #[]) : M (Option MVarId) := do
+def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #[]) (names : Array (Expr × Expr) := #[]) :
+    M (Option MVarId) := do
   let operation (p : Expr) := match eq? p with
     | some (.fvar _,e) => (lit? e).isNone && !e.isFVar
     | _ => false
@@ -345,6 +346,30 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #
   -- now with everything that the other facts say
   modify ({· with gathering := false})
   renewed
+  -- A name for a quotient comes after the division that computes it: with the name in its steps nobody would know them
+  -- again. It comes before a division whose condition follows only with the name, such as that a part of a profit is a
+  -- word when the price has two.
+  unless names.isEmpty do
+    let mut still := #[]
+    for (p,h,fs) in waiting do
+      let mut ready := true
+      for f in fs do
+        if ready then ready := (← get).known.contains f.term || (← g.withContext (accept f))
+      if ready then
+        arrives p
+        let some g' ← learn g p h | return none
+        g := g'
+      else still := still.push (p,h,fs)
+    waiting := still
+    let some g' ← settle g | return none
+    g := g'
+    modify ({· with shares := true})
+    for (p,h) in names do
+      let some g' ← learn g p h | return none
+      g := g'
+    renewed
+    let some g' ← settle g | return none
+    g := g'
   for (p,h,fs) in waiting do
     arrives p
     for f in fs do

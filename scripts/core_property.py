@@ -80,7 +80,9 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
     with TemporaryDirectory(prefix="hence-property-") as tmp:
         file = Path(tmp) / "Properties.lean"
         file.write_text(text)
-        out, err, code = core.lean("--json", file)
+        out, err, code, short = core.bounded("--json", file)
+    if short:
+        raise RuntimeError(short)
     reports, done, failures, found, verified, carried, trust = [], False, [], [], None, False, {}
     for line in out.splitlines():
         message = json.loads(line)
@@ -196,6 +198,7 @@ def main(argv=None, command=None):
     parser.add_argument("--package", type=Path, help="state the properties for this package of the contract")
     parser.add_argument("--block-gas-limit", type=int, default=core.BLOCK, metavar="N", help="default: %(default)s")
     parser.add_argument("--clock", type=int, metavar="N", help="assume block times below 2^N, as the package was built")
+    parser.add_argument("--memory", type=float, metavar="GB", help="how much memory Lean may use (default: what is free, but at least three quarters of the whole)")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="compiled", help="default: %(default)s")
     args = parser.parse_args(argv)
     if args.clock is not None and (args.clock < 32 or not args.package):

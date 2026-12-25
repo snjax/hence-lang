@@ -33,6 +33,12 @@ register_option hence.core.caps : Bool := {
   descr := "the arm of a cap `if K < x then K else x` is bounded by the cap"
 }
 
+/-- Set by the prover itself, for the last attempt at a condition that nothing else has decided. -/
+register_option hence.core.quotients : Bool := {
+  defValue := false
+  descr := "a word whose value is a quotient by an unknown number keeps its name in all facts"
+}
+
 /-- What was set back, by thread. -/
 initialize forgotten : IO.Ref (List (UInt64 × Nat)) ← IO.mkRef []
 
@@ -52,6 +58,9 @@ def aside {α : Type} (x : MetaM α) : MetaM α := do
 
 /-- Whether words keep their names while their values are choices. To ask costs a path nothing. -/
 def naming : MetaM Bool := aside (return hence.core.names.get (← getOptions))
+
+/-- The same for words whose values are quotients by an unknown number. -/
+def sharing : MetaM Bool := aside (return hence.core.quotients.get (← getOptions))
 
 /-- Progress of a long run. -/
 def say (line : MessageData) : MetaM Unit := do

@@ -97,6 +97,10 @@ REJECTED = [
     ("entity P(id: UInt) { x: UInt } entity Q(id: UInt) { x: UInt } transition g(q: Q) { q.x = 1 } external f(p: P) { g(p) }", "expected Q, found P"),
     ("relation r(address): UInt state n: UInt invariant sum(r) = == n", "expected an expression"),
     ("state a, b, c: UInt invariant a < b < c", "comparisons cannot be chained"),
+    # A record is ordered against a number only if a number is its key. Two records are names and no quantities.
+    *((f"entity D(id: UInt) {{ n: UInt }} entity H(owner: address) {{ n: UInt }} enum K {{ low, high }} state count: UInt external f(d: D, e: D, h: H, k: K) {{ require {test} }}", said)
+      for test, said in [("d < e", "only numbers are ordered"), ("k < 1", "only numbers are ordered"), ("1 > k", "only numbers are ordered"),
+                         ("h < count", "cannot be compared"), ("count > h", "cannot be compared"), ("d + 1 > count", "needs numbers")]),
     ("state a, b: UInt invariant -a <= b", "expected an expression"),
     ("state x: UInt external f() { x = 1 x = y }", "unknown name y"),
     # Two changes that certainly meet.
@@ -206,6 +210,10 @@ APART = [
 SAME = [
     ("contract C { enum E { a, b } state x: UInt[E] invariant each k in E { x[k] <= 5 } }",
      "contract C { enum E { a, b } state x: UInt[E] invariant x[a] <= 5 invariant x[b] <= 5 }"),
+    # A record with a number as its key can stand on either side of a comparison with a number.
+    *((f"contract C {{ entity D(id: {key}) {{ n: UInt }} state count: uint256 invariant each d: D, {one} || d.n == 0 external f(d: D, m: UInt) {{ require {two} }} }}",
+       f"contract C {{ entity D(id: {key}) {{ n: UInt }} state count: uint256 invariant each d: D, {other} || d.n == 0 external f(d: D, m: UInt) {{ require {last} }} }}")
+      for key in ("UInt", "uint256") for one, other, two, last in [("d < count", "count > d", "d >= m", "m <= d"), ("d <= count", "count >= d", "d > m", "m < d")]),
     # Interfaces outside of the contracts belong to all of them.
     (TOKEN + "contract C { " + HOLDER + "}", "contract C { " + TOKEN + HOLDER + "}"),
     ("contract C { state o: address state n: UInt external payable f() { require caller == o && now > 5 n = paid } }",

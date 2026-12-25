@@ -1,0 +1,17 @@
+// VERIFIED
+// "The divisor is not zero" is a fact about the sign of a product. A proof that counts up to 10^18 takes all the memory.
+contract LargeDivisor {
+  const ONE = 10^18
+  entity Holder(account: address) { shares: uint256 }
+  state cash, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant cash <= 2^112 && supply <= 2^112
+
+  external view worthOf(who: Holder) = who.shares * cash / (ONE * (supply + 1))
+  external view turned(who: Holder) = who.shares * cash / ((supply + 1) * ONE)
+  external view left(who: Holder) = who.shares * cash % (ONE * (supply + 1))
+  external view asked(who: Holder) {
+    require ONE * (supply + 1) != 0
+    return who.shares
+  }
+}

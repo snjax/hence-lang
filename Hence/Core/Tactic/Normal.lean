@@ -108,6 +108,13 @@ def upperWord (m x : Expr) : M (Option (Expr × Expr)) := do
   let pf := C ``upper_word #[m,k,a,b,p,q,t,z,C ``lit_lt #[L 0,k,yes],C ``lit_lt #[L 0,m,yes],hz,hp,hq,le,ht]
   return some (r,← mkExpectedTypeHint pf (mkNatEq (mkNatMod x m) (mkNatMod r m)))
 
+theorem wraps_sub {m s a b : Nat} (le : b ≤ a) : (m*s+a-b)%m = (a-b)%m := by
+  rw [Nat.add_sub_assoc le,Nat.mul_add_mod]
+theorem wraps_sub_right {m s a b : Nat} (le : b ≤ a) : (s*m+a-b)%m = (a-b)%m := by rw [Nat.mul_comm]; exact wraps_sub le
+theorem wraps_sub_after {m s a b : Nat} (le : b ≤ a) : (a+m*s-b)%m = (a-b)%m := by rw [Nat.add_comm]; exact wraps_sub le
+theorem wraps_sub_after_right {m s a b : Nat} (le : b ≤ a) : (a+s*m-b)%m = (a-b)%m := by
+  rw [Nat.add_comm]; exact wraps_sub_right le
+
 /-- `x%m = x'%m` where factors and summands `a+m-b` with `b ≤ a` have become `a-b`. The reduction of such a
 difference is dropped under an outer one, so the rule for `(a+m-b)%m` does not see it there. -/
 partial def borrowless (m x : Expr) (part := false) : M (Option (Expr × Expr)) := do
@@ -120,12 +127,30 @@ partial def borrowless (m x : Expr) (part := false) : M (Option (Expr × Expr)) 
       let (b',q) ← match q with | some r => pure r | none => pure (b,← refl b)
       return some (mk a' b',C rule #[m,a,b,a',b',p,q])
   if let some r ← upperWord m x then return r
+  -- a word that was added against a wrap and then multiplied with the rest of its factor
+  if (← get).shares then
+    if let some (y,b) := bin? x ``HSub.hSub then
+      if let some (u,v) := bin? y ``HAdd.hAdd then
+        for (w,a,flip) in [(u,v,false),(v,u,true)] do
+          let some (c,s) := bin? w ``HMul.hMul | continue
+          let some (s,right) := if c == m then some (s,false) else if s == m then some (c,true) else none | continue
+          let some le ← proveLe b a | continue
+          let rule := match flip,right with
+            | false,false => ``wraps_sub | false,true => ``wraps_sub_right
+            | true,false => ``wraps_sub_after | true,true => ``wraps_sub_after_right
+          return some (mkNatSub a b,C rule #[m,s,a,b,le])
   unless part do return none
   let some (y,b) := bin? x ``HSub.hSub | return none
   let some (a,w) := bin? y ``HAdd.hAdd | return none
   let (a,rule) ← if w == m then pure (a,``wrap_sub) else if a == m then pure (w,``wrap_sub') else return none
-  let some le ← proveLe b a | return none
-  return some (mkNatSub a b,C rule #[m,a,b,le])
+  if let some le ← proveLe b a then return some (mkNatSub a b,C rule #[m,a,b,le])
+  -- the low word of a longer number: `b` can be larger than it, but not larger than the number
+  unless (← get).shares && rule == ``wrap_sub do return none
+  let some (A,k) := bin? a ``HMod.hMod | return none
+  unless k == m do return none
+  let some small ← under b m | return none
+  let some le ← proveLe b A | return none
+  return some (mkNatSub A b,C ``low_difference #[m,A,b,le,C ``Nat.le_of_lt #[b,m,small]])
 
 /-- `a*b%m = n%m` for equal polynomials, also when one side is already free of inner
 reductions. -/
@@ -855,9 +880,54 @@ def wordDifference (e a b m : Expr) : M (Option Simp.Result) := do
     return ← done (mkNatSub a b) (C ``word_sub #[m,a,b,le,lt])
   return none
 
+/-- The high part of a difference in two words, `x/k - flag (x%k < y)`, also with a number added against a wrap. -/
+def highDifference? (a b : Expr) : M (Option Simp.Result) := do
+  let some (p,_) := flag? b | return none
+  let some (u,y) := rel? p ``LT.lt | return none
+  let some (x,k) := bin? u ``HMod.hMod | return none
+  if (lit? k).isNone then return none
+  let high := mkNatDiv x k
+  let top := (bin? a ``HAdd.hAdd).bind fun (a,c) => if a == high && (lit? c).isSome then some c else none
+  unless a == high || top.isSome do return none
+  let some small ← under y k | return none
+  let some le ← proveLe y x | return none
+  let r := mkNatDiv (mkNatSub x y) k
+  match top with
+  | some c => done (mkNatAdd r c) (C ``sub_high_top #[k,x,y,c,small,le])
+  | none => done r (C ``sub_high #[k,x,y,small,le])
+
 theorem part_sub {a b r : Nat} (h : a = r+b) : a-b = r := by rw [h,Nat.add_sub_cancel]
 
 theorem lt_sub_lit (k x c : Nat) : (k < x-c) = (k+c < x) := propext Nat.lt_sub_iff_add_lt
+
+/-- The word that names `x/d`, if the term is `x/(c*d)` or `x/(d*c)`: the name, `x`, `c`, `d`, the order and the proof. -/
+def highOf? (named : ExprMap (Expr × Expr)) (e : Expr) : Option (Expr × Expr × Expr × Expr × Bool × Expr) := do
+  let (x,m) ← bin? e ``HDiv.hDiv
+  let (a,b) ← bin? m ``HMul.hMul
+  [(a,b,false),(b,a,true)].findSome? fun (c,d,flip) => (named[mkNatDiv x d]?).map fun (v,h) => (v,x,c,d,flip,h)
+
+/-- The word that names `n/d`, if the term compares `n` with `c*d`: the name, `n`, `c`, `d`, the order of the product,
+whether the product is on the left, and the proof. -/
+def comparedWith? (named : ExprMap (Expr × Expr)) (e : Expr) : Option (Expr × Expr × Expr × Expr × Bool × Bool × Expr) := do
+  let (m,n,left) ← (rel? e ``LE.le).map (fun (a,b) => (a,b,true)) <|> (rel? e ``LT.lt).map (fun (a,b) => (b,a,false))
+  let (a,b) ← bin? m ``HMul.hMul
+  [(a,b,false),(b,a,true)].findSome? fun (c,d,flip) => (named[mkNatDiv n d]?).map fun (v,h) => (v,n,c,d,flip,left,h)
+
+/-- Whether a name takes the place of the term or of a part of it. -/
+def nameable (named : ExprMap (Expr × Expr)) (e : Expr) : Bool :=
+  named.contains e || (highOf? named e).isSome || (comparedWith? named e).isSome
+
+theorem named_least {n c d v l : Nat} (h : n/d = v) (low : l ≤ d) (pos : Nat.blt 0 l = true) : (c*d ≤ n) = (c ≤ v) :=
+  h ▸ propext (Nat.le_div_iff_mul_le (Nat.lt_of_lt_of_le (by simpa using pos) low)).symm
+theorem named_least' {n c d v l : Nat} (h : n/d = v) (low : l ≤ d) (pos : Nat.blt 0 l = true) : (d*c ≤ n) = (c ≤ v) := by
+  rw [Nat.mul_comm]; exact named_least h low pos
+theorem named_most {n c d v l : Nat} (h : n/d = v) (low : l ≤ d) (pos : Nat.blt 0 l = true) : (n < c*d) = (v < c) :=
+  h ▸ propext (Nat.div_lt_iff_lt_mul (Nat.lt_of_lt_of_le (by simpa using pos) low)).symm
+theorem named_most' {n c d v l : Nat} (h : n/d = v) (low : l ≤ d) (pos : Nat.blt 0 l = true) : (n < d*c) = (v < c) := by
+  rw [Nat.mul_comm]; exact named_most h low pos
+
+theorem named_high {x c d v : Nat} (h : x/d = v) : x/(c*d) = v/c := by rw [Nat.mul_comm,← Nat.div_div_eq_div_mul,h]
+theorem named_high' {x c d v : Nat} (h : x/d = v) : x/(d*c) = v/c := by rw [← Nat.div_div_eq_div_mul,h]
 
 /-- One rewriting step at the root of a term whose parts are already normal. -/
 def step (e : Expr) : M (Option Simp.Result) := do
@@ -866,13 +936,24 @@ def step (e : Expr) : M (Option Simp.Result) := do
     return ← if true? then done (mkConst ``True) (mkApp2 (mkConst ``eq_true) e h)
       else done (mkConst ``False) (mkApp2 (mkConst ``eq_false) e h)
   if let some (t,h) := (← get).defs[e]? then return ← done t h
-  if (← get).names then
+  if (← get).names || (← get).shares then
     if let some (v,h) := (← get).named[e]? then return ← done v h
+    -- the high word of a named quotient: `n/(c*d)` is `n/d/c`
+    if let some (v,x,c,d,flip,h) := highOf? (← get).named e then
+      return ← done (mkNatDiv v c) (if flip then C ``named_high' #[x,c,d,v,h] else C ``named_high #[x,c,d,v,h])
+    if let some (v,n,c,d,flip,left,h) := comparedWith? (← get).named e then
+      let (l,q) ← lo d
+      if 0 < l then
+        let name := match left,flip with
+          | true,false => ``named_least | true,true => ``named_least' | false,false => ``named_most | false,true => ``named_most'
+        let args := #[n,c,d,v,L l,h,q,yes]
+        return ← done (if left then mkNatLE c v else mkNatLT v c) (C name args)
   if e.isAppOfArity ``Or 2 || e.isAppOfArity ``And 2 then return ← byParts e
   -- A number less a part of it. The two may be the same products in another order.
   if let some (a,b) := bin? e ``HSub.hSub then
     if (lit? a).isSome || (lit? b).isSome then return none
     if let some r ← lessHigh? e a b then return some r
+    if (← get).shares then if let some r ← highDifference? a b then return some r
     if let some r ← restDifference? under quotientOf e a b then return some r
     let some r ← Mono.minus? a b | return none
     let some h ← Mono.equal? a (mkNatAdd r b) | return none

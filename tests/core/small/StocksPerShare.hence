@@ -1,0 +1,57 @@
+// VERIFIED
+// A pool of two stocks. A part of the fee leaves it, all quotients are rounded in its favour, and the product of the stocks for
+// each share never falls: neither by a trade nor when somebody joins or leaves.
+contract StocksPerShare {
+  const MILLE = 1000
+  const MAX = 2^112
+  state x, y, supply, fee, taken: uint256
+  entity Member(who: address) { shares: uint256 }
+
+  invariant x <= MAX && y <= MAX && supply <= MAX && fee <= 30
+  invariant sum(Member.shares) = supply
+  invariant supply > 0 || x == 0 && y == 0
+  invariant nondecreasing(x * y / (supply * supply))
+
+  constructor(rate: UInt) {
+    require rate <= 30
+    fee = rate
+  }
+
+  external start(a: UInt, b: UInt) {
+    require supply == 0 && a > 0 && b > 0 && a <= MAX && b <= MAX
+    x = a
+    y = b
+    supply = a
+    Member(caller).shares += a
+  }
+
+  external sell(a: UInt, least: UInt) {
+    require supply > 0 && a > 0 && x + a <= MAX
+    let out = a * (MILLE - fee) * y / (x * MILLE + a * (MILLE - fee))
+    require out >= least
+    x += a - a * fee / 5000
+    taken = a * fee / 5000
+    y -= out
+    return out
+  }
+
+  external join(a: UInt) {
+    require supply > 0 && a > 0
+    let b = (a * y + x - 1) / x
+    let shares = a * supply / x
+    require x + a <= MAX && y + b <= MAX && supply + shares <= MAX
+    x += a
+    y += b
+    supply += shares
+    Member(caller).shares += shares
+    return b
+  }
+
+  external leave(shares: UInt) {
+    require shares > 0 && shares <= Member(caller).shares && shares < supply
+    x -= shares * x / supply
+    y -= shares * y / supply
+    supply -= shares
+    Member(caller).shares -= shares
+  }
+}

@@ -524,6 +524,13 @@ example (n : Nat) (_ : n ≤ 300) : Power.Capped 10 n (2^256-1) 1 10 n ∧ clog 
 open Math in
 example (n x l : Nat) (_ : n < 78) (_ : l < 2^256) (_ : Power.Inv 10 n x l) (_ : ¬ l = 0) :
     Power.Inv 10 n (x*10 % 2^256) ((l + 2^256 - 1)%2^256) ∧ (l + 2^256 - 1)%2^256 < l := by core_arith
+-- Equations that lead back to the variable they start from.
+open Math in
+example (n x l m : Nat) (_ : n < 78) (_ : l < 2^256) (_ : Power.Inv 10 n x l) (_ : ¬ l = 0) (_ : l = m) (_ : m = l) :
+    Power.Inv 10 n (x*10 % 2^256) ((l + 2^256 - 1)%2^256) ∧ (l + 2^256 - 1)%2^256 < l := by core_arith
+open Math in
+example (n x l m k : Nat) (_ : n < 78) (_ : l < 2^256) (_ : Power.Inv 10 n x l) (_ : ¬ l = 0) (_ : l = m) (_ : m = k)
+    (_ : k = l) : Power.Inv 10 n (x*10 % 2^256) ((l + 2^256 - 1)%2^256) ∧ (l + 2^256 - 1)%2^256 < l := by core_arith
 open Math in
 example (a n x x' y y' l : Nat) (_ : x < 2^256) (_ : ¬ x' = 0)
     (_ : Power.Capped a n (2^256-1) (x+2^256*x') (y+2^256*y') l) (_ : l = 0) (_ : a^n < 2^256) : False := by core_arith
@@ -823,6 +830,49 @@ example (debt : Nat → Nat) (b c p w x hi : Nat) (_ : ¬debt b = 0 → ¬c = 0)
     (_ : c < modulus) (_ : p < modulus)
     (_ : hi = (c*p/modulus + modulus - if c*p % modulus = 0 then 1 else 0) % modulus) (_ : x < hi) :
     x < (c*p-1)/modulus := by condensed; assumption
+
+theorem as_difference (a b : Nat) : (b < a) = ¬a-b = 0 := by apply propext; omega
+
+open Lean Elab Tactic Meta in
+/-- From `h : b < a` comes the bound `1 ≤ a - b`, noted like those that take the solver, and then the fact `¬a - b = 0` stands
+in place of `h`. It is read again. Then the facts still have to say `b < a`. -/
+elab "reads_again " h:term : tactic => withMainContext do
+  let h ← Elab.Term.elabTerm h none
+  let some (b,a) := rel? (← instantiateMVars (← inferType h)) ``LT.lt | throwError "not of the form b < a"
+  let g ← getMainGoal
+  let saved ← saveState
+  let run : M (Array Expr) := do
+    let some g ← learn g (← inferType h) h | throwError "the fact is a contradiction"
+    let some g ← g.withContext do
+        let fact := (← get).facts.back!
+        let note ← mkExpectedTypeHint (← mkAppM ``Nat.sub_pos_of_lt #[fact]) (mkNatLE (mkNatLit 1) (mkNatSub a b))
+        modify fun s => {s with facts := s.facts.push note}
+        let rule ← mkAppM ``as_difference #[a,b]
+        let some (_,_,new) := (← inferType rule).eq? | throwError "no equation"
+        replaceFact g fact {expr := new, proof? := rule} #[]
+      | throwError "the facts contradict each other"
+    let some g ← g.withContext do
+        let new := (← get).facts.back!
+        let (r,notes) ← readAgain new (← instantiateMVars (← inferType new))
+        replaceFact g new r notes
+      | throwError "the facts contradict each other"
+    -- as `condense` does it: only what is a fact gets into the context, and the notes do not
+    g.withContext do ((← get).facts.filter (·.isFVar)).mapM fun f => do instantiateMVars (← inferType f)
+  let left ← run.run' {}
+  saved.restore
+  let goal ← mkArrowN left (← mkAppM ``LT.lt #[b,a])
+  let goal ← mkFreshExprMVar goal
+  let (_,g) ← (← goal.mvarId!.clear h.fvarId!).intros
+  setGoals [g,← getMainGoal]
+
+example (a b : Nat) (h : b < a) : True := by
+  reads_again h
+  · omega
+  · trivial
+example (a b c d : Nat) (h : b*c < a+d) : True := by
+  reads_again h
+  · omega
+  · trivial
 
 -- Two searches for the same number: without a fee the second level is the first one.
 example (a b x y fee : Nat) (_ : fee = 0)
@@ -1640,6 +1690,18 @@ elab "has_values" : tactic => withMainContext do
 example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : (x+m/x)/2 < x) : True := by has_values
 example (m x y : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : m < modulus) (_ : y = (x+m/x)/2)
     (_ : y < modulus) (_ : ¬(x-y ≤ 1)) : True := by has_values
+-- The words of a number that the code computes as a whole follow from it, also if there are three of them.
+example (x y z u v w : Nat) (_ : x < modulus) (_ : y < modulus) (_ : z < modulus) (_ : 2^200 < x) (_ : 2^200 < y) (_ : 2^200 < z)
+    (_ : u < modulus) (_ : v < modulus) (_ : w < modulus)
+    (_ : u + v * modulus +
+      w * 13407807929942597099574024998205846127479365820592393377723561443721764030073546976801874298166903427690031858186486050853753882811946569946433649006084096 =
+        x * y * z) : True := by has_values
+-- One number that is written in two parts.
+example (x y z n : Nat) (_ : x < modulus) (_ : y < modulus) (_ : z < modulus) (_ : 2^200 < x) (_ : 2^200 < y)
+    (_ : n % modulus + n / modulus * modulus = if x * y < z then z - x * y else x * y - z) : True := by has_values
+-- The loop of a long division. What is left follows from the quotient so far.
+example (x y b q r : Nat) (_ : x < modulus) (_ : y < modulus) (_ : 2^200 < x) (_ : 2^200 < y) (_ : 2^100 < b) (_ : b < modulus)
+    (_ : Math.Division.Inv (x * y) b q (r % modulus + r / modulus * modulus)) (_ : 0 < q) (_ : b < r) : True := by has_values
 -- A solver that has finished.
 example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : x ≤ (x+m/x)/2) : True := by has_values
 /-- error: no values -/
@@ -2155,7 +2217,17 @@ variable (a b c d i s x : Nat) (_ : a < modulus) (_ : b < modulus) (_ : c < modu
 example (_ : 0 < a) (_ : 0 < b) : s*(i + 78156646155174841979727994598816262306175212592076161876661508869554232690281*(441711766194596082395824375185729628956870974218904739530401550323154944*((a*b + 999999999999999999)/modulus%1000000000000000000 - flag ((a*b + 999999999999999999)%modulus < (a*b - 1)%1000000000000000000)) + ((a*b + 999999999999999999) - (a*b - 1)%1000000000000000000)%modulus/262144)%modulus)/x = s*(i + (a*b + 999999999999999999)/1000000000000000000%modulus)/x := by core_arith
 example (_ : 0 < a) (_ : 0 < b) (_ : (a*b - 1)%1000000000000000000 ≤ (a*b + 999999999999999999)%modulus) : s*(i + 78156646155174841979727994598816262306175212592076161876661508869554232690281*(441711766194596082395824375185729628956870974218904739530401550323154944*((a*b + 999999999999999999)/modulus%1000000000000000000) + ((a*b + 999999999999999999) - (a*b - 1)%1000000000000000000)%modulus/262144)%modulus)/x = s*(i + (a*b + 999999999999999999)/1000000000000000000%modulus)/x := by core_arith
 example (_ : 0 < a) (_ : 0 < b) (_ : 0 < c) : s*(i + 78156646155174841979727994598816262306175212592076161876661508869554232690281*(441711766194596082395824375185729628956870974218904739530401550323154944*((a*(if c < b then c else b) + 999999999999999999)/modulus%1000000000000000000 - flag ((a*(if c < b then c else b) + 999999999999999999)%modulus < (a*(if c < b then c else b) - 1)%1000000000000000000)) + ((a*(if c < b then c else b) + 999999999999999999) - (a*(if c < b then c else b) - 1)%1000000000000000000)%modulus/262144)%modulus)/x = s*(i + (a*(if c < b then c else b) + 999999999999999999)/1000000000000000000%modulus)/x := by core_arith
+-- A factor can itself be a quotient that is rounded up. By a number `d` it is not zero if its dividend is not.
+example (d : Nat) (_ : d < modulus) (_ : 0 < a) (_ : 0 < b) (_ : 0 < d) : s*(i + 78156646155174841979727994598816262306175212592076161876661508869554232690281*(441711766194596082395824375185729628956870974218904739530401550323154944*((a*((b + d - 1)/d) + 999999999999999999)/modulus%1000000000000000000 - flag ((a*((b + d - 1)/d) + 999999999999999999)%modulus < (a*((b + d - 1)/d) - 1)%1000000000000000000)) + ((a*((b + d - 1)/d) + 999999999999999999) - (a*((b + d - 1)/d) - 1)%1000000000000000000)%modulus/262144)%modulus)/x = s*(i + (a*((b + d - 1)/d) + 999999999999999999)/1000000000000000000%modulus)/x := by core_arith
 -- A product with zero is zero, and there the code computes something else.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (d : Nat) (_ : 0 < d) (_ : d < modulus) : 0 < (b + d - 1)/d := by core_arith
+example (d : Nat) (_ : 0 < d) (_ : d < modulus) (_ : 0 < b) : 0 < (b + d - 1)/d := by core_arith
+example (d : Nat) (_ : 0 < d) (_ : d < modulus) (_ : 2 ≤ b) : 0 < (b + d - 2)/d := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (d : Nat) (_ : 0 < d) (_ : d < modulus) (_ : 0 < b) : 0 < (b + d - 2)/d := by core_arith
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (_ : 0 < b) : 78156646155174841979727994598816262306175212592076161876661508869554232690281*(441711766194596082395824375185729628956870974218904739530401550323154944*((a*b + 999999999999999999)/modulus%1000000000000000000 - flag ((a*b + 999999999999999999)%modulus < (a*b - 1)%1000000000000000000)) + ((a*b + 999999999999999999) - (a*b - 1)%1000000000000000000)%modulus/262144)%modulus = (a*b + 999999999999999999)/1000000000000000000%modulus := by core_arith
@@ -2733,5 +2805,99 @@ example (A S g : Nat) : (A+1)*(g/10*(S+1)/(A+g+1)) ≤ g*(S+1) := by core_arith
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (A S g : Nat) : (A+1)*(g*2*(S+1)/(A+g+1) + S+1) ≤ (A+g+1)*(S+1) := by core_arith
+
+/-! ### The product of two stocks for each share
+
+A trade at a rounded price of which a part of the fee leaves the stock, both ways of rounding, and who joins or leaves.
+-/
+
+example (x y v f s : Nat) (_ : 0 < v) (_ : 0 < x) (_ : f ≤ 30) (_ : 0 < y) (_ : 0 < s) :
+  x*y*(s*s) ≤ (x + (v - v*f/5000)) * (y - v*((1000-f)*y)/(v*(1000-f) + 1000*x)) * (s*s) := by core_arith
+example (x y o f s : Nat) (_ : 0 < o) (_ : 0 < x) (_ : f ≤ 30) (_ : o < y) (_ : 0 < s) :
+  x*y*(s*s) ≤ (x + ((1000*(o*x) - 1)/((1000-f)*(y-o)) + 1)) * (y-o) * (s*s) := by core_arith
+example (x y o f s : Nat) (_ : 0 < o) (_ : 0 < x) (_ : f ≤ 30) (_ : o < y) (_ : 0 < s) :
+  x*y*(s*s) ≤ (x + ((1000*(o*x) - 1)/((1000-f)*(y-o)) + 1 - f*(1 + (1000*(o*x) - 1)/((1000-f)*(y-o)))/5000)) *
+    (y-o) * (s*s) := by core_arith
+example (x y s u : Nat) (_ : 0 < u) (_ : u < s) :
+  x*y*((s-u)*(s-u)) ≤ (x - u*x/s) * (y - u*y/s) * (s*s) := by core_arith
+example (x y s v : Nat) (_ : 0 < v) (_ : 0 < x) (_ : 0 < s) :
+  x*y*((s + s*v/x)*(s + s*v/x)) ≤ (x + v) * (y + (v*y + x - 1)/x) * (s*s) := by core_arith
+example (x y s v : Nat) (_ : 0 < v) (_ : 0 < x) (_ : 0 < s) : y*(s + s*v/x) ≤ (y + (v*y+x-1)/x)*s := by core_arith
+-- ten times as much of the fee leaves
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y v f s : Nat) (_ : 0 < v) (_ : 0 < x) (_ : f ≤ 30) (_ : 0 < y) (_ : 0 < s) :
+  x*y*(s*s) ≤ (x + (v - v*f/500)) * (y - v*((1000-f)*y)/(v*(1000-f) + 1000*x)) * (s*s) := by core_arith
+-- the trade pays out one more
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y v f s : Nat) (_ : 0 < v) (_ : 0 < x) (_ : f ≤ 30) (_ : 0 < y) (_ : 0 < s) :
+  x*y*(s*s) ≤ (x + (v - v*f/5000)) * (y - (v*((1000-f)*y)/(v*(1000-f) + 1000*x) + 1)) * (s*s) := by core_arith
+-- the price is rounded down
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y o f s : Nat) (_ : 0 < o) (_ : 0 < x) (_ : f ≤ 30) (_ : o < y) (_ : 0 < s) :
+  x*y*(s*s) ≤ (x + ((1000*(o*x) - 1)/((1000-f)*(y-o)) - f*((1000*(o*x) - 1)/((1000-f)*(y-o)))/5000)) *
+    (y-o) * (s*s) := by core_arith
+-- one of the two parts is rounded up
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y s u : Nat) (_ : 0 < u) (_ : u < s) :
+  x*y*((s-u)*(s-u)) ≤ (x - (u*x/s + 1)) * (y - u*y/s) * (s*s) := by core_arith
+-- who joins pays the second stock rounded down
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y s v : Nat) (_ : 0 < v) (_ : 0 < x) (_ : 0 < s) :
+  x*y*((s + s*v/x)*(s + s*v/x)) ≤ (x + v) * (y + v*y/x) * (s*s) := by core_arith
+
+/-! ### More stocks, and stocks that count more than once
+
+Who joins or leaves moves all stocks in one ratio: then each of them alone decides, for any sum of products of one degree.
+-/
+
+-- three stocks, join
+example (x y z s n : Nat) (_ : 0 < n) (_ : 0 < s) :
+  x*y*z*((n+s)*(n+s)*(n+s)) ≤ (x + (s + n*x - 1)/s) * (y + (s + n*y - 1)/s) * (z + (s + n*z - 1)/s) * (s*s*s) := by core_arith
+-- three stocks, leave
+example (x y z s n : Nat) (_ : 0 < n) (_ : n < s) :
+  x*y*z*((s-n)*(s-n)*(s-n)) ≤ (x - x*n/s) * (y - n*y/s) * (z - n*z/s) * (s*s*s) := by core_arith
+-- one stock twice, add
+example (m t s n : Nat) (_ : 0 < n) (_ : 0 < s) :
+  m*m*t*((n+s)*(n+s)*(n+s)) ≤ ((n*m+s-1)/s + m) * ((n*m+s-1)/s + m) * ((n*t+s-1)/s + t) * (s*s*s) := by core_arith
+-- one stock twice, remove
+example (m t s n : Nat) (_ : 0 < n) (_ : n < s) :
+  m*m*t*((s-n)*(s-n)*(s-n)) ≤ (m - m*n/s) * (m - m*n/s) * (t - n*t/s) * (s*s*s) := by core_arith
+-- fourth degree, leave
+example (x y s n : Nat) (_ : 0 < n) (_ : n < s) :
+  x*y*(x*x+y*y)*((s-n)*(s-n)*((s-n)*(s-n))) ≤ (x - n*x/s) * (y - n*y/s) * ((x - n*x/s)*(x - n*x/s) + (y - n*y/s)*(y - n*y/s)) * (s*s*(s*s)) := by core_arith
+-- one stock twice, sell
+example (m t s a f : Nat) (_ : 0 < a) (_ : 0 < m) (_ : 0 < s) (_ : f ≤ 30) (_ : 0 < t) :
+  m*m*t*(s*s*s) ≤ (a+m)*(a+m)*(t - (t - ((t*(m*m) - 1)/(m*m + (2*(m*(a*(1000-f)/1000)) + a*(1000-f)/1000*(a*(1000-f)/1000))) + 1)))*(s*s*s) := by core_arith
+-- one stock twice, buy
+example (m t s a f : Nat) (_ : 0 < a) (_ : a < m) (_ : 0 < s) (_ : f ≤ 30) (_ : 0 < t) :
+  m*m*t*(s*s*s) ≤ (m-a)*(m-a)*(t + (1000 - f + 1000*((t*(m*m)-1)/((m-a)*(m-a)) + 1 - t) - 1)/(1000-f))*(s*s*s) := by core_arith
+-- one part rounded up
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (m t s n : Nat) (_ : 0 < n) (_ : n < s) :
+  m*m*t*((s-n)*(s-n)*(s-n)) ≤ (m - m*n/s) * (m - m*n/s) * (t - (n*t/s+1)) * (s*s*s) := by core_arith
+-- the rest rounded down
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (m t s a f : Nat) (_ : 0 < a) (_ : 0 < m) (_ : 0 < s) (_ : f ≤ 30) (_ : 0 < t) :
+  m*m*t*(s*s*s) ≤ (a+m)*(a+m)*((t*(m*m) - 1)/(m*m + (2*(m*(a*(1000-f)/1000)) + a*(1000-f)/1000*(a*(1000-f)/1000))))*(s*s*s) := by core_arith
+-- the fee is taken off instead of added
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (m t s a f : Nat) (_ : 0 < a) (_ : a < m) (_ : 0 < s) (_ : f ≤ 30) (_ : 0 < t) :
+  m*m*t*(s*s*s) ≤ (m-a)*(m-a)*(t + ((1000 - f)*((t*(m*m)-1)/((m-a)*(m-a)) + 1 - t))/1000)*(s*s*s) := by core_arith
+
+/-! ### A divisor with two differences, in either order -/
+
+example (n x y f g q : Nat) (_ : f < x) (_ : g < y) (_ : q = n/((x-f)*(y-g))) (_ : n/((y-g)*(x-f)) ≤ 100) : q ≤ 100 := by core_arith
+example (n x y f g q m : Nat) (_ : f < x) (_ : g < y) (_ : q = n/((x-f)*(y-g))) (_ : n/((y-g)*(x-f)) + m < modulus) : q + m < modulus := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n x y f g q : Nat) (_ : f < x) (_ : g < y) (_ : q = n/((x-f)*(y-g))) (_ : n/((y-g)*(x-f)) ≤ 100) : q ≤ 99 := by core_arith
 
 end Hence.Core.Tactic.Tests

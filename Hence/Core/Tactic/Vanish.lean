@@ -43,7 +43,7 @@ private def simplified (zero : Array (Expr × Expr)) (e : Expr) : MetaM Simp.Res
   for (_,h) in zero, i in [0:zero.size] do thms ← thms.add (.other (.num `zero i)) #[] h
   let ctx ← Simp.mkContext (config := {implicitDefEqProofs := false}) (simpTheorems := #[thms])
     (congrTheorems := ← getSimpCongrTheorems)
-  return (← simp e ctx #[← Simp.getSimprocs]).1
+  return (← simp e ctx #[← simprocs]).1
 
 /-- A proof of `False` from the numbers that are zero and those that are not. `prove` gets what remains of the
 property of an optimum. -/
