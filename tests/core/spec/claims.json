@@ -529,6 +529,9 @@
   "6 refuted",
   "7 proved"
  ],
+ "tests/core/small/EmptiedBox.hence": [
+  "7 refuted"
+ ],
  "tests/core/small/ExactPayment.hence": [
   "5 proved"
  ],
@@ -614,6 +617,9 @@
  "tests/core/small/HalfRoots.hence": [
   "7 proved",
   "8 proved"
+ ],
+ "tests/core/small/HalfTotal.hence": [
+  "6 refuted"
  ],
  "tests/core/small/Halved.hence": [
   "7 proved",
@@ -968,6 +974,9 @@
  ],
  "tests/core/small/RoundTripUp.hence": [
   "5 open"
+ ],
+ "tests/core/small/SameTotal.hence": [
+  "6 refuted"
  ],
  "tests/core/small/Scale.hence": [
   "7 proved"

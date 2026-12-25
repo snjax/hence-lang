@@ -1,0 +1,33 @@
+// VERIFIED
+// One way of a method empties an entry and the other changes it by an amount or leaves it. The total follows by `= ?`,
+// or by the old value of the entry although the line before sets it to 0.
+contract EmptiedBox {
+  state total: uint256
+  entity Box(owner: address) { n: uint256 }
+  invariant sum(Box.n) = total
+
+  external put(n: UInt) {
+    Box(caller).n += n
+    total = ?
+  }
+  external leave(sure: bool) {
+    if sure { Box(caller).n = 0 }
+    total = ?
+  }
+  external take(n: UInt, all: bool) {
+    if all { Box(caller).n = 0 } else { Box(caller).n -= n }
+    total = ?
+  }
+  external turn(n: UInt, up: bool) {
+    let me = Box(caller)
+    if up {
+      me.n += n
+      total += n
+    } else {
+      me.n = 0
+      total -= me.n
+    }
+  }
+
+  abi { view total, n = Box.n }
+}

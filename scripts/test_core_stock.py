@@ -9,6 +9,8 @@ the invariants, which are linear in the unknown once all else is a number.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
+from itertools import combinations
 import json
 from pathlib import Path
 import random
@@ -146,6 +148,14 @@ class Run(simulate.Run):
             return [hi if how == "greatest" else lo]
         if n != 2 or any(how != "only" for _, _, how in unknown):
             raise Unjudged("too many unknown values")
+        rows = [*zip(base, *slopes)]
+        equations = [r for r in rows if tuple(-x for x in r) in rows]
+        for (a, b, c), (d, e, f) in combinations(equations, 2):
+            if det := b*f-c*e:
+                x, y = Fraction(c*d-a*f, det), Fraction(a*e-b*d, det)
+                if x.denominator != 1 or y.denominator != 1 or x < unknown[0][1] or y < unknown[1][1] or min(gaps(int(x), int(y))) < 0:
+                    raise Revert("no value satisfies the invariants")
+                return [int(x), int(y)]
         found = []
         for x in range(unknown[0][1], DOMAIN):
             lo, hi = interval([a+k*x for a, k in zip(base, slopes[0])], slopes[1], unknown[1][1])
@@ -168,6 +178,13 @@ BEYOND = {
     # Their numbers outgrow the one word that a field has. The compiler gives a call that does it.
     "examples/auto/WideBid.hence": "line 7: accepted can need more than one word",
     "examples/auto/curves/ExactOut.hence": "line 9: scaledOut can need more than one word",
+    # This test has no other contract that they could create or that creates them, and no arguments fit them by chance.
+    "tests/core/small/Maker.hence": "Maker creates Box",
+    "tests/core/small/MakerOfClocked.hence": "MakerOfClocked creates Clocked",
+    "tests/core/small/MakerOfRoot.hence": "MakerOfRoot creates RootOf",
+    "tests/core/small/Appointed.hence": "no constructor arguments found",
+    "tests/core/small/FixedCreator.hence": "no constructor arguments found",
+    "tests/core/small/RootOfArgument.hence": "line 10: a constructor does not support a search for a root yet",
 }
 
 
@@ -361,8 +378,8 @@ def check(node, name, spec, out, calls, seed, plan=None):
     assert a == b, f"deployment with {args} reverted"
     same_state(a, b)
     ref.logs.clear()
-    methods = [m for m in spec["methods"]]
-    for call in planned:
+    methods = spec["methods"]
+    for call in planned if methods else ():
         m = rng.choice([m for m in methods if not m["view"]] or methods) if rng.random() < .8 else rng.choice(methods)
         args = arguments(rng, m["inputs"], ref.at[b].state, PEOPLE+[0, a])
         sender = rng.choice(PEOPLE[:3])
@@ -475,7 +492,9 @@ if __name__ == "__main__":
     ap.add_argument("--keep", action="store_true", help="continue after a failure")
     a = ap.parse_args()
     options = codegen.Options(packing=False) if a.runs is None else codegen.Options(packing=False, runs=a.runs, search=True)
-    files = [Path(f) for f in a.files] or [*CORPUS, *sorted(ROOT.glob("tests/core/*.hence")), *sorted(ROOT.glob("tests/core/round/**/*.hence"))]
+    files = [Path(f) for f in a.files] or [*CORPUS, *sorted(ROOT.glob("tests/core/*.hence")), *sorted(ROOT.glob("tests/core/round/**/*.hence")),
+                                              # A refused one cannot do what it says.
+                                              *(f for f in sorted(ROOT.glob("tests/core/small/*.hence")) if not f.read_text().startswith("// REFUSED"))]
     start, total, failed, refused = time.time(), {}, [], []
     with ThreadPoolExecutor(4) as pool:
         specs = list(pool.map(export, files))

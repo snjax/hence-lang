@@ -2172,7 +2172,12 @@ private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr ×
   let mut goal := g
   for ((new,old),i) in (news.zip olds).zip k.spec.invariants do
     let (some new,some old,.sum T _) := (new,old,i.rule) | continue
-    let some list ← goal.withContext <| keysIn (toExpr T) xs | continue
+    let some list ← goal.withContext (do
+        -- A way that touches no entry still needs to know that the sum stays, as after `if c { x(k) += n }`.
+        if let some list ← keysIn (toExpr T) xs then return some list
+        unless open_.any i.rule.reads do return none
+        some <$> mkListLit (← mkAppM ``List #[.const ``Nat []]) [])
+      | continue
     let proof ← goal.withContext do
       let nodup ← proved (← mkAppM ``List.Nodup #[list])
       let same ← withLocalDeclD `k (← mkAppM ``List #[.const ``Nat []]) fun x => do
