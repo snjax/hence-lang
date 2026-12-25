@@ -1,0 +1,17 @@
+// REFUSED condition
+// Both names can be the same holder, whose shares count twice then.
+contract NamedSame {
+  entity Holder(owner: address) { shares: uint256 }
+  state team, pool: address
+  state supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant Holder(team).shares + Holder(pool).shares <= supply
+  constructor(a: address, b: address) {
+    team = a
+    pool = b
+  }
+  external mint(n: UInt) {
+    supply += n
+    Holder(caller).shares += n
+  }
+}

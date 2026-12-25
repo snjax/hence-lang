@@ -1874,9 +1874,10 @@ private def entriesIn (e : Expr) : MetaM (Array (Expr × Expr × List Expr)) := 
     unless (← hits.get).contains x do hits.modify (·.push x)
   hits.get
 
-/-- A rule about every key speaks of entries that the method did not touch. Together with the touched ones they are at
-most the sum of their table. Only entries count that the goal needs, directly or through the rules about them. -/
-private def beside (g : MVarId) (xs : Array (Expr × List Expr)) : TacticM (Option MVarId) := g.withContext do
+/-- The sums in the context, each with the touched entries of its table and the others that the goal needs, directly or
+through the rules about them. Only sums with such others. -/
+private def untouched (g : MVarId) (xs : Array (Expr × List Expr)) :
+    MetaM (Array (FVarId × Expr × List (List Expr) × List (List Expr))) := g.withContext do
   let mut totals := #[]
   let mut rules := #[]
   for d in ← getLCtx do
@@ -1884,19 +1885,25 @@ private def beside (g : MVarId) (xs : Array (Expr × List Expr)) : TacticM (Opti
     let type ← instantiateMVars d.type
     if type.isAppOfArity ``Spec.Total 3 then totals := totals.push (d.fvarId,type.getArg! 0,type.getArg! 1)
     else if d.userName.eraseMacroScopes == `rule then rules := rules.push (← entriesIn type)
-  if totals.isEmpty then return some g
+  if totals.isEmpty then return #[]
   let mut needed ← entriesIn (← instantiateMVars (← g.getType))
   for _ in [0:rules.size] do
     let before := needed.size
     for es in rules do
       if es.any needed.contains then needed := needed ++ es.filter (!needed.contains ·)
     if needed.size == before then break
-  let mut proofs := #[]
-  for (h,s,T) in totals do
+  return totals.filterMap fun (h,s,T) => do
     let touched := (xs.filterMap fun (t,ks) => if t == T then some ks else none).toList.eraseDups
     let others := (needed.filterMap fun (s',t,ks) =>
       if s' == s && t == T && !touched.contains ks then some ks else none).toList
-    if others.isEmpty then continue
+    guard !others.isEmpty
+    return (h,T,touched,others)
+
+/-- A rule can speak of entries that the method did not touch. Together with the touched ones they are at most the sum of
+their table. -/
+private def beside (g : MVarId) (xs : Array (Expr × List Expr)) : TacticM (Option MVarId) := g.withContext do
+  let mut proofs := #[]
+  for (h,T,touched,others) in ← untouched g xs do
     let least (kss : List (List Expr)) : TacticM (Option Expr) := observing? do
       let some list ← keysIn T (kss.toArray.map ((T,·))) | throwError "no keys"
       mkAppM ``Spec.Total.le #[.fvar h,list,← proved (← mkAppM ``List.Nodup #[list])]
@@ -1913,6 +1920,32 @@ private def beside (g : MVarId) (xs : Array (Expr × List Expr)) : TacticM (Opti
     let some g' ← simplify g' h | return none
     g := g'
   return some g
+
+/-- Proves a condition after a commit. An entry that it names can be a touched one, such as that of the owner if the owner
+calls. The condition asks the same, so these are its cases. -/
+private partial def settle (g : MVarId) (xs : Array (Expr × List Expr)) (depth := 8) : TacticM Unit := do
+  let places := (← untouched g xs).flatMap fun (_,T,touched,others) => ((touched ++ others).map ((T,·))).toArray
+  let pair ← if depth == 0 then pure none else undecided g places
+  let some (a,b) := pair | do
+    if let some g ← beside g xs then arith g
+  let (yes,no) ← g.byCases (← g.withContext <| mkEq a b) `same
+  let next (g : MVarId) (xs : Array (Expr × List Expr)) : TacticM Unit := do
+    for g in ← compute g do for g in ← pieces g do settle g xs (depth-1)
+  unless ← dead? no.mvarId do next no.mvarId xs
+  unless ← dead? yes.mvarId do
+    let gone ← yes.mvarId.withContext do
+      for (x,symm) in [(a,false),(b,true)] do
+        unless x.isFVar do continue
+        if let some r ← observing? (substCore yes.mvarId yes.fvarId (symm := symm) (clearH := true)) then return some r
+      return none
+    if let some (σ,g) := gone then next g (xs.map fun (t,ks) => (t,ks.map σ.apply))
+    else
+      let mut g := yes.mvarId
+      for d in (← g.getDecl).lctx do
+        if d.fvarId != yes.fvarId && [`rule,`sum].contains d.userName.eraseMacroScopes then
+          let some g' ← simplify g d.fvarId | return
+          g := g'
+      next g (xs.map fun (t,ks) => (t,ks.map fun k => if k == a then b else k))
 
 /-- One invariant holds after the transition. -/
 private partial def keepInvariant (g : MVarId) (total : Option Expr) (xs : Array (Expr × List Expr)) :
@@ -1960,7 +1993,7 @@ private partial def keepInvariant (g : MVarId) (total : Option Expr) (xs : Array
       g := g'
     split g (keys.map .fvar) xs
   else
-    for g in ← compute g [``Spec.Rule.Holds] do for g in ← pieces g do arith g
+    for g in ← compute g [``Spec.Rule.Holds] do for g in ← pieces g do settle g xs
 where
   /-- Decides which touched place the keys name, if any. -/
   split (g : MVarId) (keys : Array Expr) (xs : Array (Expr × List Expr)) : TacticM Unit := do
@@ -1987,7 +2020,7 @@ where
         let some g' ← simplify g d.fvarId | return
         g := g'
     for h in ← compute g [``Spec.Expr.True] do for h in ← pieces h do
-      if let some h ← beside h xs then arith h
+      settle h xs
 
 /-- The specification leaves no better final value where it asks for one, or none
 at all. The first premise is about cover. -/

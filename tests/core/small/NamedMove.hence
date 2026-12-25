@@ -1,0 +1,24 @@
+// VERIFIED
+// The same with a transfer, where both sides can be one of the two.
+contract NamedMove {
+  entity Holder(owner: address) { shares: uint256 }
+  state team, pool: address
+  state supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant team != pool
+  invariant Holder(team).shares + Holder(pool).shares <= supply
+  constructor(a: address, b: address) {
+    require a != b
+    team = a
+    pool = b
+  }
+  external mint(n: UInt) {
+    require caller != team && caller != pool
+    supply += n
+    Holder(caller).shares += n
+  }
+  external transfer(to: Holder, n: UInt) {
+    Holder(caller).shares -= n
+    to.shares += n
+  }
+}
