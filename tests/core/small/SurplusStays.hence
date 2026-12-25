@@ -1,0 +1,30 @@
+// VERIFIED
+// Whoever leaves takes a part of the surplus, rounded down. A part of the shares is less than all of them, so a part of
+// the surplus stays, as the last rule wants it.
+contract SurplusStays {
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply: uint256
+  state open: bool
+  invariant sum(Holder.shares) = supply
+  invariant assets >= supply
+  invariant !open || assets > supply
+  external put(amount: UInt) {
+    require amount > 0
+    supply += amount
+    assets += amount
+    Holder(caller).shares += amount
+  }
+  external gift(amount: UInt) {
+    require amount > 0 && supply > 0
+    assets += amount
+    open = true
+  }
+  external leave(shares: UInt) {
+    require shares > 0 && shares <= Holder(caller).shares && shares < supply
+    let bonus = shares * (assets - supply) / supply
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets -= shares + bonus
+    return shares + bonus
+  }
+}

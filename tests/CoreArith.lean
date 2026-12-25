@@ -2464,4 +2464,30 @@ example (r x d : Nat) (_ : 0 < r) (_ : 0 < d) (_ : d ≤ x+1) : 0 < r*(x/d) := b
 #guard_msgs (error, substring := true) in
 example (r x d : Nat) (_ : 0 < r) (_ : d ≤ x) : 0 < r*(x/d) := by core_arith
 
+/-! ### A proper share leaves something
+
+`q*d/s` is less than `d` for `q < s`, also if `d` is a difference or a part that was rounded down before. -/
+
+section
+variable (q s a d t v : Nat)
+example (_ : q < s) (_ : 0 < d) : s + d - q - q*d/s > s - q := by core_arith
+example (_ : q < s) (_ : s < a) : s + q*(a-s)/s < a := by core_arith
+example (_ : q < s) (_ : s < a) (_ : a < 2^256) : s - q < a - q - q*(a-s)/s := by core_arith
+example (b : Nat) (_ : q < s) (_ : s < a) (_ : t ≤ v) (_ : 0 < v) (_ : b = q*((a-s)*t/v)/s) : s - q < a - q - b := by core_arith
+example (b : Nat) (_ : q < s) (_ : s < a) (_ : t ≤ v) (_ : 0 < v) (_ : b = q*(a-s)/s*t/v) : s - q < a - q - b := by core_arith
+-- Rounded up, for all shares, without a surplus, or with more than the whole of it nothing may be left.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : q < s) (_ : 0 < d) : (q*d + s - 1)/s < d := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : q ≤ s) (_ : 0 < s) (_ : 0 < d) : q*d/s < d := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : q < s) : q*d/s < d := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : q < s) (_ : 0 < d) (_ : 0 < v) : q*(d*t/v)/s < d := by core_arith
+end
+
 end Hence.Core.Tactic.Tests
