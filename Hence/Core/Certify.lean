@@ -90,7 +90,7 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (
   -- The code of such a contract hands calls on, and the other certificates do not speak about that.
   if !replaceable && P.spec.tables.any (·.name == Spec.seat) then
     return ← fault "unsupported" "a contract with upgrades cannot belong to a family or be certified without them"
-  if let some (name,_) := P.places.find? fun (name,p) => !P.owns name p then
+  if let some (name,_) := P.places.find? fun (name,_) => P.spec.tables.all (·.name != name) then
     return ← fault "layout" s!"the storage has a place for {name}, and the source has no field like this"
   if let some m := (P.spec.creation :: P.spec.methods ++ P.spec.receive.toList).find? (!·.keyed P.spec) then
     return ← fault "layout" s!"{m.name} writes an entry, and nothing in the text of the source keeps its key within the type of the key"

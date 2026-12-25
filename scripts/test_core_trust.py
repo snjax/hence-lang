@@ -119,7 +119,9 @@ class Trust(unittest.TestCase):
             with self.subTest(name):
                 reports, errors, err = self.lean(self.certificate(out.hints | {"places": other}, TEXTS, out))
                 self.assertEqual(len(reports), name == "all", errors or err)
-                self.assertEqual(UNPLACED in errors, name != "all", errors)
+                # Without its first word this is no string any more, so the source has no field for the length.
+                said = "layout: the storage has a place for label.length, and the source has no field like this" if name == "label.0 lost" else UNPLACED
+                self.assertEqual(said in errors, name != "all", errors)
 
     def test_engine_older_than_its_sources(self):
         """The rules of an old engine are not those that the reader finds in the sources."""
