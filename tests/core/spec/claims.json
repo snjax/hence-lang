@@ -414,6 +414,20 @@
  "tests/core/formulas/VestingMany.hence": [
   "5 proved"
  ],
+ "tests/core/malicious/Club.hence": [
+  "13 proved"
+ ],
+ "tests/core/malicious/Coin.hence": [
+  "9 proved"
+ ],
+ "tests/core/malicious/Desk.hence": [
+  "10 proved",
+  "0 proved"
+ ],
+ "tests/core/malicious/DeskV2.hence": [
+  "42 proved",
+  "0 proved"
+ ],
  "tests/core/round/Cellar/Cellar.hence": [
   "14 refuted"
  ],
@@ -442,6 +456,12 @@
  ],
  "tests/core/small/BookedFee.hence": [
   "8 open"
+ ],
+ "tests/core/small/Booth.hence": [
+  "0 proved"
+ ],
+ "tests/core/small/BoothV2.hence": [
+  "0 proved"
  ],
  "tests/core/small/BurnAtPrice.hence": [
   "6 refuted",
