@@ -200,7 +200,7 @@ REJECTED = [
     ("property P of ShareLedger { nondecreasing(assets / issued) except (burn) }", "ShareLedger has no method burn"),
     ("property P of ShareLedger { nondecreasing(assets / issued) except (totalAssets) }", "is a view and changes nothing"),
     ("property P of ShareLedger { issued <= cap except (mint) }", "only nondecreasing has exceptions"),
-    ("property P of ShareLedger { issued = ? }", "expected"),
+    ("property P of ShareLedger { issued = ? }", "a condition compares two values with =="),
     ("property P of ShareLedger { issued > 0 } property P of ShareLedger { issued > 0 }", "property P is declared twice"),
 ]
 
