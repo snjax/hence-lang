@@ -110,6 +110,21 @@ class Command(unittest.TestCase):
         text = self.hence("build", "Memo.hence", "out/Memo", code=3)
         self.assertIn("note holds texts of up to 993 bytes, and a text in the storage can have at most 992\n", text)
 
+    def test_a_path_that_should_not_exist(self):
+        """Lean only says `False` for it. The report says what that means, and names the line."""
+        for example, named in ((None, True), ({"call": [("n", 1)], "state": [], "sampled": False}, False)):
+            row = dict(method="mint(uint256)", line=12, path="revert 2.1", reason="condition", **core.split("n : Nat\nh : n < 5\n⊢ False"))
+            if example:
+                row["example"] = example
+            core.unproved([row])
+            exc = core.Rejected("condition", "")
+            exc.open = [row]
+            text = "\n".join(core.text().rejection(exc))
+            self.assertIn("  mint(uint256), line 12, revert 2.1\n", text)
+            self.assertIn("    it is not proved that this path is impossible\n    although this is known\n      n : Nat\n", text)
+            self.assertEqual("only the proof of that is missing. No example of such a call was found" in text, named)
+            self.assertNotIn("False", text)
+
     def test_a_constructor_that_searches(self):
         """The engine would follow the loop without an end, so the compiler refuses it and says what to do instead."""
         lines = ["contract Root {", "  state root: UInt", "  invariant root <= 2^64", "  constructor(a: UInt) {", "    require a <= 2^100",
