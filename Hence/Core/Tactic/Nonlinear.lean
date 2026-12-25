@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Derived
+import Hence.Core.Tactic.Shares
 import Hence.Core.Tactic.Digit
 import Hence.Core.Tactic.Rates
 
@@ -248,6 +249,7 @@ def consequences (level : Nat) : M (Array Expr) := do
       let known ← out.mapM fun h => inferType h
       for ((u,c),h) in ← quotientFactors a b do
         unless known.contains (mkNatLE u c) do out := out.push h
+      out := out ++ (← shareBounds a b)
   out := out ++ (← quotientOrder quots.toArray)
   let mods := types.foldl (fun acc t => heads (fun e => (bin? e ``HMod.hMod).isSome) t acc) {}
   out := out ++ (← upperWords (types.zip facts) quots.toArray mods.toArray)
