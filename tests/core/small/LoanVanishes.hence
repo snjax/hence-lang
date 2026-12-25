@@ -1,0 +1,14 @@
+// REFUSED condition
+// Wrong: a loan is rounded down, so a small one is worth nothing and there are more loans than shares. LoanCounts rounds it up.
+contract LoanVanishes {
+  state index, loans, shares: uint256
+  invariant index >= 10^18 && index <= 2^112
+  invariant shares >= loans
+  constructor() { index = 10^18 }
+  external take(amount: uint112) {
+    let more = amount * 10^18 / index
+    require amount > 0 && loans < 2^112 && shares + more <= 2^112
+    loans += 1
+    shares += more
+  }
+}

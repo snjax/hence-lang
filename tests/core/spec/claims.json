@@ -830,6 +830,14 @@
  "tests/core/small/LimitOfPart.hence": [
   "5 refuted"
  ],
+ "tests/core/small/LoanCounts.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/small/LoanVanishes.hence": [
+  "5 proved",
+  "6 refuted"
+ ],
  "tests/core/small/LockedAndSent.hence": [
   "6 proved",
   "7 proved",
@@ -889,6 +897,10 @@
  ],
  "tests/core/small/NestedOffer.hence": [
   "10 proved"
+ ],
+ "tests/core/small/NewDebt.hence": [
+  "7 proved",
+  "8 proved"
  ],
  "tests/core/small/OneLeaves.hence": [
   "6 proved",

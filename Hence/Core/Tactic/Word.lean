@@ -233,6 +233,10 @@ theorem lo_sub (h : A ≤ a) (g : b ≤ B) (e : Nat.ble C (A-B) = true) : C ≤ 
     (Nat.le_trans (Nat.sub_le_sub_right h B) (Nat.sub_le_sub_left g a))
 theorem lo_gap (h : b+c ≤ a) (g : C ≤ c) : C ≤ a-b := by omega
 theorem lo_whole {a b : Nat} (le : b ≤ a) (pos : 1 ≤ b) : 1 ≤ a/b := Nat.div_pos le pos
+theorem beside_left {b u v K V : Nat} (h : b+K ≤ u) (g : V ≤ v) : b+(K+V) ≤ u+v := by omega
+theorem beside_right {b u v K U : Nat} (h : b+K ≤ v) (g : U ≤ u) : b+(K+U) ≤ u+v := by omega
+theorem lo_up {b n c K : Nat} (h : b+K ≤ n) (e : Nat.ble c K = true) (pos : 1 ≤ b) : 1 ≤ (n-c)/b :=
+  Nat.div_pos (by have := Nat.le_of_ble_eq_true e; omega) pos
 theorem lo_div (h : A ≤ a) (g : b ≤ B) (pos : 0 < b) (e : Nat.ble C (A/B) = true) : C ≤ a/b :=
   Nat.le_trans (Nat.le_of_ble_eq_true e) (Nat.div_le_div h g (Nat.ne_of_gt pos))
 theorem lo_pow (n : Nat) (h : A ≤ a) (e : Nat.ble C (A^n) = true) : C ≤ a^n :=
