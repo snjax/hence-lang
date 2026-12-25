@@ -81,7 +81,7 @@ Four pairs were written, each of them a share vault and a lending market with th
 | Trial, 440 calls | An AI model | `5276be175` | Vault verified, all of its calls agreed. **Market refused** | Both verify, all calls agree |
 | Second pair, 420 calls | The same model again | `e6b08aa1d` | **Both refused** | Both verify, all calls agree |
 | Third pair, 453 calls | An AI model of another vendor | `3a1acdc49` | **Both refused** | Both verify, all calls agree |
-| Fourth pair, 505 calls | The model of the third pair, in a new session | `6e295e9ee` | **Both refused** | Not run yet |
+| Fourth pair, 505 calls | The model of the third pair, in a new session | `6e295e9ee` | **Both refused** | **Both refused again** |
 
 A run of a pair that we know already shows that a repair works. It does not show how Hence does with a contract that it has never seen. So only the first runs count for the verdict.
 
@@ -119,12 +119,15 @@ The run began at 01:50 UTC on 25 December 2026 and ended after 4,767 seconds. Ne
 
 The vault's first refusal hid more. After the round we wrote this one check in another form in a copy. The copy compiles, and is refused with six open conditions. Five of them are of a kind that we had listed as a limit, a comparison of two sums that holds entry by entry. The page that the author got did not name it yet. The sixth is an inequality with products and quotients.
 
+**On the release commit `108c356be` Hence refused both contracts again.** This was one try with the unchanged files, after repairs. The authors of the repairs had not seen the files, but worked from descriptions of the refusals and from small contracts that the reviewer wrote after the first run. The run ended after 2,401 seconds, and no call was replayed. We repaired nothing after it. The pair is still closed, so this page does not describe the open conditions.
+
 ### What was not as this page wants it
 
 For every sealed pair:
 
 * The authors and the reviewer were AI models, not people. The reviewer has worked on this release.
 * The records of the freezes are on our own machine only. They were not published before the rounds.
+* The projects and the logs are not published yet.
 
 For the trial there is no record of a review or of a second calculation.
 

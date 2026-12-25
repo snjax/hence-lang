@@ -20,7 +20,7 @@ The results and numbers on this page are from commit `108c356be`, whose engine a
 
 ## How general the engine is
 
-**Hence can refuse a right contract.** For the [independent round](../BETA.1.md#independent-round) AI models that have not worked on the engine wrote three pairs of a vault and a lending market from this guide. All six specifications are right, and Hence refused all six on the first run. After each pair we repaired the causes in general. Whether the last pair verifies on this release is not known yet.
+**Hence can refuse a right contract.** For the [independent round](../BETA.1.md#independent-round) AI models that have not worked on the engine wrote three pairs of a vault and a lending market from this guide. All six specifications are right, and Hence refused all six on the first run. After each pair we repaired causes of the refusals in general. The first two pairs verify on this release, unchanged. **It still refuses both contracts of the last pair.**
 
 [core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. In the last run, on 25 December 2026, with at most 300 seconds for each, it proved 113 of 115. [Pool](../examples/pools/Pool.hence) took longest, 276 seconds, so on a slower machine it can run out of this limit. The other two:
 

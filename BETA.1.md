@@ -1,6 +1,6 @@
 # Hence 0.1.0-beta.1, draft notes
 
-**Draft of 25 December 2026. There is no beta release.** The owner decides whether and when this is published. The engine and the compiler of this release are those of commit `108c356be`. The results and numbers on this page are from this commit, or from another one where the [table of the runs](#where-the-numbers-come-from) names it. **Two runs have not ended:** the last sealed pair, and ten branches with a root.
+**Draft of 25 December 2026. There is no beta release.** The owner decides whether and when this is published. The engine and the compiler of this release are those of commit `108c356be`. The results and numbers on this page are from this commit, or from another one where the [table of the runs](#where-the-numbers-come-from) names it. **One run has not ended:** ten branches with a root.
 
 This beta is for people who want to try Hence on small contracts of their own. Do not put other people's money into a contract because Hence has verified it, unless somebody has reviewed its specification and read the reports.
 
@@ -21,7 +21,7 @@ The certificate of a package covers any number of transactions, with code of oth
 
 All eleven [milestones](BETA.md#milestones) of the beta pass on this release.
 
-**The [independent round](#independent-round) has failed.** A new author wrote two contracts from the guide alone, and Hence refused both, although both specifications are right. In three rounds none of the three pairs passed its first run, and none of their six contracts verified. So expect that it can refuse a right contract of yours as well. That is a gap in what it can compile or prove, not a wrong proof.
+**The [independent round](#independent-round) has failed.** A new author wrote two contracts from the guide alone, and Hence refused both, although both specifications are right. In three rounds none of the three pairs passed its first run, and none of their six contracts verified. After repairs this release verifies the first two pairs. **It still refuses both contracts of the last one.** So expect that it can refuse a right contract of yours as well. That is a gap in what it can compile or prove, not a wrong proof.
 
 **3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** `ThreePool.hence` has the mathematics and the interface of Curve's 3pool. It is not equivalent to the deployed contract. It rounds the exact solutions in favour of the pool, where the old code stops an iteration. So amounts can differ in their last digits, and by more in a very uneven pool. It refuses tiny deposits, in our samples up to about 10^-12 dollars, and holds at most 10^12 dollars of each coin ([all differences](examples/core/README.md#where-the-pool-differs-from-the-2020-contract)).
 
@@ -64,11 +64,11 @@ All 32 were written [from the guide alone](tests/core/unseen/README.md), before 
 
 For the [independent round](docs/pair-round.md) an author who has not worked on the engine writes a share vault and a lending market from the guide alone, and the results that every call should have. The files are sealed before anybody who works on the engine reads them. They run once, unchanged.
 
-**The last pair failed on 25 December 2026, on the fourth candidate, `6e295e9ee`.** Hence refused both contracts. Both specifications are right. After that run we repaired the engine and the compiler, which led to this release. No new author has tried this release yet.
+**The last pair failed on 25 December 2026, and this release still refuses both of its contracts.** Both specifications are right. The pair failed on `6e295e9ee`. It was tried again after repairs. Their authors had not seen the files, but worked from descriptions of the refusals and from small contracts that the reviewer wrote after the run. The second try was on the engine of this release, once and unchanged, and Hence refused both contracts again. We repaired nothing after that. No new author has tried this release yet.
 
 **The two sealed pairs before it failed** on earlier states of the engine. Hence refused all four contracts, although their specifications are right. We repaired the causes in general, with small examples of our own. Now both pairs verify unchanged, and all 873 calls give the expected results.
 
-**So none of the three sealed pairs passed its first run, and none of their six contracts verified.** In a trial before them, which was not reviewed, the vault verified on the first run and the market was refused. All authors were AI models, and so was the reviewer, who has worked on this release. [The page on the round](docs/pair-round.md#the-rounds-so-far) tells what happened with each pair, and what was not as the procedure wants it.
+**So none of the three sealed pairs passed its first run, and none of their six contracts verified in it.** Four of the six verify now. In a trial before them, which was not reviewed, the vault verified on the first run and the market was refused. All authors were AI models, and so was the reviewer, who has worked on this release. [The page on the round](docs/pair-round.md#the-rounds-so-far) tells what happened with each pair, and what was not as the procedure wants it.
 
 For your own contract the first runs are the better guide, here and in the table above, where 11 of 32 verified. The author of those 32 also works on the engine, so you may meet more gaps than they did.
 
@@ -237,6 +237,7 @@ Most rows are runs on the release commit. A row names an older commit if it is a
 | Limits from above, measured: four and five fees with a minimum in a row before a root verify in 35 and 198 s, six have no answer after 14 minutes. Four people credited in one call: 215 s, and 261 s on 2f3c37691. Five are refused after 8 s, and verify in 164 s without the condition. Eight payments in one call: 18 s. The fee as the least number verifies in 14 s with the line `require shares <= supply`, and has no answer after 13 minutes without it | `scripts/core.py build` on small contracts, one run each on a shared machine | 108c356be |
 | Exchange without `certified`, and also with `bool?` for tokens that return nothing: verified in 333 and 720 s | `scripts/core.py build` on two changed copies of the source, one line and four lines. Their faulty variants were not run | 108c356be |
 | **The last pair of the independent round, failed on its first run:** 28 and 22 histories with 505 calls. Both builds refused, after 4,754 s with the compilation of the engine and after 2 s. So no call was replayed | `untrusted/core_round.py run` on the unchanged submission 6e91632e0225d870, with the archive 8c4a8a81b53aaae3 | 6e295e9ee |
+| **The last pair again, unchanged, on the repaired engine: both refused,** after 2,401 s with the compilation of the engine. So no call was replayed | `untrusted/core_round.py run` on the submission 6e91632e0225d870, with the archive 826c5c9604bfff55 | 108c356be |
 | **The third pair of the independent round, failed on its first run:** 12 and 25 histories with 453 calls. Both builds were refused, after 463 s with the compilation of the engine and after 113 s. So no call was replayed | `untrusted/core_round.py run` on the unchanged submission e5cf7464daa9c522, with the archive 242076f373dcb5fb | 3a1acdc49 |
 | Copies of these two contracts without the lines named on the [page on the round](docs/pair-round.md#the-third-pair), and these lines as properties | `scripts/core.py build` and `scripts/core_property.py` | 3a1acdc49 |
 | All 453 calls on the copies without the four lines, after the round | `untrusted/core_round.py run` on the changed copies 4e1e977a9b1e4f2c, with the archive 242076f373dcb5fb | 3a1acdc49 |
