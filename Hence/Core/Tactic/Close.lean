@@ -7,6 +7,7 @@ import Hence.Core.Tactic.Pin
 import Hence.Core.Tactic.Middle
 import Hence.Core.Tactic.Payout
 import Hence.Core.Tactic.Stocks
+import Hence.Core.Tactic.Places
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
 namespace Hence.Core.Tactic
@@ -516,6 +517,26 @@ def noteGone (f : Expr) (old : State) (proof? : Option Expr) : M Unit := do
     | none => pure #[]
   modify fun s => {s with gone := s.gone.push (f,new ++ used)}
 
+/-- An integer combination: atoms with their factors, and the constant. -/
+partial def combination (e : Expr) (k : Int) (acc : Array (Expr × Int) × Int) : Array (Expr × Int) × Int := Id.run do
+  if let some n := lit? e then return (acc.1,acc.2 + k*n)
+  if let some (a,b) := bin? e ``HAdd.hAdd then return combination b k (combination a k acc)
+  if let some (a,b) := bin? e ``HSub.hSub then return combination b (-k) (combination a k acc)
+  if let some (a,b) := bin? e ``HMul.hMul then
+    if let some n := lit? a then return combination b (k*n) acc
+    if let some n := lit? b then return combination a (k*n) acc
+  match acc.1.findIdx? (·.1 == e) with
+  | some i => return (acc.1.modify i fun (a,n) => (a,n+k),acc.2)
+  | none => return (acc.1.push (e,k),acc.2)
+
+/-- The words of a number of several words, if the equation `p` gives them. -/
+def placesOf? (p pf : Expr) : M (Option (Expr × Array (Expr × Expr))) := do
+  let some (a,b) := eq? p | return none
+  if (bin? a ``HAdd.hAdd).isNone && (bin? b ``HAdd.hAdd).isNone then return none
+  let (terms,c) := combination b (-1) (combination a 1 (#[],0))
+  let defs := (← get).defs
+  places pf (terms.filter (·.2 != 0)) c fun v => v.isFVar && !defs.contains v
+
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
 partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) := g.withContext do
   let mut p ← instantiateMVars p
@@ -564,6 +585,27 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
     modify fun s => {s with normal := {}, fruitless := {}, optima := s.optima.push (false,P,x,pf)}
     learn g (P.beta #[x]) (← mkAppM ``And.left #[pf])
   | _ =>
+    if let some (V,words) ← placesOf? p pf then
+      -- A choice between two numbers gets a name first. Then every word is a part of one unknown.
+      if (V.find? isChoice).isNone then
+        let mut g := g
+        for (e,h) in words do
+          let some g' ← learn g e h | return none
+          g := g'
+        return some g
+      let named := .lam `number (mkConst ``Nat) (mkNatEq (.bvar 0) V) .default
+      let (h,g) ← haveFact g `h (mkApp2 (mkConst ``Exists [1]) (mkConst ``Nat) named)
+        (mkApp4 (mkConst ``Exists.intro [1]) (mkConst ``Nat) named V (← mkEqRefl V))
+      let #[s] ← g.cases h | throwError "unexpected cases"
+      let #[n,h] := s.fields | throwError "unexpected fields"
+      return ← s.mvarId.withContext do
+        let some g ← learn s.mvarId (mkNatEq n V) h | return none
+        let mut g := g
+        for word in words do
+          let (e,h) ← g.withContext <| withName V n h word
+          let some g' ← learn g e h | return none
+          g := g'
+        return some g
     if let some (f,whole,h) ← wholeNumbers? p pf then
       let old ← get
       set {old with facts := old.facts.filter (· != f)}
@@ -650,18 +692,6 @@ def replaceFact (g : MVarId) (f : Expr) (r : Simp.Result) (notes : Array Expr) :
   let some g' ← learn g r.expr (← g.withContext <| r.mkCast f) false | return none
   noteGone f old r.proof?
   return some g'
-
-/-- An integer combination: atoms with their factors, and the constant. -/
-partial def combination (e : Expr) (k : Int) (acc : Array (Expr × Int) × Int) : Array (Expr × Int) × Int := Id.run do
-  if let some n := lit? e then return (acc.1,acc.2 + k*n)
-  if let some (a,b) := bin? e ``HAdd.hAdd then return combination b k (combination a k acc)
-  if let some (a,b) := bin? e ``HSub.hSub then return combination b (-k) (combination a k acc)
-  if let some (a,b) := bin? e ``HMul.hMul then
-    if let some n := lit? a then return combination b (k*n) acc
-    if let some n := lit? b then return combination a (k*n) acc
-  match acc.1.findIdx? (·.1 == e) with
-  | some i => return (acc.1.modify i fun (a,n) => (a,n+k),acc.2)
-  | none => return (acc.1.push (e,k),acc.2)
 
 /-- Whether `v` occurs in the value once the known definitions are written out. -/
 def circular (v value : Expr) : M Bool :=

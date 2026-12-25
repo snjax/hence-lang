@@ -680,6 +680,19 @@ example (x y z w : Nat) (hz : z < 8) (h : w = z*(x*(modulus+y)%modulus ||| y/8)%
 example (x y z w : Nat) (hz : z < 8) (h : w = z*(x*(modulus+1+y)%modulus ||| y/8)%modulus) :
     w = z*(x*y%modulus ||| y/8)%modulus := by core_arith
 
+/-! The three words of one number that is a choice, as two branches of the code leave them. -/
+
+example (a b c p q r s t z : Nat) (ha : a < modulus) (hb : b < modulus) (hc : c < modulus)
+    (h : a + b*115792089237316195423570985008687907853269984665640564039457584007913129639936 +
+      c*13407807929942597099574024998205846127479365820592393377723561443721764030073546976801874298166903427690031858186486050853753882811946569946433649006084096 =
+        if z = 0 then p else p + q*r/s) :
+    t*a = t*((if z = 0 then p else p + q*r/s) % modulus) := by core_arith
+example (a b c p q r s t z : Nat) (ha : a < modulus) (hb : b < modulus) (hc : c < modulus)
+    (h : a + b*115792089237316195423570985008687907853269984665640564039457584007913129639936 +
+      c*13407807929942597099574024998205846127479365820592393377723561443721764030073546976801874298166903427690031858186486050853753882811946569946433649006084096 =
+        if z = 0 then p else p + q*r/s) :
+    t*b = t*((if z = 0 then p else p + q*r/s) / modulus % modulus) := by core_arith
+
 /-! The normal form of a path, before the specification has said everything. -/
 
 open Lean Elab Tactic in
