@@ -86,16 +86,19 @@ private partial def sumOfWords (e : Expr) : Bool :=
   else false
 
 /-- Equations `a + b * 2^256 = t` for the words of a number that the code computes as a whole, by their places and
-with these words. Neither word has an operation of its own, so such an equation defines both. -/
+with the words that they define. None of the words has an operation of its own. A test may have given one of them a
+number, such as an upper word that has to be zero, and the equation still defines the others. -/
 def wholes (facts : Array Expr) : Array (Nat × Array FVarId) := Id.run do
   let own := definitions facts
+  let computed (v : FVarId) := (own.get? v).any fun k => (eq? facts[k]!).all fun (_,t) => (lit? t).isNone
   let mut out := #[]
   for h : i in [0:facts.size] do
     let some (a,t) := eq? facts[i] | continue
     unless sumOfWords a do continue
     let words := (collectFVars {} a).fvarIds
-    if words.size < 2 || words.any fun v => own.contains v || t.containsFVar v then continue
-    out := out.push (i,words)
+    if words.size < 2 || words.any fun v => computed v || t.containsFVar v then continue
+    let open_ := words.filter (!own.contains ·)
+    unless open_.isEmpty do out := out.push (i,open_)
   return out
 
 /-- Subterms with a given head. -/

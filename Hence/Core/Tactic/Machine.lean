@@ -207,7 +207,7 @@ def product (e : Expr) : Bool :=
     | none => false).isSome
 
 /-- Definitions `v = t` with those of the variables in `t` first, otherwise in the given order. An equation for the
-two words of a number (`wholes`) stands before the operations that use them. What
+words of a number (`wholes`) stands before the operations that use them. What
 the tests without a product need comes before everything else: they bound the inputs, and an operation
 that is learned before its bounds keeps its wrap in all that uses it. -/
 partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.run do
