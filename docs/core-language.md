@@ -153,14 +153,14 @@ An `invariant` holds after the constructor and after every successful call:
 | Form | Meaning |
 | --- | --- |
 | `invariant a + b <= 100` | A condition on the fields |
-| `invariant sum(Buyer.deposit) = held` | The total over all accounts |
+| `invariant sum(Buyer.deposit) = held` | The total over all buyers |
 | `invariant each b: Buyer, b.deposit <= 100` | A condition for every account |
 | `invariant each k in Side { x[k] <= 100 }` | A condition for every member of a finite set. After `each b: Buyer,` it covers every member for every account |
 | `invariant nondecreasing(assets / shares)` | No call lowers the exact fraction. No other division can stand in it, also not in a function that it calls, because that one would round: `nondecreasing(assets / shares * price)` is an error, write `nondecreasing(assets * price / shares)`. `0 / 0` is not compared with anything: once all shares are gone, the next price can be lower. `(assets + 1) / (shares + 1)` has no such gap |
 
 An invariant depends only on the fields of the contract. It cannot mention `caller`, `now`, `paid`, `self` or `self.balance`. So the ether of the contract cannot be compared with what it owes yet. State the total that it owes, such as `invariant sum(Buyer.deposit) = held`, and check yourself that no payment leaves without lowering it.
 
-`sum` adds up one field over all accounts. It cannot pick one member of a field such as `units: UInt[Class]`, so `sum(Saver.units[senior])` is refused. Give each class a field of its own instead, `entity Saver(owner: address) { senior, junior: uint256 }`, and a line for each, such as `invariant sum(Saver.senior) = seniorIssued`.
+`sum` adds up one field over all records and counts each of them once. A record belongs to one value of its key type, and a number as a key is any word of 256 bits. `each` speaks about the same records. The sum cannot pick one member of a field such as `units: UInt[Class]`, so `sum(Saver.units[senior])` is refused. Give each class a field of its own instead, `entity Saver(owner: address) { senior, junior: uint256 }`, and a line for each, such as `invariant sum(Saver.senior) = seniorIssued`.
 
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
 

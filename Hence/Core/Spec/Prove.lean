@@ -104,7 +104,9 @@ private def join (g : MVarId) (h : FVarId) : MetaM MVarId := g.withContext do
   if a.isFVar || b.isFVar then return ← merge g
   -- What the caller is called says more than a field.
   let field := fun (e : Expr) => e.getAppFn.isFVar
-  let out := if field a then a else b
+  let (out,stays) := if field a then (a,b) else (b,a)
+  -- A key that occurs in the other one stays, as `left` does in the number of `!left`.
+  let out := if out.occurs stays then stays else out
   let hyps := (← getLCtx).foldl (init := #[]) fun hs d => if d.isImplementationDetail then hs else hs.push d.fvarId
   -- The equation stays as a fact: what is learned later can name the replaced field again.
   let (moved,new,g) ← g.generalizeHyp #[{expr := out, xName? := some `key, hName? := some `same}] hyps
