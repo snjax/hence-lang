@@ -160,6 +160,11 @@ def scoped(attrs, env):
     return env | {k: env.get(v, v) for k, v in attrs.get("scope", {}).items()}
 
 
+def ends(nodes):
+    """Whether no way through these nodes goes on: they fail, or every arm of their last choice does."""
+    return bool(nodes) and (nodes[-1].op == "revert" or nodes[-1].op == "if" and all(map(ends, nodes[-1].blocks)))
+
+
 def defined(nodes):
     """All names that a list of nodes defines."""
     return {x for n in nodes for x in n.out} | {x for n in nodes for b in n.blocks for x in defined(b)}
@@ -781,7 +786,7 @@ class Stock:
             # The open arm continues after the conditional, so it moves out of it.
             i = 0 if results[1] is None else 1
             closed = paths[1-i].out
-            if closed[-1].op == "revert":
+            if ends(closed):
                 blocks = ([Node("yield")], closed) if i == 0 else (closed, [Node("yield")])
                 p.out.append(Node("if", (), (flag,), blocks=blocks, line=p.line))
                 q = paths[i]

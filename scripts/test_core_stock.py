@@ -474,6 +474,45 @@ def unused_result(options):
         codegen.compile(stock.lower(export(path))[0], options)
 
 
+def closed_arm(options):
+    """An arm whose own last choice fails on both ways goes nowhere, although it does not end with a failure itself."""
+    source = """contract Closed {
+  state a: uint256
+  error Bad(UInt)
+  external go(q: UInt, w: bool) {
+    let half = q / 2
+    if w { if !w { a = 1 } else { require !w else Bad(half * half)  a -= q } }
+  }
+}
+"""
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp)/"Closed.hence"
+        path.write_text(source)
+        codegen.compile(stock.lower(export(path))[0], options)
+
+
+def merged_arm(options):
+    """Two conditions on `w` are merged. The value `g + q` then stands inside a copy, in an arm that alone goes on, and later
+    code uses it."""
+    source = """contract Merged {
+  entity Box(owner: address) { n: uint256 }
+  state a, g: uint256
+  state o: address
+  error Bad(UInt, UInt)
+  external go(p: UInt, q: UInt, k: address, w: bool) {
+    if !w { Box(caller).n += Box(o).n }
+    if !w {
+      if q * q < p { require p < 1 else Bad(p / (p + 1), a) } else { Box(k).n -= g + q }
+    }
+  }
+}
+"""
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp)/"Merged.hence"
+        path.write_text(source)
+        codegen.compile(stock.lower(export(path))[0], options)
+
+
 def unplaced(hints):
     """Words in the annotations of loops that the checker cannot find: it would refuse the whole package."""
     cuts, out = {c["id"]: c for c in hints["cuts"]}, []
@@ -513,6 +552,8 @@ if __name__ == "__main__":
         same_before(options)
         one_formula(options)
         unused_result(options)
+        closed_arm(options)
+        merged_arm(options)
     with chain.anvil() as node:
         for f, plans in PLANS.items() if not a.files else ():
             spec = export(ROOT/f)
