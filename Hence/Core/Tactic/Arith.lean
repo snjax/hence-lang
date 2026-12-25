@@ -1170,10 +1170,6 @@ def connected (facts : Array Expr) (goal : Expr) : MetaM (Array Expr) := do
     rest := next
   return out
 
-/-- Linear arithmetic from the facts. -/
-def linear (goal : Expr) (extra : Array Expr := #[]) : M (Option Expr) := do
-  omega? (← connected ((← get).facts ++ extra) goal).toList goal
-
 /-- Some values satisfy all facts and not this condition, so it has no proof. -/
 def falsified (e : Expr) (look := false) : M Bool :=
   (if look then Verify.stage "values against a condition" else id) do
@@ -1201,11 +1197,17 @@ def falsified (e : Expr) (look := false) : M Bool :=
     pause := if found.isEmpty then 2^(min s.barren 6) - 1 else 0}
   return !found.isEmpty
 
+/-- Linear arithmetic from the facts. Values that satisfy them and not the goal end the search before it begins. -/
+def linear (goal : Expr) (extra : Array Expr := #[]) : M (Option Expr) := do
+  if ← falsified goal then return none
+  Verify.stageOf (return m!"linear {← Verify.brief goal}") do
+    omega? (← connected ((← get).facts ++ extra) goal).toList goal
+
 /-- The condition or its negation, with a proof, if it follows from the linear facts. Values that satisfy it
 and values that do not show at once that neither does. -/
 def decided? (p : Expr) : M (Option (Expr × Expr)) := do
   for q in [p,mkNot p] do
-    unless ← falsified q do if let some h ← linear q then return some (q,h)
+    if let some h ← linear q then return some (q,h)
   return none
 
 /-- A new unknown. The models stay: nothing is known about it yet. -/
