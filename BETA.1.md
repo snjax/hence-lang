@@ -214,9 +214,8 @@ Most rows are runs on the release commit. A row names an older commit if it is a
 | Number | Run | Commit |
 | --- | --- | --- |
 | Faulty variants, all rejected: Limits 34, Token 35, ShareLedger 35, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 108c356be |
-| The same for the two versions of Savings, 38 and 57 | The same command | 108c356be |
-| The same for PriceFeed 20, and the shops 29, 31 and 32 | The same command | e6b08aa1d |
-| The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy` as a whole, 94 together | e6b08aa1d |
+| The same for PriceFeed 20, the shops 29, 31 and 32, and Savings 38 and 57 | The same command | 108c356be |
+| The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy` as a whole, 94 together | 108c356be |
 | 113 of 115 smaller specifications, with at most 300 s for each. The longest, Pool, took 276 s | `scripts/core_corpus.py --jobs 2 --seconds 300` | 108c356be |
 | All twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the unseen contracts | 500f8bdd and eb6cb421, Loan without an option at e76b47e2 |
 | The second set: four of eight on the first run, all eight after two repairs of the reader | The [second set](tests/core/unseen/README.md#second-set) on the same page | b1368184 and 4c671381 |
