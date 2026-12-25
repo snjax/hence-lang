@@ -141,7 +141,7 @@ private def exemplify (at_ : Syntax) (name : Name) (pkg init : Ident) (P : Packa
   let tried := if own.isSome then "Neither the given example nor any" else "None"
   let some x := found
     | do owe at_ {reason := "example", method := "constructor", path := "creation", pc := 0, contract, goal :=
-        s!"no creation of {P.spec.name} that succeeds was found. {tried} of the arguments, payments and senders that were tried creates it. This does not prove that there are none, but if there are none, the theorem says nothing. Look at the conditions of the constructor and at the invariants, or give an example with --example"}
+        s!"no creation of {P.spec.name} that succeeds was found. {tried} of the arguments, payments and senders that were tried creates it. This does not prove that there are none, but if there are none, the theorem says nothing. Look at the conditions of the constructor and at the invariants, or give an example with --example. The search comes first, so nothing else of the contract was checked yet and other conditions can be open"}
          return none
   elabCommand (← `(theorem $(mkIdent name) : Package.Founded $pkg $init $(quote need)
       ⟨$(quote x.args),$(quote x.value),$(quote x.time),$(quote x.sender)⟩ := Package.Founded.of_check (by native_decide)))
