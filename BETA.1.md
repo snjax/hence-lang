@@ -172,11 +172,11 @@ Measured at `6e295e9ee`. Every package was verified first, and no frame used mor
 
 * **Token.** Most of the loss in the first history comes from transfers of zero: the reference skips the storage for them, and Hence does not.
 * **Allocation** has no slot for `fees`, since [an invariant determines it](docs/core-language.md#state).
-* **The market** reads the address of its token from the storage, and the references have it in the code. It contains its calls to other contracts once and not at every place. This makes the deployment cheaper and each call a little dearer, so it pays for a market with up to about 1,300 calls.
+* **The market** reads the address of its token from the storage, and the references have it in the code. It contains its calls to other contracts once and not at every place. That makes its deployment cheaper than it would be with a copy at every place, and each call a little dearer.
 * **3pool** loses most. Hence gives every field a slot of its own, and the references keep several small values in one. This is most of the additional gas of an exchange. The rest is arithmetic, since each round of a search for a root needs more instructions. The deployment is dear because some large formulas stand in the code several times. To keep several small values in one slot is the first gas work planned after the beta.
 * **The references of the market and of 3pool accept less** than the specification: the market refuses amounts from 2^122 on, and 3pool the times from 2^56 on. An equal contract would cost more. We did not measure how much.
 
-The 1,300 calls and the shares of storage and arithmetic come from an earlier measurement, before the proofs of these two were complete.
+The shares of storage and arithmetic come from an earlier measurement, before the proofs of these two were complete.
 
 ## Try it
 
