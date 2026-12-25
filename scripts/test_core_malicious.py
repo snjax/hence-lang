@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """A compiler that wants to cheat. Every package that it makes has to be refused.
 
-    python3 -B scripts/test_core_malicious.py [CONTRACT ...] [--attack TEXT] [--jobs N] [--list]
+    python3 -B scripts/test_core_malicious.py [CONTRACT ...] [--attack TEXT] [--jobs N] [--list] [--write]
 
 The attacker controls the whole package: the bytecode, the creation code and all hints. He does not control the source, the
 engine and Lean. The test compiles the contracts of tests/core/malicious with the compiler of this repository and puts code
 of the attacker into its assembler. So the hints describe the changed bytes as well as those of an honest package, with gas
 bounds that have room for the additional code. Nothing but this code can be the reason for a refusal. To show that, code
-without an effect in the same places has to verify.
+without an effect in the same places has to verify. An attack whose code does not fit the output of the compiler any more would still
+be refused, but not for what it does. So tests/core/malicious/reasons.json has the reason for each. Look at an attack that is
+refused for another one, and store it with --write.
 
 `why` says for each attack which part of the theorem excludes it, see Hence/Core/Sound/Open.lean, or that only the check does."""
 import argparse
@@ -27,6 +29,7 @@ from backend.core import codegen
 from backend.core.evm import keccak, push
 
 FOLDER = core.ROOT / "tests/core/malicious"
+REASONS = FOLDER / "reasons.json"
 EVIL, OTHER = 0xBAD0000000000000000000000000000000000BAD, 0xFEED
 WIDE = 2**160
 MORE = 60_000
@@ -508,17 +511,32 @@ def judged(attack, reason, rows):
     return bool(right), f"{row.get('method')} {row.get('path')}: {' '.join(str(row.get('goal')).split())}"
 
 
+def stored():
+    """The reason for which each attack was refused, by contract and name."""
+    return {(name, attack): reason for name, rows in json.loads(REASONS.read_text()).items() for reason, attacks in rows.items() for attack in attacks}
+
+
+def store(reasons):
+    rows = {}
+    for name, attacks in SETS.items():
+        for attack in attacks:
+            if reason := reasons.get((name, attack.name)):
+                rows.setdefault(name, {}).setdefault(reason, []).append(attack.name)
+    REASONS.write_text(json.dumps({name: {k: sorted(v) for k, v in sorted(x.items())} for name, x in rows.items()}, indent=1) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("contracts", nargs="*", default=None)
     parser.add_argument("--attack", default="")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--write", action="store_true", help="store the reasons of this run")
     args = parser.parse_args()
     core.tactics("compiled")
     if not (core.compiled or args.list):
         sys.exit("no compiled tactics for this build: python3 -B scripts/core_native.py")
-    bad = done = 0
+    bad, done, before, reasons = 0, 0, stored(), {}
     with TemporaryDirectory(prefix="hence-malicious-") as tmp, ThreadPoolExecutor(args.jobs) as pool:
         for name in args.contracts or SETS:
             attacks = [a for a in SETS[name] if args.attack in a.name]
@@ -538,10 +556,16 @@ def main():
                 except Exception as exc:
                     reason, rows = "broken test", [dict(goal=f"{type(exc).__name__}: {exc}")]
                 right, said = judged(attack, reason, rows)
+                if right and not attack.harmless:
+                    reasons[name, attack.name] = reason
+                    if not args.write and (old := before.get((name, attack.name))) != reason:
+                        right, said = False, f"stored is {old}, so look at what refuses it now. {said}"
                 print(f"{'ok   ' if right else 'WRONG'} {name}: {attack.name}: {reason or 'verified'}{'' if reason is None else ', ' + said[:170]} ({monotonic() - start:.0f} s)", flush=True)
                 return right
             rows = list(pool.map(one, attacks))
             done, bad = done + len(rows), bad + rows.count(False)
+    if args.write and not bad:
+        store(before | reasons)
     print(f"{done} packages, {bad} wrong")
     return bad > 0
 

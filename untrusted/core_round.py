@@ -20,6 +20,7 @@ from contextlib import contextmanager
 import copy
 from functools import partial
 from hashlib import sha256
+import io
 import json
 import os
 from pathlib import Path
@@ -27,6 +28,7 @@ import re
 import stat
 import subprocess
 import sys
+import tarfile
 from tempfile import TemporaryDirectory
 
 import beta_ci
@@ -617,11 +619,24 @@ def wrong(plan):
     raise Failure("no call of the plan returns a number")
 
 
+def current(archive):
+    """The engine in ARCHIVE has to be the one of this checkout. An older archive would pass, and say nothing about this state."""
+    with tarfile.open(fileobj=io.BytesIO(archive)) as outer, tarfile.open(fileobj=outer.extractfile("package/npm/engine.tar.gz")) as engine:
+        # The bundled Python and its packages are not files of the checkout.
+        files = {f.name.removeprefix("./"): engine.extractfile(f).read() for f in engine if f.isfile() and not f.name.startswith("./python/")}
+    need(any(name.startswith("Hence/Core/") for name in files), "the archive has no engine")
+    other = sorted(name for name, data in files.items() if not (ROOT / name).is_file() or (ROOT / name).read_bytes() != data)
+    need(not other, f"the archive belongs to another state of this checkout, run `npm run bundle`: {len(other)} files differ, {', '.join(other[:3])}")
+
+
 def rehearse(archive, anvil, out):
-    """The whole procedure without an independent author. It says something about the archive and this runner."""
+    """The whole procedure without an independent author. It says something about ARCHIVE, or the one in dist, and this runner."""
     digest, projects = submission(ROOT / "tests/core/round")
+    data = read(archive or ROOT / "dist" / beta_ci.archive_name(), 1 << 28)
+    if not archive:
+        current(data)
     with TemporaryDirectory(prefix="hence-round-") as tmp:
-        passed = execute(out, digest, projects, partial(frozen, Path(tmp), out, read(archive, 1 << 28), anvil), rehearsal=True)
+        passed = execute(out, digest, projects, partial(frozen, Path(tmp), out, data, anvil), rehearsal=True)
     need(passed, "the rehearsal pair did not pass")
     for name, project in projects.items():
         results, _ = replay(wrong(project["plan"]), out / name / "package", json.loads((out / "report.json").read_text())["projects"][name]["report"])
@@ -643,7 +658,7 @@ def main():
             cmd.add_argument("--anvil", type=Path, default=toolchain.BIN / "anvil")
             cmd.add_argument("--out", type=Path, required=True, help="new directory for packages, logs and the report")
     cmd = modes.add_parser("rehearse")
-    cmd.add_argument("--archive", type=Path, default=ROOT / "dist" / beta_ci.archive_name())
+    cmd.add_argument("--archive", type=Path, help="a frozen archive, which can be of another commit. Without it the one in dist has to fit this checkout")
     cmd.add_argument("--anvil", type=Path, default=toolchain.BIN / "anvil")
     args = parser.parse_args()
     if not __debug__:
