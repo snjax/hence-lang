@@ -1,0 +1,20 @@
+// REFUSED condition
+// DebtBelowPledge, where the rule about the sums asks for a third and the one about each account for half.
+contract DebtAbovePledge {
+  entity Account(owner: address) { pledge, debt: uint256 }
+  state pledged, lent: uint256
+  invariant sum(Account.pledge) = pledged
+  invariant sum(Account.debt) = lent
+  invariant each a: Account, 2 * a.debt <= a.pledge
+  invariant 3 * lent <= pledged
+  external payable deposit() {
+    Account(caller).pledge += paid
+    pledged += paid
+  }
+  external borrow(n: UInt) {
+    let me = Account(caller)
+    require 2 * (me.debt + n) <= me.pledge
+    me.debt += n
+    lent += n
+  }
+}

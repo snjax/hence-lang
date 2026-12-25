@@ -408,6 +408,91 @@ theorem solution_facts {t : State} (sol : Solution p first us s t) (xs : List (S
 
 /-! ### Before the constructor -/
 
+/-! ### Two sums over one map
+
+`Total` speaks of one table. A rule can compare the entries of two, and then it compares their sums as well. -/
+
+/-- `n` is the sum of all values of `f`, of which finitely many are not zero, all of them at keys of these types. -/
+def Adds (tys : List Ty) (f : List Nat → Nat) (n : Nat) : Prop :=
+  (∀ ks, ¬ keysFit tys ks → f ks = 0) ∧ ∃ support : List (List Nat), (∀ k, f k ≠ 0 → k ∈ support) ∧
+    ∀ ks : List (List Nat), ks.Nodup → support ⊆ ks → (ks.map f).sum = n
+
+theorem Adds.table {T : String} {tys : List Ty} {n : Nat} (only : (Rule.only T tys).Holds s) (total : Total s T n) :
+    Adds tys (s T) n := ⟨only,total⟩
+
+theorem sum_plus (f g : List Nat → Nat) : ∀ ks : List (List Nat), (ks.map fun k => f k + g k).sum = (ks.map f).sum + (ks.map g).sum
+  | [] => rfl
+  | k :: ks => by simp only [List.map_cons,List.sum_cons,sum_plus f g ks]; omega
+
+theorem sum_times (c : Nat) (f : List Nat → Nat) : ∀ ks : List (List Nat), (ks.map fun k => c * f k).sum = c * (ks.map f).sum
+  | [] => rfl
+  | k :: ks => by simp only [List.map_cons,List.sum_cons,sum_times c f ks,Nat.mul_add]
+
+theorem Adds.plus {tys : List Ty} {f g : List Nat → Nat} {n m : Nat} (a : Adds tys f n) (b : Adds tys g m) :
+    Adds tys (fun k => f k + g k) (n+m) := by
+  obtain ⟨a0,u,hu,su⟩ := a
+  obtain ⟨b0,v,hv,sv⟩ := b
+  refine ⟨fun ks no => by simp [a0 ks no,b0 ks no],u ++ v,fun k nz => ?_,fun ks nd sub => ?_⟩
+  · by_cases z : f k = 0
+    · exact List.mem_append_right _ (hv k fun w => nz (by simp [z,w]))
+    · exact List.mem_append_left _ (hu k z)
+  · rw [sum_plus,su ks nd fun x m => sub (List.mem_append_left _ m),sv ks nd fun x m => sub (List.mem_append_right _ m)]
+
+theorem Adds.times (c : Nat) {tys : List Ty} {f : List Nat → Nat} {n : Nat} (a : Adds tys f n) : Adds tys (fun k => c * f k) (c*n) := by
+  obtain ⟨a0,u,hu,su⟩ := a
+  exact ⟨fun ks no => by simp [a0 ks no],u,fun k nz => hu k fun z => nz (by simp [z]),fun ks nd sub => by rw [sum_times,su ks nd sub]⟩
+
+/-- The factor stands where the rule has it, since linear arithmetic does not know that `c * x` is `x * c`. -/
+theorem Adds.times' (c : Nat) {tys : List Ty} {f : List Nat → Nat} {n : Nat} (a : Adds tys f n) : Adds tys (fun k => f k * c) (n*c) := by
+  simpa only [Nat.mul_comm] using a.times c
+
+theorem sum_le_each (f g : List Nat → Nat) : ∀ ks : List (List Nat), (∀ k ∈ ks, f k ≤ g k) → (ks.map f).sum ≤ (ks.map g).sum
+  | [], _ => Nat.le_refl _
+  | k :: ks, h => by
+    simp only [List.map_cons,List.sum_cons]
+    exact Nat.add_le_add (h k List.mem_cons_self) (sum_le_each f g ks fun x m => h x (List.mem_cons_of_mem _ m))
+
+theorem sum_none_each (f g : List Nat → Nat) : ∀ ks : List (List Nat), (∀ k ∈ ks, g k = 0 → f k = 0) → (ks.map g).sum = 0 →
+    (ks.map f).sum = 0
+  | [], _, _ => rfl
+  | k :: ks, h, z => by
+    simp only [List.map_cons,List.sum_cons] at z ⊢
+    rw [h k List.mem_cons_self (by omega),sum_none_each f g ks (fun x m => h x (List.mem_cons_of_mem _ m)) (by omega)]
+
+/-- Both sums over the same keys, those of `xs` apart from the others. -/
+private theorem Adds.split {tys : List Ty} {f g : List Nat → Nat} {n m : Nat} (a : Adds tys f n) (b : Adds tys g m) (xs : List (List Nat))
+    (nd : xs.Nodup) : ∃ ks : List (List Nat), n = (xs.map f).sum + (ks.map f).sum ∧ m = (xs.map g).sum + (ks.map g).sum := by
+  obtain ⟨_,u,_,hu⟩ := a
+  obtain ⟨_,v,_,hv⟩ := b
+  obtain ⟨ks,nk,sub⟩ := dedupe (u ++ v ++ xs)
+  have inside : xs ⊆ ks := fun x m => sub (by simp [m])
+  exact ⟨ks.filter (· ∉ xs),by rw [← hu ks nk fun x m => sub (by simp [m]),sum_split _ xs ks nd inside nk],
+    by rw [← hv ks nk fun x m => sub (by simp [m]),sum_split _ xs ks nd inside nk]⟩
+
+/-- If each entry of the first is at most that of the second, the same holds for what lies outside of the places `xs`. -/
+theorem Adds.pair {tys : List Ty} {f g : List Nat → Nat} {n m : Nat} (a : Adds tys f n) (b : Adds tys g m)
+    (each : ∀ ks, keysFit tys ks → f ks ≤ g ks) (xs : List (List Nat)) (nd : xs.Nodup) : n + (xs.map g).sum ≤ m + (xs.map f).sum := by
+  obtain ⟨ks,rfl,rfl⟩ := a.split b xs nd
+  have := sum_le_each f g ks fun k _ => by
+    by_cases fit : keysFit tys k
+    · exact each k fit
+    · rw [a.1 k fit]; exact Nat.zero_le _
+  omega
+
+/-- If the first has entries only where the second has some, nothing of it lies outside of the places `xs` unless there is
+something of the second. -/
+theorem Adds.none {tys : List Ty} {f g : List Nat → Nat} {n m : Nat} (a : Adds tys f n) (b : Adds tys g m)
+    (each : ∀ ks, keysFit tys ks → g ks = 0 → f ks = 0) (xs : List (List Nat)) (nd : xs.Nodup) :
+    n = (xs.map f).sum ∨ (xs.map g).sum < m := by
+  obtain ⟨ks,rfl,rfl⟩ := a.split b xs nd
+  by_cases z : (ks.map g).sum = 0
+  · refine .inl ?_
+    rw [sum_none_each f g ks (fun k _ z => ?_) z,Nat.add_zero]
+    by_cases fit : keysFit tys k
+    · exact each k fit z
+    · exact a.1 k fit
+  · exact .inr (by omega)
+
 /-- Every table is empty. -/
 def State.Blank (s : State) : Prop := ∀ t ks, s t ks = 0
 

@@ -1,0 +1,34 @@
+// VERIFIED
+// A debt is at most half of the pledge, and one method moves both to another account, which can be the same one.
+contract DebtBelowPledge {
+  entity Account(owner: address) { pledge, debt: uint256 }
+  state pledged, lent: uint256
+  invariant sum(Account.pledge) = pledged
+  invariant sum(Account.debt) = lent
+  invariant each a: Account, 2 * a.debt <= a.pledge
+  invariant 2 * lent <= pledged
+  external payable deposit() {
+    Account(caller).pledge += paid
+    pledged += paid
+  }
+  external borrow(n: UInt) {
+    let me = Account(caller)
+    require 2 * (me.debt + n) <= me.pledge
+    me.debt += n
+    lent += n
+  }
+  external move(to: Account) {
+    let me = Account(caller)
+    let (a, b) = (me.pledge, me.debt)
+    me.pledge -= a
+    me.debt -= b
+    to.pledge += a
+    to.debt += b
+  }
+  external repay(n: UInt) {
+    let me = Account(caller)
+    require n <= me.debt
+    me.debt -= n
+    lent -= n
+  }
+}

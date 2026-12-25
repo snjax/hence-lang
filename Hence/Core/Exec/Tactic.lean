@@ -1733,10 +1733,53 @@ private def proved (type : Expr) : TacticM Expr := do
   discharge goal.mvarId!
   instantiateMVars goal
 
+/-- The tables that an expression reads. -/
+partial def tablesOf : Spec.Expr → List String
+  | .read t ks => t :: ks.flatMap tablesOf
+  | .op _ x y => tablesOf x ++ tablesOf y
+  | .ite c x y => tablesOf c ++ tablesOf x ++ tablesOf y
+  | _ => []
+
+/-- What a rule about each entry says about two sums: each value of `left` is at most that of `right`, or with `zero` it
+is zero where that of `right` is. Both sides add entries at the keys of the rule, each with a factor of its own. -/
+structure Pairing where
+  keys : List Spec.Ty
+  left : Spec.Expr
+  right : Spec.Expr
+  zero : Bool := false
+  deriving BEq
+
+/-- All pairs of sums that the rules compare. Those with `zero` are guesses, see `onceForAll`. -/
+def pairings (p : Core.Spec) : List Pairing := List.eraseDups <| p.invariants.flatMap fun i => match i.rule with
+  | .every keys test =>
+    let vars := (List.range keys.length).map Spec.Expr.var
+    let summed := p.invariants.filterMap fun i => match i.rule with | .sum t _ => some t | _ => none
+    let rec adds : Spec.Expr → Bool
+      | .read t ks => ks == vars && summed.contains t
+      | .op .add x y => adds x && adds y
+      | .op .mul x y => x.scoped 0 && adds y || y.scoped 0 && adds x
+      | _ => false
+    let pair (x y : Spec.Expr) : List Pairing := if adds x && adds y then [{keys,left := x,right := y}] else []
+    (test.facts true).flatMap fun
+      | (.op .le x y,true) | (.op .lt y x,false) => pair x y
+      | (.op .eq x y,true) => pair x y ++ pair y x
+      | (e@(.ite ..),true) =>
+        let ts := ((tablesOf e).eraseDups.filter fun t => adds (.read t vars)).take 4
+        ts.flatMap fun t => (ts.filter (· != t)).map fun u => {keys,left := .read t vars,right := .read u vars,zero := true}
+      | _ => []
+  | _ => []
+
+/-- A pairing at the state `s` of a path: its proof for all places, its tables, and the fields that hold the two sums. -/
+structure Paired where
+  proof : Expr
+  tables : List String
+  fields : List (List String)
+
 private def isBlank (h : Expr) : MetaM Bool := return (← inferType h).isAppOf ``Spec.State.Blank
 
 def ruleName (root : Name) (i : Nat) : Name := root ++ (`rule).appendIndexAfter (i+1)
 def memberName (root : Name) (i : Nat) : Name := root ++ (`member).appendIndexAfter (i+1)
+def pairName (root : Name) (i : Nat) : Name := root ++ (`pair).appendIndexAfter (i+1)
 def wordName (root : Name) (i : Nat) : Name := root ++ (`word).appendIndexAfter (i+1)
 
 /-- A theorem from `onceForAll`. -/
@@ -1955,16 +1998,58 @@ private def ruled (g : MVarId) (xs : Array (Expr × List Expr)) (own : Option Ex
     if used.size == before then break
   return some g
 
+/-- The pairings of a contract at the state `s` of a path. -/
+private def Known.paired (k : Known) (valid s : Expr) : MetaM (Array Paired) := do
+  if k.first || !s.isFVar then return #[]
+  (pairings k.spec).toArray.zipIdx.filterMapM fun (p,n) => do
+    let some proof ← k.fact? (pairName · n) | return none
+    let fields := fun e => k.spec.invariants.flatMap fun i => match i.rule with
+      | .sum t total => if (tablesOf e).contains t then tablesOf total else []
+      | _ => []
+    return some {proof := mkApp2 proof s valid,tables := tablesOf p.left ++ tablesOf p.right,fields := [fields p.left,fields p.right]}
+
+/-- The keys at which the method touched one of the tables. -/
+private def Paired.places (p : Paired) (xs : Array (Expr × List Expr)) : List (List Expr) :=
+  (xs.filterMap fun (t,ks) => if p.tables.any (toExpr · == t) then some ks else none).toList.eraseDups
+
+/-- Adds what the pairings say about the touched places. -/
+private def together (g : MVarId) (ps : Array Paired) (xs : Array (Expr × List Expr)) : TacticM (Option MVarId) := do
+  let mut g := g
+  for p in ps do
+    let some proof ← g.withContext <| observing? do
+      let list ← mkListLit (← mkAppM ``List #[.const ``Nat []]) (← (p.places xs).mapM fun ks => natList ks)
+      return mkApp2 p.proof list (← proved (← mkAppM ``List.Nodup #[list])) | continue
+    let (h,g') ← note g proof `sum
+    let some g' ← simplify g' h | return none
+    g := g'
+  return some g
+
 /-- Proves a condition after a commit. An entry that it names can be a touched one, such as that of the owner if the owner
-calls. The condition asks the same, so these are its cases. -/
-private partial def settle (g : MVarId) (xs : Array (Expr × List Expr)) (depth := 8) : TacticM Unit := do
+calls. The condition asks the same, so these are its cases. If it names two sums that a rule compares, `ps` says how. This is
+tried first with the linear solver, and once more at the end, then also with the cases whether two touched places are one. -/
+private partial def settle (g : MVarId) (ps : Array Paired) (xs : Array (Expr × List Expr)) (depth := 8) (last := false) : TacticM Unit := do
   let places := (← untouched g xs).flatMap fun (_,T,touched,others) => ((touched ++ others).map ((T,·))).toArray
+  let near ← if ps.isEmpty then pure ps else g.withContext do
+    let named ← fields (namesOf (← factsOf)) (← instantiateMVars (← g.getType))
+    return ps.filter fun p => p.fields.all fun ts => ts.isEmpty || ts.any (named.contains <| toExpr ·)
+  let places := if last then places ++ near.flatMap fun p => ((p.places xs).map (mkConst ``Unit,·)).toArray else places
   let pair ← if depth == 0 then pure none else undecided g places
   let some (a,b) := pair | do
-    if let some g ← beside g xs then arith g
+    let some g ← beside g xs | return
+    if near.isEmpty then return ← arith g
+    if last then
+      if let some g ← together g near xs then arith g
+      return
+    let s ← saveState
+    let some h ← together g near xs | return
+    if ← linear h then return
+    s.restore
+    try arith g catch _ =>
+      s.restore
+      settle g near xs depth true
   let (yes,no) ← g.byCases (← g.withContext <| mkEq a b) `same
   let next (g : MVarId) (xs : Array (Expr × List Expr)) : TacticM Unit := do
-    for g in ← compute g do for g in ← pieces g do settle g xs (depth-1)
+    for g in ← compute g do for g in ← pieces g do settle g ps xs (depth-1) last
   unless ← dead? no.mvarId do next no.mvarId xs
   unless ← dead? yes.mvarId do
     let gone ← yes.mvarId.withContext do
@@ -1980,6 +2065,15 @@ private partial def settle (g : MVarId) (xs : Array (Expr × List Expr)) (depth 
           let some g' ← simplify g d.fvarId | return
           g := g'
       next g (xs.map fun (t,ks) => (t,ks.map fun k => if k == a then b else k))
+where
+  /-- The tables of a condition, also behind the names that the path has for their words. -/
+  fields (names : Array (Expr × Expr × FVarId)) (e : Expr) (depth := 4) : MetaM (Array Expr) := do
+    let own := (← entriesIn e).map (·.2.1)
+    match depth with
+    | 0 => return own
+    | depth+1 => (collectFVars {} e).fvarIds.foldlM (init := own) fun out x => do
+      let some (_,t,_) := names.find? (·.1 == .fvar x) | return out
+      return out ++ (← fields names t depth)
 
 /-- Closes a goal that is a fact as it is written. A comparison up to computation would count numbers near 2^256 in unary. -/
 private def stated (g : MVarId) : MetaM Bool := g.withContext do
@@ -2021,7 +2115,7 @@ private def keepOnly (k : Known) (g : MVarId) (valid : Expr) (i : Spec.Invariant
   g.assign (← mkAppM ``Spec.only_puts #[old,all])
 
 /-- One invariant holds after the transition. -/
-private partial def keepInvariant (g : MVarId) (total : Option Expr) (xs : Array (Expr × List Expr)) :
+private partial def keepInvariant (g : MVarId) (total : Option Expr) (ps : Array Paired) (xs : Array (Expr × List Expr)) :
     TacticM Unit := g.withContext do
   let t ← instantiateMVars (← g.getType)
   let rule ← whnfR t.appArg!
@@ -2068,7 +2162,7 @@ private partial def keepInvariant (g : MVarId) (total : Option Expr) (xs : Array
   else
     for g in ← compute g [``Spec.Rule.Holds] do for g in ← pieces g do
       unless ← stated g do
-        if let some g ← ruled g xs none [] then settle g xs
+        if let some g ← ruled g xs none [] then settle g ps xs
 where
   /-- Decides which touched place the keys name, if any. -/
   split (g : MVarId) (keys : Array Expr) (xs : Array (Expr × List Expr)) : TacticM Unit := do
@@ -2096,7 +2190,7 @@ where
         g := g'
     for h in ← compute g [``Spec.Expr.True] do for h in ← pieces h do
       unless ← stated h do
-        if let some h ← ruled h xs total keys then settle h xs
+        if let some h ← ruled h xs total keys then settle h ps xs
 
 /-- The specification leaves no better final value where it asks for one, or none
 at all. The first premise is about cover. -/
@@ -2178,11 +2272,12 @@ private def sides (k : Known) (gs : List MVarId) (valid s : Expr) (usl : List Ex
       let gs ← applyWith typed ``Spec.typed_puts [(`old,old)]
       for g in gs do discharge g
       if let some rules ← simpGoal rules false facts_ then
+        let ps ← k.paired valid s
         for ((g,t),n) in ((← pieces rules).zip (totals ++ [none])).zipIdx do
           let i? := k.spec.invariants[n]?
           Blame.saying scene (.kept i?.toList) <| match i? with
-            | some i => if i.rule matches .only .. then keepOnly k g valid i n else keepInvariant g t xs
-            | none => keepInvariant g t xs
+            | some i => if i.rule matches .only .. then keepOnly k g valid i n else keepInvariant g t ps xs
+            | none => keepInvariant g t ps xs
     | `keeps => Blame.saying scene (.kept (k.spec.invariants.filter (·.rule matches .grows ..))) <| discharge g
     | `alone =>
       let open_ := usl.filter fun u => (u.getArg! 2).isAppOf ``Spec.Delta.solve
@@ -3207,13 +3302,6 @@ where
   buffer (e : Expr) : Option Name :=
     if e.isAppOfArity ``World.Frame.data 1 then some ``Exec.Buf.data
     else if e.isAppOfArity ``Exec.Val.buf 2 && e.appArg!.isConstOf ``Exec.Buf.code then some ``Exec.Buf.code else none
-
-/-- The tables that an expression reads. -/
-private partial def tablesOf : Spec.Expr → List String
-  | .read t ks => t :: ks.flatMap tablesOf
-  | .op _ x y => tablesOf x ++ tablesOf y
-  | .ite c x y => tablesOf c ++ tablesOf x ++ tablesOf y
-  | _ => []
 
 /-- Splits what is known at the end of a path into facts about words. -/
 private def prepareWords (k : Known) (g : MVarId) (path : FVarId) (more : Array Expr := #[]) :
