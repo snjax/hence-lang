@@ -105,6 +105,7 @@ SUITES = {
         (*PY, "scripts/test_core_trust.py"),
         (*PY, "scripts/test_core_computed.py"),
         (*PY, "scripts/test_core_hidden.py"),
+        (*PY, "scripts/test_core_confined.py"),
         (*PY, "scripts/test_core_shown.py"),
         (*PY, "scripts/test_core_placement.py"),
         (*PY, "scripts/test_core_open.py"),
