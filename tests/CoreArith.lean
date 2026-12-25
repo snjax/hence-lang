@@ -2778,4 +2778,12 @@ example (x y s u : Nat) (_ : 0 < u) (_ : u < s) :
 example (x y s v : Nat) (_ : 0 < v) (_ : 0 < x) (_ : 0 < s) :
   x*y*((s + s*v/x)*(s + s*v/x)) ≤ (x + v) * (y + v*y/x) * (s*s) := by core_arith
 
+/-! ### A divisor with two differences, in either order -/
+
+example (n x y f g q : Nat) (_ : f < x) (_ : g < y) (_ : q = n/((x-f)*(y-g))) (_ : n/((y-g)*(x-f)) ≤ 100) : q ≤ 100 := by core_arith
+example (n x y f g q m : Nat) (_ : f < x) (_ : g < y) (_ : q = n/((x-f)*(y-g))) (_ : n/((y-g)*(x-f)) + m < modulus) : q + m < modulus := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n x y f g q : Nat) (_ : f < x) (_ : g < y) (_ : q = n/((x-f)*(y-g))) (_ : n/((y-g)*(x-f)) ≤ 100) : q ≤ 99 := by core_arith
+
 end Hence.Core.Tactic.Tests

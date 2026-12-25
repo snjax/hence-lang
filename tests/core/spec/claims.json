@@ -886,6 +886,11 @@
  "tests/core/small/NestedOffer.hence": [
   "10 proved"
  ],
+ "tests/core/small/NetCap.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved"
+ ],
  "tests/core/small/OneLeaves.hence": [
   "6 proved",
   "7 proved"

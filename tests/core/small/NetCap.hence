@@ -1,0 +1,27 @@
+// VERIFIED
+// A rate over two net amounts stays below a cap. The check and the stored rate write the divisor in different orders.
+contract NetCap {
+  const CAP = 100
+  state owner: address
+  state x, y, f, g, rate: uint256
+  invariant f < x
+  invariant g < y
+  invariant rate <= CAP
+  error TooHigh()
+  constructor(a: uint256, b: uint256, c: uint256, d: uint256) {
+    require c < a && d < b
+    owner = caller
+    x = a
+    y = b
+    f = c
+    g = d
+  }
+  external store(n: uint256) {
+    require n / ((y - g) * (x - f)) <= CAP else TooHigh()
+    rate = n / ((x - f) * (y - g))
+  }
+  external gather(n: uint256, m: uint256) {
+    require n / ((y - g) * (x - f)) + m <= CAP else TooHigh()
+    rate = n / ((x - f) * (y - g)) + m
+  }
+}
