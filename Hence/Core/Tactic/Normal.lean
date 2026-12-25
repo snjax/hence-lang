@@ -44,6 +44,11 @@ private def flag? (e : Expr) : Option (Expr × Expr) :=
   | .app (.app (.const ``EVM.flag _) p) d => some (p,d)
   | _ => none
 
+/-- Carries and quotients by a number, and sums of them. -/
+private partial def upper (e : Expr) : Bool := match bin? e ``HAdd.hAdd with
+  | some (x,y) => upper x && upper y
+  | none => (flag? e).isSome || (bin? e ``HDiv.hDiv).any (lit? ·.2 |>.isSome)
+
 def modulusPred (k : Expr) : Bool :=
   match bin? k ``HSub.hSub with
   | some (a,b) => lit? a == some EVM.modulus && lit? b == some 1
@@ -1222,6 +1227,9 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if lit? b == some 0 then
       if let some (x,y) := bin? a ``HMul.hMul then
         return ← done (mkOr (mkNatEq x b) (mkNatEq y b)) (C ``product_zero #[x,y])
+      -- The code checks that a sum fits in a word by its upper part, `(a+b%m)/m + b/m = 0`. As one equation it bounds nothing.
+      if let some (x,y) := bin? a ``HAdd.hAdd then
+        if upper x && upper y then return ← done (mkAnd (mkNatEq x b) (mkNatEq y b)) (C ``sum_zero #[x,y])
     -- The low word of a difference is zero.
     if lit? b == some 0 then
       if let some (d,m) := bin? a ``HMod.hMod then

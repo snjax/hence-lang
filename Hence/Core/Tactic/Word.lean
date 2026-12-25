@@ -174,6 +174,9 @@ theorem word_shift (s : Nat) (hs : Nat.blt s 256 = true) (N : Nat) (fit : N/2^s 
   unfold Core.Math.Wide.value at this
   rwa [Nat.mod_add_div] at this
 
+/-- A sum of upper words is zero, such as the carries of a sum with all its parts below one word. -/
+theorem sum_zero (x y : Nat) : (x+y = 0) = (x = 0 ∧ y = 0) := propext Nat.add_eq_zero_iff
+
 theorem product_zero (a b : Nat) : (a*b = 0) = (a = 0 ∨ b = 0) := propext Nat.mul_eq_zero
 
 theorem div_eq_zero (pos : 0 < m) : (a/m = 0) = (a < m) :=
