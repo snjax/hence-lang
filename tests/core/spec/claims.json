@@ -958,7 +958,7 @@
   "16 proved"
  ],
  "tests/core/spec/TwoFields.hence": [
-  "6 refuted unchecked"
+  "6 refuted"
  ],
  "tests/core/spec/Vault.hence": [
   "13 refuted",
@@ -971,7 +971,7 @@
   "17 proved"
  ],
  "tests/core/unseen/EnglishAuction.hence": [
-  "20 refuted unchecked",
+  "20 refuted",
   "21 proved"
  ],
  "tests/core/unseen/Farm.hence": [
