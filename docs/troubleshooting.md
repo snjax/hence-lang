@@ -14,7 +14,7 @@ Rejected  source
 | `Rejected  source` | The source has an error, or the package was built from a different source. Even a space counts |
 | `Rejected  condition` | A condition of the proof is open. The report shows it with the method, the line and the facts that were known. See [below](#a-condition-of-the-proof-is-open) |
 | `Rejected  gas` | No bound was proved, or a method needs more gas than a transaction can have |
-| `Rejected  unrepresentable` | A number can outgrow the storage or the word that holds it. The report shows calls that lead there |
+| `Rejected  unrepresentable` | A number can outgrow the storage or the word that holds it. The report shows calls that lead there. If it says `cannot schedule the stack` instead, see [below](#cannot-schedule-the-stack) |
 | `Rejected  unsupported` | The engine cannot compile this yet. The message says what, and the [language page](core-language.md) has the reasons |
 | `Rejected  callee` | The package of another contract is missing or was refused. Pass `--callee SOURCE PACKAGE`. If it was built from another contract of the same name, build it again from the one in your source |
 | `Rejected  bytes` or `hints` | The files in the package do not belong together. Do not deploy it |
@@ -94,6 +94,41 @@ contract Counter {
 ```
 
 If the limit is the word itself, write `state total: uint256`. A change above the limit then reverts, and the report lists this reason.
+
+## Cannot schedule the stack
+
+```hence
+contract Desk {
+  state taken: uint256
+  error Taken(UInt)
+  external take(n: UInt) {
+    require taken == 0 else Taken(taken)
+    taken = n
+  }
+}
+```
+
+```text
+Rejected  unrepresentable
+    take: cannot schedule the stack
+```
+
+This contract is right. The compiler of this release has a mistake: it refuses a check for zero if the error reports the same value and the method does not use the value again. It does not matter whether the value is stored or calculated. `owner == zero`, `!closed`, `taken < 1` and `a == 0 && b == 0` are refused in the same way. An argument of the method can be checked and reported like this.
+
+Write the check with a one on both sides. The rule and the error stay the same, and this verifies:
+
+```hence
+contract Desk {
+  state taken: uint256
+  error Taken(UInt)
+  external take(n: UInt) {
+    require taken + 1 == 1 else Taken(taken)
+    taken = n
+  }
+}
+```
+
+For an address or a flag, leave the value out of the error. It also verifies if the method uses the value once more after the check, for example with `taken += n` or in an event.
 
 ## The specification allows several answers
 
