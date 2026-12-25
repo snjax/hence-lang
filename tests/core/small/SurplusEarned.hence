@@ -1,0 +1,32 @@
+// VERIFIED
+// SurplusStays, but the part of the surplus grows over a year too: two fractions of at most 1, rounded once.
+contract SurplusEarned {
+  entity Holder(owner: address) { shares: uint96  since: uint40 }
+  state assets, supply: uint96
+  state open: bool
+  invariant sum(Holder.shares) = supply
+  invariant assets >= supply
+  invariant !open || assets > supply
+  external put(amount: UInt) {
+    require amount > 0
+    supply += amount
+    assets += amount
+    Holder(caller).shares += amount
+    Holder(caller).since = now
+  }
+  external gift(amount: UInt) {
+    require amount > 0 && supply > 0
+    assets += amount
+    open = true
+  }
+  external leave(shares: UInt) {
+    require shares > 0 && shares <= Holder(caller).shares && shares < supply
+    let held = now - Holder(caller).since
+    let time = if held < 31536000 then held else 31536000
+    let bonus = shares * (assets - supply) * time / (supply * 31536000)
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets -= shares + bonus
+    return shares + bonus
+  }
+}

@@ -1,0 +1,38 @@
+// VERIFIED
+// SurplusEarned with a stored period, and with the most that the two fractions allow instead of a quotient.
+contract SurplusEarnedMost {
+  entity Holder(owner: address) { shares: uint96  since: uint40 }
+  state assets, supply: uint96
+  state open: bool
+  state period: uint32
+  invariant sum(Holder.shares) = supply
+  invariant assets >= supply
+  invariant !open || assets > supply
+  invariant period > 0
+  constructor(length: uint32) {
+    require length > 0
+    period = length
+  }
+  external put(amount: UInt) {
+    require amount > 0
+    supply += amount
+    assets += amount
+    Holder(caller).shares += amount
+    Holder(caller).since = now
+  }
+  external gift(amount: UInt) {
+    require amount > 0 && supply > 0
+    assets += amount
+    open = true
+  }
+  external leave(shares: UInt) {
+    require shares > 0 && shares <= Holder(caller).shares && shares < supply
+    let held = now - Holder(caller).since
+    let time = if held < period then held else period
+    let bonus = max ? { bonus * (supply * period) <= shares * (assets - supply) * time }
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets -= shares + bonus
+    return shares + bonus
+  }
+}
