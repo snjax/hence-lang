@@ -174,6 +174,12 @@ def Outside.open_ (o : Outside) (s : Sym) : List String :=
     else []
   | none => []
 
+/-- Why a call cannot be made here, for the reader. -/
+def Outside.ajar (o : Outside) (s : Sym) : String :=
+  match s.twrites.find? fun w => o.guard.isNone || w.1.num? ≠ o.guard with
+  | some w => s!"a call after a write to transient storage {(w.1.num?.map toString).getD "at a computed place"} that is not the lock"
+  | none => "a call while other methods are open"
+
 /-- The frame has not changed the contract. -/
 def Sym.still (s : Sym) : Bool := s.writes.isEmpty && s.twrites.isEmpty
 
@@ -230,7 +236,7 @@ storage is unknown afterwards, and the writes so far belong to the time before. 
 def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m : W) (rest : List W) : Move :=
   if let some h := o.help s.pc then symAid o h s static gas target i n out m rest else
   if s.fuel.map W.var ≠ some gas then .stuck "a call has to pass on all gas" else
-  if !(o.shut s || (static && s.still) || !(o.open_ s).isEmpty) then .stuck "a call while other methods are open" else
+  if !(o.shut s || (static && s.still) || !(o.open_ s).isEmpty) then .stuck (o.ajar s) else
   if !(static || value.num? = some 0 || .readOnly false ∈ s.path) then .stuck "ether from a static call" else
   match i.num?, n.num?, out.num?, m.num? with
   | some i, some n, some out, some m =>

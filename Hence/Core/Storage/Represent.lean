@@ -8,7 +8,10 @@ namespace Hence.Core.Storage
 open EVM (Bytes Hash modulus)
 
 /-- The storage is exactly this state. Queried cells hold their logical word. A cell whose preimage nobody has
-    hashed was never written, so its logical word is still zero. -/
+    hashed was never written, so its logical word is still zero.
+
+    A cell is a whole word. So a value of a narrower type fixes the unused bits of its word too: they are zero, and nothing
+    can be hidden in them. -/
 structure Represents [H : Hash] (L : Layout) (asked : List Bytes)
     (physical : Nat → Nat) (state : Cell → Nat) (left : Nat → Nat := fun _ => 0) : Prop where
   read : ∀ {c}, L.Valid c → L.Asked asked c → physical (L.slot c) = state c
