@@ -425,6 +425,10 @@ def statement(routine, b, branch, terms, params, kept, found):
         return out
     def names(e):
         return set().union(*map(names, e)) if isinstance(e, list) else {e}
+    def connected(e):
+        while isinstance(e, list) and e[0] == "not":
+            e = e[1]
+        return isinstance(e, list) and e[0] in ("and", "or", "=>")
     alone = []
     if len(arms) > 1:
         for x, t, known in zip(came[b], arms, tests):
@@ -435,9 +439,13 @@ def statement(routine, b, branch, terms, params, kept, found):
             # knows then that this arm has handed over that word.
             own = [e for c, e in checked(x).items() if known.get(c) not in law or names(e) & (set(params) - valued)]
             try:
-                alone += [["or", *otherwise(x), e] for e in own]
+                sides = otherwise(x)
             except Lost:
-                pass
+                continue
+            # Only under plain comparisons. The tests of a long division stand under nested conditions about its words. No
+            # path has needed them so far, and with two of them the kernel could not check the proofs of ReserveSharesPlain.
+            if not any(connected(e) for e in sides):
+                alone += [["or", *sides, e] for e in own]
         handed = {}
     for n in routine.g.blocks[b].notes:
         def name(t):
