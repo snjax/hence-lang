@@ -75,10 +75,26 @@ partial def strip (m x : Expr) : MetaM (Option (Expr × Expr)) := do
       return some (mk a' b',C rule #[m,a,b,a',b',p,q])
   return none
 
+/-- A product with a capped factor, such as `u * if K < x then K else x`. -/
+private partial def capFactor (e : Expr) : Bool := match bin? e ``HMul.hMul, e with
+  | some (x,y), _ => capFactor x || capFactor y
+  | none, .app (.app (.app (.app (.app (.const ``ite _) _) c) _) a) b => capped c a b
+  | none, _ => false
+
+/-- `e < m` for a number `m` by the bounds alone. A product with a cap gets the bound of the cap also where the attempt
+does without caps: if the product keeps its `% 2^256`, so does every divisor that has it as a part. -/
 def under (e m : Expr) : M (Option Expr) := do
   let some M := lit? m | return none
-  let some (A,p) ← hi e | return none
-  return if A < M then some (C ``lt_of_hi #[m,e,L A,p,yes]) else none
+  let below (r : Option (Nat × Expr)) : Option Expr := do
+    let (A,p) ← r
+    if A < M then some (C ``lt_of_hi #[m,e,L A,p,yes]) else none
+  if let some h := below (← hi e) then return some h
+  unless (bin? e ``HMul.hMul).isSome && capFactor e do return none
+  let known := (← get).hi
+  modify ({· with hi := {}})
+  let r ← withOptions (Verify.hence.core.caps.set · true) <| hi e
+  modify ({· with hi := known})
+  return below r
 
 /-- `x%m = (a-b)/k%m` for `x = m+p-q-t`, where `p` and `q` are the words of `a` and `b` above `k` and `t` is the borrow of
 the parts below, as a test or as the number one if it is known. -/

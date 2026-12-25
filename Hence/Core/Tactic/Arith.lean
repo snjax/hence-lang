@@ -204,7 +204,7 @@ private def hasShare (e : Expr) : Bool :=
 
 /-- Whether the condition `c` compares one of the arms `a` and `b`, as in a cap `if K < x then K else x` or a floor. Then
 the arm has a bound that it does not have elsewhere. -/
-private def capped (c a b : Expr) : Bool :=
+def capped (c a b : Expr) : Bool :=
   let q := c.not?.getD c
   (rel? q ``LT.lt <|> rel? q ``LE.le).any fun (x,y) =>
     #[a,b].any fun e => (lit? e).isNone && !e.hasLooseBVars && (e == x || e == y)
