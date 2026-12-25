@@ -306,6 +306,16 @@ def stored(spec, state):
     return {k: v for k, v in out.items() if v}
 
 
+def refusal(spec, why):
+    """The exact data of a failure. An error without a value for one of its arguments returns nothing."""
+    if why is None:
+        return b""
+    if why[0] == "text":
+        return interp.reason(why[1])
+    e = next(e for e in spec["errors"] if e["name"] == why[1])
+    return selector(e["signature"]).to_bytes(4, "big")+encoded(e["inputs"], why[2])
+
+
 def failure(spec, message):
     """What the failure returns, as far as the reference tells."""
     m = re.match(r"line \d+: (.*)", message, re.S)
@@ -382,14 +392,14 @@ def check(node, name, spec, out, calls, seed, plan=None):
             if args is None:
                 raise Revert("bad encoding")
             result = ref.call(sender, b, m["signature"], *args, value=value)
-            want = True, answered(m, result), True
+            want = True, answered(m, result)
         except Revert as e:
             if not m["view"] and str(e) == "no such method or reentry":
                 # A transaction asked a view of its own contract. The reference refuses that. `Walk.shut` in
                 # Lean also allows the answer while nothing has changed.
                 stats["unjudged"] += 1
                 continue
-            want = False, *failure(spec, str(e))
+            want = False, refusal(spec, e.why)
         except Stuck as e:
             stats["large" if isinstance(e, Large) else "stuck"] += 1
             ref.at[b].state = saved
@@ -403,7 +413,7 @@ def check(node, name, spec, out, calls, seed, plan=None):
         except AssertionError as e:
             raise AssertionError(f"{shown}: bytecode against IR: {e}") from None
         assert ok == want[0], f"{shown}: {'succeeds' if ok else 'fails'}, the specification says otherwise"
-        assert reply == want[1] if want[2] else reply[:4] == want[1], f"{shown}: returns {reply.hex()}, not {want[1].hex()}"
+        assert reply == want[1], f"{shown}: returns {reply.hex()}, not {want[1].hex()}"
         if ok:
             same_state(a, b)
             assert pair.world.logs == logs(spec, a, ref.logs), f"{shown}: logs"
