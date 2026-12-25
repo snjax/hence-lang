@@ -47,8 +47,8 @@ class Large(Stuck):
 
 class Run(simulate.Run):
     """The reference with a commit that covers several unknown values."""
-    def rules(self, state, old, keys):
-        """Every invariant instance as numbers (L, R) with the meaning L <= R."""
+    def rules(self, state, old, keys, without=()):
+        """Every invariant instance as numbers (L, R) with the meaning L <= R, except for the rules about the fields WITHOUT."""
         out = []
 
         def compare(e, env):
@@ -62,6 +62,8 @@ class Run(simulate.Run):
             return {"eq": [(a, b), (b, a)], "le": [(a, b)], "lt": [(a+1, b)]}[e[0]]
         for i in self.c.spec["invariants"]:
             r = i["rule"]
+            if without and without.intersection([*computed.tables_of(r), *([r[1]] if r[0] == "sum" else [])]):
+                continue
             if r[0] == "holds":
                 out += compare(r[1], [])
             elif r[0] == "every":
@@ -100,6 +102,8 @@ class Run(simulate.Run):
             trial.update(zip((p for p, _, _ in unknown), xs))
             return [r-l for l, r in self.rules(trial, old, keys)]
         if unknown:
+            if any(l > r for l, r in self.rules(state, old, keys, {t for (t, _), _, _ in unknown})):
+                raise Unjudged("a rule without the unknown values breaks. The source is wrong, and the code does not test it")
             for (place, _, _), x in zip(unknown, self.solutions(gaps, unknown)):
                 state[place] = x
         for (table, _), v in state.items():
@@ -355,11 +359,11 @@ def logs(spec, address, items):
     return out
 
 
-def check(node, name, spec, out, calls, seed, plan=None):
-    """Compares random calls, or those of a plan, which must succeed."""
+def check(node, name, spec, out, calls, seed, plan=None, pair=chain.Pair):
+    """Compares random calls, or those of a plan, which must succeed. `pair` runs the code."""
     rng = random.Random(seed)
     first, planned = plan(node.now) if plan else (None, [()]*calls)
-    pair, ref = chain.Pair(node, PEOPLE[:3]), simulate.World()
+    pair, ref = pair(node, PEOPLE[:3]), simulate.World()
     for p in PEOPLE[:3]:
         ref.ether[p] = 10**24
     gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"}-{f.name for p in out.places.values() for f in p.fields}
