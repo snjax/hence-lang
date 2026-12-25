@@ -3918,6 +3918,73 @@ private structure Attempt where
   /-- The arm of a cap is bounded by the cap, see `hence.core.caps`. -/
   caps : Bool := false
 
+/-- Names for the quotients by unknown numbers in the normal form `short` of the path `g`, before the normal form is
+made again. The code computes a quotient in two words, `n/d%2^256` and `n/(2^256*d)`. Both are words of `n/d`, and with
+a name for that they are the two words of one number, as they are for a product. The specification finds the name when
+it divides the same numbers. -/
+private partial def quotients (short g : MVarId) (most : Nat := 6) : MetaM (Array Expr) := do
+  let here := (← g.getDecl).lctx
+  let facts : Array (FVarId × Expr) ← short.withContext factsOf
+  let goal ← instantiateMVars (← short.getType)
+  let all := (((facts.push (⟨.anonymous⟩,goal)).forM fun h => collect h.2).run (#[],{})).run.2.1
+  let found := (all.filter fun e => (collectFVars {} e).fvarIds.all here.contains).qsort fun a b => a.approxDepth < b.approxDepth
+  return found.extract 0 most
+where
+  collect (p : Expr) : StateM (Array Expr × Hence.Core.Tactic.ExprSet) Unit := do
+    if (← get).2.contains p then return
+    modify fun (out,seen) => (match whole? p with | some q => if out.contains q then out else out.push q | none => out,seen.insert p)
+    match p with
+    | .app f a => collect f; collect a
+    | .mdata _ a => collect a
+    | _ => return
+  /-- `n/d` for `n/d` itself and for its high word. -/
+  whole? (e : Expr) : Option Expr := do
+    if e.hasLooseBVars then failure
+    let (n,m) ← Core.Tactic.bin? e ``HDiv.hDiv
+    if let some (a,b) := Core.Tactic.bin? m ``HMul.hMul then
+      let one := (Core.Tactic.lit? a).isSome
+      if one || (Core.Tactic.lit? b).isSome then
+        let q := mkNatDiv n (if one then b else a)
+        return ← if Core.Tactic.isShare q then some q else none
+    if Core.Tactic.isShare e then some e else none
+
+/-- Gives the numbers names, each with its definition. -/
+private def namedAs (found : Array Expr) (g : MVarId) : MetaM MVarId := do
+  let mut g := g
+  for e in found do
+    if hence.core.steps.get (← getOptions) then g.withContext do say m!"    a name for {e}"
+    g ← g.withContext do
+      let target ← instantiateMVars (← g.getType)
+      let type ← withLocalDeclD `quotient (mkConst ``Nat) fun q => do
+        withLocalDeclD `named (mkNatEq q e) fun h => mkForallFVars #[q,h] target
+      let new ← mkFreshExprSyntheticOpaqueMVar type (← g.getTag)
+      g.assign (mkApp2 new e (← mkEqRefl e))
+      return (← new.mvarId!.introNP 2).2
+  return g
+
+/-- The last attempt at a condition that nothing has decided: with names for the quotients by unknown numbers. The names
+come from the normal form, where the code's division has its value. A condition without such a quotient fails as before,
+and so does one that numbers refute. The report is about the facts as they were. -/
+private def withQuotients (g : MVarId) (first : TacticM Unit) (next : MVarId → TacticM Unit) : TacticM Unit := do
+  let plain ← saveState
+  tryCatchRuntimeEx first fun e => do
+    if e.isInterrupt || !e.isRuntime && Blame.hasExample e.toMessageData then throw e
+    plain.restore
+    let effort := (← readThe Core.Context).maxHeartbeats
+    let run : TacticM Bool := do
+      let some short ← condensed g | return true
+      let found ← quotients short g
+      if found.isEmpty then return false
+      plain.restore
+      let named ← namedAs found g
+      withTheReader Core.Context (fun c => {c with options := hence.core.quotients.set c.options true}) do
+        let some short ← stage "names" <| condensed named | return true
+        next short
+        return true
+    let done ← tryCatchRuntimeEx (withTheReader Core.Context ({· with maxHeartbeats := effort}) <| withCurrHeartbeats run)
+      fun e' => if e'.isInterrupt then throw e' else return false
+    unless done do throw e
+
 /-- Replaces the method by its cases, names the unknowns and follows them. The goal lies behind one step
 for every fact of the path, and each case behind several for every word. Lean keeps a copy of the whole
 proof for each step, so both are theorems of their own. -/
@@ -3995,6 +4062,8 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
       let last := if hence.core.patient.get (← getOptions) then [{first with effort := 3*effort}] else []
       tries none none false none ([first,{state := plain, goal := g, effort := effort/2},{state := plain, goal := g, effort, names := true},
         {first with caps := true}] ++ last)
+    -- What nothing has decided gets one more attempt, with names for its quotients.
+    let alone := fun (g : MVarId) (valid s : FVarId) => withQuotients g (alone g valid s) (followShort k · valid s)
     if (← choosing g).isEmpty then return ← alone g valid s
     -- To find the normal form takes longer than all that comes after it, and it is the same for every number of such
     -- an unknown. So the numbers share one. Whatever is open then is tried with a form for each number of its own.
@@ -4352,7 +4421,7 @@ private def boundsFirst (g : MVarId) (law rank : Expr) : TacticM MVarId := do
 /-- The law of a head and the size of its rank, from facts about numbers. A condition that several callers
 share gets less effort: if it stays open, every caller proves its own with more facts. A search that finds
 nothing uses all that it gets, and no method starts before it ends. -/
-private def owing (g : MVarId) (shared := false) : TacticM Unit := do
+private def owes (g : MVarId) (shared := false) : TacticM Unit := do
   let effort := (← readThe Core.Context).maxHeartbeats
   -- An attempt with an effort of its own does not use up that of the path. The last one may take three times as
   -- much, and what it finds would be lost if the path counted it.
@@ -4397,6 +4466,11 @@ private def capsLast (find : TacticM Unit) : TacticM Unit := do
     saved.restore
     tryCatchRuntimeEx (withTheReader Core.Context (fun c => {c with options := hence.core.caps.set c.options true}) <|
         withCurrHeartbeats find) fun e' => throw (if vain e' then e' else e)
+
+/-- The same with names for quotients at the end. A round has its own names for what its solver works with. -/
+private def owing (g : MVarId) (shared := false) : TacticM Unit := do
+  if Core.Tactic.aboutLoop (← instantiateMVars (← g.getType)) then return ← owes g shared
+  withQuotients g (owes g shared) (owes · shared)
 
 /-- One arrival at the head of a loop, or the bounds of the arguments at a call of a library. -/
 def arrival (k : Known) (bounds := false) (g : MVarId) : TacticM Unit := do

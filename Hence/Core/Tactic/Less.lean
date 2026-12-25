@@ -28,6 +28,31 @@ theorem less_high (hk : 0 < k) : x/k - flag (x%k = 0) = (x-1)/k := by
     · rw [Nat.sub_zero,Nat.mul_comm]; omega
     · rw [Nat.sub_zero,Nat.add_mul,Nat.mul_comm]; omega
 
+/-- The high part of a difference: the borrow comes from the low one. -/
+theorem sub_high {y : Nat} (small : y < k) (le : y ≤ x) : x/k - flag (x%k < y) = (x-y)/k := by
+  have e := Nat.div_add_mod x k
+  have r := Nat.mod_lt x (Nat.lt_of_le_of_lt (Nat.zero_le y) small)
+  rw [Nat.mul_comm] at e
+  unfold flag
+  split
+  · have pos : 0 < x/k := Nat.pos_of_ne_zero fun q => by rw [q] at e; omega
+    refine (Nat.div_eq_of_lt_le ?_ ?_).symm
+    · rw [Nat.sub_mul]; omega
+    · rw [Nat.sub_add_cancel pos]; omega
+  · refine (Nat.div_eq_of_lt_le ?_ ?_).symm
+    · rw [Nat.sub_zero]; omega
+    · rw [Nat.sub_zero,Nat.add_mul]; omega
+theorem sub_high_top {y c : Nat} (small : y < k) (le : y ≤ x) : x/k + c - flag (x%k < y) = (x-y)/k + c := by
+  have h := sub_high small le
+  have : flag (x%k < y) ≤ x/k := by
+    unfold flag; split
+    · next b =>
+      refine Nat.pos_of_ne_zero fun q => ?_
+      have e := Nat.div_add_mod x k
+      rw [q] at e; omega
+    · exact Nat.zero_le _
+  omega
+
 theorem flag_high (hx : 0 < x) : flag (x%k = 0) ≤ x/k := by
   unfold flag
   split

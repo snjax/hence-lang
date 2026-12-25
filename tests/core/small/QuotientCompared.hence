@@ -1,0 +1,20 @@
+// VERIFIED
+// A loss in proportion to the fall of a price, rounded up. It is only compared, so nothing says that it is one word: the
+// code has it in two, behind a choice, and the specification as one quotient. A name for the quotient brings them together.
+contract QuotientCompared {
+  state margin, entry, left, fees: uint256
+  invariant entry > 0
+  constructor(a: UInt, b: UInt) { require b > 0 margin = a entry = b }
+  function up(a: UInt, b: UInt) = (a + b - 1) / b
+  external close(price: UInt) {
+    require margin > 0
+    let better = price > entry
+    let gap = if price > entry then price - entry else entry - price
+    let won = if better then margin * gap / entry else 0
+    let lost = if better then 0 else up(margin * gap, entry)
+    let gain = if won < fees then won else fees
+    let has = margin + gain
+    left = if has > lost then has - lost else 0
+    margin = 0
+  }
+}

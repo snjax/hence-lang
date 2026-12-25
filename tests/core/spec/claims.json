@@ -1033,6 +1033,12 @@
   "44 proved",
   "0 proved"
  ],
+ "tests/core/small/QuotientCompared.hence": [
+  "6 proved"
+ ],
+ "tests/core/small/QuotientComparedOver.hence": [
+  "5 refuted"
+ ],
  "tests/core/small/Raffle.hence": [
   "7 proved"
  ],

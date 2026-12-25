@@ -145,8 +145,14 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     let contradiction : M (Option (Array (Name × Expr))) := do
       claim.mvarId!.assign (mkConst ``False)
       return none
-    let some g' ← Verify.stage "condense: learn" <| learnAll part.mvarId! hyps (tests.map (·.1)) | contradiction
+    -- the names for quotients come later, see `learnAll`
+    let shares := (← get).shares
+    let own := fun (p : Expr) => shares && (eq? p).any fun (v,t) => v.isFVar && isShare t && !(variables t).any defined.contains
+    let (names,hyps) := hyps.partition (own ·.1)
+    modify ({· with shares := false})
+    let some g' ← Verify.stage "condense: learn" <| learnAll part.mvarId! hyps (tests.map (·.1)) names | contradiction
     let some g' ← Verify.stage "condense: settle" <| settle g' | contradiction
+    modify ({· with shares})
     g'.withContext do
     let s ← get
     let outer := (← g.getDecl).lctx
@@ -235,7 +241,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     g'.assign proof
     claim.mvarId!.assign all
     return some (new.map fun (n,p,_) => (n,p))
-  let some new ← run.run' {names := ← Verify.naming} | do
+  let some new ← run.run' {names := ← Verify.naming, shares := ← Verify.sharing} | do
     let pf ← Verify.stage "condense: contradiction" <| Seal.sealed part (mkConst ``False)
     g.assign (← mkFalseElim (← g.getType) pf)
     return none
