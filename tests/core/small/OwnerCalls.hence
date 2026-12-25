@@ -10,4 +10,6 @@ contract OwnerCalls {
     t.amount = 0
     Member(caller).shares += t.amount
   }
+  // Without it no record has an owner who can call.
+  external give(t: Ticket, who: address) { t.owner = who }
 }

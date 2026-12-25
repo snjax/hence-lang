@@ -1,3 +1,4 @@
+// VERIFIED
 // A check for zero branches on the value itself, and the error reports the same value. So the check must not use it up.
 contract ZeroReported {
   entity Seat(guest: address) { until: uint256 }

@@ -14,9 +14,9 @@ contract OwnerTwo {
     supply += a.amount
     queued -= a.amount
     require a != b
-    Member(b.owner).shares -= 1
+    Member(b.owner).shares += 1
     b.amount += 1
-    supply -= 1
+    supply += 1
     queued += 1
   }
 }
