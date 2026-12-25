@@ -89,3 +89,12 @@ run_meta do
   let spent := ((← IO.getNumHeartbeats) - start) / 1000
   unless ended && spent < 2300 do throwError "ten parts of an attempt with 2000 took {spent}, noticed: {ended}"
 end
+
+/-! The form of a condition in the hints with numbers to calculate, such as `1000 + 2^256 - fee`. It is unfolded in the same step in
+which the numbers are added. Lean's own rules calculate without a proof, and the kernel then counts to 2^256. -/
+section
+open Hence.Core.Tactic
+example (x : Nat) (f : Nat → Nat) : f (Exec.Num.den [x] 0 (.op .sub (.op .add (.lit 1000) (.lit 115792089237316195423570985008687907853269984665640564039457584007913129639936)) (.arg 0))) = f (115792089237316195423570985008687907853269984665640564039457584007913129640936 - x) := by simp only [Exec.Num.den,Exec.NumOp.eval,-Nat.reduceAdd,statedAdd,List.getElem?_cons_zero,Option.getD_some]
+example (x : Nat) (f : Nat → Nat) : f (Exec.Num.den [x] 0 (.op .sub (.op .sub (.lit 231584178474632390847141970017375815706539969331281128078915168015826259279872) (.lit 1000)) (.arg 0))) = f (231584178474632390847141970017375815706539969331281128078915168015826259278872 - x) := by simp only [Exec.Num.den,Exec.NumOp.eval,-Nat.reduceSub,statedSub,List.getElem?_cons_zero,Option.getD_some]
+example (x : Nat) (f : Nat → Nat) : f (Exec.Num.den [x] 0 (.op .sub (.op .mul (.lit 1000) (.lit 115792089237316195423570985008687907853269984665640564039457584007913129639936)) (.arg 0))) = f (115792089237316195423570985008687907853269984665640564039457584007913129639936000 - x) := by simp only [Exec.Num.den,Exec.NumOp.eval,-Nat.reduceMul,statedMul,List.getElem?_cons_zero,Option.getD_some]
+end
