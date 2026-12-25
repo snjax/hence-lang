@@ -425,6 +425,15 @@ def statement(routine, b, branch, terms, params, kept, found):
         return out
     def names(e):
         return set().union(*map(names, e)) if isinstance(e, list) else {e}
+    def summed(e):
+        """Whether a number has to be calculated from others somewhere in e: two in one chain of sums and differences, such as
+        x + 1000 + 2^256, or an operation on numbers alone."""
+        def numbers(e):
+            if isinstance(e, list):
+                return sum(map(numbers, e[1:])) if e[0] in ("+", "-") else 0
+            return isinstance(e, int)
+        return isinstance(e, list) and (numbers(e) > 1 or e[0] in ("*", "mul", "/", "%", "^", "shr", "shl")
+                                        and all(isinstance(x, int) for x in e[1:]) or any(map(summed, e)))
     def connected(e):
         while isinstance(e, list) and e[0] == "not":
             e = e[1]
@@ -442,10 +451,12 @@ def statement(routine, b, branch, terms, params, kept, found):
                 sides = otherwise(x)
             except Lost:
                 continue
-            # Only under plain comparisons. The tests of a long division stand under nested conditions about its words. No
-            # path has needed them so far, and with two of them the kernel could not check the proofs of ReserveSharesPlain.
+            # A check of one arm is stated only under plain comparisons and only if it leaves the kernel no numbers to add up.
+            # The tests of a long division stand under nested conditions about its words, and no path has needed them so far.
+            # A difference from a number is `1000 + 2^256 - x` here: where the kernel adds the two while it unfolds the
+            # statement, it counts and ends with a deep recursion.
             if not any(connected(e) for e in sides):
-                alone += [["or", *sides, e] for e in own]
+                alone += [e for e in (["or", *sides, e] for e in own) if not summed(e)]
         handed = {}
     for n in routine.g.blocks[b].notes:
         def name(t):

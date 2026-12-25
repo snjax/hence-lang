@@ -480,6 +480,14 @@
  "tests/core/small/BurnShare.hence": [
   "5 proved"
  ],
+ "tests/core/small/BuyWithFee.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/small/BuyWithFeeOver.hence": [
+  "5 refuted",
+  "6 proved"
+ ],
  "tests/core/small/CapFalls.hence": [
   "6 proved",
   "7 proved",
