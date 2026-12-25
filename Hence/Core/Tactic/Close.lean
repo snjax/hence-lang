@@ -589,7 +589,7 @@ def absent (g : MVarId) (h : Expr) (terms : Array (Expr × Int)) (c : Int) :
     return some (← learn g (mkNatEq v (L 0)) h)
   return none
 
-/-- Reads a linear equation as the value of its newest unknown, if that unknown also occurs in
+/-- Reads a linear equation, or two opposite comparisons, as the value of its newest unknown, if that unknown also occurs in
 a product or a quotient. Linear uses need no such help. -/
 def express (g : MVarId) : M (Option MVarId) := g.withContext do
   let lctx ← getLCtx
@@ -606,10 +606,17 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
       if (← whnfR (← inferType e)).isConstOf ``Nat then products := products.push e
   let age (e : Expr) := (collectFVars {} e).fvarIds.foldl (fun m v => max m ((lctx.find? v).elim 0 (·.index+1))) 0
   let mut g := g
+  let mut equations := #[]
   for (h,p) in facts.zip props do
-    let some (a,b) := eq? p | continue
-    if (bin? a ``HAdd.hAdd).isNone && (bin? a ``HSub.hSub).isNone && (bin? b ``HAdd.hAdd).isNone &&
-      (bin? b ``HSub.hSub).isNone then continue
+    if let some (a,b) := eq? p then
+      if (bin? a ``HAdd.hAdd).isSome || (bin? a ``HSub.hSub).isSome || (bin? b ``HAdd.hAdd).isSome ||
+        (bin? b ``HSub.hSub).isSome then equations := equations.push (h,p,a,b)
+    -- Two opposite comparisons are an equation too. `s-n = 0` reaches this place as `s ≤ n`.
+    if let some (a,b) := rel? p ``LE.le then
+      if (lit? a).isSome || (lit? b).isSome || a == b then continue
+      if let some q := listed (← get).above b a then
+        equations := equations.push (mkAppN (mkConst ``Nat.le_antisymm) #[a,b,h,q],mkNatEq a b,a,b)
+  for (h,p,a,b) in equations do
     let (terms,c) := combination b (-1) (combination a 1 (#[],0))
     let terms := terms.filter (·.2 != 0)
     -- An unknown that counts for more than the other side of the equation can be is zero: the high word of a
@@ -644,7 +651,8 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
     if ← g.withContext (circular v value) then continue
     let atoms := linearAtoms p
     let near := (facts.zip props).filter fun (_,q) => (linearAtoms q).any atoms.contains
-    if let some h ← g.withContext <| omega? (near.toList.map (·.1)) (mkNatEq v value) then
+    let known := near.toList.map (·.1)
+    if let some h ← g.withContext <| omega? (if known.contains h then known else h :: known) (mkNatEq v value) then
       let some g' ← learn g (mkNatEq v value) h | return none
       g := g'
   return some g

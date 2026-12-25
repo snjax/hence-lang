@@ -835,6 +835,8 @@ def wordDifference (e a b m : Expr) : M (Option Simp.Result) := do
     return ← done (mkNatSub a b) (C ``word_sub #[m,a,b,le,lt])
   return none
 
+theorem no_difference (a b : Nat) : (a-b = 0) = (a ≤ b) := propext Nat.sub_eq_zero_iff_le
+
 theorem part_sub {a b r : Nat} (h : a = r+b) : a-b = r := by rw [h,Nat.add_sub_cancel]
 
 theorem lt_sub_lit (k x c : Nat) : (k < x-c) = (k+c < x) := propext Nat.lt_sub_iff_add_lt
@@ -1121,6 +1123,10 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if lit? b == some 0 then
       if let some (x,y) := bin? a ``HMul.hMul then
         return ← done (mkOr (mkNatEq x b) (mkNatEq y b)) (C ``product_zero #[x,y])
+    -- A difference is zero: that is a comparison, and only as one the bounds and the table see it.
+    if lit? b == some 0 then
+      if let some (x,y) := bin? a ``HSub.hSub then
+        return ← done (mkNatLE x y) (C ``no_difference #[x,y])
     -- The low word of a difference is zero.
     if lit? b == some 0 then
       if let some (d,m) := bin? a ``HMod.hMod then
