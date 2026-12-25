@@ -196,13 +196,15 @@ theorem over_difference {e k a b c d : Nat} (h : e = k*(a-b)) (p : k*a = c) (q :
   rw [h,Nat.mul_sub,p,q]
 
 /-- A divisor in canonical form. Products by a difference are taken apart here: `k*(a-b)` is
-`k*a - k*b`. The bounds of a divisor matter less than its shape. -/
+`k*a - k*b`. The bounds of a divisor matter less than its shape. A product of several differences stays a product,
+because the result would depend on which of them comes first. -/
 def orderedDivisor (e : Expr) (always := false) : M (Option (Expr × Expr)) := do
   let fs := factors e
   let some i := fs.findIdx? fun t => (bin? t ``HSub.hSub).isSome | ordered e false
   -- A literal factor stays: the product is linear already.
   let unknown := (fs.filter fun t => (lit? t).isNone).size
-  if fs.size = 1 || unknown = 1 && !always then return ← ordered e false
+  let several := 1 < (fs.filter fun t => (bin? t ``HSub.hSub).isSome).size
+  if fs.size = 1 || (unknown = 1 || several) && !always then return ← ordered e false
   let some (a,b) := bin? fs[i]! ``HSub.hSub | return none
   let rest := fs.eraseIdxIfInBounds i
   let some first := rest[0]? | return none
