@@ -675,6 +675,12 @@
  "tests/core/small/PaidShares.hence": [
   "6 proved"
  ],
+ "tests/core/small/PartOfAll.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/PartOfAllUp.hence": [
+  "5 refuted"
+ ],
  "tests/core/small/Payout.hence": [
   "6 proved"
  ],
