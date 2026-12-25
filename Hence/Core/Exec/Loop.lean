@@ -446,7 +446,7 @@ def Sym.recall (s : Sym) : Site → Site
   | .oldMemory o => match if o+32 ≤ s.mem.size then (s.mem.slice o 32).toWord else none with
     | some w => .word w
     | none => .oldMemory o
-  | .oldStore k => .word (s.writes.load s.path (.sel s.epoch) (.lit k))
+  | .oldStore k => .word (s.writes.load s.path (.sel s.epoch) k)
   | x => x
 
 /-- `t` is one arrival, found by a search that nobody has to trust. The common state keeps from it

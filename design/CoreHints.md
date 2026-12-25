@@ -153,7 +153,7 @@ A term in `law` speaks about the words at the cut and about those at `split`:
 | a name of `vars` | The word at that position when the cut is reached |
 | `["split", ["stack", i]]` | The stack word `i` just before the JUMPI at `split` |
 | `["split", ["memory", offset]]` | The memory word there |
-| `["split", ["store", slot]]` | The storage word of that slot there |
+| `["split", ["store", slot]]` | The storage word of that slot there. The slot is a number, `["caller"]`, `["arg", i]`, or `["or", slot, slot]` |
 
 A routine shares the joins that save the most, until few paths are left. A join whose statement would need a word that the code no longer keeps is not shared.
 

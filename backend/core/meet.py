@@ -60,6 +60,15 @@ class Speech:
             return ready
         return parts if ready is None else f"first({ready}, {parts})"
 
+    def key(self, t):
+        """A key that is known from the call alone: a number, the sender or an argument."""
+        t = self.p.simplify(t)
+        if t.op == "ctx" and t.args[0] == "sender":
+            return ("caller",)
+        if t.op == "word" and len(t.args[0]) == 1 and isinstance(t.args[0][0], str):
+            return ("word", t.args[0][0])
+        return value(t)
+
     def parts(self, t, depth):
         if t.op in SIGNS:
             return f"({self.number(t.args[0], depth)} {SIGNS[t.op]} {self.number(t.args[1], depth)})"
@@ -72,7 +81,7 @@ class Speech:
             if table in self.p.gen.gone:
                 plus, minus = self.p.gen.sums(self.p, table, version)
                 return self.number(sub(reduce(add, plus, ZERO), reduce(add, minus, ZERO)), depth)
-            keys = tuple(map(value, keys))
+            keys = tuple(map(self.key, keys))
             if None not in keys and self.p.versions.get(table, version) == version:
                 word = {**self.p.gen.place(table), "keys": keys}
                 if word not in self.loads:

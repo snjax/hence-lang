@@ -295,6 +295,17 @@ def statement(routine, b, branch, terms, params, kept, found):
     # The JUMPI finds its target and the condition on top.
     stack = [None, None, *routine.layouts["end", branch]]
 
+    def slot(x):
+        """A slot that is known from the call alone."""
+        kind, i = routine.source.leaves.get(x), terms.defs.get(x)
+        if isinstance(x, int):
+            return x
+        if kind and kind[0] in ("arg", "caller"):
+            return list(kind)
+        if kind or i is None or i.op != "or":
+            raise Lost(x)
+        return ["or", *map(slot, i.args)]
+
     def place(x, depth=0):
         if isinstance(x, int):
             return x
@@ -306,9 +317,9 @@ def statement(routine, b, branch, terms, params, kept, found):
         if kind and kind[0] in ("arg", "callvalue", "caller", "self", "timestamp"):
             return list(kind)
         i = terms.defs.get(x)
-        if i and i.op == "load" and isinstance(i.args[0], int) and not i.attrs["transient"]:
+        if i and i.op == "load" and not i.attrs["transient"]:
             # Each arm may load the word under a name of its own. Arms that store something do not go on as one.
-            return ["split", ["store", i.args[0]]]
+            return ["split", ["store", slot(i.args[0])]]
         if kind or i is None or x in terms.free or depth > 12 or i.op not in {*KNOWN, "sub"}:
             raise Lost(x)
         args = [place(a, depth+1) for a in i.args]
@@ -369,7 +380,14 @@ def statement(routine, b, branch, terms, params, kept, found):
                 slot = n.attrs["slots"][int(k)]
                 if slot is None:
                     return ["lost", t, [t]]
-                e, shift, bits = ["split", ["store", slot[0]]], slot[1], slot[2]
+                at, shift, bits = slot
+                if isinstance(at, tuple):
+                    key, base = at
+                    key = routine.source.leaves.get(key[1], ("",)) if key[0] == "word" else key
+                    if key[0] not in ("arg", "caller"):
+                        return ["lost", t, [t]]
+                    at = ["or", list(key), base] if base else list(key)
+                e = ["split", ["store", at]]
                 e = ["shr", shift, e] if shift else e
                 return ["%", e, 1 << bits] if shift+bits < 256 else e
             x = n.args[int(k)]
