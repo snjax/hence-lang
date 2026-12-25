@@ -49,13 +49,21 @@ private def readOff (code : Code) (rule : Expr) (args : List (Name × Expr)) : M
   let some _ ← follow code (← IO.mkRef 400) eqs [] | s.restore; return none
   return some (← instantiateMVars (mkAppN rule ms),sides)
 
-/-- The steps of a ladder that ends in `o`: the number of rungs, the word, and a proof of `Climbed`. -/
+/-- `x` without the shifts by zero around it. -/
+private partial def unshifted (e : Expr) : Expr :=
+  if let some (x,d) := bin? e ``HShiftRight.hShiftRight then if lit? d == some 0 then unshifted x else e else e
+
+/-- The steps of a ladder that ends in `o`: the number of rungs, the word, and a proof of `Climbed`. If the word is
+known to be small, the first rungs find nothing, and only shifts by zero are left of them. -/
 private def ladder? (code : Code) (o : Expr) : MetaM (Option (Nat × Expr × Expr)) := do
-  if let some (p,[]) ← readOff code (mkConst ``Shift.rung_only) [(`o,o)] then
-    return some (1,(← inferType p).appArg!,p)
+  let done (j : Nat) (p : Expr) : MetaM (Option (Nat × Expr × Expr)) := do
+    let x := unshifted (← inferType p).appArg!
+    return some (j,x,← mkExpectedTypeHint p (mkApp3 (mkConst ``Shift.Climbed) (L j) o x))
+  if let some (p,[]) ← readOff code (mkConst ``Shift.rung_only) [(`o,o)] then return ← done 1 p
   let some (p,[]) ← readOff code (mkConst ``Shift.rung_last) [(`o,o)] | return none
   let mut p := p
   for j in [1:8] do
+    if (lit? (← inferType p).appFn!.appArg!) == some 0 then return ← done j (← mkAppM ``Shift.rung_low #[p])
     let known := [(`j,L j),(`K,L (2^(2^j)-1)),(`rest,p)]
     let close (r : Expr × List MVarId) : MetaM Expr := do
       for m in r.2 do m.assign (← mkDecideProof (← instantiateMVars (← m.getType)))
@@ -258,14 +266,14 @@ def divisionRound (g : MVarId) (prove : MVarId → Bool → MetaM (Option Open))
     | some (_,h) => return h
     | none => mkDecideProof (word e)
   -- The fact can be about `x` or about the numbers behind it.
-  let state ← saveState
-  let pos ← match ← ask #[x] #[] (mkNatLT (L 0) x) with
+  let about (goal : Expr) : MetaM (Except Open Expr) := do
+    let state ← saveState
+    if let .ok pf ← ask #[x] #[] goal then return .ok pf
+    state.restore
+    ask #[] #[] goal
+  let pos ← match ← about (mkNatLT (L 0) x) with
     | .ok pf => pure pf
-    | .error _ => do
-      state.restore
-      match ← ask #[] #[] (mkNatLT (L 0) x) with
-      | .ok pf => pure pf
-      | .error o => return some (some o)
+    | .error o => return some (some o)
   -- The distance `s` of the shifts, the power of two, and what is known about them.
   let distance : MetaM (Option (Expr × Expr × Expr)) := do
     let some (n,t,climbed) := found | do
@@ -275,7 +283,7 @@ def divisionRound (g : MVarId) (prove : MVarId → Bool → MetaM (Option Open))
     let (s,hs) := named.getD (t,← mkEqRefl t)
     let top := L (2^(2^n))
     let lt ← if n = 8 then small x else do
-      let .ok pf ← ask #[x] #[] (mkNatLT x top) | return none
+      let .ok pf ← about (mkNatLT x top) | return none
       pure pf
     let power := mkNatPow (L 2) (mkNatAdd (← mkAppM ``Nat.log2 #[x]) (L 1))
     let fits ← mkDecideProof (mkNatLE (L n) (L 8))

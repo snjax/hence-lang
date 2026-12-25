@@ -627,7 +627,6 @@ example (x y low high : Nat) (_ : high = 0)
   refuted x * y < 10000000000000000000000000000000000000000
   trivial
 
-
 open Lean Elab Tactic in
 /-- How many values of an earlier goal satisfy the facts of this one. The first goal finds its own. -/
 elab "recalled" n:num : tactic => withMainContext do
@@ -1654,7 +1653,6 @@ example (r : List Nat → Nat) (a b c d e f g h : Nat) (_ : a = r [0]*10^12) (_ 
     True := by has_values
 
 
-
 /-! ### The solver sees expanded facts before anything is proved about them -/
 
 open Lean Meta Elab Tactic Hence.Core.Tactic in
@@ -2534,5 +2532,39 @@ example (_ : q < s) (_ : 0 < d) (_ : t ≤ 51) : q*d*(2*t)/(s*100) < d := by cor
 #guard_msgs (error, substring := true) in
 example (w : Nat) (_ : q ≤ s) (_ : 0 < s) (_ : 0 < d) (_ : 0 < v) : q*d*v/(s*(v+w)) < d := by core_arith
 end
+
+/-! ### The three words of a number beside other terms -/
+
+example (a b c d : Nat) : (a*b*(c+1)%modulus + (a*b*(c+1)/modulus%modulus*modulus + a*b*(c+1)/modulus^2*modulus^2) - 1)/(d+1) + 1 =
+    1 + (a*b*(c+1) - 1)/(d+1) := by core_arith
+example (a b c d e : Nat) : e + (a*b*(c+1)%1000 + (a*b*(c+1)/1000%1000*1000 + a*b*(c+1)/1000000*1000000))/d ≤ (a*b*(c+1))/d + e := by core_arith
+example (x y d e : Nat) : (e + (x*(y+1)/10%100*7 + x*(y+1)/1000*700))/d + e = e + (e + x*(y+1)/10*7)/d := by core_arith
+-- The upper word has another factor.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y d e : Nat) (_ : ¬d = 0) : (e + (x*(y+1)/10%100*7 + x*(y+1)/1000*70))/d + e = e + (e + x*(y+1)/10*7)/d := by core_arith
+
+/-! ### A quotient that fits a word has no second one, also if a fact says that it has -/
+
+example (n s a r v w : Nat) (_ : v = n*(s+1)/(a+1-r)) (_ : v < modulus) (_ : w = n*(s+1)/modulus/(a+1-r)) (_ : ¬w = 0) : False := by core_arith
+example (n s a u r v w : Nat) (_ : v = n*s/(a+u*1000+1-r)) (_ : v < modulus) (_ : ¬n*s/((a+u*1000+1-r)*modulus) = 0) : False := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n s a r v w : Nat) (_ : v = n*(s+1)/(a+1-r)) (_ : v < modulus^2) (_ : w = n*(s+1)/modulus/(a+1-r)) (_ : ¬w = 0) : False := by core_arith
+
+/-! ### A cap bounds the value that it lets through -/
+
+example (x u a : Nat) (_ : u ≤ 1000) (_ : a < modulus) : (a + u*(if 10^30 < x then 10^30 else x))/modulus ≤ 1 := by core_arith
+example (x u : Nat) (_ : u ≤ 1000) (_ : x < modulus) : u*(if x ≤ 10^30 then x else 10^30)%modulus = u*(if 10^30 < x then 10^30 else x) := by core_arith
+example (x n : Nat) : n/(if x < 10 then 10 else x) ≤ n/10 := by core_arith
+example (n s x u a r v V : Nat) (_ : x < modulus) (_ : V = if 1000 < x then 1000 else x) (_ : u ≤ 1000) (_ : a < modulus) (_ : r < modulus)
+  (_ : r ≤ a+u*V+1) (_ : v = n*(s+1)/(a+u*V+1-r)) (_ : v < modulus)
+  (_ : modulus ≤ n*(s+1)/((((a+u*V%modulus)%modulus+1)%modulus+modulus-r)%modulus + ((((if ((a+u*V%modulus)%modulus+1)%modulus < (a+u*V%modulus)%modulus
+    then 1 else 0) + if (a+u*V%modulus)%modulus < a then 1 else 0)%modulus)+modulus-if ((a+u*V%modulus)%modulus+1)%modulus < r then 1 else 0)%modulus*modulus)) :
+  False := by core_arith
+-- A cap says nothing about the other number.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y : Nat) (_ : y < modulus) : (if 10^30 < x then 10^30 else y) ≤ 10^30 := by core_arith
 
 end Hence.Core.Tactic.Tests
