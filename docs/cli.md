@@ -29,11 +29,12 @@ The first command compiles the engine, and the first `build` also its tactics. T
 | `--library ADDRESS` | Moves shared mathematics to a second contract at this address |
 | `--example JSON` | A creation that succeeds, if the search finds none. See [State](core-language.md#state) |
 | `--jobs N` | Proves up to N paths of a method at the same time. The default is 6, and up to 14 on a machine with 16 or more threads and 12 GB of free memory. It changes the time and not the result |
+| `--memory GB` | How much memory Lean may use for a proof. The default is what is free on the machine or in its container, but at least three quarters of the whole. At this limit the command says so and names what is open. Nothing is decided then about the parts that it had not finished |
 | `--callee SOURCE PACKAGE` | The package of a contract that the source calls as `certified`. For a contract that the source creates it is optional, because `build` makes that package itself |
 | `--clock N` | Assumes block times below 2^N seconds, and the certificate says so |
 | `--block-gas-limit N` | The gas limit of one transaction, 16,777,216 by default. Every method has to fit |
 
-`verify` takes the last three as well, because they are a part of what is proved. Give the same callees as for `build`, and choose the limits that you rely on. It also takes `--jobs`.
+`verify` takes the last three as well, because they are a part of what is proved. Give the same callees as for `build`, and choose the limits that you rely on. It also takes `--jobs` and `--memory`.
 
 ## Verify a package
 
