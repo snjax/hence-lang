@@ -52,13 +52,14 @@
         <h2>Prove the economics first.</h2>
         <p>You write a machine-readable whitepaper. Lean checks economic claims before any bytecode exists. An LLM agent can then generate the code and run the verifier against the same rules.</p>
         <p>Auditors can focus on those rules and their assumptions. With one specification, <strong>M builds</strong> and <strong>N properties</strong> need <strong>M + N</strong> proofs instead of <strong>M × N</strong> pairwise checks.</p>
+        <p><strong>This is a beta. Expect refusals.</strong> Of 58 contracts that we wrote from the guide alone, 22 verified on the first run, and of the six in the independent round none. A refusal does not mean that your contract is wrong. <a href="docs/beta/#how-general-the-engine-is">What verifies and what does not →</a></p>
       </div>
       <div class="cycle">
         <h3>Can a call make your share worth less?</h3>
         <div class="route">
           <span>17 / 5</span> → <span>21 / 6</span> → <span>14 / 4</span> → <strong>11 / 3</strong>
         </div>
-        <p>A fund starts with 17 assets and 5 shares. Somebody mints a share, redeems two, then takes out 3 assets. Every price is rounded in favor of the fund, so a share is never worth less than before. Hence proves this for all calls in any order.</p>
+        <p>A fund starts with 17 assets and 5 shares. Somebody mints a share, redeems two, then takes out 3 assets. Every price is rounded in favor of the fund, so a share is never worth less than before. Hence proves this for all calls of this fund, in any order. The fund has one asset. For pools with several assets or with debts, this beta mostly finds no such proof.</p>
         <a class="more" href="docs/core-language/#properties">State your own property →</a>
       </div>
     </div>
