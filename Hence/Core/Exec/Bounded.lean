@@ -58,9 +58,6 @@ end
 
 /-! ### In the storage -/
 
-/-- Every value of this type is below `n`. -/
-def Spec.Ty.under (t : Spec.Ty) (n : Nat) : Bool := t.bound.any (· ≤ n)
-
 theorem Spec.Ty.under_lt {t : Spec.Ty} {n k : Nat} (h : t.under n = true) (fits : t.has k = true) : k < n := by
   unfold under at h
   unfold has at fits

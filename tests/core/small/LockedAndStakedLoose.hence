@@ -1,0 +1,23 @@
+// REFUSED condition
+// LockedAndStaked, where each part alone is at most the balance. Both together can be more than all units.
+contract LockedAndStakedLoose {
+  entity Holder(owner: address) { units, locked, staked: uint256 }
+  state supply, locks, stakes: uint256
+  invariant sum(Holder.units) = supply
+  invariant sum(Holder.locked) = locks
+  invariant sum(Holder.staked) = stakes
+  invariant supply <= 10^30 && locks <= 10^30 && stakes <= 10^30
+  invariant each h: Holder, h.locked <= h.units && h.staked <= h.units
+  invariant locks + stakes <= supply
+  external mint(to: Holder, n: UInt) {
+    require supply + n <= 10^30
+    supply += n
+    to.units += n
+  }
+  external lock(n: UInt) {
+    let me = Holder(caller)
+    require locks + n <= 10^30 && me.locked + n <= me.units
+    me.locked += n
+    locks += n
+  }
+}

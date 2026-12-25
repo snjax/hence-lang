@@ -40,6 +40,9 @@ def Ty.bound : Ty → Option Nat
 
 def Ty.has (t : Ty) (n : Nat) : Bool := t.bound.all (n < ·)
 
+/-- Every value of this type is below `n`. -/
+def Ty.under (t : Ty) (n : Nat) : Bool := t.bound.any (· ≤ n)
+
 /-- How one value travels in calldata, return data, logs and errors. -/
 inductive Wire where
   | uint (bits : Nat)
@@ -262,8 +265,8 @@ inductive Rule where
   | holds (test : Expr)
   /-- The variables of `test` are the keys. -/
   | every (keys : List Ty) (test : Expr)
-  /-- The sum over all keys. -/
-  | sum (table : String) (total : Expr)
+  /-- The sum over all objects. `keys` are the key types of the table, see `Spec.formed`. -/
+  | sum (table : String) (keys : List Ty) (total : Expr)
   /-- The fraction never decreases. Compared exactly, without rounding. -/
   | grows (num den : Expr)
   deriving Repr, DecidableEq

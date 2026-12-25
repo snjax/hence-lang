@@ -98,20 +98,21 @@ def Changes (us : List Update) (s t : State) : Prop :=
 /-- Invariants never depend on the caller. -/
 def nobody : Ctx := {sender := 0, self := 0}
 
-/-- The total over any list of keys that covers all nonzero entries. -/
-def Total (s : State) (table : String) (n : Nat) : Prop :=
-  ∃ support : List (List Nat), (∀ k, s table k ≠ 0 → k ∈ support) ∧
-    ∀ ks : List (List Nat), ks.Nodup → support ⊆ ks → (ks.map (s table)).sum = n
-
 def keysFit : List Ty → List Nat → Prop
   | [], [] => True
   | t :: ts, n :: ns => t.has n = true ∧ keysFit ts ns
   | _, _ => False
 
+/-- `n` is the sum of the table over all objects of its key types. `owners` lists those whose entry is not zero, each once.
+An entry at keys that do not fit the types belongs to no object and does not count. -/
+def Total (s : State) (table : String) (types : List Ty) (n : Nat) : Prop :=
+  ∃ owners : List (List Nat), owners.Nodup ∧ (∀ k, k ∈ owners ↔ keysFit types k ∧ s table k ≠ 0) ∧
+    (owners.map (s table)).sum = n
+
 def Rule.Holds (s : State) : Rule → Prop
   | .holds p => p.True s nobody []
   | .every tys p => ∀ keys, keysFit tys keys → p.True s nobody keys
-  | .sum table total => ∃ n, total.eval s nobody [] = some n ∧ Total s table n
+  | .sum table types total => ∃ n, total.eval s nobody [] = some n ∧ Total s table types n
   | .grows .. => True
 
 /-- Rules that compare the states before and after a transition. -/

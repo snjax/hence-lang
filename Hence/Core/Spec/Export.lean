@@ -104,7 +104,7 @@ private def Method.json (m : Method) : Json := .mkObj
 private def Rule.json : Rule → Json
   | .holds t => tag "holds" [t.json]
   | .every keys t => tag "every" [list Ty.json keys,t.json]
-  | .sum t e => tag "sum" [t,e.json]
+  | .sum t _ e => tag "sum" [t,e.json]
   | .grows x y => tag "grows" [x.json,y.json]
 
 private def Table.json (t : Table) : Json := .mkObj
@@ -144,7 +144,7 @@ def Spec.Claim.print (p : Spec) (c : Spec.Claim) : String :=
     | .every tys e =>
       let keys := (List.range tys.length).map fun i => s!"k{i+1}"
       s!"for every {String.intercalate ", " keys}: {e.print p (keys.map (·,none)) 0}"
-    | .sum t e => s!"sum({t}) = {e.print p [] 0}"
+    | .sum t _ e => s!"sum({t}) = {e.print p [] 0}"
     | .grows a (.lit 1) => s!"nondecreasing({a.print p [] 0})"
     | .grows a b => s!"nondecreasing({(Spec.Expr.op .div a b).print p [] 0})"
   if c.except.isEmpty then text else s!"{text} except ({String.intercalate ", " c.except})"

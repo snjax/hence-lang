@@ -267,6 +267,8 @@ private def places (g : MVarId) (s : Expr) (us : List Expr) : MetaM (Array Place
     let u ← whnf u
     let (.lit (.strVal table),keys) := (← whnf (u.getArg! 0),← listOf (u.getArg! 1)) | continue
     hits.modify fun xs => let x := ⟨s,table,keys⟩; if xs.contains x then xs else xs.push x
+    -- A sum counts the entry only if a field that is its key has a value of the right type.
+    keys.forM visit
   hits.get
 
 /-- Two keys whose equality decides whether two places are one. -/
@@ -499,6 +501,11 @@ private def close (x : Commit) (g : MVarId) : M Unit := do
     | some e => note x g e "false"
     | none => modify fun f => {f with later := f.later.push (x,g)}
 
+/-- That these keys belong to objects of the types. -/
+private def ofObjects (xs : Expr) (tys : List Ty) : MetaM Expr :=
+  withLocalDeclD `k nats fun k => do
+    mkForallFVars #[k] (← mkArrow (← mkAppM ``Membership.mem #[xs,k]) (← mkAppM ``keysFit #[toExpr tys,k]))
+
 /-- Proves a condition that was set aside. -/
 private def settled (x : Commit) (g : MVarId) : M Unit := do
   match ← Core.Tactic.attempt g with
@@ -513,23 +520,24 @@ mutual
 
 /-- A sum over a table moves with the entries that changed. -/
 private partial def total (x : Commit) (all done : Array Place) (rounds : Nat) (g : MVarId) : M Unit := do
-  let .sum T e := x.claim.rule | throwError "not a sum"
+  let .sum T tys e := x.claim.rule | throwError "not a sum"
   let (change,us) ← updates g
   let ks := (all.toList.filter (·.table == T)).map (·.keys) |>.eraseDups
   let g' ← g.withContext do
     let xs ← keyLists ks
     let some nd ← sure (← mkAppM ``List.Nodup #[xs]) | throwError "equal keys"
     let some cover ← sure (← covers (← mkListLit (.const ``Update []) us) (toExpr T) xs) | throwError "an entry is missing"
+    let some real ← sure (← ofObjects xs tys) | throwError "a key without its type"
     let last (old : Expr) : MetaM (Expr × MVarId) := do
-      let part ← mkAppOptM ``sum_kept #[none,toExpr e,none,none,none,none,old,change,xs,nd,cover]
+      let part ← mkAppOptM ``sum_kept #[none,none,toExpr e,none,none,none,none,old,change,xs,nd,real,cover]
       let next ← mkFreshExprSyntheticOpaqueMVar (← inferType part).bindingDomain!
       return (.app part next,next.mvarId!)
     let goal ← g.getType
     -- another total of the same table is as good, if both are equal
-    let olds := (← x.rules g x.s).filter fun (r,_) => match r with | .sum T' _ => T' == T | _ => false
+    let olds := (← x.rules g x.s).filter fun (r,_) => match r with | .sum T' tys' _ => T' == T && tys' == tys | _ => false
     match (olds.lookup x.claim.rule).orElse fun _ => olds.head?.map (·.2) with
     | some old =>
-      let part ← mkAppOptM ``sum_old #[none,none,none,goal,old]
+      let part ← mkAppOptM ``sum_old #[none,none,none,none,goal,old]
       let next ← mkFreshExprSyntheticOpaqueMVar (← inferType part).bindingDomain!
       g.assign (.app part next)
       let (hs,h) ← next.mvarId!.introN 3 [`n,`raw,`total]
@@ -538,7 +546,7 @@ private partial def total (x : Commit) (all done : Array Place) (rounds : Nat) (
         h.assign proof
         return rest
     | none =>
-      let (proof,rest) ← last (← mkAppM ``Total.empty #[toExpr T])
+      let (proof,rest) ← last (← mkAppM ``Total.empty #[toExpr T,toExpr tys])
       g.assign proof
       return rest
   let (_,g) ← g'.intro `raw
@@ -557,8 +565,7 @@ private partial def moved (x : Commit) (y : Tally) (done : Array Place) (rounds 
     let xs ← keyLists ks.eraseDups
     let some nd ← sure (← mkAppM ``List.Nodup #[xs]) | throwError "equal keys"
     let some cover ← sure (← covers (← mkListLit (.const ``Update []) us) (toExpr y.table) xs) | throwError "an entry is missing"
-    let typed ← withLocalDeclD `k nats fun k => do
-      mkForallFVars #[k] (← mkArrow (← mkAppM ``Membership.mem #[xs,k]) (← mkAppM ``keysFit #[toExpr y.keys,k]))
+    let typed ← ofObjects xs y.keys
     let some typed ← sure typed | throwError "a key without its type"
     let goal := (← instantiateMVars (← g.getType)).headBeta
     let part ← mkAppOptM ``Tally.Moves.of #[x.s,x.t,goal.appArg!,toExpr y.counter,toExpr y.table,toExpr y.fields,toExpr y.keys,
@@ -620,17 +627,21 @@ private partial def gather (x : Commit) (done : Array Place) (rounds : Nat) (g :
         g ← put g (← g.withContext do mkAppM ``every_at #[proof,← mkListLit nat ks,fit])
   -- sums over tables
   if done.isEmpty then
+    let some g' ← learn g | return
+    g := g'
+    let (change,us) ← updates g
     let olds ← x.rules g x.s
     for (r,new) in ← x.rules g x.t do
-      let .sum T _ := r | continue
+      let .sum T tys _ := r | continue
       let ks := (all.toList.filter (·.table == T)).map (·.keys) |>.eraseDups
       let fact ← g.withContext do
         let xs ← keyLists ks
         let some nd ← sure (← mkAppM ``List.Nodup #[xs]) | return none
         let some cover ← sure (← covers (← mkListLit (.const ``Update []) us) (toExpr T) xs) | return none
+        let some real ← sure (← ofObjects xs tys) | return none
         match olds.lookup r with
-        | some old => some <$> mkAppM ``sum_moves #[old,new,change,xs,nd,cover]
-        | none => some <$> mkAppM ``sum_starts #[new,change,xs,nd,cover]
+        | some old => some <$> mkAppM ``sum_moves #[old,new,change,xs,nd,real,cover]
+        | none => some <$> mkAppM ``sum_starts #[new,change,xs,nd,real,cover]
       if let some fact := fact then g ← put g fact
   gather x (done ++ fresh) (rounds-1) g
 

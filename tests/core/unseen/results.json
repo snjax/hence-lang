@@ -367,16 +367,10 @@
   "result": "verified"
  },
  "redundant/Locked.hence": {
-  "result": "open",
-  "methods": [
-   "lock(uint256)"
-  ]
+  "result": "verified"
  },
  "redundant/Members.hence": {
-  "result": "open",
-  "methods": [
-   "quit()"
-  ]
+  "result": "verified"
  },
  "redundant/NamedMint.hence": {
   "result": "verified"
@@ -388,16 +382,10 @@
   "result": "verified"
  },
  "redundant/NoMembersNoShares.hence": {
-  "result": "open",
-  "methods": [
-   "quit()"
-  ]
+  "result": "verified"
  },
  "redundant/PaidBelowIncome.hence": {
-  "result": "open",
-  "methods": [
-   "claim()"
-  ]
+  "result": "verified"
  },
  "redundant/PartLeavesSome.hence": {
   "result": "open",
@@ -406,10 +394,7 @@
   ]
  },
  "redundant/PartsBelowWholes.hence": {
-  "result": "open",
-  "methods": [
-   "release(uint256)"
-  ]
+  "result": "verified"
  },
  "redundant/PartsWithRest.hence": {
   "result": "verified"
@@ -436,10 +421,7 @@
   "result": "verified"
  },
  "redundant/VestingMany.hence": {
-  "result": "open",
-  "methods": [
-   "release(uint256)"
-  ]
+  "result": "verified"
  },
  "second/BondingCurve.hence": {
   "result": "verified"

@@ -1,0 +1,34 @@
+// VERIFIED
+// Two parts of a balance, and prices that are fields: a rule with three tables and factors.
+contract LockedAndStaked {
+  entity Holder(owner: address) { units, locked, staked: uint256 }
+  state supply, locks, stakes: uint256
+  state price, margin: uint256
+  invariant sum(Holder.units) = supply
+  invariant sum(Holder.locked) = locks
+  invariant sum(Holder.staked) = stakes
+  invariant price <= 10^9 && margin <= 10^9 && supply <= 10^30 && locks <= 10^30 && stakes <= 10^30
+  invariant each h: Holder, h.locked * margin + h.staked <= h.units * price
+  invariant locks * margin + stakes <= supply * price
+  constructor() {
+    price = 3
+    margin = 2
+  }
+  external mint(to: Holder, n: UInt) {
+    require supply + n <= 10^30
+    supply += n
+    to.units += n
+  }
+  external lock(n: UInt) {
+    let me = Holder(caller)
+    require locks + n <= 10^30 && (me.locked + n) * margin + me.staked <= me.units * price
+    me.locked += n
+    locks += n
+  }
+  external stake(n: UInt) {
+    let me = Holder(caller)
+    require stakes + n <= 10^30 && me.locked * margin + me.staked + n <= me.units * price
+    me.staked += n
+    stakes += n
+  }
+}
