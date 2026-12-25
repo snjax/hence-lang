@@ -911,12 +911,16 @@ def timeless(rows, spec, clock):
 
 
 def unproved(rows):
-    """Adds a hint to a searched number for which the proof is missing. That does not say that the code computes a wrong one."""
+    """Adds a hint where the proof is at fault and not the code: a searched number for which it is missing, and a proof that the kernel does not check."""
     for row in rows:
-        if row["goal"].startswith("it is not proved that the code finds the number"):
-            row["hint"] = "\n".join([*filter(None, [row.get("hint")]), "The source and the code can be right. One of these changes often helps the proof:",
-                                     "- Compute with `let` above the search what does not depend on the number, such as the product of the entries of a table that stay the same",
-                                     "- Write a subtraction that stops at zero as `x - (if x > fee then fee else x)`, not as `if x > fee then x - fee else 0`"])
+        if "(kernel) " in row["goal"]:
+            said = ["The search found a proof, but Lean's kernel could not check it. This is a fault of Hence, and the source and the code can be right. Please report it"]
+        elif row["goal"].startswith("it is not proved that the code finds the number"):
+            said = ["The source and the code can be right. The proof is often found if the condition of `max ?` or `min ?` is shorter",
+                    "Compute with `let` above it what does not depend on the number, such as the product of the entries of a table that stay the same"]
+        else:
+            continue
+        row["hint"] = "\n".join([*filter(None, [row.get("hint")]), *said])
 
 
 def later(rows):
