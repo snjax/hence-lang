@@ -52,6 +52,19 @@ def fitted(routine, kept):
         return None
 
 
+def forms(routine):
+    """The routine for each number in KEPT, made side by side if this system can start processes."""
+    each = []
+    for _ in KEPT:
+        each.append(copy(routine))
+        each[-1].spilled = {}
+    try:
+        with ProcessPoolExecutor(min(len(KEPT), os.cpu_count() or 1), mp_context=get_context("fork")) as pool:
+            return list(pool.map(fitted, each, KEPT))
+    except (OSError, ImportError, ValueError):      # no fork here, or no semaphores
+        return list(map(fitted, each, KEPT))
+
+
 class Routine:
     """A scheduled method or constructor before linking."""
     def __init__(self, graph, prefix, options, base):
@@ -64,8 +77,7 @@ class Routine:
             self.widen(width, options.width)
         except Spill:
             # Which values go to memory first decides about all that follows, and no rule finds the best ones.
-            with ProcessPoolExecutor(min(len(KEPT), os.cpu_count() or 1), mp_context=get_context("fork")) as pool:
-                found = [r for r in pool.map(fitted, [self]*len(KEPT), KEPT) if r]
+            found = [r for r in forms(self) if r]
             if not found:
                 raise ir.IRError(f"{graph.method.name}: cannot schedule the stack")
             self.__dict__ = min(found, key=lambda r: r.cost).__dict__
