@@ -274,7 +274,8 @@ def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
   match law with
   | .holds t => do return (← (← conditions b.g {} fuel t).mapM closed).map .holds
   | .every x type t =>
-    let some named := b.g.types.lookup type | throw s!"unknown entity {type}"
+    let some named := b.g.types.lookup type |
+      throw (if (b.g.enums.lookup type).isSome then s!"{type} is an enum, write `each {x} in {type} \{ … }`" else s!"unknown entity {type}")
     unless named.isEntity do throw s!"{type} is not an entity"
     let sc : Scope := {names := [(x,value (.named type) (.var 0))], depth := 1}
     return (← (← conditions b.g sc fuel t).mapM closed).map (.every [named.key.ty])
