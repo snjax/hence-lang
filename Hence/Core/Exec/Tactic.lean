@@ -1303,6 +1303,8 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
   -- the first rounds pass over what the path could not decide
   let rounds : List (Nat × Bool × List Nat) := if own then [(1,false,[6])]
     else if brief && short then [(96,false,[40,200,2])]
+    -- what another number of the path says about this one stands around it
+    else if brief && once then [(100,false,[5]),(96,false,[0,40])]
     else if short then [(48,false,[8]),(24,false,[0])]
     else if once then [(4,false,[0]),(8,false,[8])]
     else if brief then [(96,false,[40,2]),(24,false,[40,200,2])]
@@ -1325,7 +1327,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   let last ← match last? with | some r => r.get | none => pure none
   -- a goal of an ordinary kind begins with what helped on this path before
-  let plain := !behind && !sizes && !own && !optimum && (Core.Tactic.Optima.exists? t).isNone && !Core.Tactic.aboutLoop t
+  let plain := !behind && !sizes && !own && !(brief && once) && !optimum && (Core.Tactic.Optima.exists? t).isNone && !Core.Tactic.aboutLoop t
   let path ← Core.Tactic.Undecided.store
   let before ← path.get
   let last := last <|> (if plain then before.chosen else none)
@@ -1474,7 +1476,8 @@ private def pieced (g : MVarId) : MetaM MVarId := do
   return g
 
 /-- Closes a goal over numbers with a theorem of its own, or fails with a report. `behind`, `sizes` and `own` choose
-the order of its attempts, see `search`. With `once` it makes only two for an optimum, with `short` a small one, and with `brief` a few small ones. -/
+the order of its attempts, see `search`. With `once` it makes only two for an optimum, with `short` a small one, and with `brief` a few small ones; both
+`brief` and `once` begin with the facts around the numbers of the goal. -/
 def arith (goal : MVarId) (behind := false) (sizes := false) (once := false) (brief := false) (own := false) (short := false) :
     TacticM Unit :=
   Core.Tactic.Seal.part goal fun g => do
@@ -2766,7 +2769,7 @@ private def twin (g : MVarId) (x h : FVarId) : TacticM MVarId := g.withContext d
     let (behind,known') := (sources defs d.toExpr).run known
     known := known'
     if own.all behind.contains then words := words.push (d.toExpr,behind.size,words.size)
-  if words.isEmpty then return g
+  if words.isEmpty then return ← joined g all t
   let some (same,values,positive) ← Core.Tactic.limited 40000 (Core.Tactic.twins (all.map (·.2)) t (words.map (·.1)))
     | return g
   let ranked := (words.filter (same.contains ·.1)).qsort fun (_,n,i) (_,m,j) => n < m || n == m && j < i
@@ -2784,8 +2787,48 @@ private def twin (g : MVarId) (x h : FVarId) : TacticM MVarId := g.withContext d
       -- values that are all zero support any guess
       return ← if positive then limit g (moved.apply w) (moved.apply t) else return g
     saved.restore
-  return g
+  joined g all t
 where
+  /-- A quotient that the code has in several words, `u + v*2^256 = T/D`, is no single number of it. The quotient of
+  the specification is compared with the whole one, and then the value is the sum of the words. -/
+  joined (g : MVarId) (all : Array (FVarId × Expr)) (t : Expr) : TacticM MVarId := do
+    unless (t.find? (·.isAppOfArity ``HDiv.hDiv 6)).isSome do return g
+    let sums := all.filterMap fun (f,p) => do
+      let (ty,a,b) ← p.eq?
+      guard (ty.isConstOf ``Nat)
+      let words := fun (e : Expr) => (Core.Tactic.bin? e ``HAdd.hAdd).isSome && !Core.Tactic.laborious e
+      let quotient := fun (e : Expr) => e.isAppOfArity ``HDiv.hDiv 6
+      if words a && quotient b then some (a,b,mkFVar f,false) else
+      if words b && quotient a then some (b,a,mkFVar f,true) else none
+    if sums.isEmpty then return g
+    let some (same,values,positive) ← Core.Tactic.limited 40000 (Core.Tactic.twins (all.map (·.2)) t (sums.map (·.2.1)))
+      | return g
+    let found := sums.filter (same.contains ·.2.1)
+    if hence.core.steps.get (← getOptions) then
+      say m!"    {found.size} of {sums.size} sums of words for {values} values{if positive then "" else ", all zero"}: {← brief t}"
+    for (_,q,f,symm) in found.extract 0 (if positive then 2 else 1) do
+      let saved ← saveState
+      let equal := fun (a b : Expr) => do
+        if a == b then return some (← mkEqRefl a)
+        let same ← mkFreshExprSyntheticOpaqueMVar (← mkEq a b)
+        let saved ← saveState
+        if ← tryCatchRuntimeEx (do arith same.mvarId! (brief := true) (once := true); return true)
+            fun e => do if e.isInterrupt then throw e else return false then return some (← instantiateMVars same)
+        saved.restore
+        return none
+      -- The two divisors are often the same number in two forms. That is a question without a quotient.
+      let parts : TacticM (Option Expr) := do
+        let (some (a,b),some (c,d)) := (Core.Tactic.bin? t ``HDiv.hDiv,Core.Tactic.bin? q ``HDiv.hDiv) | return none
+        unless ← Core.Tactic.always (all.map (·.2)) #[Lean.mkNatEq a c,Lean.mkNatEq b d] do return none
+        let some upper ← equal a c | return none
+        let some lower ← equal b d | return none
+        return some (← mkCongr (← mkCongrArg t.appFn!.appFn! upper) lower)
+      if let some same ← (do if let some e ← parts then return some e else equal t q) then
+        let whole ← mkEqTrans same (← if symm then pure f else mkEqSymm f)
+        let (eq,g) ← note g (← mkEqTrans (.fvar h) whole) `twin
+        return (← substCore g eq (symm := false) (clearH := true)).2
+      saved.restore
+    return g
   /-- A bound that follows from the definition of `w`, as a fact of its own: `cut` leaves the definition out. A test
   of the path that limits the number is enough. -/
   limit (g : MVarId) (w t : Expr) : TacticM MVarId := g.withContext do
@@ -2809,6 +2852,35 @@ where
         return (← note g (← instantiateMVars bound) `limit).2
       saved.restore
     return g
+
+/-- A value of the specification can be a choice, such as a cap `if K < y then K else y`, and the path of the code may
+have decided its condition by a computation of its own. Then the condition becomes a fact. Otherwise nothing sees that
+a formula with the value equals what the code computes on this path. The value keeps its form, since the code may have
+the same choice in a word.
+
+Only a condition about a computed number is tried. What the path knows about an entry of a table or an argument itself is
+a fact already, and the sampled values often lie on one side of a condition that nothing decides. -/
+private def decided (g : MVarId) (h : FVarId) : TacticM MVarId := g.withContext do
+  let some (_,_,v) := (← instantiateMVars (← h.getType)).eq? | return g
+  unless v.isAppOfArity ``ite 5 do return g
+  let c := v.getArg! 1
+  unless ← Core.Tactic.isFact c do return g
+  let facts := (← factsOf).filter fun (f,p) => f != h && !foreign p
+  let own := unknowns c
+  unless (namesOf facts).any fun (a,t,_) => own.contains a && Core.Tactic.laborious t do return g
+  let known := facts.map (·.2)
+  if known.any fun p => p == c || p.not? == some c || c.not? == some p then return g
+  stage "decided" do
+  for claim in [c,mkNot c] do
+    let some true ← Core.Tactic.limited 20000 (Core.Tactic.always known #[claim]) | continue
+    let saved ← saveState
+    let holds ← mkFreshExprSyntheticOpaqueMVar claim
+    if ← tryCatchRuntimeEx (do arith holds.mvarId! (brief := true) (once := true); return true)
+        fun e => do if e.isInterrupt then throw e else return false then
+      return (← note g (← instantiateMVars holds) `decided).2
+    saved.restore
+    return g
+  return g
 
 /-- Two fixed answers that differ. -/
 private partial def clash (gs : List MVarId) : TacticM Bool := gs.anyM fun g => do
@@ -3071,7 +3143,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
       let [g] ← g.applyConst (head ++ `named)
         | throwError "named"
       let (#[x,h],g) ← g.introN 2 [`value,`is] | throwError "named"
-      follow k (← twin g x h) valid s seen tested
+      follow k (← twin (← decided g h) x h) valid s seen tested
   else if ended && f.isAppOf (if offered then ``Spec.settle else ``Spec.opened) then
     -- one side makes the call and the other does not
     arith (← lastly (← g.exfalso) false)
