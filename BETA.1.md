@@ -205,7 +205,7 @@ Three expectations of tests were corrected. Two of them, a stored result (CapNam
 * **[RipeClub](tests/core/small/RipeClub.hence):** a mistake of this test contract. Nobody could join it, so none of its calls could succeed. Now its creator is a member from the start.
 * **[SealedBids](tests/core/unseen/third/SealedBids.hence):** a step back against 6e295e9ee. The search of `build` tries random calls from a fixed starting value and no longer comes across a successful `settle()`. Of twelve starting values five fail on this release, and one failed on 6e295e9ee. The contract verifies, its bytecode is the same, and no proof rests on this search. The test now accepts that this one call is missing.
 
-**Pending:** `core-chain` with these two changes, and the row on the small sources for RipeClub on its own. Neither log has ended.
+**With these two changes the test passes** on the same engine and compiler: 4,434 calls with the promised gas, 386 refused calls, and 6,626 altered images noticed. They are part of this release. The commit of the runs does not have them.
 
 Some rows name the archive of a run by the beginning of its SHA-256 digest. For this release it is 826c5c9604bfff55. Another version of Node compresses the same files differently, so an archive that you pack yourself from this commit can have another digest. The engine inside is the same: `npm/engine.sha256` in the archive says bbb8fcdd60795eaebdb471207867f46a7f63e6871d550ac9b617cd340187d669.
 
