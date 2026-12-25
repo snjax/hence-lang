@@ -21,7 +21,7 @@ from .evm import MAX, selector
 from .excess import show
 from .interp import Broken, World, encode
 from .ir import IRError
-from .nat import INF, ONE, ZERO, compare, ite, lit, mul, sub, term, value, word
+from .nat import INF, ONE, ZERO, compare, ite, lit, mul, term, value, word
 
 TRIES, CLOCK = 3000, 30
 SPARE = 0x5afe          # an account that holds what the others lack in a sum
@@ -79,8 +79,8 @@ def duties(gen, p, st, names):
             parts = [(1, after.expr(rule[2])[0]), (-1, before)]
             for u in st.updates:
                 if u.table == rule[1]:
-                    amount = sub(u.amount, gen.current(q, st, u.table, u.keys)) if u.kind == "set" else u.amount
-                    parts.append((1 if u.kind == "sub" else -1, amount if u.cond is None else term("ite", u.cond, amount, ZERO)))
+                    changes = [(1 if u.kind == "sub" else -1, u.amount)]+[(1, gen.current(q, st, u.table, u.keys))]*(u.kind == "set")
+                    parts += [(sign, t if u.cond is None else term("ite", u.cond, t, ZERO)) for sign, t in changes]
             for sign, t in parts:
                 for m, c in monomials(t).items():
                     ms[m] = ms.get(m, 0)+sign*c

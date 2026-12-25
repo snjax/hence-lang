@@ -1,0 +1,16 @@
+// VERIFIED
+// An entry is multiplied by a factor that can be 0. The total then falls by the whole entry, and the difference
+// `units * factor - units` has no value of its own.
+contract OwnMultiple {
+  entity Member(owner: address) { units: uint256 }
+  state total: uint256
+  invariant sum(Member.units) = total
+  external join(units: uint256) {
+    Member(caller).units += units
+    total = ?
+  }
+  external scale(factor: UInt) {
+    Member(caller).units = Member(caller).units * factor
+    total = ?
+  }
+}
