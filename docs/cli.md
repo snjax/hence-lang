@@ -40,7 +40,7 @@ The first command compiles the engine, and the first `build` also its tactics. T
 
 Supply the source that you reviewed yourself. The verifier reads the expected behavior from that file alone. The copy in the package could describe a different contract, and even a changed space makes `verify` refuse it.
 
-A script that has to be sure should ask for exit code 0 and for `"status": "verified"` in the output of `--json`: a damaged installation can end with 0 and say nothing.
+A script that has to be sure should ask for both: exit code 0, and `"status": "verified"` in the output of `--json`.
 
 ```sh
 report=$(hence verify contract.hence package --json) &&
