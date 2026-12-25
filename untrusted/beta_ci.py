@@ -90,6 +90,8 @@ SUITES = {
         (*PY, "tests/core/order/test_order.py"),
         (*PY, "tests/core/machine/test_model.py"),
         (*PY, "scripts/test_core_mutants.py"),
+        # The programs that count, each with a planted loss that it has to notice.
+        (*PY, "scripts/test_core_counts.py"),
         (*PY, "untrusted/core_mutants.py", "examples/auto/Allocation.hence"),
         (*PY, "untrusted/core_mutants.py", "tests/core/small/Season.hence", "--joins"),
         (*PY, "untrusted/core_mutants.py", "tests/core/callees/Desk.hence", "--callee", "tests/core/callees/Rates.hence"),
@@ -136,9 +138,10 @@ SUITES = {
     "core-shared": [ENGINE, (*PY, "scripts/test_core_shared.py")],
     # The example calls of every contract, on Anvil with the promised gas and in the interpreter of specifications.
     "core-chain": [ENGINE, ANVIL, (*PY, "untrusted/test_core_altered.py"), (*PY, "scripts/test_core_examples.py", "--jobs", "4")],
-    # How many specifications the engine proves unaided. A report without a threshold: it fails only if it cannot run.
+    # The specifications that the engine proves unaided. A source that gets less far than tests/core/corpus.json says is a loss.
     "core-corpus": [
         ENGINE,
+        (*PY, "scripts/test_core_corpus.py"),
         (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300"),
     ],
     # Contracts written from the guide alone. Each has to do what is stored, also those that do not verify yet. These can use

@@ -605,5 +605,10 @@ if __name__ == "__main__":
     if not a.files and changed:
         failed.append("coverage")
         print("FAIL the uncovered sources differ from the expected list:", ", ".join(changed))
+    # Only a method that calls others or has a loop without a bound has no promise.
+    judged = total.get("ok", 0) + total.get("reverted", 0)
+    if not a.files and 4*total.get("gas", 0) < 3*judged:
+        failed.append("gas")
+        print(f"FAIL the compiler promises gas for only {total.get('gas', 0)} of {judged} calls")
     print(f"{done} specifications agree, {len(failed)} fail, {len(refused)} not covered; {total}; {time.time()-start:.0f} s")
     sys.exit(bool(failed))

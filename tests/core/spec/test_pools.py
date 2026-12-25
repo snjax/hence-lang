@@ -11,6 +11,16 @@ OWNER, ALICE, BOB, CAROL = 11, 12, 13, 14
 MAX = 2**256 - 1
 
 
+def answered(ends, least):
+    """A method whose calls mostly revert was not compared with anything. A few calls can all be bad ones."""
+    calls, done = Counter(), Counter()
+    for (name, end, *_), n in ends.items():
+        calls[name] += n
+        done[name] += n if end == "succeeds" else 0
+    bad = [f"{done[k]} of {n} calls of {k}" for k, n in calls.items() if n >= 20 and done[k] < least * n]
+    assert not bad, f"too few succeed: {', '.join(bad)}"
+
+
 def slice_(steps, rng):
     """examples/core/Exchange.hence against the exact formulas in compare_stable.py."""
     spec, coin = load("examples/core/Exchange.hence"), load("examples/fixed/Token.hence")
@@ -191,6 +201,9 @@ def three_pool(steps, rng):
     print("  refused although the historical result is positive:", dict(refused), "largest:", largest)
     # Balances stay within a factor of about 100 here, see compare_stable.py for others.
     assert all(-10 <= low and high <= 10 for low, high in gaps.values()), "too far from the historical results"
+    # The specification rounds down once more, so it can refuse a deposit that brought one unit of shares.
+    assert largest <= 10, "the specification refuses what the historical pool allowed"
+    answered(ends, .8)
 
 
 def leave(steps, rng):
@@ -335,6 +348,8 @@ def uniswap(steps, rng):
     print("  specification minus historical, smallest and largest:", gaps)
     # The historical price is one too high when the quotient is exact.
     assert all(-1 <= low and high <= 0 for low, high in gaps.values()), "too far from the historical results"
+    # A quarter of the numbers is zero, and others are more than the caller has.
+    answered(ends, .25)
 
 
 if __name__ == "__main__":

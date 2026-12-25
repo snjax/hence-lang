@@ -3,6 +3,7 @@
 
     python3 -B scripts/test_core_mutants.py
 """
+from collections import Counter
 from contextlib import redirect_stdout
 from dataclasses import replace
 import io
@@ -63,6 +64,25 @@ class Mutants(unittest.TestCase):
                 code, _, last = self.run_with(every("return", "revert"), *options)
                 self.assertEqual(code, 1)
                 self.assertGreaterEqual(last.get("HOLE", 0), 1)
+
+    def test_a_run_without_answers_fails(self):
+        def late(main, others, limit, first, *rest, **more):
+            raise TimeoutError("after 1 s")
+
+        def elsewhere(main, others, limit, first, *rest, **more):
+            raise core.Rejected("bytes", "the creation code does not install runtime.hex")
+
+        real, stores = core.check, every("sstore", "tstore")
+        for fault, word in ((late, "no answer"), (elsewhere, "rejected")):
+            with self.subTest(word), patch.object(core, "check", lambda main, others, limit, first, *rest, **more:
+                                                  (fault if first else real)(main, others, limit, first, *rest, **more)):
+                code, _, last = self.run_with(stores)
+                self.assertGreaterEqual(last["mutants"], 1)
+                self.assertEqual((code, last.get(word)), (1, last["mutants"]))
+        for reasons, faults in (Counter(condition=10, unsupported=8), 0), (Counter(condition=9, unsupported=9), 1), (Counter(condition=17, source=1), 1):
+            self.assertEqual(len(core_mutants.little(24, Counter({"no answer": 6}), reasons)), faults, reasons)
+        # Nothing to change is no success either.
+        self.assertEqual(self.run_with(every("tstore", "sstore"))[0], 1)
 
     def test_a_library(self):
         real, shared = core.check, ROOT / "tests/core/small/SharedRoot.hence"
@@ -201,7 +221,7 @@ class Mutants(unittest.TestCase):
 
     def test_a_check_without_an_end(self):
         code, _, last = self.run_with(every("or", "add"), "--seconds", "1")
-        self.assertEqual((code, last["no answer"]), (0, last["mutants"]))
+        self.assertEqual((code, last["no answer"]), (1, last["mutants"]))
 
     def test_a_record_that_changes_is_noticed(self):
         made = core_mutants.Calls.__init__

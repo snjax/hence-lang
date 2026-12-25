@@ -3,8 +3,11 @@
 
 Programs mix arithmetic, nested conditionals, loops, arrays, packed records,
 transient cells, events and typed errors. `--seed N` reruns one program.
+Every call has exactly the gas that the compiler promises. The test also fails if it says too little, because most calls
+revert or have no promise, or if the promises are far above what the calls need.
 """
 import argparse
+from collections import Counter
 from pathlib import Path
 import random
 import sys
@@ -19,6 +22,9 @@ from backend.core.evm import MAX
 TYPES = ["uint256", "uint256", "address", "uint128", "bool", "int128", "bytes4"]
 BINARY = ["add", "sub", "mul", "div", "mod", "lt", "gt", "le", "ge", "eq", "ne", "and", "or", "xor",
           "slt", "sgt", "mulhi", "byte"]
+
+# The least part of the calls that has to succeed, and of the promised gas that successful calls have to use.
+SUCCEED, USED = .4, .15
 
 
 class Maker:
@@ -289,12 +295,21 @@ def trial(node, seed, calls, options=None):
             ok, _, _ = pair.call(rng.choice(people), a, chain.calldata(m.signature, *args),
                                  rng.choice([0, 0, 0, 7]))
             good += ok
-        return len(out.runtime), good, out.spills, pair.claimed, len(out.hints["functions"])
+        return Counter(programs=1, calls=calls, good=good, size=len(out.runtime), spills=out.spills, shared=len(out.hints["functions"]),
+                       claimed=pair.claimed, used=pair.used, promised=pair.promised)
     except Exception:
         path = Path(tempfile.gettempdir()) / f"core_random_{seed}.ir"
         path.write_text(text)
         print(f"seed {seed} failed, program saved to {path}", flush=True)
         raise
+
+
+def little(n):
+    """Why the runs say too little about the compiler."""
+    return [text for text, bad in (
+        (f"only {n['good']} of {n['calls']} calls succeed", n["good"] < SUCCEED * n["calls"]),
+        (f"the compiler promises no gas for {n['calls'] - n['claimed']} calls", n["claimed"] < n["calls"]),
+        (f"the successful calls use only {n['used']:,} of {n['promised']:,} gas that the compiler promises", n["used"] < USED * n["promised"])) if bad]
 
 
 def reported(node):
@@ -326,22 +341,29 @@ method f(uint256 n, uint256 m) view returns (uint256) {{
             pair.call(0xa11ce000, a, chain.calldata("f(uint256,uint256)", *args))
 
 
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description=__doc__)
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--seed", type=int)
     ap.add_argument("--start", type=int, default=0)
     ap.add_argument("--seconds", type=float, default=45)
     ap.add_argument("--calls", type=int, default=16)
-    a = ap.parse_args()
-    began, done, size, good, spills, claimed, shared = time.time(), 0, 0, 0, 0, 0, 0
+    a = ap.parse_args(argv)
+    began, n = time.time(), Counter()
     with chain.anvil() as node:
         reported(node)
-        seeds = [a.seed] if a.seed is not None else range(a.start, a.start+100000)
-        for seed in seeds:
-            n, g, s, c, f = trial(node, seed, a.calls)
-            shared += f
-            done, size, good, spills, claimed = done+1, size+n, good+g, spills+s, claimed+c
+        for seed in [a.seed] if a.seed is not None else range(a.start, a.start+100000):
+            n += trial(node, seed, a.calls)
             if time.time()-began > a.seconds:
                 break
-    print(f"{done} random programs, {done*a.calls} calls ({good} successful), {size:,} bytes of runtime, "
-          f"{spills} spilled values, {shared} shared functions, {claimed} calls at exactly the claimed gas, all agree")
+    print(f"{n['programs']} random programs, {n['calls']} calls ({n['good']} successful), {n['size']:,} bytes of runtime, "
+          f"{n['spills']} spilled values, {n['shared']} shared functions, {n['claimed']} calls at exactly the claimed gas, "
+          f"of which the successful ones use {100*n['used']//max(1, n['promised'])} %, all agree")
+    # A single program can be one that always reverts.
+    faults = little(n) if a.seed is None else []
+    for line in faults:
+        print(line)
+    return bool(faults)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
