@@ -1,0 +1,14 @@
+// REFUSED condition
+// The fee is a little more than the amount. Each of the two facts `fee <= amount` and `fee = ...` lowers the bound of the
+// other by a ten-thousandth, over a million times, and the compiler ended without an answer.
+contract FeeAboveAll {
+  state fees, paid: uint256
+  invariant fees <= paid
+  external join(amount: UInt) {
+    let fee = (amount * 10001 + 9999) / 10000
+    let net = if fee <= amount then amount - fee else 1
+    fees += fee
+    paid += amount
+    return net
+  }
+}

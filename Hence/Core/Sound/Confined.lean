@@ -11,9 +11,10 @@ namespace Hence.Core
 open EVM (Bytes Hash)
 open World.Calls Storage
 
-/-- The entry `T[ks]`, or a part of it, lies in the slot `x`. It is a table of the specification, and the keys have its types. -/
+/-- The entry `T[ks]`, or a part of it, lies in the slot `x`. `T` is a table of the specification, and the keys have its types. -/
 def Package.Lies (P : Package) [Hash] (asked : List Bytes) (T : String) (ks : List Nat) (x : Nat) : Prop :=
-  (∃ t ∈ P.spec.tables, t.name = T ∧ Spec.Object t.keys ks) ∧ ∃ p, (T,p) ∈ P.places ∧ P.layout.Valid ⟨p.entry,ks,p.field⟩ ∧ P.layout.Asked asked ⟨p.entry,ks,p.field⟩ ∧
+  (∃ t ∈ P.spec.tables, t.name = T ∧ Spec.keysFit t.keys ks) ∧
+  ∃ p, (T,p) ∈ P.places ∧ P.layout.Valid ⟨p.entry,ks,p.field⟩ ∧ P.layout.Asked asked ⟨p.entry,ks,p.field⟩ ∧
     P.layout.slot ⟨p.entry,ks,p.field⟩ = x
 
 /-- Nothing is in the storage but the state of the specification. -/
@@ -83,7 +84,7 @@ private theorem lies (ok : P.housed = true) (h : P.At asked x φ left) (is : φ.
   obtain ⟨entry,keys,field⟩ := c
   obtain ⟨rfl,rfl⟩ := here
   obtain ⟨u,there,name,suits⟩ := h.keyed s is T keys some_
-  exact ⟨⟨u,there,name,suits.object (P.owns_words (P.housed_owns ok mem) valid)⟩,p,mem,valid,known,rfl⟩
+  exact ⟨⟨u,there,name,suits.fits (P.owns_words (P.housed_owns ok mem) valid)⟩,p,mem,valid,known,rfl⟩
 
 omit H in
 /-- A slot that is not a cell of the storage, or the cell that it is. -/

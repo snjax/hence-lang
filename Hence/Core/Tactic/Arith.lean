@@ -196,6 +196,13 @@ private def hasShare (e : Expr) : Bool :=
     | some (a,b) => (bin? a ``HMul.hMul).isSome && (lit? b).isNone
     | none => false).isSome
 
+/-- Whether the condition `c` compares one of the arms `a` and `b`, as in a cap `if K < x then K else x` or a floor. Then
+the arm has a bound that it does not have elsewhere. -/
+private def capped (c a b : Expr) : Bool :=
+  let q := c.not?.getD c
+  (rel? q ``LT.lt <|> rel? q ``LE.le).any fun (x,y) =>
+    #[a,b].any fun e => (lit? e).isNone && !e.hasLooseBVars && (e == x || e == y)
+
 /-- What a comparison says for the table of bounds: `x ≤ y` with a proof. -/
 private def comparisons (p h : Expr) : Array (Expr × Expr × Expr) :=
   let less (x y h : Expr) := #[(x,y,C ``Nat.le_of_lt #[x,y,h]),(mkNatAdd x (L 1),y,h)]
@@ -230,7 +237,7 @@ private def under (p : Expr) (k : M (Option (Nat × Expr))) : M (Option (Nat × 
 
 /-- `a ≤ b` by the table of comparisons alone, over a few of them. It asks for no bounds, so it can be asked for every
 factor of a dividend. -/
-def listed (above : ExprMap (Array (Expr × Expr))) (a b : Expr) (depth : Nat := 3) : Option Expr :=
+private def listed (above : ExprMap (Array (Expr × Expr))) (a b : Expr) (depth : Nat := 3) : Option Expr :=
   if a == b then some (C ``Nat.le_refl #[a]) else match depth with
   | 0 => none
   | depth+1 =>
@@ -357,8 +364,8 @@ partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
   | .app (.app (.const ``EVM.flag _) p) d => return some (1,mkApp2 (mkConst ``hi_flag) p d)
   | .app (.app (.app (.app (.app (.const ``ite _) t) c) d) a) b =>
     unless t.isConstOf ``Nat do return none
-    if hasShare a || hasShare b then
-      -- The case says how far a share has come.
+    if hasShare a || hasShare b || capped c a b then
+      -- The case says how far a share has come, and what a cap leaves.
       let not := mkNot c
       let some (A,p) ← under c (hi a) | return none
       let some (B,q) ← under not (hi b) | return none
@@ -476,7 +483,7 @@ partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
   match e with
   | .app (.app (.app (.app (.app (.const ``ite _) t) c) d) a) b =>
     unless t.isConstOf ``Nat do return zero
-    if hasShare a || hasShare b then
+    if hasShare a || hasShare b || capped c a b then
       let not := mkNot c
       let some (A,p) ← under c (some <$> lo a) | return zero
       let some (B,q) ← under not (some <$> lo b) | return zero

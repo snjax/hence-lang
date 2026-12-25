@@ -709,7 +709,7 @@ private theorem Package.dropped {P : Package} {skip : List (List Nat)} {rows : L
   simp only [Package.rows,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨formed,len⟩,same⟩ := ok
   simp only [Spec.formed,Bool.and_eq_true,List.all_eq_true] at formed
-  obtain ⟨⟨⟨zero,creation⟩,methods⟩,bare⟩ := formed
+  obtain ⟨⟨⟨⟨zero,_⟩,creation⟩,methods⟩,bare⟩ := formed
   refine ⟨len,fun x mem => ?_⟩
   obtain ⟨n,lt,rfl⟩ := List.mem_iff_getElem.mp mem
   have size : rows.length = skip.length := by

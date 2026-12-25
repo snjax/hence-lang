@@ -1,0 +1,21 @@
+// VERIFIED
+// An equation between fields fixes `total`, and a rule about every member reads it.
+contract HeldParts {
+  entity Member(owner: address) { units: uint256 }
+  state open, closed, total: uint256
+  invariant sum(Member.units) = open
+  invariant total == open + closed
+  invariant each m: Member, m.units <= total
+  external join(n: UInt) {
+    Member(caller).units += n
+    open += n
+    total = ?
+  }
+  external leave() {
+    let me = Member(caller)
+    open -= me.units
+    closed += me.units
+    me.units = 0
+    total = ?
+  }
+}

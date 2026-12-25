@@ -1,4 +1,5 @@
 import Hence.Core.Spec.Explained
+import Hence.Core.Spec.Sum
 
 /-!
 Recorded runs checked against the semantics. A choice and a commit in `Meaning`
@@ -369,52 +370,11 @@ end Store
 
 /- ## Totals -/
 
-def distinct {α} [DecidableEq α] : List α → List α
-  | [] => []
-  | a :: as => if a ∈ distinct as then distinct as else a :: distinct as
-
-theorem mem_distinct {α} [DecidableEq α] {a : α} : ∀ {as : List α}, a ∈ distinct as ↔ a ∈ as
-  | [] => by simp [distinct]
-  | b :: as => by
-    unfold distinct
-    split
-    · next h => rw [mem_distinct,List.mem_cons]; exact ⟨.inr,fun e => e.elim (fun e => e ▸ mem_distinct.mp h) id⟩
-    · rw [List.mem_cons,List.mem_cons,mem_distinct]
-
-theorem nodup_distinct {α} [DecidableEq α] : ∀ (as : List α), (distinct as).Nodup
-  | [] => by simp [distinct]
-  | b :: as => by
-    unfold distinct
-    split
-    · exact nodup_distinct as
-    · next h => exact List.nodup_cons.mpr ⟨h,nodup_distinct as⟩
-
 theorem sum_zero {α} {f : α → Nat} : ∀ {l : List α}, (∀ a ∈ l, f a = 0) → (l.map f).sum = 0
   | [], _ => rfl
   | a :: l, h => by
     simp only [List.map_cons,List.sum_cons,h a List.mem_cons_self]
     rw [sum_zero fun b hb => h b (List.mem_cons_of_mem _ hb)]
-
-theorem sum_cover {α} [DecidableEq α] {f : α → Nat} {small big : List α} (a : small.Nodup) (b : big.Nodup)
-    (sub : small ⊆ big) (zero : ∀ x, x ∉ small → f x = 0) : (big.map f).sum = (small.map f).sum := by
-  have perm : big.Perm (small ++ big.filter (· ∉ small)) := by
-    refine (List.perm_ext_iff_of_nodup b ?_).mpr fun x => ?_
-    · refine List.nodup_append.mpr ⟨a,b.filter _,fun x hx y hy e => ?_⟩
-      subst e
-      simp only [List.mem_filter,decide_eq_true_eq] at hy
-      exact hy.2 hx
-    · simp only [List.mem_append,List.mem_filter,decide_eq_true_eq]
-      constructor
-      · intro h; by_cases s : x ∈ small
-        · exact .inl s
-        · exact .inr ⟨h,s⟩
-      · rintro (h | h)
-        · exact sub h
-        · exact h.1
-  rw [(perm.map f).sum_nat,List.map_append,List.sum_append_nat,sum_zero (l := big.filter _),Nat.add_zero]
-  intro x hx
-  simp only [List.mem_filter,decide_eq_true_eq] at hx
-  exact zero x hx.2
 
 theorem sum_differ {α} [DecidableEq α] {f g : α → Nat} {k : α} (off : ∀ x, x ≠ k → f x = g x) (zero : g k = 0) :
     ∀ {l : List α}, l.Nodup → k ∈ l → (l.map f).sum = (l.map g).sum + f k
@@ -437,11 +397,13 @@ theorem mem_keys {l : Store} {t : String} {ks : List Nat} (h : l.state t ks ≠ 
   rw [keys,mem_distinct,List.mem_map]
   exact ⟨_,List.mem_filter.mpr ⟨entry h,by simp⟩,rfl⟩
 
-def total (l : Store) (t : String) : Nat := ((l.keys t).map (l.state t)).sum
+def objects (l : Store) (t : String) (tys : List Ty) : List (List Nat) := (l.keys t).filter (keysFit tys)
 
-theorem total_sound (l : Store) (t : String) : Total l.state t (l.total t) :=
-  ⟨l.keys t,fun _ h => mem_keys h,fun _ nd sub => sum_cover (nodup_distinct _) nd sub fun _ hx =>
-    Decidable.byContradiction fun h => hx (mem_keys h)⟩
+def total (l : Store) (t : String) (tys : List Ty) : Nat := ((l.objects t tys).map (l.state t)).sum
+
+theorem total_sound (l : Store) (t : String) (tys : List Ty) : Total l.state t tys (l.total t tys) :=
+  Adds.of _ ((nodup_distinct _).filter _) (fun _ h => by simpa using (List.mem_filter.mp h).2)
+    fun _ o h => List.mem_filter.mpr ⟨mem_keys h,by simpa using o⟩
 
 /- ## Conditions about every key -/
 
@@ -588,7 +550,7 @@ theorem shape_of (l : Store) : ∀ {ts : List Ty} {ks : List Nat}, keysFit ts ks
 def Rule.check (l : Store) : Rule → Bool
   | .holds p => p.True l.state nobody []
   | .every tys p => (shapes l.marks tys).all fun env => p.blind l nobody env == some 1
-  | .sum table total => total.eval l.state nobody [] == some (l.total table)
+  | .sum table tys total => total.eval l.state nobody [] == some (l.total table tys)
   | .grows .. => true
 
 theorem Rule.check_sound {l : Store} : ∀ {r : Rule}, r.check l = true → r.Holds l.state
@@ -598,7 +560,7 @@ theorem Rule.check_sound {l : Store} : ∀ {r : Rule}, r.check l = true → r.Ho
     obtain ⟨env,mem,hides⟩ := shape_of l fit
     simp only [Rule.check,List.all_eq_true,beq_iff_eq] at h
     exact blind_eval hides p 1 (h env mem)
-  | .sum t total, h => ⟨l.total t,by simpa [Rule.check] using h,l.total_sound t⟩
+  | .sum t tys total, h => ⟨l.total t tys,by simpa [Rule.check] using h,l.total_sound t tys⟩
   | .grows .., _ => trivial
 
 def Rule.kept (l l' : Store) : Rule → Bool
@@ -678,20 +640,14 @@ theorem solved_iff {us : List Update} {t : String} {ks : List Nat} :
     allows none. The place holds zero in `base`. -/
 def Store.forced (p : Spec) (base : Store) (t : String) (ks : List Nat) : Option (Option Nat) :=
   p.invariants.findSome? fun i => match i.rule with
-    | .sum table total =>
+    | .sum table tys total =>
       if table = t then
-        if total.avoids t then (total.eval base.state nobody []).map fun n =>
-          if n < base.total t then none else some (n - base.total t)
+        if total.avoids t ∧ keysFit tys ks then (total.eval base.state nobody []).map fun n =>
+          if n < base.total t tys then none else some (n - base.total t tys)
         else none
-      else if ks = [] ∧ total = .read t [] then some (some (base.total table))
+      else if ks = [] ∧ total = .read t [] then some (some (base.total table tys))
       else none
     | _ => none
-
-theorem Total.unique {s : State} {t : String} {a b : Nat} (x : Total s t a) (y : Total s t b) : a = b := by
-  obtain ⟨u,_,hu⟩ := x
-  obtain ⟨v,_,hv⟩ := y
-  rw [← hu _ (nodup_distinct (u ++ v)) fun x hx => mem_distinct.mpr (List.mem_append_left _ hx),
-    ← hv _ (nodup_distinct (u ++ v)) fun x hx => mem_distinct.mpr (List.mem_append_right _ hx)]
 
 theorem Store.forced_sound {p : Spec} {l : Store} {t : String} {ks : List Nat} {o : Option Nat}
     (h : Store.forced p (((t,ks),0) :: l) t ks = some o) {s : State}
@@ -703,31 +659,21 @@ theorem Store.forced_sound {p : Spec} {l : Store} {t : String} {ks : List Nat} {
   obtain ⟨i,hi,e⟩ := List.exists_of_findSome?_eq_some h
   have holds := rules i hi
   split at e
-  · next table total rule =>
+  · next table tys total rule =>
     rw [rule] at holds
     obtain ⟨n',en,sums⟩ := holds
     split at e
     · next same =>
       subst same
       split at e
-      · next avoid =>
-        rw [avoids_eval others _ _ _ avoid] at en
+      · next both =>
+        rw [avoids_eval others _ _ _ both.1] at en
         have en : total.eval (Store.state (((table,ks),0) :: l)) nobody [] = some n' := en
         rw [en,Option.map_some] at e
-        have : n' = Store.total (((table,ks),0) :: l) table + s table ks := by
-          obtain ⟨support,_,sum⟩ := sums
-          let all := distinct (support ++ base.keys table)
-          have mem : ks ∈ all := mem_distinct.mpr (List.mem_append_right _ (mem_distinct.mpr (List.mem_map.mpr
-            ⟨_,List.mem_filter.mpr ⟨List.mem_cons_self,by simp⟩,rfl⟩)))
-          have a := sum all (nodup_distinct _) fun x hx => mem_distinct.mpr (List.mem_append_left _ hx)
-          have b := sum_differ (f := s table) (g := base.state table) (k := ks)
-            (fun x hx => off table x fun e => hx (Prod.mk.inj e).2) (by simp [base,Store.state_cons])
-            (nodup_distinct _) mem
-          have c := sum_cover (f := base.state table) (nodup_distinct _) (nodup_distinct (support ++ base.keys table))
-            (small := base.keys table) (fun x hx => mem_distinct.mpr (List.mem_append_right _ hx))
-            fun x hx => Decidable.byContradiction fun h => hx (Store.mem_keys h)
-          rw [← a,b,c]
-          rfl
+        have : Store.total (((table,ks),0) :: l) table tys + s table ks = n' := by
+          have := (base.total_sound table tys).adds.diff sums.adds [ks] (by simp) (by simpa using both.2) fun x hx =>
+            off table x fun e => hx (by simp [(Prod.mk.inj e).2])
+          simpa [base,Store.state_cons] using this
         have e := (Option.some.inj e).symm
         rw [ite_eq_right (by omega)] at e
         rw [e]
@@ -742,11 +688,7 @@ theorem Store.forced_sound {p : Spec} {l : Store} {t : String} {ks : List Nat} {
         simp only [Expr.eval,evalAll,Option.bind_eq_bind,Option.bind_some,Option.pure_def,Option.some.injEq] at en
         rw [e,en]
         congr 1
-        have b : Total base.state table n' := by
-          obtain ⟨support,cover,sum⟩ := sums
-          rw [others table ne] at cover sum
-          exact ⟨support,cover,sum⟩
-        exact (base.total_sound table).unique b
+        exact (base.total_sound table tys).adds.unique (sums.adds.congr fun k _ => (congrFun (others table ne) k).symm)
       · cases e
   · cases e
 

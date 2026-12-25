@@ -17,6 +17,7 @@ In Band.hence only a band of the width of the divisor fixes the quotient.
 LeastField.hence and GreatestField.hence store the least and the greatest value that the invariants allow.
 SharePaid.hence divides a sum of 257 bits times a weight by an unknown number. The quotient can need two words.
 In WorthOfStakes.hence the dividend has three words, of which the last is at most 1. The code leaves out what is zero.
+In WideByOneMore.hence it has three words, and the high word of the divisor is only the carry of a sum.
 """
 from pathlib import Path
 import json
@@ -63,6 +64,9 @@ FAULTS = [
     ("a value below the greatest one", "GreatestField", "put(uint256)", "600302600155", "600202600155"),
     # DUP3 LT ADD: the second carry of the sum, which makes the third word of the dividend.
     ("a wrong third word of the dividend", "WorthOfStakes", "worthOf(uint256,uint256,uint256,uint256)", "8210016004355f19", "8211016004355f19"),
+    # SWAP2 DUP2 LT: the carry of the sum in the divisor, which is its whole second word.
+    ("a carry as the high word of the divisor the wrong way round", "WideByOneMore", "part(uint256,uint256,uint256,uint256,uint256)",
+     "918110928317", "918111928317"),
     # The borrow of the last difference decides whether a quotient of two words is accepted.
     ("a borrow the wrong way round", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "5f5211918216", "5f5210918216"),
 ]

@@ -1,0 +1,10 @@
+// VERIFIED
+// The price falls by a fixed step.
+contract StepDown {
+  state price: uint256
+  constructor(start: UInt) { price = start }
+  external down() {
+    let next = price - 5
+    if next < price { price = next }
+  }
+}

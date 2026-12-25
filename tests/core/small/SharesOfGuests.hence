@@ -1,0 +1,33 @@
+// REFUSED condition
+// SharesOfMembers with guests, who have shares and are not counted. Then shares can stay when the last member leaves.
+contract SharesOfGuests {
+  entity Member(owner: address) { inside, guest, share: uint256 }
+  state members, shares: uint256
+  invariant sum(Member.inside) = members
+  invariant sum(Member.share) = shares
+  invariant each m: Member, m.inside == 1 || m.guest == 1 || m.share == 0
+  invariant shares == 0 || members > 0
+  external enter(n: UInt) {
+    let me = Member(caller)
+    require me.inside == 0 && me.guest == 0
+    me.inside = 1
+    me.share += n
+    members += 1
+    shares += n
+  }
+  external visit(n: UInt) {
+    let me = Member(caller)
+    require me.inside == 0 && members > 0
+    me.guest = 1
+    me.share += n
+    shares += n
+  }
+  external quit() {
+    let me = Member(caller)
+    require me.inside == 1
+    shares -= me.share
+    members -= 1
+    me.share = 0
+    me.inside = 0
+  }
+}

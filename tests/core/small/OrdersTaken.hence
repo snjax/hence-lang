@@ -1,0 +1,18 @@
+// VERIFIED
+// No order holds more than all orders together. The number of an order can be any word.
+contract OrdersTaken {
+  entity Order(id: UInt) { left: uint256 }
+  state held: uint256
+  invariant sum(Order.left) = held
+  invariant each o: Order, o.left <= held
+  external payable place(id: UInt) {
+    Order(id).left += paid
+    held += paid
+  }
+  external take(id: UInt) {
+    require 0 < Order(id).left
+    Order(id).left -= 1
+    held -= 1
+    send(caller, 1)
+  }
+}

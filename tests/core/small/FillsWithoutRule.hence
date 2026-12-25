@@ -1,0 +1,18 @@
+// REFUSED condition
+// FillsBelowSizes without the rule about each order. The totals alone do not say that a fill leaves enough of them.
+contract FillsWithoutRule {
+  entity Order(id: UInt) { size, filled: uint256 }
+  state sizes, fills: uint256
+  invariant sum(Order.size) = sizes
+  invariant sum(Order.filled) = fills
+  invariant fills <= sizes
+  external place(o: Order, n: UInt) {
+    o.size += n
+    sizes += n
+  }
+  external fill(o: Order, n: UInt) {
+    require o.filled + n <= o.size
+    o.filled += n
+    fills += n
+  }
+}

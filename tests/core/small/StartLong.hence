@@ -1,0 +1,51 @@
+// VERIFIED
+// The search for a creation must not drown in the constants of the methods: the constructor checks three numbers and three
+// addresses, and the code has some hundred other constants.
+contract StartLong {
+  state a, b, c: address
+  state ratio, cut, openFee: UInt
+  invariant ratio >= 110 && ratio <= 400
+  invariant cut <= 100 && openFee <= 500
+  constructor(s: address, m: address, f: address, least: UInt, part: UInt, fee: UInt) {
+    require s != m && s != zero && m != zero && f != zero
+    require least >= 110 && least <= 400
+    require part <= 100 && fee <= 500
+    a = s
+    b = m
+    c = f
+    ratio = least
+    cut = part
+    openFee = fee
+  }
+  // Constants that the constructor knows nothing about.
+  external view list0() {
+    return (100003, 100980, 101957, 102934, 103911, 104888, 105865, 106842, 107819, 108796, 109773, 110750, 111727, 112704, 113681)
+  }
+  external view list1() {
+    return (114658, 115635, 116612, 117589, 118566, 119543, 120520, 121497, 122474, 123451, 124428, 125405, 126382, 127359, 128336)
+  }
+  external view list2() {
+    return (129313, 130290, 131267, 132244, 133221, 134198, 135175, 136152, 137129, 138106, 139083, 140060, 141037, 142014, 142991)
+  }
+  external view list3() {
+    return (143968, 144945, 145922, 146899, 147876, 148853, 149830, 150807, 151784, 152761, 153738, 154715, 155692, 156669, 157646)
+  }
+  external view list4() {
+    return (158623, 159600, 160577, 161554, 162531, 163508, 164485, 165462, 166439, 167416, 168393, 169370, 170347, 171324, 172301)
+  }
+  external view list5() {
+    return (173278, 174255, 175232, 176209, 177186, 178163, 179140, 180117, 181094, 182071, 183048, 184025, 185002, 185979, 186956)
+  }
+  external view list6() {
+    return (187933, 188910, 189887, 190864, 191841, 192818, 193795, 194772, 195749, 196726, 197703, 198680, 199657, 200634, 201611)
+  }
+  external view list7() {
+    return (202588, 203565, 204542, 205519, 206496, 207473, 208450, 209427, 210404, 211381, 212358, 213335, 214312, 215289, 216266)
+  }
+  external view list8() {
+    return (217243, 218220, 219197, 220174, 221151, 222128, 223105, 224082, 225059, 226036, 227013, 227990, 228967, 229944, 230921)
+  }
+  external view list9() {
+    return (231898, 232875, 233852, 234829, 235806, 236783, 237760, 238737, 239714, 240691, 241668, 242645, 243622, 244599, 245576)
+  }
+}

@@ -1,0 +1,11 @@
+// REFUSED unrepresentable
+// No equation fixes `most`, so its value depends on every buyer.
+contract HeldLeast {
+  entity Buyer(owner: address) { deposit: uint256 }
+  state most: uint256
+  invariant each b: Buyer, b.deposit <= most
+  external payable fund() {
+    Buyer(caller).deposit += paid
+    most = min ?
+  }
+}

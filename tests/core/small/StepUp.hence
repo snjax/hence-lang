@@ -1,0 +1,9 @@
+// VERIFIED
+// The price rises by a fixed step.
+contract StepUp {
+  state price: uint256
+  external up() {
+    let next = price + 5
+    if next > price { price = next }
+  }
+}

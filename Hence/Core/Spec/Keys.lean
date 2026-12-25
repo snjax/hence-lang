@@ -47,17 +47,19 @@ theorem suits.roomier : ∀ {as bs : List Ty} {ks : List Nat}, roomier as bs = t
         omega
   | _ :: _, _ :: _, [], _, h => h.elim
 
-/-- Words that suit the types are an object. -/
-theorem suits.object : ∀ {ts : List Ty} {ks : List Nat}, suits ts ks → (∀ k ∈ ks, k < 2^256) → Object ts ks
+/-- Words that suit the types are the keys of an object. -/
+theorem suits.fits : ∀ {ts : List Ty} {ks : List Nat}, suits ts ks → (∀ k ∈ ks, k < 2^256) → keysFit ts ks
   | [], [], _, _ => trivial
   | t :: ts, k :: ks, h, small => by
-    refine ⟨?_,object h.2 fun x m => small x (List.mem_cons_of_mem _ m)⟩
-    have lt := small k List.mem_cons_self
-    rcases h.1 with wide | has
-    · unfold Ty.wide at wide
-      cases t <;> simp only [Ty.key,Ty.has,Ty.bound,Option.all_some,Option.all_none,decide_eq_true_eq] at wide ⊢ <;>
-        first | exact lt | exact Nat.lt_of_lt_of_le lt wide
-    · cases t <;> first | exact has | (simp only [Ty.key,Ty.has,Ty.bound,Option.all_some,decide_eq_true_eq]; exact lt)
+    refine ⟨h.1.elim (fun wide => ?_) id,fits h.2 fun x m => small x (List.mem_cons_of_mem _ m)⟩
+    unfold Ty.wide at wide
+    unfold Ty.has
+    cases e : t.bound with
+    | none => rfl
+    | some n =>
+      rw [e] at wide
+      simp only [Option.all_some,decide_eq_true_eq] at wide ⊢
+      exact Nat.lt_of_lt_of_le (small k List.mem_cons_self) wide
 
 /-! ### The check -/
 

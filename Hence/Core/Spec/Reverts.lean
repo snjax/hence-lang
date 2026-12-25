@@ -210,6 +210,12 @@ def large (w : Site) (b : Caps) (use abi : String) (limit : Option Nat) (e : Exp
 def fits (w : Site) (b : Caps) (use : String) (slots : List Slot) (es : List Expr) : List Revert :=
   ((flat slots).zip es).flatMap fun (s,e) => w.large b use s.wire.abi s.limit e
 
+/-- The keys are those of an object of the table, so its sums count the entry. -/
+def placed (w : Site) (p : Spec) (b : Caps) (t : String) (keys : List Expr) : Bool :=
+  p.invariants.all fun i => match i.rule with
+    | .sum t' tys _ => t' != t || tys.length == keys.length && (tys.zip keys).all fun (ty,e) => ty.bound.all (!w.exceeds b e ·)
+    | _ => true
+
 /-- The reasons why an update cannot be committed. -/
 def update (w : Site) (p : Spec) (l : Limits) (t : String) (keys : List Expr) (change : Change) : List Revert :=
   let types := (p.tables.filter (·.name == t)).map (·.value)
@@ -219,7 +225,7 @@ def update (w : Site) (p : Spec) (l : Limits) (t : String) (keys : List Expr) (c
     | none => []
   | .add _ => (types.filter (·.bound.isSome)).map fun ty => w.row (.outside t keys ty)
   | .sub e => [w.row (.uncovered t keys e)]
-  | .solve c => if l.solves then [] else [w.row (.unbalanced t keys c)]
+  | .solve c => if l.solves && w.placed p l.caps t keys then [] else [w.row (.unbalanced t keys c)]
 
 /-- New variables, with a name for those that have none in the source. -/
 def bind (w : Site) (names : List String) (other : Nat → String) (bounds : List (Option Nat)) : Site :=
@@ -555,9 +561,9 @@ def Rule.caps : Rule → List Cap
   | .every tys e => e.caps (whole tys)
   | _ => []
 
-/-- No entry is larger than the sum of all. -/
+/-- The entry of an object is not larger than the sum over all. -/
 def Rule.sums (b : Caps) : Rule → List Cap
-  | .sum t total => (total.upper b []).toList.map fun n => ⟨t,none,n⟩
+  | .sum t tys total => (total.upper b []).toList.map fun n => ⟨t,some (tys.map fun ty => (0,ty.bound)),n⟩
   | _ => []
 
 mutual
@@ -596,12 +602,17 @@ end
 
 /-- The rule depends on single entries of the table. -/
 def Rule.reads (t : String) : Rule → Bool
-  | .holds e | .every _ e | .sum _ e => e.reads t
+  | .holds e | .every _ e | .sum _ _ e => e.reads t
   | .grows x y => x.reads t || y.reads t
 
 def Rule.sums? (t : String) : Rule → Bool
-  | .sum t' _ => t' == t
+  | .sum t' _ _ => t' == t
   | _ => false
+
+/-- If the rule is a sum over the table, it is over objects of these types. -/
+def Rule.counts (t : String) (tys : List Ty) : Rule → Bool
+  | .sum t' tys' _ => t' != t || tys' == tys
+  | _ => true
 
 /-- After this update and one open value in `t`, the invariants still have a
     solution: only the sum over `t` sees the change, and it can only have become smaller. -/
@@ -638,7 +649,7 @@ def Body.writes : Body → List (String × Delta)
 def Body.balances (p : Spec) (b : Caps) (body : Body) : Option String := do
   let t ← body.writes.findSome? fun | (t,.solve _) => some t | _ => none
   let fits := p.invariants.any fun i => match i.rule with
-    | .sum t' total => t' == t && (p.tables.filter (·.name == t)).all fun r => r.value.bound.all (!total.exceeds b [] ·)
+    | .sum t' tys total => t' == t && p.invariants.all (·.rule.counts t tys) && (p.tables.filter (·.name == t)).all fun r => r.value.bound.all (!total.exceeds b [] ·)
     | _ => false
   let still := p.invariants.all fun i => match i.rule with | .grows .. => false | _ => true
   if fits && still && body.writes.all (fun (t',d) => restores p t t' d) then some t else none

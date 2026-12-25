@@ -1,0 +1,16 @@
+// VERIFIED without a successful second(uint256,uint8)
+// The least number is at most 1, so a day less is no number and `second` always fails. The compiler learns this only
+// while it divides by the difference, and has to go on although no way is left.
+contract NoNumberLeft {
+  const DAY = 86400
+  state last: uint256
+  external first(p: UInt, u: uint8) {
+    let m = min ? { m * (u + p) >= u }
+    last = m
+  }
+  external second(p: UInt, u: uint8) {
+    let m = min ? { m * (u + p) >= u }
+    let n = max ? { n * (m - DAY) <= m - 1 }
+    last = n
+  }
+}

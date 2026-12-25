@@ -77,6 +77,28 @@ class Command(unittest.TestCase):
         (self.folder / "Root.hence").write_text("\n".join(lines))
         self.hence("build", "Root.hence", "out/Root")
 
+    def test_a_mistake_of_the_compiler(self):
+        """It ends as a refusal with the method and the line, whichever part of the compiler fails."""
+        from backend.core import codegen, stock
+        source = self.folder / "Count.hence"
+        source.write_text(COUNT)
+
+        def fail(*_, **__):
+            raise RecursionError("too deep")
+
+        for owner, name, line in ((stock.Stock, "need", 6), (codegen.cfg, "build", 5)):
+            with self.subTest(name), TemporaryDirectory() as out, patch.object(owner, name, fail), self.assertRaises(core.Rejected) as caught:
+                core.made(source, Path(out), 60, [], None, None, None, None, None, core.Scope())
+            self.assertEqual(caught.exception.reason, "unsupported")
+            goal = caught.exception.open[0]["goal"]
+            self.assertRegex(goal, rf"^line {line}: the compiler itself fails in add \(RecursionError: too deep\)\. This is a mistake in Hence")
+
+    def test_a_field_changed_twice(self):
+        """The source is refused before anything is compiled, with both lines."""
+        (self.folder / "Twice.hence").write_text("contract Twice {\n  state seen: uint256\n  external f(n: UInt) {\n    seen = 0\n    if n > 5 { seen = n }\n  }\n}\n")
+        text = self.hence("build", "Twice.hence", "out/Twice", code=3)
+        self.assertIn("Rejected  source\n    line 5: f changes seen twice on one way, here and in line 4.", text)
+
     def test_a_line_of_an_imported_file(self):
         """Lines count in the file that has them, and not in the text of all files."""
         (self.folder / "Box.hence").write_text("contract Box {\n  state held: UInt\n  external payable put() { held += paid }\n}\n")

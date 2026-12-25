@@ -1,0 +1,19 @@
+// VERIFIED
+// The middle of two quotients is not zero. If they differ by at most one, the lower one is not zero either.
+// The bytecode compares `n` with `a` for that, and only the sum says something about `n / a`.
+contract Middle {
+  state last: uint256
+  invariant last > 0
+  error Nothing()
+  constructor() { last = 1 }
+  external set(n: UInt, a: UInt, b: UInt) {
+    require a > 0 && b > 0
+    let low = n / a
+    let high = n / b
+    require low <= high
+    let half = (high - low) / 2
+    let middle = low + half
+    require middle > 0 else Nothing()
+    if high - low <= 1 { last = low }
+  }
+}

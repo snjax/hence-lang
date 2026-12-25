@@ -532,6 +532,15 @@ def _root_.Hence.Core.Package.Determined (P : Package) : Prop :=
     Represents P.layout asked storage (P.cells t) left → Spec.Valid P.spec t →
     ∀ T ∈ P.spec.tables, ∀ ks, Spec.keysFit (T.keys.map Spec.Ty.key) ks → s T.name ks = t T.name ks
 
+/-- So the sum over a table is a function of the storage too: it has the same value in two states that are tied to the same
+    storage. It counts one entry for each object, that is for each list of keys that fit the types of the table. -/
+theorem _root_.Hence.Core.Package.Determined.sum {P : Package} (d : P.Determined) (formed : P.spec.formed = true) [Hash]
+    {asked : List Bytes} {storage left : Nat → Nat} {s t : Spec.State}
+    (a : Represents P.layout asked storage (P.cells s) left) (hs : Spec.Valid P.spec s)
+    (b : Represents P.layout asked storage (P.cells t) left) (ht : Spec.Valid P.spec t)
+    {T : Spec.Table} (mem : T ∈ P.spec.tables) {n : Nat} (h : Spec.Total s T.name T.keys n) : Spec.Total t T.name T.keys n :=
+  h.adds.congr fun k fit => d b ht a hs T mem k (by rwa [Spec.keys_words (Spec.formed_keys formed mem)])
+
 /-- Everything that is computed for a family of contracts. A single contract is
     a family of one. -/
 structure Certificate (cs : List Child) : Prop where

@@ -1,5 +1,6 @@
 import Hence.Core.Tactic.Derived
 import Hence.Core.Tactic.Digit
+import Hence.Core.Tactic.Rates
 
 /-!
 Nonlinear facts for the linear solver. Every product is expanded over a common set of monomials,
@@ -118,10 +119,6 @@ def useful : M (Array Expr) := do
     let far := s.focus.any fun vs => (collectFVars {} types[i]!).fvarIds.any (!vs.contains ·)
     if own.isNone && !far && numeric types[i]! then out := out.push s.facts[i]
   return out
-
-/-- `m` without the factors of `l`, if it has them all. -/
-def without (m l : List Nat) : Option (List Nat) :=
-  l.foldl (fun r i => r.bind fun r => if r.contains i then some (r.erase i) else none) (some m)
 
 /-- A comparison that needs no new question to the solver. -/
 def knownLe (a b : Expr) : M (Option Expr) := do
@@ -327,8 +324,10 @@ def consequences (level : Nat) : M (Array Expr) := do
         for (v,h) in table.above.getD succ #[] do rel := rel.push (succ,v,v,h)
         let above := table.above.getD t #[]
         for (v,h) in above do rel := rel.push (t,v,v,h)
-        -- the greatest value of a quotient by a number, such as a rate, is computed and stands in no table
-        if (bin? t ``HDiv.hDiv).any (lit? ·.2 |>.isSome) && !above.any (lit? ·.1 |>.isSome) then
+        -- The greatest value of a quotient by a number, such as a rate, is computed and stands in no table. The same
+        -- for a remainder: `t ≤ x % 2^256` makes the fact `t < 2^256` redundant, and only the first one is kept.
+        let byNumber (op : Name) (e : Expr) := (bin? e op).any (lit? ·.2 |>.isSome)
+        if (byNumber ``HDiv.hDiv t || above.any (byNumber ``HMod.hMod ·.1)) && !above.any (lit? ·.1 |>.isSome) then
           if let some (K,h) ← hi t then rel := rel.push (t,L K,L K,h)
         for (u,h) in table.below.getD t #[] do
           let base := match bin? u ``HAdd.hAdd with
@@ -367,6 +366,9 @@ def consequences (level : Nat) : M (Array Expr) := do
         done := done.insert c
         scaledUp := scaledUp+1
         out := out.push (C ``scaled_eq #[c,a,b,f])
+  let (parts,as) ← boundedSums (types.zip facts) quots.toArray atoms
+  atoms := as
+  out := out ++ parts
   -- `x ≤ K` and `a ≤ b` together, where the products of `x` with all of `a` and `b` occur.
   let mut ordered : Array (Expr × Expr × Expr) := #[]
   for t in types do

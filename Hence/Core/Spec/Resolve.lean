@@ -43,6 +43,11 @@ structure Resolved extends Shape where
   ty : Ty
   wire : Wire
 
+/-- The type as a key. Every key in a storage is a word, so there is no object whose number is not one. -/
+def Resolved.word (r : Resolved) : Ty := match r.ty with
+  | .uint => .word 256
+  | t => t
+
 structure PeerMethod where
   sig : Signature
   inputs : List Shape
@@ -97,7 +102,8 @@ def Globals.size (g : Globals) (set : String) : M Nat :=
   | some xs => pure xs.length
   | none => match Surface.number set with
     | some n => pure n
-    | none => throw s!"unknown enumeration {set}"
+    | none => throw (if (g.types.lookup set).any (·.isEntity) then
+        s!"{set} is an entity. Only an invariant covers all its records, as in `each x: {set}, …`" else s!"unknown enumeration {set}")
 
 private def bits (pre s : String) : Option Nat := do
   guard (s.startsWith pre)
@@ -234,6 +240,13 @@ def Val.bool (v : Val) : M Expr := do
 
 def value (k : Kind) (e : Expr) : Val := ⟨⟨k,none⟩,[e]⟩
 
+/-- How to write the empty value of a type, for somebody who wrote 0. -/
+def emptyValue (k : Kind) (v : Val) : String :=
+  match k, v.kind, v.exprs with
+  | .address, .nat, [.lit 0] => ". The empty address is `zero`"
+  | .bytes32, .nat, [.lit 0] => ". The empty bytes32 is `bytes32(\"\")`"
+  | _, _, _ => ""
+
 /-- Use a value where `want` is expected. A literal can stand for a member of a finite set. -/
 def Globals.cast (g : Globals) (want : Shape) (v : Val) : M Val := do
   -- A written list `[a, b, c]` has no enumeration of its own.
@@ -246,7 +259,7 @@ def Globals.cast (g : Globals) (want : Shape) (v : Val) : M Val := do
   if let (.index set, .nat, [.lit n]) := (want.kind,v.kind,v.exprs) then
     unless n < (← g.size set) do throw s!"{n} is outside {set}"
     return {v with toShape := want}
-  unless g.fits want.kind v.kind do throw s!"expected {want.kind.print}, found {v.kind.print}"
+  unless g.fits want.kind v.kind do throw s!"expected {want.kind.print}, found {v.kind.print}{emptyValue want.kind v}"
   return {v with toShape := want}
 
 def Globals.comparable (g : Globals) (a b : Val) : Bool :=
@@ -342,7 +355,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
         return ← g.term {names := (ps.map (·.name)).zip vs, depth := sc.depth} n body
       if (g.curves.lookup f).isSome then throw s!"compare {f}(…) with a number"
       let some type := g.types.lookup f |
-        throw (if ["hash","keccak256","keccak","sha256","sha3"].contains f then s!"unknown function {f}, the language has no hash function yet"
+        throw (if f == "sum" then Surface.oneSum else if ["hash","keccak256","keccak","sha256","sha3"].contains f then s!"unknown function {f}, the language has no hash function yet"
           else s!"unknown function or transition {f}, a transition is declared before it is used")
       let [a] := args | throw s!"{f} takes one argument"
       let v ← g.term sc n a
@@ -371,7 +384,8 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
           | .index _, .nat => pure (x, ← g.cast x.toShape y)
           | .nat, .index _ => pure (← g.cast y.toShape x, y)
           | _, _ => pure (x,y)
-        unless g.comparable x y do throw "these values cannot be compared"
+        unless g.comparable x y do
+          throw s!"{x.kind.print} and {y.kind.print} cannot be compared{emptyValue x.kind y}{emptyValue y.kind x}"
         unless op == "==" || op == "!=" || x.kind == .nat do throw "only numbers are ordered"
         return value .bool (compare (← x.one) (← y.one))
       let some o := arithmetic op | throw s!"unknown operator {op}"

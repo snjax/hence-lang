@@ -64,7 +64,7 @@ The fields of an `entity` can share a line or have a line each. A file can hold 
 | --- | --- |
 | `UInt` | Any natural number. Arithmetic is exact and never wraps |
 | `uint8` … `uint256` | Numbers below the limit, in arguments, results and fields. Use them where the limit is part of the protocol |
-| `address`, `bool`, `bytes32`, `String[n]` | As in the ABI. `n` is the greatest length in bytes. `0x` with 40 hexadecimal digits is an address, with any other length a number. The values of `bool` are `true` and `false` |
+| `address`, `bool`, `bytes32`, `String[n]` | As in the ABI. `n` is the greatest length in bytes. `0x` with 40 hexadecimal digits is an address, with any other length a number. The values of `bool` are `true` and `false`. An empty address is `zero` and an empty `bytes32` is `bytes32("")`: neither can be compared with 0 |
 | `enum Side { buy, sell }` | A finite set. Its members are written `buy` or `Side.buy`. A field of this type has the first member until something else is assigned, also before the constructor |
 | `UInt[Side]` | One value for each member of a finite set, such as `x[buy]` |
 | `address[3]` | A list of fixed length, from `x[0]` to `x[2]`. It can be an argument, also of the constructor. `each`, `sum` and `product` need an `enum` instead, such as `address[Seat]` with three members. There are no lists whose length the caller chooses |
@@ -80,6 +80,7 @@ The fields of an `entity` can share a line or have a line each. A file can hold 
 * `caller`, `now` (the time of the block in seconds), `self` (this contract) and `zero` (the zero address) can be used in every method. `paid` is the ether sent with the call. If you give one of the names `caller`, `now` or `paid` to a value of your own, it means your value. `msg.sender`, `block.timestamp` and `msg.value` are the same three values.
 * The call reverts if `start` in `now - start` is later than the block. If no call gives `start` a value later than its own block time, this cannot happen, because block times never decrease. The proof finds such fields by itself: they receive `now`, zero, the value of another such field, or something smaller, such as `now - 10` or `now / 2`. The report leaves out every reason to revert that needs one of them to be in the future. It says how many it leaves out, and `--json` shows them as `backwards`. The theorem about the code does not depend on the order of block times: the code still checks each of these cases.
 * The report can still list such a reason in three cases: if the field also receives another value, such as `now + 100` or an argument, behind a call that lets others in with [`during`](#calls-to-other-contracts), and in a version that replaces an earlier one with `upgrade from`.
+* The proof of an invariant does not use the order of block times. With `invariant until <= from + 100`, a method that writes `from = now` therefore needs `require from <= now`, also if `from` never receives another value than `now`. Without it, the build shows an example in which `from` is later than the block.
 * The theorem holds for every block time, however late, so nothing limits `now + 60 * 86400`. A `UInt` in the state cannot take such a sum without further help, and the build says so. Either declare the field as `uint256`: then the call reverts if the sum does not fit. Or give `hence build` and `hence verify` the option `--clock N`. It also helps if a product with a time, such as `rate * (now - start)`, has to fit. The certificate then assumes block times below 2^N seconds, also where it says for which reasons a method can revert. `N` is 32 or more, and 64 is far beyond the life of any chain. The report repeats the number as `clock`. With certified callees or two versions of a contract it names the lowest one.
 * A `String[n]` can be an argument or a result of a method, an argument of the constructor, and a field in the storage. The build still refuses strings in calls to other contracts and in their answers, in `create`, in events and errors, and in a contract that is [upgraded](#upgrades). There is no notation for an array of strings.
 * `const NOTICE = 10 * 86400` names a value, without a type. It is a number, an address, a text, `true`, `false` or a member of an `enum`. A number can be computed with `+`, `-`, `*`, `/` and `^`, also from constants declared above it. `const unit[Side] = [1, 10^12]` gives one value to each member of a finite set.
@@ -153,12 +154,16 @@ An `invariant` holds after the constructor and after every successful call:
 | Form | Meaning |
 | --- | --- |
 | `invariant a + b <= 100` | A condition on the fields |
-| `invariant sum(Buyer.deposit) = held` | The total over all accounts |
+| `invariant sum(Buyer.deposit) = held` | The total over all buyers |
 | `invariant each b: Buyer, b.deposit <= 100` | A condition for every account |
 | `invariant each k in Side { x[k] <= 100 }` | A condition for every member of a finite set. After `each b: Buyer,` it covers every member for every account |
 | `invariant nondecreasing(assets / shares)` | No call lowers the exact fraction. No other division can stand in it, also not in a function that it calls, because that one would round: `nondecreasing(assets / shares * price)` is an error, write `nondecreasing(assets * price / shares)`. `0 / 0` is not compared with anything: once all shares are gone, the next price can be lower. `(assets + 1) / (shares + 1)` has no such gap |
 
 An invariant depends only on the fields of the contract. It cannot mention `caller`, `now`, `paid`, `self` or `self.balance`. So the ether of the contract cannot be compared with what it owes yet. State the total that it owes, such as `invariant sum(Buyer.deposit) = held`, and check yourself that no payment leaves without lowering it.
+
+`sum` adds up one field over all records and counts each of them once. A record belongs to one value of its key type, and a number as a key is any word of 256 bits. `each` speaks about the same records. The sum cannot pick one member of a field such as `units: UInt[Class]`, so `sum(Saver.units[senior])` is refused. Give each class a field of its own instead, `entity Saver(owner: address) { senior, junior: uint256 }`, and a line for each, such as `invariant sum(Saver.senior) = seniorIssued`.
+
+A sum stands alone before `=`, so a limit such as `sum(Member.shares) <= supply` is refused. Keep the sum in a field and limit that field: `invariant sum(Member.shares) = issued` and `invariant issued <= supply`. Each method that changes `shares` then changes `issued` too, for example with `issued = ?`.
 
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
 
@@ -194,7 +199,7 @@ All changes in a method happen at the same time, at the end. **Every expression 
 | --- | --- |
 | `let x = a * b` | Name a value |
 | `require c`, `require c else Error(x)`, `require c else "text"` | Revert unless the condition holds |
-| `x = v`, `x += v`, `x -= v` | Change a field. Several credits and debits of one field add up. All debits together must be covered by the old value. An assignment excludes any other change of that field |
+| `x = v`, `x += v`, `x -= v` | Change a field. Several credits and debits of one field add up. All debits together must be covered by the old value. An assignment excludes any other change of that field, see below |
 | `if c { ... } else { ... }` | Choose a branch. Another `if` can follow `else` directly. A name from a `let` in a branch ends with this branch |
 | `each k in Side { ... }` | Repeat for every member of a finite set |
 | `let xs = each k in Side { ... return e }` | Compute one value for each member |
@@ -203,6 +208,8 @@ All changes in a method happen at the same time, at the end. **Every expression 
 `external name(...)` declares a method, and `external total() = a + b` is a short form. A method that changes nothing, emits nothing and calls only views is a `view` in the ABI. With `external view name(...)` the source is rejected if this is not so. `external payable name(...)` accepts ether, read as `paid`, and `receive() { ... }` handles a plain transfer. A condition after `where` rejects requests outside the domain of the method.
 
 Every statement can stand in a branch, also `let`, `return`, `emit`, a payment and another `if`. `return` is the last statement of its block and needs a value, so a method without a result cannot end early. If one way through a method returns values, every way has to, with the same types. `each k in Side { ... }` holds everything but `return`.
+
+An assignment and another change of the same field cannot both happen in one call. If one way through a method certainly has both, as in `x = 0` and further down `if n > 5 { x = n }`, the source is rejected with both lines. Write `if n > 5 { x = n } else { x = 0 }` instead. If it depends on the values, as for `Member(a).units = 1` and `Member(b).units = 2`, the build has to prove that the two do not meet, for example from `require a != b`.
 
 ### Shared formulas and statements
 
@@ -293,6 +300,7 @@ contract Quotes {
 * An unknown needs a `let` or a field of its own. `if c then a else max ? { ... }` is an error, and so is `1 + min ? { ... }`. Give the unknown a name, and use the name in the next line. If it has no solution, the call reverts, also if the next line would not need it. To avoid that, put its `let` into a branch of an `if` statement.
 * The same holds in a `require` and in a `function`. For a field of a record choose a number first, `let n = max ? { ... }`, and then write `me.units = n`. To use such a number in several methods, let a [transition](#shared-formulas-and-statements) return it, as `worth` does.
 * `field = ?` is the only value that the invariants allow. If there is none, the call reverts. In the escrow, a payment above the limit fails this way. `field = min ?` takes the least. An invariant that does not mention the field determines nothing here: the conditions of the method have to keep it, and the code does not test it. If a call can break it, the build fails and shows such a call. An `invariant` line inside the method adds a condition for this choice. If several values are possible and you did not say which one, the build fails.
+* `field = ?`, `min ?` and `max ?` for a field stand outside of every `if`, once for each field. Let the branches change the other fields, and write `field = ?` below them. A transition that contains it can be used once in a method, and not in a branch.
 * `curve` defines a value by an equation whose left side grows with that value. Compare the curve with a number: `root(area) <= s` means that `s` has reached the curve.
 
 ## Calls to other contracts

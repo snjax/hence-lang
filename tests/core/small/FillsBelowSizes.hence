@@ -1,0 +1,23 @@
+// VERIFIED
+// Each order is filled up to its size, so all fills together are at most all sizes.
+contract FillsBelowSizes {
+  entity Order(id: UInt) { size, filled: uint256 }
+  state sizes, fills: uint256
+  invariant sum(Order.size) = sizes
+  invariant sum(Order.filled) = fills
+  invariant each o: Order, o.filled <= o.size
+  invariant fills <= sizes
+  external place(o: Order, n: UInt) {
+    o.size += n
+    sizes += n
+  }
+  external fill(o: Order, n: UInt) {
+    require o.filled + n <= o.size
+    o.filled += n
+    fills += n
+  }
+  external cancel(o: Order) {
+    sizes -= o.size - o.filled
+    o.size = o.filled
+  }
+}

@@ -77,7 +77,7 @@ end
 /-- The rule depends on these tables only. -/
 def Rule.within (ts : List String) : Rule → Bool
   | .holds e | .every _ e => e.within ts
-  | .sum t e => ts.contains t && e.within ts
+  | .sum t _ e => ts.contains t && e.within ts
   | .grows x y => x.within ts && y.within ts
 
 /-- Conditions on the lines, all of them computed. -/
@@ -125,7 +125,7 @@ theorem Rule.holds_within (same : ∀ t ∈ ts, s t = s' t) {r : Rule} (inside :
     have := e.eval_within (c := nobody) (c' := nobody) (env := keys) (env' := keys) same inside
     have h := h keys fit
     simpa only [Expr.True,this] using h
-  | sum t e =>
+  | sum t _ e =>
     simp only [Rule.within,Bool.and_eq_true,List.contains_iff_mem] at inside
     have := e.eval_within (c := nobody) (c' := nobody) (env := []) (env' := []) same inside.2
     obtain ⟨n,total,all⟩ := h

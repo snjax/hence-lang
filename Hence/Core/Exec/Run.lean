@@ -214,7 +214,7 @@ inductive Leaf.Ends (σ : Val) (j : Journal) (p : Process) (l : Leaf) : Prop whe
   | done (q : Process) (left : Nat) (at_ : At σ l.state q) (seen : q.observations = p.observations)
       (kind : l.kind ≠ .fault) (out : eval j p = some (close j q (l.kind.exit (l.data.den σ)) left))
       (paid : σ.frame.gas ≤ left + l.state.cost) (ran : Sound.Steps p q)
-      (stop : ∃ m, step q = .halt (l.kind.exit (l.data.den σ)) m)
+      (stop : ∃ m, step q = .halt (l.kind.exit (l.data.den σ)) m) (within : l.state.cost ≤ l.state.need)
 
 def Covers (ρ : Val) (vars : Nat) (j : Journal) (p : Process) (ls : List Leaf) : Prop :=
   ∃ σ, Agree vars ρ σ ∧ σ.WF ∧ ∃ l ∈ ls, l.state.holds σ ∧ l.Ends σ j p
@@ -370,8 +370,8 @@ theorem Leaf.Ends.back {σ : Val} {j : Journal} {l : Leaf} (act : step p = .next
   cases h with
   | short out low => exact .short (same.trans (by rw [out,seen])) low
   | fault r at_ kind out => exact .fault r at_ kind (same.trans (by rw [out,seen]))
-  | done r left at_ s kind out paid ran stop =>
-    exact .done r left at_ (s.trans seen) kind (same.trans out) paid (.next act ran) stop
+  | done r left at_ s kind out paid ran stop within =>
+    exact .done r left at_ (s.trans seen) kind (same.trans out) paid (.next act ran) stop within
 
 /-- Some answer to a call is always possible, for example a failure. -/
 theorem answer_some {cost : Nat} (act : symStep c s = .call cost t) (scope : s.within s.vars = true)
@@ -613,7 +613,7 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
       · refine .short (halt stop j) ?_
         change _ < max s.need (s.cost+cost)
         omega
-      · refine .done p _ (h.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl) rfl ne (halt stop j) ?_ (.refl _) ⟨_,stop⟩
+      · refine .done p _ (h.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl) rfl ne (halt stop j) ?_ (.refl _) ⟨_,stop⟩ (Nat.le_max_right _ _)
         change _ ≤ _ + (s.cost+cost)
         omega
     · rename_i q

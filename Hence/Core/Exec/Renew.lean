@@ -42,7 +42,8 @@ theorem Replaceable.passes_sound {B : Replaceable} {steps : Nat} (h : B.passes s
 
 /-- The fields that the change writes and the second version does not have there, for the reader. -/
 def Succession.astray (C : Succession) : String :=
-  let names := (C.mover.places.filter fun (t,p) => !C.settled t p).map (·.1)
+  let own := fun t => ((C.new.spec.tables.map (·.name)).find? (Spec.freshName · == t)).getD t
+  let names := (C.mover.places.filter fun (t,p) => !C.settled t p).map (own ·.1)
   if names.isEmpty then "" else s!", but {", ".intercalate names} has none"
 
 /-- The fields for which this is not true. -/

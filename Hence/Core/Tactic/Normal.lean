@@ -307,6 +307,19 @@ private def highPart (A m : Expr) (rest : Array Expr) : M (Expr × Option Expr) 
 /-- `(… + A%m*w)/m + A/m*w` is `(… + A*w)/m`: the parts of a number meet again. -/
 def recompose (e : Expr) : M (Option Simp.Result) := do
   let S := summands e
+  -- `K*(V/m) + w*(V%m)` with `K = w*m`: the middle and the upper word of a number in three words have such a factor.
+  for i in [0:S.size] do
+    let some (w,low) := times? S[i]! | continue
+    let some (V,m) := bin? low ``HMod.hMod | continue
+    let some M := lit? m | continue
+    for (t,j) in S.zipIdx do
+      let some (K,q) := times? t | continue
+      let some (W,k) := bin? q ``HDiv.hDiv | continue
+      unless i != j && K = w*M do continue
+      unless (if k == m then W == V else (bin? V ``HDiv.hDiv).any fun (U,l) =>
+        W == U && (lit? l).any fun l => lit? k == some (l*M)) do continue
+      let r := total (#[mkNatMul (L w) V] ++ (S.zipIdx.filter fun (_,k) => k != i && k != j).map (·.1))
+      if let some p ← omega? [] (mkNatEq e r) then return ← done r p
   -- `m*(V/m) + V%m`
   for i in [0:S.size] do
     let some (V,m) := bin? S[i]! ``HMod.hMod | continue
@@ -375,6 +388,13 @@ def recompose (e : Expr) : M (Option Simp.Result) := do
       return ← done new p
   joinBoth S
 where
+  /-- A product with a literal factor. -/
+  times? (t : Expr) : Option (Nat × Expr) := do
+    let (a,b) ← bin? t ``HMul.hMul
+    match lit? a, lit? b with
+    | some w, none => return (w,b)
+    | none, some w => return (w,a)
+    | _, _ => none
   /-- `A%m*(B%m)/m + B*(A/m) + A*(B/m)`: two numbers with an upper part are multiplied. -/
   joinBoth (S : Array Expr) : M (Option Simp.Result) := do
     for i in [0:S.size] do
@@ -835,8 +855,6 @@ def wordDifference (e a b m : Expr) : M (Option Simp.Result) := do
     return ← done (mkNatSub a b) (C ``word_sub #[m,a,b,le,lt])
   return none
 
-theorem no_difference (a b : Nat) : (a-b = 0) = (a ≤ b) := propext Nat.sub_eq_zero_iff_le
-
 theorem part_sub {a b r : Nat} (h : a = r+b) : a-b = r := by rw [h,Nat.add_sub_cancel]
 
 theorem lt_sub_lit (k x c : Nat) : (k < x-c) = (k+c < x) := propext Nat.lt_sub_iff_add_lt
@@ -979,6 +997,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if let some r ← wholeShare? proveLt proveLe x d then return some r
     if (lit? d).isNone then
       if let some lt ← belowDivisor x d then return ← done (L 0) (C ``Nat.div_eq_of_lt #[x,d,lt])
+      if let some p ← quotientVanishes? proveLt x d then return ← done (L 0) p
     let p ← ordered x (lit? d).isSome
     let q ← orderedDivisor d
     if p.isNone && q.isNone then
@@ -1123,10 +1142,6 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if lit? b == some 0 then
       if let some (x,y) := bin? a ``HMul.hMul then
         return ← done (mkOr (mkNatEq x b) (mkNatEq y b)) (C ``product_zero #[x,y])
-    -- A difference is zero: that is a comparison, and only as one the bounds and the table see it.
-    if lit? b == some 0 then
-      if let some (x,y) := bin? a ``HSub.hSub then
-        return ← done (mkNatLE x y) (C ``no_difference #[x,y])
     -- The low word of a difference is zero.
     if lit? b == some 0 then
       if let some (d,m) := bin? a ``HMod.hMod then

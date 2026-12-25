@@ -34,3 +34,10 @@ private def strange (p : Hence.Core.Spec) : Hence.Core.Spec := {p with
   let p := v.host
   for (what,q,right) in [("the source",p,true),("a free key",loosened p,false),("a missing key",short p,false),("a strange table",strange p,false)] do
     unless q.keyed == right do throw (IO.userError s!"{what}: {q.keyed}")
+
+/-! A field that takes over a table has room for its keys if every key of the old types is one of the new types. -/
+#eval show IO Unit from do
+  for (old,new,right) in [([Ty.index 3],[Ty.index 3],true),([.index 3],[.index 5],true),([.index 3],[.index 2],false),
+      ([.word 8],[.address],true),([.address],[.word 8],false),([.word 256],[.bytes32],true),([.bytes32],[.word 255],false),
+      ([.address,.index 3],[.address,.index 2],false),([.address,.index 3],[.address],false),([],[.bool],false),([],[],true)] do
+    unless roomier old new == right do throw (IO.userError s!"{repr old} to {repr new}: {!right}")

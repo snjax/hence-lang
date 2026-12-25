@@ -1,0 +1,21 @@
+// VERIFIED
+// The cap is stated for the sizes, and it holds for the fills as well, since each order is filled up to its size.
+contract FillsBelowCap {
+  entity Order(id: UInt) { size, filled: uint256 }
+  state sizes, fills: uint256
+  invariant sum(Order.size) = sizes
+  invariant sum(Order.filled) = fills
+  invariant each o: Order, o.filled <= o.size
+  invariant sizes <= 10^24
+  invariant fills <= 10^24
+  external place(o: Order, n: UInt) {
+    require sizes + n <= 10^24
+    o.size += n
+    sizes += n
+  }
+  external fill(o: Order, n: UInt) {
+    require o.filled + n <= o.size
+    o.filled += n
+    fills += n
+  }
+}

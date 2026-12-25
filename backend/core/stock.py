@@ -580,7 +580,7 @@ class Stock:
             if p.dead:
                 return self.dead(p)
             op = s["op"]
-            p.line = s.get("line", p.line)
+            p.line = self.line = s.get("line", p.line)
             rest = steps[i+1:]
             if op == "restore":
                 st.env = st.env[:s["length"]]
@@ -812,11 +812,12 @@ class Stock:
             pending.setdefault(u.table, []).append(u)
         # The checks of a computed field come at the end and need the old values of its sources.
         waits = {s for t in {*pending, *(name for name, _ in later.writes)} if t in self.gone for s in {t} | self.sources(t)}
-        for u in mine:
+        for i, u in enumerate(mine):
             t = u.table
             kinds = {k for name, k in later.writes if name == t}
             alone = all(v is u or u.kind == v.kind or self.apart(p, u.keys, v.keys) for v in pending[t])
-            early = (t not in waits and u.kind != "solve" and "solve" not in {k for _, k in later.writes} and t not in later.reads
+            # A change of an arm inside of this one happens only under its condition, and `commit` knows how to write that.
+            early = (u.cond is None and t not in waits and u.kind != "solve" and "solve" not in {k for _, k in later.writes} and t not in later.reads
                      and not later.window and not self.windows and "set" not in kinds and alone
                      and not any(v.kind == "solve" for v in st.updates))
             if u.kind == "set":
@@ -834,6 +835,11 @@ class Stock:
             if not early:
                 keep.append(u)
                 continue
+            # The other changes mean the value from before this one, as in `c = 0  b -= c`.
+            waiting = [x for v in (*keep, *mine[i+1:]) for x in (*v.keys, v.amount, v.cond)] + [x for _, args, _ in st.logs for x in args]
+            for x in [x for w in waiting if isinstance(w, Term) for x in subterms(w).values()]:
+                if x.op == "read" and t in self.sources(x.args[0]):
+                    p.one(x)
             self.apply(p, st, u.table, u.keys, new, [u])
         st.updates = keep
 
@@ -1272,7 +1278,7 @@ class Stock:
         self.first = kind == "constructor"
         params, env = [], []
         p = Path(self)
-        p.line = m["line"]
+        p.line = self.line = m["line"]
         for i, s in enumerate(m["inputs"]):
             name = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in s.get("name", "")) or "arg"
             name = f"{name}'{i}"
@@ -1324,10 +1330,14 @@ class Stock:
             out.events[excess.EVENT] = ir.Event(excess.EVENT, ("uint256",), (False,))
         for e in spec["errors"]:
             out.errors[e["name"]] = tuple(abi_type(s) for s in e["inputs"])
-        out.constructor = self.method(spec["constructor"], "constructor")
-        out.methods = [self.method(m, "method") for m in spec["methods"]]
+        def method(m, kind):
+            with ir.located(lambda: (self.where, self.line)):
+                return self.method(m, kind)
+
+        out.constructor = method(spec["constructor"], "constructor")
+        out.methods = [method(m, "method") for m in spec["methods"]]
         if spec["receive"]:
-            out.receive = self.method(spec["receive"], "receive")
+            out.receive = method(spec["receive"], "receive")
         out.functions = self.functions
         out.logical = True
         out.windows = {i: list(w) for w, i in self.windows.items()}

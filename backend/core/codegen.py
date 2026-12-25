@@ -351,6 +351,11 @@ def choose_meets(graph):
 
 
 def compile_body(program, places, method, names, options, prefix, base, guard_value, frames):
+    with ir.located(lambda: (method.name, getattr(method, "line", 0))):
+        return assembled(program, places, method, names, options, prefix, base, guard_value, frames)
+
+
+def assembled(program, places, method, names, options, prefix, base, guard_value, frames):
     nodes = opt.inline(program, method.body, names, shared=frames.keys())
     nodes = opt.simplify(nodes, names)
     nodes = opt.optimize(opt.lower(nodes, places, names, opt.EXACT in frames), names)

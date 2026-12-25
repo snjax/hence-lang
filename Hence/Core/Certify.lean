@@ -134,7 +134,9 @@ private def ownSample (x : TSyntax ``tryingThis) : CommandElabM Sample := match 
   | _ => throwUnsupportedSyntax
 
 /-- One creation that succeeds, as the theorem `name`. A guarantee about all histories is empty if there is none,
-so without an example the package is rejected. -/
+so without an example the package is rejected. The proofs can take long, so
+the search comes before them if no example is given. A package that names one was built before: if this one fails, the
+proofs still say first what is wrong with the code. -/
 private def exemplify (at_ : Syntax) (name : Name) (pkg init : Ident) (P : Package) (code : EVM.Bytes) (need : Nat)
     (own : Option (TSyntax ``tryingThis) := none) (contract : Option String := none) : CommandElabM (Option Sample) := do
   let own ← own.mapM ownSample
@@ -143,9 +145,11 @@ private def exemplify (at_ : Syntax) (name : Name) (pkg init : Ident) (P : Packa
     | some x => pure (some x)
     | none => P.sample code need
   let tried := if own.isSome then "Neither the given example nor any" else "None"
+  let later := if own.isSome then "" else
+    ". The search comes first, so nothing else of the contract was checked yet and other conditions can be open"
   let some x := found
     | do owe at_ {reason := "example", method := "constructor", path := "creation", pc := 0, contract, goal :=
-        s!"no creation of {P.spec.name} that succeeds was found. {tried} of the arguments, payments and senders that were tried creates it. This does not prove that there are none, but if there are none, the theorem says nothing. Look at the conditions of the constructor and at the invariants, or give an example with --example"}
+        s!"no creation of {P.spec.name} that succeeds was found. {tried} of the arguments, payments and senders that were tried creates it. This does not prove that there are none, but if there are none, the theorem says nothing. Look at the conditions of the constructor and at the invariants, or give an example with --example{later}"}
          return none
   elabCommand (← `(theorem $(mkIdent name) : Package.Founded $pkg $init $(quote need)
       ⟨$(quote x.args),$(quote x.value),$(quote x.time),$(quote x.sender)⟩ := Package.Founded.of_check (by native_decide)))
@@ -167,12 +171,13 @@ elab "core_member " name:ident " : " source:ident spec:ident pkg:ident init:iden
   let code ← liftTermElabM (bytes (← resolve init))
   let need := Exec.startGas P.runtime code Exec.startFuel
   unless ← sound name P code need P.spec.name do return
+  if own.isNone then if (← exemplify name (name.getId ++ `example) pkg init P code need none P.spec.name).isNone then return
   let part := mkIdent (name.getId ++ `proof)
   elabCommand (← `(core_member $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]? $[$helps:helpsFrom]?))
   unless (← getEnv).contains ((← getCurrNamespace) ++ part.getId ++ `holds) do return
   elabCommand (← `(theorem $name : Member $source $(mkIdent (part.getId ++ `child)) :=
     ⟨$(mkIdent (spec.getId ++ `parsed)),$(mkIdent (part.getId ++ `holds))⟩))
-  discard <| exemplify name (name.getId ++ `example) pkg init P code need own P.spec.name
+  if own.isSome then discard <| exemplify name (name.getId ++ `example) pkg init P code need own P.spec.name
 
 /-- `name.onTime` says which reasons need a block time before a moment that the contract remembers. `reasons` is the
 theorem about those that cannot occur at all. Without the first theorem there are none. -/
@@ -208,6 +213,7 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
     evalAs Child (.const ``Child []) child
   let family := P.alone code need ++ family.toList
   unless ← separate name family do return
+  if own.isNone then if (← exemplify name (name.getId ++ `example) pkg init P code need).isNone then return
   elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]?
       $[$helps:helpsFrom]? $[$others:membersWith]?))
   unless (← getEnv).contains (full ++ `guarantee) do return
@@ -227,7 +233,7 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
         Open.Elsewhere (Package.alone $pkg $init $(quote need) ++ List.map Prod.snd $(mkIdent (part.getId ++ `others))) :=
       Child.elsewhere (others := $(mkIdent (part.getId ++ `others))) $(mkIdent (part.getId ++ `holds)) $each $(mkIdent (part.getId ++ `related)) (by native_decide)))
     liftTermElabM (audit (full ++ `elsewhere))
-  discard <| exemplify name (name.getId ++ `example) pkg init P code need own
+  if own.isSome then discard <| exemplify name (name.getId ++ `example) pkg init P code need own
 
 /-- `core_replaceable c : source version package code init` proves the statement about a version with
 `upgradeable by`. `version` is the result of `core_version` for `source`, `code` are the real bytes, and
@@ -240,6 +246,7 @@ elab "core_replaceable " name:ident " : " source:ident version:ident pkg:ident r
   let some gate := v.upgradeable | throwErrorAt version "nothing says who may upgrade {v.spec.name}"
   let need := Exec.startGas P.runtime code Exec.startFuel
   unless ← sound name P code need (replaceable := true) do return
+  if own.isNone then if (← exemplify name (name.getId ++ `example) pkg init P code need).isNone then return
   let full := (← getCurrNamespace) ++ name.getId
   let part := mkIdent (name.getId ++ `guarantee)
   let record := mkIdent (name.getId ++ `contract)
@@ -257,7 +264,7 @@ elab "core_replaceable " name:ident " : " source:ident version:ident pkg:ident r
     ⟨$(mkIdent (version.getId ++ `parsed)),by native_decide,by native_decide,by native_decide,$part,$(mkIdent (`_root_ ++ reasons))⟩))
   liftTermElabM (audit full)
   timely name full reasons pkg
-  discard <| exemplify name (name.getId ++ `example) pkg init P code need own
+  if own.isSome then discard <| exemplify name (name.getId ++ `example) pkg init P code need own
 
 /-- `core_succession c : source version package creation move mover from source' version' package' code' creation'`
 proves the statement about a version with `upgrade from`. The first names are those of `core_verified`, `move` is the
@@ -282,6 +289,14 @@ elab "core_succession " name:ident " : " source:ident version:ident pkg:ident in
     return
   unless ← sound name P (← liftTermElabM (bytes (← resolve init))) need (replaceable := true) do return
   unless ← sound name P' (← liftTermElabM (bytes (← resolve init'))) need' (some P'.spec.name) (replaceable := true) do return
+  -- the histories of both versions begin with the creation of the first one
+  let code' ← liftTermElabM (bytes (← resolve init'))
+  let examples : CommandElabM (Option Sample) := do
+    if (← exemplify name (name.getId ++ `example) pkg init P (← liftTermElabM (bytes (← resolve init))) need here).isNone then return none
+    exemplify name (name.getId ++ `first) pkg' init' P' code' need' before P'.spec.name
+  let early := here.isNone && before.isNone
+  let first ← if early then examples else pure none
+  if early && first.isNone then return
   -- what the specifications have to satisfy
   let upgrade := mkIdent ((← resolve move) ++ `upgrade)
   let u ← liftTermElabM do evalAs Spec.Upgrade (.const ``Spec.Upgrade []) (.const upgrade.getId [])
@@ -314,10 +329,7 @@ elab "core_succession " name:ident " : " source:ident version:ident pkg:ident in
     ⟨$(mkIdent (version.getId ++ `parsed)),$computed,$computed,$own,$(mkIdent (`_root_ ++ reasons)),
       $(mkIdent (version'.getId ++ `parsed)),$computed,$computed,$computed,$part⟩))
   liftTermElabM (audit full)
-  discard <| exemplify name (name.getId ++ `example) pkg init P (← liftTermElabM (bytes (← resolve init))) need here
-  -- the histories of both versions begin with the creation of the first one
-  let code' ← liftTermElabM (bytes (← resolve init'))
-  let some x ← exemplify name (name.getId ++ `first) pkg' init' P' code' need' before P'.spec.name | return
+  let some x ← if early then pure first else examples | return
   let C ← liftTermElabM do evalAs Succession (.const ``Succession []) (.const (full ++ `contract) [])
   -- the authority can get its address later, so this search may find nothing
   let some who := C.sample code' need' x | return

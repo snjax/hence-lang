@@ -99,6 +99,29 @@ REJECTED = [
     ("state a, b, c: UInt invariant a < b < c", "comparisons cannot be chained"),
     ("state a, b: UInt invariant -a <= b", "expected an expression"),
     ("state x: UInt external f() { x = 1 x = y }", "unknown name y"),
+    # Two changes that certainly meet.
+    ("state x: UInt external f() {\nx = 1\nx = 1 }",
+     "line 3: f changes x twice on one way, here and in line 2"),
+    ("state x: UInt external f(n: UInt) {\nx = 1\nif n > 5 {\nx += 1 } }",
+     "line 4: f changes x twice on one way, here and in line 2"),
+    ("state x: UInt external f(n: UInt) {\nif n > 5 {\nx += 1 }\nx = 1 }",
+     "line 4: f changes x twice on one way, here and in line 3"),
+    ("state x: UInt external f(n: UInt) {\nif n > 5 {\nx = 1 } else {\nx = 2 }\nif n > 9 {\nx = 3 } }",
+     "line 6: f changes x twice on one way, here and in line 3"),
+    ("state x: UInt external f(n: UInt) {\nif n > 5 { return 1 } else {\nx = 2 }\nif n < 2 {\nx = 3 }\nreturn 2 }",
+     "line 5: f changes x twice on one way, here and in line 3"),
+    ("entity Box(owner: address) { m: UInt } external f() {\nlet mine = Box(caller)\nmine.m = 1\nBox(caller).m = 2 }",
+     "line 4: f changes Box.m for the same key twice on one way, here and in line 3"),
+    ("enum Side { buy, sell } state x: UInt[Side] state y: UInt external f() {\neach s in Side {\ny = 1 } }",
+     "line 3: this line changes y twice on one way through f"),
+    ("enum Side { buy, sell } state x: UInt[Side] external f() {\nx[buy] = 1\neach s in Side {\nx[s] += 1 } }",
+     "line 4: f changes x for the same key twice on one way, here and in line 2"),
+    ("state x: UInt transition g(n: UInt) {\nx = n }\nexternal f() {\ng(1)\ng(2) }",
+     "line 2: this line changes x twice on one way through f"),
+    ("state x: UInt constructor() {\nx = 1\nx = 2 }",
+     "line 3: constructor changes x twice on one way, here and in line 2"),
+    ("state a, b: UInt invariant a == b external f() {\na = ?\na = 1 b = 1 }",
+     "line 3: f changes a twice on one way, here and in line 2"),
     ("state x: UInt invariant x <= now", "an invariant depends only on the fields of the contract, and now is not one of them"),
     ("state x: UInt invariant x <= self.balance", "and self.balance is not one of them. A promise about its ether cannot be written yet"),
     ("entity P(id: UInt) { to: address n: UInt } abi { view all = P }", "P is a whole record and not a value. Name one of its fields, such as P."),
@@ -166,6 +189,20 @@ REJECTED = [
 TOKEN = "interface T { transfer(to: address, n: UInt): bool transferFrom(o: address, to: address, n: UInt): bool } "
 HOLDER = "endpoint E using T state t: E state n: UInt "
 PAYING = "external f(o: address) {{ receive 5 of t {} pay 5 of t {} }}"
+# Two changes of one field that may meet or not. The proof decides, so the parser takes them.
+APART = [
+    "state x: UInt external f(n: UInt) { if n > 5 { x = 1 } else { x = 2 } }",
+    "state x: UInt external f(n: UInt) { if n > 5 { x = 1 } if n < 2 { x = 2 } }",
+    "state x: UInt external f(n: UInt) { if n > 5 { x = 1 return 1 } else { require n > 1 } x = 2 return 2 }",
+    "state x: UInt external f(n: UInt) { x += n x -= 1 x += 2 }",
+    "entity Box(owner: address) { m, l: UInt } external f(who: address) { require who != caller Box(who).m = 1 Box(caller).m = 2 Box(who).l = 3 }",
+    "enum Side { buy, sell } state x: UInt[Side] external f(k: Side) { x[k] = 1 each s in Side { if s != k { x[s] = 0 } } }",
+    "state x: UInt transition g(n: UInt) { if n > 5 { x = n return 1 } return 2 } external f(n: UInt) { let m = g(n) if m == 2 { x = 9 } }",
+    # A call with `during` stores the changes made so far, and the next ones count from there.
+    "state x: UInt state peer: P external g() { } external f() { x = 1 call peer.hello() during (g) x = 2 }",
+    "state x: UInt state peer: P relation r(UInt): UInt external g() { } external f() { r(x) = 1 x = 5 call peer.hello() during (g) r(x) = 2 }",
+]
+
 SAME = [
     ("contract C { enum E { a, b } state x: UInt[E] invariant each k in E { x[k] <= 5 } }",
      "contract C { enum E { a, b } state x: UInt[E] invariant x[a] <= 5 invariant x[b] <= 5 }"),
@@ -364,7 +401,7 @@ READ = [
      [(2, "require (((a / b) * c) >= x) && (x > 0)"), (5, "min ? { (a * b) >= x }")]),
     # The rows without a choice: a chain of one operator, a power of numbers, a comment and a string with parentheses.
     ("state a, b, c: UInt  external f(x: UInt) { require (a + b + c) <= 2^200 // ) (\n require (a * b * c) >= x else \"a) * (b\" }", []),
-    ("state p, q: bool state a: UInt  external f() { require !p == q  if a > 1 && p { a = 1 } a = if p then 1 else a + 1 } ",
+    ("state p, q: bool state a, b: UInt  external f() { require !p == q  if a > 1 && p { b = 1 } a = if p then 1 else a + 1 } ",
      [(1, "require (!p) == q"), (1, "if (a > 1) && p")]),
     ("state a, b: UInt  external f(x: UInt) { a = ? { a + (if x > b then 1 else a - b) == x } }",
      [(1, "? { (a + (if x > b then 1 else (a - b))) == x }")]),
@@ -514,6 +551,11 @@ def main():
         rows = run("--check", *paths).stdout.splitlines()
         if len(rows) != len(REJECTED):
             failures.append("a rejected source produced no result")
+        for k, body in enumerate(APART):
+            path = Path(tmp) / f"apart{k}.hence"
+            path.write_text("interface I { hello() } contract C { endpoint P using I " + body + " }")
+            if (got := run(path)).returncode:
+                failures.append(f"{body}\n    is refused: {got.stderr}")
         for (body, message), row in zip(REJECTED, rows):
             if row.startswith("ok") or message not in row:
                 failures.append(f"{body}\n    expected: {message}\n    got: {row}")
@@ -532,7 +574,7 @@ def main():
     failures += wrong
     for f in failures:
         print("FAIL", f)
-    print(f"{len(files)} sources, {count} random expressions and lists of statements, {claims} random claims, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(SAME)} pairs of notations, {len(READ)} lists of readings, {len(COUNTED)} lists of counters, {len(ASSUMED)} assumptions, {len(blocks)} documentation blocks, {len(failures)} failures")
+    print(f"{len(files)} sources, {count} random expressions and lists of statements, {claims} random claims, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(APART)} with two changes of a field, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(SAME)} pairs of notations, {len(READ)} lists of readings, {len(COUNTED)} lists of counters, {len(ASSUMED)} assumptions, {len(blocks)} documentation blocks, {len(failures)} failures")
     return bool(failures)
 
 

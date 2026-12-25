@@ -163,7 +163,9 @@ class Computed(unittest.TestCase):
         self.assertLess(store, first("call", entry["visit(address,uint256)"]))
         self.assertEqual(judge(source, out)[0], "verified")
         self.assertEqual(judge(source, out, put(view, "add"))[0], "condition")
-        self.assertEqual(judge(source, out, put(store, "tstore"))[0], "condition")
+        reason, goal = judge(source, out, put(store, "tstore"))
+        self.assertEqual(reason, "unsupported")
+        self.assertIn("a call after a write to transient storage", goal)
         # The equation does not hold yet when the others come in.
         with TemporaryDirectory(prefix="hence-computed-") as tmp:
             late = Path(tmp) / "Float.hence"
@@ -269,6 +271,14 @@ class Computed(unittest.TestCase):
                     reason, goal = outcome(version(second, "used", stores), stores)
                     self.assertEqual(reason, "condition")
                     self.assertIn("an invariant of the new version holds after the upgrade", goal)
+            # The change writes a value for a field that the second version only computes. It would stay behind in a slot
+            # that no field of the second version has.
+            second.write_text(NEXT.replace("used = old.used free = old.free", "used = 100 - old.used free = 100 - old.free").replace("room()", "left()"))
+            self.assertEqual(outcome(version(second, was=stores), stores), ("verified", []))
+            for field in "used", "free":
+                with self.subTest(written=field):
+                    self.assertEqual(outcome(version(second, field, stores), stores), (
+                        "condition", f"every field that the change writes has a place in the second version, but {field} has none"))
 
     def test_a_missing_field_in_a_version(self):
         """The theorems about upgrades say as well that no field is missing, so a version without a place for one is rejected."""

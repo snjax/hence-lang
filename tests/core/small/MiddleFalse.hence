@@ -1,0 +1,18 @@
+// REFUSED condition
+// They differ by two: with 0 and 2 the middle is 1, and `last` becomes 0.
+contract MiddleFalse {
+  state last: uint256
+  invariant last > 0
+  error Nothing()
+  constructor() { last = 1 }
+  external set(n: UInt, a: UInt, b: UInt) {
+    require a > 0 && b > 0
+    let low = n / a
+    let high = n / b
+    require low <= high
+    let half = (high - low) / 2
+    let middle = low + half
+    require middle > 0 else Nothing()
+    if high - low <= 2 { last = low }
+  }
+}

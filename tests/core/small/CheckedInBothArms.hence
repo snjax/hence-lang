@@ -1,0 +1,11 @@
+// VERIFIED
+// A check between two tests of `owed == 0`. The code makes it in both arms, once alone and once joined with another check.
+contract CheckedInBothArms {
+  error TooLittle(UInt)
+  external view check(rate: UInt, owed: UInt) {
+    let least = min ? { least * rate >= owed }
+    require rate <= 2^128
+    require least <= 100 else TooLittle(least)
+    return least
+  }
+}

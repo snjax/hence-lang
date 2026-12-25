@@ -1,5 +1,6 @@
 import Hence.Core.Spec.Resolve
 import Hence.Core.Spec.Host
+import Hence.Core.Spec.Twice
 
 /-!
 The specification of a whole source file. `Spec.parse` is the only entry point
@@ -94,7 +95,7 @@ structure Built where
 
 private def Built.table (b : Built) (name group : String) (keys : List Resolved) (r : Resolved) : M Built := do
   let last ← r.set.mapM fun set => return Ty.index (← b.g.size set)
-  let row : Table := ⟨name,group,keys.map (·.ty) ++ last.toList,r.ty⟩
+  let row : Table := ⟨name,group,keys.map (·.word) ++ last.toList,r.ty⟩
   let info : TableInfo := ⟨r.toShape,keys.map (·.kind)⟩
   return {b with tables := b.tables ++ [row], g := {b.g with tables := (name,info) :: b.g.tables}}
 
@@ -273,10 +274,11 @@ def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
   match law with
   | .holds t => do return (← (← conditions b.g {} fuel t).mapM closed).map .holds
   | .every x type t =>
-    let some named := b.g.types.lookup type | throw s!"unknown entity {type}"
+    let some named := b.g.types.lookup type |
+      throw (if (b.g.enums.lookup type).isSome then s!"{type} is an enum, write `each {x} in {type} \{ … }`" else s!"unknown entity {type}")
     unless named.isEntity do throw s!"{type} is not an entity"
     let sc : Scope := {names := [(x,value (.named type) (.var 0))], depth := 1}
-    return (← (← conditions b.g sc fuel t).mapM closed).map (.every [named.key.ty])
+    return (← (← conditions b.g sc fuel t).mapM closed).map (.every [named.key.word])
   | .sum t total =>
     let name := match t with
       | .name x => x
@@ -284,7 +286,7 @@ def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
       | _ => ""
     let some row := b.tables.find? (·.name == name) | throw "expected a table or Entity.field inside sum"
     unless row.value == .uint || (row.value matches .word _) do throw "only numbers have a sum"
-    return [.sum name (← closed (← (← b.g.expr {} total).nat))]
+    return [.sum name row.keys (← closed (← (← b.g.expr {} total).nat))]
   | .grows x y => do
     if divides b.g fuel x || divides b.g fuel y then
       throw "nondecreasing compares one exact fraction, but a division inside of it rounds. Write a * c / b for a / b * c, and a / (b * c) for a / b / c"
@@ -364,6 +366,7 @@ def method (g : Globals) (defs : List Transition) (role : Role) (line : Nat) (h 
   let mode ← Mode.enter {g, view := h.view} body
   let (code,out,_) ← block mode defs scope fuel body
   if out.isSome && code.falls then throw s!"{h.name} does not return a value on every path"
+  if let some c := Twice.find scope.depth code then throw (c.print h.name)
   let shapes := out.getD []
   let outputs ← match h.outputs with
     | none => shapes.mapM (slotOf g)

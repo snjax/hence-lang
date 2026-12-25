@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Rules
+import Hence.Core.Spec.Sum
 
 /-! When a commit of the specification reaches the tables that the code wrote.
 
@@ -30,88 +31,6 @@ theorem State.puts_beside {s : State} {ps : List (String × List Nat × Nat)} {t
     {xs : List (List Nat)} (cover : ∀ q ∈ ps, q.1 = t → q.2.1 ∈ xs) (ks : List Nat) (h : ks ∉ xs) :
     s.puts ps t ks = s t ks :=
   puts_else fun q m e => h (by rw [e.2]; exact cover q m e.1.symm)
-
-/-! ### Sums -/
-
-theorem sum_split (f : List Nat → Nat) (xs ks : List (List Nat)) (nd : xs.Nodup) (sub : xs ⊆ ks)
-    (nk : ks.Nodup) : (ks.map f).sum = (xs.map f).sum + ((ks.filter (· ∉ xs)).map f).sum := by
-  have perm : ks.Perm (xs ++ ks.filter (· ∉ xs)) := by
-    refine (List.perm_ext_iff_of_nodup nk ?_).mpr fun a => ?_
-    · refine List.nodup_append.mpr ⟨nd,nk.filter _,fun a ha b hb e => ?_⟩
-      subst e
-      simp only [List.mem_filter,decide_eq_true_eq] at hb
-      exact hb.2 ha
-    · simp only [List.mem_append,List.mem_filter,decide_eq_true_eq]
-      constructor
-      · intro h; by_cases m : a ∈ xs
-        · exact .inl m
-        · exact .inr ⟨h,m⟩
-      · rintro (h | h)
-        · exact sub h
-        · exact h.1
-  rw [(perm.map f).sum_nat,List.map_append,List.sum_append]
-
-theorem dedupe (xs : List (List Nat)) : ∃ ks : List (List Nat), ks.Nodup ∧ xs ⊆ ks := by
-  induction xs with
-  | nil => exact ⟨[],List.nodup_nil,List.nil_subset _⟩
-  | cons x xs ih =>
-    obtain ⟨ks,nd,sub⟩ := ih
-    by_cases m : x ∈ ks
-    · exact ⟨ks,nd,List.cons_subset.mpr ⟨m,sub⟩⟩
-    · exact ⟨x :: ks,List.nodup_cons.mpr ⟨m,nd⟩,List.cons_subset.mpr
-        ⟨List.mem_cons_self,fun a h => List.mem_cons_of_mem _ (sub h)⟩⟩
-
-/-- A finite list with all entries of two tables. -/
-theorem Total.common {s t : State} {T : String} {n m : Nat} (a : Total s T n) (b : Total t T m)
-    (xs : List (List Nat)) : ∃ ks : List (List Nat), ks.Nodup ∧ xs ⊆ ks ∧
-      (ks.map (s T)).sum = n ∧ (ks.map (t T)).sum = m := by
-  obtain ⟨u,_,hu⟩ := a
-  obtain ⟨v,_,hv⟩ := b
-  obtain ⟨ks,nd,sub⟩ := dedupe (u ++ v ++ xs)
-  refine ⟨ks,nd,fun x m => sub ?_,hu _ nd fun x m => sub ?_,hv _ nd fun x m => sub ?_⟩ <;> simp [m]
-
-theorem Total.le {s : State} {T : String} {n : Nat} (h : Total s T n) (xs : List (List Nat))
-    (nd : xs.Nodup) : (xs.map (s T)).sum ≤ n := by
-  obtain ⟨ks,nk,sub,e,_⟩ := h.common h xs
-  rw [← e,sum_split _ xs ks nd sub nk]
-  exact Nat.le_add_right _ _
-
-/-- Two totals differ by the places where the tables differ. -/
-theorem Total.diff {s t : State} {T : String} {n m : Nat} (a : Total s T n) (b : Total t T m)
-    (xs : List (List Nat)) (nd : xs.Nodup) (same : ∀ k, k ∉ xs → t T k = s T k) :
-    n + (xs.map (t T)).sum = m + (xs.map (s T)).sum := by
-  obtain ⟨ks,nk,sub,e,e'⟩ := a.common b xs
-  have rest : ((ks.filter (· ∉ xs)).map (t T)).sum = ((ks.filter (· ∉ xs)).map (s T)).sum := by
-    congr 1
-    refine List.map_congr_left fun k m => same k ?_
-    simpa using (List.mem_filter.mp m).2
-  rw [sum_split _ xs ks nd sub nk] at e e'
-  omega
-
-/-- The new total, given the change at the touched places. -/
-theorem Total.move {s t : State} {T : String} {n m : Nat} (a : Total s T n)
-    (xs : List (List Nat)) (nd : xs.Nodup) (same : ∀ k, k ∉ xs → t T k = s T k)
-    (eq : n + (xs.map (t T)).sum = m + (xs.map (s T)).sum) : Total t T m := by
-  obtain ⟨u,cover,hu⟩ := a
-  refine ⟨u ++ xs,fun k nz => ?_,fun ks nk sub => ?_⟩
-  · by_cases mem : k ∈ xs
-    · exact List.mem_append_right _ mem
-    · exact List.mem_append_left _ (cover k (by rwa [← same k mem]))
-  · have inside : xs ⊆ ks := fun x m => sub (List.mem_append_right _ m)
-    have e := hu ks nk fun x m => sub (List.mem_append_left _ m)
-    have rest : ((ks.filter (· ∉ xs)).map (t T)).sum = ((ks.filter (· ∉ xs)).map (s T)).sum := by
-      congr 1
-      refine List.map_congr_left fun k m => same k ?_
-      simpa using (List.mem_filter.mp m).2
-    rw [sum_split _ xs ks nd inside nk] at e ⊢
-    omega
-
-theorem Total.empty (T : String) : Total State.empty T 0 := by
-  have zero (ks : List (List Nat)) : (ks.map (State.empty T)).sum = 0 := by
-    induction ks with
-    | nil => rfl
-    | cons k ks ih => rw [List.map_cons,List.sum_cons,ih]; rfl
-  exact ⟨[],fun _ h => absurd rfl h,fun ks _ _ => zero ks⟩
 
 /-! ### Commits -/
 
@@ -346,9 +265,9 @@ theorem commit_quiet {ps : List (String × List Nat × Nat)}
     · rw [← ih fun x m => same x (List.mem_cons_of_mem _ m)]
 
 /-- The total that a sum invariant fixes. -/
-theorem total_of {T : String} {e : Expr} {v : Nat} (valid : Valid p s) (i : Invariant)
-    (mem : i ∈ p.invariants) (rule : i.rule = .sum T e) (eval : e.eval s nobody [] = some v) :
-    Total s T v := by
+theorem total_of {T : String} {tys : List Ty} {e : Expr} {v : Nat} (valid : Valid p s) (i : Invariant)
+    (mem : i ∈ p.invariants) (rule : i.rule = .sum T tys e) (eval : e.eval s nobody [] = some v) :
+    Total s T tys v := by
   have := valid.2 i mem
   rw [rule] at this
   obtain ⟨n,h,total⟩ := this
@@ -356,8 +275,8 @@ theorem total_of {T : String} {e : Expr} {v : Nat} (valid : Valid p s) (i : Inva
   cases h
   exact total
 
-theorem holds_sum {T : String} {e : Expr} {v : Nat} (eval : e.eval s nobody [] = some v)
-    (total : Total s T v) : (Rule.sum T e).Holds s := ⟨v,eval,total⟩
+theorem holds_sum {T : String} {tys : List Ty} {e : Expr} {v : Nat} (eval : e.eval s nobody [] = some v)
+    (total : Total s T tys v) : (Rule.sum T tys e).Holds s := ⟨v,eval,total⟩
 
 /-- Another solution does not lower the fraction of an invariant either. -/
 theorem solution_grows {t : State} (sol : Solution p first us s t) (later : first = false) (i : Invariant)
@@ -380,9 +299,8 @@ theorem solution_facts {t : State} (sol : Solution p first us s t) (xs : List (S
 /-- Every table is empty. -/
 def State.Blank (s : State) : Prop := ∀ t ks, s t ks = 0
 
-theorem State.Blank.total (h : s.Blank) (T : String) : Total s T 0 := by
-  have : s = State.empty := funext fun t => funext fun ks => h t ks
-  rw [this]; exact .empty T
+theorem State.Blank.total (h : s.Blank) (T : String) (tys : List Ty) : Total s T tys 0 :=
+  (Total.empty T tys).adds.congr fun ks _ => h T ks
 
 theorem State.Blank.typed (h : s.Blank) {tables : List Table}
     (zero : ∀ t ∈ tables, t.value.has 0 = true) : Typed tables s := by

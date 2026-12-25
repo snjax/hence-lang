@@ -132,6 +132,8 @@ def polynomials(gen, p, cs, n):
         q.assume(c, side)
         if not q.dead:
             found.append(polynomials(gen, q, [x for t in cs for x in conjuncts(q.simplify(t))], n))
+    if not found:
+        raise Shape("no call that gets here has a solution")
     if len(found) == 1:
         return found[0]
     a, b = found
@@ -186,6 +188,10 @@ def either(gen, p, c, yes, no, note=None):
         else:
             results.append(f(q))
     alive = [(q, r) for q, r in zip(arms, results) if r is not None]
+    if not alive:  # The facts exclude both, so no call gets here.
+        p.dead = True
+        p.guard(0)
+        return ZERO
     k = max(q.width(r) for q, r in alive)
     top = max(q.hi(r) for q, r in alive)
     low = min(q.lo(r) for q, r in alive)
@@ -1108,7 +1114,7 @@ def complete(gen, p, st):
     after = After(gen, p, st, symbols)
     rules = [i["rule"] for i in gen.spec["invariants"]]
     names = {u.table for u in unknown}
-    constraints, sums = [], []
+    constraints, sums, everywhere = [], [], []
     # A condition without the unknown determines nothing. It has to hold anyway, see kept.py.
     for rule in rules:
         if rule[0] == "sum":
@@ -1129,7 +1135,8 @@ def complete(gen, p, st):
                         if isinstance(k, list) and k[0] == "var":
                             env[k[1]] = x
                     if None in env:
-                        raise IRError(f"{line}: a rule relates the unknown value to every place")
+                        everywhere.append(u)
+                        continue
                     constraints += [equation(gen, p, after, c, env) for c in gen.conjuncts(rule[2]) if tables_of(c) & names]
         elif rule[0] == "grows" and not gen.first:
             (n1, o1), (d1, o2) = (after.expr(e) for e in rule[1:])
@@ -1149,9 +1156,10 @@ def complete(gen, p, st):
         for u in st.updates:
             if u.table != table or u.kind == "solve":
                 continue
-            amount = u.amount if u.cond is None else ite(u.cond, u.amount, ZERO)
+            only = lambda t: t if u.cond is None else ite(u.cond, t, ZERO)
+            amount = only(u.amount)
             if u.kind == "set":
-                amount = sub(amount, gen.current(p, st, table, u.keys))
+                amount = sub(amount, only(gen.current(p, st, table, u.keys)))
             for m, c in monomials(amount).items():
                 ms[m] = ms.get(m, 0)+(c if u.kind == "sub" else -c)
         ms = {m: c for m, c in ms.items() if c}
@@ -1159,6 +1167,18 @@ def complete(gen, p, st):
             changes[id(mine[0])] = ms       # the change of the unknown place
         else:
             constraints.append(([], None, ms))
+    # A rule about every place cannot be tested. If equations leave one value only, the proof has to show that it keeps the rule.
+    if everywhere:
+        fixed, found = set(), True
+        while found:
+            alone = lambda ms, n: all(x in fixed for x in symbols.values() if x is not n and any(contains(m, x) for m in ms))
+            found = {n for u in unknown if (n := symbols[id(u)]) not in fixed and (
+                alone(changes[id(u)], n) if id(u) in changes else any(
+                    ms and abs(ms.get(n, 0)) == 1 and not any(contains(m, n) for m in ms if m is not n) and alone(ms, n)
+                    for _, _, ms in constraints))}
+            fixed |= found
+        if any(symbols[id(u)] not in fixed for u in everywhere):
+            raise IRError(f"{line}: a rule relates the unknown value to every place")
     # A place that a sum decides still has to satisfy the other rules.
     known = {}
     for u in unknown:
