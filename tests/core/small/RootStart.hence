@@ -1,0 +1,18 @@
+// VERIFIED
+// The first deposit of a pool gives the root of the product as shares. Both amounts are positive, so there is a share.
+contract RootStart {
+  entity Provider(account: address) { shares: uint256 }
+  state ethers, tokens, supply: uint256
+  invariant sum(Provider.shares) = supply
+  invariant ethers <= 2^112 && tokens <= 2^112
+  invariant supply > 0 || ethers == 0 && tokens == 0
+  external start(a: UInt, b: UInt) {
+    require supply == 0 && a > 0 && b > 0
+    require a <= 2^112 && b <= 2^112
+    let shares = max ? { shares * shares <= a * b }
+    ethers += a
+    tokens += b
+    supply += shares
+    Provider(caller).shares += shares
+  }
+}

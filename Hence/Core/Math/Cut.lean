@@ -19,6 +19,9 @@ theorem Top.congr {P Q : Nat → Prop} {x : Nat} (h : Top P x) (e : ∀ z, P z �
 /-- Exit of every search from above. -/
 theorem Top.max {P : Nat → Prop} {x : Nat} (h : Top P x) (p : P x) : IsMax P x := ⟨p,h⟩
 
+/-- The number after an upper bound is no solution. -/
+theorem Top.next {P : Nat → Prop} {x : Nat} (h : Top P x) : ¬ P (x+1) := fun p => Nat.not_succ_le_self x (h _ p)
+
 /-- Two searches for the greatest solution of the same condition end at the same number. -/
 theorem Top.same {P : Nat → Prop} {x y : Nat} (h : Top P x) (k : Top P y) (p : P x) (q : P y) : x = y :=
   Nat.le_antisymm (k x p) (h y q)
