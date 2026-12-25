@@ -6,7 +6,7 @@ Specifications of common kinds of contracts. They were written on 24 December 20
 - `adapted/` has a copy of the four that the reader refused. Only two kinds of lines differ: those that it refused, and fields that got the type `uint256` because the build asked for a limit.
 - `second/` has eight more contracts, written when the engine already proved most of the first twelve. See [below](#second-set).
 - `third/` has eight contracts of kinds that need more of the language and of the prover. See [below](#third-set).
-- `forms/` has 64 small contracts, one for each way of writing shares, fees and rounding. See [below](#small-forms).
+- `forms/` has 65 small contracts, one for each way of writing shares, fees and rounding. See [below](#small-forms).
 - `causes/` has a contract of a few lines for each cause of a failure. Its first line says what it shows. `StockPlusOne` and `ShareLessFee` come from the [vault of the rehearsal round](../round/Cellar/Cellar.hence). When a cause is repaired, copy the file to `tests/core/small`.
 - `earlier/` has `NextD`, an example of alpha.3 in the present notation. It divides by a value of five words, and the compiler refuses it. Four others verify by now and are in `examples/`.
 
@@ -114,13 +114,13 @@ What the runs found:
 
 - **The last holder.** Who holds all `n` shares takes `n * a / n`, and the proof did not see that this is `a`. Six forms: AverageCost, ClaimAll, FeeBehind, FloorOut, PoolOut, RepayAll. Repaired (e1ac5f89c).
 - **A fee rounded up by a division in front of a share formula.** FeeFront. Repaired (1897201cc).
-- **A fee rounded up by `min ?` behind a share formula.** FeeOwner found no answer as first written. With one more condition at the start of the method, that the holder has these shares, it verifies on e74eb62a3. Forms without a bound for the shares still find no answer there. With `(x * rate + 9999) / 10000` instead it verifies without the condition.
+- **A fee rounded up by `min ?` behind a share formula.** FeeOwner found no answer as first written. With one more condition at the start of the method, that the holder has these shares, it verifies on e74eb62a3. FeeOwnerLate is the form as first written, and it verifies since 96351f74b. If nothing in the method bounds the amount, there is still no answer: `causes/FeeOnQuotient` has no holders at all. With `(x * rate + 9999) / 10000` instead it verifies without the condition as well.
 - **There and back.** `x` into shares and back at the same price is no more than `x`. RoundTrip, and `causes/ThereAndBack` in seven lines. Repaired (40fa7b9ca).
 - **A choice inside of `max ?`,** as in the first deposit of a vault. It turned up when the forms were written once more with unknowns. `causes/ChoiceInUnknown` shows it. Repaired (0634f6936). With a fee taken before the choice it stays open, see `causes/FeeThenChoice`. There `invariant supply == 0 || assets > 0` helps, or an `if` statement around the unknown.
 - **A least number of a field, and then a payment that depends on whether the field is zero,** as in an auction with a least step that pays the last bidder back. BidSteps, and `causes/LeastBid`. Repaired (8a1528e30).
 - **Claims about several accounts, one of them stored in a field.** `hence build` verified TransferFee and LiquidationReward, but `hence prove` gave no answer for the same rules. Repaired (98e493a22).
 
-63 of the 64 forms here verify. **ExactOut is wrong on purpose:** after a gain the last shares can go for a part of the assets. The build refuses it and shows such a call. So its entry in `results.json` is `open`, and that has to stay. ExactOutRight has the condition that is missing.
+64 of the 65 forms here verify. **ExactOut is wrong on purpose:** after a gain the last shares can go for a part of the assets. The build refuses it and shows such a call. So its entry in `results.json` is `open`, and that has to stay. ExactOutRight has the condition that is missing.
 
 Six sources differ from the first draft. FeeOwner has the condition named above. ExactOut and ExactOutRight got the method `gain`: without it assets and shares were always equal, so no sequence of calls could reach the state that the build shows. In Classes nobody could get junior shares, so `leaveJunior` could never succeed, and a method was added after the first run. TransferFee and LiquidationReward had a record as a field, as in `state treasury: Holder`, and `treasury.shares += fee` is refused with "only state can be assigned". They store the address now and write `Holder(treasury).shares += fee`. The first run came after that.
 

@@ -1,0 +1,27 @@
+// A fee on what comes out goes to the owner, rounded up. Everything is paid from one balance.
+contract FeeOwnerLate {
+  const BPS = 10000
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply, fees, balance: uint256
+  invariant sum(Holder.shares) = supply
+  invariant balance == assets + fees
+  invariant supply > 0 || assets == 0
+  external seed(amount: UInt) {
+    require supply == 0 && amount > 0
+    assets += amount
+    balance += amount
+    supply += amount
+    Holder(caller).shares += amount
+  }
+  external leave(shares: UInt) {
+    require shares > 0
+    let gross = max ? { gross * supply <= shares * assets }
+    let fee = min ? { fee * BPS >= gross * 50 }
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets -= gross
+    fees += fee
+    balance -= gross - fee
+    return gross - fee
+  }
+}
