@@ -3,7 +3,8 @@
     python3 -B scripts/test_core_callees.py [--jobs N]
 
 Builds families of contracts with scripts/core.py. Every control changes one thing about a callee and has
-to be rejected for the stated reason. The engine has to be compiled before.
+to be rejected for the stated reason and at the stated place, which is a method, a contract or a part of the text. The engine
+has to be compiled before.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -83,29 +84,31 @@ def main():
             return SOURCES[name], package
 
         controls = [
-            ("the feed may have the price zero", "BoundShop", "condition",
+            ("the feed may have the price zero", "BoundShop", "condition", "buy(uint256)",
              lambda: [altered("PriceFeed", "zero", "  invariant current > 0\n", "")]),
-            ("the feed has only a weaker invariant", "BoundShop", "condition",
+            ("the feed has only a weaker invariant", "BoundShop", "condition", "buy(uint256)",
              lambda: [altered("PriceFeed", "weak", "invariant current > 0", "invariant current >= 0")]),
-            ("the rates have no limit", "Desk", "condition",
+            ("the rates have no limit", "Desk", "condition", "pledge(address,uint256)",
              lambda: [altered("Rates", "free", "invariant each c: Coin, c.rate <= par", "invariant each c: Coin, c.rate <= 2 * par")]),
-            ("the worth is rounded up", "Desk", "condition",
+            ("the worth is rounded up", "Desk", "condition", "pledge(address,uint256)",
              lambda: [altered("Rates", "up", "return amount * Coin(token).rate / par", "return 1 + amount * Coin(token).rate / par")]),
-            ("the feed lacks the method", "BoundShop", "callee",
+            ("the feed lacks the method", "BoundShop", "callee", "PriceFeed has the method price(), which BoundShop calls",
              lambda: [altered("PriceFeed", "renamed", "view price = current", "view cost = current")]),
-            ("the feed has another name", "BoundShop", "callee",
+            ("the feed has another name", "BoundShop", "callee", "BoundShop relies on PriceFeed",
              lambda: [altered("PriceFeed", "stranger", "contract PriceFeed", "contract Stranger")]),
-            ("the callee is missing", "BoundShop", "callee", lambda: []),
-            ("the callee of the callee is missing", "RelayShop", "callee", lambda: [pair("Relay")]),
-            ("the callee is given twice", "BoundShop", "callee", lambda: [pair("PriceFeed")] * 2),
-            ("the package belongs to another source", "BoundShop", "callee", lambda: [(SOURCES["PriceFeed"], tmp / "Rates")]),
-            ("the callee has other bytes", "BoundShop", "callee", lambda: [changed_bytes("PriceFeed")]),
+            ("the callee is missing", "BoundShop", "callee", "BoundShop relies on PriceFeed", lambda: []),
+            ("the callee of the callee is missing", "RelayShop", "callee", "Relay relies on PriceFeed", lambda: [pair("Relay")]),
+            ("the callee is given twice", "BoundShop", "callee", "two packages are named PriceFeed", lambda: [pair("PriceFeed")] * 2),
+            ("the package belongs to another source", "BoundShop", "callee", "the package was built from a different source", lambda: [(SOURCES["PriceFeed"], tmp / "Rates")]),
+            ("the callee has other bytes", "BoundShop", "callee", "PriceFeed", lambda: [changed_bytes("PriceFeed")]),
         ]
 
         def control(row):
-            what, name, reason, callees = row
+            what, name, reason, where, callees = row
             report = run("verify", *pair(name), callees(), "--first")
             assert report["status"] == "rejected" and report["reason"] == reason, f"{what}: expected {reason}, got {report}"
+            places = [str(x.get(k)) for x in report["open"] for k in ("contract", "method", "goal")]
+            assert any(where in x for x in places), f"{what}: expected it in {where}, got {report['open']}"
             print(f"{what}: {reason}, {report['open'][0]['goal'][:90]!r}", flush=True)
         list(pool.map(control, controls))
 
