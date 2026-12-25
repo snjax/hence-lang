@@ -132,7 +132,7 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
         elif message["data"].startswith("hence-carried "):
             carried, trust = True, json.loads(message["data"].removeprefix("hence-carried "))
         elif message["severity"] == "error":
-            failures.append(message["data"])
+            failures.append(core.plain(message["data"]))
     open_ = any(r["status"] != "proved" for r in reports)
     if package is not None and found:
         rejected = core.opened(found, hints, part.source)

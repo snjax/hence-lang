@@ -82,6 +82,34 @@ class Command(unittest.TestCase):
         core.timeless([row], spec, None)
         self.assertNotIn("hint", row)
 
+    def test_the_advice_of_lean(self):
+        """Lean names options for authors of Lean files. Hence has none of them, so no refusal may pass them on."""
+        note = "\n\nHint: Additional diagnostic information may be available using the `set_option diagnostics true` command."
+        steps = ("(deterministic) timeout at `isDefEq`, maximum number of heartbeats (1000000) has been reached"
+                 "\n\nNote: Use `set_option maxHeartbeats <num>` to set the limit." + note)
+        deep = "maximum recursion depth has been reached\nuse `set_option maxRecDepth <num>` to increase limit\nuse `set_option diagnostics true` to get diagnostic information"
+        budget = "the search ran out of its budget"
+        for text, said in ((f"{budget}: {steps}", budget), (f"{budget}: {deep}", f"{budget}: too deep terms"), (f"x < 5\n⊢ y = 1", "y = 1"),
+                           (steps.replace(" at `isDefEq`", ""), "too many steps")):
+            self.assertEqual(core.split(text)["goal"], said)
+
+    def test_a_long_text(self):
+        """A refusal names the length of a text, if it can be the reason."""
+        source = self.folder / "Memo.hence"
+        source.write_text("contract Memo {\n  state last: address\n  external put(text: String[500]) { last = caller }\n"
+                          "  external short(text: String[40]) { last = caller }\n}\n")
+        spec = json.loads(core.specification(source))
+        for method, reason, named in (("put(string)", "condition", True), ("put(string)", "gas", False), ("short(string)", "condition", False)):
+            row = dict(method=method, reason=reason, goal="False")
+            core.wordy([row], spec)
+            self.assertEqual("The longest text of this method has 500 bytes, and that can be the reason" in row.get("hint", ""), named, (method, reason))
+        row = dict(method="put(string)", reason="condition", goal="the search ran out of its budget")
+        core.wordy([row], spec)
+        self.assertIn("has 500 bytes, and that is likely the reason", row["hint"])
+        source.write_text("contract Memo {\n  state note: String[993]\n  external put(text: String[993]) { note = text }\n}\n")
+        text = self.hence("build", "Memo.hence", "out/Memo", code=3)
+        self.assertIn("note holds texts of up to 993 bytes, and a text in the storage can have at most 992\n", text)
+
     def test_a_constructor_that_searches(self):
         """The engine would follow the loop without an end, so the compiler refuses it and says what to do instead."""
         lines = ["contract Root {", "  state root: UInt", "  invariant root <= 2^64", "  constructor(a: UInt) {", "    require a <= 2^100",

@@ -6,6 +6,7 @@ rewrites a specification before the lowering starts: a table of strings turns
 into fields of one record, a variable into several, and an equation of strings
 into one for each word. Only arguments and results of methods keep their type.
 """
+from . import layout
 from .ir import IRError
 
 
@@ -69,6 +70,9 @@ def rewrite(spec):
         for s, where, slots in elsewhere(m["body"], spec):
             if any(is_text(x["type"]) for x in slots):
                 raise IRError(f"line {s['line']}: strings in {where} are not supported")
+    for name, value in tables.items():
+        if is_text(value) and 1+size(value) > layout.WINDOW:
+            raise IRError(f"{name} holds texts of up to {value[1]} bytes, and a text in the storage can have at most {32*(layout.WINDOW-1)}")
     if not any(map(is_text, tables.values())) and not any(
             is_text(s["type"]) for m in methods for s in [*m["inputs"], *m["outputs"]]):
         return spec

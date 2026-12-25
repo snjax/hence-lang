@@ -681,7 +681,7 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
         elif data.startswith("hence-report ") and message["severity"] == "information":
             report = json.loads(data.removeprefix("hence-report "))
         elif message["severity"] == "error":
-            failures.append(data)
+            failures.append(plain(data))
     if short:
         # Lean writes each row to the progress as well. It says them itself only at the end.
         found = found or [json.loads(x.removeprefix("hence-open ")) for x in done.splitlines() if x.startswith("hence-open ") and x.endswith("}")]
@@ -910,6 +910,18 @@ def timeless(rows, spec, clock):
                                      "With --clock 64 the certificate assumes block times below 2^64 seconds. The proof is often much shorter then"])
 
 
+def wordy(rows, spec):
+    """Adds a hint to an open condition of a method with a long text among its arguments or results. Each 32 bytes are one more
+    unknown for the proof."""
+    most = {m["signature"]: max([s["type"][1] for s in [*m["inputs"], *m["outputs"]] if isinstance(s["type"], list) and s["type"][0] == "text"], default=0)
+            for m in spec["methods"]}
+    for row in rows:
+        if row["reason"] == "condition" and (n := most.get(row["method"], 0)) > 128 and not row.get("contract"):
+            likely = "is likely" if "ran out of its budget" in row["goal"] else "can be"
+            row["hint"] = "\n".join([*filter(None, [row.get("hint")]), f"The longest text of this method has {n} bytes, and that {likely} the reason: every 32 bytes make the proof longer",
+                                     "A lower limit in its type helps, for example String[128]"])
+
+
 def unproved(rows):
     """Adds a hint where the proof is at fault and not the code: a searched number for which it is missing, and a proof that the kernel does not check."""
     for row in rows:
@@ -935,8 +947,19 @@ def later(rows):
                                f"that block times never decrease. If the field cannot be later, say so in the method, as in `require {test}`")
 
 
+def plain(text):
+    """A message of Lean without its advice for authors of Lean files. The options that it names do not exist in Hence."""
+    text = re.sub(r"\(deterministic\) timeout(?: at `[^`]*`)?, maximum number of heartbeats \(\d+\) has been reached", "too many steps", text)
+    text = re.sub(r"maximum recursion depth has been reached", "too deep terms", text)
+    text = re.sub(r"\s*(?:Note: Use `set_option \S+ <num>` to set the limit\."
+                  r"|Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command\."
+                  r"|use `set_option maxRecDepth <num>` to increase limit|use `set_option diagnostics true` to get diagnostic information)", "", text)
+    return text.replace("the search ran out of its budget: too many steps", "the search ran out of its budget")
+
+
 def split(text):
     """Separates the open goal from the facts in front of it."""
+    text = plain(text)
     head, mark, goal = text.partition("\n⊢ ")
     if not mark:
         return dict(goal=text.strip(), assumptions=[])
@@ -1387,6 +1410,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
                 row |= {"line": line} | ({"file": file} if file else {})
         unlimited(exc.open, program.notes, clock)
         timeless(exc.open, spec, clock)
+        wordy(exc.open, spec)
         unproved(exc.open)
         later(exc.open)
         placed(exc.open, version["files"], "hint")
