@@ -562,6 +562,9 @@
   "7 proved",
   "8 refuted"
  ],
+ "tests/core/small/DebtValue.hence": [
+  "5 proved"
+ ],
  "tests/core/small/Desk.hence": [
   "14 proved",
   "0 proved"

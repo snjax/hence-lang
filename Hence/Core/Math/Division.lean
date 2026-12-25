@@ -151,6 +151,9 @@ theorem estimate_total (h : Inv a b q r) : (q+e)*b ≤ a := by
   unfold Inv at h
   rw [Nat.add_mul]; omega
 
+theorem estimate_share (some : 0 < b) (h : Inv a b q r) : q+e ≤ a/b :=
+  (Nat.le_div_iff_mul_le some).mpr (estimate_total L more he h)
+
 include high in
 theorem round_words (h : Inv a b q r) (hr : r' = r-e*b) (hq : q' = q+e) : Inv a b q' r' ∧ left b r' < left b r := by
   have := L.two
