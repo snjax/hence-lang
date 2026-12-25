@@ -294,6 +294,7 @@ def statement(routine, b, branch, terms, params, kept, found):
     """
     # The JUMPI finds its target and the condition on top.
     stack = [None, None, *routine.layouts["end", branch]]
+    inside = {i.out for x in routine.g.shared()[b][1] for i in routine.g.blocks[x].insts}
 
     def place(x, depth=0):
         if isinstance(x, int):
@@ -306,8 +307,9 @@ def statement(routine, b, branch, terms, params, kept, found):
         if kind and kind[0] in ("arg", "callvalue", "caller", "self", "timestamp"):
             return list(kind)
         i = terms.defs.get(x)
-        if i and i.op == "load" and isinstance(i.args[0], int) and not i.attrs["transient"]:
-            # Each arm may load the word under a name of its own. Arms that store something do not go on as one.
+        if i and i.op == "load" and isinstance(i.args[0], int) and not i.attrs["transient"] and x in inside:
+            # Each arm may load the word under a name of its own. Arms that store something do not go on as one. A load
+            # before the branch does not count: an `if` can have changed the word between the two.
             return ["split", ["store", i.args[0]]]
         if kind or i is None or x in terms.free or depth > 12 or i.op not in {*KNOWN, "sub"}:
             raise Lost(x)

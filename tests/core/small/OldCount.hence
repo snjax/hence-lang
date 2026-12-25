@@ -1,0 +1,24 @@
+// VERIFIED
+// `last` is read, then an `if` changes it, and a later choice depends on the old value. Behind the choice stand enough
+// checks that its two ways go on as one. What the proof knows there has to speak about the old value, not about the
+// word that the storage holds when the ways part.
+contract OldCount {
+  error Taken(uint256)
+  error Closed(uint256)
+  error Odd(uint256)
+  error Late(uint256)
+  state last, booked: uint256
+
+  external book(n: UInt, m: UInt): UInt {
+    require n <= 2^100 && m <= 2^100
+    let before = last
+    if n > 7 { last = n }
+    let units = if before > 5 then n / 3 else m * 2
+    require units != 11 else Taken(units)
+    require m != 13 else Closed(m)
+    require units != 14 else Odd(units)
+    require n != 15 else Late(n)
+    booked = units
+    return units
+  }
+}
