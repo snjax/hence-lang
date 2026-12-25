@@ -634,27 +634,27 @@
  ],
  "tests/core/small/NamedLess.hence": [
   "6 proved",
-  "9 refuted unchecked",
+  "9 proved",
   "10 proved",
   "11 refuted unchecked"
  ],
  "tests/core/small/NamedMove.hence": [
   "7 proved",
-  "8 refuted unchecked",
+  "8 proved",
   "9 proved"
  ],
  "tests/core/small/NamedNew.hence": [
   "6 proved",
-  "8 refuted unchecked",
+  "8 proved",
   "9 proved"
  ],
  "tests/core/small/NamedSame.hence": [
   "7 proved",
-  "8 refuted unchecked"
+  "8 refuted"
  ],
  "tests/core/small/NamedTwo.hence": [
   "7 proved",
-  "8 refuted unchecked",
+  "8 proved",
   "9 proved"
  ],
  "tests/core/small/NestedOffer.hence": [

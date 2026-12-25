@@ -106,8 +106,12 @@ private def join (g : MVarId) (h : FVarId) : MetaM MVarId := g.withContext do
   let field := fun (e : Expr) => e.getAppFn.isFVar
   let out := if field a then a else b
   let hyps := (← getLCtx).foldl (init := #[]) fun hs d => if d.isImplementationDetail then hs else hs.push d.fvarId
-  let (_,_,g) ← g.generalizeHyp #[{expr := out, xName? := some `key}] hyps
-  merge g
+  -- The equation stays as a fact: what is learned later can name the replaced field again.
+  let (moved,new,g) ← g.generalizeHyp #[{expr := out, xName? := some `key, hName? := some `same}] hyps
+  let .fvar h := moved.get h | throwError "join"
+  let some key := new[0]? | throwError "join"
+  let symm := (← g.withContext do h.getType >>= instantiateMVars).eq?.any (·.2.2 == .fvar key)
+  merge (← substCore g h (symm := symm) (clearH := true)).2
 
 /-- A list that is written out, after joining the parts it was made of. -/
 private partial def listOf (e : Expr) : MetaM (List Expr) := do
@@ -385,7 +389,7 @@ private def facts? (g : MVarId) : MetaM (Option (Array Expr)) := g.withContext d
   let mut hyps := #[]
   if (← getLCtx).any (·.userName == `lost) then return none
   for d in ← getLCtx do
-    if d.userName.eraseMacroScopes == `h && !d.isImplementationDetail then
+    if [`h,`same].contains d.userName.eraseMacroScopes && !d.isImplementationDetail then
       for h in ← Tactic.Refute.conjuncts (← instantiateMVars d.type) do
         try discard <| (Tactic.Refute.prop h [] 60).run {} catch _ => return none
         hyps := hyps.push h
