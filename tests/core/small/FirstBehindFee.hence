@@ -1,0 +1,14 @@
+// VERIFIED
+// One arm tests the assets for zero, the other one divides by one. Both go on as one path, which has to know the test:
+// otherwise the refusal showed numbers for a call that reverts.
+contract FirstBehindFee {
+  state assets, supply, fees: uint256
+  external join(amount: UInt) {
+    let net = amount - amount * 25 / 10000
+    fees += amount - net
+    let minted = max ? { if supply == 0 then minted <= net else minted * assets <= net * supply }
+    assets += net
+    supply += minted
+    return minted
+  }
+}
