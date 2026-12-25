@@ -190,6 +190,7 @@ private def scan (line : Nat) (word : List Char) (mode : Mode) :
       if c == '\n' then scan (line+1) [] .code cs out
       else if c.isWhitespace then scan line [] .code cs out
       else if c == '"' then scan line [] .string cs out
+      else if c.toNat == 0xfeff then throw s!"line {line}: the file begins with a byte order mark. Save it as UTF-8 without one"
       else if c == '/' && cs.head? == some '/' then scan line [] .comment cs out
       else
         let two := c :: cs.head?.toList

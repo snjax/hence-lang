@@ -43,6 +43,9 @@ PROTOCOLS = [
     ({"M.hence": 'import "A.hence"\nimport "B.hence"\ncontract M { }', "A.hence": "contract X { }", "B.hence": "contract X { }"},
      "no  B.hence: line 1: contract X is declared twice"),
     ({"M.hence": 'contract M { }\nimport "A.hence"', "A.hence": "contract A { }"}, "no  M.hence: line 2: imports come first"),
+    ({"M.hence": "\ufeffcontract M { }"}, "no  M.hence: line 1: the file begins with a byte order mark. Save it as UTF-8 without one"),
+    ({"M.hence": 'import "A.hence"\ncontract M { }', "A.hence": "\ufeff// first\ncontract A { }"},
+     "no  A.hence: line 1: the file begins with a byte order mark. Save it as UTF-8 without one"),
     # Every property stands in a file of its own, and this command is not the one for it.
     ({"M.hence": 'import "A.hence"\n\nproperty P of A { x <= 5 }', "A.hence": "contract A { state x: UInt }"},
      "no  M.hence: line 3: a property needs a file of its own that imports A. "
