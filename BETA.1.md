@@ -229,8 +229,8 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | Four more: two of four on the first run, all four after repairs | The same page | 88ba5a00 and 5e17d070 |
 | The third set: two of eight on the first run, six after repairs | The [third set](tests/core/unseen/README.md#third-set) on the same page | af5b0583 and adf62cac |
 | All 32 unseen contracts again, each with its recorded result | `untrusted/core_unseen.py`, 57 sources: these contracts, four with a few other lines, and small ones for the causes of the failures | e6b08aa1d |
-| Rules of the examples, tried as properties: 487 in 453 sources, none worse than recorded | `tests/core/spec/test_claims.py` | e6b08aa1d |
-| Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice` in four parts in the clean container, 42 of 42 checks, packages 661d62ce67bda7c8 | e6b08aa1d |
+| Rules of the examples, tried as properties: 631 in 541 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 3a1acdc49 |
+| Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice` in four parts in the clean container, 42 of 42 checks, packages afa595464305b804 | 3a1acdc49 |
 | Faulty variants of the Uniswap market, 177, and of its factory, 42, all rejected | `untrusted/core_suite.py --milestone uniswap-v1` in six parts, 221 of 221 checks, packages a2bca48dacd6fc45 | 3a1acdc49 |
 | 3pool as a whole: 37 methods, 943 paths, 226 of 226 checks with 224 rejected variants. The complete proof took 35 minutes, 12 paths at a time | `untrusted/core_suite.py --milestone three-pool` in eight parts, packages 1acdb8836b6099f0 | e6b08aa1d |
 | Exchange without `certified`, and also with `bool?` for tokens that return nothing | `scripts/core.py build` on two changed copies of the source, one line and four lines. Their faulty variants were not run | 115e90086 |
@@ -241,4 +241,4 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | Eleven such branches, and ten with two roots, refused after 8 and 18 s | `scripts/core.py build` | 3a1acdc49 |
 | The second trial, failed: 17 and 20 histories with 420 calls. Both builds refused, after 350 s with the compilation of the engine and after 4,402 s | `untrusted/core_round.py run` on the unchanged submission 0b8eecd78b672447, with the archive 0726079f74010cdf | e6b08aa1d |
 | The trial pair: 23 and 22 histories with 440 calls, three refused deployments | `untrusted/core_round.py run` on the unchanged submission ed6bb19f1736cf84, with the archive 652f4f847f8f4978. First run, with the market refused: 5276be175 | 115e90086 |
-| Gas of all five contracts | `untrusted/beta_ci.py core-gas` in the clean container, with the packages of `uniswap-v1` (65adfb0a1b0c90be) and `three-pool` of the same commit | e6b08aa1d |
+| Gas of all five contracts | `untrusted/beta_ci.py core-gas` in the clean container, with the packages of `uniswap-v1` above and of `three-pool` (b9970767c84cd024). All 877 values are as on e6b08aa1d | 3a1acdc49 |
