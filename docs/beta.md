@@ -16,7 +16,7 @@ These contracts verify, and every faulty variant of them was rejected, at least 
 
 The engine and the compiler of this release are those of commit `533e1899a`. Its runs have not ended, so the results and numbers on this page are from the candidate before it, `108c356be`. Only the first runs further down are older. The [release notes](../BETA.1.md#where-the-numbers-come-from) list all runs.
 
-**3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** Its theorem holds only if all three coins were created with the package of our [Token](../examples/fixed/Token.hence) and the LP token with that of [CurveLP](../examples/core/CurveLP.hence). It says nothing about a pool that holds the real coins. The proof has 943 paths and took 46 minutes on a machine with 32 threads.
+**3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** Its theorem holds only if all three coins were created with the package of our [Token](../examples/fixed/Token.hence) and the LP token with that of [CurveLP](../examples/core/CurveLP.hence). It says nothing about a pool that holds the real coins. The proof has 943 paths and took 61 minutes on a server with 32 threads that other tests used too. For the candidate before this release it took 46 minutes.
 
 ## How general the engine is
 
