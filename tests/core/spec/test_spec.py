@@ -144,6 +144,9 @@ REJECTED = [
         ("external f() { best.z = 1 }", "only state can be assigned"), ("external f() = best.z", "unknown field z"), ("external f() { m.x = 1 }", "only state can be assigned")]),
     *((RECORDS + law, "a rule about two records cannot be written yet. A field between them can help") for law in
       ["each u: U, v: U, u.x <= v.x", "each u: U, each v: U, u.x <= v.x", "each u: U, p: P, u.x <= p.n"]),
+    ("state x: UInt external f(n: UInt) { x = max(x, n) }", "there is no function max. Write if a > b then a else b"),
+    ("external f(n: UInt) = 1 + min(n, 5)", "there is no function min. Write if a < b then a else b"),
+    ("external f() = address(0)", "0x with 40 hexadecimal digits is an address, self is this contract and zero the empty address"),
     ("state x: UInt external f() { receive 1 of x }", "expected an endpoint"),
     ("state x: UInt external f() { pay 1 }", "expected of"),
     ("abi { view n }", "unknown name n"),

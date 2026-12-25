@@ -319,6 +319,15 @@ def Globals.held (g : Globals) (sc : Scope) : Term → Option String
   | .at t _ => g.held sc t
   | _ => none
 
+/-- Nothing in the file has the name `f`. -/
+def unknown (f : String) : String :=
+  if f == "sum" then Surface.oneSum
+  else if ["hash","keccak256","keccak","sha256","sha3"].contains f then s!"unknown function {f}, the language has no hash function yet"
+  else if f == "max" then "there is no function max. Write if a > b then a else b"
+  else if f == "min" then "there is no function min. Write if a < b then a else b"
+  else if f == "address" then "address(…) has no meaning. 0x with 40 hexadecimal digits is an address, self is this contract and zero the empty address"
+  else s!"unknown function or transition {f}, a transition is declared before it is used"
+
 mutual
 def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
   | 0, _ => throw "expression is nested too deeply"
@@ -365,9 +374,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
         let vs ← g.given f ps (← args.mapM (g.term sc n))
         return ← g.term {names := (ps.map (·.name)).zip vs, depth := sc.depth} n body
       if (g.curves.lookup f).isSome then throw s!"compare {f}(…) with a number"
-      let some type := g.types.lookup f |
-        throw (if f == "sum" then Surface.oneSum else if ["hash","keccak256","keccak","sha256","sha3"].contains f then s!"unknown function {f}, the language has no hash function yet"
-          else s!"unknown function or transition {f}, a transition is declared before it is used")
+      let some type := g.types.lookup f | throw (unknown f)
       let [a] := args | throw s!"{f} takes one argument"
       let v ← g.term sc n a
       unless g.root v.kind == type.key.kind do throw s!"wrong argument to {f}"
