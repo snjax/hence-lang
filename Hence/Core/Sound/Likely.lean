@@ -1,4 +1,4 @@
-import Hence.Core.Sound.Spares
+import Hence.Core.Sound.Deeds
 import Hence.Core.Sound.History
 
 /-! The guarantee for a random hash.
