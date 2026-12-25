@@ -1,3 +1,4 @@
+// VERIFIED
 // Two parts of a fee, each paid only if it is not zero, also where supply has its largest value.
 interface ERC20 {
   transfer(to: address, amount: UInt): bool

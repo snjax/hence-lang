@@ -1,3 +1,4 @@
+// VERIFIED
 // A chain of fees, each with a floor and a cap. Bounds taken anew for each cap would cost twice as much at every step.
 contract FeeChain {
   external view of(a: UInt) {
