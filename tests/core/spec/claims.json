@@ -1291,6 +1291,9 @@
   "8 refuted",
   "9 open"
  ],
+ "tests/core/small/WideDivisorField.hence": [
+  "7 proved"
+ ],
  "tests/core/small/WideDivisorSum.hence": [
   "6 proved"
  ],

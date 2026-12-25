@@ -109,8 +109,8 @@ private def number (xs : Array Expr) : Expr :=
 
 /-- States `goal` for new variables in place of the terms `opaque_`, in a context of its own. It has the definitions
 behind the goal, the facts about the same variables, and `more`. With `wide` a fact counts also if only one of its
-variables is among them, such as the one that says of which number two words are the parts. The proof of `goal` is the
-second result. -/
+variables is among them, such as the one that says of which number two words are the parts, and so do the facts about the
+fields that these words were read from. The proof of `goal` is the second result. -/
 private def focus (hyps : Array (Expr × Expr)) (opaque_ : Array Expr) (more : Array (Expr × Expr)) (goal : Expr)
     (wide := false) : MetaM (MVarId × Expr) := do
   let names := opaque_.zipIdx.map fun (e,i) => (if e.isFVar then `n else `w).appendIndexAfter i
@@ -162,6 +162,16 @@ private def focus (hyps : Array (Expr × Expr)) (opaque_ : Array Expr) (more : A
           used := ds.fold (·.insert ·) (used.insert i)
           seen := vs.fold (·.insert ·) seen
     for (i,v) in sizes do if seen.contains v then used := used.insert i
+    -- What is known about a field alone, such as the bound of an invariant, counts if a word was read from this field.
+    if wide then
+      let fields (p : Expr) : MetaM (List Expr) := (pieces p {}).toList.filterM fun e => do
+        if e.isApp && e.getAppFn.isFVar then return (← inferType e).isConstOf ``Nat else return false
+      let mut read : ExprSet := {}
+      for i in used.toArray do for e in ← fields all[i]!.1 do read := read.insert e
+      for i in facts do
+        unless used.contains i do
+          let own ← fields all[i]!.1
+          if !own.isEmpty && own.all read.contains && !(← (collectFVars {} all[i]!.1).fvarIds.anyM nat) then used := used.insert i
     let chosen := all.zipIdx.filterMap fun (h,i) => if used.contains i then some h else none
     withLocalDeclsDND (chosen.map fun (p,_) => (`h,p)) fun hs => do
       let mut vars := collectFVars {} goal
