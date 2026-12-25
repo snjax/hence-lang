@@ -59,6 +59,8 @@ code,pre,.kicker,.tag {font-family:var(--mono)}
 .primary {background:white;color:#152cb3;border-radius:6px;padding:13px 20px}
 .sheet .primary:hover {background:#a1ffed;color:#101b36}
 .actions span {font:21px/1 system-ui}
+.home .hero .beta {font-size:15px;line-height:1.5;margin-top:20px}
+.beta a {text-decoration:underline;text-underline-offset:3px}
 .kicker {font:14px/1.4 var(--mono);color:var(--blue)}
 .kicker a:hover,.more:hover,.proof a:hover,.studies a:hover,.sample a:hover {text-decoration:underline;text-underline-offset:4px}
 .home h2 {font-size:clamp(32px,3.4vw,48px);letter-spacing:-.048em;margin:8px 0 11px}
