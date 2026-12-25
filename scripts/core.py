@@ -779,6 +779,16 @@ def unlimited(rows, notes, clock):
                                      *["With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them"] * ("timestamp" in row["goal"] and not clock)])
 
 
+def timeless(rows, spec, clock):
+    """Adds a hint to a search that ran out of its budget in a method that computes with the block time. Nothing limits a time, so
+    products with it may need more than one word, and then the search has far more to do."""
+    late = {m["signature"] for m in spec["methods"] if '["ctx", "time"]' in json.dumps(m["body"])}
+    for row in rows:
+        if row["method"] in late and "ran out of its budget" in row["goal"] and not clock and not row.get("contract"):
+            row["hint"] = "\n".join([*filter(None, [row.get("hint")]), "This method computes with the time of the block, which nothing limits here",
+                                     "With --clock 64 the certificate assumes block times below 2^64 seconds. The proof is often much shorter then"])
+
+
 def later(rows):
     """Adds a hint to an example that starts with a stored time after the block, in a field that the call sets to `now`."""
     for row in rows:
@@ -1205,6 +1215,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
             if line and row["method"] == "constructor" and not row.get("line") and not row.get("contract"):
                 row |= {"line": line} | ({"file": file} if file else {})
         unlimited(exc.open, program.notes, clock)
+        timeless(exc.open, spec, clock)
         later(exc.open)
         placed(exc.open, version["files"], "hint")
         raise

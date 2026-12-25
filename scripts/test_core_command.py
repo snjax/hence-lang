@@ -66,6 +66,20 @@ class Command(unittest.TestCase):
         self.assertIn("    With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them\n", text)
         self.hence("build", "Clock.hence", "out/Clock", "--clock", "64")
 
+    def test_a_budget_used_up_by_the_time(self):
+        """A search without an end names the option that limits the time, but only for a method that uses the time."""
+        source = self.folder / "Grow.hence"
+        source.write_text("contract Grow {\n  state index, since: uint256\n  external grow() { index = index * (now - since) }\n"
+                          "  external reset() { index = 1 }\n}\n")
+        spec = json.loads(core.specification(source))
+        for method, clock, named in (("grow()", None, True), ("grow()", 64, False), ("reset()", None, False)):
+            row = dict(method=method, reason="condition", goal="the search ran out of its budget: (deterministic) timeout")
+            core.timeless([row], spec, clock)
+            self.assertEqual("With --clock 64" in row.get("hint", ""), named, (method, clock))
+        row = dict(method="grow()", reason="condition", goal="index * timestamp < 5")
+        core.timeless([row], spec, None)
+        self.assertNotIn("hint", row)
+
     def test_a_constructor_that_searches(self):
         """The engine would follow the loop without an end, so the compiler refuses it and says what to do instead."""
         lines = ["contract Root {", "  state root: UInt", "  invariant root <= 2^64", "  constructor(a: UInt) {", "    require a <= 2^100",
