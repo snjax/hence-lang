@@ -183,7 +183,8 @@ SUITES = {
         (*PY, "scripts/core_prices.py"),
         (*PY, "scripts/test_core_upgrade.py"),
     ],
-    "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed")],
+    # The test of the installed archive needs only some of its files, so all of them are compared first.
+    "archive": [("npm", "run", "bundle"), (*PY, "untrusted/test_archive.py"), ("npm", "test", "--", "--packed")],
     # Two projects as an independent author would send them, with the installed archive and with a wrong expected result.
     "round": [ANVIL, (*PY, "untrusted/core_round.py", "rehearse")],
 }
