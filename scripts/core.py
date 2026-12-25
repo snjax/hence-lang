@@ -149,8 +149,9 @@ def hindered(said):
     except OSError:
         free = None
     more = [f"There are {free} MB free on the disk with {ROOT}, and the engine needs {NEEDS} MB"] if free is not None and free < NEEDS // 4 else []
-    if not os.access(ROOT, os.W_OK):
-        more.append(f"The folder {ROOT} cannot be written")
+    closed = next((x for x in (ROOT, ROOT / ".lake", ROOT / ".lake/build") if x.exists() and not os.access(x, os.W_OK)), None)
+    if closed:
+        more.append(f"The folder {closed} cannot be written")
     return "".join(f"\n{x}" for x in [*(errors[:12] or lines[-12:]), *more, *([core_solvers.anew()] if core_solvers.anew() and not more else [])])
 
 
@@ -297,7 +298,7 @@ def specification(path, *options):
     line = re.search(r"\bline (\d+): ", message)
     if not line:
         # Every refusal names a line. Anything else is a broken installation or a missing file.
-        raise RuntimeError(f"scripts/core_spec.lean failed: {message or out.strip() or f'exit code {code}'}")
+        raise RuntimeError("\n".join([f"scripts/core_spec.lean failed: {message or out.strip() or f'exit code {code}'}", *filter(None, [core_solvers.anew()])]))
     raise Rejected("source", message, line=int(line[1]))
 
 

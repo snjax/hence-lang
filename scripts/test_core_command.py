@@ -403,6 +403,17 @@ contract Main extends Base {
                 self.assertIn(reason, self.hence(*args, code=code))
         self.assertFalse((self.folder / "out").exists())
 
+    def test_an_engine_that_cannot_be_compiled(self):
+        """The message has the errors, which Lake prints long before its last lines, and what stands in their way."""
+        said = "\n".join(["ok"] * 200 + ["error: permission denied (error code: 13)"] + [f"- Module{n}" for n in range(300)] + ["error: build failed"])
+        root = self.folder / "engine"
+        (root / ".lake").mkdir(parents=True, mode=0o500)
+        with patch.object(core, "ROOT", root), patch.object(core.shutil, "disk_usage", return_value=shutil._ntuple_diskusage(10**9, 10**9, 5 * 2**20)):
+            self.assertEqual(core.hindered(said).splitlines()[1:], [
+                "error: permission denied (error code: 13)", f"There are 5 MB free on the disk with {root}, and the engine needs 800 MB",
+                f"The folder {root / '.lake'} cannot be written"])
+        self.assertEqual(core.hindered("a\nb"), "\na\nb")
+
     def test_a_damaged_package(self):
         """It is refused with a reason, whatever stands in its files."""
         good = {name: {"size": 2, "sha256": core.digest(b"\1\2")} for name in ("creation", "runtime")}

@@ -86,7 +86,7 @@ def find():
             os.environ["HENCE_SOLVER_PYTHON"] = python
             return python
     if anew():
-        raise SystemExit(f"{Path(sys.argv[0]).stem}: the Python of the engine {refused(choices[0])}. {anew()}")
+        raise SystemExit(f"{Path(sys.argv[0]).stem}: the Python of the engine cannot be used ({refused(choices[0])}). {anew()}")
     raise SystemExit(
         f"{Path(sys.argv[0]).stem}: the engine needs Z3 and cvc5 in the versions of {PINS.name}, but "
         f"{'HENCE_SOLVER_PYTHON, ' if named else ''}{choices[0]}{',' if named else ''} {refused(choices[0])}. Install them"

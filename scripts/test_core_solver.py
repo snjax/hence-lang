@@ -111,6 +111,12 @@ class Find(unittest.TestCase):
                     self.assertIn(".work/solvers/bin/pip install -r requirements-solvers.txt", said[1])
             self.assertEqual(os.listdir(tmp), ["received"])
 
+    def test_a_damaged_installation(self):
+        """Its user has to remove the folder, and cannot repair the Python in it."""
+        with patch.object(core_solvers, "ROOT", Path("/cache/hence") / ("a1" * 32)), patch.dict(os.environ, HENCE_SOLVER_PYTHON="/nowhere/python"), \
+                self.assertRaisesRegex(SystemExit, r"cannot be used \(does not start: .*\)\. The engine in /cache/hence/(a1){32} may be damaged\. Remove that folder"):
+            core_solvers.find()
+
     def test_versions(self):
         self.assertIsNone(core_solvers.lacks())
         pins = core_solvers.PINS.read_text()
