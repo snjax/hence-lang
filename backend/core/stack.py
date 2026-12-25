@@ -213,12 +213,12 @@ class Scheduler:
         where = {i.out: k for k, i in enumerate(insts) if i.out}
         deps = []
         overlap = lambda a, b: a and b and a[0] < b[1] and b[0] < a[1]
-        cells = [[(k[1], k[1]+32) for a in i.args if a in self.leaves and (k := self.g.leaves[a])[0] == "mem"]
-                 for i in insts]
+        # A check also needs what its error reports.
+        needs = [(*i.args, *(self.live[i.attrs["to"]] if i.op == "guard" and i.attrs["to"] != FAIL else ())) for i in insts]
+        cells = [[(k[1], k[1]+32) for a in xs if a in self.leaves and (k := self.g.leaves[a])[0] == "mem"] for xs in needs]
         for k, i in enumerate(insts):
             mask = 0
-            needs = self.live[i.attrs["to"]] if i.op == "guard" and i.attrs["to"] != FAIL else ()
-            for a in (*i.args, *needs):
+            for a in needs[k]:
                 if a in where:
                     mask |= 1 << where[a]
             for j in range(k):
