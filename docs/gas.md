@@ -4,7 +4,7 @@ Hence does not always win, and with large contracts it loses clearly. The calls 
 
 This page shows what verified packages cost next to the best builds of three other compilers.
 
-The numbers are from commit `e6b08aa1d`. On `115e90086` and `3a1acdc49` they were the same. This release, `6e295e9ee`, has the compiler of `3a1acdc49`, file for file. **They are not repeated on it yet.**
+The numbers are from this release, commit `6e295e9ee`. On the earlier commits `115e90086`, `e6b08aa1d` and `3a1acdc49` they were the same.
 
 <!-- gas-table -->
 
