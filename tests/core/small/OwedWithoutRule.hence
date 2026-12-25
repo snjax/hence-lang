@@ -1,0 +1,21 @@
+// REFUSED condition
+// Like OwedByPrice without the rule about each holder: the others may be owed more than their shares are worth.
+contract OwedWithoutRule {
+  entity Holder(owner: address) { shares: uint256 owed: uint256 }
+  state supply, promised: uint256
+  state top: UInt
+  invariant top <= 10^33
+  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.owed) = promised
+  invariant promised * 10^27 <= supply * top
+  error TooMany(UInt)
+  external leave(units: UInt) {
+    let had = Holder(caller).shares
+    require units > 0 && units <= had else TooMany(units)
+    let part = min ? { part * had >= Holder(caller).owed * units }
+    Holder(caller).shares -= units
+    Holder(caller).owed -= part
+    supply -= units
+    promised -= part
+  }
+}

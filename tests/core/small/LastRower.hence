@@ -1,0 +1,40 @@
+// VERIFIED
+// A rowing club. Who leaves before the race gets a share of a pot that shrinks with the seats that others have signed up.
+// If the last rower leaves, nobody else has signed up, so the share is the whole pot and nothing stays in it. The rule
+// about each rower says so after the call, also beside a condition on a fraction of the difference of the two amounts.
+contract LastRower {
+  entity Rower(owner: address) {
+    seats: uint256
+    signed: uint256
+  }
+  state pot, seats, signed, harsh, gate: uint256
+  invariant sum(Rower.seats) = seats
+  invariant sum(Rower.signed) = signed
+  invariant each r: Rower, r.signed <= r.seats
+  invariant seats > 0 || pot == 0
+  external join(n: UInt) {
+    require n > 0
+    Rower(caller).seats += n
+    seats += n
+    pot += n
+  }
+  external sign(n: UInt) {
+    let me = Rower(caller)
+    require n <= me.seats - me.signed
+    me.signed += n
+    signed += n
+  }
+  external allow(n: UInt) { gate = n }
+  external leave(n: UInt) {
+    let me = Rower(caller)
+    require n > 0 && n <= me.seats - me.signed
+    let full = max ? { full * seats <= n * pot }
+    let rest = max ? { rest * (seats + (signed - me.signed)) <= pot * seats }
+    let part = max ? { part * seats <= n * rest }
+    me.seats -= n
+    seats -= n
+    pot -= part
+    if (full - part) / 7 > gate { harsh += 1 }
+    return part
+  }
+}

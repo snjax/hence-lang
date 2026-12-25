@@ -1,0 +1,36 @@
+// VERIFIED
+// LastRower with the price as a rate in thousandths, which is rounded before the share is.
+contract LastRowerRate {
+  entity Rower(owner: address) {
+    seats: uint256
+    signed: uint256
+  }
+  state pot, seats, signed: uint256
+  invariant sum(Rower.seats) = seats
+  invariant sum(Rower.signed) = signed
+  invariant each r: Rower, r.signed <= r.seats
+  invariant seats > 0 || pot == 0
+  external join(n: UInt) {
+    require n > 0
+    Rower(caller).seats += n
+    seats += n
+    pot += n
+  }
+  external sign(n: UInt) {
+    let me = Rower(caller)
+    require n <= me.seats - me.signed
+    me.signed += n
+    signed += n
+  }
+  external leave(n: UInt) {
+    let me = Rower(caller)
+    require n > 0 && n <= me.seats - me.signed
+    let full = max ? { full * seats <= n * pot }
+    let rate = max ? { rate * (seats + (signed - me.signed)) <= 1000 * seats }
+    let part = max ? { part * 1000 <= full * rate }
+    me.seats -= n
+    seats -= n
+    pot -= part
+    return part
+  }
+}

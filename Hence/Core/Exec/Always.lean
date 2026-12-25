@@ -9,21 +9,23 @@ for an invariant, `member_1` that it is one, and `word_1 : Stored s → k < 256 
 namespace Hence.Core.Verify
 open Lean Meta
 
-/-- The function that adds the entries of `e` at some keys, its sum over all keys, and the proof as `Adds`. -/
-private partial def adding (k : Known) (s valid : Expr) (keys : List Spec.Ty) : Spec.Expr → MetaM (Option Expr)
+/-- The function that adds the entries of `e` at some keys, its sum over all keys, and the proof as `Adds`. `holds` has
+a proof of each rule in `localRules`. -/
+private partial def adding (k : Known) (s : Expr) (holds : Spec.Rule → Option Expr) (keys : List Spec.Ty) : Spec.Expr → MetaM (Option Expr)
   | .read t _ => do
     let some i := k.spec.invariants.find? fun i => match i.rule with | .sum t' keys' _ => t == t' && keys == keys' | _ => false
       | return none
     let .sum _ _ total := i.rule | return none
     let some (_,eval) ← value s total | return none
-    let whole ← mkAppM ``Spec.total_of #[valid,toExpr i,← member k i,← mkEqRefl (toExpr i.rule),eval]
+    let some rule := holds i.rule | return none
+    let whole ← mkAppM ``Spec.total_holds #[rule,eval]
     some <$> mkAppM ``Spec.Total.adds #[whole]
   | .op .add x y => do
-    let (some x,some y) := (← adding k s valid keys x,← adding k s valid keys y) | return none
+    let (some x,some y) := (← adding k s holds keys x,← adding k s holds keys y) | return none
     some <$> mkAppM ``Spec.Adds.plus #[x,y]
   | .op .mul x y => do
     let (c,e,rule) := if x.scoped 0 then (x,y,``Spec.Adds.times) else (y,x,``Spec.Adds.times')
-    let (some (c,_),some e) := (← value s c,← adding k s valid keys e) | return none
+    let (some (c,_),some e) := (← value s c,← adding k s holds keys e) | return none
     some <$> mkAppM rule #[c,e]
   | _ => return none
 where
@@ -34,8 +36,8 @@ where
     return some (v.2,← mkExpectedTypeHint proof (← mkEq lhs r))
 
 /-- What a pairing says about the two sums and any places. -/
-private def compared (k : Known) (s valid : Expr) (p : Pairing) : MetaM (Option Expr) := do
-  let (some a,some b) := (← adding k s valid p.keys p.left,← adding k s valid p.keys p.right) | return none
+private def compared (k : Known) (s : Expr) (holds : Spec.Rule → Option Expr) (p : Pairing) : MetaM (Option Expr) := do
+  let (some a,some b) := (← adding k s holds p.keys p.left,← adding k s holds p.keys p.right) | return none
   let half := fun (h : Expr) => return (← instantiateMVars (← inferType h)).getArg! 1
   let (f,g) := (← half a,← half b)
   let each ← withLocalDeclD `ks (← mkAppM ``List #[.const ``Nat []]) fun ks => do
@@ -56,10 +58,10 @@ private def compared (k : Known) (s valid : Expr) (p : Pairing) : MetaM (Option 
   for i in k.spec.invariants do
     let .every tys _ := i.rule | continue
     unless tys == p.keys do continue
+    let some all := holds i.rule | return none
     let some m' ← m.withContext do
       let fit ← fits.foldrM (init := mkConst ``True.intro) fun h rest => mkAppM ``And.intro #[h,rest]
       let list ← natList keys.toList
-      let all := mkApp2 (← mkAppM ``And.right #[valid]) (toExpr i) (← member k i)
       let all ← mkExpectedTypeHint all (← whnf (← inferType all))
       let one := mkApp2 all list (← mkExpectedTypeHint fit (← mkAppM ``Spec.keysFit #[toExpr p.keys,list]))
       let (short,same) ← simpTerm (← inferType one) true lists
@@ -85,11 +87,16 @@ def onceForAll (k : Known) (root : Name) : MetaM (List (Name × Expr × Expr)) :
         let proof ← mkEqMP same (mkApp2 (← mkAppM ``And.right #[valid]) (toExpr i) mem)
         return some (← mkForallFVars #[s,valid] short,← mkLambdaFVars #[s,valid] proof) | continue
     out := (ruleName root n,type,value) :: out
+  -- from the rules that it needs, so that it can also be used where only these are known, see `Known.after`
+  let near := k.spec.localRules
   for (p,n) in (pairings k.spec).zipIdx do
     let some (type,value) ← withLocalDeclD `s state fun s => do
-      withLocalDeclD `valid (← mkAppM ``Core.Spec.Valid #[← k.source,s]) fun valid => do
-        let some proof ← observing? (compared k s valid p) <&> Option.join | return none
-        return some (← mkForallFVars #[s,valid] (← inferType proof),← mkLambdaFVars #[s,valid] proof) | continue
+      let known ← near.mapM fun i => mkAppM ``Spec.Rule.Holds #[s,toExpr i.rule]
+      withLocalDeclsD (known.toArray.map fun h => (`holds,fun _ => pure h)) fun hs => do
+        let holds := fun r => ((near.map (·.rule)).zip hs.toList).lookup r
+        let some proof ← observing? (compared k s holds p) <&> Option.join | return none
+        let xs := #[s] ++ hs
+        return some (← mkForallFVars xs (← inferType proof),← mkLambdaFVars xs proof) | continue
     out := (pairName root n,type,value) :: out
   for (t,_) in k.homes do
     let some (n,keys) := (k.spec.tables.zipIdx.find? (·.1.name == t)).map fun (t,n) => (n,t.keys) | continue

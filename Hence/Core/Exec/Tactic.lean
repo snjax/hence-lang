@@ -1829,6 +1829,10 @@ def pairings (p : Core.Spec) : List Pairing := List.eraseDups <| p.invariants.fl
       | _ => []
   | _ => []
 
+/-- The rules that speak of the entries of tables. From these follows what a pairing says. -/
+def _root_.Hence.Core.Spec.localRules (p : Core.Spec) : List Spec.Invariant := p.invariants.filter fun i =>
+  match i.rule with | .sum .. | .every .. => true | _ => false
+
 /-- A pairing at the state `s` of a path: its proof for all places, the types of their keys, its tables, and the fields that
 hold the two sums. -/
 structure Paired where
@@ -2125,15 +2129,29 @@ private def joinKeys (g : MVarId) (h : FVarId) : TacticM (Option (MVarId × (Exp
       g := g'
   return some (g,fun k => k.replace fun e => if e == out then some stays else none)
 
-/-- The pairings of a contract at the state `s` of a path. -/
-private def Known.paired (k : Known) (valid s : Expr) : MetaM (Array Paired) := do
-  if k.first || !s.isFVar then return #[]
+/-- The pairings of a contract at the state `s`, where `holds` proves its `localRules`. -/
+private def Known.pairedBy (k : Known) (s : Expr) (holds : Array Expr) : MetaM (Array Paired) :=
   (pairings k.spec).toArray.zipIdx.filterMapM fun (p,n) => do
     let some proof ← k.fact? (pairName · n) | return none
     let fields := fun e => k.spec.invariants.flatMap fun i => match i.rule with
       | .sum t _ total => if (tablesOf e).contains t then tablesOf total else []
       | _ => []
-    return some {proof := mkApp2 proof s valid,keys := toExpr p.keys,tables := tablesOf p.left ++ tablesOf p.right,fields := [fields p.left,fields p.right]}
+    return some {proof := mkAppN (.app proof s) holds,keys := toExpr p.keys,tables := tablesOf p.left ++ tablesOf p.right,fields := [fields p.left,fields p.right]}
+
+/-- The pairings of a contract at the state `s` in which a path begins. -/
+private def Known.paired (k : Known) (valid s : Expr) : MetaM (Array Paired) := do
+  if k.first || !s.isFVar || (pairings k.spec).isEmpty then return #[]
+  let rules ← mkAppM ``And.right #[valid]
+  k.pairedBy s (← k.spec.localRules.toArray.mapM fun i => return mkApp2 rules (toExpr i) (← member k i))
+
+/-- The pairings at the state after a commit, from the goals that its `localRules` hold. They speak of the sums as a whole, so
+no touched place matters: how an entry was rounded is settled where the rule about each entry is proved. -/
+private def Known.after (k : Known) (goals : Array (MVarId × Spec.Invariant)) : MetaM (Array Paired) := do
+  let near := goals.filter fun (_,i) => k.spec.localRules.contains i
+  let some (g,_) := near[0]? | return #[]
+  if k.first || (pairings k.spec).isEmpty || near.size != k.spec.localRules.length then return #[]
+  let state := (← instantiateMVars (← g.getType)).appFn!.appArg!
+  return (← k.pairedBy state (near.map (.mvar ·.1))).map ({· with tables := []})
 
 /-- The keys at which the method touched one of the tables. -/
 private def Paired.places (p : Paired) (xs : Array (Expr × List Expr)) : List (List Expr) :=
@@ -2387,8 +2405,15 @@ private def sides (k : Known) (gs : List MVarId) (valid s : Expr) (usl : List Ex
       for g in gs do discharge g
       if let some rules ← simpGoal rules false facts_ then
         let ps ← k.paired valid s
-        for ((g,t),n) in ((← pieces rules).zip (totals ++ [none])).zipIdx do
+        let goals := (← pieces rules).zip (totals ++ [none])
+        let later ← k.after ((goals.map (·.1)).zip k.spec.invariants).toArray
+        -- the rules about entries come first, because the others may use them
+        let isLocal := fun (n : Nat) => k.spec.invariants[n]?.any k.spec.localRules.contains
+        let (entries,rest) := if later.isEmpty then ([],goals.zipIdx) else goals.zipIdx.partition (isLocal ·.2)
+        for ((g,t),n) in entries do
           Blame.saying scene (.kept k.spec.invariants[n]?.toList) <| keepInvariant g t ps xs
+        for ((g,t),n) in rest do
+          Blame.saying scene (.kept k.spec.invariants[n]?.toList) <| keepInvariant g t (later ++ ps) xs
     | `keeps => Blame.saying scene (.kept (k.spec.invariants.filter (·.rule matches .grows ..))) <| discharge g
     | `alone =>
       let open_ := usl.filter fun u => (u.getArg! 2).isAppOf ``Spec.Delta.solve
