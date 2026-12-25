@@ -198,7 +198,7 @@ hence verify examples/core/Lender.hence Lender
 hence prove examples/core/properties/ShareLedger.hence
 ```
 
-The first command compiles the engine, and the first `build` also its tactics. Together this took over 4 minutes here with 16 threads and about 8 with four, once for each version. `verify` is what the recipient of a package runs. The report names what you still have to check yourself.
+The first command compiles the engine, and the first `build` also its tactics. Together this took over 4 minutes here with 16 threads and about 8 with four, once for each version. `verify` is what the recipient of a package runs. The report names what you still have to check yourself. A script that has to be sure should ask for exit code 0 and for `"status": "verified"` in the output of `--json`: a damaged installation can end with 0 and say nothing ([example](docs/cli.md#verify-a-package)).
 
 To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py jobs --candidate` for the list of suites, and then `python3 -B untrusted/beta_ci.py SUITE` for each of them. The [beta plan](BETA.md#release-gates) says what each one covers. The proof of 3pool as a whole is one process. On four processors of our own machine, as many as one of GitHub has, the job `core-three-pool-1` with this proof took 65 minutes and 8.2 GB of memory, measured on `108c356be`. `core-three-pool-packages`, which contains the proof too, took 74 minutes there. We have not run them on GitHub itself.
 

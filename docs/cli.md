@@ -17,7 +17,7 @@ hence prove examples/core/properties/ShareLedger.hence
 | `verify` | The same for a package that you received. Nothing in the package is trusted |
 | `prove` | The [properties](core-language.md#properties) in a file. Add `--package DIR` to state them for the bytecode |
 
-The first command compiles the engine, and the first `build` also its tactics. Together this took over 4 minutes here with 16 threads and about 8 with four, once for each version of Hence. The exit code is 0 for a verified package or a proved file, 3 for a rejection, 2 for wrong options and 1 for any other error. `--json` prints one line for scripts.
+The first command compiles the engine, and the first `build` also its tactics. Together this took over 4 minutes here with 16 threads and about 8 with four, once for each version of Hence. The exit code is 0 for a verified package or a proved file, 3 for a rejection, 2 for wrong options and 1 for any other error. With `--json`, `build` and `verify` print one line for scripts, and `prove` a list with one entry for each property.
 
 ## Build a package
 
@@ -39,6 +39,13 @@ The first command compiles the engine, and the first `build` also its tactics. T
 ## Verify a package
 
 Supply the source that you reviewed yourself. The verifier reads the expected behavior from that file alone. The copy in the package could describe a different contract, and even a changed space makes `verify` refuse it.
+
+A script that has to be sure should ask for exit code 0 and for `"status": "verified"` in the output of `--json`: a damaged installation can end with 0 and say nothing.
+
+```sh
+report=$(hence verify contract.hence package --json) &&
+  printf '%s\n' "$report" | grep -q '"status": "verified"'
+```
 
 ## Change a requirement
 
