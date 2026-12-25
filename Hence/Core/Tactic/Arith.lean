@@ -230,7 +230,7 @@ private def under (p : Expr) (k : M (Option (Nat × Expr))) : M (Option (Nat × 
 
 /-- `a ≤ b` by the table of comparisons alone, over a few of them. It asks for no bounds, so it can be asked for every
 factor of a dividend. -/
-def listed (above : ExprMap (Array (Expr × Expr))) (a b : Expr) (depth : Nat := 3) : Option Expr :=
+private def listed (above : ExprMap (Array (Expr × Expr))) (a b : Expr) (depth : Nat := 3) : Option Expr :=
   if a == b then some (C ``Nat.le_refl #[a]) else match depth with
   | 0 => none
   | depth+1 =>

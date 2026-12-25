@@ -1,5 +1,6 @@
-// VERIFIED
-// Who holds a part of the shares leaves some assets behind. That it is a part is known only as `s - n` not being zero.
+// OPEN
+// Who holds a part of the shares leaves some assets behind. That it is a part is known only as `s - n` not being zero,
+// and the engine does not read that as `n < s`. With `n < s` in the source it verifies.
 contract PartOfAll {
   state a, s: uint256
   invariant s == 0 || a > 0

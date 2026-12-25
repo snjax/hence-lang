@@ -58,11 +58,12 @@ property Price of Vault {
 
 If `hence prove` proves the property, the source is right in this point, and only the proof about the bytecode is missing.
 
-Some invariants hold already because of the others and the methods, and the proof does not see it yet. One kind is known. If no other proof needs the invariant, you can leave it out. Otherwise:
+Some invariants hold already because of the others and the methods, and the proof does not see it yet. Two kinds are known. If no other proof needs the invariant, you can leave it out. Otherwise:
 
 | Refused for now | What verifies |
 | --- | --- |
 | `released <= totals`, where both are sums over one map and an invariant says `p.released <= p.total` for each entry | Store the difference too, with `invariant left + released == totals`. See [this contract](../tests/core/unseen/redundant/PartsWithRest.hence) |
+| `shares == 0 \|\| assets > 0`, if a method pays out `n * assets / shares` for `n <= shares` | Treat the last holder on its own: `if n == shares` sets both fields to zero, and `else` has the formula |
 
 ## A number can outgrow its storage
 
