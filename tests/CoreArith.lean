@@ -2587,4 +2587,27 @@ example (_ : a+b ≤ 10000) : (f*a+9999)/10000 + (f*b+9999)/10000 ≤ f := by co
 example (_ : 10000 ≤ a+b) : f ≤ f*a/10000 + f*b/10000 := by core_arith
 end
 
+/-! ### A payout that is computed from a share
+
+The price does not fall if no more is paid than the share `G`. What is paid is less a fee, or a part of `G`, or both. -/
+
+section
+variable (A T u G F o w Z : Nat)
+example (_ : Z ≤ G) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) : (A+1)*(T-u+1) ≤ (A - Z + 1)*(T+1) := by core_arith
+example (_ : o ≤ 10000) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) :
+    (A+1)*(T-u+1) ≤ (A - G*o/10000 + 1)*(T+1) := by core_arith
+example (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) : (A+1)*(T-u+1) ≤ (A - (G-G/100) + 1)*(T+1) := by core_arith
+example (_ : o+w ≤ 10000) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : F = G/100) (_ : F*o/10000 + (G-F) + F*w/10000 ≤ A) :
+    (A+1)*(T-u+1) ≤ (A - (F*o/10000 + (G-F) + F*w/10000) + 1)*(T+1) := by core_arith
+example (_ : o+w ≤ 10000) (_ : F ≤ G) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) :
+    (A+1)*(T-u+1) ≤ (A - (G-F+F*o/10000+F*w/10000) + 1)*(T+1) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : o ≤ 10001) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) :
+    (A+1)*(T-u+1) ≤ (A - G*o/10000 + 1)*(T+1) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G < A) : (A+1)*(T-u+1) ≤ (A - (G-G/100+1) + 1)*(T+1) := by core_arith
+end
+
 end Hence.Core.Tactic.Tests

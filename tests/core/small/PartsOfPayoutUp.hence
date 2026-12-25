@@ -1,0 +1,18 @@
+// REFUSED condition
+// Both parts of the fee are rounded up. Together they can be one more than the fee, and the price falls.
+contract PartsOfPayoutUp {
+  const POINTS = 10000
+  state one, two: UInt
+  state assets, supply: uint256
+  invariant one + two <= POINTS
+  invariant assets <= 2^100 && supply <= 2^100
+  invariant nondecreasing((assets + 1) / (supply + 1))
+
+  external leave(units: UInt) {
+    require units <= supply
+    let gross = max ? { gross * (supply + 1) <= units * (assets + 1) }
+    let fee = gross / 100
+    supply -= units
+    assets -= gross - fee + (fee * one + POINTS - 1) / POINTS + (fee * two + POINTS - 1) / POINTS
+  }
+}

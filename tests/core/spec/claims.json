@@ -741,6 +741,16 @@
  "tests/core/small/PartOfAllUp.hence": [
   "5 refuted"
  ],
+ "tests/core/small/PartsOfPayout.hence": [
+  "8 proved",
+  "9 proved",
+  "10 open"
+ ],
+ "tests/core/small/PartsOfPayoutUp.hence": [
+  "7 proved",
+  "8 proved",
+  "9 refuted"
+ ],
  "tests/core/small/Payout.hence": [
   "6 proved"
  ],
