@@ -999,6 +999,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if let some r ← wholeShare? proveLt proveLe x d then return some r
     if (lit? d).isNone then
       if let some lt ← belowDivisor x d then return ← done (L 0) (C ``Nat.div_eq_of_lt #[x,d,lt])
+      if let some p ← quotientVanishes? proveLt x d then return ← done (L 0) p
     let p ← ordered x (lit? d).isSome
     let q ← orderedDivisor d
     if p.isNone && q.isNone then
