@@ -87,6 +87,7 @@ There was no independent audit.
 
 ## Limits
 
+* **Correct contracts that are refused.** This version has no proof for some usual forms, such as a divisor that is a product of two unknown numbers. [Troubleshooting](docs/troubleshooting.md#a-correct-contract-is-refused) names some of them, each with a form that verifies.
 * **USDT, and other tokens that return nothing.** They cannot be used in our examples 3pool, Exchange, Vault and the market of Uniswap V1. Their interface demands an answer from `transfer` and `transferFrom`, so every payment reverts, already that of the first deposit. In your own contract write `bool?` for the answer in the `abi` section, as on the [language page](docs/core-language.md). These examples do not have it yet.
 * **Tokens that keep a part of each transfer.** 3pool and Exchange book the full amount, so the books of the pool exceed its balance. In 3pool the last holder then cannot withdraw everything.
 * **Promises about the ether of a contract.** An `invariant` or a `property` cannot mention `self.balance`. So a contract that holds ether for others, such as a wrapped token, an escrow, an auction or a splitter, cannot promise that its ether covers what it owes. You can still state the total that it owes, such as `invariant sum(Holder.balance) = supply`, and the certificate proves that every call changes this total and sends ether as the source says. Check the last step yourself: every payment out has to lower the total by at least the same amount, and nothing but a payment in may raise it.
