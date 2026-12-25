@@ -851,6 +851,15 @@ def timeless(rows, spec, clock):
                                      "With --clock 64 the certificate assumes block times below 2^64 seconds. The proof is often much shorter then"])
 
 
+def unproved(rows):
+    """Adds a hint to a searched number for which the proof is missing. That does not say that the code computes a wrong one."""
+    for row in rows:
+        if row["goal"].startswith("it is not proved that the code finds the number"):
+            row["hint"] = "\n".join([*filter(None, [row.get("hint")]), "The source and the code can be right. One of these changes often helps the proof:",
+                                     "- Compute with `let` above the search what does not depend on the number, such as the product of the entries of a table that stay the same",
+                                     "- Write a subtraction that stops at zero as `x - (if x > fee then fee else x)`, not as `if x > fee then x - fee else 0`"])
+
+
 def later(rows):
     """Adds a hint to an example that starts with a stored time after the block, in a field that the call sets to `now`."""
     for row in rows:
@@ -1278,6 +1287,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
                 row |= {"line": line} | ({"file": file} if file else {})
         unlimited(exc.open, program.notes, clock)
         timeless(exc.open, spec, clock)
+        unproved(exc.open)
         later(exc.open)
         placed(exc.open, version["files"], "hint")
         raise
