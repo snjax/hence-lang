@@ -916,7 +916,7 @@
   "7 proved"
  ],
  "tests/core/small/PartOfAll.hence": [
-  "6 proved"
+  "5 proved"
  ],
  "tests/core/small/PartOfAllUp.hence": [
   "5 refuted"
@@ -1199,6 +1199,9 @@
  "tests/core/small/SwitchedRate.hence": [
   "7 proved"
  ],
+ "tests/core/small/TenthOfGain.hence": [
+  "6 proved"
+ ],
  "tests/core/small/Term.hence": [
   "0 proved"
  ],
@@ -1242,6 +1245,9 @@
  "tests/core/small/Trio.hence": [
   "7 proved",
   "8 proved"
+ ],
+ "tests/core/small/TwiceTheGain.hence": [
+  "5 refuted"
  ],
  "tests/core/small/Uneven.hence": [
   "10 proved",

@@ -1,0 +1,16 @@
+// REFUSED condition
+// Shares for twice the gain, at a price that has only the gain in it: with many assets the price falls.
+contract TwiceTheGain {
+  state assets, shares: uint256
+  invariant nondecreasing((assets + 1) / (shares + 1))
+  external collect(gain: UInt) {
+    let kept = max ? { kept * (assets + gain + 1) <= gain * 2 * (shares + 1) }
+    assets += gain
+    shares += kept
+  }
+  external deposit(amount: UInt) {
+    let minted = max ? { minted * (assets + 1) <= amount * (shares + 1) }
+    assets += amount
+    shares += minted
+  }
+}

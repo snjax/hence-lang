@@ -58,11 +58,7 @@ property Price of Vault {
 
 If `hence prove` proves the property, the source is right in this point, and only the proof about the bytecode is missing.
 
-Some invariants hold already because of the others and the methods, and the proof does not see it yet. One kind is known. If no other proof needs the invariant, you can leave it out. Otherwise:
-
-| Refused for now | What verifies |
-| --- | --- |
-| `shares == 0 \|\| assets > 0`, if a method pays out `n * assets / shares` for `n <= shares` | Treat the last holder on its own: `if n == shares` sets both fields to zero, and `else` has the formula |
+Some invariants hold already because of the others and the methods, and the proof does not always see it. If no other proof needs such an invariant, you can leave it out.
 
 ## A number can outgrow its storage
 

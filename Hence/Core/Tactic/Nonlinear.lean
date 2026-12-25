@@ -331,6 +331,9 @@ def consequences (level : Nat) : M (Array Expr) := do
         let byNumber (op : Name) (e : Expr) := (bin? e op).any (lit? ·.2 |>.isSome)
         if (byNumber ``HDiv.hDiv t || above.any (byNumber ``HMod.hMod ·.1)) && !above.any (lit? ·.1 |>.isSome) then
           if let some (K,h) ← hi t then rel := rel.push (t,L K,L K,h)
+        -- A tenth of a gain is at most the gain. That is no fact, since it is always true, so no table has it.
+        if let some (x,k) := bin? t ``HDiv.hDiv then
+          if (lit? k).isSome && (factors.contains x || x.isFVar) then rel := rel.push (t,x,x,mkApp2 (mkConst ``Nat.div_le_self) x k)
         for (u,h) in table.below.getD t #[] do
           let base := match bin? u ``HAdd.hAdd with
             | some (x,k) => if lit? k == some 1 then x else u

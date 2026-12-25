@@ -388,10 +388,7 @@
   "result": "verified"
  },
  "redundant/PartLeavesSome.hence": {
-  "result": "open",
-  "methods": [
-   "leave(uint256)"
-  ]
+  "result": "verified"
  },
  "redundant/PartsBelowWholes.hence": {
   "result": "verified"
@@ -412,10 +409,7 @@
   "result": "verified"
  },
  "redundant/VaultBothWays.hence": {
-  "result": "open",
-  "methods": [
-   "leave(uint256)"
-  ]
+  "result": "verified"
  },
  "redundant/VaultWorth.hence": {
   "result": "verified"
