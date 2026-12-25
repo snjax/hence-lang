@@ -147,6 +147,24 @@ class Hints(unittest.TestCase):
         self.assertEqual(law, [["not", ["=", ["split", ["store", 3]], 0]],
                                ["or", ["<=", ["arg", 1], ["arg", 0]], ["not", ["=", "rest", 0]]]])
 
+    def test_a_check_under_a_nested_condition_is_not_stated(self):
+        """What one arm has checked is worth a statement if a plain comparison leads to that arm. The words of a long division
+        are tested under conditions with several levels. With two of those the kernel could not check the proofs of a vault."""
+        def law(cond, *insts):
+            blocks = {"entry": cfg.Block("entry", insts=[*insts], term=("branch", cond, "left", "right")),
+                      "left": cfg.Block("left", insts=[cfg.Inst("iszero", "none", ("total",)),
+                                                       cfg.Inst("guard", None, ("none",), attrs={"to": cfg.FAIL})], term=("jump", "meet", ("total",))),
+                      "right": cfg.Block("right", term=("jump", "meet", ("a",))), "meet": cfg.Block("meet", params=("rest",), term=("exit",))}
+            graph = object.__new__(cfg.Graph)
+            graph.blocks, graph.entry = blocks, "entry"
+            graph.leaves = {"a": ("arg", 0), "b": ("arg", 1), "total": ("arg", 2)}
+            routine = SimpleNamespace(g=graph, source=graph, spilled={}, layouts={("end", "entry"): ()})
+            return hints.statement(routine, "meet", "entry", hints.Terms(routine, 0), {"rest"}, set(), None)
+        less, more = cfg.Inst("lt", "less", ("a", "b")), cfg.Inst("lt", "more", ("b", "total"))
+        self.assertEqual(law("less", less), [["or", ["<=", ["arg", 1], ["arg", 0]], ["not", ["=", "rest", 0]]]])
+        self.assertEqual(law("both", less, more, cfg.Inst("and", "both", ("less", "more"))), [])
+        self.assertEqual(law("any", less, more, cfg.Inst("or", "any", ("less", "more"))), [])
+
     def test_a_check_that_a_note_covers_is_not_stated_again(self):
         """ThreePool says at a join `supply != 0 => 0 < invariant`, and the arm with a supply has tested the invariant for
         zero. Said twice, one path of add_liquidity needed nearly twice the work."""
