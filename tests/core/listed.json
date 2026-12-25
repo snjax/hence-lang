@@ -171,6 +171,7 @@
 "tests/core/small/Listing.hence": ["claim(address), line 7, require: msg.sender == 0", "claim(address), line 7, require: owner(name) != 0"],
 "tests/core/small/LoanCounts.hence": ["take(uint112), line 11, require: 2^112 < shares + more", "take(uint112), line 11, require: 2^112 <= loans", "take(uint112), line 11, require: amount <= 0"],
 "tests/core/small/LockedAndStaked.hence": ["lock(uint256), line 24, require: 10^30 < locks + n", "lock(uint256), line 24, require: Holder(me).units * price < (Holder(me).locked + n) * margin + Holder(me).staked", "mint(address,uint256), line 18, require: 10^30 < supply + n", "stake(uint256), line 30, require: 10^30 < stakes + n", "stake(uint256), line 30, require: Holder(me).units * price < Holder(me).locked * margin + Holder(me).staked + n"],
+"tests/core/small/LongNote.hence": [],
 "tests/core/small/LongerEnd.hence": ["extend(), line 7, result-width: the new until is not below 2^256 when until < end"],
 "tests/core/small/LowerTotal.hence": ["spend(uint256), line 10, debit: total at entry does not cover all debits, here points", "spend(uint256), line 9, debit: Member(msg.sender).points at entry does not cover all debits, here points"],
 "tests/core/small/Maker.hence": [],

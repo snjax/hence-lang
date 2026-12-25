@@ -1,0 +1,9 @@
+// VERIFIED
+// A text of 500 words, of which only the length matters: the code refuses a longer one.
+contract LongNote {
+  state writer: address
+
+  external sign(text: String[16000]) {
+    writer = caller
+  }
+}
