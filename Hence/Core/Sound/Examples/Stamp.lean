@@ -73,7 +73,7 @@ theorem must {P : Package} {init : EVM.Bytes} {need : Nat} (cert : P.Certificate
   have entry : P.Entry [] me (world P.runtime) frame (.idle .empty) :=
     ⟨⟨rfl,rfl⟩,Nat.zero_le _,native,sane _,fun _ _ => Nat.two_pow_pos _,
       ⟨show (if me = me then P.runtime else []) = _ from ite_eq_left rfl,fun _ _ => Nat.two_pow_pos 256,fun _ _ => Nat.two_pow_pos 256,
-        by unfold Package.lock; split <;> rfl,
+        fun _ _ => rfl,fun _ e => by cases e; exact .empty,by unfold Package.lock; split <;> rfl,
         by
           have zero : P.cells .empty = fun _ => 0 := by
             funext c; unfold Package.cells; split

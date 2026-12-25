@@ -1,6 +1,7 @@
 import Hence.Core.Exec.Lock
 import Hence.Core.Sound.Kept
 import Hence.Core.Sound.Says
+import Hence.Core.Spec.Keyed
 
 /-! What is to be shown about a path that calls other contracts. The calls that
 the code made must be the requests of the specification, in the same order, and
@@ -134,8 +135,8 @@ the specification came as far as this call. The newest call is the first. -/
 def Past (P : Package) [Hash] (σ : Val) (f : Spec.Flow) : List Sent → Prop
   | [] => True
   | x :: xs => Past P σ f xs ∧ (x.during ≠ [] →
-      Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) ∧
-      Spec.Valid P.spec (σ.state x.id) ∧ (∃ g, Follows f ((x :: xs).reverse.map (·.heard σ)) g) ∧
+      Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) σ.left ∧
+      Spec.Proper P.spec (σ.state x.id) ∧ (∃ g, Follows f ((x :: xs).reverse.map (·.heard σ)) g) ∧
       Stays P.spec f ((x :: xs).reverse.map (·.heard σ)))
 
 /-- The calls that are over, the newest first. A path that ends at a call that
@@ -188,14 +189,33 @@ theorem Past.stays [Hash] {P : Package} {σ : Val} {f g : Spec.Flow} {xs : List 
 
 theorem Past.known [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sent} (h : Past P σ f xs) :
     ∀ x ∈ xs, x.during ≠ [] →
-      Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) ∧ Spec.Valid P.spec (σ.state x.id) := by
+      Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) σ.left ∧ Spec.Valid P.spec (σ.state x.id) := by
   induction xs with
   | nil => nofun
   | cons x xs ih =>
     intro y m some_
     rcases List.mem_cons.mp m with rfl | m
-    · exact ⟨(h.2 some_).1,(h.2 some_).2.1⟩
+    · exact ⟨(h.2 some_).1,(h.2 some_).2.1.1⟩
     · exact ih h.1 y m some_
+
+theorem Past.good [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sent} (h : Past P σ f xs) :
+    ∀ x ∈ xs, x.during ≠ [] → Spec.Proper P.spec (σ.state x.id) := by
+  induction xs with
+  | nil => nofun
+  | cons x xs ih =>
+    intro y m some_
+    rcases List.mem_cons.mp m with rfl | m
+    · exact (h.2 some_).2.1
+    · exact ih h.1 y m some_
+
+/-- What a flow keeps is there after some of its calls, if the others keep it too. -/
+theorem Follows.holds {V : Spec.State → Prop} {f g : Spec.Flow} {xs : List Heard} (h : Follows f xs g) (e : f.Holds V)
+    (known : ∀ x ∈ xs, x.during ≠ [] → V x.state) : g.Holds V := by
+  induction h with
+  | nil => exact e
+  | call _ _ _ ih => exact ih (e _ _) fun x m => known x (List.mem_cons_of_mem _ m)
+  | window some_ _ _ _ ih =>
+    exact ih (e.2 _ _ (known _ List.mem_cons_self some_)) fun x m => known x (List.mem_cons_of_mem _ m)
 
 /-- The tables at entry, or when call `e` returned. -/
 def Val.tables (σ : Val) (s : Spec.State) (e : Nat) : Spec.State := if e = 0 then s else σ.state e
@@ -207,7 +227,7 @@ def Leaf.Shows (P : Package) [Hash] (l : Leaf) (σ : Val) (f : Spec.Flow) : Prop
   | [] => False
   | x :: xs => ∃ q t k, Follows f (xs.reverse.map (·.heard σ)) (.call q (some ⟨t,x.during⟩) k) ∧
       Abi.sent q = some (x.asks σ) ∧ Spec.Valid P.spec t ∧
-      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells t)
+      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells t) σ.left
 
 /-- `Fulfills` for a path with calls. -/
 def Leaf.Obeys (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop :=
@@ -222,7 +242,7 @@ def Leaf.Obeys (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Pro
       l.data.den σ = Abi.encode (Abi.outputs P.spec i) r.values ∧
       logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) =
         r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
-      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells r.state)
+      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells r.state) σ.left
 
 /-- What is known when a frame finds its way open. -/
 structure _root_.Hence.Core.Package.Free (P : Package) (doors : List Nat) (σ : Val) (s : Spec.State) : Prop where

@@ -1,5 +1,6 @@
 import Hence.Core.Sound.Calls
 import Hence.Core.Sound.Birth
+import Hence.Core.Sound.Newborn
 import Hence.Core.Exec.Text
 import Hence.Core.Exec.Package
 import Hence.Core.Storage.Gas
@@ -110,7 +111,9 @@ inductive Begins [Hash] (asked : List Bytes) (need : Nat) (o : Order) : Birth �
       (flow : (Abi.create P.spec (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o)))
         o.data).Permits [] (.success r))
       (logs : j.ledger.state.logs = o.world.ledger.state.logs ++ r.logs.map (Abi.log P.spec o.me.val))
-      (ready : P.At asked (account o.me j) (.idle r.state)) : Begins asked need o (.created j)
+      (ready : P.At asked (account o.me j) (.idle r.state))
+      /- The new contract got what was paid for it, and nothing else in the world has changed. -/
+      (world : Newborn o.world j o.sender o.me o.value) : Begins asked need o (.created j)
 
 /-- The standard encoding of accepted arguments is decoded to these arguments. -/
 def Usual : Prop := ∀ (c : Spec.Ctx) {args : List Nat}, Spec.accepts P.spec.creation.inputs args = true →
@@ -210,7 +213,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
     have rest := e.at_.phase
     match φ, rest with
     | .idle s, ⟨_,stands,valid⟩ =>
-      exact ⟨s,rfl,cert.call ⟨e.at_.code,stands,valid,e.at_.words,e.at_.brief,e.tick⟩
+      exact ⟨s,rfl,cert.call ⟨e.at_.code,stands,valid,e.at_.keyed _ rfl,e.at_.words,e.at_.brief,e.at_.quiet,e.tick⟩
         ⟨e.own.1,e.own.2,e.native,e.sane.gas,e.sane.value,e.sane.data⟩ e.funds e.sane.ether
         (fun b m => e.known b (hashed_within b m (by rw [e.own.2]; exact e.native))) e.safe⟩
     | .busy none, ⟨off,_⟩ => exact absurd (still _) off
@@ -231,7 +234,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
     obtain ⟨s,rfl,o,t,done,meets,ready⟩ := enter e
     rw [ran] at done
     cases done
-    refine ⟨.idle t,?_,⟨ready.code,ready.words,ready.brief,still _,ready.stands,ready.valid⟩⟩
+    refine ⟨.idle t,?_,⟨ready.code,ready.words,ready.brief,ready.quiet,fun _ e => by cases e; exact ready.keyed,still _,ready.stands,ready.valid⟩⟩
     have idle := none_ meets ran
     cases meets with
     | short low out => exact .short (Nat.lt_of_lt_of_le low (Nat.le_add_right _ _)) (by rw [out]) (by rw [out])
@@ -340,25 +343,7 @@ theorem Package.Frames.explains (cert : P.Frames) (native : World.Calls.precompi
   | nil => trivial
   | cons i rest ih =>
     obtain ⟨link,later⟩ := lawful
-    have here : P.At asked (account me i.world) (.idle s) := by
-      obtain ⟨code,words,brief,lock,stands,valid⟩ := ready
-      refine ⟨link.code.trans code,?_,?_,?_,?_,valid⟩
-      · change ∀ k, _ → i.world.ledger.state.current me k < _
-        rw [link.storage]; exact words
-      · change ∀ k, _ → i.world.ledger.state.transient me k < _
-        rcases link.transient with e | e <;> rw [e]
-        · exact brief
-        · exact fun _ _ => Nat.two_pow_pos 256
-      · unfold Package.lock at lock ⊢
-        split
-        · rfl
-        next k eq =>
-          rw [eq] at lock
-          change i.world.ledger.state.transient me k = 0
-          rcases link.transient with e | e <;> rw [e]
-          exact lock
-      · change Represents _ _ (i.world.ledger.state.current me) _
-        rw [link.storage]; exact stands
+    have here : P.At asked (account me i.world) (.idle s) := ready.later link.code link.storage link.transient
     rw [hashedRuns] at known
     have mine : ∀ b ∈ (factoryGame i.world i.frame).asked H, b ∈ asked := fun b m =>
       known b (List.mem_append_left _ m)
@@ -389,7 +374,7 @@ theorem Package.Begins.decided [H : Hash] {init : Bytes} {need : Nat} {o : Order
     next eq => rw [eq] at fails; cases fails; rfl
     next eq => rw [eq] at fails; exact ⟨why,fails,rfl⟩
     next eq => rw [eq] at fails; cases fails
-  | done j r flow logs ready =>
+  | done j r flow logs ready _ =>
     obtain ⟨g,e,done⟩ := flow
     rw [Exec.after_nil] at e
     cases e
@@ -403,7 +388,7 @@ theorem Package.Begins.decodes [H : Hash] {init : Bytes} {need : Nat} {o : Order
       (P.spec.create (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o))) args).Permits [] (.success r) ∧
       P.At asked (account o.me j) (.idle r.state) := by
   cases h with
-  | done j r flow _ ready =>
+  | done j r flow _ ready _ =>
     obtain ⟨args,good,flow⟩ := Abi.create_done flow
     exact ⟨args,r,good,flow,ready⟩
 

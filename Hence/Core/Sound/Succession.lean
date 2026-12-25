@@ -8,22 +8,22 @@ open World hiding Bytes
 open World.Calls World.Execution Storage
 
 variable [H : Hash] {C : Succession} {asked : List Bytes} {me x : Address} {j k : State} {f : Frame} {a : Outcome}
-  {s : Spec.State}
+  {was s : Spec.State}
 
 /-- A call while the second version runs. -/
 theorem _root_.Hence.Core.Succession.Checked.second (h : C.Checked) (own : Own me f) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me)
     (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
-    (ran : run j f = some a) (at_ : C.At asked me j (.second x s)) :
-    ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) (.second x s) t ∧ C.Does asked j f a (.second x s) t := by
-  obtain ⟨code,tick,there,native',seat,at_⟩ := at_
+    (ran : run j f = some a) (at_ : C.At asked me j (.second x was s)) :
+    ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) (.second x was s) t ∧ C.Does asked j f a (.second x was s) t := by
+  obtain ⟨code,tick,there,native',seat,left,old,at_⟩ := at_
   have native : precompile me = false := own.2 ▸ run_native ran
   have word : seatOf j me = Spec.seated (C.upgrade.number+1) x.val := by
     rw [← seat,← seats_word h.seatAfter at_.phase.2.1]; rfl
   have later : C.upgrade.number < seatOf j me >>> 160 := by rw [word,seated_shift x.isLt]; exact Nat.lt_succ_self _
   have here : seated j me = x := by unfold seated; rw [word]; exact seated_address x
   have stay (p : C.new.Passes asked j f s a s) (back : a.pending = j) :
-      ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) (.second x s) t ∧ C.Does asked j f a (.second x s) t :=
-    ⟨.second x s,by rw [back]; exact ⟨code,tick,there,native',seat,at_⟩,.second (.refl _ _),.second p⟩
+      ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) (.second x was s) t ∧ C.Does asked j f a (.second x was s) t :=
+    ⟨.second x was s,by rw [back]; exact ⟨code,tick,there,native',seat,left,old,at_⟩,.second (.refl _ _),.second p⟩
   have bits : ¬ Collides H C.new.layout.fieldBits asked := by
     rw [placed_bits h.after,placed_bits h.before]; exact safe
   have full := forwarded h.base.fronts.real own native code later
@@ -39,7 +39,7 @@ theorem _root_.Hence.Core.Succession.Checked.second (h : C.Checked) (own : Own m
       (ends : (a'.exit = passed b.exit.success (returned (glance j me seatSlot) x b) (World.Calls.data b.exit) ∧
           a'.pending = if a'.exit.success then returned (glance j me seatSlot) x b else j) ∨
         (G/64 + b.gasLeft < moving (World.Calls.data b.exit).length + 32 ∧ a'.exit = .exception ∧ a'.pending = j)) :
-      ∃ t, C.At asked me a'.pending t ∧ C.Later me (blockTime j) (.second x s) t ∧ C.Does asked j f a' (.second x s) t := by
+      ∃ t, C.At asked me a'.pending t ∧ C.Later me (blockTime j) (.second x was s) t ∧ C.Does asked j f a' (.second x was s) t := by
     have mine : (lentWorld (glance j me seatSlot) x).ledger = j.ledger := rfl
     obtain ⟨b',t,ran₂,_,_,meets,ready⟩ := guest (me := me) (j := lentWorld (glance j me seatSlot) x)
       (f := relayed f x f.data G) (sel := fun _ => True) h.alone (serves_all h.next) trivial own.1 rfl native native' (fine sane) funds (by rw [mine]; exact there) tick.2.1
@@ -52,7 +52,7 @@ theorem _root_.Hence.Core.Succession.Checked.second (h : C.Checked) (own : Own m
     · exact stay p back
     · have world : a'.pending.ledger = b'.pending.ledger := by rw [back]; unfold returned; rw [ok]; rfl
       have time : blockTime a'.pending = blockTime j := ran_time ran
-      refine ⟨.second x t,⟨?_,by rw [time]; exact tick,?_,native',?_,?_⟩,.second (passes_moves own.1 sane funds p),.second p⟩
+      refine ⟨.second x was t,⟨?_,by rw [time]; exact tick,?_,native',?_,left,old,?_⟩,.second (passes_moves own.1 sane funds p),.second p⟩
       · rw [run_code ran]; exact code
       · rw [run_code ran]; exact there
       · rw [passes_still h.still p]; exact seat
@@ -128,7 +128,8 @@ private theorem taken (h : C.Checked) (own : Own me f) (native : precompile me =
     (fine : Sane j f → Sane (lentWorld q.journal x) (relayed f x (handed f.data) G)) :
     ∃ b, run (lentWorld q.journal x) (relayed f x (handed f.data) G) = some b ∧ World.Calls.data b.exit = [] ∧
       ((b.exit.success = false ∧ (G - G/64 < (C.mover.gas.lookup C.sig).getD 0 ∨ f.readOnly = true)) ∨
-        b.exit.success = true ∧ C.new.At asked (account me (install me C.new.runtime b.pending)) (.idle (C.heritage s x)) ∧
+        b.exit.success = true ∧ C.new.At asked (account me (install me C.new.runtime b.pending)) (.idle (C.heritage s x))
+            ((lentWorld q.journal x).ledger.state.current me) ∧
           b.pending.ledger.state.logs = q.journal.ledger.state.logs ∧
           _root_.Hence.Core.Kept me (lentWorld q.journal x) b.pending) := by
   have codeK : q.journal.ledger.code = j.ledger.code := go.code
@@ -178,7 +179,8 @@ theorem _root_.Hence.Core.Succession.Checked.first (h : C.Checked) (own : Own me
     (Option.some.inj (ran₂.symm.trans child) ▸ rest :
       World.Calls.data b.exit = [] ∧
       ((b.exit.success = false ∧ (G - G/64 < (C.mover.gas.lookup C.sig).getD 0 ∨ f.readOnly = true)) ∨
-        b.exit.success = true ∧ C.new.At asked (account me (install me C.new.runtime b.pending)) (.idle (C.heritage s x)) ∧
+        b.exit.success = true ∧ C.new.At asked (account me (install me C.new.runtime b.pending)) (.idle (C.heritage s x))
+            ((lentWorld q.journal x).ledger.state.current me) ∧
           b.pending.ledger.state.logs = q.journal.ledger.state.logs ∧
           _root_.Hence.Core.Kept me (lentWorld q.journal x) b.pending))
   cases relay with
@@ -212,8 +214,8 @@ theorem _root_.Hence.Core.Succession.Checked.first (h : C.Checked) (own : Own me
           exact ite_eq_left ⟨rfl,by rw [seat,seated_shift x.isLt]; exact Nat.lt_succ_self _⟩
         have world : a'.pending.ledger = b.pending.ledger := by rw [left,exit]; exact back
         have codeB := run_code child
-        refine ⟨.second x (C.heritage s x),⟨(congrFun codes me).trans code,by rw [time]; exact tick,
-          (congrFun codes x).trans good,run_native child,heritage_seat h,by rw [account_ledger world]; exact now⟩,
+        refine ⟨.second x (C.leaving s x) (C.heritage s x),⟨(congrFun codes me).trans code,by rw [time]; exact tick,
+          (congrFun codes x).trans good,run_native child,heritage_seat h,_,mine,by rw [account_ledger world]; exact now⟩,
           .upgrade (.refl _ _) (genuine own.1 sane funds) allowed (.refl _ _),.upgrade x input allowed exit ?_ ?_⟩
         · refine ⟨codes,?_,?_,?_,?_,?_⟩ <;> rw [world]
           · exact kept'.balance.trans kept.balance
@@ -265,8 +267,8 @@ theorem _root_.Hence.Core.Succession.Checked.waits (h : C.Checked) (own : Own me
 /-- The second version always answers. -/
 theorem _root_.Hence.Core.Succession.Checked.replies (h : C.Checked) (own : Own me f) (native : precompile me = false)
     (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
-    (at_ : C.At asked me j (.second x s)) : ∃ a, run j f = some a := by
-  obtain ⟨code,tick,there,native',seat,at_⟩ := at_
+    (at_ : C.At asked me j (.second x was s)) : ∃ a, run j f = some a := by
+  obtain ⟨code,tick,there,native',seat,left,old,at_⟩ := at_
   have word : seatOf j me = Spec.seated (C.upgrade.number+1) x.val := by
     rw [← seat,← seats_word h.seatAfter at_.phase.2.1]; rfl
   have later : C.upgrade.number < seatOf j me >>> 160 := by rw [word,seated_shift x.isLt]; exact Nat.lt_succ_self _
@@ -290,7 +292,7 @@ theorem _root_.Hence.Core.Succession.Checked.frames (h : C.Checked) (safe : ¬ C
     ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) s t ∧ C.Does asked j f a s t := by
   cases s with
   | first s => exact h.first own sane funds known safe ran at_
-  | second x s => exact h.second own sane funds known safe ran at_
+  | second x was s => exact h.second own sane funds known safe ran at_
   | astray x c => exact ⟨.astray x c,(congrFun (run_code ran) me).trans at_,.astray x c,.astray x c⟩
 
 end Hence.Core.Sound

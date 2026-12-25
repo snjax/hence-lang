@@ -193,7 +193,7 @@ def Val.with (ρ : Val) (n v : Nat) : Val := {ρ with var := fun i => if i = n t
 
 omit H in
 theorem Val.with_agree (ρ : Val) {n : Nat} (pos : 0 < n) (v : Nat) : Agree n ρ (ρ.with n v) :=
-  ⟨pos,rfl,rfl,fun _ _ => rfl,fun _ lt => ite_eq_right (Nat.ne_of_lt lt),fun _ _ => rfl,fun _ _ => rfl⟩
+  ⟨pos,rfl,rfl,fun _ _ => rfl,fun _ lt => ite_eq_right (Nat.ne_of_lt lt),fun _ _ => rfl,fun _ _ => rfl,rfl⟩
 
 omit H in
 theorem Val.WF.with {ρ : Val} (h : ρ.WF) {n v : Nat} (small : v < modulus) : (ρ.with n v).WF := by

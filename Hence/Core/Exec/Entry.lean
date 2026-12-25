@@ -1,6 +1,6 @@
 import Hence.Core.Exec.Run
 import Hence.Core.Exec.Statement
-import Hence.Core.Exec.Preserve
+import Hence.Core.Spec.Keyed
 import Hence.Core.Sound.Machine
 
 /-! From verified leaves to the statement about one entry. -/
@@ -9,12 +9,14 @@ open EVM World World.Execution
 
 /-- The invariant between calls. Every stored word is a machine word. -/
 structure Package.Ready (P : Package) [Hash] (asked : List EVM.Bytes) (a : Address) (j : State)
-    (s : Spec.State) : Prop where
+    (s : Spec.State) (left : Nat → Nat := fun _ => 0) : Prop where
   code : j.ledger.code a = P.runtime
-  stands : P.Stands asked a j s
+  stands : P.Stands asked a j s left
   valid : Spec.Valid P.spec s
+  keyed : Spec.Keyed P.spec s
   words : ∀ k, k < modulus → j.ledger.state.current a k < modulus
   brief : ∀ k, k < modulus → j.ledger.state.transient a k < modulus
+  quiet : ∀ k, P.guard ≠ some k → j.ledger.state.transient a k = 0
   tick : P.Ticks j.ledger.state.timestamp.val
 
 /-- Facts of the machine, not restrictions of a request. -/
@@ -25,6 +27,16 @@ structure Physical (a : Address) (f : World.Frame) : Prop where
   gas : f.gas < modulus
   value : f.value < modulus
   data : f.data.length < modulus
+
+/-- What every call can rely on. -/
+theorem Physical.real {a : Address} {f : World.Frame} {j : State} (phys : Physical a f) (funds : f.value ≤ j.ledger.balance a)
+    (ether : Sound.supply j.ledger.balance < modulus) : (ctx j f).Real where
+  sender := f.sender.isLt
+  self := f.owner.isLt
+  value := phys.value
+  balance := Nat.lt_of_le_of_lt (Sound.le_supply _ _) ether
+  time := j.ledger.state.timestamp.isLt
+  funds := by change _ ≤ j.ledger.balance f.owner; rw [phys.owner]; exact funds
 
 namespace Exec
 
@@ -39,7 +51,7 @@ def Leaf.Fulfills (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : 
   | .returned => ∃ r, flow = .done r ∧
       l.data.den σ = Abi.encode (Abi.outputs P.spec i) r.values ∧
       l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
-      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store 0)) (P.cells r.state)
+      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store 0)) (P.cells r.state) σ.left
 
 /-- The storage at entry represents the tables `s`, which may be invalid. -/
 structure Leaf.Placed (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop where
@@ -47,7 +59,7 @@ structure Leaf.Placed (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.S
   path : l.state.holds σ
   asks : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked
   safe : ¬ Storage.Collides H P.layout.fieldBits σ.asked
-  stands : P.Stands σ.asked σ.frame.owner σ.base s
+  stands : P.Stands σ.asked σ.frame.owner σ.base s σ.left
   tick : P.Ticks σ.base.ledger.state.timestamp.val
 
 structure Leaf.Assumes (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop extends
@@ -68,15 +80,15 @@ abbrev Route := List Fact
 
 def Route.start (r : Route) : Sym := {path := r}
 
-def entryVal (asked : List EVM.Bytes) (j : State) (f : World.Frame) : Val :=
-  {frame := f, asked, world := fun _ => j, var := fun _ => 0, reply := fun _ => []}
+def entryVal (asked : List EVM.Bytes) (j : State) (f : World.Frame) (left : Nat → Nat := fun _ => 0) : Val :=
+  {frame := f, asked, world := fun _ => j, var := fun _ => 0, reply := fun _ => [], left}
 
 variable [H : Hash] {P : Package} {asked : List EVM.Bytes} {a : Address} {j : State}
-  {f : World.Frame} {s : Spec.State}
+  {f : World.Frame} {s : Spec.State} {left : Nat → Nat}
 
 omit H in
-theorem entry_wf [H : Hash] (ready : P.Ready asked a j s) (phys : Physical a f) (funds : f.value ≤ j.ledger.balance a)
-    (ether : Sound.supply j.ledger.balance < modulus) (size : P.runtime.length < modulus) : (entryVal asked j f).WF := by
+theorem entry_wf [H : Hash] (ready : P.Ready asked a j s left) (phys : Physical a f) (funds : f.value ≤ j.ledger.balance a)
+    (ether : Sound.supply j.ledger.balance < modulus) (size : P.runtime.length < modulus) : (entryVal asked j f left).WF := by
   refine ⟨phys.gas,phys.value,by change f.value ≤ j.ledger.balance f.owner; rw [phys.owner]; exact funds,fun b => ?_,fun _ => Nat.two_pow_pos 256,fun _ k h => ?_,fun _ k h => ?_,
     fun _ => Nat.lt_of_le_of_lt (Sound.le_supply _ _) ether⟩
   · cases b with
@@ -91,7 +103,7 @@ theorem entry_wf [H : Hash] (ready : P.Ready asked a j s) (phys : Physical a f) 
     rw [phys.owner]; exact ready.brief k h
 
 omit H in
-theorem entry_rep [H : Hash] (r : Route) : Rep (entryVal asked j f) r.start (start j f) :=
+theorem entry_rep [H : Hash] (r : Route) : Rep (entryVal asked j f left) r.start (start j f) :=
   ⟨⟨rfl,rfl,rfl,rfl,rfl,⟨rfl,rfl,rfl,rfl,rfl,rfl,fun _ _ => ⟨rfl,rfl⟩,rfl,rfl,
     (List.append_nil _).symm,fun _ m => absurd m List.not_mem_nil,
     fun _ m => absurd m List.not_mem_nil,fun _ m => by cases m⟩⟩,
@@ -101,16 +113,16 @@ omit H in
 theorem after_nil (g : Spec.Flow) : g.after [] = some g := by cases g <;> rfl
 
 /-- One entry through one route. -/
-theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f) (funds : f.value ≤ j.ledger.balance a)
+theorem entry_sound (ready : P.Ready asked a j s left) (phys : Physical a f) (funds : f.value ≤ j.ledger.balance a)
     (ether : Sound.supply j.ledger.balance < modulus)
-    (size : P.runtime.length < modulus) {c : Code} (closed : c.outside = none) (uncut : c.cuts = []) (img : c.For P.runtime)
+    (size : P.runtime.length < modulus) (typed : P.spec.keyed = true) {c : Code} (closed : c.outside = none) (uncut : c.cuts = []) (img : c.For P.runtime)
     (hashes : ∀ b ∈ Storage.hashed j (start j f), b ∈ asked)
     (safe : ¬ Storage.Collides H P.layout.fieldBits asked)
     {r : Route} {n : Nat} {ls : List Leaf} (run_ : exec c n r.start = .ok ls)
-    (route : ∀ x ∈ r, x.holds (entryVal asked j f))
+    (route : ∀ x ∈ r, x.holds (entryVal asked j f left))
     (good : ∀ l ∈ ls, l.Good P) (plain : ∀ l ∈ ls, l.plain = true)
     (bound : ∀ l ∈ ls, l.Void ∨ l.state.need ≤ P.claim f.data) :
-    ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t := by
+    ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t left := by
   have wf := entry_wf (f := f) ready phys funds ether size
   have native : World.Calls.precompile f.codeAt = false := by rw [phys.code]; exact phys.native
   have open_ : run j f = eval j (start j f) := by
@@ -122,12 +134,13 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f) (funds :
   have frame : σ.frame = f := ag.frame
   have base : σ.base = j := ag.base
   have asks : σ.asked = asked := ag.asked
+  have rests : σ.left = left := ag.left
   have shape := plain l mem
   simp only [Leaf.plain,Bool.and_eq_true,decide_eq_true_eq,List.isEmpty_iff] at shape
   obtain ⟨⟨ep,out⟩,tw⟩ := shape
   have assume (x : ∀ b ∈ l.state.asks, b.bytes σ ∈ σ.asked) : l.Assumes P σ s :=
     ⟨⟨wf',holds,x,by rw [asks]; exact safe,
-     by rw [asks,frame,base,phys.owner]; exact ready.stands,by rw [base]; exact ready.tick⟩,ready.valid⟩
+     by rw [asks,frame,base,phys.owner,rests]; exact ready.stands,by rw [base]; exact ready.tick⟩,ready.valid⟩
   cases ends with
   | short o low =>
     exact ⟨_,s,open_.trans o,.short (Nat.lt_of_lt_of_le (frame ▸ low)
@@ -136,7 +149,7 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f) (funds :
     have g := good l mem σ s (assume at_.links.asks)
     simp only [Leaf.Fulfills,kind,frame] at g
     exact ⟨_,s,open_.trans o,.static g.1 g.2 rfl,ready⟩
-  | done q left at_ seen kind o paid _ _ =>
+  | done q over at_ seen kind o paid _ _ =>
     have g := good l mem σ s (assume at_.links.asks)
     have links := at_.links
     cases k : l.kind with
@@ -148,7 +161,7 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f) (funds :
       exact ⟨_,s,open_.trans o,.failed why ⟨0,_,after_nil _,flow⟩
         (by rw [← data]; rfl) rfl seen,ready⟩
     | returned =>
-      simp only [Leaf.Fulfills,k,frame,base,asks] at g
+      simp only [Leaf.Fulfills,k,frame,base,asks,rests] at g
       obtain ⟨r,flow,data,logs,store⟩ := g
       rw [k] at o
       have cur : q.journal.ledger.state.current f.owner = l.state.writes.over σ (σ.store 0) := by
@@ -171,12 +184,16 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f) (funds :
       rw [frame] at oth
       refine ⟨_,r.state,open_.trans o,.done r ⟨_,after_nil _,flow⟩ (by rw [← data]; rfl)
         (lg.trans (by rw [logs])) ?_ ⟨code,bal,non,tm,oth,trans_⟩ seen,?_⟩
-      · change Storage.Represents _ _ (q.journal.ledger.state.current f.owner) _
-        rw [cur]; exact store
-      · refine ⟨?_,?_,Spec.enter_valid ready.valid flow,?_,?_,?_⟩
+      · intro l h
+        change Storage.Represents _ _ (q.journal.ledger.state.current f.owner) _ _
+        rw [cur]; exact store.trade (by have := ready.stands; rwa [← phys.owner] at this) h
+      · have good : Spec.Proper P.spec r.state := by
+          have := Spec.enter_holds typed (phys.real funds ether) ⟨ready.valid,ready.keyed⟩ (Abi.input P.spec f.data)
+          rw [flow] at this; exact this
+        refine ⟨?_,?_,good.1,good.2,?_,?_,fun x other => ?_,?_⟩
         · change q.journal.ledger.code a = _
           rw [code]; exact ready.code
-        · change Storage.Represents _ _ (q.journal.ledger.state.current a) _
+        · change Storage.Represents _ _ (q.journal.ledger.state.current a) _ _
           rw [← phys.owner,cur]; exact store
         · intro x small
           change q.journal.ledger.state.current a x < _
@@ -194,6 +211,8 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f) (funds :
         · intro x small
           change q.journal.ledger.state.transient a x < _
           rw [← phys.owner,trans_,phys.owner]; exact ready.brief x small
+        · change q.journal.ledger.state.transient a x = 0
+          rw [← phys.owner,trans_,phys.owner]; exact ready.quiet x other
         · change P.Ticks q.journal.ledger.state.timestamp.val
           rw [tm]; exact ready.tick
 

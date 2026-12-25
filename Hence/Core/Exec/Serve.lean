@@ -236,7 +236,7 @@ theorem Library.right {source : String} {Q : Package} {N : Needs} (lib : Library
     rw [e] at law; exact law
   have claim : Q.claim f.data = (Way.method m).claim Q := by unfold Package.claim; rw [target]; rfl
   obtain ⟨a,ψ,done,acts,cheap⟩ := lib.answers (asked := []) (me := f.owner) (by rw [code,same]) ⟨rfl,codeAt⟩ native sane
-    (by rw [value]; exact Nat.zero_le _) sized words brief (fun h => by obtain ⟨_,h,_⟩ := h; cases h) needs
+    (by rw [value]; exact Nat.zero_le _) sized (fun h => by obtain ⟨_,h,_⟩ := h; cases h) needs
   rw [ran] at done
   cases done
   refine ⟨(readOnly ran ro).1,?_⟩

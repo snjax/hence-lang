@@ -303,7 +303,7 @@ theorem Leaf.Presumes.placed (h : l.Presumes P init σ o) : l.Placed P σ Spec.S
   safe := h.safe
   stands := by
     unfold Package.Stands
-    rw [h.blank]
+    rw [h.blank,h.bare]
     have : P.cells Spec.State.empty = fun _ => 0 := by
       funext c; unfold Package.cells; split
       · exact Piece.of_zero _
@@ -343,7 +343,10 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
   have wire : P.spec.creation.inputs.all Abi.Slot.taken = true := by
     simp only [Package.sane,Abi.static,Bool.and_eq_true] at sane
     exact sane.2.1.1.1.1.1.1.2
-  refine ⟨size,deposit,fun c args ok => Abi.create_encoded fits wire (by omega) ok c,?_⟩
+  have complete : P.housed = true := by
+    simp only [Package.sane,Bool.and_eq_true] at sane
+    exact sane.1.2
+  refine ⟨complete,size,deposit,fun c args ok => Abi.create_encoded fits wire (by omega) ok c,?_⟩
   split at run
   · next ls eq =>
     simp only [decide_eq_true_eq] at run
@@ -391,7 +394,7 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
         exact plain.1.1
       have stand := stand once
       unfold Leaf.tables Val.tables at stand
-      rw [epoch,ite_eq_left rfl] at stand
+      rw [epoch,ite_eq_left rfl,h.bare] at stand
       rwa [show σ.store 0 = fun _ => 0 from h.blank] at stand
   · cases run
 

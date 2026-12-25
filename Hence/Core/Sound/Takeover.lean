@@ -47,6 +47,47 @@ theorem lookup_self {ts : List String} {x y : String} (h : (ts.map fun t => (t,t
 variable [H : Hash] {C : Succession} {asked : List Bytes} {me x : Address} {J : State} {f : Frame}
   {s₁ : Spec.State}
 
+/-- The change writes only where the second version has a field. Every other slot is as before. -/
+theorem tidy_rest (h : C.tidy = true) {s : Spec.State} {before after : Nat → Nat}
+    (first : Represents C.mover.layout asked before (C.mover.cells s) before)
+    (then_ : Represents C.mover.layout asked after (C.mover.cells (C.upgrade.moved C.keep s)) before) (x : Nat)
+    (out : C.new.layout.Outside asked x) : after x = before x := by
+  by_cases far : C.mover.layout.Outside asked x
+  · exact then_.rest x far
+  obtain ⟨c,far⟩ := Classical.not_forall.mp far
+  obtain ⟨valid,far⟩ := Classical.not_imp.mp far
+  obtain ⟨known,far⟩ := Classical.not_imp.mp far
+  obtain rfl := Classical.not_not.mp far
+  rw [then_.read valid known,first.read valid known]
+  unfold Package.cells
+  split
+  · next t p found =>
+    refine congrArg p.part.of (Spec.update_other (Classical.byContradiction fun no => ?_) s)
+    obtain ⟨flat,written⟩ := not_or.mp no
+    have flat := Classical.not_not.mp flat
+    have written := Classical.not_not.mp written
+    have place := List.find?_some found
+    simp only [decide_eq_true_eq] at place
+    have all := List.all_eq_true.mp h _ (List.mem_of_find?_eq_some found)
+    dsimp only at all
+    unfold Succession.settled at all
+    rw [List.contains_iff_mem.mpr written,Bool.not_true,Bool.false_or] at all
+    split at all <;> try contradiction
+    next slots at_ =>
+    obtain ⟨e,mem,here⟩ := List.any_eq_true.mp all
+    split at here <;> try contradiction
+    next mine =>
+    obtain ⟨k,lt,ek⟩ := List.getElem_of_mem mem
+    obtain ⟨i,small,ei⟩ := List.getElem_of_mem (List.contains_iff_mem.mp here)
+    have found' : C.new.layout.entries[k]? = some (.scalar mine) := by rw [List.getElem?_eq_getElem lt,ek]
+    refine out ⟨k,[],i⟩ ⟨_,found',rfl,small⟩ (fun b e => by unfold Storage.Layout.preimage at e; dsimp only at e; rw [found'] at e; cases e) ?_
+    unfold Storage.Layout.slot
+    dsimp only
+    rw [found',← place.1,at_,← place.2]
+    dsimp only
+    rw [List.getElem?_eq_getElem small,ei]; rfl
+  · rfl
+
 /-- What the second version does when the first one hands over to it. It can only lack gas, or be forbidden to write. -/
 theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owner = me) (at_x : f.codeAt = x)
     (native : precompile me = false) (native' : precompile x = false) (sane : Sane J f) (funds : f.value ≤ J.ledger.balance me)
@@ -57,24 +98,53 @@ theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owne
     (known : ∀ b ∈ hashed J (start J f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked) :
     ∃ b, run J f = some b ∧ World.Calls.data b.exit = [] ∧
       ((b.exit.success = false ∧ (f.gas < C.mover.claim f.data ∨ f.readOnly = true)) ∨
-        b.exit.success = true ∧ C.new.At asked (account me (install me C.new.runtime b.pending)) (.idle (C.upgrade.state s₁)) ∧
+        b.exit.success = true ∧ C.new.At asked (account me (install me C.new.runtime b.pending)) (.idle (C.upgrade.state s₁))
+            (J.ledger.state.current me) ∧
           b.pending.ledger.state.logs = J.ledger.state.logs ∧ _root_.Hence.Core.Kept me J b.pending) := by
   have O := Spec.Upgrade.orderly_sound h.orderly
   have valid : Spec.Valid C.upgrade.old s₁ := by rw [h.was]; exact at_.phase.2.2
   let s₂ : Spec.State := fun t ks =>
-    if t ∈ C.upgrade.fresh C.keep then J.ledger.state.current me (C.mover.slotOf t) else s₁ t ks
+    if t ∈ C.upgrade.fresh C.keep then if ks = [] then J.ledger.state.current me (C.mover.slotOf t) else 0 else s₁ t ks
   have same : ∀ t ∈ C.upgrade.old.tables.map (·.name), s₁ t = s₂ t := fun t m => by
     funext ks
     exact (ite_eq_right fun f => O.apart t f m).symm
-  have rep : Represents C.mover.layout asked (J.ledger.state.current me) (C.mover.cells s₂) :=
+  have rep : Represents C.mover.layout asked (J.ledger.state.current me) (C.mover.cells s₂) (J.ledger.state.current me) :=
     placed_sound h.before at_.phase.2.1 (fun y y' ks nf look _ => by
       have look : ((C.old.spec.tables.map (·.name)).map fun t => (t,t)).lookup y = some y' := by
         rw [List.map_map]; exact look
       rw [lookup_self look]
-      exact ite_eq_right nf) fun y m => ite_eq_left m
+      exact ite_eq_right nf) (fun y m => (ite_eq_left m).trans (ite_eq_left rfl)) fun _ _ => rfl
   have valid₂ : Spec.Valid C.mover.spec s₂ := by rw [h.move]; exact Spec.Upgrade.move_valid O same valid
-  have there : C.mover.At asked (account me (install me C.mover.runtime J)) (.idle s₂) :=
-    ⟨ite_eq_left rfl,at_.words,at_.brief,by unfold Package.lock; rw [h.unlocked],rep,valid₂⟩
+  have before := at_.keyed s₁ rfl
+  have keyed₂ : Spec.Keyed C.mover.spec s₂ := fun T ks some_ => by
+    rw [h.move]
+    by_cases new : T ∈ C.upgrade.fresh C.keep
+    · by_cases flat : ks = []
+      · subst flat
+        exact ⟨{name := T, value := .uint},List.mem_append_right _ (List.mem_map_of_mem new),rfl,trivial⟩
+      · exact absurd ((ite_eq_left new).trans (ite_eq_right flat)) some_
+    · have e : s₂ T ks = s₁ T ks := ite_eq_right new
+      obtain ⟨u,m,name,suits⟩ := before T ks (e ▸ some_)
+      exact ⟨u,List.mem_append_left _ (h.was ▸ m),name,suits⟩
+  have keyed : Spec.Keyed C.new.spec (C.upgrade.state s₁) := fun T ks some_ => by
+    unfold Spec.Upgrade.state at some_
+    split at some_
+    · next e found =>
+      split at some_
+      · next flat =>
+        obtain ⟨u,m,ok⟩ := List.any_eq_true.mp (List.all_eq_true.mp h.typed _ (Spec.lookup_mem found))
+        simp only [Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at ok
+        exact ⟨u,m,ok.1,by rw [ok.2,flat]; trivial⟩
+      · exact absurd rfl some_
+    · next t found =>
+      obtain ⟨u,m,ok⟩ := List.any_eq_true.mp (List.all_eq_true.mp h.typed _ (Spec.lookup_mem found))
+      simp only [Bool.and_eq_true,beq_iff_eq,List.all_eq_true,Bool.or_eq_true,bne_iff_ne] at ok
+      obtain ⟨v,mv,name,suits⟩ := before t ks some_
+      exact ⟨u,m,ok.1,suits.roomier ((ok.2 v mv).resolve_left fun no => no name)⟩
+    · exact absurd rfl some_
+  have there : C.mover.At asked (account me (install me C.mover.runtime J)) (.idle s₂) (J.ledger.state.current me) :=
+    ⟨ite_eq_left rfl,at_.words,at_.brief,fun k _ => at_.quiet k (by rw [show C.old.guard = none from h.base.fronts.free]; nofun),fun _ e => by cases e; exact keyed₂,
+      by unfold Package.lock; rw [h.unlocked],rep,valid₂⟩
   have closed : C.mover.solitary = true := by
     have := h.alone
     simp only [Package.solitary,Bool.and_eq_true] at this ⊢
@@ -117,8 +187,10 @@ theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owne
     rw [outs] at exit
     subst own
     refine ⟨by rw [exit]; rfl,.inr ⟨by rw [exit]; rfl,?_,by simpa using logs,kept⟩⟩
-    refine ⟨ite_eq_left rfl,ready.words,ready.brief,by unfold Package.lock; rw [h.free],?_,h.sound.valid s₁ valid⟩
-    refine placed_sound h.after stands (fun y y' ks _ look one => ?_) (fun _ m => absurd m List.not_mem_nil)
+    refine ⟨ite_eq_left rfl,ready.words,ready.brief,fun k _ => ready.quiet k (by rw [h.unlocked]; nofun),
+      fun _ e => by cases e; exact keyed,by unfold Package.lock; rw [h.free],?_,h.sound.valid s₁ valid⟩
+    have stands := stands _ rep
+    refine placed_sound h.after stands (fun y y' ks _ look one => ?_) (fun _ m => absurd m List.not_mem_nil) (tidy_rest h.tidy rep stands)
     rw [Spec.Upgrade.state_within O same]
     refine Spec.Upgrade.moved_state O s₂ look ks fun ⟨e,he⟩ => one ?_
     exact List.mem_filterMap.mpr ⟨_,Spec.lookup_mem he,rfl⟩

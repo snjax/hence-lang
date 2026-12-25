@@ -107,9 +107,9 @@ theorem upgrade_called {P : Package} {g : Spec.Upgradeable} {n cost steps at_ : 
   obtain rfl : w = x := List.head_eq_of_cons_eq e
   exact ⟨⟨w,small⟩,rfl,rfl,by omega,allowed,result⟩
 
-theorem at_of_ready {P : Package} [H : Hash] {asked : List Bytes} {me : Address} {J : State} {s : Spec.State}
-    (free : P.guard = none) (r : P.Ready asked me J s) : P.At asked (account me J) (.idle s) :=
-  ⟨r.code,r.words,r.brief,by unfold Package.lock; rw [free],r.stands,r.valid⟩
+theorem at_of_ready {P : Package} [H : Hash] {asked : List Bytes} {me : Address} {J : State} {s : Spec.State} {left : Nat → Nat}
+    (free : P.guard = none) (r : P.Ready asked me J s left) : P.At asked (account me J) (.idle s) left :=
+  ⟨r.code,r.words,r.brief,r.quiet,fun _ e => by cases e; exact r.keyed,by unfold Package.lock; rw [free],r.stands,r.valid⟩
 
 theorem seated_shift {n x : Nat} (small : x < 2^160) : Spec.seated n x >>> 160 = n := by
   unfold Spec.seated
@@ -143,7 +143,7 @@ theorem _root_.Hence.Core.Replaceable.Checked.opening (h : B.Checked) (own : Own
   obtain ⟨code,tick,at_⟩ := at_
   obtain ⟨steps,arrive⟩ := h.arrives
   have start_ : B.old.Ready asked me (install me B.old.runtime j) s :=
-    ⟨at_.code,at_.phase.2.1,at_.phase.2.2,at_.words,at_.brief,tick⟩
+    ⟨at_.code,at_.phase.2.1,at_.phase.2.2,at_.keyed _ rfl,at_.words,at_.brief,at_.quiet,tick⟩
   have entry : Seen B.old.runtime (headPlaces ++ bodyPlaces B.old.runtime) (start j f).cpu.pc :=
     .inl (List.mem_append_left _ List.mem_cons_self)
   have image_ : image (start j f) = B.code := by

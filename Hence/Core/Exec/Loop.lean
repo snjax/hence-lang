@@ -163,7 +163,7 @@ def Val.land (ρ : Val) (b : Nat) (vars : List Site) (p : Process) : Val :=
 
 theorem Val.land_agree (ρ : Val) {b : Nat} (pos : 0 < b) (vars : List Site) (p : Process) :
     Agree b ρ (ρ.land b vars p) :=
-  ⟨pos,rfl,rfl,fun _ _ => rfl,fun _ lt => ite_eq_right (by omega),fun _ _ => rfl,fun _ _ => rfl⟩
+  ⟨pos,rfl,rfl,fun _ _ => rfl,fun _ lt => ite_eq_right (by omega),fun _ _ => rfl,fun _ _ => rfl,rfl⟩
 
 theorem Val.WF.land [H : Hash] {ρ : Val} (h : ρ.WF) (b : Nat) (vars : List Site) (p : Process)
     (small : ∀ x ∈ p.cpu.stack, x < modulus) : (ρ.land b vars p).WF := by
@@ -627,7 +627,7 @@ theorem meeting_made {c : Cut} {s t : Sym} {h : Loop} (e : s.meeting t c = .ok h
 
 theorem Agree.mono {m n : Nat} (h : Agree m ρ σ) (le : n ≤ m) (pos : 0 < n) : Agree n ρ σ :=
   ⟨pos,h.frame,h.asked,fun i lt => h.world i (by omega),fun i lt => h.var i (by omega),fun i lt => h.reply i (by omega),
-    fun i lt => h.state i (by omega)⟩
+    fun i lt => h.state i (by omega),h.left⟩
 
 theorem Loop.Made.words (m : h.Made l) : h.args.all (W.within h.head.vars) = true := by
   have w := m.within

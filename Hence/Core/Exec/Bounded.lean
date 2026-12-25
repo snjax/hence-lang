@@ -131,8 +131,8 @@ def Package.houses (P : Package) (l : Spec.Limit) : Bool :=
 
 /-- Two valid states of one storage have the same values there. -/
 theorem Package.houses_same {P : Package} [Hash] {asked : List EVM.Bytes} {store : Nat → Nat} {s t : Spec.State}
-    {l : Spec.Limit} (home : P.houses l = true) (a : Storage.Represents P.layout asked store (P.cells s))
-    (b : Storage.Represents P.layout asked store (P.cells t)) (hs : Spec.Valid P.spec s) (ht : Spec.Valid P.spec t)
+    {l : Spec.Limit} {left : Nat → Nat} (home : P.houses l = true) (a : Storage.Represents P.layout asked store (P.cells s) left)
+    (b : Storage.Represents P.layout asked store (P.cells t) left) (hs : Spec.Valid P.spec s) (ht : Spec.Valid P.spec t)
     {ks : List Nat} (fit : Spec.keysFit l.keys ks) : s l.table ks = t l.table ks := by
   have same (c : Storage.Cell) (valid : P.layout.Valid c) : P.cells s c = P.cells t c := a.same b valid
   unfold houses at home

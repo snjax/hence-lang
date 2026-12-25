@@ -204,7 +204,7 @@ theorem Steps.run {e : Exit} {left : Nat} (native : precompile f.codeAt = false)
   exact (a.eval j).trans (halt stop j)
 
 /-- The word at the seat is what the specification says. -/
-theorem seats_word (h : P.seats = true) {phys : Nat → Nat} (rep : Storage.Represents P.layout asked phys (P.cells s)) :
+theorem seats_word (h : P.seats = true) {phys left : Nat → Nat} (rep : Storage.Represents P.layout asked phys (P.cells s) left) :
     phys seatSlot = s Spec.seat [] := by
   simp only [Package.seats,Option.any_eq_true,Bool.and_eq_true,beq_iff_eq] at h
   obtain ⟨⟨k,_⟩,_,entry,place⟩ := h
@@ -274,7 +274,7 @@ theorem Fronts.call (F : Fronts P R n) (cert : P.Runtime) (own : Own me f) (nati
   obtain ⟨owner,here⟩ := own
   subst here
   have ready : P.Ready asked f.codeAt (install f.codeAt P.runtime j) s :=
-    ⟨at_.code,at_.phase.2.1,at_.phase.2.2,at_.words,at_.brief,tick⟩
+    ⟨at_.code,at_.phase.2.1,at_.phase.2.2,at_.keyed _ rfl,at_.words,at_.brief,at_.quiet,tick⟩
   have entry : Seen P.runtime (headPlaces ++ bodyPlaces P.runtime) (start j f).cpu.pc :=
     .inl (List.mem_append_left _ List.mem_cons_self)
   obtain ⟨o,t,ran,meets,after⟩ := cert.call ready ⟨owner,rfl,native,sane.gas,sane.value,sane.data⟩ funds sane.ether

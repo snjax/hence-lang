@@ -1,5 +1,6 @@
 import Hence.Core.Sound.Create
 import Hence.Core.Exec.Statement
+import Hence.Core.Spec.Keys
 
 /-! What a certificate says about a frame that calls or creates other contracts.
 
@@ -327,16 +328,43 @@ def Package.lock (P : Package) (x : Account) : Nat :=
   | none => 0
   | some k => x.transient k
 
+/-- The state that others can see in this phase. There is none while a call leaves no method open. -/
+def Phase.state? : Phase → Option Spec.State
+  | .idle s => some s
+  | .busy w => w.map (·.state)
+
 /-- The account of the contract in a phase. -/
-structure Package.At (P : Package) [Hash] (asked : List Bytes) (x : Account) (φ : Phase) : Prop where
+structure Package.At (P : Package) [Hash] (asked : List Bytes) (x : Account) (φ : Phase)
+    (left : Nat → Nat := fun _ => 0) : Prop where
   code : x.code = P.runtime
   words : ∀ k, k < modulus → x.storage k < modulus
   brief : ∀ k, k < modulus → x.transient k < modulus
-  phase : match φ with
-    | .idle s => P.lock x = 0 ∧ Represents P.layout asked x.storage (P.cells s) ∧ Spec.Valid P.spec s
+  /-- The contract keeps nothing in the transient storage besides its lock. -/
+  quiet : ∀ k, P.guard ≠ some k → x.transient k = 0
+  /-- No entry has a value whose keys are not of the types of its table. -/
+  keyed : ∀ s, φ.state? = some s → Spec.Keyed P.spec s
+  phase : match (generalizing := false) φ with
+    | .idle s => P.lock x = 0 ∧ Represents P.layout asked x.storage (P.cells s) left ∧ Spec.Valid P.spec s
     | .busy none => P.lock x ≠ 0 ∧ P.windows.lookup (P.lock x) = none
     | .busy (some w) => P.lock x ≠ 0 ∧ P.windows.lookup (P.lock x) = some w.methods ∧
-        Represents P.layout asked x.storage (P.cells w.state) ∧ Spec.Valid P.spec w.state
+        Represents P.layout asked x.storage (P.cells w.state) left ∧ Spec.Valid P.spec w.state
+
+/-- Nobody else changes the storage of a contract that rests. A transaction may end meanwhile. -/
+theorem Package.At.later {P : Package} [Hash] {asked : List Bytes} {x y : Account} {s : Spec.State} {left : Nat → Nat}
+    (h : P.At asked x (.idle s) left) (code : y.code = x.code) (storage : y.storage = x.storage)
+    (transient : y.transient = x.transient ∨ y.transient = fun _ => 0) : P.At asked y (.idle s) left := by
+  obtain ⟨body,words,brief,quiet,keyed,lock,stands,valid⟩ := h
+  have none_ (k : Nat) (zero : x.transient k = 0) : y.transient k = 0 := by
+    rcases transient with e | e <;> rw [e]
+    exact zero
+  refine ⟨code.trans body,by rw [storage]; exact words,?_,fun k other => none_ k (quiet k other),keyed,?_,by rw [storage]; exact stands,valid⟩
+  · rcases transient with e | e <;> rw [e]
+    · exact brief
+    · exact fun _ _ => Nat.two_pow_pos 256
+  · unfold Package.lock at lock ⊢
+    split
+    · rfl
+    next k eq => rw [eq] at lock; exact none_ k lock
 
 /-- The lock tells whether a contract rests. -/
 theorem Package.At.rests {P : Package} [Hash] {asked : List Bytes} {x : Account} {φ : Phase} {s : Spec.State}
@@ -572,7 +600,7 @@ theorem Package.Acts.later {vs : List Talk} (h : P.Acts asked j f φ vs a ψ) (o
 
 omit H in
 private theorem at_credit [Hash] {x : Account} (h : P.At asked x φ) (v : Nat) :
-    P.At asked (x.credit v) φ := ⟨h.code,h.words,h.brief,h.phase⟩
+    P.At asked (x.credit v) φ := ⟨h.code,h.words,h.brief,h.quiet,h.keyed,h.phase⟩
 
 theorem children_talks {n : Nat} (low : p.env.gas < n) (done : eval entry p = some a) :
     ∀ t ∈ children entry n p, ∃ v ∈ talks n p, ∃ b, v.result = .called t b := by

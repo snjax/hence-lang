@@ -61,6 +61,8 @@ structure Val where
   /-- The tables of the specification when call `i` returned. They matter only if
   the call left methods open. -/
   state : Nat → String → List Nat → Nat := fun _ _ _ => 0
+  /-- What was in the storage before the contract. It matters only where the contract has no cell. -/
+  left : Nat → Nat := fun _ => 0
 
 abbrev Val.base (ρ : Val) : Journal := ρ.world 0
 
@@ -286,10 +288,11 @@ structure Agree (n : Nat) (ρ σ : Val) : Prop where
   var : ∀ i, i < n → σ.var i = ρ.var i
   reply : ∀ i, i < n → σ.reply i = ρ.reply i
   state : ∀ i, i < n → σ.state i = ρ.state i
+  left : σ.left = ρ.left
 
 omit H in
 theorem Agree.refl {n : Nat} (pos : 0 < n) (ρ : Val) : Agree n ρ ρ :=
-  ⟨pos,rfl,rfl,fun _ _ => rfl,fun _ _ => rfl,fun _ _ => rfl,fun _ _ => rfl⟩
+  ⟨pos,rfl,rfl,fun _ _ => rfl,fun _ _ => rfl,fun _ _ => rfl,fun _ _ => rfl,rfl⟩
 
 omit H in
 theorem Agree.trans {n m : Nat} {ρ σ τ : Val} (h : Agree n ρ σ) (k : Agree m σ τ)
@@ -298,7 +301,7 @@ theorem Agree.trans {n m : Nat} {ρ σ τ : Val} (h : Agree n ρ σ) (k : Agree 
    fun i lt => (k.world i (Nat.lt_of_lt_of_le lt le)).trans (h.world i lt),
    fun i lt => (k.var i (Nat.lt_of_lt_of_le lt le)).trans (h.var i lt),
    fun i lt => (k.reply i (Nat.lt_of_lt_of_le lt le)).trans (h.reply i lt),
-   fun i lt => (k.state i (Nat.lt_of_lt_of_le lt le)).trans (h.state i lt)⟩
+   fun i lt => (k.state i (Nat.lt_of_lt_of_le lt le)).trans (h.state i lt),k.left.trans h.left⟩
 
 omit H in
 theorem Agree.base {n : Nat} {ρ σ : Val} (h : Agree n ρ σ) : σ.base = ρ.base := h.world 0 h.pos

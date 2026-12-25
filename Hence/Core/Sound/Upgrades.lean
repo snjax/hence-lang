@@ -45,6 +45,8 @@ structure Guarantee (init : Bytes) (need : Nat) : Prop where
   lives : B.whole.Pledge init need B.course .first (fun _ _ _ => True) B.old.Ticks
   /-- No field is missing in the states that `lives` speaks about. -/
   determined : B.old.Determined
+  /-- No storage changes but that of the entries that the specification changes. -/
+  confined : B.old.Confined
 
 end Replaceable
 
@@ -56,7 +58,7 @@ variable (C : Succession)
 def Waits (j : State) (f : Frame) : Stage → Prop
   | .first s => ∃ x : Address, Abi.input C.old.spec f.data = .method C.sig [x.val] ∧
       C.upgrade.gate.Allows s (ctx j f) ∧ (j.ledger.code x = C.new.runtime → precompile x = true)
-  | .second _ _ => False
+  | .second _ _ _ => False
   | .astray _ _ => True
 
 def course (_ : Hash) (asked : List Bytes) (me : Address) : Course Stage where
@@ -99,6 +101,9 @@ structure Guarantee (init : Bytes) (need : Nat) : Prop where
   lives : C.base.whole.Pledge init need C.course .first C.Keeps C.Ticks
   /-- No field is missing in the states of the first version, and none in those of the second one. -/
   determined : C.old.Determined ∧ C.new.Determined
+  /-- No storage changes but that of the entries that the specification changes. In a slot without an entry the second
+      version finds what the first one left, and leaves it there. -/
+  confined : C.old.Confined ∧ C.new.Confined
   /-- The invariants of the second version hold when it begins, every new field has a value, and the views that both
       versions have give the same answers. -/
   sound : C.upgrade.Sound C.new.spec
@@ -117,37 +122,20 @@ variable [H : Hash] {asked : List Bytes} {me : Address} {j k : State} {f : Frame
 
 /-- Others leave the state of the contract alone. -/
 theorem at_next {P : Package} {V : Bytes} {Link : State → State → Prop} {Time : Nat → Prop}
-    (at_ : P.At asked (account me (install me V j)) (.idle s)) (link : Between me Link Time j k) :
-    P.At asked (account me (install me V k)) (.idle s) := by
-  obtain ⟨code,words,brief,lock,stands,valid⟩ := at_
-  refine ⟨?_,?_,?_,?_,?_,valid⟩
-  · exact (ite_eq_left rfl).trans ((ite_eq_left rfl : (install me V j).ledger.code me = V).symm.trans code)
-  · change ∀ n, _ → k.ledger.state.current me n < _
-    rw [link.storage]; exact words
-  · change ∀ n, _ → k.ledger.state.transient me n < _
-    rcases link.transient with e | e <;> rw [e]
-    · exact brief
-    · exact fun _ _ => Nat.two_pow_pos 256
-  · unfold Package.lock at lock ⊢
-    split
-    · rfl
-    next n eq =>
-      rw [eq] at lock
-      change k.ledger.state.transient me n = 0
-      rcases link.transient with e | e <;> rw [e]
-      exact lock
-  · change Represents _ _ (k.ledger.state.current me) _
-    rw [link.storage]; exact stands
+    {left : Nat → Nat} (at_ : P.At asked (account me (install me V j)) (.idle s) left) (link : Between me Link Time j k) :
+    P.At asked (account me (install me V k)) (.idle s) left :=
+  at_.later ((ite_eq_left rfl : (install me V k).ledger.code me = V).trans
+    (ite_eq_left rfl : (install me V j).ledger.code me = V).symm) link.storage link.transient
 
 theorem at_whole {P : Package} {R : Bytes} (at_ : ({P with runtime := R} : Package).At asked (account me j) (.idle s)) :
     j.ledger.code me = R ∧ P.At asked (account me (install me P.runtime j)) (.idle s) :=
-  ⟨at_.code,ite_eq_left rfl,at_.words,at_.brief,at_.phase⟩
+  ⟨at_.code,ite_eq_left rfl,at_.words,at_.brief,at_.quiet,at_.keyed,at_.phase⟩
 
 end Sound
 
 theorem Replaceable.Certificate.guarantee {B : Replaceable} {init : Bytes} {need : Nat} (cert : B.Certificate init need) :
     B.Guarantee init need := by
-  refine ⟨Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_,Package.determined cert.checked.runtime.complete⟩
+  refine ⟨Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_,Package.determined cert.checked.runtime.complete,Package.confined cert.checked.runtime.complete⟩
   · intro H asked me safe native
     refine ⟨fun own sane funds known ran at_ => cert.checked.frames safe own sane funds known ran at_,
       fun {j f s} own sane funds known at_ none_ => ?_⟩
@@ -166,12 +154,12 @@ theorem Succession.Certificate.guarantee {C : Succession} {init : Bytes} {need :
     C.Guarantee init need := by
   have h := cert.checked
   refine ⟨Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_,
-    ⟨Package.determined h.base.runtime.complete,Package.determined h.next.complete⟩,h.sound,h.was,cert.wire',cert.prices,cert.stays⟩
+    ⟨Package.determined h.base.runtime.complete,Package.determined h.next.complete⟩,⟨Package.confined h.base.runtime.complete,Package.confined h.next.complete⟩,h.sound,h.was,cert.wire',cert.prices,cert.stays⟩
   · intro H asked me safe native
     refine ⟨fun own sane funds known ran at_ => h.frames safe own sane funds known ran at_,fun {j f s} own sane funds known at_ none_ => ?_⟩
     cases s with
     | first s => exact (h.waits own native sane funds known safe at_ none_).2
-    | second x s =>
+    | second x was s =>
       obtain ⟨_,ran⟩ := h.replies own native sane funds known safe at_
       rw [none_] at ran; cases ran
     | astray x c => trivial
@@ -181,15 +169,15 @@ theorem Succession.Certificate.guarantee {C : Succession} {init : Bytes} {need :
   · intro H asked me j k s at_ link
     cases s with
     | first s => exact ⟨link.code.trans at_.1,link.time,at_next at_.2.2 link⟩
-    | second x s =>
-      obtain ⟨code,_,there,native,seat,at_⟩ := at_
+    | second x was s =>
+      obtain ⟨code,_,there,native,seat,left,old,at_⟩ := at_
       have word : seatOf j me = Spec.seated (C.upgrade.number+1) x.val := by
         rw [← seat,← seats_word h.seatAfter at_.phase.2.1]; rfl
       have here : seated j me = x := by unfold seated; rw [word]; exact seated_address x
       have keeps := link.link
       unfold Succession.Keeps at keeps
       rw [here] at keeps
-      exact ⟨link.code.trans code,link.time,keeps there,native,seat,at_next at_ link⟩
+      exact ⟨link.code.trans code,link.time,keeps there,native,seat,left,old,at_next at_ link⟩
     | astray => exact link.code.trans at_
 
 end Hence.Core

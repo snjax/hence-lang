@@ -111,6 +111,10 @@ def Collides (H : Hash) (fieldBits : Nat) (asked : List Bytes) : Prop :=
 def Layout.Asked (L : Layout) (asked : List Bytes) (c : Cell) : Prop :=
   ∀ p, L.preimage c = some p → p ∈ asked
 
+/-- No cell of the layout has this slot. A cell counts if its preimage was hashed in this history. -/
+def Layout.Outside [Hash] (L : Layout) (asked : List Bytes) (x : Nat) : Prop :=
+  ∀ c, L.Valid c → L.Asked asked c → L.slot c ≠ x
+
 theorem Collides.mono {H : Hash} {n : Nat} {a b : List Bytes} (sub : ∀ p ∈ a, p ∈ b)
     (h : Collides H n a) : Collides H n b := by
   obtain ⟨p,hp,q,hq,rest⟩ := h
