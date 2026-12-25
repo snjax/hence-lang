@@ -114,7 +114,7 @@ invariant each a: Position, a.debt <= used
 
 The run began at 01:50 UTC on 25 December 2026 and ended after 4,767 seconds. Neither contract was built, so none of the 505 calls was replayed.
 
-* **The market was refused after 79 minutes, with one open condition.** On a path that succeeds the engine has to show that the specification accepts the call. It did not find this proof within Lean's limit of work. It found no counterexample either.
+* **The market was refused after 79 minutes, with one open condition.** On a path that succeeds the engine has to show that the specification accepts the call. It did not find this proof within Lean's limit of work. The report names no counterexample, and it does not say that the engine looked for one.
 * **The vault was refused after two seconds, by a mistake in the compiler.** `require x == 0 else E(x)` ends with `cannot schedule the stack` if the method does not use `x` again. It is repaired since, with [small examples of our own](../tests/core/small/ZeroReported.hence).
 
 The vault's first refusal hid more. After the round we wrote this one check in another form in a copy. The copy compiles, and is refused with six open conditions. Five of them are of a kind that we had listed as a limit, a comparison of two sums that holds entry by entry. The page that the author got did not name it yet. The sixth is an inequality with products and quotients.
