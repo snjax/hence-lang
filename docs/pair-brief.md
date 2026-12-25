@@ -41,6 +41,8 @@ One directory for each project:
 | `scenarios.json` | Calls with expected results, in the format below |
 | `notes.md` | Open questions, assumptions, ideas you could not express, tools you used, and any earlier contact with this project |
 
+We publish these files unchanged, so leave private details out of all of them: names of machines and users, paths outside of your project, and the content of notes or instructions that your tools showed you. If your tools showed you something about Hence or its developers, say in `notes.md` what kind of thing it was, but do not quote it.
+
 Compute the expected results without Hence, by hand or with your own script. Cover every method, every error and event, the first and the last user, amounts of zero, and the numbers just below and above each limit.
 
 ### Format of `scenarios.json`

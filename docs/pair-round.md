@@ -16,9 +16,9 @@ The [beta plan](../BETA.md#unseen-projects) asks a separate author for a share v
 ## Order of events
 
 1. **Freeze.** Record the clean candidate commit, the SHA-256 of the npm archive from `python3 -B untrusted/beta_ci.py archive`, and the runner revision. Keep the archive, `dist/checks/archive.json` and its logs. Publish or timestamp this record where neither side can change it.
-2. **Commission.** Choose an author who has not worked on Hence or seen its code. Send the brief, the archive and its checksum. Record the date, the author's name or alias and any earlier contact.
+2. **Commission.** Choose an author who has not worked on Hence or seen its code. Send the brief, the archive and its checksum. Record the date, the author's name or alias and any earlier contact. An AI model works in a closed environment that holds only its own folder and the tool: no instructions, notes or history of the project or of the operator.
 3. **Answer questions in public only.** If the brief or the documentation is unclear, correct the public page and record the change. Do not discuss how to write the projects.
-4. **Seal.** The author sends `SHA256SUMS` first. Add its SHA-256 to the public record, then accept the files and run `check`. If the author corrects a mistake of form, record the new digest next to the old one and compare the two versions.
+4. **Seal.** The author sends `SHA256SUMS` first. Add its SHA-256 to the public record, then accept the files and run `check`. Look for private details too, such as names of machines and paths. If there are any, the author takes them out. If the author corrects a mistake of form, record the new digest next to the old one and compare the two versions.
 5. **Review.** Before running anything, check the projects against the assignment as described below.
 6. **Run once.** Use the frozen archive on an isolated Linux machine. Keep the whole output directory, also after a failure.
 7. **Publish** both projects, the logs and the verdict, including unsuccessful rounds.
