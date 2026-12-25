@@ -76,7 +76,7 @@ Any change to the compiler, the verifier or the language starts a new candidate 
 
 Four pairs were written, each of them a share vault and a lending market with the results that every call should have. The first one was a trial. The other three were sealed and reviewed before anything was built. For these three a second calculation, made without Hence, agreed with all expected results, and the review found all six specifications right.
 
-| Pair | Author | Commit of the first run | Result of the first run | Unchanged on the release commit `108c356be` |
+| Pair | Author | Commit of the first run | Result of the first run | Unchanged on `108c356be`, the candidate before this release |
 | --- | --- | --- | --- | --- |
 | Trial, 440 calls | An AI model | `5276be175` | Vault verified, all of its calls agreed. **Market refused** | Both verify, all calls agree |
 | Second pair, 420 calls | The same model again | `e6b08aa1d` | **Both refused** | Both verify, all calls agree |
@@ -119,9 +119,9 @@ The run began at 01:50 UTC on 25 December 2026 and ended after 4,767 seconds. Ne
 
 The vault's first refusal hid more. After the round we wrote this one check in another form in a copy. The copy compiles, and is refused with six open conditions. Five of them are of a kind that we had listed as a limit, a comparison of two sums that holds entry by entry. The page that the author got did not name it yet. The sixth is an inequality with products and quotients.
 
-**On the release commit `108c356be` Hence refused both contracts again.** This was one try with the unchanged files, after repairs. The authors of the repairs had not seen the files, but worked from descriptions of the refusals and from small contracts that the reviewer wrote after the first run. The run ended after 2,401 seconds, and no call was replayed.
+**On `108c356be`, the candidate before this release, Hence refused both contracts again.** This was one try with the unchanged files, after repairs. The authors of the repairs had not seen the files, but worked from descriptions of the refusals and from small contracts that the reviewer wrote after the first run. The run ended after 2,401 seconds, and no call was replayed.
 
-After that we compiled both contracts with the same archive, but without a proof, and replayed the 505 calls and 7 refused deployments on this bytecode. All gave the results that the author expected. That is a test and no proof, and Hence does not hand out such a package. We repaired nothing after the second try. The pair is still closed, so this page does not describe the open conditions.
+After that we compiled both contracts with the same archive, but without a proof, and replayed the 505 calls and 7 refused deployments on this bytecode. All gave the results that the author expected. That is a test and no proof, and Hence does not hand out such a package. After the second try we repaired the engine again, in the same way: the reviewer wrote small contracts, and the authors of the repairs have not seen the files. **We have not tried the pair on this release.** It is still closed, so this page does not describe the open conditions.
 
 ### What was not as this page wants it
 
