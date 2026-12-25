@@ -140,7 +140,7 @@ For the third pair:
 * The author worked with the guide and with `hence explain` of `e6b08aa1d`. After the files were sealed we repaired the engine, because the second pair had failed. The authors of the repairs had not seen the files. The reviewer had helped to narrow down one cause of that failure with small examples, the last of them written before reading the files.
 * The vault states `supply > 0 || assets == 0`, as the vault of the second pair does. `e6b08aa1d` failed on that line there, and it would probably have failed on it here. After the repair it was not among the open conditions.
 * The runs of the milestones were not yet repeated on `3a1acdc49` when the round began.
-* After the runs on `3a1acdc49` and `6e295e9ee` an author of repairs got the files of the vault, because the reviewer named their place by mistake. They measured the engine with it. By then the pair was a regression, and it cannot say anything about new contracts any more.
+* After the runs on `3a1acdc49` and `6e295e9ee` an author of repairs got the files of the vault, because the reviewer named their place by mistake. A later commit no longer proved this vault, and the author looked for the reason. For that they ran one of its methods and read parts of its proof goals. The cause was a new rule of the prover, and we took it out again before the release commit. By then the pair was a regression, and it cannot say anything about new contracts any more.
 
 For the fourth pair:
 
