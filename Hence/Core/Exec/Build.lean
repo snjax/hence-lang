@@ -343,7 +343,10 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
   have wire : P.spec.creation.inputs.all Abi.Slot.taken = true := by
     simp only [Package.sane,Abi.static,Bool.and_eq_true] at sane
     exact sane.2.1.1.1.1.1.1.2
-  refine ⟨size,deposit,fun c args ok => Abi.create_encoded fits wire (by omega) ok c,?_⟩
+  have complete : P.housed = true := by
+    simp only [Package.sane,Bool.and_eq_true] at sane
+    exact sane.1.2
+  refine ⟨complete,size,deposit,fun c args ok => Abi.create_encoded fits wire (by omega) ok c,?_⟩
   split at run
   · next ls eq =>
     simp only [decide_eq_true_eq] at run

@@ -1,6 +1,7 @@
 import Hence.Core.Exec.Lock
 import Hence.Core.Sound.Kept
 import Hence.Core.Sound.Says
+import Hence.Core.Spec.Keyed
 
 /-! What is to be shown about a path that calls other contracts. The calls that
 the code made must be the requests of the specification, in the same order, and
@@ -135,7 +136,7 @@ def Past (P : Package) [Hash] (σ : Val) (f : Spec.Flow) : List Sent → Prop
   | [] => True
   | x :: xs => Past P σ f xs ∧ (x.during ≠ [] →
       Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) σ.left ∧
-      Spec.Valid P.spec (σ.state x.id) ∧ (∃ g, Follows f ((x :: xs).reverse.map (·.heard σ)) g) ∧
+      Spec.Proper P.spec (σ.state x.id) ∧ (∃ g, Follows f ((x :: xs).reverse.map (·.heard σ)) g) ∧
       Stays P.spec f ((x :: xs).reverse.map (·.heard σ)))
 
 /-- The calls that are over, the newest first. A path that ends at a call that
@@ -194,8 +195,27 @@ theorem Past.known [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Se
   | cons x xs ih =>
     intro y m some_
     rcases List.mem_cons.mp m with rfl | m
-    · exact ⟨(h.2 some_).1,(h.2 some_).2.1⟩
+    · exact ⟨(h.2 some_).1,(h.2 some_).2.1.1⟩
     · exact ih h.1 y m some_
+
+theorem Past.good [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sent} (h : Past P σ f xs) :
+    ∀ x ∈ xs, x.during ≠ [] → Spec.Proper P.spec (σ.state x.id) := by
+  induction xs with
+  | nil => nofun
+  | cons x xs ih =>
+    intro y m some_
+    rcases List.mem_cons.mp m with rfl | m
+    · exact (h.2 some_).2.1
+    · exact ih h.1 y m some_
+
+/-- What a flow keeps is there after some of its calls, if the others keep it too. -/
+theorem Follows.holds {V : Spec.State → Prop} {f g : Spec.Flow} {xs : List Heard} (h : Follows f xs g) (e : f.Holds V)
+    (known : ∀ x ∈ xs, x.during ≠ [] → V x.state) : g.Holds V := by
+  induction h with
+  | nil => exact e
+  | call _ _ _ ih => exact ih (e _ _) fun x m => known x (List.mem_cons_of_mem _ m)
+  | window some_ _ _ _ ih =>
+    exact ih (e.2 _ _ (known _ List.mem_cons_self some_)) fun x m => known x (List.mem_cons_of_mem _ m)
 
 /-- The tables at entry, or when call `e` returned. -/
 def Val.tables (σ : Val) (s : Spec.State) (e : Nat) : Spec.State := if e = 0 then s else σ.state e

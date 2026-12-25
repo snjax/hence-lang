@@ -146,20 +146,21 @@ theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime)
   have body : P.spec.creation.body = .stop := by
     generalize P.spec.creation.body = b at body
     cases b <;> first | rfl | contradiction
-  have at_ (s : Spec.State) : P.At asked (Sound.account me (blank me j)) (.idle s) := by
+  have at_ : P.At asked (Sound.account me (blank me j)) (.idle (Spec.State.empty.update [])) := by
     have empty : (Sound.account me (blank me j)).storage = fun _ => 0 := ite_eq_left rfl
     have clear : (Sound.account me (blank me j)).transient = fun _ => 0 := ite_eq_left rfl
-    refine ⟨code,fun k _ => ?_,fun k _ => ?_,fun k _ => congrFun clear k,?_,⟨fun v => ?_,fun v => ?_,fun k _ => congrFun empty k⟩,?_,?_⟩
+    refine ⟨code,fun k _ => ?_,fun k _ => ?_,fun k _ => congrFun clear k,fun s e => ?_,?_,⟨fun v => ?_,fun v => ?_,fun k _ => congrFun empty k⟩,?_,?_⟩
     · rw [empty]; exact Nat.two_pow_pos 256
     · rw [clear]; exact Nat.two_pow_pos 256
+    · cases e; exact fun _ _ some_ => absurd rfl some_
     · unfold Package.lock; rw [guard]
     · obtain ⟨_,h,_⟩ := v; rw [entries] at h; contradiction
     · obtain ⟨_,h,_⟩ := v; rw [entries] at h; contradiction
     · intro x m; rw [tables] at m; contradiction
     · intro x m; rw [rules] at m; contradiction
   have entry : Open.Entry P asked me (blank me j) f (.idle (Spec.State.empty.update [])) :=
-    ⟨own,funds,native,⟨sane.ether,sane.gas,sane.value,sane.data⟩,sized,fun n h => (by rw [clock] at h; contradiction),at_ _,safe,
-      fun s _ => ⟨_,born tables rules inputs outputs body me,at_ _⟩⟩
+    ⟨own,funds,native,⟨sane.ether,sane.gas,sane.value,sane.data⟩,sized,fun n h => (by rw [clock] at h; contradiction),at_,safe,
+      fun s _ => ⟨_,born tables rules inputs outputs body me,at_⟩⟩
   have installed : j.ledger.code f.codeAt = P.runtime := by rw [own.2]; exact code
   obtain ⟨q,e,left,walk,ends,ran,kept⟩ := path (asked := asked) (j := j) silent (f.gas+1) (start j f) installed own.1
     (Coverage.first silent) (Nat.lt_succ_self _)

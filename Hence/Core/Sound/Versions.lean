@@ -164,13 +164,24 @@ inductive Does [Hash] (asked : List Bytes) (j : State) (f : Frame) (a : Outcome)
       Does asked j f a (.second x was s) (.second x was t)
   | astray (x : Address) (c : Bytes) : Does asked j f a (.astray x c) (.astray x c)
 
-/-- Whatever the change writes is a field of the second version. All these fields are single words. -/
-def tidy : Bool := C.mover.places.all fun (t,p) => !((C.upgrade.writes C.keep).map (·.1)).contains t ||
+/-- The second version has a field where the change writes this one, or the change does not write it. All fields that
+    it writes are single words. -/
+def settled (t : String) (p : Place) : Bool := !((C.upgrade.writes C.keep).map (·.1)).contains t ||
   match C.mover.layout.entries[p.entry]? with
   | some (.scalar slots) => C.new.layout.entries.any fun
     | .scalar mine => mine.contains (slots[p.field]?.getD 0)
     | _ => false
   | _ => false
+
+/-- Whatever the change writes is a field of the second version. -/
+def tidy : Bool := C.mover.places.all fun (t,p) => C.settled t p
+
+/-- The second version has a field for this line. It has room for every key of the table that it takes over. -/
+def typedLine (l : String × Spec.Carried) : Bool := C.new.spec.tables.any fun u => u.name == l.1 && match l.2 with
+  | .value _ => u.keys.isEmpty
+  | .table t => C.old.spec.tables.all fun v => v.name != t || Spec.roomier v.keys u.keys
+
+def typed : Bool := C.upgrade.fields.all C.typedLine
 
 /-- What the checker has proved. All but `sound` is computed. -/
 structure Checked : Prop where
@@ -191,6 +202,7 @@ structure Checked : Prop where
   after : placed C.new C.mover (C.upgrade.carry C.keep)
     (C.upgrade.fields.filterMap fun l => match l.2 with | .value _ => some l.1 | .table _ => none) [] = true
   tidy : C.tidy = true
+  typed : C.typed = true
   seated : C.upgrade.fields.lookup Spec.seat = some (.value
     (.op .add (.lit ((C.upgrade.number+1) * 2^160)) (.op .mod Spec.held (.lit (2^160)))))
   seatBefore : C.mover.seats = true

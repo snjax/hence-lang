@@ -191,12 +191,12 @@ theorem Package.Runtime.call (cert : P.Runtime) (ready : P.Ready asked a j s lef
     ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t left := by
   obtain ⟨w,mem,facts,claim,_⟩ := Exec.ways_cover P (Exec.entryVal asked j f left)
   obtain ⟨n,ls,ok,plain,bound,good⟩ := cert.explored w mem
-  exact Exec.entry_sound ready phys funds ether cert.size rfl rfl (Exec.Code.ofBytes_self _) hashes safe ok facts good
+  exact Exec.entry_sound ready phys funds ether cert.size (Package.housed_keyed cert.complete) rfl rfl (Exec.Code.ofBytes_self _) hashes safe ok facts good
     plain (fun l m => claim ▸ bound l m)
 
 theorem Package.Ready.enter (ready : P.Ready asked a j s left) (any : P.clock = none) (o : Opening) :
     P.Ready asked a (o.enter j) s left :=
-  ⟨ready.code,ready.stands,ready.valid,ready.words,fun _ _ => Nat.two_pow_pos 256,fun _ _ => rfl,
+  ⟨ready.code,ready.stands,ready.valid,ready.keyed,ready.words,fun _ _ => Nat.two_pow_pos 256,fun _ _ => rfl,
     fun _ e => nomatch any.symm.trans e⟩
 
 /-- Finite histories. Each call starts from the state the previous one left. -/
