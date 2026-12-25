@@ -234,6 +234,13 @@ def Val.bool (v : Val) : M Expr := do
 
 def value (k : Kind) (e : Expr) : Val := ⟨⟨k,none⟩,[e]⟩
 
+/-- How to write the empty value of a type, for somebody who wrote 0. -/
+def emptyValue (k : Kind) (v : Val) : String :=
+  match k, v.kind, v.exprs with
+  | .address, .nat, [.lit 0] => ". The empty address is `zero`"
+  | .bytes32, .nat, [.lit 0] => ". The empty bytes32 is `bytes32(\"\")`"
+  | _, _, _ => ""
+
 /-- Use a value where `want` is expected. A literal can stand for a member of a finite set. -/
 def Globals.cast (g : Globals) (want : Shape) (v : Val) : M Val := do
   -- A written list `[a, b, c]` has no enumeration of its own.
@@ -246,7 +253,7 @@ def Globals.cast (g : Globals) (want : Shape) (v : Val) : M Val := do
   if let (.index set, .nat, [.lit n]) := (want.kind,v.kind,v.exprs) then
     unless n < (← g.size set) do throw s!"{n} is outside {set}"
     return {v with toShape := want}
-  unless g.fits want.kind v.kind do throw s!"expected {want.kind.print}, found {v.kind.print}"
+  unless g.fits want.kind v.kind do throw s!"expected {want.kind.print}, found {v.kind.print}{emptyValue want.kind v}"
   return {v with toShape := want}
 
 def Globals.comparable (g : Globals) (a b : Val) : Bool :=
@@ -371,7 +378,8 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
           | .index _, .nat => pure (x, ← g.cast x.toShape y)
           | .nat, .index _ => pure (← g.cast y.toShape x, y)
           | _, _ => pure (x,y)
-        unless g.comparable x y do throw "these values cannot be compared"
+        unless g.comparable x y do
+          throw s!"{x.kind.print} and {y.kind.print} cannot be compared{emptyValue x.kind y}{emptyValue y.kind x}"
         unless op == "==" || op == "!=" || x.kind == .nat do throw "only numbers are ordered"
         return value .bool (compare (← x.one) (← y.one))
       let some o := arithmetic op | throw s!"unknown operator {op}"

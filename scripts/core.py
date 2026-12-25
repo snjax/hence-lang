@@ -1164,6 +1164,14 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
         rejected = Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc))
         placed(rejected.open, version["files"])
         raise rejected from exc
+    except (Rejected, OSError):
+        raise
+    except Exception as exc:
+        method, line = getattr(exc, "where", ("", 0))
+        rejected = Rejected("unsupported", (f"line {line}: " if line else "") + f"the compiler itself fails{f' in {method}' if method else ''} "
+                            f"({type(exc).__name__}: {exc}). This is a mistake in Hence and not in the source. Please report it with the source")
+        placed(rejected.open, version["files"])
+        raise rejected from exc
     (folder / "source.hence").write_bytes(joined(source).encode())
     (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
     (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")

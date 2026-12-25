@@ -3,6 +3,7 @@
 The format is described in design/CoreHints.md. Arguments are SSA names or
 integers. Nothing in the IR fails implicitly.
 """
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 import json
 import re
@@ -24,6 +25,17 @@ ENDS = EXITS + ("yield", "break", "continue")
 
 class IRError(ValueError):
     pass
+
+
+@contextmanager
+def located(where):
+    """Notes in an exception the method and line that were compiled, so that a mistake of this program can name them too."""
+    try:
+        yield
+    except Exception as exc:
+        if not hasattr(exc, "where"):
+            exc.where = where()
+        raise
 
 
 @dataclass
