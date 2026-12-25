@@ -1,0 +1,45 @@
+// VERIFIED
+// A pot that is lent out. A debt is `parts * index / ONE`, and the index grows with the interest. What a share of the pot is
+// worth, cash and debts together, never falls: a loan takes parts rounded up, a repayment removes parts rounded down.
+contract DebtPerShare {
+  const ONE = 10^18
+  const MAX = 2^112
+  const TOP = 2^32 * ONE
+  state cash, debts, supply, index: uint256
+  entity Lender(who: address) { shares: uint256 }
+
+  invariant sum(Lender.shares) = supply
+  invariant cash <= MAX && debts <= MAX && supply <= MAX && ONE <= index && index <= TOP
+  // One share and one unit are there from the beginning.
+  invariant nondecreasing((cash * ONE + debts * index + ONE) / (supply + 1))
+
+  constructor() {
+    index = ONE
+  }
+
+  external lend(amount: UInt, shares: UInt) {
+    require amount <= MAX && shares <= MAX && cash + amount <= MAX && supply + shares <= MAX
+    require shares * (cash * ONE + debts * index + ONE) <= amount * ONE * (supply + 1)
+    cash += amount
+    supply += shares
+    Lender(caller).shares += shares
+  }
+
+  external borrow(amount: UInt, grown: UInt) {
+    require amount <= cash && index <= grown && grown <= TOP
+    let parts = (amount * ONE + grown - 1) / grown
+    require debts + parts <= MAX
+    cash -= amount
+    debts += parts
+    index = grown
+  }
+
+  external repay(amount: UInt, grown: UInt) {
+    require amount <= MAX && cash + amount <= MAX && index <= grown && grown <= TOP
+    let parts = amount * ONE / grown
+    require parts <= debts
+    cash += amount
+    debts -= parts
+    index = grown
+  }
+}

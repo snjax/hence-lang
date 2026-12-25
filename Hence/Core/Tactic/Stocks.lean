@@ -320,6 +320,9 @@ partial def stocks (g : MVarId) (t : Expr) (attempt : MVarId → M Bool) : M Boo
   set {s with apart := true}
   let mut r ← if bs.size < 3 then pure none else Verify.stage "one ratio" (byRatio x y as bs attempt)
   if r.isNone && 1 < bs.size && bs.size < 5 then r ← Verify.stage "through a factor" (byTrade (mkNatLE x y) x bs attempt)
+  if r.isNone && !common.isEmpty then
+    let m ← mkFreshExprSyntheticOpaqueMVar (mkNatLE x y)
+    if ← Verify.stage "without the common factor" (attempt m.mvarId!) then r := some (← instantiateMVars m)
   modify ({· with apart := s.apart})
   let some h := r | return false
   let some h ← whole h | return false

@@ -2924,6 +2924,38 @@ example (x y w a : Nat) (_ : 1 + w < y)
     (_ : Top (Convex.Below {p := [1,(x + a)*(x + a)*(x + a),0,x + a], c := x*y*(y*y+x*x)}) w) :
   x*y*(x*x+y*y) ≤ (a+x)*w*((a+x)*(a+x)+w*w) := by core_arith
 
+/-! ### What a share of a pot is worth, with debts that grow
+
+The debts are `d` parts at the index `i`. A loan of `a` adds parts rounded up at the index of now, a repayment removes parts
+rounded down. `s` is the number of shares. -/
+
+-- borrow
+example (c d a i r t s : Nat) (_ : a ≤ c) (_ : 0 < i) :
+  (c*1000000000000000000 + d*i + 1000000000000000000)*(s+1) ≤ ((c-a)*1000000000000000000 + (d + (1000000000000000000*a + (i + i*(r*t)/315360000000) - 1)/(i + i*(r*t)/315360000000))*(i*(r*t)/315360000000 + i) + 1000000000000000000)*(s+1) := by core_arith
+-- borrow at the top
+example (c d a i r t s : Nat) (_ : a ≤ c) (_ : 0 < i) (_ : i ≤ 4294967296000000000000000000) :
+  (c*1000000000000000000 + d*i + 1000000000000000000)*(s+1) ≤ ((c-a)*1000000000000000000 + (d + (a*1000000000000000000 + 4294967295999999999999999999)/4294967296000000000000000000)*4294967296000000000000000000 + 1000000000000000000)*(s+1) := by core_arith
+-- repay
+example (c d a i r t s : Nat) (_ : 1000000000000000000*a/(i + i*(r*t)/315360000000) ≤ d) (_ : 0 < i) :
+  (c*1000000000000000000 + d*i + 1000000000000000000)*(s+1) ≤ ((a+c)*1000000000000000000 + (d - 1000000000000000000*a/(i + i*(r*t)/315360000000))*(i*(r*t)/315360000000 + i) + 1000000000000000000)*(s+1) := by core_arith
+-- repay at the top
+example (c d a i r t s : Nat) (_ : a*1000000000000000000/4294967296000000000000000000 ≤ d) (_ : 0 < i) (_ : i ≤ 4294967296000000000000000000) :
+  (c*1000000000000000000 + d*i + 1000000000000000000)*(s+1) ≤ ((a+c)*1000000000000000000 + (d - a*1000000000000000000/4294967296000000000000000000)*4294967296000000000000000000 + 1000000000000000000)*(s+1) := by core_arith
+-- liquidate
+example (c d a i r t s : Nat) (_ : a ≤ d) (_ : 0 < i) :
+  (c*1000000000000000000 + d*i + 1000000000000000000)*(s+1) ≤ (((999999999999999999 + (a*i + a*(i*(r*t)/315360000000)))/1000000000000000000 + c)*1000000000000000000 + (d-a)*(i*(r*t)/315360000000 + i) + 1000000000000000000)*(s+1) := by core_arith
+-- liquidate at the top
+example (c d a i r t s : Nat) (_ : a ≤ d) (_ : 0 < i) (_ : i ≤ 4294967296000000000000000000) :
+  (c*1000000000000000000 + d*i + 1000000000000000000)*(s+1) ≤ (((a*4294967296000000000000000000 + 999999999999999999)/1000000000000000000 + c)*1000000000000000000 + (d-a)*4294967296000000000000000000 + 1000000000000000000)*(s+1) := by core_arith
+-- the same large constant on both sides: the kernel must not compare `u+(k-k)` with `u` part by part
+example (c d a i j : Nat) (_ : a ≤ c) (_ : 0 < i) (_ : i ≤ j) :
+  c*1000000000000000000 + d*i + 1000000000000000000 ≤ (c-a)*1000000000000000000 + (d + (1000000000000000000*a + j - 1)/j)*j + 1000000000000000000 := by core_arith
+-- false: a loan with parts rounded down
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (c d a i s : Nat) (_ : a ≤ c) (_ : 0 < i) :
+  (c*1000 + d*i + 1000)*(s+1) ≤ ((c-a)*1000 + (d + 1000*a/i)*i + 1000)*(s+1) := by core_arith
+
 /-! ### A divisor with two differences, in either order -/
 
 example (n x y f g q : Nat) (_ : f < x) (_ : g < y) (_ : q = n/((x-f)*(y-g))) (_ : n/((y-g)*(x-f)) ≤ 100) : q ≤ 100 := by core_arith

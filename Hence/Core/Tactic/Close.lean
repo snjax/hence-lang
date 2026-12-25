@@ -297,6 +297,8 @@ private def offsets (e : Expr) : Option Simp.Result := do
   let m := mkNatLit (l-k)
   return {expr := mkNatSub a (mkNatAdd c m), proof? := mkAppN (.const ``less_fewer []) #[a,c,k',l',m,yes]}
 
+private theorem same_offset (a b k : Nat) : (a+k ≤ b+k) = (a ≤ b) := propext (Nat.add_le_add_iff_right ..)
+
 /-- Takes the same constant from both sides of an inequality. The rules for `n+1` would take it away
 one by one, and for an offset such as the seconds of a day they do not come to an end. -/
 private def cancelled (e : Expr) : SimpM (Option Simp.Result) := do
@@ -319,6 +321,11 @@ private def cancelled (e : Expr) : SimpM (Option Simp.Result) := do
       | _,_ => none) | return none
     let h ← mkExpectedTypeHint h (mkNatEq (mkNatAdd a (mkNatLit 1)) c)
     r := {expr := mkNatLE c b, proof? := mkApp4 (.const ``lt_offset []) a b c h}
+  -- The simplifier gives `b+(k-k)` for `b` to the kernel. If `b` is a sum itself, the kernel compares the two sums part
+  -- by part, and counts to a large factor inside of `b`.
+  if let some (a,b) := rel? r.expr ``LE.le then
+    if let (some (x,k),some (y,l)) := (offset? a,offset? b) then
+      if k = l then return some (← r.mkEqTrans {expr := mkNatLE x y, proof? := mkApp3 (.const ``same_offset []) x y (mkNatLit k)})
   match ← Nat.reduceLeDiff r.expr with
   | .done r' | .visit r' | .continue (some r') => return some (← r.mkEqTrans r')
   | .continue none => return none
