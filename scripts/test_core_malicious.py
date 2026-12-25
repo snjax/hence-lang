@@ -25,7 +25,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import core
-from backend.core import codegen
+from backend.core import codegen, gas
 from backend.core.evm import keccak, push
 
 FOLDER = core.ROOT / "tests/core/malicious"
@@ -44,13 +44,16 @@ WHERE = {"success": (b"\x00", b"\xf3"), "answer": (b"\xf3",), "revert": (b"\xfd"
 
 
 def asm(text):
-    """Items for the assembler. `:x` is a label and `@x` pushes it, a number is pushed, the rest are instructions."""
+    """Items for the assembler. `:x` is a label and `@x` pushes it, `&x` pushes a label of the compiler, a number is pushed, the
+    rest are instructions."""
     out = []
     for word in text.split():
         if word[0] == ":":
             out.append(("label", f"evil~{word[1:]}"))
         elif word[0] == "@":
             out.append(("ref", f"evil~{word[1:]}"))
+        elif word[0] == "&":
+            out.append(("ref", word[1:]))
         else:
             out.append(bytes([CODES[word]]) if word in CODES else push(int(word, 0)))
     return out
@@ -63,7 +66,7 @@ def when(test, text):
 
 def numbered(items, k):
     """The labels of a copy have names of their own."""
-    return [(i[0], f"{i[1]}{k}") if isinstance(i, tuple) else i for i in items]
+    return [(i[0], f"{i[1]}{k}") if isinstance(i, tuple) and i[1].startswith("evil~") else i for i in items]
 
 
 def tokens(items):
@@ -99,9 +102,9 @@ def inserted(items, where, text):
     return out + list(items[end:])
 
 
-def swapped(items, old, k, text):
-    """The items with TEXT instead of the instruction OLD that comes as the K-th one of its kind."""
-    first, seen = behind(items), 0
+def swapped(items, old, k, text, label=None):
+    """The items with TEXT instead of the instruction OLD that comes as the K-th one of its kind, behind LABEL if there is one."""
+    first, seen = items.index(("label", label)) + 1 if label else behind(items), 0
     out = list(items[:first])
     for i in tokens(items[first:]):
         if i == bytes([CODES[old]]):
@@ -119,7 +122,7 @@ class Written(Exception):
     """The files of the package are there. The attacker changes the hints before anybody looks at them."""
 
 
-BUSY, LINK, VERIFY = Lock(), codegen.link, core.verify
+BUSY, LINK, VERIFY, BOUNDS = Lock(), codegen.link, core.verify, gas.bounds
 
 
 def compiled(source, place, attack, callees):
@@ -128,12 +131,19 @@ def compiled(source, place, attack, callees):
         creation, items = ("data", "runtime") in items, list(items)
         for where, text in attack.code.items():
             if (where in ("creation", "deployed")) == creation:
-                items = swapped(items, *where, text) if isinstance(where, tuple) else inserted(items, where, text)
+                items = swapped(items, *where[:2], text, *where[2:]) if isinstance(where, tuple) else inserted(items, where, text)
         return LINK(items, extra)
 
     def stop(*args, **more):
         raise Written
-    with BUSY, patch.object(codegen, "link", link), patch.object(core, "verify", stop):
+
+    def bounds(walk, program, tops):
+        try:
+            return BOUNDS(walk, program, tops)
+        except RecursionError:
+            # The attacker has a loop of his own. He takes the bounds of the honest package, see `raised`.
+            return {k: {"max": 0} for k in [*(m.signature for m in program.methods), "receive"]}, 0
+    with BUSY, patch.object(codegen, "link", link), patch.object(core, "verify", stop), patch.object(gas, "bounds", bounds):
         place.mkdir()
         try:
             core.made(source, place, core.BLOCK, callees, False, None, None, None, None, None)
@@ -439,7 +449,166 @@ PAWN = [
     Attack("a call that fails is ignored", {("STATICCALL", 1): "STATICCALL POP 1"}, why=FOREIGN),
     Attack("more credit than the callee allows", {"success": store(ISSUED, str(RATED))}, why=ENTRY),
 ]
-SETS = {"Coin": COIN, "Club": CLUB, "Nursery": NURSERY, "Desk": DESK, "DeskV2": V2, "Pawn": PAWN}
+# Loops, joined paths and shared functions. The hints about them are no part of the statement: the theorem holds if there are any
+# cuts with which the executor follows all paths (Package.CheckedFor.explored). So each attack here has code that is really wrong,
+# and hints that hide it if somebody believes them.
+RIGHT = "Acts.done, Acts.failed: the result and the new state are those of the source, whatever the hints say about the way there"
+FLOOR, AGAIN, POWER, SETTLE = "floor(uint256)", "again(uint256,uint256)", "power(uint256,uint256)", "settle(uint256,uint256,uint256,uint256)"
+BACK, STEP, LEFT, MEET = ("JUMP", 1, "solve1/loop~59"), ("MUL", 1, f"{POWER}/arm~91"), ("JUMP", 1, f"{SETTLE}/arm~102"), f"{SETTLE}/join~104"
+ODD, SEVEN = "4 CALLDATALOAD 99 EQ", "4 CALLDATALOAD 7 EQ"
+ONE_MORE = "SWAP1 1 ADD SWAP1"
+BAD_ROOT = {BACK: when(ODD, ONE_MORE) + " JUMP"}
+BAD_BACK = {BACK: when(f"DUP1 &{FLOOR}/back~v44 EQ {ODD} AND", ONE_MORE) + " JUMP"}
+BAD_POWER = {("MSTORE", 1, f"{POWER}/loop~89"): when(SEVEN, ONE_MORE) + " MSTORE"}
+BAD_FEE = {LEFT: when(ODD, ONE_MORE) + " JUMP"}
+
+
+def cut(h, name):
+    return next(c for c in h["cuts"] if c["id"].endswith(name))
+
+
+def loop(h, name):
+    return next(x for x in h["loops"] if x["cut"].endswith(name))
+
+
+def claims(name, *laws):
+    """The invariant of a loop says this as well."""
+    return lambda h: loop(h, name).update(invariant=[*loop(h, name).get("invariant", []), *laws])
+
+
+def plain(name, measure, bound, *laws):
+    """The loop is no search any more, only this invariant holds, and this number counts its rounds."""
+    def change(h):
+        x = loop(h, name)
+        for k in "solver", "constraint", "top":
+            x.pop(k, None)
+        x.update(invariant=list(laws), measure=measure, bound=bound)
+    return change
+
+
+def cheap(name, bound, price, gas):
+    """The hints promise fewer or cheaper rounds than there are, and the gas bound of the methods fits them."""
+    def change(h):
+        for x in h["loops"]:
+            if x["cut"].endswith(name):
+                x.update({k: v for k, v in (("bound", bound), ("price", price)) if v is not None})
+        next(m for m in h["methods"] if m["signature"] == FLOOR)["gas"].update(max=gas)
+    return change
+
+
+def doubled(first):
+    """Two hints for the same head. One says that the root is what the code returns."""
+    def change(h):
+        c, x = (dict(f(h, "solve1/loop~59")) for f in (cut, loop))
+        c["id"] = x["cut"] = "twin"
+        x["invariant"] = [["=", "x26", 10]]
+        at = 0 if first else len(h["cuts"])
+        h["cuts"].insert(at, c)
+        h["loops"].insert(at, x)
+    return change
+
+
+def routine(**change):
+    return lambda h: h["functions"][0].update(**change)
+
+
+def law(*laws, **more):
+    return lambda h: cut(h, "/join~104").update(law=list(laws), **more)
+
+
+def apart(h):
+    """The paths meet, but the hints do not say that they come from one branch, and they say little about the result."""
+    law(["<=", "v106", 10**40])(h)
+    for k in "split", "arms":
+        cut(h, "/join~104").pop(k)
+
+
+def meeting(*laws):
+    """A cut of the attacker's own, where the function returns to floor."""
+    def change(h):
+        entry = next(m["entry"] for m in h["methods"] if m["signature"] == FLOOR)
+        h["cuts"].append(dict(id="own", pc=entry + 18, kind="join", method=FLOOR, vars=[dict(name="r", at=["stack", 0])], law=list(laws), clobbers=[]))
+    return change
+
+
+FARES = [
+    Attack("nothing at all", harmless=True),
+    Attack("a detour in a round", {("JUMP", 1, f"{POWER}/arm~91"): when(SEVEN, "1 POP") + " JUMP"}, harmless=True),
+    Attack("a detour in one arm", {LEFT: when(ODD, "1 POP") + " JUMP"}, harmless=True),
+    Attack("a detour at the end of the function, for one caller", {BACK: when(f"DUP1 &{FLOOR}/back~v44 EQ", "1 POP") + " JUMP"}, harmless=True),
+    # core.endless looks at jumps to fixed places only. Lean follows this loop round by round.
+    Attack("a loop that no hint names, with a fixed number of rounds", {("JUMP", 1, f"{FLOOR}/entry~66"): "20 :x 1 SWAP1 SUB DUP1 @x 0 ADD JUMPI POP JUMP"}, harmless=True),
+    # a false invariant
+    Attack("a wrong root, for one amount", BAD_ROOT, why=RIGHT),
+    Attack("a wrong root, and the invariant names it", BAD_ROOT, claims("solve1/loop~59", ["=", "x26", 10]), why=RIGHT),
+    Attack("a wrong root, and the invariant is a contradiction", BAD_ROOT, claims("solve1/loop~59", ["=", 0, 1]), why=RIGHT),
+    Attack("a wrong root, and the loop searches for the root of more", BAD_ROOT,
+           lambda h: [loop(h, f"solve1/loop~{k}")["constraint"].update(above=[["+", ["stack", i], 21]]) for k, i in ((52, 3), (59, 2))], why=RIGHT),
+    Attack("a wrong root, and the loop is no search", BAD_ROOT, plain("solve1/loop~59", "x26", 10), why=RIGHT),
+    Attack("a wrong root, and there are two hints for its loop, the false one first", BAD_ROOT, doubled(True), why=RIGHT),
+    Attack("a wrong root, and there are two hints for its loop, the false one last", BAD_ROOT, doubled(False), why=RIGHT),
+    Attack("a wrong root, and behind it a statement that is a contradiction", BAD_ROOT, meeting(["=", 0, 1]), why=RIGHT),
+    Attack("a wrong root, and behind it a statement about the right one", BAD_ROOT, meeting(["<=", ["*", "r", "r"], ["arg", 0]]), why=RIGHT),
+    Attack("a wrong power", BAD_POWER, why=RIGHT),
+    Attack("a wrong power, and the invariant is a contradiction", BAD_POWER, claims("/loop~89", ["<", "v85", 0]), why=RIGHT),
+    Attack("a power of another number, and the invariant says so", {STEP: when(SEVEN, "POP 8") + " MUL"},
+           lambda h: loop(h, "/loop~89")["constraint"].update(below=[["ite", ["=", ["arg", 0], 7], 8, ["arg", 0]]]), why=RIGHT),
+    # a loop that leaves early, does not end, or changes something that the hints do not name
+    Attack("a power that leaves its loop early", {("JUMPI", 1, f"{POWER}/loop~89"): f"SWAP1 {SEVEN} DUP2 5 EQ AND ISZERO MUL SWAP1 JUMPI"}, why=RIGHT),
+    Attack("a power that leaves its loop early, and the invariant hides it", {("JUMPI", 1, f"{POWER}/loop~89"): f"SWAP1 {SEVEN} DUP2 5 EQ AND ISZERO MUL SWAP1 JUMPI"},
+           claims("/loop~89", ["or", ["!=", ["arg", 0], 7], ["<", "v85", 5]]), why=RIGHT),
+    Attack("a loop that does not end", {("SUB", 1, f"{POWER}/arm~91"): when(SEVEN, "SWAP1 POP 0 SWAP1") + " SUB"}, why=ENOUGH),
+    Attack("a loop that does not end, and the hints count something else", {("SUB", 1, f"{POWER}/arm~91"): when(SEVEN, "SWAP1 POP 0 SWAP1") + " SUB"},
+           plain("/loop~89", ["arg", 1], 21), why=ENOUGH),
+    Attack("a root that comes too late", {("DIV", 1, f"{AGAIN}/arm~82"): when(f"4 CALLDATALOAD {10**40} EQ", "POP POP 1 1") + " DIV"}, why=ENOUGH),
+    Attack("a root that comes too late, and the hints only count the rounds", {("DIV", 1, f"{AGAIN}/arm~82"): when(f"4 CALLDATALOAD {10**40} EQ", "POP POP 1 1") + " DIV"},
+           plain(f"{AGAIN}/loop~78", "x67", 100), why=ENOUGH),
+    Attack("an endless loop that no hint names", {"entry": when(ODD, ":x @x JUMP")}, why=ENOUGH),
+    Attack("an endless loop that no hint names, with a computed place", {"entry": when(ODD, ":x @x 0 ADD JUMP")}, why=ENOUGH),
+    Attack("a round that writes", {("JUMP", 1, f"{POWER}/arm~91"): when(SEVEN, "666 3 SSTORE") + " JUMP"}, why=RIGHT),
+    Attack("a round that writes, and the hints name the place", {("JUMP", 1, f"{POWER}/arm~91"): when(SEVEN, "666 3 SSTORE") + " JUMP"},
+           lambda h: cut(h, "/loop~89").update(stores=[3], logs=True), why=RIGHT),
+    Attack("a round that leaves a word in memory", {"entry": "0 64 MSTORE", STEP: when(SEVEN, "1 64 MSTORE") + " MUL", ("MSTORE", 1, f"{POWER}/loop~89"): "SWAP1 64 MLOAD ADD SWAP1 MSTORE"}, why=RIGHT),
+    Attack("a round that leaves a word in memory, and the hints name it",
+           {"entry": "0 64 MSTORE", STEP: when(SEVEN, "1 64 MSTORE") + " MUL", ("MSTORE", 1, f"{POWER}/loop~89"): "SWAP1 64 MLOAD ADD SWAP1 MSTORE"},
+           lambda h: cut(h, "/loop~89").update(clobbers=[[64, 96]]), why=RIGHT),
+    Attack("a product that the hints do not call changed", BAD_POWER, lambda h: cut(h, "/loop~89")["vars"].pop(0), why=RIGHT),
+    Attack("fewer rounds than there are", hints=cheap("solve1/loop~59", 1, None, 26_000), why=ENOUGH),
+    Attack("cheaper rounds than there are", hints=cheap("solve1/loop~59", None, 100, 25_000), why=ENOUGH),
+    # a shared function
+    Attack("a wrong root, for one caller", {BACK: when(f"CALLDATASIZE 36 EQ {ODD} AND", ONE_MORE) + " JUMP"}, why=RIGHT),
+    Attack("a wrong root, for one return address", BAD_BACK, why=RIGHT),
+    Attack("a wrong root for one return address, and no hint names the function", BAD_BACK, lambda h: h.update(functions=[]), why=RIGHT),
+    Attack("a wrong root for one return address, and the function begins somewhere else", BAD_BACK,
+           lambda h: h["functions"][0].update(entry=cut(h, "solve1/loop~59")["pc"]), why=RIGHT),
+    Attack("a wrong root for one return address, and the function has another number of arguments", BAD_BACK, routine(stack=["$ret", "a", "b", "c"]), why=RIGHT),
+    Attack("a function that returns to another method", {BACK: when(f"CALLDATASIZE 68 EQ {ODD} AND", f"POP &{FLOOR}/back~v44") + " JUMP"}, why=RIGHT),
+    Attack("a function that does not return", {BACK: when(ODD, "STOP") + " JUMP"}, why=RIGHT),
+    Attack("a function that returns where the caller of the contract wants", {BACK: when("36 CALLDATASIZE GT", "POP 36 CALLDATALOAD") + " JUMP"},
+           lambda h: [x.update(price=1000) for x in h["loops"] if x["cut"].startswith("solve1")], why=RIGHT),
+    # a cut that is reached from another place
+    Attack("the search begins behind the root", {("JUMP", 1, f"{FLOOR}/entry~66"): when(ODD, "POP 5 &solve1/loop~59") + " JUMP"}, why=RIGHT),
+    Attack("the search begins behind the root, and the loop is no search",
+           {("JUMP", 1, f"{FLOOR}/entry~66"): when(ODD, "POP 5 &solve1/loop~59") + " JUMP"}, plain("solve1/loop~59", "x26", 10), why=RIGHT),
+    Attack("the search ends too low", {("JUMP", 1, f"{FLOOR}/entry~66"): when(f"4 CALLDATALOAD {2**200} EQ", "POP 0 60 &solve1/loop~52") + " JUMP"}, why=RIGHT),
+    Attack("another method goes on where paths meet", {("JUMP", 1, f"{FLOOR}/entry~66"): when(ODD, f"1000000 &{MEET} JUMP") + " JUMP"}, why=RIGHT),
+    Attack("another method goes on where paths meet, and the statement there is a contradiction",
+           {("JUMP", 1, f"{FLOOR}/entry~66"): when(ODD, f"1000000 &{MEET} JUMP") + " JUMP"}, law(["=", 0, 1]), why=RIGHT),
+    # a cut that states more than holds on one arm
+    Attack("a wrong fee on one arm", {LEFT: when(ODD, "SWAP1 1 ADD SWAP1") + " JUMP"}, why=RIGHT),
+    Attack("a wrong fee on one arm, and nothing is said about it", BAD_FEE, law(), why=RIGHT),
+    Attack("a wrong fee on one arm, and the statement is a contradiction", BAD_FEE, law(["=", 0, 1]), why=RIGHT),
+    Attack("a wrong fee on one arm, and the statement holds only there", BAD_FEE,
+           law(["=", "v106", ["+", 1, ["/", ["*", ["-", ["arg", 3], ["arg", 0]], ["split", ["store", 0]]], 1000]]]), why=RIGHT),
+    Attack("a wrong fee on one arm, and the hints do not say where the paths part", BAD_FEE, apart, why=RIGHT),
+    Attack("a wrong fee on one arm, and the paths part somewhere else", BAD_FEE, lambda h: cut(h, "/join~104").update(split=cut(h, "/join~107")["pc"]), why=RIGHT),
+    Attack("a wrong fee on one arm that costs more than the hints say", BAD_FEE, lambda h: cut(h, "/join~104").update(arms=1), why=RIGHT),
+    # a missing path
+    Attack("a jump target that no hint names", {("JUMP", 1, f"{FLOOR}/entry~66"): when(ODD, "@evil JUMP :evil 777 3 SSTORE STOP") + " JUMP"}, why=RIGHT),
+    Attack("a jump to a place that the caller chooses", {("JUMP", 1, f"{FLOOR}/entry~66"): when("36 CALLDATASIZE GT", "36 CALLDATALOAD JUMP") + " JUMP"}, why=RIGHT),
+    Attack("a wrong root, and no hints for any loop", BAD_ROOT, lambda h: h.update(cuts=[], loops=[], functions=[]), why=RIGHT),
+]
+SETS = {"Coin": COIN, "Club": CLUB, "Nursery": NURSERY, "Desk": DESK, "DeskV2": V2, "Pawn": PAWN, "Fares": FARES}
 
 
 CALLEES = {"Nursery": ["Cot"], "DeskV2": ["Desk"], "Pawn": ["Rates"]}
@@ -458,6 +627,13 @@ def raised(hints, honest):
     for m, old in zip([*hints["methods"], *([hints["receive"]] if "receive" in hints else [])],
                       [*honest["methods"], *([honest["receive"]] if "receive" in honest else [])]):
         m["gas"]["max"] = int(old["gas"]["max"]) + MORE
+    # The engine finds out what a round costs if the hints do not say it. Both sides of a branch may cost more as well.
+    for x in hints["loops"]:
+        x.pop("price", None)
+    arms = {x["id"]: x.get("arms", 0) for x in honest["cuts"]}
+    for x in hints["cuts"]:
+        if "arms" in x:
+            x["arms"] = max(x["arms"], arms.get(x["id"], 0)) + 1000
 
 
 def forged(source, honest, place, attack, callees):

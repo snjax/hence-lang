@@ -1,0 +1,31 @@
+// Three methods share the search for a root, a power has a loop of its own, and both sides of each fee go on as one.
+contract Fares {
+  state rate, first, second, total: UInt
+  invariant rate <= 1000
+
+  function fee(have, want) = if have < want then (want - have) * rate / 1000 else (have - want) * rate / 2000
+
+  external floor(amount: uint256) {
+    let s = max ? { s^2 <= amount }
+    first = s
+  }
+
+  external again(amount: uint256, more: uint256) {
+    require amount <= 10^40
+    let s = max ? { s^2 <= amount }
+    let t = max ? { t^2 <= more }
+    second = s + t
+  }
+
+  external view power(x: UInt, n: UInt) {
+    require n <= 20 && x <= 100
+    return x^n
+  }
+
+  external settle(a: UInt, b: UInt, c: UInt, want: UInt) {
+    require a <= 10^30 && b <= 10^30 && c <= 10^30 && want <= 10^30
+    total = fee(a, want) + fee(b, want) + fee(c, want)
+  }
+
+  abi { view one = first, two = second, all = total }
+}

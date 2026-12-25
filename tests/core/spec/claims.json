@@ -428,6 +428,9 @@
   "42 proved",
   "0 proved"
  ],
+ "tests/core/malicious/Fares.hence": [
+  "4 proved"
+ ],
  "tests/core/malicious/Pawn.hence": [
   "13 proved",
   "14 refuted"
