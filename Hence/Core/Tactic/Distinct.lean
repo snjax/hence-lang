@@ -79,11 +79,28 @@ simproc_decl countedEq ((_ : Nat) = _) := counted Nat.reduceEqDiff
 simproc_decl countedBeq ((_ : Nat) == _) := counted Nat.reduceBeqDiff
 simproc_decl countedBne ((_ : Nat) != _) := counted Nat.reduceBneDiff
 
+/-- Lean adds two numbers without a proof. If a definition is unfolded in the same step, as in a condition of the hints
+that contains `1000 + 2^256 - fee`, the kernel has to see both at once and counts. With a proof of its own for the
+number it sees the unfolded sum first. Small numbers stay as they are, the kernel is quick with them. -/
+private def stated (rule : Simp.DSimproc) : Simp.Simproc := fun e => do
+  let with_ (r : Expr) : SimpM Simp.Result := do
+    unless (r.nat? <|> r.rawNatLit?).any (2^32 ≤ ·) do return {expr := r}
+    return {expr := r, proof? := ← mkExpectedTypeHint (← mkEqRefl r) (mkNatEq e r)}
+  match ← rule e with
+  | .done r => return .done (← with_ r)
+  | .visit r => return .visit (← with_ r)
+  | .continue r => return .continue (← r.mapM with_)
+
+simproc_decl statedAdd ((_ + _ : Nat)) := stated Nat.reduceAdd
+simproc_decl statedSub ((_ - _ : Nat)) := stated Nat.reduceSub
+simproc_decl statedMul ((_ * _ : Nat)) := stated Nat.reduceMul
+
 /-- The simplification procedures of Lean, with `distinct` for constructors and with sums of numbers that the kernel need not count. -/
 def simprocs : CoreM Simprocs := do
   let mut s := (← Simp.getSimprocs).erase ``reduceCtorEq
   for (old,new) in [(``Nat.reduceSubDiff,``countedSub),(``Nat.reduceLeDiff,``countedLe),(``Nat.reduceEqDiff,``countedEq),
-      (``Nat.reduceBeqDiff,``countedBeq),(``Nat.reduceBneDiff,``countedBne)] do
+      (``Nat.reduceBeqDiff,``countedBeq),(``Nat.reduceBneDiff,``countedBne),
+      (``Nat.reduceAdd,``statedAdd),(``Nat.reduceSub,``statedSub),(``Nat.reduceMul,``statedMul)] do
     s ← (s.erase old).add new true
   s.add ``distinct true
 

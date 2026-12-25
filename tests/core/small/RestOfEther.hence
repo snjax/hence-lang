@@ -1,0 +1,18 @@
+// VERIFIED
+// A price with `1000 - fee` in its divisor, and what is paid too much goes back. The hints state for both ways that the
+// divisor is not zero, with `(1000 + 2^256 - fee) % 2^256`, and the kernel must not count to the sum of the two numbers.
+contract RestOfEther {
+  state ethers, tokens, fee: UInt
+  invariant ethers <= 2^112 && tokens <= 2^112
+  invariant fee <= 30
+
+  external payable buy(out: UInt) {
+    require out > 0 && out < tokens
+    let cost = min ? { cost * (1000 - fee) * (tokens - out) >= out * ethers * 1000 }
+    require cost <= paid
+    require ethers + cost <= 2^112
+    ethers += cost
+    tokens -= out
+    if paid > cost { send(caller, paid - cost) }
+  }
+}
