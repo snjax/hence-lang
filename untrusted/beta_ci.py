@@ -140,9 +140,10 @@ SUITES = {
         ENGINE,
         (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300"),
     ],
-    # Contracts written from the guide alone. Each has to do what is stored, also those that do not verify yet. These use
-    # their whole time limit, so a push does not run them.
-    **{f"core-unseen-{k}": [ENGINE, (*PY, "untrusted/core_unseen.py", "--jobs", "2", "--seconds", "1500", "--part", f"{k}/2")] for k in (1, 2)},
+    # Contracts written from the guide alone. Each has to do what is stored, also those that do not verify yet. These can use
+    # their whole time limit, so a push does not run them. The longest that verifies, BasketSwap, took 15 minutes with four
+    # threads of our machine, and here each source has two. A verified one that runs out of time fails the job.
+    **{f"core-unseen-{k}": [ENGINE, (*PY, "untrusted/core_unseen.py", "--jobs", "2", "--seconds", "3000", "--part", f"{k}/2")] for k in (1, 2)},
     "spec-properties": [
         ENGINE,
         (*PY, "tests/core/spec/test_properties.py"),
