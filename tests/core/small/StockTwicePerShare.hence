@@ -1,0 +1,56 @@
+// VERIFIED
+// A pool in which one stock counts twice: x*x*y for each share never falls. Who joins or leaves moves both stocks in the same
+// ratio, rounded in favour of the pool, and a trade computes how much of y has to stay.
+contract StockTwicePerShare {
+  const MILLE = 1000
+  const MAX = 2^64
+  state x, y, supply, fee: uint256
+  entity Member(who: address) { shares: uint256 }
+
+  invariant x <= MAX && y <= MAX && supply <= MAX && fee <= 30
+  invariant sum(Member.shares) = supply
+  invariant supply > 0 || x == 0 && y == 0
+  invariant nondecreasing(x * x * y / (supply * supply * supply))
+
+  constructor(rate: UInt) {
+    require rate <= 30
+    fee = rate
+  }
+
+  external start(a: UInt, b: UInt) {
+    require supply == 0 && a > 0 && b > 0 && a <= MAX && b <= MAX
+    x = a
+    y = b
+    supply = a
+    Member(caller).shares += a
+  }
+
+  external sell(a: UInt, least: UInt) {
+    require supply > 0 && a > 0 && x + a <= MAX
+    let net = a * (MILLE - fee) / MILLE
+    require x + net > 0
+    let left = (y * x * x + (x + net) * (x + net) - 1) / ((x + net) * (x + net))
+    require left <= y && y - left >= least
+    x += a
+    y = left
+  }
+
+  external join(shares: UInt) {
+    require supply > 0 && shares > 0
+    let a = (shares * x + supply - 1) / supply
+    let b = (shares * y + supply - 1) / supply
+    require x + a <= MAX && y + b <= MAX && supply + shares <= MAX
+    x += a
+    y += b
+    supply += shares
+    Member(caller).shares += shares
+  }
+
+  external leave(shares: UInt) {
+    require shares > 0 && shares <= Member(caller).shares && shares < supply
+    x -= shares * x / supply
+    y -= shares * y / supply
+    supply -= shares
+    Member(caller).shares -= shares
+  }
+}

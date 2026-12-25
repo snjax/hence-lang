@@ -1243,6 +1243,12 @@
  "tests/core/small/StartNever.hence": [
   "5 refuted"
  ],
+ "tests/core/small/StockTwicePerShare.hence": [
+  "10 proved",
+  "11 proved",
+  "12 proved",
+  "13 open"
+ ],
  "tests/core/small/StocksPerShare.hence": [
   "10 proved",
   "11 proved",

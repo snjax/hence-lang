@@ -2778,6 +2778,48 @@ example (x y s u : Nat) (_ : 0 < u) (_ : u < s) :
 example (x y s v : Nat) (_ : 0 < v) (_ : 0 < x) (_ : 0 < s) :
   x*y*((s + s*v/x)*(s + s*v/x)) ≤ (x + v) * (y + v*y/x) * (s*s) := by core_arith
 
+/-! ### More stocks, and stocks that count more than once
+
+Who joins or leaves moves all stocks in one ratio: then each of them alone decides, for any sum of products of one degree.
+-/
+
+-- three stocks, join
+example (x y z s n : Nat) (_ : 0 < n) (_ : 0 < s) :
+  x*y*z*((n+s)*(n+s)*(n+s)) ≤ (x + (s + n*x - 1)/s) * (y + (s + n*y - 1)/s) * (z + (s + n*z - 1)/s) * (s*s*s) := by core_arith
+-- three stocks, leave
+example (x y z s n : Nat) (_ : 0 < n) (_ : n < s) :
+  x*y*z*((s-n)*(s-n)*(s-n)) ≤ (x - x*n/s) * (y - n*y/s) * (z - n*z/s) * (s*s*s) := by core_arith
+-- one stock twice, add
+example (m t s n : Nat) (_ : 0 < n) (_ : 0 < s) :
+  m*m*t*((n+s)*(n+s)*(n+s)) ≤ ((n*m+s-1)/s + m) * ((n*m+s-1)/s + m) * ((n*t+s-1)/s + t) * (s*s*s) := by core_arith
+-- one stock twice, remove
+example (m t s n : Nat) (_ : 0 < n) (_ : n < s) :
+  m*m*t*((s-n)*(s-n)*(s-n)) ≤ (m - m*n/s) * (m - m*n/s) * (t - n*t/s) * (s*s*s) := by core_arith
+-- fourth degree, leave
+example (x y s n : Nat) (_ : 0 < n) (_ : n < s) :
+  x*y*(x*x+y*y)*((s-n)*(s-n)*((s-n)*(s-n))) ≤ (x - n*x/s) * (y - n*y/s) * ((x - n*x/s)*(x - n*x/s) + (y - n*y/s)*(y - n*y/s)) * (s*s*(s*s)) := by core_arith
+-- one stock twice, sell
+example (m t s a f : Nat) (_ : 0 < a) (_ : 0 < m) (_ : 0 < s) (_ : f ≤ 30) (_ : 0 < t) :
+  m*m*t*(s*s*s) ≤ (a+m)*(a+m)*(t - (t - ((t*(m*m) - 1)/(m*m + (2*(m*(a*(1000-f)/1000)) + a*(1000-f)/1000*(a*(1000-f)/1000))) + 1)))*(s*s*s) := by core_arith
+-- one stock twice, buy
+example (m t s a f : Nat) (_ : 0 < a) (_ : a < m) (_ : 0 < s) (_ : f ≤ 30) (_ : 0 < t) :
+  m*m*t*(s*s*s) ≤ (m-a)*(m-a)*(t + (1000 - f + 1000*((t*(m*m)-1)/((m-a)*(m-a)) + 1 - t) - 1)/(1000-f))*(s*s*s) := by core_arith
+-- one part rounded up
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (m t s n : Nat) (_ : 0 < n) (_ : n < s) :
+  m*m*t*((s-n)*(s-n)*(s-n)) ≤ (m - m*n/s) * (m - m*n/s) * (t - (n*t/s+1)) * (s*s*s) := by core_arith
+-- the rest rounded down
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (m t s a f : Nat) (_ : 0 < a) (_ : 0 < m) (_ : 0 < s) (_ : f ≤ 30) (_ : 0 < t) :
+  m*m*t*(s*s*s) ≤ (a+m)*(a+m)*((t*(m*m) - 1)/(m*m + (2*(m*(a*(1000-f)/1000)) + a*(1000-f)/1000*(a*(1000-f)/1000))))*(s*s*s) := by core_arith
+-- the fee is taken off instead of added
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (m t s a f : Nat) (_ : 0 < a) (_ : a < m) (_ : 0 < s) (_ : f ≤ 30) (_ : 0 < t) :
+  m*m*t*(s*s*s) ≤ (m-a)*(m-a)*(t + ((1000 - f)*((t*(m*m)-1)/((m-a)*(m-a)) + 1 - t))/1000)*(s*s*s) := by core_arith
+
 /-! ### A divisor with two differences, in either order -/
 
 example (n x y f g q : Nat) (_ : f < x) (_ : g < y) (_ : q = n/((x-f)*(y-g))) (_ : n/((y-g)*(x-f)) ≤ 100) : q ≤ 100 := by core_arith

@@ -4,7 +4,7 @@ import Hence.Core.Tactic.Derived
 /-!
 The value of a share must not fall: `x*y*(S'*S') ≤ X*Y*(S*S)`, where the stocks `X` and `Y` after a trade or a payment
 have rounded quotients in them. As one question this has products of too many factors. It falls apart into questions
-with fewer: what both sides have is left out, the factors are compared in pairs, or a number goes between the sides.
+with fewer: what both sides have is left out, each stock is compared alone, or a number goes between the sides.
 
 All this is tried last, after everything else has failed.
 -/
@@ -13,8 +13,9 @@ open Lean Meta
 
 theorem without_common {a b c x y : Nat} (ea : a = c*x) (eb : b = c*y) (h : x ≤ y) : a ≤ b := by
   rw [ea,eb]; exact Nat.mul_le_mul_left c h
-theorem in_pairs {a b p q x y : Nat} (ea : a = p*q) (eb : b = x*y) (h : p ≤ x) (g : q ≤ y) : a ≤ b := by
-  rw [ea,eb]; exact Nat.mul_le_mul h g
+theorem of_equal {a b u w : Nat} (ea : a = u) (eb : b = w) (h : u ≤ w) : a ≤ b := by rw [ea,eb]; exact h
+theorem mul_grows {u w u' w' : Nat} (h : u ≤ w) (g : u' ≤ w') : u*u' ≤ w*w' := Nat.mul_le_mul h g
+theorem add_grows {u w u' w' : Nat} (h : u ≤ w) (g : u' ≤ w') : u+u' ≤ w+w' := Nat.add_le_add h g
 /-- `Z` is at most `k` times the one factor, and with the other factor at least `k` times the left side. -/
 theorem through_factor {a b X Y Z k : Nat} (e : b = X*Y) (pos : Nat.blt 0 k = true) (h : Z ≤ k*X) (g : k*a ≤ Z*Y) :
     a ≤ b := by
@@ -77,7 +78,7 @@ private def quotients (e : Expr) : Array Expr := (heads (fun e => (bin? e ``HDiv
 /-- `x*y ≤ X*Y`, where a quotient by `D` stands in one of the factors. If `Y` is a stock less what a trade pays out,
 `D` is a multiple of `X` or less. If `X` is a stock and what a trade pays in, and `D = g*Y`, then the paid part `c`
 has the product `g*c*Y`, whatever part of it leaves the stock. -/
-private def byTrade (t a X Y : Expr) (attempt : MVarId → M Bool) : M (Option Expr) := do
+private def byTrade (t a : Expr) (bs : Array Expr) (attempt : MVarId → M Bool) : M (Option Expr) := do
   let ask (p : Expr) : M (Option Expr) := do
     if ← falsified p then return none
     let m ← mkFreshExprSyntheticOpaqueMVar p
@@ -85,7 +86,12 @@ private def byTrade (t a X Y : Expr) (attempt : MVarId → M Bool) : M (Option E
     return some (← instantiateMVars m)
   let some (_,b) := rel? t ``LE.le | return none
   let mut left := 4
-  for (X,Y) in [(X,Y),(Y,X)] do
+  -- Each factor with the product of the others, both ways.
+  let mut sides : Array (Expr × Expr) := #[]
+  for i in [0:bs.size] do
+    let (f,rest) := (bs[i]!,product (bs.eraseIdxIfInBounds i))
+    for side in [(rest,f),(f,rest)] do unless sides.contains side do sides := sides.push side
+  for (X,Y) in sides do
     let some e ← Mono.equal? b (mkNatMul X Y) | continue
     let mut middles : Array (Array Nat × (Nat → Expr)) := #[]
     for q in quotients Y do
@@ -101,6 +107,8 @@ private def byTrade (t a X Y : Expr) (attempt : MVarId → M Bool) : M (Option E
       let c := if (X.find? more).isSome then mkNatAdd q (L 1) else q
       let rest := vanish (fun e => more e || e == q) X
       middles := middles.push (numbers (mkNatAdd N D),fun k => mkNatAdd (mkNatMul (L k) rest) (mkNatMul g c))
+      -- or the price says what the whole stock has to be
+      middles := middles.push (#[],fun _ => mkNatMul g c)
     for (ks,Z) in middles do
       for k in ks.toList.eraseDups.take 4 ++ [1] do
         if left = 0 then return none
@@ -113,42 +121,66 @@ private def byTrade (t a X Y : Expr) (attempt : MVarId → M Bool) : M (Option E
         return some (mkAppN (mkConst ``through_factor) #[a,b,X,Y,Z,L k,e,yes,h,g])
   return none
 
-/-- All choices of `n` elements, with the others. -/
-private def choices (es : List Expr) : Nat → List (List Expr × List Expr)
-  | 0 => [([],es)]
-  | n+1 => match es with
-    | [] => []
-    | e :: es => (choices es n).map (fun (x,y) => (e :: x,y)) ++ (choices es (n+1)).map fun (x,y) => (x,e :: y)
+/-- For each unknown of `P` the term that stands at its place in `Q`. In a product the factors may have another order: then
+the one belongs to an unknown that contains it, since a stock after a payment is computed from the stock before. -/
+private partial def places (P Q : Expr) (known : Array (Expr × Expr)) : Option (Array (Expr × Expr)) := do
+  let whole := fun (P Q : Expr) => match known.find? (·.1 == P) with
+    | some (_,q) => if q == Q then some known else none
+    | none => some (known.push (P,Q))
+  if (bin? P ``HMul.hMul).isSome then
+    let (ps,qs) := (factors P,factors Q)
+    if ps.size != qs.size then none else
+    let mut (known,rest) := (known,qs)
+    for p in ps do
+      let i ← (rest.findIdx? fun q => p.hasFVar && (q.find? (· == p)).isSome) <|> (if rest.isEmpty then none else some 0)
+      known ← places p rest[i]! known
+      rest := rest.eraseIdxIfInBounds i
+    return known
+  match bin? P ``HAdd.hAdd, bin? Q ``HAdd.hAdd with
+  | some (a,b), some (x,y) => places b y (← places a x known)
+  | some _, none => none
+  | none, _ => if (lit? P).isSome then (if P == Q then some known else none) else whole P Q
 
-/-- `x*S'*(y*S') ≤ X*S*(Y*S)` from `x*S' ≤ X*S` and `y*S' ≤ Y*S`: as many factors on each side. -/
-private def byPairs (a b : Expr) (as bs : Array Expr) (attempt : MVarId → M Bool) : M (Option Expr) := do
-  if as.size != bs.size || bs.size < 3 || 6 < bs.size then return none
-  let compound (e : Expr) := !e.isFVar && (bin? e ``HMul.hMul).isNone && [``HAdd.hAdd,``HSub.hSub].any fun op => (bin? e op).isSome
-  let some i := bs.findIdx? compound | return none
-  let X := bs[i]!
-  let n := bs.size/2
-  let mut found : Array (Expr × Expr × Expr × Expr) := #[]
-  for (ys,zs) in choices (bs.eraseIdxIfInBounds i).toList (n-1) do
-    let (x,y) := (product (#[X] ++ ys.toArray),product zs.toArray)
-    for (ps,qs) in choices as.toList n do
-      let (p,q) := (product ps.toArray,product qs.toArray)
-      unless found.contains (p,q,x,y) do found := found.push (p,q,x,y)
-  -- Each stock is compared with its own value before, and two stocks stand in different pairs.
-  let own := fun ((p,_,x,_) : Expr × Expr × Expr × Expr) =>
-    (factors p).any (fun f => (X.find? (· == f)).isSome) && ((factors x).filter compound).size == 1
-  let mut left := 3
-  for (p,q,x,y) in found.filter own ++ found.filter (!own ·) do
-    if left = 0 then return none
-    let (first,second) := (mkNatLE p x,mkNatLE q y)
-    if (← falsified first true) || (← falsified second true) then continue
-    left := left-1
-    let m ← mkFreshExprSyntheticOpaqueMVar first
-    unless ← Verify.stageOf (do return m!"pair {← Verify.brief first}") <| attempt m.mvarId! do continue
-    let n ← mkFreshExprSyntheticOpaqueMVar second
-    unless ← Verify.stageOf (do return m!"pair {← Verify.brief second}") <| attempt n.mvarId! do continue
-    let some ea ← Mono.equal? a (mkNatMul p q) | continue
-    let some eb ← Mono.equal? b (mkNatMul x y) | continue
-    return some (mkAppN (mkConst ``in_pairs) #[a,b,p,q,x,y,ea,eb,← instantiateMVars m,← instantiateMVars n])
+/-- `P ≤ Q` for a sum of products `P` whose unknowns grow, with the two sides. `up` has for an unknown `u ≤ w` with its proof. -/
+private partial def grows (up : Array (Expr × Expr × Expr × Expr)) (P : Expr) : Expr × Expr × Expr :=
+  if let some (_,u,w,h) := up.find? (·.1 == P) then (u,w,h) else
+  let both := fun (op : Expr → Expr → Expr) (rule : Name) (a b : Expr) =>
+    let ((u,w,h),(u',w',h')) := (grows up a,grows up b)
+    (op u u',op w w',mkAppN (mkConst rule) #[u,w,u',w',h,h'])
+  match bin? P ``HMul.hMul, bin? P ``HAdd.hAdd with
+  | some (a,b), _ => both mkNatMul ``mul_grows a b
+  | _, some (a,b) => both mkNatAdd ``add_grows a b
+  | _, _ => (P,P,mkApp (mkConst ``Nat.le_refl) P)
+
+/-- `P(x,y,..)*S'^d ≤ P(X,Y,..)*S^d` for a sum `P` of products with `d` factors: it is enough that `x*S' ≤ X*S` holds for
+each of the stocks alone. That is what a deposit or a payout in proportion to the shares gives. -/
+private def byRatio (a b : Expr) (as bs : Array Expr) (attempt : MVarId → M Bool) : M (Option Expr) := do
+  let times (e : Expr) (es : Array Expr) := (es.filter (· == e)).size
+  let compound (e : Expr) := [``HAdd.hAdd,``HSub.hSub].any fun op => (bin? e op).isSome
+  let distinct (es : Array Expr) := es.foldl (fun (r : Array Expr) e => if r.contains e then r else r.push e) #[]
+  let mut left := 2
+  for S in distinct bs do
+    if compound S then continue
+    let d := times S bs
+    if d < 2 then continue
+    for S' in distinct as do
+      if times S' as != d || S' == S then continue
+      let (P,Q) := (product (as.filter (· != S')),product (bs.filter (· != S)))
+      let some pairs := places P Q #[] | continue
+      if left = 0 then return none
+      let goals := pairs.map fun (x,X) => (x,mkNatMul x S',mkNatMul X S)
+      if ← goals.anyM fun (_,u,w) => falsified (mkNatLE u w) true then continue
+      left := left-1
+      let mut up := #[]
+      for (x,u,w) in goals do
+        let m ← mkFreshExprSyntheticOpaqueMVar (mkNatLE u w)
+        unless ← Verify.stageOf (do return m!"stock {← Verify.brief (mkNatLE u w)}") <| attempt m.mvarId! do break
+        up := up.push (x,u,w,← instantiateMVars m)
+      if up.size != goals.size then continue
+      let (u,w,h) := grows up P
+      let some ea ← Mono.equal? a u | continue
+      let some eb ← Mono.equal? b w | continue
+      return some (mkAppN (mkConst ``of_equal) #[a,b,u,w,ea,eb,h])
   return none
 
 private def timesDivisor (a b d pos : Expr) : M (Option Expr) := do
@@ -185,11 +217,35 @@ def byDivisor (a b : Expr) : M (Option Expr) := do
   set {s with atoms := as}
   return r.join
 
+/-- The unknowns of a sum of products. -/
+private partial def leaves (e : Expr) (out : Array Expr := #[]) : Array Expr :=
+  match (bin? e ``HMul.hMul).or (bin? e ``HAdd.hAdd) with
+  | some (x,y) => leaves y (leaves x out)
+  | none => if out.contains e then out else out.push e
+
+/-- `m*m + 2*m*n + n*n ≤ (a+m)*(a+m)` for a rounded share `n ≤ a`, such as what a fee leaves of an amount: the left side
+grows with `n`, so the bound can stand in its place. -/
+def byShare (a b : Expr) : M (Option Expr) := do
+  let mut up := #[]
+  for q in leaves a do
+    let some (N,d) := bin? q ``HDiv.hDiv | continue
+    if let some ((_,c),h) := (← quotientFactors N d).find? (·.1.1 == q) then up := up.push (q,q,c,h)
+  if up.isEmpty then return none
+  let (u,w,h) := grows up a
+  unless u == a do return none
+  let goal := mkNatLE w b
+  if ← falsified goal true then return none
+  let some p ← proveLe w b | return none
+  return some (mkAppN (mkConst ``Nat.le_trans) #[a,w,b,h,p])
+
 /-- Closes `a ≤ b` for two products by questions with fewer factors. -/
 def stocks (g : MVarId) (t : Expr) (attempt : MVarId → M Bool) : M Bool := g.withContext do
   let some (a,b) := rel? t ``LE.le | return false
   if (lit? a).isSome || (lit? b).isSome then return false
   if let some p ← Verify.stage "times the divisor" (byDivisor a b) then
+    g.assign p
+    return true
+  if let some p ← Verify.stage "bound of a share" (byShare a b) then
     g.assign p
     return true
   -- The questions of this rule are not taken apart once more.
@@ -207,8 +263,8 @@ def stocks (g : MVarId) (t : Expr) (attempt : MVarId → M Bool) : M Bool := g.w
     return some (mkAppN (mkConst ``without_common) #[a,b,c,x,y,ea,eb,h])
   let s ← get
   set {s with apart := true}
-  let r ← if bs.size == 2 then Verify.stage "through a factor" (byTrade (mkNatLE x y) x bs[0]! bs[1]! attempt)
-    else Verify.stage "in pairs" (byPairs x y as bs attempt)
+  let mut r ← if bs.size < 3 then pure none else Verify.stage "one ratio" (byRatio x y as bs attempt)
+  if r.isNone && 1 < bs.size && bs.size < 5 then r ← Verify.stage "through a factor" (byTrade (mkNatLE x y) x bs attempt)
   modify ({· with apart := s.apart})
   let some h := r | return false
   let some h ← whole h | return false
