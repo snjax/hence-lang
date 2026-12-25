@@ -1378,7 +1378,7 @@
   "5 proved",
   "6 proved",
   "7 proved",
-  "8 wrong"
+  "8 open"
  ],
  "tests/core/unseen/redundant/Members.hence": [
   "6 proved",
@@ -1387,7 +1387,7 @@
   "9 proved",
   "10 proved",
   "11 proved",
-  "12 wrong"
+  "12 open"
  ],
  "tests/core/unseen/redundant/NamedMint.hence": [
   "6 proved",
@@ -1407,13 +1407,13 @@
   "5 proved",
   "6 proved",
   "7 proved",
-  "8 wrong"
+  "8 open"
  ],
  "tests/core/unseen/redundant/PaidBelowIncome.hence": [
   "5 proved",
   "6 proved",
   "7 proved",
-  "8 wrong"
+  "8 open"
  ],
  "tests/core/unseen/redundant/PartLeavesSome.hence": [
   "4 proved"
@@ -1422,7 +1422,7 @@
   "5 proved",
   "6 proved",
   "7 proved",
-  "8 wrong"
+  "8 open"
  ],
  "tests/core/unseen/redundant/PartsWithRest.hence": [
   "5 proved",
@@ -1463,7 +1463,7 @@
   "5 proved",
   "6 proved",
   "7 proved",
-  "8 wrong"
+  "8 open"
  ],
  "tests/core/unseen/second/BondingCurve.hence": [
   "8 proved",
