@@ -20,7 +20,8 @@ Rejected  source
 | `Rejected  bytes` or `hints` | The files in the package do not belong together. Do not deploy it |
 | `Rejected  layout` | It was not proved that the storage layout keeps all values apart |
 | `Rejected  example` | No creation of the contract is known to succeed. Name one with `--example` |
-| `the certificate failed for no stated reason` | Lean ended without a result, for example because the system stopped it when the memory was full. Nothing is decided about the contract. Look for a divisor such as `10^18 * (supply + 1)`, a large constant times a sum with a constant: write `x / 10^18 / (supply + 1)` instead of `x / (10^18 * (supply + 1))`, and behind a `?` `y * 10^18 * (supply + 1)` without parentheses around the product. Otherwise try again on a machine with more memory |
+| `the certificate failed for no stated reason` | Lean ended without a result and without a reason that Hence knows. Nothing is decided about the contract. This is a fault of Hence |
+| `Lean reached its limit of N GB of memory` or `Lean was killed from outside, most likely because the memory ran out` | What Lean had not finished is undecided. Give it more with `--memory GB`, or try again on a machine with more memory |
 
 `a search with ? cannot stand inside of an expression` means that `min ?` or `max ?` is a part of something larger, as in `1 + max ? { ... }`. It needs [a name of its own](core-language.md#unknown-values), and the expression then uses the name.
 
@@ -66,13 +67,13 @@ Some invariants hold already because of the others and the methods, and the proo
 Once a minute the build writes a line such as this one:
 
 ```text
-Vault: 4 min: 110 parts checked, busy for 75 s with deposit(uint256), success at pc 475, and with 3 more
+Vault: 4 min: 110 parts ended, 2 open, busy for 75 s with deposit(uint256), success at pc 475, and with 3 more
 ```
 
-* **`parts checked` counts the parts that have ended, proved or not.** The build shows its open conditions only at the end, in the report. So a high number does not mean that the contract will verify.
-* **`Lean checks the finished proofs once more` says only that no part is running at the moment.** Others can still begin.
+* **`open` counts the parts that have ended without a proof.** If there is one, expect a refusal. The build shows the conditions themselves only at the end, in the report.
+* **`Lean puts the proofs together` says only that no part is running at the moment.** Others can still begin.
 * **If it names other paths all the time, more threads help.** On a machine with 16 or more threads and enough free memory the build proves up to 14 paths at a time. **If it stays with the same path for many minutes, only more time helps:** a single path does not get faster with more threads. We have seen paths of 18 minutes that were proved in the end.
-* **If the system stops the build, for example because the memory is full, you see none of the conditions that were already open.** If you stop it yourself with Ctrl-C, it names the methods for which it had found no proof and those that it was still busy with. This can appear after the prompt is back.
+* **If the memory is full, the build ends and shows the conditions that were already open.** If you stop it yourself with Ctrl-C, it names the methods for which it had found no proof and those that it was still busy with. This can appear after the prompt is back.
 
 ## A correct contract is refused
 
@@ -98,7 +99,6 @@ Not every contract with a form on the left is refused. Build yours first, and lo
 | Three or more fees with a minimum, one after the other, before a root: `let left = if x > fee then x - fee else 0`, and at the end `max ? { s * s <= left }`. The report says the same | `let left = x - (if x > fee then fee else x)` for each fee |
 | `supply = ?` in a branch, or in a transition that a method uses twice | Let branches and transitions change only the shares, and write `supply = ?` once, below them |
 | An invariant that compares a stored time with another field, such as `until <= from + 100`, if a method writes `from = now` | `require from <= now` in this method |
-| A `property` about one account that follows from a rule for every account, such as `Account(agent).debt <= cap`, if a method changes `cap` | Claim it for every account, `each a: Account, a.debt <= cap`, or write it as an `invariant` of the contract |
 | A method with much calculation, such as a loan with an index that grows with the time, a price and several quotients. The build says that the search ran out of its budget, or gives no answer | If the contract uses the block time, build with `--clock 64`. The theorem then holds for block times below 2^64 seconds. If the build gives no answer, more time can help. For some of these methods we know no way yet |
 
 ## A number can outgrow its storage
