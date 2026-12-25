@@ -13,7 +13,7 @@ empty, and every source with rules needs an entry. With --stored nothing else
 happens. That takes seconds and needs no prover.
 
 A rule is refuted by numbers: a call and the state before and after it. They are
-evaluated here with the interpreter in simulate.py, which knows nothing about the
+evaluated with scripts/core_example.py, as in `hence prove`. It knows nothing about the
 prover. The rule holds before. The method and all other rules allow the state
 after, and there the rule is false. `field = ?` takes the value of the example,
 because without the rule there may be several.
@@ -30,7 +30,8 @@ from pathlib import Path
 sys.path[:0] = str(Path(__file__).parent), str(Path(__file__).resolve().parents[3] / "scripts")
 import core
 import core_solvers
-from simulate import ROOT, Contract, Revert, Run, Stuck, World
+from core_example import Unclear, evaluate
+from simulate import ROOT
 
 HERE = Path(__file__).parent
 STORE = HERE / "claims.json"
@@ -38,131 +39,6 @@ STORE = HERE / "claims.json"
 core.tactics("compiled")
 LIBRARY = [f"--load-dynlib={core.compiled}"] if core.compiled else []
 ORDER = ["wrong", "fault", "open", "refuted unchecked"]  # Then proved or refuted, between which no change is fine.
-AMBIENT = {"caller": 0, "self": 1, "paid": 0, "balance": 0, "now": 0}
-
-
-class Unclear(Exception):
-    """The example cannot be evaluated. This says nothing about the rule."""
-
-
-def holds(run, state, rule, first=False):
-    try:
-        run.check(state, first, [rule])
-    except Stuck:
-        return False
-    return True
-
-
-class Answering(World):
-    """Foreign contracts give the answers of the example."""
-
-    def __init__(self, names, loose):
-        super().__init__(names["now"])
-        self.names, self.loose = names, list(loose)
-
-    def message(self, sender, address, name, args, value):
-        step = self.step
-        out = []
-        for i in range(sum(s.get("count", 1) for s in step["method"]["outputs"])):
-            name = (step.get("names") or [None] * 9)[i] if i < len(step.get("names") or []) else None
-            out.append(self.names[name] if name in self.names else self.loose.pop(0) if self.loose else 1)
-        return tuple(out)
-
-    def pay(self, sender, to, value):
-        pass
-
-
-class Calling(Run):
-    def outside(self, s, ev):
-        if s["op"] == "create":
-            raise Unclear("it creates a contract")
-        self.w.step = s
-        return super().outside(s, ev)
-
-
-def confirm(spec, index, entry, example):
-    """The prover writes one name for equal numbers, so an example can leave out an argument. If the call fails with 0
-    for it, the argument is one of the other numbers. Any choice that breaks the rule is a counterexample."""
-    if example is None:
-        raise Unclear("there are no numbers")
-    seen = [n for _, n in example["call"]] + [n for _, *pair in example["state"] for n in pair if n is not None]
-    failed = None
-    for number in dict.fromkeys([0, *map(int, seen)]):
-        try:
-            return evaluate(spec, index, entry, example, number)
-        except AssertionError as e:
-            failed = failed or e
-        except Unclear:
-            if not failed:
-                raise
-    raise failed
-
-
-def evaluate(spec, index, entry, example, missing):
-    """Confirms that the example breaks the rule and nothing else. Raises Unclear or AssertionError.
-    An argument without a value in the example gets `missing`."""
-    rest = {**spec, "invariants": [r for i, r in enumerate(spec["invariants"]) if i != index]}
-    rule = spec["invariants"][index]["rule"]
-    first = entry == "constructor"
-    method = spec["constructor"] if first else spec["receive"] if entry == "receive()" else \
-        next(m for m in spec["methods"] if m["signature"] == entry)
-    given = [(name, int(n)) for name, n in example["call"]]
-    names = AMBIENT | dict(given)
-    args = []
-    for s in method["inputs"]:
-        if s.get("count"):
-            raise Unclear("an argument is a list")
-        args.append(names.get(s["name"], missing))
-    # Answers without a name, in their order.
-    loose = [n for name, n in given if re.fullmatch(r"x[✝¹²³⁴⁵⁶⁷⁸⁹⁰]*", name) and all(s["name"] != name for s in method["inputs"])]
-
-    def place(text):
-        table, keys = re.fullmatch(r"([^\[]+)(?:\[(.*)\])?", text).groups()
-        found = []
-        for key in keys.split(", ") if keys else []:
-            if not key.isdigit() and key not in names and key not in {s["name"] for s in method["inputs"]}:
-                raise Unclear(f"the key {key} is not a name")
-            found.append(int(key) if key.isdigit() else names.get(key, 0))
-        return table, tuple(found)
-
-    before, after = {}, {}
-    for name, old, new in example["state"]:
-        at = place(name)
-        if old is not None and before.setdefault(at, int(old)) != int(old):
-            raise Unclear(f"two values for {at}")
-        if new is not None:
-            after[at] = int(new)
-    world = Answering(names, loose)
-    world.solution = Solution(after)
-    contract = Contract(rest)
-    world.at[names["self"]] = contract
-    # Otherwise `paid` is a variable of the method.
-    run = Calling(world, contract, names["caller"], names["self"], names["paid"] if method["payable"] else 0)
-    run.ctx["balance"] = names["balance"]
-    run.name = entry
-    if not first:
-        # Other members of a table have what is missing in its sum.
-        for r in [r["rule"] for r in spec["invariants"] if r["rule"][0] == "sum"]:
-            gap = run.eval(r[2], [], before) - sum(v for (t, _), v in before.items() if t == r[1])
-            if gap > 0:
-                types = next(t["keys"] for t in spec["tables"] if t["name"] == r[1])
-                before[r[1], tuple(987654321 for _ in types)] = gap
-        contract.state.update(before)
-        run.state = dict(before)
-        for r in spec["invariants"]:
-            assert holds(run, before, r["rule"]), f"line {r['line']} is false before the call"
-    try:
-        run.method(method, args, first)
-    except Revert as e:
-        raise AssertionError(f"the call fails: {e}") from e
-    except Stuck as e:
-        raise AssertionError(str(e)) from e
-    assert not holds(run, contract.state, rule, first), "the rule still holds after the call"
-
-
-class Solution(dict):
-    def __missing__(self, at):
-        raise Unclear(f"no value for {at}")
 
 
 def lean(folder, name, head, text, seconds):
@@ -189,9 +65,11 @@ def attempt(source, spec, index, folder, seconds):
     result = c["status"]
     if result == "open" and all(o["example"] for o in c["open"]):
         result = "refuted"
+        rule = spec["invariants"][index]
+        rest = [r for r in spec["invariants"] if r is not rule]
         for o in c["open"]:
             try:
-                confirm(spec, index, o["entry"], o["example"])
+                evaluate({**spec, "invariants": rest}, [rule], rule, o["entry"], o["example"])
             except Unclear as e:
                 result = "refuted unchecked"
                 notes.append(f"{o['entry']}: not evaluated, {e}")
