@@ -1,0 +1,24 @@
+// VERIFIED
+// A swap in either direction. The product has two words, and how large it can be follows from the limit of the side that the
+// call names. The rules only speak about the sides one by one.
+contract SwapOfEachSide {
+  enum Side { base, quote }
+  const MAX = 2^112
+  state stock: UInt[Side]
+
+  invariant each k in Side { stock[k] <= MAX }
+
+  external fund(k: Side, amount: UInt) {
+    require stock[k] + amount <= MAX
+    stock[k] += amount
+  }
+
+  external swap(give: Side, get: Side, amount: UInt) {
+    require give != get
+    let out = max ? { (stock[give] * 1000 + amount * 997) * (stock[get] - out) >= stock[give] * stock[get] * 1000 }
+    require stock[give] + amount <= MAX
+    stock[give] += amount
+    stock[get] -= out
+    return out
+  }
+}

@@ -3775,24 +3775,31 @@ private def choosing (g : MVarId) : MetaM (Array (Expr × Expr)) := g.withContex
   let names := namesOf facts
   return chosen (facts.map (·.2)) fun x => names.any (·.1 == x)
 
+/-- What the facts call different, both ways. -/
+private def different (g : MVarId) : MetaM (Array (Expr × Expr)) := g.withContext do
+  let mut out : Array (Expr × Expr) := #[]
+  for d in ← getLCtx do
+    if let some (_,a,b) := d.type.not?.bind (·.eq?) then out := out ++ #[(a,b),(b,a)]
+  return out
+
+/-- A key that is a variable, and a number that the facts mention for the same table and that the key can still be. -/
+private def numberOf (g : MVarId) (s : FVarId) : TacticM (Option (Expr × Expr)) := do
+  let places ← mentioned g s
+  let known ← different g
+  return places.findSome? fun (t,ks) => ks.zipIdx.findSome? fun (x,i) =>
+    if !x.isFVar then none else places.findSome? fun (t',ks') =>
+      match ks'[i]? with
+      | some n => if t == t' && n.nat?.isSome && !known.contains (x,n) then some (x,n) else none
+      | none => none
+
 /-- An invariant about the entries 0, 1 and 2 says something about entry `i` only
 once `i` is one of these numbers. So a key is replaced by the numbers that the
 facts mention for the same table. These are few, and each has an effort of its own.
 With `choices` the same is done for an unknown on which the choices of a long path depend. -/
 private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → FVarId → FVarId → TacticM Unit)
     (choices := false) : TacticM Unit := do
-  let places ← mentioned g s
-  let known ← g.withContext do
-    let mut out : Array (Expr × Expr) := #[]
-    for d in ← getLCtx do
-      if let some (_,a,b) := d.type.not?.bind (·.eq?) then out := out ++ #[(a,b),(b,a)]
-    return out
-  let pick := places.findSome? fun (t,ks) => ks.zipIdx.findSome? fun (x,i) =>
-    if !x.isFVar then none else places.findSome? fun (t',ks') =>
-      match ks'[i]? with
-      | some n => if t == t' && n.nat?.isSome && !known.contains (x,n) then some (x,n) else none
-      | none => none
-  let pick ← pick.elim (if choices then return (← choosing g).find? (!known.contains ·) else pure none) (pure <| some ·)
+  let known ← different g
+  let pick ← (← numberOf g s).elim (if choices then return (← choosing g).find? (!known.contains ·) else pure none) (pure <| some ·)
   let some (x,n) := pick | separately <| closed g fun g => next g valid s
   let (yes,no) ← g.byCases (← g.withContext <| mkEq x n)
   -- what stayed open while every number was possible may be decided for one
@@ -4506,6 +4513,18 @@ private def owing (g : MVarId) (shared := false) : TacticM Unit := do
   if Core.Tactic.aboutLoop (← instantiateMVars (← g.getType)) then return ← owes g shared
   withQuotients g (owes g shared) (owes · shared)
 
+/-- Runs `find`. If it ends undecided while a key can still be one of several numbers, each number gets a run of its own: the
+rules of an enum are facts about the entries 0 and 1 and say nothing about entry `k`. A search at the end of its budget is not
+repeated, since it would cost as much for each number. -/
+private def numbersLast (g : MVarId) (valid s : FVarId) (find : MVarId → TacticM Unit) : TacticM Unit := do
+  let saved ← saveState
+  tryCatchRuntimeEx (find g) fun e => do
+    if e.isInterrupt || e.isRuntime || Blame.hasExample e.toMessageData then throw e
+    saved.restore
+    if (← numberOf g s).isNone then throw e
+    if hence.core.steps.get (← getOptions) then say m!"    ended while a key has several numbers: {e.toMessageData}"
+    withCurrHeartbeats <| numbered g valid s fun g _ _ => find g
+
 /-- One arrival at the head of a loop, or the bounds of the arguments at a call of a library. -/
 def arrival (k : Known) (bounds := false) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
@@ -4517,7 +4536,7 @@ def arrival (k : Known) (bounds := false) (g : MVarId) : TacticM Unit := do
   let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let some g ← limited k g (rests free) s | return
   let some g ← entries k g (.fvar valid) | return
-  capsLast <| if bounds then arith g else owing g
+  numbersLast g valid s fun g => capsLast <| if bounds then arith g else owing g
 
 /-- What a function owes at a loop or a join, whatever its arguments are. -/
 def always (k : Known) (g : MVarId) : TacticM Unit := do

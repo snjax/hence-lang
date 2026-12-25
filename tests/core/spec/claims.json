@@ -1366,6 +1366,10 @@
   "9 proved",
   "10 proved"
  ],
+ "tests/core/small/SwapOfEachSide.hence": [
+  "9 proved",
+  "9 proved"
+ ],
  "tests/core/small/SwitchedRate.hence": [
   "7 proved"
  ],
