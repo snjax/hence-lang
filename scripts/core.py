@@ -624,7 +624,8 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
         progress = Path(tmp) / "progress"
         try:
             with alive(main.name, progress):
-                out, err, code, short = bounded("--json", f"-Dweak.hence.core.progress={progress}", path)
+                # Lean names a file after its path below the root, and names in the report begin with that.
+                out, err, code, short = bounded("--json", f"--root={tmp}", f"-Dweak.hence.core.progress={progress}", path)
         except KeyboardInterrupt:
             raise KeyboardInterrupt(unfinished(progress.read_text() if progress.exists() else "")) from None
         done = progress.read_text(errors="replace") if progress.exists() else ""
