@@ -143,7 +143,8 @@ SUITES = {
     "core-corpus": [
         ENGINE,
         (*PY, "scripts/test_core_corpus.py"),
-        (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "400"),
+        # Pool took 281 s alone on four processors of ours, and a stored proof without an answer fails the job. This limit only ends a hang.
+        (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "1200"),
     ],
     # Contracts written from the guide alone. Each has to do what is stored, also those that do not verify yet. These can use
     # their whole time limit, so a push does not run them. The longest that verifies, BasketSwap, took 15 minutes with four
