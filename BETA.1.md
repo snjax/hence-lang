@@ -86,9 +86,10 @@ For your own contract the first runs are the better guide, here and in the table
 | Z3 5.5.0, cvc5 1.5.0, our translation of conditions for them, and the program that puts their answers together | Lean believes either one when it says that a condition has no counterexample, without checking it. The report lists these conditions under `solvers` |
 | The model of the EVM | It describes Cancun. Ethereum has had two upgrades since then, Pectra in May 2025 and Fusaka in December 2025. We have not compared the model with their rules. The gas bounds hold for the prices of Cancun. The next upgrade, Glamsterdam, [raises the prices of storage](https://blog.ethereum.org/2026/08/24/glamsterdam-repricing-testing). After it a call can need more gas than its bound. The model does not describe errors in a client either |
 | Each contract that yours calls as `certified` was created with the creation code of its package | The certificate cannot see this. The report lists it under `deployment`. Equal runtime code is not enough |
+| If your contract uses them: what its source assumes about other contracts, the code of a library at its address, and the code that an upgrade installs | The proof takes these conditions as given. The report lists them too |
 | Keccak-256 behaves like a random function | The bound for collisions is a theorem about random functions |
 
-The compiler and its hints are not on this list. A mistake there can make a build fail, but it cannot make a false certificate. The engine runs as machine code, made by the C compiler that ships with Lean. `--tactics interpreted` checks a package without that compiler and takes longer.
+The [trust page](docs/trust.md) has the exact list. The compiler and its hints are not on it. A mistake there can make a build fail, but it cannot make a false certificate. The engine runs as machine code, made by the C compiler that ships with Lean. `--tactics interpreted` checks a package without that compiler and takes longer.
 
 There was no independent audit.
 
