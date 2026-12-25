@@ -43,6 +43,8 @@ These contracts pass together with all their faulty variants, at least 20 for ea
 | The [market](examples/core/uniswap/Exchange.hence) of Uniswap V1 and its [factory](examples/core/uniswap/Factory.hence) | A whole protocol. One theorem covers the factory and every market that it creates, with [any token that answers](#limits) |
 | [ThreePool](examples/core/ThreePool.hence) and its share token [CurveLP](examples/core/CurveLP.hence) | The mathematics and the interface of Curve's 3pool, with all methods. The coins are our own Token, see above |
 
+A package also holds hints, which tell `verify` where the code has loops, joined paths and shared functions. On commit `05573f0fd` we attacked a small contract with 50 altered packages. In all of them such hints were false, and in 48 the code was wrong as well. `verify` refused all 50. We did not attack such hints together with external calls, libraries or upgrades, nor in large contracts.
+
 How far this carries beyond them: the engine proved the runtime code of 112 of 115 smaller [specifications](examples) without any help, Limits, Token and ShareLedger among them. Six were written [from the guide of the version before this one, without running Hence](tests/auto), and all six are proved. The [state of the beta](docs/beta.md#how-general-the-engine-is) names the other three with the reasons.
 
 How far this carries to a contract that nobody tried before:
@@ -210,6 +212,7 @@ After the freeze two expectations of tests were corrected, a stored result (CapN
 | Rules of the examples, tried as properties: 794 in 600 sources, 672 of them proved. One is worse than recorded: the stored result of CapNamed, see above | `untrusted/beta_ci.py spec-claims` in the clean container | 6e295e9ee |
 | Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice` in four parts in the clean container, 42 of 42 checks, packages e4912c3fcd5b9025 | 6e295e9ee |
 | Faulty variants of the Uniswap market, 177, and of its factory, 42, all rejected | `untrusted/core_suite.py --milestone uniswap-v1` in six parts, 221 of 221 checks, packages e11ccda9b37d4775 | 6e295e9ee |
+| 50 altered packages with false hints, all refused | Our own tests, which are not part of this release | 05573f0fd |
 | 3pool as a whole: 37 methods, 943 paths, 226 of 226 checks with 224 rejected variants. The complete proof took 35 minutes, 12 paths at a time | `untrusted/core_suite.py --milestone three-pool` in eight parts, packages 1acdb8836b6099f0 | e6b08aa1d |
 | Exchange without `certified`, and also with `bool?` for tokens that return nothing | `scripts/core.py build` on two changed copies of the source, one line and four lines. Their faulty variants were not run | 115e90086 |
 | **The last pair of the independent round, failed on its first run:** 28 and 22 histories with 505 calls. Both builds refused, after 4,754 s with the compilation of the engine and after 2 s. So no call was replayed | `untrusted/core_round.py run` on the unchanged submission 6e91632e0225d870, with the archive 8c4a8a81b53aaae3 | 6e295e9ee |
