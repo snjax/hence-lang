@@ -1,0 +1,44 @@
+// A token with one table of each storage class: single words, a bank for one key and a hash for two keys.
+contract Coin {
+  entity Holder(who: address) { units: UInt }
+  relation allowance(address, address): uint256
+  state total: uint256
+  state owner: address
+  state paused: bool
+
+  invariant sum(Holder.units) = total
+
+  event Transfer(address, address, uint256)
+
+  constructor() { owner = caller }
+
+  external mint(to: address, amount: UInt) {
+    require caller == owner
+    Holder(to).units += amount
+    total += amount
+  }
+
+  external transfer(to: address, amount: UInt) {
+    require !paused
+    require amount <= Holder(caller).units
+    Holder(caller).units -= amount
+    Holder(to).units += amount
+    emit Transfer(caller, to, amount)
+    return true
+  }
+
+  external approve(spender: address, amount: uint256) {
+    allowance(caller, spender) = amount
+    return true
+  }
+
+  external pause(on: bool) {
+    require caller == owner
+    paused = on
+  }
+
+  abi {
+    view totalSupply = total
+    view balanceOf = Holder.units
+  }
+}

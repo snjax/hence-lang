@@ -1,0 +1,13 @@
+contract Cot {
+  state content: UInt
+  state maker: address
+  constructor(first: UInt) {
+    content = first
+    maker = caller
+  }
+  external change(next: UInt) {
+    require caller == maker
+    content = next
+  }
+  abi { view value = content }
+}

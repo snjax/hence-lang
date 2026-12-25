@@ -1,0 +1,34 @@
+// It pays out ether and asks another contract, once with all methods closed and once with one of them open.
+contract Club {
+  interface Desk {
+    note(who: address, amount: UInt): bool
+    lend(amount: UInt): bool
+  }
+  endpoint Friend using Desk
+
+  entity Member(who: address) { units: UInt }
+  state total: uint256
+  state desk: Friend
+
+  invariant sum(Member.units) = total
+
+  constructor(friend: Friend) { desk = friend }
+
+  external payable join() {
+    Member(caller).units += paid
+    total += paid
+  }
+
+  external leave(amount: UInt) {
+    Member(caller).units -= amount
+    total -= amount
+    require call desk.note(caller, amount)
+    send(caller, amount)
+  }
+
+  external visit(amount: UInt) {
+    require call desk.lend(amount) during (join)
+  }
+
+  abi { view unitsOf = Member.units }
+}
