@@ -20,7 +20,7 @@ Rejected  source
 | `Rejected  bytes` or `hints` | The files in the package do not belong together. Do not deploy it |
 | `Rejected  layout` | It was not proved that the storage layout keeps all values apart |
 | `Rejected  example` | No creation of the contract is known to succeed. Name one with `--example` |
-| `the certificate failed for no stated reason` | Lean ended without a result, for example because the system stopped it when the memory was full. Nothing is decided about the contract. Look for a divisor such as `10^18 * (supply + 1)`, a large constant times a sum with a constant: write `x / 10^18 / (supply + 1)` instead of `x / (10^18 * (supply + 1))`. Otherwise try again on a machine with more memory |
+| `the certificate failed for no stated reason` | Lean ended without a result, for example because the system stopped it when the memory was full. Nothing is decided about the contract. Look for a divisor such as `10^18 * (supply + 1)`, a large constant times a sum with a constant: write `x / 10^18 / (supply + 1)` instead of `x / (10^18 * (supply + 1))`, and behind a `?` `y * 10^18 * (supply + 1)` without parentheses around the product. Otherwise try again on a machine with more memory |
 
 `a search with ? cannot stand inside of an expression` means that `min ?` or `max ?` is a part of something larger, as in `1 + max ? { ... }`. It needs [a name of its own](core-language.md#unknown-values), and the expression then uses the name.
 
