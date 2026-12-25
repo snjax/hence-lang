@@ -1,0 +1,29 @@
+// REFUSED condition
+// SurplusStays with the part rounded up: of a surplus of 1 nothing is left, although shares are.
+contract SurplusGone {
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply: uint256
+  state open: bool
+  invariant sum(Holder.shares) = supply
+  invariant assets >= supply
+  invariant !open || assets > supply
+  external put(amount: UInt) {
+    require amount > 0
+    supply += amount
+    assets += amount
+    Holder(caller).shares += amount
+  }
+  external gift(amount: UInt) {
+    require amount > 0 && supply > 0
+    assets += amount
+    open = true
+  }
+  external leave(shares: UInt) {
+    require shares > 0 && shares <= Holder(caller).shares && shares < supply
+    let bonus = min ? { bonus * supply >= shares * (assets - supply) }
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets -= shares + bonus
+    return shares + bonus
+  }
+}
