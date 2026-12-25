@@ -3807,14 +3807,16 @@ private def limited (k : Known) (g : MVarId) (known : MetaM Expr) (s : FVarId) :
 
 /-- The facts of the path in normal form, so that no goal has to find it again. It pays for a path with a
 solver or with many operations: a goal about a short one learns what it needs faster than this step. A
-path that is too long for it stays as it is. -/
+path that is too long for it stays as it is. Hardly any normal form that is found needs more than two fifths of the effort.
+Without this limit one that is not found takes all of it, and often far longer than the path does afterwards. -/
 private def condensed (g : MVarId) : TacticM (Option MVarId) := do
   Core.Tactic.Undecided.restart
   let facts ← g.withContext factsOf
   unless long? (facts.map (·.2)) do return some g
   let saved ← saveState
   let skip := fun t => foreign t || t.isAppOf ``Package.Opens
-  tryCatchRuntimeEx (withCurrHeartbeats <| Core.Tactic.condense g skip) fun e => do
+  let part (c : Core.Context) : Core.Context := {c with maxHeartbeats := c.maxHeartbeats*2/5}
+  tryCatchRuntimeEx (withTheReader Core.Context part <| withCurrHeartbeats <| Core.Tactic.condense g skip) fun e => do
     if e.isInterrupt then throw e
     if hence.core.steps.get (← getOptions) then say m!"    not condensed: {e.toMessageData}"
     saved.restore
