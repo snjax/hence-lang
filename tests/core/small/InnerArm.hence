@@ -1,0 +1,21 @@
+// VERIFIED
+// A change under a condition inside another condition, and after it a requirement with an error of its own. The change
+// waits for the requirement, and it still happens only under its condition.
+contract InnerArm {
+  state price, last: uint256
+  state open: bool
+  error Closed()
+
+  external open(first: UInt) {
+    price = first
+    open = true
+  }
+  external set(next: UInt, sure: bool) {
+    if price > 0 {
+      if sure { last = next + now }
+      require open else Closed()
+    }
+  }
+
+  abi { view price, last, isOpen = open }
+}
