@@ -393,10 +393,18 @@ class Command(unittest.TestCase):
         progress = self.folder / "progress"
 
         def said(*lines):
+            """The first line that comes. Under load a second one can follow before the program ends, and more than no time can
+            have passed. Only another text would be a mistake, or a line before its time."""
             progress.write_text("".join(f"{x}\n" for x in lines))
+            start = time.monotonic()
             with contextlib.redirect_stderr(io.StringIO()) as out, core.alive("Count", progress, every=.2, look=.05):
-                time.sleep(.35)
-            return out.getvalue()
+                while not out.getvalue() and time.monotonic() - start < 60:
+                    time.sleep(.01)
+            told, seconds = out.getvalue().splitlines(keepends=True), time.monotonic() - start
+            self.assertLessEqual(len(told), seconds / .2, told)
+            different = {re.sub(r"busy for \d+ s", "busy for 0 s", x) for x in told}
+            self.assertEqual(len(different), 1, told)
+            return different.pop()
         begun = ["cases of method_2", path, other, loop, loop, other, "  proved after 5 ms, 1 beats", loop, "  open after 7 ms, 1 beats"]
         self.assertEqual(core.pending("\n".join(begun)), ({path: 1, loop: 1}, 2))
         self.assertEqual(said(*begun), "Count: 0 min: 2 parts ended, 1 open, busy for 0 s with pay(uint256), success at pc 5, and with 1 more\n")
