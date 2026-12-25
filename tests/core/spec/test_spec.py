@@ -43,6 +43,10 @@ PROTOCOLS = [
     ({"M.hence": 'import "A.hence"\nimport "B.hence"\ncontract M { }', "A.hence": "contract X { }", "B.hence": "contract X { }"},
      "no  B.hence: line 1: contract X is declared twice"),
     ({"M.hence": 'contract M { }\nimport "A.hence"', "A.hence": "contract A { }"}, "no  M.hence: line 2: imports come first"),
+    # Every property stands in a file of its own, and this command is not the one for it.
+    ({"M.hence": 'import "A.hence"\n\nproperty P of A { x <= 5 }', "A.hence": "contract A { state x: UInt }"},
+     "no  M.hence: line 3: a property needs a file of its own that imports A. "
+     "Use hence prove for that file, and hence build and hence explain for the file of the contract"),
 ]
 HOLDING = "enum E { a, b } entity U(o: address) { x: UInt y: UInt[E] } state best: U state m: UInt "
 RECORDS = "entity U(o: address) { x: UInt } entity P(i: UInt) { n: UInt } invariant "

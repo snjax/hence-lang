@@ -823,7 +823,8 @@ def read (source : String) : Except String File := do
 def parse (source : String) : Except String (List Contract) := do
   let f ← read source
   if let some x := f.properties.head? then
-    throw s!"line {x.line}: a property needs a file of its own that imports {x.contract}"
+    throw s!"line {x.line}: a property needs a file of its own that imports {x.contract}. \
+      Use hence prove for that file, and hence build and hence explain for the file of the contract"
   return f.contracts
 
 end Hence.Core.Spec.Surface
