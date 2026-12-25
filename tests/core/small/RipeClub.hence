@@ -1,4 +1,4 @@
-// VERIFIED
+// VERIFIED without a successful leave(uint256,uint256), close(address), worth(uint256)
 // Members leave with a part of a gain that ripens over a week: the time is capped, and the quotient after it has three factors.
 interface Coin {
   transfer(to: address, amount: UInt): bool
