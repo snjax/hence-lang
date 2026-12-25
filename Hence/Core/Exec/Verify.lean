@@ -349,6 +349,8 @@ def Debt.say (d : Debt) (ref : Syntax) (report : MessageData) : MetaM Unit := do
 def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := do
   s.debts.modify (·.push d)
   let d := {d with contract := s.contract}
+  -- the messages come out at the end, and a run that takes too much memory may not get there
+  say m!"hence-open {d.json.compress}"
   d.say s.ref (← if d.reason == "condition" then Tactic.Solver.noting report else pure report)
 
 /-- The gas of one round of every loop whose hints do not name it. A round is explored with a price
@@ -429,28 +431,33 @@ private def Session.crowded (s : Session) (ms : List (String × Spec.Method)) : 
 /-- What is known where the code begins. -/
 private def Session.start (s : Session) (w : Exec.Way) : Exec.Sym := Exec.Route.start (w.given s.needs ++ w.route s.P.spec)
 
-/-- The theorem `name : ∀ xs, lhs = …` with the cases of `method` written out. -/
-private def cased (name method : Name) (xs : Array Expr) (lhs : Expr) : TermElabM Unit := do
+/-- The theorem `name : ∀ xs, lhs = …` with the cases of `method` written out. The user knows it as `title`. -/
+private def cased (title : String) (name method : Name) (xs : Array Expr) (lhs : Expr) : TermElabM Unit := do
   say s!"cases of {method}"
-  let rhs ← mkFreshExprMVar (Expr.const ``Spec.Flow [])
-  let goal ← mkFreshExprSyntheticOpaqueMVar (← mkEq lhs rhs)
-  let id := mkIdent (`_root_ ++ method)
-  -- a long method is a deep term
-  let (left,_) ← withTheReader Core.Context (fun c => {c with maxRecDepth := max c.maxRecDepth depth}) <|
-    Elab.runTactic goal.mvarId! (← `(tactic| (core_normal $id:ident; try exact rfl)))
-  unless left.isEmpty do throwError "{method}: the specification has no normal form"
-  let normal ← instantiateMVars rhs
-  theorem_ name (← mkForallFVars xs (← mkEq lhs normal)) (← mkLambdaFVars xs (← instantiateMVars goal))
+  let line := s!"{title}, the cases of the specification"
+  let start ← IO.monoMsNow
+  say line
+  try
+    let rhs ← mkFreshExprMVar (Expr.const ``Spec.Flow [])
+    let goal ← mkFreshExprSyntheticOpaqueMVar (← mkEq lhs rhs)
+    let id := mkIdent (`_root_ ++ method)
+    -- a long method is a deep term
+    let (left,_) ← withTheReader Core.Context (fun c => {c with maxRecDepth := max c.maxRecDepth depth}) <|
+      Elab.runTactic goal.mvarId! (← `(tactic| (core_normal $id:ident; try exact rfl)))
+    unless left.isEmpty do throwError "{method}: the specification has no normal form"
+    let normal ← instantiateMVars rhs
+    theorem_ name (← mkForallFVars xs (← mkEq lhs normal)) (← mkLambdaFVars xs (← instantiateMVars goal))
+  finally say s!"{line}\n  over after {(← IO.monoMsNow) - start} ms"
 
 /-- A theorem `flow = …` with the cases of a method written out. `call` gives
 the arguments found by a valuation. -/
-def Session.cases (s : Session) (name : Name) (method : Name) (m : Expr) (first : Bool)
+def Session.cases (s : Session) (title : String) (name : Name) (method : Name) (m : Expr) (first : Bool)
     (call : Expr → Expr) : TermElabM Unit := do
   withLocalDecl `inst .instImplicit (.const ``EVM.Hash []) fun inst =>
   withLocalDeclD `σ (.const ``Exec.Val []) fun σ =>
   withLocalDeclD `s (.const ``Spec.State []) fun st => do
     let c ← mkAppM ``ctx #[← mkAppM ``Exec.Val.base #[σ],← mkAppM ``Exec.Val.frame #[σ]]
-    cased name method #[inst,σ,st] <| mkAppN (.const ``Spec.Method.flow []) #[s.spec,toExpr first,m,st,c,call σ]
+    cased title name method #[inst,σ,st] <| mkAppN (.const ``Spec.Method.flow []) #[s.spec,toExpr first,m,st,c,call σ]
 
 /-- The specifications of the certified callees, as far as this contract uses their answers. A
 callee that does not offer the method is not certified for it, and nothing is learnt. -/
@@ -476,7 +483,7 @@ private def Session.learnt (s : Session) : TermElabM (List Learnt) := do
       withLocalDeclD `s (.const ``Spec.State []) fun st =>
       withLocalDeclD `c (.const ``Spec.Ctx []) fun c =>
       withLocalDeclsD numbers.toArray fun as => do
-        cased flow method (#[st,c] ++ as) <| mkAppN (.const ``Spec.Method.flow [])
+        cased s!"{n}.{sig.canonical}" flow method (#[st,c] ++ as) <| mkAppN (.const ``Spec.Method.flow [])
           #[term,toExpr false,E,st,c,← mkListLit (.const ``Nat []) as.toList]
     catch e =>
       trace[Hence.core] "nothing is learnt from {n}.{sig.name}: {e.toMessageData}"
@@ -813,7 +820,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
               s.debts.modify (·.push {reason := "condition", method := some title, path := "", pc := 0, goal := "skipped"})
               continue
         let E ← define method (.const ``Spec.Method []) (toExpr m)
-        try s.cases flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
+        try s.cases title flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
         catch e =>
           s.owe {reason := "condition", method := some title, path := "", pc := 0, goal := "the normal form of the specification"}
             m!"{title}: no normal form of the specification{indentD e.toMessageData}"
@@ -902,7 +909,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
   let method := s.root ++ `constructor
   let flow := s.root ++ `constructor_flow
   discard <| define method (.const ``Spec.Method []) (toExpr s.P.spec.creation)
-  s.cases flow method (.app (.const ``Spec.creation []) s.spec) true fun σ => mkApp3 (.const ``Exec.supplied []) s.package (mkNatLit code.length) σ
+  s.cases "constructor" flow method (.app (.const ``Spec.creation []) s.spec) true fun σ => mkApp3 (.const ``Exec.supplied []) s.package (mkNatLit code.length) σ
   match Exec.listed (Exec.Code.ofBytes code) Exec.startFuel {} with
   | .error e =>
     let e := if e.endsWith "step limit" then s!"{e}, a path takes more than {Exec.startFuel} steps. The loops of a constructor are followed round by round" else e

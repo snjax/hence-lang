@@ -200,8 +200,74 @@ class Command(unittest.TestCase):
         self.assertEqual(core.unfinished("\n".join(["cases of method_2", begun[0], begun[1], begun[1], "  proved after 5 ms", begun[2], begun[2], "  open after 7 ms"])),
                          "stopped without an answer\n  no proof was found for take()\n  the search was still busy with pay(uint256) (1 path)")
 
+    def test_the_memory_of_lean(self):
+        """What is free, or three quarters of the whole, on the machine and in each group of processes around this one."""
+        gb = 2**30
+
+        def allowed(free, whole, *groups):
+            files = {"/proc/meminfo": f"MemTotal: {whole * 2**20} kB\nMemAvailable:  {free * 2**20} kB\nSwapFree: {99 * 2**20} kB\n",
+                     "/proc/self/cgroup": "0::/a/b\n"}
+            for folder, (most, used, files_) in zip(("/sys/fs/cgroup/a/b", "/sys/fs/cgroup/a"), groups):
+                files |= {f"{folder}/memory.max": f"{most}\n", f"{folder}/memory.current": f"{used}\n",
+                          f"{folder}/memory.stat": f"anon 5\nactive_file {files_}\ninactive_file 0\n"}
+
+            def read(path, *_, **__):
+                if str(path) not in files:
+                    raise FileNotFoundError(path)
+                return files[str(path)]
+            with patch.object(Path, "read_text", read), patch.object(Path, "exists", lambda path: str(path) in files):
+                return core.allowed() / 1024
+
+        self.assertEqual([allowed(n, 16) for n in (1, 11, 14)], [12, 12, 14])
+        self.assertEqual(allowed(14, 16, ("max", gb, 0)), 14)
+        self.assertEqual(allowed(99, 128, (16 * gb, 3 * gb, 2 * gb)), 15)      # files in memory can go
+        self.assertEqual(allowed(99, 128, (32 * gb, 0, 0), (16 * gb, 3 * gb, 0)), 13)
+        self.assertEqual(allowed(2, 128, (16 * gb, 0, 0)), 12)
+        with patch.object(Path, "read_text", side_effect=FileNotFoundError):
+            self.assertIsNone(core.allowed())
+        with patch.object(core, "memory", 30.5):
+            self.assertEqual(allowed(1, 16), 30.5)
+        for wrong in ("0", "2", "-1"):
+            self.assertIn("--memory is a number of gigabytes", self.hence("build", NAME, self.folder / "out", f"--memory={wrong}", code=2))
+
+    def test_a_run_without_enough_memory_says_so(self):
+        """Lean ends one check at its own limit and goes on. If the system kills it, only the progress is left."""
+        source, package = self.folder / NAME, self.folder / "out"
+        self.hence("build", source, package)
+        real = core.lean
+
+        def failed(kind, *answer, progress=""):
+            def lean(*args):
+                file = next((str(x).partition("=")[2] for x in args if "core.progress=" in str(x)), None)
+                if not file:    # not the certificate
+                    return real(*args)
+                Path(file).write_text(progress)
+                return answer
+            with patch.object(core, "lean", lean), patch.object(core, "memory", 8), self.assertRaises(kind) as caught, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                core.verify(source, package, core.BLOCK)
+            return caught.exception, err.getvalue()
+
+        row = {"assumptions": [], "contract": None, "goal": "the normal form of the specification", "method": "add(uint256)",
+               "path": "", "pc": 0, "reason": "condition"}
+        line, full = "hence-open " + json.dumps(row), "(kernel) excessive memory consumption detected"
+        out = "\n".join(json.dumps({"severity": s, "data": d}) for s, d in (("information", line), ("error", full)))
+        refused, said = failed(core.Rejected, out, "", 1)
+        self.assertIn("takes more memory than Lean may use", refused.open[0]["goal"])
+        self.assertIn("Count: Lean reached its limit of 8.0 GB of memory, which --memory GB can change. What it had not finished is undecided, so more than this may be open", said)
+        # The rows that Lean could not say itself, and a line that it had only begun.
+        refused, said = failed(core.Rejected, '{"severity": "inf', "", -9, progress=f"{line}\n{line[:40]}")
+        self.assertEqual([x["method"] for x in refused.open], ["add(uint256)"])
+        self.assertIn("killed from outside, most likely because the memory ran out", said)
+        path = "2.0/9 add(uint256), success at pc 5"
+        for answer in (json.dumps({"severity": "error", "data": full}), "", 1), ("", "", -9):
+            text = str(failed(RuntimeError, *answer, progress=f"{path}\n{path}\n  open after 7 ms\n")[0])
+            self.assertRegex(text, r"^Lean (was killed|reached its limit).*memory")
+            self.assertIn("no proof was found for add(uint256)", text)
+
     def test_a_long_run_says_what_it_does(self):
         path, other = "2.0/9 pay(uint256), success at pc 5", "2.1/9 pay(uint256), revert at pc 7"
+        cases = "pay(uint256), the cases of the specification"
         loop, reason = "start of the loop at pc 9, for 2 paths", "pay(uint256), whether the debit in line 7 can fail"
         progress = self.folder / "progress"
 
@@ -212,10 +278,13 @@ class Command(unittest.TestCase):
             return out.getvalue()
         begun = ["cases of method_2", path, other, loop, loop, other, "  proved after 5 ms, 1 beats", loop, "  open after 7 ms, 1 beats"]
         self.assertEqual(core.pending("\n".join(begun)), ({path: 1, loop: 1}, 2))
-        self.assertEqual(said(*begun), "Count: 0 min: 2 parts checked, busy for 0 s with pay(uint256), success at pc 5, and with 1 more\n")
-        self.assertEqual(said(reason), "Count: 0 min: 0 parts checked, busy for 0 s with pay(uint256), whether the debit in line 7 can fail\n")
-        self.assertEqual(said(reason, reason, "  not decided, after 9 ms"), "Count: 0 min: 1 parts checked, Lean checks the finished proofs once more\n")
-        self.assertEqual(said(), "Count: 0 min: 0 parts checked, Lean reads the certificate\n")
+        self.assertEqual(said(*begun), "Count: 0 min: 2 parts ended, 1 open, busy for 0 s with pay(uint256), success at pc 5, and with 1 more\n")
+        self.assertEqual(said(reason), "Count: 0 min: 0 parts ended, busy for 0 s with pay(uint256), whether the debit in line 7 can fail\n")
+        self.assertEqual(said(reason, reason, "  not decided, after 9 ms"), "Count: 0 min: 1 parts ended, Lean puts the proofs together\n")
+        self.assertEqual(said("cases of method_2", cases), f"Count: 0 min: 0 parts ended, busy for 0 s with {cases}\n")
+        self.assertEqual(core.pending("\n".join([cases, cases, "  over after 5 ms"])), ({}, 0))
+        self.assertIn(f"\n  Lean was busy with {cases}", core.unfinished(cases))
+        self.assertEqual(said(), "Count: 0 min: 0 parts ended, Lean reads the certificate\n")
 
     def test_a_contract_of_the_user(self):
         text = self.hence("explain", NAME)

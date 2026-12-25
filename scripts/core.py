@@ -192,6 +192,36 @@ def at_once():
     return min(14, max(6, threads // 2)) if free >= 12 else 6
 
 
+memory = None  # what --memory says, in gigabytes
+
+
+def allowed():
+    """How many megabytes Lean may use for a proof, or None for any number. At its own limit it says where it was and reports all that
+    it has found. If the system ends it first, most of that is lost. The limit is what is free, or three quarters of the whole if that
+    is more: what another program has now may be free soon. Both are the least of the machine and of each group of processes with a
+    limit of its own that this one belongs to, as in a container. Swap does not count, a proof that needs it hardly ends.
+    Lean counts 1.7 GB of the engine that the system can take back, so what is free has this much to spare."""
+    if memory:
+        return round(memory * 1024)
+
+    def read(file):
+        return {k: int(n) for k, n in re.findall(r"^(\w+):? +(\d+)", file.read_text(), re.M)}
+    found = []
+    try:
+        rows = read(Path("/proc/meminfo"))
+        found.append((rows["MemAvailable"] // 1024, rows["MemTotal"] // 1024))
+        root = Path("/sys/fs/cgroup")
+        group = root / re.search(r"^0::/(.*)$", Path("/proc/self/cgroup").read_text(), re.M)[1]
+        for folder in (group, *group.parents):
+            if root in (folder, *folder.parents) and (folder / "memory.max").exists() and (most := (folder / "memory.max").read_text().strip()) != "max":
+                rows = read(folder / "memory.stat")
+                used = int((folder / "memory.current").read_text()) - rows["active_file"] - rows["inactive_file"]
+                found.append(((int(most) - used) // 2**20, int(most) // 2**20))
+    except (OSError, KeyError, TypeError, ValueError):
+        pass    # not Linux, or another kind of groups
+    return max(min(free for free, _ in found), min(whole for _, whole in found) * 3 // 4) if found else None
+
+
 def running():
     """The options with which Lean runs the tactics as chosen."""
     return [f"-Dweak.hence.core.jobs={at_once()}", *([f"--load-dynlib={compiled}"] if compiled else [f"-Dweak.hence.core.effort={PATIENCE}"])]
@@ -199,14 +229,26 @@ def running():
 
 def lean(*args):
     """Run Lean on the compiled engine. Returns its output and the exit code."""
-    run = subprocess.Popen([*BOUND, "lean", *running(), *map(str, args)], cwd=ROOT, env=environment(), text=True, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, start_new_session=True)
+    run = subprocess.Popen([*BOUND, "lean", *running(), *map(str, args)], cwd=ROOT, env=environment(), text=True, errors="replace",
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     try:
         out, err = run.communicate()
     except BaseException:
         os.killpg(run.pid, signal.SIGKILL)
         raise
     return out, err, run.returncode
+
+
+def bounded(*args):
+    """Lean with a limit of memory. Also returns what to say if that was not enough, or None."""
+    most = allowed()
+    out, err, code = lean(*(["-M", most] if most else []), *args)
+    why = None
+    if code == -signal.SIGKILL:
+        why = "Lean was killed from outside, most likely because the memory ran out. What it had not finished is undecided"
+    elif most and "excessive memory consumption" in out:
+        why = f"Lean reached its limit of {most / 1024:.1f} GB of memory, which --memory GB can change. What it had not finished is undecided"
+    return out, err, code, why
 
 
 def present(parser, *sources):
@@ -582,12 +624,18 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
         progress = Path(tmp) / "progress"
         try:
             with alive(main.name, progress):
-                out, err, code = lean("--json", f"-Dweak.hence.core.progress={progress}", path)
+                out, err, code, short = bounded("--json", f"-Dweak.hence.core.progress={progress}", path)
         except KeyboardInterrupt:
             raise KeyboardInterrupt(unfinished(progress.read_text() if progress.exists() else "")) from None
+        done = progress.read_text(errors="replace") if progress.exists() else ""
     found, report, failures = [], None, []
     for line in out.splitlines():
-        message = json.loads(line)
+        try:
+            message = json.loads(line)
+        except ValueError:
+            if code >= 0:
+                raise
+            continue    # a killed Lean stops in the middle of a line
         data = message["data"]
         if data.startswith("hence-open "):
             found.append(json.loads(data.removeprefix("hence-open ")))
@@ -595,6 +643,15 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
             report = json.loads(data.removeprefix("hence-report "))
         elif message["severity"] == "error":
             failures.append(data)
+    if short:
+        # Lean writes each row to the progress as well. It says them itself only at the end.
+        found = found or [json.loads(x.removeprefix("hence-open ")) for x in done.splitlines() if x.startswith("hence-open ") and x.endswith("}")]
+        if not found:   # the other messages are only about what is missing now
+            raise RuntimeError(f"{short}\n{unfinished(done)}")
+        print(f"{main.name}: {short}, so more than this may be open", file=sys.stderr, flush=True)
+        for row in found:
+            if row["goal"] == "the normal form of the specification":
+                row["goal"] = f"{CASES[2:]}: undecided, because checking them takes more memory than Lean may use here"
     if found:
         raise opened([r | {"contract": None} for r in found] if alone else found, main.hints, main.source)
     for start, reason in (("the specification does not parse: ", "source"), ("the loop annotations cannot be read: ", "hints")):
@@ -612,7 +669,9 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
 
 
 # What the lines of the progress are about: a path of a method, a part that several paths share, and a reason to revert.
-TASK = re.compile(r"(?:\d+\.\d+/\d+ )?(\S.*? at pc \d+(?:, for \d+ paths?)?|\S.*?, whether the .+ can fail)$")
+# Before the paths of a method Lean writes out its cases, which is no part of its own.
+CASES = ", the cases of the specification"
+TASK = re.compile(rf"(?:\d+\.\d+/\d+ )?(\S.*? at pc \d+(?:, for \d+ paths?)?|\S.*?, whether the .+ can fail|\S.*?{CASES})$")
 
 
 def pending(progress):
@@ -623,7 +682,7 @@ def pending(progress):
         if TASK.match(line):
             done = re.match(r"  [a-z][a-z ]*,? after \d+ ms", after) is not None
             open_[line] += -1 if done else 1
-            ended += done
+            ended += done and not line.endswith(CASES)
     return +open_, ended
 
 
@@ -637,17 +696,19 @@ def alive(name, progress, every=60, look=5):
         told, since = start, {}
         while not stop.wait(look):
             now = time.monotonic()
-            tasks, ended = pending(progress.read_text(errors="replace") if progress.exists() else "")
+            written = progress.read_text(errors="replace") if progress.exists() else ""
+            tasks, ended = pending(written)
+            open_ = len(re.findall(r"^  open after ", written, re.M))
             since = {x: since.get(x, now) for x in tasks}
             if now - told < every:
                 continue
-            told, said = now, f"{name}: {int(now - start) // 60} min: {ended} parts checked, "
+            told, said = now, f"{name}: {int(now - start) // 60} min: {ended} parts ended, " + (f"{open_} open, " if open_ else "")
             if since:
                 oldest = min(since, key=since.get)
                 more = sum(tasks.values()) - 1
                 said += f"busy for {int(now - since[oldest])} s with {TASK.match(oldest)[1]}" + (f", and with {more} more" if more else "")
             else:
-                said += "Lean reads the certificate" if not ended else "Lean checks the finished proofs once more"
+                said += "Lean reads the certificate" if not ended else "Lean puts the proofs together"
             print(said, file=sys.stderr, flush=True)
     thread = threading.Thread(target=watch, daemon=True)
     thread.start()
@@ -673,6 +734,7 @@ def unfinished(progress):
     said = [f"no proof was found for {', '.join(failed)}"] if failed else []
     if count:
         said.append("the search was still busy with " + ", ".join(f"{x} ({n} path{'s' * (n > 1)})" for x, n in count.most_common()))
+    said += [f"Lean was busy with {x}" for x in pending(progress)[0] if x.endswith(CASES)]
     return "stopped without an answer" + "".join(f"\n  {x}" for x in said)
 
 
@@ -1257,6 +1319,8 @@ def main(argv=None, command=None):
     parser.add_argument("--jobs", type=int, metavar="N",
                         help="paths of a method to prove at the same time, for a long contract on a large machine (default: 6 to 14, "
                              "by its threads and free memory)")
+    parser.add_argument("--memory", type=float, metavar="GB",
+                        help="how much memory Lean may use for a proof (default: what is free, but at least three quarters of the whole)")
     parser.add_argument("--runs", type=int, metavar="N",
                         help="build: calls expected per deployment, few for short code and many for cheap calls")
     parser.add_argument("--library", type=lambda x: int(x, 16), metavar="ADDRESS",
@@ -1281,6 +1345,8 @@ def main(argv=None, command=None):
         parser.error("--runs is a positive number for build")
     if args.jobs is not None and not 1 <= args.jobs <= 64:
         parser.error("--jobs is a number from 1 to 64")
+    if args.memory is not None and not 3 <= args.memory <= 4096:
+        parser.error("--memory is a number of gigabytes from 3 on, since the engine alone takes 2")
     if args.clock is not None and args.clock < 32:
         # The block time is above 2^30 already, so a theorem for less would say nothing about a real chain.
         parser.error("--clock is a number of bits from 32 on, since 2^31 seconds end in 2038")
@@ -1293,8 +1359,8 @@ def main(argv=None, command=None):
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     core_solvers.find()
     make = command is not None
-    global jobs
-    jobs = args.jobs
+    global jobs, memory
+    jobs, memory = args.jobs, args.memory
     try:
         built(name, *(core_native.ROOTS if make else MODULES), make=make)
         tactics(args.tactics or "compiled", name, make)
