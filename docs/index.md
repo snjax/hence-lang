@@ -24,7 +24,7 @@ contract Allocation {
 
 ## Install Hence
 
-Use Linux x86-64 with glibc 2.27 or later, Node.js 18+ with npm, tar, gzip and [Elan](https://lean-lang.org/install/). The package includes the compiler, verifier and both solvers. No system Python installation is required. Plan with 16 GB of memory. Contracts of 100 to 200 lines took 2 to 4 GB here. 3pool, our largest, took 8.2 GB on four processors, and a method near the [limit of cases](../BETA.1.md#limits) about 13 GB.
+Use Linux x86-64 with glibc 2.27 or later, Node.js 18+ with npm, tar, gzip and [Elan](https://lean-lang.org/install/). The package includes the compiler, verifier and both solvers. No system Python installation is required. Plan with 16 GB of memory. Contracts of 100 to 200 lines took 2 to 6 GB here. 3pool, our largest, took 8.2 GB on four processors, and a method near the [limit of cases](../BETA.1.md#limits) about 13 GB.
 
 <!-- npm-install -->
 From a Git checkout, run `npm install --global .`. With the prebuilt package, run the command below in the download directory.
