@@ -1,0 +1,23 @@
+// VERIFIED
+// A pool that shows its cash, its loans and their total. Each has a view, so each has a slot, and the code tests whether
+// the total still fits. The new total is the old one plus the amount only because the loans stay as they are. Interest
+// changes the loans, and then the total follows from the cash.
+contract StoredTotal {
+  state idle, lent, assets: uint256
+  invariant assets == idle + lent
+
+  external join(amount: UInt) {
+    idle += amount
+    assets = ?
+  }
+  external interest(amount: UInt) {
+    lent += amount
+    assets = ?
+  }
+  external draw(amount: UInt) {
+    idle -= amount
+    lent += amount
+  }
+
+  abi { view idle, lent, assets }
+}
