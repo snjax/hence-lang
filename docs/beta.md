@@ -51,5 +51,5 @@ If a method of yours combines several rounded quotients, expect a refusal or a l
 ## What to expect
 
 * **Write equations, not algorithms.** `let q = max ? { q * price <= budget }` describes a result. The language has no loops, no iteration limits and no starting guesses.
-* **State the limits that belong to your protocol.** Of others a sum needs none, but a quotient often does. [When and how](troubleshooting.md#a-correct-contract-is-refused).
+* **State the limits that belong to your protocol.** A sum needs no others, a quotient often does. [When and how](troubleshooting.md#a-correct-contract-is-refused).
 * **Treat deployments as trials.** The language, the packages and the storage layouts can still change without a way to convert them.

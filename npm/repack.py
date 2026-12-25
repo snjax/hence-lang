@@ -1,8 +1,9 @@
 """repack.py [--bundle] [ARCHIVE]: gives the archive of `npm run bundle` the same bytes on every machine. Without a name it takes
 the one in dist/. With --bundle it first runs `npm run bundle` itself.
 
-npm compresses with the zlib of its Node, and versions of it give other bytes for the same files. The engine inside is
-compressed already, so here the tar is only wrapped: gzip with stored blocks of fixed size, no name and no time."""
+npm compresses with the zlib of its Node. Ubuntu's Node uses that of the system, the official one brings its own, and they give
+other bytes for the same files. Python's zlib depends on the system too. The engine inside is compressed already, so here the tar is
+only wrapped, without a compressor: gzip with stored blocks of fixed size, no name and no time."""
 import gzip
 import hashlib
 import os

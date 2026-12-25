@@ -177,7 +177,7 @@ SUITES = {
         (*PY, "scripts/test_core_runs.py"),
         (*PY, "scripts/test_core_upgrade.py"),
     ],
-    # npm compresses differently in each version of Node, so repack.py writes the archive with the same bytes everywhere.
+    # What npm writes depends on the zlib in its Node, so repack.py gives the archive the same bytes everywhere.
     "archive": [(*PY, "npm/repack.py", "--bundle"), ("npm", "test", "--", "--packed")],
     # Two projects as an independent author would send them, with the installed archive and with a wrong expected result.
     "round": [ANVIL, (*PY, "untrusted/core_round.py", "rehearse")],
