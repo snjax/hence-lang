@@ -401,6 +401,70 @@ contract Main extends Base {
         self.assertEqual((self.folder / NAME).read_bytes(), (ROOT / NAME).read_bytes())
 
 
+@unittest.skipUnless(shutil.which("node"), "needs Node")
+class Launcher(unittest.TestCase):
+    """npm/hence.cjs with an engine that has nothing but the files that the launcher and `hence --help` need."""
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder = Path(self.tmp.name)
+        engine, package = self.folder / "engine", self.folder / "package/npm"
+        for folder in (engine / "python/bin", engine / "scripts", package):
+            folder.mkdir(parents=True)
+        python = engine / "python/bin/python3.12"
+        python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        python.chmod(0o755)
+        shutil.copy(ROOT / "scripts/hence.py", engine / "scripts")
+        shutil.copy(ROOT / "lean-toolchain", engine)
+        shutil.copy(ROOT / "npm/hence.cjs", package)
+        shutil.copy(ROOT / "package.json", package.parent)
+        self.pack(engine, package)
+        self.env = os.environ | {"XDG_CACHE_HOME": str(self.folder / "cache")}
+        self.cache = self.folder / "cache/hence"
+
+    def pack(self, engine, package):
+        subprocess.run(["tar", "-czf", package / "engine.tar.gz", "-C", engine, "."], check=True)
+        self.digest = core.digest((package / "engine.tar.gz").read_bytes())
+        (package / "engine.sha256").write_text(self.digest + "\n")
+
+    def hence(self, *args, code=0):
+        run = subprocess.run(["node", self.folder / "package/npm/hence.cjs", *args], cwd=self.folder, env=self.env, text=True, capture_output=True)
+        self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+        return run.stdout + run.stderr
+
+    def test_the_exit_code_of_the_program(self):
+        self.assertIn("hence build SOURCE PACKAGE", self.hence("--help"))
+        self.assertIn("there is no command compile", self.hence("examples", "--help", code=2) + self.hence("compile", "--help", code=2))
+
+    def test_a_damaged_engine_never_ends_with_0(self):
+        """Each of these files let `hence verify` end with 0, which means verified."""
+        self.hence("--help")
+        root = self.cache / self.digest
+        whole = (root / "scripts/hence.py").read_text()
+        for name, text in (("python/bin/python3.12", ""), ("scripts/hence.py", ""), ("scripts/hence.py", whole[:whole.index("if __name__")]),
+                           ("python/bin/python3.12", None), ("scripts/hence.py", None), ("lean-toolchain", None)):
+            with self.subTest(name, text=text and len(text)):
+                kept = (root / name).read_bytes()
+                if text is None:
+                    (root / name).unlink()
+                else:
+                    (root / name).write_text(text)
+                said = self.hence("--help", code=1)
+                self.assertIn(f"The engine in {root} may be damaged", said)
+                (root / name).write_bytes(kept)
+                (root / name).chmod(0o755)
+        self.hence("--help")
+
+    def test_an_output_that_cannot_be_written(self):
+        """It is no damage of the engine, and it does not end with 0 either."""
+        for command, reason in (("node package/npm/hence.cjs --help > /dev/full", "No space left on device"),
+                                ("set -o pipefail; node package/npm/hence.cjs --help | true", "Broken pipe")):
+            with self.subTest(command):
+                run = subprocess.run(["bash", "-c", command], cwd=self.folder, env=self.env, text=True, capture_output=True)
+                self.assertEqual((run.returncode, len(run.stderr.splitlines())), (1, 1), run.stderr)
+                self.assertIn(reason, run.stderr)
+
+
 class Text(unittest.TestCase):
     def test_a_property_names_the_creation_code_that_it_is_about(self):
         found = dict(name="Small", contract="Count", status="proved", claims=[], open=[], assumptions=[],

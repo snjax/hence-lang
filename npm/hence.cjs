@@ -42,6 +42,11 @@ function engine() {
   return root;
 }
 
+// The digest is only checked when the archive is unpacked. Later a full disk or a power failure can have damaged the folder.
+function damaged(root, why) {
+  return Error(`${why}. The engine in ${root} may be damaged. If this happens again, remove that folder, and the next command unpacks and compiles it anew.`);
+}
+
 function main(args) {
   if (args.length === 1 && ['--version', '-V'].includes(args[0])) {
     console.log('hence ' + version);
@@ -56,16 +61,23 @@ function main(args) {
   env.PYTHONNOUSERSITE = '1';
   env.PYTHONDONTWRITEBYTECODE = '1';
   env.HENCE_SOLVER_PYTHON = python;
-  env.ELAN_TOOLCHAIN = fs.readFileSync(path.join(root, 'lean-toolchain'), 'utf8').trim();
+  try {
+    env.ELAN_TOOLCHAIN = fs.readFileSync(path.join(root, 'lean-toolchain'), 'utf8').trim();
+  } catch (error) {
+    throw damaged(root, error.message);
+  }
   if (args.length && args[0] !== 'examples' && !args.includes('--help') && !args.includes('-h')) {
     if (!env.PATH?.split(path.delimiter).some(p => fs.existsSync(path.join(p, 'lake')))) {
       throw Error('Install Elan (https://lean-lang.org/install/) and add lake to PATH.');
     }
   }
+  // Descriptor 3 is for `answered` in scripts/hence.py. Without it an empty file in the engine would end with 0, as if everything were verified.
+  env.HENCE_ANSWER = '3';
   const result = spawnSync(python, ['-E', '-s', '-B', path.join(root, 'scripts/hence.py'), ...args],
-    { env, stdio: 'inherit' });
-  if (result.error) throw result.error;
+    { env, stdio: ['inherit', 'inherit', 'inherit', 'pipe'] });
+  if (result.error) throw damaged(root, result.error.message);
   if (result.signal) process.kill(process.pid, result.signal);
+  else if (String(result.output[3]) !== `answered ${result.status}`) throw damaged(root, 'The command ended without an answer');
   else process.exitCode = result.status;
 }
 

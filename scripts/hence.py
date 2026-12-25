@@ -7,6 +7,7 @@
   hence prove PROPERTIES            prove the properties in a file, with --package DIR for the bytecode
 
 hence COMMAND --help lists the options of a command."""
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -49,5 +50,26 @@ def main(argv):
     return 2
 
 
+def answered(code):
+    """npm/hence.cjs believes an exit code only after this line. A damaged engine can end with 0 and without a result."""
+    if channel:
+        os.write(int(channel), f"answered {code}".encode())
+    return code
+
+
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    channel = os.environ.pop("HENCE_ANSWER", None)  # not for the programs that this one starts
+    try:
+        code = main(sys.argv[1:])
+        sys.stdout.flush()
+    except OSError as exc:
+        # Mostly the output: the disk is full, or the reader has gone, as after `| head`.
+        print(f"hence: {exc}", file=sys.stderr)
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)    # Python would try the rest once more and report it again
+        code = 1
+    except SystemExit as exc:
+        code = exc.code or 0
+        if isinstance(code, str):
+            print(code, file=sys.stderr)
+            code = 1
+    raise SystemExit(answered(code))
