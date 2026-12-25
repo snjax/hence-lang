@@ -3,6 +3,7 @@ import Hence.Core.Tactic.Optima
 import Hence.Core.Tactic.Stages
 import Hence.Core.Tactic.Balance
 import Hence.Core.Tactic.Pin
+import Hence.Core.Tactic.Middle
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
 namespace Hence.Core.Tactic
@@ -1200,9 +1201,12 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
         set s
         return (← solve above.mvarId! 0).isNone
       if ok then return none
+  if let some p ← Verify.stage "quotient of the goal" <| byQuotient t then g.assign p; return none
   orderDifferences t
   for (level,focus) in [(1,true),(2,true),(1,false),(2,false),(3,false)] do
     if ← Verify.stageOf (pure m!"products {level}, {focus}") <| quickly (contradictionOf g level focus) then return none
+  if let some (a,b) := rel? t ``LE.le then
+    if let some p ← Verify.stage "through a third fraction" <| throughMiddle a b then g.assign p; return none
   return some ⟨g,"no rule applies"⟩
 end
 

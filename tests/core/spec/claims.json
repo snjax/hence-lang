@@ -701,6 +701,12 @@
   "6 proved",
   "7 proved"
  ],
+ "tests/core/small/Middle.hence": [
+  "6 proved"
+ ],
+ "tests/core/small/MiddleFalse.hence": [
+  "5 refuted"
+ ],
  "tests/core/small/NamedLess.hence": [
   "6 proved",
   "9 proved",
@@ -790,6 +796,12 @@
  "tests/core/small/PartOfAllUp.hence": [
   "5 refuted"
  ],
+ "tests/core/small/PartsPerDay.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/PartsPerDaySix.hence": [
+  "5 refuted"
+ ],
  "tests/core/small/Payout.hence": [
   "6 proved"
  ],
@@ -863,6 +875,15 @@
  ],
  "tests/core/small/RelayedFee.hence": [
   "7 open"
+ ],
+ "tests/core/small/RepayPart.hence": [
+  "8 proved"
+ ],
+ "tests/core/small/RepayPartUp.hence": [
+  "7 refuted"
+ ],
+ "tests/core/small/RepayPriced.hence": [
+  "7 proved"
  ],
  "tests/core/small/Repayment.hence": [
   "8 proved",
