@@ -1108,7 +1108,7 @@ def complete(gen, p, st):
     after = After(gen, p, st, symbols)
     rules = [i["rule"] for i in gen.spec["invariants"]]
     names = {u.table for u in unknown}
-    constraints, sums = [], []
+    constraints, sums, everywhere = [], [], []
     # A condition without the unknown determines nothing. It has to hold anyway, see kept.py.
     for rule in rules:
         if rule[0] == "sum":
@@ -1129,7 +1129,8 @@ def complete(gen, p, st):
                         if isinstance(k, list) and k[0] == "var":
                             env[k[1]] = x
                     if None in env:
-                        raise IRError(f"{line}: a rule relates the unknown value to every place")
+                        everywhere.append(u)
+                        continue
                     constraints += [equation(gen, p, after, c, env) for c in gen.conjuncts(rule[2]) if tables_of(c) & names]
         elif rule[0] == "grows" and not gen.first:
             (n1, o1), (d1, o2) = (after.expr(e) for e in rule[1:])
@@ -1159,6 +1160,11 @@ def complete(gen, p, st):
             changes[id(mine[0])] = ms       # the change of the unknown place
         else:
             constraints.append(([], None, ms))
+    # A rule about every place cannot be tested. If an equation leaves one value only, the proof has to show that it keeps the rule.
+    for u in everywhere:
+        n = symbols[id(u)]
+        if id(u) not in changes and not any(ms and abs(ms.get(n, 0)) == 1 for _, _, ms in constraints):
+            raise IRError(f"{line}: a rule relates the unknown value to every place")
     # A place that a sum decides still has to satisfy the other rules.
     known = {}
     for u in unknown:

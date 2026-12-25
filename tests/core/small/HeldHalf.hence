@@ -1,0 +1,12 @@
+// REFUSED condition
+// The sum fixes `held`, but nobody keeps a single buyer below half of it.
+contract HeldHalf {
+  entity Buyer(owner: address) { deposit: uint256 }
+  state held: uint256
+  invariant sum(Buyer.deposit) = held
+  invariant each b: Buyer, 2 * b.deposit <= held
+  external payable fund() {
+    Buyer(caller).deposit += paid
+    held = ?
+  }
+}

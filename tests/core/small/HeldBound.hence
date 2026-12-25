@@ -1,0 +1,19 @@
+// VERIFIED
+// The sum alone fixes `held`, so the rule about every buyer is left to the proof.
+contract HeldBound {
+  entity Buyer(owner: address) { deposit: uint256 }
+  state held: uint256
+  invariant sum(Buyer.deposit) = held
+  invariant each b: Buyer, b.deposit <= held
+  external payable fund() {
+    Buyer(caller).deposit += paid
+    held = ?
+  }
+  external withdraw(amount: UInt) {
+    let me = Buyer(caller)
+    require amount <= me.deposit
+    me.deposit -= amount
+    held = ?
+    send(caller, amount)
+  }
+}

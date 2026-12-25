@@ -604,6 +604,22 @@
   "7 proved",
   "8 proved"
  ],
+ "tests/core/small/HeldBound.hence": [
+  "6 refuted",
+  "7 proved"
+ ],
+ "tests/core/small/HeldHalf.hence": [
+  "6 refuted",
+  "7 refuted"
+ ],
+ "tests/core/small/HeldLeast.hence": [
+  "6 refuted"
+ ],
+ "tests/core/small/HeldParts.hence": [
+  "6 proved",
+  "7 refuted",
+  "8 proved"
+ ],
  "tests/core/small/InterestDue.hence": [
   "11 proved"
  ],
