@@ -1,0 +1,22 @@
+// VERIFIED
+// The part of an artist has only the highest part as its bound, and the sum is known for that one.
+contract CappedPart {
+  const POINTS = 10000
+  entity Artist(owner: address) { part: UInt }
+  state house, most: UInt
+  state income, spent: uint256
+  invariant house + most <= POINTS
+  invariant each a: Artist, a.part <= most
+  invariant spent <= income
+
+  external sell(a: Artist, price: UInt) {
+    require price <= 2^100 && income <= 2^100
+    income += price
+    spent += price * house / POINTS + price * a.part / POINTS
+  }
+
+  external agree(part: UInt) {
+    require part <= most
+    Artist(caller).part = part
+  }
+}

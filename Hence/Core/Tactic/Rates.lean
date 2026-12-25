@@ -12,7 +12,8 @@ def without (m l : List Nat) : Option (List Nat) :=
   l.foldl (fun r i => r.bind fun r => if r.contains i then some (r.erase i) else none) (some m)
 
 /-- A sum with a number as its bound, from above or from below, times a factor with which two of its terms stand in a
-dividend. Where the bound is an unknown, the table of comparisons has it already. -/
+dividend. Where the bound is an unknown, the table of comparisons has it already. A rate can also stand there for the
+term that is its bound: `f*a/10000 + f*r/10000 ≤ f` for `a + b ≤ 10000` and `r ≤ b`. -/
 def boundedSums (facts : Array (Expr × Expr)) (quots atoms : Array Expr) : M (Array Expr × Array Expr) := do
   let mut atoms := atoms
   let mut out := #[]
@@ -32,18 +33,36 @@ def boundedSums (facts : Array (Expr × Expr)) (quots atoms : Array Expr) : M (A
     atoms := as
     for (_,l) in r.norm do if l.length > 1 && !divided.contains l then divided := divided.push l
   if divided.size < 2 then return (out,atoms)
+  let {above,below,..} ← get
   for (a,b,s,h) in sums do
     let (r,as) ← (Mono.reify s).run atoms
     atoms := as
-    let own := (r.norm.map (·.2)).filter (!·.isEmpty)
+    let up := (lit? b).isSome
+    let table := if up then below else above
+    -- Each term of the sum in the ways in which it can stand in a dividend: itself, or a rate that has it as its bound.
+    let mut own : Array (Array (List Nat × Option (Expr × Expr × Expr))) := #[]
+    for (_,l) in r.norm do
+      if l.isEmpty then continue
+      let mut ways := #[(l,none)]
+      if let [i] := l then
+        let e := atoms[i]!
+        for (x,pf) in table.getD e #[] do
+          if ways.size ≥ 4 || (lit? x).isSome then continue
+          let (r,as) ← (Mono.reify x).run atoms
+          atoms := as
+          if let [(1,l)] := r.norm then
+            unless l.isEmpty do ways := ways.push (l,some (if up then (x,e,pf) else (e,x,pf)))
+      own := own.push ways
     let mut tried : Array (List Nat) := #[]
     for m in divided do
-      for l in own do
+      for (l,_) in own.flatten do
         let some c := without m l | continue
         if out.size ≥ 12 || c.isEmpty || tried.contains c then continue
         tried := tried.push c
-        if own.countP (fun l => divided.contains (Mono.merge l c)) > 1 then
-          out := out.push (mkAppN (mkConst ``Nat.mul_le_mul_right) #[a,b,Mono.monomial atoms c,h])
+        let used := own.filterMap fun ways => ways.find? fun (l,_) => divided.contains (Mono.merge l c)
+        if used.size > 1 then
+          let times (a b h : Expr) := mkAppN (mkConst ``Nat.mul_le_mul_right) #[a,b,Mono.monomial atoms c,h]
+          out := out.push (times a b h) ++ used.filterMap fun (_,way) => way.map fun (a,b,h) => times a b h
   return (out,atoms)
 
 end Hence.Core.Tactic

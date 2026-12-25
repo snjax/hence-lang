@@ -507,6 +507,16 @@
   "7 proved",
   "8 refuted"
  ],
+ "tests/core/small/CappedPart.hence": [
+  "8 proved",
+  "9 proved",
+  "10 proved"
+ ],
+ "tests/core/small/CappedPartOver.hence": [
+  "8 proved",
+  "9 proved",
+  "10 refuted"
+ ],
  "tests/core/small/ChargedFee.hence": [
   "7 open"
  ],

@@ -2733,6 +2733,17 @@ example (_ : 10000 ≤ a+b) : f ≤ (f*a+9999)/10000 + f*b/10000 := by core_arit
 -- a divisor that is no number, and a bound that is none
 example (_ : 0 < d) (_ : a+b+c ≤ d) : f*a/d + f*b/d + f*c/d ≤ f := by core_arith
 example (_ : a+b ≤ c) (_ : c ≤ 10000) : f*a/10000 + f*b/10000 ≤ f := by core_arith
+-- a rate that has another one as its bound, and the sum is known for that one
+example (_ : a+b+c ≤ 10000) (_ : d ≤ c) : f*a/10000 + f*d/10000 ≤ f := by core_arith
+example (_ : a+b+c ≤ 10000) (_ : d ≤ c) : f*d/10000 ≤ f - f*a/10000 := by core_arith
+example (_ : a ≤ c) (_ : b ≤ d) (_ : c+d ≤ 10000) : f*a/10000 + f*b/10000 ≤ f := by core_arith
+example (_ : a ≤ c) (_ : b ≤ d) (_ : 10000 ≤ a+b) : f ≤ (f*c+9999)/10000 + f*d/10000 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : a+c ≤ 10000) (_ : d ≤ c+1) : f*a/10000 + f*d/10000 ≤ f := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : a+c ≤ 10000) (_ : c ≤ d) : f*a/10000 + f*d/10000 ≤ f := by core_arith
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (_ : a+b ≤ 10001) : f*a/10000 + f*b/10000 ≤ f := by core_arith

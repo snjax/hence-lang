@@ -1,0 +1,22 @@
+// REFUSED condition
+// An artist can agree on one point more than the highest part, and then the parts can be more than the price.
+contract CappedPartOver {
+  const POINTS = 10000
+  entity Artist(owner: address) { part: UInt }
+  state house, most: UInt
+  state income, spent: uint256
+  invariant house + most <= POINTS
+  invariant each a: Artist, a.part <= most + 1
+  invariant spent <= income
+
+  external sell(a: Artist, price: UInt) {
+    require price <= 2^100 && income <= 2^100
+    income += price
+    spent += price * house / POINTS + price * a.part / POINTS
+  }
+
+  external agree(part: UInt) {
+    require part <= most + 1
+    Artist(caller).part = part
+  }
+}
