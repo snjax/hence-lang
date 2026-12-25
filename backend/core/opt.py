@@ -95,8 +95,19 @@ def has_return(nodes):
     return any(n.op == "return" or any(has_return(b) for b in n.blocks) for n in nodes)
 
 
+def alone(n):
+    """The number of the arm that alone goes on, in a list, or nothing. Later code may use the names from inside it."""
+    on = [k for k, b in enumerate(n.blocks) if b[-1].op == "yield"] if n.op == "if" else []
+    return on if len(on) == 1 else []
+
+
+def visible(nodes):
+    """The names that later code may use."""
+    return [v for n in nodes for v in (*n.out, *(v for k in alone(n) for v in visible(n.blocks[k])))]
+
+
 def rename(nodes, env, names):
-    env = dict(env)
+    """A copy with new names, which `env` learns."""
     out = []
     for n in nodes:
         args = tuple(env.get(a, a) for a in n.args)
@@ -110,7 +121,10 @@ def rename(nodes, env, names):
             if n.op == "array":
                 env["array "+attrs["array"]] = names(attrs["array"])
             attrs["array"] = env.get("array "+attrs["array"], attrs["array"])
-        blocks = tuple(rename(b, inner, names) for b in n.blocks)
+        inside = [dict(inner) for _ in n.blocks]
+        blocks = tuple(rename(b, e, names) for b, e in zip(n.blocks, inside))
+        for k in alone(n):
+            env.update(inside[k])
         for v in n.out:
             env[v] = names(v)
         out.append(Node(n.op, tuple(env[v] for v in n.out), args, attrs, blocks, n.line))
@@ -424,17 +438,17 @@ def partner(nodes, i, defs):
 
 def merge(n, middle, m, names, defs):
     arms = m.blocks if alike(n.args[0], m.args[0], defs) > 0 else m.blocks[::-1]
+    shown = visible(middle) + [v for k in alone(m) for v in visible(m.blocks[k])]
     blocks = []
     for first, second in zip(n.blocks, arms):
         env = dict(zip(n.out, first[-1].args))
         copy = rename(middle, env, names)
-        inner = {v: w for x, y in zip(middle, copy) for v, w in zip(x.out, y.out)}
-        second = rename(second, env | inner, names)
+        second = rename(second, env, names)
         last = second.pop()
         if last.op == "yield":
-            last = replace(last, args=(*first[-1].args, *inner.values(), *last.args))
+            last = replace(last, args=(*first[-1].args, *(env[v] for v in shown), *last.args))
         blocks.append([*first[:-1], *copy, *second, last])
-    outs = (*n.out, *(v for x in middle for v in x.out), *m.out)
+    outs = (*n.out, *shown, *m.out)
     return replace(n, out=outs, blocks=tuple(blocks))
 
 
