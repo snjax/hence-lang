@@ -141,13 +141,32 @@ class Command(unittest.TestCase):
         text = self.hence("verify", "Shop.hence", "out/Shop", code=3)
         self.assertEqual(text, "Rejected  source\n    the package of Box in created was built from a different source\n")
         shutil.rmtree(kept)
-        self.assertIn("Shop creates Box, so its package is needed", self.hence("verify", "Shop.hence", "out/Shop", code=3))
+        self.assertIn("Shop creates Box, so its package is needed. Add --callee SOURCE PACKAGE with the source and the package of Box\n",
+                      self.hence("verify", "Shop.hence", "out/Shop", code=3))
         # Its lines count in the file that has them.
         (self.folder / "Box.hence").write_text("\n".join([*box[:-2], "  external add(k: uint256) { n += k }", *box[-2:]]))
         (self.folder / "Shop.hence").write_text("\n".join(['import "Box.hence"', *shop]))
         text = self.hence("build", "Shop.hence", "out/Shop2", code=3)
         self.assertIn("Box.hence, line 5: ", text)
         self.assertFalse((self.folder / "out/Shop2").exists())
+
+    def test_a_callee_that_nobody_gave(self):
+        """The message names the option, and what the given packages are for."""
+        external, needed = ROOT / "examples/core/external", "BoundShop relies on PriceFeed, so its package is needed. Add --callee SOURCE PACKAGE"
+        self.assertRegex(self.hence("build", external / "BoundShop.hence", "out/Bound", code=3), rf"{needed} with the source and the package of PriceFeed\n$")
+        self.hence("build", NAME, "out/Count")
+        text = self.hence("build", external / "BoundShop.hence", "out/Bound", "--callee", NAME, "out/Count", code=3)
+        self.assertIn(needed, text)
+        self.assertRegex(text, r"The packages given are for \w+\n$")
+
+    def test_a_package_built_with_a_clock(self):
+        """Without the option of the build it is another theorem, and the refusal says so."""
+        (self.folder / "Later.hence").write_text("contract Later {\n  state until: uint256\n  invariant until <= 2^64 + 3600\n"
+                                                 "  external wait() { until = now + 3600 }\n  external view left() = until\n}\n")
+        said = "If the package was built with --clock N, verify it with the same option"
+        self.assertNotIn(said, self.hence("build", "Later.hence", "out/Later", "--clock", 64))
+        self.assertNotIn(said, self.hence("verify", "Later.hence", "out/Later", "--clock", 64))
+        self.assertIn(said, self.hence("verify", "Later.hence", "out/Later", code=3))
 
     def test_a_given_package_belongs_to_the_source(self):
         """A given package is never replaced, and it has to be the contract that stands in the source."""
@@ -361,6 +380,9 @@ contract Main extends Base {
                 (("build", NAME, "out", "--fast"), "unrecognized arguments: --fast", 2),
                 (("prove", NAME), "expected a property", 3),
                 (("verify", NAME, "empty"), "the package lacks", 3),
+                (("verify", NAME, "missing"), "no such package: missing", 2),
+                (("verify", NAME, "Broken.hence"), "Broken.hence is a file, and a package is a folder", 2),
+                (("build", NAME, "out", "--callee", NAME, "missing"), "no such package: missing", 2),
                 (("compile", NAME), "there is no command compile", 2),
                 ((), "hence build SOURCE PACKAGE", 2)):
             with self.subTest(args, reason=reason):
