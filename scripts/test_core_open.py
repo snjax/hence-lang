@@ -7,6 +7,7 @@ values, and give the numbers of a call. They are computed again here: the state 
 and the state after it does not, or both values are allowed.
 """
 from pathlib import Path
+import re
 import sys
 from tempfile import TemporaryDirectory
 
@@ -81,6 +82,38 @@ CUT = """contract Cut {
   external cut() {
     require now < until
     from = now
+  }
+}
+"""
+# The code finds the number in both contracts, and only the proof of that is missing. It is found after the change that the hint names.
+ENTRY = """contract Entry {
+  enum Side { left, right }
+  state stock: UInt[Side]
+  invariant each k in Side { 1 <= stock[k] && stock[k] <= 2^60 }
+  constructor() {
+    stock[left] = 1
+    stock[right] = 1
+  }
+  function with(i: Side, y: UInt, k: Side) = if k == i then y else stock[k]
+  external view needed(i: Side, kept: UInt) {
+    require kept <= 2^100
+    let other = if i == left then stock[right] else stock[left]
+    let y = min ? { with(i, y, left) * with(i, y, right) >= kept }
+    return y
+  }
+}
+"""
+FEES = """contract Fees {
+  external view f(amount: UInt) {
+    require amount <= 2^100
+    let fee1 = if amount / 100 > 1 then amount / 100 else 1
+    let left1 = if amount > fee1 then amount - fee1 else 0
+    let fee2 = if left1 / 100 > 1 then left1 / 100 else 1
+    let left2 = if left1 > fee2 then left1 - fee2 else 0
+    let fee3 = if left2 / 100 > 1 then left2 / 100 else 1
+    let left3 = if left2 > fee3 then left2 - fee3 else 0
+    let s = max ? { s * s <= left3 }
+    return s
   }
 }
 """
@@ -170,6 +203,20 @@ def main():
         source = Path(tmp) / "Cut.hence"
         source.write_text(swapped(CUT, "require now < until", "require now < until && from <= now"))
         assert core.build(source, Path(tmp) / "package", core.BLOCK)["methods"]
+
+    # A searched number whose proof is missing. The report must not say that the code does not find it.
+    turned = re.sub(r"if (\w+) > (fee\d) then \w+ - fee\d else 0", r"\1 - (if \1 > \2 then \2 else \1)", FEES)
+    assert turned.count(" - (if ") == 3, turned
+    for source, line, helped in (ENTRY, 13, swapped(ENTRY, "with(i, y, left) * with(i, y, right)", "y * other")), (FEES, 10, turned):
+        rows, said = rejected(source)
+        assert rows and all(r["goal"].startswith("it is not proved that the code finds the number") and r["line"] == line for r in rows), rows
+        assert "The source and the code can be right." in said and "does not find" not in said, said
+        assert "- Compute with `let` above the search" in said and "`x - (if x > fee then fee else x)`" in said, said
+        with TemporaryDirectory(prefix="hence-open-") as tmp:
+            file = Path(tmp) / "Main.hence"
+            file.write_text(helped)
+            assert core.build(file, Path(tmp) / "package", core.BLOCK)["methods"], line
+    print("a searched number without a proof: the report does not blame the code, and the hint helps in 2 contracts", flush=True)
 
     # An invariant is quoted only where it can be told apart.
     lines = ["invariant a <= b // always", "invariant a <=", "  b && (c", "  <= d)", "state x: UInt invariant x <= 1", "invariant x <= 1 invariant y <= 1"]

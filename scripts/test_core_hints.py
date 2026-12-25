@@ -55,6 +55,34 @@ SOLD = """contract Sold {
 """
 
 
+# The way that stores three numbers is dearer than the one that asks the token.
+ASKED = """contract Asked {
+  interface ERC20 { view balanceOf(owner: address): UInt }
+  endpoint Token using ERC20
+  state token: Token
+  state seen, a, b, c: uint256
+  constructor(t: Token) { token = t }
+  external apart(n: uint256) {
+    if n < 7 { return call token.balanceOf(caller) } else {
+      a = n
+      b = n
+      c = n
+    }
+    return n
+  }
+  external meet(n: uint256) {
+    if n < 7 { seen = call token.balanceOf(caller) } else {
+      a = n
+      b = n
+      c = n
+    }
+    return call token.balanceOf(self)
+  }
+  external plain(n: uint256) { a = n }
+}
+"""
+
+
 class Hints(unittest.TestCase):
     def test_damaged_hints(self):
         out = compiled(SOURCE)
@@ -124,6 +152,16 @@ class Hints(unittest.TestCase):
         for checks in ("left",), ("right",), ():
             self.assertEqual(law(*checks), [["=", "rest", value]])
         self.assertEqual(law("left", "right", other="a"), [])
+
+    def test_calls_of_a_way_that_is_not_the_dearest_count(self):
+        """The claim of a method without calls is all the gas that it needs. So it may say that there is none only if no way has
+        one, and else it says the most of any way, also where two ways go on as one."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder, "Asked.hence")
+            path.write_text(ASKED)
+            found = {m["signature"].split("(")[0]: m["gas"] for m in compiled(path).hints["methods"]}
+        self.assertEqual({name: gas["calls"] for name, gas in found.items()}, {"apart": 1, "meet": 2, "plain": 0})
+        self.assertGreater(found["apart"]["max"], 3 * 22100)     # the way that stores and calls nobody
 
     def test_a_contract_relies_on_what_every_way_has_checked(self):
         """The case that the rule was made for: both ways to the amount of tokens divide by the ether before the payment."""

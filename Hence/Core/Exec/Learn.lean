@@ -165,7 +165,7 @@ private partial def ways (g : MVarId) (h : FVarId) : TacticM (List MVarId) := do
     g.withContext do
       g.assign (← mkFalseElim (← g.getType) (← mkAppM (if f.isAppOf ``Spec.Flow.fail then ``Exec.Gives.fail else ``Exec.Gives.stuck) #[.fvar h]))
     return []
-  else g.withContext <| throwError "the callee has no normal form here:{indentExpr f}"
+  else g.withContext <| throwError "no normal form of the callee was found here:{indentExpr f}"
 
 /-- Everything that is known about the callee's state becomes facts about numbers. The state
 itself and the rest that mentions it are dropped. -/
