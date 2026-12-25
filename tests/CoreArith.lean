@@ -2575,4 +2575,19 @@ example (n s a u r v w : Nat) (_ : v = n*s/(a+u*1000+1-r)) (_ : v < modulus) (_ 
 #guard_msgs (error, substring := true) in
 example (n s a r v w : Nat) (_ : v = n*(s+1)/(a+1-r)) (_ : v < modulus^2) (_ : w = n*(s+1)/modulus/(a+1-r)) (_ : ¬w = 0) : False := by core_arith
 
+/-! ### A cap bounds the value that it lets through -/
+
+example (x u a : Nat) (_ : u ≤ 1000) (_ : a < modulus) : (a + u*(if 10^30 < x then 10^30 else x))/modulus ≤ 1 := by core_arith
+example (x u : Nat) (_ : u ≤ 1000) (_ : x < modulus) : u*(if x ≤ 10^30 then x else 10^30)%modulus = u*(if 10^30 < x then 10^30 else x) := by core_arith
+example (x n : Nat) : n/(if x < 10 then 10 else x) ≤ n/10 := by core_arith
+example (n s x u a r v V : Nat) (_ : x < modulus) (_ : V = if 1000 < x then 1000 else x) (_ : u ≤ 1000) (_ : a < modulus) (_ : r < modulus)
+  (_ : r ≤ a+u*V+1) (_ : v = n*(s+1)/(a+u*V+1-r)) (_ : v < modulus)
+  (_ : modulus ≤ n*(s+1)/((((a+u*V%modulus)%modulus+1)%modulus+modulus-r)%modulus + ((((if ((a+u*V%modulus)%modulus+1)%modulus < (a+u*V%modulus)%modulus
+    then 1 else 0) + if (a+u*V%modulus)%modulus < a then 1 else 0)%modulus)+modulus-if ((a+u*V%modulus)%modulus+1)%modulus < r then 1 else 0)%modulus*modulus)) :
+  False := by core_arith
+-- A cap says nothing about the other number.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y : Nat) (_ : y < modulus) : (if 10^30 < x then 10^30 else y) ≤ 10^30 := by core_arith
+
 end Hence.Core.Tactic.Tests
