@@ -50,6 +50,7 @@ It does not say:
 * what is in the storage while a call to another contract keeps every method closed. A call of the contract fails then, and before the outer call ends the storage is again as stated above.
 * that an upgrade clears old storage. The slots of a field that the second version no longer has keep their last values, unless a new field takes the slot. The second version never changes them, `Succession.kept` in [Handed.lean](../Hence/Core/Sound/Handed.lean).
 * that a call after an upgrade uses at most `gasAfterUpgrade`. This number is proved to be enough, and no more than that.
+* that the gas bounds are close to what a call really uses. The package chooses them, and they can be as high as the gas limit of a transaction, `blockGasLimit` in the report. The report shows the proved bounds as `gas`. If you check a package of others, look at these numbers.
 * anything about an upgraded contract if its authority has installed other code than the certified second version.
 * that the contract holds as much ether or as many tokens as a `sum` says. The sum adds up what the contract has written down in its storage.
 * anything about a contract that was created in another way than with this creation code and some arguments behind it. Equal runtime code is not enough.
