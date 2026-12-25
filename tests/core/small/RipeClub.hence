@@ -1,0 +1,66 @@
+// VERIFIED
+// Members leave with a part of a gain that ripens over a week: the time is capped, and the quotient after it has three factors.
+interface Coin {
+  transfer(to: address, amount: UInt): bool
+}
+
+contract RipeClub {
+  endpoint Money using Coin
+  const WEEK = 7 * 86400
+  entity Member(who: address) { parts: uint256 }
+  state coin: Money
+  state founder: address
+  state total, pot, since: uint256
+  invariant sum(Member.parts) = total
+  invariant each m: Member, m.parts <= total
+  invariant total <= pot
+  invariant total > 0 || pot == 0
+  invariant pot > total || since == 0
+  invariant nondecreasing(pot / total)
+  error Nothing()
+  error TooMuch(UInt)
+  error TooLittle(UInt)
+  error TooEarly()
+  event Left(address, UInt)
+
+  constructor(c: Money) {
+    coin = c
+    founder = caller
+  }
+  transition share(n: UInt) {
+    let past = if pot > total then now - since else 0
+    let ripe = if past < WEEK then past else WEEK
+    let extra = max ? { extra * total * WEEK <= n * (pot - total) * ripe }
+    let paid = n + extra
+    let rest = if n == total then pot - paid else 0
+    return (paid, rest)
+  }
+  transition out(who: address, n: UInt, least: UInt) {
+    let (paid, rest) = share(n)
+    require paid >= least else TooLittle(paid)
+    pay paid of coin to who
+    Member(who).parts -= n
+    total -= n
+    pot -= paid + rest
+    if n == total { since = 0 }
+    emit Left(who, paid)
+    if rest > 0 { pay rest of coin to founder }
+    return paid
+  }
+  external leave(n: UInt, least: UInt) {
+    require n > 0 else Nothing()
+    let parts = Member(caller).parts
+    require n <= parts else TooMuch(parts)
+    return out(caller, n, least)
+  }
+  external close(who: address) {
+    require pot > total && now - since >= WEEK else TooEarly()
+    let n = Member(who).parts
+    require n > 0 else Nothing()
+    return out(who, n, 0)
+  }
+  external view worth(n: UInt) {
+    require n > 0 && n <= total else Nothing()
+    return share(n)
+  }
+}
