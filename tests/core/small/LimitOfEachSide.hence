@@ -1,0 +1,38 @@
+// VERIFIED
+// The limit holds for each side of the pool, so it holds for the side that the call names. Then both products fit into one
+// word, and the price is a plain division, rounded up twice.
+contract LimitOfEachSide {
+  enum Side { base, quote }
+  const BPS = 10000
+  const MAX = 2^112
+  state stock, kept: UInt[Side]
+  state fee: UInt
+
+  invariant each k in Side { stock[k] + kept[k] <= MAX }
+  invariant fee <= 100
+
+  constructor(rate: UInt) {
+    require rate <= 100
+    fee = rate
+  }
+
+  function other(k: Side) = if k == base then quote else base
+  function up(a: UInt, b: UInt) = (a + b - 1) / b
+
+  external fund(k: Side, amount: UInt) {
+    require stock[k] + kept[k] + amount <= MAX
+    stock[k] += amount
+  }
+
+  // The least amount that pays for `out` after the fee, which stays apart.
+  external buy(k: Side, out: UInt, most: UInt) {
+    require out > 0 && out < stock[other(k)]
+    let net = up(out * stock[k], stock[other(k)] - out)
+    let amount = min ? { amount * (BPS - fee) >= net * BPS }
+    require amount <= most && stock[k] + kept[k] + amount <= MAX
+    stock[k] += net
+    kept[k] += amount - net
+    stock[other(k)] -= out
+    return amount
+  }
+}

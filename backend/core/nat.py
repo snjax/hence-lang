@@ -5,7 +5,8 @@ bounds and facts that hold at one program point and evaluates terms to as many
 256-bit words as their bound requires. Low words never depend on high ones, so
 a bound learned later simply leaves the high words unused.
 """
-from math import gcd
+from itertools import product
+from math import gcd, prod
 
 from .evm import MAX, WORD
 from .interp import arithmetic
@@ -13,6 +14,7 @@ from .ir import IRError, Node
 from .opt import fold
 
 INF = 1 << 4096
+FEW = 16           # places of a table that are looked at one by one
 CAP_STEPS = 200    # bounds that one new fact may lower, each two calls deep
 
 
@@ -296,7 +298,7 @@ class Path:
         elif op == "word":
             hi = a[1]
         elif op == "read":
-            hi = self.gen.table_bound(a[0])
+            lo, hi = self.entries(t, b)
         elif op == "ctx":
             hi = a[1]
         elif op == "sat":
@@ -351,6 +353,17 @@ class Path:
         hi = min(hi, self.high.get(t, INF), INF)
         memo[t.id] = lo, max(lo, hi)
         return memo[t.id]
+
+    def entries(self, t, b):
+        """The bounds of a loaded place. Rules for each key of an enum are known one by one, for `stock[0]` and `stock[1]`:
+        with `k <= 1` they bound `stock[k]` too."""
+        table, keys, version = t.args
+        lo, hi = 0, self.gen.table_bound(table)
+        tops = [b(k)[1] for k in keys]
+        if all(value(k) is not None for k in keys) or prod(top+1 for top in tops) > FEW:
+            return lo, hi
+        each = [b(term("read", table, tuple(map(lit, at)), version)) for at in product(*(range(top+1) for top in tops))]
+        return max(lo, min(x for x, _ in each)), min(hi, max(y for _, y in each))
 
     def cap(self, t, v):
         """Learn t <= v and what follows for its parts.
