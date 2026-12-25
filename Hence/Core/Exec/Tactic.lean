@@ -1778,6 +1778,17 @@ private def noted (g : MVarId) (name : Name) (proof : Expr) : MetaM (Option MVar
     return (type.find? fun t => if whole then t.eq?.any fun (_,a,b) => a == p.1 && b == p.2 else t == p.1).isSome
   if met then simplify g h else scatter g h
 
+/-- A rule about every key at one place. Where the path does not say yet that the key is in range, the range is a
+condition of the fact. -/
+private def instantiate (g : MVarId) (h tys : Expr) (ks : List Expr) : TacticM Expr := g.withContext do
+  let list ← natList ks
+  let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Spec.keysFit #[tys,list])
+  let sure ← observing? do
+    for g in ← compute goal.mvarId! do for g in ← pieces g do
+      unless ← linear g do throwError "not known"
+  if sure.isSome then return mkApp2 h list (← instantiateMVars goal)
+  return .app h list
+
 /-- What the invariants say about the state `s` at the touched places. The list
 has the fact `Total s T v` of every sum. -/
 def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
@@ -1840,7 +1851,7 @@ def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × Li
       for (_,ks) in xs do
         if ks.length != tys.length || seen.contains ks then continue
         seen := seen.push ks
-        let (h,g') ← note g (← instantiate g (.fvar h) tys ks) `rule
+        let (h,g') ← note g (← instantiate g (.fvar h) (toExpr tys) ks) `rule
         let some g' ← simplify g' h [``Spec.keysFit] | return none
         g := g'
     | _ => totals := totals ++ [none]
@@ -1852,17 +1863,6 @@ where
     g.withContext do
       let some list ← keysIn T xs | return none
       return some (← mkAppM ``Spec.Total.le #[.fvar h,list,← proved (← mkAppM ``List.Nodup #[list])])
-  /-- A rule about every key at one place. Where the path does not say yet that the
-  key is in range, the range is a condition of the fact. -/
-  instantiate (g : MVarId) (h : Expr) (tys : List Spec.Ty) (ks : List Expr) : TacticM Expr :=
-    g.withContext do
-      let list ← natList ks
-      let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Spec.keysFit #[toExpr tys,list])
-      let sure ← observing? do
-        for g in ← compute goal.mvarId! do for g in ← pieces g do
-          unless ← linear g do throwError "not known"
-      if sure.isSome then return mkApp2 h list (← instantiateMVars goal)
-      return .app h list
 
 /-- The entries in a term, as state, table and keys. -/
 private def entriesIn (e : Expr) : MetaM (Array (Expr × Expr × List Expr)) := do
@@ -1919,6 +1919,38 @@ private def beside (g : MVarId) (xs : Array (Expr × List Expr)) : TacticM (Opti
     let (h,g') ← note g proof `sum
     let some g' ← simplify g' h | return none
     g := g'
+  return some g
+
+/-- The rules about every key at keys that the method did not touch: at `keys`, for which a rule is proved, and at those of
+the entries that the goal names. Only rules that read a table of such an entry. A cap can fall although it bounds every
+entry, because another rule has a lower bound for them. -/
+private def ruled (g : MVarId) (xs : Array (Expr × List Expr)) (own : Option Expr) (keys : List Expr) :
+    TacticM (Option MVarId) := do
+  let every ← g.withContext do (← getLCtx).foldlM (init := #[]) fun out d => do
+    if d.isImplementationDetail || d.userName.eraseMacroScopes != `each then return out
+    let type ← instantiateMVars d.type
+    let .forallE _ _ (.forallE _ fit _ _) _ := type | return out
+    unless fit.isAppOfArity ``Spec.keysFit 2 do return out
+    let tys := fit.getArg! 0
+    let some (_,list) := tys.listLit? | return out
+    return out.push (d.toExpr,type,tys,list.length)
+  if every.isEmpty then return some g
+  let mut g := g
+  let mut needed ← g.withContext do entriesIn (← instantiateMVars (← g.getType))
+  let mut used : Array (Expr × List Expr) := own.toArray.map (·,keys)
+  for _ in [0:every.size] do
+    let before := used.size
+    for (h,type,tys,n) in every do
+      for ks in (keys :: (needed.map (·.2.2)).toList).eraseDups do
+        if ks.length != n || used.contains (h,ks) || xs.any (·.2 == ks) then continue
+        unless needed.any fun (_,T,ks') => (ks' == ks || ks == keys && ks'.any keys.contains) && T.occurs type do continue
+        used := used.push (h,ks)
+        let (r,g') ← note g (← instantiate g h tys ks) `rule
+        let more ← g'.withContext do entriesIn (← instantiateMVars (← r.getType))
+        let some g' ← simplify g' r [``Spec.keysFit,``Spec.Expr.True] | return none
+        g := g'
+        needed := needed ++ more.filter (!needed.contains ·)
+    if used.size == before then break
   return some g
 
 /-- Proves a condition after a commit. An entry that it names can be a touched one, such as that of the owner if the owner
@@ -1993,7 +2025,9 @@ private partial def keepInvariant (g : MVarId) (total : Option Expr) (xs : Array
       g := g'
     split g (keys.map .fvar) xs
   else
-    for g in ← compute g [``Spec.Rule.Holds] do for g in ← pieces g do settle g xs
+    for g in ← compute g [``Spec.Rule.Holds] do for g in ← pieces g do
+      unless ← g.assumptionCore do
+        if let some g ← ruled g xs none [] then settle g xs
 where
   /-- Decides which touched place the keys name, if any. -/
   split (g : MVarId) (keys : Array Expr) (xs : Array (Expr × List Expr)) : TacticM Unit := do
@@ -2012,15 +2046,16 @@ where
           | throwError "cannot identify the keys {a} and {b}"
         split y (keys.map σ.apply) (xs.map fun (t,ks) => (t,ks.map σ.apply))
       return
-    done g xs
-  done (start : MVarId) (xs : Array (Expr × List Expr)) : TacticM Unit := do
+    done g xs keys.toList
+  done (start : MVarId) (xs : Array (Expr × List Expr)) (keys : List Expr) : TacticM Unit := do
     let mut g := start
     for d in (← start.getDecl).lctx do
       if d.userName.eraseMacroScopes == `rule then
         let some g' ← simplify g d.fvarId | return
         g := g'
     for h in ← compute g [``Spec.Expr.True] do for h in ← pieces h do
-      settle h xs
+      unless ← h.assumptionCore do
+        if let some h ← ruled h xs total keys then settle h xs
 
 /-- The specification leaves no better final value where it asks for one, or none
 at all. The first premise is about cover. -/
@@ -3475,7 +3510,7 @@ private def limited (k : Known) (g : MVarId) (known : MetaM Expr) (s : FVarId) :
       (← g.assert `limits type (mkApp2 known (toExpr l) (← instantiateMVars goal))).intro1
     g := g'
     for ks in at_ do
-      let (bound,g') ← note g (← invariants.instantiate g (.fvar h) l.keys ks) `limit
+      let (bound,g') ← note g (← instantiate g (.fvar h) (toExpr l.keys) ks) `limit
       let some g' ← simplify g' bound [``Spec.keysFit] | return none
       g := g'
     g ← g.clear h

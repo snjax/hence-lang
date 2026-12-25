@@ -1,0 +1,22 @@
+// REFUSED condition
+// The cap can fall below the limit, and then below a debt.
+contract CapFallsLow {
+  entity Account(owner: address) { debt: uint256 }
+  state limit, cap: uint256
+  invariant each a: Account, a.debt <= limit
+  invariant limit <= 2 * cap
+  invariant each a: Account, a.debt <= cap
+  constructor(c: UInt) {
+    cap = c
+    limit = c / 2
+  }
+  external borrow(n: UInt) {
+    let me = Account(caller)
+    require me.debt + n <= limit
+    me.debt += n
+  }
+  external lower(c: UInt) {
+    require 2 * c >= limit && c <= cap
+    cap = c
+  }
+}
