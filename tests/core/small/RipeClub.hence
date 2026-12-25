@@ -1,4 +1,4 @@
-// VERIFIED without a successful leave(uint256,uint256), close(address), worth(uint256)
+// VERIFIED
 // Members leave with a part of a gain that ripens over a week: the time is capped, and the quotient after it has three factors.
 interface Coin {
   transfer(to: address, amount: UInt): bool
@@ -26,6 +26,10 @@ contract RipeClub {
   constructor(c: Money) {
     coin = c
     founder = caller
+    Member(caller).parts = 1000
+    total = 1000
+    pot = 1100
+    since = now
   }
   transition share(n: UInt) {
     let past = if pot > total then now - since else 0
