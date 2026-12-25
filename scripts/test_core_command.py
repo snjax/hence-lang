@@ -667,6 +667,29 @@ fs.promises.open = async (...x) => {{ fs.writeFileSync({json.dumps(str(self.fold
                 self.pack(engine, self.folder / "package/npm")
                 self.assertRegex(self.hence("--help", code=1), "^hence: The command ended without an answer. The engine in .* may be damaged")
 
+    def test_a_program_that_a_signal_ends(self):
+        """Node outlives SIGPIPE, SIGXFSZ and SIGUSR1. When the launcher sent itself the signal of the program, it ended with 0 after
+        these, which means verified."""
+        (self.folder / "engine/scripts/hence.py").write_text("""import os, resource, signal
+number = int(os.environ["DIE"])
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+if number != signal.SIGKILL:
+    signal.signal(number, signal.SIG_DFL)
+os.kill(os.getpid(), number)
+""")
+        self.pack(self.folder / "engine", self.folder / "package/npm")
+        # These do not end a program. After the others that do not either, this one ends with 0 and without an answer.
+        for number in sorted(signal.valid_signals() - {signal.SIGSTOP, signal.SIGTSTP, signal.SIGTTIN, signal.SIGTTOU}):
+            with self.subTest(number):
+                self.env["DIE"] = str(int(number))
+                run = subprocess.run(["node", self.folder / "package/npm/hence.cjs", "--help"], cwd=self.folder, env=self.env, text=True, capture_output=True)
+                ended = re.fullmatch(r"hence: SIG\w+ has ended the command\n", run.stderr)
+                self.assertEqual(run.returncode, 128 + number if ended else 1, run.stderr)
+                if number in (signal.SIGKILL, signal.SIGPIPE, signal.SIGXFSZ, signal.SIGUSR1, signal.SIGTERM, signal.SIGINT, signal.SIGSEGV):
+                    self.assertTrue(ended, run.stderr)
+                elif not ended:
+                    self.assertIn("The command ended without an answer", run.stderr)
+
     def test_an_output_that_cannot_be_written(self):
         """It is no damage of the engine, and it does not end with 0 either."""
         for command, reason in (("node package/npm/hence.cjs --help > /dev/full", "No space left on device"),

@@ -131,6 +131,8 @@ async function main(args) {
     console.log('hence ' + version);
     return;
   }
+  // Only an answer of the program makes this 0. Node itself would end with 0 as soon as nothing is left to do.
+  process.exitCode = 1;
   const root = await engine();
   const python = path.join(root, 'python/bin/python3.12');
   const env = { ...process.env };
@@ -150,9 +152,12 @@ async function main(args) {
   env.HENCE_ANSWER = '3';
   const { status, signal, answer, interrupted } = await run(python, ['-E', '-s', '-B', path.join(root, 'scripts/hence.py'), ...args],
     { env, stdio: ['inherit', 'inherit', 'inherit', 'pipe'] }).catch(error => { throw damaged(root, error.message); });
-  if (signal) process.kill(process.pid, signal);
-  else if (answer !== `answered ${status}`) throw damaged(root, 'The command ended without an answer');
-  else if (interrupted && status === 130) process.kill(process.pid, 'SIGINT');  // a shell ends a loop only if the signal ends this process too
+  if (interrupted && (signal === 'SIGINT' || status === 130)) process.kill(process.pid, 'SIGINT');  // a shell ends a loop only if the signal ends this process too
+  else if (signal) {
+    // The code that a shell shows. Node outlives some signals that it sends to itself, and with SIGUSR1 it starts its debugger.
+    console.error(`hence: ${signal} has ended the command`);
+    process.exitCode = 128 + os.constants.signals[signal];
+  } else if (answer !== `answered ${status}`) throw damaged(root, 'The command ended without an answer');
   else process.exitCode = status;
 }
 
