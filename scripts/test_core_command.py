@@ -338,6 +338,22 @@ class Text(unittest.TestCase):
                      "Fair, line 3: 0 < price()", "fees of A, line 9: free + fees == 100", "Look at B.", "No call was tried.", "creation code SHA-256 0b12"):
             self.assertIn(part, text)
 
+    def test_the_gas_of_an_upgrade_has_no_upper_bound(self):
+        """The theorem bounds the gas of a call from above only as long as nobody upgrades. See `Does` in Versions.lean and `Package.Passes`."""
+        upgrade = dict([("from", "One")], by="keeper", method="upgradeTo(address)", gas=5678, trust="keeper is trusted", dropped=[])
+        report = core_report.report(b"s", b"c", b"r", 2**24, core_report.entry("constructor", 5),
+                                    [core_report.entry("f()", 1234, gasAfterUpgrade=3456)], upgrade=upgrade)
+        text = "\n".join(core_explain.report(report, "out"))
+        self.assertIn("f()  at most 1,234 gas. After an upgrade 3,456 gas is enough\n", text)
+        self.assertIn("keeper calls upgradeTo(address). 5,678 gas is enough for that\n", text)
+        # The first version has a bound for this method only if the call is refused.
+        gate = dict(by="keeper", method="upgradeTo(address)", trust="keeper is trusted", version=1)
+        report = core_report.report(b"s", b"c", b"r", 2**24, core_report.entry("constructor", 5),
+                                    [core_report.entry("f()", 1234), core_report.entry("upgradeTo(address)", 2345, calls=1)], upgradeable=gate)
+        text = "\n".join(core_explain.report(report, "out"))
+        self.assertIn("f()  at most 1,234 gas\n", text)
+        self.assertIn("upgradeTo(address)  at most 2,345 gas if keeper does not call it. The theorem has no bound for a call by keeper\n", text)
+
     def test_the_compiler_of_the_engine_is_named(self):
         """Its machine code also runs the native checks, so a reader has to trust it."""
         for tactics in "compiled", "interpreted":

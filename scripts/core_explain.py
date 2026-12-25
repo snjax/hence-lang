@@ -36,10 +36,17 @@ def report(found, package):
     yield f"Verified  {package}"
     yield f"  creation code SHA-256 {found['creationSha256']}"
     yield f"  runtime code  SHA-256 {found['runtimeSha256']}"
+    gate = found["upgradeable"]
     for m in [found["constructor"], *found["methods"]]:
-        gas = f"{m['gas']:,} gas" + (f", after an upgrade {m['gasAfterUpgrade']:,}" if m.get("gasAfterUpgrade") else "")
+        more = ", and what the contracts use that it calls or creates" if m["calls"] else ""
+        # The theorem has no upper bound for the call that upgrades and for any call after it, see `Does` in Versions.lean and
+        # `Package.Passes`. After an upgrade it says only which gas is enough.
+        if gate and m["signature"] == gate["method"]:
+            more = f" if {gate['by']} does not call it. The theorem has no bound for a call by {gate['by']}"
+        elif m.get("gasAfterUpgrade"):
+            more += f". After an upgrade {m['gasAfterUpgrade']:,} gas is enough"
         yield ""
-        yield f"{m['signature']}  at most {gas}" + (", and what the contracts use that it calls or creates" if m["calls"] else "")
+        yield f"{m['signature']}  at most {m['gas']:,} gas{more}"
         yield from ["  reverts only if it gets less gas or if", *("  "+x for x in reasons(m["reverts"]))]
 
     listed = [r for m in [found["constructor"], *found["methods"]] for r in m["reverts"]]
@@ -58,7 +65,7 @@ def report(found, package):
     if found["upgrade"]:
         u = found["upgrade"]
         lost = {k: u[k] for k in ("except", "removed", "narrowed", "dropped") if u.get(k)}
-        yield from item(f"Upgrade from {u['from']}", f"{u['by']} calls {u['method']}, which uses at most {u['gas']:,} gas",
+        yield from item(f"Upgrade from {u['from']}", f"{u['by']} calls {u['method']}. {u['gas']:,} gas is enough for that",
                         *(f"{k}: {json.dumps(v)}" for k, v in lost.items()),
                         *["The storage of a dropped field is not cleared. The slots that no new field takes keep their last values."] * bool(lost.get("dropped")), u["trust"])
     # The conditions below speak about the creation code of these packages.
