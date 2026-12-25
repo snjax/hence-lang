@@ -21,6 +21,7 @@ import core
 import core_explain
 import core_property
 import core_report
+import hence
 
 COUNT = """contract Count {
   state count: UInt
@@ -448,6 +449,10 @@ class Launcher(unittest.TestCase):
         self.assertIn("hence build SOURCE PACKAGE", self.hence("--help"))
         self.assertIn("there is no command compile", self.hence("examples", "--help", code=2) + self.hence("compile", "--help", code=2))
 
+        with patch.object(hence.shutil, "copytree", side_effect=OSError(28, "No space left on device")), contextlib.chdir(self.folder), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(hence.main(["examples"]), 1)
+        self.assertEqual((err.getvalue(), list(self.folder.iterdir())), ("hence: [Errno 28] No space left on device\n", []))
     def test_a_damaged_engine_never_ends_with_0(self):
         """Each of these files let `hence verify` end with 0, which means verified."""
         self.hence("--help")

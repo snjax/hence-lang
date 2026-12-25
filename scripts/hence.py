@@ -7,10 +7,15 @@
   hence prove PROPERTIES            prove the properties in a file, with --package DIR for the bytecode
 
 hence COMMAND --help lists the options of a command."""
+import signal
+if __name__ == "__main__" and signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)    # until core_stop.ready there is nothing to tidy up
+import errno
 import os
 from pathlib import Path
 import shutil
 import sys
+from tempfile import TemporaryDirectory
 
 import core_stop
 
@@ -23,7 +28,15 @@ def examples(rest):
         print("usage: hence examples", file=sys.stderr)
         return 2
     try:
-        shutil.copytree(ROOT / "examples", "examples", ignore=shutil.ignore_patterns("__pycache__"))
+        if os.path.lexists("examples"):
+            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), "examples")
+        # Beside it first, so that a full disk or a stop leaves no part of it.
+        with TemporaryDirectory(dir=".", prefix=".examples-") as tmp:
+            shutil.copytree(ROOT / "examples", Path(tmp) / "examples", ignore=shutil.ignore_patterns("__pycache__"))
+            os.rename(Path(tmp) / "examples", "examples")
+    except shutil.Error as exc:     # one row for each file: from, to and why
+        print(f"hence: {exc.args[0][0][2]}", file=sys.stderr)
+        return 1
     except OSError as exc:
         print(f"hence: {exc}", file=sys.stderr)
         return 1
