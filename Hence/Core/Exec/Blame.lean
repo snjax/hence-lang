@@ -19,6 +19,9 @@ private partial def tags : MessageData → List Name
   | .compose a b => tags a ++ tags b
   | _ => []
 
+/-- Whether an error comes with a counterexample. -/
+def hasExample (m : MessageData) : Bool := (tags m).any (· matches .num `hence.example _)
+
 /-- What `saying` has added to an error, as fields of the report. -/
 def about (m : MessageData) : List (String × Json) :=
   let texts := (tags m).filterMap fun | .str `hence.about text => some text | _ => none
