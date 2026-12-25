@@ -441,6 +441,18 @@ def played(tmp):
     got = core_example.confirmed([case(12, 1), case(3, 1), case(13, 1), broken, case(12, 6), case(12, 2)])
     if got != [True, False, False, False, False, True]:
         yield f"examples that are played\n    got: {got}"
+    (tmp / "Pot.hence").write_text("""contract Pot {
+  state held: uint256
+  external payable fund() { require self.balance <= 5 held += paid }
+}
+""")
+    pot, most = load(str(tmp / "Pot.hence")), {"line": 6, "rule": ["holds", ["le", ["read", "held", []], 5]]}
+    pays = lambda n, **known: [pot, [most], most, "fund()", {"call": [["caller", "1"], ["paid", str(n)], *known.items()],
+                                                              "state": [["held", "3", str(3 + n)]]}]
+    # What a call pays is already a part of the balance, whether the example names it or not.
+    got = core_example.confirmed([pays(4), pays(6), pays(6, balance="3"), pays(4, balance="5"), pays(4, balance="7")])
+    if got != [True, False, False, True, False]:
+        yield f"examples that pay\n    got: {got}"
     with mock.patch.object(core_example, "SECONDS", 0.001):
         if core_example.confirmed([case(12, 1)]) != [False]:
             yield "an evaluation without an end"

@@ -138,8 +138,11 @@ def evaluate(spec, claims, claim, entry, example):
     contract = Contract(spec)
     world.at[names["self"]] = contract
     # Otherwise `paid` is a variable of the method.
-    run = Calling(world, contract, names["caller"], names["self"], names["paid"] if method["payable"] else 0)
-    run.ctx["balance"] = names["balance"]
+    paid = names["paid"] if method["payable"] else 0
+    run = Calling(world, contract, names["caller"], names["self"], paid)
+    # The contract already has what the call paid, and the prover knows it. An example that says nothing about the balance fits any.
+    run.ctx["balance"] = dict(given).get("balance", paid)
+    assert paid <= run.ctx["balance"], "the call pays more than the contract has then"
     run.name = entry
     if not first:
         before = completed(run, [*spec["invariants"], *claims], before)
