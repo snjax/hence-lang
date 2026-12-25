@@ -1,0 +1,15 @@
+// VERIFIED
+// Like FloorLessPaid with a cap instead of a floor, and the cap also stands in the other part of the divisor.
+contract CapPaid {
+  const MOST = 10^24
+  state pool, sold: uint256
+  error Nothing(UInt)
+  external buy(price: UInt, owed: UInt, offer: UInt, weight: UInt) {
+    let base = if price <= MOST then price else MOST
+    let got = offer * weight / (pool * MOST + base - owed)
+    require got > 0 else Nothing(offer)
+    pool += offer
+    sold += got
+    return got
+  }
+}

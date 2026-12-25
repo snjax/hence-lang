@@ -1,0 +1,16 @@
+// VERIFIED
+// A price with a floor below a divisor of two words. The code refuses because one of three sums is too large, and only the
+// quotient in several words says that the specification does not refuse earlier with an error of its own.
+contract FloorLessPaid {
+  const FLOOR = 10^18
+  state pool, sold: uint256
+  error Nothing(UInt)
+  external buy(price: UInt, owed: UInt, offer: UInt, weight: UInt) {
+    let base = if price < FLOOR then FLOOR else price
+    let got = offer * weight / (pool * FLOOR + base - owed)
+    require got > 0 else Nothing(offer)
+    pool += offer
+    sold += got
+    return got
+  }
+}
