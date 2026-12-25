@@ -3246,7 +3246,8 @@ private partial def offsets (g : MVarId) (rounds : Nat := 4) : MetaM MVarId := g
   | some (_,g) => offsets g (rounds-1)
   | none => throwError "the places of the strings"
 
-/-- Strings among the arguments get names. The prover knows their length and their words. -/
+/-- Strings among the arguments get names. The prover knows their length and their words. The words are left out if
+nothing but the length matters here, since a long string has hundreds of them, and each is one more unknown. -/
 private def strings (k : Known) (g : MVarId) : MetaM MVarId := do
   if k.texts.isNone then return g
   let found ← g.withContext do
@@ -3274,7 +3275,11 @@ private def strings (k : Known) (g : MVarId) : MetaM MVarId := do
           t.isAppOfArity ``Eq 3 && (t.getArg! 1).isAppOfArity ``Abi.inside 2 && (t.getArg! 1).getArg! 0 == args && (t.getArg! 1).getArg! 1 == o
         | throwError "a string that may lie outside of the input{indentExpr e}"
       let h := Expr.fvar inside.1
-      let words ← (List.range ((most+31)/32)).mapM fun i => mkAppM ``Piece.word_textAt #[args,o,mkNatLit i]
+      let length ← mkAppM ``Piece.of #[.const ``Piece.length [],e]
+      let read := fun (t : Expr) => e.occurs (t.replace fun x => if x == length then some (mkNatLit 0) else none)
+      let whole := read (← instantiateMVars (← g.getType)) || (← factsOf).any fun (_,t) => read t
+      let words ← if !whole then pure [] else
+        (List.range ((most+31)/32)).mapM fun i => mkAppM ``Piece.word_textAt #[args,o,mkNatLit i]
       return [← mkAppM ``Abi.inside_iff #[h],← mkAppM ``Piece.length_textAt #[h]] ++ words
     for proof in new do
       let (h,g') ← note g proof `piece
