@@ -440,6 +440,11 @@
   "6 proved",
   "7 refuted"
  ],
+ "tests/core/small/BestNamed.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
  "tests/core/small/BookedFee.hence": [
   "8 open"
  ],
@@ -464,7 +469,11 @@
  "tests/core/small/CapNamed.hence": [
   "7 proved",
   "8 proved",
-  "9 open"
+  "9 proved"
+ ],
+ "tests/core/small/CapNamedLow.hence": [
+  "7 proved",
+  "8 refuted"
  ],
  "tests/core/small/ChargedFee.hence": [
   "7 open"
