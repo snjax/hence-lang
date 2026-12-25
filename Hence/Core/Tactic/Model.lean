@@ -734,7 +734,11 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
             todo := (sources[j]?.map (·.uses.toList)).getD [] ++ todo
       return true
     for h in hyps do
-      if let some (a,b) := eq? h then
+      -- What a long division has left follows from the part of the quotient that it has found.
+      let equation := match h.consumeMData.getAppFnArgs with
+        | (``Math.Division.Inv,#[a,b,q,r]) => some (r,mkNatSub a (mkNatMul q b))
+        | _ => eq? h
+      if let some (a,b) := equation then
         for (x,y) in [(a,b),(b,a)] do
           -- a number in several words gives a value to each of them
           if let some words := words? x then
