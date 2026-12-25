@@ -79,7 +79,7 @@ Each form on the right was proved in a small contract. A larger contract can sti
 | Two parts of one amount that have to be at most `price` together, such as `price * house / 10000 + price * a.part / 10000`, if `a.part` is bounded only by another field: `a.part <= most` and `house + most <= 10000` | State the sum for the rate itself as well: `invariant each a: Artist, house + a.part <= 10000`. It follows from the other two, so the contract stays the same. Or `require house + a.part <= 10000` in the method |
 | `supply = ?` in a branch, or in a transition that a method uses twice | Let branches and transitions change only the shares, and write `supply = ?` once, below them |
 | An invariant that compares a stored time with another field, such as `until <= from + 100`, if a method writes `from = now` | `require from <= now` in this method |
-| A `property` about one account that follows from a rule for every account, such as `Account(agent).debt <= cap` | Claim it for every account, `each a: Account, a.debt <= cap`, or write it as an `invariant` of the contract |
+| A `property` about one account that follows from a rule for every account, such as `Account(agent).debt <= cap`, if a method changes `cap` | Claim it for every account, `each a: Account, a.debt <= cap`, or write it as an `invariant` of the contract |
 
 ## A number can outgrow its storage
 
