@@ -2068,6 +2068,32 @@ example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*7)) + a*b/7%modulus)/
 #guard_msgs (error, substring := true) in
 example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*8)) + a*b/7%modulus)/p = a*b/(7*p) := by core_arith
 
+/-! ### The two words of a quotient whose divisor contains a large number
+
+The words `q` and `p` meet again, and nothing else is in the sum. The kernel gets a proof of `T/D = T/D`, not of `T/D+0`:
+it would unfold the quotient first and count down from the `10^27` in the divisor, which has no end. -/
+
+section
+variable (a s b c q p r t : Nat) (_ : q < modulus) (_ : p < modulus)
+include a s b c q p r t
+
+example (_ : c ≤ b) (_ : b < modulus) (_ : c < modulus)
+  (_ : Division.Inv (a*(s+1)) ((b+1000000000000000000000000000+modulus-c)%modulus) (q+p*modulus) (r+t*modulus))
+  (_ : r+t*modulus < (b+1000000000000000000000000000+modulus-c)%modulus) :
+  q+p*modulus+0 = a*(s+1)/((b+1000000000000000000000000000+modulus-c)%modulus) := by core_arith
+example (_ : b < modulus)
+  (_ : Division.Inv (a*(s+1)) ((b+1000000000000000000000000000)%modulus+b/2*modulus) (q+p*modulus) (r+t*modulus))
+  (_ : r+t*modulus < (b+1000000000000000000000000000)%modulus+b/2*modulus) :
+  q+p*modulus+0 = a*(s+1)/((b+1000000000000000000000000000)%modulus+b/2*modulus) := by core_arith
+-- One more than the quotient.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : c ≤ b) (_ : b < modulus) (_ : c < modulus)
+  (_ : Division.Inv (a*(s+1)) ((b+1000000000000000000000000000+modulus-c)%modulus) (q+p*modulus) (r+t*modulus))
+  (_ : r+t*modulus < (b+1000000000000000000000000000+modulus-c)%modulus) :
+  q+p*modulus+1 = a*(s+1)/((b+1000000000000000000000000000+modulus-c)%modulus) := by core_arith
+end
+
 /-! ### A constant that stands first in a difference
 
 The code computes a fee rounded up as `(10000+30*a-1)/10000`, the specification says `(a*30+9999)/10000`. Inside of a
