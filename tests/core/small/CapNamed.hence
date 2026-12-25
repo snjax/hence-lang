@@ -1,0 +1,27 @@
+// VERIFIED
+// The rule names one account, and only the rule about every account bounds its debt.
+contract CapNamed {
+  entity Account(owner: address) { debt: uint256 }
+  state limit, cap: uint256
+  state agent: address
+  invariant each a: Account, a.debt <= limit
+  invariant limit <= cap
+  invariant Account(agent).debt <= cap
+  constructor(c: UInt, a: address) {
+    cap = c
+    limit = c / 2
+    agent = a
+  }
+  external borrow(n: UInt) {
+    let me = Account(caller)
+    require me.debt + n <= limit
+    me.debt += n
+  }
+  external lower(c: UInt) {
+    require c >= limit
+    cap = c
+  }
+  external hand(to: address) {
+    agent = to
+  }
+}

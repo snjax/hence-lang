@@ -1,0 +1,22 @@
+// VERIFIED
+// The cap over all debts can fall, because a lower limit bounds them too.
+contract CapFalls {
+  entity Account(owner: address) { debt: uint256 }
+  state limit, cap: uint256
+  invariant each a: Account, a.debt <= limit
+  invariant limit <= cap
+  invariant each a: Account, a.debt <= cap
+  constructor(c: UInt) {
+    cap = c
+    limit = c / 2
+  }
+  external borrow(n: UInt) {
+    let me = Account(caller)
+    require me.debt + n <= limit
+    me.debt += n
+  }
+  external lower(c: UInt) {
+    require c >= limit && c <= cap
+    cap = c
+  }
+}

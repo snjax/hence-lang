@@ -451,6 +451,21 @@
  "tests/core/small/BurnShare.hence": [
   "5 proved"
  ],
+ "tests/core/small/CapFalls.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/CapFallsLow.hence": [
+  "6 proved",
+  "7 proved",
+  "8 refuted"
+ ],
+ "tests/core/small/CapNamed.hence": [
+  "7 proved",
+  "8 proved",
+  "9 refuted unchecked"
+ ],
  "tests/core/small/ChargedFee.hence": [
   "7 open"
  ],
@@ -689,6 +704,16 @@
  ],
  "tests/core/small/Portions.hence": [
   "6 proved"
+ ],
+ "tests/core/small/PriceFalls.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/PriceFallsLow.hence": [
+  "6 proved",
+  "7 proved",
+  "8 refuted"
  ],
  "tests/core/small/Purse.hence": [
   "8 proved",

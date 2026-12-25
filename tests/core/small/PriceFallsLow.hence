@@ -1,0 +1,25 @@
+// REFUSED condition
+// The top price can fall one below the price.
+contract PriceFallsLow {
+  entity Account(owner: address) { coll, debt: uint256 }
+  state price, top: uint256
+  invariant each a: Account, a.debt <= a.coll * price
+  invariant price <= top + 1
+  invariant each a: Account, a.debt <= a.coll * top
+  constructor(p: UInt) {
+    price = p
+    top = 2 * p
+  }
+  external payable pledge() {
+    Account(caller).coll += paid
+  }
+  external borrow(n: UInt) {
+    let me = Account(caller)
+    require me.debt + n <= me.coll * price
+    me.debt += n
+  }
+  external lower(t: UInt) {
+    require t + 1 >= price && t <= top
+    top = t
+  }
+}

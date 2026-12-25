@@ -1,0 +1,25 @@
+// VERIFIED
+// The top price can fall as far as the price, which bounds every debt.
+contract PriceFalls {
+  entity Account(owner: address) { coll, debt: uint256 }
+  state price, top: uint256
+  invariant each a: Account, a.debt <= a.coll * price
+  invariant price <= top
+  invariant each a: Account, a.debt <= a.coll * top
+  constructor(p: UInt) {
+    price = p
+    top = 2 * p
+  }
+  external payable pledge() {
+    Account(caller).coll += paid
+  }
+  external borrow(n: UInt) {
+    let me = Account(caller)
+    require me.debt + n <= me.coll * price
+    me.debt += n
+  }
+  external lower(t: UInt) {
+    require t >= price && t <= top
+    top = t
+  }
+}
