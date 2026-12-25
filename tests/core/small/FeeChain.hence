@@ -1,0 +1,17 @@
+// A chain of fees, each with a floor and a cap: the bounds of a cap are not taken again inside another one.
+contract FeeChain {
+  external view of(a: UInt) {
+    require a <= 2^60
+    let v0 = a
+    let fee0 = if v0 / 100 > 1 then v0 / 100 else 1
+    let v1 = v0 - (if v0 > fee0 then fee0 else v0)
+    let fee1 = if v1 / 101 > 2 then v1 / 101 else 2
+    let v2 = v1 - (if v1 > fee1 then fee1 else v1)
+    let fee2 = if v2 / 102 > 3 then v2 / 102 else 3
+    let v3 = v2 - (if v2 > fee2 then fee2 else v2)
+    let fee3 = if v3 / 103 > 4 then v3 / 103 else 4
+    let v4 = v3 - (if v3 > fee3 then fee3 else v3)
+    let s = max ? { s * s <= v4 }
+    return s
+  }
+}
