@@ -1,0 +1,9 @@
+// VERIFIED
+// A part of the smaller of two numbers, rounded down, with a product that can need two words. The divisor has to be
+// above the upper word, and that needs a bound of the smaller number, which no fact states.
+contract LessShare {
+  external view worth(units: UInt, value: UInt, due: UInt, supply: UInt) {
+    require units > 0 && units <= supply
+    return units * (if due < value then due else value) / supply
+  }
+}
