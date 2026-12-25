@@ -192,7 +192,7 @@ hence prove examples/core/properties/ShareLedger.hence
 
 The first command compiles the engine, and the first `build` also its tactics. Together this takes several minutes, once for each version. `verify` is what the recipient of a package runs. The report names what you still have to check yourself.
 
-To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py jobs --candidate` for the list of suites, and then `python3 -B untrusted/beta_ci.py SUITE` for each of them. The [beta plan](BETA.md#release-gates) says what each one covers. The proof of 3pool as a whole is one process. On four processors of our own machine, as many as one of GitHub has, the job `core-three-pool-1` with this proof took 74 minutes and 8.9 GB of memory, measured on `115e90086`. We have not run it on GitHub itself.
+To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py jobs --candidate` for the list of suites, and then `python3 -B untrusted/beta_ci.py SUITE` for each of them. The [beta plan](BETA.md#release-gates) says what each one covers. The proof of 3pool as a whole is one process. On four processors of our own machine, as many as one of GitHub has, the job `core-three-pool-1` with this proof took 65 minutes and 8.2 GB of memory, measured on `108c356be`. `core-three-pool-packages`, which contains the proof too, took 74 minutes there. We have not run them on GitHub itself.
 
 ## Where the numbers come from
 
