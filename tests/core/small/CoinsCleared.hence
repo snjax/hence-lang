@@ -1,0 +1,40 @@
+// VERIFIED
+// A table with few keys has no other entries, so a method that sets them all to zero leaves the sum zero.
+contract CoinsCleared {
+  enum Coin { a, b }
+  entity Side(left: bool) { units: uint256 }
+  state reserve: uint256[Coin]
+  state held, units: uint256
+  state low, high: uint256
+  invariant sum(reserve) = held
+  invariant sum(Side.units) = units
+  invariant low <= high
+  external add(k: Coin, left: bool, n: UInt) {
+    reserve[k] += n
+    held += n
+    Side(left).units += n
+    units += n
+  }
+  external clear() {
+    each k in Coin { reserve[k] = 0 }
+    held = 0
+  }
+  external clearLast() {
+    require reserve[a] == 0
+    reserve[b] = 0
+    held = 0
+  }
+  external clearOther(left: bool) {
+    Side(left).units = 0
+    require Side(!left).units == 0
+    units = 0
+  }
+  // The compiler finds the new value of `high` here. That leaves the sum to the conditions of the call.
+  external clearFirst(n: uint256) {
+    require reserve[b] == 0
+    reserve[a] = 0
+    held = 0
+    low = n
+    high = min ?
+  }
+}

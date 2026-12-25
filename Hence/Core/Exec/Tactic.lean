@@ -1882,6 +1882,15 @@ private def objects (g : MVarId) (types : Expr) (places : List (List Expr)) : Ta
 private def placesIn (T : Expr) (xs : Array (Expr × List Expr)) : List (List Expr) :=
   xs.toList.filterMap fun (t,ks) => if t == T then some ks else none
 
+/-- These entries of a table are at most their sum `h`. If they are all entries of the table, they are equal to it. -/
+private def partOf (g : MVarId) (h : FVarId) (T tys : Expr) (places : List (List Expr)) : TacticM Expr := g.withContext do
+  let some list ← keysIn T (places.toArray.map ((T,·))) | throwError "no keys"
+  let args := #[.fvar h,list,← proved (← mkAppM ``List.Nodup #[list]),← objects g tys places]
+  let types ← ((tys.listLit?.map (·.2)).getD []).mapM fun t => typeOf t
+  if Spec.howMany types == some places.length then
+    mkAppM ``Spec.Total.whole (args.push (← mkEqRefl (toExpr (some places.length))))
+  else mkAppM ``Spec.Total.le args
+
 /-- What the invariants say about the state `s` at the touched places. The list
 has the fact `Total s T tys v` of every sum. -/
 def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
@@ -1914,10 +1923,16 @@ def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × Li
       let (h,g') ← note g total `total
       g := g'
       totals := totals ++ [some (.fvar h)]
-      let at_ := xs.filter (·.1 == toExpr T)
+      let at_ := placesIn (toExpr T) xs
+      let part := fun ks => observing? (partOf g h (toExpr T) (toExpr tys) ks)
+      -- a table with few keys has no other entries, so the sum is that of all of them
+      let all := Spec.few tys
+      let whole ← if all.isEmpty then pure [] else pure (← part (all.map (·.map toExpr))).toList
       -- places that may be one are taken one at a time
-      let sums ← if (← undecided g at_).isNone then pure (← part g h (toExpr T) (toExpr tys) at_).toArray
-        else at_.filterMapM fun x => part g h (toExpr T) (toExpr tys) #[x]
+      let sums ← if !whole.isEmpty && at_.all (·.all (·.nat?.isSome)) then pure []
+        else if (← undecided g (xs.filter (·.1 == toExpr T))).isNone then pure (← part at_).toList
+        else at_.filterMapM fun ks => part [ks]
+      let sums := whole ++ sums
       for proof in sums do
         let (h,g') ← note g proof `sum
         let some g' ← simplify g' h | return none
@@ -1949,14 +1964,6 @@ def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × Li
         g := g'
     | _ => totals := totals ++ [none]
   return some (g,totals)
-where
-  /-- Some entries of a table are at most their sum. -/
-  part (g : MVarId) (h : FVarId) (T tys : Expr)
-      (xs : Array (Expr × List Expr)) : TacticM (Option Expr) :=
-    g.withContext do
-      let some list ← keysIn T xs | return none
-      let some real ← observing? (objects g tys (placesIn T xs)) | return none
-      return some (← mkAppM ``Spec.Total.le #[.fvar h,list,← proved (← mkAppM ``List.Nodup #[list]),real])
 
 /-- The entries in a term, as state, table and keys. -/
 private def entriesIn (e : Expr) : MetaM (Array (Expr × Expr × List Expr)) := do
@@ -1998,9 +2005,7 @@ their table. -/
 private def beside (g : MVarId) (xs : Array (Expr × List Expr)) : TacticM (Option MVarId) := g.withContext do
   let mut proofs := #[]
   for (h,T,tys,touched,others) in ← untouched g xs do
-    let least (kss : List (List Expr)) : TacticM (Option Expr) := observing? do
-      let some list ← keysIn T (kss.toArray.map ((T,·))) | throwError "no keys"
-      mkAppM ``Spec.Total.le #[.fvar h,list,← proved (← mkAppM ``List.Nodup #[list]),← objects g tys kss]
+    let least (kss : List (List Expr)) : TacticM (Option Expr) := observing? (partOf g h T tys kss)
     if let some proof ← least (touched ++ others) then proofs := proofs.push proof
     else
       -- places that may be one are taken in pairs

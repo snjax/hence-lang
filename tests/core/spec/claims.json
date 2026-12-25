@@ -478,6 +478,14 @@
  "tests/core/small/Club.hence": [
   "10 proved"
  ],
+ "tests/core/small/CoinsCleared.hence": [
+  "9 open",
+  "10 open",
+  "11 refuted"
+ ],
+ "tests/core/small/CoinsLeft.hence": [
+  "7 refuted"
+ ],
  "tests/core/small/ConstantBonus.hence": [
   "5 proved"
  ],

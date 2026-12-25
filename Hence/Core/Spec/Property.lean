@@ -419,6 +419,13 @@ theorem sum_moves {T : String} {tys : List Ty} {e : Expr} {us : List Update} {s 
   obtain ⟨m,hm,b⟩ := new
   exact ⟨n,m,hn,hm,a.diff b xs nd real (change.still cover),a.le xs nd real,b.le xs nd real⟩
 
+/-- What a sum with few objects says about all of them. -/
+theorem sum_whole {T : String} {tys : List Ty} {e : Expr} {s : State} (h : (Rule.sum T tys e).Holds s) (xs : List (List Nat))
+    (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k) (many : howMany tys = some xs.length) :
+    ∃ n, e.eval s nobody [] = some n ∧ (xs.map (s T)).sum = n :=
+  have ⟨n,hn,a⟩ := h
+  ⟨n,hn,a.whole xs nd real many⟩
+
 /-- The same after a constructor, where all tables were empty. -/
 theorem sum_starts {T : String} {tys : List Ty} {e : Expr} {us : List Update} {t : State}
     (new : (Rule.sum T tys e).Holds t) (change : Changes us .empty t) (xs : List (List Nat)) (nd : xs.Nodup)

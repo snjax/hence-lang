@@ -120,6 +120,16 @@ PAIR = """contract Pair {
 }
 """
 
+# The coins are all keys of the table. So a method that clears it knows what the sum was, also without an invariant.
+COINS = """contract Coins {
+  enum Coin { a, b }
+  state reserve: uint256[Coin]
+  state held: uint256
+  external add(k: Coin, n: UInt) { reserve[k] += n held += n }
+  external clear() { reserve[a] = 0 LAST held = 0 }
+}
+"""
+
 # Source, contract, claims, and the entries where they fail, or none.
 CLAIMS = [
     (LEDGER, "ShareLedger", "nondecreasing(issued / assets)",
@@ -156,6 +166,8 @@ CLAIMS = [
     (RATCHET, "Ratchet", "nondecreasing((n + 1) / (n - floor + 1))", {"set(uint256)"}),
     (RESERVE, "Reserve", "held * 100 <= owed * 101 + 99", set()),
     (RESERVE, "Reserve", "held * 100 <= owed * 101 + 50", {"lend(uint256)"}),
+    (COINS.replace("LAST", "reserve[b] = 0"), "Coins", "sum(reserve) = held", set()),
+    (COINS.replace("LAST", ""), "Coins", "sum(reserve) = held", {"clear()"}),
     (PAIR, "Pair", "best < 2^256", set()),
     (PAIR, "Pair", "best < 2^256 - 1", {"bid((uint256,uint256))"}),
 ]

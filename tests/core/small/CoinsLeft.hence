@@ -1,0 +1,17 @@
+// REFUSED condition
+// Two of three entries are set to zero, and the sum with them. The third can still have something.
+contract CoinsLeft {
+  enum Coin { a, b, c }
+  state reserve: uint256[Coin]
+  state held: uint256
+  invariant sum(reserve) = held
+  external add(k: Coin, n: UInt) {
+    reserve[k] += n
+    held += n
+  }
+  external clear() {
+    reserve[a] = 0
+    reserve[b] = 0
+    held = 0
+  }
+}
