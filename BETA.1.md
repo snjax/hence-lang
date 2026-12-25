@@ -200,6 +200,8 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 
 After the freeze two expectations of tests were corrected, a stored result (CapNamed) and a source without a possible call (FeeOnQuotient). Neither is in the archive. **Both tests are still to be repeated on the commit that is published.**
 
+Some rows name the archive of a run by the beginning of its SHA-256 digest. For this release it is 826c5c9604bfff55. Another version of Node compresses the same files differently, so an archive that you pack yourself from this commit can have another digest. The engine inside is the same: `npm/engine.sha256` in the archive says bbb8fcdd60795eaebdb471207867f46a7f63e6871d550ac9b617cd340187d669.
+
 | Number | Run | Commit |
 | --- | --- | --- |
 | Faulty variants, all rejected: Limits 34, Token 35, ShareLedger 35, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | e6b08aa1d |
