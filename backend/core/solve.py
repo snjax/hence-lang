@@ -1025,6 +1025,15 @@ def monomials(t, scale=1, out=None):
     return {m: c for m, c in out.items() if c} if scale == 1 else out
 
 
+def minus(a, b):
+    """a - b as integer multiples, also where it is negative. `sub` cannot say that: it makes n * (k-1) of n*k - n, and k-1
+    has no value for k = 0."""
+    out = dict(monomials(a))
+    for m, c in monomials(b).items():
+        out[m] = out.get(m, 0)-c
+    return {m: c for m, c in out.items() if c}
+
+
 def difference(ms):
     """(P, N) with the sum of the multiples equal to P - N."""
     parts = [ZERO, ZERO]
@@ -1150,10 +1159,8 @@ def complete(gen, p, st):
             if u.table != table or u.kind == "solve":
                 continue
             only = lambda t: t if u.cond is None else ite(u.cond, t, ZERO)
-            amount = only(u.amount)
-            if u.kind == "set":
-                amount = sub(amount, only(gen.current(p, st, table, u.keys)))
-            for m, c in monomials(amount).items():
+            before = only(gen.current(p, st, table, u.keys)) if u.kind == "set" else ZERO
+            for m, c in minus(only(u.amount), before).items():
                 ms[m] = ms.get(m, 0)+(c if u.kind == "sub" else -c)
         ms = {m: c for m, c in ms.items() if c}
         if mine:
@@ -1200,13 +1207,13 @@ def equation(gen, p, after, c, env):
     t, obls = after.expr(c, env)
     ms = None
     if isinstance(c, list) and c[0] == "eq" and t.op == "eq":
-        ms = monomials(sub(*t.args) if value(t.args[1]) != 0 else t.args[0])
+        ms = minus(*t.args)
         if not gen.first:
             # The same equation held before, which usually cancels most of it.
             old, _ = gen.expr(p, State(list(env), base=after.st.base), c[1])
             other, _ = gen.expr(p, State(list(env), base=after.st.base), c[2])
             both = dict(ms)
-            for m, k in monomials(sub(other, old) if value(old) != 0 else other).items():
+            for m, k in minus(other, old).items():
                 both[m] = both.get(m, 0)+k
             both = {m: k for m, k in both.items() if k}
             if len(both) <= len(ms):

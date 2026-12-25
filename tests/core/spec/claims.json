@@ -726,6 +726,9 @@
  "tests/core/small/OwnLock.hence": [
   "10 proved"
  ],
+ "tests/core/small/OwnMultiple.hence": [
+  "7 refuted"
+ ],
  "tests/core/small/PaidShares.hence": [
   "6 proved"
  ],
