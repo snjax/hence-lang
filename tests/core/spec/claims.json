@@ -428,6 +428,10 @@
   "42 proved",
   "0 proved"
  ],
+ "tests/core/malicious/Pawn.hence": [
+  "13 proved",
+  "14 refuted"
+ ],
  "tests/core/round/Cellar/Cellar.hence": [
   "14 refuted"
  ],
