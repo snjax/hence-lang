@@ -1,0 +1,12 @@
+// VERIFIED
+// A record and the balance of its owner change. The number of the record is no name of its owner.
+contract OwnerPaid {
+  entity Member(owner: address) { shares: uint256 }
+  entity Ticket(id: UInt) { owner: address amount: uint256 }
+  state limit: uint256
+  invariant each t: Ticket, t.amount <= limit
+  external back(t: Ticket) {
+    t.amount = 0
+    Member(t.owner).shares += t.amount
+  }
+}
