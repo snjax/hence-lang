@@ -260,11 +260,15 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (i
 
 /-- `trials`, and up to three times more with other calls as long as a method is missing. The rare calls need several steps in the
 right order, and a search that has missed them early seldom finds them by going on. Another one often does. An example that is
-found stays, so a further search takes time only where something is missing and never changes what a report shows already. -/
-def Package.searched (P : Package) (starts : List Stop) (seed : Nat := 0) : IO (List (Option Shown) × List Stop × Nat) := do
+found stays, so a further search takes time only where something is missing and never changes what a report shows already. The
+second one always comes. The others start only as long as all together have taken less than `most` thousand heartbeats, because
+no search finds a method that nobody can call. Heartbeats count the work and no time, so they are the same on every machine. -/
+def Package.searched (P : Package) (starts : List Stop) (seed : Nat := 0) (most : Nat := 300000) :
+    IO (List (Option Shown) × List Stop × Nat) := do
+  let began ← IO.getNumHeartbeats
   let mut (rows,states,runs) ← P.trials starts (seed := seed)
   for n in [1:4] do
-    if rows.all (·.isSome) then break
+    if rows.all (·.isSome) || n > 1 && (← IO.getNumHeartbeats) - began ≥ most*1000 then break
     let (more,others,further) ← P.trials starts (seed := seed + n*2^20)
     rows := (rows.zip more).map fun (a,b) => a <|> b
     states := states ++ others
