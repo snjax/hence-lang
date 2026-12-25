@@ -332,6 +332,7 @@ def grown(g):
 
 
 PATHS = 8          # a routine with more paths shares some of them
+TWICE = 2          # so many times the paths may come from joins with simple statements in place of a nested one
 
 
 def choose_meets(graph, unsaid=frozenset()):
@@ -363,15 +364,31 @@ def assembled(program, places, method, names, options, prefix, base, guard_value
     graph = cfg.build(program, method, nodes, names, guard_value, frames=frames)
     from .hints import missing, unsaid
     graph.apart = graph.differing()
-    choose_meets(graph)
-    routine = Routine(graph, prefix, options, base)
-    without = frozenset()
-    while graph.meets and (lost := unsaid(routine)):
-        # Without them another choice can be better.
-        without |= lost
-        graph.meets = frozenset()
-        choose_meets(graph, without)
-        routine = Routine(graph, prefix, options, base)
+
+    def chosen(without):
+        """The best joins that somebody can describe, without some, and those of them with a choice in a condition."""
+        while True:
+            graph.meets = frozenset()
+            choose_meets(graph, without)
+            routine = Routine(graph, prefix, options, base)
+            lost, tangled = unsaid(routine) if graph.meets else (frozenset(), frozenset())
+            if not lost:
+                return routine, graph.meets, without, tangled
+            # Without them another choice can be better.
+            without |= lost
+
+    routine, meets, without, tangled = chosen(frozenset())
+    if tangled:
+        # The solvers can need minutes for such a statement. Joins further inside say the same in small steps, but they
+        # save fewer paths, so they have to be worth it.
+        ends = graph.paths(meets)
+        while tangled:
+            other, _, without, tangled = chosen(without | tangled)
+        if graph.paths(graph.meets) < TWICE*ends:
+            routine = other
+        else:
+            graph.meets = meets
+            routine = Routine(graph, prefix, options, base)
     while lost := missing(routine):
         new = {b: tuple(sorted({*graph.blocks[b].keeps, *(x for x in xs if x not in graph.leaves)})) for b, xs in lost.items()}
         if all(xs == graph.blocks[b].keeps for b, xs in new.items()):

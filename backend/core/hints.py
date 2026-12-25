@@ -146,15 +146,27 @@ def missing(routine):
 
 
 def unsaid(routine):
-    """Joins whose statement needs a word that is not there at the branch."""
-    shared, out = routine.g.shared(), set()
+    """Joins whose statement needs a word that is not there at the branch, and those with a choice in the condition of
+    another one."""
+    shared, lost, tangled = routine.g.shared(), set(), set()
     for b in routine.g.meets:
         found = set()
         if b in shared:
-            cut(routine, b, defaultdict(int), 0, (0, shared[b][1]), found, shared[b][0])
+            law = cut(routine, b, defaultdict(int), 0, (0, shared[b][1]), found, shared[b][0])[0]["law"]
+            if nested(law):
+                tangled.add(b)
         if b not in shared or found:
-            out.add(b)
-    return out
+            lost.add(b)
+    return lost, tangled - lost
+
+
+def nested(e, inside=False):
+    """Whether a choice stands in the condition of another one, as in a limit on what is left after a cap."""
+    if not isinstance(e, (list, tuple)):
+        return False
+    if e and e[0] == "ite":
+        return inside or nested(e[1], True) or any(nested(x, inside) for x in e[2:])
+    return any(nested(x, inside) for x in e)
 
 
 def cut(routine, b, marks, selector, split=None, found=None, branch=None):
