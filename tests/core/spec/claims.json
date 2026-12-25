@@ -605,6 +605,12 @@
   "7 refuted",
   "8 proved"
  ],
+ "tests/core/small/FailsWhenMade.hence": [
+  "6 proved"
+ ],
+ "tests/core/small/FailsWhenMadeTooLow.hence": [
+  "6 refuted"
+ ],
  "tests/core/small/FairLeave.hence": [
   "6 proved",
   "7 refuted",
