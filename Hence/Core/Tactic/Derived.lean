@@ -87,6 +87,33 @@ def factorPairs (a d : Expr) : M (Array (Expr × Expr)) := do
   let pairs ← commonFactors a d
   return pairs ++ pairs.filterMap fun (c,r) => if (bin? r ``HAdd.hAdd).isSome then some (r,c) else none
 
+/-- One proper fraction among fractions that are at most 1. -/
+theorem fractions_proper {r b x y u v : Nat} (e : r = x*y) (f : b = u*v) (h : x+1 ≤ u) (k : y ≤ v) (pos : 1 ≤ v) : r+1 ≤ b := by
+  rw [e,f]; exact Nat.mul_lt_mul_of_lt_of_le h k pos
+
+/-- `r+1 ≤ b`, as it is stated, or for products from their factors: one of `r` is less than one of `b`, and the others are
+not more than the others. -/
+def properLe (r b : Expr) : M (Option Expr) := do
+  let one := mkNatLit 1
+  if let some h ← quickLe (mkNatAdd r one) b then return some h
+  let rec factors (e : Expr) : List Expr := match e with
+    | .app (.app (.app (.app (.app (.app (.const ``HMul.hMul _) _) _) _) _) x) y => factors x ++ factors y
+    | _ => [e]
+  let build (l : List Expr) : Expr := match l with | [] => one | x :: xs => xs.foldl mkNatMul x
+  let (rs,bs) := (factors r,factors b)
+  if bs.length < 2 then return none
+  for x in rs.eraseDups do
+    if (lit? x).isSome then continue
+    for u in bs.eraseDups do
+      let some h ← quickLe (mkNatAdd x one) u | continue
+      let (y,v) := (build (rs.erase x),build (bs.erase u))
+      let some k ← derivedLe y v | continue
+      let some pos ← derivedLe one v | continue
+      let some e ← Mono.equal? r (mkNatMul x y) | continue
+      let some f ← Mono.equal? b (mkNatMul u v) | continue
+      return some (mkAppN (mkConst ``fractions_proper) #[r,b,x,y,u,v,e,f,h,k,pos])
+  return none
+
 mutual
 /-- Bounds of a quotient `q` by factors of its dividend: `u ≤ c` for `q`, or for `q+1` if the quotient is
 a share rounded up or a proper share, each as `(u,c)` with the proof. -/
@@ -100,7 +127,7 @@ partial def quotientFactors (a b : Expr) : M (Array ((Expr × Expr) × Expr)) :=
     out := out.push ((q,c),mkAppN (mkConst ``quotient_factor) #[a,b,c,r,e,h])
     -- A proper share leaves something. Only a comparison that is stated counts here, since most shares are not proper.
     if (lit? r).isSome then continue
-    let some lt ← quickLe (mkNatAdd r one) b | continue
+    let some lt ← properLe r b | continue
     let mut tops := #[(c,mkApp (mkConst ``Nat.le_refl) c)]
     if let some (a',b') := bin? c ``HDiv.hDiv then
       if (lit? b').isNone then
