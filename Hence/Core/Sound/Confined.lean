@@ -25,11 +25,11 @@ structure Package.Confined (P : Package) : Prop where
   changes : ∀ [Hash] {asked : List Bytes} {left : Nat → Nat} {x y : Sound.Account} {φ ψ : Phase} {s t : Spec.State},
     P.At asked x φ left → P.At asked y ψ left → φ.state? = some s → ψ.state? = some t →
     ∀ k, y.storage k ≠ x.storage k → ∃ T ks, P.Lies asked T ks k ∧ s T ks ≠ t T ks
-  /-- A slot has another value than before the contract only where an entry with a value lies, or it is zero now. In a new
-      account it was zero before, and after an upgrade it was what the first version left there. -/
+  /-- A slot is zero, or an entry with a value lies there, or no entry has this slot and it holds what was there before the
+      contract. In a new account that was zero, and after an upgrade it is what the first version left. -/
   values : ∀ [Hash] {asked : List Bytes} {left : Nat → Nat} {x : Sound.Account} {φ : Phase} {s : Spec.State},
     P.At asked x φ left → φ.state? = some s →
-    ∀ k, x.storage k ≠ left k → (∃ T ks, P.Lies asked T ks k ∧ s T ks ≠ 0) ∨ x.storage k = 0
+    ∀ k, (∃ T ks, P.Lies asked T ks k ∧ s T ks ≠ 0) ∨ x.storage k = 0 ∨ P.layout.Outside asked k ∧ x.storage k = left k
 
 variable {P : Package} [H : Hash] {asked : List Bytes} {left : Nat → Nat} {x : Sound.Account} {φ : Phase} {s : Spec.State}
 
@@ -117,17 +117,17 @@ theorem Package.confined (ok : P.housed = true) : P.Confined where
       · exact lies ok a hs valid known found zero
     · exact absurd rfl moved
   values := by
-    intro H asked left x φ s a hs k new
+    intro H asked left x φ s a hs k
     have rep := a.exact hs
     rcases cell_of P asked k with out | ⟨c,valid,known,rfl⟩
-    · exact absurd (rep.rest k out) new
+    · exact .inr (.inr ⟨out,rep.rest k out⟩)
     rw [rep.read valid known]
     unfold Package.cells
     split
     · next T p found =>
       by_cases zero : s T c.keys = 0
-      · exact .inr (by rw [zero]; exact Piece.of_zero _)
+      · exact .inr (.inl (by rw [zero]; exact Piece.of_zero _))
       · exact .inl ⟨T,c.keys,lies ok a hs valid known found zero,zero⟩
-    · exact .inr rfl
+    · exact .inr (.inl rfl)
 
 end Hence.Core

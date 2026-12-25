@@ -1,0 +1,14 @@
+// VERIFIED
+// The first version of BoothV2. Everybody can vote.
+contract Booth {
+  upgradeable by keeper
+
+  relation votes(address): uint256
+  state keeper: address
+
+  constructor() { keeper = caller }
+
+  external vote() { votes(caller) += 1 }
+
+  abi { view votesOf = votes }
+}
