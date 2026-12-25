@@ -87,32 +87,50 @@ def factorPairs (a d : Expr) : M (Array (Expr × Expr)) := do
   let pairs ← commonFactors a d
   return pairs ++ pairs.filterMap fun (c,r) => if (bin? r ``HAdd.hAdd).isSome then some (r,c) else none
 
-/-- One proper fraction among fractions that are at most 1. -/
-theorem fractions_proper {r b x y u v : Nat} (e : r = x*y) (f : b = u*v) (h : x+1 ≤ u) (k : y ≤ v) (pos : 1 ≤ v) : r+1 ≤ b := by
+/-! A product of fractions `x/u` that are at most 1 each is at most 1, and less if one of them is less. -/
+theorem fractions_le {r b x y u v : Nat} (e : r = x*y) (f : b = u*v) (h : x ≤ u) (k : y ≤ v) : r ≤ b := by
+  rw [e,f]; exact Nat.mul_le_mul h k
+theorem fractions_first {r b x y u v : Nat} (e : r = x*y) (f : b = u*v) (h : x+1 ≤ u) (k : y ≤ v) (pos : 1 ≤ v) : r+1 ≤ b := by
   rw [e,f]; exact Nat.mul_lt_mul_of_lt_of_le h k pos
+theorem fractions_rest {r b x y u v : Nat} (e : r = x*y) (f : b = u*v) (h : x ≤ u) (k : y+1 ≤ v) (pos : 1 ≤ u) : r+1 ≤ b := by
+  rw [e,f]; exact Nat.mul_lt_mul_of_le_of_lt h k pos
 
-/-- `r+1 ≤ b`, as it is stated, or for products from their factors: one of `r` is less than one of `b`, and the others are
-not more than the others. -/
-def properLe (r b : Expr) : M (Option Expr) := do
+private partial def factorsOf (e : Expr) : List Expr := match bin? e ``HMul.hMul with
+  | some (x,y) => factorsOf x ++ factorsOf y
+  | none => [e]
+
+/-- The ways to split off a factor of `e`, which may be a sum with a common factor. -/
+def splits (e : Expr) : M (Array (Expr × Expr)) := do
+  let build (l : List Expr) : Expr := match l with | [] => mkNatLit 1 | x :: xs => xs.foldl mkNatMul x
+  if (bin? e ``HAdd.hAdd).isSome then return (← commonFactors e e).flatMap fun (c,r) => #[(c,r),(r,c)]
+  let fs := factorsOf e
+  return (fs.eraseDups.map fun x => (x,build (fs.erase x))).toArray
+
+/-- `r ≤ b`, or `r+1 ≤ b` if `strict`, as it is stated, or for products from their factors. -/
+partial def fractionsLe (r b : Expr) (strict : Bool) (fuel : Nat := 4) : M (Option Expr) := do
   let one := mkNatLit 1
-  if let some h ← quickLe (mkNatAdd r one) b then return some h
-  let rec factors (e : Expr) : List Expr := match e with
-    | .app (.app (.app (.app (.app (.app (.const ``HMul.hMul _) _) _) _) _) x) y => factors x ++ factors y
-    | _ => [e]
-  let build (l : List Expr) : Expr := match l with | [] => one | x :: xs => xs.foldl mkNatMul x
-  let (rs,bs) := (factors r,factors b)
-  if bs.length < 2 then return none
-  for x in rs.eraseDups do
-    if (lit? x).isSome then continue
-    for u in bs.eraseDups do
-      let some h ← quickLe (mkNatAdd x one) u | continue
-      let (y,v) := (build (rs.erase x),build (bs.erase u))
-      let some k ← derivedLe y v | continue
-      let some pos ← derivedLe one v | continue
-      let some e ← Mono.equal? r (mkNatMul x y) | continue
-      let some f ← Mono.equal? b (mkNatMul u v) | continue
-      return some (mkAppN (mkConst ``fractions_proper) #[r,b,x,y,u,v,e,f,h,k,pos])
-  return none
+  if let some h ← quickLe (if strict then mkNatAdd r one else r) b then return some h
+  if fuel = 0 then return none
+  let bs := (← splits b).filter fun (u,v) => lit? u != some 1 && lit? v != some 1
+  if bs.isEmpty then return none
+  for (x,y) in ← splits r do
+    for (u,v) in bs do
+      let proof (n : Name) (rest : Array Expr) : M (Option Expr) := do
+        let some e ← Mono.equal? r (mkNatMul x y) | return none
+        let some f ← Mono.equal? b (mkNatMul u v) | return none
+        return some (mkAppN (mkConst n) (#[r,b,x,y,u,v,e,f] ++ rest))
+      if strict then
+        if let some h ← quickLe (mkNatAdd x one) u then
+          if let some k ← fractionsLe y v false (fuel-1) then
+            if let some pos ← derivedLe one v then
+              if let some h ← proof ``fractions_first #[h,k,pos] then return some h
+      let some h ← quickLe x u | continue
+      let some k ← fractionsLe y v strict (fuel-1) | continue
+      if strict then
+        let some pos ← derivedLe one u | continue
+        if let some h ← proof ``fractions_rest #[h,k,pos] then return some h
+      else if let some h ← proof ``fractions_le #[h,k] then return some h
+  if strict then return none else derivedLe r b
 
 mutual
 /-- Bounds of a quotient `q` by factors of its dividend: `u ≤ c` for `q`, or for `q+1` if the quotient is
@@ -122,12 +140,12 @@ partial def quotientFactors (a b : Expr) : M (Array ((Expr × Expr) × Expr)) :=
   let q := mkNatDiv a b
   let mut out := #[]
   for (c,r) in ← factorPairs a b do
-    let some h ← restLe r b | continue
+    let some h ← (do if let some h ← restLe r b then return some h else fractionsLe r b false) | continue
     let some e ← Mono.equal? a (mkNatMul c r) | continue
     out := out.push ((q,c),mkAppN (mkConst ``quotient_factor) #[a,b,c,r,e,h])
     -- A proper share leaves something. Only a comparison that is stated counts here, since most shares are not proper.
     if (lit? r).isSome then continue
-    let some lt ← properLe r b | continue
+    let some lt ← fractionsLe r b true | continue
     let mut tops := #[(c,mkApp (mkConst ``Nat.le_refl) c)]
     if let some (a',b') := bin? c ``HDiv.hDiv then
       if (lit? b').isNone then

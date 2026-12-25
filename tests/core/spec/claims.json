@@ -569,6 +569,23 @@
  "tests/core/small/Fund.hence": [
   "16 proved"
  ],
+ "tests/core/small/GiftFixed.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved"
+ ],
+ "tests/core/small/GiftPart.hence": [
+  "9 proved",
+  "10 proved",
+  "11 proved",
+  "12 proved"
+ ],
+ "tests/core/small/GiftPartAll.hence": [
+  "8 proved",
+  "9 proved",
+  "10 refuted",
+  "11 proved"
+ ],
  "tests/core/small/GreatestField.hence": [
   "6 proved",
   "7 proved"

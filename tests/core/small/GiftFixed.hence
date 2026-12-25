@@ -1,0 +1,31 @@
+// VERIFIED
+// GiftPart with a percentage that stands in the source.
+contract GiftFixed {
+  entity Holder(owner: address) { units: uint256 }
+  state total, funds, opened: uint256
+
+  invariant sum(Holder.units) = total
+  invariant total <= funds
+  invariant funds > total || opened == 0
+
+  external join(n: UInt) {
+    require opened == 0 && n > 0
+    Holder(caller).units += n
+    total += n
+    funds += n
+  }
+
+  external gift(n: UInt) {
+    require opened == 0 && n > 0
+    funds += n
+    opened = now
+  }
+
+  external leave(n: UInt) {
+    require n > 0 && n <= Holder(caller).units && n < total
+    let extra = max ? { extra * total * 100 <= n * (funds - total) * 60 }
+    Holder(caller).units -= n
+    total -= n
+    funds -= n + extra
+  }
+}
