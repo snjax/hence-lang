@@ -301,6 +301,17 @@ class Command(unittest.TestCase):
         text = self.hence("verify", NAME, "out/Count", code=3)
         self.assertEqual(text, "Rejected  source\n    the package was built from a different source\n")
 
+    def test_a_report_does_not_depend_on_the_temporary_folder(self):
+        package = self.folder / "Count"
+        core.build(self.folder / NAME, package, core.BLOCK)
+        (core.ROOT / ".work").mkdir(exist_ok=True)
+        with TemporaryDirectory(dir=core.ROOT / ".work") as inside, TemporaryDirectory() as outside:
+            runs = [subprocess.Popen([sys.executable, "-B", ROOT / "scripts/core.py", "verify", self.folder / NAME, package],
+                                     env=os.environ | {"TMPDIR": tmp}, text=True, stdout=subprocess.PIPE) for tmp in (inside, outside)]
+            first, second = [run.communicate()[0] for run in runs]
+        self.assertTrue(json.loads(first)["native"])
+        self.assertEqual(first, second)
+
     def test_properties_of_the_user(self):
         rules = self.folder / "Rules.hence"
         rules.write_text(f'import "{NAME}"\nproperty Small of Count {{ count <= 100 }}\n')
