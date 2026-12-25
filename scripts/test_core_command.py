@@ -544,12 +544,14 @@ class Launcher(unittest.TestCase):
         self.assertIn("there is no command compile", self.hence("examples", "--help", code=2) + self.hence("compile", "--help", code=2))
 
     def test_a_damaged_engine_never_ends_with_0(self):
-        """Each of these files let `hence verify` end with 0, which means verified."""
+        """The first of these files let `hence verify` end with 0, which means verified."""
         self.hence("--help")
         root = self.cache / self.digest
+        self.assertIn("unpacked.sha256", [x.name for x in root.iterdir()])
         whole = (root / "scripts/hence.py").read_text()
         for name, text in (("python/bin/python3.12", ""), ("scripts/hence.py", ""), ("scripts/hence.py", whole[:whole.index("if __name__")]),
-                           ("python/bin/python3.12", None), ("scripts/hence.py", None), ("lean-toolchain", None)):
+                           ("python/bin/python3.12", None), ("scripts/hence.py", None), ("lean-toolchain", None),
+                           ("scripts/core_stop.py", "# another text\n"), ("unpacked.sha256", ""), ("unpacked.sha256", None)):
             with self.subTest(name, text=text and len(text)):
                 kept = (root / name).read_bytes()
                 if text is None:
@@ -557,7 +559,7 @@ class Launcher(unittest.TestCase):
                 else:
                     (root / name).write_text(text)
                 said = self.hence("--help", code=1)
-                self.assertIn(f"The engine in {root} may be damaged", said)
+                self.assertRegex(said, f"^hence: The engine in {root} is damaged: .*{name}.*Remove that folder, and the next command unpacks")
                 (root / name).write_bytes(kept)
                 (root / name).chmod(0o755)
         self.hence("--help")
@@ -602,8 +604,27 @@ class Launcher(unittest.TestCase):
                 with self.subTest(sign.name, how=how.__name__):
                     self.assertEqual(self.stopped(lambda pid: how(pid, sign), "--help"), (130, "", "hence: stopped\n"))
                     self.assertEqual([x.name for x in self.cache.iterdir()], [".install-other"])
+        # Then while the files are written to the disk, which the launcher does itself.
         self.env["PATH"] = path
+        (self.folder / "slow.cjs").write_text(f"""const fs = require('fs'), open = fs.promises.open;
+fs.promises.open = async (...x) => {{ fs.writeFileSync({json.dumps(str(self.folder / "ready"))}, ''); await new Promise(r => setTimeout(r, 300)); return open(...x); }};""")
+        self.env["NODE_OPTIONS"] = f"--require={self.folder / 'slow.cjs'}"
+        for sign in signal.SIGINT, signal.SIGTERM, signal.SIGHUP:
+            with self.subTest(sign.name, writing=True):
+                self.assertEqual(self.stopped(lambda pid: os.kill(pid, sign), "--help"), (130, "", "hence: stopped\n"))
+                self.assertEqual([x.name for x in self.cache.iterdir()], [".install-other"])
+        del self.env["NODE_OPTIONS"]
         self.hence("--help")
+
+    def test_a_program_that_ends_without_an_answer(self):
+        """The files are as they were unpacked, and still the program did not come to its end."""
+        engine = self.folder / "engine"
+        whole = (engine / "scripts/hence.py").read_text()
+        for text, code in ("", 0), (whole[:whole.index("if __name__ ==")], 0), ("raise SystemExit(3)", 3):
+            with self.subTest(text=len(text)):
+                (engine / "scripts/hence.py").write_text(text)
+                self.pack(engine, self.folder / "package/npm")
+                self.assertRegex(self.hence("--help", code=1), "^hence: The command ended without an answer. The engine in .* may be damaged")
 
     def test_an_output_that_cannot_be_written(self):
         """It is no damage of the engine, and it does not end with 0 either."""

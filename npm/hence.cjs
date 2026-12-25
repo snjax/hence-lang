@@ -8,23 +8,76 @@ const { createHash } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { version } = require('../package.json');
 
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
 // Runs a program and waits for its end. `kill` and a closed terminal reach this process, so it passes them on: the program
 // ends Lean and removes what it has begun. After Ctrl-C the program has the signal already and ignores the second one. Its last
 // words come before the next prompt, since this process waits for them.
 function run(command, args, options, input) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, options);
-    const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
     let interrupted = false;
     const pass = signal => { interrupted ||= signal === 'SIGINT'; child.kill(signal); };
-    signals.forEach(x => process.on(x, pass));
+    SIGNALS.forEach(x => process.on(x, pass));
     let answer = '';
     child.stdio[3]?.on('data', data => { answer += data; });
     child.stdin?.on('error', () => {}).end(input);  // the exit code says why it did not read everything
     child.on('error', reject);
     child.on('close', (status, signal) => resolve({ status, signal, answer, interrupted }));
-    child.on('close', () => signals.forEach(x => process.off(x, pass)));
+    child.on('close', () => SIGNALS.forEach(x => process.off(x, pass)));
   });
+}
+
+const sha256 = data => createHash('sha256').update(data).digest('hex');
+const LIST = 'unpacked.sha256';
+
+// Every file with its digest, and the digest of that list in front. Python may write its __pycache__ again.
+function listed(root) {
+  const rows = [], folders = [''];
+  for (const folder of folders) {
+    for (const entry of fs.readdirSync(path.join(root, folder), { withFileTypes: true })) {
+      const name = path.join(folder, entry.name);
+      if (!entry.isDirectory()) rows.push(`${sha256(fs.readFileSync(path.join(root, name)))}  ${name}\n`);
+      else if (entry.name !== '__pycache__') folders.push(name);
+    }
+  }
+  return { folders, text: `${sha256(rows.join(''))}\n${rows.join('')}` };
+}
+
+// Without this a power failure could leave a folder with its final name and empty files in it. It takes some seconds.
+async function written(root) {
+  let stopped = false;
+  const stop = () => { stopped = true; };
+  SIGNALS.forEach(x => process.on(x, stop));
+  try {
+    const { folders, text } = listed(root);
+    fs.writeFileSync(path.join(root, LIST), text);
+    const names = [...text.trim().split('\n').slice(1).map(row => row.slice(66)), LIST, ...folders];
+    await Promise.all(Array.from({ length: 16 }, async () => {
+      while (names.length && !stopped) {
+        const file = await fs.promises.open(path.join(root, names.pop()));
+        try { await file.sync(); } finally { await file.close(); }
+      }
+    }));
+  } finally {
+    SIGNALS.forEach(x => process.off(x, stop));
+  }
+  if (stopped) throw Error('stopped');
+}
+
+// An empty program ends with 0, as if everything were verified. All files together take about 0.1 s.
+function intact(root) {
+  try {
+    const [head, ...rows] = fs.readFileSync(path.join(root, LIST), 'utf8').split(/(?<=\n)/);
+    if (head !== sha256(rows.join('')) + '\n') throw Error(LIST + ' has changed');
+    for (const row of rows) {
+      const name = row.slice(66, -1);
+      if (sha256(fs.readFileSync(path.join(root, name))) !== row.slice(0, 64)) throw Error(name + ' has changed');
+    }
+  } catch (error) {
+    throw Error(`The engine in ${root} is damaged: ${error.message}. Remove that folder, and the next command unpacks and compiles it anew.`);
+  }
+  return root;
 }
 
 // Lake needs a writable project even with a read-only system npm prefix.
@@ -40,9 +93,9 @@ async function engine() {
     throw Error('Use a private XDG_CACHE_HOME. Unsafe cache directory ' + cache);
   }
   const root = path.join(cache, digest);
-  if (fs.existsSync(root)) return root;
+  if (fs.existsSync(root)) return intact(root);
   const archive = fs.readFileSync(path.join(__dirname, 'engine.tar.gz'));
-  if (createHash('sha256').update(archive).digest('hex') !== digest) {
+  if (sha256(archive) !== digest) {
     throw Error('Corrupt engine archive. Reinstall the Hence package.');
   }
   // Remains of a start that was killed or lost its power. Another first call can be unpacking right now.
@@ -56,6 +109,7 @@ async function engine() {
     const { status, signal } = await run('tar', ['-xzf', '-', '-C', stage], { env, stdio: ['pipe', 'inherit', 'inherit'] }, archive);
     if (signal) throw Error('stopped');
     if (status) throw Error(`The engine cannot be unpacked in ${cache}`);
+    await written(stage);
     try {
       fs.renameSync(stage, root);
     } catch (error) {
@@ -67,7 +121,7 @@ async function engine() {
   return root;
 }
 
-// The digest is only checked when the archive is unpacked. Later a full disk or a power failure can have damaged the folder.
+// If the program ends in a way that it never does, although all unpacked files are intact.
 function damaged(root, why) {
   return Error(`${why}. The engine in ${root} may be damaged. If this happens again, remove that folder, and the next command unpacks and compiles it anew.`);
 }
@@ -86,11 +140,7 @@ async function main(args) {
   env.PYTHONNOUSERSITE = '1';
   env.PYTHONDONTWRITEBYTECODE = '1';
   env.HENCE_SOLVER_PYTHON = python;
-  try {
-    env.ELAN_TOOLCHAIN = fs.readFileSync(path.join(root, 'lean-toolchain'), 'utf8').trim();
-  } catch (error) {
-    throw damaged(root, error.message);
-  }
+  env.ELAN_TOOLCHAIN = fs.readFileSync(path.join(root, 'lean-toolchain'), 'utf8').trim();
   if (args.length && args[0] !== 'examples' && !args.includes('--help') && !args.includes('-h')) {
     if (!env.PATH?.split(path.delimiter).some(p => fs.existsSync(path.join(p, 'lake')))) {
       throw Error('Install Elan (https://lean-lang.org/install/) and add lake to PATH.');
