@@ -246,7 +246,9 @@ def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m 
     let size := 32 * words (max s.mem.size (max (endOf i n) (endOf out m)))
     let mem := s.mem.slice 0 size
     let id := s.vars
-    .call (memCost size - memCost s.mem.size + 2600 + if static || value.num? = some 0 then 0 else 34000)
+    -- with 2600 more for an account that delegates, see `Placed.price`
+    .call (memCost size - memCost s.mem.size + 2600 + (if static || value.num? = some 0 then 0 else 34000) +
+        if static || value.num? = some 0 then 2600 else 0)
       {s.step (.var id :: rest) with
         mem := mem.put out (heard id (m/32))
         ret := some id, outer := id, vars := id+2, logs := [], fuel := none

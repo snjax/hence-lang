@@ -92,11 +92,11 @@ def attached():
 
 
 @contextmanager
-def anvil():
+def anvil(fork="cancun"):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    p = subprocess.Popen([ANVIL, "--silent", "--host", "127.0.0.1", "--port", str(port), "--hardfork", "cancun",
+    p = subprocess.Popen([ANVIL, "--silent", "--host", "127.0.0.1", "--port", str(port), "--hardfork", fork,
                           "--timestamp", str(START), "--threads", "2", "--base-fee", "0", "--gas-price", "0",
                           "--accounts", "1", "--gas-limit", "100000000"], stdin=subprocess.DEVNULL, preexec_fn=attached)
     try:
