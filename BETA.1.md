@@ -171,7 +171,7 @@ The table compares it with the cheapest builds of three other compilers, solc, S
 
 The factory has no reference. Its `createExchange` cost 1,337,545 gas, with the creation of the market. The frame of the factory used 124,070 of it, and its bound is 124,070.
 
-Measured at `108c356be`. Every package was verified first, and no frame used more gas than its proved bound.
+Measured at `533e1899a`. Every package was verified first, and no frame used more gas than its proved bound.
 
 <!-- /gas-table -->
 
@@ -231,7 +231,7 @@ Most rows are runs on the release commit. A row names an older commit if it is a
 | Six pools whose share price must not fall: one verified on the first run, two refused, two without an answer after 15 minutes, and one stopped at our limit of 20 GB of memory | The same | 533e1899a. This is the first run and on the release itself, which the two rows above cannot say |
 | Two pools with and without the promise that no call lowers the value of a share. One with two weights: refused with 4 open conditions, and verified without it. The swap pool: refused with 7 open conditions, and with 1 without it | The same. The first one is a variant of the pool with weights in the row above, which the compiler refuses. It checks a limit one step earlier | 533e1899a |
 | All 32 unseen contracts again, each with its recorded result. One report shows less than on 6e295e9ee: that of SealedBids has no successful call of `settle()` any more, see above | `untrusted/core_unseen.py` in eleven parts, 150 sources: these contracts, four with a few other lines, and small ones for the causes of the failures | 533e1899a |
-| Rules of the examples, tried as properties: 946 in 684 sources, 775 of them proved. None is worse than recorded | `tests/core/spec/test_claims.py` in eight parts | **Pending.** So far: 108c356be |
+| Rules of the examples, tried as properties: 990 in 701 sources, 811 of them proved. None is worse than recorded | `tests/core/spec/test_claims.py` as a whole | 533e1899a |
 | Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice` as a whole | 533e1899a |
 | Faulty variants of the Uniswap market, 177, and of its factory, 42, all rejected | `untrusted/core_suite.py --milestone uniswap-v1` in six parts, 221 of 221 checks, packages a8c63c69cbf2b732 | **Pending.** So far: 108c356be |
 | 325 small sources, each with the result in its first line: 263 verify and 62 are refused | `untrusted/core_small.py` | 533e1899a |
