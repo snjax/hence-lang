@@ -1,0 +1,29 @@
+// REFUSED condition
+// The books show one unit more of fees than stayed behind.
+contract FeeOnShareTwice {
+  const BPS = 10000
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply, fees, balance: uint256
+  invariant sum(Holder.shares) = supply
+  invariant balance == assets + fees
+
+  external seed(amount: UInt) {
+    require supply == 0 && amount > 0
+    assets += amount
+    balance += amount
+    supply += amount
+    Holder(caller).shares += amount
+  }
+
+  external leave(shares: UInt) {
+    require shares > 0
+    let gross = shares * assets / supply
+    let fee = min ? { fee * BPS >= gross * 50 }
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets -= gross
+    fees += fee + 1
+    balance -= gross - fee
+    return gross - fee
+  }
+}

@@ -51,6 +51,11 @@ variable {p q : Prop} {dp : Decidable p} {dq : Decidable q}
   · rw [ite_eq_left h,ite_eq_right (Nat.not_lt.mpr h)]
   · rw [ite_eq_right h,ite_eq_left (Nat.lt_of_not_le h)]
 end
+/-- Behind the test of a guess, `¬(high = 0 ∧ low ≠ 0)`, the code tests `high = 0` again: together they say that both
+words are zero. This goes first. Taken apart, the two tests become a choice between comparisons, and nobody sees any
+more that they were about one number. -/
+@[word_simp ↓] theorem not_both_and (p q : Prop) : (¬(p ∧ q) ∧ p) = (p ∧ ¬q) :=
+  propext ⟨fun ⟨n,a⟩ => ⟨a,fun b => n ⟨a,b⟩⟩,fun ⟨a,b⟩ => ⟨fun h => b h.2,a⟩⟩
 @[word_simp] theorem not_and' (p q : Prop) : (¬(p ∧ q)) = (¬p ∨ ¬q) :=
   propext Classical.not_and_iff_not_or_not
 @[word_simp] theorem not_or' (p q : Prop) : (¬(p ∨ q)) = (¬p ∧ ¬q) := propext not_or
