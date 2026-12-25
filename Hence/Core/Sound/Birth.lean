@@ -83,6 +83,13 @@ def birth [H : Hash] (o : Order) (c : Bytes) : Option Birth :=
   if 49152 < c.length ∨ o.gas < o.intrinsic c then some .invalid
   else Birth.settle o.me (eval (o.entry c) (start (o.entry c) (o.frame c)))
 
+/-- The gas that is left after the initcode `c`, and after the deposit of the code if it returned one. -/
+def Order.left [H : Hash] (o : Order) (c : Bytes) : Nat :=
+  match eval (o.entry c) (start (o.entry c) (o.frame c)) with
+  | some ⟨_,.returned code,left,_⟩ => left - EVM.Deployment.deposit code
+  | some ⟨_,_,left,_⟩ => left
+  | none => 0
+
 def birthGame (o : Order) (c : Bytes) : Game (Option Birth) :=
   if 49152 < c.length ∨ o.gas < o.intrinsic c then .done (some .invalid)
   else (follow (o.entry c) ((o.frame c).gas+1) (start (o.entry c) (o.frame c))).bind fun out =>

@@ -95,7 +95,8 @@ variable (P : Package) (init : Bytes)
 def initcode (_ : Package) (init : Bytes) (o : Order) : Bytes := init ++ o.data
 
 /-- What a creation may do. There is no other way to fail than those listed.
-    In particular too little gas is the only excuse for `exhausted`, see `Begins.decided`. -/
+    In particular too little gas is the only excuse for `exhausted`, see `Begins.decided`.
+    A creation that succeeds or reverts has used at most `need` after the price of the transaction (`paid`). -/
 inductive Begins [Hash] (asked : List Bytes) (need : Nat) (o : Order) : Birth → Prop
   /-- The gas does not pay for the transaction itself. -/
   | invalid (low : o.gas < o.intrinsic (P.initcode init o)) :
@@ -105,7 +106,8 @@ inductive Begins [Hash] (asked : List Bytes) (need : Nat) (o : Order) : Birth �
   | short (low : o.gas < o.intrinsic (P.initcode init o) + need) : Begins asked need o .exhausted
   | failed (why : Spec.Failure)
       (flow : (Abi.create P.spec (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o)))
-        o.data).Permits [] (.failure why)) :
+        o.data).Permits [] (.failure why))
+      (paid : o.gas ≤ o.left (P.initcode init o) + (o.intrinsic (P.initcode init o) + need)) :
       Begins asked need o (.failed (Abi.failure P.spec why))
   | done (j : State) (r : Spec.Outcome)
       (flow : (Abi.create P.spec (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o)))
@@ -113,7 +115,9 @@ inductive Begins [Hash] (asked : List Bytes) (need : Nat) (o : Order) : Birth �
       (logs : j.ledger.state.logs = o.world.ledger.state.logs ++ r.logs.map (Abi.log P.spec o.me.val))
       (ready : P.At asked (account o.me j) (.idle r.state))
       /- The new contract got what was paid for it, and nothing else in the world has changed. -/
-      (world : Newborn o.world j o.sender o.me o.value) : Begins asked need o (.created j)
+      (world : Newborn o.world j o.sender o.me o.value)
+      (paid : o.gas ≤ o.left (P.initcode init o) + (o.intrinsic (P.initcode init o) + need)) :
+      Begins asked need o (.created j)
 
 /-- The standard encoding of accepted arguments is decoded to these arguments. -/
 def Usual : Prop := ∀ (c : Spec.Ctx) {args : List Nat}, Spec.accepts P.spec.creation.inputs args = true →
@@ -223,8 +227,8 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
     cases h with
     | short _ out => rw [out]
     | static _ _ out => rw [out]
-    | failed _ _ _ _ seen => exact seen
-    | done _ _ _ _ _ _ seen => exact seen
+    | failed _ _ _ _ seen _ => exact seen
+    | done _ _ _ _ _ _ seen _ => exact seen
   have none_ {H : Hash} {asked : List Bytes} {j : State} {f : Frame} {s t : Spec.State} {o : Outcome}
       (h : P.Meets asked j f s o t) (ran : run j f = some o) :
       ∀ v ∈ talks (f.gas+1) (start j f), v.result = .refused :=
@@ -239,17 +243,17 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
     cases meets with
     | short low out => exact .short (Nat.lt_of_lt_of_le low (Nat.le_add_right _ _)) (by rw [out]) (by rw [out])
     | static ro writes out => exact .static ro writes (by rw [out]) (by rw [out])
-    | failed why flow exit back seen =>
+    | failed why flow exit back seen paid =>
       obtain ⟨_,g,eq,fails⟩ := flow
       rw [List.take_nil,Exec.after_nil] at eq
       cases eq
-      exact .failed why 0 _ (.nil _) fails exit back
-    | done r flow exit logs stands kept seen =>
+      exact .failed why 0 _ (.nil _) fails exit back (Nat.le_trans paid (Nat.le_add_right _ _))
+    | done r flow exit logs stands kept seen paid =>
       obtain ⟨g,eq,flow⟩ := flow
       rw [Exec.after_nil] at eq
       cases eq
       have idle := fun v (m : v ∈ P.foreign _) => idle v (Package.foreign_mem m)
-      refine .done r ?_ exit ?_ kept.transient
+      refine .done r ?_ exit ?_ kept.transient (Nat.le_trans paid (Nat.le_add_right _ _))
       · have := Package.Walk.skips (P := P) (asked := asked) (me := f.owner) (now := blockTime j)
           (φ := .idle s) (P.flow (ctx j f) (Abi.input P.spec f.data) (.idle s)) _ idle
         change P.Walk asked f.owner _ (.idle s) _ _ (P.spec.enter s _ _) at this

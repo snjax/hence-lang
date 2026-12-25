@@ -133,7 +133,8 @@ def writes (p : Core.Spec) : Spec.Input → Bool
   | .invalid => false
 
 /-- The only outcomes of an entry in the state `s`, and the state after it.
-There is no other way to fail than those listed here. -/
+There is no other way to fail than those listed here. An entry that returns or reverts has used at most
+its bound (`paid`), however much gas it got. -/
 inductive Package.Meets (P : Package) [Hash] (asked : List EVM.Bytes) (j : State) (f : World.Frame)
     (s : Spec.State) (o : Outcome) : Spec.State → Prop where
   /-- Too little gas for this method. Above the bound this is impossible. -/
@@ -146,7 +147,7 @@ inductive Package.Meets (P : Package) [Hash] (asked : List EVM.Bytes) (j : State
   | failed (why : Spec.Failure)
       (flow : (P.spec.enter s (ctx j f) (Abi.input P.spec f.data)).Permits [] (.failure why))
       (exit : o.exit = .reverted (Abi.failure P.spec why)) (back : o.pending = j)
-      (seen : o.observed = []) : Meets P asked j f s o s
+      (seen : o.observed = []) (paid : f.gas ≤ o.gasLeft + P.claim f.data) : Meets P asked j f s o s
   | done (r : Spec.Outcome)
       (flow : (P.spec.enter s (ctx j f) (Abi.input P.spec f.data)).Permits [] (.success r))
       (exit : o.exit = .returned
@@ -154,6 +155,6 @@ inductive Package.Meets (P : Package) [Hash] (asked : List EVM.Bytes) (j : State
       (logs : o.pending.ledger.state.logs =
         j.ledger.state.logs ++ r.logs.map (Abi.log P.spec f.owner.val))
       (stands : ∀ left, P.Stands asked f.owner j s left → P.Stands asked f.owner o.pending r.state left) (kept : Kept f.owner j o.pending)
-      (seen : o.observed = []) : Meets P asked j f s o r.state
+      (seen : o.observed = []) (paid : f.gas ≤ o.gasLeft + P.claim f.data) : Meets P asked j f s o r.state
 
 end Hence.Core
