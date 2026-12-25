@@ -821,6 +821,16 @@
  "tests/core/small/Stuck.hence": [
   "6 proved"
  ],
+ "tests/core/small/SurplusGone.hence": [
+  "7 proved",
+  "8 proved",
+  "9 refuted"
+ ],
+ "tests/core/small/SurplusStays.hence": [
+  "8 proved",
+  "9 proved",
+  "10 proved"
+ ],
  "tests/core/small/SwitchedRate.hence": [
   "7 proved"
  ],
