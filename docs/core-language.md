@@ -161,9 +161,11 @@ An `invariant` holds after the constructor and after every successful call:
 
 An invariant depends only on the fields of the contract. It cannot mention `caller`, `now`, `paid`, `self` or `self.balance`. So the ether of the contract cannot be compared with what it owes yet. State the total that it owes, such as `invariant sum(Buyer.deposit) = held`, and check yourself that no payment leaves without lowering it.
 
-`sum` adds up one field over all records and counts each of them once. A record belongs to one value of its key type, and a number as a key is any word of 256 bits. `each` speaks about the same records. The sum cannot pick one member of a field such as `units: UInt[Class]`, so `sum(Saver.units[senior])` is refused. Give each class a field of its own instead, `entity Saver(owner: address) { senior, junior: uint256 }`, and a line for each, such as `invariant sum(Saver.senior) = seniorIssued`.
+`sum` adds up one field over all records and counts each of them once. There is one record for each value of the key: for `Buyer(owner: address)` one for every address, for `Order(id: UInt)` one for every number below 2^256. `each` speaks about the same records. The sum cannot pick one member of a field such as `units: UInt[Class]`, so `sum(Saver.units[senior])` is refused. Give each class a field of its own instead, `entity Saver(owner: address) { senior, junior: uint256 }`, and a line for each, such as `invariant sum(Saver.senior) = seniorIssued`.
 
 A sum stands alone before `=`, so a limit such as `sum(Member.shares) <= supply` is refused. Keep the sum in a field and limit that field: `invariant sum(Member.shares) = issued` and `invariant issued <= supply`. Each method that changes `shares` then changes `issued` too, for example with `issued = ?`.
+
+To compare two totals, such as `invariant fills <= sizes`, the proof often needs to know that the comparison holds for each record. State this as well: `invariant each o: Order, o.filled <= o.size`. With this line the build proves [this example](../tests/core/small/FillsBelowSizes.hence), and [without it](../tests/core/small/FillsWithoutRule.hence) it refuses the call that fills an order.
 
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
 
