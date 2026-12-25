@@ -1,0 +1,16 @@
+// VERIFIED
+// The limit of a member has the member's rank as its index, and the rules name each rank.
+contract RankCap {
+  enum Rank { none, low, high }
+  entity Member(owner: address) { rank: Rank paid: uint256 }
+  state cap: UInt[Rank]
+  invariant cap[none] <= cap[low] && cap[low] <= cap[high]
+  invariant each m: Member, m.paid <= cap[high]
+  external promote(m: Member) { m.rank = high }
+  external raise(n: UInt) { cap[high] = n require n >= cap[high] }
+  external put(n: UInt) {
+    let me = Member(caller)
+    require me.paid + n <= cap[me.rank]
+    me.paid += n
+  }
+}
