@@ -61,6 +61,18 @@ If `hence prove` proves the property, the source is right in this point, and onl
 
 Some invariants hold already because of the others and the methods, and the proof does not always see it. If no other proof needs such an invariant, you can leave it out.
 
+## What the build says while it runs
+
+Once a minute the build writes a line such as this one:
+
+```text
+Vault: 4 min: 110 parts checked, busy for 75 s with deposit(uint256), success at pc 475, and with 3 more
+```
+
+* **`parts checked` counts the parts that have ended, proved or not.** The build shows its open conditions only at the end, in the report. So a high number does not mean that the contract will verify.
+* **`Lean checks the finished proofs once more` says only that no part is running at the moment.** Others can still begin.
+* **If the system stops the build, for example because the memory is full, you see none of the conditions that were already open.** If you stop it yourself with Ctrl-C, it names the methods for which it had found no proof.
+
 ## A correct contract is refused
 
 This version has no proof for some correct forms. The build then refuses them or gives no answer. Two rules help with many of them:
