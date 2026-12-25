@@ -916,7 +916,7 @@ def wordy(rows, spec):
     most = {m["signature"]: max([s["type"][1] for s in [*m["inputs"], *m["outputs"]] if isinstance(s["type"], list) and s["type"][0] == "text"], default=0)
             for m in spec["methods"]}
     for row in rows:
-        if row["reason"] == "condition" and (n := most.get(row["method"], 0)) > 128 and not row.get("contract"):
+        if row.get("reason") == "condition" and (n := most.get(row["method"], 0)) > 128 and not row.get("contract"):
             likely = "is likely" if "ran out of its budget" in row["goal"] else "can be"
             row["hint"] = "\n".join([*filter(None, [row.get("hint")]), f"The longest text of this method has {n} bytes, and that {likely} the reason: every 32 bytes make the proof longer",
                                      "A lower limit in its type helps, for example String[128]"])
