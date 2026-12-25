@@ -1317,6 +1317,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
   if let some (a,b) := rel? t ``LE.le then
     if let some p ← Verify.stage "through a third fraction" <| throughMiddle a b then g.assign p; return none
   if ← stocks g t fun g => quickly (return (← solve g 0).isNone) then return none
+  if ← coveredPayout g t fun g => quickly (return (← solve g 0).isNone) then return none
   return some ⟨g,"no rule applies"⟩
 end
 

@@ -1,0 +1,27 @@
+// VERIFIED
+// Somebody leaves with a share of the assets less two fees, and a part of the fees is paid out as well. Both payments together
+// are at most the share, and the share is at most the assets. So the report must not say that
+// the assets may not cover them. In PaidTwice it has to.
+contract PaidPart {
+  state assets, supply: uint256
+  state exitRate, gainRate, stewardPart: uint256
+  invariant assets <= 10^30 && supply <= 10^30
+  invariant exitRate <= 300 && gainRate <= 2000 && stewardPart <= 10000
+  constructor(a: UInt, s: UInt) {
+    require a <= 10^30 && s <= 10^30
+    assets = a
+    supply = s
+  }
+  external leave(units: UInt, cost: UInt) {
+    require units <= supply
+    let gross = max ? { gross * (supply + 1) <= units * (assets + 1) }
+    let gain = if gross > cost then gross - cost else 0
+    let exitFee = gross * exitRate / 10000
+    let gainFee = gain * gainRate / 10000
+    let net = gross - exitFee - gainFee
+    let toSteward = (exitFee + gainFee) * stewardPart / 10000
+    supply -= units
+    assets -= net + toSteward
+    return (net, toSteward)
+  }
+}

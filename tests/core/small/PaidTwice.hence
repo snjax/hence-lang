@@ -1,0 +1,26 @@
+// VERIFIED
+// Like PaidPart, but up to twice the fees are paid out as well. Both payments together can be more than the
+// share, and the call fails if the assets do not cover them. The report has to name this reason.
+contract PaidTwice {
+  state assets, supply: uint256
+  state exitRate, gainRate, stewardPart: uint256
+  invariant assets <= 10^30 && supply <= 10^30
+  invariant exitRate <= 300 && gainRate <= 2000 && stewardPart <= 20000
+  constructor(a: UInt, s: UInt) {
+    require a <= 10^30 && s <= 10^30
+    assets = a
+    supply = s
+  }
+  external leave(units: UInt, cost: UInt) {
+    require units <= supply
+    let gross = max ? { gross * (supply + 1) <= units * (assets + 1) }
+    let gain = if gross > cost then gross - cost else 0
+    let exitFee = gross * exitRate / 10000
+    let gainFee = gain * gainRate / 10000
+    let net = gross - exitFee - gainFee
+    let toSteward = (exitFee + gainFee) * stewardPart / 10000
+    supply -= units
+    assets -= net + toSteward
+    return (net, toSteward)
+  }
+}
