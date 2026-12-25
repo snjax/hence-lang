@@ -529,6 +529,14 @@
   "11 proved",
   "12 proved"
  ],
+ "tests/core/small/FeeOnShare.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/FeeOnShareTwice.hence": [
+  "7 proved",
+  "8 refuted"
+ ],
  "tests/core/small/FirstOrShare.hence": [
   "5 proved"
  ],

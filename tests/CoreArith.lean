@@ -2464,4 +2464,21 @@ example (r x d : Nat) (_ : 0 < r) (_ : 0 < d) (_ : d ≤ x+1) : 0 < r*(x/d) := b
 #guard_msgs (error, substring := true) in
 example (r x d : Nat) (_ : 0 < r) (_ : d ≤ x) : 0 < r*(x/d) := by core_arith
 
+/-! ### Both words of a number are zero
+
+Behind the test of a guess, `high = 0 ∧ ¬low = 0`, the code tests `high = 0` once more. -/
+
+example (u q i h l : Nat) (_ : 0 < i) (_ : i < modulus) (_ : l = u*q/i%modulus) (_ : h = u*q/i/modulus)
+    (_ : ¬(¬(h = 0 ∧ ¬l = 0) ∧ h = 0)) : i ≤ u*q := by core_arith
+example (u q i h l : Nat) (_ : 0 < i) (_ : i < modulus) (_ : l = u*q/i%modulus) (_ : h = u*q/i/modulus)
+    (_ : ¬(h = 0 ∧ ¬l = 0)) (_ : h = 0) : u*q < i := by core_arith
+example (a b : Nat) (_ : ¬(a = 0 ∧ b = 0) ∧ a = 0) : 0 < b := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (u q i h l : Nat) (_ : 0 < i) (_ : i < modulus) (_ : l = u*q/i%modulus) (_ : h = u*q/i/modulus)
+    (_ : ¬(¬(h = 0 ∧ ¬l = 0) ∧ h = 0)) : i < u*q := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b : Nat) (_ : ¬(a = 0 ∧ b = 0) ∧ a = 0) : 1 < b := by core_arith
+
 end Hence.Core.Tactic.Tests
