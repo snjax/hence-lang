@@ -1,0 +1,11 @@
+// A fee by a least number on a quotient that nothing bounds: `gross` may be longer than a word up to the end.
+// With holders, whose shares are taken from afterwards, it verifies, see forms/FeeOwnerLate.
+contract FeeOnQuotient {
+  state assets, supply, fees: uint256
+  external leave(shares: UInt) {
+    let gross = shares * assets / supply
+    let fee = min ? { fee * 10000 >= gross * 50 }
+    fees += fee
+    return gross - fee
+  }
+}
