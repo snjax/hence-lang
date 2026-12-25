@@ -196,6 +196,19 @@ private def hasShare (e : Expr) : Bool :=
     | some (a,b) => (bin? a ``HMul.hMul).isSome && (lit? b).isNone
     | none => false).isSome
 
+/-- Whether the condition `c` compares one of the arms `a` and `b`, as in a cap `if K < x then K else x` or a floor. Then
+the arm has a bound that it does not have elsewhere. -/
+private def capped (c a b : Expr) : Bool :=
+  let q := c.not?.getD c
+  (rel? q ``LT.lt <|> rel? q ``LE.le).any fun (x,y) =>
+    #[a,b].any fun e => (lit? e).isNone && !e.hasLooseBVars && (e == x || e == y)
+
+/-- Whether this attempt uses the bounds of caps. If not, the path learns that there was one. -/
+private def caps : M Bool := do
+  if Verify.hence.core.caps.get (← getOptions) then return true
+  if let some store := (← Undecided.known).found then store.modify ({· with capped := true})
+  return false
+
 /-- What a comparison says for the table of bounds: `x ≤ y` with a proof. -/
 private def comparisons (p h : Expr) : Array (Expr × Expr × Expr) :=
   let less (x y h : Expr) := #[(x,y,C ``Nat.le_of_lt #[x,y,h]),(mkNatAdd x (L 1),y,h)]
@@ -264,6 +277,27 @@ partial def amounts (e : Expr) : M (Array (Expr × Expr)) := do
     if (bin? all ``HSub.hSub).isSome then
       if let some le ← quickLe part z then out := out.push (all,C rule #[x,y,z,le])
   return out
+
+/-- The bound of an arm `e` of a cap where `p` holds: its own, or that of a number which `p` puts above it. The proof is a
+function of `p`. The table stays as it is, so nothing is computed anew, unlike with `under`. -/
+partial def hiArm (p e : Expr) : M (Option (Nat × Expr)) :=
+  withLocalDeclD `h p fun h => do
+    let mut best ← hi e
+    for (x,y,le) in comparisons p h do
+      unless x == e do continue
+      if let some (n,q) ← hi y then
+        if best.all (n < ·.1) then best := some (n,C ``hi_trans #[e,y,L n,le,q])
+    best.mapM fun (n,pf) => return (n,← mkLambdaFVars #[h] pf)
+
+/-- The same from below. -/
+partial def loArm (p e : Expr) : M (Option (Nat × Expr)) :=
+  withLocalDeclD `h p fun h => do
+    let mut best ← lo e
+    for (x,y,le) in comparisons p h do
+      unless y == e do continue
+      let (n,q) ← lo x
+      if best.1 < n then best := (n,C ``Nat.le_trans #[L n,x,e,q,le])
+    return some (best.1,← mkLambdaFVars #[h] best.2)
 
 partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
   let two (a b : Expr) := do return (← hi a,← hi b)
@@ -357,11 +391,13 @@ partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
   | .app (.app (.const ``EVM.flag _) p) d => return some (1,mkApp2 (mkConst ``hi_flag) p d)
   | .app (.app (.app (.app (.app (.const ``ite _) t) c) d) a) b =>
     unless t.isConstOf ``Nat do return none
-    if hasShare a || hasShare b then
-      -- The case says how far a share has come.
+    let shares := hasShare a || hasShare b
+    let use ← if shares then pure true else if capped c a b then caps else pure false
+    if use then
+      -- The case says how far a share has come, and what a cap leaves.
       let not := mkNot c
-      let some (A,p) ← under c (hi a) | return none
-      let some (B,q) ← under not (hi b) | return none
+      let some (A,p) ← (if shares then under c (hi a) else hiArm c a) | return none
+      let some (B,q) ← (if shares then under not (hi b) else hiArm not b) | return none
       let m := max A B
       let weaken (p x : Expr) (X : Nat) (h : Expr) := Expr.lam `h p (C ``hi_weaken #[x,L X,L m,.app h (.bvar 0),yes]) .default
       return some (m,C ``hi_cases #[a,b,L m,c,d,weaken c a A p,weaken not b B q])
@@ -476,10 +512,12 @@ partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
   match e with
   | .app (.app (.app (.app (.app (.const ``ite _) t) c) d) a) b =>
     unless t.isConstOf ``Nat do return zero
-    if hasShare a || hasShare b then
+    let shares := hasShare a || hasShare b
+    let use ← if shares then pure true else if capped c a b then caps else pure false
+    if use then
       let not := mkNot c
-      let some (A,p) ← under c (some <$> lo a) | return zero
-      let some (B,q) ← under not (some <$> lo b) | return zero
+      let some (A,p) ← (if shares then under c (some <$> lo a) else loArm c a) | return zero
+      let some (B,q) ← (if shares then under not (some <$> lo b) else loArm not b) | return zero
       let m := min A B
       if m = 0 then return zero
       let weaken (p x : Expr) (X : Nat) (h : Expr) := Expr.lam `h p (C ``lo_weaken #[x,L X,L m,.app h (.bvar 0),yes]) .default

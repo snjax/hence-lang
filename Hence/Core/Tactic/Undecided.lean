@@ -36,6 +36,8 @@ structure Found where
   /-- The counterexamples that were reported: the context of the unknowns, their numbers, and whether a fact about all
   numbers was tested on some of them only. A report says them in the names of the source. -/
   examples : Array (LocalContext × Array (Expr × Nat) × Bool) := #[]
+  /-- An attempt met a cap `if K < x then K else x` and did not use what it says about `x`, see `hence.core.caps`. -/
+  capped : Bool := false
   deriving Inhabited
 
 structure Known where

@@ -1,0 +1,28 @@
+// VERIFIED
+// A part that opens over time and then stays open, of a prize shared by units. The code divides twice in one step,
+// by the span and by the units, and the choice between time and span is a factor of what it divides.
+contract OpeningPrize {
+  const SPAN = 10^7
+  state units, assets, started: uint256
+  invariant units <= assets
+  error TooMany(UInt)
+  error BelowMinimum(UInt)
+  external fill(prize: UInt, n: UInt) {
+    require units == 0 && assets == 0 else TooMany(units)
+    units = n
+    assets = n + prize
+    started = now
+  }
+  external leave(q: UInt, least: UInt) {
+    require q <= units else TooMany(units)
+    require units > 0 else TooMany(0)
+    let age = if assets > units then now - started else 0
+    let open = if age < SPAN then age else SPAN
+    let bonus = max ? { bonus * units * SPAN <= q * (assets - units) * open }
+    require q + bonus >= least else BelowMinimum(q + bonus)
+    let rest = if q == units then assets - q - bonus else 0
+    units -= q
+    assets -= q + bonus + rest
+    return q + bonus
+  }
+}

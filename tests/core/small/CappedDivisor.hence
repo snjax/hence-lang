@@ -1,6 +1,6 @@
-// OPEN
-// The number of shares, where the divisor has a capped value and a difference and can need two words. The bound of a cap would decide it,
-// but it makes the search of other contracts dearer.
+// VERIFIED
+// The number of shares, where the divisor has a capped value and a difference and can need two words. The bound of the cap decides it.
+// The prover uses it only in a late attempt, since it makes the search of other contracts dearer.
 contract CappedDivisor {
   error TooSmall(UInt)
   external view mint(price: UInt, units: UInt, held: UInt, fees: UInt, n: UInt, shares: UInt) {
