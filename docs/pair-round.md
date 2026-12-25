@@ -78,7 +78,7 @@ Four pairs were written, each of them a share vault and a lending market with th
 | Pair | Author | Commit of the first run | Result of the first run | Unchanged on `6e295e9ee` |
 | --- | --- | --- | --- | --- |
 | Trial, 440 calls | An AI model | `5276be175` | Vault verified, all of its calls agreed. **Market refused** | Not repeated yet. On `3a1acdc49` both verify, all calls agree |
-| Second pair, 420 calls | The same model again | `e6b08aa1d` | **Both refused** | Not repeated yet. On `3a1acdc49` both verify, the calls of the vault agree |
+| Second pair, 420 calls | The same model again | `e6b08aa1d` | **Both refused** | Both verify, all calls agree |
 | Third pair, 453 calls | An AI model of another vendor | `3a1acdc49` | **Both refused** | Both verify, all calls agree |
 | Fourth pair, 505 calls | The model of the third pair, in a new session | `6e295e9ee` | **Both refused** | The same run |
 

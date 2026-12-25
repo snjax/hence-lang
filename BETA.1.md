@@ -63,7 +63,7 @@ For the [independent round](docs/pair-round.md) an author who has not worked on 
 
 **The last pair failed on 25 December 2026, on this release.** Hence refused both contracts. Both specifications are right. Nothing was changed or repaired after the run.
 
-**The two sealed pairs before it failed** on earlier states of the engine. Hence refused all four contracts, although their specifications are right. We repaired the causes in general, with small examples of our own. Now the later of these pairs verifies unchanged, and all of its 453 calls give the expected results. **The other one is not repeated on this release yet.**
+**The two sealed pairs before it failed** on earlier states of the engine. Hence refused all four contracts, although their specifications are right. We repaired the causes in general, with small examples of our own. Now both pairs verify unchanged, and all 873 calls give the expected results.
 
 **So none of the three sealed pairs passed its first run, and none of their six contracts verified.** In a trial before them, which was not reviewed, the vault verified on the first run and the market was refused. All authors were AI models, and so was the reviewer, who has worked on this release. [The page on the round](docs/pair-round.md#the-rounds-so-far) tells what happened with each pair, and what was not as the procedure wants it.
 
@@ -219,6 +219,7 @@ After the freeze two expectations of tests were corrected, a stored result (CapN
 | The third pair again, unchanged, on the repaired engine: both verify, 453 calls and 7 refused deployments agree | `untrusted/core_round.py run` on the submission e5cf7464daa9c522, with the archive 8c4a8a81b53aaae3 | 6e295e9ee |
 | Ten branches on different arguments, also with a root after them: 942 and 5,269 s. Eight with a root: 1,182 s | `scripts/core.py build` on four threads | 6964cdb67, the eight 7b11fe8ea |
 | Eleven such branches, and ten with two roots, refused after 8 and 18 s | `scripts/core.py build` | 3a1acdc49 |
+| The second pair again, unchanged, on the repaired engine: both verify, 420 calls and 13 refused deployments agree | `untrusted/core_round.py run` on the submission 0b8eecd78b672447, with the archive 8c4a8a81b53aaae3 | 6e295e9ee |
 | The second pair, failed on its first run: 17 and 20 histories with 420 calls. Both builds refused, after 350 s with the compilation of the engine and after 4,402 s | `untrusted/core_round.py run` on the unchanged submission 0b8eecd78b672447, with the archive 0726079f74010cdf | e6b08aa1d |
 | The trial pair: 23 and 22 histories with 440 calls, three refused deployments | `untrusted/core_round.py run` on the unchanged submission ed6bb19f1736cf84, with the archives 652f4f847f8f4978 and 242076f373dcb5fb. First run, with the market refused: 5276be175 | 115e90086, repeated on 3a1acdc49 |
 | Gas of all five contracts | `untrusted/beta_ci.py core-gas` in the clean container, with the packages of `uniswap-v1` above and of `three-pool` (c93239c5651ae016). All 877 values are as on e6b08aa1d and 3a1acdc49 | 6e295e9ee |
