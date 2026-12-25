@@ -30,30 +30,35 @@ class Unbounded(Exception):
 
 @dataclass
 class Cost:
-    """`gas` to the end of the call, or minus infinity when no path ends."""
+    """`gas` to the end of the call, or minus infinity when no path ends. `calls` is the largest number of calls on a way to the
+    end, which need not be the dearest way: a claim without calls says that no way has one."""
     gas: float = float("-inf")
-    calls: int = 0
-    back: dict = field(default_factory=dict)    # loop head -> (gas, calls) of the worst way back
+    calls: float = float("-inf")
+    back: dict = field(default_factory=dict)    # loop head -> the worst gas and the most calls of all ways back
     size: int = 0
     leave: dict = field(default_factory=dict)
     """Ways that end where others go on: the caller of a shared function, or a pc where paths meet.
-    Each has the worst gas and calls, the slots that are warm on every way, and one of the stacks."""
+    Each has the worst gas, the most calls, the slots that are warm on every way, and one of the stacks."""
 
     def join(self, other):
         back = dict(self.back)
         for h, v in other.back.items():
-            back[h] = max(back.get(h, v), v)
-        worst = max((self.gas, self.calls), (other.gas, other.calls))
+            back[h] = most(back.get(h, v), v)
         leave = dict(self.leave)
         for k, b in other.leave.items():
             a = leave.get(k, b)
-            leave[k] = *max(a[:2], b[:2]), a[2] & b[2], a[3]
-        return Cost(*worst, back, max(self.size, other.size), leave)
+            leave[k] = *most(a[:2], b[:2]), a[2] & b[2], a[3]
+        return Cost(max(self.gas, other.gas), max(self.calls, other.calls), back, max(self.size, other.size), leave)
 
     def after(self, gas, calls=0, size=0):
         return Cost(self.gas+gas, self.calls+calls, {h: (g+gas, c+calls) for h, (g, c) in self.back.items()},
                     max(self.size, size),
                     {k: (g+gas, c+calls, *rest) for k, (g, c, *rest) in self.leave.items()})
+
+
+def most(a, b):
+    """The larger gas and the larger number of calls of two ways, whichever of them has it."""
+    return tuple(map(max, a, b))
 
 
 def memory(size):
@@ -304,7 +309,7 @@ def bounds(w, program, tops):
         w.top = top
         try:
             c = w.run(selector)
-            return {"max": int(c.gas), "calls": c.calls, "paths": w.paths}
+            return {"max": int(c.gas), "calls": int(c.calls), "paths": w.paths}
         except Unbounded as e:
             return {"max": None, "why": str(e)}
     for m in program.methods:
