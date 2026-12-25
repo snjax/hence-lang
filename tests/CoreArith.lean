@@ -3014,4 +3014,16 @@ example (n s a r x u value : Nat) (_ : n ≤ modulus-1) (_ : s ≤ modulus-1) (_
 #guard_msgs (error, substring := true) in
 example (n s a r u : Nat) (_ : r ≤ u + a) (_ : a+u-r ≤ n*(1+s)/modulus) (_ : n*(s+1)/(a+u-r) < modulus) : False := by core_arith
 
+/-! The same for a gain that is a product, such as interest from an index, where the rate comes back as a factor. The
+gain itself does not occur in the goal, only its product with the shares, and with a difference only the two parts. -/
+example (W g T : Nat) : W*(3*(g/30)*T/(W+g)) ≤ g*T := by core_arith
+example (i S u x y : Nat) (_ : x ≤ y) :
+    (i+u*x+1)*(1000000000000000000000000000*(u*(y-x)/10000000000000000000000000000)*(S+1)/(i+u*y+1)+S+1) ≤ (i+u*y+1)*(S+1) := by core_arith
+example (S u x : Nat) (_ : x ≤ 1000000000000000000000000000000000) :
+    (u*x+1000000000000000000000000000)*(1000000000000000000000000000*(u*(1000000000000000000000000000000000-x)/10000000000000000000000000000)*(S+1)/(u*1000000000000000000000000000000000+1000000000000000000000000000)+S+1) ≤ (u*1000000000000000000000000000000000+1000000000000000000000000000)*(S+1) := by
+  core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (i S u x y : Nat) (_ : x ≤ y) : (i+u*x+1)*(2*(u*(y-x))*(S+1)/(i+u*y+1)+S+1) ≤ (i+u*y+1)*(S+1) := by core_arith
+
 end Hence.Core.Tactic.Tests

@@ -1,0 +1,21 @@
+// REFUSED condition
+// The wrong twin of TenthOfInterest: shares for twice the interest make every share poorer.
+contract TwiceTheInterest {
+  const RAY = 10^27
+  const TOP = 10^33
+  state shares: uint256
+  state units, index: UInt
+  invariant units <= 10^30
+  invariant RAY <= index && index <= TOP
+  invariant nondecreasing((units * index + RAY) / (shares + 1))
+  constructor() { index = RAY }
+  external accrue(grown: UInt) {
+    require index <= grown
+    let next = if grown <= TOP then grown else TOP
+    let cut = units * (next - index) / RAY * 2
+    let worth = units * next + RAY
+    index = next
+    let kept = max ? { kept * worth <= cut * RAY * (shares + 1) }
+    shares += kept
+  }
+}

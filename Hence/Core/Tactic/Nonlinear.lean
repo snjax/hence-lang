@@ -225,6 +225,13 @@ private def positive? (b : Expr) : M (Option Expr) := do
   let facts := (← alike facts).getD facts
   omega? (← connected facts goal).toList goal
 
+/-- A polynomial with the two parts of a difference in place of the difference. A product with `a-b` is taken apart into
+those with `a` and with `b`, so these are the ones that have to occur for it to be of use. -/
+private partial def bothParts (e : Expr) : Expr :=
+  if let some (a,b) := bin? e ``HMul.hMul then mkNatMul (bothParts a) (bothParts b)
+  else if let some (a,b) := bin? e ``HAdd.hAdd <|> bin? e ``HSub.hSub then mkNatAdd (bothParts a) (bothParts b)
+  else e
+
 /-- Nonlinear consequences of the facts. A higher level multiplies more comparisons. -/
 def consequences (level : Nat) : M (Array Expr) := do
   let mut types := #[]
@@ -398,8 +405,20 @@ def consequences (level : Nat) : M (Array Expr) := do
         if computed && !above.any (lit? ·.1 |>.isSome) then
           if let some (K,h) ← hi t then rel := rel.push (t,L K,L K,h)
         -- A tenth of a gain is at most the gain. That is no fact, since it is always true, so no table has it.
+        -- With the number, since a rate can come back as a factor: `3*(x/30)` is at most `x` too. A gain that is a
+        -- product counts only where the whole product with `c` occurs: at the last level it would come too late, after
+        -- many that nobody needs.
+        let mut gain := none
         if let some (x,k) := bin? t ``HDiv.hDiv then
-          if (lit? k).isSome && (factors.contains x || x.isFVar) then rel := rel.push (t,x,x,mkApp2 (mkConst ``Nat.div_le_self) x k)
+          if (lit? k).isSome then
+            let mut occurs := factors.contains x || x.isFVar
+            unless occurs do
+              let (whole,as) ← (Mono.reify (bothParts (mkNatMul x c))).run atoms
+              atoms := as
+              occurs := whole.norm.all fun (_,l) => l.isEmpty || monos.contains (Mono.monomial as l)
+            if occurs then
+              rel := rel.push (mkNatMul k t,x,x,mkApp2 (mkConst ``Nat.mul_div_le) x k)
+              gain := some x
         for (u,h) in table.below.getD t #[] do
           let base := match bin? u ``HAdd.hAdd with
             | some (x,k) => if lit? k == some 1 then x else u
@@ -415,7 +434,7 @@ def consequences (level : Nat) : M (Array Expr) := do
             | 1 => known || (quotient && simple) || ((lit? other).isSome && (monos.contains c || quots.contains t && elsewhere.contains c))
             | 2 => simple
             | _ => true
-          unless fits do continue
+          unless fits || gain == some other do continue
           let pf := C ``scaled #[c,u,v,h]
           unless used.contains pf do
             used := used.insert pf

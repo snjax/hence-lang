@@ -1397,6 +1397,11 @@
  "tests/core/small/TenthOfGain.hence": [
   "6 proved"
  ],
+ "tests/core/small/TenthOfInterest.hence": [
+  "9 proved",
+  "10 proved",
+  "11 proved"
+ ],
  "tests/core/small/Term.hence": [
   "0 proved"
  ],
@@ -1446,6 +1451,11 @@
  ],
  "tests/core/small/TwiceTheGain.hence": [
   "5 refuted"
+ ],
+ "tests/core/small/TwiceTheInterest.hence": [
+  "8 proved",
+  "9 proved",
+  "10 refuted"
  ],
  "tests/core/small/Uneven.hence": [
   "10 proved",
