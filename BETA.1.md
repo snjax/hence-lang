@@ -211,8 +211,7 @@ Some rows name the archive of a run by the beginning of its SHA-256 digest. For 
 
 | Number | Run | Commit |
 | --- | --- | --- |
-| Faulty variants, all rejected: Limits 34, Token 35, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 108c356be |
-| The same for ShareLedger 35 | The same command | e6b08aa1d |
+| Faulty variants, all rejected: Limits 34, Token 35, ShareLedger 35, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 108c356be |
 | The same for PriceFeed 20, the shops 29, 31 and 32, and Savings 38 and 57 | The same command | e6b08aa1d |
 | The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy` as a whole, 94 together | e6b08aa1d |
 | 112 of 115 smaller specifications | `scripts/core_corpus.py` | e6b08aa1d |
