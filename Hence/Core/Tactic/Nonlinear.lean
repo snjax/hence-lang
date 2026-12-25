@@ -327,9 +327,11 @@ def consequences (level : Nat) : M (Array Expr) := do
         let above := table.above.getD t #[]
         for (v,h) in above do rel := rel.push (t,v,v,h)
         -- The greatest value of a quotient by a number, such as a rate, is computed and stands in no table. The same
-        -- for a remainder: `t ≤ x % 2^256` makes the fact `t < 2^256` redundant, and only the first one is kept.
+        -- for a remainder: `t ≤ x % 2^256` makes the fact `t < 2^256` redundant, and only the first one is kept. And for
+        -- a choice, such as the smaller of two words: the facts are about the two, not about the one that is taken.
         let byNumber (op : Name) (e : Expr) := (bin? e op).any (lit? ·.2 |>.isSome)
-        if (byNumber ``HDiv.hDiv t || above.any (byNumber ``HMod.hMod ·.1)) && !above.any (lit? ·.1 |>.isSome) then
+        let computed := byNumber ``HDiv.hDiv t || t.isAppOfArity ``ite 5 || above.any (byNumber ``HMod.hMod ·.1)
+        if computed && !above.any (lit? ·.1 |>.isSome) then
           if let some (K,h) ← hi t then rel := rel.push (t,L K,L K,h)
         -- A tenth of a gain is at most the gain. That is no fact, since it is always true, so no table has it.
         if let some (x,k) := bin? t ``HDiv.hDiv then
