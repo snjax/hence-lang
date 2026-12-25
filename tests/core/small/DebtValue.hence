@@ -1,0 +1,14 @@
+// VERIFIED
+// The divisor is stored shares plus a computed number of units that needs two words.
+contract DebtValue {
+  state loans, shares: uint256
+  invariant loans <= 2^112
+  external borrow(mine: UInt, n: UInt) {
+    require mine <= shares && loans + n <= 2^112
+    let units = min ? { units * (loans + 1) >= n * (shares + 1) }
+    let debt = (mine + units) * (loans + n) / (shares + units) + 1
+    shares += units
+    loans += n
+    return debt
+  }
+}

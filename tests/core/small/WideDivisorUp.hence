@@ -1,0 +1,26 @@
+// VERIFIED
+// The share of a debt that grows with the time, rounded up. The divisor can be wider than one word.
+contract WideDivisorUp {
+  const MAX = 2^112
+  const YEAR = 365 * 86400
+  state debt, shares, rate, last: uint256
+  invariant debt <= MAX && rate <= 10000
+
+  constructor(yearly: UInt) {
+    require yearly <= 10000
+    rate = yearly
+    last = now
+  }
+
+  function owed() = debt + debt * rate * (now - last) / (10000 * YEAR)
+
+  external borrow(amount: UInt) {
+    require amount > 0 && amount <= MAX
+    let fresh = if shares == 0 then amount else (amount * shares + owed() - 1) / owed()
+    require owed() + amount <= MAX
+    debt = owed() + amount
+    last = now
+    shares += fresh
+    return fresh
+  }
+}

@@ -108,9 +108,11 @@ private def number (xs : Array Expr) : Expr :=
   (xs.zipIdx.extract 1 xs.size).foldl (init := xs[0]!) fun e (x,i) => mkNatAdd e (mkNatMul x (L (2^(256*i))))
 
 /-- States `goal` for new variables in place of the terms `opaque_`, in a context of its own. It has the definitions
-behind the goal, the facts about the same variables, and `more`. The proof of `goal` is the second result. -/
-private def focus (hyps : Array (Expr × Expr)) (opaque_ : Array Expr) (more : Array (Expr × Expr)) (goal : Expr) :
-    MetaM (MVarId × Expr) := do
+behind the goal, the facts about the same variables, and `more`. With `wide` a fact counts also if only one of its
+variables is among them, such as the one that says of which number two words are the parts. The proof of `goal` is the
+second result. -/
+private def focus (hyps : Array (Expr × Expr)) (opaque_ : Array Expr) (more : Array (Expr × Expr)) (goal : Expr)
+    (wide := false) : MetaM (MVarId × Expr) := do
   let names := opaque_.zipIdx.map fun (e,i) => (if e.isFVar then `n else `w).appendIndexAfter i
   withLocalDeclsDND (names.map (·,mkConst ``Nat)) fun ys => do
     let sub (e : Expr) : Expr := e.replace fun t => (opaque_.findIdx? (· == t)).map (ys[·]!)
@@ -146,17 +148,19 @@ private def focus (hyps : Array (Expr × Expr)) (opaque_ : Array Expr) (more : A
     let given_ := (List.range all.size).filter (own.size ≤ ·)
     let mut (seen,used) := behind (given_.foldl (fun s i => collectFVars s all[i]!.1) (collectFVars {} goal)).fvarIds
     used := given_.foldl (·.insert ·) used
-    let start := seen
     let mut sizes := #[]
-    for i in facts do
-      let p := all[i]!.1
-      if let some (.fvar v,_) := rel? p ``LT.lt then
-        if defs.contains v then sizes := sizes.push (i,v); continue
-      let (vs,ds) := behind (collectFVars {} p).fvarIds
-      let free ← vs.toList.filterM fun v => return !defs.contains v && (← nat v)
-      if !free.isEmpty && free.all start.contains then
-        used := ds.fold (·.insert ·) (used.insert i)
-        seen := vs.fold (·.insert ·) seen
+    -- The facts with one of the variables bring others, and the bounds of those count too.
+    for one in if wide then [true,false] else [false] do
+      let start := seen
+      for i in facts do
+        let p := all[i]!.1
+        if let some (.fvar v,_) := rel? p ``LT.lt then
+          if defs.contains v then sizes := sizes.push (i,v); continue
+        let (vs,ds) := behind (collectFVars {} p).fvarIds
+        let free ← vs.toList.filterM fun v => return !defs.contains v && (← nat v)
+        if !free.isEmpty && (if one then free.any start.contains else free.all start.contains) then
+          used := ds.fold (·.insert ·) (used.insert i)
+          seen := vs.fold (·.insert ·) seen
     for (i,v) in sizes do if seen.contains v then used := used.insert i
     let chosen := all.zipIdx.filterMap fun (h,i) => if used.contains i then some h else none
     withLocalDeclsDND (chosen.map fun (p,_) => (`h,p)) fun hs => do
@@ -236,8 +240,9 @@ def divisionRound (g : MVarId) (prove : MVarId → Bool → MetaM (Option Open))
     let some (n,y,climbed) ← ladder? code o | continue
     if y == x then found := some (n,t,climbed)
   let word (e : Expr) : Expr := mkNatLT e base
-  let ask (opaque_ : Array Expr) (more : Array (Expr × Expr)) (goal : Expr) (join := true) : MetaM (Except Open Expr) := do
-    let (m,pf) ← focus hyps opaque_ more goal
+  let ask (opaque_ : Array Expr) (more : Array (Expr × Expr)) (goal : Expr) (join := true) (wide := false) :
+      MetaM (Except Open Expr) := do
+    let (m,pf) ← focus hyps opaque_ more goal wide
     match ← prove m join with
     | some o => return .error o
     | none => return .ok (← instantiateMVars pf)
@@ -265,12 +270,14 @@ def divisionRound (g : MVarId) (prove : MVarId → Bool → MetaM (Option Open))
   let small (e : Expr) : MetaM Expr := match sizes.find? (·.1 == word e) with
     | some (_,h) => return h
     | none => mkDecideProof (word e)
-  -- The fact can be about `x` or about the numbers behind it.
+  -- The fact can be about `x`, about the numbers behind it, or about a number that these are the words of.
   let about (goal : Expr) : MetaM (Except Open Expr) := do
     let state ← saveState
     if let .ok pf ← ask #[x] #[] goal then return .ok pf
     state.restore
-    ask #[] #[] goal
+    if let .ok pf ← ask #[] #[] goal then return .ok pf
+    state.restore
+    ask #[] #[] goal (wide := true)
   let pos ← match ← about (mkNatLT (L 0) x) with
     | .ok pf => pure pf
     | .error o => return some (some o)
@@ -405,9 +412,19 @@ def divisionRound (g : MVarId) (prove : MVarId → Bool → MetaM (Option Open))
       (mkNatEq r' (mkNatSub r (number ls))) false with
     | .ok pf => mkEqTrans pf (← mkCongrArg (.lam `n (mkConst ``Nat) (mkNatSub r (.bvar 0)) .default) hl)
     | .error o => return some (some o)
-  let hq ← match ← ask opaque_ (context ++ #[(← inferType total,total),(mkNatLT (L 0) x,pos)]) (mkNatEq q' (mkNatAdd q E)) with
+  let last := context ++ #[(← inferType total,total),(mkNatLT (L 0) x,pos)]
+  let state ← saveState
+  let hq ← match ← ask opaque_ last (mkNatEq q' (mkNatAdd q E)) with
     | .ok pf => pure pf
-    | .error o => return some (some o)
+    | .error _ => do
+      state.restore
+      -- The quotient can fit a word because of the numbers that the words are parts of, as in `(a+u)*n/(b+u)` with `a ≤ b`.
+      let nonzero ← mkAppM ``Nat.lt_of_lt_of_le #[← mkAppM ``Nat.mul_pos #[pos,← mkDecideProof (mkNatLT (L 0) base)],high]
+      let share ← mkAppM ``Division.estimate_share #[len,more,he,nonzero,h]
+      match ← ask (es.toList.eraseDups.toArray.filter fun e => (lit? e).isNone) (last.push (← inferType share,share))
+        (mkNatEq q' (mkNatAdd q E)) (wide := true) with
+      | .ok pf => pure pf
+      | .error o => return some (some o)
   g.assign (← mkAppM ``Division.round_words #[len,high,more,he,h,hr,hq])
   return some none
 
