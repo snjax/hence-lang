@@ -200,6 +200,31 @@ private partial def positiveFactors (e pos : Expr) (acc : Array (Expr × Expr) :
   | some (x,y) => positiveFactors y (C ``nonzero_right #[x,y,pos]) (positiveFactors x (C ``nonzero_left #[x,y,pos]) acc)
   | none => if (lit? e).isSome then acc else acc.push (e,pos)
 
+/-- A term without the number that it is multiplied by, such as the difference in `10^27*(a-b)`. -/
+private def bare (c : Expr) : Expr := match bin? c ``HMul.hMul with
+  | some (k,x) => if (lit? k).isSome then x else if (lit? x).isSome then k else c
+  | none => c
+
+/-- The differences in a term, but not those that something is divided by. -/
+private partial def outside (e : Expr) (acc : ExprSet) : ExprSet :=
+  if e.hasLooseBVars then acc else
+  match bin? e ``HDiv.hDiv <|> bin? e ``HMod.hMod with
+  | some (x,_) => outside x acc
+  | none =>
+    let acc := if (bin? e ``HSub.hSub).isSome then acc.insert e else acc
+    match e with
+    | .app f a => outside a (outside f acc)
+    | _ => acc
+
+/-- `1 ≤ b` for a divisor that is a difference, by linear arithmetic. The factors in a divisor have the order of the table of
+unknowns, and `x*u` would be another unknown than `u*x` in the facts. So these are written with the products of `b`. -/
+private def positive? (b : Expr) : M (Option Expr) := do
+  let goal := mkNatLE (L 1) b
+  if ← falsified goal then return none
+  let facts := #[mkApp (mkConst ``Nat.zero_le) b] ++ (← get).facts
+  let facts := (← alike facts).getD facts
+  omega? (← connected facts goal).toList goal
+
 /-- Nonlinear consequences of the facts. A higher level multiplies more comparisons. -/
 def consequences (level : Nat) : M (Array Expr) := do
   let mut types := #[]
@@ -242,7 +267,10 @@ def consequences (level : Nat) : M (Array Expr) := do
     if (lit? b).isNone then
       out := out.push (C ``quotient_low #[a,b])
       let (l,p) ← lo b
-      if 0 < l then out := out.push (C ``quotient_high #[a,b,C ``pos_of_lo #[b,L l,p,yes]])
+      -- That a difference is not zero says a fact about its two numbers, and no table has it for the difference.
+      let low ← if 0 < l then pure (some (l,p)) else if (bin? (bare b) ``HSub.hSub).isNone then pure none else do
+        pure ((← positive? b).map ((1,·)))
+      if let some (l,p) := low then out := out.push (C ``quotient_high #[a,b,C ``pos_of_lo #[b,L l,p,yes]])
       pairs := pairs.push (q,b)
     if let some (x,y) := bin? a ``HMul.hMul then
       if let some h ← derivedLe x b then out := out.push (C ``mul_div_le_right #[x,y,b,h])
@@ -271,6 +299,22 @@ def consequences (level : Nat) : M (Array Expr) := do
   let mut round := 0
   -- Every monomial, also those of one factor: a cofactor that occurs is worth a comparison.
   let mut monos : ExprSet := {}
+  -- Divisors that the facts also have outside of the quotients, as a side of a comparison or in a product. From
+  -- `N/d < 2^256` follows `N < 2^256*d`, and a fact such as `d ≤ N/2^256` needs just that. A divisor has a fixed order of its
+  -- terms, so differences are compared by their form.
+  let mut elsewhere : ExprSet := {}
+  let differs := quots.toArray.filterMap fun q => (bin? q ``HDiv.hDiv).bind fun (_,b) =>
+    if (bin? (bare b) ``HSub.hSub).isSome then some b else none
+  unless differs.isEmpty do
+    let mut forms : ExprSet := {}
+    for d in (types.foldl (fun s t => outside t s) {}).toArray do
+      let (f,as) ← (canonicalForm d true).run atoms
+      atoms := as
+      forms := forms.insert f
+    for b in differs do
+      let (f,as) ← (canonicalForm (bare b) true).run atoms
+      atoms := as
+      if forms.contains f then elsewhere := elsewhere.insert b
   let mut lists : Array (List Nat) := #[]
   while round < 3 do
     let mut fresh := #[]
@@ -368,7 +412,7 @@ def consequences (level : Nat) : M (Array Expr) := do
           let quotient := quots.contains t || quots.contains other
           let simple := factors.contains other || other.isFVar || quots.contains other
           let fits := match level with
-            | 1 => known || (quotient && simple) || ((lit? other).isSome && monos.contains c)
+            | 1 => known || (quotient && simple) || ((lit? other).isSome && (monos.contains c || quots.contains t && elsewhere.contains c))
             | 2 => simple
             | _ => true
           unless fits do continue

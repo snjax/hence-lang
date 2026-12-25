@@ -1,0 +1,10 @@
+contract MintOverRest {
+  const RAY = 10^27
+  error TooSmall(UInt)
+  external view mint(a: UInt, r: UInt, x: uint64, u: uint128, n: UInt, s: UInt) {
+    require a * RAY + u * x + RAY < 2^256
+    let m = max ? { m * (a * RAY + u * x + RAY - r * RAY) <= n * RAY * (s + 1) }
+    require m > 0 else TooSmall(n)
+    return m
+  }
+}

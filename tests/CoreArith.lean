@@ -2977,4 +2977,30 @@ example (n x y f g q m : Nat) (_ : f < x) (_ : g < y) (_ : q = n/((x-f)*(y-g))) 
 #guard_msgs (error, substring := true) in
 example (n x y f g q : Nat) (_ : f < x) (_ : g < y) (_ : q = n/((x-f)*(y-g))) (_ : n/((y-g)*(x-f)) ≤ 100) : q ≤ 99 := by core_arith
 
+/-! ### A quotient by a difference that would need more than one word -/
+
+-- the terms of the divisor in two orders
+example (n s a r u value : Nat) (_ : n < modulus) (_ : s < modulus) (_ : u + a*10^27 < modulus) (_ : r*10^27 ≤ u + a*10^27)
+  (_ : ¬ u + a*10^27 = r*10^27) (_ : modulus*modulus*(10^27*a+u-10^27*r) ≤ 10^27*(s*n) + 10^27*n ∨ 10^27*a+u-10^27*r ≤ 10^27*n*(1+s)/modulus)
+  (_ : value = n*10^27*(s+1)/(a*10^27+u-r*10^27)) (_ : value < modulus) : False := by core_arith
+-- a cap as a factor in the divisor
+example (n s a r u x w value : Nat) (_ : n < modulus) (_ : s < modulus) (_ : u ≤ 10^30) (_ : x < modulus)
+  (_ : (10^27*a + u * if 10^33 < x then 10^33 else x) ≤ modulus-1-10^27) (_ : r*10^27 ≤ modulus-1)
+  (_ : r*10^27 ≤ (a*10^27 + u * if 10^33 < x then 10^33 else x) + 10^27) (_ : ¬10^27 + (10^27*a + u * if 10^33 < x then 10^33 else x) = r*10^27)
+  (_ : modulus*modulus*(10^27 + (10^27*a + u * if 10^33 < x then 10^33 else x) - 10^27*r) ≤ 10^27*(s*n) + 10^27*n ∨ 10^27 + (10^27*a + u * if 10^33 < x then 10^33 else x) - 10^27*r ≤ 10^27*n*(1+s)/modulus)
+  (_ : w = if 10^33 < x then 10^33 else x) (_ : ¬a*10^27 + u*w + 10^27 - r*10^27 = 0) (_ : value = n*10^27*(s+1)/(a*10^27+u*w+10^27-r*10^27))
+  (_ : ¬value = 0) (_ : value < modulus) : False := by core_arith
+-- another fact changes the order of the factors in the divisor
+example (n s a r x u value : Nat) (_ : n ≤ modulus-1) (_ : s ≤ modulus-1) (_ : a ≤ modulus-1) (_ : r ≤ modulus-1) (_ : x ≤ 2^64-1) (_ : u ≤ 2^128-1)
+  (_ : 10^27*a + x*u ≤ modulus-1-10^27) (_ : r*10^27 ≤ modulus-1) (_ : r*10^27 ≤ a*10^27+u*x+10^27) (_ : ¬a*10^27+u*x+10^27 = r*10^27)
+  (_ : 1 ≤ (a*10^27 + u*x + 10^27 - r*10^27))
+  (_ : (10^27*(s*n) + 10^27*n)/((modulus*modulus)*(10^27 + (10^27*a + x*u) - 10^27*r))*(a*10^27 + u*x + 10^27 - r*10^27) ≤ modulus-1)
+  (_ : (modulus*modulus)*(10^27 + (10^27*a + x*u) - 10^27*r) ≤ (10^27*(s*n) + 10^27*n) ∨ (10^27 + (10^27*a + x*u) - 10^27*r) ≤ 10^27*n*(1+s)/modulus)
+  (_ : ¬modulus ≤ a*10^27+u*x) (_ : ¬(a*10^27 + u*x + 10^27 - r*10^27) = 0) (_ : value = n*10^27*(s+1)/(a*10^27 + u*x + 10^27 - r*10^27))
+  (_ : ¬value = 0) (_ : value < modulus) : False := by core_arith
+-- without the fact that the divisor is not zero
+/-- error: core_arith: -/
+#guard_msgs (error, substring := true) in
+example (n s a r u : Nat) (_ : r ≤ u + a) (_ : a+u-r ≤ n*(1+s)/modulus) (_ : n*(s+1)/(a+u-r) < modulus) : False := by core_arith
+
 end Hence.Core.Tactic.Tests
