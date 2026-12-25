@@ -776,6 +776,23 @@
   "6 proved",
   "7 refuted"
  ],
+ "tests/core/small/LastRower.hence": [
+  "11 proved",
+  "12 proved",
+  "13 proved",
+  "14 open"
+ ],
+ "tests/core/small/LastRowerLoose.hence": [
+  "9 proved",
+  "10 proved",
+  "11 refuted"
+ ],
+ "tests/core/small/LastRowerRate.hence": [
+  "9 proved",
+  "10 proved",
+  "11 proved",
+  "12 open"
+ ],
  "tests/core/small/LeastField.hence": [
   "7 proved",
   "8 refuted"
