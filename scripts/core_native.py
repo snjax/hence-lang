@@ -31,9 +31,9 @@ import core_stop
 ROOT = Path(__file__).resolve().parents[1]
 CODE = ROOT / ".lake/build/ir"
 FOLDER = ROOT / ".lake/build/native"
-# Everything that scripts/core.py, scripts/core_property.py and scripts/core_theorem.py import.
+# Everything that scripts/core.py, scripts/core_property.py and scripts/core_theorem.py import, and the commands of a file with theorems.
 ROOTS = ("Hence.Core.Certify", "Hence.Core.Spec.Import", "Hence.Core.Spec.Prove", "Hence.Core.Spec.Carry",
-         "Hence.Core.Theory.Project", "Hence.Core.Theory.Audit")
+         "Hence.Core.Theory.Project", "Hence.Core.Theory.Audit", "Hence.Core.Refute.Search")
 OPTIONS = "-O3", "-DNDEBUG", "-DLEAN_EXPORTING", "-fPIC"
 # Set it to "interpreted" and no library takes part.
 SWITCH = "HENCE_CORE_TACTICS"

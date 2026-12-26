@@ -1,0 +1,262 @@
+import Hence.Core.Spec.Replay
+
+/-!
+Runs a specification with numbers. `Spec.Record.replays` checks a run that somebody else has recorded; here the run is
+computed, with the numbers that `= ?`, `min ?` and `max ?` ask for. Nothing in this file is trusted: a trace that it
+finds counts only after `replays` has accepted each call.
+
+The world has several contracts with their specifications, the ether of every address, and tokens without a
+specification. Such a token is honest: `transfer` and `transferFrom` move exactly the amount and fail without cover.
+-/
+namespace Hence.Core.Refute
+open Spec
+
+/-- What an address holds of an asset. Ether is the asset zero. -/
+abbrev Purse := List ((Nat × Nat) × Nat)
+
+namespace Purse
+def held (p : Purse) (asset who : Nat) : Nat := (p.lookup (asset,who)).getD 0
+def put (asset who n : Nat) : Purse → Purse
+  | [] => [((asset,who),n)]
+  | (k,m) :: rest => if k = (asset,who) then (k,n) :: rest else (k,m) :: put asset who n rest
+/-- Moves an amount, if there is enough of it. -/
+def move (p : Purse) (asset a b n : Nat) : Option Purse :=
+  if p.held asset a < n then none else
+  let p := p.put asset a (p.held asset a - n)
+  some (p.put asset b (p.held asset b + n))
+end Purse
+
+/-- A contract in the world. While it calls others only the methods of an open window can be entered. -/
+structure Hosted where
+  spec : Core.Spec
+  store : Store := []
+  busy : Bool := false
+  window : Option (Store × List String) := none
+
+structure World where
+  time : Nat := 1000000000
+  purse : Purse := []
+  hosts : List (Nat × Hosted) := []
+
+namespace World
+def host (w : World) (a : Nat) : Option Hosted := w.hosts.lookup a
+def withHost (w : World) (a : Nat) (h : Hosted) : World :=
+  {w with hosts := if (w.host a).isSome then w.hosts.map fun (b,g) => if b = a then (b,h) else (b,g) else w.hosts ++ [(a,h)]}
+end World
+
+/-- One transaction, or a call inside of one. -/
+structure Deed where
+  caller : Nat
+  target : Nat
+  value : Nat := 0
+  input : Input
+  deriving Repr
+
+inductive Stop where
+  /-- The call reverts. -/
+  | fail (why : String)
+  /-- The specification has no result, or this program cannot find it. -/
+  | stuck (why : String)
+  deriving Repr
+
+/- ## The numbers that a condition asks for -/
+
+/-- The least number from `lo` on, up to `top`, where a condition with one change holds. -/
+def bisect (holds : Nat → Bool) (lo top : Nat) : Option Nat := Id.run do
+  if holds lo then return some lo
+  let mut a := lo
+  let mut d := 1
+  while !holds (lo+d) do
+    a := lo+d
+    d := 2*d
+    if lo+d > top then return none
+  let mut b := lo+d
+  while b-a > 1 do
+    let m := (a+b)/2
+    if holds m then b := m else a := m
+  return some b
+
+def largest : Nat := 2^512
+
+def pick (s : State) (c : Ctx) (env : List Nat) (k : Choice) (test : Expr) : Except Stop (Option Nat) :=
+  -- As a polynomial the condition is evaluated much faster.
+  let value : Nat → Option Nat := match test.sign s c env with
+    | some P => fun n => some (if 0 ≤ P.eval n then 1 else 0)
+    | none => fun n => test.eval s c (env ++ [n])
+  match k with
+  | .least => .ok (bisect (value · == some 1) 0 largest)
+  | .greatest =>
+    if value 0 != some 1 then .ok none else
+    match bisect (value · != some 1) 0 largest with
+    | some (n+1) => .ok (some n)
+    | _ => .ok none
+  | .only => match test with
+    | .op .eq x y =>
+      let side (e : Expr) (n : Nat) := e.eval s c (env ++ [n])
+      match side x 0, side y 0 with
+      | some a, some b =>
+        if a = b then .ok (some 0) else
+        let turned (n : Nat) : Bool := match side x n, side y n with
+          | some u, some v => if a < b then v ≤ u else u ≤ v
+          | _, _ => true
+        match bisect turned 0 largest with
+        | some n => .ok (if side x n == side y n && (side x n).isSome then some n else none)
+        | none => .ok none
+      | _, _ => .error (.stuck "a choice whose equation has no value at zero")
+    | _ => .error (.stuck "a choice that is not an equation")
+
+/- ## Calls -/
+
+/-- What a run has recorded so far. The records of calls inside stand before the one that made them. -/
+structure Log' where
+  world : World
+  records : Array (Nat × Record) := #[]
+
+abbrev Run := EStateM Stop Log'
+
+structure Seen where
+  choices : Array (Option Nat) := #[]
+  calls : Array Heard := #[]
+
+private def fail {α} (why : String) : StateT Seen Run α := throw (.fail why)
+
+private def value {α} (why : String) : Option α → StateT Seen Run α
+  | some v => pure v
+  | none => fail why
+
+mutual
+/-- A token without a specification. -/
+partial def token (me asset : Nat) (sig : Signature) (args : List Nat) : Run (List Nat) := do
+  let move (a b n : Nat) : Run (List Nat) := do
+    let w := (← get).world
+    match w.purse.move asset a b n with
+    | some p => modify ({· with world := {w with purse := p}}); return sig.outputs.map fun _ => 1
+    | none => throw (.fail "the token is not covered")
+  match sig.name, args with
+  | "transfer", [b,n] => move me b n
+  | "transferFrom", [a,b,n] => move a b n
+  | "balanceOf", [a] => return [(← get).world.purse.held asset a]
+  | "approve", _ => return sig.outputs.map fun _ => 1
+  | name, _ => throw (.stuck s!"no answer to {name} of a token")
+
+partial def commit (p : Core.Spec) (first : Bool) (l : Store) (us : List Update) : StateT Seen Run Store :=
+  match l.commit p first us with
+  | some (some l) => return l
+  | some none => fail "the changes cannot be booked"
+  | none => throw (.stuck s!"{p.name}: no result for the changes")
+
+partial def step (p : Core.Spec) (first : Bool) (c : Ctx) (f : Seat) (s : Spec.Step) : StateT Seen Run Seat := do
+  let ev (e : Expr) := value "an undefined value" (f.frame.eval c e)
+  let evs (es : List Expr) := value "an undefined value" (f.frame.evalAll c es)
+  let ask (q : Request) (window : Option (Store × List String)) (l : Store) (run : Run (List Nat)) : StateT Seen Run (Store × List Nat) := do
+    let some me := (← getThe Log').world.host c.self | throw (.stuck "no such contract")
+    modifyThe Log' fun g => {g with world := g.world.withHost c.self {me with store := l, busy := true, window := window}}
+    let answer ← run
+    let w := (← getThe Log').world
+    let some me' := w.host c.self | throw (.stuck "no such contract")
+    modifyThe Log' fun g => {g with world := w.withHost c.self {me' with busy := me.busy, window := me.window}}
+    modify fun x => {x with calls := x.calls.push ⟨q,window,.returned answer,me'.store⟩}
+    return (me'.store,answer)
+  match s with
+  | .bind e => return {f with env := f.env ++ [← ev e]}
+  | .choose k test =>
+    let n ← match pick f.store.state c f.env k test with | .ok n => pure n | .error e => throw e
+    modify fun x => {x with choices := x.choices.push n}
+    return {f with env := f.env ++ [← value "no such number" n]}
+  | .require test _ => if (← ev test) = 0 then fail "a condition of the source" else return f
+  | .write table keys change =>
+    return {f with updates := f.updates ++ [⟨table,← evs keys,← value "an undefined value" (change.eval f.frame c)⟩]}
+  | .emit event es =>
+    let vs ← evs es
+    let some d := p.events.find? (·.name == event) | fail "no such event"
+    if accepts (d.inputs.map Prod.fst) vs then return {f with logs := f.logs ++ [⟨event,vs⟩]} else fail "an event value too large"
+  | .call target sig es v trust during =>
+    let a ← ev target
+    let vs ← evs es
+    let v ← ev v
+    if !(accepts sig.inputs vs && v < 2^256) then fail "an argument too large"
+    let (l,window,us) ← if during.isEmpty then pure (f.store,none,f.updates) else do
+      let l ← commit p first f.store f.updates
+      pure (l,some (l,during),[])
+    let (l,rs) ← ask (.call a v sig vs trust) window l do
+      if ((← get).world.host a).isSome then enter ⟨c.self,a,v,.method sig.canonical vs⟩
+      else token c.self a sig vs
+    if !accepts sig.outputs rs then fail "a malformed answer"
+    return {f with store := if during.isEmpty then f.store else l, updates := us, env := f.env ++ rs}
+  | .send target v =>
+    let a ← ev target
+    let v ← ev v
+    if 2^256 ≤ v then fail "an amount too large"
+    discard <| ask (.send a v) none f.store do
+      if ((← get).world.host a).isSome then enter ⟨c.self,a,v,.plain⟩ else
+        let w := (← get).world
+        match w.purse.move 0 c.self a v with
+        | some q => modify ({· with world := {w with purse := q}}); return []
+        | none => throw (.fail "too little ether")
+    return f
+  | .create .. => throw (.stuck "a contract that creates others")
+
+/-- The values that a method has returned, or the variables at the end of the block. -/
+partial def body (p : Core.Spec) (first : Bool) (c : Ctx) (f : Seat) : Body → StateT Seen Run (Seat × Option (List Nat))
+  | .stop => return (f,none)
+  | .ret es => return (f,some (← value "an undefined value" (f.frame.evalAll c es)))
+  | .step _ _ s rest => do body p first c (← step p first c f s) rest
+  | .branch _ test yes no rest => do
+    let v ← value "an undefined value" (f.frame.eval c test)
+    let (g,out) ← body p first c f (if v = 0 then no else yes)
+    if out.isSome then return (g,out) else body p first c {g with env := f.env} rest
+  | .inline _ _ _ args inner rest => do
+    let vs ← value "an undefined value" (f.frame.evalAll c args)
+    let (g,out) ← body p first c {f with env := vs} inner
+    body p first c {g with env := f.env ++ out.getD []} rest
+
+/-- Runs a method of the contract at `me`, whose ether has arrived already, and records it. -/
+partial def method (p : Core.Spec) (first : Bool) (m : Method) (d : Deed) (door : Door) (args : List Nat) : Run (List Nat) := do
+  let w := (← get).world
+  let some h := w.host d.target | throw (.stuck "no such contract")
+  let c : Ctx := ⟨d.caller,d.target,d.value,w.purse.held 0 d.target,w.time⟩
+  if !accepts m.inputs args || (d.value != 0 && !m.payable) then throw (.fail "a bad call")
+  let store := if first then [] else h.store
+  let ((l,vs,logs),seen) ← (do
+    let (g,out) ← body p first c {store := store, env := args} m.body
+    let vs := out.getD []
+    if !accepts m.outputs vs then fail "a result too large"
+    return (← commit p first g.store g.updates,vs,g.logs) : StateT Seen Run (Store × List Nat × List Spec.Log)).run {}
+  let w := (← get).world
+  let some h := w.host d.target | throw (.stuck "no such contract")
+  let record : Record := ⟨door,c,store,seen.choices.toList,seen.calls.toList,.done l vs logs⟩
+  set ({(← get) with world := w.withHost d.target {h with store := l}, records := (← get).records.push (d.target,record)} : Log')
+  return vs
+
+/-- A call to a contract with a specification. -/
+partial def enter (d : Deed) : Run (List Nat) := do
+  let w := (← get).world
+  let some h := w.host d.target | throw (.stuck "no such contract")
+  let some q := w.purse.move 0 d.caller d.target d.value | throw (.fail "too little ether")
+  let m := match d.input with
+    | .plain => h.spec.receive
+    | .method sig _ => h.spec.methods.find? (·.canonical == sig)
+    | .invalid => none
+  let some m := m | throw (.fail "no such method")
+  if h.busy && !(d.input matches .method ..  && (h.window.any (·.2.contains m.name))) then throw (.fail "the contract is busy")
+  modify ({· with world := {w with purse := q}})
+  let args := match d.input with | .method _ args => args | _ => []
+  method h.spec false m d (if h.busy then .reenter h.window d.input else .enter d.input) args
+end
+
+/-- What a transaction does to the world, with a record of every call. -/
+def World.act (w : World) (d : Deed) : Except Stop (List Nat × Log') := match (enter d).run {world := w} with
+  | .ok vs g => .ok (vs,g)
+  | .error e _ => .error e
+
+/-- A new contract at the address `target`. -/
+def World.create (w : World) (p : Core.Spec) (caller target value : Nat) (args : List Nat) : Except Stop Log' :=
+  match w.purse.move 0 caller target value with
+  | none => .error (.fail "too little ether")
+  | some q =>
+    let w := {w with purse := q}.withHost target {spec := p}
+    match (method p true p.creation ⟨caller,target,value,.invalid⟩ (.create args) args).run {world := w} with
+    | .ok _ g => .ok g
+    | .error e _ => .error e
+
+end Hence.Core.Refute
