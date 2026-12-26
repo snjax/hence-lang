@@ -26,8 +26,11 @@ def Reply.confirms : Reply → Bool
   | .returned (v :: _) => v != 0
 
 /-- What one call to a token moves to the group, less what it moves away from it, if the token has confirmed it. Ether can go along
-    with any call. -/
-@[takes_for_granted "a token moves exactly the amount of each transfer that it confirms, and nothing if it answers false"]
+    with any call.
+
+    This believes the token. It counts too much if a token takes a fee, or confirms a transfer that it has not made. Where the source
+    declares no result, a call that does not fail counts as confirmed, and an answer `false` is not seen. -/
+@[takes_for_granted "tokens are honest: a transfer that a token confirms moves exactly its amount, without a fee. A call confirms it if it neither fails nor answers false. An answer that the source does not declare is not seen"]
 def Request.gain (G : Group) (token : Address) : Request × Reply → Int
   | (.call a v sig args _,r) => (if token = ether ∧ a ∈ G then (v : Int) else 0) + if a = token ∧ r.confirms then match sig.name, args with
     | "transfer", [to,n] => if to ∈ G then n else 0

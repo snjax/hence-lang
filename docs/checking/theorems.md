@@ -222,7 +222,13 @@ No invariant says this, so the proof goes over the calls. `R` says what is true 
 
 An address is a number, and so is an amount. A `bool` is compared with `true` or `false` on the right, as in `h.now.closed = true`. In a report it is 1 or 0.
 
-`h.gain` counts what the contract asks a token to move. That is what people really get **if the token is honest**: it moves exactly this amount and takes no fee. What people pay each other outside of the contract does not count.
+`h.gain` counts the transfers that the contract asks for and the token confirms. That is what people really get **if the token is honest**. A theorem with `h.gain` says nothing about a token that
+
+* takes a fee from a transfer,
+* confirms a transfer that it has not made, or
+* answers `false` where your `interface` declares no result. Then the contract does not see this answer, and the theorem does not either. Declare the `bool` and `require` it.
+
+What people pay each other outside of the contract does not count.
 
 The contract itself never counts as a member of the group, also if its address is in `G`.
 
