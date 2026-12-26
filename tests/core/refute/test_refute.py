@@ -39,7 +39,7 @@ STATEMENTS = {
  "Never": "∀ h : Life C.spec, h.calls.length = 0 → h.now.assets = 0"}
 # The statement, the contract, and whether it is false. One thread with a fixed seed takes the same way every time, so only the
 # time depends on the machine. These seeds were quick in a measurement. A change of the search can need others.
-SEEDS = {"Covered":4,"Helps":1,"Lasts":4,"NoInflation":4}
+SEEDS = {"Covered":1,"Helps":8,"Lasts":3,"NoInflation":1}
 CASES = [("NoArbitrage","BadPool",True),("NoArbitrage","GrossPool",True),("NoArbitrage","FairPool",False),
          ("OneVictim","OpenVault",True),("OneVictim","OneVirtualShare",False),("NoInflation","OneVirtualShare",True),
          ("Covered","HarborLimits",True),("Helps","HarborLimits",True),("Lasts","QuayMarket",True),("Principal","QuayMarket",False)]

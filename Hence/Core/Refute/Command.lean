@@ -1,6 +1,7 @@
 import Hence.Core.Refute.Search
 import Hence.Core.Refute.Solve
 import Hence.Core.Refute.Tell
+import Hence.Core.Theory.Words
 import Hence.Core.Refute.Quote
 
 /-!
@@ -37,6 +38,13 @@ def gap (a b : Nat) : Int :=
   else max (-2^290) (-(((b - a) * 10^30 + (a - 1)) / a : Nat))
 
 def gapLess (a b : Nat) : Int := if b ≤ a then a - b + 1 else gap a b - 1
+
+/-- What the group has paid and received in these calls, all added up. -/
+def turnover (G : Group) (token : Nat) (cs : List Call) : Nat := (cs.map fun c => (c.gain G token).natAbs).sum
+
+/-- `a - b` for a gain `a`. Who does nothing neither wins nor loses, and that is far from a gain. Who has paid and got back
+exactly as much is near, and nearer than who has lost one part in a million: often only a rounding is missing. -/
+def gapGain (moved : Nat) (a b : Int) : Int := if a ≤ b && moved = 0 then -2^290 else a - b
 
 def far (a b : Int) : Int := if a ≤ b then b - a else a - b
 
@@ -97,7 +105,9 @@ partial def broken (story : Lean.Expr) (e : Lean.Expr) (met : Bool := false) : M
   | some ``And, #[a,b] => mkAppM ``max #[← broken story a,← broken story b]
   | some ``Or, #[a,b] => mkAppM ``min #[← broken story a,← broken story b]
   | some ``LE.le, #[_,_,a,b] | some ``GE.ge, #[_,_,b,a] =>
-    if ← natural a then mkAppM ``gap #[a,b] else if ← number a then mkAppM ``HSub.hSub #[a,b] else decided e
+    if ← natural a then mkAppM ``gap #[a,b]
+    else if let some m ← moved? a then mkAppM ``gapGain #[m,a,b]
+    else if ← number a then mkAppM ``HSub.hSub #[a,b] else decided e
   | some ``LT.lt, #[_,_,a,b] | some ``GT.gt, #[_,_,b,a] =>
     if ← natural a then mkAppM ``gapLess #[a,b]
     else if ← number a then mkAppM ``HAdd.hAdd #[← mkAppM ``HSub.hSub #[a,b],toExpr (1 : Int)] else decided e
@@ -110,6 +120,13 @@ partial def broken (story : Lean.Expr) (e : Lean.Expr) (met : Bool := false) : M
     -- The name of a statement stands for its text.
     if let some e' ← delta? e then broken story e' else decided e
 where
+  moved? (a : Lean.Expr) : MetaM (Option Lean.Expr) := do
+    match a.getAppFn.constName?, a.getAppArgs.toList.reverse with
+    | some ``Life.gain, token :: g :: h :: _ =>
+      return some (← mkAppM ``turnover #[← mkAppM ``Life.outside #[h,g],token,← mkAppM ``Life.calls #[h]])
+    | some ``Life.gainAfter, token :: g :: n :: h :: _ =>
+      return some (← mkAppM ``turnover #[← mkAppM ``Life.outside #[h,g],token,← mkAppM ``List.drop #[n,← mkAppM ``Life.calls #[h]]])
+    | _, _ => return none
   delta? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
     let some c := e.getAppFn.constName? | return none
     if [``Not,``Iff,``Exists,``Ne,``List.Mem,``Membership.mem].contains c then return none
@@ -416,7 +433,6 @@ where
     if x.hasAnyFVar (· != h.fvarId!) then return none
     let f ← a.guess fun _ h' => return x.replaceFVar h h'
     return some ((← unsafe evalStory α f ty) t)
-  /-- The words of Theory/Words.lean, which the search does not import. -/
   gained (x : Lean.Expr) : MetaM (Option Gained) := do
     let nat := .const ``Nat []
     let of (g token n : Lean.Expr) : MetaM (Option Gained) := do
@@ -425,8 +441,8 @@ where
       let some n ← value Nat nat n | return none
       return some ⟨g,token,n⟩
     match x.getAppFn.constName?, x.getAppArgs.toList.reverse with
-    | some `Hence.Core.Spec.Life.gain, token :: g :: _ => of g token (toExpr (0 : Nat))
-    | some `Hence.Core.Spec.Life.gainAfter, token :: g :: n :: _ => of g token n
+    | some ``Life.gain, token :: g :: _ => of g token (toExpr (0 : Nat))
+    | some ``Life.gainAfter, token :: g :: n :: _ => of g token n
     | _, _ => return none
   side (x : Lean.Expr) : MetaM (Option Int) := do
     let x := x.replaceFVars (values.map (·.1)) (values.map (·.2))

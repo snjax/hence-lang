@@ -452,9 +452,6 @@ def solved (z : Z3) (a : Arena) (p : Core.Spec) (ways : Story → Ways) (l : Lin
     if l'.score > 0 then return some l'
   return none
 
-/-- Who calls what in which order, whatever the amounts. -/
-def Line.shape (l : Line) : UInt64 := hash (l.start,l.moves.toList.map fun m => (m.caller,m.target,m.method))
-
 /-- `explore`, where Z3 looks for amounts now and then: each order of calls is asked about once. -/
 def exploreWith (a : Arena) (help : Option (Line → IO (Option Line)))
     (unlock : Option (Line → Move → IO (Option Line))) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool) : IO Report := do

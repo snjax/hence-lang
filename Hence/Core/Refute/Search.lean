@@ -84,6 +84,13 @@ structure Played where
   values : List Nat
   records : Array (Nat × Record)
   told : Array Nat := #[]
+  /-- It has changed no balance and no state, like a payment of nothing. -/
+  hollow : Bool := false
+
+/-- The same balances and states. An entry that is zero says as much as none. -/
+def World.same (v w : World) : Bool :=
+  let real {α : Type} (xs : List (α × Nat)) := xs.filter (·.2 != 0)
+  real v.purse == real w.purse && (v.hosts.map fun (a,h) => (a,real h.store)) == (w.hosts.map fun (a,h) => (a,real h.store))
 
 def Move.play (w : World) (m : Move) : Except Stop (World × Played) := do
   let w := {w with time := w.time + m.wait, told := (m.told.map (·.read w)).toList}
@@ -92,7 +99,7 @@ def Move.play (w : World) (m : Move) : Except Stop (World × Played) := do
   let got := g.world.purse.foldl (init := w.got) fun got ((a,b),n) =>
     let before := w.purse.held a b
     if before < n then got.put a b (n - before) else got
-  return ({g.world with told := [], got := got},⟨m.wait,d,vs,g.records,m.told.map (·.read w)⟩)
+  return ({g.world with told := [], got := got},⟨m.wait,d,vs,g.records,m.told.map (·.read w),w.same g.world⟩)
 
 /- ## What can be tried -/
 
@@ -328,11 +335,25 @@ def next (s : Setup) (x : Course) : Rand (Option (Move × Course)) := do
     | .error _ => m ← m.changed s x.world
   return none
 
+/-- Who has used which methods, where only the order of their first calls names the people. Calls without an effect do not
+count. An attack that lacks one call and a harmless history can end in the same kind of situation, and the harmless one often
+looks better. -/
+def Course.parts (x : Course) : UInt64 := Id.run do
+  let mut people : Array Nat := #[]
+  let mut seen : List UInt64 := []
+  for p in x.played do
+    if p.hollow then continue
+    unless people.contains p.deed.caller do people := people.push p.deed.caller
+    let k := hash (people.idxOf p.deed.caller,p.deed.target,match p.deed.input with | .method s _ => s | _ => "")
+    unless seen.contains k do seen := k :: seen
+  return seen.foldl (· + mixHash 7 ·) 0
+
 /-- A sequence that can be played from one of the beginnings, and how far it breaks the statement. -/
 structure Line where
   start : Nat := 0
   moves : Array Move := #[]
   score : Int := 0
+  parts : UInt64 := 0
   deriving Repr
 
 /-- Plays the moves and leaves out those that fail. -/
@@ -343,11 +364,11 @@ def replay (a : Arena) (l : Line) : Line × Course := Id.run do
     if let .ok (w,p) := m.play x.world then
       x := {x with world := w, played := x.played.push p}
       out := out.push m
-  return ({l with moves := out, score := a.score x},x)
+  return ({l with moves := out, score := a.score x, parts := x.parts},x)
 
 /-- Appends moves as long as one of a few helps. -/
 def complete (s : Setup) (l : Line) (x : Course) (tries : Nat) : Rand Line := do
-  let mut l := {l with score := s.arena.score x}
+  let mut l := {l with score := s.arena.score x, parts := x.parts}
   let mut x := x
   for _ in [0:4] do
     if l.moves.size ≥ s.arena.longest then break
@@ -356,7 +377,7 @@ def complete (s : Setup) (l : Line) (x : Course) (tries : Nat) : Rand Line := do
       if let some (m,x') ← next s x then
         let v := s.arena.score x'
         if v > (match found with | some (k,_) => k.score | none => l.score) then
-          found := some ({l with moves := l.moves.push m, score := v},x')
+          found := some ({l with moves := l.moves.push m, score := v, parts := x'.parts},x')
     let some (l',x') := found | break
     l := l'; x := x'
   return l
@@ -398,7 +419,7 @@ def Course.kind (x : Course) (sized : Bool) : UInt64 := Id.run do
 abbrev Pool := Std.HashMap UInt64 Line
 
 def Pool.keep (pool : Pool) (k : UInt64) (l : Line) : Pool :=
-  let k := mixHash k (hash l.moves.size)
+  let k := mixHash (mixHash k l.parts) (hash l.moves.size)
   match pool[k]? with
   | some old => if old.score < l.score || old.score = l.score && l.moves.size < old.moves.size then pool.insert k l else pool
   | none => if pool.size < 5000 then pool.insert k l else pool
@@ -515,12 +536,92 @@ def attempt (s : Setup) (pool : Pool) (kept best : Array Line) : Rand (Line × P
     if ← chance 20 then (l,x) := replay s.arena {l with moves := l.moves.extract 0 (← below (l.moves.size + 1))}
   for _ in [0:← below (min 4 (s.arena.longest - l.moves.size) + 1)] do
     if let some (m,x') ← next s x then
-      l := {l with moves := l.moves.push m, score := s.arena.score x'}; x := x'
+      l := {l with moves := l.moves.push m, score := s.arena.score x', parts := x'.parts}; x := x'
       pool := pool.keep (x.kind s.sized) l
   let done ← complete s l x 8
   let (done,more) ← if done.moves.isEmpty then pure (done,pool) else improve s pool done 6
   pool := more
   return (done,pool.keep ((replay s.arena done).2.kind s.sized) done)
+
+/-- Who calls what in which order, whatever the amounts. -/
+def Line.shape (l : Line) : UInt64 := hash (l.start,l.moves.toList.map fun m => (m.caller,m.target,m.method))
+
+/-- The same call with other amounts below `size`. An amount that refers to something, such as all that somebody has, mostly
+stays. -/
+def Move.redrawn (s : Setup) (size : Nat) (m : Move) : Rand Move := do
+  let some y := s.ways.find? fun y => y.target = m.target && y.method == m.method | return m
+  let draw (n : Amount) : Rand Amount := do
+    if let .part .. := n then if ← chance 60 then return n
+    if ← chance 10 then return n
+    return .lit (1 + (← below size))
+  let args ← (m.args.zipIdx).mapM fun (n,i) => match y.slots[i]? with
+    | none => pure n
+    | some slot => match slot.ty with
+      | .address | .bool | .index _ => pure n
+      | _ => draw n
+  return {m with args, value := ← if m.value == .lit 0 then pure m.value else draw m.value}
+
+/-- Rounding, shares and prices depend on how amounts compare, and numbers that are chosen one by one hardly ever fit
+together. So all amounts of a history get one order of magnitude. -/
+def size : Rand Nat := among #[8,64,1000,10^6,10^18] 1000
+
+def better (x y : Line) : Bool := x.score > y.score || x.score = y.score && x.moves.size < y.moves.size
+
+/-- The best lines so far with this one, if it is better than the one with the same `parts`. -/
+def listed (best : Array Line) (l : Line) : Array Line :=
+  if l.moves.isEmpty then best else
+  match best.findIdx? (·.parts = l.parts) with
+  | some i => if (best[i]?.map (better l)).getD false then (best.set! i l).qsort better else best
+  | none => ((best.push l).qsort better).extract 0 24
+
+/-- A line of the pool, where every way to share the methods is equally likely. Most lines are variants of a few harmless
+ones. Half of the time it is one of its best four, and half of the time one of the ways that came nearest. -/
+def sample (groups : Array (Array Line)) : Rand Line := do
+  let g ← if ← chance 50 then among groups #[] else among (groups.extract 0 24) #[]
+  if ← chance 50 then among g {} else among (g.extract 0 4) {}
+
+def grouped (pool : Pool) : Array (Array Line) :=
+  let m : Std.HashMap UInt64 (Array Line) := pool.fold (init := {}) fun m _ l =>
+    if l.moves.size < 2 || l.score ≤ ruledOut then m else m.insert l.parts ((m.getD l.parts #[]).push l)
+  let first (g : UInt64 × Array Line) : Line := g.2[0]?.getD {score := ruledOut}
+  -- In an order that depends on the lines only.
+  ((m.toArray.map fun (k,g) => (k,g.qsort better)).qsort fun x y =>
+    (first x).score > (first y).score || (first x).score = (first y).score && x.1 < y.1).map (·.2)
+
+/-- The best history in which one of the calls comes twice, one after the other. What costs somebody a rounding once costs it
+again. -/
+def repeated (s : Setup) (l : Line) : Line := Id.run do
+  if l.moves.size ≥ s.arena.longest then return l
+  let mut best := {l with score := ruledOut}
+  for i in [0:l.moves.size] do
+    let some m := l.moves[i]? | break
+    let (l',_) := replay s.arena {l with moves := l.moves.insertIdx! i m}
+    if l'.moves.size > l.moves.size && l'.score > best.score then best := l'
+    if best.score > 0 then break
+  return if best.score > ruledOut then best else l
+
+/-- The best history in which one of the calls comes at another time. -/
+def moved (s : Setup) (l : Line) : Rand Line := do
+  let i ← below l.moves.size
+  let some m := l.moves[i]? | return l
+  let rest := l.moves.eraseIdx! i
+  let mut best := {l with score := ruledOut}
+  for j in [0:l.moves.size] do
+    if j = i then continue
+    let (l',_) := replay s.arena {l with moves := rest.insertIdx! j m}
+    if l'.moves.size = l.moves.size && l'.score > best.score then best := l'
+    if best.score > 0 then break
+  return if best.score > ruledOut then best else l
+
+/-- The best of some tries to redraw the amounts. -/
+def settled (s : Setup) (l : Line) (tries : Nat) : Rand Line := do
+  let mut best := l
+  for _ in [0:tries] do
+    let size ← size
+    let (l',_) := replay s.arena {l with moves := ← l.moves.mapM (·.redrawn s size)}
+    if l'.score > best.score then best := l'
+    if best.score > 0 then break
+  return best
 
 structure Report where
   line : Option Line := none
@@ -544,22 +645,40 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fu
   let mut g : Dice := {bits := 0x9E3779B97F4A7C15 * (seed + 1)}
   let mut pool : Pool := {}
   let mut kept : Array Line := #[]
+  let mut groups : Array (Array Line) := #[]
   let mut best : Array Line := #[]
   let begun ← IO.monoMsNow
   let mut n := 0
   while (← IO.monoMsNow) - begun < ms do
     if ← stop (n+1) then break
-    if n % 50 = 0 then kept := pool.toArray.map (·.2)
+    if n % 20 = 0 then
+      kept := pool.toArray.map (·.2)
+      groups := grouped pool
     n := n+1
     let ((l,pool'),g') := (attempt s pool kept best).run g
     g := g'; pool := pool'
     if l.score > 0 then
       return {line := some (shorten a (round a (shorten a l))), attempts := n, calls := g.calls, kinds := pool.size}
+    -- The order of some calls may be right and only the amounts wrong. Sometimes one call is missing too.
+    if !groups.isEmpty then
+      let ((l,x),g') := (do
+        let l ← sample groups
+        let k ← below 10
+        let l ← if k < 4 then pure (repeated s l)
+          else if k < 6 then moved s l
+          else settled s (← if k < 8 then pure (replay s.arena {l with moves := ← longer s l}).1 else pure l) 16
+        return (l,(replay s.arena l).2) : Rand (Line × Course)).run g
+      g := g'
+      if l.score > 0 then
+        return {line := some (shorten a (round a (shorten a l))), attempts := n, calls := g.calls, kinds := pool.size}
+      if l.score > ruledOut && !l.moves.isEmpty then
+        pool := pool.keep (x.kind s.sized) l
+        best := listed best l
     -- Now and then somebody else looks for amounts, for the order of calls just made or for one that was kept.
-    if n % 8 = 0 then
+    if n % 16 = 0 then
       let (pick,g') := (below (2^40)).run g
       g := g'
-      if let some l ← help (if n % 16 = 0 && !kept.isEmpty then kept else #[l]) pick then
+      if let some l ← help (if n % 32 = 0 && !kept.isEmpty then kept else #[l]) pick then
         return {line := some (shorten a (round a (shorten a l))), attempts := n, calls := g.calls, kinds := pool.size, helped := true}
     -- A method that hardly ever went through, after one of the kept lines.
     if n % 6 = 5 && !kept.isEmpty then
@@ -582,12 +701,9 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fu
             return {line := some (shorten a (round a (shorten a l))), attempts := n, calls := g.calls, kinds := pool.size, helped := true}
           pool := pool.keep (x.kind s.sized) l
           kept := kept.push l
-          if l.score > ruledOut then best := (#[l] ++ best).extract 0 24
-    -- One line for each score. Otherwise lines in which nothing happens fill the list.
-    unless l.moves.isEmpty do
-      best := match best.findIdx? (·.score = l.score) with
-        | some i => if l.moves.size < ((best[i]?.map (·.moves.size)).getD 0) then best.set! i l else best
-        | none => ((best.push l).qsort (fun x y => x.score > y.score)).extract 0 24
+          if l.score > ruledOut then best := listed best l
+    -- One line for each way to share the methods. Otherwise lines that differ in their numbers only fill the list.
+    best := listed best l
   return {best := best[0]?, attempts := n, calls := g.calls, kinds := pool.size}
 
 end Hence.Core.Refute
