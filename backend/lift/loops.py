@@ -1104,6 +1104,8 @@ PAID = 2**24        # the gas of a transaction. A bound above it says nothing, s
 
 def gas(tree, bounds):
     """The most gas of a method, if BOUNDS has the most rounds of each loop by its number. None if one is missing."""
+    if any(b.free for b in nodes(tree)):
+        return None
     known = {}      # paths join, so a block can stand behind many of them
 
     def go(b, size):

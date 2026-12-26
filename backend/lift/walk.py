@@ -101,6 +101,7 @@ class Block:
     asked: list = field(default_factory=list, repr=False)       # what was known here and made a difference: conditions, values of slots, what was warm
     marks: list = field(default_factory=list, repr=False)       # the jump targets inside, where another path may join
     done: bool = False
+    free: bool = False  # whether it copies, hashes or logs data of a length that nobody knows, so its gas has no bound
     begin: tuple = ()   # for meet.py: ((place in the stack or the memory, its word), ...) at the beginning
 
 
@@ -603,6 +604,7 @@ class Walk:
             case "keccak":
                 self.touch(b, *a)
                 b.gas += 6*((a[1]+31)//32) if isinstance(a[1], int) else 0
+                b.free |= not isinstance(a[1], int)
                 return self.hashed(s, *a)
             case "sload" | "tload":
                 return self.load(s, b, pc, name[0] == "t", a[0])
@@ -614,7 +616,6 @@ class Walk:
                 b.steps.append(("tstore" if t else "store", pc, a[0], a[1]))
                 return
             case "balance" | "extcodesize" | "extcodehash":
-                self.warm(s, b, ("account", a[0]), 2500)
                 x = self.fresh(s, b, name, a[0])
                 b.steps.append(("read", pc, x))
                 return x
@@ -627,15 +628,15 @@ class Walk:
         if name.startswith("log"):
             self.touch(b, *a[:2])
             b.gas += 8*a[1] if isinstance(a[1], int) else 0
+            b.free |= not isinstance(a[1], int)
             b.steps.append(("log", pc, tuple(a[2:]), s.memory.read(*a[:2]) if a[1] != 0 else ()))
             return
         if name in CALLS:
             value = a.pop(2) if CALLS[name] else 0
             self.touch(b, a[2], a[3])
             self.touch(b, a[4], a[5])
-            self.warm(s, b, ("account", a[1]), 2500)
             x = self.fresh(s, b, name)
-            b.gas += 34000*(value != 0)
+            b.gas += 34000 if value != 0 else 2600      # the account can delegate, and the price with ether has this already
             b.steps.append(("call", pc, x, a[1], value, s.memory.read(a[2], a[3]) if a[3] != 0 else (), a[0]))
             s.reply = x
             s.stored = [w for w in s.stored if name == "staticcall"]
@@ -663,6 +664,7 @@ class Walk:
         to, at, n = a
         self.touch(b, to, n)
         b.gas += 3*((n+31)//32) if isinstance(n, int) else 0
+        b.free |= not isinstance(n, int)
         if n == 0:
             return
         if name == "mcopy":

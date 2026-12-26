@@ -28,11 +28,11 @@ def memory(size):
 
 
 def price(b, size=0, known=None):
-    """The most gas from here on, or None if a loop has no bound. SIZE is the memory so far."""
+    """The most gas from here on, or None if it has no bound. SIZE is the memory so far."""
     known, size, e = {} if known is None else known, max(size, b.size), b.end
     if (id(b), size) not in known:
         ends = [price(x, size, known) for x in e if isinstance(x, walk.Block)] or [memory(size)]
-        known[id(b), size] = None if None in ends or e[0] in ("loop", "again") else b.gas + max(ends)
+        known[id(b), size] = None if None in ends or b.free or e[0] in ("loop", "again") else b.gas + max(ends)
     return known[id(b), size]
 
 
