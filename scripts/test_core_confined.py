@@ -37,8 +37,10 @@ PURSE = """contract Purse {
   state donor: address
   constructor() payable { donor = caller }
   external view first(): address = donor
-}
+%s}
 """
+# With the second one the donor has a slot. Without it only the constructor writes the donor, who then stands in the code.
+PURSES = {"in the code": PURSE % "", "in a slot": PURSE % "  external pass(next: address) { require caller == donor  donor = next }\n"}
 THIEF = b"\x73" + bytes.fromhex("bad0" * 10)
 # PUSH0 four times, SELFBALANCE, PUSH20, GAS, CALL, POP.
 STEAL = b"\x5f" * 4 + b"\x47" + THIEF + b"\x5a\xf1\x50"
@@ -80,8 +82,9 @@ class Hidden(unittest.TestCase):
     def build(self, transient=None, op=None, method="ring", hints=None):
         lower, compiled = core.upgrade.lower, codegen.compile
 
-        def altered_hints(*args, **more):
-            out = compiled(*args, **more)
+        def altered_hints(program, options, **more):
+            # Otherwise a hidden word that only the constructor writes would stand in the code.
+            out = compiled(program, replace(options, stored=((HIDDEN, HIDDEN),)), **more)
             if hints:
                 hints(out.hints)
             return out
@@ -137,32 +140,35 @@ class Hidden(unittest.TestCase):
     def test_the_ether_of_a_constructor(self):
         link = codegen.link
 
-        def verify(added, example=None):
+        def verify(text, added, example=None):
             def linked(items, *rest):
                 if ("data", "runtime") in items:
-                    # Directly before the size, DUP1 and the place of the runtime, which the constructor returns.
-                    place = items.index(("ref", "runtime")) - 2
+                    # Directly before the size, DUP1 and the place of the runtime, which the constructor returns. If it fills
+                    # the code in the memory first, directly before RETURN.
+                    end = ("ref", "runtime")
+                    place = items.index(end) - 2 if end in items else items.index(b"\xf3")
                     items = [*items[:place], *added, *items[place:]]
                 return link(items, *rest)
 
             with TemporaryDirectory(prefix="hence-purse-") as folder:
                 source = Path(folder) / "Purse.hence"
-                source.write_text(PURSE)
+                source.write_text(text)
                 with patch.object(codegen, "link", linked):
                     return core.build(source, Path(folder) / "package", 1 << 24, example=example)
 
-        honest = verify([])
-        self.assertEqual(honest["status"], "verified")
-        # PUSH0, POP. So it is not the place of the added code that is refused.
-        self.assertEqual(verify([b"\x5f\x50"])["status"], "verified")
-        for name, (added, why) in THEFTS.items():
-            with self.subTest(theft=name):
-                # No example of a creation is found with this code. The proofs come first only if the package names one.
-                with self.assertRaises(core.Rejected) as caught:
-                    verify(added, honest["example"])
-                row = caught.exception.open[0]
-                self.assertEqual((row["method"], row["reason"]), ("constructor", "unsupported"))
-                self.assertRegex(row["goal"], f"^pc [0-9]+: {why}$")
+        for where, text in PURSES.items():
+            honest = verify(text, [])
+            self.assertEqual((honest["status"], "engraved" in honest), ("verified", where == "in the code"))
+            # PUSH0, POP. So it is not the place of the added code that is refused.
+            self.assertEqual(verify(text, [b"\x5f\x50"])["status"], "verified")
+            for name, (added, why) in THEFTS.items():
+                with self.subTest(donor=where, theft=name):
+                    # No example of a creation is found with this code. The proofs come first only if the package names one.
+                    with self.assertRaises(core.Rejected) as caught:
+                        verify(text, added, honest["example"])
+                    row = caught.exception.open[0]
+                    self.assertEqual((row["method"], row["reason"]), ("constructor", "unsupported"))
+                    self.assertRegex(row["goal"], f"^pc [0-9]+: {why}$")
 
     def test_a_new_table_in_the_place_of_an_old_one(self):
         """The second version drops the votes and begins to count strikes. Nobody has erased the votes."""

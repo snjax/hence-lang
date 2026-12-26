@@ -32,7 +32,8 @@ class Certificate(Exception):
 
 
 def certificate(source, folder):
-    def stop(*args, **options):
+    def stop(*args, questions=0, **options):
+        # the limit of hard questions is no part of the certificate
         raise Certificate(core.certificate(*args, **options))
     old, core.check = core.check, stop
     try:
