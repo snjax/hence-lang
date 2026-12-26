@@ -1210,6 +1210,8 @@ def abi(spec):
     out += [dict(type="error", name=e["name"], inputs=slots(e["inputs"])) for e in spec["errors"]]
     if spec["receive"]:
         out.append(dict(type="receive", stateMutability="payable"))
+    if spec.get("any"):
+        out.append(dict(type="fallback", stateMutability="payable"))
     return out
 
 

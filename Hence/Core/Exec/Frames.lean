@@ -298,7 +298,7 @@ theorem doors_flow [Hash] {w : Way} {W : Spec.Window} {c : Spec.Ctx} {g : Nat}
     unfold Abi.input
     split
     · rfl
-    · rw [target,method]; rfl
+    · rw [target,method]; dsimp only; split <;> rfl
   | some m =>
     simp only [List.mem_cons,taken,false_or,List.mem_filter,listed,true_and,found,Option.any_some]
     unfold Abi.input
@@ -498,7 +498,7 @@ structure Reaches (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Ph
 
 theorem reaches (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : Open.Entry P asked me j f φ) (path : Open.Path asked (start j f) vs p)
     (fair : Open.Fairly me (P.rules asked me) vs) (served : P.Served vs) : Reaches P asked me φ j f vs p := by
-  obtain ⟨w,mem,facts,claim,target⟩ := ways_cover P (entryVal asked j f)
+  obtain ⟨w,mem,facts,claim,target,_⟩ := ways_cover P (entryVal asked j f)
   obtain ⟨cuts,n,ls,ok,bound,settled⟩ := cert.explored w mem
   have known : ∀ x ∈ P.known, x.holds (entryVal asked j f) := known_holds (open_wf e) fun free => by
     rcases entry_doors (σ := entryVal asked j f) cert e rfl rfl target with ⟨_,s,_,_,stands,valid⟩ | ⟨shut,_⟩

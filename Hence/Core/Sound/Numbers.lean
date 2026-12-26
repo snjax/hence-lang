@@ -13,7 +13,7 @@ namespace Before
 def input (p : Core.Spec) (data : Bytes) : Spec.Input :=
   if data = [] then .plain else
   match Abi.target p data with
-  | none => .invalid
+  | none => if p.receiver.isSome then .plain else .invalid
   | some m =>
     if data.length < 4+32*Abi.words m.inputs then .invalid
     else .method m.canonical (Abi.values (flat m.inputs) (Abi.head data (Abi.words m.inputs)))

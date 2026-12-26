@@ -132,7 +132,8 @@ inductive Decl where
   | creation (head : Head) (body : List Stmt)
   | transition (name : String) (params : List Param) (body : List Stmt)
   | method (head : Head) (domain : Option Term) (body : List Stmt)
-  | receive (body : List Stmt)
+  /-- With `any` also for calls that name no method. -/
+  | receive (any : Bool) (body : List Stmt)
   deriving Repr, Inhabited
 
 structure Contract where
@@ -867,9 +868,10 @@ def declaration : P Decl := do
     if ← accept "=" then return .method h domain [.ret line (← source)]
     return .method h domain (← body)
   | "receive" =>
+    let any ← acceptWord "any"
     expect "("
     expect ")"
-    return .receive (← body)
+    return .receive any (← body)
   | "guard" => error "calls are closed to reentry by default, remove the guard declaration"
   | _ => error s!"unknown declaration {word}"
 

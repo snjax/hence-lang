@@ -1,0 +1,25 @@
+// VERIFIED
+// `receive any()` answers plain ether and every call that names no other method, whatever stands behind the selector.
+// The selector of pricePaid() is 0x89794d00. The three bytes 0x89794d alone name no method.
+contract ReceiveAny {
+  entity Holder(who: address) { balance: uint256 }
+  state total: uint256
+  invariant sum(Holder.balance) == total
+  event Deposit(address, UInt)
+
+  transition put() {
+    Holder(caller).balance += paid
+    total += paid
+    emit Deposit(caller, paid)
+  }
+  external payable deposit() { put() }
+  receive any() { put() }
+
+  external withdraw(n: uint256) {
+    Holder(caller).balance -= n
+    total -= n
+    send(caller, n) during (receive)
+  }
+  external view pricePaid(): UInt = total
+  external view balanceOf(who: address): uint256 = Holder(who).balance
+}

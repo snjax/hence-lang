@@ -379,7 +379,7 @@ Meaning: [`Body.inline`](../../Hence/Core/Spec/Syntax.lean), with its rule in [`
 ## Plain ether
 
 ```ebnf
-Receive     = "receive" "(" ")" Block .
+Receive     = "receive" [ "any" ] "(" ")" Block .
 ```
 
 `receive() { … }` is the method for a call without any data. It has no parameters and no result, and it accepts ether:
@@ -399,7 +399,27 @@ contract Jar {
 
 A contract without it rejects such a call. No specification can prevent every payment: ether also arrives as a reward of a block or from `SELFDESTRUCT`, and then no code of the contract runs.
 
-There is no method for calls with unknown data. They revert.
+A call that names no method reverts. With `receive any()` it is answered as well:
+
+```hence verified
+contract Wrapped {
+  entity Holder(who: address) { balance: uint256 }
+
+  receive any() { Holder(caller).balance += paid }
+
+  external withdraw(amount: UInt) {
+    Holder(caller).balance -= amount
+    send(caller, amount)
+  }
+}
+```
+
+* **It answers empty data, less than four bytes, and every selector that no method has.** A known method with too few arguments still reverts.
+* **The data cannot be read.** So the method can neither pass a call on nor answer in the name of another contract.
+* **Ether is accepted in all these calls.** Write `require paid == 0` in the first line if you don't want that.
+* **A contract has either `receive()` or `receive any()`.** Behind [`during`](calls.md#while-a-call-is-running), `receive` names both.
+
+Consider that a mistake of a caller has an effect then: a mistyped method no longer reverts.
 
 Meaning: [`Spec.enter`](../../Hence/Core/Spec/Meaning.lean) chooses the method for a call.
 

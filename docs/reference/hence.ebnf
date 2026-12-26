@@ -75,7 +75,7 @@ Error       = "error" name Inputs .
 Constructor = "constructor" Parameters [ "payable" ] Block .
 Method      = "external" [ "view" ] [ "payable" ] name Parameters [ Results ] [ "where" Expression ]
               ( "=" Value | Block ) .
-Receive     = "receive" "(" ")" Block .
+Receive     = "receive" [ "any" ] "(" ")" Block .
 
 Type        = name [ "[" ( name | number ) "]" ] .
 Parameters  = "(" [ name ":" Type { "," name ":" Type } [ "," ] ] ")" .

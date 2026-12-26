@@ -90,12 +90,12 @@ theorem Package.Passes.enough_bare [Hash] {P : Package} {T : Toll} {asked : List
 
 /-- With `P.passedIdle T` a selector that no method has gets an empty revert, and not the answer of a call without gas. -/
 theorem Package.Passes.refused [Hash] {P : Package} {T : Toll} {asked : List Bytes} {j : State} {f : Frame} {s t : Spec.State} {a : Outcome}
-    (h : P.Passes T asked j f s a t) (unknown : Abi.target P.spec f.data = none) (some_ : f.data ≠ [])
+    (h : P.Passes T asked j f s a t) (closed : P.spec.receiver = none) (unknown : Abi.target P.spec f.data = none) (some_ : f.data ≠ [])
     (brief : f.data.length ≤ 4) (paid : P.passedIdle T ≤ f.gas) :
     (a.exit = .reverted [] ∧ a.pending = j) ∨ 1024 ≤ j.depth := by
   have enough := Nat.max_le.mp paid
-  have input : Abi.input P.spec f.data = .invalid := by unfold Abi.input; rw [ite_eq_right some_,unknown]
-  have claim : P.claim f.data = P.idle := by unfold Package.claim; rw [unknown]; exact ite_eq_right some_
+  have input : Abi.input P.spec f.data = .invalid := by unfold Abi.input; rw [ite_eq_right some_,unknown,closed]; rfl
+  have claim : P.claim f.data = P.idle := by unfold Package.claim; rw [unknown,closed]; exact ite_eq_right fun h => h.elim some_ nofun
   have flow {why : Spec.Failure} (h : (P.spec.enter s (ctx j f) (Abi.input P.spec f.data)).Permits [] (.failure why)) : why = .empty := by
     rw [input] at h
     obtain ⟨n,g,go,fails⟩ := h

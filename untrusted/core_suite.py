@@ -55,7 +55,7 @@ The last line of stdout is a JSON object. A verified package reports
    "constructor": ENTRY, "creations": TEXT,
    "example": {"arguments": [N, ...], "value": N, "time": N, "sender": N, "asks": ASKED or null},
    "methods": [ENTRY with "example": CALL or null, ...], "uncalled": TEXT or null,
-   "idle": N, "idleAfterUpgrade": N or null,
+   "idle": N or null, "idleAfterUpgrade": N or null,
    "storage": {"queries": Q, "bound": B},
    "computed": [{"contract": NAME, "table": FIELD, "line": N, "file": PATH, "condition": TEXT}, ...],
    "unobserved": [{"contract": NAME, "table": FIELD, "rules": [{"line": N, "file": PATH}, ...]}, ...],
@@ -77,7 +77,8 @@ receive(). In the report of an upgrade each method also has "gasAfterUpgrade": N
 enough for a call of the upgraded contract, which hands the call over to the second version. There
 "gas" is only enough for a contract that was created with the code of the second version.
 With "idle" a call that no method answers ends in an empty revert. "idleAfterUpgrade" is enough
-for that in the upgraded contract, if the call sends only a selector.
+for that in the upgraded contract, if the call sends only a selector. With receive any() there is no such call, and both are
+null. Then the entry of receive() speaks about every call that names no method.
 "reverts" omits a condition that the proof shows to be impossible. An "undecided"
 condition stays in the list because no such proof was found, so it may be impossible too.
 "backwards" means that it is impossible in every history whose block times never decrease. The fields in "moments"
@@ -97,7 +98,7 @@ Bound and price together must fit N.
 about the version that the contract replaces. Its package is passed with --callee
 too, and the theorem then covers both, from the creation of the first one on.
 "gas" bounds the whole upgrade. "except" lists the views whose answer changes,
-"removed" the methods that the new version does not have, with receive(), "narrowed" the
+"removed" the methods that the new version does not have, with receive() and "calls that name no method", "narrowed" the
 methods that no longer take ether or no longer are views, and "dropped" the old
 fields that none of its lines reads. "trust" says what the authority can do. Its
 "example" is a creation of the first version by "creator" and an upgrade by "sender" that succeeds.
@@ -771,7 +772,7 @@ def check_package(report, package, source, limit, premises=(), others=()):
         need(name == "constructor" or not report.get("upgrade") or row.get("gasAfterUpgrade", 0) > row["gas"],
              f"the report does not say how much gas {name} needs after the upgrade")
         need(name == "constructor" or "example" in row, f"the report does not say whether a call of {name} is known to succeed")
-    need(not report.get("upgrade") or (report.get("idleAfterUpgrade") or 0) > report.get("idle", 0),
+    need(not report.get("upgrade") or report.get("idle") is None or (report.get("idleAfterUpgrade") or 0) > report["idle"],
          "the report does not say how much gas a call without a method needs after the upgrade")
     need(bool(report.get("uncalled")) == bool(uncalled(report)), "the report does not explain why the example of a call is missing")
     return found

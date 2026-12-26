@@ -1697,16 +1697,29 @@ theorem lacks_none {m : Spec.Method} (inputs : m.inputs = []) : ¬ lacks m 0 σ 
   · exact Nat.not_lt_zero _ h
   · rw [inputs] at h; cases h
 
-/-- Empty calldata selects `receive`. -/
+/-- On these ways `receive` answers. -/
+theorem way_plain {w : Way} {m : Spec.Method} (way : w = .receive m ∨ w = .other m ∧ P.spec.receiver = some m)
+    (route : ∀ x ∈ w.route P.spec, x.holds σ) : Abi.input P.spec σ.frame.data = .plain := by
+  unfold Abi.input
+  split
+  · rfl
+  next full =>
+  rcases way with rfl | ⟨rfl,rest⟩
+  · have few := of_decide_eq_true ((brief_test true).mp (route (.test brief true) (List.mem_append_right _ (List.mem_singleton_self _))))
+    have target : Abi.target P.spec σ.frame.data = none := by unfold Abi.target; exact ite_eq_left few
+    rw [target]
+    refine ite_eq_left (Classical.byContradiction fun r => full ?_)
+    refine of_decide_eq_true ((empty_test true).mp (route _ (List.mem_append_left _ ?_)))
+    rw [ite_eq_right r]; exact List.mem_singleton_self _
+  · rw [no_target route,rest]; rfl
+
+/-- Without arguments, `receive` runs. -/
 theorem receive_input {m : Spec.Method} (mem : P.spec.receive = some m) (inputs : m.inputs = [])
-    (none_ : (Fact.test empty true).holds σ) : Abi.input P.spec σ.frame.data = .plain ∧
+    (inp : Abi.input P.spec σ.frame.data = .plain) :
       P.entered σ s = m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ) := by
-  have none_ := of_decide_eq_true ((empty_test true).mp none_)
-  have inp : Abi.input P.spec σ.frame.data = .plain := by unfold Abi.input; rw [ite_eq_left none_]
   have args : called P m σ = [] := by
     unfold called Abi.trim Abi.cuts; rw [inputs]; unfold Abi.received
     split <;> rfl
-  refine ⟨inp,?_⟩
   unfold Package.entered
   rw [inp,args]
   simp only [Spec.enter,mem]
@@ -1715,14 +1728,15 @@ omit H in
 theorem Leaf.fine_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spec.receive = some m)
     (inputs : m.inputs = []) (outputs : m.outputs = []) {L : Lowered} (ok : l.lower P = .ok L)
     {doors : List Nat} (owed : l.owed = none)
-    (route : ∀ x ∈ (Way.receive m).route P.spec, x ∈ l.state.path)
+    (plain : ∀ [Hash] (σ : Val), l.state.holds σ → Abi.input P.spec σ.frame.data = .plain)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
       L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Answered P σ → l.Heeds P m 0 σ s → l.Asks P m 0 L.writes σ s) : l.Fine P doors := by
   intro H σ s h free answered past told
   have old : l.past = l.state.sent := by unfold Leaf.past; rw [owed]
   have ⟨eqs,later,stand⟩ := lowered sane ok h (old.symm ▸ past)
   have stand := stand (by unfold Leaf.loops; rw [owed])
-  have ⟨inp,enter⟩ := receive_input (s := s) mem inputs (h.path _ (route _ List.mem_cons_self))
+  have inp := plain σ h.path
+  have enter := receive_input (s := s) mem inputs inp
   have ask := vc σ s h.wf h.valid h.path eqs free later answered fun _ => by
     rw [← enter,← l.heard_split owed]; exact told
   have obeys := l.obeys owed enter.symm (lacks_none inputs) past ask
@@ -1779,7 +1793,7 @@ theorem Leaf.shows_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ 
 omit H in
 theorem Leaf.shows_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spec.receive = some m)
     (inputs : m.inputs = []) {L : Lowered} (ok : l.lower P = .ok L) {doors : List Nat} (owed : l.owed = some .window)
-    (route : ∀ x ∈ (Way.receive m).route P.spec, x ∈ l.state.path)
+    (plain : ∀ [Hash] (σ : Val), l.state.holds σ → Abi.input P.spec σ.frame.data = .plain)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
       L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Offers P m 0 L.writes σ s) :
     l.Owes P doors .window := by
@@ -1789,12 +1803,12 @@ theorem Leaf.shows_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spe
   have old : l.past = l.state.sent.tail := by unfold Leaf.past; rw [owed]
   have ⟨eqs,later,stand⟩ := lowered sane ok h (old.symm ▸ past)
   have ask := vc σ s h.wf h.valid h.path eqs free later
-  have ⟨_,enter⟩ := receive_input (s := s) mem inputs (h.path _ (route _ List.mem_cons_self))
+  have enter := receive_input (s := s) mem inputs (plain σ h.path)
   exact l.shows owed enter.symm (stand (by unfold Leaf.loops; rw [owed])) (h.holds sane) past ask
 
 omit H in
 /-- No method was selected, so the call must fail silently. -/
-theorem Leaf.fine_other {w : Way}
+theorem Leaf.fine_other {w : Way} (closed : P.spec.receiver = none)
     (way : w.route P.spec = Way.unknown.route P.spec ∨ w.route P.spec = Way.brief.route P.spec)
     (route : ∀ x ∈ w.route P.spec, x ∈ l.state.path)
     (vc : l.kind = .reverted ∧ l.data = .parts []) {doors : List Nat} : l.Fine P doors := by
@@ -1819,22 +1833,12 @@ theorem Leaf.fine_other {w : Way}
         simp only [Spec.enter,this]
       rcases way with e | e
       · rw [e] at facts
-        have : Abi.target P.spec σ.frame.data = Option.none := by
-          unfold Abi.target
-          split
-          · rfl
-          refine List.find?_eq_none.mpr fun m mem => ?_
-          have := facts (.test (isSelector (methodID m.canonical)) false)
-            (List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map_of_mem (f := fun m => Fact.test
-              (isSelector (methodID (Spec.Method.canonical m))) false) mem)))
-          have := of_decide_eq_false ((selector_test (methodID_lt _) false).mp this)
-          simpa using this
-        rw [this]; rfl
+        rw [no_target facts,closed]; rfl
       · have := h.path _ (route (.test brief true) (e ▸ List.mem_cons_self))
         have := of_decide_eq_true ((brief_test true).mp this)
         have : Abi.target P.spec σ.frame.data = Option.none := by
           unfold Abi.target; rw [ite_eq_left this]
-        rw [this]; rfl
+        rw [this,closed]; rfl
     unfold Leaf.Obeys Package.entered
     dsimp only
     rw [kind,data]

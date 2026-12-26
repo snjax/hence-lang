@@ -45,9 +45,9 @@ theorem way_selects {sig : String} (known : ∃ m ∈ P.spec.methods, m.canonica
     have := (Exec.brief_test true).mp (facts _ List.mem_cons_self)
     exact ⟨nofun,fun h => absurd (of_decide_eq_true this) h.1⟩
   | receive m =>
-    have := (Exec.brief_test true).mp (facts _ (List.mem_cons_of_mem _ List.mem_cons_self))
+    have := (Exec.brief_test true).mp (facts _ (List.mem_append_right _ (List.mem_singleton_self _)))
     exact ⟨nofun,fun h => absurd (of_decide_eq_true this) h.1⟩
-  | unknown =>
+  | unknown | other =>
     obtain ⟨m,mm,rfl⟩ := known
     have := (Exec.selector_test (EVM.methodID_lt _) false).mp (facts (.test (Exec.isSelector (EVM.methodID m.canonical)) false)
       (List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_map_of_mem mm))))
@@ -55,14 +55,7 @@ theorem way_selects {sig : String} (known : ∃ m ∈ P.spec.methods, m.canonica
   | method m =>
     have hit := of_decide_eq_true ((Exec.selector_test (EVM.methodID_lt _) true).mp (facts _ List.mem_cons_self))
     have size := of_decide_eq_false ((Exec.brief_test false).mp (facts _ (List.mem_cons_of_mem _ List.mem_cons_self)))
-    have mm : m ∈ P.spec.methods := by
-      rcases List.mem_cons.mp mem with e | mem
-      · cases e
-      rcases List.mem_cons.mp mem with e | mem
-      · cases e
-      rcases List.mem_append.mp mem with mem | mem
-      · obtain ⟨y,my,e⟩ := List.mem_map.mp mem; cases e; exact my
-      · obtain ⟨y,my,e⟩ := List.mem_map.mp mem; cases e
+    have mm : m ∈ P.spec.methods := Exec.way_method mem
     change (m.canonical == sig) = true ↔ _
     rw [beq_iff_eq]
     constructor

@@ -26,7 +26,8 @@ def idleGas (p : Core.Spec) (runtime : EVM.Bytes) (cuts : List Cut) (fuel : Nat)
   let void (l : Leaf) := others.any fun k => l.state.path.contains (.test (isSelector k) true)
   let gas (w : Way) := most (fun l => if void l then 0 else l.state.need)
     (listed ((Code.ofBytes runtime).cutting cuts) fuel (w.route p).start)
-  max (gas .brief) (gas .unknown)
+  -- With `receive any()` no call is without a method.
+  if p.receiver.isSome then 0 else max (gas .brief) (gas .unknown)
 
 /-- The gas of a constructor with the deposit of the code. -/
 def startGas (runtime init : EVM.Bytes) (fuel : Nat) : Nat :=
@@ -755,7 +756,7 @@ private def Session.limited (s : Session) : MetaM Term := do
 private def wayName : Exec.Way → String
   | .brief => "calldata without a selector"
   | .unknown => "unknown selector"
-  | .receive _ => "receive()"
+  | .receive _ | .other _ => "receive()"
   | .method m => m.canonical
 
 /-- The share of its budget for a condition that is tried once for all callers. Whether an invariant holds at the start of a
@@ -865,7 +866,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
   for (w,i) in ways.drop 2 ++ ways.take 2 do
     if let some (.error e) := walked[i]? then
       if e = Exec.crowding then
-        let method := match w with | .method _ | .receive _ => some (wayName w) | _ => none
+        let method := match w with | .method _ | .receive _ | .other _ => some (wayName w) | _ => none
         s.owe {reason := refusal e, method, path := "", pc := 0, goal := e} m!"{wayName w}: the code cannot be followed, {e}"
         full := true
   if full then s.settle
@@ -886,10 +887,11 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
     let ((label,sig,way) : String × Option String × Expr) ← match w with
       | .brief => pure (wayName w,none,.const ``Exec.Way.brief [])
       | .unknown => pure (wayName w,none,.const ``Exec.Way.unknown [])
-      | .method m | .receive m => do
+      | .method m | .receive m | .other m => do
         let title := wayName w
         let head := match w with
           | .receive _ => ``Exec.Way.receive
+          | .other _ => ``Exec.Way.other
           | _ => ``Exec.Way.method
         -- a method without a chosen path needs no normal form, nor does one that an earlier version has as well
         let filter := hence.core.only.get (← getOptions)
@@ -913,7 +915,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
       let (part,proof) ← s.paths i label sig leaves (w.doors s.P) (w.claim s.P) 0 (bad (w.doors s.P))
         (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,way,leaf,low])
         fun leaf low l => match l.owed, w with
-          | some .window, .method m | some .window, .receive m => some <| path {
+          | some .window, .method m | some .window, .receive m | some .window, .other m => some <| path {
               package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.lone, graves := s.graves, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch
@@ -921,8 +923,8 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
           | some g, _ => some <| arrival (bounds := g matches .bounds ..) {
               package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, words := s.P.lone, graves := s.graves, computed := s.P.recipes, limits := if w.doors s.P = [0] then s.P.limits else []
-              inputs := match w with | .method m | .receive m => m.inputs | _ => []}
-          | none, .method m | none, .receive m =>
+              inputs := match w with | .method m | .receive m | .other m => m.inputs | _ => []}
+          | none, .method m | none, .receive m | none, .other m =>
             let k : Known := {
               package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.lone, graves := s.graves, computed := s.P.recipes
@@ -932,7 +934,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
             some <| path {k with learn := learn known k}
           | none, _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
         (match w with
-          | .method m | .receive m => some fun leaf low l => {
+          | .method m | .receive m | .other m => some fun leaf low l => {
               package := s.package, spec := s.P.spec, facts := s.root, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.lone, graves := s.graves, computed := s.P.recipes}
           | _ => none) common (before.getD i []) (fitting := true)
@@ -1033,8 +1035,9 @@ decided and stays in the list, so nothing is owed here. The reasons are independ
 def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   let homes := s.P.homes
   let revert := Expr.const ``Spec.Revert []
-  -- the methods come after the two ways without one
-  let method := fun (first : Bool) (i : Nat) => s.root ++ if first then `constructor else (`method).appendIndexAfter (i+1)
+  -- the methods come after the two ways without one, which are those of `receive any()`
+  let method := fun (first : Bool) (i : Nat) => s.root ++ if first then `constructor else
+    (`method).appendIndexAfter (if s.P.spec.receiver.isSome && i > s.P.spec.methods.length then 0 else i+1)
   let known := fun (first : Bool) (m : Spec.Method) (i : Nat) => ({
     package := s.package, spec := s.P.spec, clock := s.P.clock, facts := s.root, leaf := .anonymous, low := .anonymous
     method := method first i, flow := .anonymous, kind := .reverted, inputs := m.inputs

@@ -179,6 +179,7 @@ def Spec.json (p : Spec) : Lean.Json := .mkObj
    ("events",Spec.list Spec.Event.json p.events),("errors",Spec.list Spec.ErrorDecl.json p.errors),
    ("constructor",p.creation.json),("methods",Spec.list Spec.Method.json p.methods),
    ("receive",match p.receive with | some m => m.json | none => .null)] |> fun j =>
+  (if p.any then (·.setObjVal! "any" (.bool true)) else id) <|
   if p.decoding == {} then j else j.setObjVal! "decoding" (.mkObj [("short",p.decoding.short),("created",p.decoding.created),("wide",p.decoding.wide),("answers",p.decoding.answers)])
 
 /-- The old specification comes whole, because the lines of the upgrade speak about its state. -/

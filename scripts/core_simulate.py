@@ -150,6 +150,8 @@ class World:
         else:
             method = next((m for m in target.spec["methods"] if name in (m["name"], m["signature"])), None)
             entry = ["method", method["signature"] if method else name, list(args)]
+            if not method and target.spec.get("any"):
+                method, entry, args = target.spec["receive"], ["plain"], []
         door = ["enter", entry]
         if target.running is not False:
             window = target.running and [rows(target.running[0]), target.running[1]]

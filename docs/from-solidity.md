@@ -107,6 +107,8 @@ What is different:
 | `revert E(x);` in a branch | `require false else E(x)`, or better the condition itself |
 | `event E(address indexed a, uint256 n)` | `event E(address, UInt)`. The first three addresses are indexed, records and endpoints included, and the [`abi` section](reference/abi.md#events) can choose others |
 | `function f() external`, `external view`, `external payable` | `external f()`, `external view f()`, `external payable f()` |
+| `receive() external payable` | `receive()` |
+| `fallback() external payable`, if it does not read the calldata | `receive any()` |
 | `internal` function with statements | `transition` |
 | `internal pure` or `view` function for a formula | `function` |
 | `modifier` | A `transition` with a `require` in it, called in the first line. If it only returns a `bool`, it stops nobody |

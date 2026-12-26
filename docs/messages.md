@@ -1747,7 +1747,7 @@ A contract has one constructor.
 
 ### `second receive`
 
-A contract has one `receive()`.
+A contract has one `receive()` or one `receive any()`.
 
 ```diff
   contract A {

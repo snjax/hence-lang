@@ -20,29 +20,42 @@ inductive Way where
   | unknown
   | method (m : Spec.Method)
   | receive (m : Spec.Method)
+  /-- A selector that no method has, for `receive any()`. -/
+  | other (m : Spec.Method)
 
 /-- Where empty calldata has a method of its own, the other runs leave it out. -/
 def filled (p : Core.Spec) : Route := if p.receive.isSome then [.test Exec.empty false] else []
 
 def Way.route (p : Core.Spec) : Way → Route
   | .brief => .test Exec.brief true :: filled p
-  | .unknown => .test Exec.brief false ::
+  | .unknown | .other _ => .test Exec.brief false ::
       (p.methods.map fun m => .test (isSelector (methodID m.canonical)) false) ++ filled p
   | .method m => .test (isSelector (methodID m.canonical)) true :: .test Exec.brief false :: filled p
-  | .receive _ => [.test Exec.empty true,.test Exec.brief true]
+  | .receive _ => (if p.receiver.isSome then [] else [.test Exec.empty true]) ++ [.test Exec.brief true]
 
-def ways (p : Core.Spec) : List Way :=
-  .brief :: .unknown :: (p.methods.map .method ++ p.receive.toList.map .receive)
+def ways (p : Core.Spec) : List Way := match p.receiver with
+  | some m => .receive m :: .other m :: p.methods.map .method
+  | none => .brief :: .unknown :: (p.methods.map .method ++ p.receive.toList.map .receive)
 
 def Way.claim (P : Package) : Way → Nat
   | .method m => (P.gas.lookup m.canonical).getD 0
-  | .receive _ => P.bare
+  | .receive _ | .other _ => P.bare
   | _ => P.idle
 
 /-- The method that the selector names. -/
 def Way.method? : Way → Option Spec.Method
   | .method m => some m
   | _ => none
+
+/-- The method that an entry on this way runs, as the specification has it. -/
+def Way.runs (p : Core.Spec) : Way → Option Spec.Method
+  | .method m => p.methods.find? (·.canonical == m.canonical)
+  | .receive _ | .other _ => p.receive
+  | _ => none
+
+/-- The calldata belongs to this way. -/
+def Way.Meets (p : Core.Spec) (data : EVM.Bytes) (w : Way) : Prop :=
+  Abi.target p data = w.method? ∧ (Abi.input p data = .plain → w.runs p = p.receive)
 
 /-- The same as facts about the calldata, known before the first instruction. -/
 def Way.given (N : Needs) : Way → Route
@@ -112,56 +125,125 @@ theorem selector_test {k : Nat} (small : k < 2^32) (b : Bool) :
   cases b <;> simp only [Fact.holds,e,ne_eq,flag_zero,decide_eq_true_eq,decide_eq_false_iff_not,
     Classical.not_not]
 
+theorem way_method {p : Core.Spec} {m : Spec.Method} (mem : Way.method m ∈ ways p) : m ∈ p.methods := by
+  unfold ways at mem
+  split at mem
+  all_goals
+    simp only [List.mem_cons,List.mem_append,List.mem_map,reduceCtorEq,false_or,and_false,exists_false,or_false] at mem
+    obtain ⟨x,hx,e⟩ := mem
+    cases e; exact hx
+
+theorem method_way {p : Core.Spec} {m : Spec.Method} (mem : m ∈ p.methods) : Way.method m ∈ ways p := by
+  have here := List.mem_map_of_mem (f := Way.method) mem
+  unfold ways
+  split
+  · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ here)
+  · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_left _ here))
+
+/-- On this way no method has the selector. -/
+theorem no_target {p : Core.Spec} (route : ∀ x ∈ Way.unknown.route p, x.holds ρ) :
+    Abi.target p ρ.frame.data = none := by
+  unfold Abi.target
+  split
+  · rfl
+  refine List.find?_eq_none.mpr fun m mem => ?_
+  have := route (.test (isSelector (methodID m.canonical)) false)
+    (List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map_of_mem (f := fun m => Fact.test
+      (isSelector (methodID (Spec.Method.canonical m))) false) mem)))
+  have := of_decide_eq_false ((selector_test (methodID_lt _) false).mp this)
+  simpa using this
+
 theorem ways_cover (P : Package) (ρ : Val) :
     ∃ w ∈ ways P.spec, (∀ x ∈ w.route P.spec, x.holds ρ) ∧ w.claim P = P.claim ρ.frame.data ∧
-      Abi.target P.spec ρ.frame.data = w.method? := by
-  unfold Package.claim Abi.target
+      w.Meets P.spec ρ.frame.data := by
   by_cases short : ρ.frame.data.length < 4
-  · rw [ite_eq_left short]
-    have few := (brief_test (ρ := ρ) true).mpr (decide_eq_true short)
-    by_cases none_ : ρ.frame.data = [] ∧ P.spec.receive.isSome = true
-    · obtain ⟨none_,some_⟩ := none_
+  · have few := (brief_test (ρ := ρ) true).mpr (decide_eq_true short)
+    have target : Abi.target P.spec ρ.frame.data = none := by unfold Abi.target; exact ite_eq_left short
+    by_cases none_ : (ρ.frame.data = [] ∧ P.spec.receive.isSome = true) ∨ P.spec.receiver.isSome = true
+    · have some_ : P.spec.receive.isSome = true := by
+        rcases none_ with h | h
+        · exact h.2
+        · unfold Spec.receiver at h; split at h
+          · exact h
+          · cases h
       obtain ⟨m,e⟩ := Option.isSome_iff_exists.mp some_
-      refine ⟨.receive m,by simp [ways,e],fun x mem => ?_,(ite_eq_left none_).symm,rfl⟩
-      rcases List.mem_cons.mp mem with rfl | mem
-      · exact (empty_test true).mpr (decide_eq_true none_)
-      · rw [List.mem_singleton.mp mem]; exact few
-    · refine ⟨.brief,List.mem_cons_self,fun x mem => ?_,?_,rfl⟩
+      refine ⟨.receive m,?_,fun x mem => ?_,?_,target,fun _ => rfl⟩
+      · unfold ways
+        cases r : P.spec.receiver with
+        | none => simp [e]
+        | some m' =>
+          have : m' = m := by unfold Spec.receiver at r; split at r; · exact Option.some.inj (r.symm.trans e)
+                              · cases r
+          simp [this]
+      · rcases List.mem_append.mp mem with mem | mem
+        · split at mem
+          · cases mem
+          next r =>
+            rw [List.mem_singleton.mp mem]
+            exact (empty_test true).mpr (decide_eq_true (none_.resolve_right r).1)
+        · rw [List.mem_singleton.mp mem]; exact few
+      · unfold Package.claim
+        rw [target]
+        exact (ite_eq_left (none_.imp (·.1) id)).symm
+    · have closed : P.spec.receiver = none := Option.not_isSome_iff_eq_none.mp fun h => none_ (.inr h)
+      have bare (e : ρ.frame.data = []) : P.spec.receive = none := Option.not_isSome_iff_eq_none.mp fun h => none_ (.inl ⟨e,h⟩)
+      refine ⟨.brief,by unfold ways; rw [closed]; exact List.mem_cons_self,fun x mem => ?_,?_,target,fun input => ?_⟩
       · rcases List.mem_cons.mp mem with rfl | mem
         · exact few
-        · exact filled_holds (fun h e => none_ ⟨e,h⟩) x mem
-      · change P.idle = if _ then _ else _
+        · exact filled_holds (fun h e => none_ (.inl ⟨e,h⟩)) x mem
+      · unfold Package.claim
+        rw [target,closed]
+        change P.idle = if _ then _ else _
         split
         · next e =>
           unfold Package.bare
-          rw [ite_eq_right fun h => none_ ⟨e,h⟩]
+          rw [bare (e.resolve_right nofun)]; rfl
         · rfl
-  rw [ite_eq_right short]
+      · unfold Abi.input at input
+        split at input
+        · next e => exact (bare e).symm
+        · rw [target,closed] at input; cases input
   have full : ρ.frame.data ≠ [] := fun e => short (by rw [e]; decide)
   have rest := filled_holds (p := P.spec) fun _ => full
   have size := (brief_test (ρ := ρ) false).mpr (decide_eq_false short)
   cases e : P.spec.methods.find? (fun m => methodID m.canonical = read 4 ρ.frame.data) with
   | none =>
-    refine ⟨.unknown,List.mem_cons_of_mem _ List.mem_cons_self,?_,(ite_eq_right full).symm,rfl⟩
-    intro x m
-    have m : x ∈ Fact.test brief false :: ((P.spec.methods.map fun m =>
-      Fact.test (isSelector (methodID m.canonical)) false) ++ filled P.spec) := m
-    rcases List.mem_cons.mp m with rfl | m
-    · exact size
-    refine (List.mem_append.mp m).elim (fun m => ?_) (rest x)
-    obtain ⟨y,my,rfl⟩ := List.mem_map.mp m
-    have := List.find?_eq_none.mp e y my
-    exact (selector_test (methodID_lt _) false).mpr (decide_eq_false (by simpa using this))
+    have target : Abi.target P.spec ρ.frame.data = none := by unfold Abi.target; rw [ite_eq_right short]; exact e
+    have route : ∀ x ∈ Way.unknown.route P.spec, x.holds ρ := by
+      intro x m
+      have m : x ∈ Fact.test brief false :: ((P.spec.methods.map fun m =>
+        Fact.test (isSelector (methodID m.canonical)) false) ++ filled P.spec) := m
+      rcases List.mem_cons.mp m with rfl | m
+      · exact size
+      refine (List.mem_append.mp m).elim (fun m => ?_) (rest x)
+      obtain ⟨y,my,rfl⟩ := List.mem_map.mp m
+      have := List.find?_eq_none.mp e y my
+      exact (selector_test (methodID_lt _) false).mpr (decide_eq_false (by simpa using this))
+    cases r : P.spec.receiver with
+    | some m =>
+      refine ⟨.other m,by unfold ways; rw [r]; exact List.mem_cons_of_mem _ List.mem_cons_self,route,?_,target,fun _ => rfl⟩
+      unfold Package.claim
+      rw [target,r]; exact (ite_eq_left (.inr rfl)).symm
+    | none =>
+      refine ⟨.unknown,by unfold ways; rw [r]; exact List.mem_cons_of_mem _ List.mem_cons_self,route,?_,target,fun input => ?_⟩
+      · unfold Package.claim
+        rw [target,r]; exact (ite_eq_right fun h => h.elim full nofun).symm
+      · unfold Abi.input at input
+        rw [ite_eq_right full,target,r] at input; cases input
   | some y =>
+    have target : Abi.target P.spec ρ.frame.data = some y := by unfold Abi.target; rw [ite_eq_right short]; exact e
     have hit := List.find?_some e
-    refine ⟨.method y,List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-      (List.mem_append_left _ (List.mem_map_of_mem (List.mem_of_find?_eq_some e)))),?_,rfl,rfl⟩
-    intro x m
-    rcases List.mem_cons.mp m with rfl | m
-    · exact (selector_test (methodID_lt _) true).mpr (decide_eq_true (by simpa using hit))
-    rcases List.mem_cons.mp m with rfl | m
-    · exact size
-    · exact rest x m
+    refine ⟨.method y,method_way (List.mem_of_find?_eq_some e),?_,by unfold Package.claim; rw [target]; rfl,target,fun input => ?_⟩
+    · intro x m
+      rcases List.mem_cons.mp m with rfl | m
+      · exact (selector_test (methodID_lt _) true).mpr (decide_eq_true (by simpa using hit))
+      rcases List.mem_cons.mp m with rfl | m
+      · exact size
+      · exact rest x m
+    · unfold Abi.input at input
+      rw [ite_eq_right full,target] at input
+      dsimp only at input
+      split at input <;> cases input
 
 end Exec
 

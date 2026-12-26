@@ -369,6 +369,8 @@ structure Hence.Core.Spec where
   /-- Plain ether transfers, with empty calldata. -/
   receive : Option Spec.Method := none
   decoding : Spec.Decoding := {}
+  /-- `receive` also answers every call that names no method. -/
+  any : Bool := false
   deriving Repr, DecidableEq
 
 namespace Hence.Core.Spec
@@ -386,3 +388,6 @@ end Hence.Core.Spec
 /-- The gas that sends of the contract name. Only such a send may give the other contract less than all gas. -/
 def Hence.Core.Spec.caps (p : Hence.Core.Spec) : List Nat :=
   (p.creation :: p.methods ++ p.receive.toList).flatMap (·.body.caps)
+
+/-- The method for calldata that names no other one. -/
+def Hence.Core.Spec.receiver (p : Hence.Core.Spec) : Option Hence.Core.Spec.Method := if p.any then p.receive else none

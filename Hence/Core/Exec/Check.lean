@@ -54,7 +54,7 @@ def Tabled (P : Package) (w : Way) (l : Leaf) (L : Lowered) : Prop :=
   | some .window => match w with
     | .method m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
         l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Offers P m (least P m) L.writes σ s
-    | .receive m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
+    | .receive m | .other m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
         l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Offers P m 0 L.writes σ s
     | _ => False
   | some g => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
@@ -63,7 +63,7 @@ def Tabled (P : Package) (w : Way) (l : Leaf) (L : Lowered) : Prop :=
   | .method m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
       l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Answered P σ → l.Heeds P m (least P m) σ s →
         l.Asks P m (least P m) L.writes σ s
-  | .receive m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
+  | .receive m | .other m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
       l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Answered P σ → l.Heeds P m 0 σ s →
         l.Asks P m 0 L.writes σ s
   | _ => l.kind = .reverted ∧ l.data = .parts []
@@ -85,16 +85,36 @@ theorem Leaf.barred {P : Package} {doors : List Nat} {l : Leaf} (sane : P.sane =
   · intro H σ s h free _ _; exact (no σ s h.wf h.valid h.path (glimpse_holds sane h.toPlaced h.fixed (.of_proper h.proper)) free).elim
   · intro H σ s h free; exact (no σ s h.wf h.valid h.path (glimpse_holds sane h.toPlaced h.fixed (.of_proper h.proper)) free).elim
 
-theorem way_method {p : Core.Spec} {m : Spec.Method} (mem : Way.method m ∈ ways p) : m ∈ p.methods := by
-  simp only [ways,List.mem_cons,List.mem_append,List.mem_map,reduceCtorEq,false_or,and_false,exists_false,
-    or_false] at mem
-  obtain ⟨x,hx,e⟩ := mem
-  cases e; exact hx
+theorem rest_receive {p : Core.Spec} {m : Spec.Method} (h : p.receiver = some m) : p.receive = some m := by
+  unfold Spec.receiver at h
+  split at h
+  · exact h
+  · cases h
 
 theorem way_receive {p : Core.Spec} {m : Spec.Method} (mem : Way.receive m ∈ ways p) : p.receive = some m := by
-  simp only [ways,List.mem_cons,List.mem_append,List.mem_map,reduceCtorEq,false_or,and_false,exists_false] at mem
-  obtain ⟨x,hx,e⟩ := mem
-  cases e; exact Option.mem_toList.mp hx
+  unfold ways at mem
+  split at mem
+  · next r =>
+    simp only [List.mem_cons,List.mem_map,reduceCtorEq,false_or,and_false,exists_false,or_false,Way.receive.injEq] at mem
+    rw [mem]; exact rest_receive r
+  · simp only [List.mem_cons,List.mem_append,List.mem_map,reduceCtorEq,false_or,and_false,exists_false] at mem
+    obtain ⟨x,hx,e⟩ := mem
+    cases e; exact Option.mem_toList.mp hx
+
+theorem way_other {p : Core.Spec} {m : Spec.Method} (mem : Way.other m ∈ ways p) : p.receiver = some m := by
+  unfold ways at mem
+  split at mem
+  · next r =>
+    simp only [List.mem_cons,List.mem_map,reduceCtorEq,false_or,and_false,exists_false,or_false,Way.other.injEq] at mem
+    rw [mem]; exact r
+  · simp only [List.mem_cons,List.mem_append,List.mem_map,reduceCtorEq,false_or,and_false,exists_false] at mem
+
+theorem way_closed {p : Core.Spec} {w : Way} (mem : w ∈ ways p) (way : w = .brief ∨ w = .unknown) : p.receiver = none := by
+  unfold ways at mem
+  split at mem
+  · rcases way with rfl | rfl <;>
+      simp only [List.mem_cons,List.mem_map,reduceCtorEq,false_or,and_false,exists_false] at mem
+  · next r => exact r
 
 end Exec
 
@@ -126,7 +146,14 @@ theorem Exec.Tabled.proved {P : Package} {w : Way} {l : Leaf} {L : Lowered} (san
         have mm := way_receive mem
         rw [mm] at bare
         simp only [Option.all_some,Bool.and_eq_true,List.isEmpty_iff] at bare
-        intro H; exact l.shows_receive sane mm bare.1 (Leaf.lowers_is low) owed route cond
+        intro H; exact l.shows_receive sane mm bare.1 (Leaf.lowers_is low) owed
+          (fun σ h => way_plain (.inl rfl) fun x m => h x (route x m)) cond
+      | other m =>
+        have mm := rest_receive (way_other mem)
+        rw [mm] at bare
+        simp only [Option.all_some,Bool.and_eq_true,List.isEmpty_iff] at bare
+        intro H; exact l.shows_receive sane mm bare.1 (Leaf.lowers_is low) owed
+          (fun σ h => way_plain (.inr ⟨rfl,way_other mem⟩) fun x m => h x (route x m)) cond
     | start | round | bounds =>
       intro H; exact l.owes_of sane (Leaf.lowers_is low) owed (by unfold Leaf.loops; rw [owed]) cond
   | none =>
@@ -134,16 +161,23 @@ theorem Exec.Tabled.proved {P : Package} {w : Way} {l : Leaf} {L : Lowered} (san
   dsimp only at cond ⊢
   cases w with
   | brief =>
-    intro H; exact l.fine_other (w := .brief) (.inr rfl) route cond
+    intro H; exact l.fine_other (w := .brief) (way_closed mem (.inl rfl)) (.inr rfl) route cond
   | unknown =>
-    intro H; exact l.fine_other (w := .unknown) (.inl rfl) route cond
+    intro H; exact l.fine_other (w := .unknown) (way_closed mem (.inr rfl)) (.inl rfl) route cond
   | method m =>
     intro H; exact l.fine_method sane (way_method mem) (Leaf.lowers_is low) owed route cond
   | receive m =>
     have mm := way_receive mem
     rw [mm] at bare
     simp only [Option.all_some,Bool.and_eq_true,List.isEmpty_iff] at bare
-    intro H; exact l.fine_receive sane mm bare.1 bare.2 (Leaf.lowers_is low) owed route cond
+    intro H; exact l.fine_receive sane mm bare.1 bare.2 (Leaf.lowers_is low) owed
+      (fun σ h => way_plain (.inl rfl) fun x m => h x (route x m)) cond
+  | other m =>
+    have mm := rest_receive (way_other mem)
+    rw [mm] at bare
+    simp only [Option.all_some,Bool.and_eq_true,List.isEmpty_iff] at bare
+    intro H; exact l.fine_receive sane mm bare.1 bare.2 (Leaf.lowers_is low) owed
+      (fun σ h => way_plain (.inr ⟨rfl,way_other mem⟩) fun x m => h x (route x m)) cond
 
 open Exec in
 /-- One way into the code. -/
@@ -278,7 +312,7 @@ theorem Package.checkOne_sound {P : Package} {m : Spec.Method} {fuel : Nat} {par
         (∀ l ∈ ls, l.Void ∨ l.state.need ≤ (Way.method m).claim P) ∧ ∀ l ∈ ls, l.Good P := by
   simp only [checkOne,Bool.and_eq_true,decide_eq_true_eq,Option.isNone_iff_eq_none,List.all_eq_true,List.isEmpty_iff] at ok
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨sane,bare⟩,only⟩,size⟩,free⟩,own⟩,any⟩,here⟩,simple⟩ := ok
-  have mem : Way.method m ∈ ways P.spec := by simp [ways,only]
+  have mem : Way.method m ∈ ways P.spec := method_way (by rw [only]; exact List.mem_singleton_self _)
   obtain ⟨run,bound,fine⟩ := Way.holds_sound sane (by rw [bare]; rfl) mem here all
   have complete : P.housed = true := by
     simp only [Package.sane,Bool.and_eq_true] at sane

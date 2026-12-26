@@ -675,18 +675,23 @@ class Build:
     def link(self, routines, shares, weight):
         """The contract made of these routines. `weight` is the price of a byte."""
         program = self.program
-        search, entry, last = dispatcher(program.methods, self.options, FAIL)
         items = [b"\x34", ("ref", FAIL), b"\x57"] if self.shared else []
+        unnamed = FAIL
         if program.receive:
             receiver = routines["receive"]
-            items += [b"\x36\x15", ("ref", receiver.label(receiver.g.entry)), b"\x57"]
+            plain = receiver.label(receiver.g.entry)
+            if program.any:
+                unnamed = plain
+            # Less than four bytes name no method, even if zeros behind them would.
+            items += [b"\x60\x04\x36\x10" if program.any else b"\x36\x15", ("ref", plain), b"\x57"]
+        search, entry, last = dispatcher(program.methods, self.options, unnamed)
         entry.update({m.signature: routines[m.signature].g.entry for m in program.methods})
         prologue = []
         if program.methods:
             items.append(DISPATCH)
             search(program.methods, prologue)
         else:
-            prologue += [("ref", FAIL), b"\x56"]
+            prologue += [("ref", unnamed), b"\x56"]
         placed = set()
         for i in prologue:
             if i[0] == "fall" if isinstance(i, tuple) else False:

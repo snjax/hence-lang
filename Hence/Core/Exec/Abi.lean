@@ -84,7 +84,7 @@ missing bytes of the head are zeros, and that values are cut, see `Spec.Decoding
 def input (p : Core.Spec) (data : Bytes) : Spec.Input :=
   if data = [] then .plain else
   match target p data with
-  | none => .invalid
+  | none => if p.receiver.isSome then .plain else .invalid
   | some m =>
     let ws := head data (words m.inputs)
     if (data.length < 4+32*words m.inputs ∧ p.decoding.short = false) ∨ lies m.inputs (data.drop 4) ws = false then .invalid
@@ -129,7 +129,7 @@ theorem trim_accepts {d : Spec.Decoding} {slots : List Slot} {vs : List Nat} (h 
 theorem input_strict {p : Core.Spec} (h : p.decoding = {}) (data : Bytes) : input p data =
     if data = [] then .plain else
     match target p data with
-    | none => .invalid
+    | none => if p.receiver.isSome then .plain else .invalid
     | some m =>
       let ws := head data (words m.inputs)
       if data.length < 4+32*words m.inputs ∨ lies m.inputs (data.drop 4) ws = false then .invalid
@@ -409,7 +409,7 @@ theorem received_static {slots : List Slot} (all : slots.all Slot.static = true)
 /-- A method without strings among its arguments reads its input as it always did. -/
 theorem input_static {p : Core.Spec} {data : Bytes} (strict : p.decoding = {}) (all : ∀ m ∈ p.methods, m.inputs.all Slot.static = true) :
     input p data = if data = [] then .plain else match target p data with
-      | none => .invalid
+      | none => if p.receiver.isSome then .plain else .invalid
       | some m => if data.length < 4+32*words m.inputs then .invalid
         else .method m.canonical (values (flat m.inputs) (head data (words m.inputs))) := by
   rw [input_strict strict]

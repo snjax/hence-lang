@@ -272,7 +272,7 @@ class Walk:
     def value(self, name, a):
         if name == "calldatasize" and self.selector is None:
             return 0
-        if name == "iszero" and a == [("calldatasize",)]:
+        if name == "iszero" and a == [("calldatasize",)] or name == "lt" and a == [("calldatasize",), 4]:
             return 0
         if name == "calldataload" and a[0] == 0:
             return ("word0",)
@@ -319,10 +319,13 @@ def bounds(w, program, tops):
             return {"max": None, "why": str(e)}
     for m in program.methods:
         out[m.signature] = bound(m.selector, tops.get(m.signature, 0))
-    if program.receive:
-        out["receive"] = bound(None, tops.get("receive", 0))
     # Any other selector takes the route of a neighbour in the comparison order.
     known = {m.selector for m in program.methods}
     probes = {0, 2**32-1} | {(s+d) % 2**32 for s in known for d in (-1, 1)}
+    if program.receive:
+        ways = [bound(s, tops.get("receive", 0)) for s in ([None, *sorted(probes-known)] if program.any else [None])]
+        out["receive"] = max(ways, key=lambda x: float("inf") if x["max"] is None else x["max"])
+    if program.any:
+        return out, 0
     idle = max(int(w.run(s).gas) for s in probes-known)
     return out, idle

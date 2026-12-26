@@ -472,7 +472,8 @@ syntax callsFrom := " showing " str
 /-- What the first version accepts and the second one does not. -/
 private def removed (old new : Core.Spec) : List String :=
   ((old.methods.filter fun m => !new.methods.any (·.canonical == m.canonical)).map (·.canonical)) ++
-    if old.receive.isSome && new.receive.isNone then ["receive()"] else []
+    (if old.receive.isSome && new.receive.isNone then ["receive()"] else []) ++
+    if old.receiver.isSome && new.receiver.isNone then ["calls that name no method"] else []
 
 /-- Methods that both versions have, but the second one refuses their ether or a static call. -/
 private def narrowed (old new : Core.Spec) : List String :=
@@ -634,8 +635,9 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
     ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",block),
     ("constructor",entry "constructor" need P.spec.creation.body build build'),("example",(example_.map fun x => (x.json).mergeObj (.mkObj asks)).getD .null),
-    ("idle",(front.map fun B => P.passedIdle B.front.toToll).getD P.idle),
-    ("idleAfterUpgrade",if pair.isSome then toJson (P.passedIdle .own) else .null),
+     -- With `receive any()` no call is without a method.
+     ("idle",if P.spec.receiver.isSome then .null else toJson ((front.map fun B => P.passedIdle B.front.toToll).getD P.idle)),
+     ("idleAfterUpgrade",if pair.isSome && P.spec.receiver.isNone then toJson (P.passedIdle .own) else .null),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip (rows.zip rows')).zipIdx.map fun (((m,bare),(rs,late)),i) => tried i <|
       -- after an upgrade the call goes through the first version
       let later := fun (gas : Nat) (row : Json) => if pair.isSome then row.setObjVal! "gasAfterUpgrade" (toJson gas) else row

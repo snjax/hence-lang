@@ -133,6 +133,7 @@ class Program:
     methods: list = field(default_factory=list)
     constructor: Method = None
     receive: Method = None
+    any: bool = False           # `receive` also answers every call that names no method
     version: int = 0            # not zero if the code can be replaced, see upgrade.py
     follows: dict = None        # for a second version the method that changes the storage, see upgrade.py
     logical: bool = False       # fields carry the full names of specification tables
@@ -724,7 +725,8 @@ def to_json(p):
                            "shared": f.shared, **({"states": f.states} if f.states else {}),
                            "body": [node(x) for x in f.body]} for f in p.functions.values()],
             "methods": [method(m) for m in p.methods],
-            "constructor": method(p.constructor), "receive": method(p.receive)}
+            "constructor": method(p.constructor), "receive": method(p.receive),
+            **({"any": True} if p.any else {})}
 
 
 def from_json(d):
@@ -754,6 +756,7 @@ def from_json(d):
                                        f.get("shared", False), f.get("states")) for f in d["functions"]}
     p.methods = [method(m) for m in d["methods"]]
     p.constructor, p.receive = method(d.get("constructor")), method(d.get("receive"))
+    p.any = d.get("any", False)
     validate(p)
     return p
 

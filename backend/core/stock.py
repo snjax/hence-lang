@@ -1386,7 +1386,7 @@ class Stock:
         out.constructor = method(spec["constructor"], "constructor")
         out.methods = [method(m, "method") for m in spec["methods"]]
         if spec["receive"]:
-            out.receive = method(spec["receive"], "receive")
+            out.receive, out.any = method(spec["receive"], "receive"), spec.get("any", False)
         out.functions = self.functions
         out.logical = True
         out.windows = {i: list(w) for w, i in self.windows.items()}

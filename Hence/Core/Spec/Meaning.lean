@@ -302,9 +302,9 @@ end Spec
 /-- Calldata as the contract sees it. -/
 inductive Spec.Input where
   | method (signature : String) (args : List Nat)
-  /-- Empty calldata. -/
+  /-- Empty calldata, and with `receive any()` also calldata that names no method. -/
   | plain
-  /-- No such method, or arguments that do not decode. -/
+  /-- Arguments that do not decode, or no such method. -/
   | invalid
   deriving Repr, DecidableEq
 

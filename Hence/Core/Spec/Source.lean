@@ -491,7 +491,7 @@ private def built (all : List Contract) (c : Contract) : M (List (Nat × Decl) �
   unique "assumption" (rows.filterMap fun | (l,.assumption x ..) => some (l,x) | _ => none)
   let ether := rows.any fun
     | (_,.method h _ _) | (_,.creation h _) => h.payable
-    | (_,.receive _) => true
+    | (_,.receive ..) => true
     | _ => false
   let mut b : Built := {g := {← types rows with creations := ← creations all c.name, ether}}
   for (l,x) in names do locate l (b.g.free x)
@@ -517,6 +517,7 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
   let mut creation : Method := {name := "constructor", body := .stop}
   let mut receive := none
   let mut decoding : Spec.Decoding := {}
+  let mut any := false
   for (line,d) in rows do
     match d with
     | .decodes short created wide answers =>
@@ -534,7 +535,8 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
     | .abi _ views => for (line,name,t) in views do
         let (h,body) ← locate line (reader b.g line name t)
         methods := methods ++ [← method b.g defs .external line h none body]
-    | .receive body =>
+    | .receive every body =>
+      any := every
       if receive.isSome then throw s!"line {line}: second receive"
       receive := some {← method b.g defs .external line {name := "receive", payable := true} none body with outputs := []}
     | _ => pure ()
@@ -560,7 +562,7 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
   unique "abi line" lines
   for (line,x) in lines do
     unless known.contains x do throw s!"line {line}: there is no {x}"
-  return ⟨c.name,b.tables,invariants,b.events,b.errors,creation,methods,receive,decoding⟩
+  return ⟨c.name,b.tables,invariants,b.events,b.errors,creation,methods,receive,decoding,any⟩
 
 /- ## Upgrades -/
 

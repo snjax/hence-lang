@@ -206,13 +206,13 @@ theorem cells_plain (h : ∀ x ∈ P.places, x.2.part ≠ .long) (s : Spec.State
 def Stands [Hash] (asked : List EVM.Bytes) (a : Address) (j : State) (s : Spec.State) (left : Nat → Nat := fun _ => 0) : Prop :=
   Storage.Represents P.layout asked (j.ledger.state.current a) (P.cells s) left
 
-/-- The bound of a call without calldata. -/
+/-- The bound of a call that `receive` answers. -/
 def bare : Nat := if P.spec.receive.isSome then (P.gas.lookup "receive()").getD 0 else P.idle
 
 def claim (data : EVM.Bytes) : Nat :=
   match Abi.target P.spec data with
   | some m => (P.gas.lookup m.canonical).getD 0
-  | none => if data = [] then P.bare else P.idle
+  | none => if data = [] ∨ P.spec.receiver.isSome = true then P.bare else P.idle
 
 end Package
 
