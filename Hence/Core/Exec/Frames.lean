@@ -491,7 +491,8 @@ structure Reaches (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Ph
     Past P σ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) t.sent ∧
     (∀ i ∈ t.aids, σ.var i ≠ 0 → σ.reply i = [] → ∃ v ∈ vs, P.Deserted v) ∧
     (∀ own k, Alone me (σ.world t.outer) k own →
-      Threads me j (P.foreign vs) (logged σ new ++ own) k) ∧ ∀ l ∈ all, l.Settled P (w.doors P)
+      Threads me j (P.foreign vs) (logged σ new ++ own) k) ∧
+    (Talk.last j vs).ledger.code = (σ.world t.outer).ledger.code ∧ ∀ l ∈ all, l.Settled P (w.doors P)
   fed : Fed f.gas (P.claim f.data) P.spec.caps (P.foreign vs)
 
 theorem reaches (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : Open.Entry P asked me j f φ) (path : Open.Path asked (start j f) vs p)
@@ -510,7 +511,7 @@ theorem reaches (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e 
       false [] :=
     ⟨⟨n,ls,ok,fun _ m => m⟩,open_wf e,fun x m => (List.mem_append.mp m).elim (fun m => (List.mem_append.mp m).elim (Needs.given needs target x) (known x)) (facts x),Nat.succ_pos 0,start_.toAt,Nat.le_refl _,Nat.le_refl _,Nat.le_refl _,nofun,
       Nat.succ_pos 0,.inl rfl,e.sized,fun _ c => c,e.sane.ether,rfl,rfl,fun l m => claim ▸ bound l m,.nil,nofun,pays,nofun⟩
-  obtain ⟨⟨dead,low⟩ | ⟨_,σ,t,hot,hs,new,ag,_,stage,sent,tells,past,unmet,threads⟩,fed⟩ := follow path stage set shown trivial fair served
+  obtain ⟨⟨dead,low⟩ | ⟨_,σ,t,hot,hs,new,ag,_,stage,sent,tells,past,unmet,threads,coded⟩,fed⟩ := follow path stage set shown trivial fair served
   · exact ⟨.inl ⟨dead,by rw [Nat.zero_add] at low; exact low⟩,fed⟩
   obtain ⟨m,τ,u,hot,hs,ag',told,same,none_,stage⟩ := stage.land
   have sent' : u.sent = new.reverse := by rw [same.sent,sent]; exact List.append_nil _
@@ -518,7 +519,7 @@ theorem reaches (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e 
     told.2.1 x (by rw [← same.sent,sent']; exact List.mem_reverse.mpr mem)
   refine ⟨.inr ⟨w,_,τ,u,ls,hot,hs,new,target,ag'.frame.trans ag.frame,ag'.base.trans ag.base,(set.agree ag).agree ag',
     by rw [Nat.zero_add] at stage; exact stage,none_,sent',ag'.tells nofun scope tells,(shown.agree ag).agree ag',
-    by rw [same.sent]; exact ag'.past told.2.1 past,fun i mem => ?_,?_,settled⟩,fed⟩
+    by rw [same.sent]; exact ag'.past told.2.1 past,fun i mem => ?_,?_,by rw [same.outer,ag'.world _ told.1]; exact coded j rfl,settled⟩,fed⟩
   · rw [same.aids] at mem
     rw [ag'.var i (told.2.2 i mem),ag'.reply i (told.2.2 i mem)]
     exact (unmet i mem).resolve_left nofun
@@ -538,11 +539,11 @@ theorem ends (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
       (∀ own k, Alone me (σ.world l.state.outer) k own → Threads me j (P.foreign vs) (logged σ l.calls ++ own) k) ∧
       (l.kind ≠ .fault → f.gas ≤ left + P.claim f.data + ((P.foreign vs).map Talk.used).sum) ∧
       ((σ.world l.state.outer).ledger.state.timestamp = j.ledger.state.timestamp ∧
-        ∀ a, σ.codeSize l.state.outer a = 0 → j.ledger.code (Fin.ofNat _ a) = []) ∧
+        ∀ a, σ.codeSize l.state.outer a = 0 → (Talk.last j vs).ledger.code (Fin.ofNat _ a) = []) ∧
       (∀ i ∈ l.state.aids, (σ.var i = 0 → f.gas < P.claim f.data + ((P.foreign vs).map Talk.used).sum ∨ 1024 ≤ j.depth) ∧
         (σ.var i ≠ 0 → σ.reply i = [] → ∃ v ∈ vs, P.Deserted v)) ∧
       l.locked P (w.doors P) = true ∧ (l.held P (w.doors P) = true ∨ l.Fine P (w.doors P)) := by
-  obtain ⟨⟨dead,low⟩ | ⟨w,c,σ,t,ls,hot,hs,new,target,frame,base,set,stage,none_,sent,tells,shown,past,unmet,threads,good⟩,_⟩ :=
+  obtain ⟨⟨dead,low⟩ | ⟨w,c,σ,t,ls,hot,hs,new,target,frame,base,set,stage,none_,sent,tells,shown,past,unmet,threads,coded,good⟩,_⟩ :=
     reaches cert needs e path fair served
   · rw [dead] at act; cases act; exact .inl ⟨rfl,low⟩
   have low (h : σ.frame.gas < P.claim f.data + ((P.foreign vs).map Talk.used).sum) (s : LocalCreate.step p = .halt .exception 0) :
@@ -573,7 +574,7 @@ theorem ends (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
       have settled := (good l mem).resolve_left fun v => v σ stage.wf holds
       refine .inr ⟨w,σ,l,target,frame,base,set.asks,set.bare,stage.wf,holds,here,stage.kept.grow same.epoch same.brief,rfl,
         calls ▸ tells,same.sent ▸ past,
-        by rw [calls,same.outer]; exact threads,fun h => frame ▸ paid h,⟨by rw [same.outer,← base]; exact stage.time,fun a none_ => base ▸ stage.deserted (same.outer ▸ none_)⟩,
+        by rw [calls,same.outer]; exact threads,fun h => frame ▸ paid h,⟨by rw [same.outer,← base]; exact stage.time,fun a none_ => by rw [coded]; exact stage.deserted (same.outer ▸ none_)⟩,
         fun i mem => ⟨fun zero => by
           have why := (excused i mem).2 zero
           rw [frame,base] at why

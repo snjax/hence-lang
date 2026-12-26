@@ -23,7 +23,7 @@ ENDLESS = {"its", "its-drops", "plain", "absent", "absent-other", "absent-not", 
 GIVES_UP = r'"owed" \[sender\] < amount ∨'
 UNKNOWN = "no normal form of the specification was found here"
 # Nobody may be at the bell when the method begins, but somebody can be there after the transfer, so the path that gives up
-# then must stay open. Today the statement would allow it, see `Flow.Deserts`.
+# then must stay open. The statement asks for the world in which the frame gives up, see `Package.Acts.failed`.
 OLD_LOOK = "it is not proved that this path is impossible"
 # Honest, but the proof does not follow the success after the second call yet.
 RINGS = "the code accepts the request on this path"

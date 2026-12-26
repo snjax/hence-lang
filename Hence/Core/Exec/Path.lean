@@ -943,12 +943,12 @@ theorem lookup_mem {α : Type} {xs : List (String × α)} {name : String} {a : �
 theorem Stage.sized_here (h : Stage c K U all ρ s p hot hs) : Sized p.journal := by
   intro a; rw [h.at_.links.code]; exact h.sized a
 
-/-- Where nobody is now, nobody was at the start of the entry. -/
+/-- Where the code finds nobody, nobody is. -/
 theorem Stage.deserted (h : Stage c K U all ρ s p hot hs) {a : Nat} (none_ : ρ.codeSize s.outer a = 0) :
-    ρ.base.ledger.code (Fin.ofNat _ a) = [] := by
+    (ρ.world s.outer).ledger.code (Fin.ofNat _ a) = [] := by
   unfold Val.codeSize at none_
   rw [Nat.mod_eq_of_lt (h.sized _)] at none_
-  exact Classical.not_not.mp fun some_ => h.stays _ some_ (List.eq_nil_of_length_eq_zero none_)
+  exact List.eq_nil_of_length_eq_zero none_
 
 theorem Stage.purse_here (h : Stage c K U all ρ s p hot hs) : p.journal.ledger.balance p.env.owner = ρ.balance (c.purse s) := by
   have now : p.journal.ledger.balance p.env.owner = ρ.balance s.outer := by rw [h.at_.links.balance,h.at_.owner]; rfl
@@ -2134,13 +2134,18 @@ def Unmet (P : Package) (vs : List Talk) (σ : Val) (s t : Sym) : Prop :=
 def Fails (K U : Nat) (ρ : Val) (vs : List Talk) (r : Process) : Prop :=
   LocalCreate.step r = .halt .exception 0 ∧ ρ.frame.gas < K + (U + (vs.map Talk.used).sum)
 
+/-- After these calls the accounts have the code of the last world of the path. -/
+def Coded (ρ : Val) (s : Sym) (vs : List Talk) (σ : Val) (t : Sym) : Prop :=
+  ∀ i : State, i.ledger.code = (ρ.world s.outer).ledger.code → (Talk.last i vs).ledger.code = (σ.world t.outer).ledger.code
+
 /-- Where the executor is after a part of a path. -/
 structure Arrives (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase) (flow : Spec.Flow) (c : Code)
     (K U : Nat) (all : List Leaf) (ρ : Val) (s : Sym) (vs : List Talk) (r : Process) : Prop where
   now : Fails K U ρ (P.foreign vs) r ∨ ∃ m σ t hot hs new, Agree m ρ σ ∧ s.told m ∧
     Stage c K (U + ((P.foreign vs).map Talk.used).sum) all σ t r hot hs ∧ t.sent = new.reverse ++ s.sent ∧
     Tells P asked me φ flow σ s.sent.reverse new (P.foreign vs) ∧ Past P σ flow t.sent ∧ Unmet P vs σ s t ∧
-    ∀ own k, Alone me (σ.world t.outer) k own → Threads me (ρ.world s.outer) (P.foreign vs) (logged σ new ++ own) k
+    (∀ own k, Alone me (σ.world t.outer) k own → Threads me (ρ.world s.outer) (P.foreign vs) (logged σ new ++ own) k) ∧
+    Coded ρ s vs σ t
   fed : Fed (ρ.frame.gas - U) K P.spec.caps (P.foreign vs)
 
 omit H in
@@ -2156,13 +2161,14 @@ theorem Same.told {m : Nat} (same : Same s t) (h : t.told m) : s.told m :=
 /-- A step without a talk in front of a path. -/
 theorem Arrives.first {m : Nat} {vs : List Talk} {r : Process} (ag : Agree m ρ σ) (told : s.told m) (same : Same s t)
     (h : Arrives P asked me φ flow c K U all σ t vs r) : Arrives P asked me φ flow c K U all ρ s vs r := by
-  obtain ⟨⟨dead,low⟩ | ⟨n,τ,u,hot,hs,new,ag',told',stage,sent,tells,past,unmet,threads⟩,fed⟩ := h
+  obtain ⟨⟨dead,low⟩ | ⟨n,τ,u,hot,hs,new,ag',told',stage,sent,tells,past,unmet,threads,coded⟩,fed⟩ := h
   · exact ⟨.inl ⟨dead,ag.frame ▸ low⟩,by rw [← ag.frame]; exact fed⟩
   refine ⟨.inr ⟨min m n,τ,u,hot,hs,new,(ag.mono (Nat.min_le_left _ _) (Nat.lt_min.mpr ⟨ag.pos,ag'.pos⟩)).trans ag' (Nat.min_le_right _ _),
     told.both (same.told told'),stage,by rw [sent,same.sent],same.sent ▸ tells,past,fun i m => same.aids ▸ unmet i m,?_⟩,
     by rw [← ag.frame]; exact fed⟩
+  unfold Coded
   rw [← ag.world _ told.1,← same.outer]
-  exact threads
+  exact ⟨threads,coded⟩
 
 omit H in
 theorem Threads.same {j k l : State} {vs : List Talk} {own : List EVM.Storage.Log} (e : k.ledger = j.ledger)
@@ -2189,7 +2195,7 @@ theorem Arrives.talk {x : Sent} {v : Talk} {vs : List Talk} {r : Process} (forei
   have fed_ (fed : Fed (σ.frame.gas - (U + v.used)) K P.spec.caps (P.foreign vs)) :
       Fed (ρ.frame.gas - U) K P.spec.caps (P.foreign (v :: vs)) := by
     rw [all]; exact ⟨share,by rw [Nat.sub_sub,← agree.frame]; exact fed⟩
-  obtain ⟨⟨dead,low⟩ | ⟨n,τ,u,hot,hs,new,ag,told',stage,sent',tells,past,unmet,threads⟩,fed⟩ := h
+  obtain ⟨⟨dead,low⟩ | ⟨n,τ,u,hot,hs,new,ag,told',stage,sent',tells,past,unmet,threads,coded⟩,fed⟩ := h
   · refine ⟨.inl ⟨dead,?_⟩,fed_ fed⟩
     rw [all,List.map_cons,List.sum_cons,← Nat.add_assoc U,← agree.frame]; exact low
   have scope : x.within n = true := told'.2.1 x (by rw [sent]; exact List.mem_cons_self)
@@ -2199,7 +2205,8 @@ theorem Arrives.talk {x : Sent} {v : Talk} {vs : List Talk} {r : Process} (forei
   refine ⟨s.vars,τ,u,hot,hs,x :: new,agree.trans ag more,known,?_,?_,
     .cons (ag.told (fun y m => Sent.within_more (known.2.1 y (List.mem_reverse.mp m)) more) scope told)
       (by rw [sent,List.reverse_cons] at tells; exact tells),past,
-    fun i m => (unmet i m).imp (fun old => aids ▸ old) (fun gone a b => (gone a b).imp fun _ x => ⟨List.mem_cons_of_mem _ x.1,x.2⟩),?_⟩
+    fun i m => (unmet i m).imp (fun old => aids ▸ old) (fun gone a b => (gone a b).imp fun _ x => ⟨List.mem_cons_of_mem _ x.1,x.2⟩),?_,
+    fun _ _ => coded _ (congrArg Ledger.code after)⟩
   · rw [List.map_cons,List.sum_cons,← Nat.add_assoc]; exact stage
   · rw [sent',sent,List.reverse_cons,List.append_assoc]; rfl
   · intro own k a
@@ -2209,33 +2216,34 @@ theorem Arrives.talk {x : Sent} {v : Talk} {vs : List Talk} {r : Process} (forei
 
 /-- A call in front of a path that nobody else has seen and that the specification does not know. -/
 theorem Arrives.skipped {v : Talk} {vs : List Talk} {r : Process} (foreign : P.library v = none) (idle : v.Idle)
-    (ag : Agree s.vars ρ σ) (told : s.told s.vars) (same : Same s t)
+    (ag : Agree s.vars ρ σ) (told : s.told s.vars) (same : Same s t) (after : v.after.ledger.code = (σ.world t.outer).ledger.code)
     (h : Arrives P asked me φ flow c K (U + v.used) all σ t vs r) : Arrives P asked me φ flow c K U all ρ s (v :: vs) r := by
   have all := Package.foreign_keep foreign vs
   have h := h.first ag told same
   refine ⟨?_,?_⟩ <;> rw [all]
-  · rcases h.now with ⟨dead,low⟩ | ⟨n,τ,u,hot,hs,new,ag',told',stage,sent,tells,past,unmet,threads⟩
+  · rcases h.now with ⟨dead,low⟩ | ⟨n,τ,u,hot,hs,new,ag',told',stage,sent,tells,past,unmet,threads,coded⟩
     · exact .inl ⟨dead,by rw [List.map_cons,List.sum_cons,← Nat.add_assoc U]; exact low⟩
     · refine .inr ⟨n,τ,u,hot,hs,new,ag',told',by rw [List.map_cons,List.sum_cons,← Nat.add_assoc]; exact stage,sent,.skip idle tells,past,
         fun i m => (unmet i m).imp id fun gone a b => (gone a b).imp fun _ x => ⟨List.mem_cons_of_mem _ x.1,x.2⟩,
-        fun own k a => .skip idle (threads own k a)⟩
+        fun own k a => .skip idle (threads own k a),
+        fun _ _ => coded _ (by rw [after,same.outer,ag.world _ told.1])⟩
   · refine ⟨?_,by rw [Nat.sub_sub]; exact h.fed⟩
     rcases idle with e | ⟨_,_,e⟩ <;> rw [e] <;> trivial
 
 /-- The call of a library in front of a path does not count for the specification. -/
 theorem Arrives.helped {v : Talk} {L : LibraryAt} {vs : List Talk} {r : Process} (library : P.library v = some L)
     (ag : Agree s.vars ρ σ) (told : s.told s.vars) (same : Same s {t with aids := s.aids})
-    (grow : ∀ i ∈ s.aids, i ∈ t.aids)
+    (grow : ∀ i ∈ s.aids, i ∈ t.aids) (after : v.after.ledger.code = (σ.world t.outer).ledger.code)
     (gone : ∀ i ∈ t.aids, i ∈ s.aids ∨ (σ.var i ≠ 0 → σ.reply i = [] → P.Deserted v))
     (h : Arrives P asked me φ flow c K U all σ t vs r) : Arrives P asked me φ flow c K U all ρ s (v :: vs) r := by
   have all := Package.foreign_drop library vs
-  obtain ⟨⟨dead,low⟩ | ⟨n,τ,u,hot,hs,new,ag',told',stage,sent,tells,past,unmet,threads⟩,fed⟩ := h
+  obtain ⟨⟨dead,low⟩ | ⟨n,τ,u,hot,hs,new,ag',told',stage,sent,tells,past,unmet,threads,coded⟩,fed⟩ := h
   · exact ⟨.inl ⟨dead,by rw [all,← ag.frame]; exact low⟩,by rw [all,← ag.frame]; exact fed⟩
   have sent_ : t.sent = s.sent := same.sent
   have outer : t.outer = s.outer := same.outer
   refine ⟨?_,?_⟩ <;> rw [all]
   · refine .inr ⟨min s.vars n,τ,u,hot,hs,new,(ag.mono (Nat.min_le_left _ _) (Nat.lt_min.mpr ⟨ag.pos,ag'.pos⟩)).trans ag' (Nat.min_le_right _ _),
-      ?_,stage,by rw [sent,sent_],sent_ ▸ tells,past,fun i m => ?_,?_⟩
+      ?_,stage,by rw [sent,sent_],sent_ ▸ tells,past,fun i m => ?_,?_,fun _ _ => coded _ after⟩
     · refine ⟨Nat.lt_min.mpr ⟨told.1,outer ▸ told'.1⟩,fun x m => ?_,?_⟩
       · rcases Nat.le_total s.vars n with h | h
         · rw [Nat.min_eq_left h]; exact told.2.1 x m
@@ -2311,7 +2319,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
     (at_ : Setting P asked me φ c ρ) (shown : Shown P flow all ρ) (past : Past P ρ flow s.sent)
     (fair : Fairly me (P.rules asked me) vs) (served : P.Served vs) : Arrives P asked me φ flow c K U all ρ s vs r := by
   induction path generalizing ρ s U hot hs with
-  | here p => exact ⟨.inr ⟨_,ρ,s,hot,hs,[],.refl h.pos ρ,h.told,h,rfl,.nil,past,fun _ m => .inl m,fun _ _ a => .last a⟩,trivial⟩
+  | here p => exact ⟨.inr ⟨_,ρ,s,hot,hs,[],.refl h.pos ρ,h.told,h,rfl,.nil,past,fun _ m => .inl m,fun _ _ a => .last a,fun _ e => e⟩,trivial⟩
   | @next p q r vs act asks rest ih =>
     obtain ⟨m,ρ',s',hot,hs,ag₀,told₀,same₀,none_,h⟩ := h.land
     refine .first ag₀ told₀ same₀ ?_
@@ -2370,7 +2378,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
           exact ⟨.inl ⟨dead,by rw [List.append_nil,all]; exact low⟩,by rw [List.append_nil,all]; exact ⟨trivial,trivial⟩⟩
         | next act => rw [dead] at act; contradiction
         | call act => rw [dead] at act; contradiction
-      · exact Arrives.skipped (foreign _) (.inr ⟨_,_,rfl⟩) ag h.told same
+      · exact Arrives.skipped (foreign _) (.inr ⟨_,_,rfl⟩) ag h.told same stage.at_.links.code
           (ih stage (at_.agree ag) (shown.agree ag) (by rw [same.sent]; exact ag.past h.sents past)
             (fun v mem => fair v (List.mem_cons_of_mem _ mem)) (Package.Served.right (vs := [_]) served))
     | @aid t m _ _ library e same grow plain kind phase after =>
@@ -2388,7 +2396,8 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
         exact .failed h.sized_here (Nat.le_refl _) (fun some_ => absurd rfl some_) (Nat.two_pow_pos 64) rfl
       obtain ⟨σ,ag,stage,gone⟩ := after b b.observed ans (.inl ⟨by rw [eb],by rw [eb],deep⟩)
       have sent_ : t.sent = s.sent := same.sent
-      refine Arrives.helped library ag h.told same grow (fun i m => (gone i m).imp id fun x a b => ?_)
+      refine Arrives.helped library ag h.told same grow
+        (h.at_.links.code.trans (by rw [show t.outer = s.outer from same.outer,ag.world _ h.outer])) (fun i m => (gone i m).imp id fun x a b => ?_)
         (ih stage (at_.agree ag) (shown.agree ag) (by rw [sent_]; exact ag.past h.sents past)
           (fun v mem => fair v (List.mem_cons_of_mem _ mem)) (Package.Served.right (vs := [_]) served))
       have no := (x a b).1
@@ -2493,7 +2502,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
       obtain ⟨σ,ag,stage,gone⟩ := after b (⟨m.kind,(ticket p m).child,b.exit,b.gasLeft⟩ :: b.observed) ans
         (.inr fun L e => served _ List.mem_cons_self L e _ _ rfl)
       have sent_ : t.sent = s.sent := same.sent
-      exact Arrives.helped known_ ag h.told same grow (fun i m => (gone i m).imp id fun x a b => (x a b).2)
+      exact Arrives.helped known_ ag h.told same grow stage.at_.links.code (fun i m => (gone i m).imp id fun x a b => (x a b).2)
         (ih stage (at_.agree ag) (shown.agree ag) (by rw [sent_]; exact ag.past h.sents past)
           (fun v mem => fair v (List.mem_cons_of_mem _ mem)) (Package.Served.right (vs := [_]) served))
     | @call t x m _ _ foreign e' sent aids made scope id vars outer plain owner target asks' keep phase share logs after full quiet =>

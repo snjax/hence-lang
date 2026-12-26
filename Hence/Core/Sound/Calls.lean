@@ -139,6 +139,11 @@ def used (v : Talk) : Nat :=
   | .called t b | .answered t b => t.child.gas - b.gasLeft
   | .created q => v.budget - q.env.gas
 
+/-- The world after the last of these calls, or `j` if there is none. -/
+def last (j : State) : List Talk → State
+  | [] => j
+  | v :: vs => last v.after vs
+
 /-- Nobody else ran, so nothing has changed, and nobody could enter this contract meanwhile. -/
 def Idle (v : Talk) : Prop := v.result = .refused ∨ ∃ t b, v.result = .answered t b
 
@@ -570,11 +575,13 @@ inductive Package.Acts (P : Package) [Hash] (asked : List Bytes) (j : State) (f 
       failure may be noticed early or late. Only with the reason `invalid` all gas is gone, see `Abi.exit`.
 
       Code may also look whether there is code at an address before it calls it, as solc did before 0.8.10. If there is
-      none, it can fail without the call, and it fails as if the call had failed without data. The contracts that are built
-      into the machine have no code either, so such code never calls them. -/
+      none, it can fail without the call, and it fails as if the call had failed without data. What counts is the world
+      in which the frame gives up, after the last call that it made of anybody: code can appear at the address during such
+      a call, so an earlier look says nothing. The contracts that are built into the machine have no code either, so such
+      code never calls them. -/
   | failed (why : Spec.Failure) (n : Nat) (g : Spec.Flow)
       (walk : P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) ((P.foreign vs).take n) g)
-      (fails : g.Fails why ∨ g.Deserts (fun t => j.ledger.code (Fin.ofNat _ t) = []) why) (exit : a.exit = Abi.exit P.spec why)
+      (fails : g.Fails why ∨ g.Deserts (fun t => (Talk.last j vs).ledger.code (Fin.ofNat _ t) = []) why) (exit : a.exit = Abi.exit P.spec why)
       (back : a.pending = j) (paid : why ≠ .invalid → f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum) :
       Acts P asked j f φ vs a φ
   | done (r : Spec.Outcome)
@@ -595,7 +602,7 @@ theorem Package.Acts.spent {P : Package} [Hash] {asked : List Bytes} {j : State}
     (may : f.readOnly = false ∨ writes P.spec (Abi.input P.spec f.data) = false) :
     f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum ∨
       ∃ n g, P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) ((P.foreign vs).take n) g ∧
-        (g.Fails .invalid ∨ g.Deserts (fun t => j.ledger.code (Fin.ofNat _ t) = []) .invalid) := by
+        (g.Fails .invalid ∨ g.Deserts (fun t => (Talk.last j vs).ledger.code (Fin.ofNat _ t) = []) .invalid) := by
   cases h with
   | short low => exact .inl (by omega)
   | static ro writes => rcases may with no | no <;> simp_all
