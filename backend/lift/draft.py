@@ -63,8 +63,8 @@ def bitfield(x, shift, n, width=term.bits):
     if x[0] == "or":
         return op("or", bitfield(x[1], shift, n, width), bitfield(x[2], shift, n, width))
     if x[0] == "and" and isinstance(x[1], int):
-        m = x[1] >> shift & mask(n)
-        return 0 if m == 0 else bitfield(x[2], shift, n, width) if m == mask(n) else op("and", m, bitfield(x[2], shift, n, width))
+        m = (x[1] & mask(width(x[2]))) >> shift & mask(n)
+        return 0 if m == 0 else bitfield(x[2], shift, n, width) if m == mask(min(n, width(x[2])-shift)) else op("and", m, bitfield(x[2], shift, n, width))
     if x[0] == "shr" and isinstance(x[1], int):
         return bitfield(x[2], shift+x[1], n, width) if shift+x[1] < 256 else 0
     if x[0] == "shl" and isinstance(x[1], int) or x[0] == "sum" and x[1] == 0 and len(x[2]) == 1 and x[2][0][1] & (x[2][0][1]-1) == 0:
@@ -174,6 +174,8 @@ class Path:
                 n = min(n, f[0]["bits"])
             elif x[0] == "and" and isinstance(x[1], int):
                 n = min(n, self.width(x[2]))
+            elif x[0] == "sum" and x in self.exact:     # no more than what is added
+                n = min(n, (max(signed(x[1]), 0) + sum(signed(k)*mask(self.width(t)) for t, k in x[2] if signed(k) > 0)).bit_length())
             n = min(n, self.small.get(x, 256))
         return n
 
@@ -329,6 +331,8 @@ class Path:
                 return f"({self.say(x[2])} / 2^{x[1]})"
             case "shl" if isinstance(x[1], int):
                 return f"({self.say(x[2])} * 2^{x[1]}" + (")" if self.width(x[2])+x[1] <= 256 else " % 2^256)")
+            case "and" if isinstance(x[1], int) and x[1] & mask(self.width(x[2])) == mask(self.width(x[2])):
+                return self.say(x[2], self.type(x[2]))
             case "and" if (n := term.low(x[1])) is not None:
                 return self.say(x[2], self.type(x[2])) if self.width(x[2]) <= n else f"({self.say(x[2])} % 2^{n})"
         if self.type(x) == "bool":
@@ -364,7 +368,7 @@ class Path:
                 return f"{self.say(a)} {'+' if up else '<'} {self.say(b)}" + (f" {'>=' if truth else '<'} 2^256" if up else "") if up or truth else \
                     f"{self.say(a)} >= {self.say(b)}"
             if (d := self.below(c)) is not None:
-                return f"{self.say(d[0])} {'>=' if truth else '<'} {self.say(d[1])}"
+                return f"{self.say(d[0])} {'>=' if truth else '<'} {self.say(d[1])}" if d[1] != 1 else f"{self.say(d[0])} {'!=' if truth else '=='} 0"
             return f"{self.say(c[1])} {'<' if truth else '>='} {self.say(c[2])}"
         if k == "eq" and (m := self.product(c)) is not None:
             return f"{self.say(m[1])} * {self.say(m[2])} {'<' if truth else '>='} 2^256"
@@ -404,6 +408,8 @@ class Path:
             b, k = c[1][2][0]
             if signed(k) == -1 and self.width(b) <= n and self.width(c[2]) <= n:
                 return op("lt", op("add", c[2], b), 1 << n), True
+        if c[0] == "lt" and isinstance(c[2], int) and c[2] & (c[2]-1) == 0 and c[2] > 1 and self.part(d := op("shr", c[2].bit_length()-1, c[1])):
+            return d, True      # the upper fields of a packed word are zero
         if c[0] == "lt" and isinstance(c[1], tuple) and (n := term.low(c[2])) and 1 < n < 256 and self.width(c[1]) == n:   # the test before x + 1
             return op("lt", op("add", c[1], 1), 1 << n), False
         return c, False
@@ -477,6 +483,7 @@ class Path:
             self.exact.add(m[0])
         if c[0] not in term.TRUTH and truth:
             self.positive.add(c)
+            self.exact.add(op("sub", c, 1))
         if c[0] == "eq" and c[1] == 0 and not truth:
             self.positive.add(c[2])
 

@@ -152,7 +152,12 @@ def entries(lifted, spec, link):
         found = [x for x in lifted["tables"] if x["name"] == wanted]
         if not found and name not in given:     # Account.count stands in the table count, and Position.amount in positions.amount
             last = name.rpartition(".")[2]
-            found = [x for x in lifted["tables"] if len(x["keys"]) == len(t["keys"]) and (x["name"] == last or x["name"].endswith("."+last))]
+            found = [x for x in lifted["tables"] if len(x["keys"]) == len(t["keys"]) and (x["name"] == last or x["name"].endswith("."+last))] or \
+                [x for x in lifted["tables"] if x["name"].replace(".", "_") == wanted]
+        fixed = [x for x in lifted.get("fixed", ()) if x["name"] == wanted]
+        if not found and len(fixed) == 1 and not t["keys"]:     # a value in the code
+            places[name] = {"code": fixed[0]["places"]} if fixed[0]["behind"] is None else {"behind": fixed[0]["behind"]}
+            continue
         if len(found) != 1:
             raise Unlinked(f"{name}: " + ("several tables fit: " + ", ".join(x["name"] for x in found) if found else f"the code has no table {wanted}")
                            + ". Name one under tables in link.json")
@@ -174,7 +179,7 @@ def entries(lifted, spec, link):
         else:
             fields = max(r["offsets"])+1
             for name, p in places.items():
-                if rows[p["entry"]] is r:
+                if "entry" in p and rows[p["entry"]] is r:
                     p["field"] = r["offsets"][p["field"]]
             out.append({"root": r["root"], "steps": r["steps"], "fields": fields})
     return {"entries": out, "tagBytes": 32, "fieldBits": 0}, places
@@ -191,11 +196,12 @@ def hints(lifted, spec, link, runtime, creation):
         if gas[m["signature"]] is None:
             raise Unlinked(f"{m['signature']} has a loop. Name its gas under gas in link.json")
         methods.append({"name": m["name"], "signature": m["signature"], "selector": f"0x{selector(m['signature']):08x}", "gas": {"max": gas[m["signature"]]}})
-    extra = [s for s in gas if s not in {m["signature"] for m in methods}]
+    known = {m["signature"] for m in methods} | ({"receive()"} if spec.get("receive") else set())
+    extra = [s for s in gas if s not in known]
     if extra:
         raise Unlinked("the specification lacks " + ", ".join(extra))
     where = creation.find(runtime)
     return {"format": "hence-core-hints/1", "name": spec["name"], "runtime": about(runtime),
             "creation": about(creation) | {"runtimeOffset": where, "argsOffset": len(creation)}, "layout": layout, "places": places,
             "methods": methods, "idle": link.get("idle", lifted["idle"]), "cuts": link.get("cuts", []), "loops": link.get("loops", []), "functions": [],
-            "calls": lifted["calls"], "lines": [], **({"example": link["example"]} if "example" in link else {})}
+            "calls": lifted["calls"], "lines": [], **({"receive": {"gas": {"max": gas["receive()"]}}} if "receive()" in gas else {}), **({"example": link["example"]} if "example" in link else {})}
