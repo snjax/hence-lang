@@ -1,0 +1,191 @@
+# Contracts and state
+
+The state of a contract is a set of named values. The source names them and says what holds between them. It does not say where they are stored: the compiler chooses the place, and the certificate covers it.
+
+```hence verified
+contract Registry {
+  entity Owner(account: address) {
+    names, credit: uint256
+  }
+  entity Name(id: UInt) {
+    holder: address
+    until: uint256
+  }
+  relation allowed(Owner, Owner): bool
+  state fee, total: uint256
+  invariant sum(Owner.names) = total
+
+  constructor(first: uint256) { fee = first }
+
+  external payable register(id: UInt) {
+    let name = Name(id)
+    require name.holder == zero && paid == fee
+    name.holder = caller
+    name.until = now
+    Owner(caller).names += 1
+    total += 1
+  }
+
+  external allow(other: Owner, yes: bool) {
+    allowed(Owner(caller), other) = yes
+  }
+}
+```
+
+## Contracts in a file
+
+A file holds one or more contracts. **The last one is the contract that is built.** The others can be created by it, called by it as [`certified`](calls.md), extended or [upgraded](upgrades.md).
+
+The declarations of a contract can stand in any order, with one exception: a [`transition`](methods.md#transitions) stands above the methods and transitions that use it. No name is declared twice.
+
+An `interface` and an `assumption` can also stand outside of the contracts. Then all contracts of the file can use them. [Source files](source.md) describes `import`.
+
+Meaning: [`Hence.Core.Spec`](../../Hence/Core/Spec/Syntax.lean) is one contract.
+
+## Fields
+
+`state fee, total: uint256` declares two fields of one type. Before the constructor runs, every field is empty:
+
+| Type | Empty value |
+| --- | --- |
+| A number | `0` |
+| `bool` | `false` |
+| `address` | `zero` |
+| `bytes32` | `bytes32("")` |
+| `String[n]` | The empty text |
+| `enum` | Its first member |
+
+A field of type `T[Side]` or `T[3]` has one value for each member of the `enum`, or for each index from 0. `reserve[usdc]` or `limit[2]` is one of them.
+
+**`uint256` or `UInt`?** If a value does not fit a `uint256`, the call reverts. A `UInt` is a number without a limit, so nothing reverts, and the build has to prove that the field always fits a word of the storage. Take `UInt` if an invariant gives the limit, as in `invariant total <= 10^30`, or follows from it. Take `uint256` if there is no limit in the protocol. A smaller type such as `uint8` is right if this limit is a part of the protocol.
+
+Meaning: [`Table`](../../Hence/Core/Spec/Syntax.lean) is a field, [`State.empty`](../../Hence/Core/Spec/Flow.lean) the state before the constructor, and [`Typed`](../../Hence/Core/Spec/Meaning.lean) says that every field has a value of its type.
+
+## Records
+
+`entity Owner(account: address) { … }` declares one record for every address. They all exist from the beginning, and all their fields are empty. No record is created or deleted.
+
+* `Owner(caller)` names a record, and `Owner(caller).names` a field of it. `let me = Owner(caller)` gives the record a shorter name.
+* A method can take a record as an argument, as in `external allow(other: Owner, …)`. In the ABI it is the key, here an `address`.
+* A record can be used as its key without conversion: `name.holder = Owner(caller)`. The other direction needs the name of the entity, because an address is not a record.
+* The key is an `address`, a number, a `bytes32`, a `bool` or a member of an `enum`. For a number write `UInt`. There is one record for each number below 2^256.
+* A record has exactly one key. For more, use a [`relation`](#tables-with-several-keys).
+
+A record as a whole is not a value. It cannot be assigned, returned or compared, except by its key.
+
+Since every record exists, "is it there?" is a question about its fields, as in `require name.holder == zero`. If a contract numbers its records, the fact that the next one is still empty may need an [invariant of its own](invariants.md).
+
+Meaning: Every field of an entity is a [`Table`](../../Hence/Core/Spec/Syntax.lean) with one key.
+
+## Tables with several keys
+
+`relation allowed(Owner, Owner): bool` holds one value for each pair. A key is a type, an `entity` or an `enum`, and there can be more than two of them. With braces a relation has several fields:
+
+```hence verified
+contract Allowances {
+  entity Holder(owner: address) { balance: uint256 }
+  relation allowance(Holder, Holder) { amount: uint256 until: uint256 }
+
+  external approve(to: Holder, amount: uint256, until: uint256) {
+    allowance(Holder(caller), to).amount = amount
+    allowance(Holder(caller), to).until = until
+  }
+
+  external spend(from: Holder, amount: UInt) {
+    require now <= allowance(from, Holder(caller)).until else "too late"
+    allowance(from, Holder(caller)).amount -= amount
+    from.balance -= amount
+    Holder(caller).balance += amount
+  }
+}
+```
+
+If a key is an `entity`, the argument has to be a record: `Holder(caller)` and not `caller`.
+
+Meaning: A relation is a [`Table`](../../Hence/Core/Spec/Syntax.lean) with several keys.
+
+## Constructor
+
+`constructor(PARAMETERS) { STATEMENTS }` runs once, when the contract is created. It starts with empty fields and follows the same rules as a [method](methods.md): all changes happen together, and the invariants hold afterwards. A contract without it starts with empty fields, so its invariants have to hold for them.
+
+`payable` stands behind the parameters, as in `constructor(owner: address) payable { … }`. Without it a creation with ether fails.
+
+A constructor returns nothing. It cannot yet call another contract, send ether or create a contract:
+
+```hence refused
+contract Refund {
+  constructor() payable { send(caller, paid) }
+}
+```
+
+```text
+line 2: a constructor does not support a payment of ether yet. Write it into a method that works only once
+```
+
+A method that works only once needs a field that says so, as in `require treasury == zero`.
+
+The arguments stand behind the creation code, as in Solidity. If they are too short or do not fit their types, the creation fails. Bytes behind them are ignored.
+
+Meaning: [`Spec.create`](../../Hence/Core/Spec/Meaning.lean) runs the constructor in the empty state.
+
+## A contract that can exist
+
+If the conditions of a constructor contradict each other, nobody can create the contract, and it would satisfy every specification. So `hence build` looks for arguments, a payment and a sender for which the constructor succeeds. It runs this creation on the bytes of the package, and the report shows it as `example`. If there is none, the build ends:
+
+```hence open
+contract Never {
+  state n: uint256
+  constructor(m: uint256) {
+    require m > 5 && m < 3
+    n = m
+  }
+}
+```
+
+```text
+no creation of Never that succeeds was found. None of the arguments, payments and senders that were tried creates it.
+```
+
+The search can also miss values that are hard to guess. Then name them yourself:
+
+```sh
+hence build Contract.hence package --example '{"arguments": [1000, 7], "value": 0, "sender": 3735928559}'
+```
+
+The arguments are numbers in the order of the signature. An `address[3]` takes three of them, and a `UInt[Side]` one for each member.
+
+Meaning: none, the example is an additional check and no part of the specification.
+
+## Take over another contract
+
+`contract Desk extends Shop { … }` starts with all declarations of `Shop`, the constructor included, and adds its own. Both contracts stand in the same file, or `Shop` is imported.
+
+```hence verified
+contract Counter {
+  state total: uint256
+  external add(n: UInt) { total += n }
+}
+
+contract Pausable extends Counter {
+  state paused: bool
+  external pause() { paused = true }
+  external addUnlessPaused(n: UInt) {
+    require !paused
+    total += n
+  }
+}
+```
+
+A declaration cannot be replaced: if both contracts have a constructor or a method with the same signature, the source is rejected.
+
+Meaning: none, the reader joins the declarations. See [`inherited`](../../Hence/Core/Spec/Source.lean).
+
+## Where the values are stored
+
+The source never names a slot. The compiler can put several small fields into one slot. If an invariant determines a field from others, as in `free + used == 10000`, the compiler may store no value for it and compute it wherever it is read. Neither changes what the contract does.
+
+The report names the place of every field under `storage`, and the fields without a place under `computed`, for programs that read the storage directly. The certificate says that the fields have these places, and that no call changes any other storage of the contract.
+
+Entries of an `entity` or a `relation` have places that depend on a hash. Two of them could only meet if two hashes collide, and the report states a [bound for the probability](../trust.md#the-hash-function).
+
+Meaning: none, this belongs to the bytecode and not to the specification.

@@ -1,0 +1,82 @@
+# Language reference
+
+This reference has one place for every rule of the language. If you are new to Hence, begin with [your first contract](../index.md) and the [tour](../tour.md).
+
+| Page | What it describes |
+| --- | --- |
+| [Source files](source.md) | Characters, comments, names, numbers and texts, imports, the grammar |
+| [Types](types.md) | The values of each type, and what converts into what |
+| [Expressions](expressions.md) | Operators and their order, conditions, formulas, `caller`, `now` and `paid`, and when an expression has no value |
+| [Contracts and state](state.md) | Fields, records, tables, the constructor, `extends` |
+| [Invariants](invariants.md) | What holds after every call |
+| [Methods](methods.md) | Statements, results, shared statements, plain ether |
+| [Unknown values](unknowns.md) | `?`, `min ?` and `max ?`: state which value you want, and not how to find it |
+| [Calls to other contracts](calls.md) | Tokens, ether, reentry, contracts that you trust and contracts that are proved, creation |
+| [ABI](abi.md) | Signatures, views, events, errors, and how each value travels |
+| [When a call reverts](reverts.md) | All reasons, their order, the data, and the gas |
+| [Properties](properties.md) | Rules that should follow from a contract |
+| [Upgrades](upgrades.md) | A second version with the storage of the first one |
+
+[Index of messages](../messages.md) explains what the reader, the compiler and the verifier say.
+
+## A specification and its meaning
+
+A source of Hence is a specification. For every state, every caller and every argument, it says whether a call succeeds, what the new state is, what the caller gets, which events are logged and which other contracts are called. How the bytecode gets there is not a part of it.
+
+This meaning is written down in Lean, in a few hundred lines. The certificate of a package is a theorem about this meaning and the bytes of the package. So each section of this reference ends with a line that names the place in Lean:
+
+> Meaning: [`Expr.eval`](../../Hence/Core/Spec/Meaning.lean)
+
+You don't need Lean to read the reference. If the text and this place ever say different things, the certificate follows Lean, and the text has a mistake that we want to hear about.
+
+[What you have to trust](../trust.md) says what else a certificate depends on.
+
+## Three results of a call
+
+A specification gives every call one of three results:
+
+* **It succeeds** with a new state, values and events.
+* **It reverts.** Then nothing changes. [When a call reverts](reverts.md) lists every reason.
+* **The specification has no answer.** For example, a call would break an invariant, or an unknown has two solutions. Such a source is refused. No verified contract has a call without an answer.
+
+Calls to other contracts can stand between the beginning of a method and its result.
+
+Meaning: [`Flow`](../../Hence/Core/Spec/Flow.lean), where the third result is `stuck`.
+
+## Words
+
+These words belong to the language and cannot be names:
+
+| Word | Page |
+| --- | --- |
+| `abi` | [ABI](abi.md) |
+| `block`, `msg` | [Expressions](expressions.md) |
+| `call`, `create`, `during`, `endpoint`, `interface`, `send` | [Calls to other contracts](calls.md) |
+| `const`, `curve`, `function`, `if`, `then`, `else`, `in`, `self`, `true`, `false`, `zero` | [Expressions](expressions.md) |
+| `constructor`, `contract`, `entity`, `relation`, `state` | [Contracts and state](state.md) |
+| `each` | [Methods](methods.md#repeat-for-a-finite-set) and [Invariants](invariants.md) |
+| `emit`, `external`, `let`, `payable`, `receive`, `require`, `return`, `transition`, `view`, `where` | [Methods](methods.md) |
+| `enum` | [Types](types.md) |
+| `error`, `event` | [ABI](abi.md) |
+| `invariant` | [Invariants](invariants.md) |
+
+These words have a meaning in one place, and are free as names everywhere else:
+
+| Word | Where it has a meaning |
+| --- | --- |
+| `import` | At the top of a [file](source.md) |
+| `extends`, `except` | Behind the name of a [contract](state.md#take-over-another-contract). `except` also in [properties](properties.md) and [upgrades](upgrades.md) |
+| `min`, `max` | In front of a `?`, for [unknown values](unknowns.md) |
+| `sum`, `product` | In front of a name and `in`, in [expressions](expressions.md). `sum(` also in [invariants](invariants.md) |
+| `nondecreasing` | In [invariants](invariants.md) and [properties](properties.md) |
+| `pay`, `of`, `from`, `to`, `value` | In [calls and payments](calls.md) |
+| `using`, `assumed`, `certified`, `assumption` | In front of or behind the name of an [`endpoint`](calls.md) |
+| `indexed` | In an [event](abi.md) |
+| `property` | In a file of [properties](properties.md) |
+| `upgradeable`, `by`, `upgrade` | In a contract with [upgrades](upgrades.md) |
+
+Two of them are not quite free: no declaration can have the name `sum` or `nondecreasing`, and no `transition` the name `value`, `from`, `to` or `of`.
+
+`caller`, `now` and `paid` are names that the language gives. If you use one of them for a value of your own, it means your value.
+
+Meaning: [`reserved`](../../Hence/Core/Spec/Parse.lean) has the words that cannot be names.
