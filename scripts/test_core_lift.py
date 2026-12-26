@@ -193,6 +193,15 @@ def spelt():
                            (op("lt", op("div", top, a), b), False, "a * b < 2^256")):
         if (got := p.test(c, truth)) != want:
             wrong.append(f"{term.show(c)} is written as {got}")
+    # `if (d == 0) return 0; c = d * 10; require(c / d == 10)` with d = a - b: behind both ways the product is a word.
+    d_, one, two = op("sub", a, b), p.copy(), p.copy()
+    one.learn(d_, False)
+    two.learn(d_, True)
+    two.learn(op("eq", op("div", op("mul", d_, 10), d_), 10), True)
+    for q, want in ((two, "((a - b) * 10)"), (p.merged([one, two]), "((a - b) * 10)"), (p, "((a - b) * 10 % 2^256)")):
+        q.exact.add(d_)
+        if (got := q.value(op("mul", d_, 10))) not in (want, want.replace("(a - b) * 10", "10 * a - 10 * b")):
+            wrong.append(f"10 * a - 10 * b is written as {got} instead of {want}")
     return wrong
 
 

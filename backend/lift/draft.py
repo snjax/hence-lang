@@ -5,6 +5,7 @@ where they fit or where the code has tested that they do. Everything else is wri
 hides that something can wrap. Lines with TODO are what the language or this program cannot say.
 """
 import itertools
+import math
 import re
 
 from ..core.evm import hash_words, selector, topic
@@ -260,6 +261,14 @@ class Gate(dict):
     a name here, since an expression behind the call reads the state that the call has left."""
 
 
+def factor(x):
+    """n and y with X = n * y for a sum with a difference in it, such as 10 * a - 10 * b."""
+    if not isinstance(x, tuple) or x[0] != "sum" or all(signed(k) > 0 for _, k in x[2]) and signed(x[1]) >= 0:
+        return None
+    n = math.gcd(signed(x[1]), *(signed(k) for _, k in x[2]))
+    return (n, term.total(signed(x[1])//n, {t: signed(k)//n for t, k in x[2]})) if n > 1 else None
+
+
 def stored(e):
     """The term of the machine for a word or some bits of it, if the expression E of ends.py is one."""
     if not isinstance(e, tuple) or e[0] not in EXACT:
@@ -277,15 +286,17 @@ class Path:
         self.sides = None   # where two ways have met: the condition, and what is known behind each of them
         self.old = {}       # what was read before a call that let others in -> the Gate of this call
         self.said, self.kinds = {}, {}      # a word that a loop or a choice leaves -> its name, its type
-        self.positive, self.small = set(), {}       # what is not zero, and how many bits a word has at most
+        self.positive, self.zero, self.small = set(), set(), {}     # what is not zero, what is, and how many bits a word has at most
         self.sizes, self.answers = {("calldatasize",): (4 + 32*len(inputs), MOST)}, {}     # lengths, and the calls: number -> (names, types)
         self.calls = {}     # the lines of the calls: number -> (text, place)
+        self.moved = False  # whether the storage can be another one than at the start, because of a change that a call has seen or made
 
     def copy(self):
         p = Path(self.draft, self.inputs)
         p.sizes, p.answers, p.old, p.said, p.kinds = dict(self.sizes), dict(self.answers), dict(self.old), dict(self.said), dict(self.kinds)
         p.loads, p.stores, p.exact, p.positive, p.small = dict(self.loads), list(self.stores), set(self.exact), set(self.positive), dict(self.small)
-        p.calls = dict(self.calls)
+        p.zero = set(self.zero)
+        p.calls, p.moved = dict(self.calls), self.moved
         return p
 
     def merged(self, paths, place=None):
@@ -297,6 +308,7 @@ class Path:
                     or q.answers != self.answers or any(q.loads.get(x, v) != v for x, v in first.loads.items())):
                 return None
             p.loads |= q.loads
+            p.moved |= q.moved
         contents, anew = [dict(q.stores) for q in paths], set()
         for x in place.steps if place else ():
             if x[0] == "store":
@@ -306,7 +318,8 @@ class Path:
         if any(c.get(s) != d.get(s) for c in contents for d in contents for s in {*c, *d} - anew):
             return None
         p.stores = [(s, v) for s, v in first.stores if s not in anew or all(c.get(s) == contents[0][s] for c in contents)]
-        p.exact, p.positive = (set.intersection(*(getattr(q, k) for q in paths)) for k in ("exact", "positive"))
+        p.positive, p.zero = (set.intersection(*(getattr(q, k) for q in paths)) for k in ("positive", "zero"))
+        p.exact = {x for x in set().union(*(q.exact for q in paths)) if all(x in q.exact or q.vanishes(x) for q in paths)}
         p.small = {x: max(q.small[x] for q in paths) for x in first.small if all(x in q.small for q in paths)}
         p.sizes = {x: (min(q.sizes[x][0] for q in paths), max(q.sizes[x][1] for q in paths)) for x in first.sizes if all(x in q.sizes for q in paths)}
         return p
@@ -529,6 +542,8 @@ class Path:
             case "sum":
                 if (s := self.sum(x)) is not None:
                     return s
+                if (f := factor(x)) is not None:
+                    return f"({self.say(f[1])} * {plain(f[0])}" + (")" if x in self.exact else " % 2^256)")
                 parts = [("" if signed(n) > 0 else "-", self.say(t), abs(signed(n))) for t, n in x[2]]
                 up = [f"{s}" if n == 1 else f"{plain(n)} * {s}" for g, s, n in parts if not g] + ([plain(signed(x[1]))] if signed(x[1]) > 0 else [])
                 down = [f"{s}" if n == 1 else f"{plain(n)} * {s}" for g, s, n in parts if g] + ([plain(-signed(x[1]))] if signed(x[1]) < 0 else [])
@@ -705,6 +720,10 @@ class Path:
         parts = [(t, signed(k)) for t, k in x[2]] if x[0] == "sum" else []
         return bool(parts) and signed(x[1]) >= 0 and all(k > 0 for _, k in parts) and signed(x[1])+sum(k*mask(self.width(t)) for t, k in parts) < WORD
 
+    def vanishes(self, x):
+        """Whether a product has a factor that is zero here."""
+        return isinstance(x, int) or x[0] == "mul" and any(y in self.zero for y in x[1:]) or (f := factor(x)) is not None and f[1] in self.zero
+
     def decided(self, c, truth):
         """Whether the path already says that C is TRUTH."""
         if c[0] == "eq" and not truth:
@@ -776,6 +795,8 @@ class Path:
             self.exact.add(m[0])
             if all(y if isinstance(y, int) else y in self.positive for y in m[1:3]):
                 self.positive.add(m[0])
+        if c[0] == "eq" and truth or c[0] == "iszero" and truth or c[0] not in term.TRUTH and not truth:
+            self.zero |= {op("sub", c[1], c[2]), op("sub", c[2], c[1])} if c[0] == "eq" else {c[1] if c[0] == "iszero" else c}
         if c[0] not in term.TRUTH and truth:
             self.positive.add(c)
             self.exact.add(op("sub", c, 1))
@@ -1212,7 +1233,8 @@ class Draft:
             raise Unsaid(f"{m['name']} has a record as an argument or an answer")
         # What has changed so far stands above the call. So its address and its arguments come after that, with the values from before.
         views = [m["name"] for m in self.build.get("abi", []) if m.get("type") == "function" and (m.get("stateMutability") in ("view", "pure") or m.get("constant"))]
-        views = [x for x in self.open if x in views] if how == "staticcall" and not self.viewing else []
+        # As long as nothing has changed the language lets views in without a word, for they see what they saw before.
+        views = [x for x in self.open if x in views] if how == "staticcall" and not self.viewing and (p.stores or p.moved) else []
         old = self.let_in(p, pad, out, how == "staticcall") if self.open and (how == "call" or views) else {}
         name, self.asked[n] = self.endpoint(p, to, m)
         args = ", ".join(p.say(a, kind(i["type"])) for a, i in zip(self.words(pieces, 4, len(m["inputs"])), m["inputs"]))
@@ -1234,7 +1256,7 @@ class Draft:
         """What the path has changed so far is stored before a call without a lock, and others see it. If the other one only LOOKS,
         nothing else changes meanwhile. In the call itself only what these changes touch is old. The answer has what is old after it."""
         if self.open and not self.building and (p.stores or not looks):
-            gate, changed = Gate(), {slot for slot, _ in p.stores}
+            gate, changed, p.moved = Gate(), {slot for slot, _ in p.stores}, True
             same = {x for x in p.loads if looks and all(isinstance(y, int) for y in (x[2], *changed)) and x[2] not in changed}
             out += [(gate, pad), *self.changes(p, pad)]
             touched = {id(t) for slot in changed for t in p.tables(slot)[0]}
