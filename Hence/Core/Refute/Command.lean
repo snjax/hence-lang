@@ -560,6 +560,7 @@ partial def mentioned (e : Lean.Expr) : MetaM (List String) := do
 def Asked.search (a : Asked) (ps : List Core.Spec) (score : Data → Int) (good : Data → Bool) (ways : Option (Story → Ways) := none) :
     MetaM (Except MessageData (Option (Line × Course × Data) × Effort)) := do
   let p := ps.headD default
+  let score (d : Data) : Int := if d.outlived then ruledOut else score d
   let measure (x : Course) : Int := over (a.datas x) score
   let o ← getOptions
   let jobs ← match hence.refute.jobs.get o with | 0 => processors | n => pure n
@@ -802,8 +803,8 @@ partial def bare (e : Lean.Expr) : MetaM Bool := do
   | .forallE n ty b _ => if ← isProp ty then return false else withLocalDeclD n ty fun x => bare (b.instantiate1 x)
   | _ => return true
 
-/-- Searches a history that meets all premises of the statement, with at least one call. A theorem without such a history says
-nothing. `none` if nothing was found. A statement without premises says something as soon as somebody can create the contract. The
+/-- Searches a history that meets all premises of the statement, with at least one call, and in which nobody replaces the code. A theorem
+without such a history says nothing. `none` if nothing was found. A statement without premises says something as soon as somebody can create the contract. The
 search does not follow every call, such as one that creates another contract, so there the creation is enough if no call is found. -/
 unsafe def meetsUnsafe (statement : Lean.Expr) : MetaM (Except MessageData (Option Counterexample)) := do
   let some a ← asked? statement | return .error noHistory
@@ -811,7 +812,7 @@ unsafe def meetsUnsafe (statement : Lean.Expr) : MetaM (Except MessageData (Opti
   let int := .const ``Int []
   let score ← try evalData Int (← a.guess fun t h => broken t (a.body.instantiate1 h) (met := true)) int
     catch e => return .error e.toMessageData
-  let search (alone : Bool) := do a.search (ps.map (·.2)) (fun d => if d.cast.calls = 0 && !alone then min 0 (score d) else score d) (← a.check)
+  let search (alone : Bool) := do a.search (ps.map (·.2)) (fun d => if d.steps.any (replaced ·.after) then ruledOut else if d.cast.calls = 0 && !alone then min 0 (score d) else score d) (← a.check)
   let found ← match ← search false with
     | .ok (none,_) => if ← withLocalDeclD `h a.life fun h => bare (a.body.instantiate1 h) then search true else return .ok none
     | r => pure r

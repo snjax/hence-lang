@@ -1,6 +1,7 @@
 import Hence.Core.Refute.Search
 import Hence.Core.Refute.Quote
 import Hence.Core.Spec.Export
+import Hence.Core.Spec.Host
 import Lean.Data.Json
 
 /-!
@@ -198,6 +199,17 @@ inductive Data where
 def Data.toStory : Data → Story | .story t => t | .saga .. => default
 def Data.toSaga : Data → Saga | .saga t _ => t | .story _ => default
 def Data.cut : Data → Nat | .saga _ n => n | .story _ => 0
+
+/-- Every call with the state before and after it. -/
+def Data.steps : Data → List Step
+  | .story t => t.entries.flatMap fun e => e.toStep :: e.inside.flatten
+  | .saga t _ => (t.scene.all).map (·.2.2)
+
+/-- The code of the contract has been replaced, see Spec/Host.lean. From then on other code runs. -/
+def replaced (s : Store) : Bool := s.state seat [] != 0
+
+/-- Somebody calls a contract whose code has been replaced, and the history goes on as if it had not. No chain shows this. -/
+def Data.outlived (d : Data) : Bool := d.steps.any (replaced ·.store)
 
 /-- Who takes part, without the contracts themselves, and how many calls they make. -/
 structure Cast where

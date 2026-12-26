@@ -723,7 +723,7 @@ def sure(project, name, text, prove, seconds, jobs):
     change more often than sources. A file of the user could have written there too, so the theorem counts only after the same audit as
     those of the user. The other records can only make the report say less."""
     digest = core.digest(text.encode())
-    folder = project.keep / "sure" / core.digest(json.dumps([engine([KEPT, SEARCH]), digest, "sizes"]).encode())[:16]
+    folder = project.keep / "sure" / core.digest(json.dumps([engine([KEPT, SEARCH]), digest, "version"]).encode())[:16]
     folder.mkdir(parents=True, exist_ok=True)
     try:
         old = json.loads((folder / "record.json").read_text())
@@ -753,12 +753,15 @@ def sure(project, name, text, prove, seconds, jobs):
         # The proofs need the specification that `hence_import` writes out. Of one that is still to be parsed the kernel would run the parser.
         with step(f"reading {name}"):
             found, why = ran("Source", f"import {KEPT}", 'hence_import C from "Source.hence"',
-                             'run_cmd Lean.logInfo m!"hence-entries {(Lean.toJson ((Hence.Core.Spec.allEntries C.spec).map fun (x,_,m) => (x,(toString (repr m.body)).length))).compress}"')
+                             'run_cmd Lean.logInfo m!"hence-entries {(Lean.toJson ((Hence.Core.Spec.allEntries C.spec).map fun (x,_,m) => (x,(toString (repr m.body)).length))).compress}"',
+                             'run_cmd Lean.logInfo m!"hence-version {(Hence.Core.Theory.versionOf C.source).compress}"')
         if why:
             return row | {"invariants": "open", "open": [], "unclear": [], "late": [], "why": [f"{the_limit()} was reached" if why is LATE else why]}
         old["entries"], old["sizes"] = map(list, zip(*said(found, "entries")[0]))
+        old["version"] = said(found, "version")[0]
         save()
     entries = old["entries"]
+    row |= {k: v for k, v in old["version"].items() if v}
     def unanswered():
         """The limits count work and not seconds, so an answer is the same every time. Without one the memory of that moment can be the reason."""
         return [i for i in range(len(entries)) if "kept" not in old["rows"].get(str(i), {})]
@@ -843,6 +846,15 @@ def sure(project, name, text, prove, seconds, jobs):
     return row | {"invariants": "open", "open": [x for y in rows if y["entry"] not in free for x in y.get("open", [])], "unclear": unclear, "late": late,
                   "why": [f"{y['entry']}: {y['why']}" for y in rows if "why" in y] + ([joined["why"]] if "why" in joined and not unclear else []) +
                          ["an invariant with nondecreasing can have no value"] * (joined.get("even") is False)}
+
+
+def other_code(source, place):
+    """The conditions of a theorem about a contract with versions. What happens after an upgrade is in no history."""
+    x = source["contract"]
+    if y := source.get("replaced"):
+        yield dict(about="code", says=f"nobody replaces the code of {x}, because other code can do anything", places=[f"{y['method']} replaces it, {place(y['line'])}"], helps=None)
+    if y := source.get("from"):
+        yield dict(about="creation", says=f"{x} was created with its own constructor. After an upgrade it begins with what {y} has stored, and no history shows that")
 
 
 def not_kept(source, place):
@@ -1074,6 +1086,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
         behind = [(kept_[x["sourceSha256"]], lines(project, module, contract_of(project, r["module"], x["spec"]))) for x in r["about"]
                   if (r["name"], r["module"]) not in carried and x["sourceSha256"] in kept_]
         broken = [x for x, _ in behind if x["invariants"] == "broken"]
+        versions = [y for x, place in behind for y in other_code(x, place)]
         faults = faults_in(r)
         uses = [dict(name=u["name"], file=shown(project.modules[u["module"]].path), line=own_.get((u["module"], u["name"]))) for u in r["uses"]]
         faults += [dict(line=r["line"], message=f"{u['name']} is a definition of this project. Names in Hence belong to the engine, so give it another one", mistaken=True)
@@ -1101,7 +1114,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
                 row["conditions"].append(dict(about="history", says=NOT_MET if "met" in tried else f"{NOT_KNOWN}: {why}"))
             if r["about"] and (names := unknown(project, r["module"], r["texts"])):
                 row["conditions"].append(dict(about="names", says=names))
-            row["conditions"] += unseen(project, r)
+            row["conditions"] += versions + unseen(project, r)
             row["conditions"] += [dict(about="invariants", says=not_kept(x, place)) for x, place in behind if x["invariants"] == "open"]
             if row["conditions"]:
                 row |= {"status": "conditional", "accepted": r["name"] in accepted}
@@ -1109,7 +1122,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
             row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "effort", "why", "step")}
         if status in ("open", "assumed"):
             # Nobody should work on a proof of a statement that does not mean what it seems to.
-            row["afterwards"] = unseen(project, r)
+            row["afterwards"] = versions + unseen(project, r)
         for x, a, _ in audits if found else ():
             path, _, report, spec = x
             # Two files can use the same name for different sources.
@@ -1223,7 +1236,7 @@ def show(rows, loose, contracts=()):
             yield f"{x['contract']}: these calls break an invariant of the source, so repair the source first. {NOT_KEPT}"
             yield from (f"  {y}" for y in x["counterexample"]["text"].splitlines())
         elif x["invariants"] == "shown":
-            yield f"{x['contract']}: the engine has shown that every call keeps the invariants, so the histories leave none out. This {resting(x)}"
+            yield f"{x['contract']}: the engine has shown that every call keeps the invariants, so the histories leave none out{f' before {x["replaced"]["method"]} replaces the code' if x.get('replaced') else ''}. This {resting(x)}"
     if rows and (last := limits(rows)):
         yield ""
         for x, says in {r["ready"]["name"]: r["ready"]["says"] for r in rows if r["ready"]}.items():

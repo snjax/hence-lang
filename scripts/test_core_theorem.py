@@ -668,6 +668,61 @@ def blanks(root):
     need("calls slip" in known["Leaky"]["counterexample"]["text"] and "line 5" in known["Leaky"]["counterexample"]["text"], f"a call that does not: {known['Leaky']}")
 
 
+GATE = """contract Gate {
+  upgradeable by keeper
+  state keeper: address
+  state fee: UInt
+  invariant fee <= 100
+  constructor() { keeper = caller }
+  external set(n: UInt) {
+    require caller == keeper && n <= 100
+    fee = n
+  }
+}
+"""
+GATE_2 = """import "Gate.hence"
+contract GateV2 {
+  upgrade from Gate {
+    owner = old.keeper
+    fee = old.fee
+  }
+  state owner: address
+  state fee: UInt
+  constructor() { owner = caller }
+  external set(n: UInt) {
+    require caller == owner && n <= 100
+    fee = 2 * (n / 2)
+  }
+}
+"""
+
+
+def versions(root):
+    """After an upgrade other code runs, and no history shows that. A second version has no history that begins with the state of the first
+    one, where the fee can be odd."""
+    sources = {"Gate": GATE, "GateV2": GATE_2, "Replaced": (ROOT / "tests/core/theorems/words/Replaced.hence").read_text(), "Savings": (ROOT / "examples/core/upgrade/Savings.hence").read_text()}
+    write(root, {f"{x}.hence": text for x, text in sources.items()} | {"theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
+                 + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in sources) + "hence_together Both with gate : Gate, box : Replaced\n"
+                 "theorem same_owner (h : Life Replaced.spec) : h.now.owner = h.creator.sender := by auto_hence\ntheorem low (h : Life Savings.spec) : h.now.percent ≤ 100 := by auto_hence\n"
+                 "theorem same (h : Life GateV2.spec) : h.me = h.me := rfl\ntheorem even (h : Life GateV2.spec) : h.now.fee % 2 = 0 := by sorry\n"
+                 "theorem both (h : Both) : h.gate.me = h.gate.me := rfl\ntheorem never (h : Life Replaced.spec) : h.now.n = 0 := by sorry\n"})
+    code, found, said = run(root, search=5)
+    rows = {r["name"]: r for r in found["theorems"]}
+    need(code == 3 and {n: r["status"] for n, r in rows.items()} == {"same_owner": "conditional", "low": "conditional", "same": "conditional", "even": "open", "both": "conditional", "never": "false"}, f"the results: {said}")
+
+    def replaces(name, line):
+        return {"about": "code", "says": f"nobody replaces the code of {name}, because other code can do anything", "places": [f"upgradeTo replaces it, {line}"], "helps": None}
+    need(rows["same_owner"]["conditions"] == [replaces("Replaced", "line 3")] and rows["low"]["conditions"][0] == replaces("Savings", "line 4"), f"code that can be replaced: {rows}")
+    need(sorted(x["says"] for x in rows["both"]["conditions"]) == [replaces(x, "")["says"] for x in ("Gate", "Replaced")], f"in a common history: {rows['both']}")
+    [begins] = rows["same"]["conditions"]
+    need(begins["about"] == "creation" and begins["says"].startswith("GateV2 was created with its own constructor. After an upgrade it begins with what Gate has stored") and rows["even"]["afterwards"] == [begins],
+         f"a second version: {rows}")
+    # No example goes on with the old code.
+    need(rows["same_owner"]["premises"]["met"] and not any("upgradeTo" in r.get(k, {}).get("text", "") for r in rows.values() for k in ("premises", "counterexample")), f"the histories that are shown: {rows}")
+    human = "\n".join(core_theorem.show(found["theorems"], [], found["contracts"]))
+    need("  ONLY IF nobody replaces the code of Replaced, because other code can do anything:\n    upgradeTo replaces it, line 3\n" in human and "so the histories leave none out before upgradeTo replaces the code. " in human, f"what the reader sees: {human}")
+
+
 def families(root):
     """Down to the bytecode of contracts with others: one that is created, one that is relied on, and one about which something is assumed."""
     small, external = ROOT / "tests/core/small", ROOT / "examples/core/external"
@@ -1081,7 +1136,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, unreadable=unreadable, missing=missing, together=together, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, stops=stops, unseen=unseen, words=words, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, unreadable=unreadable, missing=missing, together=together, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.

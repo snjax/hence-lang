@@ -52,6 +52,13 @@ elab "hence_keeps " part:(share)? s:term : command =>
       logInfoAt s m!"hence-kept {(Json.mkObj ([("contract",Json.str (toString (← ppExpr e))),("entry",Json.str entry),("entries",toJson (Spec.allEntries p).length),
         ("invariants",.arr (p.invariants.map (toJson ·.line)).toArray),("milliseconds",toJson ((← IO.monoMsNow)-start))] ++ row)).compress}"
 
+/-- What the histories of a source do not show: other code after an upgrade, with the method that allows it, and a beginning with what the
+    version before has stored. -/
+def versionOf (source : String) : Json := match Spec.version source with
+  | .error _ => .null
+  | .ok v => .mkObj [("replaced",(v.upgradeable.map fun x => Json.mkObj [("method",x.method),("line",x.line)]).getD .null),
+      ("from",toJson (v.upgrade.map (·.old.name)))]
+
 /-- `hence_sure Pool.spec` joins the theorems of `hence_keeps`, from this file or from the files that it imports, to `Pool.sure`: no
     call that the requires allow is left out of the histories. Otherwise it says which entries miss a proof, and where the source has a
     place that these theorems do not speak about. Where two updates may meet in one entry of a table, it tries to show from the requires

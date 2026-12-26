@@ -357,7 +357,7 @@ In a history the creation has no such call, so a theorem would say nothing about
 
 ### Conditions
 
-There are four kinds of conditions.
+There are six kinds of conditions.
 
 **No history is known that meets all premises.** If the premises contradict each other, the theorem is true and says nothing about the contract:
 
@@ -366,6 +366,10 @@ theorem never (h : Life Vault.spec) (low : h.now.assets < 3) (high : 5 < h.now.a
 ```
 
 The same happens if nobody can create the contract, because its constructor always fails, and with `--search 0`, because then nobody has looked.
+
+**The code can be replaced**, with [`upgradeable by`](../reference/upgrades.md). Whoever may do that can put any code in the place of this one, and no history shows what it does.
+
+**The contract is a second version**, with [`upgrade from`](../reference/upgrades.md#the-next-version). Its histories begin with its own constructor. A contract that was upgraded begins with what the first version has stored, and the theorem says nothing about that one.
 
 **The statement names something that the contract does not have**, such as `c.method = "burn"` for a token without `burn`.
 
