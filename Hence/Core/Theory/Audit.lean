@@ -4,7 +4,7 @@ import Hence.Core.Theory.Deployed
 import Hence.Core.Theory.Stuck
 import Hence.Core.Theory.Takes
 import Hence.Core.Theory.Together
-import Hence.Core.Theory.Uncounted
+import Hence.Core.Theory.Chosen
 import Hence.Core.Theory.Import
 import Hence.Core.Theory.Kept
 import Hence.Core.Theory.Project
@@ -635,9 +635,25 @@ def missing (env : Environment) (sources : List (Name × Name)) (x : Sought) : M
     | .own => return [{spec, kind := "me"}]
     | .other => return (Spec.gaps p "" []).flatMap (Missed.of p spec none)
     | .any => return any
-    | .field f ks => match p.tables.find? fun t => spec.getPrefix ++ `State ++ fieldName t.name == f with
-      | some t => return (Spec.gaps p t.name [ks]).flatMap (Missed.of p spec t.name)
+    | .field f ks start => match p.tables.find? fun t => spec.getPrefix ++ `State ++ fieldName t.name == f with
+      | some t => return ((Spec.gaps p t.name [ks]).filter fun x => !start || x.gap != .changes).flatMap (Missed.of p spec t.name)
       | none => return any
+
+/-- **The state decides which token is meant.** For each field that can decide it, the places that write it. `specs` are the contracts that the
+statement speaks of, and all their fields count if anything can decide. Where a source cannot be read, `missing` has said so. -/
+def deciding (env : Environment) (sources : List (Name × Name)) (specs : List Name) (found : List (Option Name × Decides)) : List Missed :=
+  let writes := fun (spec : Name) (which : Spec.Table → Bool) => match (sources.find? (·.1 == spec)).bind fun s => (env.find? s.2).bind (·.value?) with
+    | some (.lit (.strVal text)) => match Spec.parse text with
+      | .ok p =>
+        let these := p.tables.filter which
+        -- A field that the source does not have is no reason to say less.
+        (if these.isEmpty then p.tables else these).flatMap fun t => ((Spec.gaps p t.name []).filter (·.gap == .changes)).map fun x =>
+          ({spec := some spec, token := some t.name, kind := "chosen", place := some x} : Missed)
+      | .error _ => []
+    | _ => []
+  (found.flatMap fun (_,d) => match d with
+    | .field spec f => writes spec fun t => spec.getPrefix ++ `State ++ fieldName t.name == f
+    | .anything => specs.flatMap fun spec => writes spec fun _ => true).eraseDups
 
 def report (files : Files) (results : List Name) (certificate : Option Name) (read : List Words) : MetaM Json := do
   let isMine := files.constants.contains
@@ -682,10 +698,12 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
       | none => []
     let texts := info.type :: (says.toList.filter isMine).flatMap content
     let gains := sought env words.contains isMine texts
-    let missed := (← gains.mapM (missing env sources)).flatten.eraseDups.toArray.map Missed.json
     -- A definition of the user can have a name that looks like one of the engine or of the compiler, and it can say anything.
     -- So no name is a reason to leave it out.
     let made := fun m => read.any (·.made.contains m)
+    let specs := (sources.filter fun (spec,_) => says.contains spec).map (·.1)
+    let chosen ← if gains.any (·.token == .any) then pure (deciding env sources specs (← decided {word := words.contains, mine := isMine, made, specs} info.type)) else pure []
+    let missed := ((← gains.mapM (missing env sources)).flatten ++ chosen).eraseDups.toArray.map Missed.json
     let ours := says.toArray.filter isMine
     let own := ours.filter fun m => !made m && match look env m with
       | some (.defnInfo _) | some (.inductInfo _) | some (.opaqueInfo _) => true

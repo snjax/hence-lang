@@ -1,0 +1,14 @@
+// A call changes which entry of a table is meant.
+contract Table {
+  enum Side { one, two }
+  interface ERC20 { transfer(to: address, amount: UInt): bool }
+  endpoint Money using ERC20
+  state token: Money[Side]
+  state which: UInt
+  constructor(tokens: Money[Side]) { token = tokens }
+  external take(amount: UInt) {
+    require which == 0
+    which = 1
+    require call token[Side.one].transfer(caller, amount)
+  }
+}

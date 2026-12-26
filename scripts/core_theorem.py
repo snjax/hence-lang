@@ -685,6 +685,7 @@ GAPS = {
              "A view moves nothing, so this holds only for an amount of 0. If the method pays, declare it without view"),
     "number": ("the last argument of {what} is an amount and not the number of an NFT", "h.gain counts it as an amount. " + FORM, "{within} calls {declared}", None),
     "changes": ("{token} is the same token in the whole history", "h.gain looks at one token", "{within} writes it", None),
+    "chosen": ("the statement means the same token in the whole history, also if {token} changes", "h.gain looks at one token", "{within} writes it", None),
     "offers": ("{token} is not {contract} itself", "h.gain does not count what its own methods move", "{method}", None),
 }
 NOT_KEPT = "A theorem about histories says nothing about a call that breaks an invariant"

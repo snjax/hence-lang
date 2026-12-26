@@ -1,0 +1,41 @@
+import Hence.Theory
+open Hence.Core Spec
+hence_import Switch from "../Switch.hence"
+hence_import Table from "../Table.hence"
+hence_together Both with switch : Switch, table : Table
+/-! In a name that begins with `by_` the state decides which token is meant, and `later` or `which` can change. The names with `fix_` mean one
+token in the whole history. -/
+def coin (s : Switch.State) : Address := if s.later = 0 then s.first else s.second
+def Safe (h : Life Switch.spec) (G : Group) (t : Address) : Prop := h.gain G t ≤ h.gain G t
+def held (h : Life Switch.spec) : Life Switch.spec := h
+structure Good (h : Life Switch.spec) (G : Group) (t : Address) : Prop where
+  fair : h.gain G t ≤ h.gain G t
+theorem one (h : Life Switch.spec) (G : Group) : h.now.later = 0 → h.gain G h.now.first ≤ 0 := by auto_hence
+theorem two (h : Life Switch.spec) (G : Group) : h.gain G h.now.second ≤ 0 := by auto_hence
+theorem by_word (h : Life Switch.spec) (G : Group) : h.gain G (coin h.now) ≤ 0 := by
+  unfold coin; split
+  · exact one h G ‹_›
+  · exact two h G
+theorem by_choice (h : Life Switch.spec) (G : Group) : h.gain G (if h.now.later = 0 then h.now.first else h.now.second) ≤ 0 := by_word h G
+theorem by_premise (h : Life Switch.spec) (G : Group) : ∀ t, t = coin h.now → h.gain G t ≤ 0 := by rintro _ rfl; exact by_word h G
+theorem by_two_premises (h : Life Switch.spec) (G : Group) (t u : Address) (a : u = coin h.now) (b : t = u) : h.gain G t ≤ 0 := by subst b a; exact by_word h G
+theorem by_definition (h : Life Switch.spec) (G : Group) : Safe h G (coin h.now) := Int.le_refl _
+theorem by_function (h : Life Switch.spec) (G : Group) : (fun t => h.gain G t ≤ 0) (coin h.now) := by_word h G
+theorem by_let (h : Life Switch.spec) (G : Group) : let t := coin h.now; h.gain G t ≤ 0 := by_word h G
+theorem by_exists (h : Life Switch.spec) (G : Group) : ∃ t, t = coin h.now ∧ h.gain G t ≤ 0 := ⟨_,rfl,by_word h G⟩
+theorem by_list (h : Life Switch.spec) (G : Group) : ∀ t ∈ [coin h.now], h.gain G t ≤ 0 := by simpa using by_word h G
+theorem by_type (h : Life Switch.spec) (G : Group) (t : {t // t = coin h.now}) : h.gain G t.1 ≤ 0 := by obtain ⟨_,rfl⟩ := t; exact by_word h G
+theorem by_structure (h : Life Switch.spec) (G : Group) : Good h G (coin h.now) := ⟨Int.le_refl _⟩
+theorem by_calls (h : Life Switch.spec) (G : Group) : h.gain G (if h.calls.length = 0 then h.now.first else h.now.second) ≤ h.gain G (if h.calls.length = 0 then h.now.first else h.now.second) := Int.le_refl _
+theorem by_state (_ : Life Switch.spec) : @Spec.NoArbitrage Switch.spec Switch.model [coin,fun s => s.second] := by sorry
+theorem by_other (h : Both) (G : Group) : h.table.gain G (coin h.switch.now) ≤ h.table.gain G (coin h.switch.now) := Int.le_refl _
+theorem by_key (h : Life Table.spec) (G : Group) : h.gain G (h.now.token h.now.which) ≤ h.gain G (h.now.token h.now.which) := Int.le_refl _
+theorem fix_field (h : Life Switch.spec) (G : Group) : h.gain G h.now.second ≤ 0 := two h G
+theorem fix_premise (h : Life Switch.spec) (G : Group) : ∀ t, t = h.now.second → h.gain G t ≤ 0 := by rintro _ rfl; exact two h G
+theorem fix_start (h : Life Switch.spec) (G : Group) : h.gain G (coin h.start) ≤ h.gain G (coin h.start) := Int.le_refl _
+theorem fix_start_key (h : Life Table.spec) (G : Group) : h.gain G (h.start.token h.start.which) ≤ h.gain G (h.start.token h.start.which) := Int.le_refl _
+theorem fix_start_premise (h : Life Switch.spec) (G : Group) : ∀ t, t = h.start.first → t ≠ h.me → h.gain G t ≤ h.gain G t := fun _ _ _ => Int.le_refl _
+theorem fix_every (h : Life Switch.spec) (G : Group) (t : Address) (_ : t ≠ ether) : h.now.later = 0 → h.gain G t ≤ h.gain G t := fun _ => Int.le_refl _
+theorem fix_key (h : Life Table.spec) (G : Group) (k : Nat) : h.gain G (h.now.token k) ≤ h.gain G (h.now.token k) := Int.le_refl _
+theorem fix_other (h : Both) (G : Group) : h.table.gain G h.switch.me ≤ h.table.gain G h.switch.me := Int.le_refl _
+theorem fix_name (h : Life Switch.spec) (G : Group) : h.gain G (held h).now.second ≤ 0 := two h G

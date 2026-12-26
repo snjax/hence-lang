@@ -33,8 +33,8 @@ inductive Held where
   /-- `gain` counts all ether, see `Life.conserved`. -/
   | ether
   /-- A field of the contract itself, `h.now.coin` or `h.start.token 0`. The keys of a table have to be constants: a variable could also
-      stand for a key that the table does not have. -/
-  | field (name : Name) (keys : List Nat)
+      stand for a key that the table does not have. The field at the start is one address, whatever is written there later. -/
+  | field (name : Name) (keys : List Nat) (start : Bool := false)
   /-- Another contract of the same history, `h.vault.gain G h.coin.me`. It has another address, see `Together.me_inj`. -/
   | other
   /-- The contract itself, `h.gain G h.me`. -/
@@ -95,7 +95,7 @@ private def held (env : Environment) (mine : Name → Bool) (spec : Name) (here 
   if number? t == some 0 || t.isConstOf ``Spec.ether then .ether else match t.getAppFn with
     | .const n _ =>
       if n.getPrefix == spec.getPrefix ++ `State && (args[0]?.any here) then
-        match (args.toList.drop 1).mapM number? with | some ks => .field n ks | none => .any
+        match (args.toList.drop 1).mapM number? with | some ks => .field n ks ((open_ env mine args[0]!).isAppOf ``Spec.Life.start) | none => .any
       else if n == ``Spec.Life.me && args.size == 2 then match whose args[1]! with
         | some true => .own
         | some false => .other
@@ -113,6 +113,30 @@ private partial def elements? (e : Expr) : Option (List Expr) :=
 /-- The name that `hence_import` gives to the view of a specification. -/
 private def model (spec : Name) : Name := spec.getPrefix ++ `model
 
+/-- The tokens of one gain, each with its term, or none if the arguments of this word are not known. For `NoArbitrage` a term is a function of
+the state. -/
+def heldBy (env : Environment) (mine : Name → Bool) (n : Name) (args : Array Expr) : Option (List (Held × Expr)) :=
+  let spec := args[0]?.bind (·.consumeMData.constName?)
+  -- `h.gain G t` and `h.gainAfter n G t`
+  let one := if n == ``Spec.Life.gain && args.size == 4 then some (args[1]!,args[3]!) else
+    if n == ``Spec.Life.gainAfter && args.size == 5 then some (args[1]!,args[4]!) else none
+  -- The definitions of these speak of the fields of the state at the end.
+  let fields := if [``Spec.NoArbitrage,``Spec.NoArbitrageBy].contains n then args[2]?.bind elements? else
+    if n == ``Spec.NoInflation then args[2]?.map ([·]) else none
+  match spec, one, fields with
+  | some spec, some (life,t), _ =>
+    let whose := sameContract env mine life
+    -- The fields of another view than that of the import can have any values.
+    let here := fun (s : Expr) => let s := open_ env mine s; (s.isAppOfArity ``Spec.Life.now 3 || s.isAppOfArity ``Spec.Life.start 3) &&
+      s.getAppArgs[1]!.isConstOf (model spec) && whose s.appArg! == some true
+    some [(held env mine spec here whose t,t)]
+  | some spec, none, some fs => some <| fs.map fun (f : Expr) => if !args[1]!.isConstOf (model spec) then (.any,f) else match f.consumeMData with
+    | .lam _ _ b _ => (held env mine spec (· == Expr.bvar 0) (fun _ => none) b,f)
+    | _ => (held env mine spec (· == Expr.bvar 0) (fun _ => none) (.app f (.bvar 0)),f)
+  | none, some (_,t), _ => some [(.any,t)]
+  | none, none, some fs => some (fs.map (.any,·))
+  | _, none, none => none
+
 /-- The gains that some statements speak of. `word` says which names of the engine do so, and `mine` which names are
 not the engine's. -/
 def sought (env : Environment) (word mine : Name → Bool) (es : List Expr) : List Sought := Id.run do
@@ -120,26 +144,9 @@ def sought (env : Environment) (word mine : Name → Bool) (es : List Expr) : Li
   for e in es do
     for (n,args) in places word e do
       let spec := args[0]?.bind (·.consumeMData.constName?)
-      -- `h.gain G t` and `h.gainAfter n G t`
-      let one := if n == ``Spec.Life.gain && args.size == 4 then some (args[1]!,args[3]!) else
-        if n == ``Spec.Life.gainAfter && args.size == 5 then some (args[1]!,args[4]!) else none
-      -- The definitions of these speak of the fields of the state at the end.
-      let fields := if [``Spec.NoArbitrage,``Spec.NoArbitrageBy].contains n then args[2]?.bind elements? else
-        if n == ``Spec.NoInflation then args[2]?.map ([·]) else none
-      let tokens := match spec, one, fields with
-        | some spec, some (life,t), _ =>
-          let whose := sameContract env mine life
-          -- The fields of another view than that of the import can have any values.
-          let here := fun (s : Expr) => let s := open_ env mine s; (s.isAppOfArity ``Spec.Life.now 3 || s.isAppOfArity ``Spec.Life.start 3) &&
-            s.getAppArgs[1]!.isConstOf (model spec) && whose s.appArg! == some true
-          [held env mine spec here whose t]
-        | some spec, none, some fs => if !args[1]!.isConstOf (model spec) then [.any] else fs.map fun (f : Expr) => match f.consumeMData with
-          | .lam _ _ b _ => held env mine spec (· == Expr.bvar 0) (fun _ => none) b
-          | f => held env mine spec (· == Expr.bvar 0) (fun _ => none) (.app f (.bvar 0))
-        | _, _, _ => [.any]
       -- A word of the engine that says something about no token still has to be looked at.
-      let known := (one.isSome || fields.isSome) && !tokens.isEmpty
-      found := (if known then tokens.map ({spec, token := ·}) else [{spec, token := .any, known}]) ++ found
+      let tokens := (heldBy env mine n args).getD []
+      found := (if tokens.isEmpty then [{spec, token := .any, known := false}] else tokens.map fun (t,_) => {spec, token := t}) ++ found
   return found.eraseDups
 
 end Hence.Core.Theory
