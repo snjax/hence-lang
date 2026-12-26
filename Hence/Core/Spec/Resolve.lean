@@ -101,7 +101,7 @@ def Globals.opened (g : Globals) : Option (List String) → M (List String)
   | none => return g.entries
   | some xs => do
     for x in xs do unless g.entries.contains x do throw s!"there is no external method {x} that could stay open during the call"
-    return xs
+    return g.entries.filter xs.contains
 
 def fuel : Nat := 512
 

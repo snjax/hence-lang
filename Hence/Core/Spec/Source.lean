@@ -560,9 +560,9 @@ private def built (all : List Contract) (c : Contract) : M (List (Nat × Decl) �
   let entries := rows.flatMap fun
     | (_,.method h _ _) => [h.name]
     | (_,.abi _ views) => views.map (·.2.1)
-    | (_,.receive ..) => ["receive"]
     | _ => []
-  let mut b : Built := {g := {← types rows with creations := ← creations all c.name, entries := entries.eraseDups}}
+  let ether := if rows.any (·.2 matches .receive ..) then ["receive"] else []
+  let mut b : Built := {g := {← types rows with creations := ← creations all c.name, entries := entries.eraseDups ++ ether}}
   for (l,x) in names do locate l (usable x)
   -- Constants and state are visible in every definition, wherever they are declared.
   for (line,d) in rows do b ← locate line (declare b d)
