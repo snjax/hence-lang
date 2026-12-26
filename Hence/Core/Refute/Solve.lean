@@ -307,6 +307,27 @@ def script (p : Core.Spec) (t : Story) (more : Option (Entry × List Nat) := non
     l := l'
   return out
 
+/-- The amounts of a creation by the place of the argument, the ether last, and the conditions as far as it comes with these arguments. -/
+def birthScript (p : Core.Spec) (c : Ctx) (args : List Nat) : Except String (Array (Nat × Sym) × Notes) := do
+  let m := p.creation
+  let step : Follow (Array (Nat × Sym)) := do
+    let mut amounts := #[]
+    let mut env := []
+    for ((s,v),k) in ((flat m.inputs).zip args).zipIdx do
+      let free := match s.ty with | .address | .bool | .index _ => false | _ => true
+      let x ← if free then unknown v else pure ⟨v,none⟩
+      bounded (some (s.ty.bound.getD (2^256))) x
+      if free then amounts := amounts.push (k,x)
+      env := env ++ [x]
+    let paid ← if m.payable then unknown c.value else pure ⟨c.value,none⟩
+    if m.payable then
+      bounded (some (10^30)) paid
+      amounts := amounts.push (args.length,paid)
+    let ((g,_),tape) ← (reel p true c paid {store := [], env} m.body).run {choices := [], calls := [], after := [], tried := some []}
+    unless tape.stopped do discard <| settle p true [] g.store g.updates
+    return amounts
+  step.run {}
+
 /-- Ways to break the statement. In each of them all numbers have to be positive. -/
 abbrev Ways := List (List Int)
 
@@ -456,6 +477,31 @@ def unlocked (z : Z3) (a : Arena) (p : Core.Spec) (l : Line) (m : Move) (steps :
     let some m' := moves.back? | return none
     m := m'; l := l'; x := x'
   return none
+
+/-- Somebody who tries to create the contract, with what everybody has before. -/
+structure Founder where
+  creator : Nat
+  args : List Nat
+  purse : Purse
+  paid : Nat := 0
+
+def Founder.course (p : Core.Spec) (me : Nat) (x : Founder) : Option Course := match ({purse := x.purse} : World).create p x.creator me x.paid x.args with
+  | .ok g => g.records.back?.map fun (_,r) => {me, birth := r, world := g.world}
+  | .error _ => none
+
+/-- The same creation with amounts with which it goes through. Each round asks for the condition that stopped it, as in `unlocked`. -/
+def Founder.helped (z : Z3) (p : Core.Spec) (me : Nat) (x : Founder) (steps : Nat) : IO (Option Course) := do
+  let mut x := x
+  for _ in [0:8] do
+    if let some c := x.course p me then return some c
+    let .ok (amounts,notes) := birthScript p ⟨x.creator,me,x.paid,x.paid,({} : World).time⟩ x.args | return none
+    if amounts.isEmpty then return none
+    let some ns ← z.ask steps (amounts.toList.map (·.2.text)) ("".intercalate (notes.lines.toList.map Note.text)) | return none
+    let y := (amounts.toList.zip ns).foldl (init := x) fun y ((k,_),n) =>
+      if k < y.args.length then {y with args := y.args.set k n} else {y with paid := n}
+    if y.args == x.args && y.paid == x.paid then return none
+    x := y
+  return x.course p me
 
 /-- The line with amounts from the solver, if there are some that break the statement. -/
 def solved (z : Z3) (a : Arena) (p : Core.Spec) (ways : Story → Ways) (l : Line) (steps : Nat) : IO (Option Line) := do

@@ -241,8 +241,8 @@ def roles (p : Core.Spec) (slots : List Slot) (numbers : Rand (Array Nat)) : Ran
         else if calls.any fun (t,_) => into.contains t then .other else .person).toArray
   return none
 
-/-- Constructors that succeed, with addresses of tokens in their order and numbers of the source. -/
-def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
+/-- Constructors that succeed, with addresses of tokens in their order and numbers of the source, and some of those that failed. -/
+def foundings (p : Core.Spec) (count : Nat) : Rand (Array Course × Array Founder) := do
   let known := (constants p).toArray
   let slots := flat p.creation.inputs
   let dated := usesTime p
@@ -265,6 +265,7 @@ def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
     return out
   let roles ← roles p slots numbers
   let mut out := #[]
+  let mut lost := #[]
   let mut seen : List (List Nat) := []
   for k in [0:count*600] do
     -- Without any beginning there is no search, so for the first one it tries longer.
@@ -293,10 +294,22 @@ def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
     -- Without arguments everything starts alike.
     if seen.contains args.toList && !args.isEmpty then continue
     let paid ← if p.creation.payable then among #[0,1,10^18] 0 else pure 0
-    if let .ok g := ({purse := purse} : World).create p creator place paid args.toList then
-      if let some (_,r) := g.records.back? then
-        seen := args.toList :: seen
-        out := out.push {me := place, birth := r, world := g.world}
+    let x : Founder := {creator, args := args.toList, purse, paid}
+    match x.course p place with
+    | some c =>
+      seen := args.toList :: seen
+      out := out.push c
+    | none => if lost.size < 8 then lost := lost.push x
+  return (out,lost)
+
+def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := (·.1) <$> foundings p count
+
+/-- For a constructor that no guess has passed, Z3 looks for the amounts. -/
+def founded (p : Core.Spec) (steps : Nat) (z : Z3) (seed : UInt64) : IO (Array Course) := do
+  let mut out := #[]
+  for x in ((foundings p 20).from seed).2 do
+    if out.size ≥ 3 then break
+    if let some c ← x.helped z p place steps then out := out.push c
   return out
 
 /-- Several contracts at the addresses from `place` on. An address in a constructor on which it calls methods that one of the others
@@ -392,10 +405,18 @@ others go on until they have made as many. So the same file has the same answer 
 time runs out before. -/
 def hunt (starts : UInt64 → Array Course) (watched : List String) (score : Course → Int) (help : Option (Arena → Z3 → Line → IO (Option Line)))
     (unlock : Option (Arena → Z3 → Line → Move → IO (Option Line)))
-    (seconds attempts jobs : Nat) (seed : UInt64) : IO (Array Report × Array (Array Course) × Bool) := do
+    (seconds attempts jobs : Nat) (seed : UInt64) (found : Option (Z3 → UInt64 → IO (Array Course)) := none) : IO (Array Report × Array (Array Course) × Bool) := do
   let alone ← IO.mkRef false
   let fewest ← IO.mkRef (if attempts = 0 then 2^62 else attempts)
-  let begins := (Array.range jobs).map fun k => starts (seed + k.toUInt64)
+  let guessed := (Array.range jobs).map fun k => starts (seed + k.toUInt64)
+  let begins ← match found, guessed.all (·.isEmpty) with
+    | some found, true => match ← Z3.start 8000 with
+      | some z =>
+        let xs ← found z seed
+        z.stop
+        pure (guessed.map fun _ => xs)
+      | none => pure guessed
+    | _, _ => pure guessed
   let tasks ← (Array.range jobs).mapM fun k => IO.asTask (prio := .dedicated) do
     let a : Arena := {starts := begins[k]!, callers := people, score := score, watched := watched}
     let z ← if help.isSome then Z3.start (1000*seconds) else pure none
@@ -574,6 +595,7 @@ def Asked.search (a : Asked) (ps : List Core.Spec) (score : Data → Int) (good 
   let (rs,starts,alone) ← hunt (fun k => (if a.scope == .life then beginnings p 20 else families ps 40).from (0x9E3779B97F4A7C15 * (k+7))) (← mentioned a.body) measure
     (ways.map fun f a z l => solved z a p f l (hence.refute.steps.get o))
     (ways.map fun _ a z l m => unlocked z a p l m (hence.refute.steps.get o)) (hence.refute.seconds.get o) (hence.refute.attempts.get o) jobs (1001 * (hence.refute.seed.get o).toUInt64)
+    (if a.scope == .life then some (founded p (hence.refute.steps.get o)) else none)
   let effort : Effort := ⟨(← IO.monoMsNow) - begun,(rs.map (·.attempts)).sum,(rs.map (·.calls)).sum,people.size,({starts := #[], callers := people, score := fun _ => 0} : Arena).longest,jobs,false,alone,(rs.filter (·.late)).size⟩
   if starts.all (·.isEmpty) then
     return .error (if a.scope == .life then m!"no call of the constructor of {p.name} succeeded, {noStart}"

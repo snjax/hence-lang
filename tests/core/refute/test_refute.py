@@ -239,6 +239,35 @@ hence_refute "same"
     row = next((json.loads(x.split("hence-searched ",1)[1]) for x in more.splitlines() if "hence-searched " in x),{})
     return ok and code == 0 and row.get("attempts",0) > 50 and "counterexample" not in row and "sorryAx" not in more.split("depends on axioms")[-1], out+more
 
+# Constructors that no guess passes: what they require, whether they take ether, and what the creation in the report has to show.
+FOUNDED = {"Fixed": ("a == 1234567 && b == 7",False,"a = 1234567, b = 7"), "Next": ("a == 1234567 && b == a + 3",False,"a = 1234567, b = 1234570"),
+           "Square": ("a == 1234567 && b == a * a + 3",False,"b = 1524155677492"), "Circle": ("a * a + b * b == 2500 && 0 < a && a < b",False,"creates Circle(a = "),
+           "Window": ("2^40 < a && a < 2^40 + 10 && b == 3 * a",False,"creates Window(a = 10995116277"),
+           "Steps": ("a > 987654\n    require b > a * 1000\n    require paid == b - a",True," wei  (line"),
+           "Never": ("a < b && b < a",False,None)}
+
+def founders():
+    """Z3 finds the amounts of a creation. Where there are none, the answer is still that nobody can create the contract."""
+    with tempfile.TemporaryDirectory() as folder:
+        text = "set_option hence.refute.jobs 1\nset_option hence.refute.seconds 3\n"
+        for name, (needs, paid, _) in FOUNDED.items():
+            (Path(folder)/f"{name}.hence").write_text(f"""contract {name} {{
+  state n: UInt
+  invariant n <= 2^200
+  constructor(a: UInt, b: UInt){" payable" if paid else ""} {{
+    require a <= 2^64 && b <= 2^64
+    require {needs}
+    n = a + b
+  }}
+  external more() {{ if n < 2^64 {{ n += 1 }} }}
+}}
+""")
+            text += f'hence_import {name} from "{folder}/{name}.hence"\ntheorem of{name} (h : Life {name}.spec) : h.me = h.me := rfl\n'
+        code, out = lean(text+"hence_meets "+", ".join(f'"of{x}"' for x in FOUNDED)+"\n")
+    rows = {r["theorem"]: r for x in out.splitlines() if "hence-searched " in x for r in [json.loads(x.split("hence-searched ",1)[1])]}
+    good = lambda name, shows: rows[f"of{name}"].get("created") is False if shows is None else shows in rows[f"of{name}"].get("text","")
+    return code == 0 and len(rows) == len(FOUNDED) and all(good(name,shows) for name,(_,_,shows) in FOUNDED.items()), out
+
 def premises():
     code, out = lean(f'hence_import C from "{ROOT/SOURCES["OneVirtualShare"]}"\nset_option hence.refute.seconds 5\n'
                      f'meets {STATEMENTS["NoInflation"]}\nmeets {STATEMENTS["Never"]}\n')
@@ -264,7 +293,7 @@ p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDesc
 p.add_argument("names",nargs="*"); p.add_argument("--jobs",type=int,default=2)
 p.add_argument("--seeds",type=int,default=0,help="measure: each false statement with so many seeds")
 a = p.parse_args()
-tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless),("reached",reached),("nested",nested),("founded",founded)]
+tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless),("reached",reached),("nested",nested),("founded",founded),("founders",founders)]
 tests += [(f"invariants of {s.split('/')[-1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
 tests += [(f"together {x[0]}{'' if x[2] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
 tests += [(f"step {x[0]}",lambda x=x: step(*x)) for x in STEPS]
