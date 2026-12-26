@@ -125,9 +125,9 @@ class Case:
     the hints, as a function. ARGS says where the argument for each field is in the memory of the constructor. `rate.1` is the entry of
     `rate` with the key 1."""
     def __init__(self, code, tail, faults, source=SOURCE, method="mark()", args={"rate": 0, "token": 32}, check="32 MLOAD 160 SHR @fail JUMPI",
-                 slot=0):
+                 entry={"scalar": [0]}):
         self.code, self.tail, self.faults, self.source, self.method = code, tail, faults, source, method
-        self.args, self.check, self.slot = args, check, slot
+        self.args, self.check, self.entry = args, check, entry
 
 
 def places(**change):
@@ -197,15 +197,15 @@ CASES = {
         "the code reads fewer bytes": ("code", "?token/20 EQ", "?token/20 8 SHR EQ"),
         "two fields share bytes": places(rate=lambda p: {"code": [*p["rate"]["code"], [p["token"]["code"][0][0] + 4, 16]]}),
         "two places of a field share bytes": places(rate=lambda p: {"code": [*p["rate"]["code"], [p["rate"]["code"][0][0] + 8, 16]]})}),
-    # `total` stands in a slot of ERC-7201, the layout names it by its text.
+    # `total` stands in a slot of ERC-7201, the layout names it by its text: the path of imported code, from a root without steps.
     "narrow beside a named slot": Case(APART, METADATA, {
         "a place one byte too wide": places(token=lambda p: {"code": [[at, 21] for at, _ in p["token"]["code"]]}),
         "the constructor accepts every word": ("start", "32 MLOAD 160 SHR @fail JUMPI ", ""),
         "the code stores in slot 0": ("code", f"{NAMED} SSTORE", "0 SSTORE"),
         "the code stores in the slot before": ("code", f"{NAMED} SSTORE", f"{NAMED - 1} SSTORE"),
-        "the layout names another text": lambda h: h["layout"]["entries"][0].update(scalar=[{"erc7201": "hence.other"}]),
+        "the layout names another text": lambda h: h["layout"]["entries"][0].update(root={"erc7201": "hence.other"}),
         "the field of the code has the named slot too": places(token=lambda p: {"entry": 0, "field": 0, "shift": 0})},
-        slot={"erc7201": "hence.store"}),
+        entry={"root": {"erc7201": "hence.store"}, "steps": []}),
     "small": Case(ONE_BYTE, METADATA, {
         "the source says nothing about the limit": [("source", "    require first < 256\n", ""), ("source", "  invariant rate < 256\n", "")],
         "the constructor cuts the number": ("start", "0 MLOAD 8 SHR @fail JUMPI ", ""),
@@ -277,7 +277,7 @@ def package(case, folder, fault=None):
         return {"size": len(b), "sha256": hashlib.sha256(b).hexdigest()}
     hints = {"format": "hence-core-hints/1", "name": "Store", "runtime": about(runtime),
              "creation": about(creation) | {"runtimeOffset": size, "argsOffset": len(creation)},
-             "layout": {"entries": [{"scalar": [case.slot]}], "tagBytes": 32, "fieldBits": 0}, "places": {"total": {"entry": 0, "field": 0, "shift": 0}, **at},
+             "layout": {"entries": [case.entry], "tagBytes": 32, "fieldBits": 0}, "places": {"total": {"entry": 0, "field": 0, "shift": 0}, **at},
              "methods": [{"name": "mark", "signature": case.method, "gas": {"max": 90_000}}],
              "idle": 1000, "cuts": [], "loops": [], "functions": [], "calls": [], "lines": []}
     if callable(fault):
