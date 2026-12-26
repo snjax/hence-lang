@@ -384,10 +384,15 @@ def ways(layout, places):
 
 
 def opcodes(code):
-    pc = 0
+    """What the code can run. Behind a jump or an end nothing runs before the next JUMPDEST, there compilers keep data."""
+    pc, runs = 0, True
     while pc < len(code):
-        yield code[pc]
-        pc += code[pc] - 0x5e if 0x60 <= code[pc] <= 0x7f else 1
+        op = code[pc]
+        runs = runs or op == 0x5b
+        if runs:
+            yield op
+        runs = runs and op not in (0x00, 0x56, 0xf3, 0xfd, 0xfe, 0xff)
+        pc += op - 0x5e if 0x60 <= op <= 0x7f else 1
 
 
 def annotations(hints):
