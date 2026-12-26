@@ -11,7 +11,7 @@ Solutions for tasks that come up again and again. Each one is a complete contrac
 | Stop new business in an emergency | [A pause](#a-pause) |
 | Share income in fixed parts | [Shares of an income](#shares-of-an-income) |
 | Hold money until a deal is done | [An escrow](#an-escrow) |
-| A token, or tokens with a number each | [Tokens](patterns/tokens.md) |
+| A token, tokens with a number each, or many tokens in one contract | [Tokens](patterns/tokens.md) |
 | Sell to the highest bidder, at a falling price, or from a list of offers | [Auctions and orders](patterns/auctions.md) |
 | Vault, fee on the gain, staking rewards, vesting, loan with interest | [Money that grows](patterns/vaults.md) |
 | Exchange two tokens | [A pool](patterns/pools.md) |

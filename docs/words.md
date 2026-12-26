@@ -136,7 +136,7 @@ Words of Hence, and words that you may know from Solidity or Go, in the order of
 | `state` | [Fields](reference/state.md#fields) |
 | `string` | [`String[n]`](reference/types.md#bytes-and-texts) |
 | `struct` | An [`entity`](reference/state.md#records) |
-| `sum` | Over a [fixed set](reference/expressions.md#finite-sets), or over [all records](reference/invariants.md#the-sum-over-all-records) |
+| `sum` | Over a [fixed set](reference/expressions.md#finite-sets), over [all records](reference/invariants.md#the-sum-over-all-records), or over [a part of them](reference/invariants.md#the-sum-over-a-part-of-the-records) |
 | `switch` | `if … else if …`, see [branches](reference/methods.md#branches) |
 | `then` | [A value that depends on a condition](reference/expressions.md#a-value-that-depends-on-a-condition) |
 | `this` | `self` |

@@ -128,7 +128,7 @@ Meaning: [`Rule.every`](../../Hence/Core/Spec/Syntax.lean). For an `enum` the re
 
 * Each record counts once. There is one for every value of the key, also if nobody has used it.
 * `sum(limit)` for a `relation limit(A, B): UInt` adds up all its entries, and `sum(limit.amount)` one of its fields.
-* If the field has one value for each member of an `enum`, all of them are added. For a sum of one class, give each class a field of its own.
+* If the field has one value for each member of an `enum`, all of them are added. For the sum of one class use [the general form](#the-sum-over-a-part-of-the-records), `sum m in Member { m.units[Class.junior] } == juniors`.
 
 The sum stands alone on one side of `==`. For a limit, limit the total:
 
@@ -143,11 +143,49 @@ contract Shares {
 line 3: a sum over records stands in an invariant, alone on one side of ==, as in sum(Member.shares) == total. For a limit, keep the sum in a field and limit that field, total <= 100
 ```
 
-The sum of a part of the records, such as the members of one pool, cannot be written yet. So Hence does not know, for example, that a counter `Person(a).names` agrees with the names that `a` holds. If somebody gives a name away, the report then lists `Person(caller).names at entry does not cover all debits` as a reason to revert, although it never happens.
-
 No code computes the sum. Each method that changes `units` has to change `issued` too, either by an amount or with `issued = ?`. A sum also says that no record has more than the total. So with `Member(caller).units -= n`, the debit `issued -= n` is always covered.
 
 Meaning: [`Rule.sum`](../../Hence/Core/Spec/Syntax.lean), and [`Adds`](../../Hence/Core/Spec/Meaning.lean) defines the sum over all objects.
+
+## The sum over a part of the records
+
+With names for the keys, a sum can take any expression, and `each` in front of it gives one sum for every record:
+
+```hence verified
+contract Pools {
+  entity Pool(id: uint256) { total: uint256 }
+  relation units(Pool, address): uint256
+  invariant each p: Pool, sum who in address { units(p, who) } == p.total
+
+  external join(p: Pool) {
+    units(p, caller) += 1
+    p.total += 1
+  }
+
+  external move(from: Pool, to: Pool) {
+    units(from, caller) -= 1
+    from.total -= 1
+    units(to, caller) += 1
+    to.total += 1
+  }
+}
+```
+
+Each pool has a total of its own here. If `move` forgot one of its four lines, Hence would refuse the contract, and so it would if a line named the wrong pool.
+
+* Behind `in` stands an `entity`, or the type that the key has in its declaration.
+* `if` counts or adds only some records, as in `each o: Owner, sum t in Token { if t.owner == o && t.owner != zero then 1 else 0 } == o.count`.
+* Sums can stand in each other: `sum p in Pool { sum who in address { units(p, who) } } == all`.
+
+Two limits have to do with the records that nobody has used. There are more of them than anybody can count, and their fields are `0`:
+
+**An unused record adds nothing.** So the expression has to be `0` if all its fields are `0`. In the count above `t.owner != zero` is needed for this reason. Without it every number that no token has would count for the owner `zero`.
+
+**Every field in the sum has all of its keys.** `units(p, who) * p.price` is refused, because a new price would change the summands of all people at once. Write `p.price` on the other side of `==`.
+
+A method may change several summands of one sum. It can also leave one of them or the total to the rule, as in `p.total = ?`.
+
+The list of reasons to revert does not use these sums yet. It can name `Owner(caller).count at entry does not cover all debits`, although the rule excludes it.
 
 ## A fraction that never falls
 

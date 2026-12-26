@@ -281,7 +281,9 @@
   "25 proved"
  ],
  "examples/patterns/Collectible.hence": [
-  "13 proved"
+  "13 proved",
+  "14 proved",
+  "16 proved"
  ],
  "examples/patterns/Council.hence": [
   "14 proved",
@@ -302,6 +304,9 @@
   "20 proved",
   "21 proved",
   "22 proved"
+ ],
+ "examples/patterns/ManyTokens.hence": [
+  "20 proved"
  ],
  "examples/patterns/OrderBook.hence": [
   "28 proved",

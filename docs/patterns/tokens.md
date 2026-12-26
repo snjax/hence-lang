@@ -51,6 +51,43 @@ What the rules do not say: who may create units. Only the `require` in `mint` sa
 
 A token that does not exist yet has the owner `zero`, like every record that nobody has written. `ownerOf` refuses it, as the standard demands.
 
-`invariant sum(Owner.balance) == count` says that the balances of all people together are the number of tokens. It does not say that the balance of **one** person is the number of tokens with this owner. An invariant can add up a field over all records, but not over a part of them. The two lines in `transferFrom` that change `token.owner` and the balances stand side by side for this reason, and you have to read them together.
+The balance of a person has to be the number of the tokens with this owner:
+
+```hence from=examples/patterns/Collectible.hence
+  // The balance of a person is the number of the tokens with this owner, and all balances together are the number of tokens.
+  invariant each o: Owner, sum t in Token { if t.owner == o && t.owner != zero then 1 else 0 } == o.balance
+  invariant sum(Owner.balance) == count
+  // The numbers from `count` on are free.
+  invariant each t: Token, t < count || t.owner == zero
+```
+
+The first rule is a [sum over a part of the records](../reference/invariants.md#the-sum-over-a-part-of-the-records): for each owner it counts the tokens that name this owner. Without it `transferFrom` could lower the balance of the wrong person, and the sum of all balances would still be right. The condition `t.owner != zero` leaves out the numbers that nobody has yet. The third rule says that `mint` never hands out a token that has an owner already.
 
 **This is not the whole standard.** `safeTransferFrom` asks the receiver whether it can handle such a token, and one of its forms carries `bytes`, which Hence does not have. `supportsInterface(bytes4)` is missing for a similar reason. Programs that insist on one of the two cannot use this contract.
+
+## Many tokens in one contract
+
+A contract that holds several tokens needs books for each of them. Here people can leave tokens of any kind:
+
+```hence from=examples/patterns/ManyTokens.hence
+  entity Token(at: address) { held: uint256 }
+  relation owned(Token, address): uint256
+  state owner: address
+  invariant each t: Token, sum who in address { owned(t, who) } == t.held
+```
+
+`owned(t, who)` is what one person has of one token, and `held` is what all people together have of this token. The sum runs over the people only, and the rule holds for each token.
+
+One total for everything, `invariant sum(owned) == held`, would be of no use: it adds up units of different tokens. The method of the owner shows why the contract has to know the total of a single one:
+
+```hence from=examples/patterns/ManyTokens.hence
+  external takeRest(asset: Asset) {
+    require caller == owner else "not the owner"
+    let here = call asset.balanceOf(self)
+    pay here - Token(asset).held of asset
+  }
+```
+
+Tokens that somebody sent here by mistake belong to nobody, and the owner may take them. If `withdraw` forgot the line `token.held -= amount`, the owner could no longer take all of the rest. If `deposit` forgot `token.held += amount`, the owner could take what belongs to others. Hence refuses both.
+
+**What this does not say:** the rule speaks of the books and not of the balance in the token. A token that takes a fee for each transfer gives the contract less than `amount`, and then the books promise too much. Accept only tokens that you know, or book what `balanceOf` shows before and after.

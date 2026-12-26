@@ -9,8 +9,11 @@ contract Collectible {
   relation operator(address, address): bool
   state artist: address
   state count: uint256
-  // Each token has one owner, so all balances together are the number of tokens.
+  // The balance of a person is the number of the tokens with this owner, and all balances together are the number of tokens.
+  invariant each o: Owner, sum t in Token { if t.owner == o && t.owner != zero then 1 else 0 } == o.balance
   invariant sum(Owner.balance) == count
+  // The numbers from `count` on are free.
+  invariant each t: Token, t < count || t.owner == zero
 
   event Transfer(address, address, UInt)
   event Approval(address, address, UInt)

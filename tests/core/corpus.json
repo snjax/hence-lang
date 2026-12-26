@@ -91,6 +91,7 @@
  "examples/patterns/FallingPrice.hence": "proved",
  "examples/patterns/FreshPrice.hence": "proved",
  "examples/patterns/Loan.hence": "proved",
+ "examples/patterns/ManyTokens.hence": "proved",
  "examples/patterns/Median.hence": "proved",
  "examples/patterns/OrderBook.hence": "proved",
  "examples/patterns/Owned.hence": "proved",

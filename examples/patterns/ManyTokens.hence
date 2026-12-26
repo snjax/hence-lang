@@ -1,0 +1,40 @@
+import "../core/tokens/ERC20.hence"
+
+// People leave tokens of any kind here, and each token has books of its own. The owner may take what nobody owns,
+// for example tokens that were sent here by mistake.
+contract ManyTokens {
+  endpoint Asset using ERC20
+  entity Token(at: address) { held: uint256 }
+  relation owned(Token, address): uint256
+  state owner: address
+  invariant each t: Token, sum who in address { owned(t, who) } == t.held
+
+  constructor() { owner = caller }
+
+  external deposit(asset: Asset, amount: UInt) {
+    let token = Token(asset)
+    receive amount of asset
+    owned(token, caller) += amount
+    token.held += amount
+  }
+
+  external withdraw(asset: Asset, amount: UInt) {
+    let token = Token(asset)
+    require amount <= owned(token, caller) else "not covered"
+    owned(token, caller) -= amount
+    token.held -= amount
+    pay amount of asset
+  }
+
+  external give(token: Token, to: address, amount: UInt) {
+    require amount <= owned(token, caller) else "not covered"
+    owned(token, caller) -= amount
+    owned(token, to) += amount
+  }
+
+  external takeRest(asset: Asset) {
+    require caller == owner else "not the owner"
+    let here = call asset.balanceOf(self)
+    pay here - Token(asset).held of asset
+  }
+}

@@ -27,7 +27,7 @@ An [invariant](reference/invariants.md) or a [property](checking/properties.md) 
 * **the ether of the contract,** `self.balance`. Keep [what the contract owes](reference/invariants.md) in a field,
 * **the balance of a token,** or any other answer of another contract,
 * **the current call,** such as its result or its caller. A rule about it is a `require`,
-* **two records at a time,** or the sum of a part of the records. A field between them often helps.
+* **two records at a time.** A field between them often helps, or a [sum over a part of the records](reference/invariants.md#the-sum-over-a-part-of-the-records).
 
 ## Sizes
 
