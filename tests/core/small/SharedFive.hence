@@ -1,0 +1,28 @@
+// VERIFIED
+// Five numbers share a word of the storage. One method changes one of them, one changes three, and one reads four.
+contract SharedFive {
+  const limit = 2^60
+  state x, y, z: UInt
+  state rate: UInt
+  state killed: bool
+  state owner: address
+  invariant x < limit && y < limit && z < limit && rate <= 10^10
+  constructor() { owner = caller }
+  external setRate(r: UInt) {
+    require caller == owner && r <= 10^10
+    rate = r
+  }
+  external put(a: UInt, b: UInt, c: UInt) {
+    require !killed
+    require x + a < limit && y + b < limit && z + c < limit
+    x += a
+    y += b
+    z += c
+  }
+  external kill() {
+    require caller == owner
+    killed = true
+  }
+  function fee() = (x + y + z) * rate / 10^10
+  abi { view fee = fee() }
+}

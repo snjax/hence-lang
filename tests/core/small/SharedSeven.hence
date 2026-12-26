@@ -1,0 +1,62 @@
+// VERIFIED
+// Seven numbers share a word of the storage. Methods change one, three, four or all of them, and the level is read back
+// from four.
+contract SharedSeven {
+  const maxA = 10^6
+  const parts = 10^10
+  state startA, endA: UInt
+  state startTime, endTime, deadline: uint40
+  state nextFee, nextShare: UInt
+  state fee, share: UInt
+  state admin: address
+  invariant 0 < startA && startA < maxA && 0 < endA && endA < maxA
+  invariant nextFee <= parts && nextShare <= parts
+  constructor(a: UInt) { require 0 < a && a < maxA startA = a endA = a admin = caller }
+  function level() =
+    if now < endTime then
+      if startA < endA
+        then startA + (endA - startA) * (now - startTime) / (endTime - startTime)
+        else startA - (startA - endA) * (now - startTime) / (endTime - startTime)
+    else endA
+  external propose(newFee: UInt, newShare: UInt) {
+    require caller == admin && deadline == 0
+    require newFee <= parts && newShare <= parts
+    nextFee = newFee
+    nextShare = newShare
+    deadline = now + 259200
+  }
+  external withdraw() {
+    require caller == admin
+    deadline = 0
+  }
+  external accept() {
+    require caller == admin && deadline != 0 && deadline <= now
+    deadline = 0
+    fee = nextFee
+    share = nextShare
+  }
+  external ramp(target: UInt, end: uint40) {
+    require caller == admin && now + 86400 <= end
+    require 0 < target && target < maxA
+    let current = level()
+    if target < current { require current <= target * 10 } else { require target <= current * 10 }
+    require 0 < current && current < maxA
+    startA = current
+    endA = target
+    startTime = now
+    endTime = end
+  }
+  external stop() {
+    require caller == admin
+    let current = level()
+    require 0 < current && current < maxA
+    startA = current
+    endA = current
+    startTime = now
+    endTime = now
+    deadline = 0
+    nextFee = 0
+    nextShare = 0
+  }
+  abi { view A = level() }
+}

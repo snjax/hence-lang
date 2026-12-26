@@ -1521,6 +1521,13 @@
   "13 proved",
   "14 proved"
  ],
+ "tests/core/small/SharedDivisor.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/small/SharedFive.hence": [
+  "9 proved"
+ ],
  "tests/core/small/SharedMove.hence": [
   "7 proved",
   "7 proved"
@@ -1530,6 +1537,15 @@
  ],
  "tests/core/small/SharedRoot.hence": [
   "12 proved"
+ ],
+ "tests/core/small/SharedSeven.hence": [
+  "12 proved",
+  "13 proved"
+ ],
+ "tests/core/small/SharedTrade.hence": [
+  "20 proved",
+  "20 proved",
+  "20 proved"
  ],
  "tests/core/small/Shares.hence": [
   "6 proved",
