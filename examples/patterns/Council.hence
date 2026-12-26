@@ -4,12 +4,15 @@ contract Council {
   const NEEDED = 2
   entity Payment(id: UInt) {
     to: address
+    // What is still to be paid. Zero: paid, or never proposed.
     amount: uint256
-    done: bool
   }
   relation agrees(Payment, address): bool
   state member: address[Seat]
-  state count: uint256
+  // `planned` is the ether of all open payments.
+  state count, planned: uint256
+  invariant sum(Payment.amount) = planned
+  invariant each p: Payment, count > p || p.amount == 0
 
   event Proposed(UInt, indexed address, UInt)
   event Paid(UInt, indexed address, UInt)
@@ -25,10 +28,11 @@ contract Council {
   receive() { }
 
   external propose(to: address, amount: UInt) {
-    require sits(caller) else "not a member"
+    require sits(caller) && amount > 0 else "not a member, or no amount"
     let p = Payment(count)
     p.to = to
     p.amount = amount
+    planned += amount
     agrees(p, caller) = true
     count += 1
     emit Proposed(p, to, amount)
@@ -37,17 +41,18 @@ contract Council {
 
   external agree(p: Payment) {
     require sits(caller) else "not a member"
-    require count > p && !p.done else "nothing to decide"
+    require p.amount > 0 else "nothing to decide"
     agrees(p, caller) = true
   }
 
   external pay(p: Payment) {
-    require count > p && !p.done else "nothing to pay"
+    require p.amount > 0 else "nothing to pay"
     require votes(p) >= NEEDED else "too few votes"
-    p.done = true
+    p.amount = 0
+    planned -= p.amount
     send(p.to, p.amount)
     emit Paid(p, p.to, p.amount)
   }
 
-  abi { view member, count, amountOf = Payment.amount, paid = Payment.done }
+  abi { view member, count, planned, amountOf = Payment.amount }
 }

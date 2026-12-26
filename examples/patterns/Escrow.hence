@@ -1,13 +1,16 @@
 // Deals between two people. The buyer pays ether and releases it when the goods have arrived. The seller can give it back,
 // and after the deadline the buyer can take it back.
 contract Escrow {
-  enum Stage { none, open, closed }
   entity Deal(id: UInt) {
     buyer, seller: address
-    amount, deadline: uint256
-    stage: Stage
+    // What the deal still holds. Zero: it does not exist or is over.
+    amount: uint256
+    deadline: uint256
   }
-  state count: uint256
+  state count, held: uint256
+  invariant sum(Deal.amount) = held
+  // Nobody has written into the deals that do not exist yet.
+  invariant each d: Deal, count > d || d.amount == 0
 
   event Opened(indexed UInt, indexed address, indexed address, UInt)
   event Closed(indexed UInt, indexed address)
@@ -19,15 +22,16 @@ contract Escrow {
     deal.seller = seller
     deal.amount = paid
     deal.deadline = deadline
-    deal.stage = open
+    held += paid
     count += 1
     emit Opened(count, caller, seller, paid)
     return count
   }
 
   transition close(deal: Deal, to: address) {
-    require deal.stage == open else "not open"
-    deal.stage = closed
+    require deal.amount > 0 else "not open"
+    deal.amount = 0
+    held -= deal.amount
     send(to, deal.amount)
     emit Closed(deal, to)
   }

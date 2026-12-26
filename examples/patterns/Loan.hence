@@ -10,10 +10,13 @@ contract Loan {
     pledge: uint256
   }
   state owner: address
-  state cash: uint256
+  state cash, pledged: uint256
   state total, index: UInt
   state last: uint256
   invariant sum(Debtor.units) = total
+  invariant sum(Debtor.pledge) = pledged
+  // What the lender has, in cash and in debts, never falls.
+  invariant nondecreasing(cash * ONE + total * index)
   invariant ONE <= index && index <= 2^96
   invariant total <= 2^112
 
@@ -38,7 +41,10 @@ contract Loan {
 
   external payable fund() { cash += paid }
 
-  external payable pledge() { Debtor(caller).pledge += paid }
+  external payable pledge() {
+    Debtor(caller).pledge += paid
+    pledged += paid
+  }
 
   // A debt is at most half of the pledge.
   external borrow(amount: UInt) {
@@ -69,6 +75,7 @@ contract Loan {
     require amount <= me.pledge else "not covered"
     require 2 * me.units * current() <= (me.pledge - amount) * ONE else "the debt needs it"
     me.pledge -= amount
+    pledged -= amount
     send(caller, amount)
   }
 

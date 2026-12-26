@@ -9,11 +9,14 @@ contract Auction {
   entity Bidder(who: address) { refund: UInt }
   state asset: Asset
   state seller, leader: address
-  state lot, reserve, best, refunds: UInt
+  state lot, reserve, best: UInt
+  // The ether that belongs to those who were outbid, and all ether that belongs to somebody.
+  state refunds, held: UInt
   state end: uint256
   state open: bool
   invariant sum(Bidder.refund) = refunds
-  invariant best + refunds <= 2^128
+  invariant refunds + best == held
+  invariant held <= 2^128
 
   event Bid(indexed address, UInt)
   event Sold(indexed address, UInt)
@@ -37,7 +40,8 @@ contract Auction {
     require open && now < end else "closed"
     require paid >= reserve else "below the reserve"
     require 100 * paid >= 105 * best else "5 % more than the best bid"
-    require paid + best + refunds <= 2^128
+    require held + paid <= 2^128
+    held += paid
     Bidder(leader).refund += best
     refunds += best
     best = paid
@@ -51,6 +55,7 @@ contract Auction {
     require me.refund > 0 else "nothing to take"
     me.refund = 0
     refunds -= me.refund
+    held -= me.refund
     send(caller, me.refund)
   }
 
@@ -58,8 +63,9 @@ contract Auction {
     require open && now >= end else "not over"
     open = false
     best = 0
-    if leader == zero { pay lot of asset to seller } else {
+    if best == 0 { pay lot of asset to seller } else {
       pay lot of asset to leader
+      held -= best
       send(seller, best)
     }
     emit Sold(leader, best)

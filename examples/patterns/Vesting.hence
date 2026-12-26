@@ -5,11 +5,12 @@ contract Vesting {
   endpoint Asset using ERC20
   state asset: Asset
   state employer, person: address
-  state granted, released: uint256
+  // `held` is what the contract has not paid out yet.
+  state granted, released, held: uint256
   state begin, cliff, length: UInt
   // The time at which the employer stopped the grant. Zero: it runs.
   state stopped: uint256
-  invariant released <= granted
+  invariant released + held == granted
   invariant 0 < length && cliff <= length
 
   event Released(UInt)
@@ -36,12 +37,14 @@ contract Vesting {
     require caller == employer && stopped == 0 else "not allowed"
     receive amount of asset
     granted += amount
+    held += amount
   }
 
   external release() {
     let due = (if stopped > 0 then granted else earned(now)) - released
     require due > 0 else "nothing to release"
     released += due
+    held -= due
     pay due of asset to person
     emit Released(due)
   }
@@ -54,6 +57,7 @@ contract Vesting {
     stopped = now
     pay granted - keeps of asset to employer
     granted = keeps
+    held -= granted - keeps
     emit Stopped(keeps)
   }
 
