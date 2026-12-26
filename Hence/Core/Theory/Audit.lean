@@ -433,10 +433,26 @@ structure Missed where
   /-- The constructor of `Gap`, `me` for the gain at the address of the contract itself, and `unread` without a source. -/
   kind : String
   place : Option Spec.Gap.Place := none
+  /-- What the source declares, if the call has the name of a transfer. -/
+  declared : Option Spec.Signature := none
   deriving BEq
 
-def Missed.of (spec : Name) (token : Option String) (x : Spec.Gap.Place) : Missed :=
-  {spec, token, place := x, kind := match x.gap with | .call .. => "call" | .changes => "changes" | .itself _ => "itself" | .offers _ => "offers"}
+/-- One row, or one for each declaration of a transfer that is called there. -/
+def Missed.of (p : Core.Spec) (spec : Name) (token : Option String) (x : Spec.Gap.Place) : List Missed :=
+  let row : Missed := {spec, token, place := x, kind := match x.gap with | .call .. => "call" | .changes => "changes" | .itself _ => "itself" | .offers _ => "offers"}
+  match x.gap with
+  | .call m _ =>
+    let sigs := (Spec.asks p).filterMap fun a => if a.line == x.line && a.sig.name == m && !a.sig.counted && ["transfer","transferFrom"].contains m then some a.sig else none
+    if sigs.isEmpty then [row] else sigs.eraseDups.map ({row with declared := some ·})
+  | _ => [row]
+
+/-- A declaration as Solidity writes it. -/
+def declaration (sig : Spec.Signature) : String :=
+  let outs := ",".intercalate (sig.outputs.map Spec.Slot.abi)
+  sig.canonical ++ (if sig.view then " view" else "") ++ if sig.outputs.isEmpty then "" else s!" returns ({outs})"
+
+/-- `gain` reads a call by its name and the number of its arguments. With any other number it counts 0. -/
+def readAsTransfer (sig : Spec.Signature) : Bool := (Spec.flat sig.inputs).length == if sig.name == "transfer" then 2 else 3
 
 def Missed.json (x : Missed) : Json :=
   let (method,field) := match x.place.map (·.gap) with
@@ -444,7 +460,8 @@ def Missed.json (x : Missed) : Json :=
     | some (.itself m) | some (.offers m) => (some m,none)
     | some .changes | none => (none,none)
   Json.mkObj [("spec",toJson (x.spec.map toString)),("token",toJson x.token),("kind",x.kind),("within",toJson (x.place.map (·.within))),
-    ("line",toJson (x.place.map (·.line))),("method",toJson method),("field",toJson field)]
+    ("line",toJson (x.place.map (·.line))),("method",toJson method),("field",toJson field),
+    ("declared",toJson (x.declared.map declaration)),("view",toJson (x.declared.any (·.view))),("read",toJson (x.declared.any readAsTransfer))]
 
 /-- **All that this gain can miss.** Every condition of the report about a gain comes from here. That an empty list is right is `Life.clear` for
 a field and `Life.clear_any` for another address. Ether needs only that nobody answers at the address 0. -/
@@ -456,14 +473,14 @@ def missing (env : Environment) (sources : List (Name × Name)) (x : Sought) : M
   | token, some (spec,source) =>
     let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | throwError "{source} is not a text"
     let .ok p := Spec.parse text | throwError "{source} cannot be read"
-    let any := (Spec.gaps p "" [] ++ Spec.offered p).map (Missed.of spec none)
+    let any := (Spec.gaps p "" [] ++ Spec.offered p).flatMap (Missed.of p spec none)
     match token with
     | .ether => return []
     | .own => return [{spec, kind := "me"}]
-    | .other => return (Spec.gaps p "" []).map (Missed.of spec none)
+    | .other => return (Spec.gaps p "" []).flatMap (Missed.of p spec none)
     | .any => return any
     | .field f ks => match p.tables.find? fun t => spec.getPrefix ++ `State ++ fieldName t.name == f with
-      | some t => return (Spec.gaps p t.name [ks]).map (Missed.of spec t.name)
+      | some t => return (Spec.gaps p t.name [ks]).flatMap (Missed.of p spec t.name)
       | none => return any
 
 def report (files : Files) (results : List Name) (certificate : Option Name) (read : List Words) : MetaM Json := do

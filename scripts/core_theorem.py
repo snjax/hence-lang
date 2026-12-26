@@ -641,13 +641,20 @@ EMPTY = {"contracts": "nobody can create {}, so it says nothing", "premises": "n
 # What `h.gain` can miss: the condition, why it is needed, how each place in the source reads, and what helps. A new kind of `Gap` in
 # Hence/Core/Theory/Counted.lean needs its line here. `what` is a method with its token, and `within` the method of the contract with the place.
 COUNTS = "If the source of the token is known, use h.balanceChange, which counts every change of a balance"
+ERC20 = {"transfer": "transfer(address,uint256) returns (bool)", "transferFrom": "transferFrom(address,address,uint256) returns (bool)"}
+FORM = "Its declaration is not that of ERC-20, which is {standard}"
 GAPS = {
     "mint": ("none of the {units} that are minted here goes to the group", "h.gain does not count that", "{within} calls {what}", COUNTS),
     "burn": ("none of the {units} that are burned here is taken from the group", "h.gain does not count that", "{within} calls {what}", COUNTS),
     "call": ("the group gets and loses nothing through {what}", "h.gain counts transfer and transferFrom only", "{within} calls it", None),
     "other token": ("{token} and {field} are different contracts", "h.gain does not count these calls", "{within} calls {what}",
                     "The source shows it with an invariant {token} != {field}, if only the constructor sets the two"),
-    "other form": ("the last argument of {what} is an amount and not the number of an NFT", "its declaration is not that of ERC-20", "{within} calls it", None),
+    # The next four have the name of a transfer. `h.gain` goes by the name and the number of the arguments.
+    "uncounted form": ("the group gets and loses nothing through {what}", "h.gain does not count it. " + FORM, "{within} calls {declared}", None),
+    "other form": ("{what} moves what {method} of ERC-20 moves with these arguments", "h.gain counts that. " + FORM, "{within} calls {declared}", None),
+    "view": ("{what} moves what {method} of ERC-20 moves with these arguments", "h.gain counts that. " + FORM, "{within} calls {declared}",
+             "A view moves nothing, so this holds only for an amount of 0. If the method pays, declare it without view"),
+    "number": ("the last argument of {what} is an amount and not the number of an NFT", "h.gain counts it as an amount. " + FORM, "{within} calls {declared}", None),
     "changes": ("{token} is the same token in the whole history", "h.gain looks at one token", "{within} writes it", None),
     "itself": ("{contract} does not call itself here", "h.others counts such a call as one of the others", "{within} calls {method}", None),
     "offers": ("{token} is not {contract} itself", "h.gain does not count what its own methods move", "{method}", None),
@@ -666,6 +673,13 @@ def unknown(project, module, texts):
             ". ".join(dict.fromkeys(f"{row['contract']} has the methods {', '.join(row['methods'])}" for row in rows if row["methods"])))
 
 
+def form(x):
+    """How `h.gain` takes a call with the name of a transfer and another declaration."""
+    if not x["read"]:
+        return "uncounted form"
+    return "view" if x["view"] else "number" if x["declared"] == "transferFrom(address,address,uint256)" else "other form"
+
+
 def unseen(project, r):
     """What `h.gain` can miss at the tokens of the statement, as conditions with their places. The rows are those of `gaps` in Counted.lean."""
     found, place, many = {}, line_places(project, project.modules[r["module"]]), len(r["about"]) > 1
@@ -679,9 +693,9 @@ def unseen(project, r):
         contract = contract_of(project, r["module"], x["spec"])
         if kind == "call":
             named = re.match(r"(?:safe)?(mint|burn)", method, re.I)
-            kind = "other token" if token and field and field != token else "other form" if method == "transferFrom" else named[1].lower() if named else kind
+            kind = "other token" if token and field and field != token else form(x) if x["declared"] else named[1].lower() if named else kind
         *says, where, helps = GAPS.get(kind) or ("h.gain misses nothing here", f"the engine has found something of the kind {kind!r}", "{within}", None)
-        words = dict(contract=contract, token=token or "the token", field=field, method=method, units=f"units of {field}" if field else "units", within=f"{contract}.{x['within']}" if many else x["within"],
+        words = dict(contract=contract, token=token or "the token", field=field, method=method, units=f"units of {field}" if field else "units", declared=x["declared"], standard=ERC20.get(method), within=f"{contract}.{x['within']}" if many else x["within"],
                      what=f"{field}.{method}" if field else f"{method} at an address that no field names")
         key = ", because ".join(says).format(**words), helps and helps.format(**words)
         found.setdefault(key, {})[f"{where.format(**words)}, {place(contract, x['line'])}"] = None

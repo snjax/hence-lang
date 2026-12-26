@@ -991,15 +991,15 @@ def words(root):
     need(rows == {
         "Printer": [("none of the units of coin that are minted here goes to the group", "print calls coin.mint, line 8")],
         "Allowance": [("the group gets and loses nothing through coin.approve", "grant calls it, line 13")],
-        "Gallery": [("the last argument of pictures.transferFrom is an amount and not the number of an NFT", "trade calls it, line 10", "trade calls it, line 11", "trade calls it, line 12")],
+        "Gallery": [("the last argument of pictures.transferFrom is an amount and not the number of an NFT", *(f"trade calls transferFrom(address,address,uint256), line {n}" for n in (10, 11, 12)))],
         "Swapper": [("coin is the same token in the whole history", "leave writes it, line 16")],
         "OwnCall": [("coin and me are different contracts", "take calls me.give, line 15"), ("OwnCall does not call itself here", "take calls give, line 15")],
         "MovingShare": [("coin and share are different contracts", "buy calls share.mint, line 22")],
         "OwnToken": [("coin is not OwnToken itself", "transfer, line 10")],
         "Any": [("the token is not Shares itself", "transfer, line 8")],
-        # A transfer of an array counts as 0, and a view with the name of a transfer would count as a payment.
-        "Pair": [("the group gets and loses nothing through coin.transfer", "reward calls it, line 9")],
-        "Look": [("the last argument of coin.transferFrom is an amount and not the number of an NFT", "reward calls it, line 12")],
+        # A transfer of an array counts as 0, and a view with the name of a transfer counts as a payment.
+        "Pair": [("the group gets and loses nothing through coin.transfer", "reward calls transfer(address,uint256[2]) returns (bool), line 9")],
+        "Look": [("coin.transferFrom moves what transferFrom of ERC-20 moves with these arguments", "reward calls transferFrom(address,address,uint256) view returns (bool), line 12")],
         "Third": [("token and shares are different contracts", "join calls shares.mint, line 19")],
         # A variable can be a key that the table does not have, and nothing is known of the token there.
         "Each": [("none of the units of shares that are minted here goes to the group", "join calls shares.mint, line 20")],
@@ -1007,6 +1007,17 @@ def words(root):
         # The other way round: the token has its own field, and the other contract stands in a table.
         "TableHalf": [("coin and share are different contracts", "follow calls share.mint, line 23", "any calls share.mint, line 27")],
         "TableShare": [], "OtherShare": [], "Till": [], "Shares": []}, f"what the report says about each contract: {rows}")
+    says = {x["name"][2:]: [y for y in x["conditions"] if y["about"] == "gain"] for x in found["theorems"]}
+    need(says["Pair"][0]["says"].endswith(", because h.gain does not count it. Its declaration is not that of ERC-20, which is transfer(address,uint256) returns (bool)") and not says["Pair"][0]["helps"]
+         and says["Look"][0]["says"].endswith(" Its declaration is not that of ERC-20, which is transferFrom(address,address,uint256) returns (bool)")
+         and says["Look"][0]["helps"].startswith("A view moves nothing"), f"the declaration of ERC-20 beside that of the source: {says['Pair']}, {says['Look']}")
+    # An amount of 128 bits is counted like one of 256.
+    two = (folder / "Look.hence").read_text().replace("view transferFrom(from: address, to: address, amount: UInt): bool", "transferFrom(from: address, to: address, amount: uint128): bool")
+    code, found, said = run(write(root / "two", {"Look.hence": two.replace("reward(amount: UInt)", "reward(amount: uint128)"), "theorems/Two.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
+        "hence_import Look from \"../Look.hence\"\ntheorem ofLook (h : Life Look.spec) (G : Group) : h.gain G h.now.coin ≤ h.gain G h.now.coin := Int.le_refl _\n"}), search=0)
+    [row] = [x for x in found["theorems"][0]["conditions"] if x["about"] == "gain"]
+    need(row["says"].startswith("coin.transferFrom moves what transferFrom of ERC-20 moves with these arguments, because h.gain counts that.") and not row["helps"]
+         and row["places"] == ["reward calls transferFrom(address,address,uint128) returns (bool), line 12"], f"an amount of 128 bits: {row}")
     # The caller of `leave` owns the new contract and empties it. So this is false, whether the search finds a history or not.
     nest = (ROOT / "tests/core/theorems/ordinary/Nest.hence").read_text()
     code, found, said = run(write(root / "nest", {"Nest.hence": nest, "theorems/Nest.lean": "import Hence.Theory\nopen Hence.Core Spec\nhence_import Nest from \"../Nest.hence\"\n"
