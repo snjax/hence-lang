@@ -202,13 +202,18 @@ class Mutants(unittest.TestCase):
 
         code, _, last = self.run_with(every("gt", "eq"), source=later)
         self.assertEqual((code, last["mutants"], last.get("equal", 0)), (0, 1, 0))
-        with patch.object(core_mutants, "execute", noted):
-            code, _, last = self.run_with(every("gt", "eq"), "--clock", "64", source=later)
-        self.assertEqual((code, last["mutants"], last.get("equal", 0)), (0, 1, 1))
-        # The calls come close to the limit and stay below it.
-        self.assertTrue(2**64 - 10**8 <= max(times) < 2**64, max(times))
-        code, _, last = self.run_with(every("gt", "lt"), "--clock", "64", source=later)
-        self.assertEqual((code, last.get("rejected")), (0, 1))
+        # A compiler that knows the limit leaves the comparison out. Here only the proof and the calls know it.
+        code, _, last = self.run_with(every("gt", "eq"), "--clock", "64", source=later)
+        self.assertEqual((code, last["mutants"]), (1, 0))
+        lower = core.upgrade.lower
+        with patch.object(core.upgrade, "lower", lambda version, was=None, clock=None: lower(version, was)):
+            with patch.object(core_mutants, "execute", noted):
+                code, _, last = self.run_with(every("gt", "eq"), "--clock", "64", source=later)
+            self.assertEqual((code, last["mutants"], last.get("equal", 0)), (0, 1, 1))
+            # The calls come close to the limit and stay below it.
+            self.assertTrue(2**64 - 10**8 <= max(times) < 2**64, max(times))
+            code, _, last = self.run_with(every("gt", "lt"), "--clock", "64", source=later)
+            self.assertEqual((code, last.get("rejected")), (0, 1))
 
     def test_a_lock_that_stays_closed_is_noticed(self):
         # PUSH1 1, PUSH0, TSTORE, STOP. The next call of the same transaction finds the word.
