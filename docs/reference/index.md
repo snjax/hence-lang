@@ -18,6 +18,21 @@ This reference has one place for every rule of the language. If you are new to H
 
 [Index of messages](../messages.md) explains what the reader, the compiler and the verifier say. Rules that should follow from a contract are not a part of the language of contracts. They stand in files of their own, see [Checking a specification](../checking/index.md).
 
+## Terms
+
+| Term | What it means here |
+| --- | --- |
+| Field | A value that the contract stores, declared behind [`state`](state.md#fields) or inside of an `entity` |
+| Record | What an [`entity`](state.md#records) holds for one key, such as the balance and the points of one address |
+| Endpoint | An address behind which the contract expects [another contract](calls.md#interfaces-and-endpoints) |
+| Unknown | A value that you describe by a condition, and that [the build finds](unknowns.md) |
+| Debit | `x -= n`. What the field had before the call [has to cover it](methods.md#change-a-field) |
+| Package | The folder that [`hence build`](../cli.md#the-files-of-a-package) writes, with the bytecode, the interface, the source, and hints for the proof |
+| Certificate | The [theorem](../trust.md#what-the-theorem-says) that the bytecode of a package does what its source says. `hence build` proves it, and `hence verify` proves it again without trusting the package |
+| Report | What `hence build` and `hence verify` print: the gas and the reasons to revert of each method, and what the certificate depends on |
+
+The [index of words](../words.md) also has those that you may know from Solidity or Go, and [Limits](../limits.md) says what cannot be written or proved yet.
+
 ## A specification and its meaning
 
 A source of Hence is a specification. For every state, every caller and every argument, it says whether a call succeeds, what the new state is, what the caller gets, which events are logged and which other contracts are called. How the bytecode gets there is not a part of it.

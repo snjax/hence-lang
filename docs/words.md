@@ -36,7 +36,7 @@ Words of Hence, and words that you may know from Solidity or Go, in the order of
 | `call` | [Call another contract](reference/calls.md#call-a-method) |
 | `caller` | [The current call](reference/expressions.md#the-current-call) |
 | cast, conversion | [What fits where](reference/types.md#what-fits-where) |
-| certificate | What `hence build` stores and `hence verify` checks. See [what the theorem says](trust.md#what-the-theorem-says) |
+| certificate | The [theorem](trust.md#what-the-theorem-says) that the bytecode does what the source says |
 | `certified` | [Use a verified contract](reference/calls.md#use-a-verified-contract) |
 | checks, effects, interactions | [Not needed](from-solidity.md#what-you-no-longer-do) |
 | comment | [`// …`](reference/source.md#lines-spaces-and-comments) |

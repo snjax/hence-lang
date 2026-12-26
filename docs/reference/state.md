@@ -53,16 +53,7 @@ State       = "state" Fields .
 Fields      = name { "," name } ":" Type .
 ```
 
-`state fee, total: uint256` declares two fields of one type. Before the constructor runs, every field is empty:
-
-| Type | Empty value |
-| --- | --- |
-| A number | `0` |
-| `bool` | `false` |
-| `address` | `zero` |
-| `bytes32` | `bytes32("")` |
-| `String[n]` | The empty text |
-| `enum` | Its first member |
+`state fee, total: uint256` declares two fields of one type. Before the constructor runs, every field is empty: a number is `0`, a `bool` is `false`, an address is `zero`, and the [table of all types](types.md#all-types) has the others.
 
 A field of type `T[Side]` or `T[3]` has one value for each member of the `enum`, or for each index from 0. `reserve[usdc]` or `limit[2]` is one of them.
 

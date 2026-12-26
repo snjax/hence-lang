@@ -124,11 +124,7 @@ Meaning: [`Method.flow`](../../Hence/Core/Spec/Meaning.lean) goes through the st
 
 ## The data of a revert
 
-`require` can name a reason for the caller. Nothing else gives data.
-
-```ebnf
-Require     = "require" ( Expression | Call ) [ "else" ( string | name Arguments ) ] .
-```
+A [`require`](methods.md#conditions) can name a reason for the caller behind `else`. Nothing else gives data.
 
 | Statement | Data |
 | --- | --- |
