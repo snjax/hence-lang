@@ -75,6 +75,8 @@ def main():
     build = json.loads(p.read_text()) if (p := a.folder/"build.json").is_file() else {}
     build.setdefault("declared", declared(a.folder))
     runtime = files.image(a.folder/"runtime.hex")
+    if (a.folder/"creation.hex").is_file():
+        runtime = files.compiled(runtime, files.image(a.folder/"creation.hex"), build)
     # The constructor of code behind a proxy has written its own storage and not that of the proxy.
     first = None
     if (a.folder/"creation.hex").is_file() and not a.behind:
@@ -95,9 +97,9 @@ def main():
         for x in mixed:
             print(f"  the code {x}", file=sys.stderr)
         (a.output/"lift.json").write_text(json.dumps(lifted, indent=1)+"\n")
-        for name in ("runtime.hex", "creation.hex"):
-            if (a.folder/name).is_file():
-                (a.output/name).write_text((a.folder/name).read_text())
+        (a.output/"runtime.hex").write_text(f"0x{runtime.hex()}\n")
+        if (a.folder/"creation.hex").is_file():
+            (a.output/"creation.hex").write_text((a.folder/"creation.hex").read_text())
         print(f"{len(lifted['methods'])} methods, {len(lifted['tables'])} tables, {len(lifted['heads'])} loops, {len(lifted['problems'])} problems")
     for p in lifted["problems"]:
         print(f"  {p['method']}, pc {p['pc']}: {p['why']}", file=sys.stderr)

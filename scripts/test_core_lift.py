@@ -146,6 +146,24 @@ def behind():
     return [] if call < len(got) and all("answer1" not in x for x in got[:call]) and "TODO" not in text else [f"a choice that needs an answer: {got}"]
 
 
+def filled():
+    """The code of an account has the values of its immutables. Without them it is what the compiler has written."""
+    wrong, tried = [], set()
+    for f in sorted((FOLDER/"Owned").glob("*/build.json")):
+        build, runtime, creation = json.loads(f.read_text()), *(files.image(f.parent/f"{x}.hex") for x in ("runtime", "creation"))
+        code, behind = bytearray(runtime), 0
+        for x in families.fixed(build).values():
+            for start, size in x["places"]:
+                code[start:start+size] = b"\x5b"*size
+            behind = max(behind, x["behind"]+x["size"] if x["behind"] is not None else 0)
+        code += b"\x5b"*behind
+        if code != runtime:
+            tried.add(build["compiler"]["name"])
+        if files.compiled(bytes(code), creation, build) != runtime:
+            wrong.append(f"{f.parent.name}: the immutables")
+    return wrong or [f"immutables only of {sorted(tried)}"]*(len(tried) != 2)
+
+
 def named():
     """Two methods call the contract that their argument names, each another method of it. Every type that the draft uses is declared."""
     def ask(selector):
@@ -171,7 +189,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named()
+    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing

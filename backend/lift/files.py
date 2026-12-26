@@ -18,6 +18,17 @@ def image(path):
     return bytes.fromhex(Path(path).read_text().strip().removeprefix("0x"))
 
 
+def compiled(runtime, creation, build):
+    """RUNTIME as the compiler has written it. An account has the immutables in its code, or behind it if it comes from Vyper."""
+    if runtime in creation:
+        return runtime
+    code, rows = bytearray(runtime), families.fixed(build).values()
+    for start, size in (p for x in rows for p in x["places"]):
+        code[start:start+size] = bytes(size)
+    code = bytes(code[:len(code)-max((x["behind"]+x["size"] for x in rows if x["behind"] is not None), default=0)])
+    return code if code in creation else runtime
+
+
 def about(code):
     return {"size": len(code), "sha256": hashlib.sha256(code).hexdigest()}
 
@@ -317,6 +328,8 @@ def hints(lifted, spec, link, runtime, creation, proxy=None):
         if "entry" in p and "scalar" in (row := layout["entries"][p["entry"]]) and row["scalar"][p["field"]] in still and name.partition(".")[0] not in fixed:
             print(f"  {name} never changes after the creation. Without `invariant {name} == ...` the checker does not know this, and loops over it have no end", file=sys.stderr)
     where = creation.find(proxy or runtime)
+    if where < 0:
+        raise Unlinked("creation.hex does not contain the code in runtime.hex. If the code has immutables, build.json has to say where")
     return {"format": "hence-core-hints/1", "name": spec["name"], "runtime": about(proxy or runtime), **({"implementation": about(runtime)} if proxy else {}),
             "creation": about(creation) | {"runtimeOffset": where, "argsOffset": len(creation)}, "layout": layout, "places": places,
             "methods": methods, "idle": link.get("idle", lifted["idle"]), "cuts": link.get("cuts", []), "loops": link.get("loops", []), "counted": sorted({*lifted.get("counted", []), *link.get("counted", [])}), "functions": [],
