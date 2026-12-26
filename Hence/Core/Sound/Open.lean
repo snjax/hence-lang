@@ -636,15 +636,16 @@ structure Guarantee (cs : List Child) : Prop where
     History cs asked v log w → ¬ Collides H (risk cs) asked → Explained asked log w F
   /-- For a random hash, an adversary with `queries` hashes that makes our
       contracts burn `gas` gas almost never sees anything else. The hashes that `start` needs count among the `queries`.
-      Two entries whose hashes collide cannot both be stored, so for such a hash `start` may be anything. -/
-  likely : ∀ (A : Adversary cs) (moves turns queries gas : Nat) (F : Origins) (start : Game Chain),
-    (∀ H : Hash, ¬ Collides H (risk cs) (start.asked H) → Standing cs F (start.asked H) (start.eval H)) →
+      Two entries whose hashes collide cannot both be stored, so for such a hash `start` may be anything. Whoever prepared
+      the start has seen the hash, so the states `F` that it may hold depend on it too. -/
+  likely : ∀ (A : Adversary cs) (moves turns queries gas : Nat) (F : Hash → Origins) (start : Game Chain),
+    (∀ H : Hash, ¬ Collides H (risk cs) (start.asked H) → Standing cs (F H) (start.asked H) (start.eval H)) →
     (∀ H, ((A.game moves turns start).eval H).queries ≤ queries) →
     (∀ H, (((A.game moves turns start).eval H).log.map Deed.gas).sum ≤ gas) →
     ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.game moves turns start).asked H, p ∈ domain) →
     ∀ H, Pr domain H (fun K =>
         let end_ := (A.game moves turns start).eval K
-        ¬ @Explained K ((A.game moves turns start).asked K) end_.log ⟨end_.state,end_.ours⟩ F) ≤
+        ¬ @Explained K ((A.game moves turns start).asked K) end_.log ⟨end_.state,end_.ours⟩ (F K)) ≤
       (((risk cs).cost (queries + gas/30) : Nat) : Rat) / (2^256 : Nat)
 
 /-- The history of contracts that are all created in it. -/
