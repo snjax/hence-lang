@@ -1853,6 +1853,29 @@
   "23 proved",
   "24 proved"
  ],
+ "tests/core/theorems/broken/Branch.hence": [
+  "5 refuted"
+ ],
+ "tests/core/theorems/broken/Hole.hence": [
+  "5 refuted"
+ ],
+ "tests/core/theorems/broken/Later.hence": [
+  "7 open"
+ ],
+ "tests/core/theorems/broken/Loop.hence": [
+  "6 proved",
+  "6 proved",
+  "6 proved"
+ ],
+ "tests/core/theorems/broken/Move.hence": [
+  "5 refuted"
+ ],
+ "tests/core/theorems/broken/Two.hence": [
+  "8 open"
+ ],
+ "tests/core/theorems/broken/Window.hence": [
+  "7 refuted"
+ ],
  "tests/core/theorems/ordinary/Box.hence": [
   "14 proved"
  ],
@@ -1888,6 +1911,9 @@
  ],
  "tests/core/theorems/words/OtherShare.hence": [
   "10 proved"
+ ],
+ "tests/core/theorems/words/Replaced.hence": [
+  "0 proved"
  ],
  "tests/core/theorems/words/Shares.hence": [
   "6 proved"

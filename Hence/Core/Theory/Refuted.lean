@@ -21,13 +21,19 @@ private def each (names : Array (TSyntax `str)) (search : Name → Expr → Meta
 
 /-- Looks for a history that breaks what these theorems say, and adds a refutation for each one that is false. If there is none,
 `step` shows a state that keeps the invariants and the statement, and one call after which the statement is false. This tells why an
-induction over the calls fails, and does not show that the statement is false. -/
+induction over the calls fails, and does not show that the statement is false. But if a history reaches the state, it is a refutation too. -/
 elab "hence_refute " names:str,+ : command => each names.getElems fun n statement => do
   let done (e : Refute.Effort) : List (String × Json) := [("milliseconds",e.ms),("attempts",e.attempts),("effort",e.text)]
+  let told (x : Refute.Counterexample) (e : Refute.Effort) := done e ++ [("counterexample",x.json (toString (privateToUserName n))),("needs",x.needs),("contract",x.contract),("text",x.text)]
   match ← Refute.seek (refutedName n) statement with
-  | .refuted _ x e => return done e ++ [("counterexample",x.json (toString (privateToUserName n))),("needs",x.needs),("contract",x.contract),("text",x.text)]
+  | .refuted _ x e => return told x e
   | .nothing e =>
     let step ← try Refute.leap statement 5 catch _ => pure none
+    -- If no field had to be changed, these calls are a history, and Lean checks it like every other find.
+    if let some x := step then if x.reached then
+      let before ← getEnv
+      if let some (.refuted _ x e) ← try some <$> Refute.seek (refutedName n) statement (some (.story x.story,e)) catch _ => pure none then return told x e
+      setEnv before
     return done e ++ (step.map fun x => [("step",Json.mkObj [("method",x.method),("reached",x.reached),("text",x.text)])]).getD []
   | .cannot why => return [("why",← why.toString)]
 

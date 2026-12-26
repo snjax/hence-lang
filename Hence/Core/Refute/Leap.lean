@@ -206,6 +206,8 @@ structure Stuck where
   /-- No field was changed, so the calls are a history that breaks the statement. -/
   reached : Bool
   text : String
+  /-- These calls. The last one begins in the state that was chosen. -/
+  story : Story
 
 unsafe def leapUnsafe (statement : Lean.Expr) (seconds : Nat) : MetaM (Option Stuck) := do
   let some a ← asked? statement | return none
@@ -258,9 +260,9 @@ unsafe def leapUnsafe (statement : Lean.Expr) (seconds : Nat) : MetaM (Option St
     unless rest.isEmpty do out := out.push s!"    the rest as it is: {", ".intercalate (rest.reverse.map field)}"
   if let some c := calls.getLast? then out := out.push s!"  {calls.length}. {line c}"
   out := out.push <| s!"  then this is false: {claim}" ++ match sides with | some (u,v) => s!", the left side is {u} and the right side {v}" | none => ""
-  out := out.push <| if reached then "  These calls are a history, so the statement is false."
+  out := out.push <| if reached then "  These calls should be a history that breaks the statement, but Lean has not checked it."
     else "  If calls can lead to such a state, the statement is false. If not, an invariant is missing that excludes it."
-  return some ⟨((calls.getLast?.map (·.method)).getD ""),reached,"\n".intercalate out.toList⟩
+  return some ⟨((calls.getLast?.map (·.method)).getD ""),reached,"\n".intercalate out.toList,t⟩
 
 /-- A state that keeps all invariants and the statement, and a call after which the statement is false. `none` if nothing was found in
 this time, or if the statement has a form that the search does not know. -/

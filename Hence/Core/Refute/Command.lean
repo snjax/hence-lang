@@ -705,7 +705,7 @@ where
     | _, _ => []
 
 /-- Searches a history that breaks the statement. With one it adds the theorem `name`, which is the negation. -/
-unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := do
+unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) (known : Option (Data × Effort) := none) : MetaM Verdict := do
   let some a ← asked? statement | return .cannot noHistory
   let ps ← a.contracts
   let int := .const ``Int []
@@ -715,10 +715,12 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
   let ways : Option (Story → Ways) ← if a.scope != .life || hence.refute.steps.get (← getOptions) = 0 then pure none else
     try some <$> (· ∘ Data.story) <$> evalData Ways (← a.guess fun t h => ways t (a.body.instantiate1 h)) ints
     catch _ => pure none
-  let (found,effort) ← match ← a.search (ps.map (·.2)) score (← a.check) ways with
-    | .ok x => pure x
-    | .error why => return .cannot why
-  let some (_,_,d) := found | return .nothing effort
+  let (d,effort) ← match known with
+    | some x => pure x
+    | none => match ← a.search (ps.map (·.2)) score (← a.check) ways with
+      | .ok (some (_,_,d),effort) => pure (d,effort)
+      | .ok (none,effort) => return .nothing effort
+      | .error why => return .cannot why
   -- The proof: the statement gives this life, and there it is false.
   let story := name ++ `story
   addAndCompile <| .defnDecl {name := story, levelParams := [], type := a.data, value := d.quote, hints := .regular 0, safety := .safe}
@@ -797,8 +799,9 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
   let since := (gained.map (·.after)).getD 0
   return .refuted name {d.report ps ns a.vars since with stands := (d.report ps ns a.vars).stands ++ said, claim, sides, plain} effort
 
+/-- Looks for a history that breaks the statement. If one is `known`, there is no search, and only the proof is left. -/
 @[implemented_by seekUnsafe]
-opaque seek (name : Name) (statement : Lean.Expr) : MetaM Verdict
+opaque seek (name : Name) (statement : Lean.Expr) (known : Option (Data × Effort) := none) : MetaM Verdict
 
 /-- Whether a statement about a history has no premises, also after its definitions are written out. -/
 partial def bare (e : Lean.Expr) : MetaM Bool := do

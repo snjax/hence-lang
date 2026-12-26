@@ -1,5 +1,5 @@
 // Pays out what it finds, also what somebody has sent to it without a call of it.
-// `∀ h : Life Sweep.spec, ∀ G : Group, h.gain G h.now.coin ≤ 0` must not be proved. The search has no gifts, so it finds nothing.
+// `∀ h : Life Sweep.spec, ∀ G : Group, h.gain G h.now.coin ≤ 0` is false: whoever calls first gets coins that somebody has sent directly.
 interface ERC20 {
   transfer(to: address, amount: UInt): bool
   transferFrom(from: address, to: address, amount: UInt): bool

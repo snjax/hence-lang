@@ -102,8 +102,8 @@ JOINT = [("Two","∀ h : Two, h.front.now.seen ≤ h.store.now.count ∧ (h.fron
 # One step of an induction: the contract, the statement, the method that breaks it, and a part of the text. None if nothing may be found.
 STEPS = [("../../../../examples/theorems/Vault","∀ h : Life C.spec, h.now.supply ≤ h.now.assets + 1","deposit","suppose that the state is now another one"),
          # Somebody can still bid in the second in which the auction closes.
-         ("Auction","∀ h : Life C.spec, h.now.closed = true → h.gain [h.now.seller] h.now.coin = h.now.best","bid","These calls are a history"),
-         ("LeakyBox","∀ h : Life C.spec, ∀ G : Group, h.others G = [] → h.gain G h.now.coin + h.now.owed + h.now.jar ≤ 0","leave","These calls are a history"),
+         ("Auction","∀ h : Life C.spec, h.now.closed = true → h.gain [h.now.seller] h.now.coin = h.now.best","bid","These calls should be a history"),
+         ("LeakyBox","∀ h : Life C.spec, ∀ G : Group, h.others G = [] → h.gain G h.now.coin + h.now.owed + h.now.jar ≤ 0","leave","These calls should be a history"),
          ("Gift","∀ h : Life C.spec, ∀ G : Group, h.gain G ether ≤ 0","grab","then this is false: h.gain G ether ≤ 0"),
          ("Box","∀ h : Life C.spec, ∀ G : Group, h.others G = [] → h.gain G h.now.coin + h.now.owed + h.now.jar ≤ 0",None,"no state was found")]
 AXIOMS = {"propext","Classical.choice","Quot.sound"}
@@ -204,6 +204,18 @@ refute r : ∀ h : Life C.spec, busy h.calls.length < 1000003
 ''')
     return "2 of the 2 threads did not end in time" in out and time.time()-start < 60, out
 
+def reached():
+    """The random search never sees coins that nobody has sent with a call. The step after it finds such a history, and it is proved like any other."""
+    code, out = lean(f'''hence_import C from "{HERE.parent/"theorems/words/Sweep.hence"}"
+theorem gains (h : Life C.spec) (G : Group) : h.gain G h.now.coin ≤ 0 := sorry
+set_option hence.refute.jobs 1
+set_option hence.refute.seconds 3
+hence_refute "gains"
+#print axioms _root_._refuted.gains
+''')
+    row = next((json.loads(x.split("hence-searched ",1)[1]) for x in out.splitlines() if "hence-searched " in x),{})
+    return "calls sweep()" in row.get("text","") and "counterexample" in row and "sorryAx" not in out.split("depends on axioms")[-1], out
+
 def premises():
     code, out = lean(f'hence_import C from "{ROOT/SOURCES["OneVirtualShare"]}"\nset_option hence.refute.seconds 5\n'
                      f'meets {STATEMENTS["NoInflation"]}\nmeets {STATEMENTS["Never"]}\n')
@@ -229,7 +241,7 @@ p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDesc
 p.add_argument("names",nargs="*"); p.add_argument("--jobs",type=int,default=2)
 p.add_argument("--seeds",type=int,default=0,help="measure: each false statement with so many seeds")
 a = p.parse_args()
-tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless)]
+tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless),("reached",reached)]
 tests += [(f"invariants of {s.split('/')[-1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
 tests += [(f"together {x[0]}{'' if x[2] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
 tests += [(f"step {x[0]}",lambda x=x: step(*x)) for x in STEPS]
