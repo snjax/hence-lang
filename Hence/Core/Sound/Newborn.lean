@@ -80,7 +80,7 @@ def Halted (v : Talk) (value : Nat) : Prop :=
 /-- What a CREATE that pays `value` changes in the world, if the creator hears this answer. A failed one changes only the
     number of attempts. -/
 def Leaves (v : Talk) (value : Nat) : Spec.Reply → Prop
-  | .failed => (v.Halted value → Unchanged v.parent.journal v.after) ∧
+  | .failed _ => (v.Halted value → Unchanged v.parent.journal v.after) ∧
       (¬ v.Halted value → Unchanged (counted v.parent.journal v.parent.env.owner) v.after)
   | _ => ¬ v.Halted value ∧
       Newborn (counted v.parent.journal v.parent.env.owner) v.after v.parent.env.owner v.fresh value
@@ -133,7 +133,7 @@ private theorem finish_leaves {k : State} {addr : Address} {value : Nat} {out : 
 
 omit H in
 private theorem reply_zero (top : q.cpu.stack.head? = some 0) :
-    (Talk.mk p (.created q)).reply (.create "" [] [] 0) = .failed := by
+    (Talk.mk p (.created q)).reply (.create "" [] [] 0) = .failed q.returnData := by
   unfold Talk.reply
   dsimp only
   match stack : q.cpu.stack with

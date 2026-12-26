@@ -79,8 +79,8 @@ partial def Spec.Body.passages (env : List Spec.Root) (t : Spec.Passage) : Spec.
       | none => t
     | .emit .. | .send .. => rest.passages env t
     -- a call that leaves methods open settles what was written before it
-    | .call to m es _ _ during => rest.passages (env ++ answers (Spec.flat m.outputs).length (to :: es)) (if during.isEmpty then t else {t with writes := []})
-    | .create _ _ es _ => rest.passages (env ++ answers 1 es) t
+    | .call to m es _ _ during _ => rest.passages (env ++ answers (Spec.flat m.outputs).length (to :: es)) (if during.isEmpty then t else {t with writes := []})
+    | .create _ _ es _ _ => rest.passages (env ++ answers 1 es) t
   | .branch _ test yes no rest =>
     let t := {t with ties := (test.root env).from_ :: t.ties}
     (yes.passages env t ++ no.passages env t).flatMap fun

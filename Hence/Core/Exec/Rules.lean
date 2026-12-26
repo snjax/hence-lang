@@ -148,6 +148,7 @@ simproc_decl body_first (Body.run _ _ _ _ _ _ _) := deciding 4
     Abi.failure p (.error name args) = ((p.errors.find? (·.name == name)).map fun d =>
       EVM.write 4 (EVM.methodID d.canonical) ++ Abi.encode d.inputs args).getD [] := by
   unfold Abi.failure; dsimp only; cases p.errors.find? (·.name == name) <;> rfl
+@[core_flow] theorem failure_passed (p : Spec) (data : Bytes) : Abi.failure p (.passed data) = data := rfl
 @[core_flow] theorem failure_ite (p : Spec) (q : Prop) [Decidable q] (a b : Failure) :
     Abi.failure p (if q then a else b) = if q then Abi.failure p a else Abi.failure p b := by
   split <;> rfl
@@ -157,6 +158,7 @@ simproc_decl body_first (Body.run _ _ _ _ _ _ _) := deciding 4
 @[core_flow] theorem exit_text (p : Spec) (m : String) : Abi.exit p (.text m) = .reverted (Abi.failure p (.text m)) := rfl
 @[core_flow] theorem exit_error (p : Spec) (name : String) (args : List Nat) :
     Abi.exit p (.error name args) = .reverted (Abi.failure p (.error name args)) := rfl
+@[core_flow] theorem exit_passed (p : Spec) (data : Bytes) : Abi.exit p (.passed data) = .reverted data := rfl
 @[core_flow] theorem exit_ite (p : Spec) (q : Prop) [Decidable q] (a b : Failure) :
     Abi.exit p (if q then a else b) = if q then Abi.exit p a else Abi.exit p b := by
   split <;> rfl
@@ -466,7 +468,7 @@ theorem both_num (p q : Prop) [Decidable p] [Decidable q] :
   unfold Step.run; dsimp only; cases f.eval c e <;> rfl
 @[core_flow] theorem step_require (t : Expr) (why : Reason) :
     (Step.require t why).run p first c f next =
-      pick (f.eval c t) (.fail .empty) (.fail (why.eval p f c)) (next f) := by
+      pick (f.eval c t) (.fail .empty) (.fail (why.eval p f c [])) (next f) := by
   unfold Step.run; dsimp only; cases f.eval c t with
   | none => rfl
   | some v => cases v <;> rfl

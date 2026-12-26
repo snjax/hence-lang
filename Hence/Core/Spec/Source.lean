@@ -499,7 +499,7 @@ private def built (all : List Contract) (c : Contract) : M (List (Nat × Decl) �
 /-- The methods that calls leave open, with the lines of the calls. -/
 def _root_.Hence.Core.Spec.Body.opened : Body → List (Nat × String)
   | .stop | .ret _ => []
-  | .step n _ (.call _ _ _ _ _ during) rest => during.map ((n,·)) ++ rest.opened
+  | .step n _ (.call _ _ _ _ _ during _) rest => during.map ((n,·)) ++ rest.opened
   | .step _ _ _ rest => rest.opened
   | .branch _ _ yes no rest => yes.opened ++ no.opened ++ rest.opened
   | .inline _ _ _ _ body rest => body.opened ++ rest.opened

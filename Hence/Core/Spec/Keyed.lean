@@ -293,7 +293,7 @@ private theorem step_holds (real : c.Real) {k h : List (Option Nat)} {f₀ f : F
       · exact go _ ⟨solid.sure,solid.typed,solid.keyed,solid.fits⟩ ⟨known.plain,n.before,fun s => (n.given s).plain⟩
       · trivial
     · trivial
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -320,7 +320,7 @@ private theorem step_holds (real : c.Real) {k h : List (Option Nat)} {f₀ f : F
           · trivial
           · trivial
     · trivial
-  | send target value =>
+  | send target value why =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -329,7 +329,7 @@ private theorem step_holds (real : c.Real) {k h : List (Option Nat)} {f₀ f : F
         | failed => trivial
         | returned _ => exact go _ solid n.plain
     · trivial
-  | create name inputs es value =>
+  | create name inputs es value why =>
     dsimp only [Step.run]; split
     · split
       · trivial

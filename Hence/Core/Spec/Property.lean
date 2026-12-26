@@ -228,11 +228,11 @@ private theorem obeyed {a v : Nat} {sig : Signature} {args rs : List Nat} {trust
     (h : (Request.call a v sig args trust).keeps (.returned rs) = true) : trust.Obeyed args rs := by
   cases trust <;> first | exact h | trivial
 
-theorem safe_call {target value : Expr} {sig : Signature} {es : List Expr} {trust : Trust}
+theorem safe_call {target value : Expr} {sig : Signature} {es : List Expr} {trust : Trust} {why : Reason}
     {next : Frame → Flow}
     (h : ∀ a vs v rs, f.eval c target = some a → f.evalAll c es = some vs → f.eval c value = some v →
       accepts sig.inputs vs = true → v < 2^256 → accepts sig.outputs rs = true → trust.Obeyed vs rs → Safe p cs K f.state (next (f.bind rs))) :
-    Safe p cs K f.state ((Step.call target sig es value trust []).run p first c f next) := by
+    Safe p cs K f.state ((Step.call target sig es value trust [] why).run p first c f next) := by
   unfold Step.run; dsimp only
   split
   · next a b d =>
@@ -252,12 +252,12 @@ theorem safe_call {target value : Expr} {sig : Signature} {es : List Expr} {trus
 
 /-- With a window the call commits first, and the state after it is only known to be valid. -/
 theorem safe_window {target value : Expr} {sig : Signature} {es : List Expr} {trust : Trust}
-    {during : List String} {next : Frame → Flow} (some_ : during ≠ []) (still : Still K)
+    {during : List String} {why : Reason} {next : Frame → Flow} (some_ : during ≠ []) (still : Still K)
     (good : Good p cs first f.state) (now : Commits p cs K first f.state f.updates)
     (h : ∀ vs v rs t, f.evalAll c es = some vs → f.eval c value = some v → accepts sig.inputs vs = true →
       v < 2^256 → accepts sig.outputs rs = true → trust.Obeyed vs rs → Valid p t → Claimed cs t →
       Safe p cs K t (next {f with state := t, updates := [], env := f.env ++ rs})) :
-    Safe p cs K f.state ((Step.call target sig es value trust during).run p first c f next) := by
+    Safe p cs K f.state ((Step.call target sig es value trust during why).run p first c f next) := by
   unfold Step.run; dsimp only
   split
   · next a b =>
@@ -279,9 +279,9 @@ theorem safe_window {target value : Expr} {sig : Signature} {es : List Expr} {tr
       · trivial
   · trivial
 
-theorem safe_send {target value : Expr} {next : Frame → Flow}
+theorem safe_send {target value : Expr} {why : Reason} {next : Frame → Flow}
     (h : ∀ v, f.eval c value = some v → v < 2^256 → Safe p cs K f.state (next f)) :
-    Safe p cs K f.state ((Step.send target value).run p first c f next) := by
+    Safe p cs K f.state ((Step.send target value why).run p first c f next) := by
   unfold Step.run; dsimp only
   split
   · next b =>
@@ -294,10 +294,10 @@ theorem safe_send {target value : Expr} {next : Frame → Flow}
       | returned _ => exact h _ b (Nat.not_le.mp fits)
   · trivial
 
-theorem safe_create {name : String} {inputs : List Slot} {es : List Expr} {value : Expr} {next : Frame → Flow}
+theorem safe_create {name : String} {inputs : List Slot} {es : List Expr} {value : Expr} {why : Reason} {next : Frame → Flow}
     (h : ∀ vs v a, f.evalAll c es = some vs → f.eval c value = some v → accepts inputs vs = true →
       v < 2^256 → a ≠ 0 → a < 2^160 → Safe p cs K f.state (next (f.bind [a]))) :
-    Safe p cs K f.state ((Step.create name inputs es value).run p first c f next) := by
+    Safe p cs K f.state ((Step.create name inputs es value why).run p first c f next) := by
   unfold Step.run; dsimp only
   split
   · next b d =>

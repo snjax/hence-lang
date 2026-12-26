@@ -89,15 +89,17 @@ def Package.Alone (P : Package) (init : Bytes) : Prop :=
 
 /-- Checked by computation. -/
 theorem Package.Alone.of_check {P : Package} {init : Bytes} {n : Nat}
-    (ok : Exec.alone (Exec.Code.ofBytes init) n (Exec.initRoute init.length).start = true) : P.Alone init := by
+    (ok : Exec.alone (Exec.Code.ofBytes init) n (Exec.birthRoute init.length).start = true) : P.Alone init := by
   intro H o lawful small m
   let c := P.initcode init o
   let j := o.entry c
   let f := o.frame c
   have image_ : Execution.image (start j f) = c := ite_eq_left rfl
+  have accounts : j.ledger.state = o.world.ledger.state := o.entry_state c
+  have blank : ∀ k, j.ledger.state.current o.me k = 0 := fun k => by rw [accounts,lawful.storage]
   exact Exec.alone_sound j ok
     (lawful.wf (asked := hashed j (start j f)) (Nat.lt_of_le_of_lt small (by decide)))
-    (Exec.initRoute_holds image_ small) (Nat.succ_pos 0)
+    (Exec.birthRoute_holds blank image_ small) (Nat.succ_pos 0)
     (by rw [image_]; exact Exec.Code.ofBytes_for init _) (Exec.entry_rep _).toAt (fun _ m => m) m
 
 end Hence.Core

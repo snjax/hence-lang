@@ -29,7 +29,7 @@ theorem Step.free {step : Step} (h : step.assumes = []) (f : Frame) {next : Fram
     (rest : ∀ g, (next g).Free) : (step.run p first c f next).Free := by
   have fail (w : Failure) : (Flow.fail w).Free := trivial
   cases step with
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     have keeps (a v vs) : ∀ r, (Request.call a v sig vs trust).keeps r = true := by
       intro r
       cases trust with
@@ -43,8 +43,8 @@ theorem Step.free {step : Step} (h : step.assumes = []) (f : Frame) {next : Fram
     · split
       · trivial
       · have answer (g : Frame) (r : Reply) : Flow.Free (match r with
-            | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail .empty
-            | .failed => .fail .empty) := by
+            | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail (why.eval p f c [])
+            | .failed said => .fail (why.eval p f c said)) := by
           split
           · split
             · exact rest _
@@ -57,7 +57,7 @@ theorem Step.free {step : Step} (h : step.assumes = []) (f : Frame) {next : Fram
           · trivial
           · trivial
     · trivial
-  | send target value =>
+  | send target value why =>
     unfold Step.run; dsimp only
     split
     · split
@@ -67,7 +67,7 @@ theorem Step.free {step : Step} (h : step.assumes = []) (f : Frame) {next : Fram
         · exact rest _
         · trivial
     · trivial
-  | create name inputs es value =>
+  | create name inputs es value why =>
     unfold Step.run; dsimp only
     split
     · split

@@ -404,7 +404,7 @@ end
 structure Leaf where
   state : Sym
   kind : Kind
-  data : Mem
+  data : Out
   /-- Such a path ends at the head of a loop, or at a call that leaves methods open,
   and not with the frame. -/
   owed : Option Owed := none
@@ -435,7 +435,7 @@ def Sym.arrive (c : Cut) (s : Sym) : Except String (Loop × Leaf) :=
     | some now, some args =>
       let u := s.enter c x args
       if s.within s.vars ∧ u.within u.vars then
-        .ok (⟨c,s,u,args,false⟩,⟨{s with cost := u.cost, need := u.need},.fault,[],some (.start c now)⟩)
+        .ok (⟨c,s,u,args,false⟩,⟨{s with cost := u.cost, need := u.need},.fault,.parts [],some (.start c now)⟩)
       else .error s!"pc {s.pc}: scope of a loop"
     | _, _ => .error s!"pc {s.pc}: the invariant names a word that is not there"
 
@@ -499,7 +499,7 @@ def Loop.close (h : Loop) (t : Sym) : Except String Leaf :=
   | some x, some now =>
     if x = (h.head.stack,h.head.mem) ∧ t.alike h.from_ ∧ t.asks.all (· ∈ h.from_.asks) ∧
         t.cost ≤ h.head.cost + h.cut.price ∧ t.need ≤ max h.head.need (h.head.cost + h.cut.price) then
-      .ok ⟨{t with cost := 0, need := 0},.fault,[],
+      .ok ⟨{t with cost := 0, need := 0},.fault,.parts [],
         some (.round h.cut now h.args (max (t.cost - h.head.cost) (if t.need ≤ h.head.need then 0 else t.need - h.head.cost)))⟩
     else .error s!"pc {t.pc}: {h.differs t x}"
   | _, _ => .error s!"pc {t.pc}: a word of the loop is missing after a round"
@@ -509,7 +509,7 @@ def Loop.meet (h : Loop) (t : Sym) : Except String Leaf :=
   match t.clear h.cut.vars h.from_.vars, looks h.from_.vars t.stack t.mem h.cut.args with
   | some x, some now =>
     if x = (h.head.stack,h.head.mem) ∧ t.alike h.from_ ∧ t.cost ≤ h.from_.cost ∧ t.need ≤ h.head.need then
-      .ok ⟨{t with cost := h.head.cost, need := h.head.need},.fault,[],some (.start h.cut now)⟩
+      .ok ⟨{t with cost := h.head.cost, need := h.head.need},.fault,.parts [],some (.start h.cut now)⟩
     else .error s!"pc {t.pc}: paths that shall go on as one differ, {h.parts t x}"
   | _, _ => .error s!"pc {t.pc}: a word is missing where paths meet"
 
@@ -531,7 +531,7 @@ def returns (t : Sym) (hs : List Loop) : Option (Except String Leaf) :=
 structure Loop.Made (h : Loop) (l : Leaf) : Prop where
   clear : h.from_.clear h.cut.vars h.from_.vars = some (h.head.stack,h.head.mem)
   now : ∃ now, looks h.from_.vars h.from_.stack h.from_.mem h.cut.args = some now ∧
-    l = ⟨{h.from_ with cost := h.head.cost, need := h.head.need},.fault,[],some (.start h.cut now)⟩
+    l = ⟨{h.from_ with cost := h.head.cost, need := h.head.need},.fault,.parts [],some (.start h.cut now)⟩
   args : looks h.from_.vars h.head.stack h.head.mem h.cut.args = some h.args
   head : h.head = h.from_.enter h.cut (h.head.stack,h.head.mem) h.args
   before : h.from_.within h.from_.vars = true
@@ -553,7 +553,7 @@ theorem arrive_made {c : Cut} {s : Sym} {h : Loop} {l : Leaf} (e : s.arrive c = 
 structure Loop.Closed (h : Loop) (t : Sym) (l : Leaf) : Prop where
   clear : t.clear h.cut.vars h.from_.vars = some (h.head.stack,h.head.mem)
   now : ∃ now g, looks h.from_.vars t.stack t.mem h.cut.args = some now ∧
-    l = ⟨{t with cost := 0, need := 0},.fault,[],some (.round h.cut now h.args g)⟩
+    l = ⟨{t with cost := 0, need := 0},.fault,.parts [],some (.round h.cut now h.args g)⟩
   alike : t.alike h.from_ = true
   asks : ∀ a ∈ t.asks, a ∈ h.from_.asks
   cost : t.cost ≤ h.head.cost + h.cut.price
@@ -572,7 +572,7 @@ theorem close_closed {h : Loop} {t : Sym} {l : Leaf} (e : h.close t = .ok l) : h
 structure Loop.Met (h : Loop) (t : Sym) (l : Leaf) : Prop where
   clear : t.clear h.cut.vars h.from_.vars = some (h.head.stack,h.head.mem)
   now : ∃ now, looks h.from_.vars t.stack t.mem h.cut.args = some now ∧
-    l = ⟨{t with cost := h.head.cost, need := h.head.need},.fault,[],some (.start h.cut now)⟩
+    l = ⟨{t with cost := h.head.cost, need := h.head.need},.fault,.parts [],some (.start h.cut now)⟩
   alike : t.alike h.from_ = true
   cost : t.cost ≤ h.from_.cost
   need : t.need ≤ h.head.need

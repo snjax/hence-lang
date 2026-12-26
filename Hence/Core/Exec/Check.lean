@@ -34,7 +34,7 @@ theorem Leaf.lowers_is {P : Package} {l : Leaf} {L : Lowered} (h : l.lowers P L 
 
 /-- The computed part for one way. -/
 def Way.holds (P : Package) (N : Needs) (c : Code) (fuel : Nat) (w : Way) (part : Part) : Bool :=
-  (match exec c fuel (Route.start (w.given N ++ w.route P.spec)) with
+  (match exec c fuel (Route.start (w.begin P N)) with
     | .ok ls => decide (ls = part.map (·.1))
     | .error _ => false) &&
   part.all fun (l,b) => (w.route P.spec).all (· ∈ l.state.path) &&
@@ -66,7 +66,7 @@ def Condition (P : Package) (w : Way) (l : Leaf) : Basis → Prop
   | .receive m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
       l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Answered P σ → l.Heeds P m 0 σ s →
         l.Asks P m 0 L.writes σ s
-  | _ => l.kind = .reverted ∧ l.data = []
+  | _ => l.kind = .reverted ∧ l.data = .parts []
 
 theorem Leaf.barred {P : Package} {doors : List Nat} {l : Leaf} (sane : P.sane = true)
     (no : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
@@ -100,7 +100,7 @@ open Exec in
 theorem Exec.Way.holds_sound {P : Package} {N : Needs} {c : Code} {fuel : Nat} {w : Way} {part : Part} (sane : P.sane = true)
     (bare : P.spec.receive.all (fun m => m.inputs.isEmpty && m.outputs.isEmpty) = true) (mem : w ∈ ways P.spec)
     (here : w.holds P N c fuel part = true) (asks : ∀ y ∈ part, Condition P w y.1 y.2) :
-    exec c fuel (Route.start (w.given N ++ w.route P.spec)) = .ok (part.map (·.1)) ∧
+    exec c fuel (Route.start (w.begin P N)) = .ok (part.map (·.1)) ∧
       (∀ l ∈ part.map (·.1), l.Void ∨ l.state.need ≤ w.claim P) ∧
       ∀ x ∈ part, match x.2 with
         | .closed => x.1.held P (w.doors P) = true
@@ -181,7 +181,7 @@ open Exec in
 theorem Package.covers_sound {P : Package} {N : Needs} {c : Code} {fuel : Nat} {parts : List Part}
     (ok : P.covers N c fuel parts = true)
     (all : ∀ x ∈ (ways P.spec).zip parts, ∀ y ∈ x.2, Condition P x.1 y.1 y.2) :
-    ∀ w ∈ ways P.spec, ∃ part, (w,part) ∈ (ways P.spec).zip parts ∧ exec c fuel (Route.start (w.given N ++ w.route P.spec)) = .ok (part.map (·.1)) ∧
+    ∀ w ∈ ways P.spec, ∃ part, (w,part) ∈ (ways P.spec).zip parts ∧ exec c fuel (Route.start (w.begin P N)) = .ok (part.map (·.1)) ∧
       (∀ l ∈ part.map (·.1), l.Void ∨ l.state.need ≤ w.claim P) ∧
       ∀ x ∈ part, match x.2 with
         | .closed => x.1.held P (w.doors P) = true
@@ -235,7 +235,6 @@ theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
     exact ok.1.1.1.1.2
   refine ⟨size,complete,fun w mem => ?_⟩
   obtain ⟨part,my,run,bound,fine⟩ := covers_sound ok all w mem
-  rw [given_nil] at run
   have simple := simple part (List.of_mem_zip my).2
   refine ⟨fuel,_,run,fun l m => ?_,bound,fun l m => ?_⟩
   all_goals obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
@@ -253,13 +252,12 @@ open Exec in
 theorem Package.checkOne_sound {P : Package} {m : Spec.Method} {fuel : Nat} {part : Part} (ok : P.checkOne m fuel part = true)
     (all : ∀ y ∈ part, Condition P (.method m) y.1 y.2) :
     P.runtime.length < modulus ∧ P.spec.methods = [m] ∧ P.spec.receive = none ∧ P.housed = true ∧
-      ∃ n ls, exec P.text n ((Way.method m).route P.spec).start = .ok ls ∧ (∀ l ∈ ls, l.plain = true) ∧
+      ∃ n ls, exec P.text n ((Way.method m).begin P []).start = .ok ls ∧ (∀ l ∈ ls, l.plain = true) ∧
         (∀ l ∈ ls, l.Void ∨ l.state.need ≤ (Way.method m).claim P) ∧ ∀ l ∈ ls, l.Good P := by
   simp only [checkOne,Bool.and_eq_true,decide_eq_true_eq,Option.isNone_iff_eq_none,List.all_eq_true,List.isEmpty_iff] at ok
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨sane,bare⟩,only⟩,size⟩,free⟩,own⟩,any⟩,here⟩,simple⟩ := ok
   have mem : Way.method m ∈ ways P.spec := by simp [ways,only]
   obtain ⟨run,bound,fine⟩ := Way.holds_sound sane (by rw [bare]; rfl) mem here all
-  rw [given_nil] at run
   have complete : P.housed = true := by
     simp only [Package.sane,Bool.and_eq_true] at sane
     exact sane.1.2

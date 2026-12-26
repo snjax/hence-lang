@@ -208,6 +208,7 @@ def message (s : String) : Bytes := write 4 0x08c379a0 ++ write 32 32 ++ text (u
 def failure (p : Core.Spec) : Failure → Bytes
   | .empty | .invalid => []
   | .text m => message m
+  | .passed data => data
   | .error name args =>
     match p.errors.find? (·.name == name) with
     | some d => write 4 (methodID d.canonical) ++ encode d.inputs args
@@ -255,8 +256,8 @@ def Event.static (e : Event) : Bool :=
 /-- The answers of other contracts have static types. -/
 def Body.static : Body → Bool
   | .stop | .ret _ => true
-  | .step _ _ (.call _ m _ _ _ _) rest => m.inputs.all Slot.sent && m.outputs.all Slot.static && Body.static rest
-  | .step _ _ (.create _ inputs _ _) rest => inputs.all Slot.sent && Body.static rest
+  | .step _ _ (.call _ m _ _ _ _ _) rest => m.inputs.all Slot.sent && m.outputs.all Slot.static && Body.static rest
+  | .step _ _ (.create _ inputs _ _ _) rest => inputs.all Slot.sent && Body.static rest
   | .step _ _ _ rest => Body.static rest
   | .branch _ _ yes no rest => Body.static yes && Body.static no && Body.static rest
   | .inline _ _ _ _ body rest => Body.static body && Body.static rest

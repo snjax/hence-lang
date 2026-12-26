@@ -64,6 +64,7 @@ def Fact.follows (path : List Fact) (ws : List W) : Fact → Bool
       | _ => false
   | .readOnly b => .readOnly b ∈ path
   | .law l args => .law l (args.map (W.put ws)) ∈ path
+  | .blank => turn ws 0 = 0 && .blank ∈ path
 
 /-- Two arrivals owe the same. The places at the head may differ, since only the values count. -/
 def Owed.follows (ws : List W) : Owed → Owed → Bool
@@ -163,6 +164,11 @@ theorem Fact.follows_holds (wf : σ.WF) {path : List Fact} (holds : ∀ f ∈ pa
     have here := holds _ (of_decide_eq_true h)
     simp only [Fact.holds,W.put_all] at here ⊢
     exact here
+  | blank =>
+    intro k
+    simp only [follows,Bool.and_eq_true,decide_eq_true_eq] at h
+    rw [Val.put_store,h.1]
+    exact holds .blank h.2 k
 
 theorem Owed.follows_holds {g o : Owed} (h : g.follows ws o = true) (holds : g.holds (σ.put ws)) : o.holds σ := by
   cases g <;> cases o <;> simp only [follows,Bool.and_eq_true,decide_eq_true_eq,Bool.false_eq_true] at h
@@ -281,7 +287,7 @@ theorem Condition.once {P : Package} {w : Way} {l : Leaf} {L : Lowered} (always 
 section
 /-- A path that knows `w < 9` and owes `v < n`. -/
 private def small (w v : W) (n : Nat) : Leaf :=
-  ⟨{path := [.test (.bin .lt w (.lit 9)) true]},.fault,[],
+  ⟨{path := [.test (.bin .lt w (.lit 9)) true]},.fault,.parts [],
     some (.start
       {pc := 0, vars := [], args := [], law := .rel .lt (.arg 0) (.lit n), rank := .num (.lit 0), bound := 0, price := 0} [v])⟩
 

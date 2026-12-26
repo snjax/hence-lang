@@ -249,14 +249,14 @@ def Step.reverts (p : Spec) (l : Limits) (names : List String) (w : Site) : Step
   | .require test why => w.values [test] ++ [w.row (.require test) why]
   | .write t keys change => w.values (keys ++ change.exprs) ++ w.update p l t keys change
   | .emit event es => w.values es ++ w.fits l.caps s!"event {event}" (Event.slots p event) es
-  | .call target sig es v _ _ =>
+  | .call target sig es v _ _ why =>
     w.values (target :: es ++ [v]) ++ w.fits l.caps s!"call {sig.name}" sig.inputs es ++
-      w.large l.caps "ether" "uint256" (some (2^256)) v ++ [w.row (.call sig target)]
-  | .send target v =>
-    w.values [target,v] ++ w.large l.caps "ether" "uint256" (some (2^256)) v ++ [w.row (.send target)]
-  | .create name slots es v =>
+      w.large l.caps "ether" "uint256" (some (2^256)) v ++ [w.row (.call sig target) why]
+  | .send target v why =>
+    w.values [target,v] ++ w.large l.caps "ether" "uint256" (some (2^256)) v ++ [w.row (.send target) why]
+  | .create name slots es v why =>
     w.values (es ++ [v]) ++ w.fits l.caps s!"create {name}" slots es ++
-      w.large l.caps "ether" "uint256" (some (2^256)) v ++ [w.row (.create name)]
+      w.large l.caps "ether" "uint256" (some (2^256)) v ++ [w.row (.create name) why]
 
 /-- Bounds of the new variables. -/
 def Step.tops (b : Caps) (k : List (Option Nat)) : Step → List (Option Nat)
@@ -268,7 +268,7 @@ def Step.tops (b : Caps) (k : List (Option Nat)) : Step → List (Option Nat)
 
 /-- A call with an open window can change the state. -/
 def Step.opens : Step → Bool
-  | .call _ _ _ _ _ during => !during.isEmpty
+  | .call _ _ _ _ _ during _ => !during.isEmpty
   | _ => false
 
 /-- What is known after a step. -/
@@ -472,6 +472,7 @@ def Revert.condition (p : Spec) (r : Revert) (at_ : Nat → String := fun n => s
     | .empty => ""
     | .invalid => " [INVALID, takes all gas]"
     | .text m => s!" [\"{m}\"]"
+    | .passed => " [its reason]"
     | .error x es =>
       let types := ((p.errors.find? (·.name == x)).map (·.inputs.map (·.ty))).getD []
       s!" [{x}({String.intercalate ", " (writeAll p r.known types es)})]"
@@ -491,7 +492,7 @@ def Method.site (m : Method) : Site :=
 /-- The lines with calls that leave the method open. -/
 def Body.leaves (name : String) : Body → List Nat
   | .stop | .ret _ => []
-  | .step n _ (.call _ _ _ _ _ during) rest => (if during.contains name then [n] else []) ++ rest.leaves name
+  | .step n _ (.call _ _ _ _ _ during _) rest => (if during.contains name then [n] else []) ++ rest.leaves name
   | .step _ _ _ rest => rest.leaves name
   | .branch _ _ yes no rest => yes.leaves name ++ no.leaves name ++ rest.leaves name
   | .inline _ _ _ _ body rest => body.leaves name ++ rest.leaves name

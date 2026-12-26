@@ -42,7 +42,7 @@ structure Certificate (init : Bytes) (need : Nat) : Prop where
 /-- What it means. -/
 structure Guarantee (init : Bytes) (need : Nat) : Prop where
   /-- Nothing has to be assumed about other code but what holds for every contract. -/
-  lives : B.whole.Pledge init need B.course .first (fun _ _ _ => True) B.old.Ticks
+  lives : B.whole.Pledge init need B.course .first (fun _ _ => True) (fun _ _ _ => True) B.old.Ticks
   /-- No field is missing in the states that `lives` speaks about. -/
   determined : B.old.Determined
   /-- No storage changes but that of the entries that the specification changes. -/
@@ -77,15 +77,15 @@ def Keeps (me : Address) (j k : State) : Prop := Lasts C.new.runtime (seated j m
     selects no method included. The types of the results bound the length of an answer, see `Package.Passes.enough`. -/
 structure Affordable : Prop where
   upgrade : 21000 + 16*36 + C.need ≤ C.old.block
-  methods : ∀ m ∈ C.new.spec.methods, m.outputs.all Abi.Slot.taken = true ∧ Package.callPrice m + C.new.passed m ≤ C.old.block
-  bare : 21000 + C.new.passedBare ≤ C.old.block
-  idle : 21000 + 16*4 + C.new.passedIdle ≤ C.old.block
+  methods : ∀ m ∈ C.new.spec.methods, m.outputs.all Abi.Slot.taken = true ∧ Package.callPrice m + C.new.passed .own m ≤ C.old.block
+  bare : 21000 + C.new.passedBare .own ≤ C.old.block
+  idle : 21000 + 16*4 + C.new.passedIdle .own ≤ C.old.block
   data : ∀ m ∈ C.new.spec.methods, Package.floorPrice (4 + Abi.size m.inputs) ≤ C.old.block
 
 instance : Decidable C.Affordable :=
   decidable_of_iff (21000 + 16*36 + C.need ≤ C.old.block ∧ (∀ m ∈ C.new.spec.methods, m.outputs.all Abi.Slot.taken = true ∧
-    Package.callPrice m + C.new.passed m ≤ C.old.block) ∧ 21000 + C.new.passedBare ≤ C.old.block ∧
-    21000 + 16*4 + C.new.passedIdle ≤ C.old.block ∧ ∀ m ∈ C.new.spec.methods, Package.floorPrice (4 + Abi.size m.inputs) ≤ C.old.block)
+    Package.callPrice m + C.new.passed .own m ≤ C.old.block) ∧ 21000 + C.new.passedBare .own ≤ C.old.block ∧
+    21000 + 16*4 + C.new.passedIdle .own ≤ C.old.block ∧ ∀ m ∈ C.new.spec.methods, Package.floorPrice (4 + Abi.size m.inputs) ≤ C.old.block)
     ⟨fun ⟨a,b,c,d,e⟩ => ⟨a,b,c,d,e⟩,fun ⟨a,b,c,d,e⟩ => ⟨a,b,c,d,e⟩⟩
 
 /-- Everything that is proved about two versions. `init` creates the first one. -/
@@ -100,7 +100,7 @@ structure Certificate (init : Bytes) (need : Nat) : Prop where
 
 /-- What it means. -/
 structure Guarantee (init : Bytes) (need : Nat) : Prop where
-  lives : C.base.whole.Pledge init need C.course .first C.Keeps C.Ticks
+  lives : C.base.whole.Pledge init need C.course .first (fun _ _ => True) C.Keeps C.Ticks
   /-- No field is missing in the states of the first version, and none in those of the second one. -/
   determined : C.old.Determined ∧ C.new.Determined
   /-- No storage changes but that of the entries that the specification changes. In a slot without an entry the second
@@ -145,7 +145,7 @@ theorem Replaceable.Certificate.guarantee {B : Replaceable} {init : Bytes} {need
     cases s with
     | first s => exact (cert.checked.waits own native sane funds known safe at_ none_).2
     | left x c => trivial
-  · intro H asked me j s time at_
+  · intro H asked me j s time _ at_
     have ⟨code,at_⟩ := at_whole cert.checked.fronts.filled at_
     exact ⟨code,time,at_⟩
   · intro H asked me j k s at_ link
@@ -166,7 +166,7 @@ theorem Succession.Certificate.guarantee {C : Succession} {init : Bytes} {need :
       obtain ⟨_,ran⟩ := h.replies own native sane funds known safe at_
       rw [none_] at ran; cases ran
     | astray x c => trivial
-  · intro H asked me j s time at_
+  · intro H asked me j s time _ at_
     have ⟨code,at_⟩ := at_whole h.base.fronts.filled at_
     exact ⟨code,time,at_⟩
   · intro H asked me j k s at_ link

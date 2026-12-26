@@ -31,7 +31,7 @@ def idleGas (p : Core.Spec) (runtime : EVM.Bytes) (cuts : List Cut) (fuel : Nat)
 /-- The gas of a constructor with the deposit of the code. -/
 def startGas (runtime init : EVM.Bytes) (fuel : Nat) : Nat :=
   most (fun l => max l.state.need (l.state.cost + EVM.Deployment.deposit runtime))
-    (listed (Code.ofBytes init) fuel (initRoute init.length).start)
+    (listed (Code.ofBytes init) fuel (birthRoute init.length).start)
 
 end Exec
 
@@ -356,8 +356,8 @@ def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := 
 /-- The gas of one round of every loop whose hints do not name it. A round is explored with a price
 that exceeds everything else. A loop inside of another one is priced first. The hints name the outer one before it, and
 its unknown price is above all rounds of the inner one. -/
-def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) (needs : Exec.Needs := []) : List Exec.Cut :=
-  let starts := (Exec.ways p).map fun w => Exec.Route.start (w.given needs ++ w.route p)
+def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) (needs : Exec.Needs := []) (known : Exec.Route := []) : List Exec.Cut :=
+  let starts := (Exec.ways p).map fun w => Exec.Route.start (w.given needs ++ known ++ w.route p)
   let huge := 2^64
   let above := fun (i : Nat) => 2^(64+320*(cuts.length-1-i))
   let step (cuts : List Exec.Cut) : List Exec.Cut :=
@@ -410,7 +410,7 @@ def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Ex
   theorem_ (name ++ `limits) (← mkEq (← mkAppM ``Package.limits #[E]) limits) (← mkEqRefl limits)
   let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
   addSimpTheorem ext (name ++ `limits) true false .local 1000
-  let cuts := priced P.spec (P.code helps) loops needs
+  let cuts := priced P.spec (P.code helps) loops needs P.known
   let k : Known := {
     package := E, spec := P.spec, leaf := .anonymous, low := .anonymous, method := .anonymous, flow := .anonymous
     kind := .reverted, inputs := [], homes := P.homes}
@@ -438,7 +438,7 @@ private def Session.crowded (s : Session) (ms : List (String × Spec.Method)) : 
   unless found.isEmpty do s.settle
 
 /-- What is known where the code begins. -/
-private def Session.start (s : Session) (w : Exec.Way) : Exec.Sym := Exec.Route.start (w.given s.needs ++ w.route s.P.spec)
+private def Session.start (s : Session) (w : Exec.Way) : Exec.Sym := Exec.Route.start (w.begin s.P s.needs)
 
 /-- The theorem `name : ∀ xs, lhs = …` with the cases of `method` written out. The user knows it as `title`. -/
 private def cased (title : String) (name method : Name) (xs : Array Expr) (lhs : Expr) : TermElabM Unit := do
@@ -671,7 +671,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
 def global (n : Name) : Ident := mkIdent (`_root_ ++ n)
 
 /-- Proves `claim` by computing it. If that fails the package is rejected and not the run. -/
-private def Session.computed (s : Session) (name : Name) (claim : Expr) (goal : String) : TermElabM Unit := do
+def Session.computed (s : Session) (name : Name) (claim : Expr) (goal : String) : TermElabM Unit := do
   try prove name claim (← `(by native_decide))
   catch e =>
     s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal} m!"{goal}: the check fails{indentD e.toMessageData}"
@@ -931,7 +931,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
   let flow := s.root ++ `constructor_flow
   discard <| define method (.const ``Spec.Method []) (toExpr s.P.spec.creation)
   s.cases "constructor" flow method (.app (.const ``Spec.creation []) s.spec) true fun σ => mkApp3 (.const ``Exec.supplied []) s.package (mkNatLit code.length) σ
-  match Exec.listed (Exec.Code.ofBytes code) Exec.startFuel (Exec.initRoute code.length).start with
+  match Exec.listed (Exec.Code.ofBytes code) Exec.startFuel (Exec.birthRoute code.length).start with
   | .error e =>
     let e := if e.endsWith "step limit" then s!"{e}, a path takes more than {Exec.startFuel} steps. The loops of a constructor are followed round by round" else e
     s.owe {reason := refusal e, method := "constructor", path := "", pc := 0, goal := e} m!"constructor: the code cannot be followed, {e}"
@@ -1188,7 +1188,7 @@ private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need :
   prove (root ++ `affordable) (← mkAppM ``Package.Affordable #[s.package,.const init [],mkNatLit need])
     (← `(by native_decide))
   s.computed (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true [])) "every argument and result has a form that the encoding knows"
-  let steps := mkAppN (.const ``Exec.alone []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit Exec.startFuel,← mkAppM ``Exec.Route.start #[← mkAppM ``Exec.initRoute #[← mkAppM ``List.length #[.const init []]]]]
+  let steps := mkAppN (.const ``Exec.alone []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit Exec.startFuel,← mkAppM ``Exec.Route.start #[← mkAppM ``Exec.birthRoute #[← mkAppM ``List.length #[.const init []]]]]
   s.computed (root ++ `alone) (← mkEq steps (.const ``Bool.true [])) "the constructor calls nobody"
 
 /-- The parts as one fact about a member of a family. -/

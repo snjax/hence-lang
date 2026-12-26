@@ -32,14 +32,14 @@ theorem meets_moves (own : f.owner = me) (sane : Sane j f) (funds : f.value ≤ 
   | short | static | failed => exact .refl _ _
   | done r flow => exact step_of rfl flow (genuine own sane funds)
 
-theorem passes_moves (own : f.owner = me) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (h : P.Passes asked j f s a t) :
+theorem passes_moves {T : Toll} (own : f.owner = me) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (h : P.Passes T asked j f s a t) :
     P.Moves me (blockTime j) none s t := by
   cases h with
   | short | late | deep | static | failed => exact .refl _ _
   | done r flow => exact step_of rfl flow (genuine own sane funds)
 
 /-- No call of the version changes a table that its methods do not write. -/
-theorem passes_still {T : String} (still : P.spec.spares T = true) (h : P.Passes asked j f s a t) : t T = s T := by
+theorem passes_still {T : Toll} {n : String} (still : P.spec.spares n = true) (h : P.Passes T asked j f s a t) : t n = s n := by
   cases h with
   | short | late | deep | static | failed => rfl
   | done r flow =>

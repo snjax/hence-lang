@@ -35,7 +35,7 @@ inductive Move where
   /-- Case distinction without a machine step. -/
   | ask (q : Query)
   | gas
-  | stop (cost : Nat) (kind : Kind) (data : Mem)
+  | stop (cost : Nat) (kind : Kind) (data : Out)
   /-- An external call. `s` is the state when it has returned. Its latest entry
   of `sent` describes the call. -/
   | call (cost : Nat) (s : Sym)
@@ -158,6 +158,24 @@ def symCopy (s : Sym) (b : Buf) (dst src n : W) (rest : List W) : Move :=
       | none => s.pin n "symbolic copy range"
     | none => s.pin dst "symbolic copy range"
 
+/-- The answer of this call has less than `n` bytes. -/
+def W.shorter (i n : Nat) : W := .mkBin .lt (.size (.reply i)) (.lit n)
+
+/-- RETURNDATACOPY. To read behind the end of the answer is an exceptional halt. -/
+def symAnswer (s : Sym) (dst src n : W) (rest : List W) : Move :=
+  match s.ret with
+  | none => .stuck "a copy of an answer before any call"
+  | some i =>
+    if src.count s.path = some 0 ∧ n = .size (.reply i) then symCopy s (.reply i) dst src n rest else
+    match src.count s.path, n.count s.path with
+    | some o, some k =>
+      if 2^64 ≤ o+k then .stuck "symbolic copy range" else
+      match (W.shorter i (o+k)).decided s.path with
+      | some true => .stop 0 .fault (.parts [])
+      | some false => symCopy s (.reply i) dst src n rest
+      | none => .ask (.test (.shorter i (o+k)))
+    | _, _ => .stuck "symbolic copy range"
+
 /-- `k` bytes of the code from `o` on, where every hole inside is a word of its own. -/
 def Code.etch (c : Code) (o k : Nat) : Mem :=
   (c.holes.filter fun h => o ≤ h ∧ h+32 ≤ o+k).foldr (fun h m => m.put (h-o) [⟨.word (.word .code h),0,32⟩]) [⟨.buf .code,o,k⟩]
@@ -204,7 +222,7 @@ def symPower (s : Sym) (x y : W) (rest : List W) : Move :=
 
 def symLog (s : Sym) (count : Nat) (off n : W) (rest : List W) : Move :=
   if rest.length < count then .stuck "log underflow" else
-  if .readOnly true ∈ s.path then .stop 0 .fault [] else
+  if .readOnly true ∈ s.path then .stop 0 .fault (.parts []) else
   if .readOnly false ∈ s.path then
     match n.count s.path with
     | some k => match s.view off k with
@@ -216,7 +234,7 @@ def symLog (s : Sym) (count : Nat) (off n : W) (rest : List W) : Move :=
   else .ask .readOnly
 
 def symStore (s : Sym) (k v : W) (rest : List W) : Move :=
-  if .readOnly true ∈ s.path then .stop 0 .fault [] else
+  if .readOnly true ∈ s.path then .stop 0 .fault (.parts []) else
   if .readOnly false ∈ s.path then
     .go ((if k ∈ s.warm then 0 else 2100) + 20000) 2301
       {s.step rest with writes := (k,v) :: s.writes, warm := k :: s.warm}
@@ -225,9 +243,15 @@ def symStore (s : Sym) (k v : W) (rest : List W) : Move :=
 def symHalt (s : Sym) (k : Kind) (off n : W) : Move :=
   match n.count s.path with
   | some m => match s.view off m with
-    | some (d,_,g) => if dearest < off.strain m then .stuck tooDear else .stop g k d
+    | some (d,_,g) => if dearest < off.strain m then .stuck tooDear else .stop g k (.parts d)
     | none => .stuck "symbolic return range"
-  | none => .stuck "symbolic return range"
+  | none =>
+    if foot s.path (some n) = 0 then .ask (.test n) else
+    match off.seat s.path with
+    | some x => match wholeRoom s.mem x n s.high with
+      | some b => .stop 0 k (.whole b)
+      | none => .stuck "symbolic return range"
+    | none => .stuck "symbolic return range"
 
 def symJump (c : Code) (s : Sym) (cost : Nat) (d : W) (rest : List W) : Move :=
   match d.known s.path with
@@ -340,7 +364,7 @@ call ends it, unless the value is zero. -/
 def symEther (s : Sym) (value : W) (call : Move) : Move :=
   if value.num? = some 0 || .readOnly false ∈ s.path || value.vanishes s.path then call else
   if .readOnly true ∈ s.path then
-    if value.cond.1.decided s.path = some value.cond.2 then .stop 0 .fault [] else .ask (.test value.cond.1)
+    if value.cond.1.decided s.path = some value.cond.2 then .stop 0 .fault (.parts []) else .ask (.test value.cond.1)
   else .ask .readOnly
 
 /-- CALL, or STATICCALL with the value zero. A static call is harmless as long
@@ -452,9 +476,14 @@ def symMake (c : Code) (o : Outside) (s : Sym) (value i n : W) (rest : List W) :
     | _, _ => .stuck "symbolic range of initcode"
   else .ask .readOnly
 
+/-- Lean cannot split a match with many more cases than `symSpecial` has. -/
+def symRare (s : Sym) : Nat → List W → Move
+  | 0x3e, dst :: src :: n :: r => symAnswer s dst src n r
+  | _, _ => .stuck "unsupported instruction or short stack"
+
 /-- Instructions with a fixed operand shape other than the binary ones. -/
 def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
-  | 0x00, _ => .stop 0 .returned []
+  | 0x00, _ => .stop 0 .returned (.parts [])
   | 0x05, a :: b :: r => .go 5 0 (s.step (a.sdiv b :: r))
   | 0x07, a :: b :: r => .go 5 0 (s.step (a.smod b :: r))
   | 0x08, a :: b :: m :: r => .go 8 0 (s.step (a.addmod b m :: r))
@@ -508,7 +537,7 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     | none => s.lay 3 off [⟨.word v,31,1⟩] r
   | 0x54, k :: r =>
     .go (if k ∈ s.warm then 100 else 2100) 0
-      {s.step (s.writes.load s.path (.sel s.epoch) k :: r) with warm := k :: s.warm}
+      {s.step (s.writes.load s.path (fun k => (W.sel s.epoch k).settled s.path) k :: r) with warm := k :: s.warm}
   | 0x55, k :: v :: r => symStore s k v r
   | 0x56, d :: r => symJump c s 8 d r
   | 0x57, d :: w :: r =>
@@ -523,7 +552,7 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
   | 0x5b, r => .go 1 0 (s.step r)
   | 0x5c, k :: r => .go 100 0 (s.step (s.twrites.load s.path (.tsel s.epoch) k :: r))
   | 0x5d, k :: v :: r =>
-    if .readOnly true ∈ s.path then .stop 0 .fault [] else
+    if .readOnly true ∈ s.path then .stop 0 .fault (.parts []) else
     if .readOnly false ∈ s.path then
       .go 100 0 {s.step r with twrites := (k,v) :: s.twrites}
     else .ask .readOnly
@@ -542,8 +571,8 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     | none => .stuck "external call"
   | 0xf3, off :: n :: _ => symHalt s .returned off n
   | 0xfd, off :: n :: _ => symHalt s .reverted off n
-  | 0xfe, _ => .stop 0 .fault []
-  | _, _ => .stuck "unsupported instruction or short stack"
+  | 0xfe, _ => .stop 0 .fault (.parts [])
+  | n, st => symRare s n st
 
 /-- What a PUSH of `w` bytes puts on the stack. A word that the constructor filled in stays a word of the code. -/
 def Code.pushed (c : Code) (k w : Nat) : W := if c.clear k w then .lit (c.fetch k w) else .word .code k

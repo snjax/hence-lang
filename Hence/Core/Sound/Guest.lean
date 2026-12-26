@@ -29,7 +29,7 @@ structure _root_.Hence.Core.Package.Single (P : Package) (m : Spec.Method) : Pro
   only : P.spec.methods = [m]
   bare : P.spec.receive = none
   complete : P.housed = true
-  explored : ∃ n ls, Exec.exec P.text n ((Exec.Way.method m).route P.spec).start = .ok ls ∧
+  explored : ∃ n ls, Exec.exec P.text n ((Exec.Way.method m).begin P []).start = .ok ls ∧
     (∀ l ∈ ls, l.plain = true) ∧ (∀ l ∈ ls, l.Void ∨ l.state.need ≤ (Exec.Way.method m).claim P) ∧ ∀ l ∈ ls, l.Good P
 
 theorem serves_one {P : Package} {m : Spec.Method} (cert : Package.Single P m) :
@@ -49,7 +49,7 @@ theorem serves_one {P : Package} {m : Spec.Method} (cert : Package.Single P m) :
     unfold Package.claim Abi.target
     rw [ite_eq_right chosen.1,cert.only,List.find?_cons_of_pos (by simpa using chosen.2)]
     rfl
-  exact Exec.entry_sound ready phys funds ether cert.size cert.complete P.text_plain.1 P.text_plain.2 (P.text_for ready.code) hashes safe ok route good
+  exact Exec.entry_sound ready phys funds ether cert.size cert.complete P.text_plain.1 P.text_plain.2 (P.text_for ready.code) hashes safe ok (Exec.begin_holds ready phys (Exec.entry_wf ready phys funds ether cert.size) route) good
     plain fun l ml => claim ▸ bound l ml
 
 variable [H : Hash] {P : Package} {me x : Address} {j : State} {f : Frame} {s : Spec.State} {asked : List Bytes}

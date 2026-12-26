@@ -1017,7 +1017,7 @@ def Step.play (p : Spec) (first : Bool) (c : Ctx) (g : Seat) (next : Seat → Op
     | [] => none
   | .require test why => match g.frame.eval c test with
     | none => g.failed .empty
-    | some 0 => g.failed (why.eval p g.frame c)
+    | some 0 => g.failed (why.eval p g.frame c [])
     | some _ => next g
   | .write table keys change => match g.frame.evalAll c keys, change.eval g.frame c with
     | some ks, some d => next {g with updates := g.updates ++ [⟨table,ks,d⟩]}
@@ -1026,13 +1026,14 @@ def Step.play (p : Spec) (first : Bool) (c : Ctx) (g : Seat) (next : Seat → Op
     | some vs, some d =>
       if accepts (d.inputs.map Prod.fst) vs then next {g with logs := g.logs ++ [⟨event,vs⟩]} else g.failed .empty
     | _, _ => g.failed .empty
-  | .call target sig es value trust during =>
+  | .call target sig es value trust during why =>
     match g.frame.eval c target, g.frame.evalAll c es, g.frame.eval c value with
     | some a, some vs, some v =>
       if ¬ (accepts sig.inputs vs ∧ v < 2^256) then g.failed .empty else
+      let reason := why.eval p g.frame c
       let answer (g : Seat) : Reply → Option Result
-        | .returned rs => if accepts sig.outputs rs then next {g with env := g.env ++ rs} else g.failed .empty
-        | .failed => g.failed .empty
+        | .returned rs => if accepts sig.outputs rs then next {g with env := g.env ++ rs} else g.failed (reason [])
+        | .failed said => g.failed (reason said)
       if during = [] then match g.calls with
         | x :: rest =>
           if x.request = .call a v sig vs trust ∧ x.window.isNone then answer {g with calls := rest} x.reply else none
@@ -1049,24 +1050,24 @@ def Step.play (p : Spec) (first : Bool) (c : Ctx) (g : Seat) (next : Seat → Op
         | some none => g.failed .empty
         | none => none
     | _, _, _ => g.failed .empty
-  | .send target value => match g.frame.eval c target, g.frame.eval c value with
+  | .send target value why => match g.frame.eval c target, g.frame.eval c value with
     | some a, some v =>
       if 2^256 ≤ v then g.failed .empty else match g.calls with
         | x :: rest =>
           if x.request = .send a v ∧ x.window.isNone then match x.reply with
             | .returned _ => next {g with calls := rest}
-            | .failed => {g with calls := rest}.failed .empty
+            | .failed said => {g with calls := rest}.failed (why.eval p g.frame c said)
           else none
         | [] => none
     | _, _ => g.failed .empty
-  | .create name inputs es value => match g.frame.evalAll c es, g.frame.eval c value with
+  | .create name inputs es value why => match g.frame.evalAll c es, g.frame.eval c value with
     | some vs, some v =>
       if ¬ (accepts inputs vs ∧ v < 2^256) then g.failed .empty else match g.calls with
         | x :: rest =>
           if x.request = .create name inputs vs v ∧ x.window.isNone then match x.reply with
             | .returned [a] =>
-              if a ≠ 0 ∧ a < 2^160 then next {g with env := g.env ++ [a], calls := rest} else {g with calls := rest}.failed .empty
-            | _ => {g with calls := rest}.failed .empty
+              if a ≠ 0 ∧ a < 2^160 then next {g with env := g.env ++ [a], calls := rest} else {g with calls := rest}.failed (why.eval p g.frame c [])
+            | r => {g with calls := rest}.failed (why.eval p g.frame c r.said)
           else none
         | [] => none
     | _, _ => g.failed .empty

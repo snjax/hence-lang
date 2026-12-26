@@ -615,6 +615,8 @@ class Stock:
                 st.updates.append(Update(s["table"], keys, kind, amount))
             elif op == "emit":
                 self.emit(p, st, s)
+            elif s.get("why") and op in ("call", "send", "create"):
+                raise IRError(f"line {p.line}: the reason behind this call cannot be compiled yet")
             elif op == "call":
                 self.call(p, st, s, self.scan(rest) | later)
             elif op == "send":

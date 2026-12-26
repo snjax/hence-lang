@@ -93,7 +93,7 @@ partial def certified (p : Core.Spec) : List (String × Spec.Signature) :=
 where
   body : Spec.Body → List (String × Spec.Signature)
     | .stop | .ret _ => []
-    | .step _ _ (.call _ sig _ _ (.certified n) _) rest => (n,sig) :: body rest
+    | .step _ _ (.call _ sig _ _ (.certified n) _ _) rest => (n,sig) :: body rest
     | .step _ _ _ rest => body rest
     | .branch _ _ yes no rest => body yes ++ body no ++ body rest
     | .inline _ _ _ _ inner rest => body inner ++ body rest

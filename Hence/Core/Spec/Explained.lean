@@ -424,6 +424,9 @@ structure Point where
   /-- The answer of the other contract, if that is the reason. -/
   reply : Option Reply := none
 
+/-- What the other contract said when it failed. -/
+def Point.said (pt : Point) : List UInt8 := (pt.reply.map Reply.said).getD []
+
 /-- A flow whose failures carry the statements that caused them. -/
 inductive Trace where
   | done (result : Outcome)
@@ -462,7 +465,7 @@ noncomputable def Step.trace (p : Spec) (first : Bool) (c : Ctx) (h : Here) (t :
     else if k = .only ∧ ∃ n, holds n then .stuck else .fail .empty [h.point t.toFrame]
   | .require test why => match t.toFrame.eval c test with
     | none => .fail .empty [h.point t.toFrame]
-    | some 0 => .fail (why.eval p t.toFrame c) [h.point t.toFrame]
+    | some 0 => .fail (why.eval p t.toFrame c []) [h.point t.toFrame]
     | some _ => next t
   | .write table keys change => match t.toFrame.evalAll c keys, change.eval t.toFrame c with
     | some ks, some d => next {t with
@@ -473,14 +476,14 @@ noncomputable def Step.trace (p : Spec) (first : Bool) (c : Ctx) (h : Here) (t :
       if accepts (d.inputs.map Prod.fst) vs then next {t with logs := t.logs ++ [⟨event,vs⟩]}
       else .fail .empty [h.point t.toFrame]
     | _, _ => .fail .empty [h.point t.toFrame]
-  | .call target sig es value trust during =>
+  | .call target sig es value trust during why =>
     match t.toFrame.eval c target, t.toFrame.evalAll c es, t.toFrame.eval c value with
     | some a, some vs, some v =>
       if ¬ (accepts sig.inputs vs ∧ v < 2^256) then .fail .empty [h.point t.toFrame] else
       let answer (g : Track) (r : Reply) : Trace := match r with
         | .returned rs => if accepts sig.outputs rs then next (g.bind rs)
-          else .fail .empty [{h.point t.toFrame with reply := some (.returned rs)}]
-        | .failed => .fail .empty [{h.point t.toFrame with reply := some .failed}]
+          else .fail (why.eval p t.toFrame c []) [{h.point t.toFrame with reply := some (.returned rs)}]
+        | .failed said => .fail (why.eval p t.toFrame c said) [{h.point t.toFrame with reply := some (.failed said)}]
       if during = [] then
         .call (.call a v sig vs trust) none fun _ r => answer t r
       else match commit p first t.state t.updates with
@@ -489,20 +492,20 @@ noncomputable def Step.trace (p : Spec) (first : Bool) (c : Ctx) (h : Here) (t :
         | .fail => .fail .empty t.blame
         | .stuck => .stuck
     | _, _, _ => .fail .empty [h.point t.toFrame]
-  | .send target value => match t.toFrame.eval c target, t.toFrame.eval c value with
+  | .send target value why => match t.toFrame.eval c target, t.toFrame.eval c value with
     | some a, some v =>
       if 2^256 ≤ v then .fail .empty [h.point t.toFrame] else
       .call (.send a v) none fun _ r => match r with
         | .returned _ => next t
-        | .failed => .fail .empty [{h.point t.toFrame with reply := some .failed}]
+        | .failed said => .fail (why.eval p t.toFrame c said) [{h.point t.toFrame with reply := some (.failed said)}]
     | _, _ => .fail .empty [h.point t.toFrame]
-  | .create name inputs es value => match t.toFrame.evalAll c es, t.toFrame.eval c value with
+  | .create name inputs es value why => match t.toFrame.evalAll c es, t.toFrame.eval c value with
     | some vs, some v =>
       if ¬ (accepts inputs vs ∧ v < 2^256) then .fail .empty [h.point t.toFrame] else
       .call (.create name inputs vs v) none fun _ r => match r with
         | .returned [a] => if a ≠ 0 ∧ a < 2^160 then next (t.bind [a])
-          else .fail .empty [{h.point t.toFrame with reply := some r}]
-        | _ => .fail .empty [{h.point t.toFrame with reply := some r}]
+          else .fail (why.eval p t.toFrame c r.said) [{h.point t.toFrame with reply := some r}]
+        | _ => .fail (why.eval p t.toFrame c r.said) [{h.point t.toFrame with reply := some r}]
     | _, _ => .fail .empty [h.point t.toFrame]
 
 noncomputable def Body.trace (p : Spec) (first : Bool) (c : Ctx) :
@@ -565,7 +568,7 @@ theorem step_flow {first : Bool} (st : Step) {h : Here} {t : Track} {next : Trac
     cases t.toFrame.evalAll c es <;> cases p.events.find? (·.name == event) <;> try rfl
     dsimp only
     split <;> first | rfl | exact same _
-  case send target value =>
+  case send target value why =>
     cases t.toFrame.eval c target <;> cases t.toFrame.eval c value <;> try rfl
     dsimp only
     split
@@ -574,7 +577,7 @@ theorem step_flow {first : Bool} (st : Step) {h : Here} {t : Track} {next : Trac
       congr 1
       funext _ r
       cases r <;> first | rfl | exact same _
-  case create name inputs es value =>
+  case create name inputs es value why =>
     cases t.toFrame.evalAll c es <;> cases t.toFrame.eval c value <;> try rfl
     dsimp only
     split
@@ -583,9 +586,9 @@ theorem step_flow {first : Bool} (st : Step) {h : Here} {t : Track} {next : Trac
       congr 1
       funext _ r
       match r with
-      | .failed | .returned [] | .returned (_ :: _ :: _) => rfl
+      | .failed _ | .returned [] | .returned (_ :: _ :: _) => rfl
       | .returned [a] => dsimp only; split <;> first | rfl | exact same _
-  case call target sig es value trust during =>
+  case call target sig es value trust during why =>
     cases t.toFrame.eval c target <;> cases t.toFrame.evalAll c es <;> cases t.toFrame.eval c value <;> try rfl
     dsimp only
     split
@@ -666,7 +669,7 @@ def Cause.Holds (p : Spec) (first : Bool) (c : Ctx) (m : Method) (input : List N
     pt.updates = [] ∧ pt.frame.env.length = vars ∧ ¬ ∃ n, k.Picks (fun n => test.True pt.frame.state c (pt.frame.env ++ [n])) n
   | .large _ _ limit e => pt.updates = [] ∧ ∃ v, pt.frame.eval c e = some v ∧ limit ≤ v
   | .call sig _ => ∃ r, pt.reply = some r ∧ ∀ vs, r = .returned vs → accepts sig.outputs vs = false
-  | .send _ => pt.reply = some .failed
+  | .send _ => ∃ said, pt.reply = some (.failed said)
   | .create _ => ∃ r, pt.reply = some r ∧ ∀ a, r = .returned [a] → a = 0 ∨ 2^160 ≤ a
   | .uncovered table keys _ => ∃ ks, pt.frame.evalAll c keys = some ks ∧
       pt.frame.state table ks < debits (deltas pt.updates table ks)
@@ -685,7 +688,7 @@ def Taken.True (c : Ctx) (b : Taken) : Prop := Truth b.frame c b.test b.yes
 structure Revert.Holds (p : Spec) (first : Bool) (c : Ctx) (m : Method) (input : List Nat) (pt : Point)
     (why : Failure) (r : Revert) : Prop where
   line : r.line = pt.line
-  data : why = r.data.eval p pt.frame c
+  data : why = r.data.eval p pt.frame c pt.said
   /-- The last branches can lie inside the failing expression. -/
   path : ∃ inner, r.path.map (fun b => (b.test,b.taken)) =
       pt.path.map (fun b => (b.test,b.yes)) ++ inner.map (fun b => (b.test,b.taken)) ∧
@@ -734,7 +737,7 @@ structure Fits (c : Ctx) (w : Site) (h : Here) (f : Frame) : Prop where
 theorem Fits.row {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) {cause : Cause} {data : Reason}
     (mem : w.row cause data ∈ R) (pt : Point) (line : pt.line = h.line) (path : pt.path = h.path)
     (frame : pt.frame = f) (holds : cause.Holds p first c m input pt) :
-    ∃ r ∈ R, r.Holds p first c m input pt (data.eval p f c) :=
+    ∃ r ∈ R, r.Holds p first c m input pt (data.eval p f c pt.said) :=
   ⟨_,mem,by rw [line]; exact fit.line,by rw [frame]; rfl,
     ⟨[],by simp [Site.row,path,fit.path],by rw [path]; exact fit.taken,by simp [AllTrue]⟩,holds⟩
 
@@ -745,11 +748,11 @@ theorem Fits.values {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) {es :
   refine explained_fail ⟨_,rows (List.mem_map.mpr ⟨_,mem,rfl⟩),_,List.mem_singleton.mpr rfl,?_⟩
   exact ⟨fit.line,rfl,⟨path,by simp [Site.row,Here.point,fit.path],fit.taken,all⟩,lack⟩
 
-theorem Fits.single {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) {cause : Cause}
-    (mem : w.row cause ∈ R) (reply : Option Reply)
+theorem Fits.single {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) {cause : Cause} {data : Reason}
+    (mem : w.row cause data ∈ R) (reply : Option Reply)
     (holds : cause.Holds p first c m input {h.point f with reply}) :
-    Explained p G first c m input R (.fail .empty [{h.point f with reply}]) := by
-  obtain ⟨r,hr,k⟩ := fit.row (data := .empty) mem {h.point f with reply} rfl rfl rfl holds
+    Explained p G first c m input R (.fail (data.eval p f c ({h.point f with reply} : Point).said) [{h.point f with reply}]) := by
+  obtain ⟨r,hr,k⟩ := fit.row (data := data) mem {h.point f with reply} rfl rfl rfl holds
   exact explained_fail ⟨r,hr,_,List.mem_singleton.mpr rfl,k⟩
 
 /- ### Values that do not fit -/
@@ -857,14 +860,14 @@ theorem Fits.slots {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) (real 
     rw [accepts,evalAll_length ev,len] at bad
     simpa [allFit] using bad
   obtain ⟨s,e,v,n,mem,e1,lim,big⟩ := refused ev len this
-  refine fit.single (cause := .large use s.wire.abi n e) (rows ?_) none ⟨rfl,v,e1,big⟩
+  refine fit.single (data := .empty) (cause := .large use s.wire.abi n e) (rows ?_) none ⟨rfl,v,e1,big⟩
   exact List.mem_flatMap.mpr ⟨(s,e),mem,by simp [Site.large,lim,fit.exceeds real low e1 big]⟩
 
 theorem Fits.ether {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) (real : c.Real)
     (low : Low cap f.state) {use abi : String} {e : Expr} {v : Nat} (ev : f.eval c e = some v)
     (big : 2^256 ≤ v) (rows : w.large cap use abi (some (2^256)) e ⊆ R) :
     Explained p G first c m input R (.fail .empty [h.point f]) :=
-  fit.single (cause := .large use abi (2^256) e)
+  fit.single (data := .empty) (cause := .large use abi (2^256) e)
     (rows (by simp only [Site.large,fit.exceeds real low ev big]; simp)) none ⟨rfl,v,ev,big⟩
 
 /- ### Changes that cannot be committed -/
@@ -1293,7 +1296,7 @@ theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (
         · next bad =>
           have slots : Event.slots p event = d.inputs.map Prod.fst := by simp [Event.slots,ed]
           exact fit.slots real (fine.low held.good) ev len (by simpa using bad) (slots ▸ rows.2)
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     simp only [Step.formed,Bool.and_eq_true,beq_iff_eq] at formed
     simp only [Step.reverts,List.append_subset] at rows
     obtain ⟨⟨⟨sct,sce⟩,scv⟩,len⟩ := formed
@@ -1327,32 +1330,32 @@ theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (
             · refine fit.slots real (fine.low held.good) ee len ?_ rf
               refine Bool.eq_false_iff.mpr fun ok => bad ⟨ok,by omega⟩
           · have failed : ∀ r : Reply, (∀ us, r = .returned us → accepts sig.outputs us = false) →
-                Explained p G first c m input R (.fail .empty [{h.point t.toFrame with reply := some r}]) :=
+                Explained p G first c m input R (.fail (why.eval p t.toFrame c r.said) [{h.point t.toFrame with reply := some r}]) :=
               fun r bad => fit.single (cause := .call sig target) (rc List.mem_cons_self) _ ⟨r,rfl,bad⟩
             split
             · next empty =>
               refine explained_call fun _ r _ => ?_
               cases r with
-              | failed => exact failed .failed (by simp)
+              | failed said => exact failed (.failed said) nofun
               | returned rs =>
                 dsimp only
                 split
                 · next ok =>
                   refine on _ rs ⟨held.good,held.kinds,held.origin⟩ rfl rfl (accepts_bounded ok) fun known => ?_
                   simpa [Step.after,Step.opens,empty,Site.bind] using known
-                · next bad => exact failed _ fun us e => by cases e; simpa using bad
+                · next bad => exact failed (.returned rs) fun us e => by cases e; simpa using bad
             · next open_ =>
               cases committed : commit p first t.state t.updates with
               | ok u =>
                 refine explained_call fun s r good => ?_
                 have good := good nofun
                 cases r with
-                | failed => exact failed .failed (by simp)
+                | failed said => exact failed (.failed said) nofun
                 | returned rs =>
                   dsimp only
                   split
                   · next ok =>
-                    have opens : (Step.call target sig es value trust during).opens = true := by
+                    have opens : (Step.call target sig es value trust during why).opens = true := by
                       cases during <;> simp [Step.opens] at open_ ⊢
                     have bounds := accepts_bounded ok
                     refine go _ ⟨good,by simp [Track.bind],by simp [Track.bind]⟩ ⟨fit.line,fit.path,fit.taken,?_,?_⟩
@@ -1360,10 +1363,10 @@ theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (
                     · rw [after_tops]; exact fit.known.append bounds
                     · simp only [Step.after,opens,Site.bind,ite_true]; intro q hq; cases hq
                     · have := bounds.1; simp [answers] at this; simp [Track.bind,Step.width,this]
-                  · next bad => exact failed _ fun us e => by cases e; simpa using bad
+                  · next bad => exact failed (.returned rs) fun us e => by cases e; simpa using bad
               | fail => exact held.blame fine real committed
               | stuck => exact explained_stuck
-  | send target value =>
+  | send target value why =>
     simp only [Step.formed,Bool.and_eq_true] at formed
     simp only [Step.reverts,List.append_subset] at rows
     obtain ⟨⟨rv,rl⟩,rs⟩ := rows
@@ -1382,10 +1385,10 @@ theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (
         · next big => exact fit.ether real (fine.low held.good) ev big rl
         · refine explained_call fun _ r _ => ?_
           cases r with
-          | failed => exact fit.single (cause := .send target) (rs List.mem_cons_self) _ rfl
+          | failed said => exact fit.single (cause := .send target) (rs List.mem_cons_self) _ ⟨said,rfl⟩
           | returned _ =>
             exact on _ [] held rfl (by simp) .nil id
-  | create name inputs es value =>
+  | create name inputs es value why =>
     simp only [Step.formed,Bool.and_eq_true,beq_iff_eq] at formed
     simp only [Step.reverts,List.append_subset] at rows
     obtain ⟨⟨sce,scv⟩,len⟩ := formed
@@ -1414,7 +1417,7 @@ theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (
           · refine fit.slots real (fine.low held.good) ee len ?_ rf
             exact Bool.eq_false_iff.mpr fun ok => bad ⟨ok,by omega⟩
         · have failed : ∀ r : Reply, (∀ a, r = .returned [a] → a = 0 ∨ 2^160 ≤ a) →
-              Explained p G first c m input R (.fail .empty [{h.point t.toFrame with reply := some r}]) :=
+              Explained p G first c m input R (.fail (why.eval p t.toFrame c r.said) [{h.point t.toFrame with reply := some r}]) :=
             fun r bad => fit.single (cause := .create name) (rc List.mem_cons_self) _ ⟨r,rfl,bad⟩
           refine explained_call fun _ r _ => ?_
           split
@@ -1737,7 +1740,7 @@ theorem Flow.Fails.canFail {G : State → Prop} {why : Failure} {s : State} (goo
     (h : f.Fails why) : f.CanFailIn G why := by
   induction h with
   | now => exact .now
-  | later _ ih => exact .later s .failed (fun _ => good) (ih _ _)
+  | later _ ih => exact .later s (.failed []) (fun _ => good) (ih _ _)
 
 /-- Every failure that `Permits` accepts can happen in this sense. -/
 theorem Flow.Permits.canFail {G : State → Prop} {why : Failure} {s : State} (good : G s) :
@@ -2002,7 +2005,7 @@ theorem Spec.Body.quiet_run {first : Bool} {s : State} (b : Body) : ∀ {f : Fra
       · exact go _ (more _)
       · split <;> trivial
     | require test why => unfold Step.run; dsimp only; split <;> first | exact go _ hf | trivial
-    | call target sig es value trust during =>
+    | call target sig es value trust during why =>
       simp only [Step.quiet,Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at h
       obtain ⟨⟨⟨view,rfl⟩,rfl⟩,_⟩ := h
       unfold Step.run; dsimp only

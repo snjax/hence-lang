@@ -30,7 +30,7 @@ def window (j : Json) : Read (Store × List String) := do match ← items j with
 /-- The methods and contracts that a body uses, found again by their export. -/
 def outside : Body → List (String × (Signature × Trust)) × List (String × List Slot)
   | .stop | .ret _ => ([],[])
-  | .step _ _ (.call _ sig _ _ trust _) rest =>
+  | .step _ _ (.call _ sig _ _ trust ..) rest =>
     let (a,b) := outside rest
     (((Json.arr #[sig.json,trust.json]).compress,sig,trust) :: a,b)
   | .step _ _ (.create name slots ..) rest => let (a,b) := outside rest; (a,(name,slots) :: b)
@@ -59,8 +59,22 @@ def request (p : Source) (j : Json) : Read Request := do match ← items j with
     return .create (← name.getStr?) inputs (← nats args) (← v.getNat?)
   | _ => throw "unknown request"
 
+def data (s : String) : Read (List UInt8) := do
+  let digit (c : Char) : Read Nat := match "0123456789abcdef".toList.idxOf? c with
+    | some n => pure n
+    | none => throw "expected hexadecimal digits"
+  let rec go : List Char → Read (List UInt8)
+    | a :: b :: rest => return UInt8.ofNat (16 * (← digit a) + (← digit b)) :: (← go rest)
+    | [] => return []
+    | _ => throw "expected two digits for each byte"
+  go s.toList
+
 def heard (p : Source) (j : Json) : Read Heard := do
-  let reply := match ← orNull nats (← j.getObjVal? "reply") with | some vs => .returned vs | none => .failed
+  -- A failed answer is null, or the bytes if the source passes them on.
+  let reply ← match ← j.getObjVal? "reply" with
+    | .null => pure (.failed [])
+    | .str s => .failed <$> data s
+    | vs => .returned <$> nats vs
   return ⟨← request p (← j.getObjVal? "request"),← orNull window (← j.getObjVal? "window"),reply,
     ← store (← j.getObjVal? "store")⟩
 
@@ -70,6 +84,8 @@ def failure : Json → Read Failure
     | [.str "invalid"] => return .invalid
     | [.str "text",m] => return .text (← m.getStr?)
     | [.str "error",name,args] => return .error (← name.getStr?) (← nats args)
+    | [.str "invalid"] => return .invalid
+    | [.str "passed",s] => return .passed (← data (← s.getStr?))
     | _ => throw "unknown failure"
 
 def result (j : Json) : Read Result := do match ← items j with

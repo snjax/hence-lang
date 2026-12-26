@@ -3878,9 +3878,15 @@ private def measured (e : Expr) : Bool :=
   (e.find? fun e => [``HAdd.hAdd,``HSub.hSub,``HMul.hMul,``HDiv.hDiv,``HMod.hMod,``HAnd.hAnd].any fun op =>
     (bin? e op).any fun (a,b) => (a.find? size).isSome || (b.find? size).isSome).isSome
 
-/-- Gives the arguments and the environment names of their own, with bounds. -/
+/-- The method can fail with the bytes of another contract. -/
+private def Known.passes (k : Known) : MetaM Bool := do
+  let some c := (← getEnv).find? k.method | return false
+  return c.value?.any (·.getUsedConstants.contains ``Spec.Reason.passed)
+
+/-- Gives the arguments and the environment names of their own, with bounds. With `passes` the length of an answer
+stays known behind its name. -/
 def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVarId) (funds := false) (texts := false)
-    (shared := false) : MetaM MVarId := do
+    (shared := false) (passes := false) : MetaM MVarId := do
   let mut g ← if texts then offsets (← joined g) else pure g
   let found ← g.withContext do
     let hits ← IO.mkRef (#[] : Array Expr)
@@ -3919,6 +3925,11 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
   let sized ← g.withContext do
     if texts || measured (← instantiateMVars (← g.getType)) then return true
     (← getLCtx).anyM fun d => return !d.isImplementationDetail && measured (← instantiateMVars d.type)
+  if passes then
+    for e in found do
+      if let (``List.length,#[_,r]) := e.getAppFnArgs then
+        if let (``Exec.Val.reply,#[v,i]) := r.getAppFnArgs then
+          (_,g) ← note g (← g.withContext <| mkAppM ``Exec.reply_long #[v,i]) `long
   let mut names : Array (Expr × Name) := #[]
   for e in found do
     let (proof?,name) ← g.withContext do
@@ -4170,7 +4181,7 @@ private def prepare (k : Known) (g : MVarId) (path eqs : FVarId) (more : Array E
 /-- Assigns `?x` in `e = ?x` the normal form of `e`. -/
 private def normal (k : Known) (reads : Array Expr) (g : MVarId) : MetaM Unit := g.withContext do
   let some (_,a,b) := (← instantiateMVars (← g.getType)).eq? | throwError "no equation"
-  let (v,proof) ← simpTerm a false ([k.leaf,k.low,``Exec.Mem.den,``Exec.Chunk.den,``Exec.Src.den,
+  let (v,proof) ← simpTerm a false ([k.leaf,k.low,``Exec.Out.den,``Exec.Mem.den,``Exec.Chunk.den,``Exec.Src.den,
     ``Exec.SLog.den,``Exec.slice_word,``Exec.Leaf.before,``Exec.Leaf.since,``Exec.Leaf.past,``Exec.Leaf.tables,
     ``Exec.Val.tables,``List.dropWhile,``List.takeWhile,``List.isEmpty,``List.tail,``Exec.Leaf.calls,``Exec.Sent.heard,
     ``Exec.Sent.asks,``Exec.logged,``List.reverse_cons,``List.reverse_nil,``List.nil_append,
@@ -4208,7 +4219,8 @@ private def answers (g : MVarId) : MetaM MVarId := g.withContext do
   let mut goal ← instantiateMVars (← g.getType)
   let rules := [``Exec.play_nil,``Exec.play_fail,``Exec.play_ite,``Exec.play_named,``Exec.play_choice,``Exec.play_send,
     ``Exec.play_create,``Exec.play_call,``Exec.play_ack,``Exec.says_nothing,``Exec.says_abi,
-    ``Exec.heeding_true,``Exec.nth_returned,``Exec.returned_failed,``Exec.born_failed,
+    ``Exec.heeding_true,``Exec.nth_returned,``Exec.fails_failed,``Exec.fails_returned,``Exec.said_failed,
+    ``Exec.said_returned,``Exec.born_failed,
     ``Exec.born_returned,``Exec.ack_zero,
     ``Abi.values,``Abi.words,``Spec.accepts,``Spec.Slot.accepts,``Spec.Wire.carries,``Spec.Ty.has,
     ``Spec.Ty.bound,``List.range,``List.range.loop] ++ wire
@@ -4626,7 +4638,7 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
   -- what the statement says about locks and later tables is used up, the arithmetic does not need it
   let g ← match later with | some h => g.tryClear h | none => pure g
   let g ← strings k g
-  let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome
+  let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome (passes := ← k.passes)
   let g ← stage "pinned" <| pinned g
   after k g fun g => do
   let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
@@ -4737,7 +4749,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
   let short := [``Exec.least,k.method,``Abi.words,``Spec.flat,``Abi.Wire.words] ++ inputs_
   let lie := ``Abi.inside :: short
   let long := fun (g : MVarId) => do
-    if let some g ← simpGoal g true lie then for g in ← pieces g do arith (← nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome)
+    if let some g ← simpGoal g true lie then for g in ← pieces g do arith (← nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome (passes := ← k.passes))
   -- the strings among the arguments lie inside of the calldata
   let given := fun (g : MVarId) => do
     let (h,g) ← g.intro `long
@@ -4789,7 +4801,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     -- without data nothing is owed, with data the calldata is long enough
     if let [empty] ← compute empty then
       if let some (_,g) ← simpFact empty h true lie then
-        arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds) k.texts.isSome)
+        arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds) k.texts.isSome (passes := ← k.passes))
     let (h,fails) ← fails.intro `long
     let some (h,fails) ← simpFact fails h true short | return
     let some fails ← if k.texts.isSome then scatter fails h else pure (some fails) | return
@@ -4820,7 +4832,7 @@ def barred (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
   let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
   let some (g,_) ← prepare k (← g.tryClear free) path eqs | return
-  let g ← nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome
+  let g ← nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome (passes := ← k.passes)
   let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let some g ← entries k g (.fvar valid) | return
   arith g
@@ -5144,7 +5156,7 @@ def arrival (k : Known) (bounds := false) (g : MVarId) : TacticM Unit := do
   let g ← clocked k g (mkAppM ``Package.Free.tick #[.fvar free])
   let some (g,reads) ← stage "prepare" <| prepare k g path eqs | return
   let some g ← simpGoal g false ([k.leaf] ++ facts_ ++ laws_) reads | return
-  let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome
+  let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome (passes := ← k.passes)
   let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let some g ← limited k g (rests free) s | return
   let some g ← entries k g (.fvar valid) | return
@@ -5168,14 +5180,14 @@ def founding (k : Known) (g : MVarId) : TacticM Unit := do
   let short := [``Exec.Scant,``Exec.supplied,``Exec.behind,``Spec.flat,``Abi.words,``Abi.Wire.words] ++ inputs_
   let lie := ``Abi.inside :: short
   let long := fun (g : MVarId) => do
-    if let some g ← simpGoal g true lie then for g in ← pieces g do arith (← nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome)
+    if let some g ← simpGoal g true lie then for g in ← pieces g do arith (← nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome (passes := ← k.passes))
   -- the bytes behind the initcode are long enough, and the strings lie inside of them
   let given := fun (g : MVarId) => do
     let (h,g) ← g.intro `long
     let some (h,g) ← simpFact g h true short | return none
     scatter g h
   match k.kind with
-  | .fault => arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds) k.texts.isSome)
+  | .fault => arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds) k.texts.isSome (passes := ← k.passes))
   | .reverted =>
     let (kind :: is :: rest) ← g.applyConst ``Exec.founds_reverted | throwError "reverted"
     kind.refl; normal k reads is
@@ -5185,7 +5197,7 @@ def founding (k : Known) (g : MVarId) : TacticM Unit := do
     -- without data nothing is owed, with data the arguments are complete
     if let [empty] ← compute empty then
       if let some (_,g) ← simpFact empty h true lie then
-        arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds) k.texts.isSome)
+        arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds) k.texts.isSome (passes := ← k.passes))
     let some fails ← given fails | return
     start fails wf σ
   | .returned =>

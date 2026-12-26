@@ -46,6 +46,8 @@ private theorem special_go {cost guard n : Nat} {st : List W} (h : symSpecial c 
   unfold symSpecial at h
   split at h
   all_goals
+    try unfold symRare at h
+    try unfold symAnswer at h
     try unfold symCode at h
     try unfold symCopy at h
     try unfold symMove at h
@@ -133,7 +135,7 @@ theorem symStep_remote {b : UInt8} (at_ : c.byte s.pc = some b)
         | split)
 
 theorem symStep_hash {b : UInt8} (at_ : c.byte s.pc = some b) (op : b.toNat = 0x20) {cost : Nat}
-    {k : Kind} {data : Mem} : symStep c s ≠ .stop cost k data := by
+    {k : Kind} {data : Out} : symStep c s ≠ .stop cost k data := by
   have to : symStep c s = symSpecial c s b.toNat s.stack := by
     unfold symStep
     rw [at_]
@@ -143,6 +145,8 @@ theorem symStep_hash {b : UInt8} (at_ : c.byte s.pc = some b) (op : b.toNat = 0x
   unfold symSpecial at h
   split at h
   all_goals
+    try unfold symRare at h
+    try unfold symAnswer at h
     try unfold symCode at h
     try unfold symCopy at h
     try unfold symMove at h
@@ -899,7 +903,7 @@ inductive Turn (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase
       (share : ρ.frame.gas - U - K - (ρ.frame.gas - U - K)/64 ≤ (Talk.mk p (.created q)).given)
       (logs : Alone me (ρ.world s.outer) p.journal (x.logs.reverse.map (SLog.den ρ)))
       (agree : Agree s.vars ρ σ) (stage : Stage c K (U + (Talk.mk p (.created q)).used) all σ t q hot hs)
-      (word : ∃ rest, q.cpu.stack = σ.var x.id :: rest) (world : σ.world s.vars = q.journal) :
+      (word : ∃ rest, q.cpu.stack = σ.var x.id :: rest ∧ σ.reply x.id = q.returnData) (world : σ.world s.vars = q.journal) :
       Turn P asked me φ flow c K U all ρ s p
 
 variable {flow : Spec.Flow}
@@ -1515,6 +1519,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
       rw [stack] at st
       have links := h.at_.links
       have word : (Crafted.answer ρ s q w).var s.vars = w := ite_eq_left rfl
+      have said : (Crafted.answer ρ s q w).reply s.vars = q.returnData := ite_eq_left rfl
       have world : (Crafted.answer ρ s q w).world s.vars = q.journal := ite_eq_left rfl
       have top := go.trans next_
       have budget : (Talk.mk p (.created q)).budget = p.env.gas - cost := by
@@ -1540,7 +1545,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
         contradiction
       refine .make (t := s.pay cost (k.after v r)) (x := k.sent v) (hot := false) (hs := hs) foreign top creates rfl rfl
         (List.all_eq_true.mp within.2 _ List.mem_cons_self) rfl rfl rfl ⟨k.init,k.known,?_⟩ ⟨?_,?_,?_⟩ ?_ ?_ ag ?_
-        ⟨_,by rw [done.cpu]; exact congrArg (· :: _) word.symm⟩ world
+        ⟨_,by rw [done.cpu]; exact congrArg (· :: _) word.symm,said⟩ world
       · unfold Talk.makes; dsimp only; rw [stk]; dsimp only; rw [code]; rfl
       · exact ag.den (List.all_eq_true.mp st _ List.mem_cons_self)
       · change ((s.mem.slice _ _).drop _).den _ = ((s.mem.slice _ _).drop _).den ρ
@@ -1693,10 +1698,10 @@ structure Told (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase
       v.makes = some (x.value.den σ,init ++ x.data.den σ)
   /-- The flag, the returned data and the code of the target, or the new address. -/
   answer : match x.made with
-    | none => (v.result = .refused ∧ σ.var x.id = 0) ∨ ∃ t b, v.result = .called t b ∧
+    | none => (v.result = .refused ∧ σ.var x.id = 0 ∧ σ.reply x.id = []) ∨ ∃ t b, v.result = .called t b ∧
       σ.var x.id = (if b.exit.success then 1 else 0) ∧ σ.reply x.id = World.Calls.data b.exit ∧
       σ.var (x.id+1) = ((resume t b).journal.ledger.code t.child.codeAt).length
-    | some _ => ∃ q rest, v.result = .created q ∧ q.cpu.stack = σ.var x.id :: rest
+    | some _ => ∃ q rest, v.result = .created q ∧ q.cpu.stack = σ.var x.id :: rest ∧ σ.reply x.id = q.returnData
   shut : x.during = [] → ∀ t b, v.result = .called t b → P.At asked (account me t.entry) (.busy none) ∨
     (t.child.readOnly = true ∧ P.At asked (account me t.entry) φ)
   /-- Others see the tables `u` and leave those that the valuation gives. -/
@@ -2037,7 +2042,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
           rw [id,world,at'.body]; exact this
       have arr := ih (U := U + ((ticket p m).child.gas - b.gasLeft)) stage at' (shown.agree ag) past'
         (fun v mem => fair v (List.mem_cons_of_mem _ mem)) (Package.Served.right (vs := [_]) served)
-      refine .talk (foreign _) ⟨by rw [made,(keep σ ag stage.wf).1]; exact asks' _,by rw [made]; exact .inl ⟨rfl,by rw [ok,eb]; rfl⟩,nofun,fun some_ => ?_⟩ sent aids ag h.told outer
+      refine .talk (foreign _) ⟨by rw [made,(keep σ ag stage.wf).1]; exact asks' _,by rw [made]; exact .inl ⟨rfl,by rw [ok,eb]; rfl,by rw [reply,eb]; rfl⟩,nofun,fun some_ => ?_⟩ sent aids ag h.told outer
         (by rw [(keep σ ag stage.wf).2]; exact logs) ?_ trivial ?_
       · obtain ⟨q,k,follows,sends,here⟩ := back some_
         refine ⟨names some_,q,u,k,?_,nofun,by rw [state]; exact .refl _ _,fun _ => state,by rw [state]; exact here⟩

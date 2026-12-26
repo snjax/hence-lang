@@ -237,7 +237,7 @@ def Complete (cs : List Child) (l : List Deed) : Prop := ∀ v, .visit v ∈ l �
 
 /-- Every contract that one of these creations made from the initcode of a package is one of ours. -/
 def Born (cs : List Child) (ms : List Talk) (s : Ours) : Prop :=
-  ∀ p q, ⟨p,.created q⟩ ∈ ms → (∃ C data value, Adopts cs p q C data value) → raised p q ≠ .failed →
+  ∀ p q, ⟨p,.created q⟩ ∈ ms → (∃ C data value, Adopts cs p q C data value) → ¬ (raised p q).Fails →
     ∃ C data value, Adopts cs p q C data value ∧ ((Talk.mk p (.created q)).fresh,C) ∈ s
 
 omit H in
@@ -380,7 +380,7 @@ theorem Adopts.made (cert : Certificate cs) (safe : ¬ Collides H (risk cs) aske
     {value : Nat} (adopts : Adopts cs p q D data value) (act : LocalCreate.step p = .next q)
     (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked) (fit : Fit p)
     (ticks : ∀ C ∈ cs, C.package.Ticks (blockTime p.journal)) (alive : p.journal.ledger.code p.env.owner ≠ [])
-    (made : raised p q ≠ .failed) :
+    (made : ¬ (raised p q).Fails) :
     q.journal.ledger.code (Talk.mk p (.created q)).fresh ≠ [] ∧ p.env.readOnly = false ∧
       ∃ o : Order, o.world = (Talk.mk p (.created q)).site ∧ o.me = (Talk.mk p (.created q)).fresh ∧ o.data = data ∧
         o.Lawful ∧ (∀ b ∈ (birthGame o (D.package.initcode D.init o)).asked H, b ∈ asked) ∧
@@ -389,12 +389,12 @@ theorem Adopts.made (cert : Certificate cs) (safe : ¬ Collides H (risk cs) aske
     (fun h => safe (wider (le_risk adopts.known) h)) fit alive rfl adopts.clean adopts.odd
     adopts.creates act adopts.makes (ticks D adopts.known) asks
   refine ⟨?_,same made⟩
-  have made : (Talk.mk p (.created q)).reply (.create "" [] [] 0) ≠ .failed := made
+  have made : ¬ ((Talk.mk p (.created q)).reply (.create "" [] [] 0)).Fails := made
   revert raises made
   generalize (Talk.mk p (.created q)).reply (.create "" [] [] 0) = answer
   intro raises made
   cases raises with
-  | barred | short | failed => exact absurd rfl made
+  | barred | short | failed => exact absurd trivial made
   | done r flow ready =>
     change (account _ (Talk.mk p (.created q)).after).code ≠ []
     exact ready.code.solid (cert.code D adopts.known)
@@ -408,7 +408,7 @@ theorem Proper.living (h : Proper r p) (act : LocalCreate.step p = .next q) : p.
 /-! How our contracts become more, one step at a time. -/
 
 theorem Grown.adopt {ms : List Talk} {s : Ours} {D : Child} {data : Bytes} {value : Nat} (adopts : Adopts cs p q D data value)
-    (act : LocalCreate.step p = .next q) (made : raised p q ≠ .failed)
+    (act : LocalCreate.step p = .next q) (made : ¬ (raised p q).Fails)
     (grown : Grown cs (((Talk.mk p (.created q)).fresh,D) :: r) q.journal ms s a) :
     Grown cs r p.journal (note p q ++ ms) s a := by
   have empty := raised_empty adopts.creates act made
@@ -423,7 +423,7 @@ theorem Grown.adopt {ms : List Talk} {s : Ours} {D : Child} {data : Bytes} {valu
     exact ⟨D,data,value,adopts,grown.kept _ _ (List.mem_cons_self ..)⟩
 
 theorem Grown.plain {ms : List Talk} {s : Ours} (act : LocalCreate.step p = .next q)
-    (none_ : (∃ D data value, Adopts cs p q D data value) → raised p q = .failed)
+    (none_ : (∃ D data value, Adopts cs p q D data value) → (raised p q).Fails)
     (grown : Grown cs r q.journal ms s a) : Grown cs r p.journal (note p q ++ ms) s a :=
   ⟨fun c E h => (grown.fresh c E h).imp_right (Later.next act).empty,grown.solid,grown.kept,fun ok =>
     .append (fun p' q' m x made => by
@@ -472,7 +472,7 @@ theorem Runs.grown {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides 
     intro r fit sized ticks solid proper
     have later := Later.next act
     have go := fun r solid => ih r (top_fit fit act) (top_sized act sized) (by rw [later.time]; exact ticks) solid (proper.next act)
-    by_cases ours : (∃ D data value, Adopts cs p q D data value) ∧ raised p q ≠ .failed
+    by_cases ours : (∃ D data value, Adopts cs p q D data value) ∧ ¬ (raised p q).Fails
     · obtain ⟨⟨D,data,value,adopts⟩,made⟩ := ours
       obtain ⟨s,grown⟩ := go (((Talk.mk p (.created q)).fresh,D) :: r) fun c E h => by
         rcases List.mem_cons.mp h with e | h
@@ -503,7 +503,7 @@ theorem Explains.next {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collid
   have owner := (top_stays act).1
   have alive := proper.living act
   -- With a new contract of ours the rest goes on as before.
-  have after {D : Child} {data : Bytes} {value : Nat} (adopts : Adopts cs p q D data value) (made : raised p q ≠ .failed) :
+  have after {D : Child} {data : Bytes} {value : Nat} (adopts : Adopts cs p q D data value) (made : ¬ (raised p q).Fails) :
       Explains cs asked entry q a ms (((Talk.mk p (.created q)).fresh,D) :: r) := by
     refine rest _ (fun c E h => ?_) (proper'.grow (k := p.journal) (by rw [owner]; exact alive) fun c E h => ?_)
     · rcases List.mem_cons.mp h with e | h
@@ -518,7 +518,7 @@ theorem Explains.next {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collid
     by_cases ours : ∃ D data value, Adopts cs p q D data value
     · obtain ⟨D,args,value,adopts⟩ := ours
       obtain ⟨l,vs,x,s,run,grown,full,names⟩ : ∃ l vs x s, Own cs asked entry
-          (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,D) :: r) q l vs x a s ∧
+          (if (raised p q).Fails then r else ((Talk.mk p (.created q)).fresh,D) :: r) q l vs x a s ∧
           Grown cs r p.journal (note p q ++ ms) s a ∧ Complete cs l ∧ Names cs l vs := by
         split
         next failed =>
@@ -542,7 +542,7 @@ theorem Explains.next {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collid
         exact absurd a ours
       · exact names p' q' h a
   · intro out
-    by_cases ours : (∃ D data value, Adopts cs p q D data value) ∧ raised p q ≠ .failed
+    by_cases ours : (∃ D data value, Adopts cs p q D data value) ∧ ¬ (raised p q).Fails
     · -- Other code creates one of our contracts.
       obtain ⟨⟨D,data,value,adopts⟩,made⟩ := ours
       obtain ⟨_,writes,o,world,me,_,lawful,asks',born⟩ := adopts.made cert safe act asks fit ticks alive made

@@ -247,12 +247,18 @@ def Chunk.known (init : Bytes) (c : Chunk) : List (Option UInt8) :=
 
 /-- The leaf returns the runtime. Only in the holes there may be other bytes. -/
 def Leaf.carries (P : Package) (init : Bytes) (l : Leaf) : Bool :=
-  let known := l.data.flatMap (Chunk.known init)
+  match l.data with
+  | .whole _ => false
+  | .parts m =>
+  let known := m.flatMap (Chunk.known init)
   known.length == P.runtime.length && (known.zip P.runtime).zipIdx.all fun ((k,b),i) =>
     k == some b || P.holes.any fun h => h.start ≤ i && i < h.start+32
 
 /-- What the leaf puts into this hole. -/
-def Leaf.fills (l : Leaf) (h : Hole) : Option W := (l.data.slice h.start 32).toWord
+def Leaf.fills (l : Leaf) (h : Hole) : Option W :=
+  match l.data with
+  | .parts m => (m.slice h.start 32).toWord
+  | .whole _ => none
 
 /-- The fields in the code, like writes to the storage. -/
 def Leaf.graves (P : Package) (l : Leaf) : List Row :=
@@ -281,7 +287,7 @@ def Package.checkInit (P : Package) (init : Bytes) (n need fuel : Nat) (part : P
   decide (init.length = n) && P.sane && (Spec.flat P.spec.creation.inputs).all Abi.Slot.fits &&
   decide (init.length + Abi.size P.spec.creation.inputs ≤ 49152) &&
   EVM.Deployment.validCode P.runtime && P.codeOnly &&
-  (match exec (Code.ofBytes init) fuel (initRoute n).start with
+  (match exec (Code.ofBytes init) fuel (birthRoute n).start with
     | .ok ls => decide (ls = part.map (·.1))
     | .error _ => false) &&
   part.all fun (l,b) => l.plain && (l.owed.isNone && l.state.sent.isEmpty) && decide (l.state.need ≤ need) &&
@@ -406,18 +412,24 @@ theorem Mem.known_den (code : ∃ tail, σ.buf .code = init ++ tail) (m : Mem) :
     · next le => rw [ite_eq_right le]; exact ih.2 _ b h
 
 theorem Leaf.Presumes.returns (h : l.Presumes P init σ o) (ok : l.carries P init = true) : P.Image (l.data.den σ) := by
-  have ⟨len,known⟩ := Mem.known_den (init := init) (σ := σ) ⟨o.data,h.code⟩ l.data
-  simp only [Leaf.carries,Bool.and_eq_true,beq_iff_eq,List.all_eq_true] at ok
+  unfold Leaf.carries at ok
+  split at ok
+  · contradiction
+  next m data =>
+  rw [data]
+  change P.Image (m.den σ)
+  have ⟨len,known⟩ := Mem.known_den (init := init) (σ := σ) ⟨o.data,h.code⟩ m
+  simp only [Bool.and_eq_true,beq_iff_eq,List.all_eq_true] at ok
   obtain ⟨size,each⟩ := ok
   refine ⟨by rw [← len]; exact size,fun i free => ?_⟩
   by_cases lt : i < P.runtime.length
   rotate_left
   · rw [List.getElem?_eq_none (Nat.le_of_not_lt lt),List.getElem?_eq_none (by rw [← len]; omega)]
-  have a : (l.data.flatMap (Chunk.known init))[i]? = some ((l.data.flatMap (Chunk.known init))[i]'(by omega)) :=
+  have a : (m.flatMap (Chunk.known init))[i]? = some ((m.flatMap (Chunk.known init))[i]'(by omega)) :=
     List.getElem?_eq_getElem _
   have b : P.runtime[i]? = some P.runtime[i] := List.getElem?_eq_getElem lt
-  have there : ((((l.data.flatMap (Chunk.known init))[i]'(by omega)),P.runtime[i]),i) ∈
-      ((l.data.flatMap (Chunk.known init)).zip P.runtime).zipIdx := by
+  have there : ((((m.flatMap (Chunk.known init))[i]'(by omega)),P.runtime[i]),i) ∈
+      ((m.flatMap (Chunk.known init)).zip P.runtime).zipIdx := by
     rw [List.mem_zipIdx_iff_getElem?,List.getElem?_zip_eq_some]
     exact ⟨a,b⟩
   have one := each _ there
@@ -487,9 +499,12 @@ theorem Leaf.graves_fixed (wf : σ.WF) (agrees : l.agrees P = true) (apart : P.c
   obtain ⟨some_,same⟩ := agrees h mh
   obtain ⟨w,fill⟩ := Option.isSome_iff_exists.mp some_
   have word : EVM.read 32 ((l.data.den σ).drop h.start) = w.den σ := by
+    unfold Leaf.fills at fill
+    split at fill <;> try contradiction
+    next m data =>
     have := Mem.toWord_den wf fill
     rw [Mem.slice_den] at this
-    rw [← read_slice,this,EVM.read_write,show (256:Nat)^32 = modulus by decide,Nat.mod_eq_of_lt (W.den_lt wf w)]
+    rw [data,← read_slice,show Out.den σ (.parts m) = m.den σ from rfl,this,EVM.read_write,show (256:Nat)^32 = modulus by decide,Nat.mod_eq_of_lt (W.den_lt wf w)]
   rw [word]
   refine Eq.symm ((wrote _ (P.parts_hole mh) []).trans ?_)
   rw [written_append,written_else (T := h.field) fun r m e => ?_]

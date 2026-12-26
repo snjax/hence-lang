@@ -38,7 +38,7 @@ def run (o : Operands) (s : Sym) : Move :=
   symCall o.outside s o.static o.gas o.target o.value o.off o.size o.out o.room o.rest
 end Operands
 
-theorem symEther_call {k m : Move} {v : W} (h : symEther s v k = m) : k = m ∨ (∃ q, m = .ask q) ∨ m = .stop 0 .fault [] := by
+theorem symEther_call {k m : Move} {v : W} (h : symEther s v k = m) : k = m ∨ (∃ q, m = .ask q) ∨ m = .stop 0 .fault (.parts []) := by
   unfold symEther at h
   repeat' first
     | exact .inl h
@@ -77,6 +77,8 @@ theorem symSpecial_dials {m : Move} (remote : m.dials) {n : Nat} {st : List W} (
        · subst h; exact remote.elim)
     | skip
   all_goals
+    try unfold symRare at h
+    try unfold symAnswer at h
     try unfold symCode at h
     try unfold symCopy at h
     try unfold symMove at h

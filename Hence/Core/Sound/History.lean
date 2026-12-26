@@ -304,7 +304,7 @@ theorem birth_genuine [Hash] {o : Order} {c : Bytes} (lawful : o.Lawful) :
 
 /-- The same for a constructor that our code runs. -/
 theorem child_genuine {p q : Process} {value : Nat} {c : Bytes} (made : Creates p) (act : LocalCreate.step p = .next q)
-    (makes : (Talk.mk p (.created q)).makes = some (value,c)) (worked : raised p q ≠ .failed)
+    (makes : (Talk.mk p (.created q)).makes = some (value,c)) (worked : ¬ (raised p q).Fails)
     (apart : p.env.owner ≠ (Talk.mk p (.created q)).fresh) (ether : supply p.journal.ledger.balance < modulus) :
     Genuine (Talk.mk p (.created q)).fresh (blockTime p.journal) ((Talk.mk p (.created q)).birth value) := by
   obtain ⟨v,off,size,rest,stack,go⟩ := create_step made act
@@ -317,7 +317,7 @@ theorem child_genuine {p q : Process} {value : Nat} {c : Bytes} (made : Creates 
     split at go
     · contradiction
     split at go
-    · cases go; exact absurd rfl worked
+    · cases go; exact absurd trivial worked
     next room => omega
   have held {x : Address} (ne : p.env.owner ≠ x) : p.journal.ledger.balance x + value < modulus := by
     have all := supply_transfer p.journal.ledger (dst := x) funds
@@ -679,12 +679,12 @@ theorem top_supply (h : LocalCreate.step p = .next q) :
   · rw [step_plain c] at h; exact supply_next h
 
 /-- Only an address without code can get a new contract. -/
-theorem raised_empty (c : Creates p) (h : LocalCreate.step p = .next q) (made : raised p q ≠ .failed) :
+theorem raised_empty (c : Creates p) (h : LocalCreate.step p = .next q) (made : ¬ (raised p q).Fails) :
     p.journal.ledger.code (Talk.mk p (.created q)).fresh = [] := by
   obtain ⟨value,off,size,rest,_,h⟩ := create_step c h
   have zero {j : State} {left : Nat} {d : Bytes} {p' : Process} (e : LocalCreate.pushResult p' j 0 left d = .next q) :
       False := by
-    cases e; exact made rfl
+    cases e; exact made trivial
   unfold LocalCreate.create at h
   dsimp only at h
   split at h
@@ -782,7 +782,7 @@ theorem Seen.next (cert : Certificate K.cs) (loose : Loose K) (act : LocalCreate
 theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collides H (risk K.cs) asked) {D : Child} {data : Bytes} {value : Nat}
     (ours : Adopts K.cs p q D data value) (act : LocalCreate.step p = .next q)
     (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked)
-    (rest : Seen K asked j (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,D) :: r) q l vs x a s) :
+    (rest : Seen K asked j (if (raised p q).Fails then r else ((Talk.mk p (.created q)).fresh,D) :: r) q l vs x a s) :
     Seen K asked j r p (.child D data value ⟨p,.created q⟩ :: l) (note p q ++ vs) x a s := by
   intro C f φ ws known entry here honors served
   rw [← List.append_assoc] at served
@@ -794,10 +794,10 @@ theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collid
     ⟨⟨raises,create_leaves ours.creates act ours.makes fun zero => ours.odd (.inl zero)⟩,trivial,trivial,
       fun worked other => child_genuine ours.creates act ours.makes worked other here.fit.ether⟩
   have grown : Stands K asked C j f φ (ws ++ note p q)
-        (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,D) :: r) q ∧
+        (if (raised p q).Fails then r else ((Talk.mk p (.created q)).fresh,D) :: r) q ∧
       Evolves K asked (· = f.owner) r p.journal
-        (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,D) :: r) q.journal := by
-    by_cases failed : raised p q = .failed
+        (if (raised p q).Fails then r else ((Talk.mk p (.created q)).fresh,D) :: r) q.journal := by
+    by_cases failed : (raised p q).Fails
     · rw [ite_eq_left failed]; exact ⟨there,ev⟩
     rw [ite_eq_right failed]
     have empty := raised_empty ours.creates act failed
@@ -816,7 +816,7 @@ theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collid
       generalize raised p q = answer
       intro raises failed
       cases raises with
-      | barred | short | failed => exact absurd rfl failed
+      | barred | short | failed => exact absurd trivial failed
       | done r flow ready =>
         have ⟨_,⟨_,_,_,args⟩,flow⟩ := Abi.create_done flow
         have real := child_genuine ours.creates act ours.makes made (apart made) here.fit.ether

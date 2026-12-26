@@ -440,6 +440,14 @@ class Walk:
         places = {m for m in places if first.memory.read(term.add(*m), 32) != now.memory.read(term.add(*m), 32)} - head.memory
         # Scratch space is written before it is read. A word that the first round finds empty is no memory of the loop.
         places = {(b, at) for b, at in places if not (b == 0 and at < 64)}
+        # The end of the used memory moves in each round, if a call can answer with any length. What a round has written behind the
+        # old end belongs to no other round, so the end alone varies.
+        places = {(b, at) for b, at in places if not any(x[:2] == ("phi", head.number) for x in term.parts(b))}
+        for m in places:
+            base, offset = term.split(self.at(first, ("memory", *m)))
+            if len(places) > 1 and all(b == base and at >= offset for b, at in places-{m}):
+                places = {m}
+                break
         if new or places:
             head.stack |= new
             head.memory |= places

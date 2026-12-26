@@ -356,6 +356,11 @@ def findRoom (path : List Fact) (m : Mem) (x : MemPos) (n : Nat) : List Room →
     if x.1 = e.1 ∧ e.2 ≤ x.2 ∧ x.2 - e.2 + n ≤ foot path (some r.len) then r.copied path (x.2-e.2) n else
     findRoom path m x n rs
 
+/-- The buffer of which all bytes stand at a place, if `n` is its length. -/
+def wholeRoom (m : Mem) (x : MemPos) (n : W) : List Room → Option Buf
+  | [] => none
+  | r :: rs => if n = .size r.buf ∧ r.len = n ∧ r.off = .lit 0 ∧ lastPos m rs = x then some r.buf else wholeRoom m x n rs
+
 /-- The bytes at a place, and the memory after they were read. Reading behind the end makes the memory longer. -/
 def Space.look (path : List Fact) (sp : Space) (x : MemPos) (n : Nat) : Option (Mem × Space) :=
   if n = 0 then some ([],sp) else
@@ -1126,6 +1131,43 @@ theorem Sym.view_den (wf : ρ.WF) {s : Sym} (holds : s.holds ρ) {b : Bytes} (h 
   rw [W.seat_den wf holds seat]
   have := Space.look_den wf holds h e
   exact ⟨this.1,this.2,Space.rise_le wf holds h x (Nat.le_refl _)⟩
+
+theorem whole_den {m : Mem} {b : Bytes} {hs : List Room} (h : Rooms ρ m b hs) {x : MemPos} {n : W} {f : Buf}
+    (e : wholeRoom m x n hs = some f) : slice b (placeDen ρ x) (n.den ρ) = ρ.buf f := by
+  induction hs with
+  | nil => contradiction
+  | cons r rs ih =>
+    unfold wholeRoom at e
+    split at e
+    · next c =>
+      cases e
+      obtain ⟨size,len,off,place⟩ := c
+      obtain ⟨_,_,here,_⟩ := h
+      rw [place,len,off,size,show slice (ρ.buf r.buf) (W.den ρ (.lit 0)) (W.den ρ (.size r.buf)) = ρ.buf r.buf by
+        change slice (ρ.buf r.buf) (0 % modulus) (ρ.buf r.buf).length = _
+        simp [slice]] at here
+      rw [size]
+      refine List.ext_getElem? fun i => ?_
+      rw [slice_get]
+      change (if i < (ρ.buf r.buf).length then _ else _) = _
+      split
+      · next lt => rw [here i lt,List.getElem?_eq_getElem lt]; rfl
+      · next ge => rw [List.getElem?_eq_none (by omega)]
+    · exact ih h.1 e
+
+theorem whole_fits {m : Mem} {b : Bytes} {hs : List Room} (h : Rooms ρ m b hs) {x : MemPos} {n : W} {f : Buf}
+    (e : wholeRoom m x n hs = some f) (some_ : n.den ρ ≠ 0) : placeDen ρ x + n.den ρ ≤ b.length := by
+  induction hs with
+  | nil => contradiction
+  | cons r rs ih =>
+    unfold wholeRoom at e
+    split at e
+    · next c =>
+      obtain ⟨_,len,_,place⟩ := c
+      obtain ⟨_,_,here,_⟩ := h
+      have := BytesAt.lt here (i := n.den ρ - 1) (by rw [slice_length,len]; omega)
+      rw [place] at this; omega
+    · exact ih h.1 e
 
 theorem Sym.fill_den (wf : ρ.WF) {s : Sym} (holds : s.holds ρ) {b : Bytes} (h : s.space.Is ρ b) {off : W} {d : Mem}
     {g : Nat} {t : Space} (e : s.fill off d = some (t,g)) : t.Is ρ (put b (off.den ρ) (d.den ρ)) ∧

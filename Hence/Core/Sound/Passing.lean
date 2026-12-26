@@ -11,22 +11,22 @@ open EVM (Bytes Hash modulus)
 open World hiding Bytes
 open World.Calls World.Execution Storage Sound
 
-/-- The calls of a version with the bound `claim`, for an input of `len` bytes. -/
-def passNeed (len claim : Nat) : Nat := moving len + 4756 + claim + claim/63 + 1
+/-- The calls of a version with the bound `claim`, for an input of `len` bytes. The call itself costs at most 2600. -/
+def passNeed (T : Toll) (len claim : Nat) : Nat := T.before.den len + 2600 + claim + claim/63 + 1
 
 /-- What the answer of `len` bytes needs on top, because the caller keeps only one 64th. -/
-def lateNeed (len answer : Nat) : Nat := moving len + 4756 + 64*(moving answer + 32)
+def lateNeed (T : Toll) (len answer : Nat) : Nat := T.before.den len + 2600 + 64*T.after.den answer
 
 /-- Enough gas for a call of `m` with exactly its arguments, if the code of `P` lies at another address. The report of an
     upgrade states this number for every method, since `P.claim` is only enough for a contract with this code. See `Package.Passes.enough`. -/
-def Package.passed (P : Package) (m : Spec.Method) : Nat :=
-  max (passNeed (4 + Abi.size m.inputs) ((P.gas.lookup m.canonical).getD 0)) (lateNeed (4 + Abi.size m.inputs) (Abi.size m.outputs))
+def Package.passed (P : Package) (T : Toll) (m : Spec.Method) : Nat :=
+  max (passNeed T (4 + Abi.size m.inputs) ((P.gas.lookup m.canonical).getD 0)) (lateNeed T (4 + Abi.size m.inputs) (Abi.size m.outputs))
 
 /-- The same for a call without data. There is no answer. See `Package.Passes.enough_bare`. -/
-def Package.passedBare (P : Package) : Nat := max (passNeed 0 P.bare) (lateNeed 0 0)
+def Package.passedBare (P : Package) (T : Toll) : Nat := max (passNeed T 0 P.bare) (lateNeed T 0 0)
 
 /-- The same for a selector alone that no method has. The answer is an empty revert. See `Package.Passes.refused`. -/
-def Package.passedIdle (P : Package) : Nat := max (passNeed 4 P.idle) (lateNeed 4 0)
+def Package.passedIdle (P : Package) (T : Toll) : Nat := max (passNeed T 4 P.idle) (lateNeed T 4 0)
 
 /-- The specified answer to a call. -/
 def Package.Says (P : Package) (j : State) (f : Frame) (s : Spec.State) (D : Bytes) : Prop :=
@@ -35,22 +35,22 @@ def Package.Says (P : Package) (j : State) (f : Frame) (s : Spec.State) (D : Byt
     ∃ why, (P.spec.enter s (ctx j f) i).Permits [] (.failure why) ∧ D = Abi.failure P.spec why
 
 /-- The only outcomes of such a call in the state `s`, and the state after it. -/
-inductive Package.Passes (P : Package) [Hash] (asked : List Bytes) (j : State) (f : Frame) (s : Spec.State) (a : Outcome) :
+inductive Package.Passes (P : Package) (T : Toll) [Hash] (asked : List Bytes) (j : State) (f : Frame) (s : Spec.State) (a : Outcome) :
     Spec.State → Prop where
-  | short (low : f.gas < passNeed f.data.length (P.claim f.data)) (fail : a.exit.success = false) (back : a.pending = j) :
-      Passes P asked j f s a s
-  | late (D : Bytes) (says : P.Says j f s D) (low : f.gas < lateNeed f.data.length D.length)
-      (fail : a.exit.success = false) (back : a.pending = j) : Passes P asked j f s a s
+  | short (low : f.gas < passNeed T f.data.length (P.claim f.data)) (fail : a.exit.success = false) (back : a.pending = j) :
+      Passes P T asked j f s a s
+  | late (D : Bytes) (says : P.Says j f s D) (low : f.gas < lateNeed T f.data.length D.length)
+      (fail : a.exit.success = false) (back : a.pending = j) : Passes P T asked j f s a s
   /-- More than 1024 calls would be open. -/
-  | deep (full : 1024 ≤ j.depth) (fail : a.exit.success = false) (back : a.pending = j) : Passes P asked j f s a s
+  | deep (full : 1024 ≤ j.depth) (fail : a.exit.success = false) (back : a.pending = j) : Passes P T asked j f s a s
   | static (ro : f.readOnly = true) (writes : writes P.spec (Abi.input P.spec f.data) = true)
-      (fail : a.exit.success = false) (back : a.pending = j) : Passes P asked j f s a s
+      (fail : a.exit.success = false) (back : a.pending = j) : Passes P T asked j f s a s
   | failed (why : Spec.Failure) (flow : (P.spec.enter s (ctx j f) (Abi.input P.spec f.data)).Permits [] (.failure why))
-      (exit : a.exit = .reverted (Abi.failure P.spec why)) (back : a.pending = j) : Passes P asked j f s a s
+      (exit : a.exit = .reverted (Abi.failure P.spec why)) (back : a.pending = j) : Passes P T asked j f s a s
   | done (r : Spec.Outcome) (flow : (P.spec.enter s (ctx j f) (Abi.input P.spec f.data)).Permits [] (.success r))
       (exit : a.exit = .returned (Abi.encode (Abi.outputs P.spec (Abi.input P.spec f.data)) r.values))
       (logs : a.pending.ledger.state.logs = j.ledger.state.logs ++ r.logs.map (Abi.log P.spec f.owner.val))
-      (stands : ∀ left, P.Stands asked f.owner j s left → P.Stands asked f.owner a.pending r.state left) (kept : Kept f.owner j a.pending) : Passes P asked j f s a r.state
+      (stands : ∀ left, P.Stands asked f.owner j s left → P.Stands asked f.owner a.pending r.state left) (kept : Kept f.owner j a.pending) : Passes P T asked j f s a r.state
 
 namespace Sound
 variable [H : Hash] {P : Package} {R V : Bytes} {me x : Address} {j K : State} {f : Frame} {a b : Outcome} {s t : Spec.State}
@@ -82,15 +82,15 @@ theorem meets_real (own : f.owner = me) (code : j.ledger.code me = R) (after : a
       simpa only [install,ite_eq_right e] using this
 
 /-- What the running version answers is what the caller gets. -/
-theorem passes (own : f.owner = me)
+theorem passes {T : Toll} (own : f.owner = me)
     (ledger : K.ledger = j.ledger) {G : Nat}
     (answer : P.Meets asked (lentWorld K x) {relayed f x f.data G with codeAt := me} s b t)
-    (paid : f.gas ≤ G + (moving f.data.length + 2156) + 2600)
+    (paid : f.gas ≤ G + T.before.den f.data.length + 2600)
     (ends : (a.exit = passed b.exit.success (returned K x b) (World.Calls.data b.exit) ∧
         a.pending = if a.exit.success then returned K x b else j) ∨
-      (G/64 + b.gasLeft < moving (World.Calls.data b.exit).length + 32 ∧ a.exit = .exception ∧ a.pending = j)) :
-    (P.Passes asked j f s a s ∧ a.pending = j) ∨
-      P.Passes asked j f s a t ∧ a.pending = returned K x b ∧ b.exit.success = true := by
+      (G/64 + b.gasLeft < T.after.den (World.Calls.data b.exit).length ∧ a.exit = .exception ∧ a.pending = j)) :
+    (P.Passes T asked j f s a s ∧ a.pending = j) ∨
+      P.Passes T asked j f s a t ∧ a.pending = returned K x b ∧ b.exit.success = true := by
   subst own
   have same : (lentWorld K x).ledger = j.ledger := ledger
   have context : ctx (lentWorld K x) {relayed f x f.data G with codeAt := f.owner} = ctx j f := by
@@ -104,8 +104,8 @@ theorem passes (own : f.owner = me)
       exact ⟨this,k⟩
     · exact ⟨by rw [e]; rfl,k⟩
   have far {D : Bytes} (says : P.Says j f s D) (e : World.Calls.data b.exit = D)
-      (low : G/64 + b.gasLeft < moving (World.Calls.data b.exit).length + 32) (exit : a.exit = .exception)
-      (back : a.pending = j) : P.Passes asked j f s a s := by
+      (low : G/64 + b.gasLeft < T.after.den (World.Calls.data b.exit).length) (exit : a.exit = .exception)
+      (back : a.pending = j) : P.Passes T asked j f s a s := by
     refine .late D says ?_ (by rw [exit]; rfl) back
     rw [e] at low
     unfold lateNeed

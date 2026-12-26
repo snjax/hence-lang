@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 import time
 
 import core_simulate as simulate
+from core_simulate import spelled, words_of
 from backend.core import chain, interp
 from backend.core.evm import assemble, keccak, selector, topic
 from backend.lift import files
@@ -452,14 +453,17 @@ def without(line, name):
     return re.sub(r"\bduring \(([^()]*)\)", lambda m: f"during ({', '.join(x for x in re.split(r'[\s,]+', m[1]) if x and x != name)})", line)
 
 
-def waiting(lines, source, undone):
-    """The methods that let others in while those are still open. A proof of them needs all methods of the code."""
+def waiting(source, methods, unfinished):
+    """Those of METHODS that let others in, if one of the others is not finished yet. A proof of them needs all of these."""
     out, source = {}, source.split("\n")
-    for a, b in blocks(lines):
-        if lines[a:b] != source[a:b] and any(x.strip() for x in lines[a:b]):
-            names = [n for u in undone if (n := re.split(r"\(", u["method"])[0].split()[-1]) and any(without(x, n) != x for x in source[a:b])]
-            out[re.split(r"\(", lines[a])[0].split()[-1]] = f"it waits for {', '.join(names)}, which others can call meanwhile"
-    return out
+    texts = {m["signature"]: source[a:b] for a, b in blocks(source) for m in methods if a < m["line"] <= b}
+    unfinished = {re.split(r"\(", n)[0].split()[-1] for n in unfinished}
+    while True:
+        new = {n: names for n, text in texts.items() if n not in out and (names := sorted(x for x in unfinished if any(without(y, x) != y for y in text)))}
+        if not new:
+            return {n: f"it waits for {', '.join(names)}, which others can call meanwhile" for n, names in out.items()}
+        out |= new
+        unfinished |= {n.split("(")[0] for n in new}
 
 
 def described(name, text):
@@ -490,19 +494,6 @@ def described(name, text):
         lines[block[0]:block[1]] = [""]*(block[1]-block[0])
 
 
-def spelled(n):
-    size = 0
-    while n >= 256**size:
-        n, size = n-256**size, size+1
-    return n.to_bytes(size, "big")
-
-
-def words_of(slots, values):
-    """The answer of the draft in the encoding of the interface."""
-    types = [{"type": s["abi"].split("[")[0]} for s in slots for _ in range(s.get("count", 1))]
-    return encode(types, [spelled(v) if t["type"] == "string" else v for t, v in zip(types, values, strict=True)])
-
-
 def literals(x):
     """The numbers in the tests of a draft and their neighbours. A wrong one is only noticed close to it."""
     if isinstance(x, dict):
@@ -513,14 +504,7 @@ def literals(x):
 
 
 def refusal(spec, why):
-    if why is None:
-        return b""
-    if why[0] == "invalid":
-        return INVALID
-    if why[0] == "text":
-        return interp.reason(why[1])
-    e = next(e for e in spec["errors"] if e["name"] == why[1])
-    return selector(e["signature"]).to_bytes(4, "big")+words_of(e["inputs"], why[2])
+    return INVALID if why and why[0] == "invalid" else simulate.refusal(spec, why)
 
 
 class Unjudged(Exception):
@@ -574,6 +558,7 @@ class Traced(simulate.Run):
             raise Unjudged("a new contract")
         if named and not simulate.accepts(s["method"]["inputs"], args) or value >= 2**256:
             raise simulate.Revert("argument too large")
+        why = self.why(s.get("why"), ev)
         if s.get("during"):
             self.commit(False)
             self.updates, self.wrote = [], []
@@ -581,7 +566,7 @@ class Traced(simulate.Run):
         data = selector(s["method"]["signature"]).to_bytes(4, "big")+words_of(s["method"]["inputs"], args) if named else b""
         real = self.requests.pop(0) if self.requests else None
         if real is None and named and target not in OTHERS and target != self.ctx["self"]:
-            raise simulate.Revert("no code at the target")      # solc looks before it calls
+            raise simulate.Revert("no code at the target", why)      # solc looks before it calls
         if real is None or (real.to, real.data, real.value) != (target, data, value):
             raise Another((target, data, value), real)
         named_ = f"{s['method']['name']}" if named else "send"
@@ -597,15 +582,15 @@ class Traced(simulate.Run):
         if s.get("during"):
             self.state = dict(self.c.state)
         if not real.ok:
-            raise simulate.Revert("the other contract refuses")
+            raise simulate.Revert("the other contract refuses", ["passed", real.answer.hex()] if why and why[0] == "passed" else why)
         if not named:
             return []
         outs = s["method"]["outputs"]
         if target not in (*OTHERS, me) or len(real.answer) < 32*len(outs):
-            raise simulate.Revert("malformed answer")
+            raise simulate.Revert("malformed answer", why)
         out = interp.words(real.answer)[:len(outs)]
         if not simulate.accepts(outs, out):
-            raise simulate.Revert("malformed answer")
+            raise simulate.Revert("malformed answer", why)
         return out
 
     def entry(self, during, sender, x, static):
@@ -624,7 +609,9 @@ class Traced(simulate.Run):
         kept, logs = dict(self.c.state), len(self.w.logs)
         try:
             result = self.w.message(sender, self.ctx["self"], m["signature"] if m else "receive", args or [], x.value)
-        except simulate.Revert:
+        except simulate.Revert as e:
+            if x.ok and str(e) == "malformed answer":       # this is found where nobody enters
+                raise Unjudged("the code takes an answer that does not fit its type") from e
             ok, self.c.state = False, kept
             del self.w.logs[logs:]
         finally:
@@ -1341,8 +1328,9 @@ def run(work, a):
     if a.prove:
         # Differences that no draft can remove yet, such as calldata that is too short, do not stop a proof.
         bad = {d["method"] for d in report["differences"] if d["kind"] != "calldata"}
-        waits = waiting(lines, source, undone)
-        if good := [m["signature"] for m in spec["methods"] if m["signature"] not in bad and m["signature"].split("(")[0] not in waits]:
+        rest = [m for m in spec["methods"] if m["signature"] not in bad]
+        waits = waiting(source, rest, [*bad, *(u["method"] for u in undone)]) if bad or undone else {}
+        if good := [m["signature"] for m in rest if m["signature"] not in waits]:
             report["proof"] = core_prove.proof(work, file, lines, good, made and not todo and not unlinked and not bad, shown, c, a)
         else:
             report["proof"] = {"status": "waits", "why": "no method of the draft agrees with the bytes yet"}

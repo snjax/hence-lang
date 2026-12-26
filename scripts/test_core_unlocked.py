@@ -3,9 +3,9 @@
 
     test_core_unlocked.py [FILTER]      about ten seconds for each case
 
-tests/unlocked/code has a small contract that pays out a token, versions of it that are wrong or call twice, and one that sends
-ether on before it writes anything, each with the bytes of solc 0.8.36. tests/unlocked/specs has the sources. A wrong pair has
-to be rejected at the call and for the expected reason."""
+tests/unlocked/code has a small contract that pays out a token, versions of it that are wrong, call twice or give a reason if
+the token fails, and one that sends ether on before it writes anything, each with the bytes of solc 0.8.36. tests/unlocked/specs
+has the sources. A wrong pair has to be rejected at the call and for the expected reason."""
 import json
 import re
 import subprocess
@@ -33,6 +33,10 @@ CASES = {
     # No write shows here that the frame is not static. A static call can only send on nothing.
     "sends ether before any write": ("pass", "pass", None, None),
     "sends another amount before any write": ("pass-free", "pass", "= amount", None),
+    # A reason behind a call covers every way in which the call can fail.
+    "gives a reason if the token fails": ("says", "says", None, None),
+    "gives another reason than the source": ("says-wrong", "says", r'Abi\.message "no transfer"', None),
+    "gives a reason of its own instead of that of the token": ("says", "its", r"Failure\.passed", None),
 }
 
 

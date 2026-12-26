@@ -28,7 +28,7 @@ RELEASES = "https://binaries.soliditylang.org/linux-amd64/"
 
 # The contracts, with the constructor's arguments for `run`. "Token" there is the address of a token made before.
 CONTRACTS = {"Counter": [], "Packed": [], "Token": [10**24], "Purse": [], "Owned": [30], "Lists": [], "Text": [],
-             "Figures": [], "Vault": ["Token"], "Grid": [], "Plain": [], "Named": [], "Late": [], "Loops": [], "Tiers": []}
+             "Figures": [], "Vault": ["Token"], "Grid": [], "Plain": [], "Named": [], "Late": [], "Loops": [], "Tiers": [], "Echo": []}
 RUNS = (None, 200, 10**6)
 # Version, folder of the sources, EVM (the compiler's own default or the last one that it knew well), via IR, optimiser runs.
 SOLIDITY = [(version, folder, evm, ir, runs) for version, folder, evm, irs in (
@@ -285,6 +285,11 @@ CALLS = {
              (ALICE, "same(string)", ["short"]), (ALICE, "say(string)", ["x" * 65]), (ALICE, "say(string)", ["y" * 31]),
              (ALICE, "text()", []), (ALICE, "say(string)", ["z" * 32]), (ALICE, "text()", []), (ALICE, "say(string)", [""]),
              (ALICE, "size()", [])],
+    "Echo": [(ALICE, "echo(string)", ["short"]), (ALICE, "echo(string)", [""]), (ALICE, "echo(string)", ["y" * 31]),
+             (ALICE, "echo(string)", ["z" * 32]), (ALICE, "echo(string)", [LONG]), (ALICE, "echo(string)", ["x" * 64]),
+             (ALICE, "echo(string)", ["x" * 65]), (ALICE, "pick(bool,string,string)", [1, "left", "y" * 33]),
+             (ALICE, "pick(bool,string,string)", [0, "left", "y" * 33]), (ALICE, "pick(bool,string,string)", [0, "", ""]),
+             (ALICE, "pick(bool,string,string)", [1, "x" * 65, "b"]), (ALICE, "pick(bool,string,string)", [1, "a", "x" * 65])],
     "Figures": [(ALICE, "move(int256)", [-5]), (ALICE, "total()", []), (ALICE, "move(int256)", [-(2**255)]),
                 (ALICE, "move(int256)", [2**255 - 1]), (ALICE, "total()", []), (ALICE, "set(int64)", [-(2**63)]),
                 (ALICE, "grow(int64)", [-1]), (ALICE, "grow(int64)", [7]), (ALICE, "small()", []), (ALICE, "half(int256)", [-7]),

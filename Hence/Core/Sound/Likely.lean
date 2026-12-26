@@ -226,7 +226,7 @@ theorem own_ran {others : A.Memory → Bool → Chain → Game A.Turn}
       have cost := next_priced act
       have less := top_less act
       by_cases h : ∃ x : Child × Bytes × Nat, Adopts cs p q x.1 x.2.1 x.2.2
-      · have rest := ih m entry (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,h.choose.1) :: r) q (by omega)
+      · have rest := ih m entry (if (raised p q).Fails then r else ((Talk.mk p (.created q)).fresh,h.choose.1) :: r) q (by omega)
         refine .of (y := ((A.own others n m entry _ q).eval H).after (note p q) [.child h.choose.1 h.choose.2.1 h.choose.2.2 ⟨p,.created q⟩])
           (asks := (moveCreate p).asked H ++ (A.own others n m entry _ q).asked H)
           (by rw [Game.eval_bind,moveCreate_eval,act]; dsimp only; rw [dite_eq_left h,Game.eval_bind]; rfl)

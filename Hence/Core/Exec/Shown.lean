@@ -152,14 +152,14 @@ def Attempt.again (a : Attempt) (P : Package) (j : State) (now : Nat) : Option (
   guard (Attempt.partners j places seen == places)
   return (k,seen)
 
-/-- The contract that `x` creates. -/
-def Sample.origin (x : Sample) (P : Package) (init : Bytes) (need : Nat) (known : Bool) : Option Stop :=
+/-- The contract that `x` creates. Its world is then `behind`: what others put there, if the contract needs it. -/
+def Sample.origin (x : Sample) (P : Package) (init : Bytes) (need : Nat) (known : Bool) (behind : State → State := id) : Option Stop :=
   let order := x.order P init need
   match birth (H := EVM.Hash.keccak) order (P.initcode init order) with
   | some (.created j) =>
     -- the contract asks its libraries, and somebody has put them at their addresses
     let code := fun a => match P.libraries.find? (·.place = a) with | some L => L.runtime | none => j.ledger.code a
-    some {creation := if known then none else some x, state := {j with ledger := {j.ledger with code}}, time := x.time}
+    some {creation := if known then none else some x, state := behind {j with ledger := {j.ledger with code}}, time := x.time}
   | _ => none
 
 /-- The contract after an upgrade by `who`. -/
@@ -188,10 +188,11 @@ private def Package.follow (P : Package) (C : Option Succession) (j : State) (no
 
 /-- Computed: all of these calls succeed, one after another, and do what they say. `first` is the contract that the example of
 the report creates. With `C` the second version has to be there at the end. -/
-def Shown.holds (x : Shown) (P : Package) (init : Bytes) (need : Nat) (first : Option Stop) (C : Option Succession) : Bool :=
+def Shown.holds (x : Shown) (P : Package) (init : Bytes) (need : Nat) (first : Option Stop) (C : Option Succession)
+    (behind : State → State := id) : Bool :=
   let start := match x.creation with
     | none => first
-    | some c => if C.isNone && c.founds P init need && c.sender < 2^160 && c.time < 2^64 && c.value ≤ ether then c.origin P init need false else none
+    | some c => if C.isNone && c.founds P init need && c.sender < 2^160 && c.time < 2^64 && c.value ≤ ether then c.origin P init need false behind else none
   (do
     let s ← start
     let (j,now,seen) ← P.follow C s.state s.time [] x.before

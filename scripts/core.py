@@ -16,6 +16,10 @@ theorem covers both versions and the step from the first to the second.
 A source can import other files. The package then holds all of them in one
 source.hence. The theorem is about this text, and line numbers refer to it.
 
+A package with implementation.hex is about a contract behind a proxy. The
+account has the bytes in runtime.hex, which pass every call on, and the
+specification is about the bytes in implementation.hex, which another account has.
+
 A contract that SOURCE creates needs a package too. build makes it and puts it
 into PACKAGE/created/NAME, unless --callee gives one. Its source is SOURCE up to
 the end of that contract. verify tests this and proves all of them together.
@@ -70,6 +74,7 @@ LIBRARY = ROOT / ".lake/build/lib/lean"
 ENGINE = "Hence.Core.Certify"
 MODULES = ENGINE, "Hence.Core.Spec.Import"
 FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json")
+BEHIND = "implementation.hex"     # only in the package of a proxy: the code at the address that it names
 LIBRARY_FILES = ("source.hence", "creation.hex", "runtime.hex", "hints.json")
 BLOCK = 2**24
 LONGEST = 2**64     # elements of a list in the storage, see Storage/Chain.lean. The bound for collisions grows with it
@@ -465,6 +470,7 @@ class Part:
     files: list = field(default_factory=list)     # the imported files and the source, with their numbers of lines in `source`
     library: "Part" = None      # its shared mathematics in a contract of its own, see backend/core/placement.py
     spec: dict = None           # what core_spec.lean says about the source
+    proxy: bytes = b""          # what the account itself has, if it is a proxy. `runtime` is then the code of another account
 
     def said(self):
         return self.source, self.creation.hex(), grown(self.runtime, self.hints).hex()
@@ -563,11 +569,11 @@ def data(part, limit, clock, initcode, specs, other={}):
               "laws": "core_laws spec", "limits": "limits", **({"unbounded": rows(map(quote, loose))} if loose else {}),
               **({"holes": rows(f"{{start := {at}, field := {quote(name)}}}" for name, at in holes)} if holes else {})} | other
     limits = "core_limits limits for spec\n"
-    if part.version or part.replaces:
+    if part.version or part.replaces or part.proxy:
         # Only the certificates of other contracts speak about whole histories inside of a call.
         fields["limits"], limits = "[]", ""
     # A wrong slot only makes the proof fail.
-    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) and not (part.version or part.replaces) else None)
+    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) and not (part.version or part.replaces or part.proxy) else None)
     if lock is not None:
         fields["guard"] = f"some {number(lock['slot'])}"
         if lock["windows"]:
@@ -674,6 +680,19 @@ def certificate(main, others, limit, first, clock=None, alone=False, scope=None,
         texts.append(f"namespace {spaces[part.name]}\n{shared(part, limit)}{text}{help_}\n"
                      f"core_member member : source spec package creation{loops}{using}{trying(part)}\n"
                      f"end {spaces[part.name]}\n\n")
+    if main.proxy:
+        # The theorem has no invariants about whole histories yet, only the specification itself.
+        return f"""import {ENGINE}
+set_option hence.core.first {str(first).lower()}
+namespace Certificate
+open Hence Hence.Core
+
+{"".join(texts)}{data(main, limit, clock, initcode, specs)[0]}def proxy : EVM.Bytes := hex "{main.proxy.hex()}"
+
+core_proxied verified : source spec package proxy creation{trying(main)}
+core_report verified{showing(main, search)}
+end Certificate
+"""
     text, loops = data(main, limit, clock, initcode, specs)
     if main.version:
         return f"""import {ENGINE}
@@ -1169,6 +1188,18 @@ def read(package, files=FILES):
     return creation, runtime, hints
 
 
+def behind(package, hints):
+    """The code behind a proxy, or nothing if the package is about no proxy. The hints and the files have to agree."""
+    if (package / BEHIND).is_file() != ("implementation" in hints):
+        raise Rejected("bytes", f"a package of a proxy has {BEHIND}, and its hints describe this code")
+    if "implementation" not in hints:
+        return b""
+    code, known = read_image(package / BEHIND), hints["implementation"]
+    if not isinstance(known, dict) or known.get("size") != len(code) or known.get("sha256") != digest(code):
+        raise Rejected("hints", "the hints belong to a different implementation")
+    return code
+
+
 def steps(spec, op):
     """All steps of one kind in an exported specification."""
     if isinstance(spec, list):
@@ -1238,8 +1269,11 @@ def member(source, package):
     if number and len(runtime) < upgrade.BEGIN:
         raise Rejected("bytes", "the code is shorter than its prologue")
     replaces = version["upgrade"]["from"] if version["upgrade"] else ""
-    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces, version["readings"], version["files"],
-                asked(package, spec["name"], hints), spec)
+    code = behind(package, hints)
+    if code and (number or replaces):
+        raise Rejected("unsupported", "a version with `upgradeable by` or `upgrade from` has its own way to other code, and no proxy in front of it")
+    return Part(spec["name"], text, creation, code or runtime, hints, created(spec), relied(spec), number, replaces, version["readings"], version["files"],
+                asked(package, spec["name"], hints), spec=spec, proxy=runtime if code else b"")
 
 
 def asked(package, name, hints):
@@ -1288,6 +1322,13 @@ LASTING = ("Deploy the new version yourself with the creation code of this packa
            "transaction and put other code there later, and then its creator controls the contract. The certificate cannot see this. The "
            "theorem covers the time after the upgrade only as long as that account keeps the code of this package. The code cannot remove "
            "or replace itself, so under the rules of Cancun it stays in the two cases above.")
+
+PROXIED = ("{name} is a proxy: its own code, runtime.hex, passes every call on to {there}. The theorem covers {name} as long as that account "
+           "has the code of implementation.hex, SHA-256 {code}, from the end of the creation of {name} on. Check that it has this code. The code "
+           "cannot remove or replace itself, so under the rules of Cancun it stays, unless the account was created in the same transaction by creation code that "
+           "can delete it. The certificate cannot see this.")
+REPLACED = (" A call that changes `{field}` still does what the source says. After it other code runs, and nothing is claimed about the contract any "
+            "more. The source says who can make such a call, and whoever can is trusted with the whole contract.")
 
 UNLOCKED = ("The code of {} has no lock. While one of its methods waits for another contract, everybody can call every method, and "
             "receive() too if there is one. The theorem covers these calls. They begin in the state that the source has at this call: what the "
@@ -1371,14 +1412,17 @@ def surrounded(found, family):
 
 def verify(source, package, limit, callees=(), first=False, clock=None, scope=None, search=False):
     main = member(source, package)
-    if scope and (main.version or main.replaces):
-        raise ValueError("a contract with upgrades is always checked as a whole")
+    if scope and (main.version or main.replaces or main.proxy):
+        raise ValueError("a contract with upgrades or behind a proxy is always checked as a whole")
     if scope and scope.only and scope.only not in [m["signature"] for m in main.hints.get("methods", ())] + ["receive()"] * ("receive" in main.hints):
         # Otherwise every path would be left out, and nothing would be open.
         raise ValueError(f"{main.name} has no method {scope.only}")
     # One theorem covers the whole family, so all of its packages are proved together.
     family = related(main, package, callees)
     others = list(family.values())[1:]
+    for part in family.values():
+        if part.proxy and (others or part.library):
+            raise Rejected("unsupported", f"{part.name} stands behind a proxy, and such a contract cannot belong to a family or ask a library yet")
     if main.replaces and (len(others) != 1 or not others[0].version):
         raise Rejected("callee", f"{main.name} belongs to a family of two, itself and the version {main.replaces} that it replaces")
     if main.replaces and (main.hints.get("calls") or main.hints.get("loops")):
@@ -1391,6 +1435,9 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
     agreed(found, family, limit, clock)
     hidden = unobserved(main, found)
     written = [row for part in family.values() for row in part.written()]
+    front = found["behind"]
+    if (bytes.fromhex(front["proxy"].removeprefix("0x")) if front else b"") != main.proxy:
+        raise RuntimeError("the theorem has another proxy than the package")
     if found["engraved"] != written:
         raise RuntimeError("the theorem has other fields in the code than the package")
     settled(found, main, others)
@@ -1400,9 +1447,17 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
                       methods=row["methods"], bounds=SINGLE.format(caller=row["contract"]), depth=DEEPEST) for row in found["libraries"]]
     if main.replaces:
         deployment.append(dict(contract=main.replaces, callee=main.name, condition=LASTING))
+    if front:
+        there = f"0x{front['address']:040x}" if front["address"] is not None else f"the address in `{front['field']}`, slot 0x{front['slot']:064x}"
+        deployment.append(dict(contract=main.name, callee=None, condition=PROXIED.format(name=main.name, there=there, code=digest(main.runtime)) + (
+            REPLACED.format(field=front["field"]) if front["field"] else "")))
+        front = dict(address=front["address"] and f"0x{front['address']:040x}", slot=front["slot"] and f"0x{front['slot']:064x}", field=front["field"],
+                     implementationSha256=digest(main.runtime))
     missed = uncalled(found)
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
-            "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
+            "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.proxy or main.runtime),
+            # only for a proxy: whose code the specification is about
+            **({"behind": front} if front else {}),
             "blockGasLimit": limit, "clock": clock, "moments": found["moments"], "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,

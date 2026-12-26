@@ -176,6 +176,23 @@ theorem Spec.Rule.zeroFrom_zero {r : Spec.Rule} {t : String} {keys : List Spec.T
     · cases h
   · cases h
 
+/-- What an invariant that caps a table says about a key from the cap on. -/
+theorem Spec.Rule.zeroFrom_zero {r : Spec.Rule} {t : String} {keys : List Spec.Ty} {m : Nat} (h : r.zeroFrom t keys = some m)
+    {s : Spec.State} (holds : r.Holds s) {k : Nat} (fit : Spec.keysFit keys [k]) (big : m ≤ k) : s t [k] = 0 := by
+  unfold Spec.Rule.zeroFrom at h
+  split at h
+  · next tys m' t' =>
+    split at h
+    · next ok =>
+      cases h
+      obtain ⟨rfl,rfl,_⟩ := ok
+      have := holds [k] fit
+      simp only [Spec.Expr.True,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,bind,Option.bind,pure,
+        List.getElem?_cons_zero,if_neg (Nat.not_lt.mpr big)] at this
+      split at this <;> simp_all
+    · cases h
+  · cases h
+
 /-- Two states with the same code have the same value in every field that stands there. -/
 theorem Package.graven_same {P : Package} {t : Spec.Table} (graven : P.graven t = true) {s u : Spec.State}
     {code : EVM.Bytes} (fs : P.Fixed code s) (fu : P.Fixed code u) {ks : List Nat} (len : ks.length = t.keys.length) :
@@ -197,8 +214,9 @@ theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
     (small : ∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) : s t.name ks = u t.name ks := by
   have all := ok
   simp only [Package.housed,Bool.and_eq_true,List.all_eq_true,Bool.or_eq_true] at all
-  rcases all.2.2 t mem with (placed | computed) | capped
+  rcases all.2.2 t mem with ((placed | graven) | computed) | capped
   · exact P.placed_same ok placed same len small hs.1 hu.1 mem
+  · exact Package.graven_same graven fs fu len
   rotate_left
   · simp only [Package.capped,Bool.and_eq_true,decide_eq_true_eq] at capped
     obtain ⟨whole,capped⟩ := capped

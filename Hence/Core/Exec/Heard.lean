@@ -44,10 +44,11 @@ theorem Heard.meets {x : Heard} {q : Spec.Request} (made : x.made = none) (sends
 /-- What the specification makes of the answer. -/
 def Heard.reply (x : Heard) : Spec.Request → Spec.Reply
   | .call _ _ sig _ _ =>
-    if x.ok = 0 ∨ x.code = 0 ∧ (x.data = [] ∨ sig.outputs = []) then .failed
-    else ((Abi.results sig.outputs x.data).map .returned).getD .failed
-  | .send .. => if x.ok = 0 then .failed else .returned []
-  | .create .. => if x.ok = 0 then .failed else .returned [x.ok]
+    if x.ok = 0 then .failed x.data else
+    if x.code = 0 ∧ (x.data = [] ∨ sig.outputs = []) then .failed []
+    else ((Abi.results sig.outputs x.data).map .returned).getD (.failed [])
+  | .send .. => if x.ok = 0 then .failed x.data else .returned []
+  | .create .. => if x.ok = 0 then .failed x.data else .returned [x.ok]
 
 def Sent.heard (σ : Val) [Hash] (x : Sent) : Heard :=
   ⟨x.asks σ,σ.var x.id,σ.var (x.id+1),σ.reply x.id,x.during,σ.state x.id,x.made⟩

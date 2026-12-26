@@ -146,14 +146,15 @@ def Package.capped (P : Package) (t : Spec.Table) : Bool :=
   decide (t.value.pieces = [.whole]) && P.spec.invariants.any fun i => (i.rule.zeroFrom t.name t.keys P.spec.tables).any fun m =>
     P.places.any fun (name,p) => name == t.name && p.part == .whole && (P.layout.entries[p.entry]?).any (·.room m p.field)
 
-/-- Every table has cells, or follows from others by an invariant, or has cells below a key from which an invariant makes it
-zero. A table with neither would be missing in what
+/-- Every table has cells, stands in the code, follows from others by an invariant, or has cells below a key from which an
+invariant makes it zero. A table with none of these would be missing in what
 `Stands` and `Valid` say together, see `Package.housed_same`. Two parts never share a bit, every part ends within its
 word, and nothing else has a cell. Every method keeps the keys of its writes within their types, see `Spec.Keyed`. -/
 def Package.housed (P : Package) : Bool :=
   decide (P.places.map fun p => (p.1,p.2.part)).Nodup &&
     (decide (P.places.Pairwise (P.apart · ·)) && P.places.all fun (T,p) => p.shift + P.room T p ≤ 256) &&
-    (P.spec.keyed && P.tabled && P.spec.tables.all fun t => P.placed t || P.computed t || P.capped t)
+    (P.spec.keyed && P.tabled && P.engraved &&
+      P.spec.tables.all fun t => P.placed t || P.graven t || P.computed t || P.capped t)
 
 theorem Package.housed_keyed {P : Package} (ok : P.housed = true) : P.spec.keyed = true := by
   simp only [Package.housed,Bool.and_eq_true] at ok

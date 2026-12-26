@@ -52,7 +52,7 @@ theorem run : package.Runtime where
       · rfl
       rw [List.mem_singleton.mp m]; rfl
     have shape : ∀ l ∈ ((exec (Code.ofBytes runtime) 5 (w.route spec).start).toOption.getD []),
-        l.kind = .reverted ∧ l.data = [] ∧ l.plain = true ∧ l.state.need ≤ w.claim package := by
+        l.kind = .reverted ∧ l.data = .parts [] ∧ l.plain = true ∧ l.state.need ≤ w.claim package := by
       rcases List.mem_cons.mp m with rfl | m
       · decide
       rw [List.mem_singleton.mp m]; decide
@@ -88,11 +88,11 @@ theorem build : package.Built init 617 where
   clear := by decide
   usual c args ok := Abi.create_encoded (by decide) (by decide) (by decide) ok c
   explored := by
-    refine ⟨20,((exec (Code.ofBytes init) 20 (initRoute init.length).start).toOption.getD []),rfl,?_⟩
+    refine ⟨20,((exec (Code.ofBytes init) 20 (birthRoute init.length).start).toOption.getD []),rfl,?_⟩
     intro l m
     have shape : l.plain = true ∧ l.state.need ≤ 617 ∧
         l.state.cost + EVM.Deployment.deposit runtime ≤ 617 ∧ l.kind = .returned ∧
-        l.state.logs = [] ∧ l.data = [⟨.word (.lit 6250493),29,3⟩] ∧ l.state.writes = [] := by
+        l.state.logs = [] ∧ l.data = .parts [⟨.word (.lit 6250493),29,3⟩] ∧ l.state.writes = [] := by
       revert l; decide
     refine ⟨shape.1,shape.2.1,shape.2.2.1,?_⟩
     intro _ σ o pre
@@ -139,8 +139,8 @@ theorem system : package.Assurance init 617 [child] :=
 /-- One of two branches creates a contract, then both create another one. -/
 def twice : Spec.Method where
   name := "twice"
-  body := .branch 0 (.lit 1) (.step 0 [] (.create "Closed" [] [] (.lit 0)) .stop) .stop
-    (.step 0 [] (.create "Closed" [] [] (.lit 0)) .stop)
+  body := .branch 0 (.lit 1) (.step 0 [] (.create "Closed" [] [] (.lit 0) .empty) .stop) .stop
+    (.step 0 [] (.create "Closed" [] [] (.lit 0) .empty) .stop)
 
 /-- 21000 for the transaction, 64 for the selector, 5000 for its own code and
     two times 617 with the part that CREATE keeps back. -/

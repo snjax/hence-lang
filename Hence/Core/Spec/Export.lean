@@ -63,7 +63,12 @@ private def Reason.json : Reason → Json
   | .empty => .null
   | .invalid => tag "invalid" []
   | .text m => tag "text" [m]
+  | .passed => tag "passed" []
   | .error name args => tag "error" [name,list Expr.json args]
+
+/-- The reason of a call that fails, if the source names one. -/
+private def Reason.behind (why : Reason) (step : List (String × Json)) : List (String × Json) :=
+  if why = .empty then step else step ++ [("why",why.json)]
 
 def Trust.json : Trust → Json
   | .abi => tag "abi" []
@@ -80,10 +85,10 @@ private def Step.fields : Step → List (String × Json)
   | .require t why => [("op","require"),("test",t.json),("why",why.json)]
   | .write t keys change => [("op","write"),("table",t),("keys",list Expr.json keys),("change",change.json)]
   | .emit e args => [("op","emit"),("event",e),("args",list Expr.json args)]
-  | .call target m args v trust during => [("op","call"),("target",target.json),("method",m.json),
+  | .call target m args v trust during why => why.behind [("op","call"),("target",target.json),("method",m.json),
       ("args",list Expr.json args),("value",v.json),("trust",trust.json),("during",list Json.str during)]
-  | .send target v => [("op","send"),("target",target.json),("value",v.json)]
-  | .create c inputs args v => [("op","create"),("contract",c),("inputs",list Slot.json inputs),
+  | .send target v why => why.behind [("op","send"),("target",target.json),("value",v.json)]
+  | .create c inputs args v why => why.behind [("op","create"),("contract",c),("inputs",list Slot.json inputs),
       ("args",list Expr.json args),("value",v.json)]
 
 private def named (names : List String) : List (String × Json) :=

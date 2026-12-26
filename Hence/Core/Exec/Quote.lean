@@ -24,6 +24,7 @@ deriving instance Lean.ToExpr for Exec.Owed
 deriving instance Lean.ToExpr for Exec.Fact
 deriving instance Lean.ToExpr for Exec.Src
 deriving instance Lean.ToExpr for Exec.Chunk
+deriving instance Lean.ToExpr for Exec.Out
 deriving instance Lean.ToExpr for Exec.SLog
 deriving instance Lean.ToExpr for Exec.Sent
 deriving instance Lean.ToExpr for Exec.Room

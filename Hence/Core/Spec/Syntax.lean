@@ -190,6 +190,8 @@ inductive Reason where
   | invalid
   | text (message : String)
   | error (name : String) (args : List Expr)
+  /-- What the contract said that was called and failed. It stands only at a call. -/
+  | passed
   deriving Repr, DecidableEq
 
 /-- What is known about the code behind an address. The meaning of a call never
@@ -220,13 +222,14 @@ inductive Step where
   | write (table : String) (keys : List Expr) (change : Change)
   | emit (event : String) (args : List Expr)
   /-- Results become the next variables. While the call runs, every entry to
-      this contract is rejected, except the methods in `during`. -/
+      this contract is rejected, except the methods in `during`. If the call
+      fails, the method fails with `why`, which reads the same values as `args`. -/
   | call (target : Expr) (method : Signature) (args : List Expr) (value : Expr)
-      (trust : Trust) (during : List String)
+      (trust : Trust) (during : List String) (why : Reason)
   /-- Pay ether without calldata. -/
-  | send (target value : Expr)
+  | send (target value : Expr) (why : Reason)
   /-- Deploy a contract of this package. Its address becomes the next variable. -/
-  | create (contract : String) (inputs : List Slot) (args : List Expr) (value : Expr)
+  | create (contract : String) (inputs : List Slot) (args : List Expr) (value : Expr) (why : Reason)
   deriving Repr, DecidableEq
 
 /-- The source line and the names of the new variables are for diagnostics only. -/

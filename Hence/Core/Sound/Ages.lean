@@ -291,22 +291,23 @@ theorem birth_after [H : Hash] {o : Order} {c : Bytes} (lawful : o.Lawful) (h : 
     | reverted | exception | refused => cases h
 
 /-- `Package.Conforms` for a contract in stages. A creation in any world, by a transaction or by other code, begins
-    with the stage `first s`, and every history after it is explained. -/
+    with the stage `first s`, and every history after it is explained. `Begins` is what the world has to have besides, right
+    after the creation. -/
 def Package.Unfolds (P : Package) (init : Bytes) {Stage : Type} (K : Hash → List Bytes → Address → Course Stage)
-    (first : Spec.State → Stage) (Link : Address → State → State → Prop) (Time : Nat → Prop) [H : Hash] (need : Nat) (o : Order)
+    (first : Spec.State → Stage) (Begins : Address → State → Prop) (Link : Address → State → State → Prop) (Time : Nat → Prop) [H : Hash] (need : Nat) (o : Order)
     (l : List Entrance) : Prop :=
   o.Lawful → P.Ticks (blockTime o.world) → Time (blockTime o.world) →
     ∃ asked b, birth o (P.initcode init o) = some b ∧ ¬ Collides H P.layout.risk asked ∧
       P.Begins init asked need o b ∧
       ((P.initcode init o).length ≤ 49152 → o.intrinsic (P.initcode init o) + need ≤ o.gas → P.Settles init asked o b) ∧
-      ∀ j e, b = .created j → Among o.me (Link o.me) Time j l e →
+      ∀ j e, b = .created j → Begins o.me j → Among o.me (Link o.me) Time j l e →
         (∀ i ∈ l, ∀ p ∈ (runGame i.world i.frame).asked H, p ∈ asked) ∧
         ∀ s, P.At asked (account o.me j) (.idle s) → (K H asked o.me).Explains (first s) Time l e
 
 /-- `Open.Guarantee` for a contract in stages. -/
 structure Package.Pledge (P : Package) (init : Bytes) (need : Nat) {Stage : Type}
-    (K : Hash → List Bytes → Address → Course Stage) (first : Spec.State → Stage) (Link : Address → State → State → Prop)
-    (Time : Nat → Prop) : Prop where
+    (K : Hash → List Bytes → Address → Course Stage) (first : Spec.State → Stage) (Begins : Address → State → Prop)
+    (Link : Address → State → State → Prop) (Time : Nat → Prop) : Prop where
   /-- Every bound of the statement fits a block. -/
   affordable : P.Affordable init need
   /-- No two methods share a selector. -/
@@ -316,48 +317,48 @@ structure Package.Pledge (P : Package) (init : Bytes) (need : Nat) {Stage : Type
   exact : ∀ [H : Hash] (asked : List Bytes) (o : Order) (l : List Entrance),
     (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
     (∀ j, birth o (P.initcode init o) = some (.created j) → ∀ b ∈ hashedRuns Entrance.turn l j, b ∈ asked) →
-    ¬ Collides H P.layout.risk asked → P.Unfolds init K first Link Time need o l
+    ¬ Collides H P.layout.risk asked → P.Unfolds init K first Begins Link Time need o l
   /-- For a random hash, an adversary that computes at most `queries` hashes and makes the contract burn at most
       `gas` gas almost never sees anything else. -/
   likely : ∀ (A : Adversary) (queries gas : Nat),
     (∀ H, A.alone P init H ≤ queries) → (∀ H, A.burnt P init H ≤ gas) →
     ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.among P init).asked H, p ∈ domain) →
     ∀ H, Pr domain H (fun G =>
-        ¬ P.Unfolds init K first Link Time (H := G) need (A.order.eval G) ((A.among P init).eval G).1) ≤
+        ¬ P.Unfolds init K first Begins Link Time (H := G) need (A.order.eval G) ((A.among P init).eval G).1) ≤
       ((P.layout.risk.cost (queries + gas/30) : Nat) : Rat) / (2^256 : Nat)
 
 omit H in
 /-- What the stages, the creation and the prices have to say together. -/
 theorem Package.pledge {P : Package} {init : Bytes} {need : Nat} {K : Hash → List Bytes → Address → Course Stage}
-    {first : Spec.State → Stage} {Link : Address → State → State → Prop} {Time : Nat → Prop}
+    {first : Spec.State → Stage} {Begins : Address → State → Prop} {Link : Address → State → State → Prop} {Time : Nat → Prop}
     (creation : P.Constructor init need) (affordable : P.Affordable init need) (wire : Abi.static P.spec = true)
     (holds : ∀ (H : Hash) (asked : List Bytes) (me : Address), ¬ Collides H P.layout.risk asked →
       World.Calls.precompile me = false → (K H asked me).Holds me asked)
-    (start_ : ∀ (H : Hash) {asked : List Bytes} {me : Address} {j : State} {s : Spec.State}, Time (blockTime j) →
+    (start_ : ∀ (H : Hash) {asked : List Bytes} {me : Address} {j : State} {s : Spec.State}, Time (blockTime j) → Begins me j →
       P.At asked (account me j) (.idle s) → (K H asked me).At j (first s))
     (next : ∀ (H : Hash) {asked : List Bytes} {me : Address} {j k : State} {s : Stage}, (K H asked me).At j s →
       Between me (Link me) Time j k → (K H asked me).At k s) :
-    P.Pledge init need K first Link Time := by
+    P.Pledge init need K first Begins Link Time := by
   have lives : ∀ (H : Hash) (asked : List Bytes) (o : Order) (l : List Entrance),
       (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
       (∀ j, birth (H := H) o (P.initcode init o) = some (.created j) →
         ∀ b ∈ hashedRuns (H := H) Entrance.turn l j, b ∈ asked) →
-      ¬ Collides H P.layout.risk asked → P.Unfolds init K first Link Time (H := H) need o l := by
+      ¬ Collides H P.layout.risk asked → P.Unfolds init K first Begins Link Time (H := H) need o l := by
     intro H asked o l made called safe ok tick time
     obtain ⟨b,done,begins⟩ := creation.creates ok tick made safe
-    refine ⟨asked,b,done,safe,begins,begins.decided,fun j e eq among => ?_⟩
+    refine ⟨asked,b,done,safe,begins,begins.decided,fun j e eq there among => ?_⟩
     subst eq
     have all : ∀ i ∈ l, ∀ p ∈ (runGame i.world i.frame).asked H, p ∈ asked := fun i m p mp =>
       called j done p (among.hashes.2 j i m p mp)
     refine ⟨all,fun s ready => ?_⟩
     have same : blockTime j = blockTime o.world := (birth_after ok done).1
     refine among.explained (holds H asked o.me safe ok.native) (next H) (fun i m x mx => ?_) .first
-      (start_ H (by rw [same]; exact time) ready)
+      (start_ H (by rw [same]; exact time) there ready)
     have own := among.owned i m
     exact all i m x (by rw [runGame_asked H (by rw [own.2]; exact ok.native)]; exact mx)
   exact ⟨affordable,wire,creation.usual,fun asked o l made called safe => lives _ asked o l made called safe,
     fun A queries gas less cheap _ nodup cover H =>
-      A.among_sound P init P.layout.risk (fun G o l => P.Unfolds init K first Link Time (H := G) need o l)
+      A.among_sound P init P.layout.risk (fun G o l => P.Unfolds init K first Begins Link Time (H := G) need o l)
         lives queries gas less cheap nodup cover H⟩
 
 end Hence.Core

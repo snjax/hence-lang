@@ -32,6 +32,8 @@ inductive Failure where
   | invalid
   | text (message : String)
   | error (name : String) (args : List Nat)
+  /-- Exactly these bytes. Another contract failed with them, and the method passes them on. -/
+  | passed (data : List UInt8)
   deriving Repr, DecidableEq
 
 structure Log where
@@ -51,11 +53,25 @@ inductive Request where
   deriving Repr, DecidableEq
 
 /-- `failed` covers a reverted call, a method call to an address without code
-    and return data that does not match the ABI. -/
+    and return data that does not match the ABI. `data` is what the other contract
+    said when it reverted, and empty in all other cases. -/
 inductive Reply where
-  | failed
+  | failed (data : List UInt8)
   | returned (values : List Nat)
   deriving Repr, DecidableEq
+
+/-- What the other contract said when it failed. -/
+def Reply.said : Reply → List UInt8
+  | .failed data => data
+  | .returned _ => []
+
+def Reply.Fails : Reply → Prop
+  | .failed _ => True
+  | .returned _ => False
+
+instance : (r : Reply) → Decidable r.Fails
+  | .failed _ => .isTrue trivial
+  | .returned _ => .isFalse id
 
 /-- The state other contracts may observe during a call, and the methods they
     may enter. Without a window every entry is rejected. -/

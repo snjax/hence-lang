@@ -106,7 +106,7 @@ structure Assumption where
   deriving Repr, DecidableEq
 
 def Step.assumes : Step → List Assumption
-  | .call _ m _ _ (.assumed name law) _ => if law == .lit 1 then [] else [⟨name,m,law⟩]
+  | .call _ m _ _ (.assumed name law) _ _ => if law == .lit 1 then [] else [⟨name,m,law⟩]
   | _ => []
 
 def Body.assumes : Body → List Assumption

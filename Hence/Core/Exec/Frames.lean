@@ -122,16 +122,16 @@ theorem Told.reply {flow : Spec.Flow} {pre : List Sent} {x : Sent} {v : Talk} (h
   cases made : x.made with
   | some name =>
     rw [made] at answer
-    obtain ⟨p,rest,e,top⟩ := answer
+    obtain ⟨p,rest,e,top,said⟩ := answer
     cases e
     cases q with
     | call | send =>
       have none_ : x.made = none := meets.1
       rw [made] at none_; cases none_
     | create =>
-      change (match p.cpu.stack with | [] | 0 :: _ => Spec.Reply.failed | a :: _ => .returned [a]) =
-        if σ.var x.id = 0 then .failed else .returned [σ.var x.id]
-      rw [top]
+      change (match p.cpu.stack with | [] | 0 :: _ => Spec.Reply.failed p.returnData | a :: _ => .returned [a]) =
+        if σ.var x.id = 0 then .failed (σ.reply x.id) else .returned [σ.var x.id]
+      rw [top,said]
       generalize σ.var x.id = w
       cases w with
       | zero => rfl
@@ -142,18 +142,16 @@ theorem Told.reply {flow : Spec.Flow} {pre : List Sent} {x : Sent} {v : Talk} (h
     rintro name inputs args value rfl
     have : x.made = some name := meets.1
     rw [made] at this; cases this
-  rcases answer with ⟨e,no⟩ | ⟨t,b,e,ok,data,code⟩
+  rcases answer with ⟨e,no,quiet⟩ | ⟨t,b,e,ok,data,code⟩
   · cases e
     cases q with
-    | call => exact (ite_eq_left (.inl no)).symm
-    | send => exact (ite_eq_left no).symm
+    | call | send => exact ((ite_eq_left no).trans (congrArg Spec.Reply.failed quiet)).symm
     | create => exact absurd rfl (plain _ _ _ _)
   · cases e
-    have failed (bad : b.exit.success = false) : (x.heard σ).reply q = .failed := by
+    have failed (bad : b.exit.success = false) : (x.heard σ).reply q = .failed (World.Calls.data b.exit) := by
       rw [bad] at ok
       cases q with
-      | call => exact ite_eq_left (.inl ok)
-      | send => exact ite_eq_left ok
+      | call | send => exact (ite_eq_left ok).trans (congrArg Spec.Reply.failed data)
       | create => exact absurd rfl (plain _ _ _ _)
     change Abi.reply (b.pending.ledger.code t.child.codeAt) q b.exit = _
     obtain ⟨pending,exit,left,seen⟩ := b
@@ -165,7 +163,7 @@ theorem Told.reply {flow : Spec.Flow} {pre : List Sent} {x : Sent} {v : Talk} (h
       cases q with
       | call to v sig args trust =>
         unfold Abi.reply Heard.reply Sent.heard
-        simp only [ok,code,data,List.length_eq_zero_iff,Nat.one_ne_zero,false_or]
+        simp only [ok,code,data,List.length_eq_zero_iff,Nat.one_ne_zero,↓reduceIte]
       | send => unfold Abi.reply Heard.reply Sent.heard; simp only [ok,Nat.one_ne_zero,↓reduceIte]
       | create => exact absurd rfl (plain _ _ _ _)
     | reverted | exception | refused => rw [failed rfl]; cases q <;> rfl
@@ -303,7 +301,7 @@ arguments that it may expect. `helps` are the places where it asks a library. -/
 structure Package.CheckedFor (P : Package) (N : Exec.Needs) (helps : List Exec.Help := []) : Prop where
   /-- The heads of loops are chosen freely. -/
   explored : ∀ w ∈ Exec.ways P.spec, ∃ cuts n ls,
-    Exec.exec ((P.code helps).cutting cuts) n (Exec.Route.start (w.given N ++ w.route P.spec)) = .ok ls ∧
+    Exec.exec ((P.code helps).cutting cuts) n (Exec.Route.start (w.begin P N)) = .ok ls ∧
     (∀ l ∈ ls, l.Void ∨ l.state.need ≤ w.claim P) ∧ ∀ l ∈ ls, l.Settled P (w.doors P)
   /-- The constructors of the contracts that it creates can run under CREATE. -/
   kids : ∀ x ∈ P.children, Exec.Quiet x.2
@@ -471,13 +469,17 @@ theorem reaches (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e 
     (fair : Open.Fairly me (P.rules asked me) vs) (served : P.Served vs) : Reaches P asked me φ j f vs p := by
   obtain ⟨w,mem,facts,claim,target⟩ := ways_cover P (entryVal asked j f)
   obtain ⟨cuts,n,ls,ok,bound,settled⟩ := cert.explored w mem
-  have start_ := entry_rep (asked := asked) (j := j) (f := f) (left := fun _ => 0) (w.given N ++ w.route P.spec)
+  have known : ∀ x ∈ P.known, x.holds (entryVal asked j f) := known_holds (open_wf e) fun free => by
+    rcases entry_doors (σ := entryVal asked j f) cert e rfl rfl target with ⟨_,s,_,_,stands,valid⟩ | ⟨shut,_⟩
+    · exact ⟨s,stands,valid.1⟩
+    · exact absurd (fun _ some_ => nomatch free.symm.trans some_) shut
+  have start_ := entry_rep (asked := asked) (j := j) (f := f) (left := fun _ => 0) (w.begin P N)
   have set : Setting P asked me φ ((P.code helps).cutting cuts) (entryVal asked j f) :=
     ⟨⟨e.own.1,e.own.2,e.at_,e.tick,rfl⟩,rfl,fun x h => (((P.text_for h).entire (h.1.trans (Code.ofHoles_size ..).symm)).facing _).cutting _,⟨helps,rfl,cert.aided⟩,cert.kids⟩
   obtain ⟨pays,shown⟩ := owes cert e target settled
-  have stage : Stage ((P.code helps).cutting cuts) (P.claim f.data) 0 ls (entryVal asked j f) (Route.start (w.given N ++ w.route P.spec)) (start j f)
+  have stage : Stage ((P.code helps).cutting cuts) (P.claim f.data) 0 ls (entryVal asked j f) (Route.start (w.begin P N)) (start j f)
       false [] :=
-    ⟨⟨n,ls,ok,fun _ m => m⟩,open_wf e,fun x m => (List.mem_append.mp m).elim (Needs.given needs target x) (facts x),Nat.succ_pos 0,start_.toAt,Nat.le_refl _,Nat.le_refl _,Nat.le_refl _,nofun,
+    ⟨⟨n,ls,ok,fun _ m => m⟩,open_wf e,fun x m => (List.mem_append.mp m).elim (fun m => (List.mem_append.mp m).elim (Needs.given needs target x) (known x)) (facts x),Nat.succ_pos 0,start_.toAt,Nat.le_refl _,Nat.le_refl _,Nat.le_refl _,nofun,
       Nat.succ_pos 0,.inl rfl,e.sized,e.sane.ether,rfl,fun l m => claim ▸ bound l m,.nil,nofun,pays,nofun⟩
   obtain ⟨⟨_,σ,t,hot,hs,new,ag,_,stage,sent,tells,past,unmet,threads⟩,fed⟩ := follow path stage set shown trivial fair served
   obtain ⟨m,τ,u,hot,hs,ag',told,same,none_,stage⟩ := stage.land
@@ -565,7 +567,7 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
       · exact absurd (l.free_opens free holds) shut
       · rw [kind] at undone act ⊢
         refine ⟨_,.failed .empty 0 _ (.nil _) (by rw [flow]; exact .now) ?_ (undone rfl) fun _ => paid (by rw [kind]; nofun),by rw [undone rfl]; exact e.at_⟩
-        rw [List.isEmpty_iff.mp empty]; rfl
+        rw [Out.isEmpty_iff.mp empty]; rfl
   by_cases silent : l.quits P = true ∧ ∃ i ∈ l.state.aids, σ.var i = 0 ∨ σ.reply i = []
   · -- a library did not answer, or nobody was there
     obtain ⟨quits,i,mem,silent⟩ := silent
@@ -573,7 +575,7 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
       by_cases zero : σ.var i = 0
       · exact ((excused i mem).1 zero).imp_right .inl
       · exact .inr (.inr ((excused i mem).2 zero (silent.resolve_left zero)))
-    simp only [Leaf.quits,Bool.and_eq_true,Bool.not_eq_true',List.isEmpty_eq_false_iff,decide_eq_true_eq,List.isEmpty_iff] at quits
+    simp only [Leaf.quits,Bool.and_eq_true,Bool.not_eq_true',List.isEmpty_eq_false_iff,decide_eq_true_eq,Out.isEmpty_iff] at quits
     obtain ⟨⟨⟨asks,_⟩,kind⟩,data⟩ := quits
     have paid := paid (by rw [kind]; nofun)
     rw [kind] at undone ⊢

@@ -60,12 +60,12 @@ CREDIT = "credit(address,uint256)"
 class Case:
     """A contract, where its tables lie, and what must not pass. A fault is a pair of texts, the second one takes the place of the first in
     the body, or it changes the hints, or it is a list of both."""
-    def __init__(self, tables, signature, says, body, entries, places, faults):
+    def __init__(self, tables, signature, says, body, entries, places, faults, init=""):
         name, _, types = signature.partition("(")
         inputs = ", ".join(f"{'who' if i == 0 else 'n' if t == 'uint256' else 'to'}: {t}" for i, t in enumerate(types[:-1].split(",")))
         said = says if says.startswith("external") else f"external {name}({inputs}) {{\n    {says}\n  }}"
         self.source = f"contract Store {{\n  {tables}\n\n  constructor() payable {{}}\n\n  {said}\n}}\n"
-        self.signature, self.body, self.entries, self.places, self.faults = signature, body, entries, places, faults
+        self.signature, self.body, self.entries, self.places, self.faults, self.init = signature, body, entries, places, faults, init
 
 
 def path(root, *steps, fields=1):
@@ -129,6 +129,10 @@ VYPER_PLACES = {"name.length": place(0), "name.0": place(0, 1), "name.1": place(
 ITEM = "entity Item(i: uint256) { value: uint256 }\n  invariant each r: Item, r < length || r.value == 0"
 PUSH = "require length + 1 < 2^{0}\n    Item(length).value = who\n    length = length + 1"
 PUSHED = "0 SLOAD DUP1 1 ADD DUP1 {0} SHR @fail JUMPI 0 SSTORE 0 0 MSTORE 32 0 KECCAK ADD 4 CALLDATALOAD SWAP1 SSTORE"
+
+# A constructor that clears from a hash to the same hash plus the length in a slot of the new account, as solc 0.8.4 clears
+# the words of an old long string that a new contract does not have.
+EMPTY = "0 0 KECCAK DUP1 0 SLOAD ADD :loop DUP2 DUP2 GT ISZERO @done JUMPI 0 DUP3 SSTORE SWAP1 1 ADD SWAP1 @loop JUMP :done POP POP"
 
 # Each number of words has its own exit.
 TEXT = ("0 SLOAD DUP1 1 AND @fail JUMPI DUP1 255 AND 1 SHR 32 0 MSTORE DUP1 32 MSTORE SWAP1 255 NOT AND 64 MSTORE "
@@ -269,6 +273,10 @@ CASES = {
         "old bytes of a longer string kept": ("SWAP1 1 SHL ADD 0 SSTORE", "SWAP1 1 SHL ADD 0 SLOAD 255 NOT AND OR 0 SSTORE"),
         "a short string marked as long": ("SWAP1 1 SHL ADD 0 SSTORE", "SWAP1 1 SHL ADD 1 OR 0 SSTORE"),
     }),
+    "empty loop in the constructor": Case(UNITS, CREDIT, CREDITS, f"{SMALL} {add(hashed(WHO, 1))} {LAST}", [ONE, {"scalar": [0]}],
+                                          {"units": place(0), "last": place(1)}, {
+        "a constructor that clears one word behind the hash": ("0 SLOAD ADD", "1 ADD"),
+    }, init=EMPTY),
     # A string that may be longer than 31 bytes needs more than its slot.
     "string of 32 bytes in its slot": Case("state name: String[32]", "name()", "external view name() = name", TEXT, [{"scalar": [0]}],
                                            {"name": {"entry": 0, "field": 0, "part": "head"}}, {}),
@@ -357,16 +365,19 @@ REFUSED = {"array without an invariant", "string of 32 bytes in its slot", "list
 
 def package(case, folder, fault=None):
     """Writes the package of a case, with its fault if there is one."""
-    body, changes = case.body, []
+    body, init, changes = case.body, case.init, []
     for x in fault if isinstance(fault, list) else [fault] if fault else []:
-        if isinstance(x, tuple):
-            assert x[0] in body, f"the body has no {x[0]}"
+        if isinstance(x, tuple) and x[0] in body:
             body = body.replace(*x)
+        elif isinstance(x, tuple):
+            assert x[0] in init, f"neither the body nor the constructor has {x[0]}"
+            init = init.replace(*x)
         else:
             changes.append(x)
     runtime = assembled(method(case.signature, body))
-    start = b"\x61" + len(runtime).to_bytes(2) + b"\x80\x60\x0a\x3d\x39\x3d\xf3"     # PUSH2 n DUP1 PUSH1 10 RETURNDATASIZE CODECOPY RETURNDATASIZE RETURN
-    assert len(start) == 10
+    first = assembled(init) if init else b""
+    # PUSH2 n DUP1 PUSH2 start RETURNDATASIZE CODECOPY RETURNDATASIZE RETURN
+    start = first + b"\x61" + len(runtime).to_bytes(2) + b"\x80\x61" + (len(first) + 11).to_bytes(2) + b"\x3d\x39\x3d\xf3"
     creation = start + runtime
     folder.mkdir(parents=True)
     source = folder / "Store.hence"

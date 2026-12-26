@@ -10,7 +10,7 @@ namespace Spec
 /-- The methods that calls in the body leave open. -/
 def Body.during : Body → List String
   | .stop | .ret _ => []
-  | .step _ _ (.call _ _ _ _ _ ms) rest => ms ++ rest.during
+  | .step _ _ (.call _ _ _ _ _ ms _) rest => ms ++ rest.during
   | .step _ _ _ rest => rest.during
   | .branch _ _ yes no rest => yes.during ++ (no.during ++ rest.during)
   | .inline _ _ _ _ body rest => body.during ++ rest.during
@@ -26,7 +26,7 @@ variable {p : Core.Spec} {first : Bool} {c : Ctx} {ms : List String}
 private theorem step_within {st : Step} (inside : ∀ n ∈ (Body.step 0 [] st .stop).during, n ∈ ms)
     {next : Frame → Flow} (go : ∀ g, (next g).Within ms) (f : Frame) : (st.run p first c f next).Within ms := by
   cases st with
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     have inside : ∀ n ∈ during, n ∈ ms := fun n m => inside n (List.mem_append_left _ m)
     dsimp only [Step.run]
     repeat' first

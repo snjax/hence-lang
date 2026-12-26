@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from ..core.evm import selector
+from ..core.evm import keccak, selector
 from . import families, term, walk
 
 FORMAT = "hence-lift/1"
@@ -182,12 +182,52 @@ def step(s):
 
 # Hints
 
+# Texts that contracts compute their large slots from. The checker believes in such a slot only together with its text.
+TEXTS = {"erc1967": [f"eip1967.proxy.{x}" for x in ("implementation", "admin", "beacon", "rollback")],
+         "keccak": ["org.zeppelinos.proxy.implementation", "PROXIABLE"],
+         "erc7201": [f"openzeppelin.storage.{x}" for x in (
+             "Initializable", "Ownable", "Ownable2Step", "AccessControl", "AccessControlEnumerable", "AccessControlDefaultAdminRules", "AccessManaged",
+             "Pausable", "ReentrancyGuard", "Nonces", "EIP712", "Votes", "ERC20", "ERC20Capped", "ERC20Wrapper", "ERC4626", "ERC721",
+             "ERC721Enumerable", "ERC721URIStorage", "ERC1155", "ERC1155Supply", "ERC1155URIStorage")]}
+
+
+def named(slot):
+    """The slot as the hints have it: a number, or a text and what is added to its slot. Unknown large ones stay numbers, and the checker
+    refuses them."""
+    for kind, texts in TEXTS.items() if slot >= 2**128 else ():
+        for text in texts:
+            at = int.from_bytes(keccak(text.encode())) - (kind != "keccak")
+            if kind == "erc7201":
+                at = int.from_bytes(keccak(at.to_bytes(32))) >> 8 << 8
+            if at <= slot < at + 2**16:
+                return {kind: text, **({"plus": slot-at} if slot > at else {})}
+    return slot
+
+
 class Unlinked(Exception):
     pass
 
 
-def entries(lifted, spec, link):
-    """The layout and the place of each table of the specification."""
+def seat(proxy):
+    """Where the address of the other code stands in a proxy: a number of its code, or `("slot", k)`. Every way through it has to agree."""
+    found = set()
+    try:
+        w = walk.Walk(proxy, fixed={})
+        for t in (w.run(0x12345678), w.run(None, data=False)):
+            for s in (s for b in nodes(t) for s in b.steps if s[0] == "call" and s[2][0] == "delegatecall"):
+                to = s[3]
+                if isinstance(to, tuple) and to[0] == "and" and to[1] == 2**160-1:
+                    to = to[2]
+                found.add(to if isinstance(to, int) else ("slot", to[2]) if to[0] == "load" and isinstance(to[2], int) else None)
+    except walk.Lost as e:
+        raise Unlinked(f"the proxy, pc {e.pc}: {e.why}") from e
+    if len(found) != 1 or None in found:
+        raise Unlinked("the proxy does not take the address of the other code from its own code or from a literal slot")
+    return found.pop()
+
+
+def entries(lifted, spec, link, slot=None):
+    """The layout and the place of each table of the specification. SLOT is where a proxy in front of the code has the address."""
     given, rows, places, seen = link.get("tables", {}), [], {}, {}
     # A view of the specification that shows a table shows the same one in the code.
     views = {}
@@ -211,6 +251,10 @@ def entries(lifted, spec, link):
         if not found and len(fixed) == 1 and not t["keys"]:     # a value in the code
             places[name] = {"code": fixed[0]["places"]} if fixed[0]["behind"] is None else {"behind": fixed[0]["behind"]}
             continue
+        if not found and slot is not None and not t["keys"]:    # the code itself may read this slot, or not know it
+            found = [x for x in lifted["tables"] if x["root"]+x["offset"] == slot and not x["steps"]] or \
+                [{"name": name, "root": slot, "offset": 0, "shift": 0, "bits": 160, "steps": [], "keys": []}]
+            slot = None
         if len(found) != 1:
             raise Unlinked(f"{name}: " + ("several tables fit: " + ", ".join(x["name"] for x in found) if found else f"the code has no table {wanted}")
                            + ". Name one under tables in link.json")
@@ -240,19 +284,20 @@ def entries(lifted, spec, link):
     out = []
     for r in rows:
         if not r["steps"]:
-            out.append({"scalar": [r["root"]+o for o in r["offsets"]]})
+            out.append({"scalar": [named(r["root"]+o) for o in r["offsets"]]})
         else:
             fields = max(r["offsets"])+1
             for name, p in places.items():
                 if "entry" in p and rows[p["entry"]] is r:
                     p["field"] = r["offsets"][p["field"]]
-            out.append({"root": r["root"], "steps": r["steps"], "fields": fields})
+            out.append({"root": named(r["root"]), "steps": r["steps"], "fields": fields})
     return {"entries": out, "tagBytes": 32, "fieldBits": 0}, places
 
 
-def hints(lifted, spec, link, runtime, creation):
-    """hints.json for this specification."""
-    layout, places = entries(lifted, spec, link)
+def hints(lifted, spec, link, runtime, creation, proxy=None):
+    """hints.json for this specification. With PROXY the account has these bytes, and RUNTIME stands at the address that they name."""
+    place = seat(proxy) if proxy else None
+    layout, places = entries(lifted, spec, link, place[1] if isinstance(place, tuple) else None)
     gas = {m["signature"]: m["gas"] for m in lifted["methods"]} | link.get("gas", {})
     methods = []
     for m in spec["methods"]:
@@ -263,15 +308,15 @@ def hints(lifted, spec, link, runtime, creation):
     extra = [s for s in gas if s not in known]
     if extra:
         raise Unlinked("the specification lacks " + ", ".join(extra))
-    where = creation.find(runtime)
     fixed = {i["rule"][1][1][1] for i in spec.get("invariants", ()) if i["rule"][0] == "holds" and i["rule"][1][0] == "eq" and i["rule"][1][1][0] == "read"
              and isinstance(i["rule"][1][2], int)}
     still = {int(s, 16) for s, _ in lifted.get("still", ())}
     for name, p in places.items():
         if "entry" in p and "scalar" in (row := layout["entries"][p["entry"]]) and row["scalar"][p["field"]] in still and name.partition(".")[0] not in fixed:
             print(f"  {name} never changes after the creation. Without `invariant {name} == ...` the checker does not know this, and loops over it have no end", file=sys.stderr)
-    return {"format": "hence-core-hints/1", "name": spec["name"], "runtime": about(runtime),
+    where = creation.find(proxy or runtime)
+    return {"format": "hence-core-hints/1", "name": spec["name"], "runtime": about(proxy or runtime), **({"implementation": about(runtime)} if proxy else {}),
             "creation": about(creation) | {"runtimeOffset": where, "argsOffset": len(creation)}, "layout": layout, "places": places,
-            "methods": methods, "idle": link.get("idle", lifted["idle"]), "cuts": link.get("cuts", []), "loops": link.get("loops", []), "counted": lifted.get("counted", []), "functions": [],
+            "methods": methods, "idle": link.get("idle", lifted["idle"]), "cuts": link.get("cuts", []), "loops": link.get("loops", []), "counted": sorted({*lifted.get("counted", []), *link.get("counted", [])}), "functions": [],
             "lock": link.get("lock", {"slot": lifted["transient"][0], "windows": []} if lifted["transient"] else None),
             "calls": lifted["calls"], "lines": [], **({"receive": {"gas": {"max": gas["receive()"]}}} if "receive()" in gas else {}), **({"example": link["example"]} if "example" in link else {})}

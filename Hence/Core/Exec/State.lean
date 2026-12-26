@@ -13,6 +13,8 @@ inductive Fact where
   | readOnly (b : Bool)
   /-- The invariant of a loop at its head. -/
   | law (l : Law) (args : List W)
+  /-- Nothing stood in the storage at entry, as in a new account. -/
+  | blank
   deriving DecidableEq, Repr, Hashable
 
 structure SLog where
@@ -82,6 +84,7 @@ def Fact.holds (ρ : Val) : Fact → Prop
   | .name i w => ρ.var i = w.den ρ
   | .readOnly b => ρ.frame.readOnly = b
   | .law l args => l.holds (args.map (W.den ρ)) 0
+  | .blank => ∀ k, ρ.store 0 k = 0
 
 def SLog.den (ρ : Val) (l : SLog) : Storage.Log :=
   ⟨ρ.frame.owner.val, l.topics.map (W.den ρ), l.data.den ρ⟩
@@ -161,6 +164,7 @@ def Fact.within (n : Nat) : Fact → Bool
   | .name i w => i < n && w.within n
   | .readOnly _ => true
   | .law _ args => args.all (W.within n)
+  | .blank => true
 
 def Sym.within (n : Nat) (s : Sym) : Bool :=
   (s.high.all (Room.within n) && s.aids.all (· < n)) && s.stack.all (W.within n) && s.mem.within n && s.writes.within n && s.twrites.within n &&
@@ -297,6 +301,9 @@ theorem Agree.fact (h : Agree n ρ σ) {f : Fact} (ok : f.within n = true) :
     simp only [Fact.holds,h.den ok.2,h.var i ok.1]
   | readOnly b => simp only [Fact.holds,h.frame]
   | law l args => simp only [Fact.holds,h.words ok]
+  | blank =>
+    change (∀ k, σ.base.ledger.state.current σ.frame.owner k = 0) ↔ ∀ k, ρ.base.ledger.state.current ρ.frame.owner k = 0
+    rw [h.base,h.frame]
 
 theorem Agree.holds (h : Agree n ρ σ) (ok : s.within n = true) (all : s.holds ρ) :
     s.holds σ := by

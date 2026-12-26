@@ -12,7 +12,7 @@ def Goes (ρ : Val) (p : Process) (cost guard : Nat) (s : Sym) : Prop :=
   ∃ c g cpu j, step p = advance p c g cpu j ∧ 0 < c ∧ c ≤ cost ∧ g ≤ guard ∧
     At ρ s (next p c cpu j)
 
-def Halts (ρ : Val) (p : Process) (cost : Nat) (k : Kind) (data : Mem) : Prop :=
+def Halts (ρ : Val) (p : Process) (cost : Nat) (k : Kind) (data : Out) : Prop :=
   match k with
   | .fault => step p = .halt .exception 0
   | k => ∃ c, c ≤ cost ∧ step p =
@@ -287,6 +287,22 @@ theorem pure_further {n g : Nat} {t : List Nat} (op : (code[f.pc]?.getD 0).toNat
      rw [show width _ = 0 from rfl]
      simp only [Nat.lt_irrefl,↓reduceIte,is,Nat.reduceLeDiff,false_and])
 
+theorem step_returndatacopy {dst off k : Nat} {r : List Nat} (op : opcode p = 0x3e)
+    (st : p.cpu.stack = dst :: off :: k :: r) :
+    step p = if p.returnData.length < off + k then .halt .exception 0 else
+      advance p (3+3*words k+expand p.cpu.memory dst k) 0
+        ⟨p.cpu.pc+1,r,put p.cpu.memory dst (slice p.returnData off k)⟩ p.journal := by
+  rw [← copy_eq]
+  unfold opcode at op
+  rw [Execution.step,EVM.Storage.step,EVM.step]
+  dsimp only
+  rw [op]
+  change extra p = _
+  rw [extra]
+  dsimp only
+  rw [op,st]
+  rfl
+
 theorem step_calldatacopy {dst off k : Nat} {r : List Nat} (op : opcode p = 0x37)
     (st : p.cpu.stack = dst :: off :: k :: r) :
     step p = advance p (3+3*words k+expand p.cpu.memory dst k) 0
@@ -447,7 +463,7 @@ theorem At.warmSlot (h : At ρ s p) {k : W} (mem : k ∈ s.warm) :
 
 theorem sload_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (op : opcode p = 0x54) {k : W} {r : List W}
     (st : s.stack = k :: r) : Goes ρ p (if k ∈ s.warm then 100 else 2100) 0
-      {s.step (s.writes.load s.path (.sel s.epoch) k :: r) with warm := k :: s.warm} := by
+      {s.step (s.writes.load s.path (fun k => (W.sel s.epoch k).settled s.path) k :: r) with warm := k :: s.warm} := by
   have stk : p.cpu.stack = k.den ρ :: r.map (W.den ρ) := by rw [h.stack,st]; rfl
   refine ⟨_,_,_,_,step_sload op stk,?_,?_,Nat.le_refl _,regas h.env _,congrArg (·+1) h.pc,?_,
     h.mem,h.ret,?_⟩
@@ -457,7 +473,7 @@ theorem sload_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (op : opcod
     simpa using this
   · change _ :: _ = _ :: _
     congr 1
-    rw [Writes.load_den wf path _ (ρ.store s.epoch) (fun _ => by rw [W.den]),h.owner,h.links.store]
+    rw [Writes.load_den wf path _ (ρ.store s.epoch) (fun _ => by rw [W.settled_den path,W.den]),h.owner,h.links.store]
   · change Links ρ _ (Execution.patch p.journal p.env.owner _)
     rw [h.owner]
     refine h.links.patch _ h.links.store h.links.logs ?_ rfl rfl rfl
@@ -815,15 +831,90 @@ theorem halt_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {k : Kind} {
       rw [W.count_den wf path hm] at act
       have goal : ∃ c, c ≤ g ∧ step p =
           if p.env.gas < c then .halt .exception 0
-          else .halt (k.exit (d.den ρ)) (p.env.gas-c) := by
+          else .halt (k.exit ((Out.parts d).den ρ)) (p.env.gas-c) := by
         refine ⟨_,price,?_⟩
         rw [Execution.step,EVM.Storage.step_halt act]
-        simp only [exit,data]
+        simp only [exit,data,Out.den]
       cases k
       · exact goal
       · exact goal
       · exact absurd rfl ne
     · trivial
+  · split
+    · trivial
+    split <;> try trivial
+    next x seat =>
+    split <;> try trivial
+    next b e =>
+    have data := whole_den h.mem.rooms e
+    have ends := whole_fits h.mem.rooms e
+    rw [← W.seat_den wf path seat] at data ends
+    have free : expand p.cpu.memory (off.den ρ) (n.den ρ) = 0 := by
+      unfold expand
+      split
+      · rfl
+      · next some_ => exact Nat.sub_eq_zero_of_le (memCost_mono (ends some_))
+    have goal : ∃ c, c ≤ 0 ∧ step p =
+        if p.env.gas < c then .halt .exception 0
+        else .halt (k.exit ((Out.whole b).den ρ)) (p.env.gas-c) := by
+      refine ⟨_,Nat.le_of_eq free,?_⟩
+      rw [Execution.step,EVM.Storage.step_halt act]
+      simp only [exit,data,Out.den]
+    cases k
+    · exact goal
+    · exact goal
+    · exact absurd rfl ne
+
+/-- RETURNDATACOPY. -/
+theorem answer_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (op : opcode p = 0x3e)
+    {d o k : W} {r : List W} (st : s.stack = d :: o :: k :: r) : (symAnswer s d o k r).Sound ρ p := by
+  have stk : p.cpu.stack = d.den ρ :: o.den ρ :: k.den ρ :: r.map (W.den ρ) := by
+    rw [h.stack,st]; rfl
+  unfold symAnswer
+  split
+  · trivial
+  next i ret =>
+  have data : p.returnData = ρ.buf (.reply i) := by rw [h.ret,Sym.returned,ret]; rfl
+  have copies (all : o.den ρ + k.den ρ ≤ p.returnData.length) : (symCopy s (.reply i) d o k r).Sound ρ p :=
+    copy_sound h wf path data st fun {a b c r'} st' => by
+      rw [stk] at st'; cases st'
+      rw [step_returndatacopy op stk,ite_eq_right (Nat.not_lt.mpr all)]
+  split
+  · next whole =>
+    refine copies ?_
+    rw [W.count_den wf path whole.1,whole.2,data]
+    exact Nat.le_of_eq (Nat.zero_add _)
+  split <;> try trivial
+  next y z hy hz =>
+  split
+  · trivial
+  next lt =>
+  have short : W.den ρ (.shorter i (y+z)) = if (ρ.buf (.reply i)).length < y+z then 1 else 0 := by
+    unfold W.shorter
+    rw [W.mkBin_den]
+    change (if (ρ.buf (.reply i)).length < (y+z) % modulus then 1 else 0) = _
+    rw [Nat.mod_eq_of_lt (Nat.lt_trans (Nat.lt_of_not_le lt) (by decide))]
+  split
+  · next yes =>
+    have yes := W.decided_den wf path yes
+    change W.den ρ _ ≠ 0 at yes
+    rw [short] at yes
+    change step p = .halt .exception 0
+    rw [step_returndatacopy op stk]
+    refine ite_eq_left ?_
+    rw [W.count_den wf path hy,W.count_den wf path hz,data]
+    split at yes
+    · assumption
+    · exact absurd rfl yes
+  · next no =>
+    have no := W.decided_den wf path no
+    change W.den ρ _ = 0 at no
+    rw [short] at no
+    refine copies ?_
+    rw [W.count_den wf path hy,W.count_den wf path hz,data]
+    split at no
+    · contradiction
+    · omega
   · trivial
 
 theorem jump_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (img : c.For (Execution.image p)) {g : Nat}
@@ -1166,7 +1257,10 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
       unfold EVM.step; dsimp only; rw [op'] <;> rfl
     change step p = _
     rw [Execution.step,EVM.Storage.step_exception act]
-  · trivial
+  · unfold symRare
+    split
+    · exact answer_sound h wf path op st
+    · trivial
 
 theorem step_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     (ask : ∀ b, Storage.question p = some b → b ∈ ρ.asked)

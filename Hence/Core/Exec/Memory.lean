@@ -33,6 +33,25 @@ def Mem.den (ρ : Val) (m : Mem) : Bytes := m.flatMap (Chunk.den ρ)
 
 def Mem.size (m : Mem) : Nat := (m.map Chunk.len).sum
 
+/-- What a frame hands on when it ends: parts of the memory, or all of a buffer. Nobody knows how long that is. -/
+inductive Out where
+  | parts (m : Mem)
+  | whole (b : Buf)
+  deriving DecidableEq, Repr, Hashable
+
+def Out.den (ρ : Val) : Out → Bytes
+  | .parts m => m.den ρ
+  | .whole b => ρ.buf b
+
+def Out.isEmpty : Out → Bool
+  | .parts m => m.isEmpty
+  | .whole _ => false
+
+theorem Out.isEmpty_iff {d : Out} : d.isEmpty = true ↔ d = .parts [] := by
+  cases d with
+  | parts m => cases m <;> simp [isEmpty]
+  | whole b => simp [isEmpty]
+
 section Slices
 omit H
 

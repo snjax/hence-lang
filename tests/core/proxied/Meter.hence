@@ -1,0 +1,29 @@
+// A meter behind a proxy. Its owner can replace the code.
+contract Meter {
+  state owner: address
+  state total: uint256
+  state implementation: address
+  error Panic(uint256)
+
+  constructor(to: address) { implementation = to }
+
+  external initialize() {
+    require owner == zero else "started"
+    owner = caller
+  }
+
+  external add(amount: uint256): uint256 {
+    require caller == owner else "owner"
+    require total + amount < 2^256 else Panic(17)
+    total += amount
+    return total + amount
+  }
+
+  external upgradeTo(to: address) {
+    require caller == owner else "owner"
+    implementation = to
+  }
+
+  external view owner() = owner
+  external view total() = total
+}

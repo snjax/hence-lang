@@ -3,18 +3,52 @@ It follows Hence/Core/Spec/Meaning.lean by hand and is not derived from it.
 Differences: a choice is found by bisection, so its condition has to be
 monotone, and an unknown field is found from a `sum` invariant only, or taken from `World.solution`.
 Every run can be recorded and checked against the semantics, see test_replay.py."""
-import itertools, json, subprocess
+import itertools, json, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class Revert(Exception):
-    """The transition fails. `why` is the data it returns."""
+    """The transition fails. `why` is the reason, and `spec` is the contract that gives it."""
 
     def __init__(self, text, why=None):
         super().__init__(text)
-        self.why = why
+        self.why, self.spec = why, None
+
+
+def spelled(n):
+    """The text that a number stands for."""
+    size = 0
+    while n >= 256**size:
+        n, size = n-256**size, size+1
+    return n.to_bytes(size, "big")
+
+
+def words_of(slots, values):
+    """Values in the encoding of the interface."""
+    kinds, heads, tail = [s["abi"] for s in slots for _ in range(s.get("count", 1))], [], b""
+    for kind, v in zip(kinds, values, strict=True):
+        text = spelled(v) if kind == "string" else b""
+        heads.append(32*len(kinds)+len(tail) if kind == "string" else v % 2**256)
+        tail += len(text).to_bytes(32, "big")+text+bytes(-len(text) % 32) if kind == "string" else b""
+    return b"".join(h.to_bytes(32, "big") for h in heads)+tail
+
+
+def refusal(spec, why):
+    """The bytes that a contract returns when it fails for this reason."""
+    if str(ROOT) not in sys.path:
+        sys.path.append(str(ROOT))
+    from backend.core import interp
+    from backend.core.evm import selector
+    if why is None or why[0] == "invalid":
+        return b""
+    if why[0] == "text":
+        return interp.reason(why[1])
+    if why[0] == "passed":
+        return bytes.fromhex(why[1])
+    e = next(e for e in spec["errors"] if e["name"] == why[1])
+    return selector(e["signature"]).to_bytes(4, "big")+words_of(e["inputs"], why[2])
 
 
 class Stuck(Exception):
@@ -163,6 +197,7 @@ class World:
             return result
         except Revert as e:
             record["result"] = ["fail", e.why]
+            e.spec = contract.spec
             raise
         finally:
             if self.records is not None and "result" in record:
@@ -327,6 +362,8 @@ class Run:
     def why(self, why, ev):
         if why is None or why[0] in ("invalid", "text"):
             return why
+        if why[0] == "passed":
+            return ["passed", ""]   # `outside` puts the bytes there
         try:
             values = list(map(ev, why[2]))
         except Revert:
@@ -347,6 +384,8 @@ class Run:
         inputs = s["method"]["inputs"] if op == "call" else s.get("inputs", [])
         if not accepts(inputs, args) or value >= 2**256:
             raise Revert("argument too large")
+        # A call that fails undoes what happened in it, so the reason reads the same values as the arguments.
+        why = self.why(s.get("why"), ev)
         window = None
         if s.get("during"):
             self.commit(False)
@@ -374,14 +413,18 @@ class Run:
                 out = list(out) if isinstance(out, tuple) else [out]
             call["reply"] = out
         except Revert as e:
-            raise Revert(str(e))  # The reason is not passed on.
+            # What the other contract says is passed on only by `else its reason`.
+            if why and why[0] == "passed":
+                call["reply"] = refusal(e.spec, e.why).hex()
+                why = ["passed", call["reply"]]
+            raise Revert(str(e), why)
         finally:
             self.c.running = before
             if window:
                 self.state = dict(self.c.state)
             call["store"] = rows(self.state)
         if op == "call" and not accepts(s["method"]["outputs"], out):
-            raise Revert("malformed answer")
+            raise Revert("malformed answer", why)
         return out
 
     def check(self, state, first, rules=None):

@@ -37,6 +37,7 @@ DEGREE = 3
 WORDS = 7               # in one equation
 SECONDS = 0.4           # for one question to Z3
 SEARCH = 60             # seconds for all loops of one method
+FEW = 8                 # a loop that copies a text may have so many rounds
 SMALL = 4096            # a loop with a bound up to this is no reason to look for a better measure
 
 
@@ -869,6 +870,33 @@ class Guess:
         if best is None:
             l.said = "no number was found that every round makes smaller"
 
+    def short(self, l, limits):
+        """The most rounds, if the conditions of the loop end it after FEW of them. LIMITS says what is known about a word, see `texts`.
+        The engine can follow such a loop to its end, also if it copies memory from one computed place to another."""
+        inner = {s[2] for b in nodes(l.body) for s in b.steps if s[0] == "read"}      # every round reads these anew
+        ways = {(r.values, tuple((c, b) for c, b in own if not inner & atoms(c, {}).keys())) for r, own in zip(l.rounds, l.inside)}
+        most = 0
+        for conditions, values in {(w.conditions, w.values) for w, _ in l.starts}:
+            now = [(dict(zip(l.vars, values)), conditions)]
+            for k in range(FEW+1):
+                following = []
+                for words, path in now:
+                    for values, own in ways:
+                        more = *path, *((replaced(c, words), b) for c, b in own)
+                        s = self.told(l, Way(more, ()))
+                        s.know(*(x for t in {t: 0 for c, _ in more for t in atoms(c, {})} for x in limits(s, t)))
+                        if s.holds(s.z3.BoolVal(False)) is not True:
+                            following.append(({v: replaced(x, words) for v, x in zip(l.vars, values)}, more))
+                if not following:
+                    most = max(most, k)
+                    break
+                now = following
+                if len(now) > 2*FEW:
+                    return None
+            else:
+                return None
+        return most
+
     def falls(self, l, e, by):
         """Whether E gets smaller in every round of the points."""
         some = False
@@ -1031,16 +1059,44 @@ def hints(signature, guess):
     return cuts, rows, missing
 
 
-def annotate(trees, spec):
-    """`cuts`, `loops` and what is missing for all methods with a tree. An outer loop comes before the ones inside."""
+def texts(inputs, slots, limit):
+    """What the specification says about the lengths of texts, as a function of a solver and a word: those of the INPUTS, and those in SLOTS,
+    which have at most LIMIT bytes."""
+    most, at = {}, 4
+    for x in inputs:
+        if isinstance(x["type"], list) and x["type"][0] == "text":
+            most["calldataload", term.add(("calldataload", at), 4)] = x["type"][1]
+        at += 32*x.get("count", 1)
+
+    def limits(s, t):
+        x = s.word(t)
+        if t in most:
+            return x <= most[t],
+        if t[0] == "load" and t[2] in slots:
+            # Vyper keeps the length alone. In solc the lowest bit says whether the text stands elsewhere.
+            return (x <= limit,) if slots[t[2]] else (s.z3.If(x % 2 == 1, x/2 <= limit, (x/2) % 128 <= min(limit, 31)),)
+        return ()
+    return limits
+
+
+def annotate(trees, spec, slots=None):
+    """`cuts`, `loops`, what is missing, and the most rounds of each loop with only a few, for all methods with a tree. An outer
+    loop comes before the ones inside. SLOTS has those of texts, and whether the length stands there alone."""
     methods = {m["signature"]: m for m in spec["methods"]}
-    cuts, rows, missing = [], [], []
+    limit = max((t["value"][1] for t in spec.get("tables", []) if t["value"][0] == "text"), default=0)
+    cuts, rows, missing, few = [], [], [], {}
     for signature, tree in trees.items():
-        g = Guess(tree, tests(methods[signature]) if signature in methods else ())
+        m = methods.get(signature)
+        g = Guess(tree, tests(m) if m else ())
         g.find()
         a, b, c = hints(signature, g)
-        cuts, rows, missing = cuts+a, rows+b, missing+c
-    return cuts, rows, missing
+        limits = texts(m["inputs"] if m else (), slots or {}, limit)
+        for pc in {pc for _, pc, _ in c}:
+            ends = [g.short(l, limits) for l in g.loops.values() if l.head.pc == pc]
+            if None not in ends:
+                few[f"{signature}/loop@{pc}"] = max(ends)
+        cuts, rows, missing = cuts+a, rows+b, missing+[x for x in c if x[0] not in few]
+    return cuts, rows, missing, few
 
 
 PAID = 2**24        # the gas of a transaction. A bound above it says nothing, so the method gets none
@@ -1095,10 +1151,11 @@ def look(work, spec, jobs=1):
             heads[h["method"]][str(h["pc"])] = given.get(h["pc"])
     wanted = sorted(n for n, x in heads.items() if n not in link.get("gas", {}) or any(int(pc) not in given for pc in x))
     if not wanted:
-        return {"cuts": [], "loops": [], "gas": {}, "missing": []}
+        return {"cuts": [], "loops": [], "counted": [], "gas": {}, "missing": []}
     known = json.loads(store.read_text()) if (store := work/"loops.json").exists() else {}
     own = [hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest() for m in (sys.modules[__name__], walk, term)]
-    ask = {n: json.dumps({"method": {**methods[n], "body": bare(methods[n]["body"])}, "given": heads[n]}) for n in wanted}
+    ask = {n: json.dumps({"method": {**methods[n], "body": bare(methods[n]["body"])}, "given": heads[n],
+                         "tables": [t for t in spec["tables"] if t["value"][0] == "text"]}) for n in wanted}
     key = {n: hashlib.sha256(json.dumps([lifted["runtime"]["sha256"], own, ask[n]]).encode()).hexdigest() for n in wanted}
     python = core_solvers.find()
 
@@ -1112,14 +1169,14 @@ def look(work, spec, jobs=1):
             if not run.returncode:
                 return json.loads(run.stdout)
             why = (run.stderr.strip().splitlines() or ["no answer"])[-1]
-        return {"cuts": [], "loops": [], "gas": None, "missing": [{"pc": int(pc), "why": why} for pc in heads[n]]}
+        return {"cuts": [], "loops": [], "counted": [], "gas": None, "missing": [{"pc": int(pc), "why": why} for pc in heads[n]]}
     if left := [n for n in wanted if known.get(n, {}).get("key") != key[n]]:
         with ThreadPoolExecutor(jobs) as pool:
             known |= {n: {"key": key[n]} | x for n, x in zip(left, pool.map(search, left))}
         store.write_text(json.dumps(known, indent=1)+"\n")
     new = {f"{n}/loop@{pc}" for n in wanted for pc in heads[n] if int(pc) not in given}
     return {"cuts": [x for n in wanted for x in known[n]["cuts"] if x["id"] in new], "loops": [x for n in wanted for x in known[n]["loops"] if x["cut"] in new],
-            "gas": {n: known[n]["gas"] for n in wanted}, "missing": [{"method": n} | x for n in wanted for x in known[n]["missing"] if x["pc"] not in given]}
+            "counted": sorted({pc for n in wanted for pc in known[n]["counted"] if pc not in given}), "gas": {n: known[n]["gas"] for n in wanted}, "missing": [{"method": n} | x for n in wanted for x in known[n]["missing"] if x["pc"] not in given]}
 
 
 def bare(x):
@@ -1136,11 +1193,14 @@ def main():
     w = walk.Walk(files.image(work/"runtime.hex"), fixed={x["key"]: x for x in lifted["fixed"]}, still={int(s, 16): int(v, 16) for s, v in lifted.get("still", ())})
     m = next(m for m in lifted["methods"] if m["signature"] == name)
     tree = w.run(int(m["selector"], 16)) if m["selector"] else w.run(None, data=False)
-    cuts, rows, missing = annotate({name: tree}, {"methods": [ask["method"]]})
-    bounds = {int(pc): n for pc, n in ask["given"].items()} | {int(r["cut"].rpartition("@")[2]): r["bound"] for r in rows}
+    slots = {x["root"]+x["offset"]: x["type"].startswith("String") for x in lifted["tables"]
+             if isinstance(x["root"], int) and not x["steps"] and x["type"].lower().startswith(("string", "bytes[", "bytes storage"))}
+    cuts, rows, missing, few = annotate({name: tree}, {"methods": [ask["method"]], "tables": ask["tables"]}, slots)
+    bounds = {int(pc): n for pc, n in ask["given"].items()} | {int(k.rpartition("@")[2]): n for k, n in [(r["cut"], r["bound"]) for r in rows]+list(few.items())}
     heads = {b.end[1].number: bounds.get(b.end[1].pc) for b in nodes(tree) if b.end[0] == "loop"}
     price = gas(tree, {k: n for k, n in heads.items() if n is not None})
-    json.dump({"cuts": cuts, "loops": rows, "gas": price if price is not None and price < PAID else None,
+    json.dump({"cuts": cuts, "loops": rows, "counted": sorted({int(k.rpartition("@")[2]) for k in few}),
+               "gas": price if price is not None and price < PAID else None,
                "missing": [{"pc": pc, "why": why} for _, pc, why in missing]}, sys.stdout)
 
 

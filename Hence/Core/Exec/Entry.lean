@@ -88,6 +88,9 @@ than EIP-3860 allows. So a copy of the arguments has a price. -/
 def initRoute (n : Nat) : Route :=
   [.test (.bin .lt (.size .code) (.lit n)) false,.test (.bin .gt (.size .code) (.lit 49152)) false]
 
+/-- The same for a new account. -/
+def birthRoute (n : Nat) : Route := .blank :: initRoute n
+
 def entryVal (asked : List EVM.Bytes) (j : State) (f : World.Frame) (left : Nat → Nat := fun _ => 0) : Val :=
   {frame := f, asked, world := fun _ => j, var := fun _ => 0, reply := fun _ => [], left}
 
@@ -122,6 +125,13 @@ theorem initRoute_holds [H : Hash] {ρ : Val} {init tail : EVM.Bytes} (code : ρ
   rcases mem with rfl | rfl <;> simp only [Fact.holds,W.den,Bin.eval,code,a,b]
   · exact ite_eq_right (by omega)
   · exact ite_eq_right (by omega)
+
+theorem birthRoute_holds [H : Hash] {ρ : Val} {init tail : EVM.Bytes} (blank : ∀ k, ρ.store 0 k = 0) (code : ρ.buf .code = init ++ tail)
+    (small : (init ++ tail).length ≤ 49152) : (birthRoute init.length).start.holds ρ := by
+  intro f mem
+  rcases List.mem_cons.mp mem with rfl | mem
+  · exact blank
+  · exact initRoute_holds code small f mem
 
 omit H in
 theorem entry_rep [H : Hash] (r : Route) : Rep (entryVal asked j f left) r.start (start j f) :=

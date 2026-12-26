@@ -186,7 +186,7 @@ inductive Own : State → Ours → Process → List Deed → List Talk → Bool 
   | adopt {entry : State} {r s : Ours} {p q : Process} {l : List Deed} {vs : List Talk} {x : Bool} {a : Outcome}
       {C : Child} {data : Bytes} {value : Nat} (ours : Adopts cs p q C data value)
       (act : LocalCreate.step p = .next q) (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked)
-      (rest : Own entry (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,C) :: r)
+      (rest : Own entry (if (raised p q).Fails then r else ((Talk.mk p (.created q)).fresh,C) :: r)
         q l vs x a s) :
       Own entry r p (.child C data value ⟨p,.created q⟩ :: l) (note p q ++ vs) x a s
   | call {entry : State} {r r' s : Ours} {p : Process} {t : Call} {b a : Outcome} {l l' : List Deed} {vs : List Talk}
@@ -442,7 +442,7 @@ noncomputable def own (others : A.Memory → Bool → Chain → Game A.Turn) :
     | .next q =>
       if h : ∃ x : Child × Bytes × Nat, Adopts cs p q x.1 x.2.1 x.2.2 then
         let x := h.choose
-        (own others n m entry (if raised p q = .failed then r else
+        (own others n m entry (if (raised p q).Fails then r else
           ((Talk.mk p (.created q)).fresh,x.1) :: r) q).bind fun y =>
         .done (y.after (note p q) [.child x.1 x.2.1 x.2.2 ⟨p,.created q⟩])
       else (own others n m entry r q).bind fun y => .done (y.after (note p q) [])

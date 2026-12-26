@@ -49,8 +49,8 @@ def Deed.Spares [Hash] (asked : List Bytes) : Deed → Prop
   -- the EVM counts what the creator has tried to create, also if it fails, see `Talk.Leaves`
   | .child C data value v =>
       let start := counted v.parent.journal v.parent.env.owner
-      (v.reply (.create "" [] [] 0) = .failed → Unchanged v.parent.journal v.after ∨ Unchanged start v.after) ∧
-      (v.reply (.create "" [] [] 0) ≠ .failed → ∃ r : Spec.Outcome,
+      ((v.reply (.create "" [] [] 0)).Fails → Unchanged v.parent.journal v.after ∨ Unchanged start v.after) ∧
+      (¬ (v.reply (.create "" [] [] 0)).Fails → ∃ r : Spec.Outcome,
         (Abi.create C.package.spec (v.birth value) data).Permits [] (.success r) ∧
         C.package.Founds asked v.parent.env.owner v.fresh value r.state start v.after)
 
@@ -74,11 +74,11 @@ theorem Deed.Meets.spares {d : Deed} (h : d.Meets asked) (confined : d.package.C
     revert raised leaves
     generalize v.reply (.create "" [] [] 0) = answer
     intro raised leaves
-    have lost (h : v.Leaves value .failed) : Unchanged v.parent.journal v.after ∨
+    have lost {said : List UInt8} (h : v.Leaves value (.failed said)) : Unchanged v.parent.journal v.after ∨
         Unchanged (counted v.parent.journal v.parent.env.owner) v.after :=
       (Classical.em (v.Halted value)).elim (fun y => .inl (h.1 y)) fun n => .inr (h.2 n)
     cases raised with
-    | barred | short | failed => exact ⟨fun _ => lost leaves,fun made => absurd rfl made⟩
+    | barred | short | failed => exact ⟨fun _ => lost leaves,fun made => absurd trivial made⟩
     | done r flow ready => exact ⟨nofun,fun _ => ⟨r,flow,ready.founds confined leaves.2⟩⟩
 
 end Open

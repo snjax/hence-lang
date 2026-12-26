@@ -391,7 +391,7 @@ theorem Package.Acts.replies {D : Package} {p : Process} {t : Call} {b : Outcome
     (sends : (Talk.mk p (.called t b)).asks = Abi.sent (.call to value sig args trust))
     (typed : Spec.accepts sig.inputs args = true) (offers : Abi.offers D.spec sig = true) (wire : Abi.static D.spec = true)
     (at_ : D.At asked (account t.child.owner t.entry) φ) (acts : D.Acts asked t.entry t.child φ vs b ψ) :
-    (Talk.mk p (.called t b)).reply (.call to value sig args trust) = .failed ∨ ∃ values,
+    ((Talk.mk p (.called t b)).reply (.call to value sig args trust)).Fails ∨ ∃ values,
       (Talk.mk p (.called t b)).reply (.call to value sig args trust) = .returned values ∧
         D.spec.Answers sig.canonical args values := by
   obtain ⟨m,mem,fits⟩ := List.any_eq_true.mp offers
@@ -405,7 +405,7 @@ theorem Package.Acts.replies {D : Package} {p : Process} {t : Call} {b : Outcome
   have asks : Abi.input D.spec t.child.data = .method m.canonical args := by
     rw [data,← name,Abi.alike_encode ins plainIn]
     exact Abi.input_encode mem apart plainIn (Abi.alike_accepts ins args ▸ typed)
-  change Abi.reply _ _ b.exit = _ ∨ ∃ values, Abi.reply _ _ b.exit = _ ∧ _
+  change (Abi.reply _ _ b.exit).Fails ∨ ∃ values, Abi.reply _ _ b.exit = _ ∧ _
   cases exit : b.exit with
   | returned bs =>
     obtain ⟨n,values,found,answer,typed,rfl⟩ := acts.answers at_ asks exit
@@ -431,10 +431,10 @@ theorem Package.Acts.replies {D : Package} {p : Process} {t : Call} {b : Outcome
     unfold Abi.reply
     dsimp only
     split
-    · exact .inl rfl
+    · exact .inl trivial
     · rw [Abi.alike_results outs plainOut typed]
       exact .inr ⟨values,rfl,name ▸ answer⟩
-  | reverted | exception | refused => exact .inl rfl
+  | reverted | exception | refused => exact .inl trivial
 
 /-! ### Contracts that call each other -/
 
@@ -517,7 +517,7 @@ theorem honest_of_bound {me : Address} {P : Package} {cs : List Child} {G : Grou
         subst this
         obtain ⟨φ,ψ,ws,at_,acts⟩ := says D mem inside
         rcases acts.replies go sends typed offers (wire D (ours _ D mem)) at_ with e | ⟨us,e,answer⟩
-        · rw [e] at reply; cases reply
+        · rw [reply] at e; cases e
         · rw [e] at reply; cases reply; exact answer
     · next reply =>
       rw [reply] at placed

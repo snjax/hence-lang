@@ -69,10 +69,14 @@ def W.parts : W → List W
 
 def Mem.terms (m : Mem) : List W := m.filterMap fun c => match c.src with | .word w => some w | _ => none
 
+def Out.terms : Out → List W
+  | .parts m => m.terms
+  | .whole _ => []
+
 def Leaf.terms (l : Leaf) : List W :=
   l.state.path.flatMap (fun | .test w _ => [w] | .name _ w => [w] | .law _ ws => ws | _ => []) ++
   l.state.writes.flatMap (fun (k,v) => [k,v]) ++
-  l.state.logs.flatMap (fun g => g.topics ++ Mem.terms g.data) ++ Mem.terms l.data ++
+  l.state.logs.flatMap (fun g => g.topics ++ Mem.terms g.data) ++ l.data.terms ++
   match l.owed with
   | some (.start _ now) => now
   | some (.round _ now before _) => now ++ before
@@ -1375,7 +1379,7 @@ omit H in
 theorem Leaf.fine_other {w : Way}
     (way : w.route P.spec = Way.unknown.route P.spec ∨ w.route P.spec = Way.brief.route P.spec)
     (route : ∀ x ∈ w.route P.spec, x ∈ l.state.path)
-    (vc : l.kind = .reverted ∧ l.data = []) {doors : List Nat} : l.Fine P doors := by
+    (vc : l.kind = .reverted ∧ l.data = .parts []) {doors : List Nat} : l.Fine P doors := by
   intro H σ s h _ _ _ _
   obtain ⟨kind,data⟩ := vc
   · have fails : P.spec.enter s (ctx σ.base σ.frame) (Abi.input P.spec σ.frame.data) = .fail .empty := by

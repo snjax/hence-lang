@@ -59,10 +59,10 @@ def Step.formed (p : Spec) (n : Nat) : Step → Bool
   | .write _ keys change => scopedAll n keys && change.scoped n
   | .emit event es => scopedAll n es && (p.events.find? (·.name == event)).any fun d =>
       (flat (d.inputs.map Prod.fst)).length == es.length
-  | .call target sig es value _ _ => target.scoped n && scopedAll n es && value.scoped n &&
+  | .call target sig es value _ _ _ => target.scoped n && scopedAll n es && value.scoped n &&
       (flat sig.inputs).length == es.length
-  | .send target value => target.scoped n && value.scoped n
-  | .create _ inputs es value => scopedAll n es && value.scoped n && (flat inputs).length == es.length
+  | .send target value _ => target.scoped n && value.scoped n
+  | .create _ inputs es value _ => scopedAll n es && value.scoped n && (flat inputs).length == es.length
 
 /-- `n` variables are bound before the block and `r` values are returned. -/
 def Body.formed (p : Spec) (n r : Nat) : Body → Bool
@@ -76,7 +76,7 @@ def Body.formed (p : Spec) (n r : Nat) : Body → Bool
 /-- Nothing in the block can change a state, a log or a balance. -/
 def Step.quiet : Step → Bool
   | .bind _ | .choose .. | .require .. => true
-  | .call _ sig _ value _ during => sig.view && value == .lit 0 && during.isEmpty
+  | .call _ sig _ value _ during _ => sig.view && value == .lit 0 && during.isEmpty
   | .write .. | .emit .. | .send .. | .create .. => false
 
 def Body.quiet : Body → Bool

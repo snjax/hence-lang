@@ -85,7 +85,7 @@ private theorem step_same {st : Step} (omits : st.writes.all (·.1 != T) = true)
       · exact go _ clean
       · trivial
     · trivial
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -105,7 +105,7 @@ private theorem step_same {st : Step} (omits : st.writes.all (·.1 != T) = true)
           · trivial
           · trivial
     · trivial
-  | send target value =>
+  | send target value why =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -114,7 +114,7 @@ private theorem step_same {st : Step} (omits : st.writes.all (·.1 != T) = true)
         | failed => trivial
         | returned _ => exact go _ clean
     · trivial
-  | create name inputs es value =>
+  | create name inputs es value why =>
     dsimp only [Step.run]; split
     · split
       · trivial
