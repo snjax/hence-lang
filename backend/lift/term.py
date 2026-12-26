@@ -95,6 +95,13 @@ def bits(x):
     return 256
 
 
+def most(x):
+    """No value of X is above this number."""
+    c, parts = linear(x)
+    top = c + sum(k * ((1 << bits(t)) - 1) for t, k in parts.items())
+    return top if top < 1 << 256 and all(0 <= k < 1 << 255 for k in (c, *parts.values())) else (1 << bits(x)) - 1
+
+
 def shifted(x):
     """The word and the distance if X is a word that was shifted to the left."""
     if x[0] == "shl" and isinstance(x[1], int):

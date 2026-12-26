@@ -1344,7 +1344,8 @@ class Draft:
     def ask(self, p, x, pad, out):
         """A call. It needs an interface, and the place that the address comes from becomes an endpoint."""
         _, pc, (how, n), to, value, pieces, gas = x
-        if not any(y[0] == "gas" for y in term.parts(gas)):     # `transfer` and `send` of Solidity
+        little = "" if any(y[0] == "gas" for y in term.parts(gas)) else f" with {term.most(gas)} gas"
+        if little and (pieces or term.most(gas) > 2300):       # the language has it only for a payment, as `transfer` and `send` of Solidity and Vyper
             out.append(f"{pad}// TODO pc {pc}: this call passes on only a part of the gas: {term.show(gas)}")
         p.spent |= how == "call"
         if not pieces:
@@ -1353,7 +1354,7 @@ class Draft:
             p.sizes["replysize", n], p.answers[n] = (0, MOST), ()
             old = self.let_in(p, pad, out)
             p.calls[n] = out, len(out)
-            out.append(f"{pad}send({p.say(to, 'address')}, {p.say(value)})")
+            out.append(f"{pad}send({p.say(to, 'address')}, {p.say(value)}){little}")
             p.old = old | p.old
             return
         first = pieces[0] if isinstance(pieces[0], bytes) else b""

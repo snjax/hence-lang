@@ -318,6 +318,18 @@ def lengths():
     return wrong
 
 
+def little():
+    """The most gas that a payment names. solc writes `2300 * iszero(value)`, since the EVM adds 2300 by itself if ether goes along, and Vyper 0."""
+    op, value = term.op, ("calldataload", 4)
+    want = {2300: 2300, op("mul", 2300, op("iszero", value)): 2300, op("mul", op("iszero", op("iszero", value)), 2300): 2300, 0: 0,
+            op("add", 5, op("mul", 10, op("lt", value, 7))): 15}
+    wrong = [f"most gas of {term.show(x) if isinstance(x, tuple) else x}: {term.most(x)} instead of {n}" for x, n in want.items() if term.most(x) != n]
+    for x in (value, op("sub", 0, op("iszero", value)), op("add", 2300, value)):
+        if term.most(x) < 2**255:
+            wrong.append(f"{term.show(x)} seems to be at most {term.most(x)}")
+    return wrong
+
+
 def rounds():
     """A loop that copies a constant text of 40 bytes. It writes to the place 160, and the code also has a function that goes back to 160. That is no
     other loop, so `link` names it as one with a known number of rounds."""
@@ -389,7 +401,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt() + apart() + closed() + lengths() + rounds() + housed() + asked() + ordered() + exchange()
+    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt() + apart() + closed() + lengths() + little() + rounds() + housed() + asked() + ordered() + exchange()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing
