@@ -1,36 +1,14 @@
 import Hence.World.CodeLocal
 import Hence.Core.Sound.Agree
-import Hence.Core.Sound.Blank
+import Hence.Core.Sound.Library
 import Hence.Core.Exec.CheckCalls
 
-/-! A library is a contract without state whose methods only compute. Another contract keeps its
-shared mathematics there. The code of a method is right only for arguments within bounds that it
-does not test, so what its bytes prove is conditional, see `Package.CheckedFor`. Whoever asks the
-library has to show the bounds at each call.
-
-`Library.answers` is about any account with these bytes. It does not matter who created it and how. -/
+/-! The proof of the statement `Library` from what the executor checks, `Package.CheckedFor`. -/
 namespace Hence.Core
 open World World.Execution
 open EVM (Hash modulus)
 open World.Calls (precompile beginCall)
 open Sound (Creates step_plain blank blanked stores)
-
-/-- No call, no CREATE, no hash and no storage. -/
-def mute (op : Nat) : Bool := Coverage.localOpcode op && op != 0x20 && !Sound.stores op
-
-/-- Computed: the package is a library. It has no state, no assumption and no instruction that calls,
-not even one that is never reached. -/
-def Package.computes (P : Package) : Bool :=
-  Coverage.scan mute 0 P.runtime && P.spec.tables.isEmpty && P.spec.invariants.isEmpty && P.layout.entries.isEmpty &&
-  P.guard.isNone && P.clock.isNone && P.peers.isEmpty && P.laws.isEmpty && P.libraries.isEmpty && P.spec.methods.all (·.view) &&
-  P.spec.receive.isNone && P.spec.creation.inputs.isEmpty && P.spec.creation.outputs.isEmpty &&
-  match P.spec.creation.body with | .stop => true | _ => false
-
-/-- The certificate of a library. The source says what its methods compute, and `N` for which arguments. -/
-structure Library (source : String) (P : Package) (N : Exec.Needs) : Prop where
-  source : Spec.parse source = .ok P.spec
-  runtime : P.CheckedFor N
-  computes : P.computes = true
 
 namespace Library
 variable {source : String} {P : Package} {N : Exec.Needs}
@@ -134,12 +112,9 @@ private theorem walk_nil {now : Nat} {φ : Phase} {f g : Spec.Flow} (h : P.Walk 
 
 /-- An account with these bytes, whoever created it and whatever it stores, is asked for arguments within the bounds and has what the call paid.
 It answers what the specification says, or it had too little gas. An answer costs at most the claimed gas. -/
-theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime) (own : Sound.Own me f)
-    (native : precompile me = false) (sane : Sound.Sane j f) (funds : f.value ≤ j.ledger.balance me) (sized : Open.Sized j)
-    (safe : ¬ Storage.Collides H P.layout.risk asked) (needs : N.Hold P.spec f.data) :
-    ∃ a ψ, run j f = some a ∧ P.Acts asked j f (.idle (Spec.State.empty.update [])) [] a ψ ∧
-      (a.exit.success = true → f.gas ≤ a.gasLeft + P.claim f.data) := by
-  have ok := lib.computes
+theorem answers_of (checked : P.CheckedFor N) (computes : P.computes = true) : P.RightFor N := by
+  intro H asked me j f code own native sane funds sized safe needs
+  have ok := computes
   unfold Package.computes at ok
   simp only [Bool.and_eq_true,List.isEmpty_iff,Option.isNone_iff_eq_none] at ok
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨silent,tables⟩,rules⟩,entries⟩,guard⟩,clock⟩,peers⟩,laws⟩,own_⟩,views⟩,receive⟩,inputs⟩,outputs⟩,body⟩ := ok
@@ -165,7 +140,7 @@ theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime)
   obtain ⟨q,e,left,walk,ends,ran,kept⟩ := path (asked := asked) (j := j) silent (f.gas+1) (start j f) installed own.1
     (Coverage.first silent) (Nat.lt_succ_self _)
   have walk : Open.Path asked (start (blank me j) f) [] (blanked me q) := walk
-  obtain ⟨ψ,acts,_⟩ := Exec.acts lib.runtime needs entry walk (fun _ m => nomatch m) (fun _ m => nomatch m) (.alone ⟨peers,laws,own_⟩) ends
+  obtain ⟨ψ,acts,_⟩ := Exec.acts checked needs entry walk (fun _ m => nomatch m) (fun _ m => nomatch m) (.alone ⟨peers,laws,own_⟩) ends
   refine ⟨close j q e left,ψ,?_,?_,fun yes => ?_⟩
   · unfold run
     rw [ite_eq_right (by rw [own.2,native]; nofun)]
@@ -198,12 +173,16 @@ theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime)
           dsimp only at this
           rw [ite_eq_right ne',ite_eq_right ne',ite_eq_right ne',ite_eq_right ne'] at this
           exact this
-  · rcases Exec.ends lib.runtime needs entry walk (fun _ m => nomatch m) (fun _ m => nomatch m) ends with ⟨rfl,_⟩ |
+  · rcases Exec.ends checked needs entry walk (fun _ m => nomatch m) (fun _ m => nomatch m) ends with ⟨rfl,_⟩ |
       ⟨_,_,l,_,_,_,_,_,_,_,_,_,rfl,_,_,_,paid,_⟩
     · cases yes
     · refine paid fun fault => ?_
       change (Exec.Kind.exit l.kind _).success = true at yes
       rw [fault] at yes; cases yes
+
+/-- What the executor has checked about the bytes gives the statement. -/
+theorem of (parsed : Spec.parse source = .ok P.spec) (checked : P.CheckedFor N) (computes : P.computes = true) :
+    Library source P N := ⟨parsed,computes,answers_of checked computes⟩
 
 end Library
 end Hence.Core

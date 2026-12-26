@@ -619,7 +619,7 @@ def library(part, limit):
 {text}
 def bounds : String := {quote(json.dumps(dict(requires=part.hints["requires"])))}
 core_library proof for package from creation requires bounds{loops}
-theorem verified : Library source package proof.needs := ⟨spec.parsed,proof,proof.computes⟩
+theorem verified : Library source package proof.needs := .of spec.parsed proof proof.computes
 theorem created : package.Built creation proof.need := proof.built
 """
 

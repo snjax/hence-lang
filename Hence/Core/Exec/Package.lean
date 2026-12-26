@@ -43,9 +43,6 @@ def Way.method? : Way → Option Spec.Method
   | .method m => some m
   | _ => none
 
-/-- What each method may expect of its arguments, by signature. -/
-abbrev Needs := List (String × Law)
-
 /-- The same as facts about the calldata, known before the first instruction. -/
 def Way.given (N : Needs) : Way → Route
   | .method m => match N.lookup m.canonical with
@@ -54,12 +51,6 @@ def Way.given (N : Needs) : Way → Route
   | _ => []
 
 theorem given_nil (w : Way) : w.given [] = [] := by cases w <;> rfl
-
-/-- The arguments in this calldata are what the method expects. -/
-def Needs.Hold (N : Needs) (p : Core.Spec) (data : EVM.Bytes) : Prop :=
-  ∀ m l, Abi.target p data = some m → N.lookup m.canonical = some l → l.holds (Abi.head data (Abi.words m.inputs)) 0
-
-theorem Needs.none (p : Core.Spec) (data : EVM.Bytes) : Needs.Hold [] p data := fun _ _ _ h => nomatch h
 
 variable [H : Hash] {ρ : Val}
 
