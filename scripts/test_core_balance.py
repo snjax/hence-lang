@@ -39,22 +39,23 @@ TIP = ROOT / "tests/core/small/Tip.hence"
 START = bytes.fromhex("34600d57604e8060115f395ff35b5f5ffd")
 IMAGE = ("5f3560e01c630ed1db9f18604a576004358060a01c6044361017604a575f5c604a57476024358110604a57"
          "60015f5d5f5f5f5f602435865af115{}604a573490035f555f5f5d005b5f5ffd")
+# None for an image that verifies, otherwise the reason why it must not.
 PAID = {
     # Four times JUMPDEST: only a failed call reverts.
-    "no test": ("5b5b5b5b", True),
+    "no test": ("5b5b5b5b", None),
     # CALLVALUE, DUP3, LT, OR: also a payment above the balance at entry, which cannot happen.
-    "a test of the balance at entry": ("34821017", True),
+    "a test of the balance at entry": ("34821017", None),
     # JUMPDEST, JUMPDEST, SELFBALANCE, POP: the later balance is read, but decides nothing.
-    "a balance after the call that is not used": ("5b5b4750", True),
+    "a balance after the call that is not used": ("5b5b4750", None),
     # JUMPDEST, ADDRESS, BALANCE, POP: older code reads its own balance in this way.
-    "the own balance by its address": ("5b303150", True),
+    "the own balance by its address": ("5b303150", None),
     # JUMPDEST, CALLER, BALANCE, POP: a specification has no word for the ether of others.
-    "the balance of the caller": ("5b333150", False),
+    "the balance of the caller": ("5b333150", "unsupported"),
     # CALLVALUE, SELFBALANCE, LT, OR: also a payment above the balance after the call. The call can
     # have spent the payment, so this can happen.
-    "a test of the balance after the call": ("34471017", False),
+    "a test of the balance after the call": ("34471017", "condition"),
     # CALLVALUE, DUP3, GT, OR: right only if the payment is not below the balance at entry.
-    "the test the wrong way round": ("34821117", False),
+    "the test the wrong way round": ("34821117", "condition"),
 }
 
 JAR, JAR2 = (ROOT / f"tests/core/small/{name}.hence" for name in ("Jar", "JarV2"))
@@ -100,15 +101,15 @@ def main():
         for row in hints["methods"]:
             row["gas"]["max"] += 2700      # the images may be dearer than the output of the compiler, BALANCE counts 2,600
         (built / "hints.json").write_text(json.dumps(hints))
-        for k, (name, (test, right)) in enumerate(PAID.items()):
+        for k, (name, (test, reason)) in enumerate(PAID.items()):
             image = Path(tmp) / f"tip{k}"
             shutil.copytree(built, image)
             code = bytes.fromhex(IMAGE.format(test))
             write_image(image, runtime=code, creation=START + code)
-            if right:
+            if reason is None:
                 accept(DRIVER, "verify", TIP, image)
             else:
-                reject(DRIVER, name, "verify", TIP, image, reasons={"condition"}, methods=["pass(address,uint256)"])
+                reject(DRIVER, name, "verify", TIP, image, reasons={reason}, methods=["pass(address,uint256)"])
         one, two, spent = (Path(tmp) / name for name in ("one", "two", "spent"))
         need(not undefined(accept(DRIVER, "build", JAR, one)), "a first version has the payment")
         report = accept(DRIVER, "build", JAR2, two, "--callee", JAR, one)
@@ -119,8 +120,8 @@ def main():
         reject(DRIVER, late, "verify", JAR, spent, reasons={"condition"}, methods=[None], goal="prologue")
         reject(DRIVER, f"a second version behind {late}", "verify", JAR2, two, "--callee", JAR, spent,
                reasons={"callee"}, methods=[None], goal="prologue")
-    wrong = 2 + len(CONTROLS) + sum(not right for _, right in PAID.values())
-    print(f"balance: {4 + sum(right for _, right in PAID.values())} packages verified, {wrong} altered images rejected")
+    wrong = 2 + len(CONTROLS) + sum(reason is not None for _, reason in PAID.values())
+    print(f"balance: {4 + sum(reason is None for _, reason in PAID.values())} packages verified, {wrong} altered images rejected")
 
 
 if __name__ == "__main__":
