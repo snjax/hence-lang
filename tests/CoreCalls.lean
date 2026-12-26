@@ -1,0 +1,46 @@
+import Hence.Theory
+
+/-! `auto_hence` on ordinary statements, which no ready theorem fits. The contracts and most statements are those of somebody who
+used the command for the first time. What is false stays open, and the message names the method that breaks it. -/
+open Hence.Core Hence.Core.Spec
+hence_import Coin from "core/theorems/ordinary/Coin.hence"
+hence_import Box from "core/theorems/ordinary/Box.hence"
+hence_import LeakyBox from "core/theorems/ordinary/LeakyBox.hence"
+hence_import Auction from "core/theorems/ordinary/Auction.hence"
+hence_import Vault from "core/theorems/TokenVault.hence"
+hence_import Exchange from "../examples/core/Exchange.hence"
+
+theorem owner_stays : ∀ h : Life Coin.spec, h.now.boss = h.creator.sender := by auto_hence
+/-- Only the owner makes the supply grow. -/
+theorem only_the_owner : ∀ h : Life Coin.spec,
+    (∀ c ∈ h.calls, c.caller ≠ h.now.boss) → h.now.total ≤ h.start.total := by auto_hence
+theorem without_mint : ∀ h : Life Coin.spec, (∀ c ∈ h.calls, c.method ≠ "mint") → h.now.total = h.start.total := by auto_hence
+theorem never_negative : ∀ h : Life Coin.spec, h.now.total ≥ 0 := by auto_hence
+theorem part_of_all : ∀ h : Life Coin.spec, ∀ a : Address, h.now.Person_money a ≤ h.now.total := by auto_hence
+
+/-- Who only saves still owns everything that he paid in, whatever the others do. -/
+theorem nobody_takes_mine : ∀ h : Life Box.spec, ∀ a : Address,
+    (∀ c ∈ h.calls, c.caller = a → c.method = "save") → 0 ≤ h.gain [a] h.now.coin + h.now.Saver_saved a := by auto_hence
+/-- The box can pay everybody. -/
+def Solvent (p) [OneCallAtATime p] [M : Model p] (coin owed jar : M.State → Nat) : Prop :=
+  ∀ h : Life p, ∀ G : Group, h.others G = [] → h.gain G (coin h.now) + owed h.now + jar h.now ≤ 0
+theorem solvent : Solvent Box.spec Box.State.coin Box.State.owed Box.State.jar := by auto_hence
+theorem who_does_nothing : ∀ h : Life Box.spec, ∀ a : Address,
+    (∀ c ∈ h.calls, c.caller ≠ a) → h.start.Saver_saved a ≤ h.now.Saver_saved a := by auto_hence
+
+theorem bids_grow : ∀ h : Life Auction.spec, h.start.best ≤ h.now.best := by auto_hence
+theorem shares_of_all : ∀ h : Life Vault.spec, ∀ a : Address, h.now.Holder_shares a ≤ h.now.supply := by auto_hence
+theorem tokens_stay : ∀ h : Life Exchange.spec, h.now.token = h.start.token := by auto_hence
+
+/--
+error: not proved by induction over the calls
+mint: could not show that this call keeps the statement
+-/
+#guard_msgs in
+theorem supply_stays : ∀ h : Life Coin.spec, h.now.total ≤ h.start.total := by auto_hence
+/--
+error: not proved by induction over the calls
+leave: could not show that this call keeps the statement
+-/
+#guard_msgs in
+theorem leaky : Solvent LeakyBox.spec LeakyBox.State.coin LeakyBox.State.owed LeakyBox.State.jar := by auto_hence

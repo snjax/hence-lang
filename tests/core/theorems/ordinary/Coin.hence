@@ -1,0 +1,29 @@
+contract Coin {
+  entity Person(who: address) { money: UInt }
+  state boss: address
+  state total: uint256
+  invariant sum(Person.money) = total
+
+  error NotBoss(address)
+
+  constructor(initial: UInt) {
+    boss = caller
+    Person(caller).money = initial
+    total = initial
+  }
+
+  external mint(to: Person, amount: UInt) {
+    require caller == boss else NotBoss(caller)
+    to.money += amount
+    total += amount
+  }
+
+  external transfer(to: Person, amount: UInt) {
+    let me = Person(caller)
+    require amount <= me.money
+    me.money -= amount
+    to.money += amount
+  }
+
+  abi { view balanceOf = Person.money, totalSupply = total }
+}

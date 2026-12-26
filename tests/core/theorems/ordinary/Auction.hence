@@ -1,0 +1,42 @@
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract Auction {
+  endpoint Money using ERC20
+  entity Bidder(who: address) { refund: uint256 }
+  state coin: Money
+  state seller, leader: address
+  state best, end: uint256
+  state closed: bool
+
+  constructor(token: Money, until: uint256) {
+    coin = token
+    seller = caller
+    end = until
+  }
+
+  external bid(amount: UInt) {
+    require now <= end
+    require amount > best
+    require caller != seller
+    receive amount of coin
+    Bidder(leader).refund += best
+    leader = caller
+    best = amount
+  }
+
+  external takeBack() {
+    let me = Bidder(caller)
+    me.refund = 0
+    pay me.refund of coin
+  }
+
+  external close() {
+    require now >= end
+    require !closed
+    closed = true
+    pay best of coin to seller
+  }
+}

@@ -1,0 +1,53 @@
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+// Everybody saves for himself. Who leaves before the date loses a tenth of it to the jar of the keeper.
+contract Box {
+  endpoint Money using ERC20
+  entity Saver(who: address) { saved: uint256 }
+  state coin: Money
+  state keeper: address
+  state date: uint256
+  state owed, jar: uint256
+  invariant sum(Saver.saved) = owed
+
+  constructor(token: Money, until: uint256) {
+    coin = token
+    keeper = caller
+    date = until
+  }
+
+  external save(amount: UInt) {
+    receive amount of coin
+    Saver(caller).saved += amount
+    owed += amount
+  }
+
+  // A present for somebody else's box.
+  external gift(to: Saver, amount: UInt) {
+    receive amount of coin
+    to.saved += amount
+    owed += amount
+  }
+
+  external leave(amount: UInt) {
+    let me = Saver(caller)
+    require amount <= me.saved
+    let fine = if now < date then (amount + 9) / 10 else 0
+    me.saved -= amount
+    owed -= amount
+    jar += fine
+    pay amount - fine of coin
+    return amount - fine
+  }
+
+  external emptyJar() {
+    require caller == keeper
+    jar = 0
+    pay jar of coin
+  }
+
+  abi { view savedOf = Saver.saved }
+}

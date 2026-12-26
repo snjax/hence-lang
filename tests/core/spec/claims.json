@@ -1671,6 +1671,12 @@
  "tests/core/spec/forms/Forms.hence": [
   "24 proved"
  ],
+ "tests/core/theorems/HiddenLoss.hence": [
+  "11 proved",
+  "12 refuted",
+  "13 proved",
+  "14 proved"
+ ],
  "tests/core/theorems/OneVirtualShare.hence": [
   "22 proved",
   "23 proved",
@@ -1681,6 +1687,15 @@
   "16 proved",
   "17 proved",
   "19 proved"
+ ],
+ "tests/core/theorems/ordinary/Box.hence": [
+  "14 proved"
+ ],
+ "tests/core/theorems/ordinary/Coin.hence": [
+  "5 proved"
+ ],
+ "tests/core/theorems/ordinary/LeakyBox.hence": [
+  "14 proved"
  ],
  "tests/core/unseen/DutchAuction.hence": [
   "16 proved",

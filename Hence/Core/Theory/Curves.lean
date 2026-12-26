@@ -1,3 +1,4 @@
+import Hence.Core.Theory.Calls
 import Hence.Core.Theory.Level
 import Hence.Core.Theory.Tactic
 
@@ -371,7 +372,7 @@ def autoCurve (root : Name) (tokens methods : Lean.Expr) : TacticM Unit := do
   start.restore
   throwError "not proved. Tried: trades along the curve {k.curve.getString!}\n{failed says}"
 
-/-- Tries the ready theorems. When none fits, the message says what was tried and what is missing. -/
+/-- Tries the ready theorems, and for any other statement an induction over the calls. The message says what was tried and what is missing. -/
 elab "auto_hence" : tactic => withMainContext do
   let goal ← instantiateMVars (← getMainTarget)
   match goal.getAppFnArgs with
@@ -381,6 +382,7 @@ elab "auto_hence" : tactic => withMainContext do
     let some few ← (Meta.evalNat few).run | throwError "a number of deposits expected"
     autoVault (← importOf goal) asset deposit few
   | (``Spec.NoArbitrageBy,#[_,_,_,tokens,methods,_]) => autoCurve (← importOf goal) tokens methods
-  | _ => throwError "no ready theorem fits this statement"
+  -- Any other statement about a life: induction over its calls.
+  | _ => byCalls
 
 end Hence.Core.Theory

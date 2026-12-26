@@ -1,6 +1,7 @@
 import Hence.Core.Theory.Import
 import Hence.Core.Theory.Lives
 import Hence.Core.Theory.Tactic
+import Hence.Core.Theory.Calls
 import Hence.Core.Theory.Vaults
 import Hence.Core.Theory.Level
 import Hence.Core.Theory.Curves
