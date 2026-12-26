@@ -170,11 +170,12 @@
   "15 proved"
  ],
  "examples/core/Exchange.hence": [
-  "30 proved",
   "31 proved",
   "32 proved",
-  "32 proved",
-  "32 proved"
+  "33 proved",
+  "34 proved",
+  "34 proved",
+  "34 proved"
  ],
  "examples/core/Lender.hence": [
   "18 refuted",
@@ -2363,5 +2364,15 @@
  "tests/core/small/UnitsBoundOver.hence": [
   "5 proved",
   "6 refuted"
+ ],
+ "tests/core/refute/ExchangeEqualTokens.hence": [
+  "31 proved",
+  "32 proved",
+  "33 proved",
+  "33 proved",
+  "33 proved"
+ ],
+ "tests/core/theorems/ordinary/Careless.hence": [
+  "11 proved"
  ]
 }

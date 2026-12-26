@@ -17,6 +17,8 @@ contract Exchange {
   state accrued: UInt[Coin]
   state amplification, fee, adminShare: UInt
 
+  // The same token twice would count in two reserves, and a trade between them could win.
+  invariant token[Coin.dai] != token[Coin.usdc] && token[Coin.dai] != token[Coin.usdt] && token[Coin.usdc] != token[Coin.usdt]
   invariant 0 < amplification && amplification <= 10^6
   invariant fee <= parts && adminShare <= parts
   invariant each k in Coin { (reserve[k] + accrued[k]) * unit[k] <= cap }
@@ -34,6 +36,7 @@ contract Exchange {
   event Exchanged(address, Coin, UInt, Coin, UInt)
 
   constructor(tokens: Token[Coin], A: UInt, rate: UInt, share: UInt) {
+    require tokens[Coin.dai] != tokens[Coin.usdc] && tokens[Coin.dai] != tokens[Coin.usdt] && tokens[Coin.usdc] != tokens[Coin.usdt]
     require 0 < A && A <= 10^6 && rate <= parts && share <= parts
     token = tokens
     amplification = A

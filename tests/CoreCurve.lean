@@ -14,9 +14,8 @@ hence_import Product from "core/theorems/CurveProduct.hence"
 theorem three_pool : NoArbitrage ThreePool (token 0) (token 1) (token 2) using exchange
     if fun s => s.startA = s.endA ∧ s.token 0 ≠ s.token 1 ∧ s.token 0 ≠ s.token 2 ∧ s.token 1 ≠ s.token 2 := by auto_hence
 
-/-- `fund` only pays in. -/
-theorem exchange : NoArbitrage Exchange (token 0) (token 1) (token 2) using exchange, fund
-    if fun s => s.token 0 ≠ s.token 1 ∧ s.token 0 ≠ s.token 2 ∧ s.token 1 ≠ s.token 2 := by auto_hence
+/-- `fund` only pays in. The constructor asks for three different tokens, so this needs no premise. -/
+theorem exchange : NoArbitrage Exchange (token 0) (token 1) (token 2) using exchange, fund := by auto_hence
 
 theorem stable : NoArbitrage Stable left right using sell, buy, add := by auto_hence
 theorem product : NoArbitrage Product left right using sell, buy := by auto_hence
