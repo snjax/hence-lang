@@ -17,8 +17,6 @@ open Lean Meta Elab Tactic
 
 private structure Way where
   goal : MVarId
-  /-- Equations for the calls and the answers, to be replaced everywhere. -/
-  replace : Array FVarId
   /-- Conditions that are opened already. -/
   drop : Array FVarId
 
@@ -34,41 +32,38 @@ private def isCalls (e : Lean.Expr) : MetaM Bool := do
   return t.isConstOf ``Spec.Reply || (t.isAppOfArity ``List 1 && t.appArg!.isAppOf ``Spec.Asked)
 
 /-- Opens the facts `(proof, statement)` from first to last. `seen` are the statements that are known already. -/
-private partial def openFacts (r : Reader) (ways : IO.Ref (Array Way)) : List (Lean.Expr × Lean.Expr) → Array Lean.Expr → Array FVarId → Array FVarId → MetaM Lean.Expr
-  | [], _, eqs, drop => do
+private partial def openFacts (r : Reader) (ways : IO.Ref (Array Way)) : List (Lean.Expr × Lean.Expr) → Array Lean.Expr → Array FVarId → MetaM Lean.Expr
+  | [], _, drop => do
     let g ← mkFreshExprSyntheticOpaqueMVar r.target r.tag
-    ways.modify (·.push ⟨g.mvarId!,eqs,drop⟩)
+    ways.modify (·.push ⟨g.mvarId!,drop⟩)
     return g
-  | (h,t) :: more, seen, eqs, drop => do
+  | (h,t) :: more, seen, drop => do
     let t := t.headBeta
-    let skip := openFacts r ways more seen eqs drop
+    let skip := openFacts r ways more seen drop
     let keep : MetaM Lean.Expr := do
       if seen.contains t || t.isTrue then return ← skip
       -- `0 < 2 ^ 256` says nothing about the call
       if !t.hasFVar then return ← skip
       withLocalDeclD (← mkFreshUserName `h) t fun x => do
-        let eqs ← match t.eq? with
-          | some (_,a,b) => do if (a.isFVar || b.isFVar) && (← isCalls a) then pure (eqs.push x.fvarId!) else pure eqs
-          | none => pure eqs
-        return mkApp (← mkLambdaFVars #[x] (← openFacts r ways more (seen.push t) eqs drop)) h
+        return mkApp (← mkLambdaFVars #[x] (← openFacts r ways more (seen.push t) drop)) h
     match t.getAppFnArgs with
-    | (``And,#[p,q]) => openFacts r ways ((mkApp3 (.const ``And.left []) p q h,p) :: (mkApp3 (.const ``And.right []) p q h,q) :: more) seen eqs drop
+    | (``And,#[p,q]) => openFacts r ways ((mkApp3 (.const ``And.left []) p q h,p) :: (mkApp3 (.const ``And.right []) p q h,q) :: more) seen drop
     | (``Exists,#[α,p]) =>
       let name := match p with | .lam n .. => n | _ => `x
       let body ← withLocalDeclD name α fun x => do
         let t := (mkApp p x).headBeta
-        withLocalDeclD (← mkFreshUserName `h) t fun y => do mkLambdaFVars #[x,y] (← openFacts r ways ((y,t) :: more) seen eqs (drop.push y.fvarId!))
+        withLocalDeclD (← mkFreshUserName `h) t fun y => do mkLambdaFVars #[x,y] (← openFacts r ways ((y,t) :: more) seen (drop.push y.fvarId!))
       mkAppOptM ``Exists.elim #[α,p,r.target,h,body]
     | (``Spec.Asks,_) =>
       let some t ← unfoldDefinition? t | throwError "each_step: {t} cannot be opened"
-      openFacts r ways ((h,t.headBeta) :: more) seen eqs drop
-    | (``Spec.Choice.Picks,_) => openFacts r ways ((h,(← Core.betaReduce (← whnf t))) :: more) seen eqs drop
+      openFacts r ways ((h,t.headBeta) :: more) seen drop
+    | (``Spec.Choice.Picks,_) => openFacts r ways ((h,(← Core.betaReduce (← whnf t))) :: more) seen drop
     | (``Or,#[p,q]) =>
       let ends ← do
         if (t.find? (· == r.last)).isSome || (t.find? (·.isConstOf ``Spec.Asks)).isSome then pure true
         else return ← keep
       unless ends do return ← keep
-      let side (s : Lean.Expr) : MetaM Lean.Expr := do withLocalDeclD (← mkFreshUserName `h) s fun y => do mkLambdaFVars #[y] (← openFacts r ways ((y,s) :: more) seen eqs (drop.push y.fvarId!))
+      let side (s : Lean.Expr) : MetaM Lean.Expr := do withLocalDeclD (← mkFreshUserName `h) s fun y => do mkLambdaFVars #[y] (← openFacts r ways ((y,s) :: more) seen (drop.push y.fvarId!))
       mkAppOptM ``Or.elim #[p,q,r.target,h,← side p,← side q]
     | _ => keep
 
@@ -77,23 +72,42 @@ def openStep (g : MVarId) (h : FVarId) (last : Lean.Expr) : MetaM (List MVarId) 
   let t ← instantiateMVars (← h.getType)
   let some t ← unfoldDefinition? t | throwError "each_step: {t} is no relation of an import"
   let ways ← IO.mkRef #[]
-  let e ← openFacts ⟨← instantiateMVars (← g.getType),← instantiateMVars last,← g.getTag⟩ ways [(.fvar h,t.headBeta)] #[] #[] #[h]
+  let e ← openFacts ⟨← instantiateMVars (← g.getType),← instantiateMVars last,← g.getTag⟩ ways [(.fvar h,t.headBeta)] #[] #[h]
   g.assign e
   (← ways.get).toList.mapM fun w => do
     let mut g ← w.goal.tryClearMany w.drop
-    -- the latest first, so that each one is still a variable
-    for x in w.replace.reverse do
-      if (← g.getDecl).lctx.contains x then
-        if let some (_,g') ← observing? (substCore? g x) then g := g'
+    -- each replacement gives the other equations a new identity, so look again every time
+    while true do
+      let some g' ← replaceOne g | break
+      g := g'
     return g
 where
-  substCore? (g : MVarId) (x : FVarId) : MetaM (FVarSubst × MVarId) := do
-    let some g' ← subst? g x | throwError "no variable"
-    return ({},g')
+  replaceOne (g : MVarId) : MetaM (Option MVarId) := g.withContext do
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let some (_,a,b) := (← instantiateMVars d.type).eq? | continue
+      unless (a.isFVar || b.isFVar) && (← isCalls a) do continue
+      if let some (some g') ← observing? (subst? g d.fvarId) then return some g'
+    return none
+
+/-- In a history of several contracts the step belongs to the model of one of them. This writes its own `Step` and `State`. -/
+def readable (g : MVarId) (h : FVarId) : MetaM MVarId := g.withContext do
+  let known (e : Lean.Expr) := withTransparency .instances <| whnf e
+  let t ← known (← instantiateMVars (← h.getType))
+  let mut g ← g.replaceLocalDeclDefEq h t
+  for a in t.getAppArgs do
+    if a.isFVar then
+      let old ← instantiateMVars (← inferType a)
+      let new ← Meta.transform old (post := fun e => do
+        if e.isAppOf ``Spec.Model.State then return .done (← known e) else return .continue)
+      if new != old then g ← g.replaceLocalDeclDefEq a.fvarId! new
+  return g
 
 /-- See the head of the file. -/
 elab "each_step " h:ident : tactic => withMainContext do
-  let g ← getMainGoal
+  let g ← readable (← getMainGoal) (← getFVarId h)
+  replaceMainGoal [g]
+  withMainContext do
   let h ← getFVarId h
   let t ← whnfR (← instantiateMVars (← h.getType))
   let .const step _ := t.getAppFn | throwError "each_step: this is no step of an imported contract"

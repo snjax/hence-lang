@@ -1,0 +1,57 @@
+// A vault whose shares can be sent to others, so that a pool can trade them. The price of a share never falls.
+import "../../../examples/core/tokens/ERC20.hence"
+
+contract TradedVault {
+  endpoint Asset using ERC20
+  const limit = 10^30
+  const virtual = 10^6
+
+  entity Holder(owner: address) { shares: UInt }
+  relation allowed(Holder, Holder): uint256
+  state asset: Asset
+  state assets, supply: UInt
+  invariant sum(Holder.shares) = supply
+  invariant assets <= limit && supply <= limit * virtual
+
+  constructor(token: Asset) { asset = token }
+
+  external deposit(amount: UInt) {
+    let minted = max ? { minted * (assets + 1) <= amount * (supply + virtual) }
+    require minted > 0 else "too little"
+    require assets + amount <= limit && supply + minted <= limit * virtual else "full"
+    receive amount of asset
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+    return minted
+  }
+
+  external redeem(units: UInt) {
+    let amount = max ? { amount * (supply + virtual) <= units * (assets + 1) }
+    Holder(caller).shares -= units
+    supply -= units
+    assets -= amount
+    pay amount of asset
+    return amount
+  }
+
+  external approve(spender: Holder, amount: uint256) {
+    allowed(Holder(caller), spender) = amount
+    return true
+  }
+
+  external transfer(to: Holder, amount: UInt) {
+    Holder(caller).shares -= amount
+    to.shares += amount
+    return true
+  }
+
+  external transferFrom(owner: Holder, to: Holder, amount: UInt) {
+    allowed(owner, Holder(caller)) -= amount
+    owner.shares -= amount
+    to.shares += amount
+    return true
+  }
+
+  abi { view balanceOf = Holder.shares, totalAssets = assets, totalSupply = supply }
+}

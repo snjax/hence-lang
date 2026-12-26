@@ -1,0 +1,11 @@
+// A contract that Front asks, for the tests of histories with several contracts.
+contract Counter {
+  state count: UInt
+  invariant count <= 10^30
+  external add(amount: UInt) {
+    require count + amount <= 10^30 else "full"
+    count += amount
+    return count
+  }
+  abi { view total = count }
+}

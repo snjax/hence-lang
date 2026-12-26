@@ -1,6 +1,7 @@
 import Hence.Core.Tactic.Trust
 import Hence.Core.Theory.Deployed
 import Hence.Core.Theory.Takes
+import Hence.Core.Theory.Together
 
 /-!
 Looks at the compiled theorems of a user. Lean has run code of the user's files
@@ -343,6 +344,7 @@ partial def aboutLives (type : Expr) : MetaM (Except String (Expr × Expr)) := d
   | .forallE x d b _ =>
     match (← whnf d).getAppFnArgs with
     | (``Spec.Life,#[p]) => return .ok (p,.lam x d b .default)
+    | (``Spec.Together,_) => return .error "it is about several contracts in one history, and that deployed contracts have such a history is not proved"
     | _ => return .error "it does not begin with a life of the specification"
   | t => match ← unfoldDefinition? t with
     | some t => aboutLives t.headBeta
@@ -398,6 +400,8 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
     let statement ← ppExpr info.type
     let used := closure env [n] isMine
     let about := (sources.filter fun (spec,_) => used.contains spec).map (·.1)
+    -- What the proof uses does not matter here, only what the theorem says.
+    let together := (closure env info.type.getUsedConstants.toList isMine).contains ``Spec.Together
     let waits := if !open_ then [] else (direct.filter fun m => m != n && used.contains m).map fun m =>
       Json.mkObj [("name",toString (files.user m)),("module",toString (home.getD m .anonymous))]
     -- The search adds a theorem that says the opposite. It has to be about the same statement and to rest on nothing else.
@@ -419,7 +423,7 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
       | none => pure .null
     let row : List (String × Json) := [("name",toString (files.user n)),("module",toString module),
       ("ready",ready),("granted",toJson (granted env info.type)),
-      ("statement",statement.pretty 110),("open",open_),("refuted",refuted),("waits",.arr waits.toArray),("about",toJson (about.map toString)),
+      ("statement",statement.pretty 110),("open",open_),("refuted",refuted),("together",together),("waits",.arr waits.toArray),("about",toJson (about.map toString)),
       ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
       ("axioms",.arr (other.map fun (a,why,type) => .mkObj [("name",toString a),("why",why),("statement",type)]))]
     rows := rows.push (.mkObj (row ++ deployed))

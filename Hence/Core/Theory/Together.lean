@@ -1,0 +1,593 @@
+import Lean
+import Hence.Core.Theory.Words
+import Hence.Core.Theory.Import
+
+/-!
+Several contracts in one history. `Together p` has the lives of the contracts `p i` and all their calls in the real order. Each
+of them follows its own specification, and what one asks another is a call of the other one, with the same caller, ether,
+arguments, time and results. `life i` is an ordinary life, so theorems about one contract apply to it.
+
+A theorem about `Together` is one about the specifications only. No theorem says yet that deployed contracts have such a history.
+What these histories leave out:
+* contracts that let others in while they wait (`during`). `Family` excludes them;
+* a call back while a view waits. Other views of the same contract still answer then, and `free` does not allow that;
+* contracts that are created during the history. All of them exist from the start.
+-/
+namespace Hence.Core.Spec
+variable {ι : Type} [DecidableEq ι]
+
+/-- Specifications that can have a history together. -/
+class Family (p : ι → Core.Spec) where
+  members : List ι
+  complete : ∀ i, i ∈ members
+  once : members.Nodup
+  shut : ∀ i, OneCallAtATime (p i)
+
+/-- The address that a request goes to. The address of a new contract is not known before. -/
+def Request.to : Request → Option Nat
+  | .call a .. | .send a _ => some a
+  | .create .. => none
+
+/-- How the one that is asked sees the request. -/
+def Request.input : Request → Input
+  | .call _ _ sig args _ => .method sig.canonical args
+  | .send .. | .create .. => .plain
+
+/-- The plain name of the method that is asked for. -/
+def Signature.plain (sig : Signature) : String := Input.name (.method sig.canonical [])
+/-- The same for a request, `receive` for a payment. -/
+def Request.method : Request → String
+  | .call _ _ sig _ _ => sig.plain
+  | .send .. | .create .. => "receive"
+
+theorem Request.input_name (q : Request) : q.input.name = q.method := by cases q <;> rfl
+
+def Request.ether : Request → Nat
+  | .call _ v .. | .send _ v | .create _ _ _ v => v
+
+/-- `d` is the call that `x` asks for, seen by the one that is asked, and `x` has its results. -/
+structure Act.IsCall (x : Act) (d : Call) : Prop where
+  to : x.request.to = some d.ctx.self
+  ether : x.request.ether = d.ctx.value
+  input : x.request.input = d.input
+  answer : x.reply = .returned d.result.values
+
+/-- The calls that the contract at `me` made to the addresses `them` in the call `c` are, one by one, those in `inner` that come
+    from it. -/
+def Matched (them : List Nat) (me : Nat) (c : Call) (inner : List (ι × Call)) : Prop :=
+  let asked := c.acts.filter fun x => x.request.to.any (them.contains ·)
+  let made := inner.filter fun d => d.2.ctx.sender = me
+  asked.length = made.length ∧ ∀ q ∈ asked.zip made, q.1.IsCall q.2.2
+
+/-- Calls of several contracts in their real order. The contracts in `busy` wait for an answer, the first one for the innermost
+    call, and cannot be entered. What happened while `c` waited, `inner`, stands before `c`, as it ended before. -/
+inductive Turns (p : ι → Core.Spec) (me : ι → Nat) (them : List Nat) :
+    List ι → (ι → State) → List (ι × Call) → (ι → State) → Prop
+  | nil {busy : List ι} (s : ι → State) : Turns p me them busy s [] s
+  | cons {busy : List ι} {s t u : ι → State} {inner rest : List (ι × Call)} (i : ι) (c : Call) (free : i ∉ busy)
+      (fits : c.Fits (p i) (me i) (s i))
+      /- One of the contracts makes a call only while it waits for this call. -/
+      (caller : c.ctx.sender ∈ them → ∃ j, busy.head? = some j ∧ c.ctx.sender = me j)
+      (meanwhile : Turns p me them (i :: busy) s inner t) (same : ∀ d ∈ inner, d.2.ctx.time = c.ctx.time)
+      (heard : Matched them (me i) c inner)
+      (after : Turns p me them busy (fun j => if j = i then c.result.state else t j) rest u) :
+      Turns p me them busy s (inner ++ (i,c) :: rest) u
+
+/-- The calls of one contract. -/
+def only (i : ι) (cs : List (ι × Call)) : List Call := cs.filterMap fun d => if d.1 = i then some d.2 else none
+
+theorem only_append (i : ι) (cs ds : List (ι × Call)) : only i (cs ++ ds) = only i cs ++ only i ds := by simp [only]
+theorem only_same (i : ι) (c : Call) (cs : List (ι × Call)) : only i ((i,c) :: cs) = c :: only i cs := by simp [only]
+theorem only_other {i j : ι} (h : i ≠ j) (c : Call) (cs : List (ι × Call)) : only i ((j,c) :: cs) = only i cs := by
+  simp [only,Ne.symm h]
+
+section
+variable {p : ι → Core.Spec} {me : ι → Nat} {them : List Nat} {busy : List ι} {s t u : ι → State} {cs ds : List (ι × Call)}
+
+theorem Turns.append (h : Turns p me them busy s cs t) (g : Turns p me them busy t ds u) : Turns p me them busy s (cs ++ ds) u := by
+  induction h with
+  | nil => exact g
+  | cons i c free fits caller inner same heard _ _ ih => simpa using .cons i c free fits caller inner same heard (ih g)
+
+/-- Nothing happens to a contract that waits. -/
+theorem Turns.waits (h : Turns p me them busy s cs t) : ∀ i ∈ busy, t i = s i ∧ only i cs = [] := by
+  induction h with
+  | nil => intros; exact ⟨rfl,rfl⟩
+  | cons i c free _ _ _ _ _ _ ih ih' =>
+    intro j m
+    have n : j ≠ i := fun e => free (e ▸ m)
+    have a := ih j (List.mem_cons_of_mem _ m); have b := ih' j m
+    simp only [n,ite_false] at b
+    exact ⟨b.1.trans a.1,by rw [only_append,only_other n,a.2,b.2]; rfl⟩
+
+/-- Each contract has a run of its own. -/
+theorem Turns.run (h : Turns p me them busy s cs t) (i : ι) : Run (p i) (me i) (s i) (only i cs) (t i) := by
+  induction h with
+  | nil => exact .nil _
+  | @cons busy s t u inner rest j c free fits _ meanwhile _ _ _ ih ih' =>
+    by_cases n : i = j
+    · subst n
+      simp only [ite_true] at ih'
+      rw [only_append,only_same,(meanwhile.waits i List.mem_cons_self).2]
+      exact .cons fits ih'
+    · simp only [n,ite_false] at ih'
+      rw [only_append,only_other n]
+      exact ih.append ih'
+
+/-- Something that is true of each contract, kept by every call. `Q j` is what `j` asks for, and the proof for a call that comes from
+    `j` may use it. `W` is known of all calls. -/
+theorem Turns.keeps {W : ι → Call → Prop} {Q : ι → Act → Prop} {I : ι → State → Prop}
+    (each : ∀ i s c, W i c → c.Fits (p i) (me i) s → (c.ctx.sender ∈ them → ∃ j x, c.ctx.sender = me j ∧ Q j x ∧ x.IsCall c) → I i s →
+      I i c.result.state ∧ ∀ x ∈ c.acts, Q i x)
+    (h : Turns p me them busy s cs t) (known : ∀ d ∈ cs, W d.1 d.2)
+    (asked : ∀ j, busy.head? = some j → ∀ d ∈ cs, d.2.ctx.sender = me j → ∃ x, Q j x ∧ x.IsCall d.2)
+    (start : ∀ i, I i (s i)) : ∀ i, I i (t i) := by
+  induction h with
+  | nil => exact start
+  | @cons busy s t u inner rest i c free fits caller _ _ heard _ ih ih' =>
+    have one := each i _ c (known (i,c) (by simp)) fits (fun m => by
+      obtain ⟨j,e,f⟩ := caller m
+      obtain ⟨x,q,y⟩ := asked j e (i,c) (by simp) f
+      exact ⟨j,x,f,q,y⟩) (start i)
+    have mid := ih (fun d m => known d (by simp [m])) (fun j e d m f => by
+      cases e
+      have mem : d ∈ inner.filter fun d => d.2.ctx.sender = me i := List.mem_filter.mpr ⟨m,by simpa using f⟩
+      obtain ⟨n,lt,e⟩ := List.getElem_of_mem mem
+      have lt' := heard.1 ▸ lt
+      have y := heard.2 _ (List.mem_iff_getElem.mpr ⟨n,by rw [List.length_zip]; exact Nat.lt_min.mpr ⟨lt',lt⟩,rfl⟩)
+      rw [List.getElem_zip] at y
+      dsimp only at y
+      rw [e] at y
+      exact ⟨_,one.2 _ (List.mem_filter.mp (List.getElem_mem lt')).1,y⟩) start
+    refine ih' (fun d m => known d (by simp [m])) (fun j e d m f => asked j e d (by simp [m]) f) fun j => ?_
+    by_cases e : j = i
+    · subst e; simpa using one.1
+    · simpa [e] using mid j
+
+/-! ### Two contracts, one of which moves a quantity of the other
+
+A pool mints and burns the shares, and the token holds their supply. `i` is the contract that asks, `j` the one that is asked, and
+`N` the quantity of `j`. -/
+
+/-- The arguments of a request. -/
+def Request.args : Request → List Nat
+  | .call _ _ _ args _ => args
+  | .send .. | .create .. => []
+
+/-- How the requests to the contract at `to` move a quantity from `n` to `m`, one after the other. `Moves` says what a method with
+these arguments and results does to it, and `G` is known of it after each of them. -/
+def Moved {α σ : Type} (to : Nat) (Moves : String → List Nat → List Nat → α → α → Prop) (G : α → Prop) : List (Asked σ) → α → α → Prop
+  | [], n, m => m = n
+  | x :: xs, n, m => if x.request.to = some to
+      then ∃ vs k, x.reply = .returned vs ∧ Moves x.request.method x.request.args vs n k ∧ G k ∧ Moved to Moves G xs k m
+      else Moved to Moves G xs n m
+
+variable [M : ∀ i, Model (p i)]
+
+omit [DecidableEq ι] M in
+/-- A request that leaves the quantity as it is, whoever gets it. -/
+theorem Moved.skip {α σ : Type} {to : Nat} {Moves : String → List Nat → List Nat → α → α → Prop} {G : α → Prop} {x : Asked σ} {xs : List (Asked σ)} {n m : α}
+    {P : Prop} (idle : ∀ vs k, Moves x.request.method x.request.args vs n k → k = n) (h : Moved to Moves G (x :: xs) n m)
+    (go : Moved to Moves G xs n m → P) : P := by
+  unfold Moved at h
+  split at h
+  · obtain ⟨vs,k,_,a,_,b⟩ := h; exact go (idle _ _ a ▸ b)
+  · exact go h
+omit [DecidableEq ι] M in
+/-- A request to the contract with this quantity. -/
+theorem Moved.take {α σ : Type} {to : Nat} {Moves : String → List Nat → List Nat → α → α → Prop} {G : α → Prop} {q : Request} {vs : List Nat}
+    {between : Option (σ × σ)} {xs : List (Asked σ)} {n m : α}
+    {P : Prop} (asked : q.to = some to) (h : Moved to Moves G (⟨q,.returned vs,between⟩ :: xs) n m)
+    (go : ∀ k, Moves q.method q.args vs n k → G k → Moved to Moves G xs k m → P) : P := by
+  unfold Moved at h
+  rw [ite_eq_left asked] at h
+  obtain ⟨vs',k,e,a,b,c⟩ := h
+  cases e
+  exact go k a b c
+
+omit M in
+theorem Turns.own (h : Turns p me them busy s cs t) : ∀ d ∈ cs, d.2.ctx.self = me d.1 := by
+  induction h with
+  | nil => nofun
+  | cons i c _ fits _ _ _ _ _ ih ih' =>
+    intro d m
+    rcases List.mem_append.mp m with m | m
+    · exact ih d m
+    · rcases List.mem_cons.mp m with rfl | m
+      · exact fits.self
+      · exact ih' d m
+
+omit [DecidableEq ι] in
+/-- What `j` does in a part of the history. `Q` is what `i` asks for. -/
+theorem follow {α : Type} {j : ι} {i₀ : Nat} {s t : State} {cs : List Call} {I : (M j).State → Prop} {N : (M j).State → α}
+    {Moves : String → List Nat → List Nat → α → α → Prop} {G : α → Prop} {Q : Request → Prop}
+    (free : ∀ a c m xs b, (M j).Valid a → (M j).Valid b → (M j).Step a c m xs b → c.sender ≠ i₀ → I a → I b ∧ N b = N a)
+    (moves : ∀ a c q xs b vs, (M j).Valid a → (M j).Valid b → (M j).Answers a c (Request.method q) q.args xs b vs → c.sender = i₀ → Q q → I a →
+      I b ∧ Moves q.method q.args vs (N a) (N b))
+    (run : Run (p j) (me j) s cs t) (valid : Valid (p j) s) (start : I ((M j).view s))
+    (good : ∀ c ∈ cs, G (N ((M j).view c.result.state))) :
+    ∀ (xs : List Act), (∀ x ∈ xs, Q x.request) → xs.length = (cs.filter (·.ctx.sender = i₀)).length →
+      (∀ q ∈ xs.zip (cs.filter (·.ctx.sender = i₀)), q.1.IsCall q.2) → (∀ x ∈ xs, x.request.to = some (me j)) → ∀ {σ : Type} (v : State → σ),
+      Valid (p j) t ∧ I ((M j).view t) ∧ Moved (me j) Moves G (xs.map (Act.seen v)) (N ((M j).view s)) (N ((M j).view t)) := by
+  induction run with
+  | nil =>
+    intro xs _ len _ _ σ v
+    cases xs with
+    | nil => exact ⟨valid,start,rfl⟩
+    | cons => cases len
+  | @cons s t c cs fits rest ih =>
+    have ⟨after,step⟩ := fits.step valid
+    have good' := fun d m => good d (List.mem_cons_of_mem _ m)
+    intro xs asks len calls to σ v
+    by_cases e : c.ctx.sender = i₀
+    · simp only [List.filter_cons,e,decide_true,ite_true] at len calls
+      cases xs with
+      | nil => cases len
+      | cons x xs =>
+        have call := calls (x,c) (by simp)
+        have ans := fits.answers valid
+        have name : c.method = x.request.method := by rw [← Request.input_name,call.input]
+        have args : c.input.args = x.request.args := by rw [← call.input]; cases x.request <;> rfl
+        rw [name,args] at ans
+        have ⟨i1,m1⟩ := moves _ _ _ _ _ _ ((M j).valid valid) ((M j).valid after) ans e (asks x List.mem_cons_self) start
+        have ⟨a,b,m2⟩ := ih after i1 good' xs (fun y m => asks y (List.mem_cons_of_mem _ m)) (by simpa using len)
+          (fun q m => calls q (by simp [m])) (fun y m => to y (List.mem_cons_of_mem _ m)) v
+        refine ⟨a,b,?_⟩
+        simp only [List.map_cons,Moved,Act.seen,to x List.mem_cons_self,ite_true]
+        exact ⟨_,_,call.answer,m1,good c List.mem_cons_self,m2⟩
+    · simp only [List.filter_cons,e,decide_false,Bool.false_eq_true,ite_false] at len calls
+      have ⟨i1,same⟩ := free _ _ _ _ _ ((M j).valid valid) ((M j).valid after) step e start
+      have r := ih after i1 good' xs asks len calls to v
+      rw [same] at r
+      exact r
+
+omit [DecidableEq ι] M in
+/-- Of the requests and the calls that belong together, those to one contract belong together. -/
+theorem pairs_of {j : ι} [DecidableEq ι] (inj : ∀ i j, me i = me j → i = j) : ∀ {xs : List Act} {ds : List (ι × Call)}, xs.length = ds.length →
+    (∀ q ∈ xs.zip ds, q.1.IsCall q.2.2) → (∀ d ∈ ds, d.2.ctx.self = me d.1) →
+    (xs.filter (·.request.to = some (me j))).length = (only j ds).length ∧
+      ∀ q ∈ (xs.filter (·.request.to = some (me j))).zip (only j ds), q.1.IsCall q.2
+  | [], [], _, _, _ => ⟨rfl,nofun⟩
+  | [], _ :: _, len, _, _ | _ :: _, [], len, _, _ => by cases len
+  | x :: xs, (k,c) :: ds, len, calls, own => by
+    have call := calls (x,(k,c)) (by simp)
+    have ⟨a,b⟩ := pairs_of (xs := xs) (ds := ds) inj (j := j) (by simpa using len) (fun q m => calls q (by simp [m])) (fun d m => own d (List.mem_cons_of_mem _ m))
+    have to : x.request.to = some (me k) := call.to.trans (congrArg some (own (k,c) List.mem_cons_self))
+    by_cases e : k = j
+    · subst e
+      simp only [List.filter_cons,to,decide_true,ite_true,only_same,List.length_cons,List.zip_cons_cons,List.mem_cons]
+      exact ⟨by rw [a],fun q m => m.elim (· ▸ call) (b q)⟩
+    · have : ¬ some (me k) = some (me j) := fun h => e (inj _ _ (Option.some.inj h))
+      simp only [List.filter_cons,to,this,decide_false,Bool.false_eq_true,ite_false,only_other (Ne.symm e)]
+      exact ⟨a,b⟩
+
+/-- Requests to others do not count. -/
+theorem Moved.filter {α σ : Type} {to : Nat} {Moves : String → List Nat → List Nat → α → α → Prop} {G : α → Prop} {v : State → σ} :
+    ∀ {xs : List Act} {n m : α}, Moved to Moves G ((xs.filter (·.request.to = some to)).map (Act.seen v)) n m → Moved to Moves G (xs.map (Act.seen v)) n m
+  | [], _, _, h => h
+  | x :: xs, n, m, h => by
+    by_cases e : x.request.to = some to
+    · simp only [List.filter_cons,e,decide_true,ite_true,List.map_cons,Moved,Act.seen] at h ⊢
+      obtain ⟨vs,k,a,b,c,d⟩ := h
+      exact ⟨vs,k,a,b,c,Moved.filter d⟩
+    · simp only [List.filter_cons,e,decide_false,Bool.false_eq_true,ite_false,List.map_cons,Moved,Act.seen] at h ⊢
+      exact Moved.filter h
+
+theorem Turns.coupled {α : Type} {i j : ι} (ne : i ≠ j) (inj : ∀ i j, me i = me j → i = j) (mine : ∀ i, me i ∈ them)
+    {I : (M j).State → Prop} {N : (M j).State → α} {Moves : String → List Nat → List Nat → α → α → Prop} {G : α → Prop} {Q : Request → Prop}
+    {W : Ctx → String → Prop} {J : (M i).State → Prop} {R : (M i).State → α → (M i).State → α → Prop}
+    (free : ∀ a c m xs b, (M j).Valid a → (M j).Valid b → (M j).Step a c m xs b → c.sender ≠ me i → I a → I b ∧ N b = N a)
+    (moves : ∀ a c q xs b vs, (M j).Valid a → (M j).Valid b → (M j).Answers a c (Request.method q) q.args xs b vs → c.sender = me i → Q q → I a →
+      I b ∧ Moves q.method q.args vs (N a) (N b))
+    (asks : ∀ a c m xs b, (M i).Valid a → (M i).Valid b → (M i).Step a c m xs b → W c m → J a → ∀ x ∈ xs, Q x.request)
+    (lead : ∀ a c m xs b n n', (M i).Valid a → (M i).Valid b → c.Real → (M i).Step a c m xs b → W c m → J a → G n → G n' →
+      Moved (me j) Moves G xs n n' → J b ∧ R a n b n')
+    (refl : ∀ a n, R a n a n) (trans : ∀ a n b m d k, G n → G m → G k → R a n b m → R b m d k → R a n d k)
+    (h : Turns p me them busy s cs t) (out : i ∉ busy) (vi : Valid (p i) (s i)) (vj : Valid (p j) (s j))
+    (wi : ∀ c ∈ only i cs, W c.ctx c.method) (gj : ∀ c ∈ only j cs, G (N ((M j).view c.result.state)))
+    (i0 : I ((M j).view (s j))) (j0 : J ((M i).view (s i))) (g0 : G (N ((M j).view (s j)))) :
+    (Valid (p i) (t i) ∧ Valid (p j) (t j)) ∧ (I ((M j).view (t j)) ∧ J ((M i).view (t i)) ∧ G (N ((M j).view (t j)))) ∧
+      R ((M i).view (s i)) (N ((M j).view (s j))) ((M i).view (t i)) (N ((M j).view (t j))) := by
+  induction h with
+  | nil => exact ⟨⟨vi,vj⟩,⟨i0,j0,g0⟩,refl _ _⟩
+  | @cons busy s t u inner rest k c notBusy fits caller meanwhile _ matched _ ih ih' =>
+    have wi' : ∀ d ∈ only i inner ++ only i ((k,c) :: rest), W d.ctx d.method := by simpa only [only_append] using wi
+    have gj' : ∀ d ∈ only j inner ++ only j ((k,c) :: rest), G (N ((M j).view d.result.state)) := by simpa only [only_append] using gj
+    simp only [List.forall_mem_append] at wi' gj'
+    by_cases e : k = i
+    · subst e
+      rw [only_same,List.forall_mem_cons] at wi'
+      rw [only_other (Ne.symm ne)] at gj'
+      have ⟨after,step⟩ := fits.step vi
+      have quiet := meanwhile.waits k List.mem_cons_self
+      have q := asks _ _ _ _ _ ((M k).valid vi) ((M k).valid after) step wi'.2.1 j0
+      have own := meanwhile.own
+      have ⟨len,calls⟩ := pairs_of (j := j) inj matched.1 matched.2 (fun d m => own d (List.mem_filter.mp m).1)
+      have to : ∀ x : Act, x.request.to = some (me j) → x.request.to.any (them.contains ·) = true := by
+        intro x e; rw [e]; simpa using mine j
+      have pre : (c.acts.filter fun x => x.request.to.any (them.contains ·)).filter (·.request.to = some (me j)) = c.acts.filter (·.request.to = some (me j)) := by
+        rw [List.filter_filter]
+        refine List.filter_congr fun x _ => ?_
+        by_cases e : x.request.to = some (me j)
+        · simp only [e,decide_true,Bool.true_and]; simpa using mine j
+        · simp [e]
+      have post : ∀ ds : List (ι × Call), only j (ds.filter fun d => d.2.ctx.sender = me k) = (only j ds).filter (·.ctx.sender = me k) := by
+        intro ds
+        induction ds with
+        | nil => rfl
+        | cons d ds ih => by_cases a : d.1 = j <;> by_cases b : d.2.ctx.sender = me k <;> simp_all [only]
+      rw [pre,post] at len calls
+      have ⟨vj1,i1,moved⟩ := follow (Q := Q) free moves (meanwhile.run j) vj i0 gj'.1 _
+        (fun x m => q (x.seen (M k).view) (List.mem_map.mpr ⟨x,(List.mem_filter.mp m).1,rfl⟩)) len calls
+        (fun x m => of_decide_eq_true (List.mem_filter.mp m).2) (M k).view
+      have moved := Moved.filter moved
+      have g1 : G (N ((M j).view (t j))) := by
+        have last : ∀ {a b : State} {ds : List Call}, Run (p j) (me j) a ds b → G (N ((M j).view a)) → (∀ d ∈ ds, G (N ((M j).view d.result.state))) →
+            G (N ((M j).view b)) := by
+          intro a b ds r
+          induction r with
+          | nil => exact fun g _ => g
+          | cons _ _ ih => exact fun _ g => ih (g _ List.mem_cons_self) fun d m => g d (List.mem_cons_of_mem _ m)
+        exact last (meanwhile.run j) g0 gj'.1
+      have ⟨j1,r1⟩ := lead _ _ _ _ _ _ _ ((M k).valid vi) ((M k).valid after) fits.real step wi'.2.1 j0 g0 g1 moved
+      have nj : ¬ j = k := Ne.symm ne
+      have go := ih' out
+      simp only [ite_true,nj,ite_false] at go
+      have ⟨a,b,r2⟩ := go after vj1 wi'.2.2 gj'.2 i1 j1 g1
+      exact ⟨a,b,trans _ _ _ _ _ _ g0 g1 b.2.2 r1 r2⟩
+    · rw [only_other (Ne.symm e)] at wi'
+      have ni : ¬ i = k := Ne.symm e
+      have ⟨⟨vi1,vj1⟩,⟨i1,j1,g1⟩,r1⟩ := ih (by simp [ni,out]) vi vj wi'.1 gj'.1 i0 j0 g0
+      have go := ih' out
+      by_cases f : k = j
+      · subst f
+        rw [only_same,List.forall_mem_cons] at gj'
+        have quiet := (meanwhile.waits k List.mem_cons_self).1
+        have ⟨after,step⟩ := fits.step vj
+        have other : c.ctx.sender ≠ me i := fun x => by
+          obtain ⟨l,m,y⟩ := caller (x ▸ mine i)
+          have := inj _ _ (x.symm.trans y)
+          subst this
+          cases busy with
+          | nil => cases m
+          | cons b bs => cases m; exact out List.mem_cons_self
+        have ⟨i2,same⟩ := free _ _ _ _ _ ((M k).valid vj) ((M k).valid after) step other i0
+        simp only [ni,ite_true,ite_false] at go
+        rw [quiet] at r1
+        have ⟨a,b,r2⟩ := go vi1 after wi'.2 gj'.2.2 i2 j1 gj'.2.1
+        refine ⟨a,b,?_⟩
+        rw [same] at r2
+        exact trans _ _ _ _ _ _ g0 g0 b.2.2 r1 r2
+      · have nj : ¬ j = k := Ne.symm f
+        rw [only_other nj] at gj'
+        simp only [ni,nj,ite_false] at go
+        have ⟨a,b,r2⟩ := go vi1 vj1 wi'.2 gj'.2 i1 j1 g1
+        exact ⟨a,b,trans _ _ _ _ _ _ g0 g1 b.2.2 r1 r2⟩
+
+end
+
+variable {p : ι → Core.Spec}
+
+/-- Several contracts from their creation to some moment. -/
+structure Together (p : ι → Core.Spec) [Family p] where
+  /-- The creation of each one. Constructors call nobody, so their order does not matter. -/
+  birth : ∀ i, {l : Life (p i) // l.calls = []}
+  apart : ∀ i j, (birth i).1.me = (birth j).1.me → i = j
+  /-- All calls that succeeded, also those between the contracts. A call stands behind everything that happened while it waited. -/
+  calls : List (ι × Call)
+  state : ι → State
+  turns : Turns p (fun i => (birth i).1.me) ((Family.members p).map fun i => (birth i).1.me) []
+    (fun i => (birth i).1.first.state) calls state
+
+namespace Together
+variable [Family p]
+
+abbrev me (h : Together p) (i : ι) : Nat := (h.birth i).1.me
+/-- The addresses of the contracts. -/
+abbrev family (h : Together p) : List Nat := (Family.members p).map h.me
+
+/-- The life of one of them, for theorems about this contract alone. -/
+def life (h : Together p) (i : ι) : Life (p i) :=
+  let b := (h.birth i).1
+  ⟨b.me,b.creator,b.args,b.first,b.born,only i h.calls,h.state i,h.turns.run i⟩
+
+theorem me_inj (h : Together p) {i j : ι} (e : h.me i = h.me j) : i = j := h.apart i j e
+
+theorem mem_family (h : Together p) (i : ι) : h.me i ∈ h.family := List.mem_map.mpr ⟨i,Family.complete i,rfl⟩
+
+/-- `h ≤ g`: `g` is the same history at the same or a later moment. **Both moments lie between two calls from outside**, so none of
+    the contracts is in the middle of a call. A theorem about them says nothing about what somebody reads during a call. In
+    `add_liquidity` of a pool the new shares exist while the pool still has its old reserves, and a contract that reads the price of a
+    share at that point sees a wrong one (read-only reentrancy). -/
+instance : LE (Together p) := ⟨fun h g => h.birth = g.birth ∧ ∃ cs, g.calls = h.calls ++ cs ∧ Turns p h.me h.family [] h.state cs g.state⟩
+
+theorem le_refl (h : Together p) : h ≤ h := ⟨rfl,[],by simp,.nil _⟩
+
+theorem le_trans {h g k : Together p} (a : h ≤ g) (b : g ≤ k) : h ≤ k := by
+  obtain ⟨e,cs,x,s⟩ := a; obtain ⟨f,ds,y,t⟩ := b
+  have same : g.me = h.me := by funext i; simp only [me,e]
+  have same' : g.family = h.family := by simp only [family,same]
+  rw [same,same'] at t
+  exact ⟨e.trans f,cs ++ ds,by simp [x,y],s.append t⟩
+
+/-- The calls from `h` to the later moment `g`. -/
+def since (g h : Together p) : List (ι × Call) := g.calls.drop h.calls.length
+
+/-- The group without the contracts themselves, which are never members. -/
+def outside (h : Together p) (G : Group) : Group := G.filter (· ∉ h.family)
+/-- The calls of everybody else. What the contracts ask each other is not among them: it belongs to the call from outside that
+    led to it. -/
+def others (h : Together p) (G : Group) : List (ι × Call) :=
+  h.calls.filter fun d => d.2.ctx.sender ∉ h.outside G ∧ d.2.ctx.sender ∉ h.family
+/-- What the group has gained over all contracts since the creation. -/
+def gain (h : Together p) (G : Group) (token : Address) : Int := Spec.gain (h.outside G) token (h.calls.map (·.2))
+
+/-- The gain in one contract after the other, each of them counted in its own life. -/
+theorem gain_sum (h : Together p) (G : Group) (token : Address) :
+    h.gain G token = ((Family.members p).map fun i => Spec.gain (h.outside G) token (h.life i).calls).sum := by
+  have one (c : ι × Call) (f : Call → Int) : ∀ is : List ι, is.Nodup → c.1 ∈ is →
+      (is.map fun i => if c.1 = i then f c.2 else 0).sum = f c.2 := by
+    intro is
+    induction is with
+    | nil => intro _ m; cases m
+    | cons i is ih =>
+      intro nd m
+      have ⟨no,nd⟩ := List.nodup_cons.mp nd
+      by_cases e : c.1 = i
+      · have rest : ∀ js : List ι, c.1 ∉ js → (js.map fun i => if c.1 = i then f c.2 else 0).sum = 0 := by
+          intro js
+          induction js with
+          | nil => intro _; rfl
+          | cons j js ih => intro n; simp only [List.mem_cons,not_or] at n; simp [n.1,ih n.2]
+        rw [List.map_cons,List.sum_cons,rest is (e ▸ no),ite_eq_left e,Int.add_zero]
+      · simp only [List.map_cons,List.sum_cons,e,ite_false,Int.zero_add]
+        exact ih nd ((List.mem_cons.mp m).resolve_left e)
+  have add (a b : ι → Int) : ∀ is : List ι, (is.map fun i => a i + b i).sum = (is.map a).sum + (is.map b).sum := by
+    intro is; induction is with
+    | nil => rfl
+    | cons i is ih => simp only [List.map_cons,List.sum_cons,ih]; omega
+  show Spec.gain _ _ _ = (_ : List Int).sum
+  simp only [life]
+  generalize h.calls = cs
+  unfold Spec.gain
+  induction cs with
+  | nil =>
+    have : ∀ is : List ι, (is.map fun _ => (0 : Int)).sum = 0 := by intro is; induction is <;> simp_all
+    simpa [only] using (this _).symm
+  | cons c cs ih =>
+    have split (i : ι) : ((only i (c :: cs)).map (Call.gain (h.outside G) token)).sum =
+        (if c.1 = i then Call.gain (h.outside G) token c.2 else 0) + ((only i cs).map (Call.gain (h.outside G) token)).sum := by
+      by_cases e : c.1 = i <;> simp [only,e]
+    simp only [split,add,List.map_cons,List.sum_cons,ih]
+    rw [one c _ _ (Family.once (p := p)) (Family.complete c.1)]
+
+variable [M : ∀ i, Model (p i)]
+
+/-- What happened to one contract between two moments, for theorems about this contract alone. -/
+theorem between {h g : Together p} (later : h ≤ g) (i : ι) :
+    (M i).History (h.life i).now ((only i (g.since h)).map (Call.turn (M := M i))) (g.life i).now := by
+  obtain ⟨_,cs,e,turns⟩ := later
+  have : g.since h = cs := by simp [since,e]
+  rw [this]
+  exact ((turns.run i).history (M := M i) ((h.life i).run.history (M := M i) (h.life i).birth.1).1).2
+
+/-- The rule for claims about several contracts. `I i` is a claim about the contract `i`, and `Q i` says what it asks others. For a
+    call that comes from the contract `j` the proof may use `Q j`, and so `j` cannot do more to the others than its source says.
+    `W` is known of all calls between the two moments. -/
+theorem keeps {h g : Together p} (later : h ≤ g) {W : ι → Ctx → String → Prop} {Q : ι → Request → Prop} {I : ∀ i, (M i).State → Prop}
+    (known : ∀ d ∈ g.since h, W d.1 d.2.ctx d.2.method)
+    (each : ∀ i a c m xs b, (M i).Valid a → (M i).Valid b → c.Real → c.self = h.me i → (M i).Step a c m xs b → W i c m →
+      (c.sender ∈ h.family → ∃ j q, c.sender = h.me j ∧ Q j q ∧ q.to = some c.self ∧ q.ether = c.value ∧ q.method = m) →
+      I i a → I i b ∧ ∀ x ∈ xs, Q i x.request)
+    (start : ∀ i, I i (h.life i).now) : ∀ i, I i (g.life i).now := by
+  obtain ⟨_,cs,e,turns⟩ := later
+  have known : ∀ d ∈ cs, W d.1 d.2.ctx d.2.method := by simpa [since,e] using known
+  have all := turns.keeps (W := fun i c => W i c.ctx c.method) (Q := fun i x => Q i x.request)
+    (I := fun i s => Spec.Valid (p i) s ∧ I i ((M i).view s))
+    (fun i s c w fits by_ start => by
+      have ⟨valid,step⟩ := fits.step start.1
+      have ⟨last,asks⟩ := each i _ _ _ _ _ ((M i).valid start.1) ((M i).valid valid) fits.real fits.self step w (fun m => by
+        obtain ⟨j,x,s,q,y⟩ := by_ m
+        exact ⟨j,x.request,s,q,y.to,y.ether,by rw [← Request.input_name,y.input]⟩) start.2
+      exact ⟨⟨valid,last⟩,fun x m => asks _ (List.mem_map.mpr ⟨x,m,rfl⟩)⟩)
+    known (fun j e => by cases e) (fun i => ⟨((h.life i).run.history (h.life i).birth.1).1,start i⟩)
+  exact fun i => (all i).2
+
+/-- The rule for a quantity `N` of the contract `j` that moves only when the contract `i` asks for it, such as the supply of the shares
+of a pool. `R` relates the state of `i` and this quantity at the two moments.
+* `free`: calls of `j` by anybody else leave it as it is.
+* `moves`: what a call by `i` does to it, by method, arguments and results.
+* `asks`: what `i` asks others for.
+* `lead`: a call of `i` keeps the relation, if the quantity has moved as its requests say.
+* `quiet` and `good` are premises about every call between the two moments: `W` about those of `i`, and `G` about the quantity after
+  each call of `j`. -/
+theorem coupled {h g : Together p} (later : h ≤ g) {α : Type} {i j : ι} (ne : i ≠ j)
+    {I : (M j).State → Prop} {N : (M j).State → α} {Moves : String → List Nat → List Nat → α → α → Prop} {G : α → Prop} {Q : Request → Prop}
+    {W : Ctx → String → Prop} {J : (M i).State → Prop} {R : (M i).State → α → (M i).State → α → Prop}
+    (quiet : ∀ c ∈ only i (g.since h), W c.ctx c.method) (good : ∀ c ∈ only j (g.since h), G (N ((M j).view c.result.state)))
+    (free : ∀ a c m xs b, (M j).Valid a → (M j).Valid b → (M j).Step a c m xs b → c.sender ≠ h.me i → I a → I b ∧ N b = N a)
+    (moves : ∀ a c q xs b vs, (M j).Valid a → (M j).Valid b → (M j).Answers a c (Request.method q) q.args xs b vs → c.sender = h.me i → Q q → I a →
+      I b ∧ Moves q.method q.args vs (N a) (N b))
+    (asks : ∀ a c m xs b, (M i).Valid a → (M i).Valid b → (M i).Step a c m xs b → W c m → J a → ∀ x ∈ xs, Q x.request)
+    (lead : ∀ a c m xs b n n', (M i).Valid a → (M i).Valid b → c.Real → (M i).Step a c m xs b → W c m → J a → G n → G n' →
+      Moved (h.me j) Moves G xs n n' → J b ∧ R a n b n')
+    (refl : ∀ a n, R a n a n) (trans : ∀ a n b m d k, G n → G m → G k → R a n b m → R b m d k → R a n d k)
+    (i0 : I (h.life j).now) (j0 : J (h.life i).now) (g0 : G (N (h.life j).now)) :
+    R (h.life i).now (N (h.life j).now) (g.life i).now (N (g.life j).now) := by
+  obtain ⟨_,cs,e,turns⟩ := later
+  have same : g.since h = cs := by simp [since,e]
+  rw [same] at quiet good
+  have valid (i : ι) : Spec.Valid (p i) (h.state i) := ((h.life i).run.history (M := M i) ((h.life i).birth (M := M i)).1).1
+  exact (turns.coupled ne (fun _ _ => h.me_inj) h.mem_family free moves asks lead refl trans nofun (valid i) (valid j) quiet good i0 j0 g0).2.2
+
+end Together
+end Hence.Core.Spec
+
+namespace Hence.Core.Theory
+open Lean Elab Command
+
+/-- The name of a method that a contract asks for, where the request is written out. -/
+simproc_decl plain_name (Spec.Signature.plain _) := fun e => do
+  let sig ← Meta.whnfR (← instantiateMVars e.appArg!)
+  if sig.hasFVar || sig.hasMVar || !sig.isAppOf ``Spec.Signature.mk then return .continue
+  let name ← Meta.whnfR (sig.getArg! 0)
+  let some word := (match name with | .lit (.strVal w) => some w | _ => none) | return .continue
+  let same ← (computed (← Meta.mkDecide (← Meta.mkEq e (toExpr word)))).run'
+  return .done {expr := toExpr word, proof? := some (← Meta.mkAppM ``of_decide_eq_true #[same])}
+
+/-- Reads from `h : Moved …` how the requests move the quantity. The names in brackets are the definition of the moves and what says
+which contract is asked. -/
+syntax "follow_requests " ident " [" Lean.Parser.Tactic.simpLemma,* "]" : tactic
+macro_rules
+  | `(tactic| follow_requests $h:ident [$ls,*]) => `(tactic| (
+      repeat first
+        | (refine Spec.Moved.take ?_ $h ?_
+           focus (simp [Spec.Request.to,$ls,*]; done)
+           clear $h
+           simp only [Spec.Request.method,Spec.Request.args,plain_name,$ls,*]
+           intro k moved good $h:ident
+           simp at moved)
+        | (refine Spec.Moved.skip ?_ $h ?_
+           focus (intro vs k; simp [Spec.Request.method,plain_name,$ls,*]; done)
+           clear $h
+           intro $h:ident)
+      unfold Spec.Moved at $h:ident))
+
+syntax togetherRow := ident " : " ident
+/-- `hence_together Both with pool : Pool, lp : LP` for two imports. For `h : Both` then `h.pool` is a life of `Pool` and `h.lp` one of
+    `LP`, and `.pool` and `.lp` are their names in `h.calls`. -/
+syntax (name := togetherCommand) "hence_together " ident " with " togetherRow,+ : command
+
+@[command_elab togetherCommand] def elabTogether : CommandElab := fun stx => do
+  let `(hence_together $name:ident with $rows,*) := stx | throwUnsupportedSyntax
+  let rows ← rows.getElems.mapM fun
+    | `(togetherRow| $n:ident : $x:ident) => pure (n,x)
+    | _ => throwUnsupportedSyntax
+  let part (x : Ident) (n : Name) := mkIdentFrom x (x.getId ++ n)
+  for (n,x) in rows do
+    if (← getEnv).contains (``Spec.Together ++ n.getId) then
+      throwErrorAt n "{n.getId} is a word for the whole history. Choose another name"
+    discard <| liftCoreM <| realizeGlobalConstNoOverloadWithInfo (part x `spec)
+    let shut ← liftCoreM <| try discard <| realizeGlobalConstNoOverload (part x `shut); pure true catch _ => pure false
+    unless shut do
+      throwErrorAt x "{x.getId} lets others in while it waits (`during`). Such a contract cannot be part of a common history yet"
+  let who := part name `Who
+  let specs := part name `specs
+  let names := rows.map (·.1)
+  let keys := names.map fun n => mkIdentFrom n (who.getId ++ n.getId)
+  let field (n : Name) := rows.map fun (_,x) => part x n
+  let (spec,shut,model) := (field `spec,field `shut,field `model)
+  elabCommand (← `(inductive $who where $[| $names:ident]* deriving DecidableEq))
+  elabCommand (← `(abbrev $specs : $who → Hence.Core.Spec := fun i => match i with $[| $keys => $spec]*))
+  elabCommand (← `(instance : Spec.Family $specs where
+    members := [$keys,*]
+    complete := by intro i; cases i <;> simp
+    once := by decide
+    shut := fun i => match i with $[| $keys => $shut]*))
+  elabCommand (← `(instance : ∀ i, Spec.Model ($specs i) := fun i => match i with $[| $keys => $model]*))
+  elabCommand (← `(abbrev $name := Spec.Together $specs))
+  let h := mkIdent `h
+  for ((n,x),k) in rows.zip keys do
+    elabCommand (← `(abbrev $(part name n.getId) ($h : $name) : Spec.Life $(part x `spec) := Spec.Together.life $h $k))
+
+end Hence.Core.Theory

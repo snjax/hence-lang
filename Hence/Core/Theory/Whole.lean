@@ -172,6 +172,10 @@ def Input.name : Input → String
   | .method sig _ => (sig.takeWhile (· ≠ '(')).toString
   | _ => "receive"
 
+def Input.args : Input → List Nat
+  | .method _ args => args
+  | _ => []
+
 /-- What `Input.name` says about a call of this method. -/
 def Method.called (m : Method) : String := Input.name (.method m.canonical [])
 
@@ -181,13 +185,13 @@ theorem called_case {Q : String → Prop} {a n : String} (h : a = n) (x : Q n) :
 theorem enter_method {i : Input} {xs : List Act} {o : Outcome} {P : Prop} (h : (p.enter s c i).Goes xs o)
     (go : ∀ m ∈ p.creation :: p.methods ++ p.receive.toList, ∀ args,
       (m ∈ p.methods ∧ m.called = i.name ∨ (m ∈ p.receive ∧ args = []) ∧ "receive" = i.name) →
-      (m.flow p false s c args).Goes xs o → P) : P := by
+      args = i.args → (m.flow p false s c args).Goes xs o → P) : P := by
   cases i with
   | invalid => exact (goes_fail.mp h).elim
   | plain =>
     unfold Spec.enter at h; dsimp only at h
     split at h
-    · next m e => exact go m (by simp [e]) [] (.inr ⟨⟨e,rfl⟩,rfl⟩) h
+    · next m e => exact go m (by simp [e]) [] (.inr ⟨⟨e,rfl⟩,rfl⟩) rfl h
     · exact (goes_fail.mp h).elim
   | method sig args =>
     unfold Spec.enter at h; dsimp only at h
@@ -195,13 +199,13 @@ theorem enter_method {i : Input} {xs : List Act} {o : Outcome} {P : Prop} (h : (
     · next m e =>
       have mem := List.mem_of_find?_eq_some e
       have same : m.canonical = sig := by simpa using List.find?_some e
-      exact go m (by simp [mem]) args (.inl ⟨mem,by rw [← same]; rfl⟩) h
+      exact go m (by simp [mem]) args (.inl ⟨mem,by rw [← same]; rfl⟩) rfl h
     · exact (goes_fail.mp h).elim
 
 /-- Only entries of the tables change, and the invariants hold again. -/
 theorem enter_far {i : Input} {xs : List Act} {o : Outcome} (ok : p.closed = true) (valid : Valid p s) (fair : Fair p xs)
     (h : (p.enter s c i).Goes xs o) : (Beyond p.tables s o.state ∧ Valid p o.state) ∧ Far p s xs :=
-  enter_method h fun _ mem _ _ h => (method_ends (closed_method ok mem) (.inr valid) fair h).2.2
+  enter_method h fun _ mem _ _ _ h => (method_ends (closed_method ok mem) (.inr valid) fair h).2.2
 
 theorem create_far {args : List Nat} {xs : List Act} {o : Outcome} (ok : p.closed = true) (fair : Fair p xs)
     (h : (p.create c args).Goes xs o) : (Beyond p.tables .empty o.state ∧ Valid p o.state) ∧ Far p .empty xs :=
@@ -212,18 +216,25 @@ variable {σ : Type} {view : State → σ} (same : ∀ t t', Agree t t' p.tables
 include same
 
 /-- The method that was called, with its name and its reading. -/
-theorem enter_cases {i : Input} {xs : List Act} {o : Outcome} {P : String → Prop} (ok : p.closed = true) (valid : Valid p s) (fair : Fair p xs)
+theorem enter_answers {i : Input} {xs : List Act} {o : Outcome} {P : String → List Nat → Prop} (ok : p.closed = true) (valid : Valid p s) (fair : Fair p xs)
     (h : (p.enter s c i).Goes xs o)
     (each : ∀ m ∈ p.methods, ∀ args, m.Reads view p false s c args (xs.map (Act.seen view)) o → Sized (flat m.inputs) args →
-      Sized (flat m.outputs) o.values → P m.called)
-    (pay : ∀ m ∈ p.receive, m.Reads view p false s c [] (xs.map (Act.seen view)) o → Sized (flat m.outputs) o.values → P "receive") : P i.name := by
-  refine enter_method h fun m mem args which h => ?_
+      Sized (flat m.outputs) o.values → P m.called args)
+    (pay : ∀ m ∈ p.receive, m.Reads view p false s c [] (xs.map (Act.seen view)) o → Sized (flat m.outputs) o.values → P "receive" []) : P i.name i.args := by
+  refine enter_method h fun m mem args which given h => ?_
   have shut := closed_method ok mem
   obtain ⟨ins,outs,⟨last,_⟩,far⟩ := method_ends shut (.inr valid) fair h
   have h := (method_reads (closed_setting ok valid.tidy same) shut far last).mp h
   rcases which with ⟨m',e⟩ | ⟨⟨m',rfl⟩,e⟩
-  · exact e ▸ each m m' args h ins outs
-  · exact e ▸ pay m m' h outs
+  · exact e ▸ given ▸ each m m' args h ins outs
+  · exact e ▸ given ▸ pay m m' h outs
+
+theorem enter_cases {i : Input} {xs : List Act} {o : Outcome} {P : String → Prop} (ok : p.closed = true) (valid : Valid p s) (fair : Fair p xs)
+    (h : (p.enter s c i).Goes xs o)
+    (each : ∀ m ∈ p.methods, ∀ args, m.Reads view p false s c args (xs.map (Act.seen view)) o → Sized (flat m.inputs) args →
+      Sized (flat m.outputs) o.values → P m.called)
+    (pay : ∀ m ∈ p.receive, m.Reads view p false s c [] (xs.map (Act.seen view)) o → Sized (flat m.outputs) o.values → P "receive") : P i.name :=
+  enter_answers same (P := fun n _ => P n) ok valid fair h each pay
 
 theorem create_cases {args : List Nat} {xs : List Act} {o : Outcome} (ok : p.closed = true) (fair : Fair p xs)
     (h : (p.create c args).Goes xs o) : p.creation.Reads view p true .empty c args (xs.map (Act.seen view)) o ∧

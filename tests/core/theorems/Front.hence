@@ -1,0 +1,16 @@
+// Asks Counter, for the tests of histories with several contracts.
+interface Counts { view total(): UInt  add(amount: UInt): UInt }
+contract Front {
+  endpoint Store using Counts
+  state store: Store
+  state seen: UInt
+  constructor(at: Store) { store = at }
+  external push(amount: UInt) {
+    let now = call store.add(amount)
+    seen = now
+  }
+  external look() {
+    let now = call store.total()
+    seen = now
+  }
+}

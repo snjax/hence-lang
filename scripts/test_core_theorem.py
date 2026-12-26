@@ -448,8 +448,11 @@ def built(source, target, *more):
 def packages(root):
     """Down to the bytecode, only for the contract that the theorem is about."""
     package = built(root / "Count.hence", root / "Count")
+    pair(root)
     code, found, said = run(root, "--package", package)
+    need(found and "theorems" in found, f"a project with its package: {code}, {said}")
     rows = {r["name"]: r["packages"] for r in found["theorems"]}
+    need(rows["apart"][0]["holds"] is False and "several contracts" in rows["apart"][0]["why"], f"a theorem about several contracts reaches no bytecode: {said}")
     need(rows["fits_a_word"][0]["holds"] is True, f"a theorem about the readable state: {said}")
     need(code == 3 and rows["has_an_address"][0]["holds"] is True and rows["has_an_address"][0]["contract"] == "Count", f"a theorem about the package: {said}")
     need(rows["fits_a_word"][0]["solvers"] and rows["fits_a_word"][0]["native"], f"what the certificate rests on: {said}")
@@ -467,6 +470,33 @@ def packages(root):
     print("a theorem holds for its package and for no other")
 
 
+PAIR = """import Hence.Theory
+open Hence.Core
+hence_import Count from "../Count.hence"
+hence_import More from "../More.hence"
+hence_together Both with one : Count, two : More
+
+theorem apart (h : Both) : h.one.me = h.two.me → False := fun e => nomatch h.me_inj (i := .one) (j := .two) e
+theorem stays (h : Both) : h.one.now.total = 0 := sorry
+theorem alone (h : Spec.Life Count.spec) : h.me = h.me := rfl
+"""
+
+
+def pair(root):
+    count = (ROOT / "examples/auto/Count.hence").read_text()
+    return write(root, {"Count.hence": count, "More.hence": count.replace("contract Count", "contract More"), "theorems/Pair.lean": PAIR})
+
+
+def together(root):
+    """Theorems about several contracts are about the specifications only, and each of them says so."""
+    code, found, said = run(pair(root))
+    rows = {r["name"]: r for r in found["theorems"]}
+    need(code == 3 and rows["apart"]["status"] == "proved" and rows["stays"]["status"] == "open", f"a proved theorem and an open one: {said}")
+    need([rows[n]["together"] for n in ("apart", "stays", "alone")] == [True, True, False], f"which are about several contracts: {said}")
+    shown = "\n".join(core_theorem.show([rows["apart"]], []))
+    need(core_theorem.TOGETHER in shown and core_theorem.ALONE not in shown, f"what the reader is told: {shown}")
+
+
 def deployed(root):
     """What `packages` says needs a project with proved, false and open theorems."""
     honest(root)
@@ -474,7 +504,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, families=families, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, together=together, families=families, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.

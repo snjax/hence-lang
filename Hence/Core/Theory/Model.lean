@@ -19,12 +19,16 @@ structure Model (p : Core.Spec) where
   Created : Ctx → List (Asked State) → State → Prop
   /-- A successful call, with the plain name of the method. It is `receive` for a plain payment. -/
   Step : State → Ctx → String → List (Asked State) → State → Prop
+  /-- The same call with the numbers of its arguments and its results, for a contract that learns them from this one. -/
+  Answers : State → Ctx → String → List Nat → List (Asked State) → State → List Nat → Prop
   closed : p.closed = true
   same : ∀ t t', Agree t t' p.tables ↔ view t' = view t
   valid_iff : ∀ s, Holds p s ↔ Valid (view s)
   created : ∀ {c args xs o}, Fair p xs → (p.create c args).Goes xs o → Created c (xs.map (Act.seen view)) (view o.state)
   stepped : ∀ {s c i xs o}, Spec.Valid p s → Fair p xs → (p.enter s c i).Goes xs o →
     Step (view s) c i.name (xs.map (Act.seen view)) (view o.state)
+  answered : ∀ {s c i xs o}, Spec.Valid p s → Fair p xs → (p.enter s c i).Goes xs o →
+    Answers (view s) c i.name i.args (xs.map (Act.seen view)) (view o.state) o.values
 
 -- `hence_import` makes its model known, so that `h.now` for `h : Life Pool.spec` is a `Pool.State`.
 attribute [class] Model

@@ -48,6 +48,10 @@ theorem Call.Fits.step [M : Model p] {me : Nat} {s : State} {c : Call} (h : c.Fi
     Valid p c.result.state ∧ M.Step (M.view s) c.ctx c.method (c.acts.map (Act.seen M.view)) (M.view c.result.state) := by
   have fair : Fair p c.acts := fun x m t l v => (h.goes.others (M := M) x m t l v).1
   exact ⟨(enter_far M.closed valid fair h.goes.goes).1.2,M.stepped valid fair h.goes.goes⟩
+/-- The same call with its arguments and results. -/
+theorem Call.Fits.answers [M : Model p] {me : Nat} {s : State} {c : Call} (h : c.Fits p me s) (valid : Valid p s) :
+    M.Answers (M.view s) c.ctx c.method c.input.args (c.acts.map (Act.seen M.view)) (M.view c.result.state) c.result.values :=
+  M.answered valid (fun x m t l v => (h.goes.others (M := M) x m t l v).1) h.goes.goes
 theorem Call.requests {M : Model p} (c : Call) : (c.acts.map (Act.seen M.view)).map (·.request) = c.acts.map (·.request) := by
   simp [Act.seen]
 

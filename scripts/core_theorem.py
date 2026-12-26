@@ -62,6 +62,7 @@ ROOTS = "Hence.Theory", PROJECT, SEARCH, "Hence.Core.Theory.Audit"
 RESULTS = "theorems"
 KEEP = ".hence"
 TAKEN = "Hence", "Lean", "Init", "Std", "Lake"   # a file of the project never stands for one of these
+TOGETHER = "about the specifications only: it speaks about several contracts in one history, and that deployed contracts have such a history is not proved"
 CERTIFICATE = "hence_certificate"   # the module of a package, which no file of a user can import
 ALONE = ("This is about the specification only. It says something about a contract once its package is verified too, so give the package with "
          "--package.")
@@ -581,7 +582,7 @@ def check(project, packages, limit, clock, jobs, seconds):
         tried = tried_.get((r["module"], r["name"]), {"why": UNCLEAR} if r["unclear"] else {})
         if "text" in tried:
             tried = tried | {"text": told(project, module, tried["text"], tried["contract"])}
-        row = dict(name=r["name"], file=shown(module.path), line=r["line"], status=status, doc=r["doc"] and r["doc"].strip(), statement=r["statement"],
+        row = dict(name=r["name"], file=shown(module.path), line=r["line"], status=status, together=r["together"], doc=r["doc"] and r["doc"].strip(), statement=r["statement"],
                    about=r["about"], errors=[public(p) for p in errors if inside(p, r)],
                    waits=[dict(name=w["name"], file=shown(project.modules[w["module"]].path), line=places[w["module"], w["name"]]["line"])
                           for w in r["waits"] if (w["module"], w["name"]) in places],
@@ -650,6 +651,8 @@ def show(rows, loose):
         if r["status"] == "proved" and r["premises"].get("met"):
             yield "  It holds, for example, in this history:"
             yield from (f"  {x}" for x in r["premises"]["text"].splitlines())
+        if r["together"]:
+            yield f"  {TOGETHER}"
         for x in r["axioms"]:
             yield f"  {x['name']} is {x['why']}: {x['statement']}"
         if not r["about"] and clear:
@@ -670,18 +673,19 @@ def show(rows, loose):
             yield f"  the theorem {resting(r)}"
     for p in loose:
         yield f"{p['file']}, line {p['line']}: {p['message']}"
-    if rows:
+    if rows and (last := limits(rows)):
         yield ""
         for x, says in {r["ready"]["name"]: r["ready"]["says"] for r in rows if r["ready"]}.items():
             yield f"{x} means: {' '.join(says.split())}"
-        yield from limits(rows)
+        yield from last
 
 
 def limits(rows):
     """What the reader has to know about all of these theorems."""
     reached = [x for r in rows for x in r["packages"] if x["holds"]]
     if not reached:
-        return [ALONE]
+        # A package adds nothing to a theorem about several contracts, and its row says why.
+        return [ALONE] if any(not r["together"] for r in rows) else []
     clocks = {x["clock"] for x in reached} - {None}
     return [DEPLOYED, *[core_property.TIMED.format(n) for n in sorted(clocks)], *[ASSUMED] * any(x["premises"] for x in reached),
             *dict.fromkeys(y["condition"] for x in reached for y in x["deployment"])]
