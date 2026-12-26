@@ -23,6 +23,10 @@ theorem share_high' {a b c r : Nat} (e : a = c*r) (h : r ≤ b) (k : b ≤ c) (p
     omega
   have : (a-1)/(r+x) < y+r := Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le (Nat.sub_lt pos Nat.one_pos) le)
   omega
+/-- The same where a part is worth at least one `k`-th: `k` times what is taken is at most `r` above `k*c - b`. -/
+theorem share_high_multiple {a b c r v k : Nat} (e : a = c*r) (h : r ≤ b) (g : b ≤ v) (f : v = k*c) : k*(a/b) + b ≤ k*c + r :=
+  Nat.le_trans (Nat.add_le_add_right (Nat.mul_div_le_mul_div_assoc k a b) b)
+    (share_high (by rw [e,Nat.mul_assoc]) h (f ▸ g))
 theorem share_low {a b c r : Nat} (e : a = c*r) (h : r ≤ b) (k : c ≤ b) : c + r ≤ a/b + b := by
   rcases Nat.lt_or_ge (c+r) b with small | large
   · exact Nat.le_trans (Nat.le_of_lt small) (Nat.le_add_left _ _)
@@ -60,6 +64,19 @@ private def times? (v b : Expr) : M (Option (Expr × Expr)) := do
   let k := mkNatLit (m/n)
   return (← Mono.equal? v (mkNatMul k b)).map (k,·)
 
+/-- What is known to be at least `r`. If `r` is a sum with a number, also what follows from the bounds of the other part:
+`supply ≤ 10^6*assets` says that `supply + 10^6 ≤ 10^6*assets + 10^6`, and that is a multiple of `assets + 1`. -/
+private def above (r : Expr) : M (Array (Expr × Expr)) := do
+  let known := (← get).above.getD r #[]
+  let some (x,y) := bin? r ``HAdd.hAdd | return known
+  if (lit? y).isSome then
+    return known ++ ((← get).above.getD x #[]).map fun (v,h) =>
+      (mkNatAdd v y,mkApp4 (mkConst ``Nat.add_le_add_right) x v h y)
+  if (lit? x).isSome then
+    return known ++ ((← get).above.getD y #[]).map fun (v,h) =>
+      (mkNatAdd x v,mkApp4 (mkConst ``Nat.add_le_add_left) y v h x)
+  return known
+
 /-- The bounds of `a/b` that follow from comparisons in the table. No question goes to the solver. -/
 def shareBounds (a b : Expr) : M (Array Expr) := do
   let up := match bin? a ``HSub.hSub with
@@ -75,12 +92,18 @@ def shareBounds (a b : Expr) : M (Array Expr) := do
       if let some k ← quickLe b c then
         if up.isNone then out := out.push (mkAppN (mkConst ``share_high) #[a,b,c,r,e,h,k])
         else if let some pos ← quickLe (mkNatLit 1) A then out := out.push (mkAppN (mkConst ``share_high') #[A,b,c,r,e,h,k,pos])
-      else if low.contains (r,c) then continue -- the same bound with the factors in the other order
-      else if let some k ← quickLe c b then
+      else
+        if up.isNone then
+          for (v,g) in ← above b do
+            let some (k,f) ← times? v c | continue
+            out := out.push (mkAppN (mkConst ``share_high_multiple) #[a,b,c,r,v,k,e,h,g,f])
+            break
+        if low.contains (r,c) then continue -- the same bound with the factors in the other order
+        let some k ← quickLe c b | continue
         low := low.push (c,r)
         out := out.push (mkAppN (mkConst (if up.isNone then ``share_low else ``share_low')) #[A,b,c,r,e,h,k])
     else
-      for (v,h) in (← get).above.getD r #[] do
+      for (v,h) in ← above r do
         let some (k,f) ← times? v b | continue
         if up.isNone then out := out.push (mkAppN (mkConst ``share_multiple) #[a,b,c,r,v,k,e,h,f])
         else if let some pos ← quickLe (mkNatLit 1) A then out := out.push (mkAppN (mkConst ``share_multiple') #[A,b,c,r,v,k,e,h,f,pos])

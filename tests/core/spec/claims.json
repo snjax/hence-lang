@@ -1548,6 +1548,12 @@
   "11 proved",
   "11 proved"
  ],
+ "tests/core/small/UnitsWithVirtual.hence": [
+  "7 proved",
+  "8 proved",
+  "9 open",
+  "10 proved"
+ ],
  "tests/core/small/Vat.hence": [
   "6 proved",
   "7 proved"
