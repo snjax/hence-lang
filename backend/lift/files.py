@@ -356,7 +356,9 @@ def hints(lifted, spec, link, runtime, creation, proxy=None):
              and isinstance(i["rule"][1][2], int)}
     still = {int(s, 16) for s, _ in lifted.get("still", ())}
     for name, p in places.items():
-        if "entry" in p and "scalar" in (row := layout["entries"][p["entry"]]) and row["scalar"][p["field"]] in still and name.partition(".")[0] not in fixed:
+        # A slot named by a text, such as that of a proxy, is no number here.
+        if ("entry" in p and "scalar" in (row := layout["entries"][p["entry"]]) and isinstance(slot := row["scalar"][p["field"]], int) and slot in still
+                and name.partition(".")[0] not in fixed):
             print(f"  {name} never changes after the creation. Without `invariant {name} == ...` the checker does not know this, and loops over it have no end", file=sys.stderr)
     where = creation.find(proxy or runtime)
     if where < 0:
