@@ -64,17 +64,17 @@ contract ExchangeEqualTokens {
     // An input too small to pay for one unit buys nothing.
     let gross = if y < x[j] then x[j] - y else 0
     let charge = gross * fee / parts
-    let paid = (gross - charge) / unit[j]
+    let paidOut = (gross - charge) / unit[j]
     let admin = charge * adminShare / parts / unit[j]
-    require paid >= minimum else "Exchange resulted in fewer coins than expected"
+    require paidOut >= minimum else "Exchange resulted in fewer coins than expected"
 
     receive amount of token[i]
-    pay paid of token[j]
+    pay paidOut of token[j]
     reserve[i] += amount
-    reserve[j] -= paid + admin
+    reserve[j] -= paidOut + admin
     accrued[j] += admin
-    emit Exchanged(caller, i, amount, j, paid)
-    return paid
+    emit Exchanged(caller, i, amount, j, paidOut)
+    return paidOut
   }
 
   abi {

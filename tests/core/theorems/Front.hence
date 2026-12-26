@@ -6,11 +6,11 @@ contract Front {
   state seen: UInt
   constructor(at: Store) { store = at }
   external push(amount: UInt) {
-    let now = call store.add(amount)
-    seen = now
+    let total = call store.add(amount)
+    seen = total
   }
   external look() {
-    let now = call store.total()
-    seen = now
+    let total = call store.total()
+    seen = total
   }
 }

@@ -107,20 +107,20 @@ contract ThreePoolEqualTokens {
   }
 
   external get_dy(i: Coin, j: Coin, dx: UInt) {
-    let (paid, kept) = price(i, j, dx)
-    return paid
+    let (paidOut, kept) = price(i, j, dx)
+    return paidOut
   }
 
   external exchange(i: Coin, j: Coin, dx: UInt, minimum: UInt) {
     require !killed
-    let (paid, kept) = price(i, j, dx)
-    require paid >= minimum else "Exchange resulted in fewer coins than expected"
+    let (paidOut, kept) = price(i, j, dx)
+    require paidOut >= minimum else "Exchange resulted in fewer coins than expected"
     receive dx of token[i]
-    pay paid of token[j]
+    pay paidOut of token[j]
     reserve[i] += dx
-    reserve[j] -= paid + kept
+    reserve[j] -= paidOut + kept
     accrued[j] += kept
-    emit TokenExchange(caller, i, dx, j, paid)
+    emit TokenExchange(caller, i, dx, j, paidOut)
   }
 
   // ---- Liquidity
@@ -205,25 +205,25 @@ contract ThreePoolEqualTokens {
       x[k] - distance(x[k] * after / before, ideal[k]) * liquidityRate() / parts
     }
     let z = min ? { level(with(reduced, i, z), A) >= after }
-    let paid = excess(reduced[i], z) / unit[i]
-    return (paid, excess(x[i], y) / unit[i] - paid)
+    let paidOut = excess(reduced[i], z) / unit[i]
+    return (paidOut, excess(x[i], y) / unit[i] - paidOut)
   }
 
   external calc_withdraw_one_coin(burned: UInt, i: Coin) {
-    let (paid, fee) = withdrawal(burned, i)
-    return paid
+    let (paidOut, fee) = withdrawal(burned, i)
+    return paidOut
   }
 
   external remove_liquidity_one_coin(burned: UInt, i: Coin, minimum: UInt) {
     require !killed
-    let (paid, fee) = withdrawal(burned, i)
-    require paid >= minimum else "Not enough coins removed"
+    let (paidOut, fee) = withdrawal(burned, i)
+    require paidOut >= minimum else "Not enough coins removed"
     let kept = fee * adminShare / parts
     require call shares.burnFrom(caller, burned)
-    pay paid of token[i]
-    reserve[i] -= paid + kept
+    pay paidOut of token[i]
+    reserve[i] -= paidOut + kept
     accrued[i] += kept
-    emit RemoveLiquidityOne(caller, burned, paid)
+    emit RemoveLiquidityOne(caller, burned, paidOut)
   }
 
   // ---- Quotes
