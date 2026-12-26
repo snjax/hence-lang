@@ -182,7 +182,7 @@ contract Door {
 constructor  at most 90,132 gas
 ```
 
-In a small contract with four reasons, each text of up to 32 characters added about 9,200 gas to the constructor, each one of up to 64 about 18,100, and each named error about 2,900.
+In a small contract with four reasons, each text of 16 characters added about 9,300 gas to the constructor, each one of 32 about 12,000, each one of 64 about 19,000, and each named error about 2,900. So keep a text short, if you want one.
 
 A call that succeeds costs almost the same with both. An error can also carry a value, as `Full` does here. A text is easier to read in a wallet that doesn't know your contract.
 
