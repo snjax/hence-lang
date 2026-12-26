@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // A performance fee on the gain above the best value so far
 contract HighWaterMark {
   const WAD = 10^18

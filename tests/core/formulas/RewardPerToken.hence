@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // Rewards for every staked token, as a running sum
 contract RewardPerToken {
   const WAD = 10^18
