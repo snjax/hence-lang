@@ -282,7 +282,7 @@ def bounded(*args, folders=(), among=1):
     why = None
     if code == -signal.SIGKILL:
         why = "Lean was killed from outside, most likely because the memory ran out. What it had not finished is undecided"
-    elif most and "excessive memory consumption" in out:
+    elif most and "excessive memory consumption" in out + err:   # in ERR if Lean could not even report it
         why = f"Lean reached its limit of {most / 1024:.1f} GB of memory, which --memory GB can change. What it had not finished is undecided"
     return out, err, code, why
 

@@ -394,6 +394,18 @@ def small(root):
         'import Hence.Theory\nopen Hence.Core Hence.Core.Spec\nhence_import Pool from "../Pool.hence"\ntheorem t (h : Life Pool.spec) : h.calls.length = h.calls.length := rfl\n'})
     code, found, said = run(root, "--memory", "4", search=0)
     need(found and {x["contract"]: x["invariants"] for x in found["contracts"]} == {"Pool": "shown"}, f"a pool in 4 GB: {code}, {said}")
+    # Here one method gets too little. That is a condition and no failure of the command, and the next run tries this method again.
+    write(root / "one", {"Count.hence": (ROOT / "examples/auto/Count.hence").read_text(), "theorems/One.lean":
+        'import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from "../Count.hence"\ntheorem same (h : Life Count.spec) : h.me = h.me := rfl\n'})
+    little = ("import sys\nsys.path.insert(0, sys.argv[1])\nimport core, core_theorem\nreal = core.bounded\n"
+              "def bounded(*args, **more):\n    core.memory = 0.5 if '_Entry1' in str(args[-1]) else None\n    return real(*args, **more)\n"
+              "core.bounded = bounded\nraise SystemExit(core_theorem.main(sys.argv[2:]))\n")
+    done = subprocess.run([sys.executable, "-B", "-c", little, ROOT / "scripts", "--json", "--jobs", "1", "--search", "2", root / "one"], text=True, capture_output=True)
+    need(done.returncode == 4, f"one method without memory: {done.returncode}, {done.stdout}{done.stderr}")
+    [row] = json.loads(done.stdout)["theorems"]
+    need([x["about"] for x in row["conditions"]] == ["invariants"] and "count(): Lean reached its limit of 0.5 GB of memory" in row["conditions"][0]["says"], f"the reason: {row}")
+    code, found, said = run(root / "one")
+    need(code == 0 and found["theorems"][0]["status"] == "proved", f"the method has memory again: {said}")
 
 
 def functions(root):
@@ -582,20 +594,23 @@ def unseen(root):
     minter = (ROOT / "tests/core/theorems/ordinary/ShareMinter.hence").read_text()
     apart_ = minter.replace("  invariant issued", "  invariant share != coin\n  invariant issued").replace("    share = token", "    require token != money\n    share = token")
     later = apart_.replace("  external buy", "  external change(next: Share) {\n    require next != coin\n    share = next\n  }\n\n  external buy")
-    sources = {"Minter": minter, "Apart": apart_.replace("ShareMinter", "Apart"), "Later": later.replace("ShareMinter", "Later")}
+    # The invariant says that they differ, but somebody can create the contract with one token for both.
+    loose = apart_.replace("    require token != money\n", "")
+    sources = {"Minter": minter, "Apart": apart_.replace("ShareMinter", "Apart"), "Later": later.replace("ShareMinter", "Later"), "Loose": loose.replace("ShareMinter", "Loose")}
     write(root, {f"{x}.hence": text for x, text in sources.items()} | {
         "theorems/Gain.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in sources)
         + "".join(f"theorem {n} (h : Life {c}.spec) (G : Group) : h.gain G {t} ≤ 0 := by auto_hence\n" for n, c, t in (
             ("shares", "Minter", "h.now.share"), ("coins", "Minter", "h.now.coin"), ("wei", "Minter", "ether"),
-            ("others", "Apart", "h.now.coin"), ("its_own", "Apart", "h.now.share"), ("later", "Later", "h.now.coin")))
+            ("others", "Apart", "h.now.coin"), ("its_own", "Apart", "h.now.share"), ("later", "Later", "h.now.coin"), ("loose", "Loose", "h.now.coin")))
         + "theorem any (h : Life Minter.spec) (G : Group) (t : Address) (_ : t ≠ ether) : h.gain G t ≤ 0 := by auto_hence\n"})
-    code, found, said = run(root)
+    code, found, said = run(root, search=10)
     rows = {x["name"]: x for x in found["theorems"]}
-    need(code == 4 and {n: (r["status"], [x["about"] for x in r["conditions"]]) for n, r in rows.items()} ==
-         {n: ("conditional", ["gain"]) for n in ("shares", "coins", "its_own", "later", "any")} | {n: ("proved", []) for n in ("wei", "others")}, f"a gain that does not see minted shares: {said}")
+    need(code == 3 and {n: (r["status"], [x["about"] for x in r["conditions"]]) for n, r in rows.items()} ==
+         {n: ("conditional", ["gain"]) for n in ("shares", "coins", "its_own", "later", "any")} | {n: ("proved", []) for n in ("wei", "others")} | {"loose": ("error", [])}, f"a gain that does not see minted shares: {said}")
     need("ShareMinter.buy calls share.mint in line 21" in rows["shares"]["conditions"][0]["says"], f"the call that counts as 0: {rows['shares']}")
     need(rows["coins"]["conditions"][0]["says"].startswith("coin and share are different tokens. ShareMinter.buy calls share.mint in line 21"), f"a field that can hold the same token: {rows['coins']}")
-    need(run(root, *(y for x in ("shares", "coins", "its_own", "later", "any") for y in ("--accept", x)))[0] == 0, "taken conditions")
+    write(root, {"Loose.hence": apart_.replace("ShareMinter", "Loose")})
+    need(run(root, *(y for x in ("shares", "coins", "its_own", "later", "any") for y in ("--accept", x)))[0] == 0, "taken conditions, and the repaired source")
 
 
 def words(root):

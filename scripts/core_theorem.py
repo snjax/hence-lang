@@ -600,7 +600,9 @@ def sure(project, name, text, prove, seconds, jobs):
                                     among=max(1, min(at_once, len(todo)))): i for i in todo}
                 for done, run in enumerate(as_completed(runs), 1):
                     (found, why), i = run.result(), runs[run]
-                    old["rows"][str(i)] = next(iter(said(found, "kept")), None) or {"entry": entries[i], "why": why or "Lean said nothing"}
+                    answer = next(iter(said(found, "kept")), {})
+                    # Without memory Lean can still say something, but it does not know its limit.
+                    old["rows"][str(i)] = answer if "kept" in answer else {"entry": entries[i], "why": why or answer.get("why") or "Lean said nothing"}
                     save()
                     if done < len(todo) and monotonic() - last > 30:
                         last = monotonic()
