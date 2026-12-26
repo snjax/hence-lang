@@ -187,7 +187,7 @@ class Path:
     # Storage
 
     def tables(self, slot):
-        found, keys = families.match(self.draft.tables, slot, self.draft.way)
+        found, keys = families.match(self.draft.tables, families.opened(slot, {}), self.draft.way)
         if not found:
             raise Unsaid(f"no table has the slot {term.show(slot)}")
         return found, keys
