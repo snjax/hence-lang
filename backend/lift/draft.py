@@ -4,9 +4,11 @@ It says what the code does, path by path: conditions in their order, changes, ev
 where they fit or where the code has tested that they do. Everything else is written with `% 2^256`, so the draft never
 hides that something can wrap. Lines with TODO are what the language or this program cannot say.
 """
-from ..core.evm import topic
+import itertools
+
+from ..core.evm import selector, topic
 from . import families, term
-from .files import reason
+from .files import fails, reason
 from .memory import Memory, word
 from .term import WORD, mask, op, signed
 from .walk import Block
@@ -74,25 +76,33 @@ def bitfield(x, shift, n, width=term.bits):
     return op("and", mask(n), op("shr", shift, x))
 
 
-def at(x, size):
-    """The word X for this number of bytes in the calldata, or None if it depends on something else."""
+def sizes(x):
+    """The lengths of calldata and replies in X, or None if X depends on something else too."""
+    if isinstance(x, int):
+        return frozenset()
+    if x[0] in ("calldatasize", "replysize"):
+        return frozenset([x])
+    if x[0] == "sum":
+        parts = [sizes(t) for t, _ in x[2]]
+    elif x[0] in ("load", "tload", "phi", "calldataload", "replyword", "unknown", "hashbytes", "hash", "ok", "created", "fixed", "extcodesize") or len(x) == 1:
+        return None
+    else:
+        parts = [sizes(y) for y in x[1:]]
+    return None if None in parts else frozenset().union(*parts)
+
+
+def at(x, given):
+    """The word X for these lengths."""
     if isinstance(x, int):
         return x
-    if x == ("calldatasize",):
-        return size
+    if x in given:
+        return given[x]
     if x[0] == "sum":
-        parts = [(at(t, size), k) for t, k in x[2]]
-        return None if any(v is None for v, _ in parts) else (x[1] + sum(v*k for v, k in parts)) % WORD
-    if x[0] in ("load", "tload", "phi", "calldataload", "replyword", "unknown", "hashbytes", "ok", "created") or len(x) == 1:
-        return None
-    parts = [at(y, size) for y in x[1:]]
-    return None if None in parts else op(x[0], *parts)
+        return (x[1] + sum(at(t, given)*k for t, k in x[2])) % WORD
+    return op(x[0], *(at(y, given) for y in x[1:]))
 
 
-def always(c, truth, least=4):
-    """Whether C is TRUTH for every number of bytes that a transaction can have. It looks at some numbers only."""
-    found = {at(c, n) for n in (least, least+1, least+31, least+32, 1000, 49152, 2**20, 2**24)}
-    return None not in found and all(bool(v) == truth for v in found)
+MOST = 2**24        # nobody can pay for a longer calldata or reply
 
 
 class Path:
@@ -101,11 +111,24 @@ class Path:
         self.draft, self.inputs = draft, inputs     # the head of the arguments: byte -> (name, type)
         self.loads, self.stores, self.exact, self.lines = {}, [], set(), []
         self.positive, self.small = set(), {}       # what is not zero, and how many bits a word has at most
+        self.sizes, self.answers = {("calldatasize",): (4 + 32*len(inputs), MOST)}, {}     # lengths, and the calls: number -> (names, types)
 
     def copy(self):
         p = Path(self.draft, self.inputs)
+        p.sizes, p.answers = dict(self.sizes), dict(self.answers)
         p.loads, p.stores, p.exact, p.positive, p.small = dict(self.loads), list(self.stores), set(self.exact), set(self.positive), dict(self.small)
         return p
+
+    def possible(self, c):
+        """The truth values of C for the lengths that are possible here, or None if C is about something else."""
+        about = sizes(c)
+        if not about or len(about) > 2:
+            return None
+        choices = []
+        for x in sorted(about):
+            lo, hi = self.sizes.get(x, (0, MOST))
+            choices.append([hi, *(n for d in (0, 1, 31, 32, 33, 64, 1000, 49152, 2**20) if (n := lo+d) <= hi)])
+        return {bool(at(c, dict(zip(sorted(about), ns)))) for ns in itertools.product(*choices)}
 
     # Types
 
@@ -120,6 +143,8 @@ class Path:
             return kind(self.inputs[x[1]][1])
         if x[0] == "fixed" and x[1] in self.draft.fixed:
             return kind(self.draft.fixed[x[1]]["type"])
+        if x[0] == "replyword" and (w := self.answer(x)):
+            return kind(w[1])
         if x[0] == "load":
             t = self.tables(x[2])[0]
             return kind(t[0]["type"]) if len(t) == 1 else "number"
@@ -139,6 +164,8 @@ class Path:
         if isinstance(x, tuple):
             if x[0] == "calldataload" and x[1] in self.inputs:
                 n = min(n, width(self.inputs[x[1]][1]))
+            elif x[0] == "replyword" and (w := self.answer(x)):
+                n = min(n, width(w[1]))
             elif x[0] == "fixed" and x[1] in self.draft.fixed:
                 n = min(n, width(self.draft.fixed[x[1]]["type"]))
             elif x[0] == "load" and len(t := self.tables(x[2])[0]) == 1:
@@ -149,6 +176,11 @@ class Path:
                 n = min(n, self.width(x[2]))
             n = min(n, self.small.get(x, 256))
         return n
+
+    def answer(self, x):
+        """The name and the type of a word that a call has returned."""
+        names = self.answers.get(x[1], ())
+        return names[x[2]//32] if isinstance(x[2], int) and x[2] % 32 == 0 and x[2]//32 < len(names) else None
 
     # Storage
 
@@ -193,14 +225,22 @@ class Path:
                 raise Unsaid("a packed word is used as a whole")
             t = found[0]
         out = self.name(t, keys)
-        if x[2] in self.loads.get(x, {}):
-            raise Unsaid("a slot was written before")
-        for slot, value in self.loads.get(x, {}).items():
+        for slot, value in self.loads.get(x, ()):
             other, theirs = self.tables(slot)
-            if any(u is t for u in other):
-                same = " && ".join(f"{self.say(a, kind(y))} == {self.say(b, kind(y))}" for a, b, y in zip(keys, theirs, t["keys"]))
-                out = f"(if {same or 'true'} then {self.say(bitfield(value, t['shift'], t['bits'], self.width), kind(t['type']))} else {out})"
+            if not any(u is t for u in other):
+                continue
+            new = self.say(bitfield(value, t["shift"], t["bits"], self.width), kind(t["type"]))
+            if slot == x[2]:
+                out = new
+            elif (same := self.same(t, keys, theirs)):
+                out = f"(if {same} then {new} else {out})"
         return out
+
+    def same(self, t, keys, theirs):
+        """The condition that two entries of a table are one, or None if they never are."""
+        if any(isinstance(a, int) and isinstance(b, int) and a != b for a, b in zip(keys, theirs)):
+            return None
+        return " && ".join(f"{self.say(a, kind(y))} == {self.say(b, kind(y))}" for a, b, y in zip(keys, theirs, t["keys"]) if a != b)
 
     # Numbers
 
@@ -250,6 +290,10 @@ class Path:
                 return "paid"
             case "timestamp":
                 return "now"
+            case "selfbalance":
+                return "self.balance"
+            case "replyword" if (w := self.answer(x)):
+                return w[0]
             case "fixed" if x[1] in self.draft.fixed:
                 return safe(self.draft.fixed[x[1]]["name"])
             case "calldataload":
@@ -315,6 +359,8 @@ class Path:
             if (d := self.below(c)) is not None:
                 return f"{self.say(d[0])} {'>=' if truth else '<'} {self.say(d[1])}"
             return f"{self.say(c[1])} {'<' if truth else '>='} {self.say(c[2])}"
+        if k == "eq" and (m := self.product(c)) is not None:
+            return f"{self.say(m[1])} * {self.say(m[2])} {'<' if truth else '>='} 2^256"
         if k == "eq":
             have = next((self.type(y) for y in c[1:] if isinstance(y, tuple)), "number")
             if isinstance(c[1], int) and have == "bool":
@@ -371,14 +417,17 @@ class Path:
             return op("sub", c[1], c[2]) in self.exact or w is not None and op("add" if w[0] else "sub", *w[1:]) in self.exact
         return False
 
-    @staticmethod
-    def product(c):
+    def product(self, c):
         """`a == 0 || a * b / a == b` tests a product, and `a != 0 && b > (2^256 - 1) / a` tests the opposite."""
         if c[0] == "and":
             for zero, big in (c[1:], c[:0:-1]):
                 a = zero[1][1] if isinstance(zero, tuple) and zero[0] == "iszero" and zero[1][0] == "iszero" else zero
                 if isinstance(big, tuple) and big[0] == "lt" and big[1] == op("div", term.MAX, a):
                     return op("mul", a, big[2]), a, big[2], False
+        if c[0] == "eq":
+            for q, b in (c[1:], c[:0:-1]):
+                if isinstance(q, tuple) and q[0] == "div" and (q[2] in self.positive or isinstance(q[2], int) and q[2]) and q[1] == op("mul", q[2], b):
+                    return q[1], q[2], b, True
         if c[0] != "or":
             return None
         for zero, same in (c[1:], c[:0:-1]):
@@ -396,6 +445,12 @@ class Path:
                 return
             if c[0] == "iszero":
                 c, truth = c[1], not truth
+        for x, lo, hi in ((c, 1, 0), (c[1], 0, c[2]) if c[0] == "lt" and isinstance(c[2], int) else (None, 0, 0),
+                          (c[2], c[1], 0) if c[0] == "lt" and isinstance(c[1], int) else (None, 0, 0)):
+            if isinstance(x, tuple) and x[0] in ("calldatasize", "replysize"):
+                a, b = self.sizes.get(x, (0, MOST))
+                self.sizes[x] = ((max(a, 1), b) if truth else (0, 0)) if x is c else ((a, min(b, hi-1)) if truth else (max(a, hi), b)) if hi else \
+                    ((max(a, lo+1), b) if truth else (a, min(b, lo)))
         if c[0] == "lt" and not truth:
             if (w := self.wraps(c)):
                 up, a, b = w
@@ -434,21 +489,53 @@ class Draft:
                 signature = f"{e['name']}({','.join(i['type'] for i in e['inputs'])})"
                 self.errors["0x"+topic(signature).to_bytes(32, "big")[:4].hex()] = e
         self.panics, self.building = False, False
+        # Who is called: (method, argument) or ("", field) -> signature -> method. The first round of a draft finds them, the second one writes their types.
+        self.endpoints, self.alias, self.current = {}, {}, ""
+        self.known = {}
+        for m in [*COMMON, *(m for x in build.get("interfaces", {}).values() for m in x), *build.get("abi", [])]:
+            if m.get("type", "function") == "function":
+                self.known.setdefault(f"{selector(m['name']+'('+','.join(i['type'] for i in m['inputs'])+')'):08x}", m)
 
     def implied(self, c, truth, p):
-        """The signature of a method already says it: enough calldata, arguments of their types, no ether."""
-        if always(c, truth, 4 + 32*len(p.inputs)):
+        """The signature of a method or a call already says it: arguments and answers of their types, no ether, a contract that is there."""
+        if c == ONE and not truth or c[0] == "extcodesize" and truth or c[0] == "ok" and truth:
             return True
-        if c == ONE and not truth or c[0] == "lt" and c[1] == ("calldatasize",) and not truth:
-            return True
+        if (found := p.possible(c)) is not None:
+            return found == {truth}
         if c[0] == "or" and not truth:
             return all(self.implied(x, False, p) if x[0] != "iszero" else self.implied(x[1], True, p) for x in c[1:])
+
+        def typed(x):
+            return width(p.inputs[x[1]][1]) if x[0] == "calldataload" and x[1] in p.inputs else width(w[1]) if x[0] == "replyword" and (w := p.answer(x)) else 0
         if c[0] == "eq" and truth:
-            return any(x[0] == "and" and x[2] == y and (n := term.low(x[1])) and y[0] == "calldataload" and y[1] in p.inputs and width(p.inputs[y[1]][1]) == n
-                       for x, y in (c[1:], c[:0:-1]) if isinstance(x, tuple) and isinstance(y, tuple))
-        if truth and c[0] == "lt" and isinstance(c[2], int) and c[1][0] == "calldataload" and c[1][1] in p.inputs:
-            return 1 << width(p.inputs[c[1][1]][1]) == c[2]
-        return False
+            for x, y in (c[1:], c[:0:-1]):
+                if isinstance(x, tuple) and isinstance(y, tuple) and (n := typed(y)):
+                    if x[0] == "and" and x[2] == y and term.low(x[1]) == n or n == 1 and x == ("iszero", ("iszero", y)):
+                        return True
+        return truth and c[0] == "lt" and isinstance(c[2], int) and isinstance(c[1], tuple) and 0 < typed(c[1]) == c[2].bit_length()-1 and c[2] & (c[2]-1) == 0
+
+    def settled(self, c, yes, no, p):
+        """The way on if C is about lengths only and the other way fails, or does not exist."""
+        found = p.possible(c)
+        if found is None or len(found) != 1:
+            return None
+        good, bad = (yes, no) if True in found else (no, yes)
+        for x in sizes(c):
+            lo = p.sizes.get(x, (0, MOST))[0]
+            for n in range(0 if x[0] == "replysize" else 4, lo, max(1, lo//40)):
+                given = {y: n if y == x else p.sizes.get(y, (0, MOST))[0] for y in {x, *p.sizes}}
+                if at(c, given) == (0 if True in found else 1) and not self.refuses(bad, given):
+                    raise Unsaid("the code goes on with less data than the types need")
+        return good
+
+    def refuses(self, b, given):
+        """Whether every way from here on fails for these lengths."""
+        while b.end[0] == "if":
+            about = sizes(b.end[1])
+            if not about or not about <= given.keys():
+                return all(self.refuses(x, given) for x in b.end[2:4])
+            b = b.end[2] if at(b.end[1], given) else b.end[3]
+        return b.end[0] in ("revert", "invalid")
 
     def otherwise(self, pieces, p):
         """The reason behind `else`."""
@@ -473,22 +560,25 @@ class Draft:
         return [word(m.read(skip+32*i, 32)) for i in range(n)]
 
     def method(self, m, tree):
-        inputs, names = self.arguments(m)
-        p = Path(self, inputs)
+        self.current = m["name"][:1].upper()+m["name"][1:]
         self.outputs = [x for o in m["outputs"] for x in self.flat(o)]
+        body = self.block(tree, Path(self, self.arguments(m)[0]), "    ")
         view = "view " if m.get("stateMutability") in ("view", "pure") else "payable " if m.get("stateMutability") == "payable" else ""
         outs = [self.typed(o["type"]) for o in self.outputs]
-        head = f"  external {view}{m['name']}({', '.join(names)})" + (f": {outs[0]}" if len(outs) == 1 else f": ({', '.join(outs)})" if outs else "")
-        return [f"{head} {{", *self.block(tree, p, "    "), "  }"]
+        head = f"  external {view}{m['name']}({', '.join(self.arguments(m)[1])})" + (f": {outs[0]}" if len(outs) == 1 else f": ({', '.join(outs)})" if outs else "")
+        return [f"{head} {{", *body, "  }"]
+
+    def receive(self, tree):
+        self.current, self.outputs = "Receive", []
+        return ["  receive() {", *self.block(tree, Path(self, {}), "    "), "  }"]
 
     def constructor(self, tree):
         m = next((m for m in self.build.get("abi", []) if m.get("type") == "constructor"), {"inputs": []})
-        inputs, names = self.arguments(m)
-        self.outputs, self.building = [], True
-        body = self.block(tree, Path(self, inputs), "    ")
+        self.outputs, self.building, self.current = [], True, "Constructor"
+        body = self.block(tree, Path(self, self.arguments(m)[0]), "    ")
         self.building = False
-        payable = "payable " if m.get("stateMutability") == "payable" else ""
-        return [f"  {payable}constructor({', '.join(names)}) {{", *body, "  }"] if body else [f"  {payable}constructor({', '.join(names)}) {{}}"]
+        head = f"  {'payable ' if m.get('stateMutability') == 'payable' else ''}constructor({', '.join(self.arguments(m)[1])})"
+        return [f"{head} {{", *body, "  }"] if body else [f"{head} {{}}"]
 
     @staticmethod
     def flat(o):
@@ -504,9 +594,11 @@ class Draft:
             name = (x["name"] or f"a{i}").lstrip("_") or f"a{i}"
             if name in RESERVED or name in {t["name"].partition(".")[0] for t in self.tables}:
                 name += "_"
-            names.append(f"{name}: {self.typed(x['type'])}")
-            inputs[at] = name, x["type"]
-            at += 32
+            names.append(f"{name}: {self.typed_at((self.current, name), x['type'])}")
+            parts = self.flat(x)
+            for i, y in enumerate(parts):
+                inputs[at] = f"{name}[{i}]" if len(parts) > 1 else name, y["type"]
+                at += 32
         return inputs, names
 
     @staticmethod
@@ -528,20 +620,32 @@ class Draft:
                 c, other = p.tidy(c)
                 if other:
                     yes, no = no, yes
+                if (good := self.settled(c, yes, no, p)) is not None:
+                    b = good
+                    continue
+                if c[0] == "ok":
+                    if not fails(no):
+                        raise Unsaid("the code goes on after a call that has failed")
+                    if not (no.end[0] == "revert" and (no.end[1] == () or all(isinstance(x, tuple) and x[0] == "reply" for x in no.end[1]))):
+                        out.append(f"{pad}// TODO if this call fails, the reason is {self.otherwise(no.end[1], p)[6:] or 'empty' if no.end[0] == 'revert' else 'another one'}")
+                    b = yes
+                    continue
                 for bad, good, truth in ((no, yes, True), (yes, no, False)):
-                    if not bad.steps and bad.end[0] == "revert":
-                        if not (p.decided(c, truth) or always(c, truth, 4 + 32*len(p.inputs)) or reason(bad.end[1]) == "empty" and self.implied(c, truth, p)):
-                            out.append(f"{pad}require {p.test(c, truth)}{self.otherwise(bad.end[1], p)}")
+                    if not bad.steps and bad.end[0] in ("revert", "invalid"):
+                        plain = bad.end[0] == "revert"
+                        if not (p.decided(c, truth) or plain and reason(bad.end[1]) == "empty" and self.implied(c, truth, p)):
+                            out.append(f"{pad}require {p.test(c, truth)}{self.otherwise(bad.end[1], p) if plain else '  // TODO otherwise the code takes all gas'}")
                         p.learn(c, truth)
                         b = good
                         break
                 else:
                     q, r = p.copy(), p.copy()
-                    text = p.test(c)
                     q.learn(c, True)
                     r.learn(c, False)
                     left, right = self.block(yes, q, pad+"  "), self.block(no, r, pad+"  ")
-                    out.append(f"{pad}if {text} {{")
+                    if left == right:       # they differ only in the memory that they use
+                        return out + [x[2:] for x in left]
+                    out.append(f"{pad}if {p.test(c)} {{")
                     out += left
                     if right:
                         out += [f"{pad}}} else {{", *right]
@@ -552,10 +656,7 @@ class Draft:
     def steps(self, b, p, pad, out):
         for x in b.steps:
             if x[0] == "read" and x[2][0] == "load":
-                before = {}
-                for slot, value in p.stores:
-                    before[slot] = value
-                p.loads[x[2]] = before
+                p.loads[x[2]] = tuple(p.stores)
             elif x[0] == "store":
                 p.stores.append((x[2], x[3]))
             elif x[0] == "log":
@@ -568,8 +669,69 @@ class Draft:
                 data = self.words(pieces, 0, len(plainly))
                 args = [p.say(rest.pop(0) if i["indexed"] else data.pop(0), kind(i["type"])) for i in e["inputs"]]
                 out.append(f"{pad}emit {e['name']}({', '.join(args)})")
+            elif x[0] == "read" and x[2][0] == "extcodesize" or x[0] == "read" and x[2][0] == "selfbalance" and not p.answers:
+                pass        # a condition shows it
+            elif x[0] == "call" and x[2][0] in ("call", "staticcall"):
+                self.ask(p, x, pad, out)
             else:
                 out.append(f"{pad}// TODO pc {x[1]}: {x[2][0] if isinstance(x[2], tuple) else x[0]}")
+
+    def ask(self, p, x, pad, out):
+        """A call. It needs an interface, and the place that the address comes from becomes an endpoint."""
+        _, pc, (how, n), to, value, pieces, _ = x
+        if not pieces:
+            if how != "call":
+                raise Unsaid("a view without a method is asked")
+            p.sizes["replysize", n], p.answers[n] = (0, MOST), ()
+            out.append(f"{pad}send({p.say(to, 'address')}, {p.say(value)})")
+            return
+        first = pieces[0] if isinstance(pieces[0], bytes) else b""
+        m = self.known.get(first[:4].hex())
+        if m is None:
+            raise Unsaid(f"nobody has said which method 0x{first[:4].hex() or '?'} of another contract is")
+        if any(i["type"] in ("string", "bytes") or i["type"].endswith("[]") for i in m["inputs"]+m["outputs"]):
+            raise Unsaid(f"{m['name']} has an argument or an answer without a fixed length")
+        name = self.endpoint(p, to, m)
+        args = ", ".join(p.say(a, kind(i["type"])) for a, i in zip(self.words(pieces, 4, len(m["inputs"])), m["inputs"]))
+        k = sum(len(a) > 0 for a in p.answers.values())
+        names = [f"answer{k+1}" + (f"_{i+1}" if len(m["outputs"]) > 1 else "") for i in range(len(m["outputs"]))]
+        p.answers[n] = tuple((a, o["type"]) for a, o in zip(names, m["outputs"]))
+        p.sizes["replysize", n] = 32*len(names), MOST
+        left = f"let {names[0]} = " if len(names) == 1 else f"let ({', '.join(names)}) = " if names else ""
+        out.append(f"{pad}{left}call {name}.{m['name']}({args})" + (f" value {p.say(value)}" if value != 0 else ""))
+
+    def endpoint(self, p, to, m):
+        """The name of the callee. Its field or argument gets a type of its own."""
+        x = to[2] if to[0] == "and" and term.low(to[1]) == 160 else to
+        if isinstance(x, int):
+            raise Unsaid(f"a call to the fixed address 0x{x:040x}")
+        if x[0] == "fixed" and x[1] in self.fixed:
+            row = self.fixed[x[1]]
+        elif x[0] == "load" and (f := p.part(to)):
+            row = f[0]
+        elif x[0] == "load" and len(p.tables(x[2])[0]) == 1:
+            row = p.tables(x[2])[0][0]
+        elif x[0] == "calldataload" and x[1] in p.inputs:
+            row = p.inputs[x[1]]
+        else:
+            raise Unsaid(f"a call to {term.show(x)}")
+        name = p.value(to)
+        self.endpoints.setdefault(self.place(row), {})[f"{m['name']}({','.join(i['type'] for i in m['inputs'])})"] = m
+        return name
+
+    def place(self, row):
+        """What names a field, an immutable or an argument in both rounds of a draft."""
+        return (self.current, row[0]) if isinstance(row, tuple) else ("", row["name"])
+
+    def typed_at(self, place, type):
+        """The type at this place, which is an endpoint if somebody calls it."""
+        if place not in self.endpoints:
+            return self.typed(type)
+        place = self.alias.get(place, place)
+        name = place[1].replace(".", "_").strip("_")
+        name = name[:1].upper()+name[1:]
+        same = [q for q in self.endpoints if q != place and q[1] == place[1]]
+        return name + (f"Of{self.current}" if same and place[0] else "") + "_"*(name in RESERVED or name == self.build.get("contract"))
 
     def leave(self, e, p, pad):
         if e[0] == "revert":
@@ -583,12 +745,14 @@ class Draft:
             found, keys = p.tables(slot)
             for t in found:
                 out += self.update(p, t, keys, slot, value, pad)
+                self.meet(p, t, value)
         if e[0] == "return" and self.building:      # the code that the constructor hands over, with its values
             code = Memory()
             code.write(0, e[1])
             for x in self.fixed.values():
                 v = word(code.read(x["places"][0][0] if x["places"] else self.size+x["behind"], 32))
                 out.append(f"{pad}{safe(x['name'])} = {p.say(v, kind(x['type']))}")
+                self.meet(p, x, v)
         if e[0] == "return" and self.outputs:
             outs = self.outputs
             if len(outs) == 1 and outs[0]["type"] in ("string", "bytes"):
@@ -600,6 +764,13 @@ class Draft:
             values = [p.say(v, kind(o["type"])) for v, o in zip(self.words(e[1], 0, len(outs)), outs)]
             out.append(f"{pad}return " + (values[0] if len(values) == 1 else f"({', '.join(values)})"))
         return out
+
+    def meet(self, p, t, value):
+        """An address from an argument that goes into a field with an endpoint is one too."""
+        v = bitfield(value, t.get("shift", 0), t.get("bits", 256), p.width)
+        if self.place(t) in self.endpoints and isinstance(v, tuple) and v[0] == "calldataload" and v[1] in p.inputs:
+            self.endpoints.setdefault(self.place(p.inputs[v[1]]), {}).update(self.endpoints[self.place(t)])
+            self.alias[self.place(p.inputs[v[1]])] = self.place(t)
 
     def update(self, p, t, keys, slot, value, pad):
         """The change of one field: a credit or debit where the code adds to what it has read, otherwise a new value."""
@@ -628,15 +799,55 @@ RESERVED = set("let require if then else return emit send call create each in wh
                "sum product nondecreasing".split())
 
 
+def signatures(text):
+    """Methods in the form `view balanceOf(address): uint256`."""
+    out = []
+    for line in filter(None, map(str.strip, text.split("\n"))):
+        head, _, result = line.partition(":")
+        view, _, rest = head.rpartition("view ")
+        name, _, args = rest.strip().rstrip(")").partition("(")
+        out.append({"name": name, "inputs": [{"name": "", "type": a.strip()} for a in args.split(",") if a.strip()],
+                    "outputs": [{"name": "", "type": a.strip()} for a in result.split(",") if a.strip()], "stateMutability": "view" if view or "view " in head else "nonpayable"})
+    return out
+
+
+# ERC-20, 4626 and wrapped ether. The names of other methods come from `interfaces` in build.json, name -> ABI.
+COMMON = signatures("""
+    transfer(address,uint256): bool
+    transferFrom(address,address,uint256): bool
+    approve(address,uint256): bool
+    view balanceOf(address): uint256
+    view allowance(address,address): uint256
+    view totalSupply(): uint256
+    view decimals(): uint8
+    view convertToAssets(uint256): uint256
+    view convertToShares(uint256): uint256
+    withdraw(uint256)
+""")
+
+
 def draft(build, trees, tables, way, constructor=None, lifted=None):
     """LIFTED is what lift.json has. It names the values that the constructor puts into the code."""
     d = Draft(build, tables, way, lifted)
     abi = {f"{m['name']}({','.join(i['type'] for i in m['inputs'])})": m for m in build.get("abi", []) if m.get("type") == "function"}
-    bodies = []
-    for signature, tree in trees.items():
-        m = abi.get(signature)
-        bodies += ["", *(d.method(m, tree) if m else [f"  // TODO the method {signature} is not in the ABI"])]
-    out = [f"contract {build.get('contract') or 'Lifted'} {{"]
+    for _ in range(2):
+        first, bodies = d.constructor(constructor) if constructor else ["  constructor() {}"], []
+        for signature, tree in trees.items():
+            m = abi.get(signature)
+            bodies += ["", *(d.receive(tree) if signature == "receive()" else d.method(m, tree) if m else [f"  // TODO the method {signature} is not in the ABI"])]
+    faces = {}
+    for place, methods in d.endpoints.items():
+        faces.setdefault(d.typed_at(place, ""), {}).update(methods)
+    out = []
+    for name, methods in faces.items():
+        out.append(f"interface {name}Methods {{")
+        for m in methods.values():
+            outs = ", ".join(d.typed(o["type"]) for o in m["outputs"])
+            out.append("  " + "view "*(m.get("stateMutability") in ("view", "pure")) + f"{m['name']}({', '.join(d.typed(i['type']) for i in m['inputs'])})"
+                       + (f": {outs}" if len(m["outputs"]) == 1 else f": ({outs})" if outs else ""))
+        out += ["}", ""]
+    out.append(f"contract {build.get('contract') or 'Lifted'} {{")
+    out += [f"  endpoint {name} using {name}Methods" for name in faces]
     done = set()
     for t in tables:
         base, _, last = t["name"].partition(".")
@@ -646,22 +857,18 @@ def draft(build, trees, tables, way, constructor=None, lifted=None):
         fields = [x for x in tables if x["name"].partition(".")[0] == base and x["keys"] == t["keys"]]
         keys = ", ".join("address" if kind(k) == "address" else k for k in t["keys"])
         if not t["keys"]:
-            out += [f"  state {safe(x['name']).replace('.', '_')}: {d.typed(x['type'])}" for x in fields]
+            out += [f"  state {safe(x['name']).replace('.', '_')}: {d.typed_at(d.place(x), x['type'])}" for x in fields]
         elif len(fields) == 1 and not last:
-            out.append(f"  relation {safe(base)}({keys}): {d.typed(t['type'])}")
+            out.append(f"  relation {safe(base)}({keys}): {d.typed_at(d.place(t), t['type'])}")
         else:
             out.append(f"  relation {safe(base)}({keys}) {{")
-            out += [f"    {x['name'].partition('.')[2].replace('.', '_') or 'first'}: {d.typed(x['type'])}" for x in fields]
+            out += [f"    {x['name'].partition('.')[2].replace('.', '_') or 'first'}: {d.typed_at(d.place(x), x['type'])}" for x in fields]
             out.append("  }")
-    out += [f"  state {safe(x['name'])}: {d.typed(x['type'])}  // in the code, not in storage" for x in d.fixed.values()]
+    out += [f"  state {safe(x['name'])}: {d.typed_at(d.place(x), x['type'])}  // in the code, not in storage" for x in d.fixed.values()]
     for e in d.events.values():
         out.append(f"  event {e['name']}({', '.join(('indexed ' if i['indexed'] else '') + d.typed(i['type']) for i in e['inputs'])})")
-    if d.panics:
-        out.append("  error Panic(uint256)")
+    out += ["  error Panic(uint256)"]*d.panics
     for e in d.errors.values():
         out.append(f"  error {e['name']}({', '.join(d.typed(i['type']) for i in e['inputs'])})")
-    first = d.constructor(constructor) if constructor else ["  constructor() {}"]
-    if d.panics and "  error Panic(uint256)" not in out:
-        out.append("  error Panic(uint256)")
     out += ["", *first, *bodies, "}"]
     return "\n".join(out) + "\n"

@@ -45,6 +45,11 @@ def nodes(b):
             yield from nodes(x)
 
 
+def fails(b):
+    """Whether every way from here on fails."""
+    return all(x.end[0] in ("revert", "invalid", "if") for x in nodes(b))
+
+
 def reason(pieces):
     """What a revert says."""
     if not pieces:
@@ -88,6 +93,8 @@ def lift(runtime, build):
             trees[signature] = w.run(x)
         except walk.Lost as e:
             problems.append({"method": signature, "pc": e.pc, "why": e.why})
+    if not fails(empty := w.run(None, data=False)):
+        trees["receive()"] = empty
     way = families.order([a[2] for t in trees.values() for a in families.accesses(t)])
     tables = families.tables(build, trees, way)
     families.christen(rows, build, trees)
@@ -95,7 +102,7 @@ def lift(runtime, build):
     for signature, t in trees.items():
         all_ = list(nodes(t))
         first = t.end[1] if t.end[0] == "if" else None
-        methods.append({"signature": signature, "selector": f"0x{known[signature]:08x}", "gas": price(t),
+        methods.append({"signature": signature, "selector": f"0x{known[signature]:08x}" if signature in known else None, "gas": price(t),
                         "paths": sum(b.end[0] not in ("if", "loop") for b in all_),
                         "payable": first != ("callvalue",) and not (first and first[0] == "or" and ("callvalue",) in first),
                         **({"view": abi[signature].get("stateMutability") in ("view", "pure")} if signature in abi else {})})
