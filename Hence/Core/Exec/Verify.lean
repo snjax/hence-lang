@@ -653,21 +653,24 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
               m!"{at_}: open condition{also}{indentD (← addMessageContextFull e.toMessageData)}")]}
           if let some p := promise then p.resolve out.debts.isEmpty
         if let some fit := fit then
-          let mut part := "what the code stores before its last change fits its bits"
+          -- what a `try` assigns is lost in its `catch`
+          let first ← IO.mkRef true
           try
             for (name,leaf,low,l) in [("fits",fit.owing,fit.asked,fit.owes),("rest",fit.knowing,fit.tables,fit.knows)] do
               let some run := goal leaf low l | throwError "nothing is known about the values"
               stage name <| budget <| solve (tag name) (← condition (.const leaf []) (basis (.const low []))) run
-              part := ""
+              first.set false
             let type := fun (leaf low : Name) => condition (.const leaf []) (basis (.const low []))
             theorem_ (tag "path") (← condition leaf fit.basis) (mkApp4 (.const ``And.intro [])
               (← type fit.owing fit.asked) (← type fit.knowing fit.tables) (.const (tag "fits") []) (.const (tag "rest") []))
             out := {decls := ← proof_, basis := some fit.basis}
           catch e =>
             setEnv base
-            let goal := (if part.isEmpty then "" else part ++ ": ") ++ (← e.toMessageData.toString)
-            out := {debts := [({debt with reason := if part.isEmpty then "condition" else "layout", goal, about := Blame.about e.toMessageData},
-              m!"{at_}: {if part.isEmpty then "open condition" else part}{indentD (← addMessageContextFull e.toMessageData)}")]}
+            let part := "what the code stores before its last change fits its bits"
+            let first ← first.get
+            let goal := (if first then part ++ ": " else "") ++ (← e.toMessageData.toString)
+            out := {debts := [({debt with reason := if first then "layout" else "condition", goal, about := Blame.about e.toMessageData},
+              m!"{at_}: {if first then part else "open condition"}{indentD (← addMessageContextFull e.toMessageData)}")]}
         -- nothing is owed for a path that no call takes, whatever it does with the lock
         if !out.debts.isEmpty then
           try
