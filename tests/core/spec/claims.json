@@ -1224,6 +1224,11 @@
   "6 proved",
   "7 proved"
  ],
+ "tests/core/small/OneOfThree.hence": [
+  "15 proved",
+  "15 proved",
+  "15 proved"
+ ],
  "tests/core/small/OpenCounter.hence": [
   "9 proved"
  ],
