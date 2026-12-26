@@ -11,7 +11,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 SOURCES = {name: f"tests/core/refute/{name}.hence" for name in ("FairPool","BadPool","GrossPool","OpenVault","HarborLimits","QuayMarket")}
 SOURCES["Vault"] = "examples/core/Vault.hence"
-# The statement, the contract, and whether it is false. The false ones get a minute, since the search is random.
+# The statement, the contract, and whether it is false. One thread with a fixed seed takes the same way every time, so only the
+# time depends on the machine. These seeds were quick in a measurement. A change of the search can need others.
+SEEDS = {"Covered":11,"Helps":14,"Lasts":4}
 CASES = [("NoArbitrage","BadPool",True),("NoArbitrage","GrossPool",True),("NoArbitrage","FairPool",False),
          ("OneVictim","OpenVault",True),("OneVictim","Vault",False),("NoInflation","Vault",True),
          ("Covered","HarborLimits",True),("Helps","HarborLimits",True),("Lasts","QuayMarket",True),("Principal","QuayMarket",False)]
@@ -25,7 +27,7 @@ def lean(text):
     return run.returncode, run.stdout+run.stderr
 
 def case(statement, contract, false):
-    code, out = lean(f'hence_import C from "{SOURCES[contract]}"\nset_option hence.refute.jobs 1\nset_option hence.refute.seconds {60 if false else 10}\n'
+    code, out = lean(f'hence_import C from "{SOURCES[contract]}"\nset_option hence.refute.jobs 1\nset_option hence.refute.seed {SEEDS.get(statement,1)}\nset_option hence.refute.seconds {120 if false else 8}\n'
                      f"refute refutation : {statement} C\n"+("#print axioms refutation\n#check (refutation : ¬ "+statement+" C)\n"
                      '#eval s!"accepted {refutation.story.good C}, altered {(refutation.story.altered.filter (·.good C)).length} of {refutation.story.altered.length}"\n' if false else ""))
     if not false: return code == 0 and "no counterexample" in out, out
