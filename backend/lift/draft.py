@@ -629,7 +629,7 @@ class Draft:
         # Without a lock every method is open while another contract is called.
         self.open = [] if (lifted or {}).get("transient") else list(dict.fromkeys(m["signature"].partition("(")[0] for m in (lifted or {}).get("methods", ()) if m["selector"]))
         # Who is called: (method, argument) or ("", field) -> signature -> method. The first round of a draft finds them, the second one writes their types.
-        self.endpoints, self.alias, self.current = {}, {}, ""
+        self.endpoints, self.alias, self.current, self.viewing = {}, {}, "", False
         self.asked, self.lenient = {}, set()    # call -> (endpoint, signature), and those of them whose answer can be empty
         self.known = {}
         for m in [*COMMON, *(m for x in build.get("interfaces", {}).values() for m in x), *build.get("abi", []), *build.get("declared", [])]:
@@ -733,7 +733,7 @@ class Draft:
         return [word(m.read(skip+32*i, 32)) for i in range(n)]
 
     def method(self, m, tree):
-        self.current = m["name"][:1].upper()+m["name"][1:]
+        self.current, self.viewing = m["name"][:1].upper()+m["name"][1:], m.get("stateMutability") in ("view", "pure") or bool(m.get("constant"))
         self.outputs = [x for o in m["outputs"] for x in self.flat(o)]
         body = self.text(m, tree) or self.whole(tree, self.arguments(m)[0])
         view = "view " if m.get("stateMutability") in ("view", "pure") else "payable " if m.get("stateMutability") == "payable" else ""
@@ -935,18 +935,24 @@ class Draft:
         p.sizes["replysize", n] = 32*len(names), MOST
         left = f"let {names[0]} = " if len(names) == 1 else f"let ({', '.join(names)}) = " if names else ""
         line = f"{pad}{left}call {name}.{m['name']}({args})" + (f" value {p.say(value)}" if value != 0 else "")
+        views = [m["name"] for m in self.build.get("abi", []) if m.get("type") == "function" and (m.get("stateMutability") in ("view", "pure") or m.get("constant"))]
+        if how == "staticcall" and self.open and not self.viewing and (views := [x for x in self.open if x in views]):
+            self.let_in(p, pad, out, True)
+            line += f" during ({', '.join(views)})"
         if how == "call" and self.open:
             self.let_in(p, pad, out)
             line += f" during ({', '.join(self.open)})"
         out.append(line)
 
-    def let_in(self, p, pad, out):
-        """What the path has changed so far is stored before a call without a lock, and others see it."""
-        if self.open and not self.building:
-            gate = Gate()
+    def let_in(self, p, pad, out, looks=False):
+        """What the path has changed so far is stored before a call without a lock, and others see it. If the other one only LOOKS,
+        nothing else changes meanwhile."""
+        if self.open and not self.building and (p.stores or not looks):
+            gate, changed = Gate(), {slot for slot, _ in p.stores}
+            same = {x for x in p.loads if looks and all(isinstance(y, int) for y in (x[2], *changed)) and x[2] not in changed}
             out += [(gate, pad), *self.changes(p, pad)]
             p.stores = []
-            p.old = {x: gate for x in p.loads} | p.old
+            p.old = {x: gate for x in p.loads if x not in same} | p.old
 
     def endpoint(self, p, to, m):
         """The name of the callee. Its field or argument gets a type of its own."""
