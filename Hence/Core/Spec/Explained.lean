@@ -1,3 +1,4 @@
+import Hence.Core.Spec.Real
 import Hence.Core.Spec.Reverts
 import Hence.Core.Spec.Source
 
@@ -240,16 +241,6 @@ theorem undefineds_complete {f : Frame} {c : Ctx} (k : Known) {facts : List (Exp
       rfl
 
 /- ## Bounds -/
-
-/-- Facts about a call that the chain guarantees. -/
-structure Ctx.Real (c : Ctx) : Prop where
-  sender : c.sender < 2^160
-  self : c.self < 2^160
-  value : c.value < 2^256
-  balance : c.balance < 2^256
-  time : c.time < 2^256
-  /-- The caller pays before the call starts. -/
-  funds : c.value ≤ c.balance
 
 theorem Ctx.Real.limit (real : c.Real) : ∀ a : Ambient, c.get a < a.limit
   | .sender => real.sender

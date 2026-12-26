@@ -1,5 +1,5 @@
 import Hence.Core.Refute.Story
-import Hence.Core.Exec.Quote
+import Hence.Core.Spec.Quote
 
 /-! A story as a term of Lean. -/
 namespace Hence.Core.Refute

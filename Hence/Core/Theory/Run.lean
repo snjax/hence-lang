@@ -1,5 +1,5 @@
 import Hence.Core.Theory.Relation
-import Hence.Core.Spec.Explained
+import Hence.Core.Spec.Real
 
 /-!
 Everything that can happen to a contract, as its specification says it. A run is
