@@ -357,6 +357,7 @@ simproc_decl piece_known (Piece.of _ _) := fun e => do
   let some piece ← (do
       if p.isConstOf ``Piece.length then return some Piece.length
       if p.isAppOfArity ``Piece.word 1 then if let some i ← Nat.fromExpr? p.appArg! then return some (Piece.word i)
+      if p.isConstOf ``Piece.head then return some Piece.head
       return none) | return .continue
   let out := mkNatLit (piece.of n)
   let same ← mkEq e out
@@ -657,6 +658,40 @@ theorem ctx_entry : ctx σ.base σ.frame = ⟨σ.frame.sender.val,σ.frame.owner
     exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_mul_le_self _ _) small)
   · next far =>
     rw [Nat.div_eq_of_lt (Nat.lt_of_lt_of_le small (Nat.pow_le_pow_right (by decide) (by omega))),Nat.zero_mul]
+/-- A mask of the first bits of a word keeps what `Piece.trimmed` keeps. -/
+theorem high_mask {x : Nat} (small : x < 2^256) (c : Nat) :
+    (modulus - 1 - 115792089237316195423570985008687907853269984665640564039457584007913129639935 >>> c) &&& x = Piece.trimmed (256 - c) x := by
+  have ones : 115792089237316195423570985008687907853269984665640564039457584007913129639935 >>> c < 2^256 :=
+    Nat.lt_of_le_of_lt (Nat.shiftRight_le _ _) (by decide)
+  rw [show modulus - 1 - 115792089237316195423570985008687907853269984665640564039457584007913129639935 >>> c = 2^256 - (115792089237316195423570985008687907853269984665640564039457584007913129639935 >>> c + 1) by
+    change 2^256 - 1 - _ = _; omega]
+  apply Nat.eq_of_testBit_eq
+  intro i
+  unfold Piece.trimmed
+  rw [← Nat.shiftRight_eq_div_pow,← Nat.shiftLeft_eq,Nat.testBit_and,Nat.testBit_two_pow_sub_succ ones,Nat.testBit_shiftRight,
+    show (115792089237316195423570985008687907853269984665640564039457584007913129639935 : Nat) = 2^256 - 1 from rfl,Nat.testBit_two_pow_sub_one,Nat.testBit_shiftLeft,Nat.testBit_shiftRight]
+  by_cases h : i < 256
+  · by_cases k : 256 - c ≤ i
+    · rw [Nat.add_sub_cancel' k]; simp [h,k]; omega
+    · simp [h,k]; omega
+  · have far : 256 - c + (i - (256 - c)) = i := by omega
+    rw [far,Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le small (Nat.pow_le_pow_right (by decide) (Nat.le_of_not_lt h)))]
+    simp
+
+/-- Solidity clears the bytes behind the end of a string with a mask of its first bytes. -/
+@[core_word high] theorem masked_value (from_ : Buf) :
+    (W.bin .and (.un .not (.bin .shr c (.lit 115792089237316195423570985008687907853269984665640564039457584007913129639935))) (.fetch from_ b)).den σ =
+      Piece.trimmed (256 - c.den σ) ((W.fetch from_ b).den σ) := by
+  have small : (W.fetch from_ b).den σ < 2^256 := by rw [W.den]; exact read_lt 32 _
+  exact high_mask small _
+
+@[core_word high] theorem value_masked (from_ : Buf) :
+    (W.bin .and (.fetch from_ b) (.un .not (.bin .shr c (.lit 115792089237316195423570985008687907853269984665640564039457584007913129639935)))).den σ =
+      Piece.trimmed (256 - c.den σ) ((W.fetch from_ b).den σ) := by
+  have small : (W.fetch from_ b).den σ < 2^256 := by rw [W.den]; exact read_lt 32 _
+  change _ &&& _ = _
+  rw [Nat.and_comm]
+  exact high_mask small _
 @[core_word] theorem arg_value (off : Nat) :
     (W.word .data off).den σ = read 32 (σ.frame.data.drop off) := by rw [W.den]; rfl
 
