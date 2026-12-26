@@ -194,7 +194,7 @@ class Path:
         base, _, last = t["name"].partition(".")
         base = safe(base)
         args = ", ".join(self.say(k, kind(y)) for k, y in zip(keys, t["keys"]))
-        return base + (f"({args})" if keys else "") + (f"{'.' if keys else '_'}{last.replace('.', '_')}" if last else "")
+        return base + (f"({args})" if keys else "") + (f"{'.' if keys else '_'}{member(last)}" if last else "")
 
     def part(self, x):
         """The field that a mask or a shift takes out of a packed word, and the word."""
@@ -273,8 +273,8 @@ class Path:
 
         def times(t, k):
             return self.say(t) if k == 1 else f"{plain(k)} * {self.say(t)}"
-        up = [times(t, k) for t, k in plus] + ([plain(c)] if c > 0 else [])
-        down = [times(t, k) for t, k in minus] + ([plain(-c)] if c < 0 else [])
+        up = sorted(times(t, k) for t, k in plus) + ([plain(c)] if c > 0 else [])
+        down = sorted(times(t, k) for t, k in minus) + ([plain(-c)] if c < 0 else [])
         return "(" + " - ".join([" + ".join(up) or "0", *down]) + ")"
 
     def value(self, x):
@@ -311,6 +311,13 @@ class Path:
                 if len(down) > 1 or any("*" in d for d in down):
                     raise Unsaid(f"the word {term.show(x)}")
                 return "((" + " - ".join([" + ".join([*(["2^256"] if down else []), *up]), *down]) + ") % 2^256)"
+            case "addmod" | "mulmod":
+                a, b, m = (self.say(y) for y in x[1:])
+                text = f"({a} {'+' if k == 'addmod' else '*'} {b}) % {m}"
+                return f"({text})" if isinstance(x[3], int) and x[3] or x[3] in self.positive else f"(if {m} == 0 then 0 else {text})"
+            case "exp" if isinstance(x[2], int) or isinstance(x[1], int):
+                a, b = self.say(x[1]), self.say(x[2])
+                return f"({a}^{b})" if x in self.exact else f"({a}^{b} % 2^256)"
             case "mul":
                 text = f"{self.say(x[1])} * {self.say(x[2])}"
                 return f"({text})" if x in self.exact or self.width(x[1])+self.width(x[2]) <= 256 else f"({text} % 2^256)"
@@ -397,6 +404,8 @@ class Path:
             b, k = c[1][2][0]
             if signed(k) == -1 and self.width(b) <= n and self.width(c[2]) <= n:
                 return op("lt", op("add", c[2], b), 1 << n), True
+        if c[0] == "lt" and isinstance(c[1], tuple) and (n := term.low(c[2])) and 1 < n < 256 and self.width(c[1]) == n:   # the test before x + 1
+            return op("lt", op("add", c[1], 1), 1 << n), False
         return c, False
 
     def below(self, c):
@@ -470,6 +479,11 @@ class Path:
             self.positive.add(c)
         if c[0] == "eq" and c[1] == 0 and not truth:
             self.positive.add(c[2])
+
+
+def member(name):
+    """The name of a field in a record."""
+    return (f"field{name}" if name[:1].isdigit() else name or "first").replace(".", "_")
 
 
 def safe(name):
@@ -719,6 +733,11 @@ class Draft:
         self.endpoints.setdefault(self.place(row), {})[f"{m['name']}({','.join(i['type'] for i in m['inputs'])})"] = m
         return name
 
+    @staticmethod
+    def single(name):
+        base, _, last = name.partition(".")
+        return safe(base) + (f"_{member(last)}" if last else "")
+
     def place(self, row):
         """What names a field, an immutable or an argument in both rounds of a draft."""
         return (self.current, row[0]) if isinstance(row, tuple) else ("", row["name"])
@@ -736,6 +755,8 @@ class Draft:
     def leave(self, e, p, pad):
         if e[0] == "revert":
             return [f"{pad}require false{self.otherwise(e[1], p)}"]
+        if e[0] == "invalid":
+            return [f"{pad}require false  // TODO otherwise the code takes all gas"]
         if e[0] not in ("return", "stop"):
             return [f"{pad}// TODO this way ends with {e[0]}"]
         out, last = [], {}
@@ -857,12 +878,12 @@ def draft(build, trees, tables, way, constructor=None, lifted=None):
         fields = [x for x in tables if x["name"].partition(".")[0] == base and x["keys"] == t["keys"]]
         keys = ", ".join("address" if kind(k) == "address" else k for k in t["keys"])
         if not t["keys"]:
-            out += [f"  state {safe(x['name']).replace('.', '_')}: {d.typed_at(d.place(x), x['type'])}" for x in fields]
+            out += [f"  state {d.single(x['name'])}: {d.typed_at(d.place(x), x['type'])}" for x in fields]
         elif len(fields) == 1 and not last:
             out.append(f"  relation {safe(base)}({keys}): {d.typed_at(d.place(t), t['type'])}")
         else:
             out.append(f"  relation {safe(base)}({keys}) {{")
-            out += [f"    {x['name'].partition('.')[2].replace('.', '_') or 'first'}: {d.typed_at(d.place(x), x['type'])}" for x in fields]
+            out += [f"    {member(x['name'].partition('.')[2])}: {d.typed_at(d.place(x), x['type'])}" for x in fields]
             out.append("  }")
     out += [f"  state {safe(x['name'])}: {d.typed_at(d.place(x), x['type'])}  // in the code, not in storage" for x in d.fixed.values()]
     for e in d.events.values():

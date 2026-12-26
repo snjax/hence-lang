@@ -77,7 +77,18 @@ def bits(x):
         return bits(x[1])
     if x[0] == "mod":
         return min(bits(x[1]), bits(x[2]))
+    if (s := shifted(x)):
+        return min(256, bits(s[0]) + s[1])
     return 256
+
+
+def shifted(x):
+    """The word and the distance if X is a word that was shifted to the left."""
+    if x[0] == "shl" and isinstance(x[1], int):
+        return x[2], x[1]
+    if x[0] == "sum" and x[1] == 0 and len(x[2]) == 1 and (k := x[2][0][1]) & (k-1) == 0:
+        return x[2][0][0], k.bit_length()-1
+    return None
 
 
 def mask(n):
@@ -103,6 +114,8 @@ def negate(x):
         return op("eq", x[1], x[2])
     if x[0] == "shr" and isinstance(x[1], int):
         return op("lt", x[2], 1 << x[1])
+    if x[0] == "and" and isinstance(x[1], int) and not x[1] & 1 and (n := low(x[1] >> (z := (x[1] & -x[1]).bit_length()-1))):
+        return op("iszero", op("and", mask(n), op("shr", z, x[2])))     # some bits in the middle of a word
     return "iszero", x
 
 
@@ -173,8 +186,10 @@ def op(name, *a):
             if isinstance(y, tuple) and y[0] == name and isinstance(x, int) and isinstance(y[1], int):
                 return op(name, arithmetic(name, (x, y[1])), y[2])
             if name == "and":
-                if x == MAX or (n := low(x)) is not None and bits(y) <= n:
-                    return y
+                if isinstance(x, int):      # only the ones where Y can have some count
+                    x &= mask(bits(y))
+                    if x == 0 or x == mask(bits(y)):
+                        return y if x else 0
                 if isinstance(x, int) and isinstance(y, tuple) and y[0] == "or":    # a packed word: what the mask cuts off
                     left, right = op("and", x, y[1]), op("and", x, y[2])
                     if left == 0 or right == 0:
@@ -197,8 +212,10 @@ def op(name, *a):
                     return op(name, x+y[1], y[2])
                 if name == "shr" and y[0] == "or":
                     return op("or", op(name, x, y[1]), op(name, x, y[2]))
-                if name == "shr" and y[0] == "shl" and isinstance(y[1], int) and bits(y[2]) + y[1] <= 256:
-                    return op("shr", x-y[1], y[2]) if x >= y[1] else op("shl", y[1]-x, y[2])
+                if name == "shr" and bits(y) <= x:
+                    return 0
+                if name == "shr" and (s := shifted(y)):     # the bits that the first shift pushes out are lost
+                    return op("and", mask(256-x), op("shr", x-s[1], s[0]) if x >= s[1] else op("shl", s[1]-x, s[0]))
                 if name == "shr" and y[0] == "and" and isinstance(y[1], int):
                     return op("and", y[1] >> x, op("shr", x, y[2]))
                 if name == "shr" and bits(y) <= x:

@@ -87,6 +87,8 @@ def spread(x, rows):
     c, parts = term.linear(x)
     c, given = term.signed(c), [{} for _ in rows]
     for t, k in parts.items():
+        if t[0] == "hash":      # the slot of another table, and no index
+            return None
         i = next((i for i, r in enumerate(rows) if term.signed(k) % r[1] == 0), None)
         if i is None:
             return None
@@ -180,6 +182,7 @@ def vyper(layout):
     out = []
 
     def walk(name, slot, kind, root, steps, keys, n):
+        kind = kind.removesuffix(" declaration object")
         base = (root, steps + field(slot)) if steps else (root+slot, steps)
         if kind.startswith("HashMap["):
             key, value = comma(kind[len("HashMap["):-1])
@@ -323,6 +326,7 @@ def tables(build, trees, way):
         for slot, some in parts.items():
             if keys(slot, t) is not None:
                 cuts |= {(0, 256)} if slot in whole else some
+        t["near"] = name
         name = f"{name}.{off}" if name else f"slot_{root}" if not steps else f"table_{root}" + (f".{off}" if off else "")
         kinds, used = tuple("address" if ((root, steps, off), i) in people else "uint256" for i in range(n)), []
         for z, bits in sorted(cuts, key=lambda c: (c[1], c[0])) or [(0, 256)]:
@@ -331,6 +335,9 @@ def tables(build, trees, way):
         for z, bits in sorted(used):
             out.append(t | dict(name=name + (f"_{z}" if len(used) > 1 else ""), type="address" if bits == 160 else "bool" if bits == 1 else f"uint{-(-bits//8)*8}",
                                 shift=z, bits=bits, keys=kinds))
+    for t in out:       # a struct with a single word that nobody splits is a contract
+        if t.get("near") and t["name"] == t["near"]+".0" and sum(u.get("near") == t["near"] for u in out) == 1:
+            t.update(name=t["near"], type="address")
     named = set()
     for x, z, bits, name, type, kinds in getters(build, trees):
         if x[0] != "load":
@@ -342,7 +349,8 @@ def tables(build, trees, way):
         for t in some:
             if t.get("found") and t["shift"] == z and id(t) not in named and not any(u["name"] == name for u in out):
                 named.add(id(t))
-                t.update(name=name, type=type, keys=kinds)
+                base, _, last = name.partition(".")
+                t.update(name=(t.get("near") or base) + (f".{last}" if last else ""), type=type, keys=kinds)
     return out
 
 

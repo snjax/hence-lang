@@ -125,7 +125,7 @@ def positive(c):
     while True:
         if c[0] == "iszero" and isinstance(c[1], tuple):
             c, odd = c[1], not odd
-        elif c[0] in ("sum", "xor", "shr") and (d := op("iszero", c))[0] in ("eq", "lt"):
+        elif c[0] in ("sum", "xor", "shr", "and") and (d := op("iszero", c)) != ("iszero", c):
             c, odd = d, not odd
         else:
             return c, odd
