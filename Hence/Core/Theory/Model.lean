@@ -122,6 +122,16 @@ theorem History.relates {R : M.State → M.State → Prop} (refl : ∀ a, M.Vali
   | nil v => exact refl _ v
   | cons v r s _ _ rest _ ih => exact trans _ _ _ v rest.first rest.last (each _ _ _ _ _ v rest.first r s) ih
 
+/-- The same for calls of a certain kind only, such as those of one method. -/
+theorem History.relates_only {R : M.State → M.State → Prop} {kind : M.Turn → Prop} (refl : ∀ a, M.Valid a → R a a)
+    (trans : ∀ a b d, R a b → R b d → R a d)
+    (each : ∀ a c m xs b, M.Valid a → M.Valid b → c.Real → M.Step a c m xs b → kind ⟨c,m,xs⟩ → R a b)
+    {a b : M.State} {ts : List M.Turn} (h : M.History a ts b) (only : ∀ t ∈ ts, kind t) : R a b := by
+  induction h with
+  | nil v => exact refl _ v
+  | cons v r s _ _ rest _ ih =>
+    exact trans _ _ _ (each _ _ _ _ _ v rest.first r s (only _ (by simp))) (ih fun t m => only t (by simp [m]))
+
 /-- What one call can add to a quantity adds up over a history. With `gain = 0` the quantity never rises. -/
 theorem History.adds {f : M.State → Int} {gain : M.Turn → Int}
     (each : ∀ a (t : M.Turn) b, M.Valid a → M.Valid b → t.ctx.Real → M.Step a t.ctx t.method t.acts b → f b ≤ f a + gain t)
