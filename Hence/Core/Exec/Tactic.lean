@@ -4356,7 +4356,7 @@ private def ending (k : Known) (part : Bool) (rest : List MVarId) : MetaM (MVarI
 private def answers (g : MVarId) : MetaM MVarId := g.withContext do
   let mut g := g
   let mut goal ← instantiateMVars (← g.getType)
-  let rules := [``Exec.play_nil,``Exec.play_fail,``Exec.play_ite,``Exec.play_named,``Exec.play_choice,``Exec.play_send,
+  let rules := [``Exec.play_nil,``Exec.play_fail,``Exec.play_ite,``Exec.play_named,``Exec.play_choice,``Exec.play_send,``Exec.play_capped,
     ``Exec.play_create,``Exec.play_call,``Exec.play_ack,``Exec.says_nothing,``Exec.says_abi,
     ``Exec.heeding_true,``Exec.nth_returned,``Exec.fails_failed,``Exec.fails_returned,``Exec.said_failed,
     ``Exec.said_returned,``Exec.born_failed,

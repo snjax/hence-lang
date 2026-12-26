@@ -30,16 +30,26 @@ structure Heard where
   state : Spec.State := fun _ _ => 0
   /-- The package that a CREATE asks for. Then `asks` has the ether and the encoded arguments. -/
   made : Option String := none
+  /-- The gas that the CALL named, if it was a constant. -/
+  gas : Option Nat := none
 
-/-- It carries this request. -/
+/-- It carries this request. Only a send with `gas` takes a CALL that names a constant, and then at most so much. -/
 def Heard.Meets (x : Heard) : Spec.Request → Prop
   | .create name inputs args value => x.made = some name ∧ x.asks = (.call value,0,Abi.encode inputs args)
-  | q => x.made = none ∧ Abi.sent q = some x.asks
+  | .send target value (some g) => x.made = none ∧ x.asks = (.call value,target,[]) ∧ ∃ c, x.gas = some c ∧ c ≤ g
+  | q => x.made = none ∧ x.gas = none ∧ Abi.sent q = some x.asks
 
-theorem Heard.meets {x : Heard} {q : Spec.Request} (made : x.made = none) (sends : Abi.sent q = some x.asks) : x.Meets q := by
+theorem Heard.Meets.made_send {x : Heard} {t v : Nat} {g : Option Nat} (h : x.Meets (.send t v g)) : x.made = none := by
+  cases g <;> exact h.1
+
+theorem Heard.meets {x : Heard} {q : Spec.Request} (made : x.made = none) (gas : x.gas = none)
+    (sends : Abi.sent q = some x.asks) : x.Meets q := by
   cases q with
   | create => cases sends
-  | call | send => exact ⟨made,sends⟩
+  | call => exact ⟨made,gas,sends⟩
+  | send _ _ g => cases g with
+    | none => exact ⟨made,gas,sends⟩
+    | some => cases sends
 
 /-- What the specification makes of the answer. -/
 def Heard.reply (x : Heard) : Spec.Request → Spec.Reply
@@ -51,7 +61,7 @@ def Heard.reply (x : Heard) : Spec.Request → Spec.Reply
   | .create .. => if x.ok = 0 then .failed x.data else .returned [x.ok]
 
 def Sent.heard (σ : Val) [Hash] (x : Sent) : Heard :=
-  ⟨x.asks σ,σ.var x.id,σ.var (x.id+1),σ.reply x.id,x.during,σ.state x.id,x.made⟩
+  ⟨x.asks σ,σ.var x.id,σ.var (x.id+1),σ.reply x.id,x.during,σ.state x.id,x.made,x.gas⟩
 
 /-- The calls of a path are the requests of a flow, in order. `g` is the rest
 of the flow after them. The same methods are open during each call, and the

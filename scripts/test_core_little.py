@@ -2,11 +2,12 @@
 
     python3 -B scripts/test_core_little.py [NAME] [--jobs N]
 
-tests/core/little/Payout.hence pays one wei with `send(to, 1) with 2300 gas`, as `transfer` of Solidity does. The
-theorem then says that the receiver gets at most 2300 gas and the stipend, and for every other send that the receiver
-gets all gas. A contract written by hand makes the CALL with a gas argument of its own, and each pair of code and
-specification below has to end as it says. A specification without `with` must not fit code that names little gas, and
-one with `with` must not fit code that passes all gas or names more than the specification.
+tests/core/little/Payout.hence pays with `send(to, amount) with 2300 gas`, as `transfer` of Solidity does. The theorem
+then says that the receiver gets at most 2300 gas and the stipend, and for every other send that the receiver gets all
+gas. A contract written by hand makes the CALL with a gas argument of its own, and each pair of code and specification
+below has to end as it says. solc names `2300 * iszero(amount)`, since the stipend comes with any ether. A specification
+without `with` must not fit code that names little gas, and one with `with` must not fit code that passes all gas or
+can name more than the specification.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -21,19 +22,22 @@ from backend.core.evm import keccak, push
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "tests/core/little/Payout.hence").read_text()
-CODES = dict(STOP=0, LT=0x10, EQ=0x14, ISZERO=0x15, SHR=0x1c, CALLVALUE=0x34, CALLDATALOAD=0x35, CALLDATASIZE=0x36,
-             JUMPI=0x57, GAS=0x5a, TLOAD=0x5c, TSTORE=0x5d, DUP1=0x80, DUP6=0x85, CALL=0xf1, REVERT=0xfd)
+CODES = dict(STOP=0, MUL=2, LT=0x10, EQ=0x14, ISZERO=0x15, SHR=0x1c, CALLVALUE=0x34, CALLDATALOAD=0x35, CALLDATASIZE=0x36,
+             JUMPI=0x57, GAS=0x5a, TLOAD=0x5c, TSTORE=0x5d, DUP1=0x80, DUP2=0x81, DUP5=0x84, DUP7=0x86, CALL=0xf1, REVERT=0xfd)
+SOLC = "DUP2 ISZERO 2300 MUL"
 # What the code passes as gas, what the specification writes behind the send, and whether the pair has to verify.
-# The executor knows only CALLs that pass all gas so far, so the pairs that name gas on both sides are refused as well.
 CASES = {
     "all gas for a send without gas": ("GAS", "", True),
+    "the gas of solc for a send with 2300 gas": (SOLC, " with 2300 gas", True),
+    "2300 gas for a send with 2300 gas": ("2300", " with 2300 gas", True),
+    "no gas for a send with 2300 gas": ("0", " with 2300 gas", True),
     "2300 gas for a send without gas": ("2300", "", False),
+    "the gas of solc for a send without gas": (SOLC, "", False),
     "no gas for a send without gas": ("0", "", False),
     "all gas for a send with 2300 gas": ("GAS", " with 2300 gas", False),
     "2301 gas for a send with 2300 gas": ("2301", " with 2300 gas", False),
+    "the gas of solc for a send with 2299 gas": (SOLC, " with 2299 gas", False),
     "2300 gas for a send with 0 gas": ("2300", " with 0 gas", False),
-    "2300 gas for a send with 2300 gas": ("2300", " with 2300 gas", False),
-    "no gas for a send with 2300 gas": ("0", " with 2300 gas", False),
 }
 
 
@@ -53,13 +57,13 @@ def assembled(text):
 
 
 def runtime(gas):
-    """One wei to the address in the calldata, with this gas; a failed CALL reverts, as `transfer` does. The transient word 0
-    closes the method during the payment, as the compiler does it."""
+    """The amount to the address in the calldata, with this gas; a failed CALL reverts, as `transfer` does. The transient word
+    0 closes the method during the payment, as the compiler does it. GAS comes last, so that it names all gas."""
     return assembled(
-        f"CALLVALUE @fail JUMPI 4 CALLDATASIZE LT @fail JUMPI 0 CALLDATALOAD 224 SHR {selector('pay(address)')} EQ @pay JUMPI "
+        f"CALLVALUE @fail JUMPI 4 CALLDATASIZE LT @fail JUMPI 0 CALLDATALOAD 224 SHR {selector('pay(address,uint256)')} EQ @pay JUMPI "
         f":fail 0 0 REVERT "
-        f":pay 36 CALLDATASIZE LT @fail JUMPI 4 CALLDATALOAD DUP1 160 SHR @fail JUMPI "
-        f"0 TLOAD @fail JUMPI 1 0 TSTORE 0 0 0 0 1 DUP6 {gas} CALL ISZERO @fail JUMPI 0 0 TSTORE STOP")
+        f":pay 68 CALLDATASIZE LT @fail JUMPI 4 CALLDATALOAD DUP1 160 SHR @fail JUMPI 36 CALLDATALOAD "
+        f"0 TLOAD @fail JUMPI 1 0 TSTORE 0 0 0 0 DUP5 DUP7 {gas} CALL ISZERO @fail JUMPI 0 0 TSTORE STOP")
 
 
 def package(folder, gas, written):
@@ -75,7 +79,7 @@ def package(folder, gas, written):
     hints = {"format": "hence-core-hints/1", "name": "Payout", "runtime": about(code),
              "creation": about(creation) | {"runtimeOffset": len(start), "argsOffset": len(creation)},
              "layout": {"entries": [], "tagBytes": 32, "fieldBits": 0}, "places": {},
-             "methods": [{"name": "pay", "signature": "pay(address)", "gas": {"max": 60_000}}],
+             "methods": [{"name": "pay", "signature": "pay(address,uint256)", "gas": {"max": 60_000}}],
              "idle": 1000, "cuts": [], "loops": [], "functions": [], "lines": [], "lock": {"slot": 0, "windows": []},
              "calls": [{"pc": code.index(bytes([CODES["CALL"], CODES["ISZERO"]])), "kind": "call", "line": 6, "signature": "", "results": []}]}
     out = folder / "package"

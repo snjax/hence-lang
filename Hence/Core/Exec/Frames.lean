@@ -125,8 +125,11 @@ theorem Told.reply {flow : Spec.Flow} {pre : List Sent} {x : Sent} {v : Talk} (h
     obtain ⟨p,rest,e,top,said⟩ := answer
     cases e
     cases q with
-    | call | send =>
+    | call =>
       have none_ : x.made = none := meets.1
+      rw [made] at none_; cases none_
+    | send =>
+      have none_ : x.made = none := meets.made_send
       rw [made] at none_; cases none_
     | create =>
       change (match p.cpu.stack with | [] | 0 :: _ => Spec.Reply.failed p.returnData | a :: _ => .returned [a]) =
@@ -185,13 +188,22 @@ theorem Told.sends {flow : Spec.Flow} {pre : List Sent} {x : Sent} {v : Talk} (h
   cases q with
   | call =>
     rw [show x.made = none from sends.1] at asks
-    exact asks.trans sends.2.symm
+    exact asks.trans sends.2.2.symm
   | send target value gas =>
-    have made : x.made = none := sends.1
+    have made : x.made = none := sends.made_send
     rw [made] at asks
+    have names := h.full made
     cases gas with
-    | none => exact ⟨asks.trans sends.2.symm,h.full made⟩
-    | some g => exact absurd sends.2 (by simp [Abi.sent])
+    | none =>
+      have all : x.gas = none := sends.2.1
+      rw [all] at names
+      exact ⟨asks.trans sends.2.2.symm,names⟩
+    | some g =>
+      obtain ⟨_,same,c,named,le⟩ := sends
+      have named : x.gas = some c := named
+      rw [named] at names
+      obtain ⟨r,is,most⟩ := names
+      exact ⟨asks.trans (congrArg some same),r,is,Nat.le_trans most le⟩
   | create name inputs args value =>
     rw [show x.made = some name from sends.1] at asks
     obtain ⟨init,known,makes⟩ := asks

@@ -138,7 +138,9 @@ structure Placed (o : Operands) (s : Sym) (cost : Nat) (t : Sym) where
   room : o.room.count s.path = some (32*words)
   span : s.span o.off n o.out (heard s.vars words) = some (data,space,toll)
   few : words ≤ longest
-  fuel : ∃ x, s.fuel = some x ∧ o.gas = .var x
+  /-- `none` if the CALL passes on all gas, else the constant that it names. -/
+  named : Option Nat
+  gas_ : o.outside.named s o.static o.gas o.size = some named
   closed : o.outside.shut s = true ∨ o.static = true ∧ s.still = true ∨ o.outside.open_ o.static s ≠ []
   pays : o.static = true ∨ o.value.num? = some 0 ∨ .readOnly false ∈ s.path ∨ o.value.vanishes s.path = true
 
@@ -146,7 +148,39 @@ namespace Placed
 variable {o : Operands} (h : Placed o s cost t)
 
 def sent : Sent := ⟨s.vars,o.static,o.target,if o.static then .lit 0 else o.value,
-  h.data,s.logs,o.outside.open_ o.static s,none⟩
+  h.data,s.logs,o.outside.open_ o.static s,none,h.named⟩
+
+/-- A CALL that passes on all gas names the variable of GAS. -/
+theorem fuel (all : h.named = none) : ∃ x, s.fuel = some x ∧ o.gas = .var x := by
+  have e := h.gas_
+  rw [all] at e
+  unfold Outside.named at e
+  split at e
+  · next f =>
+    cases w : s.fuel with
+    | none => rw [w] at f; cases f
+    | some x => rw [w] at f; exact ⟨x,rfl,(Option.some.inj f).symm⟩
+  · dsimp only at e
+    split at e <;> simp at e
+
+/-- A CALL that names less than all gas pays without calldata while all methods are closed, and names at most an amount of
+the specification. -/
+theorem capped {c : Nat} (some_ : h.named = some c) : (o.gas.range s.path 8).2 = c ∧ o.size.num? = some 0 ∧ o.static = false ∧
+    o.outside.open_ o.static s = [] ∧ ∃ g ∈ o.outside.caps, c ≤ g := by
+  have e := h.gas_
+  rw [some_] at e
+  unfold Outside.named at e
+  split at e
+  · simp at e
+  · dsimp only at e
+    split at e
+    · next ok =>
+      have same : (o.gas.range s.path 8).2 = c := by simpa using e
+      obtain ⟨size,static,quiet,caps⟩ := ok
+      simp only [List.isEmpty_iff,List.any_eq_true,decide_eq_true_eq] at quiet caps
+      rw [same] at caps
+      exact ⟨same,size,static,quiet,caps⟩
+    · simp at e
 
 /-- What the machine of Cancun can charge. -/
 def least : Nat := h.toll + 2600 +
@@ -184,7 +218,7 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
       | split at h
   split at h
   · contradiction
-  next fuel =>
+  next named gas =>
   split at h
   · contradiction
   next closed =>
@@ -208,10 +242,7 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
     rw [Nat.mul_div_cancel_left k (by decide)] at e few
     simp only [Move.call.injEq] at h
     obtain ⟨rfl,rfl⟩ := h
-    refine ⟨⟨n,k,data,t,g,hn,hm,e,Nat.le_of_not_lt few,?_,?_,?_⟩,rfl,rfl,Option.eq_none_iff_forall_ne_some.mpr fun a e => here a e⟩
-    · cases e : s.fuel with
-      | none => rw [e] at fuel; exact absurd nofun fuel
-      | some x => rw [e] at fuel; exact ⟨x,rfl,by simpa [eq_comm] using fuel⟩
+    refine ⟨⟨n,k,data,t,g,hn,hm,e,Nat.le_of_not_lt few,named,gas,?_,?_⟩,rfl,rfl,Option.eq_none_iff_forall_ne_some.mpr fun a e => here a e⟩
     · cases x : o.outside.shut s
       · refine .inr ?_
         rw [x] at closed
@@ -251,6 +282,8 @@ structure Helped (o : Operands) (s : Sym) (cost guard : Nat) (law : Law) (args :
   price : cost = call.least + aid.gas
   guard : guard = call.least + aid.gas + aid.gas/63 + 1
   after : t = call.quiet aid args
+  /-- A library gets all gas. -/
+  all : call.named = none
 
 theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
     (h : o.run s = .aid cost guard law args t) : Nonempty (Helped o s cost guard law args t) := by
@@ -302,11 +335,9 @@ theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
       | false => rw [x] at closed; exact .inr (by simpa using closed)
     have own {k : Nat} : k + 2600 + (if o.static || o.value.num? = some 0 then 0 else 34000) = k + 2600 := by
       rw [static]; rfl
-    refine ⟨a,⟨_,a.outputs,data,t,g,hn,hm,e,few,?_,closed.imp id fun x => .inl ⟨static,x⟩,.inl static⟩,here,static,some_,
-      Decidable.not_not.mp target,closed,rfl,short,rfl,found,rfl,?_,?_,rfl⟩
-    · cases e : s.fuel with
-      | none => rw [e] at fuel; exact absurd nofun fuel
-      | some x => rw [e] at fuel; exact ⟨x,rfl,by simpa [eq_comm] using fuel⟩
+    refine ⟨a,⟨_,a.outputs,data,t,g,hn,hm,e,few,none,?_,closed.imp id fun x => .inl ⟨static,x⟩,.inl static⟩,here,static,some_,
+      Decidable.not_not.mp target,closed,rfl,short,rfl,found,rfl,?_,?_,rfl,rfl⟩
+    · unfold Outside.named; rw [if_pos (Decidable.not_not.mp fuel)]
     · unfold Placed.least; rw [own]
     · unfold Placed.least; rw [own]
   · contradiction
@@ -435,20 +466,29 @@ theorem Sym.span_den {ρ : Val} (wf : ρ.WF) (path : s.holds ρ) {b : EVM.Bytes}
           · rw [Nat.max_eq_left le]; omega
       omega
 
-/-- The call that a message starts. All gas that the machine permits goes along. -/
+/-- The call that a message starts, with the gas that the machine passes on (`forwarded`). -/
 def ticket (p : Process) (m : Message) : Call :=
   let budget := p.env.gas - overhead p m
+  let reserve := forwarded budget m.requested
   let memory := EVM.slice p.cpu.memory 0 (m.memorySize p.cpu.memory)
   ⟨{p with
       cpu := ⟨p.cpu.pc+1,m.rest,memory⟩
-      env := {p.env with gas := budget - (budget - budget/64)}
+      env := {p.env with gas := budget - reserve}
       journal := p.journal.touch m.target
       returnData := []},m,
     ⟨m.target,m.target,p.env.owner,m.transfer,EVM.slice memory m.inOffset m.inSize,
-      budget - budget/64 + stipend m,match m.kind with | .staticCall => true | _ => p.env.readOnly⟩⟩
+      reserve + stipend m,match m.kind with | .staticCall => true | _ => p.env.readOnly⟩⟩
+
+/-- A message that names at least the gas of the frame passes on all but the 64th part. -/
+theorem forwarded_all {budget requested : Nat} (rich : budget ≤ requested) :
+    forwarded budget requested = budget - budget/64 := by
+  unfold forwarded; omega
+
+theorem forwarded_le (budget requested : Nat) : forwarded budget requested ≤ budget := by
+  unfold forwarded; omega
 
 omit H in
-theorem invoke_eq {m : Message} (rich : p.env.gas ≤ m.requested) (kind : m.kind ≠ .delegateCall)
+theorem invoke_eq {m : Message} (kind : m.kind ≠ .delegateCall)
     (pays : m.transfer = 0 ∨ p.env.readOnly = false) : invoke p m =
       if p.env.gas < overhead p m then .exception else
       if p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < m.transfer then
@@ -458,9 +498,6 @@ theorem invoke_eq {m : Message} (rich : p.env.gas ≤ m.requested) (kind : m.kin
   dsimp only
   split
   · rfl
-  have all : forwarded (p.env.gas - overhead p m) m.requested =
-      p.env.gas - overhead p m - (p.env.gas - overhead p m)/64 := by unfold forwarded; omega
-  rw [all]
   obtain ⟨kd,target,requested,i,n,out,room,rest⟩ := m
   cases kd with
   | delegateCall => exact absurd rfl kind
@@ -532,7 +569,7 @@ theorem overhead_le (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) : overhea
 
 /-- How the call starts. -/
 theorem dials (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {b : UInt8} (op : b.toNat = o.opcode)
-    (here : (image p)[p.cpu.pc]? = some b) (st : s.stack = o.stack) (rich : p.env.gas ≤ o.gas.den ρ) :
+    (here : (image p)[p.cpu.pc]? = some b) (st : s.stack = o.stack) :
     let m := h.message ρ
     beginCall p = if p.env.gas < overhead p m then .exception else
       if p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < m.transfer then
@@ -551,7 +588,7 @@ theorem dials (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {b : UInt8} (op
     · exact .inr (readOnly_of at_ path e)
     · left; rw [W.vanishes_den wf path e]; split <;> rfl
   dsimp only
-  rw [begin_,invoke_eq rich (by unfold message; cases o.static <;> nofun) pays]
+  rw [begin_,invoke_eq (by unfold message; cases o.static <;> nofun) pays]
   by_cases low : p.env.gas < overhead p (h.message ρ)
   · simp only [low,↓reduceIte]
   by_cases no : p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < (h.message ρ).transfer

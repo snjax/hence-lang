@@ -402,13 +402,23 @@ def symEcho (s : Sym) (gas i n out m : W) (rest : List W) : Move :=
       {(s.step (.lit 1 :: rest)).laid t with ret := some s.vars, vars := s.vars+2, fuel := none}
   | _, _ => .stuck "symbolic range of a copy by a call"
 
+/-- The gas of a CALL: `some none` if it passes on all, `some (some c)` if it names at most `c`. Less than all is only
+taken for a payment without calldata while all methods are closed, and only up to an amount that a send of the
+specification names. solc writes `2300 * iszero(value)` for `transfer`, so `c` is an upper bound and not a constant. -/
+def Outside.named (o : Outside) (s : Sym) (static : Bool) (gas n : W) : Option (Option Nat) :=
+  if s.fuel.map W.var = some gas then some none else
+  let c := (gas.range s.path 8).2
+  if n.num? = some 0 ∧ static = false ∧ (o.open_ static s).isEmpty ∧ o.caps.any (c ≤ ·) then some (some c) else none
+
 /-- CALL, or STATICCALL with the value zero. A static call is harmless as long
 as the frame has changed nothing: only views can come back. If methods stay open,
 storage is unknown afterwards, and the writes so far belong to the time before. -/
 def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m : W) (rest : List W) : Move :=
   if let some h := o.help s.pc then symAid o h s static gas target i n out m rest else
   if target.num? = some 4 ∧ (static = true ∨ value.num? = some 0) then symEcho s gas i n out m rest else
-  if s.fuel.map W.var ≠ some gas then .stuck "a call has to pass on all gas" else
+  match o.named s static gas n with
+  | none => .stuck "a call has to pass on all gas"
+  | some named =>
   if !(o.shut s || (static && s.still) || !(o.open_ static s).isEmpty) then .stuck (o.ajar s) else
   if !(static || value.num? = some 0 || .readOnly false ∈ s.path || value.vanishes s.path) then .stuck "ether from a static call" else
   match n.count s.path, m.count s.path with
@@ -427,7 +437,7 @@ def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m 
         ret := some id, outer := id, vars := id+2, logs := [], fuel := none
         epoch := if (o.open_ static s).isEmpty then s.epoch else id
         writes := if (o.open_ static s).isEmpty then s.writes else []
-        sent := ⟨id,static,target,if static then .lit 0 else value,data,s.logs,o.open_ static s,none⟩ :: s.sent
+        sent := ⟨id,static,target,if static then .lit 0 else value,data,s.logs,o.open_ static s,none,named⟩ :: s.sent
         path := .test (.bin .lt (.var id) (.lit 2)) true :: s.path}
   | _, _ => .stuck "symbolic range of a call"
 
@@ -506,7 +516,7 @@ def symMake (c : Code) (o : Outside) (s : Sym) (value i n : W) (rest : List W) :
           {s.step (.var id :: rest) with
             mem := s.mem.extend i n
             ret := some id, outer := id, vars := id+2, logs := [], fuel := none
-            sent := ⟨id,false,.lit 0,value,(s.mem.slice i n).drop k,s.logs,[],some name⟩ :: s.sent
+            sent := ⟨id,false,.lit 0,value,(s.mem.slice i n).drop k,s.logs,[],some name,none⟩ :: s.sent
             path := .test (.bin .lt (.var id) (.lit (2^160))) true :: s.path}
       | none => .stuck strangeChild
     | _, _ => .stuck "symbolic range of initcode"

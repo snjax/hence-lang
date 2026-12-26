@@ -213,6 +213,7 @@ noncomputable def play (says : Says) (w : Flow) : List Heard → Flow → Flow
   | _ :: _, _ => .stuck
 
 variable {says : Says} {w : Flow} {xs : List Heard} {x : Heard} {ds : List String} {st : State} {mk : Option String}
+  {gs : Option Nat}
 
 theorem heeding_yes {fact : Prop} {f : Flow} (h : fact) : heeding fact f w = f := by
   unfold heeding; rw [ite_eq_left h]
@@ -336,23 +337,26 @@ theorem play_named {v : Nat} {k : Nat → Flow} :
 /-- A request that is no creation. -/
 theorem meets {ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {q : Request}
     (h : ∀ name ins args v, q ≠ .create name ins args v) {b : World.Kind × Nat × Bytes} (sent : Abi.sent q = some b) :
-    (([] : List String) = [] ∧ (⟨a,ok,code,data,[],st,none⟩ : Heard).Meets q) ↔ Agreed a b := by
-  have : (⟨a,ok,code,data,[],st,none⟩ : Heard).Meets q ↔ Abi.sent q = some a := by
+    (([] : List String) = [] ∧ (⟨a,ok,code,data,[],st,none,none⟩ : Heard).Meets q) ↔ Agreed a b := by
+  have : (⟨a,ok,code,data,[],st,none,none⟩ : Heard).Meets q ↔ Abi.sent q = some a := by
     cases q with
     | create name ins args v => exact absurd rfl (h name ins args v)
-    | call | send => exact ⟨fun x => x.2,fun x => ⟨rfl,x⟩⟩
+    | call => exact ⟨fun x => x.2.2,fun x => ⟨rfl,rfl,x⟩⟩
+    | send _ _ g => cases g with
+      | none => exact ⟨fun x => x.2.2,fun x => ⟨rfl,rfl,x⟩⟩
+      | some => cases sent
   rw [this,sent]
   exact ⟨fun x => (Option.some.inj x.2).symm,fun x => ⟨rfl,congrArg some (Eq.symm x)⟩⟩
 
 /-- The created package is the one that the specification names. -/
 theorem play_create {v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name : String} {ins : List Slot}
     {args : List Nat} {k : State → Reply → Flow} :
-    play says w (⟨a,ok,code,data,[],st,some name⟩ :: xs) (.call (.create name ins args v) none k) =
+    play says w (⟨a,ok,code,data,[],st,some name,none⟩ :: xs) (.call (.create name ins args v) none k) =
       open Classical in if Agreed a (.call v,0,Abi.encode ins args) then
         if ok = 0 then play says w xs (k st (.failed data)) else play says w xs (k st (.returned [ok]))
       else .stuck := by
   rw [play]
-  have this : (([] : List String) = [] ∧ (⟨a,ok,code,data,[],st,some name⟩ : Heard).Meets (.create name ins args v)) ↔
+  have this : (([] : List String) = [] ∧ (⟨a,ok,code,data,[],st,some name,none⟩ : Heard).Meets (.create name ins args v)) ↔
       Agreed a (.call v,0,Abi.encode ins args) := ⟨fun x => x.2.2,fun x => ⟨rfl,rfl,x⟩⟩
   by_cases h : Agreed a (.call v,0,Abi.encode ins args)
   · rw [ite_eq_left (this.mpr h),ite_eq_left h,heeding_yes (fact := heeds says (.create name ins args v) _) trivial]
@@ -371,7 +375,7 @@ theorem play_choice {c : Choice} {Q : Nat → Prop} {k : Nat → Flow} :
     · exact play_fail
 
 theorem play_send {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {k : State → Reply → Flow} :
-    play says w (⟨a,ok,code,data,[],st,none⟩ :: xs) (.call (.send t v none) none k) =
+    play says w (⟨a,ok,code,data,[],st,none,none⟩ :: xs) (.call (.send t v none) none k) =
       open Classical in if Agreed a (.call v,t,[]) then
         if ok = 0 then play says w xs (k st (.failed data)) else play says w xs (k st (.returned []))
       else .stuck := by
@@ -382,6 +386,25 @@ theorem play_send {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : B
     unfold Heard.reply; dsimp only
     split <;> rfl
   · rw [ite_eq_right (fun e => h (same.mp e)),ite_eq_right h]
+
+/-- A send that may name at most `g` gas, and a CALL that named `c`. -/
+theorem play_capped {t v ok code c g : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {k : State → Reply → Flow} :
+    play says w (⟨a,ok,code,data,[],st,none,some c⟩ :: xs) (.call (.send t v (some g)) none k) =
+      if c ≤ g then open Classical in if Agreed a (.call v,t,[]) then
+        if ok = 0 then play says w xs (k st (.failed data)) else play says w xs (k st (.returned []))
+      else .stuck else .stuck := by
+  rw [play]
+  have same : (([] : List String) = [] ∧ (⟨a,ok,code,data,[],st,none,some c⟩ : Heard).Meets (.send t v (some g))) ↔
+      Agreed a (.call v,t,[]) ∧ c ≤ g :=
+    ⟨fun ⟨_,_,e,_,f,le⟩ => ⟨e,by cases f; exact le⟩,fun ⟨e,le⟩ => ⟨rfl,rfl,e,c,rfl,le⟩⟩
+  by_cases le : c ≤ g
+  · rw [ite_eq_left le]
+    by_cases h : Agreed a (.call v,t,[])
+    · rw [ite_eq_left (same.mpr ⟨h,le⟩),ite_eq_left h,heeding_yes (fact := heeds says (.send t v (some g)) _) trivial]
+      unfold Heard.reply; dsimp only
+      split <;> rfl
+    · rw [ite_eq_right (fun e => h (same.mp e).1),ite_eq_right h]
+  · rw [ite_eq_right le,ite_eq_right (fun e => le (same.mp e).2)]
 
 section
 variable {t v : Nat} {sig : Signature} {args : List Nat} {trust : Trust} {P : Package}
@@ -412,7 +435,7 @@ end
 theorem reply_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name : String}
     {ins outs : List Slot} {view pay wide : Bool} {args : List Nat} {trust : Trust} {k b : Reply → Flow}
     (strict : outs.map (·.wire) ≠ [.ack]) {r : Reply}
-    (is : Heard.reply ⟨a,ok,code,data,ds,st,mk⟩ (.call t v ⟨name,ins,outs,view,pay,wide⟩ args trust) = r) :
+    (is : Heard.reply ⟨a,ok,code,data,ds,st,mk,gs⟩ (.call t v ⟨name,ins,outs,view,pay,wide⟩ args trust) = r) :
     (if r.Ok outs then k r else b r) =
       if ok = 0 then b (.failed data) else
       if code = 0 ∧ (data.length = 0 ∨ outs = []) then b (.failed []) else
@@ -445,7 +468,7 @@ theorem reply_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : 
 /-- An acknowledgement may be missing if there is code. -/
 theorem reply_ack {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name out : String}
     {ty : Ty} {ins : List Slot} {view pay wide : Bool} {args : List Nat} {trust : Trust} {k b : Reply → Flow} {r : Reply}
-    (is : Heard.reply ⟨a,ok,code,data,ds,st,mk⟩ (.call t v ⟨name,ins,[⟨out,ty,.ack,none⟩],view,pay,wide⟩ args trust) = r) :
+    (is : Heard.reply ⟨a,ok,code,data,ds,st,mk,gs⟩ (.call t v ⟨name,ins,[⟨out,ty,.ack,none⟩],view,pay,wide⟩ args trust) = r) :
     (if r.Ok [⟨out,ty,.ack,none⟩] then k r else b r) =
       if ok = 0 then b (.failed data) else
       if code = 0 ∧ data.length = 0 then b (.failed []) else
@@ -491,7 +514,7 @@ theorem reply_ack {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : B
 theorem play_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name : String}
     {ins outs : List Slot} {view pay wide : Bool} {args : List Nat} {trust : Trust} {k b : Reply → Flow}
     (strict : outs.map (·.wire) ≠ [.ack]) :
-    play says w (⟨a,ok,code,data,[],st,none⟩ :: xs) (.call (.call t v ⟨name,ins,outs,view,pay,wide⟩ args trust) none
+    play says w (⟨a,ok,code,data,[],st,none,none⟩ :: xs) (.call (.call t v ⟨name,ins,outs,view,pay,wide⟩ args trust) none
       fun _ r => if r.Ok outs then k r else b r) =
       open Classical in if Agreed a (if view then .staticCall else .call v,t,
           EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args) then
@@ -517,7 +540,7 @@ theorem play_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : B
 
 theorem play_ack {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name out : String}
     {ty : Ty} {ins : List Slot} {view pay wide : Bool} {args : List Nat} {trust : Trust} {k b : Reply → Flow} :
-    play says w (⟨a,ok,code,data,[],st,none⟩ :: xs) (.call (.call t v ⟨name,ins,[⟨out,ty,.ack,none⟩],view,pay,wide⟩ args trust) none
+    play says w (⟨a,ok,code,data,[],st,none,none⟩ :: xs) (.call (.call t v ⟨name,ins,[⟨out,ty,.ack,none⟩],view,pay,wide⟩ args trust) none
       fun _ r => if r.Ok [⟨out,ty,.ack,none⟩] then k r else b r) =
       open Classical in if Agreed a (if view then .staticCall else .call v,t,
           EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args) then
@@ -585,7 +608,7 @@ theorem passed_choice {c : Choice} {R : Nat → Prop} {k : Nat → Flow} :
     split <;> trivial
 
 theorem passed_send {t v ok code : Nat} {gas : Option Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {k : State → Reply → Flow} :
-    passed p Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call (.send t v gas) none k) =
+    passed p Q (⟨a,ok,code,data,ds,st,mk,gs⟩ :: xs) (.call (.send t v gas) none k) =
       passed p Q xs (if ok = 0 then k st (.failed data) else k st (.returned [])) := by
   change passed p Q xs (k st (Heard.reply _ _)) = _
   unfold Heard.reply; dsimp only
@@ -593,7 +616,7 @@ theorem passed_send {t v ok code : Nat} {gas : Option Nat} {a : World.Kind × Na
 
 theorem passed_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name : String}
     {ins outs : List Slot} {view pay wide : Bool} {args : List Nat} {trust : Trust} {k b : State → Reply → Flow} (strict : outs.map (·.wire) ≠ [.ack]) :
-    passed p Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call (.call t v ⟨name,ins,outs,view,pay,wide⟩ args trust) none
+    passed p Q (⟨a,ok,code,data,ds,st,mk,gs⟩ :: xs) (.call (.call t v ⟨name,ins,outs,view,pay,wide⟩ args trust) none
       fun s r => if r.Ok outs then k s r else b s r) = passed p Q xs (
         if ok = 0 then b st (.failed data) else
         if code = 0 ∧ (data.length = 0 ∨ outs = []) then b st (.failed []) else
@@ -605,7 +628,7 @@ theorem passed_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data :
 
 theorem passed_ack {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name out : String}
     {ty : Ty} {ins : List Slot} {view pay wide : Bool} {args : List Nat} {trust : Trust} {k b : State → Reply → Flow} :
-    passed p Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call (.call t v ⟨name,ins,[⟨out,ty,.ack,none⟩],view,pay,wide⟩ args trust) none
+    passed p Q (⟨a,ok,code,data,ds,st,mk,gs⟩ :: xs) (.call (.call t v ⟨name,ins,[⟨out,ty,.ack,none⟩],view,pay,wide⟩ args trust) none
       fun s r => if r.Ok [⟨out,ty,.ack,none⟩] then k s r else b s r) = passed p Q xs (
         if ok = 0 then b st (.failed data) else
         if code = 0 ∧ data.length = 0 then b st (.failed []) else
@@ -617,7 +640,7 @@ theorem passed_ack {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : 
 
 theorem passed_create {v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name : String} {ins : List Slot}
     {args : List Nat} {k : State → Reply → Flow} :
-    passed p Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call (.create name ins args v) none k) =
+    passed p Q (⟨a,ok,code,data,ds,st,mk,gs⟩ :: xs) (.call (.create name ins args v) none k) =
       passed p Q xs (if ok = 0 then k st (.failed data) else k st (.returned [ok])) := by
   change passed p Q xs (k st (Heard.reply _ _)) = _
   unfold Heard.reply; dsimp only
@@ -625,8 +648,8 @@ theorem passed_create {v ok code : Nat} {a : World.Kind × Nat × Bytes} {data :
 
 /-- The commit before the call is over. What the open methods cannot write is still as it left it. -/
 theorem passed_opened {ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {ms : List String} {q : Request}
-    {k : State → Reply → Flow} {c : Commit} : passed p Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (opened ms q k c) =
-      (∀ t, c = .ok t → p.Stills ms t st → passed p Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call q none k)) := by
+    {k : State → Reply → Flow} {c : Commit} : passed p Q (⟨a,ok,code,data,ds,st,mk,gs⟩ :: xs) (opened ms q k c) =
+      (∀ t, c = .ok t → p.Stills ms t st → passed p Q (⟨a,ok,code,data,ds,st,mk,gs⟩ :: xs) (.call q none k)) := by
   cases c with
   | ok t => exact propext ⟨fun h _ e s => by cases e; exact h s,fun h s => h t rfl s⟩
   | fail | stuck => exact propext ⟨fun _ _ e => (nomatch e),fun _ => trivial⟩

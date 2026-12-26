@@ -968,6 +968,11 @@ theorem Stage.rich (h : Stage c K U all ρ s p hot hs) {k : Journal} {a : Addres
     (le : Sound.supply k.ledger.balance ≤ Sound.supply p.journal.ledger.balance) : k.ledger.balance a < modulus :=
   Nat.lt_of_le_of_lt (Sound.le_supply _ _) (Nat.lt_of_le_of_lt le h.ether_here)
 
+/-- The gas that a CALL names, as the executor records it: all, or at most this much. -/
+def _root_.Hence.Core.Talk.Names (v : Talk) : Option Nat → Prop
+  | none => v.Capped none
+  | some c => v.Capped (some c)
+
 /-- What may happen next. -/
 inductive Turn (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase) (flow : Spec.Flow) (c : Code)
     (K U : Nat) (all : List Leaf) (ρ : Val) (s : Sym) (p : Process) : Prop
@@ -1000,14 +1005,14 @@ inductive Turn (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase
           ((ticket p m).child.readOnly = true ∧ P.At asked (account me p.journal) φ)) ∨
         x.during ≠ [] ∧ P.Names x.during ∧ ∃ q u k, Follows flow (s.sent.reverse.map (·.heard ρ)) (.call q (some ⟨u,x.during⟩) k) ∧
           Abi.sent q = some (x.asks ρ) ∧ P.At asked (account me p.journal) (P.waiting ⟨u,x.during⟩))
-      (share : ρ.frame.gas - U - K - (ρ.frame.gas - U - K)/64 ≤ (ticket p m).child.gas)
+      (share : ρ.frame.gas - U - K - (ρ.frame.gas - U - K)/64 ≤ (ticket p m).child.gas ∨ ∀ e, (Talk.mk p e).Pays P.spec.caps)
       (logs : Alone me (ρ.world s.outer) p.journal (x.logs.reverse.map (SLog.den ρ)))
       (after : ∀ b u, Answer me x.during p (ticket p m) b → ∃ σ, Agree s.vars ρ σ ∧ σ.state x.id = u ∧
         Stage c K (U + ((ticket p m).child.gas - b.gasLeft)) all σ t (finishCall (ticket p m) b) hot hs ∧
         σ.var x.id = (if b.exit.success then 1 else 0) ∧ σ.reply x.id = World.Calls.data b.exit ∧
         σ.var (x.id+1) = ((finishCall (ticket p m) b).journal.ledger.code m.target).length ∧
         σ.world s.vars = (finishCall (ticket p m) b).journal)
-      (full : ∀ e, (Talk.mk p e).Capped none) :
+      (full : ∀ e, (Talk.mk p e).Names x.gas) (quiet : x.during ≠ [] → x.gas = none) :
       Turn P asked me φ flow c K U all ρ s p
   /-- A call of a library. Nothing changes that the specification or anybody else could see. If the answer is empty,
   then nobody was there. -/
@@ -1051,8 +1056,8 @@ theorem Turn.back {f : Fact} (h : Turn P asked me φ flow c K U all ρ (s.assume
   | go a b d g h => exact .go a b d ⟨g.sent,g.outer,g.epoch,g.brief,g.aids⟩ h
   | copy a b d e =>
     exact .copy a b d (e.imp id fun ⟨σ,t,hot,hs,x,g,y⟩ => ⟨σ,t,hot,hs,x,⟨g.sent,g.outer,g.epoch,g.brief,g.aids⟩,y⟩)
-  | call w a b z r d e f g i j k l m n o p' q q' =>
-    exact .call w a b z r d e f g i j k l m n o p' q q'
+  | call w a b z r d e f g i j k l m n o p' q q' q'' =>
+    exact .call w a b z r d e f g i j k l m n o p' q q' q''
   | aid a b g m p' d e f => exact .aid a b ⟨g.sent,g.outer,g.epoch,g.brief,rfl⟩ m p' d e f
   | make w a b c z d e f g' g h i j k l m n => exact .make w a b c z d e f g' g h i j k l m n
 
@@ -1124,7 +1129,7 @@ theorem Stage.help (sc : Scene P asked me φ ρ) {helps : List Help} (known : c.
   have here : (image p)[p.cpu.pc]? = some b := by rw [h.at_.pc]; exact img.at_ byte
   have own : p.env.owner = me := by rw [h.at_.env]; exact sc.owner
   have rich : p.env.gas ≤ o.gas.den ρ := by
-    obtain ⟨x,e,f⟩ := a.call.fuel
+    obtain ⟨x,e,f⟩ := a.call.fuel a.all
     rw [f]; exact (h.fuel x e).2
   have fee := a.call.overhead_le h.at_ wf path
   have price := a.price
@@ -1137,7 +1142,7 @@ theorem Stage.help (sc : Scene P asked me φ ρ) {helps : List Help} (known : c.
     obtain ⟨σ,ag,wf',path',le⟩ := aid_some act scope wf path pos
     have ⟨loops,same⟩ := loops_ ag le
     exact same ▸ reach run sub wf' path' (Nat.lt_of_lt_of_le pos le) h.bound loops (h.pays.agree ag)
-  have begins := a.call.dials h.at_ wf path op here stack rich
+  have begins := a.call.dials h.at_ wf path op here stack
   have steps := Placed.steps op here
   have free : (a.call.message ρ).transfer = 0 := by rw [a.call.transfer_eq,a.static]; rfl
   have none_ : stipend (a.call.message ρ) = 0 := by unfold stipend; rw [free]; rfl
@@ -1153,10 +1158,13 @@ theorem Stage.help (sc : Scene P asked me φ ρ) {helps : List Help} (known : c.
   rw [ite_eq_right low] at begins
   have links := h.at_.links
   have vars : t.vars = s.vars+2 := congrArg Sym.vars a.after
+  have fwd : forwarded (p.env.gas - overhead p (a.call.message ρ)) (a.call.message ρ).requested =
+      (p.env.gas - overhead p (a.call.message ρ)) - (p.env.gas - overhead p (a.call.message ρ))/64 :=
+    forwarded_all (Nat.le_trans (Nat.sub_le _ _) rich)
   have gas_ : (ticket p (a.call.message ρ)).child.gas = (p.env.gas - overhead p (a.call.message ρ)) -
       (p.env.gas - overhead p (a.call.message ρ))/64 := by
-    change _ + stipend _ = _
-    rw [none_,Nat.add_zero]
+    change forwarded _ _ + stipend _ = _
+    rw [none_,Nat.add_zero,fwd]
   obtain ⟨L,found,address,right⟩ := aided.named (h := a.aid) (by have := a.here; rw [← out] at this; exact this)
   have to : (a.call.message ρ).target = Fin.ofNat _ a.aid.address := by
     change Fin.ofNat _ (o.target.den ρ) = _
@@ -1281,12 +1289,14 @@ theorem Stage.help (sc : Scene P asked me φ ρ) {helps : List Help} (known : c.
     · exact .inl m
   · change 0 < t.vars; omega
   · rw [ag.frame,same_]
-    change _ ≤ (p.env.gas - overhead p (a.call.message ρ)) - ((p.env.gas - overhead p (a.call.message ρ)) -
-      (p.env.gas - overhead p (a.call.message ρ))/64) + b.gasLeft + (s.cost+cost) + _
+    change _ ≤ (p.env.gas - overhead p (a.call.message ρ)) - forwarded (p.env.gas - overhead p (a.call.message ρ))
+      (a.call.message ρ).requested + b.gasLeft + (s.cost+cost) + _
+    rw [fwd]
     omega
   · rw [ag.frame]
-    change (p.env.gas - overhead p (a.call.message ρ)) - ((p.env.gas - overhead p (a.call.message ρ)) -
-      (p.env.gas - overhead p (a.call.message ρ))/64) + b.gasLeft ≤ _
+    change (p.env.gas - overhead p (a.call.message ρ)) - forwarded (p.env.gas - overhead p (a.call.message ρ))
+      (a.call.message ρ).requested + b.gasLeft ≤ _
+    rw [fwd]
     omega
   · change s.cost+cost ≤ max s.need (s.cost+guard); omega
   · intro i e
@@ -1373,11 +1383,11 @@ theorem Stage.echo (sc : Scene P asked me φ ρ) {helps : List Help} (known : c.
     exact Package.library_none (aided.others this)
   have gas_ : (ticket p (a.message ρ)).child.gas = (p.env.gas - overhead p (a.message ρ)) -
       (p.env.gas - overhead p (a.message ρ))/64 := by
-    change _ + stipend _ = _
-    unfold stipend; rw [a.transfer]; rfl
+    change forwarded _ _ + stipend _ = _
+    unfold stipend; rw [a.transfer,a.forwards rich]; rfl
   refine .copy foreign steps begins ?_
   by_cases poor : (ticket p (a.message ρ)).child.gas < 15 + 3*EVM.words a.n
-  · obtain ⟨few,at_pc,same,bound,none_⟩ := a.fails poor
+  · obtain ⟨few,at_pc,same,bound,none_⟩ := a.fails rich poor
     refine .inl ⟨fails (weighs_fails (c := c) ?_ (by rw [same]; exact img) few),?_⟩
     · rw [at_pc,h.at_.pc]
       have : t.pc = s.pc+1 := by rw [a.after]; rfl
@@ -1393,12 +1403,14 @@ theorem Stage.echo (sc : Scene P asked me φ ρ) {helps : List Help} (known : c.
     h.bound,loops.more more,fun x m => Sent.within_more (h.sents x (same.sent ▸ m)) more,h.pays.agree ag,
     h.excused.agree ag (fun i m => (h.excused i m).1) same.aids more (Nat.le_add_right _ _)⟩
   · rw [ag.frame,equal]
-    change _ ≤ (p.env.gas - overhead p (a.message ρ)) - ((p.env.gas - overhead p (a.message ρ)) -
-      (p.env.gas - overhead p (a.message ρ))/64) + (a.echo p ρ).gasLeft + (s.cost+cost) + _
+    change _ ≤ (p.env.gas - overhead p (a.message ρ)) - forwarded (p.env.gas - overhead p (a.message ρ))
+      (a.message ρ).requested + (a.echo p ρ).gasLeft + (s.cost+cost) + _
+    rw [a.forwards rich]
     omega
   · rw [ag.frame]
-    change (p.env.gas - overhead p (a.message ρ)) - ((p.env.gas - overhead p (a.message ρ)) -
-      (p.env.gas - overhead p (a.message ρ))/64) + (a.echo p ρ).gasLeft ≤ _
+    change (p.env.gas - overhead p (a.message ρ)) - forwarded (p.env.gas - overhead p (a.message ρ))
+      (a.message ρ).requested + (a.echo p ρ).gasLeft ≤ _
+    rw [a.forwards rich]
     omega
   · change s.cost+cost ≤ max s.need (s.cost+cost); omega
   · intro i e
@@ -1557,16 +1569,19 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
       have here : (image p)[p.cpu.pc]? = some b := by rw [h.at_.pc]; exact img.at_ byte
       have own : p.env.owner = me := by
         rw [h.at_.env]; exact sc.owner
-      have rich : p.env.gas ≤ o.gas.den ρ := by
-        obtain ⟨x,e,f⟩ := pl.fuel
+      have rich (all : pl.named = none) : p.env.gas ≤ o.gas.den ρ := by
+        obtain ⟨x,e,f⟩ := pl.fuel all
         rw [f]; exact (h.fuel x e).2
+      have named (e : Event) : (Talk.mk p e).named = some (o.gas.den ρ) := by
+        unfold Talk.named; dsimp only
+        rw [(pl.asks h.at_ wf path op here stack).1]; rfl
       have fee := Nat.le_trans (pl.overhead_le h.at_ wf path) pl.least_le
       rw [← price] at fee
       have cap : max s.need (s.cost+cost) ≤ K + slack ρ hs := by
         obtain ⟨σ,ag,wf',path',le⟩ := answer_some act ok.1 wf path pos
         have ⟨loops,same⟩ := loops_ (u := s.pay cost t) ag le
         exact same ▸ reach run sub wf' path' (Nat.lt_of_lt_of_le pos le) h.bound loops (h.pays.agree ag)
-      have begins := pl.dials h.at_ wf path op here stack rich
+      have begins := pl.dials h.at_ wf path op here stack
       have steps := Placed.steps op here
       have rest := fee_lt (p := p) (pl.message ρ)
       dsimp only at begins
@@ -1582,19 +1597,31 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
         have all := ok.2
         simp only [Sym.within,Bool.and_eq_true] at all
         exact List.all_eq_true.mp all.2 _ (sent ▸ List.mem_cons_self)
-      have gas_ : (ticket p (pl.message ρ)).child.gas = (p.env.gas - overhead p (pl.message ρ)) -
-          (p.env.gas - overhead p (pl.message ρ))/64 + stipend (pl.message ρ) := rfl
+      have gas_ : (ticket p (pl.message ρ)).child.gas = forwarded (p.env.gas - overhead p (pl.message ρ))
+          (pl.message ρ).requested + stipend (pl.message ρ) := rfl
+      have fle := forwarded_le (p.env.gas - overhead p (pl.message ρ)) (pl.message ρ).requested
       have used : s.cost + cost ≤ K + slack ρ hs := by omega
       have foreign (e : Event) : P.library ⟨p,e⟩ = none := by
         have : helps.find? (·.pc = p.cpu.pc) = none := by rw [h.at_.pc]; rw [← Option.some.inj out] at plain; exact plain
         exact Package.library_none (aided.others this)
-      have full (e : Event) : (Talk.mk p e).Capped none := by
-        intro r named
-        unfold Talk.named at named; dsimp only at named
-        rw [(pl.asks h.at_ op here stack).1] at named
-        have same : (pl.message ρ).requested = r := Option.some.inj named
-        rw [← same]; exact rich
-      refine .call (t := s.pay cost t) (x := pl.sent) (m := pl.message ρ) (hot := false) (hs := hs) (full := full) foreign ?_ ?_
+      have full (e : Event) : (Talk.mk p e).Names pl.sent.gas := by
+        change (Talk.mk p e).Names pl.named
+        cases all : pl.named with
+        | none =>
+          intro r is
+          rw [named e] at is
+          rw [← Option.some.inj is]; exact rich all
+        | some c =>
+          refine ⟨_,named e,?_⟩
+          rw [← (pl.capped all).1]
+          exact (o.gas.range_has wf path 8).2
+      have quiet : pl.sent.during ≠ [] → pl.sent.gas = none := by
+        intro some_
+        change pl.named = none
+        cases all : pl.named with
+        | none => rfl
+        | some c => exact absurd (pl.capped all).2.2.2.1 some_
+      refine .call (t := s.pay cost t) (x := pl.sent) (m := pl.message ρ) (hot := false) (hs := hs) (full := full) (quiet := quiet) foreign ?_ ?_
         (by change t.aids = _; rw [after]; rfl) rfl scope rfl vars ?_
         (by unfold Placed.message; cases o.static <;> nofun) rfl rfl ?_ ?_ ?_ ?_ ?_ ?_
       · by_cases no : p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < (pl.message ρ).transfer
@@ -1664,7 +1691,30 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
           have during : pl.sent.during = (P.outside helps).open_ o.static s := by rw [out]; rfl
           rw [during] at none_ ⊢
           exact window_phase sc wf h.at_ h.kept none_ good (same_ ▸ stands)
-      · rw [gas_]; omega
+      · cases all : pl.named with
+        | none =>
+          left
+          have fwd : forwarded (p.env.gas - overhead p (pl.message ρ)) (pl.message ρ).requested =
+              (p.env.gas - overhead p (pl.message ρ)) - (p.env.gas - overhead p (pl.message ρ))/64 :=
+            forwarded_all (Nat.le_trans (Nat.sub_le _ _) (rich all))
+          rw [gas_,fwd]
+          omega
+        | some c =>
+          right
+          intro e
+          obtain ⟨top,zero,_,_,g,mem,le⟩ := pl.capped all
+          have most : o.gas.den ρ ≤ c := top ▸ (o.gas.range_has wf path 8).2
+          refine ⟨?_,_,named e,g,?_,Nat.le_trans most le⟩
+          · have form := (pl.asks h.at_ wf path op here stack).1
+            have data : EVM.slice (EVM.slice p.cpu.memory 0 ((pl.message ρ).memorySize p.cpu.memory))
+                (pl.message ρ).inOffset (pl.message ρ).inSize = [] := by
+              change EVM.slice _ _ pl.n = []
+              rw [← W.count_den wf path pl.size,num_den (ρ := ρ) zero]; rfl
+            unfold Talk.asks; dsimp only; rw [form]; dsimp only
+            rw [data]
+            exact ⟨_,_,rfl⟩
+          · have same : P.outside helps = o.outside := Option.some.inj out
+            rw [← same] at mem; exact mem
       · change Alone me (ρ.world s.outer) p.journal (s.logs.reverse.map _)
         refine ⟨links.code,links.balance,links.nonce,links.time.trans h.time.symm,fun a ne => ?_,links.logs⟩
         exact links.others a (by rw [sc.owner]; exact ne)
@@ -1682,13 +1732,13 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
             (by change s.vars ≤ t.vars; omega) (Nat.le_add_right _ _)⟩,ite_eq_left rfl,ite_eq_left rfl,?_,world⟩
         · change 0 < t.vars; omega
         · rw [ag.frame,same]
-          change _ ≤ (p.env.gas - overhead p (pl.message ρ)) - ((p.env.gas - overhead p (pl.message ρ)) -
-            (p.env.gas - overhead p (pl.message ρ))/64) + b.gasLeft + (s.cost+cost) + _
+          change _ ≤ (p.env.gas - overhead p (pl.message ρ)) - forwarded (p.env.gas - overhead p (pl.message ρ))
+            (pl.message ρ).requested + b.gasLeft + (s.cost+cost) + _
           have := ans.gas
           omega
         · rw [ag.frame]
-          change (p.env.gas - overhead p (pl.message ρ)) - ((p.env.gas - overhead p (pl.message ρ)) -
-            (p.env.gas - overhead p (pl.message ρ))/64) + b.gasLeft ≤ _
+          change (p.env.gas - overhead p (pl.message ρ)) - forwarded (p.env.gas - overhead p (pl.message ρ))
+            (pl.message ρ).requested + b.gasLeft ≤ _
           have := ans.gas
           omega
         · change s.cost+cost ≤ max s.need (s.cost+cost); omega
@@ -1999,7 +2049,7 @@ structure Told (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase
     P.Moves me (blockTime σ.base) (P.doors x.during) u (σ.state x.id) ∧ ((∀ t b, v.result ≠ .called t b) → σ.state x.id = u) ∧
     P.At asked (account me v.after) (P.waiting ⟨σ.state x.id,x.during⟩)
   /-- The executor makes only calls that pass on all gas. -/
-  full : x.made = none → v.Capped none
+  full : x.made = none → v.Names x.gas
 
 inductive Tells (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase) (flow : Spec.Flow) (σ : Val) :
     List Sent → List Sent → List Talk → Prop
@@ -2043,7 +2093,7 @@ theorem Past.next {x : Sent} (ag : Agree s.vars ρ σ) (sents : ∀ y ∈ s.sent
     (past : Past P ρ flow s.sent) (same : σ.asked = asked) (bare : σ.left = fun _ => 0) (owner : σ.frame.owner = me)
     (window : x.during ≠ [] → ∃ q u k, Follows flow (s.sent.reverse.map (·.heard ρ)) (.call q (some ⟨u,x.during⟩) k) ∧
       Abi.sent q = some (x.asks σ) ∧ P.spec.Stills x.during u (σ.state x.id))
-    (made : x.during ≠ [] → x.made = none)
+    (made : x.during ≠ [] → x.made = none) (gas : x.during ≠ [] → x.gas = none)
     (back : x.during ≠ [] → P.At asked (account me (σ.world x.id)) (P.waiting ⟨σ.state x.id,x.during⟩))
     (same_ : x.during ≠ [] → (σ.world x.id).ledger.code me = σ.buf .code) :
     Past P σ flow (x :: s.sent) := by
@@ -2052,7 +2102,7 @@ theorem Past.next {x : Sent} (ag : Agree s.vars ρ σ) (sents : ∀ y ∈ s.sent
   obtain ⟨q,u,k,follows,sends,still⟩ := window some_
   have before := ag.heard_all fun y m => sents y (List.mem_reverse.mp m)
   have one : Follows (.call q (some ⟨u,x.during⟩) k) [x.heard σ] (k (σ.state x.id) ((x.heard σ).reply q)) :=
-    .window (x := x.heard σ) some_ rfl (Heard.meets (made some_) sends) (.nil _)
+    .window (x := x.heard σ) some_ rfl (Heard.meets (made some_) (gas some_) sends) (.nil _)
   refine ⟨?_,⟨⟨valid,keyed⟩,by rw [← same_ some_]; exact (back some_).waits_fixed⟩,⟨k (σ.state x.id) ((x.heard σ).reply q),?_⟩,?_⟩
   · rw [same,bare]; unfold Val.store; rw [owner]; exact stands
   · rw [List.reverse_cons,List.map_append,before]
@@ -2133,10 +2183,11 @@ theorem Arrives.talk {x : Sent} {v : Talk} {vs : List Talk} {r : Process} (forei
     (after : v.after.ledger = (σ.world t.outer).ledger)
     (share : match v.result with
       | .refused | .answered _ _ => True
-      | _ => ρ.frame.gas - U - K - (ρ.frame.gas - U - K)/64 ≤ v.given)
+      | _ => ρ.frame.gas - U - K - (ρ.frame.gas - U - K)/64 ≤ v.given ∨ v.Pays P.spec.caps)
     (h : Arrives P asked me φ flow c K (U + v.used) all σ t vs r) : Arrives P asked me φ flow c K U all ρ s (v :: vs) r := by
   have all := Package.foreign_keep foreign vs
-  have fed_ (fed : Fed (σ.frame.gas - (U + v.used)) K (P.foreign vs)) : Fed (ρ.frame.gas - U) K (P.foreign (v :: vs)) := by
+  have fed_ (fed : Fed (σ.frame.gas - (U + v.used)) K P.spec.caps (P.foreign vs)) :
+      Fed (ρ.frame.gas - U) K P.spec.caps (P.foreign (v :: vs)) := by
     rw [all]; exact ⟨share,by rw [Nat.sub_sub,← agree.frame]; exact fed⟩
   obtain ⟨⟨dead,low⟩ | ⟨n,τ,u,hot,hs,new,ag,told',stage,sent',tells,past,unmet,threads⟩,fed⟩ := h
   · refine ⟨.inl ⟨dead,?_⟩,fed_ fed⟩
@@ -2149,9 +2200,6 @@ theorem Arrives.talk {x : Sent} {v : Talk} {vs : List Talk} {r : Process} (forei
     .cons (ag.told (fun y m => Sent.within_more (known.2.1 y (List.mem_reverse.mp m)) more) scope told)
       (by rw [sent,List.reverse_cons] at tells; exact tells),past,
     fun i m => (unmet i m).imp (fun old => aids ▸ old) (fun gone a b => (gone a b).imp fun _ x => ⟨List.mem_cons_of_mem _ x.1,x.2⟩),?_⟩
-  rotate_left 3
-  · refine ⟨?_,by rw [Nat.sub_sub,← agree.frame]; exact fed⟩
-    revert share; cases v.result <;> first | exact fun s => s | exact fun s => .inl s
   · rw [List.map_cons,List.sum_cons,← Nat.add_assoc]; exact stage
   · rw [sent',sent,List.reverse_cons,List.append_assoc]; rfl
   · intro own k a
@@ -2287,10 +2335,10 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
       have past' : Past P σ flow t.sent := by
         rw [sent]
         exact .next ag h.sents past at'.asks at'.bare at'.owner (fun some_ => absurd alone some_) (fun some_ => absurd alone some_)
-          (fun some_ => absurd alone some_) fun some_ => absurd alone some_
+          (fun some_ => absurd alone some_) (fun some_ => absurd alone some_) fun some_ => absurd alone some_
       have arr := ih (U := U + (Talk.mk p (.created q)).used) stage at' (shown.agree ag) past'
         (fun v mem => fair v (List.mem_cons_of_mem _ mem)) (Package.Served.right (vs := [_]) served)
-      refine .talk (foreign _) ⟨?_,?_,nofun,fun some_ => absurd alone some_,fun e => by rw [made] at e; cases e⟩ sent aids ag h.told outer (by rw [keep.2.2]; exact logs) ?_ share arr
+      refine .talk (foreign _) ⟨?_,?_,nofun,fun some_ => absurd alone some_,fun e => by rw [made] at e; cases e⟩ sent aids ag h.told outer (by rw [keep.2.2]; exact logs) ?_ (Or.inl share) arr
       · rw [made]; dsimp only; rw [keep.1,keep.2.1]; exact makes
       · obtain ⟨rest,top⟩ := word
         rw [made]; exact ⟨q,rest,rfl,top⟩
@@ -2345,7 +2393,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
           (fun v mem => fair v (List.mem_cons_of_mem _ mem)) (Package.Served.right (vs := [_]) served))
       have no := (x a b).1
       rw [eb] at no; contradiction
-    | @call t x m _ _ foreign e sent aids made scope id vars outer plain owner target asks' keep phase share logs after full =>
+    | @call t x m _ _ foreign e sent aids made scope id vars outer plain owner target asks' keep phase share logs after full all =>
       obtain ⟨b,e,came⟩ : ∃ b, step p = .next (finishCall (ticket p m) b) ∧
           (b = ⟨(ticket p m).suspended.journal,.refused,(ticket p m).child.gas,[]⟩ ∧ beginCall p = .refused (finishCall (ticket p m) b) ∨
             beginCall p = .answered (ticket p m) b) := by
@@ -2361,7 +2409,8 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
           have := Sound.allowance_le ρ.base.depth
           have most := h.most
           have : stipend m ≤ 2300 := by unfold stipend; split <;> omega
-          change (p.env.gas - overhead p m) - (p.env.gas - overhead p m)/64 + stipend m < _
+          have := forwarded_le (p.env.gas - overhead p m) m.requested
+          change forwarded (p.env.gas - overhead p m) m.requested + stipend m < _
           omega) (fun some_ => by
           rcases phase with ⟨none_,_⟩ | ⟨_,_,_,_,_,_,_,here⟩
           · exact absurd none_ some_
@@ -2378,7 +2427,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
       have at' := at_.agree ag
       have past' : Past P σ flow t.sent := by
         rw [sent]
-        refine .next ag h.sents past at'.asks at'.bare at'.owner (fun some_ => ?_) (fun _ => made) (fun some_ => ?_) fun _ => ?_
+        refine .next ag h.sents past at'.asks at'.bare at'.owner (fun some_ => ?_) (fun _ => made) all (fun some_ => ?_) fun _ => ?_
         · obtain ⟨q,k,follows,sends,_⟩ := back some_
           exact ⟨q,u,k,follows,by rw [(keep σ ag stage.wf).1]; exact sends,by rw [state]; exact .refl _ _ _⟩
         · obtain ⟨_,_,_,_,here⟩ := back some_
@@ -2447,7 +2496,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
       exact Arrives.helped known_ ag h.told same grow (fun i m => (gone i m).imp id fun x a b => (x a b).2)
         (ih stage (at_.agree ag) (shown.agree ag) (by rw [sent_]; exact ag.past h.sents past)
           (fun v mem => fair v (List.mem_cons_of_mem _ mem)) (Package.Served.right (vs := [_]) served))
-    | @call t x m _ _ foreign e' sent aids made scope id vars outer plain owner target asks' keep phase share logs after full =>
+    | @call t x m _ _ foreign e' sent aids made scope id vars outer plain owner target asks' keep phase share logs after full quiet =>
       have e' : Action.enter T = .enter (ticket p m) := by
         rcases e' with e' | ⟨b,_,e',_⟩ | ⟨b,e',_⟩
         · exact e.symm.trans e'
@@ -2479,7 +2528,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
       have at' := at_.agree ag
       have past' : Past P σ flow t.sent := by
         rw [sent]
-        refine .next ag h.sents past at'.asks at'.bare at'.owner (fun some_ => ?_) (fun _ => made) (fun some_ => ?_) fun _ => ?_
+        refine .next ag h.sents past at'.asks at'.bare at'.owner (fun some_ => ?_) (fun _ => made) quiet (fun some_ => ?_) fun _ => ?_
         · obtain ⟨q,w,k,follows,sends,here,moves,_⟩ := back some_
           exact ⟨q,w,k,follows,by rw [(keep σ ag stage.wf).1]; exact sends,by rw [state]; exact moves.kept (names some_)⟩
         · obtain ⟨_,_,_,_,_,_,_,here⟩ := back some_
@@ -2491,7 +2540,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
       have arr := ih (U := U + ((ticket p m).child.gas - b.gasLeft)) stage at' (shown.agree ag) past'
         (fun v mem => fair v (List.mem_cons_of_mem _ mem)) (Package.Served.right (vs := [_]) served)
       refine .talk (foreign _) ⟨by rw [made,(keep σ ag stage.wf).1]; exact asks' _,by rw [made]; exact .inr ⟨_,_,.inl rfl,ok,reply,by rw [size,target]; rfl⟩,?_,fun some_ => ?_,fun _ => full _⟩ sent aids ag
-        h.told outer (by rw [(keep σ ag stage.wf).2]; exact logs) ?_ share arr
+        h.told outer (by rw [(keep σ ag stage.wf).2]; exact logs) ?_ (share.imp (fun s => s) fun pays => pays _) arr
       · intro none_ t b e
         cases e
         rcases phase with ⟨_,x | ⟨ro,x⟩⟩ | ⟨some_,_⟩

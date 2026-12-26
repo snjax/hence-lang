@@ -215,7 +215,7 @@ theorem begins (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {b : UInt8} (o
       else .answered (ticket p (h.message ρ)) (h.echo p ρ) := by
   have parsed : parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack = .call (h.message ρ) := by
     rw [here,at_.stack,st,Option.getD_some,h.parsed wf path op]
-  rw [begin_parsed parsed,invoke_eq rich (by unfold message; cases o.static <;> nofun) (.inl (h.transfer ρ))]
+  rw [begin_parsed parsed,invoke_eq (by unfold message; cases o.static <;> nofun) (.inl (h.transfer ρ))]
   by_cases low : p.env.gas < overhead p (h.message ρ)
   · simp only [low,↓reduceIte]
   have cost : 100 ≤ overhead p (h.message ρ) := by have := Sound.overhead_least p (h.message ρ); omega
@@ -269,8 +269,13 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
     obtain ⟨w,c⟩ := h13 x m n
     exact ⟨(Bool.or_eq_true ..).mpr (.inr w),c⟩
 
+/-- It gets all but the 64th part. -/
+theorem forwards (all : p.env.gas ≤ o.gas.den ρ) : forwarded (p.env.gas - overhead p (h.message ρ)) (h.message ρ).requested =
+    (p.env.gas - overhead p (h.message ρ)) - (p.env.gas - overhead p (h.message ρ))/64 :=
+  forwarded_all (Nat.le_trans (Nat.sub_le _ _) all)
+
 /-- With less nothing happens, and at most 1 gas is left for the next instruction. -/
-theorem fails (rich : (ticket p (h.message ρ)).child.gas < 15 + 3*words h.n) :
+theorem fails (all : p.env.gas ≤ o.gas.den ρ) (rich : (ticket p (h.message ρ)).child.gas < 15 + 3*words h.n) :
     (finishCall (ticket p (h.message ρ)) (h.echo p ρ)).env.gas ≤ 1 ∧
     (finishCall (ticket p (h.message ρ)) (h.echo p ρ)).cpu.pc = p.cpu.pc+1 ∧
     image (finishCall (ticket p (h.message ρ)) (h.echo p ρ)) = image p ∧
@@ -278,14 +283,14 @@ theorem fails (rich : (ticket p (h.message ρ)).child.gas < 15 + 3*words h.n) :
   have echo : h.echo p ρ = ⟨(ticket p (h.message ρ)).suspended.journal,.exception,0,[]⟩ := ite_eq_left rich
   have gas : (ticket p (h.message ρ)).child.gas = (p.env.gas - overhead p (h.message ρ)) -
       (p.env.gas - overhead p (h.message ρ))/64 := by
-    change _ + stipend _ = _
-    unfold stipend; rw [h.transfer]; rfl
+    change forwarded _ _ + stipend _ = _
+    unfold stipend; rw [h.transfer,h.forwards all]; rfl
   have few : words h.n ≤ 37 := by have := h.small; unfold echoed at this; unfold words; omega
   rw [gas] at rich
   rw [echo]
   refine ⟨?_,rfl,rfl,by omega,rfl⟩
-  change (p.env.gas - overhead p (h.message ρ)) - ((p.env.gas - overhead p (h.message ρ)) -
-    (p.env.gas - overhead p (h.message ρ))/64) + 0 ≤ 1
+  change (p.env.gas - overhead p (h.message ρ)) - forwarded (p.env.gas - overhead p (h.message ρ)) (h.message ρ).requested + 0 ≤ 1
+  rw [h.forwards all]
   omega
 
 end Echoed

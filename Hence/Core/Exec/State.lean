@@ -41,6 +41,9 @@ structure Sent where
   /-- The name of the contract that a CREATE makes. Then the variable is its
   address or zero, `data` are the encoded arguments, and there is no target. -/
   made : Option String := none
+  /-- The gas that a CALL names if the code names a constant. Then the other contract gets at most this and the stipend.
+  Without it the CALL passes on all gas. -/
+  gas : Option Nat := none
   deriving DecidableEq, Repr, Hashable
 
 /-- `epoch` and `outer` name the journals that own storage and everything else
