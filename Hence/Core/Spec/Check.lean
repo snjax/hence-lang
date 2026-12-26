@@ -92,11 +92,12 @@ def Method.formed (p : Spec) (m : Method) : Bool :=
 end Spec
 
 /-- Every key is one word, as in a storage. So the storage can hold an entry of each object, and rules speak about no
-others. -/
+others. The sum over a whole table is over the objects of this table. -/
 def Spec.objects (p : Spec) : Bool :=
   let words := fun (keys : List Spec.Ty) => keys.all (·.under (2^256))
   p.tables.all (words ·.keys) && p.invariants.all fun i => match i.rule with
-    | .sum outer keys _ _ => words outer && words keys
+    | r@(.sum outer keys _ _) => words outer && words keys &&
+        r.whole?.all fun (t,keys,_) => p.tables.any fun row => row.name == t && row.keys == keys
     | .every keys _ => words keys
     | _ => true
 

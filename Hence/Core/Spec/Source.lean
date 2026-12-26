@@ -204,11 +204,12 @@ private def summed (b : Built) (sc : Scope) : Nat → Term → M (Option Summed)
     return some {keys := row.keys.map (name,·), part := .read name ((List.range row.keys.length).map fun i => .var (sc.depth+i))}
   | _, _ => return none
 
-/-- What an expression is for a record that nobody has written to: a number, something that depends on other fields, or
-without a value, as a quotient by zero. -/
+/-- What an expression is for a record that nobody has written to: a number, something that depends on keys or other
+fields, the same but perhaps without a value, as `10 / k`, or without a value, as a quotient by zero. -/
 private inductive Blank where
   | is (n : Nat)
   | open_
+  | unsure
   | undefined
   deriving BEq
 
@@ -221,14 +222,20 @@ private def blank (free : Nat) : Nat → Expr → Blank
     | .read _ ks => if ks.any fun | .var i => free ≤ i | _ => false then .is 0 else .open_
     | .op o x y => match o, blank free n x, blank free n y with
       | _, .undefined, _ | _, _, .undefined => .undefined
+      -- a product with zero has no value either if the other factor has none
+      | _, .unsure, _ | _, _, .unsure => .unsure
       | .mul, .is 0, _ | .mul, _, .is 0 => .is 0
       | o, .is x, .is y => (o.apply x y).elim .undefined .is
+      | .div, _, .is y | .mod, _, .is y => if y = 0 then .undefined else .open_
+      | .sub, _, .is 0 => .open_
+      | .div, _, _ | .mod, _, _ | .sub, _, _ => .unsure
       | _, _, _ => .open_
     | .ite c x y => match blank free n c, blank free n x, blank free n y with
       | .undefined, _, _ => .undefined
+      | .unsure, _, _ => .unsure
       | .is 0, _, y => y
       | .is _, x, _ => x
-      | .open_, x, y => if x == y then x else .open_
+      | .open_, x, y => if x == y then x else if [x,y].any fun b => b == .undefined || b == .unsure then .unsure else .open_
 
 /-- Every field in a summand has the keys of the sum among its own. Another one would change all summands at once. -/
 private def local_ (b : Built) (free : Nat) (keys : List (String × Ty)) : Nat → Expr → M Unit
@@ -264,6 +271,8 @@ private def ruled (b : Built) (outer : List Ty) (sc : Scope) (t : Term) : M Spec
     match blank sc.depth fuel s.part with
     | .is 0 => pure ()
     | .undefined => throw s!"for a {x} that nobody has written to this has no value, because it divides by zero or subtracts too much"
+    | .unsure => throw s!"for a {x} that nobody has written to this can be without a value, because it divides by a number that can be \
+        zero or subtracts one that can be greater"
     | _ => throw s!"every {x} that nobody has written to would count in this sum. Multiply by one of its fields, or count only \
         where one of them is not zero"
     return .sum outer (s.keys.map (·.2)) (← closed s.part) (← closed (← (← b.g.expr sc total).nat))

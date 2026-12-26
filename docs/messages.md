@@ -2319,6 +2319,19 @@ All fields of an unused record are zero. A choice gives it a value.
   }
 ```
 
+### `for a k that nobody has written to this can be without a value, because it divides by a number that can be zero or subtracts one that can be greater`
+
+A sum over `k` has a summand for every `k`, also for zero. If one of them has no value, the sum has none, and the invariant is false in every state.
+
+```diff
+  contract A {
+    entity Pool(id: uint256) { total: uint256 }
+    relation units(Pool, uint256): uint256
+-   invariant each p: Pool, sum k in uint256 { units(p, k) * (10 / k) } == p.total
++   invariant each p: Pool, sum k in uint256 { units(p, k) * (10 / (k + 1)) } == p.total
+  }
+```
+
 ### `Pool.price is the same for every a, so it does not belong into the sum. Write it on the other side of ==`
 
 A change of the price would change all summands at once.

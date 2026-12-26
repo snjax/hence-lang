@@ -177,9 +177,11 @@ Each pool has a total of its own here. If `move` forgot one of its four lines, H
 * `if` counts or adds only some records, as in `each o: Owner, sum t in Token { if t.owner == o && t.owner != zero then 1 else 0 } == o.count`.
 * Sums can stand in each other: `sum p in Pool { sum who in address { units(p, who) } } == all`.
 
-Two limits have to do with the records that nobody has used. There are more of them than anybody can count, and their fields are `0`:
+Three limits have to do with the records that nobody has used. There are more of them than anybody can count, and their fields are `0`:
 
 **An unused record adds nothing.** So the expression has to be `0` if all its fields are `0`. In the count above `t.owner != zero` is needed for this reason. Without it every number that no token has would count for the owner `zero`.
+
+**An unused record has a value.** `units(p, k) * (10 / k)` is refused for a number `k`: at `k = 0` it divides by zero, and then the sum has no value in any state.
 
 **Every field in the sum has all of its keys.** `units(p, who) * p.price` is refused, because a new price would change the summands of all people at once. Write `p.price` on the other side of `==`.
 
