@@ -2,25 +2,86 @@
 
 Some questions are about many calls and many people. **Can somebody who trades alone win? Can a depositor take money from the others?** You state such a question as a theorem about everything that can happen to the contract. `hence theorem` then proves it, or looks for calls that break it.
 
-This checks the specification. No bytecode takes part, and `hence build` never asks for it.
+This checks the specification. No bytecode takes part, and `hence build` never asks for it. Theorems are written in [Lean](https://lean-lang.org), the language in which Hence checks its proofs. You need only a few words of it, and this page explains them.
 
 ## A pool with a mistake
 
 A project is a folder with the contracts and a file of theorems:
 
 ```text
-Pool.hence   PoolRoundedUp.hence   Vault.hence   RepairedVault.hence
+Pool.hence   PoolRoundedUp.hence
+Vault.hence  RepairedVault.hence  ERC20.hence
 theorems/Protocol.lean
 ```
 
-[Pool](../../tests/core/theorems/ProductPool.hence) trades two tokens and rounds every payout down. [PoolRoundedUp](../../tests/core/theorems/ProductPoolRoundedUp.hence) differs in one line: `back` rounds up.
+`Pool` holds `x` units of one token and `y` of another. `swap` takes some of the first and pays out the second, and `back` does the opposite. Every payout is rounded down:
 
-```text
-let out = input * x / (y + input)                      // Pool
-let out = (input * x + y + input - 1) / (y + input)    // PoolRoundedUp
+```hence verified file=Pool.hence
+// Trades one token for another, so that x * y never falls.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract Pool {
+  endpoint Coin using ERC20
+  entity Provider(owner: address) { units: UInt }
+
+  state first, second: Coin
+  state x, y, shares: uint256
+
+  invariant sum(Provider.units) == shares
+  invariant first != second
+  invariant x == 0 || y > 0
+  invariant y == 0 || x > 0
+  invariant shares > 0 || x == 0
+
+  constructor(a: Coin, b: Coin) {
+    require a != b
+    first = a
+    second = b
+  }
+
+  external seed(a: UInt, b: UInt) {
+    require shares == 0 && a > 0 && b > 0
+    receive a of first
+    receive b of second
+    x += a
+    y += b
+    shares = a
+    Provider(caller).units += a
+  }
+
+  external swap(input: UInt) {
+    require x > 0
+    let out = input * y / (x + input)
+    receive input of first
+    pay out of second
+    x += input
+    y -= out
+    return out
+  }
+
+  external back(input: UInt) {
+    require y > 0
+    let out = input * x / (y + input)
+    receive input of second
+    pay out of first
+    y += input
+    x -= out
+    return out
+  }
+}
 ```
 
-The same theorem for both:
+`PoolRoundedUp` differs in one line. `back` rounds up:
+
+```diff
+-    let out = input * x / (y + input)
++    let out = (input * x + y + input - 1) / (y + input)
+```
+
+The file of theorems says the same about both:
 
 ```lean
 import Hence.Theory
@@ -38,7 +99,15 @@ theorem fair : NoArbitrage Pool first second := by auto_hence
 theorem rounded_up : NoArbitrage PoolRoundedUp first second := by auto_hence
 ```
 
-`first` and `second` are the fields of the contract that hold the two tokens. `auto_hence` looks for the proof. Run `hence theorem` in the folder. `fair` is **proved**, for every number of calls and all amounts. `rounded_up` is **false**, and the report shows why (shortened here, as below):
+The first lines are the same in every such file, with a `hence_import` for each contract. A theorem has three parts:
+
+| Part | Meaning |
+| --- | --- |
+| `theorem fair` | A name of your choice. The report uses it |
+| `NoArbitrage Pool first second` | The statement: if a group acts alone from some moment on and loses neither token, it wins neither of them. `first` and `second` are the fields of the contract that hold the two tokens |
+| `:= by auto_hence` | Hence shall look for the proof |
+
+Run `hence theorem` in the folder. `fair` is **proved**, for every number of calls and all amounts. `rounded_up` is **false**, and the report shows why (shortened here, as below):
 
 ```text
 rounded_up: false, theorems/Protocol.lean, line 12
@@ -46,19 +115,27 @@ rounded_up: false, theorems/Protocol.lean, line 12
   line 13: not proved. Tried: a pool with the reserves x and y, whose product never falls
     back: could not show that x * y never falls
   This history breaks it:
-    for G = Bob
-    Bob creates ProductPoolRoundedUp(a = first, b = second)  (line 12)
-    1. Alice calls seed(a = 2407, b = 1)  (line 17)
-    2. Bob calls back(input = 49) and gets 2359  (line 35)
-    3. Bob calls swap(input = 2357) and gets 49  (line 26)
-    broken: Bob has gained 2 of first since call 2. The statement allows no gain
+    for G = Alice
+    Alice creates PoolRoundedUp(a = first, b = second)  (line 20)
+    1. Alice calls seed(a = 3, b = 1)  (line 26)
+    2. Alice calls back(input = 1) and gets 2  (line 46)
+    3. Alice calls swap(input = 1) and gets 1  (line 36)
+    broken: Alice has gained 1 of first since call 2. The statement allows no gain
 ```
 
-Bob pays 49 of `second` and gets them back, and keeps 2 of `first`. Two units are little. But the report names the method, and in a token with few decimals two units are worth more.
+In call 2 Alice pays 1 of `second` and gets 2 of `first`. In call 3 Alice pays 1 of `first` and gets 1 of `second` back. So Alice keeps 1 of `first`, which the pool loses. Anybody else could do the same. One unit is little. But the report names the methods, and in a token with few decimals one unit is worth more. Your own run may show another history with the same mistake.
+
+**What `auto_hence` can prove today** is little: `NoArbitrage` for a pool that keeps `x * y` from falling, and `NoInflation` for a vault with virtual shares. For every other statement it says `no ready theorem fits this statement`. Then you write the proof in Lean yourself, as [below](#a-statement-with-its-proof), or put `sorry` in its place. The search works for both.
 
 ## A vault that does what it says
 
-[This vault](../../tests/core/theorems/OneVirtualShare.hence) can be built and verified. Its shares never lose value. Is it safe to deposit?
+`Vault` takes a token and gives shares for it, by this rule:
+
+```text
+let minted = max ? { minted * (assets + 1) <= amount * (supply + 1) }
+```
+
+It can be built and verified, and its shares never lose value. Is it safe to deposit?
 
 ```lean
 /-- If all others only deposit, nobody takes out more than they have paid. -/
@@ -70,20 +147,20 @@ theorem no_inflation : NoInflation Vault asset deposit (10^6) := by auto_hence
 ```text
 This history breaks it:
   for G = Alice
-  Alice creates OneVirtualShare(token = asset)  (line 48)
-  1. Alice calls deposit(amount = 9) and gets 9  (line 16)
-  2. Alice calls gain(amount = 1)  (line 39)
-  3. Bob calls deposit(amount = 2) and gets 1  (line 16)
-  4. Bob calls deposit(amount = 2) and gets 1  (line 16)
-  5. Alice calls redeem(units = 9) and gets 11  (line 28)
+  Bob creates Vault(token = asset)
+  1. Alice calls deposit(amount = 10) and gets 10
+  2. Alice calls gain(amount = 1)
+  3. Bob calls deposit(amount = 3) and gets 2
+  4. Bob calls deposit(amount = 3) and gets 2
+  5. Alice calls redeem(units = 10) and gets 12
   broken: Alice has gained 1 of asset. The statement allows no gain
 ```
 
-This is the inflation attack. After call 2 a share costs more than 1, so each deposit of 2 buys one share only, and the rest of it goes to all shares. Alice paid 10 and took out 11. Bob paid 4, and his two shares would pay 2.
+This is the inflation attack. After call 2 a share costs more than 1, so each deposit of 3 buys only two shares, and the rest of it goes to all shares. Alice paid 11 and took out 12. Bob paid 6, and those four shares would pay 4.
 
 The certificate of this vault is correct all the same: the bytecode does what the source says. The mistake is in the source.
 
-[RepairedVault](../../tests/core/theorems/TokenVault.hence) counts 10^6 shares that belong to nobody. They take most of what the attacker pays in. The same theorem about it is **proved**:
+`RepairedVault` counts 10^6 shares that belong to nobody. They take most of what the attacker pays in. The same theorem about it is **proved**:
 
 ```lean
 /-- The same with 10^6 virtual shares. -/
@@ -99,7 +176,33 @@ theorem no_inflation : ∀ h : Life Vault.spec, ∀ G : Group,
     (∀ c ∈ h.others G, c.method = "deposit") → (h.others G).length < 10^6 → h.gain G h.now.asset ≤ 0 := by sorry
 ```
 
+Read it from the left. **For every** history `h` of the vault and **for every** group `G` of accounts: **if** every call of the others is a `deposit`, and **if** there are fewer than 10^6 of them, **then** the group has gained at most 0 of the token. `∀` means "for every", and `→` means "if … then". In an editor that knows Lean you type `\all`, `\to`, `\in` and `\le` for `∀`, `→`, `∈` and `≤`.
+
 `sorry` says that you have no proof. The search still looks for calls that break the statement.
+
+## A statement with its proof
+
+Many statements are simpler, and you can prove them yourself in a few lines. The project contains two:
+
+```lean
+/-- The vault never holds more than its limit. -/
+theorem limited (h : Life Vault.spec) : h.now.assets ≤ 10^30 := by
+  have now := h.valid
+  simp only [Vault.Valid] at now
+  omega
+```
+
+`h.valid` says that all invariants of the source hold at the end of the history. The next line writes them out, and `omega` does the arithmetic. Behind `(h : Life Vault.spec)` the statement is about every history, as with `∀ h`.
+
+```lean
+/-- The pool never changes its tokens. -/
+theorem same_tokens (h : Life Pool.spec) : h.now.first = h.start.first ∧ h.now.second = h.start.second := by
+  refine h.history.relates (R := fun a b : Pool.State => b.first = a.first ∧ b.second = a.second) (by simp) (by grind) ?_
+  intro a c m xs b _ _ _ step
+  each_step step <;> grind
+```
+
+No invariant says this, so the proof goes over the calls. `R` says what is true between an earlier state `a` and a later one `b`. `each_step` then makes one case for each method, and `grind` proves each of them.
 
 ## The words
 
@@ -110,39 +213,31 @@ theorem no_inflation : ∀ h : Life Vault.spec, ∀ G : Group,
 | `h.start.asset` | The same field right after the creation |
 | `h.calls` | All calls in their order |
 | `c.method`, `c.caller`, `c.paid`, `c.time` | The name of the method, who called, with how much ether and at what time |
-| `G : Group` | Some accounts that act together |
-| `h.others G` | The calls of everybody else |
+| `h.creator.sender`, `h.me` | Who created the contract, and its own address |
+| `G : Group` | Some accounts that act together, a list of addresses such as `[a, b]` |
+| `h.others G` | The calls of everybody else. `∀ c ∈ h.others G, …` says something about each of them |
 | `h.gain G token` | What the group has received of a token in calls of this contract, less what it has paid |
+| `h.gain G ether` | The same for ether. What is sent along with a call counts as paid |
 | `h.gainAfter n G token` | The same for the calls after the first `n`. `NoArbitrage` uses it |
 
 An address is a number, and so is an amount. A `bool` is compared with `true` or `false` on the right, as in `h.now.closed = true`. In a report it is 1 or 0.
 
-`h.gain` counts what the contract asks a token to move. That is what people really get **if the token is honest**: it moves exactly this amount and takes no fee.
+`h.gain` counts what the contract asks a token to move. That is what people really get **if the token is honest**: it moves exactly this amount and takes no fee. What people pay each other outside of the contract does not count.
 
 The contract itself never counts as a member of the group, also if its address is in `G`.
 
-A contract with a method that has [`during`](../reference/calls.md) has no `h.gain` yet, because it would have to count the calls that arrive while it waits. `c.inside` lists them. Lean then says that it cannot find an instance of `OneCallAtATime`.
+A contract with a method that has [`during`](../reference/calls.md) has no `h.gain` yet, because the calls that arrive while it waits are not in the history. Lean then says that it cannot find an instance of `OneCallAtATime`.
 
 ## From the specification to the bytecode
 
 Everything so far is about the source. If you have built a package from the same source, `--package` carries each proved theorem over to its bytecode:
 
-```sh
+```sh unrun
 hence build Pool.hence Built
 hence theorem --package Built
 ```
 
-The command verifies the package again. Then the report names the creation code and the runtime code for which the theorem holds, and counts what this rests on.
-
-If your contract relies on another verified one, with `certified` in its endpoint, give both packages. You can also give the packages of several contracts at once, and each theorem then holds for the package of its own contract:
-
-```sh
-hence theorem --package out/Shop --package out/PriceFeed
-```
-
-Nobody but you can check that the feed was really created from that package. So the report names its creation code, and says at the end what to check. If your contract has an `assumption` about others instead, the report repeats it. The theorem then holds until an answer breaks the assumption.
-
-The code of a contract with `upgradeable` can be replaced, so `--package` refuses it so far.
+The command verifies the package again. Then the report names the creation code and the runtime code for which the theorem holds, and counts what this rests on. Packages of contracts that create other contracts, call certified ones or assume something about others cannot be used here yet.
 
 For a contract with [`during`](../reference/calls.md), the calls in `c.inside` are the real ones too. This needs a source in which every key of a table is certainly below 2^256. `count + 1` may be larger, so declare `count` as `uint256` and store the number before you use it: `let id = count + 1`, then `count = id`. The report tells you if this is missing.
 
@@ -170,8 +265,8 @@ refute rounding_pays : NoArbitrage PoolRoundedUp first second
 | --- | --- |
 | proved | Lean has checked the proof. The report counts what it rests on besides the kernel of Lean, such as results of compiled code. It also shows a history that meets all premises |
 | false | There are calls that break the statement. Lean has replayed them, so this is certain for the specification |
-| open | Neither a proof nor a counterexample. **That says nothing about whether the statement is true** |
 | its statement has an error | Lean cannot read the statement, so nothing was checked. If you used a word that does not exist, the report lists those that do |
+| open | Neither a proof nor a counterexample. **That says nothing about whether the statement is true** |
 
 **Take a `WARNING` below a proved theorem seriously.** The first line then says `proved, but see the warning`. Most often no history was found that meets all premises. If they contradict each other, the theorem is true and says nothing about the contract:
 
@@ -184,11 +279,15 @@ The same happens if nobody can create the contract, because its constructor alwa
 For an open theorem the report says how much was tried:
 
 ```text
-no counterexample among 2824 histories with up to 10 calls by 3 callers, 125123 calls tried, 20 s on 2 threads, which does not show that it is true
+no counterexample among 1943 histories with up to 10 calls by 3 callers, one of them repeated up to 4096 times, 80520 calls tried, 20 s on 2 threads, which does not show that it is true
 ```
 
-The search tries calls at random and can miss a mistake. In a test with 20 different random numbers and a single search of 20 seconds each, it found the attack on the vault 18 times. Statements about loans with interest need much longer. The command starts one search on each processor. So give an open theorem more time, as in `hence theorem --search 120`. Calls that were found once stay in the report until you change the file or the contract.
+The search tries calls at random and can miss a mistake. In a test with 20 different random numbers and a single search of 20 seconds each, it found the attack on the vault 19 times. Statements about loans with interest need much longer. The command starts one search on each processor, and `hence theorem --search 120` gives them more time. Calls that were found once stay in the report until you change the file or the contract.
 
-The search uses tokens that are honest, at most ten calls and three people. It does not look for attacks with a token that lies, or that go through a second contract.
+**More time helps only within the limits of the search:**
+
+- At most ten different calls by three people. One of the calls can come up to 4,096 times in a row. So an attack that needs a million deposits is never found.
+- All tokens are honest. It does not look for a token that lies.
+- Nobody uses a second contract for the attack.
 
 The exit code is 0 if every theorem is proved, and 3 if one is false or open.
