@@ -8,8 +8,9 @@ import itertools
 import re
 
 from ..core.evm import selector, topic
-from . import families, term, wide
+from . import ends, families, term, wide
 from .files import fails, paid, reason
+from .loops import EXACT
 from .memory import Memory, word
 from .term import WORD, mask, op, signed
 from .walk import Block, nodes
@@ -181,18 +182,29 @@ class Gate(dict):
     a name here, since an expression behind the call reads the state that the call has left."""
 
 
+def mentioned(x, names, out):
+    """Adds the words of NAMES that occur in X to OUT."""
+    if isinstance(x, (tuple, list)):
+        if isinstance(x, tuple) and x in names:
+            out.add(x)
+        else:
+            for y in x:
+                mentioned(y, names, out)
+
+
 class Path:
     """What is known on the way to a statement."""
     def __init__(self, draft, inputs):
         self.draft, self.inputs = draft, inputs     # the head of the arguments: byte -> (name, type)
         self.loads, self.stores, self.exact, self.lines = {}, [], set(), []
         self.old = {}       # what was read before a call that let others in -> the Gate of this call
+        self.said = {}      # word of a loop -> what stands for it behind the loop
         self.positive, self.small = set(), {}       # what is not zero, and how many bits a word has at most
         self.sizes, self.answers = {("calldatasize",): (4 + 32*len(inputs), MOST)}, {}     # lengths, and the calls: number -> (names, types)
 
     def copy(self):
         p = Path(self.draft, self.inputs)
-        p.sizes, p.answers, p.old = dict(self.sizes), dict(self.answers), dict(self.old)
+        p.sizes, p.answers, p.old, p.said = dict(self.sizes), dict(self.answers), dict(self.old), dict(self.said)
         p.loads, p.stores, p.exact, p.positive, p.small = dict(self.loads), list(self.stores), set(self.exact), set(self.positive), dict(self.small)
         return p
 
@@ -201,7 +213,7 @@ class Path:
         first, p = paths[0], self.copy()
         for q in paths:
             if (dict(q.stores) != dict(first.stores) or q.old.keys() != self.old.keys() or any(q.old[x] is not self.old[x] for x in q.old)
-                    or q.answers != self.answers or any(q.loads.get(x, v) != v for x, v in first.loads.items())):
+                    or q.answers != self.answers or q.said != self.said or any(q.loads.get(x, v) != v for x, v in first.loads.items())):
                 return None
             p.loads |= q.loads
         p.stores = list(first.stores)
@@ -411,6 +423,8 @@ class Path:
                 return "self.balance"
             case "replyword" if (w := self.answer(x)):
                 return w[0]
+            case "phi" if x in self.said:
+                return self.said[x]
             case "fixed" if x[1] in self.draft.fixed:
                 return safe(self.draft.fixed[x[1]]["name"])
             case "calldataload":
@@ -453,6 +467,20 @@ class Path:
         if self.type(x) == "bool":
             return self.test(x)
         raise Unsaid(f"the word {term.show(x)}")
+
+    def number(self, e, name="z"):
+        """An expression of ends.py, whose numbers have no limit. NAME is the one that a choice looks for."""
+        if isinstance(e, int):
+            return plain(e)
+        if e == ends.Z:
+            return name
+        if e[0] in ("max", "min"):
+            return f"{e[0]} ? {{ {self.number(e[1], name)} <= {self.number(e[2], name)} }}"
+        if e[0] not in EXACT:
+            return self.say(e)
+        parts = [f"({self.number(x, name)})" if isinstance(x, tuple) and x[0] in EXACT and (x[0] != "*" or e[0] not in "+-") and (x[0] != "^" or e[0] == "^")
+                 else self.number(x, name) for x in e[1:]]
+        return "^".join(parts) if e[0] == "^" else f" {e[0]} ".join(parts)
 
     # Conditions
 
@@ -838,7 +866,7 @@ class Draft:
 
     def whole(self, tree, inputs):
         """The body of a method."""
-        out, self.behind, self.blocks = [], {}, 20_000
+        out, self.behind, self.blocks, self.ends, self.lets = [], {}, 20_000, ends.study(tree), 0
         for x in self.block(tree, Path(self, inputs), "    "):
             out += [x] if isinstance(x, str) else [f"{x[1]}let {name} = {text}" for text, name in x[0].items()]
         return out
@@ -876,6 +904,9 @@ class Draft:
                 e = b.end
                 if e[0] == "join":
                     b = e[1]
+                    continue
+                if e[0] == "loop":
+                    b = self.behind_loop(b, p, pad, out)
                     continue
                 if e[0] != "if":
                     return out + self.leave(e, p, pad)
@@ -924,6 +955,32 @@ class Draft:
                     return out + choice(p, c, left, right, pad)
             except Unsaid as x:
                 return [*out, f"{pad}// TODO pc {b.last}: {x}"]
+
+    def behind_loop(self, b, p, pad, out):
+        """Says what the loop leaves, as far as runs with many numbers show it, and gives the block behind it."""
+        end = self.ends[id(b)]
+        if end.rest is None:
+            raise Unsaid("a loop with several ends, or with none")
+        used, what = set(), {}
+        for x in nodes(end.rest):
+            for y in (x.end[3].values if x.end[0] == "loop" else x.end[2] if x.end[0] == "again" else [y for y in x.end if not isinstance(y, Block)], x.steps):
+                mentioned(y, end.left, used)
+        for v, e in end.left.items():
+            if v not in used:
+                continue
+            if isinstance(e, int) or e is not None and e[0] not in EXACT and e[0] not in ("max", "min"):
+                p.said[v] = p.number(e)
+                continue
+            if e is None or e not in what:
+                self.lets += 1
+                while f"x{self.lets}" in {n for n, _ in p.inputs.values()} | {x["name"] for x in self.tables}:
+                    self.lets += 1
+                what[e] = f"x{self.lets}"
+                out.append(f"{pad}let {what[e]} = " + (p.number(e, what[e]) if e else f"0  // TODO what the loop at pc {end.head.pc} leaves in {term.show(v)}"))
+            p.said[v] = what[e]
+        for bad, n in end.failed.values():
+            out.append(f"{pad}// TODO this loop can fail{self.otherwise(bad.end[1], p) if bad.end[0] == 'revert' else ' and take all gas'}, as in {n} of {n+end.points} runs")
+        return end.rest
 
     def steps(self, b, p, pad, out):
         for x in b.steps:
