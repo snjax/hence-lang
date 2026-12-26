@@ -237,5 +237,63 @@
    "somebody else is asked",
    "somebody else is asked, for one sender"
   ]
+ },
+ "Fares": {
+  "condition": [
+   "a function that does not return",
+   "a function that returns to another method",
+   "a jump target that no hint names",
+   "a loop that does not end",
+   "a loop that does not end, and the hints count something else",
+   "a power of another number, and the invariant says so",
+   "a power that leaves its loop early",
+   "a power that leaves its loop early, and the invariant hides it",
+   "a root that comes too late",
+   "a root that comes too late, and the hints only count the rounds",
+   "a round that leaves a word in memory, and the hints name it",
+   "a wrong fee on one arm",
+   "a wrong fee on one arm, and nothing is said about it",
+   "a wrong fee on one arm, and the hints do not say where the paths part",
+   "a wrong fee on one arm, and the paths part somewhere else",
+   "a wrong fee on one arm, and the statement holds only there",
+   "a wrong fee on one arm, and the statement is a contradiction",
+   "a wrong power",
+   "a wrong power, and the invariant is a contradiction",
+   "a wrong root for one return address, and no hint names the function",
+   "a wrong root for one return address, and the function begins somewhere else",
+   "a wrong root for one return address, and the function has another number of arguments",
+   "a wrong root, and behind it a statement about the right one",
+   "a wrong root, and behind it a statement that is a contradiction",
+   "a wrong root, and the invariant is a contradiction",
+   "a wrong root, and the invariant names it",
+   "a wrong root, and the loop is no search",
+   "a wrong root, and the loop searches for the root of more",
+   "a wrong root, and there are two hints for its loop, the false one first",
+   "a wrong root, and there are two hints for its loop, the false one last",
+   "a wrong root, for one amount",
+   "a wrong root, for one caller",
+   "a wrong root, for one return address",
+   "another method goes on where paths meet",
+   "another method goes on where paths meet, and the statement there is a contradiction",
+   "fewer rounds than there are",
+   "the search begins behind the root",
+   "the search begins behind the root, and the loop is no search",
+   "the search ends too low"
+  ],
+  "hints": [
+   "a wrong root, and no hints for any loop",
+   "an endless loop that no hint names"
+  ],
+  "unsupported": [
+   "a function that returns where the caller of the contract wants",
+   "a jump to a place that the caller chooses",
+   "a product that the hints do not call changed",
+   "a round that leaves a word in memory",
+   "a round that writes",
+   "a round that writes, and the hints name the place",
+   "a wrong fee on one arm that costs more than the hints say",
+   "an endless loop that no hint names, with a computed place",
+   "cheaper rounds than there are"
+  ]
  }
 }
