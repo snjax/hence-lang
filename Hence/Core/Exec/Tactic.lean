@@ -3405,6 +3405,12 @@ private def Known.funds (k : Known) : MetaM Bool := do
   let some c := (← getEnv).find? k.method | return false
   return c.value?.any (·.getUsedConstants.contains ``Spec.Ambient.balance)
 
+/-- Something is computed with the length of the calldata. Otherwise it is only compared with the length of the arguments. -/
+private def measured (e : Expr) : Bool :=
+  let size (e : Expr) := e.isAppOf ``List.length && e.appArg!.isAppOfArity ``World.Frame.data 1
+  (e.find? fun e => [``HAdd.hAdd,``HSub.hSub,``HMul.hMul,``HDiv.hDiv,``HMod.hMod,``HAnd.hAnd].any fun op =>
+    (bin? e op).any fun (a,b) => (a.find? size).isSome || (b.find? size).isSome).isSome
+
 /-- Gives the arguments and the environment names of their own, with bounds. -/
 def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVarId) (funds := false) (texts := false)
     (shared := false) : MetaM MVarId := do
@@ -3442,6 +3448,10 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
       found.any (fun e => e.isAppOfArity ``Exec.Val.balance 2 && (e.getArg! 1).nat? == some 0) then
     let (h,g') ← note g (← g.withContext <| mkAppM ``Exec.Val.WF.paid #[.fvar wf]) `paid
     if let some (_,g') ← simpFact g' h false [] then g := g'
+  -- the bound of a length that no operation uses would only be one more fact
+  let sized ← g.withContext do
+    if texts || measured (← instantiateMVars (← g.getType)) then return true
+    (← getLCtx).anyM fun d => return !d.isImplementationDetail && measured (← instantiateMVars d.type)
   let mut names : Array (Expr × Name) := #[]
   for e in found do
     let (proof?,name) ← g.withContext do
@@ -3474,7 +3484,7 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
           | some 0 | none => `balance
           | some i => Name.mkSimple s!"balance_{i}"
         return (some (← mkAppM ``Exec.Val.WF.rich #[.fvar wf,e.getArg! 1]),name)
-      else if let some ``Exec.Buf.data := buffer e.appArg! then
+      else if let (true,some ``Exec.Buf.data) := (sized,buffer e.appArg!) then
         -- code computes with this length: the ends of strings, or what follows the selector
         return (some (← mkExpectedTypeHint (← mkAppM ``Exec.Val.WF.short #[.fvar wf])
           (← mkLt e (← mkAppM ``HPow.hPow #[mkNatLit 2,mkNatLit 64]))),`size)
