@@ -221,7 +221,7 @@ Meaning: none, the reader joins the declarations. See [`inherited`](../../Hence/
 
 ## Where the values are stored
 
-The source never names a slot. The compiler can put several small fields into one slot. If an invariant determines a field from others, as in `free + used == 10000`, the compiler may store no value for it and compute it wherever it is read. Neither changes what the contract does.
+The source never names a slot. In this version every field has a slot of its own, also a small one. If an invariant determines a field from others, as in `free + used == 10000`, the compiler may store no value for it and compute it wherever it is read. That does not change what the contract does.
 
 A program that reads the storage directly finds the places in `hints.json` of the package: `places` names the entry of each field, and `layout` the slots of the entries. The certificate says that the fields have these places, and that no call changes any other storage of the contract. The report lists the fields without a place under `computed`.
 

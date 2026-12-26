@@ -73,7 +73,7 @@ Words of Hence, and words that you may know from Solidity or Go, in the order of
 | `for`, `while` | [`each`](reference/methods.md#repeat-for-a-finite-set) for a fixed set. Nothing [runs over a list of any length](from-solidity.md#loops-and-lists) |
 | fraction | [A fraction that never falls](reference/invariants.md#a-fraction-that-never-falls) |
 | `func`, `function` | A formula is a [`function`](reference/expressions.md#formulas), a method that others call is [`external`](reference/methods.md#declaration), and shared statements are a [`transition`](reference/methods.md#transitions) |
-| gas | [A proved bound](reference/reverts.md#gas) for each method. [Comparison](gas.md) with other compilers |
+| gas | [A proved bound](reference/reverts.md#gas) for each method. What [costs little](little-gas.md), and a [comparison](gas.md) with other compilers |
 | getter | [`view` in the `abi` section](reference/abi.md#public-values) |
 | grammar | [hence.ebnf](reference/source.md#the-grammar) |
 | hash, `keccak256` | [Not yet](limits.md#what-you-cannot-write) |

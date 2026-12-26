@@ -24,7 +24,8 @@ SECTIONS = {
     "Writing specifications": {
         "docs/specifications.md": "Good specifications", "docs/patterns.md": "Patterns", "docs/patterns/tokens.md": "Tokens",
         "docs/patterns/auctions.md": "Auctions and orders", "docs/patterns/vaults.md": "Money that grows",
-        "docs/patterns/pools.md": "A pool", "docs/patterns/oracles.md": "Prices"},
+        "docs/patterns/pools.md": "A pool", "docs/patterns/oracles.md": "Prices",
+        "docs/little-gas.md": "Little gas"},
     "Language reference": {
         "docs/reference/index.md": "Overview and words", "docs/reference/source.md": "Source files",
         "docs/reference/types.md": "Types", "docs/reference/expressions.md": "Expressions",

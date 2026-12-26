@@ -1,0 +1,207 @@
+# Specifications that cost little gas
+
+A specification says what a contract does, and the compiler chooses the code. So most of what you know about cheap Solidity is not your task here. **What stays your decision is which values exist, how far they can grow, and what a caller learns from a refusal.** This page shows what these decisions cost.
+
+Unless the text says otherwise, the numbers are from reports of `hence build`: proved bounds for one call, without the price of the transaction itself. The bound of the constructor contains the price of the code, 200 gas for each byte. Build two versions and compare their reports, and you know the price of a line.
+
+## Limit the numbers
+
+A product of two amounts without a limit can need more than one word, and the code then has to calculate with several. A limit that no real amount reaches spares that:
+
+```hence verified
+contract Vault {
+  entity Holder(who: address) { shares: uint256 }
+  state assets, supply: uint256
+  invariant assets <= 2^112 && supply <= 2^120
+
+  external deposit(amount: UInt) {
+    require assets + amount <= 2^112
+    let minted = max ? { minted * (assets + 1) <= amount * (supply + 10^6) }
+    require supply + minted <= 2^120
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+    return minted
+  }
+}
+```
+
+```text build
+constructor  at most 29,461 gas
+…
+deposit(uint256)  at most 66,542 gas
+```
+
+Without the invariant and the two `require` the vault does the same for every real amount. But its code is almost six times as long:
+
+<!-- hence verified
+contract Vault {
+  entity Holder(who: address) { shares: uint256 }
+  state assets, supply: uint256
+
+  external deposit(amount: UInt) {
+    let minted = max ? { minted * (assets + 1) <= amount * (supply + 10^6) }
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+    return minted
+  }
+}
+-->
+```text build
+constructor  at most 171,194 gas
+…
+deposit(uint256)  at most 72,995 gas
+```
+
+**A limit is a part of the contract.** A call beyond it reverts, also one that pays back a debt. So choose a number far above every real amount, such as 2^112 for a token with 18 decimals. Write it as an invariant, so that every method can use it, and as a `require` above the formula.
+
+## Store what happened, not what follows
+
+A field that changes costs up to 22,100 gas in a call, and one that is only read up to 2,100. So store what the calls decide, and calculate the rest where somebody asks for it:
+
+```hence verified
+contract Shares {
+  state budget, units: uint256
+
+  external fill(n: uint256) {
+    require units > 0
+    budget += n
+  }
+
+  external enter(n: uint256) {
+    require n > 0
+    units += n
+  }
+
+  external view rate() = if units == 0 then 0 else budget / units
+}
+```
+
+```text build
+fill(uint256)  at most 24,323 gas
+…
+enter(uint256)  at most 22,231 gas
+…
+rate()  at most 4,341 gas
+```
+
+With `rate` as a third field, both methods have to write it. The view is cheaper then, but every change costs a lot more:
+
+<!-- hence verified
+contract Shares {
+  state budget, units, rate: uint256
+  invariant units == 0 || rate == budget / units
+
+  external fill(n: uint256) {
+    require units > 0
+    let sum = budget + n
+    budget = sum
+    rate = sum / units
+  }
+
+  external enter(n: uint256) {
+    require n > 0
+    let all = units + n
+    units = all
+    rate = budget / all
+  }
+
+  abi { view rate }
+}
+-->
+```text build
+fill(uint256)  at most 46,811 gas
+…
+enter(uint256)  at most 46,452 gas
+…
+rate()  at most 2,205 gas
+```
+
+**You need not avoid sums and multiples.** If an invariant gives a field as a sum, a difference or a multiple of others, as in `sold + open == 500` or `fee == sold * 3`, the compiler can leave it out of the storage. We built a sale with all three fields and one with `sold` alone, and got the same bytes. Write the one that is easier to read.
+
+**Keep a total that guards money.** `sum(Saver.balance) == held` is the rule that [finds a forgotten debit](specifications.md#keep-books). In this version `held` costs a slot, up to 22,100 gas when it was 0 before and 5,000 otherwise, even if nothing but the rule reads it. That is the price of the check, and it is worth paying.
+<!-- not accepted yet: totals that only invariants read get no slot (decisions.md; perf-spec builds it). Then this paragraph says that they cost nothing. -->
+
+## Name the errors
+
+A text in a `require` stands in the code. A named error needs four bytes:
+
+```hence verified
+contract Door {
+  error NobodyEnters()
+  error Closed()
+  error Full(UInt)
+  state limit, count, until: uint256
+
+  constructor(places: uint256, end: uint256) {
+    limit = places
+    until = end
+  }
+
+  external enter(n: uint256) {
+    require n > 0 else NobodyEnters()
+    require now < until else Closed()
+    require count + n <= limit else Full(count)
+    count += n
+  }
+}
+```
+
+```text build
+constructor  at most 66,920 gas
+```
+
+With the texts `"nobody wants to enter"`, `"the door is closed for today"` and `"there is no room left"` it is more:
+
+<!-- hence verified
+contract Door {
+  state limit, count, until: uint256
+
+  constructor(places: uint256, end: uint256) {
+    limit = places
+    until = end
+  }
+
+  external enter(n: uint256) {
+    require n > 0 else "nobody wants to enter"
+    require now < until else "the door is closed for today"
+    require count + n <= limit else "there is no room left"
+    count += n
+  }
+}
+-->
+```text build
+constructor  at most 90,132 gas
+```
+
+A call that succeeds costs almost the same with both. An error can also carry a value, as `Full` does here. A text is easier to read in a wallet that doesn't know your contract.
+
+## Ask the same question in the same words
+
+If two methods contain the same formula, the compiler can put it into the code once. In a small pool we wrote a price twice, and then once as a [`transition`](reference/methods.md#transitions): the bytes were the same.
+
+It does not see that two different formulas always have the same answer. If a deposit and a withdrawal need the same number, describe it with the same condition in both, best in one `transition` with a name. In a trial with [3pool](../examples/core/ThreePool.hence), one shared transition in place of three similar conditions saved 820,749 of 3,790,978 gas for the deployment, and all calls of the test gave the same answers. This is a measurement, and the variant has no certificate yet.
+<!-- perf-spec, 26 December, on 37517d5c6, next/perf.md: compiled, all paths of four methods proved. Not in an accepted source. Errors instead of texts saved 104,642 there. -->
+
+## What the compiler does for you
+
+| You may know this from Solidity | In Hence |
+| --- | --- |
+| Order the fields so that small ones share a slot | The order has no meaning. **In this version every field has a slot of its own,** so a stored `uint8` is no cheaper than a `uint256` |
+| `constant` | A [`const`](reference/expressions.md#constants) stands in the code |
+| `immutable` | **A field that only the constructor sets is read from the storage in this version,** up to 2,100 gas in each call |
+| `unchecked` | A check is left out where a proof shows that it can never fail |
+| Put the cheap condition first | The first condition that fails [decides about the error](reference/reverts.md#the-first-reason-counts), so their order is a part of your contract |
+<!-- not accepted yet: shared slots (perf-slots) and constants in the code (perf-const). Then two rows change, and "Limit the numbers" gets a second reason: limits let fields share a slot. -->
+
+## Measure it
+
+```sh unrun
+hence build Contract.hence first
+hence build Changed.hence second
+```
+
+Compare the bounds of the methods that people call often. A bound is the dearest call that is possible, so a usual call can cost less. With `--runs N` you tell the compiler how many calls you expect for each deployment: a small number gives short code, and a large one cheap calls.
+
+[Gas](gas.md) compares Hence with other compilers.

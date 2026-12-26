@@ -37,6 +37,8 @@ The lowest number of each row is in bold. For every number of a compiler we take
 
 ## Where Hence loses
 
+What you can do in a specification stands in [Specifications that cost little gas](little-gas.md). These are the losses of the compiler:
+
 * **Transfers of zero.** The first history of the token contains them on purpose. The cheapest references do not touch the storage when nothing moves, and Hence does. This makes up most of the difference of 33,978 gas. In the row "none of zero" these calls move one unit instead.
 * **Values that never change.** What the constructor sets, such as the token of a Uniswap market, lies in the storage. The references have it in the code. The first read in a call costs 2,100 gas.
 * **Small values.** Every field has a storage slot of its own. The references of 3pool keep several small values in one slot, so a call reads and writes fewer slots. This makes up most of what Hence loses in an exchange. To keep them in one slot is the first gas work planned after the beta.
