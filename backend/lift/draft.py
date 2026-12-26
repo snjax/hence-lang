@@ -313,13 +313,14 @@ class Path:
         self.calls = {}     # the lines of the calls: number -> (text, place)
         self.moved = False  # whether the storage can be another one than at the start, because of a change that a call has seen or made
         self.spent = False  # whether a call could have moved ether, a static one cannot
+        self.aware = False  # whether a test has looked at the storage as the last call that let others in has left it
 
     def copy(self):
         p = Path(self.draft, self.inputs)
         p.sizes, p.answers, p.old, p.said, p.kinds = dict(self.sizes), dict(self.answers), dict(self.old), dict(self.said), dict(self.kinds)
         p.loads, p.stores, p.exact, p.positive, p.small = dict(self.loads), list(self.stores), set(self.exact), set(self.positive), dict(self.small)
         p.zero = set(self.zero)
-        p.calls, p.moved, p.spent = dict(self.calls), self.moved, self.spent
+        p.calls, p.moved, p.spent, p.aware = dict(self.calls), self.moved, self.spent, self.aware
         return p
 
     def merged(self, paths, place=None):
@@ -332,6 +333,7 @@ class Path:
                 return None
             p.loads |= q.loads
             p.moved |= q.moved
+            p.aware |= q.aware
         contents, anew = [dict(q.stores) for q in paths], set()
         for x in place.steps if place else ():
             if x[0] == "store":
@@ -783,7 +785,12 @@ class Path:
                         return q[1], a, b, True
         return None
 
+    def late(self, x):
+        """Whether X has something from the storage as it is now, behind the last call that let others in."""
+        return any(y[0] == "load" and y not in self.old for y in term.parts(x))
+
     def learn(self, c, truth):
+        self.aware |= c[0] != "extcodesize" and self.late(c)
         if (f := self.fits(c)) is not None and truth == f[2]:
             self.exact.add(op("add", *f[:2]))
         if c[0] == "slt" and all(self.width(y) < 256 for y in c[1:]):
@@ -1276,7 +1283,12 @@ class Draft:
         # change the word is needed, and with all methods: the checker makes no difference between a call that only looks and others.
         opens = self.open and (how == "call" or how == "staticcall" and not self.viewing and (p.stores or p.moved))
         old = self.let_in(p, pad, out) if opens else {}
-        name, self.asked[n] = self.endpoint(p, to, m if value == 0 else m | {"stateMutability": "payable"})
+        # The bytes say whether the other contract may change something: solc 0.4 asks also a view with an ordinary call.
+        way = "payable" if value != 0 else "view" if how == "staticcall" else "nonpayable"
+        name, self.asked[n] = self.endpoint(p, to, m | {"stateMutability": way})
+        place, signature = self.asked[n]
+        if way == "view" and self.endpoints[place][signature]["stateMutability"] != "view":     # the second round of the draft sees both
+            out.append(f"{pad}// TODO pc {pc}: {m['name']} is asked in two ways, and only one of them lets it change something")
         args = ", ".join(p.say(a, kind(i["type"])) for a, i in zip(self.words(pieces, 4, len(m["inputs"])), m["inputs"]))
         k = sum(len(a) > 0 for a in p.answers.values())
         names = [f"answer{k+1}" + (f"_{i+1}" if len(m["outputs"]) > 1 else "") for i in range(len(m["outputs"]))]
@@ -1295,7 +1307,7 @@ class Draft:
         these changes touch is old. The answer has what is old after it: everything, also if the other one could only look, for the
         checker takes the state behind `during` as a new one."""
         if self.open and not self.building:
-            gate, changed, p.moved = Gate(), {slot for slot, _ in p.stores}, True
+            gate, changed, p.moved, p.aware = Gate(), {slot for slot, _ in p.stores}, True, False
             out += [(gate, pad), *self.changes(p, pad)]
             touched = {id(t) for slot in changed for t in p.tables(slot)[0]}
             p.stores = []
@@ -1324,7 +1336,8 @@ class Draft:
         name = p.value(to)
         signature = families.spelt(m)
         there = self.endpoints.setdefault(self.place(row), {})
-        if there.get(signature, {}).get("stateMutability") != "payable":
+        strength = ("view", "nonpayable", "payable").index
+        if signature not in there or strength(there[signature]["stateMutability"]) < strength(m["stateMutability"]):
             there[signature] = m
         return name, (self.place(row), signature)
 
@@ -1458,6 +1471,10 @@ class Draft:
                 if isinstance(e := op("sub", 0, d), tuple) and e[0] == "sum" and (text := p.sum(e)):
                     return [f"{pad}{name} -= {text}"]
                 return [f"{pad}{name} = {p.sum(new) or f'{name} + {p.say(up)} - {p.say(down)}'}"]
+            # Usually an invariant says why a debit without a test does not wrap around. But others were let in, no test has looked at
+            # the storage since, and the amount is older. An invariant is about the storage alone, so it cannot help, and the code wraps.
+            if isinstance(down, tuple) and p.old and not p.aware and not p.late(down) and new not in p.exact:
+                break
             return [f"{pad}{name} += {p.say(up)}"]*(up != 0) + [f"{pad}{name} -= {p.say(down)}"]*(down != 0)
         return [f"{pad}{name} = {p.say(new, kind(t['type']))}"]
 

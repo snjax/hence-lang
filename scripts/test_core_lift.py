@@ -223,6 +223,24 @@ def apart():
     return [] if got == [[2], [1]] else [f"a fact that decides a test behind a common place: {got} instead of [[2], [1]]"]
 
 
+def asked():
+    """`require(first >= a); t.g(); first -= a` without a test of the subtraction. An ordinary call lets others change `first`, also if the
+    ABI calls g a view, as solc 0.4 does it. Then the subtraction can wrap around. A static call leaves the first test true."""
+    out = []
+    for value, way, line, head in (("5f", "f1", "first = ((2^256 + first - a) % 2^256)", "  g(): uint256"), ("", "fa", "first -= a", "  view g(): uint256")):
+        code = assembled(f"600435 5f54 10 15 @A 57 5f5ffd A: 63e2179b8e 5f 52 6020 5f 6004 601c {value} 602435 5a {way} @B 57 5f5ffd "
+                         "B: 6020 3d 10 15 @C 57 5f5ffd C: 600435 5f54 03 5f 55 00")
+        tree = walk.Walk(code).run(0x12345678)
+        inputs = [{"name": n, "type": t} for n, t in (("a", "uint256"), ("t", "address"))]
+        view = {"type": "function", "name": "g", "inputs": [], "outputs": [{"name": "", "type": "uint256"}], "stateMutability": "view"}
+        build = {"contract": "Late", "abi": [{"type": "function", "name": "f", "inputs": inputs, "outputs": [], "stateMutability": "payable"}, view]}
+        tables = [{"name": "first", "type": "uint256", "offset": 0, "shift": 0, "bits": 256, "root": 0, "steps": (), "keys": ()}]
+        lifted = {"methods": [{"signature": "f(uint256,address)", "selector": "0x12345678"}], "problems": []}
+        got = draft.draft(build, {"f(uint256,address)": tree}, tables, None, lifted=lifted).splitlines()
+        out += [f"a call with {way}: no line `{x.strip()}` in {got}" for x in (4*" "+line, head) if x not in got]
+    return out
+
+
 def closed():
     """A creation code with its arguments at the end, as it stands on the chain. The code copies everything from there on, however long
     that is, and the first word is 7 all the same."""
@@ -276,7 +294,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt() + apart() + closed() + exchange()
+    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt() + apart() + closed() + asked() + exchange()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing
