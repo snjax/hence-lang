@@ -1,6 +1,8 @@
 """Theorems about specifications: what counts as proved, what does not, and what holds for a deployed contract.
 
-    python3 -B scripts/test_core_theorem.py
+    python3 -B scripts/test_core_theorem.py [PART]...
+
+The parts are honest, complete, joined, functions, forged, unreadable and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
 false statement as proved: with an axiom, without the kernel, with replaced machine code, and with a forged report.
@@ -179,7 +181,7 @@ def honest(root):
     broken = rows["unfinished"]["counterexample"]
     need([c["method"] for c in broken["calls"]] == ["constructor", "increase"] and broken["sides"][1] == "5" and "Alice calls increase" in broken["text"], f"a counterexample: {broken}")
     need(rows["about_no_call"]["premises"] == {"met": False} and rows["fits_a_word"]["premises"]["met"] is True and "calls" in rows["fits_a_word"]["premises"]["text"]
-         and "life" in rows["about_nothing"]["premises"]["why"], f"whether the premises can be met: {[r.get('premises') for r in rows.values()]}")
+         and "histories of one contract" in rows["about_nothing"]["premises"]["why"], f"whether the premises can be met: {[r.get('premises') for r in rows.values()]}")
     need(rows["unproved"]["search"]["attempts"] > 0, f"the search that finds nothing: {rows['unproved']}")
     need(rows["fits_a_word"]["statement"] == "∀ (h : Count.spec.Life), h.now.total < 2 ^ 256", f"a statement: {rows['fits_a_word']['statement']}")
     good = rows["has_an_address"]
@@ -288,15 +290,24 @@ def packages(root):
     print("a theorem holds for its package and for no other")
 
 
+def deployed(root):
+    """What `packages` says needs a project with proved, false and open theorems."""
+    honest(root)
+    packages(root)
+
+
 def main():
+    parts = dict(honest=honest, complete=complete, joined=joined, functions=functions, forged=forged, unreadable=unreadable, packages=deployed)
+    if unknown := [x for x in sys.argv[1:] if x not in parts]:
+        raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
+    # `packages` starts with `honest`, which is not run twice.
+    chosen = sys.argv[1:] or [x for x in parts if x != "honest"]
     reading()
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="theorem-") as tmp:
-        tmp = Path(tmp)
-        for name, test in dict(honest=honest, complete=complete, joined=joined, functions=functions, forged=forged, unreadable=unreadable).items():
-            test(tmp / name)
+        for name in chosen:
+            parts[name](Path(tmp) / name)
             print(f"{name}: passed", flush=True)
-        packages(tmp / "honest")
     print("Theorems about specifications passed.")
 
 
