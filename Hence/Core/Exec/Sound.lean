@@ -319,7 +319,7 @@ theorem step_extcodesize {a : Nat} {r : List Nat} (op : opcode p = 0x3b) (st : p
 /-! ### Symbolic instructions -/
 
 theorem At.op (h : At ρ s p) (img : c.For (Execution.image p)) {b : UInt8}
-    (at_ : c.bytes[s.pc]? = some b) : opcode p = b.toNat := by
+    (at_ : c.byte s.pc = some b) : opcode p = b.toNat := by
   unfold opcode
   rw [h.pc,img.at_ at_]
   rfl
@@ -675,12 +675,12 @@ theorem code_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (img : c.For
   · next y z hy hz =>
     split
     · next fit =>
-      obtain ⟨pos,small,fit⟩ := fit
+      obtain ⟨pos,small,fit,free⟩ := fit
       have act := act stk
       rw [W.count_den wf path hy,W.count_den wf path hz] at act
       have what : Mem.den ρ [⟨.word (.lit (c.fetch y z)),32-z,z⟩] = slice (Execution.image p) y z := by
         simp only [Mem.den,List.flatMap_cons,List.flatMap_nil,List.append_nil,Chunk.den,Src.den,W.den]
-        rw [write_part _ (by omega),show 32-(32-z)-z = 0 by omega,Nat.pow_zero,Nat.div_one,← img.push fit]
+        rw [write_part _ (by omega),show 32-(32-z)-z = 0 by omega,Nat.pow_zero,Nat.div_one,← img.push fit free]
         have lt : read z ((Execution.image p).drop y) < modulus := Nat.lt_of_lt_of_le (read_lt _ _)
           (Nat.pow_le_pow_right (by decide) small : 256^z ≤ 256^32)
         rw [Nat.mod_eq_of_lt lt,← read_slice,write_read _ _ (slice_length _ _ _)]
@@ -1103,11 +1103,16 @@ theorem step_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
         (pure_push op' r.1 r.2) (by decide) (congrArg (·+1+(b.toNat-0x5f)) h.pc) ?_ h.mem rfl
         (fun l => l.same rfl rfl rfl rfl rfl rfl) (Nat.le_refl _)
       change _ :: _ = _ :: _
-      rw [h.stack,h.pc,img.push fit,W.den]
+      rw [h.stack,h.pc]
       congr 1
-      refine (Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (read_lt _ _) ?_)).symm
-      exact (Nat.pow_le_pow_right (by decide) (show b.toNat-0x5f ≤ 32 by omega) :
-        256^(b.toNat-0x5f) ≤ 256^32)
+      unfold Code.pushed
+      split
+      · next free =>
+        rw [img.push fit.1 free,W.den]
+        refine (Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (read_lt _ _) ?_)).symm
+        exact (Nat.pow_le_pow_right (by decide) (show b.toNat-0x5f ≤ 32 by omega) :
+          256^(b.toNat-0x5f) ≤ 256^32)
+      · next free => rw [fit.2.resolve_left free,W.den,h.image]
     · trivial
   split
   · next r =>

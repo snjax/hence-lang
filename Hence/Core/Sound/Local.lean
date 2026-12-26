@@ -36,7 +36,7 @@ def alone (c : Code) : Nat → Sym → Bool
 /-- Every path of the code stays on the small interpreter. -/
 def isolated (c : Code) : Nat → Sym → Bool
   | 0, _ => false
-  | n+1, s => !outward ((c.bytes[s.pc]?.getD 0).toNat) && match symStep c s with
+  | n+1, s => !outward (((c.byte s.pc).getD 0).toNat) && match symStep c s with
     | .stop .. => true
     | .ask q => isolated c n (s.assume (q.fact true)) && isolated c n (s.assume (q.fact false))
     | .go cost guard t => isolated c n (s.charge cost guard t).tidy
@@ -87,13 +87,13 @@ theorem isolated_sound {c : Code} {n : Nat} {ρ : Val} {s : Sym} {p : Process} (
     have sound := step_sound h wf path (fun b e => asked b (Storage.hashed_here e)) img
     rw [isolated,Bool.and_eq_true] at ok
     obtain ⟨op,ok⟩ := ok
-    have known : ∀ b, c.bytes[s.pc]? = some b → outward (opcode p) = false := by
+    have known : ∀ b, c.byte s.pc = some b → outward (opcode p) = false := by
       intro b at_
       rw [at_] at op
       rw [h.op img at_]
       simpa using op
-    have byte : ∃ b, c.bytes[s.pc]? = some b := by
-      cases at_ : c.bytes[s.pc]? with
+    have byte : ∃ b, c.byte s.pc = some b := by
+      cases at_ : c.byte s.pc with
       | some b => exact ⟨b,rfl⟩
       | none =>
         have : symStep c s = .stuck "execution leaves the checked code" := by

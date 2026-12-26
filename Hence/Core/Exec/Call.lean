@@ -80,7 +80,7 @@ theorem symSpecial_dials {m : Move} (remote : m.dials) {n : Nat} {st : List W} (
       | split at h
 
 theorem symStep_dials {m : Move} (remote : m.dials) (h : symStep c s = m) :
-    ∃ (o : Operands) (b : UInt8), c.bytes[s.pc]? = some b ∧ c.outside = some o.outside ∧
+    ∃ (o : Operands) (b : UInt8), c.byte s.pc = some b ∧ c.outside = some o.outside ∧
       b.toNat = o.opcode ∧ s.stack = o.stack ∧ o.run s = m := by
   unfold symStep at h
   split at h
@@ -110,7 +110,7 @@ theorem symStep_dials {m : Move} (remote : m.dials) (h : symStep c s = m) :
     exact ⟨o,b,at_,a,b',c',d⟩
 
 theorem symStep_call (h : symStep c s = .call cost t) :
-    ∃ (o : Operands) (b : UInt8), c.bytes[s.pc]? = some b ∧ c.outside = some o.outside ∧
+    ∃ (o : Operands) (b : UInt8), c.byte s.pc = some b ∧ c.outside = some o.outside ∧
       b.toNat = o.opcode ∧ s.stack = o.stack ∧ o.run s = .call cost t := symStep_dials (m := .call cost t) trivial h
 
 /-- A call that the executor accepts, with everything it has checked. -/
@@ -297,7 +297,7 @@ theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
   · contradiction
 
 theorem symStep_aid {guard : Nat} {law : Law} {args : List W} (h : symStep c s = .aid cost guard law args t) :
-    ∃ (o : Operands) (b : UInt8), c.bytes[s.pc]? = some b ∧ c.outside = some o.outside ∧
+    ∃ (o : Operands) (b : UInt8), c.byte s.pc = some b ∧ c.outside = some o.outside ∧
       b.toNat = o.opcode ∧ s.stack = o.stack ∧ Nonempty (Helped o s cost guard law args t) :=
   have ⟨o,b,at_,out,op,stack,ran⟩ := symStep_dials (m := .aid cost guard law args t) trivial h
   ⟨o,b,at_,out,op,stack,Operands.helped ran⟩

@@ -159,7 +159,7 @@ def symCopy (s : Sym) (b : Buf) (dst src n : W) (rest : List W) : Move :=
 def symCode (c : Code) (s : Sym) (dst src n : W) (rest : List W) : Move :=
   match src.count s.path, n.count s.path with
   | some o, some k =>
-    if 0 < k ∧ k ≤ 32 ∧ o+k ≤ c.bytes.size then s.lay (3+3*words k) dst [⟨.word (.lit (c.fetch o k)),32-k,k⟩] rest
+    if 0 < k ∧ k ≤ 32 ∧ o+k ≤ c.bytes.size ∧ c.clear o k then s.lay (3+3*words k) dst [⟨.word (.lit (c.fetch o k)),32-k,k⟩] rest
     else symCopy s .code dst src n rest
   | _, _ => symCopy s .code dst src n rest
 
@@ -337,7 +337,7 @@ def Code.kid (c : Code) (kids : List (String × EVM.Bytes)) (m : Mem) : Option (
   match m with
   | ⟨.buf .code,at_,_⟩ :: _ => kids.findSome? fun (name,init) =>
     if m.slice 0 init.length = [⟨.buf .code,at_,init.length⟩] ∧ init.length ≤ m.size ∧
-      (c.bytes.extract at_ (at_+init.length)).toList = init ∧ kids.lookup name = some init
+      (c.bytes.extract at_ (at_+init.length)).toList = init ∧ c.clear at_ init.length = true ∧ kids.lookup name = some init
     then some (name,at_,init.length) else none
   | _ => none
 
@@ -463,8 +463,11 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
   | 0xfe, _ => .stop 0 .fault []
   | _, _ => .stuck "unsupported instruction or short stack"
 
+/-- What a PUSH of `w` bytes puts on the stack. A word that the constructor filled in stays a word of the code. -/
+def Code.pushed (c : Code) (k w : Nat) : W := if c.clear k w then .lit (c.fetch k w) else .word .code k
+
 def symStep (c : Code) (s : Sym) : Move :=
-  match c.bytes[s.pc]? with
+  match c.byte s.pc with
   | none => .stuck "execution leaves the checked code"
   | some b =>
     let op := b.toNat
@@ -476,8 +479,8 @@ def symStep (c : Code) (s : Sym) : Move :=
     else if let some (w,g) := nullary s op then .go g 0 (s.step (w :: s.stack))
     else if 0x60 ≤ op ∧ op ≤ 0x7f then
       let w := op-0x5f
-      if s.pc+1+w ≤ c.bytes.size then
-        .go 3 0 {s with pc := s.pc+1+w, stack := .lit (c.fetch (s.pc+1) w) :: s.stack}
+      if s.pc+1+w ≤ c.bytes.size ∧ (c.clear (s.pc+1) w = true ∨ w = 32) then
+        .go 3 0 {s with pc := s.pc+1+w, stack := c.pushed (s.pc+1) w :: s.stack}
       else .stuck "truncated push"
     else if 0x80 ≤ op ∧ op ≤ 0x8f then
       match s.stack[op-0x80]? with

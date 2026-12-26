@@ -79,7 +79,7 @@ theorem symStep_go {cost guard : Nat} (h : symStep c s = .go cost guard t) :
     | (unfold symLog at h; dsimp only at h)
     | split at h
 
-theorem symStep_byte (h : ∀ why, symStep c s ≠ .stuck why) : ∃ b, c.bytes[s.pc]? = some b := by
+theorem symStep_byte (h : ∀ why, symStep c s ≠ .stuck why) : ∃ b, c.byte s.pc = some b := by
   unfold symStep at h
   split at h
   · exact absurd rfl (h _)
@@ -102,7 +102,7 @@ theorem symCall_dials {o : Outside} {static : Bool} {g a v i n out m : W} {r : L
 
 set_option maxHeartbeats 800000 in
 /-- A call instruction is never executed as anything else. -/
-theorem symStep_remote {b : UInt8} (at_ : c.bytes[s.pc]? = some b)
+theorem symStep_remote {b : UInt8} (at_ : c.byte s.pc = some b)
     (op : b.toNat = 0xf1 ∨ b.toNat = 0xf4 ∨ b.toNat = 0xfa) :
     (∃ why, symStep c s = .stuck why) ∨ ∃ m : Move, m.dials ∧ symStep c s = m := by
   have to : symStep c s = symSpecial c s b.toNat s.stack := by
@@ -119,7 +119,7 @@ theorem symStep_remote {b : UInt8} (at_ : c.bytes[s.pc]? = some b)
         | contradiction
         | split)
 
-theorem symStep_hash {b : UInt8} (at_ : c.bytes[s.pc]? = some b) (op : b.toNat = 0x20) {cost : Nat}
+theorem symStep_hash {b : UInt8} (at_ : c.byte s.pc = some b) (op : b.toNat = 0x20) {cost : Nat}
     {k : Kind} {data : Mem} : symStep c s ≠ .stop cost k data := by
   have to : symStep c s = symSpecial c s b.toNat s.stack := by
     unfold symStep
@@ -147,7 +147,7 @@ theorem symStep_hash {b : UInt8} (at_ : c.bytes[s.pc]? = some b) (op : b.toNat =
       | (unfold symAid at h; dsimp only at h)
       | split at h
 
-theorem symStep_sha3 {b : UInt8} (at_ : c.bytes[s.pc]? = some b) (op : b.toNat = 0x20) :
+theorem symStep_sha3 {b : UInt8} (at_ : c.byte s.pc = some b) (op : b.toNat = 0x20) :
     (∃ why, symStep c s = .stuck why) ∨ ∃ off n r k d sp g args t, s.stack = off :: n :: r ∧ n.count s.path = some k ∧
       s.view off k = some (d,sp,g) ∧ symStep c s = .go (30+6*words k+g) 0 t ∧ t.stack = .hash args :: r := by
   have to : symStep c s = symSpecial c s b.toNat s.stack := by
@@ -855,7 +855,7 @@ theorem Turn.back {f : Fact} (h : Turn P asked me φ flow c K U all ρ (s.assume
   | make w a b c z d e f g' g h i j k l m n => exact .make w a b c z d e f g' g h i j k l m n
 
 /-- An ordinary instruction is not a call. -/
-theorem no_call (img : c.For (image p)) (at_ : At ρ s p) {b : UInt8} (here : c.bytes[s.pc]? = some b)
+theorem no_call (img : c.For (image p)) (at_ : At ρ s p) {b : UInt8} (here : c.byte s.pc = some b)
     (op : b.toNat ≠ 0xf1 ∧ b.toNat ≠ 0xf4 ∧ b.toNat ≠ 0xfa) (r : Process) : beginCall p ≠ .refused r := by
   have byte : (image p)[p.cpu.pc]? = some b := by rw [at_.pc]; exact img.at_ here
   intro h

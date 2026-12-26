@@ -45,7 +45,7 @@ theorem symSpecial_make {n : Nat} {st : List W} (h : symSpecial c s n st = .make
       | split at h
 
 theorem symStep_make (h : symStep c s = .make cost t) :
-    ∃ (o : Outside) (b : UInt8) (v i k : W) (r : List W), c.bytes[s.pc]? = some b ∧ c.outside = some o ∧
+    ∃ (o : Outside) (b : UInt8) (v i k : W) (r : List W), c.byte s.pc = some b ∧ c.outside = some o ∧
       b.toNat = 0xf0 ∧ s.stack = v :: i :: k :: r ∧ symMake c o s v i k r = .make cost t := by
   unfold symStep at h
   split at h
@@ -77,13 +77,13 @@ theorem symStep_make (h : symStep c s = .make cost t) :
 theorem Code.kid_some {kids : List (String × EVM.Bytes)} {m : Mem} {name : String} {at_ k : Nat}
     (h : c.kid kids m = some (name,at_,k)) : ∃ init, kids.lookup name = some init ∧ k = init.length ∧
       m.slice 0 init.length = [⟨.buf .code,at_,init.length⟩] ∧ init.length ≤ m.size ∧
-      (c.bytes.extract at_ (at_+init.length)).toList = init := by
+      (c.bytes.extract at_ (at_+init.length)).toList = init ∧ c.clear at_ init.length = true := by
   unfold kid at h
   split at h
   · obtain ⟨⟨name',init⟩,_,h⟩ := List.exists_of_findSome?_eq_some h
     dsimp only at h
     split at h
-    · next ok => cases h; exact ⟨init,ok.2.2.2,rfl,ok.1,ok.2.1,ok.2.2.1⟩
+    · next ok => cases h; exact ⟨init,ok.2.2.2.2,rfl,ok.1,ok.2.1,ok.2.2.1,ok.2.2.2.1⟩
     · contradiction
   · contradiction
 
@@ -102,6 +102,7 @@ structure Crafted (c : Code) (o : Outside) (s : Sym) (i n : W) where
   starts : (s.mem.slice off size).slice 0 init.length = [⟨.buf .code,at_,init.length⟩]
   fits : init.length ≤ (s.mem.slice off size).size
   copy : (c.bytes.extract at_ (at_+init.length)).toList = init
+  clear : c.clear at_ init.length = true
   flat : s.flat = true
 
 namespace Crafted
@@ -136,10 +137,10 @@ theorem symMake_crafted {o : Outside} {v i n : W} {r : List W} (h : symMake c o 
       next small =>
       split at h
       · next name at_ k kid =>
-        obtain ⟨init,known,rfl,starts,fits,copy⟩ := Code.kid_some kid
+        obtain ⟨init,known,rfl,starts,fits,copy,clear⟩ := Code.kid_some kid
         simp only [Move.make.injEq] at h
         obtain ⟨rfl,rfl⟩ := h
-        exact ⟨⟨off,size,name,init,at_,hi,hn,Nat.le_of_not_lt small,writes,known,starts,fits,copy,by simpa using flat⟩,rfl,rfl⟩
+        exact ⟨⟨off,size,name,init,at_,hi,hn,Nat.le_of_not_lt small,writes,known,starts,fits,copy,clear,by simpa using flat⟩,rfl,rfl⟩
       · contradiction
     · contradiction
   · contradiction
@@ -164,7 +165,7 @@ theorem Crafted.initcode (h : Crafted c o s i n) (img : c.For (image p)) (at_ : 
       have some_ : h.init[j]? = some h.init[j] := List.getElem?_eq_getElem lt
       rw [some_] at e ⊢
       split at e
-      · rw [img.at_ e]; rfl
+      · rw [img.at_ ((Code.byte_clear h.clear lt).trans e)]; rfl
       · contradiction
     · next le => exact (List.getElem?_eq_none (Nat.le_of_not_lt le)).symm
   have front := congrArg (Mem.den ρ) h.starts
