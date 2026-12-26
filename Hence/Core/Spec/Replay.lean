@@ -675,7 +675,7 @@ theorem Store.forced_sound {p : Spec} {l : Store} {t : String} {ks : List Nat} {
         have en : total.eval (Store.state (((table,ks),0) :: l)) nobody [] = some n' := en
         rw [en,Option.map_some] at e
         have : Store.total (((table,ks),0) :: l) table tys + s table ks = n' := by
-          have := (base.total_sound table tys).adds.diff sums.adds [ks] (by simp) (by simpa using both.2) fun x hx =>
+          have := (base.total_sound table tys).adds.diff sums.adds [ks] (by simp) (by simpa using both.2) fun x _ hx =>
             off table x fun e => hx (by simp [(Prod.mk.inj e).2])
           simpa [base,Store.state_cons] using this
         have e := (Option.some.inj e).symm

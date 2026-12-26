@@ -357,7 +357,7 @@ private theorem Adds.refill {tys : List Ty} {f g : List Nat → Nat} {n : Nat} (
   obtain ⟨S,nd,sub,all,cover,rfl,_⟩ := sum.common sum [k] (by simpa using real)
   have small := sum_le_each g f S fun x _ => less x
   have small_sum : Adds tys g (S.map g).sum := .of S nd all fun x o nz => cover x o (.inl (by have := less x; omega))
-  refine ⟨(S.map f).sum - (S.map g).sum,Nat.sub_le _ _,small_sum.move [k] (by simp) (by simpa using real) (fun x hx => ?_) ?_⟩
+  refine ⟨(S.map f).sum - (S.map g).sum,Nat.sub_le _ _,small_sum.move [k] (by simp) (by simpa using real) (fun x _ hx => ?_) ?_⟩
   · simp only [List.mem_singleton] at hx; simp [hx]
   · simp [zero]; omega
 
