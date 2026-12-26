@@ -235,7 +235,10 @@ def read(messages):
 
 
 def sources(x, messages):
-    """The files behind the specifications of this file, with what is in them now. Their paths count from its folder."""
+    """The files behind the specifications of this file, with what is in them now. Their paths count from its folder. Nobody
+    knows them after an import that has failed, so then the result is not used again."""
+    if sum(m["data"].startswith("hence-import ") for m in messages) != len(read(messages)):
+        return None
     folder = x.path.parent
     names = {name for row in read(messages) for name in row["files"]}
     return {name: core.digest((folder / name).read_bytes()) if (folder / name).is_file() else None for name in sorted(names)}
@@ -276,7 +279,7 @@ def compiled(project, x):
     object_, record, copy = x.place("lean", ".olean"), x.place("said", ".json"), x.place("text", ".lean")
     try:
         old = json.loads(record.read_text())
-        fresh = old["key"] == key and object_.is_file() and core.digest(object_.read_bytes()) == old["olean"] and sources(x, old["messages"]) == old["sources"]
+        fresh = old["key"] == key and object_.is_file() and core.digest(object_.read_bytes()) == old["olean"] and old["sources"] is not None and sources(x, old["messages"]) == old["sources"]
     except (OSError, ValueError, KeyError):
         fresh = False
     if not fresh:
@@ -390,6 +393,9 @@ def package(project, path, limit, clock, known):
     return module, spec, report
 
 
+UNCLEAR = "its statement has an error"
+
+
 def search(project, seconds, jobs):
     """Look for a counterexample to each theorem that has no proof, and for a history that meets the premises of each that has one.
     The modules with the refutations, and what was said. Each file is searched alone, since two of them can use one name for two things."""
@@ -493,7 +499,7 @@ def check(project, packages, limit, clock, jobs, seconds):
         if r["refuted"] and not r["open"] and not r["axioms"]:
             raise RuntimeError(f"{r['name']} is proved and refuted. This is a contradiction, and nothing here can be believed. Please report it")
         status = "false" if r["refuted"] else "open" if r["open"] else "assumed" if r["axioms"] else "proved"
-        tried = tried_.get((r["module"], r["name"]), {"why": "its statement has an error"} if r["unclear"] else {})
+        tried = tried_.get((r["module"], r["name"]), {"why": UNCLEAR} if r["unclear"] else {})
         if "text" in tried:
             tried = tried | {"text": told(project, module, tried["text"], tried["contract"])}
         row = dict(name=r["name"], file=shown(module.path), line=r["line"], status=status, doc=r["doc"] and r["doc"].strip(), statement=r["statement"],
@@ -526,7 +532,9 @@ def show(rows, loose):
     for r in rows:
         yield f"{r['name']}: {'rests on an axiom, so it is not proved' if r['status'] == 'assumed' else r['status']}, {r['file']}, line {r['line']}"
         yield from (f"  {x.strip()}" for x in (r["doc"] or "").splitlines())
-        yield from (f"    {x}" for x in r["statement"].splitlines())
+        # What Lean has read of a statement with an error does not help.
+        clear = r.get("search", {}).get("why") != UNCLEAR
+        yield from (f"    {x}" for x in r["statement"].splitlines() if clear)
         yield from (f"  takes for granted: {x}" for x in r["granted"])
         for p in r["errors"]:
             first, *more = p["message"].splitlines()
@@ -552,7 +560,7 @@ def show(rows, loose):
             yield from (f"  {x}" for x in r["premises"]["text"].splitlines())
         for x in r["axioms"]:
             yield f"  {x['name']} is {x['why']}: {x['statement']}"
-        if not r["about"]:
+        if not r["about"] and clear:
             yield "  speaks about no specification of the project"
         for x in r["packages"]:
             if x["holds"]:

@@ -19,11 +19,13 @@ def source (name : Ident) (file : TSyntax `str) : CommandElabM (String × Core.S
   let own := (System.FilePath.mk (← getFileName)).parent.getD "."
   let folder : System.FilePath := if given.isEmpty then own else given
   let path := folder / file.getString
+  let tell (kind : String) (row : Json) : CommandElabM Unit := unless given.isEmpty do logInfoAt name m!"hence-{kind} {row.compress}"
+  -- Without the message about the source, which stands below, the program does not know which files can repair this import.
+  tell "import" (.str file.getString)
   unless ← path.pathExists do throwErrorAt file "no such file: {file.getString}. The path counts from the folder of the file with this line"
   let files ← try Spec.Import.readFiles path catch e => throwErrorAt file "{file.getString} cannot be read: {e.toMessageData}"
   -- the names count from the folder of the source, and here they count from that of the file
   let away := Spec.Import.resolve file.getString
-  let tell (kind : String) (row : Json) : CommandElabM Unit := unless given.isEmpty do logInfoAt name m!"hence-{kind} {row.compress}"
   let row := Json.mkObj [("name",toString ((← getCurrNamespace) ++ name.getId)),("file",file.getString),("files",toJson (files.map (away ·.name)))]
   match Spec.Import.parseFiles files with
   | .error (f,line,why) => throwErrorAt file "{away f}, line {line}: {why}"

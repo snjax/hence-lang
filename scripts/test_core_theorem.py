@@ -240,6 +240,15 @@ def unclear(root):
     code, found, said = run(root)
     row = found["theorems"][0]
     need(code == 3 and row["status"] == "open" and row["search"] == {"why": "its statement has an error"}, f"a statement with an error: {said}")
+    # An import that has failed is tried again once its files are repaired, also if the file with the theorem is the same.
+    whole = (root / "Count.hence").read_text()
+    for broken in (None, whole.replace("total += n", "total += m"), 'import "Missing.hence"\n' + whole):
+        (root / "Count.hence").unlink() if broken is None else (root / "Count.hence").write_text(broken)
+        code, bad, said = run(root)
+        need(code == 3 and "Count.hence" in bad["errors"][0]["message"], f"an import that fails: {code}, {said}")
+    (root / "Count.hence").write_text(whole)
+    code, again, said = run(root)
+    need(again == found, f"the repaired import: {said}")
     need([x["line"] for x in row["errors"]] == [4] and row["errors"][0]["message"].endswith("Count.State has these fields: total"), f"the names of the state: {row['errors']}")
 
 
@@ -292,6 +301,14 @@ def ready(root):
     need("invariant first != second" in rows["Bare"]["errors"][0]["message"], f"a proposal: {rows['Bare']}")
     need(any(c["method"] == "back" for c in rows["RoundedUp"]["counterexample"]["calls"]), f"the trade that breaks it: {rows['RoundedUp']}")
     human = "\n".join(core_theorem.show(found["theorems"], []))
+    # The vault has to be the token's or that of ether, and the report shows both as they were written.
+    vaults = {"Token": ("TokenVault", "asset"), "Ether": ("EtherVault", "ether")}
+    write(root / "vaults", {f"{x}.hence": (ROOT / f"tests/core/theorems/{file}.hence").read_text().replace("../../../examples/core/", "") for x, (file, _) in vaults.items()} | {
+        "tokens/ERC20.hence": (ROOT / "examples/core/tokens/ERC20.hence").read_text(),
+        "theorems/Vaults.lean": "import Hence.Theory\nopen Hence.Core\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in vaults)
+                                + "".join(f"theorem about{x} : NoInflation {x} {asset} deposit (10^6) := by auto_hence\n" for x, (_, asset) in vaults.items())})
+    code, of_vaults, said = run(root / "vaults")
+    need(code == 0 and {r["statement"] for r in of_vaults["theorems"]} == {f"NoInflation {x} {asset} deposit (10 ^ 6)" for x, (_, asset) in vaults.items()}, f"two vaults: {said}")
     need("It holds, for example, in this history:" in human and "creates ProductPool" in human, f"a history for a proved theorem: {human}")
     need(human.count("NoArbitrage means: ") == 1 and human.count("takes for granted: ") == 3, f"the report for people: {human}")
 
