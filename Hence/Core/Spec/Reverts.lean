@@ -351,6 +351,9 @@ private def number (level n : Nat) : String :=
   if n ≥ 10^6 && 10^ten == n then paren level 6 s!"10^{ten}"
   else if n ≥ 2^64 && 2^n.log2 == n then paren level 6 s!"2^{n.log2}"
   else if n ≥ 2^64 && 2^(n+1).log2 == n+1 then paren level 4 s!"2^{(n+1).log2} - 1"
+  -- Just below the end of the words or of the addresses. No hash and no address of somebody is there.
+  else if n < 2^256 && 2^256 - n < 2^160 then paren level 4 s!"2^256 - {2^256 - n}"
+  else if n < 2^160 && 2^160 - n < 2^80 then paren level 4 s!"2^160 - {2^160 - n}"
   -- Most likely an address.
   else if n.log2 / 10 == 15 then s!"0x{String.ofList ((Nat.toDigits 16 (2^160 + n)).drop 1)}"
   -- Most likely a hash, such as the name of a role.
