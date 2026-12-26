@@ -137,6 +137,12 @@ Meaning: [`Change`](../../Hence/Core/Spec/Syntax.lean) is one change, [`result`]
 
 `require c` makes the call revert unless `c` is true. `else` says what the caller learns:
 
+<!-- around: contract Checks {
+  state balance, end: uint256
+  error NotEnough(UInt)
+  external f(amount: UInt) {
+HERE
+} } -->
 ```hence part
 require amount > 0
 require amount <= balance else NotEnough(balance)
@@ -155,6 +161,13 @@ Meaning: [`Step.require`](../../Hence/Core/Spec/Syntax.lean), and [`Reason.eval`
 
 `let x = v` names a value until the end of its block. The name never changes, and there are no variables beside the fields.
 
+<!-- around: contract Names {
+  const PRICE = 10
+  entity Guest(owner: address) { tickets: uint256 }
+  transition split(n: UInt) { return (n / 2, n - n / 2) }
+  external payable f(amount: UInt) {
+HERE
+} } -->
 ```hence part
 let me = Guest(caller)
 let fee: UInt = amount * 3 / 1000

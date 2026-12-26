@@ -8,7 +8,7 @@ What would a contract have to guarantee to rule out each failure? These four sma
 
 Suppose 100 units of collateral secure 80 of debt. A donation of 21 conserves every unit. The borrower has 79 and the reserves have 21. **The books balance, yet the loan is underwater.**
 
-```hence part
+```hence
 invariant collateral + reserves == 100
 invariant collateral == debt + headroom
 
@@ -29,7 +29,7 @@ This example uses one position and a fixed valuation. A lending market also need
 
 Take a market with 1,000 units of assets and just two share units. Withdrawing 999 costs exactly **1.998 shares**. Rounding down burns one share worth 500. The user receives 499 more than that share covers.
 
-```hence part
+```hence
 external quote(amount: UInt, assets: UInt, shares: UInt)
   where assets > 0 && shares > 0 && amount <= assets
 {
@@ -53,7 +53,7 @@ The proof covers the quote for the totals that the caller supplies. A vault must
 
 **Should borrowing during a vote change its outcome?** In [April 2022](https://bean.money/blog/beanstalk-governance-exploit), a flash loan gave an attacker enough voting power to take control of Beanstalk governance. Consider a rule that fixes each voter's weight at a checkpoint before voting opens.
 
-```hence part
+```hence
 invariant votes <= snapshot
 
 external deposit(amount: UInt) where amount <= (2^256 - 1) - live {
@@ -72,7 +72,7 @@ This models one voter and one proposal with a fixed checkpoint. A DAO must estab
 
 **Can two valid payments exceed the money received?** In [Opyn's August 2020 incident](https://medium.com/opyn/opyn-eth-put-exploit-post-mortem-1a009e3347a8), internal calls processing separate vaults could each see the entire `msg.value` of one transaction.
 
-```hence part
+```hence
 invariant unspent + first + second == 10
 
 external exercise(a: UInt, b: UInt) {
@@ -100,7 +100,7 @@ done
 
 To see a rejection, write the mistake into the bytecode. Copy `ShareBurn.hence`, change the choice to the greatest number that is not too much, and build it:
 
-```hence part
+```hence
 invariant burned * assets <= amount * shares
 burned = max ?
 ```

@@ -5,7 +5,7 @@ Each row has a sentence of the page and a source that shows it: the parser accep
 the interpreter plays a call with the expected result or data of a revert. A changed sentence is not found any more, so
 its row has to be checked again. The complete example of the page is also proved, as tests/core/small/Club.hence.
 
-test_docs.py compiles the examples of all pages."""
+scripts/test_core_docs.py compiles the examples of all pages."""
 import json, re, subprocess, sys, tempfile
 from pathlib import Path
 

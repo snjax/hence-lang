@@ -132,7 +132,7 @@ Meaning: [`Spec.create`](../../Hence/Core/Spec/Meaning.lean) runs the constructo
 
 If the conditions of a constructor contradict each other, nobody can create the contract, and it would satisfy every specification. So `hence build` looks for arguments, a payment and a sender for which the constructor succeeds. It runs this creation on the bytes of the package, and the report shows it as `example`. If there is none, the build ends:
 
-```hence open
+```hence unproved
 contract Never {
   state n: uint256
   constructor(m: uint256) {

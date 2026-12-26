@@ -86,7 +86,7 @@ def check_examples(docs):
         "incidents": ["auto/incidents/" + name + ".hence" for name in ("Solvency", "ShareBurn", "Ballot", "Exercise")],
     }
     for name, sources in examples.items():
-        blocks = [t.content.strip() for t in docs[f"docs/{name}.md"].tokens if t.type == "fence" and t.info.split()[:1] == ["hence"]]
+        blocks = [t.content.strip() for t in docs[f"docs/{name}.md"].tokens if t.type == "fence" and t.info == "hence"]
         for src in sources:
             code = (ROOT/"examples"/src).read_text()
             if not any(indent(block, " " * depth) in code for block in blocks for depth in (0, 2, 4)):
@@ -104,7 +104,7 @@ def gas_table(docs):
 def share_burn_example(docs):
     source = (ROOT/"examples/auto/incidents/ShareBurn.hence").read_text()
     snippet = dedent(source[source.index("  external quote"):source.index("  external view")]).strip()
-    if not any(t.type == "fence" and t.info.split()[:1] == ["hence"] and t.content.strip() == snippet
+    if not any(t.type == "fence" and t.info == "hence" and t.content.strip() == snippet
                for t in docs["docs/incidents.md"].tokens):
         raise ValueError("Update the example in docs/incidents.md to match ShareBurn.hence")
     # Show the two rules verbatim. The linked guide retains arguments and guards.
@@ -256,12 +256,10 @@ def render(doc, docs, files, out, repo, revision, prefix):
                 fragment = ""
         c.attrSet("href", href + ("#" + quote(fragment) if fragment else ""))
     for t in doc.tokens:
-        # The second word at an example is for tests/core/spec/test_docs.py.
-        language = (t.info.split() or [""])[0]
-        if t.type != "fence" or language not in {"hence", "lean"}:
+        if t.type != "fence" or t.info not in {"hence", "lean"}:
             continue
         t.type = "html_block"
-        t.content = f'<pre><code class="language-{language}">{highlight(t.content.rstrip())}</code></pre>\n'
+        t.content = f'<pre><code class="language-{t.info}">{highlight(t.content.rstrip())}</code></pre>\n'
     content = MD.renderer.render(doc.tokens, MD.options, {})
     content = content.replace("<table>", '<div class="scroll-table" tabindex="0"><table>').replace("</table>", "</table></div>")
     if doc.file == "docs/gas.md":

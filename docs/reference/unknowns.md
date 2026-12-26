@@ -74,7 +74,7 @@ If they allow no value, the call reverts without data. So `sell(1001)` reverts, 
 
 If several values are possible and the source does not say which one, there is no answer, and the build refuses the contract:
 
-```hence open
+```hence unproved
 contract Loose {
   state used, free: UInt
   invariant used + free <= 100

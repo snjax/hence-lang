@@ -88,7 +88,7 @@ The second request fits the amount check. Its fee would put the budget one unit 
 
 Can a later call reduce the fees? State what you expect in a [file of its own](../examples/core/properties/Allocation.hence).
 
-```hence verified
+```hence
 import "../../auto/Allocation.hence"
 
 property FeesStay of Allocation {
