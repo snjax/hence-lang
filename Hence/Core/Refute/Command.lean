@@ -270,11 +270,15 @@ def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
     let mut args ← numbers
     let mut purse := purses
     let mut k := 0
+    let places := (slots.zipIdx.filter (·.1.ty == .address)).toArray.map (·.2)
+    let own ← if out.size % 6 = 5 then pure places[← below places.size]? else pure none
     for (s,i) in slots.zipIdx do
       if s.ty == .address then
         let role := (roles.bind (·[i]?)).getD .other
         let token := 100+k
-        if role == .person || (← chance 10) then args := args.set! i (← if ← chance 60 then pure creator else among people 1)
+        -- Its own address is known before the creation, so somebody can give that too.
+        if own = some i then args := args.set! i place
+        else if role == .person || (← chance 10) then args := args.set! i (← if ← chance 60 then pure creator else among people 1)
         -- Nothing but a `require` keeps somebody from giving the same token twice. Every fifth beginning tries it, so that a
         -- search that finds nothing has seen it.
         else if k > 0 && (← chance (if out.size % 5 = 4 then 70 else 5)) then args := args.set! i (100 + (← below k))

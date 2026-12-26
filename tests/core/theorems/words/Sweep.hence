@@ -1,0 +1,16 @@
+// Pays out what it finds, also what somebody has sent to it without a call of it.
+// `∀ h : Life Sweep.spec, ∀ G : Group, h.gain G h.now.coin ≤ 0` must not be proved. The search has no gifts, so it finds nothing.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+  view balanceOf(account: address): UInt
+}
+contract Sweep {
+  endpoint Money using ERC20
+  state coin: Money
+  constructor(token: Money) { coin = token }
+  external sweep() {
+    let all = call coin.balanceOf(self)
+    pay all of coin
+  }
+}

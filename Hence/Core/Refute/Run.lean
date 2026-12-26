@@ -217,7 +217,10 @@ partial def token (me asset : Nat) (sig : Signature) (args : List Nat) : Run (Li
     let w := (← get).world
     match w.purse.move asset a b n with
     | some p => modify ({· with world := {w with purse := p}}); return sig.outputs.map fun _ => 1
-    | none => throw (.fail "the token is not covered")
+    | none =>
+      -- Honest tokens do one or the other. Whoever asks for a `true` sees no difference, and who ignores the answer does.
+      if let [k] := flat sig.outputs then if k.wire matches .bool | .ack then return [0]
+      throw (.fail "the token is not covered")
   let done := sig.outputs.map fun _ => 1
   let burn (a n : Nat) : Run (List Nat) := do
     let p := (← get).world.purse
@@ -285,6 +288,8 @@ partial def step (p : Core.Spec) (first : Bool) (c : Ctx) (f : Seat) (s : Spec.S
     let (l,window,us) ← if during.isEmpty then pure (f.store,none,f.updates) else do
       let l ← commit p first f.store f.updates
       pure (l,some (l,during),[])
+    -- A call reverts if there is no code, and nobody can put any there.
+    if a = 0 then fail "an address without code"
     let (l,rs) ← ask (.call a v sig vs trust) window l do
       if ((← get).world.host a).isSome then enter ⟨c.self,a,v,.method sig.canonical vs⟩ else
         let w := (← get).world

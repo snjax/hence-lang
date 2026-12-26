@@ -54,7 +54,8 @@ def Entry.moves (e : Entry) : List (Nat × Nat × Nat × Nat) :=
   let ether (a b v : Nat) := if v = 0 then [] else [(0,a,b,v)]
   let one (self : Nat) (x : Heard) : List (Nat × Nat × Nat × Nat) := match x.request with
     | .send a v => ether self a v
-    | .call a v sig args _ => ether self a v ++ match sig.name, args with
+    -- A token that answers `false` has moved nothing.
+    | .call a v sig args _ => ether self a v ++ if !x.reply.confirms then [] else match sig.name, args with
       | "transfer", [b,n] => [(a,self,b,n)]
       | "transferFrom", [b,c,n] => [(a,b,c,n)]
       | _, _ => []
@@ -93,7 +94,7 @@ def Story.balances (p : Core.Spec) (t : Story) (ns : Names) (since : Nat := 0) :
   let first := last t.first (t.entries.take since)
   let people := (t.entries.flatMap (·.senders) ++ [t.creator.sender]).eraseDups
   let mut out := []
-  for who in people ++ [t.creator.self] do
+  for who in (people ++ [t.creator.self]).eraseDups do
     for a in assets do
       let (x,y) := t.wealth a who since
       if x ≠ 0 || y ≠ 0 then out := out ++ [⟨ns.of who,(ethers ++ ns).of a,x,y⟩]

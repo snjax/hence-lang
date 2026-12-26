@@ -14,7 +14,8 @@ import core_solvers
 core_solvers.find()  # Lean gets the Python with Z3 by HENCE_SOLVER_PYTHON.
 SOURCES = {name: f"tests/core/refute/{name}.hence" for name in ("FairPool","BadPool","GrossPool","OpenVault","HarborLimits","QuayMarket","Chest","Auction")}
 for name in ("OneVirtualShare","OneVirtualUnit","CurvePoolRoundedUp","ordinary/Gift"): SOURCES[name.split("/")[-1]] = f"tests/core/theorems/{name}.hence"
-SOURCES["Exchange"] = "examples/core/Exchange.hence"
+SOURCES["Careless"] = "tests/core/theorems/ordinary/Careless.hence"
+SOURCES["Exchange"] = "tests/core/refute/ExchangeEqualTokens.hence"
 # What a developer would write about a contract C, in the words of Hence/Core/Theory/Words.lean.
 STATEMENTS = {
  "NoArbitrage": "NoArbitrage C first second",
@@ -42,6 +43,8 @@ STATEMENTS = {
  "Ether": "∀ h : Life C.spec, ∀ G : Group, h.gain G ether ≤ 0",
  # Only trades after the first calls, and only in a pool without a fee.
  "Trades": "NoArbitrage C left right using sell, buy if fun s => s.fee = 0",
+ # The token answers `false`, and the contract does not look.
+ "Backed": "∀ h : Life C.spec, ∀ G : Group, h.others G = [] → h.gain G h.now.coin + h.now.total ≤ 0",
  # The constructor accepts the same token for two of the coins.
  "SameToken": "NoArbitrage C (token 0) (token 1) (token 2) using exchange",
  # Others only deposit. The toll of a loan to oneself, paid back while the lender waits, raises the price before their deposits.
@@ -54,7 +57,7 @@ STATEMENTS = {
 SEEDS = {"Covered":2,"Helps":2,"ManyVictims":3,"Lasts":6,"NoInflation":1,"Toll":2}
 CASES = [("NoArbitrage","BadPool",True),("NoArbitrage","GrossPool",True),("NoArbitrage","FairPool",False),
          ("OneVictim","OpenVault",True),("OneVictim","OneVirtualShare",False),("NoInflation","OneVirtualShare",True),
-         ("ManyVictims","Chest",True),("InTime","Auction",True),("Toll","OneVirtualUnit",True),("Ether","Gift",True),("Trades","CurvePoolRoundedUp",True),("SameToken","Exchange",True),
+         ("ManyVictims","Chest",True),("InTime","Auction",True),("Toll","OneVirtualUnit",True),("Ether","Gift",True),("Trades","CurvePoolRoundedUp",True),("SameToken","Exchange",True),("Backed","Careless",True),
          ("Covered","HarborLimits",True),("Helps","HarborLimits",True),("Lasts","QuayMarket",True),("Principal","QuayMarket",False)]
 # An invariant that does not hold would hide the calls that break it from every theorem. A source, a change of it, and a part of the
 # report. Without a change nothing may be found.

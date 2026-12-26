@@ -1,0 +1,12 @@
+// The creator puts ether in and takes the same ether out again.
+// `∀ h : Life Founded.spec, ∀ G : Group, h.gain G ether ≤ 0` is false by the word and true in the real world: what the creator pays is missing.
+contract Founded {
+  state owner: address
+  state held: UInt
+  constructor() payable { owner = caller  held = paid }
+  external close() {
+    require caller == owner
+    held = 0
+    send(caller, held)
+  }
+}
