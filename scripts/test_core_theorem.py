@@ -2,11 +2,12 @@
 
     python3 -B scripts/test_core_theorem.py [PART]...
 
-The parts are honest, complete, library, empty, unclear, joined, apart, ready, functions, forged, unreadable, families,
-window and packages. They do not depend on each other.
+The parts are honest, complete, library, empty, unclear, joined, apart, ready, functions, forged, unreadable, together,
+brought, families, window and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
-false statement as proved: with an axiom, without the kernel, with replaced machine code, and with a forged report.
+false statement as proved: with an axiom, without the kernel, with replaced machine code, with a forged report, and with a
+certificate that the project brings along.
 """
 import json
 import os
@@ -18,6 +19,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+import core
 import core_theorem
 
 DRIVER = ROOT / "scripts/core.py"
@@ -495,18 +497,66 @@ def packages(root):
     other = write(root, {"Other.hence": (root / "Count.hence").read_text().replace("total += n", "total += n + 1")}) / "Other.hence"
     code, found, said = run(root, "--package", built(other, root / "Other"))
     need(code == 3 and found["reason"] == "source" and "another text" in said, f"the package of another source: {said}")
-    # The code adds n. With SUB in the place of the last ADD it takes n away.
-    damaged = shutil.copytree(package, root / "Damaged")
-    runtime = (damaged / "runtime.hex").read_text()
-    (damaged / "runtime.hex").write_text(runtime.replace("01", "03", 1))
-    code, found, said = run(root, "--package", damaged)
-    need(code == 3 and found["status"] == "rejected", f"a package with a changed byte: {code}, {said}")
+    code, found, said = run(root, "--package", taking(package, root / "Damaged"))
+    need(code == 3 and found["status"] == "rejected" and found["open"][0]["method"] == "increase(uint256)", f"a package with a changed byte: {code}, {said}")
     # Somebody can replace the code of this one, so its history does not end with this package.
     sign = write(root / "later", {"Sign.hence": (ROOT / "tests/core/small/Sign.hence").read_text(), "theorems/Sign.lean":
                  'import Hence.Theory\nopen Hence.Core Spec\nhence_import Sign from "../Sign.hence"\ntheorem same (h : Life Sign.spec) : h.me = h.me := rfl\n'})
     code, found, said = run(sign, "--package", built(sign / "Sign.hence", root / "Sign"))
     need(code == 3 and found["reason"] == "unsupported" and "the code of Sign can be replaced" in said, f"a contract whose code can be replaced: {said}")
     print("a theorem holds for its package and for no other")
+
+
+def taking(package, target):
+    """The same package with SUB in the place of the last ADD, so that `increase` takes n away. The hints fit the new code."""
+    shutil.copytree(package, target)
+    old = {x: core.read_image(package / f"{x}.hex") for x in ("runtime", "creation")}
+    code, pc, adds = old["runtime"], 0, []
+    while pc < len(code):
+        adds += [pc] if code[pc] == 1 else []
+        pc += code[pc] - 0x5e if 0x60 <= code[pc] <= 0x7f else 1
+    new = {"runtime": code[:adds[-1]] + b"\x03" + code[adds[-1] + 1:]}
+    new["creation"] = old["creation"].replace(code, new["runtime"])
+    hints = (package / "hints.json").read_text()
+    for x in old:
+        (target / f"{x}.hex").write_text(f"0x{new[x].hex()}\n")
+        hints = hints.replace(core.digest(old[x]), core.digest(new[x]))
+    (target / "hints.json").write_text(hints)
+    return target
+
+
+BROUGHT = """
+axiom nothing : False
+theorem verified.guarantee.certified : Open.Certificate (package.alone creation 0 ++ List.map Prod.snd ([] : List (String × Child))) := nothing.elim
+theorem verified : VerifiedOpen source package creation 0 [] [] := nothing.elim
+end Certificate
+"""
+
+
+def brought(root):
+    """A project can come with files in .hence/, also with a certificate for wrong code. It must not count."""
+    write(root, {"theorems/One.lean": 'import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from "../Count.hence"\n\n'
+                                      'theorem fits (h : Life Count.spec) : h.now.total < 2^256 := by\n  have := h.valid\n  simp_all [Count.Valid]\n'})
+    shutil.copy(ROOT / "examples/auto/Count.hence", root)
+    package = taking(built(root / "Count.hence", root / "Count"), root / "Taking")
+    spec = json.loads(core.specification(root / "Count.hence"))
+    main = core_theorem.family(package, spec, {"Count": spec}, {})["Count"]
+    about = core.certificate(main, [], core.BLOCK, False, None)
+    text = root / "brought.lean"
+    text.write_text(about[:about.index("core_verified ")] + BROUGHT)
+    # Under both names that it had so far, and with the record that belonged to it.
+    names = [f"{core_theorem.CERTIFICATE}_{core.digest(x.encode())[:16]}" for x in (about, json.dumps([core_theorem.engine([core.ENGINE]), about]))]
+    for x in names:
+        write(root, {f".hence/said/{x}.json": "", f".hence/lean/{x}.lean": ""})
+        object_ = root / f".hence/lean/{x}.olean"
+        out, err, code = core.lean("-o", object_, text)
+        need(code == 0, f"the forged certificate does not compile: {out}{err}")
+        report = {"creationSha256": core.digest(main.creation), "runtimeSha256": core.digest(main.runtime), "blockGasLimit": core.BLOCK, "clock": None,
+                  "callees": [], "deployment": [], "premises": [], "axioms": [], "native": [], "solvers": []}
+        (root / f".hence/said/{x}.json").write_text(json.dumps({"olean": core.digest(object_.read_bytes()), "report": report}))
+    code, found, said = run(root, "--package", package)
+    need(code == 3 and found["status"] == "rejected" and found["open"][0]["method"] == "increase(uint256)", f"a certificate that the project has brought: {code}, {said}")
+    print("not proved: a certificate that lies in the project")
 
 
 PAIR = """import Hence.Theory
@@ -543,7 +593,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, together=together, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, together=together, brought=brought, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.

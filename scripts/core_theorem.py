@@ -38,6 +38,7 @@ import os
 from pathlib import Path
 import re
 import sys
+from tempfile import TemporaryDirectory
 import threading
 
 import core
@@ -379,26 +380,16 @@ def family(path, spec, known, names):
         raise core_property.of(exc, path) from exc
 
 
-def package(project, path, spec, family, limit, clock):
-    """Verify a package and leave its certificate as a module. No file of the user takes part in this."""
+def package(folder, path, spec, family, limit, clock):
+    """Verify a package and leave its certificate as a module in this folder. No file of the user takes part in this. The audit
+    relies on the certificate, so it is made in every run: one that lies in the project could come from anybody."""
     main, *others = family.values()
     about = core.certificate(main, others, limit, False, clock)
-    key = core.digest(json.dumps([engine([core.ENGINE]), about]).encode())
-    module = f"{CERTIFICATE}_{key[:16]}"
-    folder = project.keep / "lean"
-    object_, record = folder / f"{module}.olean", project.keep / "said" / f"{module}.json"
-    try:
-        old = json.loads(record.read_text())
-        if old["olean"] == core.digest(object_.read_bytes()):
-            return module, old["report"]
-    except (OSError, ValueError, KeyError):
-        pass
-    copy = project.keep / "text" / f"{module}.lean"
-    for y in (object_, record, copy):
-        y.parent.mkdir(parents=True, exist_ok=True)
+    module = f"{CERTIFICATE}_{core.digest(about.encode())[:16]}"
+    object_, copy = folder / f"{module}.olean", folder / f"{module}.lean"
     copy.write_text(about)
     print(f"verifying the package {shown(path)}", file=sys.stderr, flush=True)
-    out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", "-o", object_, copy)
+    out, err, code, short = core.bounded("--json", f"--root={folder}", "-o", object_, copy)
     if short:
         raise RuntimeError(short)
     messages = [json.loads(line) for line in out.splitlines()]
@@ -414,10 +405,8 @@ def package(project, path, spec, family, limit, clock):
     core.agreed(report, family, limit, clock)
     callees, deployment = core.surrounded(report, family)
     premises = [{k: x[k] for k in ("contract", "assumption", "method", "condition")} for x in report["premises"]]
-    report = {"creationSha256": core.digest(main.creation), "runtimeSha256": core.digest(main.runtime), "blockGasLimit": limit, "clock": clock,
+    return module, {"creationSha256": core.digest(main.creation), "runtimeSha256": core.digest(main.runtime), "blockGasLimit": limit, "clock": clock,
               "callees": callees, "deployment": deployment, "premises": premises} | {x: report[x] for x in ("axioms", "native", "solvers")}
-    record.write_text(json.dumps({"olean": core.digest(object_.read_bytes()), "report": report}))
-    return module, report
 
 
 UNCLEAR = "its statement has an error"
@@ -518,11 +507,12 @@ def placed(project):
             if m["data"].startswith("hence-theorems ") and m["pos"]["line"] > x.text.count("\n") + 1]
 
 
-def audit(project, certificate=None, against=()):
-    """What the theorems rest on. This is what decides. scripts/core_theorem.lean runs as a program of its own if there is a C compiler."""
+def audit(project, own, certificate=None, against=()):
+    """What the theorems rest on. This is what decides. scripts/core_theorem.lean runs as a program of its own if there is a C compiler.
+    The certificate is in the folder `own`, which comes before that of the project."""
     results = [x.name for x in project.results]
     args = [*(["--package", certificate] if certificate else []), "--results", *results, "--help", *[x.name for x in project.order if x.name not in results], *against]
-    folders, path = [project.keep / "lean"], core.compiled and core.core_native.program("core_theorem")
+    folders, path = [own, project.keep / "lean"], core.compiled and core.core_native.program("core_theorem")
     if path:
         run = core.core_stop.output([*core.BOUND, str(path), *args], cwd=core.ROOT, env=core.environment(folders))
         out, err, code, short = run.stdout, run.stderr, run.returncode, None
@@ -559,8 +549,11 @@ def check(project, packages, limit, clock, jobs, seconds):
         if packages:
             files = {(x.name, row["name"]): x.path.parent / row["file"] for x in project.order for row in read(x.messages)}
             known = {name: json.loads(core.specification(file.resolve())) for name, file in files.items()}
-            found = [(path, *package(project, path, spec, parts, limit, clock), spec) for path, spec, parts in received(packages, known)]
-        audits = [(x, audit(project, x and x[1], against)) for x in found]
+        # Only now, when no file of the user runs any more.
+        with TemporaryDirectory(prefix="hence-theorem-") as own:
+            if packages:
+                found = [(path, *package(Path(own), path, spec, parts, limit, clock), spec) for path, spec, parts in received(packages, known)]
+            audits = [(x, audit(project, Path(own), x and x[1], against)) for x in found]
     rows, first, spoken = [], audits[0][1], set()
     places = {(m["module"], r["name"]): {k: r[k] for k in ("line", "column", "last", "doc", "unclear", "texts")} for m in placed(project) for r in m["rows"]}
     theorems = [r | place for r in first if (place := places.get((r["module"], r["name"])))
