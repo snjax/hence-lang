@@ -74,17 +74,13 @@ theorem symStep_make (h : symStep c s = .make cost t) :
   · obtain ⟨o,v,i,k,r,a,b',c',d⟩ := symSpecial_make h
     exact ⟨o,b,v,i,k,r,at_,a,b',c',d⟩
 
-theorem Code.kid_some {kids : List (String × EVM.Bytes)} {m : Mem} {name : String} {at_ k : Nat}
-    (h : c.kid kids m = some (name,at_,k)) : ∃ init, kids.lookup name = some init ∧ k = init.length ∧
-      m.slice 0 init.length = [⟨.buf .code,at_,init.length⟩] ∧ init.length ≤ m.size ∧
-      (c.bytes.extract at_ (at_+init.length)).toList = init ∧ c.clear at_ init.length = true := by
-  unfold kid at h
+theorem Code.kid_some {kids : List (String × EVM.Bytes)} {m : Mem} {name : String} {k : Nat}
+    (h : c.kid kids m = some (name,k)) : ∃ init, kids.lookup name = some init ∧ k = init.length ∧
+      init.length ≤ m.size ∧ (m.slice 0 init.length).spell c = some init := by
+  obtain ⟨⟨name',init⟩,_,h⟩ := List.exists_of_findSome?_eq_some h
+  dsimp only at h
   split at h
-  · obtain ⟨⟨name',init⟩,_,h⟩ := List.exists_of_findSome?_eq_some h
-    dsimp only at h
-    split at h
-    · next ok => cases h; exact ⟨init,ok.2.2.2.2,rfl,ok.1,ok.2.1,ok.2.2.1,ok.2.2.2.1⟩
-    · contradiction
+  · next ok => cases h; exact ⟨init,ok.2.2,rfl,ok.1,ok.2.1⟩
   · contradiction
 
 /-- A creation that the executor accepts, with everything it has checked. -/
@@ -93,17 +89,14 @@ structure Crafted (c : Code) (o : Outside) (s : Sym) (i n : W) where
   size : Nat
   name : String
   init : EVM.Bytes
-  at_ : Nat
   offset : i.num? = some off
   length : n.num? = some size
   small : size ≤ 49152
   writes : .readOnly false ∈ s.path
   known : o.kids.lookup name = some init
-  starts : (s.mem.slice off size).slice 0 init.length = [⟨.buf .code,at_,init.length⟩]
   fits : init.length ≤ (s.mem.slice off size).size
-  copy : (c.bytes.extract at_ (at_+init.length)).toList = init
-  clear : c.clear at_ init.length = true
   flat : s.flat = true
+  starts : ((s.mem.slice off size).slice 0 init.length).spell c = some init
 
 namespace Crafted
 variable {o : Outside} {v i n : W} {r : List W} (h : Crafted c o s i n)
@@ -136,11 +129,11 @@ theorem symMake_crafted {o : Outside} {v i n : W} {r : List W} (h : symMake c o 
       · contradiction
       next small =>
       split at h
-      · next name at_ k kid =>
-        obtain ⟨init,known,rfl,starts,fits,copy,clear⟩ := Code.kid_some kid
+      · next name k kid =>
+        obtain ⟨init,known,rfl,fits,starts⟩ := Code.kid_some kid
         simp only [Move.make.injEq] at h
         obtain ⟨rfl,rfl⟩ := h
-        exact ⟨⟨off,size,name,init,at_,hi,hn,Nat.le_of_not_lt small,writes,known,starts,fits,copy,clear,by simpa using flat⟩,rfl,rfl⟩
+        exact ⟨⟨off,size,name,init,hi,hn,Nat.le_of_not_lt small,writes,known,fits,by simpa using flat,starts⟩,rfl,rfl⟩
       · contradiction
     · contradiction
   · contradiction
@@ -155,25 +148,9 @@ theorem slice_front {xs : EVM.Bytes} {n : Nat} (h : n ≤ xs.length) : EVM.slice
 /-- The initcode that the machine reads is the one of the package, and what follows are the arguments. -/
 theorem Crafted.initcode (h : Crafted c o s i n) (img : c.For (image p)) (at_ : At ρ s p) (v : W) :
     EVM.slice p.cpu.memory h.off h.size = h.init ++ (h.sent v).data.den ρ := by
-  have copied : EVM.slice (image p) h.at_ h.init.length = h.init := by
-    refine List.ext_getElem? fun j => ?_
-    rw [slice_get]
-    split
-    · next lt =>
-      have e : (c.bytes.extract h.at_ (h.at_+h.init.length)).toList[j]? = h.init[j]? := by rw [h.copy]
-      rw [Array.getElem?_toList,Array.getElem?_extract] at e
-      have some_ : h.init[j]? = some h.init[j] := List.getElem?_eq_getElem lt
-      rw [some_] at e ⊢
-      split at e
-      · rw [img.at_ ((Code.byte_clear h.clear lt).trans e)]; rfl
-      · contradiction
-    · next le => exact (List.getElem?_eq_none (Nat.le_of_not_lt le)).symm
-  have front := congrArg (Mem.den ρ) h.starts
-  rw [Mem.slice_den,slice_front (by rw [Mem.den_length]; exact h.fits)] at front
   have front : ((s.mem.slice h.off h.size).den ρ).take h.init.length = h.init := by
-    rw [front]
-    change EVM.slice (ρ.buf .code) h.at_ h.init.length ++ [] = _
-    rw [List.append_nil,← at_.image]; exact copied
+    rw [← slice_front (by rw [Mem.den_length]; exact h.fits),← Mem.slice_den]
+    exact Mem.spell_den (fun e => by rw [← at_.image]; exact img.at_ e) h.starts
   rw [at_.flat_mem h.flat,← Mem.slice_den]
   change _ = _ ++ ((s.mem.slice h.off h.size).drop h.init.length).den ρ
   rw [Mem.drop_den]

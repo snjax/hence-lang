@@ -237,12 +237,9 @@ def Founding (P : Package) (n : Nat) (l : Leaf) : Basis → Prop
     σ.frame.readOnly = false → n ≤ (σ.buf .code).length → P.Ticks σ.base.ledger.state.timestamp.val →
     l.Founds P n L.writes σ
 
-/-- The leaf returns the runtime, which stands inside the initcode. -/
+/-- The leaf returns the runtime, from the initcode or from numbers. -/
 def Leaf.carries (P : Package) (init : Bytes) (l : Leaf) : Bool :=
-  match l.data with
-  | [⟨.buf .code,off,n⟩] => n = P.runtime.length && off + n ≤ init.length &&
-      (init.drop off).take n = P.runtime
-  | _ => false
+  l.data.spell {bytes := init.toArray, dest := #[]} = some P.runtime
 
 end Exec
 
@@ -312,23 +309,10 @@ theorem Leaf.Presumes.placed (h : l.Presumes P init σ o) : l.Placed P σ Spec.S
 
 theorem Leaf.Presumes.returns (h : l.Presumes P init σ o) (ok : l.carries P init = true) :
     l.data.den σ = P.runtime := by
-  unfold Leaf.carries at ok
-  split at ok
-  · next off n e =>
-    simp only [Bool.and_eq_true,decide_eq_true_eq] at ok
-    obtain ⟨⟨len,inside⟩,same⟩ := ok
-    rw [e]
-    change EVM.slice (σ.buf .code) off n ++ [] = _
-    rw [List.append_nil,h.code]
-    unfold EVM.slice Package.initcode
-    have part : ((init ++ o.data).drop off).take n = P.runtime := by
-      rw [List.drop_append_of_le_length (by omega),List.take_append_of_le_length
-        (by rw [List.length_drop]; omega),same]
-    rw [part,len]
-    dsimp only
-    rw [Nat.sub_self]
-    exact List.append_nil _
-  · cases ok
+  refine Mem.spell_den (fun {i b} e => ?_) (of_decide_eq_true ok)
+  simp only [Code.byte,Code.clear,List.all_nil,↓reduceIte,List.getElem?_toArray] at e
+  rw [h.code]
+  exact (List.getElem?_append_left (List.getElem?_eq_some_iff.mp e).1).trans e
 
 end Exec
 

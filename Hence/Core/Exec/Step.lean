@@ -339,14 +339,57 @@ def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m 
         path := .test (.bin .lt (.var id) (.lit 2)) true :: s.path}
   | _, _, _, _ => .stuck "symbolic range of a call"
 
-/-- The child whose initcode the code has at `at_`, if `m` starts with a copy of it. -/
-def Code.kid (c : Code) (kids : List (String × EVM.Bytes)) (m : Mem) : Option (String × Nat × Nat) :=
-  match m with
-  | ⟨.buf .code,at_,_⟩ :: _ => kids.findSome? fun (name,init) =>
-    if m.slice 0 init.length = [⟨.buf .code,at_,init.length⟩] ∧ init.length ≤ m.size ∧
-      (c.bytes.extract at_ (at_+init.length)).toList = init ∧ c.clear at_ init.length = true ∧ kids.lookup name = some init
-    then some (name,at_,init.length) else none
+/-- The bytes, if the input has no say in them: numbers and pieces of the code without holes. -/
+def Chunk.spell (code : Code) (c : Chunk) : Option EVM.Bytes :=
+  match c.src with
+  | .word (.lit n) => some (slice (write 32 (n % modulus)) c.off c.len)
+  | .buf .code => if c.off+c.len ≤ code.bytes.size ∧ code.clear c.off c.len = true then some (code.bytes.extract c.off (c.off+c.len)).toList else none
+  | .zero => some (List.replicate c.len 0)
   | _ => none
+
+def Mem.spell (code : Code) : Mem → Option EVM.Bytes
+  | [] => some []
+  | c :: m => match c.spell code, spell code m with
+    | some a, some b => some (a++b)
+    | _, _ => none
+
+theorem slice_known {code : Code} {image : EVM.Bytes} (at_ : ∀ {i : Nat} {b : UInt8}, code.byte i = some b → image[i]? = some b)
+    {off n : Nat} (fit : off+n ≤ code.bytes.size) (free : code.clear off n = true) :
+    slice image off n = (code.bytes.extract off (off+n)).toList := by
+  refine slice_ext (slice_length _ _ _) (by rw [Array.length_toList,Array.size_extract]; omega) fun i lt => ?_
+  have here : code.bytes[off+i]? = some (code.bytes[off+i]'(by omega)) := Array.getElem?_eq_getElem (by omega)
+  rw [slice_get,ite_eq_left lt,at_ ((Code.byte_clear free lt).trans here),Array.getElem?_toList,Array.getElem?_extract,ite_eq_left (by omega),here]
+  rfl
+
+theorem Mem.spell_den [Hash] {ρ : Val} {code : Code} (at_ : ∀ {i : Nat} {b : UInt8}, code.byte i = some b → (ρ.buf .code)[i]? = some b)
+    {m : Mem} {bs : EVM.Bytes} (h : m.spell code = some bs) : m.den ρ = bs := by
+  induction m generalizing bs with
+  | nil => cases h; rfl
+  | cons c m ih =>
+    unfold spell at h
+    split at h
+    · next a b ha hb =>
+      cases h
+      change c.den ρ ++ Mem.den ρ m = _
+      rw [ih hb]
+      congr 1
+      unfold Chunk.spell at ha
+      unfold Chunk.den
+      split at ha
+      · next n e => cases ha; rw [e,Src.den,W.den]
+      · next e =>
+        split at ha
+        · next fit => cases ha; rw [e]; exact slice_known at_ fit.1 fit.2
+        · contradiction
+      · next e => cases ha; rw [e]; exact slice_nil _ _
+      · contradiction
+    · contradiction
+
+/-- The child whose initcode stands at the start of `m`, and the length of this code. -/
+def Code.kid (c : Code) (kids : List (String × EVM.Bytes)) (m : Mem) : Option (String × Nat) :=
+  kids.findSome? fun (name,init) =>
+    if init.length ≤ m.size ∧ (m.slice 0 init.length).spell c = some init ∧ kids.lookup name = some init
+    then some (name,init.length) else none
 
 /-- What is wrong when the code creates a contract that nobody verified. This is a fault of the code and
 not something that the engine cannot follow. -/
@@ -365,7 +408,7 @@ def symMake (c : Code) (o : Outside) (s : Sym) (value i n : W) (rest : List W) :
     | some i, some n =>
       if 49152 < n then .stuck "initcode that is too long" else
       match c.kid o.kids (s.mem.slice i n) with
-      | some (name,_,k) =>
+      | some (name,k) =>
         let id := s.vars
         .make (32000 + grow s i n + 2 * words n)
           {s.step (.var id :: rest) with
