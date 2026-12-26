@@ -151,6 +151,8 @@ private structure Session where
   idle : List Server := []
   /-- Starting the solver has failed: it is not installed. -/
   absent : Bool := false
+  /-- How many questions have been put. Each one gets the next number. -/
+  asked : Nat := 0
   known : Ordered.Map String Answer := {}
   /-- Statements that the solver has proved in this run, by the name of their axiom. -/
   proved : NameMap Expr := {}
@@ -168,11 +170,21 @@ def noting (report : MessageData) : BaseIO MessageData := do
   return m!"{report}\nZ3 was needed and did not start with `{← python} scripts/solver_server.py`, so this goal may still \
     have a proof. HENCE_SOLVER_PYTHON names the Python that has Z3 (requirements-solvers.txt)."
 
+/-- Puts one question to a solver. It has to repeat the number of the question in front of its answer. So an answer
+to another question, which came late or twice, is none. -/
+private def put (server : Server) (text : String) : IO (Option Answer) := do
+  let n ← session.modifyGet fun s => (s.asked,{s with asked := s.asked+1})
+  server.stdin.putStrLn s!"{n} {text}"; server.stdin.flush
+  let said ← server.stdout.getLine
+  if said == s!"{n} unsat\n" then return some .proved
+  if said == s!"{n} sat\n" then return some .refuted
+  if said == s!"{n} unknown\n" then return some .unknown
+  return none
+
 private def start : IO (Option Server) := do
   let cmd ← python
   let s ← IO.Process.spawn {cmd, args := #["scripts/solver_server.py"], stdin := .piped, stdout := .piped, stderr := .null}
-  s.stdin.putStrLn "(assert true)"; s.stdin.flush
-  return if (← s.stdout.getLine) == "sat\n" then some s else none
+  return if (← put s "(assert true)") == some .refuted then some s else none
 
 private def send (text : String) : BaseIO Answer := do
   let s ← session.get
@@ -187,20 +199,13 @@ private def send (text : String) : BaseIO Answer := do
         | .ok x => return x
         | .error _ => return none : BaseIO (Option Server))
     | session.modify ({· with absent := true}); return .unknown
-  let ask : IO (Option Answer) := do
-    server.stdin.putStrLn text; server.stdin.flush
-    match ← server.stdout.getLine with
-    | "unsat\n" => return some .proved
-    | "sat\n" => return some .refuted
-    | "unknown\n" => return some .unknown
-    | _ => return none
-  match ← ask.toBaseIO with
+  match ← (put server text).toBaseIO with
   | .ok (some a) =>
     session.modify fun s => {s with idle := server :: s.idle, known := s.known.insert text a}
     return a
-  -- This solver has ended: it goes, and the next question starts another. The same question would end that one too,
-  -- so its answer is kept as unknown. If the clock ended the solver, that can depend on the load of the machine. It
-  -- can cost a proof but never make one, since only unsat counts.
+  -- This solver has ended, or it has answered something else: it goes, and the next question starts another. The same
+  -- question would end that one too, so its answer is kept as unknown. If the clock ended the solver, that can depend on
+  -- the load of the machine. It can cost a proof but never make one, since only unsat counts.
   | _ =>
     session.modify fun s => {s with known := s.known.insert text .unknown}
     return .unknown

@@ -81,6 +81,52 @@ class Missing(unittest.TestCase):
                     run()
 
 
+# The first is true. The second is false, since 30058 is such a sum, but only the solver finds that out.
+SUM = "example" + GOALS.split("example")[1]
+CLAIMS = "import Hence.Core.Tactic\n" + SUM + SUM.replace("30000", "30058")
+# A solver that says SAID instead of what is right, except to the question with which it starts. BEFORE is the last right answer.
+BROKEN = """import subprocess, sys
+server = subprocess.Popen([sys.executable, "-B", *sys.argv[1:]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+before = ""
+for question in sys.stdin:
+    server.stdin.write(question)
+    server.stdin.flush()
+    right, number = server.stdout.readline(), question.split()[0]
+    print(right if question.split(" ", 1)[1] == "(assert true)\\n" else SAID, end="", flush=True)
+    before = right
+"""
+
+
+class Broken(unittest.TestCase):
+    """An answer counts only for its own question."""
+    def proved(self, said):
+        """Which of the two claims Lean proves with such a solver."""
+        with TemporaryDirectory() as tmp:
+            program, python, claims = (Path(tmp) / name for name in ("broken.py", "python", "Claims.lean"))
+            program.write_text(BROKEN.replace("SAID", said))
+            python.write_text(f'#!/bin/sh\nexec "{PYTHON}" -B "{program}" "$@"\n')
+            python.chmod(0o700)
+            claims.write_text(CLAIMS)
+            with patch.object(core_solvers, "find", return_value=str(python)):
+                out, err, _ = core.lean(claims)
+        lines = [int(n) for n in re.findall(r"^\S+?:(\d+):\d+: error: core_arith: ", out, flags=re.M)]
+        self.assertEqual(out.count(": error"), len(lines), out + err)
+        return [not any(first <= n < first + 3 for n in lines) for first in (2, 5)]
+
+    def test_a_solver_that_is_right(self):
+        self.assertEqual(self.proved("right"), [True, False])
+
+    def test_a_wrong_answer_is_believed(self):
+        """So the false claim reaches the solver, and the tests below say something."""
+        self.assertEqual(self.proved('f"{number} unsat\\n"'), [True, True])
+
+    def test_an_answer_to_another_question(self):
+        for what, said in (("one question late", "before"), ("each answer twice", "right + right"), ("the wrong number", 'f"{int(number) + 1} unsat\\n"'),
+                           ("no number", '"unsat\\n"'), ("more behind the answer", 'f"{number} unsat {number}\\n"')):
+            with self.subTest(what):
+                self.assertFalse(self.proved(said)[1])
+
+
 PROGRAMS = (
     ("scripts/core.py", "build", "examples/auto/Limits.hence", "PACKAGE"), ("scripts/core.py", "verify", "examples/auto/Limits.hence", "PACKAGE"),
     ("scripts/core_corpus.py",), ("scripts/core_property.py", "examples/core/properties/ShareLedger.hence"),
@@ -174,9 +220,11 @@ class Solver(unittest.TestCase):
         self.assertEqual(solver_server.answer(f"products {text}(check-sat!)"), "unknown")
 
     def test_the_process_that_lean_starts(self):
+        texts = ["(assert true)", *EASY, "(assert (= v0 1))", "(check-sat!)", HARD[0]]
         run = subprocess.run([PYTHON, "scripts/solver_server.py"], cwd=ROOT, text=True, capture_output=True, check=True,
-                             input="\n".join(["(assert true)", *EASY, "(assert (= v0 1))", "(check-sat!)", HARD[0]]) + "\n")
-        self.assertEqual(run.stdout.split(), ["sat", "unsat", "unsat", "sat", "sat", "unsat", "unknown", "unknown", "unsat"])
+                             input="".join(f"{7 * i} {text}\n" for i, text in enumerate(texts)))
+        self.assertEqual(run.stdout.splitlines(), [f"{7 * i} {said}" for i, said in enumerate(
+            ["sat", "unsat", "unsat", "sat", "sat", "unsat", "unknown", "unknown", "unsat"])])
 
     def test_the_second_solver_decides_what_the_first_does_not(self):
         text = (ROOT / "tests/core/solver_second.smt2").read_text()

@@ -1,7 +1,7 @@
 """Answers queries of Lean, one per line, until the input ends.
 
-Each line holds SMT-LIB declarations and assertions. The answer is unsat, sat or
-unknown; an error is unknown as well. Only unsat is ever used as a proof.
+Each line holds a number and then SMT-LIB declarations and assertions. The answer is the same number with unsat, sat
+or unknown; an error is unknown as well. Only unsat is ever used as a proof, and only for the question with this number.
 
 An easy query goes to Z3 alone. A hard one goes to Z3, case by case, and to cvc5 at the same time, and the
 first answer counts. These queries are linear. One that multiplies unknowns says so in its first word and
@@ -196,9 +196,10 @@ if __name__ == "__main__":
     for line in sys.stdin:
         # These signals end the process, and Lean starts another.
         limited()
+        number, _, text = line.partition(" ")
         try:
-            said = answer(line)
+            said = answer(text)
         except z3.Z3Exception:
             said = "unknown"
         limited(0, 0)
-        print(said, flush=True)
+        print(number, said, flush=True)
