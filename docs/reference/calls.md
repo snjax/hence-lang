@@ -128,6 +128,7 @@ Rejected  source
 
 * **Calls run in the order in which they are written.** Each one gets what the lines above it have computed. All fields still have the values from before the call of your own method, see [All changes happen at once](methods.md#all-changes-happen-at-once).
 * **A call that fails makes yours fail.** The other contract reverts, has no code, or answers with less than the interface says. There is no way to go on.
+* **Your method fails without a reason then.** Code that exists already may say something, so for such code a reason can stand behind the call: a text or an error as behind [`require`](methods.md#conditions), or `else its reason`, which passes on the data with which the other contract has refused. `verify` proves it, and `build` refuses such a source.
 * **An answer that does not fit its type counts as a failure.** An example is a `uint8` above 255.
 * **An answer `false` is no failure.** `call token.transfer(to, n)` goes on after it, and `require call token.transfer(to, n)` does not.
 * **The other contract gets all the gas** that is left, except for what your method still needs and the 64th part that the EVM keeps back.
@@ -151,7 +152,7 @@ Payment     = "send" "(" Expression "," Expression ")" [ "with" number "gas" ]
 | `pay n of token` | `require call token.transfer(caller, n)` |
 | `pay n of token to a` | `require call token.transfer(a, n)` |
 
-`receive` takes tokens that the owner has approved for your contract before. The short forms and `send` can name an error too, as in `receive n of asset else NotPaid()`.
+`receive` takes tokens that the owner has approved for your contract before. For code that exists already, a [reason](#call-a-method) can stand behind the short forms and `send` too, as in `receive n of asset else NotPaid()`.
 
 * **Some tokens answer nothing,** such as USDT. With the interface above every payment with them reverts. [`bool?`](abi.md) in the `abi` section accepts an empty answer.
 * **Your contract does not see how much arrived.** If a token keeps a fee for itself, less arrives than your fields say. If you want to use such tokens, ask for `balanceOf(self)` before and after the payment.

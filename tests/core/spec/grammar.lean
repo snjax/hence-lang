@@ -19,7 +19,6 @@ open Lean Hence.Core Spec Surface
 partial def tree : Surface.Term → Json
   | .num n => .arr #["num",n]
   | .address n => .arr #["address",n]
-  | .word n => .arr #["word",n]
   | .text s => .arr #["text",s]
   | .name x => .arr #["name",x]
   | .field t x => .arr #["field",tree t,x]

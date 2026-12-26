@@ -85,6 +85,7 @@ These words have a meaning in one place, and are free as names everywhere else:
 | `nondecreasing` | In [invariants](invariants.md) |
 | `pay`, `of`, `from`, `to`, `value`, `with`, `gas` | In [calls and payments](calls.md) |
 | `invalid` | Behind [`else`](methods.md#conditions), for code that exists already |
+| `its`, `reason` | Behind `else` at a [call](calls.md#call-a-method), for code that exists already |
 | `using`, `assumed`, `certified`, `assumption` | In front of or behind the name of an [`endpoint`](calls.md) |
 | `as` | In the [`abi` section](abi.md#another-name-outside) |
 | `property` | In a file of [properties](../checking/properties.md) |
