@@ -44,7 +44,9 @@ comment: commands such as <!-- sh: hence examples -->, and an example that other
     -->
 
 In a text, … stands for anything within a line, and for any lines if it is alone in a line. Spaces at the ends of a line do not
-count. A block in another language is not tested, but a block without a language is an error.
+count. Below "For example with" a number stands for any number: which call the search finds first may change with every version.
+What the call breaks, in which method and line, and what it passes and changes still has to agree.
+A block in another language is not tested, but a block without a language is an error.
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
@@ -198,10 +200,14 @@ def prepared(page, text):
 
 def stands(text, said):
     """Whether these lines stand in what a command said."""
-    rows = []
+    rows, example = [], False
     for line in text.strip("\n").split("\n"):
         line = line.strip()
-        rows.append(r"(?:.*\n)*?" if line == "…" else r"[ \t]*" + ".*?".join(map(re.escape, line.split("…"))) + r"[ \t]*\n")
+        row = ".*?".join(map(re.escape, line.split("…")))
+        if example:
+            row = re.sub(r"\b\d+\b", r"\\d+", row)
+        rows.append(r"(?:.*\n)*?" if line == "…" else r"[ \t]*" + row + r"[ \t]*\n")
+        example = example or line == "For example with"
     return re.search("^" + "".join(rows), said.rstrip("\n") + "\n", re.M) is not None
 
 

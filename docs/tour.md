@@ -99,7 +99,7 @@ sell(uint256), line 8, success 2.3
       sold 0 → 3, free 498
 ```
 
-The numbers are a state and a call that break the rule: with 498 free seats and 3 more sold there would be 501. `success 2.3` says where the proof stopped, and you do not need it.
+The numbers are a state and a call that break the rule: with 498 free seats and 3 more sold there would be 501. They are an example, and Hence may show you others. `success 2.3` says where the proof stopped, and you do not need it.
 
 ## 4. Let Hence find the value
 
