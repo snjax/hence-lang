@@ -54,9 +54,11 @@ def Range.below (a b : Range) : Range :=
   | _, _ => .bit
 
 def Bin.wide : Bin → Range → Range → Range
-  | .add, a, b => Range.fits (a.1+b.1,a.2+b.2)
+  | .add, a, b => -- compilers subtract a constant by adding its complement, and then every sum passes 2^256
+    if modulus ≤ a.1+b.1 ∧ a.2+b.2 < 2*modulus then (a.1+b.1-modulus,a.2+b.2-modulus) else Range.fits (a.1+b.1,a.2+b.2)
   | .mul, a, b => Range.fits (a.1*b.1,a.2*b.2)
-  | .sub, a, b => if b.2 ≤ a.1 then (a.1-b.2,a.2-b.1) else .full
+  | .sub, a, b => if b.2 ≤ a.1 then (a.1-b.2,a.2-b.1) else
+    if a.2 < b.1 ∧ b.2 ≤ modulus then (a.1+modulus-b.2,a.2+modulus-b.1) else .full
   | .div, a, _ => (0,a.2)
   | .mod, a, b => (0,min a.2 (b.2-1))
   | .lt, a, b => a.less b
@@ -191,6 +193,11 @@ private theorem Bin.wide_has (op : Bin) {a b : Range} {x y : Nat} (hx : a.Has x)
   obtain ⟨b1,b2⟩ := hy
   cases op <;> simp only [Bin.wide]
   case add =>
+    split
+    · next h =>
+      simp only [eval]
+      rw [show x+y = x+y-modulus+modulus by omega,Nat.add_mod_right,Nat.mod_eq_of_lt (by omega)]
+      constructor <;> dsimp only <;> omega
     unfold Range.fits; split
     · next h =>
       dsimp only at h
@@ -214,6 +221,10 @@ private theorem Bin.wide_has (op : Bin) {a b : Range} {x y : Nat} (hx : a.Has x)
       have e : (x+modulus-y)%modulus = x-y := by
         rw [show x+modulus-y = x-y+modulus by omega,Nat.add_mod_right,Nat.mod_eq_of_lt (by omega)]
       rw [e]
+      constructor <;> dsimp only <;> omega
+    split
+    · simp only [eval]
+      rw [Nat.mod_eq_of_lt (by omega)]
       constructor <;> dsimp only <;> omega
     · exact Range.full_has w
   case div => exact ⟨Nat.zero_le _,Nat.le_trans (Nat.div_le_self _ _) a2⟩
