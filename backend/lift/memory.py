@@ -86,21 +86,21 @@ class Memory:
     def copy(self):
         return Memory({b: dict(a) for b, a in self.areas.items()})
 
-    def clear(self, area, at, n):
+    @staticmethod
+    def clear(area, at, n):
+        """Make room for N bytes at AT. What a piece of unknown length may have lost is unknown afterwards, and never zero."""
         for start in list(area):
             p = area[start]
             m = size(p)
-            if not isinstance(m, int) or not isinstance(n, int):
-                if start >= at or not isinstance(m, int):
-                    del area[start]
-                continue
-            if start >= at+n or start+m <= at:
+            end = start+m if isinstance(m, int) else None
+            if end is not None and end <= at or isinstance(n, int) and start >= at+n:
                 continue
             del area[start]
             if start < at:
                 area[start] = part(p, 0, at-start)
-            if start+m > at+n:
-                area[at+n] = part(p, at+n-start, start+m-at-n)
+            if isinstance(n, int) and (end is None or end > at+n):
+                rest = max(start, at+n)
+                area[rest] = ("other", ("behind", p, rest-start), "?") if end is None else part(p, rest-start, end-rest)
 
     def write(self, place, pieces):
         base, at = term.split(place)

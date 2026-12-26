@@ -44,24 +44,49 @@ def width(type):
     return int(digits) if digits.isdigit() else 256
 
 
-def bitfield(x, shift, n):
-    """The bits of X from SHIFT on, N of them."""
+def bitfield(x, shift, n, width=term.bits):
+    """The bits of X from SHIFT on, N of them. WIDTH says how many bits a word has."""
     if isinstance(x, int):
         return x >> shift & mask(n)
+    if width(x) <= shift:
+        return 0
+    if shift == 0 and width(x) <= n:
+        return x
     if x[0] == "or":
-        return op("or", bitfield(x[1], shift, n), bitfield(x[2], shift, n))
+        return op("or", bitfield(x[1], shift, n, width), bitfield(x[2], shift, n, width))
     if x[0] == "and" and isinstance(x[1], int):
         m = x[1] >> shift & mask(n)
-        return 0 if m == 0 else bitfield(x[2], shift, n) if m == mask(n) else op("and", m, bitfield(x[2], shift, n))
+        return 0 if m == 0 else bitfield(x[2], shift, n, width) if m == mask(n) else op("and", m, bitfield(x[2], shift, n, width))
     if x[0] == "shr" and isinstance(x[1], int):
-        return bitfield(x[2], shift+x[1], n) if shift+x[1] < 256 else 0
+        return bitfield(x[2], shift+x[1], n, width) if shift+x[1] < 256 else 0
     if x[0] == "shl" and isinstance(x[1], int) or x[0] == "sum" and x[1] == 0 and len(x[2]) == 1 and x[2][0][1] & (x[2][0][1]-1) == 0:
         k, y = (x[1], x[2]) if x[0] == "shl" else (x[2][0][1].bit_length()-1, x[2][0][0])
         if shift >= k:
-            return bitfield(y, shift-k, n)
+            return bitfield(y, shift-k, n, width)
         if shift+n <= k:
             return 0
     return op("and", mask(n), op("shr", shift, x))
+
+
+def at(x, size):
+    """The word X for this number of bytes in the calldata, or None if it depends on something else."""
+    if isinstance(x, int):
+        return x
+    if x == ("calldatasize",):
+        return size
+    if x[0] == "sum":
+        parts = [(at(t, size), k) for t, k in x[2]]
+        return None if any(v is None for v, _ in parts) else (x[1] + sum(v*k for v, k in parts)) % WORD
+    if x[0] in ("load", "tload", "phi", "calldataload", "replyword", "unknown", "hashbytes", "ok", "created") or len(x) == 1:
+        return None
+    parts = [at(y, size) for y in x[1:]]
+    return None if None in parts else op(x[0], *parts)
+
+
+def always(c, truth, least=4):
+    """Whether C is TRUTH for every number of bytes that a transaction can have. It looks at some numbers only."""
+    found = {at(c, n) for n in (least, least+1, least+31, least+32, 1000, 49152, 2**20, 2**24)}
+    return None not in found and all(bool(v) == truth for v in found)
 
 
 class Path:
@@ -69,11 +94,11 @@ class Path:
     def __init__(self, draft, inputs):
         self.draft, self.inputs = draft, inputs     # the head of the arguments: byte -> (name, type)
         self.loads, self.stores, self.exact, self.lines = {}, [], set(), []
-        self.positive = set()
+        self.positive, self.small = set(), {}       # what is not zero, and how many bits a word has at most
 
     def copy(self):
         p = Path(self.draft, self.inputs)
-        p.loads, p.stores, p.exact, p.positive = dict(self.loads), list(self.stores), set(self.exact), set(self.positive)
+        p.loads, p.stores, p.exact, p.positive, p.small = dict(self.loads), list(self.stores), set(self.exact), set(self.positive), dict(self.small)
         return p
 
     # Types
@@ -110,6 +135,9 @@ class Path:
                 n = min(n, width(t[0]["type"]))
             elif f := self.part(x):
                 n = min(n, f[0]["bits"])
+            elif x[0] == "and" and isinstance(x[1], int):
+                n = min(n, self.width(x[2]))
+            n = min(n, self.small.get(x, 256))
         return n
 
     # Storage
@@ -160,7 +188,7 @@ class Path:
             other, theirs = self.tables(slot)
             if any(u is t for u in other):
                 same = " && ".join(f"{self.say(a, kind(y))} == {self.say(b, kind(y))}" for a, b, y in zip(keys, theirs, t["keys"]))
-                out = f"(if {same or 'true'} then {self.say(bitfield(value, t['shift'], t['bits']), kind(t['type']))} else {out})"
+                out = f"(if {same or 'true'} then {self.say(bitfield(value, t['shift'], t['bits'], self.width), kind(t['type']))} else {out})"
         return out
 
     # Numbers
@@ -258,11 +286,21 @@ class Path:
                 self_, a, b = m
                 return f"{self.say(a)} * {self.say(b)} {'<' if truth else '>='} 2^256"
             return f"({self.test(c[1], truth)} {word_} {self.test(c[2], truth)})"
+        if k == "slt":
+            low = [self.width(y) < 256 for y in c[1:]]
+            if all(low):
+                return self.test(op("lt", *c[1:]), truth)
+            a, b = self.say(c[1]), self.say(c[2])       # a word from 2^255 on is negative
+            half = [f"{y} >= 2^255" for y in (a, b)]
+            less = f"(if {half[0]} then ({b} < 2^255 || {a} < {b}) else ({b} < 2^255 && {a} < {b}))"
+            return less if truth else f"!{less}"
         if k == "lt":
             if (w := self.wraps(c)) is not None:
                 up, a, b = w
                 return f"{self.say(a)} {'+' if up else '<'} {self.say(b)}" + (f" {'>=' if truth else '<'} 2^256" if up else "") if up or truth else \
                     f"{self.say(a)} >= {self.say(b)}"
+            if (d := self.below(c)) is not None:
+                return f"{self.say(d[0])} {'>=' if truth else '<'} {self.say(d[1])}"
             return f"{self.say(c[1])} {'<' if truth else '>='} {self.say(c[2])}"
         if k == "eq":
             have = next((self.type(y) for y in c[1:] if isinstance(y, tuple)), "number")
@@ -290,6 +328,24 @@ class Path:
                 return False, x, d
         return None
 
+    def below(self, c):
+        """`(a - b) mod 2^256 < 2^n` with a < 2^n and b < 2^256 - 2^n + 1 says b <= a: this is how small types test a difference. Returns a and b."""
+        if not (isinstance(c[2], int) and (n := term.low(c[2]-1)) and isinstance(c[1], tuple) and c[1][0] == "sum" and n < 255):
+            return None
+        const, parts = signed(c[1][1]), c[1][2]
+        up = term.total(const if const > 0 else 0, {t: k for t, k in parts if signed(k) > 0})
+        down = term.total(-const if const < 0 else 0, {t: -signed(k) for t, k in parts if signed(k) < 0})
+        if down == 0 or self.width(up) > n or self.width(down) > n or isinstance(up, tuple) and up[0] == "sum" or isinstance(down, tuple) and down[0] == "sum":
+            return None
+        return up, down
+
+    def decided(self, c, truth):
+        """Whether the path already says that C is TRUTH."""
+        if c[0] == "lt" and not truth:
+            w = self.wraps(c)
+            return op("sub", c[1], c[2]) in self.exact or w is not None and op("add" if w[0] else "sub", *w[1:]) in self.exact
+        return False
+
     @staticmethod
     def product(c):
         """`a == 0 || a * b / a == b` tests a product."""
@@ -304,6 +360,12 @@ class Path:
         return None
 
     def learn(self, c, truth):
+        if c[0] == "slt" and all(self.width(y) < 256 for y in c[1:]):
+            c = op("lt", *c[1:])
+            if isinstance(c, int):
+                return
+            if c[0] == "iszero":
+                c, truth = c[1], not truth
         if c[0] == "lt" and not truth:
             if (w := self.wraps(c)):
                 up, a, b = w
@@ -313,6 +375,10 @@ class Path:
         if c[0] == "lt" and truth:
             self.exact.add(op("sub", c[2], c[1]))
             self.positive.add(c[2])
+            if self.below(c):
+                self.exact.add(c[1])
+            if isinstance(c[2], int) and (n := term.low(c[2]-1)):
+                self.small[c[1]] = min(n, self.small.get(c[1], 256))
         if (m := self.product(c)) and truth:
             self.exact.add(m[0])
         if c[0] not in term.TRUTH and truth:
@@ -334,6 +400,8 @@ class Draft:
 
     def implied(self, c, truth, p):
         """The signature of a method already says it: enough calldata, arguments of their types, no ether."""
+        if always(c, truth, 4 + 32*len(p.inputs)):
+            return True
         if c == ONE and not truth or c[0] == "lt" and c[1] == ("calldatasize",) and not truth:
             return True
         if c[0] == "or" and not truth:
@@ -341,10 +409,8 @@ class Draft:
         if c[0] == "eq" and truth:
             return any(x[0] == "and" and x[2] == y and (n := term.low(x[1])) and y[0] == "calldataload" and y[1] in p.inputs and width(p.inputs[y[1]][1]) == n
                        for x, y in (c[1:], c[:0:-1]) if isinstance(x, tuple) and isinstance(y, tuple))
-        if not truth and c[0] == "shr" and isinstance(c[1], int) and c[2][0] == "calldataload" and c[2][1] in p.inputs:
-            return width(p.inputs[c[2][1]][1]) == c[1]
-        if not truth and c[0] == "lt" and isinstance(c[1], int) and c[2][0] == "calldataload" and c[2][1] in p.inputs:
-            return mask(width(p.inputs[c[2][1]][1])) == c[1]
+        if truth and c[0] == "lt" and isinstance(c[2], int) and c[1][0] == "calldataload" and c[1][1] in p.inputs:
+            return 1 << width(p.inputs[c[1][1]][1]) == c[2]
         return False
 
     def otherwise(self, pieces, p):
@@ -371,6 +437,28 @@ class Draft:
         return [word(m.read(skip+32*i, 32)) for i in range(n)]
 
     def method(self, m, tree):
+        inputs, names = self.arguments(m)
+        p = Path(self, inputs)
+        self.outputs = [x for o in m["outputs"] for x in self.flat(o)]
+        view = "view " if m.get("stateMutability") in ("view", "pure") else "payable " if m.get("stateMutability") == "payable" else ""
+        outs = [self.typed(o["type"]) for o in self.outputs]
+        head = f"  external {view}{m['name']}({', '.join(names)})" + (f": {outs[0]}" if len(outs) == 1 else f": ({', '.join(outs)})" if outs else "")
+        return [f"{head} {{", *self.block(tree, p, "    "), "  }"]
+
+    def constructor(self, tree):
+        m = next((m for m in self.build.get("abi", []) if m.get("type") == "constructor"), {"inputs": []})
+        inputs, names = self.arguments(m)
+        self.outputs = []
+        body = self.block(tree, Path(self, inputs), "    ")
+        payable = "payable " if m.get("stateMutability") == "payable" else ""
+        return [f"  {payable}constructor({', '.join(names)}) {{", *body, "  }"] if body else [f"  {payable}constructor({', '.join(names)}) {{}}"]
+
+    @staticmethod
+    def flat(o):
+        """A struct of values without tails travels as its members."""
+        return [y for x in o["components"] for y in Draft.flat(x)] if o["type"] == "tuple" else [o]
+
+    def arguments(self, m):
         inputs, at, names = {}, 4, []
         for i, x in enumerate(m["inputs"]):
             name = (x["name"] or f"a{i}").lstrip("_") or f"a{i}"
@@ -379,13 +467,7 @@ class Draft:
             names.append(f"{name}: {self.typed(x['type'])}")
             inputs[at] = name, x["type"]
             at += 32
-        p = Path(self, inputs)
-        self.outputs = m["outputs"]
-        view = "view " if m.get("stateMutability") in ("view", "pure") else "payable " if m.get("stateMutability") == "payable" else ""
-        outs = [self.typed(o["type"]) for o in m["outputs"]]
-        head = f"  external {view}{m['name']}({', '.join(names)})" + (f": {outs[0]}" if len(outs) == 1 else f": ({', '.join(outs)})" if outs else "")
-        body = self.block(tree, p, "    ")
-        return [f"{head} {{", *body, "  }"]
+        return inputs, names
 
     @staticmethod
     def typed(type):
@@ -405,7 +487,7 @@ class Draft:
                 c, yes, no = e[1:4]
                 for bad, good, truth in ((no, yes, True), (yes, no, False)):
                     if not bad.steps and bad.end[0] == "revert":
-                        if not (reason(bad.end[1]) == "empty" and self.implied(c, truth, p)):
+                        if not (p.decided(c, truth) or always(c, truth, 4 + 32*len(p.inputs)) or reason(bad.end[1]) == "empty" and self.implied(c, truth, p)):
                             out.append(f"{pad}require {p.test(c, truth)}{self.otherwise(bad.end[1], p)}")
                         p.learn(c, truth)
                         b = good
@@ -473,11 +555,11 @@ class Draft:
     def update(self, p, t, keys, slot, value, pad):
         """The change of one field: a credit or debit where the code adds to what it has read, otherwise a new value."""
         name = p.name(t, keys)
-        new = bitfield(value, t["shift"], t["bits"])
+        new = bitfield(value, t["shift"], t["bits"], p.width)
         for x in p.loads:
             if x[2] != slot:
                 continue
-            old = bitfield(x, t["shift"], t["bits"])
+            old = bitfield(x, t["shift"], t["bits"], p.width)
             if new == old:
                 return []
             d = op("sub", new, old)
@@ -527,5 +609,8 @@ def draft(build, trees, tables, way, constructor=None):
         out.append("  error Panic(uint256)")
     for e in d.errors.values():
         out.append(f"  error {e['name']}({', '.join(d.typed(i['type']) for i in e['inputs'])})")
-    out += ["", *(constructor or ["  constructor() {}"]), *bodies, "}"]
+    first = d.constructor(constructor) if constructor else ["  constructor() {}"]
+    if d.panics and "  error Panic(uint256)" not in out:
+        out.append("  error Panic(uint256)")
+    out += ["", *first, *bodies, "}"]
     return "\n".join(out) + "\n"

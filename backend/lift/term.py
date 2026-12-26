@@ -11,7 +11,7 @@ from ..core.interp import arithmetic
 WORD = 1 << 256
 MAX = WORD - 1
 TRUTH = "lt", "slt", "eq", "iszero"
-WIDTH = {"caller": 160, "self": 160, "origin": 160, "coinbase": 160, "timestamp": 64, "number": 64, "calldatasize": 64,
+WIDTH = {"caller": 160, "self": 160, "origin": 160, "coinbase": 160, "calldatasize": 64,
          "codesize": 64, "returndatasize": 64, "byte": 8, "chainid": 64, "gas": 64, "gaslimit": 64, "extcodesize": 64}
 
 
@@ -101,6 +101,8 @@ def negate(x):
             return op("eq", t, scale(other, MAX) if k == 1 else other)
     if x[0] == "xor":
         return op("eq", x[1], x[2])
+    if x[0] == "shr" and isinstance(x[1], int):
+        return op("lt", x[2], 1 << x[1])
     return "iszero", x
 
 
@@ -214,8 +216,10 @@ def op(name, *a):
                 return negate(negate(y))
             if y == 1:
                 return negate(x)
-            if isinstance(x, int) and bits(y) <= 255 and x >= 1 << bits(y) or isinstance(y, int) and y > mask(bits(x)):
-                return int(isinstance(y, int))
+            if isinstance(y, int) and y > mask(bits(x)):
+                return 1
+            if isinstance(x, int):      # a constant stands on the right
+                return 0 if x >= mask(bits(y)) else negate(op("lt", y, x+1))
         case "slt":
             # The number of bytes is far below 2^255, so the sign only says which side is larger.
             if isinstance(y, int) and y >> 255 == 0 and isinstance(x, tuple):

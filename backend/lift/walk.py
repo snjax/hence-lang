@@ -114,7 +114,7 @@ def positive(c):
     while True:
         if c[0] == "iszero" and isinstance(c[1], tuple):
             c, odd = c[1], not odd
-        elif c[0] in ("sum", "xor") and (d := op("iszero", c))[0] == "eq":
+        elif c[0] in ("sum", "xor", "shr") and (d := op("iszero", c))[0] in ("eq", "lt"):
             c, odd = d, not odd
         else:
             return c, odd
@@ -129,8 +129,10 @@ def related(a, b):
 
 
 class Walk:
-    def __init__(self, code, limit=STEPS):
-        self.code, self.dests, self.limit = code, destinations(code), limit
+    def __init__(self, code, limit=STEPS, creation=False):
+        """With CREATION the code is that of a constructor. Its arguments stand behind it. They are named like those of a method,
+        so the first one is the word of the calldata at 4."""
+        self.code, self.dests, self.limit, self.creation = code, destinations(code), limit, creation
         self.reached = set()
 
     def run(self, selector=None, data=True, brief=False):
@@ -358,11 +360,11 @@ class Walk:
             return name,
         match name:
             case "calldatasize":
-                return (name,) if self.data else 0
+                return (name,) if self.data and not self.creation else 0
             case "calldataload":
-                return self.calldata(a[0])
+                return self.calldata(a[0]) if not self.creation else 0
             case "codesize":
-                return len(self.code)
+                return op("add", ("calldatasize",), len(self.code)-4) if self.creation else len(self.code)
             case "pc":
                 return pc
             case "jumpdest" | "pop":
@@ -448,12 +450,17 @@ class Walk:
         if name == "mcopy":
             return s.memory.write(to, s.memory.read(at, n))
         if name == "codecopy":
+            if self.creation and isinstance(at, int) and at >= len(self.code):
+                return s.memory.write(to, [("calldata", at-len(self.code)+4, n)])
+            if self.creation and isinstance(at, int) and isinstance(n, int) and at+n > len(self.code):
+                head = self.code[at:]
+                return s.memory.write(to, [head, ("calldata", 4, n-len(head))])
             if not isinstance(at, int) or not isinstance(n, int):
                 raise Lost(pc, "a part of the code is copied from a place that only the input knows")
             return s.memory.write(to, [self.code[at:at+n].ljust(n, b"\0")])
         if name == "returndatacopy":
             return s.memory.write(to, [("reply", s.reply[1], at, n)] if s.reply else [])
-        if (not self.data or at == ("calldatasize",)) and isinstance(n, int):    # behind the end there are zeros
+        if (not self.data or self.creation or at == ("calldatasize",)) and isinstance(n, int):    # behind the end there are zeros
             return s.memory.write(to, [bytes(n)])
         s.memory.write(to, [("calldata", at, n)])
 

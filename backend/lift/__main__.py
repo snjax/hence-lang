@@ -55,7 +55,13 @@ def main():
                 print(f"{signature}\n{walk.outline(tree, 1)}\n")
     elif a.what == "draft":
         way = families.order([x[2] for t in trees.values() for x in families.accesses(t)])
-        print(draft.draft(build, trees, families.tables(build, trees.values(), way), way), end="")
+        first = None
+        if (a.folder/"creation.hex").is_file():
+            try:
+                first = walk.Walk(files.image(a.folder/"creation.hex"), creation=True).run(None)
+            except walk.Lost as e:
+                print(f"  the constructor: {e}", file=sys.stderr)
+        print(draft.draft(build, trees, families.tables(build, trees.values(), way), way, first), end="")
     else:
         a.output.mkdir(parents=True, exist_ok=True)
         (a.output/"lift.json").write_text(json.dumps(lifted, indent=1)+"\n")
