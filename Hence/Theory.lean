@@ -2,6 +2,7 @@ import Hence.Core.Theory.Import
 import Hence.Core.Theory.Lives
 import Hence.Core.Theory.Tactic
 import Hence.Core.Theory.Vaults
+import Hence.Core.Theory.Step
 
 /-!
 All that a file with theorems about specifications imports. `hence theorem`

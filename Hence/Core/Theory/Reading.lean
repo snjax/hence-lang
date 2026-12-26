@@ -23,9 +23,9 @@ structure Asked (σ : Type) where
 /-- The call with the states in the words of the source. -/
 def Act.seen {σ : Type} (view : State → σ) (x : Act) : Asked σ := ⟨x.request,x.reply,x.left.map fun t => (view t,view x.state)⟩
 
-/-- The first of the calls is this one. -/
+/-- The first of the calls is this one, with some answer. -/
 def Asks {σ : Type} (q : Request) (between : Option (σ × σ)) (ds : List (Asked σ)) (next : Reply → List (Asked σ) → Prop) : Prop :=
-  ∃ d es, ds = d :: es ∧ (d.request = q ∧ d.between = between) ∧ next d.reply es
+  ∃ answer rest, ds = ⟨q,answer,between⟩ :: rest ∧ next answer rest
 
 /-! ### The state afterwards -/
 
@@ -249,13 +249,14 @@ theorem answered_asks {q : Request} {xs : List Act} {n : Reply → List Act → 
     Answered q none xs (fun r _ ys => n r ys) ↔ Asks q none (xs.map (Act.seen view)) n' := by
   constructor
   · rintro ⟨x,ys,rfl,⟨a,b⟩,g⟩
-    exact ⟨_,_,rfl,⟨a,by simp [Act.seen,b]⟩,(h _ _ far.tail).mp g⟩
-  · rintro ⟨d,es,e,⟨a,b⟩,g⟩
+    exact ⟨x.reply,_,by simp [Act.seen,a,b],(h _ _ far.tail).mp g⟩
+  · rintro ⟨d,es,e,g⟩
     cases xs with
     | nil => cases e
     | cons x ys =>
-      cases e
-      exact ⟨x,ys,rfl,⟨a,by simpa [Act.seen] using b⟩,(h _ _ far.tail).mpr g⟩
+      simp only [List.map_cons,Act.seen,List.cons.injEq,Asked.mk.injEq,Option.map_eq_none_iff] at e
+      obtain ⟨⟨a,rfl,b⟩,rfl⟩ := e
+      exact ⟨x,ys,rfl,⟨a,b⟩,(h _ _ far.tail).mpr g⟩
 
 theorem answered_open {q : Request} {xs : List Act} {n : Reply → State → List Act → Prop} {n' : Reply → State → List (Asked σ) → Prop} {f : Frame}
     (w : Setting view p s) (kept : f.Kept p.tables s) (far : Far p s xs)
@@ -269,18 +270,19 @@ theorem answered_open {q : Request} {xs : List Act} {n : Reply → State → Lis
     obtain ⟨st,su,v⟩ := far x List.mem_cons_self t b
     have ft := kept.state.symm.trans st
     exact ⟨t,ft,(commit_results w.names tidy ft kept.updates).mp e,x.state,st.symm.trans su,(valid_tidy (su.tidy w.names w.tidy)).mp v.1,
-      _,_,rfl,⟨a,by simp [Act.seen,b]⟩,(h _ _ _ su far.tail).mp g⟩
-  · rintro ⟨t,ft,e,u,tu,_,d,es,m,⟨a,b⟩,g⟩
+      x.reply,_,by simp [Act.seen,a,b],(h _ _ _ su far.tail).mp g⟩
+  · rintro ⟨t,ft,e,u,tu,_,d,es,m,g⟩
     cases xs with
     | nil => cases m
     | cons x ys =>
-      cases m
+      simp only [List.map_cons,Act.seen,List.cons.injEq,Asked.mk.injEq] at m
+      obtain ⟨⟨a,rfl,b⟩,rfl⟩ := m
       obtain ⟨t',left⟩ : ∃ t', x.left = some t' := by
         cases l : x.left with
-        | none => simp [Act.seen,l] at b
+        | none => simp [l] at b
         | some t' => exact ⟨t',rfl⟩
       obtain ⟨st,su,_⟩ := far x List.mem_cons_self t' left
-      simp only [Act.seen,left,Option.map_some,Option.some.injEq,Prod.mk.injEq] at b
+      simp only [left,Option.map_some,Option.some.injEq,Prod.mk.injEq] at b
       have st' := kept.state.trans ft
       cases w.same st st' b.1
       cases w.same su (st'.trans tu) b.2
