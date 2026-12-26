@@ -53,6 +53,10 @@ class Restart(Exception):
     pass
 
 
+class Spent(Exception):
+    """No amount of gas pays for this memory."""
+
+
 @dataclass
 class Head:
     """A loop. `stack` and `memory` are the places whose content varies, `start` their first contents."""
@@ -356,8 +360,11 @@ class Walk:
                 b.end = "stop",
                 return b
             if name in ("return", "revert"):
-                self.touch(b, a[0], a[1])
-                b.end = name, s.memory.read(*a) if a[1] != 0 else ()
+                try:
+                    self.touch(b, a[0], a[1])
+                    b.end = name, s.memory.read(*a) if a[1] != 0 else ()
+                except Spent:
+                    b.end = "invalid",
                 return b
             if name == "selfdestruct":
                 b.end = "selfdestruct", a[0]
@@ -378,7 +385,11 @@ class Walk:
                 self.learn(no, c, False)
                 b.end = "if", c, self.follow(yes), self.follow(no), pc
                 return b
-            result = self.step(s, b, pc, name, a)
+            try:
+                result = self.step(s, b, pc, name, a)
+            except Spent:
+                b.end = "invalid",
+                return b
             if gives:
                 result = self.settle(result)
                 if isinstance(result, tuple) and result[0] == "and" and result[2] in s.narrow and (n := term.low(result[1])) and n >= s.narrow[result[2]]:
@@ -397,6 +408,8 @@ class Walk:
     def touch(b, at, n):
         if n == 0:
             return
+        if isinstance(at, int) and at >> 40 or isinstance(n, int) and n >> 40:
+            raise Spent
         if isinstance(at, int) and isinstance(n, int):
             b.size = max(b.size, at+n)
         elif b.size is not None:

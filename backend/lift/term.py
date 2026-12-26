@@ -264,6 +264,8 @@ def show(x):
         for t, k in x[2]:
             out.append(("-" if signed(k) < 0 else "") + ("" if abs(signed(k)) == 1 else f"{show(abs(signed(k)))}*") + show(t))
         return "(" + " + ".join(reversed(out)).replace("+ -", "- ") + ")"
+    if not isinstance(x[0], str) or x[0] == "":     # pieces of memory
+        return " . ".join("0x"+y.hex() if isinstance(y, bytes) else show(y) for y in x)
     if len(x) == 1:
         return x[0]
     return f"{x[0]}({', '.join(show(y) if isinstance(y, (int, tuple)) and y != () else str(y) for y in x[1:])})"
