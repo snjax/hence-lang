@@ -42,6 +42,7 @@ Never change the bytes, and never make the specification say less so that the pr
 | `proposals` | An equation that held in every state seen. It is a guess. Add it if the proof needs it |
 | `proof.open`, with `taken by` | A real call takes this path, and both sides agree on it. The proof lacks a fact |
 | `proof.open`, without a call | Nothing came there. Often an invariant is missing that rules it out |
+| `proof.loops` | No invariant was found for this loop. Write it into `cuts` and `loops` of `link.json`, in the form of `loops.json` |
 | `not linked` | Name the table of the code in `link.json`, as in `{"tables": {"Account.count": "count"}}`. The names stand in `lift.json` under `tables` |
 
 ## How to write what compilers do
@@ -53,6 +54,7 @@ Never change the bytes, and never make the specification say less so that the pr
 | `require(x, "text")` | `require x else "text"` |
 | `revert Custom(a)` | `error Custom(uint256)` and `else Custom(a)` |
 | A failed `assert` or index before Solidity 0.8, which takes all gas | `require x else invalid` |
+| A square root in a loop | `let z = max ? { z * z <= x }`. The invariant of the loop is searched for |
 | An internal function | Its statements at the place of the call |
 | Changes before a call | The same order. The proof compares what a reentrant call sees |
 

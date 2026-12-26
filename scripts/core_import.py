@@ -8,14 +8,13 @@ INPUT is one of these:
   a .sol or .vy file, with --compiler for the program that compiles it
   the JSON output of solc or Vyper, or an artifact of Foundry
 
-WORK gets these files, lift.json (what the bytes do), NAME.hence (the draft), link.json (which stored table each field is)
-and report.json. A method with a line `// TODO` is not described yet. NAME.hence and link.json are yours: no later run
+WORK gets these files, lift.json (what the bytes do), NAME.hence (the draft), link.json (which stored table each field is),
+loops.json (what was found about loops) and report.json. A method with a line `// TODO` is not described yet. NAME.hence and link.json are yours: no later run
 changes them. The comparison runs both sides on Anvil. It finds mistakes and proves nothing: that does `hence verify`.
 The exit code is 0 if no difference is left and every method is described, 1 if something is left, 2 for a wrong input."""
 import argparse
 import json
 from pathlib import Path
-import signal
 import subprocess
 import sys
 
@@ -23,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from backend.lift import draft, families, files, walk
+import core_prove
 
 
 class Unclear(Exception):
@@ -34,15 +34,11 @@ class Patient(walk.Walk):
     SECONDS = 10
 
     def run(self, *what, **how):
-        def stop(*_):
-            raise walk.Lost(0, f"its paths take longer than {self.SECONDS} s")
-        before = signal.signal(signal.SIGALRM, stop)
-        signal.setitimer(signal.ITIMER_REAL, self.SECONDS, 1)
         try:
-            return super().run(*what, **how)
-        finally:
-            signal.setitimer(signal.ITIMER_REAL, 0)
-            signal.signal(signal.SIGALRM, before)
+            with core_prove.within(self.SECONDS):
+                return super().run(*what, **how)
+        except core_prove.Late as e:
+            raise walk.Lost(0, f"its paths take longer than {self.SECONDS} s") from e
 
 
 def compiled(source, a):

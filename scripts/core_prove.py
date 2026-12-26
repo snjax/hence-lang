@@ -4,6 +4,7 @@ The comparison helps the proof twice. It knows a creation and a call of each met
 And it knows where in the code its calls ended: for an open path there is a call that takes it, or none did."""
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -15,9 +16,11 @@ import time
 
 from core_compare import HOW, OTHERS, PEOPLE, FIELD, Names, asked, blocks, encode, parts
 from core_simulate import ROOT
+import core_solvers
 from backend.core.evm import selector
 
 STEPS = 40
+SEARCH = 40     # seconds for the loops of one method
 
 
 def flat(types, args):
@@ -93,16 +96,66 @@ def examples(c):
     return {"example": first and first[0], "examples": out}
 
 
-def finished(*command, seconds):
+def finished(*command, seconds, python=sys.executable, given=""):
     """The end of a program, or None after SECONDS. Its children end with it."""
-    p = subprocess.Popen([sys.executable, "-B", *map(str, command)], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    p = subprocess.Popen([python, "-B", *map(str, command)], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, start_new_session=True)
     try:
-        out, err = p.communicate(timeout=seconds)
+        out, err = p.communicate(given, timeout=seconds)
         return p.returncode, out, err
     except subprocess.TimeoutExpired:
         os.killpg(p.pid, signal.SIGKILL)
         p.communicate()
         return None
+
+
+class Late(Exception):
+    pass
+
+
+@contextmanager
+def within(seconds):
+    """Raises Late if what is inside takes longer."""
+    def stop(*_):
+        raise Late(f"takes longer than {seconds} s")
+    before = signal.signal(signal.SIGALRM, stop)
+    signal.setitimer(signal.ITIMER_REAL, seconds, 1)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
+def rounds(work, spec, jobs):
+    """What the loops of these methods keep, and the loops for which nothing was found. A loop that link.json describes is left
+    alone. The answer stays in WORK/loops.json until the code or the method changes."""
+    lifted, link = (json.loads((work/n).read_text()) for n in ("lift.json", "link.json"))
+    given = {x["pc"] for x in link.get("cuts", [])}
+    methods = {m["signature"]: m for m in spec["methods"]}
+    wanted = sorted({h["method"] for h in lifted["heads"] if h["pc"] not in given and h["method"] in methods})
+    store = work/"loops.json"
+    known = json.loads(store.read_text()) if store.exists() else {}
+    key = {n: hashlib.sha256(json.dumps([lifted["runtime"]["sha256"], methods[n]["inputs"], bare(methods[n]["body"])]).encode()).hexdigest() for n in wanted}
+
+    def search(n):
+        done = finished("scripts/core_rounds.py", work.resolve(), seconds=SEARCH, python=core_solvers.find(), given=json.dumps(methods[n]))
+        if done and not done[0]:
+            return json.loads(done[1])
+        return {"cuts": [], "loops": [], "missing": [[None, (done[2].strip().splitlines() or ["no answer"])[-1] if done else f"no answer after {SEARCH} s"]]}
+    if left := [n for n in wanted if known.get(n, {}).get("key") != key[n]]:
+        with ThreadPoolExecutor(jobs) as pool:
+            known |= {n: {"key": key[n]} | x for n, x in zip(left, pool.map(search, left))}
+        store.write_text(json.dumps(known, indent=1)+"\n")
+    return ({k: [x for n in wanted for x in known[n][k]] for k in ("cuts", "loops")},
+            [{"method": n, "pc": pc, "why": why} for n in wanted for pc, why in known[n]["missing"]])
+
+
+def bare(x):
+    """A body without the numbers of its lines."""
+    if isinstance(x, dict):
+        return {k: bare(v) for k, v in x.items() if k != "line"}
+    return [bare(v) for v in x] if isinstance(x, list) else x
 
 
 def linked(work, file, shown):
@@ -112,6 +165,9 @@ def linked(work, file, shown):
     if code:
         return err.strip().splitlines()[-1]
     hints = json.loads((package/"hints.json").read_text())
+    if new := shown.get("cuts"):
+        lifted = json.loads((work/"lift.json").read_text())
+        hints["followed"] = not lifted["problems"] and {h["pc"] for h in lifted["heads"]} <= {x["pc"] for x in hints["cuts"]+new}
     (package/"hints.json").write_text(json.dumps(hints | {k: hints[k]+v if isinstance(v, list) else v for k, v in shown.items() if v}, indent=1)+"\n")
 
 
@@ -129,10 +185,11 @@ def checked(work, file, a, *more):
 def prove(work, file, shown, c, a):
     """What the checker says about a complete draft."""
     began = time.time()
-    if why := linked(work, file, shown):
+    found, missing = rounds(work, c.spec, a.jobs)
+    if why := linked(work, file, shown | found):
         return {"status": "not linked", "why": why}
     said = checked(work, file, a, "--jobs", a.jobs)
-    out = {"status": said["status"], "seconds": round(time.time()-began, 1)} | ({"why": said["why"]} if "why" in said else {})
+    out = {"status": said["status"], "seconds": round(time.time()-began, 1)} | ({"why": said["why"]} if "why" in said else {}) | ({"loops": missing} if missing else {})
     if said["status"] == "verified":
         return out | ({"uncalled": said["uncalled"]} if said.get("uncalled") else {})
     return out | ({"reason": said["reason"], "open": explained(said["open"], c)} if "open" in said else {})
@@ -157,11 +214,11 @@ def prove_some(work, text, good, c, a):
     text = "\n".join(lines)
     file = folder/f"{c.spec['name']}.hence"
     file.write_text(text)
-    # The checker walks through the whole code before it chooses the paths of a method. It has to stop at the loops of the others.
-    heads = {h["pc"]: h for h in lifted["heads"] if h["method"] not in good}
-    if why := linked(folder, file, {"cuts": [{**{k: h[k] for k in ("id", "pc", "kind", "method", "depth", "vars")}, "clobbers": [], "stores": [], "logs": True, "stack": []}
-                                             for h in heads.values()],
-                                    "loops": [{"cut": h["id"], "invariant": [], "measure": 0, "bound": 0} for h in heads.values()]}):
+    found, missing = rounds(work, c.spec | {"methods": [m for m in c.spec["methods"] if m["signature"] in good]}, a.jobs)
+    # Each check walks through one method. What the lifter has not followed in the others does not matter.
+    pcs = {x["pc"] for x in found["cuts"]+json.loads((work/"link.json").read_text()).get("cuts", [])}
+    whole = not any(x["method"] in good for x in lifted["problems"]) and all(h["pc"] in pcs for h in lifted["heads"] if h["method"] in good)
+    if why := linked(folder, file, found | {"followed": whole}):
         return {"status": "not linked", "why": why}
     methods = list(blocks(lines))
     rest = [x for i, x in enumerate(lines) if x.strip() and not any(a <= i < b for a, b in methods)]
@@ -175,7 +232,8 @@ def prove_some(work, text, good, c, a):
     known |= {n: key(n) for n, x in said.items() if x["status"] == "partial"}
     store.write_text(json.dumps(known, indent=1)+"\n")
     rows = [r for n, x in said.items() for r in x.get("open", [{"method": n, "goal": x["why"]}] if "why" in x else [])]
-    return {"status": "partial", "seconds": round(time.time()-began, 1), "proved": [n for n in good if known.get(n) == key(n)], "open": explained(rows, c)}
+    return {"status": "partial", "seconds": round(time.time()-began, 1), "proved": [n for n in good if known.get(n) == key(n)], "open": explained(rows, c)} | (
+        {"loops": missing} if missing else {})
 
 
 def brief(goal):
@@ -195,11 +253,17 @@ def explained(rows, c):
         entry = {"method": method, "path": ", ".join(dict.fromkeys(x["path"] for x in same if x.get("path"))), "goal": brief(goal)}
         entry |= {k: r[k] for k in ("line", "hint", "example", "invariants") if r.get(k)}
         ends = [c.ends[method, x["pc"]] for x in same if (method, x.get("pc")) in c.ends]
-        # Old compilers accept more than the language can describe.
+        # Old compilers accept more than the language can describe. Such a request goes on in the code, where the specification reverts without
+        # a reason: it succeeds, or it reverts later with a reason of its own.
+        beyond = not ends and re.search(r"EVM\.(slice|write).*= \[\]\s*$", brief(goal))
         sloppy = [what for what, names_ in c.loose.items() if method in names_ and
-                  (re.search(r"\d+ ≤ size", goal) if "short" in what else "accepts the request" in goal or "size" not in goal and re.search(r"2\^(8|16|32|48|64|96|128|160)\b", goal))]
+                  (re.search(r"\d+ ≤ size", goal) if "short" in what else
+                   beyond or "accepts the request" in goal or "size" not in goal and re.search(r"2\^(8|16|32|48|64|96|128|160)\b", goal))]
         if sloppy:
-            entry["so"] = f"the bytes accept {sloppy[0]}, and no specification can say that yet"
+            entry["so"] = f"{'probably because ' if beyond else ''}the bytes accept {sloppy[0]}, and no specification can say that yet"
+        elif "of the loop" in entry["path"]:
+            entry["so"] = (f"Lean does not prove this about the loop at pc {r.get('pc')}. The search found it by running the code, see loops.json. "
+                           "Copy the entry of this loop from there into cuts and loops of link.json, and change what it keeps")
         elif ends:
             call, seen, before, wrong = ends[0]
             entry["taken by"] = {"call": c.shown(names, call, seen), "state": c.around(names, before, seen)}
