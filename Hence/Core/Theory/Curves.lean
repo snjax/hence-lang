@@ -349,9 +349,11 @@ def autoCurve (root : Name) (tokens methods : Lean.Expr) : TacticM Unit := do
       simp only [$valid:ident] at v
       each_step s
       all_goals
+        name_choices
         forget_values
         forget_levels $rootId
         subst_vars
+        note_different
         each_key <;> first
           | contradiction
           | (simp [Fin.forall_fin_succ, moved, Request.gain, Reply.confirms, *] <;> first | omega | (simp at *; omega))))) "could not show that a caller gets at most what the reserves lose")
@@ -366,6 +368,7 @@ def autoCurve (root : Name) (tokens methods : Lean.Expr) : TacticM Unit := do
       all_goals
         refine ⟨by simp [*], by first | assumption | simp [*], ?_⟩
         replace v : $valid a := v
+        name_choices
         rises_along $rootId law ($A a) $n))) s!"could not show that {k.curve.getString!} never falls")
     if says.isEmpty then setGoals []; return
     break

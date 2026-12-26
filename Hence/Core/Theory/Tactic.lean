@@ -51,6 +51,72 @@ elab "forget_values" : tactic => do
       if ty.isConstOf ``Nat && l.isFVar && !r.isFVar then g ← g.tryClear d.fvarId
   replaceMainGoal [g]
 
+/-- Notes each `x ≠ y` of the hypotheses also as `y ≠ x`. `simp` takes only the direction that is written, and a source says of two
+tokens only once that they differ. -/
+elab "note_different" : tactic => withMainContext do
+  let mut g ← getMainGoal
+  let mut todo := []
+  for d in ← getLCtx do
+    if !d.isImplementationDetail && (← isProp d.type) then todo := (d.toExpr,← instantiateMVars d.type) :: todo
+  while true do
+    let (p,t) :: rest := todo | break
+    todo := rest
+    if let some (l,r) := t.and? then
+      todo := (.proj ``And 0 p,l) :: (.proj ``And 1 p,r) :: todo
+    else if let some (_,x,y) := match t.ne? with | some e => some e | none => t.not?.bind (·.eq?) then
+      if x.isRawNatLit || y.isRawNatLit || x.nat?.isSome || y.nat?.isSome then continue
+      g := (← g.withContext do g.note `different (← mkAppM ``Ne.symm #[p]) (some (mkNot (← mkEq y x)))).2
+  replaceMainGoal [g]
+
+/-- With `h : x = e` puts `x` in the place of `e` everywhere else. -/
+elab "rewrite_named " h:ident : tactic => withMainContext do
+  let own ← getFVarId h
+  let some (_,x,e) := (← instantiateMVars (← own.getType)).eq? | throwError "an equation expected"
+  let mut g ← getMainGoal
+  let same ← mkEqSymm (.fvar own)
+  for d in ← getLCtx do
+    if d.isImplementationDetail || d.fvarId == own then continue
+    let t ← instantiateMVars d.type
+    unless (← isProp t) && (t.find? (· == e)).isSome do continue
+    let new := t.replace fun s => if s == e then some x else none
+    let eq ← g.withContext do
+      let P := mkLambda `y .default (← inferType x) ((← kabstract t e))
+      mkCongrArg P same
+    g := (← g.withContext do g.replaceLocalDecl d.fvarId new eq).mvarId
+  let t ← instantiateMVars (← g.getType)
+  if (t.find? (· == e)).isSome then
+    g ← g.withContext do
+      let P := mkLambda `y .default (← inferType x) (← kabstract t e)
+      g.replaceTargetEq (t.replace fun s => if s == e then some x else none) (← mkCongrArg P same)
+  replaceMainGoal [g]
+
+/-- Gives a name to each amount that is chosen by a comparison, such as `if y < x then x - y else 0`. If the source takes it from a
+transition, as in `let gross = released(x, y)`, the opened call has the calculation in every place and no name for it. -/
+elab "name_choices" : tactic => do
+  let mut g ← getMainGoal
+  repeat
+    let next ← g.withContext do
+      let found ← IO.mkRef (none : Option Lean.Expr)
+      let look (e : Lean.Expr) : MetaM Unit := do
+        -- What has a name already stays.
+        let e := match e.eq? with | some (_,.fvar _,r) => if r.isAppOfArity ``ite 5 then mkNatLit 0 else r | _ => e
+        e.forEach fun e => do
+          if (← found.get).isNone && e.isAppOfArity ``ite 5 && !e.hasLooseBVars && (e.getArg! 0).isConstOf ``Nat then
+            if [``LT.lt,``LE.le].any (e.getArg! 1).isAppOf then found.set (some e)
+      for d in ← getLCtx do
+        if d.isImplementationDetail then continue
+        if ← isProp d.type then look (← instantiateMVars d.type)
+      look (← instantiateMVars (← g.getType))
+      found.get
+    let some e := next | break
+    replaceMainGoal [g]
+    g.withContext do
+      let e ← Term.exprToSyntax e
+      let x := mkIdent (← mkFreshUserName `chosen)
+      evalTactic (← `(tactic| (obtain ⟨$x,choice⟩ : ∃ x, x = $e := ⟨_,rfl⟩; rewrite_named choice)))
+    g ← getMainGoal
+  replaceMainGoal [g]
+
 /-- What a try has left open: whether the books are right, and what to tell the user. -/
 structure Tried where
   books : Bool := true

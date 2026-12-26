@@ -27,3 +27,17 @@ claim: could not show that this call keeps the statement
 #guard_msgs in
 theorem stake_same (h : Life Pool.spec) (G : Group) : h.others G = [] → h.now.asset = h.now.prize →
     h.gain G h.now.asset + h.now.staked ≤ 0 := by auto_hence
+
+/-- An amount that a comparison chooses gets one name in all places. -/
+example (x y z w : Nat) (h : z = (if y < x then x - y else 0) * w / 7) (k : (if y < x then x - y else 0) * w / 7 ≤ (if y < x then x - y else 0)) :
+    z ≤ if y < x then x - y else 0 := by
+  name_choices
+  rename_i g _
+  guard_target =ₛ z ≤ g
+  omega
+
+/-- An invariant says once that two tokens differ, and `simp` may meet them in the other order. -/
+example (s : Nat → Nat) (v : s 0 < 5 ∧ ¬ s 1 = s 2) : (if s 2 = s 1 then 1 else 0) = 0 := by
+  note_different
+  guard_hyp different : ¬ s 2 = s 1
+  simp [different]
