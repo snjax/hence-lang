@@ -108,6 +108,8 @@ def case(statement, contract, false, seed=None):
     extra = {x.strip() for x in axioms[1].split(",")}-AXIOMS if axioms else {"none printed"}
     # Of a history with a thousand calls only the first ones are altered, since each time all are checked.
     altered = re.search(rf"accepted true, altered {ALSO.get(statement,0)} of ([1-9]\d*)",out)
+    # Which changed histories are real ones too depends on the history, so over many seeds only a find counts.
+    altered = altered or seed and "accepted true" in out
     many = statement != "ManyVictims" or re.search(r"Bob calls putIn\(amount = \d+\), \d{4} times",out)
     many = many and (statement != "Toll" or "while it waits, " in out)
     return code == 0 and all("native_decide" in x or x == "Lean.ofReduceBool" for x in extra) and bool(altered and many) and "broken:" in out, out

@@ -275,8 +275,9 @@ def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
         let role := (roles.bind (·[i]?)).getD .other
         let token := 100+k
         if role == .person || (← chance 10) then args := args.set! i (← if ← chance 60 then pure creator else among people 1)
-        -- Nothing but a `require` keeps somebody from giving the same token twice.
-        else if k > 0 && (← chance 10) then args := args.set! i (100 + (← below k))
+        -- Nothing but a `require` keeps somebody from giving the same token twice. Every fifth beginning tries it, so that a
+        -- search that finds nothing has seen it.
+        else if k > 0 && (← chance (if out.size % 5 = 4 then 70 else 5)) then args := args.set! i (100 + (← below k))
         else
           args := args.set! i token
           k := k+1
@@ -336,11 +337,13 @@ def families (ps : List Core.Spec) (count : Nat) : Rand (Array Course) := do
           let used := uses[j]?.getD []
           let fits (q : Core.Spec) (used : List String) := !used.isEmpty && used.all fun m => q.methods.any (·.name == m)
           -- A token of shares can also be traded, but it belongs where it is minted: where most of its methods are used.
-          let loose ← chance 10
+          -- The same contract twice, such as the shares of a pool as one of its coins.
+          let twice := out.size % 5 = 4 && (← chance 50)
+          let loose := twice || (← chance 10)
           let kin := ps.zipIdx.filterMap fun (q,l) =>
             if l != i && fits q used && (loose || uses.all fun u => !fits q u || u.length ≤ used.length) then some (place+l) else none
           let role := (roles.bind (·[j]?)).getD .other
-          let free := kin.filter (!linked.contains ·)
+          let free := if twice then (if linked.isEmpty then kin else linked) else kin.filter (!linked.contains ·)
           -- One of two arguments of the same kind, such as the tokens of a pool, can be anything else.
           let odds := if (uses.filter (· == used)).length > 1 then 60 else 90
           if !free.isEmpty && (← chance odds) then
