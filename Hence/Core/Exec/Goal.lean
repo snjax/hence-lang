@@ -73,10 +73,15 @@ def Out.terms : Out → List W
   | .parts m => m.terms
   | .whole _ => []
 
+def SLog.terms (g : SLog) : List W := g.topics ++ Mem.terms g.data
+
+/-- The words of a call: whom it asks, what it sends, and what was logged before it. -/
+def Sent.terms (x : Sent) : List W := x.target :: x.value :: Mem.terms x.data ++ x.logs.flatMap SLog.terms
+
 def Leaf.terms (l : Leaf) : List W :=
   l.state.path.flatMap (fun | .test w _ => [w] | .name _ w => [w] | .law _ ws => ws | _ => []) ++
   l.state.writes.flatMap (fun (k,v) => [k,v]) ++
-  l.state.logs.flatMap (fun g => g.topics ++ Mem.terms g.data) ++ l.data.terms ++
+  l.state.logs.flatMap SLog.terms ++ l.state.sent.flatMap Sent.terms ++ l.data.terms ++
   match l.owed with
   | some (.start _ now) => now
   | some (.round _ now before _) => now ++ before
