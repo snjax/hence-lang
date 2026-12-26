@@ -345,6 +345,11 @@ CASES = {
                                                                entries(path(2, {"list": 1}), {"scalar": [{"keccak": "example.near"}]})],
         "the constant one word higher": (f"{LIST_AT} {WHO}", f"{LIST_AT + 1} {WHO}"),
         "the input with another word": naming({"words": [2, 0]}),
+        # core-audit: a number where the code writes the element of `true`, and a number that the record behind a named input
+        # reaches from below, not at its first slot.
+        "a number in the list behind the named input": entries(path(2, {"list": 1}), {"scalar": [LIST_AT + 1]}),
+        "a named input whose record reaches the slot of a number": [naming({"words": [2]}, {"text": "example.near"}),
+            entries(path(2, {"list": 1}), {"scalar": [{"keccak": "example.near", "plus": 7}]})],
         "a name beside it": Same([naming({"words": [2]}, {"text": "example.near"})])}, named=[{"words": [2]}]),
     # A list of Solidity with its length in slot 0: an invariant makes every element behind the length zero, and the type of the
     # length bounds it.
