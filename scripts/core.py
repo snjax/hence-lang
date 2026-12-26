@@ -1571,9 +1571,10 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
                 plain = compiled(False)
             except (ir.IRError, Rejected):
                 raise exc from None
-            print(f"{spec['name']}: a proof stays open where fields share a storage word. Each field gets a slot of its own now", file=sys.stderr, flush=True)
+            print(f"{spec['name']}: a proof stays open where fields share a slot. Each field gets a slot of its own now", file=sys.stderr, flush=True)
             hints = written(folder, *plain, example)
             report = verify(source, folder, limit, callees, first, clock, scope, search=True)
+            report["storage"]["apart"] = sorted({row["method"] for row in exc.open if row.get("method")})
     except Rejected as exc:
         file, line = home(version["files"], spec["constructor"]["line"])
         for row in exc.open:

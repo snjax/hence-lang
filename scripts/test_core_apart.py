@@ -49,7 +49,7 @@ class Apart(unittest.TestCase):
                 refusal.open = [OPEN | {"method": "put(uint128)"} | r for r in rows]
                 refusal.short = rows[0].get("short", False)
                 raise refusal
-            return {"methods": [], "example": None}
+            return {"methods": [], "example": None, "storage": {}}
         real, core.verify = core.verify, verify
         said = StringIO()
         try:
@@ -57,7 +57,7 @@ class Apart(unittest.TestCase):
                 path, package = Path(tmp) / "C.hence", Path(tmp) / "package"
                 path.write_text(source)
                 try:
-                    core.build(path, package, core.BLOCK)
+                    self.report = core.build(path, package, core.BLOCK)
                     places = json.loads((package / "hints.json").read_text())["places"]
                     out = "shared" if any(p.get("shift") for p in places.values()) else "apart"
                 except core.Rejected as exc:
@@ -70,11 +70,13 @@ class Apart(unittest.TestCase):
 
     def test_a_proof_with_shared_words_is_enough(self):
         self.assertEqual(self.build(SHARED, None), ("shared", [True], ""))
+        self.assertEqual(self.report["storage"], {})
 
     def test_an_open_proof_gives_each_field_a_slot(self):
         out, tried, said = self.build(SHARED, [{}], None)
         self.assertEqual((out, tried), ("apart", [True, False]))
         self.assertIn("a slot of its own", said)
+        self.assertEqual(self.report["storage"], {"apart": ["put(uint128)"]})
 
     def test_an_example_against_the_source_ends_the_build(self):
         out, tried, said = self.build(SHARED, [{}, {"goal": "wrong", "example": {"call": []}}])
