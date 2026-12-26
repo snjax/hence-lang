@@ -136,7 +136,7 @@ Add the missing equation as an `invariant`, or use `min ?` or `max ?` if you wan
 
 ## A call reverts without data
 
-Only `require` with `else` gives a reason. A failed call to another contract, a subtraction below zero and a number that does not fit give none, and what the other contract said is lost. See [the data of a revert](core-language.md#the-data-of-a-revert). `hence explain` lists every reason with its line.
+Only `require` with `else` gives a reason. A failed call to another contract, a subtraction below zero and a number that does not fit give none, and what the other contract said is lost. See [the data of a revert](reference/reverts.md#the-data-of-a-revert). `hence explain` lists every reason with its line.
 
 ## The report lists a reason that you did not expect
 
