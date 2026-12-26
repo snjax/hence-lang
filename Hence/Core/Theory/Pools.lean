@@ -17,10 +17,10 @@ theorem Run.split {me : Nat} {s t : State} {cs : List Call} (h : Run p me s cs t
     caller gets what the reserves lose. -/
 theorem no_arbitrage_of_product [OneCallAtATime p] [M : Model p] {A B : M.State → Address} {X Y : M.State → Nat} {I : M.State → Prop}
     (born : ∀ c b, M.Created c [] b → M.Valid b → I b)
-    (always : ∀ a c xs b, M.Step a c xs b → M.Valid b → I a → I b)
-    (books : ∀ G a c xs b, M.Step a c xs b → I a → c.self ∉ G → c.sender ∈ G → A b = A a ∧ B b = B a ∧
+    (always : ∀ a c m xs b, M.Step a c m xs b → M.Valid b → I a → I b)
+    (books : ∀ G a c m xs b, M.Step a c m xs b → I a → c.self ∉ G → c.sender ∈ G → A b = A a ∧ B b = B a ∧
       moved G (A a) c (xs.map (·.request)) = X a - X b ∧ moved G (B a) c (xs.map (·.request)) = Y a - Y b)
-    (product : ∀ a c xs b, M.Step a c xs b → I a → X a * Y a ≤ X b * Y b)
+    (product : ∀ a c m xs b, M.Step a c m xs b → I a → X a * Y a ≤ X b * Y b)
     (both : ∀ a, I a → (X a = 0 ↔ Y a = 0)) : Spec.NoArbitrage p [A,B] := by
   intro h n G alone kept
   have out := h.not_member G
@@ -30,7 +30,7 @@ theorem no_arbitrage_of_product [OneCallAtATime p] [M : Model p] {A B : M.State 
   obtain ⟨u,one,two⟩ := h.run.split n
   have start := h.birth
   have first := one.history start.1
-  have iu : I (M.view u) := first.2.keeps (fun a c xs b _ vb _ s => always a c xs b s vb) (born _ _ start.2 first.2.first)
+  have iu : I (M.view u) := first.2.keeps (fun a c m xs b _ vb _ s => always a c m xs b s vb) (born _ _ start.2 first.2.first)
   have all : ∀ {cs : List Call} {s t : State}, Run p h.me s cs t → Valid p s → I (M.view s) → (∀ c ∈ cs, c.by G) →
       A (M.view t) = A (M.view s) ∧ B (M.view t) = B (M.view s) ∧ gain G (A (M.view s)) cs = X (M.view s) - X (M.view t) ∧
       gain G (B (M.view s)) cs = Y (M.view s) - Y (M.view t) ∧ X (M.view s) * Y (M.view s) ≤ X (M.view t) * Y (M.view t) := by
@@ -40,10 +40,10 @@ theorem no_arbitrage_of_product [OneCallAtATime p] [M : Model p] {A B : M.State 
     | @cons s t c cs fits rest ih =>
       intro valid i by_
       have ⟨after,step⟩ := fits.step valid
-      have ⟨a,b,x,y⟩ := books G _ _ _ _ step i (fits.self ▸ out) (by_ c (by simp))
+      have ⟨a,b,x,y⟩ := books G _ _ _ _ _ step i (fits.self ▸ out) (by_ c (by simp))
       rw [Call.requests] at x y
-      have ⟨a',b',x',y',l⟩ := ih after (always _ _ _ _ step (M.valid after) i) fun c m => by_ c (by simp [m])
-      have := product _ _ _ _ step i
+      have ⟨a',b',x',y',l⟩ := ih after (always _ _ _ _ _ step (M.valid after) i) fun c m => by_ c (by simp [m])
+      have := product _ _ _ _ _ step i
       rw [a] at x' a'; rw [b] at y' b'
       simp only [gain,List.map_cons,List.sum_cons,Call.gain] at *
       exact ⟨a',b',by omega,by omega,by omega⟩

@@ -11,8 +11,11 @@ namespace Hence.Core.Spec
 
 variable {p : Core.Spec} [M : Model p]
 
+/-- The name of the method, or `receive` for a plain payment. -/
+abbrev Call.method (c : Call) : String := c.input.name
+
 /-- The call as `Model.History` lists it. -/
-def Call.turn (c : Call) : M.Turn := ⟨c.ctx,c.acts.map (Act.seen M.view)⟩
+def Call.turn (c : Call) : M.Turn := ⟨c.ctx,c.method,c.acts.map (Act.seen M.view)⟩
 
 theorem entry_goes {d : Doors} {s : State} {c : Ctx} {i : Input} {xs : List Act} {o : Outcome} (h : (entry p d s c i).Goes xs o) :
     (p.enter s c i).Goes xs o := by
@@ -81,12 +84,12 @@ theorem Life.valid (h : Life p) : M.Valid h.now := h.history.last
 
 /-- What the constructor establishes and every call keeps holds in every life. -/
 theorem Life.always {I : M.State → Prop} (h : Life p) (starts : ∀ c b, c.Real → c.self = h.me → M.Created c [] b → I b)
-    (each : ∀ a c xs b, M.Valid a → M.Valid b → c.Real → M.Step a c xs b → I a → I b) : I h.now :=
+    (each : ∀ a c m xs b, M.Valid a → M.Valid b → c.Real → M.Step a c m xs b → I a → I b) : I h.now :=
   h.history.keeps each (starts _ _ h.born.real h.born.self h.created)
 
 /-- The same for a contract that lets others in while it waits, see `Model.History.keeps_during`. -/
 theorem Life.always_during {I : M.State → Prop} (h : Life p) (starts : ∀ c b, c.Real → c.self = h.me → M.Created c [] b → I b)
-    (each : ∀ a c xs b, M.Valid a → M.Valid b → c.Real → M.Step a c xs b → I a →
+    (each : ∀ a c m xs b, M.Valid a → M.Valid b → c.Real → M.Step a c m xs b → I a →
       Model.Passes I xs ∧ ((∀ x ∈ xs, ∀ q, x.between = some q → I q.2) → I b)) : I h.now :=
   h.history.keeps_during each (starts _ _ h.born.real h.born.self h.created)
 

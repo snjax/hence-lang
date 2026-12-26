@@ -73,7 +73,7 @@ private def short (n : Name) : String := n.getString!
 private def product (root x y : Name) (tokens : List Name) (quick : Bool) : TacticM Tried := do
   let id := mkIdent root
   let valid := mkIdent (root ++ `Valid)
-  evalTactic (← `(tactic| refine Spec.no_arbitrage_of_product (X := $(mkIdent x)) (Y := $(mkIdent y)) (I := $valid) (fun _ _ _ h => h) (fun _ _ _ _ _ h _ => h) ?books ?product ?both))
+  evalTactic (← `(tactic| refine Spec.no_arbitrage_of_product (X := $(mkIdent x)) (Y := $(mkIdent y)) (I := $valid) (fun _ _ _ h => h) (fun _ _ _ _ _ _ h _ => h) ?books ?product ?both))
   let [books,product,both] ← getGoals | throwError "three goals expected"
   let mut out : Tried := {}
   let step := mkIdent `s; let inv := mkIdent `i
@@ -94,7 +94,7 @@ private def product (root x y : Name) (tokens : List Name) (quick : Bool) : Tact
   let kept ← `(tactic| (open_step $step of $id; open_step $inv of $id; subst_vars; simp only [*]
                         first | exact product_kept (by grind) | exact product_kept' (by grind) | grind))
   for (g,isBooks) in [(books,true),(product,false)] do
-    let hs := (if isBooks then #[`G] else #[]) ++ #[`a,`c,`xs,`b,`s,`i] ++ if isBooks then #[`out,`mem] else #[]
+    let hs := (if isBooks then #[`G] else #[]) ++ #[`a,`c,`name,`xs,`b,`s,`i] ++ if isBooks then #[`out,`mem] else #[]
     let (fs,g) ← g.introN hs.size hs.toList
     let some s := fs[hs.idxOf `s]? | throwError "a step expected"
     let mut goal ← g.withContext do g.replaceLocalDeclDefEq s (← whnfR (← s.getType))

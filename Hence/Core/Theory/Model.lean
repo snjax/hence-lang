@@ -17,14 +17,14 @@ structure Model (p : Core.Spec) where
   Valid : State → Prop
   /-- A successful creation by the caller, with its calls to others. -/
   Created : Ctx → List (Asked State) → State → Prop
-  /-- A successful call of any method. -/
-  Step : State → Ctx → List (Asked State) → State → Prop
+  /-- A successful call, with the plain name of the method. It is `receive` for a plain payment. -/
+  Step : State → Ctx → String → List (Asked State) → State → Prop
   closed : p.closed = true
   same : ∀ t t', Agree t t' p.tables ↔ view t' = view t
   valid_iff : ∀ s, Holds p s ↔ Valid (view s)
   created : ∀ {c args xs o}, Fair p xs → (p.create c args).Goes xs o → Created c (xs.map (Act.seen view)) (view o.state)
   stepped : ∀ {s c i xs o}, Spec.Valid p s → Fair p xs → (p.enter s c i).Goes xs o →
-    Step (view s) c (xs.map (Act.seen view)) (view o.state)
+    Step (view s) c i.name (xs.map (Act.seen view)) (view o.state)
 
 -- `hence_import` makes its model known, so that `h.now` for `h : Life Pool.spec` is a `Pool.State`.
 attribute [class] Model
@@ -35,16 +35,17 @@ variable {p : Core.Spec} (M : Model p)
 theorem valid {s : Spec.State} (h : Spec.Valid p s) : M.Valid (M.view s) :=
   (M.valid_iff s).mp ((valid_tidy h.tidy).mp h)
 
-/-- One call: who made it, when and with how much ether, and what it asked others. -/
+/-- One call: who made it, when and with how much ether, of which method, and what it asked others. -/
 structure Turn where
   ctx : Ctx
+  method : String
   acts : List (Asked M.State)
 
 /-- Calls by anybody, one after another, between states that satisfy the invariants. Where a call let others in while it waited,
     what they did is a history too, `during`. -/
 inductive History : M.State → List M.Turn → M.State → Prop
   | nil {a} (valid : M.Valid a) : History a [] a
-  | cons {a b d t ts} (valid : M.Valid a) (real : t.ctx.Real) (step : M.Step a t.ctx t.acts b) (during : Asked M.State → List M.Turn)
+  | cons {a b d t ts} (valid : M.Valid a) (real : t.ctx.Real) (step : M.Step a t.ctx t.method t.acts b) (during : Asked M.State → List M.Turn)
       (others : ∀ x ∈ t.acts, ∀ q, x.between = some q → History q.1 (during x) q.2) (rest : History b ts d) : History a (t :: ts) d
 
 variable {M}
@@ -65,11 +66,11 @@ theorem History.append {a b d : M.State} {ts us : List M.Turn} (h : M.History a 
 
 /-- What each call keeps, every history keeps. -/
 theorem History.keeps {I : M.State → Prop}
-    (each : ∀ a c xs b, M.Valid a → M.Valid b → c.Real → M.Step a c xs b → I a → I b)
+    (each : ∀ a c m xs b, M.Valid a → M.Valid b → c.Real → M.Step a c m xs b → I a → I b)
     {a b : M.State} {ts : List M.Turn} (h : M.History a ts b) (start : I a) : I b := by
   induction h with
   | nil => exact start
-  | cons v r s _ _ rest _ ih => exact ih (each _ _ _ _ v rest.first r s start)
+  | cons v r s _ _ rest _ ih => exact ih (each _ _ _ _ _ v rest.first r s start)
 
 /-- The claim holds whenever others find the contract in the middle of the call, if it held whenever they left it before. -/
 def Passes {σ : Type} (I : σ → Prop) : List (Asked σ) → Prop
@@ -81,13 +82,13 @@ def Passes {σ : Type} (I : σ → Prop) : List (Asked σ) → Prop
 /-- The same for calls that let others in while they wait. The claim has to hold when others find the contract, and in return the
     proof may use it for the state that they leave. -/
 theorem History.keeps_during {I : M.State → Prop}
-    (each : ∀ a c xs b, M.Valid a → M.Valid b → c.Real → M.Step a c xs b → I a →
+    (each : ∀ a c m xs b, M.Valid a → M.Valid b → c.Real → M.Step a c m xs b → I a →
       Passes I xs ∧ ((∀ x ∈ xs, ∀ q, x.between = some q → I q.2) → I b))
     {a b : M.State} {ts : List M.Turn} (h : M.History a ts b) (start : I a) : I b := by
   induction h with
   | nil => exact start
   | @cons _ _ _ t _ v r s _ _ rest others ih =>
-    have ⟨passes,last⟩ := each _ _ _ _ v rest.first r s start
+    have ⟨passes,last⟩ := each _ _ _ _ _ v rest.first r s start
     refine ih (last ?_)
     have : ∀ xs : List (Asked M.State), (∀ x ∈ xs, ∀ q, x.between = some q → I q.1 → I q.2) → Passes I xs →
         ∀ x ∈ xs, ∀ q, x.between = some q → I q.2 := by
@@ -115,15 +116,15 @@ theorem History.keeps_during {I : M.State → Prop}
 /-- A relation between the first and the last state that holds for one call and can be chained. -/
 theorem History.relates {R : M.State → M.State → Prop} (refl : ∀ a, M.Valid a → R a a)
     (trans : ∀ a b d, M.Valid a → M.Valid b → M.Valid d → R a b → R b d → R a d)
-    (each : ∀ a c xs b, M.Valid a → M.Valid b → c.Real → M.Step a c xs b → R a b)
+    (each : ∀ a c m xs b, M.Valid a → M.Valid b → c.Real → M.Step a c m xs b → R a b)
     {a b : M.State} {ts : List M.Turn} (h : M.History a ts b) : R a b := by
   induction h with
   | nil v => exact refl _ v
-  | cons v r s _ _ rest _ ih => exact trans _ _ _ v rest.first rest.last (each _ _ _ _ v rest.first r s) ih
+  | cons v r s _ _ rest _ ih => exact trans _ _ _ v rest.first rest.last (each _ _ _ _ _ v rest.first r s) ih
 
 /-- What one call can add to a quantity adds up over a history. With `gain = 0` the quantity never rises. -/
 theorem History.adds {f : M.State → Int} {gain : M.Turn → Int}
-    (each : ∀ a (t : M.Turn) b, M.Valid a → M.Valid b → t.ctx.Real → M.Step a t.ctx t.acts b → f b ≤ f a + gain t)
+    (each : ∀ a (t : M.Turn) b, M.Valid a → M.Valid b → t.ctx.Real → M.Step a t.ctx t.method t.acts b → f b ≤ f a + gain t)
     {a b : M.State} {ts : List M.Turn} (h : M.History a ts b) : f b ≤ f a + (ts.map gain).sum := by
   induction h with
   | nil => simp
@@ -135,7 +136,7 @@ theorem History.adds {f : M.State → Int} {gain : M.Turn → Int}
 theorem call {s : Spec.State} {c : Ctx} {i : Input} {xs : List Act} {o : Outcome} (valid : Spec.Valid p s) (real : c.Real) (fair : Fair p xs)
     (others : ∀ x ∈ xs, ∀ t, x.left = some t → Spec.Valid p t → ∃ us, M.History (M.view t) us (M.view x.state))
     (goes : (p.enter s c i).Goes xs o) :
-    Spec.Valid p o.state ∧ M.History (M.view s) [⟨c,xs.map (Act.seen M.view)⟩] (M.view o.state) := by
+    Spec.Valid p o.state ∧ M.History (M.view s) [⟨c,i.name,xs.map (Act.seen M.view)⟩] (M.view o.state) := by
   have ⟨⟨_,after⟩,far⟩ := enter_far M.closed valid fair goes
   have all : ∀ x : Asked M.State, ∃ us, x ∈ xs.map (Act.seen M.view) → ∀ q, x.between = some q → M.History q.1 us q.2 := by
     intro x

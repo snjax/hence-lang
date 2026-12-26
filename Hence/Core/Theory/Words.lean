@@ -12,10 +12,6 @@ abbrev Group := List Address
 /-- Ether is counted like a token. No token has this address. -/
 def ether : Address := 0
 
-/-- The name of the method, or `receive` for a plain payment. -/
-def Call.method (c : Call) : String := match c.input with
-  | .method sig _ => (sig.takeWhile (· ≠ '(')).toString
-  | _ => "receive"
 /-- The call was made by one of these accounts. -/
 abbrev Call.by (c : Call) (G : Group) : Prop := c.ctx.sender ∈ G
 
@@ -60,7 +56,7 @@ def Life.others (h : Life p) (G : Group) (n : Nat := 0) : List Call := (h.calls.
 
 /-- One call as a step of the import. -/
 theorem Call.Fits.step [M : Model p] {me : Nat} {s : State} {c : Call} (h : c.Fits p me s) (valid : Valid p s) :
-    Valid p c.result.state ∧ M.Step (M.view s) c.ctx (c.acts.map (Act.seen M.view)) (M.view c.result.state) := by
+    Valid p c.result.state ∧ M.Step (M.view s) c.ctx c.method (c.acts.map (Act.seen M.view)) (M.view c.result.state) := by
   have fair : Fair p c.acts := fun x m t l v => (h.goes.others (M := M) x m t l v).1
   exact ⟨(enter_far M.closed valid fair h.goes.goes).1.2,M.stepped valid fair h.goes.goes⟩
 theorem Call.requests {M : Model p} (c : Call) : (c.acts.map (Act.seen M.view)).map (·.request) = c.acts.map (·.request) := by

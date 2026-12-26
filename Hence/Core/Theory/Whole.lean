@@ -167,23 +167,35 @@ theorem closed_setting {σ : Type} {view : State → σ} (ok : p.closed = true) 
   simp only [Spec.closed,Bool.and_eq_true] at ok
   exact ⟨of_decide_eq_true ok.1.2,tidy,fun h => (same _ _).mpr h.symm⟩
 
+/-- The plain name of the method in a call, without the types, and `receive` for a plain payment. -/
+def Input.name : Input → String
+  | .method sig _ => (sig.takeWhile (· ≠ '(')).toString
+  | _ => "receive"
+
+/-- What `Input.name` says about a call of this method. -/
+def Method.called (m : Method) : String := Input.name (.method m.canonical [])
+
+theorem called_case {Q : String → Prop} {a n : String} (h : a = n) (x : Q n) : Q a := h ▸ x
+
 /-- Every successful call is one of a method, or a plain payment. -/
 theorem enter_method {i : Input} {xs : List Act} {o : Outcome} {P : Prop} (h : (p.enter s c i).Goes xs o)
-    (go : ∀ m ∈ p.creation :: p.methods ++ p.receive.toList, ∀ args, (m ∈ p.methods ∨ m ∈ p.receive ∧ args = []) →
+    (go : ∀ m ∈ p.creation :: p.methods ++ p.receive.toList, ∀ args,
+      (m ∈ p.methods ∧ m.called = i.name ∨ (m ∈ p.receive ∧ args = []) ∧ "receive" = i.name) →
       (m.flow p false s c args).Goes xs o → P) : P := by
   cases i with
   | invalid => exact (goes_fail.mp h).elim
   | plain =>
     unfold Spec.enter at h; dsimp only at h
     split at h
-    · next m e => exact go m (by simp [e]) [] (.inr ⟨e,rfl⟩) h
+    · next m e => exact go m (by simp [e]) [] (.inr ⟨⟨e,rfl⟩,rfl⟩) h
     · exact (goes_fail.mp h).elim
   | method sig args =>
     unfold Spec.enter at h; dsimp only at h
     split at h
     · next m e =>
       have mem := List.mem_of_find?_eq_some e
-      exact go m (by simp [mem]) args (.inl mem) h
+      have same : m.canonical = sig := by simpa using List.find?_some e
+      exact go m (by simp [mem]) args (.inl ⟨mem,by rw [← same]; rfl⟩) h
     · exact (goes_fail.mp h).elim
 
 /-- Only entries of the tables change, and the invariants hold again. -/
@@ -199,19 +211,19 @@ section
 variable {σ : Type} {view : State → σ} (same : ∀ t t', Agree t t' p.tables ↔ view t' = view t)
 include same
 
-/-- The method that was called, with its reading. -/
-theorem enter_cases {i : Input} {xs : List Act} {o : Outcome} {P : Prop} (ok : p.closed = true) (valid : Valid p s) (fair : Fair p xs)
+/-- The method that was called, with its name and its reading. -/
+theorem enter_cases {i : Input} {xs : List Act} {o : Outcome} {P : String → Prop} (ok : p.closed = true) (valid : Valid p s) (fair : Fair p xs)
     (h : (p.enter s c i).Goes xs o)
     (each : ∀ m ∈ p.methods, ∀ args, m.Reads view p false s c args (xs.map (Act.seen view)) o → Sized (flat m.inputs) args →
-      Sized (flat m.outputs) o.values → P)
-    (pay : ∀ m ∈ p.receive, m.Reads view p false s c [] (xs.map (Act.seen view)) o → Sized (flat m.outputs) o.values → P) : P := by
+      Sized (flat m.outputs) o.values → P m.called)
+    (pay : ∀ m ∈ p.receive, m.Reads view p false s c [] (xs.map (Act.seen view)) o → Sized (flat m.outputs) o.values → P "receive") : P i.name := by
   refine enter_method h fun m mem args which h => ?_
   have shut := closed_method ok mem
   obtain ⟨ins,outs,⟨last,_⟩,far⟩ := method_ends shut (.inr valid) fair h
   have h := (method_reads (closed_setting ok valid.tidy same) shut far last).mp h
-  rcases which with m' | ⟨m',rfl⟩
-  · exact each m m' args h ins outs
-  · exact pay m m' h outs
+  rcases which with ⟨m',e⟩ | ⟨⟨m',rfl⟩,e⟩
+  · exact e ▸ each m m' args h ins outs
+  · exact e ▸ pay m m' h outs
 
 theorem create_cases {args : List Nat} {xs : List Act} {o : Outcome} (ok : p.closed = true) (fair : Fair p xs)
     (h : (p.create c args).Goes xs o) : p.creation.Reads view p true .empty c args (xs.map (Act.seen view)) o ∧

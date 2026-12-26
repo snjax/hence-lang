@@ -23,29 +23,36 @@ theorem no_units_no_assets (h : Spec.Life Ledger.spec) :
   refine h.always (I := fun a : Ledger.State => a.issued = 0 → a.assets = 0) ?_ ?_
   · rintro c a _ _ ⟨h⟩ none
     simp only [Ledger.create] at h; omega
-  · intro a c xs b _ _ _ step old none
+  · intro a c m xs b _ _ _ step old none
     each_step step <;> try omega
     -- `redeem`: the last units take everything, since the amount is the greatest possible
     have most := ‹∀ m, m * a.issued ≤ _ → m ≤ _› a.assets
     grind
 
+/-- The name of the method, as it stands in a call, says which case it is. -/
+theorem mint_takes_assets {a b : Ledger.State} {c : Spec.Ctx} {name : String} {did : List (Spec.Asked Ledger.State)}
+    (step : Ledger.Step a c name did b) (called : name = "mint") : a.assets ≤ b.assets := by
+  cases step with
+  | mint h => simp only [Ledger.mint] at h; omega
+  | _ => simp at called
+
 /-- No sequence of calls raises the reserve. The claim is about one call, the theorem about all sequences. -/
 theorem reserve_never_rises {a b : Claim.State} {ts : List Claim.model.Turn} (h : Claim.model.History a ts b) :
     b.reserve ≤ a.reserve := by
   refine h.relates (R := fun a b : Claim.State => b.reserve ≤ a.reserve) (fun _ _ => Nat.le_refl _) (fun _ _ _ _ _ _ x y => Nat.le_trans y x) ?_
-  intro a c xs b _ _ _ step
+  intro a c m xs b _ _ _ step
   each_step step <;> omega
 
 /-- The token of the lender stays the same, although others can call `repay` while the borrower has the money. The claim holds when they
 find the contract, so it holds when they leave it, and the rest of `loan` starts from there. -/
 theorem same_asset (h : Spec.Life Flash.spec) : h.now.asset = h.start.asset := by
   refine h.history.keeps_during (I := fun a : Flash.State => a.asset = h.start.asset) ?_ rfl
-  intro a c xs b _ _ _ step old
+  intro a c m xs b _ _ _ step old
   each_step step <;> simp_all [Spec.Model.Passes]
 
 open Lean in
 #eval show CoreM Unit from do
-  for t in [``no_units_no_assets,``reserve_never_rises,``same_asset] do
+  for t in [``no_units_no_assets,``mint_takes_assets,``reserve_never_rises,``same_asset] do
     for a in ← collectAxioms t do
       unless [``propext,``Classical.choice,``Quot.sound].contains a || (a.toString.splitOn "native_decide").length > 1 do
         throwError "{t} rests on {a}"
