@@ -1,4 +1,5 @@
 import Hence.Core.Theory.Model
+import Hence.Core.Theory.Project
 import Hence.Core.Spec.Import
 import Hence.Core.Spec.Quote
 
@@ -354,10 +355,10 @@ def dispatch (x : Shape) (name : Name) (m : Method) (kind : Kind) (type : Name) 
           let ctor := x.root ++ type ++ name
           let known := (if first then #[] else #[x.view s]) ++ #[after,c,xs] ++ as ++ rs ++ #[get ``Spec.Outcome.logs,said]
           mkLambdaFVars (rs.push h) (mkAppN (.const ctor []) known)
-      let last ← mkExpectedTypeHint last (← mkAppM ``Spec.Spread #[outs,q])
+      let last ← mkExpectedTypeHint last (← mkAppM ``Spec.SpreadOver #[outs,q])
       mkLambdaFVars as (← mkAppOptM ``Spec.sized_spread #[outs,get ``Spec.Outcome.values,q,j,last])
     let q ← withLocalDeclD `vs nats fun vs => do mkLambdaFVars #[vs] (← mkArrow (← reads vs (get ``Spec.Outcome.values)) goal)
-    let inner ← mkExpectedTypeHint inner (← mkAppM ``Spec.Spread #[ins,q])
+    let inner ← mkExpectedTypeHint inner (← mkAppM ``Spec.SpreadOver #[ins,q])
     let all ← mkAppOptM ``Spec.sized_spread #[ins,args,q,i,inner]
     mkLambdaFVars #[args,r,i,j] (mkApp all r)
 
@@ -430,11 +431,7 @@ private def arrow (n : Nat) (last : TSyntax `term) : CommandElabM (TSyntax `term
 
 /-- The path is seen from the file with the command. -/
 elab "hence_import " name:ident " from " path:str : command => do
-  let folder := (System.FilePath.mk (← getFileName)).parent.getD "."
-  let files ← Spec.Import.readFiles (folder / path.getString)
-  let (spec,joined) ← match Spec.Import.parseFiles files with
-    | .ok r => pure r
-    | .error (f,line,text) => throwErrorAt path "{f}:{line}: {text}"
+  let (text,spec) ← source name path
   let every := spec.creation :: spec.methods ++ spec.receive.toList
   if let some m := every.find? fun m => !m.body.closed spec.tables then
     throwErrorAt path "line {m.line}: other methods can be called while {m.name} waits for another contract (`during`). \
@@ -442,7 +439,7 @@ elab "hence_import " name:ident " from " path:str : command => do
   elabCommand (← `(namespace $name))
   let root := (← getCurrNamespace)
   try
-    elabCommand (← `(def $(mkIdent `source) : String := $(quote joined.text)))
+    elabCommand (← `(def $(mkIdent `source) : String := $(quote text)))
     liftTermElabM do
       let name := root ++ `spec
       let type := Lean.mkConst ``Core.Spec
@@ -504,7 +501,7 @@ elab "hence_import " name:ident " from " path:str : command => do
     elabCommand (← `(inductive $(mkIdent `Step) : $state → Spec.Ctx → List $act → $state → Prop where $ctors*))
     liftTermElabM <| complete x methods spec.receive
     let own (n : Name) := mkIdent (`_root_ ++ root ++ n)
-    elabCommand (← `(def $(mkIdent `model) : Spec.Model $(mkIdent `spec) where
+    elabCommand (← `(abbrev $(mkIdent `model) : Spec.Model $(mkIdent `spec) where
       State := $(own `State)
       view := $(own `view)
       Valid := $(own `Valid)
@@ -514,6 +511,7 @@ elab "hence_import " name:ident " from " path:str : command => do
       valid_iff := $(own `holds_iff)
       created := $(own `created) _ _ _ _
       stepped := $(own `stepped) _ _ _ _ _))
+    elabCommand (← `(attribute [instance] $(mkIdent `model)))
   finally
     elabCommand (← `(end $name))
 

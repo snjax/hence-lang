@@ -2,27 +2,28 @@ import Lean
 import Hence.Core.Spec.Import
 
 /-!
-The files of a user. scripts/core_theorem.py compiles them and names the folder
-of the project, from which the path of every source counts.
+The files of a user. scripts/core_theorem.py compiles a copy of each and says
+where the file itself stands, since the path of a source counts from there.
 -/
 namespace Hence.Core.Theory
 open Lean Elab Command
 
-register_option hence.root : String := {
+register_option hence.folder : String := {
   defValue := ""
-  descr := "The folder of the project. Without it the folder in which Lean was started." }
+  descr := "The folder from which `hence_import` finds its sources. Without it that of the file." }
 
 /-- A source with everything that it imports, as one text. The message tells the program which files it has to compare
 before it uses the compiled file again. -/
 def source (name : Ident) (file : TSyntax `str) : CommandElabM (String × Core.Spec) := do
-  let root := hence.root.get (← getOptions)
-  let path : System.FilePath := if root.isEmpty then file.getString else root / file.getString
-  unless ← path.pathExists do throwErrorAt file "no such file: {file.getString}. The path counts from the folder of the project"
+  let given := hence.folder.get (← getOptions)
+  let own := (System.FilePath.mk (← getFileName)).parent.getD "."
+  let folder : System.FilePath := if given.isEmpty then own else given
+  let path := folder / file.getString
+  unless ← path.pathExists do throwErrorAt file "no such file: {file.getString}. The path counts from the folder of the file with this line"
   let files ← try Spec.Import.readFiles path catch e => throwErrorAt file "{file.getString} cannot be read: {e.toMessageData}"
-  -- the names count from the folder of the source, and the program wants them from that of the project
+  -- the names count from the folder of the source, and here they count from that of the file
   let away := Spec.Import.resolve file.getString
-  let names := files.map fun f => away f.name
-  let row := Json.mkObj [("name",toString ((← getCurrNamespace) ++ name.getId)),("file",file.getString),("files",toJson names)]
+  let row := Json.mkObj [("name",toString ((← getCurrNamespace) ++ name.getId)),("file",file.getString),("files",toJson (files.map (away ·.name)))]
   match Spec.Import.parseFiles files with
   | .error (f,line,why) => throwErrorAt file "{away f}, line {line}: {why}"
   | .ok (spec,joined) =>
@@ -37,9 +38,10 @@ elab "hence_compiled " out:str : command => do
   let mut rows := #[]
   for (n,info) in env.constants.map₂.toList do
     unless info.isTheorem do continue
+    let open_ := (← liftCoreM (collectAxioms n)).contains ``sorryAx
     let some r ← findDeclarationRanges? n | continue
     rows := rows.push <| Json.mkObj [("name",toString (privateToUserName n)),("line",r.range.pos.line),("column",r.range.pos.column),
-      ("last",r.range.endPos.line),("doc",toJson (← findDocString? env n))]
+      ("last",r.range.endPos.line),("open",open_),("doc",toJson (← findDocString? env n))]
   logInfo m!"hence-theorems {(Json.arr rows).compress}"
   writeModule env out.getString
 

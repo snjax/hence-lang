@@ -124,11 +124,11 @@ theorem commit_far {us : List Update} {t : State} (i : inside p.tables us = true
       exact ⟨((changes_entries i).mp h.2.2.1.1).2,fun _ => h.2.2.1.2.1⟩
 
 /-- For all numbers, as many as there are slots. -/
-def Spread : List Slot → (List Nat → Prop) → Prop
+def SpreadOver : List Slot → (List Nat → Prop) → Prop
   | [], q => q []
-  | _ :: ss, q => ∀ v, Spread ss fun vs => q (v :: vs)
+  | _ :: ss, q => ∀ v, SpreadOver ss fun vs => q (v :: vs)
 
-theorem sized_spread : ∀ {ss : List Slot} {vs : List Nat} {q : List Nat → Prop}, Sized ss vs → Spread ss q → q vs
+theorem sized_spread : ∀ {ss : List Slot} {vs : List Nat} {q : List Nat → Prop}, Sized ss vs → SpreadOver ss q → q vs
   | [], [], _, _, h => h
   | [], _ :: _, _, f, _ => f.elim
   | _ :: _, [], _, f, _ => f.elim
