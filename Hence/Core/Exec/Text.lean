@@ -341,6 +341,11 @@ theorem trimmed_lt (n : Nat) {x : Nat} (h : x < 2^256) : trimmed n x < 2^256 :=
 theorem eq_trimmed {n x y : Nat} (same : x = y) (zero : n = 0) : x = trimmed n y := by
   subst same zero; unfold trimmed; simp
 
+/-- All bits of a word trimmed. -/
+theorem trimmed_out {n x : Nat} (bits : 256 ≤ n) (small : x < 2^256) : trimmed n x = 0 := by
+  unfold trimmed
+  rw [Nat.div_eq_of_lt (Nat.lt_of_lt_of_le small (Nat.pow_le_pow_right (by decide) bits)),Nat.zero_mul]
+
 theorem trimmed_eq {n m x y : Nat} (same : x = y) (small : x < 2^256) (bits : n = m ∨ 256 ≤ n ∧ 256 ≤ m) :
     trimmed n x = trimmed m y := by
   subst same

@@ -117,6 +117,14 @@ WRITE = ("4 CALLDATALOAD DUP1 64 SHR @fail JUMPI DUP1 4 ADD CALLDATALOAD DUP1 64
          "SWAP2 68 ADD CALLDATALOAD 0 NOT 32 DUP4 SUB 3 SHL SHR NOT AND SWAP1 POP SWAP1 SSTORE STOP "
          ":short SWAP1 36 ADD CALLDATALOAD 0 NOT DUP3 3 SHL SHR NOT AND SWAP1 1 SHL ADD 0 SSTORE "
          "0 0 MSTORE 32 0 KECCAK 0 DUP2 SSTORE 0 SWAP1 1 ADD SSTORE")
+# A string of up to 64 bytes as Vyper keeps it: its length in one slot, its words in the next ones, here with the words behind
+# a shorter string cleared. Vyper itself leaves them (0.2 to 0.4), and an element that `pop` removes as well: the statement has
+# no form yet for words that the state does not fix, so that code is refused.
+VYPER = ("4 CALLDATALOAD DUP1 64 SHR @fail JUMPI DUP1 4 ADD CALLDATALOAD DUP1 64 LT @fail JUMPI "
+         "DUP2 DUP2 ADD 36 ADD CALLDATASIZE LT @fail JUMPI DUP1 0 SSTORE "
+         "DUP2 36 ADD CALLDATALOAD 0 NOT DUP3 3 SHL SHR NOT AND 1 SSTORE DUP1 33 GT @short JUMPI "
+         "SWAP1 68 ADD CALLDATALOAD 0 NOT 32 DUP4 SUB 3 SHL SHR NOT AND 2 SSTORE STOP :short 0 2 SSTORE")
+VYPER_PLACES = {"name.length": place(0), "name.0": place(0, 1), "name.1": place(0, 2)}
 # A list that grows by one element.
 ITEM = "entity Item(i: uint256) { value: uint256 }\n  invariant each r: Item, r < length || r.value == 0"
 PUSH = "require length + 1 < 2^{0}\n    Item(length).value = who\n    length = length + 1"
@@ -277,6 +285,12 @@ CASES = {
         "the bytes behind the end of a long string kept": ("0 NOT 32 DUP4 SUB 3 SHL SHR NOT AND SWAP1 POP", "SWAP1 POP"),
         "a long string with an even head": ("DUP1 1 SHL 1 ADD 0 SSTORE", "DUP1 1 SHL 0 SSTORE"),
         "a string of 32 bytes kept in its slot": ("DUP1 32 GT", "DUP1 33 GT"),
+    }),
+    "string of Vyper written": Case("state name: String[64]", "put(string)", "external put(text: String[64]) {\n    name = text\n  }",
+                                    VYPER, [{"scalar": [0, 1, 2]}], VYPER_PLACES, {
+        "the words behind a shorter string kept, as Vyper does": (":short 0 2 SSTORE", ":short"),
+        "the bytes behind the end kept": ("0 NOT DUP3 3 SHL SHR NOT AND 1 SSTORE", "1 SSTORE"),
+        "the form of Solidity": [moved("name.length", part="head")],
     }),
     # A list of Solidity: element i lies i words behind the hash of its slot.
     "list": Case("relation items(bool): uint256", PUT, "items(who) = n", f"{BIT} {PUT_AT(f'2 0 MSTORE 32 0 KECCAK {WHO} ADD')}",

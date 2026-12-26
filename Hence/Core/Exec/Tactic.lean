@@ -1767,6 +1767,18 @@ partial def same (g : MVarId) : TacticM Unit := g.withContext do
     for g in ← g.applyConst ``Piece.trimmed_eq do same g
     return
   -- a word that is trimmed by no bits, as the first word of a long string
+  -- a word trimmed by all its bits, as a word behind the end of a string
+  for (x,y,turn) in [(a,b,false),(b,a,true)] do
+    if x.isAppOfArity ``Piece.trimmed 2 && y.nat? == some 0 then
+      let bits ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``LE.le #[mkNatLit 256,x.getArg! 0])
+      if ← linear bits.mvarId! then
+        let g ← if turn then g.applySymm else pure g
+        let small ← mkFreshExprSyntheticOpaqueMVar
+          (← mkAppM ``LT.lt #[x.getArg! 1,← mkAppM ``HPow.hPow #[mkNatLit 2,mkNatLit 256]])
+        let proof ← mkAppM ``Piece.trimmed_out #[← instantiateMVars bits,small]
+        unless ← isDefEq (← inferType proof) (← g.getType) do throwError "trimmed{indentExpr (← g.getType)}"
+        g.assign proof
+        return ← same small.mvarId!
   let flip := a.isAppOfArity ``Piece.trimmed 2 && !b.isAppOfArity ``Piece.trimmed 2
   let (x,y) := if flip then (b,a) else (a,b)
   if y.isAppOfArity ``Piece.trimmed 2 && !x.isAppOfArity ``Piece.trimmed 2 then
