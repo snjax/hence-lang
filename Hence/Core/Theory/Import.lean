@@ -12,6 +12,7 @@ theorems. It defines in the namespace `Pool`
   source parses to it;
 * `State`, a structure with one field for each table, and `view`, the part of a
   state of the specification that the methods can see;
+* for a curve `level` of the source, `level.le x A D` for `level(x, A) <= D`, and `ge`, `lt`, `gt`, `eq`;
 * `Valid`, what the invariants and types say about a state;
 * `model`, all of this as one record. It says that every successful call is a
   `Step`, so a theorem about steps is one about everything that can happen;
@@ -45,6 +46,11 @@ theorem parses_ok {source : String} {p : Core.Spec} (h : parses source p = true)
   · next e => rw [e,of_decide_eq_true h]
   · cases h
 
+/-- The source says `if p`, the specification asks whether the number of `p` is 0. -/
+theorem flag_ite {α : Type} {p : Prop} [Decidable p] {h : Decidable ((if p then 1 else 0) = 0)} (a b : α) :
+    @ite α ((if p then 1 else 0) = 0) h a b = if p then b else a := by
+  by_cases q : p <;> simp [q]
+
 /-- Definitions that disappear. -/
 def readers : List Name := [``Spec.Method.Reads,``Spec.Body.Reads,``Spec.Step.Reads,``Spec.Expr.atom,``Spec.Expr.Def,
   ``Spec.Expr.Cond,``Spec.Expr.val,``Spec.Op.val,``Spec.Op.Def,``Spec.Defs,``Spec.vals,``Spec.Change.val,``Spec.Change.Def,
@@ -57,7 +63,7 @@ def readers : List Name := [``Spec.Method.Reads,``Spec.Body.Reads,``Spec.Step.Re
 
 /-- Laws of logic and of lists of known length. -/
 def cleaners : List Name := [``true_and,``and_true,``false_and,``and_false,``true_or,``or_true,``false_or,``or_false,
-  ``and_self,``or_self,``not_true_eq_false,``not_false_eq_true,``ite_true,``ite_false,``ite_self,``if_true_left,
+  ``and_self,``or_self,``not_true_eq_false,``not_false_eq_true,``Classical.not_not,``ite_true,``ite_false,``flag_ite,``ite_self,``if_true_left,
   ``eq_self,``ne_eq,``forall_const,``implies_true,``true_implies,``false_implies,``Bool.false_eq_true,``reduceCtorEq,
   ``List.all_cons,``List.all_nil,``List.any_cons,``List.any_nil,``Bool.and_true,``Bool.true_and,``Bool.and_false,
   ``Bool.false_and,``Bool.or_true,``Bool.true_or,``Bool.or_false,``Bool.false_or,``Bool.not_true,``Bool.not_false,
@@ -90,13 +96,22 @@ def usualChoice (e : LExpr) : MetaM (Option (LExpr × LExpr)) := do
   let e' := mkAppN e.getAppFn #[α,c,h',a,b]
   return some (e',mkAppN (.const ``ite_instance []) #[α,c,h,h',a,b])
 
+/-- The smaller of two numbers. -/
+def smaller (e : LExpr) : MetaM (Option (LExpr × LExpr)) := do
+  let (``Min.min,#[t,_,a,b]) := e.getAppFnArgs | return none
+  unless t.isConstOf ``Nat && !a.hasFVar && !b.hasFVar && !a.hasLooseBVars && !b.hasLooseBVars do return none
+  let some x ← Meta.evalNat a | return none
+  let some y ← Meta.evalNat b | return none
+  if x ≤ y then return some (a,← mkAppM ``Nat.min_eq_left #[← mkDecideProof (← mkAppM ``LE.le #[a,b])])
+  return some (b,← mkAppM ``Nat.min_eq_right #[← mkDecideProof (← mkAppM ``LE.le #[b,a])])
+
 /-- A simpler proposition and a proof that it is equivalent. `last` is tried on what is simple already. -/
 def unfold (e : LExpr) (more : Array LExpr) (last : LExpr → MetaM (Option (LExpr × LExpr)) := fun _ => pure none) :
     MetaM (LExpr × LExpr) := do
   let (ctx,procs) ← context more
   let usual := Simp.mkDefaultMethodsCore #[procs]
   let methods := {usual with post := fun e => do
-    if let some (e',h) ← (do return (← usualChoice e) <|> (← last e)) then return .visit {expr := e',proof? := some h}
+    if let some (e',h) ← (do return (← usualChoice e) <|> (← smaller e) <|> (← last e)) then return .visit {expr := e',proof? := some h}
     usual.post e}
   let (r,_) ← withTheReader Lean.Core.Context (fun c => {c with maxRecDepth := max c.maxRecDepth 20000}) <|
     Simp.main e ctx (methods := methods)
@@ -112,12 +127,45 @@ def named (e : LExpr) : MetaM LExpr := Core.transform e (post := fun e => do
     return .done (mkApp2 (.const ``Exists [1]) d (.lam (.mkSimple n) d b i))
   | _ => return .continue)
 
+/-- A comparison with a curve of the source. The curve is `level` in `level.le x A D`, which stands for `level(x, A) <= D`. -/
+structure Curve where
+  name : Name
+  arity : Nat
+  /-- The comparison with a variable for each argument, the last one innermost. -/
+  body : LExpr
+
+/-- The arguments with which `e` is the comparison. Only equal terms fit. -/
+partial def Curve.fits (k : Curve) (e : LExpr) : Option (Array LExpr) := do
+  let found ← go k.body e (Array.replicate k.arity none)
+  found.mapM id
+where
+  go (p e : LExpr) (xs : Array (Option LExpr)) : Option (Array (Option LExpr)) := do
+    let e := e.consumeMData
+    match p with
+    | .bvar i =>
+      let i := k.arity - 1 - i
+      match xs[i]! with
+      | none => return xs.set! i (some e)
+      | some x => if x == e then return xs else none
+    | .app f a =>
+      if !p.hasLooseBVars then if p == e then return xs else none
+      let .app f' a' := e | none
+      go a a' (← go f f' xs)
+    | _ => if p == e then return xs else none
+
+/-- Comparisons with a curve get the name that the source gives it. This only folds definitions. -/
+def Curve.fold (ks : Array Curve) (e : LExpr) : LExpr :=
+  if ks.isEmpty then e else e.replace fun e => do
+    unless [``LE.le,``LT.lt,``Eq].any e.isAppOf do none
+    ks.findSome? fun k => return mkAppN (.const k.name []) (← k.fits e)
+
 structure Shape where
   /-- The namespace. -/
   root : Name
   spec : Core.Spec
   /-- The fields of the state with their tables. -/
   fields : Array (Name × Table)
+  curves : Array Curve := #[]
 
 namespace Shape
 variable (x : Shape)
@@ -206,6 +254,46 @@ def prove (name : Name) (type value : LExpr) : MetaM Unit := do
   addDecl (.thmDecl {name,levelParams := [],type := ← instantiateMVars type,value := ← instantiateMVars value})
 
 private def strings (n : Name) (xs : List LExpr) : MetaM LExpr := mkListLit (.const n []) xs
+
+/-- The curves of the last contract in a source, as definitions. -/
+def curves (root : Name) (source : String) : MetaM (Array Curve) := do
+  let read : Except String Spec.Resolve.Globals := do
+    let all ← Spec.Surface.parse source
+    let some c := all.getLast? | throw ""
+    let rows ← Spec.Resolve.inherit all c
+    return (← rows.foldlM (fun b (_,d) => Spec.Resolve.declare b d) {g := ← Spec.Resolve.types rows}).g
+  let .ok g := read | return #[]
+  let mut out := #[]
+  for (f,ps,d,_) in g.curves do
+    -- a variable for each number that the curve takes
+    let vals : Except String (List (String × Spec.Resolve.Val) × Array Name) := ps.foldlM (init := ([],#[])) fun (vs,ns) p => do
+      let shape : Spec.Resolve.Shape ← match p.type with
+        | some t => (·.toShape) <$> g.resolve t
+        | none => pure ⟨.nat,none⟩
+      let count ← shape.set.mapM g.size
+      let new := match count with
+        | none => #[Name.mkSimple p.name]
+        | some n => (Array.range n).map fun k => .mkSimple s!"{p.name}_{k}"
+      return (vs ++ [(p.name,⟨shape,(List.range new.size).map fun k => .var (ns.size + k)⟩)],ns ++ new)
+    let .ok (vs,ns) := vals | continue
+    let names := vs ++ [(d,Spec.Resolve.value .nat (.var ns.size))]
+    let given := Spec.Surface.Term.app f (ps.map fun p => .name p.name)
+    let .ok (some (l,r)) := g.sides {names,depth := ns.size + 1} Spec.Resolve.fuel given (.name d) | continue
+    let ns := ns.push (.mkSimple d)
+    for (word,sign,make) in [("le","<=",fun l r => mkAppM ``LE.le #[r,l]),("ge",">=",fun l r => mkAppM ``LE.le #[l,r]),
+        ("lt","<",fun l r => mkAppM ``LT.lt #[r,l]),("gt",">",fun l r => mkAppM ``LT.lt #[l,r]),("eq","==",fun l r => mkEq r l)] do
+      let name := root ++ .mkSimple f ++ .mkSimple word
+      let body ← withLocalDeclD `c (.const ``Spec.Ctx []) fun c => withLocalDeclsD (ns.map fun n => (n,fun _ => pure nat)) fun xs => do
+        let values ← mkListLit nat xs.toList
+        let val (e : Spec.Expr) := mkAppM ``Spec.Expr.val #[.const ``Spec.State.empty [],c,values,toExpr e]
+        let (said,_) ← unfold (← make (← val l) (← val r)) #[]
+        unless xs.all (said.containsFVar ·.fvarId!) && !said.containsFVar c.fvarId! do return none
+        define name (← mkForallFVars xs (.sort 0)) (← mkLambdaFVars xs said)
+        return some (said.abstract xs)
+      let some body := body | break
+      addDocStringCore name s!"`{f}({", ".intercalate (ps.map (·.name))}) {sign} {d}`"
+      out := out.push {name,arity := ns.size,body}
+  return out
 
 /-- `spec.tables = …`, so that the term itself does not appear. -/
 private def equation (x : Shape) (field : Name) : MetaM LExpr := do
@@ -318,7 +406,7 @@ def relation (x : Shape) (name : Name) (m : Method) (kind : Kind) (base : Array 
         if said.containsFVar v.fvarId! then
           throwError "{name}: a part of the {w} state has no reading: {unread v.fvarId! said}"
       let params := (if first then #[] else #[a]) ++ #[c] ++ args ++ did' ++ #[b] ++ outs ++ #[logs]
-      define (x.root ++ name) (← mkForallFVars params (.sort 0)) (← mkLambdaFVars params said)
+      define (x.root ++ name) (← mkForallFVars params (.sort 0)) (← mkLambdaFVars params (Curve.fold x.curves said))
     let here (ds : Array LExpr) := mkAppN (.const (x.root ++ name) [])
       ((if first then #[] else #[x.view s]) ++ #[c] ++ args ++ ds ++ #[x.view t] ++ outs ++ #[logs])
     let params := (if first then #[] else #[s]) ++ #[t,c] ++ args ++ did' ++ outs ++ #[logs]
@@ -524,7 +612,7 @@ elab "hence_import " name:ident " from " path:str : command => do
       `(if T = $(quote t.name) then $(mkIdent (`_root_ ++ root ++ `State ++ n)) b $ks* else $rest)
     elabCommand (← `(def $(mkIdent `raw) ($(mkIdent `b) : $state) : Spec.State :=
       let b := $(mkIdent `b); fun T ks => $raws))
-    let x : Shape := {root,spec,fields}
+    let x : Shape := {root,spec,fields,curves := ← liftTermElabM (curves root text)}
     let methods := methodNames spec.methods
     liftTermElabM do
       discard <| #[``Spec.tables,``Spec.invariants,``Spec.events].mapM fun f => equation x f

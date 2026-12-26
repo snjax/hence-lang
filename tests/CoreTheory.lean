@@ -16,6 +16,7 @@ hence_import Ring from "core/small/RingEqual.hence"
 hence_import Ledger from "../examples/auto/ShareLedger.hence"
 hence_import Claim from "../examples/auto/Claim.hence"
 hence_import Flash from "../examples/pools/Flash.hence"
+hence_import Uneven from "core/small/Uneven.hence"
 
 /-- Without units there are no assets, at any time and whoever calls. No line of the source says so. -/
 theorem no_units_no_assets (h : Spec.Life Ledger.spec) :
@@ -43,6 +44,15 @@ theorem reserve_never_rises {a b : Claim.State} {ts : List Claim.model.Turn} (h 
   intro a c m xs b _ _ _ step
   each_step step <;> omega
 
+/-- A curve keeps its name: `level.le x y A D` is `level([x, y], A) <= D`. Each deposit raises the level, as whole numbers lie between
+the old and the new one. -/
+theorem deposits_raise_the_level {a b : Uneven.State} {c : Spec.Ctx} {name : String} {did : List (Spec.Asked Uneven.State)}
+    (step : Uneven.Step a c name did b) : ∃ A D E, D < E ∧ Uneven.level.le (a.reserve 0) (a.reserve 1) A D ∧
+      Uneven.level.ge (b.reserve 0) (b.reserve 1) A E := by
+  each_step step
+  have old := ‹Uneven.level.le ..›
+  exact ⟨_,_,_,‹_ < _›,old,by simp_all⟩
+
 /-- The token of the lender stays the same, although others can call `repay` while the borrower has the money. The claim holds when they
 find the contract, so it holds when they leave it, and the rest of `loan` starts from there. -/
 theorem same_asset (h : Spec.Life Flash.spec) : h.now.asset = h.start.asset := by
@@ -52,7 +62,7 @@ theorem same_asset (h : Spec.Life Flash.spec) : h.now.asset = h.start.asset := b
 
 open Lean in
 #eval show CoreM Unit from do
-  for t in [``no_units_no_assets,``mint_takes_assets,``reserve_never_rises,``same_asset] do
+  for t in [``no_units_no_assets,``mint_takes_assets,``reserve_never_rises,``deposits_raise_the_level,``same_asset] do
     for a in ← collectAxioms t do
       unless [``propext,``Classical.choice,``Quot.sound].contains a || (a.toString.splitOn "native_decide").length > 1 do
         throwError "{t} rests on {a}"
