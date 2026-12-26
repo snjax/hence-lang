@@ -89,7 +89,7 @@ These words have a meaning in one place, and are free as names everywhere else:
 | `property` | In a file of [properties](../checking/properties.md) |
 | `upgradeable`, `by`, `upgrade` | In a contract with [upgrades](upgrades.md) |
 
-Two of them are not quite free: no declaration can have the name `sum` or `nondecreasing`, and no `transition` the name `value`, `from`, `to` or `of`.
+Some of them are not quite free: no declaration can have the name `sum` or `nondecreasing`, and no `transition` the name `value`, `from`, `to` or `of`.
 
 `paid` is the ether that came with the call. In a contract that accepts ether nothing else can have this name, and in any other contract it is free.
 

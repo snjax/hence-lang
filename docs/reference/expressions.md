@@ -178,7 +178,7 @@ They have the same value everywhere in a method, also behind a call to another c
 
 `caller` can be a contract. The language has no word for the account that signed the transaction, for the number of the block, or for the ether and the code of another account.
 
-Nothing else can have the name `caller` or `now`, so `require caller == owner` always asks who calls. `paid` is a common word for an amount, and only a contract that accepts ether keeps it for the payment. In any other contract it is free as a name.
+Nothing else can have the name `caller` or `now`, so `require caller == owner` always asks who calls. Only a contract that accepts ether keeps the name `paid` for the payment. In any other one it is free.
 
 Meaning: [`Ctx`](../../Hence/Core/Spec/Flow.lean) has the five values.
 
@@ -188,7 +188,7 @@ Meaning: [`Ctx`](../../Hence/Core/Spec/Flow.lean) has the five values.
 
 Two things follow for your source:
 
-* **An invariant does not know the order of block times.** With `invariant until <= from + 100`, a method that writes `from = now` needs a `require from <= now`, even if `from` never gets another value than `now`.
+* **An invariant does not know the order of block times.** Take `invariant until <= from + 100` and a method that writes `from = now` and leaves `until` as it is. If the new `from` were less than the old one, the rule could break. So the method needs a `require from <= now`, even if `from` never gets another value than `now`.
 * **`now` has no upper limit.** A field for `now + 60 * 86400` needs the type `uint256`, so that the call reverts if the sum does not fit. Or give `hence build` and `hence verify` the option `--clock 64`: then the certificate assumes block times below 2^64 seconds, and the report says so. The code can rely on this too, so `verify` needs the option as well.
 
 Meaning: The specification allows every time. [`Package.Timed`](../../Hence/Core/Sound/Package.lean) is the assumption that `--clock` adds.

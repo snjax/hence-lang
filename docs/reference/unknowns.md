@@ -100,9 +100,9 @@ Rejected  condition
 With `free = max ?` there is one answer.
 
 * The left side is a field, or a field of a record such as `Member(caller).units`. `?` with nothing else only makes sense if an invariant mentions this field.
-* An invariant that the method can break does not become a reason to revert because of a `?` for another field. If a call can break it, the build refuses the contract and shows such a call.
+* `?` takes care of its own field only. If a call can break another invariant, this does not become a reason to revert. The build refuses the contract and shows such a call.
 * The statement stands outside of every `if`, once for each field and call. Let the branches change the other fields, and write `x = ?` below them. A transition that contains it can be used once in a method, and not in a branch.
-* An unknown field can also receive credits, as in `x += n` beside `x = ?`. Then its new value is at least the sum of the credits.
+* Credits can stand beside it, as in `x += n` and `x = ?`. They are not added to the old value then. They only say that the new value is `n` at least, and the call reverts if the invariants leave less.
 
 Meaning: [`Change.solve`](../../Hence/Core/Spec/Syntax.lean) is the statement, [`Solution`](../../Hence/Core/Spec/Meaning.lean) says which new states are possible, and [`Best`](../../Hence/Core/Spec/Meaning.lean) which one of them is meant.
 

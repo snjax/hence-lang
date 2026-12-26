@@ -265,7 +265,7 @@ contract Basket {
 
 With `let xs = each k in SET { … return v }` the block computes one value for each member, and `xs[k]` is the value for `k`. The block ends with its `return`, and none can stand in a branch of it.
 
-A block for its effect alone holds no `return`.
+A block for its effect alone holds no `return`. If the value is a single expression, `each k in Coin { reserve[k] / 2 }` is a shorter form without `return`, see [Finite sets](expressions.md#finite-sets).
 
 Meaning: The reader writes the block once for each member, so it has no rule of its own. See [`statement`](../../Hence/Core/Spec/Resolve.lean).
 

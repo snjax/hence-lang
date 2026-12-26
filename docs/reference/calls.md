@@ -8,7 +8,7 @@ interface ERC20 {
   transferFrom(from: address, to: address, amount: UInt): bool
 }
 
-contract Counter {
+contract Stall {
   endpoint Asset using ERC20
 
   entity Seller(owner: address) {
@@ -210,7 +210,7 @@ While a method waits for another contract, every entry to yours is closed, views
   }
 ```
 
-`during` divides the method into two steps:
+`owed` is a view that tells the borrower the amount. `during` divides the method into two steps:
 
 1. **Before the call the changes above it are stored.** The invariants have to hold already at this point. An open method works with these values.
 2. **Below the call every expression reads the state that the call has left.** Here `lent == 0` shows that somebody has repaid. A `let` from above keeps its value.

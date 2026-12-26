@@ -28,7 +28,7 @@ contract Market {
 }
 ```
 
-This contract has the methods `trade(int128,uint256)`, `balances(uint256)`, `points(address)`, `feeRate()` and `decimals()`. Without its last three lines, `trade` would be `trade(uint256,uint256)` and `feeRate()` would answer with a `uint256`.
+This contract has the methods `trade(int128,uint256)`, `balances(uint256)`, `points(address)`, `feeRate()` and `decimals()`. Without its last three lines, `trade` would be `trade(uint256,uint256)` and `feeRate()` would answer with a `uint256`. Such lines are for signatures that others expect: the pools of Curve, for example, number their coins with an `int128`.
 
 ## How values travel
 
