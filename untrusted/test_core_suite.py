@@ -1115,6 +1115,37 @@ class Gate(unittest.TestCase):
             with self.assertRaisesRegex(core_suite.Failure, message):
                 core_suite.patch(code, entry, core_suite.REVERT)
 
+    def test_an_altered_image_keeps_the_places_of_the_constructor(self):
+        """The checker wants the data of a PUSH at each of them. Otherwise it refuses the code without following it."""
+        # JUMPDEST, CALLER, PUSH2 0000, EQ, STOP, JUMPDEST, PUSH1 00, STOP
+        code = bytes.fromhex("5b33610000" "1400" "5b600000")
+        hints = {"places": {"owner": {"code": [[3, 2]]}, "rate": {"code": [[9, 1, 7]]}, "total": {"entry": 0, "field": 0}}}
+        pushes = core_suite.filled(hints)
+        self.assertEqual(pushes, {2, 8})
+        self.assertEqual(core_suite.filled({}), set())
+        for body, expected in (core_suite.STOP, "00fe610000fefe5b6000fe"), (b"\x5f\xfd", "5ffd610000fefe5b6000fe"):
+            self.assertEqual(core_suite.whole(code, body, pushes), bytes.fromhex(expected))
+        with self.assertRaisesRegex(core_suite.Failure, "into the first 3 bytes"):
+            core_suite.whole(code, core_suite.REVERT, pushes)
+        for entry, body, expected in ((0, core_suite.STOP, "5b00610000" "1400" "5b600000"),      # there is room before the place
+                                      (0, core_suite.REVERT[1:], "5b336100005ffd" "5b600000"),   # the body comes behind it
+                                      (7, core_suite.STOP, "5b33610000" "1400" "5b600000")):
+            self.assertEqual(core_suite.patch(code, entry, body, pushes).hex(), expected)
+        with self.assertRaisesRegex(core_suite.Failure, "too short"):
+            core_suite.patch(code, 0, core_suite.REVERT, pushes)
+        # JUMPDEST, STOP, PUSH1 00, STOP, STOP, STOP
+        with self.assertRaisesRegex(core_suite.Failure, "ends before the field"):
+            core_suite.patch(bytes.fromhex("5b006000000000"), 0, core_suite.REVERT, {2})
+
+    def test_a_store_can_hit_the_lock(self):
+        """Only then an altered store explains a call that comes while other methods are open."""
+        lock = {"slot": 0}
+        # PUSH0 SSTORE, then PUSH1 01 SSTORE, then PUSH1 5f SSTORE
+        for code, hit in ("5f55", True), ("600155", False), ("605f55", False), ("5f5d", False):
+            self.assertEqual(core_suite.overwritten(bytes.fromhex(code), lock), hit)
+        self.assertFalse(core_suite.overwritten(bytes.fromhex("5f55"), None))
+        self.assertFalse(core_suite.overwritten(bytes.fromhex("5f55"), {"slot": 1}))
+
     def test_an_image_with_the_same_code_is_the_same_package(self):
         """All altered packages come from write_image. If it spoiled them itself, they would be rejected without their fault."""
         # STOP, JUMPDEST, STOP, JUMPDEST

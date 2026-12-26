@@ -247,6 +247,7 @@ OPCODES = {"ADD": 0x01, "SUB": 0x03, "LT": 0x10, "GT": 0x11, "OR": 0x17, "XOR": 
 JUMPI = 0x57
 JUMPDEST = 0x5b
 CALLS = {0xf1, 0xf2, 0xf4, 0xf5, 0xfa}  # every instruction that runs other code, except CREATE
+ENDS = {0x00, 0x56, 0x57, 0xf3, 0xfd, 0xfe, 0xff}  # what is behind these may not run
 INVALID = b"\xfe"
 REVERT = bytes.fromhex("5f5ffd")  # PUSH0 PUSH0 REVERT
 STOP = b"\x00"
@@ -485,26 +486,48 @@ def swap(code, before, after):
     return bytes(out)
 
 
-def whole(code, body):
-    """An image of the same length that only runs BODY. The jump destinations stay where they are, although nothing
-    jumps there. The hints name some of them, and without them the parser refuses the hints and no code is checked."""
+def filled(hints):
+    """Where each PUSH stands whose data the constructor writes into the code. If one is missing, the checker refuses
+    the code as a whole and never follows it."""
+    return {at - 1 for place in hints.get("places", {}).values() for at, *_ in place.get("code", ())}
+
+
+def whole(code, body, pushes=()):
+    """An image of the same length that only runs BODY. The jump destinations and the instructions at PUSHES stay where they
+    are, although nothing comes there. The hints name them, and without them the parser refuses the hints and no code is checked."""
     out = bytearray(body + INVALID * (len(code) - len(body)))
-    for pc in instructions(code):
-        if code[pc] == JUMPDEST and pc >= len(body):
-            out[pc] = JUMPDEST
+    starts = [*instructions(code), len(code)]
+    for pc, end in zip(starts, starts[1:]):
+        if pc in pushes or code[pc] == JUMPDEST and pc >= len(body):
+            need(pc >= len(body), f"the constructor writes a field into the first {len(body)} bytes")
+            out[pc:end] = code[pc:end]
     return bytes(out)
 
 
-def patch(code, entry, body):
-    """Run BODY at ENTRY. Every other block keeps its place and its jump targets."""
+def patch(code, entry, body, pushes=()):
+    """Run BODY at ENTRY. Every other block keeps its place and its jump targets. If BODY would cover an instruction at PUSHES,
+    it comes behind it."""
+    starts = [*instructions(code), len(code)]
+    need(entry in starts[:-1], f"entry {entry} is not an instruction")
+    begin = entry + (code[entry] == JUMPDEST)
+    while True:
+        stop = next((pc for pc in starts if pc >= begin + len(body)), None)
+        need(stop is not None and all(code[pc] != JUMPDEST for pc in starts if entry < pc < stop),
+             f"the block at {entry} is too short to replace")
+        covered = [end for pc, end in zip(starts, starts[1:]) if begin <= pc < stop and pc in pushes]
+        if not covered:
+            break
+        begin = covered[-1]
+    need(all(code[pc] not in ENDS for pc in starts if entry <= pc < begin), f"the block at {entry} ends before the field in the code")
+    return code[:begin] + body + INVALID * (stop - begin - len(body)) + code[stop:]
+
+
+def overwritten(code, lock):
+    """Whether an SSTORE writes slot 0 and the lock stands in the transient slot with this number. As TSTORE it opens the lock,
+    or it leaves a value there that the checker does not know."""
     starts = list(instructions(code))
-    need(entry in starts, f"entry {entry} is not an instruction")
-    if code[entry] == JUMPDEST:
-        body = bytes([JUMPDEST]) + body
-    stop = next((pc for pc in [*starts, len(code)] if pc >= entry + len(body)), None)
-    need(stop is not None and all(code[pc] != JUMPDEST for pc in starts if entry < pc < stop),
-         f"the block at {entry} is too short to replace")
-    return code[:entry] + body + INVALID * (stop - entry - len(body)) + code[stop:]
+    return bool(lock) and lock["slot"] == 0 and any(
+        code[pc] == 0x5f and code[after] == OPCODES["SSTORE"] for pc, after in zip(starts, starts[1:]))
 
 
 def unchecked(code, call, fail):
@@ -1041,6 +1064,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
         creation, runtime = (read_hex(package / f"{k}.hex") for k in ("creation", "runtime"))
         need(creation.count(runtime) == 1, "creation code does not contain the runtime exactly once")
         hints = json.loads((package / "hints.json").read_text())
+        pushes = filled(hints)
         methods = {row["signature"]: row for row in hints["methods"]}
         if "receive" in hints:
             methods["receive()"] = hints["receive"]
@@ -1096,9 +1120,11 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
         own = min((at for code in others_code if (at := runtime.find(code)) >= 0), default=len(runtime))
         for before, after in case["opcodes"]:
             # The checker follows no call after a write to transient storage, except for the lock, and then it names the write.
+            # If the write goes to the lock itself, the call comes while the lock is open or has an unknown value.
             also = {"unsupported"} if after == "TSTORE" else set()
             image(f"{before} replaced by {after}", swap(runtime[:own], before, after) + runtime[own:], reasons=BEHAVIOR | {"layout"} | also,
-                  step="a call after a write to transient storage")
+                  step=("a call after a write to transient storage", *(["a call while other methods are open"]
+                        if after == "TSTORE" and overwritten(runtime[:own], hints.get("lock")) else [])))
         # The verified theorem says of every contract that this one creates that its constructor calls
         # nobody (`Package.Checked.kids`). So only code without any call may run it with an open lock.
         proved = case.get("creates", {}).keys() <= {row["contract"] for row in said["callees"]}
@@ -1113,17 +1139,18 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
             outside = name in ("the migration can run twice", "the migration writes a slot that no field has")
             image(name, code, spare=10_000, **dict(reasons={"layout"}, methods=[hints["move"]["method"]], goal="outside the layout")
                   if outside else dict(reasons={"condition"}))
-        image("runtime only stops", whole(runtime, STOP), reasons={"condition"})
+        image("runtime only stops", whole(runtime, STOP, pushes), reasons={"condition"})
         for word, body in ("reverts", REVERT), ("is invalid", INVALID):
-            image(f"runtime only {word}", whole(runtime, body))
+            image(f"runtime only {word}", whole(runtime, body, pushes))
             image(f"constructor {word}", patch(creation, 0, body), methods=["constructor"], old=creation)
             for name, row in methods.items():
-                image(f"{name} {word}", patch(runtime, row["entry"], body), methods=[name])
+                image(f"{name} {word}", patch(runtime, row["entry"], body, pushes), methods=[name])
             for name, method in case.get("creates", {}).items():
                 folder, = (path for contract, _, path in others if contract == name)
                 child, code = (read_hex(folder / f"{k}.hex") for k in ("creation", "runtime"))
                 need(runtime.count(child) == 1, f"the runtime does not contain the creation code of {name} exactly once")
-                image(f"created {name} {word}", runtime.replace(child, child.replace(code, whole(code, body))),
+                there = filled(json.loads((folder / "hints.json").read_text()))
+                image(f"created {name} {word}", runtime.replace(child, child.replace(code, whole(code, body, there))),
                       methods=[method])
         inputs = [row["inputs"] for row in json.loads((package / "abi.json").read_text()) if row["type"] == "constructor"]
         # A single string that lies inside of the bytes shows that there are enough of them.
@@ -1169,8 +1196,8 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
 
             rejects(f"callee {name} is missing", "verify", source, package, options=replaced(), reasons={"callee"})
             folder, code = altered(f"callee-{name}-reverts", path), read_hex(path / "runtime.hex")
-            write_image(folder, runtime=whole(code, REVERT),
-                        creation=read_hex(path / "creation.hex").replace(code, whole(code, REVERT)))
+            new = whole(code, REVERT, filled(json.loads((path / "hints.json").read_text())))
+            write_image(folder, runtime=new, creation=read_hex(path / "creation.hex").replace(code, new))
             rejects(f"callee {name} reverts", "verify", source, package,
                     options=replaced((name, src, folder)), reasons={"callee"})
             item = next(e for e in known[str(src.relative_to(ROOT))]["edits"] if e["expect"] == "stale")
