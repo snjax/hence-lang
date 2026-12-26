@@ -362,8 +362,13 @@ def deploy (name certificate : Name) : MetaM (Except String Name) := do
   let spec ← mkAppM ``Package.spec #[P]
   -- Both are literals. Anything else than the same text is refused before the program comes here.
   unless ← withTransparency .all (isDefEq spec p) do return .error "it is about another specification than the package"
+  let traced := mkApp (mkConst ``Spec.traced) p
+  let .ok (.const ``Bool.true _) := Kernel.whnf (← getEnv) {} traced
+    | return .error "others can call the contract while it waits (`during`), and the source does not show that every key of a table is below 2^256. \
+        Then nobody could read from the storage what they have done. A key like count + 1 can be too large, unless count is stored first or has a smaller type"
   let type := mkAppN (mkConst ``Package.Obeys) #[P,init,need,others,says]
-  let proof ← mkAppOptM ``Open.Certificate.obeys #[P,init,need,others,mkConst (certificate ++ `guarantee ++ `certified),says,mkConst name]
+  let traced ← mkExpectedTypeHint (← mkEqRefl (mkConst ``Bool.true)) (← mkEq (← mkAppM ``Spec.traced #[spec]) (mkConst ``Bool.true))
+  let proof ← mkAppOptM ``Open.Certificate.obeys #[P,init,need,others,mkConst (certificate ++ `guarantee ++ `certified),traced,says,mkConst name]
   let full := name ++ `deployed
   addDecl (.thmDecl {name := full, levelParams := [], type, value := proof})
   let known := (← collectAxioms name) ++ (← collectAxioms certificate) ++ logic
