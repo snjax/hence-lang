@@ -293,14 +293,16 @@ def messages_of(out):
     return found
 
 
-def lines(project, x, contract):
-    """Where a line of a source stands, in words. Lean counts the lines of a source with everything that it imports as one text."""
+def places(project, x):
+    """Where a line of the source of a contract stands, in words. Lean counts the lines of a source with everything that it imports as one text."""
     rows = [json.loads(m["data"].removeprefix("hence-lines ")) for y in [x, *project.order] for m in y.messages if m["data"].startswith("hence-lines ")]
-    parts = next((r["parts"] for r in rows if r["contract"] == contract), [])
+    parts = {}
+    for r in rows:
+        parts.setdefault(r["contract"], r["parts"])
 
-    def place(line):
-        rest = line
-        for file, count in parts if len(parts) > 1 else ():
+    def place(contract, line, always=False):
+        files, rest = parts.get(contract, []), line
+        for file, count in files if len(files) > (0 if always else 1) else ():
             if rest <= count:
                 return f"{file}, line {rest}"
             rest -= count
@@ -308,9 +310,25 @@ def lines(project, x, contract):
     return place
 
 
-def told(place, found):
-    """The text of a history with these places."""
-    return re.sub(r"(?<=\()line (\d+)(?=\)$)", lambda m: place(int(m[1])), found, flags=re.M)
+def lines(project, x, contract):
+    """The same for one contract."""
+    place = places(project, x)
+    return lambda line: place(contract, line)
+
+
+def told(place, found, contract):
+    """The text of a history with these places. In a history of several contracts each has a name: "creates pool = ThreePool(…)"
+    and "calls pool.swap(…)". There every line names its file."""
+    names = dict(re.findall(r"^ *\S+ creates (\w+) = (\w+)\(", found, flags=re.M))
+
+    def one(text):
+        end = re.search(r"(?<=\()line (\d+)(?=\)$)", text)
+        if not end:
+            return text
+        name = re.search(r" creates (?:\w+ = )?(\w+)\(| calls (\w+)\.", text) if names else None
+        whose = (name[1] or names.get(name[2])) if name else contract
+        return f"{text[:end.start()]}{place(whose, int(end[1]), bool(names))})"
+    return "\n".join(one(x) for x in found.split("\n"))
 
 
 def compiled(project, x):
@@ -717,7 +735,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
         status = "error" if mistaken else "false" if r["refuted"] else "error" if broken else "open" if r["open"] else "assumed" if r["axioms"] else "proved"
         tried = {"why": UNCLEAR} if mistaken else tried_.get((r["module"], r["name"]), {})
         if "text" in tried:
-            tried = tried | {"text": told(lines(project, module, tried["contract"]), tried["text"])}
+            tried = tried | {"text": told(places(project, module), tried["text"], tried["contract"])}
         row = dict(name=r["name"], file=shown(module.path), line=r["line"], status=status, together=r["together"], doc=r["doc"] and r["doc"].strip(), statement=r["statement"],
                    about=r["about"], errors=[public(p) for p in faults], uses=uses,
                    waits=[dict(name=w["name"], file=shown(project.modules[w["module"]].path), line=places[w["module"], w["name"]]["line"])
@@ -755,7 +773,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
     for x in kept_.values():
         if x["invariants"] == "broken":
             y = x["counterexample"]
-            x["counterexample"] = y | {"text": told(lines(project, project.order[-1], y["contract"]), y["text"])}
+            x["counterexample"] = y | {"text": told(places(project, project.order[-1]), y["text"], y["contract"])}
     return sorted(rows, key=lambda r: (r["file"], r["line"])), loose, list(kept_.values())
 
 
