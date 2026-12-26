@@ -220,11 +220,25 @@ def Leaf.led (cells : W → Option Slices) : List Nat :=
     | .name i w => if w.masks cells led then i :: led else led
     | _ => led) []
 
+/-- A value that was cut or moved to its place in a word, or several of them joined. -/
+def W.moved (led : List Nat) : W → Bool
+  | .bin .shl (.lit _) _ | .bin .and (.lit _) _ | .bin .and _ (.lit _) => true
+  | .bin .mul (.lit m) _ | .bin .mul _ (.lit m) => (power? (m % modulus)).isSome
+  | .bin .or a b => a.moved led || b.moved led
+  | .var i => led.contains i
+  | _ => false
+
+/-- The names that matter for a write: those that lead to a loaded word, and those of values on the way into the new one. -/
+def Leaf.placing (cells : W → Option Slices) : List Nat :=
+  l.state.path.foldr (fun f led => match f with
+    | .name i w => if w.masks cells led || w.moved led then i :: led else led
+    | _ => led) []
+
 /-- The values that a write of `v` leaves in the word `c`, each with its table. All other bits have to be zero. -/
 def Leaf.divide (cells : W → Option Slices) (v : W) (c : Spot) (xs : List (String × Place)) : Except String (List Row) :=
   let mask := Slices.mask (xs.map fun x => (x.2.shift,P.room x.1 x.2,.lit 0))
-  if v.bits cells (l.led cells) l.state.path 64 ||| mask = mask then
-    .ok (xs.map fun x => ⟨x.1,c.keys,v.slice cells (l.led cells) l.state.path 64 x.2.shift (P.room x.1 x.2),x.2.part⟩)
+  if v.bits cells (l.placing cells) l.state.path 64 ||| mask = mask then
+    .ok (xs.map fun x => ⟨x.1,c.keys,v.slice cells (l.placing cells) l.state.path 64 x.2.shift (P.room x.1 x.2),x.2.part⟩)
   else .error s!"pc {l.state.pc}: write to bits that no table has"
 
 def Leaf.row (es : List Nat) (cells : W → Option Slices) : W × W → Except String (List Row)
@@ -752,13 +766,13 @@ theorem row_den (h : l.Placed P σ s) (parted : P.Parted) {es : List Nat} (known
     intro i
     rw [or_bits,Bool.eq_iff_iff,List.any_eq_true]
     have value (x : String × Place) (m : x ∈ P.among c.entry c.field) :
-        (v.slice cells (l.led cells) l.state.path 64 x.2.shift (P.room x.1 x.2)).den σ = part x.2.shift (P.room x.1 x.2) (v.den σ) := by
+        (v.slice cells (l.placing cells) l.state.path 64 x.2.shift (P.room x.1 x.2)).den σ = part x.2.shift (P.room x.1 x.2) (v.den σ) := by
       have ends := parted.within x (Package.among_iff.mp m).1
       have pos := P.room_pos x.1 x.2
       exact W.slice_den h.wf h.path are 64 _ _ v (by omega) (by omega)
     constructor
     · intro on
-      have : (v.bits cells (l.led cells) l.state.path 64 ||| Slices.mask ((P.among c.entry c.field).map fun x =>
+      have : (v.bits cells (l.placing cells) l.state.path 64 ||| Slices.mask ((P.among c.entry c.field).map fun x =>
           (x.2.shift,P.room x.1 x.2,.lit 0))).testBit i = true := by
         rw [Nat.testBit_or,W.bits_den h.wf h.path are 64 v i on]; rfl
       rw [mask,Slices.mask_bit,List.any_map,List.any_eq_true] at this
