@@ -36,7 +36,7 @@ MORE = 60_000
 CODES = dict(STOP=0, ADD=1, MUL=2, SUB=3, DIV=4, LT=0x10, GT=0x11, EQ=0x14, ISZERO=0x15, AND=0x16, OR=0x17, XOR=0x18, NOT=0x19, SHL=0x1b, SHR=0x1c,
              KECCAK=0x20, ADDRESS=0x30, BALANCE=0x31, ORIGIN=0x32, CALLER=0x33, CALLVALUE=0x34, CALLDATALOAD=0x35, CALLDATASIZE=0x36, GASPRICE=0x3a,
              EXTCODESIZE=0x3b, BLOCKHASH=0x40, COINBASE=0x41, TIMESTAMP=0x42, NUMBER=0x43, PREVRANDAO=0x44, CHAINID=0x46, SELFBALANCE=0x47, BASEFEE=0x48,
-             POP=0x50, MLOAD=0x51, MSTORE=0x52, MSTORE8=0x53, SLOAD=0x54, SSTORE=0x55, JUMP=0x56, JUMPI=0x57, PC=0x58, MSIZE=0x59, GAS=0x5a, TLOAD=0x5c, TSTORE=0x5d,
+             POP=0x50, MLOAD=0x51, MSTORE=0x52, MSTORE8=0x53, SLOAD=0x54, SSTORE=0x55, JUMP=0x56, JUMPI=0x57, PC=0x58, MSIZE=0x59, GAS=0x5a, TLOAD=0x5c, TSTORE=0x5d, MCOPY=0x5e,
              DUP1=0x80, DUP2=0x81, SWAP1=0x90, LOG0=0xa0, LOG1=0xa1, LOG3=0xa3, CREATE=0xf0, CALL=0xf1, CALLCODE=0xf2, RETURN=0xf3, RETURNDATASIZE=0x3d, SWAP2=0x91, DUP3=0x82, DUP4=0x83, DUP6=0x85, DELEGATECALL=0xf4,
              CREATE2=0xf5, STATICCALL=0xfa, REVERT=0xfd, INVALID=0xfe, SELFDESTRUCT=0xff)
 # The instructions before which code can stand. A method without a result ends in STOP.
@@ -422,6 +422,13 @@ CLUB = [
 # Nursery has the last address and the number of its children in the words 0 and 1.
 CHILD = "a creation deploys the initcode of the package with this name: Package.Sends"
 MEMBER = "every contract of the family has a certificate: Guarantee.exact, Guarantee.peers"
+
+
+def maker(who):
+    """The constructor of Cot puts the address WHO into its runtime, which stands in memory from 320 on."""
+    return f"{who} 288 MSTORE 20 300 368 MCOPY"
+
+
 NURSERY = [
     Attack("nothing at all", harmless=True),
     Attack("a detour without an effect", {("CREATE", 1): "1 POP CREATE", "success": "1 POP"}, harmless=True),
@@ -440,7 +447,9 @@ NURSERY = [
     Attack("a creation that fails is ignored", {("CREATE", 1): f"CREATE {when('DUP1 ISZERO', 'POP 1')}"}, why=FAILS),
     # The child has its maker in the code, in the 20 bytes from 48 on. Byte 23 of its constructor is CALLER, and 0x32 is ORIGIN.
     Attack("the constructor of the child writes another maker", {("CREATE", 1): "0x32 DUP3 23 ADD MSTORE8 CREATE"}, why=CHILD),
-    Attack("the certified child has another maker", callee=Attack("", {"deployed": f"DUP1 36 ADD MLOAD 160 SHR 160 SHL {EVIL} OR DUP2 36 ADD MSTORE"}), why=MEMBER),
+    # Written once more just as the compiler writes it, so only the value decides.
+    Attack("the constructor of the certified child writes its maker twice", callee=Attack("", {"deployed": maker("CALLER")}), harmless=True),
+    Attack("the certified child has another maker", callee=Attack("", {"deployed": maker(EVIL)}), why=MEMBER),
     Attack("the package of the child is silent about its maker", callee=Attack("", hints=lambda h: h["places"].pop("maker")), why=MEMBER),
     Attack("the package of the child has its maker one byte too far", callee=Attack("", hints=lambda h: h["places"].update(maker={"code": [[49, 20]]})), why=MEMBER),
 ]
