@@ -92,7 +92,7 @@ Nobody can read a field by calling the contract, unless you say so. `view x` mak
 | `view allowance` for a `relation allowance(address, address): uint256` | `allowance(address,address)` |
 | `view balances = reserve` for a `state reserve: uint256[Coin]` | `balances(uint256)` |
 
-A record is no value. Give each of its fields a `view`, or write a method that returns several values:
+A `view` cannot show all fields of a record at once. Give each of them a `view`, or write a method that returns several values:
 
 <!-- around: contract A {
   entity Member(owner: address) {
@@ -253,7 +253,7 @@ HERE
 event Paid(from: address, to: address, amount: UInt)
 ```
 
-**The first three addresses are indexed.** Programs can search the logs of the chain for an indexed value, such as all payments to one address.
+**The first three values that travel as an `address` are indexed.** A record with an address as its key and an `endpoint` count as well. Programs can search the logs of the chain for an indexed value, such as all payments to one address.
 
 To index other values, write the event with its ABI types into the `abi` section, and `indexed` in front of up to three of them. Then only this line counts, and an address without the word is not indexed either:
 

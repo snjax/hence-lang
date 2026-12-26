@@ -188,7 +188,7 @@ invariant nondecreasing(assets / shares * price)
 nondecreasing compares one exact fraction, but a division inside of it rounds. Write a * c / b for a / b * c, and a / (b * c) for a / b / c
 ```
 
-`0 / 0` is not compared with anything. Once all shares of `nondecreasing(assets / shares)` are gone, the next price can be lower. `(assets + 1) / (shares + 1)` has no such gap.
+`0 / 0` is not compared with anything. Once all shares of `nondecreasing(assets / shares)` are gone, the next price can be lower. If the shares are zero and the assets are not, the fraction counts as greater than every number. Then no call can create the first share, because every price would be lower. `(assets + 1) / (shares + 1)` has neither problem.
 
 `nondecreasing(epoch)` works for a single number. The constructor has no state before it, so the rule begins with the first call.
 

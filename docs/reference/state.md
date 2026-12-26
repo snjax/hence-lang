@@ -80,7 +80,26 @@ Meaning: [`Table`](../../Hence/Core/Spec/Syntax.lean) is a field, [`State.empty`
 * The key is an `address`, a number, a `bytes32`, a `bool` or a member of an `enum`. For a number write `UInt`. There is one record for each number below 2^256.
 * A record has exactly one key. For more, use a [`relation`](#tables-with-several-keys).
 
-A record as a whole is not a value. It cannot be assigned, returned or compared, except by its key.
+**A record as a value is its key.** A field can remember a record, two records can be compared, and a method can take or return one. The field holds only the key, so `Player(best).points` reads the points of the record as they are now:
+
+```hence verified
+contract Contest {
+  entity Player(who: address) { points: uint256 }
+  state best: Player
+
+  external score(n: UInt) {
+    let me = Player(caller)
+    let points = me.points + n
+    if points > Player(best).points { best = me }
+    me.points = points
+  }
+
+  external view leader() = best
+  external view leads(p: Player) = p == best
+}
+```
+
+In the ABI `leader()` returns an `address`. A `view` in the `abi` section shows [one field](abi.md#public-values) of every record, and not a whole record.
 
 Since every record exists, "is it there?" is a question about its fields, as in `require name.holder == zero`. If a contract numbers its records, the fact that the next one is still empty may need an [invariant of its own](invariants.md).
 
@@ -213,8 +232,8 @@ Meaning: none, the reader joins the declarations. See [`inherited`](../../Hence/
 
 The source never names a slot. The compiler can put several small fields into one slot. If an invariant determines a field from others, as in `free + used == 10000`, the compiler may store no value for it and compute it wherever it is read. Neither changes what the contract does.
 
-The report names the place of every field under `storage`, and the fields without a place under `computed`, for programs that read the storage directly. The certificate says that the fields have these places, and that no call changes any other storage of the contract.
+A program that reads the storage directly finds the places in `hints.json` of the package: `places` names the entry of each field, and `layout` the slots of the entries. The certificate says that the fields have these places, and that no call changes any other storage of the contract. The report lists the fields without a place under `computed`.
 
-Entries of an `entity` or a `relation` have places that depend on a hash. Two of them could only meet if two hashes collide, and the report states a [bound for the probability](../trust.md#the-hash-function).
+An entry of an `entity` or a `relation` has a place that depends on its key. For one `entity` with addresses as keys the compiler can take the address itself as the slot. The other places are hashes. Two of them could only meet if two hashes collide, and the report states a [bound for the probability](../trust.md#the-hash-function).
 
 Meaning: none, this belongs to the bytecode and not to the specification.

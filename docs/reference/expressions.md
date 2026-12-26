@@ -69,6 +69,8 @@ Only what is needed has to have a value:
 
 In an [invariant](invariants.md) nothing reverts. There, a condition without a value counts as broken.
 
+**The order in which the parts of an expression are computed makes no difference.** An expression changes nothing, and a part without a value makes the call revert without data, whichever comes first. Only `&&`, `||` and `if` leave a part out.
+
 Meaning: [`Expr.eval`](../../Hence/Core/Spec/Meaning.lean), where such an expression gives `none`.
 
 ## Conditions

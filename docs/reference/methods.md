@@ -275,7 +275,26 @@ Meaning: The reader writes the block once for each member, so it has no rule of 
 Return      = "return" Value .
 ```
 
-`return v` ends the block and gives the result, and `return (a, b)` gives several. It is the last statement of its block and needs a value, so a method without a result cannot end early. If one way through the method returns values, every way has to, with the same types:
+`return v` ends the method and gives the result, and `return (a, b)` gives several. It is the last statement of its block and needs a value, so a method without a result cannot end early.
+
+In a branch it ends the whole method too, so the lines below the branch belong only to the other way:
+
+```hence verified
+contract Early {
+  state count, last: uint256
+
+  external note(n: UInt) {
+    count += 1
+    if n > 5 { return 0 }
+    last = n
+    return n
+  }
+}
+```
+
+`note(9)` changes `count` and not `last`. What stands above the `return` still happens.
+
+If one way through the method returns values, every way has to, with the same types:
 
 ```hence refused
 contract Half {

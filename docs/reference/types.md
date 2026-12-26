@@ -36,7 +36,7 @@ contract Tickets {
 | Type | Values | Empty value | In the ABI |
 | --- | --- | --- | --- |
 | `UInt` | Every natural number, of any size | `0` | `uint256` |
-| `uint8`, `uint16`, … `uint256` | The numbers below 2^8, 2^16, … 2^256 | `0` | The same |
+| `uint8`, `uint16`, … `uint256`, in steps of 8 | The numbers below 2^8, 2^16, … 2^256 | `0` | The same |
 | `address` | The addresses | `zero` | The same |
 | `bool` | `true` and `false` | `false` | The same |
 | `bytes32` | 32 bytes | `bytes32("")` | The same |
@@ -105,7 +105,7 @@ Meaning: `address` in [`Ty`](../../Hence/Core/Spec/Syntax.lean), the numbers bel
 
 `bytes32` holds 32 bytes, such as a hash that somebody else has computed. `bytes32("USD")` is the text in quotes with zeros behind it, as in Solidity. A `bytes32` can be stored, compared and used as a key. It is no number, and it cannot be written with hexadecimal digits yet.
 
-`String[n]` is a text of at most `n` bytes. The limit is a part of the protocol: a longer argument reverts. A text can be compared, and it can be assigned where the limit is not smaller:
+`String[n]` is a text of at most `n` bytes. The limit is a part of the protocol: a longer argument reverts. In the storage it has at most 992 bytes. A text can be compared with `==`, and it can be assigned where the limit is not smaller. Nothing else is possible with it: no length, no order, and no joining of two texts.
 
 <!-- around: contract Names { state name: String[8]
   HERE } -->
@@ -140,7 +140,7 @@ Meaning: `index` in [`Ty`](../../Hence/Core/Spec/Syntax.lean), the numbers below
 
 `UInt[Side]` has one number for each member of `Side`. `x[buy]` is one of them, and so is `x[s]` for an argument `s: Side`.
 
-`address[3]` is a list with a fixed length. Its members are `x[0]`, `x[1]` and `x[2]`. The index has to be written out:
+`address[3]` is a list with a fixed length. Its members are `x[0]`, `x[1]` and `x[2]`. The index is a number or a [`const`](expressions.md#constants), and not a value of the call:
 
 <!-- around: contract Owners { HERE } -->
 ```hence refused part

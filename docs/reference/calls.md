@@ -113,7 +113,7 @@ external payable refresh(day: UInt) {
 }
 ```
 
-A call stands alone in its statement: behind `=` or `+=`, `let`, `require` or `return`, or without anything around it. To compute with an answer, name it first:
+A call stands alone in its statement: behind `=`, `+=` or `-=`, `let`, `require` or `return`, or without anything around it. To compute with an answer, name it first:
 
 ```hence refused part
 external refresh() {
