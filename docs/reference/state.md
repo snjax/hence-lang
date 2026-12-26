@@ -143,6 +143,8 @@ A method that works only once needs a field that says so, as in `require treasur
 
 The arguments stand behind the creation code, as in Solidity. If they are too short or do not fit their types, the creation fails. Bytes behind them are ignored.
 
+The certificate covers every creation with the creation code of the package, whatever the arguments are. It says nothing about a contract with the same runtime code that was created in another way.
+
 Meaning: [`Spec.create`](../../Hence/Core/Spec/Meaning.lean) runs the constructor in the empty state.
 
 ## A contract that can exist
@@ -178,6 +180,8 @@ hence build Contract.hence package --example '{"arguments": [1000, 7], "value": 
 ```
 
 The arguments are numbers in the order of the signature. An `address[3]` takes three of them, and a `UInt[Side]` one for each member.
+
+**A method can have the same mistake.** If its conditions contradict each other or the invariants, it always fails, and the certificate is true but useless. So the report shows for each method a call that succeeds, with the calls that come before it. If none was found, the build prints a warning and still accepts the contract, because the search can miss calls that need special numbers or answers.
 
 Meaning: none, the example is an additional check and no part of the specification.
 
