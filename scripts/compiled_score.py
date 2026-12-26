@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """How far the unchanged code of other compilers comes on its way to a proof.
 
-    compiled_score.py [PATTERN ...] [--jobs N] [--seconds S] [--spoil] [-o FILE] [--against FILE]
+    compiled_score.py [PATTERN ...] [--jobs N] [--seconds S] [--drafts] [--spoil] [-o FILE] [--against FILE]
 
 For each build in tests/compiled: lift the bytes, join them with the specification of their contract
 (tests/compiled/specs/<folder of the source>/<contract>.hence, with a <contract>.link.json if names differ), and let `core.py verify` check the package. PATTERN picks builds
@@ -14,7 +14,10 @@ by a part of their name, such as Counter/ or vyper-0.4.3 or Token/solc-0.8.36-ir
     not linked      the lifter does not find a table, a loop or a method that the specification has
     not lifted      the lifter stops
     no specification
+    draft with gaps with --drafts: the lifter has no words for some of what the code does
     not changed     with --spoil: the script found no byte to change
+
+With --drafts nobody has written the specification: it is what `backend.lift draft` prints for the same bytes, without an edit.
 
 With --spoil the first byte of an event or of a selector is changed, in the runtime and in the creation code. No such build
 may be verified. --against compares with an earlier file and fails if a build is no longer verified."""
@@ -41,7 +44,7 @@ WRONG = {"Purse/vyper-0.3.7-legacy-none", "Purse/vyper-0.3.7-legacy-gas"}
 # How old compilers read calldata that is too short or has dirty bits. It is the same source otherwise, so the line is added here.
 DECODES = {"solc-0.4": "short wide", "solc-0.5": "wide", "solc-0.6": "wide", "solc-0.7": "wide", "vyper-0.2": "short",
            "vyper-0.3": "short constructor", "vyper-0.4": "short constructor"}
-ORDER = ("verified", "open", "refused", "time", "not linked", "not lifted", "no specification", "not changed")
+ORDER = ("verified", "open", "refused", "time", "not linked", "not lifted", "no specification", "draft with gaps", "not changed")
 
 
 def specification(build):
@@ -80,7 +83,7 @@ def spoiled(runtime, creation, build):
     return None
 
 
-def tried(place, seconds, spoil):
+def tried(place, seconds, spoil, drafts=False):
     """The result for one build."""
     name, began = f"{place.parent.name}/{place.name}", time.time()
     build = json.loads((place / "build.json").read_text())
@@ -88,13 +91,25 @@ def tried(place, seconds, spoil):
     def result(status, why=None):
         return name, {"status": status, **({"why": why} if why else {}), "seconds": round(time.time() - began)}
 
-    if not (source := specification(build)):
+    if not drafts and not (source := specification(build)):
         return result("no specification")
     with tempfile.TemporaryDirectory(prefix="hence-score-") as folder:
         folder = Path(folder)
-        link = source.with_suffix(".link.json")
-        text, source = source.read_text(), folder / source.name
-        source.write_text(decoded(text, place.name))
+        if drafts:
+            link, source = folder / "none", folder / f"{place.parent.name}.hence"
+            try:
+                said = subprocess.run([sys.executable, "-B", "-m", "backend.lift", "draft", place], cwd=ROOT, text=True, capture_output=True, timeout=120)
+            except subprocess.TimeoutExpired:
+                return result("not lifted", ["no draft after 120 seconds"])
+            if said.returncode:
+                return result("not lifted", said.stderr.strip().splitlines()[-1:])
+            if gaps := [x.partition("// TODO ")[2] for x in said.stdout.splitlines() if "// TODO " in x]:
+                return result("draft with gaps", gaps[:1])
+            source.write_text(said.stdout)
+        else:
+            link = source.with_suffix(".link.json")
+            text, source = source.read_text(), folder / source.name
+            source.write_text(decoded(text, place.name))
         if spoil:
             codes = spoiled(*(bytes.fromhex((place / f"{x}.hex").read_text()) for x in ("runtime", "creation")), build)
             if not codes:
@@ -156,6 +171,7 @@ def main():
     parser.add_argument("patterns", nargs="*")
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--seconds", type=int, default=300)
+    parser.add_argument("--drafts", action="store_true")
     parser.add_argument("--spoil", action="store_true")
     parser.add_argument("-o", "--output", type=Path)
     parser.add_argument("--against", type=Path)
@@ -166,7 +182,7 @@ def main():
         parser.error("no such build")
     results = {}
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
-        for done in concurrent.futures.as_completed([pool.submit(tried, p, a.seconds, a.spoil) for p in places]):
+        for done in concurrent.futures.as_completed([pool.submit(tried, p, a.seconds, a.spoil, a.drafts) for p in places]):
             name, r = done.result()
             results[name] = r
             why = r.get("why", "")
@@ -176,10 +192,10 @@ def main():
             print(f"{name}: {r['status']}{many}, {r['seconds']} s{f', {first}' if first else ''}"[:400], flush=True)
     results = dict(sorted(results.items()))
     if a.output:
-        a.output.write_text(json.dumps({"schema": "hence.compiled.score.v1", "spoiled": a.spoil, "builds": results}, indent=1) + "\n")
+        a.output.write_text(json.dumps({"schema": "hence.compiled.score.v1", "spoiled": a.spoil, "drafts": a.drafts, "builds": results}, indent=1) + "\n")
     print(table(results))
     bad = [f"{k}: verified, although {'a byte was changed' if a.spoil else 'its compiler made a mistake'}"
-           for k, r in results.items() if r["status"] == "verified" and (a.spoil or k in WRONG)]
+           for k, r in results.items() if r["status"] == "verified" and (a.spoil or k in WRONG and not a.drafts)]
     if a.against:
         old = json.loads(a.against.read_text())["builds"]
         bad += [f"{k}: was verified, now {r['status']}" for k, r in results.items()
