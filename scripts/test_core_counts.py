@@ -60,7 +60,8 @@ class Random(unittest.TestCase):
             return out
 
         with patch.object(codegen, "compile", altered if gas else real), patch.object(chain.Pair, "call", call or calls):
-            return printed(test_core_random.main, ["--seconds", "6"])
+            # A number of programs and not a time: on a busy machine the first four alone would hide ten times the gas.
+            return printed(test_core_random.main, ["--programs", "8"])
 
     def test_unaltered(self):
         code, text = self.run_with()

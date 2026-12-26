@@ -346,14 +346,15 @@ def main(argv=None):
     ap.add_argument("--seed", type=int)
     ap.add_argument("--start", type=int, default=0)
     ap.add_argument("--seconds", type=float, default=45)
+    ap.add_argument("--programs", type=int, help="run this many programs, however long they take")
     ap.add_argument("--calls", type=int, default=16)
     a = ap.parse_args(argv)
     began, n = time.time(), Counter()
     with chain.anvil() as node:
         reported(node)
-        for seed in [a.seed] if a.seed is not None else range(a.start, a.start+100000):
+        for seed in [a.seed] if a.seed is not None else range(a.start, a.start+(a.programs or 100000)):
             n += trial(node, seed, a.calls)
-            if time.time()-began > a.seconds:
+            if not a.programs and time.time()-began > a.seconds:
                 break
     print(f"{n['programs']} random programs, {n['calls']} calls ({n['good']} successful), {n['size']:,} bytes of runtime, "
           f"{n['spills']} spilled values, {n['shared']} shared functions, {n['claimed']} calls at exactly the claimed gas, "
