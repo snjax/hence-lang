@@ -361,41 +361,64 @@ def Script.question (s : Script) (f : Reaction) (w : Nat) : Option String := do
     asserts := asserts ++ s!"(assert (> (+ 0 {sum}) 0))"
   return "".intercalate (s.notes.lines.toList.map Note.text) ++ asserts
 
-/-- A process that answers questions. -/
+/-- A process that answers questions until the search has to end. -/
 structure Z3 where
-  child : IO.Process.Child {stdin := .piped, stdout := .piped, stderr := .null}
+  child : IO.Ref (IO.Process.Child {stdin := .piped, stdout := .piped, stderr := .null})
+  /-- The time of `IO.monoMsNow` after which nobody waits for an answer. -/
+  until_ : Nat
 
+-- Z3 looks at its own limit only between some steps. The alarm ends the whole process if it does not.
 def z3Program : String := "
-import sys, z3
+import signal, sys, z3
 print('ready', flush=True)
 for line in sys.stdin:
-    steps, names, text = line.rstrip('\\n').split('\\t')
+    steps, most, names, text = line.rstrip('\\n').split('\\t')
+    signal.setitimer(signal.ITIMER_REAL, int(most)/1000 + 1)
     try:
-        s = z3.Solver(); s.set('rlimit', int(steps)); s.set('timeout', 5000); s.set('random_seed', 1); s.from_string(text)
+        s = z3.Solver(); s.set('rlimit', int(steps)); s.set('timeout', int(most)); s.set('random_seed', 1); s.from_string(text)
         r = s.check()
         m = s.model() if r == z3.sat else None
         print(' '.join(str(m.eval(z3.Int(n), model_completion=True)) for n in names.split()) if m else str(r), flush=True)
     except Exception:
         print('error', flush=True)
+    signal.setitimer(signal.ITIMER_REAL, 0)
 "
 
-def Z3.start : IO (Option Z3) := do
+def Z3.child? : IO (Option (IO.Process.Child {stdin := .piped, stdout := .piped, stderr := .null})) := do
   try
     let python := (← IO.getEnv "HENCE_SOLVER_PYTHON").getD "python3"
     let child ← IO.Process.spawn {cmd := python, args := #["-c",z3Program], stdin := .piped, stdout := .piped, stderr := .null}
     -- Python without the module for Z3 ends at once.
-    if (← child.stdout.getLine).trimAscii.toString = "ready" then return some ⟨child⟩
+    if (← child.stdout.getLine).trimAscii.toString = "ready" then return some child
     discard <| child.wait
     return none
   catch _ => return none
 
+/-- For a search that has to end after `ms` milliseconds. -/
+def Z3.start (ms : Nat) : IO (Option Z3) := do
+  let end_ := (← IO.monoMsNow) + ms
+  let some child ← Z3.child? | return none
+  return some ⟨← IO.mkRef child,end_⟩
+
+/-- An answer within five seconds, and before the end of the search. If the process had to be ended, the next question gets a new one. -/
 def Z3.ask (z : Z3) (steps : Nat) (names : List String) (text : String) : IO (Option (List Nat)) := do
+  let left := z.until_ - (← IO.monoMsNow)
+  if left < 50 then return none
+  let child ← z.child.get
   try
-    z.child.stdin.putStr s!"{steps}\t{" ".intercalate names}\t{text}\n"
-    z.child.stdin.flush
-    let answer := (← z.child.stdout.getLine).trimAscii.toString
-    return (answer.splitOn " ").mapM String.toNat?
-  catch _ => return none
+    child.stdin.putStr s!"{steps}\t{min left 5000}\t{" ".intercalate names}\t{text}\n"
+    child.stdin.flush
+    let line ← child.stdout.getLine
+    if line.isEmpty then throw (.userError "ended")
+    return (line.trimAscii.toString.splitOn " ").mapM String.toNat?
+  catch _ =>
+    try child.kill; discard <| child.wait catch _ => pure ()
+    if let some new ← Z3.child? then z.child.set new
+    return none
+
+def Z3.stop (z : Z3) : IO Unit := do
+  let child ← z.child.get
+  try child.kill; discard <| child.wait catch _ => pure ()
 
 /-- The line with its numbers, where every answer that a move gets stands in the move itself. -/
 def exact (a : Arena) (l : Line) : Line × Course :=

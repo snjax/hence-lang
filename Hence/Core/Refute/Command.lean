@@ -392,12 +392,12 @@ def hunt (starts : UInt64 → Array Course) (watched : List String) (score : Cou
   let begins := (Array.range jobs).map fun k => starts (seed + k.toUInt64)
   let tasks ← (Array.range jobs).mapM fun k => IO.asTask (prio := .dedicated) do
     let a : Arena := {starts := begins[k]!, callers := people, score := score, watched := watched}
-    let z ← if help.isSome then Z3.start else pure none
+    let z ← if help.isSome then Z3.start (1000*seconds) else pure none
     if help.isSome && z.isNone then alone.set true
     let help := do let f ← help; let z ← z; return f a z
     let unlock := do let f ← unlock; let z ← z; return f a z
     let r ← exploreWith a help unlock (seed + k.toUInt64) (1000*seconds) fun n => return n > (← fewest.get)
-    if let some z := z then try z.child.kill; discard <| z.child.wait catch _ => pure ()
+    if let some z := z then z.stop
     if r.line.isSome then fewest.modify (min r.attempts)
     return r
   let rs ← tasks.mapM fun t => do IO.ofExcept (← IO.wait t)

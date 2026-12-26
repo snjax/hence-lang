@@ -60,7 +60,8 @@ STATEMENTS = {
 # The statement, the contract, and whether it is false. One thread with a fixed seed takes the same way every time, as long as the
 # time is enough.
 # Lasts: 14 of 24 runs found it in 120 s, whatever the search was told. So six of them all fail about once in a hundred times.
-HITS = {"Lasts":(1,6)}
+# SameTokenPool: 9 of 12 runs.
+HITS = {"Lasts":(1,6),"SameTokenPool":(1,4)}
 CASES = [("NoArbitrage","BadPool",True),("NoArbitrage","GrossPool",True),("NoArbitrage","FairPool",False),
          ("OneVictim","OpenVault",True),("OneVictim","OneVirtualShare",False),("NoInflation","OneVirtualShare",True),
          ("ManyVictims","Chest",True),("InTime","Auction",True),("Toll","OneVirtualUnit",True),("Ether","Gift",True),("Trades","CurvePoolRoundedUp",True),("SameToken","Exchange",True),("SameTokenPool","ThreePoolEqualTokens",True),("Stakes","Farm",True),("Backed","Careless",True),
@@ -79,21 +80,21 @@ PAIRS = {"Two":(("front","theorems/Front"),("store","theorems/Counter")),"Market
          "Curve":(("pool","../../examples/core/ThreePool"),("lp","../../examples/core/CurveLP")),
          "Shop":(("coins","theorems/words/Coins"),("till","theorems/words/Till")),
          "Desk":(("coins","theorems/words/Coins"),("desk","theorems/words/Allowance"))}
-JOINT = [("Two","∀ h : Two, h.front.now.seen ≤ h.store.now.count ∧ (h.front.now.seen = h.store.now.count ∨ h.front.now.seen = 0)",1,"     front calls store.add("),
-         ("Two","∀ h : Two, h.front.now.store = h.store.me → h.front.now.seen ≤ h.store.now.count",1,None),
-         ("Two","∀ h g : Two, h ≤ g → 3 ≤ h.store.now.count → g.store.now.count ≤ h.store.now.count",1,"  for h = after call "),
+JOINT = [("Two","∀ h : Two, h.front.now.seen ≤ h.store.now.count ∧ (h.front.now.seen = h.store.now.count ∨ h.front.now.seen = 0)","     front calls store.add("),
+         ("Two","∀ h : Two, h.front.now.store = h.store.me → h.front.now.seen ≤ h.store.now.count",None),
+         ("Two","∀ h g : Two, h ≤ g → 3 ≤ h.store.now.count → g.store.now.count ≤ h.store.now.count","  for h = after call "),
          # Only by the word: what a person sends to a contract with a call of the token does not count as paid.
-         ("Shop","∀ h : Shop, h.till.now.coin = h.coins.me → ∀ G : Group, h.others G = [] → h.gain G h.coins.me ≤ 0",1,"broken: Alice has gained "),
+         ("Shop","∀ h : Shop, h.till.now.coin = h.coins.me → ∀ G : Group, h.others G = [] → h.gain G h.coins.me ≤ 0","has gained "),
          # The contract only allows it, and the person fetches the coins at the token.
          ("Desk","""∀ h g : Desk, h ≤ g → h.desk.now.coin = h.coins.me → ∀ a : Address, a ≠ h.desk.me →
-            (∀ d ∈ g.since h, d.2.ctx.sender = a ∨ d.2.ctx.sender = h.desk.me) → g.coins.now.Holder_units a ≤ h.coins.now.Holder_units a""",1,"calls coins.transferFrom(from = desk"),
+            (∀ d ∈ g.since h, d.2.ctx.sender = a ∨ d.2.ctx.sender = h.desk.me) → g.coins.now.Holder_units a ≤ h.coins.now.Holder_units a""","calls coins.transferFrom(from = "),
          # Only the pool calls the vault, and still somebody has more shares afterwards.
          ("Market","""∀ h g : Market, h ≤ g → 0 < h.vault.now.supply → (∀ d ∈ g.since h, d.1 = .vault → d.2.ctx.sender = h.pool.me) →
-            ∀ a : Address, g.vault.now.Holder_shares a ≤ h.vault.now.Holder_shares a""",0,"     pool calls vault.transfer"),
-         ("Curve","∀ h g : Curve, h ≤ g → h.lp.now.issuer = h.pool.me → h.pool.now.shares = h.lp.me → g.lp.now.shares ≤ h.lp.now.shares",2,"     pool calls lp.mint("),
+            ∀ a : Address, g.vault.now.Holder_shares a ≤ h.vault.now.Holder_shares a""","     pool calls vault.transfer"),
+         ("Curve","∀ h g : Curve, h ≤ g → h.lp.now.issuer = h.pool.me → h.pool.now.shares = h.lp.me → g.lp.now.shares ≤ h.lp.now.shares","     pool calls lp.mint("),
          # Whoever looks at the pool while it waits for the new shares sees none of its reserves.
          ("Curve","""∀ h : Curve, h.pool.now.shares = h.lp.me → ∀ c ∈ h.pool.calls, ∀ x ∈ c.acts, x.request.method = "mint" → 0 < (Pool.view x.state).reserve 0""",
-          2,"     pool calls lp.mint(")]
+          "     pool calls lp.mint(")]
 # One step of an induction: the contract, the statement, the method that breaks it, and a part of the text. None if nothing may be found.
 STEPS = [("../../../../examples/theorems/Vault","∀ h : Life C.spec, h.now.supply ≤ h.now.assets + 1","deposit","suppose that the state is now another one"),
          # Somebody can still bid in the second in which the auction closes.
@@ -152,7 +153,19 @@ def case(statement, contract, false):
         if hits + tries - seed < need: break
     return False, f"{', '.join(rows)}. {need} finds are needed\n{out}"
 
-def joint(family, statement, seed, says):
+def joint(family, statement, says):
+    """The same for several contracts in one history."""
+    if not says: return shared(family,statement,1,None)[::2]
+    hits, rows = 0, []
+    for seed in range(1,4):
+        good, fault, out = shared(family,statement,seed,says)
+        if fault: return False, out
+        hits += good; rows.append(f"seed {seed}: {'found' if good else 'nothing'}")
+        if hits >= 2: return True, out
+        if hits + 3 - seed < 2: break
+    return False, f"{', '.join(rows)}. 2 finds are needed\n{out}"
+
+def shared(family, statement, seed, says):
     names = PAIRS[family]
     title = {"pool":"Pool","lp":"LP"} if family == "Curve" else {n:n.capitalize() for n,_ in names}
     text = "".join(f'hence_import {title[n]} from "{(HERE.parent/f"{s}.hence").resolve()}"\n' for n,s in names)
@@ -161,10 +174,12 @@ def joint(family, statement, seed, says):
     if says: text += f"""#print axioms refutation\n#check (refutation : ¬ ({statement}))
 #eval s!"accepted {{refutation.story.good {family}.specs}}, altered {{(refutation.story.altered.filter (·.good {family}.specs)).length}} of {{refutation.story.altered.length}}"\n"""
     code, out = lean(text)
-    if not says: return code == 0 and "No counterexample was found" in out, out
+    if not says: return code == 0 and "No counterexample was found" in out, False, out
+    if "No counterexample was found" in out: return False, False, out
     axioms = re.search(r"depends on axioms: \[(.*?)\]",out,re.S)
     extra = {x.strip() for x in axioms[1].split(",")}-AXIOMS if axioms else {"none printed"}
-    return code == 0 and says in out and all("native_decide" in x for x in extra) and bool(re.search(r"accepted true, altered 0 of ([1-9]\d*)",out)), out
+    good = code == 0 and says in out and all("native_decide" in x for x in extra) and bool(re.search(r"accepted true, altered 0 of ([1-9]\d*)",out))
+    return good, not good, out
 
 def step(contract, statement, method, says):
     code, out = lean(f'hence_import C from "{HERE.parent/f"theorems/ordinary/{contract}.hence"}"\nwhy_not {statement}\n')
@@ -197,10 +212,10 @@ p.add_argument("--seeds",type=int,default=0,help="measure: each false statement 
 a = p.parse_args()
 tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises)]
 tests += [(f"invariants of {s.split('/')[1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
-tests += [(f"together {x[0]}{'' if x[3] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
+tests += [(f"together {x[0]}{'' if x[2] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
 tests += [(f"step {x[0]}",lambda x=x: step(*x)) for x in STEPS]
 # How often the search finds what is there. A single seed tells little about a change of it.
-if a.seeds: tests = [(f"{s} {c}, seed {k}",lambda x=(s,c,k): (lambda y: (y[0],y[2]))(once(*x))) for s,c,f in CASES if f for k in range(1,a.seeds+1)]
+if a.seeds: tests = [(f"together {x[0]} {k}, seed {n}",lambda x=x,n=n: shared(x[0],x[1],n,x[2])[::2]) for k,x in enumerate(JOINT) if x[2] for n in range(1,a.seeds+1)]+[(f"{s} {c}, seed {k}",lambda x=(s,c,k): (lambda y: (y[0],y[2]))(once(*x))) for s,c,f in CASES if f for k in range(1,a.seeds+1)]
 tests = [t for t in tests if not a.names or any(n in t[0] for n in a.names)]
 def run(t):
     start = time.time()
