@@ -1,0 +1,14 @@
+// VERIFIED
+// What a chosen number has to satisfy depends on a plain bool, or on several joined conditions.
+contract ChoiceArms {
+  external view units(member: bool, amount: uint128, price: uint128) {
+    require price > 0
+    let n = max ? { (if member then 1 else 2) * price * n <= amount }
+    return n
+  }
+
+  external view side(member: bool, limit: uint128, area: uint128) {
+    let n = max ? { (if member && limit > 5 || area == 9 then n * n else n) <= area }
+    return n
+  }
+}

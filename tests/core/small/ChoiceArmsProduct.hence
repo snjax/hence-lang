@@ -1,0 +1,10 @@
+// OPEN
+// The same choice as `units` of ChoiceArms, but each branch has the whole product. The proof does not see that the code divides
+// by the factor of the branch.
+contract ChoiceArmsProduct {
+  external view units(member: bool, amount: uint128, price: uint128) {
+    require price > 0
+    let n = max ? { (if member then price * n else 2 * price * n) <= amount }
+    return n
+  }
+}

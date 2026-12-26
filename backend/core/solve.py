@@ -113,7 +113,10 @@ def splitter(t, n):
     """A condition without the unknown that selects how the unknown occurs."""
     for u in subterms(t).values():
         if u.op == "ite" and contains(u, n) and not contains(u.args[0], n):
-            return u.args[0]
+            c = u.args[0]
+            while c.op == "ite":        # one of several joined conditions, since a path knows only single ones
+                c = c.args[0]
+            return c
     return None
 
 
@@ -131,7 +134,7 @@ def polynomials(gen, p, cs, n):
         q = Path(gen, p)
         q.assume(c, side)
         if not q.dead:
-            found.append(polynomials(gen, q, [x for t in cs for x in conjuncts(q.simplify(t))], n))
+            found.append(polynomials(gen, q, [x for t in cs for x in conjuncts(q.simplify(subst(t, c, ONE if side else ZERO)))], n))
     if not found:
         raise Shape("no call that gets here has a solution")
     if len(found) == 1:
