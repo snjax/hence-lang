@@ -592,19 +592,23 @@ def shape (outputs : List Spec.Slot) : List String := (Spec.flat outputs).map fu
   -- Each kind by its name, so that a new one has to be looked at here.
   | .uint _ | .int _ | .address | .bool | .bytes32 | .ack => "a word"
 
+/-- The chain enters `m` when somebody asks for `sig`, whatever the two are called. -/
+def sameSelector (m : Spec.Method) (sig : Spec.Signature) : Bool := EVM.methodID m.canonical == EVM.methodID sig.canonical
+
 /-- The requests of `p` that `q` answers with other results than `p` expects. In a common history the caller gets the values as the other
 contract gives them, see `Act.IsCall`. The bytecode gives them as words, and the caller reads what it has declared. That is the same only if both
-declare the same number of values of the same shape. Otherwise no history has a call that succeeds, though the chain can have one. -/
+declare the same number of values of the same shape. Otherwise no history has a call that succeeds, though the chain can have one.
+The chain finds a method by its selector, and a common history by its name. So a method with this selector and another name is missing there too. -/
 def unheard (p q : Core.Spec) : List (Nat × String × String) := ((Spec.asks p).flatMap fun a => q.methods.filterMap fun m =>
-  if m.canonical == a.sig.canonical && shape m.outputs != shape a.sig.outputs then
+  if sameSelector m a.sig && (m.canonical != a.sig.canonical || shape m.outputs != shape a.sig.outputs) then
     some (a.line,declaration a.sig,declaration {name := m.abi.getD m.name, inputs := m.inputs, outputs := m.outputs, view := m.view})
   else none).eraseDups
 
-/-- The calls of `p` that can go to `p` itself, as `Spec.reenter` lets them in: the method is open meanwhile, and it has this name and these
-arguments outside. Its name in the source can be another one. `Life.others` counts such a call as one of the others. -/
+/-- The calls of `p` that can go to `p` itself, as `Spec.reenter` lets them in: the method is open meanwhile, and it has this selector
+outside. Its name in the source can be another one. `Life.others` counts such a call as one of the others. -/
 def ownCalls (p : Core.Spec) : List (String × Nat × String) := ((p.methods ++ p.receive.toList).flatMap fun m =>
   m.body.requests.filterMap fun a =>
-    if p.methods.any fun n => a.during.contains n.name && n.canonical == a.sig.canonical then some (m.name,a.line,a.sig.name) else none).eraseDups
+    if p.methods.any fun n => a.during.contains n.name && sameSelector n a.sig then some (m.name,a.line,a.sig.name) else none).eraseDups
 
 /-- The words of a history that say nothing about its calls. -/
 def onlyStates : List Name := [``Spec.Life,``Spec.Life.now,``Spec.Life.start,``Spec.Life.me,``Spec.Life.state,``Spec.Life.first,``Spec.Together,

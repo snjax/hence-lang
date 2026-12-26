@@ -1563,10 +1563,35 @@ MONEY = """contract %s {
 """
 
 
+# These two have the same selector, 0x6b75a207. So on the chain a call of the first one enters the second one.
+ALIKE = "set6760", "set24954"
+ASKER = """contract Asker {
+  interface Door { %s(x: UInt) }
+  endpoint Other using Door
+  state other: Other
+  state done: UInt
+  constructor(own: Other) { other = own }
+  external go() {
+    call other.%s(1)
+    done = 1
+  }
+}
+""" % ((ALIKE[0],) * 2)
+SLOT = """contract %s {
+  state kept: UInt
+  constructor() { kept = 0 }
+  external %s(x: UInt) { kept = x }
+}
+"""
+
+
 def answers(root):
-    """A call that succeeds on the chain is in no common history if the two contracts declare other results. So such a theorem has a condition."""
+    """A call that succeeds on the chain is in no common history if the two contracts declare other results, or another name with the same selector.
+    So such a theorem has a condition."""
     write(root, {"Silent.hence": PAYER % ("", "Silent", ""), "Asking.hence": PAYER % (": bool", "Asking", "require "), "Money.hence": MONEY % ("Money", "\n    return true"), "Mute.hence": MONEY % ("Mute", ""),
-        "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in ("Silent", "Asking", "Money", "Mute"))
+        "Asker.hence": ASKER, "Slot.hence": SLOT % ("Slot", ALIKE[1]), "Other.hence": SLOT % ("Other", "set"),
+        "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in ("Silent", "Asking", "Money", "Mute", "Asker", "Slot", "Other"))
+        + "".join(f"hence_together Asker{b} with payer : Asker, coin : {b}\ntheorem ofAsker{b} (h : Asker{b}) : h.payer.me = h.payer.me := rfl\n" for b in ("Slot", "Other"))
         + "".join(f"hence_together {a}{b} with payer : {a}, coin : {b}\ntheorem of{a}{b} (h : {a}{b}) : h.payer.me = h.payer.me := rfl\n" for a in ("Silent", "Asking") for b in ("Money", "Mute"))
         + "theorem never_pays (h : SilentMoney) : h.payer.now.paid = h.payer.start.paid := by sorry\ntheorem alone (h : Life Silent.spec) (g : Life Money.spec) : h.me = h.me := rfl\n"})
     code, found, said = run(root)
@@ -1575,10 +1600,12 @@ def answers(root):
     # The chain breaks this one with a single call of `pay`, and no history does. An open theorem says so too.
     [never] = [r for r in found["theorems"] if r["name"] == "never_pays"]
     need(never["status"] == "open" and any(c["about"] == "answers" for c in never["afterwards"]), f"an open theorem about such a pair: {never}")
-    need(code == 3 and {n for n, r in rows.items() if r} == {"ofSilentMoney", "ofAskingMute"}, f"which pairs declare other results: {said}")
+    need(code == 3 and {n for n, r in rows.items() if r} == {"ofSilentMoney", "ofAskingMute", "ofAskerSlot"}, f"which pairs declare other results: {said}")
     for name, asked, given in ("ofSilentMoney", "transfer(address,uint256) by Silent", "transfer(address,uint256) returns (bool)"), ("ofAskingMute", "transfer(address,uint256) returns (bool) by Asking", "Mute has transfer(address,uint256)."):
         [row] = rows[name]
         need(asked in row["says"] and given in row["says"] and [x.endswith("line 9") for x in row["places"]] == [True], f"what the condition says: {row}")
+    [row] = rows["ofAskerSlot"]
+    need(f"{ALIKE[0]}(uint256) by Asker" in row["says"] and f"Slot has {ALIKE[1]}(uint256)." in row["says"], f"two names with one selector: {row}")
 
 
 def itself(root):
@@ -1586,8 +1613,14 @@ def itself(root):
     a token, without any gain, and if the method has another name outside. The sources let everybody take everything."""
     folder = ROOT / "tests/core/theorems/words"
     names = ("EtherOwn", "Renamed", "OwnDoor")
-    write(root, {f"{x}.hence": (folder / f"{x}.hence").read_text() for x in names} | {"theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
-        + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in names)
+    texts = {f"{x}.hence": (folder / f"{x}.hence").read_text() for x in names}
+    # The contract asks for a method that it doesn't have, and its method with the same selector answers.
+    alike = texts["EtherOwn.hence"].replace("EtherOwn", "Alike").replace("give(to: address, amount: UInt) }", f"{ALIKE[0]}(amount: UInt) }}").replace(
+        "me.give(to, amount) during (give)", f"me.{ALIKE[0]}(amount) during ({ALIKE[1]})").replace("external give(to: address, amount: UInt)", f"external {ALIKE[1]}(amount: UInt)").replace(
+        "    send(to, amount)\n", "")
+    write(root, texts | {"Alike.hence": alike, "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
+        + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in (*names, "Alike"))
+        + "theorem alike (h : Life Alike.spec) (G : Group) (_ : h.others G = []) : h.now.given = h.now.given := rfl\n"
         + "theorem wei (h : Life EtherOwn.spec) (G : Group) : h.gain G ether = h.gain G ether := rfl\n"
         + "theorem never (h : Life EtherOwn.spec) (G : Group) (_ : h.others G = []) : h.now.given = h.now.given := rfl\n"
         + "def Alone (h : Life EtherOwn.spec) (G : Group) : Prop := h.others G = []\n"
@@ -1604,7 +1637,8 @@ def itself(root):
     need(found, said)
     rows = {r["name"]: [(c["says"].partition(", because ")[0], *c["places"]) for c in r["conditions"] + r.get("afterwards", []) if "call itself" in c["says"]] for r in found["theorems"]}
     ether, coin = [("EtherOwn does not call itself here", "take calls give, line 8")], [("Renamed does not call itself here", "take calls give, line 19")]
-    need(rows == {"wei": ether, "never": ether, "behind": ether, "outside": ether, "by_hand": ether, "sender": ether, "count": ether, "renamed": coin, "word": coin, "silent": [], "twin": []}, f"who can call itself: {said}")
+    need(rows == {"wei": ether, "never": ether, "behind": ether, "outside": ether, "by_hand": ether, "sender": ether, "count": ether, "renamed": coin, "word": coin, "silent": [], "twin": [],
+                  "alike": [("Alike does not call itself here", f"take calls {ALIKE[0]}, line 8")]}, f"who can call itself: {said}")
 
 
 def stops(root):
