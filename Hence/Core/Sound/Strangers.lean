@@ -4,6 +4,12 @@ import Hence.Core.Sound.Open
 Nobody else calls with the address of one of our contracts. `Open.Enters` allows any sender, so a history alone does not exclude it. On a chain it
 cannot happen: a transaction whose sender has code is not valid (EIP-3607), and the code of somebody else calls with its own address. `Apart` says
 this about a history, with one line for each rule of `Own`, `Called` and `Steps`.
+
+This is about the contracts in `Chain.ours`, not about everything that runs the same code. The owner of an ordinary account can let it delegate to the
+runtime of a contract (EIP-7702). Then the code runs with the address of the account, and the owner can still send transactions, even to the account
+itself. Such an account never comes into `ours`: it would need a creation that installs our runtime there. Its own code begins with 0xef, and no creation
+installs such code (`EVM.validCode`). So `Apart` asks nothing of its transactions, and no theorem speaks about its state. If a history ever begins with
+contracts that exist already, they must have the code of the package itself, which must not begin with 0xef.
 -/
 namespace Hence.Core.Open
 open EVM (Bytes Hash modulus)

@@ -22,7 +22,7 @@ import unicodedata
 
 ROOT = Path(__file__).resolve().parents[1]
 # What every statement about a life takes for granted.
-LIFE = "block times never decrease, and no transaction is sent from the address of the contract itself"
+LIFE = "block times never decrease, and no transaction is sent from the address of the contract itself (an account that delegates to its code by EIP-7702 is not the contract, and nothing is said about it)"
 sys.path.insert(0, str(ROOT / "scripts"))
 import core
 import core_theorem

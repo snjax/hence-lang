@@ -86,7 +86,7 @@ structure Born (p : Core.Spec) (me : Nat) (c : Ctx) (args : List Nat) (r : Outco
 def Forward (born : Nat) (cs : List Call) : Prop := (born :: cs.map (·.ctx.time)).Pairwise (· ≤ ·)
 
 /-- A contract from its creation to some moment. -/
-@[takes_for_granted "block times never decrease, and no transaction is sent from the address of the contract itself"]
+@[takes_for_granted "block times never decrease, and no transaction is sent from the address of the contract itself (an account that delegates to its code by EIP-7702 is not the contract, and nothing is said about it)"]
 structure Life (p : Core.Spec) where
   me : Nat
   /-- Who created it, when, and with how much ether. -/

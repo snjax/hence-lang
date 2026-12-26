@@ -465,7 +465,7 @@ end
 variable {p : ι → Core.Spec}
 
 /-- Several contracts from their creation to some moment. -/
-@[takes_for_granted "block times never decrease, and no transaction is sent from the address of one of these contracts"]
+@[takes_for_granted "block times never decrease, and no transaction is sent from the address of one of these contracts (an account that delegates to the code of one by EIP-7702 is none of them, and nothing is said about it)"]
 structure Together (p : ι → Core.Spec) [Family p] where
   /-- The creation of each one. Constructors call nobody, so their order does not matter. -/
   birth : ∀ i, {l : Life (p i) // l.calls = []}
