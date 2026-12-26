@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial, reduce
 import json
 
-from . import computed, excess, ir, kept, texts
+from . import computed, excess, ir, kept, share, texts
 from .evm import MAX, WORD
 from .ir import IRError, Node
 from .meet import needs_note
@@ -1451,7 +1451,7 @@ def lower(spec, gone=None, clock=None, slots=False):
     if not slots:
         s.notes = told(s, spec, gone, clock)
     program.others = () if slots else tuple(partial(lower, source, gone | {t: sums}, clock) for t, *sums in computed.candidates(spec, gone))
-    program.notes = s.notes
+    program.notes, program.tops = s.notes, share.widths(spec)
     return program, s.notes
 
 

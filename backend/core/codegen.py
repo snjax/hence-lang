@@ -718,6 +718,9 @@ def compile(program, options=None, places=None, library=None):
     if program.others and places is None:
         from .choose import reduce
         program = reduce(program, options, library)
+    if options.packing and places is None:
+        from .share import share
+        program = share(program, options)
     return compiled(program, options, places, library)
 
 

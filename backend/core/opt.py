@@ -504,6 +504,39 @@ def clean(nodes):
 EXACT = "$exact"        # the shared function for the long part of a division
 
 
+def watches(n, family):
+    """Whether this node, or a node in it, can see or end what was written to a family before."""
+    if n.op in ("sload", "sstore", "invoke", "call", "staticcall", "create"):
+        return n.op not in ("sload", "sstore") or n.attrs["family"] == family
+    return n.op in ENDS and n.op != "revert" and not n.op == "yield" or any(watches(x, family) for b in n.blocks for x in b)
+
+
+def gather(nodes, places):
+    """Writes to one word become one write, at the place of the last of them. Only what a word shares is moved."""
+    out, waiting = [], {}
+
+    def flush(keep=lambda at: False):
+        for at in [at for at in waiting if not keep(at)]:
+            ns = waiting.pop(at)
+            fields = {n.attrs["field"]: n.args[-1] for n in ns}     # the last value of a field counts
+            out.append(replace(ns[-1], args=(*at[2], *fields.values()), attrs=ns[-1].attrs | {"fields": tuple(fields)}))
+    for n in nodes:
+        if n.op == "sstore" and (f := places[n.attrs["family"]].field(n.attrs.get("field", ""))).bits != 256:
+            at = n.attrs["family"], f.offset, n.args[:-1]
+            # Another key may be the same one, so the order stays.
+            flush(lambda b: b[0] != at[0] or b == at or b[2] == at[2] or any(
+                isinstance(x, int) and isinstance(y, int) and x != y for x, y in zip(b[2], at[2])))
+            waiting.setdefault(at, []).append(n)
+            continue
+        if n.op in ENDS and n.op != "revert":
+            flush()
+        else:
+            flush(lambda b: not watches(n, b[0]))
+        out.append(n)
+    flush()
+    return out
+
+
 def lower(nodes, places, names, shared=False):
     """Replace logical storage and wide arithmetic by word operations. `shared` divisions call EXACT."""
     out = []
@@ -513,7 +546,7 @@ def lower(nodes, places, names, shared=False):
         out.append(Node(name, (v,), args, line=line))
         return v
 
-    for n in nodes:
+    for n in gather(nodes, places):
         line = n.line
         if n.op in ("sload", "sstore", "tload", "tstore"):
             p = places[n.attrs["family"]]
@@ -547,10 +580,16 @@ def lower(nodes, places, names, shared=False):
             else:
                 v = n.args[-1]
                 if f.bits != 256:
-                    raw = names("w")
-                    out.append(Node("load", (raw,), (slot,), attrs, line=line))
-                    kept = op("and", raw, MAX ^ (mask << f.shift))
-                    v = op("or", kept, op("shl", f.shift, v) if f.shift else v)
+                    fields = [p.field(x) for x in n.attrs.get("fields", (f.name,))]
+                    parts = [op("shl", g.shift, x) if g.shift else x for g, x in zip(fields, n.args[len(p.keys):])]
+                    if any(g.offset == f.offset and g not in fields for g in p.fields):
+                        raw = names("w")
+                        out.append(Node("load", (raw,), (slot,), attrs, line=line))
+                        gone = sum(((1 << g.bits)-1) << g.shift for g in fields)
+                        parts.insert(0, op("and", raw, MAX ^ gone))
+                    v = parts[0]
+                    for x in parts[1:]:
+                        v = op("or", v, x)
                 out.append(Node("store", (), (slot, v), attrs, line=line))
         elif n.op == "mulhi":
             a, b = n.args
