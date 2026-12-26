@@ -506,6 +506,14 @@ def storage(hints):
             "places": rows(place(name, p, places) for name, p in places.items())}
 
 
+def together(places):
+    """The fields that share a slot, those of each slot from its lowest bit on."""
+    slots = {}
+    for name, p in places.items():
+        slots.setdefault((p["entry"], p["field"]), []).append((p.get("shift", 0), name))
+    return [[name for _, name in sorted(fields)] for fields in slots.values() if len(fields) > 1]
+
+
 def place(name, p, places):
     """A table, its word and the lowest bit of its value there. A string has one word for its length and further ones for its bytes, `T.length`, `T.0`, `T.1`."""
     table, _, last = name.rpartition(".")
@@ -1363,7 +1371,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
             "blockGasLimit": limit, "clock": clock, "moments": found["moments"], "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
-            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "computed": found["computed"], "unobserved": hidden, "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
+            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"] | {"shared": together(main.hints["places"])}, "computed": found["computed"], "unobserved": hidden, "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
             "readings": main.readings,
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}

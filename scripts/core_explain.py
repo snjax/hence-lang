@@ -109,6 +109,7 @@ def report(found, package):
                     f"that is at most {found['storage']['bound']}.",
                     "hashes counts what others ever compute. gas adds up what all calls of the contracts of this certificate use, and the gas",
                     "limits of their creations.",
+                    *([f"Fields that share a slot: {'; '.join(map(', '.join, found['storage']['shared']))}."] if found["storage"].get("shared") else []),
                     *([f"Each field has a slot of its own. Where fields share a slot, a proof stays open: {', '.join(found['storage']['apart']) or 'not in a method'}."]
                       if "apart" in found["storage"] else []))
     yield from item("Accepted without a proof in the kernel of Lean",
