@@ -231,6 +231,8 @@ class Apart(unittest.TestCase):
     def test_the_report_names_the_fields_of_a_slot(self):
         at = lambda entry, field, shift: dict(entry=entry, field=field, shift=shift)
         self.assertEqual(core.together({"high": at(0, 0, 128), "alone": at(0, 1, 0), "low": at(0, 0, 0)}), [["low", "high"]])
+        # What stands in the code, or behind it, has no slot to share.
+        self.assertEqual(core.together({"low": at(0, 0, 0), "owner": {"code": [[40, 20]]}, "high": at(0, 0, 128), "start": {"behind": 0}}), [["low", "high"]])
 
     def test_the_report_says_why_no_slot_is_shared(self):
         said = lambda storage, **more: " ".join(core_explain.slots({"storage": storage, "upgradeable": None, "upgrade": None} | more))

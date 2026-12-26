@@ -534,9 +534,11 @@ def storage(hints):
 
 
 def together(places):
-    """The fields that share a slot, those of each slot from its lowest bit on."""
+    """The fields that share a slot, those of each slot from its lowest bit on. A field that stands in the code has no slot."""
     slots = {}
     for name, p in places.items():
+        if "code" in p or "behind" in p:
+            continue
         slots.setdefault((p["entry"], p["field"]), []).append((p.get("shift", 0), name))
     return [[name for _, name in sorted(fields)] for fields in slots.values() if len(fields) > 1]
 
