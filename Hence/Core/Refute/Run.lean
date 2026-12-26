@@ -24,7 +24,11 @@ def move (p : Purse) (asset a b n : Nat) : Option Purse :=
   if p.held asset a < n then none else
   let p := p.put asset a (p.held asset a - n)
   some (p.put asset b (p.held asset b + n))
+def supply (p : Purse) (asset : Nat) : Nat := (p.filterMap fun ((a,_),n) => if a = asset then some n else none).sum
 end Purse
+
+/-- The methods that a token answers from what everybody holds. -/
+def tokenMethods : List String := ["transfer","transferFrom","balanceOf","approve","totalSupply","mint","burn","burnFrom"]
 
 /-- A contract in the world. While it calls others only the methods of an open window can be entered. -/
 structure Hosted where
@@ -40,6 +44,8 @@ structure World where
   /-- What contracts without a specification have answered, for example a price. The same question gets the same answer
       until something new is told. -/
   known : List ((Nat × String × List Nat) × List Nat) := []
+  /-- What somebody received in the last transaction in which they received some of this. -/
+  got : Purse := []
   /-- New answers, for the next questions. -/
   told : List Nat := []
 
@@ -147,10 +153,20 @@ partial def token (me asset : Nat) (sig : Signature) (args : List Nat) : Run (Li
     match w.purse.move asset a b n with
     | some p => modify ({· with world := {w with purse := p}}); return sig.outputs.map fun _ => 1
     | none => throw (.fail "the token is not covered")
+  let done := sig.outputs.map fun _ => 1
+  let burn (a n : Nat) : Run (List Nat) := do
+    let p := (← get).world.purse
+    if p.held asset a < n then throw (.fail "the token is not covered")
+    modify fun g => {g with world := {g.world with purse := p.put asset a (p.held asset a - n)}}
+    return done
   match sig.name, args with
   | "transfer", [b,n] => move me b n
   | "transferFrom", [a,b,n] => move a b n
   | "balanceOf", [a] => return [(← get).world.purse.held asset a]
+  | "totalSupply", [] => return [(← get).world.purse.supply asset]
+  | "mint", [b,n] => modify (fun g => {g with world := {g.world with purse := g.world.purse.put asset b (g.world.purse.held asset b + n)}}); return done
+  | "burnFrom", [a,n] | "burn", [a,n] => burn a n
+  | "burn", [n] => burn me n
   | "approve", _ => return sig.outputs.map fun _ => 1
   | name, _ =>
     let w := (← get).world

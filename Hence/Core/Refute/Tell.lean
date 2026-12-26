@@ -15,14 +15,19 @@ def Names.of (ns : Names) (a : Nat) : String := (ns.lookup a).getD (toString a)
 
 def Story.last' (t : Story) : Store := Story.last t.first t.entries
 
-/-- Fields without a key that hold an address, and arguments of the constructor. -/
+/-- The names of the parts of the arguments. Those of a list or a record have the same name, so they get numbers. -/
+def slotNames (xs : List Slot) : List String := xs.zipIdx.map fun (s,i) =>
+  if (xs.filter (·.name == s.name)).length ≤ 1 then s.name else s!"{s.name}[{((xs.take i).filter (·.name == s.name)).length}]"
+
+/-- Fields that hold an address, and arguments of the constructor. -/
 def fieldNames (p : Core.Spec) (t : Story) : Names :=
-  let fields := p.tables.filterMap fun (x : Spec.Table) =>
-    if x.value == .address && x.keys.isEmpty then
-      let v := t.last'.state x.name []
-      if v = 0 then none else some (v,x.name)
-    else none
-  let args := (flat p.creation.inputs).zip t.args |>.filterMap fun (s,v) => if s.ty == .address && v != 0 then some (v,s.name) else none
+  let fields := p.tables.flatMap fun (x : Spec.Table) =>
+    if x.value != .address || x.keys.contains .address then [] else
+    t.last'.reverse.filterMap fun ((f,ks),v) =>
+      if f != x.name || v = 0 || t.last'.state f ks != v then none
+      else some (v,if ks.isEmpty then f else s!"{f}[{", ".intercalate (ks.map toString)}]")
+  let args := ((flat p.creation.inputs).zip (slotNames (flat p.creation.inputs))).zip t.args |>.filterMap fun ((s,x),v) =>
+    if s.ty == .address && v != 0 then some (v,x) else none
   fields ++ args
 
 /-- `stands` are names that the statement itself has for somebody. -/
@@ -109,7 +114,7 @@ def heard (ns : Names) (xs : List Heard) : List (String × String × List Nat) :
   | _, _ => none
 
 def named (m : Method) (ns : Names) (args : List Nat) : List (String × String) :=
-  ((flat m.inputs).zip args).map fun (s,n) => (s.name,shown ns s n)
+  (((flat m.inputs).zip (slotNames (flat m.inputs))).zip args).map fun ((s,x),n) => (x,shown ns s n)
 
 def Story.told (p : Core.Spec) (t : Story) (ns : Names) : List Told :=
   ⟨ns.of t.creator.sender,"constructor",named p.creation ns t.args,t.creator.value,t.creator.time,p.creation.line,[],[]⟩ ::

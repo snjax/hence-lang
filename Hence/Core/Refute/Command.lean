@@ -117,28 +117,62 @@ def place : Nat := 10
 /-- Everybody has enough of everything. -/
 def purses : Purse := ((#[0] ++ tokens).flatMap fun a => people.map fun x => ((a,x),10^30)).toList
 
+/-- What an address in a constructor is for. -/
+inductive Role where
+  /-- Somebody who sends transactions. -/
+  | person
+  | other
+  /-- A contract that the new one lets make tokens. Nobody has any of them at the start. -/
+  | made
+  deriving BEq, Repr
+
+/-- The roles follow from the fields in which the constructor puts the addresses, and from what is called there. If it
+does not run with such addresses, they are unknown. -/
+def roles (p : Core.Spec) (slots : List Slot) (numbers : Rand (Array Nat)) : Rand (Option (Array Role)) := do
+  let calls := (p.methods.flatMap fun m => called m.body) ++ called p.creation.body ++ (p.receive.map (called ·.body)).getD []
+  for _ in [0:60] do
+    let mut args ← numbers
+    for (s,i) in slots.zipIdx do if s.ty == .address then args := args.set! i (1000+i)
+    if let .ok g := ({purse := purses} : World).create p 1 place 0 args.toList then
+      let some h := g.world.host place | return none
+      return some <| (slots.zipIdx.map fun (s,i) =>
+        let into := h.store.filterMap fun ((t,_),v) => if v = 1000+i then some t else none
+        if s.ty != .address || into.isEmpty then .other
+        else if calls.any fun (t,m) => into.contains t && m == "mint" then .made
+        else if calls.any fun (t,_) => into.contains t then .other else .person).toArray
+  return none
+
 /-- Constructors that succeed, with addresses of tokens in their order and numbers of the source. -/
 def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
   let known := (constants p).toArray
   let slots := flat p.creation.inputs
+  let numbers : Rand (Array Nat) := do
+    let mut out := #[]
+    for s in slots do
+      match ← number {arena := ⟨#[],#[],fun _ _ _ => true,fun _ => 0,#[],0⟩, ways := #[], known := known, addresses := #[], asked := 0} (#[],#[]) with
+      | .lit n => out := out.push (match s.ty.bound with | some b => n % max b 1 | none => n)
+      | _ => out := out.push 1
+    return out
+  let roles ← roles p slots numbers
   let mut out := #[]
   for _ in [0:count*40] do
     if out.size ≥ count then break
-    let mut args := #[]
+    let creator ← among people 1
+    let mut args ← numbers
+    let mut purse := purses
     let mut k := 0
-    for s in slots do
+    for (s,i) in slots.zipIdx do
       if s.ty == .address then
-        if ← chance 85 then
-          args := args.push (tokens[k % tokens.size]!)
+        let role := (roles.bind (·[i]?)).getD .other
+        let token := 100+k
+        if role == .person || (← chance 10) then args := args.set! i (← if ← chance 60 then pure creator else among people 1)
+        else
+          args := args.set! i token
           k := k+1
-        else args := args.push (← among people 1)
-      else
-        match ← number {arena := ⟨#[],#[],fun _ _ _ => true,fun _ => 0,#[],0⟩, ways := #[], known := known, addresses := #[], asked := 0} (#[],#[]) with
-        | .lit n => args := args.push (match s.ty.bound with | some b => n % max b 1 | none => n)
-        | _ => args := args.push 1
+          purse := if role == .made then purse.filter (·.1.1 != token)
+            else if tokens.contains token then purse else purse ++ people.toList.map fun x => ((token,x),10^30)
     let paid ← if p.creation.payable then among #[0,1,10^18] 0 else pure 0
-    let w : World := {purse := purses}
-    if let .ok g := w.create p (← among people 1) place paid args.toList then
+    if let .ok g := ({purse := purse} : World).create p creator place paid args.toList then
       if let some (_,r) := g.records.back? then out := out.push {me := place, birth := r, world := g.world}
   return out
 
@@ -193,7 +227,7 @@ def Asked.contract (a : Asked) : MetaM Core.Spec := unsafe evalExpr Core.Spec (.
 def Asked.search (a : Asked) (p : Core.Spec) (score : Story → Int) : MetaM (Except MessageData (Option (Line × Course) × Nat × Nat)) := do
   let o ← getOptions
   let begun ← IO.monoMsNow
-  let (rs,starts) ← hunt (fun k => ((beginnings p 6).run (0x9E3779B97F4A7C15 * (k+7))).1) (fun x => score x.story)
+  let (rs,starts) ← hunt (fun k => (beginnings p 6).from (0x9E3779B97F4A7C15 * (k+7))) (fun x => score x.story)
     (hence.refute.seconds.get o) (hence.refute.jobs.get o) (1000 * (hence.refute.seed.get o).toUInt64)
   let took := (← IO.monoMsNow) - begun
   let attempts := (rs.map (·.attempts)).sum
