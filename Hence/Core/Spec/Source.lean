@@ -360,7 +360,7 @@ private def divides (g : Globals) : Nat → Term → Bool
     | .at x y => divides g n x || divides g n y
     | .vector xs | .tuple xs | .invoke _ _ xs => xs.any (divides g n)
     | .not x | .field x _ | .over _ _ _ x => divides g n x
-    | .num _ | .address _ | .text _ | .name _ => false
+    | .num _ | .address _ | .word _ | .text _ | .name _ => false
 
 def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
   let closed := stateOnly "an invariant"

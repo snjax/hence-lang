@@ -352,6 +352,8 @@ private def number (level n : Nat) : String :=
   else if n ≥ 2^64 && 2^(n+1).log2 == n+1 then paren level 4 s!"2^{(n+1).log2} - 1"
   -- Most likely an address.
   else if n.log2 / 10 == 15 then s!"0x{String.ofList ((Nat.toDigits 16 (2^160 + n)).drop 1)}"
+  -- Most likely a hash, such as the name of a role.
+  else if n.log2 / 16 == 15 then s!"0x{String.ofList ((Nat.toDigits 16 (2^256 + n)).drop 1)}"
   else toString n
 
 /-- A text of the source in its quotes. Any other number stays a number. -/

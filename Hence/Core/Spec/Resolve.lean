@@ -374,6 +374,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
     match t with
     | .num k => return value .nat (.lit k)
     | .address k => return value .address (.lit k)
+    | .word k => return value .bytes32 (.lit k)
     | .text s => return value (.text s.length) (.lit (pack (s.toList.map Char.toNat)))
     | .name "true" => return value .bool (.lit 1)
     | .name "false" => return value .bool (.lit 0)

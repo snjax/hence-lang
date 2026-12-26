@@ -151,9 +151,8 @@ Payment     = "send" "(" Expression "," Expression ")"
 | `pay n of token` | `require call token.transfer(caller, n)` |
 | `pay n of token to a` | `require call token.transfer(a, n)` |
 
-`receive` takes tokens that the owner has approved for your contract before.
+`receive` takes tokens that the owner has approved for your contract before. The short forms and `send` can name an error too, as in `receive n of asset else NotPaid()`.
 
-* **The short form cannot name an error.** Write `require call token.transfer(to, n) else NotPaid()` for that.
 * **Some tokens answer nothing,** such as USDT. With the interface above every payment with them reverts. [`bool?`](abi.md) in the `abi` section accepts an empty answer.
 * **Your contract does not see how much arrived.** If a token keeps a fee for itself, less arrives than your fields say. If you want to use such tokens, ask for `balanceOf(self)` before and after the payment.
 

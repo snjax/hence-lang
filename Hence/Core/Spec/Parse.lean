@@ -10,6 +10,8 @@ inductive Term where
   | num (n : Nat)
   /-- `0x` and forty hexadecimal digits. -/
   | address (n : Nat)
+  /-- `0x` and 64 hexadecimal digits, a `bytes32`. -/
+  | word (n : Nat)
   | text (s : String)
   | name (x : String)
   | field (t : Term) (x : String)
@@ -376,7 +378,7 @@ def atom : Nat → P Term
     | some (.word x) =>
       if x.toList.head?.any Char.isDigit then
         let k := (number (← numeral)).getD 0
-        return if x.startsWith "0x" && x.length == 42 then .address k else .num k
+        return if !x.startsWith "0x" then .num k else if x.length == 42 then .address k else if x.length == 66 then .word k else .num k
       if ["min","max"].contains x && (← sees "?" 1) then error unnamed
       let over ← sees "in" 2
       if ["each","sum","product"].contains x && over then
