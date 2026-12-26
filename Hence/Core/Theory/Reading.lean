@@ -1,6 +1,7 @@
 import Hence.Core.Theory.Relation
 import Hence.Core.Theory.Expression
 import Hence.Core.Theory.Change
+import Hence.Core.Spec.Explained
 
 /-!
 The relation of a method in the words of its source. `Method.Reads` has a
@@ -35,6 +36,26 @@ theorem accepts_sized {slots : List Slot} {vs : List Nat} : accepts slots vs = t
       constructor
       · rintro ⟨a,b,d⟩; exact ⟨b,a,d⟩
       · rintro ⟨b,a,d⟩; exact ⟨a,b,d⟩
+
+/-- Some numbers that fit the slots, one after the other. -/
+def Takes : List Slot → (List Nat → Prop) → Prop
+  | [], q => q []
+  | s :: ss, q => ∃ v, (match s.limit with | some n => v < n | none => True) ∧ Takes ss fun vs => q (v :: vs)
+
+theorem takes_iff : ∀ {ss : List Slot} {q : List Nat → Prop}, Takes ss q ↔ ∃ vs, Sized ss vs ∧ q vs
+  | [], q => by
+    refine ⟨fun h => ⟨[],trivial,h⟩,fun ⟨vs,f,h⟩ => ?_⟩
+    cases vs with
+    | nil => exact h
+    | cons => exact f.elim
+  | s :: ss, q => by
+    simp only [Takes,takes_iff]
+    constructor
+    · rintro ⟨v,a,vs,b,h⟩; exact ⟨v :: vs,⟨a,b⟩,h⟩
+    · rintro ⟨vs,f,h⟩
+      cases vs with
+      | nil => exact f.elim
+      | cons v vs => exact ⟨v,f.1,vs,f.2,h⟩
 
 /-! ### Names -/
 
@@ -267,11 +288,12 @@ def Step.Reads (p : Core.Spec) (first : Bool) (c : Ctx) (names : List String) (f
       value.Def f.state c f.env ∧ Sized (flat sig.inputs) (vals f.state c f.env es) ∧ value.val f.state c f.env < 2^256 ∧
       (match during with
       | [] => Answered (.call (target.val f.state c f.env) (value.val f.state c f.env) sig (vals f.state c f.env es) trust)
-          none xs fun r _ ys => ∃ rs, r = .returned rs ∧ Sized (flat sig.outputs) rs ∧ next (f.bind rs) ys
+          none xs fun r _ ys => Takes (flat sig.outputs) fun rs =>
+            r = .returned rs ∧ next (f.bind rs) ys
       | _ :: _ => ∃ t, Results p first f.updates f.state t ∧
           Answered (.call (target.val f.state c f.env) (value.val f.state c f.env) sig (vals f.state c f.env es) trust)
-            (some t) xs fun r s ys => ∃ rs, r = .returned rs ∧ Sized (flat sig.outputs) rs ∧
-              next ({f with state := s, updates := []}.bind rs) ys)
+            (some t) xs fun r s ys => Takes (flat sig.outputs) fun rs =>
+              r = .returned rs ∧ next ({f with state := s, updates := []}.bind rs) ys)
   | .send target value => target.Def f.state c f.env ∧ value.Def f.state c f.env ∧ value.val f.state c f.env < 2^256 ∧
       Answered (.send (target.val f.state c f.env) (value.val f.state c f.env)) none xs fun r _ ys =>
         (∃ rs, r = .returned rs) ∧ next f ys
@@ -345,7 +367,7 @@ theorem step_reads {step : Step} {names : List String} {f : Frame} {xs : List Ac
   | call target sig es value trust during =>
     rw [Step.Does,one,many,one]
     simp only [accepts_sized,commit_results,and_assoc]
-    cases during <;> simp [Step.Reads]
+    cases during <;> simp [Step.Reads,takes_iff,and_left_comm]
   | send target value =>
     rw [Step.Does,Step.Reads,one,one]
   | create name inputs es value =>
@@ -385,6 +407,13 @@ theorem enter_reads {m : Method} {sig : String} {s : State} {args : List Nat} {x
     (h : p.methods.find? (·.canonical == sig) = some m) :
     (p.enter s c (.method sig args)).Goes xs o ↔ m.Reads p false s c args xs o := by
   rw [← method_reads]; unfold Spec.enter; dsimp only; rw [h]
+
+/-- The same as a computation. -/
+def names (p : Core.Spec) (sig : String) (m : Method) : Bool := decide (p.methods.find? (·.canonical == sig) = some m)
+
+theorem enter_named {m : Method} {sig : String} (h : names p sig m = true) (s : State) (c : Ctx) (args : List Nat)
+    (xs : List Act) (o : Outcome) : (p.enter s c (.method sig args)).Goes xs o ↔ m.Reads p false s c args xs o :=
+  enter_reads (of_decide_eq_true h)
 
 theorem create_reads {args : List Nat} {xs : List Act} {o : Outcome} :
     (p.create c args).Goes xs o ↔ p.creation.Reads p true .empty c args xs o := method_reads

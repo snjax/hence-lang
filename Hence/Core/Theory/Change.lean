@@ -1,4 +1,4 @@
-import Hence.Core.Spec.Property
+import Hence.Core.Spec.Meaning
 
 /-!
 The change that a commit makes, place by place and without lists of updates to
