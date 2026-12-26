@@ -73,6 +73,21 @@ def rest():
     return [] if got == want else [f"ways with a common rest: {got} instead of {want}"]
 
 
+def mixed():
+    """Methods that do not agree about short calldata have no common word, so the draft says so."""
+    Block, short = walk.Block, ("lt", ("calldatasize",), 36)
+    good, bad = Block(2, [], ("stop",)), Block(3, [], ("revert", ()))
+    asks = Block(1, [], ("if", ("or", ("callvalue",), short), bad, good))
+    build = {"abi": [{"type": "function", "name": n, "inputs": [{"name": "a", "type": "uint256"}], "outputs": []} for n in "fgh"]}
+    one, two, wrong = {"f(uint256)": asks}, {"g(uint256)": good}, []
+    # a method that always fails says nothing
+    for trees, want in ((one, ""), (two, "short"), ({**one, **two}, "short"), ({"h(uint256)": bad}, "")):
+        word, more = draft.reading(build, trees)
+        if word != want or bool(more) != (len(trees) == 2):
+            wrong.append(f"reading {sorted(trees)}: {word!r} and {more}")
+    return wrong
+
+
 def structs():
     """The ABI has a struct as `tuple` with its fields apart. A signature needs the fields, and they lie one behind the other."""
     pair = {"name": "p", "type": "tuple", "components": [{"name": "who", "type": "address"}, {"name": "n", "type": "uint256"}]}
@@ -83,10 +98,19 @@ def structs():
     return [] if got == want else [f"structs: {got}"]
 
 
+def assembled(text):
+    """Hexadecimal bytes, where `A:` is a jump target and `@A` pushes its place."""
+    words, at, size = text.split(), {}, 0
+    for w in words:
+        at |= {w[:-1]: size} if w[-1] == ":" else {}
+        size += 1 if w[-1] == ":" else 2 if w[0] == "@" else len(w)//2
+    return bytes.fromhex("".join("5b" if w[-1] == ":" else f"60{at[w[1:]]:02x}" if w[0] == "@" else w for w in words))
+
+
 def shared():
     """`x = a != 0 ? b : 7; require(x < 10)`. With 7 the end of the test is known, so the code of that way has no test. The common
     test has to be about x, since b can be anything there."""
-    code = bytes.fromhex("600435" "600d57" "6007" "601456" "0000" "5b" "602435" "601456" "5b" "600a8110" "602057" "5f5ffd" "00" "5b" "5f5500")
+    code = assembled("600435 @A 57 6007 @M 56 A: 602435 M: 600a 81 10 @B 57 5f5ffd B: 5f 55 00")
     tree = walk.Walk(code).run(0x12345678)
     inputs = [{"name": n, "type": "uint256"} for n in ("a", "b")]
     build = {"contract": "Choice", "abi": [{"type": "function", "name": "f", "inputs": inputs, "outputs": [], "stateMutability": "payable"}]}
@@ -100,7 +124,8 @@ def shared():
 def behind():
     """`x = a != 0 ? b : 0; r = t.g(); require(x != r+1)`. Without x the test is about r alone, so it is a choice between two tests, and
     both need the answer. Its line has to stand behind the call."""
-    code = bytes.fromhex("600435600a575f6011565b6024356011565b63e2179b8e5f5260205f6004601c6044355afa602b575f5ffd5b60203d106040575f5160010181146040575f55005b5f5ffd")
+    code = assembled("600435 @A 57 5f @M 56 A: 602435 M: 63e2179b8e 5f 52 6020 5f 6004 601c 604435 5a fa @B 57 5f5ffd "
+                     "B: 6020 3d 10 @C 57 5f 51 6001 01 81 14 @C 57 5f 55 00 C: 5f5ffd")
     tree = walk.Walk(code).run(0x12345678)
     inputs = [{"name": n, "type": t} for n, t in (("a", "uint256"), ("b", "uint256"), ("t", "address"))]
     view = {"type": "function", "name": "g", "inputs": [], "outputs": [{"name": "", "type": "uint256"}], "stateMutability": "view"}
@@ -125,7 +150,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), rest() + structs() + shared() + behind()
+    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing

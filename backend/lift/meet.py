@@ -446,6 +446,7 @@ class Pair:
             self.alias = Names(), Names({r: self.read[0][k] for k, r in self.read[1].items() if self.read[0].get(k, r) != r})
             self.joined = {}        # (side, id of a block that begins with "meet") -> the block for both
             self.behind, self.same, self.blocks, self.across, self.unclear, self.twins = {}, {}, {}, (Names(), Names()), set(), set()
+            self.common = Names(), Names()      # for each way the names that it shares now, instead of its own ones
             for p in pairs:
                 self.belong(*p)
             rest = self.together(x, y, ({}, {}), None)
@@ -469,29 +470,27 @@ class Pair:
                 self.across[i][x] = y
 
     def placed(self, first, rest):
-        """The steps of REST with the values that the ways leave. One that needs what this block reads behind a write, or what a
-        call of this block answers, stands behind that."""
+        """The steps of REST with the values that the ways leave. One that needs what this block reads behind a write, what a call
+        answers or what has a name only here, stands behind that."""
         steps = [x for x in rest.steps if x not in first]
         if not self.lets:
             return [*first, *steps]
-        late, here = {*self.behind.values(), *(x[2] for x in steps if x[0] == "read")}, {x[2][1] for x in steps if x[0] == "call"}
-        further = {x[2][1] for b in nodes(rest) if b is not rest for x in b.steps if x[0] == "call"} - here
-        todo = [(x, {r for r in late if mentions(x[2], {r})}, asks(x[2])) for x in self.lets]
-        out, answered = [*first], set()
-        if any(ns & further for _, _, ns in todo):
-            raise Several
+
+        def brings(x):
+            return x[2:3] if x[0] == "read" else (("call", x[2][1]),) if x[0] == "call" else (("left", x[1]),) if x[0] == "let" else ()
+        late = {y for b in nodes(rest) for x in b.steps if x not in first for y in brings(x) if b is rest or x[0] != "read"} | {*self.behind.values()}
+        numbers, words, known = {y[1] for y in late if y[0] == "call"}, {y for y in late if y[0] != "call"}, {y for x in first for y in brings(x)}
+        todo = [(x, {("call", n) for n in asks(x[2]) & numbers} | {w for w in words if mentions(x[2], {w})}) for x in self.lets]
+        out = [*first]
         for x in [None, *steps]:
             if x is not None:
-                if any(mentions(x[2:], {("left", y[1])}) for y, _, _ in todo):       # it is used before it can be known
+                if any(mentions(x[2:], {("left", y[1])}) for y, _ in todo):       # it is used before it can be known
                     raise Several
                 out.append(x)
-                if x[0] == "call":
-                    answered.add(x[2][1])
-            if x is None or x[0] in ("read", "call"):
-                seen = {y[2] for y in out if y[0] == "read"}
-                while ready := [z for z in todo if z[1] <= seen and z[2] & here <= answered and not any(mentions(z[0][2], {("left", y[0][1])}) for y in todo if y is not z)]:
-                    out += [y for y, _, _ in ready]
-                    todo = [z for z in todo if z not in ready]
+                known.update(brings(x))
+            while ready := [z for z in todo if z[1] <= known and not any(mentions(z[0][2], {("left", y[0][1])}) for y in todo if y is not z)]:
+                out += [y for y, _ in ready]
+                todo = [z for z in todo if z not in ready]
         if todo:
             raise Several
         return out
@@ -780,6 +779,8 @@ class Pair:
             e = None if x[2] is None else self.expression(x[2], y[2])
             n = 0 if not self.writing else next(self.owner.count) if e is None else self.name(e)[1]
             self.same[("left", x[1]), ("left", y[1])] = "left", n
+            if self.writing:
+                self.common[0]["left", x[1]] = self.common[1]["left", y[1]] = "left", n
             self.belong(("left", x[1]), ("left", y[1]))
             return "let", n, e, x[3]
         if x[0] == "fails":
@@ -866,8 +867,9 @@ class Pair:
             return a
         new = self.split((a, b))
         if new is None:
-            new = self.name(("either", self.c, a, b))
-            self.lets.append(("let", new[1], ("either", self.c, a, b), ""))
+            e = "either", self.c, swap(a, self.common[0]), swap(b, self.common[1])
+            new = self.name(e)
+            self.lets.append(("let", new[1], e, ""))
         self.same[a, b] = new
         return new
 

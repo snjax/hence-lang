@@ -155,23 +155,23 @@ def bitfield(x, shift, n, width=term.bits):
     return op("and", mask(n), op("shr", shift, x))
 
 
-def sizes(x):
-    """The lengths of calldata and replies in X, or None if X depends on something else too."""
+def sizes(x, known=()):
+    """The lengths of calldata and replies in X and the words that are KNOWN, or None if X depends on something else too."""
     if isinstance(x, int):
         return frozenset()
-    if x[0] in ("calldatasize", "replysize"):
+    if x[0] in ("calldatasize", "replysize") or x in known:
         return frozenset([x])
     if x[0] == "sum":
-        parts = [sizes(t) for t, _ in x[2]]
+        parts = [sizes(t, known) for t, _ in x[2]]
     elif x[0] not in PLAIN or len(x) == 1:
         return None
     else:
-        parts = [sizes(y) for y in x[1:]]
+        parts = [sizes(y, known) for y in x[1:]]
     return None if None in parts else frozenset().union(*parts)
 
 
 def at(x, given):
-    """The word X for these lengths."""
+    """The word X for these lengths and words."""
     if isinstance(x, int):
         return x
     if x in given:
@@ -179,6 +179,77 @@ def at(x, given):
     if x[0] == "sum":
         return (x[1] + sum(at(t, given)*k for t, k in x[2])) % WORD
     return op(x[0], *(at(y, given) for y in x[1:]))
+
+
+def holds(c, given):
+    """Whether the test C comes out true for these lengths and words, or None if something else decides."""
+    if (about := sizes(c, given)) is not None and about <= given.keys():
+        return at(c, given) != 0
+    if c[0] == "iszero":
+        return None if (x := holds(c[1], given)) is None else not x
+    if c[0] in ("or", "and"):       # one part can be enough, and dispatchers join the test for the length with the one for ether
+        return next((c[0] == "or" for x in c[1:] if holds(x, given) is (c[0] == "or")), None)
+    return None
+
+
+def homes(tree):
+    """The slots that get a value which a choice has left: name -> slot. The choices inside of this value belong to the slot too."""
+    steps = [x for b in nodes(tree) for x in b.steps]
+    found, inner = {x[3]: x[2] for x in steps if x[0] == "store" and isinstance(x[3], tuple) and x[3][0] == "left"}, {}
+    for x in steps:
+        if x[0] == "let" and isinstance(x[2], tuple) and x[2][0] == "either":
+            inner["left", x[1]] = [y for y in x[2][2:] if isinstance(y, tuple) and y[0] == "left"]
+    todo = list(found)
+    while todo:
+        x = todo.pop()
+        for y in inner.get(x, ()):
+            if y not in found:
+                found[y] = found[x]
+                todo.append(y)
+    return found
+
+
+def refuses(b, given):
+    """Whether every way from here on fails for these lengths and words."""
+    while b.end[0] in ("if", "join"):
+        if b.end[0] == "join":
+            b = b.end[1]
+            continue
+        if (way := holds(b.end[1], given)) is None:
+            return all(refuses(x, given) for x in b.end[2:4])
+        b = b.end[2] if way else b.end[3]
+    return b.end[0] in ("revert", "invalid")
+
+
+def reading(build, trees, first=None):
+    """What the code does with arguments that are not properly encoded, as the words behind `decodes` in a specification, and what
+    does not fit into them. `short`: missing bytes count as zeros. `wide`: a value that does not fit its type is cut.
+
+    Nothing here knows a compiler. A method that fails for every calldata with one byte less than its types need asks for the
+    length, and one that fails for an address with a bit too much asks for that. Methods that fail with proper input too say nothing."""
+    size, plain = ("calldatasize",), re.compile(r"(uint|int|bytes)[0-9]+|address|bool")
+    found = {"short": {}, "constructor": {}, "wide": {}}
+    def ask(what, who, tree, good, bad):
+        if not refuses(tree, good):
+            found[what].setdefault(not refuses(tree, bad), []).append(who)
+    for m in build.get("abi", []):
+        if m.get("type") not in ("function", "constructor") or not m.get("inputs") or not all(plain.fullmatch(i["type"]) for i in m["inputs"]):
+            continue
+        signature = families.spelt(m) if m["type"] == "function" else "constructor"
+        if (tree := trees.get(signature) if m["type"] == "function" else first) is None:
+            continue
+        n = 4 + 32*len(m["inputs"])
+        ask("short" if m["type"] == "function" else "constructor", signature, tree, {size: n}, {size: n-1})
+        for k, i in enumerate(m["inputs"]):
+            if i["type"] == "address" or i["type"] == "bool" or i["type"].startswith("uint") and width(i["type"]) < 256:
+                x = "calldataload", 4+32*k
+                ask("wide", signature, tree, {size: n, x: 1}, {size: n, x: 2**width(i["type"])+1})
+    word = {what: True in x for what, x in found.items()}
+    mixed = [f"{'cuts too large values' if what == 'wide' else 'reads missing bytes as zeros'}: {', '.join(dict.fromkeys(x[True]))}, but not {', '.join(dict.fromkeys(x[False]))}"
+             for what, x in found.items() if len(x) == 2]
+    if word["short"] and found["constructor"].keys() == {False}:
+        mixed.append("reads missing bytes as zeros in calls, but not for the constructor")
+    return " ".join(["short"]*word["short"] + ["short constructor"]*(word["constructor"] and not word["short"]) + ["wide"]*word["wide"]), mixed
 
 
 MOST = 2**24        # nobody can pay for a longer calldata or reply
@@ -256,6 +327,8 @@ class Path:
     def type(self, x):
         if isinstance(x, int):
             return "number"
+        if x in self.kinds:
+            return self.kinds[x]
         if x[0] in ("caller", "self", "origin", "coinbase"):
             return "address"
         if x[0] in term.TRUTH:
@@ -443,7 +516,7 @@ class Path:
                 return "self.balance"
             case "replyword" if (w := self.answer(x)):
                 return w[0]
-            case "left" if x in self.said:
+            case "left" | "and" | "shr" if x in self.said:
                 return self.said[x]
             case "fixed" if x[1] in self.draft.fixed:
                 return safe(self.draft.fixed[x[1]]["name"])
@@ -763,7 +836,7 @@ class Draft:
             lo = p.sizes.get(x, (0, MOST))[0]
             for n in range(0 if x[0] == "replysize" else 4, lo, max(1, lo//40)):
                 given = {y: n if y == x else p.sizes.get(y, (0, MOST))[0] for y in {x, *p.sizes}}
-                if at(c, given) == (0 if True in found else 1) and not self.refuses(bad, given):
+                if at(c, given) == (0 if True in found else 1) and not refuses(bad, given):
                     raise Unsaid("the code goes on with less data than the types need")
         return good
 
@@ -797,18 +870,6 @@ class Draft:
         elif lost is not None and lost.end[0] == "revert" and (why := self.otherwise(lost.end[1], p)):
             lines.insert(0, f"// TODO if this call fails without data, the reason is {why[6:]}")
         return lines, good[2]
-
-    def refuses(self, b, given):
-        """Whether every way from here on fails for these lengths."""
-        while b.end[0] in ("if", "join"):
-            if b.end[0] == "join":
-                b = b.end[1]
-                continue
-            about = sizes(b.end[1])
-            if not about or not about <= given.keys():
-                return all(self.refuses(x, given) for x in b.end[2:4])
-            b = b.end[2] if at(b.end[1], given) else b.end[3]
-        return b.end[0] in ("revert", "invalid")
 
     def blamed(self, n, end, p, pad, out):
         """What the method says if the call number N fails goes behind the line of the call. An answer that is too short counts as
@@ -918,9 +979,14 @@ class Draft:
 
     def whole(self, tree, inputs):
         """The body of a method."""
-        out, self.behind, self.blocks, self.lets, self.parted = [], {}, 20_000, 0, set()
-        for x in self.block(meet.shorter(ends.straight(meet.once(tree))), Path(self, inputs), "    "):
+        out, self.behind, self.blocks, self.lets, self.parted, self.lone = [], {}, 20_000, 0, set(), {}
+        tree = meet.shorter(ends.straight(meet.once(tree)))
+        self.homes = homes(tree)
+        for x in self.block(tree, Path(self, inputs), "    "):
             out += [x] if isinstance(x, str) else [f"{x[1]}let {name} = {text}" for text, name in x[0].items()]
+        for i in reversed(range(len(out))):     # a value that nobody uses says nothing
+            if (m := re.match(r" *let (x[0-9]+) = ", out[i])) and not any(re.search(rf"\b{m[1]}\b", y) for y in out[i+1:]):
+                del out[i]
         return out
 
     def meeting(self, *ways):
@@ -1012,10 +1078,32 @@ class Draft:
             except Unsaid as x:
                 return [*out, f"{pad}// TODO pc {b.last}: {x}"]
 
+    def alone(self, p, x):
+        """Bits and kind of the only field in a word of the storage, if it is narrower than the word and begins at its end."""
+        if isinstance(x, tuple) and x[0] == "load" and len(found := p.tables(x[2])[0]) == 1 and found[0]["shift"] == 0 and found[0]["bits"] < 256:
+            return found[0]["bits"], kind(found[0]["type"])
+        return self.lone.get(x) if isinstance(x, tuple) else None
+
     def pick(self, p, x, pad, out):
         """A value that the two ways of a condition have left."""
         _, c, a, b = x[2]
-        new, kinds = ("left", x[1]), {p.type(y) for y in (a, b) if y}
+        new, exact = ("left", x[1]), any(isinstance(y, tuple) and y[0] in EXACT for y in (a, b))
+        if not exact and new in self.homes and len(found := p.tables(self.homes[new])[0]) > 1:      # a packed word, so each field has a choice
+            for t in found:
+                part = bitfield(new, t["shift"], t["bits"], p.width)
+                self.choose(p, part, c, *(bitfield(y, t["shift"], t["bits"], p.width) for y in (a, b)), {kind(t["type"])}, pad, out)
+            return
+        kinds = {p.type(y) for y in (a, b) if y}
+        if not exact and (field := self.alone(p, a) or self.alone(p, b)):
+            n, _ = self.lone[new] = field
+            a, b, test = (bitfield(y, 0, n, p.width) for y in (a, b, c))      # the other bits belong to nobody
+            kinds = {field[1]}
+            if field[1] == "bool" and test == a:
+                a = 1
+        self.choose(p, new, c, a, b, kinds, pad, out)
+
+    def choose(self, p, new, c, a, b, kinds, pad, out):
+        """A name for NEW, which is A if C holds and B otherwise."""
         p.kinds[new] = kinds.pop() if len(kinds) == 1 else "number"
         p.small[new] = max(p.width(a), p.width(b))
         ways = p.sides[1:] if p.sides and p.sides[0] == c else (None, None)

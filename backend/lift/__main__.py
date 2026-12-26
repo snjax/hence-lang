@@ -91,6 +91,9 @@ def main():
         print(draft.draft(build, trees, tables, way, first, lifted), end="")
     else:
         a.output.mkdir(parents=True, exist_ok=True)
+        lifted["decodes"], mixed = draft.reading(build, trees, first)
+        for x in mixed:
+            print(f"  the code {x}", file=sys.stderr)
         (a.output/"lift.json").write_text(json.dumps(lifted, indent=1)+"\n")
         for name in ("runtime.hex", "creation.hex"):
             if (a.folder/name).is_file():
