@@ -73,6 +73,15 @@ def rest():
     return [] if got == want else [f"ways with a common rest: {got} instead of {want}"]
 
 
+def reads(build):
+    """How the compiler of a build reads arguments that are not properly encoded. The lifter finds it in the bytes, without the version."""
+    name, version, *_ = build.split("-")
+    minor = int(version.split(".")[1])
+    if name == "solc":
+        return "short wide" if minor < 5 else "wide" if minor < 8 else ""
+    return "short" if minor < 3 else "short constructor"
+
+
 def mixed():
     """Methods that do not agree about short calldata have no common word, so the draft says so."""
     Block, short = walk.Block, ("lt", ("calldatasize",), 36)
@@ -156,7 +165,12 @@ def main():
         now[name] = missing
         if not missing:
             source = json.loads((f/"build.json").read_text())["sources"]["0"]
-            texts[f.parent.name, source].add(hashlib.sha256(text.encode()).hexdigest())
+            body, word = re.sub(r"^  decodes (.*)\n", "", text, flags=re.M), re.search(r"^  decodes (.*)$", text, re.M)
+            texts[f.parent.name, source].add(hashlib.sha256(body.encode()).hexdigest())
+            if f.parent.name in ("Counter", "Late", "Owned", "Token"):       # they have narrow arguments, and two of them a constructor with some
+                want = reads(f.name) if f.parent.name in ("Owned", "Token") else reads(f.name).replace("short constructor", "")
+                if (word[1] if word else "") != want:
+                    wrong.append(f"{name}: decodes {word[1] if word else 'nothing'}, but the compiler {want or 'nothing'}")
         if stored.get(name) != missing and not a.write:
             wrong.append(f"{name}: now {missing}, stored {stored.get(name)}")
     for contract in sorted({f.parent.name for f in folders}):

@@ -1435,6 +1435,8 @@ def draft(build, trees, tables, way, constructor=None, lifted=None):
                        + (f": {outs}" if len(m["outputs"]) == 1 else f": ({outs})" if outs else ""))
         out += ["}", ""]
     out.append(f"contract {build.get('contract') or 'Lifted'} {{")
+    word, mixed = reading(build, trees, constructor)
+    out += [f"  decodes {word}"]*bool(word) + [f"  // TODO the code {x}" for x in mixed]
     out += [f"  endpoint {name} using {name}Methods" for name in faces]
     laws, done, tables = [], set(), [t for t in tables if "of" not in t]       # the words of a string belong to it
     for t in tables:
