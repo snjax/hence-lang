@@ -1,0 +1,18 @@
+// VERIFIED
+// Both methods make the same call, so the bytecode has one function for it. `repay` is open during the first one only, and there
+// `lent` has to be read again. The compiler once took the number from before the call.
+interface Client { onLoan(n: UInt) }
+contract TwoLoans {
+  endpoint Borrower using Client
+  state lent: uint256
+
+  external borrow(client: Borrower, n: uint256) {
+    lent = n
+    call client.onLoan(n) during (repay)
+    require lent == 0
+  }
+
+  external greet(client: Borrower, n: UInt) { call client.onLoan(n) }
+
+  external repay() { lent = 0 }
+}

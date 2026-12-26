@@ -289,8 +289,7 @@ class Simplify:
                 body = self.block(n.blocks[0], dict(seen), a)
                 out.append(replace(n, args=args, blocks=(body,), attrs=attrs))
             else:
-                if n.op in ("call", "create"):
-                    avail.clear()
+                self.kill(avail, conflicts(n))      # also what a shared function writes, or lets others write
                 out.append(replace(n, args=args))
         return out
 
