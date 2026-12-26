@@ -1,5 +1,5 @@
 import Hence.Core.Refute.Run
-import Hence.Core.Refute.Story
+import Hence.Core.Refute.Saga
 import Hence.Core.Spec.Export
 import Std.Data.HashMap
 
@@ -82,17 +82,27 @@ structure Course where
   birth : Record
   world : World
   played : Array Played := #[]
+  /-- The creations of all contracts, if there are several. They stand at the addresses from `me` on. -/
+  family : List Record := []
 
 instance : Inhabited World := ⟨{time := 0}⟩
-instance : Inhabited Course := ⟨⟨0,⟨.enter .plain,⟨0,0,0,0,0⟩,[],[],[],.fail .empty⟩,default,#[]⟩⟩
+instance : Inhabited Course := ⟨⟨0,⟨.enter .plain,⟨0,0,0,0,0⟩,[],[],[],.fail .empty⟩,default,#[],[]⟩⟩
+
+def _root_.Hence.Core.Spec.Record.asStep (r : Record) (i : Input) : Step := match r.result with
+  | .done l vs logs => ⟨r.ctx,i,r.store,r.choices,r.calls,l,vs,logs⟩
+  | .fail _ => ⟨r.ctx,i,r.store,r.choices,r.calls,[],[],[]⟩
+/-- A creation, without calls after it. -/
+def _root_.Hence.Core.Spec.Record.asStory (r : Record) : Story :=
+  let e := r.asStep .plain
+  ⟨r.ctx,match r.door with | .create args => args | _ => [],r.choices,e.after,e.values,e.logs,[]⟩
+/-- Puts one call in front of others. -/
+def Scene.before : Scene → Scene → Scene
+  | .nil, rest => rest
+  | .step k e inner _, rest => .step k e inner rest
 
 /-- The course as data that a proof can use. The calls to other contracts are not a part of it. -/
 def Course.story (x : Course) : Story :=
-  let done : Record → Store × List Nat × List Spec.Log := fun r => match r.result with
-    | .done l vs logs => (l,vs,logs)
-    | .fail _ => ([],[],[])
-  let (first,values,logs) := done x.birth
-  let step (r : Record) (i : Input) : Step := let (l,vs,logs) := done r; ⟨r.ctx,i,r.store,r.choices,r.calls,l,vs,logs⟩
+  let step := Record.asStep
   -- Those who come in while a call waits end before it, so their records stand in front of its own.
   let entries := x.played.toList.flatMap fun p => (p.records.foldl (init := (([] : List Entry),([] : List Step))) fun (es,ins) (at_,r) =>
     match at_ == x.me, r.door with
@@ -101,7 +111,19 @@ def Course.story (x : Course) : Story :=
       ({e with inside := if ins.isEmpty then [] else List.replicate (e.calls.findIdx (·.window.isSome)) [] ++ [ins.reverse]} :: es,[])
     | true, .reenter _ i => (es,step r i :: ins)
     | _, _ => (es,ins)).1.reverse
-  ⟨x.birth.ctx,match x.birth.door with | .create args => args | _ => [],x.birth.choices,first,values,logs,entries⟩
+  {x.birth.asStory with entries}
+
+/-- The same for several contracts. A call of one of them to another ends before its own, so it stands directly in front of it. -/
+def Course.saga (x : Course) : Saga :=
+  let size := x.family.length
+  let all := x.played.toList.flatMap (·.records.toList) |>.filter fun (at_,_) => x.me ≤ at_ && at_ < x.me + size
+  -- The calls that nobody has claimed yet, the last one first.
+  let tops := all.foldl (init := ([] : List (Nat × Scene))) fun done (at_,r) =>
+    let i := match r.door with | .enter i | .reenter _ i => i | .create _ => .plain
+    let own := done.takeWhile (·.1 = at_)
+    let inner := own.foldl (init := Scene.nil) fun rest (_,c) => c.before rest
+    (r.ctx.sender,.step (at_ - x.me) (r.asStep i) inner .nil) :: done.drop own.length
+  ⟨x.family.map Record.asStory,tops.foldl (init := Scene.nil) fun rest (_,c) => c.before rest⟩
 
 structure Arena where
   /-- Contracts right after their creation. Each attempt takes one of them. -/

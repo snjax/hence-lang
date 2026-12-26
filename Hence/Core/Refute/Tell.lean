@@ -1,4 +1,5 @@
 import Hence.Core.Refute.Search
+import Hence.Core.Refute.Quote
 import Hence.Core.Spec.Export
 import Lean.Data.Json
 
@@ -31,10 +32,9 @@ def fieldNames (p : Core.Spec) (t : Story) : Names :=
     if s.ty == .address && v != 0 then some (v,x) else none
   fields ++ args
 
-/-- `stands` are names that the statement itself has for somebody. -/
-def Story.names (p : Core.Spec) (t : Story) (stands : Names) : Names := Id.run do
-  let senders := (t.entries.flatMap (·.senders) ++ [t.creator.sender]).eraseDups
-  let mut out : Names := [(t.creator.self,p.name)]
+/-- `stands` are names that the statement itself has for somebody, and `fields` those of the contracts. -/
+def namesFor (contracts : Names) (senders : List Nat) (fields stands : Names) : Names := Id.run do
+  let mut out : Names := contracts
   for (a,x) in stands do
     if senders.contains a && (out.lookup a).isNone then out := out ++ [(a,x)]
   let mut free := ["Alice","Bob","Carol","Dave","Eve"].filter fun x => !stands.any (·.2 == x)
@@ -42,9 +42,12 @@ def Story.names (p : Core.Spec) (t : Story) (stands : Names) : Names := Id.run d
     if (out.lookup a).isSome then continue
     out := out ++ [(a,free.headD s!"account {a}")]
     free := free.tail
-  for (a,x) in fieldNames p t do
+  for (a,x) in fields do
     if (out.lookup a).isNone then out := out ++ [(a,x)]
   return out
+
+def Story.names (p : Core.Spec) (t : Story) (stands : Names) : Names :=
+  namesFor [(t.creator.self,p.name)] (t.entries.flatMap (·.senders) ++ [t.creator.sender]).eraseDups (fieldNames p t) stands
 
 /-- Amounts that move in one entry, in their order: asset, from, to, amount. Ether is the asset zero. -/
 def Entry.moves (e : Entry) : List (Nat × Nat × Nat × Nat) :=
@@ -120,10 +123,14 @@ structure Told where
   alike : Bool := true
   /-- It came in while the call above it was waiting. -/
   inner : Bool := false
+  /-- The contract that is called, if there are several, and how deep inside of a call from outside. -/
+  contract : String := ""
+  depth : Nat := 0
+  made : Bool := false
 
 /-- Four equal calls or more, one after the other, become one row. -/
 def Told.joined (xs : List Told) : List Told := Id.run do
-  let same (x y : Told) : Bool := x.who == y.who && x.method == y.method && x.args == y.args && x.value == y.value && x.time == y.time && x.answers == y.answers && !x.inner && !y.inner
+  let same (x y : Told) : Bool := x.who == y.who && x.method == y.method && x.args == y.args && x.value == y.value && x.time == y.time && x.answers == y.answers && !x.inner && !y.inner && x.contract == y.contract
   let mut out : Array (Array Told) := #[]
   for x in xs do
     match out.back? with
@@ -143,20 +150,25 @@ def heard (ns : Names) (xs : List Heard) : List (String × String × List Nat) :
 def named (m : Method) (ns : Names) (args : List Nat) : List (String × String) :=
   (((flat m.inputs).zip (slotNames (flat m.inputs))).zip args).map fun ((s,x),n) => (x,shown ns s n)
 
-def Story.told (p : Core.Spec) (t : Story) (ns : Names) : List Told := Told.joined <|
-  ⟨ns.of t.creator.sender,"constructor",named p.creation ns t.args,t.creator.value,t.creator.time,p.creation.line,[],[],1,true,false⟩ ::
-  t.entries.flatMap fun e => one e.toStep false :: e.inside.flatten.map (one · true)
-where one (e : Step) (inner : Bool) : Told :=
+def Step.told (p : Core.Spec) (ns : Names) (e : Step) (inner : Bool) : Told :=
   let (m,args) : Option Method × List Nat := match e.input with
     | .method s args => (p.methods.find? (Method.canonical · == s),args)
     | _ => (p.receive,[])
   ⟨ns.of e.ctx.sender,(m.map Method.name).getD "a payment",(m.map (named · ns args)).getD [],e.ctx.value,e.ctx.time,(m.map Method.line).getD 0,
-    e.values,heard ns e.calls,1,true,inner⟩
+    e.values,heard ns e.calls,1,true,inner,"",0,false⟩
+
+def Story.toldBirth (p : Core.Spec) (t : Story) (ns : Names) : Told :=
+  ⟨ns.of t.creator.sender,"constructor",named p.creation ns t.args,t.creator.value,t.creator.time,p.creation.line,[],[],1,true,false,"",0,true⟩
+
+def Story.told (p : Core.Spec) (t : Story) (ns : Names) : List Told := Told.joined <|
+  t.toldBirth p ns ::
+  t.entries.flatMap fun e => e.toStep.told p ns false :: e.inside.flatten.map (·.told p ns true)
 
 /-- A statement that is false, with the history that shows it. -/
 structure Counterexample where
   contract : String
-  story : Story
+  /-- The time of the creation. -/
+  time : Nat
   /-- What the statement's own variables stand for. -/
   stands : List (String × String)
   calls : List Told
@@ -166,8 +178,8 @@ structure Counterexample where
   /-- The contract or the history depends on the block time. -/
   dated : Bool := false
   /-- The part of the statement that is false, and what its two sides are here. -/
-  claim : String
-  sides : Option (Int × Int)
+  claim : String := ""
+  sides : Option (Int × Int) := none
   /-- The same in words, if the claim has a form that is known. -/
   plain : Option String := none
   /-- The line of the source that these calls break, if it is an invariant. -/
@@ -175,6 +187,89 @@ structure Counterexample where
 
 /-- Whether a reader has to know the block times. -/
 def Story.dated (p : Core.Spec) (t : Story) : Bool := t.entries.any (·.ctx.time != t.creator.time) || usesTime p
+
+/-- A history as data, the way the statement asks for it. -/
+inductive Data where
+  | story (t : Story)
+  /-- Several contracts. `cut` is the earlier moment: so many calls from outside have ended by then. -/
+  | saga (t : Saga) (cut : Nat)
+
+def Data.toStory : Data → Story | .story t => t | .saga .. => default
+def Data.toSaga : Data → Saga | .saga t _ => t | .story _ => default
+def Data.cut : Data → Nat | .saga _ n => n | .story _ => 0
+
+/-- Who takes part, without the contracts themselves, and how many calls they make. -/
+structure Cast where
+  people : List Nat
+  calls : Nat
+
+def Data.cast : Data → Cast
+  | .story t => ⟨(t.entries.flatMap (·.senders)).eraseDups,t.entries.length⟩
+  | .saga t _ => ⟨t.scene.outer.map (·.ctx.sender) |>.eraseDups,t.scene.length⟩
+
+def Data.quote : Data → Lean.Expr
+  | .story t => t.quote
+  | .saga t _ => toExpr t
+
+/-- Everybody who sends a transaction. -/
+def Data.people : Data → List Nat
+  | .story t => t.entries.flatMap (·.senders) ++ [t.creator.sender]
+  | .saga t _ => t.scene.outer.map (·.ctx.sender) ++ t.births.map (·.creator.sender)
+
+/-- The contracts of a saga with their creations. -/
+def Saga.parts (ps : List (String × Core.Spec)) (t : Saga) : List (String × Core.Spec × Story) := ps.zipWith (fun (n,p) b => (n,p,b)) t.births
+
+def Data.names (d : Data) (ps : List (String × Core.Spec)) (stands : Names) : Names := match d with
+  | .story t => t.names ((ps.head?.map (·.2)).getD default) stands
+  | .saga t _ => namesFor ((t.parts ps).map fun (n,_,b) => (b.creator.self,n)) d.people.eraseDups ((t.parts ps).flatMap fun (_,p,b) => fieldNames p b) stands
+
+def Saga.told (ps : List (String × Core.Spec)) (t : Saga) (ns : Names) : List Told := Told.joined <|
+  (t.parts ps).map (fun (n,p,b) => {b.toldBirth p ns with contract := if n == p.name then n else s!"{n} = {p.name}"}) ++ t.scene.all.map fun (depth,k,e) =>
+    let (n,p) := ps[k]?.getD default
+    -- What one of the contracts answers is told as a call of its own.
+    let own := t.births.map fun b => ns.of b.creator.self
+    let x := e.told p ns false
+    {x with contract := n, method := s!"{n}.{x.method}", depth := depth, answers := x.answers.filter fun (a,_) => !own.contains a}
+
+/-- What everybody has before the call `since + 1` from outside and at the end. Ether that one of the contracts sends with a call
+is counted with this call, and not again as something that the other one gets. -/
+def Saga.balances (ps : List (String × Core.Spec)) (t : Saga) (ns : Names) (since : Nat) : List Balance := Id.run do
+  let members := t.births.map (·.creator.self)
+  let flat (c : Scene) : List Entry := c.all.map fun (depth,_,e) => {toStep := if depth = 0 then e else {e with ctx := {e.ctx with value := 0}}}
+  let some first := t.births.head? | return []
+  let births : List Entry := t.births.tail.map fun b => {ctx := b.creator, input := .plain, store := [], after := []}
+  let early := births ++ flat (t.scene.take since)
+  let money : Story := {first with entries := early ++ flat (t.scene.drop since)}
+  let moved := (money.entries.drop early.length).flatMap (·.moves) |>.map (·.1) |>.eraseDups
+  let people := (t.scene.outer.map (·.ctx.sender) ++ t.births.map (·.creator.sender)).eraseDups
+  let keep (c : Scene) (k : Nat) (l : Store) : Store := (c.all.filter (·.2.1 = k)).foldl (fun _ x => x.2.2.after) l
+  let mut out := []
+  for who in people ++ members do
+    for a in moved do
+      let (x,y) := money.wealth a who (if since = 0 then 0 else early.length)
+      if x ≠ 0 || y ≠ 0 then out := out ++ [⟨ns.of who,(ethers ++ ns).of a,x,y⟩]
+    for ((n,p,b),k) in (t.parts ps).zipIdx do
+      let early := keep (t.scene.take since) k b.first
+      let late := keep (t.scene.drop since) k early
+      for f in p.tables do
+        if f.keys == [.address] && f.value != .address then
+          let (x,y) := (early.state f.name [who],late.state f.name [who])
+          if x ≠ 0 || y ≠ 0 then out := out ++ [⟨ns.of who,s!"{n}.{f.name}",x,y⟩]
+  return out
+
+/-- The history as a report, still without the claim. -/
+def Data.report (d : Data) (ps : List (String × Core.Spec)) (ns : Names) (vars : List Lean.Name) (since : Nat := 0) : Counterexample :=
+  match d with
+  | .story t =>
+    let p := (ps.head?.map (·.2)).getD default
+    {contract := p.name, time := t.creator.time, stands := [], calls := t.told p ns, balances := t.balances p ns since, since, dated := t.dated p}
+  | .saga t cut =>
+    let time := ((t.births.head?.map (·.creator.time)).getD 0)
+    let stands := match vars with
+      | [a,b] => [(a.eraseMacroScopes.toString,if cut = 0 then "right after the creation" else s!"after call {cut}"),(b.eraseMacroScopes.toString,"at the end")]
+      | _ => []
+    {contract := " and ".intercalate (ps.map (·.2.name)), time, stands, calls := t.told ps ns, balances := t.balances ps ns (max cut since), since := max cut since,
+      dated := t.scene.all.any (·.2.2.ctx.time != time) || ps.any (usesTime ·.2)}
 
 def Counterexample.broken (x : Counterexample) : String :=
   if let some w := x.plain then w else
@@ -190,11 +285,12 @@ def Counterexample.needs (x : Counterexample) : String :=
 def Counterexample.text (x : Counterexample) : String := Id.run do
   let mut out := #[]
   unless x.stands.isEmpty do out := out.push s!"  for {", ".intercalate (x.stands.map fun (n,v) => s!"{n} = {v}")}"
-  let mut time := x.story.creator.time
-  let mut k := 0
+  let mut time := x.time
+  let mut k := 1
   for c in x.calls do
     let args := ", ".intercalate (c.args.map fun (n,v) => if n.isEmpty then v else s!"{n} = {v}")
-    out := out.push <| "  " ++ (if k = 0 then s!"{c.who} creates {x.contract}({args})" else if c.inner then s!"   while it waits, {c.who} calls {c.method}({args})" else if c.times = 1 then s!"{k}. {c.who} calls {c.method}({args})"
+    out := out.push <| "  " ++ (if c.made then s!"{c.who} creates {if c.contract.isEmpty then x.contract else c.contract}({args})"
+        else if c.depth > 0 then s!"   {"".pushn ' ' (3*(c.depth-1))}{c.who} calls {c.method}({args})" else if c.inner then s!"   while it waits, {c.who} calls {c.method}({args})" else if c.times = 1 then s!"{k}. {c.who} calls {c.method}({args})"
         else s!"{k} to {k+c.times-1}. {c.who} calls {c.method}({args}), {c.times} times") ++
       (if c.value = 0 then "" else s!" with {c.value} wei") ++ (if c.time > time then s!", {c.time - time} seconds later" else "") ++ (if x.dated then s!", at time {c.time}" else "") ++
       (if c.results.isEmpty then "" else if !c.alike then s!" and gets {", ".intercalate (c.results.map toString)} for the last one"
@@ -202,7 +298,7 @@ def Counterexample.text (x : Counterexample) : String := Id.run do
       (if c.line = 0 then "" else s!"  (line {c.line})")
     for (a,m,vs) in c.answers.eraseDups do out := out.push s!"       {a}.{m} answers {", ".intercalate (vs.map toString)}"
     time := c.time
-    unless c.inner do k := k+c.times
+    unless c.inner || c.made || c.depth > 0 do k := k+c.times
   unless x.balances.isEmpty do
     out := out.push (if x.since = 0 then "  before and after:" else s!"  before call {x.since + 1} and at the end:")
     for b in x.balances do out := out.push s!"    {b.who}: {b.what} {b.before} → {b.after}"
@@ -214,8 +310,8 @@ def Counterexample.json (x : Counterexample) (theorem_ : String) : Json :=
   let num (n : Nat) : Json := .str (toString n)
   .mkObj [("theorem",theorem_),("contract",x.contract),("needs",x.needs),
     ("given",.arr (x.stands.map fun (n,v) => .arr #[.str n,.str v]).toArray),
-    ("calls",.arr (x.calls.map fun c => .mkObj [("contract",x.contract),("caller",c.who),("method",c.method),
-      ("args",.arr (c.args.map fun (n,v) => .arr #[.str n,.str v]).toArray),("value",num c.value),("times",num c.times),("inside",.bool c.inner),("time",num c.time),("line",.num c.line),
+    ("calls",.arr (x.calls.map fun c => .mkObj [("contract",if c.contract.isEmpty then x.contract else c.contract),("caller",c.who),("method",c.method),
+      ("args",.arr (c.args.map fun (n,v) => .arr #[.str n,.str v]).toArray),("value",num c.value),("times",num c.times),("inside",.bool (c.inner || c.depth > 0)),("time",num c.time),("line",.num c.line),
       ("results",.arr (c.results.map num).toArray),
       ("answers",.arr (c.answers.map fun (a,m,vs) => .arr #[.str a,.str m,.arr (vs.map num).toArray]).toArray)]).toArray),
     ("balances",.arr (x.balances.map fun b => .arr #[.str b.who,.str b.what,num b.before,num b.after]).toArray),("balancesSince",.num x.since),

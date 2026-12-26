@@ -1,4 +1,4 @@
-import Hence.Core.Refute.Story
+import Hence.Core.Refute.Saga
 import Hence.Core.Spec.Quote
 
 /-!
@@ -17,6 +17,8 @@ deriving instance Lean.ToExpr for Heard
 deriving instance Lean.ToExpr for Step
 deriving instance Lean.ToExpr for Entry
 deriving instance Lean.ToExpr for Story
+deriving instance Lean.ToExpr for Scene
+deriving instance Lean.ToExpr for Saga
 
 section
 variable {m : Type → Type} [Monad m] (f : Nat → m Nat)
@@ -80,4 +82,5 @@ def Story.quote (t : Story) : Lean.Expr := Id.run do
     lines := lines.push (" ".intercalate ((k :: e.numbers).map toString))
   return Lean.mkApp3 (.const ``Story.written []) (Lean.toExpr {t with entries := []}) (Lean.toExpr (models.toList.map (·.2)))
     (Lean.toExpr ("\n".intercalate lines.toList))
+
 end Hence.Core.Refute

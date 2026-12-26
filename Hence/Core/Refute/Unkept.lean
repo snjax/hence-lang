@@ -129,12 +129,12 @@ def Story.upToBreak (p : Core.Spec) (t : Story) : Option (Story × Invariant) :=
 /-- Searches calls that break an invariant of the contract. With them it adds the theorem `name : Unkept …`. -/
 unsafe def unkeptUnsafe (name : Name) (spec : Lean.Expr) : MetaM Verdict := do
   let p ← evalExpr Core.Spec (.const ``Core.Spec []) spec
-  let a : Asked := ⟨spec,mkApp (.const ``Life []) spec,.const ``True []⟩
+  let a : Asked := {spec, life := mkApp (.const ``Life []) spec, body := .const ``True []}
   if p.invariants.isEmpty then return .cannot m!"{p.name} has no invariants"
-  let (found,effort) ← match ← a.search (loose p) (·.unkeptBy p) with
+  let (found,effort) ← match ← a.search [loose p] (·.toStory.unkeptBy p) (·.toStory.good (loose p)) with
     | .ok x => pure x
     | .error why => return .cannot why
-  let some (_,x) := found | return .nothing effort
+  let some (_,x,_) := found | return .nothing effort
   let some (t,i) := x.story.upToBreak p | return .cannot "the search and the check disagree about an invariant. This is an error of Hence"
   let story := name ++ `story
   addAndCompile <| .defnDecl {name := story, levelParams := [], type := .const ``Story [], value := t.quote, hints := .regular 0, safety := .safe}
@@ -151,7 +151,7 @@ unsafe def unkeptUnsafe (name : Name) (spec : Lean.Expr) : MetaM Verdict := do
   let plain := match i.rule with
     | .grows .. => s!"{claim} says that a value never decreases, and call {t.entries.length} decreases it"
     | _ => s!"{claim} does not hold {when_}"
-  return .refuted name {contract := p.name, story := t, stands := [], calls := t.told p ns, balances := t.balances p ns, dated := t.dated p, claim, sides := none, plain := some plain, rule := some i.line} effort
+  return .refuted name {contract := p.name, time := t.creator.time, stands := [], calls := t.told p ns, balances := t.balances p ns, dated := t.dated p, claim, sides := none, plain := some plain, rule := some i.line} effort
 
 @[implemented_by unkeptUnsafe]
 opaque unkept (name : Name) (spec : Lean.Expr) : MetaM Verdict
