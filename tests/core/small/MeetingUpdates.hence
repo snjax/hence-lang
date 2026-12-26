@@ -1,0 +1,28 @@
+// VERIFIED
+// The two sides and the third one may be the same, so several updates meet in one entry. No value on the way may reach
+// the other field, which can share its word.
+contract MeetingUpdates {
+  enum Side { left, middle, right }
+  state part, whole: UInt[Side]
+  invariant each k in Side { part[k] <= 1000 && whole[k] <= 1000 }
+
+  external put(k: Side, n: UInt, m: UInt) {
+    require n <= 1000 && m <= 1000
+    part[k] = n
+    whole[k] = m
+  }
+
+  external grow(k: Side, n: UInt) {
+    require whole[k] + n <= 1000
+    whole[k] += n
+  }
+
+  external join(a: Side, b: Side, c: Side, n: UInt, m: UInt) {
+    require n + m <= part[c]
+    require part[a] + n + (if b == a then m else 0) <= 1000 + (if c == a then n + m else 0)
+    require part[b] + m + (if a == b then n else 0) <= 1000 + (if c == b then n + m else 0)
+    part[a] += n
+    part[b] += m
+    part[c] -= n + m
+  }
+}

@@ -35,6 +35,9 @@ PEOPLE = [0xa11ce000+i for i in range(4)]
 PLANS = {"tests/core/small/Ramp.hence": [
     lambda now: ([1000, 5000, 2*now], [("move()", [])]*2),
     lambda now: ([5000, 1000, 2*now], [("move()", [])]*2)]}
+# Updates that meet in one entry: all three sides are the same, or two of them.
+MEETING = [(a, b, c, n, m) for a in range(3) for b in range(3) for c in range(3) for n, m in ((100, 0), (400, 500), (1, 899))
+           if len({a, b, c}) == 1 or a == c != b and m <= 100 or b == c != a and n <= 100]
 DOMAIN = 60001      # two unknown values are enumerated, so these examples keep them small
 
 
@@ -451,6 +454,24 @@ def check(node, name, spec, out, calls, seed, plan=None, pair=chain.Pair):
     return stats
 
 
+def shared_words(node):
+    """Fields that share a word do what the specification says if several updates meet in one entry."""
+    moves = [(a, a, n) for a in range(3) for n in (1, 500, 900)] + [(a, b, n) for a in range(3) for b in range(3) if a != b for n in (1, 100)]
+    for stem, full, plans in (("MeetingUpdates", (900, 900), dict(join=MEETING)),
+                              ("MeetingMoves", (900, 900, 900), dict(move=moves, join=MEETING, all=moves))):
+        f = ROOT/f"tests/core/small/{stem}.hence"
+        for packing in (False, True):
+            spec, options = export(f), codegen.Options(packing=packing)
+            names = {m["name"]: m["signature"] for m in spec["methods"]}
+            out = codegen.compile(stock.lower(spec)[0], options)
+            assert any(len(x.fields) > 1 for x in out.program.families.values()) == packing, f"{stem}: no field shares a word, so this shows nothing" if packing else stem
+            for name, rows in plans.items():
+                for i in range(0, len(rows), 9):
+                    plan = [x for m in rows[i:i+9] for x in (*((names["put"], [k, *full]) for k in range(3)), (names[name], [*m]))]
+                    s = check(node, stem, spec, out, 0, 1, lambda now: ([], plan))
+                    assert s and s["ok"] == len(plan), f"{stem}: {s}, but every planned call has to be judged"
+
+
 def same_before(options):
     """A condition inside a choice must cost no more than the same condition in a `let` before it."""
     source = (ROOT/"tests/core/small/RampedRoot.hence").read_text()
@@ -613,6 +634,8 @@ if __name__ == "__main__":
         closed_arm(options)
         merged_arm(options)
     with chain.anvil() as node:
+        if not a.files:
+            shared_words(node)
         for f, plans in PLANS.items() if not a.files else ():
             spec = export(ROOT/f)
             out = codegen.compile(stock.lower(spec)[0], options)
