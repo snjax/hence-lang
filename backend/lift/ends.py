@@ -174,7 +174,7 @@ def amount(e, env):
 
 def straight(tree, seed=0):
     """The tree without its loops, as far as their ends lead to one thing."""
-    rng, count = random.Random(seed), itertools.count(1)
+    rng, count, elsewhere = random.Random(seed), itertools.count(1), {}
     for _ in range(LEVELS):
         loops = first(tree)
         if not loops:
@@ -224,9 +224,9 @@ def straight(tree, seed=0):
                 if len(good) < GOOD or far >= good[-1][0]:
                     good = sorted([(far, env), *good], key=lambda x: -x[0])[:GOOD]
         new = {}
-        for b in loops:
+        for b in sorted(loops, key=lambda b: -len(points[id(b)])):
             try:
-                new[id(b)] = Rest(b, bodies[id(b)], points[id(b)], failed[id(b)], count).block()
+                new[id(b)] = Rest(b, bodies[id(b)], points[id(b)], failed[id(b)], count, elsewhere).block()
             except Several:
                 pass
         if not new:
@@ -274,7 +274,8 @@ def free(t, own, out):
 class Rest:
     """The tree behind a loop. Where its ends differ, or use a word of the loop, stands what the runs show."""
 
-    def __init__(self, loop, body, points, failed, count):
+    def __init__(self, loop, body, points, failed, count, elsewhere):
+        self.elsewhere = elsewhere      # pc of a loop -> what other copies of it leave, with ("word", i) for the words
         self.loop, self.failed, self.count, self.lets, self.done, self.known = loop, failed, count, [], {}, {}
         head, targets = loop.end[1], {}
         for x in body.values():
@@ -425,6 +426,13 @@ class Rest:
                 e = guess([value(ts[i], env) for i, env in self.points], self.words, self.constants, [env for _, env in self.points])
             except KeyError:
                 e = None
+            forms, key = self.elsewhere.setdefault((self.head.pc, len(self.words)), {}), tuple(x[-1] if x[0] == "phi" else 0 for x in ts if isinstance(x, tuple))
+            if e is not None and e not in self.words:
+                forms.setdefault(key, form(e, {w: ("word", i) for i, w in enumerate(self.words)}))
+            elif e is None and len(self.points) < LEAST and key in forms:    # the runs reach this copy too rarely
+                e = form(forms[key], {("word", i): w for i, w in enumerate(self.words)})
+                if not all(amount(e, env) == value(ts[i], env) for i, env in self.points):
+                    e = None
             if e is not None:
                 return self.name(e)
         if alike and t[0] == "sum" and len({(x[1], tuple(k for _, k in x[2])) for x in ts}) == 1:
@@ -453,6 +461,11 @@ class Rest:
 
 
 # --- Expressions ------------------------------------------------------------------
+
+def form(e, new):
+    """The expression with other words."""
+    return new[e] if e in new else (e[0], *(form(x, new) for x in e[1:])) if isinstance(e, tuple) and (e[0] in EXACT or e[0] in ("max", "min")) else e
+
 
 def fits(e, numbers, points):
     try:

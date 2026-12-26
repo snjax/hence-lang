@@ -477,7 +477,7 @@ class Path:
             return f"{e[0]} ? {{ {self.number(e[1], name)} <= {self.number(e[2], name)} }}"
         if (x := stored(e)) is not None:
             return self.say(x)
-        parts = [f"({self.number(x, name)})" if isinstance(x, tuple) and x[0] in EXACT and (x[0] != "*" or e[0] not in "+-") and (x[0] != "^" or e[0] == "^")
+        parts = [f"({self.number(x, name)})" if isinstance(x, tuple) and x[0] in EXACT and stored(x) is None and (x[0] != "*" or e[0] not in "+-") and (x[0] != "^" or e[0] == "^")
                  else self.number(x, name) for x in e[1:]]
         return "^".join(parts) if e[0] == "^" else f" {e[0]} ".join(parts)
 
