@@ -1,0 +1,9 @@
+import Hence.Core.Theory.Import
+import Hence.Core.Theory.Lives
+
+/-!
+All that a file with theorems about specifications imports. `hence theorem`
+checks such files. `hence_import Pool from "../Pool.hence"` reads a source, and a
+theorem about `h : Life Pool.spec` is one about every contract with this
+specification, from its creation to any later moment.
+-/
