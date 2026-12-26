@@ -75,6 +75,14 @@ def lengths? (a b : Lean.Expr) : MetaM (Option Lean.Expr) := do
   if a.isAppOf ``List.nil then return some (← mkAppM ``List.length #[b])
   return none
 
+/-- The values that are tried for the variable `n` of the type `t`. A second history has none, since a search follows one. -/
+def tries (n : Name) (t story : Lean.Expr) : MetaM Lean.Expr := do
+  try mkAppOptM ``Tried.tries #[t,none,story] catch _ =>
+    let n := n.eraseMacroScopes
+    if [``Life,``Together].contains ((← whnfR t).getAppFn.constName?.getD .anonymous) then
+      throwError "the search looks at one contract or at one common history only, and {n} is another history. With hence_together the contracts stand in one common history"
+    throwError "the search has no values to try for {n}, which is of the type {t}"
+
 /-- A term for how far the statement is broken: positive exactly if it is false. `story` is the story of the life.
 With `met` only the premises count, and it is positive exactly if all of them hold. -/
 partial def broken (story : Lean.Expr) (e : Lean.Expr) (met : Bool := false) : MetaM Lean.Expr := do
@@ -102,8 +110,7 @@ partial def broken (story : Lean.Expr) (e : Lean.Expr) (met : Bool := false) : M
             mkAppM (if met then ``over else ``each) #[xs,← mkLambdaFVars #[x] (← broken story ((rest.lowerLooseBVars 1 1).instantiate1 x) met)]
     withLocalDecl n bi t fun x => do
       let f ← mkLambdaFVars #[x] (← broken story (b.instantiate1 x) met)
-      let tries ← mkAppOptM ``Tried.tries #[t,none,story]
-      mkAppM ``over #[tries,f]
+      mkAppM ``over #[← tries n t story,f]
   | _ =>
   if met then
     -- Behind the last premise. The name of a statement can still hide some.
@@ -188,7 +195,7 @@ partial def ways (story e : Lean.Expr) : MetaM Lean.Expr := do
             mkAppM ``List.flatMap #[← mkLambdaFVars #[x] (← ways story ((rest.lowerLooseBVars 1 1).instantiate1 x)),xs]
     withLocalDecl n bi t fun x => do
       let f ← mkLambdaFVars #[x] (← ways story (b.instantiate1 x))
-      mkAppM ``List.flatMap #[f,← mkAppOptM ``Tried.tries #[t,none,story]]
+      mkAppM ``List.flatMap #[f,← tries n t story]
   | _ =>
     match e.getAppFn.constName?, e.getAppArgs with
     | some ``And, #[a,b] => return ← mkAppM ``List.append #[← ways story a,← ways story b]

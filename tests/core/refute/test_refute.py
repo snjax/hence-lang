@@ -268,6 +268,21 @@ def founders():
     good = lambda name, shows: rows[f"of{name}"].get("created") is False if shows is None else shows in rows[f"of{name}"].get("text","")
     return code == 0 and len(rows) == len(FOUNDED) and all(good(name,shows) for name,(_,_,shows) in FOUNDED.items()), out
 
+# A search follows one history. What a statement needs besides, and the reason that the reader gets.
+BESIDE = {"two": ("(g : Life D.spec) : h.me = h.me ∧ g.me = g.me := ⟨rfl,rfl⟩","g"), "same": ("(k : Life C.spec) : h.me = h.me ∧ k.me = k.me := ⟨rfl,rfl⟩","k"),
+          "behind": ("(n : Nat) (_ : h.me < n) (g : Life D.spec) : g.me = g.me := rfl","g"), "word": ("(s : String) : s = s := rfl",None),
+          "unproved": ("(g : Life D.spec) : h.me = g.me := by sorry","g")}
+
+def beside():
+    """A theorem about two separate histories has no example and no counterexample, and the reason is said without a word of the engine."""
+    code, out = lean(f'hence_import C from "{ROOT/SOURCES["Chest"]}"\nhence_import D from "{ROOT/SOURCES["Gift"]}"\nset_option hence.refute.seconds 3\n'
+                     +"".join(f"theorem {n} (h : Life C.spec) {x}\n" for n,(x,_) in BESIDE.items())
+                     +"hence_meets "+", ".join(f'"{n}"' for n in BESIDE if n != "unproved")+'\nhence_refute "unproved"\n')
+    rows = {r["theorem"]: r for x in out.splitlines() if "hence-searched " in x for r in [json.loads(x.split("hence-searched ",1)[1])]}
+    says = lambda g: "the search has no values to try for s, which is of the type String" if g is None else (
+        f"the search looks at one contract or at one common history only, and {g} is another history. With hence_together the contracts stand in one common history")
+    return code == 0 and rows.keys() == BESIDE.keys() and all(rows[n].get("why") == says(g) and not {"met","text","counterexample"} & rows[n].keys() for n,(_,g) in BESIDE.items()), out
+
 def premises():
     code, out = lean(f'hence_import C from "{ROOT/SOURCES["OneVirtualShare"]}"\nset_option hence.refute.seconds 5\n'
                      f'meets {STATEMENTS["NoInflation"]}\nmeets {STATEMENTS["Never"]}\n')
@@ -293,7 +308,7 @@ p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDesc
 p.add_argument("names",nargs="*"); p.add_argument("--jobs",type=int,default=2)
 p.add_argument("--seeds",type=int,default=0,help="measure: each false statement with so many seeds")
 a = p.parse_args()
-tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless),("reached",reached),("nested",nested),("founded",founded),("founders",founders)]
+tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless),("reached",reached),("nested",nested),("founded",founded),("founders",founders),("beside",beside)]
 tests += [(f"invariants of {s.split('/')[-1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
 tests += [(f"together {x[0]}{'' if x[2] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
 tests += [(f"step {x[0]}",lambda x=x: step(*x)) for x in STEPS]
