@@ -168,6 +168,19 @@ CASES = {
         "an index without a bound": (BIT, ""),
         "two words for each element": (f"{WHO} 1 ADD", f"{WHO} 2 MUL 1 ADD"),
         "an array of two words for each element": entries(path(1, {"row": 2, "size": 2}))}),
+    # An element of an array at a slot that the code names by its number: the index comes out of the number.
+    "array, one element": Case("relation items(bool): uint256", PUT, "items(true) = n", f"{BIT} {PUT_AT('2')}",
+                               [path(1, ROW(2))], {"items": place(0)}, {
+        "the other element": (PUT_AT("2"), PUT_AT("1")),
+        "behind the array": (PUT_AT("2"), PUT_AT("3")),
+        "an array of two words for each element": entries(path(1, {"row": 2, "size": 2}))}),
+    # A table of two dimensions: element (i, j) lies 2i + j words behind the first one.
+    "array of two dimensions": Case("relation grid(bool, bool): uint256", "put(bool,bool,uint256)", "grid(who, to) = n",
+                                    f"{BIT} 36 CALLDATALOAD 1 SHR @fail JUMPI 68 CALLDATALOAD {WHO} 2 MUL 36 CALLDATALOAD ADD 1 ADD SSTORE",
+                                    [path(1, {"row": 2, "size": 2}, ROW(2))], {"grid": place(0)}, {
+        "the indices in the other order": Same([(f"{WHO} 2 MUL 36 CALLDATALOAD ADD", f"36 CALLDATALOAD {WHO} 2 MUL ADD")]),
+        "the indices exchanged": (f"{WHO} 2 MUL 36 CALLDATALOAD ADD", f"{WHO} 36 CALLDATALOAD 2 MUL ADD"),
+        "one dimension": entries(path(1, {"row": 2, "size": 4}))}),
     # A list of Solidity: element i lies i words behind the hash of its slot.
     "list": Case("relation items(bool): uint256", PUT, "items(who) = n", f"{BIT} {PUT_AT(f'2 0 MSTORE 32 0 KECCAK {WHO} ADD')}",
                  [path(2, {"list": 1})], {"items": place(0)}, {

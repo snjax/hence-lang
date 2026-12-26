@@ -90,13 +90,29 @@ def linear (path : List Fact) : Nat → W → Option (List (W × Nat) × Nat)
     | none => some ([(.var i,1)],0)
   | _, w => some ([(w,1)],0)
 
-/-- The indices of a row that this distance has: none, or one whose bound the path shows. -/
-def rowKeys (path : List Fact) (r : Storage.Row) (k : W) : Option (List W) :=
-  match linear path 8 k, r.dims with
-  | some ([],c), [] => if c = r.start ∧ c < modulus then some [] else none
-  | some ([(i,t)],c), [d] =>
-    if t = d.stride ∧ c = r.start + d.start ∧ i.top path < d.count ∧ i.top path * t + c < modulus then some [i] else none
-  | _, _ => none
+/-- The first word with this factor, and the others. -/
+def pickFactor (s : Nat) : List (W × Nat) → Option (W × List (W × Nat))
+  | [] => none
+  | (w,t)::x => if t = s then some (w,x) else (pickFactor s x).map fun (v,r) => (v,(w,t)::r)
+
+/-- The indices of these dimensions in a sum of words and a constant: a word whose factor is the stride and whose bound the
+    path shows, or a number that the constant gives. -/
+def indicesOf (path : List Fact) : List Storage.Dim → List (W × Nat) → Nat → Option (List W)
+  | [], [], 0 => some []
+  | [], _, _ => none
+  | d::ds, x, rem =>
+    if d.start ≤ rem then
+      match pickFactor d.stride x with
+      | some (w,r) => if w.top path < d.count then (indicesOf path ds r (rem - d.start)).map (w :: ·) else none
+      | none =>
+        let q := (rem - d.start) / d.stride
+        if q < d.count ∧ q < modulus then (indicesOf path ds x (rem - d.start - q * d.stride)).map (.lit q :: ·) else none
+    else none
+
+/-- The indices of a row that this distance has. -/
+def rowKeys (path : List Fact) (r : Storage.Row) (k : W) : Option (List W) := do
+  let (x,c) ← linear path 8 k
+  if r.start ≤ c ∧ (x.map fun p => p.2 * p.1.top path).sum + c < modulus then indicesOf path r.dims x (c - r.start) else none
 
 /-- The hash in a slot, and what is added to it. -/
 def hashPlus (path : List Fact) : Nat → W → Option (W × W)
@@ -412,32 +428,76 @@ theorem linear_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (n : Nat) (
   case case9 => cases h; exact atom _
   case case10 => cases h; exact atom _
 
+theorem pickFactor_sum {s : Nat} : ∀ {x r : List (W × Nat)} {w : W}, pickFactor s x = some (w,r) →
+    sumOf σ x = s * w.den σ + sumOf σ r
+  | [], _, _, h => by cases h
+  | (v,t)::x, r, w, h => by
+    unfold pickFactor at h
+    split at h
+    · next e => cases h; subst e; simp [sumOf]
+    · obtain ⟨⟨v',r'⟩,e,h⟩ := Option.map_eq_some_iff.mp h
+      cases h
+      have := pickFactor_sum e
+      simp only [sumOf,List.map_cons,List.sum_cons] at this ⊢
+      omega
+
+theorem sumOf_le (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) :
+    ∀ x : List (W × Nat), sumOf σ x ≤ (x.map fun p => p.2 * p.1.top path).sum
+  | [] => Nat.le_refl _
+  | (w,t)::x => by
+    simp only [sumOf,List.map_cons,List.sum_cons] at *
+    exact Nat.add_le_add (Nat.mul_le_mul_left _ (W.top_le wf holds w)) (sumOf_le wf holds x)
+
+theorem indicesOf_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) : ∀ {ds : List Storage.Dim} {x : List (W × Nat)} {rem : Nat}
+    {ks : List W}, indicesOf path ds x rem = some ks →
+      Storage.Below (ks.map (W.den σ)) (ds.map (·.count)) ∧ sumOf σ x + rem = Storage.along ds (ks.map (W.den σ))
+  | [], [], 0, ks, h => by cases h; exact ⟨trivial,rfl⟩
+  | [], [], _+1, _, h => by cases h
+  | [], _::_, _, _, h => by cases h
+  | d::ds, x, rem, ks, h => by
+    unfold indicesOf at h
+    split at h
+    · next le =>
+      split at h
+      · next w r e =>
+        split at h
+        · next lt =>
+          obtain ⟨ks',h',rfl⟩ := Option.map_eq_some_iff.mp h
+          have ⟨below,sum⟩ := indicesOf_den wf holds h'
+          have sx := pickFactor_sum (σ := σ) e
+          refine ⟨⟨Nat.lt_of_le_of_lt (W.top_le wf holds w) lt,below⟩,?_⟩
+          simp only [List.map_cons,Storage.along]
+          rw [Nat.mul_comm (W.den σ w)]
+          omega
+        · cases h
+      · next e =>
+        dsimp only at h
+        split at h
+        · next lt =>
+          obtain ⟨ks',h',rfl⟩ := Option.map_eq_some_iff.mp h
+          have ⟨below,sum⟩ := indicesOf_den wf holds h'
+          have lit : (W.lit ((rem - d.start) / d.stride)).den σ = (rem - d.start) / d.stride := by
+            rw [W.den]; exact Nat.mod_eq_of_lt lt.2
+          have fits := Nat.div_mul_le_self (rem - d.start) d.stride
+          refine ⟨⟨by rw [lit]; exact lt.1,below⟩,?_⟩
+          simp only [List.map_cons,Storage.along,lit]
+          omega
+        · cases h
+    · cases h
+
 theorem rowKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) {r : Storage.Row} {k : W} {ks : List W}
     (h : rowKeys path r k = some ks) : Storage.Below (ks.map (W.den σ)) (r.dims.map (·.count)) ∧ k.den σ = r.far (ks.map (W.den σ)) := by
   unfold rowKeys at h
+  simp only [bind,Option.bind_eq_some_iff] at h
+  obtain ⟨⟨x,c⟩,e,h⟩ := h
+  dsimp only at h
   split at h
-  · next c e dims =>
-    split at h <;> cases h
-    next ok =>
-    have := linear_den wf holds _ _ e
-    simp only [sumOf,List.map_nil,List.sum_nil,Nat.zero_add] at this
-    refine ⟨by rw [dims]; trivial,?_⟩
-    rw [this,Nat.mod_eq_of_lt ok.2,ok.1]
-    simp [Storage.Row.far,dims,Storage.along]
-  · next i t c d e dims =>
-    split at h <;> cases h
-    next ok =>
-    obtain ⟨rfl,rfl,small,fits⟩ := ok
+  · next ok =>
+    have ⟨below,sum⟩ := indicesOf_den wf holds h
     have val := linear_den wf holds _ _ e
-    simp only [sumOf,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil,Nat.add_zero] at val
-    have le := W.top_le wf holds i
-    have prod : i.den σ * d.stride ≤ i.top path * d.stride := Nat.mul_le_mul_right _ le
-    refine ⟨by rw [dims]; exact ⟨Nat.lt_of_le_of_lt le small,trivial⟩,?_⟩
-    rw [val,Nat.mul_comm]
-    simp only [Storage.Row.far,dims,List.map_cons,List.map_nil,Storage.along]
-    generalize i.den σ * d.stride = p at *
-    generalize i.top path * d.stride = q at *
-    rw [Nat.mod_eq_of_lt (by omega)]
+    have le := sumOf_le wf holds x
+    refine ⟨below,?_⟩
+    rw [val,Nat.mod_eq_of_lt (by omega),Storage.Row.far]
     omega
   · cases h
 
