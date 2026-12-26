@@ -74,13 +74,25 @@ private def context (more : Array LExpr) : MetaM (Simp.Context × Simprocs) := d
   let procs := (← Simp.getSimprocs).erase ``Nat.reducePow
   return (← Simp.mkContext {maxSteps := 2000000} (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems),procs)
 
+theorem ite_instance {α : Type} {c : Prop} (h h' : Decidable c) (a b : α) : @ite α c h a b = @ite α c h' a b := by
+  rw [Subsingleton.elim h h']
+
+/-- `simp` rewrites the condition of a choice and keeps the way to decide the old one. This takes the usual one for the
+    new condition, so that nothing remains of the old. -/
+def usualChoice (e : LExpr) : MetaM (Option (LExpr × LExpr)) := do
+  let (``ite,#[α,c,h,a,b]) := e.getAppFnArgs | return none
+  let some h' ← synthInstance? (mkApp (.const ``Decidable []) c) | return none
+  if h == h' then return none
+  let e' := mkAppN e.getAppFn #[α,c,h',a,b]
+  try return some (e',← mkAppM ``ite_instance #[h,h',a,b]) catch _ => return none
+
 /-- A simpler proposition and a proof that it is equivalent. `last` is tried on what is simple already. -/
 def unfold (e : LExpr) (more : Array LExpr) (last : LExpr → MetaM (Option (LExpr × LExpr)) := fun _ => pure none) :
     MetaM (LExpr × LExpr) := do
   let (ctx,procs) ← context more
   let usual := Simp.mkDefaultMethodsCore #[procs]
   let methods := {usual with post := fun e => do
-    if let some (e',h) ← last e then return .visit {expr := e',proof? := some h}
+    if let some (e',h) ← (do return (← usualChoice e) <|> (← last e)) then return .visit {expr := e',proof? := some h}
     usual.post e}
   let (r,_) ← withTheReader Lean.Core.Context (fun c => {c with maxRecDepth := max c.maxRecDepth 20000}) <|
     Simp.main e ctx (methods := methods)
@@ -146,6 +158,18 @@ def others (e : LExpr) : MetaM (Option (LExpr × LExpr)) := do
       return some (e',← mkAppM ``propext #[← mkExpectedTypeHint proof (mkApp2 (.const ``Iff []) left e')])
 
 end Shape
+
+/-- The first place with this variable, with the term around it. -/
+partial def unread (v : FVarId) (e : LExpr) : LExpr :=
+  let parts := match e with
+    | .app .. => #[e.getAppFn] ++ e.getAppArgs
+    | .lam _ d b _ | .forallE _ d b _ => #[d,b]
+    | .letE _ d w b _ => #[d,w,b]
+    | .mdata _ b | .proj _ _ b => #[b]
+    | _ => #[]
+  if parts.any (· == .fvar v) then e else match parts.find? (·.containsFVar v) with
+    | some x => unread v x
+    | none => e
 
 def define (name : Name) (type value : LExpr) : MetaM Unit := do
   let type ← instantiateMVars type
@@ -216,7 +240,7 @@ def validity (x : Shape) (base : Array LExpr) : TermElabM Unit := do
     let said ← named said
     withLocalDeclD `a x.state fun a => do
       let said := (x.lifts t a said).replace fun e => if e == x.view t then some a else none
-      if said.containsFVar t.fvarId! then throwError "a part of an invariant has no reading\n{said}"
+      if said.containsFVar t.fvarId! then throwError "a part of an invariant has no reading: {unread t.fvarId! said}"
       define (x.root ++ `Valid) (← mkArrow x.state (.sort 0)) (← mkLambdaFVars #[a] said)
     let type := mkApp2 (.const ``Iff []) holds (mkApp (.const (x.root ++ `Valid) []) (x.view t))
     prove (x.root ++ `holds_iff) (← mkForallFVars #[t] type) (← mkLambdaFVars #[t] (← mkExpectedTypeHint proof type))
@@ -269,7 +293,7 @@ def relation (x : Shape) (name : Name) (m : Method) (kind : Kind) (base : Array 
         unless first do said := x.lifts s a said
         for (v,w) in [(t,"new"),(s,"old")] do
           if said.containsFVar v.fvarId! then
-            throwError "{name}: a part of the {w} state has no reading\n{said}"
+            throwError "{name}: a part of the {w} state has no reading: {unread v.fvarId! said}"
         let before := if first then #[] else #[a]
         let params := before ++ #[c] ++ args ++ #[xs,b] ++ outs ++ #[logs]
         define (x.root ++ name) (← mkForallFVars params (.sort 0)) (← mkLambdaFVars params said)
