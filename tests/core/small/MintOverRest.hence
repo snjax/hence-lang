@@ -1,3 +1,5 @@
+// VERIFIED
+// The divisor subtracts a product and has the factors of `u * x` in another order than the facts. It fits one word.
 contract MintOverRest {
   const RAY = 10^27
   error TooSmall(UInt)
