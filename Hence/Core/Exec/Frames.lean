@@ -221,7 +221,7 @@ theorem Tells.sincere {says : Says} {flow f : Spec.Flow} {pre : List Sent} (h : 
       · cases w with
         | none => trivial
         | some w =>
-          obtain ⟨q',u,k',follows,_,_,back⟩ := head.window under.1
+          obtain ⟨q',u,k',follows,_,_,_,back⟩ := head.window under.1
           cases follows.unique before
           exact back
 
@@ -240,9 +240,9 @@ theorem Tells.walk {flow f : Spec.Flow} {pre : List Sent} (h : Tells P asked me 
       rw [List.map_append]
       exact before.append (.call none_ sends (.nil _))
     | @window q w k _ _ _ some_ same sends tail =>
-      obtain ⟨q',u,k',follows,phase,moves,back⟩ := head.window some_
+      obtain ⟨q',u,k',follows,phase,moves,still,back⟩ := head.window some_
       cases follows.unique before
-      refine .window (head.sends q sends) phase moves back ?_
+      refine .window (head.sends q sends) phase moves still back ?_
       rw [head.reply q sends]
       refine ih ?_ tail
       rw [List.map_append]

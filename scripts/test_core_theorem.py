@@ -228,7 +228,7 @@ def library(root):
     env = {k: v for k, v in os.environ.items() if k not in ("HENCE_SOLVER_PYTHON", "LEAN_PATH")}
     done = subprocess.run(["lake", "build"], cwd=root, env=env, text=True, capture_output=True)
     said = done.stdout + done.stderr
-    need(done.returncode == 0 and "Alice calls back" in said, f"a Lean project that requires the library: {said}")
+    need(done.returncode == 0 and " calls back(" in said, f"a Lean project that requires the library: {said}")
     need("warning" not in said, f"warnings from the library: {said}")
 
 

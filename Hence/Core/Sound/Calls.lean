@@ -405,6 +405,8 @@ inductive Package.Walk (P : Package) [Hash] (asked : List Bytes) (me : Address) 
       {v : Talk} {rest : List Talk} {g : Spec.Flow} {s : Spec.State} (sends : P.Sends v q)
       (phase : ∀ t b, v.result = .called t b → P.At asked (account me t.entry) (.busy (some w)))
       (moves : P.Moves me now (some w.methods) w.state s)
+      /- If the machine did not make the call, nobody can have come in. -/
+      (still : (∀ t b, v.result ≠ .called t b) → s = w.state)
       (back : P.At asked (account me v.after) (.busy (some {w with state := s})))
       (tail : Walk P asked me now φ (k s (v.reply q)) rest g) :
       Walk P asked me now φ (.call q (some w) k) (v :: rest) g
@@ -574,7 +576,7 @@ theorem Package.Walk.runs {g h : Spec.Flow} {vs : List Talk} {r : Spec.Outcome}
   | nil => exact rest
   | skip _ _ ih => exact ih rest
   | shut s _ _ _ ih => exact .shut s _ (ih rest)
-  | window _ _ moves _ _ ih => exact .window moves _ (ih rest)
+  | window _ _ moves _ _ _ ih => exact .window moves _ (ih rest)
 
 theorem Package.Walk.failed {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk asked me now φ g vs h)
     {why : Spec.Failure} (e : g = .fail why) : h = .fail why := by
@@ -599,7 +601,7 @@ theorem Package.Walk.after {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk ask
   | @shut q k v _ _ s _ _ _ ih =>
     obtain ⟨xs,e⟩ := ih
     exact ⟨⟨q,v.reply q,s⟩ :: xs,by rw [Spec.Flow.after,ite_eq_left rfl]; exact e⟩
-  | @window q w k v _ _ s _ _ _ _ _ ih =>
+  | @window q w k v _ _ s _ _ _ _ _ _ ih =>
     obtain ⟨xs,e⟩ := ih
     exact ⟨⟨q,v.reply q,s⟩ :: xs,by rw [Spec.Flow.after,ite_eq_left rfl]; exact e⟩
 

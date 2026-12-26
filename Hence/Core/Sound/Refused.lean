@@ -31,7 +31,7 @@ theorem Package.Walk.canFail {me : Address} {now : Nat} {φ : Phase} {f g : Spec
   | nil => exact fails.canFail good
   | skip _ _ ih => exact ih fails
   | shut s _ _ _ ih => exact .later s _ nofun (ih fails)
-  | @window _ w _ _ _ _ s _ _ _ back _ ih => exact .later s _ (fun _ => back.between (w := {w with state := s}) wf) (ih fails)
+  | @window _ w _ _ _ _ s _ _ _ _ back _ ih => exact .later s _ (fun _ => back.between (w := {w with state := s}) wf) (ih fails)
 
 /-- The rows that are left explain every failure that the guarantee admits for this method. -/
 theorem Package.Refuses.explain {m : Spec.Method} {rows : List Spec.Revert} (refuses : P.Refuses false m rows)

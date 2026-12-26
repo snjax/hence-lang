@@ -24,8 +24,8 @@ structure Entered where
 structure Call extends Entered where
   /-- What others called while this call was waiting for them (`during`), in the order in which these calls ended. A call inside
       one of them stands in the same list, before it. So each entry has the state at the moment when it ended, but it can have
-      begun before the entry in front of it, and the list is no run. Views that answer during a static call are not in it, since
-      they change nothing and pay nobody. -/
+      begun before the entry in front of it, and the list is no run. Views that answer during a static call can be missing in
+      it, since they change nothing and pay nobody. -/
   inside : List Entered := []
 
 /-- The methods that can be entered. Outside of a call these are all. -/

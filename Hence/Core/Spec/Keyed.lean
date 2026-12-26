@@ -2,9 +2,48 @@ import Hence.Core.Spec.Keys
 import Hence.Core.Spec.Explained
 import Hence.Core.Exec.Preserve
 
-/-! A specification that passes `Spec.keyed` never gives a value to an entry whose keys are not of the types of its table. -/
+/-! A specification that passes `Spec.keyed` never gives a value to an entry whose keys are not of the types of its table.
+If it also passes `Spec.worded`, no entry with a value has a key that is larger than a word. -/
 namespace Hence.Core.Spec
 variable {p : Core.Spec} {first : Bool} {c : Ctx}
+
+/-! ### Two checks of all writes -/
+
+/-- Every step passes this check, given the bounds of the variables. -/
+def Body.each (p : Core.Spec) (check : List (Option Nat) → Step → Bool) : Body → List (Option Nat) → Bool
+  | .stop, _ | .ret _, _ => true
+  | .step _ _ s rest, k => check k s && rest.each p check (k ++ s.tops p.declared k)
+  | .branch _ _ yes no rest, k => yes.each p check k && no.each p check k && rest.each p check k
+  | .inline _ _ _ args body rest, k =>
+    let inner := args.map (·.upper p.declared k)
+    body.each p check inner && rest.each p check (k ++ (body.bounds p.declared inner).getD [])
+
+theorem Body.each_keyed (b : Body) : ∀ k, b.keyed p k = b.each p (fun k s => s.keyed p k) k := by
+  induction b with
+  | stop | ret => intro _; rfl
+  | step _ _ _ _ ih => intro k; rw [Body.keyed,Body.each,ih]
+  | branch _ _ _ _ _ iy ino ir => intro k; rw [Body.keyed,Body.each,iy,ino,ir]
+  | inline _ _ _ _ _ _ ib ir => intro k; simp only [Body.keyed,Body.each,ib,ir]
+
+/-- The keys of a write are words. -/
+def Step.worded (p : Core.Spec) (k : List (Option Nat)) : Step → Bool
+  | .write _ keys _ => keys.all fun e => !e.exceeds p.declared k (2^256)
+  | _ => true
+
+/-- The bounds show for every write that its keys are words. -/
+def worded (p : Core.Spec) : Bool :=
+  p.keyed && (p.creation :: p.methods ++ p.receive.toList).all fun m => m.body.each p (fun k s => s.worded p k) (answers m.inputs)
+
+/-- Every entry with a value has words as its keys. -/
+def Worded (s : State) : Prop := ∀ T ks, s T ks ≠ 0 → ∀ k ∈ ks, k < 2^256
+
+/-- The state makes sense, and only entries with such keys have a value. -/
+def Only (K : String → List Nat → Prop) (p : Core.Spec) (s : State) : Prop := Valid p s ∧ ∀ T ks, s T ks ≠ 0 → K T ks
+
+/-- The keys of a write that passes the check are such keys. -/
+private def Writes (p : Core.Spec) (c : Ctx) (check : List (Option Nat) → Step → Bool) (K : String → List Nat → Prop) : Prop :=
+  ∀ {k : List (Option Nat)} {f : Frame} {T : String} {keys : List Expr} {change : Change} {ks : List Nat}, check k (.write T keys change) = true →
+    Typed p.tables f.state → Bounded k f.env → f.evalAll c keys = some ks → K T ks
 
 /-- Every state that the flow commits is in `V`, if every call that leaves a window open returns in `V`. The states that others
 see in such a window belong to them. -/
@@ -18,19 +57,21 @@ def Flow.Holds (V : State → Prop) : Flow → Prop
 def Proper (p : Core.Spec) (s : State) : Prop := Valid p s ∧ Keyed p s
 
 /-- What is known in the middle of a method. -/
-private structure Solid (p : Core.Spec) (first : Bool) (f : Frame) : Prop where
+private structure Solid (K : String → List Nat → Prop) (p : Core.Spec) (first : Bool) (f : Frame) : Prop where
   sure : first = true ∨ Valid p f.state
   typed : Typed p.tables f.state
-  keyed : Keyed p f.state
-  fits : ∀ u ∈ f.updates, ∃ t ∈ p.tables, t.name = u.table ∧ suits t.keys u.keys
+  keyed : ∀ T ks, f.state T ks ≠ 0 → K T ks
+  fits : ∀ u ∈ f.updates, K u.table u.keys
 
-private theorem Proper.solid {s : State} (h : Proper p s) {env : List Nat} {logs : List Log} :
-    Solid p first {state := s, env, logs} := ⟨.inr h.1,h.1.1,h.2,nofun⟩
+variable {K : String → List Nat → Prop} {check : List (Option Nat) → Step → Bool}
 
-private theorem Solid.good {f : Frame} (h : Solid p first f) {t : State} (ok : commit p first f.state f.updates = .ok t) :
-    Proper p t := by
+private theorem Only.solid {s : State} (h : Only K p s) {env : List Nat} {logs : List Log} :
+    Solid K p first {state := s, env, logs} := ⟨.inr h.1,h.1.1,h.2,nofun⟩
+
+private theorem Solid.good {f : Frame} (h : Solid K p first f) {t : State} (ok : commit p first f.state f.updates = .ok t) :
+    Only K p t := by
   refine ⟨commit_valid ok h.sure,?_⟩
-  have of (sol : Solution p first f.updates f.state t) : Keyed p t := fun T ks some_ => by
+  have of (sol : Solution p first f.updates f.state t) : ∀ T ks, t T ks ≠ 0 → K T ks := fun T ks some_ => by
     by_cases hit : ∃ u ∈ f.updates, u.table = T ∧ u.keys = ks
     · obtain ⟨u,m,rfl,rfl⟩ := hit
       exact h.fits u m
@@ -83,10 +124,42 @@ private theorem narrow_suits (real : c.Real) {f : Frame} {k : List (Option Nat)}
         rw [Expr.exceeds_of real (.declared typed) known one big] at small
         contradiction
 
+private theorem keyed_writes (real : c.Real) :
+    Writes p c (fun k s => s.keyed p k) fun T ks => ∃ t ∈ p.tables, t.name = T ∧ suits t.keys ks := fun ok typed known ev => by
+  obtain ⟨t,mem,ok⟩ := List.any_eq_true.mp ok
+  simp only [Bool.and_eq_true,beq_iff_eq] at ok
+  exact ⟨t,mem,ok.1,narrow_suits real typed known ok.2 ev⟩
+
+private theorem worded_writes (real : c.Real) : Writes p c (fun k s => s.worded p k) fun _ ks => ∀ k ∈ ks, k < 2^256 := by
+  intro k f T keys _
+  induction keys with
+  | nil => intro ks _ _ _ ev; simp only [Frame.evalAll,evalAll,Option.some.injEq] at ev; subst ev; simp
+  | cons e es ih =>
+    intro ks ok typed known ev
+    simp only [Step.worded,List.all_cons,Bool.and_eq_true,Bool.not_eq_true'] at ok
+    simp only [Frame.evalAll,evalAll] at ev
+    cases one : e.eval f.state c f.env with
+    | none => simp [one] at ev
+    | some v =>
+      cases more : evalAll f.state c f.env es with
+      | none => simp [one,more] at ev
+      | some vs =>
+        simp only [one,more,Option.bind_eq_bind,Option.bind_some,Option.pure_def,Option.some.injEq] at ev
+        subst ev
+        intro x mem
+        rcases List.mem_cons.mp mem with rfl | mem
+        · refine Nat.not_le.mp fun big => ?_
+          rw [Expr.exceeds_of real (.declared typed) known one big] at ok
+          exact nomatch ok.1
+        · exact ih ok.2 typed known more x mem
+
+variable (writes : Writes p c check K)
+include writes
+
 private theorem step_holds (real : c.Real) {k : List (Option Nat)} {f : Frame} {next : Frame → Flow} (st : Step)
-    (ok : st.keyed p k = true) (h : Solid p first f) (known : Bounded k f.env)
-    (go : ∀ g, Solid p first g → Bounded (k ++ st.tops p.declared k) g.env → (next g).Holds (Proper p)) :
-    (st.run p first c f next).Holds (Proper p) := by
+    (ok : check k st = true) (h : Solid K p first f) (known : Bounded k f.env)
+    (go : ∀ g, Solid K p first g → Bounded (k ++ st.tops p.declared k) g.env → (next g).Holds (Only K p)) :
+    (st.run p first c f next).Holds (Only K p) := by
   have low : Low p.declared f.state := .declared h.typed
   have same (g : Frame) (e : Bounded k g.env) : Bounded (k ++ []) g.env := by rw [List.append_nil]; exact e
   cases st with
@@ -110,9 +183,7 @@ private theorem step_holds (real : c.Real) {k : List (Option Nat)} {f : Frame} {
       rcases List.mem_append.mp m with m | m
       · exact h.fits u m
       · cases List.mem_singleton.mp m
-        obtain ⟨t,mem,ok⟩ := List.any_eq_true.mp ok
-        simp only [Bool.and_eq_true,beq_iff_eq] at ok
-        exact ⟨t,mem,ok.1,narrow_suits real h.typed known ok.2 ev⟩
+        exact writes ok h.typed known ev
     · trivial
   | emit event es =>
     dsimp only [Step.run]; split
@@ -168,15 +239,16 @@ private theorem step_holds (real : c.Real) {k : List (Option Nat)} {f : Frame} {
         · trivial
     · trivial
 
+omit writes in
 private theorem step_width (b : Caps) (k : List (Option Nat)) (st : Step) : (st.tops b k).length = st.width := by
   cases st <;> simp [Step.tops,Step.width,answers]
 
 private theorem body_holds (real : c.Real) (b : Body) : ∀ {k : List (Option Nat)} {r : Nat} {f : Frame}
-    {back : List Nat → Frame → Flow} {next : Frame → Flow}, b.formed p k.length r = true → b.keyed p k = true →
-    Solid p first f → Bounded k f.env →
-    (∀ vs g, Solid p first g → Within (b.bounds p.declared k) vs → vs.length = r → (back vs g).Holds (Proper p)) →
-    (b.falls = true → ∀ g, Solid p first g → (next g).Holds (Proper p)) →
-    (b.run p first c f back next).Holds (Proper p) := by
+    {back : List Nat → Frame → Flow} {next : Frame → Flow}, b.formed p k.length r = true → b.each p check k = true →
+    Solid K p first f → Bounded k f.env →
+    (∀ vs g, Solid K p first g → Within (b.bounds p.declared k) vs → vs.length = r → (back vs g).Holds (Only K p)) →
+    (b.falls = true → ∀ g, Solid K p first g → (next g).Holds (Only K p)) →
+    (b.run p first c f back next).Holds (Only K p) := by
   induction b with
   | stop => intro _ _ _ _ _ _ _ h _ _ hn; exact hn rfl _ h
   | ret es =>
@@ -190,22 +262,22 @@ private theorem body_holds (real : c.Real) (b : Body) : ∀ {k : List (Option Na
   | step _ _ st rest ih =>
     intro k r f back next formed ok h known hb hn
     simp only [Body.formed,Bool.and_eq_true] at formed
-    simp only [Body.keyed,Bool.and_eq_true] at ok
+    simp only [Body.each,Bool.and_eq_true] at ok
     rw [Body.run]
-    refine step_holds real st ok.1 h known fun g hg bounded => ?_
+    refine step_holds writes real st ok.1 h known fun g hg bounded => ?_
     exact ih (by rw [List.length_append,step_width]; exact formed.2) ok.2 hg bounded hb hn
   | branch _ test yes no rest iy ino ir =>
     intro k r f back next formed ok h known hb hn
     simp only [Body.formed,Bool.and_eq_true] at formed
     obtain ⟨⟨⟨_,fy⟩,fno⟩,fr⟩ := formed
-    simp only [Body.keyed,Bool.and_eq_true] at ok
+    simp only [Body.each,Bool.and_eq_true] at ok
     have size : ∀ {vs : List Nat}, vs.length = r →
         (∀ x, yes.bounds p.declared k = some x → x.length = vs.length) ∧
         (∀ x, no.bounds p.declared k = some x → x.length = vs.length) ∧
         ∀ x, rest.bounds p.declared k = some x → x.length = vs.length := fun e =>
       ⟨fun x hx => e ▸ bounds_length _ fy hx,fun x hx => e ▸ bounds_length _ fno hx,fun x hx => e ▸ bounds_length _ fr hx⟩
-    have after (falls : (yes.falls || no.falls) = true) (g : Frame) (hg : Solid p first g) :
-        (rest.run p first c {g with env := f.env} back next).Holds (Proper p) :=
+    have after (falls : (yes.falls || no.falls) = true) (g : Frame) (hg : Solid K p first g) :
+        (rest.run p first c {g with env := f.env} back next).Holds (Only K p) :=
       ir fr ok.2 ⟨hg.sure,hg.typed,hg.keyed,hg.fits⟩ known
         (fun vs g' hg' within len => hb vs g' hg' (.join (size len).1 (join_length (size len).2.1 (size len).2.2)
           (.inr (.join (size len).2.1 (size len).2.2 (.inr within)))) len)
@@ -221,15 +293,15 @@ private theorem body_holds (real : c.Real) (b : Body) : ∀ {k : List (Option Na
     intro k r f back next formed ok h known hb hn
     simp only [Body.formed,Bool.and_eq_true] at formed
     obtain ⟨⟨⟨_,fb⟩,whole⟩,fr⟩ := formed
-    simp only [Body.keyed,Bool.and_eq_true] at ok
+    simp only [Body.each,Bool.and_eq_true] at ok
     rw [Body.run]
     split
     · trivial
     · next us ev =>
       have inner : body.formed p (args.map (·.upper p.declared k)).length body.width = true := by rw [List.length_map]; exact fb
-      have after (vs : List Nat) (g : Frame) (hg : Solid p first g) (len : vs.length = body.width)
+      have after (vs : List Nat) (g : Frame) (hg : Solid K p first g) (len : vs.length = body.width)
           (bounded : Bounded ((body.bounds p.declared (args.map (·.upper p.declared k))).getD []) vs) :
-          (rest.run p first c {g with env := f.env ++ vs} back next).Holds (Proper p) :=
+          (rest.run p first c {g with env := f.env ++ vs} back next).Holds (Only K p) :=
         ir (by rw [List.length_append,bounded.1,len]; exact fr) ok.2 ⟨hg.sure,hg.typed,hg.keyed,hg.fits⟩ (known.append bounded) hb hn
       refine ib inner ok.1 (f := {f with env := us}) ⟨h.sure,h.typed,h.keyed,h.fits⟩ (all_upper real (.declared h.typed) known ev)
         (fun vs g hg within len => ?_) fun falls g hg => ?_
@@ -241,10 +313,10 @@ private theorem body_holds (real : c.Real) (b : Body) : ∀ {k : List (Option Na
         | none => exact .nil
         | some ks => rw [List.eq_nil_of_length_eq_zero ((bounds_length _ inner e).trans none_)]; exact .nil
 
-private theorem method_holds {m : Method} (ok : m.keyed p = true) (real : c.Real) {s : State} {args : List Nat}
-    (h : Solid p first {state := s, env := args}) : (m.flow p first s c args).Holds (Proper p) := by
-  simp only [Method.keyed,Method.formed,Bool.and_eq_true] at ok
-  have ends_ (vs : List Nat) (g : Frame) (hg : Solid p first g) : (finish p first m.outputs vs g).Holds (Proper p) := by
+private theorem method_holds {m : Method} (formed : m.formed p = true) (ok : m.body.each p check (answers m.inputs) = true) (real : c.Real)
+    {s : State} {args : List Nat} (h : Solid K p first {state := s, env := args}) : (m.flow p first s c args).Holds (Only K p) := by
+  simp only [Method.formed,Bool.and_eq_true] at formed
+  have ends_ (vs : List Nat) (g : Frame) (hg : Solid K p first g) : (finish p first m.outputs vs g).Holds (Only K p) := by
     unfold finish
     split
     · trivial
@@ -258,27 +330,58 @@ private theorem method_holds {m : Method} (ok : m.keyed p = true) (real : c.Real
   next fits =>
   split
   · trivial
-  refine body_holds real m.body (k := answers m.inputs) (r := (flat m.outputs).length) ?_ ok.2 h (accepts_bounded (by simpa using fits))
+  refine body_holds writes real m.body (k := answers m.inputs) (r := (flat m.outputs).length) ?_ ok h (accepts_bounded (by simpa using fits))
     (fun vs g hg _ _ => ends_ vs g hg) fun _ => ends_ []
-  rw [answers,List.length_map]; exact ok.1.1.1
+  rw [answers,List.length_map]; exact formed.1.1
 
-/-- A call keeps the keys within their types. -/
-theorem enter_holds (ok : keyed p = true) (real : c.Real) {s : State} (h : Proper p s) (i : Input) :
-    (p.enter s c i).Holds (Proper p) := by
-  simp only [keyed,Bool.and_eq_true,List.all_eq_true] at ok
+private theorem enter_only (all : ∀ m ∈ p.creation :: p.methods ++ p.receive.toList, m.formed p = true ∧ m.body.each p check (answers m.inputs) = true)
+    (real : c.Real) {s : State} (h : Only K p s) (i : Input) : (p.enter s c i).Holds (Only K p) := by
   unfold Spec.enter
   split
   · trivial
   · split
-    · next m e => exact method_holds (by have := ok.2; rw [e] at this; exact this) real h.solid
+    · next m e => have ⟨x,y⟩ := all m (by simp [e]); exact method_holds writes x y real h.solid
     · trivial
   · split
-    · next m e => exact method_holds (ok.1.2 m (List.mem_of_find?_eq_some e)) real h.solid
+    · next m e => have ⟨x,y⟩ := all m (by simp [List.mem_of_find?_eq_some e]); exact method_holds writes x y real h.solid
     · trivial
 
+omit writes
+
+private theorem keyed_all (ok : keyed p = true) : (∀ t ∈ p.tables, t.value.has 0 = true) ∧
+    ∀ m ∈ p.creation :: p.methods ++ p.receive.toList, m.formed p = true ∧ m.body.each p (fun k s => s.keyed p k) (answers m.inputs) = true := by
+  simp only [keyed,Bool.and_eq_true,List.all_eq_true,Method.keyed,Body.each_keyed] at ok
+  refine ⟨ok.1.1.1,fun m mem => ?_⟩
+  rcases List.mem_append.mp mem with mem | mem
+  · rcases List.mem_cons.mp mem with rfl | mem
+    · exact ok.1.1.2
+    · exact ok.1.2 m mem
+  · have := ok.2
+    rw [Option.mem_toList.mp mem] at this
+    simpa using this
+
+/-- A call keeps the keys within their types. -/
+theorem enter_holds (ok : keyed p = true) (real : c.Real) {s : State} (h : Proper p s) (i : Input) :
+    (p.enter s c i).Holds (Proper p) := enter_only (keyed_writes real) (keyed_all ok).2 real h i
+
 /-- So does the constructor. -/
-theorem create_holds (ok : keyed p = true) (real : c.Real) (args : List Nat) : (p.create c args).Holds (Proper p) := by
-  simp only [keyed,Bool.and_eq_true,List.all_eq_true] at ok
-  exact method_holds ok.1.1.2 real ⟨.inl rfl,fun t m _ => ok.1.1.1 t m,.empty,nofun⟩
+theorem create_holds (ok : keyed p = true) (real : c.Real) (args : List Nat) : (p.create c args).Holds (Proper p) :=
+  have ⟨zero,all⟩ := keyed_all ok
+  have ⟨x,y⟩ := all p.creation (by simp)
+  method_holds (keyed_writes real) x y real ⟨.inl rfl,fun t m _ => zero t m,Keyed.empty,nofun⟩
+
+private theorem worded_all (small : worded p = true) : ∀ m ∈ p.creation :: p.methods ++ p.receive.toList,
+    m.formed p = true ∧ m.body.each p (fun k s => s.worded p k) (answers m.inputs) = true :=
+  have ⟨ok,small⟩ := (Bool.and_eq_true _ _).mp small
+  fun m mem => ⟨((keyed_all ok).2 m mem).1,List.all_eq_true.mp small m mem⟩
+
+/-- A call keeps the keys words. -/
+theorem enter_worded (small : worded p = true) (real : c.Real) {s : State} (h : Valid p s) (keys : Worded s) (i : Input) :
+    (p.enter s c i).Holds fun t => Valid p t ∧ Worded t := enter_only (worded_writes real) (worded_all small) real ⟨h,keys⟩ i
+
+theorem create_worded (small : worded p = true) (real : c.Real) (args : List Nat) :
+    (p.create c args).Holds fun t => Valid p t ∧ Worded t :=
+  have ⟨x,y⟩ := worded_all small p.creation (by simp)
+  method_holds (worded_writes real) x y real ⟨.inl rfl,fun t m _ => (keyed_all ((Bool.and_eq_true _ _).mp small).1).1 t m,fun _ _ h => absurd rfl h,nofun⟩
 
 end Hence.Core.Spec

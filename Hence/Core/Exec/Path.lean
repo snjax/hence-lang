@@ -1647,7 +1647,7 @@ structure Told (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase
   /-- Others see the tables `u` and leave those that the valuation gives. -/
   window : x.during ≠ [] → ∃ q u k, Follows flow (pre.map (·.heard σ)) (.call q (some ⟨u,x.during⟩) k) ∧
     (∀ t b, v.result = .called t b → P.At asked (account me t.entry) (.busy (some ⟨u,x.during⟩))) ∧
-    P.Moves me (blockTime σ.base) (some x.during) u (σ.state x.id) ∧
+    P.Moves me (blockTime σ.base) (some x.during) u (σ.state x.id) ∧ ((∀ t b, v.result ≠ .called t b) → σ.state x.id = u) ∧
     P.At asked (account me v.after) (.busy (some ⟨σ.state x.id,x.during⟩))
 
 inductive Tells (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase) (flow : Spec.Flow) (σ : Val) :
@@ -1980,7 +1980,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
       refine .talk (foreign _) ⟨by rw [made,(keep σ ag).1]; exact asks' _,by rw [made]; exact .inl ⟨rfl,by rw [ok,eb]; rfl⟩,nofun,fun some_ => ?_⟩ sent aids ag h.told outer
         (by rw [(keep σ ag).2]; exact logs) ?_ trivial ?_
       · obtain ⟨q,k,follows,sends,here⟩ := back some_
-        refine ⟨q,u,k,?_,nofun,by rw [state]; exact .refl _ _,by rw [state]; exact here⟩
+        refine ⟨q,u,k,?_,nofun,by rw [state]; exact .refl _ _,fun _ => state,by rw [state]; exact here⟩
         rw [ag.heard_all fun y m => h.sents y (List.mem_reverse.mp m)]; exact follows
       · rw [outer,world,eb]; rfl
       · have : U + ((ticket p m).child.gas - b.gasLeft) = U + (Talk.mk p .refused).used := by
@@ -2074,7 +2074,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
         · exact .inr ⟨ro,entry_at.mpr x⟩
         · exact absurd none_ some_
       · obtain ⟨q,w,k,follows,sends,here,moves,later⟩ := back some_
-        refine ⟨q,w,k,?_,fun t b e => ?_,by rw [state,ag.base,← time]; exact moves,by rw [state]; exact later⟩
+        refine ⟨q,w,k,?_,fun t b e => ?_,by rw [state,ag.base,← time]; exact moves,fun no => absurd rfl (no _ _),by rw [state]; exact later⟩
         · rw [ag.heard_all fun y m => h.sents y (List.mem_reverse.mp m)]; exact follows
         · cases e; exact entry_at.mpr here
       · rw [outer,world]; rfl

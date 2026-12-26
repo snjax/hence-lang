@@ -3,9 +3,8 @@ import Hence.Core.Sound.Open
 /-! What has lasted.
 
 The log of a history also contains what was undone again. Here one address `a` is followed. From the log
-only this is taken: its creation, and the calls of the contract from outside that succeeded, if no caller
-reverted later. A call that came while the contract was running itself is left out, because the outer call
-says what it did.
+only this is taken: its creation, and the calls of the contract that succeeded, if no caller reverted later.
+A call that came while the contract was running itself stands with the outer call.
 
 `History.Keeps` follows the rules of `History`, one line for each. It adds nothing to them, and
 `History.keeps` shows that every history has such a list. -/
@@ -20,16 +19,29 @@ def Deed.Creates (a : Address) : Deed → Prop
   | .birth _ o b => o.me = a ∧ ∃ k, b = some (.created k)
   | .child _ _ _ v => v.fresh = a ∧ v.reply (.create "" [] [] 0) ≠ .failed
 
+/-- One event of a contract that lasted. -/
+inductive Lasted where
+  /-- Its creation. -/
+  | made (d : Deed)
+  /-- A call, with those that came in during it, in the order in which they ended. -/
+  | call (v : Visit) (inside : List Visit)
+
+/-- All calls in the order in which they ended. -/
+def visits : List Lasted → List Visit
+  | [] => []
+  | .made _ :: g => visits g
+  | .call v inside :: g => inside ++ v :: visits g
+
 open Classical in
-noncomputable def Deed.created (a : Address) (d : Deed) : List Deed := if d.Creates a then [d] else []
+noncomputable def Deed.created (a : Address) (d : Deed) : List Lasted := if d.Creates a then [.made d] else []
 
 open Classical in
 /-- What happened during a call lasts if the call succeeded. -/
-noncomputable def lasts (b : Outcome) (g : List Deed) : List Deed := if b.exit.success = true then g else []
+noncomputable def lasts (b : Outcome) (g : List Lasted) : List Lasted := if b.exit.success = true then g else []
 
 open Classical in
-/-- A call of the contract itself counts as one, whatever happened during it. -/
-noncomputable def Visit.outer (a : Address) (v : Visit) (g : List Deed) : List Deed := if v.frame.owner = a then [.visit v] else g
+/-- The calls `g` happened during `v`. If `v` is a call of the contract itself, they stand with it. -/
+noncomputable def Visit.outer (a : Address) (v : Visit) (g : List Lasted) : List Lasted := if v.frame.owner = a then [.call v (visits g)] else g
 
 section
 variable [H : Hash] {cs : List Child} {asked : List Bytes} (a : Address)
@@ -37,7 +49,7 @@ variable [H : Hash] {cs : List Child} {asked : List Bytes} (a : Address)
 mutual
 
 inductive Own.Keeps : ∀ {i : State} {r : Ours} {p : Process} {l : List Deed} {vs : List Talk} {x : Bool} {b : Outcome} {s : Ours},
-    Own cs asked i r p l vs x b s → List Deed → Prop
+    Own cs asked i r p l vs x b s → List Lasted → Prop
   | halt {i r p e left} (act : LocalCreate.step p = .halt e left) : Own.Keeps (.halt (entry := i) (r := r) act) []
   | lost {i r s p} (act : Lost r p) (b : Outcome) : Own.Keeps (.lost (entry := i) (s := s) act b) []
   | next {i r s p q l vs x b g} (act asks) (rest : Own cs asked i r q l vs x b s) (after : Own.Keeps rest g) :
@@ -50,13 +62,13 @@ inductive Own.Keeps : ∀ {i : State} {r : Ours} {p : Process} {l : List Deed} {
       (during : Called.Keeps child g) (after : Own.Keeps rest g') : Own.Keeps (.call (p := p) act child rest) (g ++ g')
 
 inductive Called.Keeps : ∀ {r : Ours} {j : State} {f : Frame} {l : List Deed} {b : Outcome} {s : Ours},
-    Called cs asked r j f l b s → List Deed → Prop
+    Called cs asked r j f l b s → List Lasted → Prop
   | ours {r s j f l vs x b C g} (mem code) (run : Own cs asked j r (start j f) l vs x b s) (during : Own.Keeps run g) :
       Called.Keeps (.ours (C := C) mem code run) (lasts b (Visit.outer a ⟨C,j,r,f,vs,x,b⟩ g))
   | others {r j l w b g} {f : Frame} (out) (steps : Steps cs asked f.readOnly ⟨j,r⟩ l w) (post gas size) (during : Steps.Keeps steps g) :
       Called.Keeps (.others (a := b) out steps post gas size) (lasts b g)
 
-inductive Steps.Keeps : ∀ {static : Bool} {w : Chain} {l : List Deed} {v : Chain}, Steps cs asked static w l v → List Deed → Prop
+inductive Steps.Keeps : ∀ {static : Bool} {w : Chain} {l : List Deed} {v : Chain}, Steps cs asked static w l v → List Lasted → Prop
   | done {static} (w : Chain) : Steps.Keeps (.done (static := static) w) []
   | drift {static l k g} {w v : Chain} (step : Drift static w k) (rest : Steps cs asked static ⟨k,w.ours⟩ l v)
       (after : Steps.Keeps rest g) : Steps.Keeps (.drift step rest) g
@@ -73,8 +85,8 @@ inductive Steps.Keeps : ∀ {static : Bool} {w : Chain} {l : List Deed} {v : Cha
 
 end
 
-/-- The creation of the contract at the address `a` and its calls from outside, in their order, without what was undone. -/
-inductive History.Keeps : ∀ {w : Chain} {l : List Deed} {v : Chain}, History cs asked w l v → List Deed → Prop
+/-- The creation of the contract at the address `a` and its calls, in their order, without what was undone. -/
+inductive History.Keeps : ∀ {w : Chain} {l : List Deed} {v : Chain}, History cs asked w l v → List Lasted → Prop
   | done (w : Chain) : History.Keeps (.done w) []
   | next {l l' k g g'} {w v u : Chain} (opens : Opens cs w k) (steps : Steps cs asked false ⟨k,w.ours⟩ l v) (rest : History cs asked v l' u)
       (during : Steps.Keeps a steps g) (after : History.Keeps rest g') : History.Keeps (.next opens steps rest) (g ++ g')
