@@ -1262,7 +1262,7 @@ theorem Certificate.standing (cert : Certificate cs) {before : List Bytes} {F : 
     (limits : ∀ C ∈ cs, ∀ me o, (∀ S, o = some S → ∀ s, S s → ∀ t, Onward C.package me s t → ∀ x ∈ C.package.limits, x.Holds t) →
       ∀ s, Since C.package me o s → ∀ x ∈ C.package.limits, x.Holds s) : Standing cs (F.next asked w) asked w := by
   let K := Lore.plain cs (Group.wide fun _ _ => True) F standing.limits
-  have ⟨_,_,rested⟩ := (past.plain _ F standing.limits).explained (K := K) cert (cert.loose rfl rfl) safe
+  have ⟨_,_,rested,_⟩ := (past.plain _ F standing.limits).explained (K := K) cert (cert.loose rfl rfl) safe
     (standing.rested (K := K) cert sub safe Standing.since) closed.wide
   have here {a C S} (e : F.next asked w a C = some S) : (a,C) ∈ w.ours ∧
       S = fun s => Since C.package a (F a C) s ∧ C.package.At asked (account a w.state) (.idle s) := by

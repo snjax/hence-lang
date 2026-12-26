@@ -766,7 +766,10 @@ theorem Certificate.tells (cert : Certificate cs) (traced : C.package.spec.trace
     (past : History cs asked ⟨j,[]⟩ l w) (safe : ¬ Collides H (width cs) asked) {G : Group} (closed : Closed asked l G) (mem : (a,C) ∈ w.ours)
     (inside : G a C) {g : List Lasted} (kept : past.Keeps a g) :
     ∃ h : Spec.Life C.package.spec, h.me = a.val ∧ C.package.At asked (account a w.state) (.idle h.state) ∧ C.package.Tells asked h g := by
-  have ⟨fits,_,rested,exact_⟩ := (past.plain G.wide).explained (K := .plain cs G.wide) cert (cert.loose rfl rfl) safe (.none j) closed.wide
+  -- The history begins with no contract.
+  have limits := (Standing.empty (cs := cs) (before := asked) j).limits
+  have ⟨fits,_,rested,exact_⟩ := (past.plain G.wide .none limits).explained (K := .plain cs G.wide .none limits) cert (cert.loose rfl rfl) safe
+    (.none j fun _ _ => rfl) closed.wide
   have clear : Clear asked a C l := ⟨exact_,fun d m own => by
     have fits := fits d m (by
       cases d with
