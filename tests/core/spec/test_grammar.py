@@ -160,7 +160,7 @@ def place(rng, last=("name", "at", "field")):
     """Something that can be changed."""
     kind = rng.choice(last)
     if kind == "name":
-        return ["name", rng.choice(NAMES)]
+        return ["name", rng.choice(FREE)]
     if kind == "at":
         return ["at", place(rng), tree(rng, rng.randint(1, 3))]
     return ["field", rng.choice([place(rng), ["app", "Buyer", [tree(rng, 1)]]]), rng.choice(["x", "from", "value"])]
@@ -171,16 +171,19 @@ def request(rng):
             [tree(rng, rng.randint(1, 3)) for _ in range(rng.randint(0, 2))]]
 
 
-def given(rng, choice=True):
-    """What can stand behind `=`, `return` and `require`: the words and the tree."""
-    kind = rng.choices(["term", "choose", "call", "create"], [50, 20 if choice else 0, 20, 10])[0]
+def unknown(rng, condition):
+    """`?`, `min ?` or `max ?`: the words and the tree."""
+    how = rng.choice(["min", "max", "only"])
+    t = tree(rng, rng.randint(1, 5)) if condition else None
+    return [*([] if how == "only" else [how]), "?", *(["{", *write(t), "}"] if t else [])], ["choose", how, t]
+
+
+def given(rng, create=True):
+    """What can stand behind `=` and `return`, and without `create` behind `require`: the words and the tree."""
+    kind = rng.choices(["term", "call", "create"], [50, 20, 10 if create else 0])[0]
     if kind == "term":
         t = tree(rng, rng.randint(1, 5))
         return write(t), ["term", t]
-    if kind == "choose":
-        how = rng.choice(["min", "max", "only"])
-        t = tree(rng, rng.randint(1, 5)) if rng.random() < .8 else None
-        return [*([] if how == "only" else [how]), "?", *(["{", *write(t), "}"] if t else [])], ["choose", how, t]
     sent = value(rng, rng.randint(1, 3)) if rng.random() < .5 else None
     behind = ["value", *write(sent)] if sent else []
     if kind == "call":
@@ -208,20 +211,23 @@ def statement(rng, size=2, kind=None):
         kind = "assign"
     name = rng.choice(FREE)
     if kind == "let":
+        if rng.random() < .2:
+            w, t = unknown(rng, True)
+            return ["let", name, "=", *w], ["let", [name], None, t]
         w, t = given(rng)
         ty, words = rng.choice([(None, []), (["UInt", None], [":", "UInt"]), (["UInt", "Side"], [":", "UInt", "[", "Side", "]"])])
         return ["let", name, *words, "=", *w], ["let", [name], ty, t]
     if kind == "several":
-        w, t = given(rng, False)
+        w, t = given(rng)
         xs = rng.sample(FREE, 2)
         return ["let", "(", xs[0], ",", xs[1], ")", "=", *w], ["let", xs, None, t]
     if kind == "gather":
         # A single expression in the braces would be a value for each member.
         w, t = block(rng, size - 1)
-        v, r = given(rng, False)
+        v, r = given(rng)
         return ["let", name, "=", "each", "k", "in", "Side", *w[:-1], "return", *v, "}"], ["gather", name, "k", "Side", [*t, ["return", r]]]
     if kind == "require":
-        w, t = given(rng)
+        w, t = given(rng, False)
         why = rng.choice([None, None, "text", "error"])
         if why == "text":
             return ["require", *w, "else", '"to few"'], ["require", t, ["to few", "", []]]
@@ -231,6 +237,8 @@ def statement(rng, size=2, kind=None):
         return ["require", *w], ["require", t, None]
     if kind == "assign":
         p, op, (w, t) = place(rng), rng.choice(["=", "+=", "-="]), given(rng)
+        if op == "=" and rng.random() < .3:
+            w, t = unknown(rng, rng.random() < .5)
         return [*write(p), op, *w], ["assign", p, op, t]
     if kind == "emit":
         xs = [tree(rng, 2) for _ in range(rng.randint(0, 2))]
@@ -240,7 +248,7 @@ def statement(rng, size=2, kind=None):
         return ["send", "(", *write(a), ",", *write(b), ")"], ["send", a, b]
     if kind == "perform":
         if rng.random() < .3:
-            w, t = given(rng, False)
+            w, t = given(rng)
             if t[0] in ("call", "create"):
                 return w, ["perform", t]
         t = ["app", rng.choice(["settle", "pay", "min", "sum"]), [tree(rng, 2) for _ in range(rng.randint(0, 2))]]

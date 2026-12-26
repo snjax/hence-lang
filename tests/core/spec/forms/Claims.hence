@@ -1,0 +1,5 @@
+import "Forms.hence"
+
+property Counted of Base {
+  nondecreasing(count) except (drop,)
+}

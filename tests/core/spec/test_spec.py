@@ -6,6 +6,7 @@ import json, re, subprocess, sys, tempfile
 from pathlib import Path
 
 import test_grammar
+import test_language
 
 ROOT = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).resolve().parent
@@ -100,7 +101,7 @@ REJECTED = [
      "a division inside of it rounds"),
     ("state a, b: UInt function sum(x: UInt) = x + 1 invariant sum(a) == b", "sum has its own meaning"),
     ("relation nondecreasing(address): UInt", "nondecreasing has its own meaning"),
-    ("relation r(address): { x: UInt }", "expected a word"),
+    ("relation r(address): { x: UInt }", "expected a name"),
     ("entity P(id: bytes32) { x: UInt } event E(UInt) external f(p: P) { emit E(p) }", "expected a number, found P"),
     ("entity P(id: UInt) { x: UInt } event E(address) external f(p: P) { emit E(p) }", "expected address, found P"),
     ("entity P(id: UInt) { x: UInt } entity Q(id: UInt) { x: UInt } transition g(q: Q) { q.x = 1 } external f(p: P) { g(p) }", "expected Q, found P"),
@@ -245,7 +246,7 @@ SAME = [
     (TOKEN + "contract C { " + HOLDER + PAYING.format("from (o)", "to (o)") + " }", TOKEN + "contract C { " + HOLDER + PAYING.format("from o", "to o") + " }"),
     # A field can have the name of a word that follows a call.
     ("interface I { go() } contract C { endpoint P using I state p: P state value: UInt external f() { call p.go() value = 3 } }",
-     "interface I { go() } contract C { endpoint P using I state p: P state value: UInt external f() { call p.go() (value) = 3 } }"),
+     "interface I { go() } contract C { endpoint P using I state p: P state value: UInt external f() { call p.go() during () value = 3 } }"),
     # A negation binds tighter than every operator, wherever it stands.
     *(("contract C { state a, b, c: bool state n: UInt invariant " + short + " }",
        "contract C { state a, b, c: bool state n: UInt invariant " + full + " }") for short, full in [
@@ -602,6 +603,8 @@ def main():
             failures.append(f"constants.lean\n{got.stdout[-1500:]}{got.stderr[-1500:]}")
             break
     count, _, claims, wrong = test_grammar.check()
+    *_, differ = test_language.check()
+    failures += differ
     failures += wrong
     for f in failures:
         print("FAIL", f)

@@ -232,7 +232,7 @@ def reserved : List String :=
   ["let","require","if","then","else","return","emit","send","call","create","each","in","where",
    "external","view","payable","constructor","transition","function","curve","state","entity",
    "relation","endpoint","interface","enum","const","event","error","invariant","receive","contract","abi",
-   "during","true","false","zero","self","msg","block"]
+   "during","except","indexed","true","false","zero","self","msg","block"]
 
 def ident : P String := do
   match ← ahead with
@@ -241,11 +241,6 @@ def ident : P String := do
     skip
     return x
   | _ => error "expected a name"
-
-def plain : P String := do
-  match ← ahead with
-  | some (.word x) => skip; return x
-  | _ => error "expected a word"
 
 private def digits (base : Nat) (cs : List Char) : Option Nat :=
   if cs.isEmpty then none else
@@ -260,6 +255,14 @@ def number (s : String) : Option Nat :=
   | '0' :: 'x' :: cs => digits 16 cs
   | cs => digits 10 cs
 
+def numeral : P String := do
+  match ← ahead with
+  | some (.word x) =>
+    unless (number x).isSome do error s!"bad number {x}"
+    skip
+    return x
+  | _ => error "expected a number"
+
 /-- Items separated by commas up to the closing mark, which is consumed. -/
 def separated {α} (close : String) (item : P α) : Nat → P (List α)
   | 0 => error "list is too long"
@@ -271,6 +274,8 @@ def separated {α} (close : String) (item : P α) : Nat → P (List α)
     return x :: (← separated close item n)
 
 def items {α} (close : String) (item : P α) : P (List α) := separated close item 256
+
+def names : P (List String) := do expect "("; items ")" ident
 
 /-- Binding strength of the binary operators. -/
 def strength : String → Option Nat
@@ -308,8 +313,15 @@ def term (level : Nat) : Nat → P Term
       expect "else"
       return .ite c x (← term 1 n)
     -- A negation is an operand like any other, so an operator may follow it.
-    let x ← if ← accept "!" then .not <$> term 7 n else postfix' (← atom n) n
+    let x ← if ← accept "!" then .not <$> term 7 n else operand n
     operators level x n
+
+def operand : Nat → P Term
+  | 0 => error "expression is nested too deeply"
+  | n+1 => do
+    let x ← suffixes (← atom n) n
+    if ← sees "." then error "write `call` before an external call"
+    return x
 
 def operators (level : Nat) (x : Term) : Nat → P Term
   | 0 => error "expression is too long"
@@ -339,13 +351,17 @@ def atom : Nat → P Term
     | some (.mark "(") =>
       skip
       match ← items ")" (term 1 n) with
+      | [] => error "expected an expression"
       | [x] => return x
       | xs => return .tuple xs
-    | some (.mark "[") => skip; return .vector (← items "]" (term 1 n))
+    | some (.mark "[") =>
+      skip
+      let xs ← items "]" (term 1 n)
+      if xs.isEmpty then error "empty list"
+      return .vector xs
     | some (.word x) =>
       if x.toList.head?.any Char.isDigit then
-        let some k := number x | error s!"bad number {x}"
-        skip
+        let k := (number (← numeral)).getD 0
         return if x.startsWith "0x" && x.length == 42 then .address k else .num k
       if ["min","max"].contains x && (← sees "?" 1) then error unnamed
       let over ← sees "in" 2
@@ -359,23 +375,29 @@ def atom : Nat → P Term
         expect "}"
         return .over x i set body
       if ["true","false","zero","self","msg","block"].contains x then skip; return .name x
-      let x ← ident
-      if ← accept "(" then return .app x (← items ")" (term 1 n))
-      return .name x
+      named n
     | some (.mark "?") => error unnamed
     | _ => error "expected an expression"
 
-def postfix' (x : Term) : Nat → P Term
+/-- `x` or `x(args)`. -/
+def named : Nat → P Term
+  | 0 => error "expression is nested too deeply"
+  | n+1 => do
+    let x ← ident
+    if ← accept "(" then return .app x (← items ")" (term 1 n))
+    return .name x
+
+/-- Indices and fields. A call `x.f(…)` begins behind them. -/
+def suffixes (x : Term) : Nat → P Term
   | 0 => error "expression is too long"
   | n+1 => do
     if ← accept "[" then
       let i ← term 1 n
       expect "]"
-      return ← postfix' (.at x i) n
-    if ← accept "." then
-      let f ← plain
-      if ← accept "(" then return .invoke x f (← items ")" (term 1 n))
-      return ← postfix' (.field x f) n
+      return ← suffixes (.at x i) n
+    if (← sees ".") && !(← sees "(" 2) then
+      skip
+      return ← suffixes (.field x (← ident)) n
     return x
 end
 
@@ -385,14 +407,17 @@ def condition : P Term := do
   let t ← expression
   compared
   return t
-/-- A name with its indices, fields or arguments, without operators. -/
-def place : P Term := do postfix' (← atom depth) depth
+/-- Something that can be changed or asked: a field, a record or a local name. -/
+def place : P Term := do suffixes (← named depth) depth
+def arguments : P (List Term) := do expect "("; items ")" expression
 
 def type' : P Type' := do
-  let name ← plain
+  let name ← ident
   let size ← if ← accept "[" then
       if ← sees "]" then error s!"a list has a fixed length, such as {name}[3]"
-      let n ← plain
+      let n ← if let some (.word x) ← ahead then
+          if x.toList.head?.any Char.isDigit then numeral else ident
+        else ident
       expect "]"
       pure (some n)
     else pure none
@@ -425,6 +450,8 @@ private def acceptWord (word : String) : P Bool := do
 /-- These words can follow what is a complete statement without them. No transition has such a name, because
     `value(x)` would be both the end of a call and a statement of its own. -/
 private def continuing : List String := ["value","from","to","of"]
+private def transitionName (x : String) : P Unit := do
+  if continuing.contains x then error s!"{x} cannot name a transition, it belongs to calls and payments"
 
 private def choice : P (Option String) := do
   if ← accept "?" then return some "only"
@@ -434,22 +461,25 @@ private def choice : P (Option String) := do
       return some how
   return none
 
+/-- `= ?`, `= min ?` or `= max ?`, with a condition in braces. -/
+private def unknown : P (Option Source) := do
+  let some how ← choice | return none
+  unless ← accept "{" do return some (.choose how none)
+  let test ← condition
+  expect "}"
+  return some (.choose how (some test))
+
 def source : P Source := do
-  if let some how ← choice then
-    if ← accept "{" then
-      let test ← condition
-      expect "}"
-      return .choose how (some test)
-    return .choose how none
   if ← accept "call" then
-    let t ← place
+    let target ← place
+    unless ← accept "." do error "expected call peer.method(…)"
+    let t := .invoke target (← ident) (← arguments)
     let value ← if ← acceptWord "value" then some <$> expression else pure none
-    let during ← if ← accept "during" then do expect "("; items ")" ident else pure []
+    let during ← if ← accept "during" then names else pure []
     return .call t value during
   if ← accept "create" then
     let name ← ident
-    expect "("
-    let args ← items ")" expression
+    let args ← arguments
     let value ← if ← acceptWord "value" then some <$> expression else pure none
     return .create name args value
   return .term (← expression)
@@ -459,9 +489,7 @@ private def why : P (Option Why) := do
   if let some (.text s) ← ahead then
     skip
     return some {text := some s}
-  let name ← ident
-  expect "("
-  return some {name, args := ← items ")" expression}
+  return some {name := ← ident, args := ← arguments}
 
 /-- Try `first`. If it fails, start again with `second`. -/
 private def orElse {α} (first second : P α) : P α := fun ts =>
@@ -486,17 +514,14 @@ def statement : Nat → P Stmt
   | n+1 => do
     let line ← here
     if ← accept "let" then
-      let names ← if ← accept "(" then items ")" ident else return ← binding line (← ident) n
+      unless ← sees "(" do return ← binding line (← ident) n
+      let xs ← names
       expect "="
-      return .bind line names none (← source)
+      return .bind line xs none (← source)
     if ← accept "require" then
-      let test ← source
-      compared
+      let test ← if ← sees "call" then source else .term <$> condition
       return .require line test (← why)
-    if ← accept "emit" then
-      let name ← ident
-      expect "("
-      return .emit line name (← items ")" expression)
+    if ← accept "emit" then return .emit line (← ident) (← arguments)
     if ← accept "send" then
       expect "("
       let to ← expression
@@ -523,8 +548,13 @@ def statement : Nat → P Stmt
     if ← accept "receive" then return ← payment line true
     let change : P Stmt := do
       let place ← place
-      for op in ["=","+=","-="] do
+      if ← accept "=" then
+        if let some s ← unknown then return .assign line place "=" s
+        return .assign line place "=" (← source)
+      for op in ["+=","-="] do
         if ← accept op then return .assign line place op (← source)
+      let .app f _ := place | throw s!"line {line}: this statement has no effect"
+      transitionName f
       return .perform line (.term place)
     -- `pay (a + b) of token` is a payment, `pay(x)` without `of` a transition.
     if (← sees "pay") && (← sees "(" 1) then return ← orElse (do skip; payment line false) change
@@ -539,6 +569,10 @@ def binding (line : Nat) (x : String) : Nat → P Stmt
   | n+1 => do
     let type ← if ← accept ":" then some <$> type' else pure none
     expect "="
+    if let some s ← unknown then
+      if s matches .choose _ none then error "`?` needs a name and a condition"
+      if type.isSome then error "a chosen number needs no type"
+      return .bind line [x] none s
     let direct : P Stmt := do return .bind line [x] type (← source)
     unless ← sees "each" do return ← direct
     orElse direct do
@@ -580,9 +614,11 @@ private def head (typeOnly : Bool) : P Head := do
 
 /-- `uint256`, `uint256[3]`, `(uint256,uint256)` or `bool?`. -/
 private def abiType : P String := do
-  if ← accept "(" then return s!"({String.intercalate "," (← items ")" plain)})"
-  let name ← plain
-  let size ← if ← accept "[" then do let n ← plain; expect "]"; pure s!"[{n}]" else pure ""
+  if ← accept "(" then
+    let a ← ident; expect ","; let b ← ident; expect ")"
+    return s!"({a},{b})"
+  let name ← ident
+  let size ← if ← accept "[" then do let n ← numeral; expect "]"; pure s!"[{n}]" else pure ""
   return name ++ size ++ (if ← accept "?" then "?" else "")
 
 /-- `x = value`, or `x` for `x = x`. -/
@@ -631,19 +667,15 @@ def law : P Law := do
     if (← sees ":" 1) || (← sees "each") && (← sees ":" 2) then
       error "a rule about two records cannot be written yet. A field between them can help, as in each a: A, a.x <= most and each b: B, most <= b.y"
     return .every x t (← condition)
-  if (← sees "sum") && (← sees "(" 1) then
-    skip; skip
-    let t ← place
-    unless (← accept ")") && ((← accept "==") || (← accept "=")) do error oneSum
-    return .sum t (← expression)
-  if (← sees "nondecreasing") && (← sees "(" 1) then
-    skip; skip
-    let t ← expression
-    expect ")"
-    return match t with
-      | .bin "/" a b => .grows a b
-      | t => .grows t (.num 1)
-  return .holds (← condition)
+  match ← expression with
+  | .bin "==" (.app "sum" [t]) total => return .sum t total
+  | .app "nondecreasing" [.bin "/" a b] => return .grows a b
+  | .app "nondecreasing" [t] => return .grows t (.num 1)
+  | t =>
+    if let .app "sum" [table] := t then
+      if ← accept "=" then return .sum table (← expression)
+    compared
+    return .holds t
 
 private def bindings : Nat → P (List (String × Term))
   | 0 => error "too many bindings"
@@ -654,21 +686,25 @@ private def bindings : Nat → P (List (String × Term))
     let t ← expression
     return (x,t) :: (← bindings n)
 
-private def names : Nat → P (List String)
-  | 0 => error "too many names"
-  | n+1 => do
-    let x ← ident
-    if ← accept "," then return x :: (← names n)
-    return [x]
+/-- `x, y: T` -/
+private def fields : P (List String × Type') := do
+  let rec more : Nat → P (List String)
+    | 0 => error "too many names"
+    | n+1 => do
+      let x ← ident
+      if ← accept "," then return x :: (← more n)
+      return [x]
+  let xs ← more 64
+  expect ":"
+  return (xs,← type')
 
 private def fieldRow : P (List Param) := do
-  let xs ← names 64
-  expect ":"
-  let t ← type'
+  let (xs,t) ← fields
   return xs.map fun name => {name, type := some t}
 
 def declaration : P Decl := do
-  let word ← plain
+  let some (.word word) ← ahead | error "expected a declaration"
+  skip
   match word with
   | "const" =>
     let x ← ident
@@ -692,7 +728,11 @@ def declaration : P Decl := do
     return .endpoint name (← peer)
   | "entity" =>
     let name ← ident
-    let [key] ← params | error "an entity has one key"
+    expect "("
+    let x ← ident
+    unless ← accept ":" do error "the key of an entity needs a type"
+    let key : Param := {name := x, type := some (← type')}
+    unless ← accept ")" do error "an entity has one key"
     let peer ← if ← accept "using" then some <$> peer else pure none
     return .entity name key peer (← braces fieldRow).flatten
   | "relation" =>
@@ -703,9 +743,8 @@ def declaration : P Decl := do
     expect ":"
     return .relation name keys (some (← type')) []
   | "state" =>
-    let xs ← names 64
-    expect ":"
-    return .state xs (← type')
+    let (xs,t) ← fields
+    return .state xs t
   | "invariant" => return .invariant (← law)
   | "curve" =>
     let name ← ident
@@ -735,7 +774,7 @@ def declaration : P Decl := do
   | "upgrade" =>
     expect "from"
     let old ← ident
-    let except ← if ← accept "except" then do expect "("; items ")" ident else pure []
+    let except ← if ← accept "except" then names else pure []
     return .upgrade old except (← braces do
       let line ← here
       let field ← place
@@ -747,7 +786,7 @@ def declaration : P Decl := do
     return .creation {name := "constructor", params := ps, payable} (← body)
   | "transition" =>
     let x ← ident
-    if continuing.contains x then error s!"{x} cannot name a transition, it belongs to calls and payments"
+    transitionName x
     return .transition x (← params) (← body)
   | "external" =>
     let h ← head false
@@ -769,7 +808,7 @@ def contract : P Contract := do
   let name ← ident
   let base ← if ← accept "extends" then
       let b ← ident
-      let without ← if ← accept "except" then do expect "("; items ")" ident else pure []
+      let without ← if ← accept "except" then names else pure []
       pure (some (b,without))
     else pure none
   return {line, name, base, decls := ← braces do return (← here, ← declaration)}
@@ -793,8 +832,7 @@ private def property : P Property := do
     let l ← law
     if ← accept "except" then
       unless l matches .grows .. do error "only nondecreasing has exceptions"
-      expect "("
-      return (line,l,← items ")" ident)
+      return (line,l,← names)
     return (line,l,[])}
 
 structure File where

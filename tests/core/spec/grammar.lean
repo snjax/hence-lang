@@ -8,6 +8,9 @@ import Hence.Core.Spec.Reading
    {"reading": TEXT}               the expression with all parentheses, how the parser reads that, and
                                    whether the text has all of them
    {"body": TEXT}                  how the parser reads the statements of a method, or why it refuses them
+   {"file": TEXT}                  null if the text is a file of the language, or why the parser refuses it
+   {"path": FILE}                  null if the file and its imports mean something, or why not
+   {"words": TEXT}                 the words of a text, or null
    {"claim": TEXT, "before": TEXT} the invariant in the words of a report, and whether that
                                    text means the same if it stands in the source -/
 
@@ -73,6 +76,16 @@ def readBody (text : String) : Json := match tokens text >>= body.run with
   | .ok (_,w :: _) => .str s!"line {w.line}: something is left"
   | .error e => .str e
 
+def readFile (text : String) : Json := match Hence.Core.Spec.Surface.read text with
+  | .ok _ => .null
+  | .error e => .str e
+
+def readWords (text : String) : Json := match tokens text with
+  | .ok ws => .arr (ws.map fun w => match w.token with
+      | .text s => .str s!"\"{s}\""
+      | .word s | .mark s => .str s).toArray
+  | .error _ => .null
+
 def rules (before claim : String) : Except String (Spec × List Rule) :=
   match Import.parseFiles [{name := "x.hence", text := before ++ " invariant " ++ claim ++ "\n}"}] with
   | .ok (p,_) => .ok (p,p.invariants.map (·.rule))
@@ -86,12 +99,27 @@ def readClaim (before claim : String) : Json := match rules before claim with
         | .ok (_,[again]) => again == r
         | _ => false))]).toArray)]
 
+def readers (before : String) : List (String × (String → Json)) :=
+  [("tree",readTree),("claim",readClaim before),("reading",readReading),("body",readBody),("file",readFile),("words",readWords)]
+
+def answer (line : String) : Json := Id.run do
+  let get (x : String) : Option String := (Json.parse line >>= (·.getObjValAs? String x)).toOption
+  for (x,reader) in readers ((get "before").getD "") do
+    if let some text := get x then return reader text
+  return .null
+
+/-- A file is a protocol, a protocol with its upgrade, or a file of properties. -/
+def meaning (path : String) : IO Json := do
+  let files ← Import.readFiles path
+  let said {α} : Except Import.Fault α → Option String
+    | .ok _ => none
+    | .error (name,line,e) => some s!"{name}, line {line}: {e}"
+  match said (Import.parseFiles files), said (Import.readVersion files), said (Import.readProperties files) with
+  | some e, some _, some _ => return .str e
+  | _, _, _ => return .null
+
 def main (args : List String) : IO Unit := do
   for line in ← IO.FS.lines args.head! do
-    let get (x : String) := ((Json.parse line >>= (·.getObjValAs? String x)).toOption)
-    IO.println (match get "tree", get "claim", get "reading", get "body" with
-      | some t, _, _, _ => readTree t
-      | _, some c, _, _ => readClaim ((get "before").getD "") c
-      | _, _, some r, _ => readReading r
-      | _, _, _, some b => readBody b
-      | _, _, _, _ => .null).compress
+    match Json.parse line >>= (·.getObjValAs? String "path") with
+    | .ok path => IO.println (← meaning path).compress
+    | .error _ => IO.println (answer line).compress

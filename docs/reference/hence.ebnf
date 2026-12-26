@@ -1,0 +1,152 @@
+// The grammar of Hence. No other page defines it, they only quote it.
+//
+//   "x"        this text            a | b      one of them
+//   [ a ]      a or nothing         { a }      a any number of times, also not at all
+//   a - b      a without b          "a" … "z"  one character of this range
+//
+// tests/core/spec/test_language.py compares this file with the parser, Hence/Core/Spec/Parse.lean:
+// each of them accepts every text that the other one accepts.
+
+// ## Characters and words
+//
+// A word is as long as possible. Between two words there can be any number of spaces, tabs, line breaks
+// and comments. They mean nothing, except that they separate names and numbers. A comment begins with //
+// and ends with its line. It must not contain characters that hide where it ends, such as other control
+// characters or marks that change the direction of the text.
+
+letter      = "A" … "Z" | "a" … "z" | "_" .
+digit       = "0" … "9" .
+hex         = digit | "a" … "f" | "A" … "F" .
+printable   = " " … "~" .
+
+name        = letter { letter | digit } - reserved .
+number      = digit { digit } | "0x" hex { hex } .                 // With forty digits after 0x it is an address
+string      = `"` { printable - `"` } `"` .                        // There is no way to write a " inside
+mark        = "==" | "!=" | "<=" | ">=" | "+=" | "-=" | "&&" | "||" | "=" | "<" | ">" | "+" | "-" | "*" | "/"
+            | "%" | "^" | "!" | "?" | "." | "," | ":" | "(" | ")" | "[" | "]" | "{" | "}" .
+reserved    = "abi" | "block" | "call" | "const" | "constructor" | "contract" | "create" | "curve" | "during"
+            | "each" | "else" | "emit" | "endpoint" | "entity" | "enum" | "error" | "event" | "except" | "external"
+            | "false" | "function" | "if" | "in" | "indexed" | "interface" | "invariant" | "let" | "msg"
+            | "payable" | "receive" | "relation" | "require" | "return" | "self" | "send" | "state" | "then"
+            | "transition" | "true" | "view" | "where" | "zero" .
+
+// All other words of the language, such as `value` or `from`, are free as names.
+
+// ## Files
+
+SourceFile  = { Import } { Interface | Assumption | Contract | Property } .
+Import      = "import" string .                                    // On a line of its own, before everything else
+Contract    = "contract" name [ "extends" name [ "except" Names ] ] "{" { Declaration } "}" .
+Property    = "property" name "of" name "{" { Claim } "}" .
+Claim       = "nondecreasing" "(" Expression ")" "except" Names | Rule .
+Names       = "(" [ name { "," name } [ "," ] ] ")" .
+
+// ## Declarations
+
+Declaration = Constant | Enum | Interface | Assumption | Endpoint | Entity | Relation | State | Invariant
+            | Function | Curve | Transition | Event | Error | Constructor | Method | Receive | ABI
+            | Upgradeable | Upgrade .
+
+Constant    = "const" name [ "[" name "]" ] "=" Expression .
+Enum        = "enum" name "{" [ name { "," name } [ "," ] ] "}" .
+
+Interface   = "interface" name "{" { [ "external" ] [ "view" ] [ "payable" ] name Inputs [ Results ] } "}" .
+Assumption  = "assumption" name "of" name "{" { Expression } "}" .
+Endpoint    = "endpoint" name "using" Peer .
+Peer        = name [ ( "assumed" | "certified" ) name ] .
+
+Entity      = "entity" name "(" name ":" Type ")" [ "using" Peer ] "{" { Fields } "}" .
+Relation    = "relation" name "(" [ Type { "," Type } [ "," ] ] ")" ( ":" Type | "{" { Fields } "}" ) .
+State       = "state" Fields .
+Fields      = name { "," name } ":" Type .
+
+Invariant   = "invariant" Rule .
+Rule        = "each" name ":" name "," Expression
+            | "sum" "(" Expression ")" "=" Expression                // Only a field of all records, as `Holder.shares`
+            | "nondecreasing" "(" Expression ")"
+            | Expression .
+
+Function    = "function" name Parameters "=" Expression .
+Curve       = "curve" name Parameters "=" name "{" { "let" name "=" Expression } Expression "}" .
+Transition  = "transition" TransitionName Parameters Block .
+TransitionName = name - ( "value" | "from" | "to" | "of" ) .
+Event       = "event" name Inputs .
+Error       = "error" name Inputs .
+
+Constructor = "constructor" Parameters [ "payable" ] Block .
+Method      = "external" [ "view" ] [ "payable" ] name Parameters [ Results ] [ "where" Expression ]
+              ( "=" Value | Block ) .
+Receive     = "receive" "(" ")" Block .
+
+Type        = name [ "[" ( name | number ) "]" ] .
+Parameters  = "(" [ name [ ":" Type ] { "," name [ ":" Type ] } [ "," ] ] ")" .
+Inputs      = "(" [ Input { "," Input } [ "," ] ] ")" .
+Input       = [ name ":" ] [ "indexed" ] Type .
+Results     = ":" ( Type | "(" [ Type { "," Type } [ "," ] ] ")" ) .
+
+// ## The words of the ABI
+
+ABI         = "abi" "{" { "view" Shown { "," Shown } | Signature } "}" .
+Shown       = name [ "=" Expression ] .
+Signature   = ( [ "event" ] name [ "." name ] | "constructor" )
+              "(" [ [ "indexed" ] ABIType { "," [ "indexed" ] ABIType } [ "," ] ] ")"
+              [ ":" ( Word | "(" [ ABIType { "," ABIType } [ "," ] ] ")" ) ] [ "=" "upgrade" ] .
+Word        = name [ "[" number "]" ] [ "?" ] .
+ABIType     = Word | "(" name "," name ")" .
+
+Upgradeable = "upgradeable" "by" Expression .
+Upgrade     = "upgrade" "from" name [ "except" Names ] "{" { Place "=" Expression } "}" .
+
+// ## Statements
+
+Block       = "{" { Statement } "}" .
+Statement   = Let | Change | Require | Use | Call | Create | Payment | Emit | If | Each | Selection | Return .
+
+Let         = "let" ( name [ ":" Type ] "=" Value
+                    | Names "=" Value
+                    | name "=" Unknown "{" Expression "}"
+                    | name "=" "each" name "in" name Block ) .
+Change      = Place ( ( "=" | "+=" | "-=" ) Value | "=" Unknown [ "{" Expression "}" ] ) .
+Unknown     = [ "min" | "max" ] "?" .
+Selection   = "invariant" Expression .
+
+Require     = "require" ( Expression | Call ) [ "else" ( string | name Arguments ) ] .
+Use         = TransitionName Arguments .
+Call        = "call" Place "." name Arguments [ "value" Expression ] [ "during" Names ] .
+Create      = "create" name Arguments [ "value" Expression ] .
+Payment     = "send" "(" Expression "," Expression ")"
+            | "receive" Expression "of" Place [ "from" Expression ]
+            | "pay" Expression "of" Place [ "to" Expression ] .
+Emit        = "emit" name Arguments .
+
+If          = "if" Expression Block [ "else" ( If | Block ) ] .
+Each        = "each" name "in" name Block .
+Return      = "return" Value .
+
+Value       = Expression | Call | Create .
+Place       = name [ Arguments ] { "[" Expression "]" | "." name } .
+
+// Two rules say where a part ends, because line breaks do not:
+//   A ( after a name and a [ after a value belong to what stands before them.
+//   The words value, from, to, of and pay are names if one of the marks [ . = += -= follows.
+
+// ## Expressions
+//
+// The operators bind in this order, the strongest first:
+//   !    ^    * / %    + -    == != < <= > >=    &&    ||
+// Powers are read from the right, a^b^c is a^(b^c), all other operators from the left. Two comparisons need
+// && or || between them. After `else` everything belongs to the last branch.
+
+Expression  = { Comparison ( "&&" | "||" ) } [ Sum Order ] { Operand Operator }
+              { "!" } ( Primary | "if" Expression "then" Expression "else" Expression ) .
+Comparison  = Sum [ Order Sum ] .
+Order       = "==" | "!=" | "<" | "<=" | ">" | ">=" .
+Sum         = Operand { Operator Operand } .
+Operator    = "+" | "-" | "*" | "/" | "%" | "^" .
+Operand     = { "!" } Primary .
+Primary     = ( number | string | "true" | "false" | "zero" | "self" | "msg" | "block"
+              | name [ Arguments ]
+              | ( "each" | "sum" | "product" ) name "in" name "{" Expression "}"
+              | "(" Expression { "," Expression } [ "," ] ")"      // Several values only behind `return` and `let`
+              | "[" Expression { "," Expression } [ "," ] "]" ) { "[" Expression "]" | "." name } .
+Arguments   = "(" [ Expression { "," Expression } [ "," ] ] ")" .

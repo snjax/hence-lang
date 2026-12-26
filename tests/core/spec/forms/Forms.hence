@@ -1,0 +1,43 @@
+// Forms of the grammar that no other source of this repository has. See test_language.py.
+interface Child { external view size(): UInt }
+interface Bank { payable put(of: address,) view held(of: address): (UInt, UInt,) }
+
+contract Small {
+  state size, paidIn: UInt
+  constructor(n: UInt,) payable { size = n paidIn = paid }
+  external view shown() = size
+}
+
+contract Base {
+  enum Side { left, right, }
+  state count: uint256
+  external add() { count += 1 }
+  external drop() { count = 0 }
+}
+
+contract Forms extends Base except (drop,) {
+  const LIMIT[Side] = [3, 4,]
+  entity Branch(at: address) using Child { visits: uint256 }
+  relation allowed(address, address,): bool
+  state list: UInt[Side]
+  invariant list[left] <= 10^18 && list[right] <= 10^18
+
+  external visit(b: Branch, by: UInt[Side],) {
+    let sizes = each k in Side {
+      let more = by[k] + LIMIT[k]
+      return more
+    }
+    require sizes[left] < 10^18 && sizes[right] < 10^18
+    list = sizes
+    b.visits += 1
+    allowed(caller, b,) = true
+  }
+  external view both() { return (list[left], list[right],) }
+  external payable open(n: UInt) { create Small(n) value paid }
+
+  abi {
+    constructor()
+    visit(address, uint256[2],)
+    both(): (uint256, uint128,)
+  }
+}
