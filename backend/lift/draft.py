@@ -51,6 +51,8 @@ def bitfield(x, shift, n, width=term.bits):
     if width(x) <= shift:
         return 0
     if shift == 0 and width(x) <= n:
+        while x[0] == "and" and isinstance(x[1], int) and (k := term.low(x[1])) and width(x[2]) <= k:
+            x = x[2]
         return x
     if x[0] == "or":
         return op("or", bitfield(x[1], shift, n, width), bitfield(x[2], shift, n, width))
