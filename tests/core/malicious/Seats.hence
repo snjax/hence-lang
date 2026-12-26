@@ -1,0 +1,25 @@
+// Each record has two fields in one slot, and a move changes two records that can be the same one.
+contract Seats {
+  entity Seat(who: address) { units: uint96 since: uint64 }
+  state total: uint96
+
+  invariant sum(Seat.units) == total
+
+  external join(n: uint96) {
+    require total + n < 2^96
+    Seat(caller).units += n
+    Seat(caller).since = now
+    total += n
+  }
+
+  external move(to: address, n: uint96) {
+    require n <= Seat(caller).units
+    Seat(caller).units -= n
+    Seat(to).units += n
+  }
+
+  abi {
+    view unitsOf = Seat.units
+    view sinceOf = Seat.since
+  }
+}

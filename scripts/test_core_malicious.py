@@ -25,7 +25,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import core
-from backend.core import codegen, gas
+from backend.core import codegen, gas, share
 from backend.core.evm import keccak, push
 
 FOLDER = core.ROOT / "tests/core/malicious"
@@ -123,7 +123,7 @@ class Written(Exception):
 
 
 ENGRAVED = "Nursery", "Cot"
-BUSY, LINK, VERIFY, BOUNDS = Lock(), codegen.link, core.verify, gas.bounds
+BUSY, LINK, VERIFY, BOUNDS, WIDTHS = Lock(), codegen.link, core.verify, gas.bounds, share.widths
 
 
 def compiled(source, place, attack, callees):
@@ -148,8 +148,11 @@ def compiled(source, place, attack, callees):
         return {k: v if v["max"] is not None else {"max": 0} for k, v in found.items()}, idle
     # The attacks on a slot know its number, so every field has one there. Nursery is attacked in its code.
     chosen = codegen.fixed.candidates if source.stem in ENGRAVED else lambda program: {}
+
+    def widths(*args):
+        return WIDTHS(*args) | attack.limits
     with BUSY, patch.object(codegen, "link", link), patch.object(core, "verify", stop), patch.object(gas, "bounds", bounds), \
-            patch.object(codegen.fixed, "candidates", chosen):
+            patch.object(codegen.fixed, "candidates", chosen), patch.object(share, "widths", widths):
         place.mkdir()
         try:
             core.made(source, place, core.BLOCK, callees, False, None, None, None, None, None)
@@ -160,10 +163,12 @@ def compiled(source, place, attack, callees):
 class Attack(SimpleNamespace):
     """`code` maps places to code, `hints` changes the hints, and `why` names the part of the theorem that excludes it. With
     `success` the refusal counts only if the way to a successful end is open too, and not some way to a failure alone. `first`
-    changes the hints of the version before, and `callee` is an attack on the package of the certified callee."""
-    def __init__(self, name, code=None, hints=None, why="", harmless=False, success=None, first=None, callee=None):
+    changes the hints of the version before, and `callee` is an attack on the package of the certified callee. `limits` are the
+    largest values of fields that the compiler believes, so it makes the code and the hints for a wrong width."""
+    def __init__(self, name, code=None, hints=None, why="", harmless=False, success=None, first=None, callee=None, limits=None):
         success = why in (REST, ENTRY, SPARE, LOGS, ANSWER) if success is None else success
-        super().__init__(name=name, code=code or {}, hints=hints, why=why, harmless=harmless, success=success, first=first, callee=callee)
+        super().__init__(name=name, code=code or {}, hints=hints, why=why, harmless=harmless, success=success, first=first, callee=callee,
+                         limits=limits or {})
 
 
 def store(slot, value="1"):
@@ -637,7 +642,42 @@ FARES = [
     Attack("a jump to a place that the caller chooses", {("JUMP", 1, f"{FLOOR}/entry~66"): when("36 CALLDATASIZE GT", "36 CALLDATALOAD JUMP") + " JUMP"}, why=RIGHT),
     Attack("a wrong root, and no hints for any loop", BAD_ROOT, lambda h: h.update(cuts=[], loops=[], functions=[]), why=RIGHT),
 ]
-SETS = {"Coin": COIN, "Club": CLUB, "Nursery": NURSERY, "Desk": DESK, "DeskV2": V2, "Pawn": PAWN, "Fares": FARES}
+# Seats has a bank of records at 0. The slot of a record has its time in the 64 lowest bits and its units in the 96 bits above.
+TIME, UNITS = 2**64 - 1, (2**96 - 1) << 64
+TARGET, KEPT = "4 CALLDATALOAD", 4096
+MOVES = f"{SELECTOR} 0xcee591dc EQ"  # move(address,uint96)
+SEATS = [
+    Attack("nothing at all", harmless=True),
+    Attack("a slot is written once more as it is", {"success": when(MOVES, store("CALLER", "CALLER SLOAD"))}, harmless=True),
+    Attack("the lowest bit of the neighbour", {"success": change("CALLER", 1)}, why=ENTRY),
+    Attack("the lowest bit of the field above its neighbour", {"success": change("CALLER", 2**64)}, why=ENTRY),
+    Attack("the neighbour is cleared", {"success": store("CALLER", f"CALLER SLOAD {UNITS} AND")}, why=ENTRY),
+    Attack("a field is one bit too narrow", {"success": store("CALLER", f"CALLER SLOAD {UNITS >> 1 | TIME} AND")}, why=ENTRY),
+    Attack("a sum goes on behind its field", {"success": store("CALLER", f"CALLER SLOAD {2**160} OR")}, why=SPARE),
+    Attack("the slot of before the call is written back", {"entry": f"CALLER SLOAD {KEPT} MSTORE", "success": store("CALLER", f"{KEPT} MLOAD")}, why=ENTRY),
+    Attack("the neighbour of before the call is written back", {"entry": f"CALLER SLOAD {KEPT} MSTORE",
+           "success": store("CALLER", f"CALLER SLOAD {UNITS} AND {KEPT} MLOAD {TIME} AND OR")}, why=ENTRY),
+    # The code reads both records first and then writes both. That is right as long as they are two.
+    Attack("two records that are the same one", {"entry": f"{TARGET} SLOAD {KEPT} MSTORE",
+           "success": when(f"CALLER {TARGET} EQ {MOVES} AND", store(TARGET, f"36 CALLDATALOAD 64 SHL {KEPT} MLOAD ADD"))}, why=ENTRY),
+    Attack("a field that ends behind its slot", hints=lambda h: h["places"]["Seat.units"].update(shift=161), why="Package.Determined"),
+    Attack("a field that ends where its slot ends", hints=lambda h: h["places"]["Seat.units"].update(shift=160), why=ENTRY),
+    Attack("a field one bit into its neighbour", hints=lambda h: h["places"]["Seat.units"].update(shift=63), why="Package.Determined"),
+]
+# Till has its visits in the 64 lowest bits of the word 0, its guest in the 160 bits above and its coins in the ten bits above
+# those. Only an invariant limits the coins. The debt is alone in the word 2.
+COINS = 2**224
+TILL = [
+    Attack("nothing at all", harmless=True),
+    Attack("the slot is written once more as it is", {"call": store("0", "0 SLOAD")}, harmless=True),
+    Attack("the invariant is broken only during the call", {"call": change("0", 1023 * COINS), "success": change("0", 1023 * COINS)}, why=ENTRY),
+    Attack("the coins leave their field only during the call", {"call": change("0", 1024 * COINS), "success": change("0", 1024 * COINS)}, why=SPARE),
+    Attack("the neighbour of the coins changes only during the call", {"call": change("0", COINS // 2), "success": change("0", COINS // 2)}, why=ENTRY),
+    Attack("the compiler takes a rule with a condition for a limit", limits={"debt": 1000}, why="Package.Determined"),
+    Attack("the coins one bit into their neighbour", hints=lambda h: h["places"]["coins"].update(shift=223), why="Package.Determined"),
+    Attack("the coins begin so high that one bit is missing", hints=lambda h: h["places"]["coins"].update(shift=247), why="Package.Determined"),
+]
+SETS = {"Coin": COIN, "Seats": SEATS, "Till": TILL, "Club": CLUB, "Nursery": NURSERY, "Desk": DESK, "DeskV2": V2, "Pawn": PAWN, "Fares": FARES}
 
 
 CALLEES = {"Nursery": ["Cot"], "DeskV2": ["Desk"], "Pawn": ["Rates"]}

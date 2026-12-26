@@ -1,0 +1,35 @@
+// An invariant alone limits the coins, which share their slot with the visits. The rule about the debt limits it only while
+// the till is open, so the debt needs a slot of its own.
+contract Till {
+  interface Guest {
+    ring(amount: UInt): bool
+  }
+  endpoint Friend using Guest
+
+  state coins: UInt
+  state visits: uint64
+  state open: bool
+  state debt: UInt
+  state guest: Friend
+
+  invariant coins <= 1000
+  invariant !open || debt <= 1000
+
+  constructor(friend: Friend) { guest = friend }
+
+  external put(n: UInt) {
+    require coins + n <= 1000
+    require visits + 1 < 2^64
+    coins += n
+    visits += 1
+    require call guest.ring(n)
+  }
+
+  external borrow(n: UInt) {
+    require !open
+    debt = n
+    open = n <= 1000
+  }
+
+  abi { view coins }
+}

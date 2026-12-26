@@ -123,6 +123,35 @@
    "the end of the contract"
   ]
  },
+ "Seats": {
+  "condition": [
+   "a field is one bit too narrow",
+   "a field that ends where its slot ends",
+   "a sum goes on behind its field",
+   "the lowest bit of the field above its neighbour",
+   "the lowest bit of the neighbour",
+   "the neighbour is cleared",
+   "the neighbour of before the call is written back",
+   "the slot of before the call is written back",
+   "two records that are the same one"
+  ],
+  "layout": [
+   "a field one bit into its neighbour",
+   "a field that ends behind its slot"
+  ]
+ },
+ "Till": {
+  "condition": [
+   "the coins leave their field only during the call",
+   "the invariant is broken only during the call",
+   "the neighbour of the coins changes only during the call"
+  ],
+  "layout": [
+   "the coins begin so high that one bit is missing",
+   "the coins one bit into their neighbour",
+   "the compiler takes a rule with a condition for a limit"
+  ]
+ },
  "Club": {
   "condition": [
    "a call that fails is ignored",
