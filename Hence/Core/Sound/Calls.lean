@@ -275,6 +275,16 @@ noncomputable def Package.turn (P : Package) (d : Doors) (s : Spec.State) (c : S
   | none => P.spec.enter s c i
   | some ms => P.spec.reenter (some ⟨s,ms⟩) s c i
 
+/-- What is open during a call that leaves these methods open. Without a lock nothing can be closed, so all is open. -/
+def Package.doors (P : Package) (ms : List String) : Doors := if P.guard = none then none else some ms
+
+/-- Without a lock every method stays open during a call, so a specification has to name them all. -/
+def Package.Names (P : Package) (ms : List String) : Prop := P.guard = none → ∀ m ∈ P.spec.methods, m.name ∈ ms
+
+/-- What a call that leaves methods open looks like for others. A contract with a lock is busy. One without a lock
+    looks as if it rested, in the state that the specification shows at this call. -/
+def Package.waiting (P : Package) (w : Spec.Window) : Phase := if P.guard = none then .idle w.state else .busy (some w)
+
 noncomputable def Package.flow (P : Package) (c : Spec.Ctx) (i : Spec.Input) : Phase → Spec.Flow
   | .idle s => P.turn none s c i
   | .busy none => .fail .empty
@@ -311,10 +321,20 @@ inductive Package.Runs (P : Package) (me : Address) (now : Nat) : Spec.Flow → 
       (a : Spec.Reply) {r : Spec.Outcome} (rest : Runs P me now (k s a) r) :
       Runs P me now (.call q none k) r
   | window {q : Spec.Request} {w : Spec.Window} {k : Spec.State → Spec.Reply → Spec.Flow}
-      {s : Spec.State} (during : Moves P me now (some w.methods) w.state s) (a : Spec.Reply)
+      {s : Spec.State} (during : Moves P me now (P.doors w.methods) w.state s) (a : Spec.Reply)
       {r : Spec.Outcome} (rest : Runs P me now (k s a) r) : Runs P me now (.call q (some w) k) r
 
 end
+
+/-- A state that a flow shows at one of its calls, whatever the other contracts answer and do before. -/
+inductive Package.AtCall (P : Package) (me : Address) (now : Nat) : Spec.Flow → Spec.State → Prop
+  | here {q : Spec.Request} {w : Spec.Window} {k : Spec.State → Spec.Reply → Spec.Flow} :
+      AtCall P me now (.call q (some w) k) w.state
+  | shut {q : Spec.Request} {k : Spec.State → Spec.Reply → Spec.Flow} (s : Spec.State) (a : Spec.Reply) {t : Spec.State}
+      (rest : AtCall P me now (k s a) t) : AtCall P me now (.call q none k) t
+  | window {q : Spec.Request} {w : Spec.Window} {k : Spec.State → Spec.Reply → Spec.Flow} {s : Spec.State}
+      (during : P.Moves me now (P.doors w.methods) w.state s) (a : Spec.Reply) {t : Spec.State}
+      (rest : AtCall P me now (k s a) t) : AtCall P me now (.call q (some w) k) t
 
 /-- One phase later, after any code has run in the same transaction. -/
 inductive Package.Later (P : Package) (me : Address) (now : Nat) : Phase → Phase → Prop
@@ -375,6 +395,43 @@ theorem Package.At.rests {P : Package} [Hash] {asked : List Bytes} {x : Account}
   | .busy none, h => exact absurd free h.1
   | .busy (some _), h => exact absurd free h.1
 
+/-- Only a contract with a lock can look busy. -/
+theorem Package.At.guarded {P : Package} [Hash] {asked : List Bytes} {x : Account} {w : Option Spec.Window}
+    (h : P.At asked x (.busy w)) : P.guard ≠ none := fun free => by
+  have zero : P.lock x = 0 := by unfold Package.lock; rw [free]
+  match w, h.phase with
+  | none, h => exact h.1 zero
+  | some _, h => exact h.1 zero
+
+theorem Package.doors_some {P : Package} (locked : P.guard ≠ none) (ms : List String) : P.doors ms = some ms :=
+  ite_eq_right locked
+
+theorem Package.doors_none {P : Package} (free : P.guard = none) (ms : List String) : P.doors ms = none := ite_eq_left free
+
+theorem Package.waiting_some {P : Package} (locked : P.guard ≠ none) (w : Spec.Window) : P.waiting w = .busy (some w) :=
+  ite_eq_right locked
+
+theorem Package.waiting_none {P : Package} (free : P.guard = none) (w : Spec.Window) : P.waiting w = .idle w.state :=
+  ite_eq_left free
+
+/-- During such a call the storage makes sense, with a lock or without. -/
+theorem Package.At.waits {P : Package} [Hash] {asked : List Bytes} {x : Account} {w : Spec.Window} {left : Nat → Nat}
+    (h : P.At asked x (P.waiting w) left) :
+    Represents P.layout asked x.storage (P.cells w.state) left ∧ Spec.Valid P.spec w.state ∧ Spec.Keyed P.spec w.state := by
+  by_cases free : P.guard = none
+  · rw [Package.waiting_none free] at h; exact ⟨h.phase.2.1,h.phase.2.2,h.keyed _ rfl⟩
+  · rw [Package.waiting_some free] at h; exact ⟨h.phase.2.2.1,h.phase.2.2.2,h.keyed _ rfl⟩
+
+/-- Whoever ran meanwhile, the state has changed as the open methods allow. -/
+theorem Package.Later.waited {P : Package} {me : Address} {now : Nat} {w : Spec.Window} {ψ : Phase}
+    (h : P.Later me now (P.waiting w) ψ) :
+    ∃ t, ψ = P.waiting {w with state := t} ∧ P.Moves me now (P.doors w.methods) w.state t := by
+  by_cases free : P.guard = none
+  · rw [Package.waiting_none free] at h
+    cases h with | @idle _ t moves => exact ⟨t,(Package.waiting_none free {w with state := t}).symm,by rw [Package.doors_none free]; exact moves⟩
+  · rw [Package.waiting_some free] at h
+    cases h with | @window _ t moves => exact ⟨t,(Package.waiting_some free {w with state := t}).symm,by rw [Package.doors_some free]; exact moves⟩
+
 /-! ### One frame -/
 
 /-- The instruction carries the request. A creation deploys the initcode that
@@ -403,11 +460,12 @@ inductive Package.Walk (P : Package) [Hash] (asked : List Bytes) (me : Address) 
       Walk P asked me now φ (.call q none k) (v :: rest) g
   | window {q : Spec.Request} {w : Spec.Window} {k : Spec.State → Spec.Reply → Spec.Flow}
       {v : Talk} {rest : List Talk} {g : Spec.Flow} {s : Spec.State} (sends : P.Sends v q)
-      (phase : ∀ t b, v.result = .called t b → P.At asked (account me t.entry) (.busy (some w)))
-      (moves : P.Moves me now (some w.methods) w.state s)
+      (names : P.Names w.methods)
+      (phase : ∀ t b, v.result = .called t b → P.At asked (account me t.entry) (P.waiting w))
+      (moves : P.Moves me now (P.doors w.methods) w.state s)
       /- If the machine did not make the call, nobody can have come in. -/
       (still : (∀ t b, v.result ≠ .called t b) → s = w.state)
-      (back : P.At asked (account me v.after) (.busy (some {w with state := s})))
+      (back : P.At asked (account me v.after) (P.waiting {w with state := s}))
       (tail : Walk P asked me now φ (k s (v.reply q)) rest g) :
       Walk P asked me now φ (.call q (some w) k) (v :: rest) g
 
@@ -576,7 +634,7 @@ theorem Package.Walk.runs {g h : Spec.Flow} {vs : List Talk} {r : Spec.Outcome}
   | nil => exact rest
   | skip _ _ ih => exact ih rest
   | shut s _ _ _ ih => exact .shut s _ (ih rest)
-  | window _ _ moves _ _ _ ih => exact .window moves _ (ih rest)
+  | window _ _ _ moves _ _ _ ih => exact .window moves _ (ih rest)
 
 theorem Package.Walk.failed {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk asked me now φ g vs h)
     {why : Spec.Failure} (e : g = .fail why) : h = .fail why := by
@@ -584,6 +642,15 @@ theorem Package.Walk.failed {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk as
   | nil => exact e
   | skip _ _ ih => exact ih e
   | shut | window => cases e
+
+/-- What a flow shows after some calls, it shows. -/
+theorem Package.Walk.shown {g h : Spec.Flow} {vs : List Talk} {t : Spec.State}
+    (walk : P.Walk asked me now φ g vs h) (rest : P.AtCall me now h t) : P.AtCall me now g t := by
+  induction walk with
+  | nil => exact rest
+  | skip _ _ ih => exact ih rest
+  | shut s _ _ _ ih => exact .shut s _ (ih rest)
+  | window _ _ _ moves _ _ ih => exact .window moves _ (ih rest)
 
 theorem Package.Walk.skips (g : Spec.Flow) : ∀ vs : List Talk, (∀ v ∈ vs, v.result = .refused) →
     P.Walk asked me now φ g vs g
@@ -604,6 +671,13 @@ theorem Package.Walk.after {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk ask
   | @window q w k v _ _ s _ _ _ _ _ _ ih =>
     obtain ⟨xs,e⟩ := ih
     exact ⟨⟨q,v.reply q,s⟩ :: xs,by rw [Spec.Flow.after,ite_eq_left rfl]; exact e⟩
+
+omit H in
+/-- What a frame sees of its call is what a call can look like. -/
+theorem genuine (own : f.owner = me) (funds : f.value ≤ j.ledger.balance me) (sane : Sane j f) :
+    Genuine me (blockTime j) (ctx j f) := by
+  subst own
+  exact ⟨rfl,f.sender.isLt,sane.value,Nat.lt_of_le_of_lt (le_supply _ _) sane.ether,rfl,j.ledger.state.timestamp.isLt,funds⟩
 
 /-- What one frame does to the contract is a step of the specification. -/
 theorem Package.Acts.later {vs : List Talk} (h : P.Acts asked j f φ vs a ψ) (own : f.owner = me)

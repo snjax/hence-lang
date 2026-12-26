@@ -15,8 +15,8 @@ open Spec Storage
 variable {P : Package} [Hash] {asked : List Bytes}
 
 theorem Package.At.between {x : Sound.Account} {w : Spec.Window} (wf : P.layout.WellFormed)
-    (h : P.At asked x (.busy (some w))) : P.Between false w.state := by
-  obtain ⟨_,_,stands,valid⟩ := h.phase
+    (h : P.At asked x (P.waiting w)) : P.Between false w.state := by
+  obtain ⟨stands,valid,_⟩ := h.waits
   refine ⟨valid.1,fun _ => ⟨fun c ok => ?_,valid⟩⟩
   by_cases known : P.layout.Asked asked c
   · rw [← stands.read ok known]

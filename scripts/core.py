@@ -1261,6 +1261,11 @@ LASTING = ("Deploy the new version yourself with the creation code of this packa
            "theorem covers the time after the upgrade only as long as that account keeps the code of this package. The code cannot remove "
            "or replace itself, so under the rules of Cancun it stays in the two cases above.")
 
+UNLOCKED = ("The code of {} has no lock. While one of its methods waits for another contract, everybody can call every method, and "
+            "receive() too if there is one. The theorem covers these calls. They begin in the state that the source has at this call: what the "
+            "waiting method assigns before the call has happened, and what it does afterwards has not. The invariants of the source hold in "
+            "that state too. A person has to judge whether others may act on it.")
+
 UNCALLED = ("The package shows no successful call of {}. This does not say that there is none: when it is built, a search tries some "
             "arguments, senders and answers of other contracts, and gives up after a while. But if the conditions of a method contradict "
             "each other, it always fails, and the theorem says nothing else about it. So choose arguments for which none of the reasons "
@@ -1372,6 +1377,8 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
             "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "computed": found["computed"], "unobserved": hidden, "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
             "readings": main.readings,
+            # only if there is such a contract
+            **({"unlocked": [dict(contract=n, meaning=UNLOCKED.format(n)) for n in found["unlocked"]]} if found.get("unlocked") else {}),
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 

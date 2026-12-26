@@ -244,24 +244,26 @@ def Outside.shut (o : Outside) (s : Sym) : Bool :=
     | none => false
   | none => false
 
+/-- The frame has not changed the contract, and no call has left methods open: after such a call the writes before it
+are not on the list any more. -/
+def Sym.still (s : Sym) : Bool := s.writes.isEmpty && s.twrites.isEmpty && s.epoch == 0
+
 /-- The methods that a call leaves open. None if the lock closes all of them, or
-if the path does not know its value or wrote anything else. -/
-def Outside.open_ (o : Outside) (s : Sym) : List String :=
+if the path does not know its value or wrote anything else. Without a lock all are open. But a static call
+is harmless as long as the frame has changed nothing, since only views can come back. -/
+def Outside.open_ (o : Outside) (static : Bool) (s : Sym) : List String :=
   match o.guard with
   | some g => if s.twrites.only g then match s.twrites.latest g with
       | some v => if v = 0 then [] else (o.windows.lookup v).getD []
       | none => []
     else []
-  | none => []
+  | none => if (static && s.still) || !s.twrites.isEmpty then [] else o.names
 
 /-- Why a call cannot be made here, for the reader. -/
 def Outside.ajar (o : Outside) (s : Sym) : String :=
   match s.twrites.find? fun w => o.guard.isNone || w.1.num? ≠ o.guard with
   | some w => s!"a call after a write to transient storage {(w.1.num?.map toString).getD "at a computed place"} that is not the lock"
   | none => "a call while other methods are open"
-
-/-- The frame has not changed the contract. -/
-def Sym.still (s : Sym) : Bool := s.writes.isEmpty && s.twrites.isEmpty
 
 /-- The output range after call `id`, word by word. A short answer leaves the
 rest of the range as it was. -/
@@ -317,7 +319,7 @@ def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m 
   if !s.flat then .stuck "a call with memory at computed places" else
   if let some h := o.help s.pc then symAid o h s static gas target i n out m rest else
   if s.fuel.map W.var ≠ some gas then .stuck "a call has to pass on all gas" else
-  if !(o.shut s || (static && s.still) || !(o.open_ s).isEmpty) then .stuck (o.ajar s) else
+  if !(o.shut s || (static && s.still) || !(o.open_ static s).isEmpty) then .stuck (o.ajar s) else
   if !(static || value.num? = some 0 || .readOnly false ∈ s.path) then .stuck "ether from a static call" else
   match i.num?, n.num?, out.num?, m.num? with
   | some i, some n, some out, some m =>
@@ -333,9 +335,9 @@ def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m 
       {s.step (.var id :: rest) with
         mem := mem.put out (heard id (m/32))
         ret := some id, outer := id, vars := id+2, logs := [], fuel := none
-        epoch := if (o.open_ s).isEmpty then s.epoch else id
-        writes := if (o.open_ s).isEmpty then s.writes else []
-        sent := ⟨id,static,target,if static then .lit 0 else value,mem.slice i n,s.logs,o.open_ s,none⟩ :: s.sent
+        epoch := if (o.open_ static s).isEmpty then s.epoch else id
+        writes := if (o.open_ static s).isEmpty then s.writes else []
+        sent := ⟨id,static,target,if static then .lit 0 else value,mem.slice i n,s.logs,o.open_ static s,none⟩ :: s.sent
         path := .test (.bin .lt (.var id) (.lit 2)) true :: s.path}
   | _, _, _, _ => .stuck "symbolic range of a call"
 

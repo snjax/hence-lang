@@ -35,6 +35,8 @@ structure Outside where
   windows : List (Nat × List String)
   kids : List (String × Bytes) := []
   helps : List Help := []
+  /-- All methods. Without a lock they stay open during every call. -/
+  names : List String := []
   deriving DecidableEq, Repr
 
 /-- The library that this place asks. -/

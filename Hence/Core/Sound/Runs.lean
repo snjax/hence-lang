@@ -57,10 +57,10 @@ theorem Steps.trans (x : Steps cs asked static w l v) : Steps cs asked static v 
 /-- What is possible in a static call is possible in any other. -/
 theorem Steps.freely (x : Steps cs asked static w l v) : Steps cs asked false w l v := by
   have loose {static w k} (d : Drift static w k) : Drift false w k :=
-    ⟨fun a C h => have ⟨v,e,_⟩ := d.kept a C h; ⟨v,e,nofun⟩,d.time,d.ether,d.warm,d.sized⟩
+    ⟨fun a C h => have ⟨v,e,_⟩ := d.kept a C h; ⟨v,e,nofun⟩,d.time,d.ether,d.warm,d.codes,d.sized⟩
   exact Steps.along (motive := fun _ w l v => Steps cs asked false w l v) (fun _ w => .done w)
     (fun step ih => .drift (loose step) ih)
-    (fun step call ih => .enter ⟨step.ours,step.code,nofun,step.paid,step.time,step.ether,step.warm,step.sized,step.sane⟩
+    (fun step call ih => .enter ⟨step.ours,step.code,nofun,step.paid,step.time,step.ether,step.warm,step.codes,step.sized,step.sane⟩
       call ih)
     (fun step asks ih => .create ⟨step.known,rfl,loose step.drift,step.lawful⟩ asks ih)
     (fun _ lost ih => .undone lost ih) x
@@ -74,9 +74,9 @@ theorem Steps.lower {ro : Bool} (x : Steps cs asked static w l v) (h : ro = true
 omit H in
 /-- A drift that leaves our accounts exactly as they are. -/
 theorem Drift.same (alike : ∀ a C, (a,C) ∈ r → account a k = account a j) (time : blockTime k = blockTime j)
-    (ether : supply k.ledger.balance ≤ supply j.ledger.balance) (warm : Warmer j k) (sized : Sized k) :
+    (ether : supply k.ledger.balance ≤ supply j.ledger.balance) (warm : Warmer j k) (codes : CodeStays j k) (sized : Sized k) :
     Drift static ⟨j,r⟩ k :=
-  ⟨fun a C h => ⟨0,alike a C h,fun _ => rfl⟩,time,ether,warm,sized⟩
+  ⟨fun a C h => ⟨0,alike a C h,fun _ => rfl⟩,time,ether,warm,codes,sized⟩
 
 /-! ### Frames of the machine -/
 
@@ -123,6 +123,9 @@ structure Later (j k : State) : Prop where
   ether : supply k.ledger.balance ≤ supply j.ledger.balance
   warm : Warmer j k
   codes : ∀ c, j.ledger.code c ≠ [] → k.ledger.code c = j.ledger.code c
+
+omit H in
+theorem Later.stays (x : Later j k) : CodeStays j k := fun c h => by rw [x.codes c h]; exact h
 
 omit H in
 theorem Later.refl (j : State) : Later j j := ⟨rfl,Nat.le_refl _,.refl j,fun _ _ => rfl⟩
@@ -322,7 +325,7 @@ theorem Proper.start (h : Proper r p) (act : LocalCreate.step p = .enter t)
 omit H in
 theorem Later.drift (x : Later p.journal k) (sized : Sized k)
     (alike : ∀ c C, (c,C) ∈ r → account c k = account c p.journal) : Drift static ⟨p.journal,r⟩ k :=
-  .same alike x.time x.ether x.warm sized
+  .same alike x.time x.ether x.warm x.stays sized
 
 /-- What is claimed about the rest of a frame. -/
 structure Explains (cs : List Child) (asked : List Bytes) (entry : State) (p : Process) (a : Outcome) (ms : List Talk)
@@ -670,7 +673,7 @@ theorem Explains.enter {ms ms' : List Talk} (solid : Solid r p.journal) (proper 
       next ok =>
         rw [ite_eq_left ok]
         have back := back ok
-        refine .drift (.same (fun c C m => ?_) back.time back.ether back.warm sized') steps
+        refine .drift (.same (fun c C m => ?_) back.time back.ether back.warm back.stays sized') steps
         rw [resume_alike go,ite_eq_left ok]
         rcases grown.fresh c C m with m | e
         · exact foreign c C m
@@ -685,7 +688,7 @@ theorem Explains.enter {ms ms' : List Talk} (solid : Solid r p.journal) (proper 
       obtain ⟨l',w,steps,ends,more,full'⟩ := finish grown
       have apart := (foreign _ C m).symm
       refine ⟨l ++ l',w,.enter ⟨m,routed C m,fun ro => ⟨(static ro).1,enter_free ro go apart⟩,
-        fun c D m => enter_paid (foreign c D m) go,inside.time,inside.ether,inside.warm,enter_sized go sized,
+        fun c D m => enter_paid (foreign c D m) go,inside.time,inside.ether,inside.warm,inside.stays,enter_sized go sized,
         fit.enter go⟩ call ?_,ends,more,full.append full'⟩
       unfold settle
       exact steps
@@ -853,7 +856,7 @@ theorem Pause.solid (x : Pause cs j k) (solid : Solid r j) : Solid r k := fun c 
   rw [x.code c (solid c C m)]; exact solid c C m
 
 omit H in
-theorem Drift.stay (sized : Sized k) : Drift static ⟨k,r⟩ k := .same (fun _ _ _ => rfl) rfl (Nat.le_refl _) (.refl _) sized
+theorem Drift.stay (sized : Sized k) : Drift static ⟨k,r⟩ k := .same (fun _ _ _ => rfl) rfl (Nat.le_refl _) (.refl _) (fun _ h => h) sized
 
 omit H in
 theorem Sent.pays {c : Address} (ne : c ≠ f.sender) :
@@ -896,6 +899,7 @@ theorem Sent.explained {ms : List Talk} (cert : Certificate cs) (safe : ¬ Colli
   have time : blockTime (Sent.world k f) = blockTime k := by unfold blockTime; rw [states]
   have x := run.explains cert safe r sane.start sized' (fun C h => Eq.mpr (congrArg C.package.Ticks time) (ticks C h)) solid' proper
   have warm : Warmer k (Sent.world k f) := ⟨fun _ h => h,fun _ _ h => h⟩
+  have settled : CodeStays k (Sent.world k f) := fun c h => by rw [codes]; exact h
   have apart (c C) (m : (c,C) ∈ r) : c ≠ f.sender := fun e => solid c C m (e ▸ sent.sender)
   have ends {s : Ours} (grown : Grown cs r (start (Sent.world k f) f).journal ms s a) (ok : a.exit.success = true) :
       Solid s a.pending ∧ Sized a.pending ∧ (∀ c C, (c,C) ∈ r → (c,C) ∈ s) ∧ Born cs ms s :=
@@ -903,13 +907,13 @@ theorem Sent.explained {ms : List Talk} (cert : Certificate cs) (safe : ¬ Colli
   by_cases ours : ∃ C, (f.owner,C) ∈ r
   · obtain ⟨C,m⟩ := ours
     have ⟨l,s,call,grown,full⟩ := x.called fin fun _ _ => sent.code
-    refine ⟨l ++ [],s,.enter ⟨m,sent.code,nofun,fun c D m => Sent.pays (apart c D m),time,Nat.le_of_eq same,warm,sized',sane⟩
+    refine ⟨l ++ [],s,.enter ⟨m,sent.code,nofun,fun c D m => Sent.pays (apart c D m),time,Nat.le_of_eq same,warm,settled,sized',sane⟩
       call ?_,full.append .nil,ends grown⟩
     unfold settle; exact .done _
   · have none_ : ∀ C, (f.owner,C) ∉ r := fun C m => ours ⟨C,m⟩
     have ⟨l,w,steps,done,grown,full⟩ := x.other none_
     have moves : Steps cs asked false ⟨k,r⟩ l w := by
-      refine .drift (.same (fun c C m => ?_) time (Nat.le_of_eq same) warm sized') steps.freely
+      refine .drift (.same (fun c C m => ?_) time (Nat.le_of_eq same) warm settled sized') steps.freely
       rw [Sent.pays (apart c C m),ite_eq_right fun e : c = f.owner => none_ C (e ▸ m)]; rfl
     refine ⟨l ++ [],w.ours,?_,full.append .nil,ends grown⟩
     split

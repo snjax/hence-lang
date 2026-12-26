@@ -125,7 +125,7 @@ structure Placed (o : Operands) (s : Sym) (cost : Nat) (t : Sym) where
   room : o.room.num? = some (32*words)
   few : words ≤ longest
   fuel : ∃ x, s.fuel = some x ∧ o.gas = .var x
-  closed : o.outside.shut s = true ∨ o.static = true ∧ s.still = true ∨ o.outside.open_ s ≠ []
+  closed : o.outside.shut s = true ∨ o.static = true ∧ s.still = true ∨ o.outside.open_ o.static s ≠ []
   pays : o.static = true ∨ o.value.num? = some 0 ∨ .readOnly false ∈ s.path
   flat : s.flat = true
 
@@ -135,7 +135,7 @@ variable {o : Operands} (h : Placed o s cost t)
 def memory : Nat := 32 * EVM.words (max s.mem.size (max (endOf h.i h.n) (endOf h.out (32*h.words))))
 
 def sent : Sent := ⟨s.vars,o.static,o.target,if o.static then .lit 0 else o.value,
-  (s.mem.slice 0 h.memory).slice h.i h.n,s.logs,o.outside.open_ s,none⟩
+  (s.mem.slice 0 h.memory).slice h.i h.n,s.logs,o.outside.open_ o.static s,none⟩
 
 /-- What the machine of Cancun can charge. -/
 def least : Nat := memCost h.memory - memCost s.mem.size + 2600 +
@@ -150,8 +150,8 @@ theorem least_le : h.least ≤ h.price := Nat.le_add_right _ _
 def after : Sym := {s.step (.var s.vars :: o.rest) with
   mem := (s.mem.slice 0 h.memory).put h.out (heard s.vars h.words)
   ret := some s.vars, outer := s.vars, vars := s.vars+2, logs := [], fuel := none
-  epoch := if (o.outside.open_ s).isEmpty then s.epoch else s.vars
-  writes := if (o.outside.open_ s).isEmpty then s.writes else []
+  epoch := if (o.outside.open_ o.static s).isEmpty then s.epoch else s.vars
+  writes := if (o.outside.open_ o.static s).isEmpty then s.writes else []
   sent := h.sent :: s.sent
   path := .test (.bin .lt (.var s.vars) (.lit 2)) true :: s.path}
 end Placed
@@ -703,7 +703,7 @@ theorem fits (some_ : h.words ≠ 0) : h.out + 32*h.words ≤ h.memory := by
 theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) (st : s.stack = o.stack)
     (scope : s.within s.vars = true) (own : ρ.frame.codeAt = ρ.frame.owner) {b : Outcome} {q : Process}
     (done : q = finishCall (ticket p (h.message ρ)) b)
-    (calm : Calm ρ.frame.owner (o.outside.open_ s) p.journal q.journal) (u : String → List Nat → Nat)
+    (calm : Calm ρ.frame.owner (o.outside.open_ o.static s) p.journal q.journal) (u : String → List Nat → Nat)
     (peer : q.journal.warm (o.target.address ρ) = true)
     (sized : (q.journal.ledger.code (o.target.address ρ)).length < modulus)
     (size : (World.Calls.data b.exit).length < 2^64) (rich : q.journal.ledger.balance ρ.frame.owner < modulus) :
@@ -741,7 +741,7 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
   · rw [← e]
     refine wf.hears pos (by split <;> decide) sized (by rw [data_]; exact size)
       (by rw [slice_length]; exact h.words_few) ?_ ?_ rich
-    · by_cases shut : o.outside.open_ s = []
+    · by_cases shut : o.outside.open_ o.static s = []
       · rw [calm.store shut,at_.links.store]; exact over_lt wf (wf.store s.epoch) _
       · exact calm.words shut
     · rw [calm.brief,at_.links.tstore]; exact over_lt wf (wf.tstore s.epoch) _
@@ -779,21 +779,21 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
       · intro a _
         change _ = (σ.world s.vars).ledger.state.current a ∧ _ = (σ.world s.vars).ledger.state.transient a
         rw [world]; exact ⟨rfl,rfl⟩
-      · by_cases shut : o.outside.open_ s = []
+      · by_cases shut : o.outside.open_ o.static s = []
         · have a : h.after.writes = s.writes := by unfold after; rw [shut]; rfl
           have b : h.after.epoch = s.epoch := by unfold after; rw [shut]; rfl
           rw [a,b,frame,calm.store shut,← frame,links.store]
-        · have no : (o.outside.open_ s).isEmpty = false := by simpa using shut
+        · have no : (o.outside.open_ o.static s).isEmpty = false := by simpa using shut
           have a : h.after.writes = [] := by unfold after; simp only [no]; rfl
           have b : h.after.epoch = s.vars := by unfold after; simp only [no]; rfl
           rw [a,b]
           change _ = (σ.world s.vars).ledger.state.current σ.frame.owner
           rw [world]
       · rw [frame,calm.brief,← frame,links.tstore]
-        by_cases shut : o.outside.open_ s = []
+        by_cases shut : o.outside.open_ o.static s = []
         · have b : h.after.epoch = s.epoch := by unfold after; rw [shut]; rfl
           rw [b]; rfl
-        · have no : (o.outside.open_ s).isEmpty = false := by simpa using shut
+        · have no : (o.outside.open_ o.static s).isEmpty = false := by simpa using shut
           have b : h.after.epoch = s.vars := by unfold after; simp only [no]; rfl
           have e : σ.tstore s.vars = s.twrites.over σ (σ.tstore s.epoch) := by
             change (σ.world s.vars).ledger.state.transient σ.frame.owner = _

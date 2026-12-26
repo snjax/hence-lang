@@ -258,28 +258,28 @@ theorem over_append [Hash] {ρ : Val} (us ws : Writes) (f : Nat → Nat) :
 /-- Transient storage is what the frame made of that at entry, because others
 never change it. After a call that left methods open storage starts anew. -/
 def Kept (ρ : Val) (s : Sym) : Prop :=
-  s.epoch = 0 ∨ s.twrites ≠ [] ∧ s.twrites.over ρ (ρ.tstore s.epoch) = s.twrites.over ρ (ρ.tstore 0)
+  s.epoch = 0 ∨ s.twrites.over ρ (ρ.tstore s.epoch) = s.twrites.over ρ (ρ.tstore 0)
 
 omit H in
 theorem Kept.eq [Hash] {ρ : Val} {s : Sym} (h : Kept ρ s) :
     s.twrites.over ρ (ρ.tstore s.epoch) = s.twrites.over ρ (ρ.tstore 0) := by
   rcases h with e | h
   · rw [e]
-  · exact h.2
+  · exact h
 
 omit H in
 theorem Kept.grow [Hash] {ρ : Val} {s t : Sym} (h : Kept ρ s) (e : t.epoch = s.epoch)
     (more : ∃ us, t.twrites = us ++ s.twrites) : Kept ρ t := by
   obtain ⟨us,more⟩ := more
-  rcases h with h | ⟨some_,h⟩
+  rcases h with h | h
   · exact .inl (e.trans h)
-  · refine .inr ⟨by rw [more]; exact fun n => some_ (List.append_eq_nil_iff.mp n).2,?_⟩
+  · refine .inr ?_
     rw [more,e,over_append,over_append,h]
 
 theorem Agree.kept (h : Agree n ρ σ) (ok : s.within n = true) (k : Kept ρ s) : Kept σ s := by
   simp only [Sym.within,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_,ts⟩,_⟩,_⟩,_⟩,_⟩,ep⟩,_⟩,_⟩,_⟩ := ok
-  refine k.imp_right fun ⟨some_,k⟩ => ⟨some_,?_⟩
+  refine k.imp_right fun k => ?_
   rw [h.over ts,h.over ts,Val.tstore,Val.tstore,h.world _ ep,h.world _ h.pos,h.frame]
   exact k
 

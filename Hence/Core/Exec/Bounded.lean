@@ -38,6 +38,17 @@ theorem Spec.Counts.moves (h : P.spec.Counts x) (free : P.spec.assumes = []) {no
     have meanwhile := ihm ⟨safe.1.1,safe.2.1.holds now⟩
     exact ihr _ (free.2 _ a) meanwhile.2 (safe.2.2 _ a ⟨meanwhile.1,Spec.claimed_nil⟩ (free.1 a))
 
+theorem Spec.Counts.shown (h : P.spec.Counts x) (free : P.spec.assumes = []) {now : Nat} {f : Spec.Flow}
+    {s t : Spec.State} (shown : P.AtCall me now f t) (open_ : f.Free) (has : x.Holds s)
+    (safe : Spec.Safe P.spec [] x.Step s f) : Spec.Valid P.spec t ∧ x.Holds t := by
+  induction shown generalizing s with
+  | here => exact ⟨safe.1.1,safe.2.1.holds has⟩
+  | shut s' a _ ih => exact ih (open_.2 s' a) has (safe s' a (open_.1 a))
+  | window during a _ ih =>
+    have meanwhile := h.moves free during ⟨safe.1.1,safe.2.1.holds has⟩
+    exact ih (open_.2 _ a) meanwhile.2 (safe.2.2 _ a ⟨meanwhile.1,Spec.claimed_nil⟩ (open_.1 a))
+
+/-- Every state that a history reaches is within the limits. -/
 theorem Open.Reached.limits (limited : P.spec.Limited P.limits) {s : Spec.State} (h : Open.Reached P me s) :
     ∀ l ∈ P.limits, l.Holds s := by
   intro l mem
@@ -53,6 +64,8 @@ theorem Open.Reached.limits (limited : P.spec.Limited P.limits) {s : Spec.State}
     rw [Option.some.inj e] at safe
     exact ⟨safe.1.1,safe.2.holds (.empty x)⟩
   | later _ moves ih => exact counts.moves free moves ih
+  | @during _ s _ c i _ _ real shown ih =>
+    exact counts.shown free shown (Spec.enter_free free s c i) ih.2 (counts.lasts s c i real.real ih.1)
 
 /-- Every state that a history reaches is within the limits. -/
 theorem Open.Since.limits (limited : P.spec.Limited P.limits) {o : Open.Origin}

@@ -55,7 +55,7 @@ theorem Package.says_alone {P : Package} (none_ : P.Unaided) (q : Spec.Request) 
 def Package.Resumes (P : Package) [EVM.Hash] (asked : List EVM.Bytes) (me : World.Address) (v : Talk) :
     Option Spec.Window → Spec.State → Prop
   | none, _ => True
-  | some w, s => P.At asked (Sound.account me v.after) (.busy (some {w with state := s}))
+  | some w, s => P.At asked (Sound.account me v.after) (P.waiting {w with state := s})
 
 /-- Along the flow, each of these calls got an answer of which `says` is true. -/
 inductive Package.Honest (P : Package) [EVM.Hash] (asked : List EVM.Bytes) (me : World.Address) (says : Says) :

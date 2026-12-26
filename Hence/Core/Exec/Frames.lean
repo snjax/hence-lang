@@ -221,7 +221,7 @@ theorem Tells.sincere {says : Says} {flow f : Spec.Flow} {pre : List Sent} (h : 
       · cases w with
         | none => trivial
         | some w =>
-          obtain ⟨q',u,k',follows,_,_,_,back⟩ := head.window under.1
+          obtain ⟨_,q',u,k',follows,_,_,_,back⟩ := head.window under.1
           cases follows.unique before
           exact back
 
@@ -240,9 +240,9 @@ theorem Tells.walk {flow f : Spec.Flow} {pre : List Sent} (h : Tells P asked me 
       rw [List.map_append]
       exact before.append (.call none_ sends (.nil _))
     | @window q w k _ _ _ some_ same sends tail =>
-      obtain ⟨q',u,k',follows,phase,moves,still,back⟩ := head.window some_
+      obtain ⟨names,q',u,k',follows,phase,moves,still,back⟩ := head.window some_
       cases follows.unique before
-      refine .window (head.sends q sends) phase moves still back ?_
+      refine .window (head.sends q sends) names phase moves still back ?_
       rw [head.reply q sends]
       refine ih ?_ tail
       rw [List.map_append]
@@ -670,7 +670,7 @@ theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frame
   refine ⟨fun e path fair served honest act => acts cert (needs _) e path fair served honest act,?_,?_,
     fun e path fair served => (reaches cert (needs _) e path fair served).fed⟩
   · intro _ asked me j f φ vs p t e path fair served act
-    obtain ⟨⟨_,c,σ,s,ls,hot,hs,new,_,_,_,set,stage,none_,_,_,shown,past,_⟩,_⟩ := reaches cert (needs _) e path fair served
+    obtain ⟨⟨_,c,σ,s,ls,hot,hs,new,_,_,base,set,stage,none_,sent,tells,shown,past,_⟩,_⟩ := reaches cert (needs _) e path fair served
     have go := Sound.top_enter act
     obtain ⟨_,known,aided⟩ := set.world
     cases stage.turn set.toScene known aided set.kids (set.image stage.at_) (by rw [question_enter go]; nofun) set.asks
@@ -688,7 +688,7 @@ theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frame
       refine ⟨fun own => ⟨same.symm.trans own,own ▸ Sound.enter_held go plain⟩,?_⟩
       rcases phase with x | ⟨_,x⟩
       · exact ⟨_,entry_at.mpr x,nofun⟩
-      · exact ⟨_,entry_at.mpr x,fun _ h => h⟩
+      · exact ⟨_,entry_at.mpr x,fun _ h => .inl h⟩
     | @call _ _ m _ _ _ x _ _ _ _ _ _ _ plain same _ _ _ phase =>
       have x : Action.enter t = .enter (ticket p m) := by
         rcases x with x | ⟨_,_,x,_⟩
@@ -696,10 +696,21 @@ theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frame
         · rw [go] at x; contradiction
       cases x
       refine ⟨fun own => ⟨same.symm.trans own,own ▸ Sound.enter_held go plain⟩,?_⟩
-      rcases phase with ⟨_,x | ⟨_,x⟩⟩ | ⟨_,_,_,_,_,_,x⟩
+      rcases phase with ⟨_,x | ⟨_,x⟩⟩ | ⟨_,_,q,u,k,follows,_,x⟩
       · exact ⟨_,entry_at.mpr x,nofun⟩
-      · exact ⟨_,entry_at.mpr x,fun _ h => h⟩
-      · exact ⟨_,entry_at.mpr x,nofun⟩
+      · exact ⟨_,entry_at.mpr x,fun _ h => .inl h⟩
+      · refine ⟨_,entry_at.mpr x,fun t is => ?_⟩
+        by_cases free : P.guard = none
+        · -- the specification stands at this call, so it shows this state
+          have walk := tells.walk (.nil _) (by rw [sent,List.reverse_reverse] at follows; exact follows)
+          rw [base] at walk
+          rw [Package.waiting_none free] at is
+          cases is
+          have shows := walk.shown .here
+          match φ, e.at_, shows with
+          | .idle v, _, shows => exact .inr ⟨free,v,rfl,shows⟩
+          | .busy _, at_, _ => exact absurd free at_.guarded
+        · rw [Package.waiting_some free] at is; cases is
   · intro _ asked me j f φ vs p e path fair served bad
     obtain ⟨⟨_,c,σ,s,ls,hot,hs,new,_,_,_,set,stage,none_,_,_,shown,past,_⟩,_⟩ := reaches cert (needs _) e path fair served
     have img := set.image stage.at_

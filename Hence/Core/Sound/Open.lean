@@ -40,6 +40,9 @@ structure Warmer (j k : State) : Prop where
   accounts : ∀ a, j.warm a = true → k.warm a = true
   slots : ∀ a x, j.warmSlot a x = true → k.warmSlot a x = true
 
+/-- An account that has code still has code. -/
+def CodeStays (j k : State) : Prop := ∀ a, j.ledger.code a ≠ [] → k.ledger.code a ≠ []
+
 /-- Contracts of ours that exist, with their packages. -/
 abbrev Ours := List (Address × Child)
 
@@ -58,6 +61,8 @@ structure Drift (static : Bool) (w : Chain) (k : State) : Prop where
   /-- Nobody makes ether within a transaction. -/
   ether : supply k.ledger.balance ≤ supply w.state.ledger.balance
   warm : Warmer w.state k
+  /-- Code does not vanish within a transaction. A SELFDESTRUCT removes it at the end. -/
+  codes : CodeStays w.state k
   sized : Sized k
 
 /-- Other code calls one of our contracts, with any caller, input, value and
@@ -71,6 +76,7 @@ structure Enters (static : Bool) (w : Chain) (C : Child) (f : Frame) (k : State)
   time : blockTime k = blockTime w.state
   ether : supply k.ledger.balance ≤ supply w.state.ledger.balance
   warm : Warmer w.state k
+  codes : CodeStays w.state k
   sized : Sized k
   /-- Value, gas and the length of the input are machine words, and less than
       `2^256` wei exist. -/
@@ -236,6 +242,10 @@ inductive Reached (P : Package) (me : Address) : Spec.State → Prop
       (flow : (P.spec.create c args).Permits [] (.success r)) : Reached P me r.state
   | later {now : Nat} {s t : Spec.State} (past : Reached P me s) (moves : P.Moves me now none s t) :
       Reached P me t
+  /-- A contract without a lock can be entered during its own calls. It is then in the state that the
+      specification shows at this call. A contract with a lock never looks idle meanwhile. -/
+  | during {now : Nat} {s t : Spec.State} {c : Spec.Ctx} {i : Spec.Input} (past : Reached P me s) (free : P.guard = none)
+      (real : Genuine me now c) (shown : P.AtCall me now (P.turn none s c i) t) : Reached P me t
 
 /-- Any number of transactions lead from `s` to `t`. -/
 inductive Onward (P : Package) (me : Address) (s : Spec.State) : Spec.State → Prop
@@ -518,6 +528,7 @@ structure Fair (me : Address) (R : Rules) (t : Call) (b : Outcome) : Prop where
   size : (data b.exit).length < 2^64
   ether : supply b.pending.ledger.balance ≤ supply t.entry.ledger.balance
   warm : Warmer t.entry b.pending
+  codes : CodeStays t.entry b.pending
   sized : Sized b.pending
   keeps : R.Inv (account me t.entry) → R.Inv (account me b.pending) ∧
     R.Rel (account me t.entry) (account me b.pending)
@@ -557,13 +568,14 @@ structure Frames (P : Package) : Prop where
     ∃ ψ, P.Acts asked j f φ vs (close j p e left) ψ ∧ P.At asked (account me (close j p e left).pending) ψ
   /-- Every call is made in a phase, and never runs other code for the account.
       If the contract looks idle meanwhile, its state is the one it was entered
-      in. Without this the theorem would be false (an argument on paper, Lean has
+      in, or it has no lock and the specification shows this state at the call. Without this the theorem would be false (an argument on paper, Lean has
       not checked it): when gas is low, the code could write a state that the
       specification never reaches, call somebody without a lock, and fail.
       `acts` allows that, but whoever enters during the call sees this state. -/
   calls : ∀ [Hash] {asked me j f φ vs p t}, Entry P asked me j f φ → Path asked (start j f) vs p →
     Fairly me (P.rules asked me) vs → P.Served vs → LocalCreate.step p = .enter t →
-    Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ ∧ ∀ s, χ = .idle s → φ = .idle s
+    Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ ∧ ∀ s, χ = .idle s → φ = .idle s ∨
+      P.guard = none ∧ ∃ u, φ = .idle u ∧ P.AtCall me (blockTime j) (P.turn none u (ctx j f) (Abi.input P.spec f.data)) s
   /-- No instruction outside the machine is ever reached. -/
   known : ∀ [Hash] {asked me j f φ vs p}, Entry P asked me j f φ → Path asked (start j f) vs p →
     Fairly me (P.rules asked me) vs → P.Served vs → LocalCreate.step p ≠ .unsupported

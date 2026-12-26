@@ -43,11 +43,13 @@ theorem Fair.of_run (go : step p = .enter t) (fit : Fit p) (sized : Sized p.jour
   have ⟨_,run⟩ := Runs.of_eval _ (Nat.lt_succ_self _) (run_eval ran) known
   have sized' := enter_sized go sized
   have fin := run.ending (fit.enter go).start sized'
-  refine ⟨fin.gas,fin.size,Nat.le_of_eq (supply_run ran),?_,?_,fun inv => rely cheap routed (fit.enter go) inv known ran,
+  refine ⟨fin.gas,fin.size,Nat.le_of_eq (supply_run ran),?_,?_,?_,fun inv => rely cheap routed (fit.enter go) inv known ran,
     fun ro => ?_⟩
   all_goals cases ok : b.exit.success
   · rw [fin.bad ok]; exact .refl _
   · exact (fin.good ok).1.warm
+  · rw [fin.bad ok]; exact fun _ h => h
+  · exact (fin.good ok).1.stays
   · rw [fin.bad ok]; exact sized'
   · exact (fin.good ok).2
   · rw [fin.bad ok]

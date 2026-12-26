@@ -32,6 +32,7 @@ theorem Package.Aided.none {P : Package} (none_ : P.libraries = []) : P.Aided []
   ⟨nofun,nofun,fun _ => by rw [none_]; rfl⟩
 
 /-- What the executor knows about the world outside. -/
-abbrev Package.outside (P : Package) (helps : List Help) : Exec.Outside := ⟨P.guard,P.windows,P.children,helps⟩
+abbrev Package.outside (P : Package) (helps : List Help) : Exec.Outside := 
+  ⟨P.guard,P.windows,P.children,helps,P.spec.methods.map (·.name)⟩
 
 end Hence.Core

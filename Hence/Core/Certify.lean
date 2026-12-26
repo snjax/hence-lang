@@ -575,6 +575,9 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
       ("except",toJson C.upgrade.except),
       ("removed",toJson (removed C.old.spec P.spec)),("narrowed",toJson (narrowed C.old.spec P.spec)),
       ("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
+    -- contracts that have no lock and let others in during a call
+    ("unlocked",toJson ((P :: others.map (·.2.package)).filterMap fun Q =>
+      if Q.guard.isNone && (Q.spec.methods ++ Q.spec.receive.toList).any (!·.body.during.isEmpty) then some Q.spec.name else none)),
     ("axioms",names logic)]
   logInfoAt name m!"hence-report {(Json.mkObj (found ++ Tactic.Trust.json native solved)).compress}"
 
