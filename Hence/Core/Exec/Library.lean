@@ -59,7 +59,8 @@ private theorem mute_step {p : Process} (op : mute ((image p)[p.cpu.pc]?.getD 0)
       unfold World.Calls.parse
       split <;> first | rfl | (next h => rw [h] at op; exact absurd op (by decide)) |
         (next h _ => rw [h] at op; exact absurd op (by decide))
-    unfold beginCall
+    apply World.Calls.unsupported_begin
+    unfold World.Calls.dial
     dsimp only
     unfold image at none
     rw [none]

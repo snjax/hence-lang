@@ -60,6 +60,7 @@ def types (rows : List (Nat × Decl)) : M Globals := do
       let key ← locate line ({g with types := []}.resolve t)
       g := {g with types := (name,⟨key,true,none⟩) :: g.types}
     | _ => pure ()
+  let wide := rows.any fun | (_,.decodes _ _ _ answers) => answers | _ => false
   let mut interfaces : List (String × List PeerMethod) := []
   for (line,d) in rows do
     if let .interface name heads := d then
@@ -68,11 +69,13 @@ def types (rows : List (Nat × Decl)) : M Globals := do
         let (outputs,outs) ← g.signature ((h.outputs.getD []).map fun t => {type := some t})
         let (inputs,outputs) ← g.travels true s!"{name}.{h.name}" inputs outputs
         let said := ((g.outside false s!"{name}.{h.name}" h.params.length).bind (·.said)).getD h.name
-        return {name := h.name, sig := ⟨said,inputs,outputs,h.view,h.payable⟩, inputs := ins, outputs := outs}
+        return {name := h.name, sig := ⟨said,inputs,outputs,h.view,h.payable,wide⟩, inputs := ins, outputs := outs}
       interfaces := (name,ms) :: interfaces
   let link (p : Peer) : M (List PeerMethod × Trust) := do
     let some ms := interfaces.lookup p.interface | throw s!"unknown interface {p.interface}"
-    return (ms,trustOf p.trust)
+    -- The answers of a certified contract have their types.
+    let trust := trustOf p.trust
+    return (if trust matches .certified _ then ms.map fun m => {m with sig := {m.sig with wide := false}} else ms,trust)
   let mut linked := []
   for (line,d) in rows do
     match d with
@@ -516,9 +519,9 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
   let mut decoding : Spec.Decoding := {}
   for (line,d) in rows do
     match d with
-    | .decodes short created wide =>
+    | .decodes short created wide answers =>
       if decoding != {} then throw s!"line {line}: second line about decoding"
-      decoding := {short,created,wide}
+      decoding := {short,created,wide,answers}
     | .transition name ps body =>
       locate line (b.g.checkNames ps)
       -- Check it even if nobody uses it.

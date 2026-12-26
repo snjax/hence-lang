@@ -36,7 +36,7 @@ def results (outs : List Spec.Slot) (data : Bytes) : Option (List Nat) :=
   else some (values (Spec.flat outs)
     ((List.range (words outs)).map fun i => EVM.read 32 (data.drop (32*i))))
 
-/-- What the caller makes of the end of a call. `code` is the code of the target
+/-- What the caller makes of the end of a call. Old code cuts the values of an answer to their types, see `Spec.Decoding`. `code` is the code of the target
     after the call. A contract that reverts can say why, with any bytes. All other
     failures say nothing: without gas or with INVALID it returns no data, and an
     answer of the wrong form is no reason. Like in Solidity a method call to an address
@@ -46,7 +46,7 @@ def results (outs : List Spec.Slot) (data : Bytes) : Option (List Nat) :=
 def reply (code : Bytes) : Spec.Request → Exit → Spec.Reply
   | .call _ _ sig _ _, .returned data =>
     if code = [] ∧ (data = [] ∨ sig.outputs = []) then .failed []
-    else ((results sig.outputs data).map .returned).getD (.failed [])
+    else ((results sig.outputs data).map fun vs => .returned (cuts sig.wide sig.outputs vs)).getD (.failed [])
   | .send .., .returned _ => .returned []
   | _, .reverted data => .failed data
   | _, _ => .failed []
@@ -58,6 +58,9 @@ inductive Event where
   /-- No call was made: the depth limit, or not enough ether. -/
   | refused
   | called (t : Call) (b : Outcome)
+  /-- A contract that the machine itself contains has answered, see `World.Calls.builtin`. It runs no code, calls
+      nobody and changes nothing. -/
+  | answered (t : Call) (b : Outcome)
   /-- The frame after CREATE. The new address, or zero, is on its stack. -/
   | created (q : Process)
 
@@ -91,12 +94,12 @@ def budget (v : Talk) : Nat :=
 def given (v : Talk) : Nat :=
   match v.result with
   | .refused => 0
-  | .called t _ => t.child.gas
+  | .called t _ | .answered t _ => t.child.gas
   | .created _ => v.budget - v.budget/64
 
 def reply (v : Talk) (q : Spec.Request) : Spec.Reply :=
   match v.result, q with
-  | .called t b, _ => Abi.reply (b.pending.ledger.code t.child.codeAt) q b.exit
+  | .called t b, _ | .answered t b, _ => Abi.reply (b.pending.ledger.code t.child.codeAt) q b.exit
   | .created p, .create .. =>
     match p.cpu.stack with
     | [] | 0 :: _ => .failed p.returnData
@@ -108,14 +111,18 @@ def after (v : Talk) : State :=
   match v.result with
   | .refused => v.parent.journal
   | .called t b => (resume t b).journal
+  | .answered t b => (finishCall t b).journal
   | .created q => q.journal
 
 /-- The gas the other contract used up. -/
 def used (v : Talk) : Nat :=
   match v.result with
   | .refused => 0
-  | .called t b => t.child.gas - b.gasLeft
+  | .called t b | .answered t b => t.child.gas - b.gasLeft
   | .created q => v.budget - q.env.gas
+
+/-- Nobody else ran, so nothing has changed, and nobody could enter this contract meanwhile. -/
+def Idle (v : Talk) : Prop := v.result = .refused ∨ ∃ t b, v.result = .answered t b
 
 end Talk
 
@@ -236,6 +243,7 @@ def talks : Nat → Process → List Talk
       if Creates p then ⟨p,.created q⟩ :: talks fuel q else
       match beginCall p with
       | .refused _ => ⟨p,.refused⟩ :: talks fuel q
+      | .answered t b => ⟨p,.answered t b⟩ :: talks fuel q
       | _ => talks fuel q
     | .enter t => match run t.entry t.child with
       | none => []
@@ -458,8 +466,9 @@ def Package.Sends (P : Package) (v : Talk) : Spec.Request → Prop
 inductive Package.Walk (P : Package) [Hash] (asked : List Bytes) (me : Address) (now : Nat) (φ : Phase) :
     Spec.Flow → List Talk → Spec.Flow → Prop
   | nil (g : Spec.Flow) : Walk P asked me now φ g [] g
-  /-- A call that the machine refused had no effect and may be ignored. -/
-  | skip {f g : Spec.Flow} {v : Talk} {rest : List Talk} (refused : v.result = .refused)
+  /-- A call that the machine refused had no effect and may be ignored. The same is true if the machine itself has
+      answered it: code can copy memory through address 4, and the specification does not have to say so. -/
+  | skip {f g : Spec.Flow} {v : Talk} {rest : List Talk} (idle : v.Idle)
       (tail : Walk P asked me now φ f rest g) : Walk P asked me now φ f (v :: rest) g
   /-- Every entry is closed meanwhile. A static call may leave them open if the
       frame has not changed anything yet, because only views can be used then.
@@ -496,7 +505,7 @@ structure Alone (me : Address) (j k : State) (own : List EVM.Storage.Log) : Prop
 inductive Threads (me : Address) : State → List Talk → List EVM.Storage.Log → State → Prop
   | last {j k : State} {own : List EVM.Storage.Log} (alone : Alone me j k own) : Threads me j [] own k
   | skip {j k : State} {v : Talk} {rest : List Talk} {own : List EVM.Storage.Log}
-      (refused : v.result = .refused) (tail : Threads me j rest own k) : Threads me j (v :: rest) own k
+      (idle : v.Idle) (tail : Threads me j rest own k) : Threads me j (v :: rest) own k
   | call {j k : State} {v : Talk} {rest : List Talk} {own more : List EVM.Storage.Log}
       (alone : Alone me j v.parent.journal own) (tail : Threads me v.after rest more k) :
       Threads me j (v :: rest) (own ++ more) k
@@ -507,7 +516,7 @@ inductive Threads (me : Address) : State → List Talk → List EVM.Storage.Log 
 def Fed (gas claim : Nat) : List Talk → Prop
   | [] => True
   | v :: rest => (match v.result with
-      | .refused => True
+      | .refused | .answered _ _ => True
       | _ => (gas-claim) - (gas-claim)/64 ≤ v.given) ∧
     Fed (gas - v.used) claim rest
 
@@ -669,7 +678,7 @@ theorem Package.Walk.shown {g h : Spec.Flow} {vs : List Talk} {t : Spec.State}
   | shut s _ _ _ ih => exact .shut s _ (ih rest)
   | window _ _ _ moves _ _ ih => exact .window moves _ (ih rest)
 
-theorem Package.Walk.skips (g : Spec.Flow) : ∀ vs : List Talk, (∀ v ∈ vs, v.result = .refused) →
+theorem Package.Walk.skips (g : Spec.Flow) : ∀ vs : List Talk, (∀ v ∈ vs, v.Idle) →
     P.Walk asked me now φ g vs g
   | [], _ => .nil g
   | v :: vs, h => .skip (h v List.mem_cons_self)
@@ -739,6 +748,7 @@ theorem children_talks {n : Nat} (low : p.env.gas < n) (done : eval entry p = so
       · exact List.mem_cons_of_mem _ mem
       split
       · exact List.mem_cons_of_mem _ mem
+      · exact List.mem_cons_of_mem _ mem
       · exact mem
     | enter t =>
       have came := entered_step act
@@ -756,9 +766,9 @@ theorem children_talks {n : Nat} (low : p.env.gas < n) (done : eval entry p = so
         · obtain ⟨v,mem,c,e⟩ := ih (by omega) done u m
           exact ⟨v,List.mem_cons_of_mem _ mem,c,e⟩
 
-/-- A frame without observations made no call that the machine accepted. -/
+/-- In a frame without observations nobody else ran. -/
 theorem talks_quiet {n : Nat} (low : p.env.gas < n) (done : eval entry p = some a)
-    (quiet : a.observed = []) : ∀ v ∈ talks n p, v.result = .refused := by
+    (quiet : a.observed = []) : ∀ v ∈ talks n p, v.Idle := by
   induction n generalizing p with
   | zero => omega
   | succ n ih =>
@@ -775,7 +785,11 @@ theorem talks_quiet {n : Nat} (low : p.env.gas < n) (done : eval entry p = some 
       split
       · intro v m
         rcases List.mem_cons.mp m with rfl | m
-        · rfl
+        · exact .inl rfl
+        · exact ih (by omega) done v m
+      · intro v m
+        rcases List.mem_cons.mp m with rfl | m
+        · exact .inr ⟨_,_,rfl⟩
         · exact ih (by omega) done v m
       · exact ih (by omega) done
     | enter t =>
@@ -833,6 +847,10 @@ theorem talks_time {n : Nat} : ∀ v ∈ talks n p, blockTime v.after = blockTim
       · exact List.forall_mem_cons.mpr ⟨⟨t,nofun⟩,tail⟩
       split
       · exact List.forall_mem_cons.mpr ⟨⟨rfl,nofun⟩,tail⟩
+      · next begins =>
+        refine List.forall_mem_cons.mpr ⟨⟨?_,nofun⟩,tail⟩
+        change blockTime (finishCall _ _).journal = _
+        rw [(answered begins).journal]; rfl
       · exact tail
     case enter t =>
       cases ran : run t.entry t.child <;> dsimp only
@@ -860,6 +878,7 @@ theorem talks_known {n : Nat} (fit : Fit p) (known : ∀ b ∈ (followCreate ent
       split
       · exact List.forall_mem_cons.mpr ⟨nofun,tail⟩
       split
+      · exact List.forall_mem_cons.mpr ⟨nofun,tail⟩
       · exact List.forall_mem_cons.mpr ⟨nofun,tail⟩
       · exact tail
     case enter t =>
@@ -909,6 +928,7 @@ theorem top_walk {R : Rules} (D : Disciplined me asked R) (solid : ∀ x, R.Inv 
       split
       · exact List.forall_mem_cons.mpr ⟨nofun,head⟩
       split
+      · exact List.forall_mem_cons.mpr ⟨nofun,head⟩
       · exact List.forall_mem_cons.mpr ⟨nofun,head⟩
       · exact head
     case enter t =>

@@ -37,15 +37,16 @@ private theorem copy_ok (p : Process) (op bs dst off size rest) {mem : Bool} (w 
 private def callAction : Begin Accounts Observation → Action
   | .exception => .halt .exception 0
   | .refused q => .next q
+  | .answered t a => .next (finishCall t a)
   | .entered t => .enter t
   | .unsupported => .unsupported
 
-private theorem call_ok (p : Process)
+private theorem dial_ok (p : Process)
     (other : parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack = .unsupported →
       supportedExtra ((image p)[p.cpu.pc]?.getD 0).toNat = false) :
     Fallthrough p ((image p)[p.cpu.pc]?.getD 0).toNat
-      (callAction (beginCall p)) := by
-  unfold beginCall
+      (callAction (dial p)) := by
+  unfold dial
   dsimp only
   split
   · exact other (by assumption)
@@ -61,6 +62,19 @@ private theorem call_ok (p : Process)
     split
     · trivial
     split <;> exact ⟨rfl, w⟩
+
+private theorem call_ok (p : Process)
+    (other : parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack = .unsupported →
+      supportedExtra ((image p)[p.cpu.pc]?.getD 0).toNat = false) :
+    Fallthrough p ((image p)[p.cpu.pc]?.getD 0).toNat
+      (callAction (beginCall p)) := by
+  have dials : Fallthrough p ((image p)[p.cpu.pc]?.getD 0).toNat (callAction (dial p)) := dial_ok p other
+  cases h : beginCall p with
+  | exception => trivial
+  | unsupported => rw [begin_unsupported h] at dials; exact dials
+  | refused q => rw [begin_refused h] at dials; exact dials
+  | entered t => rw [(begin_entered h).1] at dials; exact dials
+  | answered t a => rw [(answered h).dials] at dials; exact dials
 
 private theorem extra_ok (p : Process) :
     Fallthrough p ((image p)[p.cpu.pc]?.getD 0).toNat (extra p) := by

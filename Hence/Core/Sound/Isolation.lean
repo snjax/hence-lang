@@ -65,7 +65,8 @@ private theorem copy_quiet (bs dst off size rest) {mem : Bool} :
   · exact advance_quiet rfl
 
 private theorem refused_quiet (h : beginCall p = .refused q) : Quiet me p (.next q) := by
-  unfold beginCall at h
+  replace h := begin_refused h
+  unfold dial at h
   dsimp only at h
   split at h <;> try contradiction
   simp only [invoke] at h
@@ -74,6 +75,12 @@ private theorem refused_quiet (h : beginCall p = .refused q) : Quiet me p (.next
   split at h <;> try contradiction
   cases h
   exact ⟨rfl,rfl⟩
+
+private theorem answered_quiet {t : Call} {a : Outcome} (h : beginCall p = .answered t a) :
+    Quiet me p (.next (finishCall t a)) := by
+  have it := answered h
+  have own := (dialled it.dials).owner
+  exact ⟨by rw [it.journal]; rfl,own⟩
 
 private theorem extra_quiet (foreign : p.env.owner ≠ me) : Quiet me p (extra p) := by
   unfold extra
@@ -87,6 +94,7 @@ private theorem extra_quiet (foreign : p.env.owner ≠ me) : Quiet me p (extra p
     | exact copy_quiet ..
     | trivial
     | exact refused_quiet (by assumption)
+    | exact answered_quiet (by assumption)
     | skip
   apply advance_quiet
   simp only [account,blockTime,writeTransient,Account.mk.injEq,true_and,and_true]

@@ -41,8 +41,8 @@ structure Entered (p : Running S O) (t : Ticket S O) : Prop where
       t.msg.inOffset t.msg.inSize)
     (forwarded (p.env.gas - overhead p t.msg) t.msg.requested + stipend t.msg) = some t.child
 
-theorem entered (h : beginCall p = .entered t) : Entered p t := by
-  unfold beginCall at h
+theorem dialled (h : dial p = .entered t) : Entered p t := by
+  unfold dial at h
   dsimp only at h
   split at h <;> try contradiction
   next msg parsed =>
@@ -58,6 +58,148 @@ theorem entered (h : beginCall p = .entered t) : Entered p t := by
         next allowed =>
           cases h
           exact ⟨parsed, Nat.le_of_not_gt paid, by dsimp; omega, by omega, rfl, rfl, rfl, rfl, routed⟩
+
+/-- The caller while it waits. -/
+theorem dialled_shape (h : dial p = .entered t) :
+    t.suspended.env = {p.env with gas := t.suspended.env.gas} ∧
+    t.suspended.cpu = ⟨p.cpu.pc + 1,t.msg.rest,EVM.slice p.cpu.memory 0 (t.msg.memorySize p.cpu.memory)⟩ := by
+  unfold dial at h
+  dsimp only at h
+  split at h <;> try contradiction
+  simp only [invoke] at h
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  cases h
+  exact ⟨rfl,rfl⟩
+
+theorem begin_entered (h : beginCall p = .entered t) : dial p = .entered t ∧ t.builtin = none := by
+  unfold beginCall at h
+  split at h
+  · split at h
+    · contradiction
+    · cases h; exact ⟨by assumption,by assumption⟩
+  · next other => exact absurd h (other t)
+
+theorem begin_refused (h : beginCall p = .refused q) : dial p = .refused q := by
+  unfold beginCall at h
+  split at h
+  · split at h <;> contradiction
+  · exact h
+
+/-- A call from its operands. -/
+theorem begin_parsed (parsed : parse ((p.journal.ledger.code p.env.codeAt)[p.cpu.pc]?.getD 0) p.cpu.stack = .call m) :
+    beginCall p = match invoke p m with
+      | .entered t => match t.builtin with | some a => .answered t a | none => .entered t
+      | b => b := by
+  have dials : dial p = invoke p m := by unfold dial; dsimp only; rw [parsed]
+  unfold beginCall
+  rw [dials]
+  cases invoke p m <;> rfl
+
+/-- A DELEGATECALL is never answered by the machine. -/
+theorem begin_delegate (parsed : parse ((p.journal.ledger.code p.env.codeAt)[p.cpu.pc]?.getD 0) p.cpu.stack = .call m)
+    (kind : m.kind = .delegateCall) : beginCall p = invoke p m := by
+  have dials : dial p = invoke p m := by unfold dial; dsimp only; rw [parsed]
+  unfold beginCall
+  rw [dials]
+  split
+  · next t came =>
+    have same : t.msg = m := by
+      simp only [invoke] at came
+      split at came <;> try contradiction
+      split at came <;> try contradiction
+      split at came <;> try contradiction
+      cases came; rfl
+    have none_ : t.builtin = none := by unfold Ticket.builtin; rw [same,kind]; rfl
+    rw [none_,came]
+  · rfl
+
+theorem begin_exception (h : beginCall p = .exception) : dial p = .exception := by
+  unfold beginCall at h
+  split at h
+  · split at h <;> contradiction
+  · exact h
+
+theorem begin_unsupported (h : beginCall p = .unsupported) : dial p = .unsupported := by
+  unfold beginCall at h
+  split at h
+  · split at h <;> contradiction
+  · exact h
+
+theorem unsupported_begin (h : dial p = .unsupported) : beginCall p = .unsupported := by unfold beginCall; rw [h]
+
+theorem entered (h : beginCall p = .entered t) : Entered p t := dialled (begin_entered h).1
+
+/-- Only `beginCall` lets the machine answer. -/
+theorem dial_plain (p : Running S O) (t : Ticket S O) (a : Attempt (Journal S) O) : dial p ≠ .answered t a := by
+  intro h
+  unfold dial at h
+  dsimp only at h
+  split at h <;> try contradiction
+  simp only [invoke] at h
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  split at h <;> contradiction
+
+/-- The answer of the machine to a call that it finishes itself. -/
+structure Answered (p : Running S O) (t : Ticket S O) (a : Attempt (Journal S) O) : Prop where
+  dials : dial p = .entered t
+  plain : t.msg.kind = .call 0 ∨ t.msg.kind = .staticCall
+  still : a.pending = t.suspended.journal
+  silent : a.observed = []
+  gas : a.gasLeft ≤ t.child.gas
+  answer : ∃ price bs, builtin t.child.codeAt t.child.data = some (price,bs) ∧
+    (t.child.gas < price ∧ a.exit = .exception ∧ a.gasLeft = 0 ∨
+      price ≤ t.child.gas ∧ a.exit = .returned bs ∧ a.gasLeft = t.child.gas - price)
+
+theorem answered {a : Attempt (Journal S) O} (h : beginCall p = .answered t a) : Answered p t a := by
+  unfold beginCall at h
+  split at h
+  · next u dials =>
+    split at h
+    · next b made =>
+      cases h
+      unfold Ticket.builtin at made
+      split at made
+      · next free =>
+        cases it : builtin t.child.codeAt t.child.data with
+        | none => rw [it] at made; contradiction
+        | some x =>
+          rw [it,Option.map_some] at made
+          cases made
+          dsimp only
+          split
+          · next low => exact ⟨dials,free,rfl,rfl,Nat.zero_le _,x.1,x.2,it,.inl ⟨low,rfl,rfl⟩⟩
+          · next enough => exact ⟨dials,free,rfl,rfl,Nat.sub_le ..,x.1,x.2,it,.inr ⟨Nat.le_of_not_gt enough,rfl,rfl⟩⟩
+      · contradiction
+    · contradiction
+  · exact absurd h (dial_plain p t a)
+
+/-- It is the called contract itself that answers. -/
+theorem Answered.own {a : Attempt (Journal S) O} (h : Answered p t a) : t.child.codeAt = t.child.owner := by
+  have routed := (dialled h.dials).dispatch
+  unfold Frame.child at routed
+  rcases h.plain with e | e <;> rw [e] at routed
+  · dsimp only at routed
+    split at routed
+    · contradiction
+    · rw [← Option.some.inj routed]
+  · rw [← Option.some.inj routed]
+
+theorem Answered.free {a : Attempt (Journal S) O} (h : Answered p t a) : t.msg.transfer = 0 := by
+  unfold Message.transfer
+  rcases h.plain with e | e <;> rw [e]
+
+theorem Answered.journal {a : Attempt (Journal S) O} (h : Answered p t a) :
+    (finishCall t a).journal = p.journal.touch t.msg.target := by
+  have same : a.finish t.suspended.journal = t.suspended.journal := by
+    unfold Attempt.finish; split
+    · exact h.still
+    · rfl
+  unfold finishCall
+  dsimp only
+  rw [same,(dialled h.dials).touch]
 
 theorem gas (h : beginCall p = .entered t) :
     p.env.gas + stipend t.msg =

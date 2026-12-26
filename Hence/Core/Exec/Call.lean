@@ -46,9 +46,9 @@ theorem symEther_call {k m : Move} {v : W} (h : symEther s v k = m) : k = m ∨ 
     | exact .inr (.inr h.symm)
     | split at h
 
-/-- A call instruction, to another contract or to a library. -/
+/-- A call instruction, to another contract, to a library or to the machine itself. -/
 def Move.dials : Move → Prop
-  | .call .. | .aid .. => True
+  | .call .. | .aid .. | .copy .. => True
   | _ => False
 
 theorem symMake_dials {o : Outside} {v i n : W} {r : List W} : ¬ (symMake c o s v i n r).dials := by
@@ -177,6 +177,12 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
       | split at h
   next here =>
   split at h
+  · unfold symEcho at h
+    dsimp only at h
+    repeat' first
+      | contradiction
+      | split at h
+  split at h
   · contradiction
   next fuel =>
   split at h
@@ -254,6 +260,7 @@ theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
     repeat' first
       | contradiction
       | split at h
+      | (unfold symEcho at h; dsimp only at h)
   next a here =>
   unfold symAid at h
   split at h
@@ -530,12 +537,12 @@ theorem dials (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {b : UInt8} (op
     beginCall p = if p.env.gas < overhead p m then .exception else
       if p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < m.transfer then
         .refused (finishCall (ticket p m) ⟨(ticket p m).suspended.journal,.refused,(ticket p m).child.gas,[]⟩)
-      else .entered (ticket p m) := by
-  have begin_ : beginCall p = invoke p (h.message ρ) := by
-    unfold beginCall
-    change (match parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack with
-      | .unsupported => _ | .underflow => _ | .call m => _) = _
-    rw [here,at_.stack,st,Option.getD_some,h.parsed wf path op]
+      else match (ticket p m).builtin with
+        | some a => .answered (ticket p m) a
+        | none => .entered (ticket p m) := by
+  have begin_ := begin_parsed (p := p) (m := h.message ρ) (by
+    change parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack = _
+    rw [here,at_.stack,st,Option.getD_some,h.parsed wf path op])
   have pays : (h.message ρ).transfer = 0 ∨ p.env.readOnly = false := by
     rw [h.transfer_eq]
     rcases h.pays with e | e | e | e
@@ -543,12 +550,20 @@ theorem dials (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {b : UInt8} (op
     · left; rw [num_den (ρ := ρ) e]; split <;> rfl
     · exact .inr (readOnly_of at_ path e)
     · left; rw [W.vanishes_den wf path e]; split <;> rfl
-  exact begin_.trans (invoke_eq rich (by unfold message; cases o.static <;> nofun) pays)
+  dsimp only
+  rw [begin_,invoke_eq rich (by unfold message; cases o.static <;> nofun) pays]
+  by_cases low : p.env.gas < overhead p (h.message ρ)
+  · simp only [low,↓reduceIte]
+  by_cases no : p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < (h.message ρ).transfer
+  · simp only [low,no,↓reduceIte]
+  · simp only [low,no,↓reduceIte]
+    cases (ticket p (h.message ρ)).builtin <;> rfl
 
 theorem steps {b : UInt8} (op : b.toNat = o.opcode) (here : (image p)[p.cpu.pc]? = some b) :
     step p = match beginCall p with
     | .exception => .halt .exception 0
     | .refused q => .next q
+    | .answered t a => .next (finishCall t a)
     | .entered t => .enter t
     | .unsupported => .unsupported := by
   have op' : opcode p = o.opcode := by unfold opcode; rw [here]; exact op

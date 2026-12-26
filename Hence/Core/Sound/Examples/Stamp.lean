@@ -57,7 +57,7 @@ theorem sane (code : EVM.Bytes) : Sane (world code) frame where
     unfold supply
     change total (held fun _ => 0) _ < _
     rw [none_]; exact Nat.two_pow_pos 256
-  gas := by decide
+  gas := by change 2^32 ≤ allowance 0; decide
   value := by decide
   data := by decide
 

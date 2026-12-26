@@ -170,9 +170,9 @@ theorem Steps.stalled {p q : Process} {t : Call} (a : Steps p q) (act : step q =
 
 /-- The frame arrives at the call with the arguments in memory. -/
 theorem relay {R : Bytes} {me : Address} {before : Nat} {after : Nat → Nat} {verdict : Bool → State → Bytes → Exit}
-    {world : State → State} {g pc w len q o oo : Nat} {st : List Nat} {m : Bytes} (native : precompile f.codeAt = false)
+    {world : State → State} {g pc w len q o oo : Nat} {st : List Nat} {m D : Bytes} (native : precompile f.codeAt = false)
     (owner : f.owner = me) (code : j.ledger.code f.codeAt = R) (same : K.ledger.code = j.ledger.code)
-    (go : Goes before (start j f) (put (start j f) g ⟨pc,q::w::o::len::oo::0::st,m⟩ K)) (all : g ≤ q)
+    (go : Goes before (start j f) (put {start j f with returnData := D} g ⟨pc,q::w::o::len::oo::0::st,m⟩ K)) (all : g ≤ q)
     (call : Byte (start j f) K pc 0xf4) (fits : len = 0 ∨ o + len ≤ m.length) (ends : Closes R me (pc+1) st after verdict world)
     (no : ∀ J D, (verdict false J D).success = false) :
     let x : Address := Fin.ofNat (2^160) w
@@ -189,7 +189,7 @@ theorem relay {R : Bytes} {me : Address} {before : Nat} {after : Nat → Nat} {v
   cases go with
   | out r steps stop low => exact .inl ⟨_,dead ⟨r,steps,stop⟩,.short (Nat.lt_of_lt_of_le low (Nat.le_add_right _ _)) rfl⟩
   | on steps paid =>
-    obtain ⟨poor,deep,rich⟩ := delegate_step (p := start j f) (j := K) (g := g) (q := q) (a := w) (o := o) (oo := oo) (st := st) call fits
+    obtain ⟨poor,deep,rich⟩ := delegate_step (p := {start j f with returnData := D}) (j := K) (g := g) (q := q) (a := w) (o := o) (oo := oo) (st := st) call fits
     have fee : reachFee K x ≤ 2600 := by unfold reachFee; split <;> decide
     have paid : f.gas ≤ g + before := paid
     by_cases low : g < reachFee K x
@@ -285,7 +285,7 @@ theorem forwarded (F : Fronted R n) (own : Own me f) (native : precompile me = f
   obtain ⟨g₂,two⟩ := forward_goes (p := start j f) (g := g₁) (j := K) F code' (seatOf j me)
   have go : Goes before (start j f) _ := (one.trans two).more (by
     change _ + (moving f.data.length + 18) ≤ Toll.own.before.den f.data.length; rw [Toll.own_before]; omega)
-  have all := relay (K := K) (after := after) (verdict := passed) (world := id) (by rw [here]; exact native) owner code' rfl go (Nat.le_refl _)
+  have all := relay (D := []) (K := K) (after := after) (verdict := passed) (world := id) (by rw [here]; exact native) owner code' rfl go (Nat.le_refl _)
     (F.byte (p := start j f) code' 44 0xf4 rfl) (.inr (by rw [Nat.zero_add]; exact Nat.le_refl _)) (fun r g m J ok codeR _ => by
       obtain ⟨q,left,go,world,stop⟩ := forward_ends (p := r) (g := g) (m := m) (j := J) F codeR (seatOf j me)
         (if ok then 1 else 0) (by cases ok <;> simp)
@@ -308,12 +308,12 @@ theorem handed_over (F : Fronted R n) (own : Own me f) (native : precompile me =
   have code' : j.ledger.code f.codeAt = R := by rw [here]; exact code
   have same := go.code
   have codeK : q.journal.ledger.code f.codeAt = R := (congrFun same _).trans code'
-  have form : q = put (start j f) q.env.gas ⟨59,q.cpu.stack,q.cpu.memory⟩ q.journal := by
+  have form : q = put {start j f with returnData := q.returnData} q.env.gas ⟨59,q.cpu.stack,q.cpu.memory⟩ q.journal := by
     rw [← at_]; exact go.form
-  obtain ⟨g₂,M,two,fits,args⟩ := handover_goes (p := start j f) (g := q.env.gas) (m := q.cpu.memory) F codeK
+  obtain ⟨g₂,M,two,fits,args⟩ := handover_goes (p := {start j f with returnData := q.returnData}) (g := q.env.gas) (m := q.cpu.memory) F codeK
     (st := q.cpu.stack) (by omega)
   have go : Goes (cost + 39) (start j f) _ := (Goes.on (form ▸ go) paid).trans two
-  have all := relay (after := after) (verdict := settled n me) (world := (glance · me seatSlot)) (by rw [here]; exact native)
+  have all := relay (D := q.returnData) (after := after) (verdict := settled n me) (world := (glance · me seatSlot)) (by rw [here]; exact native)
     owner code' same go (Nat.le_refl _) (F.byte (p := start j f) codeK 73 0xf4 rfl) (.inr (by rw [Nat.zero_add]; exact fits)) (fun r g m J ok codeR ownerR => by
       obtain ⟨q,left,go,world,stop⟩ := handover_ends (p := r) (g := g) (m := m) (j := J) F codeR (st := q.cpu.stack) (by omega)
         (if ok then 1 else 0) (by cases ok <;> simp)

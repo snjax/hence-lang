@@ -23,8 +23,8 @@ private def PreservesCall (p : Process) : Begin Accounts Observation → Prop
   | _ => True
 
 omit H in
-private theorem preserved_call (p : Process) : PreservesCall p (beginCall p) := by
-  unfold beginCall
+private theorem preserved_call (p : Process) : PreservesCall p (dial p) := by
+  unfold dial
   dsimp only
   split <;> try exact True.intro
   simp only [invoke]
@@ -37,8 +37,19 @@ private theorem preserved_call (p : Process) : PreservesCall p (beginCall p) := 
 omit H in
 private theorem preserved_refusal (h : beginCall p = .refused q) : Preserves p (.next q) := by
   have same := preserved_call p
-  rw [h] at same
+  rw [begin_refused h] at same
   exact same
+
+omit H in
+private theorem preserved_answer {t : Call} {a : Outcome} (h : beginCall p = .answered t a) :
+    Preserves p (.next (finishCall t a)) := by
+  have it := answered h
+  refine ⟨by rw [it.journal]; rfl,?_,?_⟩
+  · have same := preserved_call p
+    rw [it.dials] at same
+    exact same
+  · change t.suspended.observations ++ a.observed = _
+    rw [it.silent,List.append_nil,(dialled it.dials).history]
 
 omit H in
 private theorem preserved_advance (p : Process) (cost guard : Nat) (cpu : EVM.Frame)
@@ -63,7 +74,7 @@ private theorem preserved_extra (p : Process) : Preserves p (extra p) := by
   unfold extra
   dsimp only
   split <;> first | exact preserved_advance _ _ _ _ _ rfl | exact preserved_copy .. | exact True.intro | skip
-  all_goals split <;> first | exact preserved_advance _ _ _ _ _ rfl | exact preserved_copy .. | exact True.intro | exact (by assumption : beginCall p = .entered _) | apply preserved_refusal; assumption
+  all_goals split <;> first | exact preserved_advance _ _ _ _ _ rfl | exact preserved_copy .. | exact True.intro | exact (by assumption : beginCall p = .entered _) | exact preserved_refusal (by assumption) | exact preserved_answer (by assumption)
 
 private theorem preserved (p : Process) : Preserves p (step p) := by
   unfold step
@@ -200,7 +211,7 @@ theorem resume_code {t : Call} {a : Outcome} (move : step p = .enter t) (ran : r
 theorem resume_image {t : Call} {a : Outcome} (move : step p = .enter t) (ran : run t.entry t.child = some a) :
     image (resume t a) = image p := by
   have same := preserved_call p
-  rw [entered_step move] at same
+  rw [(begin_entered (entered_step move)).1] at same
   unfold image
   rw [resume_code move ran]
   exact congrArg p.journal.ledger.code same

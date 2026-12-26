@@ -71,9 +71,12 @@ def received (slots : List Slot) (args : Bytes) (ws : List Nat) : List Nat :=
     | .string => textAt args w
     | _ => w
 
-/-- The arguments that old code reads. With `wide` every value is cut to its wire. -/
-def trim (d : Spec.Decoding) (slots : List Slot) (vs : List Nat) : List Nat :=
-  if d.wide then ((flat slots).zip vs).map fun (s,v) => s.wire.cut v else vs
+/-- The values that old code reads: with `wide` each one is cut to its wire. -/
+def cuts (wide : Bool) (slots : List Slot) (vs : List Nat) : List Nat :=
+  if wide then ((flat slots).zip vs).map fun (s,v) => s.wire.cut v else vs
+
+/-- The arguments that old code reads. -/
+def trim (d : Spec.Decoding) (slots : List Slot) (vs : List Nat) : List Nat := cuts d.wide slots vs
 
 /-- Surplus calldata is ignored, as by every Solidity contract. The tails of strings may stand in any
 order and share bytes, but none of them reaches behind the end of the calldata. A source for old code can say that
@@ -98,9 +101,9 @@ theorem cut_carries {w : Spec.Wire} {n : Nat} (h : w.carries n = true) : w.cut n
   all_goals split <;> omega
 
 /-- Values of the right types are read alike by every decoding. -/
-theorem trim_accepts {d : Spec.Decoding} {slots : List Slot} {vs : List Nat} (h : Spec.accepts slots vs = true) :
-    trim d slots vs = vs := by
-  unfold trim
+theorem cuts_accepts {wide : Bool} {slots : List Slot} {vs : List Nat} (h : Spec.accepts slots vs = true) :
+    cuts wide slots vs = vs := by
+  unfold cuts
   split
   · unfold Spec.accepts at h
     simp only [Bool.and_eq_true,beq_iff_eq,List.all_eq_true] at h
@@ -118,6 +121,9 @@ theorem trim_accepts {d : Spec.Decoding} {slots : List Slot} {vs : List Nat} (h 
         simp only [Spec.Slot.accepts,Bool.and_eq_true] at one
         rw [cut_carries one.2,ih (by simpa using len) fun x m => each x (by simp [m])]
   · rfl
+
+theorem trim_accepts {d : Spec.Decoding} {slots : List Slot} {vs : List Nat} (h : Spec.accepts slots vs = true) :
+    trim d slots vs = vs := cuts_accepts h
 
 /-- Without such a word in the source every call has to be properly encoded. -/
 theorem input_strict {p : Core.Spec} (h : p.decoding = {}) (data : Bytes) : input p data =

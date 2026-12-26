@@ -58,9 +58,11 @@ theorem result_assigned (ds : List Delta) (start : Nat) :
   unfold result assignedOr; rfl
 
 /-! What the source says about calldata that is not properly encoded. The word `short` changes no value, and only `wide` cuts one. -/
-@[core_flow] theorem trim_whole (short created : Bool) (slots : List Slot) (vs : List Nat) : Abi.trim ⟨short,created,false⟩ slots vs = vs := rfl
-@[core_flow] theorem trim_wide (short created : Bool) (slots : List Slot) (vs : List Nat) :
-    Abi.trim ⟨short,created,true⟩ slots vs = ((flat slots).zip vs).map fun (s,v) => s.wire.cut v := rfl
+@[core_flow] theorem trim_cuts (short created wide answers : Bool) (slots : List Slot) (vs : List Nat) :
+    Abi.trim ⟨short,created,wide,answers⟩ slots vs = Abi.cuts wide slots vs := rfl
+@[core_flow] theorem cuts_whole (slots : List Slot) (vs : List Nat) : Abi.cuts false slots vs = vs := rfl
+@[core_flow] theorem cuts_wide (slots : List Slot) (vs : List Nat) :
+    Abi.cuts true slots vs = ((flat slots).zip vs).map fun (s,v) => s.wire.cut v := rfl
 -- As the code does it, so that both name the same place of a table. The mask is on the right, see `mask_value`.
 @[core_flow] theorem cut_uint (bits n : Nat) : Wire.cut (.uint bits) n = n &&& (2^bits-1) := (Nat.and_two_pow_sub_one_eq_mod n bits).symm
 @[core_flow] theorem cut_int (bits n : Nat) : Wire.cut (.int bits) n = n &&& (2^bits-1) := (Nat.and_two_pow_sub_one_eq_mod n bits).symm

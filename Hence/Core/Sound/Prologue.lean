@@ -451,13 +451,13 @@ theorem delegate_step {a len q o oo : Nat} (b : Byte p j pc 0xf4) (fits : len = 
     omega
   have op : opcode P = 0xf4 := opcode_of b
   have begin_ : beginCall P = invoke P msg := by
-    unfold beginCall
-    change (match parse ((j.ledger.code p.env.codeAt)[pc]?.getD 0) (q::a::o::len::oo::0::st) with
-      | .unsupported => _ | .underflow => _ | .call msg => _) = _
+    refine begin_delegate ?_ rfl
+    change parse ((j.ledger.code p.env.codeAt)[pc]?.getD 0) (q::a::o::len::oo::0::st) = _
     rw [show _ = _ from b]
     rfl
   have act : step P = match invoke P msg with
-      | .exception => .halt .exception 0 | .refused q => .next q | .entered t => .enter t | .unsupported => .unsupported := by
+      | .exception => .halt .exception 0 | .refused q => .next q | .answered t a => .next (finishCall t a) | .entered t => .enter t
+      | .unsupported => .unsupported := by
     have op' : ((image P)[P.cpu.pc]?.getD 0).toNat = 0xf4 := op
     rw [step,EVM.Storage.step,EVM.step]
     dsimp only

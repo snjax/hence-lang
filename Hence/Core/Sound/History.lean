@@ -660,8 +660,8 @@ variable {f : Frame} {φ : Phase} {ws vs : List Talk} {p q : Process} {l l' : Li
 omit H in
 theorem enter_stays [Hash] (h : step p = .enter t) : (resume t b).env.owner = p.env.owner ∧
     (resume t b).env.codeAt = p.env.codeAt := by
-  have h := entered_step h
-  unfold beginCall at h
+  have h := (begin_entered (entered_step h)).1
+  unfold dial at h
   dsimp only at h
   split at h <;> try contradiction
   simp only [invoke] at h
@@ -701,6 +701,7 @@ theorem note_plain [Hash] {v : Talk} (m : v ∈ note p q) {t : Call} {b : Outcom
   split at m
   · rw [List.mem_singleton.mp m]; nofun
   split at m
+  · rw [List.mem_singleton.mp m]; nofun
   · rw [List.mem_singleton.mp m]; nofun
   · cases m
 
@@ -765,8 +766,31 @@ theorem Stands.step (cert : Certificate K.cs) (loose : Loose K) (here : Stands K
   · unfold account blockTime
     rw [(still_next (here.static ro) act).2]
 
-theorem note_spoken {G : Group} {asked : List Bytes} {r : Ours} {v : Talk} (m : v ∈ note p q) : Spoken G asked r v :=
-  fun _ _ e => absurd e (note_plain m)
+theorem note_spoken {G : Group} {asked : List Bytes} {r : Ours} {v : Talk} (native : ∀ a D, (a,D) ∈ r → precompile a = false)
+    (m : v ∈ note p q) : Spoken G asked r v := by
+  refine ⟨fun t b e => ?_,fun _ _ e => absurd e (note_plain m)⟩
+  unfold note at m
+  split at m
+  · rw [List.mem_singleton.mp m] at e; cases e
+  split at m
+  · rw [List.mem_singleton.mp m] at e; cases e
+  · next came =>
+    rw [List.mem_singleton.mp m] at e ⊢
+    cases e
+    have it := answered came
+    refine ⟨it.dials,fun D m => ?_⟩
+    obtain ⟨_,_,is_,_⟩ := it.answer
+    have four : t.child.codeAt.val = 4 := by
+      unfold Calls.builtin at is_
+      split at is_
+      · assumption
+      · cases is_
+    have same : t.child.codeAt = t.child.owner := it.own
+    have := native _ D m
+    rw [← same] at this
+    unfold precompile at this
+    simp [four] at this
+  · cases m
 
 theorem Seen.next (cert : Certificate K.cs) (loose : Loose K) (act : LocalCreate.step p = .next q)
     (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked) (rest : Seen K asked j r q l vs x a s) :
@@ -776,7 +800,7 @@ theorem Seen.next (cert : Certificate K.cs) (loose : Loose K) (act : LocalCreate
   obtain ⟨there,less,ev,quiet⟩ := here.step cert loose act asks fun g => (served g).left
   obtain ⟨met,spoken,ok,z,e,left,fin,stop,result,cheap,ev',quiet'⟩ := rest known entry there honors served
   rw [List.append_assoc] at fin
-  exact ⟨met.back ev fun _ => List.mem_append_right _,fun v m => (List.mem_append.mp m).elim note_spoken (spoken v),ok,z,e,left,fin,stop,result,Nat.le_trans cheap less,ev.trans ev',quiet.trans ev.kept quiet'⟩
+  exact ⟨met.back ev fun _ => List.mem_append_right _,fun v m => (List.mem_append.mp m).elim (note_spoken fun a D m => (here.good.solid a D m).native) (spoken v),ok,z,e,left,fin,stop,result,Nat.le_trans cheap less,ev.trans ev',quiet.trans ev.kept quiet'⟩
 
 /-- Our contract created one of ours. -/
 theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collides H (risk K.cs) asked) {D : Child} {data : Bytes} {value : Nat}
@@ -829,7 +853,7 @@ theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collid
   obtain ⟨met',spoken,ok,z,e,left,fin,stop,result,cheap,ev',quiet'⟩ := rest known entry grown.1 (Honors.right (l := [_]) honors) served
   rw [List.append_assoc] at fin
   exact ⟨(Told.one (vs := []) met fun _ => Deed.noConfusion).append grown.2 (met'.back (.refl _ _) fun _ => List.mem_append_right _)
-      fun _ m => (nomatch m),fun v m => (List.mem_append.mp m).elim note_spoken fun m => (spoken v m).less grown.2.kept,ok,z,e,left,fin,stop,result,Nat.le_trans cheap less,
+      fun _ m => (nomatch m),fun v m => (List.mem_append.mp m).elim (note_spoken fun a D m => (here.good.solid a D m).native) fun m => (spoken v m).less grown.2.kept,ok,z,e,left,fin,stop,result,Nat.le_trans cheap less,
     grown.2.trans ev',quiet.trans grown.2.kept quiet'⟩
 
 /-- During a call our own contract is in a phase as well. -/
@@ -976,8 +1000,8 @@ theorem Seen.call (loose : Loose K) (runtime : ∀ C ∈ K.cs, Frames C.package)
       · exact .here mine mem (Package.rel_trans (paid _ _ mem mine) rel)
   obtain ⟨met',spoken,ok,z,e,left,fin,stop,result,cheap,ev',quiet'⟩ := rest known entry there honors.right served
   rw [List.append_assoc] at fin
-  have answered : Spoken K.In asked r ⟨p,.called t b⟩ := fun _ _ e => by
-    cases e; exact ⟨act,fun a D m => (inside.solid a D m).code,answers⟩
+  have answered : Spoken K.In asked r ⟨p,.called t b⟩ := ⟨nofun,fun _ _ e => by
+    cases e; exact ⟨act,fun a D m => (inside.solid a D m).code,answers⟩⟩
   have less := (enter_gas go gas).2
   exact ⟨told.append ev (met'.back (.refl _ _) fun _ => List.mem_cons_of_mem _) (fun _ m => m),
     fun v m => (List.mem_cons.mp m).elim (· ▸ answered) fun m => (spoken v m).less ev.kept,ok,z,e,left,fin,stop,result,by omega,
@@ -1021,7 +1045,7 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
   have visit (g : K.In f.owner C) : (Deed.visit ⟨C,j,r,f,vs,true,close j q e left⟩).Fits K asked :=
     ⟨⟨rfl,⟨φ,(start_ g).1,fun s e => K.reached ((start_ g).2 s e)⟩,acts g,
       (cert.runtime C solid.known).feeds (entry g φ (start_ g).1) (fin.path g) (fin.fair g) (fin.served g)⟩,⟨φ,start_ g⟩,
-      ⟨mem,fun x m => (good.solid x.1 x.2 m).known,fun x m t b e => (spoken x m t b e).2.1⟩,
+      ⟨mem,fun x m => (good.solid x.1 x.2 m).known,fun x m t b e => ((spoken x m).2 t b e).2.1⟩,
       ⟨rfl,f.sender.isLt,sane.value,Nat.lt_of_le_of_lt (le_supply _ _) sane.ether,rfl,j.ledger.state.timestamp.isLt,funds C mem⟩⟩
   have told : Told K asked Nobody r j [] (l ++ [.visit ⟨C,j,r,f,vs,true,close j q e left⟩]) := by
     refine ⟨fun d m => (List.mem_append.mp m).elim (met.fits d) fun m g => ?_,fun u m g => ?_,

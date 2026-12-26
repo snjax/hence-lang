@@ -755,7 +755,7 @@ theorem Front.passes {j : State} {f : Frame} {me : Address} (h : F.checks R = tr
     obtain ⟨z,y6,rfl,rfl,r6⟩ := r5.cons
     have copied : Exec.BytesAt m a f.data := copied a copy
     have same : K.ledger.code = j.ledger.code := by rw [one.same.ledger]
-    have all := relay (K := K) (after := F.after.den) (verdict := passed) (world := id) (by rw [here]; exact native) owner
+    have all := relay (D := []) (K := K) (after := F.after.den) (verdict := passed) (world := id) (by rw [here]; exact native) owner
       code' same (one.go.more (d := F.before.den f.data.length) ?_) gas
       (.of 0xf4 (by rw [same]; exact code') (congrArg UInt8.toNat (eq_of_beq op))) (known_fits copied)
       (F.closes r6 fun ok => List.all_eq_true.mp ends ok (by cases ok <;> simp)) (fun _ _ => rfl)

@@ -53,7 +53,8 @@ private theorem inward {p : Process} (op : outward (opcode p) = false)
   have e : step p = extra p := by unfold step; rw [show EVM.Storage.step _ _ _ _ _ = _ from stop]
   rw [e]
   have none_ : beginCall p = .unsupported := by
-    unfold beginCall
+    apply unsupported_begin
+    unfold dial
     change (match parse ((Execution.image p)[p.cpu.pc]?.getD 0) p.cpu.stack with
       | .unsupported => _ | .underflow => _ | .call m => _) = _
     have : parse ((Execution.image p)[p.cpu.pc]?.getD 0) p.cpu.stack = .unsupported := by

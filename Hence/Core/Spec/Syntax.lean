@@ -217,6 +217,8 @@ structure Signature where
   outputs : List Slot
   view : Bool
   payable : Bool := false
+  /-- The caller cuts every value of the answer to its type, see `Decoding.answers`. -/
+  wide : Bool := false
   deriving Repr, DecidableEq
 
 def Signature.canonical (s : Signature) : String := Spec.canonical s.name s.inputs
@@ -337,7 +339,7 @@ structure ErrorDecl where
 
 def ErrorDecl.canonical (e : ErrorDecl) : String := Spec.canonical e.name e.inputs
 
-/-- How a contract that exists already reads its arguments. Newer compilers refuse calldata that is too short, and a value
+/-- How a contract that exists already reads its arguments, and the answers of others. Newer compilers refuse calldata that is too short, and a value
     that does not fit its type. A source says otherwise only for code of others. -/
 structure Decoding where
   /-- Missing bytes of the arguments of a call count as zeros, as in solc up to 0.4 and Vyper up to 0.2. Strings still have
@@ -347,6 +349,9 @@ structure Decoding where
   created : Bool := false
   /-- A value outside of its type is cut to it, see `Wire.cut`, as in solc 0.5 to 0.7. -/
   wide : Bool := false
+  /-- The same for the answers of other contracts that are not certified, as in solc up to 0.7 and Vyper 0.2. An
+      assumption about such an answer speaks of the values after the cut. -/
+  answers : Bool := false
   deriving Repr, DecidableEq
 
 end Hence.Core.Spec

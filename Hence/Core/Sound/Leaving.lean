@@ -160,7 +160,7 @@ theorem _root_.Hence.Core.Replaceable.Checked.opening (h : B.Checked) (own : Own
       rw [← own.2]
     rw [same] at this
     exact fun b m => known b (this b m)
-  have phys : Physical me f := ⟨own.1,own.2,native,sane.gas,sane.value,sane.data⟩
+  have phys : Physical me f := ⟨own.1,own.2,native,sane.small,sane.value,sane.data⟩
   have arrived {q : Process} {d : Bytes} {left : Nat} (go : Steps (start (install me B.old.runtime j) f) (host me B.old.runtime q))
       (stop : step (host me B.old.runtime q) = .halt (.returned d) left) :=
     arrives_sound arrive h.runtime.size start_ phys funds sane.ether hashes go stop

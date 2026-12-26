@@ -1,4 +1,4 @@
-import Hence.Core.Exec.Call
+import Hence.Core.Exec.Echo
 
 /-! A symbolic CREATE: which instruction it was, and what the executor has checked. -/
 namespace Hence.Core.Exec
@@ -16,6 +16,7 @@ theorem symCall_make {o : Outside} {static : Bool} {g a v i n out m : W} {r : Li
     | contradiction
     | split at h
     | (unfold symAid at h; dsimp only at h)
+    | (unfold symEcho at h; dsimp only at h)
 
 theorem symEther_make {v : W} {k : Move} (call : k ≠ .make cost t) : symEther s v k ≠ .make cost t := fun h => by
   rcases symEther_call h with h | ⟨_,h⟩ | h

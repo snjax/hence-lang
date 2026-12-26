@@ -41,8 +41,8 @@ FOLDER = ROOT / "tests/compiled"
 ALIKE = {"solidity-0.4": "solidity-0.5", "vyper-0.3": "vyper-0.4", "vyper-0.2": "vyper-0.4"}
 # Builds with a fault of their compiler. Their specification is that of the source, so they must not verify.
 WRONG = {"Purse/vyper-0.3.7-legacy-none", "Purse/vyper-0.3.7-legacy-gas"}
-# How old compilers read calldata that is too short or has dirty bits. It is the same source otherwise, so the line is added here.
-DECODES = {"solc-0.4": "short wide", "solc-0.5": "wide", "solc-0.6": "wide", "solc-0.7": "wide", "vyper-0.2": "short",
+# How old compilers read calldata and answers that are too short or have dirty bits. It is the same source otherwise, so the line is added here.
+DECODES = {"solc-0.4": "short wide", "solc-0.5": "wide", "solc-0.6": "wide", "solc-0.7": "wide", "vyper-0.2": "short wide answers",
            "vyper-0.3": "short constructor", "vyper-0.4": "short constructor"}
 ORDER = ("verified", "open", "refused", "time", "not linked", "not lifted", "no specification", "draft with gaps", "not changed")
 

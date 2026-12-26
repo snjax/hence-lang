@@ -80,9 +80,8 @@ theorem Steps.code (a : Steps p q) : q.journal.ledger.code = p.journal.ledger.co
   | refl => rfl
   | next act _ ih => exact ih.trans (next_code act)
 
-/-- What a frame was given, but for its gas. Without a call there is no answer. -/
-def Given (p q : Process) : Prop :=
-  q.env = {p.env with gas := q.env.gas} ∧ (p.returnData = [] → q.returnData = [])
+/-- What a frame was given, but for its gas. -/
+def Given (p q : Process) : Prop := q.env = {p.env with gas := q.env.gas}
 
 theorem next_kept (h : step p = .next q) : Given p q := by
   have moved {cost guard : Nat} {cpu : EVM.Frame} {k : State} {q : Process}
@@ -90,7 +89,7 @@ theorem next_kept (h : step p = .next q) : Given p q := by
     unfold advance at h
     split at h
     · contradiction
-    · cases h; exact ⟨rfl,id⟩
+    · cases h; rfl
   have copied {src : Bytes} {dst off size : Nat} {rest : List Nat} {mem : Bool} {q : Process}
       (h : copy p src dst off size rest mem = .next q) : Given p q := by
     unfold copy at h
@@ -115,7 +114,8 @@ theorem next_kept (h : step p = .next q) : Given p q := by
           | exact copied h
           | (cases h
              rename_i came
-             unfold beginCall at came
+             replace came := begin_refused came
+             unfold dial at came
              dsimp only at came
              split at came <;> try contradiction
              simp only [invoke] at came
@@ -123,14 +123,21 @@ theorem next_kept (h : step p = .next q) : Given p q := by
              split at came <;> try contradiction
              split at came <;> try contradiction
              cases came
-             exact ⟨rfl,fun _ => rfl⟩))
+             rfl)
+          | (cases h
+             rename_i t a came
+             have it := answered came
+             have env := (dialled_shape it.dials).1
+             have same : (finishCall t a).env = {t.suspended.env with gas := (finishCall t a).env.gas} := rfl
+             exact same.trans (by rw [env])))
 
 theorem Steps.given (a : Steps p q) : Given p q := by
   induction a with
-  | refl => exact ⟨rfl,id⟩
+  | refl => rfl
   | next act _ ih =>
     have one := next_kept act
-    exact ⟨by rw [ih.1,one.1],fun h => ih.2 (one.2 h)⟩
+    unfold Given at *
+    rw [ih,one]
 
 theorem Steps.seen (a : Steps p q) : q.observations = p.observations := by
   induction a with
@@ -169,7 +176,8 @@ theorem next_depth (h : step p = .next q) : q.journal.depth = p.journal.depth :=
           | exact copied h
           | (cases h
              rename_i came
-             unfold beginCall at came
+             replace came := begin_refused came
+             unfold dial at came
              dsimp only at came
              split at came <;> try contradiction
              simp only [invoke] at came
@@ -177,21 +185,26 @@ theorem next_depth (h : step p = .next q) : q.journal.depth = p.journal.depth :=
              split at came <;> try contradiction
              split at came <;> try contradiction
              cases came
-             rfl))
+             rfl)
+          | (cases h
+             rename_i came
+             have it := answered came
+             rw [it.journal]; rfl))
 
 theorem Steps.depth (a : Steps p q) : q.journal.depth = p.journal.depth := by
   induction a with
   | refl => rfl
   | next act _ ih => exact ih.trans (next_depth act)
 
-/-- A process of a frame that has called nobody is given by its gas, its place and its world. -/
-theorem Steps.form (a : Steps (start j f) q) : q = put (start j f) q.env.gas q.cpu q.journal := by
-  have env := a.given.1
-  have data := a.given.2 rfl
+/-- A process of a frame that has called nobody is given by its gas, its place, its world and the last answer
+    of the machine itself. -/
+theorem Steps.form (a : Steps (start j f) q) :
+    q = put {start j f with returnData := q.returnData} q.env.gas q.cpu q.journal := by
+  have env := a.given
   have seen := a.seen
   obtain ⟨e,c,k,d,o⟩ := q
-  subst data seen
-  exact congrArg (fun e => (⟨e,c,k,[],[]⟩ : Process)) env
+  subst seen
+  exact congrArg (fun e => (⟨e,c,k,d,[]⟩ : Process)) env
 
 theorem Steps.watched {Q : Inspection} (a : Steps p q) {b : Outcome} (w : Watched Q j q b) : Watched Q j p b := by
   induction a with
@@ -280,7 +293,7 @@ theorem Fronts.call (F : Fronts P R n) (cert : P.Runtime) (own : Own me f) (nati
     ⟨at_.code,at_.fixed _ rfl,at_.phase.2.1,at_.phase.2.2,at_.keyed _ rfl,at_.words,at_.brief,at_.quiet,tick⟩
   have entry : Seen P.runtime (headPlaces ++ bodyPlaces P.runtime) (start j f).cpu.pc :=
     .inl (List.mem_append_left _ List.mem_cons_self)
-  obtain ⟨o,t,ran,meets,after⟩ := cert.call ready ⟨owner,rfl,native,sane.gas,sane.value,sane.data⟩ funds sane.ether
+  obtain ⟨o,t,ran,meets,after⟩ := cert.call ready ⟨owner,rfl,native,sane.small,sane.value,sane.data⟩ funds sane.ether
     (twin_hashed F.whole (fun i m => by
       simp only [List.mem_cons,List.not_mem_nil,or_false] at m
       rcases m with rfl | rfl

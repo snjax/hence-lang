@@ -1296,7 +1296,7 @@ theorem receive_input {m : Spec.Method} (mem : P.spec.receive = some m) (inputs 
   have none_ := of_decide_eq_true ((empty_test true).mp none_)
   have inp : Abi.input P.spec σ.frame.data = .plain := by unfold Abi.input; rw [ite_eq_left none_]
   have args : called P m σ = [] := by
-    unfold called Abi.trim; rw [inputs]; unfold Abi.received
+    unfold called Abi.trim Abi.cuts; rw [inputs]; unfold Abi.received
     split <;> rfl
   refine ⟨inp,?_⟩
   unfold Package.entered

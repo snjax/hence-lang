@@ -1,10 +1,11 @@
-"""How old compilers read calldata that is too short or has dirty bits: unchanged code, and every word that a source can say about it.
+"""How old compilers read calldata and answers that are too short or have dirty bits: unchanged code, and every word that a source can say about it.
 
     python3 -B scripts/test_core_decodes.py [--jobs N]
 
 solc up to 0.4 and Vyper up to 0.2 read missing bytes as zeros. solc up to 0.7 cuts an address to 160 bits. Later compilers refuse
-both, but every Vyper reads missing arguments of the constructor as zeros. The builds are from tests/compiled: a counter, whose
-constructor has no arguments, and a token, whose constructor has one. For each of them exactly one line `decodes ...` is true, and
+both, but every Vyper reads missing arguments of the constructor as zeros. Vyper 0.2 checks its arguments, but takes a token's answer
+of 2 as true. The builds are from tests/compiled: a counter, whose constructor has no arguments, a token, whose constructor has one,
+and a vault, which calls a token. For each of them exactly one line `decodes ...` is true, and
 with any other the package has to be refused.
 """
 import argparse
@@ -19,6 +20,7 @@ import core
 ROOT = Path(__file__).resolve().parents[1]
 COMPILED = ROOT / "tests/compiled"
 CALLS, CREATION = ("", "short", "wide", "short wide"), ("", "short", "short constructor")
+ANSWERS = ("short", "wide answers", "short wide", "short wide answers")
 BUILDS = [      # the build, the folder of the specification, the word that is true, and those that are tried
     ("Counter/solc-0.4.24-legacy-200", "solidity-0.5", "short wide", CALLS),
     ("Counter/solc-0.5.17-legacy-200", "solidity-0.5", "wide", CALLS),
@@ -27,6 +29,7 @@ BUILDS = [      # the build, the folder of the specification, the word that is t
     ("Token/solc-0.8.36-legacy-200", "solidity-0.8", "", CREATION),
     ("Token/vyper-0.2.16-legacy-gas", "vyper-0.2", "short", CREATION),
     ("Token/vyper-0.4.3-legacy-gas", "vyper-0.4", "short constructor", CREATION),
+    ("Vault/vyper-0.2.16-legacy-gas", "vyper-0.2", "short wide answers", ANSWERS),
 ]
 
 

@@ -237,40 +237,83 @@ end
 
 /-! ### Processes -/
 
+/-- The most gas that a frame can have when so many calls are open around it. A transaction has at most 2^35, about
+a thousand times what Ethereum allows for one. Each call costs at least 100 and keeps a 64th. -/
+def allowance : Nat → Nat
+  | 0 => 2^35
+  | d+1 => (allowance d - 100) - (allowance d - 100)/64
+
+theorem allowance_step {g n : Nat} (d : Nat) (le : g ≤ allowance d) (less : n + 100 ≤ g) : n - n/64 ≤ allowance (d+1) := by
+  unfold allowance; omega
+
+theorem allowance_le (d : Nat) : allowance d ≤ 2^35 := by
+  induction d with
+  | zero => exact Nat.le_refl _
+  | succ d ih => unfold allowance; omega
+
+private theorem allowance_add (n : Nat) {d a b : Nat} (le : allowance d ≤ a)
+    (go : n.fold (fun _ _ g => (g-100) - (g-100)/64) a = b) : allowance (d+n) ≤ b := by
+  subst go
+  induction n with
+  | zero => exact le
+  | succ n ih =>
+    rw [Nat.fold_succ]
+    change (allowance (d+n) - 100) - (allowance (d+n) - 100)/64 ≤ _
+    omega
+
+/-- As deep as the machine allows, nobody has the gas for one more call. -/
+theorem allowance_deep {d : Nat} (deep : 1024 ≤ d) : allowance d < 100 := by
+  have here : allowance (0+1024) ≤ 0 := allowance_add 1024 (Nat.le_refl _) (by decide +kernel)
+  obtain ⟨n,rfl⟩ := Nat.exists_eq_add_of_le deep
+  clear deep
+  induction n with
+  | zero => exact Nat.lt_of_le_of_lt here (by decide)
+  | succ n ih => change (allowance (1024+n) - 100) - (allowance (1024+n) - 100)/64 < 100; omega
+
 /-- What holds at every instruction. Gas and paid memory never grow together. -/
 structure Fit (p : Process) : Prop where
   ether : supply p.journal.ledger.balance < modulus
   gas : p.env.gas + memCost p.cpu.memory.length < 2^64
+  deep : p.env.gas ≤ allowance p.journal.depth
   value : p.env.value < modulus
 
 /-- What holds at the start of every frame. -/
 structure Sane (j : State) (f : Frame) : Prop where
   ether : supply j.ledger.balance < modulus
-  gas : f.gas < 2^64
+  gas : f.gas ≤ allowance j.depth
   value : f.value < modulus
   /-- Between contracts this follows from the gas, see `Fit.enter`. -/
   data : f.data.length < 2^64
 
 variable {p q : Process} {t : Call} {j : State} {f : Frame} {a : Outcome}
 
+theorem Sane.small (h : Sane j f) : f.gas < 2^64 :=
+  Nat.lt_of_le_of_lt (Nat.le_trans h.gas (allowance_le _)) (by decide)
+
 theorem Sane.start (h : Sane j f) : Fit (Execution.start j f) :=
-  ⟨h.ether,by change f.gas + memCost 0 < _; exact h.gas,h.value⟩
+  ⟨h.ether,by change f.gas + memCost 0 < _; exact h.small,h.gas,h.value⟩
+
+theorem Fit.shallow (h : Fit p) (rich : 100 ≤ p.env.gas) : p.journal.depth + 1 ≤ 1024 := by
+  have := h.deep
+  by_cases deep : 1024 ≤ p.journal.depth
+  · have := allowance_deep deep; omega
+  · omega
 
 private def Moves (p : Process) : Action → Prop
   | .next q => supply q.journal.ledger.balance = supply p.journal.ledger.balance ∧
       q.env.gas + memCost q.cpu.memory.length ≤ p.env.gas + memCost p.cpu.memory.length ∧
-      q.env.value = p.env.value
+      q.env.value = p.env.value ∧ q.env.gas ≤ p.env.gas ∧ q.journal.depth = p.journal.depth
   | _ => True
 
 private theorem advance_moves {cost guard : Nat} {cpu : EVM.Frame} {k : State}
-    (same : supply k.ledger.balance = supply p.journal.ledger.balance)
+    (same : supply k.ledger.balance = supply p.journal.ledger.balance) (deep : k.depth = p.journal.depth)
     (mem : memCost cpu.memory.length ≤ memCost p.cpu.memory.length + cost) :
     Moves p (advance p cost guard cpu k) := by
   unfold advance
   split
   · trivial
   next go =>
-    refine ⟨same,?_,rfl⟩
+    refine ⟨same,?_,rfl,Nat.sub_le _ _,deep⟩
     change p.env.gas - cost + memCost cpu.memory.length ≤ _
     omega
 
@@ -280,7 +323,7 @@ private theorem copy_moves (bs : Bytes) (dst off size : Nat) (rest : List Nat) (
   dsimp only
   split
   · trivial
-  refine advance_moves rfl ?_
+  refine advance_moves rfl rfl ?_
   dsimp only
   have two : ∀ m : Bytes, m.length ≤ (if size = 0 then p.cpu.memory.length else
       max p.cpu.memory.length (cond mem (max dst off) dst + size)) →
@@ -340,7 +383,8 @@ private theorem fee (p : Process) (m : Message) : stipend m + memCost (m.memoryS
   split <;> split <;> omega
 
 private theorem refused_moves (h : beginCall p = .refused q) : Moves p (.next q) := by
-  unfold beginCall at h
+  replace h := begin_refused h
+  unfold dial at h
   dsimp only at h
   split at h <;> try contradiction
   next msg _ =>
@@ -350,7 +394,12 @@ private theorem refused_moves (h : beginCall p = .refused q) : Moves p (.next q)
     split at h <;> try contradiction
     injection h with h
     rw [←h]
-    refine ⟨rfl,?_,rfl⟩
+    refine ⟨rfl,?_,rfl,by
+      have cover := fee p msg
+      have small := cost_mono (frame_memory p msg).1
+      change p.env.gas - overhead p msg - forwarded _ msg.requested + (forwarded _ msg.requested + stipend msg) ≤ _
+      unfold forwarded
+      omega,rfl⟩
     refine Nat.le_trans (Nat.add_le_add_left (cost_mono (settled_memory _ _ (by
       dsimp only; rw [slice_length]; exact (frame_memory p msg).2.2))) _) ?_
     dsimp only
@@ -361,19 +410,45 @@ private theorem refused_moves (h : beginCall p = .refused q) : Moves p (.next q)
     unfold forwarded
     omega
 
+private theorem answered_moves {t : Call} {a : Outcome} (h : beginCall p = .answered t a) :
+    Moves p (.next (finishCall t a)) := by
+  have it := answered h
+  have facts := dialled it.dials
+  have ⟨env,cpu⟩ := dialled_shape it.dials
+  have room := (frame_memory p t.msg).2.2
+  have long : t.suspended.cpu.memory.length = t.msg.memorySize p.cpu.memory := by rw [cpu]; exact slice_length ..
+  have small := cost_mono (settled_memory t a (by rw [long]; exact room))
+  have left := it.gas
+  have afford := facts.affordable
+  rw [frame_gas facts.dispatch] at left
+  have cover := fee p t.msg
+  refine ⟨by rw [it.journal]; rfl,?_,show t.suspended.env.value = _ by rw [env],?_,by rw [it.journal]; rfl⟩
+  rotate_left
+  · have small := cost_mono (frame_memory p t.msg).1
+    change t.suspended.env.gas + a.gasLeft ≤ _
+    rw [facts.reserved]
+    unfold forwarded at left ⊢
+    omega
+  rw [long] at small
+  change t.suspended.env.gas + a.gasLeft + _ ≤ _
+  rw [facts.reserved]
+  unfold forwarded at left ⊢
+  omega
+
 private theorem extra_moves : Moves p (extra p) := by
   unfold extra
   dsimp only
   split <;> first
-    | exact advance_moves rfl (Nat.le_add_right _ _)
+    | exact advance_moves rfl rfl (Nat.le_add_right _ _)
     | exact copy_moves ..
     | trivial
     | skip
   all_goals split <;> first
-    | exact advance_moves rfl (Nat.le_add_right _ _)
+    | exact advance_moves rfl rfl (Nat.le_add_right _ _)
     | exact copy_moves ..
     | trivial
     | exact refused_moves (by assumption)
+    | exact answered_moves (by assumption)
 
 variable [H : Hash]
 
@@ -382,7 +457,7 @@ private theorem step_moves (p : Process) : Moves p (step p) := by
     (project p.journal p.env.owner)
   unfold step
   split
-  next eq => rw [eq] at pay; exact advance_moves rfl pay
+  next eq => rw [eq] at pay; exact advance_moves rfl rfl pay
   · split <;> trivial
   · trivial
   · exact extra_moves
@@ -390,7 +465,7 @@ private theorem step_moves (p : Process) : Moves p (step p) := by
 theorem Fit.next (h : Fit p) (move : step p = .next q) : Fit q := by
   have := step_moves p
   rw [move] at this
-  exact ⟨this.1 ▸ h.ether,Nat.lt_of_le_of_lt this.2.1 h.gas,this.2.2 ▸ h.value⟩
+  exact ⟨this.1 ▸ h.ether,Nat.lt_of_le_of_lt this.2.1 h.gas,this.2.2.2.2 ▸ Nat.le_trans this.2.2.2.1 h.deep,this.2.2.1 ▸ h.value⟩
 
 theorem supply_next (move : step p = .next q) :
     supply q.journal.ledger.balance = supply p.journal.ledger.balance := by
@@ -496,6 +571,13 @@ theorem enter_apart (move : step p = .enter t) (apart : t.child.owner ≠ p.env.
   rw [eq] at route
   exact (congrArg Frame.owner (Option.some.inj route)).symm
 
+/-- What a call costs before anybody else runs. A stipend is paid with four times as much. -/
+theorem overhead_least (p : Process) (m : Message) :
+    stipend m = 0 ∧ 100 ≤ overhead p m ∨ stipend m = 2300 ∧ 9100 ≤ overhead p m := by
+  unfold stipend overhead
+  dsimp only
+  split <;> split <;> omega
+
 /-- Every frame starts sane, whatever its caller does. -/
 theorem Fit.enter (h : Fit p) (move : step p = .enter t) : Sane t.entry t.child := by
   have came := entered_step move
@@ -508,7 +590,14 @@ theorem Fit.enter (h : Fit p) (move : step p = .enter t) : Sane t.entry t.child 
   have low := h.gas
   have enough := e.affordable
   have ether : supply t.entry.ledger.balance < modulus := (supply_enter move).1 ▸ h.ether
-  refine ⟨ether,by omega,?_,?_⟩
+  have depth : t.entry.depth = p.journal.depth + 1 := by change t.suspended.journal.depth + 1 = _; rw [e.touch]; rfl
+  refine ⟨ether,?_,?_,?_⟩
+  · have ⟨_,back,_⟩ := Calls.gas came
+    have deep := h.deep
+    have least := overhead_least p t.msg
+    rw [depth]
+    unfold allowance
+    omega
   · have funds := Nat.lt_of_le_of_lt (Nat.le_trans e.funds (le_supply _ _)) h.ether
     unfold Message.transfer at funds
     unfold Frame.child at route
@@ -541,7 +630,8 @@ theorem Fit.answer (h : Fit p) (move : step p = .enter t) (left : a.gasLeft ≤ 
   have ⟨entry,paused⟩ := supply_enter move
   have shape : t.suspended.cpu.memory.length = t.msg.memorySize p.cpu.memory ∧
       t.suspended.env.value = p.env.value := by
-    unfold beginCall at came
+    replace came := (begin_entered came).1
+    unfold dial at came
     dsimp only at came
     split at came <;> try contradiction
     simp only [invoke] at came
@@ -550,7 +640,9 @@ theorem Fit.answer (h : Fit p) (move : step p = .enter t) (left : a.gasLeft ≤ 
     split at came <;> try contradiction
     cases came
     exact ⟨slice_length ..,rfl⟩
-  refine ⟨?_,?_,shape.2 ▸ h.value⟩
+  have depth : (resume t a).journal.depth = p.journal.depth := by
+    change t.suspended.journal.depth = _; rw [(entered came).touch]; rfl
+  refine ⟨?_,?_,?_,shape.2 ▸ h.value⟩
   · change supply (Attempt.finish _ t.suspended.journal).ledger.balance < _
     unfold Attempt.finish
     split
@@ -561,6 +653,11 @@ theorem Fit.answer (h : Fit p) (move : step p = .enter t) (left : a.gasLeft ≤ 
       (by rw [shape.1]; exact (frame_memory p t.msg).2.2))
     rw [shape.1] at small
     change t.suspended.env.gas + a.gasLeft + memCost (finishCall t _).cpu.memory.length < _
+    omega
+  · rw [depth]
+    have deep := h.deep
+    have least := overhead_least p t.msg
+    change t.suspended.env.gas + a.gasLeft ≤ _
     omega
 
 theorem Fit.resume (h : Fit p) (move : step p = .enter t) (ran : run t.entry t.child = some a) :

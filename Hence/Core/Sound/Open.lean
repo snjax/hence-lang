@@ -132,6 +132,7 @@ def note (p q : Process) : List Talk :=
   if Creates p then [⟨p,.created q⟩] else
   match beginCall p with
   | .refused _ => [⟨p,.refused⟩]
+  | .answered t b => [⟨p,.answered t b⟩]
   | _ => []
 
 /-- Our code creates a contract from the initcode of a package, with any bytes behind it. An address

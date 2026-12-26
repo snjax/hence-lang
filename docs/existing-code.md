@@ -91,7 +91,7 @@ A proxy is a contract of its own, and the certificate of the code behind it says
 | `kind: inside` | A method that enters during a call reverts in the draft and succeeds in the bytes |
 | "leaves its type" | The code does not check a sum, and it wraps around. Write `total = (total + n) % 2^256`. A `require` would be wrong. If a rule of the contract keeps the sum small, write that rule as an invariant |
 | `kind: reentry` | The bytes let other methods in during a call. `try` has the clause `during (...)`. `locked` are the methods that a lock keeps out |
-| `kind: calldata` | The bytes accept calldata that the draft refuses. `try` has the line `decodes ...` that says so. For answers of other contracts there is no such word yet |
+| `kind: calldata` | The bytes accept calldata that the draft refuses. `try` has the line `decodes ...` that says so. It does not look at the answers of other contracts, see `wide answers` below |
 | `proposals` | An equation that held in every state seen. It is a guess until the proof is done |
 | `proof.added` | `--prove` tries the proposals by itself. These lines were needed, everything is proved with them, and they stand in the new draft. Read them: they are part of what is claimed now |
 | `proof.with` | The same for a draft that was there before. Nobody changes your file, so add the lines yourself |
@@ -118,7 +118,8 @@ A proxy is a contract of its own, and the certificate of the code behind it says
 | `require(ok, "refused")` behind a low-level call | `send(to, n) else "refused"`, and the same behind `call` |
 | A token that may answer nothing | `Token.transfer(address, uint256): bool?` in the `abi` section, and `require answer else "text"` |
 | solc 0.4 and Vyper 0.2 read missing calldata as zeros. Every Vyper does it for the arguments of the constructor | `decodes short`, or `decodes short constructor`, as the first line of the contract |
-| solc 0.4 to 0.7 cut off what stands above an address or a small number | `decodes wide`, or `decodes short wide` for both |
+| solc 0.4 to 0.7 cut off what stands above an address or a small number, and take every `bool` but 0 as true. They do so with arguments and with the answers of other contracts | `decodes wide`, or `decodes short wide` for both |
+| Vyper 0.2 checks its arguments, but not the answers of other contracts | `decodes short wide answers` |
 | `indexed` | Without a word the first three addresses are indexed. Everything else stands in the `abi` section, as in `event Staked(address, indexed uint256)` |
 | An address that another contract answers and that is called next | The interface answers with an endpoint, as in `move(address): Token` |
 | `unchecked { total += n; }`, and every sum before Solidity 0.8 without a library | `total = (total + n) % 2^256`, or `total += n` with an invariant that bounds it |

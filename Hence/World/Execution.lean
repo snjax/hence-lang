@@ -106,6 +106,7 @@ def extra (p : Process) : Action :=
     match beginCall p with
     | .exception => .halt .exception 0
     | .refused q => .next q
+    | .answered t a => .next (finishCall t a)
     | .entered t => .enter t
     | .unsupported => .unsupported
 

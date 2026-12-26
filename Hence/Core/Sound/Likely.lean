@@ -185,6 +185,7 @@ theorem note_free {p q : Process} (vs : List Talk) : ((note p q ++ vs).map hande
   · exact Nat.zero_add _
   split
   · exact Nat.zero_add _
+  · exact Nat.zero_add _
   · rfl
 
 omit H in

@@ -157,6 +157,7 @@ def seek (c : Code) (pc : Nat) : Nat → Bool → List Loop → Sym → Option S
     | .ask q => (seek c pc n true hs (s.assume (q.fact true))).or (seek c pc n true hs (s.assume (q.fact false)))
     | .gas => seek c pc n false hs s.reading
     | .go cost guard t => seek c pc n false hs (s.charge cost guard t).tidy
+    | .copy cost t => seek c pc n false hs (s.pay cost t)
     | _ => none
 
 /-- Whether both sides of the branch at `s` come to `h` with the same words, as far as these are numbers. After a jump
@@ -233,6 +234,9 @@ def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List
         | .error e => .error e
         | .ok ls => .ok (s.begs law args :: ls)
       else .error s!"pc {s.pc}: scope of a call"
+    | .copy cost t =>
+      if s.within s.vars ∧ t.within t.vars ∧ c.weighs t.pc then walk c n false hs (s.pay cost t)
+      else .error s!"pc {s.pc}: scope of a copy by a call"
     | .go cost guard t =>
       -- the price at a computed place holds for the longest answer that somebody can give, and most are short
       if t.stack.length ≤ 1024 ∧ (cost ≤ dearest ∨ t.flat = false) then walk c n false hs (s.charge cost guard t).tidy
@@ -566,6 +570,11 @@ theorem answer_some {cost : Nat} (act : symStep c s = .call cost t) (scope : s.w
     decide
   · exact agree.holds scope path f m
 
+theorem copy_some {cost : Nat} (act : symStep c s = .copy cost t) : t.path = s.path ∧ s.vars ≤ t.vars := by
+  obtain ⟨o,_,_,_,_,_,run⟩ := symStep_dials (m := .copy cost t) trivial act
+  obtain ⟨e⟩ := Operands.echoes run
+  rw [e.after]; exact ⟨rfl,Nat.le_add_right _ 2⟩
+
 /-- A library can always fail. Then nothing is known about its answer. -/
 theorem aid_some {cost guard : Nat} {law : Law} {args : List W} (act : symStep c s = .aid cost guard law args t)
     (scope : s.within s.vars = true) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
@@ -737,6 +746,13 @@ theorem walk_leaf {n : Nat} {hot : Bool} {hs : List Loop} (run : walk c n hot hs
         obtain ⟨τ,ag',wf'',l,mem,ok,le'⟩ := ih run wf' path' (Nat.lt_of_lt_of_le pos le)
         exact ⟨τ,ag.trans ag' le,wf'',l,sub l mem,ok,le'.down (Nat.le_max_left _ _)⟩
       · contradiction
+    · next cost t act =>
+      split at run
+      · obtain ⟨path',le⟩ := copy_some act
+        obtain ⟨τ,ag',wf'',l,mem,ok,le'⟩ := ih run wf (s := s.pay cost t) (by unfold Sym.holds Sym.pay; dsimp only; rw [path']; exact path)
+          (Nat.lt_of_lt_of_le pos le)
+        exact ⟨τ,(Agree.refl pos ρ).trans ag' le,wf'',l,mem,ok,le'.down (Nat.le_max_left _ _)⟩
+      · contradiction
     · next cost guard t act =>
       split at run
       · obtain ⟨σ,ag,wf',path',pos',le,_,need,_⟩ := tidy_step (s := s.charge cost guard t) wf
@@ -854,6 +870,8 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
     · obtain ⟨_,_,_,_,_,_,_,open_,_⟩ := symStep_make act
       rw [closed] at open_; contradiction
     · obtain ⟨_,_,_,open_,_⟩ := symStep_aid act
+      rw [closed] at open_; contradiction
+    · obtain ⟨_,_,_,open_,_⟩ := symStep_dials (m := .copy ..) trivial act
       rw [closed] at open_; contradiction
     · -- an ordinary instruction
       rename_i cost guard t

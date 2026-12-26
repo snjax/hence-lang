@@ -57,8 +57,8 @@ theorem Within.next (h : Within p) (act : LocalCreate.step p = .next q) : Within
 theorem Within.resume (h : Within p) (act : LocalCreate.step p = .enter t) (same : image (resume t b) = image p) :
     Within (resume t b) := by
   refine h.jumps same (.inl ⟨call_destination (top_enter act) b,?_⟩)
-  have go := entered_step (top_enter act)
-  unfold beginCall at go
+  have go := (begin_entered (entered_step (top_enter act))).1
+  unfold dial at go
   dsimp only at go
   split at go <;> try contradiction
   next msg parsed =>
@@ -74,9 +74,9 @@ theorem Within.known (h : Within p) : LocalCreate.step p ≠ .unsupported := by
 
 /-- There are no delegate calls. -/
 theorem Within.plain (h : Within p) (act : LocalCreate.step p = .enter t) : t.msg.kind ≠ .delegateCall := by
-  have go := entered_step (top_enter act)
+  have go := (begin_entered (entered_step (top_enter act))).1
   have ok := h.allowed
-  unfold beginCall at go
+  unfold dial at go
   dsimp only at go
   split at go <;> try contradiction
   next msg parsed =>

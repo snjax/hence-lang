@@ -16,11 +16,11 @@ open World.Calls World.Execution Storage Sound
 namespace Package
 variable (P : Package)
 
-/-- The libraries stand at their addresses, with empty storage. The contract is as `j` left it, and no other account
-has code. -/
+/-- The start of a new transaction. The libraries stand at their addresses, with empty storage. The contract is as `j`
+left it, and no other account has code. -/
 def stocked (j : State) : State :=
   let at_ := fun a => P.libraries.find? (·.place = a)
-  {j with ledger := {j.ledger with
+  {j with depth := 0, ledger := {j.ledger with
     code := fun a => match at_ a with | some L => L.runtime | none => if a = Sample.place then j.ledger.code a else []
     state := {j.ledger.state with
       current := fun a k => if (at_ a).isSome then 0 else j.ledger.state.current a k
@@ -43,7 +43,7 @@ structure Asked (init : Bytes) (need : Nat) (x : Sample) (data : Bytes) : Prop w
   apart : ∀ L ∈ P.libraries, L.address < 2^160 ∧ L.place ≠ Sample.place ∧ precompile L.place = false
   small : ∀ L ∈ P.libraries, L.runtime.length < modulus
   length : data.length < 2^64
-  gas : P.claim data < 2^64
+  gas : P.claim data ≤ allowance 0
   asked : letI := Hash.keccak
     ∃ j a, birth (x.order P init need) (P.initcode init (x.order P init need)) = some (.created j) ∧
       (j.ledger.code Sample.place).length < modulus ∧
@@ -54,7 +54,7 @@ structure Asked (init : Bytes) (need : Nat) (x : Sample) (data : Bytes) : Prop w
 /-- Computed: all of this. -/
 def asks (init : Bytes) (need : Nat) (x : Sample) (data : Bytes) : Bool :=
   letI := Hash.keccak
-  x.founds P init need && decide (data.length < 2^64) && decide (P.claim data < 2^64) &&
+  x.founds P init need && decide (data.length < 2^64) && decide (P.claim data ≤ allowance 0) &&
   P.libraries.all (fun L => decide (L.address < 2^160) && decide (L.place ≠ Sample.place) && !precompile L.place &&
     decide (L.runtime.length < modulus)) &&
   match birth (x.order P init need) (P.initcode init (x.order P init need)) with

@@ -80,7 +80,8 @@ theorem host_copy {source : Bytes} {dst src size : Nat} {rest : List Nat} {mem :
 
 theorem begin_plain (plain : special ((image p)[p.cpu.pc]?.getD 0).toNat = false) :
     beginCall p = .unsupported := by
-  unfold beginCall
+  apply unsupported_begin
+  unfold dial
   change (match parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack with
     | .unsupported => _ | .underflow => _ | .call m => _) = _
   have none_ : parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack = .unsupported := by

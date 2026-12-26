@@ -227,7 +227,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
     match φ, rest with
     | .idle s, ⟨_,stands,valid⟩ =>
       exact ⟨s,rfl,cert.call ⟨e.at_.code,e.at_.fixed _ rfl,stands,valid,e.at_.keyed _ rfl,e.at_.words,e.at_.brief,e.at_.quiet,e.tick⟩
-        ⟨e.own.1,e.own.2,e.native,e.sane.gas,e.sane.value,e.sane.data⟩ e.funds e.sane.ether
+        ⟨e.own.1,e.own.2,e.native,e.sane.small,e.sane.value,e.sane.data⟩ e.funds e.sane.ether
         (fun b m => e.known b (hashed_within b m (by rw [e.own.2]; exact e.native))) e.safe⟩
     | .busy none, ⟨off,_⟩ => exact absurd (still _) off
     | .busy (some _), ⟨off,_⟩ => exact absurd (still _) off
@@ -240,7 +240,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
     | done _ _ _ _ _ _ seen _ => exact seen
   have none_ {H : Hash} {asked : List Bytes} {j : State} {f : Frame} {s t : Spec.State} {o : Outcome}
       (h : P.Meets asked j f s o t) (ran : run j f = some o) :
-      ∀ v ∈ talks (f.gas+1) (start j f), v.result = .refused :=
+      ∀ v ∈ talks (f.gas+1) (start j f), v.Idle :=
     talks_quiet (Nat.lt_succ_self _) (run_eval ran) (quiet h)
   refine .of_run ?_ ?_ ?_
   · intro H asked me j f φ a e ran
@@ -285,11 +285,10 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
       induction vs generalizing gas with
       | nil => trivial
       | cons v vs ih =>
-        exact ⟨by rw [idle v List.mem_cons_self]; trivial,
+        exact ⟨by rcases idle v List.mem_cons_self with r | ⟨_,_,r⟩ <;> rw [r] <;> trivial,
           ih (fun u m => idle u (List.mem_cons_of_mem _ m)) _⟩
     · intro v m t b eq
-      rw [idle v m] at eq
-      cases eq
+      rcases idle v m with r | ⟨_,_,r⟩ <;> rw [r] at eq <;> cases eq
   · intro H asked me j f φ e stop
     obtain ⟨_,_,o,_,done,_⟩ := enter e
     rw [stop] at done

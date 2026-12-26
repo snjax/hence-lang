@@ -44,6 +44,8 @@ inductive Move where
   /-- A call of a library. The arguments have to obey the law. The price includes the gas of the library, and
   `guard` is what has to be there so that it gets this gas. -/
   | aid (cost guard : Nat) (law : Law) (args : List W) (s : Sym)
+  /-- A call that the machine answers itself. Nobody else runs. -/
+  | copy (cost : Nat) (s : Sym)
   | stuck (why : String)
   deriving Repr
 
@@ -373,11 +375,34 @@ def symEther (s : Sym) (value : W) (call : Move) : Move :=
     if value.cond.1.decided s.path = some value.cond.2 then .stop 0 .fault (.parts []) else .ask (.test value.cond.1)
   else .ask .readOnly
 
+/-- The most bytes that a call of address 4 may copy. If less than their price of 126 gas is left for it, then at most 1 stays
+behind, and the next instruction fails, see `Code.weighs`. -/
+def echoed : Nat := 1184
+
+/-- A call of address 4 gives back what it is sent. The machine does this itself, and code for older machines copies its memory
+so. Many do not look at the flag. -/
+def symEcho (s : Sym) (gas i n out m : W) (rest : List W) : Move :=
+  if s.fuel.map W.var ≠ some gas then .stuck "a call has to pass on all gas" else
+  match n.count s.path, m.count s.path with
+  | some n, some m =>
+    if echoed < n ∨ n < m then .stuck s!"a copy by a call that asks for {m} bytes and sends {n}, or for more than {echoed}" else
+    if dearest < max (i.strain n) (out.strain m) then .stuck tooDear else
+    match s.span i n out [] with
+    | none => .stuck "symbolic range of a copy by a call"
+    | some (sent,_,_) =>
+    match s.span i n out (sent.slice 0 m) with
+    | none => .stuck "symbolic range of a copy by a call"
+    | some (_,t,g) =>
+    .copy (g + 2600 + (15+3*words n))
+      {(s.step (.lit 1 :: rest)).laid t with ret := some s.vars, vars := s.vars+2, fuel := none}
+  | _, _ => .stuck "symbolic range of a copy by a call"
+
 /-- CALL, or STATICCALL with the value zero. A static call is harmless as long
 as the frame has changed nothing: only views can come back. If methods stay open,
 storage is unknown afterwards, and the writes so far belong to the time before. -/
 def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m : W) (rest : List W) : Move :=
   if let some h := o.help s.pc then symAid o h s static gas target i n out m rest else
+  if target.num? = some 4 ∧ (static = true ∨ value.num? = some 0) then symEcho s gas i n out m rest else
   if s.fuel.map W.var ≠ some gas then .stuck "a call has to pass on all gas" else
   if !(o.shut s || (static && s.still) || !(o.open_ static s).isEmpty) then .stuck (o.ajar s) else
   if !(static || value.num? = some 0 || .readOnly false ∈ s.path || value.vanishes s.path) then .stuck "ether from a static call" else

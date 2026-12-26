@@ -75,9 +75,10 @@ def Trust.json : Trust → Json
   | .assumed x law => tag "assumed" [x,law.json]
   | .certified x => tag "certified" [x]
 
-def Signature.json (s : Signature) : Json := .mkObj
-  [("name",s.name),("signature",s.canonical),("inputs",list Slot.json s.inputs),
-   ("outputs",list Slot.json s.outputs),("view",s.view),("payable",s.payable)]
+def Signature.json (s : Signature) : Json :=
+  let fields : List (String × Json) := [("name",s.name),("signature",s.canonical),("inputs",list Slot.json s.inputs),
+    ("outputs",list Slot.json s.outputs),("view",s.view),("payable",s.payable)]
+  .mkObj (if s.wide then fields ++ [("wide",.bool true)] else fields)
 
 private def Step.fields : Step → List (String × Json)
   | .bind e => [("op","bind"),("value",e.json)]
@@ -177,7 +178,7 @@ def Spec.json (p : Spec) : Lean.Json := .mkObj
    ("events",Spec.list Spec.Event.json p.events),("errors",Spec.list Spec.ErrorDecl.json p.errors),
    ("constructor",p.creation.json),("methods",Spec.list Spec.Method.json p.methods),
    ("receive",match p.receive with | some m => m.json | none => .null)] |> fun j =>
-  if p.decoding == {} then j else j.setObjVal! "decoding" (.mkObj [("short",p.decoding.short),("created",p.decoding.created),("wide",p.decoding.wide)])
+  if p.decoding == {} then j else j.setObjVal! "decoding" (.mkObj [("short",p.decoding.short),("created",p.decoding.created),("wide",p.decoding.wide),("answers",p.decoding.answers)])
 
 /-- The old specification comes whole, because the lines of the upgrade speak about its state. -/
 def Spec.Upgrade.json (u : Spec.Upgrade) : Lean.Json := .mkObj

@@ -176,6 +176,7 @@ def Exec.spare (c : Code) : Nat → Nat → Nat → Bool → List Loop → Sym �
     | .gas => spare c n coins (left+1) false hs s.reading
     | .call cost t => spare c n coins (if t.opens then left else left+1) false hs (s.pay cost t)
     | .make cost t => spare c n coins (left+1) false hs (s.pay cost t)
+    | .copy cost t => spare c n coins (left+1) false hs (s.pay cost t)
     | .aid cost guard _ _ t => spare c n coins left false hs (s.lend cost guard t)
     | .go cost guard t => spare c n coins (left+1) false hs (s.charge cost guard t).tidy
 

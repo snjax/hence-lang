@@ -352,6 +352,7 @@ theorem note_created {p' q' : Process} (m : ⟨p',.created q'⟩ ∈ note p q) :
   · cases List.mem_singleton.mp m; exact ⟨rfl,rfl⟩
   split at m
   · cases List.mem_singleton.mp m
+  · cases List.mem_singleton.mp m
   · cases m
 
 omit H in
@@ -826,8 +827,8 @@ structure Sent (k : State) (f : Frame) : Prop where
   sender : k.ledger.code f.sender = []
   code : f.codeAt = f.owner
   funds : f.value ≤ k.ledger.balance f.sender
-  /-- A premise about the world outside: clients count gas in 64 bits. -/
-  gas : f.gas < 2^64
+  /-- A premise about the world outside: a transaction has at most 2^35 gas. Ethereum allows 2^24. -/
+  gas : f.gas ≤ allowance k.depth
   /-- Another one: each byte costs the sender at least 4 gas. -/
   size : f.data.length < 2^64
 

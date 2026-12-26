@@ -129,6 +129,8 @@ inductive Begin (S O : Type) where
   | exception
   | refused (parent : Running S O)
   | entered (ticket : Ticket S O)
+  /-- The machine itself answers. Nobody else runs. -/
+  | answered (ticket : Ticket S O) (answer : Attempt (Journal S) O)
 
 def invoke (p : Running S O) (m : Message) : Begin S O :=
   let fixed := overhead p m
@@ -151,13 +153,37 @@ def invoke (p : Running S O) (m : Message) : Begin S O :=
       .refused (finishCall t ⟨paused.journal, .refused, gas, []⟩)
     else .entered t
 
-/-- Runtime lookup is by code address, which can differ from the owner. -/
-def beginCall (p : Running S O) : Begin S O :=
+/-- What the calling frame decides. Whoever is called has not run yet. Runtime
+    lookup is by code address, which can differ from the owner. -/
+def dial (p : Running S O) : Begin S O :=
   let code := p.journal.ledger.code p.env.codeAt
   match parse (code[p.cpu.pc]?.getD 0) p.cpu.stack with
   | .unsupported => .unsupported
   | .underflow => .exception
   | .call msg => invoke p msg
+
+/-- The contracts that the machine itself contains, as far as they are modelled:
+    the price of a call and its answer. Address 4 copies its input. -/
+def builtin (a : Address) (input : Bytes) : Option (Nat × Bytes) :=
+  if a.val = 4 then some (15 + 3 * EVM.words input.length,input) else none
+
+/-- Such a contract runs no code, calls nobody and changes nothing. With less gas
+    than its price the call fails and all its gas is gone. A call that sends ether
+    is not answered here, because a payment has to be visible as a call of another
+    contract, and neither is a DELEGATECALL. Both have no result in this model. -/
+def Ticket.builtin (t : Ticket S O) : Option (Attempt (Journal S) O) :=
+  if t.msg.kind = .call 0 ∨ t.msg.kind = .staticCall then
+    (Calls.builtin t.child.codeAt t.child.data).map fun (price,answer) =>
+      if t.child.gas < price then ⟨t.suspended.journal,.exception,0,[]⟩
+      else ⟨t.suspended.journal,.returned answer,t.child.gas - price,[]⟩
+  else none
+
+def beginCall (p : Running S O) : Begin S O :=
+  match dial p with
+  | .entered t => match t.builtin with
+    | some a => .answered t a
+    | none => .entered t
+  | b => b
 
 inductive Result (S O : Type) where
   | exception
@@ -170,6 +196,7 @@ def Step (body : Bytes → Rule (Journal S) O) (p : Running S O) (out : Result S
   | .unsupported => False
   | .exception => out = .exception
   | .refused q => out = .next q
+  | .answered t a => out = .next (finishCall t a)
   | .entered t => ∃ a, (Machine.mk (fun j => j.ledger.code) body).step t.entry t.child a ∧
       out = .next (finishCall t a)
 
@@ -180,11 +207,13 @@ def execute (body : Interpreter S O) (p : Running S O) : Option (Result S O) :=
   | .unsupported => none
   | .exception => some .exception
   | .refused q => some (.next q)
+  | .answered t a => some (.next (finishCall t a))
   | .entered t => do
     let a ← body (t.entry.ledger.code t.child.codeAt) t.entry t.child
     return .next (finishCall t a)
 
-/-- Native precompiles require a different evaluator even with empty code. -/
+/-- These have no code. `beginCall` answers the calls that it models, and the others
+    have no result. -/
 def precompile (a : Address) : Bool := 1 ≤ a.val && a.val ≤ 10
 
 def pureBody : Interpreter S O := fun code j f =>

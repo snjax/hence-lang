@@ -29,6 +29,7 @@ def Move.Sound (ρ : Val) (p : Process) : Move → Prop
   | .call .. => True
   | .make .. => True
   | .aid .. => True
+  | .copy .. => True
   | .stuck _ => True
 
 variable {ρ : Val} {s : Sym} {p : Process} {c : Code}
@@ -1037,11 +1038,13 @@ theorem call_trivial (o : Outside) (static : Bool) (g a v i n out m : W) (r : Li
     | trivial
     | split
     | (unfold symAid; dsimp only)
+    | (unfold symEcho; dsimp only)
 
 open World.Calls in
 theorem step_dial (op : opcode p = 0xf1 ∨ opcode p = 0xfa) : step p = match beginCall p with
     | .exception => .halt .exception 0
     | .refused q => .next q
+    | .answered t a => .next (finishCall t a)
     | .entered t => .enter t
     | .unsupported => .unsupported := by
   unfold opcode at op
@@ -1065,15 +1068,13 @@ theorem step_call_static {g a v i n out m : Nat} {r : List Nat} (op : opcode p =
     have parsed : parse ((p.journal.ledger.code p.env.codeAt)[p.cpu.pc]?.getD 0) p.cpu.stack =
         .call ⟨.call v,Fin.ofNat _ a,g,i,n,out,m,r⟩ := by
       rw [st]; unfold parse; rw [op']; rfl
-    unfold beginCall
-    dsimp only
-    rw [parsed]
-    change invoke p _ = _
-    unfold invoke
-    dsimp only
-    split
-    · rfl
-    · simp only [Frame.child,ro,Bool.true_and,bne_iff_ne,ne_eq,some_,not_false_eq_true,↓reduceIte]
+    have none_ : invoke p ⟨.call v,Fin.ofNat _ a,g,i,n,out,m,r⟩ = .exception := by
+      unfold invoke
+      dsimp only
+      split
+      · rfl
+      · simp only [Frame.child,ro,Bool.true_and,bne_iff_ne,ne_eq,some_,not_false_eq_true,↓reduceIte]
+    rw [begin_parsed parsed,none_]
   rw [begins]
 
 theorem W.vanishes_den (wf : ρ.WF) (path : s.holds ρ) {v : W} (h : v.vanishes s.path = true) : v.den ρ = 0 := by

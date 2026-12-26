@@ -517,7 +517,7 @@ theorem Package.Certificate.grows (cert : C.Certificate init need)
         unfold Talk.makes at sent
         cases res with
         | created q => exact ⟨q,rfl⟩
-        | refused | called => contradiction
+        | refused | called | answered => contradiction
       have native : ¬ World.Calls.precompile i.frame.codeAt = true := by rw [proper.native]; nofun
       have asks : ∀ b ∈ (followCreate i.world (i.frame.gas+1) (start i.world i.frame)).asked H,
           b ∈ asked := fun b m => known b (List.mem_append_left _ (by

@@ -79,7 +79,7 @@ theorem guest {sel : Bytes → Prop} (closed : Package.solitary P = true) (cert 
       change 0 ∈ if 0 < (b :: bs).length then 0 :: _ else []
       rw [ite_eq_left (show 0 < (b :: bs).length from Nat.succ_pos _)]
       exact List.mem_cons_self
-  obtain ⟨o,t,ran,meets,after⟩ := cert ready (f := {f with codeAt := me}) ⟨owner,rfl,native,sane.gas,sane.value,sane.data⟩ funds sane.ether chosen
+  obtain ⟨o,t,ran,meets,after⟩ := cert ready (f := {f with codeAt := me}) ⟨owner,rfl,native,sane.small,sane.value,sane.data⟩ funds sane.ether chosen
     (twin_hashed (me := me) same (fun _ m => absurd m List.not_mem_nil) (p := start j f) img entry j _ |> fun h b m => known b (h b m)) safe
   obtain ⟨q,a,b,done⟩ := twin_walk (me := me) same (p := start j f) img entry
   have mine := run_eval ran
