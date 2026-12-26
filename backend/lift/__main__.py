@@ -12,6 +12,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from . import draft, files, loops, walk
@@ -50,6 +51,9 @@ def main():
             hints = files.hints(lifted, spec, link, runtime, creation)
         except files.Unlinked as e:
             sys.exit(str(e))
+        # A loop that no call gets to, such as the one for long texts if the text is short, needs no invariant.
+        while (pc := core.endless(SimpleNamespace(runtime=runtime, hints=hints))) in lifted["unreached"]:
+            hints["counted"].append(pc)
         a.output.mkdir(parents=True, exist_ok=True)
         (a.output/"source.hence").write_text(core.joined(a.source))
         (a.output/"abi.json").write_text(core.interface(a.source))

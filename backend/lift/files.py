@@ -4,6 +4,7 @@ design/CoreHints.md has the format of the hints. Nobody has to trust any of thes
 """
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 from ..core.evm import selector
@@ -166,6 +167,7 @@ def lift(runtime, build, walker=walk.Walk, first=None):
     # A lock in the transient storage. The bytes behind the code can look like its instructions, so only what runs counts.
     brief = sorted({slot for t in trees.values() for (kind, _, slot, _) in families.accesses(t) if kind[0] == "t" and isinstance(slot, int)})
     out = {"format": FORMAT, "transient": brief, "runtime": about(runtime), "methods": methods, "idle": idle(w, set(known.values())),
+           "unreached": [] if problems else sorted(w.dests-w.reached),
            "tables": [{**{k: t[k] for k in ("name", "type", "root", "offset", "shift", "bits")}, "steps": [step(x) for x in t["steps"]],
                        "keys": list(t["keys"]), "reads": sorted(t.get("reads", ())), "writes": sorted(t.get("writes", ())), "shown": [list(x) for x in t.get("shown", ())]} for t in tables],
            "fixed": [{"key": k, **x} for k, x in rows.items()], "still": [[hex(s), hex(v)] for s, v in sorted(still.items())],
@@ -262,6 +264,12 @@ def hints(lifted, spec, link, runtime, creation):
     if extra:
         raise Unlinked("the specification lacks " + ", ".join(extra))
     where = creation.find(runtime)
+    fixed = {i["rule"][1][1][1] for i in spec.get("invariants", ()) if i["rule"][0] == "holds" and i["rule"][1][0] == "eq" and i["rule"][1][1][0] == "read"
+             and isinstance(i["rule"][1][2], int)}
+    still = {int(s, 16) for s, _ in lifted.get("still", ())}
+    for name, p in places.items():
+        if "entry" in p and "scalar" in (row := layout["entries"][p["entry"]]) and row["scalar"][p["field"]] in still and name.partition(".")[0] not in fixed:
+            print(f"  {name} never changes after the creation. Without `invariant {name} == ...` the checker does not know this, and loops over it have no end", file=sys.stderr)
     return {"format": "hence-core-hints/1", "name": spec["name"], "runtime": about(runtime),
             "creation": about(creation) | {"runtimeOffset": where, "argsOffset": len(creation)}, "layout": layout, "places": places,
             "methods": methods, "idle": link.get("idle", lifted["idle"]), "cuts": link.get("cuts", []), "loops": link.get("loops", []), "counted": lifted.get("counted", []), "functions": [],
