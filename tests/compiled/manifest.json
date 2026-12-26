@@ -5491,6 +5491,936 @@
     "build.json": "bf30dc12d4d4e250738224cf7f6fc4411529397e7d4ab05ff8bc8c895795283b"
    }
   },
+  "Plain/solc-0.4.24-legacy-1000000": {
+   "compiler": "solc 0.4.24+commit.e67f0147",
+   "settings": {
+    "evmVersion": "byzantium",
+    "optimizer": {
+     "enabled": true,
+     "runs": 1000000
+    }
+   },
+   "source": "solidity-0.4/Plain.sol",
+   "sourceSha256": "b60b4acc62c2c132d91a9098b8daa3e9e462dac2f985e8832a26b514f998c2bc",
+   "runtimeBytes": 669,
+   "metadataBytes": 43,
+   "opcodes": "000103041011141516343536505152545556575b6061637c7f80818283909192f3fd",
+   "sha256": {
+    "runtime.hex": "b0794c36a9a8c8ca2bd36f00876e6e07613f38b0f59a3ff3bd08c54d1e0014a2",
+    "creation.hex": "6d1fbf0584836af0f687c0401630d31563120b4dabd118ca24f774d4d0f70e1a",
+    "build.json": "03e1c4276c78ffadc9779da5be5734e8f6c2a708c6ad571df065ecf45c243b27"
+   }
+  },
+  "Plain/solc-0.4.24-legacy-200": {
+   "compiler": "solc 0.4.24+commit.e67f0147",
+   "settings": {
+    "evmVersion": "byzantium",
+    "optimizer": {
+     "enabled": true,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.4/Plain.sol",
+   "sourceSha256": "b60b4acc62c2c132d91a9098b8daa3e9e462dac2f985e8832a26b514f998c2bc",
+   "runtimeBytes": 669,
+   "metadataBytes": 43,
+   "opcodes": "000103041011141516343536505152545556575b6061637c7f80818283909192f3fd",
+   "sha256": {
+    "runtime.hex": "7bd4fa963604218d7578e345ea43036be3a3a618a6545bae5b46f7105dd4bfb1",
+    "creation.hex": "26ef8e64ca2ed80892d0032e9d26d500266de150effec605fb0f3120351f76b8",
+    "build.json": "86447c845466296e8496a11d3ddabc483bdf65f130fcb7b830b8f27fdc603d6c"
+   }
+  },
+  "Plain/solc-0.4.24-legacy-off": {
+   "compiler": "solc 0.4.24+commit.e67f0147",
+   "settings": {
+    "evmVersion": "byzantium",
+    "optimizer": {
+     "enabled": false,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.4/Plain.sol",
+   "sourceSha256": "b60b4acc62c2c132d91a9098b8daa3e9e462dac2f985e8832a26b514f998c2bc",
+   "runtimeBytes": 785,
+   "metadataBytes": 43,
+   "opcodes": "000103041011141516343536505152545556575b6061637c7f80818283909192f3fd",
+   "sha256": {
+    "runtime.hex": "1379609423c3cf8df2fb8c013564f2b24d4fcd5e0d34307fd7ba4e9fc58d4a08",
+    "creation.hex": "abf3db42c46944f7d9d389a99d3c1777da786b4e519743a4af780c7eb9b6b27f",
+    "build.json": "3ee4b447ddf8ae586833c537ee39614107625d604b266d82a63258e665c32394"
+   }
+  },
+  "Plain/solc-0.5.17-legacy-1000000": {
+   "compiler": "solc 0.5.17+commit.d19bba13",
+   "settings": {
+    "evmVersion": "istanbul",
+    "optimizer": {
+     "enabled": true,
+     "runs": 1000000
+    }
+   },
+   "source": "solidity-0.5/Plain.sol",
+   "sourceSha256": "c608cc4d92528a445f92b5aea745067963700b4d3b13f3e40e28cd96bb2ead85",
+   "runtimeBytes": 623,
+   "metadataBytes": 52,
+   "opcodes": "000103101114151c343536505152545556575b6061637f80818283909192f3fd",
+   "sha256": {
+    "runtime.hex": "2afbf09995835510ad02b50077922584fa835b2bb2f28148402f778daaa8408e",
+    "creation.hex": "1d569d8c8951ba27d503a1d9e739d1657c450430586a65480344dcb302827d90",
+    "build.json": "72b2de6227801c3463233e4ca31bc7cd77f3d4cbb4a049fef67d2ff06a24a76c"
+   }
+  },
+  "Plain/solc-0.5.17-legacy-200": {
+   "compiler": "solc 0.5.17+commit.d19bba13",
+   "settings": {
+    "evmVersion": "istanbul",
+    "optimizer": {
+     "enabled": true,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.5/Plain.sol",
+   "sourceSha256": "c608cc4d92528a445f92b5aea745067963700b4d3b13f3e40e28cd96bb2ead85",
+   "runtimeBytes": 479,
+   "metadataBytes": 52,
+   "opcodes": "000103101114151b1c343536505152545556575b60616263676880818283909192f3fd",
+   "sha256": {
+    "runtime.hex": "ade4f5dcd29ca33e9be9d7d6fd6eb0ead26c3b7d8c2495d383dc709c1a3c4523",
+    "creation.hex": "3c1a4cb1ee992a0d3c287a46da2178b9a83b0fb294931f57d1506d41c4199022",
+    "build.json": "f50a27f123a71b0b4cad5e119fce2405246a9262abb67c106b7cc36a543aad0f"
+   }
+  },
+  "Plain/solc-0.5.17-legacy-off": {
+   "compiler": "solc 0.5.17+commit.d19bba13",
+   "settings": {
+    "evmVersion": "istanbul",
+    "optimizer": {
+     "enabled": false,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.5/Plain.sol",
+   "sourceSha256": "c608cc4d92528a445f92b5aea745067963700b4d3b13f3e40e28cd96bb2ead85",
+   "runtimeBytes": 728,
+   "metadataBytes": 52,
+   "opcodes": "000103101114151c343536505152545556575b6061637f80818283909192f3fd",
+   "sha256": {
+    "runtime.hex": "33f1a1c932251104f2b5bdef5209c87f5d0aa23845d44c3d132b4d2d9adf5a53",
+    "creation.hex": "a01fbd7c2bee18bf5001a21ee05dd445294d9deef29d1efecf88dd00bfde91f3",
+    "build.json": "004b34471b58d362687f7de37c1021e0e86e0038655b50001aee3638abce2d9a"
+   }
+  },
+  "Plain/solc-0.6.12-legacy-1000000": {
+   "compiler": "solc 0.6.12+commit.27d51765",
+   "settings": {
+    "evmVersion": "istanbul",
+    "optimizer": {
+     "enabled": true,
+     "runs": 1000000
+    }
+   },
+   "source": "solidity-0.5/Plain.sol",
+   "sourceSha256": "c608cc4d92528a445f92b5aea745067963700b4d3b13f3e40e28cd96bb2ead85",
+   "runtimeBytes": 624,
+   "metadataBytes": 53,
+   "opcodes": "000103101114151c343536505152545556575b6061637f80818283909192f3fd",
+   "sha256": {
+    "runtime.hex": "a5e3d7bf4d8fc5a8944bf80467f1247a978e97ac70c922144b3bb405612347c2",
+    "creation.hex": "219ff51eec3cc37b0be9cfef8b1188ad765db31847684c8e3a43d0a52d97e278",
+    "build.json": "1b1ac57116898feedff298d8159709d7b07c09fec7584efae6738f372c6d827d"
+   }
+  },
+  "Plain/solc-0.6.12-legacy-200": {
+   "compiler": "solc 0.6.12+commit.27d51765",
+   "settings": {
+    "evmVersion": "istanbul",
+    "optimizer": {
+     "enabled": true,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.5/Plain.sol",
+   "sourceSha256": "c608cc4d92528a445f92b5aea745067963700b4d3b13f3e40e28cd96bb2ead85",
+   "runtimeBytes": 480,
+   "metadataBytes": 53,
+   "opcodes": "000103101114151b1c343536505152545556575b60616263676880818283909192f3fd",
+   "sha256": {
+    "runtime.hex": "1f7834625e86e59437596f559857d8c3d28a108d6ecc307c21665aefc7104a38",
+    "creation.hex": "0207964e31de94a5ec03d1b164d1edf55006cc4d0ccf617f8d4d449ee98d063d",
+    "build.json": "92273ebed42c8825f43e3a733644614371d28d5b81bd2a73455f96eaa0e5cc17"
+   }
+  },
+  "Plain/solc-0.6.12-legacy-off": {
+   "compiler": "solc 0.6.12+commit.27d51765",
+   "settings": {
+    "evmVersion": "istanbul",
+    "optimizer": {
+     "enabled": false,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.5/Plain.sol",
+   "sourceSha256": "c608cc4d92528a445f92b5aea745067963700b4d3b13f3e40e28cd96bb2ead85",
+   "runtimeBytes": 729,
+   "metadataBytes": 53,
+   "opcodes": "000103101114151c343536505152545556575b6061637f80818283909192f3fd",
+   "sha256": {
+    "runtime.hex": "7aad838fd135077325bb1a1e3ba4f7a7a54af9313aedb2e09b1e2f90b0c00962",
+    "creation.hex": "35e40f2dfb28f8bbfdba9a56f601589fcc144b44ebd6ae22efd84c6249b99282",
+    "build.json": "6ef30e4626a26207dde9927d9931982e204930ac930122dd17e6e1c4a45f2633"
+   }
+  },
+  "Plain/solc-0.7.6-legacy-1000000": {
+   "compiler": "solc 0.7.6+commit.7338295f",
+   "settings": {
+    "evmVersion": "istanbul",
+    "optimizer": {
+     "enabled": true,
+     "runs": 1000000
+    }
+   },
+   "source": "solidity-0.5/Plain.sol",
+   "sourceSha256": "c608cc4d92528a445f92b5aea745067963700b4d3b13f3e40e28cd96bb2ead85",
+   "runtimeBytes": 624,
+   "metadataBytes": 53,
+   "opcodes": "000103101114151c343536505152545556575b6061637f80818283909192f3fd",
+   "sha256": {
+    "runtime.hex": "a5143b8fd30c8690991fb3f845661a67aad4d8813da4368194b1989766852c07",
+    "creation.hex": "790c3ecf56b8edab9fc5303aca7bbed7475054f0675c5db9d7cc7c38c2c5bd1b",
+    "build.json": "92268fa9d1ee88228c3d4bc2f156a6b077e61d5c958b472d7160e680b2667920"
+   }
+  },
+  "Plain/solc-0.7.6-legacy-200": {
+   "compiler": "solc 0.7.6+commit.7338295f",
+   "settings": {
+    "evmVersion": "istanbul",
+    "optimizer": {
+     "enabled": true,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.5/Plain.sol",
+   "sourceSha256": "c608cc4d92528a445f92b5aea745067963700b4d3b13f3e40e28cd96bb2ead85",
+   "runtimeBytes": 480,
+   "metadataBytes": 53,
+   "opcodes": "000103101114151b1c343536505152545556575b60616263676880818283909192f3fd",
+   "sha256": {
+    "runtime.hex": "7063c43aeaa3348228e1001fe199fa9dfffca05faf8f9341d5a08e161a498547",
+    "creation.hex": "21206c0d89de7e47d0c988d72f6d5cd8af39dfaff1ce74666b1115582da299fd",
+    "build.json": "fb5169ffba5076520c01cb537e5ff88b12237f0a6c99839894a694984ee2e719"
+   }
+  },
+  "Plain/solc-0.7.6-legacy-off": {
+   "compiler": "solc 0.7.6+commit.7338295f",
+   "settings": {
+    "evmVersion": "istanbul",
+    "optimizer": {
+     "enabled": false,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.5/Plain.sol",
+   "sourceSha256": "c608cc4d92528a445f92b5aea745067963700b4d3b13f3e40e28cd96bb2ead85",
+   "runtimeBytes": 729,
+   "metadataBytes": 53,
+   "opcodes": "000103101114151c343536505152545556575b6061637f80818283909192f3fd",
+   "sha256": {
+    "runtime.hex": "0c646b9915c85f9b34b1f1c33f39d2c595355142312e7999f19f6809d94885c6",
+    "creation.hex": "58d1c94d5d67bc5f4ea8b3e641c48f735de2662ceb85f7078af2b3ab97adfb79",
+    "build.json": "804c1e2170bcaddb0c577406e0c5d7b6280be976137b4f68f62b0921fb0631da"
+   }
+  },
+  "Plain/solc-0.8.13-ir-1000000": {
+   "compiler": "solc 0.8.13+commit.abaa5c0e",
+   "settings": {
+    "evmVersion": "london",
+    "viaIR": true,
+    "optimizer": {
+     "enabled": true,
+     "runs": 1000000
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 625,
+   "metadataBytes": 53,
+   "opcodes": "01031011121415191c34353638505152545556575b6061637f80818283909192f3fd",
+   "sha256": {
+    "runtime.hex": "b4ce8b905eda0c12f6ac83632a8e482b41a17260ca5590ef841c726587e1b345",
+    "creation.hex": "c7f83746e12e54bb51840903820038b57e2d13ca704c2dbb175290fb62e4c305",
+    "build.json": "b8072e9eb24e2772e69be98242772f413419d510e9808dc479197ce441a6987a"
+   }
+  },
+  "Plain/solc-0.8.13-ir-200": {
+   "compiler": "solc 0.8.13+commit.abaa5c0e",
+   "settings": {
+    "evmVersion": "london",
+    "viaIR": true,
+    "optimizer": {
+     "enabled": true,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 429,
+   "metadataBytes": 53,
+   "opcodes": "01031011121415191b1c34353638505152545556575b6061626380818283909192f3fd",
+   "sha256": {
+    "runtime.hex": "13be5b5254239fda7ba7fb573b731a8bffd08471b9a1a5e40205e4e69c70ba5d",
+    "creation.hex": "92d8108314ea8c373781b2109cf543b395b422c3f06074e91007a0cf2172930b",
+    "build.json": "e5c6f390eeefe6dfa4a5af9c7f534f0f6f35b6f0148babd4b3788261239fa173"
+   }
+  },
+  "Plain/solc-0.8.13-legacy-1000000": {
+   "compiler": "solc 0.8.13+commit.abaa5c0e",
+   "settings": {
+    "evmVersion": "london",
+    "optimizer": {
+     "enabled": true,
+     "runs": 1000000
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 500,
+   "metadataBytes": 53,
+   "opcodes": "0001031011121415191c343536505152545556575b6061637f808182849091f3fd",
+   "sha256": {
+    "runtime.hex": "a50e4fb885dfa14b59c97c4298def8be118a6a1fa99a8fb170c737ef80f1f6fb",
+    "creation.hex": "744e1423cf562474c90ea6176b4cbf1e2c7a568a47bfd4253ac3facd6830d3df",
+    "build.json": "2d82c7da8869d6c172dddaa750ffec3b2d9e0fca796b9ea0d305f3347ba8943b"
+   }
+  },
+  "Plain/solc-0.8.13-legacy-200": {
+   "compiler": "solc 0.8.13+commit.abaa5c0e",
+   "settings": {
+    "evmVersion": "london",
+    "optimizer": {
+     "enabled": true,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 424,
+   "metadataBytes": 53,
+   "opcodes": "0001031011121415191b1c343536505152545556575b60616263808182849091f3fd",
+   "sha256": {
+    "runtime.hex": "d139be144d213c1ee0f4fa5ea5c113fcd5f6821674752e1746b12ace76fc73c0",
+    "creation.hex": "d8d6256a65b68510d19e3b0372938075493ba37671d60eaba6f42e884ed6feca",
+    "build.json": "d53b3062b6f54c6ba9c0ed054fee8be1f2d6b320495f46f32508205e7a5ef2c0"
+   }
+  },
+  "Plain/solc-0.8.13-legacy-off": {
+   "compiler": "solc 0.8.13+commit.abaa5c0e",
+   "settings": {
+    "evmVersion": "london",
+    "optimizer": {
+     "enabled": false,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 866,
+   "metadataBytes": 53,
+   "opcodes": "00010310111214151c343536505152545556575b6061637f808182838485909192f3fd",
+   "sha256": {
+    "runtime.hex": "4941e00a593c6cd181c3925af39719a841ccc5aa6472774566d646d413ef9758",
+    "creation.hex": "27a53e17c1a55ed209a46848b2f7206cd0ab4aece1461e27b677bb16655e60fe",
+    "build.json": "e2d3f7e9292f7cc2e484c5ec0fbf2003fee91646b1bdd1c0326922179322b4c8"
+   }
+  },
+  "Plain/solc-0.8.19-ir-1000000": {
+   "compiler": "solc 0.8.19+commit.7dd6d404",
+   "settings": {
+    "evmVersion": "paris",
+    "viaIR": true,
+    "optimizer": {
+     "enabled": true,
+     "runs": 1000000
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 594,
+   "metadataBytes": 53,
+   "opcodes": "010310111214151c3435365051525455575b6061637f8081828390919293f3fd",
+   "sha256": {
+    "runtime.hex": "9694246cf25a214e2edeca48b15002b98db05253ec69b3db799f170bf04ed110",
+    "creation.hex": "22f2b133cfae520134d26f048c29001a1be654814dda194a08486aa27562ad4b",
+    "build.json": "af86c8af45f19ae6e4b6fb43ad7c036c03af263aafd09ba31d9911a92e9def99"
+   }
+  },
+  "Plain/solc-0.8.19-ir-200": {
+   "compiler": "solc 0.8.19+commit.7dd6d404",
+   "settings": {
+    "evmVersion": "paris",
+    "viaIR": true,
+    "optimizer": {
+     "enabled": true,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 374,
+   "metadataBytes": 53,
+   "opcodes": "01031011121415191b1c3435365051525455575b606162638081828384909193f3fd",
+   "sha256": {
+    "runtime.hex": "c772d531385423b8e4fc77b4b909c9315c71f0dfd1baf4af81118433c4b3b811",
+    "creation.hex": "cc5088301633aadf77e3e5daedf7ee3d85e75a5c0800efeaf5a649773dab2501",
+    "build.json": "15a580819fa3b88128ee189164fd002aace03a0de86f8c05dd2c22b38285aa37"
+   }
+  },
+  "Plain/solc-0.8.19-legacy-1000000": {
+   "compiler": "solc 0.8.19+commit.7dd6d404",
+   "settings": {
+    "evmVersion": "paris",
+    "optimizer": {
+     "enabled": true,
+     "runs": 1000000
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 497,
+   "metadataBytes": 53,
+   "opcodes": "00010310111214151c343536505152545556575b6061637f80818284909192f3fd",
+   "sha256": {
+    "runtime.hex": "ace34ced2bc287f111e36e94f09b6ae0457fb4b1b4b91b8cf57509101f148e9e",
+    "creation.hex": "f74c2bc2a7e82f92a686cb08709b899b0e815b8c7ab0fdd64edb1e53c5427a60",
+    "build.json": "f0b6921c93740203aced73f82f678bb12f9143a48b5eccba41ddd7615e2441af"
+   }
+  },
+  "Plain/solc-0.8.19-legacy-200": {
+   "compiler": "solc 0.8.19+commit.7dd6d404",
+   "settings": {
+    "evmVersion": "paris",
+    "optimizer": {
+     "enabled": true,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 421,
+   "metadataBytes": 53,
+   "opcodes": "00010310111214151b1c343536505152545556575b6061626380818284909192f3fd",
+   "sha256": {
+    "runtime.hex": "356ed3d30441b9907769700a28c1243df6ba06fbaf046637e686c119d73abe01",
+    "creation.hex": "1e4a878f324a0e705075167d09f07582f963e4a5db0bf83a6d09d413068400f9",
+    "build.json": "e4d08505036429cf044b436757a148efb69e330d56fa8ba56dc205c1ef3267b0"
+   }
+  },
+  "Plain/solc-0.8.19-legacy-off": {
+   "compiler": "solc 0.8.19+commit.7dd6d404",
+   "settings": {
+    "evmVersion": "paris",
+    "optimizer": {
+     "enabled": false,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 832,
+   "metadataBytes": 53,
+   "opcodes": "00010310111214151c343536505152545556575b6061637f808182838485909192f3fd",
+   "sha256": {
+    "runtime.hex": "22e6c0ec0190566017c25e6b1bee61e4374425a46270b4fce48459bc7c2e53ab",
+    "creation.hex": "869daafa6ebdb21e0d8a2147e64c7abd75f56ebc651b8187def3477cbb3bd629",
+    "build.json": "a4d000fe87371e577eb37c6b626dec339adaede1d48aec30b5dd09d1361ea28d"
+   }
+  },
+  "Plain/solc-0.8.26-ir-1000000": {
+   "compiler": "solc 0.8.26+commit.8a97fa7a",
+   "settings": {
+    "evmVersion": "cancun",
+    "viaIR": true,
+    "optimizer": {
+     "enabled": true,
+     "runs": 1000000
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 538,
+   "metadataBytes": 53,
+   "opcodes": "00010310111214151c3435365051525455575b5f6061637f8081829091f3fd",
+   "sha256": {
+    "runtime.hex": "3e2b5c15c622d9c295507807a0ba001c71c9ec2d392202ca8a6c136bc7f851bc",
+    "creation.hex": "0c3fac06f1b45248afbed6ad8c5338d852bdd12672f75a4e26967a5f1c6f78ae",
+    "build.json": "8e3f1c9fe0f0ed49d3f954d5009802100750b285b973dbf42b4ac263b3f252d0"
+   }
+  },
+  "Plain/solc-0.8.26-ir-200": {
+   "compiler": "solc 0.8.26+commit.8a97fa7a",
+   "settings": {
+    "evmVersion": "cancun",
+    "viaIR": true,
+    "optimizer": {
+     "enabled": true,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 342,
+   "metadataBytes": 53,
+   "opcodes": "0001031011121415191b1c3435365051525455575b5f606162638081829091f3fd",
+   "sha256": {
+    "runtime.hex": "fcc9449b8a60871b30cab58e7ca8389a23e1da75e67c789c8191642fb4935178",
+    "creation.hex": "2921d257d9797da357e343601fb33b3232a4a8cc2c18acfac2004a8c6fb2b360",
+    "build.json": "ae3dd5b6a1b620c6608028d08bf876619e5db52da4aed6249000304177508ab5"
+   }
+  },
+  "Plain/solc-0.8.26-ir-off": {
+   "compiler": "solc 0.8.26+commit.8a97fa7a",
+   "settings": {
+    "evmVersion": "cancun",
+    "viaIR": true,
+    "optimizer": {
+     "enabled": false,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 1118,
+   "metadataBytes": 53,
+   "opcodes": "01020310111214151617191b1c343536505152545556575b5f606162637f80818283859091929394f3fd",
+   "sha256": {
+    "runtime.hex": "546dd94b6d11aff173294e540e18a86cde04b3942d1b21238167fd52748d50e5",
+    "creation.hex": "be09c4a9a441e625fb1475571b3178b4f5e6ab16768ebbb6389fe56c49201dd0",
+    "build.json": "fb0f1233d13308486d2d4cac2540b4933963981f74da01157127917c31ae2a16"
+   }
+  },
+  "Plain/solc-0.8.26-legacy-1000000": {
+   "compiler": "solc 0.8.26+commit.8a97fa7a",
+   "settings": {
+    "evmVersion": "cancun",
+    "optimizer": {
+     "enabled": true,
+     "runs": 1000000
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 484,
+   "metadataBytes": 53,
+   "opcodes": "00010310111214151c343536505152545556575b5f6061637f80818284909192f3fd",
+   "sha256": {
+    "runtime.hex": "f1a09bc1472d83c0fbbaf338ba4ac7dfa07a315b115c1660ed1a892ed26d7913",
+    "creation.hex": "0651cca3a59119920b86c47456d57b1bb5f7ea07c688a101c93eab67083122b7",
+    "build.json": "6037dc9e479c3c3a0d6ea727a70b5ab27a392836df4a9e43028a53e384a98cfb"
+   }
+  },
+  "Plain/solc-0.8.26-legacy-200": {
+   "compiler": "solc 0.8.26+commit.8a97fa7a",
+   "settings": {
+    "evmVersion": "cancun",
+    "optimizer": {
+     "enabled": true,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 408,
+   "metadataBytes": 53,
+   "opcodes": "00010310111214151b1c343536505152545556575b5f6061626380818284909192f3fd",
+   "sha256": {
+    "runtime.hex": "7b130181570e9a7eb70e79f6980b8c85f57fd29dc28046f23d258d39708aa480",
+    "creation.hex": "2701fbaf12988d84c6c1831fcc384d52879c62d5c74fc28f401a9f3a991d72d3",
+    "build.json": "30c4f6a49d338d56742056d1980b61210847c987307cbd94c44753cda80df65f"
+   }
+  },
+  "Plain/solc-0.8.26-legacy-off": {
+   "compiler": "solc 0.8.26+commit.8a97fa7a",
+   "settings": {
+    "evmVersion": "cancun",
+    "optimizer": {
+     "enabled": false,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 806,
+   "metadataBytes": 53,
+   "opcodes": "00010310111214151c343536505152545556575b5f6061637f808182838485909192f3fd",
+   "sha256": {
+    "runtime.hex": "ff9f05ac81202614358f1670bbf75d1e96a569ad57c1807569c199cff9e9e301",
+    "creation.hex": "80fd9c2be1bf8ed82076c2c907fb5b30760b41b18a2249d473389a99c3fc5d5e",
+    "build.json": "03ea5d5b014744b4a17d5c234f5d677fb5ed2576dea92130d7348cc8fbc337ca"
+   }
+  },
+  "Plain/solc-0.8.36-ir-1000000": {
+   "compiler": "solc 0.8.36+commit.8a079791",
+   "settings": {
+    "evmVersion": "cancun",
+    "viaIR": true,
+    "optimizer": {
+     "enabled": true,
+     "runs": 1000000
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 538,
+   "metadataBytes": 53,
+   "opcodes": "00010310111214151c3435365051525455575b5f6061637f8081829091f3fd",
+   "sha256": {
+    "runtime.hex": "c07bc0a21af24ef0b71c66ac7519e3624c11b8e3e74e9bfc706589a33c0eb4f8",
+    "creation.hex": "594c5125cf5de336bb1d737edae5dfa582253073cbffbf7026caf39ca22021fc",
+    "build.json": "e694adee5592ea56e8998c1f60cf48d761486d79c99031264af46c23936e96e9"
+   }
+  },
+  "Plain/solc-0.8.36-ir-200": {
+   "compiler": "solc 0.8.36+commit.8a079791",
+   "settings": {
+    "evmVersion": "cancun",
+    "viaIR": true,
+    "optimizer": {
+     "enabled": true,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 342,
+   "metadataBytes": 53,
+   "opcodes": "0001031011121415191b1c3435365051525455575b5f606162638081829091f3fd",
+   "sha256": {
+    "runtime.hex": "f3b14513c209ead48c9b051335693955ea20cde30136051a06880c64d237f22f",
+    "creation.hex": "ed2a0e5443a0d2aef8b9a6cb8e8eb97a9a01459568235cfb54023eb0c77e84b7",
+    "build.json": "4b11979615e4389e40b7104fa3726b43031f8cecdfe54120a07aba1c47ade4e4"
+   }
+  },
+  "Plain/solc-0.8.36-ir-off": {
+   "compiler": "solc 0.8.36+commit.8a079791",
+   "settings": {
+    "evmVersion": "cancun",
+    "viaIR": true,
+    "optimizer": {
+     "enabled": false,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 1119,
+   "metadataBytes": 53,
+   "opcodes": "01020310111214151617191b1c343536505152545556575b5f606162637f80818283859091929394f3fd",
+   "sha256": {
+    "runtime.hex": "d53569201ddacd2174aec389fd236f5ac0208ba816b83c4168f1ade1b3100ea9",
+    "creation.hex": "c2810b6e6a2c3cdf97e53d42992faeab1fe4be49dd5e09818dde80d3df525f4b",
+    "build.json": "b5db6fe5247a08eba1c9e729093d2cc78def12f22a9dd57d6defed60e07a4b65"
+   }
+  },
+  "Plain/solc-0.8.36-legacy-1000000": {
+   "compiler": "solc 0.8.36+commit.8a079791",
+   "settings": {
+    "evmVersion": "cancun",
+    "optimizer": {
+     "enabled": true,
+     "runs": 1000000
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 484,
+   "metadataBytes": 53,
+   "opcodes": "00010310111214151c343536505152545556575b5f6061637f80818284909192f3fd",
+   "sha256": {
+    "runtime.hex": "ec2d612563ebfbacc22e459635a2295ffbe70dc371e23ec41e90e3f8844571dc",
+    "creation.hex": "124ec409ed1f98b483dd478a5607929e6493fd22cb37bff525ed2fcddf44e473",
+    "build.json": "0f2588f931ee28ac8656a4fe61120284e089ac4954ad51b970713d5b767753a7"
+   }
+  },
+  "Plain/solc-0.8.36-legacy-200": {
+   "compiler": "solc 0.8.36+commit.8a079791",
+   "settings": {
+    "evmVersion": "cancun",
+    "optimizer": {
+     "enabled": true,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 408,
+   "metadataBytes": 53,
+   "opcodes": "00010310111214151b1c343536505152545556575b5f6061626380818284909192f3fd",
+   "sha256": {
+    "runtime.hex": "daee5e7e118bdf479a77b06cd03e714078016d2614c5ec65d998d61dc20f4c09",
+    "creation.hex": "3eb0818316977b546605cf56d7a621fd54b8545afd6fbdff1022fcfbc0fccfc7",
+    "build.json": "800a95027f1f2d5ed2b31ec14bfd2baa583cea906b9d5d2c9f66217bf2958933"
+   }
+  },
+  "Plain/solc-0.8.36-legacy-off": {
+   "compiler": "solc 0.8.36+commit.8a079791",
+   "settings": {
+    "evmVersion": "cancun",
+    "optimizer": {
+     "enabled": false,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 806,
+   "metadataBytes": 53,
+   "opcodes": "00010310111214151c343536505152545556575b5f6061637f808182838485909192f3fd",
+   "sha256": {
+    "runtime.hex": "ed4382417af61417a458a49b4a7903176f8bc8dc92947ee65f17d56dee2d1476",
+    "creation.hex": "83e5c153b9e2c05e1c6c91a5328fecc4ae6574d83a65a73207cb6a204a1adb35",
+    "build.json": "391ae61ac831d68a67af113311c8736e246e8c235fb3f66a427ca26ec510facd"
+   }
+  },
+  "Plain/solc-0.8.4-legacy-1000000": {
+   "compiler": "solc 0.8.4+commit.c7e474f2",
+   "settings": {
+    "evmVersion": "istanbul",
+    "optimizer": {
+     "enabled": true,
+     "runs": 1000000
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 499,
+   "metadataBytes": 53,
+   "opcodes": "0001031011121415191c343536505152545556575b6061637f808182849091f3fd",
+   "sha256": {
+    "runtime.hex": "539ffb9f6e95db1402fcbca2bd26b743731945688896a2ee90734dfb015f0077",
+    "creation.hex": "b176b9d57b60a8e02eddbadf9225e5b74997ead73a3fa49125845ea1102c3d31",
+    "build.json": "0ef05d717010f345f742743aca8b21e4dacc52a59d4d0711933ca03db84150ec"
+   }
+  },
+  "Plain/solc-0.8.4-legacy-200": {
+   "compiler": "solc 0.8.4+commit.c7e474f2",
+   "settings": {
+    "evmVersion": "istanbul",
+    "optimizer": {
+     "enabled": true,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 423,
+   "metadataBytes": 53,
+   "opcodes": "0001031011121415191b1c343536505152545556575b60616263808182849091f3fd",
+   "sha256": {
+    "runtime.hex": "decbbc0b14808caf73677ed14b1fe29d573fd4fd5ec6dd38805b5daaa83ee0b9",
+    "creation.hex": "a2dfe0bc3ca62c7a9384a67a6fb9bda9e0b7e202c7c86bc738eb42870d0b97b2",
+    "build.json": "0ae3fb852e1a281ea1f69df9fcee04b03aad118c37343b0ff07e7b141eea7adc"
+   }
+  },
+  "Plain/solc-0.8.4-legacy-off": {
+   "compiler": "solc 0.8.4+commit.c7e474f2",
+   "settings": {
+    "evmVersion": "istanbul",
+    "optimizer": {
+     "enabled": false,
+     "runs": 200
+    }
+   },
+   "source": "solidity-0.8/Plain.sol",
+   "sourceSha256": "0d250ba800ac3ba254dcbc90ccbe10b21138bbbed53a080c4851b778a4f0f764",
+   "runtimeBytes": 857,
+   "metadataBytes": 53,
+   "opcodes": "00010310111214151c343536505152545556575b6061637f808182838485909192f3fd",
+   "sha256": {
+    "runtime.hex": "ee4f1d45cf91f501cf37c02596f39b09edaee1f6068c2247eb7297683202cfaa",
+    "creation.hex": "57f3a2ddc457061d866efc04dffdfd6cc286509ae827e651547df053739e2e19",
+    "build.json": "909b0d0eba2906297d168c99355d915d78bdca7860327a9b923cfb958acc7fc5"
+   }
+  },
+  "Plain/vyper-0.2.16-legacy-gas": {
+   "compiler": "vyper 0.2.16",
+   "settings": {
+    "evmVersion": "istanbul",
+    "optimize": "gas",
+    "experimentalCodegen": false
+   },
+   "source": "vyper-0.2/Plain.vy",
+   "sourceSha256": "d1bddbe08fdceebf2e7f8534c4164bd2a52d612e6d7994110144b9263005f752",
+   "runtimeBytes": 266,
+   "metadataBytes": 0,
+   "opcodes": "00010310111415343536505152545556575b6061637f8081828390f3fd",
+   "sha256": {
+    "runtime.hex": "9ab4fad8c7247f3e740db8eb9db8c5a66fc9da96b03f7ab547ea3878c928327d",
+    "creation.hex": "d46f7978a876e2bde36d52a165c77e500969b397efa0da77527a12108a336f1e",
+    "build.json": "d6c7b83ed7c5a4d8e2c9391a31336bcd1f2aa3e471e7ff126acf919bd76032c3"
+   }
+  },
+  "Plain/vyper-0.3.10-legacy-codesize": {
+   "compiler": "vyper 0.3.10",
+   "settings": {
+    "evmVersion": "shanghai",
+    "optimize": "codesize",
+    "experimentalCodegen": false
+   },
+   "source": "vyper-0.3/Plain.vy",
+   "sourceSha256": "43fae716c525d924d7cdef6bceb023159bb9d2faa4702e1a250e9f2963742300",
+   "runtimeBytes": 303,
+   "metadataBytes": 0,
+   "opcodes": "0001031011161718191b1c3435363739505152545556575b5f6061637f80818290f3fd",
+   "sha256": {
+    "runtime.hex": "f8c707821a9491202b4838b37d3926f770a9089c3f17ac9bc0e618446fe5530f",
+    "creation.hex": "d00f5e507cf8dc13481919d4c38fc2e887ce4d8f743fb6c5228a052d7e7f60f2",
+    "build.json": "0d26244959e2515fd60ddb6038970ca234692515de262a982abf6864cda13b5b"
+   }
+  },
+  "Plain/vyper-0.3.10-legacy-gas": {
+   "compiler": "vyper 0.3.10",
+   "settings": {
+    "evmVersion": "shanghai",
+    "optimize": "gas",
+    "experimentalCodegen": false
+   },
+   "source": "vyper-0.3/Plain.vy",
+   "sourceSha256": "43fae716c525d924d7cdef6bceb023159bb9d2faa4702e1a250e9f2963742300",
+   "runtimeBytes": 303,
+   "metadataBytes": 0,
+   "opcodes": "0001031011161718191b1c3435363739505152545556575b5f6061637f80818290f3fd",
+   "sha256": {
+    "runtime.hex": "f8c707821a9491202b4838b37d3926f770a9089c3f17ac9bc0e618446fe5530f",
+    "creation.hex": "d00f5e507cf8dc13481919d4c38fc2e887ce4d8f743fb6c5228a052d7e7f60f2",
+    "build.json": "ae442a3d2353b361ff102cc4a1cd6d607ac5c1abee9d61854c22b274da038e1f"
+   }
+  },
+  "Plain/vyper-0.3.10-legacy-none": {
+   "compiler": "vyper 0.3.10",
+   "settings": {
+    "evmVersion": "shanghai",
+    "optimize": "none",
+    "experimentalCodegen": false
+   },
+   "source": "vyper-0.3/Plain.vy",
+   "sourceSha256": "43fae716c525d924d7cdef6bceb023159bb9d2faa4702e1a250e9f2963742300",
+   "runtimeBytes": 407,
+   "metadataBytes": 0,
+   "opcodes": "000103061011141516191c34353637505152545556575b5f6061637f80818290f3fd",
+   "sha256": {
+    "runtime.hex": "b91a58e795539a10815f473a389f0f0048a1a54f0431373366da3ae9922a34a3",
+    "creation.hex": "e6ed9b4ce3f8de0399bbd6a8ae2d5b322fad67ec505a78db44794d86df82af11",
+    "build.json": "996e1c7ed92e6b53f9cc3b083e22a6688c15a206d4d31ae1a44e13b4917671ed"
+   }
+  },
+  "Plain/vyper-0.3.7-legacy-gas": {
+   "compiler": "vyper 0.3.7",
+   "settings": {
+    "evmVersion": "paris",
+    "optimize": "gas",
+    "experimentalCodegen": false
+   },
+   "source": "vyper-0.3/Plain.vy",
+   "sourceSha256": "43fae716c525d924d7cdef6bceb023159bb9d2faa4702e1a250e9f2963742300",
+   "runtimeBytes": 320,
+   "metadataBytes": 0,
+   "opcodes": "00010310111618191c34353637505152545556575b6061637f80818290f3fd",
+   "sha256": {
+    "runtime.hex": "517a581cd083966f4742f8294b2a3898740d192d210b1fc89c9ac1a1e8bcf292",
+    "creation.hex": "eaec40431086a1b2940cdbddf5dd758a18055b9e66706d56c7e73a6aef7726f6",
+    "build.json": "f6c2bc1e8a8b3113e75ef4d847a3cc1604b0296387822bdb03515b336a43f62f"
+   }
+  },
+  "Plain/vyper-0.3.7-legacy-none": {
+   "compiler": "vyper 0.3.7",
+   "settings": {
+    "evmVersion": "paris",
+    "optimize": "none",
+    "experimentalCodegen": false
+   },
+   "source": "vyper-0.3/Plain.vy",
+   "sourceSha256": "43fae716c525d924d7cdef6bceb023159bb9d2faa4702e1a250e9f2963742300",
+   "runtimeBytes": 419,
+   "metadataBytes": 0,
+   "opcodes": "000103061011141516191c34353637505152545556575b6061637f80818290f3fd",
+   "sha256": {
+    "runtime.hex": "5a31cf0bb2a930b83422326e52182a089ddbc4d27540d0ee0907683b1ef3bc3c",
+    "creation.hex": "fdbc01496a03966174a8be9addbd9ccadb6ba219f560d6c5c6103fef03682267",
+    "build.json": "48075fdffd59d5c26ca4033efa3efcee92d1fd188e025d584c877d72673cc5ee"
+   }
+  },
+  "Plain/vyper-0.4.3-legacy-codesize": {
+   "compiler": "vyper 0.4.3",
+   "settings": {
+    "evmVersion": "cancun",
+    "optimize": "codesize",
+    "experimentalCodegen": false
+   },
+   "source": "vyper-0.4/Plain.vy",
+   "sourceSha256": "ac7b0f6ad0ab5c896e4a0bfbc56e1d10a254f0c1b4bfe0d556e94bc541cc2a53",
+   "runtimeBytes": 317,
+   "metadataBytes": 0,
+   "opcodes": "0001031011161718191b1c3435363739505152545556575b5e5f6061637f8081828390f3fd",
+   "sha256": {
+    "runtime.hex": "13182870735a36fa19cadf7634400bda2436076836c549d28b929c3a1729fe31",
+    "creation.hex": "91ffee44b808e2a91680550fd9db6511772fdf6e022458f555ff8c3b2f75ddc3",
+    "build.json": "2a700490cc877f109293831e2c89b55dc72f4bf3d5391696ec3d3ad560fd85e1"
+   }
+  },
+  "Plain/vyper-0.4.3-legacy-gas": {
+   "compiler": "vyper 0.4.3",
+   "settings": {
+    "evmVersion": "cancun",
+    "optimize": "gas",
+    "experimentalCodegen": false
+   },
+   "source": "vyper-0.4/Plain.vy",
+   "sourceSha256": "ac7b0f6ad0ab5c896e4a0bfbc56e1d10a254f0c1b4bfe0d556e94bc541cc2a53",
+   "runtimeBytes": 317,
+   "metadataBytes": 0,
+   "opcodes": "0001031011161718191b1c3435363739505152545556575b5e5f6061637f8081828390f3fd",
+   "sha256": {
+    "runtime.hex": "13182870735a36fa19cadf7634400bda2436076836c549d28b929c3a1729fe31",
+    "creation.hex": "91ffee44b808e2a91680550fd9db6511772fdf6e022458f555ff8c3b2f75ddc3",
+    "build.json": "f334bc6ccbf661bac6bdb5635d36ef45aaf0e3551b338a739dd8536fbb8a4977"
+   }
+  },
+  "Plain/vyper-0.4.3-legacy-none": {
+   "compiler": "vyper 0.4.3",
+   "settings": {
+    "evmVersion": "cancun",
+    "optimize": "none",
+    "experimentalCodegen": false
+   },
+   "source": "vyper-0.4/Plain.vy",
+   "sourceSha256": "ac7b0f6ad0ab5c896e4a0bfbc56e1d10a254f0c1b4bfe0d556e94bc541cc2a53",
+   "runtimeBytes": 441,
+   "metadataBytes": 0,
+   "opcodes": "000103061011141516191c34353637505152545556575b5e5f6061637f8081828390f3fd",
+   "sha256": {
+    "runtime.hex": "d7b5911698f87792d43fe33d79566a7d654b378661e65f2870c04c3dcd14f430",
+    "creation.hex": "e619b450097b7e2fabf76a9b00b91d46efa99a7a5d80e45879981228637dfb7c",
+    "build.json": "86ab726d880770f2c1f4dfb122e02231d14335a67dcb426a34e5df65a3b8956b"
+   }
+  },
+  "Plain/vyper-0.4.3-venom-gas": {
+   "compiler": "vyper 0.4.3",
+   "settings": {
+    "evmVersion": "cancun",
+    "optimize": "gas",
+    "experimentalCodegen": true
+   },
+   "source": "vyper-0.4/Plain.vy",
+   "sourceSha256": "ac7b0f6ad0ab5c896e4a0bfbc56e1d10a254f0c1b4bfe0d556e94bc541cc2a53",
+   "runtimeBytes": 326,
+   "metadataBytes": 0,
+   "opcodes": "00010310111617181b1c3435363739505152545556575b5e5f6061637f8081829091f3fd",
+   "sha256": {
+    "runtime.hex": "426d39620f0277d5aa56e88b52489f7107763412edfb0a4188db1d9983fe6bca",
+    "creation.hex": "f3d615852e1c4753344e16e3a2d0497ee2d67398899c4cd32d31721f83cbf0e5",
+    "build.json": "8cabf05f0298ab02ca950f1061a0e838033f93b7c1d3153af32d51d3a87e2fe8"
+   }
+  },
   "Purse/solc-0.4.24-legacy-1000000": {
    "compiler": "solc 0.4.24+commit.e67f0147",
    "settings": {

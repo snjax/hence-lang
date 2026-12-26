@@ -28,7 +28,7 @@ RELEASES = "https://binaries.soliditylang.org/linux-amd64/"
 
 # The contracts, with the constructor's arguments for `run`. "Token" there is the address of a token made before.
 CONTRACTS = {"Counter": [], "Packed": [], "Token": [10**24], "Purse": [], "Owned": [30], "Lists": [], "Text": [],
-             "Figures": [], "Vault": ["Token"], "Grid": []}
+             "Figures": [], "Vault": ["Token"], "Grid": [], "Plain": []}
 RUNS = (None, 200, 10**6)
 # Version, folder of the sources, EVM (the compiler's own default or the last one that it knew well), via IR, optimiser runs.
 SOLIDITY = [(version, folder, evm, ir, runs) for version, folder, evm, irs in (
@@ -286,7 +286,10 @@ CALLS = {
              (BOB, "put(uint256,uint256,uint256)", [1, 2, 20]), (ALICE, "put(uint256,uint256,uint256)", [4, 0, 1]),
              (ALICE, "read(uint256,uint256)", [1, 2]), (ALICE, "read(uint256,uint256)", [9, 9]), (ALICE, "row(uint256)", [1]),
              (ALICE, "sums(uint256)", [1]), (ALICE, "sums(uint256)", [4]), (ALICE, "total()", []),
-             (ALICE, "put(uint256,uint256,uint256)", [3, 3, 2**256 - 1]), (ALICE, "total()", [])]}
+             (ALICE, "put(uint256,uint256,uint256)", [3, 3, 2**256 - 1]), (ALICE, "total()", [])],
+    "Plain": [(ALICE, "undo()", []), (ALICE, "put(uint256)", [5]), (BOB, "put(uint256)", [7]), (ALICE, "put(uint256)", [0]),
+              (ALICE, "put(uint256)", [2**256 - 1]), (ALICE, "total()", []), (ALICE, "last()", []), (BOB, "undo()", []),
+              (BOB, "undo()", []), (ALICE, "total()", []), (ALICE, "last()", [])]}
 
 
 def encode(values):

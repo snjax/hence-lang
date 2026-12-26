@@ -1,0 +1,25 @@
+// Two numbers and nothing else: a sum, and the last number that was added to it.
+contract Plain {
+  state total: uint256
+  state last: uint256
+  // So `undo` never reverts.
+  invariant last <= total
+
+  constructor() {}
+
+  external put(x: uint256): uint256 {
+    require x > 0 else "zero"
+    require total + x < 2^256 else "overflow"
+    total += x
+    last = x
+    return total + x
+  }
+
+  external undo() {
+    total -= last
+    last = 0
+  }
+
+  external view total() = total
+  external view last() = last
+}
