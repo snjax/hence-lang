@@ -501,6 +501,11 @@ def packages(root):
     (damaged / "runtime.hex").write_text(runtime.replace("01", "03", 1))
     code, found, said = run(root, "--package", damaged)
     need(code == 3 and found["status"] == "rejected", f"a package with a changed byte: {code}, {said}")
+    # Somebody can replace the code of this one, so its history does not end with this package.
+    sign = write(root / "later", {"Sign.hence": (ROOT / "tests/core/small/Sign.hence").read_text(), "theorems/Sign.lean":
+                 'import Hence.Theory\nopen Hence.Core Spec\nhence_import Sign from "../Sign.hence"\ntheorem same (h : Life Sign.spec) : h.me = h.me := rfl\n'})
+    code, found, said = run(sign, "--package", built(sign / "Sign.hence", root / "Sign"))
+    need(code == 3 and found["reason"] == "unsupported" and "the code of Sign can be replaced" in said, f"a contract whose code can be replaced: {said}")
     print("a theorem holds for its package and for no other")
 
 
