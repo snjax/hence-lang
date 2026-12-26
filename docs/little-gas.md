@@ -56,8 +56,46 @@ deposit(uint256)  at most 72,995 gas
 
 **A limit is a part of the contract.** A call beyond it reverts, also one that pays back a debt. So choose a number far above every real amount, such as 2^112 for a token with 18 decimals. Write it as an invariant, so that every method can use it, and as a `require` above the formula.
 
-The [Uniswap market](../examples/core/uniswap/Exchange.hence) promises an exact price for every amount up to 2^256. A version that refuses the same huge amounts as the contract of 2018 needed 257,354 gas less for the deployment, and 470 to 2,438 less for each trade. We kept the promise. Whether yours is worth its price is a question about the protocol.
-<!-- next/perf.md, perf-spec, 26 December, compiled with 472225d35, 27 calls. The narrower version has no certificate. -->
+**An exact answer for every amount up to 2^256 is a promise, and it has a price.** Our [Uniswap market](../examples/core/uniswap/Exchange.hence) makes it. The contract of 2018 does not: it refuses a trade if one of its products reaches 2^256. You can decide the same with one `require`:
+
+```hence verified
+contract Quote {
+  // What a sale brings from the reserves x and y, after a fee of 0.3 %.
+  external view receives(x: UInt, y: UInt, sold: UInt) {
+    require x > 0 && y > 0 && sold > 0
+    require 997 * sold * y < 2^256 && 1000 * x + 997 * sold < 2^256
+    let bought = max ? { bought * (1000 * x + 997 * sold) <= 997 * sold * y }
+    return bought
+  }
+}
+```
+
+```text build
+constructor  at most 32,467 gas
+…
+receives(uint256,uint256,uint256)  at most 415 gas
+```
+
+Without the second `require` it has an answer for every amount:
+
+<!-- hence verified
+contract Quote {
+  // What a sale brings from the reserves x and y, after a fee of 0.3 %.
+  external view receives(x: UInt, y: UInt, sold: UInt) {
+    require x > 0 && y > 0 && sold > 0
+    let bought = max ? { bought * (1000 * x + 997 * sold) <= 997 * sold * y }
+    return bought
+  }
+}
+-->
+```text build
+constructor  at most 157,182 gas
+…
+receives(uint256,uint256,uint256)  at most 6,133 gas
+```
+
+**The cheaper contract refuses calls that the other one answers,** and the report names both conditions as reasons to revert. As long as the reserves and the amount are below 2^112, no call is refused. In the whole market such limits saved 257,354 gas for the deployment and 23,383 in the 27 calls of our test. The market in our examples keeps the promise.
+<!-- next/perf.md, perf-spec, 26 December, compiled with 472225d35. The narrower market has no certificate. Decided by team-lead: the market keeps pricing every amount. -->
 
 ## Store what happened, not what follows
 
@@ -128,7 +166,7 @@ Our [Lender](../examples/core/Lender.hence) stores a toll, a thousandth of the l
 **You need not avoid sums and multiples.** If an invariant gives a field as a sum, a difference or a multiple of others, as in `sold + open == 500` or `fee == sold * 3`, the compiler can leave it out of the storage. We built a sale with all three fields and one with `sold` alone, and got the same bytes. Write the one that is easier to read.
 
 **Keep a total that guards money.** `sum(Saver.balance) == held` is the rule that [finds a forgotten debit](specifications.md#keep-books). In this version `held` costs a slot, up to 22,100 gas when it was 0 before and 5,000 otherwise, even if nothing but the rule reads it. That is the price of the check, and it is worth paying. A later version will leave such totals out of the storage, so keep them in the text.
-<!-- not accepted yet: totals that only invariants read get no slot (decisions.md; perf-spec builds it). Then this paragraph says that they cost nothing. -->
+<!-- Not accepted yet, decided by team-lead on 26 December. When the rule has joined, this paragraph says: a total that only a rule reads costs nothing as UInt. As uint256 it costs about 5,000 gas in every call that writes it and about 22,100 the first time, because a call has to fail when the total overflows, and only the stored value shows that. As soon as a view, an event, a call or a condition uses a UInt total, it has a slot again. The compiler then refuses the contract if the total can outgrow one word, and names the line that needs the value. Escrow.held, Loan.pledged and OrderBook.held become UInt. -->
 
 ## Name the errors
 
