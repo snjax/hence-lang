@@ -56,7 +56,8 @@ def given : Source → Json
 
 def reason : Option Why → Json
   | none => .null
-  | some ⟨text,name,xs⟩ => .arr #[toJson text,name,row xs]
+  | some {invalid := true, ..} => .arr #["invalid"]
+  | some {text, name, args, ..} => .arr #[toJson text,name,row args]
 
 partial def action : Stmt → Json
   | .bind _ xs type s => .arr #["let",toJson xs,type.elim .null fun t => .arr #[t.name,toJson t.size],given s]

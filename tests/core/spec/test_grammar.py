@@ -228,12 +228,15 @@ def statement(rng, size=2, kind=None):
         return ["let", name, "=", "each", "k", "in", "Side", *w[:-1], "return", *v, "}"], ["gather", name, "k", "Side", [*t, ["return", r]]]
     if kind == "require":
         w, t = given(rng, False)
-        why = rng.choice([None, None, "text", "error"])
+        why = rng.choice([None, None, "text", "error", "invalid"])
         if why == "text":
             return ["require", *w, "else", '"to few"'], ["require", t, ["to few", "", []]]
         if why == "error":
             xs = [tree(rng, 2) for _ in range(rng.randint(0, 2))]
-            return ["require", *w, "else", "Few", "(", *row(xs), ")"], ["require", t, [None, "Few", xs]]
+            name = rng.choice(["Few", "invalid"])       # with parentheses it is an error of the source, also with this name
+            return ["require", *w, "else", name, "(", *row(xs), ")"], ["require", t, [None, name, xs]]
+        if why == "invalid":
+            return ["require", *w, "else", "invalid"], ["require", t, ["invalid"]]
         return ["require", *w], ["require", t, None]
     if kind == "assign":
         p, op, (w, t) = place(rng), rng.choice(["=", "+=", "-="]), given(rng)

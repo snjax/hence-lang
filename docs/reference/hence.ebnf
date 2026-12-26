@@ -109,7 +109,7 @@ Let         = "let" ( name [ ":" Type ] "=" Value
 Change      = Place ( ( "=" | "+=" | "-=" ) Value | "=" Unknown [ "{" Expression "}" ] ) .
 Unknown     = [ "min" | "max" ] "?" .
 
-Require     = "require" ( Expression | Call ) [ "else" ( string | name Arguments ) ] .
+Require     = "require" ( Expression | Call ) [ "else" ( string | name Arguments | "invalid" ) ] .
 Use         = TransitionName Arguments .
 Call        = "call" Place "." name Arguments [ "value" Expression ] [ "during" Names ] .
 Create      = "create" name Arguments [ "value" Expression ] .

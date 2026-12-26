@@ -84,6 +84,7 @@ These words have a meaning in one place, and are free as names everywhere else:
 | `sum`, `product` | In front of a name and `in`, in [expressions](expressions.md). `sum(` also in [invariants](invariants.md) |
 | `nondecreasing` | In [invariants](invariants.md) |
 | `pay`, `of`, `from`, `to`, `value` | In [calls and payments](calls.md) |
+| `invalid` | Behind [`else`](methods.md#conditions), for code that exists already |
 | `using`, `assumed`, `certified`, `assumption` | In front of or behind the name of an [`endpoint`](calls.md) |
 | `as` | In the [`abi` section](abi.md#another-name-outside) |
 | `property` | In a file of [properties](../checking/properties.md) |

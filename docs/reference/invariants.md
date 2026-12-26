@@ -189,6 +189,8 @@ A method may change several summands of one sum. It can also leave one of them o
 
 The list of reasons to revert does not use these sums yet. It can name `Owner(caller).count at entry does not cover all debits`, although the rule excludes it.
 
+Meaning: [`Rule.sum`](../../Hence/Core/Spec/Syntax.lean) has the keys in front of the sum, those of the sum, the summand and the total. [`Rule.Holds`](../../Hence/Core/Spec/Meaning.lean) says that for all keys in front the summand has a value for every key of the sum, and that these values add up to the total.
+
 ## A fraction that never falls
 
 `invariant nondecreasing(assets / shares)` compares the state after a call with the state before it: no call lowers the fraction. It is the usual promise of a share price.

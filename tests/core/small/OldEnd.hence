@@ -1,0 +1,9 @@
+// REFUSED unrepresentable
+// `else invalid` describes a contract that exists already. The reader knows the word, and the compiler never writes such code.
+contract OldEnd {
+  state last: uint256
+  external set(n: uint256) {
+    require n > last else invalid
+    last = n
+  }
+}

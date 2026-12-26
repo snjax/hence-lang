@@ -151,7 +151,7 @@ Meaning: [`Change`](../../Hence/Core/Spec/Syntax.lean) is one change, [`result`]
 ## Conditions
 
 ```ebnf
-Require     = "require" ( Expression | Call ) [ "else" ( string | name Arguments ) ] .
+Require     = "require" ( Expression | Call ) [ "else" ( string | name Arguments | "invalid" ) ] .
 ```
 
 `require c` makes the call revert unless `c` is true. `else` says what the caller learns:
@@ -169,6 +169,8 @@ require now < end else "too late"
 ```
 
 `NotEnough` is an [`error`](abi.md) of the contract. Its parentheses are needed also without values, as in `else TooLate()`. A text can hold only printable ASCII. Without `else`, the revert has no data.
+
+`else invalid` stands without parentheses and describes code that exists already: some old contracts end such a call with the instruction INVALID, which takes all gas and returns no data. The compiler never writes such code, so `build` refuses it. `else invalid()` is an error of your own with this name.
 
 If several conditions are false, the first one in the text decides about the data. A condition without a value, such as `a / b > 1` for `b == 0`, reverts without data, also if it has an `else`. [When a call reverts](reverts.md) has the whole order.
 
