@@ -15,7 +15,7 @@ it stays unused, and numbers that break a claim are not reported without it.
 namespace Hence.Core.Prove
 open Lean Meta Elab Tactic
 open Spec hiding Expr
-open Verify (simpFact simpTerm simpGoal scatter pieces dead? linear lists)
+open Verify (simpFact simpTerm simpGoal scatter pieces dead? linear lists Share shares unequal)
 
 deriving instance ToExpr for Claim
 deriving instance ToExpr for Tally
@@ -275,79 +275,22 @@ private def places (g : MVarId) (s : Expr) (us : List Expr) : MetaM (Array Place
     keys.forM visit
   hits.get
 
-/-- Which keys are known to be different. -/
-private def different (g : MVarId) : MetaM (Expr → Expr → Bool) := g.withContext do
-  let mut no : Array (Expr × Expr) := #[]
-  for d in ← getLCtx do
-    if d.type.isAppOfArity ``Not 1 then
-      if let some (_,a,b) := d.type.appArg!.eq? then no := no.push (a,b)
-  return fun a b => no.contains (a,b) || no.contains (b,a) || (a.nat?.isSome && b.nat?.isSome && a != b)
-
-/-! #### Sums over a part of the records -/
-
-/-- A sum over a part of the records at the outer keys `keys`. `inner` has all records whose summand can have changed. -/
-private structure Share where
-  rule : Rule
-  outer : List Ty
-  tys : List Ty
-  part : Spec.Expr
-  total : Spec.Expr
-  keys : List Expr
-  inner : List (List Expr)
-
-private partial def readings : Spec.Expr → List (String × List Spec.Expr)
-  | .read t ks => (t,ks) :: ks.flatMap readings
-  | .op _ x y => readings x ++ readings y
-  | .ite c x y => readings c ++ readings x ++ readings y
-  | _ => []
-
-/-- What the `n` variables from `i` on are at a place, if the reading has all of them as keys. -/
-private def keysAt (args : List Spec.Expr) (keys : List Expr) (i n : Nat) : Option (List Expr) :=
-  (List.range n).mapM fun j => (args.zip keys).findSome? fun
-    | (.var v,k) => if v == i+j then some k else none
-    | _ => none
-
-/-- The sums over a part of the records that these places belong to. A place names the outer keys, as `units(p, a)` does with
-the pool, or only the record, as `t.owner` in a sum over all tokens of a person. Then the total names the person. -/
-private def shares (x : Commit) (g : MVarId) (all : Array Place) : MetaM (List Share) := g.withContext do
+/-- The sums over a part of the records that these places belong to. The claim is one of them, at the keys of the goal. -/
+private def sharesIn (x : Commit) (g : MVarId) (all : Array Place) : MetaM (List Share) := g.withContext do
   let rules := (x.job.spec.invariants.map (·.rule) ++ x.job.claims.map (·.rule)).eraseDups.filter fun r =>
     r matches .sum .. && r.whole?.isNone
   if rules.isEmpty then return []
-  let apart ← different g
   let goal ← instantiateMVars (← g.getType)
-  let mut out := []
-  for r in rules do
-    let .sum outer tys part total := r | continue
-    let n := outer.length
-    let mut known := []
-    if r == x.claim.rule && goal.isAppOf ``SumAt then
-      if let some (_,ks) := goal.appArg!.listLit? then known := [ks]
-    for y in all do
-      for (T,args) in readings part ++ readings total do
-        unless T == y.table && args.length == y.keys.length do continue
-        let some ks := keysAt args y.keys 0 n | continue
-        unless known.contains ks do known := known ++ [ks]
-    for ks in known do
-      let mut inner := []
-      for y in all do
-        for (T,args) in readings part do
-          unless T == y.table && args.length == y.keys.length do continue
-          let some k := keysAt args y.keys n tys.length | continue
-          let other := (args.zip y.keys).any fun | (.var v,a) => ks[v]?.any (apart a) | _ => false
-          unless other || inner.contains k do inner := inner ++ [k]
-      out := out ++ [{rule := r,outer,tys,part,total,keys := ks,inner}]
-  return out
+  let own := if goal.isAppOf ``SumAt then goal.appArg!.listLit?.map (·.2) else none
+  let apart ← unequal g
+  return rules.flatMap fun r => shares r (all.toList.map fun y => (y.table,y.keys)) apart (if r == x.claim.rule then own else none)
 
 /-- The entries that the total and the summands read. -/
-private def Share.places (y : Share) (s : Expr) : List Place :=
-  let read := fun (env : List Expr) (e : Spec.Expr) => (readings e).filterMap fun (T,args) => do
-    let ks ← args.mapM fun | .var v => env[v]? | _ => none
-    return ⟨s,T,ks⟩
-  read y.keys y.total ++ y.inner.flatMap fun k => read (y.keys ++ k) y.part
+private def sharePlaces (y : Share) (s : Expr) : List Place := y.places.map fun (T,ks) => ⟨s,T,ks⟩
 
 /-- Two keys whose equality decides whether two places are one, or two records of a sum. -/
 private def undecided (g : MVarId) (xs : Array Place) (sums : List Share) : MetaM (Option (Expr × Expr)) := g.withContext do
-  let apart ← different g
+  let apart ← unequal g
   let open_ := fun (xs ys : List Expr) =>
     if xs.length != ys.length || (xs.zip ys).any fun (a,b) => apart a b then none else (xs.zip ys).find? fun (a,b) => a != b
   for x in xs, i in [0:xs.size] do
@@ -590,7 +533,7 @@ private def introKeys (g : MVarId) (tys : List Ty) : MetaM MVarId := do
   return g'
 
 /-- Every summand outside of the places `xs` is what it was. -/
-private def Share.still (y : Share) (x : Commit) (g : MVarId) (change xs : Expr) : TacticM (Option Expr) := g.withContext do
+private def shareStill (y : Share) (x : Commit) (g : MVarId) (change xs : Expr) : TacticM (Option Expr) := g.withContext do
   let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Spec.Expr.Still #[toExpr y.part,toExpr y.tys,x.s,x.t,← mkListLit nat y.keys,xs])
   let some type ← unfoldDefinition? (← goal.mvarId!.getType) | return none
   let g ← introKeys (← goal.mvarId!.replaceTargetDefEq type) y.tys
@@ -610,35 +553,23 @@ private def Share.still (y : Share) (x : Commit) (g : MVarId) (change xs : Expr)
   return some (← instantiateMVars goal)
 
 /-- What the rule says before the commit. A constructor begins with records that nobody has written to. -/
-private def Share.before (y : Share) (x : Commit) (g : MVarId) (olds : List (Rule × Expr)) : TacticM (Option Expr) := g.withContext do
+private def shareBefore (y : Share) (x : Commit) (g : MVarId) (olds : List (Rule × Expr)) : TacticM (Option Expr) := g.withContext do
   let keys ← mkListLit nat y.keys
   if let some old := olds.lookup y.rule then
     let some fit ← sure (← mkAppM ``keysFit #[toExpr y.outer,keys]) | return none
     return some (← mkAppM ``sum_at #[old,keys,fit])
   unless x.s.isConstOf ``State.empty do return none
-  let proof ← mkAppOptM ``part_blank #[toExpr y.tys,toExpr y.part,toExpr y.total,keys]
-  let .forallE _ blank rest _ ← inferType proof | return none
-  let one ← mkFreshExprSyntheticOpaqueMVar blank
-  let g ← introKeys one.mvarId! y.tys
-  if (← simpAll g).isSome then return none
-  let some none_ ← sure rest.bindingDomain! | return none
-  return some (mkApp2 proof (← instantiateMVars one) none_)
-
-/-- Outer keys at which no summand can count, as the owner zero in `if t.owner == o && t.owner != zero then 1 else 0`: the
-same number is compared with the key and with a literal. -/
-private def Share.voids (y : Share) : List (Nat × Nat) :=
-  let rec equations : Spec.Expr → List (Spec.Expr × Spec.Expr)
-    | .op .eq x z => (x,z) :: (z,x) :: equations x ++ equations z
-    | .op _ x z => equations x ++ equations z
-    | .ite c x z => equations c ++ equations x ++ equations z
-    | _ => []
-  let all := equations y.part
-  List.eraseDups <| all.flatMap fun (x,key) => all.filterMap fun (x',n) => match key, n with
-    | .var i, .lit n => if i < y.keys.length && x == x' then some (i,n) else none
-    | _, _ => none
+  let zero ← mkFreshExprSyntheticOpaqueMVar (← withLocalDeclD `ks nats fun ks => do
+    let each ← withLocalDeclD `k nats fun k => do
+      let value ← mkAppM ``Spec.Expr.eval #[x.s,.const ``nobody [],← mkAppM ``HAppend.hAppend #[ks,k],toExpr y.part]
+      mkForallFVars #[k] (← mkArrow (← mkAppM ``keysFit #[toExpr y.tys,k]) (← mkEq value (← mkAppM ``Option.some #[mkNatLit 0])))
+    mkForallFVars #[ks] (← mkArrow (← mkAppM ``keysFit #[toExpr y.outer,ks]) each))
+  if (← simpAll (← introKeys (← introKeys zero.mvarId! y.outer) y.tys)).isSome then return none
+  let some fit ← sure (← mkAppM ``keysFit #[toExpr y.outer,keys]) | return none
+  return some (← mkAppM ``sum_at #[← mkAppM ``sum_blank #[← instantiateMVars zero],keys,fit])
 
 /-- That the total is zero at such a key. -/
-private def Share.void (y : Share) (x : Commit) (g : MVarId) (sum : Expr) (i n : Nat) : TacticM (Option Expr) := g.withContext do
+private def shareVoid (y : Share) (x : Commit) (g : MVarId) (sum : Expr) (i n : Nat) : TacticM (Option Expr) := g.withContext do
   let some key := y.keys[i]? | return none
   if key.nat?.any (· != n) then return none
   let state := (← inferType sum).getArg! 3
@@ -655,29 +586,29 @@ where
     return some (← mkLambdaFVars #[same] (← mkAppM ``part_zero #[sum,← instantiateMVars goal]))
 
 /-- The places of a sum as a list, and that they are different objects. -/
-private def Share.list (y : Share) (g : MVarId) : TacticM (Option (Expr × Expr × Expr)) := g.withContext do
+private def shareList (y : Share) (g : MVarId) : TacticM (Option (Expr × Expr × Expr)) := g.withContext do
   let xs ← keyLists y.inner
   let some nd ← sure (← mkAppM ``List.Nodup #[xs]) | return none
   let some real ← sure (← ofObjects xs y.tys) | return none
   return some (xs,nd,real)
 
 /-- What a sum over a part of the records says about the places that a commit can have changed. -/
-private def Share.facts (y : Share) (x : Commit) (g : MVarId) (change : Expr) (olds news : List (Rule × Expr)) :
+private def shareFacts (y : Share) (x : Commit) (g : MVarId) (change : Expr) (olds news : List (Rule × Expr)) :
     TacticM (List Expr) := g.withContext do
-  let some (xs,nd,real) ← y.list g | return []
-  let old ← y.before x g olds
+  let some (xs,nd,real) ← shareList y g | return []
+  let old ← shareBefore y x g olds
   let new ← if x.s == x.t then pure none else news.lookup y.rule |>.bindM fun h => do
     let keys ← mkListLit nat y.keys
     let some fit ← sure (← mkAppM ``keysFit #[toExpr y.outer,keys]) | return none
     return some (← mkAppM ``sum_at #[h,keys,fit])
   let changed ← match old, new with
     | some old, some new =>
-      let some still ← y.still x g change xs | return [← mkAppM ``part_at #[new,xs,nd,real]]
+      let some still ← shareStill y x g change xs | return [← mkAppM ``part_at #[new,xs,nd,real]]
       mkAppM ``part_moves #[old,new,xs,nd,real,still]
     | some h, none | none, some h => mkAppM ``part_at #[h,xs,nd,real]
     | none, none => return []
   let voids ← match old.orElse fun _ => new with
-    | some h => y.voids.filterMapM fun (i,n) => y.void x g h i n
+    | some h => y.voids.filterMapM fun (i,n) => shareVoid y x g h i n
     | none => pure []
   return changed :: voids
 
@@ -734,11 +665,11 @@ private partial def portion (x : Commit) (sums : List Share) (done : Array Place
   let (change,_) ← updates g
   let some (_,ks) := (← instantiateMVars (← g.getType)).appArg!.listLit? | throwError "outer keys"
   let some y := sums.find? fun y => y.rule == x.claim.rule && y.keys == ks | throwError "no sum"
-  let some (xs,nd,real) ← y.list g | throwError "equal keys, or a key without its type"
-  let some still ← y.still x g change xs | throwError "the method changes the summand of every record, or one that the search does not see"
-  let some old ← y.before x g (← x.rules g x.s) | throwError "the sum at entry is unknown"
+  let some (xs,nd,real) ← shareList y g | throwError "equal keys, or a key without its type"
+  let some still ← shareStill y x g change xs | throwError "the method changes the summand of every record, or one that the search does not see"
+  let some old ← shareBefore y x g (← x.rules g x.s) | throwError "the sum at entry is unknown"
   let next ← g.withContext do
-    let part ← mkAppM ``part_kept #[old,xs,nd,real,still]
+    let part ← mkAppOptM ``part_kept #[none,none,none,toExpr y.total,none,none,none,old,xs,nd,real,still]
     let next ← mkFreshExprSyntheticOpaqueMVar (← inferType part).bindingDomain!
     g.assign (.app part next)
     return next.mvarId!
@@ -775,8 +706,8 @@ private partial def gather (x : Commit) (done : Array Place) (rounds : Nat) (g :
   if ← dead? g then return
   let (_,us) ← updates g
   let all ← places g x.s us
-  let sums ← shares x g all
-  let all := (sums.flatMap (·.places x.s)).foldl (fun xs y => if xs.contains y then xs else xs.push y) all
+  let sums ← sharesIn x g all
+  let all := (sums.flatMap (sharePlaces · x.s)).foldl (fun xs y => if xs.contains y then xs else xs.push y) all
   if let some (a,b) ← undecided g all sums then
     let (yes,no) ← g.byCases (← g.withContext <| mkEq a b) `h
     if ← dead? no.mvarId then pure () else gather x #[] rounds no.mvarId
@@ -833,7 +764,7 @@ private partial def gather (x : Commit) (done : Array Place) (rounds : Nat) (g :
     let olds ← x.rules g x.s
     -- This can replace a variable in a key, as an address by the field that has it now. Then the entries are read again.
     let tables := (olds ++ (← x.rules g x.t)).flatMap fun (r,_) => match r with
-      | .sum _ _ part _ => (readings part).map (·.1)
+      | .sum _ _ part _ => (Verify.readings part).map (·.1)
       | _ => []
     let known := (← g.getDecl).lctx
     let gone := fun (ks : List Expr) => ks.any (·.hasAnyFVar fun v => !known.contains v)
@@ -863,7 +794,7 @@ private partial def gather (x : Commit) (done : Array Place) (rounds : Nat) (g :
         | none => some <$> mkAppM ``sum_starts #[new,change,xs,nd,real,cover]
       if let some fact := fact then g ← put g fact
     for y in sums do
-      for fact in ← y.facts x g change olds (← x.rules g x.t) do g ← put g fact
+      for fact in ← shareFacts y x g change olds (← x.rules g x.t) do g ← put g fact
   gather x (done ++ fresh) (rounds-1) g
 
 end

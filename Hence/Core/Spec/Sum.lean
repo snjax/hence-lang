@@ -303,4 +303,114 @@ theorem Rule.whole_holds {s : State} {T : String} {tys : List Ty} {total : Expr}
     | nil => exact ⟨s T,n,e,read,a⟩
     | cons => exact fit.elim
 
+/- ## Sums over a part of the records
+
+The outer keys of a rule are those of its `each`. At given outer keys only a few records matter to a method, and `adds` adds up
+their summands. All others stay as they were. -/
+
+/-- What the rule says at the outer keys `ks`. -/
+def SumAt (tys : List Ty) (part total : Expr) (s : State) (ks : List Nat) : Prop :=
+  ∃ f n, total.eval s nobody ks = some n ∧ (∀ k, keysFit tys k → part.eval s nobody (ks ++ k) = some (f k)) ∧ Adds tys f n
+
+/-- The summands at the places `xs`, added up. -/
+def Expr.adds (e : Expr) (s : State) (ks : List Nat) : List (List Nat) → Option Nat
+  | [] => some 0
+  | x :: xs => do return (← e.eval s nobody (ks ++ x)) + (← e.adds s ks xs)
+
+/-- Outside of the places `xs` each summand is what it was. -/
+def Expr.Still (e : Expr) (tys : List Ty) (s t : State) (ks : List Nat) (xs : List (List Nat)) : Prop :=
+  ∀ k, keysFit tys k → k ∉ xs → e.eval t nobody (ks ++ k) = e.eval s nobody (ks ++ k)
+
+section
+variable {outer tys : List Ty} {part total total' : Expr} {s t : State} {ks : List Nat} {n : Nat}
+
+theorem adds_map {f : List Nat → Nat} (each : ∀ k, keysFit tys k → part.eval s nobody (ks ++ k) = some (f k)) :
+    ∀ xs : List (List Nat), (∀ k ∈ xs, keysFit tys k) → part.adds s ks xs = some (xs.map f).sum
+  | [], _ => rfl
+  | x :: xs, real => by
+    rw [Expr.adds,each x (real x List.mem_cons_self),adds_map each xs fun k m => real k (List.mem_cons_of_mem _ m)]
+    rfl
+
+theorem adds_some : ∀ {xs : List (List Nat)} {n : Nat}, part.adds s ks xs = some n →
+    ∀ k ∈ xs, ∃ v, part.eval s nobody (ks ++ k) = some v
+  | [], _, _, k, m => by cases m
+  | x :: xs, n, h, k, m => by
+    rw [Expr.adds] at h
+    cases a : part.eval s nobody (ks ++ x) with
+    | none => simp [a] at h
+    | some v =>
+      cases b : part.adds s ks xs with
+      | none => simp [a,b] at h
+      | some w =>
+        rcases List.mem_cons.mp m with rfl | m
+        · exact ⟨v,a⟩
+        · exact adds_some b k m
+
+theorem sum_at (h : (Rule.sum outer tys part total).Holds s) (ks : List Nat) (fit : keysFit outer ks) : SumAt tys part total s ks :=
+  h ks fit
+
+/-- What the sums before and after a change say about the places `xs`. -/
+theorem part_moves (old : SumAt tys part total s ks) (new : SumAt tys part total' t ks) (xs : List (List Nat)) (nd : xs.Nodup)
+    (real : ∀ k ∈ xs, keysFit tys k) (still : part.Still tys s t ks xs) :
+    ∃ n m a b, total.eval s nobody ks = some n ∧ total'.eval t nobody ks = some m ∧ part.adds s ks xs = some a ∧
+      part.adds t ks xs = some b ∧ n + b = m + a ∧ a ≤ n ∧ b ≤ m := by
+  obtain ⟨f,n,hn,ef,a⟩ := old
+  obtain ⟨g,m,hm,eg,b⟩ := new
+  exact ⟨n,m,_,_,hn,hm,adds_map ef xs real,adds_map eg xs real,
+    a.diff b xs nd real fun k o no => Option.some.inj ((eg k o).symm.trans ((still k o no).trans (ef k o))),a.le xs nd real,b.le xs nd real⟩
+
+/-- What a sum says about some places in one state. -/
+theorem part_at (h : SumAt tys part total s ks) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k) :
+    ∃ n a, total.eval s nobody ks = some n ∧ part.adds s ks xs = some a ∧ a ≤ n := by
+  obtain ⟨f,n,hn,ef,a⟩ := h
+  exact ⟨n,_,hn,adds_map ef xs real,a.le xs nd real⟩
+
+/-- A sum of which nothing counts. -/
+theorem part_zero (h : SumAt tys part total s ks) (zero : ∀ k, keysFit tys k → part.eval s nobody (ks ++ k) = some 0) :
+    total.eval s nobody ks = some 0 := by
+  obtain ⟨f,n,hn,ef,a⟩ := h
+  rw [hn,a.unique ((Adds.zero tys).congr fun k o => Option.some.inj ((ef k o).symm.trans (zero k o)))]
+
+/-- A sum over records that nobody has written to is zero, whatever the rule says of the total. -/
+theorem sum_blank (zero : ∀ ks, keysFit outer ks → ∀ k, keysFit tys k → part.eval s nobody (ks ++ k) = some 0) :
+    (Rule.sum outer tys part (.lit 0)).Holds s := fun ks fit => ⟨_,0,rfl,zero ks fit,.zero tys⟩
+
+/-- A sum stays right if both sides change by the same amount. -/
+theorem part_kept (old : SumAt tys part total s ks) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
+    (still : part.Still tys s t ks xs)
+    (h : ∀ n x, total.eval s nobody ks = some n → part.adds s ks xs = some x → x ≤ n →
+      ∃ m y, total'.eval t nobody ks = some m ∧ part.adds t ks xs = some y ∧ n + y = m + x) : SumAt tys part total' t ks := by
+  obtain ⟨f,n,hn,each,a⟩ := old
+  obtain ⟨m,y,hm,hy,eq⟩ := h n _ hn (adds_map each xs real) (a.le xs nd real)
+  have eg (k) (o : keysFit tys k) : part.eval t nobody (ks ++ k) = some ((part.eval t nobody (ks ++ k)).getD 0) := by
+    by_cases mem : k ∈ xs
+    · obtain ⟨v,e⟩ := adds_some hy k mem; rw [e]; rfl
+    · rw [still k o mem,each k o]; rfl
+  refine ⟨_,m,hm,eg,a.move xs nd real (fun k o no => ?_) ?_⟩
+  · show (part.eval t nobody (ks ++ k)).getD 0 = f k
+    rw [still k o no,each k o]; rfl
+  · rw [Option.some.inj ((adds_map eg xs real).symm.trans hy)]; exact eq
+/-- The first two facts for numbers that are computed already. -/
+theorem part_le (h : SumAt tys part total s ks) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k) {n a : Nat}
+    (hn : total.eval s nobody ks = some n) (ha : part.adds s ks xs = some a) : a ≤ n := by
+  obtain ⟨n',a',hn',ha',le⟩ := part_at h xs nd real
+  rw [hn] at hn'; rw [ha] at ha'; cases hn'; cases ha'; exact le
+
+theorem part_change (old : SumAt tys part total s ks) (new : SumAt tys part total' t ks) (xs : List (List Nat)) (nd : xs.Nodup)
+    (real : ∀ k ∈ xs, keysFit tys k) (still : part.Still tys s t ks xs) {n m a b : Nat} (hn : total.eval s nobody ks = some n)
+    (hm : total'.eval t nobody ks = some m) (ha : part.adds s ks xs = some a) (hb : part.adds t ks xs = some b) : n + b = m + a := by
+  obtain ⟨n',m',a',b',hn',hm',ha',hb',eq,_⟩ := part_moves old new xs nd real still
+  rw [hn] at hn'; rw [hm] at hm'; rw [ha] at ha'; rw [hb] at hb'; cases hn'; cases hm'; cases ha'; cases hb'; exact eq
+
+theorem part_keeps (old : SumAt tys part total s ks) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
+    (still : part.Still tys s t ks xs) {n m a b : Nat} (hn : total.eval s nobody ks = some n) (hm : total'.eval t nobody ks = some m)
+    (ha : part.adds s ks xs = some a) (hb : part.adds t ks xs = some b) (h : a ≤ n → n + b = m + a) : SumAt tys part total' t ks :=
+  part_kept old xs nd real still fun n' a' hn' ha' le => by
+    rw [hn] at hn'; rw [ha] at ha'; cases hn'; cases ha'; exact ⟨m,b,hm,hb,h le⟩
+
+theorem part_void (h : SumAt tys part total s ks) (zero : ∀ k, keysFit tys k → part.eval s nobody (ks ++ k) = some 0) {n : Nat}
+    (hn : total.eval s nobody ks = some n) : n = 0 := Option.some.inj (hn.symm.trans (part_zero h zero))
+
+end
+
 end Hence.Core.Spec
