@@ -173,6 +173,7 @@
 "tests/core/small/JarV2.hence": ["setCode(address), line 6, require: always"],
 "tests/core/small/Join.hence": ["mint(uint256,uint256), line 17, require: 1152921504606846975 - s < m", "mint(uint256,uint256), line 17, require: 1152921504606846975 - x < dx", "mint(uint256,uint256), line 17, require: x * m < dx * s", "mint(uint256,uint256), line 22, no-solution: no value of y satisfies the invariants"],
 "tests/core/small/KeepsSelf.hence": [],
+"tests/core/small/KeyUnderAnotherName.hence": ["move(uint256,uint256,uint256,uint256), line 10, require: held(from / 3) < n", "move(uint256,uint256,uint256,uint256), line 11, require: 2^256 <= (if to / 3 == from / 3 then held(from / 3) - n else held(to / 3)) + n", "move(uint256,uint256,uint256,uint256), line 12, require: 100 <= n when from / 3 != mine", "move(uint256,uint256,uint256,uint256), line 13, debit: held(from / 3) at entry does not cover all debits, here n", "move(uint256,uint256,uint256,uint256), line 14, result-width: the new held(to / 3) is not below 2^256"],
 "tests/core/small/Kiosk.hence": ["upgradeTo(address), line 4, require: caller != keeper"],
 "tests/core/small/KioskV2.hence": ["upgradeTo(address), line 7, require: always"],
 "tests/core/small/Labels.hence": [],

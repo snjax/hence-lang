@@ -3569,6 +3569,20 @@ private partial def unreached (k : Known) (g : MVarId) (valid s : FVarId) (split
     let some (σ,y) ← identified yes.mvarId yes.fvarId | throwError "cannot identify the keys {a} and {b}"
     unreached k y (σ.get valid).fvarId! (σ.get s).fvarId! (splits-1)
 
+/-- Two terms that both are keys and that a fact makes equal become one, such as `src &&& (2^160 - 1)` and the sender, or
+`from / 3` and the word that the code has for it. The updates `xs` are computed with one name for each place. -/
+private def alike? (g : MVarId) (s : FVarId) (xs : Array (Expr × List Expr)) : MetaM (Option (FVarSubst × MVarId)) :=
+  g.withContext do
+  let own := xs.flatMap (·.2.toArray)
+  let equal := (← factsOf).filterMap fun (h,t) => t.eq?.bind fun (_,a,b) =>
+    if a != b && a.nat?.isNone && b.nat?.isNone && (own.contains a || own.contains b) then some (h,a,b) else none
+  if equal.isEmpty then return none
+  let keys := own ++ (← mentioned g s).flatMap (·.2.toArray)
+  for (h,a,b) in equal do
+    if keys.contains a && keys.contains b then
+      if let some r ← identified g h then return some r
+  return none
+
 /-- Follows the flow of the specification along one path of the code. -/
 partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0) (tested := false) :
     TacticM Unit := do
@@ -3630,7 +3644,8 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
       mkListLit (← mkAppM ``Prod #[.const ``String [],← mkAppM ``Prod
         #[← mkAppM ``List #[.const ``Nat []],.const ``Nat []]]) []
     let xs ← g.withContext <| placesOf us ps
-    if let some (σ,g) ← merge? g then
+    let one ← merge? g
+    if let some (σ,g) ← if one.isSome then pure one else alike? g s xs then
       follow k g (σ.get valid).fvarId! (σ.get s).fvarId! seen
     else if let some (a,b) ← undecided g xs then
       for e in [a,b] do if let some (σ,g) ← selected g e then
