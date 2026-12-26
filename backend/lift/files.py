@@ -134,7 +134,7 @@ def lift(runtime, build):
     brief = sorted({slot for t in trees.values() for (kind, _, slot, _) in families.accesses(t) if kind[0] == "t" and isinstance(slot, int)})
     out = {"format": FORMAT, "transient": brief, "runtime": about(runtime), "methods": methods, "idle": idle(w, set(known.values())),
            "tables": [{**{k: t[k] for k in ("name", "type", "root", "offset", "shift", "bits")}, "steps": [step(x) for x in t["steps"]],
-                       "keys": list(t["keys"]), "reads": sorted(t.get("reads", ())), "writes": sorted(t.get("writes", ()))} for t in tables],
+                       "keys": list(t["keys"]), "reads": sorted(t.get("reads", ())), "writes": sorted(t.get("writes", ())), "shown": [list(x) for x in t.get("shown", ())]} for t in tables],
            "fixed": [{"key": k, **x} for k, x in rows.items()], "heads": heads, "reverts": sorted(reverts.values(), key=lambda r: (r["pc"], r["method"])), "calls": sorted(calls.values(), key=lambda c: c["pc"]),
            "problems": problems}
     return out, trees
@@ -153,10 +153,20 @@ class Unlinked(Exception):
 def entries(lifted, spec, link):
     """The layout and the place of each table of the specification."""
     given, rows, places, seen = link.get("tables", {}), [], {}, {}
+    # A view of the specification that shows a table shows the same one in the code.
+    views = {}
+    for m in spec["methods"]:
+        b = m.get("body", ())
+        if len(b) == 1 and b[0]["op"] == "return":
+            for i, v in enumerate(b[0]["values"]):
+                if isinstance(v, list) and v[0] == "read" and v[2] == [["var", k] for k in range(len(m["inputs"]))]:
+                    views.setdefault(v[1], set()).add((m["signature"], i))
     for t in spec["tables"]:
         name = t["name"]
         wanted = given.get(name, name.replace("_.", ".").rstrip("_"))     # a draft adds _ to a name that the language keeps
         found = [x for x in lifted["tables"] if x["name"] == wanted]
+        if name not in given:
+            found = [x for x in lifted["tables"] if views.get(name, set()) & {tuple(y) for y in x.get("shown", ())}] or found
         if not found and name not in given:     # Account.count stands in the table count, and Position.amount in positions.amount
             last = name.rpartition(".")[2]
             found = [x for x in lifted["tables"] if len(x["keys"]) == len(t["keys"]) and (x["name"] == last or x["name"].endswith("."+last))] or \

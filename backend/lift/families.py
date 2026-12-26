@@ -269,12 +269,14 @@ def cut(x):
 
 
 def getters(build, trees):
-    """What the views of the ABI show: slot, first bit, number of bits, name, type and the types of the keys."""
+    """What the views of the ABI show: slot, first bit, number of bits, name, type, the types of the keys, and the method with the
+    number of the result."""
     from .memory import Memory, word
     for m in build.get("abi", []):
         if m.get("type") != "function" or m.get("stateMutability") not in ("view", "pure"):
             continue
-        tree = trees.get(f"{m['name']}({','.join(i['type'] for i in m['inputs'])})")
+        signature = f"{m['name']}({','.join(i['type'] for i in m['inputs'])})"
+        tree = trees.get(signature)
         ends, todo, wrote = [], [tree] if tree else [], False
         while todo:
             b = todo.pop()
@@ -292,7 +294,7 @@ def getters(build, trees):
             x = word(said.read(32*i, 32))
             if isinstance(x, tuple):
                 y, z, n = (cut(x) or (x, 0, 256)) if x[0] != "load" else (x, 0, 256)
-                yield y, z, n, m["name"] + (f".{o['name'] or i}" if o["name"] or len(outs) > 1 else ""), o["type"], tuple(k["type"] for k in m["inputs"])
+                yield y, z, n, m["name"] + (f".{o['name'] or i}" if o["name"] or len(outs) > 1 else ""), o["type"], tuple(k["type"] for k in m["inputs"]), (signature, i)
 
 
 def tables(build, trees, way):
@@ -339,13 +341,16 @@ def tables(build, trees, way):
         if t.get("near") and t["name"] == t["near"]+".0" and sum(u.get("near") == t["near"] for u in out) == 1:
             t.update(name=t["near"], type="address")
     named = set()
-    for x, z, bits, name, type, kinds in getters(build, trees):
+    for x, z, bits, name, type, kinds, by in getters(build, trees):
         if x[0] != "load":
             continue
         some, with_ = match(out, x[2])
         plain = tuple(k[2] if isinstance(k, tuple) and k[0] == "and" and isinstance(k[1], int) else k for k in with_)
         if plain != tuple(("calldataload", 4+32*i) for i in range(len(kinds))):
             continue
+        for t in some:
+            if t["shift"] == z:
+                t.setdefault("shown", []).append(by)
         for t in some:
             if t.get("found") and t["shift"] == z and id(t) not in named and not any(u["name"] == name for u in out):
                 named.add(id(t))
@@ -370,7 +375,7 @@ def fixed(build):
 
 def christen(rows, build, trees):
     """The names and types that getters give to immutables."""
-    for x, _, _, name, type, kinds in getters(build, trees):
+    for x, _, _, name, type, kinds, _ in getters(build, trees):
         if x[0] == "fixed" and not kinds and rows[x[1]]["name"] in (name, f"fixed_{x[1]}"):
             rows[x[1]].update(name=name, type=type)
     return rows
