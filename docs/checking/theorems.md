@@ -222,6 +222,8 @@ theorem same_tokens (h : Life Pool.spec) : h.now.first = h.start.first ∧ h.now
 | `h.gain G ether` | The same for ether. What is sent along with a call counts as paid |
 | `h.gainAfter n G token` | The same for the calls after the first `n`. `NoArbitrage` uses it |
 
+Block times never decrease in `h`: no call is earlier than the creation or than a call before it. `h.after_creation` and `h.time_le` say this in a proof. The bytecode cannot enforce it, so the report names it as an assumption under every theorem about a history: `takes for granted: block times never decrease`.
+
 An address is a number, and so is an amount. A `bool` is compared with `true` or `false` on the right, as in `h.now.closed = true`. In a report it is 1 or 0.
 
 `h.gain` counts the transfers that the contract asks for and the token confirms. That is what people really get **if the token is honest**. A theorem with `h.gain` says nothing about a token that

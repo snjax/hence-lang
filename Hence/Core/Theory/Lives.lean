@@ -108,6 +108,20 @@ theorem Life.always_during {I : M.State → Prop} (h : Life p) (starts : ∀ c b
   h.history.keeps_during each (starts _ _ h.born.real h.born.self h.created)
 
 omit M in
+/-- No call is earlier than the creation. -/
+theorem Life.after_creation (h : Life p) : ∀ c ∈ h.calls, h.creator.time ≤ c.time := fun _ m =>
+  List.rel_of_pairwise_cons h.ordered (List.mem_map_of_mem m)
+
+omit M in
+/-- Each call is at the time of any call before it, or later. -/
+theorem Life.time_le (h : Life p) {pre post : List Call} {c : Call} (e : h.calls = pre ++ c :: post) : ∀ b ∈ pre, b.time ≤ c.time := by
+  have all := h.ordered
+  rw [e] at all
+  have all := (List.pairwise_cons.mp all).2
+  rw [List.map_append,List.pairwise_append] at all
+  exact fun b m => all.2.2 _ (List.mem_map_of_mem m) _ (by simp)
+
+omit M in
 /-- Every call was made to this contract. -/
 theorem Run.self {me : Nat} {s t : State} {cs : List Call} (h : Run p me s cs t) : ∀ c ∈ cs, c.ctx.self = me := by
   induction h with

@@ -81,6 +81,24 @@ theorem only_same (i : ι) (c : Call) (cs : List (ι × Call)) : only i ((i,c) :
 theorem only_other {i j : ι} (h : i ≠ j) (c : Call) (cs : List (ι × Call)) : only i ((j,c) :: cs) = only i cs := by
   simp [only,Ne.symm h]
 
+theorem mem_only {i : ι} {c : Call} {cs : List (ι × Call)} : c ∈ only i cs ↔ (i,c) ∈ cs := by
+  simp only [only,List.mem_filterMap]
+  constructor
+  · rintro ⟨⟨j,d⟩,m,e⟩
+    split at e
+    · next h => cases h; cases e; exact m
+    · cases e
+  · exact fun m => ⟨_,m,by simp⟩
+
+theorem only_times (i : ι) (cs : List (ι × Call)) : ((only i cs).map (·.ctx.time)).Sublist (cs.map (·.2.ctx.time)) := by
+  induction cs with
+  | nil => exact .slnil
+  | cons d cs ih =>
+    obtain ⟨j,c⟩ := d
+    by_cases e : i = j
+    · cases e; rw [only_same]; exact ih.cons_cons _
+    · rw [only_other e]; exact ih.cons _
+
 section
 variable {p : ι → Core.Spec} {me : ι → Nat} {them : List Nat} {busy : List ι} {s t u : ι → State} {cs ds : List (ι × Call)}
 
@@ -369,6 +387,7 @@ end
 variable {p : ι → Core.Spec}
 
 /-- Several contracts from their creation to some moment. -/
+@[takes_for_granted "block times never decrease"]
 structure Together (p : ι → Core.Spec) [Family p] where
   /-- The creation of each one. Constructors call nobody, so their order does not matter. -/
   birth : ∀ i, {l : Life (p i) // l.calls = []}
@@ -378,6 +397,9 @@ structure Together (p : ι → Core.Spec) [Family p] where
   state : ι → State
   turns : Turns p (fun i => (birth i).1.me) ((Family.members p).map fun i => (birth i).1.me) []
     (fun i => (birth i).1.first.state) calls state
+  /-- The time never goes back. A contract can be created after calls to another one. -/
+  ordered : (calls.map (·.2.ctx.time)).Pairwise (· ≤ ·)
+  created : ∀ d ∈ calls, (birth d.1).1.creator.time ≤ d.2.ctx.time
 
 namespace Together
 variable [Family p]
@@ -389,7 +411,10 @@ abbrev family (h : Together p) : List Nat := (Family.members p).map h.me
 /-- The life of one of them, for theorems about this contract alone. -/
 def life (h : Together p) (i : ι) : Life (p i) :=
   let b := (h.birth i).1
-  ⟨b.me,b.creator,b.args,b.first,b.born,only i h.calls,h.state i,h.turns.run i⟩
+  ⟨b.me,b.creator,b.args,b.first,b.born,only i h.calls,h.state i,h.turns.run i,by
+    refine List.pairwise_cons.mpr ⟨fun n m => ?_,h.ordered.sublist (only_times i h.calls)⟩
+    obtain ⟨c,k,rfl⟩ := List.mem_map.mp m
+    exact h.created (i,c) (mem_only.mp k)⟩
 
 theorem me_inj (h : Together p) {i j : ι} (e : h.me i = h.me j) : i = j := h.apart i j e
 

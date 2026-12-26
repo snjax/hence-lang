@@ -18,13 +18,15 @@ open World.Execution Storage Sound
     those inside another one, and at the end. This holds in every history without a collision of two hashed inputs. The beginning of a
     history is a history, so it holds between any two transactions.
 
-    `kept` are the deeds that lasted, see `Open.History.Keeps`, and every history has them. A contract with certified callees has
+    Block times never decrease in it (`Open.Forward`). The bytecode cannot enforce that, so it is an assumption about the chain.
+
+    `kept` are the deeds that lasted, see `Open.Forward.Keeps`, and every history has them. A contract with certified callees has
     to belong to a closed group, as in `Open.Explained`. -/
 def Package.Obeys (P : Package) (init : Bytes) (need : Nat) (others : List (String × Child))
     (Φ : Spec.Life P.spec → Prop) : Prop :=
   ∀ [H : Hash] (asked : List Bytes) (j : State) (log : List Open.Deed) (w : Open.Chain),
     let family := P.alone init need ++ others.map Prod.snd
-    ∀ past : Open.History family asked ⟨j,[]⟩ log w, ¬ Collides H (Open.width family) asked →
+    ∀ past : Open.Forward family asked ⟨j,[]⟩ log w, ¬ Collides H (Open.width family) asked →
     ∀ G, Open.Closed asked log G → ∀ a C, (a,C) ∈ w.ours → G a C → C.package = P → ∀ kept, past.Keeps a kept →
       ∃ l : Spec.Life P.spec, l.me = a.val ∧ P.At asked (account a w.state) (.idle l.state) ∧ P.Tells asked l kept ∧ Φ l
 

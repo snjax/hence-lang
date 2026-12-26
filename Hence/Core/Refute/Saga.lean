@@ -148,30 +148,46 @@ variable {ι : Type} [DecidableEq ι] {p : ι → Core.Spec} [F : Family p]
 def birth (p : ι → Core.Spec) [Family p] (t : Saga) (i : ι) : Story := {t.births.getD ((Family.members p).idxOf i) default with entries := []}
 def me (p : ι → Core.Spec) [Family p] (t : Saga) (i : ι) : Nat := (t.birth p i).creator.self
 
+/-- The time never goes back. -/
+def forward (p : ι → Core.Spec) [Family p] (t : Saga) : Bool :=
+  decide (((t.scene.calls (Family.members p)).map (·.2.ctx.time)).Pairwise (· ≤ ·)) &&
+  (t.scene.calls (Family.members p)).all fun d => (t.birth p d.1).creator.time ≤ d.2.ctx.time
+
 def good (p : ι → Core.Spec) [Family p] (t : Saga) : Bool :=
   (Family.members p).all (fun i => (t.birth p i).good (p i) && (Family.members p).all fun j => t.me p i != t.me p j || i = j) &&
-  t.scene.good (Family.members p) p (t.me p) ((Family.members p).map (t.me p)) [] fun i => (t.birth p i).first
+  t.scene.good (Family.members p) p (t.me p) ((Family.members p).map (t.me p)) [] (fun i => (t.birth p i).first) && t.forward p
 
 theorem good_birth {t : Saga} (h : t.good p = true) (i : ι) : (t.birth p i).good (p i) = true := by
   simp only [good,Bool.and_eq_true,List.all_eq_true] at h
-  exact (h.1 i (Family.complete i)).1
+  exact (h.1.1 i (Family.complete i)).1
 
 /-- The first `n` calls from outside. -/
 def take (t : Saga) (n : Nat) : Saga := {t with scene := t.scene.take n}
 theorem good_take {t : Saga} (h : t.good p = true) (n : Nat) : (t.take n).good p = true := by
   simp only [good,Bool.and_eq_true] at h ⊢
-  exact ⟨h.1,(Scene.cut _ h.2).1⟩
+  obtain ⟨a,_,c,_⟩ := Scene.cut (n := n) _ h.1.2
+  refine ⟨⟨h.1.1,a⟩,?_⟩
+  have times := h.2
+  simp only [forward,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at times ⊢
+  rw [c] at times
+  exact ⟨(List.pairwise_append.mp (List.map_append ▸ times.1)).1,fun d m => times.2 d (List.mem_append_left _ m)⟩
 
 def together (t : Saga) (h : t.good p = true) : Together p where
   birth i := ⟨(t.birth p i).life (good_birth h i),rfl⟩
   apart i j e := by
     simp only [good,Bool.and_eq_true,List.all_eq_true,Bool.or_eq_true,bne_iff_ne,decide_eq_true_eq] at h
-    exact ((h.1 i (Family.complete i)).2 j (Family.complete j)).resolve_left fun no => no e
+    exact ((h.1.1 i (Family.complete i)).2 j (Family.complete j)).resolve_left fun no => no e
   calls := t.scene.calls (Family.members p)
   state i := (t.scene.last (Family.members p) (fun i => (t.birth p i).first) i).state
   turns := by
     simp only [good,Bool.and_eq_true] at h
-    exact Scene.turns _ h.2
+    exact Scene.turns _ h.1.2
+  ordered := by
+    simp only [good,forward,Bool.and_eq_true,decide_eq_true_eq] at h
+    exact h.2.1
+  created := by
+    simp only [good,forward,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at h
+    exact h.2.2
 end Saga
 
 /-- Two moments of one history. -/
@@ -186,7 +202,7 @@ def Saga.moments {ι : Type} [DecidableEq ι] {p : ι → Core.Spec} [Family p] 
   later := by
     have g := h
     simp only [good,Bool.and_eq_true] at g
-    obtain ⟨_,b,c,d⟩ := Scene.cut (n := n) _ g.2
+    obtain ⟨_,b,c,d⟩ := Scene.cut (n := n) _ g.1.2
     refine ⟨rfl,_,c,?_⟩
     have := Scene.turns _ b
     rw [← d] at this

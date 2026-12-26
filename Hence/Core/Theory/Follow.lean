@@ -1,5 +1,5 @@
 import Hence.Core.Sound.History
-import Hence.Core.Sound.Lasting
+import Hence.Core.Sound.Times
 import Hence.Core.Theory.Run
 import Hence.Core.Theory.Same
 
@@ -118,10 +118,10 @@ variable [H : Hash] {cs : List Child} {asked : List Bytes} {a : Address} {C : Ch
 inductive Leads (P : Package) (asked : List Bytes) (me now : Nat) : Option Phase → List Lasted → Option Phase → Prop
   | nil (m : Option Phase) : Leads P asked me now m [] m
   | born {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome} {d : Deed} {g : List Lasted} {m : Option Phase}
-      (real : Spec.Born P.spec me c args r) (founds : P.Created asked c args r.state d) (rest : Leads P asked me now (some (.idle r.state)) g m) :
+      (real : Spec.Born P.spec me c args r) (time : c.time = now) (founds : P.Created asked c args r.state d) (rest : Leads P asked me now (some (.idle r.state)) g m) :
       Leads P asked me now none (.made d :: g) m
   | call {s : Spec.State} {c : Spec.Call} {v : Visit} {vs : List Visit} {g : List Lasted} {m : Option Phase} (fits : c.Fits P.spec me s)
-      (records : P.Records c.toEntered v) (state : P.At asked (account v.frame.owner v.result.pending) (.idle c.result.state))
+      (time : c.ctx.time = now) (records : P.Records c.toEntered v) (state : P.At asked (account v.frame.owner v.result.pending) (.idle c.result.state))
       (inside : P.Inside asked c.inside vs) (rest : Leads P asked me now (some (.idle c.result.state)) g m) :
       Leads P asked me now (some (.idle s)) (.call v vs :: g) m
   /-- A call while the contract is waiting. -/
@@ -145,8 +145,8 @@ theorem Leads.trans {m n o : Option Phase} {g g' : List Lasted} (x : Leads P ask
     Leads P asked me now m (g ++ g') o := by
   induction x with
   | nil => exact y
-  | born real founds _ ih => exact .born real founds (ih y)
-  | call fits records state inside _ ih => exact .call fits records state inside (ih y)
+  | born real time founds _ ih => exact .born real time founds (ih y)
+  | call fits time records state inside _ ih => exact .call fits time records state inside (ih y)
   | inner real self time goes records state inside _ ih => exact .inner real self time goes records state inside (ih y)
 
 /-- The contract is not waiting for anybody, or there is none yet. -/
@@ -154,31 +154,96 @@ def Rest : Option Phase → Prop
   | some (.busy _) => False
   | _ => True
 
-/-- Between two transactions the block time can change. -/
-theorem Leads.rest {m n : Option Phase} {g : List Lasted} (x : Leads P asked me now m g n) : Rest m → Rest n ∧ ∀ now, Leads P asked me now m g n := by
+theorem Leads.rest {m n : Option Phase} {g : List Lasted} (x : Leads P asked me now m g n) : Rest m → Rest n := by
   induction x with
-  | nil m => exact fun h => ⟨h,fun _ => .nil m⟩
-  | born real founds _ ih => exact fun _ => have ⟨a,b⟩ := ih trivial; ⟨a,fun now => .born real founds (b now)⟩
-  | call fits records state inside _ ih => exact fun _ => have ⟨a,b⟩ := ih trivial; ⟨a,fun now => .call fits records state inside (b now)⟩
+  | nil m => exact id
+  | born _ _ _ _ ih => exact fun _ => ih trivial
+  | call _ _ _ _ _ _ ih => exact fun _ => ih trivial
   | inner => exact fun h => h.elim
 
 theorem Leads.run {m n : Option Phase} {g : List Lasted} (x : Leads P asked me now m g n) :
-    ∀ s, m = some (.idle s) → ∀ t, n = some (.idle t) → ∃ cs, Spec.Run P.spec me s cs t ∧ P.Counts asked cs g := by
+    ∀ s, m = some (.idle s) → ∀ t, n = some (.idle t) → 
+      ∃ cs, Spec.Run P.spec me s cs t ∧ P.Counts asked cs g ∧ ∀ c ∈ cs, c.ctx.time = now := by
   induction x with
-  | nil m => intro s e t e'; cases e.symm.trans e'; exact ⟨[],.nil s,.nil⟩
+  | nil m => intro s e t e'; cases e.symm.trans e'; exact ⟨[],.nil s,.nil,nofun⟩
   | born | inner => intro s e; cases e
-  | call fits records state inside _ ih =>
+  | call fits time records state inside _ ih =>
     intro s e t e'
     cases e
-    obtain ⟨cs,run,counts⟩ := ih _ rfl t e'
-    exact ⟨_,.cons fits run,.cons records state inside counts⟩
+    obtain ⟨cs,run,counts,times⟩ := ih _ rfl t e'
+    exact ⟨_,.cons fits run,.cons records state inside counts,List.forall_mem_cons.mpr ⟨time,times⟩⟩
 
-theorem Leads.life {g : List Lasted} {s : Spec.State} (x : Leads P asked me now none g (some (.idle s))) :
-    ∃ l : Spec.Life P.spec, l.me = me ∧ l.state = s ∧ P.Tells asked l g := by
+theorem Leads.stays {m n : Option Phase} {g : List Lasted} (x : Leads P asked me now m g n) : ∀ φ, m = .some φ → ∃ ψ, n = .some ψ := by
+  induction x with
+  | nil m => exact fun φ e => ⟨φ,e⟩
+  | born => intro φ e; cases e
+  | call _ _ _ _ _ _ ih | inner _ _ _ _ _ _ _ _ ih => exact fun _ _ => ih _ rfl
+
+theorem Leads.none_ {g : List Lasted} (x : Leads P asked me now none g none) : g = [] := by
   cases x with
-  | born real founds rest =>
-    obtain ⟨cs,run,counts⟩ := rest.run _ rfl _ rfl
-    exact ⟨⟨me,_,_,_,real,cs,s,run⟩,rfl,rfl,_,_,rfl,founds,counts⟩
+  | nil => rfl
+  | born _ _ _ rest => obtain ⟨_,e⟩ := rest.stays _ rfl; cases e
+
+/-- What has lasted over several transactions, whose block times never decrease. The first one is not before `now`. -/
+inductive Ages (P : Package) (asked : List Bytes) (me : Nat) : Nat → Option Phase → List Lasted → Option Phase → Prop
+  | nil (now : Nat) (m : Option Phase) : Ages P asked me now m [] m
+  | next {now next : Nat} {m n o : Option Phase} {g g' : List Lasted} (later : now ≤ next) (lead : Leads P asked me next m g n) (rests : Rest n)
+      (rest : Ages P asked me next n g' o) : Ages P asked me now m (g ++ g') o
+
+omit H in
+theorem _root_.Hence.Core.Package.Counts.append [Hash] {cs ds : List Spec.Call} {g g' : List Lasted} (a : P.Counts asked cs g) (b : P.Counts asked ds g') :
+    P.Counts asked (cs ++ ds) (g ++ g') := by
+  induction a with
+  | nil => exact b
+  | cons one state inside _ ih => exact .cons one state inside ih
+
+omit H in
+/-- Calls at one time, and then calls that are not earlier. -/
+private theorem forward_append {born : Nat} {cs ds : List Spec.Call} (le : born ≤ now) (a : ∀ c ∈ cs, c.ctx.time = now) (b : Spec.Forward now ds) :
+    Spec.Forward born (cs ++ ds) := by
+  have ⟨first,rest⟩ := List.pairwise_cons.mp b
+  refine List.pairwise_cons.mpr ⟨fun n m => ?_,?_⟩
+  · rw [List.map_append,List.mem_append] at m
+    rcases m with m | m
+    · obtain ⟨c,k,rfl⟩ := List.mem_map.mp m; rw [a c k]; exact le
+    · exact Nat.le_trans le (first n m)
+  · rw [List.map_append,List.pairwise_append]
+    refine ⟨?_,rest,fun n m k l => ?_⟩
+    · refine List.Pairwise.imp_of_mem (R := fun _ _ => True) (fun x y _ => ?_) (List.pairwise_of_forall fun _ _ => trivial)
+      obtain ⟨c,m,rfl⟩ := List.mem_map.mp x; obtain ⟨d,l,rfl⟩ := List.mem_map.mp y
+      rw [a c m,a d l]; exact Nat.le_refl _
+    · obtain ⟨c,i,rfl⟩ := List.mem_map.mp m; rw [a c i]; exact first k l
+
+theorem Ages.run {m n : Option Phase} {g : List Lasted} (x : Ages P asked me now m g n) :
+    ∀ s, m = some (.idle s) → ∀ t, n = some (.idle t) → ∃ cs, Spec.Run P.spec me s cs t ∧ P.Counts asked cs g ∧ Spec.Forward now cs := by
+  induction x with
+  | nil => intro s e t e'; cases e.symm.trans e'; exact ⟨[],.nil s,.nil,by simp [Spec.Forward]⟩
+  | next later lead rests rest ih =>
+    intro s e t e'
+    subst e
+    obtain ⟨ψ,rfl⟩ := lead.stays _ rfl
+    cases ψ with
+    | busy => exact rests.elim
+    | idle u =>
+      obtain ⟨cs,run,counts,times⟩ := lead.run _ rfl _ rfl
+      obtain ⟨ds,run',counts',times'⟩ := ih _ rfl t e'
+      exact ⟨_,run.append run',counts.append counts',forward_append later times times'⟩
+
+theorem Ages.life {m n : Option Phase} {g : List Lasted} (x : Ages P asked me now m g n) : m = none → ∀ s, n = some (.idle s) →
+    ∃ l : Spec.Life P.spec, l.me = me ∧ l.state = s ∧ P.Tells asked l g := by
+  induction x with
+  | nil => intro e s e'; cases e.symm.trans e'
+  | @next _ _ _ n _ _ _ later lead rests rest ih =>
+    intro e s e'
+    subst e
+    rcases n with _ | (u | w)
+    · rw [lead.none_]; exact ih rfl s e'
+    · cases lead with
+      | born real time founds more =>
+        obtain ⟨cs,run,counts,times⟩ := more.run _ rfl _ rfl
+        obtain ⟨ds,run',counts',times'⟩ := rest.run _ rfl _ e'
+        exact ⟨⟨me,_,_,_,real,cs ++ ds,s,run.append run',forward_append (Nat.le_of_eq time) times times'⟩,rfl,rfl,_,_,rfl,founds,counts.append counts'⟩
+    · exact rests.elim
 
 /-- What others do in a window, as the specification says it. -/
 theorem Leads.window {m n : Option Phase} {g : List Lasted} (x : Leads P asked me now m g n) : ∀ w, m = some (.busy (some w)) →
@@ -196,12 +261,6 @@ theorem Leads.closed {m n : Option Phase} {g : List Lasted} (x : Leads P asked m
   cases x with
   | nil => rfl
   | born | call | inner => cases e
-
-theorem Leads.some {m n : Option Phase} {g : List Lasted} (x : Leads P asked me now m g n) : ∀ φ, m = .some φ → ∃ ψ, n = .some ψ := by
-  induction x with
-  | nil m => exact fun φ e => ⟨φ,e⟩
-  | born => intro φ e; cases e
-  | call _ _ _ _ _ ih | inner _ _ _ _ _ _ _ _ ih => exact fun _ _ => ih _ rfl
 
 end
 
@@ -375,16 +434,16 @@ theorem Goes.trans {u : Ours} {i : State} {g g' : List Lasted} (x : Goes asked a
 theorem Goes.add {n : Address} {D : Child} {d : Deed} (alike : ∀ now m, Here asked a C now r j m → Here asked a C now r k m)
     (free : ∀ now m, n = a → Here asked a C now r j m → m = none)
     (makes : d.Creates a ↔ n = a)
-    (born : n = a → D = C → ∃ c args o, Spec.Born C.package.spec a.val c args o ∧ C.package.Created asked c args o.state d ∧ C.package.At asked (account a k) (.idle o.state))
+    (born : n = a → D = C → ∃ c args o, Spec.Born C.package.spec a.val c args o ∧ c.time = blockTime k ∧ C.package.Created asked c args o.state d ∧ C.package.At asked (account a k) (.idle o.state))
     (traced : C.package.spec.traced = true) : Goes asked a C r j (d.created a) ((n,D) :: r) k := by
   intro one now m h
   have there := alike now m h
   by_cases here : n = a
   · have same : D = C := one D (here ▸ List.mem_cons_self)
     cases free now m here h
-    obtain ⟨c,args,o,real,founds,at_⟩ := born here same
+    obtain ⟨c,args,o,real,time,founds,at_⟩ := born here same
     rw [show d.created a = [.made d] from ite_eq_left (makes.mpr here)]
-    exact ⟨some (.idle o.state),.born real founds (.nil _),there.1,by rw [← here,← same]; exact List.mem_cons_self,at_,
+    exact ⟨some (.idle o.state),.born real (time.trans there.1) founds (.nil _),there.1,by rw [← here,← same]; exact List.mem_cons_self,at_,
       fun shut _ e => by cases e; exact real.worded traced shut⟩
   · rw [show d.created a = [] from ite_eq_right fun x => here (makes.mp x)]
     refine ⟨m,.nil m,there.1,?_⟩
@@ -494,7 +553,7 @@ private theorem visited (one_ : C.package.Determined) (traced : C.package.spec.t
           Here asked f.owner C (blockTime j) s o.pending (some (φ.put q.state)) :=
         ⟨time,kept _ mem,after,fun shut _ e' => by rw [e,state] at e'; cases e'; exact small shut⟩
       rcases φ with t | (_ | w)
-      · exact ⟨_,.call (c := ⟨⟨ctx j f,Abi.input C.package.spec f.data,acts,q⟩,xs⟩) ⟨real.real,real.self,goes⟩ ⟨rfl,rfl,heard,exit,threads⟩ after inside
+      · exact ⟨_,.call (c := ⟨⟨ctx j f,Abi.input C.package.spec f.data,acts,q⟩,xs⟩) ⟨real.real,real.self,goes⟩ real.time ⟨rfl,rfl,heard,exit,threads⟩ after inside
           (.nil _),
           ends _ rfl rfl⟩
       · exact nomatch goes
@@ -616,7 +675,7 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
           | barred | short | failed => exact absurd rfl failed
           | done o flow ready =>
             have ⟨args,decodes,flow⟩ := Abi.create_done flow
-            exact ⟨_,args,o,.of real decodes.2.2.2 flow,.child rfl decodes ready,ready⟩
+            exact ⟨_,args,o,.of real decodes.2.2.2 flow,real.time.trans same_time.symm,.child rfl decodes ready,ready⟩
     · rw [visits_append,visits_created,List.nil_append]
       exact .note (same_time ▸ split_ ((top_stays act).1.trans own) one (old _ mem))
   · -- our code calls somebody
@@ -642,7 +701,7 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
       · rw [visits_append]
         refine .cons ⟨views,fun w at_ words => ?_⟩ (back ▸ split_ (owner.trans own) one (old _ mem))
         obtain ⟨n,lead,_,there⟩ := first (fun D m => one D (kept _ m)) _ (some (.busy w)) ⟨(enter_time go).1,mem,at_,words⟩
-        obtain ⟨ψ,rfl⟩ := lead.some _ rfl
+        obtain ⟨ψ,rfl⟩ := lead.stays _ rfl
         have ⟨x,y,z⟩ := same_alike (account_resume.trans (ite_eq_left fine) : account a (resume t b).journal = account a b.pending)
         exact ⟨g,ψ,rfl,lead,there.2.1.like x y z,there.2.2⟩
     · have now : (settle ⟨t.entry,r⟩ r' b).ours = r := by unfold settle; rw [ite_eq_right fine]
@@ -735,17 +794,17 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
         | some t => exact absurd ((drift _ _ here).2.2.1.code.symm.trans step.lawful.code) solid
       · subst own same
         have ⟨args,decodes,flow⟩ := Abi.create_done flow
-        exact ⟨_,args,q,.of real decodes.2.2.2 flow,.birth rfl decodes ready,ready⟩
+        exact ⟨_,args,q,.of real decodes.2.2.2 flow,real.time.trans later.symm,.birth rfl decodes ready,ready⟩
   · exact fun _ _ _ ih clear => ih clear.right
 
-/-- Between two transactions the block time can change, and the contract rests. -/
-theorem History.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.package.spec.traced = true) {l : List Deed} {w v : Chain}
-    {past : History cs asked w l v} {g : List Lasted} (h : past.Keeps a g) (clear : Clear asked a C l) :
+/-- Between two transactions the block time can grow, and the contract rests. -/
+theorem Forward.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.package.spec.traced = true) {l : List Deed} {w v : Chain}
+    {past : Forward cs asked w l v} {g : List Lasted} (h : past.Keeps a g) (clear : Clear asked a C l) :
     (∀ x ∈ w.ours, x ∈ v.ours) ∧ ((∀ D, (a,D) ∈ v.ours → D = C) → ∀ m, Rest m → Here asked a C (blockTime w.state) w.ours w.state m →
-      ∃ n, Rest n ∧ (∀ now, Leads C.package asked a.val now m g n) ∧ Here asked a C (blockTime v.state) v.ours v.state n) := by
+      ∃ n, Rest n ∧ Ages C.package asked a.val (blockTime w.state) m g n ∧ Here asked a C (blockTime v.state) v.ours v.state n) := by
   induction h with
-  | done w => exact ⟨fun _ m => m,fun _ m rests here => ⟨m,rests,fun _ => .nil m,here⟩⟩
-  | @next _ _ k _ _ w _ _ opens steps rest during after ih =>
+  | done w => exact ⟨fun _ m => m,fun _ m rests here => ⟨m,rests,.nil _ m,here⟩⟩
+  | @next _ _ k _ _ w _ _ opens later steps rest during after ih =>
     obtain ⟨time,old,first⟩ := steps.goes cert known traced during clear.left
     obtain ⟨kept,goes⟩ := ih clear.right
     refine ⟨fun x m => kept x (old x m),fun one m rests here => ?_⟩
@@ -757,18 +816,18 @@ theorem History.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.pack
       · exact ⟨here.1,here.2.1.later (opens.code a C here.1) (opens.storage a C here.1) (opens.transient a C here.1),here.2.2⟩
       · exact rests.elim
     obtain ⟨n,lead,there⟩ := first (fun D m => one D (kept _ m)) _ m opened
-    obtain ⟨rests,lead⟩ := lead.rest rests
-    obtain ⟨n',rests',lead',there'⟩ := goes one n rests ⟨rfl,there.2⟩
-    exact ⟨n',rests',fun now => (lead now).trans (lead' now),there'⟩
+    have rests := lead.rest rests
+    obtain ⟨n',rests',ages,there'⟩ := goes one n rests ⟨rfl,there.2⟩
+    exact ⟨n',rests',.next later lead rests (time ▸ ages),there'⟩
 
 /-- Every contract of a closed group has a life that tells what has happened to it. -/
 theorem Certificate.tells (cert : Certificate cs) (traced : C.package.spec.traced = true) {j : State} {l : List Deed} {w : Chain}
-    (past : History cs asked ⟨j,[]⟩ l w) (safe : ¬ Collides H (width cs) asked) {G : Group} (closed : Closed asked l G) (mem : (a,C) ∈ w.ours)
+    (past : Forward cs asked ⟨j,[]⟩ l w) (safe : ¬ Collides H (width cs) asked) {G : Group} (closed : Closed asked l G) (mem : (a,C) ∈ w.ours)
     (inside : G a C) {g : List Lasted} (kept : past.Keeps a g) :
     ∃ h : Spec.Life C.package.spec, h.me = a.val ∧ C.package.At asked (account a w.state) (.idle h.state) ∧ C.package.Tells asked h g := by
   -- The history begins with no contract.
   have limits := (Standing.empty (cs := cs) (before := asked) j).limits
-  have ⟨fits,_,rested,exact_⟩ := (past.plain G.wide .none limits).explained (K := .plain cs G.wide .none limits) cert (cert.loose rfl rfl) safe
+  have ⟨fits,_,rested,exact_⟩ := (past.history.plain G.wide .none limits).explained (K := .plain cs G.wide .none limits) cert (cert.loose rfl rfl) safe
     (.none j fun _ _ => rfl) closed.wide
   have clear : Clear asked a C l := ⟨exact_,fun d m own => by
     have fits := fits d m (by
@@ -776,11 +835,11 @@ theorem Certificate.tells (cert : Certificate cs) (traced : C.package.spec.trace
       | visit v => have ⟨x,y⟩ := own v rfl; exact .inl (by rw [x,y]; exact inside)
       | birth | child => trivial)
     exact ⟨fits.meets,fits.real⟩⟩
-  obtain ⟨n,rests,lead,_,here⟩ := (past.goes cert (rested.solid a C mem).known traced kept clear).2 (fun D m => rested.one a D C m mem) none
+  obtain ⟨n,rests,lead,_,here⟩ := (Forward.goes cert (rested.solid a C mem).known traced kept clear).2 (fun D m => rested.one a D C m mem) none
     trivial ⟨rfl,fun _ => List.not_mem_nil⟩
   rcases n with _ | (s | w)
   · exact absurd mem (here C)
-  · obtain ⟨h,me,rfl,tells⟩ := (lead 0).life
+  · obtain ⟨h,me,rfl,tells⟩ := lead.life rfl _ rfl
     exact ⟨h,me,here.2.1,tells⟩
   · exact rests.elim
 

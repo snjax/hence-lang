@@ -69,6 +69,7 @@ def counterLife : Spec.Life Counter.spec where
   calls := []
   state := counted 0
   run := .nil _
+  ordered := by simp [Spec.Forward]
 def frontLife : Spec.Life Front.spec where
   me := 1
   creator := {sender := 3, self := 1}
@@ -79,6 +80,7 @@ def frontLife : Spec.Life Front.spec where
   calls := []
   state := fronted 0
   run := .nil _
+  ordered := by simp [Spec.Forward]
 
 /-- The state of both: what `front` has seen and what `store` has counted. -/
 def both (n m : Nat) : Two.Who → Spec.State
@@ -90,6 +92,8 @@ def nested : Two where
   apart := by rintro (_ | _) (_ | _) h <;> first | rfl | cases h
   calls := [(.store,inner),(.front,outer)]
   state := both 0 5
+  ordered := by decide
+  created := by decide
   turns := by
     let me : Two.Who → Nat := fun | .front => 1 | .store => 2
     have first : Spec.Turns Two.specs me [1,2] [Two.Who.front] (both 0 0) [(Two.Who.store,inner)] (both 0 5) := by

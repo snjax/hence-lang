@@ -1,5 +1,6 @@
 import Hence.Core.Theory.Relation
 import Hence.Core.Spec.Real
+import Hence.Core.Theory.Takes
 
 /-!
 Everything that can happen to a contract, as its specification says it. A run is
@@ -77,7 +78,11 @@ structure Born (p : Core.Spec) (me : Nat) (c : Ctx) (args : List Nat) (r : Outco
   typed : accepts p.creation.inputs args = true
   goes : (p.create c args).Goes [] r
 
+/-- The time never goes back: no call is in an earlier block than the creation or a call before it. -/
+def Forward (born : Nat) (cs : List Call) : Prop := (born :: cs.map (·.ctx.time)).Pairwise (· ≤ ·)
+
 /-- A contract from its creation to some moment. -/
+@[takes_for_granted "block times never decrease"]
 structure Life (p : Core.Spec) where
   me : Nat
   /-- Who created it, when, and with how much ether. -/
@@ -88,11 +93,8 @@ structure Life (p : Core.Spec) where
   calls : List Call
   state : State
   run : Run p me first.state calls state
-
-/-- Block times never decrease from one call to the next. `Life` does not demand it, because the deployed contract keeps to
-    its specification without it too. A theorem that needs it has this as a hypothesis. -/
-def Life.Ordered {p : Core.Spec} (h : Life p) : Prop :=
-  (h.creator.time :: h.calls.map (·.ctx.time)).Pairwise (· ≤ ·)
+  /-- Every chain has such block times, but the bytecode does not enforce it. So it is an assumption about the chain. -/
+  ordered : Forward creator.time calls
 
 variable {p : Core.Spec} {me now : Nat}
 

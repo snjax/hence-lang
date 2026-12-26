@@ -368,7 +368,7 @@ def ready(root):
     need(code == 3 and {x: r["status"] for x, r in rows.items()} == {x: status for x, (_, status) in pools.items()}, f"three pools: {said}")
     for x, r in rows.items():
         need(r["statement"] == f"NoArbitrage {x} first second" and r["ready"]["name"] == "NoArbitrage" and "has won none of them" in r["ready"]["says"], f"what a ready property says: {r}")
-        need(["tokens are honest" in x for x in r["granted"]] == [True], f"what a ready property takes for granted: {r}")
+        need(len(r["granted"]) == 2 and any("tokens are honest" in x for x in r["granted"]) and "block times never decrease" in r["granted"], f"what a ready property takes for granted: {r}")
     need("invariant first != second" in rows["Bare"]["errors"][0]["message"], f"a proposal: {rows['Bare']}")
     need(any(c["method"] == "back" for c in rows["RoundedUp"]["counterexample"]["calls"]), f"the trade that breaks it: {rows['RoundedUp']}")
     human = "\n".join(core_theorem.show(found["theorems"], []))
@@ -385,7 +385,7 @@ def ready(root):
     of = lambda found: next(r["counterexample"]["text"] for r in found["theorems"] if r["name"] == "aboutRoundedUp")
     need({r["name"]: r["status"] for r in short["theorems"]} == {r["name"]: r["status"] for r in found["theorems"]} and of(short) == of(found), f"a shorter search: {said}")
     need("It holds, for example, in this history:" in human and "creates ProductPool" in human, f"a history for a proved theorem: {human}")
-    need(human.count("NoArbitrage means: ") == 1 and human.count("takes for granted: ") == 3, f"the report for people: {human}")
+    need(human.count("NoArbitrage means: ") == 1 and human.count("takes for granted: ") == 6, f"the report for people: {human}")
 
 
 def functions(root):

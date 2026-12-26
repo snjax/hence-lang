@@ -159,8 +159,11 @@ theorem run {p : Core.Spec} {me : Nat} : ∀ {es : List Entry} {s : Store}, foll
     simp only [follows,Bool.and_eq_true] at h
     exact .cons (Entry.fits h.1) (run h.2)
 
+instance (n : Nat) (cs : List Call) : Decidable (Forward n cs) := inferInstanceAs (Decidable (List.Pairwise ..))
+
 def good (p : Core.Spec) (t : Story) : Bool :=
-  t.creator.Real && accepts p.creation.inputs t.args && t.birth.replays p && follows p t.creator.self t.first t.entries
+  t.creator.Real && accepts p.creation.inputs t.args && t.birth.replays p && follows p t.creator.self t.first t.entries &&
+    decide (Forward t.creator.time (t.entries.map Entry.call))
 
 /-- The life that an accepted trace describes. -/
 def life {p : Core.Spec} (t : Story) (h : t.good p = true) : Life p where
@@ -170,14 +173,17 @@ def life {p : Core.Spec} (t : Story) (h : t.good p = true) : Life p where
   first := ⟨t.first.state,t.values,t.logs⟩
   born := by
     simp only [good,Bool.and_eq_true,decide_eq_true_eq] at h
-    refine ⟨h.1.1.1,rfl,h.1.1.2,?_⟩
-    have runs : p.create t.creator t.args = _ := follows_nil (replays_sound h.1.2)
+    refine ⟨h.1.1.1.1,rfl,h.1.1.1.2,?_⟩
+    have runs : p.create t.creator t.args = _ := follows_nil (replays_sound h.1.1.2)
     rw [runs]; exact rfl
   calls := t.entries.map Entry.call
   state := (last t.first t.entries).state
   run := by
     simp only [good,Bool.and_eq_true] at h
-    exact run h.2
+    exact run h.1.2
+  ordered := by
+    simp only [good,Bool.and_eq_true,decide_eq_true_eq] at h
+    exact h.2
 end Story
 
 /-- A statement about all lives is false if it is false for one. -/

@@ -1,0 +1,21 @@
+// VERIFIED
+// Bids until a time, and after it somebody can close. No bid comes after the close, but only because block times never decrease.
+contract Deadline {
+  state end: uint64
+  state best: UInt
+  state closed: bool
+
+  constructor(until: uint64) {
+    end = until
+  }
+
+  external bid(amount: UInt) {
+    require now < end && amount > best
+    best = amount
+  }
+
+  external close() {
+    require now >= end
+    closed = true
+  }
+}
