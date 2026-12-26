@@ -184,28 +184,51 @@ def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
 /- ## The command -/
 
 register_option hence.refute.seconds : Nat := {defValue := 20, descr := "how long `refute` searches"}
-register_option hence.refute.jobs : Nat := {defValue := 2, descr := "how many searches run at the same time"}
+register_option hence.refute.attempts : Nat := {defValue := 0, descr := "how many attempts each of the searches makes at most, 0 for no limit but the time"}
+register_option hence.refute.jobs : Nat := {defValue := 0, descr := "how many searches run at the same time, 0 for one on each processor"}
 register_option hence.refute.seed : Nat := {defValue := 0, descr := "another number gives another search"}
 
 unsafe def evalStory (α : Type) (e type : Lean.Expr) : MetaM (Story → α) := do evalExpr (Story → α) (← mkArrow (.const ``Story []) type) e
 
-/-- Searches with several seeds at once. The first find ends the others. -/
-def hunt (starts : UInt64 → Array Course) (score : Course → Int) (seconds jobs : Nat) (seed : UInt64) : IO (Array Report × Array (Array Course)) := do
-  let done ← IO.mkRef false
+/-- Searches with several seeds at once. The find with the fewest attempts wins, and not the one that is ready first: the
+others go on until they have made as many. So the same file has the same answer for the same number of searches, unless the
+time runs out before. -/
+def hunt (starts : UInt64 → Array Course) (score : Course → Int) (seconds attempts jobs : Nat) (seed : UInt64) : IO (Array Report × Array (Array Course)) := do
+  let fewest ← IO.mkRef (if attempts = 0 then 2^62 else attempts)
   let begins := (Array.range jobs).map fun k => starts (seed + k.toUInt64)
   let tasks ← (Array.range jobs).mapM fun k => IO.asTask (prio := .dedicated) do
-    let r ← explore {starts := begins[k]!, callers := people, score := score} (seed + k.toUInt64) (1000*seconds) done.get
-    if r.line.isSome then done.set true
+    let r ← explore {starts := begins[k]!, callers := people, score := score} (seed + k.toUInt64) (1000*seconds) fun n => return n > (← fewest.get)
+    if r.line.isSome then fewest.modify (min r.attempts)
     return r
   let rs ← tasks.mapM fun t => do IO.ofExcept (← IO.wait t)
   return (rs,begins)
 
+/-- The processors that this process may use. -/
+def processors : IO Nat := do
+  try
+    let out ← IO.Process.output {cmd := "nproc"}
+    return max 1 (out.stdout.trimAscii.toString.toNat?.getD 2)
+  catch _ => return 2
+
+/-- What a search has done. -/
+structure Effort where
+  ms : Nat
+  attempts : Nat
+  /-- New calls, those that failed included. -/
+  calls : Nat
+  callers : Nat
+  longest : Nat
+  searches : Nat
+
+def Effort.text (e : Effort) : String :=
+  s!"{e.attempts} histories with up to {e.longest} calls by {e.callers} callers, {e.calls} calls tried, {(e.ms + 500) / 1000} s on {e.searches} threads"
+
 /-- What a search has ended with. -/
 inductive Verdict where
   /-- The statement is false, and `name` is the theorem that says so. -/
-  | refuted (name : Name) (x : Counterexample) (ms attempts : Nat)
+  | refuted (name : Name) (x : Counterexample) (effort : Effort)
   /-- Nothing was found. That does not show that the statement is true. -/
-  | nothing (ms attempts : Nat)
+  | nothing (effort : Effort)
   /-- The search cannot start: the statement or the contract has a form that it does not know. -/
   | cannot (why : MessageData)
 
@@ -229,21 +252,25 @@ def Asked.guess (a : Asked) (α d : Lean.Expr) (k : Lean.Expr → Lean.Expr → 
 def Asked.contract (a : Asked) : MetaM Core.Spec := unsafe evalExpr Core.Spec (.const ``Core.Spec []) a.spec
 
 /-- A history for which the score is positive. `none` if nothing was found. -/
-def Asked.search (a : Asked) (p : Core.Spec) (score : Story → Int) : MetaM (Except MessageData (Option (Line × Course) × Nat × Nat)) := do
+def Asked.search (a : Asked) (p : Core.Spec) (score : Story → Int) : MetaM (Except MessageData (Option (Line × Course) × Effort)) := do
   let o ← getOptions
+  let jobs ← match hence.refute.jobs.get o with | 0 => processors | n => pure n
   let begun ← IO.monoMsNow
   let (rs,starts) ← hunt (fun k => (beginnings p 10).from (0x9E3779B97F4A7C15 * (k+7))) (fun x => score x.story)
-    (hence.refute.seconds.get o) (hence.refute.jobs.get o) (1001 * (hence.refute.seed.get o).toUInt64)
-  let took := (← IO.monoMsNow) - begun
-  let attempts := (rs.map (·.attempts)).sum
+    (hence.refute.seconds.get o) (hence.refute.attempts.get o) jobs (1001 * (hence.refute.seed.get o).toUInt64)
+  let effort : Effort := ⟨(← IO.monoMsNow) - begun,(rs.map (·.attempts)).sum,(rs.map (·.calls)).sum,people.size,({starts := #[], callers := people, score := fun _ => 0} : Arena).longest,jobs⟩
   if starts.all (·.isEmpty) then
     return .error m!"no call of the constructor of {p.name} succeeded, so there is nothing to start from"
-  let some k := rs.findIdx? (·.line.isSome) | return .ok (none,took,attempts)
-  let some l := rs[k]?.bind (·.line) | return .ok (none,took,attempts)
+  let mut first : Option Nat := none
+  for i in [0:rs.size] do
+    let some r := rs[i]? | continue
+    if r.line.isSome && (first.bind (rs[·]?)).all (r.attempts < ·.attempts) then first := some i
+  let some k := first | return .ok (none,effort)
+  let some l := rs[k]?.bind (·.line) | return .ok (none,effort)
   let (l,x) := replay {starts := starts[k]!, callers := people, score := fun x => score x.story} l
   unless x.story.good p do
     return .error m!"the search found calls that the meaning of the specification does not accept. This is an error of Hence"
-  return .ok (some (l,x),took,attempts)
+  return .ok (some (l,x),effort)
 
 /-- The text of a statement whose parts have names. -/
 def unfolded (e : Lean.Expr) : MetaM Lean.Expr := do
@@ -318,10 +345,10 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
   let int := .const ``Int []
   let score ← try evalStory Int (← a.guess int (toExpr (0 : Int)) fun t h => broken t (a.body.instantiate1 h)) int
     catch e => return .cannot e.toMessageData
-  let (found,took,attempts) ← match ← a.search p score with
+  let (found,effort) ← match ← a.search p score with
     | .ok x => pure x
     | .error why => return .cannot why
-  let some (_,x) := found | return .nothing took attempts
+  let some (_,x) := found | return .nothing effort
   let t := x.story
   -- The proof: the statement gives this life, and there it is false.
   let story := name ++ `story
@@ -382,7 +409,7 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
   -- A person is told once, by the name.
   let said := numbers.toList.filterMap fun (n,v,s,person) =>
     if person && v.any fun v => List.lookup v ns == some n then none else some (n,if person then (v.bind fun v => List.lookup v ns).getD s else s)
-  return .refuted name ⟨p.name,t,said,t.told p ns,t.balances p ns,claim,sides⟩ took attempts
+  return .refuted name ⟨p.name,t,said,t.told p ns,t.balances p ns,claim,sides⟩ effort
 
 @[implemented_by seekUnsafe]
 opaque seek (name : Name) (statement : Lean.Expr) : MetaM Verdict
@@ -411,8 +438,8 @@ elab "refute " name:ident " : " t:term : command => Command.liftTermElabM <| wit
   let e ← Term.elabType t
   Term.synthesizeSyntheticMVarsNoPostponing
   match ← seek ((← getCurrNamespace) ++ name.getId) (← instantiateMVars e) with
-  | .refuted _ x ms _ => logInfoAt name m!"false, found in {ms} ms\n{x.text}"
-  | .nothing ms n => logInfoAt name m!"no counterexample in {ms} ms and {n} attempts. This does not show that the statement is true"
+  | .refuted _ x e => logInfoAt name m!"false: {x.needs}\n{x.text}\n  found after {e.text}"
+  | .nothing n => logInfoAt name m!"not decided. No counterexample was found among {n.text}. That is not a proof: there can still be one"
   | .cannot why => logErrorAt name why
 
 /-- `meets statement` shows a history that fulfils its premises. -/

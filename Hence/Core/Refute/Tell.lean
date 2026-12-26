@@ -110,7 +110,7 @@ def shown (ns : Names) (s : Slot) (n : Nat) : String :=
   if s.ty == .address then ns.of n else if s.ty == .bool then (if n = 0 then "false" else "true") else toString n
 
 def heard (ns : Names) (xs : List Heard) : List (String × String × List Nat) := xs.filterMap fun x => match x.request, x.reply with
-  | .call a _ sig _ _, .returned vs => if ["transfer","transferFrom","approve"].contains sig.name then none else some (ns.of a,sig.name,vs)
+  | .call a _ sig _ _, .returned vs => if tokenMethods.contains sig.name then none else some (ns.of a,sig.name,vs)
   | _, _ => none
 
 def named (m : Method) (ns : Names) (args : List Nat) : List (String × String) :=
@@ -140,6 +140,13 @@ structure Counterexample where
 def Counterexample.broken (x : Counterexample) : String :=
   s!"{x.claim}" ++ match x.sides with | some (a,b) => s!", but here the left side is {a} and the right side {b}" | none => " does not hold"
 
+/-- What the history takes besides the calls: whether another contract has to answer something that the search chose. The
+tokens are honest in every search, see `token`. -/
+def Counterexample.needs (x : Counterexample) : String :=
+  match (x.calls.flatMap (·.answers)).map (fun (a,m,_) => s!"{a}.{m}") |>.eraseDups with
+  | [] => "honest tokens are enough"
+  | xs => s!"it takes certain answers of {", ".intercalate xs}. The tokens are honest"
+
 def Counterexample.text (x : Counterexample) : String := Id.run do
   let mut out := #[]
   unless x.stands.isEmpty do out := out.push s!"  for {", ".intercalate (x.stands.map fun (n,v) => s!"{n} = {v}")}"
@@ -163,7 +170,7 @@ def Counterexample.text (x : Counterexample) : String := Id.run do
 /-- Numbers are strings, since readers of JSON lose digits. -/
 def Counterexample.json (x : Counterexample) (theorem_ : String) : Json :=
   let num (n : Nat) : Json := .str (toString n)
-  .mkObj [("theorem",theorem_),("contract",x.contract),
+  .mkObj [("theorem",theorem_),("contract",x.contract),("needs",x.needs),
     ("given",.arr (x.stands.map fun (n,v) => .arr #[.str n,.str v]).toArray),
     ("calls",.arr (x.calls.map fun c => .mkObj [("contract",x.contract),("caller",c.who),("method",c.method),
       ("args",.arr (c.args.map fun (n,v) => .arr #[.str n,.str v]).toArray),("value",num c.value),("time",num c.time),("line",.num c.line),

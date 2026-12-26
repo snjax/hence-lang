@@ -18,10 +18,12 @@ open Spec
 structure Dice where
   bits : UInt64
   odds : Std.HashMap UInt64 (Nat × Nat) := {}
+  /-- How many new calls were tried, those that failed included. -/
+  calls : Nat := 0
 
 abbrev Rand := StateM Dice
 
-def Rand.from {α} (x : Rand α) (seed : UInt64) : α := (x.run ⟨seed,{}⟩).1
+def Rand.from {α} (x : Rand α) (seed : UInt64) : α := (x.run {bits := seed}).1
 
 def bits : Rand Nat := do
   let mut x := (← get).bits
@@ -313,6 +315,7 @@ def next (s : Setup) (x : Course) : Rand (Option (Move × Course)) := do
     let (n,k) := d.odds.getD key (0,0)
     {d with odds := d.odds.insert key (if n < 400 then (n+1,if good then k+1 else k) else (n/2,k/2))}
   for _ in [0:6] do
+    modify fun d => {d with calls := d.calls + 1}
     match m.play x.world with
     | .ok (w,p) =>
       let x' := {x with world := w, played := x.played.push p}
@@ -514,34 +517,35 @@ structure Report where
   /-- The best line, if none breaks the statement. -/
   best : Option Line := none
   attempts : Nat := 0
+  calls : Nat := 0
   /-- How many kinds of situations it has seen. -/
   kinds : Nat := 0
 
-/-- Tries for some milliseconds. `stop` ends the search from outside. -/
-def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : IO Bool := return false) : IO Report := do
+/-- Tries for some milliseconds. `stop` ends the search from outside, and is asked before each attempt with its number. -/
+def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fun _ => return false) : IO Report := do
   if a.starts.isEmpty then return {}
   -- No way of searching is the best one for every statement, so searches side by side differ. Sorting by size helps less
   -- often, and a search that is not careful was never better in a measurement with 24 seeds.
   let s := {a.setup with sized := seed % 2 = 1}
-  let mut g : Dice := ⟨0x9E3779B97F4A7C15 * (seed + 1),{}⟩
+  let mut g : Dice := {bits := 0x9E3779B97F4A7C15 * (seed + 1)}
   let mut pool : Pool := {}
   let mut kept : Array Line := #[]
   let mut best : Array Line := #[]
   let begun ← IO.monoMsNow
   let mut n := 0
   while (← IO.monoMsNow) - begun < ms do
-    if ← stop then break
+    if ← stop (n+1) then break
     if n % 50 = 0 then kept := pool.toArray.map (·.2)
     n := n+1
     let ((l,pool'),g') := (attempt s pool kept best).run g
     g := g'; pool := pool'
     if l.score > 0 then
-      return {line := some (shorten a (round a (shorten a l))), attempts := n, kinds := pool.size}
+      return {line := some (shorten a (round a (shorten a l))), attempts := n, calls := g.calls, kinds := pool.size}
     -- One line for each score. Otherwise lines in which nothing happens fill the list.
     unless l.moves.isEmpty do
       best := match best.findIdx? (·.score = l.score) with
         | some i => if l.moves.size < ((best[i]?.map (·.moves.size)).getD 0) then best.set! i l else best
         | none => ((best.push l).qsort (fun x y => x.score > y.score)).extract 0 24
-  return {best := best[0]?, attempts := n, kinds := pool.size}
+  return {best := best[0]?, attempts := n, calls := g.calls, kinds := pool.size}
 
 end Hence.Core.Refute

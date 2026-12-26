@@ -2,9 +2,9 @@
 def NoArbitrage (p : Hence.Core.Spec) : Prop := ∀ h : Life p, ∀ n g : Nat, (∀ c ∈ h.calls.drop n, c.ctx.sender = g) →
   min (out [g] 100 (h.calls.drop n)) (out [g] 101 (h.calls.drop n)) ≥ 0 →
   out [g] 100 (h.calls.drop n) + out [g] 101 (h.calls.drop n) ≤ 0
-/-- Somebody never gets more than they paid if the others only deposit. -/
+/-- Somebody never gets more than they paid if the others only deposit, and less than 10^6 times. -/
 def NoInflation (p : Hence.Core.Spec) : Prop := ∀ h : Life p, ∀ g : Nat, g ≠ h.me →
-  (∀ c ∈ h.calls, c.ctx.sender ≠ g → c.input.entry = "deposit(uint256)") → out [g] 100 h.calls ≤ 0
+  (h.calls.filter (·.ctx.sender ≠ g)).length < 10^6 → (∀ c ∈ h.calls, c.ctx.sender ≠ g → c.input.entry = "deposit(uint256)") → out [g] 100 h.calls ≤ 0
 /-- The same if the others deposit once at most. -/
 def OneVictim (p : Hence.Core.Spec) : Prop := ∀ h : Life p, ∀ g : Nat, g ≠ h.me →
   (h.calls.filter (·.ctx.sender ≠ g)).length ≤ 1 → (∀ c ∈ h.calls, c.ctx.sender ≠ g → c.input.entry = "deposit(uint256)") → out [g] 100 h.calls ≤ 0
