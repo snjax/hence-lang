@@ -266,6 +266,82 @@
  "examples/ledgers/Split.hence": [
   "5 proved"
  ],
+ "examples/patterns/Auction.hence": [
+  "29 proved",
+  "30 proved",
+  "31 proved",
+  "32 proved"
+ ],
+ "examples/patterns/AveragePrice.hence": [
+  "10 proved",
+  "11 proved"
+ ],
+ "examples/patterns/Capped.hence": [
+  "24 proved",
+  "25 proved"
+ ],
+ "examples/patterns/Collectible.hence": [
+  "13 proved"
+ ],
+ "examples/patterns/Council.hence": [
+  "14 proved",
+  "15 proved"
+ ],
+ "examples/patterns/Escrow.hence": [
+  "11 proved",
+  "13 proved"
+ ],
+ "examples/patterns/FallingPrice.hence": [
+  "22 proved",
+  "23 proved",
+  "24 proved"
+ ],
+ "examples/patterns/Loan.hence": [
+  "17 proved",
+  "18 proved",
+  "20 proved",
+  "21 proved",
+  "22 proved"
+ ],
+ "examples/patterns/OrderBook.hence": [
+  "28 proved",
+  "30 proved",
+  "31 proved"
+ ],
+ "examples/patterns/Owned.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "examples/patterns/Pair.hence": [
+  "23 proved",
+  "24 proved",
+  "25 proved",
+  "25 proved",
+  "26 proved",
+  "28 proved"
+ ],
+ "examples/patterns/Pausable.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "examples/patterns/Savings.hence": [
+  "24 proved",
+  "25 proved",
+  "26 proved"
+ ],
+ "examples/patterns/Staking.hence": [
+  "30 proved",
+  "31 proved",
+  "32 proved",
+  "33 proved"
+ ],
+ "examples/patterns/Timelock.hence": [
+  "8 proved"
+ ],
+ "examples/patterns/Vesting.hence": [
+  "23 proved",
+  "24 proved"
+ ],
  "examples/pools/Flash.hence": [
   "19 open"
  ],
@@ -1508,7 +1584,7 @@
   "16 proved"
  ],
  "tests/core/spec/forms/Forms.hence": [
-  "23 proved"
+  "24 proved"
  ],
  "tests/core/theorems/OneVirtualShare.hence": [
   "22 proved",
