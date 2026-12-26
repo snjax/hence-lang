@@ -274,13 +274,13 @@ def write(text, page):
     page.write_text(old[:old.index(begin)] + begin + "\n" + text + "\n" + old[old.index(end):])
 
 
-def compiled(source, folder, others, clock):
+def compiled(source, folder, others, clock, apart=False):
     """Make a package that nobody has verified, with the bytes of the driver."""
     sys.path.append(str(ROOT / "scripts"))
     import core
-    with mock.patch.object(core, "verify", lambda *_, **__: dict(methods=[], example=None)):
+    with mock.patch.object(core, "verify", lambda *_, **__: dict(methods=[], example=None, storage={}, engraved={})):
         try:
-            core.build(source, folder, LIMIT, [pair for _, *pair in others], clock=clock)
+            core.build(source, folder, LIMIT, [pair for _, *pair in others], clock=clock, apart=apart)
         except core.Rejected as exc:
             raise core_suite.Failure(f"{source.name} does not compile: {json.dumps(exc.open)}") from exc
 
@@ -303,9 +303,10 @@ def make(names, folder, stores=(), verified=True):
                 target, report = folder / f"{Path(source).stem}-{clock}", False
                 if verified:
                     report = core_suite.accept(core_suite.DRIVER, "build", ROOT / source, target, "--block-gas-limit", LIMIT,
-                                               *(("--clock", clock) if clock else ()), *(x for _, *pair in others for x in ("--callee", *pair)))
+                                               *(("--clock", clock) if clock else ()), *(x for _, *pair in others for x in ("--callee", *pair)),
+                                               *core_suite.layout(CASES[source]))
                 else:
-                    compiled(ROOT / source, target, others, clock)
+                    compiled(ROOT / source, target, others, clock, bool(core_suite.layout(CASES[source])))
                 made[source, clock] = target, others, report
         return made[source, clock]
 
