@@ -157,8 +157,8 @@ def entries(lifted, spec, link):
     views = {}
     for m in spec["methods"]:
         b = m.get("body", ())
-        if len(b) == 1 and b[0]["op"] == "return":
-            for i, v in enumerate(b[0]["values"]):
+        if b and b[-1]["op"] == "return" and all(s["op"] == "require" for s in b[:-1]):
+            for i, v in enumerate(b[-1]["values"]):
                 if isinstance(v, list) and v[0] == "read" and v[2] == [["var", k] for k in range(len(m["inputs"]))]:
                     views.setdefault(v[1], set()).add((m["signature"], i))
     for t in spec["tables"]:

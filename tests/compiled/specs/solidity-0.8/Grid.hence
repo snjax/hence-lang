@@ -1,0 +1,46 @@
+// Cells in a square of four by four, and the sum of each row.
+contract Grid {
+  entity Row(x: uint256) { sum: uint256 }
+  relation cells(uint256, uint256) {
+    value: uint256
+    by: address
+    since: uint48
+    count: uint48
+  }
+  invariant each r: Row, r < 4 || r.sum == 0
+
+  error Panic(uint256)
+
+  constructor() {}
+
+  external put(x: uint256, y: uint256, value: uint256) {
+    require x < 4 else "outside"
+    require y < 4 else "outside"
+    require Row(x).sum >= cells(x, y).value else Panic(17)
+    require Row(x).sum - cells(x, y).value + value < 2^256 else Panic(17)
+    require cells(x, y).count + 1 < 2^48 else Panic(17)
+    Row(x).sum = Row(x).sum - cells(x, y).value + value
+    cells(x, y).value = value
+    cells(x, y).by = caller
+    cells(x, y).since = now % 2^48
+    cells(x, y).count += 1
+  }
+
+  external view read(x: uint256, y: uint256): (uint256, address, uint48, uint48) =
+    (cells(x, y).value, cells(x, y).by, cells(x, y).since, cells(x, y).count)
+
+  external view row(x: uint256): (uint256, uint256, uint256, uint256) =
+    (cells(x, 0).value, cells(x, 1).value, cells(x, 2).value, cells(x, 3).value)
+
+  external view sums(x: uint256): uint256 {
+    require x < 4
+    return Row(x).sum
+  }
+
+  external view total(): uint256 {
+    require Row(0).sum + Row(1).sum < 2^256 else Panic(17)
+    require Row(0).sum + Row(1).sum + Row(2).sum < 2^256 else Panic(17)
+    require Row(0).sum + Row(1).sum + Row(2).sum + Row(3).sum < 2^256 else Panic(17)
+    return Row(0).sum + Row(1).sum + Row(2).sum + Row(3).sum
+  }
+}
