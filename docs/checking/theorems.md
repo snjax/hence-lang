@@ -250,7 +250,7 @@ theorem same_tokens (h : Life Pool.spec) : h.now.first = h.start.first ∧ h.now
 | `h.gain G ether` | The same for ether. What is sent along with a call or with the creation counts as paid. Ether that goes into a new contract counts for a group with this contract |
 | `h.gainAfter n G token` | The same for the calls after the first `n`. What the creator paid in is not in it, also for `n = 0`. `NoArbitrage` uses it |
 
-**The contract can call itself,** with [`during`](../reference/calls.md). Such a call belongs to the call from outside that led to it, so `h.others` leaves it out. A premise such as `h.others G = []` therefore doesn't exclude it, and no condition is needed.
+**The contract can call itself,** with [`during`](../reference/calls.md). Such a call belongs to the call from outside that led to it, so `h.others` leaves it out. A premise such as `h.others G = []` therefore doesn't exclude it. A premise about all callers in other words can, and then the theorem has [a condition](#conditions).
 
 Two things are taken for granted about `h`, and the report names both under every theorem about a history:
 
@@ -375,6 +375,7 @@ The exit code is 0 if every theorem is proved, 4 if some are proved only under c
 | each method or field that it names is in the source | Condition |
 | the report names what it takes for granted | It always answers |
 | h.gain misses nothing here | Condition. This check is only for statements with `h.gain` |
+| no premise about all callers leaves out a call of the contract to itself | Condition |
 
 And for each contract that the theorem speaks about, here `Vault`:
 
@@ -447,7 +448,7 @@ In a history the creation has no such call, so a theorem would say nothing about
 
 ### Conditions
 
-There are eight kinds of conditions.
+There are nine kinds of conditions.
 
 **No history is known that meets all premises.** The search has found none, and nobody has shown that there is none. Then the theorem may [say nothing](#theorems-that-say-nothing). The report says whether a creation was found. With `--search 0` every theorem has this condition, because nobody has looked.
 
@@ -456,6 +457,8 @@ There are eight kinds of conditions.
 **The contract is a second version**, with [`upgrade from`](../reference/upgrades.md#the-next-version). Its histories begin with its own constructor. A contract that was upgraded begins with what the first version has stored, and the theorem says nothing about that one.
 
 **The statement names something that the contract does not have**, such as `c.method = "burn"` for a token without `burn`.
+
+**The contract can call itself,** with [`during`](../reference/calls.md), and the statement speaks about the calls in other words than `h.others` or `h.gain`. The caller of such a call is the contract itself. So a premise such as `∀ c ∈ h.calls, c.caller = a` leaves out every history with such a call, and the condition says that the contract does not call itself. The report names the places in the source. Write the premise with `h.others`, then this condition falls away.
 
 **`h.gain` can miss something.** It counts the transfers that the contract asks for with `transfer` and `transferFrom` as ERC-20 declares them. The report names each place in the source where something else can happen:
 
