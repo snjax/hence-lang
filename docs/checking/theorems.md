@@ -106,7 +106,17 @@ hence build Pool.hence Built
 hence theorem --package Built
 ```
 
-The command verifies the package again. Then the report names the creation code and the runtime code for which the theorem holds, and counts what this rests on. Packages of contracts that create other contracts, call certified ones or assume something about others cannot be used here yet.
+The command verifies the package again. Then the report names the creation code and the runtime code for which the theorem holds, and counts what this rests on.
+
+If your contract relies on another verified one, with `certified` in its endpoint, give both packages. You can also give the packages of several contracts at once, and each theorem then holds for the package of its own contract:
+
+```sh
+hence theorem --package out/Shop --package out/PriceFeed
+```
+
+Nobody but you can check that the feed was really created from that package. So the report names its creation code, and says at the end what to check. If your contract has an `assumption` about others instead, the report repeats it. The theorem then holds until an answer breaks the assumption.
+
+The code of a contract with `upgradeable` can be replaced, so `--package` refuses it so far.
 
 ## In a Lean project of your own
 

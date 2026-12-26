@@ -69,6 +69,9 @@ DEPLOYED = ("For the bytecode, a life in these theorems is what has happened to 
             "outside, without those that failed or that a caller has undone. Callers, payments, block times, arguments, results, events and the "
             "answers of other contracts are the same. This holds as long as no two inputs that are hashed have the same Keccak hash.")
 
+ASSUMED = ("What a contract assumes about the answers of others is not proved. The theorem covers the time before the first transaction in which an "
+           "answer breaks it.")
+
 
 class Unusable(Exception):
     """The project cannot be read as asked. Nothing is said about a theorem."""
@@ -337,26 +340,48 @@ def compile_all(project, jobs):
         raise failed[0]
 
 
-def package(project, path, limit, clock, known):
-    """Verify a package and leave its certificate as a module. No file of the user takes part in this."""
+def received(packages, known):
+    """The families of the packages about which there are theorems. Another package can only belong to one of them."""
+    specs = {}
+    for path in packages:
+        try:
+            core.read(path)
+            specs[path] = json.loads(core.specification(path.resolve() / "source.hence"))
+            if any(specs[path]["name"] == x["name"] for at, x in specs.items() if at != path):
+                raise core.Rejected("source", f"two packages are named {specs[path]['name']}")
+        except core.Rejected as exc:
+            raise core_property.of(exc, path) from exc
+    names, families = {x["name"]: path for path, x in specs.items()}, {}
+    for path, spec in specs.items():
+        if any(x["name"] == spec["name"] for x in known.values()):
+            families[path] = family(path, spec, known, names)
+    used = {name for x in families.values() for name in x}
+    for path, spec in specs.items():
+        if spec["name"] not in used:
+            raise core_property.of(core.Rejected("source", f"it is a package of {spec['name']}, and no theorem speaks about {spec['name']}"), path)
+    return [(path, specs[path], x) for path, x in families.items()]
+
+
+def family(path, spec, known, names):
+    """The contract of a package, and all that it creates and relies on."""
     try:
-        creation, runtime, hints = core.read(path)
-        text = (path / "source.hence").read_text()
-        spec = json.loads(core.specification(path.resolve() / "source.hence"))
         if spec not in known.values():
-            names = [at for at, x in known.items() if x["name"] == spec["name"]]
-            if not names:
-                raise core.Rejected("source", f"it is a package of {spec['name']}, and no theorem speaks about {spec['name']}")
-            other = "another text" if core.bare(known[names[0]]) != core.bare(spec) else "a text with other line numbers"
+            mine = next(x for x in known.values() if x["name"] == spec["name"])
+            other = "another text" if core.bare(mine) != core.bare(spec) else "a text with other line numbers"
             raise core.Rejected("source", f"the package was built from {other} of {spec['name']} than the one that the theorems import. "
                                 "Import the source of the package, or build the package again from yours")
-        more = ([f"creates {x}" for x in core.created(spec)] + [f"relies on {x}" for x in core.relied(spec)] + [f"assumes {x['name']}" for x in spec["assumptions"]])
-        if more:
-            raise core.Rejected("unsupported", f"{spec['name']} {' and '.join(more)}. A theorem cannot be stated yet for the package of such a contract")
-        part = core.Part("", text, creation, runtime, hints, library=core.asked(path, path.name, hints))
-        about = core.certificate(part, [], limit, False, clock)
+        main = core.member(path / "source.hence", path)
+        if main.version or main.replaces:
+            raise core.Rejected("unsupported", f"the code of {spec['name']} can be replaced. A theorem cannot be stated yet for the package of such a contract")
+        return core.related(main, path, others=names)
     except core.Rejected as exc:
         raise core_property.of(exc, path) from exc
+
+
+def package(project, path, spec, family, limit, clock):
+    """Verify a package and leave its certificate as a module. No file of the user takes part in this."""
+    main, *others = family.values()
+    about = core.certificate(main, others, limit, False, clock)
     key = core.digest(json.dumps([engine([core.ENGINE]), about]).encode())
     module = f"{CERTIFICATE}_{key[:16]}"
     folder = project.keep / "lean"
@@ -364,7 +389,7 @@ def package(project, path, limit, clock, known):
     try:
         old = json.loads(record.read_text())
         if old["olean"] == core.digest(object_.read_bytes()):
-            return module, spec, old["report"]
+            return module, old["report"]
     except (OSError, ValueError, KeyError):
         pass
     copy = project.keep / "text" / f"{module}.lean"
@@ -378,19 +403,20 @@ def package(project, path, limit, clock, known):
     messages = [json.loads(line) for line in out.splitlines()]
     found = [json.loads(m["data"].removeprefix("hence-open ")) for m in messages if m["data"].startswith("hence-open ")]
     if found:
-        rejected = core.opened(found, hints, part.source)
+        rejected = core.opened(found, main.hints, main.source)
         core.undated(rejected.open, spec, clock)
         raise core_property.of(rejected, path)
     report = next((json.loads(m["data"].removeprefix("hence-report ")) for m in messages if m["data"].startswith("hence-report ")), None)
     failures = [core.plain(m["data"]) for m in messages if m["severity"] == "error"]
     if code or failures or report is None or not object_.is_file():
         raise RuntimeError("the certificate failed for no stated reason\n" + "\n".join(failures or [out, err]))
-    if [report[x] for x in ("creation", "runtime", "blockGasLimit", "clock")] != [creation.hex(), runtime.hex(), limit, clock]:
-        raise RuntimeError("the theorem is about a different package")
-    report = {"creationSha256": core.digest(creation), "runtimeSha256": core.digest(runtime), "blockGasLimit": limit, "clock": clock,
-              "libraries": [dict(contract=x["contract"], address=x["address"]) for x in report["libraries"]]} | {x: report[x] for x in ("axioms", "native", "solvers")}
+    core.agreed(report, family, limit, clock)
+    callees, deployment = core.surrounded(report, family)
+    premises = [{k: x[k] for k in ("contract", "assumption", "method", "condition")} for x in report["premises"]]
+    report = {"creationSha256": core.digest(main.creation), "runtimeSha256": core.digest(main.runtime), "blockGasLimit": limit, "clock": clock,
+              "callees": callees, "deployment": deployment, "premises": premises} | {x: report[x] for x in ("axioms", "native", "solvers")}
     record.write_text(json.dumps({"olean": core.digest(object_.read_bytes()), "report": report}))
-    return module, spec, report
+    return module, report
 
 
 UNCLEAR = "its statement has an error"
@@ -499,8 +525,20 @@ def audit(project, certificate=None, against=()):
     return rows
 
 
+def reached(project, module):
+    """A module of the project and all of the project that it imports."""
+    found, waiting = set(), [module]
+    while waiting:
+        # A module of a library has no file here.
+        if (name := waiting.pop()) not in found and (x := project.modules.get(name)):
+            found.add(name)
+            waiting += x.imports
+    return found
+
+
 def check(project, packages, limit, clock, jobs, seconds):
     """A row for each theorem, and the errors that belong to none."""
+    known = {}
     with alone(project):
         # Each file takes the memory of one Lean. All searches run in the same one.
         compile_all(project, jobs or max(1, min(4, (os.cpu_count() or 1) // 4)))
@@ -509,9 +547,9 @@ def check(project, packages, limit, clock, jobs, seconds):
         if packages:
             files = {(x.name, row["name"]): x.path.parent / row["file"] for x in project.order for row in read(x.messages)}
             known = {name: json.loads(core.specification(file.resolve())) for name, file in files.items()}
-            found = [(path, *package(project, path, limit, clock, known)) for path in packages]
+            found = [(path, *package(project, path, spec, parts, limit, clock), spec) for path, spec, parts in received(packages, known)]
         audits = [(x, audit(project, x and x[1], against)) for x in found]
-    rows, first = [], audits[0][1]
+    rows, first, spoken = [], audits[0][1], set()
     places = {(m["module"], r["name"]): {k: r[k] for k in ("line", "column", "last", "doc", "unclear")} for m in placed(project) for r in m["rows"]}
     theorems = [r | place for r in first if (place := places.get((r["module"], r["name"])))
                 and written(project.modules[r["module"]].text, place["line"], place["column"])]
@@ -547,11 +585,18 @@ def check(project, packages, limit, clock, jobs, seconds):
         else:
             row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "effort", "why")}
         for x, a in audits if packages else ():
-            path, _, spec, report = x
+            path, _, report, spec = x
+            # Two files can use the same name for different sources.
             same = next(y for y in a if (y["name"], y["module"]) == (r["name"], r["module"]))
+            if not same.get("deployed") and not any(known.get((m, y["spec"].removesuffix(".spec"))) == spec for m in reached(project, r["module"]) for y in r["about"]):
+                continue
+            spoken.add(path)
             if status == "proved":
                 row["packages"].append(dict(package=str(path), contract=spec["name"], holds=same["deployed"], why=same.get("why")) | report)
         rows.append(row)
+    for path, _, _, spec in found if packages else ():
+        if path not in spoken:
+            raise core_property.of(core.Rejected("source", f"it is a package of {spec['name']}, and no theorem speaks about {spec['name']}"), path)
     return sorted(rows, key=lambda r: (r["file"], r["line"])), loose
 
 
@@ -600,6 +645,10 @@ def show(rows, loose):
                 yield f"  proved for the bytecode in {x['package']}"
                 yield f"    creation code SHA-256 {x['creationSha256']}"
                 yield f"    runtime code  SHA-256 {x['runtimeSha256']}"
+                for y in x["callees"]:
+                    yield f"    together with {y['contract']}, creation code SHA-256 {y['creationSha256']}"
+                for y in x["premises"]:
+                    yield f"    assumes {y['assumption']} for every answer to {y['contract']} from {y['method']}: {y['condition']}"
                 yield f"    its certificate {resting(x)}"
             else:
                 yield f"  is not stated for {x['package']}: {x['why']}"
@@ -619,8 +668,9 @@ def limits(rows):
     reached = [x for r in rows for x in r["packages"] if x["holds"]]
     if not reached:
         return [ALONE]
-    clocks, libraries = {x["clock"] for x in reached} - {None}, {(x["contract"], y["contract"], y["address"]) for x in reached for y in x["libraries"]}
-    return [DEPLOYED, *[core_property.TIMED.format(n) for n in sorted(clocks)], *[core.STANDING.format(caller=c, address=f"0x{at}") for c, _, at in sorted(libraries)]]
+    clocks = {x["clock"] for x in reached} - {None}
+    return [DEPLOYED, *[core_property.TIMED.format(n) for n in sorted(clocks)], *[ASSUMED] * any(x["premises"] for x in reached),
+            *dict.fromkeys(y["condition"] for x in reached for y in x["deployment"])]
 
 
 def main(argv=None, command=None):
@@ -630,7 +680,8 @@ def main(argv=None, command=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("project", type=Path, nargs="*", default=[Path(".")], help="a folder, or files of Lean (default: this folder)")
     parser.add_argument("--json", action="store_true")
-    parser.add_argument("--package", type=Path, action="append", default=[], help="state the theorems for this package too. Can be given for several contracts")
+    parser.add_argument("--package", type=Path, action="append", default=[], help="state the theorems for this package too. Can be given several times, "
+                        "also for the contracts that another one relies on")
     parser.add_argument("--block-gas-limit", type=int, default=core.BLOCK, metavar="N", help="default: %(default)s")
     parser.add_argument("--clock", type=int, metavar="N", help="assume block times below 2^N, as the package was built")
     parser.add_argument("--search", type=int, metavar="SECONDS", default=20, help="how long to look for a counterexample to each theorem without a proof, 0 for not at all (default: %(default)s)")

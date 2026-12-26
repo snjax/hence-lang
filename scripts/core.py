@@ -948,9 +948,9 @@ def settled(found, main, others):
         placed([row for key in ("premises", "computed") for row in found[key] if row["contract"] == part.name], files)
 
 
-def needed(part, what, name, given=()):
+def needed(part, what, name, given=(), option="--callee SOURCE PACKAGE with the source and the package"):
     """The refusal if nobody has given the package of another contract."""
-    return Rejected("callee", f"{part} {what} {name}, so its package is needed. Add --callee SOURCE PACKAGE with the source and the package of {name}"
+    return Rejected("callee", f"{part} {what} {name}, so its package is needed. Add {option} of {name}"
                     + (f". The packages given are for {', '.join(given)}" if given else ""))
 
 
@@ -1238,14 +1238,9 @@ UNCALLED = ("The package shows no successful call of {}. This does not say that 
             "above holds, and try this call on a test chain.")
 
 
-def verify(source, package, limit, callees=(), first=False, clock=None, scope=None, search=False):
-    main = member(source, package)
-    if scope and (main.version or main.replaces):
-        raise ValueError("a contract with upgrades is always checked as a whole")
-    if scope and scope.only and scope.only not in [m["signature"] for m in main.hints.get("methods", ())] + ["receive()"] * ("receive" in main.hints):
-        # Otherwise every path would be left out, and nothing would be open.
-        raise ValueError(f"{main.name} has no method {scope.only}")
-    # One theorem covers the whole family, so all of its packages are proved together.
+def related(main, package, callees=(), others=None):
+    """All contracts that the theorem about MAIN is about, by their names, and MAIN is the first. The CALLEES belong to them in
+    any case. OTHERS are packages by the names of their contracts, and only those that somebody needs do."""
     family = {main.name: main}
     for path, folder in callees:
         try:
@@ -1255,27 +1250,72 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
         if part.name in family:
             raise Rejected("callee", f"two packages are named {part.name}")
         family[part.name] = part
-    waiting = [name for part in family.values() for name in part.children]
+
+    def named(part):
+        return [*part.children, *(part.peers if others else ())]
+    waiting = [name for part in family.values() for name in named(part)]
     while waiting:
         folder = package / "created" / (name := waiting.pop())
-        if name not in family and folder.is_dir():
+        if name in family:
+            continue
+        if folder.is_dir():
             if (folder / "source.hence").read_bytes() != (ending(main.source, name) or "").encode():
                 raise Rejected("source", f"the package of {name} in created was built from a different source")
-            family[name] = member(folder / "source.hence", folder)
-            waiting += family[name].children
+        elif others and name in others:
+            folder = others[name]
+        else:
+            continue
+        family[name] = member(folder / "source.hence", folder)
+        waiting += named(family[name])
+    given = [n for n in family if n != main.name] if others is None else sorted({*others} - {main.name})
+    option = {} if others is None else {"option": "--package with the package"}
     for part in family.values():
         for names, what in (part.children, "creates"), (part.peers, "relies on"):
             for name in names:
                 if name not in family:
-                    raise needed(part.name, what, name, [n for n in family if n != main.name])
+                    raise needed(part.name, what, name, given, **option)
         if part.replaces and part is not main:
             raise Rejected("callee", f"{part.name} replaces another version, and only the contract itself can do that")
     if main.replaces and main.replaces not in family:
-        raise needed(main.name, "replaces", main.replaces, [n for n in family if n != main.name])
+        raise needed(main.name, "replaces", main.replaces, given, **option)
     for part in family.values():
         for other in family.values():
             if other is not part:
                 same(part.name, part.source, other.name, other.source)
+    return family
+
+
+def agreed(found, family, limit, clock):
+    """The theorem has to be about these files, whatever the generated text looked like."""
+    main, *others = family.values()
+    said = found["source"], found["creation"], found["runtime"], found["blockGasLimit"], found["clock"]
+    also = [(m["source"], m["creation"], m["runtime"]) for m in found["members"]]
+    served = [(m["contract"], m["source"], m["creation"], m["runtime"]) for m in found["libraries"]]
+    if said != (*main.said(), limit, clock) or also != [part.said() for part in others] or served != [
+            (part.name, *part.library.said()) for part in family.values() if part.library]:
+        raise RuntimeError("the theorem is about a different package")
+
+
+def surrounded(found, family):
+    """The other contracts of a theorem, and what the reader has to check about them, since the certificate cannot see it."""
+    callees = [dict(contract=m["name"], sourceSha256=digest(m["source"].encode()), creationSha256=digest(bytes.fromhex(m["creation"])),
+                    runtimeSha256=digest(bytes.fromhex(m["runtime"]))) for m in found["members"]]
+    deployment = [dict(contract=part.name, callee=name, condition=DEPLOYMENT.format(caller=part.name, callee=name))
+                  for part in family.values() for name in part.peers]
+    deployment += [dict(contract=row["contract"], callee=row["name"], condition=STANDING.format(caller=row["contract"], address=f"0x{row['address']}"))
+                   for row in found["libraries"]]
+    return callees, deployment
+
+
+def verify(source, package, limit, callees=(), first=False, clock=None, scope=None, search=False):
+    main = member(source, package)
+    if scope and (main.version or main.replaces):
+        raise ValueError("a contract with upgrades is always checked as a whole")
+    if scope and scope.only and scope.only not in [m["signature"] for m in main.hints.get("methods", ())] + ["receive()"] * ("receive" in main.hints):
+        # Otherwise every path would be left out, and nothing would be open.
+        raise ValueError(f"{main.name} has no method {scope.only}")
+    # One theorem covers the whole family, so all of its packages are proved together.
+    family = related(main, package, callees)
     others = list(family.values())[1:]
     if main.replaces and (len(others) != 1 or not others[0].version):
         raise Rejected("callee", f"{main.name} belongs to a family of two, itself and the version {main.replaces} that it replaces")
@@ -1286,27 +1326,13 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
     except Rejected as exc:
         placed(exc.open, main.files)
         raise
-    # The theorem has to be about these files, whatever the generated text looked like.
-    said = found["source"], found["creation"], found["runtime"], found["blockGasLimit"], found["clock"]
-    also = [(m["source"], m["creation"], m["runtime"]) for m in found["members"]]
-    served = [(m["contract"], m["source"], m["creation"], m["runtime"]) for m in found["libraries"]]
-    if said != (*main.said(), limit, clock) or also != [part.said() for part in others] or served != [
-            (part.name, *part.library.said()) for part in family.values() if part.library]:
-        raise RuntimeError("the theorem is about a different package")
+    agreed(found, family, limit, clock)
     hidden = unobserved(main, found)
     settled(found, main, others)
-    bound = [dict(contract=m["name"], sourceSha256=digest(m["source"].encode()), creationSha256=digest(bytes.fromhex(m["creation"])),
-                  runtimeSha256=digest(bytes.fromhex(m["runtime"]))) for m in found["members"]]
-    deployment = [dict(contract=part.name, callee=name, condition=DEPLOYMENT.format(caller=part.name, callee=name))
-                  for part in family.values() for name in part.peers]
-    libraries = []
-    for row in found["libraries"]:
-        caller, address = row["contract"], f"0x{row['address']}"
-        condition = STANDING.format(caller=caller, address=address)
-        libraries.append(dict(contract=caller, name=row["name"], address=address, sourceSha256=digest(row["source"].encode()),
-                              creationSha256=digest(bytes.fromhex(row["creation"])), runtimeSha256=digest(bytes.fromhex(row["runtime"])), calls=row["calls"], methods=row["methods"],
-                              bounds=SINGLE.format(caller=caller), depth=DEEPEST))
-        deployment.append(dict(contract=caller, callee=row["name"], condition=condition))
+    bound, deployment = surrounded(found, family)
+    libraries = [dict(contract=row["contract"], name=row["name"], address=f"0x{row['address']}", sourceSha256=digest(row["source"].encode()),
+                      creationSha256=digest(bytes.fromhex(row["creation"])), runtimeSha256=digest(bytes.fromhex(row["runtime"])), calls=row["calls"],
+                      methods=row["methods"], bounds=SINGLE.format(caller=row["contract"]), depth=DEEPEST) for row in found["libraries"]]
     if main.replaces:
         deployment.append(dict(contract=main.replaces, callee=main.name, condition=LASTING))
     missed = uncalled(found)

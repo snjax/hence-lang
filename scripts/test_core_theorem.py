@@ -2,8 +2,8 @@
 
     python3 -B scripts/test_core_theorem.py [PART]...
 
-The parts are honest, complete, library, empty, unclear, joined, apart, ready, functions, forged, unreadable and packages. They do
-not depend on each other.
+The parts are honest, complete, library, empty, unclear, joined, apart, ready, functions, forged, unreadable, families and
+packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
 false statement as proved: with an axiom, without the kernel, with replaced machine code, and with a forged report.
@@ -184,7 +184,7 @@ def honest(root):
                                                        "unproved": "open", "wrong": "false", "about_no_call": "proved", "not_about_a_life": "proved", "about_nothing": "proved"}, f"the status of each theorem: {said}")
     broken = rows["unfinished"]["counterexample"]
     need([c["method"] for c in broken["calls"]] == ["constructor", "increase"] and broken["sides"][1] == "5" and "Alice calls increase" in broken["text"], f"a counterexample: {broken}")
-    need(rows["about_no_call"]["premises"] == {"met": False} and rows["fits_a_word"]["premises"]["met"] is True and "calls" in rows["fits_a_word"]["premises"]["text"]
+    need(rows["about_no_call"]["premises"] == {"met": False, "warning": core_theorem.NOT_MET} and rows["fits_a_word"]["premises"]["met"] is True and "calls" in rows["fits_a_word"]["premises"]["text"]
          and "histories of one contract" in rows["about_nothing"]["premises"]["why"], f"whether the premises can be met: {[r.get('premises') for r in rows.values()]}")
     need(rows["unproved"]["search"]["attempts"] > 0, f"the search that finds nothing: {rows['unproved']}")
     need(rows["fits_a_word"]["statement"] == "∀ (h : Count.spec.Life), h.now.total < 2 ^ 256", f"a statement: {rows['fits_a_word']['statement']}")
@@ -385,13 +385,52 @@ def unreadable(root):
         print(f"refused: {name}")
 
 
+def families(root):
+    """Down to the bytecode of contracts with others: one that is created, one that is relied on, and one about which something is assumed."""
+    small, external = ROOT / "tests/core/small", ROOT / "examples/core/external"
+    names = "Maker", "BoundShop", "TrustingShop"
+    sources = small / "Box.hence", small / "Maker.hence", *(external / f"{x}.hence" for x in ("Shop", "PriceFeed", "BoundShop", "TrustingShop"))
+    write(root, {x.name: x.read_text() for x in sources} | {
+        "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in names)
+        + "".join(f"theorem of{x} (h : Life {x}.spec) : h.me < 2^160 := h.born.self ▸ h.born.real.self\n" for x in names)})
+    feed = root / "PriceFeed.hence", built(root / "PriceFeed.hence", root / "out/PriceFeed")
+    for x in names:
+        built(root / f"{x}.hence", root / "out" / x, *(["--callee", *feed] if x == "BoundShop" else []))
+    given = [y for x in (*names, "PriceFeed") for y in ("--package", root / "out" / x)]
+    code, found, said = run(root, *given)
+    rows = {r["name"]: {x["contract"]: x for x in r["packages"]} for r in found["theorems"]}
+    need(code == 0 and {k: {c: x["holds"] for c, x in r.items()} for k, r in rows.items()} == {f"of{x}": {x: True} for x in names}, f"theorems about families: {said}")
+    maker, bound, trusting = (rows[f"of{x}"][x] for x in names)
+    need([x["contract"] for x in maker["callees"]] == ["Box"] and not maker["deployment"] and not maker["premises"], f"a contract that creates another one: {maker}")
+    need([x["contract"] for x in bound["callees"]] == ["PriceFeed"] and [x["callee"] for x in bound["deployment"]] == ["PriceFeed"], f"a contract that relies on another one: {bound}")
+    need(not trusting["callees"] and [(x["contract"], x["assumption"]) for x in trusting["premises"]] == [("TrustingShop", "PositivePrice")], f"a contract with an assumption: {trusting}")
+    human = "\n".join(core_theorem.show(found["theorems"], []))
+    for text in "together with PriceFeed, creation code", "assumes PositivePrice for every answer to TrustingShop", core_theorem.ASSUMED, bound["deployment"][0]["condition"]:
+        need(human.count(text) >= 1, f"the reader has to know it: {text}\n{human}")
+    need(human.count(bound["deployment"][0]["condition"]) == 1, f"a condition is said once: {human}")
+    code, found, said = run(root, "--package", root / "out/BoundShop")
+    need(code == 3 and found["reason"] == "callee" and "BoundShop relies on PriceFeed, so its package is needed. Add --package with the package of PriceFeed" in said, f"a callee without a package: {said}")
+    code, found, said = run(root, "--package", root / "out/TrustingShop", "--package", root / "out/PriceFeed")
+    need(code == 3 and found["reason"] == "source" and "no theorem speaks about PriceFeed" in said, f"a package that nobody needs: {said}")
+    code, found, said = run(root, "--package", root / "out/Maker", "--package", shutil.copytree(root / "out/Maker", root / "out/Again"))
+    need(code == 3 and "two packages are named Maker" in said, f"the same contract twice: {said}")
+    # A feed whose price can be zero has the same name, and with it the shop would give tickets away.
+    write(root / "other", {"PriceFeed.hence": feed[0].read_text().replace("  invariant current > 0\n", "").replace(" && next > 0", "")})
+    built(root / "other/PriceFeed.hence", root / "out/Other")
+    code, found, said = run(root, "--package", root / "out/BoundShop", "--package", root / "out/Other")
+    need(code == 3 and found["status"] == "rejected" and "BoundShop" in said, f"a feed that promises less: {said}")
+    print("theorems hold for contracts with others")
+
+
+def built(source, target, *more):
+    done = subprocess.run([sys.executable, "-B", DRIVER, "build", source, target, *more], text=True, capture_output=True)
+    need(done.returncode == 0, f"{source}: {done.stdout}{done.stderr}")
+    return target
+
+
 def packages(root):
     """Down to the bytecode, only for the contract that the theorem is about."""
-    def build(source, target):
-        done = subprocess.run([sys.executable, "-B", DRIVER, "build", source, target], text=True, capture_output=True)
-        need(done.returncode == 0, f"{source}: {done.stdout}{done.stderr}")
-        return target
-    package = build(root / "Count.hence", root / "Count")
+    package = built(root / "Count.hence", root / "Count")
     code, found, said = run(root, "--package", package)
     rows = {r["name"]: r["packages"] for r in found["theorems"]}
     need(rows["fits_a_word"][0]["holds"] is True, f"a theorem about the readable state: {said}")
@@ -400,7 +439,7 @@ def packages(root):
     need("what has happened to a contract" in found["limits"] and "Keccak" in found["limits"], f"what it means for the bytecode: {said}")
     need(rows["unfinished"] == [] and rows["not_about_a_life"][0]["holds"] is False and "life" in rows["not_about_a_life"][0]["why"], f"theorems that do not reach it: {said}")
     other = write(root, {"Other.hence": (root / "Count.hence").read_text().replace("total += n", "total += n + 1")}) / "Other.hence"
-    code, found, said = run(root, "--package", build(other, root / "Other"))
+    code, found, said = run(root, "--package", built(other, root / "Other"))
     need(code == 3 and found["reason"] == "source" and "another text" in said, f"the package of another source: {said}")
     # The code adds n. With SUB in the place of the last ADD it takes n away.
     damaged = shutil.copytree(package, root / "Damaged")
@@ -418,7 +457,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, families=families, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.
