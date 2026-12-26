@@ -886,7 +886,7 @@ A value has to stand here. Often the word or sign belongs to another language: t
   }
 ```
 
-### `comparisons cannot be chained`
+### `comparisons cannot be chained. Write a < b && b < c for a < b < c`
 
 Join two comparisons with `&&`.
 
