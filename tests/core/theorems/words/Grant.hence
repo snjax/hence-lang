@@ -1,0 +1,15 @@
+// The constructor lets the creator take all coins at the token itself. No method does.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+  approve(spender: address, amount: UInt): bool
+}
+contract Grant {
+  endpoint Money using ERC20
+  state coin: Money
+  constructor(token: Money) {
+    coin = token
+    require call token.approve(caller, 1000000)
+  }
+  external save(amount: UInt) { receive amount of coin }
+}

@@ -1,0 +1,11 @@
+// One call breaks the invariant. The proof that every call keeps it must fail.
+contract Hole {
+  state a: UInt
+  state b: UInt
+  invariant a <= 5
+  external f(x: UInt) {
+    let y = min ? { y >= x }
+    b = y
+    a = y
+  }
+}

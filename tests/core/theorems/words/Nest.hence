@@ -1,0 +1,14 @@
+// Everybody can take the ether of the others: it goes into a new purse of the caller.
+contract Purse {
+  state owner: address
+  constructor(who: address) payable { owner = who }
+  external take(amount: UInt) {
+    require caller == owner
+    send(caller, amount)
+  }
+}
+contract Nest {
+  state last: address
+  external payable save() { }
+  external leave(amount: UInt) { last = create Purse(caller) value amount }
+}

@@ -1,0 +1,10 @@
+// One call breaks the invariant. The proof that every call keeps it must fail.
+contract Window {
+  interface Bell { ring() }
+  endpoint Guest using Bell
+  state a: UInt
+  state b: UInt
+  invariant a <= b
+  external f(guest: Guest) { call guest.ring() during (g) }
+  external g(x: UInt) { a = x }
+}

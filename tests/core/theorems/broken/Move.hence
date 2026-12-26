@@ -1,0 +1,8 @@
+// One call breaks the invariant. The proof that every call keeps it must fail.
+contract Move {
+  entity Holder(account: address) { units: UInt }
+  state total: UInt
+  invariant sum(Holder.units) == total
+  transition add(who: address, x: UInt) { Holder(who).units += x }
+  external f(x: UInt) { if x > 3 { if x < 9 { add(caller, x) } } }
+}

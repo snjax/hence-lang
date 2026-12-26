@@ -1,0 +1,8 @@
+// One call breaks the invariant. The proof that every call keeps it must fail.
+contract Loop {
+  enum Coin { a, b, c }
+  state n: UInt[Coin]
+  state most: UInt
+  invariant each k in Coin { n[k] <= most }
+  external f(x: UInt) { each k in Coin { n[k] = x } }
+}

@@ -1,0 +1,7 @@
+// One call breaks the invariant. The proof that every call keeps it must fail.
+contract Branch {
+  state a: UInt
+  state b: UInt
+  invariant a <= b
+  external f(x: UInt) { if x > 7 { a = x } }
+}

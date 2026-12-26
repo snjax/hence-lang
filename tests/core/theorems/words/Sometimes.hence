@@ -1,0 +1,19 @@
+// The constructor lets the creator take the coins at the token itself, but only if the creator asks for it.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+  approve(spender: address, amount: UInt): bool
+}
+contract Sometimes {
+  endpoint Money using ERC20
+  state coin: Money
+  state open: bool
+  constructor(token: Money, trusted: bool) {
+    coin = token
+    if trusted {
+      open = true
+      require call token.approve(caller, 1000000)
+    }
+  }
+  external save(amount: UInt) { receive amount of coin }
+}

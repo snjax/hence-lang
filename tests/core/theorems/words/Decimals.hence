@@ -1,0 +1,8 @@
+// The constructor only reads something, and even such a creation is in no history (26 December 2026).
+interface Meta { view decimals(): UInt }
+contract Decimals {
+  endpoint Money using Meta
+  state unit: UInt
+  constructor(token: Money) { unit = call token.decimals() }
+  external f() { }
+}
