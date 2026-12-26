@@ -351,6 +351,10 @@ CLUB = [
     Attack("a door that the hints widen", hints=lambda h: h["lock"].update(windows=[[2, ["join", "leave", "visit"]]]), why=CLOSED),
     Attack("a door that the hints close", hints=lambda h: h["lock"].update(windows=[]), why=CLOSED),
     Attack("another lock in the hints", hints=lambda h: h["lock"].update(slot=5), why=CLOSED),
+    # Without a lock the source has to name every method at every call, and nothing may be written to the transient storage.
+    Attack("a lock that the hints leave out", hints=lambda h: h.update(lock=None), why=CLOSED),
+    Attack("no lock, and the hints say so", {(op, n): code for op, code in (("TLOAD", "POP 0"), ("TSTORE", "POP POP")) for n in (4, 3, 2, 1)},
+           lambda h: h.update(lock=None), why=CLOSED),
     Attack("a lock that nobody asks for one sender", {("TLOAD", 2): f"TLOAD CALLER {EVIL} EQ ISZERO MUL"}, why=OPENED),
     Attack("a lock that nobody asks", {("TLOAD", 2): "POP 0"}, why=OPENED),
     Attack("a lock that nobody asks in a view", {("TLOAD", 1): "POP 0"}, why=OPENED),

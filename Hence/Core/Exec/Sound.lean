@@ -875,6 +875,68 @@ theorem call_trivial (o : Outside) (static : Bool) (g a v i n out m : W) (r : Li
     | split
     | (unfold symAid; dsimp only)
 
+open World.Calls in
+theorem step_dial (op : opcode p = 0xf1 ∨ opcode p = 0xfa) : step p = match beginCall p with
+    | .exception => .halt .exception 0
+    | .refused q => .next q
+    | .entered t => .enter t
+    | .unsupported => .unsupported := by
+  unfold opcode at op
+  rcases op with op | op <;>
+    (rw [Execution.step,EVM.Storage.step,EVM.step]
+     dsimp only
+     rw [op]
+     change extra p = _
+     rw [extra]
+     dsimp only
+     rw [op] <;> rfl)
+
+open World.Calls in
+/-- A static frame cannot send ether. -/
+theorem step_call_static {g a v i n out m : Nat} {r : List Nat} (op : opcode p = 0xf1)
+    (st : p.cpu.stack = g :: a :: v :: i :: n :: out :: m :: r) (ro : p.env.readOnly = true) (some_ : v ≠ 0) :
+    step p = .halt .exception 0 := by
+  rw [step_dial (.inl op)]
+  have begins : beginCall p = .exception := by
+    have op' : ((p.journal.ledger.code p.env.codeAt)[p.cpu.pc]?.getD 0).toNat = 0xf1 := op
+    have parsed : parse ((p.journal.ledger.code p.env.codeAt)[p.cpu.pc]?.getD 0) p.cpu.stack =
+        .call ⟨.call v,Fin.ofNat _ a,g,i,n,out,m,r⟩ := by
+      rw [st]; unfold parse; rw [op']; rfl
+    unfold beginCall
+    dsimp only
+    rw [parsed]
+    change invoke p _ = _
+    unfold invoke
+    dsimp only
+    split
+    · rfl
+    · simp only [Frame.child,ro,Bool.true_and,bne_iff_ne,ne_eq,some_,not_false_eq_true,↓reduceIte]
+  rw [begins]
+
+theorem W.vanishes_den (wf : ρ.WF) (path : s.holds ρ) {v : W} (h : v.vanishes s.path = true) : v.den ρ = 0 := by
+  have fact := W.decided_den wf path (of_decide_eq_true h)
+  refine Classical.not_not.mp fun some_ => ?_
+  have form := (v.cond_den wf).mp some_
+  cases f : v.cond.2 <;> rw [f] at fact form
+  · exact fact form
+  · exact form fact
+
+theorem ether_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (op : opcode p = 0xf1) {g a v i n out m : W} {r : List W}
+    (st : s.stack = g :: a :: v :: i :: n :: out :: m :: r) {k : Move} (call : k.Sound ρ p) : (symEther s v k).Sound ρ p := by
+  unfold symEther
+  split
+  · exact call
+  split
+  · next ro =>
+    split
+    · next some_ =>
+      refine step_call_static (g := g.den ρ) (a := a.den ρ) (v := v.den ρ) (i := i.den ρ) (n := n.den ρ) (out := out.den ρ)
+        (m := m.den ρ) (r := r.map (W.den ρ)) op (by rw [h.stack,st]; rfl) (readOnly_of h path ro) ((v.cond_den wf).mpr ?_)
+      have fact := W.decided_den wf path some_
+      cases f : v.cond.2 <;> rw [f] at fact <;> exact fact
+    · trivial
+  · trivial
+
 theorem make_trivial (o : Outside) (v i n : W) (r : List W) : (symMake c o s v i n r).Sound ρ p := by
   unfold symMake
   repeat' first
@@ -1065,7 +1127,7 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     · exact make_trivial ..
     · trivial
   · split
-    · exact call_trivial ..
+    · exact ether_sound h wf path op st (call_trivial ..)
     · trivial
   · split
     · exact call_trivial ..

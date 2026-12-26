@@ -63,6 +63,8 @@ private theorem special_go {cost guard n : Nat} {st : List W} (h : symSpecial c 
       | (cases h; exact ⟨⟨⟨rfl,rfl,rfl,⟨[],rfl⟩,rfl⟩,rfl⟩,by decide,by decide,by decide⟩)
       | (cases h; exact ⟨⟨⟨rfl,rfl,rfl,⟨[_],rfl⟩,rfl⟩,rfl⟩,by decide,by decide,by decide⟩)
       | (unfold symAid at h; dsimp only at h)
+      | (with_reducible replace h := symEther_call h
+         rcases h with h | ⟨_,h⟩ | h)
       | split at h
 
 /-- What an ordinary instruction leaves alone. -/
@@ -85,9 +87,14 @@ theorem symStep_byte (h : ∀ why, symStep c s ≠ .stuck why) : ∃ b, c.byte s
   · exact absurd rfl (h _)
   · next b e => exact ⟨b,e⟩
 
-theorem symCall_dials {o : Outside} {static : Bool} {g a v i n out m : W} {r : List W} :
+/-- What the executor does at a call instruction, other than to give up: it makes the call, asks something first, or ends the frame. -/
+def Move.leaves : Move → Prop
+  | .call .. | .aid .. | .ask _ | .stop .. => True
+  | _ => False
+
+theorem symCall_leaves {o : Outside} {static : Bool} {g a v i n out m : W} {r : List W} :
     (∃ why, symCall o s static g a v i n out m r = .stuck why) ∨
-      ∃ k : Move, k.dials ∧ symCall o s static g a v i n out m r = k := by
+      ∃ k : Move, k.leaves ∧ symCall o s static g a v i n out m r = k := by
   by_cases flat : s.flat = true
   · unfold symCall
     rw [flat]
@@ -100,11 +107,20 @@ theorem symCall_dials {o : Outside} {static : Bool} {g a v i n out m : W} {r : L
       | split
   · exact .inl ⟨_,by unfold symCall; rw [show s.flat = false by simpa using flat]; rfl⟩
 
+theorem symEther_leaves {v : W} {k : Move} (call : (∃ why, k = .stuck why) ∨ ∃ m : Move, m.leaves ∧ k = m) :
+    (∃ why, symEther s v k = .stuck why) ∨ ∃ m : Move, m.leaves ∧ symEther s v k = m := by
+  unfold symEther
+  repeat' first
+    | exact call
+    | exact .inr ⟨.ask _,trivial,rfl⟩
+    | exact .inr ⟨.stop _ _ _,trivial,rfl⟩
+    | split
+
 set_option maxHeartbeats 800000 in
 /-- A call instruction is never executed as anything else. -/
 theorem symStep_remote {b : UInt8} (at_ : c.byte s.pc = some b)
     (op : b.toNat = 0xf1 ∨ b.toNat = 0xf4 ∨ b.toNat = 0xfa) :
-    (∃ why, symStep c s = .stuck why) ∨ ∃ m : Move, m.dials ∧ symStep c s = m := by
+    (∃ why, symStep c s = .stuck why) ∨ ∃ m : Move, m.leaves ∧ symStep c s = m := by
   have to : symStep c s = symSpecial c s b.toNat s.stack := by
     unfold symStep
     rw [at_]
@@ -115,7 +131,8 @@ theorem symStep_remote {b : UInt8} (at_ : c.byte s.pc = some b)
      all_goals
       repeat' first
         | exact .inl ⟨_,rfl⟩
-        | exact symCall_dials
+        | exact symCall_leaves
+        | exact symEther_leaves symCall_leaves
         | contradiction
         | split)
 
@@ -145,6 +162,8 @@ theorem symStep_hash {b : UInt8} (at_ : c.byte s.pc = some b) (op : b.toNat = 0x
     repeat' first
       | contradiction
       | (unfold symAid at h; dsimp only at h)
+      | (with_reducible replace h := symEther_call h
+         rcases h with h | ⟨_,h⟩ | h)
       | split at h
 
 theorem symStep_sha3 {b : UInt8} (at_ : c.byte s.pc = some b) (op : b.toNat = 0x20) :
@@ -957,7 +976,7 @@ theorem Stage.help (sc : Scene P asked me φ ρ) {helps : List Help} (known : c.
     obtain ⟨σ,ag,wf',path',le⟩ := aid_some act scope wf path pos
     have ⟨loops,same⟩ := loops_ ag le
     exact same ▸ reach run sub wf' path' (Nat.lt_of_lt_of_le pos le) h.bound loops (h.pays.agree ag)
-  have begins := a.call.dials h.at_ path op here stack rich
+  have begins := a.call.dials h.at_ wf path op here stack rich
   have steps := Placed.steps op here
   have free : (a.call.message ρ).transfer = 0 := by rw [a.call.transfer_eq,a.static]; rfl
   have none_ : stipend (a.call.message ρ) = 0 := by unfold stipend; rw [free]; rfl
@@ -1286,7 +1305,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
         obtain ⟨σ,ag,wf',path',le⟩ := answer_some act ok.1 wf path pos
         have ⟨loops,same⟩ := loops_ (u := s.pay cost t) ag le
         exact same ▸ reach run sub wf' path' (Nat.lt_of_lt_of_le pos le) h.bound loops (h.pays.agree ag)
-      have begins := pl.dials h.at_ path op here stack rich
+      have begins := pl.dials h.at_ wf path op here stack rich
       have steps := Placed.steps op here
       have rest := fee_lt (p := p) (pl.message ρ)
       dsimp only at begins

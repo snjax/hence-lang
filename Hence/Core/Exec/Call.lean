@@ -38,6 +38,14 @@ def run (o : Operands) (s : Sym) : Move :=
   symCall o.outside s o.static o.gas o.target o.value o.off o.size o.out o.room o.rest
 end Operands
 
+theorem symEther_call {k m : Move} {v : W} (h : symEther s v k = m) : k = m ∨ (∃ q, m = .ask q) ∨ m = .stop 0 .fault [] := by
+  unfold symEther at h
+  repeat' first
+    | exact .inl h
+    | exact .inr (.inl ⟨_,h.symm⟩)
+    | exact .inr (.inr h.symm)
+    | split at h
+
 /-- A call instruction, to another contract or to a library. -/
 def Move.dials : Move → Prop
   | .call .. | .aid .. => True
@@ -59,7 +67,10 @@ theorem symSpecial_dials {m : Move} (remote : m.dials) {n : Nat} {st : List W} (
        · exact absurd (h ▸ remote) symMake_dials
        · subst h; exact remote.elim)
     | (split at h
-       · next o e => exact ⟨⟨o,false,_,_,_,_,_,_,_,_⟩,e,rfl,rfl,h⟩
+       · next o e =>
+         rcases symEther_call h with h | ⟨_,h⟩ | h
+         · exact ⟨⟨o,false,_,_,_,_,_,_,_,_⟩,e,rfl,rfl,h⟩
+         all_goals subst h; exact remote.elim
        · subst h; exact remote.elim)
     | (split at h
        · next o e => exact ⟨⟨o,true,_,_,.lit 0,_,_,_,_,_⟩,e,rfl,rfl,h⟩
@@ -126,7 +137,7 @@ structure Placed (o : Operands) (s : Sym) (cost : Nat) (t : Sym) where
   few : words ≤ longest
   fuel : ∃ x, s.fuel = some x ∧ o.gas = .var x
   closed : o.outside.shut s = true ∨ o.static = true ∧ s.still = true ∨ o.outside.open_ o.static s ≠ []
-  pays : o.static = true ∨ o.value.num? = some 0 ∨ .readOnly false ∈ s.path
+  pays : o.static = true ∨ o.value.num? = some 0 ∨ .readOnly false ∈ s.path ∨ o.value.vanishes s.path = true
   flat : s.flat = true
 
 namespace Placed
@@ -314,21 +325,6 @@ theorem num_lt {w : W} {n : Nat} (h : w.num? = some n) : n < modulus := by
   split at h <;> cases h
   exact Nat.mod_lt _ (by decide)
 
-theorem step_dial (op : opcode p = 0xf1 ∨ opcode p = 0xfa) : step p = match beginCall p with
-    | .exception => .halt .exception 0
-    | .refused q => .next q
-    | .entered t => .enter t
-    | .unsupported => .unsupported := by
-  unfold opcode at op
-  rcases op with op | op <;>
-    (rw [Execution.step,EVM.Storage.step,EVM.step]
-     dsimp only
-     rw [op]
-     change extra p = _
-     rw [extra]
-     dsimp only
-     rw [op] <;> rfl)
-
 /-- The call that a message starts. All gas that the machine permits goes along. -/
 def ticket (p : Process) (m : Message) : Call :=
   let budget := p.env.gas - overhead p m
@@ -426,7 +422,7 @@ theorem overhead_le (at_ : At ρ s p) : overhead p (h.message ρ) ≤ h.least :=
     split <;> omega
 
 /-- How the call starts. -/
-theorem dials (at_ : At ρ s p) (path : s.holds ρ) {b : UInt8} (op : b.toNat = o.opcode)
+theorem dials (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {b : UInt8} (op : b.toNat = o.opcode)
     (here : (image p)[p.cpu.pc]? = some b) (st : s.stack = o.stack) (rich : p.env.gas ≤ o.gas.den ρ) :
     let m := h.message ρ
     beginCall p = if p.env.gas < overhead p m then .exception else
@@ -440,10 +436,11 @@ theorem dials (at_ : At ρ s p) (path : s.holds ρ) {b : UInt8} (op : b.toNat = 
     rw [here,at_.stack,st,Option.getD_some,h.parsed op]
   have pays : (h.message ρ).transfer = 0 ∨ p.env.readOnly = false := by
     rw [h.transfer_eq]
-    rcases h.pays with e | e | e
+    rcases h.pays with e | e | e | e
     · exact .inl (ite_eq_left e)
     · left; rw [num_den (ρ := ρ) e]; split <;> rfl
     · exact .inr (readOnly_of at_ path e)
+    · left; rw [W.vanishes_den wf path e]; split <;> rfl
   exact begin_.trans (invoke_eq rich (by unfold message; cases o.static <;> nofun) pays)
 
 theorem steps {b : UInt8} (op : b.toNat = o.opcode) (here : (image p)[p.cpu.pc]? = some b) :

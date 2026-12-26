@@ -312,6 +312,17 @@ def symAid (o : Outside) (h : Help) (s : Sym) (static : Bool) (gas target i n ou
           path := .law h.fact (h.words id args) :: .test (.bin .lt (.var id) (.lit 2)) true :: s.path}
   | _, _, _, _ => .stuck "symbolic range of a call"
 
+/-- The value of a call is shown to be zero on this path. -/
+def W.vanishes (path : List Fact) (value : W) : Bool := value.cond.1.decided path = some !value.cond.2
+
+/-- Ether never leaves a static frame. A frame that has not written anything yet may be one, so this asks. If it is static, the
+call ends it, unless the value is zero. -/
+def symEther (s : Sym) (value : W) (call : Move) : Move :=
+  if value.num? = some 0 || .readOnly false ∈ s.path || value.vanishes s.path then call else
+  if .readOnly true ∈ s.path then
+    if value.cond.1.decided s.path = some value.cond.2 then .stop 0 .fault [] else .ask (.test value.cond.1)
+  else .ask .readOnly
+
 /-- CALL, or STATICCALL with the value zero. A static call is harmless as long
 as the frame has changed nothing: only views can come back. If methods stay open,
 storage is unknown afterwards, and the writes so far belong to the time before. -/
@@ -320,7 +331,7 @@ def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m 
   if let some h := o.help s.pc then symAid o h s static gas target i n out m rest else
   if s.fuel.map W.var ≠ some gas then .stuck "a call has to pass on all gas" else
   if !(o.shut s || (static && s.still) || !(o.open_ static s).isEmpty) then .stuck (o.ajar s) else
-  if !(static || value.num? = some 0 || .readOnly false ∈ s.path) then .stuck "ether from a static call" else
+  if !(static || value.num? = some 0 || .readOnly false ∈ s.path || value.vanishes s.path) then .stuck "ether from a static call" else
   match i.num?, n.num?, out.num?, m.num? with
   | some i, some n, some out, some m =>
     if m % 32 ≠ 0 then .stuck "part of a word as the output of a call" else
@@ -504,7 +515,7 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     | none => .stuck "creation"
   | 0xf1, g :: a :: v :: i :: n :: out :: m :: r =>
     match c.outside with
-    | some o => symCall o s false g a v i n out m r
+    | some o => symEther s v (symCall o s false g a v i n out m r)
     | none => .stuck "external call"
   | 0xfa, g :: a :: i :: n :: out :: m :: r =>
     match c.outside with
