@@ -81,6 +81,7 @@ class State:
     lock: int = 0
     credited: frozenset = frozenset()   # tables whose credits were already written
     logs: list = field(default_factory=list)    # events that wait for the last check
+    around: tuple = ()      # inside of a transition, the values that the lines around it know
 
     def copy(self, **changes):
         return replace(self, env=list(self.env), updates=list(self.updates), logs=list(self.logs), **changes)
@@ -638,7 +639,7 @@ class Stock:
                     st.env += self.perform(p, st, s, args, key)
                     continue
                 inner = st.copy()
-                inner.env = list(args)
+                inner.env, inner.around = list(args), (*st.around, *st.env)
                 r = self.run(p, inner, s["body"], self.scan(rest) | later, False)
                 if r is None:
                     return None
@@ -1022,7 +1023,7 @@ class Stock:
         return bool(during)
 
     def live(self, st):
-        return [t for t in [*st.env, *(x for u in st.updates for x in (*u.keys, u.amount, u.cond)),
+        return [t for t in [*st.around, *st.env, *(x for u in st.updates for x in (*u.keys, u.amount, u.cond)),
                             *(x for _, args, _ in st.logs for x in args)]
                 if isinstance(t, Term)]
 
