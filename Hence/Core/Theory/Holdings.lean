@@ -40,13 +40,13 @@ theorem balanceChange_since {h g : Together p} (le : h ≤ g) (G : Group) (j : �
 /-- **Where nobody but the contract `i` calls the token, its `gain` is the change of the balances.** -/
 theorem gain_is_balanceChange (h : Together p) {i j : ι} (ne : i ≠ j) [T : HasBalances (p j)] {used : List String} (law : Transfers (p j) T.balance used)
     (some_ : h.me j ≠ Spec.ether) (asks : ∀ a c m xs b, (M i).Valid a → (M i).Valid b → (M i).Step a c m xs b → ∀ x ∈ xs, x.request.to = some (h.me j) →
-      x.request.method ∈ used ∧ x.request.Named) (G : Group) (only_ : ∀ c ∈ (h.life j).calls, c.ctx.sender = h.me i) :
+      x.request.method ∈ used ∧ x.request.Named) (G : Group) (only_ : ∀ c ∈ (h.life j).calls, c.ctx.sender = h.me i) (agree : hearsAll (p i) (p j) = true := by hears) :
     (h.life i).gain (h.outside G) (h.me j) = h.balanceChange G j := by
   have same : (h.life i).outside (h.outside G) = h.outside G := by
     refine List.filter_eq_self.mpr fun a m => ?_
     have := (List.mem_filter.mp m).2
     exact decide_eq_true fun e => (of_decide_eq_true this) (e ▸ h.mem_family i)
-  have all := h.gain_is_all ne law some_ asks (h.outside G) only_
+  have all := h.gain_is_all ne law some_ asks (h.outside G) only_ agree
   rw [same] at all
   unfold balanceChange balances; omega
 end Together

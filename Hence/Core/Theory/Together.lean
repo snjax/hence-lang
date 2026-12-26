@@ -1,11 +1,13 @@
 import Lean
 import Hence.Core.Theory.Words
 import Hence.Core.Theory.Import
+import Hence.Core.Theory.Asks
+import Hence.Core.Exec.Answer
 
 /-!
 Several contracts in one history. `Together p` has the lives of the contracts `p i` and all their calls in the real order. Each
 of them follows its own specification, and what one asks another is a call of the other one, with the same caller, ether,
-arguments, time and results. `life i` is an ordinary life, so theorems about one contract apply to it.
+arguments and time, and it reads the results as the bytecode does, by what it has declared itself. `life i` is an ordinary life, so theorems about one contract apply to it.
 
 A theorem about `Together` is one about the specifications only. No theorem says yet that deployed contracts have such a history.
 What these histories leave out:
@@ -47,19 +49,96 @@ theorem Request.input_name (q : Request) : q.input.name = q.method := by cases q
 def Request.ether : Request → Nat
   | .call _ v .. | .send _ v | .create _ _ _ v => v
 
-/-- `d` is the call that `x` asks for, seen by the one that is asked, and `x` has its results. -/
-structure Act.IsCall (x : Act) (d : Call) : Prop where
+theorem Flow.Typed.goes {outs : List Slot} : ∀ {f : Flow} {xs : List Act} {r : Outcome}, f.Typed outs → f.Goes xs r → accepts outs r.values = true
+  | .done _, [], _, h, g => by cases (show _ = _ from g); exact h
+  | .call _ _ _, _ :: _, _, h, g => (h _ _).goes g.2
+  | .done _, _ :: _, _, _, g | .fail _, _, _, _, g | .stuck, _, _, _, g => by simp [Flow.Goes] at g
+  | .call .., [], _, _, g => by simp [Flow.Goes] at g
+
+/-- Each call of a run is permitted in the state where it happened. -/
+theorem Run.fits {p : Core.Spec} {me : Nat} {s t : State} {cs : List Call} (h : Run p me s cs t) : ∀ c ∈ cs, ∃ u, c.Fits p me u := by
+  induction h with
+  | nil => nofun
+  | cons fits _ ih => exact fun d m => (List.mem_cons.mp m).elim (fun e => ⟨_,e ▸ fits⟩) (ih d)
+
+/-- `d` is the call that `x` asks the contract `q` for, seen by this contract, and `x` has what the caller reads of its results. -/
+structure Act.IsCall (q : Core.Spec) (x : Act) (d : Call) : Prop where
   to : x.request.to = some d.ctx.self
   ether : x.request.ether = d.ctx.value
   input : x.request.input = d.input
+  answer : x.reply = x.request.hears (declares q d.input) d.result.values
+
+/-- The same where the caller reads exactly the values that the other one has returned. -/
+structure Act.Same (x : Act) (d : Call) : Prop where
+  to : x.request.to = some d.ctx.self
+  input : x.request.input = d.input
   answer : x.reply = .returned d.result.values
+
+/-- Computed from the two sources: what `p` asks by the name of a method of `q`, it declares with the results of `q`. Names do not matter, and a
+    truth value may stand for an acknowledgement. Then `p` reads what `q` has returned. -/
+def hearsAll (p q : Core.Spec) : Bool :=
+  ((asks p).all fun a => q.methods.all fun m => m.canonical != a.sig.canonical || (Abi.alike a.sig.outputs m.outputs && Abi.plain m.outputs)) &&
+    q.receive.all fun m => m.outputs.isEmpty
+
+/-- `hearsAll` for two sources, computed. -/
+macro "hears" : tactic => `(tactic| first | assumption | native_decide | fail "One of the two contracts calls a method of the other one and declares other results than this one has. Then it does not read what was returned, and this theorem does not apply.")
+
+theorem declares_typed {q : Core.Spec} {me : Nat} {s : State} {c : Call} (h : c.Fits q me s) (ends : q.receive.all (fun m => m.outputs.isEmpty) = true) :
+    accepts (declares q c.input) c.result.values = true := by
+  have goes := h.goes.goes
+  revert goes
+  cases c.input with
+  | invalid => exact fun goes => (goes_fail.mp goes).elim
+  | method sig args =>
+    unfold declares
+    cases found : q.methods.find? (·.canonical == sig) with
+    | none => intro goes; unfold Spec.enter at goes; dsimp only at goes; rw [found] at goes; exact (goes_fail.mp goes).elim
+    | some m => intro goes; dsimp only; rw [found]; exact (enter_typed found).goes goes
+  | plain =>
+    cases found : q.receive with
+    | none => intro goes; unfold Spec.enter at goes; dsimp only at goes; rw [found] at goes; exact (goes_fail.mp goes).elim
+    | some m =>
+      intro goes
+      rw [found] at ends
+      have none_ : m.outputs = [] := by simpa using ends
+      have typed := (Method.flow_typed (p := q) (c := c.ctx) (s := s) (args := []) (first := false) (m := m)).goes (by unfold Spec.enter at goes; dsimp only at goes; rwa [found] at goes)
+      rwa [none_] at typed
+
+/-- **Contracts that declare the same results hear each other.** -/
+theorem Act.IsCall.same {p q : Core.Spec} {x : Act} {d : Call} (agree : hearsAll p q = true) {K : State → Prop} {pay : Bool} (from_ : x.request.From K (asks p) pay)
+    {me : Nat} {s : State} (fits : d.Fits q me s) (h : x.IsCall q d) : x.Same d := by
+  obtain ⟨to,_,input,answer⟩ := h
+  refine ⟨to,input,answer.trans ?_⟩
+  simp only [hearsAll,Bool.and_eq_true] at agree
+  have typed := declares_typed fits agree.2
+  have goes := fits.goes.goes
+  rw [← input] at typed goes ⊢
+  obtain ⟨request,_,_,_⟩ := x
+  cases request with
+  | create => cases to
+  | send => rw [show d.result.values = [] by simp only [Request.input,declares,accepts,flat,List.flatMap_nil,Bool.and_eq_true,beq_iff_eq] at typed; exact List.eq_nil_of_length_eq_zero typed.1.symm]; rfl
+  | call a v sig args trust =>
+    obtain ⟨a,mem,rfl,_⟩ := from_
+    cases found : q.methods.find? (·.canonical == a.sig.canonical) with
+    | none =>
+      dsimp only [Request.input] at goes
+      unfold Spec.enter at goes; dsimp only at goes; rw [found] at goes; exact (goes_fail.mp goes).elim
+    | some m =>
+      have here : declares q (.method a.sig.canonical args) = m.outputs := by unfold declares; dsimp only; rw [found]; rfl
+      dsimp only [Request.input] at typed ⊢
+      rw [here] at typed ⊢
+      have ok := List.all_eq_true.mp (List.all_eq_true.mp agree.1 a mem) m (List.mem_of_find?_eq_some found)
+      have name : m.canonical = a.sig.canonical := by simpa using List.find?_some found
+      simp only [name,bne_self_eq_false,Bool.false_or,Bool.and_eq_true] at ok
+      unfold Request.hears; dsimp only
+      rw [Abi.alike_results ok.1 ok.2 typed]; rfl
 
 /-- The calls that the contract at `me` made to the addresses `them` in the call `c` are, one by one, those in `inner` that come
     from it. -/
-def Matched (them : List Nat) (me : Nat) (c : Call) (inner : List (ι × Call)) : Prop :=
+def Matched (p : ι → Core.Spec) (them : List Nat) (me : Nat) (c : Call) (inner : List (ι × Call)) : Prop :=
   let asked := c.acts.filter fun x => x.request.to.any (them.contains ·)
   let made := inner.filter fun d => d.2.ctx.sender = me
-  asked.length = made.length ∧ ∀ q ∈ asked.zip made, q.1.IsCall q.2.2
+  asked.length = made.length ∧ ∀ q ∈ asked.zip made, q.1.IsCall (p q.2.1) q.2.2
 
 /-- Calls of several contracts in their real order. The contracts in `busy` wait for an answer, the first one for the innermost
     call, and cannot be entered. What happened while `c` waited, `inner`, stands before `c`, as it ended before. -/
@@ -71,7 +150,7 @@ inductive Turns (p : ι → Core.Spec) (me : ι → Nat) (them : List Nat) :
       /- One of the contracts makes a call only while it waits for this call. -/
       (caller : c.ctx.sender ∈ them → ∃ j, busy.head? = some j ∧ c.ctx.sender = me j)
       (meanwhile : Turns p me them (i :: busy) s inner t) (same : ∀ d ∈ inner, d.2.ctx.time = c.ctx.time)
-      (heard : Matched them (me i) c inner)
+      (heard : Matched p them (me i) c inner)
       (after : Turns p me them busy (fun j => if j = i then c.result.state else t j) rest u) :
       Turns p me them busy s (inner ++ (i,c) :: rest) u
 
@@ -137,10 +216,10 @@ theorem Turns.run (h : Turns p me them busy s cs t) (i : ι) : Run (p i) (me i) 
 /-- Something that is true of each contract, kept by every call. `Q j` is what `j` asks for, and the proof for a call that comes from
     `j` may use it. `W` is known of all calls. -/
 theorem Turns.keeps {W : ι → Call → Prop} {Q : ι → Act → Prop} {I : ι → State → Prop}
-    (each : ∀ i s c, W i c → c.Fits (p i) (me i) s → (c.ctx.sender ∈ them → ∃ j x, c.ctx.sender = me j ∧ Q j x ∧ x.IsCall c) → I i s →
+    (each : ∀ i s c, W i c → c.Fits (p i) (me i) s → (c.ctx.sender ∈ them → ∃ j x, c.ctx.sender = me j ∧ Q j x ∧ x.IsCall (p i) c) → I i s →
       I i c.result.state ∧ ∀ x ∈ c.acts, Q i x)
     (h : Turns p me them busy s cs t) (known : ∀ d ∈ cs, W d.1 d.2)
-    (asked : ∀ j, busy.head? = some j → ∀ d ∈ cs, d.2.ctx.sender = me j → ∃ x, Q j x ∧ x.IsCall d.2)
+    (asked : ∀ j, busy.head? = some j → ∀ d ∈ cs, d.2.ctx.sender = me j → ∃ x, Q j x ∧ x.IsCall (p d.1) d.2)
     (start : ∀ i, I i (s i)) : ∀ i, I i (t i) := by
   induction h with
   | nil => exact start
@@ -227,7 +306,7 @@ theorem follow {α : Type} {j : ι} {i₀ : Nat} {s t : State} {cs : List Call} 
     (run : Run (p j) (me j) s cs t) (valid : Valid (p j) s) (start : I ((M j).view s))
     (good : ∀ c ∈ cs, G (N ((M j).view c.result.state))) :
     ∀ (xs : List Act), (∀ x ∈ xs, Q x.request) → xs.length = (cs.filter (·.ctx.sender = i₀)).length →
-      (∀ q ∈ xs.zip (cs.filter (·.ctx.sender = i₀)), q.1.IsCall q.2) → (∀ x ∈ xs, x.request.to = some (me j)) → ∀ {σ : Type} (v : State → σ),
+      (∀ q ∈ xs.zip (cs.filter (·.ctx.sender = i₀)), q.1.Same q.2) → (∀ x ∈ xs, x.request.to = some (me j)) → ∀ {σ : Type} (v : State → σ),
       Valid (p j) t ∧ I ((M j).view t) ∧ Moved (me j) Moves G (xs.map (Act.seen v)) (N ((M j).view s)) (N ((M j).view t)) := by
   induction run with
   | nil =>
@@ -262,24 +341,34 @@ theorem follow {α : Type} {j : ι} {i₀ : Nat} {s t : State} {cs : List Call} 
       exact r
 
 omit [DecidableEq ι] M in
-/-- Of the requests and the calls that belong together, those to one contract belong together. -/
+/-- Of the requests and the calls that belong together, those to one contract belong together. `hear` is what `hearsAll` gives. -/
 theorem pairs_of {j : ι} [DecidableEq ι] (inj : ∀ i j, me i = me j → i = j) : ∀ {xs : List Act} {ds : List (ι × Call)}, xs.length = ds.length →
-    (∀ q ∈ xs.zip ds, q.1.IsCall q.2.2) → (∀ d ∈ ds, d.2.ctx.self = me d.1) →
+    (∀ q ∈ xs.zip ds, q.1.IsCall (p q.2.1) q.2.2) → (∀ d ∈ ds, d.2.ctx.self = me d.1) →
+    (∀ x ∈ xs, ∀ c, (j,c) ∈ ds → x.IsCall (p j) c → x.Same c) →
     (xs.filter (·.request.to = some (me j))).length = (only j ds).length ∧
-      ∀ q ∈ (xs.filter (·.request.to = some (me j))).zip (only j ds), q.1.IsCall q.2
-  | [], [], _, _, _ => ⟨rfl,nofun⟩
-  | [], _ :: _, len, _, _ | _ :: _, [], len, _, _ => by cases len
-  | x :: xs, (k,c) :: ds, len, calls, own => by
+      ∀ q ∈ (xs.filter (·.request.to = some (me j))).zip (only j ds), q.1.Same q.2
+  | [], [], _, _, _, _ => ⟨rfl,nofun⟩
+  | [], _ :: _, len, _, _, _ | _ :: _, [], len, _, _, _ => by cases len
+  | x :: xs, (k,c) :: ds, len, calls, own, hear => by
     have call := calls (x,(k,c)) (by simp)
     have ⟨a,b⟩ := pairs_of (xs := xs) (ds := ds) inj (j := j) (by simpa using len) (fun q m => calls q (by simp [m])) (fun d m => own d (List.mem_cons_of_mem _ m))
+      (fun y m c n => hear y (List.mem_cons_of_mem _ m) c (List.mem_cons_of_mem _ n))
     have to : x.request.to = some (me k) := call.to.trans (congrArg some (own (k,c) List.mem_cons_self))
     by_cases e : k = j
     · subst e
       simp only [List.filter_cons,to,decide_true,ite_true,only_same,List.length_cons,List.zip_cons_cons,List.mem_cons]
-      exact ⟨by rw [a],fun q m => m.elim (· ▸ call) (b q)⟩
+      exact ⟨by rw [a],fun q m => m.elim (fun e => e ▸ hear x List.mem_cons_self c List.mem_cons_self call) (b q)⟩
     · have : ¬ some (me k) = some (me j) := fun h => e (inj _ _ (Option.some.inj h))
       simp only [List.filter_cons,to,this,decide_false,Bool.false_eq_true,ite_false,only_other (Ne.symm e)]
       exact ⟨a,b⟩
+
+omit M in
+/-- What the requests of the call `c` to `j` read is what the calls meanwhile have returned. -/
+theorem Turns.hear {i j : ι} (agree : hearsAll (p i) (p j) = true) {a : State} {c : Call} (fits : c.Fits (p i) (me i) a) (h : Turns p me them busy s cs t)
+    {xs : List Act} {ds : List (ι × Call)} (some_ : ∀ x ∈ xs, x ∈ c.acts) (these : ∀ d ∈ ds, d ∈ cs) :
+    ∀ x ∈ xs, ∀ d, (j,d) ∈ ds → x.IsCall (p j) d → x.Same d := fun x m d n is =>
+  have ⟨_,fine⟩ := (h.run j).fits d (mem_only.mpr (these _ n))
+  is.same agree (K := fun _ => True) (enter_from trivial fits.goes.goes (fun _ _ _ => trivial) x (some_ x m)) fine
 
 /-- Requests to others do not count. -/
 theorem Moved.filter {α σ : Type} {to : Nat} {Moves : String → List Nat → List Nat → α → α → Prop} {G : α → Prop} {v : State → σ} :
@@ -293,7 +382,7 @@ theorem Moved.filter {α σ : Type} {to : Nat} {Moves : String → List Nat → 
     · simp only [List.filter_cons,e,decide_false,Bool.false_eq_true,ite_false,List.map_cons,Moved,Act.seen] at h ⊢
       exact Moved.filter h
 
-theorem Turns.coupled {α : Type} {i j : ι} (ne : i ≠ j) (inj : ∀ i j, me i = me j → i = j) (mine : ∀ i, me i ∈ them)
+theorem Turns.coupled {α : Type} {i j : ι} (ne : i ≠ j) (agree : hearsAll (p i) (p j) = true) (inj : ∀ i j, me i = me j → i = j) (mine : ∀ i, me i ∈ them)
     {I : (M j).State → Prop} {N : (M j).State → α} {Moves : String → List Nat → List Nat → α → α → Prop} {G : α → Prop} {Q : Request → Prop}
     {W : Ctx → String → Prop} {J : (M i).State → Prop} {R : (M i).State → α → (M i).State → α → Prop}
     (free : ∀ a c m xs b, (M j).Valid a → (M j).Valid b → (M j).Step a c m xs b → c.sender ≠ me i → I a → I b ∧ N b = N a)
@@ -323,6 +412,7 @@ theorem Turns.coupled {α : Type} {i j : ι} (ne : i ≠ j) (inj : ∀ i j, me i
       have q := asks _ _ _ _ _ ((M k).valid vi) ((M k).valid after) step wi'.2.1 j0
       have own := meanwhile.own
       have ⟨len,calls⟩ := pairs_of (j := j) inj matched.1 matched.2 (fun d m => own d (List.mem_filter.mp m).1)
+        (meanwhile.hear agree fits (fun x m => (List.mem_filter.mp m).1) fun d m => (List.mem_filter.mp m).1)
       have to : ∀ x : Act, x.request.to = some (me j) → x.request.to.any (them.contains ·) = true := by
         intro x e; rw [e]; simpa using mine j
       have pre : (c.acts.filter fun x => x.request.to.any (them.contains ·)).filter (·.request.to = some (me j)) = c.acts.filter (·.request.to = some (me j)) := by
@@ -545,13 +635,13 @@ theorem coupled {h g : Together p} (later : h ≤ g) {α : Type} {i j : ι} (ne 
     (lead : ∀ a c m xs b n n', (M i).Valid a → (M i).Valid b → c.Real → (M i).Step a c m xs b → W c m → J a → G n → G n' →
       Moved (h.me j) Moves G xs n n' → J b ∧ R a n b n')
     (refl : ∀ a n, R a n a n) (trans : ∀ a n b m d k, G n → G m → G k → R a n b m → R b m d k → R a n d k)
-    (i0 : I (h.life j).now) (j0 : J (h.life i).now) (g0 : G (N (h.life j).now)) :
+    (i0 : I (h.life j).now) (j0 : J (h.life i).now) (g0 : G (N (h.life j).now)) (agree : hearsAll (p i) (p j) = true := by hears) :
     R (h.life i).now (N (h.life j).now) (g.life i).now (N (g.life j).now) := by
   obtain ⟨_,cs,e,turns⟩ := later
   have same : g.since h = cs := by simp [since,e]
   rw [same] at quiet good
   have valid (i : ι) : Spec.Valid (p i) (h.state i) := ((h.life i).run.history (M := M i) ((h.life i).birth (M := M i)).1).1
-  exact (turns.coupled ne (fun _ _ => h.me_inj) h.mem_family free moves asks lead refl trans nofun (valid i) (valid j) quiet good i0 j0 g0).2.2
+  exact (turns.coupled ne agree (fun _ _ => h.me_inj) h.mem_family free moves asks lead refl trans nofun (valid i) (valid j) quiet good i0 j0 g0).2.2
 
 end Together
 end Hence.Core.Spec

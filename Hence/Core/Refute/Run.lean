@@ -1,3 +1,4 @@
+import Hence.Core.Exec.Answer
 import Hence.Core.Spec.Replay
 
 /-!
@@ -296,7 +297,14 @@ partial def step (p : Core.Spec) (first : Bool) (c : Ctx) (f : Seat) (s : Spec.S
     -- A call reverts if there is no code, and nobody can put any there.
     if a = 0 then fail "an address without code"
     let (l,rs) ← ask (.call a v sig vs trust) window l do
-      if ((← get).world.host a).isSome then enter ⟨c.self,a,v,.method sig.canonical vs⟩ else
+      if let some other := (← get).world.host a then
+        -- The caller reads the answer by its own declaration.
+        let input := Input.method sig.canonical vs
+        let given ← enter ⟨c.self,a,v,input⟩
+        match Request.hears (declares other.spec input) given (.call a v sig vs trust) with
+        | .returned rs => return rs
+        | .failed => throw (.fail "too short an answer")
+      else
         let w := (← get).world
         let some q := w.purse.move 0 c.self a v | throw (.fail "too little ether")
         modify ({· with world := {w with purse := q}})

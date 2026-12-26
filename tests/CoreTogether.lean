@@ -99,3 +99,23 @@ open Lean in
     for a in ← collectAxioms t do
       unless [``propext,``Classical.choice,``Quot.sound].contains a || (a.toString.splitOn "native_decide").length > 1 do
         throwError "{t} rests on {a}"
+
+/-! What a caller reads depends on what it has declared itself. -/
+section Hears
+open Spec
+private def word (w : Wire) (t : Ty := .uint) : Slot := {ty := t, wire := w}
+private def asked (outs : List Slot) : Request := .call 1 0 {name := "m", inputs := [], outputs := outs, view := false} [] .abi
+-- the same results
+example : (asked [word (.uint 256),word .pair]).hears [word (.uint 256),word .pair] [7,2^256+3] = .returned [7,2^256+3] := by native_decide
+-- It does not see what it does not expect, also an answer `false`.
+example : (asked []).hears [word .bool] [0] = .returned [] := by native_decide
+example : (asked [word (.uint 256)]).hears [word (.uint 256),word .bool] [5,1] = .returned [5] := by native_decide
+-- Nothing is a yes where an acknowledgement is expected, and too few bytes anywhere else.
+example : (asked [word .ack]).hears [] [] = .returned [1] := by native_decide
+example : (asked [word .bool]).hears [] [] = .failed := by native_decide
+example : (asked [word .ack]).hears [word .bool] [0] = .returned [0] := by native_decide
+-- two words of one value read as two values
+example : (asked [word (.uint 256),word (.uint 256)]).hears [word .pair] [2^256+3] = .returned [1,3] := by native_decide
+-- Sources that agree, and one that expects more than the other one gives.
+example : hearsAll Pool.spec LP.spec = true ∧ hearsAll LP.spec Pool.spec = true := by native_decide
+end Hears

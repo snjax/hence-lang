@@ -289,7 +289,7 @@ def silent(root):
         not_proved("--accept", lambda rows, read_: None, None, ("kept", "gained"), "--accept", "kept", "--accept", "gained")
         core_theorem.CHECKS[0] = checks[0]
         # An answer that is missing is no empty answer. These fields decide, and the others only describe.
-        for field in "open", "refuted", "axioms", "rests", "same", "specs", "full", "words", "uses", "foreign", "contract", "handmade", "strings", "unclear", "granted", "met", "gaps", "spoken", "gains", "named", "about", "common", "unheard", "others", "own":
+        for field in "open", "refuted", "axioms", "rests", "same", "specs", "full", "words", "uses", "foreign", "contract", "handmade", "strings", "unclear", "granted", "met", "gaps", "spoken", "gains", "named", "about", "others", "own":
             # A theorem without a gain needs no answer about gains, and one that names its source needs none about the others.
             not_proved(f"no answer for {field}", lambda rows, read_: [r.pop(field) for r in rows], None, ("gained",))
         for field in "compared", "text", "sha", "asks", "version", "assumes":
@@ -1550,7 +1550,7 @@ contract %s {
   state paid: UInt
   constructor(at: Money) { coin = at }
   external pay(amount: UInt) {
-    paid += amount
+    paid += 1
     %scall coin.transfer(caller, amount)
   }
 }
@@ -1588,26 +1588,19 @@ SLOT = """contract %s {
 
 
 def answers(root):
-    """A call that succeeds on the chain is in no common history if the two contracts declare other results, or another name with the same selector.
-    So such a theorem has a condition."""
+    """A contract reads an answer by its own declaration, as the bytecode does. So what the other one declares decides whether a call succeeds, and
+    a common history has every call that succeeds on the chain."""
+    pairs = [(a, b) for a in ("Silent", "Asking") for b in ("Money", "Mute")]
     write(root, {"Silent.hence": PAYER % ("", "Silent", ""), "Asking.hence": PAYER % (": bool", "Asking", "require "), "Money.hence": MONEY % ("Money", "\n    return true"), "Mute.hence": MONEY % ("Mute", ""),
-        "Asker.hence": ASKER, "Slot.hence": SLOT % ("Slot", ALIKE[1]), "Other.hence": SLOT % ("Other", "set"),
-        "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in ("Silent", "Asking", "Money", "Mute", "Asker", "Slot", "Other"))
-        + "".join(f"hence_together Asker{b} with payer : Asker, coin : {b}\ntheorem ofAsker{b} (h : Asker{b}) : h.payer.me = h.payer.me := rfl\n" for b in ("Slot", "Other"))
-        + "".join(f"hence_together {a}{b} with payer : {a}, coin : {b}\ntheorem of{a}{b} (h : {a}{b}) : h.payer.me = h.payer.me := rfl\n" for a in ("Silent", "Asking") for b in ("Money", "Mute"))
-        + "theorem never_pays (h : SilentMoney) : h.payer.now.paid = h.payer.start.paid := by sorry\ntheorem alone (h : Life Silent.spec) (g : Life Money.spec) : h.me = h.me := rfl\n"})
+        "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in ("Silent", "Asking", "Money", "Mute"))
+        + "".join(f"hence_together {a}{b} with payer : {a}, coin : {b}\ntheorem of{a}{b} (h : {a}{b}) : h.payer.me = h.payer.me := rfl\n"
+                  f"theorem never{a}{b} (h : {a}{b}) (_ : h.payer.now.coin = h.coin.me) : h.payer.now.paid = h.payer.start.paid := by sorry\n" for a, b in pairs)})
     code, found, said = run(root)
     need(found, said)
-    rows = {r["name"]: [c for c in r["conditions"] if c["about"] == "answers"] for r in found["theorems"]}
-    # The chain breaks this one with a single call of `pay`, and no history does. An open theorem says so too.
-    [never] = [r for r in found["theorems"] if r["name"] == "never_pays"]
-    need(never["status"] == "open" and any(c["about"] == "answers" for c in never["afterwards"]), f"an open theorem about such a pair: {never}")
-    need(code == 3 and {n for n, r in rows.items() if r} == {"ofSilentMoney", "ofAskingMute", "ofAskerSlot"}, f"which pairs declare other results: {said}")
-    for name, asked, given in ("ofSilentMoney", "transfer(address,uint256) by Silent", "transfer(address,uint256) returns (bool)"), ("ofAskingMute", "transfer(address,uint256) returns (bool) by Asking", "Mute has transfer(address,uint256)."):
-        [row] = rows[name]
-        need(asked in row["says"] and given in row["says"] and [x.endswith("line 9") for x in row["places"]] == [True], f"what the condition says: {row}")
-    [row] = rows["ofAskerSlot"]
-    need(f"{ALIKE[0]}(uint256) by Asker" in row["says"] and f"Slot has {ALIKE[1]}(uint256)." in row["says"], f"two names with one selector: {row}")
+    rows = {r["name"]: r for r in found["theorems"]}
+    need(code == 3 and not any(r["conditions"] for n, r in rows.items() if n.startswith("of")), f"no pair needs a condition: {said}")
+    # The premise says that the payer pays at this token and at no other one. Nobody has any money, so each payment is one of 0, and `paid` counts them. `Asking` expects a word, and `Mute` gives none. So this call fails on the chain too.
+    need({n: r["status"] for n, r in rows.items() if n.startswith("never")} == {f"never{a}{b}": "open" if a + b == "AskingMute" else "false" for a, b in pairs}, f"which pairs can pay: {said}")
 
 
 def itself(root):

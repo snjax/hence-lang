@@ -1,5 +1,6 @@
 import Hence.Core.Sound.Create
 import Hence.Core.Exec.Statement
+import Hence.Core.Exec.Answer
 import Hence.Core.Spec.Keys
 
 /-! What a certificate says about a frame that calls or creates other contracts.
@@ -28,13 +29,6 @@ def sent : Spec.Request → Option (Kind × Nat × Bytes)
       EVM.write 4 (EVM.methodID sig.canonical) ++ encode sig.inputs args)
   | .send target value => some (.call value,target,[])
   | .create .. => none
-
-/-- Return data by its output types. An acknowledgement may be empty. -/
-def results (outs : List Spec.Slot) (data : Bytes) : Option (List Nat) :=
-  if data = [] ∧ outs.map (·.wire) = [.ack] ∧ (Spec.flat outs).length = 1 then some [1]
-  else if data.length < 32 * words outs then none
-  else some (values (Spec.flat outs)
-    ((List.range (words outs)).map fun i => EVM.read 32 (data.drop (32*i))))
 
 /-- What the caller makes of the end of a call. `code` is the code of the target
     after the call. Like in Solidity a method call to an address without code
