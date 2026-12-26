@@ -161,7 +161,7 @@ class Apart(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             source, one, two = (Path(tmp) / x for x in ("Shared.hence", "one", "two"))
             source.write_text(SHARED)
-            together, apart = "Fields that share a slot: total, last.", "Each field has a slot of its own, because the build was told so with --apart."
+            together, apart = "Fields that share a slot: last, total.", "Each field has a slot of its own, because the build was told so with --apart."
             self.assertEqual(run("build", one)[1], together)
             self.assertEqual(run("build", two, "--apart")[1], apart)
             self.assertNotEqual(*((x / "runtime.hex").read_text() for x in (one, two)))

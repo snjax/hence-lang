@@ -822,9 +822,6 @@ class Gate(unittest.TestCase):
         del self.case["apart"]
         with self.assertRaisesRegex(core_suite.Failure, "build ended with an error"):
             self.run_suite("crowded")
-        self.case["apart"] = "yes"
-        with self.assertRaisesRegex(core_suite.Failure, "apart must be true or false"):
-            self.run_suite()
 
     def test_clock(self):
         self.case["clock"] = 64
@@ -1096,7 +1093,7 @@ class Gate(unittest.TestCase):
                        lambda m, c: c.update(callees={"Sample": "Sample.hence"}),
                        lambda m, c: c.update(creates={"Coin": "give(uint256)"}),
                        lambda m, c: c.update(premises=[{"endpoint": "Oracle"}]),
-                       lambda m, c: c.update(long="yes"),
+                       lambda m, c: c.update(long="yes"), lambda m, c: c.update(apart="yes"),
                        # The edit under "stale" does not say in which method the bytes are wrong now.
                        lambda m, c: c.update(long=True),
                        lambda m, c: (c.update(long=True, upgradeable={}), c["edits"][0].update(method="spend(uint256)")),
