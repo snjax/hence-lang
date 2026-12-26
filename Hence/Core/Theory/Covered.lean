@@ -265,7 +265,6 @@ elab "split_small" : tactic => do
         let v := mkIdent `v
         let h ← Term.exprToSyntax d.toExpr
         let any ← is.pop.foldrM (fun k t => `($v = $k ∨ $t)) (← `($v = $(is.back!)))
-        let small := mkIdent `small
         let one ← withLCtx {} {} <| Term.elabTermAndSynthesize (← `(fun ($v : Nat) (_ : $v < $(quote n)) => (by omega : $any))) none
         let one ← Term.exprToSyntax one
         let x ← Term.exprToSyntax x
