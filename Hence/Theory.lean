@@ -1,5 +1,6 @@
 import Hence.Core.Theory.Import
 import Hence.Core.Theory.Lives
+import Hence.Core.Theory.Tactic
 
 /-!
 All that a file with theorems about specifications imports. `hence theorem`

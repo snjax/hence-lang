@@ -2203,5 +2203,29 @@
   "19 proved",
   "20 proved",
   "21 proved"
+ ],
+ "tests/core/theorems/ProductPool.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 proved",
+  "11 proved"
+ ],
+ "tests/core/theorems/ProductPoolBare.hence": [
+  "7 proved"
+ ],
+ "tests/core/theorems/ProductPoolRoundedUp.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 refuted",
+  "11 proved"
+ ],
+ "tests/core/theorems/ProductPoolWithFee.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 proved",
+  "11 proved"
  ]
 }

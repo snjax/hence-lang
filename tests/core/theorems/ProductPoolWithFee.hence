@@ -1,0 +1,44 @@
+interface ERC20 { transfer(to: address, amount: UInt): bool transferFrom(from: address, to: address, amount: UInt): bool }
+contract ProductPoolWithFee {
+  endpoint Coin using ERC20
+  entity Provider(owner: address) { units: UInt }
+  state first, second: Coin
+  state x, y, shares: UInt
+  invariant sum(Provider.units) = shares
+  invariant first != second
+  invariant x == 0 || y > 0
+  invariant y == 0 || x > 0
+  invariant shares > 0 || x == 0
+  constructor(a: Coin, b: Coin) {
+    require a != b
+    first = a
+    second = b
+  }
+  external seed(a: UInt, b: UInt) {
+    require shares == 0 && a > 0 && b > 0
+    receive a of first
+    receive b of second
+    x += a
+    y += b
+    shares = a
+    Provider(caller).units += a
+  }
+  external swap(input: UInt) {
+    require x > 0
+    let out = input * 997 * y / (x * 1000 + input * 997)
+    receive input of first
+    pay out of second
+    x += input
+    y -= out
+    return out
+  }
+  external back(input: UInt) {
+    require y > 0
+    let out = input * 997 * x / (y * 1000 + input * 997)
+    receive input of second
+    pay out of first
+    y += input
+    x -= out
+    return out
+  }
+}
