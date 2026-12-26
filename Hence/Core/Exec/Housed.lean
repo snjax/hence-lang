@@ -136,13 +136,24 @@ theorem Package.placed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
       exact this
   · cases form
 
-/-- What an invariant that caps a table says about a key from the cap on. -/
-theorem Spec.Expr.cap_le {tables : List Spec.Table} {e : Spec.Expr} {m : Nat} (h : e.cap tables = some m) {s : Spec.State}
-    (ts : Spec.Typed tables s) {c : Spec.Ctx} {env : List Nat} {v : Nat} (ev : e.eval s c env = some v) : v ≤ m := by
+/-- No value of an expression with a cap exceeds it, in a typed state where the rules hold. -/
+theorem Spec.Expr.cap_le {tables : List Spec.Table} {rules : List Spec.Rule} {e : Spec.Expr} {m : Nat}
+    (h : e.cap tables rules = some m) {s : Spec.State} (ts : Spec.Typed tables s) (all : ∀ r ∈ rules, r.Holds s) {c : Spec.Ctx}
+    {env : List Nat} {v : Nat} (ev : e.eval s c env = some v) : v ≤ m := by
   unfold Spec.Expr.cap at h
   split at h
   · cases h; simp only [Spec.Expr.eval,Option.some.injEq] at ev; omega
   · next T =>
+    cases given : rules.findSome? (·.below T) with
+    | some m' =>
+      rw [given,Option.some_or] at h
+      cases h
+      obtain ⟨r,mem,is⟩ := List.exists_of_findSome?_eq_some given
+      simp only [Spec.Expr.eval,Spec.evalAll,bind,Option.bind,pure,Option.some.injEq] at ev
+      rw [← ev]
+      exact Spec.Rule.below_le is (all r mem)
+    | none =>
+    rw [given,Option.none_or] at h
     obtain ⟨u,found,bound⟩ := Option.bind_eq_some_iff.mp h
     have mem := List.mem_of_find?_eq_some found
     have is := List.find?_some found
@@ -155,8 +166,9 @@ theorem Spec.Expr.cap_le {tables : List Spec.Table} {e : Spec.Expr} {m : Nat} (h
   · cases h
 
 /-- What an invariant that caps a table says about a key from the cap on. -/
-theorem Spec.Rule.zeroFrom_zero {r : Spec.Rule} {t : String} {keys : List Spec.Ty} {tables : List Spec.Table} {m : Nat}
-    (h : r.zeroFrom t keys tables = some m) {s : Spec.State} (ts : Spec.Typed tables s) (holds : r.Holds s) {k : Nat}
+theorem Spec.Rule.zeroFrom_zero {r : Spec.Rule} {t : String} {keys : List Spec.Ty} {tables : List Spec.Table}
+    {rules : List Spec.Rule} {m : Nat} (h : r.zeroFrom t keys tables rules = some m) {s : Spec.State} (ts : Spec.Typed tables s)
+    (all : ∀ r ∈ rules, r.Holds s) (holds : r.Holds s) {k : Nat}
     (fit : Spec.keysFit keys [k]) (big : m ≤ k) : s t [k] = 0 := by
   unfold Spec.Rule.zeroFrom at h
   split at h
@@ -169,7 +181,7 @@ theorem Spec.Rule.zeroFrom_zero {r : Spec.Rule} {t : String} {keys : List Spec.T
       cases ev : e.eval s Spec.nobody [k] with
       | none => simp [Spec.Expr.eval,ev,bind,Option.bind] at this
       | some v =>
-        have le := Spec.Expr.cap_le h ts ev
+        have le := Spec.Expr.cap_le h ts all ev
         simp only [Spec.Expr.eval,Spec.evalAll,ev,Spec.Op.apply,bind,Option.bind,pure,List.getElem?_cons_zero,
           if_neg (show ¬ k < v by omega)] at this
         split at this <;> simp_all
@@ -238,8 +250,11 @@ theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
         rw [part] at this
         exact this
       | _ => cases room
-    · rw [Spec.Rule.zeroFrom_zero caps hs.1 (hs.2 i rule) fit (Nat.not_lt.mp low),
-        Spec.Rule.zeroFrom_zero caps hu.1 (hu.2 i rule) fit (Nat.not_lt.mp low)]
+    · have holds {s : Spec.State} (v : Spec.Valid P.spec s) : ∀ r ∈ P.spec.invariants.map (·.rule), r.Holds s := fun _ m => by
+        obtain ⟨j,mj,rfl⟩ := List.mem_map.mp m
+        exact v.2 j mj
+      rw [Spec.Rule.zeroFrom_zero caps hs.1 (holds hs) (hs.2 i rule) fit (Nat.not_lt.mp low),
+        Spec.Rule.zeroFrom_zero caps hu.1 (holds hu) (hu.2 i rule) fit (Nat.not_lt.mp low)]
   simp only [Package.computed,Bool.and_eq_true,List.isEmpty_iff] at computed
   obtain ⟨none_,computed⟩ := computed
   obtain ⟨i,rule,fixes⟩ := List.any_eq_true.mp computed

@@ -98,18 +98,41 @@ def Package.fixes (P : Package) (t : Spec.Table) (i : Spec.Invariant) : Bool :=
 def Package.computed (P : Package) (t : Spec.Table) : Bool :=
   t.keys.isEmpty && P.spec.invariants.any (P.fixes t)
 
-/-- A number that no value of this expression exceeds in a typed state: a number itself, or the bound of the type of a table
-    without keys, as the length of a list has. -/
-def Spec.Expr.cap (tables : List Spec.Table) : Spec.Expr → Option Nat
+/-- What an invariant `T <= m` or `T < m` says about a table `T` without keys: its value is at most this number. The code of
+    solc's IR pipeline keeps the length of a list below `2^64` like this, whatever the type of the length. -/
+def Spec.Rule.below (T : String) : Spec.Rule → Option Nat
+  | .holds (.op .le (.read T' []) (.lit m)) => if T' = T then some m else none
+  | .holds (.op .lt (.read T' []) (.lit m)) => if T' = T then some (m - 1) else none
+  | _ => none
+
+/-- What an invariant `T <= m` or `T < m` says about the value of `T`. -/
+theorem Spec.Rule.below_le {T : String} {r : Spec.Rule} {m : Nat} (h : r.below T = some m) {s : Spec.State}
+    (holds : r.Holds s) : s T [] ≤ m := by
+  unfold Spec.Rule.below at h
+  split at h
+  all_goals first
+    | (split at h
+       · next same =>
+         cases h; subst same
+         simp only [Spec.Rule.Holds,Spec.Expr.True,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,bind,Option.bind,pure] at holds
+         split at holds <;> simp_all <;> omega
+       · cases h)
+    | cases h
+
+/-- A number that no value of this expression exceeds in a typed state where `rules` hold: a number itself, or for a table
+    without keys, as the length of a list is, the bound that an invariant gives or else the bound of its type. -/
+def Spec.Expr.cap (tables : List Spec.Table) (rules : List Spec.Rule) : Spec.Expr → Option Nat
   | .lit m => some m
-  | .read T [] => (tables.find? fun u => u.name == T && u.keys.isEmpty).bind (·.value.bound)
+  | .read T [] => (rules.findSome? (·.below T)).or
+      ((tables.find? fun u => u.name == T && u.keys.isEmpty).bind (·.value.bound))
   | _ => none
 
 /-- An invariant `each r: T, r < m || r.f == 0` about a table of one key, with the key types of the table, where `m` is a
-    number or a table without keys of a bounded type: it is zero from the bound on. -/
-def Spec.Rule.zeroFrom (t : String) (keys : List Spec.Ty) (tables : List Spec.Table) : Spec.Rule → Option Nat
+    number or a table without keys that a type or an invariant bounds: it is zero from the bound on. -/
+def Spec.Rule.zeroFrom (t : String) (keys : List Spec.Ty) (tables : List Spec.Table) (rules : List Spec.Rule) :
+    Spec.Rule → Option Nat
   | .every tys (.ite (.op .lt (.var 0) e) (.lit 1) (.op .eq (.read t' [.var 0]) (.lit 0))) =>
-    if t' = t ∧ tys = keys ∧ tys.length = 1 then e.cap tables else none
+    if t' = t ∧ tys = keys ∧ tys.length = 1 then e.cap tables rules else none
   | _ => none
 
 /-- An entry with one key whose row has a place for each key below `m`, as an array of a fixed size has. -/
@@ -128,7 +151,7 @@ def _root_.Hence.Core.Storage.Entry.room (m field : Nat) : Storage.Entry → Boo
 /-- A table of one key that an invariant makes zero from some key on, with a place for every key below it. Keys from there
     on need no cell: in a valid state their value is zero. -/
 def Package.capped (P : Package) (t : Spec.Table) : Bool :=
-  decide (t.value.pieces = [.whole]) && P.spec.invariants.any fun i => (i.rule.zeroFrom t.name t.keys P.spec.tables).any fun m =>
+  decide (t.value.pieces = [.whole]) && P.spec.invariants.any fun i => (i.rule.zeroFrom t.name t.keys P.spec.tables (P.spec.invariants.map (·.rule))).any fun m =>
     P.places.any fun (name,p) => name == t.name && p.part == .whole && (P.layout.entries[p.entry]?).any (·.room m p.field)
 
 /-- Every table has cells, stands in the code, follows from others by an invariant, or has cells below a key from which an

@@ -158,6 +158,16 @@ def topOf (path : List Fact) (ws : List W) : Nat := ws.foldr (fun w n => max (w.
 def _root_.Hence.Core.Package.limit (P : Package) (t : String) : Option Nat :=
   ((P.spec.tables.find? (·.name = t)).bind (·.value.bound)).filter fun b => 0 < b ∧ b < modulus
 
+/-- The bound that an invariant `t <= m` or `t < m` gives for a table without keys, as the length of a list has in the code of
+solc's IR pipeline. -/
+def _root_.Hence.Core.Package.below (P : Package) (t : String) : Option Nat :=
+  ((P.spec.invariants.findSome? (·.rule.below t)).map (· + 1)).filter fun b => b < modulus
+
+/-- The bound for an entry of `t`: for a table without keys that of an invariant, as `Spec.Expr.cap` takes it, else that of
+its type. -/
+def _root_.Hence.Core.Package.limitAt (P : Package) (t : String) (keyless : Bool) : Option Nat :=
+  (if keyless then P.below t else none).or (P.limit t)
+
 section
 variable (P : Package) (l : Leaf)
 
@@ -172,8 +182,9 @@ def Leaf.sized (es : List Nat) : Nat → W → List Fact
         let m := topOf (ws.flatMap (Leaf.sized es n) ++ l.state.path) ws
         if m+1 < modulus then [.test (.bin .lt (.var i) (.lit (m+1))) true] else []
     | .sel e k => if e ∈ es then
-        match (spotOf P.layout (Leaf.sized es n k ++ l.state.path) l.state.asks k).map fun c => P.among c.entry c.field with
-        | some [(t,⟨_,_,.whole,0⟩)] => match P.limit t with
+        match (spotOf P.layout (Leaf.sized es n k ++ l.state.path) l.state.asks k).map fun c =>
+            (P.among c.entry c.field,c.keys.isEmpty) with
+        | some ([(t,⟨_,_,.whole,0⟩)],keyless) => match P.limitAt t keyless with
           | some b => [.test (.bin .lt (.sel e k) (.lit b)) true]
           | none => []
         | _ => []
@@ -387,32 +398,41 @@ theorem wrote_plain {rows : List Row} (h : plain P rows = true) : Wrote P σ row
 def Stored (P : Package) (σ : Val) (s : Spec.State) (e : Nat) : Prop :=
   Storage.Represents P.layout σ.asked (σ.store e) (P.cells (σ.tables s e)) σ.left
 
-/-- Every entry is below the bound that its type gives, and fits the bits of its place. -/
+/-- Every entry is below the bound that its type gives, a table without keys also below the bound of an invariant, and every
+entry fits the bits of its place. -/
 structure Sized (P : Package) (s : Spec.State) : Prop where
   limit : ∀ t b, P.limit t = some b → ∀ ks, s t ks < b
+  below : ∀ t b, P.below t = some b → s t [] < b
   fits : ∀ t p, P.room t p < 256 → ∀ ks, spread s t p.part ks < 2^P.room t p
 
 omit H in
-theorem Sized.of_typed (h : Spec.Typed P.spec.tables s) : Sized P s := by
-  refine ⟨fun t b e ks => ?_,fun t p narrow ks => ?_⟩
+theorem Sized.of_valid (h : Spec.Valid P.spec s) : Sized P s := by
+  refine ⟨fun t b e ks => ?_,fun t b e => ?_,fun t p narrow ks => ?_⟩
   rotate_left
+  · simp only [Package.below,Option.filter_eq_some_iff,Option.map_eq_some_iff] at e
+    obtain ⟨⟨m,found,rfl⟩,_⟩ := e
+    obtain ⟨i,mem,is⟩ := List.exists_of_findSome?_eq_some found
+    exact Nat.lt_succ_of_le (Spec.Rule.below_le is (h.2 i mem))
   · have whole := P.room_whole' narrow
     obtain ⟨u,mem,name,is,b,bound⟩ := P.room_whole whole narrow
     rw [is,← name,whole]
-    exact Spec.Ty.bits_has bound (h u mem ks)
+    exact Spec.Ty.bits_has bound (h.1 u mem ks)
   simp only [Package.limit,Option.filter_eq_some_iff,Option.bind_eq_some_iff] at e
   obtain ⟨⟨u,find,bound⟩,_⟩ := e
   have name : u.name = t := by simpa using List.find?_some find
-  have := h u (List.mem_of_find?_eq_some find) ks
+  have := h.1 u (List.mem_of_find?_eq_some find) ks
   rw [name,Spec.Ty.has,bound] at this
   exact of_decide_eq_true this
 
 omit H in
 theorem Sized.empty : Sized P Spec.State.empty := by
-  refine ⟨fun t b e ks => ?_,fun t p _ ks => by
+  refine ⟨fun t b e ks => ?_,fun t b e => ?_,fun t p _ ks => by
     change p.part.at ks 0 < _; rw [Piece.at_zero]; exact Nat.two_pow_pos _⟩
-  simp only [Package.limit,Option.filter_eq_some_iff,decide_eq_true_eq] at e
-  exact e.2.1
+  · simp only [Package.limit,Option.filter_eq_some_iff,decide_eq_true_eq] at e
+    exact e.2.1
+  · simp only [Package.below,Option.filter_eq_some_iff,Option.map_eq_some_iff] at e
+    obtain ⟨⟨m,-,rfl⟩,_⟩ := e
+    exact Nat.succ_pos m
 
 /-- At entry and after the calls `es` the storage represents tables that hold values of their types. -/
 def Grounded (P : Package) (σ : Val) (s : Spec.State) (es : List Nat) : Prop :=
@@ -550,21 +570,37 @@ theorem Leaf.sized_holds (h : l.Placed P σ s) {es : List Nat} (known : Grounded
       split at m
       · next at_ =>
         split at m
-        · next t _ _ place =>
+        · next t _ _ keyless place =>
           split at m
           · next b bound =>
             cases List.mem_singleton.mp m
-            obtain ⟨c,spot,table⟩ := Option.map_eq_some_iff.mp place
+            obtain ⟨c,spot,both⟩ := Option.map_eq_some_iff.mp place
+            simp only [Prod.mk.injEq] at both
+            obtain ⟨table,empty⟩ := both
             have is := spotOf_is h.wf (holds_append (ih k) h.path) h.asks spot
             have value : (W.sel e k).den σ = σ.tables s e t (c.keys.map (W.den σ)) := by
               change _ = spread (σ.tables s e) t .whole _
               refine Eq.trans ?_ (P.hold_alone (w := spread (σ.tables s e)) (c := c.cell σ) table rfl)
               rw [W.den,← is.slot]
               exact (known e at_).1.read is.valid is.asked
-            have low := (known e at_).2.limit t b bound (c.keys.map (W.den σ))
-            have small : b < modulus := by
-              simp only [Package.limit,Option.filter_eq_some_iff,decide_eq_true_eq] at bound
-              exact bound.2.2
+            have ⟨low,small⟩ : σ.tables s e t (c.keys.map (W.den σ)) < b ∧ b < modulus := by
+              unfold Package.limitAt at bound
+              have typed (lim : P.limit t = some b) : σ.tables s e t (c.keys.map (W.den σ)) < b ∧ b < modulus := by
+                refine ⟨(known e at_).2.limit t _ lim _,?_⟩
+                simp only [Package.limit,Option.filter_eq_some_iff,decide_eq_true_eq] at lim
+                exact lim.2.2
+              split at bound
+              · next keys =>
+                cases inv : P.below t with
+                | some b' =>
+                  rw [inv,Option.some_or] at bound
+                  cases bound
+                  rw [List.isEmpty_iff.mp (empty.trans keys),List.map_nil]
+                  refine ⟨(known e at_).2.below t _ inv,?_⟩
+                  simp only [Package.below,Option.filter_eq_some_iff,decide_eq_true_eq] at inv
+                  exact inv.2
+                | none => rw [inv,Option.none_or] at bound; exact typed bound
+              · rw [Option.none_or] at bound; exact typed bound
             change flag ((W.sel e k).den σ < b % modulus) ≠ 0
             rw [value,Nat.mod_eq_of_lt small]
             unfold flag; rw [ite_eq_left low]; decide
@@ -1208,10 +1244,10 @@ theorem lowered (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok L) (h
   have ⟨eqs,same,stand⟩ := lower_holds sane h.toPlaced (fun _ e m => by
     by_cases z : e = 0
     · rw [z]; exact h.fixed
-    · exact (known e ((List.mem_cons.mp m).resolve_left z) z).2.2) (.of_typed h.valid.1) (fun e m => by
+    · exact (known e ((List.mem_cons.mp m).resolve_left z) z).2.2) (.of_valid h.valid) (fun e m => by
     by_cases z : e = 0
-    · rw [z]; exact ⟨first,.of_typed h.valid.1⟩
-    · exact ⟨(known e m z).1,.of_typed (known e m z).2.1.1⟩) ok
+    · rw [z]; exact ⟨first,.of_valid h.valid⟩
+    · exact ⟨(known e m z).1,.of_valid (known e m z).2.1⟩) ok
   refine ⟨eqs,fun e m => ?_,stand⟩
   by_cases z : e = 0
   · rw [z]; exact h.valid
@@ -1459,7 +1495,7 @@ theorem Leaf.owes_of (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok 
       L.Holds σ s → P.Free doors σ s → g.holds σ) : l.Owes P doors g := by
   intro H σ s h free
   have none_ : l.epochs = [] := by unfold Leaf.epochs; rw [ite_eq_left loops]
-  have ⟨eqs,_⟩ := lower_holds sane h.toPlaced (fun _ e m => by rw [none_] at m; cases List.mem_singleton.mp m; exact h.fixed) (.of_typed h.valid.1) (fun e m => by rw [none_] at m; contradiction) ok
+  have ⟨eqs,_⟩ := lower_holds sane h.toPlaced (fun _ e m => by rw [none_] at m; cases List.mem_singleton.mp m; exact h.fixed) (.of_valid h.valid) (fun e m => by rw [none_] at m; contradiction) ok
   have := vc σ s h.wf h.valid h.path eqs free
   cases g with
   | window => unfold Leaf.loops at loops; rw [owed] at loops; contradiction

@@ -334,6 +334,27 @@ CASES = {
     }),
     "list of 2^32 elements": Case(f"state length: uint32\n  {ITEM}", "push(uint256)", PUSH.format(32), PUSHED.format(32),
                                   [{"scalar": [0]}, path(0, {"list": 1, "size": 2**32})], {"length": place(0), "Item.value": place(1)}, {}),
+    # The IR pipeline of solc refuses to push onto a list of 2^64 elements, whatever the type of the length: an invariant about the
+    # length bounds it then.
+    "list whose length an invariant bounds": Case(f"state length: uint256\n  invariant length < 2^64\n  {ITEM}", "push(uint256)",
+                                                  PUSH.format(64), PUSHED.format(64), [{"scalar": [0]}, path(0, {"list": 1})],
+                                                  {"length": place(0), "Item.value": place(1)}, {
+        "an element behind the length": ("32 0 KECCAK ADD", "32 0 KECCAK ADD 1 ADD"),
+        "a list shorter than the invariant": entries({"scalar": [0]}, path(0, {"list": 1, "size": 2**63})),
+    }),
+    "list whose length is at most a number": Case(f"state length: uint256\n  invariant length <= 2^64 - 1\n  {ITEM}", "push(uint256)",
+                                                  PUSH.format(64), PUSHED.format(64), [{"scalar": [0]}, path(0, {"list": 1})],
+                                                  {"length": place(0), "Item.value": place(1)}, {}),
+    "list whose invariant allows more than its room": Case(f"state length: uint256\n  invariant length < 2^65\n  {ITEM}",
+                                                           "push(uint256)", PUSH.format(65), PUSHED.format(65),
+                                                           [{"scalar": [0]}, path(0, {"list": 1})],
+                                                           {"length": place(0), "Item.value": place(1)}, {}),
+    "list whose invariant the code breaks": Case(f"state length: uint256\n  invariant length < 2^64\n  {ITEM}", "push(uint256)",
+                                                 PUSH.format(65), PUSHED.format(65), [{"scalar": [0]}, path(0, {"list": 1})],
+                                                 {"length": place(0), "Item.value": place(1)}, {}),
+    "list of a long length without a bound": Case(f"state length: uint256\n  {ITEM}", "push(uint256)", PUSH.format(64),
+                                                  PUSHED.format(64), [{"scalar": [0]}, path(0, {"list": 1})],
+                                                  {"length": place(0), "Item.value": place(1)}, {}),
     "list without an invariant": Case("state length: uint64\n  entity Item(i: uint256) { value: uint256 }", "push(uint256)",
                                       PUSH.format(64), PUSHED.format(64), [{"scalar": [0]}, path(0, {"list": 1})],
                                       {"length": place(0), "Item.value": place(1)}, {}),
@@ -365,7 +386,9 @@ CASES = {
 
 
 # Contracts that have to be refused as they are.
-REFUSED = {"array without an invariant", "string of 32 bytes in its slot", "list without an invariant"}
+REFUSED = {"array without an invariant", "string of 32 bytes in its slot", "list without an invariant",
+           "list whose invariant allows more than its room", "list of a long length without a bound",
+           "list whose invariant the code breaks"}
 
 
 def package(case, folder, fault=None):
