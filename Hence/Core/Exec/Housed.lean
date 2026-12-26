@@ -121,19 +121,42 @@ theorem Package.placed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
   | _ => exact each .whole List.mem_cons_self
 
 /-- What an invariant that caps a table says about a key from the cap on. -/
-theorem Spec.Rule.zeroFrom_zero {r : Spec.Rule} {t : String} {keys : List Spec.Ty} {m : Nat} (h : r.zeroFrom t keys = some m)
-    {s : Spec.State} (holds : r.Holds s) {k : Nat} (fit : Spec.keysFit keys [k]) (big : m ≤ k) : s t [k] = 0 := by
+theorem Spec.Expr.cap_le {tables : List Spec.Table} {e : Spec.Expr} {m : Nat} (h : e.cap tables = some m) {s : Spec.State}
+    (ts : Spec.Typed tables s) {c : Spec.Ctx} {env : List Nat} {v : Nat} (ev : e.eval s c env = some v) : v ≤ m := by
+  unfold Spec.Expr.cap at h
+  split at h
+  · cases h; simp only [Spec.Expr.eval,Option.some.injEq] at ev; omega
+  · next T =>
+    obtain ⟨u,found,bound⟩ := Option.bind_eq_some_iff.mp h
+    have mem := List.mem_of_find?_eq_some found
+    have is := List.find?_some found
+    simp only [Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at is
+    simp only [Spec.Expr.eval,Spec.evalAll,bind,Option.bind,pure,Option.some.injEq] at ev
+    have := ts u mem []
+    rw [is.1,ev] at this
+    simp only [Spec.Ty.has,bound,Option.all_some,decide_eq_true_eq] at this
+    omega
+  · cases h
+
+/-- What an invariant that caps a table says about a key from the cap on. -/
+theorem Spec.Rule.zeroFrom_zero {r : Spec.Rule} {t : String} {keys : List Spec.Ty} {tables : List Spec.Table} {m : Nat}
+    (h : r.zeroFrom t keys tables = some m) {s : Spec.State} (ts : Spec.Typed tables s) (holds : r.Holds s) {k : Nat}
+    (fit : Spec.keysFit keys [k]) (big : m ≤ k) : s t [k] = 0 := by
   unfold Spec.Rule.zeroFrom at h
   split at h
-  · next tys m' t' =>
+  · next tys e t' =>
     split at h
     · next ok =>
-      cases h
       obtain ⟨rfl,rfl,_⟩ := ok
       have := holds [k] fit
-      simp only [Spec.Expr.True,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,bind,Option.bind,pure,
-        List.getElem?_cons_zero,if_neg (Nat.not_lt.mpr big)] at this
-      split at this <;> simp_all
+      unfold Spec.Expr.True at this
+      cases ev : e.eval s Spec.nobody [k] with
+      | none => simp [Spec.Expr.eval,ev,bind,Option.bind] at this
+      | some v =>
+        have le := Spec.Expr.cap_le h ts ev
+        simp only [Spec.Expr.eval,Spec.evalAll,ev,Spec.Op.apply,bind,Option.bind,pure,List.getElem?_cons_zero,
+          if_neg (show ¬ k < v by omega)] at this
+        split at this <;> simp_all
     · cases h
   · cases h
 
@@ -185,8 +208,8 @@ theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
         rw [part] at this
         exact this
       | _ => cases room
-    · rw [Spec.Rule.zeroFrom_zero caps (hs.2 i rule) fit (Nat.not_lt.mp low),
-        Spec.Rule.zeroFrom_zero caps (hu.2 i rule) fit (Nat.not_lt.mp low)]
+    · rw [Spec.Rule.zeroFrom_zero caps hs.1 (hs.2 i rule) fit (Nat.not_lt.mp low),
+        Spec.Rule.zeroFrom_zero caps hu.1 (hu.2 i rule) fit (Nat.not_lt.mp low)]
   simp only [Package.computed,Bool.and_eq_true,List.isEmpty_iff] at computed
   obtain ⟨none_,computed⟩ := computed
   obtain ⟨i,rule,fixes⟩ := List.any_eq_true.mp computed

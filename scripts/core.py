@@ -393,7 +393,7 @@ def way(e, far, names):
             path.append([0, []])
         elif "list" in s:
             keys.append("none")
-            path.append([0, [[LONGEST, int(number(s["list"])), 0]]])
+            path.append([0, [[int(number(s.get("size", LONGEST))), int(number(s["list"])), 0]]])
         elif "row" in s:
             path[-1][1].append([int(number(s["size"])), int(number(s["row"])), 0])
         else:

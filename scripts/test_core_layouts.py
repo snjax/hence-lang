@@ -109,6 +109,11 @@ ONE = path(1, KEY)
 SAY = ("4 CALLDATALOAD DUP1 64 SHR @fail JUMPI DUP1 4 ADD CALLDATALOAD DUP1 31 LT @fail JUMPI "
        "DUP2 DUP2 ADD 36 ADD CALLDATASIZE LT @fail JUMPI SWAP1 36 ADD CALLDATALOAD 0 NOT DUP3 3 SHL SHR NOT AND "
        "SWAP1 1 SHL ADD 0 SSTORE")
+# A list that grows by one element.
+ITEM = "entity Item(i: uint256) { value: uint256 }\n  invariant each r: Item, r < length || r.value == 0"
+PUSH = "require length + 1 < 2^{0}\n    Item(length).value = who\n    length = length + 1"
+PUSHED = "0 SLOAD DUP1 1 ADD DUP1 {0} SHR @fail JUMPI 0 SSTORE 0 0 MSTORE 32 0 KECCAK ADD 4 CALLDATALOAD SWAP1 SSTORE"
+
 # Each number of words has its own exit.
 TEXT = ("0 SLOAD DUP1 1 AND @fail JUMPI DUP1 255 AND 1 SHR 32 0 MSTORE DUP1 32 MSTORE SWAP1 255 NOT AND 64 MSTORE "
         "@some JUMPI 64 0 RETURN :some 96 0 RETURN")
@@ -239,6 +244,18 @@ CASES = {
         "an index without a bound": (BIT, ""),
         "a list of records": entries(path(2, {"list": 2})),
         "a mapping where the list is": entries(path(2, KEY))}),
+    # A list of Solidity with its length in slot 0: an invariant makes every element behind the length zero, and the type of the
+    # length bounds it.
+    "list with a length": Case(f"state length: uint64\n  {ITEM}", "push(uint256)", PUSH.format(64), PUSHED.format(64),
+                               [{"scalar": [0]}, path(0, {"list": 1})], {"length": place(0), "Item.value": place(1)}, {
+        "an element behind the length": ("32 0 KECCAK ADD", "32 0 KECCAK ADD 1 ADD"),
+        "a list shorter than the type of the length": entries({"scalar": [0]}, path(0, {"list": 1, "size": 2**63})),
+    }),
+    "list of 2^32 elements": Case(f"state length: uint32\n  {ITEM}", "push(uint256)", PUSH.format(32), PUSHED.format(32),
+                                  [{"scalar": [0]}, path(0, {"list": 1, "size": 2**32})], {"length": place(0), "Item.value": place(1)}, {}),
+    "list without an invariant": Case("state length: uint64\n  entity Item(i: uint256) { value: uint256 }", "push(uint256)",
+                                      PUSH.format(64), PUSHED.format(64), [{"scalar": [0]}, path(0, {"list": 1})],
+                                      {"length": place(0), "Item.value": place(1)}, {}),
     # A list of records with two words: the second word of element i.
     "list of records": Case("relation times(bool): uint256", PUT, "times(who) = n",
                             f"{BIT} {PUT_AT(f'2 0 MSTORE 32 0 KECCAK {WHO} 1 SHL ADD 1 ADD')}",
@@ -267,7 +284,7 @@ CASES = {
 
 
 # Contracts that have to be refused as they are.
-REFUSED = {"array without an invariant", "string of 32 bytes in its slot"}
+REFUSED = {"array without an invariant", "string of 32 bytes in its slot", "list without an invariant"}
 
 
 def package(case, folder, fault=None):

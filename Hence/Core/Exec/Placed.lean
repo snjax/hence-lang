@@ -72,11 +72,18 @@ def Package.fixes (P : Package) (t : Spec.Table) (i : Spec.Invariant) : Bool :=
 def Package.computed (P : Package) (t : Spec.Table) : Bool :=
   t.keys.isEmpty && P.spec.invariants.any (P.fixes t)
 
-/-- An invariant `each r: T, r < m || r.f == 0` about a table of one key, with the key types of the table: it is zero from
-    `m` on. -/
-def Spec.Rule.zeroFrom (t : String) (keys : List Spec.Ty) : Spec.Rule → Option Nat
-  | .every tys (.ite (.op .lt (.var 0) (.lit m)) (.lit 1) (.op .eq (.read t' [.var 0]) (.lit 0))) =>
-    if t' = t ∧ tys = keys ∧ tys.length = 1 then some m else none
+/-- A number that no value of this expression exceeds in a typed state: a number itself, or the bound of the type of a table
+    without keys, as the length of a list has. -/
+def Spec.Expr.cap (tables : List Spec.Table) : Spec.Expr → Option Nat
+  | .lit m => some m
+  | .read T [] => (tables.find? fun u => u.name == T && u.keys.isEmpty).bind (·.value.bound)
+  | _ => none
+
+/-- An invariant `each r: T, r < m || r.f == 0` about a table of one key, with the key types of the table, where `m` is a
+    number or a table without keys of a bounded type: it is zero from the bound on. -/
+def Spec.Rule.zeroFrom (t : String) (keys : List Spec.Ty) (tables : List Spec.Table) : Spec.Rule → Option Nat
+  | .every tys (.ite (.op .lt (.var 0) e) (.lit 1) (.op .eq (.read t' [.var 0]) (.lit 0))) =>
+    if t' = t ∧ tys = keys ∧ tys.length = 1 then e.cap tables else none
   | _ => none
 
 /-- An entry with one key whose row has a place for each key below `m`, as an array of a fixed size has. -/
@@ -95,7 +102,7 @@ def _root_.Hence.Core.Storage.Entry.room (m field : Nat) : Storage.Entry → Boo
 /-- A table of one key that an invariant makes zero from some key on, with a place for every key below it. Keys from there
     on need no cell: in a valid state their value is zero. -/
 def Package.capped (P : Package) (t : Spec.Table) : Bool :=
-  decide (t.value.pieces = [.whole]) && P.spec.invariants.any fun i => (i.rule.zeroFrom t.name t.keys).any fun m =>
+  decide (t.value.pieces = [.whole]) && P.spec.invariants.any fun i => (i.rule.zeroFrom t.name t.keys P.spec.tables).any fun m =>
     P.places.any fun (name,p) => name == t.name && p.part == .whole && (P.layout.entries[p.entry]?).any (·.room m p.field)
 
 /-- Every table has cells, or follows from others by an invariant, or has cells below a key from which an invariant makes it
