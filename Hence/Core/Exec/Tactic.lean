@@ -1469,8 +1469,25 @@ private def trims (g : MVarId) : MetaM MVarId := g.withContext do
     g := (← note g (← g.withContext <| mkAppM ``Piece.trimmed_lt #[n,.fvar h]) `bound).2
   return g
 
+/-- The slot of a string of Solidity holds its first word and twice its length if it is short, see `Piece.head_eq`. -/
+private def heads (g : MVarId) : MetaM MVarId := do
+  let vs ← g.withContext do
+    let hits ← IO.mkRef (#[] : Array Expr)
+    let visit := fun (e : Expr) => e.forEach fun e => do
+      if !e.hasLooseBVars && e.isAppOfArity ``Piece.of 2 && (e.getArg! 0).isConstOf ``Piece.head then
+        unless (← hits.get).contains e.appArg! do hits.modify (·.push e.appArg!)
+    visit (← instantiateMVars (← g.getType))
+    for (_,t) in ← factsOf do visit t
+    hits.get
+  let mut g := g
+  for v in vs do
+    g := (← note g (← g.withContext <| mkAppM ``Piece.head_eq #[v])).2
+    g := (← note g (← g.withContext <| mkAppM ``Piece.head_low #[v]) `bound).2
+  return g
+
 /-- The lengths and the words of strings become plain numbers. -/
 private def pieced (g : MVarId) : MetaM MVarId := do
+  let g ← heads g
   let found ← g.withContext do
     let hits ← IO.mkRef (#[] : Array Expr)
     let visit := fun (e : Expr) => e.forEach fun e => do

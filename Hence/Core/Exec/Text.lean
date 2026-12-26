@@ -162,6 +162,14 @@ theorem of_zero (p : Piece) : p.of 0 = 0 := by
     change read 32 ((unpack 0).drop _) = 0
     rw [none_,List.drop_nil]
     exact Exec.read_zeros 32 0
+  | head =>
+    change (if (unpack 0).length < 32 then read 32 (unpack 0) + 2*(unpack 0).length else _) = 0
+    rw [none_,if_pos (by decide)]
+    exact Exec.read_zeros 32 0
+
+/-- The slot of a string in the form of Solidity, from its length and its first word. -/
+theorem head_eq (v : Nat) : Piece.head.of v =
+    if Piece.length.of v < 32 then (Piece.word 0).of v + 2 * Piece.length.of v else 2 * Piece.length.of v + 1 := rfl
 
 /-- Two strings are equal if their lengths and all their words are. -/
 theorem text_eq {k v w : Nat} (hv : Piece.length.of v ≤ 32*k) (hw : Piece.length.of w ≤ 32*k) :
@@ -171,6 +179,38 @@ theorem text_eq {k v w : Nat} (hv : Piece.length.of v ≤ 32*k) (hw : Piece.leng
   have len : (unpack v).length = (unpack w).length := len
   rw [chunks_eq k _ hv,chunks_eq k _ hw,len] at same
   exact List.append_cancel_right same
+
+/-- The last byte of a word. -/
+theorem read_last : ∀ (n : Nat) (bs : Bytes), read (n+1) bs % 256 = ((bs.drop n).headD 0).toNat
+  | 0, bs => by
+    show ((bs.headD 0).toNat * 256^0 + read 0 bs.tail) % 256 = _
+    rw [Nat.pow_zero,Nat.mul_one,show read 0 bs.tail = 0 from rfl,Nat.add_zero,List.drop_zero]
+    exact Nat.mod_eq_of_lt (UInt8.toNat_lt _)
+  | n+1, bs => by
+    show ((bs.headD 0).toNat * 256^(n+1) + read (n+1) bs.tail) % 256 = _
+    rw [Nat.pow_succ,← Nat.mul_assoc,Nat.add_comm,Nat.add_mul_mod_self_right,read_last n bs.tail]
+    cases bs <;> simp
+
+/-- The first word of a string that fits its slot ends with a zero byte. -/
+theorem word_zero_low {v : Nat} (short : Piece.length.of v < 32) : (Piece.word 0).of v % 256 = 0 := by
+  change read 32 ((unpack v).drop (32*0)) % 256 = 0
+  rw [read_last,List.drop_drop,List.drop_eq_nil_of_le (by change (unpack v).length < 32 at short; omega)]
+  rfl
+
+/-- The same, as a fact for the engine. -/
+theorem head_low (v : Nat) : 32 ≤ Piece.length.of v ∨ (Piece.word 0).of v % 256 = 0 :=
+  if h : Piece.length.of v < 32 then .inr (word_zero_low h) else .inl (Nat.le_of_not_lt h)
+
+/-- A string of at most 31 bytes is known from its slot in the form of Solidity. -/
+theorem head_inj {v w : Nat} (hv : Piece.length.of v < 32) (hw : Piece.length.of w < 32)
+    (h : Piece.head.of v = Piece.head.of w) : v = w := by
+  rw [head_eq,head_eq,if_pos hv,if_pos hw] at h
+  have a := word_zero_low hv
+  have b := word_zero_low hw
+  have len : Piece.length.of v = Piece.length.of w := by omega
+  refine (text_eq (k := 1) (by omega) (by omega)).mpr ⟨len,fun i lt => ?_⟩
+  rw [show i = 0 by omega]
+  omega
 
 /-- The same words, from the first one on. -/
 def alike (v w : Nat) : Nat → Nat → Prop
@@ -253,7 +293,8 @@ theorem word_textAt (args : Bytes) (o i : Nat) : (Piece.word i).of (textAt args 
 /-- The bytes of a known string, as its length and its words. -/
 theorem spelled (p : Piece) {n v : Nat} (bs : List Nat)
     (ok : (bs.all (· < 256) && pack bs == n && (match p with
-      | .whole => n | .length => bs.length | .word i => read 32 ((bs.map UInt8.ofNat).drop (32*i))) == v) = true) :
+      | .whole => n | .length => bs.length | .word i => read 32 ((bs.map UInt8.ofNat).drop (32*i))
+      | .head => if bs.length < 32 then read 32 (bs.map UInt8.ofNat) + 2*bs.length else 2*bs.length + 1) == v) = true) :
     p.of n = v := by
   simp only [Bool.and_eq_true,beq_iff_eq,List.all_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨small,rfl⟩,rfl⟩ := ok
@@ -261,6 +302,9 @@ theorem spelled (p : Piece) {n v : Nat} (bs : List Nat)
   | whole => rfl
   | length => change (unpack _).length = _; rw [unpack_pack bs small,List.length_map]
   | word i => change read 32 ((unpack _).drop _) = _; rw [unpack_pack bs small]
+  | head =>
+    change (if (unpack _).length < 32 then read 32 (unpack _) + 2*(unpack _).length else 2*(unpack _).length + 1) = _
+    rw [unpack_pack bs small,List.length_map]
 
 end Piece
 

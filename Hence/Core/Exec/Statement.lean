@@ -13,12 +13,17 @@ inductive Piece where
   | whole
   | length
   | word (i : Nat)
+  /-- A string in its slot as Solidity keeps it: up to 31 bytes from the left and twice the length in the lowest byte. A
+  longer string leaves twice its length plus one there. -/
+  | head
   deriving DecidableEq, Repr
 
 def Piece.of : Piece → Nat → Nat
   | .whole, v => v
   | .length, v => (Abi.unpack v).length
   | .word i, v => read 32 ((Abi.unpack v).drop (32*i))
+  | .head, v => if (Abi.unpack v).length < 32 then read 32 (Abi.unpack v) + 2*(Abi.unpack v).length
+    else 2*(Abi.unpack v).length + 1
 
 /-- The words that a value of this type needs. All of them together determine it, see `Package.placed_same`. -/
 def Spec.Ty.pieces : Spec.Ty → List Piece

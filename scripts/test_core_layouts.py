@@ -63,7 +63,8 @@ class Case:
     def __init__(self, tables, signature, says, body, entries, places, faults):
         name, _, types = signature.partition("(")
         inputs = ", ".join(f"{'who' if i == 0 else 'n' if t == 'uint256' else 'to'}: {t}" for i, t in enumerate(types[:-1].split(",")))
-        self.source = f"contract Store {{\n  {tables}\n\n  constructor() payable {{}}\n\n  external {name}({inputs}) {{\n    {says}\n  }}\n}}\n"
+        said = says if says.startswith("external") else f"external {name}({inputs}) {{\n    {says}\n  }}"
+        self.source = f"contract Store {{\n  {tables}\n\n  constructor() payable {{}}\n\n  {said}\n}}\n"
         self.signature, self.body, self.entries, self.places, self.faults = signature, body, entries, places, faults
 
 
@@ -102,6 +103,16 @@ UNITS = "relation units(address): uint256\n  state last: address"
 CREDITS = "require units(who) + n < 2^256\n    units(who) += n\n    last = who"
 LAST = f"{WHO} 0 SSTORE"
 ONE = path(1, KEY)
+
+# A string of Solidity that fits its slot: the bytes from the left, twice the length in the lowest byte, which is odd for a long one.
+# The argument checked as the language decodes it, its bytes behind the end cleared, and twice its length added.
+SAY = ("4 CALLDATALOAD DUP1 64 SHR @fail JUMPI DUP1 4 ADD CALLDATALOAD DUP1 31 LT @fail JUMPI "
+       "DUP2 DUP2 ADD 36 ADD CALLDATASIZE LT @fail JUMPI SWAP1 36 ADD CALLDATALOAD 0 NOT DUP3 3 SHL SHR NOT AND "
+       "SWAP1 1 SHL ADD 0 SSTORE")
+# Each number of words has its own exit.
+TEXT = ("0 SLOAD DUP1 1 AND @fail JUMPI DUP1 255 AND 1 SHR 32 0 MSTORE DUP1 32 MSTORE SWAP1 255 NOT AND 64 MSTORE "
+        "@some JUMPI 64 0 RETURN :some 96 0 RETURN")
+
 
 class Same(list):
     """A change that is no fault: the contract has to verify with it as well."""
@@ -203,6 +214,22 @@ CASES = {
                                        "require who < 2\n    Item(who).value = n",
                                        f"2 {WHO} LT ISZERO @fail JUMPI {PUT_AT(f'{WHO} 1 ADD')}", [path(1, ROW(2))],
                                        {"Item.value": place(0)}, {}),
+    # A string of at most 31 bytes in the slot as Solidity keeps it.
+    "short string": Case("state name: String[31]", "name()", "external view name() = name", TEXT, [{"scalar": [0]}],
+                         {"name": {"entry": 0, "field": 0, "part": "head"}}, {
+        "the length byte as it is": ("255 AND 1 SHR", "255 AND"),
+        "the length byte kept in the word": ("SWAP1 255 NOT AND", "SWAP1"),
+        "the form of our own strings": moved("name", part=None),
+    }),
+    "short string written": Case("state name: String[31]", "put(string)", "external put(text: String[31]) {\n    name = text\n  }",
+                                 SAY, [{"scalar": [0]}], {"name": {"entry": 0, "field": 0, "part": "head"}}, {
+        "the bytes behind the end kept": ("0 NOT DUP3 3 SHL SHR NOT AND", ""),
+        "the length not doubled": ("1 SHL ADD", "ADD"),
+        "a string of 32 bytes accepted": ("31 LT", "32 LT"),
+    }),
+    # A string that may be longer than 31 bytes needs more than its slot.
+    "string of 32 bytes in its slot": Case("state name: String[32]", "name()", "external view name() = name", TEXT, [{"scalar": [0]}],
+                                           {"name": {"entry": 0, "field": 0, "part": "head"}}, {}),
     # A list of Solidity: element i lies i words behind the hash of its slot.
     "list": Case("relation items(bool): uint256", PUT, "items(who) = n", f"{BIT} {PUT_AT(f'2 0 MSTORE 32 0 KECCAK {WHO} ADD')}",
                  [path(2, {"list": 1})], {"items": place(0)}, {
@@ -240,7 +267,7 @@ CASES = {
 
 
 # Contracts that have to be refused as they are.
-REFUSED = {"array without an invariant"}
+REFUSED = {"array without an invariant", "string of 32 bytes in its slot"}
 
 
 def package(case, folder, fault=None):

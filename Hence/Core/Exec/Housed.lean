@@ -34,11 +34,10 @@ theorem below_hosts {keys : List Spec.Ty} {ns ks : List Nat} (len : ks.length = 
 
 /-- For every table with places, each part of its values and all keys of the right types, the storage has a
 place of its own. -/
-theorem Package.housed_cell {P : Package} {t : Spec.Table} (placed : P.placed t = true)
-    {part : Piece} (one : part ∈ t.value.pieces) :
+theorem Package.housed_cell {P : Package} {t : Spec.Table} {part : Piece} (hosts : P.hosts t part = true) :
     ∃ p, (t.name,p) ∈ P.places ∧ p.part = part ∧ ∀ ks, ks.length = t.keys.length →
       (∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) → P.layout.Valid ⟨p.entry,ks,p.field⟩ := by
-  obtain ⟨⟨name,p⟩,member,here⟩ := List.any_eq_true.mp (List.all_eq_true.mp placed part one)
+  obtain ⟨⟨name,p⟩,member,here⟩ := List.any_eq_true.mp hosts
   simp only [Bool.and_eq_true,beq_iff_eq] at here
   obtain ⟨⟨rfl,rfl⟩,here⟩ := here
   rw [Option.any_eq_true] at here
@@ -92,9 +91,26 @@ theorem Package.placed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
     (ts : Spec.Typed P.spec.tables s) (tu : Spec.Typed P.spec.tables u) (mem : t ∈ P.spec.tables) : s t.name ks = u t.name ks := by
   have hs := ts t mem ks
   have hu := tu t mem ks
-  have each : ∀ part ∈ t.value.pieces, part.of (s t.name ks) = part.of (u t.name ks) := fun part one => by
-    obtain ⟨p,there,rfl,cell⟩ := P.housed_cell placed one
+  have part : ∀ part, P.hosts t part = true → part.of (s t.name ks) = part.of (u t.name ks) := fun part one => by
+    obtain ⟨p,there,rfl,cell⟩ := P.housed_cell one
     exact (P.housed_parted ok).same ts tu there (same _ (cell ks len small))
+  obtain ⟨parts,form,all⟩ := List.any_eq_true.mp placed
+  have each : ∀ x ∈ parts, x.of (s t.name ks) = x.of (u t.name ks) := fun x m => part x (List.all_eq_true.mp all x m)
+  unfold Spec.Ty.forms at form
+  rcases List.mem_cons.mp form with rfl | form
+  rotate_left
+  · split at form
+    · next short =>
+      rw [List.mem_singleton] at form
+      rw [form] at each
+      generalize t.value = ty at short hs hu
+      cases ty with
+      | text most =>
+        simp only [Spec.Ty.short,decide_eq_true_eq] at short
+        rw [Piece.has_text,decide_eq_true_eq] at hs hu
+        exact Piece.head_inj (by omega) (by omega) (each .head List.mem_cons_self)
+      | _ => cases short
+    · cases form
   generalize t.value = ty at each hs hu
   cases ty with
   | text most =>

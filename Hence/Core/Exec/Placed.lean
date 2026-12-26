@@ -30,10 +30,24 @@ def Package.owns (P : Package) (name : String) (p : Place) : Bool :=
 /-- No place is for something that the specification does not know. -/
 def Package.tabled (P : Package) : Bool := P.places.all fun (name,p) => P.owns name p
 
-/-- The table has a cell of its own, and one that holds strings has a cell of its own for the length and for each word. -/
+/-- Strings of at most 31 bytes. -/
+def Spec.Ty.short : Spec.Ty → Bool
+  | .text most => most < 32
+  | _ => false
+
+/-- The parts that may hold the values of a type together. A string of at most 31 bytes may also live in one slot as
+    Solidity keeps it. -/
+def Spec.Ty.forms (t : Spec.Ty) : List (List Piece) :=
+  t.pieces :: if t.short then [[.head]] else []
+
+/-- This part of the table has a cell of its own for every key. -/
+def Package.hosts (P : Package) (t : Spec.Table) (part : Piece) : Bool :=
+  P.places.any fun (name,p) => name == t.name && p.part == part && (P.layout.entries[p.entry]?).any (·.hosts t.keys p.field)
+
+/-- The table has a cell of its own, and one that holds strings has a cell of its own for the length and for each word,
+    or one slot as Solidity keeps a short string. -/
 def Package.placed (P : Package) (t : Spec.Table) : Bool :=
-  t.value.pieces.all fun part => P.places.any fun (name,p) =>
-    name == t.name && p.part == part && (P.layout.entries[p.entry]?).any (·.hosts t.keys p.field)
+  t.value.forms.any fun parts => parts.all (P.hosts t)
 
 /-- So many bits hold every value of this type. A number without a bound needs a word of its own. -/
 def Spec.Ty.bits (t : Spec.Ty) : Nat := match t.bound with
