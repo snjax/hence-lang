@@ -10,7 +10,7 @@ contract Till {
   state unlocked: uint256
   relation owed(address): uint256
   relation limit(address): uint256
-  invariant sum(owed) = total
+  invariant sum(owed) == total
   error Panic(uint256)
 
   constructor(token_: Asset, amount: uint256) {
