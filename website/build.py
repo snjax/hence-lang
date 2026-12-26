@@ -24,7 +24,8 @@ SECTIONS = {
     "Language reference": {
         "docs/reference/index.md": "Overview and words", "docs/reference/source.md": "Source files", "docs/reference/state.md": "Contracts and state",
         "docs/reference/methods.md": "Methods", "docs/reference/expressions.md": "Expressions",
-        "docs/reference/unknowns.md": "Unknown values", "docs/reference/reverts.md": "When a call reverts",
+        "docs/reference/unknowns.md": "Unknown values", "docs/reference/calls.md": "Calls to other contracts",
+        "docs/reference/abi.md": "ABI", "docs/reference/reverts.md": "When a call reverts",
         "docs/reference/upgrades.md": "Upgrades"},
     "Checking a specification": {"docs/checking/index.md": "Overview", "docs/checking/properties.md": "Properties"},
     "Tools": {"docs/cli.md": "Commands", "docs/messages.md": "Messages", "docs/troubleshooting.md": "Troubleshooting", "docs/gas.md": "Gas"},
