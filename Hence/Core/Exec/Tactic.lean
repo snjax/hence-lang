@@ -3623,13 +3623,40 @@ private theorem same_flags (p q : Prop) [Decidable p] [Decidable q] :
     ((if p then 1 else 0) = if q then 1 else 0) ↔ (p ↔ q) := by
   by_cases p <;> by_cases q <;> simp [*]
 
+/-- What the bit fields of loaded words are, if some word holds several values. Each fact is an equation whose left side is
+kept as it is in the code: so it rewrites the whole term, before the rules about single operations take it apart. -/
+private def fieldFacts (k : Known) (g : MVarId) (eqs : FVarId) (base : List Name) : MetaM (Bool × MVarId) := do
+  let some value := (← getConstInfo k.low).value? | throwError "{k.low} has no definition"
+  let value := value.consumeMData
+  unless value.isAppOfArity ``Exec.Lowered.mk 6 do return (false,g)
+  let some reads ← listLit? (value.getArg! 0) | return (false,g)
+  let some fields ← listLit? (value.getArg! 2) | return (false,g)
+  let plain := reads.all fun r => r.isAppOfArity ``Exec.Read.mk 5 && (r.getArg! 0).isAppOfArity ``Exec.W.sel 2
+  if plain && fields.isEmpty then return (false,g)
+  let mut goal := g
+  let mut known : Array Expr := #[]
+  for (rule,list) in [(``Exec.Lowered.Holds.read,reads),(``Exec.Lowered.Holds.field,fields)] do
+    for e in list, i in [0:list.length] do
+      let (h,g') ← goal.withContext do
+        let fact ← mkAppM rule #[.fvar eqs,mkNatLit i,e,← mkEqRefl (← mkAppM ``Option.some #[e])]
+        let some (_,a,b) := (← whnfR (← instantiateMVars (← inferType fact))).eq? | throwError "no equation"
+        -- the term as the code has it, and not as a component of the listed fact
+        let a := mkApp a.appFn! (e.getArg! (if rule == ``Exec.Lowered.Holds.read then 0 else 2))
+        let (v,proof) ← simpTerm b false base known
+        note goal (← mkExpectedTypeHint (← mkEqTrans fact proof) (← mkEq a v)) `read
+      goal := g'
+      known := known.push (.fvar h)
+  return (true,goal)
+
 /-- Splits what is known at the end of a path into facts about tables and
 words. The second result rewrites storage reads into table entries. -/
 private def prepare (k : Known) (g : MVarId) (path eqs : FVarId) (more : Array Expr := #[]) :
     MetaM (Option (MVarId × Array Expr)) := do
   let base := [k.low,``Spec.State.empty,``Exec.Val.tables] ++ facts_
   let mut goal := g
-  for part in [``Exec.Lowered.Holds.reads,``Exec.Lowered.Holds.same] do
+  let (cut,g') ← goal.withContext do fieldFacts k goal eqs base
+  goal := g'
+  for part in (if cut then [``Exec.Lowered.Holds.same] else [``Exec.Lowered.Holds.reads,``Exec.Lowered.Holds.same]) do
     let (h,g') ← note goal (← goal.withContext <| mkAppM part #[.fvar eqs]) `read
     let some (h,g') ← simpFact g' h false (``both_flags :: ``same_flags :: base) | return none
     let some g' ← scatter g' h | return none

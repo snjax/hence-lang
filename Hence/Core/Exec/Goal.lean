@@ -814,6 +814,12 @@ structure Lowered.Holds (L : Lowered) (σ : Val) (s : Spec.State) : Prop where
   small : ∀ t ∈ L.words, s t [] < modulus
   later : ∀ e ∈ L.epochs, ∀ t ∈ L.words, σ.tables s e t [] < modulus
 
+theorem Lowered.Holds.read {L : Lowered} (h : L.Holds σ s) (i : Nat) (r : Read) (at_ : L.reads[i]? = some r) :
+    r.term.den σ = r.part.of (σ.tables s r.epoch r.table (r.keys.map (W.den σ))) := h.reads r (List.mem_of_getElem? at_)
+
+theorem Lowered.Holds.field {L : Lowered} (h : L.Holds σ s) (i : Nat) (e : W × W) (at_ : L.fields[i]? = some e) :
+    e.1.den σ = e.2.den σ := h.fields e (List.mem_of_getElem? at_)
+
 /-- The tables after a call that left methods open fulfil the invariants again. -/
 def Lowered.Later (P : Package) (L : Lowered) (σ : Val) (s : Spec.State) : Prop :=
   ∀ e ∈ L.epochs, Spec.Valid P.spec (σ.tables s e)

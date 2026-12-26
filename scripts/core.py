@@ -407,11 +407,13 @@ def storage(hints):
 
 
 def place(name, p, places):
-    """A table and its word. A string has one word for its length and further ones for its bytes, `T.length`, `T.0`, `T.1`."""
+    """A table, its word and the lowest bit of its value there. A string has one word for its length and further ones for its bytes, `T.length`, `T.0`, `T.1`."""
     table, _, last = name.rpartition(".")
     part = ""
     if f"{table}.0" in places and (last == "length" or last.isdigit()):
         name, part = table, ", part := .length" if last == "length" else f", part := .word {number(int(last))}"
+    if p.get("shift"):
+        part += f", shift := {number(p['shift'])}"
     return f"({quote(name)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}{part}}})"
 
 
