@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The answers of docs/core-language.md to questions of authors who saw only the documentation.
+"""Sentences of the language reference, each with a source that shows it.
 
-Each row has a sentence of the page and a source that shows it: the parser accepts it, refuses it with a message, or
+Each row has a sentence of docs/reference/ or of docs/core-language.md and a source: the parser accepts it, refuses it with a message, or
 the interpreter plays a call with the expected result or data of a revert. A changed sentence is not found any more, so
 its row has to be checked again. The examples on the pages have a test of their own, scripts/test_core_docs.py, and the
 messages scripts/test_core_messages.py."""
@@ -108,14 +108,14 @@ READ = [
     ("`if c then a else max ? { ... }` is an error, and so is `1 + min ? { ... }`.", "external f(n: UInt) { let m = 1 + min ? { m >= n } }", "a search with ? cannot stand inside of an expression"),
     ("`if c then a else max ? { ... }` is an error, and so is `1 + min ? { ... }`.", "external f(n: UInt) { let m = if n > 1 then n else max ? { m <= n } }", "a search with ? cannot stand inside of an expression"),
     ("The same holds in a `require` and in a `function`.", "external f(n: UInt) { require n < max ? { m <= n } }", "a search with ? cannot stand inside of an expression"),
-    ("The short forms and `send` cannot name an error.", "external f(n: UInt) { receive n of asset else B() }", "expected a name, found else"),
-    ("The short forms and `send` cannot name an error.", "external f(n: UInt) { pay n of asset else B() }", "expected a name, found else"),
-    ("The short forms and `send` cannot name an error.", "external f(n: UInt) { send(caller, n) else B() }", "expected a name, found else"),
-    ("`==` and `!=` compare it with another endpoint, a record, `caller`, `self` and `zero`, also in the constructor",
+    ("The short forms `receive`, `pay` and `send` cannot name an error.", "external f(n: UInt) { receive n of asset else B() }", "expected a name, found else"),
+    ("The short forms `receive`, `pay` and `send` cannot name an error.", "external f(n: UInt) { pay n of asset else B() }", "expected a name, found else"),
+    ("The short forms `receive`, `pay` and `send` cannot name an error.", "external f(n: UInt) { send(caller, n) else B() }", "expected a name, found else"),
+    ("`==` and `!=` compare an endpoint with another one, a record, `caller`, `self` and `zero`, also in the constructor",
      "constructor(a: Asset, b: Other) { require a != b && a != Member(caller) && a != caller && a != self && a != zero asset = a }", True),
-    ("`view asset` in the `abi` section returns its address.", "abi { view asset asset(): address }", True),
-    ("The parentheses are needed, also in `else NoNotice()`", "error C", "expected ("),
-    ("The parentheses are needed, also in `else NoNotice()`", "external f() { require false else B }", "expected ("),
+    ("| An [`endpoint`](calls.md) | `address` |", "abi { view asset asset(): address }", True),
+    ("The parentheses belong to an error, also without values", "error C", "expected ("),
+    ("The parentheses belong to an error, also without values", "external f() { require false else B }", "expected ("),
 ]
 # A sentence, a body, the arguments of `f`, the state, the ether, and the result or a list with the data of the revert.
 # The caller is 1 and has ether, and `asset` is an ordinary token.
@@ -131,25 +131,25 @@ PLAYED = [
     ("Its `return` ends only the transition.", "transition g(n: UInt) { if n > 3 { return 1 } return 2 } external f(n: UInt) { let m = g(n) return 10 * m }", [7], {}, 0, 10),
     ("Both can use the same names for their own values.", "transition g(n: UInt) { let m = 2 * n return m } external f(n: UInt) { let m = 7 let k = g(m) return (n, m, k) }", [1], {}, 0, (1, 7, 14)),
     ("Its changes belong to the method and happen with all others at the end.", "transition g(n: UInt) { x += n } external f(n: UInt) { g(n) g(n) return x }", [5], {"x": 3}, 0, 3),
-    ("The error with its values.", "external f(n: UInt) { require n > 5 else A(n) }", [2], {}, 0, [["error", "A", [2]]]),
-    ("or without values as `error NoNotice()`", "external f(n: UInt) { require n > 5 else B() }", [2], {}, 0, [["error", "B", []]]),
+    ("The error with its values, declared as `error NotEnough(UInt)`", "external f(n: UInt) { require n > 5 else A(n) }", [2], {}, 0, [["error", "A", [2]]]),
+    ("The four bytes of the error, declared as `error NoNotice()`", "external f(n: UInt) { require n > 5 else B() }", [2], {}, 0, [["error", "B", []]]),
     ("`Error(string)`, as in Solidity", "external f(n: UInt) { require n > 5 else \"too small\" }", [2], {}, 0, [["text", "too small"]]),
-    ("| Any other | None |", "external f(n: UInt) { require n > 5 }", [2], {}, 0, [None]),
-    ("| Any other | None |", "external f(n: UInt) where n > 5 { require n > 9 else B() }", [2], {}, 0, [None]),
-    ("If the values of an error have no value themselves or do not fit their types, the call reverts without data.", "external f(n: UInt) { require n > 5 else A(n - 5) }", [2], {}, 0, [None]),
-    ("If the values of an error have no value themselves or do not fit their types, the call reverts without data.", "external f(n: UInt) { require n > 5 else A(n + 2^256) }", [2], {}, 0, [None]),
-    ("the first one counts: the calldata and the ether", "external f(n: UInt) { require n > 5 else B() }", [2], {}, 1, [None]),
-    ("then the statements in the order of the text", "external f(n: UInt) { require n > 5 else A(n) require n > 9 else B() }", [2], {}, 0, [["error", "A", [2]]]),
-    ("then the statements in the order of the text", "external f(n: UInt) { require n > 5 else A(n) require n > 9 else B() }", [7], {}, 0, [["error", "B", []]]),
-    ("So `x -= n` with too large an `n` loses against a `require` further down.", "external f(n: UInt) { x -= n require n < 5 else B() }", [7], {"x": 3}, 0, [["error", "B", []]]),
-    ("Changes come last.", "external f(n: UInt) { x -= n require n < 9 else B() }", [7], {"x": 3}, 0, [None]),
-    ("Changes come last.", "external f(n: UInt) { Member(caller).units += n }", [7], {("Member.units", 1): 2**256 - 1}, 0, [None]),
-    ("Only a call with `during` checks the changes above it at once.", "external g() { } external f(n: UInt) { x -= n let ok = call asset.transfer(self, 0) during (g) require n < 5 else B() }", [7], {"x": 3}, 0, [None]),
-    ("Only a call with `during` checks the changes above it at once.", "external g() { } external f(n: UInt) { x -= n let ok = call asset.transfer(self, 0) require n < 5 else B() }", [7], {"x": 3}, 0, [["error", "B", []]]),
-    ("`require a - b > 0 else TooSmall()` gives no data if `b` is greater than `a`", "external f(a: UInt, b: UInt) { require a - b > 0 else B() }", [2, 7], {}, 0, [None]),
-    ("neither does a `let left = a - b` above the `require`", "external f(a: UInt, b: UInt) { let left = a - b require a > b else B() }", [2, 7], {}, 0, [None]),
-    ("Write `require a > b else TooSmall()` first.", "external f(a: UInt, b: UInt) { require a > b else B() let left = a - b return left }", [2, 7], {}, 0, [["error", "B", []]]),
-    ("Write `require a > b else TooSmall()` first.", "external f(a: UInt, b: UInt) { require a > b else B() let left = a - b return left }", [7, 2], {}, 0, 5),
+    ("| `require c`, and every other reason | None |", "external f(n: UInt) { require n > 5 }", [2], {}, 0, [None]),
+    ("| `require c`, and every other reason | None |", "external f(n: UInt) where n > 5 { require n > 9 else B() }", [2], {}, 0, [None]),
+    ("**An error whose values have no value gives no data.** The same holds if one does not fit its type.", "external f(n: UInt) { require n > 5 else A(n - 5) }", [2], {}, 0, [None]),
+    ("**An error whose values have no value gives no data.** The same holds if one does not fit its type.", "external f(n: UInt) { require n > 5 else A(n + 2^256) }", [2], {}, 0, [None]),
+    ("1. The arguments and the ether. 2.", "external f(n: UInt) { require n > 5 else B() }", [2], {}, 1, [None]),
+    ("2. The statements in the order of the text", "external f(n: UInt) { require n > 5 else A(n) require n > 9 else B() }", [2], {}, 0, [["error", "A", [2]]]),
+    ("2. The statements in the order of the text", "external f(n: UInt) { require n > 5 else A(n) require n > 9 else B() }", [7], {}, 0, [["error", "B", []]]),
+    ("So `left -= count` with too large a `count` loses against a `require` further down.", "external f(n: UInt) { x -= n require n < 5 else B() }", [7], {"x": 3}, 0, [["error", "B", []]]),
+    ("3. The changes of the fields. They come last", "external f(n: UInt) { x -= n require n < 9 else B() }", [7], {"x": 3}, 0, [None]),
+    ("3. The changes of the fields. They come last", "external f(n: UInt) { Member(caller).units += n }", [7], {("Member.units", 1): 2**256 - 1}, 0, [None]),
+    ("Only a call with [`during`](calls.md) checks the changes above it at once", "external g() { } external f(n: UInt) { x -= n let ok = call asset.transfer(self, 0) during (g) require n < 5 else B() }", [7], {"x": 3}, 0, [None]),
+    ("Only a call with [`during`](calls.md) checks the changes above it at once", "external g() { } external f(n: UInt) { x -= n let ok = call asset.transfer(self, 0) require n < 5 else B() }", [7], {"x": 3}, 0, [["error", "B", []]]),
+    ("An expression without a value counts where it stands.", "external f(a: UInt, b: UInt) { require a - b > 0 else B() }", [2, 7], {}, 0, [None]),
+    ("This method never gives its error, because `price - cost` has no value first", "external f(a: UInt, b: UInt) { let left = a - b require a > b else B() }", [2, 7], {}, 0, [None]),
+    ("Write the `require` above the `let`.", "external f(a: UInt, b: UInt) { require a > b else B() let left = a - b return left }", [2, 7], {}, 0, [["error", "B", []]]),
+    ("Write the `require` above the `let`.", "external f(a: UInt, b: UInt) { require a > b else B() let left = a - b return left }", [7, 2], {}, 0, 5),
 ]
 # A sentence about the list of reasons, a body, and a part of the list.
 LISTED = [
@@ -250,8 +250,9 @@ REFUSALS = ({0: [20, 1600, 18], 1: [[None], [None], [["error", "NotPaid", [18]]]
 
 def main():
     page = (ROOT / "docs/core-language.md").read_text()
-    flat, failures = " ".join(page.split()), []
-    failures += [f"the page does not say: {text}" for text in {row[0]: 0 for row in (*READ, *PLAYED, *LISTED)} if text not in flat]
+    reference = [p.read_text() for p in sorted((ROOT / "docs/reference").glob("*.md"))]
+    flat, failures = " ".join(" ".join([page, *reference]).split()), []
+    failures += [f"no page says: {text}" for text in {row[0]: 0 for row in (*READ, *PLAYED, *LISTED)} if text not in flat]
     # The page names exactly the words that the parser keeps for itself.
     listed = re.findall(r"`(\w+)`", re.search(r"These words cannot be names: (.*?)\.\n", page)[1])
     kept = re.findall(r'"(\w+)"', re.search(r"def reserved : List String :=\s*\[(.*?)\]", (ROOT / "Hence/Core/Spec/Parse.lean").read_text(), re.S)[1])

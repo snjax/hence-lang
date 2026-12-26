@@ -59,7 +59,7 @@ Peer        = name [ ( "assumed" | "certified" ) name ] .
 
 An interface needs only the methods that you call. Mark those with `view` that change nothing. The EVM then forbids every change during the call. Mark those with `payable` that accept ether.
 
-`==` and `!=` compare an endpoint with another one, a record, `caller`, `self` and `zero`, as in `require token != other && token != self`.
+`==` and `!=` compare an endpoint with another one, a record, `caller`, `self` and `zero`, also in the constructor: `require token != other && token != self`.
 
 An address alone has no methods:
 
