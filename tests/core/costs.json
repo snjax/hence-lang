@@ -30,11 +30,11 @@
    "examples/fixed/Token.hence"
   ],
   "paths": {
-   "3.9/27 exchange(int128,int128,uint256,uint256), round of the loop": 26645,
-   "3.10/27 exchange(int128,int128,uint256,uint256), start of the loop": 23235,
-   "2.12/14 fund(uint256[3]), success": 41963
+   "3.9/27 exchange(int128,int128,uint256,uint256), round of the loop": 27526,
+   "3.10/27 exchange(int128,int128,uint256,uint256), start of the loop": 23357,
+   "2.12/14 fund(uint256[3]), success": 45098
   },
-  "code": "c357f7fc17a517c6"
+  "code": "974c7fedf63fdb2e"
  },
  "examples/core/ThreePool.hence": {
   "callees": [
@@ -62,10 +62,10 @@
  },
  "tests/core/unseen/Loan.hence": {
   "paths": {
-   "6.12/18 liquidate(address,uint256), revert": 83138,
-   "4.14/16 borrow(uint256), success": 42193,
-   "7.4/6 debtOf(address), success": 46566,
-   "6.8/18 liquidate(address,uint256), round of the loop": 22779
+   "6.12/18 liquidate(address,uint256), revert": 83795,
+   "4.14/16 borrow(uint256), success": 46405,
+   "7.4/6 debtOf(address), success": 46517,
+   "6.8/18 liquidate(address,uint256), round of the loop": 23230
   },
   "code": "c110c4734ad14317"
  },

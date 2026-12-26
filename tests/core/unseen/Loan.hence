@@ -27,6 +27,8 @@ contract Loan {
   state rate: UInt
   state index, updated: UInt
   state shares: uint256
+  // Otherwise the collateral of one borrower could be lent to another.
+  invariant cash != pledge
   invariant sum(Borrower.share) == shares
   invariant unit <= index
   invariant rate <= unit
@@ -38,7 +40,7 @@ contract Loan {
   event Seized(address, address, UInt)
 
   constructor(money: Asset, security: Asset, source: Source, yearly: UInt) {
-    require yearly <= unit
+    require money != security && yearly <= unit
     cash = money
     pledge = security
     feed = source

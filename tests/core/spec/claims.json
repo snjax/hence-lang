@@ -354,11 +354,12 @@
   "19 open"
  ],
  "examples/pools/Pool.hence": [
-  "20 refuted unchecked",
   "21 proved",
-  "22 proved",
-  "22 proved",
-  "23 refuted unchecked"
+  "22 refuted unchecked",
+  "23 proved",
+  "24 proved",
+  "24 proved",
+  "25 refuted unchecked"
  ],
  "examples/rates/Clock.hence": [
   "3 proved"
@@ -1707,19 +1708,20 @@
   "21 proved"
  ],
  "tests/core/unseen/Farm.hence": [
-  "25 refuted",
-  "26 proved",
-  "27 proved",
-  "28 proved",
+  "28 refuted",
   "29 proved",
   "30 proved",
-  "31 proved"
- ],
- "tests/core/unseen/Loan.hence": [
-  "30 refuted",
   "31 proved",
   "32 proved",
+  "33 proved",
   "34 proved"
+ ],
+ "tests/core/unseen/Loan.hence": [
+  "31 proved",
+  "32 refuted",
+  "33 proved",
+  "34 proved",
+  "36 proved"
  ],
  "tests/core/unseen/ManagedFund.hence": [
   "16 refuted",
@@ -2374,5 +2376,13 @@
  ],
  "tests/core/theorems/ordinary/Careless.hence": [
   "11 proved"
+ ],
+ "tests/core/refute/ThreePoolEqualTokens.hence": [
+  "48 proved",
+  "49 proved",
+  "50 proved",
+  "51 proved",
+  "51 proved",
+  "51 proved"
  ]
 }

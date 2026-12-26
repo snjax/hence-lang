@@ -1,3 +1,6 @@
+// NOT A MODEL FOR A FARM. It has a mistake on purpose, as an example that the search for counterexamples finds: nothing requires that the
+// staked token and the reward token differ. If both are the same, rewards are paid out of the stakes, and the last farmers cannot leave.
+//
 // A farm pays a fixed number of reward tokens per second, shared by all who have staked. The reward for one staked
 // token since the start is a running sum, and each farmer remembers the part of it that was before their time.
 interface ERC20 {
