@@ -1,4 +1,4 @@
-import Hence.Core.Exec.Goal
+import Hence.Core.Exec.Build
 
 /-! An entry of a table that stands in the code, read with a key of the input, is one word and one path. -/
 open Hence.Core.Exec
@@ -22,3 +22,13 @@ def product : List UInt8 := [0x60,33,0x02]
 #guard (ends {reads product with holes := [(55,32),(121,32)]}).map (·.length) = some 4
 -- The places are too narrow for the word that is read.
 #guard (ends {reads product with holes := [(55,20),(88,20),(121,20)]}).map (·.length) = some 4
+
+open Hence.Core in
+/-- A package whose only field in the code is a word of the string `name`. -/
+def stringWord (part : Piece) : Package :=
+  {spec := {name := "S", creation := {name := "constructor", body := .stop}}, runtime := [], layout := {entries := []},
+   places := [], gas := [], idle := 0, holes := [{start := 1, field := "name", part}]}
+
+-- A word of a long string is no field of the code, so no creation is accepted with it. The whole entry may stand there.
+#guard !(stringWord .long).codeOnly
+#guard (stringWord .whole).codeOnly
