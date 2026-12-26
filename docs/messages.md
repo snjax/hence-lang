@@ -1882,6 +1882,18 @@ An error is declared before a `require` can use it. A text in quotes needs no de
   }
 ```
 
+### `` `else invalid` describes code that exists already. The compiler never writes INVALID ``
+
+Some old contracts end a call with the instruction INVALID, which takes all gas. A specification of such a contract can say so, but a new contract does not need it: without `else` the call reverts without data and keeps the rest of the gas.
+
+```diff
+  contract A {
+    state last: UInt
+-   external set(n: UInt) { require n > last else invalid last = n }
++   external set(n: UInt) { require n > last last = n }
+  }
+```
+
 ### `expected {`
 
 Braces stand around each branch, also around a single statement.
