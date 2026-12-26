@@ -6,8 +6,9 @@ The round starts after the engine is frozen. The operator sends you the frozen c
 
 ## What to read
 
-* [Core language](core-language.md) for the source format
-* [State of the beta](beta.md), [Troubleshooting](troubleshooting.md) and [Trust assumptions](trust.md#core-engine) if you need them
+* [Language reference](reference/index.md), with the [grammar](reference/hence.ebnf), for the source format
+* [A tour of Hence](tour.md), [Writing good specifications](specifications.md) and [Patterns](patterns.md) for the first steps
+* [Commands](cli.md), [Messages](messages.md), [State of the beta](beta.md), [Troubleshooting](troubleshooting.md) and [Trust assumptions](trust.md#core-engine) if you need them
 * Anything about DeFi that is not part of this project
 
 Do not read the source code, tests, examples, issues or design notes of Hence, and do not ask its developers for help. If the documentation is unclear, write down the question and the answer you assumed. The operator can only answer by improving the public documentation for everyone. If you use an AI assistant, give it the same material only, and tell us which one you used.

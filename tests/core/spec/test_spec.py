@@ -549,9 +549,6 @@ def main():
             golden.write_text(json.dumps(got, indent=1) + "\n")
         elif json.loads(golden.read_text()) != got:
             failures.append(f"{golden.name} differs")
-    # Every `hence` block of the language page that is a complete file has to parse.
-    page = ROOT / "docs/core-language.md"
-    blocks = re.findall(r"```hence\n((?:contract|interface) .*?)```", page.read_text(), re.S) if page.exists() else []
     with tempfile.TemporaryDirectory() as tmp:
         for k, forms in enumerate(SAME):
             got = []
@@ -590,12 +587,6 @@ def main():
         path.write_text(CHANGING)
         if any(m["view"] for m in json.loads(run(path).stdout)["methods"]):
             failures.append("a method that changes something is a view")
-        for k, block in enumerate(blocks):
-            path = Path(tmp) / f"block{k}.hence"
-            path.write_text(block)
-            answer = run("--check", path)
-            if answer.returncode:
-                failures.append(f"{page.name}, block {k + 1}: {answer.stdout}")
         for k, (lines, expected) in enumerate(ABI):
             path = Path(tmp) / f"abi{k}.hence"
             path.write_text("contract C {" + OUTSIDE + (f"  abi {{ {lines} }}\n" if lines else "") + "}")
@@ -639,7 +630,7 @@ def main():
     failures += wrong
     for f in failures:
         print("FAIL", f)
-    print(f"{len(files)} sources, {count} random expressions and lists of statements, {claims} random claims, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(APART)} with two changes of a field, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(SAME)} pairs of notations, {len(READ)} lists of readings, {len(COUNTED)} lists of counters, {len(ASSUMED)} assumptions, {len(blocks)} documentation blocks, {len(failures)} failures")
+    print(f"{len(files)} sources, {count} random expressions and lists of statements, {claims} random claims, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(APART)} with two changes of a field, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(SAME)} pairs of notations, {len(READ)} lists of readings, {len(COUNTED)} lists of counters, {len(ASSUMED)} assumptions, {len(failures)} failures")
     return bool(failures)
 
 

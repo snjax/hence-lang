@@ -38,7 +38,7 @@ SECTIONS = {
     "Examples": {"docs/incidents.md": "DeFi incidents",
                  "docs/amm.md": "Balancer and Bunny"},
     "The beta": {"docs/beta.md": "State of the beta", "BETA.1.md": "Release notes and limits", "docs/trust.md": "What you have to trust",
-                 "docs/pair-brief.md": "Brief for independent authors", "docs/core-language.md": "Language of beta.1"},
+                 "docs/pair-brief.md": "Brief for independent authors"},
 }
 # Pages for those who work on Hence itself.
 UNLISTED = {"docs/pair-round.md"}
