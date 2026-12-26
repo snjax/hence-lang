@@ -24,6 +24,15 @@ def W.heavy : W → Bool
   | .bin .mul .. | .bin .div .. | .bin .mod .. | .mulmod .. | .ite .. | .sel .. | .tsel .. => true
   | t => 24 ≤ t.weight
 
+/-- The mask `m` of the lowest bits changes nothing on a word that has no others, such as an address that is masked again. -/
+def W.idles (path : List Fact) (m : Nat) (a : W) : Bool :=
+  m < modulus && m+1 == 2^(m+1).log2 && (a.range path 8).2 ≤ m
+
+def W.unmask (path : List Fact) (t : W) : W :=
+  match t with
+  | .bin .and (.lit m) a | .bin .and a (.lit m) => if a.idles path m then a else t
+  | _ => t
+
 /-- A computed value that the path condition fixes, such as a known selector. A signed comparison of two words with
 the same known sign becomes the usual one. -/
 def W.resolve (path : List Fact) (t : W) : W :=
@@ -32,7 +41,7 @@ def W.resolve (path : List Fact) (t : W) : W :=
     match (a.range path 8).sign, (b.range path 8).sign with
     | some p, some q => if p = q then .mkBin .lt a b else .lit (if p then 1 else 0)
     | _, _ => t
-  | .bin .. | .un .. => let t := t.cancel; let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
+  | .bin .. | .un .. => let t := t.cancel.unmask path; let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
   | _ => t
 
 def Sym.settle (s : Sym) : Sym :=
@@ -224,6 +233,26 @@ inductive Leaf.Ends (σ : Val) (j : Journal) (p : Process) (l : Leaf) : Prop whe
 def Covers (ρ : Val) (vars : Nat) (j : Journal) (p : Process) (ls : List Leaf) : Prop :=
   ∃ σ, Agree vars ρ σ ∧ σ.WF ∧ ∃ l ∈ ls, l.state.holds σ ∧ l.Ends σ j p
 
+theorem W.idles_den (wf : ρ.WF) (path : s.holds ρ) {m : Nat} {a : W} (h : a.idles s.path m = true) :
+    (W.lit m).den ρ &&& a.den ρ = a.den ρ := by
+  simp only [W.idles,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at h
+  obtain ⟨⟨small,all⟩,le⟩ := h
+  have r := a.range_has wf path 8
+  have lt : a.den ρ < 2^(m+1).log2 := by rw [← all]; exact Nat.lt_succ_of_le (Nat.le_trans r.2 le)
+  have e : m = 2^(m+1).log2-1 := Nat.eq_sub_of_add_eq all
+  rw [W.den,Nat.mod_eq_of_lt small,e,Nat.and_comm,Nat.and_two_pow_sub_one_eq_mod,Nat.mod_eq_of_lt lt]
+
+theorem W.unmask_den (wf : ρ.WF) (path : s.holds ρ) (t : W) : (t.unmask s.path).den ρ = t.den ρ := by
+  unfold unmask
+  split
+  · split
+    · next h => rw [W.den,Bin.eval,W.idles_den wf path h]
+    · rfl
+  · split
+    · next h => rw [W.den,Bin.eval,Nat.and_comm,W.idles_den wf path h]
+    · rfl
+  · rfl
+
 theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
     (t.resolve s.path).den ρ = t.den ρ := by
   have fixed (u : W) : (let r := u.range s.path 8; if r.1 = r.2 then W.lit r.1 else u).den ρ = u.den ρ := by
@@ -264,8 +293,8 @@ theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
     split
     · next ha hb => rw [signed a b ha hb,W.den]; rfl
     · rfl
-  · exact (fixed _).trans (W.cancel_den wf _)
-  · exact (fixed _).trans (W.cancel_den wf _)
+  · exact (fixed _).trans ((W.unmask_den wf path _).trans (W.cancel_den wf _))
+  · exact (fixed _).trans ((W.unmask_den wf path _).trans (W.cancel_den wf _))
   · rfl
 
 theorem At.settle (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) : At ρ s.settle p := by
