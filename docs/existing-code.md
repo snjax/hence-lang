@@ -42,6 +42,7 @@ Never change the bytes, and never make the specification say less so that the pr
 | `proposals` | An equation that held in every state seen. It is a guess. Add it if the proof needs it |
 | `proof.open`, with `taken by` | A real call takes this path, and both sides agree on it. The proof lacks a fact |
 | `proof.open`, without a call | Nothing came there. Often an invariant is missing that rules it out |
+| `proof.open`, "it waits for" | Others can call an unfinished method while this one runs. Finish that method first |
 | `proof.loops` | No invariant was found for this loop. Write it into `cuts` and `loops` of `link.json`, in the form of `loops.json` |
 | `not linked` | Name the table of the code in `link.json`, as in `{"tables": {"Account.count": "count"}}`. The names stand in `lift.json` under `tables` |
 
@@ -56,11 +57,16 @@ Never change the bytes, and never make the specification say less so that the pr
 | A failed `assert` or index before Solidity 0.8, which takes all gas | `require x else invalid` |
 | A square root in a loop | `let z = max ? { z * z <= x }`. The invariant of the loop is searched for |
 | An internal function | Its statements at the place of the call |
+| A token that may answer nothing | `Token.transfer(address, uint256): bool?` in the `abi` section, and `require answer else "text"` |
+| An event without `indexed` | Its signature in the `abi` section, as in `event Moved(address, uint256)`. Otherwise the first three addresses are indexed |
+| An address that another contract answers and that is called next | The interface answers with an endpoint, as in `move(address): Token` |
 | Changes before a call | The same order. The proof compares what a reentrant call sees |
 
 ## What has no words yet
 
 - calldata that is too short, which Solidity 0.4 and Vyper 0.2 accept
 - surplus bits above an address or a small number, which Solidity before 0.8 cuts off
+- a reason of its own for a call that fails, or for an address without a contract, as in SafeERC20 of OpenZeppelin
+- the number of the block and the id of the chain
 - a fallback that answers unknown selectors, such as the one of WETH9
 - `delegatecall`, signed integers and arguments of type `bytes4`

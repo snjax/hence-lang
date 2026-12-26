@@ -111,7 +111,7 @@ def parts(x):
             todo += [y for y in x if isinstance(y, tuple)]
 
 
-ATOMS = {"calldataload", "calldatasize", "replysize", "replyword", "load", "tload", "phi", "unknown", "hashbytes", "hash", "ok", "created", "fixed", "extcodesize"}
+ATOMS = {"calldataload", "calldatasize", "replysize", "replyword", "load", "tload", "phi", "unknown", "hashbytes", "hash", "ok", "created", "fixed", "extcodesize", "extcodehash"}
 
 
 def leaves(x):

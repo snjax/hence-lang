@@ -1043,6 +1043,9 @@ def annotate(trees, spec):
     return cuts, rows, missing
 
 
+PAID = 2**24        # the gas of a transaction. A bound above it says nothing, so the method gets none
+
+
 def gas(tree, bounds):
     """The most gas of a method, if BOUNDS has the most rounds of each loop by its number. None if one is missing."""
     known = {}      # paths join, so a block can stand behind many of them
@@ -1136,7 +1139,8 @@ def main():
     cuts, rows, missing = annotate({name: tree}, {"methods": [ask["method"]]})
     bounds = {int(pc): n for pc, n in ask["given"].items()} | {int(r["cut"].rpartition("@")[2]): r["bound"] for r in rows}
     heads = {b.end[1].number: bounds.get(b.end[1].pc) for b in nodes(tree) if b.end[0] == "loop"}
-    json.dump({"cuts": cuts, "loops": rows, "gas": gas(tree, {k: n for k, n in heads.items() if n is not None}),
+    price = gas(tree, {k: n for k, n in heads.items() if n is not None})
+    json.dump({"cuts": cuts, "loops": rows, "gas": price if price is not None and price < PAID else None,
                "missing": [{"pc": pc, "why": why} for _, pc, why in missing]}, sys.stdout)
 
 

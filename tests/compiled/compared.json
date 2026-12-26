@@ -184,6 +184,7 @@
  "Purse/vyper-0.4.3-legacy-gas": ["open: take", "status: (unknown method)"],
  "Purse/vyper-0.4.3-legacy-none": ["open: take", "status: (unknown method)"],
  "Purse/vyper-0.4.3-venom-gas": ["open: take", "status: (unknown method)"],
+ "Sweep/solc-0.6.12-legacy-200": ["open: sweep"],
  "Text/solc-0.4.24-legacy-1000000": ["open: same", "open: say", "open: size"],
  "Text/solc-0.4.24-legacy-200": ["open: same", "open: say", "open: size"],
  "Text/solc-0.4.24-legacy-off": ["open: same", "open: say", "open: size"],

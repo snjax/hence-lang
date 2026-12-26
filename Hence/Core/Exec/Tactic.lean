@@ -4712,11 +4712,6 @@ private def clocked (k : Known) (g : MVarId) (ticks : MetaM Expr) : MetaM MVarId
       (← mkAppM ``LT.lt #[time,mkNatLit (2^n)])) `clock
   return g
 
-/-- The source of this method can fail with `invalid`. -/
-private def throws (method : Name) : MetaM Bool := do
-  let some e := (← getConstInfo method).value? | return false
-  return (e.find? (·.isConstOf ``Spec.Reason.invalid)).isSome
-
 /-- One path of one method. -/
 def path (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 9 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free,`later]
@@ -4772,8 +4767,9 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     if ← withReducible ro.assumptionCore then
       kind.refl; view.refl
       long size
-    else if ← throws k.method then
-      -- the code comes to INVALID, and it has to be exactly where the source fails with this reason
+    else
+      -- The code comes to INVALID, and it has to be exactly where the source fails with this reason. A source without the
+      -- reason leaves only a path that is impossible, such as the test of a divisor that cannot be zero.
       saved.restore
       let (kind :: old :: hs :: rest) ← g.applyConst ``Exec.asks_invalid | throwError "invalid"
       kind.refl
@@ -4783,7 +4779,6 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
       let some fails ← given fails | return
       let (other,fails) ← fails.intro `other
       cases_ k (← fails.tryClear other) wf σ valid s later free
-    else throwError "the code throws on this path, and it is not proved that the call is static"
   | .reverted =>
     let (kind :: is :: old :: hs :: rest) ← g.applyConst ``Exec.asks_reverted | throwError "reverted"
     kind.refl

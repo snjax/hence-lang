@@ -51,12 +51,14 @@ def reason(pieces):
     whole = len(pieces) == 1 and isinstance(pieces[0], bytes)
     if whole and len(data) == 36 and data[:4] == bytes.fromhex("4e487b71"):
         return {"panic": int.from_bytes(data[4:], "big")}
-    if whole and data[:4] == bytes.fromhex("08c379a0") and len(data) >= 68:
-        n = int.from_bytes(data[36:68], "big")
-        try:
-            return {"text": data[68:68+n].decode()}
-        except UnicodeDecodeError:
-            return "unknown"
+    first = pieces[0] if isinstance(pieces[0], bytes) else b""
+    if first[:4] == bytes.fromhex("08c379a0") and len(first) >= 68:
+        n = int.from_bytes(first[36:68], "big")
+        if whole or len(first) >= 68+n:     # behind the text there can be memory that nobody has written
+            try:
+                return {"text": first[68:68+n].decode()}
+            except UnicodeDecodeError:
+                return "unknown"
     if all(not isinstance(p, bytes) and p[0] == "reply" for p in pieces):
         return {"reply": pieces[0][1]}
     if isinstance(pieces[0], bytes) and len(pieces[0]) >= 4:
@@ -68,11 +70,14 @@ def idle(w, known):
     """The most gas of an input that selects no method. A dispatcher compares the selector with numbers or takes a place in a
     table from it, so neighbours of the known ones and many small numbers reach every way through it. None if one goes on into a loop or gets lost."""
     probes = {0, 2**32-1, *range(256)} | {(s+d) % 2**32 for s in known for d in (-1, 1)}
+    prices = []
     try:
-        trees = [w.run(s) for s in sorted(probes-known)] + [w.run(s << 8, brief=True) for s in range(256)] + [w.run(None, data=False)]
+        for how in [{"data": False}, *({"selector": s} for s in sorted(probes-known)), *({"selector": s << 8, "brief": True} for s in range(256))]:
+            prices.append(price(tree := w.run(**how)))
+            if prices[-1] is None or not fails(tree):       # code that answers unknown calls has more to do than to refuse them
+                break
     except walk.Lost:
         return None
-    prices = [price(t) for t in trees]
     return None if None in prices else max(prices)
 
 

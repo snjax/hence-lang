@@ -7,7 +7,8 @@
     test_core_import.py --prove ...     lets the checker prove each complete draft, and only prints what comes out
 
 tests/compiled/compared.json has what is left for each build: the methods without a draft and the differences. A build
-without any is missing there."""
+without any is missing there. tests/forms has small sources with forms that real projects use, one build of each, and the
+draft that it gives."""
 import argparse
 import collections
 from concurrent.futures import ThreadPoolExecutor
@@ -19,7 +20,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
-FOLDER = ROOT/"tests/compiled"
+FOLDER, FORMS = ROOT/"tests/compiled", ROOT/"tests/forms"
 STORED = FOLDER/"compared.json"
 SOME = ("solc-0.8.13-ir-200", "solc-0.8.36-legacy-off", "vyper-0.4.3-venom-gas")
 
@@ -45,7 +46,9 @@ def build(folder, prove=False):
     with TemporaryDirectory(prefix="hence-import-") as tmp:
         report = compare(folder, Path(tmp)/"work", *["--prove", "--jobs", "1"]*prove)
         if not prove:
-            return left(report)
+            draft = folder/"draft.hence"
+            other = draft.is_file() and draft.read_text() != next((Path(tmp)/"work").glob("*.hence")).read_text()
+            return left(report)+["the draft is not the stored one"]*other
         proof = report.get("proof", {"status": report["verdict"]})
         first = next(iter(proof.get("open", [])), {})
         why = proof.get("why") or first and f"{first['method']}, {first['path']}: {first['goal']}"
@@ -83,7 +86,8 @@ def main():
     p.add_argument("--prove", action="store_true")
     p.add_argument("--jobs", type=int, default=1)
     a = p.parse_args()
-    folders = [f.parent for f in sorted(FOLDER.glob("*/*/build.json")) if re.search(a.filter, str(f.parent)) and (a.all or f.parent.name in SOME)]
+    folders = [f.parent for f in sorted([*FOLDER.glob("*/*/build.json"), *FORMS.glob("*/*/build.json")])
+               if re.search(a.filter, str(f.parent)) and (a.all or f.parent.name in SOME or FORMS in f.parents)]
     if not folders:
         sys.exit("no build has this name")
     if a.prove:

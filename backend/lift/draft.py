@@ -16,6 +16,8 @@ from .term import WORD, mask, op, signed
 from .walk import Block, nodes
 
 ONE = ("callvalue",)
+LOOKS = "extcodesize", "extcodehash"        # whether a contract is there
+NOTHING = 0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470        # the hash of an account without code
 
 
 class Unsaid(Exception):
@@ -156,7 +158,7 @@ def sizes(x):
         return frozenset([x])
     if x[0] == "sum":
         parts = [sizes(t) for t, _ in x[2]]
-    elif x[0] in ("load", "tload", "phi", "calldataload", "replyword", "unknown", "hashbytes", "hash", "ok", "created", "fixed", "extcodesize") or len(x) == 1:
+    elif x[0] in ("load", "tload", "phi", "calldataload", "replyword", "unknown", "hashbytes", "hash", "ok", "created", "fixed", *LOOKS) or len(x) == 1:
         return None
     else:
         parts = [sizes(y) for y in x[1:]]
@@ -588,7 +590,9 @@ class Path:
     def decided(self, c, truth):
         """Whether the path already says that C is TRUTH."""
         if c[0] == "eq" and not truth:
-            return op("sub", c[1], c[2]) in self.positive
+            d = op("sub", c[1], c[2])
+            return d in self.positive or isinstance(d, tuple) and d[0] == "sum" and self.whole(d) and all(signed(k) > 0 for _, k in d[2]) \
+                and signed(d[1]) >= 0 and any(t in self.positive for t, _ in d[2])      # nothing is cut off, and one part is not zero
         if c[0] == "lt" and not truth:
             w = self.wraps(c)
             return op("sub", c[1], c[2]) in self.exact and self.whole(c[1]) and self.whole(c[2]) or w is not None and op("add" if w[0] else "sub", *w[1:]) in self.exact
@@ -707,7 +711,7 @@ class Draft:
 
     def implied(self, c, truth, p):
         """The signature of a method or a call already says it: arguments and answers of their types, no ether, a contract that is there."""
-        if c == ONE and not truth or c[0] == "extcodesize" and truth or c[0] == "ok" and truth:
+        if c == ONE and not truth or c[0] in LOOKS and truth or c[0] == "ok" and truth or c[0] == "eq" and c[1] == NOTHING and c[2][0] == "extcodehash" and not truth:
             return True
         if (found := p.possible(c)) is not None:
             return found == {truth}
@@ -747,11 +751,11 @@ class Draft:
         def way(size, value, ok=1):
             """Where the code gets to with this answer, as far as only the answer decides."""
             given, x, y, z = {("replysize", n): size, ("replyword", n, 0): value, ("ok", n): ok}, c, yes, no
-            while (leaves := term.leaves(x)) and all(t in given or t[0] == "extcodesize" for t in leaves):     # the token is there
-                b = y if at(x, given | {t: 1 for t in leaves if t[0] == "extcodesize"}) else z
+            while (leaves := term.leaves(x)) and all(t in given or t[0] in LOOKS for t in leaves):     # the token is there
+                b = y if at(x, given | {t: 1 for t in leaves if t[0] in LOOKS}) else z
                 while b.end[0] == "join" and not b.steps and b is not until:
                     b = b.end[1]
-                if b is until or b.end[0] != "if" or any(x[0] != "read" or x[2][0] != "extcodesize" for x in b.steps):
+                if b is until or b.end[0] != "if" or any(x[0] != "read" or x[2][0] not in LOOKS for x in b.steps):
                     return b
                 x, y, z = b.end[1:4]
             return b if x is not c else None
@@ -760,7 +764,11 @@ class Draft:
         if None in good or any(b is None or b.end[0] != "revert" for b in bad) or fails(good[2]) or not all(same(good[2], b) for b in good):
             return None
         self.lenient.add(self.asked[n])
-        return f"require {answer[0][0]}{self.otherwise(bad[0].end[1], p)}", good[2]
+        lines = [f"require {answer[0][0]}{self.otherwise(bad[0].end[1], p)}"]
+        lost = way(0, 0, 0)
+        if lost is not None and lost.end[0] == "revert" and (why := self.otherwise(lost.end[1], p)):
+            lines.insert(0, f"// TODO if this call fails without data, the reason is {why[6:]}")
+        return lines, good[2]
 
     def refuses(self, b, given):
         """Whether every way from here on fails for these lengths."""
@@ -911,8 +919,8 @@ class Draft:
                 if other:
                     yes, no = no, yes
                 if (found := self.either(c, yes, no, p, until)) is not None:
-                    text, b = found
-                    out.append(pad+text)
+                    lines, b = found
+                    out += [pad+x for x in lines]
                     continue
                 if (good := self.settled(c, yes, no, p)) is not None:
                     b = good
@@ -927,7 +935,12 @@ class Draft:
                 for bad, good, truth in ((no, yes, True), (yes, no, False)):
                     if not bad.steps and bad.end[0] in ("revert", "invalid"):
                         plain = bad.end[0] == "revert"
-                        if not (p.decided(c, truth) or plain and reason(bad.end[1]) == "empty" and self.implied(c, truth, p)):
+                        if p.decided(c, truth) or plain and reason(bad.end[1]) == "empty" and self.implied(c, truth, p):
+                            pass
+                        elif any(x[0] in LOOKS for x in term.leaves(c)) and self.implied(c, truth, p):
+                            line = f"{pad}// TODO if there is no contract, the reason is {self.otherwise(bad.end[1], p)[6:] if plain else 'another one'}"
+                            out += [line]*(line not in out)
+                        else:
                             out.append(f"{pad}require {p.test(c, truth)}{self.otherwise(bad.end[1], p) if plain else ' else invalid'}")
                         p.learn(c, truth)
                         b = good
@@ -976,7 +989,7 @@ class Draft:
                 p.said["left", x[1]] = name
             elif x[0] == "fails":
                 out.append(f"{pad}// TODO the loop can fail{self.otherwise(x[1].end[1], p) if x[1].end[0] == 'revert' else ' and take all gas'}, as in {x[2]} of {x[3]} runs")
-            elif x[0] == "read" and x[2][0] == "extcodesize" or x[0] == "read" and (x[2][0] == "selfbalance" or x[2][0] == "balance" and x[2][2] == ("self",)) and not p.answers:
+            elif x[0] == "read" and x[2][0] in LOOKS or x[0] == "read" and (x[2][0] == "selfbalance" or x[2][0] == "balance" and x[2][2] == ("self",)) and not p.answers:
                 pass        # a condition shows it
             elif x[0] == "call" and x[2][0] in ("call", "staticcall"):
                 self.ask(p, x, pad, out)
@@ -1041,6 +1054,8 @@ class Draft:
             row = p.tables(x[2])[0][0]
         elif x[0] == "calldataload" and x[1] in p.inputs:
             row = p.inputs[x[1]]
+        elif x[0] == "replyword" and p.answer(x) and x[1] in self.asked:       # the address is what another contract has answered
+            row = self.asked[x[1]], x[2]//32
         else:
             raise Unsaid(f"a call to {term.show(x)}")
         name = p.value(to)
@@ -1060,6 +1075,9 @@ class Draft:
 
     def place(self, row):
         """What names a field, an immutable or an argument in both rounds of a draft."""
+        if isinstance(row, tuple) and isinstance(row[0], tuple):
+            (asked, signature), i = row
+            return f"{asked[0]}.{asked[1]}.{signature}", signature.partition("(")[0]+(f"_{i+1}" if i else "")
         return (self.current, row[0]) if isinstance(row, tuple) else ("", row["name"])
 
     def typed_at(self, place, type):
@@ -1123,11 +1141,14 @@ class Draft:
         return out
 
     def meet(self, p, t, value):
-        """An address from an argument that goes into a field with an endpoint is one too."""
+        """An address from an argument or an answer that goes into a field with an endpoint is one too."""
         v = bitfield(value, t.get("shift", 0), t.get("bits", 256), p.width)
-        if self.place(t) in self.endpoints and isinstance(v, tuple) and v[0] == "calldataload" and v[1] in p.inputs:
-            self.endpoints.setdefault(self.place(p.inputs[v[1]]), {}).update(self.endpoints[self.place(t)])
-            self.alias[self.place(p.inputs[v[1]])] = self.place(t)
+        if self.place(t) not in self.endpoints or not isinstance(v, tuple):
+            return
+        row = p.inputs.get(v[1]) if v[0] == "calldataload" else (self.asked[v[1]], v[2]//32) if v[0] == "replyword" and p.answer(v) and v[1] in self.asked else None
+        if row:
+            self.endpoints.setdefault(self.place(row), {}).update(self.endpoints[self.place(t)])
+            self.alias[self.place(row)] = self.place(t)
 
     def update(self, p, t, keys, slot, value, pad):
         """The change of one field: a credit or debit where the code adds to what it has read, otherwise a new value."""
@@ -1204,10 +1225,14 @@ def draft(build, trees, tables, way, constructor=None, lifted=None):
     for place, methods in d.endpoints.items():
         faces.setdefault(d.typed_at(place, ""), {}).update(methods)
     out = []
+    homes = {}
+    for place in d.endpoints:
+        homes.setdefault(d.typed_at(place, ""), []).append(place)
     for name, methods in faces.items():
         out.append(f"interface {name}Methods {{")
-        for m in methods.values():
-            outs = ", ".join(d.typed(o["type"]) for o in m["outputs"])
+        for signature, m in methods.items():
+            kinds = [{d.typed_at(d.place(((home, signature), i)), o["type"]) for home in homes[name]} - {"address"} for i, o in enumerate(m["outputs"])]
+            outs = ", ".join(min(k, default="address") for k in kinds)
             out.append("  " + "view "*(m.get("stateMutability") in ("view", "pure")) + f"{m['name']}({', '.join(d.typed(i['type']) for i in m['inputs'])})"
                        + (f": {outs}" if len(m["outputs"]) == 1 else f": ({outs})" if outs else ""))
         out += ["}", ""]
@@ -1237,8 +1262,11 @@ def draft(build, trees, tables, way, constructor=None, lifted=None):
     out += ["  error Panic(uint256)"]*d.panics
     for e in d.errors.values():
         out.append(f"  error {e['name']}({', '.join(d.typed(i['type']) for i in e['inputs'])})")
-    if d.lenient:
-        lines = {f"    {d.typed_at(place, '')}Methods.{signature.replace(',', ', ')}: bool?" for place, signature in d.lenient}
+    lines = {f"    {d.typed_at(place, '')}Methods.{signature.replace(',', ', ')}: bool?" for place, signature in d.lenient}
+    # Without a mark the language indexes the first three addresses.
+    lines |= {f"    event {e['name']}({', '.join(i['type'] for i in e['inputs'])})" for e in d.events.values()
+              if not any(i["indexed"] for i in e["inputs"]) and any(i["type"] == "address" for i in e["inputs"])}
+    if lines:
         out += ["", "  abi {", *sorted(lines), "  }"]
     out += ["", *first, *bodies, "}"]
     return "\n".join(out) + "\n"

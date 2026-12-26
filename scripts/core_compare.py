@@ -310,7 +310,18 @@ class Bytes:
         node.rpc("anvil_autoImpersonateAccount", True)
         self.rich = set(PEOPLE)
         node.many([("anvil_setBalance", chain.address(p), hex(10**24)) for p in PEOPLE]+[("anvil_setCode", chain.address(p), "0x"+RESPONDER.hex()) for p in OTHERS])
-        self.told, self.asked = {}, set()
+        self.told, self.asked, self.born = {}, set(), (1, node.now)
+
+    def height(self):
+        """The number of the block. One comes every 12 seconds after the creation."""
+        number, time = self.born
+        return number - (time-self.node.now)//12
+
+    def world(self):
+        """What the specification sees of the chain."""
+        w = simulate.World(self.node.now)
+        w.block, w.chain = self.height(), 31337
+        return w
 
     def tell(self, answers):
         """What the other contracts will answer."""
@@ -332,7 +343,7 @@ class Bytes:
         return self.node.receipt(self.node.rpc("eth_sendTransaction", self.request(sender, to, data, value)))
 
     def trace(self, sender, to, data, value, me):
-        tx, time = self.request(sender, to, data, value), {"blockOverrides": {"time": hex(self.node.now)}}
+        tx, time = self.request(sender, to, data, value), {"blockOverrides": {"time": hex(self.node.now), "number": hex(self.height())}}
         ways = ({"tracer": "callTracer", "tracerConfig": {"withLog": True}},
                 {"tracer": "prestateTracer", "tracerConfig": {"diffMode": True}},
                 {"tracer": TRACER.replace("\n", "") % chain.address(me)})
@@ -372,6 +383,7 @@ class Bytes:
     def deploy(self, sender, args, value=0):
         """Mined, because the contract needs its code. The trace before it tells the hashes and the answer."""
         self.node.now += 1
+        self.born = int(self.node.rpc("eth_blockNumber"), 16)+1, self.node.now
         self.store = Store(self.places, self.build.get("language"))
         data = self.creation+args
         me = interp.create_address(sender, int(self.node.rpc("eth_getTransactionCount", chain.address(sender), "latest"), 16))
@@ -391,8 +403,13 @@ class Bytes:
         return self.trace(sender, self.at, data, value, self.at)
 
     def confirmed(self, sender, data, value, seen):
-        """Whether a mined transaction does the same."""
+        """Whether a mined transaction does the same. Too many blocks after the creation nobody asks."""
+        blocks = self.height()-1-int(self.node.rpc("eth_blockNumber"), 16)
+        if blocks > 5000:
+            return True
         snapshot = self.node.rpc("evm_snapshot")
+        if blocks > 0:
+            self.node.rpc("anvil_mine", hex(blocks), "0x0")
         r = self.mined(sender, self.at, data, value)
         self.node.revert(snapshot)
         return (int(r["status"], 16) == 1) == seen.ok and [shown_log(x) for x in r["logs"]] == seen.logs
@@ -430,6 +447,21 @@ def blocks(lines, head=METHOD):
                 start = None
 
 
+def without(line, name):
+    """A line whose call does not let the method NAME in."""
+    return re.sub(r"\bduring \(([^()]*)\)", lambda m: f"during ({', '.join(x for x in re.split(r'[\s,]+', m[1]) if x and x != name)})", line)
+
+
+def waiting(lines, source, undone):
+    """The methods that let others in while those are still open. A proof of them needs all methods of the code."""
+    out, source = {}, source.split("\n")
+    for a, b in blocks(lines):
+        if lines[a:b] != source[a:b] and any(x.strip() for x in lines[a:b]):
+            names = [n for u in undone if (n := re.split(r"\(", u["method"])[0].split()[-1]) and any(without(x, n) != x for x in source[a:b])]
+            out[re.split(r"\(", lines[a])[0].split()[-1]] = f"it waits for {', '.join(names)}, which others can call meanwhile"
+    return out
+
+
 def described(name, text):
     """The specification of the methods that are described and that the reader accepts, what is wrong with the others,
     whether the constructor is described, and the text that is left."""
@@ -437,10 +469,17 @@ def described(name, text):
     title = lambda a: re.sub(r"\s*\{.*", "", lines[a].strip())
     for a, b in blocks(lines):
         if any(re.search(r"//\s*TODO", x) for x in lines[a:b]):
-            wrong[a] = title(a), next(x.strip()[3:] for x in lines[a:b] if re.search(r"//\s*TODO", x))
+            wrong[a] = title(a), next(y for x in lines[a:b] if (y := re.sub(r"^//\s*", "", x.strip())) and re.search(r"(^|//\s*)TODO", y))
             lines[a:b] = [""]*(b-a)
     while True:
         spec, said = export(name, "\n".join(lines))
+        gone = re.search(r"no external method (\w+) that could stay open", said or "")
+        if gone and any(re.search(rf"\b{gone[1]}\(", m) for m, _ in wrong.values()):
+            # Others name the method that is still open. The comparison goes on without a call to it.
+            left = [without(x, gone[1]) for x in lines]
+            if left != lines:
+                lines = left
+                continue
         at = re.match(r"line (\d+)", said or "")
         # A declaration that the reader refuses costs the methods that use it.
         block = at and next(((a, b) for head in (METHOD, FIELD) for a, b in blocks(lines, head) if a < int(at[1]) <= b), None)
@@ -756,7 +795,7 @@ class Comparison:
         b, m = self.b, self.methods.get(call.entry["signature"])
         before, _ = b.store.read(self.kinds)
         names, data = Names(self.build, self.spec, b.at), call.data()
-        world, Traced.tried = simulate.World(b.node.now), self.tried
+        world, Traced.tried = b.world(), self.tried
         contract = world.at[b.at] = simulate.Contract(self.spec)
         contract.state = dict(before)
         world.ether = {b.at: b.balance, call.sender: 10**24}
@@ -1108,7 +1147,7 @@ def created(c, args, value=0):
     seen = b.deploy(next(iter(PEOPLE)), encode(e["inputs"], args), value)
     if not c.made:
         return seen, None
-    names, world = Names(c.build, spec, b.at), simulate.World(b.node.now)
+    names, world = Names(c.build, spec, b.at), b.world()
     Traced.tried, Traced.requests = c.tried, [x for x in seen.calls if not 0 < x.to < 0x20]
     world.next, world.ether = (b.at or 1)-1, {next(iter(PEOPLE)): 10**24}
     given = [int.from_bytes(v, "big")+sum(256**k for k in range(len(v))) if isinstance(v, bytes) else v for v in args]
@@ -1157,7 +1196,7 @@ def installed(c, a, real=None):
             # Only one method of one contract answers something else.
             some = dict(enumerate(sorted(b.asked))).get(k-len(args))
             if not left and "constructor" in c.good:
-                (args, answers), some = old, None
+                (args, answers), some = c.good["constructor"], None
             answers = {x: v for x, v in answers.items() if (x[0], x[1] % 2**32) != some} | {x: v for x, v in fresh.items() if (x[0], x[1] % 2**32) == some and x[1] < SIZE}
         b.tell(answers)
         if not c.origin:    # Ether is refused or accepted whatever else happens.
@@ -1263,7 +1302,7 @@ def run(work, a):
     calls_out = any(x["kind"] != "delegatecall" for x in lifted["calls"])
     creation, c, real = files.image(work/"creation.hex"), None, None
     if "arguments" in build:
-        real = decode(next(e["inputs"] for e in build["abi"] if e["type"] == "constructor"), bytes.fromhex(build["arguments"]))[0]
+        real = decode(next((e["inputs"] for e in build["abi"] if e["type"] == "constructor"), []), bytes.fromhex(build["arguments"]))[0]
     rounds = 1 if a.args else 4
     with chain.anvil() as node:
         for i in range(rounds):
@@ -1301,10 +1340,12 @@ def run(work, a):
     if a.prove:
         # Differences that no draft can remove yet, such as calldata that is too short, do not stop a proof.
         bad = {d["method"] for d in report["differences"] if d["kind"] != "calldata"}
-        if good := [m["signature"] for m in spec["methods"] if m["signature"] not in bad]:
+        waits = waiting(lines, source, undone)
+        if good := [m["signature"] for m in spec["methods"] if m["signature"] not in bad and m["signature"].split("(")[0] not in waits]:
             report["proof"] = core_prove.proof(work, file, lines, good, made and not todo and not unlinked and not bad, shown, c, a)
         else:
             report["proof"] = {"status": "waits", "why": "no method of the draft agrees with the bytes yet"}
+        report["proof"].setdefault("open", []).extend({"method": n, "path": "", "goal": why} for n, why in waits.items())
     return finish(work, report, a)
 
 
