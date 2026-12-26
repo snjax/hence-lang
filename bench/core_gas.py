@@ -4,13 +4,14 @@
     python3 -B bench/core_gas.py pool new=FILE.hex alpha=git:v0.1.0-alpha.3:bench/results/three_pool/pool.creation.hex
     python3 -B bench/core_gas.py examples/auto/Treasury.hence now=tree:. old=DIR
     python3 -B bench/core_gas.py examples/auto now=tree:. before=tree:../other
+    python3 -B bench/core_gas.py pool now=tree:.,packing=true plain=tree:.
 
 The first argument is a workload: pool, exchange, token, token-positive, allocation, or the path of a specification that
 calls no other contract. The last kind gets a history that is searched with the first image and then played by all.
 A folder stands for all specifications in it and gives one row for each. Those that an image cannot be made of are named.
 
 An image is NAME=PLACE. PLACE is a file with creation code in hex, a package, `git:REVISION:PATH`, or `tree:DIR`, which
-compiles the source with the compiler of that worktree and proves nothing, or `each:DIR`, where the package
+compiles the source with the compiler of that worktree and proves nothing (options of the compiler may follow), or `each:DIR`, where the package
 of examples/auto/Claim.hence is DIR/examples/auto/Claim. The result is kept until the compiler
 or the source changes. `references` takes the builds of solc, Solar and Lithe: the table shows the one whose calls
 cost least together, and next to it the least that any of them pays for each call.
@@ -325,7 +326,7 @@ if hasattr(core, "tactics"): core.tactics("compiled")
 source = Path(sys.argv[1]); out = Path(sys.argv[2])
 version = json.loads(core.specification(source.resolve(), "--version"))
 program, places = upgrade.lower(version, None)
-x = codegen.compile(program, codegen.Options(packing=False), places=places, library={})
+x = codegen.compile(program, codegen.Options(**{"packing": False, **json.loads(sys.argv[3])}), places=places, library={})
 (out / "creation.hex").write_text("0x" + x.creation.hex() + "\n")
 (out / "runtime.hex").write_text("0x" + x.runtime.hex() + "\n")
 (out / "hints.json").write_text(json.dumps(x.hints) + "\n")
@@ -338,8 +339,10 @@ class Failed(Exception):
 
 
 def compiled(tree, source):
-    """The package of SOURCE that the compiler in TREE makes, without a proof, from the store if nothing has changed."""
-    tree = Path(tree).resolve()
+    """The package of SOURCE that the compiler in TREE makes, without a proof, from the store if nothing has changed.
+    Options of the compiler may follow the folder, as in `../other,packing=true,runs=200`."""
+    tree, *options = str(tree).split(",")
+    tree, options = Path(tree).resolve(), json.dumps({k: json.loads(v) for k, v in (x.split("=", 1) for x in options)}, sort_keys=True)
     path = Path(source) if Path(source).is_absolute() else tree / source
     digest = hashlib.sha256(INSIDE.encode())
     folder = path.parent
@@ -347,7 +350,7 @@ def compiled(tree, source):
                  *sorted(folder.rglob("*.hence"))]:
         if file.is_file():
             digest.update(str(file.relative_to(tree) if file.is_relative_to(tree) else file).encode() + b"\0" + file.read_bytes())
-    digest.update(str(path).encode())
+    digest.update(f"{path} {options}".encode())
     out = STORE / "images" / f"{path.stem}-{digest.hexdigest()[:16]}"
     if not out.exists():
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -355,7 +358,7 @@ def compiled(tree, source):
         with TemporaryDirectory(dir=out.parent, prefix=".new-") as tmp:
             made = Path(tmp) / "package"
             made.mkdir()
-            done = subprocess.run([sys.executable, "-B", "-c", INSIDE, str(path), str(made)], cwd=tree, capture_output=True, text=True)
+            done = subprocess.run([sys.executable, "-B", "-c", INSIDE, str(path), str(made), options], cwd=tree, capture_output=True, text=True)
             if done.returncode:
                 raise Failed(f"{source} does not compile in {tree}: {done.stderr.strip()[-300:]}")
             try:
