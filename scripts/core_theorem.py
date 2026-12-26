@@ -1107,10 +1107,10 @@ def its_words(x):
 
 def what_it_is_about(x):
     """It names a source, or speaks about no contract, or about every contract without a name."""
-    if x.r["handmade"] is not False:
-        return [] if x.r["handmade"] is not True or x.r["foreign"] else [fault(x.r, "it speaks about a specification that hence_import has not made, so no source stands behind it")]
-    # A specification that a theorem only says to exist has no source that anybody could look into.
-    return CONFIRMED if x.r["specs"] is True and (x.sources or x.r["contract"] is False or x.r["anyone"] is True) else None
+    # `specs` looks at each term that is a specification, also at one that a theorem says to exist and a general function of Lean picks.
+    if x.r["handmade"] is True or x.r["specs"] is False:
+        return [] if x.r["foreign"] else [fault(x.r, "it speaks about a specification that hence_import has not made, so no source stands behind it")]
+    return CONFIRMED if x.r["handmade"] is False and x.r["specs"] is True and (x.sources or x.r["contract"] is False or x.r["anyone"] is True) else None
 
 
 def its_names(x):
@@ -1418,7 +1418,7 @@ def show(rows, loose, contracts=()):
         clear = (r["status"] != "error" or r["broken"] or "empty" in r) and "late" not in r
         yield from (f"    {x}" for x in r["statement"].splitlines() if clear)
         if clear and r.get("full"):
-            yield "  With every instance and type it says:"
+            yield "  In full, because the short text can be read in another way:"
             yield from (f"    {x}" for x in r["full"].splitlines())
         if r.get("by", "theorem") != "theorem":
             yield "  A command has made this theorem. It does not stand in the text"

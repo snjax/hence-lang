@@ -339,8 +339,7 @@ def disguised(root):
     write(root, {f"theorems/{x.name}": x.read_text() for x in folder.iterdir()} | {"words/Pair.hence": (folder.parent / "words/Pair.hence").read_text(),
         "theorems/Deep.lean": "import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from \"Count.hence\"\ntheorem deep (h : Life Count.spec) : "
         + "".join(f"(h.now.n = {i} ∨ " for i in range(1000, 1000 + deep)) + "h.me = h.me" + ")" * deep + " := by repeat (first | exact rfl | apply Or.inr)\n",
-        # The specification is one that a theorem says to exist.
-        "theorems/Own.lean": "import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from \"Count.hence\"\ntheorem some_ : ∃ p : Hence.Core.Spec, p = p := ⟨Count.spec, rfl⟩\ntheorem nobody (h : Life (Classical.choose some_)) : h.me = h.me := rfl\n"
+        "theorems/Own.lean": "import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from \"Count.hence\"\n"
         # It is printed like the life of the engine.
         "abbrev Count.spec.Life : Prop := True\ntheorem own : Count.spec.Life := trivial\ntheorem real (h : Life Count.spec) : h.me = h.me := rfl\n"})
     code, found, said = run(root, search=0)
@@ -369,7 +368,11 @@ def disguised(root):
     [limit] = rows["Behind", "small"]["uses"]
     need(limit["name"] == "limit" and "q" in limit["says"], f"a theorem behind a word: {limit}")
     need(code == 3 and rows["Macro", "made"]["status"] == "open" and rows["Macro", "made"]["line"] == 7, f"a theorem that a macro has made: {code}, {rows['Macro', 'made']}")
-    need(any("speaks about a source" in c["says"] for c in rows["Own", "nobody"]["conditions"]), f"a specification that only exists: {rows['Own', 'nobody']}")
+    # A specification without a source, however it is picked. The statement beside it can speak about a real source.
+    need(all(rows["Spec", x]["status"] == "error" and any("no source stands behind it" in e["message"] for e in rows["Spec", x]["errors"])
+             for x in ("written", "chosen", "byChoice", "byEpsilon", "alone")), f"a specification without a source: {[r for k, r in rows.items() if k[0] == 'Spec']}")
+    # What the report shows already.
+    need(all(named["Visible", x] for x in ("letter", "sign")) and all(gain["Visible", x] for x in ("boundEther", "inFun")), f"what a reader can see: {named}, {gain}")
     print("named: every word that is not the one of the engine")
 
 

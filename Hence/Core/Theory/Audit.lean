@@ -691,7 +691,7 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
     let named := (sources.filter fun (spec,_) => says.contains spec).map (·.1)
     let handmade := given.any fun e => e.getUsedConstants.any fun m => !isMine m && givesSpec env m
     let anyone := anySpec info.type
-    let specs ← try given.allM (knownSpecs fun m => isMine m || givesSpec env m) catch _ => pure false
+    let specs : Option Bool ← try some <$> given.allM (knownSpecs fun m => isMine m || givesSpec env m) catch _ => pure none
     -- What an import has made has no row, and nobody reads it.
     let statement : Shown ← if made n then pure {text := "", same := false} else shownAs files info.levelParams info.type
     let strings := (given.flatMap strings).eraseDups
@@ -720,7 +720,7 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
     let row : List (String × Json) := [("sure",sure),("name",toString (files.user n)),("module",toString module),
       ("ready",ready),("granted",toJson (granted env info.type)),("gaps",.arr missed),
       ("statement",statement.text),("full",toJson statement.full),("same",statement.same),("made",made n),("open",open_),("refuted",refuted),("together",together),("waits",.arr waits.toArray),("uses",.arr own.toArray),("foreign",toJson (foreign.map toString)),
-      ("words",accounted),("contract",contract),("named",toJson (named.map toString)),("handmade",handmade),("specs",specs),("anyone",anyone),("strings",toJson strings),
+      ("words",accounted),("contract",contract),("named",toJson (named.map toString)),("handmade",handmade),("specs",toJson specs),("anyone",anyone),("strings",toJson strings),
       ("unclear",given.any (·.hasSorry)),("met",met),("gains",gains.length),("spoken",words.length),
       ("rests",Json.mkObj [("all",axioms.size),("logic",logics),("native",native.size),("solvers",solved.size)]),("about",toJson (about.map toString)),
       ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
