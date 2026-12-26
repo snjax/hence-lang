@@ -243,7 +243,9 @@ def reading(build, trees, first=None):
     cut = lambda kind: kind in ("address", "bool") or kind.startswith("uint") and width(kind) < 256
     def ask(what, who, tree, good, bad):
         if not refuses(tree, good):
-            found[what].setdefault(not refuses(tree, bad), []).append(who)
+            # The third answer: a test on the way sees a difference, but not every way has such a test.
+            some = any(b.end[0] == "if" and (now := holds(b.end[1], bad)) is not None and now != holds(b.end[1], good) for b in nodes(tree))
+            found[what].setdefault("partly" if some and not refuses(tree, bad) else not refuses(tree, bad), []).append(who)
     for m in build.get("abi", []):
         if m.get("type") not in ("function", "constructor") or not m.get("inputs") or not all(plain.fullmatch(i["type"]) for i in m["inputs"]):
             continue
@@ -265,8 +267,9 @@ def reading(build, trees, first=None):
                     size_, word_, n = ("replysize", x[2][1]), ("replyword", x[2][1], 32*k), 32*len(m["outputs"])
                     ask("answers", who, b, {size_: n, word_: 1}, {size_: n, word_: 2**width(o["type"])+1})
     word = {what: True in x for what, x in found.items()}
-    mixed = [f"{'cuts too large values' if what in ('wide', 'answers') else 'reads missing bytes as zeros'}: {', '.join(dict.fromkeys(x[True]))}, but not {', '.join(dict.fromkeys(x[False]))}"
-             for what, x in found.items() if len(x) == 2]
+    mixed = [f"{'cuts too large values' if what in ('wide', 'answers') else 'reads missing bytes as zeros'}: "
+             + ", but ".join(f"{say}{', '.join(dict.fromkeys(x[k]))}" for k, say in ((True, ""), ("partly", "only on some ways: "), (False, "not ")) if k in x)
+             for what, x in found.items() if len(x) > 1 or "partly" in x]
     if word["short"] and found["constructor"].keys() == {False}:
         mixed.append("reads missing bytes as zeros in calls, but not for the constructor")
     if word["wide"] and found["answers"].keys() == {False}:

@@ -93,10 +93,11 @@ def mixed():
     asks = Block(1, [], ("if", ("or", ("callvalue",), short), bad, good))
     build = {"abi": [{"type": "function", "name": n, "inputs": [{"name": "a", "type": "uint256"}], "outputs": []} for n in "fgh"]}
     one, two, wrong = {"f(uint256)": asks}, {"g(uint256)": good}, []
-    # a method that always fails says nothing
-    for trees, want in ((one, ""), (two, "short"), ({**one, **two}, "short"), ({"h(uint256)": bad}, "")):
+    # a method that always fails says nothing, and one that asks for the length on one of its ways only has no word either
+    some = {"h(uint256)": Block(6, [], ("if", ("load", 1, 0), good, asks))}
+    for trees, want in ((one, ""), (two, "short"), ({**one, **two}, "short"), ({"h(uint256)": bad}, ""), (some, ""), ({**some, **two}, "short")):
         word, more = draft.reading(build, trees)
-        if word != want or bool(more) != (len(trees) == 2):
+        if word != want or bool(more) != (len(trees) == 2 or trees is some):
             wrong.append(f"reading {sorted(trees)}: {word!r} and {more}")
     # `require token.transfer(a, b)`: one kind of code takes every answer but 0 for true, the other one refuses all but 0 and 1
     answer, args = ("replyword", 1, 0), (selector("transfer(address,uint256)").to_bytes(4, "big"), ("caller",), 1)
