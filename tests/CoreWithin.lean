@@ -8,29 +8,32 @@ hence_import Lender from "../examples/core/Lender.hence"
 /-- While a loan is out, others can only repay it and ask what it is. -/
 theorem open_methods : doors Lender.spec = ["repay","owed"] := by native_decide
 
-/-- A group that acts alone never gets more ether from the lender than it has paid, less what is left there. Between the calls
-nothing is lent. While the client has the money, the group can be ahead by the loan, and no other method is open then. -/
+/-- A group that acts alone never gets more ether from the lender than it has paid, less what is left there. While the client has the
+money, the group can be ahead by the loan. `by_calls` finds that by itself: `lent` is 0 again after every call. -/
 theorem no_free_loan : ∀ h : Life Lender.spec, ∀ G : Group, h.others G = [] → h.gain G ether + h.now.assets ≤ 0 := by
-  intro h G alone
-  have := h.gain_within G ether (J := fun (a : Lender.State) g => a.lent = 0 ∧ g + a.assets ≤ 0)
-    (fun (a : Lender.State) g => g + a.assets ≤ a.lent) (fun c => c.sender ∈ h.outside G)
-    (by simpa [Life.others,List.filter_eq_nil_iff] using alone) ?_ ?_ ?_
-  · exact this.2
-  · rintro c b - - - made
-    cases made with | _ made => simp [Lender.create] at made; simp_all
-  · rw [open_methods]
-    generalize h.outside G = O at *
-    intro a c m xs b g va vb real self who kind s j
-    each_step s
-    all_goals first
-      | (simp at kind; done)
-      | (simp [Through,paidIn,ether] at *; first | omega | (simp_all; done) | (simp_all; omega))
-  · generalize h.outside G = O at *
-    intro a c m xs b g va vb real self who kind s j
-    each_step s
-    all_goals
-      simp [Through,paidIn,Request.gain,ether] at *
-      first | omega | (simp_all; done) | (simp_all; omega) | (simp_all; split <;> omega)
+  auto_hence
+
+/-! Other contracts with `during`, and other statements. -/
+hence_import Flash from "../examples/pools/Flash.hence"
+hence_import Float from "core/small/Float.hence"
+hence_import Offer from "core/small/NestedOffer.hence"
+hence_import Booked from "core/small/BookedFee.hence"
+
+theorem same_asset (h : Life Flash.spec) : h.now.asset = h.start.asset ∧ h.now.lender = h.start.lender := by auto_hence
+-- While others are in, neither of the two is 0.
+theorem closed (h : Life Offer.spec) : h.now.open = 0 ∧ h.now.price = 0 := by auto_hence
+theorem pays_nobody (h : Life Booked.spec) (G : Group) : h.gain G ether ≤ 0 := by auto_hence
+
+/-- error: not proved by induction over the calls and what others do during them
+repay: others can call it during another call, and it was not shown that it keeps the statement there
+repay: could not show that this call keeps the statement -/
+#guard_msgs in
+example (h : Life Booked.spec) (G : Group) : h.gain G ether = 0 := by by_calls
+/-- error: not proved by induction over the calls and what others do during them
+lend: could not show that this call keeps the statement
+visit: could not show that this call keeps the statement -/
+#guard_msgs in
+example (h : Life Float.spec) : h.now.lent = 0 := by by_calls
 
 open Lean in
 #eval show CoreM Unit from do

@@ -252,4 +252,18 @@ theorem Life.gain_within (h : Life p) (G : Group) (token : Address) {J : M.State
   have e : h.gain G token = total (h.outside G) token (h.calls.flatMap Call.all) := h.gain_total 0 G token
   rw [e]; simpa using this
 
+/-- The same, with the start of this life. -/
+theorem Life.by_within (h : Life p) (G : Group) (token : Address) {J : M.State → Int → Prop} (K : M.State → Int → Prop) (P : Ctx → Prop)
+    (who : ∀ e ∈ h.entries, P e.ctx) (starts : ∀ s, h.start = s → M.Valid s → M.Created h.creator [] s → J s 0)
+    (inside : Carries p h.me (h.outside G) token P K K (· ∈ doors p)) (each : Carries p h.me (h.outside G) token P K J fun _ => True) :
+    J h.now (h.gain G token) := by
+  have := h.run.within inside each h.birth.1 (by simpa [Life.entries] using who) 0 (starts _ rfl (M.valid h.birth.1) h.created)
+  have e : h.gain G token = total (h.outside G) token (h.calls.flatMap Call.all) := h.gain_total 0 G token
+  rw [e]; simpa using this
+
+omit M in
+/-- If nobody else acts, every caller is in the group. -/
+theorem Life.only_members {h : Life p} {G : Group} (alone : h.others G = []) : ∀ e ∈ h.entries, e.ctx.sender ∈ h.outside G := by
+  simpa [Life.others,List.filter_eq_nil_iff] using alone
+
 end Hence.Core.Spec

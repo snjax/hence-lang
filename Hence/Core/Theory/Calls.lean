@@ -1,6 +1,7 @@
 import Hence.Core.Theory.Tactic
 import Hence.Core.Theory.Group
 import Hence.Core.Theory.Sums
+import Hence.Core.Theory.Within
 
 /-!
 Any statement about a life, by induction over its calls. `Life.by_calls` takes the statement as one about the creation, the state
@@ -133,6 +134,182 @@ private def induct (g : MVarId) (h : FVarId) (J : Lean.Expr) (extra : Nat) : Met
   g.assign (← mkExpectedTypeHint proof (← g.getType))
   return (xs[0]!.mvarId!,xs[1]!.mvarId!)
 
+/-! ### Contracts that let others in while they wait -/
+
+/-- The fields that no method writes itself. During a call others can write them, so this is only a guess, and the induction checks it. -/
+private def untouched (root : Name) : TacticM (List Name) := do
+  let goal ← Term.elabTermAndSynthesize (← `(∀ a x m xs b, $(mkIdent (root ++ `Step)) a x m xs b → (a : $(mkIdent (root ++ `State))) = b)) none
+  let g ← mkFreshExprSyntheticOpaqueMVar goal
+  let saved ← saveState
+  let goals ← Tactic.run g.mvarId! do evalTactic (← `(tactic| (intro a x m xs b s; each_step s)))
+  let mut fields := getStructureFields (← getEnv) (root ++ `State) |>.toList
+  for g in goals do
+    fields ← g.withContext do
+      let facts := (← getLCtx).foldl (init := #[]) fun xs d => if let some (_,l,r) := d.type.eq? then xs.push (l,r) else xs
+      let states := (← getLCtx).foldl (init := #[]) fun xs d => if d.type.isConstOf (root ++ `State) then xs.push d.fvarId else xs
+      -- Every state but the first one has the field from another state.
+      return fields.filter fun f =>
+        let owner (e : Lean.Expr) := if e.getAppFn.isConstOf (root ++ `State ++ f) then e.getAppArgs[0]? else none
+        let taken := facts.filter fun (l,r) => (owner l).any (·.isFVar) && (owner r).any (·.isFVar)
+        let written := facts.any fun (l,r) => (owner l).any (·.isFVar) && (owner r).isNone && l.getAppNumArgs == 1
+        !written && (states.size ≤ 1 || !taken.isEmpty)
+  saved.restore
+  return fields
+
+/-- The numbers that are 0 after the creation and after each call, whatever others do while it waits, such as an open loan. -/
+private def settled (root : Name) : TacticM (List Name) := do
+  let id := mkIdent root; let state := mkIdent (root ++ `State); let valid := mkIdent (root ++ `Valid)
+  (← amounts root 0 []).toList.filterM fun f => do
+    let field := mkIdent (root ++ `State ++ f)
+    let prove (type : Term) (how : TSyntax `tactic) : TacticM Bool := do
+      let saved ← saveState
+      let g ← mkFreshExprSyntheticOpaqueMVar (← Term.elabTermAndSynthesize type none)
+      let ok ← closes g.mvarId! how
+      saved.restore
+      return ok
+    let last ← `(tactic| first | (simp_all; done) | omega | (simp_all; omega))
+    unless ← prove (← `(∀ c b, ($(mkIdent (root ++ `model))).Created c [] b → $field b = 0))
+      (← `(tactic| (intro c b made; cases made; rename_i made; open_step made of $id; $last:tactic))) do return false
+    prove (← `(∀ (a : $state) x m xs b, $valid a → $valid b → $(mkIdent (root ++ `Step)) a x m xs b → $field a = 0 → $field b = 0))
+      (← `(tactic| (intro a x m xs b va vb s z; each_step s <;> (open_step vb of $id; $last:tactic))))
+
+/-- What `by_calls` does for a contract with `during`. Between the calls the statement holds for the state and the gain. While a call
+waits, the group can be ahead by what is still open, so there the statement is tried with the gain less one or two of the numbers
+that are 0 again after each call, and then without any claim. The proof shows that the open methods keep what is claimed. The time
+limit counts for each case and not for all of them together. -/
+private def byWithin (root : Name) (h : FVarId) (g : MVarId) : TacticM Unit := do
+  let limit := (← readThe Core.Context).maxHeartbeats
+  let closes (g : MVarId) (t : TSyntax `tactic) := withTheReader Core.Context ({· with maxHeartbeats := limit}) (closes g t)
+  withTheReader Core.Context ({· with maxHeartbeats := 0}) do
+  let g ← g.withContext do return (← g.intros).2
+  replaceMainGoal [g]
+  g.withContext do
+    let part (n : String) : TacticM Lean.Expr := do
+      instantiateMVars (← Term.elabTermAndSynthesize (← `($(mkIdent `life).$(mkIdent (.mkSimple n)))) none)
+    let goal ← instantiateMVars (← g.getType)
+    -- Who acts: a premise that nobody outside of a group does.
+    let mut alone : Option (FVarId × Lean.Expr) := none
+    for d in ← getLCtx do
+      if d.fvarId != h && (← localDeclDependsOn d h) then
+        let t ← instantiateMVars d.type
+        match t.eq? with
+        | some (_,l,r) =>
+          if l.isAppOf ``Spec.Life.others && r.isAppOf ``List.nil && alone.isNone then alone := some (d.fvarId,l.getAppArgs[2]!)
+          else throwError "by_calls: with `during` this premise cannot be used yet:\n{t}"
+        | none => throwError "by_calls: with `during` this premise cannot be used yet:\n{t}"
+    let gains ← IO.mkRef (#[] : Array Lean.Expr)
+    goal.forEach fun e => do
+      if e.isAppOfArity ``Spec.Life.gain 4 && !e.hasLooseBVars then gains.modify fun xs => if xs.contains e then xs else xs.push e
+    let gains ← gains.get
+    if gains.size > 1 then throwError "by_calls: with `during` a statement can name one gain only"
+    let (group,token) ← match gains[0]? with
+      | some e => pure (e.getAppArgs[2]!,e.getAppArgs[3]!)
+      | none => pure (← Term.elabTermAndSynthesize (← `(([] : Spec.Group))) none,mkNatLit 0)
+    let now ← part "now"; let start ← part "start"
+    let int := mkConst ``Int
+    -- The statement about a state and a gain.
+    let says ← withLocalDeclD `a (← inferType now) fun a => withLocalDeclD `n int fun n => do
+      let e := (← kabstract goal now).instantiate1 a
+      let e ← match gains[0]? with | some x => pure ((← kabstract e x).instantiate1 n) | none => pure e
+      let mut rest := e
+      for x in ["me","creator","start"] do rest := (← kabstract rest (← part x)).instantiate1 (mkConst ``True)
+      if rest.containsFVar h then throwError "by_calls: with `during` a statement can speak about the state now, at the start, and one gain. This one says more:\n{goal}"
+      mkLambdaFVars #[a,n] e
+    let fields ← untouched root
+    let zero ← settled root
+    trace[hence.auto] "fields that nobody writes: {fields}, 0 between the calls: {zero}"
+    let more (rests : Bool) (a e : Lean.Expr) : TacticM Lean.Expr := do
+      let mut e := e
+      for same in ← agree root fields a start do e := mkAnd e same
+      if rests then for f in zero do e := mkAnd e (← mkEq (← mkAppM (root ++ `State ++ f) #[a]) (mkNatLit 0))
+      return e
+    let J ← lambdaTelescope says fun xs e => do mkLambdaFVars xs (← more true xs[0]! e)
+    let spec := mkConst (root ++ `spec)
+    let names ← unsafe Meta.evalExpr (List String) (mkApp (mkConst ``List [0]) (mkConst ``String)) (mkApp (mkConst ``Spec.doors) spec)
+    let doors ← Term.elabTermAndSynthesize (← `(Spec.doors $(mkIdent (root ++ `spec)) = $(quote names))) none
+    let proof ← mkFreshExprSyntheticOpaqueMVar doors
+    unless ← closes proof.mvarId! (← `(tactic| native_decide)) do throwError "by_calls: the open methods are not read"
+    let doors ← instantiateMVars proof
+    let ctx := mkConst ``Spec.Ctx
+    let (P,who) ← match alone with
+      | some (f,G) => do
+        let P ← Term.elabTermAndSynthesize (← `(fun c : Spec.Ctx => c.sender ∈ Spec.Life.outside $(mkIdent `life) $(← Term.exprToSyntax G))) none
+        pure (P,← mkAppM ``Spec.Life.only_members #[.fvar f])
+      | none => do
+        let P := mkLambda `c .default ctx (mkConst ``True)
+        let entries ← Term.elabTermAndSynthesize (← `(∀ e ∈ Spec.Life.entries $(mkIdent `life), (fun _ : Spec.Ctx => True) e.ctx)) none
+        pure (P,← forallTelescope entries fun xs _ => mkLambdaFVars xs (mkConst ``True.intro))
+    let step := mkIdent `step; let kind := mkIdent `kind; let id := mkIdent root
+    let cheap ← `(tactic| (
+      open_step $(mkIdent `validA) of $id
+      open_step $(mkIdent `validB) of $id
+      note_members
+      simp [Spec.Through, Spec.paidIn, Spec.Request.gain, Spec.ether] at *
+      first | done | omega | (simp_all; done) | ((try simp_all); (repeat' split) <;> omega)))
+    let full ← `(tactic| (
+      open_step $(mkIdent `validA) of $id
+      open_step $(mkIdent `validB) of $id
+      note_members
+      simp [Spec.Through, Spec.paidIn, Spec.Request.gain, Spec.ether] at *
+      first | done | omega | (simp_all; done) | ((try simp_all); (repeat' split) <;> omega) | ((try simp_all); grind)))
+    -- One of the two goals about the calls, with what was not shown.
+    let calls (last : TSyntax `tactic) (g : MVarId) (open_ quick : Bool) : TacticM (Array MessageData) := do
+      let g ← if open_ then g.withContext do
+          let r ← mkFreshExprSyntheticOpaqueMVar (← inferType doors)
+          r.mvarId!.assign doors
+          return (← g.note `openMethods r).2
+        else pure g
+      replaceMainGoal [g]
+      evalTactic (← `(tactic| intro a c m xs b n $(mkIdent `validA) $(mkIdent `validB) real self isBy $kind:ident $step:ident before))
+      evalTactic (← `(tactic| each_step $step))
+      let mut out := #[]
+      let mut told := []
+      for way in ← getGoals do
+        let name := match ← way.getTag with | .str _ m => m | _ => "a call"
+        if open_ && !names.contains name then
+          if ← closes way (← `(tactic| (rw [$(mkIdent `openMethods):ident] at $kind:ident; simp at $kind:ident))) then continue
+        unless ← closes way last do
+          -- A method with a choice has several cases.
+          if told.contains name then continue
+          told := name :: told
+          out := out.push (if open_ then m!"{name}: others can call it during another call, and it was not shown that it keeps the statement there"
+            else m!"{name}: could not show that this call keeps the statement")
+          if quick then return out
+      return out
+    let sets := [some []] ++ zero.map (some [·]) ++ [none] ++ (zero.flatMap fun x => (zero.filter (x.toString < ·.toString)).map (some [x,·]))
+    let tries := sets.map (·,cheap,true) ++ sets.map (·,full,true) ++ [(some [],full,false)]
+    let saved ← saveState
+    let mut found := #[]
+    for (less,last,quick) in tries do
+      saved.restore
+      let K ← lambdaTelescope says fun xs _ => do
+        let mut n := xs[1]!
+        for f in less.getD [] do n ← mkAppM ``HSub.hSub #[n,← mkAppOptM ``Nat.cast #[int,none,← mkAppM (root ++ `State ++ f) #[xs[0]!]]]
+        mkLambdaFVars xs (← more false xs[0]! (← if less.isSome then instantiateMVars (mkAppN says #[xs[0]!,n]).headBeta else pure (mkConst ``True)))
+      let t ← mkAppOptM ``Spec.Life.by_within #[none,none,mkFVar h,group,token,J,K,P,who]
+      let (xs,_,_) ← forallMetaBoundedTelescope (← inferType t) 3
+      let mut proof := mkAppN t xs
+      for _ in List.range (fields.length + zero.length) do proof ← mkAppM ``And.left #[proof]
+      let mut says := #[]
+      unless ← closes xs[0]!.mvarId! (← `(tactic| (
+          intro s isStart valid made
+          cases made
+          rename_i made
+          open_step made of $id
+          open_step valid of $id
+          note_members
+          simp_all <;> first | omega | grind))) do
+        says := says.push m!"the creation: could not show the statement"
+      if says.isEmpty || !quick then says := says ++ (← calls last xs[1]!.mvarId! true quick)
+      if says.isEmpty || !quick then says := says ++ (← calls last xs[2]!.mvarId! false quick)
+      if says.isEmpty then
+        g.assign (← mkExpectedTypeHint (← instantiateMVars proof) goal)
+        setGoals []
+        return
+      found := says
+    saved.restore
+    throwError "not proved by induction over the calls and what others do during them\n{failed found}"
+
 /-- Tries to prove the goal by induction over the calls of a life. -/
 def byCalls : TacticM Unit := do
   let mut g ← getMainGoal
@@ -140,7 +317,9 @@ def byCalls : TacticM Unit := do
   let mut named := true
   while named do
     let goal := (← instantiateMVars (← g.getType)).consumeMData
-    match ← if goal.isForall then pure none else delta? goal with
+    -- `≤` and the like are operations of a type class and stay as they are.
+    let operation ← match goal.getAppFn.constName? with | some n => pure (← getProjectionFnInfo? n).isSome | none => pure false
+    match ← if goal.isForall || operation then pure none else delta? goal with
     | some e => g ← g.replaceTargetDefEq e.headBeta
     | none => named := false
   g ← g.withContext do return (← g.intros).2
@@ -151,6 +330,9 @@ def byCalls : TacticM Unit := do
   let some spec := (← g.withContext do instantiateMVars (← h.getType)).appArg!.constName?
     | throwError "by_calls: the statement must name the contract, as in `Life Pool.spec`"
   let root := spec.getPrefix
+  if (← g.withContext do synthInstance? (← mkAppM ``Spec.OneCallAtATime #[mkConst (root ++ `spec)])).isNone then
+    byWithin root h g
+    return
   let fields ← constants root
   let part (n : String) : TacticM Lean.Expr := do
     instantiateMVars (← Term.elabTermAndSynthesize (← `($(mkIdent `life).$(mkIdent (.mkSimple n)))) none)

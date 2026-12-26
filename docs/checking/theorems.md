@@ -236,7 +236,7 @@ What people pay each other outside of the contract does not count.
 
 The contract itself never counts as a member of the group, also if its address is in `G`.
 
-If a method has [`during`](../reference/calls.md), others can call the contract while it waits. `h.gain` and `h.others` count these calls too. `c.inside` lists them for one call, and `h.entries` has all calls in one list. `NoArbitrage` and `NoInflation` have no automatic proof for such a contract yet.
+If a method has [`during`](../reference/calls.md), others can call the contract while it waits. `h.gain` and `h.others` count these calls too. `c.inside` lists them for one call, and `h.entries` has all calls in one list. `auto_hence` proves statements about such a contract too, for example that a lone group gets no more ether from a lender than it has paid. The statement can name one `h.gain`, the state now and the state at the start, and it can have the premise `h.others G = []`. `NoArbitrage` and `NoInflation` have no automatic proof for such a contract yet.
 
 ## Several contracts
 
