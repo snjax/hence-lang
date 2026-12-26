@@ -19,33 +19,18 @@ theorem fits_hosts {keys : List Spec.Ty} {widths : List Nat} {ks : List Nat} (le
       simp only [List.zip_cons_cons,List.forall_mem_cons] at small wide
       exact ⟨Nat.lt_of_lt_of_le small.1 wide.1,ih (Nat.succ.inj len) (Nat.succ.inj same) small.2 wide.2⟩
 
-theorem same_place {α β : Type} {f : α → β} {l : List α} (own : (l.map f).Nodup) {x y : α} (hx : x ∈ l) (hy : y ∈ l)
-    (e : f x = f y) : x = y := by
-  induction l with
-  | nil => cases hx
-  | cons z l ih =>
-    simp only [List.map_cons,List.nodup_cons,List.mem_map,not_exists,not_and] at own
-    rcases List.mem_cons.mp hx with rfl | h <;> rcases List.mem_cons.mp hy with rfl | h'
-    · rfl
-    · exact absurd e.symm (own.1 _ h')
-    · exact absurd e (own.1 _ h)
-    · exact ih own.2 h h'
-
 /-- For every table with places, each part of its values and all keys of the right types, the storage has a
-cell of its own, and `Stands` says what is in it. -/
-theorem Package.housed_cell {P : Package} (ok : P.housed = true) {t : Spec.Table} (placed : P.placed t = true)
+place of its own. -/
+theorem Package.housed_cell {P : Package} {t : Spec.Table} (placed : P.placed t = true)
     {part : Piece} (one : part ∈ t.value.pieces) :
     ∃ p, (t.name,p) ∈ P.places ∧ p.part = part ∧ ∀ ks, ks.length = t.keys.length →
-      (∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) →
-      P.layout.Valid ⟨p.entry,ks,p.field⟩ ∧ ∀ s, P.cells s ⟨p.entry,ks,p.field⟩ = part.of (s t.name ks) := by
-  simp only [Package.housed,Bool.and_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨⟨_,own⟩,_⟩ := ok
+      (∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) → P.layout.Valid ⟨p.entry,ks,p.field⟩ := by
   obtain ⟨⟨name,p⟩,member,here⟩ := List.any_eq_true.mp (List.all_eq_true.mp placed part one)
   simp only [Bool.and_eq_true,beq_iff_eq] at here
   obtain ⟨⟨rfl,rfl⟩,here⟩ := here
   rw [Option.any_eq_true] at here
   obtain ⟨e,at_,house⟩ := here
-  refine ⟨p,member,rfl,fun ks len small => ⟨⟨e,at_,?_⟩,fun s => ?_⟩⟩
+  refine ⟨p,member,rfl,fun ks len small => ⟨e,at_,?_⟩⟩
   · cases e with
     | scalar slots =>
       simp only [Entry.hosts,Bool.and_eq_true,List.isEmpty_iff,decide_eq_true_eq] at house
@@ -63,26 +48,37 @@ theorem Package.housed_cell {P : Package} (ok : P.housed = true) {t : Spec.Table
     | hashed tag widths fields =>
       simp only [Entry.hosts,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq,List.all_eq_true] at house
       exact ⟨fits_hosts len house.1.1 small house.2,house.1.2⟩
-  · unfold Package.cells
-    cases found : P.places.find? (fun q => q.2.entry = p.entry ∧ q.2.field = p.field) with
-    | none => exact absurd (List.find?_eq_none.mp found _ member) (by simp)
-    | some q =>
-      have same := List.find?_some found
-      simp only [decide_eq_true_eq] at same
-      have : q = (t.name,p) :=
-        same_place own (List.mem_of_find?_eq_some found) member (Prod.ext same.1 same.2)
-      subst this
-      rfl
+
+/-- Two states with the same storage agree about every value that has a place. -/
+theorem Package.Parted.same {P : Package} (parted : P.Parted) {s u : Spec.State} (ts : Spec.Typed P.spec.tables s)
+    (tu : Spec.Typed P.spec.tables u) {x : String × Place} (m : x ∈ P.places) {ks : List Nat}
+    (equal : P.cells s ⟨x.2.entry,ks,x.2.field⟩ = P.cells u ⟨x.2.entry,ks,x.2.field⟩) :
+    x.2.part.of (s x.1 ks) = x.2.part.of (u x.1 ks) := by
+  rw [← hold_spread,← hold_spread] at equal
+  have m : x ∈ P.among x.2.entry x.2.field := Package.among_iff.mpr ⟨m,rfl,rfl⟩
+  have alone {y : String × Place} (only : P.among x.2.entry x.2.field = [y]) (low : y.2.shift = 0) :
+      x.2.part.of (s x.1 ks) = x.2.part.of (u x.1 ks) := by
+    rw [P.hold_alone (c := ⟨x.2.entry,ks,x.2.field⟩) only low,P.hold_alone (c := ⟨x.2.entry,ks,x.2.field⟩) only low] at equal
+    rw [only,List.mem_singleton] at m
+    rw [m]; exact equal
+  rcases parted.fitting ts (c := ⟨x.2.entry,ks,x.2.field⟩) with fs | ⟨y,only,low⟩
+  · rcases parted.fitting tu (c := ⟨x.2.entry,ks,x.2.field⟩) with fu | ⟨y,only,low⟩
+    · have a := parted.value fs m
+      rw [equal] at a
+      exact a.trans (parted.value fu m).symm
+    · exact alone only low
+  · exact alone only low
 
 /-- Two states with the same storage have the same entries in every table with places, strings included. -/
 theorem Package.placed_same {P : Package} (ok : P.housed = true) {t : Spec.Table} (placed : P.placed t = true)
     {s u : Spec.State} (same : ∀ c, P.layout.Valid c → P.cells s c = P.cells u c) {ks : List Nat}
     (len : ks.length = t.keys.length) (small : ∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus)
-    (hs : t.value.has (s t.name ks) = true) (hu : t.value.has (u t.name ks) = true) : s t.name ks = u t.name ks := by
+    (ts : Spec.Typed P.spec.tables s) (tu : Spec.Typed P.spec.tables u) (mem : t ∈ P.spec.tables) : s t.name ks = u t.name ks := by
+  have hs := ts t mem ks
+  have hu := tu t mem ks
   have each : ∀ part ∈ t.value.pieces, part.of (s t.name ks) = part.of (u t.name ks) := fun part one => by
-    obtain ⟨p,_,_,cell⟩ := P.housed_cell ok placed one
-    have ⟨valid,is⟩ := cell ks len small
-    rw [← is s,← is u]; exact same _ valid
+    obtain ⟨p,there,rfl,cell⟩ := P.housed_cell placed one
+    exact (P.housed_parted ok).same ts tu there (same _ (cell ks len small))
   generalize t.value = ty at each hs hu
   cases ty with
   | text most =>
@@ -101,7 +97,7 @@ theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
   have all := ok
   simp only [Package.housed,Bool.and_eq_true,List.all_eq_true,Bool.or_eq_true] at all
   rcases all.2.2 t mem with placed | computed
-  · exact P.placed_same ok placed same len small (hs.1 t mem ks) (hu.1 t mem ks)
+  · exact P.placed_same ok placed same len small hs.1 hu.1 mem
   simp only [Package.computed,Bool.and_eq_true,List.isEmpty_iff] at computed
   obtain ⟨none_,computed⟩ := computed
   obtain ⟨i,rule,fixes⟩ := List.any_eq_true.mp computed
@@ -112,6 +108,6 @@ theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
   obtain ⟨v,there,h⟩ := List.any_eq_true.mp h.2
   simp only [Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at h
   obtain ⟨⟨rfl,flat⟩,placed⟩ := h
-  exact P.placed_same ok placed same (by rw [flat]; rfl) (by simp) (hs.1 v there []) (hu.1 v there [])
+  exact P.placed_same ok placed same (by rw [flat]; rfl) (by simp) hs.1 hu.1 there
 
 end Hence.Core

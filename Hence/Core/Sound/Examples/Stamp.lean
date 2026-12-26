@@ -76,9 +76,7 @@ theorem must {P : Package} {init : EVM.Bytes} {need : Nat} (cert : P.Certificate
         fun _ _ => rfl,fun _ e => by cases e; exact .empty,by unfold Package.lock; split <;> rfl,
         by
           have zero : P.cells .empty = fun _ => 0 := by
-            funext c; unfold Package.cells; split
-            · exact Piece.of_zero _
-            · rfl
+            funext c; exact P.cells_zero fun _ _ => rfl
           rw [zero]; exact .empty,
         by rw [same]; exact valid _⟩,
       by rw [quiet]; exact fun _ m => m,safe,cert.runtime.rely native safe _⟩

@@ -59,34 +59,31 @@ theorem tidy_rest (h : C.tidy = true) {s : Spec.State} {before after : Nat → N
   obtain ⟨known,far⟩ := Classical.not_imp.mp far
   obtain rfl := Classical.not_not.mp far
   rw [then_.read valid known,first.read valid known]
-  unfold Package.cells
-  split
-  · next t p found =>
-    refine congrArg p.part.of (Spec.update_other (Classical.byContradiction fun no => ?_) s)
-    obtain ⟨flat,written⟩ := not_or.mp no
-    have flat := Classical.not_not.mp flat
-    have written := Classical.not_not.mp written
-    have place := List.find?_some found
-    simp only [decide_eq_true_eq] at place
-    have all := List.all_eq_true.mp h _ (List.mem_of_find?_eq_some found)
-    dsimp only at all
-    unfold Succession.settled at all
-    rw [List.contains_iff_mem.mpr written,Bool.not_true,Bool.false_or] at all
-    split at all <;> try contradiction
-    next slots at_ =>
-    obtain ⟨e,mem,here⟩ := List.any_eq_true.mp all
-    split at here <;> try contradiction
-    next mine =>
-    obtain ⟨k,lt,ek⟩ := List.getElem_of_mem mem
-    obtain ⟨i,small,ei⟩ := List.getElem_of_mem (List.contains_iff_mem.mp here)
-    have found' : C.new.layout.entries[k]? = some (.scalar mine) := by rw [List.getElem?_eq_getElem lt,ek]
-    refine out ⟨k,[],i⟩ ⟨_,found',rfl,small⟩ (fun b e => by unfold Storage.Layout.preimage at e; dsimp only at e; rw [found'] at e; cases e) ?_
-    unfold Storage.Layout.slot
-    dsimp only
-    rw [found',← place.1,at_,← place.2]
-    dsimp only
-    rw [List.getElem?_eq_getElem small,ei]; rfl
-  · rfl
+  refine or_congr (f := fun x : String × Place => x.2.word (C.upgrade.moved C.keep s x.1 c.keys))
+    (g := fun x => x.2.word (s x.1 c.keys)) fun (t,p) found => ?_
+  have ⟨mem,place⟩ := Package.among_iff.mp found
+  refine congrArg p.word (Spec.update_other (Classical.byContradiction fun no => ?_) s)
+  obtain ⟨flat,written⟩ := not_or.mp no
+  have flat := Classical.not_not.mp flat
+  have written := Classical.not_not.mp written
+  have all := List.all_eq_true.mp h _ mem
+  dsimp only at all
+  unfold Succession.settled at all
+  rw [List.contains_iff_mem.mpr written,Bool.not_true,Bool.false_or] at all
+  split at all <;> try contradiction
+  next slots at_ =>
+  obtain ⟨e,mem,here⟩ := List.any_eq_true.mp all
+  split at here <;> try contradiction
+  next mine =>
+  obtain ⟨k,lt,ek⟩ := List.getElem_of_mem mem
+  obtain ⟨i,small,ei⟩ := List.getElem_of_mem (List.contains_iff_mem.mp here)
+  have found' : C.new.layout.entries[k]? = some (.scalar mine) := by rw [List.getElem?_eq_getElem lt,ek]
+  refine out ⟨k,[],i⟩ ⟨_,found',rfl,small⟩ (fun b e => by unfold Storage.Layout.preimage at e; dsimp only at e; rw [found'] at e; cases e) ?_
+  unfold Storage.Layout.slot
+  dsimp only
+  rw [found',← place.1,at_,← place.2]
+  dsimp only
+  rw [List.getElem?_eq_getElem small,ei]; rfl
 
 /-- What the second version does when the first one hands over to it. It can only lack gas, or be forbidden to write. -/
 theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owner = me) (at_x : f.codeAt = x)

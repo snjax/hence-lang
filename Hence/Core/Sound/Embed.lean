@@ -1,4 +1,4 @@
-import Hence.Core.Exec.Statement
+import Hence.Core.Exec.Parts
 
 /-! Two versions on one storage.
 
@@ -25,24 +25,29 @@ def _root_.Hence.Core.Storage.Entry.isScalar : Entry → Bool
   | .scalar _ => true
   | _ => false
 
-/-- Every table of `P` lies where `Q` has the table that `carry` names. The tables in `single` have no keys. Those in
-    `free` need no counterpart, `Q` does not say what is there. They hold no strings. -/
+/-- Every table of `P` lies where `Q` has the table that `carry` names, together with the same others if they share a
+    word. The tables in `single` have no keys. Those in `free` need no counterpart, `Q` does not say what is there. Each of
+    them is a number with a word of its own. -/
 def placed (P Q : Package) (carry : List (String × String)) (single free : List String) : Bool :=
   P.layout.tagBytes == Q.layout.tagBytes && P.layout.fieldBits == Q.layout.fieldBits &&
   (List.range P.layout.entries.length).all fun k => match P.layout.entries[k]? with
     | none => false
     | some e => (List.range (fieldsOf e)).all fun i =>
-      match P.places.find? (fun p => p.2.entry = k ∧ p.2.field = i) with
-      | none => false
-      | some (t,h) => if free.contains t then e.isScalar && h.part == .whole && P.places.lookup t == some ⟨k,i,.whole⟩ else
-        (!single.contains t || e.isScalar) && match carry.lookup t with
+      match P.among k i with
+      | [] => false
+      | (t,h) :: more =>
+        if free.contains t then
+          e.isScalar && more.isEmpty && h == ⟨k,i,.whole,0⟩ && P.places.lookup t == some h
+        else ((t,h) :: more).all (fun x => !free.contains x.1 && (!single.contains x.1 || e.isScalar)) &&
+        match carry.lookup t with
         | none => false
         | some t' => match Q.places.find? (fun q => q.1 = t' ∧ q.2.part = h.part) with
           | none => false
           | some (_,p) => match Q.layout.entries[p.entry]? with
             | none => false
             | some e' => sameCells e i e' p.field &&
-              (Q.places.find? (fun q => q.2.entry = p.entry ∧ q.2.field = p.field)).map (fun q => (q.1,q.2.part)) == some (t',h.part)
+              ((t,h) :: more).map (fun x => (carry.lookup x.1,x.2.part,x.2.shift)) ==
+                (Q.among p.entry p.field).map fun q => (some q.1,q.2.part,q.2.shift)
 
 variable [H : Hash] {P Q : Package} {carry : List (String × String)} {single free : List String} {asked : List Bytes}
   {phys left l : Nat → Nat} {s t : Spec.State}
@@ -52,15 +57,32 @@ theorem placed_bits (ok : placed P Q carry single free = true) : P.layout.fieldB
   simp only [placed,Bool.and_eq_true,beq_iff_eq] at ok
   exact ok.1.2
 
+omit H in
+/-- Two words are equal if the same parts of equal values stand at the same bits. -/
+theorem words_same {ks : List Nat} {xs ys : List (String × Place)}
+    (e : xs.map (fun x => (carry.lookup x.1,x.2.part,x.2.shift)) = ys.map fun q => (some q.1,q.2.part,q.2.shift))
+    (same : ∀ x ∈ xs, ∀ x', carry.lookup x.1 = some x' → t x.1 ks = s x' ks) :
+    xs.foldr (fun (x,p) w => p.word (t x ks) ||| w) 0 = ys.foldr (fun (x,p) w => p.word (s x ks) ||| w) 0 := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> first | rfl | cases e
+  | cons x xs ih =>
+    cases ys with
+    | nil => cases e
+    | cons y ys =>
+      simp only [List.map_cons,List.cons.injEq,Prod.mk.injEq] at e
+      obtain ⟨⟨name,part_,shift⟩,rest⟩ := e
+      rw [List.foldr_cons,List.foldr_cons,ih rest fun x m => same x (List.mem_cons_of_mem _ m)]
+      refine congrArg (· ||| _) ?_
+      unfold Place.word
+      rw [same x List.mem_cons_self _ name,part_,shift]
+
 /-- For a cell of `P` there is one of `Q` at the same place, or its table is free. -/
 theorem placed_cell (ok : placed P Q carry single free = true) {c : Cell} (vc : P.layout.Valid c) :
-    (∃ x, x ∈ free ∧ c.keys = [] ∧ P.places.lookup x = some ⟨c.entry,c.field,.whole⟩ ∧ P.layout.preimage c = none ∧
+    (∃ x, x ∈ free ∧ c.keys = [] ∧ P.places.lookup x = some ⟨c.entry,c.field,.whole,0⟩ ∧ P.layout.preimage c = none ∧
       ∀ t : Spec.State, P.cells t c = t x c.keys) ∨
-    ∃ d x x' part, x ∉ free ∧ (x ∈ single → c.keys = []) ∧ Q.layout.Valid d ∧ d.keys = c.keys ∧
-      Q.layout.slot d = P.layout.slot c ∧
-      Q.layout.preimage d = P.layout.preimage c ∧ carry.lookup x = some x' ∧
-      (∀ t : Spec.State, P.cells t c = Piece.of part (t x c.keys)) ∧
-      ∀ s : Spec.State, Q.cells s d = part.of (s x' c.keys) := by
+    ∃ d, Q.layout.Valid d ∧ Q.layout.slot d = P.layout.slot c ∧ Q.layout.preimage d = P.layout.preimage c ∧
+      ∀ s t : Spec.State, (∀ x x', x ∉ free → carry.lookup x = some x' → (x ∈ single → c.keys = []) → t x c.keys = s x' c.keys) →
+        P.cells t c = Q.cells s d := by
   obtain ⟨e,he,ad⟩ := vc
   obtain ⟨k,ks,i⟩ := c
   dsimp only at he ad
@@ -71,17 +93,18 @@ theorem placed_cell (ok : placed P Q carry single free = true) {c : Cell} (vc : 
   have small : i < fieldsOf e := by
     cases e <;> exact ad.2
   have here := List.all_eq_true.mp here i (List.mem_range.mpr small)
-  split at here
-  · contradiction
-  next x h hp =>
-  have readP (t : Spec.State) : P.cells t ⟨k,ks,i⟩ = h.part.of (t x ks) := by unfold Package.cells; rw [hp]
   have alone (h : e.isScalar = true) : ks = [] ∧ P.layout.preimage ⟨k,ks,i⟩ = none := by
     cases e <;> first | contradiction | exact ⟨ad.1,by unfold Layout.preimage; dsimp only; rw [he]⟩
   split at here
+  · contradiction
+  next x h more hp =>
+  split at here
   · next f =>
-    simp only [Bool.and_eq_true,beq_iff_eq] at here
-    exact .inl ⟨x,List.contains_iff_mem.mp f,(alone here.1.1).1,here.2,(alone here.1.1).2,fun t => by rw [readP,here.1.2]; rfl⟩
-  next nf =>
+    simp only [Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at here
+    obtain ⟨⟨⟨scalar,none_⟩,rfl⟩,first⟩ := here
+    subst none_
+    refine .inl ⟨x,List.contains_iff_mem.mp f,(alone scalar).1,first,(alone scalar).2,fun t => ?_⟩
+    rw [← hold_spread,P.hold_alone (c := ⟨k,ks,i⟩) hp rfl]; rfl
   right
   rw [Bool.and_eq_true] at here
   obtain ⟨shape,here⟩ := here
@@ -95,16 +118,16 @@ theorem placed_cell (ok : placed P Q carry single free = true) {c : Cell} (vc : 
   · contradiction
   next e' he' =>
   simp only [Bool.and_eq_true,beq_iff_eq] at here
-  obtain ⟨cells,first⟩ := here
-  obtain ⟨y,hy,hx⟩ := Option.map_eq_some_iff.mp first
-  simp only [Prod.mk.injEq] at hx
-  have readQ (s : Spec.State) : Q.cells s ⟨p.entry,ks,p.field⟩ = h.part.of (s x' ks) := by
-    unfold Package.cells
+  obtain ⟨cells,words⟩ := here
+  refine ⟨⟨p.entry,ks,p.field⟩,?_,?_,?_,fun s t same => ?_⟩
+  rotate_left 3
+  · unfold Package.cells
     dsimp only
-    rw [hy,← hx.1,← hx.2]
-  refine ⟨⟨p.entry,ks,p.field⟩,x,x',h.part,fun m => nf (List.contains_iff_mem.mpr m),fun m => ?_,?_,rfl,?_,?_,hc,readP,readQ⟩
-  · rw [List.contains_iff_mem.mpr m] at shape
-    exact (alone shape).1
+    rw [hp]
+    refine words_same words fun y my y' look => ?_
+    have := List.all_eq_true.mp shape y my
+    simp only [Bool.and_eq_true,Bool.or_eq_true,Bool.not_eq_true',Bool.eq_false_iff,ne_eq,List.contains_iff_mem] at this
+    exact same y.1 y' this.1 look fun m => (alone (this.2.resolve_left fun no => no m)).1
   · refine ⟨e',he',?_⟩
     dsimp only
     cases e <;> cases e' <;> simp only [sameCells,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,Bool.false_eq_true] at cells
@@ -145,15 +168,15 @@ theorem placed_sound (ok : placed P Q carry single free = true) (rep : Represent
     Represents P.layout asked phys (P.cells t) l := by
   refine ⟨?_,?_,rest⟩
   · intro c vc ac
-    rcases placed_cell ok vc with ⟨x,f,keys,at_,_,readP⟩ | ⟨d,x,x',_,nf,sg,vd,_,slot,pre,hc,readP,readQ⟩
+    rcases placed_cell ok vc with ⟨x,f,keys,at_,_,readP⟩ | ⟨d,vd,slot,pre,word⟩
     · rw [readP,keys,own x f]
       unfold Package.slotOf
       rw [at_,← keys]
-    · rw [← slot,rep.read vd (fun b e => ac b (pre ▸ e)),readP,readQ,same x x' _ nf hc sg]
+    · rw [← slot,rep.read vd (fun b e => ac b (pre ▸ e)),word s t fun x x' nf hc sg => same x x' _ nf hc sg]
   · intro c vc ac
-    rcases placed_cell ok vc with ⟨x,f,keys,at_,pre,readP⟩ | ⟨d,x,x',_,nf,sg,vd,_,slot,pre,hc,readP,readQ⟩
+    rcases placed_cell ok vc with ⟨x,f,keys,at_,pre,readP⟩ | ⟨d,vd,slot,pre,word⟩
     · exact absurd (fun b e => by rw [pre] at e; cases e) ac
-    · rw [readP,same x x' _ nf hc sg,← readQ s]
+    · rw [word s t fun x x' nf hc sg => same x x' _ nf hc sg]
       exact rep.fresh vd fun a => ac fun b e => a b (pre.symm ▸ e)
 
 end Hence.Core.Sound

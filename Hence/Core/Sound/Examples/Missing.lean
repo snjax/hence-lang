@@ -19,13 +19,10 @@ def package (rules : List Expr) : Package where
   idle := 0
 
 theorem cells {s : State} (zero : ∀ ks, s "a" ks = 0) (c : Storage.Cell) : (package []).cells s c = 0 := by
-  unfold Package.cells
-  split
-  · next t p found =>
-    have m : (t,p) ∈ [("a",({entry := 0} : Place))] := List.mem_of_find?_eq_some found
-    cases List.mem_singleton.mp m
-    exact zero _
-  · rfl
+  refine Package.cells_zero fun x m => ?_
+  have m : x ∈ [("a",({entry := 0} : Place))] := (Package.among_iff.mp m).1
+  cases List.mem_singleton.mp m
+  exact zero _
 
 /-- States that differ in `b` have the same storage. -/
 theorem missing : ¬ (package []).Determined := fun h => by

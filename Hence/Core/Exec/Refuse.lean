@@ -501,19 +501,18 @@ theorem Package.Stands.stored {P : Package} [Hash] {asked : List EVM.Bytes} {a :
   · rw [h.fresh valid known]; exact Nat.two_pow_pos 256
 
 /-- One entry fits its word if its keys have the declared widths. -/
-theorem Package.Stored.entry {P : Package} {s : Spec.State} (h : P.Stored s) (t : String) (e f : Nat)
-    (E : Storage.Entry) (ks : List Nat) (place : Exec.tableAt P ⟨e,[],f⟩ = some (t,.whole))
-    (at_ : P.layout.entries[e]? = some E) : E.Admits ks f → s t ks < modulus := by
+theorem Package.Stored.entry {P : Package} {s : Spec.State} (h : P.Stored s) (x : String × Place) (i : Nat)
+    (E : Storage.Entry) (ks : List Nat) (place : (P.among x.2.entry x.2.field)[i]? = some x) (whole : x.2.part = .whole)
+    (at_ : P.layout.entries[x.2.entry]? = some E) : E.Admits ks x.2.field → s x.1 ks < modulus := by
   intro ok
-  have := h ⟨e,ks,f⟩ ⟨E,at_,ok⟩
-  unfold Exec.tableAt at place
-  simp only [Option.map_eq_some_iff,Prod.mk.injEq] at place
-  obtain ⟨q,find,rfl,whole⟩ := place
-  unfold Package.cells at this
-  dsimp only at this
-  rw [find] at this
-  dsimp only at this
-  rwa [whole] at this
+  have := h ⟨x.2.entry,ks,x.2.field⟩ ⟨E,at_,ok⟩
+  refine Nat.lt_of_le_of_lt ?_ this
+  rw [← hold_spread]
+  refine Nat.le_trans ?_ (P.hold_part (c := ⟨x.2.entry,ks,x.2.field⟩) (List.mem_of_getElem? place))
+  dsimp only
+  unfold Exec.spread
+  rw [whole,Nat.shiftLeft_eq]
+  exact Nat.le_mul_of_pos_right _ (Nat.two_pow_pos _)
 
 /-- What is known before an entry: empty tables, or a valid state. It is within the limits if the method runs
 only while the contract rests. Nothing is said about the limits if a call can leave the method open. -/

@@ -25,12 +25,17 @@ def Spec.Ty.pieces : Spec.Ty → List Piece
   | .text most => .length :: (List.range ((most+31)/32)).map .word
   | _ => [.whole]
 
-/-- Where one part of a table lives: a storage family and a field of its records. -/
+/-- Where one part of a table lives: a storage family, a field of its records, and the lowest bit in this word. A word can
+hold several values, as with Solidity. -/
 structure Place where
   entry : Nat
   field : Nat := 0
   part : Piece := .whole
+  shift : Nat := 0
   deriving DecidableEq, Repr
+
+/-- What this place adds to its word for the value `v`. -/
+def Place.word (p : Place) (v : Nat) : Nat := p.part.of v <<< p.shift
 
 /-- Mathematics of this contract that stands in a contract of its own. `calls` are the places of the
 STATICCALL instructions that ask it. The code was built for this address. -/
@@ -89,11 +94,14 @@ instance : Decidable P.Unaided := inferInstanceAs (Decidable (_ ∧ _))
 /-- The block times the package is certified for. -/
 def Ticks (now : Nat) : Prop := ∀ n, P.clock = some n → now < 2^n
 
-/-- The word a logical state prescribes for a storage cell. -/
+/-- What lives in this field of this family. -/
+def among (entry field : Nat) : List (String × Place) :=
+  P.places.filter fun p => p.2.entry = entry ∧ p.2.field = field
+
+/-- The word a logical state prescribes for a storage cell: every value that lives there, at its bits. All other
+bits are zero. -/
 def cells (s : Spec.State) (c : Storage.Cell) : Nat :=
-  match P.places.find? (fun p => p.2.entry = c.entry ∧ p.2.field = c.field) with
-  | some (t,p) => p.part.of (s t c.keys)
-  | none => 0
+  (P.among c.entry c.field).foldr (fun (t,p) w => p.word (s t c.keys) ||| w) 0
 
 /-- `asked` lists every preimage hashed in the whole history. -/
 def Stands [Hash] (asked : List EVM.Bytes) (a : Address) (j : State) (s : Spec.State) (left : Nat → Nat := fun _ => 0) : Prop :=

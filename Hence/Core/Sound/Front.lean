@@ -1,3 +1,4 @@
+import Hence.Core.Exec.Parts
 import Hence.Core.Sound.Calls
 import Hence.Core.Sound.Vacant
 import Hence.Core.Sound.Prologue
@@ -26,7 +27,7 @@ def bodyPlaces (V : Bytes) : List Nat := [56,57,58,59] ++ places V V.length 114
 /-- The number of the version stands at its place, whatever the version is. -/
 def _root_.Hence.Core.Package.seats (P : Package) : Bool :=
   (P.places.lookup Spec.seat).any fun p => P.layout.entries[p.entry]? == some (.scalar [seatSlot]) &&
-    P.places.find? (fun q => q.2.entry = p.entry ∧ q.2.field = 0) == some (Spec.seat,{entry := p.entry})
+    P.among p.entry 0 == [(Spec.seat,{entry := p.entry})]
 
 /-- Everything about the bytes and the layout of a version that can be replaced. `P` has the masked code. -/
 structure Fronts (P : Package) (R : Bytes) (n : Nat) : Prop where
@@ -215,8 +216,9 @@ theorem seats_word (h : P.seats = true) {phys left : Nat → Nat} (rep : Storage
     rw [entry] at e
     contradiction
   have := rep.read valid free
-  unfold Storage.Layout.slot Package.cells at this
-  rw [entry,place] at this
+  rw [← hold_spread,P.hold_alone (c := ⟨k,[],0⟩) place rfl] at this
+  unfold Storage.Layout.slot at this
+  rw [entry] at this
   exact this
 
 theorem Fronts.word (F : Fronts P R n) {x : Account} (at_ : P.At asked x (.idle s)) :

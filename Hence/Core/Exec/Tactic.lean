@@ -482,7 +482,7 @@ structure Known where
   /-- The constructor starts from empty tables. Nothing else is known there. -/
   first : Bool := false
   /-- Where the tables live: entry, field and the entry itself. -/
-  homes : List (String × Nat × Nat × Storage.Entry) := []
+  homes : List (String × Place × Nat × Storage.Entry) := []
   /-- The transient slot of the lock, if the method runs only while it is zero. -/
   guard : Option Nat := none
   /-- Block times are below this power of two. -/
@@ -4719,9 +4719,10 @@ private def entriesOf (g : MVarId) : MetaM (Array Expr) := g.withContext do
 
 /-- That an entry with keys of the declared widths fits its word. -/
 def word (k : Known) (stored : Expr) (t : String) (keys : Expr) : MetaM (Option Expr) := do
-  let some (entry,field,E) := k.homes.lookup t | return none
-  mkAppM ``Package.Stored.entry #[stored,toExpr t,toExpr entry,toExpr field,toExpr E,keys,
-    ← mkEqRefl (← mkAppM ``Option.some #[toExpr (t,Piece.whole)]),← mkEqRefl (← mkAppM ``Option.some #[toExpr E])]
+  let some (p,i,E) := k.homes.lookup t | return none
+  mkAppM ``Package.Stored.entry #[stored,toExpr (t,p),toExpr i,toExpr E,keys,
+    ← mkEqRefl (← mkAppM ``Option.some #[toExpr (t,p)]),← mkEqRefl (toExpr Piece.whole),
+    ← mkEqRefl (← mkAppM ``Option.some #[toExpr E])]
 
 /-- Entries fit their storage words. -/
 private def words (k : Known) (g : MVarId) (stored : Expr) (only : Option FVarId := none) : MetaM (Option MVarId) := do

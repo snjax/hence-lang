@@ -1,6 +1,5 @@
 import Hence.Core.Sound.Calls
-import Hence.Core.Exec.Placed
-import Hence.Core.Exec.Text
+import Hence.Core.Exec.Parts
 
 /-! The storage changes only where the specification changes its state.
 
@@ -76,11 +75,9 @@ theorem Package.owns_words {T : String} {p : Place} {ks : List Nat} (owns : P.ow
 /-- Which entry a cell is part of, if some state has a value there. -/
 private theorem lies (ok : P.housed = true) (h : P.At asked x φ left) (is : φ.state? = some s) {c : Cell}
     (valid : P.layout.Valid c) (known : P.layout.Asked asked c) {T : String} {p : Place}
-    (found : P.places.find? (fun q => q.2.entry = c.entry ∧ q.2.field = c.field) = some (T,p)) (some_ : s T c.keys ≠ 0) :
+    (found : (T,p) ∈ P.among c.entry c.field) (some_ : s T c.keys ≠ 0) :
     P.Lies asked T c.keys (P.layout.slot c) := by
-  have here := List.find?_some found
-  simp only [decide_eq_true_eq] at here
-  have mem := List.mem_of_find?_eq_some found
+  obtain ⟨mem,here⟩ := Package.among_iff.mp found
   obtain ⟨entry,keys,field⟩ := c
   obtain ⟨rfl,rfl⟩ := here
   obtain ⟨u,there,name,suits⟩ := h.keyed s is T keys some_
@@ -106,28 +103,26 @@ theorem Package.confined (ok : P.housed = true) : P.Confined where
     rcases cell_of P asked k with out | ⟨c,valid,known,rfl⟩
     · exact absurd ((rb.rest k out).trans (ra.rest k out).symm) moved
     rw [ra.read valid known,rb.read valid known] at moved
-    unfold Package.cells at moved
-    split at moved
-    · next T p found =>
-      have changed : s T c.keys ≠ t T c.keys := fun same => moved (by rw [same])
-      refine ⟨T,c.keys,?_,changed⟩
-      -- a value that differs is not zero on one side
-      by_cases zero : s T c.keys = 0
-      · exact lies ok b ht valid known found fun e => changed (zero.trans e.symm)
-      · exact lies ok a hs valid known found zero
-    · exact absurd rfl moved
+    -- one of the values that live there differs
+    obtain ⟨⟨T,p⟩,found,changed⟩ : ∃ x ∈ P.among c.entry c.field, s x.1 c.keys ≠ t x.1 c.keys :=
+      Classical.byContradiction fun none_ => moved <| or_congr fun x m => by
+        have same : s x.1 c.keys = t x.1 c.keys := Classical.not_not.mp fun ne => none_ ⟨x,m,ne⟩
+        change x.2.word (t x.1 c.keys) = x.2.word (s x.1 c.keys)
+        rw [same]
+    refine ⟨T,c.keys,?_,changed⟩
+    -- a value that differs is not zero on one side
+    by_cases zero : s T c.keys = 0
+    · exact lies ok b ht valid known found fun e => changed (zero.trans e.symm)
+    · exact lies ok a hs valid known found zero
   values := by
     intro H asked left x φ s a hs k
     have rep := a.exact hs
     rcases cell_of P asked k with out | ⟨c,valid,known,rfl⟩
     · exact .inr (.inr ⟨out,rep.rest k out⟩)
     rw [rep.read valid known]
-    unfold Package.cells
-    split
-    · next T p found =>
-      by_cases zero : s T c.keys = 0
-      · exact .inr (.inl (by rw [zero]; exact Piece.of_zero _))
-      · exact .inl ⟨T,c.keys,lies ok a hs valid known found zero,zero⟩
-    · exact .inr (.inl rfl)
+    by_cases some_ : ∃ x ∈ P.among c.entry c.field, s x.1 c.keys ≠ 0
+    · obtain ⟨⟨T,p⟩,found,value⟩ := some_
+      exact .inl ⟨T,c.keys,lies ok a hs valid known found value,value⟩
+    · refine .inr (.inl (P.cells_zero fun x m => Classical.not_not.mp fun ne => some_ ⟨x,m,ne⟩))
 
 end Hence.Core

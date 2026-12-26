@@ -1,0 +1,278 @@
+import Hence.Core.Exec.Placed
+import Hence.Core.Exec.Text
+
+/-! One word of the storage can hold several values. Each has bits of its own, so every one can be found in the word. -/
+namespace Hence.Core
+open EVM
+
+namespace Exec
+
+/-- What the storage words say: a number for each part of a table. -/
+abbrev Words := String → Piece → List Nat → Nat
+
+def spread (s : Spec.State) : Words := fun t p ks => p.of (s t ks)
+
+end Exec
+
+variable {P : Package}
+
+/-- The storage that these words prescribe. -/
+def Package.hold (P : Package) (w : Exec.Words) (c : Storage.Cell) : Nat :=
+  (P.among c.entry c.field).foldr (fun (t,p) n => w t p.part c.keys <<< p.shift ||| n) 0
+
+theorem hold_spread (s : Spec.State) : P.hold (Exec.spread s) = P.cells s := rfl
+
+theorem Package.among_iff {x : String × Place} {e f : Nat} :
+    x ∈ P.among e f ↔ x ∈ P.places ∧ x.2.entry = e ∧ x.2.field = f := by
+  simp [Package.among]
+
+/-- If no two places have the same word, every one is alone. -/
+theorem Package.among_one (own : (P.places.map fun p => (p.2.entry,p.2.field)).Nodup) {x : String × Place} {e f : Nat}
+    (mem : x ∈ P.places) (here : x.2.entry = e ∧ x.2.field = f) : P.among e f = [x] := by
+  unfold Package.among
+  generalize P.places = l at own mem
+  induction l with
+  | nil => cases mem
+  | cons y l ih =>
+    simp only [List.map_cons,List.nodup_cons,List.mem_map,not_exists,not_and] at own
+    rcases List.mem_cons.mp mem with rfl | m
+    · rw [List.filter_cons_of_pos (by simpa using here)]
+      refine congrArg _ (List.filter_eq_nil_iff.mpr fun z mz no => own.1 z mz ?_)
+      have no := by simpa using no
+      rw [no.1,no.2,here.1,here.2]
+    · rw [List.filter_cons_of_neg fun no => own.1 x m (by
+        have no := by simpa using no
+        rw [no.1,no.2,here.1,here.2])]
+      exact ih own.2 m
+
+theorem or_bits {α : Type} (g : α → Nat) (xs : List α) (i : Nat) :
+    (xs.foldr (fun x n => g x ||| n) 0).testBit i = xs.any fun x => (g x).testBit i := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih => rw [List.foldr_cons,Nat.testBit_or,ih,List.any_cons]
+
+theorem or_congr {α : Type} {f g : α → Nat} {xs : List α} (h : ∀ x ∈ xs, f x = g x) :
+    xs.foldr (fun x n => f x ||| n) 0 = xs.foldr (fun x n => g x ||| n) 0 := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.foldr_cons,List.foldr_cons,h x List.mem_cons_self,ih fun y m => h y (List.mem_cons_of_mem _ m)]
+
+theorem or_zero {α : Type} {f : α → Nat} {xs : List α} (h : ∀ x ∈ xs, f x = 0) : xs.foldr (fun x n => f x ||| n) 0 = 0 := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => rw [List.foldr_cons,h x List.mem_cons_self,ih fun y m => h y (List.mem_cons_of_mem _ m),Nat.or_zero]
+
+/-- A word is zero if all values that live there are. -/
+theorem Package.cells_zero {s : Spec.State} {c : Storage.Cell} (h : ∀ x ∈ P.among c.entry c.field, s x.1 c.keys = 0) :
+    P.cells s c = 0 :=
+  or_zero (f := fun x : String × Place => x.2.word (s x.1 c.keys)) fun x m => by
+    rw [h x m]; unfold Place.word; rw [Piece.of_zero,Nat.zero_shiftLeft]
+
+theorem Package.hold_bit (w : Exec.Words) (c : Storage.Cell) (i : Nat) :
+    (P.hold w c).testBit i = (P.among c.entry c.field).any fun x => (w x.1 x.2.part c.keys <<< x.2.shift).testBit i :=
+  or_bits (fun x : String × Place => w x.1 x.2.part c.keys <<< x.2.shift) _ _
+
+theorem Package.hold_part {w : Exec.Words} {c : Storage.Cell} {x : String × Place} (hx : x ∈ P.among c.entry c.field) :
+    w x.1 x.2.part c.keys <<< x.2.shift ≤ P.hold w c := by
+  unfold Package.hold
+  generalize P.among c.entry c.field = l at hx
+  induction l with
+  | nil => cases hx
+  | cons y l ih =>
+    rcases List.mem_cons.mp hx with rfl | m
+    · exact Nat.left_le_or
+    · exact Nat.le_trans (ih m) Nat.right_le_or
+
+/-- The places do not overlap, and each ends within its word. -/
+structure Package.Parted (P : Package) : Prop where
+  names : (P.places.map fun p => (p.1,p.2.part)).Nodup
+  apart : P.places.Pairwise (P.apart · ·)
+  within : ∀ x ∈ P.places, x.2.shift + P.room x.1 x.2 ≤ 256
+
+theorem Package.housed_parted (ok : P.housed = true) : P.Parted := by
+  simp only [Package.housed,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at ok
+  exact ⟨ok.1.1,ok.1.2.1,ok.1.2.2⟩
+
+theorem Package.apart_symm {x y : String × Place} (h : P.apart x y = true) : P.apart y x = true := by
+  simp only [Package.apart,Bool.or_eq_true,bne_iff_ne,decide_eq_true_eq,ne_eq] at h ⊢
+  rcases h with ((h | h) | h) | h
+  · exact .inl (.inl (.inl (Ne.symm h)))
+  · exact .inl (.inl (.inr (Ne.symm h)))
+  · exact .inr h
+  · exact .inl (.inr h)
+
+theorem pairwise_two {α : Type} {R : α → α → Prop} (symm : ∀ {a b}, R a b → R b a) {l : List α} (h : l.Pairwise R) {x y : α}
+    (hx : x ∈ l) (hy : y ∈ l) (ne : x ≠ y) : R x y := by
+  obtain ⟨i,hi,rfl⟩ := List.getElem_of_mem hx
+  obtain ⟨j,hj,rfl⟩ := List.getElem_of_mem hy
+  rw [List.pairwise_iff_getElem] at h
+  rcases Nat.lt_trichotomy i j with lt | e | lt
+  · exact h i j hi hj lt
+  · subst e; exact absurd rfl ne
+  · exact symm (h j i hj hi lt)
+
+theorem Package.Parted.two (h : P.Parted) {x y : String × Place} (hx : x ∈ P.places) (hy : y ∈ P.places) (ne : x ≠ y) :
+    P.apart x y = true :=
+  pairwise_two (R := (P.apart · · = true)) P.apart_symm h.apart hx hy ne
+
+theorem nodup_same {α β : Type} {f : α → β} {l : List α} (own : (l.map f).Nodup) {x y : α} (hx : x ∈ l) (hy : y ∈ l)
+    (e : f x = f y) : x = y := by
+  induction l with
+  | nil => cases hx
+  | cons z l ih =>
+    simp only [List.map_cons,List.nodup_cons,List.mem_map,not_exists,not_and] at own
+    rcases List.mem_cons.mp hx with rfl | h <;> rcases List.mem_cons.mp hy with rfl | h'
+    · rfl
+    · exact absurd e.symm (own.1 _ h')
+    · exact absurd e (own.1 _ h)
+    · exact ih own.2 h h'
+
+/-- Two places of one word share no bit. -/
+theorem Package.Parted.bits (h : P.Parted) {x y : String × Place} {e f : Nat} (hx : x ∈ P.among e f) (hy : y ∈ P.among e f)
+    (ne : x ≠ y) : x.2.shift + P.room x.1 x.2 ≤ y.2.shift ∨ y.2.shift + P.room y.1 y.2 ≤ x.2.shift := by
+  obtain ⟨mx,ex,fx⟩ := among_iff.mp hx
+  obtain ⟨my,ey,fy⟩ := among_iff.mp hy
+  have := h.two mx my ne
+  simpa [Package.apart,ex,ey,fx,fy] using this
+
+theorem Package.room_pos (T : String) (p : Place) : 0 < P.room T p := by
+  unfold Package.room
+  split
+  · cases P.spec.tables.find? (·.name == T) with
+    | none => decide
+    | some t =>
+      change 0 < t.value.bits
+      unfold Spec.Ty.bits; split <;> omega
+  · decide
+
+/-- Each value fits the bits of its place. -/
+def Package.Fitting (P : Package) (w : Exec.Words) (c : Storage.Cell) : Prop :=
+  ∀ x ∈ P.among c.entry c.field, w x.1 x.2.part c.keys < 2^P.room x.1 x.2
+
+/-- The bits of a place are those of its value. -/
+theorem Package.Parted.value_bit (h : P.Parted) {w : Exec.Words} {c : Storage.Cell} (fit : P.Fitting w c) {x : String × Place}
+    (hx : x ∈ P.among c.entry c.field) {i : Nat} (small : i < P.room x.1 x.2) :
+    (P.hold w c).testBit (x.2.shift + i) = (w x.1 x.2.part c.keys).testBit i := by
+  rw [P.hold_bit,Bool.eq_iff_iff,List.any_eq_true]
+  constructor
+  · rintro ⟨y,hy,on⟩
+    by_cases e : y = x
+    · subst e
+      rwa [Nat.testBit_shiftLeft,Nat.add_sub_cancel_left,decide_eq_true (Nat.le_add_right _ _),Bool.true_and] at on
+    rw [Nat.testBit_shiftLeft,Bool.and_eq_true,decide_eq_true_eq] at on
+    have inside : x.2.shift + i - y.2.shift < P.room y.1 y.2 := by
+      apply Classical.byContradiction
+      intro far
+      have := Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (fit y hy) (Nat.pow_le_pow_right (by decide) (Nat.not_lt.mp far)))
+      rw [this] at on
+      exact absurd on.2 (by decide)
+    rcases h.bits hx hy (Ne.symm e) with far | far <;> omega
+  · intro on
+    refine ⟨x,hx,?_⟩
+    rwa [Nat.testBit_shiftLeft,Nat.add_sub_cancel_left,decide_eq_true (Nat.le_add_right _ _),Bool.true_and]
+
+/-- A bit outside of all places is zero. -/
+theorem Package.gap_bit {w : Exec.Words} {c : Storage.Cell} (fit : P.Fitting w c) {i : Nat}
+    (out : ∀ x ∈ P.among c.entry c.field, i < x.2.shift ∨ x.2.shift + P.room x.1 x.2 ≤ i) : (P.hold w c).testBit i = false := by
+  rw [P.hold_bit,List.any_eq_false]
+  intro x hx on
+  rw [Nat.testBit_shiftLeft,Bool.and_eq_true,decide_eq_true_eq] at on
+  have := Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (fit x hx) (Nat.pow_le_pow_right (by decide)
+    (show P.room x.1 x.2 ≤ i - x.2.shift by rcases out x hx with h | h <;> omega)))
+  rw [this] at on
+  exact absurd on.2 (by decide)
+
+/-- Every value can be cut out of its word. -/
+theorem Package.Parted.value (h : P.Parted) {w : Exec.Words} {c : Storage.Cell} (fit : P.Fitting w c) {x : String × Place}
+    (hx : x ∈ P.among c.entry c.field) : w x.1 x.2.part c.keys = P.hold w c >>> x.2.shift % 2^P.room x.1 x.2 := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_mod_two_pow,Nat.testBit_shiftRight]
+  by_cases small : i < P.room x.1 x.2
+  · rw [h.value_bit fit hx small,decide_eq_true small,Bool.true_and]
+  · rw [decide_eq_false small,Bool.false_and]
+    exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (fit x hx) (Nat.pow_le_pow_right (by decide) (Nat.not_lt.mp small)))
+
+/-- A value with a word of its own. -/
+theorem Package.hold_alone {w : Exec.Words} {c : Storage.Cell} {x : String × Place} (one : P.among c.entry c.field = [x])
+    (low : x.2.shift = 0) : P.hold w c = w x.1 x.2.part c.keys := by
+  unfold Package.hold
+  rw [one,List.foldr_cons,List.foldr_nil]
+  dsimp only
+  rw [Nat.or_zero,low,Nat.shiftLeft_zero]
+
+theorem Package.hold_none {w : Exec.Words} {c : Storage.Cell} (none_ : P.among c.entry c.field = []) : P.hold w c = 0 := by
+  unfold Package.hold; rw [none_]; rfl
+
+/-- A place that takes the whole word is alone there. -/
+theorem Package.Parted.alone (h : P.Parted) {x : String × Place} {e f : Nat} (hx : x ∈ P.among e f)
+    (wide : 256 ≤ P.room x.1 x.2) : P.among e f = [x] ∧ x.2.shift = 0 := by
+  have ends := h.within x (among_iff.mp hx).1
+  refine ⟨?_,by omega⟩
+  have only : ∀ y ∈ P.among e f, y = x := fun y hy => Classical.byContradiction fun ne => by
+    have := h.within y (among_iff.mp hy).1
+    have := P.room_pos y.1 y.2
+    rcases h.bits hx hy (Ne.symm ne) with far | far <;> omega
+  have nodup : (P.among e f).Nodup := by
+    have : P.places.Nodup := (List.pairwise_map.mp h.names).imp fun {a b} ne (e : a = b) => ne (by rw [e])
+    exact this.filter _
+  generalize P.among e f = l at only nodup hx
+  match l with
+  | [] => cases hx
+  | [y] => rw [only y List.mem_cons_self]
+  | y :: z :: _ =>
+    have a := only y List.mem_cons_self
+    have b := only z (List.mem_cons_of_mem _ List.mem_cons_self)
+    rw [a,b] at nodup
+    exact absurd List.mem_cons_self (List.nodup_cons.mp nodup).1
+
+/-- A value of a type with a bound fits its bits. -/
+theorem _root_.Hence.Core.Spec.Ty.bits_has {t : Spec.Ty} {v b : Nat} (bound : t.bound = some b) (h : t.has v = true) :
+    v < 2^t.bits := by
+  unfold Spec.Ty.has at h
+  rw [bound,Option.all_some,decide_eq_true_eq] at h
+  unfold Spec.Ty.bits
+  rw [bound]
+  have : v ≤ b-1 := by omega
+  exact Nat.lt_of_le_of_lt this Nat.lt_log2_self
+
+/-- The word of a table whose places are all known: the table is among those of the specification. -/
+theorem Package.room_whole {T : String} {p : Place} (whole : p.part = .whole) (narrow : P.room T p < 256) :
+    ∃ t ∈ P.spec.tables, t.name = T ∧ P.room T p = t.value.bits ∧ ∃ b, t.value.bound = some b := by
+  unfold Package.room at narrow ⊢
+  rw [whole] at narrow ⊢
+  dsimp only at narrow ⊢
+  cases found : P.spec.tables.find? (·.name == T) with
+  | none => rw [found] at narrow; exact absurd narrow (by decide)
+  | some t =>
+    rw [found] at narrow
+    refine ⟨t,List.mem_of_find?_eq_some found,by simpa using List.find?_some found,rfl,?_⟩
+    change t.value.bits < 256 at narrow
+    unfold Spec.Ty.bits at narrow
+    cases e : t.value.bound with
+    | none => rw [e] at narrow; exact absurd narrow (by decide)
+    | some b => exact ⟨b,rfl⟩
+
+theorem Package.room_whole' {T : String} {p : Place} (narrow : P.room T p < 256) : p.part = .whole := by
+  unfold Package.room at narrow
+  split at narrow
+  · assumption
+  · exact absurd narrow (by decide)
+
+/-- In a state whose entries have their types, every value fits, unless it has a whole word and is alone there. -/
+theorem Package.Parted.fitting (h : P.Parted) {s : Spec.State} (typed : ∀ t ∈ P.spec.tables, ∀ ks, t.value.has (s t.name ks) = true)
+    {c : Storage.Cell} : P.Fitting (Exec.spread s) c ∨ ∃ x, P.among c.entry c.field = [x] ∧ x.2.shift = 0 := by
+  by_cases wide : ∃ x ∈ P.among c.entry c.field, 256 ≤ P.room x.1 x.2
+  · obtain ⟨x,hx,wide⟩ := wide
+    exact .inr ⟨x,h.alone hx wide⟩
+  refine .inl fun x hx => ?_
+  have narrow : P.room x.1 x.2 < 256 := Nat.not_le.mp fun le => wide ⟨x,hx,le⟩
+  have whole := P.room_whole' narrow
+  obtain ⟨t,mem,name,is,b,bound⟩ := P.room_whole whole narrow
+  rw [is,← name]
+  change (x.2.part.of (s t.name c.keys)) < _
+  rw [whole]
+  exact Spec.Ty.bits_has bound (typed t mem c.keys)
+
+end Hence.Core

@@ -305,9 +305,7 @@ theorem Leaf.Presumes.placed (h : l.Presumes P init σ o) : l.Placed P σ Spec.S
     unfold Package.Stands
     rw [h.blank,h.bare]
     have : P.cells Spec.State.empty = fun _ => 0 := by
-      funext c; unfold Package.cells; split
-      · exact Piece.of_zero _
-      · rfl
+      funext c; exact P.cells_zero fun _ _ => rfl
     rw [this]
     exact .empty
   tick := h.tick

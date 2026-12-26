@@ -1,5 +1,7 @@
 import Hence.Core.Exec.Lower
 import Hence.Core.Exec.Heard
+import Hence.Core.Exec.Parts
+import Hence.Core.Exec.Bits
 
 /-! The conditions left for the prover. They speak about calldata words, table
 reads and the flow of one method. Slots, hashes and memory are gone. -/
@@ -28,10 +30,12 @@ structure Row where
   part : Piece := .whole
   deriving Repr, DecidableEq
 
-/-- `same` rewrites a comparison of two slots into one of their keys. -/
+/-- `same` rewrites a comparison of two slots into one of their keys. `fields` rewrites what the code makes of a loaded
+word with several values: the second term names those values only. -/
 structure Lowered where
   reads : List Read
   same : List (W × W)
+  fields : List (W × W) := []
   writes : List Row
   /-- The tables of single words. -/
   words : List String
@@ -80,8 +84,19 @@ def keysEqual : List W → List W → W
   | a :: as, b :: bs => .bin .and (.bin .eq a b) (keysEqual as bs)
   | _, _ => .lit 0
 
-def tableAt (P : Package) (c : Spot) : Option (String × Piece) :=
-  (P.places.find? fun p => p.2.entry = c.entry ∧ p.2.field = c.field).map fun p => (p.1,p.2.part)
+/-- The value of a place, cut out of its word. -/
+def W.field (w : W) (s n : Nat) : W := .bin .and (if s = 0 then w else .bin .shr (.lit s) w) (.lit (ones n))
+
+/-- The values in a word, by terms. A value that begins at bit zero and is alone is the word itself. -/
+def valuesOf (P : Package) (xs : List (String × Place)) (w : W) : List ((String × Place) × W) :=
+  match xs with
+  | [x] => if x.2.shift = 0 then [(x,w)] else [(x,w.field x.2.shift (P.room x.1 x.2))]
+  | xs => xs.map fun x => (x,w.field x.2.shift (P.room x.1 x.2))
+
+/-- The same as slices of the word, if every value has a bound. -/
+def slicesOf (P : Package) (xs : List (String × Place)) (w : W) : Option Slices :=
+  if xs.all fun x => P.room x.1 x.2 < 256 then
+    some ((valuesOf P xs w).map fun (x,v) => (x.2.shift,P.room x.1 x.2,v)) else none
 
 /-- The words from the storage and the names that a term is made of. The keys of such a word do not count. -/
 def W.sources : W → List W
@@ -147,8 +162,8 @@ def Leaf.sized (es : List Nat) : Nat → W → List Fact
         let m := topOf (ws.flatMap (Leaf.sized es n) ++ l.state.path) ws
         if m+1 < modulus then [.test (.bin .lt (.var i) (.lit (m+1))) true] else []
     | .sel e k => if e ∈ es then
-        match (spotOf P.layout (Leaf.sized es n k ++ l.state.path) l.state.asks k).bind (tableAt P) with
-        | some (t,.whole) => match P.limit t with
+        match (spotOf P.layout (Leaf.sized es n k ++ l.state.path) l.state.asks k).map fun c => P.among c.entry c.field with
+        | some [(t,⟨_,_,.whole,0⟩)] => match P.limit t with
           | some b => [.test (.bin .lt (.sel e k) (.lit b)) true]
           | none => []
         | _ => []
@@ -162,18 +177,21 @@ def Leaf.cell (es : List Nat) (k : W) : Option Spot :=
   | some c => some c
   | none => spotOf P.layout (l.sized P es 4 k ++ (disjoined l.state.path ++ l.state.path)) l.state.asks k
 
-def Leaf.spot (es : List Nat) (k : W) : Option (Spot × String × Piece) := do
+/-- A slot that some table has. -/
+def Leaf.spot (es : List Nat) (k : W) : Option (Spot × List (String × Place)) := do
   let c ← l.cell P es k
-  return (c,← tableAt P c)
+  let xs := P.among c.entry c.field
+  if xs.isEmpty then none else return (c,xs)
 
-def Leaf.read (es : List Nat) (t : W) : Except String (Option Read) :=
+/-- The values in a loaded word, each with its table. -/
+def Leaf.read (es : List Nat) (t : W) : Except String (List Read) :=
   match t with
   | .sel e k =>
     if e ≠ 0 ∧ e ∉ l.epochs then .error s!"pc {l.state.pc}: a loop or a library needs storage after a call that left methods open" else
     match l.spot P es k with
-    | some (c,name,part) => .ok (some ⟨t,name,c.keys,e,part⟩)
+    | some (c,xs) => .ok ((valuesOf P xs t).map fun (x,v) => ⟨v,x.1,c.keys,e,x.2.part⟩)
     | none => .error s!"pc {l.state.pc}: read outside the layout"
-  | _ => .ok none
+  | _ => .ok []
 
 def Leaf.compare (es : List Nat) (t : W) : Option (W × W) :=
   match t with
@@ -183,26 +201,71 @@ def Leaf.compare (es : List Nat) (t : W) : Option (W × W) :=
     return (t,if c.entry = d.entry ∧ c.field = d.field then keysEqual c.keys d.keys else .lit 0)
   | _ => none
 
-def Leaf.row (es : List Nat) : W × W → Except String Row
+/-- What a loaded word consists of, if the layout says it. -/
+def Leaf.slices (es : List Nat) : W → Option Slices
+  | .sel e k => if e ∈ es then (l.spot P es k).bind fun (_,xs) => slicesOf P xs (.sel e k) else none
+  | _ => none
+
+/-- The values that a write of `v` leaves in the word `c`, each with its table. All other bits have to be zero. -/
+def Leaf.divide (cells : W → Option Slices) (v : W) (c : Spot) (xs : List (String × Place)) : Except String (List Row) :=
+  let mask := Slices.mask (xs.map fun x => (x.2.shift,P.room x.1 x.2,.lit 0))
+  if v.bits cells l.state.path 32 ||| mask = mask then
+    .ok (xs.map fun x => ⟨x.1,c.keys,v.slice cells l.state.path 32 x.2.shift (P.room x.1 x.2),x.2.part⟩)
+  else .error s!"pc {l.state.pc}: write to bits that no table has"
+
+def Leaf.row (es : List Nat) (cells : W → Option Slices) : W × W → Except String (List Row)
   | (k,v) => match l.spot P es k with
-    | some (c,name,part) => .ok ⟨name,c.keys,v,part⟩
+    | some (c,[x]) => if x.2.shift = 0 then .ok [⟨x.1,c.keys,v,x.2.part⟩] else l.divide P cells v c [x]
+    | some (c,xs) => l.divide P cells v c xs
     | none => .error s!"pc {l.state.pc}: write outside the layout"
 
 /-- The tables that live in a slot of their own. -/
 def _root_.Hence.Core.Package.words : List String :=
   P.places.filterMap fun (t,p) => match P.layout.entries[p.entry]? with
     | some (.scalar slots) =>
-      if p.field < slots.length ∧ tableAt P ⟨p.entry,[],p.field⟩ = some (t,.whole) then some t else none
+      if p.field < slots.length ∧ P.among p.entry p.field = [(t,p)] ∧ p.part = .whole ∧ p.shift = 0 then some t else none
     | _ => none
+
+/-- Masks and shifts lead from here to a loaded word whose values are known. -/
+def W.masks (cells : W → Option Slices) : W → Bool
+  | .bin o a b => (o matches .and | .or | .shl | .shr | .mul | .div) && (a.masks cells || b.masks cells)
+  | .ite _ a b => a.masks cells || b.masks cells
+  | .sel e k => (cells (.sel e k)).isSome
+  | _ => false
+
+/-- All terms of this kind inside of a term. -/
+def W.masking (cells : W → Option Slices) : W → List W
+  | .un op a => a.masking cells
+  | .bin op a b => (if (W.bin op a b).masks cells then [.bin op a b] else []) ++ a.masking cells ++ b.masking cells
+  | .cons a b => a.masking cells ++ b.masking cells
+  | .mulmod a b m => a.masking cells ++ b.masking cells ++ m.masking cells
+  | .ite c a b => (if (W.ite c a b).masks cells then [.ite c a b] else []) ++ c.masking cells ++ a.masking cells ++ b.masking cells
+  | .fetch _ a | .tsel _ a | .hash a => a.masking cells
+  | .sel e k => (if (W.sel e k).masks cells then [.sel e k] else []) ++ k.masking cells
+  | _ => []
+
+/-- Looks the loaded words up that a leaf mentions. -/
+def Leaf.known (es : List Nat) (parts : List W) : W → Option Slices :=
+  let list := parts.filterMap fun w => (l.slices P es w).map (w,·)
+  fun w => if list.isEmpty then none else match w with
+    | .sel e k => list.lookup (.sel e k)
+    | _ => none
+
+/-- The masks and shifts that the values of the loaded words make superfluous. -/
+def Leaf.fields (cells : W → Option Slices) : List (W × W) :=
+  (l.terms.flatMap (W.masking cells)).eraseDups.filterMap fun w =>
+    let v := w.slice cells l.state.path 32 0 256
+    if v = w then none else some (w,v)
 
 def Leaf.lower : Except String Lowered := do
   let parts := (l.terms.flatMap W.parts).eraseDups
   let es := 0 :: l.epochs
+  let cells := l.known P es parts
   let reads ← parts.mapM (l.read P es)
-  let writes ← l.state.writes.mapM (l.row P es)
+  let writes ← l.state.writes.mapM (l.row P es cells)
   if l.state.epoch ≠ 0 ∧ l.state.epoch ∉ l.epochs ∧ l.loops = false then
     throw s!"pc {l.state.pc}: the tables at the end are unknown"
-  return ⟨reads.filterMap id,parts.filterMap (l.compare P es),writes,P.words,l.epochs⟩
+  return ⟨reads.flatten,parts.filterMap (l.compare P es),l.fields cells,writes.flatten,P.words,l.epochs⟩
 end
 
 variable [H : Hash] {σ : Val} {P : Package} {l : Leaf} {s : Spec.State}
@@ -210,11 +273,6 @@ variable [H : Hash] {σ : Val} {P : Package} {l : Leaf} {s : Spec.State}
 /-- The tables after the writes of a leaf, latest first. This is for tables whose values fit one word. -/
 def post (σ : Val) (rows : List Row) (s : Spec.State) : Spec.State :=
   rows.foldr (fun r s t ks => if t = r.table ∧ ks = r.keys.map (W.den σ) then r.value.den σ else s t ks) s
-
-/-- What the storage words say: a number for each part of a table. -/
-abbrev Words := String → Piece → List Nat → Nat
-
-def spread (s : Spec.State) : Words := fun t p ks => p.of (s t ks)
 
 /-- The words after the writes of a leaf, latest first. -/
 def written (σ : Val) (rows : List Row) (w : Words) : Words :=
@@ -224,23 +282,11 @@ def written (σ : Val) (rows : List Row) (w : Words) : Words :=
 def Wrote (P : Package) (σ : Val) (rows : List Row) (s t : Spec.State) : Prop :=
   ∀ x ∈ P.places, ∀ ks, spread t x.1 x.2.part ks = written σ rows (spread s) x.1 x.2.part ks
 
-/-- The storage that these words prescribe. -/
-def _root_.Hence.Core.Package.hold (P : Package) (w : Words) (c : Storage.Cell) : Nat :=
-  match P.places.find? (fun p => p.2.entry = c.entry ∧ p.2.field = c.field) with
-  | some (t,p) => w t p.part c.keys
-  | none => 0
-
-omit H in
-theorem hold_spread (s : Spec.State) : P.hold (spread s) = P.cells s := rfl
-
 theorem Wrote.holds {rows : List Row} {t : Spec.State} (h : Wrote P σ rows s t) :
     P.hold (written σ rows (spread s)) = P.cells t := by
   rw [← hold_spread]
   funext c
-  unfold Package.hold
-  split
-  · next find => exact (h _ (List.mem_of_find?_eq_some find) _).symm
-  · rfl
+  exact or_congr fun x m => congrArg (· <<< x.2.shift) (h x (Package.among_iff.mp m).1 _).symm
 
 /-- No table holds strings. -/
 def plain (P : Package) (rows : List Row) : Bool :=
@@ -265,27 +311,23 @@ theorem wrote_plain {rows : List Row} (h : plain P rows = true) : Wrote P σ row
     · rw [ite_eq_left a,ite_eq_left ⟨⟨a.1,rfl⟩,a.2⟩]
     · rw [ite_eq_right a,ite_eq_right fun b => a ⟨b.1.1,b.2⟩]
 
-omit H in
-theorem hold_at [Hash] {c : Spot} {t : String × Piece} (h : tableAt P c = some t) (w : Words) :
-    P.hold w (c.cell σ) = w t.1 t.2 (c.keys.map (W.den σ)) := by
-  simp only [tableAt,Option.map_eq_some_iff] at h
-  obtain ⟨p,find,rfl⟩ := h
-  have find : (P.places.find? fun p => p.2.entry = (c.cell σ).entry ∧ p.2.field = (c.cell σ).field) =
-    some p := find
-  unfold Package.hold
-  rw [find]
-  rfl
-
 /-- Storage at entry, or after call `e`, represents these tables. -/
 def Stored (P : Package) (σ : Val) (s : Spec.State) (e : Nat) : Prop :=
   Storage.Represents P.layout σ.asked (σ.store e) (P.cells (σ.tables s e)) σ.left
 
-/-- Every entry is below the bound that its type gives. -/
-def Sized (P : Package) (s : Spec.State) : Prop := ∀ t b, P.limit t = some b → ∀ ks, s t ks < b
+/-- Every entry is below the bound that its type gives, and fits the bits of its place. -/
+structure Sized (P : Package) (s : Spec.State) : Prop where
+  limit : ∀ t b, P.limit t = some b → ∀ ks, s t ks < b
+  fits : ∀ t p, P.room t p < 256 → ∀ ks, p.part.of (s t ks) < 2^P.room t p
 
 omit H in
 theorem Sized.of_typed (h : Spec.Typed P.spec.tables s) : Sized P s := by
-  intro t b e ks
+  refine ⟨fun t b e ks => ?_,fun t p narrow ks => ?_⟩
+  rotate_left
+  · have whole := P.room_whole' narrow
+    obtain ⟨u,mem,name,is,b,bound⟩ := P.room_whole whole narrow
+    rw [is,← name,whole]
+    exact Spec.Ty.bits_has bound (h u mem ks)
   simp only [Package.limit,Option.filter_eq_some_iff,Option.bind_eq_some_iff] at e
   obtain ⟨⟨u,find,bound⟩,_⟩ := e
   have name : u.name = t := by simpa using List.find?_some find
@@ -295,7 +337,8 @@ theorem Sized.of_typed (h : Spec.Typed P.spec.tables s) : Sized P s := by
 
 omit H in
 theorem Sized.empty : Sized P Spec.State.empty := by
-  intro t b e ks
+  refine ⟨fun t b e ks => ?_,fun t p _ ks => by
+    change p.part.of 0 < _; rw [Piece.of_zero]; exact Nat.two_pow_pos _⟩
   simp only [Package.limit,Option.filter_eq_some_iff,decide_eq_true_eq] at e
   exact e.2.1
 
@@ -435,17 +478,18 @@ theorem Leaf.sized_holds (h : l.Placed P σ s) {es : List Nat} (known : Grounded
       split at m
       · next at_ =>
         split at m
-        · next t place =>
+        · next t _ _ place =>
           split at m
           · next b bound =>
             cases List.mem_singleton.mp m
-            obtain ⟨c,spot,table⟩ := Option.bind_eq_some_iff.mp place
+            obtain ⟨c,spot,table⟩ := Option.map_eq_some_iff.mp place
             have is := spotOf_is h.wf (holds_append (ih k) h.path) h.asks spot
             have value : (W.sel e k).den σ = σ.tables s e t (c.keys.map (W.den σ)) := by
               change _ = spread (σ.tables s e) t .whole _
-              rw [← hold_at (σ := σ) table (spread (σ.tables s e)),W.den,← is.slot]
+              refine Eq.trans ?_ (P.hold_alone (w := spread (σ.tables s e)) (c := c.cell σ) table rfl)
+              rw [W.den,← is.slot]
               exact (known e at_).1.read is.valid is.asked
-            have low := (known e at_).2 t b bound (c.keys.map (W.den σ))
+            have low := (known e at_).2.limit t b bound (c.keys.map (W.den σ))
             have small : b < modulus := by
               simp only [Package.limit,Option.filter_eq_some_iff,decide_eq_true_eq] at bound
               exact bound.2.2
@@ -457,23 +501,145 @@ theorem Leaf.sized_holds (h : l.Placed P σ s) {es : List Nat} (known : Grounded
       · cases m
     · cases m
 
-theorem Leaf.spot_is (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {k : W} {c : Spot} {t : String × Piece}
-    (e : l.spot P es k = some (c,t)) : c.Is P.layout σ k ∧ tableAt P c = some t := by
-  simp only [Leaf.spot,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,
-    Option.some.injEq,Prod.mk.injEq] at e
-  obtain ⟨d,hd,u,hu,rfl,rfl⟩ := e
-  refine ⟨?_,hu⟩
+theorem Leaf.spot_is (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {k : W} {c : Spot}
+    {xs : List (String × Place)} (e : l.spot P es k = some (c,xs)) : c.Is P.layout σ k ∧ P.among c.entry c.field = xs := by
+  simp only [Leaf.spot,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def] at e
+  obtain ⟨d,hd,e⟩ := e
+  split at e <;> cases e
+  refine ⟨?_,rfl⟩
   unfold Leaf.cell at hd
   split at hd
   · next found => cases hd; exact spotOf_is h.wf h.path h.asks found
   · exact spotOf_is h.wf (holds_append (l.sized_holds h known 4 k) (holds_append (disjoined_holds h.path) h.path)) h.asks hd
 
-theorem read_den (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {k : W} {c : Spot} {t : String × Piece} {n : Nat} (here : Stored P σ s n)
-    (e : l.spot P es k = some (c,t)) : (W.sel n k).den σ = t.2.of (σ.tables s n t.1 (c.keys.map (W.den σ))) := by
-  have ⟨i,at_⟩ := l.spot_is h known e
-  change _ = spread (σ.tables s n) t.1 t.2 _
-  rw [← hold_at (σ := σ) at_ (spread (σ.tables s n)),W.den,← i.slot]
+/-- A loaded word is what the tables prescribe for its cell. -/
+theorem word_den (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {k : W} {c : Spot}
+    {xs : List (String × Place)} {n : Nat} (here : Stored P σ s n) (e : l.spot P es k = some (c,xs)) :
+    (W.sel n k).den σ = P.hold (spread (σ.tables s n)) (c.cell σ) := by
+  have ⟨i,_⟩ := l.spot_is h known e
+  rw [W.den,← i.slot]
   exact here.read i.valid i.asked
+
+theorem W.field_den (w : W) {s n : Nat} (small : s < 256) (fits : n ≤ 256) : (w.field s n).den σ = part s n (w.den σ) := by
+  have low : ones n < modulus := by
+    have := Nat.pow_le_pow_right (n := 2) (by decide) fits
+    have := Nat.two_pow_pos n
+    unfold ones modulus; omega
+  have moved : (if s = 0 then w else .bin .shr (.lit s) w : W).den σ = w.den σ >>> s := by
+    split
+    · next z => rw [z,Nat.shiftRight_zero]
+    · rw [W.den,W.den,Nat.mod_eq_of_lt (Nat.lt_trans small (by decide))]; rfl
+  unfold W.field
+  rw [W.den,moved,W.den,Nat.mod_eq_of_lt low]
+  exact Nat.and_two_pow_sub_one_eq_mod _ _
+
+omit H in
+theorem Sized.fitting (h : Sized P s) {c : Storage.Cell} (narrow : ∀ x ∈ P.among c.entry c.field, P.room x.1 x.2 < 256) :
+    P.Fitting (spread s) c := fun x m => h.fits x.1 x.2 (narrow x m) _
+
+/-- Each of these terms is the value of its place. -/
+theorem valuesOf_den (parted : P.Parted) (sized : Sized P s) {c : Storage.Cell} {w : W}
+    (is : w.den σ = P.hold (spread s) c) : ∀ y ∈ valuesOf P (P.among c.entry c.field) w,
+      y.1 ∈ P.among c.entry c.field ∧ y.2.den σ = y.1.2.part.of (s y.1.1 c.keys) := by
+  have cut (x : String × Place) (m : x ∈ P.among c.entry c.field)
+      (more : ¬ (P.among c.entry c.field = [x] ∧ x.2.shift = 0)) :
+      (w.field x.2.shift (P.room x.1 x.2)).den σ = x.2.part.of (s x.1 c.keys) := by
+    have ends := parted.within x (Package.among_iff.mp m).1
+    have pos := P.room_pos x.1 x.2
+    rw [W.field_den w (by omega) (by omega),is]
+    refine (parted.value (sized.fitting fun y my => ?_) m).symm
+    refine Nat.not_le.mp fun wide => ?_
+    have ⟨one,zero⟩ := parted.alone my wide
+    rw [one,List.mem_singleton] at m
+    exact more ⟨m ▸ one,m ▸ zero⟩
+  intro y my
+  unfold valuesOf at my
+  split at my
+  · next x one =>
+    split at my
+    · next zero =>
+      cases List.mem_singleton.mp my
+      exact ⟨by rw [one]; exact List.mem_singleton_self _,by dsimp only; rw [is,P.hold_alone one zero]; rfl⟩
+    · next more =>
+      cases List.mem_singleton.mp my
+      have m : x ∈ P.among c.entry c.field := by rw [one]; exact List.mem_singleton_self _
+      exact ⟨m,cut x m fun no => more no.2⟩
+  · next xs more =>
+    obtain ⟨x,m,rfl⟩ := List.mem_map.mp my
+    exact ⟨m,cut x m fun no => more x no.1⟩
+
+omit H in
+theorem valuesOf_fst (P : Package) (xs : List (String × Place)) (w : W) : (valuesOf P xs w).map (·.1) = xs := by
+  unfold valuesOf
+  split
+  · split <;> rfl
+  · rw [List.map_map]; exact List.map_id' _
+
+theorem slicesOf_are (parted : P.Parted) (sized : Sized P s) {c : Storage.Cell} {w : W} {l : Slices}
+    (is : w.den σ = P.hold (spread s) c) (e : slicesOf P (P.among c.entry c.field) w = some l) : l.Are σ w := by
+  unfold slicesOf at e
+  split at e <;> cases e
+  next narrow =>
+  simp only [List.all_eq_true,decide_eq_true_eq] at narrow
+  have each := valuesOf_den parted sized is
+  constructor
+  · rw [is,List.foldr_map]
+    unfold Package.hold
+    conv => lhs; rw [← valuesOf_fst P (P.among c.entry c.field) w,List.foldr_map]
+    exact or_congr (f := fun y : (String × Place) × W => spread s y.1.1 y.1.2.part c.keys <<< y.1.2.shift)
+      (g := fun y => y.2.den σ <<< y.1.2.shift) fun y m => by rw [(each y m).2]; rfl
+  · intro x m
+    obtain ⟨y,my,rfl⟩ := List.mem_map.mp m
+    dsimp only
+    rw [(each y my).2]
+    exact sized.fits _ _ (narrow _ (each y my).1) _
+
+omit H in
+private theorem looked_up {α β : Type} [BEq α] [LawfulBEq α] {xs : List (α × β)} {a : α} {b : β} (h : xs.lookup a = some b) :
+    (a,b) ∈ xs := by
+  obtain ⟨l,r,rfl,_⟩ := List.lookup_eq_some_iff.mp h
+  exact List.mem_append_right _ List.mem_cons_self
+
+theorem Leaf.known_are (parted : P.Parted) (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) (parts : List W) :
+    ∀ w x, l.known P es parts w = some x → Slices.Are x σ w := by
+  intro w x found
+  unfold Leaf.known at found
+  split at found
+  · cases found
+  split at found
+  · next n k =>
+    obtain ⟨v,_,here⟩ := List.mem_filterMap.mp (looked_up found)
+    simp only [Option.map_eq_some_iff,Prod.mk.injEq] at here
+    obtain ⟨y,is,v_is,y_is⟩ := here
+    rw [v_is,y_is] at is
+    change (if n ∈ es then (l.spot P es k).bind fun (_,xs) => slicesOf P xs (.sel n k) else none) = _ at is
+    split at is
+    · next at_ =>
+      obtain ⟨⟨c,xs⟩,spot,is⟩ := Option.bind_eq_some_iff.mp is
+      have ⟨_,among⟩ := l.spot_is h known spot
+      subst among
+      exact slicesOf_are (c := c.cell σ) parted (known n at_).2 (word_den h known (known n at_).1 spot) is
+    · cases is
+  · cases found
+
+theorem fields_den (h : l.Placed P σ s) {cells : W → Option Slices} (are : ∀ w x, cells w = some x → Slices.Are x σ w)
+    {e : W × W} (m : e ∈ l.fields cells) : e.1.den σ = e.2.den σ := by
+  obtain ⟨w,_,e⟩ := List.mem_filterMap.mp m
+  dsimp only at e
+  split at e <;> cases e
+  rw [W.slice_den h.wf h.path are 32 0 256 w (by decide) (by decide)]
+  unfold part
+  rw [Nat.shiftRight_zero]
+  exact (Nat.mod_eq_of_lt (W.den_lt h.wf w)).symm
+
+/-- What the values of one loaded word are. -/
+theorem read_den (parted : P.Parted) (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {k : W} {c : Spot}
+    {xs : List (String × Place)} {n : Nat} (here : Stored P σ s n) (sized : Sized P (σ.tables s n))
+    (e : l.spot P es k = some (c,xs)) : ∀ y ∈ valuesOf P xs (.sel n k),
+      y.2.den σ = y.1.2.part.of (σ.tables s n y.1.1 (c.keys.map (W.den σ))) := by
+  have ⟨_,among⟩ := l.spot_is h known e
+  subst among
+  exact fun y m => (valuesOf_den (c := c.cell σ) parted sized (word_den h known here e) y m).2
 
 theorem keysEqual_den (as bs : List W) :
     (keysEqual as bs).den σ = flag (as.map (W.den σ) = bs.map (W.den σ)) := by
@@ -517,59 +683,113 @@ theorem compare_den (sane : P.sane = true) (h : l.Placed P σ s) {es : List Nat}
       exact ⟨congrArg Storage.Cell.entry e,congrArg Storage.Cell.field e⟩
   · contradiction
 
-omit H in
-private theorem place_unique {ps : List (String × Place)} (nd : (ps.map fun p => (p.1,p.2.part)).Nodup)
-    {p q : String × Place} (hp : p ∈ ps) (hq : q ∈ ps) (e : (p.1,p.2.part) = (q.1,q.2.part)) : p = q := by
-  induction ps with
-  | nil => cases hp
-  | cons x xs ih =>
-    simp only [List.map_cons,List.nodup_cons,List.mem_map,not_exists,not_and] at nd
-    rcases List.mem_cons.mp hp with a | a <;> rcases List.mem_cons.mp hq with b | b
-    · exact a.trans b.symm
-    · exact absurd (a ▸ e.symm) (nd.1 q b)
-    · exact absurd (b ▸ e) (nd.1 p a)
-    · exact ih nd.2 a b
-
-theorem hold_update (nd : (P.places.map fun p => (p.1,p.2.part)).Nodup) {c : Spot} {t : String × Piece}
-    (h : tableAt P c = some t) (w : Words) (v : Nat) :
+/-- A write to a cell changes the values that live there, and no other. -/
+theorem hold_update (parted : P.Parted) {c : Spot} (val : String × Place → W) (w : Words) {v : Nat}
+    (is : v = (P.among c.entry c.field).foldr (fun x n => (val x).den σ <<< x.2.shift ||| n) 0) :
     Storage.update (P.hold w) (c.cell σ) v =
-      P.hold (fun u p ks => if (u = t.1 ∧ p = t.2) ∧ ks = c.keys.map (W.den σ) then v else w u p ks) := by
+      P.hold (written σ ((P.among c.entry c.field).map fun x => ⟨x.1,c.keys,val x,x.2.part⟩) w) := by
+  have look (xs : List (String × Place)) (sub : ∀ x ∈ xs, x ∈ P.places) (x : String × Place) (mx : x ∈ P.places) (ks : List Nat) :
+      written σ (xs.map fun x => ⟨x.1,c.keys,val x,x.2.part⟩) w x.1 x.2.part ks =
+        if x ∈ xs ∧ ks = c.keys.map (W.den σ) then (val x).den σ else w x.1 x.2.part ks := by
+    induction xs with
+    | nil => rw [ite_eq_right fun no => List.not_mem_nil no.1]; rfl
+    | cons y xs ih =>
+      have rest := ih fun z m => sub z (List.mem_cons_of_mem _ m)
+      change (if (x.1 = y.1 ∧ x.2.part = y.2.part) ∧ ks = c.keys.map (W.den σ) then (val y).den σ else
+        written σ (xs.map fun x => ⟨x.1,c.keys,val x,x.2.part⟩) w x.1 x.2.part ks) = _
+      by_cases same : x = y
+      · subst same
+        by_cases keys : ks = c.keys.map (W.den σ)
+        · rw [ite_eq_left ⟨⟨rfl,rfl⟩,keys⟩,ite_eq_left ⟨List.mem_cons_self,keys⟩]
+        · rw [ite_eq_right fun no => keys no.2,rest,ite_eq_right fun no => keys no.2,ite_eq_right fun no => keys no.2]
+      · rw [ite_eq_right fun no => same (nodup_same parted.names mx (sub y List.mem_cons_self) (Prod.ext no.1.1 no.1.2)),rest]
+        by_cases inside : x ∈ xs ∧ ks = c.keys.map (W.den σ)
+        · rw [ite_eq_left inside,ite_eq_left ⟨List.mem_cons_of_mem _ inside.1,inside.2⟩]
+        · rw [ite_eq_right inside,ite_eq_right fun no => inside ⟨(List.mem_cons.mp no.1).resolve_left same,no.2⟩]
+  have own : ∀ x ∈ P.among c.entry c.field, x ∈ P.places := fun x m => (Package.among_iff.mp m).1
   funext d
   unfold Storage.update
-  simp only [tableAt,Option.map_eq_some_iff] at h
-  obtain ⟨p,find,rfl⟩ := h
   by_cases e : d = c.cell σ
   · subst e
-    have find : (P.places.find? fun p => p.2.entry = (c.cell σ).entry ∧ p.2.field = (c.cell σ).field) =
-      some p := find
-    rw [ite_eq_left rfl]
-    unfold Package.hold
-    rw [find]
-    exact (ite_eq_left ⟨⟨rfl,rfl⟩,rfl⟩).symm
+    rw [ite_eq_left rfl,is]
+    refine or_congr fun x m => congrArg (· <<< x.2.shift) ?_
+    rw [look _ own x (own x m),ite_eq_left ⟨m,rfl⟩]
   · rw [ite_eq_right e]
-    simp only [Package.hold]
-    split
-    · next u q find' =>
-      refine (ite_eq_right fun hit => e ?_).symm
-      have hp := List.mem_of_find?_eq_some find
-      have hq := List.mem_of_find?_eq_some find'
-      have := place_unique nd hq hp (Prod.ext hit.1.1 hit.1.2)
-      subst this
-      have a := List.find?_some find
-      have b := List.find?_some find'
-      simp only [decide_eq_true_eq] at a b
-      obtain ⟨d1,d2,d3⟩ := d
-      simp only [Spot.cell] at a b hit ⊢
-      simp only [Storage.Cell.mk.injEq]
-      exact ⟨b.1.symm.trans a.1,hit.2,b.2.symm.trans a.2⟩
-    · rfl
+    refine or_congr fun x m => congrArg (· <<< x.2.shift) ?_
+    rw [look _ own x (Package.among_iff.mp m).1,ite_eq_right]
+    rintro ⟨mx,keys⟩
+    have a := Package.among_iff.mp m
+    have b := Package.among_iff.mp mx
+    refine e ?_
+    obtain ⟨d1,d2,d3⟩ := d
+    simp only [Spot.cell,Storage.Cell.mk.injEq]
+    exact ⟨a.2.1.symm.trans b.2.1,keys,a.2.2.symm.trans b.2.2⟩
+
+/-- The rows of a write say together what is written. -/
+theorem row_den (h : l.Placed P σ s) (parted : P.Parted) {es : List Nat} (known : Grounded P σ s es)
+    {cells : W → Option Slices} (are : ∀ w x, cells w = some x → Slices.Are x σ w) {k v : W} {rows : List Row}
+    (ok : l.row P es cells (k,v) = .ok rows) : ∃ c : Spot, c.Is P.layout σ k ∧
+      ∀ w, Storage.update (P.hold w) (c.cell σ) (v.den σ) = P.hold (written σ rows w) := by
+  have split_ {c : Spot} {xs : List (String × Place)} (e : l.spot P es k = some (c,xs))
+      (ok : l.divide P cells v c xs = .ok rows) : ∃ c : Spot, c.Is P.layout σ k ∧
+        ∀ w, Storage.update (P.hold w) (c.cell σ) (v.den σ) = P.hold (written σ rows w) := by
+    have ⟨is,among⟩ := l.spot_is h known e
+    subst among
+    unfold Leaf.divide at ok
+    dsimp only at ok
+    split at ok <;> cases ok
+    next mask =>
+    refine ⟨c,is,fun w => hold_update parted _ w ?_⟩
+    apply Nat.eq_of_testBit_eq
+    intro i
+    rw [or_bits,Bool.eq_iff_iff,List.any_eq_true]
+    have value (x : String × Place) (m : x ∈ P.among c.entry c.field) :
+        (v.slice cells l.state.path 32 x.2.shift (P.room x.1 x.2)).den σ = part x.2.shift (P.room x.1 x.2) (v.den σ) := by
+      have ends := parted.within x (Package.among_iff.mp m).1
+      have pos := P.room_pos x.1 x.2
+      exact W.slice_den h.wf h.path are 32 _ _ v (by omega) (by omega)
+    constructor
+    · intro on
+      have : (v.bits cells l.state.path 32 ||| Slices.mask ((P.among c.entry c.field).map fun x =>
+          (x.2.shift,P.room x.1 x.2,.lit 0))).testBit i = true := by
+        rw [Nat.testBit_or,W.bits_den h.wf h.path are 32 v i on]; rfl
+      rw [mask,Slices.mask_bit,List.any_map,List.any_eq_true] at this
+      obtain ⟨x,m,inside⟩ := this
+      simp only [Function.comp,Bool.and_eq_true,decide_eq_true_eq] at inside
+      refine ⟨x,m,?_⟩
+      rw [value x m,Nat.testBit_shiftLeft,part_bit,decide_eq_true inside.2,show x.2.shift + (i-x.2.shift) = i by omega,on]
+      simpa using inside.1
+    · rintro ⟨x,m,on⟩
+      rw [value x m,Nat.testBit_shiftLeft,part_bit] at on
+      simp only [Bool.and_eq_true,decide_eq_true_eq] at on
+      rw [show x.2.shift + (i-x.2.shift) = i by omega] at on
+      exact on.2.2
+  unfold Leaf.row at ok
+  dsimp only at ok
+  split at ok
+  · next c x e =>
+    split at ok
+    · next zero =>
+      cases ok
+      have ⟨is,among⟩ := l.spot_is h known e
+      refine ⟨c,is,fun w => ?_⟩
+      have := hold_update (σ := σ) parted (c := c) (fun _ => v) w (v := v.den σ)
+        (by rw [among,List.foldr_cons,List.foldr_nil,zero,Nat.shiftLeft_zero,Nat.or_zero])
+      rw [this,among]; rfl
+    · exact split_ e ok
+  · next c xs _ e => exact split_ e ok
+  · cases ok
+
+omit H in
+theorem written_append [Hash] (rs ts : List Row) (w : Words) : written σ (rs ++ ts) w = written σ rs (written σ ts w) := by
+  unfold written; rw [List.foldr_append]
 
 theorem rows_stand (sane : P.sane = true) (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es)
-    {ws : Writes} {rows : List Row} {n : Nat} (here : Stored P σ s n) (ok : ws.mapM (l.row P es) = .ok rows) :
-    Storage.Represents P.layout σ.asked (ws.over σ (σ.store n)) (P.hold (written σ rows (spread (σ.tables s n)))) σ.left := by
-  have sane' := sane
-  simp only [Package.sane,Package.housed,Bool.and_eq_true,decide_eq_true_eq] at sane
-  have names := sane.1.2.1.1
+    {cells : W → Option Slices} (are : ∀ w x, cells w = some x → Slices.Are x σ w)
+    {ws : Writes} {rows : List (List Row)} {n : Nat} (here : Stored P σ s n) (ok : ws.mapM (l.row P es cells) = .ok rows) :
+    Storage.Represents P.layout σ.asked (ws.over σ (σ.store n)) (P.hold (written σ rows.flatten (spread (σ.tables s n)))) σ.left := by
+  simp only [Package.sane,Bool.and_eq_true] at sane
+  have parted := P.housed_parted sane.1.2
   induction ws generalizing rows with
   | nil => cases ok; exact here
   | cons w ws ih =>
@@ -580,20 +800,17 @@ theorem rows_stand (sane : P.sane = true) (h : l.Placed P σ s) {es : List Nat} 
     next row hr =>
     split at ok <;> cases ok
     next rest ht =>
-    unfold Leaf.row at hr
-    dsimp only at hr
-    split at hr <;> cases hr
-    next c t e =>
-    have ⟨i,at_⟩ := l.spot_is h known e
-    have base := ih ht
-    have := base.write sane.1.1 h.safe i.valid i.asked (v.den σ)
-    rw [i.slot,hold_update names at_] at this
+    have ⟨c,i,change_⟩ := row_den h parted known are hr
+    have := (ih ht).write sane.1.1 h.safe i.valid i.asked (v.den σ)
+    rw [i.slot,change_] at this
+    rw [List.flatten_cons,written_append]
     exact this
 
 /-- The facts a condition may use besides the path. -/
 structure Lowered.Holds (L : Lowered) (σ : Val) (s : Spec.State) : Prop where
   reads : ∀ r ∈ L.reads, r.term.den σ = r.part.of (σ.tables s r.epoch r.table (r.keys.map (W.den σ)))
   same : ∀ e ∈ L.same, e.1.den σ = e.2.den σ
+  fields : ∀ e ∈ L.fields, e.1.den σ = e.2.den σ
   small : ∀ t ∈ L.words, s t [] < modulus
   later : ∀ e ∈ L.epochs, ∀ t ∈ L.words, σ.tables s e t [] < modulus
 
@@ -627,16 +844,17 @@ theorem words_small (wf : P.layout.WellFormed) (small : σ.WF) {n : Nat} (here :
     split at e
     · next ok =>
       cases e
-      have cell := hold_at (σ := σ) ok.2 (spread (σ.tables s n))
+      have cell := P.hold_alone (w := spread (σ.tables s n)) (c := ⟨p.entry,[],p.field⟩) ok.2.1 ok.2.2.2
       have valid : P.layout.Valid ⟨p.entry,[],p.field⟩ := ⟨_,at_,rfl,ok.1⟩
       have here := Storage.Represents.read here valid (fun b hb => by
         unfold Storage.Layout.preimage at hb
         dsimp only at hb
         rw [at_] at hb; cases hb)
       have low := small.store n _ (Storage.Layout.slot_lt wf valid)
-      change spread (σ.tables s n) (t,Piece.whole).1 (t,Piece.whole).2 (([] : List W).map (W.den σ)) < _
-      rw [← cell]
-      exact Nat.lt_of_le_of_lt (Nat.le_of_eq here.symm) low
+      rw [here] at low
+      change spread (σ.tables s n) t .whole [] < _
+      rw [← ok.2.2.1]
+      exact Nat.lt_of_le_of_lt (Nat.le_of_eq cell.symm) low
     · cases e
   · cases e
 
@@ -656,6 +874,10 @@ theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
   have wf : P.layout.WellFormed := by
     simp only [Package.sane,Bool.and_eq_true] at sane
     exact sane.1.1
+  have parted := P.housed_parted (show P.housed = true by
+    simp only [Package.sane,Bool.and_eq_true] at sane
+    exact sane.1.2)
+  have are := l.known_are parted h all (l.terms.flatMap W.parts).eraseDups
   unfold Leaf.lower at ok
   simp only [bind,Except.bind,pure,Except.pure] at ok
   split at ok
@@ -666,22 +888,24 @@ theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
   next rows hw =>
   split at ok <;> cases ok
   next fine =>
-  refine ⟨⟨fun r m => ?_,fun e m => ?_,fun t m => words_small (s := s) wf h.wf first m,
-    fun e he t m => words_small wf h.wf (known e he) m⟩,rfl,fun once => rows_stand sane h all ?_ hw⟩
-  · simp only [List.mem_filterMap,id_eq,exists_eq_right] at m
-    obtain ⟨t,_,ht⟩ := mapM_mem hr m
+  refine ⟨⟨fun r m => ?_,fun e m => ?_,fun e m => fields_den h are m,fun t m => words_small (s := s) wf h.wf first m,
+    fun e he t m => words_small wf h.wf (known e he) m⟩,rfl,fun once => rows_stand sane h all are ?_ hw⟩
+  · obtain ⟨rs,ms,m⟩ := List.mem_flatten.mp m
+    obtain ⟨t,_,ht⟩ := mapM_mem hr ms
     unfold Leaf.read at ht
     split at ht
     · split at ht
       · contradiction
       next fine =>
       split at ht <;> cases ht
-      next n _ _ _ _ _ _ e =>
-      refine read_den h all ?_ e
-      by_cases z : n = 0
-      · rw [z]; exact first
-      · exact known n (Classical.not_not.mp fun no => fine ⟨z,no⟩)
-    · cases ht
+      next n _ _ _ _ _ e =>
+      obtain ⟨y,my,rfl⟩ := List.mem_map.mp m
+      have here := all n (by
+        by_cases z : n = 0
+        · rw [z]; exact List.mem_cons_self
+        · exact List.mem_cons_of_mem _ (Classical.not_not.mp fun no => fine ⟨z,no⟩))
+      exact read_den parted h all here.1 here.2 e y my
+    · cases ht; cases m
   · obtain ⟨t,_,ht⟩ := List.mem_filterMap.mp m
     exact compare_den sane h all ht
   · by_cases z : l.state.epoch = 0
@@ -691,10 +915,10 @@ theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
 /-- What the path says about the tables at its start. It leaves out every place that the layout does not know. -/
 def Leaf.glimpse (P : Package) (l : Leaf) : Lowered :=
   let parts := (l.terms.flatMap W.parts).eraseDups
-  let known (t : W) : Option Read := match l.read P [0] t with
-    | .ok (some r) => if r.epoch = 0 then some r else none
-    | _ => none
-  ⟨parts.filterMap known,parts.filterMap (l.compare P [0]),[],P.words,[]⟩
+  let known (t : W) : List Read := match l.read P [0] t with
+    | .ok rs => rs.filter (·.epoch = 0)
+    | _ => []
+  ⟨parts.flatMap known,parts.filterMap (l.compare P [0]),l.fields (l.known P [0] parts),[],P.words,[]⟩
 
 theorem glimpse_holds (sane : P.sane = true) (h : l.Placed P σ s) (typed : Sized P s) : (l.glimpse P).Holds σ s := by
   have first : Stored P σ s 0 := h.stands
@@ -702,22 +926,27 @@ theorem glimpse_holds (sane : P.sane = true) (h : l.Placed P σ s) (typed : Size
   have wf : P.layout.WellFormed := by
     simp only [Package.sane,Bool.and_eq_true] at sane
     exact sane.1.1
-  refine ⟨fun r m => ?_,fun e m => ?_,fun t m => words_small (s := s) wf h.wf first m,nofun⟩
-  · obtain ⟨t,_,ht⟩ := List.mem_filterMap.mp m
+  have parted := P.housed_parted (show P.housed = true by
+    simp only [Package.sane,Bool.and_eq_true] at sane
+    exact sane.1.2)
+  refine ⟨fun r m => ?_,fun e m => ?_,fun e m => fields_den h (l.known_are parted h all _) m,
+    fun t m => words_small (s := s) wf h.wf first m,nofun⟩
+  · obtain ⟨t,_,ht⟩ := List.mem_flatMap.mp m
     split at ht
-    · next r' e =>
-      split at ht <;> cases ht
-      next z =>
+    · next rs e =>
+      have ⟨m,z⟩ := List.mem_filter.mp ht
+      have z := of_decide_eq_true z
       unfold Leaf.read at e
       split at e
       · split at e
         · contradiction
         split at e <;> cases e
         next at_ =>
+        obtain ⟨y,my,rfl⟩ := List.mem_map.mp m
         dsimp only at z
         subst z
-        exact read_den h all first at_
-      · cases e
+        exact read_den parted h all first typed at_ y my
+      · cases e; cases m
     · cases ht
   · obtain ⟨t,_,ht⟩ := List.mem_filterMap.mp m
     exact compare_den sane h all ht
