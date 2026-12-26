@@ -35,6 +35,11 @@ def constant(head, words, apart):
     return text.decode() if len(text) == head and text.isascii() and text.decode().isprintable() and not set(text) & set(b'"\\\\') else None
 
 
+def passes(end):
+    """Whether the method fails with the answer of another contract."""
+    return end[0] == "revert" and bool(end[1]) and all(isinstance(x, tuple) and x[0] == "reply" for x in end[1])
+
+
 def same(a, b):
     """Whether the code does the same from A on as from B on, apart from the memory and the gas that it uses."""
     def next_(x):
@@ -203,11 +208,13 @@ class Path:
         self.said, self.kinds = {}, {}      # a word that a loop or a choice leaves -> its name, its type
         self.positive, self.small = set(), {}       # what is not zero, and how many bits a word has at most
         self.sizes, self.answers = {("calldatasize",): (4 + 32*len(inputs), MOST)}, {}     # lengths, and the calls: number -> (names, types)
+        self.calls = {}     # the lines of the calls: number -> (text, place)
 
     def copy(self):
         p = Path(self.draft, self.inputs)
         p.sizes, p.answers, p.old, p.said, p.kinds = dict(self.sizes), dict(self.answers), dict(self.old), dict(self.said), dict(self.kinds)
         p.loads, p.stores, p.exact, p.positive, p.small = dict(self.loads), list(self.stores), set(self.exact), set(self.positive), dict(self.small)
+        p.calls = dict(self.calls)
         return p
 
     def merged(self, paths, place=None):
@@ -715,6 +722,7 @@ class Draft:
         self.open = [] if (lifted or {}).get("transient") else list(dict.fromkeys(m["signature"].partition("(")[0] for m in (lifted or {}).get("methods", ()) if m["selector"]))
         # Who is called: (method, argument) or ("", field) -> signature -> method. The first round of a draft finds them, the second one writes their types.
         self.endpoints, self.alias, self.current, self.viewing = {}, {}, "", False
+        self.judged = {}    # the line of a call -> what stands behind its `else`
         self.asked, self.lenient = {}, set()    # call -> (endpoint, signature), and those of them whose answer can be empty
         self.known = {}
         for m in [*COMMON, *(m for x in build.get("interfaces", {}).values() for m in x), *build.get("abi", []), *build.get("declared", [])]:
@@ -783,8 +791,10 @@ class Draft:
             return None
         self.lenient.add(self.asked[n])
         lines = [f"require {answer[0][0]}{self.otherwise(bad[0].end[1], p)}"]
-        lost = way(0, 0, 0)
-        if lost is not None and lost.end[0] == "revert" and (why := self.otherwise(lost.end[1], p)):
+        lost, said = way(0, 0, 0), way(64, 1, 0)
+        if said is not None and passes(said.end) and lost is not None and (passes(lost.end) or lost.end == ("revert", ())):
+            self.blamed(n, said.end, p, "", lines)
+        elif lost is not None and lost.end[0] == "revert" and (why := self.otherwise(lost.end[1], p)):
             lines.insert(0, f"// TODO if this call fails without data, the reason is {why[6:]}")
         return lines, good[2]
 
@@ -799,6 +809,17 @@ class Draft:
                 return all(self.refuses(x, given) for x in b.end[2:4])
             b = b.end[2] if at(b.end[1], given) else b.end[3]
         return b.end[0] in ("revert", "invalid")
+
+    def blamed(self, n, end, p, pad, out):
+        """What the method says if the call number N fails goes behind the line of the call. An answer that is too short counts as
+        a failure too, and compilers have no reason for it. So behind a method only `its reason` fits, which is empty then."""
+        text, place = p.calls.get(n, ([""], 0))      # the draft has no line for a call that it can't write down
+        why = " else its reason" if passes(end) else self.otherwise(end[1], p) if end[0] == "revert" else " else another one"
+        seen, _ = self.judged.setdefault((id(text), place), (why, text))        # another way may have come here before
+        if n in p.calls and seen == why and "//" not in why and end[0] == "revert" and (why == "" or passes(end) or text[place].lstrip().startswith("send(")):
+            text[place] += why*(not text[place].endswith(why))
+        else:
+            out.append(f"{pad}// TODO if this call fails, the reason is {why.partition('else ')[2] or why.strip(' /') or 'empty'}")
 
     def otherwise(self, pieces, p):
         """The reason behind `else`."""
@@ -946,8 +967,7 @@ class Draft:
                 if c[0] == "ok":
                     if not fails(no):
                         raise Unsaid("the code goes on after a call that has failed")
-                    if not (no.end[0] == "revert" and (no.end[1] == () or all(isinstance(x, tuple) and x[0] == "reply" for x in no.end[1]))):
-                        out.append(f"{pad}// TODO if this call fails, the reason is {self.otherwise(no.end[1], p)[6:] or 'empty' if no.end[0] == 'revert' else 'another one'}")
+                    self.blamed(c[1], no.end, p, pad, out)
                     b = yes
                     continue
                 for bad, good, truth in ((no, yes, True), (yes, no, False)):
@@ -1053,6 +1073,7 @@ class Draft:
                 raise Unsaid("a view without a method is asked")
             p.sizes["replysize", n], p.answers[n] = (0, MOST), ()
             old = self.let_in(p, pad, out)
+            p.calls[n] = out, len(out)
             out.append(f"{pad}send({p.say(to, 'address')}, {p.say(value)})")
             p.old = old | p.old
             return
@@ -1080,6 +1101,7 @@ class Draft:
             line += f" during ({', '.join(views)})"
         if how == "call" and self.open:
             line += f" during ({', '.join(self.open)})"
+        p.calls[n] = out, len(out)
         out.append(line)
         p.old = old | p.old
 
