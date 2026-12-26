@@ -294,7 +294,7 @@ def script (p : Core.Spec) (t : Story) (more : Option (Entry × List Nat) := non
       let l' ← if tape.stopped then pure g.store else settle p false e.after g.store g.updates
       for (xs,j) in tape.sent.zipIdx do for (x,k) in xs.zipIdx do
         seen := seen.push ⟨x,fun n => edit fun e => {e with calls := e.calls.modify j fun h => {h with request := match h.request with
-          | .call a v sig vs trust => .call a v sig (vs.set k n) trust | .send a _ g => .send a n g | q => q}}⟩
+          | .call a v sig vs trust => .call a v sig (vs.set k n) trust | .send a _ gas => .send a n gas | q => q}}⟩
       for ((j,k,x),n) in tape.told.zipIdx do
         -- Behind the arguments and the ether.
         amounts := amounts.push (i,args.length+1+n,x)

@@ -26,12 +26,12 @@ theorem step_plain {st : Step} {f : Frame} {xs : List Act} {n n' : Rest}
     simp only [Plain,List.all_append,List.all_cons,List.all_nil,Bool.and_true,Bool.and_eq_true] at plain ⊢
     exact ⟨plain,this⟩
   | emit event es => obtain ⟨vs,ev,d,ed,ok,h⟩ := h; exact ⟨vs,ev,d,ed,ok,go _ _ plain h⟩
-  | call target sig es value trust during why =>
+  | call target sig es value trust during =>
     obtain ⟨a,ea,vs,ev,v,hv,fit,⟨no,x,ys,e,q,rs,er,ok,h⟩ | ⟨no,_⟩⟩ := h
     · exact ⟨a,ea,vs,ev,v,hv,fit,.inl ⟨no,x,ys,e,q,rs,er,ok,go _ _ plain h⟩⟩
     · exact (no (List.isEmpty_iff.mp calm)).elim
-  | send target value gas why => obtain ⟨a,ea,v,hv,lt,x,ys,e,q,r,h⟩ := h; exact ⟨a,ea,v,hv,lt,x,ys,e,q,r,go _ _ plain h⟩
-  | create name inputs es value why =>
+  | send target value => obtain ⟨a,ea,v,hv,lt,x,ys,e,q,r,h⟩ := h; exact ⟨a,ea,v,hv,lt,x,ys,e,q,r,go _ _ plain h⟩
+  | create name inputs es value =>
     obtain ⟨vs,ev,v,hv,fit,x,ys,e,q,a,ea,ok,h⟩ := h
     exact ⟨vs,ev,v,hv,fit,x,ys,e,q,a,ea,ok,go _ _ plain h⟩
 

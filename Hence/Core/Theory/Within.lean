@@ -38,7 +38,7 @@ private theorem step_opens {f : Frame} {next : Frame → Flow} (st : Step)
     (sub : (match st with | .call _ _ _ _ _ during _ => during | _ => []) ⊆ ms) (ok : ∀ g, (next g).Opens ms) :
     (st.run p first c f next).Opens ms := by
   cases st with
-  | call _ _ _ _ _ during why =>
+  | call _ _ _ _ _ during =>
     unfold Step.run
     dsimp only
     repeat' first

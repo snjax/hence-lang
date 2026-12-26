@@ -137,9 +137,9 @@ theorem step_follows {st : Step} {f : Frame} {xs : List Act} {next next' : Frame
       · exact follows_fail
     · exact follows_fail
   | call target sig es value trust during why =>
-    have answer {g : Frame} {r : Reply} {ys : List Act} (e : g.Even p first) : Follows p first entry g.state ys
-        (match r with | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail (why.eval p f c []) | .failed said => .fail (why.eval p f c said))
-        (match r with | .returned rs => if accepts sig.outputs rs then next' (g.bind rs) else .fail (why.eval (loose p) f c []) | .failed said => .fail (why.eval (loose p) f c said)) := by
+    have answer {g : Frame} {r : Reply} {ys : List Act} {bad bad' : Failure} {said said' : List UInt8 → Failure} (e : g.Even p first) : Follows p first entry g.state ys
+        (match r with | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail bad | .failed data => .fail (said data))
+        (match r with | .returned rs => if accepts sig.outputs rs then next' (g.bind rs) else .fail bad' | .failed data => .fail (said' data)) := by
       cases r with
       | failed => exact follows_fail
       | returned rs =>
@@ -173,7 +173,7 @@ theorem step_follows {st : Step} {f : Frame} {xs : List Act} {next next' : Frame
               (keeps.2.2 _ _ (claimed_valid.mpr after) (stuck.1.1 ▸ ok x List.mem_cons_self))
             exact ⟨stuck.1,a⟩
     · exact follows_fail
-  | send target value gas why =>
+  | send target value =>
     unfold Step.run; dsimp only
     split
     · split
@@ -181,7 +181,7 @@ theorem step_follows {st : Step} {f : Frame} {xs : List Act} {next next' : Frame
       · refine follows_call fun _ r _ => ?_
         cases r <;> first | exact follows_fail | exact go _ _ even
     · exact follows_fail
-  | create name inputs es value why =>
+  | create name inputs es value =>
     unfold Step.run; dsimp only
     split
     · split

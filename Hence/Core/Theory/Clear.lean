@@ -221,8 +221,8 @@ theorem step_clear {st : Step} {f : Frame} {xs : List Act} {next : Frame → Flo
     · exact sticks_fail
   | call target sig es value trust during why =>
     have h := Option.some.inj h
-    have answer {g : Frame} {r : Reply} {ys : List Act} (e : g.Noted b) : ¬ Flow.Sticks
-        (match r with | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail (why.eval (loose p) f c []) | .failed said => .fail (why.eval (loose p) f c said)) ys := by
+    have answer {g : Frame} {r : Reply} {ys : List Act} {bad : Failure} {said : List UInt8 → Failure} (e : g.Noted b) : ¬ Flow.Sticks
+        (match r with | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail bad | .failed data => .fail (said data)) ys := by
       cases r with
       | failed => exact sticks_fail
       | returned rs =>
@@ -251,7 +251,7 @@ theorem step_clear {st : Step} {f : Frame} {xs : List Act} {next : Frame → Flo
           | nil => exact stuck.elim
           | cons x xs => exact answer (g := {f with state := x.state, updates := []}) (.none rfl) stuck.2
     · exact sticks_fail
-  | send target value gas why =>
+  | send target value =>
     cases (Option.some.inj h : a = b)
     unfold Step.run; dsimp only
     split
@@ -265,7 +265,7 @@ theorem step_clear {st : Step} {f : Frame} {xs : List Act} {next : Frame → Flo
           revert stuck
           cases x.reply <;> first | exact sticks_fail | exact go _ _ noted
     · exact sticks_fail
-  | create name inputs es value why =>
+  | create name inputs es value =>
     cases (Option.some.inj h : a = b)
     unfold Step.run; dsimp only
     split

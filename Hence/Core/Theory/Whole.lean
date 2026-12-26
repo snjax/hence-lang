@@ -81,7 +81,7 @@ theorem step_ends {P : List Act → Prop} {step : Step} {f : Frame} {xs : List A
     obtain ⟨vs,_,d,_,_,h⟩ := h
     refine go _ _ ?_ fair h
     exact ⟨⟨sound.kept.state,sound.kept.updates⟩,sound.valid⟩
-  | call target sig es value trust during why =>
+  | call target sig es value trust during =>
     obtain ⟨a,_,vs,_,v,_,_,h⟩ := h
     rcases h with ⟨_,h⟩ | ⟨_,t,e,h⟩
     · exact answered_ends push fair none_ h fun _ _ ys _ fair ⟨rs,_,_,h⟩ => go _ _ same fair h
@@ -96,10 +96,10 @@ theorem step_ends {P : List Act → Prop} {step : Step} {f : Frame} {xs : List A
       · rintro _ _ ys ⟨x,l,rfl,one⟩ fair ⟨rs,_,_,h⟩
         refine go _ _ ?_ fair h
         exact ⟨⟨(after x l one).1,rfl⟩,.inr (after x l one).2⟩
-  | send target value gas why =>
+  | send target value =>
     obtain ⟨a,_,v,_,_,h⟩ := h
     exact answered_ends push fair none_ h fun _ _ ys _ fair ⟨_,h⟩ => go _ _ sound fair h
-  | create name inputs es value why =>
+  | create name inputs es value =>
     obtain ⟨vs,_,v,_,_,h⟩ := h
     exact answered_ends push fair none_ h fun _ _ ys _ fair ⟨a,_,_,h⟩ => go _ _ same fair h
 

@@ -97,7 +97,7 @@ private theorem step_every {st : Step} {line : Nat} (all : ∀ q : Request, q.Fr
       · exact go _ here
       · trivial
     · trivial
-  | call target sig es value trust during why =>
+  | call target sig es value trust during =>
     dsimp only [Step.run]; split
     next to _ _ tos _ _ =>
       have there : ∀ g ks, target = .read g (ks.map .lit) → to = f.state g ks := fun g ks e => by
@@ -120,7 +120,7 @@ private theorem step_every {st : Step} {line : Nat} (all : ∀ q : Request, q.Fr
           · trivial
           · trivial
     · trivial
-  | send target value gas why =>
+  | send target value =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -129,7 +129,7 @@ private theorem step_every {st : Step} {line : Nat} (all : ∀ q : Request, q.Fr
         | failed => trivial
         | returned _ => exact go _ here
     · trivial
-  | create name inputs es value why =>
+  | create name inputs es value =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -329,7 +329,7 @@ theorem Body.gaps_asks {token : String} {far : Expr → Bool} : ∀ {b : Body}, 
     simp only [Body.gaps,List.append_eq_nil_iff,List.map_eq_nil_iff] at h
     rcases List.mem_append.mp m with m | m
     · cases s with
-      | call target sig es value trust during why =>
+      | call target sig es value trust during =>
         cases List.mem_singleton.mp m
         have := (List.append_eq_nil_iff.mp h.1).1
         by_cases k : (sig.counted || (Ask.elsewhere far ⟨line,target,sig,during⟩)) = true
@@ -513,7 +513,7 @@ theorem gain_counts_where (h : Together p) {i j : ι} (ne : i ≠ j) {balance : 
   revert from_ to good
   cases x.request with
   | create => exact nofun
-  | send a v _ => exact fun _ pay _ => ⟨list.1.resolve_left fun no => Bool.noConfusion (no.symm.trans pay),trivial⟩
+  | send a v => exact fun _ pay _ => ⟨list.1.resolve_left fun no => Bool.noConfusion (no.symm.trans pay),trivial⟩
   | call a v sig args trust =>
     intro _ ⟨a,m,e,_⟩ (ok : sig.counted = true)
     subst e

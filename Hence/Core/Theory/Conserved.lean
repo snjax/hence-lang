@@ -75,7 +75,7 @@ theorem Request.conserved {me token : Address} {A : Group} (out : me ∉ A) {q :
     · have : a ≠ me := fun e => out (e ▸ m)
       simp [m,this]
   cases q with
-  | send a v _ =>
+  | send a v =>
     have := who (a := a) (by simp [Request.parties]) v
     rcases known with ⟨rfl,_⟩ | ⟨no,_⟩
     · refine ⟨_,by rw [Request.own,ite_eq_left rfl],?_⟩
@@ -189,7 +189,7 @@ private theorem step_heeds {st : Step} {next : Frame → Flow} (go : ∀ g : Fra
       · exact go _
       · trivial
     · trivial
-  | call target sig es value trust during why =>
+  | call target sig es value trust during =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -214,7 +214,7 @@ private theorem step_heeds {st : Step} {next : Frame → Flow} (go : ∀ g : Fra
           · trivial
           · trivial
     · trivial
-  | send target value gas why =>
+  | send target value =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -223,7 +223,7 @@ private theorem step_heeds {st : Step} {next : Frame → Flow} (go : ∀ g : Fra
         | failed => exact .inl ⟨_,rfl⟩
         | returned vs => exact .inr ⟨⟨trivial,vs,rfl⟩,go _⟩
     · trivial
-  | create name inputs es value why =>
+  | create name inputs es value =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -367,7 +367,7 @@ theorem Entered.gain_split {token : Address} {A G H : Group} (parts : ∀ a, a �
   have each (x : Request × Reply) : Request.gain A token x = Request.gain G token x + Request.gain H token x := by
     obtain ⟨q,r⟩ := x
     cases q with
-    | send a v _ => by_cases t : token = Spec.ether <;> simp [Request.gain,t,one a v]
+    | send a v => by_cases t : token = Spec.ether <;> simp [Request.gain,t,one a v]
     | create c xs vs v => rcases r with _ | _ | ⟨a,_ | _⟩
                           · rfl
                           · rfl

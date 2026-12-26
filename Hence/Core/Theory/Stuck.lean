@@ -79,9 +79,9 @@ theorem step_sticks {step : Step} {f : Frame} {xs : List Act} {next : Frame → 
       · exact (sticks_fail h).elim
     · exact (sticks_fail h).elim
   | call target sig es value trust during why =>
-    have answer {g : Frame} {r : Reply} {ys : List Act} (h : (match r with
-          | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail (why.eval p f c [])
-          | .failed said => .fail (why.eval p f c said) : Flow).Sticks ys) :
+    have answer {g : Frame} {r : Reply} {ys : List Act} {bad : Failure} {said : List UInt8 → Failure} (h : (match r with
+          | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail bad
+          | .failed data => .fail (said data) : Flow).Sticks ys) :
         ∃ rs, r = .returned rs ∧ accepts sig.outputs rs = true ∧ (next (g.bind rs)).Sticks ys := by
       cases r with
       | failed => exact (sticks_fail h).elim
@@ -109,7 +109,7 @@ theorem step_sticks {step : Step} {f : Frame} {xs : List Act} {next : Frame → 
           · exact (sticks_fail h).elim
           · next now => exact .inl ⟨⟨e,now⟩,sticks_stuck h⟩
     · exact (sticks_fail h).elim
-  | send target value gas why =>
+  | send target value =>
     unfold Step.run at h; dsimp only at h
     split at h
     · next a b =>
@@ -122,7 +122,7 @@ theorem step_sticks {step : Step} {f : Frame} {xs : List Act} {next : Frame → 
         · next rs e => exact ⟨⟨rs,e⟩,h⟩
         · exact (sticks_fail h).elim
     · exact (sticks_fail h).elim
-  | create name inputs es value why =>
+  | create name inputs es value =>
     unfold Step.run at h; dsimp only at h
     split at h
     · next a b =>
@@ -150,15 +150,15 @@ theorem Step.Does.pull {ι : Sort _} {step : Step} {f : Frame} {xs : List Act} {
   | require test why => exact (split _ _ h.2).imp fun _ x => ⟨h.1,x⟩
   | write table keys change => obtain ⟨ks,k,d,e,h⟩ := h; exact (split _ _ h).imp fun _ h => ⟨ks,k,d,e,h⟩
   | emit event es => obtain ⟨vs,k,d,e,i,h⟩ := h; exact (split _ _ h).imp fun _ h => ⟨vs,k,d,e,i,h⟩
-  | call target sig es value trust during why =>
+  | call target sig es value trust during =>
     obtain ⟨x,hx,vs,hv,v,e,fits,h⟩ := h
     rcases h with ⟨none_,y,ys,k,l,rs,i,j,h⟩ | ⟨some_,t,now,y,ys,k,l,rs,i,j,h⟩
     · exact (split _ _ h).imp fun _ h => ⟨x,hx,vs,hv,v,e,fits,.inl ⟨none_,y,ys,k,l,rs,i,j,h⟩⟩
     · exact (split _ _ h).imp fun _ h => ⟨x,hx,vs,hv,v,e,fits,.inr ⟨some_,t,now,y,ys,k,l,rs,i,j,h⟩⟩
-  | send target value gas why =>
+  | send target value =>
     obtain ⟨x,hx,v,e,fits,y,ys,k,l,i,h⟩ := h
     exact (split _ _ h).imp fun _ h => ⟨x,hx,v,e,fits,y,ys,k,l,i,h⟩
-  | create name inputs es value why =>
+  | create name inputs es value =>
     obtain ⟨x,hx,v,e,fits,y,ys,k,l,n,i,j,h⟩ := h
     exact (split _ _ h).imp fun _ h => ⟨x,hx,v,e,fits,y,ys,k,l,n,i,j,h⟩
 
@@ -210,13 +210,13 @@ theorem Body.Does.same {P : Prop} {body : Body} {f : Frame} {xs : List Act} {m :
     | require test why => exact go _ _ (by rfl) h.2
     | write table keys change => obtain ⟨_,_,_,_,h⟩ := h; exact go _ _ (by rfl) h
     | emit event es => obtain ⟨_,_,_,_,_,h⟩ := h; exact go _ _ (by rfl) h
-    | call target sig es value trust during why =>
+    | call target sig es value trust during =>
       obtain ⟨_,_,_,_,_,_,_,h⟩ := h
       rcases h with ⟨_,_,_,_,_,_,_,_,h⟩ | ⟨some_,_⟩
       · exact go _ _ (by rfl) h
       · exact (some_ (List.isEmpty_iff.mp shut.1)).elim
-    | send target value gas why => obtain ⟨_,_,_,_,_,_,_,_,_,_,h⟩ := h; exact go _ _ (by rfl) h
-    | create name inputs es value why => obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,h⟩ := h; exact go _ _ (by rfl) h
+    | send target value => obtain ⟨_,_,_,_,_,_,_,_,_,_,h⟩ := h; exact go _ _ (by rfl) h
+    | create name inputs es value => obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,h⟩ := h; exact go _ _ (by rfl) h
   | branch line test yes no rest iy inn ir =>
     simp only [Body.shut,Bool.and_eq_true] at shut
     have join : ∀ (g : Frame) ys, g.state = f.state → rest.Does p first c {g with env := f.env} ys m n → P := fun g ys e h =>
@@ -572,7 +572,7 @@ theorem calm_halts {body : Body} (h : body.calm = true) {f : Frame} {xs : List A
     rintro (x | x)
     · cases s with
       | choose k test => obtain ⟨⟨rfl,_⟩,_⟩ := x; cases h.1
-      | call target sig es value trust during why => exact x.1.1 (List.isEmpty_iff.mp h.1)
+      | call target sig es value trust during => exact x.1.1 (List.isEmpty_iff.mp h.1)
       | _ => exact x
     · obtain ⟨i,_⟩ := x.pull (a := fun i : False => i.elim) fun g ys h' => (ih h.2 h').elim
       exact i
