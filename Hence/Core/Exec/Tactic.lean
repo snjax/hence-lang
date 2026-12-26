@@ -2885,7 +2885,9 @@ private def commits (k : Known) (g : MVarId) (valid s us : Expr)
     (xs : Array (Expr × List Expr)) : TacticM Unit := do
   let some usl ← listLit? us | throwError "the updates are not a finite list"
   if usl.isEmpty && !k.first then
-    for g in ← g.applyConst ``Spec.commit_quiet do discharge g
+    -- the state after it is written as changes of the old one, or it is the old one
+    let after := (← instantiateMVars (← g.getType)).appArg!.appArg!
+    for g in ← g.applyConst (if after == s then ``Spec.commit_nil else ``Spec.commit_quiet) do discharge g
     return
   let some (g,totals) ← invariants k g valid s xs | return
   g.withContext do
