@@ -163,7 +163,7 @@
   "6 refuted"
  ],
  "examples/cells/Pair.hence": [
-  "3 proved"
+  "4 proved"
  ],
  "examples/core/CurveLP.hence": [
   "12 proved",
@@ -276,8 +276,8 @@
   "32 proved"
  ],
  "examples/patterns/AveragePrice.hence": [
-  "10 proved",
-  "11 proved"
+  "11 proved",
+  "12 proved"
  ],
  "examples/patterns/Capped.hence": [
   "24 proved",

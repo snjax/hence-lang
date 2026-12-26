@@ -109,11 +109,12 @@ contract AveragePrice {
   state total, before: uint256
   state last, begin: uint256
   state average: UInt
-  invariant price <= 2^128 && average <= 2^128
+  // With < both fit one slot. 2^128 itself takes one more bit.
+  invariant price < 2^128 && average < 2^128
   invariant before <= total
 
   constructor(first: UInt) {
-    require first <= 2^128
+    require first < 2^128
     keeper = caller
     price = first
     average = first
@@ -124,7 +125,7 @@ contract AveragePrice {
   function current() = total + price * (now - last)
 
   external set(value: UInt) {
-    require caller == keeper && value <= 2^128 else "not allowed"
+    require caller == keeper && value < 2^128 else "not allowed"
     total = current()
     last = now
     price = value
@@ -133,7 +134,7 @@ contract AveragePrice {
   external close() {
     require now - begin >= PERIOD else "too early"
     let mean = max ? { mean * (now - begin) <= current() - before }
-    require mean <= 2^128
+    require mean < 2^128
     average = mean
     total = current()
     last = now
