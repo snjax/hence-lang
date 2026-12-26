@@ -30,8 +30,8 @@ open Hence.Core.Spec (State Ctx Act Log Table Method Slot)
 
 abbrev LExpr := Lean.Expr
 
-private def nat : LExpr := .const ``Nat []
-private def nats : LExpr := mkApp (.const ``List [0]) nat
+def nat : LExpr := .const ``Nat []
+def nats : LExpr := mkApp (.const ``List [0]) nat
 
 /-- A name of a source as a part of a Lean name. -/
 def fieldName (t : String) : Name := .mkSimple ("_".intercalate (t.splitOn "."))
@@ -96,11 +96,11 @@ def cleaners : List Name := [``val_add,``val_sub,``val_mul,``val_div,``val_mod,`
   ``List.headD_cons,``List.headD_nil,``List.tail_cons,``List.map_cons,``List.map_nil,``List.flatten_cons,``List.flatten_nil,``List.append_nil,``List.nil_append,``List.cons_append,
   ``List.length_cons,``List.length_nil,``List.getElem?_cons_zero,``List.getElem?_cons_succ,``List.getElem?_nil,``List.find?_cons,
   ``List.find?_nil,``List.cons.injEq,``Nat.zero_add,``Nat.add_zero,``Nat.sub_zero,``Nat.min_self,``beq_self_eq_true,
-  ``Spec.steps_iff,``decide_true,``decide_false,``exists_eq_left',``and_assoc,``Nat.zero_le,``exists_const,``imp_self]
+  ``Spec.steps_iff,``decide_true,``decide_false,``exists_eq_left',``and_assoc,``Nat.zero_le,``exists_const,``imp_self,``exists_false,``Spec.asks_never,``Spec.named_never]
 
-private def context (more : Array LExpr) : MetaM (Simp.Context × Simprocs) := do
+private def context (more : Array LExpr) (also : List Name) : MetaM (Simp.Context × Simprocs) := do
   let mut thms : SimpTheorems := {}
-  for n in readers do thms ← thms.addDeclToUnfold n
+  for n in readers ++ also do thms ← thms.addDeclToUnfold n
   for n in cleaners do
     thms ← thms.addConst n
   for (e,i) in more.zipIdx do thms ← thms.add (.other (.num `more i)) #[] e
@@ -130,10 +130,11 @@ def smaller (e : LExpr) : MetaM (Option (LExpr × LExpr)) := do
   if x ≤ y then return some (a,← mkAppM ``Nat.min_eq_left #[← mkDecideProof (← mkAppM ``LE.le #[a,b])])
   return some (b,← mkAppM ``Nat.min_eq_right #[← mkDecideProof (← mkAppM ``LE.le #[b,a])])
 
-/-- A simpler proposition and a proof that it is equivalent. `last` is tried on what is simple already. -/
-def unfold (e : LExpr) (more : Array LExpr) (last : LExpr → MetaM (Option (LExpr × LExpr)) := fun _ => pure none) :
-    MetaM (LExpr × LExpr) := do
-  let (ctx,procs) ← context more
+/-- A simpler proposition and a proof that it is equivalent. `last` is tried on what is simple already, and the definitions in `also`
+    disappear too. -/
+def unfold (e : LExpr) (more : Array LExpr) (last : LExpr → MetaM (Option (LExpr × LExpr)) := fun _ => pure none)
+    (also : List Name := []) : MetaM (LExpr × LExpr) := do
+  let (ctx,procs) ← context more also
   let usual := Simp.mkDefaultMethodsCore #[procs]
   let methods := {usual with post := fun e => do
     -- Not for numbers: that `10^18 * (x + 1)` is not 0, it would show in unary.
@@ -346,7 +347,7 @@ private def equation (x : Shape) (field : Name) : MetaM LExpr := do
   return .const name []
 
 /-- Names for the values of these slots, arrays written out. -/
-private def slotNames (slots : List Slot) (other : String) : Array Name := Id.run do
+def slotNames (slots : List Slot) (other : String) : Array Name := Id.run do
   let mut out := #[]
   for (s,i) in slots.zipIdx do
     let base := if s.name.isEmpty then (if slots.length = 1 then other else s!"{other}_{i}") else s.name
@@ -356,7 +357,7 @@ private def slotNames (slots : List Slot) (other : String) : Array Name := Id.ru
   return out
 
 /-- The names of the arguments and of the results of a method, all different and none of those that every relation uses. -/
-private def callNames (m : Method) : Array Name × Array Name := Id.run do
+def callNames (m : Method) : Array Name × Array Name := Id.run do
   let mut used := #[`a,`b,`c,`did,`logs,`h]
   let mut out := #[]
   for names in [slotNames m.inputs "arg",slotNames m.outputs "result"] do
@@ -369,7 +370,7 @@ private def callNames (m : Method) : Array Name × Array Name := Id.run do
     out := out.push row
   return (out[0]!,out[1]!)
 
-private def withNats {α} [Inhabited α] (names : Array Name) (k : Array LExpr → TermElabM α) : TermElabM α :=
+def withNats {α} [Inhabited α] (names : Array Name) (k : Array LExpr → TermElabM α) : TermElabM α :=
   withLocalDeclsD (names.map fun n => (n,fun _ => pure nat)) k
 
 /-- `b = true` by compiled code. -/

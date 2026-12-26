@@ -14,4 +14,5 @@ import Hence.Core.Theory.Audit
 import Hence.Core.Theory.Examples.Kept
 import Hence.Core.Theory.Refuted
 import Hence.Core.Theory.Kept
+import Hence.Core.Theory.Settle
 import Hence.Theory

@@ -1,0 +1,10 @@
+// The largest y that the invariant allows. Without the invariant the ? would mean something else.
+contract Filled {
+  state x, y: uint256
+  invariant x + y <= 100
+
+  external step(n: UInt) {
+    x = n
+    y = max ?
+  }
+}

@@ -1,0 +1,19 @@
+// Two assignments to one table. Only the require says that they are to different entries.
+contract Apart {
+  entity Wallet(id: address) {
+    points: uint256
+  }
+  state top: uint256
+  invariant top <= 100
+
+  external swap(a: Wallet, b: Wallet) {
+    require a != b
+    a.points = 1
+    b.points = 2
+  }
+
+  external raise(n: UInt) {
+    require n <= 100
+    top = n
+  }
+}

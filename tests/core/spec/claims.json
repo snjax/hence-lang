@@ -2334,5 +2334,14 @@
   "39 proved",
   "40 proved",
   "41 proved"
+ ],
+ "tests/core/theorems/Apart.hence": [
+  "7 proved"
+ ],
+ "tests/core/theorems/Filled.hence": [
+  "4 refuted"
+ ],
+ "tests/core/theorems/Swapped.hence": [
+  "7 proved"
  ]
 }

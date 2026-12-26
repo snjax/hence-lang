@@ -27,6 +27,9 @@ def Act.seen {σ : Type} (view : State → σ) (x : Act) : Asked σ := ⟨x.requ
 def Asks {σ : Type} (q : Request) (between : Option (σ × σ)) (ds : List (Asked σ)) (next : Reply → List (Asked σ) → Prop) : Prop :=
   ∃ answer rest, ds = ⟨q,answer,between⟩ :: rest ∧ next answer rest
 
+theorem asks_never {σ : Type} {q : Request} {b : Option (σ × σ)} {ds : List (Asked σ)} : Asks q b ds (fun _ _ => False) ↔ False := by simp [Asks]
+theorem named_never {n : String} : Named n (fun _ => False) ↔ False := by simp [Named]
+
 /-! ### The state afterwards -/
 
 /-- What is true of the state `t` that the updates leave. -/
