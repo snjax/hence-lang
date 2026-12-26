@@ -74,10 +74,42 @@ def slotHash : W → Option (W × Nat)
     if b % modulus = 2^161 then some (args,f % modulus) else none
   | _ => none
 
+/-- The indices of a row that this distance has. -/
+def rowKeys (r : Storage.Row) (k : W) : Option (List W) :=
+  if r.dims = [] ∧ k.num? = some r.start then some [] else none
+
+/-- The hash in a slot, and what is added to it. -/
+def hashPlus (path : List Fact) : Nat → W → Option (W × W)
+  | _, .hash args => some (args,.lit 0)
+  | _, .bin .add (.hash args) k | _, .bin .add k (.hash args) => some (args,k)
+  | n+1, .var i => (named path i).bind (hashPlus path n)
+  | _, _ => none
+
+/-- The keys on a way in the scheme of Solidity and Vyper, read from its end on. The last link comes first. -/
+def wayKeys (path : List Fact) (asks : List W) (slotFirst : Bool) (first : Storage.Row) : List Storage.Link → W → Option (List W)
+  | [], k => rowKeys first k
+  | (w,r)::ls, k => do
+    let (args,far) ← hashPlus path 4 k
+    if args ∉ asks then none else
+    let later ← rowKeys r far
+    match w, args.items with
+    | some 32, some [a,b] =>
+      let front ← wayKeys path asks slotFirst first ls (if slotFirst then a else b)
+      return front ++ (if slotFirst then b else a) :: later
+    | none, some [a] => return (← wayKeys path asks slotFirst first ls a) ++ later
+    | _, _ => none
+
+def chainSpot (L : Storage.Layout) (path : List Fact) (asks : List W) (k : W) : Option Spot :=
+  L.entries.zipIdx.findSome? fun
+    | (.chain first rest,i) => (wayKeys path asks L.slotFirst first rest.reverse k).map (⟨i,·,0⟩)
+    | _ => none
+
 def spotOf (L : Storage.Layout) (path : List Fact) (asks : List W) (k : W) : Option Spot :=
   match slotHash k with
   | some (args,f) => if args ∈ asks then hashSpot L path args f else none
-  | none => lowSpot L path k
+  | none => match lowSpot L path k with
+    | some c => some c
+    | none => chainSpot L path asks k
 
 variable [H : Hash] {σ : Val} {path : List Fact} {L : Storage.Layout} {asks : List W}
 
@@ -298,6 +330,138 @@ theorem slotHash_den {k args : W} {f : Nat} (h : slotHash k = some (args,f)) :
        simp only [W.den,Bin.eval,Storage.hashedSlot,Nat.xor_zero,e]
        first | rfl | (rw [Nat.or_comm]) | (rw [Nat.xor_comm]) | (rw [Nat.xor_comm,Nat.or_comm]))
 
+theorem rowKeys_den {r : Storage.Row} {k : W} {ks : List W} (h : rowKeys r k = some ks) :
+    ks = [] ∧ r.dims = [] ∧ k.den σ = r.start := by
+  unfold rowKeys at h
+  split at h <;> cases h
+  next c => exact ⟨rfl,c.1,num_den c.2⟩
+
+theorem hashPlus_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) {args far : W} {n : Nat} {k : W} (h : hashPlus path n k = some (args,far)) :
+    k.den σ = (H.word (args.bytes σ) + far.den σ) % modulus := by
+  have plain : (W.hash args).den σ = (H.word (args.bytes σ) + (W.lit 0).den σ) % modulus := by
+    rw [W.den,W.den,Nat.zero_mod,Nat.add_zero,Nat.mod_eq_of_lt (H.lt _)]
+  have turned : (W.bin .add far (.hash args)).den σ = (H.word (args.bytes σ) + far.den σ) % modulus := by
+    rw [W.den,W.den,Bin.eval,Nat.add_comm]
+  induction n generalizing k with
+  | zero =>
+    unfold hashPlus at h
+    split at h
+    · cases h; exact plain
+    · cases h; rfl
+    · cases h; exact turned
+    · next no => cases no
+    · cases h
+  | succ n ih =>
+    unfold hashPlus at h
+    split at h
+    · cases h; exact plain
+    · cases h; rfl
+    · cases h; exact turned
+    · next same =>
+      obtain ⟨v,e,h⟩ := Option.bind_eq_some_iff.mp h
+      cases same
+      rw [W.den,named_den holds e]
+      exact ih h
+    · cases h
+
+/-- What the keys on a way say. -/
+theorem wayKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : ∀ a ∈ asks, a.bytes σ ∈ σ.asked) {f : Bool}
+    {first : Storage.Row} : ∀ {ls : List Storage.Link} {k : W} {ks : List W}, wayKeys path asks f first ls k = some ks →
+      Storage.Below (ks.map (W.den σ)) (first.dims.map (·.count) ++ Storage.limits ls.reverse) ∧
+      Storage.arrive f (first.far (ks.map (W.den σ))) (Storage.links ls.reverse ((ks.map (W.den σ)).drop first.dims.length)) = k.den σ ∧
+      ∀ p ∈ Storage.hashes f (first.far (ks.map (W.den σ))) (Storage.links ls.reverse ((ks.map (W.den σ)).drop first.dims.length)),
+        p ∈ σ.asked := by
+  intro ls
+  induction ls with
+  | nil =>
+    intro k ks h
+    have ⟨a,b,c⟩ := rowKeys_den (σ := σ) (h : rowKeys first k = some ks)
+    subst a
+    refine ⟨by rw [b]; trivial,?_,nofun⟩
+    change first.start + Storage.along first.dims [] = _
+    rw [b,c]; rfl
+  | cons l ls ih =>
+    intro k ks h
+    obtain ⟨w,r⟩ := l
+    simp only [wayKeys,Option.bind_eq_bind,Option.bind_eq_some_iff] at h
+    obtain ⟨⟨args,far⟩,split_,h⟩ := h
+    have slot := hashPlus_den wf holds split_
+    dsimp only at h
+    split at h
+    · cases h
+    next mem =>
+    have known := asked _ (Classical.not_not.mp mem)
+    obtain ⟨later,row,h⟩ := Option.bind_eq_some_iff.mp h
+    have ⟨none_,flat,start⟩ := rowKeys_den (σ := σ) row
+    subst none_
+    -- one link more at the end
+    have more {here : W} {front own : List W} {key : EVM.Bytes} (e : wayKeys path asks f first ls here = some front)
+        (low : Storage.Below (own.map (W.den σ)) (Storage.limits [(w,r)]))
+        (link : Storage.links [(w,r)] (own.map (W.den σ)) = [(key,r.start)])
+        (bytes : args.bytes σ = Storage.joined f (here.den σ) key) :
+        Storage.Below ((front ++ own).map (W.den σ)) (first.dims.map (·.count) ++ Storage.limits ((w,r)::ls).reverse) ∧
+        Storage.arrive f (first.far ((front ++ own).map (W.den σ)))
+          (Storage.links ((w,r)::ls).reverse (((front ++ own).map (W.den σ)).drop first.dims.length)) = k.den σ ∧
+        ∀ p ∈ Storage.hashes f (first.far ((front ++ own).map (W.den σ)))
+          (Storage.links ((w,r)::ls).reverse (((front ++ own).map (W.den σ)).drop first.dims.length)), p ∈ σ.asked := by
+      have ⟨a,b,c⟩ := ih e
+      have same : first.far ((front ++ own).map (W.den σ)) = first.far (front.map (W.den σ)) := by
+        rw [List.map_append]; exact congrArg (first.start + ·) (Storage.along_append a _)
+      have rest : ((front ++ own).map (W.den σ)).drop first.dims.length =
+          (front.map (W.den σ)).drop first.dims.length ++ own.map (W.den σ) := by
+        rw [List.map_append]
+        refine List.drop_append_of_le_length ?_
+        rw [a.length,List.length_append,List.length_map]; exact Nat.le_add_right _ _
+      rw [same,rest,List.reverse_cons,Storage.links_append _ a.drop,link,Storage.arrive_snoc,Storage.hashes_snoc,b,← bytes]
+      refine ⟨?_,?_,fun p mp => ?_⟩
+      · rw [List.map_append,Storage.limits_append,← List.append_assoc]; exact a.append low
+      · rw [slot,start]
+      · rcases List.mem_append.mp mp with mp | mp
+        · exact c p mp
+        · rw [List.mem_singleton.mp mp]; exact known
+    have far0 (js : List Nat) : r.far js = r.start := by
+      unfold Storage.Row.far
+      rw [flat]
+      cases js <;> rfl
+    split at h
+    · next a b items _ =>
+      obtain ⟨front,e,h⟩ := Option.bind_eq_some_iff.mp h
+      cases h
+      refine more (key := write 32 ((if f then b else a).den σ)) e ?_ ?_ ?_
+      · simp only [Storage.limits,flat]; exact ⟨W.den_lt wf _,trivial⟩
+      · simp only [Storage.links,far0]; rfl
+      · rw [items_den items]
+        unfold Storage.joined
+        cases f <;> simp
+    · next a items _ =>
+      obtain ⟨front,e,h⟩ := Option.bind_eq_some_iff.mp h
+      cases h
+      refine more (key := []) e ?_ ?_ ?_
+      · simp only [Storage.limits,flat]; trivial
+      · simp only [Storage.links,far0]
+      · rw [items_den items]
+        unfold Storage.joined
+        cases f <;> simp
+    · cases h
+
+theorem chainSpot_is (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : ∀ a ∈ asks, a.bytes σ ∈ σ.asked) {k : W} {c : Spot}
+    (h : chainSpot L path asks k = some c) : c.Is L σ k := by
+  obtain ⟨⟨e,i⟩,mem,hit⟩ := List.exists_of_findSome?_eq_some h
+  have at_ := List.mem_zipIdx_iff_getElem?.mp mem
+  split at hit
+  · next first rest i eq' =>
+    cases eq'
+    obtain ⟨ks,ok,rfl⟩ := Option.map_eq_some_iff.mp hit
+    have ⟨a,b,c⟩ := wayKeys_den wf holds asked ok
+    rw [List.reverse_reverse] at a b c
+    refine ⟨?_,⟨_,at_,a,rfl⟩,?_⟩
+    · simp only [Storage.Layout.slot,Spot.cell]
+      rw [at_]; exact b
+    · intro p hp
+      simp only [Storage.Layout.preimages,Spot.cell] at hp
+      rw [at_] at hp; exact c p hp
+  · contradiction
+
 theorem spotOf_is (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ)
     (asked : ∀ a ∈ asks, a.bytes σ ∈ σ.asked) {k : W} {c : Spot}
     (h : spotOf L path asks k = some c) : c.Is L σ k := by
@@ -307,6 +471,8 @@ theorem spotOf_is (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ)
     split at h
     · next m => exact hashSpot_is wf holds (asked _ m) h (slotHash_den e)
     · contradiction
-  · exact lowSpot_is wf holds h
+  · split at h
+    · next low => cases h; exact lowSpot_is wf holds low
+    · exact chainSpot_is wf holds asked h
 
 end Hence.Core.Exec
