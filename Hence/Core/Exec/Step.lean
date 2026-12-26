@@ -118,6 +118,8 @@ def symCopy (s : Sym) (b : Buf) (dst src n : W) (rest : List W) : Move :=
     .go (3+3*words k+grow s d k) 0
       {s.step rest with mem := s.mem.put d (Mem.slice [⟨.buf b,o,k⟩] 0 k)}
   | some d, none, some k =>
+    -- behind the end there are only zeros
+    if src = .size b then .go (3+3*words k+grow s d k) 0 {s.step rest with mem := s.mem.put d (Mem.zeros k)} else
     match if k = 32 ∧ b ≠ .code then none else src.split s.path 32 with
     | some q => .ask (.test q)
     | none =>

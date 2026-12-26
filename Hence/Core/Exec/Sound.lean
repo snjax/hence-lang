@@ -559,6 +559,16 @@ theorem copy_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {b : Buf} {s
     rw [Mem.put_den,Mem.slice_den,mem_one,slice_slice,h.mem,same]
   · next x z hx _ hz =>
     split
+    · next e =>
+      subst e
+      have act := act stk
+      rw [W.known_den wf path hx,W.known_den wf path hz,h.grow] at act
+      refine ⟨_,_,_,_,act,by omega,Nat.le_refl _,Nat.le_refl _,regas h.env _,
+        congrArg (·+1) h.pc,rfl,?_,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
+      change put p.cpu.memory x (slice src ((W.size b).den ρ) z) = _
+      rw [Mem.put_den,h.mem,same,Mem.zeros_den,W.den,slice_pad]
+      simp
+    split
     · trivial
     split
     · next e =>
