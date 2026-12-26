@@ -292,6 +292,8 @@ def getters(build, trees):
         said.write(0, ends[0])
         for i, o in enumerate(outs):
             x = word(said.read(32*i, 32))
+            while o["type"] == "bool" and isinstance(x, tuple) and x[0] == "iszero" and isinstance(x[1], tuple) and x[1][0] == "iszero":
+                x = x[1][1]     # any other value than zero is shown as one
             if isinstance(x, tuple):
                 y, z, n = (cut(x) or (x, 0, 256)) if x[0] != "load" else (x, 0, 256)
                 yield y, z, n, m["name"] + (f".{o['name'] or i}" if o["name"] or len(outs) > 1 else ""), o["type"], tuple(k["type"] for k in m["inputs"]), (signature, i)
