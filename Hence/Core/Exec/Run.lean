@@ -52,17 +52,6 @@ def W.neutral : W → W
   | .bin .mul a (.lit 1) | .bin .mul (.lit 1) a | .bin .div a (.lit 1) => a
   | t => t
 
-/-- `a` is a remainder of a division by `b`, which is not zero. -/
-def W.remains (path : List Fact) (a b : W) : Bool :=
-  match (match a with | .var i => (named path i).getD a | _ => a) with
-  | .bin .mod _ d => d = b && 0 < (b.range path 8).1
-  | _ => false
-
-def W.rest (path : List Fact) : W → W
-  | .bin .lt a b => if a.remains path b then .lit 1 else .bin .lt a b
-  | .bin .gt b a => if a.remains path b then .lit 1 else .bin .gt b a
-  | t => t
-
 /-- A computed value that the path condition fixes, such as a known selector. A signed comparison of two words with
 the same known sign becomes the usual one. -/
 def W.resolve (path : List Fact) (t : W) : W :=
@@ -337,36 +326,6 @@ theorem W.neutral_den (wf : ρ.WF) (t : W) : t.neutral.den ρ = t.den ρ := by
   case h_7 => exact rfl
   all_goals simp only [bin,Bin.eval,zero,one,Nat.add_zero,Nat.zero_add,Nat.sub_zero,Nat.add_mod_right,Nat.mul_one,
         Nat.one_mul,Nat.div_one,small]
-
-theorem W.remains_lt (wf : ρ.WF) (path : s.holds ρ) {a b : W} (h : a.remains s.path b = true) : a.den ρ < b.den ρ := by
-  have same : (match a with | .var i => (named s.path i).getD a | _ => a).den ρ = a.den ρ := by
-    split
-    · next i =>
-      cases e : named s.path i with
-      | none => rfl
-      | some w => exact (named_den path e).symm
-    · rfl
-  unfold remains at h
-  rw [← same]
-  split at h
-  · next x d e =>
-    simp only [Bool.and_eq_true,decide_eq_true_eq] at h
-    obtain ⟨rfl,pos⟩ := h
-    have pos := Nat.lt_of_lt_of_le pos (d.range_has wf path 8).1
-    rw [e,W.den,Bin.eval,if_neg (Nat.ne_of_gt pos)]
-    exact Nat.mod_lt _ pos
-  · cases h
-
-theorem W.rest_den (wf : ρ.WF) (path : s.holds ρ) (t : W) : (t.rest s.path).den ρ = t.den ρ := by
-  unfold rest
-  split
-  · split
-    · next h => exact (if_pos (W.remains_lt wf path h)).symm
-    · rfl
-  · split
-    · next h => exact (if_pos (W.remains_lt wf path h)).symm
-    · rfl
-  · rfl
 
 theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
     (t.resolve s.path).den ρ = t.den ρ := by

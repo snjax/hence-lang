@@ -83,21 +83,6 @@ def Package.apart (P : Package) (x y : String × Place) : Bool :=
   x.2.entry != y.2.entry || x.2.field != y.2.field ||
     x.2.shift + P.room x.1 x.2 ≤ y.2.shift || y.2.shift + P.room y.1 y.2 ≤ x.2.shift
 
-/-- So many bits hold every value of this type. A number without a bound needs a word of its own. -/
-def Spec.Ty.bits (t : Spec.Ty) : Nat := match t.bound with
-  | some b => (b-1).log2+1
-  | none => 256
-
-/-- How many bits of its word this place takes. -/
-def Package.room (P : Package) (T : String) (p : Place) : Nat := match p.part with
-  | .whole => ((P.spec.tables.find? (·.name == T)).map (·.value.bits)).getD 256
-  | _ => 256
-
-/-- These two places share no bit. -/
-def Package.apart (P : Package) (x y : String × Place) : Bool :=
-  x.2.entry != y.2.entry || x.2.field != y.2.field ||
-    x.2.shift + P.room x.1 x.2 ≤ y.2.shift || y.2.shift + P.room y.1 y.2 ≤ x.2.shift
-
 /-- The table is a single value, and a word of the code holds it. -/
 def Package.graven (P : Package) (t : Spec.Table) : Bool :=
   t.keys.isEmpty && t.value.pieces == [.whole] && P.holes.any fun h => h.field == t.name && h.part == .whole
