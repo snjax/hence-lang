@@ -14,10 +14,9 @@ This reference has one place for every rule of the language. If you are new to H
 | [Calls to other contracts](calls.md) | Tokens, ether, reentry, contracts that you trust and contracts that are proved, creation |
 | [ABI](abi.md) | Signatures, views, events, errors, and how each value travels |
 | [When a call reverts](reverts.md) | All reasons, their order, the data, and the gas |
-| [Properties](properties.md) | Rules that should follow from a contract |
 | [Upgrades](upgrades.md) | A second version with the storage of the first one |
 
-[Index of messages](../messages.md) explains what the reader, the compiler and the verifier say.
+[Index of messages](../messages.md) explains what the reader, the compiler and the verifier say. Rules that should follow from a contract are not a part of the language of contracts. They stand in files of their own, see [Checking a specification](../checking/index.md).
 
 ## A specification and its meaning
 
@@ -65,14 +64,14 @@ These words have a meaning in one place, and are free as names everywhere else:
 | Word | Where it has a meaning |
 | --- | --- |
 | `import` | At the top of a [file](source.md) |
-| `extends`, `except` | Behind the name of a [contract](state.md#take-over-another-contract). `except` also in [properties](properties.md) and [upgrades](upgrades.md) |
+| `extends`, `except` | Behind the name of a [contract](state.md#take-over-another-contract). `except` also in [upgrades](upgrades.md) and [properties](../checking/properties.md) |
 | `min`, `max` | In front of a `?`, for [unknown values](unknowns.md) |
 | `sum`, `product` | In front of a name and `in`, in [expressions](expressions.md). `sum(` also in [invariants](invariants.md) |
-| `nondecreasing` | In [invariants](invariants.md) and [properties](properties.md) |
+| `nondecreasing` | In [invariants](invariants.md) |
 | `pay`, `of`, `from`, `to`, `value` | In [calls and payments](calls.md) |
 | `using`, `assumed`, `certified`, `assumption` | In front of or behind the name of an [`endpoint`](calls.md) |
 | `indexed` | In an [event](abi.md) |
-| `property` | In a file of [properties](properties.md) |
+| `property` | In a file of [properties](../checking/properties.md) |
 | `upgradeable`, `by`, `upgrade` | In a contract with [upgrades](upgrades.md) |
 
 Two of them are not quite free: no declaration can have the name `sum` or `nondecreasing`, and no `transition` the name `value`, `from`, `to` or `of`.
