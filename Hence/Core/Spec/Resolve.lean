@@ -321,9 +321,11 @@ def bytes32 (s : String) : M Nat := do
   unless s.length ≤ 32 do throw "bytes32 holds at most 32 characters"
   return s.toList.foldl (fun n c => 256*n + c.toNat) 0 * 256^(32 - s.length)
 
+def counted (n : Nat) (what : String) : String := s!"{n} {what}{if n == 1 then "" else "s"}"
+
 /-- The arguments of a function or curve, as its parameters call them. A parameter without a type takes any value. -/
 def Globals.given (g : Globals) (f : String) (ps : List Param) (vs : List Val) : M (List Val) := do
-  unless vs.length == ps.length do throw s!"{f} takes {ps.length} arguments"
+  unless vs.length == ps.length do throw s!"{f} takes {counted ps.length "argument"}, found {vs.length}"
   (ps.zip vs).mapM fun (p,v) => match p.type with
     | none => pure v
     | some t => do
@@ -356,7 +358,7 @@ def notCurve (name : String) : String :=
 
 mutual
 def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
-  | 0, _ => throw "expression is nested too deeply"
+  | 0, _ => throw Surface.tooLong
   | n+1, t => do
     if let some p ← g.place sc n t then return ← g.load p
     match t with
@@ -403,7 +405,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
         return ← g.term {names := (ps.map (·.name)).zip vs, depth := sc.depth} n body
       if (g.curves.lookup f).isSome then throw s!"compare {f}(…) with a number"
       let some type := g.types.lookup f | throw (unknown f)
-      let [a] := args | throw s!"{f} takes one argument"
+      let [a] := args | throw s!"{f} takes 1 argument, found {args.length}"
       let v ← g.term sc n a
       unless g.root v.kind == type.key.kind do throw s!"wrong argument to {f}"
       if let some (_,trust) := type.peer then
@@ -468,7 +470,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
 
 /-- Both sides of the condition of `curve` at the given level, the one that has to be larger first. -/
 def Globals.sides (g : Globals) (sc : Scope) : Nat → Term → Term → M (Option (Expr × Expr))
-  | 0, _, _ => throw "expression is nested too deeply"
+  | 0, _, _ => throw Surface.tooLong
   | n+1, curve, level => do
     let .app f args := curve | return none
     let some (ps,d,lets,equation) := g.curves.lookup f | return none
@@ -485,7 +487,7 @@ def Globals.sides (g : Globals) (sc : Scope) : Nat → Term → Term → M (Opti
 
 /-- A place that can be updated. `none` if the term has another form. -/
 def Globals.place (g : Globals) (sc : Scope) : Nat → Term → M (Option Place)
-  | 0, _ => throw "expression is nested too deeply"
+  | 0, _ => throw Surface.tooLong
   | n+1, t => do
     let table (name : String) (args : List Val) : M (Option Place) := do
       let some info := g.tables.lookup name | return none
@@ -561,7 +563,7 @@ private def choiceOf : String → Choice
 
 def Globals.arguments (g : Globals) (sc : Scope) (what : String) (shapes : List Shape) (args : List Term) :
     M (List Expr) := do
-  unless args.length == shapes.length do throw s!"{what} takes {shapes.length} arguments"
+  unless args.length == shapes.length do throw s!"{what} takes {counted shapes.length "argument"}, found {args.length}"
   return (← (args.zip shapes).mapM fun (a,s) => do g.cast s (← g.expr sc a)).flatMap (·.exprs)
 
 abbrev Wrap := Body → Body
@@ -633,8 +635,9 @@ def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) (names 
       let .named type := target.kind | throw "expected an endpoint"
       let some (methods,trust) := (g.types.lookup type).bind (·.peer) | throw s!"{type} has no interface"
       let some p := methods.find? fun p => p.sig.name == f && p.inputs.length == args.length
-        | throw s!"{type} has no method {f} with {args.length} arguments"
+        | throw s!"{type} has no method {f} with {counted args.length "argument"}"
       if m.view && !p.sig.view then throw s!"a view cannot call {f}"
+      if m.view && !during.isEmpty then throw "a view needs no during, because the other views stay open anyway"
       if payment.isSome && !p.sig.payable then throw s!"{f} does not accept ether"
       let es ← g.arguments sc f p.inputs args
       let pay ← match payment with
@@ -657,7 +660,7 @@ def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) (names 
 
 /-- One statement other than `return`. -/
 def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt → M (Wrap × Scope × Returned)
-  | 0, _ => throw "statements are nested too deeply"
+  | 0, _ => throw Surface.tooMany
   | n+1, s => do
     let g := m.g
     let writable : M Unit := if m.view then throw "a view cannot change anything" else pure ()
@@ -669,7 +672,7 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       return (.step line [x] (.choose (choiceOf how) test),{inner with depth := sc.depth+1},none)
     | .bind line xs type rhs =>
       let (w,sc,vs,bound) ← source m defs sc line xs n rhs
-      unless xs.length == vs.length do throw s!"{xs.length} names for {vs.length} values"
+      unless xs.length == vs.length do throw s!"{counted xs.length "name"} for {counted vs.length "value"}"
       let vs ← match type, vs with
         | some t, [v] => do pure [← g.cast (← g.naming t).toShape v]
         | none, vs => pure vs
@@ -726,7 +729,13 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
         return (w ∘ steps line [.require (← v.bool) reason],next,none)
     | .assign line place op rhs =>
       writable
-      let some p ← g.place sc fuel place | throw ((g.held sc place).getD "only state can be assigned")
+      let some p ← g.place sc fuel place | throw (match place with
+        | .name x =>
+          if (sc.names.lookup x).isSome then
+            s!"{x} names a value that never changes. Write let {x} = if … then … else …, or give the new value another name"
+          else if x == "paid" || (g.consts.lookup x).isSome || (g.types.lookup x).isSome || (g.enums.lookup x).isSome || (g.functions.lookup x).isSome then "only state can be assigned"
+          else s!"unknown name {x}"
+        | _ => (g.held sc place).getD "only state can be assigned")
       match op, rhs with
       | "=", .choose how test =>
         unless p.kind == .nat && p.set.isNone do throw "only a number can be unknown"
@@ -779,7 +788,7 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
     | .ret .. => throw "misplaced return"
 
 def block (m : Mode) (defs : List Transition) (sc : Scope) : Nat → List Stmt → M (Body × Returned × Nat)
-  | 0, _ => throw "block is too long"
+  | 0, _ => throw Surface.tooMany
   | _+1, [] => return (.stop,none,sc.depth)
   | n+1, .ret line rhs :: rest => locate line do
     unless rest.isEmpty do throw "nothing can follow return"

@@ -177,7 +177,7 @@ private def conditions (g : Globals) (sc : Scope) : Nat → Term → M (List Exp
 /-- Replaces the calls of `f(x, y)` in a condition by the name of the answer. All of them have to be the same. -/
 private def asks (methods : List String) (seen : Option (String × List String)) :
     Nat → Term → M (Term × Option (String × List String))
-  | 0, _ => throw "expression is nested too deeply"
+  | 0, _ => throw Surface.tooLong
   | n+1, t => do
     let two (make : Term → Term → Term) (a b : Term) := do
       let (a,seen) ← asks methods seen n a
@@ -266,7 +266,9 @@ def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
   | .holds t => do return (← (← conditions b.g {} fuel t).mapM closed).map .holds
   | .every x type t =>
     let some named := b.g.types.lookup type |
-      throw (if (b.g.enums.lookup type).isSome then s!"{type} is an enum, write `each {x} in {type} \{ … }`" else s!"unknown entity {type}")
+      throw (if (b.g.enums.lookup type).isSome then s!"{type} is an enum, write `each {x} in {type} \{ … }`"
+        else if b.tables.any (·.group == type) then s!"{type} is no entity. A rule for each entry of a relation cannot be written yet"
+        else s!"unknown entity {type}")
     unless named.isEntity do throw s!"{type} is not an entity"
     let sc : Scope := {names := [(x,value (.named type) (.var 0))], depth := 1}
     return (← (← conditions b.g sc fuel t).mapM closed).map (.every [named.key.word])
@@ -306,7 +308,7 @@ private def Kind.type : Kind → Type'
   | .index x | .named x => ⟨x,none⟩
 
 /-- `view x = t` in the `abi` section. If `t` is a whole table, its keys become parameters. -/
-private def reader (g : Globals) (line : Nat) (name : String) (t : Term) : Head × List Stmt :=
+private def reader (g : Globals) (line : Nat) (name : String) (t : Term) : M (Head × List Stmt) := do
   let (table,entry) := match t with
     | .name x => (x,fun | [] => t | ks => .app x ks)
     | .field (.name e) f => (s!"{e}.{f}",fun
@@ -314,12 +316,14 @@ private def reader (g : Globals) (line : Nat) (name : String) (t : Term) : Head 
       | ks => .field (.app e ks) f)
     | t => ("",fun _ => t)
   let info := (g.tables.lookup table).getD {toShape := ⟨.nat,none⟩, keys := []}
+  if let some n := info.set.bind Surface.number then
+    throw s!"{table} is a list of {n} values. Name one, such as {table}[0], or use an enum in place of the length"
   let params := (info.keys ++ (info.set.map Kind.index).toList).zipIdx.map fun (k,i) =>
     ({name := s!"_{i+1}", type := some (Kind.type k)} : Param)
   let names := params.map (Term.name ·.name)
   let one := entry (names.take info.keys.length)
   let one := if info.set.isSome then names.getLast?.elim one (.at one) else one
-  ({name, params, view := true},[.ret line (.term one)])
+  return ({name, params, view := true},[.ret line (.term one)])
 
 inductive Role where
   | external | creation | internal
@@ -426,7 +430,7 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
       creation ← method b.g defs .creation line h none body
     | .method h domain body => methods := methods ++ [← method b.g defs .external line h domain body]
     | .abi _ views => for (line,name,t) in views do
-        let (h,body) := reader b.g line name t
+        let (h,body) ← locate line (reader b.g line name t)
         methods := methods ++ [← method b.g defs .external line h none body]
     | .receive body =>
       if receive.isSome then throw s!"line {line}: second receive"

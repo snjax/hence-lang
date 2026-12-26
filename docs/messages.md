@@ -25,14 +25,28 @@ In the small sources below, a line with `-` causes the message and a line with `
 
 ## Text
 
-### `unterminated string`
+### `the closing quote of a text is missing`
 
-The file ends inside of a text. Every `"` needs a second one in the same line.
+Every `"` needs a second one in the same line.
 
-<!-- case:
+```diff
+  contract A {
+    external f(n: UInt) {
+-     require n > 0 else "too small
++     require n > 0 else "too small"
+    }
+  }
+```
+
+### `a comment begins with // and ends with its line`
+
+There are no comments between `/*` and `*/`.
+
+```diff
+- /* The books of the shop. */
++ // The books of the shop.
   contract A { state x: UInt }
-- "∎
--->
+```
 
 ### `a comment contains the character 8238, which can hide where it ends`
 
@@ -55,19 +69,6 @@ A text in quotes holds only the letters, digits and signs of ASCII, from the spa
     external f(n: UInt) {
 -     require n > 0 else "größer als null"
 +     require n > 0 else "greater than zero"
-    }
-  }
-```
-
-### `expected printable ASCII`
-
-The same message comes if the closing quote is missing, since a text cannot go on in the next line.
-
-```diff
-  contract A {
-    external f(n: UInt) {
--     require n > 0 else "too small
-+     require n > 0 else "too small"
     }
   }
 ```
@@ -414,9 +415,9 @@ Nothing with this name is declared here. Look for a slip of the pen, for a param
   }
 ```
 
-### `only state can be assigned`
+### `unknown name total`
 
-The left side of an assignment is not a field of the contract. The message is the same if nothing has this name at all, as here.
+Nothing has this name. The same message comes for a value on the right side.
 
 ```diff
   contract A {
@@ -429,6 +430,18 @@ The left side of an assignment is not a field of the contract. The message is th
 ```
 
 ### `only state can be assigned`
+
+The left side of an assignment is not a field of the contract, but a constant, for example.
+
+```diff
+  contract A {
+-   const cap = 100
++   state cap: uint256
+    external f(n: UInt) { cap = n }
+  }
+```
+
+### `more names a value that never changes. Write let more = if … then … else …, or give the new value another name`
 
 A `let` gives a name to a value and never changes. Write the choice into it, or take a second name.
 
@@ -1018,9 +1031,9 @@ Join two comparisons with `&&`.
   }
 ```
 
-### `expression is nested too deeply`
+### `this expression is too long, or its parts are nested too deeply`
 
-The parentheses are nested deeper than the reader follows. Give parts of the formula a name with `let`.
+The parentheses are nested deeper than the reader follows, or a sum has many hundred parts. Give parts of the formula a name with `let`, or write `sum` over the members of an `enum`.
 
 <!-- case:
   contract A {
@@ -1032,10 +1045,6 @@ The parentheses are nested deeper than the reader follows. Give parts of the for
   }
 -->
 
-### `expression is nested too deeply`
-
-A sum of many hundred parts counts as nested too. Give parts of it a name with `let`, or write `sum` over the members of an `enum`.
-
 <!-- case:
   contract A {
     const c = 1
@@ -1046,6 +1055,17 @@ A sum of many hundred parts counts as nested too. Give parts of it a name with `
     }
   }
 -->
+
+### `there are no fractions. Write 3 / 2 for 1.5, which rounds down, or count in smaller units`
+
+Every number is a whole one. Mostly the amounts are in small units already, so a share of 1.5 % is `amount * 15 / 1000`.
+
+```diff
+  contract A {
+-   external view fee(amount: UInt) = amount * 1.5 / 100
++   external view fee(amount: UInt) = amount * 15 / 1000
+  }
+```
 
 ### `there is no function max. Write if a > b then a else b`
 
@@ -1148,7 +1168,7 @@ A transition stands above its first use.
   }
 ```
 
-### `double takes 1 arguments`
+### `double takes 1 argument, found 2`
 
 The number of arguments is wrong.
 
@@ -1231,6 +1251,17 @@ A record has one key. A table with several keys is a `relation`.
   }
 ```
 
+### `no comma stands behind the type of a field. It only joins names of the same type, as in a, b: UInt`
+
+A space or a new line separates the fields.
+
+```diff
+  contract A {
+-   entity Loan(id: UInt) { shares: UInt, debt: UInt }
++   entity Loan(id: UInt) { shares: UInt debt: UInt }
+  }
+```
+
 ### `an entity has no interface. Declare an endpoint, such as endpoint Source using …, and call Source(x) for a record x of Market`
 
 The key of a record can be the address of another contract. `Source(m)` is then this contract.
@@ -1310,7 +1341,7 @@ The record does not have this field.
   }
 ```
 
-### `Member takes one argument`
+### `Member takes 1 argument, found 2`
 
 A record is found by its one key.
 
@@ -1563,7 +1594,7 @@ Behind the parentheses of the method stands another type than that of the value.
   }
 ```
 
-### `2 names for 1 values`
+### `2 names for 1 value`
 
 The right side has only one value.
 
@@ -1579,7 +1610,7 @@ The right side has only one value.
   }
 ```
 
-### `1 names for 2 values`
+### `1 name for 2 values`
 
 The right side has two values, and each gets a name.
 
@@ -1710,9 +1741,9 @@ Two methods have the same name and the same types. With other types they could s
   }
 ```
 
-### `block is too long`
+### `there are too many statements here, or they are nested too deeply`
 
-Statements are nested deeper than the reader follows.
+A block holds about 500 statements, and as many can be nested. Put a part of them into a transition.
 
 <!-- case:
   contract A {
@@ -1723,10 +1754,6 @@ Statements are nested deeper than the reader follows.
     }
   }
 -->
-
-### `statements are nested too deeply`
-
-A block has more statements than the reader takes. Put a part of them into a transition.
 
 <!-- case:
   contract A {
@@ -1752,7 +1779,7 @@ An event is declared in the contract before a method can emit it.
   }
 ```
 
-### `Paid takes 2 arguments`
+### `Paid takes 2 arguments, found 1`
 
 The number of values is that of the declaration.
 
@@ -2035,6 +2062,24 @@ The bytes of the created contract stand in the code of this one, so it has to ex
   }
 ```
 
+### `a view needs no during, because the other views stay open anyway`
+
+While a view asks another contract, every method that changes something is closed, and every view is open.
+
+```diff
+  interface Feed { view price(): UInt }
+  contract A {
+    endpoint Source using Feed
+    state feed: Source
+    external view g() = 1
+    external view f() {
+-     let p = call feed.price() during (g)
++     let p = call feed.price()
+      return p
+    }
+  }
+```
+
 ### `a view cannot create a contract`
 
 A new contract is a change.
@@ -2284,6 +2329,20 @@ The members of an `enum` are finite. Their rule has `in` and braces.
   }
 ```
 
+### `position is no entity. A rule for each entry of a relation cannot be written yet`
+
+An entry of a `relation` has several keys, and `each` goes over records with one. Often a total helps, as here, because no entry exceeds it.
+
+```diff
+  contract A {
+    relation position(address, address): UInt
++   state total: UInt
+-   invariant each p: position, p <= 2^128
++   invariant sum(position) == total
++   invariant total <= 2^128
+  }
+```
+
 ### `Source is not an entity`
 
 `each` goes over entities. An endpoint or a type is none.
@@ -2395,6 +2454,19 @@ A `curve` describes a number by a condition that is false below it and true from
 ```
 
 ## The abi section
+
+### `seats is a list of 3 values. Name one, such as seats[0], or use an enum in place of the length`
+
+A view of a field with an `enum` in its type gets the member as its argument. In the ABI this is a number, as for a public array in Solidity.
+
+```diff
+  contract A {
++   enum Seat { first, second, third }
+-   state seats: address[3]
++   state seats: address[Seat]
+    abi { view seats }
+  }
+```
 
 ### `uint256 cannot travel as address`
 

@@ -122,7 +122,7 @@ def raised(text, everything=False):
 # Messages that no author gets, by the reason.
 UNSEEN = {text: reason for reason, texts in {
     "another limit of the reader comes first": [
-        "too many files", "expression is too long", "transitions are nested too deeply", "an expression that is nested too deeply",
+        "too many files", "transitions are nested too deeply", "an expression that is nested too deeply",
         "the versions of … have no first one"],
     "the reader has read these forms already, so its next part cannot meet them": [
         "unknown operator …", "expected a return", "misplaced return", "one type for several values",

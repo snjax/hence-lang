@@ -169,7 +169,7 @@ private inductive Mode where
 private def scan (line : Nat) (word : List Char) (mode : Mode) :
     List Char → List Lexeme → Except String (List Lexeme)
   | [], out => match mode with
-    | .string => throw s!"line {line}: unterminated string"
+    | .string => throw s!"line {line}: the closing quote of a text is missing"
     | _ => pure (flush out).reverse
   | c :: cs, out => match mode with
     | .second => scan line [] .code cs out
@@ -180,6 +180,7 @@ private def scan (line : Nat) (word : List Char) (mode : Mode) :
       else scan line [] .comment cs out
     | .string =>
       if c == '"' then scan line [] .code cs (⟨.text (String.ofList word.reverse),line⟩ :: out)
+      else if c == '\n' then throw s!"line {line}: the closing quote of a text is missing"
       else if c.toNat < 32 || c.toNat > 126 then throw s!"line {line}: expected printable ASCII"
       else scan line (c :: word) .string cs out
     | .code =>
@@ -206,9 +207,10 @@ abbrev P := StateT (List Lexeme) (Except String)
 
 def here : P Nat := do return (← get).head?.elim 0 (·.line)
 def error {α} (message : String) : P α := do
-  match (← get).head? with
-  | some t => throw s!"line {t.line}: {message}"
-  | none => throw s!"end of file: {message}"
+  match ← get with
+  | ⟨.mark "/",line⟩ :: ⟨.mark "*",_⟩ :: _ => throw s!"line {line}: a comment begins with // and ends with its line"
+  | t :: _ => throw s!"line {t.line}: {message}"
+  | [] => throw s!"end of file: {message}"
 
 def ahead (n : Nat := 0) : P (Option Token) := do return ((← get)[n]?).map (·.token)
 def skip : P Unit := modify (·.drop 1)
@@ -307,10 +309,13 @@ private def Term.adds : Term → Bool
 def compared (t : Term) : P Unit := do
   if ← sees "=" then error (if t.adds || (← sees "sum" 1) && (← sees "(" 2) then oneSum else "a condition compares two values with ==")
 
+def tooLong : String := "this expression is too long, or its parts are nested too deeply"
+def tooMany : String := "there are too many statements here, or they are nested too deeply"
+
 mutual
 /-- An expression whose operators bind at least as strongly as `level`. -/
 def term (level : Nat) : Nat → P Term
-  | 0 => error "expression is nested too deeply"
+  | 0 => error tooLong
   | n+1 => do
     if ← accept "if" then
       let c ← term 1 n
@@ -324,14 +329,14 @@ def term (level : Nat) : Nat → P Term
     operators level x n
 
 def operand : Nat → P Term
-  | 0 => error "expression is nested too deeply"
+  | 0 => error tooLong
   | n+1 => do
     let x ← suffixes (← atom n) n
     if ← sees "." then error "write `call` before an external call"
     return x
 
 def operators (level : Nat) (x : Term) : Nat → P Term
-  | 0 => error "expression is too long"
+  | 0 => error tooLong
   | n+1 => do
     let some (.mark op) ← ahead | return x
     let some s := strength op | return x
@@ -344,14 +349,14 @@ def operators (level : Nat) (x : Term) : Nat → P Term
 
 /-- After a comparison only weaker operators may follow. -/
 def operators' (level : Nat) (x : Term) : Nat → P Term
-  | 0 => error "expression is too long"
+  | 0 => error tooLong
   | n+1 => do
     if let some (.mark op) ← ahead then
       if strength op == some 3 then error "comparisons cannot be chained. Write a < b && b < c for a < b < c"
     operators level x n
 
 def atom : Nat → P Term
-  | 0 => error "expression is nested too deeply"
+  | 0 => error tooLong
   | n+1 => do
     match ← ahead with
     | some (.text s) => skip; return .text s
@@ -388,7 +393,7 @@ def atom : Nat → P Term
 
 /-- `x` or `x(args)`. -/
 def named : Nat → P Term
-  | 0 => error "expression is nested too deeply"
+  | 0 => error tooLong
   | n+1 => do
     let x ← ident
     if ← accept "(" then return .app x (← items ")" (term 1 n))
@@ -396,13 +401,16 @@ def named : Nat → P Term
 
 /-- Indices and fields. A call `x.f(…)` begins behind them. -/
 def suffixes (x : Term) : Nat → P Term
-  | 0 => error "expression is too long"
+  | 0 => error tooLong
   | n+1 => do
     if ← accept "[" then
       let i ← term 1 n
       expect "]"
       return ← suffixes (.at x i) n
     if (← sees ".") && !(← sees "(" 2) then
+      if let (.num _,some (.word y)) := (x,← ahead 1) then
+        if y.toList.head?.any Char.isDigit then
+          error "there are no fractions. Write 3 / 2 for 1.5, which rounds down, or count in smaller units"
       skip
       return ← suffixes (.field x (← ident)) n
     return x
@@ -521,7 +529,7 @@ private def payment (line : Nat) (incoming : Bool) : P Stmt := do
 
 mutual
 def statement : Nat → P Stmt
-  | 0 => error "statements are nested too deeply"
+  | 0 => error tooMany
   | n+1 => do
     let line ← here
     if ← accept "let" then
@@ -577,7 +585,7 @@ def statement : Nat → P Stmt
 
 /-- After `let x`. -/
 def binding (line : Nat) (x : String) : Nat → P Stmt
-  | 0 => error "statements are nested too deeply"
+  | 0 => error tooMany
   | n+1 => do
     let type ← if ← accept ":" then some <$> type' else pure none
     expect "="
@@ -597,7 +605,7 @@ def binding (line : Nat) (x : String) : Nat → P Stmt
 
 /-- Statements up to the closing brace. -/
 def block : Nat → P (List Stmt)
-  | 0 => error "block is too long"
+  | 0 => error tooMany
   | n+1 => do
     if ← accept "}" then return []
     let s ← statement n
@@ -707,7 +715,9 @@ private def fields : P (List String × Type') := do
       return [x]
   let xs ← more 64
   expect ":"
-  return (xs,← type')
+  let t ← type'
+  if ← sees "," then error "no comma stands behind the type of a field. It only joins names of the same type, as in a, b: UInt"
+  return (xs,t)
 
 private def fieldRow : P (List Param) := do
   let (xs,t) ← fields
