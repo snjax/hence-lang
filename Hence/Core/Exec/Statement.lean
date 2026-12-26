@@ -124,6 +124,31 @@ bits are zero. -/
 def cells (s : Spec.State) (c : Storage.Cell) : Nat :=
   (P.among c.entry c.field).foldr (fun (t,p) w => p.part.at c.keys (s t (p.part.keys c.keys)) <<< p.shift ||| w) 0
 
+/-- Every part but the words of a long string has the keys of its cell and its value as `Piece.of` gives it. -/
+theorem _root_.Hence.Core.Piece.at_plain {p : Piece} (h : p ≠ .long) (ks : List Nat) (v : Nat) :
+    p.keys ks = ks ∧ p.at ks v = p.of v := by
+  cases p with
+  | long => exact absurd rfl h
+  | whole => exact ⟨rfl,rfl⟩
+  | length => exact ⟨rfl,rfl⟩
+  | word i => exact ⟨rfl,rfl⟩
+  | head => exact ⟨rfl,rfl⟩
+
+/-- So without long strings a cell holds what `Piece.of` gives for the values that live there. -/
+theorem cells_plain (h : ∀ x ∈ P.places, x.2.part ≠ .long) (s : Spec.State) (c : Storage.Cell) :
+    P.cells s c = (P.among c.entry c.field).foldr (fun (t,p) w => p.part.of (s t c.keys) <<< p.shift ||| w) 0 := by
+  unfold cells
+  have sub : ∀ x ∈ P.among c.entry c.field, x ∈ P.places := fun x m => (List.mem_filter.mp m).1
+  generalize P.among c.entry c.field = xs at sub ⊢
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    have plain := Piece.at_plain (h x (sub x List.mem_cons_self)) c.keys
+    obtain ⟨t,p⟩ := x
+    rw [List.foldr_cons,List.foldr_cons,ih fun y m => sub y (List.mem_cons_of_mem _ m)]
+    dsimp only at plain ⊢
+    rw [(plain 0).1,(plain _).2]
+
 /-- `asked` lists every preimage hashed in the whole history. -/
 def Stands [Hash] (asked : List EVM.Bytes) (a : Address) (j : State) (s : Spec.State) (left : Nat → Nat := fun _ => 0) : Prop :=
   Storage.Represents P.layout asked (j.ledger.state.current a) (P.cells s) left
