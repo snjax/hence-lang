@@ -267,11 +267,35 @@ inductive Rule where
   | holds (test : Expr)
   /-- The variables of `test` are the keys. -/
   | every (keys : List Ty) (test : Expr)
-  /-- The sum over all objects. `keys` are the key types of the table, see `Spec.formed`. -/
-  | sum (table : String) (keys : List Ty) (total : Expr)
+  /-- For each object of `outer`, `part` adds up to `total` over all objects of `keys`. The variables of `total` are the
+  keys of `outer`, and `part` has the keys of the sum behind them. -/
+  | sum (outer keys : List Ty) (part total : Expr)
   /-- The fraction never decreases. Compared exactly, without rounding. -/
   | grows (num den : Expr)
   deriving Repr, DecidableEq
+
+/-- The first `n` variables. -/
+def vars (n : Nat) : List Expr := (List.range n).map .var
+
+/-- The sum over a whole table, the most frequent one. -/
+def Rule.whole (table : String) (keys : List Ty) (total : Expr) : Rule := .sum [] keys (.read table (vars keys.length)) total
+
+/-- The table, its keys and the total, if the rule is the sum over a whole table. -/
+def Rule.whole? : Rule → Option (String × List Ty × Expr)
+  | .sum [] keys (.read table ks) total => if ks = vars keys.length then some (table,keys,total) else none
+  | _ => none
+
+theorem Rule.whole?_whole (table : String) (keys : List Ty) (total : Expr) :
+    (whole table keys total).whole? = some (table,keys,total) := by simp [whole,whole?]
+
+theorem Rule.whole?_eq {r : Rule} {table : String} {keys : List Ty} {total : Expr} (h : r.whole? = some (table,keys,total)) :
+    r = .whole table keys total := by
+  unfold whole? at h
+  split at h
+  · split at h
+    · next e => cases h; rw [e]; rfl
+    · cases h
+  · cases h
 
 structure Invariant where
   line : Nat := 0

@@ -410,28 +410,28 @@ theorem type_at {s : State} (valid : Valid p s) (i : Nat) (x : Table) (e : p.tab
 
 
 /-- What a sum says about the entries that changed. `xs` contains all of them, and they belong to objects. -/
-theorem sum_moves {T : String} {tys : List Ty} {e : Expr} {us : List Update} {s t : State} (old : (Rule.sum T tys e).Holds s)
-    (new : (Rule.sum T tys e).Holds t) (change : Changes us s t) (xs : List (List Nat)) (nd : xs.Nodup)
+theorem sum_moves {T : String} {tys : List Ty} {e : Expr} {us : List Update} {s t : State} (old : (Rule.whole T tys e).Holds s)
+    (new : (Rule.whole T tys e).Holds t) (change : Changes us s t) (xs : List (List Nat)) (nd : xs.Nodup)
     (real : ∀ k ∈ xs, keysFit tys k) (cover : ∀ u ∈ us, u.table = T → u.keys ∈ xs) :
     ∃ n m, e.eval s nobody [] = some n ∧ e.eval t nobody [] = some m ∧
       n + (xs.map (t T)).sum = m + (xs.map (s T)).sum ∧ (xs.map (s T)).sum ≤ n ∧ (xs.map (t T)).sum ≤ m := by
-  obtain ⟨n,hn,a⟩ := old
-  obtain ⟨m,hm,b⟩ := new
+  obtain ⟨n,hn,a⟩ := Rule.whole_holds.mp old
+  obtain ⟨m,hm,b⟩ := Rule.whole_holds.mp new
   exact ⟨n,m,hn,hm,a.diff b xs nd real (change.still cover),a.le xs nd real,b.le xs nd real⟩
 
 /-- What a sum with few objects says about all of them. -/
-theorem sum_whole {T : String} {tys : List Ty} {e : Expr} {s : State} (h : (Rule.sum T tys e).Holds s) (xs : List (List Nat))
+theorem sum_whole {T : String} {tys : List Ty} {e : Expr} {s : State} (h : (Rule.whole T tys e).Holds s) (xs : List (List Nat))
     (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k) (many : howMany tys = some xs.length) :
     ∃ n, e.eval s nobody [] = some n ∧ (xs.map (s T)).sum = n :=
-  have ⟨n,hn,a⟩ := h
+  have ⟨n,hn,a⟩ := Rule.whole_holds.mp h
   ⟨n,hn,a.whole xs nd real many⟩
 
 /-- The same after a constructor, where all tables were empty. -/
 theorem sum_starts {T : String} {tys : List Ty} {e : Expr} {us : List Update} {t : State}
-    (new : (Rule.sum T tys e).Holds t) (change : Changes us .empty t) (xs : List (List Nat)) (nd : xs.Nodup)
+    (new : (Rule.whole T tys e).Holds t) (change : Changes us .empty t) (xs : List (List Nat)) (nd : xs.Nodup)
     (real : ∀ k ∈ xs, keysFit tys k) (cover : ∀ u ∈ us, u.table = T → u.keys ∈ xs) :
     ∃ m, e.eval t nobody [] = some m ∧ (xs.map (t T)).sum = m := by
-  obtain ⟨m,hm,b⟩ := new
+  obtain ⟨m,hm,b⟩ := Rule.whole_holds.mp new
   have eq := (Total.empty T tys).diff b xs nd real (change.still cover)
   have none := (Total.empty T tys).le xs nd real
   exact ⟨m,hm,by omega⟩
@@ -441,13 +441,13 @@ theorem sum_kept {T : String} {tys : List Ty} {e : Expr} {us : List Update} {s t
     (change : Changes us s t) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
     (cover : ∀ u ∈ us, u.table = T → u.keys ∈ xs)
     (h : (xs.map (s T)).sum ≤ n → ∃ m, e.eval t nobody [] = some m ∧ n + (xs.map (t T)).sum = m + (xs.map (s T)).sum) :
-    (Rule.sum T tys e).Holds t := by
+    (Rule.whole T tys e).Holds t := by
   obtain ⟨m,hm,eq⟩ := h (old.le xs nd real)
-  exact ⟨m,hm,old.move xs nd real (change.still cover) eq⟩
+  exact Rule.whole_holds.mpr ⟨m,hm,old.move xs nd real (change.still cover) eq⟩
 
-theorem sum_old {T : String} {tys : List Ty} {e : Expr} {s : State} {q : Prop} (old : (Rule.sum T tys e).Holds s)
+theorem sum_old {T : String} {tys : List Ty} {e : Expr} {s : State} {q : Prop} (old : (Rule.whole T tys e).Holds s)
     (h : ∀ n, e.eval s nobody [] = some n → Total s T tys n → q) : q := by
-  obtain ⟨n,hn,a⟩ := old
+  obtain ⟨n,hn,a⟩ := Rule.whole_holds.mp old
   exact h n hn a
 
 /-- Values in the order of their slots. -/
@@ -530,12 +530,11 @@ private theorem firm_at {s t : State} {us : List Update} (firm : Firm p first us
     | false =>
       have old := valid.2 i hi
       revert old reads
-      cases i.rule <;> simp only [Rule.reads,Rule.sums?,Rule.Holds,Expr.True,Bool.or_eq_false_iff] <;> intro no old
-      · rw [same _ _ _ no.1]; exact old
-      · intro keys fit; rw [same _ _ _ no.1]; exact old keys fit
-      · obtain ⟨n,a,b⟩ := old
-        refine ⟨n,(same _ _ _ no.1).trans a,?_⟩
-        unfold Total; rw [other _ (by simpa using no.2)]; exact b
+      cases i.rule <;> simp only [Bool.or_eq_false_iff] <;> intro no old
+      · exact (same _ _ _ no.1).trans old
+      · exact fun keys fit => (same _ _ _ no.1).trans (old keys fit)
+      · have ⟨part,total⟩ := Rule.sum_unread no.1 no.2
+        exact Rule.sum_same (fun _ => (same _ _ _ part).symm) (fun _ => (same _ _ _ total).symm) old
       · trivial
   · by_cases start : first = true
     · exact .inl start
@@ -547,7 +546,7 @@ private theorem firm_at {s t : State} {us : List Update} (firm : Firm p first us
     | false =>
       have old := keeps i hi
       revert old reads
-      cases i.rule <;> simp only [Rule.reads,Rule.sums?,Rule.Keeps,Bool.or_eq_false_iff] <;> intro no old
+      cases i.rule <;> simp only [Rule.reads,Rule.Keeps,Bool.or_eq_false_iff] <;> intro no old
       · trivial
       · trivial
       · trivial

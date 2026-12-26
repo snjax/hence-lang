@@ -243,9 +243,7 @@ end
 def Rule.over (fs : List (String × Carried)) : Rule → Option Rule
   | .holds e => (e.over fs).map .holds
   | .every tys e => (e.over fs).map (.every tys)
-  | .sum t tys e => match fs.lookup t with
-    | some (.table t') => (e.over fs).map (.sum t' tys)
-    | _ => none
+  | .sum outer tys part total => do return .sum outer tys (← part.over fs) (← total.over fs)
   | .grows .. => some (.holds (.lit 1))
 
 theorem Rule.over_holds (S : u.Settled ts s) {r r' : Rule} (h : r.over u.fields = some r') (holds : r'.Holds s) :
@@ -257,17 +255,10 @@ theorem Rule.over_holds (S : u.Settled ts s) {r r' : Rule} (h : r.over u.fields 
   | every tys e =>
     obtain ⟨e',he,rfl⟩ := Option.map_eq_some_iff.mp h
     exact fun ks fit => (e.over_eval S he).symm.trans (holds ks fit)
-  | sum t _ e =>
-    rw [Rule.over] at h
-    split at h
-    · next t' look =>
-      obtain ⟨e',he,rfl⟩ := Option.map_eq_some_iff.mp h
-      obtain ⟨n,total,all⟩ := holds
-      refine ⟨n,(e.over_eval S he).symm.trans total,?_⟩
-      have same : u.state s t = s t' := by funext ks; simp [Upgrade.state,look]
-      unfold Total at all ⊢
-      rw [same]; exact all
-    · cases h
+  | sum _ _ part total =>
+    simp only [Rule.over,Option.bind_eq_bind,Option.pure_def,Option.bind_eq_some_iff,Option.some.injEq] at h
+    obtain ⟨part',hp,total',ht,rfl⟩ := h
+    exact Rule.sum_same (fun _ => part.over_eval S hp) (fun _ => total.over_eval S ht) holds
   | grows => trivial
 
 end
@@ -668,12 +659,12 @@ theorem accepts_alike {xs ys : List Slot} (h : xs.map Slot.bare = ys.map Slot.ba
 def Method.answer (m : Method) (k : Nat) : Option Answer :=
   m.body.answer k ((List.range k).map .var) (fun es => some (.values es)) (some (.values []))
 
-private theorem vars_eval {s : State} {keys : List Nat} : ∀ (k i : Nat), i + k ≤ keys.length →
+private theorem first_vars {s : State} {keys : List Nat} : ∀ (k i : Nat), i + k ≤ keys.length →
     evalAll s nobody keys ((List.range' i k).map .var) = some ((keys.drop i).take k)
   | 0, _, _ => by simp [evalAll]
   | k+1, i, h => by
     have lt : i < keys.length := by omega
-    rw [List.range'_succ,List.map_cons,evalAll,vars_eval k (i+1) (by omega)]
+    rw [List.range'_succ,List.map_cons,evalAll,first_vars k (i+1) (by omega)]
     simp only [Expr.eval,List.getElem?_eq_getElem lt,Option.bind_eq_bind,Option.bind_some,Option.pure_def]
     rw [List.drop_eq_getElem_cons lt,List.take_succ_cons]
 
@@ -682,7 +673,7 @@ theorem Method.answer_tells {p : Spec} {m : Method} {s : State} {c : Ctx} {args 
     Tells m.outputs s (callKeys args c) a (m.body.run p false c {state := s, env := args} (finish p false m.outputs)
       (finish p false m.outputs [])) := by
   refine Body.answer_tells m.body (env := args) ?_ ⟨rfl,rfl⟩ rfl (fun es rs g a e he ig => ?_) (fun g a e ig => ?_) h
-  · have := vars_eval (s := s) (keys := callKeys args c) args.length 0 (by simp [callKeys])
+  · have := first_vars (s := s) (keys := callKeys args c) args.length 0 (by simp [callKeys])
     rw [List.range_eq_range',this]
     simp [callKeys]
   · cases e; exact finish_tells ig he

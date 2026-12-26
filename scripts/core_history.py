@@ -9,7 +9,7 @@ import json, random, resource, subprocess, sys, time
 from pathlib import Path
 
 from core_example import MEMORY, Unclear, holds
-from core_simulate import Contract, Revert, Run, Stuck, World, bound, wire
+from core_simulate import Contract, Revert, Run, Stuck, Undetermined, World, bound, wire
 
 ME, PEOPLE = 1, (2, 3, 4)
 LONGEST = 12
@@ -43,7 +43,7 @@ class Calling(Run):
     def unknown(self, state, place, least, choice):
         try:
             return super().unknown(state, place, least, choice)
-        except StopIteration:
+        except Undetermined:
             pass
         rules = [i["rule"] for i in self.c.spec["invariants"] if place[0] in names(i["rule"])]
         top = bound(self.c.types[place[0]]) or self.largest

@@ -64,6 +64,8 @@ def completed(run, rules, before):
     """The state of the example with a rest for every sum, at accounts that the example does not name. All sums share these
     accounts, and one may not be allowed to have the whole rest, so it is divided among more and more of them."""
     gaps = {}
+    if any(r["rule"][0] == "adds" for r in rules):
+        raise Unclear("a sum over a part of the records")
     for r in rules:
         if r["rule"][0] == "sum":
             _, table, total = r["rule"]

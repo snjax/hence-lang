@@ -547,10 +547,11 @@ theorem shape_of (l : Store) : ∀ {ts : List Ty} {ks : List Nat}, keysFit ts ks
         | succ i => exact hides.new i (by simpa using hi)
   | [], _ :: _, h | _ :: _, [], h => by cases h
 
+/-- Whether the rule holds in this state. A sum over a part of the records gets no answer yet. -/
 def Rule.check (l : Store) : Rule → Bool
   | .holds p => p.True l.state nobody []
   | .every tys p => (shapes l.marks tys).all fun env => p.blind l nobody env == some 1
-  | .sum table tys total => total.eval l.state nobody [] == some (l.total table tys)
+  | r@(.sum ..) => r.whole?.any fun (table,tys,total) => total.eval l.state nobody [] == some (l.total table tys)
   | .grows .. => true
 
 theorem Rule.check_sound {l : Store} : ∀ {r : Rule}, r.check l = true → r.Holds l.state
@@ -560,7 +561,10 @@ theorem Rule.check_sound {l : Store} : ∀ {r : Rule}, r.check l = true → r.Ho
     obtain ⟨env,mem,hides⟩ := shape_of l fit
     simp only [Rule.check,List.all_eq_true,beq_iff_eq] at h
     exact blind_eval hides p 1 (h env mem)
-  | .sum t tys total, h => ⟨l.total t tys,by simpa [Rule.check] using h,l.total_sound t tys⟩
+  | .sum .., h => by
+    obtain ⟨⟨t,tys,total⟩,e,h⟩ := (Option.any_eq_true (p := _) _).mp h
+    rw [Rule.whole?_eq e]
+    exact Rule.whole_holds.mpr ⟨l.total t tys,by simpa using h,l.total_sound t tys⟩
   | .grows .., _ => trivial
 
 def Rule.kept (l l' : Store) : Rule → Bool
@@ -639,15 +643,15 @@ theorem solved_iff {us : List Update} {t : String} {ks : List Nat} :
 /-- The only value of this place that a `sum` invariant allows, `some none` if it
     allows none. The place holds zero in `base`. -/
 def Store.forced (p : Spec) (base : Store) (t : String) (ks : List Nat) : Option (Option Nat) :=
-  p.invariants.findSome? fun i => match i.rule with
-    | .sum table tys total =>
+  p.invariants.findSome? fun i => match i.rule.whole? with
+    | some (table,tys,total) =>
       if table = t then
         if total.avoids t ∧ keysFit tys ks then (total.eval base.state nobody []).map fun n =>
           if n < base.total t tys then none else some (n - base.total t tys)
         else none
       else if ks = [] ∧ total = .read t [] then some (some (base.total table tys))
       else none
-    | _ => none
+    | none => none
 
 theorem Store.forced_sound {p : Spec} {l : Store} {t : String} {ks : List Nat} {o : Option Nat}
     (h : Store.forced p (((t,ks),0) :: l) t ks = some o) {s : State}
@@ -660,8 +664,8 @@ theorem Store.forced_sound {p : Spec} {l : Store} {t : String} {ks : List Nat} {
   have holds := rules i hi
   split at e
   · next table tys total rule =>
-    rw [rule] at holds
-    obtain ⟨n',en,sums⟩ := holds
+    rw [Rule.whole?_eq rule] at holds
+    obtain ⟨n',en,sums⟩ := Rule.whole_holds.mp holds
     split at e
     · next same =>
       subst same

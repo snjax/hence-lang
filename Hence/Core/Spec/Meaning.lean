@@ -103,16 +103,16 @@ def keysFit : List Ty → List Nat → Prop
   | t :: ts, n :: ns => t.has n = true ∧ keysFit ts ns
   | _, _ => False
 
-/-- `n` is the sum of the table over all objects of its key types. `owners` lists those whose entry is not zero, each once.
-An entry at keys that do not fit the types belongs to no object and does not count. -/
-def Total (s : State) (table : String) (types : List Ty) (n : Nat) : Prop :=
-  ∃ owners : List (List Nat), owners.Nodup ∧ (∀ k, k ∈ owners ↔ keysFit types k ∧ s table k ≠ 0) ∧
-    (owners.map (s table)).sum = n
+/-- `n` is the sum of `f` over all objects of these types. `owners` lists those whose value is not zero, each once.
+Keys that do not fit the types belong to no object and do not count. -/
+def Adds (types : List Ty) (f : List Nat → Nat) (n : Nat) : Prop :=
+  ∃ owners : List (List Nat), owners.Nodup ∧ (∀ k, k ∈ owners ↔ keysFit types k ∧ f k ≠ 0) ∧ (owners.map f).sum = n
 
 def Rule.Holds (s : State) : Rule → Prop
   | .holds p => p.True s nobody []
   | .every tys p => ∀ keys, keysFit tys keys → p.True s nobody keys
-  | .sum table types total => ∃ n, total.eval s nobody [] = some n ∧ Total s table types n
+  | .sum outer types part total => ∀ keys, keysFit outer keys → ∃ f n, total.eval s nobody keys = some n ∧
+      (∀ k, keysFit types k → part.eval s nobody (keys ++ k) = some (f k)) ∧ Adds types f n
   | .grows .. => True
 
 /-- Rules that compare the states before and after a transition. -/

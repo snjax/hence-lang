@@ -212,9 +212,9 @@ def fits (w : Site) (b : Caps) (use : String) (slots : List Slot) (es : List Exp
 
 /-- The keys are those of an object of the table, so its sums count the entry. -/
 def placed (w : Site) (p : Spec) (b : Caps) (t : String) (keys : List Expr) : Bool :=
-  p.invariants.all fun i => match i.rule with
-    | .sum t' tys _ => t' != t || tys.length == keys.length && (tys.zip keys).all fun (ty,e) => ty.bound.all (!w.exceeds b e ·)
-    | _ => true
+  p.invariants.all fun i => match i.rule.whole? with
+    | some (t',tys,_) => t' != t || tys.length == keys.length && (tys.zip keys).all fun (ty,e) => ty.bound.all (!w.exceeds b e ·)
+    | none => true
 
 /-- The reasons why an update cannot be committed. -/
 def update (w : Site) (p : Spec) (l : Limits) (t : String) (keys : List Expr) (change : Change) : List Revert :=
@@ -558,13 +558,13 @@ def Caps.words (p : Spec) : Caps :=
 /-- Bounds that follow from single conditions. -/
 def Rule.caps : Rule → List Cap
   | .holds e => e.caps single
-  | .every tys e => e.caps (whole tys)
+  | .every tys e => e.caps (Spec.whole tys)
   | _ => []
 
 /-- The entry of an object is not larger than the sum over all. -/
-def Rule.sums (b : Caps) : Rule → List Cap
-  | .sum t tys total => (total.upper b []).toList.map fun n => ⟨t,some (tys.map fun ty => (0,ty.bound)),n⟩
-  | _ => []
+def Rule.sums (b : Caps) (r : Rule) : List Cap := match r.whole? with
+  | some (t,tys,total) => (total.upper b []).toList.map fun n => ⟨t,some (tys.map fun ty => (0,ty.bound)),n⟩
+  | none => []
 
 mutual
 def Expr.reads (t : String) : Expr → Bool
@@ -602,17 +602,35 @@ end
 
 /-- The rule depends on single entries of the table. -/
 def Rule.reads (t : String) : Rule → Bool
-  | .holds e | .every _ e | .sum _ _ e => e.reads t
+  | .holds e | .every _ e => e.reads t
+  | r@(.sum _ _ part total) => total.reads t || r.whole?.isNone && part.reads t
   | .grows x y => x.reads t || y.reads t
 
-def Rule.sums? (t : String) : Rule → Bool
-  | .sum t' _ _ => t' == t
-  | _ => false
+/-- The rule is the sum over all entries of the table. -/
+def Rule.sums? (t : String) (r : Rule) : Bool := r.whole?.any (·.1 == t)
+
+private theorem vars_read {t : String} (n : Nat) : readsAny t (vars n) = false := by
+  unfold vars
+  induction List.range n with
+  | nil => rfl
+  | cons _ _ ih => simpa [readsAny,Expr.reads] using ih
+
+/-- A sum has the same value in all states that agree on the tables other than `t`. -/
+theorem Rule.sum_unread {t : String} {outer tys : List Ty} {part total : Expr} (reads : (sum outer tys part total).reads t = false)
+    (sums : (sum outer tys part total).sums? t = false) : part.reads t = false ∧ total.reads t = false := by
+  cases e : (sum outer tys part total).whole? with
+  | none => simp only [Rule.reads,e,Option.isNone_none,Bool.true_and,Bool.or_eq_false_iff] at reads; exact reads.symm
+  | some row =>
+    obtain ⟨t',tys',total'⟩ := row
+    simp only [Rule.reads,Bool.or_eq_false_iff] at reads
+    refine ⟨?_,reads.1⟩
+    simp only [sums?,e,Option.any_some] at sums
+    have eq := whole?_eq e
+    simp only [whole,sum.injEq] at eq
+    rw [eq.2.2.1,Expr.reads,sums,vars_read]; rfl
 
 /-- If the rule is a sum over the table, it is over objects of these types. -/
-def Rule.counts (t : String) (tys : List Ty) : Rule → Bool
-  | .sum t' tys' _ => t' != t || tys' == tys
-  | _ => true
+def Rule.counts (t : String) (tys : List Ty) (r : Rule) : Bool := r.whole?.all fun (t',tys',_) => t' != t || tys' == tys
 
 /-- After this update and one open value in `t`, the invariants still have a
     solution: only the sum over `t` sees the change, and it can only have become smaller. -/
@@ -648,9 +666,9 @@ def Body.writes : Body → List (String × Delta)
 /-- The table whose open values always have a solution. -/
 def Body.balances (p : Spec) (b : Caps) (body : Body) : Option String := do
   let t ← body.writes.findSome? fun | (t,.solve _) => some t | _ => none
-  let fits := p.invariants.any fun i => match i.rule with
-    | .sum t' tys total => t' == t && p.invariants.all (·.rule.counts t tys) && (p.tables.filter (·.name == t)).all fun r => r.value.bound.all (!total.exceeds b [] ·)
-    | _ => false
+  let fits := p.invariants.any fun i => match i.rule.whole? with
+    | some (t',tys,total) => t' == t && p.invariants.all (·.rule.counts t tys) && (p.tables.filter (·.name == t)).all fun r => r.value.bound.all (!total.exceeds b [] ·)
+    | none => false
   let still := p.invariants.all fun i => match i.rule with | .grows .. => false | _ => true
   if fits && still && body.writes.all (fun (t',d) => restores p t t' d) then some t else none
 

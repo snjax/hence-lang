@@ -345,9 +345,17 @@ def Globals.held (g : Globals) (sc : Scope) : Term → Option String
   | .at t _ => g.held sc t
   | _ => none
 
+/-- What the reader says to every place where a sum over records cannot stand. -/
+def oneSum : String :=
+  "a sum over records stands in an invariant, alone on one side of ==, as in sum(Member.shares) == total. \
+    For a limit, keep the sum in a field and limit that field, total <= 100"
+
+/-- Whether `how x in set` goes over records or over all values of a type, and not over the members of an `enum`. -/
+def Globals.many (g : Globals) (set : String) : Bool := (g.enums.lookup set).isNone && (Surface.number set).isNone
+
 /-- Nothing in the file has the name `f`. -/
 def unknown (f : String) : String :=
-  if f == "sum" then Surface.oneSum
+  if f == "sum" then oneSum
   else if ["hash","keccak256","keccak","sha256","sha3"].contains f then s!"unknown function {f}, the language has no hash function yet"
   else if f == "max" then "there is no function max. Write if a > b then a else b"
   else if f == "min" then "there is no function min. Write if a < b then a else b"
@@ -452,6 +460,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
       | none, none => return value .nat (compute o (← x.one) (← y.one))
     | .over how x set body =>
       g.free x
+      if how == "sum" && g.many set && (g.resolve ⟨set,none⟩).isOk then throw oneSum
       let vs ← (List.range (← g.size set)).mapM fun k => do
         unless (sc.names.lookup x).isNone do throw s!"{x} is already defined"
         g.term {sc with names := (x,value (.index set) (.lit k)) :: sc.names} n body

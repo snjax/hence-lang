@@ -21,6 +21,10 @@ class Stuck(Exception):
     """The specification itself is wrong."""
 
 
+class Undetermined(Stuck):
+    """No sum among the invariants has only one value for a field."""
+
+
 def load(file):
     run = subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", file],
                          cwd=ROOT, capture_output=True, text=True)
@@ -383,7 +387,6 @@ class Run:
     def check(self, state, first, rules=None):
         """The types and the invariants after a commit, or only some rules."""
         rules = [i["rule"] for i in self.c.spec["invariants"]] if rules is None else rules
-        table_sum = lambda t: sum(v for (name, _), v in state.items() if name == t)
         for (table, _), v in state.items():
             top = bound(self.c.types[table])
             if top is not None and v >= top:
@@ -391,28 +394,43 @@ class Run:
         for r in rules:
             if r[0] == "holds" and self.eval(r[1], [], state) != 1:
                 raise Stuck(f"{self.name} breaks {r}")
-            if r[0] == "sum" and table_sum(r[1]) != self.eval(r[2], [], state):
-                raise Stuck(f"{self.name} breaks the sum of {r[1]}")
+            if r[0] in ("sum", "adds") and any(self.gaps(r, state)):
+                raise Stuck(f"{self.name} breaks the sum {r[1:]}")
             if r[0] == "every":
-                # Numbers that occur, and one that does not.
-                seen = {k for (_, keys) in state for k in keys}
-                seen = sorted(seen) + [next(k for k in itertools.count() if k not in seen)]
-                top = [bound(t) for t in r[1]]
-                for keys in itertools.product(*([k for k in seen if b is None or k < b] for b in top)):
-                    if self.eval(r[2], list(keys), state) != 1:
+                for keys in self.objects(r[1], state):
+                    if self.eval(r[2], keys, state) != 1:
                         raise Stuck(f"{self.name} breaks {r} for {keys}")
             if r[0] == "grows" and not first:
                 (n, d), (n2, d2) = ([self.eval(e, [], s) for e in r[1:]] for s in (self.state, state))
                 if n * d2 > n2 * d:
                     raise Stuck(f"{self.name} lowers {r}")
-            assert r[0] in ("holds", "sum", "every", "grows"), "rule is not supported"
+            assert r[0] in ("holds", "sum", "adds", "every", "grows"), "rule is not supported"
+
+    def objects(self, types, state):
+        """Keys of these types: all numbers that occur in the state, and one that does not."""
+        seen = {k for (_, keys) in state for k in keys}
+        seen = sorted(seen) + [next(k for k in itertools.count() if k not in seen)]
+        return map(list, itertools.product(*([k for k in seen if (b := bound(t)) is None or k < b] for t in types)))
+
+    def gaps(self, rule, state):
+        """What the total of a sum has above its parts, for each object of the outer keys. The reader has made sure that a
+        record without any value adds nothing, so the others are all."""
+        if rule[0] == "sum":
+            yield self.eval(rule[2], [], state) - sum(v for (name, _), v in state.items() if name == rule[1])
+            return
+        _, outer, keys, part, total = rule
+        for ks in self.objects(outer, state):
+            yield self.eval(total, ks, state) - sum(self.eval(part, ks + k, state) for k in self.objects(keys, state))
 
     def unknown(self, state, place, least, choice):
         """The value that the invariants leave for a field. The other fields have theirs already."""
-        table_sum = lambda t: sum(v for (name, _), v in state.items() if name == t)
-        rules = [i["rule"] for i in self.c.spec["invariants"]]
-        rule = next(r for r in rules if r[0] == "sum" and (r[1] == place[0] or r[2] == ["read", place[0], []]))
-        return self.eval(rule[2], [], state) - table_sum(place[0]) if rule[1] == place[0] else table_sum(rule[1])
+        speaks = lambda x: x == place[0] or isinstance(x, list) and any(map(speaks, x))
+        rules = [r for i in self.c.spec["invariants"] if (r := i["rule"])[0] in ("sum", "adds") and speaks(r)]
+        # Each sum is linear in the field, so two values of it are enough to find the right one.
+        for a, b in ((a, b) for r in rules for a, b in zip(*(self.gaps(r, state | {place: v}) for v in (0, 1)))):
+            if a != b and a % (a - b) == 0:
+                return a // (a - b)
+        raise Undetermined(f"{self.name}: no sum determines {place}")
 
     def commit(self, first):
         places = {}

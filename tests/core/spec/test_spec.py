@@ -175,6 +175,20 @@ REJECTED = [
     ("curve root(a) = r { r^2 == a }", "the curve root needs a condition with >= or <="),
     ("curve root(a) = r { r^2 }", "the curve root needs a condition with >= or <="),
     ("entity U(a: address) { x: UInt } state n: UInt invariant sum(U.x) = n", "a condition compares two values with =="),
+    *[("entity T(id: uint256) { owner: address n: UInt } entity O(who: address) { c: UInt } relation r(T, uint256): UInt relation q(uint256, uint256): UInt enum E { a, b } state n: UInt "
+       "invariant " + rule, text) for rule, text in [
+        ("sum t in T { t.n } <= n", "alone on one side of =="), ("sum t in T { t.n } + 1 == n", "alone on one side of =="),
+        ("sum t in T { t.n } == sum(O.c)", "alone on one side of =="), ("each e in E { sum t in T { t.n } <= n }", "alone on one side of =="),
+        ("each o: O, sum t in T { if t.owner == o then 1 else 0 } == o.c", "every t that nobody has written to would count"),
+        ("sum t in T { 100 / t.n } == n", "for a t that nobody has written to this has no value"),
+        ("sum t in T { t.n * (100 / t.n) } == n", "for a t that nobody has written to this has no value"),
+        ("sum t in T { t.n * (t.n - 1) } == n", "for a t that nobody has written to this has no value"),
+        ("each t: T, sum k in uint256 { if t < 3 then 1 else r(t, k) } == n", "every k that nobody has written to would count"),
+        ("sum t in T { 1 } == n", "every t that nobody has written to would count"), ("sum t in T { t.n + 1 } == n", "every t that nobody has written to would count"),
+        ("each o: O, sum t in T { t.n * o.c } == n", "O.c is the same for every t"), ("sum t in T { sum k in uint256 { r(t, k) * t.n } } == n", "T.n is the same for every k"),
+        ("sum k in uint8 { q(k, k) } == n", "q has keys of another type than k"), ("sum k in uint256 { q(k + 1, k) } == n", "q is read at a key that is computed from k"),
+        ("sum t in T { t.owner } == n", "expected a number"), ("sum t in T { t.n * now } == n", "now is not one of them"), ("sum t in S { t.n } == n", "unknown type S"),
+        ("sum n in T { n.n } == n", "n is already defined")]],
     ("event Paid(indexed address)", "the abi section says which values an event indexes"),
     ("external f(a, b: UInt) { }", "the parameter a needs a type"),
     ("transition t(a) { } external f() { t(1) }", "the parameter a needs a type"),
@@ -264,6 +278,12 @@ APART = [
 ]
 
 SAME = [
+    ("contract C { entity U(a: address) { x: UInt } state n: UInt invariant sum(U.x) == n external f() { n = n } }",
+     "contract C { entity U(a: address) { x: UInt } state n: UInt invariant sum u in U { u.x } == n external f() { n = n } }"),
+    ("contract C { entity U(a: address) { x: UInt } state n: UInt invariant sum(U.x) == n external f() { n = n } }",
+     "contract C { entity U(a: address) { x: UInt } state n: UInt invariant n == sum(U.x) external f() { n = n } }"),
+    ("contract C { entity P(id: uint256) { x: UInt } relation r(P, address): UInt state n: UInt invariant sum(r) == n external f() { n = n } }",
+     "contract C { entity P(id: uint256) { x: UInt } relation r(P, address): UInt state n: UInt invariant sum p in P { sum a in address { r(p, a) } } == n external f() { n = n } }"),
     ("contract C { enum E { a, b } state x: UInt[E] invariant each k in E { x[k] <= 5 } }",
      "contract C { enum E { a, b } state x: UInt[E] invariant x[a] <= 5 invariant x[b] <= 5 }"),
     # A record with a number as its key can stand on either side of a comparison with a number.

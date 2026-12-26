@@ -2,7 +2,7 @@ import Hence.Core.Spec.Meaning
 
 /-! Sums over all objects of some key types.
 
-`Adds tys f n` says of any function what `Total` says of a table. Only finitely many values are not zero, so a sum over
+`Adds tys f n` speaks of any function, and `Total` of the entries of one table. Only finitely many values are not zero, so a sum over
 all objects is one over any finite list of objects that has all of these. -/
 namespace Hence.Core.Spec
 
@@ -132,9 +132,8 @@ theorem all_objects {tys : List Ty} {xs : List (List Nat)} (many : howMany tys =
   rw [objectsOf_length many,List.length_cons] at this
   omega
 
-/-- `n` is the sum of `f` over all objects of these types. -/
-def Adds (tys : List Ty) (f : List Nat → Nat) (n : Nat) : Prop :=
-  ∃ owners : List (List Nat), owners.Nodup ∧ (∀ k, k ∈ owners ↔ keysFit tys k ∧ f k ≠ 0) ∧ (owners.map f).sum = n
+/-- `n` is the sum of the table over all objects of these types. -/
+def Total (s : State) (table : String) (tys : List Ty) (n : Nat) : Prop := Adds tys (s table) n
 
 namespace Adds
 variable {tys : List Ty} {f g : List Nat → Nat} {n m : Nat}
@@ -262,4 +261,46 @@ theorem move (a : Total s T tys n) (xs : List (List Nat)) (nd : xs.Nodup) (real 
 theorem empty (T : String) (tys : List Ty) : Total State.empty T tys 0 := Adds.zero tys
 
 end Total
+
+/- ## Rules -/
+
+theorem keysFit_length : ∀ {tys : List Ty} {ks : List Nat}, keysFit tys ks → ks.length = tys.length
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, h => congrArg (· + 1) (keysFit_length h.2)
+  | [], _ :: _, h | _ :: _, [], h => h.elim
+
+theorem vars_eval (s : State) (c : Ctx) (ks : List Nat) : evalAll s c ks (vars ks.length) = some ks := by
+  have go : ∀ (ks env : List Nat), evalAll s c (env ++ ks) ((List.range' env.length ks.length).map .var) = some ks := by
+    intro ks
+    induction ks with
+    | nil => intro env; rfl
+    | cons k ks ih =>
+      intro env
+      have := ih (env ++ [k])
+      rw [List.append_assoc,List.length_append] at this
+      simp only [List.length_cons,List.range'_succ,List.map_cons,evalAll,Expr.eval,List.singleton_append,List.length_nil] at this ⊢
+      simp [this]
+  simpa [vars,List.range_eq_range'] using go ks []
+
+/-- A sum holds in another state, if summand and total have the same values there. -/
+theorem Rule.sum_same {s t : State} {outer tys : List Ty} {part part' total total' : Expr}
+    (parts : ∀ env, part.eval s nobody env = part'.eval t nobody env) (totals : ∀ env, total.eval s nobody env = total'.eval t nobody env)
+    (h : (sum outer tys part total).Holds s) : (sum outer tys part' total').Holds t := fun ks fit =>
+  have ⟨f,n,e,each,a⟩ := h ks fit
+  ⟨f,n,(totals ks).symm.trans e,fun k fit => (parts (ks ++ k)).symm.trans (each k fit),a⟩
+
+/-- What the sum over a whole table says. -/
+theorem Rule.whole_holds {s : State} {T : String} {tys : List Ty} {total : Expr} :
+    (whole T tys total).Holds s ↔ ∃ n, total.eval s nobody [] = some n ∧ Total s T tys n := by
+  have read (k) (fit : keysFit tys k) : (Expr.read T (vars tys.length)).eval s nobody ([] ++ k) = some (s T k) := by
+    rw [Expr.eval,List.nil_append,← keysFit_length fit,vars_eval]; rfl
+  constructor
+  · intro h
+    obtain ⟨f,n,e,each,a⟩ := h [] trivial
+    exact ⟨n,e,a.congr fun k fit => Option.some.inj ((read k fit).symm.trans (each k fit))⟩
+  · rintro ⟨n,e,a⟩ ks fit
+    cases ks with
+    | nil => exact ⟨s T,n,e,read,a⟩
+    | cons => exact fit.elim
+
 end Hence.Core.Spec

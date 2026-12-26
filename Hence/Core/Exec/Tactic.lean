@@ -1841,7 +1841,7 @@ structure Pairing where
 def pairings (p : Core.Spec) : List Pairing := List.eraseDups <| p.invariants.flatMap fun i => match i.rule with
   | .every keys test =>
     let vars := (List.range keys.length).map Spec.Expr.var
-    let summed := p.invariants.filterMap fun i => match i.rule with | .sum t keys' _ => if keys' == keys then some t else none | _ => none
+    let summed := p.invariants.filterMap fun i => match i.rule.whole? with | some (t,keys',_) => if keys' == keys then some t else none | none => none
     let rec adds : Spec.Expr → Bool
       | .read t ks => ks == vars && summed.contains t
       | .op .add x y => adds x && adds y
@@ -2001,7 +2001,7 @@ def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × Li
   for (i,n) in k.spec.invariants.zipIdx do
     if k.first && s.isFVar && (← g.withContext <| isBlank valid) then
       -- `valid` says here that all tables are empty
-      if let .sum T tys _ := i.rule then
+      if let some (T,tys,_) := i.rule.whole? then
         let (h,g') ← note g (← g.withContext <| mkAppM ``Spec.State.Blank.total #[valid,toExpr T,toExpr tys]) `total
         g := g'
         totals := totals ++ [some (.fvar h)]
@@ -2016,8 +2016,7 @@ def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × Li
     let mem ← match ← k.fact? (memberName · n) with
       | some e => pure e
       | none => g.withContext <| member k i
-    match i.rule with
-    | .sum T tys e =>
+    if let some (T,tys,e) := i.rule.whole? then
       let (_,eval) ← evalIn g (toExpr e) s
       let total ← g.withContext do
         mkAppM ``Spec.total_of #[valid,toExpr i,mem,← mkEqRefl (toExpr i.rule),eval]
@@ -2038,6 +2037,8 @@ def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × Li
         let (h,g') ← note g proof `sum
         let some g' ← simplify g' h | return none
         g := g'
+      continue
+    match i.rule with
     | .holds _ =>
       let (proof,type) ← g.withContext do
         return (mkApp2 (← mkAppM ``And.right #[valid]) (toExpr i) mem,
@@ -2170,9 +2171,9 @@ private def joinKeys (g : MVarId) (h : FVarId) : TacticM (Option (MVarId × (Exp
 private def Known.pairedBy (k : Known) (s : Expr) (holds : Array Expr) : MetaM (Array Paired) :=
   (pairings k.spec).toArray.zipIdx.filterMapM fun (p,n) => do
     let some proof ← k.fact? (pairName · n) | return none
-    let fields := fun e => k.spec.invariants.flatMap fun i => match i.rule with
-      | .sum t _ total => if (tablesOf e).contains t then tablesOf total else []
-      | _ => []
+    let fields := fun e => k.spec.invariants.flatMap fun i => match i.rule.whole? with
+      | some (t,_,total) => if (tablesOf e).contains t then tablesOf total else []
+      | none => []
     return some {proof := mkAppN (.app proof s) holds,keys := toExpr p.keys,tables := tablesOf p.left ++ tablesOf p.right,fields := [fields p.left,fields p.right]}
 
 /-- The pairings of a contract at the state `s` in which a path begins. -/
@@ -2293,10 +2294,13 @@ private partial def keepInvariant (g : MVarId) (total : Option Expr) (ps : Array
   let t ← instantiateMVars (← g.getType)
   let rule ← whnfR t.appArg!
   let after := t.appFn!.appArg!
-  if rule.isAppOfArity ``Spec.Rule.sum 3 then
+  if rule.isAppOfArity ``Spec.Rule.sum 4 then
+    let (outer,tys,part) := (rule.getArg! 0,rule.getArg! 1,rule.getArg! 2)
+    unless outer.isAppOf ``List.nil && part.isAppOfArity ``Spec.Expr.read 2 do
+      throwError "a sum over a part of the records has no proof yet"
     let some total := total | throwError "the sum at entry is unknown"
-    let (T,tys) := (rule.getArg! 0,rule.getArg! 1)
-    let (v,eval) ← evalIn g (rule.getArg! 2) after
+    let T := part.getArg! 0
+    let (v,eval) ← evalIn g (rule.getArg! 3) after
     let list := (← keysIn T xs).getD (← mkListLit (← mkAppM ``List #[.const ``Nat []]) [])
     let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Spec.Total #[after,T,tys,v])
     let gs ← applyWith goal.mvarId! ``Spec.Total.move [(`a,total),(`xs,list),(`real,← objects g tys (placesIn T xs))]
@@ -2401,7 +2405,7 @@ private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr ×
   let some g ← entries {k with first := false} g valid' | return
   let mut goal := g
   for ((new,old),i) in (news.zip olds).zip k.spec.invariants do
-    let (some new,some old,.sum T tys _) := (new,old,i.rule) | continue
+    let (some new,some old,some (T,tys,_)) := (new,old,i.rule.whole?) | continue
     let some list ← goal.withContext (do
         -- A way that touches no entry still needs to know that the sum stays, as after `if c { x(k) += n }`.
         if let some list ← keysIn (toExpr T) xs then return some list
@@ -3679,9 +3683,9 @@ private def prepare (k : Known) (g : MVarId) (path eqs : FVarId) (more : Array E
     goal := g'
   -- single words that the invariants mention
   if !k.first then
-    let used := k.spec.invariants.flatMap fun i => match i.rule with
-      | .sum _ _ e => tablesOf e
-      | _ => []
+    let used := k.spec.invariants.flatMap fun i => match i.rule.whole? with
+      | some (_,_,e) => tablesOf e
+      | none => []
     for t in used.eraseDups do
       if k.words.contains t then
         let (_,g') ← note goal (← goal.withContext do
@@ -4837,7 +4841,7 @@ private partial def solvable (k : Known) (g : MVarId) (valid s : FVarId) : Tacti
     if open_ x then
       let mut value := none
       for i in k.spec.invariants do
-        if let .sum T _ e := i.rule then
+        if let some (T,_,e) := i.rule.whole? then
           if toExpr T == x.1 then
             let before ← if k.first then pure (mkNatLit 0) else Prod.fst <$> evalIn g (toExpr e) (.fvar s)
             let (after,_) ← evalIn g (toExpr e) (← table fixed)
@@ -4859,7 +4863,7 @@ private partial def solvable (k : Known) (g : MVarId) (valid s : FVarId) : Tacti
         -- the total of a sum: what the sum was and what its entries gain, less what they lose
         -- and what stands next to the unknown
         for i in k.spec.invariants do
-          let .sum T _ e := i.rule | continue
+          let some (T,_,e) := i.rule.whole? | continue
           let .lit (.strVal U) := x.1 | continue
           if value.isSome || T == U || summand U e != some 1 || xs.any (fun y => y.1 == toExpr T && open_ y) then continue
           let mine := known.filter (·.1.1 == toExpr T)
@@ -4928,7 +4932,7 @@ private partial def readAt (keys : List Spec.Expr) : Spec.Expr → List String
 /-- The places, and those that an invariant compares with one of them, if their table has a sum: from
 `each m, m.locked <= m.units` and the sum of all units follows a bound for `m.locked`. -/
 private def related (k : Known) (xs : Array (Expr × List Expr)) : Array (Expr × List Expr) := Id.run do
-  let summed := k.spec.invariants.filterMap fun i => match i.rule with | .sum T _ _ => some T | _ => none
+  let summed := k.spec.invariants.filterMap fun i => i.rule.whole?.map (·.1)
   let mut out := xs
   for i in k.spec.invariants do
     let .every tys test := i.rule | continue

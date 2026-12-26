@@ -2279,9 +2279,9 @@ An invariant is a condition and not a number.
   }
 ```
 
-### `` a sum over all records adds up one field and stands alone before ==, as in `sum(Member.shares) == total`. For a limit, keep the sum in a field and limit that field, `total <= 100` ``
+### `a sum over records stands in an invariant, alone on one side of ==, as in sum(Member.shares) == total. For a limit, keep the sum in a field and limit that field, total <= 100`
 
-A sum over all records is an equation with one field. The code keeps that field up to date, and a limit is stated about the field.
+A sum over records is one side of an equation. The code keeps the other side up to date, and a limit is stated about that. If a sum over an `enum` stands around a sum over records, change their order: `sum a in address { sum s in Side { … } }`.
 
 ```diff
   contract A {
@@ -2290,6 +2290,71 @@ A sum over all records is an equation with one field. The code keeps that field 
 -   invariant sum(Member.shares) <= 100
 +   invariant sum(Member.shares) == total
 +   invariant total <= 100
+  }
+```
+
+### `every t that nobody has written to would count in this sum. Multiply by one of its fields, or count only where one of them is not zero`
+
+There is a record for every value of the key, also for keys that nobody has used. Their fields are zero, so here all unused tokens would belong to the owner zero.
+
+```diff
+  contract A {
+    entity Owner(who: address) { count: uint256 }
+    entity Token(id: uint256) { owner: address }
+-   invariant each o: Owner, sum t in Token { if t.owner == o then 1 else 0 } == o.count
++   invariant each o: Owner, sum t in Token { if t.owner == o && t.owner != zero then 1 else 0 } == o.count
+  }
+```
+
+### `for a p that nobody has written to this has no value, because it divides by zero or subtracts too much`
+
+All fields of an unused record are zero. A choice gives it a value.
+
+```diff
+  contract A {
+    entity Pool(id: uint256) { assets, shares: uint256 }
+    state total: uint256
+-   invariant sum p in Pool { p.assets / p.shares } == total
++   invariant sum p in Pool { if p.shares == 0 then 0 else p.assets / p.shares } == total
+  }
+```
+
+### `Pool.price is the same for every a, so it does not belong into the sum. Write it on the other side of ==`
+
+A change of the price would change all summands at once.
+
+```diff
+  contract A {
+    entity Pool(id: uint256) { price, worth: uint256 }
+    relation units(Pool, address): uint256
+-   invariant each p: Pool, sum a in address { units(p, a) * p.price } == p.worth
++   invariant each p: Pool, sum a in address { units(p, a) } == p.worth
+  }
+```
+
+### `next has keys of another type than t`
+
+Behind `in` stands the type that the key has in the declaration. Here the sum would leave out the entries from 256 on.
+
+```diff
+  contract A {
+    relation next(uint256): uint256
+    state total: uint256
+-   invariant sum t in uint8 { next(t) } == total
++   invariant sum t in uint256 { next(t) } == total
+  }
+```
+
+### `next is read at a key that is computed from t. Inside of a sum the key is the name itself`
+
+The sum looks at one record at a time.
+
+```diff
+  contract A {
+    relation next(uint256): uint256
+    state total: uint256
+-   invariant sum t in uint256 { next(t + 1) } == total
++   invariant sum t in uint256 { next(t) } == total
   }
 ```
 

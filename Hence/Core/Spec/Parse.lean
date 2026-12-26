@@ -97,7 +97,6 @@ structure External where
 inductive Law where
   | holds (test : Term)
   | every (x type : String) (test : Term)
-  | sum (table : Term) (total : Term)
   | grows (num den : Term)
   deriving Repr, Inhabited
 
@@ -303,23 +302,9 @@ def strength : String → Option Nat
 private def unnamed : String :=
   "a search with ? cannot stand inside of an expression. It is a statement of its own in the body of a method or transition, such as let x = max ? { … }, and the expression then uses x"
 
-/-- What the reader says to every other form of a sum over all records. -/
-def oneSum : String :=
-  "a sum over all records adds up one field and stands alone before ==, as in `sum(Member.shares) == total`. \
-    For a limit, keep the sum in a field and limit that field, `total <= 100`"
-
-/-- A field `x`, or the field `E.x` of all records. -/
-def Term.isField (t : Term) : Bool := t matches .name _ | .field (.name _) _
-
-/-- Whether an expression begins with a sum over all records that is more than `sum(x)`. -/
-private def Term.adds : Term → Bool
-  | .bin _ x _ => x matches .app "sum" _ || x.adds
-  | .app "sum" [t] => !t.isField
-  | _ => false
-
 /-- No condition goes on with =, although it is easy to write one. -/
-def compared (t : Term) : P Unit := do
-  if ← sees "=" then error (if t.adds || (← sees "sum" 1) && (← sees "(" 2) then oneSum else "a condition compares two values with ==")
+def compared : P Unit := do
+  if ← sees "=" then error "a condition compares two values with =="
 
 def tooLong : String := "this expression is too long, or its parts are nested too deeply"
 def tooMany : String := "there are too many statements here, or they are nested too deeply"
@@ -331,7 +316,7 @@ def term (level : Nat) : Nat → P Term
   | n+1 => do
     if ← accept "if" then
       let c ← term 1 n
-      compared c
+      compared
       expect "then"
       let x ← term 1 n
       expect "else"
@@ -432,7 +417,7 @@ def depth : Nat := 512
 def expression : P Term := term 1 depth
 def condition : P Term := do
   let t ← expression
-  compared t
+  compared
   return t
 /-- Something that can be changed or asked: a field, a record or a local name. -/
 def place : P Term := do suffixes (← named depth) depth
@@ -705,12 +690,10 @@ def law : P Law := do
       error "a rule about two records cannot be written yet. A field between them can help, as in each a: A, a.x <= most and each b: B, most <= b.y"
     return .every x t (← condition)
   match ← expression with
-  | .bin "==" (.app "sum" [t]) total =>
-    return if t.isField then .sum t total else .holds (.bin "==" (.app "sum" [t]) total)
   | .app "nondecreasing" [.bin "/" a b] => return .grows a b
   | .app "nondecreasing" [t] => return .grows t (.num 1)
   | t =>
-    compared t
+    compared
     return .holds t
 
 private def bindings : Nat → P (List (String × Term))

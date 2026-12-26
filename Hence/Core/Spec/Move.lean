@@ -1,5 +1,5 @@
 import Hence.Core.Spec.Host
-import Hence.Core.Spec.Meaning
+import Hence.Core.Spec.Sum
 
 /-!
 The change of the storage when the next version takes over, as one method.
@@ -74,10 +74,22 @@ def allWithin (ts : List String) : List Expr → Bool
   | e :: es => e.within ts && allWithin ts es
 end
 
+mutual
+/-- Every table that the expression reads is among these. -/
+def Expr.covered (ts : List String) : Expr → Bool
+  | .lit _ | .var _ | .ctx _ => true
+  | .read t keys => ts.contains t && allCovered ts keys
+  | .op _ x y => x.covered ts && y.covered ts
+  | .ite p x y => p.covered ts && x.covered ts && y.covered ts
+def allCovered (ts : List String) : List Expr → Bool
+  | [] => true
+  | e :: es => e.covered ts && allCovered ts es
+end
+
 /-- The rule depends on these tables only. -/
 def Rule.within (ts : List String) : Rule → Bool
   | .holds e | .every _ e => e.within ts
-  | .sum t _ e => ts.contains t && e.within ts
+  | .sum _ _ part total => part.covered ts && total.covered ts
   | .grows x y => x.within ts && y.within ts
 
 /-- Conditions on the lines, all of them computed. -/
@@ -114,6 +126,26 @@ theorem evalAll_within (same : ∀ t ∈ ts, s t = s' t) : ∀ es : List Expr, a
     rw [evalAll,evalAll,e.eval_within same h.1,evalAll_within same es h.2]
 end
 
+mutual
+theorem Expr.eval_covered (same : ∀ t ∈ ts, s t = s' t) : ∀ e : Expr, e.covered ts = true → e.eval s c env = e.eval s' c env
+  | .lit _, _ | .var _, _ | .ctx _, _ => rfl
+  | .read t keys, h => by
+    simp only [Expr.covered,Bool.and_eq_true,List.contains_iff_mem] at h
+    rw [Expr.eval,Expr.eval,evalAll_covered same keys h.2,same t h.1]
+  | .op _ x y, h => by
+    simp only [Expr.covered,Bool.and_eq_true] at h
+    rw [Expr.eval,Expr.eval,x.eval_covered same h.1,y.eval_covered same h.2]
+  | .ite p x y, h => by
+    simp only [Expr.covered,Bool.and_eq_true] at h
+    rw [Expr.eval,Expr.eval,p.eval_covered same h.1.1,x.eval_covered same h.1.2,y.eval_covered same h.2]
+theorem evalAll_covered (same : ∀ t ∈ ts, s t = s' t) : ∀ es : List Expr, allCovered ts es = true →
+    evalAll s c env es = evalAll s' c env es
+  | [], _ => rfl
+  | e :: es, h => by
+    simp only [allCovered,Bool.and_eq_true] at h
+    rw [evalAll,evalAll,e.eval_covered same h.1,evalAll_covered same es h.2]
+end
+
 theorem Rule.holds_within (same : ∀ t ∈ ts, s t = s' t) {r : Rule} (inside : r.within ts = true) (h : r.Holds s) :
     r.Holds s' := by
   cases r with
@@ -125,14 +157,9 @@ theorem Rule.holds_within (same : ∀ t ∈ ts, s t = s' t) {r : Rule} (inside :
     have := e.eval_within (c := nobody) (c' := nobody) (env := keys) (env' := keys) same inside
     have h := h keys fit
     simpa only [Expr.True,this] using h
-  | sum t _ e =>
-    simp only [Rule.within,Bool.and_eq_true,List.contains_iff_mem] at inside
-    have := e.eval_within (c := nobody) (c' := nobody) (env := []) (env' := []) same inside.2
-    obtain ⟨n,total,all⟩ := h
-    refine ⟨n,this ▸ total,?_⟩
-    unfold Total at all ⊢
-    rw [← same t inside.1]
-    exact all
+  | sum _ _ part total =>
+    simp only [Rule.within,Bool.and_eq_true] at inside
+    exact Rule.sum_same (fun _ => part.eval_covered same inside.1) (fun _ => total.eval_covered same inside.2) h
   | grows => trivial
 
 /-- The updates of a list of writes. -/

@@ -522,7 +522,7 @@ mutual
 
 /-- A sum over a table moves with the entries that changed. -/
 private partial def total (x : Commit) (all done : Array Place) (rounds : Nat) (g : MVarId) : M Unit := do
-  let .sum T tys e := x.claim.rule | throwError "not a sum"
+  let some (T,tys,e) := x.claim.rule.whole? | throwError "a sum over a part of the records has no proof yet"
   let (change,us) ← updates g
   let ks := (all.toList.filter (·.table == T)).map (·.keys) |>.eraseDups
   let g' ← g.withContext do
@@ -536,7 +536,7 @@ private partial def total (x : Commit) (all done : Array Place) (rounds : Nat) (
       return (.app part next,next.mvarId!)
     let goal ← g.getType
     -- another total of the same table is as good, if both are equal
-    let olds := (← x.rules g x.s).filter fun (r,_) => match r with | .sum T' tys' _ => T' == T && tys' == tys | _ => false
+    let olds := (← x.rules g x.s).filter fun (r,_) => r.whole?.any fun (T',tys',_) => T' == T && tys' == tys
     match (olds.lookup x.claim.rule).orElse fun _ => olds.head?.map (·.2) with
     | some old =>
       let part ← mkAppOptM ``sum_old #[none,none,none,none,goal,old]
@@ -638,13 +638,13 @@ private partial def gather (x : Commit) (done : Array Place) (rounds : Nat) (g :
     let (change,us) ← updates g
     let olds ← x.rules g x.s
     -- This can replace a variable in a key, as an address by the field that has it now. Then the entries are read again.
-    let sums := (olds ++ (← x.rules g x.t)).filterMap fun (r,_) => match r with | .sum T .. => some T | _ => none
+    let sums := (olds ++ (← x.rules g x.t)).filterMap fun (r,_) => r.whole?.map (·.1)
     let known := (← g.getDecl).lctx
     if all.any fun y => sums.contains y.table && y.keys.any (·.hasAnyFVar fun v => !known.contains v) then
       return ← gather x #[] (rounds-1) g
     -- a sum with few objects is the sum of all their entries
     for (r,old) in olds do
-      let .sum _ tys _ := r | continue
+      let some (_,tys,_) := r.whole? | continue
       let all := few tys
       if all.isEmpty then continue
       let fact ← g.withContext do
@@ -654,7 +654,7 @@ private partial def gather (x : Commit) (done : Array Place) (rounds : Nat) (g :
         some <$> mkAppM ``sum_whole #[old,xs,nd,real,← mkEqRefl (toExpr (some all.length))]
       if let some fact := fact then g ← put g fact
     for (r,new) in ← x.rules g x.t do
-      let .sum T tys _ := r | continue
+      let some (T,tys,_) := r.whole? | continue
       let ks := (all.toList.filter (·.table == T)).map (·.keys) |>.eraseDups
       let fact ← g.withContext do
         let xs ← keyLists ks

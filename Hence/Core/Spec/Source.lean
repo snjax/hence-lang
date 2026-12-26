@@ -165,13 +165,110 @@ private def stateOnly (what : String) (e : Expr) : M Expr := do
       ". A promise about its ether cannot be written yet" else ""}"
   return e
 
-/-- `each k in S { p }` is one condition for every member of `S`. -/
-private def conditions (g : Globals) (sc : Scope) : Nat → Term → M (List Expr)
+/-- `each k in S { p }` is one rule for every member of `S`. -/
+private def rules {α} (rule : Scope → Term → M α) (g : Globals) (sc : Scope) : Nat → Term → M (List α)
   | n+1, .over "each" k set p => do
     let rows ← (List.range (← g.size set)).mapM fun i => do
-      conditions g (← sc.bind g k (value (.index set) (.lit i))) n p
+      rules rule g (← sc.bind g k (value (.index set) (.lit i))) n p
     return rows.flatten
-  | _, t => do return [← (← g.expr sc t).bool]
+  | _, t => do return [← rule sc t]
+
+private def conditions (g : Globals) (sc : Scope) : Nat → Term → M (List Expr) :=
+  rules (fun sc t => do (← g.expr sc t).bool) g sc
+
+/- ## Sums over records -/
+
+/-- What is added up: the types of the keys with their names, and the summand with a variable for each of them. -/
+private structure Summed where
+  keys : List (String × Ty) := []
+  part : Expr
+
+/-- Both forms of a sum over records: a whole table, or `sum x in T { … }`, also one inside of another. -/
+private def summed (b : Built) (sc : Scope) : Nat → Term → M (Option Summed)
+  | n+1, .over "sum" x type t => do
+    unless b.g.many type do return none
+    let key ← b.g.resolve ⟨type,none⟩
+    if (b.g.types.lookup type).any (!·.isEntity) then throw s!"{type} is not an entity"
+    let sc := {← sc.bind b.g x (value key.kind (.var sc.depth)) with depth := sc.depth+1}
+    let {keys,part} ← match ← summed b sc n t with
+      | some s => pure s
+      | none => pure {part := ← (← b.g.expr sc t).nat}
+    return some {keys := (x,key.word) :: keys, part}
+  | _, .app "sum" [t] => do
+    let name := match t with
+      | .name x => x
+      | .field (.name e) f => s!"{e}.{f}"
+      | _ => ""
+    let some row := b.tables.find? (·.name == name) | throw "expected a table or Entity.field inside sum"
+    unless row.value == .uint || (row.value matches .word _) do throw "only numbers have a sum"
+    return some {keys := row.keys.map (name,·), part := .read name ((List.range row.keys.length).map fun i => .var (sc.depth+i))}
+  | _, _ => return none
+
+/-- What an expression is for a record that nobody has written to: a number, something that depends on other fields, or
+without a value, as a quotient by zero. -/
+private inductive Blank where
+  | is (n : Nat)
+  | open_
+  | undefined
+  deriving BEq
+
+/-- All fields at a key from `free` on are zero there. -/
+private def blank (free : Nat) : Nat → Expr → Blank
+  | 0, _ => .open_
+  | n+1, e => match e with
+    | .lit k => .is k
+    | .var _ | .ctx _ => .open_
+    | .read _ ks => if ks.any fun | .var i => free ≤ i | _ => false then .is 0 else .open_
+    | .op o x y => match o, blank free n x, blank free n y with
+      | _, .undefined, _ | _, _, .undefined => .undefined
+      | .mul, .is 0, _ | .mul, _, .is 0 => .is 0
+      | o, .is x, .is y => (o.apply x y).elim .undefined .is
+      | _, _, _ => .open_
+    | .ite c x y => match blank free n c, blank free n x, blank free n y with
+      | .undefined, _, _ => .undefined
+      | .is 0, _, y => y
+      | .is _, x, _ => x
+      | .open_, x, y => if x == y then x else .open_
+
+/-- Every field in a summand has the keys of the sum among its own. Another one would change all summands at once. -/
+private def local_ (b : Built) (free : Nat) (keys : List (String × Ty)) : Nat → Expr → M Unit
+  | 0, _ => throw Surface.tooLong
+  | n+1, e => match e with
+    | .lit _ | .var _ | .ctx _ => pure ()
+    | .op _ x y => do local_ b free keys n x; local_ b free keys n y
+    | .ite c x y => do local_ b free keys n c; local_ b free keys n x; local_ b free keys n y
+    | .read t ks => do
+      let some row := b.tables.find? (·.name == t) | pure ()
+      unless ks.all fun k => k matches .var _ || k.scoped free do
+        throw s!"{t} is read at a key that is computed from {String.intercalate ", " (keys.map (·.1))}. Inside of a sum the key is the name itself"
+      for ((x,ty),i) in keys.zipIdx do
+        unless ks.contains (.var (free+i)) do
+          throw s!"{t} is the same for every {x}, so it does not belong into the sum. Write it on the other side of =="
+        unless (ks.zip row.keys).all fun (k,ty') => k != .var (free+i) || ty' == ty do
+          throw s!"{t} has keys of another type than {x}"
+
+/-- One rule of an invariant, behind the keys of `outer`. -/
+private def ruled (b : Built) (outer : List Ty) (sc : Scope) (t : Term) : M Spec.Rule := do
+  let closed := stateOnly "an invariant"
+  let sides ← match t with
+    | .bin "==" x y => do
+      match ← summed b sc fuel x, ← summed b sc fuel y with
+      | some s, none => pure (some (s,y))
+      | none, some s => pure (some (s,x))
+      | some _, some _ => throw oneSum
+      | none, none => pure none
+    | _ => pure none
+  if let some (s,total) := sides then
+    local_ b sc.depth s.keys fuel s.part
+    let x := (s.keys.head?.map (·.1)).getD ""
+    match blank sc.depth fuel s.part with
+    | .is 0 => pure ()
+    | .undefined => throw s!"for a {x} that nobody has written to this has no value, because it divides by zero or subtracts too much"
+    | _ => throw s!"every {x} that nobody has written to would count in this sum. Multiply by one of its fields, or count only \
+        where one of them is not zero"
+    return .sum outer (s.keys.map (·.2)) (← closed s.part) (← closed (← (← b.g.expr sc total).nat))
+  let test ← closed (← (← b.g.expr sc t).bool)
+  return if outer.isEmpty then .holds test else .every outer test
 
 /- ## Assumptions -/
 
@@ -264,7 +361,7 @@ private def divides (g : Globals) : Nat → Term → Bool
 def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
   let closed := stateOnly "an invariant"
   match law with
-  | .holds t => do return (← (← conditions b.g {} fuel t).mapM closed).map .holds
+  | .holds t => rules (ruled b []) b.g {} fuel t
   | .every x type t =>
     let some named := b.g.types.lookup type |
       throw (if (b.g.enums.lookup type).isSome then s!"{type} is an enum, write `each {x} in {type} \{ … }`"
@@ -272,15 +369,7 @@ def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
         else s!"unknown entity {type}")
     unless named.isEntity do throw s!"{type} is not an entity"
     let sc : Scope := {names := [(x,value (.named type) (.var 0))], depth := 1}
-    return (← (← conditions b.g sc fuel t).mapM closed).map (.every [named.key.word])
-  | .sum t total =>
-    let name := match t with
-      | .name x => x
-      | .field (.name e) f => s!"{e}.{f}"
-      | _ => ""
-    let some row := b.tables.find? (·.name == name) | throw "expected a table or Entity.field inside sum"
-    unless row.value == .uint || (row.value matches .word _) do throw "only numbers have a sum"
-    return [.sum name row.keys (← closed (← (← b.g.expr {} total).nat))]
+    rules (ruled b [named.key.word]) b.g sc fuel t
   | .grows x y => do
     if divides b.g fuel x || divides b.g fuel y then
       throw "nondecreasing compares one exact fraction, but a division inside of it rounds. Write a * c / b for a / b * c, and a / (b * c) for a / b / c"

@@ -45,8 +45,10 @@ READ = [
     *[("| `a == b`, `a != b` | Two single values of one type |", body, "a condition compares two values with ==") for body in (
         "invariant x = 1", "invariant each m: Member, m.units = x", "external f(n: UInt) { require x = n x = n }", "external f(n: UInt) { if x = n { x = 1 } }",
         "external f(n: UInt) = if x = n then 1 else 2", "external f(n: UInt) { let m = min ? { 2 * m = n } x = m }")],
-    *[("The sum stands alone on the left side.", f"invariant {rule}", "a sum over all records adds up one field and stands alone before =") for rule in (
-        "sum(Member.units) <= x", "x = sum(Member.units)", "x >= sum(Member.units)", "sum(Member.units) + 1 = x", "sum(Member.units) == sum(Member.units)", "sum(Member.units + 1) = x")],
+    *[("The sum stands alone on one side of `==`.", f"invariant {rule}", 'a sum over records stands in an invariant, alone on one side of ==') for rule in (
+        "sum(Member.units) <= x", "x >= sum(Member.units)", "sum(Member.units) + 1 == x", "sum(Member.units) == sum(Member.units)")],
+    ("The sum stands alone on one side of `==`.", "invariant x == sum(Member.units)", True),
+    ("One field of all records stands in the parentheses", "invariant sum(Member.units + 1) == x", "expected a table or Entity.field inside sum"),
     ("For a limit, limit the total", "state all: uint256 invariant sum(Member.units) == all invariant all <= x external f(n: UInt) { Member(caller).units -= n all = ? }", True),
     ("`invariant each k in Class { c }` is the same for the members of an `enum`.", "invariant each s: Side, z[s] <= x", "Side is an enum, write `each s in Side { … }`"),
     ("`invariant each k in Class { c }` is the same for the members of an `enum`.", "invariant each s in Side { z[s] <= x }", True),
@@ -81,8 +83,8 @@ READ = [
     ("A block for its effect alone holds no `return`.", "external f() { each k in Side { return 1 } }", "a return inside each"),
     ("Write `if n > 5 { x = n } else { x = 0 }`.", "external f(n: UInt) { if n > 5 { x = n } else { x = 0 } }", True),
     ("the build has to prove that they do not, for example from `require a != b`", "external f(a: address, b: address) { require a != b Member(a).units = 1 Member(b).units = 2 }", True),
-    ("For a sum of one class, give each class a field of its own.", "enum Class { senior, junior } entity Saver(owner: address) { units: UInt[Class] } invariant sum(Saver.units[senior]) = x",
-     "a sum over all records adds up one field and stands alone before ="),
+    ("For a sum of one class, give each class a field of its own.", "enum Class { senior, junior } entity Saver(owner: address) { units: UInt[Class] } invariant sum(Saver.units[senior]) == x",
+     "expected a table or Entity.field inside sum"),
     ("For a sum of one class, give each class a field of its own.",
      "entity Saver(owner: address) { senior, junior: uint256 } state seniorIssued, juniorIssued: uint256 invariant sum(Saver.senior) == seniorIssued invariant sum(Saver.junior) == juniorIssued", True),
     ("It is no number, and it cannot be written with hexadecimal digits yet.", "external f(h: bytes32) { require h != 0 }", "bytes32 and a number cannot be compared. The empty bytes32 is `bytes32(\"\")`"),

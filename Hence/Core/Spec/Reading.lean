@@ -46,7 +46,6 @@ where
 def Law.full : Law → String
   | .holds t => t.full
   | .every x type t => s!"each {x}: {type}, {t.full}"
-  | .sum t total => s!"sum({t.full}) == {Term.full.operand total}"
   | .grows a (.num 1) => s!"nondecreasing({a.full})"
   | .grows a b => s!"nondecreasing({Term.full.operand a} / {Term.full.operand b})"
 

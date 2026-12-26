@@ -281,7 +281,7 @@ theorem Bounded.cons {b : Option Nat} {k : List (Option Nat)} {v : Nat} {vs : Li
 def Low (cap : Caps) (s : State) : Prop := ∀ t us ks, Bounded us ks → Below (cap t us) (s t ks)
 
 /-- The sums over the table count the entry at this place. -/
-def Placed (p : Spec) (u : Update) : Prop := ∀ i ∈ p.invariants, ∀ tys total, i.rule = .sum u.table tys total → keysFit tys u.keys
+def Placed (p : Spec) (u : Update) : Prop := ∀ i ∈ p.invariants, ∀ tys total, i.rule = .whole u.table tys total → keysFit tys u.keys
 
 /-- What `l` claims is true in all states of `G` for updates of `K`. -/
 structure Fine (p : Spec) (first : Bool) (l : Limits) (G : State → Prop) (K : Update → Prop) : Prop where
@@ -925,7 +925,7 @@ theorem Fits.placed {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) (real
     {keys : List Expr} {u : Update} (ev : f.evalAll c keys = some u.keys) (ok : w.placed p cap u.table keys = true) : Placed p u := by
   intro i hi tys _ rule
   have := List.all_eq_true.mp ok i hi
-  simp only [rule,bne_self_eq_false,Bool.false_or,Bool.and_eq_true,beq_iff_eq] at this
+  simp only [rule,Rule.whole?_whole,bne_self_eq_false,Bool.false_or,Bool.and_eq_true,beq_iff_eq] at this
   obtain ⟨len,each⟩ := this
   revert ev len each
   generalize u.keys = vs

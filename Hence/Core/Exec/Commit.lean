@@ -266,22 +266,22 @@ theorem commit_quiet {ps : List (String × List Nat × Nat)}
 
 /-- The total that a sum invariant fixes. -/
 theorem total_of {T : String} {tys : List Ty} {e : Expr} {v : Nat} (valid : Valid p s) (i : Invariant)
-    (mem : i ∈ p.invariants) (rule : i.rule = .sum T tys e) (eval : e.eval s nobody [] = some v) :
+    (mem : i ∈ p.invariants) (rule : i.rule = .whole T tys e) (eval : e.eval s nobody [] = some v) :
     Total s T tys v := by
   have := valid.2 i mem
   rw [rule] at this
-  obtain ⟨n,h,total⟩ := this
+  obtain ⟨n,h,total⟩ := Rule.whole_holds.mp this
   rw [eval] at h
   cases h
   exact total
 
 theorem holds_sum {T : String} {tys : List Ty} {e : Expr} {v : Nat} (eval : e.eval s nobody [] = some v)
-    (total : Total s T tys v) : (Rule.sum T tys e).Holds s := ⟨v,eval,total⟩
+    (total : Total s T tys v) : (Rule.whole T tys e).Holds s := Rule.whole_holds.mpr ⟨v,eval,total⟩
 
 /-- The total that a rule about a sum fixes, from the rule alone. -/
-theorem total_holds {T : String} {tys : List Ty} {e : Expr} {v : Nat} (rule : (Rule.sum T tys e).Holds s)
+theorem total_holds {T : String} {tys : List Ty} {e : Expr} {v : Nat} (rule : (Rule.whole T tys e).Holds s)
     (eval : e.eval s nobody [] = some v) : Total s T tys v := by
-  obtain ⟨n,h,total⟩ := rule
+  obtain ⟨n,h,total⟩ := Rule.whole_holds.mp rule
   rw [eval] at h
   cases h
   exact total

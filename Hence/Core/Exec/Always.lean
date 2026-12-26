@@ -13,9 +13,9 @@ open Lean Meta
 a proof of each rule in `localRules`. -/
 private partial def adding (k : Known) (s : Expr) (holds : Spec.Rule → Option Expr) (keys : List Spec.Ty) : Spec.Expr → MetaM (Option Expr)
   | .read t _ => do
-    let some i := k.spec.invariants.find? fun i => match i.rule with | .sum t' keys' _ => t == t' && keys == keys' | _ => false
+    let some i := k.spec.invariants.find? fun i => i.rule.whole?.any fun (t',keys',_) => t == t' && keys == keys'
       | return none
-    let .sum _ _ total := i.rule | return none
+    let some (_,_,total) := i.rule.whole? | return none
     let some (_,eval) ← value s total | return none
     let some rule := holds i.rule | return none
     let whole ← mkAppM ``Spec.total_holds #[rule,eval]
