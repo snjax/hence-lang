@@ -892,7 +892,7 @@ class Draft:
     def whole(self, tree, inputs):
         """The body of a method."""
         out, self.behind, self.blocks, self.lets, self.parted = [], {}, 20_000, 0, set()
-        for x in self.block(meet.shorter(ends.straight(tree)), Path(self, inputs), "    "):
+        for x in self.block(meet.shorter(ends.straight(meet.once(tree))), Path(self, inputs), "    "):
             out += [x] if isinstance(x, str) else [f"{x[1]}let {name} = {text}" for text, name in x[0].items()]
         return out
 

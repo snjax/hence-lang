@@ -19,7 +19,7 @@ import collections
 import itertools
 
 from . import term
-from .ends import Several, mentions, ways
+from .ends import Several, inside, mentions, ways
 from .loops import EXACT
 from .walk import PLAIN, Block, related
 
@@ -217,6 +217,26 @@ def copy(b, change):
     """The block with other ones behind it, or itself."""
     xs = [change(x) if isinstance(x, Block) else x for x in b.end]
     return b if all(x is y for x, y in zip(xs, b.end)) else Block(b.pc, b.steps, tuple(xs), b.gas, b.size, b.last, b.asked, begin=b.begin)
+
+
+def once(tree):
+    """The tree without the loops from which no way leads back to their head. What stands there gets the words of the arrival."""
+    done, keep = {}, []
+
+    def go(b, new):
+        if (id(b), id(new)) in done:
+            return done[id(b), id(new)]
+        e, steps = b.end, swap(b.steps, new) if new else b.steps
+        if e[0] == "loop" and not inside(b):
+            more = Names({**new, **{e[1].name(p): swap(v, new) if new else v for p, v in zip(e[1].places, e[3].values)}})
+            keep.append(more)
+            end = "join", go(e[2], more)
+        else:
+            end = tuple(go(x, new) if isinstance(x, Block) else swap(x, new) if new and isinstance(x, tuple) else x for x in e)
+        out = done[id(b), id(new)] = b if not new and all(x is y for x, y in zip(end, e)) else \
+            Block(b.pc, steps, ended(end), b.gas, b.size, b.last, b.asked, () if new else b.marks)
+        return out
+    return go(tree, Names())
 
 
 def holds(tree):
