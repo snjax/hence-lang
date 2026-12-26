@@ -3,7 +3,7 @@
 contract RewardClaimed {
   entity Staker(owner: address) { amount: uint256 paidPer: uint256 reward: uint256 }
   state staked, rate, per, updated, finish: uint256
-  invariant sum(Staker.amount) = staked
+  invariant sum(Staker.amount) == staked
   constructor(r: UInt, f: UInt) { rate = r updated = now finish = f }
   function last() = if now < finish then now else finish
   function perNow() = if staked == 0 then per else per + rate * (last() - updated) * 10^18 / staked
