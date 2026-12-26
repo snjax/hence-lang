@@ -698,14 +698,14 @@ def constructors(root):
         "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in (*ASKING, "Base", "Plain"))
         + "hence_together Both with grant : Grant, plain : Plain\n"
         + "".join(f"theorem of{x} (h : Life {x}.spec) : h.me = h.me := rfl\n" for x in (*ASKING, "Base", "Plain")) + "theorem ofBoth (h : Both) : h.plain.me = h.plain.me := rfl\n",
-        # A source that comes without the command. Lean accepts it, and the engine does not say that its histories are complete.
+        # A source that comes without the command. Lean accepts it, but nobody knows whether its words are those of the text.
         "theorems/Own.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + f"def Mine.source : String := {json.dumps(ASKING['Paying'][0])}\n"
         + "def Mine.spec : Hence.Core.Spec := match Spec.parse Mine.source with | .ok p => p | .error _ => {name := \"\", creation := {name := \"\", body := .stop}}\n"
         + "theorem Mine.parsed : Spec.parse Mine.source = .ok Mine.spec := by native_decide\ntheorem ofMine (h : Life Mine.spec) : h.me = h.me := rfl\n"})
     code, found, said = run(root)
     need(found, said)
     rows = {r["name"]: r for r in found["theorems"]}
-    need(code == 3 and {n: r["status"] for n, r in rows.items() if n != "Mine.parsed"} == {**{f"of{x}": "error" for x in (*ASKING, "Base", "Both")}, "ofPlain": "proved", "ofMine": "conditional"},
+    need(code == 3 and {n: r["status"] for n, r in rows.items() if n != "Mine.parsed"} == {**{f"of{x}": "error" for x in (*ASKING, "Base", "Both")}, "ofPlain": "proved", "ofMine": "error"},
          f"no theorem about such a source: {said}")
     errors = {x["line"]: x["message"] for x in found["errors"]}
     for i, (name, (_, line, what)) in enumerate(ASKING.items()):
@@ -716,8 +716,7 @@ def constructors(root):
         need(done.returncode == 3 and json.loads(done.stdout.splitlines()[-1])["open"][0]["goal"] == why, f"what hence build says about {name}: {done.stdout}{done.stderr}")
     need(errors[3 + len(ASKING)].startswith("../Grant.hence, line 11: a constructor does not support a call"), f"the file with the constructor: {errors}")
     need(not any("leave none out" in x for x in core_theorem.show(found["theorems"], [], [x for x in found["contracts"] if x["contract"] != "Plain"])), f"no word that the histories are complete: {said}")
-    own = rows["ofMine"]["conditions"]
-    need(any(x["about"] == "invariants" and "a constructor does not support a payment of ether yet" in x["says"] for x in own), f"a source without the command: {own}")
+    need(["Mine.spec is not the one that hence_import makes" in x["message"] for x in rows["ofMine"]["errors"]] == [True], f"a source without the command: {rows['ofMine']}")
 
 
 # A `?` without a value that keeps the invariants lets the call revert, so `grant` breaks nothing. `slip` has none and does.
