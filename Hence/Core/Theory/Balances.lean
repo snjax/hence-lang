@@ -358,7 +358,7 @@ elab "open_ways" : tactic => do
   replaceMainGoal (← go (← getMainGoal) 200)
 
 /-- Proves `Transfers` for the specification of a token: each method moves what its name says. -/
-elab "token_law" : tactic => withMainContext do
+elab "token_law" : tactic => withGoals <| withMainContext do
   let root ← importOf (← instantiateMVars (← getMainTarget))
   let id := mkIdent root
   evalTactic (← `(tactic| (
@@ -383,7 +383,7 @@ elab "token_law" : tactic => withMainContext do
   setGoals []
 
 /-- Proves that a contract calls only these methods, from the requests in each of its steps. -/
-elab "asks_law" : tactic => withMainContext do
+elab "asks_law" : tactic => withGoals <| withMainContext do
   evalTactic (← `(tactic| (
     intro a c m xs b _ _ s
     each_step s)))

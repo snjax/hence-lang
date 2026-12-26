@@ -1,0 +1,36 @@
+import "../../../../examples/core/tokens/ERC20.hence"
+// A box that does not record its fees: whatever it holds above its reserve belongs to the owner.
+contract Skimmer {
+  endpoint Money using ERC20
+  state coin: Money
+  state owner: address
+  state reserve: UInt
+  invariant reserve <= 2^200
+
+  constructor(token: Money) {
+    coin = token
+    owner = caller
+  }
+
+  external put(amount: UInt) {
+    let fee = amount / 100
+    require reserve + amount <= 2^200
+    receive amount of coin
+    reserve += amount - fee
+  }
+
+  external take(amount: UInt) {
+    require caller == owner
+    reserve -= amount
+    pay amount of coin
+  }
+
+  external collect() {
+    require caller == owner
+    let held = call coin.balanceOf(self)
+    require held >= reserve
+    if held > reserve { pay held - reserve of coin }
+  }
+
+  abi { view total = reserve }
+}

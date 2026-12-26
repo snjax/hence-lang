@@ -236,7 +236,7 @@ What people pay each other outside of the contract does not count.
 
 **If the token has a specification of its own, you need not believe it.** Put both contracts into one history with `hence_together`. Then `Together.gain_is_change` says that `h.gain` is exactly what the calls of the contract have done to the balances of the group. `token_law` proves for the token, and `asks_law` for the contract, what the theorem needs. `tests/CoreBalances.lean` shows it for a vault. What the group moves directly at the token is not in `h.gain`.
 
-`Together.covered` is about the contract's own balance: what it owes is at most what it holds, in every history. `guards_law` proves for the token that only the owner lowers a balance, and `covers_law` for the contract that no call adds more to the debt than it brings in. `tests/CoreCovered.lean` shows it for a pool with three coins.
+`Together.covered` is about the contract's own balance: what it owes is at most what it holds, in every history. `guards_law` proves for the token that only the owner lowers a balance, and `covers_law` for the contract that no call adds more to the debt than it brings in. The proof knows what `balanceOf` answers the contract. So it also covers a contract that pays out whatever it holds above its debts. `tests/CoreCovered.lean` shows it for such a box, and `tests/CorePoolCovered.lean` for a pool with three coins.
 
 **`h.gain` counts `transfer` and `transferFrom` only.** If the contract mints or burns tokens, as a pool does with its shares, `h.gain` counts 0 for them. So a theorem with `h.gain` for such a token does not say what it seems to say.
 
