@@ -52,11 +52,12 @@ If the report shows no numbers, it says `It is not proved that the call keeps th
 
 <!-- hence file=Copy.hence
 contract Vault {
+  const virtual = 10^6
   state assets, supply: UInt
-  invariant assets <= 2^112 && supply <= 2^112
+  invariant assets <= 2^112 && supply <= 2^132
   external deposit(amount: UInt) {
-    let minted = max ? { minted * (assets + 1) <= amount * (supply + 1) }
-    require assets + amount <= 2^112 && supply + minted <= 2^112
+    let minted = max ? { minted * (assets + 1) <= amount * (supply + virtual) }
+    require assets + amount <= 2^112 && supply + minted <= 2^132
     assets += amount
     supply += minted
   }
