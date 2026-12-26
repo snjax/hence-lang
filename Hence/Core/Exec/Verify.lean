@@ -282,6 +282,8 @@ private structure Outcome where
   decls : Array Declaration := #[]
   /-- Nobody takes this path, so its results were not compared. -/
   void : Bool := false
+  /-- The basis of the proof, if it is not the one that was expected. -/
+  basis : Option Expr := none
   debts : List (Debt × MessageData) := []
   /-- What is still owed if no other path has reported it. -/
   same : List (Debt × MessageData) := []
@@ -526,6 +528,27 @@ the `claim`. -/
 private def repeated (before : List Exec.Leaf) (bad : Exec.Leaf → Option String) (claim : Nat) (l : Exec.Leaf) : Bool :=
   before.contains l && (bad l).isNone && max l.state.need l.state.cost ≤ claim
 
+/-- A path that is proved in two steps, see `Exec.Basis.fitted`: the names of its two leaves and of their tables. -/
+private structure Fitted where
+  (owing asked knowing tables : Name)
+  (owes knows : Exec.Leaf)
+  basis : Expr
+
+/-- The code may read a value back that it has just stored, before the last change of the entry. If the accesses to the storage
+make sense once such values fit their bits, this is what the path owes first. -/
+private def fits (P : Package) (tag : String → Name) (l : Exec.Leaf) : MetaM (Option Fitted) := do
+  let fs := l.loose P
+  if fs.isEmpty then return none
+  let (.ok asked,.ok tables) := ((l.owing fs).lower P,(l.knowing fs).lower P) | return none
+  let name := fun {α : Type} [ToExpr α] (t : String) (type : Name) (x : α) => do discard <| define (tag t) (.const type []) (toExpr x)
+  name "owing" ``Exec.Leaf (l.owing fs)
+  name "asked" ``Exec.Lowered asked
+  name "knowing" ``Exec.Leaf (l.knowing fs)
+  name "tables" ``Exec.Lowered tables
+  return some {
+    owing := tag "owing", asked := tag "asked", knowing := tag "knowing", tables := tag "tables", owes := l.owing fs, knows := l.knowing fs
+    basis := mkApp3 (.const ``Exec.Basis.fitted []) (toExpr fs) (.const (tag "asked") []) (.const (tag "tables") [])}
+
 /-- Proves the conditions of the paths of one entry. Returns the paths and the
 proof of `∀ y ∈ paths, condition y.1 y.2`. `doors` are the values of the lock at which it is open. `bad` says
 what a path does that it must not. -/
@@ -533,8 +556,8 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     (leaves : List Exec.Leaf) (doors : List Nat) (claim : Nat) (extra : Nat)
     (bad : Exec.Leaf → Option String) (condition : Expr → Expr → MetaM Expr)
     (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit))
-    (known : Option (Name → Name → Exec.Leaf → Known) := none) (common : Array Common := #[]) (before : List Exec.Leaf := []) :
-    TermElabM (Expr × Expr) := do
+    (known : Option (Name → Name → Exec.Leaf → Known) := none) (common : Array Common := #[]) (before : List Exec.Leaf := [])
+    (fitting := false) : TermElabM (Expr × Expr) := do
   let filter := hence.core.only.get (← getOptions)
   let basis := fun t => mkApp (.const ``Exec.Basis.table []) t
   let excluded := fun t => mkApp (.const ``Exec.Basis.barred []) t
@@ -562,9 +585,11 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     let locked := l.held s.P doors
     let mut table : Option Expr := none
     let mut seen : Option Expr := none
+    let mut fitted : Option Fitted := none
     unless locked && debts.isEmpty do
       match l.lower s.P with
       | .error e =>
+        if debts.isEmpty && fitting then fitted ← fits s.P tag l
         if debts.isEmpty && known.isSome then
           seen := some (← define (tag "glimpse") (.const ``Exec.Lowered []) (toExpr (l.glimpse s.P)))
         debts := ({debt with reason := "layout", goal := e},m!"{at_}: {e}") :: debts
@@ -573,6 +598,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
       | some t, _ => basis t
       | none, some t => excluded t
       | none, none => .const ``Exec.Basis.closed [],tag "path")
+    let fit := fitted
     let owed := debts
     let tables := table
     let glimpse := seen
@@ -626,6 +652,22 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
             out := {debts := [({debt with goal := ← e.toMessageData.toString, about := Blame.about e.toMessageData},
               m!"{at_}: open condition{also}{indentD (← addMessageContextFull e.toMessageData)}")]}
           if let some p := promise then p.resolve out.debts.isEmpty
+        if let some fit := fit then
+          let mut part := "what the code stores before its last change fits its bits"
+          try
+            for (name,leaf,low,l) in [("fits",fit.owing,fit.asked,fit.owes),("rest",fit.knowing,fit.tables,fit.knows)] do
+              let some run := goal leaf low l | throwError "nothing is known about the values"
+              stage name <| budget <| solve (tag name) (← condition (.const leaf []) (basis (.const low []))) run
+              part := ""
+            let type := fun (leaf low : Name) => condition (.const leaf []) (basis (.const low []))
+            theorem_ (tag "path") (← condition leaf fit.basis) (mkApp4 (.const ``And.intro [])
+              (← type fit.owing fit.asked) (← type fit.knowing fit.tables) (.const (tag "fits") []) (.const (tag "rest") []))
+            out := {decls := ← proof_, basis := some fit.basis}
+          catch e =>
+            setEnv base
+            let goal := (if part.isEmpty then "" else part ++ ": ") ++ (← e.toMessageData.toString)
+            out := {debts := [({debt with reason := if part.isEmpty then "condition" else "layout", goal, about := Blame.about e.toMessageData},
+              m!"{at_}: {if part.isEmpty then "open condition" else part}{indentD (← addMessageContextFull e.toMessageData)}")]}
         -- nothing is owed for a path that no call takes, whatever it does with the lock
         if !out.debts.isEmpty then
           try
@@ -655,7 +697,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
       -- the kernel checks each proof again, now in the environment of the certificate
       adoptAll out.decls
       let some (leaf,basis,path) := found[i]? | throwError "a path was dropped"
-      let e ← mkAppM ``Prod.mk #[leaf,if out.void then .const ``Exec.Basis.void [] else basis]
+      let e ← mkAppM ``Prod.mk #[leaf,if out.void then .const ``Exec.Basis.void [] else out.basis.getD basis]
       lists.modify (·.push (e,.const path []))
   let pair ← mkAppM ``Prod #[.const ``Exec.Leaf [],.const ``Exec.Basis []]
   let holds ← withLocalDeclD `y pair fun y => do mkLambdaFVars #[y] (← condition (← mkAppM ``Prod.fst #[y]) (← mkAppM ``Prod.snd #[y]))
@@ -861,7 +903,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
           | .method m | .receive m => some fun leaf low l => {
               package := s.package, spec := s.P.spec, facts := s.root, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes}
-          | _ => none) common (before.getD i [])
+          | _ => none) common (before.getD i []) (fitting := true)
       parts := parts.set! i part
       proofs := proofs.set! i (← mkAppM ``Prod.mk #[way,part],proof)
   s.settle
