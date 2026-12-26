@@ -256,7 +256,7 @@ class Computed(unittest.TestCase):
                 self.assertEqual(form.program.kept, {"total": 19})
             # Two debits of one entry can exceed the sum, and then the call has to fail. So `both` needs the value.
             near.write_text(text.replace("    require me != other\n", ""))
-            with self.assertRaisesRegex(ir.IRError, "total can need more than one word.*Without a slot it could have any size, but line 34 needs"):
+            with self.assertRaisesRegex(ir.IRError, "total can need more than one word.*Without a slot it could have any size, but in line 34 both\\(\\) needs its value"):
                 lowered(near)
 
     def test_a_total_that_limits_its_entries(self):
@@ -272,6 +272,19 @@ class Computed(unittest.TestCase):
                     out = codegen.compile(lowered(near), OPTIONS)
                     self.assertEqual("shares" in out.hints["places"], slot)
                     self.assertEqual(judge(near, out)[0], "verified")
+
+    def test_entries_and_a_total_without_a_limit(self):
+        """Nothing limits either of them. The refusal says why the total has a slot: for its entries, or for a reader."""
+        text = ("contract Entries {\n  entity Owner(who: address) { coins: UInt }\n  state total: UInt\n  invariant sum(Owner.coins) == total\n\n"
+                "  external put(n: UInt) {\n    total += n\n    Owner(caller).coins += n\n  }\n}\n")
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            near = Path(tmp) / "Entries.hence"
+            for more, why in (("", r"in line 8 only its value shows that the new Owner\.coins fits one word$"),
+                              ("  external view all() = total\n", r"in line 10 all\(\) needs its value$")):
+                with self.subTest(why=why):
+                    near.write_text(text.replace("  }\n}\n", f"  }}\n{more}}}\n"))
+                    with self.assertRaisesRegex(ir.IRError, "total can need more than one word.*Without a slot it could have any size, but " + why):
+                        lowered(near)
 
     def test_a_total_that_somebody_reads(self):
         """As soon as a view, an event or a call uses the total, it has a slot again, and then it has to fit one word."""
@@ -293,7 +306,7 @@ class Computed(unittest.TestCase):
                     changed = changed.replace(old, new)
                 with self.subTest(use=use):
                     near.write_text(changed)
-                    with self.assertRaisesRegex(ir.IRError, "total can need more than one word.*Without a slot it could have any size, but line"):
+                    with self.assertRaisesRegex(ir.IRError, "total can need more than one word.*Without a slot it could have any size, but in line [0-9]+ [a-zA-Z]+\\(\\) needs its value"):
                         lowered(near)
                     # With a limit that every method keeps, the same use is fine, and the total has its slot.
                     near.write_text(changed.replace("state total, bought: UInt", "state bought: UInt\n  state total: uint256"))

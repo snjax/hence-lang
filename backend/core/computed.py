@@ -17,10 +17,17 @@ from .ir import IRError
 
 class Needed(IRError):
     """The code needs the value of a field that is only known as the sum of a table. `limit` says that it needs it to
-    refuse a new value outside the type of the field."""
-    def __init__(self, table, line, limit=False):
+    refuse a new value outside the type of the field. WHERE is the method, and ENTRY a table whose new entries only the
+    stored total limits."""
+    def __init__(self, table, line, limit=False, where="", entry=None):
         super().__init__(f"line {line}: the code needs the value of {table}")
-        self.table, self.line, self.limit = table, line, limit
+        self.table, self.line, self.limit, self.where, self.entry = table, line, limit, where, entry
+
+    def reader(self, value):
+        """Who needs it, as a sentence with VALUE for the field."""
+        if self.entry:
+            return f"only {value} shows that the new {self.entry} fits one word"
+        return f"{self.where} needs {value}"
 
 
 def tables_of(e):
@@ -95,14 +102,14 @@ def limits(spec, gone):
 
 
 def loose(spec, gone, large):
-    """A total without a slot whose entries have to fit a word, although neither its type nor an invariant limits it, with the
-    line of such an entry. Only as a stored word would the total limit them. `large` has the places without a known limit."""
+    """A total without a slot whose entries have to fit a word, although neither its type nor an invariant limits it, as
+    an error with the line of such an entry. Only as a stored word would the total limit them. `large` has the places without a known limit."""
     from .stock import bound_of
     types = {t["name"]: t["value"] for t in spec["tables"]}
     for t, sums in gone.items():
         for table, line in large:
             if table == summed(sums) and bound_of(types[t]) is None and limits(spec, gone.keys() - {t})[t] >= MAX:
-                return t, line
+                return Needed(t, line, entry=table)
     return None
 
 

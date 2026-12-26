@@ -74,6 +74,25 @@ class Command(unittest.TestCase):
         source.write_text(source.read_text().replace("held: UInt", "held: uint256"))
         self.assertIn("Verified  out/Box\n", self.hence("build", "Box.hence", "out/Box"))
 
+    def test_a_total_that_needs_its_slot(self):
+        """Without a reader a `UInt` total needs neither a slot nor a limit. The report names the line that reads it, and not only the line where
+        it grows, which may be older than the reader."""
+        start = ("contract Savings {\n  entity Saver(who: address) { balance: uint256 }\n  state held: UInt\n  invariant sum(Saver.balance) == held\n"
+                 "  event Now(UInt)\n\n  external payable put() {\n    Saver(caller).balance += paid\n    held += paid\n  }\n}\n")
+        source, grows = self.folder / "Savings.hence", "    held += paid\n"
+        source.write_text(start)
+        self.assertIn("Verified  out/Savings\n", self.hence("build", "Savings.hence", "out/Savings"))
+        for reader, line, who, text in (
+                ("view", 11, "all()", start.replace("  }\n}\n", "  }\n  external view all() = held\n}\n")),
+                ("condition", 9, "put()", start.replace(grows, "    require held != 5\n" + grows)),
+                ("event", 10, "put()", start.replace(grows, grows + "    emit Now(held)\n"))):
+            with self.subTest(reader=reader):
+                source.write_text(text)
+                said = self.hence("build", "Savings.hence", f"out/{reader}", code=3)
+                self.assertIn(f"    line {line}: {who} needs the value of held, so held has a slot. If only the rule about its sum read it, "
+                              "it would need neither a slot nor a limit\n    line ", said)
+                self.assertIn("the new value of held has to fit one word of the storage\n    If nothing limits", said)
+
     def test_a_time_without_a_limit(self):
         (self.folder / "Clock.hence").write_text("contract Clock {\n  state end: UInt\n  external start() { end = now + 100 }\n}\n")
         text = self.hence("build", "Clock.hence", "out/Clock", code=3)

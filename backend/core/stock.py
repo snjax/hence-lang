@@ -238,6 +238,7 @@ def nodes(body):
 
 
 SHARE = 40      # IR nodes that make a function worth its calls
+GROWS = "the new value of {} has to fit one word of the storage"
 
 
 class Result:
@@ -317,6 +318,9 @@ class Stock:
         self.versions += 1
         return self.versions
 
+    def named(self):
+        return f"the {self.where}" if self.first else f"{self.where}()"
+
     def note(self, p, text):
         entry = f"{self.where}, line {p.line}: {text}"
         if entry not in self.notes:
@@ -354,7 +358,7 @@ class Stock:
     def sums(self, p, table, version):
         """The terms whose sum is a computed field, and those that are taken off."""
         if computed.summed(self.gone[table]):
-            raise computed.Needed(table, p.line)
+            raise computed.Needed(table, p.line, where=self.named())
         state = State([], base=version)
         return [[p.simplify(self.expr(p, state, e)[0]) for e in xs] for xs in self.gone[table]]
 
@@ -892,7 +896,7 @@ class Stock:
             place = table, p.line
             if place not in self.large:
                 self.large.append(place)
-            self.note(p, f"the new value of {table} has to fit one word of the storage")
+            self.note(p, GROWS.format(table))
             if self.probe:
                 log = Node("log", (), (self.large.index(place),), {"event": excess.EVENT}, line=p.line)
                 p.out.append(Node("if", (), (p.truth(compare("le", new, lit(MAX))),), line=p.line,
@@ -1280,7 +1284,7 @@ class Stock:
                 try:
                     self.range(p, table, p.simplify(new))
                 except computed.Needed as exc:
-                    raise computed.Needed(exc.table, exc.line, exc.table == table) from exc
+                    raise computed.Needed(exc.table, exc.line, exc.table == table, exc.where) from exc
                 p.versions[table] = self.version()
         st.updates = [u for u in st.updates if u.table not in self.gone]
 
@@ -1387,6 +1391,29 @@ class Stock:
         return "uint256" if top is None else f"uint{max(8, (top.bit_length()+7)//8*8)}"
 
 
+def told(s, spec, gone, clock):
+    """The notes of S. Before a line where a total outgrows its slot stands the line that needs the value, because
+    without that the total would have no slot and no limit."""
+    notes, large = s.notes, {table for table, _ in s.large}
+    for table, *sums in computed.candidates(spec, gone) if large else ():
+        if table not in large or not computed.summed(sums):
+            continue
+        try:
+            free = Stock(spec, gone=gone | {table: sums}, clock=clock)
+            free.program()
+            needed = computed.loose(spec, free.gone, free.large)
+        except computed.Needed as exc:
+            needed = exc
+        except IRError:     # a form that the compiler refuses for another reason says nothing about readers
+            continue
+        if needed and needed.table == table:
+            grows, why = f": {GROWS.format(table)}", f"line {needed.line}: {needed.reader(f'the value of {table}')}, so {table} has a slot"
+            if not needed.entry:
+                why += ". If only the rule about its sum read it, it would need neither a slot nor a limit"
+            notes = [x for n in notes for x in ([f"{n.partition(', ')[0]}, {why}", n] if n.endswith(grows) else [n])]
+    return list(dict.fromkeys(notes))
+
+
 def lower(spec, gone=None, clock=None, slots=False):
     """The program and the facts its certificate must prove. `gone` are the fields to compute, see computed.py. With `slots`
     every other field has a slot.
@@ -1399,7 +1426,7 @@ def lower(spec, gone=None, clock=None, slots=False):
         s = Stock(spec, s, gone=gone, clock=clock)
         program = s.program()
     if needed := computed.loose(spec, gone, s.large):
-        raise computed.Needed(*needed)
+        raise needed
     if s.large and not any(excess.creates(m["body"]) for m in [spec["constructor"], *spec["methods"], spec["receive"]] if m):
         probe = Stock(spec, probe=True, gone=gone, clock=clock)
         found = excess.Search(spec, probe.program()).find()
@@ -1413,7 +1440,7 @@ def lower(spec, gone=None, clock=None, slots=False):
                         return lower(source, gone | {t: sums}, clock)
                     except computed.Needed as exc:
                         if exc.table == table:
-                            but = f". Without a slot it could have any size, but line {exc.line} needs its value"
+                            but = f". Without a slot it could have any size, but in line {exc.line} {exc.reader('its value')}"
             trial = kept.Trial(probe, probe.program(), "constructor")
             if worse := excess.Search(spec, trial.program, lambda storage: trial.breaks(table, storage)).find():
                 (rule, text), calls, _ = worse
@@ -1421,6 +1448,8 @@ def lower(spec, gone=None, clock=None, slots=False):
                               f"{', then '.join(calls) or 'the constructor'}. Write a `require` for it where {table} changes")
             raise IRError(f"line {line}: {table} can need more than one word, for example after {', then '.join(found[1])}{but}")
     kept.check(s, program)
+    if not slots:
+        s.notes = told(s, spec, gone, clock)
     program.others = () if slots else tuple(partial(lower, source, gone | {t: sums}, clock) for t, *sums in computed.candidates(spec, gone))
     program.notes = s.notes
     return program, s.notes
