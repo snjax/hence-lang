@@ -4,17 +4,35 @@
 `fees` computes 10000 - (free + reserved) where it reads the field, and writes one word less in every method that
 changes it. The checks of a write stay: the specification refuses a value outside the type, stored or not.
 
+`sum(deposits) == held` determines `held` as well, but no code can add up all entries. So `held` has a slot unless the
+contract never needs the value: no result, event, condition or call reads it, and what a write to it has to check
+follows from the checks of the entries.
+
 The certificate accepts a field without a place only under the rule here, see `Package.computed` in
 Hence/Core/Exec/Goal.lean. Its prover finds the equation on its own. A mistake here gives no wrong certificate.
 """
 from .evm import MAX
+from .ir import IRError
+
+
+class Needed(IRError):
+    """The code needs the value of a field that is only known as the sum of a table. `limit` says that it needs it to
+    refuse a new value outside the type of the field."""
+    def __init__(self, table, line, limit=False):
+        super().__init__(f"line {line}: the code needs the value of {table}")
+        self.table, self.line, self.limit = table, line, limit
 
 
 def tables_of(e):
     """All tables that an expression reads, with repetitions."""
     if not isinstance(e, list):
         return []
-    return ([e[1]] if e[:1] == ["read"] else []) + [t for x in e for t in tables_of(x)]
+    return ([e[1]] if e[:1] in (["read"], ["sum"]) else []) + [t for x in e for t in tables_of(x)]
+
+
+def summed(sums):
+    """The table whose entries a computed field adds up. None if it is a formula over fields."""
+    return next((e[1] for e in sums[0] if isinstance(e, list) and e[0] == "sum"), None)
 
 
 def signed(e, plus, out):
@@ -76,6 +94,18 @@ def limits(spec, gone):
     return out
 
 
+def loose(spec, gone, large):
+    """A total without a slot whose entries have to fit a word, although neither its type nor an invariant limits it, with the
+    line of such an entry. Only as a stored word would the total limit them. `large` has the places without a known limit."""
+    from .stock import bound_of
+    types = {t["name"]: t["value"] for t in spec["tables"]}
+    for t, sums in gone.items():
+        for table, line in large:
+            if table == summed(sums) and bound_of(types[t]) is None and limits(spec, gone.keys() - {t})[t] >= MAX:
+                return t, line
+    return None
+
+
 def unknown(x):
     """The fields that some method leaves to the invariants, as in `fees = ?`."""
     if isinstance(x, dict):
@@ -92,7 +122,24 @@ def candidates(spec, gone):
     first one wins if the estimate finds no difference.
     """
     open_ = unknown(spec["methods"])
-    return sorted(offers(spec, gone), key=lambda x: x[0] not in open_)
+    return sorted(offers(spec, gone), key=lambda x: x[0] not in open_) + list(totals(spec, gone, open_))
+
+
+def totals(spec, gone, open_):
+    """The fields that the sum of a table gives. The sum stands as `["sum", TABLE]` among the parts, and lowering fails if
+    the code needs the value."""
+    bounds, used = limits(spec, gone), {t for sums in gone.values() for t in tables_of(list(sums))}
+    for i in spec["invariants"]:
+        if i["rule"][0] != "sum":
+            continue
+        _, table, total = i["rule"]
+        parts = signed(total, True, [])
+        names = tables_of(total)
+        for k, (plus, e) in enumerate(parts):
+            if plus and isinstance(e, list) and e[0] == "read" and e[1] in bounds and names.count(e[1]) == 1 and (
+                    e[1] not in used | open_) and all(t in bounds for t in names):
+                rest = [x for j, x in enumerate(parts) if j != k]
+                yield e[1], [["sum", table], *(x for s, x in rest if not s)], [x for s, x in rest if s]
 
 
 def offers(spec, gone):

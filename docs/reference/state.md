@@ -59,6 +59,8 @@ A field of type `T[Side]` or `T[3]` has one value for each member of the `enum`,
 
 **`uint256` or `UInt`?** If a value does not fit a `uint256`, the call reverts. A `UInt` is a number without a limit, so nothing reverts, and the build has to prove that the field always fits a word of the storage. Take `UInt` if an invariant gives the limit, as in `invariant total <= 10^30`, or follows from it. Take `uint256` if there is no limit in the protocol. A smaller type such as `uint8` is right if this limit is a part of the protocol.
 
+**A total that only a rule reads costs nothing as `UInt`.** With `invariant sum(Owner.units) == total` the entries give the value of `total`. If no result, event, condition or call uses it, it gets no slot of the storage. Then it needs no limit either, and no call pays for it. As `uint256` it has a slot, because a call has to revert when the total passes the limit, and only the stored value shows that. It also has one if the entries are `UInt` and nothing but the stored total shows that they fit a word. The report lists the fields without a slot under [`computed`](../cli.md#the-report).
+
 Meaning: [`Table`](../../Hence/Core/Spec/Syntax.lean) is a field, [`State.empty`](../../Hence/Core/Spec/Flow.lean) the state before the constructor, and [`Typed`](../../Hence/Core/Spec/Meaning.lean) says that every field has a value of its type.
 
 ## Records

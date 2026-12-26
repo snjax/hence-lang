@@ -3148,6 +3148,8 @@ A view cannot lower anything, so it is no exception.
 
 A `UInt` has no upper limit, but a word of the storage has one. The report shows calls that go beyond it. With the type `uint256` a change above the limit reverts. If the protocol has a limit of its own, declare it as an invariant and require it where the field grows, as in the next message. See [`uint256` or `UInt`](reference/state.md#fields).
 
+The total of a `sum` needs no slot and no limit if only the rule reads it. If something else does, the message names the line: `Without a slot it could have any size, but line 8 needs its value`.
+
 ```diff
   contract A {
 -   state total: UInt

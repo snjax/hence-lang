@@ -1531,7 +1531,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
     (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
     (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
     (folder / "abi.json").write_text(interface(source))
-    hints = out.hints | ({"example": example} if example else {})
+    hints = out.hints | ({"example": example} if example else {}) | ({"kept": out.program.kept} if out.program.kept else {})
     (folder / "hints.json").write_text(json.dumps(hints, indent=1) + "\n")
     (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
     if second:
@@ -1565,9 +1565,10 @@ def unobserved(main, found):
     if main.version or main.replaces or not main.spec:
         return []
     open_ = {(m["signature"], r["line"]) for m in found["methods"] for r in m["reverts"] if r["kind"] in ("debit", "undefined", "no-solution")}
-    rows = core_unobserved.unobserved(main.spec, open_, {x["table"] for x in found["computed"] if x["contract"] == main.name})
+    rows = core_unobserved.unobserved(main.spec, open_, {x["table"] for x in found["computed"] if x["contract"] == main.name},
+                                      main.hints.get("kept", {}))
     for row in rows:
-        placed(row["rules"], main.files)
+        placed(row["rules"] + [row["limit"]] * bool(row["limit"]), main.files)
     return rows
 
 

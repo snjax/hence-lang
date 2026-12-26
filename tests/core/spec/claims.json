@@ -708,6 +708,10 @@
  "tests/core/small/Club.hence": [
   "10 proved"
  ],
+ "tests/core/small/Coffer.hence": [
+  "10 proved",
+  "11 proved"
+ ],
  "tests/core/small/CoinsCleared.hence": [
   "9 proved",
   "10 proved",

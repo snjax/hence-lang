@@ -50,9 +50,18 @@ def Package.apart (P : Package) (x y : String × Place) : Bool :=
   x.2.entry != y.2.entry || x.2.field != y.2.field ||
     x.2.shift + P.room x.1 x.2 ≤ y.2.shift || y.2.shift + P.room y.1 y.2 ≤ x.2.shift
 
-/-- The invariant determines a table without keys from others that have cells and no keys. -/
+/-- This table without keys has a cell and is not `t`. -/
+def Package.beside (P : Package) (t : Spec.Table) (T : String) : Bool :=
+  T != t.name && P.spec.tables.any fun u => u.name == T && u.keys.isEmpty && P.placed u
+
+/-- This table has cells for all of its objects, and these are its keys. -/
+def Package.stored (P : Package) (T : String) (types : List Spec.Ty) : Bool :=
+  types.all (·.bound.isSome) && P.spec.tables.any fun u => u.name == T && u.keys == types && P.placed u
+
+/-- The invariant determines a table without keys from others that have cells: from some without keys by an equation, or
+from all entries of one table, whose sum it is. -/
 def Package.fixes (P : Package) (t : Spec.Table) (i : Spec.Invariant) : Bool :=
-  i.rule.fixes t.name fun T => T != t.name && P.spec.tables.any fun u => u.name == T && u.keys.isEmpty && P.placed u
+  i.rule.fixes t.name (P.beside t) || i.rule.summed t.name (P.beside t) P.stored
 
 /-- A table without keys that some invariant determines from others. -/
 def Package.computed (P : Package) (t : Spec.Table) : Bool :=
@@ -79,8 +88,9 @@ theorem Package.housed_owns {P : Package} (ok : P.housed = true) {T : String} {p
 def Package.unplaced (P : Package) : List (String × Spec.Invariant) :=
   (P.spec.tables.filter fun t => !P.placed t).filterMap fun t => (P.spec.invariants.find? (P.fixes t)).map (t.name,·)
 
-/-- The tables without cells, with the value that the invariant gives them. -/
-def Package.recipes (P : Package) : List (String × Spec.Expr) :=
-  P.unplaced.filterMap fun (t,i) => (i.rule.solve t).map (t,·)
+/-- The tables without cells, with the value that the invariant gives them. If it comes from the sum of a table, this
+table and the expression for its sum stand there too. -/
+def Package.recipes (P : Package) : List (String × Spec.Expr × Option (String × Spec.Expr)) :=
+  P.unplaced.filterMap fun (t,i) => (i.rule.solve t).map (t,·,i.rule.whole?.map fun (T,_,total) => (T,total))
 
 end Hence.Core

@@ -81,6 +81,7 @@ SUITES = {
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreChosen.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreSearch.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreSums.lean"),
+        ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreTotals.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreKeys.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreTheory.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreAuto.lean"),

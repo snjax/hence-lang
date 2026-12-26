@@ -93,7 +93,7 @@ def report(found, package):
         yield from item("Assumptions about other contracts",
                         *(f"{p['assumption']}, {place(p)}: {p['condition']}" for p in found["premises"]))
     if found["computed"]:
-        yield from item("Fields without a storage slot, each computed from an invariant",
+        yield from item("Fields without a storage slot, because an invariant gives their value",
                         *(f"{c['table']} of {c['contract']}, {place(c)}: {c['condition']}" for c in found["computed"]))
     for row in found.get("unobserved", []):
         yield from item(f"Stored {'only for an invariant' if row['rules'] else 'without a use'}: {row['table']}", *core_unobserved.sentences(row))

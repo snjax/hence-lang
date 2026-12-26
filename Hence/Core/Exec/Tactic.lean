@@ -511,8 +511,8 @@ structure Known where
   epoch : Nat := 0
   /-- Tables of single words. -/
   words : List String := []
-  /-- The tables without cells, with the value that an invariant gives them. -/
-  computed : List (String × Spec.Expr) := []
+  /-- The tables without cells, with the value that an invariant gives them, see `Package.recipes`. -/
+  computed : List (String × Spec.Expr × Option (String × Spec.Expr)) := []
   /-- The places of the tables, if strings are stored or received. -/
   texts : Option (List (String × Place)) := none
   /-- Bounds of tables that every history keeps. -/
@@ -3253,13 +3253,40 @@ private def valued (u : Option Expr) (ps : List Expr) : Spec.Expr → MetaM Expr
 private def entry_ : MetaM Expr := do
   mkAppM ``Prod #[.const ``String [],← mkAppM ``Prod #[← mkAppM ``List #[.const ``Nat []],.const ``Nat []]]
 
+/-- The sum of the table `T` after the writes `ps`, the newest first: the old sum, which is `total`, and the new entries
+without the old ones. -/
+private def newSum (u : Option Expr) (T : String) (total : Spec.Expr) (ps : List Expr) : MetaM Expr := do
+  let old ← match u with
+    | some _ => valued u [] total
+    | none => pure (mkNatLit 0)
+  let plus (x y : Expr) : MetaM Expr := do
+    if x == mkNatLit 0 then return y else if y == mkNatLit 0 then return x else mkAdd x y
+  let rec go : List Expr → MetaM (Expr × Expr)
+    | [] => return (old,mkNatLit 0)
+    | p :: ps => do
+      let (new,gone) ← go ps
+      let before ← match u, ps with
+        | none, [] => pure (mkNatLit 0)
+        | some u, [] => pure (mkApp2 u (toExpr T) ((p.getArg! 3).getArg! 2))
+        | _, _ => do
+          -- the empty state by its definition, so that an entry which nobody wrote reduces to 0
+          let empty := (← getConstInfo ``Spec.State.empty).value!
+          let s ← mkAppM ``Spec.State.puts #[u.getD empty,← mkListLit (← entry_) ps]
+          pure (mkApp2 s (toExpr T) ((p.getArg! 3).getArg! 2))
+      return (← plus new ((p.getArg! 3).getArg! 3),← plus gone before)
+  let (new,gone) ← go (ps.filter fun p => p.getArg! 2 == toExpr T)
+  if gone == mkNatLit 0 then return new else mkSub new gone
+
 /-- The entries that the writes `ps` to the state `u` change in tables without cells. A table keeps its value if the
 writes do not touch what it depends on. In the empty state before a creation the invariants need not hold, so there
 the value is new in any case. -/
 private def besides (k : Known) (u : Expr) (ps : List Expr) : MetaM (List Expr) := do
   let u := if k.first || u.hasLooseBVars then none else some u
-  k.computed.filterMapM fun (t,e) => do
+  k.computed.filterMapM fun (t,e,sum) => do
     unless k.first || ps.any fun p => match p.getArg! 2 with | .lit (.strVal T) => e.reads T | _ => false do return none
+    let ps ← match sum with
+      | none => pure ps
+      | some (T,total) => pure ((← mkAppM ``Prod.mk #[toExpr T,← mkAppM ``Prod.mk #[← natList [],← newSum u T total ps]]) :: ps)
     return some (← mkAppM ``Prod.mk #[toExpr t,← mkAppM ``Prod.mk #[← natList [],← valued u ps e]])
 
 /-- The writes that a claim about the final tables speaks about, as entries of tables. -/

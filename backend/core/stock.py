@@ -353,6 +353,8 @@ class Stock:
 
     def sums(self, p, table, version):
         """The terms whose sum is a computed field, and those that are taken off."""
+        if computed.summed(self.gone[table]):
+            raise computed.Needed(table, p.line)
         state = State([], base=version)
         return [[p.simplify(self.expr(p, state, e)[0]) for e in xs] for xs in self.gone[table]]
 
@@ -1243,6 +1245,22 @@ class Stock:
         st.updates = []
         self.flush(p, st)
 
+    def covered(self, p, st, table, owed, cur):
+        """Whether the entries that a method changes cover this debit of their sum. What it takes from an entry is never
+        more than the entry, and entries at different keys together are at most the sum. A debit of an entry that is not
+        covered makes the call fail in any case."""
+        us = [u for u in st.updates if u.table == computed.summed(self.gone[table])]
+        q = Path(self, p)
+        places = {}
+        for u in us:
+            places.setdefault(tuple(q.simplify(k) for k in u.keys), []).append(u)
+        amount = lambda t, u: t if u.cond is None else ite(u.cond, t, ZERO)
+        q.assume(compare("le", q.simplify(reduce(add, [amount(u.amount, u) for u in us if u.kind == "sub"], ZERO)), cur))
+        if all(self.apart(q, a, b) for i, a in enumerate(places) for b in list(places)[:i]):
+            olds = [self.current(q, st, us[0].table, k) for k in places]
+            q.assume(compare("le", q.simplify(reduce(add, olds, ZERO)), cur))
+        return q.leq(q.simplify(owed), cur)
+
     def unstored(self, p, st):
         """Check the updates of computed fields while the other fields still have their old values."""
         for table in self.gone:
@@ -1251,14 +1269,18 @@ class Stock:
             new = cur = self.current(p, st, table, ())
             owed = reduce(add, [amount(u) for u in us if u.kind == "sub"], ZERO)
             if owed is not ZERO:
-                self.oblige(p, [("need", compare("le", owed, cur))])
+                if not computed.summed(self.gone[table]) or not self.covered(p, st, table, owed, cur):
+                    self.oblige(p, [("need", compare("le", owed, cur))])
                 new = sub(cur, owed)
             for u in us:
                 if u.kind == "set":
                     new = amount(u, new)
             new = reduce(add, [amount(u) for u in us if u.kind == "add"], new)
             if us:
-                self.range(p, table, p.simplify(new))
+                try:
+                    self.range(p, table, p.simplify(new))
+                except computed.Needed as exc:
+                    raise computed.Needed(exc.table, exc.line, exc.table == table) from exc
                 p.versions[table] = self.version()
         st.updates = [u for u in st.updates if u.table not in self.gone]
 
@@ -1365,8 +1387,9 @@ class Stock:
         return "uint256" if top is None else f"uint{max(8, (top.bit_length()+7)//8*8)}"
 
 
-def lower(spec, gone=None, clock=None):
-    """The program and the facts its certificate must prove. `gone` are the fields to compute, see computed.py.
+def lower(spec, gone=None, clock=None, slots=False):
+    """The program and the facts its certificate must prove. `gone` are the fields to compute, see computed.py. With `slots`
+    every other field has a slot.
 
     With `clock` the certificate assumes block times below 2^clock, so the code may do so too."""
     source, spec, gone = spec, texts.rewrite(spec), gone or {}
@@ -1375,19 +1398,30 @@ def lower(spec, gone=None, clock=None):
     if s.uses or any(site.count > 1 for site in s.sites.values()):
         s = Stock(spec, s, gone=gone, clock=clock)
         program = s.program()
+    if needed := computed.loose(spec, gone, s.large):
+        raise computed.Needed(*needed)
     if s.large and not any(excess.creates(m["body"]) for m in [spec["constructor"], *spec["methods"], spec["receive"]] if m):
         probe = Stock(spec, probe=True, gone=gone, clock=clock)
         found = excess.Search(spec, probe.program()).find()
         if found:
             table, line = probe.large[found[0]]
+            # A sum of entries has no limit, and without a slot it needs none.
+            but = ""
+            for t, *sums in () if slots else computed.candidates(spec, gone):
+                if t == table and computed.summed(sums):
+                    try:
+                        return lower(source, gone | {t: sums}, clock)
+                    except computed.Needed as exc:
+                        if exc.table == table:
+                            but = f". Without a slot it could have any size, but line {exc.line} needs its value"
             trial = kept.Trial(probe, probe.program(), "constructor")
             if worse := excess.Search(spec, trial.program, lambda storage: trial.breaks(table, storage)).find():
                 (rule, text), calls, _ = worse
                 raise IRError(f"line {line}: a call can break the invariant `{text}` in line {rule}, for example "
                               f"{', then '.join(calls) or 'the constructor'}. Write a `require` for it where {table} changes")
-            raise IRError(f"line {line}: {table} can need more than one word, for example after {', then '.join(found[1])}")
+            raise IRError(f"line {line}: {table} can need more than one word, for example after {', then '.join(found[1])}{but}")
     kept.check(s, program)
-    program.others = tuple(partial(lower, source, gone | {t: sums}, clock) for t, *sums in computed.candidates(spec, gone))
+    program.others = () if slots else tuple(partial(lower, source, gone | {t: sums}, clock) for t, *sums in computed.candidates(spec, gone))
     program.notes = s.notes
     return program, s.notes
 

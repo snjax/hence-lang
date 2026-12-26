@@ -136,6 +136,8 @@ class Program:
     library: dict = field(default_factory=dict)     # contract -> (creation code, its distance from the end of this one)
     windows: dict = field(default_factory=dict)     # value of the lock -> methods that are open then
     others: tuple = field(default=(), compare=False, repr=False)    # each call lowers this contract with one more field computed
+    # Sums that need a slot at least to refuse a write at the limit of their type, each with the line of such a write.
+    kept: dict = field(default_factory=dict, compare=False)
     notes: list = field(default_factory=list)       # what the certificate still has to prove, for the reader of a failure
 
 

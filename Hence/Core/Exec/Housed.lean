@@ -104,6 +104,21 @@ theorem Package.placed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
     exact each (.word i) (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨i,List.mem_range.mpr lt,rfl⟩))
   | _ => exact each .whole List.mem_cons_self
 
+/-- Keys of types that all have a bound are below these bounds. -/
+theorem Spec.keysFit_small : ∀ {ts : List Spec.Ty} {ks : List Nat}, ts.all (·.bound.isSome) = true → Spec.keysFit ts ks →
+    ks.length = ts.length ∧ ∀ x ∈ ks.zip ts, x.1 < x.2.bound.getD modulus
+  | [], [], _, _ => ⟨rfl,by simp⟩
+  | t :: ts, k :: ks, all, h => by
+    simp only [List.all_cons,Bool.and_eq_true] at all
+    obtain ⟨len,small⟩ := keysFit_small all.2 h.2
+    refine ⟨congrArg (· + 1) len,fun x m => ?_⟩
+    rcases List.mem_cons.mp m with rfl | m
+    · obtain ⟨b,eq⟩ := Option.isSome_iff_exists.mp all.1
+      have one := h.1
+      simp only [Spec.Ty.has,eq,Option.all_some,decide_eq_true_eq] at one
+      simpa only [eq,Option.getD_some] using one
+    · exact small x m
+
 /-- Two valid states with the same storage have the same tables. So no table and no part of a string is missing in
 what `Stands` and `Valid` say. -/
 theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table} (mem : t ∈ P.spec.tables)
@@ -119,11 +134,20 @@ theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
   obtain ⟨i,rule,fixes⟩ := List.any_eq_true.mp computed
   rw [none_] at len
   rw [List.eq_nil_of_length_eq_zero len]
-  refine Spec.fixes_same (fun T h => ?_) fixes (hs.2 i rule) (hu.2 i rule)
-  simp only [Bool.and_eq_true] at h
-  obtain ⟨v,there,h⟩ := List.any_eq_true.mp h.2
-  simp only [Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at h
-  obtain ⟨⟨rfl,flat⟩,placed⟩ := h
-  exact P.placed_same ok placed same (by rw [flat]; rfl) (by simp) hs.1 hu.1 there
+  have beside : ∀ T, P.beside t T = true → s T [] = u T [] := fun T h => by
+    simp only [Package.beside,Bool.and_eq_true] at h
+    obtain ⟨v,there,h⟩ := List.any_eq_true.mp h.2
+    simp only [Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at h
+    obtain ⟨⟨rfl,flat⟩,placed⟩ := h
+    exact P.placed_same ok placed same (by rw [flat]; rfl) (by simp) hs.1 hu.1 there
+  rcases (Bool.or_eq_true _ _).mp fixes with fixes | sums
+  · exact Spec.fixes_same beside fixes (hs.2 i rule) (hu.2 i rule)
+  refine Spec.sums_same beside (fun T types h ks real => ?_) sums (hs.2 i rule) (hu.2 i rule)
+  simp only [Package.stored,Bool.and_eq_true] at h
+  obtain ⟨v,there,here⟩ := List.any_eq_true.mp h.2
+  simp only [Bool.and_eq_true,beq_iff_eq] at here
+  obtain ⟨⟨rfl,rfl⟩,placed⟩ := here
+  have fits := Spec.keysFit_small h.1 real
+  exact P.placed_same ok placed same fits.1 fits.2 hs.1 hu.1 there
 
 end Hence.Core

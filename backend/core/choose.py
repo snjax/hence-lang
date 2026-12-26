@@ -18,6 +18,7 @@ from multiprocessing import get_context
 import os
 
 from . import codegen
+from .computed import Needed
 from .ir import IRError
 
 BYTE = 216              # gas for the creation of one byte of code, with its calldata
@@ -39,26 +40,30 @@ def target(out, claims, options, runs):
 def reduce(program, options, library):
     """The program with as many computed fields as pay for themselves, one after another.
 
-    No method may read one more cold slot than with the field in a slot. A form that the compiler refuses is no
-    candidate. The fields do not depend on the expected calls, which only choose between forms of the same program.
+    No method may read one more cold slot than with the field in a slot. If the target is the same, the shorter creation
+    wins, as for a field that only the constructor writes. A form that the compiler refuses is no candidate. The fields do
+    not depend on the expected calls, which only choose between forms of the same program.
     """
     options = replace(options, runs=codegen.Options.runs, search=False)
-    best = codegen.compiled(program, options, None, library)
+    best, kept = codegen.compiled(program, options, None, library), {}
     while best.program.others:
         before, found = claims(best), []
         for other in best.program.others if None not in before.values() else ():
             try:
                 out = codegen.compiled(other()[0], options, None, library)
-            except IRError:
+            except IRError as exc:
+                if isinstance(exc, Needed) and exc.limit:
+                    kept[exc.table] = exc.line
                 continue
             after = claims(out)
             if None not in after.values() and all(after[m] < before[m]+COLD for m in before):
                 found.append(out)
-        out = min(found, key=lambda x: target(x, claims(x), options, options.runs), default=best)
-        if target(out, claims(out), options, options.runs) >= target(best, before, options, options.runs):
+        price = lambda x: (target(x, claims(x), options, options.runs), len(x.creation))
+        out = min(found, key=price, default=best)
+        if price(out) >= price(best):
             break
         best = out
-    return replace(best.program, others=())
+    return replace(best.program, others=(), kept=kept)
 
 
 def size(routine):

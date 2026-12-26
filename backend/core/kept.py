@@ -399,6 +399,8 @@ class Trial:
         if op == "ite":
             c = self.eval(a[0], storage, env)
             return None if c is None else self.eval(a[1] if c else a[2], storage, env)
+        if op == "sum":
+            return sum(x for (_, _, t), x in storage.items() if t == a[0])
         if op == "read":
             if a[0] in self.gen.gone:
                 plus, minus = ([self.eval(x, storage, env) for x in xs] for xs in self.gen.gone[a[0]])

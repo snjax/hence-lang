@@ -55,10 +55,10 @@ def lower(version, was=None, clock=None):
     """
     from . import stock
     from .ir import IRError
-    program, _ = stock.lower(version["host"], clock=clock)
     gate = version["upgradeable"]
-    if gate or version["upgrade"]:
-        program.others = ()     # the other version may lack the invariant, so every field has a slot
+    whole = bool(gate or version["upgrade"])    # the other version may lack the invariant, so every field has a slot
+    program, _ = stock.lower(version["host"], clock=clock, slots=whole)
+    if whole:
         for b in bodies(program):
             alone(b)
     if version["upgrade"]:
