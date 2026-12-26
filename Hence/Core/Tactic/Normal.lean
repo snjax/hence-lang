@@ -40,6 +40,20 @@ private def hole? (n : Nat) : Option (Nat × Nat) := Id.run do
 
 private def done (e pf : Expr) : M (Option Simp.Result) := return some {expr := e, proof? := pf}
 
+/-- The greatest `s` for which the coefficients show that every term of the sum is a multiple of `2^s`. -/
+private partial def lowest (y : Expr) : Option Nat := do
+  if let some (a,b) := bin? y ``HAdd.hAdd then return min (← lowest a) (← lowest b)
+  let n ← match lit? y with
+    | some n => pure n
+    | none => do lit? (← bin? y ``HMul.hMul).2
+  if n = 0 then none else return (n &&& (2^(n.log2+1)-n)).log2
+
+/-- The proof that `y % 2^s = 0`, for an `s` up to `lowest y`. -/
+private partial def above (s : Nat) (y : Expr) : Expr :=
+  if let some (a,b) := bin? y ``HAdd.hAdd then C ``add_above #[a,b,L s,above s a,above s b]
+  else if let some (z,k) := bin? y ``HMul.hMul then C ``mul_above #[k,z,L s,yes]
+  else C ``lit_above #[y,L s,yes]
+
 private def flag? (e : Expr) : Option (Expr × Expr) :=
   match e with
   | .app (.app (.const ``EVM.flag _) p) d => some (p,d)
@@ -375,6 +389,26 @@ private def total (es : Array Expr) : Expr :=
   match es.toList with
   | [] => L 0
   | e :: r => r.foldl mkNatAdd e
+
+/-- `(r + a*K + b*(n*K))/K = a + b*n` with `r < K`: the fields of a word above a bit. -/
+private def multiples? (x : Expr) (K : Nat) : M (Option (Expr × Expr)) := do
+  if (bin? x ``HAdd.hAdd).isNone then return none
+  let mut (rest,out) := (#[],#[])
+  for t in summands x do
+    let part := match lit? t with
+      | some n => if 0 < n && n % K = 0 then some (L (n/K)) else none
+      | none => do
+        let (a,b) ← bin? t ``HMul.hMul
+        let (z,n) ← (lit? b).map (a,·) <|> (lit? a).map (b,·)
+        if 0 < n && n % K = 0 then some (if n = K then z else mkNatMul z (L (n/K))) else none
+    match part with
+    | some p => out := out.push p
+    | none => rest := rest.push t
+  if out.isEmpty || rest.isEmpty then return none
+  let (R,o) := (total rest,total out)
+  let some small ← under R (L K) | return none
+  let some h ← Mono.equal? x (mkNatAdd R (mkNatMul (L K) o)) | return none
+  return some (o,C ``multiples_div #[L K,x,R,o,small,h])
 
 theorem high_quotient {W k K m : Nat} (h : K = k*m) : W/K = W/k/m := by rw [h,Nat.div_div_eq_div_mul]
 
@@ -1241,6 +1275,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
               if let some le ← proveLe (L k) n then
                 let r ← mkAppM ``HPow.hPow #[L 2,mkNatSub n (L k)]
                 return ← done r (← mkExpectedTypeHint (C ``two_div #[n,L k,le]) (mkNatEq e r))
+        if 1 < D then if let some (r,pf) ← multiples? x D then return ← done r pf
     if (lit? d).isNone then
       if let some p ← proveLeCheap (mkNatAdd x (L 1)) d then return ← done (L 0) (C ``Nat.div_eq_of_lt #[x,d,p])
     if let some r ← digit? x d then return some r
@@ -1316,6 +1351,13 @@ def step (e : Expr) : M (Option Simp.Result) := do
             let r := mkNatAdd x y
             return ← done r (← mkExpectedTypeHint
               (C n #[x,z,L s,L t,yes,h,C ``lt_of_hi #[L (2^t),y,L Y,q,yes]]) (mkNatEq e r))
+    for (n,x,y) in [(``or_above,a,b),(``or_above',b,a)] do
+      -- `x ||| (z*2^s + w*2^t)` with `x` below `2^s` and `s ≤ t`
+      if (bin? y ``HAdd.hAdd).isSome then
+        if let some s := lowest y then
+          if let some lt ← under x (L (2^s)) then
+            let r := mkNatAdd x y
+            return ← done r (← mkExpectedTypeHint (C n #[x,y,L s,lt,above s y]) (mkNatEq e r))
     for (x,y,flip) in [(a,b,false),(b,a,true)] do
       -- `x ||| 2^s*z%2^k` with `x < 2^s`: the parts have no bit in common
       let some (p,m) := bin? y ``HMod.hMod | continue

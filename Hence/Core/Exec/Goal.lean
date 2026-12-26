@@ -246,6 +246,11 @@ def W.pieces (led : List Nat) (path : List Fact) : Nat → W → List (Nat × W)
   | 0, w => [(0,w)]
   | n+1, w => match w with
     | .bin .or a b => W.pieces led path n a ++ W.pieces led path n b
+    -- a mask that clears the fields below or beside a value leaves the value as it is
+    | .bin .and (.lit m) a => (W.pieces led path n a).map fun (s,v) =>
+      (s,if (m % modulus) >>> s = ones (256-s) then v else .bin .and (.lit ((m % modulus) >>> s)) v)
+    | .bin .and a (.lit m) => (W.pieces led path n a).map fun (s,v) =>
+      (s,if (m % modulus) >>> s = ones (256-s) then v else .bin .and v (.lit ((m % modulus) >>> s)))
     | .bin .shl (.lit m) a => (W.pieces led path n a).map fun (s,v) => (m % modulus + s,v)
     | .bin .mul (.lit m) a | .bin .mul a (.lit m) => match power? (m % modulus) with
       | some m => (W.pieces led path n a).map fun (s,v) => (m + s,v)
