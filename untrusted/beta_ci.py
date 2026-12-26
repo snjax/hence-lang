@@ -149,6 +149,7 @@ SUITES = {
         (*PY, "scripts/test_core_lengths.py"),
         (*PY, "scripts/test_core_takeover.py"),
         (*PY, "scripts/test_core_creation.py"),
+        (*PY, "scripts/test_core_engraved.py"),
         (*PY, "scripts/test_core_hints.py"),
         (*PY, "scripts/test_core_text.py"),
         (*PY, "scripts/test_core_strings.py"),

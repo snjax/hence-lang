@@ -56,8 +56,8 @@ private theorem advance_quiet {cost guard : Nat} {cpu : EVM.Frame} {k : State}
   · trivial
   · exact ⟨same,rfl⟩
 
-private theorem copy_quiet (bs dst off size rest) {mem : Bool} :
-    Quiet me p (copy p bs dst off size rest mem) := by
+private theorem copy_quiet (bs dst off size rest) :
+    Quiet me p (copy p bs dst off size rest) := by
   unfold copy
   dsimp only
   split

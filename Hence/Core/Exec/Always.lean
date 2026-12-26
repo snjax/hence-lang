@@ -98,14 +98,14 @@ def onceForAll (k : Known) (root : Name) : MetaM (List (Name × Expr × Expr)) :
         let xs := #[s] ++ hs
         return some (← mkForallFVars xs (← inferType proof),← mkLambdaFVars xs proof) | continue
     out := (pairName root n,type,value) :: out
-  for (t,_) in k.homes do
+  for t in k.homes.map (·.1) ++ k.graves.map (·.name) do
     let some (n,keys) := (k.spec.tables.zipIdx.find? (·.1.name == t)).map fun (t,n) => (n,t.keys) | continue
     let keys := keys.mapIdx fun i _ => ((`k).appendIndexAfter i,fun (_ : Array Lean.Expr) => pure (mkConst ``Nat))
     let made ← withLocalDeclD `s state fun s => do
       withLocalDeclsD keys.toArray fun ks => do
         withLocalDeclD `stored (← mkAppM ``Package.Stored #[k.package,s]) fun stored => do
           let some proof ← word k stored t (← natList ks.toList) | return none
-          let (short,same) ← simpTerm (← inferType proof) true (lists ++ [``Storage.Entry.Admits,``Storage.Fits])
+          let (short,same) ← simpTerm (← inferType proof) true (lists ++ [``Storage.Entry.Admits,``Storage.Fits,``Spec.Inside])
           if short.isConstOf ``True || short.isConstOf ``False then return none
           let xs := #[s] ++ ks ++ #[stored]
           return some (← mkForallFVars xs short,← mkLambdaFVars xs (← mkEqMP same proof))

@@ -1360,6 +1360,8 @@ class Stock:
         for name, ts in groups.items():
             fields = tuple((t["name"], (bound_of(t["value"]) or MAX).bit_length()) for t in ts)
             out.families[name] = ir.Family(name, tuple(self.key_type(k) for k in ts[0]["keys"]), fields)
+            if ts[0]["keys"] and all(isinstance(k, list) and k[0] == "index" for k in ts[0]["keys"]):
+                out.sizes |= {t["name"]: tuple(k[1] for k in t["keys"]) for t in ts}
         if self.locked:
             out.families[ir.LOCK] = ir.Family(ir.LOCK, (), (("", 256),), True)
         for e in spec["events"]:

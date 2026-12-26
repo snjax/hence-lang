@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from .evm import MAX, WORD
 from .interp import arithmetic
-from .ir import ENDS, ENV, NOTES, PURE, IRError, Node
+from .ir import ENDS, ENV, GRAVEN, NOTES, PURE, IRError, Node
 from .layout import FORCED
 
 COMMUTES = {"add", "mul", "and", "or", "xor", "eq", "ne", "mulhi"}
@@ -135,7 +135,7 @@ def rename(nodes, env, names):
 
 def fold(op, a, defs):
     """A literal, an existing value, a replacement (op, args), or None."""
-    if op in ENV or op == "hash":
+    if op in ENV or op == "hash" or op in GRAVEN:
         return None
     if all(isinstance(x, int) for x in a):
         return arithmetic(op, a) if op not in ("divwide", "muldiv") else None
@@ -259,7 +259,7 @@ class Simplify:
         out = []
         for n in nodes:
             args = tuple(self.atom(a) for a in n.args)
-            if n.op in PURE or n.op in ENV or n.op in ("hash", "muldiv"):
+            if n.op in PURE or n.op in ENV or n.op in GRAVEN or n.op in ("hash", "muldiv"):
                 r = self.pure(n.op, args, n.out[0], n.line, seen, out)
                 if r != n.out[0]:
                     self.sub[n.out[0]] = r
@@ -430,7 +430,7 @@ def partner(nodes, i, defs):
         room -= 1 + (sum(map(len, m.blocks)) - 2 if guard else 0)
         if m.op == "note":
             room += 1
-        if room < 0 or not (guard or m.op == "note" or m.op in PURE or m.op in ENV or m.op in LOADS):
+        if room < 0 or not (guard or m.op == "note" or m.op in PURE or m.op in ENV or m.op in LOADS or m.op == "hole"):
             return None
     return None
 
@@ -478,7 +478,7 @@ def clean(nodes):
             nonlocal changed
             out = []
             for n in ns:
-                if (n.op in PURE or n.op in ENV or n.op in LOADS or n.op in ("hash", "muldiv", "argword", "argsize")) and n.out[0] not in used:
+                if (n.op in PURE or n.op in ENV or n.op in LOADS or n.op in GRAVEN or n.op in ("hash", "muldiv", "argword", "argsize")) and n.out[0] not in used:
                     changed = True
                     continue
                 n = replace(n, blocks=tuple(sweep(b) for b in n.blocks))
@@ -550,6 +550,17 @@ def lower(nodes, places, names, shared=False):
         line = n.line
         if n.op in ("sload", "sstore", "tload", "tstore"):
             p = places[n.attrs["family"]]
+            if graven := p.hole(n.attrs.get("field", "")):
+                at, sizes, width, copied = graven
+                index = 0
+                for k, size in zip(n.args, sizes):
+                    if isinstance(index, int) and isinstance(k, int):
+                        index = index*size + k
+                    else:
+                        index = op("add", index*size if isinstance(index, int) else op("mul", index, size), k)
+                out.append(Node("hole", n.out, (at+index, width), line=line) if isinstance(index, int) and not copied else
+                           Node("pick", n.out, (at, index), line=line))
+                continue
             f = p.field(n.attrs.get("field", ""))
             keys = n.args[:len(p.keys)]
             if p.kind == "scalar":
@@ -609,8 +620,15 @@ def lower(nodes, places, names, shared=False):
             slots = []
             for w in n.attrs["loads"]:
                 p = places[w["family"]]
-                f = p.field(w["field"])
                 keys = w["keys"]
+                if graven := p.hole(w["field"]):
+                    at, sizes, width, _ = graven
+                    index = 0
+                    for k, size in zip(keys, sizes):
+                        index = index*size + k if isinstance(index, int) and isinstance(k, int) else None
+                    slots.append(None if index is None else ("hole", at+index, width))
+                    continue
+                f = p.field(w["field"])
                 slot = None if p.kind == "hashed" else p.slot(keys, w["field"]) if all(isinstance(k, int) for k in keys) else \
                     (keys[0], p.slot((0,), w["field"]))
                 slots.append(None if slot is None else (slot, f.shift, f.bits))

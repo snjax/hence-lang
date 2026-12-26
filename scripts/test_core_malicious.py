@@ -36,7 +36,7 @@ MORE = 60_000
 CODES = dict(STOP=0, ADD=1, MUL=2, SUB=3, DIV=4, LT=0x10, GT=0x11, EQ=0x14, ISZERO=0x15, AND=0x16, OR=0x17, XOR=0x18, NOT=0x19, SHL=0x1b, SHR=0x1c,
              KECCAK=0x20, ADDRESS=0x30, BALANCE=0x31, ORIGIN=0x32, CALLER=0x33, CALLVALUE=0x34, CALLDATALOAD=0x35, CALLDATASIZE=0x36, GASPRICE=0x3a,
              EXTCODESIZE=0x3b, BLOCKHASH=0x40, COINBASE=0x41, TIMESTAMP=0x42, NUMBER=0x43, PREVRANDAO=0x44, CHAINID=0x46, SELFBALANCE=0x47, BASEFEE=0x48,
-             POP=0x50, MLOAD=0x51, MSTORE=0x52, SLOAD=0x54, SSTORE=0x55, JUMP=0x56, JUMPI=0x57, PC=0x58, MSIZE=0x59, GAS=0x5a, TLOAD=0x5c, TSTORE=0x5d,
+             POP=0x50, MLOAD=0x51, MSTORE=0x52, MSTORE8=0x53, SLOAD=0x54, SSTORE=0x55, JUMP=0x56, JUMPI=0x57, PC=0x58, MSIZE=0x59, GAS=0x5a, TLOAD=0x5c, TSTORE=0x5d,
              DUP1=0x80, DUP2=0x81, SWAP1=0x90, LOG0=0xa0, LOG1=0xa1, LOG3=0xa3, CREATE=0xf0, CALL=0xf1, CALLCODE=0xf2, RETURN=0xf3, RETURNDATASIZE=0x3d, SWAP2=0x91, DUP3=0x82, DUP4=0x83, DUP6=0x85, DELEGATECALL=0xf4,
              CREATE2=0xf5, STATICCALL=0xfa, REVERT=0xfd, INVALID=0xfe, SELFDESTRUCT=0xff)
 # The instructions before which code can stand. A method without a result ends in STOP.
@@ -122,6 +122,7 @@ class Written(Exception):
     """The files of the package are there. The attacker changes the hints before anybody looks at them."""
 
 
+ENGRAVED = "Nursery", "Cot"
 BUSY, LINK, VERIFY, BOUNDS = Lock(), codegen.link, core.verify, gas.bounds
 
 
@@ -145,7 +146,10 @@ def compiled(source, place, attack, callees):
             return {k: {"max": 0} for k in [*(m.signature for m in program.methods), "receive"]}, 0
         # The same where the compiler finds no bound and would refuse the code, see `core.made`.
         return {k: v if v["max"] is not None else {"max": 0} for k, v in found.items()}, idle
-    with BUSY, patch.object(codegen, "link", link), patch.object(core, "verify", stop), patch.object(gas, "bounds", bounds):
+    # The attacks on a slot know its number, so every field has one there. Nursery is attacked in its code.
+    chosen = codegen.fixed.candidates if source.stem in ENGRAVED else lambda program: {}
+    with BUSY, patch.object(codegen, "link", link), patch.object(core, "verify", stop), patch.object(gas, "bounds", bounds), \
+            patch.object(codegen.fixed, "candidates", chosen):
         place.mkdir()
         try:
             core.made(source, place, core.BLOCK, callees, False, None, None, None, None, None)
@@ -393,6 +397,7 @@ CLUB = [
 
 # Nursery has the last address and the number of its children in the words 0 and 1.
 CHILD = "a creation deploys the initcode of the package with this name: Package.Sends"
+MEMBER = "every contract of the family has a certificate: Guarantee.exact, Guarantee.peers"
 NURSERY = [
     Attack("nothing at all", harmless=True),
     Attack("a detour without an effect", {("CREATE", 1): "1 POP CREATE", "success": "1 POP"}, harmless=True),
@@ -409,6 +414,11 @@ NURSERY = [
     Attack("another address is stored", {("CREATE", 1): f"CREATE POP {EVIL}"}, why=ENTRY),
     Attack("the child is called", {("CREATE", 1): "CREATE 0 0 0 0 0 DUP6 GAS CALL POP"}, why=FOREIGN),
     Attack("a creation that fails is ignored", {("CREATE", 1): f"CREATE {when('DUP1 ISZERO', 'POP 1')}"}, why=FAILS),
+    # The child has its maker in the code, in the 20 bytes from 48 on. Byte 23 of its constructor is CALLER, and 0x32 is ORIGIN.
+    Attack("the constructor of the child writes another maker", {("CREATE", 1): "0x32 DUP3 23 ADD MSTORE8 CREATE"}, why=CHILD),
+    Attack("the certified child has another maker", callee=Attack("", {"deployed": f"DUP1 36 ADD MLOAD 160 SHR 160 SHL {EVIL} OR DUP2 36 ADD MSTORE"}), why=MEMBER),
+    Attack("the package of the child is silent about its maker", callee=Attack("", hints=lambda h: h["places"].pop("maker")), why=MEMBER),
+    Attack("the package of the child has its maker one byte too far", callee=Attack("", hints=lambda h: h["places"].update(maker={"code": [[49, 20]]})), why=MEMBER),
 ]
 
 # Desk has a bank of members, its words total, keeper and old, and the seat of the code that replaces it.
@@ -454,7 +464,6 @@ V2 = [
 ]
 # Pawn relies on the guarantee of Rates that the worth of an amount is never above it. The attacker has written both.
 RATED, ISSUED = 10**9, 1
-MEMBER = "every contract of the family has a certificate: Guarantee.exact, Guarantee.peers"
 PAWN = [
     Attack("nothing at all", harmless=True),
     Attack("a detour without an effect", {"entry": when("CALLER 3 EQ", "1 POP")}, callee=Attack("", {"entry": when("CALLER 3 EQ", "1 POP")}), harmless=True),

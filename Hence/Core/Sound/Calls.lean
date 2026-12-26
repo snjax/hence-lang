@@ -336,7 +336,9 @@ def Phase.state? : Phase → Option Spec.State
 /-- The account of the contract in a phase. -/
 structure Package.At (P : Package) [Hash] (asked : List Bytes) (x : Account) (φ : Phase)
     (left : Nat → Nat := fun _ => 0) : Prop where
-  code : x.code = P.runtime
+  code : P.Image x.code
+  /-- The fields in the code are those of the state. -/
+  fixed : ∀ s, φ.state? = some s → P.Fixed x.code s
   words : ∀ k, k < modulus → x.storage k < modulus
   brief : ∀ k, k < modulus → x.transient k < modulus
   /-- The contract keeps nothing in the transient storage besides its lock. -/
@@ -353,11 +355,11 @@ structure Package.At (P : Package) [Hash] (asked : List Bytes) (x : Account) (φ
 theorem Package.At.later {P : Package} [Hash] {asked : List Bytes} {x y : Account} {s : Spec.State} {left : Nat → Nat}
     (h : P.At asked x (.idle s) left) (code : y.code = x.code) (storage : y.storage = x.storage)
     (transient : y.transient = x.transient ∨ y.transient = fun _ => 0) : P.At asked y (.idle s) left := by
-  obtain ⟨body,words,brief,quiet,keyed,lock,stands,valid⟩ := h
+  obtain ⟨body,fixed,words,brief,quiet,keyed,lock,stands,valid⟩ := h
   have none_ (k : Nat) (zero : x.transient k = 0) : y.transient k = 0 := by
     rcases transient with e | e <;> rw [e]
     exact zero
-  refine ⟨code.trans body,by rw [storage]; exact words,?_,fun k other => none_ k (quiet k other),keyed,?_,by rw [storage]; exact stands,valid⟩
+  refine ⟨by rw [code]; exact body,by rw [code]; exact fixed,by rw [storage]; exact words,?_,fun k other => none_ k (quiet k other),keyed,?_,by rw [storage]; exact stands,valid⟩
   · rcases transient with e | e <;> rw [e]
     · exact brief
     · exact fun _ _ => Nat.two_pow_pos 256
@@ -480,6 +482,7 @@ inductive Package.Acts (P : Package) [Hash] (asked : List Bytes) (j : State) (f 
         (Abi.encode (Abi.outputs P.spec (Abi.input P.spec f.data)) r.values))
       (threads : Threads f.owner j (P.foreign vs) (r.logs.map (Abi.log P.spec f.owner.val)) a.pending)
       (transient : a.pending.ledger.state.transient f.owner = j.ledger.state.transient f.owner)
+      (code : a.pending.ledger.code f.owner = j.ledger.code f.owner)
       (paid : f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum) :
       Acts P asked j f φ vs a (φ.put r.state)
 
@@ -495,7 +498,7 @@ theorem Package.Acts.spent {P : Package} [Hash] {asked : List Bytes} {j : State}
   cases h with
   | short low => exact .inl (by omega)
   | static ro writes => rcases may with no | no <;> simp_all
-  | unhelped _ _ _ _ paid | done _ _ _ _ _ paid => exact .inl paid
+  | unhelped _ _ _ _ paid | done _ _ _ _ _ _ paid => exact .inl paid
   | failed why n g walk fails _ _ paid =>
     by_cases all : why = .invalid
     · exact .inr ⟨n,g,walk,all ▸ fails⟩
@@ -504,7 +507,7 @@ theorem Package.Acts.spent {P : Package} [Hash] {asked : List Bytes} {j : State}
 /-- What the contract relies on during a call, and what it gives to others. -/
 def Package.rules (P : Package) [Hash] (asked : List Bytes) (me : Address) : Rules where
   Inv x := P.Ticks x.time ∧ ∃ φ, P.At asked x φ
-  Rel x y := y.transient = x.transient ∧ y.time = x.time ∧ ∀ φ, P.At asked x φ →
+  Rel x y := y.transient = x.transient ∧ y.time = x.time ∧ y.code = x.code ∧ ∀ φ, P.At asked x φ →
     ∃ ψ, P.At asked y ψ ∧ P.Later me x.time φ ψ ∧ (φ = .busy none → y.storage = x.storage)
   Meets j f a := (∃ φ, P.At asked (account me j) φ) ∧ ∀ φ, P.At asked (account me j) φ →
     ∃ ψ, P.Acts asked j f φ (talks (f.gas+1) (start j f)) a ψ ∧ P.At asked (account me a.pending) ψ
@@ -608,24 +611,24 @@ theorem Package.Walk.after {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk ask
 /-- What one frame does to the contract is a step of the specification. -/
 theorem Package.Acts.later {vs : List Talk} (h : P.Acts asked j f φ vs a ψ) (own : f.owner = me)
     (funds : f.value ≤ j.ledger.balance me) (sane : Sane j f) : P.Later me (blockTime j) φ ψ ∧ (φ = .busy none → a.pending = j) ∧
-      a.pending.ledger.state.transient me = j.ledger.state.transient me := by
+      a.pending.ledger.state.transient me = j.ledger.state.transient me ∧ a.pending.ledger.code me = j.ledger.code me := by
   subst own
   cases h with
-  | short _ _ back | unhelped _ _ _ back => exact ⟨.refl _,fun _ => back,by rw [back]⟩
-  | static _ _ _ back => exact ⟨.refl _,fun _ => back,by rw [back]⟩
-  | failed _ _ _ _ _ _ back => exact ⟨.refl _,fun _ => back,by rw [back]⟩
-  | done r walk _ _ transient =>
+  | short _ _ back | unhelped _ _ _ back => exact ⟨.refl _,fun _ => back,by rw [back],by rw [back]⟩
+  | static _ _ _ back => exact ⟨.refl _,fun _ => back,by rw [back],by rw [back]⟩
+  | failed _ _ _ _ _ _ back => exact ⟨.refl _,fun _ => back,by rw [back],by rw [back]⟩
+  | done r walk _ _ transient code =>
     have real : Genuine f.owner (blockTime j) (ctx j f) := ⟨rfl,f.sender.isLt,sane.value,
       Nat.lt_of_le_of_lt (le_supply _ _) sane.ether,rfl,j.ledger.state.timestamp.isLt,funds⟩
     have runs := walk.runs (.done r)
     match φ with
-    | .idle s => exact ⟨.idle (.step _ _ real runs (.refl _ _)),nofun,transient⟩
+    | .idle s => exact ⟨.idle (.step _ _ real runs (.refl _ _)),nofun,transient,code⟩
     | .busy none => exact absurd (walk.failed rfl) nofun
-    | .busy (some w) => exact ⟨.window (.step _ _ real runs (.refl _ _)),nofun,transient⟩
+    | .busy (some w) => exact ⟨.window (.step _ _ real runs (.refl _ _)),nofun,transient,code⟩
 
 omit H in
 private theorem at_credit [Hash] {x : Account} (h : P.At asked x φ) (v : Nat) :
-    P.At asked (x.credit v) φ := ⟨h.code,h.words,h.brief,h.quiet,h.keyed,h.phase⟩
+    P.At asked (x.credit v) φ := ⟨h.code,h.fixed,h.words,h.brief,h.quiet,h.keyed,h.phase⟩
 
 theorem children_talks {n : Nat} (low : p.env.gas < n) (done : eval entry p = some a) :
     ∀ t ∈ children entry n p, ∃ v ∈ talks n p, ∃ b, v.result = .called t b := by
@@ -846,15 +849,15 @@ theorem top_walk {R : Rules} (D : Disciplined me asked R) (solid : ∀ x, R.Inv 
 /-- One entry into the code settles every call tree in every world. -/
 theorem Package.Frames.disciplined (cert : P.Frames) (native : precompile me = false)
     (safe : ¬ Collides H P.layout.risk asked) : Disciplined me asked (P.rules asked me) where
-  refl x := ⟨rfl,rfl,fun φ h => ⟨φ,h,.refl φ,fun _ => rfl⟩⟩
-  trans := fun ⟨e,t,one⟩ ⟨g,u,two⟩ => ⟨g.trans e,u.trans t,fun φ h => by
+  refl x := ⟨rfl,rfl,rfl,fun φ h => ⟨φ,h,.refl φ,fun _ => rfl⟩⟩
+  trans := fun ⟨e,t,c,one⟩ ⟨g,u,d,two⟩ => ⟨g.trans e,u.trans t,d.trans c,fun φ h => by
     obtain ⟨ψ,hψ,a,x⟩ := one φ h
     obtain ⟨χ,hχ,b,y⟩ := two ψ hψ
     refine ⟨χ,hχ,a.trans (t ▸ b),fun z => ?_⟩
     subst z
     cases a
     exact (y rfl).trans (x rfl)⟩
-  credit := fun v ⟨tick,φ,h⟩ => ⟨⟨tick,φ,at_credit h v⟩,rfl,rfl,fun ψ k => ⟨ψ,at_credit k v,.refl ψ,fun _ => rfl⟩⟩
+  credit := fun v ⟨tick,φ,h⟩ => ⟨⟨tick,φ,at_credit h v⟩,rfl,rfl,rfl,fun ψ k => ⟨ψ,at_credit k v,.refl ψ,fun _ => rfl⟩⟩
   frame := by
     intro j f a own funds sane ⟨tick,φ₀,h₀⟩ known ran rely
     have ⟨top,same⟩ := run_agrees ran
@@ -864,7 +867,7 @@ theorem Package.Frames.disciplined (cert : P.Frames) (native : precompile me = f
     have each (φ : Phase) (h : P.At asked (account me j) φ) := cert.acts (entry φ h) top
     obtain ⟨ψ₀,acts₀,after₀⟩ := each φ₀ h₀
     refine ⟨⟨⟨φ₀,h₀⟩,each⟩,fun t m => ?_,⟨by rw [show (account me a.pending).time = _ from time]; exact tick,
-      ψ₀,after₀⟩,(acts₀.later own.1 funds sane).2.2,time,fun φ h => ?_⟩
+      ψ₀,after₀⟩,(acts₀.later own.1 funds sane).2.2.1,time,(acts₀.later own.1 funds sane).2.2.2,fun φ h => ?_⟩
     · obtain ⟨v,mem,b,e⟩ := children_talks (Nat.lt_succ_self _) (run_eval ran) t m
       have ⟨routed,phase⟩ := (cert.calls (entry φ₀ h₀) top).2 v mem t b e
       exact ⟨routed,by rw [show (account me t.entry).time = _ from (talks_time v mem).2 t b e]; exact tick,phase⟩

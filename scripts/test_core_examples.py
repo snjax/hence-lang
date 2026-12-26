@@ -42,7 +42,7 @@ import core_tries
 from backend.core import chain, computed
 from backend.core.evm import keccak
 from core_corpus import CORPUS
-from core_expected import RICH, Contract, Expected, Partner, Revert, Solution, Stuck, decoded
+from core_expected import RICH, Contract, Expected, Partner, Revert, Solution, Stuck, decoded, standing
 from core_mutants import encoded
 
 # Files without a contract that can be called, sources that the reader or the compiler refuses, and Safes, whose created
@@ -300,7 +300,7 @@ def replay(node, report, first, second=None, parts=()):
             taken += said.taken - before
             found = client.differences(receipt, said)
             # What stands at the address of every contract. An upgrade leaves the first version there.
-            codes = {a: first.runtime if a == me else images[c.spec["name"]] for a, c in said.at.items() if isinstance(c, Contract)}
+            codes = {a: standing(c, first.runtime if a == me else images[c.spec["name"]]) for a, c in said.at.items() if isinstance(c, Contract)}
             there = node.many([("eth_getCode", chain.address(a), "latest") for a in codes])
             found += [f"code of {a:#x} is another one" for (a, code), x in zip(codes.items(), there) if x != "0x" + code.hex()]
             wrong.extend(f"{goal}: {name}: {what}" for what in found)
@@ -370,11 +370,12 @@ def version(path, creation, runtime, hints):
 def placed(spec, hints):
     """A specification with the places of its fields, which only the hints know."""
     there = {f["name"] for where in ("families", "transient") for d in hints[where] for f in d["fields"]}
-    # A field without a slot shows only in what the methods return. An invariant has to say what it is.
+    there |= {name for name, p in hints["places"].items() if "code" in p}
+    # A field without a place shows only in what the methods return. An invariant has to say what it is.
     gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"} - there
     if unknown := gone - {name for name, *_ in computed.candidates(spec, {})}:
         raise SystemExit(f"{spec['name']} has no slot for {', '.join(sorted(unknown))}, and no invariant determines it")
-    return spec | {"families": hints["families"], "gone": gone}
+    return spec | {"families": hints["families"], "gone": gone, "hints": hints}
 
 
 def specified(path):
@@ -437,7 +438,7 @@ def changed(source, part):
             other = Path(tmp) / source.name
             other.write_text(text.replace(old, new))
             spec = specified(other)
-        yield kind, new, replace(part, spec=spec | {k: part.spec[k] for k in ("families", "gone")})
+        yield kind, new, replace(part, spec=spec | {k: part.spec[k] for k in ("families", "gone", "hints")})
 
 
 @dataclass

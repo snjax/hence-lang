@@ -155,12 +155,29 @@ def symCopy (s : Sym) (b : Buf) (dst src n : W) (rest : List W) : Move :=
       | none => s.pin n "symbolic copy range"
     | none => s.pin dst "symbolic copy range"
 
-/-- CODECOPY. The bytes of a table are constants, like those of PUSH. -/
+/-- `k` bytes of the code from `o` on, where every hole of 32 bytes inside is a word of its own. -/
+def Code.etch (c : Code) (o k : Nat) : Mem :=
+  ((c.holes.filter fun h => h.2 = 32 ∧ o ≤ h.1 ∧ h.1+32 ≤ o+k).map (·.1)).foldr
+    (fun h m => m.put (h-o) [⟨.word (.word .code h),0,32⟩]) [⟨.buf .code,o,k⟩]
+
+/-- Whether a word of the code at `w` is a hole for every value that the path allows. -/
+def Code.row (c : Code) (path : List Fact) (w : W) : Bool :=
+  match w.rowed path with
+  | some (a,m,x) => match x.span path with
+    | some (o,ks) => ks.all fun k => c.holes.contains (a+m*(o+k),32)
+    | none => false
+  | none => false
+
+/-- CODECOPY. The bytes of a table are constants, like those of PUSH, and a hole is a word, also if other bytes stand around it.
+A hole in a row of them is one word as well, whichever it is. -/
 def symCode (c : Code) (s : Sym) (dst src n : W) (rest : List W) : Move :=
   match src.count s.path, n.count s.path with
   | some o, some k =>
     if 0 < k ∧ k ≤ 32 ∧ o+k ≤ c.bytes.size ∧ c.clear o k then s.lay (3+3*words k) dst [⟨.word (.lit (c.fetch o k)),32-k,k⟩] rest
+    else if c.holes.any fun h => h.2 = 32 ∧ o ≤ h.1 ∧ h.1+32 ≤ o+k then s.lay (3+3*words k) dst (c.etch o k) rest
     else symCopy s .code dst src n rest
+  | none, some 32 =>
+    if c.row s.path src then s.lay (3+3*words 32) dst [⟨.word (.fetch .code src),0,32⟩] rest else symCopy s .code dst src n rest
   | _, _ => symCopy s .code dst src n rest
 
 /-- MCOPY. The memory grows over the source as well as over the destination. -/
@@ -513,8 +530,8 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
   | 0xfe, _ => .stop 0 .fault []
   | _, _ => .stuck "unsupported instruction or short stack"
 
-/-- What a PUSH of `w` bytes puts on the stack. A word that the constructor filled in stays a word of the code. -/
-def Code.pushed (c : Code) (k w : Nat) : W := if c.clear k w then .lit (c.fetch k w) else .word .code k
+/-- What a PUSH of `w` bytes puts on the stack. Bytes that the constructor filled in stay a part of a word of the code. -/
+def Code.pushed (c : Code) (k w : Nat) : W := if c.clear k w then .lit (c.fetch k w) else W.cut (.word .code k) 0 w
 
 def symStep (c : Code) (s : Sym) : Move :=
   match c.byte s.pc with
@@ -529,7 +546,7 @@ def symStep (c : Code) (s : Sym) : Move :=
     else if let some (w,g) := nullary s op then .go g 0 (s.step (w :: s.stack))
     else if 0x60 ≤ op ∧ op ≤ 0x7f then
       let w := op-0x5f
-      if s.pc+1+w ≤ c.bytes.size ∧ (c.clear (s.pc+1) w = true ∨ w = 32) then
+      if s.pc+1+w ≤ c.bytes.size then
         .go 3 0 {s with pc := s.pc+1+w, stack := c.pushed (s.pc+1) w :: s.stack}
       else .stuck "truncated push"
     else if 0x80 ≤ op ∧ op ≤ 0x8f then

@@ -50,9 +50,9 @@ theorem Leaf.proved_knowing {P : Package} {doors : List Nat} {l : Leaf} {fs : Li
     (owes : (l.owing fs).Owes P doors (.bounds l.state.pc (fitLaw 0 fs) (fs.map (·.1)))) (rest : (l.knowing fs).Proved P doors) :
     l.Proved P doors := by
   have more [Hash] {σ : Val} {s : Spec.State} (h : l.Assumes P σ s) (free : P.Free doors σ s) : (l.knowing fs).Assumes P σ s := by
-    have law := owes σ s ⟨⟨h.wf,h.path,h.asks,h.safe,h.stands,h.tick⟩,h.valid,h.keyed,h.real⟩ free
+    have law := owes σ s ⟨⟨h.wf,h.path,h.asks,h.safe,h.stands,h.tick⟩,h.valid,h.keyed,h.real,h.fixed⟩ free
     have facts := fitFacts_hold (fitLaw_holds fs [] law)
-    refine ⟨⟨h.wf,fun f m => ?_,h.asks,h.safe,h.stands,h.tick⟩,h.valid,h.keyed,h.real⟩
+    refine ⟨⟨h.wf,fun f m => ?_,h.asks,h.safe,h.stands,h.tick⟩,h.valid,h.keyed,h.real,h.fixed⟩
     exact (List.mem_append.mp m).elim (facts f) (h.path f)
   unfold Leaf.Proved at rest ⊢
   change match l.owed with | none => _ | some g => _ at rest

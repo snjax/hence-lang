@@ -274,6 +274,9 @@ private def Common.ask (c : Common) : BaseIO (Option (IO.Promise Bool) × Bool) 
   | none => return (some mine,true)
   | some p => return (none,p.result?.get.getD false)
 
+/-- The tables whose entries stand in the code. -/
+def Session.graves (s : Session) : List Spec.Table := s.P.spec.tables.filter s.P.graven
+
 /-- The code as the prover follows it, with its lock and its libraries. -/
 def Session.code (s : Session) : Exec.Code := s.P.code s.helps
 
@@ -416,13 +419,13 @@ def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Ex
   let cuts := priced P.spec (P.code helps) loops needs
   let k : Known := {
     package := E, spec := P.spec, leaf := .anonymous, low := .anonymous, method := .anonymous, flow := .anonymous
-    kind := .reverted, inputs := [], homes := P.homes}
+    kind := .reverted, inputs := [], homes := P.homes, graves := P.spec.tables.filter P.graven}
   for (n,type,value) in ← onceForAll k name do theorem_ n type value
   return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[], needs, helps, aided}
 
-/-- The places of the tables, if the contract stores strings or this method receives some. -/
-private def Session.texts (s : Session) (inputs : List Spec.Slot) : Option (List (String × Place)) :=
-  if s.P.places.any (·.2.part != .whole) || inputs.any (·.wire == .string) then some s.P.places else none
+/-- The parts of the tables, if the contract stores strings or this method receives some. -/
+private def Session.texts (s : Session) (inputs : List Spec.Slot) : Option (List (String × Piece)) :=
+  if s.P.parts.any (·.2 != .whole) || inputs.any (·.wire == .string) then some s.P.parts else none
 
 def Session.settle (s : Session) : MetaM Unit := do
   let n := (← s.debts.get).size
@@ -557,7 +560,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     (bad : Exec.Leaf → Option String) (condition : Expr → Expr → MetaM Expr)
     (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit))
     (known : Option (Name → Name → Exec.Leaf → Known) := none) (common : Array Common := #[]) (before : List Exec.Leaf := [])
-    (fitting := false) : TermElabM (Expr × Expr) := do
+    (fitting := false) (tables : Exec.Leaf → Except String Exec.Lowered := fun l => l.lower s.P) : TermElabM (Expr × Expr) := do
   let filter := hence.core.only.get (← getOptions)
   let basis := fun t => mkApp (.const ``Exec.Basis.table []) t
   let excluded := fun t => mkApp (.const ``Exec.Basis.barred []) t
@@ -587,7 +590,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     let mut seen : Option Expr := none
     let mut fitted : Option Fitted := none
     unless locked && debts.isEmpty do
-      match l.lower s.P with
+      match tables l with
       | .error e =>
         if debts.isEmpty && fitting then fitted ← fits s.P tag l
         if debts.isEmpty && known.isSome then
@@ -818,7 +821,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
     unless s.P.houses l do
       s.owe {reason := "layout", method := none, path := "", pc := 0, goal := s!"every value of {l.table} has a place in the storage"}
         m!"the layout has no place for some keys of {l.table}"
-  let code := if calls then s.code.cutting s.cuts else Exec.Code.ofBytes s.P.runtime
+  let code := if calls then s.code.cutting s.cuts else s.P.text
   let bad := fun (doors : List Nat) (l : Exec.Leaf) =>
     if calls then
       if l.minds s.P doors then none
@@ -847,7 +850,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
   let before ← if since.isEmpty then pure #[] else do
     unless hexOk since do throwError "hence.core.since is no hexadecimal number"
     let old := Core.hex since
-    let old := if calls then {s.P with runtime := old}.code.cutting s.cuts else Exec.Code.ofBytes old
+    let old := if calls then {s.P with runtime := old}.code.cutting s.cuts else {s.P with runtime := old}.text
     pure (ways.map fun (w,_) => match Exec.listed old fuel (s.start w) with | .ok ls => ls | .error _ => []).toArray
   let common ← s.common code ways walked before
   -- Methods first. Other calldata can run into a faulty method, which should be named.
@@ -886,17 +889,17 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         fun leaf low l => match l.owed, w with
           | some .window, .method m | some .window, .receive m => some <| path {
               package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.lone, graves := s.graves, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch
               texts := s.texts m.inputs}
           | some g, _ => some <| arrival (bounds := g matches .bounds ..) {
               package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, words := s.P.words, computed := s.P.recipes, limits := if w.doors s.P = [0] then s.P.limits else []
+              flow := flow, kind := l.kind, words := s.P.lone, graves := s.graves, computed := s.P.recipes, limits := if w.doors s.P = [0] then s.P.limits else []
               inputs := match w with | .method m | .receive m => m.inputs | _ => []}
           | none, .method m | none, .receive m =>
             let k : Known := {
               package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.lone, graves := s.graves, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch, quits := l.quits s.P
               limits := if w.doors s.P = [0] then s.P.limits else []
               texts := s.texts m.inputs}
@@ -905,7 +908,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         (match w with
           | .method m | .receive m => some fun leaf low l => {
               package := s.package, spec := s.P.spec, facts := s.root, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes}
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.lone, graves := s.graves, computed := s.P.recipes}
           | _ => none) common (before.getD i []) (fitting := true)
       parts := parts.set! i part
       proofs := proofs.set! i (← mkAppM ``Prod.mk #[way,part],proof)
@@ -974,11 +977,13 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
       (fun leaf low l => some fun g => do
         if l.kind == .returned && !l.carries s.P code then
           throwError "on this path the constructor does not return the runtime. Whether a deployment can take it was not examined"
+        if l.kind == .returned && !l.agrees s.P then
+          throwError "on this path the constructor returns code in which one field has different values, or part of a word"
         founding {
           package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
           flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true, computed := s.P.recipes
           start := code.length, texts := s.texts s.P.spec.creation.inputs} g)
-      (before := if (hence.core.since.get (← getOptions)).isEmpty then [] else leaves)
+      (before := if (hence.core.since.get (← getOptions)).isEmpty then [] else leaves) (tables := fun l => l.laid s.P)
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part
     theorem_ (name ++ `paths) (← inferType proof) proof
@@ -1005,7 +1010,7 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   let known := fun (first : Bool) (m : Spec.Method) (i : Nat) => ({
     package := s.package, spec := s.P.spec, clock := s.P.clock, facts := s.root, leaf := .anonymous, low := .anonymous
     method := method first i, flow := .anonymous, kind := .reverted, inputs := m.inputs
-    first := first, homes := homes
+    first := first, homes := homes, graves := s.graves
     limits := if (Exec.Way.method m).doors s.P = [0] then s.P.limits else []} : Known)
   let cases := fun (i : Nat) => name ++ Name.mkSimple s!"cases_{i}"
   let written := fun (i : Nat) => name ++ Name.mkSimple s!"written_{i}"

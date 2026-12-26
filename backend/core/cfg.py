@@ -6,7 +6,7 @@ straight run of checks stays inside one block for the scheduler.
 """
 from dataclasses import dataclass, field
 
-from . import evm, ir
+from . import evm, fixed, ir
 from .evm import MAX
 from .interp import reason
 from .ir import IRError
@@ -53,6 +53,7 @@ class Builder:
         self.blocks, self.leaves, self.defs = {}, {}, {}
         self.arrays, self.shared, self.loops = {}, {}, []
         self.constructor = constructor
+        self.graves = None          # for a constructor that fills holes: size of the runtime, and (first byte, number) of each
         self.scratch = 0
         self.block = self.new("entry", line=method.line)
 
@@ -163,6 +164,18 @@ class Builder:
                 self.defs[n.out[0]] = self.defs.get(r, ("copy", (r,)))
         elif op in ir.ENV:
             self.leaves[n.out[0]] = (op,)
+        elif op == "hole":
+            self.leaves[n.out[0]] = op, *n.args
+        elif op == "pick":
+            first, index = n.args
+            first, index = (first+index, None) if isinstance(index, int) else (first, index)
+            table = f"$table{first}"
+            self.leaves[table] = "table", first
+            at = table if index is None else \
+                self.add("add", self.pure("mul", index, fixed.STEP, line=line), table, out=True, line=line)
+            self.scratch = max(self.scratch, 32)
+            self.add("codecopy", 0, at, 32, write=(0, 32), line=line)
+            self.add("mload", 0, out=n.out[0], read=(0, 32), line=line)
         elif op == "argsize":
             if self.constructor:
                 self.leaves["codesize"] = "codesize",
@@ -231,6 +244,27 @@ class Builder:
                 self.mstore(32*i, x, line)
             self.block.term = "leave", (n.args[0] if n.args else 0,)
         elif op == "return":
+            if self.constructor and self.graves:
+                # The words go into the copy of the runtime that is returned. It stands above all other memory.
+                size, places = self.graves
+                memory = lambda k: self.leaves.get(n.args[k], ("",))
+                # A narrow hole gets its bytes from a word in memory: an argument, or one that is stored below the copy.
+                cells = {k: 32*i for i, k in enumerate(dict.fromkeys(k for _, k, w in places if w < 32 and memory(k)[0] != "mem"))}
+                start = 32*len(cells)
+                image = lambda at, size: (("image", at), ("image", at+size))
+                for k, at in cells.items():
+                    self.add("mstore", ("image", at), n.args[k], write=image(at, 32), line=line)
+                self.add("codecopy", ("image", start), ("runtime",), size, write=image(start, size), line=line)
+                for at, k, w in places:
+                    if w == 32:
+                        self.add("mstore", ("image", start+at), n.args[k], write=image(start+at, 32), line=line)
+                        continue
+                    source = ("image", cells[k]+32-w) if k in cells else memory(k)[1]+32-w
+                    read = image(cells[k]+32-w, w) if k in cells else (source, source+w)
+                    self.add("mcopy", ("image", start+at), source, w, read=read, write=image(start+at, w), line=line)
+                self.add("return", ("image", start), size, read=image(start, size), line=line)
+                self.block.term = "exit",
+                return
             if self.constructor:
                 self.block.insts.append(Inst("deploy", line=line))
                 self.block.term = "exit",
@@ -756,7 +790,7 @@ class Graph:
             changed = False
             for b in self.blocks.values():
                 keep = [i for i in b.insts if i.out in used or i.op in ("store", "mstore", "log", "call",
-                        "staticcall", "create", "guard", "return", "revert", "stop", "deploy", "invoke", "perform", "codecopy")]
+                        "staticcall", "create", "guard", "return", "revert", "stop", "deploy", "invoke", "perform", "codecopy", "mcopy")]
                 changed |= len(keep) != len(b.insts)
                 b.insts = keep
             for b in self.blocks.values():

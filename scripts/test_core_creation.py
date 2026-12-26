@@ -43,7 +43,13 @@ def string(at, text=TEXT, length=None):
 
 
 def feed(node, a, hints):
-    slot, = hints["layout"]["entries"][hints["places"]["feed"]["entry"]]["scalar"]
+    """The address that the constructor kept, in the storage or at each of its places in the code."""
+    place = hints["places"]["feed"]
+    if "code" in place:
+        code = bytes.fromhex(node.rpc("eth_getCode", chain.address(a), "latest")[2:])
+        values = {int.from_bytes(code[at:at + n]) for at, n, *_ in place["code"]}
+        return values.pop() if len(values) == 1 else None
+    slot, = hints["layout"]["entries"][place["entry"]]["scalar"]
     return int(node.rpc("eth_getStorageAt", chain.address(a), hex(slot), "latest"), 16)
 
 

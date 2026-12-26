@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from heapq import heappop, heappush
 
+from . import fixed
 from .cfg import FAIL, IMPURE, RET, SWAPPED
 from .evm import OPS, constant
 
@@ -135,6 +136,7 @@ def reshape(source, target, loads, weight):
 class Leaf:
     code: bytes
     gas: int
+    size: int = None        # of the final code, if other bytes stand for it until then
 
 
 def leaf(kind, weight):
@@ -145,6 +147,10 @@ def leaf(kind, weight):
         case ("mem", off):
             code, gas = constant(off, weight)
             return Leaf(code + b"\x51", gas+3)
+        case ("hole", k, width):
+            return Leaf(fixed.mark("hole", k, width), 3, width+1)
+        case ("table", k):
+            return Leaf(fixed.mark("table", k), 3, 3)
         case (name,):
             op, _, _, gas = OPS[name]
             return Leaf(bytes([op]), gas)
@@ -160,7 +166,8 @@ class Scheduler:
         if isinstance(a, int):
             code, gas = constant(a, self.weight)
         elif a in self.leaves:
-            code, gas = self.leaves[a].code, self.leaves[a].gas
+            x = self.leaves[a]
+            return x.gas + self.weight*(len(x.code) if x.size is None else x.size)
         else:
             return None
         return gas + self.weight*len(code)
@@ -294,7 +301,7 @@ class Scheduler:
                 c |= closure[low.bit_length()-1]
             closure.append(c)
         anchors = [k for k, i in enumerate(insts) if i.op in IMPURE or i.op in
-                   ("guard", "return", "revert", "stop", "deploy", "mstore")]
+                   ("guard", "return", "revert", "stop", "deploy", "mstore", "mcopy")]
 
         def window(done):
             left = [k for k in anchors if not done >> k & 1][:4]

@@ -131,6 +131,18 @@ example (x y b : Nat) (hx : 0 < x) (hy : 0 < y) (hs : 0 < b) (h : b < y) :
 -- overflow test of a product through a division
 example (a b : Nat) (ha : a < modulus) (hb : b < modulus)
   (h : flag (b = 0) ||| flag (a*b%modulus/b = a) ≠ 0) : a*b%modulus = a*b := by core_arith
+-- the same with the factor on the left, as the legacy code generator of solc compares, and with names for the words
+example (a b p q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : p = a*b%modulus) (_ : q = p/b) (_ : ¬(¬a = q ∧ ¬b = 0)) :
+  b*a < modulus := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b p q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : p = a*b%modulus) (_ : q = p/b) (_ : ¬(¬a = q+1 ∧ ¬b = 0)) :
+  b*a < modulus := by core_arith
+-- the same through the largest factor that fits, as solc compares before 0.8.19
+example (a b q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : q = (modulus-1)/a) (_ : ¬(¬a = 0 ∧ q < b)) : a*b < modulus := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : q = (modulus-1)/a) (_ : ¬(¬a = 0 ∧ q+1 < b)) : a*b < modulus := by core_arith
 -- liquidity: proportional withdrawal
 example (r1 r2 b S : Nat) (h1 : r1 ≤ 10^30) (h2 : r2 ≤ 10^18) (hb : b < modulus) (hS : S < modulus) (hS0 : 0 < S)
   (cap : S ≤ 10^31) (h : flag (S < b) = 0) :

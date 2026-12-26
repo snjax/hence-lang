@@ -364,8 +364,10 @@ def logs(spec, address, items):
 
 
 def computed_fields(spec, out):
-    """The fields without a slot. They show only in what the methods return."""
-    gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"}-{f.name for p in out.places.values() for f in p.fields}
+    """The fields without a place. They show only in what the methods return. `chain.Pair` looks for the others, in the storage
+    or in the code."""
+    there = {f.name for p in out.places.values() for f in p.fields} | {field for _, _, (_, field, _) in out.holes}
+    gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"}-there
     assert gone <= {t for t, *_ in computed.candidates(spec, {})}, f"no slot for {gone}"
     return gone
 

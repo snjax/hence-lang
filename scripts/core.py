@@ -468,7 +468,12 @@ class Part:
     spec: dict = None           # what core_spec.lean says about the source
 
     def said(self):
-        return self.source, self.creation.hex(), self.runtime.hex()
+        return self.source, self.creation.hex(), grown(self.runtime, self.hints).hex()
+
+    def written(self):
+        """The fields in the code, as the report names them."""
+        return [{"contract": self.name, "field": name, "start": at, "length": n, **({"keys": keys} if keys else {})}
+                for name, at, n, keys in engraved(self.hints, len(self.runtime))]
 
 
 def possible(x):
@@ -497,10 +502,32 @@ def approved(source):
     return f"def source : String := {quote(source)}\ncore_spec spec := source\n"
 
 
+def engraved(hints, size):
+    """The entries that the constructor writes into the code: the field, where its bytes begin, how many they are, and the keys. Hence
+    and Solidity leave room for them in the code, `code`, and Vyper puts them behind it, `behind`. SIZE is the length of the code
+    without them."""
+    out = []
+    for name, p in hints["places"].items():
+        if "code" in p:
+            rows = [[int(number(x)) for x in row] for row in p["code"]]
+            if any(not 1 <= n <= 32 for _, n, *_ in rows):
+                raise ValueError(f"{name} does not take 1 to 32 bytes of the code")
+            out += [(name, at, n, keys) for at, n, *keys in rows]
+        elif "behind" in p:
+            out.append((name, size + int(number(p["behind"])), 32, []))
+    return sorted(out, key=lambda x: x[1])
+
+
+def grown(runtime, hints):
+    """The code with zeros for the fields that stand behind it."""
+    return runtime.ljust(max([0, *(at+n for _, at, n, _ in engraved(hints, len(runtime)))]), b"\0")
+
+
 def storage(hints):
     """Where the tables of a specification stand."""
     layout = hints["layout"]
-    entries, places, first, names = ways(layout, hints["places"])
+    stored = {name: p for name, p in hints["places"].items() if "code" not in p and "behind" not in p}
+    entries, places, first, names = ways(layout, stored)
     return {"layout": f"{{entries := {rows(entries)}, tagBytes := {number(layout['tagBytes'])}, "
                       f"fieldBits := {number(layout['fieldBits'])}{', slotFirst := true' if first else ''}{f', names := {rows(names)}' if names else ''}}}",
             "places": rows(place(name, p, places) for name, p in places.items())}
@@ -532,14 +559,17 @@ def record(fields):
 def data(part, limit, clock, initcode, specs, other={}):
     """The definitions of one contract and the names of its loops. Everything specific to the package
     is data. `initcode` and `specs` say by name what the others of the family are. `other` replaces fields."""
-    creation, runtime, hints = part.creation, part.runtime, part.hints
+    creation, hints = part.creation, part.hints
+    runtime, holes = grown(part.runtime, hints), engraved(hints, len(part.runtime))
     loose = [m["signature"] for m in hints["methods"] if m["gas"]["max"] is None]
     fields = {
         "spec": "spec", "runtime": "runtime", **storage(hints),
         "gas": rows(f"({quote(name)}, {number(ENDLESS if m['gas']['max'] is None and name in loose else m['gas']['max'])})" for name, m in
                     [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
         "idle": "idle", "block": str(limit), "clock": f"some {clock}" if clock else "none",
-              "laws": "core_laws spec", "limits": "limits", **({"unbounded": rows(map(quote, loose))} if loose else {})} | other
+              "laws": "core_laws spec", "limits": "limits", **({"unbounded": rows(map(quote, loose))} if loose else {})} | (
+              {"holes": rows(f"{{start := {at}, field := {quote(name)}" + (f", keys := {keys}" if keys else "") + (f", bytes := {n}" if n != 32 else "") + "}"
+                             for name, at, n, keys in holes)} if holes else {}) | other
     limits = "core_limits limits for spec\n"
     if part.version or part.replaces:
         # Only the certificates of other contracts speak about whole histories inside of a call.
@@ -1236,6 +1266,10 @@ def asked(package, name, hints):
 CREATIONS = ("The theorem covers every creation with exactly this creation code{} and any bytes behind it. If they encode arguments "
              "that the constructor accepts, the contract gets these arguments. Otherwise the creation fails. Surplus bytes are ignored. "
              "The theorem says nothing about a contract with the same runtime code that was created in another way.")
+ENGRAVED = ("The constructor writes these fields into the code. The theorem says that each of them stands in every place listed, with "
+            "as many bytes as the list says, that no call changes it, and that all other bytes are those of runtime.hex. A place behind "
+            "the end of runtime.hex makes the code of the contract longer than that file. So the code on the chain differs from "
+            "runtime.hex in these places, and runtimeSha256 is the hash of the file, not of that code.")
 DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it calls as {callee} was created with the creation code "
               "of this package and any arguments. The certificate cannot see this, so check the transaction that created that contract. "
               "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has. "
@@ -1324,6 +1358,14 @@ def agreed(found, family, limit, clock):
     if said != (*main.said(), limit, clock) or also != [part.said() for part in others] or served != [
             (part.name, *part.library.said()) for part in family.values() if part.library]:
         raise RuntimeError("the theorem is about a different package")
+    if found["engraved"] != [row for part in family.values() for row in part.written()]:
+        raise RuntimeError("the theorem has other fields in the code than the package")
+
+
+def engraving(family):
+    """Where the code on the chain differs from runtime.hex, if a contract has such a place."""
+    places = [row for part in family.values() for row in part.written()]
+    return {"engraved": dict(places=places, meaning=ENGRAVED)} if places else {}
 
 
 def surrounded(found, family):
@@ -1371,7 +1413,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
             "blockGasLimit": limit, "clock": clock, "moments": found["moments"], "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
-            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"] | {"shared": together(main.hints["places"])}, "computed": found["computed"], "unobserved": hidden, "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
+            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"] | {"shared": together(main.hints["places"])}, "computed": found["computed"], **engraving(family), "unobserved": hidden, "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
             "readings": main.readings,
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}

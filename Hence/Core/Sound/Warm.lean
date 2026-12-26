@@ -36,7 +36,7 @@ private theorem advance_warms {cost guard : Nat} {cpu : EVM.Frame} (warm : Warme
   · trivial
   · exact warm
 
-private theorem copy_warms (bs dst off size rest) {mem : Bool} : Warms p (copy p bs dst off size rest mem) := by
+private theorem copy_warms (bs dst off size rest) : Warms p (copy p bs dst off size rest) := by
   unfold copy
   dsimp only
   split
@@ -268,7 +268,7 @@ private theorem advance_ends {cost guard : Nat} {cpu : EVM.Frame} : Ends p (adva
   · trivial
 
 omit H in
-private theorem copy_ends (bs dst off size rest) {mem : Bool} : Ends p (copy p bs dst off size rest mem) := by
+private theorem copy_ends (bs dst off size rest) : Ends p (copy p bs dst off size rest) := by
   unfold copy
   dsimp only
   split

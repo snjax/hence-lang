@@ -31,10 +31,16 @@ class Place:
     fields: tuple
     transient: bool = False
     stride: int = 1 << 162  # distance between the banks of a direct record
+    code: tuple = ()        # fields that stand in the code: (name, number of the first hole, sizes of the keys, bytes, copied), see fixed.py
     joined: bool = False    # the tag occupies the 12 bytes above a first key of 160 bits
 
     def field(self, name):
         return next(f for f in self.fields if f.name == name)
+
+    def hole(self, name):
+        """The number of its first hole, the sizes of its keys, its bytes and whether every read copies it from one place behind the
+        code, if the field stands in the code."""
+        return next((f[1:] for f in self.code if f[0] == name), None)
 
     def slot(self, keys, field):
         """Concrete slot of a field, for tests and explanations."""
@@ -94,10 +100,19 @@ def pack(fields, enabled, words=()):
     return tuple(out), len(used)
 
 
-def allocate(families, weights=None, packing=True):
-    """Choose a class for every family. Heavier families get cheaper places."""
-    weights = weights or {}
-    places = {}
+def allocate(families, weights=None, packing=True, fixed=None, rows=()):
+    """Choose a class for every family. Heavier families get cheaper places. The fields in `fixed` need none, those in `rows`
+    have one place in the code for all reads, see fixed.py."""
+    weights, families = weights or {}, list(families)
+    from .fixed import entries
+    first, code = entries(fixed or {})[1], {}
+    for i, f in enumerate(families):
+        code[f.name] = tuple((x, first[f.name, x], fixed[f.name, x], (bits+7)//8, (f.name, x) in rows)
+                             for x, bits in f.fields if (f.name, x) in first)
+        words = (tuple(x for x in w if (f.name, x) not in first) for w in f.words)
+        families[i] = replace(f, fields=tuple(x for x in f.fields if (f.name, x[0]) not in first), words=tuple(w for w in words if w))
+    places = {f.name: Place(f.name, "code", 0, f.keys, ()) for f in families if not f.fields}
+    families = [f for f in families if f.fields]
     for transient in (False, True):
         group = [f for f in families if f.transient == transient and f.name != NAME]
         group.sort(key=lambda f: -weights.get(f.name, 0))
@@ -136,13 +151,13 @@ def allocate(families, weights=None, packing=True):
         if f.name == NAME:
             places[f.name] = Place(f.name, "scalar", SEAT, (), pack(f.fields, False)[0])
     check(places.values())
-    return places
+    return {n: replace(p, code=code.get(n, ())) for n, p in places.items()}
 
 
 def check(places):
     """The decidable well-formedness condition of the layout."""
     for transient in (False, True):
-        group = [p for p in places if p.transient == transient]
+        group = [p for p in places if p.transient == transient and p.kind != "code"]
         spans, tags = [], set()
         for p in group:
             for f in p.fields:

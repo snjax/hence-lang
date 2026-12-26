@@ -111,7 +111,7 @@ def fixedOpcode : Nat → Bool
   | 0x00 | 0x01 | 0x02 | 0x03 | 0x04 | 0x05 | 0x06 | 0x07 | 0x08 | 0x09 | 0x0a | 0x0b
   | 0x10 | 0x11 | 0x12 | 0x13 | 0x14 | 0x15 | 0x16 | 0x17 | 0x18 | 0x19 | 0x1a | 0x1b | 0x1c | 0x1d
   | 0x34 | 0x35 | 0x36 | 0x38 | 0x39
-  | 0x50 | 0x51 | 0x52 | 0x53 | 0x56 | 0x57 | 0x58 | 0x59 | 0x5b | 0x5f
+  | 0x50 | 0x51 | 0x52 | 0x53 | 0x56 | 0x57 | 0x58 | 0x59 | 0x5b | 0x5e | 0x5f
   -- EIP-141 INVALID always takes the exceptional fallback, at every stack depth.
   | 0xf3 | 0xfd | 0xfe => true
   | _ => false
@@ -131,6 +131,11 @@ theorem further_some {op g : Nat} {s t : List Nat} (h : further op s = some (g,t
     0 < g ∧ (op = 0x05 ∨ op = 0x07 ∨ op = 0x08 ∨ op = 0x0a ∨ op = 0x0b ∨ op = 0x1d) := by
   unfold further at h
   split at h <;> cases h <;> exact ⟨by omega,by decide⟩
+
+/-- As in EVM.Frame, the final word can omit trailing zeros. MSIZE and
+    expansion costs both round the represented length up to whole words. -/
+def Storage.extend (m : Bytes) (off n : Nat) : Bytes :=
+  if n = 0 ∨ off+n ≤ m.length then m else m ++ List.replicate (off+n-m.length) 0
 
 def step (code : Bytes) (i : Input) (f : Frame) : Action :=
   let go := fun (g : Nat) (s : List Nat) =>
@@ -181,6 +186,11 @@ def step (code : Bytes) (i : Input) (f : Frame) : Action :=
   | 0x58, s => go 2 (f.pc::s)
   | 0x59, s => go 2 (32*words f.memory.length::s)
   | 0x5b, s => go 1 s
+  -- EIP-5656 reads the original bytes, also when the ranges overlap. The price covers the growth over both ranges.
+  -- An empty range makes neither grow.
+  | 0x5e, dst::src::n::s =>
+    .next (3+3*words n+expand f.memory (max dst src) n)
+      ⟨f.pc+1,s,put (Storage.extend f.memory src n) dst (slice f.memory src n)⟩
   | 0x5f, s => go 2 (0::s)
   | 0xf3, off::n::_ => .halt (expand f.memory off n) false (slice f.memory off n)
   | 0xfd, off::n::_ => .halt (expand f.memory off n) true (slice f.memory off n)

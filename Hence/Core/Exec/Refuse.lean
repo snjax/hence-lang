@@ -486,15 +486,18 @@ end Spec
 
 open Spec
 
-/-- Every entry fits its storage word. This holds in every state that a storage
-represents, see `Package.Stands.stored`. -/
+/-- Every entry fits its storage word or its bytes in the code. This holds in every state that a storage
+and a code represent, see `Package.Stands.stored`. -/
 def Package.Stored (P : Package) (s : Spec.State) : Prop :=
-  ∀ c, P.layout.Valid c → P.cells s c < modulus
+  (∀ c, P.layout.Valid c → P.cells s c < modulus) ∧ ∀ h ∈ P.holes, h.part.of (s h.field h.keys) < 256^h.bytes
+
+theorem Package.Fixed.small {P : Package} {code : EVM.Bytes} {s : Spec.State} (fixed : P.Fixed code s) :
+    ∀ h ∈ P.holes, h.part.of (s h.field h.keys) < 256^h.bytes := fun h m => fixed h m ▸ read_lt _ _
 
 theorem Package.Stands.stored {P : Package} [Hash] {asked : List EVM.Bytes} {a : World.Address}
     {j : World.Execution.State} {s : Spec.State} {left : Nat → Nat} (wf : P.layout.WellFormed) (h : P.Stands asked a j s left)
-    (words : ∀ k, k < modulus → j.ledger.state.current a k < modulus) : P.Stored s := by
-  intro c valid
+    (words : ∀ k, k < modulus → j.ledger.state.current a k < modulus) {code : EVM.Bytes} (fixed : P.Fixed code s) : P.Stored s := by
+  refine ⟨fun c valid => ?_,fixed.small⟩
   by_cases known : P.layout.Asked asked c
   · rw [← h.read valid known]
     exact words _ (Storage.Layout.slot_lt wf valid)
@@ -505,7 +508,7 @@ theorem Package.Stored.entry {P : Package} {s : Spec.State} (h : P.Stored s) (x 
     (E : Storage.Entry) (ks : List Nat) (place : (P.among x.2.entry x.2.field)[i]? = some x) (whole : x.2.part = .whole)
     (at_ : P.layout.entries[x.2.entry]? = some E) : E.Admits ks x.2.field → s x.1 ks < modulus := by
   intro ok
-  have := h ⟨x.2.entry,ks,x.2.field⟩ ⟨E,at_,ok⟩
+  have := h.1 ⟨x.2.entry,ks,x.2.field⟩ ⟨E,at_,ok⟩
   refine Nat.lt_of_le_of_lt ?_ this
   rw [← hold_spread]
   refine Nat.le_trans ?_ (P.hold_part (c := ⟨x.2.entry,ks,x.2.field⟩) (List.mem_of_getElem? place))
@@ -513,6 +516,36 @@ theorem Package.Stored.entry {P : Package} {s : Spec.State} (h : P.Stored s) (x 
   unfold Exec.spread
   rw [whole,Nat.shiftLeft_eq]
   exact Nat.le_mul_of_pos_right _ (Nat.two_pow_pos _)
+
+/-- These numbers are keys of a table whose keys have these bounds. -/
+def Spec.Inside : List Nat → List (Option Nat) → Prop
+  | [], [] => True
+  | k :: ks, b :: bs => k < b.getD modulus ∧ Inside ks bs
+  | _, _ => False
+
+theorem Spec.Inside.keys : ∀ {ks : List Nat} {ts : List Spec.Ty}, Inside ks (ts.map (·.bound)) →
+    ks.length = ts.length ∧ ∀ x ∈ ks.zip ts, x.1 < x.2.bound.getD modulus
+  | [], [], _ => ⟨rfl,by simp⟩
+  | [], _ :: _, h | _ :: _, [], h => h.elim
+  | k :: ks, t :: ts, h => by
+    have ⟨len,small⟩ := Inside.keys h.2
+    refine ⟨congrArg (·+1) len,?_⟩
+    rw [List.zip_cons_cons,List.forall_mem_cons]
+    exact ⟨h.1,small⟩
+
+/-- An entry that stands in the code fits a word. -/
+theorem Package.Stored.grave {P : Package} {s : Spec.State} (h : P.Stored s) (t : Spec.Table) (bs : List (Option Nat)) (ks : List Nat)
+    (ok : (P.graven t && P.holes.all fun h => decide (h.bytes ≤ 32)) = true) (is : t.keys.map (·.bound) = bs) :
+    Spec.Inside ks bs → s t.name ks < modulus := by
+  intro inside
+  subst is
+  simp only [Package.graven,Bool.and_eq_true,List.all_eq_true (l := P.holes),decide_eq_true_eq] at ok
+  have ⟨len,small⟩ := inside.keys
+  obtain ⟨g,m,e⟩ := List.any_eq_true.mp (List.all_eq_true.mp ok.1.2 ks (Spec.keyLists_mem len small))
+  simp only [Bool.and_eq_true,beq_iff_eq] at e
+  have := h.2 g m
+  rw [e.1.1,e.1.2,e.2] at this
+  exact Nat.lt_of_lt_of_le this (Nat.pow_le_pow_right (by decide) (ok.2 g m) : 256^g.bytes ≤ 256^32)
 
 /-- What is known before an entry: empty tables, or a valid state. It is within the limits if the method runs
 only while the contract rests. Nothing is said about the limits if a call can leave the method open. -/

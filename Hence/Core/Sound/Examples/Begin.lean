@@ -10,8 +10,15 @@ open EVM (Bytes Hash)
 
 variable [Hash] {cs : List Child} {F : Origins} {before : List Bytes} {w : Chain} {a : World.Address} {C : Child}
 
-theorem code (there : (a,C) ∈ w.ours) (other : w.state.ledger.code a ≠ C.package.runtime) : ¬ Standing cs F before w :=
+theorem code (there : (a,C) ∈ w.ours) (other : ¬ C.package.Image (w.state.ledger.code a)) : ¬ Standing cs F before w :=
   fun h => have ⟨_,_,_,_,at_⟩ := h.rests a C there; other at_.code
+
+/-- The states that `F` names have other values for the fields that stand in the code. -/
+theorem engraved (there : (a,C) ∈ w.ours) {S : Spec.State → Prop} (from_ : F a C = some S)
+    (other : ∀ s, S s → ¬ C.package.Fixed (w.state.ledger.code a) s) : ¬ Standing cs F before w := fun h => by
+  obtain ⟨T,s,e,here,at_⟩ := h.rests a C there
+  rw [from_] at e; cases e
+  exact other s here (at_.fixed s rfl)
 
 theorem hidden (there : (a,C) ∈ w.ours) {k : Nat} (nobody : C.package.layout.Outside before k)
     (some_ : (account a w.state).storage k ≠ 0) : ¬ Standing cs F before w :=

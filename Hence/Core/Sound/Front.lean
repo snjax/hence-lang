@@ -40,6 +40,7 @@ structure Fronts (P : Package) (R : Bytes) (n : Nat) : Prop where
   rule : Spec.seatRule n ∈ P.spec.invariants
   lands : 116 ∈ bodyPlaces P.runtime
   free : P.guard = none
+  filled : P.holes = []
 
 /-- The conditions of `Fronts` as a computation. -/
 def _root_.Hence.Core.Package.fronts (P : Package) (R : Bytes) (n : Nat) : Bool :=
@@ -49,15 +50,15 @@ def _root_.Hence.Core.Package.fronts (P : Package) (R : Bytes) (n : Nat) : Bool 
     twins R V (bodyPlaces V) [59] && twins R V (headPlaces ++ bodyPlaces V) [36,59] &&
     V[36]?.getD 0 == 0xfd && V[59]?.getD 0 == 0 &&
     P.seats &&
-    P.spec.invariants.contains (Spec.seatRule n) && (bodyPlaces V).contains 116 && P.guard.isNone
+    P.spec.invariants.contains (Spec.seatRule n) && (bodyPlaces V).contains 116 && P.guard.isNone && P.holes.isEmpty
 
 theorem fronts_sound (h : P.fronts R n = true) : Fronts P R n := by
   unfold Package.fronts at h
   simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,List.all_eq_true,List.contains_iff_mem,
-    Option.isNone_iff_eq_none] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨a,b⟩,c⟩,d⟩,e⟩,f⟩,g⟩,h⟩,i⟩,p⟩,k⟩,l⟩,m⟩ := h
+    Option.isNone_iff_eq_none,List.isEmpty_iff] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨a,b⟩,c⟩,d⟩,e⟩,f⟩,g⟩,h⟩,i⟩,p⟩,k⟩,l⟩,m⟩,n_⟩ := h
   have full : (prologue n).take 118 = prologue n := rfl
-  exact ⟨⟨a.trans full.symm,c,d⟩,⟨b,c,e⟩,f,g,⟨h,i⟩,p,k,l,m⟩
+  exact ⟨⟨a.trans full.symm,c,d⟩,⟨b,c,e⟩,f,g,⟨h,i⟩,p,k,l,m,n_⟩
 
 theorem account_install : account me (install me V j) = {account me j with code := V} := by
   unfold account install blockTime
@@ -90,8 +91,8 @@ theorem next_kept (h : step p = .next q) : Given p q := by
     split at h
     · contradiction
     · cases h; exact ⟨rfl,id⟩
-  have copied {src : Bytes} {dst off size : Nat} {rest : List Nat} {mem : Bool} {q : Process}
-      (h : copy p src dst off size rest mem = .next q) : Given p q := by
+  have copied {src : Bytes} {dst off size : Nat} {rest : List Nat} {q : Process}
+      (h : copy p src dst off size rest = .next q) : Given p q := by
     unfold copy at h
     dsimp only at h
     split at h
@@ -144,8 +145,8 @@ theorem next_depth (h : step p = .next q) : q.journal.depth = p.journal.depth :=
     split at h
     · contradiction
     · cases h; exact same
-  have copied {src : Bytes} {dst off size : Nat} {rest : List Nat} {mem : Bool} {q : Process}
-      (h : copy p src dst off size rest mem = .next q) : q.journal.depth = p.journal.depth := by
+  have copied {src : Bytes} {dst off size : Nat} {rest : List Nat} {q : Process}
+      (h : copy p src dst off size rest = .next q) : q.journal.depth = p.journal.depth := by
     unfold copy at h
     dsimp only at h
     split at h
@@ -276,7 +277,7 @@ theorem Fronts.call (F : Fronts P R n) (cert : P.Runtime) (own : Own me f) (nati
   obtain ⟨owner,here⟩ := own
   subst here
   have ready : P.Ready asked f.codeAt (install f.codeAt P.runtime j) s :=
-    ⟨at_.code,at_.phase.2.1,at_.phase.2.2,at_.keyed _ rfl,at_.words,at_.brief,at_.quiet,tick⟩
+    ⟨at_.code,at_.fixed _ rfl,at_.phase.2.1,at_.phase.2.2,at_.keyed _ rfl,at_.words,at_.brief,at_.quiet,tick⟩
   have entry : Seen P.runtime (headPlaces ++ bodyPlaces P.runtime) (start j f).cpu.pc :=
     .inl (List.mem_append_left _ List.mem_cons_self)
   obtain ⟨o,t,ran,meets,after⟩ := cert.call ready ⟨owner,rfl,native,sane.gas,sane.value,sane.data⟩ funds sane.ether

@@ -67,15 +67,16 @@ def memory(size):
 
 
 class Walk:
-    def __init__(self, code, loops, joins, functions, splits, helps, top=0):
+    def __init__(self, code, loops, joins, functions, splits, helps, holes=(), top=0):
         """loops: head pc -> (bound, stack positions that vary). top: end of all arrays.
 
         joins: pc -> stack positions that differ between incoming paths.
         functions: entry pc -> number of parameters, below the return address on the stack.
         splits: pc of a branch -> the pc where its paths meet and go on as one.
         helps: pc of a call of a library -> the gas of its method.
+        holes: where the constructor puts words into the code. Nobody knows them here.
         """
-        self.splits, self.helps = splits, helps
+        self.splits, self.helps, self.holes = splits, helps, holes
         self.joins, self.functions, self.summaries, self.top = joins, functions, {}, top
         self.code, self.loops, self.fresh, self.steps = code, loops, 0, 0
         self.dests, pc = set(), 0
@@ -171,7 +172,7 @@ class Walk:
                 return Cost(gas, calls, {}, size)
             if name.startswith("push"):
                 n = op-0x5f
-                stack.insert(0, int.from_bytes(self.code[pc+1:pc+1+n], "big"))
+                stack.insert(0, ("hole", pc+1) if pc+1 in self.holes else int.from_bytes(self.code[pc+1:pc+1+n], "big"))
                 gas += 3 if n else 2
                 pc += 1+n
                 continue
@@ -295,9 +296,9 @@ class Walk:
         return count(a) <= 60
 
 
-def claims(runtime, program, loops, tops, joins=None, functions=None, splits=None, helps=None):
+def claims(runtime, program, loops, tops, joins=None, functions=None, splits=None, helps=None, holes=()):
     """Bounds per method signature and for all other inputs, with the prices of rounds and of ways that meet."""
-    w = Walk(runtime, loops, joins or {}, functions or {}, splits or {}, helps or {})
+    w = Walk(runtime, loops, joins or {}, functions or {}, splits or {}, helps or {}, holes)
     while True:
         before = dict(w.rounds), dict(w.arms)
         found = bounds(w, program, tops)

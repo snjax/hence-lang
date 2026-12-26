@@ -265,8 +265,8 @@ structure Standing [Hash] (cs : List Child) (F : Origins) (before : List Bytes) 
   known : ∀ a C, (a,C) ∈ w.ours → C ∈ cs
   one : ∀ a C D, (a,C) ∈ w.ours → (a,D) ∈ w.ours → C = D
   native : ∀ a C, (a,C) ∈ w.ours → precompile a = false
-  /-- The account has the code of the package, its storage holds this state and nothing else, the state is valid, and
-      nobody is inside the contract. -/
+  /-- The account has the code of the package, with the fields of this state that stand in the code, its storage holds this
+      state and nothing else, the state is valid, and nobody is inside the contract. -/
   rests : ∀ a C, (a,C) ∈ w.ours → ∃ S s, F a C = some S ∧ S s ∧ C.package.At before (account a w.state) (.idle s)
   /-- `F` names no contract that is not there. -/
   there : ∀ a C, F a C ≠ none → (a,C) ∈ w.ours
@@ -572,23 +572,24 @@ structure Frames (P : Package) : Prop where
     Fairly me (P.rules asked me) vs → P.Served vs → Fed f.gas (P.claim f.data) (P.foreign vs)
 
 /-- The storage says everything about the state. `Package.At` ties a state to the storage by `Represents` and `Valid`.
-    If two states are tied to the same storage like this, every field has the same value in both, for all keys that are
+    A field that stands in the code is tied to it by `Fixed`.
+    If two states are tied to the same storage and code like this, every field has the same value in both, for all keys that are
     words of their types. So no field is missing in what the theorem says about the storage. A field without a slot of
     its own follows from the others by an invariant. -/
 def _root_.Hence.Core.Package.Determined (P : Package) : Prop :=
-  ∀ [Hash] {asked : List Bytes} {storage left : Nat → Nat} {s t : Spec.State},
-    Represents P.layout asked storage (P.cells s) left → Spec.Valid P.spec s →
-    Represents P.layout asked storage (P.cells t) left → Spec.Valid P.spec t →
+  ∀ [Hash] {asked : List Bytes} {storage left : Nat → Nat} {code : Bytes} {s t : Spec.State},
+    Represents P.layout asked storage (P.cells s) left → P.Fixed code s → Spec.Valid P.spec s →
+    Represents P.layout asked storage (P.cells t) left → P.Fixed code t → Spec.Valid P.spec t →
     ∀ T ∈ P.spec.tables, ∀ ks, Spec.keysFit (T.keys.map Spec.Ty.key) ks → s T.name ks = t T.name ks
 
 /-- So the sum over a table is a function of the storage too: it has the same value in two states that are tied to the same
     storage. It counts one entry for each object, that is for each list of keys that fit the types of the table. -/
 theorem _root_.Hence.Core.Package.Determined.sum {P : Package} (d : P.Determined) (formed : P.spec.formed = true) [Hash]
-    {asked : List Bytes} {storage left : Nat → Nat} {s t : Spec.State}
-    (a : Represents P.layout asked storage (P.cells s) left) (hs : Spec.Valid P.spec s)
-    (b : Represents P.layout asked storage (P.cells t) left) (ht : Spec.Valid P.spec t)
+    {asked : List Bytes} {storage left : Nat → Nat} {code : Bytes} {s t : Spec.State}
+    (a : Represents P.layout asked storage (P.cells s) left) (fs : P.Fixed code s) (hs : Spec.Valid P.spec s)
+    (b : Represents P.layout asked storage (P.cells t) left) (ft : P.Fixed code t) (ht : Spec.Valid P.spec t)
     {T : Spec.Table} (mem : T ∈ P.spec.tables) {n : Nat} (h : Spec.Total s T.name T.keys n) : Spec.Total t T.name T.keys n :=
-  h.adds.congr fun k fit => d b ht a hs T mem k (by rwa [Spec.keys_words (Spec.formed_keys formed mem)])
+  h.adds.congr fun k fit => d b ft ht a fs hs T mem k (by rwa [Spec.keys_words (Spec.formed_keys formed mem)])
 
 /-- Everything that is computed for a family of contracts. A single contract is
     a family of one. -/

@@ -29,8 +29,8 @@ private theorem advance_remains {cost guard : Nat} {cpu : EVM.Frame} {k : State}
   · trivial
   · exact ⟨rfl,rfl⟩
 
-private theorem copy_remains (bs dst off size rest) {mem : Bool} :
-    Remains p (copy p bs dst off size rest mem) := by
+private theorem copy_remains (bs dst off size rest) :
+    Remains p (copy p bs dst off size rest) := by
   unfold copy
   dsimp only
   split

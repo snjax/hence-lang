@@ -59,7 +59,7 @@ def Leaf.Begins (P : Package) [Hash] (l : Leaf) (σ : Val) (o : Order) : Prop :=
   match l.kind with
   | .fault => False
   | .reverted => ∃ why, flow.Fails why ∧ .reverted (l.data.den σ) = Abi.exit P.spec why
-  | .returned => l.data.den σ = P.runtime ∧ ∃ r, flow = .done r ∧ Spec.Valid P.spec r.state ∧
+  | .returned => P.Image (l.data.den σ) ∧ ∃ r, flow = .done r ∧ Spec.Valid P.spec r.state ∧ P.Fixed (l.data.den σ) r.state ∧
       l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       Represents P.layout σ.asked (l.state.writes.over σ fun _ => 0) (P.cells r.state)
 
@@ -90,10 +90,22 @@ structure Package.Built (P : Package) (init : Bytes) (need : Nat) : Prop where
   /-- A longer initcode is never valid. The arguments count as well. -/
   size : init.length + Abi.size P.spec.creation.inputs ≤ 49152
   deposit : EVM.Deployment.validCode P.runtime = true
+  /-- The first byte of the code is known. -/
+  clear : P.holes.all (0 < ·.start) = true
   usual : P.Usual
   explored : ∃ n ls, Exec.exec (Exec.Code.ofBytes init) n (Exec.initRoute init.length).start = .ok ls ∧
     ∀ l ∈ ls, l.plain = true ∧ l.state.need ≤ need ∧
       l.state.cost + EVM.Deployment.deposit P.runtime ≤ need ∧ l.Builds P init
+
+/-- Whether the machine takes the code does not depend on the holes, and neither does what it costs. -/
+theorem Package.Image.taken {P : Package} {code : Bytes} (h : P.Image code) (ok : EVM.Deployment.validCode P.runtime = true)
+    (clear : P.holes.all (0 < ·.start) = true) :
+    EVM.Deployment.validCode code = true ∧ EVM.Deployment.deposit code = EVM.Deployment.deposit P.runtime := by
+  unfold EVM.Deployment.validCode EVM.Deployment.deposit at *
+  have front : code.head? = P.runtime.head? := by
+    rw [List.head?_eq_getElem?,List.head?_eq_getElem?]
+    exact h.2 0 fun x m => .inl (of_decide_eq_true (List.all_eq_true.mp clear x m))
+  rw [h.1,front]; exact ⟨ok,rfl⟩
 
 theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
     (built : P.Built init need) : P.Constructor init need where
@@ -167,14 +179,15 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
         omega
       | returned =>
         simp only [Exec.Leaf.Begins,k,frame,base,asks] at g
-        obtain ⟨data,r,flow,valid,logs,rep⟩ := g
+        obtain ⟨data,r,flow,valid,fixed,logs,rep⟩ := g
+        have ⟨takes,price_⟩ := data.taken built.deposit built.clear
         change ∃ b, (if EVM.Deployment.validCode (l.data.den σ) = true ∧
           EVM.Deployment.deposit (l.data.den σ) ≤ left then
             some (Birth.created (deposited o.me (l.data.den σ) q.journal)) else some .exhausted) =
           some b ∧ _
-        rw [data]
+        rw [price_]
         by_cases enough : EVM.Deployment.deposit P.runtime ≤ left
-        · rw [ite_eq_left ⟨built.deposit,enough⟩]
+        · rw [ite_eq_left ⟨takes,enough⟩]
           have cur : q.journal.ledger.state.current o.me = l.state.writes.over σ fun _ => 0 := by
             have := links.store
             rw [ep,frame] at this
@@ -192,11 +205,16 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
           have rest : o.left (P.initcode init o) = left - EVM.Deployment.deposit P.runtime := by
             unfold Order.left
             rw [show eval (o.entry (P.initcode init o)) (start _ (o.frame (P.initcode init o))) = _ from stop,k]
-            exact congrArg (left - EVM.Deployment.deposit ·) data
-          refine ⟨_,rfl,.done _ r ⟨_,Exec.after_nil _,flow⟩ ?_ ⟨ite_eq_left rfl,?_,?_,fun x _ => congrFun tran x,fun _ e => ?_,?_,?_,valid⟩ ?_ ?_⟩
+            exact congrArg (left - ·) price_
+          refine ⟨_,rfl,.done _ r ⟨_,Exec.after_nil _,flow⟩ ?_ ⟨?_,fun _ e => ?_,?_,?_,fun x _ => congrFun tran x,fun _ e => ?_,?_,?_,valid⟩ ?_ ?_⟩
           · refine links.logs.trans ?_
             rw [out,show σ.world 0 = j from base,accounts,logs]
             rfl
+          · change P.Image (if o.me = o.me then _ else _)
+            rw [ite_eq_left rfl]; exact data
+          · cases e
+            change P.Fixed (if o.me = o.me then _ else _) _
+            rw [ite_eq_left rfl]; exact fixed
           · intro x _
             change q.journal.ledger.state.current o.me x < _
             rw [cur]

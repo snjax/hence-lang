@@ -73,6 +73,7 @@ def package(folder, source, verified, driver=core_suite.DRIVER, callees=None):
     Without `callees` the contract must not call others at all."""
     more, source = options(source, callees or ()), ROOT / source
     init, runtime = (core_suite.read_hex(folder / f"{k}.hex") for k in ("creation", "runtime"))
+    runtime = core_local.image(runtime, json.loads((folder / "hints.json").read_text()))
     if verified:
         report = verified if verified is not True else core_suite.accept(driver, "verify", source, folder, "--block-gas-limit", LIMIT, *more)
         found = core_suite.check_package(report, folder, source, LIMIT, others=callees or ())
@@ -95,7 +96,7 @@ def exact_limits(rpc, sender, creation, runtime, history, gas):
               "gas": hex(intrinsic(creation, True) + gas["constructor"] if "constructor" in gas else 2_000_000)}
     receipt = rpc.send(launch)
     address = receipt["contractAddress"]
-    need(receipt["status"] == "0x1" and rpc.call("eth_getCode", address, "latest") == "0x" + runtime.hex(),
+    need(receipt["status"] == "0x1" and core_local.matches(rpc.call("eth_getCode", address, "latest"), runtime),
          "the deployment needs more gas than its bound")
     used = {}
     for i, (tx, ok, output, logs) in enumerate(history):

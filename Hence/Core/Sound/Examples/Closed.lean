@@ -85,6 +85,7 @@ theorem build : package.Built init 617 where
   formed := by decide
   size := by decide
   deposit := by decide
+  clear := by decide
   usual c args ok := Abi.create_encoded (by decide) (by decide) (by decide) ok c
   explored := by
     refine ⟨20,((exec (Code.ofBytes init) 20 (initRoute init.length).start).toOption.getD []),rfl,?_⟩
@@ -102,8 +103,9 @@ theorem build : package.Built init 617 where
       dsimp only
       rw [ite_eq_right (fun h => h.elim (Nat.not_lt_zero _) nofun)]
       exact creates _
-    refine ⟨?_,⟨.empty,[],[]⟩,done,⟨fun _ h => absurd h List.not_mem_nil,
-      fun _ h => absurd h List.not_mem_nil⟩,rfl,stands _ _⟩
+    have none_ : package.holes = [] := rfl
+    have valid : Spec.Valid spec .empty := ⟨fun _ h => absurd h List.not_mem_nil,fun _ h => absurd h List.not_mem_nil⟩
+    refine ⟨(Package.image_iff none_).mpr ?_,⟨.empty,[],[]⟩,done,valid,Package.fixed_none none_ _ _,rfl,stands _ _⟩
     · change EVM.slice (EVM.write 32 (6250493 % EVM.modulus)) 29 3 ++ [] = runtime
       decide
 

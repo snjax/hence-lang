@@ -70,10 +70,32 @@ def static(rpc, tx, helper, step):
     assert child.get("output", "0x") == ("0x" if step.writes else step.output), (step, child)
 
 
+class Image(bytes):
+    """A runtime with holes that the constructor fills. `holes` has the first byte of each one and how many it has."""
+    holes = ()
+
+
+def image(runtime, hints):
+    out = Image(runtime)
+    out.holes = [(at, n) for p in hints["places"].values() for at, n, *_ in p.get("code", ())]
+    return out
+
+
+def matches(code, runtime):
+    """Whether deployed code, as a number in text form, is this runtime outside of its holes."""
+    code = bytearray.fromhex(code[2:])
+    for at, size in getattr(runtime, "holes", ()):
+        code[at:at+size] = bytes(size)
+    return code == runtime
+
+
 def deploy(rpc, sender, data, runtime):
-    receipt = execute(rpc, {"from": sender, "data": data, "gas": hex(2_000_000)}, (True, "0x" + runtime.hex()))
+    tx = {"from": sender, "data": data, "gas": hex(2_000_000)}
+    ok, code = rpc.query(tx)
+    assert ok and matches(code, runtime)
+    receipt = execute(rpc, tx, (True, code))
     address = receipt["contractAddress"]
-    assert rpc.call("eth_getCode", address, "latest") == "0x" + runtime.hex()
+    assert rpc.call("eth_getCode", address, "latest") == code
     return address, int(receipt["gasUsed"], 16)
 
 

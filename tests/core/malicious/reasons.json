@@ -167,6 +167,11 @@
   ]
  },
  "Nursery": {
+  "callee": [
+   "the certified child has another maker",
+   "the package of the child has its maker one byte too far",
+   "the package of the child is silent about its maker"
+  ],
   "condition": [
    "a child with a shorter code",
    "a child with ether",
@@ -178,7 +183,8 @@
    "another address is stored",
    "another argument",
    "the child is called",
-   "the child twice"
+   "the child twice",
+   "the constructor of the child writes another maker"
   ],
   "layout": [
    "a slot of no entry before the creation"

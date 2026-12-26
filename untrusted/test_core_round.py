@@ -284,6 +284,7 @@ class Replay(unittest.TestCase):
         (folder / "abi.json").write_text(json.dumps([dict(type="function", name="clock", inputs=[], outputs=[dict(type="uint256")])]))
         (folder / "creation.hex").write_text("6007600a5f3960075ff3" + runtime)
         (folder / "runtime.hex").write_text(runtime)
+        (folder / "hints.json").write_text("{}")
         plan = {"accounts": ["alice"], "tokens": {}, "contracts": {}, "deploy": {"sender": "alice", "args": []}}
 
         def step(time, seen):

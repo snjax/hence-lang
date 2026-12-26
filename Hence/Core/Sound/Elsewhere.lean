@@ -12,9 +12,9 @@ open World.Calls World.Execution Storage Sound
 
 namespace Open
 
-/-- Computed: no contract of the family has the code of a library. -/
+/-- Computed: no contract of the family has the code of a library, whatever stands in its holes. -/
 def Separate (cs : List Child) : Prop :=
-  ∀ C ∈ cs, ∀ L ∈ C.package.libraries, ∀ D ∈ cs, D.package.runtime ≠ L.runtime
+  ∀ C ∈ cs, ∀ L ∈ C.package.libraries, ∀ D ∈ cs, D.package.differs L.runtime = true
 
 instance (cs : List Child) : Decidable (Separate cs) := inferInstanceAs (Decidable (∀ C ∈ cs, _))
 
@@ -39,8 +39,8 @@ theorem Certificate.elsewhere {cs : List Child} (cert : Certificate cs) (separat
   have code := codes x m t b e a D there
   subst same
   rcases (closed v mem inside).2 x m L look t b e with h | h
-  · exact separate _ (known _ mine) L (Package.library_mem look) D member (code.symm.trans h.code)
-  · exact cert.code D member (code.symm.trans h.code)
+  · exact Package.differs_image (separate _ (known _ mine) L (Package.library_mem look) D member) (h.code ▸ code)
+  · exact code.solid (cert.code D member) h.code
 
 end Open
 end Hence.Core

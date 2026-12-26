@@ -161,6 +161,26 @@ theorem grow_extend (m : Bytes) (off n : Nat) :
     rw [ite_eq_right (fun z => h (.inl z)),List.length_append,List.length_replicate]
     omega
 
+/-- A copy within the memory makes it grow over both ranges. -/
+private theorem grow_move (m : Bytes) (dst src n : Nat) (d : Bytes) (len : d.length = n) :
+    memCost (EVM.put (EVM.Storage.extend m src n) dst d).length ≤ memCost m.length + EVM.expand m (max dst src) n := by
+  apply grow
+  have := put_length (EVM.Storage.extend m src n) dst d
+  rw [len] at this
+  have low := Nat.le_max_left dst src
+  have high := Nat.le_max_right dst src
+  generalize max dst src = top at *
+  unfold EVM.Storage.extend at this ⊢
+  by_cases z : n = 0
+  · rw [ite_eq_left z] at this ⊢; rw [ite_eq_left (.inl z)] at this ⊢; exact this
+  rw [ite_eq_right z] at this ⊢
+  split at this
+  next h => rw [ite_eq_left h]; omega
+  next h =>
+    rw [ite_eq_right h]
+    rw [List.length_append,List.length_replicate] at this
+    omega
+
 section
 
 private def Paid (f : EVM.Frame) : EVM.Action → Prop
@@ -178,6 +198,11 @@ private theorem Paid.put {off n : Nat} {d : Bytes} (len : d.length = n) :
     Paid f (.next (c + EVM.expand f.memory off n) ⟨pc,xs,EVM.put f.memory off d⟩) := by
   have := grow_put f.memory off n d len
   change memCost (EVM.put f.memory off d).length ≤ _ + (_ + _)
+  omega
+private theorem Paid.move {dst src n : Nat} {d : Bytes} (len : d.length = n) :
+    Paid f (.next (c + EVM.expand f.memory (max dst src) n) ⟨pc,xs,EVM.put (EVM.Storage.extend f.memory src n) dst d⟩) := by
+  have := grow_move f.memory dst src n d len
+  change memCost (EVM.put (EVM.Storage.extend f.memory src n) dst d).length ≤ _ + (_ + _)
   omega
 private theorem Paid.halt {r : Bool} {d : Bytes} : Paid f (.halt c r d) := trivial
 private theorem Paid.fail : Paid f .exception := trivial
@@ -204,6 +229,7 @@ private theorem paid (code : Bytes) (i : EVM.Input) (f : EVM.Frame) :
     | exact Paid.other
     | exact Paid.put (slice_length ..)
     | exact Paid.put (EVM.write_length ..)
+    | exact Paid.move (slice_length ..)
     | split
 
 private theorem paidS [H : Hash] (code : Bytes) (i : EVM.Input) (e : EVM.Storage.Env)
@@ -274,40 +300,16 @@ private theorem advance_moves {cost guard : Nat} {cpu : EVM.Frame} {k : State}
     change p.env.gas - cost + memCost cpu.memory.length ≤ _
     omega
 
-private theorem copy_moves (bs : Bytes) (dst off size : Nat) (rest : List Nat) (mem : Bool) :
-    Moves p (copy p bs dst off size rest mem) := by
+private theorem copy_moves (bs : Bytes) (dst off size : Nat) (rest : List Nat) :
+    Moves p (copy p bs dst off size rest) := by
   unfold copy
   dsimp only
   split
   · trivial
   refine advance_moves rfl ?_
   dsimp only
-  have two : ∀ m : Bytes, m.length ≤ (if size = 0 then p.cpu.memory.length else
-      max p.cpu.memory.length (cond mem (max dst off) dst + size)) →
-      memCost (EVM.put m dst (EVM.slice bs off size)).length ≤
-        memCost p.cpu.memory.length + EVM.expand p.cpu.memory (cond mem (max dst off) dst) size := by
-    intro m le
-    apply grow
-    have := put_length m dst (EVM.slice bs off size)
-    rw [slice_length] at this
-    have big : dst ≤ cond mem (max dst off) dst := by
-      cases mem
-      · exact Nat.le_refl _
-      · exact Nat.le_max_left ..
-    by_cases z : size = 0
-    · rw [ite_eq_left z] at this le ⊢; omega
-    · rw [ite_eq_right z] at this le ⊢; omega
-  refine Nat.le_trans (two _ ?_) (by omega)
-  cases mem with
-  | false => simp only [Bool.false_eq_true,↓reduceIte]; split <;> omega
-  | true =>
-    simp only [↓reduceIte,cond]
-    unfold EVM.Storage.extend
-    split
-    next h => rcases h with h | h <;> split <;> omega
-    next h =>
-      rw [ite_eq_right (fun z => h (.inl z)),List.length_append,List.length_replicate]
-      omega
+  have := grow_put p.cpu.memory dst size (EVM.slice bs off size) (slice_length ..)
+  omega
 
 private theorem frame_memory (p : Process) (m : Message) :
     p.cpu.memory.length ≤ m.memorySize p.cpu.memory ∧

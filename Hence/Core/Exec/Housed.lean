@@ -129,16 +129,27 @@ theorem Spec.keysFit_small : ∀ {ts : List Spec.Ty} {ks : List Nat}, ts.all (·
       simpa only [eq,Option.getD_some] using one
     · exact small x m
 
-/-- Two valid states with the same storage have the same tables. So no table and no part of a string is missing in
+/-- Two states with the same code have the same value in every field that stands there. -/
+theorem Package.graven_same {P : Package} {t : Spec.Table} (graven : P.graven t = true) {s u : Spec.State}
+    {code : EVM.Bytes} (fs : P.Fixed code s) (fu : P.Fixed code u) {ks : List Nat} (len : ks.length = t.keys.length)
+    (small : ∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) : s t.name ks = u t.name ks := by
+  simp only [Package.graven,Bool.and_eq_true] at graven
+  obtain ⟨h,mem,is⟩ := List.any_eq_true.mp (List.all_eq_true.mp graven.2 ks (Spec.keyLists_mem len small))
+  simp only [Bool.and_eq_true,beq_iff_eq] at is
+  have := (fs h mem).symm.trans (fu h mem)
+  rwa [is.1.1,is.1.2,is.2] at this
+
+/-- Two valid states with the same storage and the same code have the same tables. So no table and no part of a string is missing in
 what `Stands` and `Valid` say. -/
 theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table} (mem : t ∈ P.spec.tables)
-    {s u : Spec.State} (same : ∀ c, P.layout.Valid c → P.cells s c = P.cells u c) (hs : Spec.Valid P.spec s)
-    (hu : Spec.Valid P.spec u) {ks : List Nat} (len : ks.length = t.keys.length)
+    {s u : Spec.State} (same : ∀ c, P.layout.Valid c → P.cells s c = P.cells u c)
+    {code : EVM.Bytes} (fs : P.Fixed code s) (fu : P.Fixed code u) (hs : Spec.Valid P.spec s) (hu : Spec.Valid P.spec u) {ks : List Nat} (len : ks.length = t.keys.length)
     (small : ∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) : s t.name ks = u t.name ks := by
   have all := ok
   simp only [Package.housed,Bool.and_eq_true,List.all_eq_true,Bool.or_eq_true] at all
-  rcases all.2.2 t mem with placed | computed
+  rcases all.2.2 t mem with (placed | graven) | computed
   · exact P.placed_same ok placed same len small hs hu mem
+  · exact Package.graven_same graven fs fu len small
   simp only [Package.computed,Bool.and_eq_true,List.isEmpty_iff] at computed
   obtain ⟨none_,computed⟩ := computed
   obtain ⟨i,rule,fixes⟩ := List.any_eq_true.mp computed
@@ -149,7 +160,9 @@ theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
     obtain ⟨v,there,h⟩ := List.any_eq_true.mp h.2
     simp only [Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at h
     obtain ⟨⟨rfl,flat⟩,placed⟩ := h
-    exact P.placed_same ok placed same (by rw [flat]; rfl) (by simp) hs hu there
+    rcases (Bool.or_eq_true _ _).mp placed with placed | graven
+    · exact P.placed_same ok placed same (by rw [flat]; rfl) (by simp) hs hu there
+    · exact Package.graven_same graven fs fu (by rw [flat]; rfl) (by simp)
   rcases (Bool.or_eq_true _ _).mp fixes with fixes | sums
   · exact Spec.fixes_same beside fixes (hs.2 i rule) (hu.2 i rule)
   refine Spec.sums_same beside (fun T types h ks real => ?_) sums (hs.2 i rule) (hu.2 i rule)

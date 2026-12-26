@@ -562,6 +562,10 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
     ("libraries",.arr (← (P :: others.map (·.2.package)).flatMapM fun P => librariesJson known P).toArray),
     ("storage",.mkObj [("queries",q),("bound",bound)]),
     ("computed",.arr ((P :: others.map (·.2.package)).flatMap computed).toArray),
+    -- what `runtime` has in these places does not count
+    ("engraved",.arr ((P :: others.map (·.2.package)).flatMap fun Q => Q.holes.map fun h =>
+      Json.mkObj ([("contract",(Q.spec.name : Json)),("field",(h.field : Json)),("start",(h.start : Json)),("length",(h.bytes : Json))] ++
+        if h.keys.isEmpty then [] else [("keys",toJson h.keys)])).toArray),
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
       ("runtime",hexOf C.package.runtime)]).toArray),
     ("clock",clock.map toJson |>.getD .null),

@@ -49,13 +49,13 @@ structure Code where
   cuts : List Cut := []
   /-- Nothing follows the bytes, so the code knows its own length. -/
   whole : Bool := false
-  /-- Where 32 bytes begin that the constructor filled in. Here they are not known. -/
-  holes : List Nat := []
+  /-- Where the constructor filled bytes in, and how many. Here they are not known. -/
+  holes : List (Nat × Nat) := []
 
 namespace Code
 
 /-- No hole reaches into these `w` bytes. -/
-def clear (c : Code) (k w : Nat) : Bool := c.holes.all fun h => k+w ≤ h || h+32 ≤ k
+def clear (c : Code) (k w : Nat) : Bool := c.holes.all fun h => k+w ≤ h.1 || h.1+h.2 ≤ k
 
 /-- A byte that is known. -/
 def byte (c : Code) (i : Nat) : Option UInt8 := if c.clear i 1 then c.bytes[i]? else none
@@ -156,22 +156,22 @@ theorem ofWhole_self (bs : Bytes) : (ofWhole bs).For bs :=
 
 /-! ### Code with holes -/
 
-/-- The places where a jump may land, whatever stands in the holes. A hole is the data of a PUSH32. If it is anything else,
+/-- The places where a jump may land, whatever stands in the holes. A hole is all the data of a PUSH. If it is anything else,
 the list ends there. -/
-def lands (hs : List Nat) : Nat → Nat → Bytes → List Nat
+def lands (hs : List (Nat × Nat)) : Nat → Nat → Bytes → List Nat
   | _, _, [] => []
   | pc, skip, b :: bs =>
-    if pc ∈ hs ∧ skip ≠ 32 then [] else
+    if hs.any (fun h => h.1 = pc ∧ skip ≠ h.2) then [] else
     if skip = 0 then (if b = 0x5b then [pc] else []) ++ lands hs (pc+1) (width b.toNat) bs else
     lands hs (pc+1) (skip-1) bs
 
 /-- The code of a contract whose constructor fills these holes. -/
-def ofHoles (bs : Bytes) (hs : List Nat) : Code :=
+def ofHoles (bs : Bytes) (hs : List (Nat × Nat)) : Code :=
   if hs = [] then ofBytes bs else {bytes := bs.toArray, dest := table bs.length (lands hs 0 0 bs), holes := hs}
 
 /-- The same bytes outside of the holes. -/
-def Alike (hs : List Nat) (bs image : Bytes) : Prop :=
-  image.length = bs.length ∧ ∀ i, (∀ h ∈ hs, i < h ∨ h+32 ≤ i) → image[i]? = bs[i]?
+def Alike (hs : List (Nat × Nat)) (bs image : Bytes) : Prop :=
+  image.length = bs.length ∧ ∀ i, (∀ h ∈ hs, i < h.1 ∨ h.1+h.2 ≤ i) → image[i]? = bs[i]?
 
 private def scan (st : Nat × Nat × List Nat) (b : UInt8) : Nat × Nat × List Nat :=
   if st.2.1 = 0 then (st.1+1,width b.toNat,if b = 0x5b then st.1 :: st.2.2 else st.2.2) else (st.1+1,st.2.1-1,st.2.2)
@@ -192,9 +192,9 @@ private theorem scan_keeps (bs : Bytes) (st : Nat × Nat × List Nat) {d : Nat} 
     · exact h
 
 /-- Inside of a hole the rest of the data is left to skip. -/
-private theorem lands_mem (hs : List Nat) (bs image : Bytes) (pc skip : Nat) (ds : List Nat)
-    (len : image.length = bs.length) (same : ∀ i, (∀ h ∈ hs, pc+i < h ∨ h+32 ≤ pc+i) → image[i]? = bs[i]?)
-    (inside : ∀ h ∈ hs, h < pc → pc < h+32 → skip = h+32-pc) {d : Nat} (m : d ∈ lands hs pc skip bs) :
+private theorem lands_mem (hs : List (Nat × Nat)) (bs image : Bytes) (pc skip : Nat) (ds : List Nat)
+    (len : image.length = bs.length) (same : ∀ i, (∀ h ∈ hs, pc+i < h.1 ∨ h.1+h.2 ≤ pc+i) → image[i]? = bs[i]?)
+    (inside : ∀ h ∈ hs, h.1 < pc → pc < h.1+h.2 → skip = h.1+h.2-pc) {d : Nat} (m : d ∈ lands hs pc skip bs) :
     d ∈ (image.foldl scan (pc,skip,ds)).2.2 := by
   induction bs generalizing image pc skip ds with
   | nil => cases m
@@ -206,7 +206,9 @@ private theorem lands_mem (hs : List Nat) (bs image : Bytes) (pc skip : Nat) (ds
     split at m
     · cases m
     next good =>
-    have next (i : Nat) (free : ∀ h ∈ hs, pc+1+i < h ∨ h+32 ≤ pc+1+i) : image[i]? = bs[i]? := by
+    have good : ∀ h ∈ hs, h.1 = pc → skip = h.2 := fun h x e => Classical.not_not.mp fun no =>
+      good (List.any_eq_true.mpr ⟨h,x,decide_eq_true ⟨e,no⟩⟩)
+    have next (i : Nat) (free : ∀ h ∈ hs, pc+1+i < h.1 ∨ h.1+h.2 ≤ pc+1+i) : image[i]? = bs[i]? := by
       have := same (i+1) fun h x => by have := free h x; omega
       rwa [List.getElem?_cons_succ,List.getElem?_cons_succ] at this
     have short : image.length = bs.length := Nat.succ.inj len
@@ -214,15 +216,15 @@ private theorem lands_mem (hs : List Nat) (bs image : Bytes) (pc skip : Nat) (ds
     split at m
     · next zero =>
       subst zero
-      have out : ∀ h ∈ hs, pc+0 < h ∨ h+32 ≤ pc+0 := fun h x => by
+      have out : ∀ h ∈ hs, pc+0 < h.1 ∨ h.1+h.2 ≤ pc+0 := fun h x => by
         have a := inside h x
-        have b : ¬ pc = h := fun e => good ⟨e ▸ x,by decide⟩
+        have b := good h x
         omega
       have e : c = b := by have := same 0 out; simpa using this
       subst e
       unfold scan
       rw [ite_eq_left rfl]
-      have clean : ∀ h ∈ hs, h < pc+1 → pc+1 < h+32 → width c.toNat = h+32-(pc+1) := fun h x lt le => by
+      have clean : ∀ h ∈ hs, h.1 < pc+1 → pc+1 < h.1+h.2 → width c.toNat = h.1+h.2-(pc+1) := fun h x lt le => by
         have := out h x; omega
       rcases List.mem_append.mp m with m | m
       · refine scan_keeps _ _ ?_
@@ -236,13 +238,19 @@ private theorem lands_mem (hs : List Nat) (bs image : Bytes) (pc skip : Nat) (ds
       rw [ite_eq_right pos]
       refine ih _ _ _ _ short next (fun h x lt le => ?_) m
       dsimp only at lt le ⊢
-      by_cases e : h = pc
-      · subst e
-        have : skip = 32 := Classical.not_not.mp fun no => good ⟨x,no⟩
+      by_cases e : h.1 = pc
+      · have := good h x e
         omega
       · have := inside h x (by omega) (by omega); omega
 
-theorem ofHoles_for {bs image : Bytes} {hs : List Nat} (h : Alike hs bs image) : (ofHoles bs hs).For image := by
+theorem ofHoles_size (bs : Bytes) (hs : List (Nat × Nat)) : (ofHoles bs hs).bytes.size = bs.length := by
+  unfold ofHoles; split <;> simp [ofBytes]
+
+/-- The same code with the knowledge that nothing follows it. -/
+theorem For.entire {c : Code} {image : Bytes} (h : c.For image) (size : image.length = c.bytes.size) :
+    {c with whole := true}.For image := ⟨h.at_,h.push,h.dest,fun _ => size⟩
+
+theorem ofHoles_for {bs image : Bytes} {hs : List (Nat × Nat)} (h : Alike hs bs image) : (ofHoles bs hs).For image := by
   unfold ofHoles
   split
   · next none_ =>

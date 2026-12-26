@@ -23,7 +23,7 @@ def Exec.Help.Right (h : Help) (L : LibraryAt) : Prop :=
 
 /-- `helps` describes the libraries that the package names, at the same places. -/
 structure Package.Aided (P : Package) (helps : List Help) : Prop where
-  place : ∀ h ∈ helps, P.runtime[h.pc]? = some 0xfa
+  place : ∀ h ∈ helps, P.text.byte h.pc = some 0xfa
   named : ∀ {pc : Nat} {h : Help}, helps.find? (·.pc = pc) = some h →
     ∃ L, P.libraries.find? (·.calls.contains pc) = some L ∧ L.address = h.address ∧ h.Right L
   others : ∀ {pc : Nat}, helps.find? (·.pc = pc) = none → P.libraries.find? (·.calls.contains pc) = none

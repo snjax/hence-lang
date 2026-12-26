@@ -298,7 +298,11 @@ def market(node, token, pool, factory, calls):
             a = w.child(f, *pool)
             assert w.call(people[1], f, "createExchange", c), "the factory fails"
             assert int.from_bytes(w.reply, "big") == a
-            assert w.node.rpc("eth_getCode", chain.address(a), "latest") == "0x"+pool[1].runtime.hex()
+            code = bytearray.fromhex(w.node.rpc("eth_getCode", chain.address(a), "latest")[2:])
+            for at, n, (_, field, _) in pool[1].holes:
+                assert int.from_bytes(code[at:at+n]) == {"token": c, "factory": f}[field], f"the child has another {field} in its code"
+                code[at:at+n] = bytes(n)
+            assert code == pool[1].runtime
             pools.append(a)
         assert not w.call(people[1], f, "createExchange", coins[0]), "a second market for one token"
         assert not w.call(people[1], f, "createExchange", 0)

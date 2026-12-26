@@ -660,7 +660,7 @@ def package(folder, path, spec, family, limit, clock):
     callees, deployment = core.surrounded(report, family)
     premises = [{k: x[k] for k in ("contract", "assumption", "method", "condition")} for x in report["premises"]]
     return module, {"creationSha256": core.digest(main.creation), "runtimeSha256": core.digest(main.runtime), "blockGasLimit": limit, "clock": clock,
-              "callees": callees, "deployment": deployment, "premises": premises} | {x: report[x] for x in ("axioms", "native", "solvers")}
+              "callees": callees, "deployment": deployment, "premises": premises} | core.engraving(family) | {x: report[x] for x in ("axioms", "native", "solvers")}
 
 
 UNCLEAR = "its statement has an error"

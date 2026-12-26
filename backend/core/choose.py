@@ -24,6 +24,7 @@ from .ir import IRError
 BYTE = 216              # gas for the creation of one byte of code, with its calldata
 PRICES = 54, 200, 1000, 4320            # expected calls that set the price of a byte for the scheduler
 RUNGS = 50, 200, 1000, 5000, 20000, 100000, 1000000
+COPY, PULL = 9, 16      # bytes of a read of the code from one place, and the gas that it costs more than a PUSH
 COLD = 2000             # a claim that grows by this much may stand for one more cold slot
 
 
@@ -66,9 +67,34 @@ def reduce(program, options, library):
     return replace(best.program, others=(), kept=kept)
 
 
+def gather(program, options, library):
+    """The program whose code has one place for all reads of a fixed field, where this pays for itself.
+
+    A copy from there takes 9 bytes and 19 gas, a PUSH 3 gas and the width of the field. Which one is cheaper depends on how
+    often the compiler really writes the value, so both forms are measured. Like the computed fields, the choice does not
+    depend on the expected calls."""
+    options = replace(options, runs=codegen.Options.runs, search=False)
+    best, tried = None, set()
+    while True:
+        best = best or codegen.compiled(program, options, None, library)
+        saved = {}
+        for _, width, (family, name, _) in best.holes:
+            saved[family, name] = saved.get((family, name), -codegen.fixed.STEP)+width+1-COPY
+        saved = {f: n for f, n in saved.items() if f not in tried and n*BYTE > PULL*options.runs}
+        if not saved:
+            return best.program
+        tried.add(field := max(saved, key=lambda f: (saved[f], f)))
+        out = codegen.compiled(replace(best.program, rows=best.program.rows | {field}), options, None, library)
+        before, after = claims(best), claims(out)
+        if [m for m, c in after.items() if c is None] == [m for m, c in before.items() if c is None] and \
+                target(out, after, options, options.runs) < target(best, before, options, options.runs):
+            best = out
+
+
 def size(routine):
     """About as many bytes as the routine takes."""
-    return sum(len(i) if isinstance(i, bytes) else {"ref": 3, "label": 1}.get(i[0], 0) for i in routine.items())
+    return sum(len(i) if isinstance(i, bytes) else i[2]+1 if i[0] == "hole" else {"ref": 3, "label": 1}.get(i[0], 0)
+               for i in routine.items())
 
 
 def routines(build):

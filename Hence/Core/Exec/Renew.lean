@@ -23,7 +23,7 @@ structure VerifiedReplaceable (source : String) (v : Spec.Version) (B : Replacea
 /-- The most that a call pays before it hands the storage over. -/
 def Package.handing (P : Package) (sig : String) (steps : Nat) : Nat :=
   ((Exec.ways P.spec).filter (Sound.isWay sig)).foldl (init := 0) fun n w =>
-    match Exec.exec (.ofBytes P.runtime) steps (w.route P.spec).start with
+    match Exec.exec P.text steps (w.route P.spec).start with
     | .ok ls => ls.foldl (fun n l => if l.kind == .returned then max n l.state.cost else n) n
     | .error _ => n
 
@@ -60,6 +60,7 @@ def Succession.conditions (C : Succession) : List (String × Bool) := [
   ("every line of the upgrade writes a place of its own",C.upgrade.orderly C.keep),
   ("the change of the storage is the declared one",decide (C.mover.spec = C.upgrade.move C.keep)),
   ("the second version changes the storage itself",C.mover.runtime == C.new.runtime && C.mover.guard.isNone),
+  ("the second version has no field in its code",C.mover.holes.isEmpty && C.new.holes.isEmpty),
   ("the method that changes the storage has the name of the one that upgrades",(C.upgrade.mover C.keep).canonical == C.sig),
   ("the change finds the storage of the first version",
     Sound.placed C.mover C.old (C.old.spec.tables.map fun t => (t.name,t.name)) [] (C.upgrade.fresh C.keep)),
@@ -78,8 +79,8 @@ theorem Succession.passes_sound {C : Succession} (h : C.passes = true) (base : C
     (single : C.mover.Single (C.upgrade.mover C.keep)) (sound : C.upgrade.Sound C.new.spec) : C.Checked := by
   simp only [Succession.passes,Succession.conditions,List.all_cons,List.all_nil,Bool.and_true,Bool.and_eq_true,
     decide_eq_true_eq,bne_iff_ne,ne_eq,beq_iff_eq,Option.isNone_iff_eq_none] at h
-  obtain ⟨was,⟨alone,free⟩,other,still,orderly,move,⟨same,unlocked⟩,name,before,after,tidy,typed,seated,seatBefore,seatAfter⟩ := h
-  exact ⟨base,was,next,alone,other,still,free,orderly,move,same,single,name,unlocked,before,after,tidy,typed,seated,seatBefore,
+  obtain ⟨was,⟨alone,free⟩,other,still,orderly,move,⟨same,unlocked⟩,filled,name,before,after,tidy,typed,seated,seatBefore,seatAfter⟩ := h
+  exact ⟨base,was,next,alone,other,still,free,orderly,move,same,filled.imp List.isEmpty_iff.mp List.isEmpty_iff.mp,single,name,unlocked,before,after,tidy,typed,seated,seatBefore,
     seatAfter,sound⟩
 
 /-- What two verified versions prove. `init` creates the second one by itself, and `init'` the first one, which
@@ -221,7 +222,7 @@ def Session.single (s : Session) (name : Name) : TermElabM Unit := do
   let E ← define method (.const ``Spec.Method []) (toExpr m)
   let title := s!"{m.canonical}, change of the storage"
   s.cases title flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
-  match Exec.exec (.ofBytes s.P.runtime) fuel (w.route s.P.spec).start with
+  match Exec.exec s.P.text fuel (w.route s.P.spec).start with
   | .error e => s.owe {reason := refusal e, method := some m.canonical, path := "", pc := 0, goal := e} m!"{title}: the code cannot be followed, {e}"
   | .ok leaves =>
     let (part,proof) ← s.paths 0 title (some m.canonical) leaves (w.doors s.P) (w.claim s.P) 0
@@ -229,7 +230,7 @@ def Session.single (s : Session) (name : Name) : TermElabM Unit := do
       (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,mkApp (.const ``Exec.Way.method []) E,leaf,low])
       fun leaf low l => some <| path {
         package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
-        flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes}
+        flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.lone, computed := s.P.recipes}
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part
     theorem_ (name ++ `paths) (← inferType proof) proof

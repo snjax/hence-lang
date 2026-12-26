@@ -10,7 +10,7 @@ so a mistake here gives no wrong certificate.
 from dataclasses import replace
 from itertools import combinations
 
-from . import ir, opt
+from . import codegen, ir, opt
 from .evm import MAX
 
 COLD, WRITE, NEW = 2100, 2900, 20000    # the first access to a slot, a change of it, and a change from zero
@@ -186,6 +186,7 @@ def share(program, options):
     if program.version or program.follows:      # the next version has to find each field where it is
         return program
     names = opt.Names()
+    code = codegen.engraved(program, names) if options.fixed else {}
     methods = [*program.methods, *([program.receive] if program.receive else [])]
     weight = lambda m: options.weights.get(m.signature, 1)
     profile = [(weight(m), False, *uses(program, m, names)) for m in methods]
@@ -195,6 +196,9 @@ def share(program, options):
     for f in program.families.values():
         for x, bits in f.fields:
             homes[f.name, x] = f
+            if (f.name, x) in code:             # it needs no slot, and its place in the code is as wide as its type
+                kinds.setdefault((f.keys, f.transient), {})[f.name, x] = bits
+                continue
             top = program.tops.get(x)
             if program.logical and x not in program.tops:
                 bits = 256
@@ -202,7 +206,8 @@ def share(program, options):
     rename, families = {}, {n: [] for n in program.families}
     for (_, transient), fields in kinds.items():
         # What a contract holds only during a call stays as it is.
-        words = [frozenset([f]) for f in fields] if transient else groups(fields, profile)
+        words = [frozenset([f]) for f in fields] if transient else \
+            [frozenset([f]) for f in fields if f in code]+groups({f: n for f, n in fields.items() if f not in code}, profile)
         order = list(fields)
         used = {f: sum(s*t.get(k, 0) for s, _, r, w in profile for t in (r, w) for k in t if k[0] == f) for f in fields}
         for w in sorted(words, key=lambda w: min(map(order.index, w))):

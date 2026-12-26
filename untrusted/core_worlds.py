@@ -19,7 +19,7 @@ import test_core_pool as pool
 import test_core_stock as stock_test
 from backend.core import chain, interp
 import core_tries
-from core_expected import Contract, Expected, Revert, Solution
+from core_expected import Contract, Expected, Revert, Solution, standing
 from core_suite import swap, unchecked
 
 SWAP, MARKET, TOKEN = "examples/core/Exchange.hence", "examples/core/uniswap/Exchange.hence", "examples/fixed/Token.hence"
@@ -162,7 +162,7 @@ class Packages(pool.Worlds):
             if b not in client.seen:
                 client.seen.add(b)
                 code = self.codes.get(b) or self.known[contract.spec["name"]].runtime
-                if self.node.rpc("eth_getCode", chain.address(b), "latest") != "0x" + code.hex():
+                if self.node.rpc("eth_getCode", chain.address(b), "latest") != "0x" + standing(contract, code).hex():
                     raise Difference(f"{shown}: the code of {contract.spec['name']} is another one")
         return ok, reply
 

@@ -45,6 +45,15 @@ structure LibraryAt where
   calls : List Nat
   deriving DecidableEq
 
+/-- Bytes of the code that the constructor fills with an entry of a table, as a number. The entry never changes afterwards. -/
+structure Hole where
+  start : Nat
+  field : String
+  keys : List Nat := []
+  bytes : Nat := 32
+  part : Piece := .whole
+  deriving DecidableEq, Repr
+
 /-- The approved specification, the candidate bytes and the compiler's choice
 of a storage layout and gas bounds. -/
 structure Package where
@@ -86,9 +95,53 @@ structure Package where
   gas that anybody has is known to be enough for them. The report shows no bound, and each of them has a proof that some call
   succeeds, see `Affordable` and `Package.Usable`. -/
   unbounded : List String := []
+  /-- Fields that stand in the code and not in the storage. What `runtime` has there does not count. -/
+  holes : List Hole := []
 
 namespace Package
 variable (P : Package)
+
+/-- The runtime, whatever stands in the holes. -/
+def Image (code : EVM.Bytes) : Prop :=
+  code.length = P.runtime.length ∧
+  ∀ i, (∀ h ∈ P.holes, i < h.start ∨ h.start+h.bytes ≤ i) → code[i]? = P.runtime[i]?
+
+/-- Each hole holds its entry. -/
+def Fixed (code : EVM.Bytes) (s : Spec.State) : Prop :=
+  ∀ h ∈ P.holes, read h.bytes (code.drop h.start) = h.part.of (s h.field h.keys)
+
+variable {P} in
+/-- Without holes the code is the runtime. -/
+theorem image_iff (none_ : P.holes = []) {code : EVM.Bytes} : P.Image code ↔ code = P.runtime := by
+  refine ⟨fun h => List.ext_getElem? fun i => h.2 i ?_,fun h => h ▸ ⟨rfl,fun _ _ => rfl⟩⟩
+  rw [none_]; exact nofun
+
+/-- Computed: a byte outside the holes is another one, or the length is. -/
+def differs (code : EVM.Bytes) : Bool :=
+  code.length != P.runtime.length ||
+    ((code.zip P.runtime).zipIdx.any fun ((a,b),i) => a != b && P.holes.all fun h => i < h.start || h.start+h.bytes ≤ i)
+
+variable {P} in
+theorem differs_image {code : EVM.Bytes} (h : P.differs code = true) (img : P.Image code) : False := by
+  simp only [differs,Bool.or_eq_true,bne_iff_ne,List.any_eq_true] at h
+  rcases h with size | ⟨⟨⟨a,b⟩,i⟩,m,other⟩
+  · exact size img.1
+  · simp only [Bool.and_eq_true,bne_iff_ne,List.all_eq_true,Bool.or_eq_true,decide_eq_true_eq] at other
+    have at_ := (List.mem_zipIdx_iff_getElem?.mp m)
+    rw [List.getElem?_zip_eq_some] at at_
+    have same := img.2 i other.2
+    rw [at_.1,at_.2] at same
+    exact other.1 (Option.some.inj same)
+
+theorem image_self : P.Image P.runtime := ⟨rfl,fun _ _ => rfl⟩
+
+variable {P} in
+theorem fixed_none (none_ : P.holes = []) (code : EVM.Bytes) (s : Spec.State) : P.Fixed code s := by
+  unfold Fixed; rw [none_]; exact nofun
+
+variable {P} in
+theorem Image.solid {code : EVM.Bytes} (h : P.Image code) (some_ : P.runtime ≠ []) : code ≠ [] := fun e =>
+  some_ (List.length_eq_zero_iff.mp (h.1.symm.trans (by rw [e]; rfl)))
 
 /-- No proof used anything about the answers of other contracts. -/
 def Unaided : Prop := P.peers = [] ∧ P.laws = [] ∧ P.libraries = []

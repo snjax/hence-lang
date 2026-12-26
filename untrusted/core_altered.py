@@ -37,8 +37,9 @@ class Altered:
             self.stories = {"constructor": list(self.told(report, "constructor", {"creation": None, "after": [], "inside": True}))}
         self.right, self.reached = {}, {}
         for goal, story in self.stories.items():
-            # The places in the altered code that this example comes to.
-            core_mutants.REACHED = (second or first).runtime, set(), ()
+            # The places in the altered code that this example comes to. The constructor writes some fields into the code.
+            (data, *call), *_ = story
+            core_mutants.REACHED = second.runtime if second else execute(first.creation + data, {}, b"", *call)[1], set(), ()
             try:
                 self.right[goal] = list(self.run(goal, first.creation, (second or first).runtime))
                 self.reached[goal] = core_mutants.REACHED[1]

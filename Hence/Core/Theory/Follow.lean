@@ -405,7 +405,7 @@ theorem Clear.right {l l' : List Deed} (h : Clear asked a C (l ++ l')) : Clear a
 variable {r s : Ours} {j k : State} {m : Option Phase} {now : Nat}
 
 theorem Here.like (h : Here asked a C now r j m) (time : blockTime k = blockTime j)
-    (same : (a,C) ∈ r → j.ledger.code a = C.package.runtime → k.ledger.code a = j.ledger.code a ∧
+    (same : (a,C) ∈ r → C.package.Image (j.ledger.code a) → k.ledger.code a = j.ledger.code a ∧
       k.ledger.state.current a = j.ledger.state.current a ∧ k.ledger.state.transient a = j.ledger.state.transient a) : Here asked a C now r k m := by
   obtain ⟨at_time,h⟩ := h
   refine ⟨time.trans at_time,?_⟩
@@ -567,7 +567,7 @@ private theorem owner_next {p q : Process} (h : LocalCreate.step p = .next q) (n
 /-- Another frame of ours does one instruction. -/
 private theorem here_next (solid : C.package.runtime ≠ []) {p q : Process} (h : LocalCreate.step p = .next q) (ne : p.env.owner ≠ a)
     (now : Nat) (m : Option Phase) (here : Here asked a C now r p.journal m) : Here asked a C now r q.journal m :=
-  here.like (top_time h) fun _ code => same_alike (top_foreign ne (by rw [code]; exact solid) h).1
+  here.like (top_time h) fun _ code => same_alike (top_foreign ne (code.solid solid) h).1
 
 omit H in
 /-- A payment changes no code and no storage. -/
@@ -663,7 +663,7 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
         · subst same
           cases m with
           | none => rfl
-          | some t => exact absurd (here.2.2.1.code.symm.trans (raised_empty ours.creates act failed)) solid
+          | some t => exact absurd (raised_empty ours.creates act failed) (here.2.2.1.code.solid solid)
         · subst own same
           have ⟨⟨raises,_⟩,real⟩ := clear.meets _ List.mem_cons_self fun v e => by cases e
           have real := real failed ne
@@ -787,12 +787,12 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
       · by_cases same : a = o.me
         · cases m with
           | none => exact ⟨later.trans (drift _ _ here).1,here.2⟩
-          | some t => exact absurd ((drift _ _ here).2.2.1.code.symm.trans (same ▸ step.lawful.code)) solid
+          | some t => exact absurd (same ▸ step.lawful.code) ((drift _ _ here).2.2.1.code.solid solid)
         · exact (drift _ m here).like later fun _ _ => others a same
       · subst same
         cases m with
         | none => rfl
-        | some t => exact absurd ((drift _ _ here).2.2.1.code.symm.trans step.lawful.code) solid
+        | some t => exact absurd step.lawful.code ((drift _ _ here).2.2.1.code.solid solid)
       · subst own same
         have ⟨args,decodes,flow⟩ := Abi.create_done flow
         exact ⟨_,args,q,.of real decodes.2.2.2 flow,real.time.trans later.symm,.birth rfl decodes ready,ready⟩
