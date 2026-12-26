@@ -69,7 +69,7 @@ abbrev Life.now (h : Life p) : M.State := M.view h.state
 /-- The calls with their callers, times and what they asked other contracts. -/
 def Life.turns (h : Life p) : List M.Turn := h.calls.map Call.turn
 
-private theorem Life.birth (h : Life p) : Valid p h.first.state ∧ M.Created h.creator [] h.start :=
+theorem Life.birth (h : Life p) : Valid p h.first.state ∧ M.Created h.creator [] h.start :=
   M.birth (fun _ m => by cases m) h.born.goes
 
 theorem Life.created (h : Life p) : M.Created h.creator [] h.start := h.birth.2

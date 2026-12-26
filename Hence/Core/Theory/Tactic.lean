@@ -6,7 +6,7 @@ namespace Hence.Core.Theory
 open Lean Elab Tactic Meta Spec
 
 /-- What the import with this name defines, and the answers of other contracts. -/
-private def opens (root : Name) (n : Name) : Bool := n == ``Spec.Answered || root.isPrefixOf n
+private def opens (root : Name) (n : Name) : Bool := n == ``Spec.Asks || root.isPrefixOf n
 
 /-- Opens `h` with everything that the import defines, every `∧` and every `∃`, in one pass. -/
 partial def openAll (root : Name) (g : MVarId) (h : FVarId) : MetaM MVarId := g.withContext do
@@ -90,7 +90,7 @@ private def product (root x y : Name) (tokens : List Name) (quick : Bool) : Tact
       differ := some (← mkSorry claim true)
   unless missing.isEmpty do
     out := {out with says := #[m!"if it is always true, add to the contract:{String.join (missing.toList.map ("\n  invariant " ++ ·))}"]}
-  let paid ← `(tactic| (open_step $step of $id; open_step $inv of $id; forget_values; subst_vars; simp [moved, Act.gain, *] <;> omega))
+  let paid ← `(tactic| (open_step $step of $id; open_step $inv of $id; forget_values; subst_vars; simp [moved, Request.gain, *] <;> omega))
   let kept ← `(tactic| (open_step $step of $id; open_step $inv of $id; subst_vars; simp only [*]
                         first | exact product_kept (by grind) | exact product_kept' (by grind) | grind))
   for (g,isBooks) in [(books,true),(product,false)] do
@@ -120,7 +120,7 @@ private def asked : TacticM (Name × List Name) := do
   let goal ← instantiateMVars (← getMainTarget)
   let root ← importOf goal
   match goal.getAppFnArgs with
-  | (``Spec.NoArbitrage,#[_,_,ts]) => return (root,fieldsOf ts)
+  | (``Spec.NoArbitrage,#[_,_,_,ts]) => return (root,fieldsOf ts)
   | _ => throwError "no ready theorem fits this statement"
 
 private def failed (says : Array MessageData) : MessageData := MessageData.joinSep says.toList "\n"

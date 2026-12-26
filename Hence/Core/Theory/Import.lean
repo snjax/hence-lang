@@ -1,4 +1,5 @@
 import Hence.Core.Theory.Model
+import Hence.Core.Theory.Words
 import Hence.Core.Theory.Project
 import Hence.Core.Spec.Import
 import Hence.Core.Spec.Quote
@@ -459,7 +460,7 @@ def complete (x : Shape) (methods : List (Name × Method)) (pay : Option Method)
 
 /-- What the import itself defines. -/
 private def taken : List String := ["source","spec","parsed","State","view","raw","tables","invariants","events","same_view","any_state","some_state",
-  "names","Valid","holds_iff","valid_iff","create","Created","created","closed","Step","stepped","model","receive"]
+  "names","Valid","holds_iff","valid_iff","create","Created","created","closed","shut","Step","stepped","model","receive"]
 
 /-- Different names for the methods. One that differs from an earlier one only in its arguments gets a number, and one that is
     called like something else in the import gets a prime. -/
@@ -575,6 +576,8 @@ elab "hence_import " name:ident " from " path:str : command => do
       created := $(own `created) _ _ _ _
       stepped := $(own `stepped) _ _ _ _ _))
     elabCommand (← `(attribute [instance] $(mkIdent `model)))
+    if Spec.shut spec then
+      elabCommand (← `(instance $(mkIdent `shut):ident : Spec.OneCallAtATime $(mkIdent `spec) := ⟨by native_decide⟩))
   finally
     elabCommand (← `(end $name))
 

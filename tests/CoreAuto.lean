@@ -34,6 +34,15 @@ example : NoArbitrage Bare first second := by auto_hence
 /-- The contract itself is no member of a group, even if the statement names it. -/
 example (h : Spec.Life Pool.spec) (token : Nat) : h.gain [h.me] token = h.gain [] token := by simp [Spec.Life.gain, Spec.Life.outside]
 
+/-! A life does not tell what others pay in the middle of a call, so tokens are not counted for a contract that lets them in. -/
+hence_import Lender from "../examples/core/Lender.hence"
+/--
+error: failed to synthesize instance of type class
+  Lender.spec.OneCallAtATime
+-/
+#guard_msgs (substring := true) in
+example (h : Spec.Life Lender.spec) (G : Spec.Group) : h.gain G Spec.ether ≤ 0 := by intros
+
 open Lean in
 #eval show CoreM Unit from do
   for t in [``no_arbitrage,``no_arbitrage_with_fee,``by_hand] do
