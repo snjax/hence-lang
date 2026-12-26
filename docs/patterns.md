@@ -58,9 +58,9 @@ contract Owned {
 
   external accept() {
     require caller == next && caller != zero else NotOwner(caller)
+    emit Taken(owner, caller)
     owner = caller
     next = zero
-    emit Taken(owner, caller)
   }
 
   abi { view owner, next, fee }
@@ -203,9 +203,10 @@ contract Council {
     p.amount = amount
     planned += amount
     agrees(p, caller) = true
+    let id = count
     count += 1
     emit Proposed(p, to, amount)
-    return count
+    return id
   }
 
   external agree(p: Payment) {
@@ -217,10 +218,11 @@ contract Council {
   external pay(p: Payment) {
     require p.amount > 0 else "nothing to pay"
     require votes(p) >= NEEDED else "too few votes"
+    let amount = p.amount
     p.amount = 0
-    planned -= p.amount
-    send(p.to, p.amount)
-    emit Paid(p, p.to, p.amount)
+    planned -= amount
+    send(p.to, amount)
+    emit Paid(p, p.to, amount)
   }
 
   abi { view member, count, planned, amountOf = Payment.amount }
@@ -357,16 +359,18 @@ contract Escrow {
     deal.amount = paid
     deal.deadline = deadline
     held += paid
+    let id = count
     count += 1
-    emit Opened(count, caller, seller, paid)
-    return count
+    emit Opened(id, caller, seller, paid)
+    return id
   }
 
   transition close(deal: Deal, to: address) {
     require deal.amount > 0 else "not open"
+    let amount = deal.amount
     deal.amount = 0
-    held -= deal.amount
-    send(to, deal.amount)
+    held -= amount
+    send(to, amount)
     emit Closed(deal, to)
   }
 

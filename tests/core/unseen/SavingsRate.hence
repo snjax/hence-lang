@@ -74,17 +74,18 @@ contract SavingsRate {
     let me = Saver(caller)
     let price = accrue()
     let amount = me.shares * price / ONE
+    let before = me.shares
     me.shares = 0
     shares = ?
     pay amount of coin
-    emit Withdrawn(caller, amount, me.shares)
+    emit Withdrawn(caller, amount, before)
     return amount
   }
 
   external setRate(perSecond: UInt) {
     require caller == owner else NotOwner()
     require perSecond <= 10^20
-    accrue()
+    let _ = accrue()
     rate = perSecond
     emit Rate(perSecond)
   }

@@ -83,11 +83,9 @@ theorem Package.turn_holds (small : P.spec.worded = true) (d : Doors) {s : Spec.
   unfold Package.turn
   split
   · exact enter
-  · unfold Spec.reenter
+  · unfold Spec.reenter; dsimp only
     split
-    · split
-      · exact enter
-      · trivial
+    · exact enter
     · trivial
 
 theorem Package.flow_traced (ok : P.spec.traced = true) {φ : Phase} (valid : ∀ s, φ.state? = some s → Spec.Valid P.spec s)
@@ -102,9 +100,7 @@ theorem Package.flow_traced (ok : P.spec.traced = true) {φ : Phase} (valid : �
     · unfold Package.flow Package.turn Spec.reenter
       dsimp only
       split
-      · split
-        · exact Spec.enter_shut _ _
-        · trivial
+      · exact Spec.enter_shut _ _
       · trivial
   | false =>
     have small : P.spec.worded = true := by simpa [Spec.traced,closed] using ok

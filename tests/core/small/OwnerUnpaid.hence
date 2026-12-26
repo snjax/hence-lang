@@ -8,8 +8,9 @@ contract OwnerUnpaid {
   invariant each t: Ticket, t.amount <= limit
   invariant each m: Member, m.shares <= limit
   external back(t: Ticket) {
+    let before = t.amount
     t.amount = 0
-    Member(t.owner).shares += t.amount
-    supply += t.amount
+    Member(t.owner).shares += before
+    supply += before
   }
 }

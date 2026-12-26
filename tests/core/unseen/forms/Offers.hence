@@ -26,8 +26,9 @@ contract Offers {
     o.price = price
     o.until = until
     held += amount
+    let id = count
     count += 1
-    return count
+    return id
   }
   external take(o: Offer, n: UInt) {
     require n > 0 && now <= o.until else "over"
@@ -42,10 +43,11 @@ contract Offers {
   external close(o: Offer) {
     require caller == o.maker && now > o.until
     held -= o.left
+    let before = o.left
     o.left = 0
     o.maker = zero
     o.price = 0
     o.until = 0
-    pay o.left of a
+    pay before of a
   }
 }

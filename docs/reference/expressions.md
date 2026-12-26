@@ -36,7 +36,7 @@ A number is a natural number of any size. **Arithmetic is exact and never wraps*
 
 A limit applies only where a value is stored, returned, logged or passed to another contract. [Types](types.md) says which one. So `a * b / c` needs no care about the size of `a * b`.
 
-Every `/` rounds, and so does every quotient in the middle of a formula. Multiply first and divide last. `amount / 1000 * 3` can be almost 3 too low, and `amount * 3 / 1000` less than 1. To round up, write `(a + b - 1) / b`, or state the condition with [`min ?`](unknowns.md).
+Every `/` rounds, and so does every quotient in the middle of a formula. Multiply first and divide last. `amount / 1000 * 3` can be almost 3 too low, and `amount * 3 / 1000` less than 1. A quotient of two constants that is 0, as in `1 / 10 * PRICE`, is refused. To round up, write `(a + b - 1) / b`, or state the condition with [`min ?`](unknowns.md).
 
 Meaning: [`Op.apply`](../../Hence/Core/Spec/Meaning.lean) has one line for each operator.
 
@@ -169,7 +169,7 @@ Meaning: [`Expr.ite`](../../Hence/Core/Spec/Syntax.lean).
 | Expression | Value |
 | --- | --- |
 | `caller` | The address that calls the method |
-| `paid` | The ether that came with the call, in wei |
+| `paid` | The ether that came with the call, in wei. Only a method that accepts ether can use it |
 | `now` | The time of the block, in seconds |
 | `self` | The address of this contract |
 | `self.balance` | The ether of this contract at the beginning of the call, with `paid` in it |
@@ -178,7 +178,7 @@ They have the same value everywhere in a method, also behind a call to another c
 
 `caller` can be a contract. The language has no word for the account that signed the transaction, for the number of the block, or for the ether and the code of another account.
 
-Nothing else can have the name `caller` or `now`, so `require caller == owner` always asks who calls. Only a contract that accepts ether keeps the name `paid` for the payment. In any other one it is free.
+Nothing else can have the name `caller`, `paid` or `now`, so `require caller == owner` always asks who calls, and `held += paid` always counts the payment.
 
 Meaning: [`Ctx`](../../Hence/Core/Spec/Flow.lean) has the five values.
 
@@ -273,8 +273,9 @@ contract Payroll {
   external claim() {
     let me = Payee(caller)
     require isOpen(me)
-    me.taken += due(me)
-    send(caller, due(me))
+    let amount = due(me)
+    me.taken += amount
+    send(caller, amount)
   }
 }
 ```

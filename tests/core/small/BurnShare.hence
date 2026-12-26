@@ -4,7 +4,7 @@ contract BurnShare {
   state assets, supply: UInt
   invariant assets <= 2^128 && supply <= 2^128
   external redeem(n: UInt) {
-    supply -= n
     assets -= n * (assets + 1) / (supply + 1)
+    supply -= n
   }
 }

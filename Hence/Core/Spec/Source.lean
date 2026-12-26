@@ -292,7 +292,7 @@ private def aboutEther (g : Globals) : Nat → Term → Bool
     | .ite c x y => aboutEther g n c || aboutEther g n x || aboutEther g n y
     | .vector xs | .tuple xs | .invoke _ _ xs => xs.any (aboutEther g n)
     | .not x | .field x _ | .over _ _ _ x => aboutEther g n x
-    | .num _ | .address _ | .text _ | .word _ | .name _ => false
+    | .num _ | .address _ | .text _ | .hex .. | .name _ => false
 
 private def _root_.Hence.Core.Spec.Surface.Law.aboutEther (g : Globals) : Law → Bool
   | .holds t | .every _ _ t => Resolve.aboutEther g fuel t
@@ -402,20 +402,47 @@ private def divides (g : Globals) : Nat → Term → Bool
     | .at x y => divides g n x || divides g n y
     | .vector xs | .tuple xs | .invoke _ _ xs => xs.any (divides g n)
     | .not x | .field x _ | .over _ _ _ x => divides g n x
-    | .num _ | .address _ | .word _ | .text _ | .name _ => false
+    | .num _ | .hex .. | .address _ | .text _ | .name _ => false
+
+/-- The tables that an expression reads, with their keys. -/
+private def entries : Nat → Expr → List (String × List Expr)
+  | n+1, .read t ks => (t,ks) :: ks.flatMap (entries n)
+  | n+1, .op _ x y => entries n x ++ entries n y
+  | n+1, .ite c x y => entries n c ++ entries n x ++ entries n y
+  | _, _ => []
+
+/-- A rule for each `a: A, b: B` is about the entries of a table with exactly these keys. A rule about two records of
+different tables would have to be used for every pair of them. -/
+private def entire (b : Built) (names : List String) (keys : List Ty) (e : Expr) : M Unit := do
+  let vars := (List.range keys.length).map Expr.var
+  let rows := entries fuel e
+  if keys.length < 2 || rows.any fun (t,ks) => ks == vars && b.tables.any fun row => row.name == t && row.keys == keys then return
+  if let some (t,_) := rows.find? fun (_,ks) => ks.length == vars.length && vars.all ks.contains then
+    throw s!"the names behind each stand in another order, or with other types, than the keys of {t}"
+  throw s!"a rule about two records cannot be written yet, only one about the entries of a table with the keys {String.intercalate ", " names}. \
+    A field between the records can help, as in each a: A, a.x <= most and each b: B, most <= b.y"
 
 def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
   let closed := stateOnly "an invariant"
   match law with
   | .holds t => rules (ruled b []) b.g {} fuel t
-  | .every x type t =>
-    let some named := b.g.types.lookup type |
-      throw (if (b.g.enums.lookup type).isSome then s!"{type} is an enum, write `each {x} in {type} \{ … }`"
-        else if b.tables.any (·.group == type) then s!"{type} is no entity. A rule for each entry of a relation cannot be written yet"
-        else s!"unknown entity {type}")
-    unless named.isEntity do throw s!"{type} is not an entity"
-    let sc : Scope := {names := [(x,value (.named type) (.var 0))], depth := 1}
-    rules (ruled b [named.key.word]) b.g sc fuel t
+  | .every names t => do
+    let mut sc : Scope := {}
+    let mut keys := []
+    for (x,type) in names do
+      unless b.g.many type do throw s!"{type} is an enum, write `each {x} in {type} \{ … }`"
+      if b.tables.any (·.group == type) && (b.g.types.lookup type).isNone then
+        throw s!"{type} is a relation. Name its keys instead, as in each a: address, b: address, {type}(a, b) <= 100"
+      if (b.g.types.lookup type).any (!·.isEntity) then throw s!"{type} is not an entity"
+      let key ← b.g.resolve ⟨type,none⟩
+      sc := {← sc.bind b.g x (value key.kind (.var sc.depth)) with depth := sc.depth+1}
+      keys := keys ++ [key.word]
+    let rows ← rules (ruled b keys) b.g sc fuel t
+    for row in rows do
+      match row with
+      | .every _ e | .sum _ _ _ e => entire b (names.map (·.1)) keys e
+      | _ => pure ()
+    return rows
   | .grows x y => do
     if divides b.g fuel x || divides b.g fuel y then
       throw "nondecreasing compares one exact fraction, but a division inside of it rounds. Write a * c / b for a / b * c, and a / (b * c) for a / b / c"
@@ -484,9 +511,11 @@ def method (g : Globals) (defs : List Transition) (role : Role) (line : Nat) (h 
   let mut scope := sc
   for (p,v) in h.params.zip vs do scope ← scope.bind g p.name v
   let body := (domain.map fun t => Stmt.require line (.term t) none).toList ++ body
-  let (code,out,_) ← block {g, view := h.view} defs scope fuel body
+  let unpaid := if role == .internal || h.payable then none else some h.name
+  let (code,out,_) ← block {g := {g with unpaid}, view := h.view} defs scope fuel body
   if out.isSome && code.falls then throw s!"{h.name} does not return a value on every path"
   if let some c := Twice.find scope.depth code then throw (c.print h.name)
+  if let some why := Twice.idle scope.depth code then throw why
   let shapes := out.getD []
   let outputs ← match h.outputs with
     | none => shapes.mapM (slotOf g)
@@ -528,17 +557,13 @@ private def built (all : List Contract) (c : Contract) : M (List (Nat × Decl) �
   unique "error" (rows.filterMap fun | (l,.error x _) => some (l,x) | _ => none)
   unique "interface" (rows.filterMap fun | (l,.interface x _) => some (l,x) | _ => none)
   unique "assumption" (rows.filterMap fun | (l,.assumption x ..) => some (l,x) | _ => none)
-  let ether := rows.any fun
-    | (_,.method h _ _) | (_,.creation h _) => h.payable
-    | (_,.receive ..) => true
-    | _ => false
   let entries := rows.flatMap fun
     | (_,.method h _ _) => [h.name]
     | (_,.abi _ views) => views.map (·.2.1)
     | (_,.receive _) => ["receive"]
     | _ => []
-  let mut b : Built := {g := {← types rows with creations := ← creations all c.name, ether, entries := entries.eraseDups}}
-  for (l,x) in names do locate l (b.g.free x)
+  let mut b : Built := {g := {← types rows with creations := ← creations all c.name, entries := entries.eraseDups}}
+  for (l,x) in names do locate l (usable x)
   -- Constants and state are visible in every definition, wherever they are declared.
   for (line,d) in rows do b ← locate line (declare b d)
   return (rows,{b with g := ← assume rows b.g})

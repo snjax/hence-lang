@@ -14,7 +14,8 @@ contract PaidByWeight {
     let me = Payee(caller)
     let all = income * me.weight / weights
     require all > me.paid_ else "nothing"
+    let before = me.paid_
     me.paid_ = all
-    return all - me.paid_
+    return all - before
   }
 }

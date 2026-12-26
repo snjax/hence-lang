@@ -103,7 +103,39 @@ Meaning: `address` in [`Ty`](../../Hence/Core/Spec/Syntax.lean), the numbers bel
 
 ## Bytes and texts
 
-`bytes32` holds 32 bytes, such as a hash that somebody else has computed. `bytes32("USD")` is the text in quotes with zeros behind it, as in Solidity. A `bytes32` can be stored, compared and used as a key. It is no number, and `0x` with 64 hexadecimal digits is one, such as the hash of a role.
+`bytes32` holds 32 bytes, such as a hash that somebody else has computed. `bytes32("USD")` is the text in quotes with zeros behind it, as in Solidity. A `bytes32` can be stored, compared and used as a key. It is no number: nothing adds two of them, and the empty one is `bytes32("")` and not `0`.
+
+`0x` with 64 hexadecimal digits is a `bytes32`:
+
+```hence verified
+contract Roles {
+  const MINTER = 0x9f2df0fed2c77648de5860a4cc508cd0818c85b8b8a1ab4ceeef8d981c8956a6
+  relation granted(bytes32, address): bool
+  state supply: uint256
+
+  constructor() { granted(MINTER, caller) = true }
+
+  external mint(n: UInt) {
+    require granted(MINTER, caller) else "no minter"
+    supply += n
+  }
+
+  external view isMinter(role: bytes32) = role == MINTER
+}
+```
+
+With any other number of digits it is a number, which is no `bytes32`.
+
+Shorter types such as `bytes4` exist only in the ABI. Declare a `UInt` and choose the type in the [`abi` section](abi.md):
+
+```hence verified
+contract Answer {
+  external view supportsInterface(id: UInt) = id == 0x01ffc9a7 || id == 0x80ac58cd
+  abi { supportsInterface(bytes4) }
+}
+```
+
+The bytes `0x01ffc9a7` are the number `0x01ffc9a7`: the first byte counts most. In its word of the ABI a `bytes4` stands at the left end, with zeros behind it, and a number at the right end. The compiler moves it, so you never see the difference. A call with something else than zeros behind the bytes reverts.
 
 `String[n]` is a text of at most `n` bytes. The limit is a part of the protocol: a longer argument reverts. In the storage it has at most 992 bytes. A text can be compared with `==`, and it can be assigned where the limit is not smaller. Nothing else is possible with it: no length, no order, and no joining of two texts.
 

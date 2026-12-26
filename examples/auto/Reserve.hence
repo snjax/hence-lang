@@ -6,8 +6,9 @@ contract Reserve {
 
   external book(amount: UInt) {
     require amount <= 10000 - held
+    let after = held + amount
     held += amount
-    return held + amount
+    return after
   }
 
   external cancel(amount: UInt) {

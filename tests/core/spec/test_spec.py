@@ -25,20 +25,35 @@ PROTOCOLS = [
      "no  A.hence: line 3: unknown type Nope"),
     ({"M.hence": 'import "A.hence"\n\ncontract M { state x: Nope }', "A.hence": "contract A { }"},
      "no  M.hence: line 3: unknown type Nope"),
-    ({"M.hence": 'import "A.hence"\ncontract M { external f() { let a = create A() } }',
+    ({"M.hence": 'import "A.hence"\ncontract M { external f() { let _ = create A() } }',
       "A.hence": "contract A { state x: Nope }"}, "no  A.hence: line 1: unknown type Nope"),
     ({"M.hence": 'import "A.hence"\ncontract M extends A { state x: UInt }', "A.hence": "contract A { external view f() = x }"},
      "ok  M.hence"),
     ({"M.hence": 'import "A.hence"\ncontract M extends B { }', "A.hence": "contract A { }"},
      "no  M.hence: line 2: unknown contract B"),
     ({"M.hence": '\nimport "A.hence"\ncontract M { }'}, "no  M.hence: line 2: no file A.hence"),
+    # A line may read what no line before it changes: another entry, a field of the same record, or the state behind an open call.
+    *(({"M.hence": "interface I { g(): UInt } contract M { endpoint E using I state e: E state x, y, z: UInt entity U(o: address) { n: UInt m: UInt } "
+        "entity D(k: UInt) { v: UInt } external h() { x = 1 } " + body + " }"}, "ok  M.hence")
+      for body in ("external f(n: UInt) { let after = x + n x = after y = after }", "external f(n: UInt) { x += n x -= 1 }",
+                   "external f(n: UInt) { D(1).v = n D(2).v = D(3).v }", "external f(n: UInt) { if n > 1 { x += n } else { y = x } }",
+                   "external f(n: UInt) { x += n let r = call e.g() during (h) y = r + x }", "external f(a: U, n: UInt) { a.n -= n a.m = a.m + 1 y = z }",
+                   "invariant sum(U.n) == z external f(a: U, n: UInt) { a.n += n z = ? }")),
+    # A message about two lines counts both of them in their files.
+    ({"M.hence": 'import "A.hence"\ncontract M {\n state x: UInt\n external f() {\n x = 1\n x = 2 } }', "A.hence": "\n\n\ncontract A { }"},
+     "no  M.hence: line 6: f changes x twice on one way, here and in line 5. All changes happen together at the end, so an assignment excludes any other change"),
+    ({"M.hence": 'import "A.hence"\ncontract M extends A {\n external f() {\n t()\n require x < 5 } }', "A.hence": "contract A { state x: UInt\n transition t() {\n x = 1 } }"},
+     "no  M.hence: line 5: this line reads x, but line 3 of A.hence has already changed x. All changes happen together at the end, so this would be the old value. "
+     "Read it before that change, or name the new value, as in let after = x + n"),
+    ({"M.hence": 'import "A.hence"\ncontract M extends A {\n external f() {\n t()\n x = 2 } }', "A.hence": "contract A { state x: UInt\n transition t() {\n x = 1 } }"},
+     "no  M.hence: line 5: f changes x twice on one way, here and in line 3 of A.hence. All changes happen together at the end, so an assignment excludes any other change"),
     # The code of a contract contains the code of those that it creates.
-    ({"M.hence": "contract M { external f() { let a = create M() } }"}, "no  M.hence: line 1: unknown contract M. A contract can create only those that are declared before it or imported, "
+    ({"M.hence": "contract M { external f() { let _ = create M() } }"}, "no  M.hence: line 1: unknown contract M. A contract can create only those that are declared before it or imported, "
      "so never itself, also not through others"),
-    ({"M.hence": "contract A { external f() { let m = create M() } }\ncontract M { external f() { let a = create A() } }"},
+    ({"M.hence": "contract A { external f() { let _ = create M() } }\ncontract M { external f() { let _ = create A() } }"},
      "no  M.hence: line 1: unknown contract M. A contract can create only those that are declared before it or imported, "
      "so never itself, also not through others"),
-    ({"M.hence": "contract A { }\ncontract B { external f() { let a = create A() } }\ncontract M { external f() { let b = create B() } }"},
+    ({"M.hence": "contract A { }\ncontract B { external f() { let _ = create A() } }\ncontract M { external f() { let _ = create B() } }"},
      "ok  M.hence"),
     ({"M.hence": 'import "A.hence"\ncontract M { }', "A.hence": '\nimport "M.hence"\ncontract A { }'},
      "no  A.hence: line 2: M.hence and this file import each other"),
@@ -72,6 +87,15 @@ REJECTED = [
     ("transition g(n: uint8) { }", "uint8 sets no limit here"),
     ("curve root(a: uint8) = r { r^2 >= a }", "uint8 sets no limit here"),
     ("function g(n: uint256) = n", "uint256 sets no limit here"),
+    # A name that nobody uses.
+    ("state x: UInt external f(a: UInt, b: UInt) {\nlet left = a - b\nx = a }", "line 2: nobody uses left. Remove this line, or write a require if it is a condition"),
+    ("transition t(n: UInt) { return (n, 2 * n) } state x: UInt external f(a: UInt) { let (b, c) = t(a) x = b }", "nobody uses c. Write _ in its place"),
+    ("transition t(n: UInt) {\nlet b = n\nreturn 1 }", "line 2: nobody uses b. Remove this line"),
+    ("interface I { g(): UInt } endpoint E using I external f(e: E) { let n = call e.g() }", "nobody uses n. Write _ in its place"),
+    ("enum S { p, q } external f(n: UInt) { let xs = each i in S { return n } }", "nobody uses xs. Remove this line"),
+    ("enum S { p, q } external f(n: UInt) { each i in S { let m = n + 1 } }", "nobody uses m. Remove this line"),
+    ("external f(n: UInt) { let r = max ? { r * r <= n } }", "nobody uses r. Remove this line"),
+    ("state x: UInt external f(n: UInt) { if n > 1 {\nlet m = n } else {\nlet m = 2 x = m } }", "line 2: nobody uses m. Remove this line"),
     ("function g(n: int8) = n", "no number has a sign, so there is no type int8"),
     ("function g(n: Unknown) = 1", "unknown type Unknown"),
     ("curve root(a: Unknown) = r { r^2 >= a }", "unknown type Unknown"),
@@ -86,7 +110,14 @@ REJECTED = [
     ("external f(x: UInt[3]) = x[3]", "the index 3 is too large, the last one is 2"),
     ("enum Side { buy, sell } state s: Side external f(n: UInt) { s = n }", "expected a member of Side, found a number"),
     ("enum Side { buy, sell } state x: UInt[Side] external f() { x = [1, 2, 3] }", "expected one value for each member of Side, found a list of 3 values"),
-    ("state h: bytes32 external f() { h = bytes32(5) }", "bytes32(…) takes a text in quotes"),
+    ("state h: bytes32 external f() { h = bytes32(5) }", "bytes32(…) takes a text in quotes. Other bytes are written as 0x with 64 hexadecimal digits"),
+    ("state h: bytes32 external f() { h = 0x"+"1f"*31+" }", "A bytes32 is written as 0x with 64 hexadecimal digits"),
+    ("state h: bytes32 external f() { h = 0x"+"1f"*33+" }", "A bytes32 is written as 0x with 64 hexadecimal digits"),
+    ("state h: bytes32 external f() { h = 0x"+"1f"*32+" + 1 }", "+ needs numbers"),
+    ("state n: uint256 external f() { n = 0x"+"1f"*32+" }", "expected a number, found bytes32"),
+    ("external f(h: bytes32) { require h < 0x"+"1f"*32+" }", "only numbers are ordered"),
+    # The same key, once by its name and once as it is.
+    ("const ROLE = 0x"+"1f"*32+" entity R(id: bytes32) { n: UInt } external f() { R(ROLE).n = 1 R(0x"+"1f"*32+").n = 2 }", "changes R.n for the same key twice"),
     ("external f(x: String[8][2]) { }", "there are no lists of lists and no lists of texts"),
     ("external f(x: string) { }", "a text has a greatest length"),
     ("state s: UInt invariant root(true) <= s curve root(a: UInt) = r { r^2 >= a }", "argument a of root: expected a number, found a condition"),
@@ -148,6 +179,25 @@ REJECTED = [
      "line 3: constructor changes x twice on one way, here and in line 2"),
     ("state a, b: UInt invariant a == b external f() {\na = ?\na = 1 b = 1 }",
      "line 3: f changes a twice on one way, here and in line 2"),
+    # A line that would read the old value of a field that a line before it has changed.
+    *((f"state x, y: UInt event V(UInt) external f(n: UInt) {{\n{change}\n{line} }}",
+       "line 3: this line reads x, but line 2 has already changed x. All changes happen together at the end, so this would be the old value")
+      for change in ("x += n", "x = 1", "if n > 1 { x -= n }", "if n > 1 { y = 1 } else { x = n }")
+      for line in ("require x <= 5", "let z = x", "emit V(x)", "x -= x", "send(caller, x)", "if x > 5 { emit V(1) }")),
+    ("state x: UInt external f(n: UInt) {\nx += n\nreturn x }", "the return of f reads x, but line 2 has already changed x"),
+    ("state x: UInt external f(n: UInt) { x += n require x <= 5 }", "line 1: this line reads x, but it has already changed x."),
+    ("state x: UInt function twice() = x * 2 external f(n: UInt) {\nx += n\nrequire twice() <= 5 }",
+     "line 3: this line reads x, but line 2 has already changed x."),
+    ("state x, y: UInt transition t(n: UInt) {\nx += n }\nexternal f(n: UInt) {\ny = n\nt(n)\nrequire x <= 5 }",
+     "line 6: this line reads x, but line 2 has already changed x."),
+    ("state x: UInt transition t() {\nrequire x < 5\nx += 1 }\nexternal f() {\nt()\nt() }",
+     "line 2: this line reads x, but line 3 has already changed x."),
+    ("enum E { a, b } state x: UInt state y: UInt[E] external f(n: UInt) {\neach e in E {\ny[e] = x\nx += n } }",
+     "line 3: this line reads x, but line 4 has already changed x."),
+    ("entity U(o: address) { n: UInt } external f(a: U, b: U, k: UInt) {\nrequire a != b\na.n -= k\nb.n = b.n + k }",
+     "line 4: this line reads U.n, but line 3 has already changed U.n for a key that can be the same."),
+    ("entity U(o: address) { n: UInt } state best: U state x: UInt external f(k: U) {\nbest = k\nx = U(best).n }",
+     "line 3: this line reads best, but line 2 has already changed best."),
     ("state x: UInt invariant x <= now", "an invariant depends only on the fields of the contract, and now is not one of them"),
     *((f"state x, y: UInt entity T(id: UInt) {{ n: UInt }} state o: address constructor(a: address) {{ o = a }} {line}", said) for line, said in [
         *((f"invariant {rule}", "has the form amount <= self.balance") for rule in (
@@ -164,17 +214,40 @@ REJECTED = [
     ("external f(xs: UInt[]) { }", "a list has a fixed length, such as UInt[3]"),
     ("external f(data: bytes) { }", "data of any length cannot be passed on yet, so there is no type bytes"),
     ("state x: bytes32 external f(n: UInt) { require hash(n) == x }", "the language has no hash function yet"),
-    ("state x: UInt external f() { paid = 1 }", "only state can be assigned"),
+    ("state x: UInt external f() { paid = 1 }", "expected a name, found paid"),
     ("state x: UInt external f() { total += 1 }", "unknown name total"),
     ("state x: UInt external f(n: UInt) { let m = n m = 5 }", "m names a value that never changes"),
     ("external f() = 1.5", "there are no fractions"),
     ("/* text */ external f() = 1", "a comment begins with // and ends with its line"),
+    ("state x: UInt external f(n: UInt) { x = n; }", "nothing stands at the end of a line, so leave out the ;"),
+    ("state x: UInt; external f() = x", "nothing stands at the end of a line, so leave out the ;"),
+    ("external f(n: UInt) returns (UInt) { return n }", "the type of a result stands behind a colon, as in f(n: UInt): UInt"),
+    ("external f(n: UInt) { require n > 0, \"too small\" }", "the reason stands behind else, as in require n > 0 else \"too small\""),
+    ("state x: UInt external f() { x++ }", "a field changes with +=, -= or =, as in x += 1"),
+    ("state x: UInt external f() { x *= 2 }", "a field changes with +=, -= or =, as in x = x * 2"),
+    ("state x: UInt external f() { for i in 1..5 { x += 1 } }", "the language has no loop with a counter"),
+    ("state x: UInt external f() { while x < 5 { x += 1 } }", "the language has no loop with a counter"),
+    ("state x: UInt function f(n: UInt) { x = n }", "a function is one formula behind =. A transition holds statements"),
+    ("entity E(a: address) { n: UInt } external f(a: address) = E[a].n", "a key stands in parentheses, as in E(…)"),
+    ("relation b(address): UInt external f(a: address) { b[a] = 1 }", "a key stands in parentheses, as in b(…)"),
     ("external f() { require 1 > 0 else \"few\n }", "the closing quote of a text is missing"),
     ("function g(n) = n external f() = g(1, 2)", "g takes 1 argument, found 2"),
     ("entity U(a: address) { x: UInt, y: UInt }", "no comma stands behind the type of a field"),
-    ("relation r(address): UInt invariant each k: r, k <= 5", "r is no entity"),
+    ("relation r(address): UInt invariant each k: r, k <= 5", "r is a relation. Name its keys instead"),
+    *(("entity P(i: UInt) { n: UInt } relation r(P, address): UInt relation s(address, address): UInt invariant " + law, said) for law, said in [
+        ("each a: address, p: P, r(p, a) <= 5", "the names behind each stand in another order, or with other types, than the keys of r"),
+        ("each a: address, b: bytes32, s(b, a) <= 5", "expected address, found bytes32"),
+        ("each a: address, b: address, s(a, a) <= 5", "a rule about two records cannot be written yet"),
+        ("each a: address, a: address, s(a, a) <= 5", "a is already defined"),
+        ("each p: P, a: address, p.n <= 5", "a rule about two records cannot be written yet"),
+        ("each a: address, b: address, s(a, b)", "expected a condition")]),
     ("state x: address[3] abi { view x }", "x is a list of 3 values"),
     ("interface I { view p(): UInt } endpoint E using I external view g() = 1 external view f(e: E) { let p = call e.p() during (g) return p }", "a view needs no during"),
+    ("external f() { send(caller, 1) during (g) }", "there is no external method g that could stay open during the call"),
+    ("external f() { send(caller, 1) during (receive) }", "there is no external method receive that could stay open during the call"),
+    ("external f() { send(caller, 1) during any, f }", "expected a name"),
+    ("interface I { view p(): UInt } endpoint E using I external view f(e: E) { let p = call e.p() during any return p }", "a view needs no during"),
+    ("external f() { send(caller, 1) else \"no\" during (f) }", "expected a name, found during"),
     ("receive() { } receive any() { }", "second receive"),
     ("receive any(n: UInt) { }", "expected )"),
     ("receive every() { }", "expected ("),
@@ -185,11 +258,32 @@ REJECTED = [
     ("external f() { send(caller, 1) else \"no\" during (f) }", "expected a statement"),
     ("state x: UInt external f() { now = 1 }", "expected a name, found now"),
     ("external f(caller: address) { require caller != zero }", "expected a name, found caller"),
-    ("state paid: UInt receive() { paid = 1 }", "paid is the ether that came with the call"),
-    ("external payable f(paid: UInt) { }", "paid is the ether that came with the call"),
-    ("external payable f() { } external g(n: UInt) { let paid = n return paid }", "paid is the ether that came with the call"),
-    ("function f(paid) = paid external payable g() { }", "paid is the ether that came with the call"),
-    ("external payable f() { } external g(n: UInt) { let s = sum paid in Side { n } } enum Side { a, b }", "paid is the ether that came with the call"),
+    ("state paid: UInt", "expected a name, found paid"),
+    ("entity U(o: address) { paid: UInt }", "expected a name, found paid"),
+    ("state n: UInt external f() { n += paid } receive() { }", "f accepts no ether, so paid is always 0 in it"),
+    ("state n: UInt transition put() { n += paid } external payable g() { put() } external f() { put() }", "f accepts no ether, so paid is always 0"),
+    ("function worth() = 2 * paid external view f() = worth()", "f accepts no ether, so paid is always 0"),
+    ("state n: UInt constructor() { n = paid }", "the constructor accepts no ether"),
+    ("transition mine() { return caller == zero } external f() { mine() n = 1 }",
+     "nobody uses the result of mine. Write require mine(…), or let _ = mine(…)"),
+    ("transition two() { return (1, 2) } external f() { two() }", "nobody uses the result of two. Give it a name with let"),
+    ("transition two() { return (1, 2) } external f() { let (_, b, _) = two() n = b }", "3 names for 2 values"),
+    ("state n: UInt transition one() { return 1 } external f() { let _ = one() n = _ }", "unknown name _"),
+    ("state n: UInt external f() { let _ = n + 1 }", "this statement has no effect"),
+    ("external f() { let _ = min ? { 2 * n >= 1 } }", "a chosen number needs a name"),
+    ("state _: UInt", "_ stands for a result that nobody needs"),
+    ("state n: UInt external f() { n = 1 / 10 * n }", "1 / 10 is 0, because a quotient is rounded down. Multiply first: n / 10"),
+    ("state n: UInt const FEE = 3 const SCALE = 10^4 external f(a: UInt) { n = (a + 1) * (FEE / SCALE) }", "3 / 10000 is 0, because a quotient is rounded down. Multiply first: x * 3 / 10000"),
+    ("const TENTH = 1 / 10", "1 / 10 is 0"),
+    ("enum Side { a, b } external f() { let r: bool[Side] = each k in Side { return 1 } }", "expected a condition, found a number"),
+    ("enum Side { a, b } external f() { let r: UInt = each k in Side { return 1 } }", "expected a single value"),
+    ("state uint8: UInt", "uint8 is a type, choose another name"),
+    ("external f(address: UInt) { }", "address is a type, choose another name"),
+    ("entity Deal(id: String[8]) { price: UInt }", "a text cannot be a key"),
+    ("external payable f(paid: UInt) { }", "expected a name, found paid"),
+    ("external g(n: UInt) { let paid = n return paid }", "expected a name, found paid"),
+    ("function f(paid) = paid", "expected a name, found paid"),
+    ("external g(n: UInt) { let s = sum paid in Side { n } } enum Side { a, b }", "expected a name, found paid"),
     ("state x: address external f() { x = msg.sender }", "write caller in place of msg.sender"),
     ("state x: UInt external payable f() { x = msg.value }", "write paid in place of msg.value"),
     ("state x: UInt external f() { x = block.timestamp }", "write now in place of block.timestamp"),
@@ -225,8 +319,11 @@ REJECTED = [
         ("external f() = best.x + 1", "the field best holds a record of U, so write U(best).x"),
         ("external f() { best.y[b] = 1 }", "the field best holds a record of U, so write U(best).y"),
         ("external f() { best.z = 1 }", "only state can be assigned"), ("external f() = best.z", "unknown field z"), ("external f() { m.x = 1 }", "only state can be assigned")]),
-    *((RECORDS + law, "a rule about two records cannot be written yet. A field between them can help") for law in
-      ["each u: U, v: U, u.x <= v.x", "each u: U, each v: U, u.x <= v.x", "each u: U, p: P, u.x <= p.n"]),
+    *((RECORDS + law, "a rule about two records cannot be written yet, only one about the entries of a table with the keys u, ") for law in
+      ["each u: U, v: U, u.x <= v.x", "each u: U, p: P, u.x <= p.n"]),
+    ("enum E { u, v } entity U(o: address) { x: UInt } invariant each u: U, u.x <= 5", "u is already defined"),
+    ("entity U(o: address) { x: UInt } state top: UInt invariant each top: U, top.x <= 5", "top is already defined"),
+    (RECORDS + "each u: U, each v: U, u.x <= v.x", "one each covers all names, as in each a: A, b: B, …"),
     ("state x: UInt external f(n: UInt) { x = max(x, n) }", "there is no function max. Write if a > b then a else b"),
     ("external f(n: UInt) = 1 + min(n, 5)", "there is no function min. Write if a < b then a else b"),
     ("external f() = address(0)", "0x with 40 hexadecimal digits is an address, self is this contract and zero the empty address"),
@@ -305,6 +402,9 @@ APART = [
 ]
 
 SAME = [
+    # One member of a family is enough, and so is one round of a loop.
+    ("contract C { enum S { p, q } state x: UInt external f(n: UInt) { let xs = each i in S { return n } x = xs[q] } }",
+     "contract C { enum S { p, q } state x: UInt external f(n: UInt) { let xs: UInt[S] = each i in S { return n } x = xs[q] } }"),
     ("contract C { entity U(a: address) { x: UInt } state n: UInt invariant sum(U.x) == n external f() { n = n } }",
      "contract C { entity U(a: address) { x: UInt } state n: UInt invariant sum u in U { u.x } == n external f() { n = n } }"),
     ("contract C { entity U(a: address) { x: UInt } state n: UInt invariant sum(U.x) == n external f() { n = n } }",
@@ -318,8 +418,8 @@ SAME = [
        f"contract C {{ entity D(id: {key}) {{ n: UInt }} state count: uint256 invariant each d: D, {other} || d.n == 0 external f(d: D, m: UInt) {{ require {last} }} }}")
       for key in ("UInt", "uint256") for one, other, two, last in [("d < count", "count > d", "d >= m", "m <= d"), ("d <= count", "count >= d", "d > m", "m < d")]),
     # A field that holds a record works like one that holds its key.
-    ("contract C { entity U(o: address) { x: UInt } state best: U external f(u: U, n: UInt) { best = u U(best).x += n return U(best).x } }",
-     "contract C { entity U(o: address) { x: UInt } state best: address external f(u: U, n: UInt) { best = u U(best).x += n return U(best).x } }"),
+    ("contract C { entity U(o: address) { x: UInt } state best: U external f(u: U, n: UInt) { let old = U(best).x U(best).x += n best = u return old } }",
+     "contract C { entity U(o: address) { x: UInt } state best: address external f(u: U, n: UInt) { let old = U(best).x U(best).x += n best = u return old } }"),
     # Interfaces outside of the contracts belong to all of them.
     (TOKEN + "contract C { " + HOLDER + "}", "contract C { " + TOKEN + HOLDER + "}"),
     # Parentheses change nothing if one name stands in them.
@@ -339,12 +439,16 @@ SAME = [
     # Forty hexadecimal digits are an address, other lengths are a number.
     ("contract C { entity U(o: address) { x: UInt } const a = 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 const n = 0x10 external f() { U(a).x = n } }",
      "contract C { entity U(o: address) { x: UInt } external f() { U(0x70997970c51812dc3a010c7d01b50e0d17dc79c8).x = 16 } }"),
+    # With 64 digits it is a bytes32.
+    ("contract C { const u = 0x5553440000000000000000000000000000000000000000000000000000000000 state h: bytes32 external f(c: bool) { require u != h h = if c then h else u } external g() = u }",
+     "contract C { state h: bytes32 external f(c: bool) { require bytes32(\"USD\") != h h = if c then h else bytes32(\"USD\") } "
+     "external g() = bytes32(\"USD\") }"),
     # Comments may use tabs, other alphabets and the line breaks of Windows.
     ("contract C { external f(n: UInt) { // \tне больше 10 → n\r\n require n <= 10 } }",
      "contract C { external f(n: UInt) {\n require n <= 10 } }"),
     # The three words stay free for other names, which come first.
-    ("contract C { state paid: UInt external f() { paid = 3 } external g() = paid }",
-     "contract C { state paid: UInt external f() { paid = 3 } external view g() = paid }"),
+    ("contract C { state last: UInt external f() { last = 3 } external g() = last }",
+     "contract C { state last: UInt external f() { last = 3 } external view g() = last }"),
     ("contract C { " + TOKEN + HOLDER + "external f(x: UInt, a: address) { receive 2 * x of t pay x of t receive x of t from a pay x of t to a } }",
      "contract C { " + TOKEN + HOLDER + "external f(x: UInt, a: address) { require call t.transferFrom(caller, self, 2 * x) "
      "require call t.transfer(caller, x) require call t.transferFrom(a, self, x) require call t.transfer(a, x) } }"),
@@ -385,7 +489,7 @@ PEER = ("interface I { ping(): bool } endpoint P using I entity U(o: address) { 
 BANK = ("entity U(a: address) { x: UInt y: UInt z: uint8 w: UInt } state n0: UInt state n1: UInt "
         "invariant sum(U.x) == n0 invariant sum(U.y) == n1 ")
 EXPLAINED = [
-    ("error Lost(UInt, address) state n: uint256 external f() { n += 1 send(caller, n) else Lost(n, self) }",
+    ("error Lost(UInt, address) state n: uint256 external f() { send(caller, n) else Lost(n, self) n += 1 }",
      ["msg.sender does not accept the ether, or there is too little of it [Lost(n, self)]"], []),
     ("external f() { send(caller, 5) else \"refused\" }", ["there is too little of it [\"refused\"]"], []),
     ("external f() { send(caller, 5) }", ["there is too little of it"], ["too little of it ["]),
@@ -427,7 +531,7 @@ EXPLAINED = [
 FEED = ("interface F { view price(): UInt view quote(n: UInt): UInt view ok(a: address): bool view two(): (UInt, UInt) "
         "touch() view each_(xs: UInt[E]): UInt[E] } ")
 ASKING = ("contract C { enum E { a, b } endpoint S using F assumed A state feed: S state sold: UInt const cap = 100 "
-          "external f(n: UInt) { let p = call feed.price() let q = call feed.quote(n) let w = call feed.each_([n, n]) } }")
+          "external f(n: UInt) { let _ = call feed.price() let _ = call feed.quote(n) let _ = call feed.each_([n, n]) } }")
 ASSUMED = [
     ("price() > 0", ["0 < price()"]),
     ("price() > 0 && price() < 10 quote(m) <= 2 * m", ["0 < price() && price() < 10", "quote(n) <= 2 * n"]),
@@ -481,7 +585,7 @@ OUTSIDE = '''
   endpoint P using Pool
   event Paid(address, Coin, address, address, address)
   constructor(n: UInt) { }
-  external trade(i: Coin, xs: UInt[Coin], p: P) { require call p.pay(self, 1)  let n = call p.quote(i)  emit Paid(self, i, self, self, self) }
+  external trade(i: Coin, xs: UInt[Coin], p: P) { require call p.pay(self, 1)  let _ = call p.quote(i)  emit Paid(self, i, self, self, self) }
   external view name() = "Quotes"
   external view places() = 18
 '''
@@ -496,12 +600,21 @@ ABI = [
     ("trade(uint256, uint256[2], address) event Paid(indexed address, uint256, indexed address, indexed address, address)", USUAL),
     ("trade as create(int128, uint256[2], address) name as state(): bytes32 Pool.quote as emit(int128): uint8",
      ["create(int128,uint256[2],address)", "state():bytes32", "emit(int128):uint8", USUAL[0], *USUAL[3:6]]),
+    ("constructor(bytes4) trade(bytes1, bytes3[2], address) places(): bytes32 event Paid(address, indexed bytes16, address, address, indexed address) Pool.quote(bytes4): bytes31",
+     ["constructor(bytes4)", "trade(bytes1,bytes3[2],address)", USUAL[2], "places():bytes32", "Paid(address,+bytes16,address,address,+address)", USUAL[5],
+      "quote(bytes4):bytes31"]),
+    ("places(): bytes33", "uint256 cannot travel as bytes33"),
+    ("places(): bytes0", "uint256 cannot travel as bytes0"),
+    ("trade(bytes4, uint256[2], bytes20)", "address cannot travel as bytes20"),
     ("places as name(): uint8", "name() is declared twice"), ("trade as 5(int128, uint256[2], address)", "expected a name, found 5"),
     ("event Paid as state(address, uint256, address, address, address)", "expected ("), ("sell as state(uint256)", "there is no sell with 1 values"),
     # The report calls ether without calldata receive(), and the upgrade has no method in the source.
     ("trade as receive(int128, uint256[2], address)", ["receive(int128,uint256[2],address)", *USUAL[:1], *USUAL[2:]]),
     ("places as receive()", "line 10: receive() is the name for ether without calldata, so this method needs another name"),
     ("view receive = 5", "receive() is the name for ether without calldata"), ("places as constructor()", "expected a name, found constructor"),
+    ("constructor(address) = upgrade", "the method that upgrades has a name of its own, as in install(address) = upgrade"),
+    ("event install(address) = upgrade", "the method that upgrades has a name of its own, as in install(address) = upgrade"),
+    ("Coin.install(address) = upgrade", "the method that upgrades has a name of its own, as in install(address) = upgrade"),
     ("setCode as install(address) = upgrade", "the method that upgrades has no name in the source, so write install(address) = upgrade"),
     ("trade(int128)", "there is no trade with 1 values"),
     ("Pool.sell(uint256)", "there is no Pool.sell with 1 values"),
@@ -529,17 +642,19 @@ READ = [
      [(1, "require (!p) == q"), (1, "if (a > 1) && p")]),
     ("state a, b: UInt  external f(x: UInt) { a = ? { a + (if x > b then 1 else a - b) == x } }",
      [(1, "? { (a + (if x > b then 1 else (a - b))) == x }")]),
-    ("enum E { u, v } entity U(o: address) { x: UInt } state w: UInt[E] state t: UInt  invariant each u: U, u.x <= t + 1 "
+    ("enum E { u, v } entity U(o: address) { x: UInt } state w: UInt[E] state t: UInt  invariant each m: U, m.x <= t + 1 "
      "invariant each k in E { w[k] * 2 <= t } invariant sum(U.x) == t + 1 invariant nondecreasing((t + 1) / (w[u] + 1))",
-     [(1, "invariant each u: U, u.x <= (t + 1)"), (1, "invariant each k in E { (w[k] * 2) <= t }"), (1, "invariant sum(U.x) == (t + 1)")]),
+     [(1, "invariant each m: U, m.x <= (t + 1)"), (1, "invariant each k in E { (w[k] * 2) <= t }"), (1, "invariant sum(U.x) == (t + 1)")]),
+    ("entity P(i: UInt) { n: UInt } relation r(P, address): UInt  invariant each p: P, a: address, r(p, a) <= p.n + 1",
+     [(1, "invariant each p: P, a: address, r(p, a) <= (p.n + 1)")]),
     ("interface F { rate(): UInt }  assumption A of F { rate() > 0 && rate() < 9\n rate() != 7 }  external f(x: UInt) where x > 1 + 2 { }",
      [(1, "assumption A: (rate() > 0) && (rate() < 9)"), (2, "where x > (1 + 2)")]),
     # Values are shown if they multiply a rounded quotient and leave out a pair of parentheses.
-    ("state a, b, c: UInt  function f(x) = x / 3 * 2  external g(x: UInt) {\n let y = a / b * c + 1\n b = x * (a / b)  c += (a / b + 1) * x\n"
-     " let z = a * b / c  a -= if x > b + 1 then x / 2 * 3 else 0  return b * x / c * 2 }",
+    ("state a, b, c, d, e: UInt  function f(x) = x / 3 * 2  external g(x: UInt) {\n let y = a / b * c + 1\n d = x * (a / b)  e += (a / b + 1) * x\n"
+     " let z = a * b / c + y  a -= if x > b + 1 then x / 2 * 3 else 0  return b * x / c * 2 + z }",
      [(1, "= (x / 3) * 2"), (2, "= ((a / b) * c) + 1"), (3, "+= ((a / b) + 1) * x"), (4, "-= if x > (b + 1) then (x / 2) * 3 else 0"),
-      (4, "return ((b * x) / c) * 2")]),
-    ("state a, b: UInt  external f(x: UInt) { let y = min ? { a / 3 * y >= x + 1 }  a = if x > b + 1 then x / 2 else 0  b = x * a / 2 }",
+      (4, "return (((b * x) / c) * 2) + z")]),
+    ("state a, b, c: UInt  external f(x: UInt) { let y = min ? { a / 3 * y >= x + 1 }  c = x * a / 2  a = if x > b + 1 then x / 2 else 0  return y }",
      [(1, "min ? { ((a / 3) * y) >= (x + 1) }"), (1, "if x > (b + 1)")]),
 ]
 

@@ -5,11 +5,11 @@ hence_import Money from "../Money.hence"
 hence_together Both with payer : Payer, coin : Money
 
 /-- Everybody can call `pay`, so this is false. -/
-theorem never_pays (h : Both) (own : h.payer.start.coin = h.coin.me) : h.payer.now.paid = h.payer.start.paid := by
+theorem never_pays (h : Both) (own : h.payer.start.coin = h.coin.me) : h.payer.now.given = h.payer.start.given := by
   have := h.turns.coupled (M := fun i => inferInstance) (i := .payer) (j := .coin) (by decide) (fun _ _ => h.me_inj) h.mem_family
     (α := Unit) (I := fun _ => True) (N := fun _ => ()) (Moves := fun _ _ vs _ _ => vs = [1]) (G := fun _ => True)
     (Q := fun q => q.method = "transfer") (W := fun _ _ => True) (J := fun (a : Payer.State) => a.coin = h.coin.me)
-    (R := fun (a : Payer.State) _ (b : Payer.State) _ => b.paid = a.paid)
+    (R := fun (a : Payer.State) _ (b : Payer.State) _ => b.given = a.given)
     (by intros; exact ⟨trivial,rfl⟩)
     (by
       intro a c q xs b vs _ _ s _ is _

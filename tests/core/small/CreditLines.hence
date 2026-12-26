@@ -1,0 +1,39 @@
+// VERIFIED
+// A rule for every entry of a relation, with a record as its first key.
+contract CreditLines {
+  entity Pool(id: UInt) {
+    owner: address
+    cash: uint256
+  }
+  relation line(Pool, address) {
+    limit: uint256
+    drawn: uint256
+  }
+
+  invariant each p: Pool, who: address, line(p, who).drawn <= line(p, who).limit
+
+  external payable fund(pool: Pool) {
+    require pool.owner == zero || pool.owner == caller else "not yours"
+    pool.owner = caller
+    pool.cash += paid
+  }
+
+  external allow(pool: Pool, who: address, limit: UInt) {
+    require pool.owner == caller else "not yours"
+    require limit >= line(pool, who).drawn else "already drawn"
+    line(pool, who).limit = limit
+  }
+
+  external draw(pool: Pool, amount: UInt) {
+    let after = line(pool, caller).drawn + amount
+    require after <= line(pool, caller).limit else "above the limit"
+    line(pool, caller).drawn = after
+    pool.cash -= amount
+    send(caller, amount)
+  }
+
+  external payable repay(pool: Pool, who: address) {
+    line(pool, who).drawn -= paid
+    pool.cash += paid
+  }
+}

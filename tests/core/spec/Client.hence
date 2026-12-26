@@ -25,7 +25,7 @@ contract Client {
     require caller== bank
     let due = call bank.owed()
     require due == amount
-    if sly { let got = call bank.deposit() value amount }
+    if sly { let _ = call bank.deposit() value amount }
     if honest { call bank.repay() value amount + extra }
     return true
   }

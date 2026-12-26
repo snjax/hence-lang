@@ -4,8 +4,10 @@ contract Pair {
   invariant x < 2^128 && y < 2^128
   external push(a: UInt) {
     require y + a < 2^128
+    let before = x
     x = y + a
+    let old = y
     y = y + a
-    return x + 2 * y + a
+    return before + 2 * old + a
   }
 }

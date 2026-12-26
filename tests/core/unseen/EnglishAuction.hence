@@ -54,21 +54,23 @@ contract EnglishAuction {
   external takeBack() {
     let me = Bidder(caller)
     require me.refund > 0
+    let before = me.refund
     me.refund = 0
     refunds = ?
-    send(caller, me.refund)
+    send(caller, before)
   }
 
   external settle() {
     require open && now >= end
     open = false
+    let before = best
     best = 0
     if leader == zero { pay lot of asset to seller }
     else {
       pay lot of asset to leader
-      send(seller, best)
+      send(seller, before)
     }
-    emit Settled(leader, best)
+    emit Settled(leader, before)
   }
 
   abi {

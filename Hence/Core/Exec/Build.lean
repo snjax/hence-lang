@@ -34,9 +34,9 @@ theorem write_split (m n v : Nat) : write (m+n) v = write m (v / 256^n) ++ write
       Nat.add_comm n m]
 
 theorem carried {w : Wire} {v : Nat} (ok : Abi.fits w = true) (h : w.carries v = true) :
-    if w = .pair then v < 2^512 else v < 2^256 := by
-  have pow {a : Nat} (x : v < 2^a) (h : a ≤ 256) : v < 2^256 :=
-    Nat.lt_of_lt_of_le x (Nat.pow_le_pow_right (by decide) h)
+    if w = .pair then v < 2^512 else Wire.word w v < 2^256 ∧ Wire.value w (Wire.word w v) = v := by
+  have pow {a : Nat} (x : v < 2^a) (h : a ≤ 256) : v < 2^256 ∧ v = v :=
+    ⟨Nat.lt_of_lt_of_le x (Nat.pow_le_pow_right (by decide) h),rfl⟩
   cases w with
   | uint bits => exact pow (of_decide_eq_true h) (of_decide_eq_true ok)
   | int bits =>
@@ -45,7 +45,16 @@ theorem carried {w : Wire} {v : Nat} (ok : Abi.fits w = true) (h : w.carries v =
   | address => exact pow (of_decide_eq_true h) (by decide)
   | bool => exact pow (a := 1) (of_decide_eq_true h) (by decide)
   | ack => exact pow (a := 1) (of_decide_eq_true h) (by decide)
-  | bytes32 => exact of_decide_eq_true h
+  | bytes32 => exact ⟨of_decide_eq_true h,rfl⟩
+  | bytes count =>
+    have small : v < 2^(8*count) := of_decide_eq_true h
+    have most : count ≤ 32 := of_decide_eq_true ok
+    have pos : 0 < 2^(8*(32-count)) := Nat.pow_pos (by decide)
+    refine ⟨?_,?_⟩
+    · refine Nat.lt_of_lt_of_eq (Nat.mul_lt_mul_of_pos_right small pos) ?_
+      rw [← Nat.pow_add]; congr 1; omega
+    · change (if v * 2^(8*(32-count)) % 2^(8*(32-count)) = 0 then v * 2^(8*(32-count)) / 2^(8*(32-count)) else modulus) = v
+      rw [ite_eq_left (Nat.mul_mod_left _ _),Nat.mul_div_cancel _ pos]
   | pair => exact of_decide_eq_true h
   | string => cases ok
 
@@ -74,9 +83,10 @@ private theorem halves {v : Nat} (h : v < 2^512) :
 
 /-- Words come back if every value fits its own. -/
 theorem values_written (ss : List Slot) (vs : List Nat) (rest : Bytes) (len : ss.length = vs.length)
-    (h : ∀ x ∈ ss.zip vs, if x.1.wire = .pair then x.2 < 2^512 else x.2 < 2^256) :
+    (h : ∀ x ∈ ss.zip vs, if x.1.wire = .pair then x.2 < 2^512 else
+      Wire.word x.1.wire x.2 < 2^256 ∧ Wire.value x.1.wire (Wire.word x.1.wire x.2) = x.2) :
     values ss (split 32 ((ss.map fun s => Wire.words s.wire).sum)
-      (((ss.zip vs).flatMap fun (s,v) => write (32 * Wire.words s.wire) v) ++ rest)) = vs := by
+      (((ss.zip vs).flatMap fun (s,v) => write (32 * Wire.words s.wire) (Wire.word s.wire v)) ++ rest)) = vs := by
   have e : (256:Nat)^32 = 2^256 := by rw [show 256 = 2^8 from rfl,← Nat.pow_mul]
   induction ss generalizing vs with
   | nil => cases vs with | nil => rfl | cons _ _ => cases len
@@ -92,7 +102,7 @@ theorem values_written (ss : List Slot) (vs : List Nat) (rest : Bytes) (len : ss
       by_cases pair : s.wire = .pair
       · rw [ite_eq_left pair] at bound
         have words : Wire.words s.wire = 1+1 := by rw [pair]; rfl
-        rw [words,Nat.mul_succ,Nat.mul_one,write_split,List.append_assoc,
+        rw [words,show Wire.word s.wire v = v by rw [pair]; rfl,Nat.mul_succ,Nat.mul_one,write_split,List.append_assoc,
           Nat.add_comm (1+1),← Nat.add_assoc,front,front]
         unfold values
         rw [pair]
@@ -103,18 +113,18 @@ theorem values_written (ss : List Slot) (vs : List Nat) (rest : Bytes) (len : ss
           unfold Wire.words; split
           · next x => exact absurd x pair
           · rfl
-        rw [words,Nat.mul_one,Nat.add_comm 1,front,word_mod bound e]
+        rw [words,Nat.mul_one,Nat.add_comm 1,front,word_mod bound.1 e]
         unfold values
         split
         · next x _ => exact absurd x pair
-        · rw [tail]
+        · rw [tail,bound.2]
 
 /-- Encoded values come back. -/
 theorem values_encoded (ss : List Slot) (vs : List Nat) (rest : Bytes)
     (ok : ∀ s ∈ ss, fits s.wire = true) (len : ss.length = vs.length)
     (h : ((ss.zip vs).all fun (s,n) => s.accepts n) = true) :
     values ss (split 32 ((ss.map fun s => Wire.words s.wire).sum)
-      (((ss.zip vs).flatMap fun (s,v) => write (32 * Wire.words s.wire) v) ++ rest)) = vs := by
+      (((ss.zip vs).flatMap fun (s,v) => write (32 * Wire.words s.wire) (Wire.word s.wire v)) ++ rest)) = vs := by
   refine values_written ss vs rest len fun (s,v) m => ?_
   have here := List.all_eq_true.mp h _ m
   simp only [Slot.accepts,Bool.and_eq_true] at here
@@ -123,7 +133,8 @@ theorem values_encoded (ss : List Slot) (vs : List Nat) (rest : Bytes)
 /-- The words of the head fit, those that point to a string included. -/
 theorem fronts_fit (xs : List (Slot × Nat)) (next : Nat) (ok : ∀ x ∈ xs, Slot.fits x.1 = true ∧ x.1.accepts x.2 = true)
     (small : next + (xs.flatMap fun (s,v) => tail s v).length < 2^64) :
-    ∀ x ∈ (xs.map (·.1)).zip (fronts next xs), if x.1.wire = .pair then x.2 < 2^512 else x.2 < 2^256 := by
+    ∀ x ∈ (xs.map (·.1)).zip (fronts next xs), if x.1.wire = .pair then x.2 < 2^512 else
+      Wire.word x.1.wire x.2 < 2^256 ∧ Wire.value x.1.wire (Wire.word x.1.wire x.2) = x.2 := by
   induction xs generalizing next with
   | nil => nofun
   | cons x xs ih =>
@@ -136,8 +147,8 @@ theorem fronts_fit (xs : List (Slot × Nat)) (next : Nat) (ok : ∀ x ∈ xs, Sl
       dsimp only at fit ok ⊢
       by_cases text : s.wire = .string
       · rw [text]
-        exact Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)) small)
-          (show 2^64 < 2^256 by decide)
+        exact ⟨Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)) small)
+          (show 2^64 < 2^256 by decide),rfl⟩
       · unfold Slot.fits at fit
         simp only [Slot.accepts,Bool.and_eq_true] at ok
         have here := carried (w := s.wire) (v := v)
@@ -146,7 +157,8 @@ theorem fronts_fit (xs : List (Slot × Nat)) (next : Nat) (ok : ∀ x ∈ xs, Sl
           split
           · next e => exact absurd e text
           · rfl
-        exact Eq.mpr (congrArg (fun n => if s.wire = .pair then n < 2^512 else n < 2^256) same) here
+        exact Eq.mpr (congrArg (fun n => if s.wire = .pair then n < 2^512 else
+          Wire.word s.wire n < 2^256 ∧ Wire.value s.wire (Wire.word s.wire n) = n) same) here
     · exact ih _ (fun x m => ok x (List.mem_cons_of_mem _ m)) small y m
 
 /-- Decoding gives back the arguments, strings included. -/

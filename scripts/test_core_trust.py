@@ -78,6 +78,33 @@ class Trust(unittest.TestCase):
         # A reader sees only the report, so it has to say what a missing example means.
         self.assertIn("no successful call of reset(). This does not say that there is none", real["uncalled"])
 
+    def test_undeclared_answers(self):
+        """A `false` that the interface doesn't declare goes unnoticed, so the report has to name such calls."""
+        text = """interface Token { transfer(to: address, n: UInt)RESULT }
+contract Sweep {
+  endpoint Asset using Token
+  external f(token: Asset, n: UInt) {
+    LOOKED call token.transfer(caller, n)
+    LOOKED call token.transfer(self, n)
+  }
+ABI}
+"""
+        def unseen(result, looked, abi=""):
+            with TemporaryDirectory() as tmp:
+                path = Path(tmp) / "Sweep.hence"
+                path.write_text(text.replace("RESULT", result).replace("LOOKED", looked).replace("ABI", abi))
+                return core.unseen(json.loads(core.specification(path)))
+        row = dict(contract="Sweep", method="transfer(address,uint256)")
+        self.assertEqual(unseen("", ""), [row | {"line": 5}, row | {"line": 6}])
+        self.assertEqual(unseen(": bool", "require"), [])
+        self.assertEqual(unseen(": bool", "require", "  abi { Token.transfer(address, uint256): bool? }\n"), [])
+        # Whoever ignores an answer openly has seen it.
+        self.assertEqual(unseen(": bool", "let _ ="), [])
+        # The code of a certified contract is known, and so is what it answers.
+        step = dict(op="call", line=3, trust=["certified", "Bell"], method=dict(signature="ring()", outputs=[]))
+        self.assertEqual(core.unseen(dict(name="Tower", methods=[step])), [])
+        self.assertEqual(core.unseen(dict(name="Tower", methods=[step | {"trust": ["abi"]}])), [dict(contract="Tower", method="ring()", line=3)])
+
     def test_false_result(self):
         """The form of a result of compiled code is not enough either. It has to be true. If nobody can evaluate it
         here, as with a definition that has no code, the error must not call it false."""

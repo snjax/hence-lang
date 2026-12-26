@@ -25,9 +25,10 @@ contract Collectible {
     require caller == artist && to != zero else "not allowed"
     Token(count).owner = to
     Owner(to).balance += 1
+    let id = count
     count += 1
-    emit Transfer(zero, to, count)
-    return count
+    emit Transfer(zero, to, id)
+    return id
   }
 
   external view ownerOf(token: Token) {

@@ -18,7 +18,7 @@ What you cannot write, how large things can be, and which correct contracts Henc
 | A text in an event, an error, a call to another contract or `create`, and in a contract with [upgrades](reference/upgrades.md) | An event can carry a number or a `bytes32` for it |
 | A list member chosen by a value of the call, `list[i]` | [One value for each member of an `enum`](reference/types.md#one-value-for-each-member) |
 | A constructor that calls, pays or creates | A method that [works only once](reference/state.md#constructor) |
-| `fallback`, `delegatecall`, `selfdestruct` and assembly | [Upgrades](reference/upgrades.md) cover the usual reason for `delegatecall` |
+| `delegatecall`, `selfdestruct`, assembly, and a `fallback` that reads the calldata | [Upgrades](reference/upgrades.md) cover the usual reason for `delegatecall`, and [`receive any()`](reference/methods.md#plain-ether) answers a call that names no method |
 
 One form is accepted and can surprise you: `return Player(a)` returns [the key of the record](reference/state.md#records) and not its fields. Return the fields that you need, as in `return (Player(a).points, Player(a).level)`.
 

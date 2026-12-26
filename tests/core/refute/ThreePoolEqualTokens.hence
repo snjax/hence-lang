@@ -107,7 +107,7 @@ contract ThreePoolEqualTokens {
   }
 
   external get_dy(i: Coin, j: Coin, dx: UInt) {
-    let (paidOut, kept) = price(i, j, dx)
+    let (paidOut, _) = price(i, j, dx)
     return paidOut
   }
 
@@ -210,7 +210,7 @@ contract ThreePoolEqualTokens {
   }
 
   external calc_withdraw_one_coin(burned: UInt, i: Coin) {
-    let (paidOut, fee) = withdrawal(burned, i)
+    let (paidOut, _) = withdrawal(burned, i)
     return paidOut
   }
 

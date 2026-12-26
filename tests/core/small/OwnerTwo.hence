@@ -9,10 +9,11 @@ contract OwnerTwo {
   invariant each t: Ticket, t.amount <= queued
   invariant each m: Member, m.shares <= supply
   external swap(a: Ticket, b: Ticket) {
+    let before = a.amount
     a.amount = 0
-    Member(a.owner).shares += a.amount
-    supply += a.amount
-    queued -= a.amount
+    Member(a.owner).shares += before
+    supply += before
+    queued -= before
     require a != b
     Member(b.owner).shares += 1
     b.amount += 1

@@ -56,10 +56,10 @@ contract Farm {
 
   transition update(f: Farmer) {
     require current() <= 2^192 && earned(f) <= 2^128
+    f.owed = earned(f)
+    f.paidPerToken = current()
     perToken = current()
     last = time()
-    f.paidPerToken = current()
-    f.owed = earned(f)
   }
 
   external enter(amount: UInt) {
@@ -85,9 +85,9 @@ contract Farm {
     let me = Farmer(caller)
     let due = earned(me)
     require current() <= 2^192
+    me.paidPerToken = current()
     perToken = current()
     last = time()
-    me.paidPerToken = current()
     me.owed = 0
     pay due of reward
     emit Harvested(caller, due)

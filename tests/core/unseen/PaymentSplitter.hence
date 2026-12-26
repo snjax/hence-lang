@@ -34,10 +34,11 @@ contract PaymentSplitter {
 
   external release() {
     let me = Payee(caller)
-    require due(me) > 0 else "nothing to release"
-    me.released += due(me)
-    released += due(me)
-    send(caller, due(me))
-    emit Released(caller, due(me))
+    let amount = due(me)
+    require amount > 0 else "nothing to release"
+    me.released += amount
+    released += amount
+    send(caller, amount)
+    emit Released(caller, amount)
   }
 }

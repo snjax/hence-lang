@@ -31,12 +31,13 @@ contract AveragePrice {
 
   external close() {
     require now - begin >= PERIOD else "too early"
-    let mean = max ? { mean * (now - begin) <= current() - before }
+    let sum = current()
+    let mean = max ? { mean * (now - begin) <= sum - before }
     require mean < 2^128
     average = mean
-    total = current()
+    before = sum
+    total = sum
     last = now
-    before = current()
     begin = now
   }
 

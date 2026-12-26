@@ -33,8 +33,8 @@ contract Raffle {
     require now < end else "the sale is over"
     require paid == price
     Ticket(tickets).owner = caller
-    tickets += 1
     emit Bought(caller, tickets)
+    tickets += 1
   }
 
   external reveal(secret: UInt) {

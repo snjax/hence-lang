@@ -10,14 +10,16 @@ contract Reservoir {
   external draw(units: UInt) {
     if units <= stored {
       require units < 300 else Limit(units)
+      let after = stored - units
       stored -= units
-      emit Drawn(units, stored - units)
+      emit Drawn(units, after)
     }
   }
 
   external drain(units: UInt) {
+    let before = stored
     if stored < units { stored = 0 }
-    if units <= stored { stored -= units }
+    if units <= before { stored -= units }
   }
 
   external deduct(fee: UInt, active: bool) {

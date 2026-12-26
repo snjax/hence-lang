@@ -9,8 +9,9 @@ contract Redemption {
   external redeem(amount: UInt) {
     require amount <= remaining
     require 0 < amount
+    let after = remaining - amount
     remaining -= amount
-    return remaining - amount
+    return after
   }
 
   external claim(amount: UInt, limit: UInt) {

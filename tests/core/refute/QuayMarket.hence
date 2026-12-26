@@ -78,7 +78,7 @@ contract QuayMarket {
     require n > 0 else Zero()
     require rate <= 5000 && term > 0 && term <= YEAR && cover >= 10500 && cover <= 100000 else BadTerms(rate, term, cover)
     receive n of coin
-    let o = Offer(offers)
+    let number = offers  let o = Offer(number)
     o.maker = caller
     o.left = n
     o.rate = rate
@@ -86,8 +86,8 @@ contract QuayMarket {
     o.cover = cover
     waiting += n
     offers += 1
-    emit Posted(offers, caller, n)
-    return offers
+    emit Posted(number, caller, n)
+    return number
   }
 
   external pull(o: Offer, n: UInt) {
@@ -96,12 +96,12 @@ contract QuayMarket {
     let sum1 = n + o.earned
     require sum1 > 0 else Zero()
     o.left -= n
-    o.earned = 0
     waiting -= n
     owedToMakers -= o.earned
     pay sum1 of coin
     emit Pulled(o, n)
     emit Paid(caller, o.earned)
+    o.earned = 0
     return sum1
   }
 
@@ -112,7 +112,7 @@ contract QuayMarket {
     let needed = min ? { needed * p * BASE >= n * SCALE * o.cover }
     require pledge >= needed else Weak(pledge, needed)
     receive pledge of goods
-    let l = Loan(loans)
+    let number = loans  let l = Loan(number)
     l.offer = o
     l.taker = caller
     l.goods = pledge
@@ -125,8 +125,8 @@ contract QuayMarket {
     working += n
     stored += pledge
     pay n of coin
-    emit Filled(loans, o, caller, n, pledge)
-    return loans
+    emit Filled(number, o, caller, n, pledge)
+    return number
   }
 
   function interest(l: Loan) = l.principal * Offer(l.offer).rate * (now - l.start) / (BASE * YEAR)
@@ -146,10 +146,10 @@ contract QuayMarket {
     owedToMakers += gain - toll
     tolls += toll
     stored -= l.goods
-    l.principal = 0
-    l.goods = 0
     pay l.goods of goods
     emit Settled(l, l.principal, gain)
+    l.principal = 0
+    l.goods = 0
   }
 
   // The maker of the offer takes the goods of a loan that is late or no longer covered.
@@ -162,18 +162,18 @@ contract QuayMarket {
     require late || l.goods * p < l.principal * SCALE else Fine(l)
     o.lent -= l.principal
     working -= l.principal
-    stored -= l.goods
+    let pledge = l.goods  stored -= pledge
     l.principal = 0
     l.goods = 0
-    pay l.goods of goods
-    emit Defaulted(l, caller, l.goods)
-    return l.goods
+    pay pledge of goods
+    emit Defaulted(l, caller, pledge)
+    return pledge
   }
 
   external takeTolls(to: address) {
     require caller == harbourmaster else NotMaster()
-    tolls = 0
     pay tolls of coin to to
+    tolls = 0
   }
 
   external view owedBy(l: Loan) = l.principal + interest(l)

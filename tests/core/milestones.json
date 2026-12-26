@@ -103,7 +103,7 @@
           "impossible": [
             {"kind": "no-solution", "methods": ["exchange"], "because": "The amplification and all balances are positive. The curve is a polynomial that changes its sign once, so the level and the missing balance exist"},
             {"kind": "undefined", "methods": ["exchange"], "because": "The fee is at most the whole amount"},
-            {"kind": "debit", "methods": ["exchange"], "because": "paid and admin together are at most the distance from the reserve to the balance that stays"}
+            {"kind": "debit", "methods": ["exchange"], "because": "paidOut and admin together are at most the distance from the reserve to the balance that stays"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of cold token accounts and of the storage accesses that no implementation can avoid in some valid call",
@@ -115,8 +115,8 @@
           "edits": [
             {"name": "refuse to sell 7 units", "expect": "undeclared", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["    require i != j\n", "    require i != j\n    require amount != 7\n"]},
             {"name": "round the level down", "expect": "stale", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["let D = min ? { level(x, amplification) <= D }", "let D = max ? { level(x, amplification) >= D }"]},
-            {"name": "swap the coins in the reserves", "expect": "stale", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["reserve[i] += amount\n    reserve[j] -= paid + admin", "reserve[j] += amount\n    reserve[i] -= paid + admin"]},
-            {"name": "keep the admin fee in the reserve", "expect": "stale", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["reserve[j] -= paid + admin", "reserve[j] -= paid"]}
+            {"name": "swap the coins in the reserves", "expect": "stale", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["reserve[i] += amount\n    reserve[j] -= paidOut + admin", "reserve[j] += amount\n    reserve[i] -= paidOut + admin"]},
+            {"name": "keep the admin fee in the reserve", "expect": "stale", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["reserve[j] -= paidOut + admin", "reserve[j] -= paidOut"]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         }
@@ -234,7 +234,7 @@
             "balances(uint256)": 2100
           },
           "edits": [
-            {"name": "refuse to sell 7 units", "expect": "undeclared", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["    require paid >= minimum else \"Exchange", "    require dx != 7\n    require paid >= minimum else \"Exchange"]},
+            {"name": "refuse to sell 7 units", "expect": "undeclared", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["    require paidOut >= minimum else \"Exchange", "    require dx != 7\n    require paidOut >= minimum else \"Exchange"]},
             {"name": "refuse to burn 7 shares", "expect": "undeclared", "method": "remove_liquidity(uint256,uint256[3])", "replace": ["    let amounts = reserve * burned / supply\n", "    let amounts = reserve * burned / supply\n    require burned != 7\n"]},
             {"name": "round the level down", "expect": "stale", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["let D = min ? { level(x, A) <= D }", "let D = max ? { level(x, A) >= D }"]},
             {"name": "credit the admin fee in the wrong coin", "expect": "stale", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["accrued[j] += kept", "accrued[i] += kept"]},
@@ -345,7 +345,7 @@
           "edits": [
             {"name": "refuse a token that asks for its own market", "expect": "undeclared", "method": "createExchange(address)", "replace": ["    let pool = create", "    require token != caller\n    let pool = create"]},
             {"name": "replace an existing market", "expect": "stale", "method": "createExchange(address)", "replace": ["token != zero && market(token) == zero", "token != zero"]},
-            {"name": "number the markets from zero", "expect": "stale", "method": "createExchange(address)", "replace": ["listed(count + 1)", "listed(count)"]},
+            {"name": "number the markets from zero", "expect": "stale", "method": "createExchange(address)", "replace": ["let id = count + 1", "let id = count"]},
             {"name": "forget the token of the market", "expect": "stale", "method": "createExchange(address)", "replace": ["    asset(pool) = token\n", ""]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]

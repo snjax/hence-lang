@@ -2,9 +2,9 @@ contract Settlement {
   state reserve: UInt
   constructor() { reserve = 10000 }
 
-  external settle(recycled: UInt, paid: UInt) {
+  external settle(recycled: UInt, paidOut: UInt) {
     reserve += recycled
-    reserve -= paid
+    reserve -= paidOut
     reserve -= recycled
   }
 }

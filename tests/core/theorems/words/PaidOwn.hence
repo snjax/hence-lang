@@ -1,0 +1,9 @@
+// The contract can pay itself: its method for plain ether is open while the payment waits, and the caller is the contract.
+contract PaidOwn {
+  state given: UInt
+  constructor() payable {}
+  external take(to: address, amount: UInt) {
+    send(to, amount) during (receive)
+  }
+  receive() { given = 1 }
+}

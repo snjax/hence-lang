@@ -6,7 +6,8 @@ contract Limits {
   external view remaining(amount: UInt) = 10000 - held - amount
   external book(amount: UInt) {
     require amount <= 10000 - held
+    let after = held + amount
     held += amount
-    return held + amount
+    return after
   }
 }

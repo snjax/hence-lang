@@ -30,7 +30,7 @@ contract FreshPrice {
   }
 
   external payable buy() {
-    let (round, price, started, updated, answered) = call feed.latestRoundData()
+    let (_, price, _, updated, _) = call feed.latestRoundData()
     require price > 0 && updated <= now && now - updated <= OLDEST else "no fresh price"
     let credits = max ? { credits * 10^18 * UNIT <= paid * price }
     require credits > 0 else "too little"
@@ -133,12 +133,13 @@ contract AveragePrice {
 
   external close() {
     require now - begin >= PERIOD else "too early"
-    let mean = max ? { mean * (now - begin) <= current() - before }
+    let sum = current()
+    let mean = max ? { mean * (now - begin) <= sum - before }
     require mean < 2^128
     average = mean
-    total = current()
+    before = sum
+    total = sum
     last = now
-    before = current()
     begin = now
   }
 

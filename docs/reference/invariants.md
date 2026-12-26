@@ -104,6 +104,22 @@ invariant each m: Member, each k in Class { m.units[k] <= 100 }
 
 `each` stands at the beginning and covers the whole condition. For a part of a condition over an `enum`, count: `sum k in Class { if ok[k] then 1 else 0 } == 2`.
 
+An entry of a `relation` has several keys, and `each` gives a name to every one of them, in the order of the `relation`:
+
+<!-- around: contract Credit {
+  entity Pool(id: UInt) { most: uint256 }
+  relation line(Pool, address) { limit: uint256 drawn: uint256 }
+  HERE
+} -->
+```hence part
+invariant each p: Pool, who: address, line(p, who).drawn <= line(p, who).limit
+invariant each p: Pool, who: address, line(p, who).limit <= p.most
+```
+
+The second line also uses a field of the pool. One such field for all entries is a good way to bound them.
+
+A name behind `each` has to be new: it cannot be that of a constant, a field, a `relation` or a member of an `enum`.
+
 A rule about two records at a time, such as "no two members have the same number", cannot be written yet. Often a field between them helps:
 
 ```hence refused
@@ -115,10 +131,8 @@ contract Book {
 ```
 
 ```text
-line 4: a rule about two records cannot be written yet. A field between them can help, as in each a: A, a.x <= most and each b: B, most <= b.y
+line 4: a rule about two records cannot be written yet, only one about the entries of a table with the keys b, s. A field between the records can help, as in each a: A, a.x <= most and each b: B, most <= b.y
 ```
-
-The entries of a `relation` have several keys, so there is no `each` for them either.
 
 Meaning: [`Rule.every`](../../Hence/Core/Spec/Syntax.lean). For an `enum` the reader writes one invariant for each member.
 

@@ -210,13 +210,20 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (i
       -- or it is the time at which another contract has noted something, which no transfer answers
       let numeral := questions.any fun q => (Spec.flat q.outputs).any fun slot => slot.wire != .address && slot.ty.bound != some 2
       let word := if clock && numeral && mixed s 745 % 4 = 0 then time else word
+      -- the bytes of a `bytes4` stand at the left end of the word
+      let carried := fun (slot : Option Spec.Slot) (w : Nat) => match slot.map (·.wire) with
+        | some (.bytes n) => Abi.Wire.word (.bytes n) (w % 2^(8*n))
+        | _ => w
+      let word := match (questions.flatMap fun q => Spec.flat q.outputs).find? (·.wire matches .bytes _) with
+        | none => word
+        | slot => carried slot (number 460)
       -- a method that asks for a number and for a success needs two words
       let replies := if questions.length < 2 || mixed s 400 % 4 = 0 then [] else questions.zipIdx.map fun (q,i) =>
         let slot := (Spec.flat q.outputs).head?
         (q.canonical,
           if slot.any (·.wire == .address) then [sender,Sample.place.val,1,people[mixed s (410+i) % people.size]!][mixed s (430+i) % 4]!
           else if slot.all (·.ty.bound == some 2) then (if mixed s (410+i) % 16 = 0 then 0 else 1)
-          else if mixed s (430+i) % 3 = 0 then 0 else number (450+i))
+          else if mixed s (430+i) % 3 = 0 then 0 else carried slot (number (450+i)))
       -- a balance after a transfer is another one than before, often by just the amount
       let reads := questions.filter fun q => q.view && ((Spec.flat q.outputs).head?.any fun slot => slot.wire != .address && slot.ty.bound != some 2)
       let moves := questions.filter (!·.view)

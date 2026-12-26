@@ -23,7 +23,8 @@ contract ThreeParts {
   external withdraw(to: address) {
     let me = Account(caller)
     held -= me.credit
+    let before = me.credit
     me.credit = 0
-    pay me.credit of asset to to
+    pay before of asset to to
   }
 }

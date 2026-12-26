@@ -8,7 +8,7 @@ contract Gift {
 
   external grab(to: Client) {
     require total > 0
-    total = 0
     call to.take() value total
+    total = 0
   }
 }

@@ -24,16 +24,18 @@ contract Escrow {
     deal.amount = paid
     deal.deadline = deadline
     held += paid
+    let id = count
     count += 1
-    emit Opened(count, caller, seller, paid)
-    return count
+    emit Opened(id, caller, seller, paid)
+    return id
   }
 
   transition close(deal: Deal, to: address) {
     require deal.amount > 0 else "not open"
+    let amount = deal.amount
     deal.amount = 0
-    held -= deal.amount
-    send(to, deal.amount)
+    held -= amount
+    send(to, amount)
     emit Closed(deal, to)
   }
 

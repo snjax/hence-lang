@@ -35,21 +35,22 @@ contract RipeClub {
     let past = if pot > total then now - since else 0
     let ripe = if past < WEEK then past else WEEK
     let extra = max ? { extra * total * WEEK <= n * (pot - total) * ripe }
-    let paid = n + extra
-    let rest = if n == total then pot - paid else 0
-    return (paid, rest)
+    let paidOut = n + extra
+    let rest = if n == total then pot - paidOut else 0
+    return (paidOut, rest)
   }
   transition out(who: address, n: UInt, least: UInt) {
-    let (paid, rest) = share(n)
-    require paid >= least else TooLittle(paid)
-    pay paid of coin to who
+    let (paidOut, rest) = share(n)
+    require paidOut >= least else TooLittle(paidOut)
+    pay paidOut of coin to who
     Member(who).parts -= n
+    let before = total
     total -= n
-    pot -= paid + rest
-    if n == total { since = 0 }
-    emit Left(who, paid)
+    pot -= paidOut + rest
+    if n == before { since = 0 }
+    emit Left(who, paidOut)
     if rest > 0 { pay rest of coin to founder }
-    return paid
+    return paidOut
   }
   external leave(n: UInt, least: UInt) {
     require n > 0 else Nothing()

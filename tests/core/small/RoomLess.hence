@@ -6,14 +6,16 @@ contract RoomLess {
   invariant sum(Holder.shares) == supply
   invariant each h: Holder, h.shares <= cap
   external put(amount: UInt) {
+    let after = supply + amount
     supply += amount
-    cap = supply + amount
+    cap = after
     Holder(caller).shares += amount
   }
   external take(amount: UInt) {
     require amount <= Holder(caller).shares && amount < supply
     Holder(caller).shares -= amount
+    let after = supply - amount
     supply -= amount
-    cap = supply - amount - 1
+    cap = after - 1
   }
 }

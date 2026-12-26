@@ -14,7 +14,8 @@ contract VestingMany {
     let past = now - me.start
     let open = if past >= me.length then me.total else me.total * past / me.length
     require open >= me.taken
+    let before = me.taken
     me.taken = open
-    return open - me.taken
+    return open - before
   }
 }

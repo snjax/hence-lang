@@ -38,6 +38,38 @@ Every `"` needs a second one in the same line.
   }
 ```
 
+### `nothing stands at the end of a line, so leave out the ;`
+
+```diff
+  contract A {
+    state x: UInt
+-   external f() { x = 1; }
++   external f() { x = 1 }
+  }
+```
+
+### `the type of a result stands behind a colon, as in f(n: UInt): UInt`
+
+```diff
+  contract A {
+-   external double(n: UInt) returns (UInt) { return 2 * n }
++   external double(n: UInt): UInt { return 2 * n }
+  }
+```
+
+### `the reason stands behind else, as in require n > 0 else "too small"`
+
+```diff
+  contract A {
+    state x: UInt
+    external f(n: UInt) {
+-     require n > 0, "too small"
++     require n > 0 else "too small"
+      x = n
+    }
+  }
+```
+
 ### `a comment begins with // and ends with its line`
 
 There are no comments between `/*` and `*/`.
@@ -152,6 +184,19 @@ Two files cannot import each other. Move what both need into a third file.
 @@ A.hence @@
   import "B.hence"
   contract A { state x: UInt }
+```
+
+### `a function is one formula behind =. A transition holds statements`
+
+A `function` names a formula and changes nothing. Lines that change the state are a `transition`, which is called like a method.
+
+```diff
+  contract A {
+    state x: UInt
+-   function add(n: UInt) { x += n }
++   transition add(n: UInt) { x += n }
+    external f() { add(1) }
+  }
 ```
 
 ### `unknown declaration mapping`
@@ -522,14 +567,58 @@ The three words from Solidity are `caller`, `paid` for `msg.value` and `now` for
   }
 ```
 
-### `paid is the ether that came with the call, and this contract accepts ether. Choose another name`
+### `f accepts no ether, so paid is always 0 in it. Declare it as payable, or leave paid out`
 
-A contract without a `payable` method can use the word as a name. Beside such a method a reader would take the name for the payment.
+A call with ether reverts if the method is not `payable`. The message also comes for a transition that this method uses.
 
 ```diff
   contract A {
     state held: uint256
-    external payable give() { held += paid }
+-   external f() { held += paid }
++   external payable f() { held += paid }
+  }
+```
+
+### `the constructor accepts no ether, so paid is always 0 in it. Declare it as payable, or leave paid out`
+
+A constructor can accept ether too.
+
+```diff
+  contract A {
+    state held: uint256
+-   constructor() { held = paid }
++   constructor() payable { held = paid }
+  }
+```
+
+### `address is a type, choose another name`
+
+A type keeps its name, so that nobody reads a declaration in two ways.
+
+```diff
+  contract A {
+-   state address: uint256
++   state home: uint256
+  }
+```
+
+### `_ stands for a result that nobody needs, as in let _ = f(). It is not a name`
+
+```diff
+  contract A {
+    state x: uint256
+-   external f(_: UInt) { x = 1 }
++   external f(ignored: UInt) { x = 1 }
+  }
+```
+
+### `expected a name, found paid`
+
+`caller`, `paid` and `now` always speak about the current call, so nothing else can have these names.
+
+```diff
+  contract A {
+    state held: uint256
     external take(n: UInt) {
 -     let paid = n / 2
 +     let half = n / 2
@@ -975,7 +1064,21 @@ All members of a list have the same type.
   }
 ```
 
-### `bytes32(…) takes a text in quotes`
+### `expected bytes32, found a number. A bytes32 is written as 0x with 64 hexadecimal digits`
+
+A shorter one could mean the bytes at the left or at the right end, so write the zeros too.
+
+```diff
+  contract A {
+    state id: bytes32
+    external f() {
+-     id = 0x01ffc9a7
++     id = 0x01ffc9a700000000000000000000000000000000000000000000000000000000
+    }
+  }
+```
+
+### `bytes32(…) takes a text in quotes. Other bytes are written as 0x with 64 hexadecimal digits`
 
 A number does not become a `bytes32`. Declare the value as a `bytes32` where it comes from.
 
@@ -1083,6 +1186,21 @@ The parentheses are nested deeper than the reader follows, or a sum has many hun
     }
   }
 -->
+
+### `1 / 10 is 0, because a quotient is rounded down. Multiply first: ETHER / 10`
+
+`/` and `*` are computed from left to right, and a tenth is no whole number.
+
+```diff
+  contract A {
+    const ETHER = 10^18
+    state price: uint256
+    constructor() {
+-     price = 1 / 10 * ETHER
++     price = ETHER / 10
+    }
+  }
+```
 
 ### `there are no fractions. Write 3 / 2 for 1.5, which rounds down, or count in smaller units`
 
@@ -1305,6 +1423,17 @@ The key of a record can be the address of another contract. `Source(m)` is then 
   }
 ```
 
+### `a text cannot be a key. Use bytes32, or a number with the text in a field`
+
+A key fits one word of the machine. `bytes32` holds up to 32 characters.
+
+```diff
+  contract A {
+-   entity Deal(id: String[8]) { price: UInt }
++   entity Deal(id: bytes32) { price: UInt }
+  }
+```
+
 ### `the key of an entity needs a type`
 
 The key has a type like each parameter.
@@ -1324,6 +1453,18 @@ A key is a `UInt`, a `uint256`, an `address`, a `bytes32`, a `bool` or a member 
   contract A {
 -   entity Deal(id: uint8) { price: UInt }
 +   entity Deal(id: UInt) { price: UInt }
+  }
+```
+
+### `a key stands in parentheses, as in Member(…)`
+
+Square brackets hold only the member of an `enum`, or the place in a list.
+
+```diff
+  contract A {
+    entity Member(who: address) { shares: UInt }
+-   external view sharesOf(who: address) = Member[who].shares
++   external view sharesOf(who: address) = Member(who).shares
   }
 ```
 
@@ -1525,6 +1666,21 @@ A condition for a single call is a `require`. A condition that chooses a number 
   }
 ```
 
+### `a chosen number needs a name`
+
+`_` stands for a result that nobody needs, and a number that is chosen by a condition is used at least in this condition.
+
+```diff
+  contract A {
+    state x: uint256
+    external f(n: uint256) {
+-     let _ = min ? { 2 * n <= 5 * n }
++     let k = min ? { 2 * k >= n }
++     x = k
+    }
+  }
+```
+
 ### `this statement has no effect`
 
 A value stands alone, without an assignment or a call. Often the `=` is missing.
@@ -1535,6 +1691,47 @@ A value stands alone, without an assignment or a call. Often the `=` is missing.
     external f() {
 -     x
 +     x = 1
+    }
+  }
+```
+
+### `a field changes with +=, -= or =, as in x += 1`
+
+There is no `++`, `--`, `*=` or `/=`.
+
+```diff
+  contract A {
+    state x: UInt
+    external f() {
+-     x++
++     x += 1
+    }
+  }
+```
+
+### `a field changes with +=, -= or =, as in x = x * 2`
+
+```diff
+  contract A {
+    state x: UInt
+    external f() {
+-     x *= 2
++     x = x * 2
+    }
+  }
+```
+
+### `the language has no loop with a counter. A line for every member of a set begins with each`
+
+`each` goes through the members of an `enum` or a list. What a loop searches for is usually a number with a property, and [the compiler finds it](reference/unknowns.md).
+
+```diff
+  contract A {
+    enum Coin { DAI, USDC }
+    state x: UInt[Coin]
+    external f() {
+-     for i in 0..2 { x[i] = 1 }
++     each i in Coin { x[i] = 1 }
     }
   }
 ```
@@ -1561,10 +1758,10 @@ The statements below a `return` would never run.
 ```diff
   contract A {
     state x: UInt
-    external f(): UInt {
--     return x
+    external f(n: UInt): UInt {
+-     return n
       x = 1
-+     return x
++     return n
     }
   }
 ```
@@ -1638,9 +1835,93 @@ The right side has only one value.
   }
 ```
 
+### `nobody uses left. Remove this line, or write a require if it is a condition`
+
+The name does nothing for the result, but the call would revert where `a - b` has no value. Say that as a condition.
+
+```diff
+  contract A {
+    state x: uint256
+    external f(a: uint256, b: uint256) {
+-     let left = a - b
++     require a >= b
+      x = b
+    }
+  }
+```
+
+### `nobody uses fee. Write _ in its place`
+
+The line has an effect or more results, so it stays. `_` says that this one does not matter.
+
+```diff
+  contract A {
+    state x: uint256
+    transition split(n: UInt) { return (n - n / 100, n / 100) }
+    external f(n: uint256) {
+-     let (rest, fee) = split(n)
++     let (rest, _) = split(n)
+      x = rest
+    }
+  }
+```
+
+### `nobody uses the result of onlyOwner. Write require onlyOwner(…), or let _ = onlyOwner(…) if it does not matter`
+
+The transition only says whether the condition holds. The line alone lets everybody pass.
+
+```diff
+  contract A {
+    state owner: address
+    state fee: uint256
+    transition onlyOwner() { return caller == owner }
+    external f(n: uint256) {
+-     onlyOwner()
++     require onlyOwner()
+      fee = n
+    }
+  }
+```
+
+### `nobody uses the result of half. Give it a name with let, or write let _ = half(…) if it does not matter`
+
+A transition can change fields and return something as well. `let _` says that only the changes matter.
+
+```diff
+  contract A {
+    state x: uint256
+    transition half() {
+      let rest = x % 2
+      x = x / 2
+      return rest
+    }
+    external f() {
+-     half()
++     let _ = half()
+    }
+  }
+```
+
+### `nobody uses the answer of transfer. Write require call asset.transfer(…), or let _ = call asset.transfer(…) if it does not matter`
+
+A token can refuse a transfer with the answer `false`, and the method would go on.
+
+```diff
+  interface IToken { transfer(to: address, amount: UInt): bool }
+  contract A {
+    endpoint Asset using IToken
+    state asset: Asset
+    constructor(a: Asset) { asset = a }
+    external f(n: UInt) {
+-     call asset.transfer(caller, n)
++     require call asset.transfer(caller, n)
+    }
+  }
+```
+
 ### `1 name for 2 values`
 
-The right side has two values, and each gets a name.
+The right side has two values, and each gets a name, or `_` if nobody needs it.
 
 ```diff
   contract A {
@@ -1648,7 +1929,7 @@ The right side has two values, and each gets a name.
     transition half(n: UInt) { return (n / 2, n % 2) }
     external f(n: uint256) {
 -     let a = half(n)
-+     let (a, b) = half(n)
++     let (a, _) = half(n)
       x = a
     }
   }
@@ -1664,7 +1945,7 @@ The transition returns two values. Take them apart with `let`.
     transition half(n: UInt) { return (n / 2, n % 2) }
     external f(n: uint256) {
 -     x = half(n)
-+     let (a, b) = half(n)
++     let (a, _) = half(n)
 +     x = a
     }
   }
@@ -1728,7 +2009,7 @@ Nobody can receive the value.
     state x: UInt
     constructor() {
       x = 1
--     return x
+-     return 1
     }
   }
 ```
@@ -2437,9 +2718,9 @@ Addresses and conditions have no sum.
   }
 ```
 
-### `unknown entity Members`
+### `unknown type Members`
 
-Behind the colon stands the name of an entity.
+Behind the colon stands the name of an entity, or the type of a key such as `address`.
 
 ```diff
   contract A {
@@ -2462,17 +2743,36 @@ The members of an `enum` are finite. Their rule has `in` and braces.
   }
 ```
 
-### `position is no entity. A rule for each entry of a relation cannot be written yet`
+### `position is a relation. Name its keys instead, as in each a: address, b: address, position(a, b) <= 100`
 
-An entry of a `relation` has several keys, and `each` goes over records with one. Often a total helps, as here, because no entry exceeds it.
+An entry of a `relation` has several keys, and each one gets a name.
 
 ```diff
   contract A {
     relation position(address, address): UInt
-+   state total: UInt
 -   invariant each p: position, p <= 2^128
-+   invariant sum(position) == total
-+   invariant total <= 2^128
++   invariant each a: address, b: address, position(a, b) <= 2^128
+  }
+```
+
+### `one each covers all names, as in each a: A, b: B, …`
+
+```diff
+  contract A {
+    relation position(address, address): UInt
+-   invariant each a: address, each b: address, position(a, b) <= 100
++   invariant each a: address, b: address, position(a, b) <= 100
+  }
+```
+
+### `the names behind each stand in another order, or with other types, than the keys of position`
+
+```diff
+  contract A {
+    entity Pool(id: UInt) { total: UInt }
+    relation position(Pool, address): UInt
+-   invariant each who: address, p: Pool, position(p, who) <= 100
++   invariant each p: Pool, who: address, position(p, who) <= 100
   }
 ```
 
@@ -2490,16 +2790,16 @@ An entry of a `relation` has several keys, and `each` goes over records with one
   }
 ```
 
-### `a rule about two records cannot be written yet. A field between them can help, as in each a: A, a.x <= most and each b: B, most <= b.y`
+### `a rule about two records cannot be written yet, only one about the entries of a table with the keys b, a. A field between the records can help, as in each a: A, a.x <= most and each b: B, most <= b.y`
 
-The proof compares each record with a field and not with every other record.
+The proof compares each record with a field and not with every other record. Several names behind `each` are the keys of one `relation`.
 
 ```diff
   contract A {
     entity Bid(who: address) { price: UInt }
     entity Ask(who: address) { price: UInt }
 +   state middle: UInt
--   invariant each b: Bid, each a: Ask, b.price <= a.price
+-   invariant each b: Bid, a: Ask, b.price <= a.price
 +   invariant each b: Bid, b.price <= middle
 +   invariant each a: Ask, middle <= a.price || a.price == 0
   }
@@ -2679,7 +2979,7 @@ A view of a field with an `enum` in its type gets the member as its argument. In
 
 ### `uint256 cannot travel as address`
 
-The type in the `abi` section says how a value travels. A number travels as `uint8` to `uint256`, and an address only as `address`.
+The type in the `abi` section says how a value travels. A number travels as `uint8` to `uint256`, `int8` to `int256` or `bytes1` to `bytes32`, and an address only as `address`.
 
 ```diff
   contract A {
@@ -2792,6 +3092,21 @@ Its one argument is the address of the new code.
     upgradeable by manager
 -   abi { replace(address, uint256) = upgrade }
 +   abi { replace(address) = upgrade }
+  }
+```
+
+### `the method that upgrades has a name of its own, as in install(address) = upgrade`
+
+The constructor runs only once, when the contract is created.
+
+```diff
+  contract A {
+    state boss: address
+    upgradeable by boss
+    abi {
+-     constructor(address) = upgrade
++     install(address) = upgrade
+    }
   }
 ```
 
@@ -3110,6 +3425,55 @@ The body of `each` runs once for each member, and the field would be set each ti
 -     each c in Coin { x = n }
 +     x = n
     }
+  }
+```
+
+### `this line reads x, but line 5 has already changed x. All changes happen together at the end, so this would be the old value. Read it before that change, or name the new value, as in let after = x + n`
+
+The line looks as if it read the new value. Here the event should get the new one, so it gets a name:
+
+```diff
+  contract A {
+    state x: UInt
+    event Now(UInt)
+    external f(n: uint128) {
+-     x += n
+-     emit Now(x)
++     let after = x + n
++     x = after
++     emit Now(after)
+    }
+  }
+```
+
+If you want the old value, move the line up. If more than one line needs it, write `let before = x` first. In a table the entry can be the same one unless the keys are two different constants.
+
+### `the return of f reads x, but line 4 has already changed x. All changes happen together at the end, so this would be the old value. Read it before that change, or name the new value, as in let after = x + n`
+
+The same for the value of a `return`, which always stands behind the changes.
+
+```diff
+  contract A {
+    state x: UInt
+    external f() {
+-     x += 1
+-     return x
++     let id = x
++     x += 1
++     return id
+    }
+  }
+```
+
+### `this line reads x, but it has already changed x. All changes happen together at the end, so this would be the old value. Read it before that change, or name the new value, as in let after = x + n`
+
+The change and the reading stand in one line, or in a block of `each`, which runs once for every member.
+
+```diff
+  contract A {
+    state x: UInt
+-   external f(n: UInt) { x = n require x < 10 }
++   external f(n: UInt) { x = n require n < 10 }
   }
 ```
 
@@ -3851,7 +4215,7 @@ The source is accepted, and the proof about the bytecode has an open condition. 
 
 | Message | Cause and repair |
 | --- | --- |
-| `…, so its package is needed. Add …` | The contract calls, creates or replaces another one. Build that one first and name its package as the message says |
+| `…, so its package is needed. Add … of …` | The contract calls, creates or replaces another one. Build that one first, and name its source and its package behind the option that the message shows |
 | `the package given for … was built from another … than the one in the source of …` | Two different contracts have the same name. Build the package from the source that this one imports |
 | `two packages are named …` | Give each contract one `--callee` |
 | `the package of … in created was built from a different source` | The folder `created` was changed after the build |

@@ -25,11 +25,12 @@ contract Forms extends Base {
   invariant list[left] <= 10^18 && list[right] <= 10^18
 
   external visit(b: Branch, by: UInt[Side],) {
-    let sizes = each k in Side {
+    let sizes: UInt[Side] = each k in Side {
       let more = by[k] + twice(LIMIT[k], 0)
       return more
     }
     require sizes[left] < 10^18 && sizes[right] < 10^18
+    require sizes[left] > 0 else invalid
     list = sizes
     b.visits += 1
     allowed(caller, b,) = true

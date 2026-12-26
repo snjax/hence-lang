@@ -116,20 +116,20 @@ contract ThreePool {
   }
 
   external get_dy(i: Coin, j: Coin, dx: UInt) {
-    let (paid, kept) = price(i, j, dx)
-    return paid
+    let (paidOut, _) = price(i, j, dx)
+    return paidOut
   }
 
   external exchange(i: Coin, j: Coin, dx: UInt, minimum: UInt) {
     require !killed
-    let (paid, kept) = price(i, j, dx)
-    require paid >= minimum else "Exchange resulted in fewer coins than expected"
+    let (paidOut, kept) = price(i, j, dx)
+    require paidOut >= minimum else "Exchange resulted in fewer coins than expected"
     receive dx of token[i]
-    pay paid of token[j]
+    pay paidOut of token[j]
     reserve[i] += dx
-    reserve[j] -= paid + kept
+    reserve[j] -= paidOut + kept
     accrued[j] += kept
-    emit TokenExchange(caller, i, dx, j, paid)
+    emit TokenExchange(caller, i, dx, j, paidOut)
   }
 
   // ---- Liquidity
@@ -214,25 +214,25 @@ contract ThreePool {
       x[k] - distance(x[k] * after / before, ideal[k]) * liquidityRate() / parts
     }
     let free = released(reduced, i, A, after)
-    let paid = free / unit[i]
-    return (paid, whole / unit[i] - paid)
+    let paidOut = free / unit[i]
+    return (paidOut, whole / unit[i] - paidOut)
   }
 
   external calc_withdraw_one_coin(burned: UInt, i: Coin) {
-    let (paid, fee) = withdrawal(burned, i)
-    return paid
+    let (paidOut, _) = withdrawal(burned, i)
+    return paidOut
   }
 
   external remove_liquidity_one_coin(burned: UInt, i: Coin, minimum: UInt) {
     require !killed
-    let (paid, fee) = withdrawal(burned, i)
-    require paid >= minimum else "Not enough coins removed"
+    let (paidOut, fee) = withdrawal(burned, i)
+    require paidOut >= minimum else "Not enough coins removed"
     let kept = fee * adminShare / parts
     require call shares.burnFrom(caller, burned)
-    pay paid of token[i]
-    reserve[i] -= paid + kept
+    pay paidOut of token[i]
+    reserve[i] -= paidOut + kept
     accrued[i] += kept
-    emit RemoveLiquidityOne(caller, burned, paid)
+    emit RemoveLiquidityOne(caller, burned, paidOut)
   }
 
   // ---- Quotes

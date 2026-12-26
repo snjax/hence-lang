@@ -765,6 +765,9 @@
   "7 refuted",
   "8 proved"
  ],
+ "tests/core/small/CreditLines.hence": [
+  "13 proved"
+ ],
  "tests/core/small/DebtAbovePledge.hence": [
   "6 proved",
   "7 proved",
@@ -1235,6 +1238,10 @@
   "15 proved",
   "15 proved"
  ],
+ "tests/core/small/OpenAll.hence": [
+  "9 proved",
+  "10 proved"
+ ],
  "tests/core/small/OpenCounter.hence": [
   "9 proved"
  ],
@@ -1243,6 +1250,10 @@
  ],
  "tests/core/small/OpenDealsTwice.hence": [
   "6 refuted unchecked"
+ ],
+ "tests/core/small/OpenSend.hence": [
+  "10 proved",
+  "11 proved"
  ],
  "tests/core/small/Opening.hence": [
   "12 proved"
@@ -1430,6 +1441,9 @@
  "tests/core/small/RankPair.hence": [
   "8 proved",
   "9 proved"
+ ],
+ "tests/core/small/ReceiveAny.hence": [
+  "7 proved"
  ],
  "tests/core/small/RelayedFee.hence": [
   "7 open"

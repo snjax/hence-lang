@@ -11,7 +11,8 @@ contract ExitFee {
     let me = User(caller)
     let time = now - me.since
     let fee = if time >= PERIOD then 0 else me.stake * 5 * (PERIOD - time) / (100 * PERIOD)
+    let before = me.stake
     me.stake = 0
-    return me.stake - fee
+    return before - fee
   }
 }

@@ -39,7 +39,8 @@ contract NetOut {
   external collect() {
     require caller == owner
     held -= fees
+    let before = fees
     fees = 0
-    pay fees of asset
+    pay before of asset
   }
 }

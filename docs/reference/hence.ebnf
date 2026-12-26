@@ -19,23 +19,25 @@ digit       = "0" … "9" .
 hex         = digit | "a" … "f" | "A" … "F" .
 printable   = " " … "~" .
 
-name        = letter { letter | digit } - reserved .
-number      = digit { digit } | "0x" hex { hex } .                 // With forty digits after 0x it is an address
+name        = letter { letter | digit } - reserved .               // See index.md for "sum", "nondecreasing" and types
+number      = digit { digit } | "0x" hex { hex } .                 // With 40 digits after 0x it is an address, and
+                                                                   // with 64 it is a bytes32.
+                                                                   // No letter stands directly behind a number
 string      = `"` { printable - `"` } `"` .                        // There is no way to write a " inside
 mark        = "==" | "!=" | "<=" | ">=" | "+=" | "-=" | "&&" | "||" | "=" | "<" | ">" | "+" | "-" | "*" | "/"
             | "%" | "^" | "!" | "?" | "." | "," | ":" | "(" | ")" | "[" | "]" | "{" | "}" .
-reserved    = "abi" | "call" | "caller" | "const" | "constructor" | "contract" | "create" | "curve" | "during"
-            | "each" | "else" | "emit" | "endpoint" | "entity" | "enum" | "error" | "event" | "except" | "external"
-            | "false" | "function" | "if" | "in" | "indexed" | "interface" | "invariant" | "let" | "now"
-            | "payable" | "receive" | "relation" | "require" | "return" | "self" | "send" | "state" | "then"
-            | "transition" | "true" | "view" | "where" | "zero" .
+reserved    = "abi" | "call" | "caller" | "const" | "constructor" | "contract" | "create"
+            | "curve" | "during" | "each" | "else" | "emit" | "endpoint" | "entity" | "enum" | "error"
+            | "event" | "except" | "external" | "false" | "function" | "if" | "in" | "indexed" | "interface"
+            | "invariant" | "let" | "now" | "paid" | "payable" | "receive" | "relation" | "require" | "return"
+            | "self" | "send" | "state" | "then" | "transition" | "true" | "view" | "where" | "zero" .
 
 // All other words of the language, such as `value` or `from`, are free as names.
 
 // ## Files
 
 File        = SourceFile | PropertyFile .
-SourceFile  = { Import } { Interface | Assumption | Contract } .
+SourceFile  = { Import } { Interface | Assumption | Contract } .   // Without a contract it can only be imported
 Import      = "import" string .                                    // On a line of its own, before everything else
 Contract    = "contract" name [ "extends" name ] "{" { Declaration } "}" .
 Names       = "(" [ name { "," name } [ "," ] ] ")" .
@@ -60,8 +62,8 @@ State       = "state" Fields .
 Fields      = name { "," name } ":" Type .
 
 Invariant   = "invariant" Rule .
-Rule        = "each" name ":" name "," Expression
-            | "nondecreasing" "(" Expression ")"
+Rule        = "each" name ":" name "," { name ":" name "," } Expression
+            | "nondecreasing" "(" Expression [ "," ] ")"
             | Expression .                                         // Also sum(E.f) == total, over all records of E
 
 Function    = "function" name Variables "=" Expression .
@@ -87,9 +89,10 @@ Results     = ":" ( Type | "(" [ Type { "," Type } [ "," ] ] ")" ) .
 
 ABI         = "abi" "{" { "view" Shown { "," Shown } | Signature } "}" .
 Shown       = name | Outside "=" Expression .
-Signature   = ( "event" name | name [ "." name ] [ "as" Outside ] | "constructor" )
-              "(" [ [ "indexed" ] ABIType { "," [ "indexed" ] ABIType } [ "," ] ] ")"
-              [ ":" ( Word | "(" [ ABIType { "," ABIType } [ "," ] ] ")" ) ] [ "=" "upgrade" ] .
+Signature   = ( "event" name | name [ "." name ] [ "as" Outside ] | "constructor" ) Types
+            | name Types "=" "upgrade" .
+Types       = "(" [ [ "indexed" ] ABIType { "," [ "indexed" ] ABIType } [ "," ] ] ")"
+              [ ":" ( Word | "(" [ ABIType { "," ABIType } [ "," ] ] ")" ) ] .
 Outside     = name | reserved .                                    // Every word except constructor
 Word        = name [ "[" number "]" ] [ "?" ] .
 ABIType     = Word | "(" name "," name ")" .
@@ -105,7 +108,7 @@ Statement   = Let | Change | Require | Use | Call | Create | Payment | Emit | If
 Let         = "let" ( name [ ":" Type ] "=" Value
                     | Names "=" Value
                     | name "=" Unknown "{" Expression "}"
-                    | name "=" "each" name "in" name Block ) .
+                    | name [ ":" Type ] "=" "each" name "in" name Block ) .
 Change      = Place ( ( "=" | "+=" | "-=" ) Value | "=" Unknown [ "{" Expression "}" ] ) .
 Unknown     = [ "min" | "max" ] "?" .
 
@@ -116,7 +119,7 @@ During      = "during" ( "any" | "(" [ Open { "," Open } [ "," ] ] ")" ) .
 Open        = name | "receive" .
 Call        = Asked [ Reason ] .
 Create      = "create" name Arguments [ "value" Expression ] [ Reason ] .
-Reason      = "else" ( string | "its" "reason" | "invalid" | name Arguments ) .
+Reason      = "else" ( string | "its" "reason" | "invalid" | name Arguments ) .    // `invalid()` is an error of that name
 Payment     = ( "send" "(" Expression "," Expression ")" [ "with" number "gas" ]
             | "receive" Expression "of" Place [ "from" Expression ]
             | "pay" Expression "of" Place [ "to" Expression ] ) [ During ] [ Reason ] .
@@ -148,10 +151,10 @@ Order       = "==" | "!=" | "<" | "<=" | ">" | ">=" .
 Sum         = Operand { Operator Operand } .
 Operator    = "+" | "-" | "*" | "/" | "%" | "^" .
 Operand     = { "!" } Primary .
-Primary     = ( number | string | "true" | "false" | "zero" | "self" | "caller" | "now"
+Primary     = ( number | string | "true" | "false" | "zero" | "self" | "caller" | "paid" | "now"
               | name [ Arguments ]
               | ( "each" | "sum" | "product" ) name "in" name "{" Expression "}"
-              | "(" Expression { "," Expression } [ "," ] ")"      // Several values only behind `return` and `let`
+              | "(" Expression { "," Expression } [ "," ] ")"      // Several values only for a result or behind `let`
               | "[" Expression { "," Expression } [ "," ] "]" ) { "[" Expression "]" | "." name } .
 Arguments   = "(" [ Expression { "," Expression } [ "," ] ] ")" .
 
@@ -161,4 +164,4 @@ Arguments   = "(" [ Expression { "," Expression } [ "," ] ] ")" .
 
 PropertyFile = { Import } { Property } .
 Property    = "property" name "of" name "{" { Claim } "}" .
-Claim       = "nondecreasing" "(" Expression ")" "except" Names | Rule .
+Claim       = "nondecreasing" "(" Expression [ "," ] ")" "except" Names | Rule .

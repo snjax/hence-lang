@@ -13,7 +13,7 @@ contract GuardianV2 {
     require caller== admin else Unauthorized(caller)
     require next != zero
     previous = admin
-    admin = next
     emit Reassigned(admin, next)
+    admin = next
   }
 }

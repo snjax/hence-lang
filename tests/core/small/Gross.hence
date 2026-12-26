@@ -3,8 +3,8 @@
 // both sides of the condition, once for `min ?` and once for `max ?`.
 contract Gross {
   external charge(price: UInt, share: UInt) {
-    let paid = min ? { 1000*price + share*paid <= 1000*paid }
-    return paid
+    let paidIn = min ? { 1000*price + share*paidIn <= 1000*paidIn }
+    return paidIn
   }
   external room(cap: UInt, used: UInt, rate: UInt) {
     let units = max ? { used + (1 + rate)*units <= cap + units }

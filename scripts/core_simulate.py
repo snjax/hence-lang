@@ -89,7 +89,9 @@ def wire(slot):
         return 2 ** int(abi[4:])
     if abi.startswith("int"):
         return 2 ** (int(abi[3:]) - 1)
-    return {"address": 2**160, "bool": 2, "bytes32": 2**256}.get(abi)
+    if abi.startswith("bytes"):
+        return 2 ** (8*int(abi[5:]))
+    return {"address": 2**160, "bool": 2}.get(abi)
 
 
 def accepts(slots, values):

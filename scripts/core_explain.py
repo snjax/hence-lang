@@ -146,6 +146,8 @@ def report(found, package):
     yield from item("Creation", found["creations"], f"One that succeeds: {json.dumps(found['example'])}")
     if found["uncalled"]:
         yield from item("Methods without an example", found["uncalled"])
+    if found["unseen"]:
+        yield from item("Calls without a declared answer", *(f"{r['contract']}, {place(r)}: {r['condition']}" for r in found["unseen"]))
     if found["readings"]:
         yield from item("How the source was read, with all parentheses",
                         *(f"{r['file']}, line {r['line']}: {r['reading']}" for r in found["readings"]))

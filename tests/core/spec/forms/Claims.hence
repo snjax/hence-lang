@@ -1,5 +1,6 @@
 import "Forms.hence"
 
 property Counted of Base {
-  nondecreasing(count) except (add,)
+  nondecreasing(count,) except (add,)
+  nondecreasing(count,)
 }

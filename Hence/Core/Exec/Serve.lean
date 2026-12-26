@@ -68,7 +68,7 @@ theorem values_plain {slots : List Spec.Slot} (h : slots.all Spec.Slot.plain = t
       simp only [List.all_cons,Bool.and_eq_true] at h
       unfold values
       rw [(Spec.Slot.plain_eq h.1).2.1]
-      simp only [List.cons.injEq,true_and]
+      refine congrArg (w :: ·) ?_
       exact ih h.2 (Nat.succ.inj len)
 
 theorem encode_plain {slots : List Spec.Slot} (h : slots.all Spec.Slot.plain = true) {ws : List Nat}

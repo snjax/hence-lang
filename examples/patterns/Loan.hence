@@ -31,9 +31,11 @@ contract Loan {
   function current() = index + index * RATE * (now - last) / ONE
 
   transition accrue() {
-    require current() <= 2^96
-    index = current()
+    let next = current()
+    require next <= 2^96
+    index = next
     last = now
+    return next
   }
 
   external view debtOf(d: Debtor) {
@@ -58,11 +60,11 @@ contract Loan {
 
   // A debt is at most half of the pledge.
   external borrow(amount: UInt) {
-    accrue()
+    let worth = accrue()
     let me = Debtor(caller)
-    let units = min ? { units * current() >= amount * ONE }
+    let units = min ? { units * worth >= amount * ONE }
     require total + units <= 2^112 && amount <= cash else "not enough"
-    require 2 * (me.units + units) * current() <= me.pledge * ONE else "pledge more"
+    require 2 * (me.units + units) * worth <= me.pledge * ONE else "pledge more"
     me.units += units
     total += units
     cash -= amount
@@ -70,9 +72,9 @@ contract Loan {
   }
 
   external payable repay() {
-    accrue()
+    let worth = accrue()
     let me = Debtor(caller)
-    let units = max ? { units * current() <= paid * ONE }
+    let units = max ? { units * worth <= paid * ONE }
     require units <= me.units else "more than the debt"
     me.units -= units
     total -= units
@@ -80,10 +82,10 @@ contract Loan {
   }
 
   external withdraw(amount: UInt) {
-    accrue()
+    let worth = accrue()
     let me = Debtor(caller)
     require amount <= me.pledge else "not covered"
-    require 2 * me.units * current() <= (me.pledge - amount) * ONE else "the debt needs it"
+    require 2 * me.units * worth <= (me.pledge - amount) * ONE else "the debt needs it"
     me.pledge -= amount
     pledged -= amount
     send(caller, amount)

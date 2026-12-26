@@ -14,12 +14,13 @@ contract TokenVault {
   external deposit(amount: UInt) {
     require amount > 0
     receive amount of asset
+    let before = assets
     assets += amount
     if supply == 0 {
       supply += amount
       Holder(caller).shares += amount
     } else {
-      let minted = max ? { minted * assets <= amount * supply }
+      let minted = max ? { minted * before <= amount * supply }
       require minted > 0
       supply += minted
       Holder(caller).shares += minted

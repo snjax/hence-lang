@@ -37,13 +37,13 @@ contract AveragePrice {
 
   external add(amount: UInt[Coin]) {
     require caller == owner else "not the owner"
+    total = current()
     each k in Coin {
       require amount[k] > 0
       require reserve[k] + amount[k] <= 10^30
       receive amount[k] of token[k]
       reserve[k] += amount[k]
     }
-    total = current()
     last = now
     emit Added(amount[base], amount[quote])
   }
@@ -58,9 +58,9 @@ contract AveragePrice {
     require out >= least else "price changed"
     receive amount of token[i]
     pay out of token[j]
+    total = current()
     reserve[i] += amount
     reserve[j] -= out
-    total = current()
     last = now
     emit Swapped(caller, i, amount, out)
     return out

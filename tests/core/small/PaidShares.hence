@@ -7,9 +7,9 @@ contract PaidShares {
 
   external sell(sold: UInt) {
     require sold > 0 && stock + sold <= 2^200
-    let paid = max ? { paid * (1000 * stock + 997 * sold) <= 997 * sold * cash }
+    let paidOut = max ? { paidOut * (1000 * stock + 997 * sold) <= 997 * sold * cash }
     stock += sold
-    cash -= paid
-    return paid
+    cash -= paidOut
+    return paidOut
   }
 }

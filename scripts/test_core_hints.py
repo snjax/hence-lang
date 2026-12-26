@@ -40,7 +40,7 @@ DAMAGE = {
 
 # The first condition is needed again at the end, behind a long division and eight stored numbers.
 SOLD = """contract Sold {
-  state paid, other, part0, part1, part2, part3, part4, part5, part6, part7: uint256
+  state settled, other, part0, part1, part2, part3, part4, part5, part6, part7: uint256
   external pay(debt: UInt, worth: UInt, price: UInt, interest: UInt, most: UInt) {
     require price > 0
     let payment = min ? { 10000 * debt * 10^18 <= 6000 * worth * price + 3700 * payment * 10^18 }
@@ -48,7 +48,7 @@ SOLD = """contract Sold {
     let served = max ? { served * price <= payment * interest }
     require served <= most
     if interest > most { other = served }
-    if 10000 * debt * 10^18 <= 6000 * worth * price { paid = payment }
+    if 10000 * debt * 10^18 <= 6000 * worth * price { settled = payment }
     return (payment, served, part0, part1, part2, part3, part4, part5, part6, part7)
   }
 }

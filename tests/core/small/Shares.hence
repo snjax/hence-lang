@@ -1,7 +1,7 @@
 // VERIFIED
 contract Shares {
   enum Coin { a, b, c }
-  state reserve, paid: UInt[Coin]
+  state reserve, paidOut: UInt[Coin]
   state supply: UInt
   invariant each k in Coin { reserve[k] <= 10^30 }
   constructor(filled: UInt[Coin], shares: UInt) {
@@ -13,6 +13,6 @@ contract Shares {
     let amounts = reserve * burned / supply
     each k in Coin { require amounts[k] >= minima[k] else "too few" }
     reserve -= amounts
-    paid = amounts
+    paidOut = amounts
   }
 }

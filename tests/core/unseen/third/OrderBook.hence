@@ -99,25 +99,29 @@ contract OrderBook {
   external cancelBid() {
     require caller == bidder && bidAmount > 0
     bidAmount = 0
+    let before = bidMoney
     bidMoney = 0
-    pay bidMoney of quoteToken
+    pay before of quoteToken
   }
 
   external cancelAsk() {
     require caller == asker && askAmount > 0
+    let before = askAmount
     askAmount = 0
-    pay askAmount of baseToken
+    pay before of baseToken
   }
 
   external withdraw() {
     let me = Trader(caller)
     require me.base > 0 || me.quote > 0 else "nothing left"
+    let before = me.base
     me.base = 0
+    let old = me.quote
     me.quote = 0
-    owedBase -= me.base
-    owedQuote -= me.quote
-    if me.base > 0 { pay me.base of baseToken }
-    if me.quote > 0 { pay me.quote of quoteToken }
+    owedBase -= before
+    owedQuote -= old
+    if before > 0 { pay before of baseToken }
+    if old > 0 { pay old of quoteToken }
   }
 
   abi {

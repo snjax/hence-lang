@@ -180,6 +180,7 @@ With `--json` a report goes to the standard output, and the progress to the stan
 | `moments` | Fields that never hold a time later than the block |
 | `upgradeable`, `upgrade` | Who can replace the code, and what an upgrade changes |
 | `readings` | How conditions with fewer parentheses than their meaning [were read](reference/expressions.md#order-of-operators). It is a help for you, and no proof depends on it |
+| `unseen` | Calls of methods whose interface declares no result. If one of them answers `false`, the contract does not notice |
 | `axioms`, `native`, `solvers` | What the theorem rests on beyond the kernel of Lean. See [Trust](trust.md) |
 | `tactics` | `compiled` or `interpreted` |
 

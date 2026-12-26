@@ -32,7 +32,7 @@ contract LendingMarkets {
   }
 
   external payable supply(m: Market, units: UInt) {
-    let (most, debt) = accrue(m)
+    let (most, _) = accrue(m)
     require units * (most + 1) <= paid * (m.supplyUnits + 10^6) && m.supplyUnits + units <= 2^120
     require most + paid <= 2^112
     m.supplied += paid

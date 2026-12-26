@@ -18,11 +18,12 @@ contract Tickets {
   external payable buy(count: UInt) {
     require count <= left else SoldOut(left)
     require paid == count * PRICE else "wrong price"
+    let rest = left - count
     Guest(caller).tickets += count
     sold += count
-    left -= count
+    left = rest
     emit Bought(caller, count)
-    return left - count
+    return rest
   }
 
   external ticketsOf(guest: Guest) = guest.tickets
@@ -56,7 +57,7 @@ Meaning: [`Method`](../../Hence/Core/Spec/Syntax.lean) is a method, and [`Method
 
 ## All changes happen at once
 
-The body describes one step from the state before the call to the state after it. **Every expression reads the state before the call**, wherever it stands.
+The body describes one step from the state before the call to the state after it. **Every expression reads the state before the call.**
 
 ```hence verified
 contract Pair {
@@ -68,15 +69,36 @@ contract Pair {
   }
 
   external swap() {
+    let old = a
+    a = b
+    b = old
+  }
+}
+```
+
+A line that reads a field below a line that changes it would get the old value, although it looks like the new one. So it is refused, in every place: in a `require`, a change, an `emit`, a payment and a `return`.
+
+```hence refused
+contract Pair {
+  state a, b: uint256
+
+  external swap() {
     a = b
     b = a
   }
 }
 ```
 
-`swap` exchanges the two values. If the lines ran one after the other, both fields would end with the old `b`. The example `buy` above returns `left - count` for the same reason: `left` is still the old value.
+```text
+line 6: this line reads a, but line 5 has already changed a. All changes happen together at the end, so this would be the old value. Read it before that change, or name the new value, as in let after = x + n
+```
 
-**This holds for a `require` too.** Below `spent += n`, the line `require spent <= 100` tests the old value, and not the sum. Give the sum a name, test the name and store it: `let after = spent + n`.
+Read the field above the change, as `let old = a` does, or give the new value a name, as `rest` in the example `buy`. A text that is accepted therefore means the same whether you read it from top to bottom or all at once.
+
+* `x += n` and `x -= n` read nothing. Several of them can follow each other.
+* Two entries of a table can be the same one, unless their keys are two different constants, such as `reserve[usdc]` and `reserve[dai]`. So `Guest(b).tickets` cannot be read below a change of `Guest(a).tickets`, also if a `require` says `a != b`.
+* What a formula or a [`transition`](#transitions) reads and changes counts at the line that uses it.
+* A change in one branch of an `if` does not matter for the other branch, but it does for the lines below the `if`.
 
 Only a call or a payment with [`during`](calls.md#while-a-call-is-running) divides a method into two steps. The changes above it are stored first, and expressions below it read the state that the call has left.
 
@@ -151,7 +173,7 @@ Meaning: [`Change`](../../Hence/Core/Spec/Syntax.lean) is one change, [`result`]
 ## Conditions
 
 ```ebnf
-Require     = "require" ( Expression | Call ) [ "else" ( string | name Arguments | "invalid" ) ] .
+Require     = "require" ( Expression | Asked ) [ "else" ( string | name Arguments | "invalid" ) ] .    // `invalid()` is an error of that name
 ```
 
 `require c` makes the call revert unless `c` is true. `else` says what the caller learns:
@@ -184,7 +206,7 @@ Meaning: [`Step.require`](../../Hence/Core/Spec/Syntax.lean), and [`Reason.eval`
 Let         = "let" ( name [ ":" Type ] "=" Value
                     | Names "=" Value
                     | name "=" Unknown "{" Expression "}"
-                    | name "=" "each" name "in" name Block ) .
+                    | name [ ":" Type ] "=" "each" name "in" name Block ) .
 ```
 
 `let x = v` names a value until the end of its block. The name never changes, and there are no variables beside the fields.
@@ -195,6 +217,7 @@ Let         = "let" ( name [ ":" Type ] "=" Value
   transition split(n: UInt) { return (n / 2, n - n / 2) }
   external payable f(amount: UInt) {
 HERE
+me.tickets = fee + shares + rest + best
 } } -->
 ```hence part
 let me = Guest(caller)
@@ -207,7 +230,9 @@ The value can be a number, a condition, a record, a member of an `enum`, one val
 
 A name cannot be used twice: not for another `let`, and not if a parameter, a constant, a member of an `enum`, a field or a `relation` has it already.
 
-An expression without a value makes the call revert where its `let` stands, also if nobody uses the name.
+`_` stands for a result that you don't need: `let (shares, _) = split(amount)`, or `let _ = split(amount)` for all of them.
+
+A name that no later line uses is refused. `let left = a - b` alone would hide a condition, because the call reverts where `b` is greater. So write `require a >= b` instead.
 
 Meaning: [`Step.bind`](../../Hence/Core/Spec/Syntax.lean) for an expression and [`Step.choose`](../../Hence/Core/Spec/Syntax.lean) for an unknown.
 
@@ -354,7 +379,7 @@ contract Members {
   }
 
   external give(to: Member, units: UInt) {
-    move(Member(caller), to, units)
+    let _ = move(Member(caller), to, units)
   }
 
   external giveTwo(a: Member, b: Member, units: UInt) {
@@ -365,8 +390,8 @@ contract Members {
 }
 ```
 
-* A transition stands alone, as in `give`, or is the whole right side of `let`, `=`, `+=`, `-=` or `return`. It cannot stand inside an expression or a `require`, so give its result a name first.
-* If it stands alone, its result is dropped, as the points in `give`. So a transition that only returns `caller == owner` stops nobody. It needs the `require` in itself.
+* A transition stands alone, or is the whole right side of `let`, `=`, `+=`, `-=` or `return`, or the whole condition of a `require`. It cannot stand inside an expression, so give its result a name first.
+* **Its result has to be used.** If `onlyOwner()` returns a condition, the line `onlyOwner()` checks nothing and is refused. Write `require onlyOwner()`. If you don't need a result, say so, as in `give`.
 * Its `return` ends the transition, and not the method.
 * It knows the fields and constants, `caller`, `now` and `paid`, but not the names of the method that uses it. Both can use the same names for their own values.
 * Its changes belong to the method. In `giveTwo` the two debits add up, and the old balance has to cover both.

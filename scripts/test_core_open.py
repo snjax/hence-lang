@@ -97,7 +97,6 @@ ENTRY = """contract Entry {
   function with(i: Side, y: UInt, k: Side) = if k == i then y else stock[k]
   external view needed(i: Side, kept: UInt) {
     require kept <= 2^100
-    let other = if i == left then stock[right] else stock[left]
     let y = min ? { with(i, y, left) * with(i, y, right) >= kept }
     return y
   }
@@ -211,7 +210,8 @@ def main():
         assert core.build(source, Path(tmp) / "package", core.BLOCK)["methods"]
 
     # A searched number. The engine proves that the code finds it, also without the help that the hint below names.
-    for text in (ENTRY, swapped(ENTRY, "with(i, y, left) * with(i, y, right)", "y * other")):
+    for text in (ENTRY, swapped(ENTRY, "    let y = min ? { with(i, y, left) * with(i, y, right) >= kept }\n",
+            "    let other = if i == left then stock[right] else stock[left]\n    let y = min ? { y * other >= kept }\n")):
         with TemporaryDirectory(prefix="hence-open-") as tmp:
             file = Path(tmp) / "Main.hence"
             file.write_text(text)

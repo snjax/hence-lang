@@ -105,7 +105,7 @@ def Expr.exceeds (b : Caps) (k : List (Option Nat)) (e : Expr) (limit : Nat) : B
 
 def Wire.limit : Wire → Option Nat
   | .uint b => some (2^b) | .int b => some (2^(b-1)) | .address => some (2^160)
-  | .bool | .ack => some 2 | .bytes32 => some (2^256) | .pair => some (2^512) | .string => none
+  | .bool | .ack => some 2 | .bytes32 => some (2^256) | .bytes n => some (2^(8*n)) | .pair => some (2^512) | .string => none
 
 def Slot.limit (s : Slot) : Option Nat :=
   match s.wire.limit, s.ty.bound with

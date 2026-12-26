@@ -32,9 +32,10 @@ contract MultiSig {
     let p = Payment(count)
     p.to = to
     p.amount = amount
+    let before = count
     count += 1
-    emit Proposed(count, to, amount)
-    return count
+    emit Proposed(before, to, amount)
+    return before
   }
 
   external approve(id: UInt) {

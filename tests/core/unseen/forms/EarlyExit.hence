@@ -25,9 +25,10 @@ contract EarlyExit {
     let fee = if now < me.until then cut else 0
     staked -= me.amount
     pot += fee
+    let before = me.amount
     me.amount = 0
     me.until = 0
-    pay me.amount - fee of asset
-    return me.amount - fee
+    pay before - fee of asset
+    return before - fee
   }
 }

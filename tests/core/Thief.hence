@@ -19,24 +19,24 @@ contract Thief {
 
   external payable onLoan(amount: UInt) {
     let t = Target(caller)
-    if mode == 1 { let got = call t.deposit() value amount }
-    if mode == 2 { let got = call t.unitsOf(self) }
+    if mode == 1 { let _ = call t.deposit() value amount }
+    if mode == 2 { let _ = call t.unitsOf(self) }
     if mode == 3 { call t.give(zero, 0) }
     if mode == 4 { call t.borrow(self, 1) }
-    if mode == 5 { let due = call t.owed() }
+    if mode == 5 { let _ = call t.owed() }
     if mode != 6 { call t.repay() value amount }
     return true
   }
 
   external transferFrom(a: address, b: address, amount: UInt) {
     let t = Target(caller)
-    if mode == 1 { let got = call t.balances(A) }
+    if mode == 1 { let _ = call t.balances(A) }
     if mode == 2 { call t.fund([1, 1, 1]) }
     return true
   }
   external transfer(a: address, amount: UInt) {
     let t = Target(caller)
-    if mode == 3 { let got = call t.balances(B) }
+    if mode == 3 { let _ = call t.balances(B) }
     return true
   }
 }

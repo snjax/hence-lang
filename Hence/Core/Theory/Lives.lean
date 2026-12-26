@@ -39,9 +39,7 @@ theorem entry_goes {d : Doors} {s : State} {c : Ctx} {i : Input} {xs : List Act}
     unfold entry Spec.reenter at h
     dsimp only at h
     split at h
-    · split at h
-      · next e _ => cases e; exact h
-      · exact (goes_fail.mp h).elim
+    · exact h
     · exact (goes_fail.mp h).elim
 
 /-- What others did while a call was waiting is a history too. So nothing has to be assumed about these calls. -/

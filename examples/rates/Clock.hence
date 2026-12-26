@@ -5,8 +5,9 @@ contract Clock {
     let elapsed = now - last
     let mean = max ? { mean * mean <= elapsed * principal }
     require total + mean <= 2^255
+    let after = total + mean
     total += mean
     last = now
-    return total + mean
+    return after
   }
 }

@@ -34,9 +34,10 @@ contract Council {
     p.amount = amount
     planned += amount
     agrees(p, caller) = true
+    let id = count
     count += 1
     emit Proposed(p, to, amount)
-    return count
+    return id
   }
 
   external agree(p: Payment) {
@@ -48,10 +49,11 @@ contract Council {
   external pay(p: Payment) {
     require p.amount > 0 else "nothing to pay"
     require votes(p) >= NEEDED else "too few votes"
+    let amount = p.amount
     p.amount = 0
-    planned -= p.amount
-    send(p.to, p.amount)
-    emit Paid(p, p.to, p.amount)
+    planned -= amount
+    send(p.to, amount)
+    emit Paid(p, p.to, amount)
   }
 
   abi { view member, count, planned, amountOf = Payment.amount }

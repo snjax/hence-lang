@@ -293,10 +293,8 @@ theorem enter_heeds (s : State) (i : Input) : (p.enter s c i).Heeds := by
 theorem entry_heeds (d : Doors) (s : State) (i : Input) : (entry p d s c i).Heeds := by
   unfold entry; split
   · exact enter_heeds s i
-  · unfold Core.Spec.reenter; split
-    · split
-      · exact enter_heeds s _
-      · trivial
+  · unfold Core.Spec.reenter; dsimp only; split
+    · exact enter_heeds s _
     · trivial
 
 /-- The requests of an entry fit their declarations, and the method went on after each answer. -/

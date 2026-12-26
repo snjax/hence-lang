@@ -45,8 +45,8 @@ contract Box {
 
   external emptyJar() {
     require caller == keeper
-    jar = 0
     pay jar of coin
+    jar = 0
   }
 
   abi { view savedOf = Saver.saved }

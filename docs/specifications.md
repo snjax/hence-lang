@@ -125,9 +125,9 @@ contract Deed {
 
   external finish() {
     require caller == buyer && price > 0 else "not the buyer"
+    send(owner, price)
     owner = buyer
     price = 0
-    send(owner, price)
   }
 
   abi { view owner, price }
@@ -135,7 +135,7 @@ contract Deed {
 ```
 
 ```text build
-line 17: owner does not accept the ether, or there is too little of it
+line 15: owner does not accept the ether, or there is too little of it
 ```
 
 An owner who refuses the ether keeps the deed from the buyer, and the ether stays in the contract. Let the owner take the price in a method of their own, as in the [auction](patterns/auctions.md).
@@ -160,7 +160,7 @@ This showed us three mistakes that would have cost money. An auction could hand 
 - **A `function` for each idea that has a name.** `price()`, `due(k)`, `votes(p)`. The view and the method then use the same formula.
 - **The conditions first,** each with an answer for the caller. A `require` with a name tells more than an uncovered debit.
 - **A comment says why.** What a line does stands in the line.
-- **State from before the call.** `fees = 0` and then `send(owner, fees)` is right in Hence. A reader who comes from another language will stop here, so put the two lines next to each other.
+- **Old values with a name.** `let amount = fees`, then `fees = 0` and `send(owner, amount)`. All changes happen together at the end, so Hence refuses a line that reads `fees` below its change.
 
 ## If Hence cannot prove it
 

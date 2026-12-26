@@ -245,6 +245,14 @@ def counted(text):
     return int.from_bytes(text, "big")+sum(256**k for k in range(len(text)))
 
 
+def placed(abi, x):
+    """The word of one value. A number that is no `bytes4` gets a word that no contract accepts."""
+    if not abi.startswith("bytes") or abi == "bytes32":
+        return x
+    bits = 8*int(abi[5:])
+    return x << 256-bits if x < 1 << bits else x << 256-bits & MAX | 1
+
+
 def encoded(slots, values):
     """The standard encoding of the reference's values, written apart from the compiler."""
     flat = [s["abi"].split("[")[0] for s in slots for _ in range(s.get("count", 1))]
@@ -256,7 +264,7 @@ def encoded(slots, values):
             head += interp.encode(size+len(tail))
             tail += interp.encode(len(text))+text+bytes(-len(text) % 32)
         else:
-            head += x.to_bytes(64 if t == "(uint256,uint256)" else 32, "big")
+            head += placed(t, x).to_bytes(64 if t == "(uint256,uint256)" else 32, "big")
     return head+tail
 
 
@@ -283,6 +291,9 @@ def decoded(slots, data):
         elif s["abi"].startswith("("):
             out.append(word(at) << 256 | word(at+32))
             at += 32
+        elif s["abi"].startswith("bytes") and s["abi"] != "bytes32":
+            behind = 256-8*int(s["abi"][5:])
+            out.append(MAX if word(at) % (1 << behind) else word(at) >> behind)
         else:
             out.append(word(at))
         at += 32
@@ -356,9 +367,9 @@ def logs(spec, address, items):
     out = []
     for _, name, *xs in items:
         e = next(e for e in spec["events"] if e["name"] == name)
-        flags = [s["indexed"] for s in e["inputs"] for _ in range(s.get("count", 1))]
+        flags = [s["indexed"] and s["abi"] for s in e["inputs"] for _ in range(s.get("count", 1))]
         out.append((address, (ir.Event(name, tuple(stock.abi_type(s) for s in e["inputs"]), ()).topic,
-                              *(x for x, i in zip(xs, flags) if i)),
+                              *(placed(i, x) for x, i in zip(xs, flags) if i)),
                     encoded([s for s in e["inputs"] if not s["indexed"]], [x for x, i in zip(xs, flags) if not i])))
     return out
 
@@ -507,8 +518,8 @@ def unused_result(options):
     """A result that nobody uses may be wider than any value of the code."""
     source = """contract Unused {
   transition ninth(a: UInt) { return a^9 }
-  external first(a: UInt) { let wide = ninth(a) return a }
-  external second(a: UInt) { let wide = ninth(a) return a }
+  external first(a: UInt) { let _ = ninth(a) return a }
+  external second(a: UInt) { let _ = ninth(a) return a }
 }
 """
     with TemporaryDirectory() as tmp:

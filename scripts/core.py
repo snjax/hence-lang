@@ -1281,6 +1281,13 @@ def relied(spec):
     return sorted({step["trust"][1] for step in steps(spec, "call") if step["trust"][0] == "certified"})
 
 
+def unseen(spec):
+    """The calls whose interface declares no answer, once for each line. A certified callee is known, so it needs no warning."""
+    rows = {(step["line"], step["method"]["signature"]): None for step in steps(spec, "call")
+            if not step["method"]["outputs"] and step["trust"][0] != "certified"}
+    return [dict(contract=spec["name"], method=method, line=line) for line, method in sorted(rows)]
+
+
 def ending(text, name):
     """The text up to the end of the contract NAME, which is its subject then, or None if there is none."""
     depth, inside = 0, None
@@ -1401,6 +1408,9 @@ UNPAYING = ("The theorem assumes that no transaction is sent by an account that 
             "Ethereum refuses a transaction from an account with the code of a contract (EIP-3607). Check this for another chain, and check "
             "that the account has the runtime code of this package itself. An account that only delegates to it (EIP-7702) can send "
             "transactions and spend the ether, and the theorem does not speak about it.")
+
+UNSEEN = ("nobody looks at what {} answers, because its interface declares no result. If it can answer `false`, declare a `bool`. "
+          "With `bool?` in the abi section an empty answer counts as true.")
 
 UNCALLED = ("The package shows no successful call of {}. This does not say that there is none: when it is built, a search tries some "
             "arguments, senders and answers of other contracts, and gives up after a while. But if the conditions of a method contradict "
@@ -1530,6 +1540,10 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
         front = dict(address=front["address"] and f"0x{front['address']:040x}", slot=front["slot"] and f"0x{front['slot']:064x}", field=front["field"],
                      implementationSha256=digest(main.runtime))
     missed = uncalled(found)
+    made = [main.name, *[*family][1+len(callees):]]      # not the callees, which have packages of their own
+    unchecked = [row | {"condition": UNSEEN.format(row["method"])} for name in made for row in unseen(family[name].spec)]
+    for name in made:
+        placed([row for row in unchecked if row["contract"] == name], family[name].files)
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.proxy or main.runtime),
             # only for a proxy: whose code the specification is about
@@ -1538,7 +1552,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
             "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"] | {"shared": together(main.hints["places"])}, "computed": found["computed"], **({"ether": found["ether"]} if found["ether"] else {}), **engraving(family), "unobserved": hidden, "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
-            "readings": main.readings,
+            "readings": main.readings, "unseen": unchecked,
             # only if there is such a contract
             **({"unlocked": [dict(contract=n, meaning=UNLOCKED.format(n)) for n in found["unlocked"]]} if found.get("unlocked") else {}),
             "axioms": found["axioms"], "native": found["native"],
@@ -1896,6 +1910,8 @@ def main(argv=None, command=None):
         print(f"{name}: warning: {SILENT}", file=sys.stderr, flush=True)
     if report["uncalled"] and args.json:
         print(f"{name}: warning: {report['uncalled']}", file=sys.stderr, flush=True)
+    for row in report["unseen"] if args.json else ():
+        print(f"{name}: warning: {text().place(row)}: {row['condition']}", file=sys.stderr, flush=True)
     print(json.dumps(report, ensure_ascii=False) if args.json else "\n".join(text().report(report, args.package)))
     return 0
 

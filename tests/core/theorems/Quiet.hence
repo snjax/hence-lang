@@ -4,7 +4,7 @@ contract Quiet {
   state top: UInt
   invariant count <= top
   constructor(most: UInt) { top = most }
-  transition bump(by: UInt) { count += by  return count }
+  transition bump(by: UInt) { let before = count  count += by  return before }
   external left() { return top - count }
   external look(limit: UInt) { require count <= limit  return count }
   external maybe(yes: bool) { if yes { require count < top  count += 1 } }

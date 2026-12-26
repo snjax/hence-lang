@@ -25,8 +25,8 @@ contract CoinsCleared {
     held = 0
   }
   external clearOther(left: bool) {
-    Side(left).units = 0
     require Side(!left).units == 0
+    Side(left).units = 0
     units = 0
   }
   // The compiler finds the new value of `high` here. That leaves the sum to the conditions of the call.

@@ -400,7 +400,7 @@ theorem fronts_length (next : Nat) (xs : List (Slot × Nat)) : (fronts next xs).
   | cons x xs ih => rw [fronts,List.length_cons,ih,List.length_cons]
 
 theorem heads_fronts (next : Nat) (xs : List (Slot × Nat)) :
-    heads next xs = ((xs.map (·.1)).zip (fronts next xs)).flatMap fun (s,v) => write (32*Wire.words s.wire) v := by
+    heads next xs = ((xs.map (·.1)).zip (fronts next xs)).flatMap fun (s,v) => write (32*Wire.words s.wire) (Wire.word s.wire v) := by
   induction xs generalizing next with
   | nil => rfl
   | cons x xs ih =>

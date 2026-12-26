@@ -7,7 +7,7 @@ a rounded quotient. No proof and no certificate uses this file. A fault here can
 -/
 namespace Hence.Core.Spec.Surface
 
-private def hex (n : Nat) (digits : Nat := 40) : String :=
+private def digitsOf (n : Nat) (digits : Nat := 40) : String :=
   let ds := String.ofList (Nat.toDigits 16 n)
   "0x" ++ String.ofList (List.replicate (digits - ds.length) '0') ++ ds
 
@@ -15,8 +15,8 @@ private def hex (n : Nat) (digits : Nat := 40) : String :=
     as a number, and the order of `a + b + c`, `a * b * c`, `a && b && c` and `a || b || c` does not matter. -/
 partial def Term.full : Term → String
   | .num n => toString n
-  | .address n => hex n
-  | .word n => hex n 64
+  | .hex digits n => digitsOf n digits
+  | .address n => digitsOf n
   | .text s => s!"\"{s}\""
   | .name x => x
   | .field t x => s!"{inner t}.{x}"
@@ -46,7 +46,7 @@ where
 
 def Law.full : Law → String
   | .holds t => t.full
-  | .every x type t => s!"each {x}: {type}, {t.full}"
+  | .every names t => s!"each {String.join (names.map fun (x,type) => s!"{x}: {type}, ")}{t.full}"
   | .grows a (.num 1) => s!"nondecreasing({a.full})"
   | .grows a b => s!"nondecreasing({Term.full.operand a} / {Term.full.operand b})"
 

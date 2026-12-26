@@ -1,9 +1,9 @@
 contract Redemption {
-  state paid: UInt
+  state paidOut: UInt
   external redeem(units: UInt, assets: UInt, shares: UInt)
     where units <= shares
   {
-    paid = max ? { paid * shares <= units * assets }
+    paidOut = max ? { paidOut * shares <= units * assets }
   }
-  external view payout() = paid
+  external view payout() = paidOut
 }

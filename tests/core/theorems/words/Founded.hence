@@ -7,7 +7,7 @@ contract Founded {
   constructor() payable { owner = caller  held = paid }
   external close() {
     require caller == owner
-    held = 0
     send(caller, held)
+    held = 0
   }
 }

@@ -8,6 +8,8 @@ namespace Hence.Core.Spec.Surface
 
 inductive Term where
   | num (n : Nat)
+  /-- `0x` and this many hexadecimal digits, but not forty. -/
+  | hex (digits n : Nat)
   /-- `0x` and forty hexadecimal digits. -/
   | address (n : Nat)
   /-- `0x` and 64 hexadecimal digits, a `bytes32`. -/
@@ -59,7 +61,7 @@ inductive Source where
 inductive Stmt where
   | bind (line : Nat) (names : List String) (type : Option Type') (rhs : Source)
   /-- `let xs = each i in S { …  return e }` -/
-  | gather (line : Nat) (x i set : String) (body : List Stmt)
+  | gather (line : Nat) (x : String) (type : Option Type') (i set : String) (body : List Stmt)
   | require (line : Nat) (test : Source) (why : Option Why)
   | assign (line : Nat) (place : Term) (op : String) (rhs : Source)
   | emit (line : Nat) (event : String) (args : List Term)
@@ -102,7 +104,8 @@ structure External where
 
 inductive Law where
   | holds (test : Term)
-  | every (x type : String) (test : Term)
+  /-- Names with their types: `each p: Pool, a: address, …`. -/
+  | every (names : List (String × String)) (test : Term)
   | grows (num den : Term)
   deriving Repr, Inhabited
 
@@ -216,9 +219,21 @@ def tokens (source : String) : Except String (List Lexeme) := scan 1 [] .code so
 abbrev P := StateT (List Lexeme) (Except String)
 
 def here : P Nat := do return (← get).head?.elim 0 (·.line)
+
+/-- What an author means who writes these words out of habit from another language. -/
+def habit : List Token → Option String
+  | .mark "/" :: .mark "*" :: _ => some "a comment begins with // and ends with its line"
+  | .mark ";" :: _ => some "nothing stands at the end of a line, so leave out the ;"
+  | .word "returns" :: _ => some "the type of a result stands behind a colon, as in f(n: UInt): UInt"
+  | .mark "," :: .text _ :: _ => some "the reason stands behind else, as in require n > 0 else \"too small\""
+  | .mark "+" :: .mark "+" :: _ | .mark "-" :: .mark "-" :: _ => some "a field changes with +=, -= or =, as in x += 1"
+  | .mark o :: .mark "=" :: _ => if ["*","/","%"].contains o then some s!"a field changes with +=, -= or =, as in x = x {o} 2" else none
+  | _ => none
+
 def error {α} (message : String) : P α := do
-  match ← get with
-  | ⟨.mark "/",line⟩ :: ⟨.mark "*",_⟩ :: _ => throw s!"line {line}: a comment begins with // and ends with its line"
+  let rest ← get
+  let message := (habit ((rest.take 2).map (·.token))).getD message
+  match rest with
   | t :: _ => throw s!"line {t.line}: {message}"
   | [] => throw s!"end of file: {message}"
 
@@ -242,7 +257,7 @@ def reserved : List String :=
   ["let","require","if","then","else","return","emit","send","call","create","each","in","where",
    "external","view","payable","constructor","transition","function","curve","state","entity",
    "relation","endpoint","interface","enum","const","event","error","invariant","receive","contract","abi",
-   "during","except","indexed","true","false","zero","self","caller","now"]
+   "during","except","indexed","true","false","zero","self","caller","now","paid"]
 
 def ident : P String := do
   match ← ahead with
@@ -380,7 +395,7 @@ def atom : Nat → P Term
     | some (.word x) =>
       if x.toList.head?.any Char.isDigit then
         let k := (number (← numeral)).getD 0
-        return if !x.startsWith "0x" then .num k else if x.length == 42 then .address k else if x.length == 66 then .word k else .num k
+        return if !x.startsWith "0x" then .num k else if x.length == 42 then .address k else .hex (x.length - 2) k
       if ["min","max"].contains x && (← sees "?" 1) then error unnamed
       let over ← sees "in" 2
       if ["each","sum","product"].contains x && over then
@@ -392,7 +407,7 @@ def atom : Nat → P Term
         let body ← term 1 n
         expect "}"
         return .over x i set body
-      if ["true","false","zero","self","caller","now"].contains x then skip; return .name x
+      if ["true","false","zero","self","caller","now","paid"].contains x then skip; return .name x
       named n
     | some (.mark "?") => error unnamed
     | _ => error "expected an expression"
@@ -606,7 +621,10 @@ def statement : Nat → P Stmt
         return .assign line place "=" (← source)
       for op in ["+=","-="] do
         if ← accept op then return .assign line place op (← source)
-      let .app f _ := place | throw s!"line {line}: this statement has no effect"
+      let .app f _ := place | match place, habit ((← get).map (·.token)) with
+        | .name "for", _ | .name "while", _ => throw s!"line {line}: the language has no loop with a counter. A line for every member of a set begins with each"
+        | _, some said => throw s!"line {line}: {said}"
+        | _, _ => throw s!"line {line}: this statement has no effect"
       transitionName f
       return .perform line (.term place)
     -- `pay (a + b) of token` is a payment, `pay(x)` without `of` a transition.
@@ -634,7 +652,7 @@ def binding (line : Nat) (x : String) : Nat → P Stmt
       expect "in"
       let set ← ident
       expect "{"
-      return .gather line x i set (← block n)
+      return .gather line x type i set (← block n)
 
 /-- Statements up to the closing brace. -/
 def block : Nat → P (List Stmt)
@@ -701,6 +719,7 @@ private def external : P External := do
   let upgrade ← accept "="
   if upgrade then
     expect "upgrade"
+    if event || name == "constructor" || name.contains '.' then error "the method that upgrades has a name of its own, as in install(address) = upgrade"
     if let some x := said then
       error s!"the method that upgrades has no name in the source, so write {x}(address) = upgrade"
   return {line, event, name, said, inputs, outputs, upgrade}
@@ -715,16 +734,23 @@ private def many {α} (item : P α) : Nat → P (List α)
 
 private def braces {α} (item : P α) : P (List α) := do expect "{"; many item 1024
 
+/-- `a: A, b: B,` in front of a condition. -/
+private def typed : Nat → P (List (String × String))
+  | 0 => error "too many names"
+  | n+1 => do
+    unless ← sees ":" 1 do return []
+    let x ← ident
+    skip
+    let t ← ident
+    expect ","
+    return (x,t) :: (← typed n)
+
 def law : P Law := do
   if (← sees "each") && (← sees ":" 2) then
     skip
-    let x ← ident
-    expect ":"
-    let t ← ident
-    expect ","
-    if (← sees ":" 1) || (← sees "each") && (← sees ":" 2) then
-      error "a rule about two records cannot be written yet. A field between them can help, as in each a: A, a.x <= most and each b: B, most <= b.y"
-    return .every x t (← condition)
+    let names ← typed 16
+    if (← sees "each") && (← sees ":" 2) then error "one each covers all names, as in each a: A, b: B, …"
+    return .every names (← condition)
   match ← expression with
   | .app "nondecreasing" [.bin "/" a b] => return .grows a b
   | .app "nondecreasing" [t] => return .grows t (.num 1)
@@ -817,6 +843,7 @@ def declaration : P Decl := do
   | "function" =>
     let name ← ident
     let ps ← variables
+    if ← sees "{" then error "a function is one formula behind =. A transition holds statements"
     expect "="
     return .function name ps (← expression)
   | "event" => return .event (← ident) (← inputs)

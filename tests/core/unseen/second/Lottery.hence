@@ -40,8 +40,8 @@ contract Lottery {
     require sold < 10^9 else "sold out"
     Ticket(sold).owner = caller
     Player(caller).tickets += 1
-    sold += 1
     emit Bought(caller, sold)
+    sold += 1
   }
 
   external draw() {

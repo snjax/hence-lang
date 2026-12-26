@@ -30,9 +30,9 @@ contract Owned {
 
   external accept() {
     require caller == next && caller != zero else NotOwner(caller)
+    emit Taken(owner, caller)
     owner = caller
     next = zero
-    emit Taken(owner, caller)
   }
 
   abi { view owner, next, fee }

@@ -26,8 +26,8 @@ contract Powers {
   external split(b: Box, amount: UInt, both: bool) {
     require b.left + amount <= 10^40
     if both {
-      b.left += amount
       b.right = b.left / 2
+      b.left += amount
     } else {
       b.right = amount % 97
     }

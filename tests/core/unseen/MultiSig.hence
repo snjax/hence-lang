@@ -29,12 +29,13 @@ contract MultiSig {
 
   external propose(to: address, amount: UInt) {
     require Owner(caller).member else "not an owner"
-    let p = Payment(count)
+    let id = count
+    let p = Payment(id)
     p.to = to
     p.amount = amount
     count += 1
-    emit Proposed(count, to, amount)
-    return count
+    emit Proposed(id, to, amount)
+    return id
   }
 
   external approve(id: UInt) {

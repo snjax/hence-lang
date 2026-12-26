@@ -97,12 +97,13 @@ contract Pledge {
     require !covered(user.pledged, user.debt, price) else StillCovered()
     require call coin.transferFrom(caller, self, user.debt)
     require call gold.transfer(caller, user.pledged)
+    let before = user.debt
     user.debt = 0
+    emit Seized(user, caller, before, user.pledged)
     user.pledged = 0
     lent = ?
     locked = ?
-    cash += user.debt
-    emit Seized(user, caller, user.debt, user.pledged)
+    cash += before
   }
 
   external view pledgedOf(user: User) = user.pledged

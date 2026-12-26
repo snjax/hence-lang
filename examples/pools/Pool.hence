@@ -30,9 +30,10 @@ contract Pool {
   external remove(units: UInt) {
     require units > 0 && units <= shares
     Provider(caller).units -= units
+    let before = shares
     shares = ?
     each k in Coin {
-      let out = reserve[k] * units / shares
+      let out = reserve[k] * units / before
       pay out of token[k]
       reserve[k] -= out
     }

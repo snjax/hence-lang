@@ -29,8 +29,8 @@ contract Auction {
 
   external takeBack() {
     let me = Bidder(caller)
-    me.refund = 0
     pay me.refund of coin
+    me.refund = 0
   }
 
   external close() {

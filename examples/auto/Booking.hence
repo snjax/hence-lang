@@ -12,8 +12,9 @@ contract Booking {
     let free = 10000 - held
     require 0 < amount else ZeroAmount()
     require amount <= free else NoRoom(caller, amount, free)
+    let after = held + amount
     held += amount
-    return held + amount
+    return after
   }
 
   external cancel(amount: UInt) {

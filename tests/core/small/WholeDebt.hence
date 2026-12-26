@@ -22,8 +22,9 @@ contract WholeDebt {
     require price > 0
     let (ended, part) = closing(l, most, price)
     cash += ended
+    let debt = l.debt
     l.debt -= ended
-    if ended == l.debt {
+    if ended == debt {
       l.paidUntil = 0
     }
     return part

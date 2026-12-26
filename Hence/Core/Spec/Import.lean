@@ -113,6 +113,16 @@ def others (text : String) : Except String Unit := do
     if let .error e := p then
       if created.contains c.name || !all.any (·.base == some c.name) then throw e
 
+/-- A message about two lines names the second one too. This one counts in the text of all files as well. -/
+private def Joined.second (j : Joined) (file message : String) : String :=
+  String.intercalate "line " <| (message.splitOn "line ").zipIdx.map fun (part,i) =>
+    let digits := (part.takeWhile Char.isDigit).toString
+    match digits.toNat? with
+    | some n => if i == 0 then part else
+      let (name,line) := j.locate n
+      s!"{line}{if name == file then "" else s!" of {name}"}{part.drop digits.length}"
+    | none => part
+
 /-- Errors belong to the file and the line where they stand. -/
 private def reading {α} (files : List File) (read : String → Except String α) : Except Fault (α × Joined) := do
   let j ← join files
@@ -121,7 +131,7 @@ private def reading {α} (files : List File) (read : String → Except String α
   | .error e =>
     let (line,message) := (located e).getD (1,e)
     let (name,line) := j.locate line
-    throw (name,line,message)
+    throw (name,line,j.second name message)
 
 /-- Read a protocol. The last contract of the first file is the subject. -/
 def parseFiles (files : List File) : Except Fault (Spec × Joined) :=

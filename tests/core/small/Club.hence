@@ -41,13 +41,13 @@ contract Club {
     let me = Member(caller)
     require me.asked > 0 else NoNotice()
     require !waiting(me) else TooEarly(end(me))
-    let amount = worth(me.units)
-    burn(me, me.units)
+    let units = me.units
+    let amount = worth(units)
+    burn(me, units)
     me.asked = 0
     pool -= amount
     send(caller, amount)
-    // Fields still have their values from before the call.
-    emit Left(caller, me.units)
+    emit Left(caller, units)
     return amount
   }
 }

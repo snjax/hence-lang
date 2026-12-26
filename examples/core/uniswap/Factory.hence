@@ -14,8 +14,9 @@ contract Factory {
     let pool = create Exchange(token)
     market(token) = pool
     asset(pool) = token
+    let id = count + 1
     count += 1
-    listed(count + 1) = token
+    listed(id) = token
     emit NewExchange(token, pool)
     return pool
   }

@@ -2,15 +2,15 @@
 // Two equations share the fee. Each of them can save a slot, but neither may rely on a field without one.
 contract Split {
   event Paid(net: UInt, fee: UInt)
-  state paid, net, fee, owner_part, pool_part: UInt
-  invariant net + fee == paid
+  state paidIn, net, fee, owner_part, pool_part: UInt
+  invariant net + fee == paidIn
   invariant owner_part + pool_part == fee
-  invariant paid <= 10^30
+  invariant paidIn <= 10^30
 
   external pay(amount: UInt) {
-    require amount <= 10^30 && paid <= 10^30 - amount
+    require amount <= 10^30 && paidIn <= 10^30 - amount
     let cut = amount * 3 / 1000
-    paid += amount
+    paidIn += amount
     net += amount - cut
     fee += cut
     owner_part += cut / 2
@@ -28,5 +28,5 @@ contract Split {
   }
 
   external view parts() = owner_part
-  external view all() = paid
+  external view all() = paidIn
 }

@@ -64,10 +64,11 @@ contract Auction {
   external takeBack() {
     let me = Bidder(caller)
     require me.refund > 0 else "nothing to take"
+    let amount = me.refund
     me.refund = 0
-    refunds -= me.refund
-    held -= me.refund
-    send(caller, me.refund)
+    refunds -= amount
+    held -= amount
+    send(caller, amount)
   }
 
   // The seller takes the price like everybody else. So a seller who refuses ether cannot hold back the lot.
@@ -75,11 +76,12 @@ contract Auction {
     require open && now >= end else "not over"
     open = false
     stock -= lot
+    let price = best
     best = 0
-    Bidder(seller).refund += best
-    refunds += best
-    pay lot of asset to (if best == 0 then seller else leader)
-    emit Sold(leader, best)
+    Bidder(seller).refund += price
+    refunds += price
+    pay lot of asset to (if price == 0 then seller else leader)
+    emit Sold(leader, price)
   }
 
   abi { view leader, best, end, refundOf = Bidder.refund }
@@ -195,9 +197,10 @@ contract OrderBook {
     offer.left = amount
     offer.price = price
     held += amount
+    let id = count
     count += 1
-    emit Made(count, caller, amount, price)
-    return count
+    emit Made(id, caller, amount, price)
+    return id
   }
 
   external payable take(offer: Offer, amount: UInt) {
@@ -213,9 +216,10 @@ contract OrderBook {
 
   external cancel(offer: Offer) {
     require caller == offer.seller else "not your offer"
+    let left = offer.left
     offer.left = 0
-    held -= offer.left
-    pay offer.left of asset
+    held -= left
+    pay left of asset
   }
 
   abi {

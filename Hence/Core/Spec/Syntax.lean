@@ -51,6 +51,8 @@ inductive Wire where
   | address
   | bool
   | bytes32
+  /-- A number as `count` bytes, the most significant first. They stand at the left end of their word, see `Abi.Wire.word`. -/
+  | bytes (count : Nat)
   /-- Two words, the most significant first, in the ABI type `(uint256,uint256)`. -/
   | pair
   | string
@@ -64,6 +66,7 @@ def Wire.abi : Wire → String
   | .address => "address"
   | .bool | .ack => "bool"
   | .bytes32 => "bytes32"
+  | .bytes count => s!"bytes{count}"
   | .pair => "(uint256,uint256)"
   | .string => "string"
 
@@ -74,6 +77,7 @@ def Wire.carries : Wire → Nat → Bool
   | .address, n => n < 2^160
   | .bool, n | .ack, n => n < 2
   | .bytes32, n => n < 2^256
+  | .bytes count, n => n < 2^(8*count)
   | .pair, n => n < 2^512
   | .string, _ => true
 

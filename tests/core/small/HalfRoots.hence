@@ -11,8 +11,9 @@ contract HalfRoots {
     require more <= 2^90 && whole <= 2^100 - more && part <= more
     whole += more
     half += part
+    let before = rest
     rest += more - part
-    let root = max ? { root * root <= rest }
+    let root = max ? { root * root <= before }
     last = root
     label = name
   }

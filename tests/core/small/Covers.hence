@@ -24,8 +24,8 @@ contract Covers {
     let worth = max ? { worth * (issued + 1) <= me.leaving * (pool + 1) }
     require placed + worth <= pool + reserve
     me.units -= me.leaving
-    me.leaving = 0
     issued -= me.leaving
+    me.leaving = 0
     pool -= worth
   }
   external place(n: UInt) {

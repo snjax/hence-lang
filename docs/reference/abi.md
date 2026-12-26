@@ -34,9 +34,9 @@ This contract has the methods `trade(int128,uint256)`, `balances(uint256)`, `poi
 
 | Type in the source | In the ABI | The `abi` section can choose |
 | --- | --- | --- |
-| `UInt` | `uint256` | `uint8` to `uint256`, `int8` to `int256`, or two words, `(uint256, uint256)`, with the high one first |
-| `uint8` to `uint256` | The same | Another `uintN` or `intN` |
-| A member of an `enum` | `uint256`, counted from 0 | `uint8` to `uint256`, `int8` to `int256` |
+| `UInt` | `uint256` | `uint8` to `uint256`, `int8` to `int256`, [`bytes1` to `bytes32`](types.md#bytes-and-texts), or two words, `(uint256, uint256)`, with the high one first |
+| `uint8` to `uint256` | The same | Another `uintN`, `intN` or `bytesN` |
+| A member of an `enum` | `uint256`, counted from 0 | `uint8` to `uint256`, `int8` to `int256`, `bytes1` to `bytes32` |
 | `address`, `bool`, `bytes32` | The same | |
 | A record, such as `Member` | The type of its key, here `address` | As for this type |
 | An [`endpoint`](calls.md) | `address` | |
@@ -121,9 +121,10 @@ Meaning: a `view` becomes a [`Method`](../../Hence/Core/Spec/Syntax.lean) with o
 ## Signatures of your choice
 
 ```ebnf
-Signature   = ( "event" name | name [ "." name ] [ "as" Outside ] | "constructor" )
-              "(" [ [ "indexed" ] ABIType { "," [ "indexed" ] ABIType } [ "," ] ] ")"
-              [ ":" ( Word | "(" [ ABIType { "," ABIType } [ "," ] ] ")" ) ] [ "=" "upgrade" ] .
+Signature   = ( "event" name | name [ "." name ] [ "as" Outside ] | "constructor" ) Types
+            | name Types "=" "upgrade" .
+Types       = "(" [ [ "indexed" ] ABIType { "," [ "indexed" ] ABIType } [ "," ] ] ")"
+              [ ":" ( Word | "(" [ ABIType { "," ABIType } [ "," ] ] ")" ) ] .
 Outside     = name | reserved .                                    // Every word except constructor
 Word        = name [ "[" number "]" ] [ "?" ] .
 ABIType     = Word | "(" name "," name ")" .
@@ -135,6 +136,7 @@ A line with a signature lists the ABI types of one method. The results can be le
 | --- | --- |
 | `trade(int128, uint256)` | The arguments of `trade` |
 | `feeRate(): uint8` | The result of a method or of a `view` |
+| `supportsInterface(bytes4)` | A number that travels as its four bytes |
 | `open as create(uint256)` | The name of the method `open` outside of the contract |
 | `product(uint256, uint256): ((uint256, uint256))` | One result of two words. The outer parentheses are the list of results |
 | `name(): bytes32` | A written text as a `bytes32` |

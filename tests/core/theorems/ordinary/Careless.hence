@@ -13,7 +13,7 @@ contract Careless {
   constructor(token: Money) { coin = token }
 
   external save(amount: UInt) {
-    let ok = call coin.transferFrom(caller, self, amount)
+    let _ = call coin.transferFrom(caller, self, amount)
     Saver(caller).saved += amount
     total += amount
   }

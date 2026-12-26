@@ -6,7 +6,7 @@ contract OwnerPaid {
   state limit: uint256
   invariant each t: Ticket, t.amount <= limit
   external back(t: Ticket) {
-    t.amount = 0
     Member(t.owner).shares += t.amount
+    t.amount = 0
   }
 }

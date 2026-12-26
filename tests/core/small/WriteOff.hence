@@ -38,15 +38,16 @@ contract WriteOff {
       require payment <= most
       receive payment of loanToken
       pay b.collateral of collateralToken
+      let before = b.collateral
       b.collateral = 0
+      lent -= b.principal
       b.principal = 0
       b.interest = 0
       b.warned = 0
-      pledged -= b.collateral
-      lent -= b.principal
+      pledged -= before
       cash += payment
-      emit Repaired(b, caller, payment, b.collateral)
-      return (payment, b.collateral)
+      emit Repaired(b, caller, payment, before)
+      return (payment, before)
     }
   }
 }

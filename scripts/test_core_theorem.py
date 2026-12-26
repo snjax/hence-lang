@@ -1532,7 +1532,7 @@ def seeming(root):
            "by_outside": "the premise of ether_safe without the word others",
            "by_a_life": "the state decides which contract the token is",
            "by_a_token": "the state decides which address the token is"}
-    wrong = [f"{n} is {status.get(n, 'missing')}: {y}" for n, y in why.items() if status.get(n, "proved") == "proved"]
+    wrong = [f"{n} is {status.get(n, 'missing')}: {y}" for n, y in why.items() if status.get(n, "proved") in ("proved", "error")]
     need(not wrong, "no word about what is missing:\n  " + "\n  ".join(wrong))
     need([status[n] for n in ("two", "fix_life")] == ["proved"] * 2, f"the twins whose token stays the same: {said}")
     # It is proved, and the reader has to see the meaning of ≤ that the statement brings.
@@ -1572,10 +1572,10 @@ PAYER = """interface Coin { transfer(to: address, amount: UInt)%s }
 contract %s {
   endpoint Money using Coin
   state coin: Money
-  state paid: UInt
+  state spent: UInt
   constructor(at: Money) { coin = at }
   external pay(amount: UInt) {
-    paid += amount
+    spent += amount
     %scall coin.transfer(caller, amount)
   }
 }
@@ -1620,7 +1620,7 @@ def answers(root):
         "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in ("Silent", "Asking", "Money", "Mute", "Asker", "Slot", "Other"))
         + "".join(f"hence_together Asker{b} with payer : Asker, coin : {b}\ntheorem ofAsker{b} (h : Asker{b}) : h.payer.me = h.payer.me := rfl\n" for b in ("Slot", "Other"))
         + "".join(f"hence_together {a}{b} with payer : {a}, coin : {b}\ntheorem of{a}{b} (h : {a}{b}) : h.payer.me = h.payer.me := rfl\n" for a in ("Silent", "Asking") for b in ("Money", "Mute"))
-        + "theorem never_pays (h : SilentMoney) : h.payer.now.paid = h.payer.start.paid := by sorry\ntheorem alone (h : Life Silent.spec) (g : Life Money.spec) : h.me = h.me := rfl\n"})
+        + "theorem never_pays (h : SilentMoney) : h.payer.now.spent = h.payer.start.spent := by sorry\ntheorem alone (h : Life Silent.spec) (g : Life Money.spec) : h.me = h.me := rfl\n"})
     code, found, said = run(root)
     need(found, said)
     rows = {r["name"]: [c for c in r["conditions"] if c["about"] == "answers"] for r in found["theorems"]}
@@ -1639,7 +1639,7 @@ def itself(root):
     """`h.others` counts a call of the contract to itself as one of the others. So a premise that they do nothing leaves it out, for ether as for
     a token, without any gain, and if the method has another name outside. The sources let everybody take everything."""
     folder = ROOT / "tests/core/theorems/words"
-    names = ("EtherOwn", "Renamed", "OwnDoor")
+    names = ("EtherOwn", "Renamed", "OwnDoor", "PaidOwn")
     texts = {f"{x}.hence": (folder / f"{x}.hence").read_text() for x in names}
     # The contract asks for a method that it doesn't have, and its method with the same selector answers.
     alike = texts["EtherOwn.hence"].replace("EtherOwn", "Alike").replace("give(to: address, amount: UInt) }", f"{ALIKE[0]}(amount: UInt) }}").replace(
@@ -1659,12 +1659,14 @@ def itself(root):
         + "theorem renamed (h : Life Renamed.spec) (G : Group) (_ : h.others G = []) : h.now.coin = h.now.coin := rfl\n"
         + "theorem word : NoArbitrage Renamed coin := by sorry\n"
         + "theorem silent (h : Life EtherOwn.spec) : h.now.given = h.now.given := rfl\n"
+        + "theorem paid (h : Life PaidOwn.spec) (G : Group) (_ : h.others G = []) : h.now.given = h.now.given := rfl\n"
         + "theorem twin (h : Life OwnDoor.spec) (G : Group) (_ : h.others G = []) : h.now.coin = h.now.coin := rfl\n"})
     code, found, said = run(root, search=0)
     need(found, said)
     rows = {r["name"]: [(c["says"].partition(", because ")[0], *c["places"]) for c in r["conditions"] + r.get("afterwards", []) if "call itself" in c["says"]] for r in found["theorems"]}
     ether, coin = [("EtherOwn does not call itself here", "take calls give, line 8")], [("Renamed does not call itself here", "take calls give, line 19")]
-    need(rows == {"wei": ether, "never": ether, "behind": ether, "outside": ether, "by_hand": ether, "sender": ether, "count": ether, "renamed": coin, "word": coin, "silent": [], "twin": [],
+    paid = [("PaidOwn does not call itself here", "take calls receive, line 6")]
+    need(rows == {"paid": paid, "wei": ether, "never": ether, "behind": ether, "outside": ether, "by_hand": ether, "sender": ether, "count": ether, "renamed": coin, "word": coin, "silent": [], "twin": [],
                   "alike": [("Alike does not call itself here", f"take calls {ALIKE[0]}, line 8")]}, f"who can call itself: {said}")
 
 

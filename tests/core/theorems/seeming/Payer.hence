@@ -3,10 +3,10 @@ interface Coin { transfer(to: address, amount: UInt) }
 contract Payer {
   endpoint Money using Coin
   state coin: Money
-  state paid: UInt
+  state given: UInt
   constructor(at: Money) { coin = at }
   external pay(amount: UInt) {
-    paid += amount
+    given += amount
     call coin.transfer(caller, amount)
   }
 }

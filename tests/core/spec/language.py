@@ -298,7 +298,7 @@ def inside(r, below={}):
     return below[id(r)]
 
 
-NAMES = ["a", "b", "x1", "Total", "value", "from", "to", "of", "pay", "min", "max", "sum", "paid", "uint256", "product", "nondecreasing"]
+NAMES = ["a", "b", "x1", "Total", "value", "from", "to", "of", "pay", "min", "max", "sum", "uint256", "product", "nondecreasing"]
 NUMBERS = ["0", "1", "10000", "0x1F", "0x" + "Ab" * 20]
 
 
@@ -343,7 +343,8 @@ def text(rng, rule="File", size=60, seen=None):
             spare = max(0, room - sum(need))
             for x, n in zip(r[1:], need):
                 before = len(out)
-                go(x, n + spare)
+                # A long part leaves room for those behind it, not always, so that each of them can be long.
+                go(x, n + int(spare * rng.choice([.4, 1])))
                 spare -= max(0, len(out) - before - n)
     go(("ref", rule), size)
     return out

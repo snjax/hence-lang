@@ -11,8 +11,9 @@ contract VestingCliff {
   external release() {
     let free = vested()
     require free > released else "nothing"
+    let before = released
     released = free
-    return free - released
+    return free - before
   }
   external view releasable() = if vested() > released then vested() - released else 0
 }

@@ -84,10 +84,10 @@ structure Globals where
   creations : List (String × List Slot × List Shape × Bool) := []
   /-- The lines of the `abi` section. -/
   abi : List External := []
-  /-- Whether the contract accepts ether. -/
-  ether : Bool := false
   /-- The names of the methods that others can call. -/
   entries : List String := []
+  /-- The method that is being read, if it accepts no ether. -/
+  unpaid : Option String := none
 
 structure Scope where
   names : List (String × Val) := []
@@ -129,7 +129,7 @@ private def bits (pre s : String) : Option Nat := do
 def travel (peer : Bool) (want : String) (s : Slot) : M Slot := do
   let words := (List.range 32).flatMap fun k => [Wire.uint (8*k+8),.int (8*k+8)]
   let wires : List Wire := match s.wire with
-    | .uint _ => words ++ (if s.ty == .uint then [.pair] else [])
+    | .uint _ => words ++ (List.range 31).map (Wire.bytes <| · + 1) ++ [.bytes32] ++ (if s.ty == .uint then [.pair] else [])
     | .bool => .bool :: (if peer then [.ack] else [])
     | w => [w]
   let print (w : Wire) := {s with wire := w}.abi ++ if w == .ack then "?" else ""
@@ -188,18 +188,20 @@ def Globals.naming (g : Globals) (t : Type') : M Resolved := do
     beyond it. No key of 2^256 and above has a place in the storage, so `uint256` promises nothing more than `UInt`. -/
 def Globals.keyed (g : Globals) (t : Type') : M Resolved := do
   let r ← g.resolve t
+  if let .text _ := r.kind then throw s!"a text cannot be a key. Use bytes32, or a number with the text in a field"
   if let (.nat,.word n) := (r.kind,r.ty) then if n < 256 then unlimited t else return r
   else return r
 
-/-- `paid` is an ordinary word for an amount, but beside a method that accepts ether it would be mistaken for the payment. -/
-def Globals.free (g : Globals) (name : String) : M Unit := do
-  if g.ether && name == "paid" then
-    throw "paid is the ether that came with the call, and this contract accepts ether. Choose another name"
+/-- A type keeps its name, and `_` is no name at all. -/
+def usable (name : String) : M Unit := do
+  if name == "_" then throw "_ stands for a result that nobody needs, as in let _ = f(). It is not a name"
+  if ["UInt","address","bool","bytes32","String"].contains name || (bits "uint" name).isSome then
+    throw s!"{name} is a type, choose another name"
 
 /-- Refuse a wrong type also if nobody uses the name. -/
 def Globals.checkNames (g : Globals) (ps : List Param) : M Unit :=
   ps.forM fun p => do
-    g.free p.name
+    usable p.name
     p.type.forM fun t => discard (g.naming t)
 
 def Globals.slot (g : Globals) (name : String) (r : Resolved) : M Slot := do
@@ -269,6 +271,7 @@ def emptyValue (k : Kind) (v : Val) : String :=
   match k, v.kind, v.exprs with
   | .address, .nat, [.lit 0] => ". The empty address is `zero`"
   | .bytes32, .nat, [.lit 0] => ". The empty bytes32 is `bytes32(\"\")`"
+  | .bytes32, .nat, [.lit _] => ". A bytes32 is written as 0x with 64 hexadecimal digits"
   | _, _, _ => ""
 
 /-- How many values there are, in the words of a message. -/
@@ -354,6 +357,36 @@ def Globals.held (g : Globals) (sc : Scope) : Term → Option String
   | .at t _ => g.held sc t
   | _ => none
 
+/-- Only the members of an enum stand in square brackets, and no keys. -/
+def Globals.bracket (g : Globals) (sc : Scope) : Term → Except String Unit
+  | .name x =>
+    if (sc.names.lookup x).isNone && g.tables.any fun (t,i) => t.startsWith s!"{x}." || t == x && !i.keys.isEmpty then
+      throw s!"a key stands in parentheses, as in {x}(…)"
+    else pure ()
+  | _ => pure ()
+
+/-- The value of a term made of numbers and constants. -/
+def Globals.fixed (g : Globals) (sc : Scope) : Nat → Term → Option Nat
+  | n+1, t => match t with
+    | .num k | .hex _ k => some k
+    | .name x => if (sc.names.lookup x).isSome then none else match g.consts.lookup x with
+      | some ⟨_,[.lit k]⟩ => some k
+      | _ => none
+    | .bin op x y => do match compute (← arithmetic op) (.lit (← g.fixed sc n x)) (.lit (← g.fixed sc n y)) with
+      | .lit k => some k
+      | _ => none
+    | _ => none
+  | 0, _ => none
+
+/-- `1 / 10 * y` is 0 for every `y`. The message says how to write what was meant. -/
+def Globals.vanishes (g : Globals) (sc : Scope) (t y : Term) : Option String := do
+  let .bin "/" a b := t | none
+  let (k,d) := (← g.fixed sc fuel a,← g.fixed sc fuel b)
+  if k = 0 || d ≤ k then none else
+  let whole := match y with | .name y => y | _ => "x"
+  let first := if k = 1 then whole else s!"{whole} * {k}"
+  return s!"{k} / {d} is 0, because a quotient is rounded down. Multiply first: {first} / {d}"
+
 /-- What the reader says to every place where a sum over records cannot stand. -/
 def oneSum : String :=
   "a sum over records stands in an invariant, alone on one side of ==, as in sum(Member.shares) == total, or alone before <= self.balance. \
@@ -383,7 +416,8 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
     match t with
     | .num k => return value .nat (.lit k)
     | .address k => return value .address (.lit k)
-    | .word k => return value .bytes32 (.lit k)
+    | .hex 64 k => return value .bytes32 (.lit k)
+    | .hex _ k => return value .nat (.lit k)
     | .text s => return value (.text s.length) (.lit (pack (s.toList.map Char.toNat)))
     | .name "true" => return value .bool (.lit 1)
     | .name "false" => return value .bool (.lit 0)
@@ -392,17 +426,18 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
     | .field (.name "self") "balance" => return value .nat (.ctx .balance)
     | .name "caller" => return value .address (.ctx .sender)
     | .name "now" => return value .nat (.ctx .time)
+    | .name "paid" =>
+      if let some f := g.unpaid then
+        throw s!"{if f == "constructor" then "the constructor" else f} accepts no ether, so paid is always 0 in it. Declare it as payable, or leave paid out"
+      return value .nat (.ctx .value)
     | .name x => match sc.names.lookup x, g.consts.lookup x with
       | some v, _ | none, some v => return v
-      | _, _ => match x with
-        -- A contract without ether can use this word as a name, see `Globals.free`.
-        | "paid" => return value .nat (.ctx .value)
-        | _ =>
-          if let some (table,_) := g.tables.find? (·.1.startsWith s!"{x}.") then
-            throw s!"{x} is a whole record and not a value. Name one of its fields, such as {table}"
-          if sc.ended.contains x then
-            throw s!"{x} was declared inside of a branch or a loop and ended with it. Declare it before, such as let {x} = if c then a else b"
-          throw s!"unknown name {x}"
+      | _, _ =>
+        if let some (table,_) := g.tables.find? (·.1.startsWith s!"{x}.") then
+          throw s!"{x} is a whole record and not a value. Name one of its fields, such as {table}"
+        if sc.ended.contains x then
+          throw s!"{x} was declared inside of a branch or a loop and ended with it. Declare it before, such as let {x} = if c then a else b"
+        throw s!"unknown name {x}"
     | .field (.name set) x =>
       let some xs := g.enums.lookup set | throw (match set, x with
         | "msg", "sender" | "tx", "origin" => s!"write caller in place of {set}.{x}"
@@ -413,12 +448,13 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
       return value (.index set) (.lit k)
     | .field _ x => throw s!"unknown field {x}"
     | .at t i =>
+      g.bracket sc t
       let v ← g.term sc n t
       let some set := v.set | throw "only a list or a value with an enum in its type has an index"
       let i ← g.cast ⟨.index set,none⟩ (← g.term sc n i)
       return value v.kind (pick (← i.one) v.exprs)
     | .app "bytes32" [.text s] => return value .bytes32 (.lit (← bytes32 s))
-    | .app "bytes32" _ => throw "bytes32(…) takes a text in quotes"
+    | .app "bytes32" _ => throw "bytes32(…) takes a text in quotes. Other bytes are written as 0x with 64 hexadecimal digits"
     | .app f args =>
       if let some (ps,body) := g.functions.lookup f then
         let vs ← g.given f ps (← args.mapM (g.term sc n))
@@ -457,6 +493,9 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
         unless op == "==" || op == "!=" || x.kind == .nat || y.kind == .nat do throw "only numbers are ordered"
         return value .bool (compare (← x.one) (← y.one))
       let some o := arithmetic op | throw s!"unknown operator {op}"
+      if op == "*" then
+        if let some told := (g.vanishes sc x y).orElse fun _ => g.vanishes sc y x then throw told
+      if let some told := g.vanishes sc (.bin op x y) (.name "x") then throw told
       let x ← g.term sc n x
       let y ← g.term sc n y
       unless x.kind == .nat && y.kind == .nat do throw s!"{op} needs numbers"
@@ -469,7 +508,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
       | none, some _ => return {y with exprs := y.exprs.map (compute o (x.exprs.headD (.lit 0)))}
       | none, none => return value .nat (compute o (← x.one) (← y.one))
     | .over how x set body =>
-      g.free x
+      usable x
       if how == "sum" && g.many set && (g.resolve ⟨set,none⟩).isOk then throw oneSum
       let vs ← (List.range (← g.size set)).mapM fun k => do
         unless (sc.names.lookup x).isNone do throw s!"{x} is already defined"
@@ -536,6 +575,7 @@ def Globals.place (g : Globals) (sc : Scope) : Nat → Term → M (Option Place)
       let .named type := v.kind | return none
       table s!"{type}.{f}" [v]
     | .at t i =>
+      g.bracket sc t
       let some p ← g.place sc n t | return none
       let some set := p.set | throw "only a list or a value with an enum in its type has an index"
       let i ← g.cast ⟨.index set,none⟩ (← g.term sc n i)
@@ -560,7 +600,7 @@ abbrev Returned := Option (List Shape)
 def Globals.expr (g : Globals) (sc : Scope) (t : Term) : M Val := g.term sc fuel t
 
 def Scope.bind (sc : Scope) (g : Globals) (x : String) (v : Val) : M Scope := do
-  g.free x
+  usable x
   if (sc.names.lookup x).isSome || (g.consts.lookup x).isSome || (g.tables.lookup x).isSome then
     throw s!"{x} is already defined"
   return {sc with names := (x,v) :: sc.names}
@@ -699,11 +739,15 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
     match s with
     | .bind line [x] type (.choose how (some test)) =>
       if type.isSome then throw "a chosen number needs no type"
+      if x == "_" then throw "a chosen number needs a name"
       let inner ← sc.bind g x (value .nat (.var sc.depth))
       let test ← (← g.expr inner test).bool
       return (.step line [x] (.choose (choiceOf how) test),{inner with depth := sc.depth+1},none)
     | .bind line xs type rhs =>
-      let (w,sc,vs,bound) ← source m defs sc line xs n rhs
+      let unnamed := xs.all (· == "_")
+      let (w,sc,vs,bound) ← source m defs sc line (if unnamed then [] else xs) n rhs
+      if unnamed && !bound then throw "this statement has no effect"
+      if xs == ["_"] then return (w,sc,none)
       unless xs.length == vs.length do throw s!"{counted xs.length "name"} for {counted vs.length "value"}"
       let vs ← match type, vs with
         | some t, [v] => do pure [← g.cast (← g.naming t).toShape v]
@@ -713,9 +757,9 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
         let (names,next) ← g.fresh sc (vs.map (·.toShape))
         pure (names,next,vs.flatMap (·.exprs))
       let mut out := next
-      for (x,v) in xs.zip names do out ← out.bind g x v
+      for (x,v) in xs.zip names do unless x == "_" do out ← out.bind g x v
       return (w ∘ binds line (labels xs vs) es,out,none)
-    | .gather line x i set body =>
+    | .gather line x type i set body =>
       let mut wrap : Wrap := id
       let mut inner := sc
       let mut kinds := []
@@ -731,7 +775,11 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
         es := es ++ [Expr.var depth]
         inner := {inner with depth := depth+1}
       let some kind := kinds.head? | throw s!"{set} is empty"
-      return (wrap,← inner.bind g x ⟨⟨kind,some set⟩,es⟩,none)
+      let v : Val := ⟨⟨kind,some set⟩,es⟩
+      let v ← match type with
+        | some t => g.cast (← g.naming t).toShape v
+        | none => pure v
+      return (wrap,← inner.bind g x v,none)
     | .each _ i set body =>
       let sc := {sc with ended := body.flatMap (declared n) ++ sc.ended}
       let mut wrap : Wrap := id
@@ -746,11 +794,12 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       return (wrap,{sc with depth},none)
     | .require line test why =>
       let reason ← g.reason sc why
-      match test with
-      | .term t =>
+      let asks := if let .term (.app f _) := test then defs.any (·.name == f) else !(test matches .term _)
+      match asks, test with
+      | false, .term t =>
         let tests ← (conjuncts fuel t).mapM fun t => do (← g.expr sc t).bool
         return (steps line (tests.map (.require · reason)),sc,none)
-      | test =>
+      | _, test =>
         let (w,next,vs,_) ← source m defs sc line [] n test
         let [v] := vs | throw "expected a condition"
         return (w ∘ steps line [.require (← v.bool) reason],next,none)
@@ -760,7 +809,7 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
         | .name x =>
           if (sc.names.lookup x).isSome then
             s!"{x} names a value that never changes. Write let {x} = if … then … else …, or give the new value another name"
-          else if x == "paid" || (g.consts.lookup x).isSome || (g.types.lookup x).isSome || (g.enums.lookup x).isSome || (g.functions.lookup x).isSome then "only state can be assigned"
+          else if (g.consts.lookup x).isSome || (g.types.lookup x).isSome || (g.enums.lookup x).isSome || (g.functions.lookup x).isSome then "only state can be assigned"
           else s!"unknown name {x}"
         | _ => (g.held sc place).getD "only state can be assigned")
       match op, rhs with
@@ -802,7 +851,17 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       if let .term (.app f _) := what then
         unless defs.any (·.name == f) do throw s!"unknown transition {f}, a transition is declared before it is used"
       else if let .term _ := what then throw "this statement has no effect"
-      let (w,next,_,_) ← source m defs sc line [] n what
+      let (w,next,vs,_) ← source m defs sc line [] n what
+      let unused := fun (what how : String) =>
+        if vs.length == 1 && vs.all (·.kind == .bool) then
+          s!"nobody uses {what}. Write require {how}, or let _ = {how} if it does not matter"
+        else s!"nobody uses {what}. Give it a name with let, or write let _ = {how} if it does not matter"
+      unless vs.isEmpty do match what with
+        | .term (.app f _) => throw (unused s!"the result of {f}" s!"{f}(…)")
+        | .call (.invoke t f _) .. =>
+          let peer := match t with | .name x => x | _ => "…"
+          throw (unused s!"the answer of {f}" s!"call {peer}.{f}(…)")
+        | _ => pure ()
       return (w,{sc with depth := next.depth},none)
     | .branch line test yes no =>
       let test ← (← g.expr sc test).bool

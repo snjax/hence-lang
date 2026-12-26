@@ -41,13 +41,13 @@ contract Cellar {
   // Two percent of the value stays for the other savers.
   external redeem(units: UInt) {
     let me = Holder(caller)
-    let paid = max ? { paid * (issued + 1) * 100 <= units * (held + 1) * 98 }
+    let paidOut = max ? { paidOut * (issued + 1) * 100 <= units * (held + 1) * 98 }
     me.units -= units
     issued = ?
-    held -= paid
-    require call asset.transfer(caller, paid)
-    emit Redeemed(caller, units, paid)
-    return paid
+    held -= paidOut
+    require call asset.transfer(caller, paidOut)
+    emit Redeemed(caller, units, paidOut)
+    return paidOut
   }
 
   external spoil(amount: UInt) {

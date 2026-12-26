@@ -104,8 +104,10 @@ class Writer:
         # Few fields, those of the rules among them, so that the changes of a method depend on each other.
         self.fields = [x for x in FIELDS if re.search(rf"\b{x}\b", " ".join(self.rules)) or self.r.random() < .4] or ["a"]
         self.record = [x for x in RECORD if re.search(rf"\.{x}\b", " ".join(self.rules)) or self.r.random() < .4]
-        parts = [self.part(f"transition step{i}", 1, 2) for i in range(self.r.choice((0, 0, 1)))]
-        self.steps = [(head.split()[1], body, self.changed) for head, body in parts]
+        parts = []
+        for i in range(self.r.choice((0, 1, 2))):       # the second one can perform the first one
+            parts.append(self.part(f"transition step{i}", 1, 2))
+            self.steps.append((f"step{i}", parts[-1][1], self.changed))
         self.parts = parts+[self.part(f"external go{i}", 2, size) for i in range(2)]
 
     def part(self, head, depth, size):
@@ -201,6 +203,11 @@ class Writer:
         if self.token and self.open and self.r.random() < .2:
             return self.ask()
         k, r = self.r.random(), self.r
+        if self.steps and r.random() < .15:
+            name, _, does = r.choice(self.steps)
+            if not any(("set", t) in changed or how == "set" and ("add", t) in changed for how, t in does):
+                changed |= does
+                return f"{name}({', '.join(self.number(0) for _ in 'pru')}, {self.condition()}, {self.address()}, {r.choice(['buy', 'sell', 'z'])})"
         if k < .4:
             return self.change(changed)
         if k < .66 and depth:
@@ -223,11 +230,6 @@ class Writer:
         if k < .9 and self.allowed("set", "pot", changed):
             body = [f"pot[t] {r.choice(['=', '+=', '-='])} {self.number(0)}"]
             return ["each t in Side", [f"require pot[t] {r.choice(['<', '>=', '=='])} {self.number(0)} else Bad(pot[t])", *body][r.randrange(2):], None]
-        if k < .94 and self.steps and self.open:
-            name, _, does = r.choice(self.steps)
-            if not any(("set", t) in changed or how == "set" and ("add", t) in changed for how, t in does):
-                changed |= does
-                return f"{name}({', '.join(self.number(0) for _ in 'pru')}, {self.condition()}, {self.address()}, {r.choice(['buy', 'sell', 'z'])})"
         return f"send({self.address()}, {self.number(0)})" if k > .98 else f"emit Seen({self.number()}, {self.address()})"
 
 
@@ -245,19 +247,80 @@ def lines(body, pad="    "):
         yield pad+"}"
 
 
+PLACE = re.compile(rf"(?<![.\w])(?:Box\((?:caller|k)\)\.({'|'.join(RECORD)})\b|(pot)\[(?:buy|sell|z|t)\]|({'|'.join(FIELDS)})\b)")
+CHANGE = re.compile(r"(\S+) (?:=|\+=|-=) ")
+
+
+def tables(text):
+    """The tables whose entries stand in a text."""
+    return {f"Box.{m[1]}" if m[1] else m[2] or m[3] for m in PLACE.finditer(text)}
+
+
+def readable(parts):
+    """The same methods as the reader takes them. A line cannot read what an earlier one has changed, so such a value gets a
+    name at the start of the method. And a value that nobody uses is shown in an event."""
+    steps, out = {}, []
+    for head, body in parts:
+        old, seen, texts = {}, set(), "\n".join(lines(body))
+
+        def names(text, changed, but=None):
+            def one(m):
+                table = f"Box.{m[1]}" if m[1] else m[2] or m[3]
+                return old.setdefault(m[0], f"o{len(old)+1}") if table in changed and m[0] != but else m[0]
+            seen.update(tables(text)-changed)
+            return PLACE.sub(one, text)
+
+        def walk(body, changed, but=None):
+            """`changed` has the tables that were changed on the way here."""
+            for s in body:
+                if not isinstance(s, str):
+                    test, yes, no = s
+                    if test.startswith("each"):      # the second round comes after the first one
+                        changed.add("pot")
+                        yield [test, list(walk(yes, changed, "pot[t]")), None]
+                        continue
+                    other, test = set(changed), names(test, changed)
+                    yield [test, list(walk(yes, changed)), no and list(walk(no, other))]
+                    changed |= other
+                elif m := CHANGE.match(s):
+                    yield m[0]+names(s[m.end():], changed)
+                    changed |= tables(m[1])
+                elif (step := s.partition("(")[0]) in steps:
+                    reads, does = steps[step]
+                    if reads & changed:
+                        yield from (f"emit Seen({v}, caller)" for v in re.findall(r"\bv\d+", s) or [0])
+                    else:
+                        yield names(s, changed)
+                        changed |= does
+                else:
+                    yield names(s, changed, but)
+                    v = re.match(r"let (\w+)", s)
+                    if v and not re.search(rf"\b{v[1]}\b", texts.replace(s, "")):
+                        yield f"emit Seen({v[1]}, caller)"
+        changed = set()
+        body = list(walk(body, changed))
+        out.append((head, [f"let {v} = {place}" for place, v in old.items()]+body))
+        if head.startswith("transition"):
+            steps[head.split()[1]] = seen | tables(" ".join(old)), changed
+    return out
+
+
 def show(name, rules, parts):
     """The source, with the declarations that it needs and a method that fills the fields."""
+    parts = readable(parts)
     text = "\n".join("\n".join(lines(body)) for _, body in parts)
     used = lambda x, where: re.search(rf"(?<![.\w]){x}\b", where)
-    bodies = []
+    bodies, steps = [], {}
     for head, body in parts:
         code = "\n".join(lines(body))
+        whole = code+"".join(step for called, step in steps.items() if used(called, code))
         if head.startswith("transition"):
+            steps[head.split()[1]] = code
             bodies.append(f"  {head}(p: UInt, r: UInt, u: UInt, w: bool, k: address, z: Side) {{\n{code}\n  }}")
         else:
             given = ", ".join(f"{x}: {t}" for x, t in ARGUMENTS.items() if used(x, code))
             _, how, method = head.partition("external ")
-            bodies.append(f"  {how}{'payable ' if used('paid', code) else ''}{method}({given}) {{\n{code}\n  }}")
+            bodies.append(f"  {how}{'payable ' if used('paid', whole) else ''}{method}({given}) {{\n{code}\n  }}")
     where = text+" "+" ".join(rules)
     fields = {x: t for x, t in FIELDS.items() if used(x, where)}
     record = {x: t for x, t in RECORD.items() if re.search(rf"(Box(\([^()]*\))?|\bx)\.{x}\b", where)}

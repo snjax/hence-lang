@@ -593,6 +593,7 @@ def declaration (sig : Spec.Signature) : String :=
 def shape (outputs : List Spec.Slot) : List String := (Spec.flat outputs).map fun s => match s.wire with
   | .pair => "two words"
   | .string => "a string"
+  | .bytes n => s!"a word with {n} bytes at its left end"
   -- Each kind by its name, so that a new one has to be looked at here.
   | .uint _ | .int _ | .address | .bool | .bytes32 | .ack => "a word"
 

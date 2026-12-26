@@ -41,6 +41,11 @@ def wire_of(abi):
     return (1 << (bits-1 if abi.startswith("int") else bits))-1
 
 
+def behind(abi):
+    """The number of bits behind the bytes of a `bytes4`, which stand at the left end of their word."""
+    return 256-ir.scalar_bits(abi) if abi.startswith("bytes") else 0
+
+
 def flat(slots):
     """One (abi, bound) per value."""
     out = []
@@ -56,7 +61,7 @@ def wires(p, values, slots):
     """The words of ABI values."""
     out = []
     for v, (abi, _, _) in zip(values, flat(slots)):
-        out += p.words(v, 2)[::-1] if abi == PAIR else [p.one(v)]
+        out += p.words(v, 2)[::-1] if abi == PAIR else [p.op("shl", behind(abi), p.one(v)) if behind(abi) else p.one(v)]
     return out
 
 
@@ -517,7 +522,7 @@ class Stock:
             return
         reason = None
         if why and why[0] == "invalid":
-            raise IRError("`else invalid` describes code that exists already. The compiler never writes INVALID")
+            raise IRError(f"line {p.line}: `else invalid` describes code that exists already. The compiler never writes INVALID")
         if why and why[0] == "text":
             reason = {"reason": why[1]}, (), []
         elif why:
@@ -1093,9 +1098,13 @@ class Stock:
             return [v]
         if outs:
             p.guard(p.op("ge", size, 32*len(ws)))
-        for r, (_, top, _) in zip(replies, outs):
-            self.fit(p, word(r[::-1], (1 << 256*len(r))-1), top)
-        return ws
+        for r, (abi, top, _) in zip(replies, outs):
+            if behind(abi):
+                p.guard(p.op("iszero", p.op("shl", 256-behind(abi), r[0])))
+                r[0] = p.op("shr", behind(abi), r[0])
+            else:
+                self.fit(p, word(r[::-1], (1 << 256*len(r))-1), top)
+        return [w for r in replies for w in r]
 
     def send(self, p, st, s, later):
         target = self.eval(p, st, s["target"])
@@ -1339,6 +1348,8 @@ class Stock:
                 continue
             for abi, top, _ in flat([s]):
                 n, names = names[:2 if abi == PAIR else 1], names[2 if abi == PAIR else 1:]
+                if behind(abi):     # what stands behind the bytes has been tested with the other types
+                    n = [p.op("shr", behind(abi), n[0])]
                 t = word(n[::-1], MAX if abi.startswith("int") else wire_of(abi))
                 env.append(t)
                 self.fit(p, t, top)

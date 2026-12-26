@@ -10,7 +10,7 @@ contract Guardian {
   external nominate(next: address) {
     require caller== admin else Unauthorized(caller)
     require next != zero
-    admin = next
     emit Reassigned(admin, next)
+    admin = next
   }
 }

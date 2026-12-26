@@ -18,7 +18,9 @@ def Body.lets : Body → List String
   | .inline _ _ _ _ body rest => body.lets ++ rest.lets
 def openings (p : Core.Spec) : List String := (p.creation :: p.methods ++ p.receive.toList).flatMap (·.body.lets)
 /-- The methods that others can call while the contract waits, by the names in `Entered.method`. -/
-def doors (p : Core.Spec) : List String := (p.methods.filter fun m => (openings p).contains m.name).map fun m => (Input.method m.canonical []).name
+def doors (p : Core.Spec) : List String :=
+  ((p.methods.filter fun m => (openings p).contains m.name).map fun m => (Input.method m.canonical []).name) ++
+    if p.receive.any fun m => (openings p).contains m.name then [Input.plain.name] else []
 
 /-- Every window of the flow opens only methods from this list. -/
 def Flow.Opens (ms : List String) : Flow → Prop
@@ -106,9 +108,7 @@ theorem entry_opens {d : Doors} {s : State} {i : Input} : (entry p d s c i).Open
   | some ms =>
     unfold entry Spec.reenter; dsimp only
     split
-    · split
-      · exact enter_opens ..
-      · trivial
+    · exact enter_opens ..
     · trivial
 
 /-- Who comes in through a window calls one of the open methods. -/
@@ -117,18 +117,26 @@ theorem entry_door {s : State} {i : Input} {xs : List Act} {o : Outcome} (sub : 
   unfold entry Spec.reenter at h
   dsimp only at h
   split at h
-  · next w sig args e =>
-    split at h
-    · next any =>
-      cases e
-      cases f : p.methods.find? (·.canonical == sig) with
-      | none => rw [f] at any; cases any
+  · next any =>
+    have open_ {m : Method} (at_ : ms.contains m.name = true) : (openings p).contains m.name = true :=
+      List.contains_iff_mem.mpr (sub (List.contains_iff_mem.mp at_))
+    cases i with
+    | invalid => cases any
+    | plain =>
+      refine List.mem_append_right _ ?_
+      cases f : p.receive with
+      | none => rw [Spec.found,f] at any; cases any
       | some m =>
-        rw [f] at any
+        rw [Spec.found,f] at any
+        rw [Option.any_some,ite_eq_left (open_ any)]; exact List.mem_singleton_self _
+    | method sig args =>
+      refine List.mem_append_left _ ?_
+      cases f : p.methods.find? (·.canonical == sig) with
+      | none => rw [Spec.found,f] at any; cases any
+      | some m =>
+        rw [Spec.found,f] at any
         have at_ : m.canonical = sig := by simpa using List.find?_some f
-        refine List.mem_map.mpr ⟨m,List.mem_filter.mpr ⟨List.mem_of_find?_eq_some f,?_⟩,by rw [at_]; rfl⟩
-        exact List.contains_iff_mem.mpr (sub (List.contains_iff_mem.mp any))
-    · exact (goes_fail.mp h).elim
+        exact List.mem_map.mpr ⟨m,List.mem_filter.mpr ⟨List.mem_of_find?_eq_some f,open_ any⟩,by rw [at_]; rfl⟩
   · exact (goes_fail.mp h).elim
 end
 

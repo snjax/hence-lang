@@ -56,8 +56,8 @@ contract Vesting {
     require keeps >= released
     stopped = now
     pay granted - keeps of asset to employer
-    granted = keeps
     held -= granted - keeps
+    granted = keeps
     emit Stopped(keeps)
   }
 

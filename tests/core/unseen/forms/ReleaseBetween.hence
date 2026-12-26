@@ -15,7 +15,8 @@ contract ReleaseBetween {
     require now >= p.start && p.start < p.end
     let due = if now >= p.end then p.total else p.total * (now - p.start) / (p.end - p.start)
     require due > p.released
+    let before = p.released
     p.released = due
-    return due - p.released
+    return due - before
   }
 }

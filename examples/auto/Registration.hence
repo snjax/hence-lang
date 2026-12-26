@@ -11,8 +11,8 @@ contract Registration {
   external reserve(id: UInt, seats: UInt) {
     require seats <= 10000 - taken else Full(10000 - taken)
     let total = taken + seats
-    taken = total
     emit Changed(taken, caller, total, id)
+    taken = total
     emit Noted(caller)
     return total
   }

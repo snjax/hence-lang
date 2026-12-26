@@ -30,12 +30,10 @@ theorem enter_leaves {T : String} (fixed : Fixed p T) (s : State) (c : Ctx) (i :
 private theorem entry_or (d : Doors) (s : State) (c : Ctx) (i : Input) : (∃ j, entry p d s c i = p.enter s c j) ∨ entry p d s c i = .fail .empty := by
   cases d with
   | none => exact .inl ⟨i,rfl⟩
-  | some ms => cases i with
-    | method sig args =>
-      by_cases k : (p.methods.find? (·.canonical == sig)).any (ms.contains ·.name) = true
-      · exact .inl ⟨.method sig args,ite_eq_left k⟩
-      · exact .inr (ite_eq_right k)
-    | _ => exact .inr rfl
+  | some ms =>
+    by_cases k : (p.found i).any (ms.contains ·.name) = true
+    · exact .inl ⟨i,ite_eq_left k⟩
+    · exact .inr (ite_eq_right k)
 
 /-- Where the requests of an entry come from, in a history that began with `s₀`. -/
 def Entered.FromSource (p : Core.Spec) (s₀ : State) (e : Entered) : Prop := ∀ x ∈ e.acts, x.request.From (AsFirst p s₀) (asks p) (pays p)

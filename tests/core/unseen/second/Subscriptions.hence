@@ -94,8 +94,9 @@ contract Subscriptions {
 
   external collect() {
     require caller == provider else "not the provider"
+    let before = earned
     earned = 0
-    pay earned of asset
+    pay before of asset
   }
 
   external setPrice(cost: UInt) {

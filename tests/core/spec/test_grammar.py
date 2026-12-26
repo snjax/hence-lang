@@ -251,7 +251,8 @@ def statement(rng, size=2, kind=None):
         # A single expression in the braces would be a value for each member.
         w, t = block(rng, size - 1)
         v, r = given(rng)
-        return ["let", name, "=", "each", "k", "in", "Side", *w[:-1], "return", *v, "}"], ["gather", name, "k", "Side", [*t, ["return", r]]]
+        ty, words = rng.choice([(None, []), (["UInt", "Side"], [":", "UInt", "[", "Side", "]"])])
+        return ["let", name, *words, "=", "each", "k", "in", "Side", *w[:-1], "return", *v, "}"], ["gather", name, ty, "k", "Side", [*t, ["return", r]]]
     if kind == "require":
         (w, t), (other, why) = given(rng, False), reason(rng)
         return ["require", *w, *other], ["require", t, why]

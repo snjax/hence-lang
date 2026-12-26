@@ -9,8 +9,9 @@ contract Numbered {
     require what != zero && number(what) == 0
     number(what) = count + 1
     item(count + 1) = what
+    let id = count
     count += 1
-    return count
+    return id
   }
   abi { view itemOf = item, numberOf = number, items = count }
 }

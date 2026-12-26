@@ -17,8 +17,8 @@ contract Authority {
     require caller== admin else Denied(caller)
     require approved == true
     require next != zero
-    admin = next
     emit Changed(admin, next, approved)
+    admin = next
     return next
   }
 }

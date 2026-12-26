@@ -25,16 +25,17 @@ contract BidSteps {
     if bid > 0 {
       pay bid of asset to bidder
     }
+    held -= bid
     bid = amount
     held += amount
-    held -= bid
     bidder = caller
   }
   external close() {
     require open && now >= until
     open = false
+    let before = bid
     bid = 0
-    held -= bid
-    pay bid of asset to seller
+    held -= before
+    pay before of asset to seller
   }
 }

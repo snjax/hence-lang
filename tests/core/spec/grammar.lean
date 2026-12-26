@@ -17,7 +17,7 @@ import Hence.Core.Spec.Reading
 open Lean Hence.Core Spec Surface
 
 partial def tree : Surface.Term → Json
-  | .num n => .arr #["num",n]
+  | .num n | .hex _ n => .arr #["num",n]
   | .address n => .arr #["address",n]
   | .word n => .arr #["word",n]
   | .text s => .arr #["text",s]
@@ -63,7 +63,7 @@ def given : Source → Json
 
 partial def action : Stmt → Json
   | .bind _ xs type s => .arr #["let",toJson xs,type.elim .null fun t => .arr #[t.name,toJson t.size],given s]
-  | .gather _ x i set b => .arr #["gather",x,i,set,.arr (b.map action).toArray]
+  | .gather _ x type i set b => .arr #["gather",x,type.elim .null fun t => .arr #[t.name,toJson t.size],i,set,.arr (b.map action).toArray]
   | .require _ s why => .arr #["require",given s,reason why]
   | .assign _ p op s => .arr #["assign",tree p,op,given s]
   | .emit _ e xs => .arr #["emit",e,row xs]

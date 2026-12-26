@@ -24,11 +24,11 @@ contract RoomRedeem {
   }
   external redeem(shares: UInt) {
     require shares > 0 && shares <= Holder(caller).shares
-    let paid = shares * held / supply
+    let paidOut = shares * held / supply
     Holder(caller).shares -= shares
     supply -= shares
-    held -= paid
-    pay paid of asset to caller
-    return paid
+    held -= paidOut
+    pay paidOut of asset to caller
+    return paidOut
   }
 }

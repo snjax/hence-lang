@@ -79,8 +79,9 @@ contract Safes {
 
   external collect() {
     require caller == operator else "not the operator"
+    let before = collected
     collected = 0
-    send(operator, collected)
+    send(operator, before)
   }
 
   abi {

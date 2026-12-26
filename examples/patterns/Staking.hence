@@ -33,11 +33,12 @@ contract Staking {
   function due(s: Staker) = s.earned + s.staked * (current() - s.seen) / ONE
 
   transition settle(s: Staker) {
-    require current() <= 2^192
-    perUnit = current()
-    last = now
+    let next = current()
+    require next <= 2^192
     s.earned = due(s)
-    s.seen = current()
+    s.seen = next
+    perUnit = next
+    last = now
   }
 
   external view earnedBy(s: Staker) = due(s)
@@ -62,12 +63,14 @@ contract Staking {
 
   external claim() {
     let me = Staker(caller)
-    require current() <= 2^192
-    perUnit = current()
-    last = now
+    let next = current()
+    let amount = due(me)
+    require next <= 2^192
     me.earned = 0
-    me.seen = current()
-    pay due(me) of reward
+    me.seen = next
+    perUnit = next
+    last = now
+    pay amount of reward
   }
 
   abi { view stakedBy = Staker.staked, total, rate }

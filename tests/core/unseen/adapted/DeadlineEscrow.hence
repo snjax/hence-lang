@@ -27,10 +27,11 @@ contract DeadlineEscrow {
     deal.amount = paid
     deal.deadline = deadline
     deal.stage = open
+    let before = count
     count += 1
     held += paid
-    emit Opened(count, caller, seller, paid, deadline)
-    return count
+    emit Opened(before, caller, seller, paid, deadline)
+    return before
   }
 
   transition close(id: UInt, to: address) {

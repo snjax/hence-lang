@@ -50,10 +50,11 @@ contract Licences {
     require now <= l.expires + grace else "too late"
     require l.expires <= now + 9 * year else "too early"
     require paid == yearly else "wrong fee"
+    let after = l.expires + year
     l.expires += year
     l.fee = yearly
     fees += paid
-    emit Renewed(l, l.expires + year)
+    emit Renewed(l, after)
   }
 
   external move(l: Licence, to: address) {

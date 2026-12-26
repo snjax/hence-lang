@@ -72,8 +72,9 @@ contract Bank {
 
   external collect() {
     onlyOwner()
+    let amount = fees
     fees = 0
-    send(owner, fees)
+    send(owner, amount)
   }
 
   abi { view owner, fees, balanceOf = Client.balance }
@@ -83,7 +84,7 @@ contract Bank {
 What is different:
 
 - **`held` and the invariant are new.** They say that the balances of all clients together are what the bank owes. In Solidity this sentence stands in a comment, at best.
-- **`collect` sends `fees` after setting it to zero.** Every expression reads the state from before the call, so no copy is necessary.
+- **`collect` gives the amount a name first.** All changes happen together at the end, so `send(owner, fees)` below `fees = 0` would still send the old amount. A line that looks like zero and is not is refused.
 - **The fee has no rounding trick.** `min ?` asks for the least fee that is at least 1 %.
 - **Nothing guards against reentrancy,** because nobody can enter while the contract waits for a payment.
 
@@ -97,6 +98,7 @@ What is different:
 | `mapping(address => uint256) balance` | `entity Holder(who: address) { balance: uint256 }`, used as `Holder(a).balance` |
 | `mapping(address => mapping(address => uint256)) allowance` | `relation allowance(address, address): uint256`, used as `allowance(a, b)` |
 | `mapping(uint256 => Order) orders`, with a `struct Order` | `entity Order(id: UInt) { … }`, used as `Order(7).price` |
+| `bytes4 id` | `id: UInt`, and `bytes4` in the [`abi` section](reference/abi.md) |
 | `enum`, `event`, `error`, `constant` | `enum`, `event`, `error`, `const` |
 | `immutable` | A `state` field that only the constructor sets. Reading it costs as much as any other field. If you know the value before the build, take a `const` |
 | `msg.sender`, `msg.value`, `block.timestamp`, `address(this)` | `caller`, `paid`, `now`, `self` |
@@ -111,7 +113,7 @@ What is different:
 | `fallback() external payable`, if it does not read the calldata | `receive any()` |
 | `internal` function with statements | `transition` |
 | `internal pure` or `view` function for a formula | `function` |
-| `modifier` | A `transition` with a `require` in it, called in the first line. If it only returns a `bool`, it stops nobody |
+| `modifier` | A `transition` with a `require` in it, called in the first line. If it returns a `bool`, write `require onlyOwner()` |
 | `payable(a).call{value: n}("")` with a check | `send(a, n)` |
 | `token.safeTransfer(a, n)`, `token.safeTransferFrom(a, address(this), n)` | `pay n of token to a`, `receive n of token from a` |
 | `x ? a : b` | `if x then a else b` |
@@ -120,13 +122,11 @@ What is different:
 
 ## What you no longer do
 
-**Checks, effects, interactions.** All changes happen together at the end, and while the contract waits for another one, every entry to it is closed. If somebody has to enter, for example to repay a flash loan, [`during`](reference/calls.md) names the method. The invariants then have to hold at that moment already.
+**Checks, effects, interactions.** A payment may stand above or below the changes, wherever it is easiest to read. All changes happen together at the end, and while the contract waits for another one, every entry to it is closed. If somebody has to enter, for example to repay a flash loan, [`during`](reference/calls.md) names the method. The invariants then have to hold at that moment already.
 
 **Overflow.** A `UInt` is a number without an upper end, and `a * b / c` never overflows in between. A result that does not fit its type reverts. So `mulDiv` and its relatives are not needed.
 
-**Order of assignments.** `a = b` and `b = a` exchange two fields, because every expression reads the state from before the call.
-
-**But a habit from Solidity becomes a mistake:** to change a field first and then test it, log it or return it. The line below the change still reads the old value, so this limit stops nobody at the first call:
+**Worry which value a line reads.** Every expression reads the fields as they were before the call. The habit from Solidity, to change a field first and then test it, log it or return it, would use the old value. So Hence refuses it:
 
 <!-- around: contract Meter {
   state count: uint256
@@ -135,10 +135,14 @@ What is different:
 HERE
   }
 } -->
-```hence part
+```hence refused part
 count += n
 require count <= 100
 emit Moved(count)
+```
+
+```text
+line 2: this line reads count, but line 1 has already changed count. All changes happen together at the end, so this would be the old value. Read it before that change, or name the new value, as in let after = x + n
 ```
 
 If you want the new value, name it with `let`:

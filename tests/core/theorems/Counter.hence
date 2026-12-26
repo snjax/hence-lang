@@ -4,8 +4,8 @@ contract Counter {
   invariant count <= 10^30
   external add(amount: UInt) {
     require count + amount <= 10^30 else "full"
-    count += amount
-    return count
+    let before = count  count += amount
+    return before
   }
   abi { view total = count }
 }

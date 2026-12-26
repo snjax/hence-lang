@@ -226,19 +226,20 @@ contract Swap {
   }
 
   external turn() {
+    let old = left
     left = right
-    right = left
+    right = old
   }
 
   abi { view left, right }
 }
 ```
 
-`turn` exchanges the two values. Every expression reads the state **from before the call**, so the second line still sees the old `left`. The changes happen together at the end.
+`turn` exchanges the two values. Every expression reads the state **from before the call**, and the changes happen together at the end. Without the name `old` the last line would be `right = left`, which looks like the new `left` and would be the old one. Hence refuses such a line and says which one above it changes the field.
 
-This is the greatest difference from Solidity, where the second line would read what the first one wrote.
+This is the greatest difference from Solidity, where a line reads what the one above it wrote.
 
-**A `require` below a change reads the old value as well.** Suppose nobody may spend more than 100:
+**The same holds for a `require`.** Suppose nobody may spend more than 100:
 
 <!-- around: contract Budget {
   state spent: uint256
@@ -246,12 +247,16 @@ This is the greatest difference from Solidity, where the second line would read 
 HERE
   }
 } -->
-```hence part
+```hence refused part
 spent += n
 require spent <= 100 else "over the limit"
 ```
 
-This limits nothing. `spent` is 0 before the first call, so that call can spend any amount. Name the new value, and use the name:
+```text
+line 2: this line reads spent, but line 1 has already changed spent. All changes happen together at the end, so this would be the old value. Read it before that change, or name the new value, as in let after = x + n
+```
+
+With the old value this would limit nothing: `spent` is 0 before the first call, so that call could spend any amount. Name the new value, and use the name:
 
 ```hence part
 let after = spent + n
@@ -259,19 +264,8 @@ require after <= 100 else "over the limit"
 spent = after
 ```
 
-Better still, write the limit as an invariant, `invariant spent <= 100`. Then Hence refuses the first version.
+Better still, write the limit as an invariant as well, `invariant spent <= 100`. Then it holds for every method that you add later.
 
-<!-- hence unproved
-contract Budget {
-  state spent: uint256
-  invariant spent <= 100
-  external spend(n: UInt) {
-    spent += n
-    require spent <= 100 else "over the limit"
-  }
-}
-says: The call can break the invariant in line 3: spent <= 100
--->
 <!-- hence verified
 contract Budget {
   state spent: uint256
@@ -493,8 +487,9 @@ contract Rent {
 
   external collect() {
     require caller == landlord else NotLandlord()
+    let amount = income
     income = 0
-    send(landlord, income)
+    send(landlord, amount)
   }
 
   external view isActive(who: address) = active(Tenant(who))
@@ -503,7 +498,7 @@ contract Rent {
 
 A `function` names a formula. A `transition` names statements, here with a `require` and two changes, and both methods use it. What a `transition` changes belongs to the method that uses it and happens with everything else at the end.
 
-Look at `collect`. It sets `income` to zero and then sends `income`. That is right, because every expression reads the state from before the call.
+Look at `collect`. It names the amount before it sets `income` to zero. You may also write `send(landlord, income)` above `income = 0`, which means the same.
 
 ## What you have at the end
 

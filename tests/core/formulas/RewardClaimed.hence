@@ -10,9 +10,9 @@ contract RewardClaimed {
   external claim() {
     let me = Staker(caller)
     let due = me.reward + me.amount * (perNow() - me.paidPer) / 10^18
+    me.paidPer = perNow()
     per = perNow()
     updated = last()
-    me.paidPer = perNow()
     me.reward = 0
     return due
   }

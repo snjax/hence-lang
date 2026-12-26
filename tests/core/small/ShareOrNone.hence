@@ -20,9 +20,9 @@ contract ShareOrNone {
     let me = Member(caller)
     require stop <= 2^100 && all + part <= 2^112
     require next(start, stop) <= 2^192 && earned(me, start, stop) <= 2^128
-    total = next(start, stop)
-    me.seen = next(start, stop)
     me.owed = earned(me, start, stop)
+    me.seen = next(start, stop)
+    total = next(start, stop)
     me.parts += part
     all = ?
   }

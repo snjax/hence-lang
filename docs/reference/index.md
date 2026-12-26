@@ -65,7 +65,7 @@ These words belong to the language and cannot be names:
 | --- | --- |
 | `abi` | [ABI](abi.md) |
 | `call`, `create`, `during`, `endpoint`, `interface`, `send` | [Calls to other contracts](calls.md) |
-| `caller`, `now`, `self`, `zero`, `true`, `false`, `const`, `curve`, `function`, `if`, `then`, `else`, `in` | [Expressions](expressions.md) |
+| `caller`, `paid`, `now`, `self`, `zero`, `true`, `false`, `const`, `curve`, `function`, `if`, `then`, `else`, `in` | [Expressions](expressions.md) |
 | `constructor`, `contract`, `entity`, `relation`, `state` | [Contracts and state](state.md) |
 | `each` | [Methods](methods.md#repeat-for-a-finite-set) and [Invariants](invariants.md) |
 | `emit`, `external`, `let`, `payable`, `receive`, `require`, `return`, `transition`, `view`, `where` | [Methods](methods.md) |
@@ -91,8 +91,8 @@ These words have a meaning in one place, and are free as names everywhere else:
 | `property` | In a file of [properties](../checking/properties.md) |
 | `upgradeable`, `by`, `upgrade` | In a contract with [upgrades](upgrades.md) |
 
-Some of them are not quite free: no declaration can have the name `sum` or `nondecreasing`, and no `transition` the name `value`, `from`, `to`, `of` or `with`.
+No declaration can have the name of a type, such as `address` or `uint8`, and `_` stands for a [result that nobody needs](methods.md#names-for-values).
 
-`paid` is the ether that came with the call. In a contract that accepts ether nothing else can have this name, and in any other contract it is free.
+Some of the words above are not quite free. Only methods, parameters, names behind `let` and the fields of a record can be called `sum` or `nondecreasing`, nothing else that a contract declares. `value`, `from`, `to` and `of` cannot be names of a `transition`.
 
 Meaning: [`reserved`](../../Hence/Core/Spec/Parse.lean) has the words that cannot be names.

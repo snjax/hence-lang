@@ -161,7 +161,7 @@ contract Exchange extends LiquidityToken {
     return tokens
   }
 
-  receive() { ethInput(1, now, caller) }
+  receive() { let _ = ethInput(1, now, caller) }
 
   external payable ethToTokenSwapInput(minTokens: UInt, deadline: UInt) =
     ethInput(minTokens, deadline, caller)
@@ -252,7 +252,7 @@ contract Exchange extends LiquidityToken {
     let sold = costs(reserve, self.balance, eth)
     require sold <= maxTokens && eth <= maxEth
     receive sold of token
-    call peer.ethToTokenTransferOutput(bought, deadline, recipient) value eth
+    let _ = call peer.ethToTokenTransferOutput(bought, deadline, recipient) value eth
     emit EthPurchase(caller, sold, eth)
     return sold
   }

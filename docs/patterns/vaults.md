@@ -143,11 +143,12 @@ contract Staking {
   function due(s: Staker) = s.earned + s.staked * (current() - s.seen) / ONE
 
   transition settle(s: Staker) {
-    require current() <= 2^192
-    perUnit = current()
-    last = now
+    let next = current()
+    require next <= 2^192
     s.earned = due(s)
-    s.seen = current()
+    s.seen = next
+    perUnit = next
+    last = now
   }
 
   external view earnedBy(s: Staker) = due(s)
@@ -172,12 +173,14 @@ contract Staking {
 
   external claim() {
     let me = Staker(caller)
-    require current() <= 2^192
-    perUnit = current()
-    last = now
+    let next = current()
+    let amount = due(me)
+    require next <= 2^192
     me.earned = 0
-    me.seen = current()
-    pay due(me) of reward
+    me.seen = next
+    perUnit = next
+    last = now
+    pay amount of reward
   }
 
   abi { view stakedBy = Staker.staked, total, rate }
@@ -251,8 +254,8 @@ contract Vesting {
     require keeps >= released
     stopped = now
     pay granted - keeps of asset to employer
-    granted = keeps
     held -= granted - keeps
+    granted = keeps
     emit Stopped(keeps)
   }
 
@@ -300,9 +303,11 @@ contract Loan {
   function current() = index + index * RATE * (now - last) / ONE
 
   transition accrue() {
-    require current() <= 2^96
-    index = current()
+    let next = current()
+    require next <= 2^96
+    index = next
     last = now
+    return next
   }
 
   external view debtOf(d: Debtor) {
@@ -327,11 +332,11 @@ contract Loan {
 
   // A debt is at most half of the pledge.
   external borrow(amount: UInt) {
-    accrue()
+    let worth = accrue()
     let me = Debtor(caller)
-    let units = min ? { units * current() >= amount * ONE }
+    let units = min ? { units * worth >= amount * ONE }
     require total + units <= 2^112 && amount <= cash else "not enough"
-    require 2 * (me.units + units) * current() <= me.pledge * ONE else "pledge more"
+    require 2 * (me.units + units) * worth <= me.pledge * ONE else "pledge more"
     me.units += units
     total += units
     cash -= amount
@@ -339,9 +344,9 @@ contract Loan {
   }
 
   external payable repay() {
-    accrue()
+    let worth = accrue()
     let me = Debtor(caller)
-    let units = max ? { units * current() <= paid * ONE }
+    let units = max ? { units * worth <= paid * ONE }
     require units <= me.units else "more than the debt"
     me.units -= units
     total -= units
@@ -349,10 +354,10 @@ contract Loan {
   }
 
   external withdraw(amount: UInt) {
-    accrue()
+    let worth = accrue()
     let me = Debtor(caller)
     require amount <= me.pledge else "not covered"
-    require 2 * me.units * current() <= (me.pledge - amount) * ONE else "the debt needs it"
+    require 2 * me.units * worth <= (me.pledge - amount) * ONE else "the debt needs it"
     me.pledge -= amount
     pledged -= amount
     send(caller, amount)
@@ -364,7 +369,7 @@ contract Loan {
 
 - **`units` stay the same while `index` grows.** The debt is `units * index / ONE`, and so it grows for all debtors at once.
 - **The lender never loses by rounding.** `nondecreasing((cash + drawn) * ONE + total * index)` says that everything the lender has, in the contract, in debts and in hand, never falls. `borrow` rounds the units up, and `repay` rounds them down. Hence refuses each of them the other way round.
-- **`accrue()` stands in the first line** of every method that uses the debt. In all of them `current()` is the index of this moment.
+- **`accrue()` stands in the first line** of every method that uses the debt. In all of them `worth` is the index of this moment.
 - **`RATE` is the interest for a second,** and `index * RATE * time` adds interest on interest at each call.
 
 What this small contract leaves out: a price, since both sides are ether, and a way to sell the pledge of a debtor who does not pay. Both come with [prices](oracles.md) and [auctions](auctions.md).

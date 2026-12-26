@@ -32,7 +32,7 @@ Words of Hence, and words that you may know from Solidity or Go, in the order of
 | `break`, `continue` | There are no loops that need them. See [`each`](reference/methods.md#repeat-for-a-finite-set) |
 | bytecode size | At most [24,576 bytes](limits.md#sizes) |
 | `bytes` | [Not yet](limits.md#what-you-cannot-write) |
-| `bytes32` | [Bytes and texts](reference/types.md#bytes-and-texts) |
+| `bytes32`, `bytes4` | [Bytes and texts](reference/types.md#bytes-and-texts) |
 | `call` | [Call another contract](reference/calls.md#call-a-method) |
 | `caller` | [The current call](reference/expressions.md#the-current-call) |
 | cast, conversion | [What fits where](reference/types.md#what-fits-where) |
@@ -67,7 +67,7 @@ Words of Hence, and words that you may know from Solidity or Go, in the order of
 | `except` | In an [upgrade](reference/upgrades.md#a-correct-upgrade) and a [property](checking/properties.md#leave-out-a-method) |
 | `extends` | [Take over another contract](reference/state.md#take-over-another-contract) |
 | `external`, `public` | [Methods](reference/methods.md#declaration) |
-| `fallback` | [Not yet](limits.md#what-you-cannot-write) |
+| `fallback` | [`receive any()`](reference/methods.md#plain-ether), without the calldata |
 | field | A value of the [state](reference/state.md#fields) |
 | flash loan | [Who may enter while a call runs](reference/calls.md#while-a-call-is-running) |
 | `for`, `while` | [`each`](reference/methods.md#repeat-for-a-finite-set) for a fixed set. Nothing [runs over a list of any length](from-solidity.md#loops-and-lists) |

@@ -248,7 +248,7 @@ partial def token (me asset : Nat) (sig : Signature) (args : List Nat) : Run (Li
     | some old, [] => return old
     | _, told =>
       -- An answer that does not fit would only make the call fail.
-      let fit (k : Slot) (n : Nat) : Nat := [k.ty.bound,match k.wire with | .uint b => some (2^b) | .int b => some (2^(b-1)) | .bytes32 => some (2^256) | .pair => some (2^512) | .string => none | .address => some (2^160) | .bool | .ack => some 2].foldl
+      let fit (k : Slot) (n : Nat) : Nat := [k.ty.bound,match k.wire with | .uint b => some (2^b) | .int b => some (2^(b-1)) | .bytes32 => some (2^256) | .bytes n => some (2^(8*n)) | .pair => some (2^512) | .string => none | .address => some (2^160) | .bool | .ack => some 2].foldl
         (fun n b => match b with | some b => n % max b 1 | none => n) n
       let rs := slots.zipIdx.map fun (k,i) => fit k (told[i]?.getD (10^18))
       modify ({· with world := {w with told := told.drop slots.length, known := ((asset,name,args),rs) :: w.known.filter (·.1 != (asset,name,args))}})

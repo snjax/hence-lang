@@ -29,8 +29,8 @@ def sources():
 def misquoted():
     """The rules in the pages that differ from the grammar."""
     def rules(s):
-        s = re.sub(r"//.*", "", s)
-        return {m[1]: " ".join(m[2].split()) for m in re.finditer(r"^(\w+)\s*= (.*?) \.\s*?$", s, re.S | re.M)}
+        s, rule = re.sub(r"//.*", "", s), re.compile(r"^(\w+)\s*= (.*?) \.\s*?$", re.S | re.M)
+        return {"the text between its rules": rest} if (rest := rule.sub("", s).strip()) else {m[1]: " ".join(m[2].split()) for m in rule.finditer(s)}
     whole = rules(language.FILE.read_text())
     assert set(whole) == set(language.RULES)
     for page in sorted((ROOT / "docs").rglob("*.md")):
@@ -101,7 +101,7 @@ def check(count=3000, seed=1):
 
     seen = set()
     rare, made = [id(x) for _, x in branches()], 0
-    while made < count or made < 5 * count and any(x not in seen for x in rare):       # a rare branch can take longer
+    while made < count or made < 10 * count and any(x not in seen for x in rare):       # a rare branch can take longer
         made += 1
         xs = without_imports(text(rng, size=rng.choice([15, 40, 120, 250]), seen=seen))
         compare("a text of the grammar", " ".join(xs))

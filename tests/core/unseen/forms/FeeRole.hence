@@ -32,8 +32,9 @@ contract FeeRole {
   }
   external collect() {
     require caller == collector
+    let before = fees
     fees = 0
-    held -= fees
-    pay fees of asset
+    held -= before
+    pay before of asset
   }
 }

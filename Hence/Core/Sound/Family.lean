@@ -142,7 +142,7 @@ attribute [local irreducible] EVM.methodID
 
 omit H in
 private theorem encoded_length {ss : List Spec.Slot} {vs : List Nat} (len : ss.length = vs.length) :
-    ((ss.zip vs).flatMap fun (s,v) => EVM.write (32 * Wire.words s.wire) v).length =
+    ((ss.zip vs).flatMap fun (s,v) => EVM.write (32 * Wire.words s.wire) (Wire.word s.wire v)).length =
       32 * (ss.map fun s => Wire.words s.wire).sum := by
   induction ss generalizing vs with
   | nil => rfl
@@ -253,8 +253,8 @@ omit H in
 private theorem alike_same {as bs : List Spec.Slot} (h : alike as bs = true) (vs ws : List Nat) :
     as.length = bs.length ∧
     ((as.zip vs).all fun (s,n) => s.accepts n) = ((bs.zip vs).all fun (s,n) => s.accepts n) ∧
-    ((as.zip vs).flatMap fun (s,v) => EVM.write (32 * Wire.words s.wire) v) =
-      ((bs.zip vs).flatMap fun (s,v) => EVM.write (32 * Wire.words s.wire) v) ∧
+    ((as.zip vs).flatMap fun (s,v) => EVM.write (32 * Wire.words s.wire) (Wire.word s.wire v)) =
+      ((bs.zip vs).flatMap fun (s,v) => EVM.write (32 * Wire.words s.wire) (Wire.word s.wire v)) ∧
     (as.map fun s => Wire.words s.wire) = (bs.map fun s => Wire.words s.wire) ∧ values as ws = values bs ws := by
   fun_induction alike as bs generalizing vs ws with
   | case1 => exact ⟨rfl,rfl,rfl,rfl,rfl⟩
@@ -264,6 +264,10 @@ private theorem alike_same {as bs : List Spec.Slot} (h : alike as bs = true) (vs
     unfold Slot.like at like
     simp only [Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq] at like
     have words : Wire.words a.wire = Wire.words b.wire := by
+      rcases like.2 with e | ⟨e,e'⟩
+      · rw [e]
+      · rw [e,e']; rfl
+    have word (v : Nat) : Wire.word a.wire v = Wire.word b.wire v := by
       rcases like.2 with e | ⟨e,e'⟩
       · rw [e]
       · rw [e,e']; rfl
@@ -279,7 +283,7 @@ private theorem alike_same {as bs : List Spec.Slot} (h : alike as bs = true) (vs
       | cons v vs => simp only [List.zip_cons_cons,List.all_cons,carries,(ih rest vs []).2.1]
     · cases vs with
       | nil => rfl
-      | cons v vs => simp only [List.zip_cons_cons,List.flatMap_cons,words,(ih rest vs []).2.2.1]
+      | cons v vs => simp only [List.zip_cons_cons,List.flatMap_cons,words,word,(ih rest vs []).2.2.1]
     · rw [List.map_cons,List.map_cons,words,(ih rest [] []).2.2.2.1]
     · cases ws with
       | nil => rfl
@@ -287,7 +291,7 @@ private theorem alike_same {as bs : List Spec.Slot} (h : alike as bs = true) (vs
         have tail (ws) := (ih rest [] ws).2.2.2.2
         rcases like.2 with e | ⟨e,e'⟩
         · unfold values; rw [e]; split <;> simp only [tail]
-        · unfold values; rw [e,e']; dsimp only; rw [tail]
+        · unfold values; rw [e,e']; dsimp only; rw [tail]; rfl
   | case3 => cases h
 
 omit H in

@@ -21,7 +21,7 @@ contract FreshPrice {
   }
 
   external payable buy() {
-    let (round, price, started, updated, answered) = call feed.latestRoundData()
+    let (_, price, _, updated, _) = call feed.latestRoundData()
     require price > 0 && updated <= now && now - updated <= OLDEST else "no fresh price"
     let credits = max ? { credits * 10^18 * UNIT <= paid * price }
     require credits > 0 else "too little"

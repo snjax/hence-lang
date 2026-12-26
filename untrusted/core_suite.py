@@ -67,6 +67,7 @@ The last line of stdout is a JSON object. A verified package reports
    "deployment": [{"contract": NAME, "callee": NAME, "condition": TEXT}, ...],
    "premises": [{"contract": NAME, "assumption": NAME, "method": S, "condition": TEXT, "line": N, "file": PATH}, ...],
    "readings": [{"file": NAME, "line": N, "reading": TEXT}, ...],
+   "unseen": [{"contract": NAME, "method": S, "line": N, "file": PATH, "condition": TEXT}, ...],
    "axioms": [...], "native": [...], "solvers": [...],
    "tactics": "compiled" or "interpreted"}
 
@@ -143,7 +144,8 @@ arguments within "bounds", and "depth" says when it cannot be called at all. "pr
 "assumptions" of the exported specification shows it. "line" is the line that declares the assumption, and
 "contract" is the one that makes it. A callee known
 only by its interface adds no premise. "readings" lists the conditions of the source, and the values that multiply a rounded quotient, that are read with more
-parentheses than they were written with, as they are read. It is a help for the reader and nothing relies on it. A rejection reports
+parentheses than they were written with, as they are read. It is a help for the reader and nothing relies on it.
+"unseen" lists the calls of unverified contracts whose interface declares no result. A rejection reports
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
    "open": [{"method": S or null, "line", "path", "goal", "assumptions"}, ...]}

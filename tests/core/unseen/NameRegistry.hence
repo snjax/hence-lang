@@ -38,8 +38,9 @@ contract NameRegistry {
     let name = Name(label)
     require caller == name.owner && now <= name.expires + grace
     require paid == yearly * years else "wrong payment"
+    let after = name.expires + years * year
     name.expires += years * year
-    emit Renewed(label, name.expires + years * year)
+    emit Renewed(label, after)
   }
 
   external give(label: bytes32, to: address) {

@@ -114,7 +114,7 @@ external payable refresh(day: UInt) {
 }
 ```
 
-A call stands alone in its statement: behind `=`, `+=` or `-=`, `let`, `require` or `return`, or without anything around it. To compute with an answer, name it first:
+A call stands alone in its statement: behind `=`, `+=` or `-=`, `let`, `require` or `return`, or without anything around it if the method answers nothing. To compute with an answer, name it first:
 
 ```hence refused part
 external refresh() {
@@ -130,7 +130,8 @@ Rejected  source
 * **Calls run in the order in which they are written.** Each one gets what the lines above it have computed. All fields still have the values from before the call of your own method, see [All changes happen at once](methods.md#all-changes-happen-at-once).
 * **A call that fails makes yours fail.** The other contract reverts, has no code, or answers with less than the interface says. There is no way to go on.
 * **An answer that does not fit its type counts as a failure.** An example is a `uint8` above 255.
-* **An answer `false` is no failure.** `call token.transfer(to, n)` goes on after it, and `require call token.transfer(to, n)` does not.
+* **An answer `false` is no failure.** So the line `call token.transfer(to, n)` is refused, because nobody looks at the answer. `require call token.transfer(to, n)` stops at `false`, and `let _ = call token.transfer(to, n)` goes on after it.
+* **An answer that the interface does not declare is not seen.** If you write `transfer(to: address, amount: UInt)` without `: bool`, your method goes on after a `false`. The build warns about every such call. For tokens that answer `true` or nothing there is [`bool?`](abi.md).
 * **The other contract gets all the gas** that is left, except for what your method still needs and the 64th part that the EVM keeps back.
 
 Meaning: `Step.call` in [`Step.run`](../../Hence/Core/Spec/Meaning.lean). [`Abi.reply`](../../Hence/Core/Sound/Calls.lean) says what counts as an answer.

@@ -24,8 +24,8 @@ contract EmptiedBox {
       me.n += n
       total += n
     } else {
-      me.n = 0
       total -= me.n
+      me.n = 0
     }
   }
 

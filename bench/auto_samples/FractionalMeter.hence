@@ -6,7 +6,8 @@ contract FractionalMeter {
 
   external credit(delta: UInt) {
     require delta <= 2^128 - 1 - accrued
+    let after = accrued + delta
     accrued += delta
-    return (accrued + delta) / 2^64
+    return (after) / 2^64
   }
 }

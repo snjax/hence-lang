@@ -57,10 +57,11 @@ contract Auction {
   external takeBack() {
     let me = Bidder(caller)
     require me.refund > 0 else "nothing to take"
+    let amount = me.refund
     me.refund = 0
-    refunds -= me.refund
-    held -= me.refund
-    send(caller, me.refund)
+    refunds -= amount
+    held -= amount
+    send(caller, amount)
   }
 
   // The seller takes the price like everybody else. So a seller who refuses ether cannot hold back the lot.
@@ -68,11 +69,12 @@ contract Auction {
     require open && now >= end else "not over"
     open = false
     stock -= lot
+    let price = best
     best = 0
-    Bidder(seller).refund += best
-    refunds += best
-    pay lot of asset to (if best == 0 then seller else leader)
-    emit Sold(leader, best)
+    Bidder(seller).refund += price
+    refunds += price
+    pay lot of asset to (if price == 0 then seller else leader)
+    emit Sold(leader, price)
   }
 
   abi { view leader, best, end, refundOf = Bidder.refund }

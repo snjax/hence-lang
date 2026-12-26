@@ -1,0 +1,68 @@
+// VERIFIED
+// A number travels as some bytes: `bytes4` is the number of its four bytes, 0x01ffc9a7 for ERC-165.
+// In the word they stand at the left end, and a call with something behind them reverts.
+interface Other {
+  view supportsInterface(id: UInt): bool
+  view tag(): UInt
+}
+interface Receiver {
+  onReceived(from: address, n: UInt): UInt
+}
+contract ShortBytes {
+  endpoint Peer using Other
+  endpoint Taker using Receiver
+  state kind: uint32
+  state letter: uint8
+  state marks: uint24[2]
+  event Kind(UInt, UInt)
+  error Unknown(UInt)
+
+  constructor(first: UInt) {
+    require first < 2^32
+    kind = first
+  }
+
+  external view supportsInterface(id: UInt): bool = id == 0x01ffc9a7 || id == kind
+
+  external choose(id: UInt, code: UInt) {
+    require id != 0xffffffff else Unknown(id)
+    kind = id
+    letter = code
+    emit Kind(id, code)
+  }
+
+  external ask(p: Peer): UInt {
+    let yes = call p.supportsInterface(kind)
+    let t = call p.tag()
+    require yes && t > 0
+    return t
+  }
+
+  external hand(t: Taker, n: UInt) {
+    let said = call t.onReceived(caller, n)
+    require said == 0x150b7a02
+  }
+
+  external mark(xs: UInt[2]): UInt {
+    marks[0] = xs[1]
+    marks[1] = xs[0]
+    return xs[0]
+  }
+
+  external view both(): (UInt, UInt) = (kind, letter)
+
+  abi {
+    constructor(bytes4)
+    supportsInterface(bytes4): bool
+    choose(bytes4, bytes1)
+    ask(address): bytes3
+    both(): (bytes4, bytes1)
+    mark(bytes3[2]): bytes32
+    view marks = [marks[0], marks[1]]
+    marks(): bytes3[2]
+    event Kind(indexed bytes4, bytes1)
+    Other.supportsInterface(bytes4): bool
+    Other.tag(): bytes3
+    Receiver.onReceived(address, uint256): bytes4
+  }
+}

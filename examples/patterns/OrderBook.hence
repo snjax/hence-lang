@@ -33,9 +33,10 @@ contract OrderBook {
     offer.left = amount
     offer.price = price
     held += amount
+    let id = count
     count += 1
-    emit Made(count, caller, amount, price)
-    return count
+    emit Made(id, caller, amount, price)
+    return id
   }
 
   external payable take(offer: Offer, amount: UInt) {
@@ -51,9 +52,10 @@ contract OrderBook {
 
   external cancel(offer: Offer) {
     require caller == offer.seller else "not your offer"
+    let left = offer.left
     offer.left = 0
-    held -= offer.left
-    pay offer.left of asset
+    held -= left
+    pay left of asset
   }
 
   abi {

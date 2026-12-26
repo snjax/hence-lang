@@ -20,6 +20,17 @@ def Wire.words : Wire → Nat
   | .pair => 2
   | _ => 1
 
+/-- The word that carries a value. The bytes of a `bytes4` stand at the left end of the word, and zeros behind them. -/
+def Wire.word : Wire → Nat → Nat
+  | .bytes count, v => v * 2^(8*(32-count))
+  | _, v => v
+
+/-- The value that a word carries. A word with something behind the bytes of its type carries none: it is read as `2^256`,
+and no type of these has this value. -/
+def Wire.value : Wire → Nat → Nat
+  | .bytes count, w => if w % 2^(8*(32-count)) = 0 then w / 2^(8*(32-count)) else modulus
+  | _, w => w
+
 def words (slots : List Slot) : Nat := ((flat slots).map fun s => Wire.words s.wire).sum
 
 /-- Calldata words in order, after the selector. -/
@@ -31,7 +42,7 @@ def values : List Slot → List Nat → List Nat
   | s :: ss, w :: ws =>
     match s.wire, ws with
     | .pair, l :: ws => (w*modulus+l) :: values ss ws
-    | _, ws => w :: values ss ws
+    | x, ws => Wire.value x w :: values ss ws
   | _, _ => []
 
 /-- The method selected by the first four bytes. -/
@@ -240,7 +251,7 @@ def heads (next : Nat) : List (Slot × Nat) → Bytes
   | (s,v) :: rest =>
     (match s.wire with
     | .string => write 32 next
-    | w => write (32*Wire.words w) v) ++ heads (next + (tail s v).length) rest
+    | w => write (32*Wire.words w) (Wire.word w v)) ++ heads (next + (tail s v).length) rest
 
 /-- Values in the order of a signature. Positions count from the first byte. -/
 def layout (args : List (Slot × Nat)) : Bytes :=
@@ -249,7 +260,7 @@ def layout (args : List (Slot × Nat)) : Bytes :=
 def encode (slots : List Slot) (vs : List Nat) : Bytes := layout ((flat slots).zip vs)
 
 theorem heads_static {args : List (Slot × Nat)} (all : ∀ a ∈ args, Wire.static a.1.wire = true) (next : Nat) :
-    heads next args = args.flatMap fun (s,v) => write (32*Wire.words s.wire) v := by
+    heads next args = args.flatMap fun (s,v) => write (32*Wire.words s.wire) (Wire.word s.wire v) := by
   induction args generalizing next with
   | nil => rfl
   | cons a args ih =>
@@ -274,11 +285,11 @@ theorem tails_static {args : List (Slot × Nat)} (all : ∀ a ∈ args, Wire.sta
 
 /-- Without strings the words simply follow each other. -/
 theorem layout_static {args : List (Slot × Nat)} (all : ∀ a ∈ args, Wire.static a.1.wire = true) :
-    layout args = args.flatMap fun (s,v) => write (32*Wire.words s.wire) v := by
+    layout args = args.flatMap fun (s,v) => write (32*Wire.words s.wire) (Wire.word s.wire v) := by
   rw [layout,heads_static all,tails_static all,List.append_nil]
 
 theorem encode_static {slots : List Slot} (all : slots.all (fun s => Wire.static s.wire) = true) (vs : List Nat) :
-    encode slots vs = ((flat slots).zip vs).flatMap fun (s,v) => write (32*Wire.words s.wire) v := by
+    encode slots vs = ((flat slots).zip vs).flatMap fun (s,v) => write (32*Wire.words s.wire) (Wire.word s.wire v) := by
   refine layout_static fun a m => ?_
   have m := (List.of_mem_zip m).1
   obtain ⟨s,ms,m⟩ := List.mem_flatMap.mp m
@@ -307,7 +318,7 @@ def log (p : Core.Spec) (self : Nat) (l : Log) : EVM.Storage.Log :=
   match p.events.find? (·.name == l.event) with
   | some e =>
     let es := entries e l.args
-    ⟨self,keccak (utf8 e.canonical) :: (es.filter (·.1.2)).map (·.2),
+    ⟨self,keccak (utf8 e.canonical) :: (es.filter (·.1.2)).map (fun ((s,_),v) => Wire.word s.wire v),
       layout ((es.filter (!·.1.2)).map fun ((s,_),v) => (s,v))⟩
   | none => ⟨self,[],[]⟩
 
@@ -359,6 +370,7 @@ def static (p : Core.Spec) : Bool :=
 /-- Every value of this wire type fits the words that carry it. -/
 def fits : Wire → Bool
   | .uint bits | .int bits => bits ≤ 256
+  | .bytes count => count ≤ 32
   | .string => false
   | _ => true
 
