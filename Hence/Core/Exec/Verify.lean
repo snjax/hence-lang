@@ -779,6 +779,12 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
   s.crowded <| ways.filterMap fun (w,_) => match w with
     | .method m | .receive m => some (wayName w,m)
     | _ => none
+  unless decide s.P.layout.named.Nodup do
+    s.owe {reason := "layout", method := none, path := "", pc := 0, goal := "every named input of the storage is named once"}
+      m!"the layout names an input twice"
+  unless s.P.layout.risk.clean do
+    s.owe {reason := "layout", method := none, path := "", pc := 0, goal := "the keccak of each named input lies apart from the others and from the fixed slots"}
+      m!"under keccak, a named input of the layout meets another one or a fixed slot"
   for l in s.P.limits do
     unless s.P.houses l do
       s.owe {reason := "layout", method := none, path := "", pc := 0, goal := s!"every value of {l.table} has a place in the storage"}
@@ -1255,6 +1261,9 @@ def Session.certify (s : Session) (init : Name) (code : EVM.Bytes) (need : Nat) 
     unless decide (C.package.Endowed C.init C.need all) do
       s.owe {reason := "gas", method := none, path := "", pc := 0, goal := s!"{C.name} can pay for the contracts that it creates"}
         m!"the gas for the contracts that {C.name} creates does not fit the limit of {C.package.block}"
+  unless (Open.risk all).clean do
+    s.owe {reason := "layout", method := none, path := "", pc := 0, goal := "the keccak of each named input of the family lies apart from the others and from the fixed slots"}
+      m!"under keccak, a named input of one member meets one of another member or a fixed slot"
   s.settle
   s.computed (root ++ `related) (← mkEq (.app (.const ``Child.related []) family) (.const ``Bool.true [])) "the packages fit together"
   let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($(global m)).holds,$rest⟩)

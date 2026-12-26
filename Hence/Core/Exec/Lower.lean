@@ -114,34 +114,52 @@ def rowKeys (path : List Fact) (r : Storage.Row) (k : W) : Option (List W) := do
   let (x,c) ← linear path 8 k
   if r.start ≤ c ∧ (x.map fun p => p.2 * p.1.top path).sum + c < modulus then indicesOf path r.dims x (c - r.start) else none
 
-/-- The hash in a slot, and what is added to it. -/
-def hashPlus (path : List Fact) : Nat → W → Option (W × W)
+/-- Words that the code hashes, all of them constants. -/
+def W.ofWords : List Nat → W
+  | [] => .nil
+  | w :: ws => .cons (.lit w) (W.ofWords ws)
+
+/-- The bytes split into words of 32, read from the left. -/
+def wordsOf (b : EVM.Bytes) : List Nat := (List.range (b.length / 32)).map fun i => EVM.read 32 ((b.drop (32*i)).take 32)
+
+/-- The named inputs of a layout that consist of whole words, as the words that the code hashes, with their keccak. The code
+    holds the keccak as a constant. -/
+def namedWords (L : Storage.Layout) : List (W × Nat) :=
+  L.named.filterMap fun b =>
+    let ws := wordsOf b
+    if (ws.flatMap fun w => write 32 (w % modulus)) = b then some (W.ofWords ws,EVM.keccak b) else none
+
+/-- The hash in a slot, and what is added to it. A constant can be the keccak of a named input, with something added. -/
+def hashPlus (known : List (W × Nat)) (path : List Fact) : Nat → W → Option (W × W)
   | _, .hash args => some (args,.lit 0)
-  | n+1, .bin .add a b => match hashPlus path n a with
+  | n+1, .bin .add a b => match hashPlus known path n a with
     | some (args,f) => some (args,.bin .add f b)
-    | none => (hashPlus path n b).map fun (args,f) => (args,.bin .add a f)
+    | none => (hashPlus known path n b).map fun (args,f) => (args,.bin .add a f)
   | n+1, .var i => match named path i with
-    | some v => hashPlus path n v
+    | some v => hashPlus known path n v
     | none => none
+  | _, .lit c => (known.find? fun x => x.2 ≤ c % modulus ∧ c % modulus < x.2 + 2^64).map fun x => (x.1,.lit (c % modulus - x.2))
   | _, _ => none
 
 /-- The keys on a way in the scheme of Solidity and Vyper, read from its end on. The last link comes first. -/
-def wayKeys (path : List Fact) (asks : List W) (slotFirst : Bool) (first : Storage.Row) : List Storage.Link → W → Option (List W)
+def wayKeys (path : List Fact) (asks : List W) (known : List (W × Nat)) (slotFirst : Bool) (first : Storage.Row) :
+    List Storage.Link → W → Option (List W)
   | [], k => rowKeys path first k
   | (w,r)::ls, k => do
-    let (args,far) ← hashPlus path 6 k
-    if args ∉ asks then none else
+    let (args,far) ← hashPlus known path 6 k
+    if args ∉ asks ∧ args ∉ known.map (·.1) then none else
     let later ← rowKeys path r far
     match w, args.items with
     | some 32, some [a,b] =>
-      let front ← wayKeys path asks slotFirst first ls (if slotFirst then a else b)
+      let front ← wayKeys path asks known slotFirst first ls (if slotFirst then a else b)
       return front ++ (if slotFirst then b else a) :: later
-    | none, some [a] => return (← wayKeys path asks slotFirst first ls a) ++ later
+    | none, some [a] => return (← wayKeys path asks known slotFirst first ls a) ++ later
     | _, _ => none
 
 def chainSpot (L : Storage.Layout) (path : List Fact) (asks : List W) (k : W) : Option Spot :=
+  let known := namedWords L
   L.entries.zipIdx.findSome? fun
-    | (.chain first rest,i) => (wayKeys path asks L.slotFirst first rest.reverse k).map (⟨i,·,0⟩)
+    | (.chain first rest,i) => (wayKeys path asks known L.slotFirst first rest.reverse k).map (⟨i,·,0⟩)
     | _ => none
 
 def spotOf (L : Storage.Layout) (path : List Fact) (asks : List W) (k : W) : Option Spot :=
@@ -501,9 +519,22 @@ theorem rowKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) {r : Stora
     omega
   · cases h
 
-theorem hashPlus_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (n : Nat) (k : W) : ∀ {args far : W},
-    hashPlus path n k = some (args,far) → k.den σ = (H.word (args.bytes σ) + far.den σ) % modulus := by
-  fun_induction hashPlus path n k <;> intro args far h
+theorem W.bytes_ofWords (ρ : Val) : ∀ ws : List Nat, (W.ofWords ws).bytes ρ = ws.flatMap fun w => write 32 (w % modulus)
+  | [] => rfl
+  | w :: ws => by simp only [W.ofWords,W.bytes,W.den,List.flatMap_cons,W.bytes_ofWords ρ ws]
+
+theorem namedWords_sound {L : Storage.Layout} {x : W × Nat} (m : x ∈ namedWords L) :
+    ∃ b ∈ L.named, x.1.bytes σ = b ∧ x.2 = EVM.keccak b := by
+  obtain ⟨b,mb,e⟩ := List.mem_filterMap.mp m
+  dsimp only at e
+  split at e
+  · next same => cases e; exact ⟨b,mb,by rw [W.bytes_ofWords]; exact same,rfl⟩
+  · cases e
+
+theorem hashPlus_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) {known : List (W × Nat)}
+    (agree : ∀ x ∈ known, H.word (x.1.bytes σ) = x.2) (n : Nat) (k : W) : ∀ {args far : W},
+    hashPlus known path n k = some (args,far) → k.den σ = (H.word (args.bytes σ) + far.den σ) % modulus := by
+  fun_induction hashPlus known path n k <;> intro args far h
   case case1 => cases h; rw [W.den,W.den,Nat.zero_mod,Nat.add_zero,Nat.mod_eq_of_lt (H.lt _)]
   case case2 =>
     rename_i n a b args' f e ih
@@ -521,15 +552,26 @@ theorem hashPlus_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (n : Nat)
     rename_i n i v e ih
     rw [W.den,named_den holds e]
     exact ih h
+  case case6 =>
+    rename_i c
+    obtain ⟨x,found,e⟩ := Option.map_eq_some_iff.mp h
+    cases e
+    have ok := List.find?_some found
+    simp only [decide_eq_true_eq] at ok
+    have lo := ok.1
+    rw [W.den,W.den,agree x (List.mem_of_find?_eq_some found),
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.mod_lt _ (by decide))),Nat.add_sub_cancel' lo,Nat.mod_mod]
   all_goals cases h
 
 /-- What the keys on a way say. -/
-theorem wayKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : ∀ a ∈ asks, a.bytes σ ∈ σ.asked) {f : Bool}
-    {first : Storage.Row} : ∀ {ls : List Storage.Link} {k : W} {ks : List W}, wayKeys path asks f first ls k = some ks →
+theorem wayKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : ∀ a ∈ asks, a.bytes σ ∈ σ.asked)
+    {known : List (W × Nat)} {names : List EVM.Bytes} (agree : ∀ x ∈ known, x.1.bytes σ ∈ names ∧ H.word (x.1.bytes σ) = x.2)
+    {f : Bool} {first : Storage.Row} : ∀ {ls : List Storage.Link} {k : W} {ks : List W},
+      wayKeys path asks known f first ls k = some ks →
       Storage.Below (ks.map (W.den σ)) (first.dims.map (·.count) ++ Storage.limits ls.reverse) ∧
       Storage.arrive f (first.far (ks.map (W.den σ))) (Storage.links ls.reverse ((ks.map (W.den σ)).drop first.dims.length)) = k.den σ ∧
       ∀ p ∈ Storage.hashes f (first.far (ks.map (W.den σ))) (Storage.links ls.reverse ((ks.map (W.den σ)).drop first.dims.length)),
-        p ∈ σ.asked := by
+        p ∈ names ++ σ.asked := by
   intro ls
   induction ls with
   | nil =>
@@ -542,16 +584,20 @@ theorem wayKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : �
     obtain ⟨w,r⟩ := l
     simp only [wayKeys,Option.bind_eq_bind,Option.bind_eq_some_iff] at h
     obtain ⟨⟨args,far⟩,split_,h⟩ := h
-    have slot := hashPlus_den wf holds _ _ split_
+    have slot := hashPlus_den wf holds (fun x m => (agree x m).2) _ _ split_
     dsimp only at h
     split at h
     · cases h
     next mem =>
-    have known := asked _ (Classical.not_not.mp mem)
+    have hashed : args.bytes σ ∈ names ++ σ.asked := by
+      by_cases a : args ∈ asks
+      · exact List.mem_append_right _ (asked _ a)
+      · obtain ⟨x,mx,e⟩ := List.mem_map.mp (Classical.byContradiction fun b => mem ⟨a,b⟩)
+        rw [← e]; exact List.mem_append_left _ (agree x mx).1
     obtain ⟨later,row,h⟩ := Option.bind_eq_some_iff.mp h
     have ⟨low_r,far_eq⟩ := rowKeys_den wf holds row
     -- one link more at the end
-    have more {here : W} {front own : List W} {key : EVM.Bytes} (e : wayKeys path asks f first ls here = some front)
+    have more {here : W} {front own : List W} {key : EVM.Bytes} (e : wayKeys path asks known f first ls here = some front)
         (low : Storage.Below (own.map (W.den σ)) (Storage.limits [(w,r)]))
         (link : Storage.links [(w,r)] (own.map (W.den σ)) = [(key,far.den σ)])
         (bytes : args.bytes σ = Storage.joined f (here.den σ) key) :
@@ -559,7 +605,7 @@ theorem wayKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : �
         Storage.arrive f (first.far ((front ++ own).map (W.den σ)))
           (Storage.links ((w,r)::ls).reverse (((front ++ own).map (W.den σ)).drop first.dims.length)) = k.den σ ∧
         ∀ p ∈ Storage.hashes f (first.far ((front ++ own).map (W.den σ)))
-          (Storage.links ((w,r)::ls).reverse (((front ++ own).map (W.den σ)).drop first.dims.length)), p ∈ σ.asked := by
+          (Storage.links ((w,r)::ls).reverse (((front ++ own).map (W.den σ)).drop first.dims.length)), p ∈ names ++ σ.asked := by
       have ⟨a,b,c⟩ := ih e
       have same : first.far ((front ++ own).map (W.den σ)) = first.far (front.map (W.den σ)) := by
         rw [List.map_append]; exact congrArg (first.start + ·) (Storage.along_append a _)
@@ -574,7 +620,7 @@ theorem wayKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : �
       · exact slot.symm
       · rcases List.mem_append.mp mp with mp | mp
         · exact c p mp
-        · rw [List.mem_singleton.mp mp]; exact known
+        · rw [List.mem_singleton.mp mp]; exact hashed
     split at h
     · next a b items _ =>
       obtain ⟨front,e,h⟩ := Option.bind_eq_some_iff.mp h
@@ -596,7 +642,8 @@ theorem wayKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : �
         cases f <;> simp
     · cases h
 
-theorem chainSpot_is (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : ∀ a ∈ asks, a.bytes σ ∈ σ.asked) {k : W} {c : Spot}
+theorem chainSpot_is (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : ∀ a ∈ asks, a.bytes σ ∈ σ.asked)
+    (agree : ∀ b ∈ L.named, H.word b = EVM.keccak b) {k : W} {c : Spot}
     (h : chainSpot L path asks k = some c) : c.Is L σ k := by
   obtain ⟨⟨e,i⟩,mem,hit⟩ := List.exists_of_findSome?_eq_some h
   have at_ := List.mem_zipIdx_iff_getElem?.mp mem
@@ -604,18 +651,20 @@ theorem chainSpot_is (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : 
   · next first rest i eq' =>
     cases eq'
     obtain ⟨ks,ok,rfl⟩ := Option.map_eq_some_iff.mp hit
-    have ⟨a,b,c⟩ := wayKeys_den wf holds asked ok
+    have ⟨a,b,c⟩ := wayKeys_den wf holds asked (names := L.named) (fun x m => by
+      obtain ⟨b,mb,e,k⟩ := namedWords_sound (σ := σ) m
+      rw [e,k]; exact ⟨mb,agree b mb⟩) ok
     rw [List.reverse_reverse] at a b c
     refine ⟨?_,⟨_,at_,a,rfl⟩,?_⟩
     · simp only [Storage.Layout.slot,Spot.cell]
       rw [at_]; exact b
     · intro p hp
       simp only [Storage.Layout.preimages,Spot.cell] at hp
-      rw [at_] at hp; exact List.mem_append_right _ (c p hp)
+      rw [at_] at hp; exact c p hp
   · contradiction
 
 theorem spotOf_is (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ)
-    (asked : ∀ a ∈ asks, a.bytes σ ∈ σ.asked) {k : W} {c : Spot}
+    (asked : ∀ a ∈ asks, a.bytes σ ∈ σ.asked) (agree : ∀ b ∈ L.named, H.word b = EVM.keccak b) {k : W} {c : Spot}
     (h : spotOf L path asks k = some c) : c.Is L σ k := by
   unfold spotOf at h
   split at h
@@ -625,6 +674,6 @@ theorem spotOf_is (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ)
     · contradiction
   · split at h
     · next low => cases h; exact lowSpot_is wf holds low
-    · exact chainSpot_is wf holds asked h
+    · exact chainSpot_is wf holds asked agree h
 
 end Hence.Core.Exec

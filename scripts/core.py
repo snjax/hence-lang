@@ -541,12 +541,29 @@ def grown(runtime, hints):
     return runtime.ljust(max([0, *(at+32 for _, at in engraved(hints, len(runtime)))]), b"\0")
 
 
+def preimage(x):
+    """A named input: words of 32 bytes, a text in UTF-8, or bytes in hex. The code holds its keccak as a constant, and Lean
+    computes that keccak itself."""
+    if set(x) == {"words"}:
+        words = [int(number(w)) for w in x["words"]]
+        if any(w >= 2**256 for w in words):
+            raise ValueError(f"a named input has a word of more than 32 bytes: {json.dumps(x)}")
+        return b"".join(w.to_bytes(32, "big") for w in words)
+    if set(x) == {"text"}:
+        return x["text"].encode()
+    if set(x) == {"bytes"} and re.fullmatch(r"0x(?:[0-9a-fA-F]{2})*", x["bytes"]):
+        return bytes.fromhex(x["bytes"][2:])
+    raise ValueError(f"a named input has words, a text or bytes: {json.dumps(x)}")
+
+
 def storage(hints):
     """Where the tables of a specification stand."""
     layout = hints["layout"]
     entries, places, first, names = ways(layout, {name: p for name, p in hints["places"].items() if "code" not in p and "behind" not in p})
+    named = [preimage(x) for x in layout.get("named", ())]
+    named = f", named := [{', '.join('[' + ','.join(map(str, b)) + ']' for b in named)}]" if named else ""
     return {"layout": f"{{entries := {rows(entries)}, tagBytes := {number(layout['tagBytes'])}, "
-                      f"fieldBits := {number(layout['fieldBits'])}{', slotFirst := true' if first else ''}{f', names := {rows(names)}' if names else ''}}}",
+                      f"fieldBits := {number(layout['fieldBits'])}{', slotFirst := true' if first else ''}{f', names := {rows(names)}' if names else ''}{named}}}",
             "places": rows(place(name, p, places) for name, p in places.items())}
 
 

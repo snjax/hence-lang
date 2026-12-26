@@ -22,6 +22,7 @@ NAMED = {"erc7201": "example.main"}        # the example of the standard, with t
 KNOWN = int.from_bytes(keccak((0xbad).to_bytes(32) + (1).to_bytes(32)))     # where account 0xbad has its entry in a mapping at slot 1
 KEY, SLOT = {"map": "key-slot"}, {"map": "slot-key"}
 FAR = 2**100
+LIST_AT = int.from_bytes(keccak((2).to_bytes(32)))       # where a list at slot 2 keeps its elements
 
 
 def assembled(text):
@@ -60,12 +61,13 @@ CREDIT = "credit(address,uint256)"
 class Case:
     """A contract, where its tables lie, and what must not pass. A fault is a pair of texts, the second one takes the place of the first in
     the body, or it changes the hints, or it is a list of both."""
-    def __init__(self, tables, signature, says, body, entries, places, faults, init=""):
+    def __init__(self, tables, signature, says, body, entries, places, faults, init="", named=()):
         name, _, types = signature.partition("(")
         inputs = ", ".join(f"{'who' if i == 0 else 'n' if t == 'uint256' else 'to'}: {t}" for i, t in enumerate(types[:-1].split(",")))
         said = says if says.startswith("external") else f"external {name}({inputs}) {{\n    {says}\n  }}"
         self.source = f"contract Store {{\n  {tables}\n\n  constructor() payable {{}}\n\n  {said}\n}}\n"
         self.signature, self.body, self.entries, self.places, self.faults, self.init = signature, body, entries, places, faults, init
+        self.named = list(named)
 
 
 def path(root, *steps, fields=1):
@@ -78,6 +80,11 @@ def place(entry, field=0, shift=0):
 
 def moved(name, **change):
     return lambda h: h["places"][name].update(change)
+
+
+def naming(*inputs):
+    """The named inputs of the layout: their keccak stands in the code as a constant."""
+    return lambda h: h["layout"].__setitem__("named", list(inputs))
 
 
 def entries(*new, **places):
@@ -325,6 +332,20 @@ CASES = {
         "an index without a bound": (BIT, ""),
         "a list of records": entries(path(2, {"list": 2})),
         "a mapping where the list is": entries(path(2, KEY))}),
+    # The same list, with the hash of its slot as a constant in the code, as solc's optimiser leaves it. The layout names the input
+    # of that hash, and Lean computes its keccak.
+    "list behind a constant": Case("relation items(bool): uint256", PUT, "items(who) = n", f"{BIT} {PUT_AT(f'{LIST_AT} {WHO} ADD')}",
+                 [path(2, {"list": 1})], {"items": place(0)}, {
+        "nothing named": naming(),
+        "the input of another slot": naming({"words": [3]}),
+        "the input twice": naming({"words": [2]}, {"words": [2]}),
+        "the input twice, once as bytes": naming({"words": [2]}, {"bytes": "0x" + (2).to_bytes(32).hex()}),
+        "a hash beside the input": naming({"words": [2], "keccak": hex(LIST_AT)}),
+        "a named input whose keccak is the slot of a number": [naming({"words": [2]}, {"text": "example.near"}),
+                                                               entries(path(2, {"list": 1}), {"scalar": [{"keccak": "example.near"}]})],
+        "the constant one word higher": (f"{LIST_AT} {WHO}", f"{LIST_AT + 1} {WHO}"),
+        "the input with another word": naming({"words": [2, 0]}),
+        "a name beside it": Same([naming({"words": [2]}, {"text": "example.near"})])}, named=[{"words": [2]}]),
     # A list of Solidity with its length in slot 0: an invariant makes every element behind the length zero, and the type of the
     # length bounds it.
     "list with a length": Case(f"state length: uint64\n  {ITEM}", "push(uint256)", PUSH.format(64), PUSHED.format(64),
@@ -415,7 +436,8 @@ def package(case, folder, fault=None):
         return {"size": len(b), "sha256": hashlib.sha256(b).hexdigest()}
     hints = {"format": "hence-core-hints/1", "name": "Store", "runtime": about(runtime),
              "creation": about(creation) | {"runtimeOffset": len(start), "argsOffset": len(creation)},
-             "layout": {"entries": json.loads(json.dumps(case.entries)), "tagBytes": 32, "fieldBits": 0}, "places": json.loads(json.dumps(case.places)),
+             "layout": {"entries": json.loads(json.dumps(case.entries)), "tagBytes": 32, "fieldBits": 0} | ({"named": case.named} if case.named else {}),
+             "places": json.loads(json.dumps(case.places)),
              "methods": [{"name": case.signature.partition("(")[0], "signature": case.signature, "gas": {"max": 90_000}}],
              "idle": 1000, "cuts": [], "loops": [], "functions": [], "calls": [], "lines": []}
     for change in changes:

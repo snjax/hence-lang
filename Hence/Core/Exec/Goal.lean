@@ -577,7 +577,7 @@ theorem Leaf.sized_holds (h : l.Placed P σ s) {es : List Nat} (known : Grounded
             obtain ⟨c,spot,both⟩ := Option.map_eq_some_iff.mp place
             simp only [Prod.mk.injEq] at both
             obtain ⟨table,empty⟩ := both
-            have is := spotOf_is h.wf (holds_append (ih k) h.path) h.asks spot
+            have is := spotOf_is h.wf (holds_append (ih k) h.path) h.asks (fun _ m => Storage.Collides.keccak h.safe m) spot
             have value : (W.sel e k).den σ = σ.tables s e t (c.keys.map (W.den σ)) := by
               change _ = spread (σ.tables s e) t .whole _
               refine Eq.trans ?_ (P.hold_alone (w := spread (σ.tables s e)) (c := c.cell σ) table rfl)
@@ -617,8 +617,9 @@ theorem Leaf.spot_is (h : l.Placed P σ s) {es : List Nat} (known : Grounded P �
   refine ⟨?_,rfl⟩
   unfold Leaf.cell at hd
   split at hd
-  · next found => cases hd; exact spotOf_is h.wf h.path h.asks found
-  · exact spotOf_is h.wf (holds_append (l.sized_holds h known 4 k) (holds_append (disjoined_holds h.path) h.path)) h.asks hd
+  · next found => cases hd; exact spotOf_is h.wf h.path h.asks (fun _ m => Storage.Collides.keccak h.safe m) found
+  · exact spotOf_is h.wf (holds_append (l.sized_holds h known 4 k) (holds_append (disjoined_holds h.path) h.path)) h.asks
+      (fun _ m => Storage.Collides.keccak h.safe m) hd
 
 /-- A loaded word is what the tables prescribe for its cell. -/
 theorem word_den (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {k : W} {c : Spot}
