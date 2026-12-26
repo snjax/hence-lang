@@ -23,10 +23,6 @@ structure Dice where
   calls : Nat := 0
   /-- The methods that went through after each beginning and changed something that the statement speaks about. -/
   reach : Std.HashMap Nat (List UInt64) := {}
-  /-- For each method: how often it went through, and how often it changed such a thing. -/
-  touches : Std.HashMap UInt64 (Nat × Nat) := {}
-  /-- This attempt mostly leaves out methods that never changed such a thing. -/
-  narrow : Bool := false
 
 abbrev Rand := StateM Dice
 
@@ -348,9 +344,6 @@ def choose (s : Setup) : Rand (Option (Nat × Way × UInt64)) := do
     let who ← among s.arena.callers 1
     let some y := s.ways[← below s.ways.size]? | return none
     unless s.arena.may who y.target y.method do continue
-    -- A method that never changes what the statement speaks about can still open the way for another one.
-    let (went,touched) := (← get).touches.getD (hash (y.target,y.method)) (0,0)
-    if (← get).narrow && went ≥ 5 && touched = 0 && (← chance 70) then continue
     let key := hash (who,y.target,y.method)
     let (tried,good) := (← get).odds.getD key (0,0)
     last := some (who,y,key)
@@ -399,8 +392,6 @@ def next (s : Setup) (x : Course) : Rand (Option (Move × Course)) := do
       let what := hash (m.target,m.method)
       let touched := s.arena.touched x.world w
       modify fun d =>
-        let (n,k) := d.touches.getD what (0,0)
-        let d := {d with touches := d.touches.insert what (n+1,if touched then k+1 else k)}
         let seen := d.reach.getD x.start []
         if !touched || seen.contains what then d else {d with reach := d.reach.insert x.start (what :: seen)}
       -- Some premises can hold again later, so not every such call is dropped.
@@ -814,8 +805,6 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fu
       kept := pool.toArray.map (·.2)
       groups := grouped pool
     n := n+1
-    -- Methods that never change what the statement speaks about cost time in some searches and open the way in others.
-    g := {g with narrow := n % 2 = 0}
     let ((l,pool'),g') := (attempt s pool kept best).run g
     g := g'; pool := pool'
     if l.score > 0 then

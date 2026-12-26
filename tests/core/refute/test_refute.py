@@ -60,9 +60,9 @@ STATEMENTS = {
 # The statement, the contract, and whether it is false. One thread with a fixed seed takes the same way every time, as long as the
 # time is enough.
 # Lasts: 14 of 24 runs found it in 120 s, whatever the search was told. So six of them all fail about once in a hundred times.
-# SameTokenPool: 9 of 12 runs. Covered has the usual threshold with 10 of 12 runs, some of them without the last changes.
+# SameTokenPool: 7 of 12 runs. Covered: 8 of 18.
 # The joint case Curve: 13 of 24 runs, 7 of 12 for one statement and 6 of 12 for the other.
-HITS = {"Lasts":(1,6),"SameTokenPool":(1,4),"Curve":(1,6)}
+HITS = {"Lasts":(1,6),"SameTokenPool":(1,5),"Covered":(1,6),"Curve":(1,6)}
 CASES = [("NoArbitrage","BadPool",True),("NoArbitrage","GrossPool",True),("NoArbitrage","FairPool",False),
          ("OneVictim","OpenVault",True),("OneVictim","OneVirtualShare",False),("NoInflation","OneVirtualShare",True),
          ("ManyVictims","Chest",True),("InTime","Auction",True),("Toll","OneVirtualUnit",True),("Ether","Gift",True),("Trades","CurvePoolRoundedUp",True),("SameToken","Exchange",True),("SameTokenPool","ThreePoolEqualTokens",True),("Stakes","Farm",True),("Backed","Careless",True),
