@@ -176,13 +176,13 @@ private theorem spare_gas {fee size : Nat} {g : Nat} (small : size ≤ 49152)
 
 private theorem at_same [H : Hash] {asked : List Bytes} {x y : Account} {φ : Phase}
     (h : C.At asked x φ) (code : y.code = x.code) (storage : y.storage = x.storage)
-    (transient : y.transient = x.transient) : C.At asked y φ := by
-  obtain ⟨xc,xs,xt,_,_⟩ := x
-  obtain ⟨yc,ys,yt,_,_⟩ := y
+    (transient : y.transient = x.transient) (ether : x.balance ≤ y.balance) : C.At asked y φ := by
+  obtain ⟨xc,xs,xt,_,_,_⟩ := x
+  obtain ⟨yc,ys,yt,_,_,_⟩ := y
   cases code
   cases storage
   cases transient
-  exact ⟨h.code,h.fixed,h.words,h.brief,h.quiet,h.keyed,h.phase⟩
+  exact ⟨h.code,h.fixed,h.words,h.brief,h.quiet,h.keyed,h.phase,fun s e => (h.covered s e).more ether⟩
 
 private theorem transfer_state {S : Type} (l : Ledger S) (a b : Address) (v : Nat) :
     (l.transfer a b v).state = l.state := by
@@ -268,13 +268,20 @@ private theorem finish_raised [H : Hash] {asked : List Bytes} {paused : Process}
           rw [← zero,← at_]
           refine .done r flow ?_ ?_ cheap
           · rw [after,at_]
-            refine at_same ready ?_ ?_ ?_
+            refine at_same ready ?_ ?_ ?_ ?_
             · exact (ite_eq_left rfl).trans (ite_eq_left rfl).symm
             · exact (ite_eq_left rfl).trans (ite_eq_left rfl).symm
             · change (Ledger.transfer (LocalCreate.attempt p.journal p.env.owner me).ledger
                 paused.env.owner me value).state.transient me = (o.entry c).ledger.state.transient me
               rw [transfer_state,o.entry_state]
               rfl
+            · change (o.entry c).ledger.balance me ≤ (Ledger.transfer (LocalCreate.attempt p.journal p.env.owner me).ledger
+                paused.env.owner me value).balance me
+              rw [owner]
+              refine Nat.le_of_eq ?_
+              change (Ledger.transfer (order p me value gas c extra).world.ledger p.env.owner me value).balance me = _
+              unfold Ledger.transfer
+              split <;> rfl
           · rw [after,at_,from_]
             exact logs
       · rw [ite_eq_right ok] at made h
@@ -374,7 +381,7 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
     let answer := v.reply (.create "" [] [] 0)
     C.Raised asked need extra value v answer ∧ (¬ answer.Fails → p.env.owner ≠ v.fresh) ∧
       (¬ answer.Fails → p.env.readOnly = false ∧ ∃ o : Order, o.world = v.site ∧ o.me = v.fresh ∧ o.data = extra ∧
-        o.Lawful ∧ (∀ b ∈ (birthGame o (C.initcode init o)).asked H, b ∈ asked) ∧
+        o.sender = p.env.owner ∧ o.Lawful ∧ (∀ b ∈ (birthGame o (C.initcode init o)).asked H, b ∈ asked) ∧
         birth o (C.initcode init o) = some (.created q.journal)) := by
   subst here
   have native : precompile (Talk.mk p (.created q)).fresh = false :=
@@ -455,7 +462,7 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
   have := finish_raised (v := ⟨p,.created q⟩) apart at_ rfl rfl (by exact rfl) given used
     (by rw [← order_run]; exact runs) order_run native begins same (by rw [size_]; omega) (h := go)
   rcases this with done | zero
-  · refine ⟨done,fun _ => apart,fun made => ⟨Bool.eq_false_iff.mpr fun h => stop (.inl h),_,?_,rfl,rfl,lawful,?_,?_⟩⟩
+  · refine ⟨done,fun _ => apart,fun made => ⟨Bool.eq_false_iff.mpr fun h => stop (.inl h),_,?_,rfl,rfl,rfl,lawful,?_,?_⟩⟩
     · unfold Talk.site; rw [at_]; rfl
     · rw [same]; exact asks
     · rw [same]
@@ -483,7 +490,7 @@ structure Package.Lives (C : Package) [Hash] (asked : List Bytes) (i : Transacti
   calls : ∀ u ∈ later, ∀ t b, u.result = .called t b → C.Observed asked v.fresh t.entry t.child b
   after : ∀ o, LocalCreate.run i.world i.frame = some o → o.exit.success = true →
     ∃ t, C.Moves v.fresh i.time none s t ∧ C.At asked (account v.fresh o.pending) (.idle t) ∧
-      (Lawful v.fresh rest o.pending → C.Timed rest → C.Explains asked v.fresh rest t)
+      (Lawful C.CountsEther v.fresh rest o.pending → C.Timed rest → C.Explains asked v.fresh rest t)
 
 /-- Whatever a history creates from this initcode is an instance of the
     package. The outer frames of the transactions may do so, whoever they
@@ -556,7 +563,7 @@ theorem Package.Certificate.grows (cert : C.Certificate init need)
         cases later with
         | idle moves =>
         refine ⟨_,moves,after,fun lawful timed => ?_⟩
-        refine cert.runtime.explains native' cert.code safe rest after lawful timed fun b m =>
+        refine cert.runtime.explains native' cert.code cert.creation.counts safe rest after lawful timed fun b m =>
           known b (List.mem_append_right _ ?_)
         rw [Transaction.turn,factoryGame_eval,ran]; exact m
     · intro o ran

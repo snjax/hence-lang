@@ -129,14 +129,15 @@ theorem answers_of (checked : P.CheckedFor N) (computes : P.computes = true) : P
   have ok := computes
   unfold Package.computes at ok
   simp only [Bool.and_eq_true,List.isEmpty_iff,Option.isNone_iff_eq_none] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_,silent⟩,tables⟩,rules⟩,entries⟩,guard⟩,clock⟩,peers⟩,laws⟩,own_⟩,filled⟩,views⟩,receive⟩,inputs⟩,outputs⟩,_⟩,body⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_,silent⟩,tables⟩,rules⟩,entries⟩,guard⟩,clock⟩,peers⟩,laws⟩,own_⟩,filled⟩,owes⟩,views⟩,receive⟩,inputs⟩,outputs⟩,_⟩,body⟩ := ok
   have body : P.spec.creation.body = .stop := by
     generalize P.spec.creation.body = b at body
     cases b <;> first | rfl | contradiction
-  have at_ : P.At asked (Sound.account me (blank me j)) (.idle (Spec.State.empty.update [])) := by
-    have empty : (Sound.account me (blank me j)).storage = fun _ => 0 := ite_eq_left rfl
-    have clear : (Sound.account me (blank me j)).transient = fun _ => 0 := ite_eq_left rfl
-    refine ⟨by change P.Image (j.ledger.code me); rw [code]; exact P.image_self,fun _ _ => Package.fixed_none filled _ _,fun k _ => ?_,fun k _ => ?_,fun k _ => congrFun clear k,fun s e => ?_,?_,⟨fun v => ?_,fun v => ?_,fun k _ => congrFun empty k⟩,?_,?_⟩
+  have at_ : P.At asked (Sound.prior me (blank me j) f) (.idle (Spec.State.empty.update [])) := by
+    have empty : (Sound.prior me (blank me j) f).storage = fun _ => 0 := ite_eq_left rfl
+    have clear : (Sound.prior me (blank me j) f).transient = fun _ => 0 := ite_eq_left rfl
+    refine ⟨by change P.Image (j.ledger.code me); rw [code]; exact P.image_self,fun _ _ => Package.fixed_none filled _ _,fun k _ => ?_,fun k _ => ?_,fun k _ => congrFun clear k,fun s e => ?_,⟨?_,⟨fun v => ?_,fun v => ?_,fun k _ => congrFun empty k⟩,?_,?_⟩,
+      fun _ _ => .free owes _ _⟩
     · rw [empty]; exact Nat.two_pow_pos 256
     · rw [clear]; exact Nat.two_pow_pos 256
     · cases e; exact fun _ _ some_ => absurd rfl some_

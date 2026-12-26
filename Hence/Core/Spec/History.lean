@@ -57,15 +57,23 @@ theorem Step.free {step : Step} (h : step.assumes = []) (f : Frame) {next : Fram
           · trivial
           · trivial
     · trivial
-  | send target value why =>
+  | send target value during why =>
     unfold Step.run; dsimp only
     split
     · split
       · trivial
-      · refine ⟨fun _ => rfl,fun _ r => ?_⟩
-        dsimp only; split
-        · exact rest _
-        · trivial
+      · split
+        · refine ⟨fun _ => rfl,fun _ r => ?_⟩
+          cases r with
+          | returned _ => exact rest _
+          | failed => trivial
+        · split
+          · refine ⟨fun _ => rfl,fun _ r => ?_⟩
+            cases r with
+            | returned _ => exact rest _
+            | failed => trivial
+          · trivial
+          · trivial
     · trivial
   | create name inputs es value why =>
     unfold Step.run; dsimp only
@@ -192,7 +200,7 @@ theorem Spec.Fulfils.moves (h : P.spec.Fulfils cs) (free : P.spec.assumes = []) 
       g.Keeps (fun s => Spec.Valid P.spec s ∧ Spec.Claimed cs s) (Spec.Kept cs entry) s →
       Spec.Chain P.spec cs s r.state) with
   | refl d s => exact .refl s
-  | @step d s t r c i real flow rest ihf ihr =>
+  | @step d s t r c i real _ flow rest ihf ihr =>
     have enter := h.lasts s c i real.real good.1 good.2
     have open_ := Spec.enter_free free s c i
     have first : Spec.Chain P.spec cs s r.state := by
@@ -246,7 +254,7 @@ theorem Spec.Fulfils.deployed [H : Hash] {init : Bytes} {need : Nat} {o : Order}
     (h : P.spec.Fulfils cs) (free : P.spec.assumes = []) (conforms : P.Conforms init need o txs)
     (ok : o.Lawful)
     (timed : P.Ticks (blockTime o.world) ∧ P.Timed txs) {j : Execution.State}
-    (made : birth o (P.initcode init o) = some (.created j)) (lawful : Lawful o.me txs j) :
+    (made : birth o (P.initcode init o) = some (.created j)) (lawful : Lawful P.CountsEther o.me txs j) :
     ∃ asked r, ¬ Collides H P.layout.risk asked ∧
       (Abi.create P.spec (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o))) o.data).Permits
         [] (.success r) ∧

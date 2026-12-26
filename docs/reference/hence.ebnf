@@ -111,12 +111,13 @@ Unknown     = [ "min" | "max" ] "?" .
 
 Require     = "require" ( Expression | Call ) [ "else" ( string | "invalid" | name Arguments ) ] .  // The else of a call here is the require's
 Use         = TransitionName Arguments .
-Call        = "call" Place "." name Arguments [ "value" Expression ] [ "during" Names ] [ Reason ] .
+Call        = "call" Place "." name Arguments [ "value" Expression ] [ During ] [ Reason ] .
+During      = "during" Names .
 Create      = "create" name Arguments [ "value" Expression ] [ Reason ] .
 Reason      = "else" ( string | "its" "reason" | "invalid" | name Arguments ) .
-Payment     = "send" "(" Expression "," Expression ")" [ "with" number "gas" ] [ Reason ]
+Payment     = ( "send" "(" Expression "," Expression ")" [ "with" number "gas" ]
             | "receive" Expression "of" Place [ "from" Expression ]
-            | "pay" Expression "of" Place [ "to" Expression ] .
+            | "pay" Expression "of" Place [ "to" Expression ] ) [ During ] [ Reason ] .
 Emit        = "emit" name Arguments .
 
 If          = "if" Expression Block [ "else" ( If | Block ) ] .

@@ -64,7 +64,7 @@ inductive Stmt where
   | assign (line : Nat) (place : Term) (op : String) (rhs : Source)
   | emit (line : Nat) (event : String) (args : List Term)
   /-- `send(to, amount)`, and `send(to, amount) with 2300 gas` for code that names the gas. -/
-  | send (line : Nat) (to amount : Term) (gas : Option Nat) (why : Option Why)
+  | send (line : Nat) (to amount : Term) (gas : Option Nat) (during : List String) (why : Option Why)
   /-- A call or a transition used for its effect only. -/
   | perform (line : Nat) (what : Source)
   | branch (line : Nat) (test : Term) (yes no : List Stmt)
@@ -510,6 +510,9 @@ private def why (called : Bool := false) : P (Option Why) := do
   if name == "invalid" && !(← sees "(") then return some {invalid := true}
   return some {name, args := ← arguments}
 
+/-- The methods that stay open meanwhile. -/
+private def open_ : P (List String) := do if ← accept "during" then names else return []
+
 /-- Without `own` an `else` behind a call belongs to the statement around it. -/
 def source (own : Bool := true) : P Source := do
   let reason := if own then why true else pure none
@@ -518,8 +521,7 @@ def source (own : Bool := true) : P Source := do
     unless ← accept "." do error "expected call peer.method(…)"
     let t := .invoke target (← ident) (← arguments)
     let value ← if ← acceptWord "value" then some <$> expression else pure none
-    let during ← if ← accept "during" then names else pure []
-    return .call t value during (← reason)
+    return .call t value (← open_) (← reason)
   if ← accept "create" then
     let name ← ident
     let args ← arguments
@@ -542,11 +544,12 @@ private def payment (line : Nat) (incoming : Bool) : P Stmt := do
   let token ← place
   let other ← if ← acceptWord (if incoming then "from" else "to") then expression
     else pure (.name "caller")
+  let during ← open_
   let why ← why true
   -- An answer `false` says nothing more.
   let no := why.filter (!·.its)
   return .require line (.call (if incoming then .invoke token "transferFrom" [other,.name "self",amount]
-    else .invoke token "transfer" [other,amount]) none [] why) no
+    else .invoke token "transfer" [other,amount]) none during why) no
 
 mutual
 def statement : Nat → P Stmt
@@ -573,7 +576,7 @@ def statement : Nat → P Stmt
           unless ← acceptWord "gas" do error "expected gas"
           pure (some n)
         else pure none
-      return .send line to amount gas (← why true)
+      return .send line to amount gas (← open_) (← why true)
     if ← accept "if" then
       let test ← condition
       expect "{"

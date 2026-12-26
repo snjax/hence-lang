@@ -13,12 +13,13 @@ variable {P : Package} [H : Hash] {asked : List Bytes} {me : Address} {j k : Sta
 omit H in
 /-- A successful call without calls of its own is one step of the specification. -/
 theorem step_of {p : Core.Spec} {c : Spec.Ctx} {i : Spec.Input} {r : Spec.Outcome} (h : p = P.spec)
-    (flow : (p.enter s c i).Permits [] (.success r)) {now : Nat} (real : Genuine me now c) :
+    (flow : (p.enter s c i).Permits [] (.success r)) {now : Nat} (real : Genuine me now c)
+    (ether : P.spec.Backs s (c.balance - c.value)) :
     P.Moves me now none s r.state := by
   subst h
   obtain ⟨g,e,rfl⟩ := flow
   rw [Exec.after_nil] at e
-  exact .step c i real (by change P.Runs me now (P.spec.enter s c i) r; rw [Option.some.inj e]; exact .done r) (.refl _ _)
+  exact .step c i real ether (by change P.Runs me now (P.spec.enter s c i) r; rw [Option.some.inj e]; exact .done r) (.refl _ _)
 
 omit H in
 theorem genuine (own : f.owner = me) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) :
@@ -26,17 +27,17 @@ theorem genuine (own : f.owner = me) (sane : Sane j f) (funds : f.value ≤ j.le
   subst own
   exact ⟨rfl,f.sender.isLt,sane.value,Nat.lt_of_le_of_lt (le_supply _ _) sane.ether,rfl,j.ledger.state.timestamp.isLt,funds⟩
 
-theorem meets_moves (own : f.owner = me) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (h : P.Meets asked j f s a t) :
+theorem meets_moves (owes : P.spec.owes = none) (own : f.owner = me) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (h : P.Meets asked j f s a t) :
     P.Moves me (blockTime j) none s t := by
   cases h with
   | short | static | failed => exact .refl _ _
-  | done r flow => exact step_of rfl flow (genuine own sane funds)
+  | done r flow => exact step_of rfl flow (genuine own sane funds) (.free owes _ _)
 
-theorem passes_moves {T : Toll} (own : f.owner = me) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (h : P.Passes T asked j f s a t) :
+theorem passes_moves {T : Toll} (owes : P.spec.owes = none) (own : f.owner = me) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (h : P.Passes T asked j f s a t) :
     P.Moves me (blockTime j) none s t := by
   cases h with
   | short | late | deep | static | failed => exact .refl _ _
-  | done r flow => exact step_of rfl flow (genuine own sane funds)
+  | done r flow => exact step_of rfl flow (genuine own sane funds) (.free owes _ _)
 
 /-- No call of the version changes a table that its methods do not write. -/
 theorem passes_still {T : Toll} {n : String} (still : P.spec.spares n = true) (h : P.Passes T asked j f s a t) : t n = s n := by
@@ -109,8 +110,9 @@ theorem upgrade_called {P : Package} {g : Spec.Upgradeable} {n cost steps at_ : 
   exact ⟨⟨w,small⟩,rfl,rfl,by omega,allowed,result⟩
 
 theorem at_of_ready {P : Package} [H : Hash] {asked : List Bytes} {me : Address} {J : State} {s : Spec.State} {left : Nat → Nat}
-    (free : P.guard = none) (r : P.Ready asked me J s left) : P.At asked (account me J) (.idle s) left :=
-  ⟨r.code,fun _ e => by cases e; exact r.fixed,r.words,r.brief,r.quiet,fun _ e => by cases e; exact r.keyed,by unfold Package.lock; rw [free],r.stands,r.valid⟩
+    (free : P.guard = none) (owes : P.spec.owes = none) (r : P.Ready asked me J s left) : P.At asked (account me J) (.idle s) left :=
+  ⟨r.code,fun _ e => by cases e; exact r.fixed,r.words,r.brief,r.quiet,fun _ e => by cases e; exact r.keyed,⟨by unfold Package.lock; rw [free],r.stands,r.valid⟩,
+    fun _ _ => .free owes _ _⟩
 
 theorem seated_shift {n x : Nat} (small : x < 2^160) : Spec.seated n x >>> 160 = n := by
   unfold Spec.seated
@@ -172,7 +174,7 @@ theorem _root_.Hence.Core.Replaceable.Checked.opening (h : B.Checked) (own : Own
     subst out
     have codes : a.pending.ledger.code = j.ledger.code := run_code ran
     refine .inl ⟨a,t,ran,meets_real own.1 code ((congrFun codes me).trans code) meets,fun chosen => ?_,
-      at_of_ready h.fronts.free ready⟩
+      at_of_ready h.fronts.free h.runtime.owes ready⟩
     cases good : a.exit.success with
     | false => rfl
     | true =>
@@ -202,7 +204,7 @@ theorem _root_.Hence.Core.Replaceable.Checked.opening (h : B.Checked) (own : Own
     | failed _ _ exit => exact absurd exit.symm Abi.exit_returned
     | done r flow _ logs _ kept => exact ⟨r,flow,rfl,logs,kept⟩
   obtain ⟨x,input,word,long,allowed,rfl⟩ := upgrade_called arrive h.entry h.who chosen flow
-  exact .inr ⟨q,x,go,pc,stack,paid,chosen,input,word,long,allowed,logs.trans (by simp),kept,at_of_ready h.fronts.free ready⟩
+  exact .inr ⟨q,x,go,pc,stack,paid,chosen,input,word,long,allowed,logs.trans (by simp),kept,at_of_ready h.fronts.free h.runtime.owes ready⟩
 
 /-- An address without code never takes over. -/
 theorem nobody {R : Bytes} {n G : Nat} {K : State} {b : Outcome} (F : Fronts B.old R n)
@@ -239,7 +241,7 @@ theorem _root_.Hence.Core.Replaceable.Checked.first (h : B.Checked) (own : Own m
     ⟨q,x,go,pc,stack,paid,chosen,input,word,long,allowed,logs,kept,mine⟩
   · obtain rfl : a' = a := Option.some.inj (ran'.symm.trans ran)
     exact ⟨.first t,⟨(congrFun codes me).trans code,by rw [time]; exact tick,after⟩,
-      .first (meets_moves own.1 sane funds meets),.first meets honest⟩
+      .first (meets_moves h.runtime.owes own.1 sane funds meets),.first meets honest⟩
   have undone (fail : a.exit.success = false) (back : a.pending = j) :
       ∃ t, B.At asked me a.pending t ∧ B.Later me (blockTime j) (.first s) t ∧ B.Does asked j f a (.first s) t :=
     ⟨.first s,by rw [back]; exact at_,.first (.refl _ _),.undone x input allowed fail back⟩

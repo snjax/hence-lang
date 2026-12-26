@@ -320,14 +320,26 @@ private theorem step_holds (real : c.Real) {k h : List (Option Nat)} {f₀ f : F
           · trivial
           · trivial
     · trivial
-  | send target value why =>
+  | send target value during why =>
     dsimp only [Step.run]; split
     · split
       · trivial
-      · intro s a
-        cases a with
-        | failed => trivial
-        | returned _ => exact go _ solid n.plain
+      · split
+        · intro s a
+          cases a with
+          | failed => trivial
+          | returned _ => exact go _ solid n.plain
+        · split
+          · next done_ =>
+            have settled := commit_settled done_
+            refine ⟨solid.good done_,fun s a good => ?_⟩
+            cases a with
+            | failed => trivial
+            | returned _ =>
+              exact go _ ⟨.inr good.1,good.1.1,good.2,fun _ => nofun⟩ ⟨known.plain,fun _ => n.before settled,
+                fun _ => (n.given settled).plain⟩
+          · trivial
+          · trivial
     · trivial
   | create name inputs es value why =>
     dsimp only [Step.run]; split

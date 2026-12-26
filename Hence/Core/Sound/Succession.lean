@@ -52,11 +52,11 @@ theorem _root_.Hence.Core.Succession.Checked.second (h : C.Checked) (own : Own m
     · exact stay p back
     · have world : a'.pending.ledger = b'.pending.ledger := by rw [back]; unfold returned; rw [ok]; rfl
       have time : blockTime a'.pending = blockTime j := ran_time ran
-      refine ⟨.second x was t,⟨?_,by rw [time]; exact tick,?_,native',?_,left,old,?_⟩,.second (passes_moves own.1 sane funds p),.second p⟩
+      refine ⟨.second x was t,⟨?_,by rw [time]; exact tick,?_,native',?_,left,old,?_⟩,.second (passes_moves h.next.owes own.1 sane funds p),.second p⟩
       · rw [run_code ran]; exact code
       · rw [run_code ran]; exact there
       · rw [passes_still h.still p]; exact seat
-      · rw [account_ledger world]; exact at_of_ready h.free ready
+      · rw [account_ledger world]; exact at_of_ready h.free h.next.owes ready
   cases relay with
   | short low out =>
     refine stay (.short ?_ (by rw [out]; rfl) (by rw [out])) (by rw [out])
@@ -158,7 +158,7 @@ theorem _root_.Hence.Core.Succession.Checked.first (h : C.Checked) (own : Own me
     ⟨q,x,go,pc,stack,paid,chosen,input,word,long,allowed,logs,kept,mine⟩
   · obtain rfl : a' = a := Option.some.inj (ran'.symm.trans ran)
     exact ⟨.first t,⟨(congrFun codes me).trans code,by rw [time]; exact tick,after⟩,
-      .first (meets_moves own.1 sane funds meets),.first meets honest⟩
+      .first (meets_moves h.base.runtime.owes own.1 sane funds meets),.first meets honest⟩
   have undone (fail : a.exit.success = false) (back : a.pending = j)
       (why : f.gas < C.need ∨ 1024 ≤ j.depth ∨ f.readOnly = true ∨ j.ledger.code x ≠ C.new.runtime) :
       ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) (.first s) t ∧ C.Does asked j f a (.first s) t :=

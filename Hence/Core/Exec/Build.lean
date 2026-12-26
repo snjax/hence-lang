@@ -230,7 +230,7 @@ def Leaf.Founds (P : Package) (n : Nat) (l : Leaf) (rows : List Row) [Hash] (σ 
       (¬ Scant P n σ ∧ ∃ why, flow.Fails why ∧ .reverted (l.data.den σ) = Abi.exit P.spec why)
   | .returned => ¬ Scant P n σ ∧ ∃ r, flow = .done r ∧
       l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
-      Wrote P σ rows Spec.State.empty r.state
+      Wrote P σ rows Spec.State.empty r.state ∧ P.spec.Backs r.state (σ.base.ledger.balance σ.frame.owner)
 
 /-- `n` is the length of the initcode without arguments. -/
 def Founding (P : Package) (n : Nat) (l : Leaf) : Basis → Prop
@@ -610,10 +610,10 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
       · rw [ite_eq_right full]; exact ask
     | returned =>
       rw [k] at ask
-      obtain ⟨full,r,flow,logs,state⟩ := ask
+      obtain ⟨full,r,flow,logs,state,backs⟩ := ask
       rw [ite_eq_right full]
       have out : l.carries P init = true ∧ l.agrees P = true := by simpa [k] using out
-      refine ⟨h.returns out.1,r,flow,Spec.create_valid flow,l.graves_fixed h.wf h.path out.2 apart (l.lower_places lk) state,logs,?_⟩
+      refine ⟨h.returns out.1,r,flow,Spec.create_valid flow,l.graves_fixed h.wf h.path out.2 apart (l.lower_places lk) state,backs,logs,?_⟩
       have good : Spec.Proper P.spec r.state := by
         have := Spec.create_holds (Package.housed_keyed complete) (c := ctx σ.base σ.frame)
           (by rw [h.base,h.frame]; exact h.lawful.real) (supplied P init.length σ)

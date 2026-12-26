@@ -139,6 +139,31 @@ private theorem storage_metered {code : Bytes} {i : EVM.Input} {e : EVM.Storage.
       · exact Nat.sub_le _ _
     | exception | unsupported => exact Nat.zero_le _
 
+/-- A creation costs its creator the value and no other ether. -/
+theorem create_pays {value off size : Nat} {stack : List Nat} (h : LocalCreate.create p value off size stack = .next q) :
+    p.journal.ledger.balance p.env.owner ≤ q.journal.ledger.balance p.env.owner + value := by
+  unfold LocalCreate.create at h
+  dsimp only at h
+  split at h
+  · contradiction
+  split at h
+  · cases h; exact Nat.le_add_right _ _
+  split at h
+  · cases h; exact Nat.le_add_right _ _
+  have ⟨_,_,_,_,world⟩ := finish_next h
+  rcases world with e | ⟨code,post,e⟩
+  · rw [e]; exact Nat.le_add_right _ _
+  · rw [e]
+    generalize EVM.Create.address _ _ = to
+    change _ ≤ (Ledger.transfer (LocalCreate.attempt p.journal p.env.owner to).ledger p.env.owner to value).balance p.env.owner + value
+    unfold Ledger.transfer
+    split
+    · exact Nat.le_add_right _ _
+    · dsimp only
+      rw [ite_eq_left rfl]
+      change p.journal.ledger.balance p.env.owner ≤ p.journal.ledger.balance p.env.owner - value + value
+      omega
+
 theorem create_spares {value off size : Nat} {stack : List Nat}
     (h : LocalCreate.create p value off size stack = .next q) : Spares me p q := by
   unfold LocalCreate.create at h

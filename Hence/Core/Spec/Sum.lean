@@ -413,4 +413,39 @@ theorem part_void (h : SumAt tys part total s ks) (zero : ∀ k, keysFit tys k �
 
 end
 
+/- ## The ether of a contract -/
+
+section
+variable {p : Spec} {s t : State} {n : Nat} {line : Nat} {tys : List Ty} {part : Expr}
+
+/-- That the ether covers an amount is a rule like any other, with a number for the ether. So the amount can have a value
+only by the other invariants, as `assets - lent`. -/
+theorem Backs.value {e : Expr} (owes : p.owes = some ⟨line,.value e⟩) :
+    p.Backs s n ↔ (Rule.holds (.op .le e (.lit n))).Holds s := by
+  have both (v : Option Nat) : (∃ m, v = some m ∧ m ≤ n) ↔ (do Op.apply .le (← v) (← some n)) = some 1 := by
+    cases v with
+    | none => exact ⟨fun ⟨_,h,_⟩ => (nomatch h),fun h => (nomatch h)⟩
+    | some m =>
+      refine ⟨fun ⟨_,h,le⟩ => by cases h; exact congrArg some (ite_eq_left le),fun h => ⟨m,rfl,Classical.byContradiction fun le => ?_⟩⟩
+      exact absurd ((ite_eq_right le).symm.trans (Option.some.inj h)) Nat.zero_ne_one
+  exact ⟨fun h => (both _).mp (h _ owes),fun h o some_ => by rw [owes] at some_; cases some_; exact (both _).mpr h⟩
+
+/-- The sum is a number `m`, of which the source says no more than that the ether covers it. -/
+theorem Backs.sum (h : p.Backs s n) (owes : p.owes = some ⟨line,.sum tys part⟩) : ∃ m, SumAt tys part (.lit m) s [] ∧ m ≤ n := by
+  obtain ⟨f,m,each,a,le⟩ := h _ owes
+  exact ⟨m,⟨f,m,rfl,each,a⟩,le⟩
+
+/-- Only the records in `xs` change, and the ether covers what their summands gain. -/
+theorem Backs.of_sum (owes : p.owes = some ⟨line,.sum tys part⟩) {m a b : Nat} (old : SumAt tys part (.lit m) s [])
+    (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k) (still : part.Still tys s t [] xs)
+    (ha : part.adds s [] xs = some a) (hb : part.adds t [] xs = some b) (h : a ≤ m → m + b ≤ n + a) : p.Backs t n :=
+  fun o some_ => by
+    rw [owes] at some_; cases some_
+    have le := part_le old xs nd real rfl ha
+    obtain ⟨f,k,e,each,adds⟩ := part_keeps (total' := .lit (m + b - a)) old xs nd real still rfl rfl ha hb fun _ => by omega
+    cases e
+    exact ⟨f,_,each,adds,by have := h le; omega⟩
+
+end
+
 end Hence.Core.Spec

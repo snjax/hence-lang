@@ -21,7 +21,7 @@ theorem Spec.Counts.moves (h : P.spec.Counts x) (free : P.spec.assumes = []) {no
   induction moves using Package.Moves.rec (motive_2 := fun g r _ => ∀ s, g.Free → x.Holds s →
       Spec.Safe P.spec [] x.Step s g → Spec.Valid P.spec r.state ∧ x.Holds r.state) with
   | refl d s => exact good
-  | @step d s t r c i real flow rest ihf ihr =>
+  | @step d s t r c i real _ flow rest ihf ihr =>
     refine ihr (ihf s ?_ good.2 ?_)
     · have open_ := Spec.enter_free free s c i
       unfold Package.turn Spec.reenter
@@ -209,9 +209,9 @@ theorem Package.houses_same {P : Package} [Hash] {asked : List EVM.Bytes} {store
 
 /-- A contract that rests is within its limits. -/
 theorem Open.Past.limits {P : Package} [Hash] {asked : List EVM.Bytes} {me : World.Address}
-    {j : World.Execution.State} {s : Spec.State} (limited : P.spec.Limited P.limits)
-    (housed : ∀ l ∈ P.limits, P.houses l = true) (past : Open.Past P asked me j)
-    (here : P.At asked (account me j) (.idle s)) : ∀ l ∈ P.limits, l.Holds s := by
+    {x : Sound.Account} {s : Spec.State} (limited : P.spec.Limited P.limits)
+    (housed : ∀ l ∈ P.limits, P.houses l = true) (past : Open.Past P asked me x)
+    (here : P.At asked x (.idle s)) : ∀ l ∈ P.limits, l.Holds s := by
   intro l mem ks fit
   obtain ⟨_,fair,past⟩ := past
   obtain ⟨t,reached,there⟩ := past s here

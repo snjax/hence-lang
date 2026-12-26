@@ -70,6 +70,8 @@ inductive Matter where
   /-- Whether the code's final state has the changes `updates` of the source. The code computes some fields from an
   invariant, so if such a field does not get its value, the changes of the source break the invariant. -/
   | booked (updates : List Expr)
+  /-- Whether `ether` covers after the call what the source says. `total` is what the sum in it was before, if it is one. -/
+  | covered (owed : Spec.Owed) (ether : Expr) (total : Option Expr)
 
 /-- An entry of a table as the source writes it, its keys as numbers and its value. -/
 private structure Entry where
@@ -167,14 +169,24 @@ private def Scene.describe (x : Scene) (lctx : LocalContext) (values : Array (Ex
     if n == 0 && ambient.any (·.2 == name) && name != "caller" then none else some (name,n)
   -- who calls always belongs to a call, also if any caller does
   let call := if call.any (·.1 == "caller") then call else call ++ [("caller",0)]
-  let numbers := fun (ok : Bool) (rules : List Spec.Invariant) => if !found || !ok || !(x.first || x.possible s s) then Json.null else Json.mkObj [
+  let numbers := fun (ok : Bool) (reads : String → Bool) (more : List Json) => if !found || !ok || !(x.first || x.possible s s) then Json.null else Json.mkObj [
     ("call",.arr (call.map fun (name,n) => .arr #[.str name,text (some n)]).toArray),
     -- a field that stays the same matters only if the rules read it
-    ("state",.arr (rows.filterMap fun (T,name,a,b) =>
-      if a == b && a.isSome && !rules.any (fun i => i.rule.reads T || i.rule.sums? T) then none
-      else some (.arr #[.str name,text a,text b])).toArray),
+    ("state",Json.arr ((rows.filterMap fun (T,name,a,b) =>
+      if a == b && a.isSome && !reads T then none
+      else some (Json.arr #[.str name,text a,text b])) ++ more).toArray),
     ("sampled",sampled)]
+  let used := fun (is : List Spec.Invariant) T => is.any fun i => i.rule.reads T || i.rule.sums? T
   match m with
+  | .covered o ether total =>
+    let n := number? known ether
+    let ok := match o.due with
+      | .value e => match e.eval t Spec.nobody [], n with | some v, some n => n < v | _, _ => false
+      | .sum .. => n.isSome   -- not decided here, the proof has named it
+    let example_ := numbers ok (fun T => match o.due with
+      | .value e | .sum _ e => e.reads T) (total.toList.map fun e => .arr #[.str (o.amount x.spec),text (number? known e),.null])
+    Json.mkObj [("owes",Json.mkObj [("line",o.line),("condition",.str (o.print x.spec)),("ether",if ok && found then text n else .null)]),
+      ("example",example_)]
   | .kept is =>
     let broken := is.filter fun i => keeps? s t i.rule != some false
     let guilty := is.filter fun i => keeps? s t i.rule == some false
@@ -182,11 +194,11 @@ private def Scene.describe (x : Scene) (lctx : LocalContext) (values : Array (Ex
     let ok := !guilty.isEmpty || broken.any fun i => (keeps? s t i.rule).isNone
     let is := if found && !guilty.isEmpty then guilty else is
     Json.mkObj [("invariants",.arr (is.map fun i => Json.mkObj [("line",i.line),
-      ("condition",.str ((Spec.Claim.mk i.line i.rule []).print x.spec))]).toArray),("example",numbers ok is)]
+      ("condition",.str ((Spec.Claim.mk i.line i.rule []).print x.spec))]).toArray),("example",numbers ok (used is) [])]
   | .booked _ =>
     let guilty := x.spec.invariants.filter fun i => keeps? s t i.rule == some false &&
       !((source.map (·.2)).getD []).any i.rule.reads
-    let shown := numbers (source.isSome && !guilty.isEmpty) guilty
+    let shown := numbers (source.isSome && !guilty.isEmpty) (used guilty) []
     if shown.isNull then .null else Json.mkObj [("invariants",.arr (guilty.map fun i => Json.mkObj [("line",i.line),
       ("condition",.str ((Spec.Claim.mk i.line i.rule []).print x.spec))]).toArray),("example",shown)]
   | .only places =>
@@ -198,7 +210,7 @@ private def Scene.describe (x : Scene) (lctx : LocalContext) (values : Array (Ex
     let differ := fields.filter fun (_,a,b) => a.isSome && b.isSome && a != b
     let ok := found && !differ.isEmpty && x.possible s t && x.possible s t'
     Json.mkObj [("unknown",.arr ((if ok then differ else fields).map fun (e,a,b) => Json.mkObj [("field",.str e.name),
-      ("values",if ok then .arr #[text a,text b] else .null)]).toArray),("example",numbers ok x.spec.invariants)]
+      ("values",if ok then .arr #[text a,text b] else .null)]).toArray),("example",numbers ok (used x.spec.invariants) [])]
 
 /-- Runs a part of the proof. If it fails, the error says what was in question. -/
 def saying {α : Type} (x : Scene) (m : Matter) (run : TacticM α) : TacticM α := do

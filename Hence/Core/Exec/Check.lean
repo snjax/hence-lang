@@ -53,18 +53,18 @@ def Tabled (P : Package) (w : Way) (l : Leaf) (L : Lowered) : Prop :=
   match l.owed with
   | some .window => match w with
     | .method m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
-        l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Offers P m (least P m) L.writes σ s
+        l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Spends P σ → l.Offers P m (least P m) L.writes σ s
     | .receive m | .other m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
-        l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Offers P m 0 L.writes σ s
+        l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Spends P σ → l.Offers P m 0 L.writes σ s
     | _ => False
   | some g => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
       l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → g.holds σ
   | none => match w with
   | .method m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
-      l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Answered P σ → l.Heeds P m (least P m) σ s →
+      l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Spends P σ → l.Answered P σ → l.Heeds P m (least P m) σ s →
         l.Asks P m (least P m) L.writes σ s
   | .receive m | .other m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
-      l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Answered P σ → l.Heeds P m 0 σ s →
+      l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Spends P σ → l.Answered P σ → l.Heeds P m 0 σ s →
         l.Asks P m 0 L.writes σ s
   | _ => l.kind = .reverted ∧ l.data = .parts []
 
@@ -256,7 +256,7 @@ theorem Package.covers_sound {P : Package} {N : Needs} {c : Code} {fuel : Nat} {
 open Exec in
 /-- A path without calls does what the specification says, whatever its basis is. -/
 private theorem alone_good {P : Package} {doors : List Nat} {x : Leaf × Basis} (free : P.guard = none) (own : P.libraries = [])
-    (any : P.limits = []) (simple : ((x.1.plain = true ∧ x.1.state.sent = []) ∧ x.1.owed = none) ∧ (!x.1.looks) = true)
+    (any : P.limits = []) (owes : P.spec.owes = none) (simple : ((x.1.plain = true ∧ x.1.state.sent = []) ∧ x.1.owed = none) ∧ (!x.1.looks) = true)
     (fine : match x.2 with
       | .closed => x.1.held P doors = true
       | .void => x.1.Void
@@ -267,7 +267,7 @@ private theorem alone_good {P : Package} {doors : List Nat} {x : Leaf × Basis} 
     rw [ends] at this
     unfold Leaf.plain at plain
     simp only [Bool.and_eq_true,decide_eq_true_eq] at plain
-    intro H; exact Leaf.Fine.good this free own any alone plain.1.1 (by simpa using blind)
+    intro H; exact Leaf.Fine.good this free own any owes alone plain.1.1 (by simpa using blind)
   split at fine
   · unfold Leaf.held at fine; rw [free] at fine; contradiction
   · intro H σ s h; exact (fine σ h.wf h.path).elim
@@ -277,7 +277,7 @@ open Exec in
 /-- The computed part of a contract that calls nobody. -/
 def Package.check (P : Package) (fuel : Nat) (parts : List Part) : Bool :=
   P.covers [] P.text fuel parts && decide (P.runtime.length < modulus) &&
-  P.guard.isNone && P.libraries.isEmpty && P.limits.isEmpty && parts.all (·.all fun (l,_) => l.plain && l.state.sent.isEmpty && l.owed.isNone && !l.looks)
+  P.guard.isNone && P.libraries.isEmpty && P.limits.isEmpty && P.spec.owes.isNone && parts.all (·.all fun (l,_) => l.plain && l.state.sent.isEmpty && l.owed.isNone && !l.looks)
 
 open Exec in
 theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
@@ -285,23 +285,23 @@ theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
     (all : ∀ x ∈ (ways P.spec).zip parts, ∀ y ∈ x.2, Condition P x.1 y.1 y.2) : P.Runtime := by
   simp only [check,Bool.and_eq_true,decide_eq_true_eq,Option.isNone_iff_eq_none,List.all_eq_true,
     List.isEmpty_iff] at ok
-  obtain ⟨⟨⟨⟨⟨ok,size⟩,free⟩,own⟩,any⟩,simple⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨ok,size⟩,free⟩,own⟩,any⟩,owes⟩,simple⟩ := ok
   have complete : P.housed = true := by
     simp only [covers,sane,Bool.and_eq_true] at ok
     exact ok.1.1.1.1.2
-  refine ⟨size,complete,fun w mem => ?_⟩
+  refine ⟨size,complete,owes,fun w mem => ?_⟩
   obtain ⟨part,my,run,bound,fine⟩ := covers_sound ok all w mem
   have simple := simple part (List.of_mem_zip my).2
   refine ⟨fuel,_,run,fun l m => ?_,bound,fun l m => ?_⟩
   all_goals obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
   · exact (simple x mx).1.1.1
-  · exact alone_good free own any (simple x mx) (fine _ mx)
+  · exact alone_good free own any owes (simple x mx) (fine _ mx)
 
 open Exec in
 /-- The computed part for one method, when nothing is said about other calldata. -/
 def Package.checkOne (P : Package) (m : Spec.Method) (fuel : Nat) (part : Part) : Bool :=
   P.sane && P.spec.receive.isNone && decide (P.spec.methods = [m]) && decide (P.runtime.length < modulus) && P.guard.isNone && P.libraries.isEmpty && P.limits.isEmpty &&
-    (Way.method m).holds P [] P.text fuel part &&
+    P.spec.owes.isNone && (Way.method m).holds P [] P.text fuel part &&
     part.all fun (l,_) => l.plain && l.state.sent.isEmpty && l.owed.isNone && !l.looks
 
 open Exec in
@@ -311,7 +311,7 @@ theorem Package.checkOne_sound {P : Package} {m : Spec.Method} {fuel : Nat} {par
       ∃ n ls, exec P.text n ((Way.method m).begin P []).start = .ok ls ∧ (∀ l ∈ ls, l.plain = true) ∧
         (∀ l ∈ ls, l.Void ∨ l.state.need ≤ (Way.method m).claim P) ∧ ∀ l ∈ ls, l.Good P := by
   simp only [checkOne,Bool.and_eq_true,decide_eq_true_eq,Option.isNone_iff_eq_none,List.all_eq_true,List.isEmpty_iff] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨sane,bare⟩,only⟩,size⟩,free⟩,own⟩,any⟩,here⟩,simple⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨sane,bare⟩,only⟩,size⟩,free⟩,own⟩,any⟩,owes⟩,here⟩,simple⟩ := ok
   have mem : Way.method m ∈ ways P.spec := method_way (by rw [only]; exact List.mem_singleton_self _)
   obtain ⟨run,bound,fine⟩ := Way.holds_sound sane (by rw [bare]; rfl) mem here all
   have complete : P.housed = true := by
@@ -320,6 +320,6 @@ theorem Package.checkOne_sound {P : Package} {m : Spec.Method} {fuel : Nat} {par
   refine ⟨size,only,bare,complete,fuel,_,run,fun l m => ?_,bound,fun l m => ?_⟩
   all_goals obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
   · exact (simple x mx).1.1.1
-  · exact alone_good free own any (simple x mx) (fine _ mx)
+  · exact alone_good free own any owes (simple x mx) (fine _ mx)
 
 end Hence.Core

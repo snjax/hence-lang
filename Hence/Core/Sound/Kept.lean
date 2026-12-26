@@ -37,7 +37,7 @@ private theorem moves_shut {r : List String} (locked : P.guard ≠ none) (h : Sh
   induction moves using Package.Moves.rec
     (motive_2 := fun f r' _ => ∀ s, f.Leaves T s → f.Within r → Spec.Same T s r'.state) with
   | refl => exact fun _ _ => rfl
-  | @step d s t r' c i _ _ _ ihf ihr =>
+  | @step d s t r' c i _ _ _ _ ihf ihr =>
     intro inside
     obtain ⟨ms,rfl,sub⟩ := inside
     have ⟨leaves,within_⟩ := turn_shut h sub s c i
@@ -53,7 +53,7 @@ theorem Package.Moves.fixed (h : P.spec.fixed T = true) {now : Nat} {d : Doors} 
     (moves : P.Moves me now d s t) : Spec.Same T s t := by
   induction moves using Package.Moves.rec (motive_2 := fun f r _ => ∀ s, f.Leaves T s → Spec.Same T s r.state) with
   | refl => exact fun _ => rfl
-  | @step d s t r c i _ _ _ ihf ihr =>
+  | @step d s t r c i _ _ _ _ ihf ihr =>
     refine (ihf s ?_).trans ihr
     have enter := Spec.fixed_leaves h s c i
     unfold Package.turn
@@ -78,7 +78,7 @@ theorem Package.Moves.latched {es : List Spec.Expr} (h : P.spec.latched es T = t
     (motive_2 := fun f r _ => ∀ s, Spec.Shut es s → (∀ X ∈ Spec.behind es T, f.Leaves X s) →
       ∀ X ∈ Spec.behind es T, Spec.Same X s r.state) with
   | refl => exact fun _ _ _ => rfl
-  | @step d s t r c i _ _ _ ihf ihr =>
+  | @step d s t r c i _ _ _ _ ihf ihr =>
     have one := ihf s shut fun X m => by
       have enter := Spec.latched_leaves h shut c i X m
       unfold Package.turn

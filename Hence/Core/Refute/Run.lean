@@ -272,6 +272,16 @@ partial def step (p : Core.Spec) (first : Bool) (c : Ctx) (f : Seat) (s : Spec.S
     modifyThe Log' fun g => {g with world := w.withHost c.self {me' with busy := me.busy, window := me.window}}
     modify fun x => {x with calls := x.calls.push ⟨q,window,.returned answer,me'.store⟩}
     return (me'.store,answer)
+  -- Before others can come in, the changes so far are stored.
+  let opening (during : List String) : StateT Seen Run (Store × Option (Store × List String) × List Update) := do
+    if during.isEmpty then return (f.store,none,f.updates)
+    let l ← commit p first f.store f.updates
+    return (l,some (l,during),[])
+  let visitors (window : Option (Store × List String)) : Run Unit := do
+    if window.isSome then
+      let visits := (← get).world.inside
+      modify fun g => {g with world := {g.world with inside := []}}
+      for m in visits do discard <| enter (m.deed (← get).world c.self)
   match s with
   | .bind e => return {f with env := f.env ++ [← ev e]}
   | .choose k test =>
@@ -290,9 +300,7 @@ partial def step (p : Core.Spec) (first : Bool) (c : Ctx) (f : Seat) (s : Spec.S
     let vs ← evs es
     let v ← ev v
     if !(accepts sig.inputs vs && v < 2^256) then fail "an argument too large"
-    let (l,window,us) ← if during.isEmpty then pure (f.store,none,f.updates) else do
-      let l ← commit p first f.store f.updates
-      pure (l,some (l,during),[])
+    let (l,window,us) ← opening during
     -- A call reverts if there is no code, and nobody can put any there.
     if a = 0 then fail "an address without code"
     let (l,rs) ← ask (.call a v sig vs trust) window l do
@@ -300,24 +308,22 @@ partial def step (p : Core.Spec) (first : Bool) (c : Ctx) (f : Seat) (s : Spec.S
         let w := (← get).world
         let some q := w.purse.move 0 c.self a v | throw (.fail "too little ether")
         modify ({· with world := {w with purse := q}})
-        if window.isSome then
-          let visits := w.inside
-          modify fun g => {g with world := {g.world with inside := []}}
-          for m in visits do discard <| enter (m.deed (← get).world c.self)
+        visitors window
         token c.self a sig vs
     if !accepts sig.outputs rs then fail "a malformed answer"
     return {f with store := if during.isEmpty then f.store else l, updates := us, env := f.env ++ rs}
-  | .send target v gas _ =>
+  | .send target v gas during _ =>
     let a ← ev target
     let v ← ev v
     if 2^256 ≤ v then fail "an amount too large"
-    discard <| ask (.send a v gas) none f.store do
+    let (l,window,us) ← opening during
+    let (l,_) ← ask (.send a v gas) window l do
       if ((← get).world.host a).isSome then enter ⟨c.self,a,v,.plain⟩ else
         let w := (← get).world
         match w.purse.move 0 c.self a v with
-        | some q => modify ({· with world := {w with purse := q}}); return []
+        | some q => modify ({· with world := {w with purse := q}}); visitors window; return []
         | none => throw (.fail "too little ether")
-    return f
+    return {f with store := if during.isEmpty then f.store else l, updates := us}
   | .create name slots es v _ =>
     let vs ← evs es
     let v ← ev v
@@ -374,7 +380,7 @@ partial def enter (d : Deed) : Run (List Nat) := do
     | .method sig _ => h.spec.methods.find? (·.canonical == sig)
     | .invalid => none
   let some m := m | throw (.fail "no such method")
-  if h.busy && !(d.input matches .method ..  && (h.window.any (·.2.contains m.name))) then throw (.fail "the contract is busy")
+  if h.busy && !h.window.any (·.2.contains m.name) then throw (.fail "the contract is busy")
   modify ({· with world := {w with purse := q}})
   let args := match d.input with | .method _ args => args | _ => []
   method h.spec false m d (if h.busy then .reenter h.window d.input else .enter d.input) args

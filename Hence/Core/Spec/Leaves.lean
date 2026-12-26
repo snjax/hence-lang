@@ -105,14 +105,23 @@ private theorem step_same {st : Step} (omits : st.writes.all (·.1 != T) = true)
           · trivial
           · trivial
     · trivial
-  | send target value why =>
+  | send target value during why =>
     dsimp only [Step.run]; split
     · split
       · trivial
-      · intro t r
-        cases r with
-        | failed => trivial
-        | returned _ => exact go _ clean
+      · split
+        · intro t r
+          cases r with
+          | failed => trivial
+          | returned _ => exact go _ clean
+        · split
+          · next ok =>
+            refine ⟨commit_same clean ok,fun t r => ?_⟩
+            cases r with
+            | failed => trivial
+            | returned _ => exact go _ (fun _ m => absurd m List.not_mem_nil)
+          · trivial
+          · trivial
     · trivial
   | create name inputs es value why =>
     dsimp only [Step.run]; split

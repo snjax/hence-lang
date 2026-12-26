@@ -97,7 +97,7 @@ private theorem step_every {st : Step} {line : Nat} (all : ∀ q : Request, q.Fr
       · exact go _ here
       · trivial
     · trivial
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     dsimp only [Step.run]; split
     next to _ _ tos _ _ =>
       have there : ∀ g ks, target = .read g (ks.map .lit) → to = f.state g ks := fun g ks e => by
@@ -120,16 +120,24 @@ private theorem step_every {st : Step} {line : Nat} (all : ∀ q : Request, q.Fr
           · trivial
           · trivial
     · trivial
-  | send target value =>
+  | send target value gas during why =>
     dsimp only [Step.run]; split
     · split
       · trivial
-      · refine ⟨all _ (show Step.pays _ = true from rfl),fun t r _ => ?_⟩
-        cases r with
-        | failed => trivial
-        | returned _ => exact go _ here
+      · split
+        · refine ⟨all _ (show Step.pays _ = true from rfl),fun t r _ => ?_⟩
+          cases r with
+          | failed => trivial
+          | returned _ => exact go _ here
+        · split
+          · refine ⟨all _ (show Step.pays _ = true from rfl),fun t r back => ?_⟩
+            cases r with
+            | failed => trivial
+            | returned _ => exact go _ (back rfl)
+          · trivial
+          · trivial
     · trivial
-  | create name inputs es value =>
+  | create name inputs es value why =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -329,7 +337,7 @@ theorem Body.gaps_asks {token : String} {far : Expr → Bool} : ∀ {b : Body}, 
     simp only [Body.gaps,List.append_eq_nil_iff,List.map_eq_nil_iff] at h
     rcases List.mem_append.mp m with m | m
     · cases s with
-      | call target sig es value trust during =>
+      | call target sig es value trust during why =>
         cases List.mem_singleton.mp m
         have := (List.append_eq_nil_iff.mp h.1).1
         by_cases k : (sig.counted || (Ask.elsewhere far ⟨line,target,sig,during⟩)) = true

@@ -218,9 +218,10 @@ private theorem vacant_call {asked : List Bytes} {b : Outcome} (plain : p.env.co
       exact before)
     rw [quiet] at h
     contradiction
-  obtain ⟨routed,_,same,v,paid⟩ := foreign_enter foreign h
+  obtain ⟨routed,_,same,_⟩ := foreign_enter foreign h
+  have paid := enter_prior foreign h
   have kept := (empty_disciplined (me := me) asked).call routed (fit.enter h)
-    (show (account me t.entry).code = [] by rw [paid]; exact before) known ran
+    (show (prior me t.entry t.child).code = [] by rw [paid]; exact before) known ran
   have after : (account me (resume t b).journal).nonce = (account me p.journal).nonce ∧
       (account me (resume t b).journal).transient = (account me p.journal).transient := by
     rw [account_resume]

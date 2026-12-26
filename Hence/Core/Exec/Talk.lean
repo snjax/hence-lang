@@ -159,7 +159,7 @@ starts from any tables again. -/
         · rw [ite_eq_left (fun h => hi h.1),ite_eq_right hi]
 
 @[core_flow] theorem step_send (target value : Expr) (gas : Option Nat) (why : Reason) :
-    (Step.send target value gas why).run p first c f next =
+    (Step.send target value gas [] why).run p first c f next =
       given (f.eval c target) (.fail .empty) fun a => given (f.eval c value) (.fail .empty) fun v =>
         if v < 2^256 then .call (.send a v gas) none fun _ r => if r.Fails then .fail (why.eval p f c r.said) else next f
         else .fail .empty := by
@@ -171,12 +171,40 @@ starts from any tables again. -/
     | some v =>
       dsimp only [given]
       by_cases hv : v < 2^256
-      · rw [ite_eq_right (Nat.not_le.mpr hv),ite_eq_left hv]
+      · rw [ite_eq_right (Nat.not_le.mpr hv),ite_eq_left rfl,ite_eq_left hv]
         congr 1
         funext _ r
         cases r with
         | failed => rfl
         | returned => exact (ite_eq_right id).symm
+      · rw [ite_eq_left (Nat.not_lt.mp hv),ite_eq_right hv]
+
+/-- A payment that leaves methods open. -/
+@[core_flow] theorem step_send_open (target value : Expr) (gas : Option Nat) (m : String) (ms : List String) (why : Reason) :
+    (Step.send target value gas (m :: ms) why).run p first c f next =
+      given (f.eval c target) (.fail .empty) fun a => given (f.eval c value) (.fail .empty) fun v =>
+        if v < 2^256 then
+          opened (m :: ms) (.send a v gas) (fun s r =>
+            if r.Fails then .fail (why.eval p f c r.said) else next ⟨s,f.env,[],f.logs⟩) (commit p first f.state f.updates)
+        else .fail .empty := by
+  unfold Step.run; dsimp only
+  cases f.eval c target with
+  | none => rfl
+  | some a => cases f.eval c value with
+    | none => rfl
+    | some v =>
+      dsimp only [given]
+      by_cases hv : v < 2^256
+      · rw [ite_eq_right (Nat.not_le.mpr hv),ite_eq_right (by nofun),ite_eq_left hv]
+        cases commit p first f.state f.updates with
+        | ok t =>
+          unfold opened; dsimp only
+          congr 1
+          funext _ r
+          cases r with
+          | failed => rfl
+          | returned => exact (ite_eq_right id).symm
+        | fail | stuck => rfl
       · rw [ite_eq_left (Nat.not_lt.mp hv),ite_eq_right hv]
 
 end Spec

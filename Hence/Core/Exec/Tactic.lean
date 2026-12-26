@@ -225,13 +225,13 @@ theorem asks_invalid {os cs : List Heard} (kind : l.kind = .fault)
   exact ⟨n,g,to,Abi.exit_exception.mp same ▸ f⟩
 
 theorem asks_returned {data : Bytes} {logs : List Storage.Log} {ps : List (String × List Nat × Nat)}
-    {os cs : List Heard} {u : State} (kind : l.kind = .returned)
+    {os cs : List Heard} {u : State} {F : State → Prop} (kind : l.kind = .returned)
     (is : l.data.den σ = data) (old : l.before.map (·.heard σ) = os) (hs : l.since.map (·.heard σ) = cs)
     (tables : l.tables σ s = u)
     (ls : logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
-    (long : ¬ lacks m low σ)
-    (agree : ∀ w, passed P.spec (fun f => Ended w P m.outputs σ.frame.owner.val data logs (· = u.puts ps) (play P.says w cs f)) os
+    (into : ∀ t, F t → t = u.puts ps ∧ P.spec.Backs t (σ.balance (newest l.state.sent))) (long : ¬ lacks m low σ)
+    (agree : ∀ w, passed P.spec (fun f => Ended w P m.outputs σ.frame.owner.val data logs F (play P.says w cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Heeds P m low σ s → l.Asks P m low rows σ s := by
   intro told
@@ -240,7 +240,8 @@ theorem asks_returned {data : Bytes} {logs : List Storage.Log} {ps : List (Strin
   refine ⟨long,fun g to stays => ?_⟩
   have told := (told long).after to
   obtain ⟨r,flow,data,logs,state⟩ := play_spared told fun w => passed_sound (agree w) g to stays
-  exact ⟨r,play_done told flow,data,logs,state.trans (post_puts rows _) ▸ wrote_plain single⟩
+  have ⟨state,backs⟩ := into _ state
+  exact ⟨r,play_done told flow,data,logs,state.trans (post_puts rows _) ▸ wrote_plain single,backs⟩
 
 /-- The state also has values for tables without a place. The storage shows nothing of them. -/
 theorem wrote_computed {gs : List (String × List Nat × Nat)} (single : plain P rows = true)
@@ -258,13 +259,14 @@ theorem puts_append (gs ps : List (String × List Nat × Nat)) (s : State) : s.p
 
 /-- `asks_returned` with values `gs` for the tables that no storage cell holds. -/
 theorem asks_computed {data : Bytes} {logs : List Storage.Log} {ps gs : List (String × List Nat × Nat)}
-    {os cs : List Heard} {u : State} (kind : l.kind = .returned)
+    {os cs : List Heard} {u : State} {F : State → Prop} (kind : l.kind = .returned)
     (is : l.data.den σ = data) (old : l.before.map (·.heard σ) = os) (hs : l.since.map (·.heard σ) = cs)
     (tables : l.tables σ s = u)
     (ls : logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
-    (apart : (P.parts.all fun x => gs.all fun g => x.1 != g.1) = true) (long : ¬ lacks m low σ)
-    (agree : ∀ w, passed P.spec (fun f => Ended w P m.outputs σ.frame.owner.val data logs (· = u.puts (gs ++ ps)) (play P.says w cs f)) os
+    (apart : (P.parts.all fun x => gs.all fun g => x.1 != g.1) = true)
+    (into : ∀ t, F t → t = u.puts (gs ++ ps) ∧ P.spec.Backs t (σ.balance (newest l.state.sent))) (long : ¬ lacks m low σ)
+    (agree : ∀ w, passed P.spec (fun f => Ended w P m.outputs σ.frame.owner.val data logs F (play P.says w cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Heeds P m low σ s → l.Asks P m low rows σ s := by
   intro told
@@ -273,33 +275,35 @@ theorem asks_computed {data : Bytes} {logs : List Storage.Log} {ps gs : List (St
   refine ⟨long,fun g to stays => ?_⟩
   have told := (told long).after to
   obtain ⟨r,flow,data,logs,state⟩ := play_spared told fun w => passed_sound (agree w) g to stays
+  have ⟨state,backs⟩ := into _ state
   exact ⟨r,play_done told flow,data,logs,(state.trans (puts_append ..)).trans (congrArg (State.puts · gs) (post_puts rows _)) ▸
-    wrote_computed single apart⟩
+    wrote_computed single apart,backs⟩
 
-theorem asks_offered {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Bytes} {ms : List String} {u : State}
-    {ps : List (String × List Nat × Nat)} {os cs : List Heard} (sent : l.state.sent = x :: xs)
-    (is : x.asks σ = a) (open_ : x.during = ms) (old : l.before.map (·.heard σ) = os)
+theorem asks_offered {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Bytes} {n : Option Nat} {ms : List String} {u : State}
+    {ps : List (String × List Nat × Nat)} {os cs : List Heard} {F : State → Prop} (sent : l.state.sent = x :: xs)
+    (is : x.asks σ = a) (gas : x.gas = n) (open_ : x.during = ms) (old : l.before.map (·.heard σ) = os)
     (hs : l.since.map (·.heard σ) = cs) (tables : l.tables σ s = u)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
-    (long : ¬ lacks m low σ)
-    (agree : passed P.spec (fun f => Offered P a ms (· = u.puts ps) (play nothing .stuck cs f)) os
+    (into : ∀ t, F t → t = u.puts ps ∧ P.spec.Backs t (unspent (σ.balance (newest xs)) (x.value.den σ))) (long : ¬ lacks m low σ)
+    (agree : passed P.spec (fun f => Offered P a n ms F (play nothing .stuck cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Offers P m low rows σ s :=
-  offers_open sent is open_ old hs tables (fun t h => by
-    rw [show t = post σ rows u from Eq.trans h (by rw [← post_puts,rs])]; exact wrote_plain single) long agree
+  offers_open sent is gas open_ old hs tables (fun t h => ⟨by
+    rw [show t = post σ rows u from Eq.trans (into t h).1 (by rw [← post_puts,rs])]; exact wrote_plain single,(into t h).2⟩) long agree
 
-theorem offered_computed {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Bytes} {ms : List String} {u : State}
-    {ps gs : List (String × List Nat × Nat)} {os cs : List Heard} (sent : l.state.sent = x :: xs)
-    (is : x.asks σ = a) (open_ : x.during = ms) (old : l.before.map (·.heard σ) = os)
+theorem offered_computed {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Bytes} {n : Option Nat} {ms : List String} {u : State}
+    {ps gs : List (String × List Nat × Nat)} {os cs : List Heard} {F : State → Prop} (sent : l.state.sent = x :: xs)
+    (is : x.asks σ = a) (gas : x.gas = n) (open_ : x.during = ms) (old : l.before.map (·.heard σ) = os)
     (hs : l.since.map (·.heard σ) = cs) (tables : l.tables σ s = u)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
-    (apart : (P.parts.all fun x => gs.all fun g => x.1 != g.1) = true) (long : ¬ lacks m low σ)
-    (agree : passed P.spec (fun f => Offered P a ms (· = u.puts (gs ++ ps)) (play nothing .stuck cs f)) os
+    (apart : (P.parts.all fun x => gs.all fun g => x.1 != g.1) = true)
+    (into : ∀ t, F t → t = u.puts (gs ++ ps) ∧ P.spec.Backs t (unspent (σ.balance (newest xs)) (x.value.den σ))) (long : ¬ lacks m low σ)
+    (agree : passed P.spec (fun f => Offered P a n ms F (play nothing .stuck cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Offers P m low rows σ s :=
-  offers_open sent is open_ old hs tables (fun t h => by
-    rw [show t = (post σ rows u).puts gs from Eq.trans h (by rw [puts_append,← post_puts,rs])]
-    exact wrote_computed single apart) long agree
+  offers_open sent is gas open_ old hs tables (fun t h => ⟨by
+    rw [show t = (post σ rows u).puts gs from Eq.trans (into t h).1 (by rw [puts_append,← post_puts,rs])]
+    exact wrote_computed single apart,(into t h).2⟩) long agree
 
 theorem founds_reverted {data : Bytes} {n : Nat} (kind : l.kind = .reverted)
     (is : l.data.den σ = data) (short : Scant P n σ → data = [])
@@ -314,31 +318,34 @@ theorem founds_reverted {data : Bytes} {n : Nat} (kind : l.kind = .reverted)
     exact .inr ⟨h,why,f.resolve_right Flow.Deserts.nowhere,same⟩
 
 theorem founds_returned {logs : List Storage.Log} {ps : List (String × List Nat × Nat)}
-    {n : Nat} (kind : l.kind = .returned)
+    {n : Nat} {F : State → State → Prop} (kind : l.kind = .returned)
     (ls : l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
-    (long : ¬ Scant P n σ)
-    (agree : ∀ (w : Flow) (s : State), s.Blank → Ended w P [] σ.frame.owner.val [] logs (· = s.puts ps)
+    (into : ∀ s t, F s t → t = s.puts ps ∧ P.spec.Backs t (σ.balance 0)) (long : ¬ Scant P n σ)
+    (agree : ∀ (w : Flow) (s : State), s.Blank → Ended w P [] σ.frame.owner.val [] logs (F s)
       (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) (supplied P n σ))) :
     l.Founds P n rows σ := by
   subst ls rs
   unfold Leaf.Founds; rw [kind]
   obtain ⟨r,flow,_,logs,state⟩ := flow_spared fun w => agree w _ fun _ _ => rfl
-  exact ⟨long,r,flow,logs,state.trans (post_puts rows _) ▸ wrote_plain single⟩
+  have ⟨state,backs⟩ := into _ _ state
+  exact ⟨long,r,flow,logs,state.trans (post_puts rows _) ▸ wrote_plain single,backs⟩
 
 theorem founds_computed {logs : List Storage.Log} {ps gs : List (String × List Nat × Nat)}
-    {n : Nat} (kind : l.kind = .returned)
+    {n : Nat} {F : State → State → Prop} (kind : l.kind = .returned)
     (ls : l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
-    (apart : (P.parts.all fun x => gs.all fun g => x.1 != g.1) = true) (long : ¬ Scant P n σ)
-    (agree : ∀ (w : Flow) (s : State), s.Blank → Ended w P [] σ.frame.owner.val [] logs (· = s.puts (gs ++ ps))
+    (apart : (P.parts.all fun x => gs.all fun g => x.1 != g.1) = true)
+    (into : ∀ s t, F s t → t = s.puts (gs ++ ps) ∧ P.spec.Backs t (σ.balance 0)) (long : ¬ Scant P n σ)
+    (agree : ∀ (w : Flow) (s : State), s.Blank → Ended w P [] σ.frame.owner.val [] logs (F s)
       (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) (supplied P n σ))) :
     l.Founds P n rows σ := by
   subst ls rs
   unfold Leaf.Founds; rw [kind]
   obtain ⟨r,flow,_,logs,state⟩ := flow_spared fun w => agree w _ fun _ _ => rfl
+  have ⟨state,backs⟩ := into _ _ state
   exact ⟨long,r,flow,logs,(state.trans (puts_append ..)).trans (congrArg (State.puts · gs) (post_puts rows _)) ▸
-    wrote_computed single apart⟩
+    wrote_computed single apart,backs⟩
 
 /-! With strings the code writes the words of a value and the specification names the value itself. -/
 
@@ -430,13 +437,13 @@ theorem fills_of {u : State} {ps : List ((String × Piece) × List Nat × Nat)} 
   rw [long,Piece.keys_long,State.puts_else unwritten]
 
 theorem asks_written {data : Bytes} {logs : List Storage.Log} {ps : List ((String × Piece) × List Nat × Nat)}
-    {os cs : List Heard} {u : State} (kind : l.kind = .returned)
+    {os cs : List Heard} {u : State} {F : State → Prop} (kind : l.kind = .returned)
     (is : l.data.den σ = data) (old : l.before.map (·.heard σ) = os) (hs : l.since.map (·.heard σ) = cs)
     (tables : l.tables σ s = u)
     (ls : logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => ((r.table,r.part),r.keys.map (W.den σ),r.value.den σ)) = ps)
-    (long : ¬ lacks m low σ)
-    (agree : ¬ lacks m low σ → ∀ w, passed P.spec (fun f => Ended w P m.outputs σ.frame.owner.val data logs (Fills P u ps) (play P.says w cs f)) os
+    (into : ∀ t, F t → Fills P u ps t ∧ P.spec.Backs t (σ.balance (newest l.state.sent))) (long : ¬ lacks m low σ)
+    (agree : ¬ lacks m low σ → ∀ w, passed P.spec (fun f => Ended w P m.outputs σ.frame.owner.val data logs F (play P.says w cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Heeds P m low σ s → l.Asks P m low rows σ s := by
   intro told
@@ -445,33 +452,36 @@ theorem asks_written {data : Bytes} {logs : List Storage.Log} {ps : List ((Strin
   refine ⟨long,fun g to stays => ?_⟩
   have told := (told long).after to
   obtain ⟨r,flow,data,logs,state⟩ := play_spared told fun w => passed_sound (agree long w) g to stays
-  refine ⟨r,play_done told flow,data,logs,?_⟩
+  have ⟨state,backs⟩ := into _ state
+  refine ⟨r,play_done told flow,data,logs,?_,backs⟩
   unfold Fills at state; rwa [written_put] at state
 
-theorem offers_written {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Bytes} {ms : List String} {u : State}
-    {ps : List ((String × Piece) × List Nat × Nat)} {os cs : List Heard} (sent : l.state.sent = x :: xs)
-    (is : x.asks σ = a) (open_ : x.during = ms) (old : l.before.map (·.heard σ) = os)
+theorem offers_written {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Bytes} {n : Option Nat} {ms : List String} {u : State}
+    {ps : List ((String × Piece) × List Nat × Nat)} {os cs : List Heard} {F : State → Prop} (sent : l.state.sent = x :: xs)
+    (is : x.asks σ = a) (gas : x.gas = n) (open_ : x.during = ms) (old : l.before.map (·.heard σ) = os)
     (hs : l.since.map (·.heard σ) = cs) (tables : l.tables σ s = u)
     (rs : (rows.map fun r => ((r.table,r.part),r.keys.map (W.den σ),r.value.den σ)) = ps)
-    (long : ¬ lacks m low σ)
-    (agree : ¬ lacks m low σ → passed P.spec (fun f => Offered P a ms (Fills P u ps) (play nothing .stuck cs f)) os
+    (into : ∀ t, F t → Fills P u ps t ∧ P.spec.Backs t (unspent (σ.balance (newest xs)) (x.value.den σ))) (long : ¬ lacks m low σ)
+    (agree : ¬ lacks m low σ → passed P.spec (fun f => Offered P a n ms F (play nothing .stuck cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Offers P m low rows σ s :=
-  offers_open sent is open_ old hs tables (fun t h => by
-    unfold Fills at h; rw [← rs,written_put] at h; exact h) long (agree long)
+  offers_open sent is gas open_ old hs tables (fun t h => ⟨by
+    have h := (into t h).1
+    unfold Fills at h; rw [← rs,written_put] at h; exact h,(into t h).2⟩) long (agree long)
 
 theorem founds_written {logs : List Storage.Log} {ps : List ((String × Piece) × List Nat × Nat)}
-    {n : Nat} (kind : l.kind = .returned)
+    {n : Nat} {F : State → State → Prop} (kind : l.kind = .returned)
     (ls : l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => ((r.table,r.part),r.keys.map (W.den σ),r.value.den σ)) = ps)
-    (long : ¬ Scant P n σ)
-    (agree : ¬ Scant P n σ → ∀ (w : Flow) (s : State), s.Blank → Ended w P [] σ.frame.owner.val [] logs (Fills P s ps)
+    (into : ∀ s t, F s t → Fills P s ps t ∧ P.spec.Backs t (σ.balance 0)) (long : ¬ Scant P n σ)
+    (agree : ¬ Scant P n σ → ∀ (w : Flow) (s : State), s.Blank → Ended w P [] σ.frame.owner.val [] logs (F s)
       (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) (supplied P n σ))) :
     l.Founds P n rows σ := by
   subst ls rs
   unfold Leaf.Founds; rw [kind]
   obtain ⟨r,flow,_,logs,state⟩ := flow_spared fun w => agree long w _ fun _ _ => rfl
-  refine ⟨long,r,flow,logs,?_⟩
+  have ⟨state,backs⟩ := into _ _ state
+  refine ⟨long,r,flow,logs,?_,backs⟩
   unfold Fills at state; rwa [written_put] at state
 
 omit H in
@@ -2321,6 +2331,11 @@ private def Share.nothing (y : Share) (g : MVarId) (sum total : Expr) : TacticM 
       for g in ← compute g do for g in ← pieces g do unless ← linear g do throwError "something counts"
       mkLambdaFVars #[same] (← mkAppM ``Spec.part_void #[sum,← instantiateMVars goal,total])
 
+/-- The sum that the ether has to cover, as a rule. Its total is any number. -/
+private def Known.backed? (k : Known) : Option Spec.Rule := match k.spec.owes with
+  | some ⟨_,.sum tys part⟩ => some (.sum [] tys part (.lit 0))
+  | _ => none
+
 /-- What the invariants say about the state `s` at the touched places. The list
 has the fact `Total s T tys v` of every sum. Two sums over the same whole table are equal. -/
 def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
@@ -2440,6 +2455,21 @@ def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × Li
         let (h,g') ← note g proof `sum
         let some g' ← simplify g' h | return none
         g := g'
+  -- The sum that the ether covers is no invariant, but its records are bounded in the same way. As above, this says something
+  -- about two records together as soon as they are known to be different.
+  if let some rule := k.backed? then
+    if let some (old,t) := (← g.withContext factsOf).find? fun (_,t) => t.isAppOfArity ``Spec.SumAt 5 && t.getArg! 3 == s then
+      for y in ← sharesAt g rule xs (some []) do
+        let open_ := (← undecided g (y.inner.toArray.map (mkConst ``Unit,·))).isSome
+        for part in if open_ then y.inner.map ([·]) else [y.inner] do
+          let some proof ← observing? (do
+            let (list,nd,real) ← y.listed g part bounds
+            let (_,adds) ← y.adds_ g s part
+            g.withContext do
+              mkAppM ``Spec.part_le #[.fvar old,list,nd,real,← mkEqRefl (← mkAppM ``Option.some #[(t.getArg! 2).appArg!]),adds]) | continue
+          let (h,g') ← note g proof `sum
+          let some g' ← simplify g' h | return none
+          g := g'
   return some (g,totals)
 
 /-- The entries in a term, as state, table and keys. -/
@@ -2663,6 +2693,54 @@ private def stated (g : MVarId) : MetaM Bool := g.withContext do
       return true
   return false
 
+/-- A sum over a part of the records after the transition. `old` says what it was. Two touched places that may be one are two
+cases. The goal is the sum with its new total, or with `owes` that the ether covers it, whatever it is. -/
+private partial def shareAt (r : Spec.Rule) (old : Expr) (ps : Array Paired) (g : MVarId) (keys : List Expr)
+    (xs : Array (Expr × List Expr)) (owes : Option Expr := none) : TacticM Unit := do
+  let some y := (← sharesAt g r xs keys).head? | throwError "no sum"
+  let own := y.places.toArray.map fun (T,ks) => (toExpr T,ks)
+  let mut pair ← undecided g (y.inner.toArray.map (mkConst ``Unit,·))
+  for x in own do
+    for x' in xs do
+      if pair.isNone then pair ← undecided g #[x,x']
+  if let some (a,b) := pair then
+    let (yes,no) ← g.byCases (← g.withContext <| mkEq a b)
+    unless ← dead? no.mvarId do shareAt r old ps no.mvarId keys xs owes
+    unless ← dead? yes.mvarId do
+      let gone ← yes.mvarId.withContext do
+        for symm in [keys.contains b,!keys.contains b] do
+          if let some r ← observing? (substCore yes.mvarId yes.fvarId (symm := symm) (clearH := true)) then return some r
+        return none
+      if let some (σ,g) := gone then shareAt r (σ.apply old) ps g (keys.map σ.apply) (xs.map fun (t,ks) => (t,ks.map σ.apply)) owes
+      else if let some (g,write) ← joinKeys yes.mvarId yes.fvarId then
+        shareAt r old ps g (keys.map write) (xs.map fun (t,ks) => (t,ks.map write)) owes
+    return
+  let next ← g.withContext do
+    let known ← instantiateMVars (← inferType old)
+    if let some owes := owes then
+      let (s,after) := (known.getArg! 3,(← instantiateMVars (← g.getType)).getArg! 1)
+      let (list,nd,real) ← y.listed g y.inner
+      let still ← y.still g s after list
+      let ((_,ha),(_,hb)) := (← y.adds_ g s y.inner,← y.adds_ g after y.inner)
+      let [next] ← applyWith g ``Spec.Backs.of_sum [(`owes,owes),(`old,old),(`xs,list),(`nd,nd),(`real,real),(`still,still),
+        (`ha,ha),(`hb,hb)] | throwError "the ether for a sum"
+      return next
+    let (s,after) := (known.getArg! 0,(← instantiateMVars (← g.getType)).getArg! 3)
+    let (list,nd,real) ← y.listed g y.inner
+    let still ← y.still g s after list
+    let sum ← y.here g old
+    let ((_,hn),(_,ha)) := (← y.total_ g s (known.getArg! 1 |>.getArg! 3),← y.adds_ g s y.inner)
+    let ((_,hm),(_,hb)) := (← y.total_ g after,← y.adds_ g after y.inner)
+    let part ← mkAppM ``Spec.part_keeps #[sum,list,nd,real,still,hn,hm,ha,hb]
+    let next ← mkFreshExprSyntheticOpaqueMVar (← inferType part).bindingDomain!
+    g.assign (.app part next)
+    return next.mvarId!
+  let (h,g) ← next.intro `sum
+  let some g ← simplify g h | return
+  for h in ← compute g do for h in ← pieces h do
+    unless ← stated h do
+      if let some h ← ruled h xs none keys then settle h ps xs
+
 /-- One invariant holds after the transition. -/
 private partial def keepInvariant (i? : Option Spec.Invariant) (g : MVarId) (total : Option Expr) (ps : Array Paired) (xs : Array (Expr × List Expr)) :
     TacticM Unit := g.withContext do
@@ -2729,43 +2807,7 @@ where
     for h in fits do
       let some g' ← simplify g h | return
       g := g'
-    shareAt i.rule old g (keys.toList.map .fvar) xs
-  shareAt (r : Spec.Rule) (old : Expr) (g : MVarId) (keys : List Expr) (xs : Array (Expr × List Expr)) : TacticM Unit := do
-    let some y := (← sharesAt g r xs keys).head? | throwError "no sum"
-    let own := y.places.toArray.map fun (T,ks) => (toExpr T,ks)
-    let mut pair ← undecided g (y.inner.toArray.map (mkConst ``Unit,·))
-    for x in own do
-      for x' in xs do
-        if pair.isNone then pair ← undecided g #[x,x']
-    if let some (a,b) := pair then
-      let (yes,no) ← g.byCases (← g.withContext <| mkEq a b)
-      unless ← dead? no.mvarId do shareAt r old no.mvarId keys xs
-      unless ← dead? yes.mvarId do
-        let gone ← yes.mvarId.withContext do
-          for symm in [keys.contains b,!keys.contains b] do
-            if let some r ← observing? (substCore yes.mvarId yes.fvarId (symm := symm) (clearH := true)) then return some r
-          return none
-        if let some (σ,g) := gone then shareAt r (σ.apply old) g (keys.map σ.apply) (xs.map fun (t,ks) => (t,ks.map σ.apply))
-        else if let some (g,write) ← joinKeys yes.mvarId yes.fvarId then
-          shareAt r old g (keys.map write) (xs.map fun (t,ks) => (t,ks.map write))
-      return
-    let next ← g.withContext do
-      let known ← instantiateMVars (← inferType old)
-      let (s,after) := (known.getArg! 0,(← instantiateMVars (← g.getType)).getArg! 3)
-      let (list,nd,real) ← y.listed g y.inner
-      let still ← y.still g s after list
-      let sum ← y.here g old
-      let ((_,hn),(_,ha)) := (← y.total_ g s (known.getArg! 1 |>.getArg! 3),← y.adds_ g s y.inner)
-      let ((_,hm),(_,hb)) := (← y.total_ g after,← y.adds_ g after y.inner)
-      let part ← mkAppM ``Spec.part_keeps #[sum,list,nd,real,still,hn,hm,ha,hb]
-      let next ← mkFreshExprSyntheticOpaqueMVar (← inferType part).bindingDomain!
-      g.assign (.app part next)
-      return next.mvarId!
-    let (h,g) ← next.intro `sum
-    let some g ← simplify g h | return
-    for h in ← compute g do for h in ← pieces h do
-      unless ← stated h do
-        if let some h ← ruled h xs none keys then settle h ps xs
+    shareAt i.rule old ps g (keys.toList.map .fvar) xs
   /-- Decides which touched place the keys name, if any. -/
   split (g : MVarId) (keys : Array Expr) (xs : Array (Expr × List Expr)) : TacticM Unit := do
     for (t,ks) in xs do
@@ -2942,6 +2984,54 @@ private def commits (k : Known) (g : MVarId) (valid s us : Expr)
   let some (g,totals) ← invariants k g valid s xs | return
   g.withContext do
   sides k (← applyWith g ``Spec.commit_reaches [(`xs,← placeList xs)]) valid s usl xs totals
+
+/-- What `P.spec.owes` is, as an equation. -/
+private def Known.owed (k : Known) : MetaM Expr := do
+  mkExpectedTypeHint (← mkEqRefl (toExpr k.spec.owes))
+    (← mkEq (← mkAppM ``Core.Spec.owes #[← mkAppM ``Package.spec #[k.package]]) (toExpr k.spec.owes))
+
+/-- `Backs p s n` as a rule about the tables, if the source names an amount. -/
+private def Known.covers (k : Known) (claim : Expr) : MetaM Expr := do
+  mkAppOptM ``Spec.Backs.value #[none,claim.getArg! 1,claim.getArg! 2,none,none,← k.owed]
+
+/-- The ether covers what the source says about the final tables. -/
+private partial def backed (k : Known) (g : MVarId) (valid s us : Expr) (xs : Array (Expr × List Expr)) : TacticM Unit := do
+  let some o := k.spec.owes | throwError "nothing is owed"
+  let goal ← instantiateMVars (← g.getType)
+  if (goal.getArg! 2).isAppOf ``Exec.unspent then
+    for g in ← g.applyConst ``Exec.backs_unspent do
+      let (h,g) ← g.intro `paid
+      if let some g ← scatter g h then unless ← dead? g do backed k g valid s us xs
+    return
+  let some (g,_) ← invariants k g valid s xs | return
+  let after := goal.getArg! 1
+  g.withContext do
+  let some usl ← listLit? us | throwError "the updates are not a finite list"
+  let scene : Blame.Scene := {spec := k.spec, inputs := k.inputs, first := k.first, before := s, after}
+  let old ← match o.due with
+    | .value _ => pure none
+    | .sum _ _ => if k.first then pure none else (·.find? (·.2.isAppOf ``Spec.SumAt)) <$> factsOf
+  let total ← match o.due with
+    | .value _ => pure none
+    | .sum _ _ => if k.first then pure (some (toExpr 0)) else old.mapM fun (_,t) => return (← instantiateMVars t).getArg! 2 |>.appArg!
+  Blame.saying scene (.covered o (goal.getArg! 2) total) do
+  let ps ← if usl.isEmpty then pure #[] else k.paired valid s
+  match o.due with
+  | .value _ =>
+    let [holds] ← g.apply (← mkAppM ``Iff.mpr #[← k.covers goal])
+      | throwError "the ether"
+    for g in ← compute holds [``Spec.Rule.Holds] do for g in ← pieces g do
+      unless ← stated g do
+        if let some g ← ruled g xs none [] then settle g ps xs
+  | .sum tys part =>
+    let some rule := k.backed? | throwError "the ether for a sum"
+    let old ← if k.first then do
+        let blank ← blankSum g s 0 tys.length (toExpr ([] : List Spec.Ty)) (toExpr tys) (toExpr part)
+        mkAppM ``Spec.sum_at #[blank,← mkListLit (.const ``Nat []) [],mkConst ``True.intro]
+      else match old with
+        | some (h,_) => pure (.fvar h)
+        | none => throwError "the sum that the ether covers at entry is unknown"
+    shareAt rule old ps g [] xs (some (← k.owed))
 
 /-- Two names that a fact makes equal become one. -/
 private def merge? (g : MVarId) : MetaM (Option (FVarSubst × MVarId)) := g.withContext do
@@ -3444,8 +3534,12 @@ private def besides (k : Known) (u : Expr) (ps : List Expr) : MetaM (List Expr) 
     return some (← mkAppM ``Prod.mk #[toExpr t,← mkAppM ``Prod.mk #[← natList [],← valued u ps e]])
 
 /-- The writes that a claim about the final tables speaks about, as entries of tables. -/
-private def tablesOf_ (k : Known) (claim : Expr) : MetaM Expr := do
-  if claim.isLambda then return claim.bindingBody!.appArg!.appArg!
+private partial def tablesOf_ (k : Known) (claim : Expr) : MetaM Expr := do
+  if let .lam x ty body i := claim then
+    -- a source that says something about its ether adds a second half
+    if let some (tables,_) := body.and? then
+      return ← tablesOf_ k (if tables.isAppOf ``Eq then .lam x ty tables i else tables.appFn!)
+    return body.appArg!.appArg!
   unless claim.isAppOfArity ``Exec.Fills 3 do throwError "a claim about the final tables{indentExpr claim}"
   let some ps ← listLit? claim.appArg! | throwError "the writes are not a finite list{indentExpr claim}"
   let ps ← ps.mapM fun p => mkAppM ``Prod.mk #[(p.getArg! 2).getArg! 2,p.getArg! 3]
@@ -3516,6 +3610,14 @@ private def reached (k : Known) (g : MVarId) (us ps : Expr) (xs : Array (Expr ×
     for g in ← pieces g do
       let some (_,a,b) := (← instantiateMVars (← g.getType)).eq? | same g
       if a.isAppOfArity ``ite 5 && !b.isAppOfArity ``ite 5 then same (← g.applySymm) else same g
+
+/-- What the end of a path owes for its tables. -/
+private def closing (k : Known) (g : MVarId) (valid s us ps : Expr) (xs : Array (Expr × List Expr)) : TacticM Unit := do
+  if k.spec.owes.isNone then return ← reached k g us ps xs
+  let [tables,ether] ← (← g.replaceTargetDefEq (← instantiateMVars (← g.getType)).headBeta).applyConst ``And.intro
+    | throwError "the final tables"
+  reached k tables us ps xs
+  backed k ether valid s us xs
 
 /-- Replaces what these equations have on their left everywhere. -/
 private def rewriting (g : MVarId) (proofs : Array Expr) (more : List Name := []) (procs : List Name := []) :
@@ -3775,14 +3877,18 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
         let some (σ,y) ← identified y yes.fvarId | throwError "cannot identify the keys {a} and {b}"
         follow k y (σ.get valid).fvarId! (σ.get s).fvarId! seen
     else if offered then
-      let state :: old :: asks :: final :: _ ← g.applyConst ``Exec.Offered.opened | throwError "opened"
+      let q ← g.withContext <| instantiateMVars f.appFn!.appFn!.appArg!
+      let rule := if !q.isAppOf ``Spec.Request.send then ``Exec.Offered.opened
+        else if q.appArg!.isAppOf ``Option.none then ``Exec.Offered.opened_send else ``Exec.Offered.opened_capped
+      let state :: old :: asks :: final :: most ← g.applyConst rule | throwError "opened"
       old.assign (.fvar valid)
-      reached k final us ps xs
+      if rule == ``Exec.Offered.opened_capped then if let le :: _ := most then discharge le
+      closing k final (.fvar valid) (.fvar s) us ps xs
       for g in ← compute asks (k.method :: wire) do same g
       commits k state (.fvar valid) (.fvar s) us xs
     else if ended then
       let state :: values :: events :: final :: _ ← g.applyConst ``Exec.Ended.settle | throwError "settle"
-      reached k final us ps xs
+      closing k final (.fvar valid) (.fvar s) us ps xs
       for g in ← compute values (k.method :: wire) do same g
       for g in ← compute events ([``Abi.log,``Abi.entries] ++ wire) do same g
       commits k state (.fvar valid) (.fvar s) us xs
@@ -4061,6 +4167,7 @@ private def oneSpelling (g : MVarId) (atoms : Array Expr) : MetaM (MVarId × Arr
 /-- The method speaks of the balance. The code also compares the balance when it sends ether, and there
 what was paid is one more unknown that only makes the search longer. -/
 private def Known.funds (k : Known) : MetaM Bool := do
+  if k.spec.owes.isSome then return true
   let some c := (← getEnv).find? k.method | return false
   return c.value?.any (·.getUsedConstants.contains ``Spec.Ambient.balance)
 
@@ -4401,14 +4508,18 @@ private def prepare (k : Known) (g : MVarId) (path eqs : FVarId) (more : Array E
           goal := g'
   prepareWords k goal path more
 
+/-- What gives the words of a call their normal form. -/
+private def heard_ : List Name := [``Exec.Out.den,``Exec.Mem.den,``Exec.Chunk.den,``Exec.Src.den,``Exec.SLog.den,``Exec.slice_word,``Exec.logged,
+  ``List.reverse_cons,``List.reverse_nil,``List.nil_append,``List.cons_append,``List.flatMap_cons,``List.flatMap_nil,
+  ``List.append_nil] ++ facts_
+
 /-- Assigns `?x` in `e = ?x` the normal form of `e`. -/
 private def normal (k : Known) (reads : Array Expr) (g : MVarId) : MetaM Unit := g.withContext do
   let some (_,a,b) := (← instantiateMVars (← g.getType)).eq? | throwError "no equation"
-  let (v,proof) ← simpTerm a false ([k.leaf,k.low,``Exec.Out.den,``Exec.Mem.den,``Exec.Chunk.den,``Exec.Src.den,
-    ``Exec.SLog.den,``Exec.slice_word,``Exec.Leaf.before,``Exec.Leaf.since,``Exec.Leaf.past,``Exec.Leaf.tables,
+  let ether := if k.spec.owes.isSome then [``Exec.newest,``Exec.unspent_zero] else []
+  let (v,proof) ← simpTerm a false ([k.leaf,k.low,``Exec.Leaf.before,``Exec.Leaf.since,``Exec.Leaf.past,``Exec.Leaf.tables,
     ``Exec.Val.tables,``List.dropWhile,``List.takeWhile,``List.isEmpty,``List.tail,``Exec.Leaf.calls,``Exec.Sent.heard,
-    ``Exec.Sent.asks,``Exec.logged,``List.reverse_cons,``List.reverse_nil,``List.nil_append,
-    ``List.cons_append,``List.flatMap_cons,``List.flatMap_nil,``List.append_nil] ++ facts_) reads
+    ``Exec.Sent.asks] ++ heard_ ++ ether) reads
   unless ← isDefEq b v do throwError "the result has no normal form"
   g.assign proof
 
@@ -4435,6 +4546,20 @@ private def ending (k : Known) (part : Bool) (rest : List MVarId) : MetaM (MVarI
     return (← filled k apart agree,size)
   let [size,agree] := open_ | throwError "the end of a path"
   return (agree,size)
+
+/-- Settles what the final tables have to satisfy. Only a source that says something about its ether adds to it. `normal`
+finds the normal form of the ether. -/
+private def covering (k : Known) (gs : List MVarId) (normal : MVarId → MetaM Unit) : MetaM (List MVarId) := do
+  let (into,rest) ← gs.partitionM fun g => return (← g.getTag).componentsRev.headD .anonymous == `into
+  let [into] := into | throwError "the final tables"
+  let founds := (← instantiateMVars (← into.getType)).bindingBody!.isForall && k.kind == .returned && k.first
+  if k.spec.owes.isNone then
+    let [owes] ← into.applyConst (if founds then ``Exec.free_founds else ``Exec.free_into) | throwError "the final tables"
+    owes.refl
+  else
+    let same :: _ ← into.applyConst (if founds then ``Exec.owed_founds else ``Exec.owed_into) | throwError "the final tables"
+    normal same
+  return rest
 
 /-- Puts the answers of a path into the flow of the specification. -/
 private def answers (g : MVarId) : MetaM MVarId := g.withContext do
@@ -4621,6 +4746,30 @@ private def later_ (k : Known) (g : MVarId) (σ later valid s : FVarId) : MetaM 
   let (sub,xs,g) ← g.withContext <| g.generalizeHyp #[{expr := state, xName? := `s}] hyps
   let #[s] := xs | throwError "later"
   return (g,(sub.get h).fvarId!,s)
+
+/-- What the source says about the ether, given for the tables `s`, as facts about the entries of `s`. The proof that a sum
+over records has some total stays in the context. -/
+private def backing (k : Known) (g : MVarId) (s : FVarId) : TacticM (Option MVarId) := do
+  let some o := k.spec.owes | return some g
+  let mut g := g
+  for (h,t) in ← g.withContext factsOf do
+    unless t.isAppOfArity ``Spec.Backs 3 do continue
+    -- other tables are those before a call that left methods open, and nothing speaks about them any more
+    if t.getArg! 1 != .fvar s then
+      g ← g.clear h
+      continue
+    match o.due with
+    | .value _ =>
+      let (p,g') ← note g (← g.withContext do mkAppM ``Iff.mp #[← k.covers t,.fvar h]) `purse
+      let some g' ← simplify (← g'.clear h) p [``Spec.Rule.Holds] | return none
+      g := g'
+    | .sum .. =>
+      let (p,g') ← note g (← g.withContext do mkAppM ``Spec.Backs.sum #[.fvar h,← k.owed]) `purse
+      let #[c] ← (← g'.clear h).cases p | throwError "the ether for a sum"
+      let some p := c.fields[1]? | throwError "the ether for a sum"
+      let some g' ← scatter c.mvarId p.fvarId! `backed | return none
+      g := g'
+  return some g
 
 /-- What is known about these numbers alone excludes every value. -/
 private def nowhere (g : MVarId) (these : Array Expr) : MetaM Bool := do
@@ -4949,6 +5098,7 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
   let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome (passes := ← k.passes)
   let g ← stage "pinned" <| pinned g
   after k g fun g => do
+  let some g ← stage "backing" <| backing k g s | return
   let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let g? ← match free with
     | some free => stage "limits" <| limited k g (rests free) first
@@ -5032,11 +5182,24 @@ private def clocked (k : Known) (g : MVarId) (ticks : MetaM Expr) : MetaM MVarId
       (← mkAppM ``LT.lt #[time,mkNatLit (2^n)])) `clock
   return g
 
+/-- What is known about the contract's ether: at entry it covered the tables without what this call paid, and `spent` says what
+the calls of the path left. Both are facts from here on. -/
+private def spending (k : Known) (g : MVarId) (reads : Array Expr) (free spent : FVarId) : MetaM (Option MVarId) := do
+  let (_,g) ← note g (← g.withContext <| mkAppM ``Package.Free.backs #[.fvar free]) `backed
+  let proof ← g.withContext do mkAppM ``Exec.Leaf.Spends.known #[.fvar spent,← k.owed]
+  let (h,g) ← note g proof `backed
+  let some (h,g) ← simpFact (← g.clear spent) h false ([k.leaf,k.low,``Exec.Spent,``Exec.newest,``Exec.Leaf.past,``List.tail,``Exec.shut_only,``Exec.open_only] ++ heard_) reads
+    | return none
+  let left ← g.withContext do instantiateMVars (← h.getType)
+  if (left.find? (·.isAppOf ``Exec.Spent)).isSome then throwError "what the calls left of the ether{indentExpr left}"
+  scatter g h `backed
+
 /-- One path of one method. -/
 def path (k : Known) (g : MVarId) : TacticM Unit := do
-  let (xs,g) ← g.introN 9 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free,`later]
+  let (xs,g) ← g.introN 10 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free,`later,`spent]
   closed g fun g => do
-  let #[_,σ,s,wf,valid,path,eqs,free,later] := xs | throwError "the condition has no path"
+  let #[_,σ,s,wf,valid,path,eqs,free,later,spent] := xs | throwError "the condition has no path"
+  let g ← if k.spec.owes.isNone then g.clear spent else pure g
   let g ← clocked k g (mkAppM ``Package.Free.tick #[.fvar free])
   let (path,g) ← if k.offers then pure (path,g) else do
     let (answered,g) ← g.intro `answered
@@ -5054,6 +5217,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
       let mem := mkApp2 (← mkAppM ``Package.Free.opens #[.fvar free]) e (← mkEqRefl (← mkAppM ``Option.some #[e]))
       pure #[← mkExpectedTypeHint (← mkAppM ``List.eq_of_mem_singleton #[mem]) slot]
   let some (g,reads) ← stage "prepare" <| prepare k g path eqs more | return
+  let some g ← if k.spec.owes.isNone then pure (some g) else spending k g reads free spent | return
   let short := [``Exec.least,k.method,``Abi.words,``Spec.flat,``Abi.Wire.words] ++ inputs_
   let lie := ``Abi.inside :: short
   let long := fun (g : MVarId) => do
@@ -5064,19 +5228,21 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     let some (h,g) ← simpFact g h true short | return none
     scatter g h
   if k.offers && k.texts.isSome then
-    let (sent :: is :: open_ :: old :: hs :: tables :: rs :: rest) ← g.applyConst ``Exec.offers_written | throwError "offered"
+    let (sent :: is :: gas :: open_ :: old :: hs :: tables :: rs :: rest) ← g.applyConst ``Exec.offers_written | throwError "offered"
     sent.refl
-    for g in [is,open_,old,hs,tables,rs] do normal k reads g
+    let rest ← covering k rest (normal k reads)
+    for g in [is,gas,open_,old,hs,tables,rs] do normal k reads g
     let [size,agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "offered"
     long size
     let some agree ← given agree | return
     return ← cases_ k (← agree.tryClear free) wf σ valid s later
   if k.offers then
     let part := !k.computed.isEmpty
-    let (sent :: is :: open_ :: old :: hs :: tables :: rs :: single :: rest) ←
+    let (sent :: is :: gas :: open_ :: old :: hs :: tables :: rs :: single :: rest) ←
       g.applyConst (if part then ``Exec.offered_computed else ``Exec.asks_offered) | throwError "offered"
     sent.refl; single.refl
-    for g in [is,open_,old,hs,tables,rs] do normal k reads g
+    let rest ← covering k rest (normal k reads)
+    for g in [is,gas,open_,old,hs,tables,rs] do normal k reads g
     let (agree,size) ← ending k part rest
     long size
     return ← cases_ k (← agree.tryClear free) wf σ valid s later
@@ -5119,6 +5285,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     if k.texts.isSome then
       let (kind :: is :: old :: hs :: tables :: ls :: rs :: rest) ← g.applyConst ``Exec.asks_written | throwError "returned"
       kind.refl
+      let rest ← covering k rest (normal k reads)
       for g in [is,old,hs,tables,ls,rs] do stage "normal" <| normal k reads g
       let [size,agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
       stage "long" <| long size
@@ -5129,6 +5296,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     let (kind :: is :: old :: hs :: tables :: ls :: rs :: single :: rest) ←
       g.applyConst (if part then ``Exec.asks_computed else ``Exec.asks_returned) | throwError "returned"
     kind.refl; single.refl
+    let rest ← covering k rest (normal k reads)
     for g in [is,old,hs,tables,ls,rs] do stage "normal" <| normal k reads g
     let (agree,size) ← ending k part rest
     stage "long" <| long size
@@ -5512,6 +5680,7 @@ def founding (k : Known) (g : MVarId) : TacticM Unit := do
     if k.texts.isSome then
       let (kind :: ls :: rs :: rest) ← g.applyConst ``Exec.founds_written | throwError "returned"
       kind.refl
+      let rest ← covering k rest (normal k reads)
       for g in [ls,rs] do normal k reads g
       let [size,agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
       long size
@@ -5521,6 +5690,7 @@ def founding (k : Known) (g : MVarId) : TacticM Unit := do
     let (kind :: ls :: rs :: single :: rest) ←
       g.applyConst (if part then ``Exec.founds_computed else ``Exec.founds_returned) | throwError "returned"
     kind.refl; single.refl
+    let rest ← covering k rest (normal k reads)
     for g in [ls,rs] do normal k reads g
     let (agree,size) ← ending k part rest
     long size

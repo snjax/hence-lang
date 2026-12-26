@@ -347,7 +347,7 @@ def Globals.held (g : Globals) (sc : Scope) : Term → Option String
 
 /-- What the reader says to every place where a sum over records cannot stand. -/
 def oneSum : String :=
-  "a sum over records stands in an invariant, alone on one side of ==, as in sum(Member.shares) == total. \
+  "a sum over records stands in an invariant, alone on one side of ==, as in sum(Member.shares) == total, or alone before <= self.balance. \
     For a limit, keep the sum in a field and limit that field, total <= 100"
 
 /-- Whether `how x in set` goes over records or over all values of a type, and not over the members of an `enum`. -/
@@ -783,10 +783,10 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       writable
       let some shapes := g.events.lookup name | throw s!"unknown event {name}"
       return (.step line [] (.emit name (← g.arguments sc name shapes args)),sc,none)
-    | .send line to amount gas why =>
+    | .send line to amount gas during why =>
       writable
       let to ← g.cast ⟨.address,none⟩ (← g.expr sc to)
-      return (.step line [] (.send (← to.one) (← (← g.expr sc amount).nat) gas (← g.reason sc why)),sc,none)
+      return (.step line [] (.send (← to.one) (← (← g.expr sc amount).nat) gas during (← g.reason sc why)),sc,none)
     | .perform line what =>
       if let .term (.app f _) := what then
         unless defs.any (·.name == f) do throw s!"unknown transition {f}, a transition is declared before it is used"

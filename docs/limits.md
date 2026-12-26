@@ -24,7 +24,7 @@ One form is accepted and can surprise you: `return Player(a)` returns [the key o
 
 An [invariant](reference/invariants.md) or a [property](checking/properties.md) cannot speak about:
 
-* **the ether of the contract,** `self.balance`. Keep [what the contract owes](reference/invariants.md) in a field,
+* **the ether of the contract,** except that it [covers what the contract owes](reference/invariants.md#the-ether-that-the-contract-owes), `held <= self.balance`. A property and a contract with upgrades cannot say this,
 * **the balance of a token,** or any other answer of another contract,
 * **the current call,** such as its result or its caller. A rule about it is a `require`,
 * **two records at a time.** A field between them often helps, or a [sum over a part of the records](reference/invariants.md#the-sum-over-a-part-of-the-records).

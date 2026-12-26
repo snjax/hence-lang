@@ -132,6 +132,8 @@ def report(found, package):
     if found["premises"]:
         yield from item("Assumptions about other contracts",
                         *(f"{p['assumption']}, {place(p)}: {p['condition']}" for p in found["premises"]))
+    if found.get("ether"):
+        yield from item("Ether that the contract always has", *(f"{e['contract']}, {place(e)}: {e['condition']}" for e in found["ether"]))
     if found["computed"]:
         yield from item("Fields without a storage slot, because an invariant gives their value",
                         *(f"{c['table']} of {c['contract']}, {place(c)}: {c['condition']}" for c in found["computed"]))
@@ -165,6 +167,9 @@ def meaning(o):
     for i in rules:
         which = f"{'the invariant' if len(rules) == 1 else 'one of several invariants, that'}{f' in {place(i)}' if i.get('line') else ''}: {i.get('text') or i['condition']}"
         yield f"The call can break {which}" if example else f"It is not proved that the call keeps {which}"
+    if debt := o.get("owes"):
+        which = f"the invariant{f' in {place(debt)}' if debt.get('line') else ''}: {debt.get('text') or debt['condition']}"
+        yield f"The call can leave less ether than it owes, against {which}" if example else f"It is not proved that the ether of the contract covers what it owes, by {which}"
     for u in fields:
         yield (f"The invariants allow more than one value for {u['field']}, such as {u['values'][0]} and {u['values'][1]}" if u["values"]
                else f"It is not proved that the invariants allow only one value for {u['field']}")
@@ -177,8 +182,11 @@ def meaning(o):
         yield "For example with"
         if example["call"]:
             yield "  " + ", ".join(f"{k} = {v}" for k, v in example["call"])
-        yield "  " + ", ".join(f"{k} {a}" if a == b else f"{k} {'?' if a is None else a} → {'?' if b is None else b}"
-                               for k, a, b in example["state"])
+        if example["state"]:
+            yield "  " + ", ".join(f"{k} {a}" if a == b else f"{k} {'?' if a is None else a} → {'?' if b is None else b}"
+                                   for k, a, b in example["state"])
+        if debt and debt.get("ether") is not None:
+            yield f"  and the contract has {debt['ether']} wei"
         if example["sampled"]:
             yield "The search tried some facts on samples only, so check these numbers before you rely on them"
 

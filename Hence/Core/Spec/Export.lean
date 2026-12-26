@@ -88,8 +88,9 @@ private def Step.fields : Step → List (String × Json)
   | .emit e args => [("op","emit"),("event",e),("args",list Expr.json args)]
   | .call target m args v trust during why => why.behind [("op","call"),("target",target.json),("method",m.json),
       ("args",list Expr.json args),("value",v.json),("trust",trust.json),("during",list Json.str during)]
-  | .send target v gas why => why.behind (([("op","send"),("target",target.json),("value",v.json)] : List (String × Json)) ++
-      gas.toList.map fun g => ("gas",Lean.toJson g))
+  | .send target v gas during why => why.behind <|
+      (if during.isEmpty then id else (· ++ [("during",list Json.str during)])) <|
+        (([("op","send"),("target",target.json),("value",v.json)] : List (String × Json)) ++ gas.toList.map fun g => ("gas",Lean.toJson g))
   | .create c inputs args v why => why.behind [("op","create"),("contract",c),("inputs",list Slot.json inputs),
       ("args",list Expr.json args),("value",v.json)]
 
@@ -116,6 +117,10 @@ private def Rule.json : Rule → Json
     | some (t,_,e) => tag "sum" [t,e.json]
     | none => tag "adds" [list Ty.json outer,list Ty.json keys,part.json,total.json]
   | .grows x y => tag "grows" [x.json,y.json]
+
+private def Due.json : Due → Json
+  | .value e => tag "value" [e.json]
+  | .sum keys part => tag "sum" [list Ty.json keys,part.json]
 
 private def Table.json (t : Table) : Json := .mkObj
   [("name",t.name),("group",t.group),("keys",list Ty.json t.keys),("value",t.value.json)]
@@ -147,6 +152,20 @@ def Spec.assumesJson (p : Spec) : Lean.Json := Spec.list (fun a => .mkObj <|
     | .ok (args,vs) => [(if a.method.inputs.isEmpty then "witness" else "sample",Lean.Json.mkObj [("arguments",Spec.list Spec.nat args),("answer",Spec.list Spec.nat vs)])]
     | .error _ => []) p.assumes
 
+/-- A sum in the words of the source. `known` has the names of the outer keys. -/
+private def summed (p : Spec) (known : List (String × Option Nat)) (tys : List Spec.Ty) (part : Spec.Expr) : String :=
+  let each := (List.range tys.length).map fun i => s!"x{i+1}"
+  s!"sum over {String.intercalate ", " each} \{ {part.print p (known ++ each.zip (tys.map (·.bound))) 0} }"
+
+/-- What the contract owes in ether, in the words of the source. -/
+def Spec.Owed.amount (p : Spec) (o : Spec.Owed) : String := match o.due with
+  | .value e => e.print p [] 0
+  | .sum tys part => (Spec.Rule.sum [] tys part (.lit 0)).whole?.elim (summed p [] tys part) fun (t,_) => s!"sum({t})"
+
+def Spec.Owed.print (p : Spec) (o : Spec.Owed) : String := match o.due with
+  | .value e => (Spec.Expr.op .le e (.ctx .balance)).print p [] 0
+  | .sum .. => s!"{o.amount p} <= self.balance"
+
 /-- A claim in the words of the source. Its exceptions belong to it and are never left out. -/
 def Spec.Claim.print (p : Spec) (c : Spec.Claim) : String :=
   let text := match c.rule with
@@ -158,10 +177,9 @@ def Spec.Claim.print (p : Spec) (c : Spec.Claim) : String :=
       | some (t,_,e) => s!"sum({t}) == {e.print p [] 0}"
       | none =>
         let keys := (List.range outer.length).map fun i => s!"k{i+1}"
-        let each := (List.range tys.length).map fun i => s!"x{i+1}"
         let start := if keys.isEmpty then "" else s!"for every {String.intercalate ", " keys}: "
-        let known := (keys ++ each).zip ((outer ++ tys).map (·.bound))
-        s!"{start}sum over {String.intercalate ", " each} \{ {part.print p known 0} } == {total.print p (known.take keys.length) 0}"
+        let known := keys.zip (outer.map (·.bound))
+        s!"{start}{summed p known tys part} == {total.print p known 0}"
     | .grows a (.lit 1) => s!"nondecreasing({a.print p [] 0})"
     | .grows a b => s!"nondecreasing({(Spec.Expr.op .div a b).print p [] 0})"
   if c.except.isEmpty then text else s!"{text} except ({String.intercalate ", " c.except})"
@@ -169,8 +187,9 @@ def Spec.Claim.print (p : Spec) (c : Spec.Claim) : String :=
 def Spec.Claim.json (p : Spec) (c : Spec.Claim) : Lean.Json := .mkObj
   [("line",c.line),("text",c.print p),("except",Spec.list Lean.Json.str c.except)]
 
-def Spec.json (p : Spec) : Lean.Json := .mkObj
-  [("format","hence-core-spec/1"),("name",p.name),
+def Spec.json (p : Spec) : Lean.Json :=
+  let fields : List (String × Lean.Json) := [
+   ("format","hence-core-spec/1"),("name",p.name),
    ("tables",Spec.list Spec.Table.json p.tables),
    -- Tables that only count, and the most that one entry adds to one of their values.
    ("counters",Spec.list (fun (t,n) => .mkObj [("table",t),("step",Spec.nat n)]) p.counters),
@@ -178,9 +197,14 @@ def Spec.json (p : Spec) : Lean.Json := .mkObj
    ("invariants",Spec.list (fun i => .mkObj [("line",Spec.nat i.line),("rule",i.rule.json)]) p.invariants),
    ("events",Spec.list Spec.Event.json p.events),("errors",Spec.list Spec.ErrorDecl.json p.errors),
    ("constructor",p.creation.json),("methods",Spec.list Spec.Method.json p.methods),
-   ("receive",match p.receive with | some m => m.json | none => .null)] |> fun j =>
-  (if p.any then (·.setObjVal! "any" (.bool true)) else id) <|
-  if p.decoding == {} then j else j.setObjVal! "decoding" (.mkObj [("short",p.decoding.short),("created",p.decoding.created),("wide",p.decoding.wide),("answers",p.decoding.answers)])
+   ("receive",match p.receive with | some m => m.json | none => .null)]
+  -- the least ether of the contract, which is no rule about its fields
+  let ether : List (String × Lean.Json) := p.owes.toList.map fun o =>
+    ("owes",.mkObj [("line",Spec.nat o.line),("text",o.print p),("due",o.due.json)])
+  let any : List (String × Lean.Json) := if p.any then [("any",.bool true)] else []
+  let decoding : List (String × Lean.Json) := if p.decoding == {} then [] else
+    [("decoding",.mkObj [("short",p.decoding.short),("created",p.decoding.created),("wide",p.decoding.wide),("answers",p.decoding.answers)])]
+  .mkObj (fields ++ ether ++ any ++ decoding)
 
 /-- The old specification comes whole, because the lines of the upgrade speak about its state. -/
 def Spec.Upgrade.json (u : Spec.Upgrade) : Lean.Json := .mkObj

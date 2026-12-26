@@ -44,7 +44,7 @@ theorem Expr.flat_eval {s t : State} {c d : Ctx} {env env' : List Nat} : ∀ e :
 def Body.latch (es : List Expr) : Body → Bool
   | .stop | .ret _ => false
   | .step _ _ (.require test _) rest => es.contains test || rest.latch es
-  | .step _ _ (.call _ _ _ _ _ during _) rest => during.isEmpty && rest.latch es
+  | .step _ _ (.call _ _ _ _ _ during _) rest | .step _ _ (.send _ _ _ during _) rest => during.isEmpty && rest.latch es
   | .step _ _ _ rest => rest.latch es
   | .branch _ _ yes no _ => yes.latch es && no.latch es
   | .inline _ _ _ _ body _ => body.latch es
@@ -53,7 +53,7 @@ def Body.latch (es : List Expr) : Body → Bool
 def Body.latches : Body → List Expr
   | .stop | .ret _ => []
   | .step _ _ (.require test _) rest => if test.flat && !test.fields.isEmpty then test :: rest.latches else rest.latches
-  | .step _ _ (.call _ _ _ _ _ during _) rest => if during.isEmpty then rest.latches else []
+  | .step _ _ (.call _ _ _ _ _ during _) rest | .step _ _ (.send _ _ _ during _) rest => if during.isEmpty then rest.latches else []
   | .step _ _ _ rest => rest.latches
   | .branch _ _ yes no _ => yes.latches ++ no.latches
   | .inline _ _ _ _ body _ => body.latches
@@ -78,7 +78,7 @@ variable {p : Core.Spec} {first : Bool} {c : Ctx} {es : List Expr} {s : State}
 
 /-- Not a call that leaves methods open. -/
 private def Closed : Step → Prop
-  | .call _ _ _ _ _ during _ => during = []
+  | .call _ _ _ _ _ during _ | .send _ _ _ during _ => during = []
   | _ => True
 
 private abbrev Ends (s : State) (next : Frame → Flow) : Prop := ∀ g : Frame, g.state = s → (next g).Dead
@@ -96,7 +96,16 @@ private theorem step_dead {st : Step} (closed : Closed st) {next : Frame → Flo
       | (intro t a; dsimp only)
       | split
     all_goals contradiction
-  | bind | choose | require | write | emit | send | create =>
+  | send target value gas during why =>
+    obtain rfl : during = [] := closed
+    dsimp only [Step.run]
+    repeat' first
+      | trivial
+      | exact go _ here
+      | (intro t a; dsimp only)
+      | split
+    all_goals contradiction
+  | bind | choose | require | write | emit | create =>
     dsimp only [Step.run]
     repeat' first
       | trivial
@@ -125,7 +134,10 @@ private theorem body_dead (flat : ∀ e ∈ es, e.flat = true) (shut : Shut es s
     | call target sig as value trust during why =>
       simp only [Body.latch,Bool.and_eq_true,List.isEmpty_iff] at h
       exact step_dead (st := .call target sig as value trust during why) h.1 (ih h.2) f here
-    | bind | choose | write | emit | send | create =>
+    | send target value gas during why =>
+      simp only [Body.latch,Bool.and_eq_true,List.isEmpty_iff] at h
+      exact step_dead (st := .send target value gas during why) h.1 (ih h.2) f here
+    | bind | choose | write | emit | create =>
       refine step_dead ?_ (ih h) f here
       trivial
   | branch line test yes no rest iy in_ ir =>

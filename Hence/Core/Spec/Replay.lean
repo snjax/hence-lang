@@ -1050,15 +1050,26 @@ def Step.play (p : Spec) (first : Bool) (c : Ctx) (g : Seat) (next : Seat → Op
         | some none => g.failed .empty
         | none => none
     | _, _, _ => g.failed .empty
-  | .send target value gas why => match g.frame.eval c target, g.frame.eval c value with
+  | .send target value gas during why => match g.frame.eval c target, g.frame.eval c value with
     | some a, some v =>
-      if 2^256 ≤ v then g.failed .empty else match g.calls with
-        | x :: rest =>
-          if x.request = .send a v gas ∧ x.window.isNone then match x.reply with
-            | .returned _ => next {g with calls := rest}
-            | .failed said => {g with calls := rest}.failed (why.eval p g.frame c said)
-          else none
+      if 2^256 ≤ v then g.failed .empty else
+      let answer (h : Seat) : Reply → Option Result
+        | .returned _ => next h
+        | .failed said => h.failed (why.eval p g.frame c said)
+      if during = [] then match g.calls with
+        | x :: rest => if x.request = .send a v gas ∧ x.window.isNone then answer {g with calls := rest} x.reply else none
         | [] => none
+      else match g.store.commit p first g.updates with
+        | some (some l) => match g.calls with
+          | x :: rest => match x.window with
+            | some (seen,ms) =>
+              if x.request = .send a v gas ∧ l.same seen ∧ during = ms then
+                answer {g with store := x.store, updates := [], calls := rest} x.reply
+              else none
+            | none => none
+          | [] => none
+        | some none => g.failed .empty
+        | none => none
     | _, _ => g.failed .empty
   | .create name inputs es value why => match g.frame.evalAll c es, g.frame.eval c value with
     | some vs, some v =>
@@ -1173,8 +1184,11 @@ theorem step_play {p : Spec} {first : Bool} {c : Ctx} {st : Step} {g : Seat} {ne
       dsimp only
       split at h
       · next big => rw [ite_eq_left big]; exact Seat.failed_sound h
-      · next big =>
-        rw [ite_eq_right big]
+      next big =>
+      rw [ite_eq_right big]
+      split at h
+      · next closed =>
+        rw [ite_eq_left closed]
         split at h
         · next x rest calls =>
           rw [calls]
@@ -1185,6 +1199,35 @@ theorem step_play {p : Spec} {first : Bool} {c : Ctx} {st : Step} {g : Seat} {ne
             · next e => rw [e]; exact go _ _ h
             · next e => rw [e]; exact Seat.failed_sound h
           · cases h
+        · cases h
+      · next closed =>
+        rw [ite_eq_right closed]
+        split at h
+        · next l committed =>
+          have := Store.commit_sound committed
+          simp only [Seat.frame] at this ⊢
+          rw [this]
+          dsimp only
+          split at h
+          · next x rest calls =>
+            rw [calls]
+            split at h
+            · next seen ms window =>
+              split at h
+              · next ok =>
+                obtain ⟨req,same,rfl⟩ := ok
+                refine ⟨req.symm,by simp [Heard.shown,window,Store.same_sound same],?_⟩
+                split at h
+                · next e => rw [e]; exact go _ _ h
+                · next e => rw [e]; exact Seat.failed_sound h
+              · cases h
+            · cases h
+          · cases h
+        · next committed =>
+          have := Store.commit_sound committed
+          simp only [Seat.frame] at this ⊢
+          rw [this]
+          exact Seat.failed_sound h
         · cases h
     · next none_ =>
       split

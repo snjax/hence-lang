@@ -90,9 +90,12 @@ structure Starts (cs : List Child) (static : Bool) (w : Chain) (C : Child) (o : 
   writes : static = false
   drift : Drift static w o.world
   lawful : o.Lawful
+  /-- Only for packages that count their ether. The creator pays, and that is none of these contracts: a transaction has
+      a sender without code, and other code creates with its own address. What our own code creates is in `Own.adopt`. -/
+  payer : ∀ D, (o.sender,D) ∈ w.ours → ¬ D.package.CountsEther
 
 /-- A new transaction begins, in the same or in a later block. Balances may
-    have changed in any way. -/
+    have changed in any way, but see `keeps`. -/
 structure Opens (cs : List Child) (w : Chain) (k : State) : Prop where
   code : ∀ a C, (a,C) ∈ w.ours → k.ledger.code a = w.state.ledger.code a
   storage : ∀ a C, (a,C) ∈ w.ours → k.ledger.state.current a = w.state.ledger.state.current a
@@ -102,6 +105,16 @@ structure Opens (cs : List Child) (w : Chain) (k : State) : Prop where
   sized : Sized k
   /-- Only for packages that declare `clock`. -/
   ticks : ∀ C ∈ cs, C.package.Ticks (blockTime k)
+  /-- Only for packages that count their ether. The world `k` is there before the first payment of the transaction.
+      Our contracts have not paid for anything since `w`: an account with code is no sender of a transaction, so it pays
+      neither its value nor its gas. What arrives without a transaction only adds to a balance. -/
+  keeps : ∀ a C, (a,C) ∈ w.ours → C.package.CountsEther → w.state.ledger.balance a ≤ k.ledger.balance a
+
+/-- A first transaction, while there is no contract of ours. -/
+theorem Opens.first {j : State} (ether : supply j.ledger.balance < modulus) (sized : Sized j)
+    (ticks : ∀ C ∈ cs, C.package.Ticks (blockTime j)) : Opens cs ⟨j,[]⟩ j :=
+  ⟨fun _ _ m => absurd m List.not_mem_nil,fun _ _ m => absurd m List.not_mem_nil,fun _ _ m => absurd m List.not_mem_nil,ether,sized,ticks,
+    fun _ _ m => absurd m List.not_mem_nil⟩
 
 /-! ### What our contracts did -/
 
@@ -293,13 +306,13 @@ theorem Standing.empty [Hash] {cs : List Child} {before : List Bytes} (j : State
   ⟨fun _ _ m => absurd m List.not_mem_nil,fun _ _ _ m => absurd m List.not_mem_nil,fun _ _ m => absurd m List.not_mem_nil,
     fun _ _ m => absurd m List.not_mem_nil,fun _ _ h => absurd rfl h,fun _ _ _ h => nomatch h⟩
 
-/-- The contract was in a phase it can be in, and did what the specification
+/-- The contract was in a phase it can be in before it got the payment, and did what the specification
     says for this phase. -/
 structure Visit.Meets [Hash] (asked : List Bytes) (v : Visit) (F : Origins := .none) : Prop where
   exact : v.exact = true
-  phase : ∃ φ, v.contract.package.At asked (account v.frame.owner v.world) φ ∧
+  phase : ∃ φ, v.contract.package.At asked (prior v.frame.owner v.world v.frame) φ ∧
     ∀ s, φ = .idle s → Since v.contract.package v.frame.owner (F v.frame.owner v.contract) s
-  acts : ∀ φ, v.contract.package.At asked (account v.frame.owner v.world) φ →
+  acts : ∀ φ, v.contract.package.At asked (prior v.frame.owner v.world v.frame) φ →
     ∃ ψ, v.contract.package.Acts asked v.world v.frame φ v.talks v.result ψ ∧
       v.contract.package.At asked (account v.frame.owner v.result.pending) ψ
   /-- Nobody whom it called was short of gas because of it. Otherwise a contract could make each call fail
@@ -329,7 +342,7 @@ def _root_.Hence.Core.Package.bound (P : Package) (G : Group) (r : Ours) : Says
 
 /-- All requests and answers of this visit are like this. Its libraries were there, or their accounts were empty. -/
 def Visit.Bound [Hash] (asked : List Bytes) (G : Group) (v : Visit) : Prop :=
-  (∀ φ, v.contract.package.At asked (account v.frame.owner v.world) φ →
+  (∀ φ, v.contract.package.At asked (prior v.frame.owner v.world v.frame) φ →
     v.contract.package.Honest asked v.frame.owner (v.contract.package.bound G v.ours)
       (v.contract.package.flow (ctx v.world v.frame) (Abi.input v.contract.package.spec v.frame.data) φ)
       (v.contract.package.foreign v.talks)) ∧
@@ -534,8 +547,8 @@ structure Fair (me : Address) (R : Rules) (t : Call) (b : Outcome) : Prop where
   warm : Warmer t.entry b.pending
   codes : CodeStays t.entry b.pending
   sized : Sized b.pending
-  keeps : R.Inv (account me t.entry) → R.Inv (account me b.pending) ∧
-    R.Rel (account me t.entry) (account me b.pending)
+  keeps : R.Inv (prior me t.entry t.child) → R.Inv (account me b.pending) ∧
+    R.Rel (prior me t.entry t.child) (account me b.pending)
   static : t.child.readOnly = true → account me b.pending = account me t.entry
 
 def Fairly (me : Address) (R : Rules) (vs : List Talk) : Prop :=
@@ -543,9 +556,9 @@ def Fairly (me : Address) (R : Rules) (vs : List Talk) : Prop :=
 
 /-- If the contract rests, its storage holds a state that the specification reaches, from the creation or from a state
     after which the limits hold. -/
-def Past (P : Package) [Hash] (asked : List Bytes) (me : Address) (j : State) : Prop :=
+def Past (P : Package) [Hash] (asked : List Bytes) (me : Address) (x : Account) : Prop :=
   ∃ o : Origin, (∀ S, o = some S → ∀ s, S s → ∀ t, Onward P me s t → ∀ l ∈ P.limits, l.Holds t) ∧
-    ∀ s, P.At asked (account me j) (.idle s) → ∃ t, Since P me o t ∧ P.At asked (account me j) (.idle t)
+    ∀ s, P.At asked x (.idle s) → ∃ t, Since P me o t ∧ P.At asked x (.idle t)
 
 /-- One entry of an own frame. -/
 structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j : State) (f : Frame)
@@ -557,9 +570,9 @@ structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j 
   sane : Sane j f
   sized : Sized j
   tick : P.Ticks (blockTime j)
-  at_ : P.At asked (account me j) φ
+  at_ : P.At asked (prior me j f) φ
   safe : ¬ Collides H P.layout.risk asked
-  past : Past P asked me j
+  past : Past P asked me (prior me j f)
 
 /-- The certificate of the runtime, proved from its bytes. What the package says about the answers of
     certified and assumed callees is a premise of `acts`, and of nothing else. That the libraries were
@@ -578,7 +591,7 @@ structure Frames (P : Package) : Prop where
       `acts` allows that, but whoever enters during the call sees this state. -/
   calls : ∀ [Hash] {asked me j f φ vs p t}, Entry P asked me j f φ → Path asked (start j f) vs p →
     Fairly me (P.rules asked me) vs → P.Served vs → LocalCreate.step p = .enter t →
-    Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ ∧ ∀ s, χ = .idle s → φ = .idle s ∨
+    Routed me t.entry t.child ∧ ∃ χ, P.At asked (prior me t.entry t.child) χ ∧ ∀ s, χ = .idle s → φ = .idle s ∨
       P.guard = none ∧ ∃ u, φ = .idle u ∧ P.AtCall me (blockTime j) (P.turn none u (ctx j f) (Abi.input P.spec f.data)) s
   /-- No instruction outside the machine is ever reached. -/
   known : ∀ [Hash] {asked me j f φ vs p}, Entry P asked me j f φ → Path asked (start j f) vs p →

@@ -77,7 +77,8 @@ partial def Spec.Body.passages (env : List Spec.Root) (t : Spec.Passage) : Spec.
     | .write table ks _ => rest.passages env <| match ks.mapM fun k => (k.root env).name with
       | some names => {t with writes := t.writes ++ [(line,table,names)]}
       | none => t
-    | .emit .. | .send .. => rest.passages env t
+    | .emit .. => rest.passages env t
+    | .send _ _ _ during _ => rest.passages env (if during.isEmpty then t else {t with writes := []})
     -- a call that leaves methods open settles what was written before it
     | .call to m es _ _ during _ => rest.passages (env ++ answers (Spec.flat m.outputs).length (to :: es)) (if during.isEmpty then t else {t with writes := []})
     | .create _ _ es _ _ => rest.passages (env ++ answers 1 es) t

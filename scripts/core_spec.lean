@@ -43,7 +43,7 @@ def cause (r : Revert) : Lean.Json :=
     | .unsolvable k _ _ test => ["unsolvable",match k with | .only => "only" | .least => "least" | .greatest => "greatest",test.json]
     | .large _ _ limit e => ["large",.num limit,e.json]
     | .call m target => ["call",m.canonical,target.json]
-    | .send target => ["send",target.json]
+    | .send target _ => ["send",target.json]
     | .create contract => ["create",contract]
     | .uncovered t keys e => ["uncovered",t,list (keys.map Expr.json),e.json]
     | .outside t keys ty => ["outside",t,list (keys.map Expr.json),match ty.bound with | some n => .num n | none => .null]

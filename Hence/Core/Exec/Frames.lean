@@ -351,7 +351,7 @@ theorem Package.CheckedFor.checked {P : Package} {helps : List Exec.Help} (h : P
 namespace Exec
 open EVM World World.Execution
 open World.Calls hiding data
-open Sound (Own Routed account blockTime Creates)
+open Sound (Own Routed account prior blockTime Creates)
 variable [H : Hash] {P : Package} {N : Needs} {helps : List Help} {asked : List EVM.Bytes} {me : Address} {φ : Phase} {j : State} {f : World.Frame}
   {vs : List Talk} {p : Process}
 
@@ -368,6 +368,10 @@ theorem open_wf [H : Hash] (e : Open.Entry P asked me j f φ) : (entryVal asked 
     rw [e.own.1]; exact e.at_.words k h
   · change j.ledger.state.transient f.owner k < _
     rw [e.own.1]; exact e.at_.brief k h
+
+/-- The phase does not depend on the payment. -/
+theorem whole_at (e : Open.Entry P asked me j f φ) : P.At asked (account me j) φ :=
+  at_same e.at_ rfl rfl rfl fun _ => Nat.sub_le _ _
 
 omit H in
 /-- The lock as the machine sees it. -/
@@ -391,12 +395,17 @@ theorem entry_doors (cert : P.CheckedFor N helps) {w : Way} (e : Open.Entry P as
   have code : σ.buf .code = (account me j).code := by
     change σ.base.ledger.code σ.frame.codeAt = _; rw [frame,base,e.own.2]; rfl
   have fixed := e.at_.fixed
+  have backs {s : Spec.State} (now : φ.state? = some s) : P.spec.Backs s (σ.balance 0 - σ.frame.value) := by
+    have := e.at_.covered s now
+    rw [Sound.prior_own e.own.1] at this
+    change P.spec.Backs s (σ.base.ledger.balance σ.frame.owner - σ.frame.value)
+    rw [frame,base,e.own.1]; exact this
   unfold Package.entered
   rw [store,code,frame,base]
-  have here := e.at_.phase
+  have here := (whole_at e).phase
   match φ with
   | .idle s =>
-    refine .inl ⟨nofun,s,⟨fun g guard => ?_,fun _ => Open.Past.limits cert.limited cert.housed e.past e.at_,tick⟩,rfl,here.2.1,⟨here.2.2,e.at_.keyed _ rfl⟩,fixed _ rfl⟩
+    refine .inl ⟨nofun,s,⟨fun g guard => ?_,fun _ => Open.Past.limits cert.limited cert.housed e.past e.at_,tick,backs rfl⟩,rfl,here.2.1,⟨here.2.2,e.at_.keyed _ rfl⟩,fixed _ rfl⟩
     rw [← lock_eq frame base e.own.1 guard,here.1]; exact List.mem_cons_self
   | .busy none =>
     refine .inr ⟨fun opens => ?_,rfl⟩
@@ -418,7 +427,7 @@ theorem entry_doors (cert : P.CheckedFor N helps) {w : Way} (e : Open.Entry P as
       rw [lock_eq frame base e.own.1 guard] at here
       rcases doors_flow (σ := σ) (c := ctx j f) (by rw [frame]; exact target) guard here.1 here.2.1 with ⟨o,h⟩ | ⟨o,h⟩ <;>
         rw [frame] at h
-      · exact .inl ⟨nofun,W.state,⟨o,fun rests => absurd (rests g guard) here.1,tick⟩,h,here.2.2.1,⟨here.2.2.2,e.at_.keyed _ rfl⟩,fixed _ rfl⟩
+      · exact .inl ⟨nofun,W.state,⟨o,fun rests => absurd (rests g guard) here.1,tick,backs rfl⟩,h,here.2.2.1,⟨here.2.2.2,e.at_.keyed _ rfl⟩,fixed _ rfl⟩
       · exact .inr ⟨o,h⟩
 
 theorem entry_real (e : Open.Entry P asked me j f φ) : (ctx j f).Real :=
@@ -511,7 +520,7 @@ theorem reaches (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e 
   have stage : Stage ((P.code helps).cutting cuts) (P.claim f.data) 0 ls (entryVal asked j f) (Route.start (w.begin P N)) (start j f)
       false [] :=
     ⟨⟨n,ls,ok,fun _ m => m⟩,open_wf e,fun x m => (List.mem_append.mp m).elim (fun m => (List.mem_append.mp m).elim (Needs.given needs target x) (known x)) (facts x),Nat.succ_pos 0,start_.toAt,Nat.le_refl _,Nat.le_refl _,Nat.le_refl _,nofun,
-      Nat.succ_pos 0,.inl rfl,e.sized,fun _ c => c,e.sane.ether,rfl,rfl,fun l m => claim ▸ bound l m,.nil,nofun,pays,nofun⟩
+      Nat.succ_pos 0,rfl,.inl rfl,e.sized,fun _ c => c,e.sane.ether,rfl,rfl,fun l m => claim ▸ bound l m,.nil,nofun,pays,nofun⟩
   obtain ⟨⟨dead,low⟩ | ⟨_,σ,t,hot,hs,new,ag,_,stage,sent,tells,past,unmet,threads,coded⟩,fed⟩ := follow path stage set shown trivial fair served
   · exact ⟨.inl ⟨dead,by rw [Nat.zero_add] at low; exact low⟩,fed⟩
   obtain ⟨m,τ,u,hot,hs,ag',told,same,none_,stage⟩ := stage.land
@@ -541,6 +550,7 @@ theorem ends (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
       (l.kind ≠ .fault → f.gas ≤ left + P.claim f.data + ((P.foreign vs).map Talk.used).sum) ∧
       ((σ.world l.state.outer).ledger.state.timestamp = j.ledger.state.timestamp ∧
         ∀ a, σ.codeSize l.state.outer a = 0 → (Talk.last j vs).ledger.code (Fin.ofNat _ a) = []) ∧
+      l.state.outer = newest l.state.sent ∧
       (∀ i ∈ l.state.aids, (σ.var i = 0 → f.gas < P.claim f.data + ((P.foreign vs).map Talk.used).sum ∨ 1024 ≤ j.depth) ∧
         (σ.var i ≠ 0 → σ.reply i = [] → ∃ v ∈ vs, P.Deserted v)) ∧
       l.locked P (w.doors P) = true ∧ (l.held P (w.doors P) = true ∨ l.Fine P (w.doors P)) := by
@@ -576,6 +586,7 @@ theorem ends (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
       refine .inr ⟨w,σ,l,target,frame,base,set.asks,set.bare,stage.wf,holds,here,stage.kept.grow same.epoch same.brief,rfl,
         calls ▸ tells,same.sent ▸ past,
         by rw [calls,same.outer]; exact threads,fun h => frame ▸ paid h,⟨by rw [same.outer,← base]; exact stage.time,fun a none_ => by rw [coded]; exact stage.deserted (same.outer ▸ none_)⟩,
+        by rw [same.outer,same.sent]; exact stage.tied,
         fun i mem => ⟨fun zero => by
           have why := (excused i mem).2 zero
           rw [frame,base] at why
@@ -588,9 +599,10 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
     (act : LocalCreate.step p = .halt x left) :
     ∃ ψ, P.Acts asked j f φ vs (close j p x left) ψ ∧ P.At asked (account me (close j p x left).pending) ψ := by
   have undone (no : x.success = false) : (close j p x left).pending = j := by unfold close; rw [no]; rfl
+  have whole := whole_at e
   rcases ends cert needs e path fair served act with ⟨rfl,low⟩ |
-    ⟨w,σ,l,target,frame,base,asks,bare,wf,holds,at_,kept,rfl,tells,past,threads,paid,⟨time,deserted⟩,excused,locked,good⟩
-  · exact ⟨φ,.short low rfl (undone rfl),e.at_⟩
+    ⟨w,σ,l,target,frame,base,asks,bare,wf,holds,at_,kept,rfl,tells,past,threads,paid,⟨time,deserted⟩,tied,excused,locked,good⟩
+  · exact ⟨φ,.short low rfl (undone rfl),by rw [undone rfl]; exact whole⟩
   have now : blockTime σ.base = blockTime j := by rw [base]
   rcases entry_doors cert e frame base target with ⟨phase,s,free,flow,stands,valid,fixed⟩ | ⟨shut,flow⟩
   case inr =>
@@ -603,7 +615,7 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
       obtain ⟨_,free | ⟨kind,empty⟩⟩ := locked
       · exact absurd (l.free_opens free holds) shut
       · rw [kind] at undone act ⊢
-        refine ⟨_,.failed .empty 0 _ (.nil _) (.inl (by rw [flow]; exact .now)) ?_ (undone rfl) fun _ => paid (by rw [kind]; nofun),by rw [undone rfl]; exact e.at_⟩
+        refine ⟨_,.failed .empty 0 _ (.nil _) (.inl (by rw [flow]; exact .now)) ?_ (undone rfl) fun _ => paid (by rw [kind]; nofun),by rw [undone rfl]; exact whole⟩
         rw [Out.isEmpty_iff.mp empty]; rfl
   by_cases silent : l.quits P = true ∧ ∃ i ∈ l.state.aids, σ.var i = 0 ∨ σ.reply i = []
   · -- a library did not answer, or nobody was there
@@ -616,7 +628,7 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
     obtain ⟨⟨⟨asks,_⟩,kind⟩,data⟩ := quits
     have paid := paid (by rw [kind]; nofun)
     rw [kind] at undone ⊢
-    exact ⟨φ,.unhelped asks why (by rw [data]; rfl) (undone rfl) paid,by rw [undone rfl]; exact e.at_⟩
+    exact ⟨φ,.unhelped asks why (by rw [data]; rfl) (undone rfl) paid,by rw [undone rfl]; exact whole⟩
   have obeys := (good.resolve_left fun held => l.held_shut held holds free.opens) σ s
     (assumes e frame base asks wf holds at_.links.asks bare stands ⟨valid,fixed⟩) free
     (fun q i m => ⟨fun z => silent ⟨q,i,m,.inl z⟩,fun z => silent ⟨q,i,m,.inr (List.eq_nil_of_length_eq_zero z)⟩⟩) (flow ▸ past)
@@ -633,18 +645,18 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
     rw [kind,frame] at obeys
     rw [kind] at undone
     rcases obeys with ⟨ro,writes⟩ | ⟨n,g,follows,fails⟩
-    · exact ⟨_,.static ro writes rfl (undone rfl),by rw [undone rfl]; exact e.at_⟩
+    · exact ⟨_,.static ro writes rfl (undone rfl),by rw [undone rfl]; exact whole⟩
     · obtain ⟨n,walk⟩ := walk follows
-      exact ⟨_,.failed .invalid n g walk (.inl fails) rfl (undone rfl) fun no => absurd rfl no,by rw [undone rfl]; exact e.at_⟩
+      exact ⟨_,.failed .invalid n g walk (.inl fails) rfl (undone rfl) fun no => absurd rfl no,by rw [undone rfl]; exact whole⟩
   | reverted =>
     rw [kind] at obeys undone
     obtain ⟨why,n,g,follows,fails,data⟩ := obeys
     obtain ⟨n,walk⟩ := walk follows
     exact ⟨_,.failed why n g walk (fails.imp_right fun h => h.2.mono deserted) data (undone rfl) fun _ => paid (by rw [kind]; nofun),
-      by rw [undone rfl]; exact e.at_⟩
+      by rw [undone rfl]; exact whole⟩
   | returned =>
     rw [kind] at obeys
-    obtain ⟨r,follows,data,logs,store⟩ := obeys
+    obtain ⟨r,follows,data,logs,store,backs⟩ := obeys
     have links := at_.links
     have done_ : (close j p (Kind.exit .returned (l.data.den σ)) left).pending = p.journal := rfl
     have own : σ.frame.owner = me := by rw [frame]; exact e.own.1
@@ -702,6 +714,10 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
       have stands : Storage.Represents P.layout asked (account me p.journal).storage (P.cells r.state) := by
         change Storage.Represents _ _ (p.journal.ledger.state.current me) _ _
         rw [stored,← asks,← bare]; exact store
+      have backs : P.spec.Backs r.state (account me p.journal).balance := by
+        rw [← tied] at backs
+        change P.spec.Backs r.state (p.journal.ledger.balance me)
+        rw [links.balance,← own]; exact backs
       have keeps := kept_flow cert.complete e
       rw [flow] at keeps past
       have good : P.Right (j.ledger.code me) r.state := follows.holds keeps fun x m some_ => by
@@ -711,9 +727,9 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
       have good := good.1
       have here := e.at_.phase
       match φ with
-      | .idle _ => exact ⟨image_,fun _ e => by cases e; exact fixed,words,small,quiet,fun _ e => by cases e; exact good.2,by rw [lock]; exact here.1,stands,good.1⟩
+      | .idle _ => exact ⟨image_,fun _ e => by cases e; exact fixed,words,small,quiet,fun _ e => by cases e; exact good.2,⟨by rw [lock]; exact here.1,stands,good.1⟩,fun _ e => by cases e; exact backs⟩
       | .busy none => exact absurd rfl phase
-      | .busy (some _) => exact ⟨image_,fun _ e => by cases e; exact fixed,words,small,quiet,fun _ e => by cases e; exact good.2,by rw [lock]; exact here.1,by rw [lock]; exact here.2.1,stands,good.1⟩
+      | .busy (some _) => exact ⟨image_,fun _ e => by cases e; exact fixed,words,small,quiet,fun _ e => by cases e; exact good.2,⟨by rw [lock]; exact here.1,by rw [lock]; exact here.2.1,stands,good.1⟩,fun _ e => by cases e; exact backs⟩
 
 omit H in
 /-- The certificate of a contract, with all its calls. -/
@@ -742,9 +758,9 @@ theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frame
       cases x
       refine ⟨fun own => ⟨same.symm.trans own,own ▸ Sound.enter_held go plain⟩,?_⟩
       rcases phase with x | ⟨_,x⟩
-      · exact ⟨_,entry_at.mpr x,nofun⟩
-      · exact ⟨_,entry_at.mpr x,fun _ h => .inl h⟩
-    | @call _ _ m _ _ _ x _ _ _ _ _ _ _ plain same _ _ _ phase =>
+      · exact ⟨_,x,nofun⟩
+      · exact ⟨_,x,fun _ h => .inl h⟩
+    | @call _ _ m _ _ _ x _ _ _ _ _ _ _ plain same _ _ _ owner _ phase =>
       have x : Action.enter t = .enter (ticket p m) := by
         rcases x with x | ⟨_,_,x,_⟩ | ⟨_,x,_⟩
         · exact go.symm.trans x
@@ -752,10 +768,12 @@ theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frame
         · rw [go] at x; contradiction
       cases x
       refine ⟨fun own => ⟨same.symm.trans own,own ▸ Sound.enter_held go plain⟩,?_⟩
-      rcases phase with ⟨_,x | ⟨_,x⟩⟩ | ⟨_,_,q,u,k,follows,_,x⟩
-      · exact ⟨_,entry_at.mpr x,nofun⟩
-      · exact ⟨_,entry_at.mpr x,fun _ h => .inl h⟩
-      · refine ⟨_,entry_at.mpr x,fun t is => ?_⟩
+      rcases phase with ⟨_,x | ⟨_,x⟩⟩ | ⟨_,_,q,u,k,follows,_,_,x⟩
+      · exact ⟨_,x,nofun⟩
+      · exact ⟨_,x,fun _ h => .inl h⟩
+      · have funds := (entered (entered_step go)).funds
+        rw [owner] at funds
+        refine ⟨_,x funds,fun t is => ?_⟩
         by_cases free : P.guard = none
         · -- the specification stands at this call, so it shows this state
           have walk := tells.walk (.nil _) (by rw [sent,List.reverse_reverse] at follows; exact follows)

@@ -56,14 +56,17 @@ TABLE = """contract Store {
   }
 }
 """
+# SOURCE with a promise about its ether. An account whose code begins with 0xef belongs to somebody, so no field may stand there.
+OWING = SOURCE.replace("  constructor", "  invariant total <= self.balance\n\n  constructor").replace(
+    "    total = rate", "    require rate <= self.balance\n    total = rate")
 # What a compiler appends. Read as instructions it would hand the contract to somebody else, but nothing runs there.
 METADATA = bytes.fromhex("fea264697066735822f4f2ff00")
 
 
 def assembled(text, **numbers):
     """`:x` is a label, `@x` pushes its place, that of the first room for the field x, or a number given by name, `?x` is the room for a field, `?x/n` one of
-    n bytes, a number is pushed, the rest are instructions. Returns the code, and for each field where its bytes begin and how many
-    there are."""
+    n bytes, `!x` and `!x/n` are that room without an instruction in front of it, a number is pushed, the rest are instructions.
+    Returns the code, and for each field where its bytes begin and how many there are."""
     def room(w):
         name, _, n = w[1:].partition("/")
         return name, int(n or 32)
@@ -74,9 +77,11 @@ def assembled(text, **numbers):
         elif w[0] == "?":
             holes.setdefault(room(w)[0], []).append((pc + 1, room(w)[1]))
             at.setdefault(room(w)[0], pc + 1)
-        pc += 3 if w[0] == "@" else 1 + room(w)[1] if w[0] == "?" else 1 if w[0] == ":" or w in CODES else len(push(int(w, 0)))
+        elif w[0] == "!":
+            holes.setdefault(room(w)[0], []).append((pc, room(w)[1]))
+        pc += 3 if w[0] == "@" else 1 + room(w)[1] if w[0] == "?" else room(w)[1] if w[0] == "!" else 1 if w[0] == ":" or w in CODES else len(push(int(w, 0)))
     at["end"] = pc
-    return b"".join(b"\x5b" if w[0] == ":" else b"\x61" + at[w[1:]].to_bytes(2) if w[0] == "@" else bytes([0x5f + room(w)[1]]) + bytes(room(w)[1]) if w[0] == "?" else
+    return b"".join(b"\x5b" if w[0] == ":" else b"\x61" + at[w[1:]].to_bytes(2) if w[0] == "@" else bytes([0x5f + room(w)[1]]) + bytes(room(w)[1]) if w[0] == "?" else bytes(room(w)[1]) if w[0] == "!" else
                     bytes([CODES[w]]) if w in CODES else push(int(w, 0)) for w in words), holes
 
 
@@ -233,6 +238,10 @@ CASES = {
         "the code goes past the table": ("code", ":run 2 4", ":run 3 4"),
         "the code reads between two places": ("code", "@table ADD 2 ADD", "@table ADD 1 ADD")},
         TABLE, "mark(uint256)", {"rate.0": 0, "rate.1": 32}, ""),
+    "ether": Case(INSIDE.replace("?rate 0", "?rate DUP1 SELFBALANCE LT @fail JUMPI 0"), METADATA, {
+        "a field in the first byte": ("code", "CALLVALUE @fail JUMPI 4", "!rate CALLVALUE @fail JUMPI 4"),
+        "a place in the first byte": places(rate=lambda p: {"code": [*p["rate"]["code"], [0, 32]]}),
+        "it owes more than it has": ("code", "DUP1 SELFBALANCE LT @fail JUMPI", "DUP1 POP")}, OWING),
 }
 
 

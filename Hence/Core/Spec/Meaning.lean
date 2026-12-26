@@ -128,6 +128,26 @@ def Typed (tables : List Table) (s : State) : Prop :=
 def Valid (p : Spec) (s : State) : Prop :=
   Typed p.tables s ∧ ∀ i ∈ p.invariants, i.rule.Holds s
 
+/-- `ether` is enough for this. Without a value it is not. -/
+def Due.Covered (s : State) (ether : Nat) : Due → Prop
+  | .value e => ∃ n, e.eval s nobody [] = some n ∧ n ≤ ether
+  | .sum types part => ∃ f n, (∀ k, keysFit types k → part.eval s nobody k = some (f k)) ∧ Adds types f n ∧ n ≤ ether
+
+theorem Due.Covered.more {s : State} {m n : Nat} (le : m ≤ n) : ∀ {o : Due}, o.Covered s m → o.Covered s n
+  | .value _, ⟨k,e,h⟩ => ⟨k,e,Nat.le_trans h le⟩
+  | .sum .., ⟨f,k,e,a,h⟩ => ⟨f,k,e,a,Nat.le_trans h le⟩
+
+/-- With this much ether the contract has what the source says. -/
+def Backs (p : Spec) (s : State) (ether : Nat) : Prop := ∀ o, p.owes = some o → o.due.Covered s ether
+
+theorem Backs.more {p : Spec} {s : State} {m n : Nat} (h : p.Backs s m) (le : m ≤ n) : p.Backs s n := fun o e => (h o e).more le
+
+/-- Only a source that says something about its ether has to show anything. -/
+theorem Backs.known {p : Spec} {s : State} {ether : Nat} (h : p.owes ≠ none → p.Backs s ether) : p.Backs s ether :=
+  fun o e => h (by rw [e]; nofun) o e
+
+theorem Backs.free {p : Spec} (free : p.owes = none) (s : State) (n : Nat) : p.Backs s n := fun _ e => by rw [free] at e; cases e
+
 /- ## Commit -/
 
 /-- `first` marks the constructor, where nothing precedes the new state. -/
@@ -246,12 +266,17 @@ noncomputable def Step.run (p : Spec) (first : Bool) (c : Ctx) (f : Frame) (next
         | .fail => .fail .empty
         | .stuck => .stuck
     | _, _, _ => .fail .empty
-  | .send target value gas why => match f.eval c target, f.eval c value with
+  | .send target value gas during why => match f.eval c target, f.eval c value with
     | some a, some v =>
       if 2^256 ≤ v then .fail .empty else
-      .call (.send a v gas) none fun _ r => match r with
-        | .returned _ => next f
+      let answer (g : Frame) : Reply → Flow
+        | .returned _ => next g
         | .failed said => .fail (why.eval p f c said)
+      if during = [] then .call (.send a v gas) none fun _ r => answer f r
+      else match commit p first f.state f.updates with
+        | .ok t => .call (.send a v gas) (some ⟨t,during⟩) fun s r => answer {f with state := s, updates := []} r
+        | .fail => .fail .empty
+        | .stuck => .stuck
     | _, _ => .fail .empty
   | .create name inputs es value why => match f.evalAll c es, f.eval c value with
     | some vs, some v =>

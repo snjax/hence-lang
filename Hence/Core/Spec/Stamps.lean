@@ -221,14 +221,23 @@ private theorem step_past {st : Step} (stamps : st.stamps ts = true) {next : Fra
           · trivial
           · trivial
     · trivial
-  | send target value why =>
+  | send target value during why =>
     dsimp only [Step.run]; split
     · split
       · trivial
-      · intro t r
-        cases r with
-        | failed => trivial
-        | returned _ => exact go _ early old
+      · split
+        · intro t r
+          cases r with
+          | failed => trivial
+          | returned _ => exact go _ early old
+        · split
+          · next ok =>
+            refine ⟨commit_early early old ok,fun t r here => ?_⟩
+            cases r with
+            | failed => trivial
+            | returned _ => exact go _ .nil here
+          · trivial
+          · trivial
     · trivial
   | create name inputs es value why =>
     dsimp only [Step.run]; split

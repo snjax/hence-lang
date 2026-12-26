@@ -270,7 +270,7 @@ theorem Library.right {source : String} {Q : Package} {N : Needs} (lib : Library
     have ok := lib.computes
     unfold Package.computes at ok
     simp only [Bool.and_eq_true,List.isEmpty_iff] at ok
-    exact absurd ok.1.1.1.1.1.1.1.2 asks
+    exact absurd ok.1.1.1.1.1.1.1.1.2 asks
   | failed why n g walk fails =>
     rw [flow,show Q.foreign [] = [] from rfl,List.take_nil] at walk
     cases walk

@@ -100,6 +100,36 @@ theorem kept_settled {s t : State} (h : (if first then fun _ _ => True else Kept
   | true => exact .inl rfl
   | false => exact .inr h
 
+/-- A request that lets others in: before it the updates are stored, and afterwards the method goes on with the state that they left. -/
+private theorem window {f : Frame} {q : Request} {ms : List String} {xs : List Act} {k k' : State → Reply → Flow} (even : f.Even p first)
+    (steady : Steady p) (answer : ∀ {t : State} {r : Reply} {ys : List Act}, Valid p t → Follows p first entry t ys (k t r) (k' t r)) :
+    Follows p first entry f.state xs
+      (match commit p first f.state f.updates with
+        | .ok t => .call q (some ⟨t,ms⟩) k
+        | .fail => .fail .empty | .stuck => .stuck)
+      (match commit (loose p) first f.state f.updates with
+        | .ok t => .call q (some ⟨t,ms⟩) k'
+        | .fail => .fail .empty | .stuck => .stuck) := by
+  intro fair ok stuck keeps
+  cases now : commit p first f.state f.updates with
+  | fail => rw [now] at stuck; exact (sticks_fail stuck).elim
+  | stuck =>
+    rw [now] at stuck
+    rcases commit_settled (entry := entry) even.plain steady even.valid now with e | ⟨t,e,no⟩
+    · rw [e]; exact stuck
+    · rw [e] at keeps
+      exact (no ⟨claimed_valid.mp keeps.1,kept_settled keeps.2.1⟩).elim
+  | ok t =>
+    rw [now] at stuck; rw [commit_ok even.plain now] at keeps ⊢
+    cases xs with
+    | nil => exact stuck.elim
+    | cons x xs =>
+      have v := claimed_valid.mp keeps.1
+      have after := (fair x List.mem_cons_self t stuck.1.2 v).2
+      have a := answer after fair.tail ok.tail stuck.2
+        (keeps.2.2 _ _ (claimed_valid.mpr after) (stuck.1.1 ▸ ok x List.mem_cons_self))
+      exact ⟨stuck.1,a⟩
+
 theorem step_follows {st : Step} {f : Frame} {xs : List Act} {next next' : Frame → Flow} (k : st.known = true) (even : f.Even p first)
     (steady : Steady p) (go : ∀ g ys, g.Even p first → Follows p first entry g.state ys (next g) (next' g)) :
     Follows p first entry f.state xs (st.run p first c f next) (st.run (loose p) first c f next') := by
@@ -153,35 +183,24 @@ theorem step_follows {st : Step} {f : Frame} {xs : List Act} {next next' : Frame
       · exact follows_fail
       split
       · exact follows_call fun _ _ _ => answer even
-      · intro fair ok stuck keeps
-        cases now : commit p first f.state f.updates with
-        | fail => rw [now] at stuck; exact (sticks_fail stuck).elim
-        | stuck =>
-          rw [now] at stuck
-          rcases commit_settled (entry := entry) even.plain steady even.valid now with e | ⟨t,e,no⟩
-          · rw [e]; exact stuck
-          · rw [e] at keeps
-            exact (no ⟨claimed_valid.mp keeps.1,kept_settled keeps.2.1⟩).elim
-        | ok t =>
-          rw [now] at stuck; rw [commit_ok even.plain now] at keeps ⊢
-          cases xs with
-          | nil => exact stuck.elim
-          | cons x xs =>
-            have v := claimed_valid.mp keeps.1
-            have after := (fair x List.mem_cons_self t stuck.1.2 v).2
-            have a := answer (g := {f with state := x.state, updates := []}) ⟨rfl,.inr after⟩ fair.tail ok.tail stuck.2
-              (keeps.2.2 _ _ (claimed_valid.mpr after) (stuck.1.1 ▸ ok x List.mem_cons_self))
-            exact ⟨stuck.1,a⟩
+      · exact window even steady fun v => answer (g := {f with state := _, updates := []}) ⟨rfl,.inr v⟩
     · exact follows_fail
-  | send target value =>
+  | send target value gas during why =>
+    have answer {g : Frame} {r : Reply} {ys : List Act} (e : g.Even p first) : Follows p first entry g.state ys
+        (match r with | .returned _ => next g | .failed said => .fail (why.eval p f c said))
+        (match r with | .returned _ => next' g | .failed said => .fail (why.eval (loose p) f c said)) := by
+      cases r with
+      | failed => exact follows_fail
+      | returned rs => exact go _ _ e
     unfold Step.run; dsimp only
     split
     · split
       · exact follows_fail
-      · refine follows_call fun _ r _ => ?_
-        cases r <;> first | exact follows_fail | exact go _ _ even
+      split
+      · exact follows_call fun _ _ _ => answer even
+      · exact window even steady fun v => answer (g := {f with state := _, updates := []}) ⟨rfl,.inr v⟩
     · exact follows_fail
-  | create name inputs es value =>
+  | create name inputs es value why =>
     unfold Step.run; dsimp only
     split
     · split

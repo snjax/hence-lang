@@ -608,11 +608,21 @@ def unheard (p q : Core.Spec) : List (Nat × String × String) := ((Spec.asks p)
     some (a.line,declaration a.sig,declaration {name := m.abi.getD m.name, inputs := m.inputs, outputs := m.outputs, view := m.view})
   else none).eraseDups
 
+/-- The lines that pay ether without calling a method, and who can come in meanwhile. -/
+def payments : Spec.Body → List (Nat × List String)
+  | .stop | .ret _ => []
+  | .step line _ s rest => (match s with | .send _ _ _ during _ => [(line,during)] | _ => []) ++ payments rest
+  | .branch _ _ yes no rest => payments yes ++ payments no ++ payments rest
+  | .inline _ _ _ _ body rest => payments body ++ payments rest
+
 /-- The calls of `p` that can go to `p` itself, as `Spec.reenter` lets them in: the method is open meanwhile, and it has this selector
-outside. Its name in the source can be another one. `Life.others` counts such a call as one of the others. -/
+outside. Its name in the source can be another one. A payment calls the method for plain ether. `Life.others` counts such a call as one of the
+others. -/
 def ownCalls (p : Core.Spec) : List (String × Nat × String) := ((p.methods ++ p.receive.toList).flatMap fun m =>
-  m.body.requests.filterMap fun a =>
-    if p.methods.any fun n => a.during.contains n.name && sameSelector n a.sig then some (m.name,a.line,a.sig.name) else none).eraseDups
+  (m.body.requests.filterMap fun a =>
+    if p.methods.any fun n => a.during.contains n.name && sameSelector n a.sig then some (m.name,a.line,a.sig.name) else none) ++
+  (payments m.body).filterMap fun (line,during) =>
+    p.receive.bind fun n => if during.contains n.name then some (m.name,line,n.name) else none).eraseDups
 
 /-- The words of a history that say nothing about its calls. -/
 def onlyStates : List Name := [``Spec.Life,``Spec.Life.now,``Spec.Life.start,``Spec.Life.me,``Spec.Life.state,``Spec.Life.first,``Spec.Together,

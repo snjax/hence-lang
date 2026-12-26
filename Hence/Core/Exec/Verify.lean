@@ -735,9 +735,10 @@ def Session.computed (s : Session) (name : Name) (claim : Expr) (goal : String) 
     s.settle
 
 /-- A contract that calls others or has loops is explored with its lock. Limits are facts about
-whole histories, and only these certificates speak about them inside of an entry. -/
+whole histories, and only these certificates speak about them inside of an entry. The same goes for the ether of the
+contract, which others can change between two calls. -/
 def Session.calls (s : Session) : Bool :=
-  s.P.guard.isSome || !s.cuts.isEmpty || !s.P.children.isEmpty || !s.P.limits.isEmpty || !s.P.libraries.isEmpty ||
+  s.P.guard.isSome || s.P.spec.owes.isSome || !s.cuts.isEmpty || !s.P.children.isEmpty || !s.P.limits.isEmpty || !s.P.libraries.isEmpty ||
       (Exec.ways s.P.spec).any fun w =>
     match Exec.listed s.code fuel (s.start w) with
     | .ok ls => ls.any (!·.state.sent.isEmpty)

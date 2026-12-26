@@ -305,6 +305,10 @@ def Outside.shut (o : Outside) (s : Sym) : Bool :=
 are not on the list any more. -/
 def Sym.still (s : Sym) : Bool := s.writes.isEmpty && s.twrites.isEmpty && s.epoch == 0
 
+/-- Others can read the contract as it was at entry. If it owes ether, then the frame has not paid any either. -/
+def Outside.calm (o : Outside) (s : Sym) : Bool :=
+  s.still && (!o.owes || s.sent.all fun x => x.during.isEmpty && x.value.num? = some 0)
+
 /-- The methods that a call leaves open. None if the lock closes all of them, or
 if the path does not know its value or wrote anything else. Without a lock all are open. But a static call
 is harmless as long as the frame has changed nothing, since only views can come back. -/
@@ -314,13 +318,14 @@ def Outside.open_ (o : Outside) (static : Bool) (s : Sym) : List String :=
       | some v => if v = 0 then [] else (o.windows.lookup v).getD []
       | none => []
     else []
-  | none => if (static && s.still) || !s.twrites.isEmpty then [] else o.names
+  | none => if (static && o.calm s) || !s.twrites.isEmpty then [] else o.names
 
 /-- Why a call cannot be made here, for the reader. -/
 def Outside.ajar (o : Outside) (s : Sym) : String :=
   match s.twrites.find? fun w => o.guard.isNone || w.1.num? ≠ o.guard with
   | some w => s!"a call after a write to transient storage {(w.1.num?.map toString).getD "at a computed place"} that is not the lock"
-  | none => "a call while other methods are open"
+  | none => if s.still && !o.calm s then "a call after a payment while other methods are open" else
+    "a call while other methods are open"
 
 /-- The output range after call `id`, word by word. A short answer leaves the
 rest of the range as it was. -/
@@ -362,7 +367,7 @@ def symAid (o : Outside) (h : Help) (s : Sym) (static : Bool) (gas target i n ou
   if static = false then .stuck "a library is asked by CALL" else
   if h.outputs = 0 then .stuck "a library is asked for nothing" else
   if target.num? ≠ some h.address then .stuck strangeAddress else
-  if !(o.shut s || s.still) then .stuck "a library is asked while other methods are open" else
+  if !(o.shut s || o.calm s) then .stuck "a library is asked while other methods are open" else
   match n.count s.path, m.count s.path with
   | some n, some m =>
     if n ≠ 4+32*h.inputs ∨ m ≠ 32*h.outputs ∨ 2^64 ≤ n ∨ longest < h.outputs then .stuck strangeLength else
@@ -415,12 +420,11 @@ def symEcho (s : Sym) (gas i n out m : W) (rest : List W) : Move :=
   | _, _ => .stuck "symbolic range of a copy by a call"
 
 /-- The gas of a CALL: `some none` if it passes on all, `some (some c)` if it names at most `c`. Less than all is only
-taken for a payment without calldata while all methods are closed, and only up to an amount that a send of the
-specification names. solc writes `2300 * iszero(value)` for `transfer`, so `c` is an upper bound and not a constant. -/
+taken for a payment without calldata, and only up to an amount that a send of the specification names. solc writes `2300 * iszero(value)` for `transfer`, so `c` is an upper bound and not a constant. -/
 def Outside.named (o : Outside) (s : Sym) (static : Bool) (gas n : W) : Option (Option Nat) :=
   if s.fuel.map W.var = some gas then some none else
   let c := (gas.range s.path 8).2
-  if n.num? = some 0 ∧ static = false ∧ (o.open_ static s).isEmpty ∧ o.caps.any (c ≤ ·) then some (some c) else none
+  if n.num? = some 0 ∧ static = false ∧ o.caps.any (c ≤ ·) then some (some c) else none
 
 /-- The length of the code that answered last, if it is that of `a`. -/
 def Sym.answerer (s : Sym) (a : W) : Option Nat :=
@@ -448,7 +452,7 @@ def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m 
   match o.named s static gas n with
   | none => .stuck "a call has to pass on all gas"
   | some named =>
-  if !(o.shut s || (static && s.still) || !(o.open_ static s).isEmpty) then .stuck (o.ajar s) else
+  if !(o.shut s || (static && o.calm s) || !(o.open_ static s).isEmpty) then .stuck (o.ajar s) else
   if !(static || value.num? = some 0 || .readOnly false ∈ s.path || value.vanishes s.path) then .stuck "ether from a static call" else
   match n.count s.path, m.count s.path with
   | some n, some m =>

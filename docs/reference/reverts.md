@@ -66,7 +66,7 @@ Before the first statement a call can fail for these reasons:
 | `the calldata does not match the signature` | Arguments are missing, or one does not fit its type. See [ABI](abi.md) |
 | `ether is sent` | The method is not `payable` |
 | `it runs inside a static call and has an effect` | Another contract calls the method from a `view` of its own |
-| `another contract calls it while a call of this contract is running` | The contract is closed while it waits for another one. See [Calls to other contracts](calls.md) |
+| `another contract calls it while a call of this contract is running` | The contract is closed while it waits for another one. See [Calls to other contracts](calls.md). Existing code without a lock does not have this reason |
 
 A call whose first four bytes belong to no method reverts too, and so does a plain payment to a contract without `receive()`.
 
@@ -84,6 +84,7 @@ Each statement adds its own reasons:
 | `no value of … satisfies the invariants` | `x = ?` has no solution | |
 | `token.transfer fails or returns malformed data` | The other contract reverts, has no code, or answers with something else than the interface says | |
 | `… does not accept the ether, or there is too little of it` | `send` fails | |
+| `… does not accept the ether with 2300 gas, or there is too little of it` | The same for code that names so little gas for the receiver. A contract that does more than a few steps when ether arrives, such as filling a new place in its storage, cannot take such a payment | Only in [code that exists already](calls.md#ether) |
 | `… cannot be created` | The constructor of the new contract reverts | |
 
 `when` behind a reason names the branches that lead there, as in `price == 0, so the quotient is undefined when count > 5`.

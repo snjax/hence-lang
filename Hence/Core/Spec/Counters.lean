@@ -237,15 +237,24 @@ private theorem Step.run_raises {first : Bool} {c : Ctx} {next : Frame → Flow}
           · trivial
           · trivial
     · trivial
-  | send target value why =>
+  | send target value during why =>
     cases known; simp only [Step.run]
     split
     · split
       · trivial
-      · intro t r
-        cases r with
-        | failed => trivial
-        | returned rs => exact after f a slow
+      · split
+        · intro t r
+          cases r with
+          | failed => trivial
+          | returned rs => exact after f a slow
+        · split
+          · next t ok =>
+            refine ⟨a,by omega,slow.commit ok,fun u r => ?_⟩
+            cases r with
+            | failed => trivial
+            | returned rs => exact (after {f with state := u, updates := []} 0 .nil).mono (by omega)
+          · trivial
+          · trivial
     · trivial
   | create name inputs es value why =>
     cases known; simp only [Step.run]

@@ -1,0 +1,65 @@
+// An English auction for one item. The highest bidder pays, everybody else takes the bid back.
+contract Auction {
+  entity Bidder(owner: address) { refund: uint256 }
+  state seller, leader: address
+  state highest, ends, reserve: uint256
+  state refunds: uint256
+  state settled: bool
+  invariant sum(Bidder.refund) == refunds
+  // Until the seller is paid, the contract also keeps the highest bid.
+  invariant refunds + (if settled then 0 else highest) <= self.balance
+
+  event Bid(address, UInt)
+  event Settled(address, UInt)
+  error TooLow(UInt)
+  error Closed()
+  error StillOpen()
+
+  function least() = if highest == 0 then reserve else highest + highest * 5 / 100
+
+  constructor(start: UInt, duration: UInt) {
+    require duration >= 3600
+    seller = caller
+    reserve = start
+    ends = now + duration
+  }
+
+  external payable bid() {
+    require now < ends else Closed()
+    require paid > 0 && paid >= least() else TooLow(least())
+    if leader != zero {
+      Bidder(leader).refund += highest
+      refunds += highest
+    }
+    leader = caller
+    highest = paid
+    // A late bid extends the auction.
+    if ends - now < 300 {
+      ends = now + 300
+    }
+    emit Bid(caller, paid)
+  }
+
+  external withdraw() {
+    let me = Bidder(caller)
+    let amount = me.refund
+    require amount > 0
+    me.refund = 0
+    refunds -= amount
+    send(caller, amount)
+  }
+
+  external settle() {
+    require now >= ends else StillOpen()
+    require !settled
+    settled = true
+    send(seller, highest)
+    emit Settled(leader, highest)
+  }
+
+  abi {
+    view leader, highest, ends, settled
+    view nextBid = least()
+    view refundOf = Bidder.refund
+  }
+}

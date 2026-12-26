@@ -28,7 +28,8 @@ inductive Cause where
   /-- The value is not below `limit`, so it does not fit the ABI type. -/
   | large (use abi : String) (limit : Nat) (value : Expr)
   | call (method : Signature) (target : Expr)
-  | send (target : Expr)
+  /-- `gas` is the bound that code of others names for the receiver. -/
+  | send (target : Expr) (gas : Option Nat)
   | create (contract : String)
   /-- The value at entry is smaller than the sum of the debits. -/
   | uncovered (table : String) (keys : List Expr) (amount : Expr)
@@ -252,8 +253,8 @@ def Step.reverts (p : Spec) (l : Limits) (names : List String) (w : Site) : Step
   | .call target sig es v _ _ why =>
     w.values (target :: es ++ [v]) ++ w.fits l.caps s!"call {sig.name}" sig.inputs es ++
       w.large l.caps "ether" "uint256" (some (2^256)) v ++ [w.row (.call sig target) why]
-  | .send target v _ why =>
-    w.values [target,v] ++ w.large l.caps "ether" "uint256" (some (2^256)) v ++ [w.row (.send target) why]
+  | .send target v gas _ why =>
+    w.values [target,v] ++ w.large l.caps "ether" "uint256" (some (2^256)) v ++ [w.row (.send target gas) why]
   | .create name slots es v why =>
     w.values (es ++ [v]) ++ w.fits l.caps s!"create {name}" slots es ++
       w.large l.caps "ether" "uint256" (some (2^256)) v ++ [w.row (.create name) why]
@@ -268,7 +269,7 @@ def Step.tops (b : Caps) (k : List (Option Nat)) : Step → List (Option Nat)
 
 /-- A call with an open window can change the state. -/
 def Step.opens : Step → Bool
-  | .call _ _ _ _ _ during _ => !during.isEmpty
+  | .call _ _ _ _ _ during _ | .send _ _ _ during _ => !during.isEmpty
   | _ => false
 
 /-- What is known after a step. -/
@@ -431,7 +432,7 @@ def Cause.kind : Cause → String
   | .undefined .. => "undefined"
   | .unsolvable .. | .unbalanced .. => "no-solution"
   | .large .. | .outside .. => "result-width"
-  | .call .. | .send _ | .create _ => "external-call"
+  | .call .. | .send .. | .create _ => "external-call"
   | .uncovered .. => "debit"
 
 def Cause.isArguments : Cause → Bool
@@ -464,7 +465,7 @@ def Revert.condition (p : Spec) (r : Revert) (at_ : Nat → String := fun n => s
     | .unsolvable c x _ t => s!"no {match c with | .only => "" | .least => "least " | .greatest => "greatest "}{x} satisfies {e t}"
     | .large use abi _ v => s!"{e v} does not fit {abi} in {use}"
     | .call m target => s!"{e target}.{m.name} fails or returns malformed data"
-    | .send target => s!"{e target} does not accept the ether, or there is too little of it"
+    | .send target gas => s!"{e target} does not accept the ether{(gas.map fun n => s!" with {n} gas").getD ""}, or there is too little of it"
     | .create c => s!"{c} cannot be created"
     | .uncovered t keys v => s!"{place t keys} at entry does not cover all debits, here {e v}"
     | .outside t keys ty => s!"the new {place t keys} is not below {(ty.bound.map (number 0)).getD "its limit"}"
@@ -494,7 +495,7 @@ def Method.site (m : Method) : Site :=
 /-- The lines with calls that leave the method open. -/
 def Body.leaves (name : String) : Body → List Nat
   | .stop | .ret _ => []
-  | .step n _ (.call _ _ _ _ _ during _) rest => (if during.contains name then [n] else []) ++ rest.leaves name
+  | .step n _ (.call _ _ _ _ _ during _) rest | .step n _ (.send _ _ _ during _) rest => (if during.contains name then [n] else []) ++ rest.leaves name
   | .step _ _ _ rest => rest.leaves name
   | .branch _ _ yes no rest => yes.leaves name ++ no.leaves name ++ rest.leaves name
   | .inline _ _ _ _ body rest => body.leaves name ++ rest.leaves name

@@ -78,15 +78,15 @@ def reason(pieces):
     return "unknown"
 
 
-def idle(w, known):
-    """The most gas of an input that selects no method. A dispatcher compares the selector with numbers or takes a place in a
+def idle(w, known, answers=False):
+    """The most gas of an input that selects no method, also if the code ANSWERS such calls. A dispatcher compares the selector with numbers or takes a place in a
     table from it, so neighbours of the known ones and many small numbers reach every way through it. None if one goes on into a loop or gets lost."""
     probes = {0, 2**32-1, *range(256)} | {(s+d) % 2**32 for s in known for d in (-1, 1)}
     prices = []
     try:
         for how in [{"data": False}, *({"selector": s} for s in sorted(probes-known)), *({"selector": s << 8, "brief": True} for s in range(256))]:
             prices.append(price(tree := w.run(**how)))
-            if prices[-1] is None or not fails(tree):       # code that answers unknown calls has more to do than to refuse them
+            if prices[-1] is None or not (answers or fails(tree)):       # code that answers unknown calls has more to do than to refuse them
                 break
     except walk.Lost:
         return None
@@ -204,6 +204,8 @@ def lift(runtime, build, walker=walk.Walk, first=None):
     # A lock in the transient storage. The bytes behind the code can look like its instructions, so only what runs counts.
     brief = sorted({slot for t in trees.values() for (kind, _, slot, _) in families.accesses(t) if kind[0] == "t" and isinstance(slot, int)})
     out = {"format": FORMAT, "transient": brief, "runtime": about(runtime), "methods": methods, "idle": idle(w, set(known.values())),
+           # Code that answers empty calldata often answers every selector that it does not know, `receive any()`.
+           **({"others": idle(w, set(known.values()), True)} if "receive()" in trees else {}),
            "unreached": [] if problems else sorted(w.dests-w.reached),
            "tables": [{**{k: t[k] for k in ("name", "type", "root", "offset", "shift", "bits")}, "steps": [step(x) for x in t["steps"]],
                        "keys": list(t["keys"]), "reads": sorted(t.get("reads", ())), "writes": sorted(t.get("writes", ())), "shown": [list(x) for x in t.get("shown", ())]} for t in tables],
@@ -351,6 +353,8 @@ def hints(lifted, spec, link, runtime, creation, proxy=None):
         if m["signature"] not in gas:
             raise Unlinked(f"the code has no method {m['signature']}")
         methods.append({"name": m["name"], "signature": m["signature"], "selector": f"0x{selector(m['signature']):08x}", "gas": {"max": gas[m["signature"]]}})
+    if spec.get("any") and lifted.get("others"):
+        gas["receive()"] = max(gas.get("receive()", 0), lifted["others"])
     known = {m["signature"] for m in methods} | ({"receive()"} if spec.get("receive") else set())
     extra = [s for s in gas if s not in known]
     if extra:

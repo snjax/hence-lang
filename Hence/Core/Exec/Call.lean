@@ -141,7 +141,7 @@ structure Placed (o : Operands) (s : Sym) (cost : Nat) (t : Sym) where
   /-- `none` if the CALL passes on all gas, else the constant that it names. -/
   named : Option Nat
   gas_ : o.outside.named s o.static o.gas o.size = some named
-  closed : o.outside.shut s = true ∨ o.static = true ∧ s.still = true ∨ o.outside.open_ o.static s ≠ []
+  closed : o.outside.shut s = true ∨ o.static = true ∧ o.outside.calm s = true ∨ o.outside.open_ o.static s ≠ []
   pays : o.static = true ∨ o.value.num? = some 0 ∨ .readOnly false ∈ s.path ∨ o.value.vanishes s.path = true
 
 namespace Placed
@@ -163,10 +163,9 @@ theorem fuel (all : h.named = none) : ∃ x, s.fuel = some x ∧ o.gas = .var x 
   · dsimp only at e
     split at e <;> simp at e
 
-/-- A CALL that names less than all gas pays without calldata while all methods are closed, and names at most an amount of
-the specification. -/
+/-- A CALL that names less than all gas pays without calldata, and names at most an amount of the specification. -/
 theorem capped {c : Nat} (some_ : h.named = some c) : (o.gas.range s.path 8).2 = c ∧ o.size.num? = some 0 ∧ o.static = false ∧
-    o.outside.open_ o.static s = [] ∧ ∃ g ∈ o.outside.caps, c ≤ g := by
+    ∃ g ∈ o.outside.caps, c ≤ g := by
   have e := h.gas_
   rw [some_] at e
   unfold Outside.named at e
@@ -176,10 +175,10 @@ theorem capped {c : Nat} (some_ : h.named = some c) : (o.gas.range s.path 8).2 =
     split at e
     · next ok =>
       have same : (o.gas.range s.path 8).2 = c := by simpa using e
-      obtain ⟨size,static,quiet,caps⟩ := ok
-      simp only [List.isEmpty_iff,List.any_eq_true,decide_eq_true_eq] at quiet caps
+      obtain ⟨size,static,caps⟩ := ok
+      simp only [List.any_eq_true,decide_eq_true_eq] at caps
       rw [same] at caps
-      exact ⟨same,size,static,quiet,caps⟩
+      exact ⟨same,size,static,caps⟩
     · simp at e
 
 /-- What the machine of Cancun can charge. -/
@@ -246,7 +245,7 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
     · cases x : o.outside.shut s
       · refine .inr ?_
         rw [x] at closed
-        cases y : (o.static && s.still) with
+        cases y : (o.static && o.outside.calm s) with
         | true => exact .inl (by simpa using y)
         | false =>
           rw [y] at closed
@@ -272,7 +271,7 @@ structure Helped (o : Operands) (s : Sym) (cost guard : Nat) (law : Law) (args :
   static : o.static = true
   some_ : aid.outputs ≠ 0
   target : o.target.num? = some aid.address
-  closed : o.outside.shut s = true ∨ s.still = true
+  closed : o.outside.shut s = true ∨ o.outside.calm s = true
   size : call.n = 4+32*aid.inputs
   short : call.n < 2^64
   room : call.words = aid.outputs
@@ -329,7 +328,7 @@ theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
     simp only [Move.aid.injEq] at h
     obtain ⟨rfl,rfl,rfl,rfl,rfl⟩ := h
     have static : o.static = true := by simpa using static
-    have closed : o.outside.shut s = true ∨ s.still = true := by
+    have closed : o.outside.shut s = true ∨ o.outside.calm s = true := by
       cases x : o.outside.shut s with
       | true => exact .inl rfl
       | false => rw [x] at closed; exact .inr (by simpa using closed)

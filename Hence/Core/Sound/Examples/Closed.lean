@@ -45,6 +45,7 @@ theorem stands [Hash] (asked : List EVM.Bytes) (s : Spec.State) :
 theorem run : package.Runtime where
   size := by decide
   complete := by decide
+  owes := rfl
   explored := by
     intro w m
     refine ⟨5,((exec (Code.ofBytes runtime) 5 (w.route spec).start).toOption.getD []),?_,?_⟩
@@ -105,7 +106,7 @@ theorem build : package.Built init 617 where
       exact creates _
     have none_ : package.holes = [] := rfl
     have valid : Spec.Valid spec .empty := ⟨fun _ h => absurd h List.not_mem_nil,fun _ h => absurd h List.not_mem_nil⟩
-    refine ⟨(Package.image_iff none_).mpr ?_,⟨.empty,[],[]⟩,done,valid,Package.fixed_none none_ _ _,rfl,stands _ _⟩
+    refine ⟨(Package.image_iff none_).mpr ?_,⟨.empty,[],[]⟩,done,valid,Package.fixed_none none_ _ _,.free rfl _ _,rfl,stands _ _⟩
     · change EVM.slice (EVM.write 32 (6250493 % EVM.modulus)) 29 3 ++ [] = runtime
       decide
 

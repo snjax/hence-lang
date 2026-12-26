@@ -236,9 +236,9 @@ inductive Step where
       fails, the method fails with `why`, which reads the same values as `args`. -/
   | call (target : Expr) (method : Signature) (args : List Expr) (value : Expr)
       (trust : Trust) (during : List String) (why : Reason)
-  /-- Pay ether without calldata. With `gas`, the code names at most this much gas for the other contract, as
-      `transfer` and `send` of Solidity do with 2300. -/
-  | send (target value : Expr) (gas : Option Nat) (why : Reason)
+  /-- Pay ether without calldata. The code of the receiver runs, so methods can stay open as during a call. With `gas`, the code
+      names at most this much gas for the other contract, as `transfer` and `send` of Solidity do with 2300. -/
+  | send (target value : Expr) (gas : Option Nat) (during : List String) (why : Reason)
   /-- Deploy a contract of this package. Its address becomes the next variable. -/
   | create (contract : String) (inputs : List Slot) (args : List Expr) (value : Expr) (why : Reason)
   deriving Repr, DecidableEq
@@ -357,6 +357,21 @@ structure Decoding where
 
 end Hence.Core.Spec
 
+/-- An amount of ether that a contract owes. -/
+inductive Hence.Core.Spec.Due where
+  /-- A value that depends on fields without keys. -/
+  | value (e : Expr)
+  /-- The sum of `part` over all objects of these types. -/
+  | sum (keys : List Ty) (part : Expr)
+  deriving Repr, DecidableEq
+
+/-- What a contract owes in ether, as the source writes it on the left of `<= self.balance`. A source has one such line,
+    which names everything: two lines could both be true while the ether covers only one of them. -/
+structure Hence.Core.Spec.Owed where
+  line : Nat := 0
+  due : Due
+  deriving Repr, DecidableEq
+
 /-- One contract. -/
 structure Hence.Core.Spec where
   name : String
@@ -371,6 +386,9 @@ structure Hence.Core.Spec where
   decoding : Spec.Decoding := {}
   /-- `receive` also answers every call that names no method. -/
   any : Bool := false
+  /-- The contract always has at least this much ether. The line does not stand among the invariants, because the fields
+      alone do not decide it. -/
+  owes : Option Spec.Owed := none
   deriving Repr, DecidableEq
 
 namespace Hence.Core.Spec
@@ -378,7 +396,7 @@ namespace Hence.Core.Spec
 /-- The gas that the sends of the body name. -/
 def Body.caps : Body → List Nat
   | .stop | .ret _ => []
-  | .step _ _ (.send _ _ (some g) _) rest => g :: rest.caps
+  | .step _ _ (.send _ _ (some g) _ _) rest => g :: rest.caps
   | .step _ _ _ rest => rest.caps
   | .branch _ _ yes no rest => yes.caps ++ no.caps ++ rest.caps
   | .inline _ _ _ _ body rest => body.caps ++ rest.caps

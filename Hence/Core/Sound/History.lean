@@ -20,19 +20,25 @@ open World.Calls World.Execution Storage Sound
 section
 variable {P : Package} [Hash] {asked : List Bytes} {me : Address} {now : Nat}
 
-/-- A phase is a matter of the code and of the storage alone. -/
+/-- A phase is a matter of the code and of the storage, and more ether never hurts. -/
 theorem Package.At.like {x y : Account} {φ : Phase} (h : P.At asked x φ) (code : y.code = x.code)
-    (storage : y.storage = x.storage) (transient : y.transient = x.transient) : P.At asked y φ := by
-  obtain ⟨xc,xs,xt,_,_⟩ := x
-  obtain ⟨yc,ys,yt,_,_⟩ := y
+    (storage : y.storage = x.storage) (transient : y.transient = x.transient) (ether : P.spec.owes ≠ none → x.balance ≤ y.balance) : P.At asked y φ := by
+  obtain ⟨xc,xs,xt,_,_,_⟩ := x
+  obtain ⟨yc,ys,yt,_,_,_⟩ := y
   cases code
   cases storage
   cases transient
-  exact ⟨h.code,h.fixed,h.words,h.brief,h.quiet,h.keyed,h.phase⟩
+  exact ⟨h.code,h.fixed,h.words,h.brief,h.quiet,h.keyed,h.phase,fun s e o owes => (h.covered s e o owes).more (ether (by rw [owes]; nofun))⟩
 
 theorem Package.like_rel {x y : Account} (code : y.code = x.code) (storage : y.storage = x.storage)
-    (transient : y.transient = x.transient) (time : y.time = x.time) : (P.rules asked me).Rel x y :=
-  ⟨transient,time,code,fun φ h => ⟨φ,h.like code storage transient,.refl φ,fun _ => storage⟩⟩
+    (transient : y.transient = x.transient) (time : y.time = x.time) (ether : P.spec.owes ≠ none → x.balance ≤ y.balance) : (P.rules asked me).Rel x y :=
+  ⟨transient,time,code,fun φ h => ⟨φ,h.like code storage transient ether,.refl φ,fun _ => ⟨storage,ether⟩⟩⟩
+
+theorem Package.rel_refl {x : Account} : (P.rules asked me).Rel x x := Package.like_rel rfl rfl rfl rfl fun _ => Nat.le_refl _
+
+/-- The payment of a call only adds. -/
+theorem Package.rel_paid {a : Address} {j : State} {f : Frame} : (P.rules asked me).Rel (prior a j f) (account a j) :=
+  Package.like_rel rfl rfl rfl rfl fun _ => Nat.sub_le _ _
 
 theorem Package.rel_trans {x y z : Account} : (P.rules asked me).Rel x y → (P.rules asked me).Rel y z →
     (P.rules asked me).Rel x z := fun ⟨e,t,c,one⟩ ⟨g,u,d,two⟩ => ⟨g.trans e,u.trans t,d.trans c,fun φ h => by
@@ -41,7 +47,7 @@ theorem Package.rel_trans {x y z : Account} : (P.rules asked me).Rel x y → (P.
   refine ⟨χ,hχ,a.trans (t ▸ b),fun z => ?_⟩
   subst z
   cases a
-  exact (y rfl).trans (x rfl)⟩
+  exact ⟨(y rfl).1.trans (x rfl).1,fun o => Nat.le_trans ((x rfl).2 o) ((y rfl).2 o)⟩⟩
 
 end
 
@@ -125,7 +131,7 @@ def Lore.plain (cs : List Child) (G : Group) (F : Origins)
 
 /-- A contract of ours that rested when a visit began was in a state with this lore. -/
 def Deed.Held [Hash] (K : Lore) (asked : List Bytes) : Deed → Prop
-  | .visit v => ∃ φ, v.contract.package.At asked (account v.frame.owner v.world) φ ∧
+  | .visit v => ∃ φ, v.contract.package.At asked (prior v.frame.owner v.world v.frame) φ ∧
       ∀ s, φ = .idle s → K.Holds v.contract v.frame.owner (blockTime v.world) s
   | _ => True
 
@@ -160,10 +166,11 @@ def Honors [Hash] (K : Lore) (asked : List Bytes) (l : List Deed) : Prop := Clos
 def Rests (K : Lore) (asked : List Bytes) (a : Address) (C : Child) (j : State) : Prop :=
   ∃ s, K.Holds C a (blockTime j) s ∧ C.package.At asked (account a j) (.idle s)
 
-structure Fine (K : Lore) (asked : List Bytes) (a : Address) (C : Child) (j : State) : Prop where
+/-- `x` is the account in the world `j`. For a called contract it is the account before the payment. -/
+structure Fine (K : Lore) (asked : List Bytes) (a : Address) (C : Child) (j : State) (x : Account := account a j) : Prop where
   known : C ∈ K.cs
   native : precompile a = false
-  phase : ∃ φ, C.package.At asked (account a j) φ ∧ ∀ s, φ = .idle s → K.Holds C a (blockTime j) s
+  phase : ∃ φ, C.package.At asked x φ ∧ ∀ s, φ = .idle s → K.Holds C a (blockTime j) s
 
 /-- What is known about each of our contracts, also outside of the group. -/
 structure Settled (K : Lore) (a : Address) (C : Child) (j : State) : Prop where
@@ -172,21 +179,22 @@ structure Settled (K : Lore) (a : Address) (C : Child) (j : State) : Prop where
   code : C.package.Image (j.ledger.code a)
 
 /-- What holds in every world of a history. While our code runs, its own
-    account `but` is left out. -/
-structure Good (K : Lore) (asked : List Bytes) (but : Address → Prop) (r : Ours) (j : State) : Prop where
+    account `but` is left out. `x` are the accounts in the world `j`. For a called contract that is the account before the payment. -/
+structure Good (K : Lore) (asked : List Bytes) (but : Address → Prop) (r : Ours) (j : State)
+    (x : Address → Account := (account · j)) : Prop where
   one : ∀ a C D, (a,C) ∈ r → (a,D) ∈ r → C = D
   solid : ∀ a C, (a,C) ∈ r → Settled K a C j
-  each : ∀ a C, (a,C) ∈ r → ¬ but a → K.In a C → Fine K asked a C j
+  each : ∀ a C, (a,C) ∈ r → ¬ but a → K.In a C → Fine K asked a C j (x a)
   ticks : ∀ C ∈ K.cs, C.package.Ticks (blockTime j)
   sized : Sized j
   there : ∀ a C, K.From a C ≠ none → (a,C) ∈ r
 
 /-- How a world becomes another one within a transaction. -/
 structure Evolves (K : Lore) (asked : List Bytes) (but : Address → Prop) (r : Ours) (j : State)
-    (s : Ours) (k : State) : Prop where
+    (s : Ours) (k : State) (x : Address → Account := (account · j)) : Prop where
   kept : ∀ x ∈ r, x ∈ s
   codes : ∀ a C, (a,C) ∈ r → k.ledger.code a = j.ledger.code a
-  old : ∀ a C, (a,C) ∈ r → ¬ but a → K.In a C → (C.package.rules asked a).Rel (account a j) (account a k)
+  old : ∀ a C, (a,C) ∈ r → ¬ but a → K.In a C → (C.package.rules asked a).Rel (x a) (account a k)
   new : ∀ a C, (a,C) ∈ s → (a,C) ∈ r ∨ ¬ but a ∧ Settled K a C k ∧ (K.In a C → Rests K asked a C k)
   warm : Warmer j k
   stays : CodeStays j k
@@ -210,7 +218,7 @@ theorem Rests.rel (h : Rests K asked a C j) (known : C ∈ K.cs) (rel : (C.packa
     have same : blockTime k = blockTime j := rel.2.1
     exact ⟨_,same ▸ K.later known past moves,after⟩
 
-theorem Fine.rel (h : Fine K asked a C j) (rel : (C.package.rules asked a).Rel (account a j) (account a k)) :
+theorem Fine.rel {x : Account} (h : Fine K asked a C j x) (time : x.time = blockTime j) (rel : (C.package.rules asked a).Rel x (account a k)) :
     Fine K asked a C k := by
   obtain ⟨φ,at_,past⟩ := h.phase
   obtain ⟨ψ,after,later,_⟩ := rel.2.2.2 _ at_
@@ -218,7 +226,8 @@ theorem Fine.rel (h : Fine K asked a C j) (rel : (C.package.rules asked a).Rel (
   subst e
   cases later with
   | idle moves =>
-    have same : blockTime k = blockTime j := rel.2.1
+    have same : blockTime k = blockTime j := rel.2.1.trans time
+    rw [time] at moves
     exact same ▸ K.later h.known (past _ rfl) moves
 
 theorem Rests.fine (h : Rests K asked a C j) (known : C ∈ K.cs) (native : precompile a = false) : Fine K asked a C j := by
@@ -230,14 +239,18 @@ theorem Fine.code (h : Fine K asked a C j) : C.package.Image (j.ledger.code a) :
   exact at_.code
 
 theorem Evolves.refl (r : Ours) (j : State) : Evolves K asked but r j r j :=
-  ⟨fun _ h => h,fun _ _ _ => rfl,fun _ _ _ _ _ => Package.like_rel rfl rfl rfl rfl,fun _ _ h => .inl h,.refl j,fun _ h => h,Nat.le_refl _,rfl⟩
+  ⟨fun _ h => h,fun _ _ _ => rfl,fun _ _ _ _ _ => Package.rel_refl,fun _ _ h => .inl h,.refl j,fun _ h => h,Nat.le_refl _,rfl⟩
+
+/-- A call is paid. -/
+theorem Evolves.paid {f : Frame} : Evolves K asked but r j r j (prior · j f) :=
+  ⟨fun _ h => h,fun _ _ _ => rfl,fun _ _ _ _ _ => Package.rel_paid,fun _ _ h => .inl h,.refl j,fun _ h => h,Nat.le_refl _,rfl⟩
 
 omit H in
 theorem Settled.keep (h : Settled K a C j) (same : k.ledger.code a = j.ledger.code a) : Settled K a C k :=
   ⟨h.known,h.native,by rw [same]; exact h.code⟩
 
-theorem Evolves.trans (a : Evolves K asked but r i s j) (b : Evolves K asked but s j u k) :
-    Evolves K asked but r i u k := by
+theorem Evolves.trans {x : Address → Account} (a : Evolves K asked but r i s j x) (b : Evolves K asked but s j u k) :
+    Evolves K asked but r i u k x := by
   refine ⟨fun x h => b.kept x (a.kept x h),fun x C h => (b.codes x C (a.kept _ h)).trans (a.codes x C h),
     fun x C h n g => Package.rel_trans (a.old x C h n g) (b.old x C (a.kept _ h) n g),
     fun x C h => ?_,a.warm.trans b.warm,fun x h => b.stays x (a.stays x h),Nat.le_trans b.ether a.ether,b.time.trans a.time⟩
@@ -247,24 +260,26 @@ theorem Evolves.trans (a : Evolves K asked but r i s j) (b : Evolves K asked but
     · exact .inr ⟨n,solid.keep (b.codes x C h),fun g => (rests g).rel solid.known (b.old x C h n g)⟩
   · exact .inr h
 
-theorem Good.evolve (good : Good K asked but r j) (ev : Evolves K asked but r j s k)
-    (one : ∀ a C D, (a,C) ∈ s → (a,D) ∈ s → C = D) (sized : Sized k) : Good K asked but s k := by
+theorem Good.evolve {x : Address → Account} (good : Good K asked but r j x) (ev : Evolves K asked but r j s k x)
+    (one : ∀ a C D, (a,C) ∈ s → (a,D) ∈ s → C = D) (sized : Sized k)
+    (time : ∀ a, (x a).time = blockTime j := by exact fun _ => rfl) : Good K asked but s k := by
   refine ⟨one,fun a C h => ?_,fun a C h n g => ?_,fun C h => by rw [ev.time]; exact good.ticks C h,sized,
     fun a C h => ev.kept _ (good.there a C h)⟩
   · rcases ev.new a C h with h | ⟨_,solid,_⟩
     · exact (good.solid a C h).keep (ev.codes a C h)
     · exact solid
   · rcases ev.new a C h with h | ⟨_,solid,rests⟩
-    · exact (good.each a C h n g).rel (ev.old a C h n g)
+    · exact (good.each a C h n g).rel (time a) (ev.old a C h n g)
     · exact (rests g).fine solid.known solid.native
 
-/-- Nothing about our accounts changed except their ether. -/
+/-- Nothing about our accounts changed except that their ether may have grown. -/
 theorem Evolves.same (alike : ∀ a C, (a,C) ∈ r → ¬ but a → k.ledger.code a = j.ledger.code a ∧
-      k.ledger.state.current a = j.ledger.state.current a ∧ k.ledger.state.transient a = j.ledger.state.transient a)
+      k.ledger.state.current a = j.ledger.state.current a ∧ k.ledger.state.transient a = j.ledger.state.transient a ∧
+      (C.package.spec.owes ≠ none → j.ledger.balance a ≤ k.ledger.balance a))
     (codes : ∀ a C, (a,C) ∈ r → k.ledger.code a = j.ledger.code a) (warm : Warmer j k) (stays : CodeStays j k)
     (ether : supply k.ledger.balance ≤ supply j.ledger.balance) (time : blockTime k = blockTime j) :
     Evolves K asked but r j r k :=
-  ⟨fun _ h => h,codes,fun a C h n _ => have ⟨x,y,z⟩ := alike a C h n; Package.like_rel x y z time,
+  ⟨fun _ h => h,codes,fun a C h n _ => have ⟨x,y,z,e⟩ := alike a C h n; Package.like_rel x y z time e,
     fun _ _ h => .inl h,warm,stays,ether,time⟩
 
 /-- A new contract appears. -/
@@ -376,7 +391,8 @@ theorem birth_world {o : Order} (alone : C.package.Alone C.init) (lawful : o.Law
     (made : birth o (C.package.initcode C.init o) = some (.created k)) :
     (∀ a, a ≠ o.me → k.ledger.code a = o.world.ledger.code a ∧
       k.ledger.state.current a = o.world.ledger.state.current a ∧
-      k.ledger.state.transient a = o.world.ledger.state.transient a) ∧
+      k.ledger.state.transient a = o.world.ledger.state.transient a ∧
+      (a ≠ o.sender → k.ledger.balance a = o.world.ledger.balance a)) ∧
     Warmer o.world k ∧ supply k.ledger.balance ≤ supply o.world.ledger.balance ∧
     blockTime k = blockTime o.world ∧ (Sized o.world → Sized k) := by
   generalize code : C.package.initcode C.init o = c at made
@@ -402,7 +418,7 @@ theorem birth_world {o : Order} (alone : C.package.Alone C.init) (lawful : o.Law
     have ⟨state,codes⟩ := transfer_only o.world.ledger o.sender o.me o.value
     refine ⟨fun a ne => ?_,⟨same.warm.accounts,same.warm.slots⟩,?_,?_,fun sized a => ?_⟩
     · have := same.others a ne
-      refine ⟨?_,(congrArg Account.storage this).trans ?_,(congrArg Account.transient this).trans ?_⟩
+      refine ⟨?_,(congrArg Account.storage this).trans ?_,(congrArg Account.transient this).trans ?_,fun src => (congrArg Account.balance this).trans ?_⟩
       · change (if a = o.me then _ else j.ledger.code a) = _
         rw [ite_eq_right ne,same.code]
         change (if a = o.me then _ else (o.world.ledger.transfer o.sender o.me o.value).code a) = _
@@ -411,6 +427,11 @@ theorem birth_world {o : Order} (alone : C.package.Alone C.init) (lawful : o.Law
         rw [state]
       · change (o.world.ledger.transfer o.sender o.me o.value).state.transient a = _
         rw [state]
+      · change (o.world.ledger.transfer o.sender o.me o.value).balance a = _
+        unfold Ledger.transfer
+        split
+        · rfl
+        · dsimp only; rw [ite_eq_right ne,ite_eq_right src]
     · exact Nat.le_of_eq (same.spent.trans (supply_transfer _ lawful.funds))
     · refine same.time.trans ?_
       change (o.world.ledger.transfer o.sender o.me o.value).state.timestamp.val = _
@@ -429,77 +450,84 @@ theorem birth_world {o : Order} (alone : C.package.Alone C.init) (lawful : o.Law
 /-- `u` was entered during a call that `v` made, by no other visit of the same
     contract. Then the phase of the contract follows from the phase in the call. -/
 def Visit.Inside (asked : List Bytes) (u : Visit) (t : Call) : Prop :=
-  (u.contract.package.rules asked u.frame.owner).Rel (account u.frame.owner t.entry) (account u.frame.owner u.world)
+  (u.contract.package.rules asked u.frame.owner).Rel (prior u.frame.owner t.entry t.child) (prior u.frame.owner u.world u.frame)
 
 /-- A visit finds the contract at rest, or in a call that another visit made. -/
 inductive Visit.Comes (asked : List Bytes) (l : List Deed) (u : Visit) : Prop
-  | rests (s : Spec.State) (at_ : u.contract.package.At asked (account u.frame.owner u.world) (.idle s))
+  | rests (s : Spec.State) (at_ : u.contract.package.At asked (prior u.frame.owner u.world u.frame) (.idle s))
   | within (v : Visit) (mem : .visit v ∈ l) (contract : v.contract = u.contract) (owner : v.frame.owner = u.frame.owner)
       (p : Process) (t : Call) (b : Outcome) (made : ⟨p,.called t b⟩ ∈ v.talks) (inside : u.Inside asked t)
 
-/-- The same for a part of the log that begins with the contracts `r` in the
-    world `j`. `vs` are the talks of the running frame, which is not in the log yet. -/
-inductive Link (asked : List Bytes) (but : Address → Prop) (r : Ours) (j : State) (vs : List Talk) (l : List Deed)
+/-- The same for a part of the log that begins with the contracts `r` and the
+    accounts `x`. `vs` are the talks of the running frame, which is not in the log yet. -/
+inductive Link (asked : List Bytes) (but : Address → Prop) (r : Ours) (x : Address → Account) (vs : List Talk) (l : List Deed)
     (u : Visit) : Prop
   | known (h : u.Comes asked l)
   | here (other : ¬ but u.frame.owner) (mem : (u.frame.owner,u.contract) ∈ r)
-      (rel : (u.contract.package.rules asked u.frame.owner).Rel (account u.frame.owner j) (account u.frame.owner u.world))
+      (rel : (u.contract.package.rules asked u.frame.owner).Rel (x u.frame.owner) (prior u.frame.owner u.world u.frame))
   | running (own : but u.frame.owner) (one : ∀ D, (u.frame.owner,D) ∈ r → D = u.contract)
       (p : Process) (t : Call) (b : Outcome) (made : ⟨p,.called t b⟩ ∈ vs) (inside : u.Inside asked t)
 
 /-- What is claimed about a part of the log. -/
-structure Told (K : Lore) (asked : List Bytes) (but : Address → Prop) (r : Ours) (j : State) (vs : List Talk)
+structure Told (K : Lore) (asked : List Bytes) (but : Address → Prop) (r : Ours) (x : Address → Account) (vs : List Talk)
     (l : List Deed) : Prop where
   fits : ∀ d ∈ l, d.Claimed K → d.Fits K asked
-  links : ∀ u, .visit u ∈ l → K.In u.frame.owner u.contract → Link asked but r j vs l u
+  links : ∀ u, .visit u ∈ l → K.In u.frame.owner u.contract → Link asked but r x vs l u
   /-- Also outside of the group nobody leaves the modelled instructions. -/
   exact : ∀ u, .visit u ∈ l → u.exact = true
 
 section
-variable {vs ws : List Talk} {l l' : List Deed} {u : Visit}
+variable {x : Address → Account} {vs ws : List Talk} {l l' : List Deed} {u : Visit}
 
 theorem Visit.Comes.more (h : u.Comes asked l) (sub : ∀ d ∈ l, d ∈ l') : u.Comes asked l' := by
   cases h with
   | rests s at_ => exact .rests s at_
   | within v mem contract owner p t b made inside => exact .within v (sub _ mem) contract owner p t b made inside
 
-theorem Link.more (h : Link asked but r j vs l u) (sub : ∀ d ∈ l, d ∈ l') (tail : ∀ v ∈ vs, v ∈ ws) :
-    Link asked but r j ws l' u := by
+theorem Link.more (h : Link asked but r x vs l u) (sub : ∀ d ∈ l, d ∈ l') (tail : ∀ v ∈ vs, v ∈ ws) :
+    Link asked but r x ws l' u := by
   cases h with
   | known h => exact .known (h.more sub)
   | here other mem rel => exact .here other mem rel
   | running own one p t b made inside => exact .running own one p t b (tail _ made) inside
 
-theorem Link.back (h : Link asked but s k vs l u) (g : K.In u.frame.owner u.contract) (ev : Evolves K asked but r j s k) :
-    Link asked but r j vs l u := by
+theorem Rests.prior (h : Rests K asked u.frame.owner u.contract j) (known : u.contract ∈ K.cs)
+    (rel : (u.contract.package.rules asked u.frame.owner).Rel (account u.frame.owner j) (prior u.frame.owner u.world u.frame)) :
+    u.Comes asked l := by
+  obtain ⟨s,_,at_⟩ := h
+  obtain ⟨ψ,after,later,_⟩ := rel.2.2.2 _ at_
+  cases later with
+  | idle => exact .rests _ after
+
+theorem Link.back (h : Link asked but s (account · k) vs l u) (g : K.In u.frame.owner u.contract) (ev : Evolves K asked but r j s k x) :
+    Link asked but r x vs l u := by
   cases h with
   | known h => exact .known h
   | here other mem rel =>
     rcases ev.new _ _ mem with old | ⟨_,solid,rests⟩
     · exact .here other old (Package.rel_trans (ev.old _ _ old other g) rel)
-    · obtain ⟨t,_,at_⟩ := (rests g).rel solid.known rel
-      exact .known (.rests t at_)
+    · exact .known ((rests g).prior solid.known rel)
   | running own one p t b made inside => exact .running own (fun D m => one D (ev.kept _ m)) p t b made inside
 
 theorem Honors.left (h : Honors K asked (l ++ l')) : Honors K asked l := fun v m => h v (List.mem_append_left _ m)
 
 theorem Honors.right (h : Honors K asked (l ++ l')) : Honors K asked l' := fun v m => h v (List.mem_append_right _ m)
 
-theorem Told.nil : Told K asked but r j vs [] :=
+theorem Told.nil : Told K asked but r x vs [] :=
   ⟨fun _ m => absurd m List.not_mem_nil,fun _ m => absurd m List.not_mem_nil,fun _ m => absurd m List.not_mem_nil⟩
 
-theorem Told.append (x : Told K asked but r j vs l) (ev : Evolves K asked but r j s k)
-    (y : Told K asked but s k ws l') (left : ∀ v ∈ vs, v ∈ ws) : Told K asked but r j ws (l ++ l') :=
-  ⟨fun d m => (List.mem_append.mp m).elim (x.fits d) (y.fits d),fun u m g => (List.mem_append.mp m).elim
-    (fun m => (x.links u m g).more (fun _ => List.mem_append_left _) left)
+theorem Told.append (a : Told K asked but r x vs l) (ev : Evolves K asked but r j s k x)
+    (y : Told K asked but s (account · k) ws l') (left : ∀ v ∈ vs, v ∈ ws) : Told K asked but r x ws (l ++ l') :=
+  ⟨fun d m => (List.mem_append.mp m).elim (a.fits d) (y.fits d),fun u m g => (List.mem_append.mp m).elim
+    (fun m => (a.links u m g).more (fun _ => List.mem_append_left _) left)
     (fun m => ((y.links u m g).back g ev).more (fun _ => List.mem_append_right _) fun _ m => m),
-    fun u m => (List.mem_append.mp m).elim (x.exact u) (y.exact u)⟩
+    fun u m => (List.mem_append.mp m).elim (a.exact u) (y.exact u)⟩
 
-theorem Told.back (x : Told K asked but s k vs l) (ev : Evolves K asked but r j s k) (tail : ∀ v ∈ vs, v ∈ ws) :
-    Told K asked but r j ws l := ⟨x.fits,fun u m g => ((x.links u m g).back g ev).more (fun _ m => m) tail,x.exact⟩
+theorem Told.back (a : Told K asked but s (account · k) vs l) (ev : Evolves K asked but r j s k x) (tail : ∀ v ∈ vs, v ∈ ws) :
+    Told K asked but r x ws l := ⟨a.fits,fun u m g => ((a.links u m g).back g ev).more (fun _ m => m) tail,a.exact⟩
 
 /-- A deed that is no visit. -/
-theorem Told.one {d : Deed} (fits : d.Fits K asked) (plain : ∀ u, d ≠ .visit u) : Told K asked but r j vs [d] :=
+theorem Told.one {d : Deed} (fits : d.Fits K asked) (plain : ∀ u, d ≠ .visit u) : Told K asked but r x vs [d] :=
   ⟨fun _ m _ => List.mem_singleton.mp m ▸ fits,fun u m => absurd (List.mem_singleton.mp m).symm (plain u),
     fun u m => absurd (List.mem_singleton.mp m).symm (plain u)⟩
 
@@ -511,21 +539,21 @@ One statement for each kind of code. `Seen` is about our own frame from any of
 its instructions on, `Answered` about a call, `Passed` about other code. -/
 
 /-- A step of the world, as the caller sees it. -/
-structure Went (K : Lore) (asked : List Bytes) (static : Bool) (w v : Chain) : Prop where
+structure Went (K : Lore) (asked : List Bytes) (static : Bool) (w v : Chain) (x : Address → Account := (account · w.state)) : Prop where
   good : Good K asked Nobody v.ours v.state
-  moved : Evolves K asked Nobody w.ours w.state v.ours v.state
+  moved : Evolves K asked Nobody w.ours w.state v.ours v.state x
   quiet : Quiet static w.ours w.state v.state
 
 def Passed (K : Lore) (asked : List Bytes) (static : Bool) (w : Chain) (l : List Deed) (v : Chain) : Prop :=
   Good K asked Nobody w.ours w.state → supply w.state.ledger.balance < modulus → Honors K asked l →
-    Told K asked Nobody w.ours w.state [] l ∧ Went K asked static w v
+    Told K asked Nobody w.ours (account · w.state) [] l ∧ Went K asked static w v
 
 def Answered (K : Lore) (asked : List Bytes) (r : Ours) (j : State) (f : Frame) (l : List Deed)
     (a : Outcome) (s : Ours) : Prop :=
-  Good K asked Nobody r j → Sane j f → (∀ C, (f.owner,C) ∈ r → f.value ≤ j.ledger.balance f.owner) → Honors K asked l →
-    Told K asked Nobody r j [] l ∧ a.gasLeft ≤ f.gas ∧ (data a.exit).length < 2^64 ∧
-    a.pending = (settle ⟨j,r⟩ s a).state ∧ Went K asked f.readOnly ⟨j,r⟩ (settle ⟨j,r⟩ s a) ∧
-    ∀ C, (f.owner,C) ∈ r → K.In f.owner C → ∃ φ ψ vs, C.package.At asked (account f.owner j) φ ∧
+  Good K asked Nobody r j (prior · j f) → Sane j f → (∀ C, (f.owner,C) ∈ r → f.value ≤ j.ledger.balance f.owner) → Honors K asked l →
+    Told K asked Nobody r (prior · j f) [] l ∧ a.gasLeft ≤ f.gas ∧ (data a.exit).length < 2^64 ∧
+    a.pending = (settle ⟨j,r⟩ s a).state ∧ Went K asked f.readOnly ⟨j,r⟩ (settle ⟨j,r⟩ s a) (prior · j f) ∧
+    ∀ C, (f.owner,C) ∈ r → K.In f.owner C → ∃ φ ψ vs, C.package.At asked (prior f.owner j f) φ ∧
       C.package.Acts asked j f φ vs a ψ
 
 /-- Our frame `f` of the contract `C`, entered in the world `j` and the phase `φ`, has done `ws` and stands at `p`. -/
@@ -549,7 +577,7 @@ def Seen (K : Lore) (asked : List Bytes) (j : State) (r : Ours) (p : Process) (l
   ∀ {C : Child} {f : Frame} {φ : Phase} {ws : List Talk}, C ∈ K.cs → (K.In f.owner C → Entry C.package asked f.owner j f φ ∧
       ∀ t, φ = .idle t → K.Holds C f.owner (blockTime j) t) → Stands K asked C j f φ ws r p → Honors K asked l →
       (K.In f.owner C → C.package.Served (ws ++ vs)) →
-    Told K asked (· = f.owner) r p.journal vs l ∧ (∀ v ∈ vs, Spoken K.In asked r v) ∧ x = true ∧ ∃ q e left, Stands K asked C j f φ (ws ++ vs) s q ∧
+    Told K asked (· = f.owner) r (account · p.journal) vs l ∧ (∀ v ∈ vs, Spoken K.In asked r v) ∧ x = true ∧ ∃ q e left, Stands K asked C j f φ (ws ++ vs) s q ∧
       LocalCreate.step q = .halt e left ∧ a = close j q e left ∧ q.env.gas ≤ p.env.gas ∧
       Evolves K asked (· = f.owner) r p.journal s q.journal ∧ Quiet f.readOnly r p.journal q.journal
 
@@ -558,8 +586,8 @@ def Seen (K : Lore) (asked : List Bytes) (j : State) (r : Ours) (p : Process) (l
 section
 variable {static : Bool} {w v : Chain} {l l' : List Deed}
 
-theorem Went.trans (a : Went K asked static w v) {z : Chain} (b : Went K asked static v z) :
-    Went K asked static w z :=
+theorem Went.trans {x : Address → Account} (a : Went K asked static w v x) {z : Chain} (b : Went K asked static v z) :
+    Went K asked static w z x :=
   ⟨b.good,a.moved.trans b.moved,a.quiet.trans a.moved.kept b.quiet⟩
 
 theorem Passed.done : Passed K asked static w [] w := by
@@ -568,25 +596,28 @@ theorem Passed.done : Passed K asked static w [] w := by
 
 /-- `l` happened first and led to `z`. -/
 theorem Passed.next {z : Chain} (ether : supply w.state.ledger.balance < modulus) (honors : Honors K asked l')
-    (first : Told K asked Nobody w.ours w.state [] l ∧ Went K asked static w z) (rest : Passed K asked static z l' v) :
-    Told K asked Nobody w.ours w.state [] (l ++ l') ∧ Went K asked static w v := by
+    (first : Told K asked Nobody w.ours (account · w.state) [] l ∧ Went K asked static w z) (rest : Passed K asked static z l' v) :
+    Told K asked Nobody w.ours (account · w.state) [] (l ++ l') ∧ Went K asked static w v := by
   have ⟨met,went⟩ := rest first.2.good (Nat.lt_of_le_of_lt first.2.moved.ether ether) honors
   exact ⟨first.1.append first.2.moved met fun _ m => m,first.2.trans went⟩
 
 omit H in
 theorem credit_alike [Hash] {x : Account} {v : Nat} (h : account a k = x.credit v) :
-    k.ledger.code a = x.code ∧ k.ledger.state.current a = x.storage ∧ k.ledger.state.transient a = x.transient :=
-  ⟨congrArg Account.code h,congrArg Account.storage h,congrArg Account.transient h⟩
+    k.ledger.code a = x.code ∧ k.ledger.state.current a = x.storage ∧ k.ledger.state.transient a = x.transient ∧
+      x.balance ≤ k.ledger.balance a :=
+  ⟨congrArg Account.code h,congrArg Account.storage h,congrArg Account.transient h,
+    Nat.le_trans (Nat.le_add_right _ v) (Nat.le_of_eq (congrArg Account.balance h).symm)⟩
 
 omit H in
 theorem same_alike [Hash] (h : account a k = account a j) : k.ledger.code a = j.ledger.code a ∧
-    k.ledger.state.current a = j.ledger.state.current a ∧ k.ledger.state.transient a = j.ledger.state.transient a :=
-  ⟨congrArg Account.code h,congrArg Account.storage h,congrArg Account.transient h⟩
+    k.ledger.state.current a = j.ledger.state.current a ∧ k.ledger.state.transient a = j.ledger.state.transient a ∧
+      j.ledger.balance a ≤ k.ledger.balance a :=
+  ⟨congrArg Account.code h,congrArg Account.storage h,congrArg Account.transient h,Nat.le_of_eq (congrArg Account.balance h).symm⟩
 
 theorem Drift.went (d : Drift static w k) (good : Good K asked Nobody w.ours w.state) :
     Went K asked static w ⟨k,w.ours⟩ := by
   have ev : Evolves K asked Nobody w.ours w.state w.ours k :=
-    .same (fun a C h _ => have ⟨_,e,_⟩ := d.kept a C h; credit_alike e)
+    .same (fun a C h _ => have ⟨_,e,_⟩ := d.kept a C h; have ⟨x,y,z,e⟩ := credit_alike e; ⟨x,y,z,fun _ => e⟩)
       (fun a C h => have ⟨_,e,_⟩ := d.kept a C h; (credit_alike e).1) d.warm d.codes d.ether d.time
   refine ⟨good.evolve ev good.one d.sized,ev,fun ro a C h => ?_⟩
   obtain ⟨v,e,z⟩ := d.kept a C h
@@ -599,24 +630,57 @@ theorem Enters.funds {f : Frame} (e : Enters static w C f k) : f.value ≤ k.led
   change k.ledger.balance f.owner = w.state.ledger.balance f.owner + f.value at paid
   rw [paid]; exact Nat.le_add_left _ _
 
-theorem Enters.went {f : Frame} (e : Enters static w C f k) (good : Good K asked Nobody w.ours w.state) :
-    Went K asked static w ⟨k,w.ours⟩ := by
-  have ev : Evolves K asked Nobody w.ours w.state w.ours k :=
-    .same (fun a C h _ => credit_alike (e.paid a C h)) (fun a C h => (credit_alike (e.paid a C h)).1) e.warm e.codes e.ether e.time
-  refine ⟨good.evolve ev good.one e.sized,ev,fun ro a C h => ?_⟩
-  rw [e.paid a C h,(e.static ro).2,ite_self]; rfl
+omit H in
+/-- Before the payment the account is as it was. -/
+theorem Enters.prior [Hash] {f : Frame} (e : Enters static w C f k) (h : (a,D) ∈ w.ours) : prior a k f = account a w.state := by
+  unfold Sound.prior
+  rw [e.paid a D h]
+  by_cases own : f.owner = a
+  · rw [ite_eq_left own,ite_eq_left own.symm]; simp only [Account.credit,Account.debit,Nat.add_sub_cancel]
+  · rw [ite_eq_right own,ite_eq_right (Ne.symm own)]; rfl
+
+/-- Other code has paid and enters one of our contracts. -/
+theorem Enters.good {f : Frame} (e : Enters static w C f k) (good : Good K asked Nobody w.ours w.state) :
+    Good K asked Nobody w.ours k (Sound.prior · k f) where
+  one := good.one
+  solid a D h := (good.solid a D h).keep (credit_alike (e.paid a D h)).1
+  each a D h n g := by
+    have ⟨known,native,phase⟩ := good.each a D h n g
+    exact ⟨known,native,by rw [e.prior h,e.time]; exact phase⟩
+  ticks D h := by rw [e.time]; exact good.ticks D h
+  sized := e.sized
+  there := good.there
+
+/-- What happens after the payment, seen from the world before it. -/
+theorem Enters.went {f : Frame} {v : Chain} (e : Enters static w C f k) (went : Went K asked f.readOnly ⟨k,w.ours⟩ v (Sound.prior · k f)) :
+    Went K asked static w v := by
+  have ev := went.moved
+  refine ⟨went.good,⟨ev.kept,fun a D h => (ev.codes a D h).trans (credit_alike (e.paid a D h)).1,fun a D h n g => ?_,ev.new,
+    e.warm.trans ev.warm,fun c h => ev.stays c (e.codes c h),Nat.le_trans ev.ether e.ether,ev.time.trans e.time⟩,fun ro a D h => ?_⟩
+  · have := ev.old a D h n g
+    rwa [e.prior h] at this
+  · refine (went.quiet (e.static ro).1 a D h).trans ?_
+    change account a k = _
+    rw [e.paid a D h,(e.static ro).2,ite_self]; rfl
+
+theorem Told.same {x y : Address → Account} (t : Told K asked but r x vs l) (same : ∀ a C, (a,C) ∈ r → x a = y a) :
+    Told K asked but r y vs l := by
+  refine ⟨t.fits,fun u m g => ?_,t.exact⟩
+  cases t.links u m g with
+  | known h => exact .known h
+  | running own one p t b made inside => exact .running own one p t b made inside
+  | here other mem rel => exact .here other mem (same _ _ mem ▸ rel)
 
 theorem Passed.enter {f : Frame} {a : Outcome} (step : Enters static w C f k) (call : Answered K asked w.ours k f l a s)
     (rest : Passed K asked static (settle w s a) l' v) : Passed K asked static w (l ++ l') v := by
   intro good ether honors
-  have into := step.went good
-  obtain ⟨met,_,_,_,went,_⟩ := call into.good step.sane (fun _ _ => step.funds) honors.left
-  refine Passed.next ether honors.right ⟨met.back into.moved fun _ m => m,?_⟩ rest
+  obtain ⟨met,_,_,_,went,_⟩ := call (step.good good) step.sane (fun _ _ => step.funds) honors.left
+  refine Passed.next ether honors.right ⟨met.same fun _ _ => step.prior,?_⟩ rest
   unfold settle at went ⊢
   split
   next ok =>
     rw [ite_eq_left ok] at went
-    exact into.trans ⟨went.good,went.moved,fun ro => went.quiet (step.static ro).1⟩
+    exact step.went went
   · exact (Passed.done good ether fun _ m => absurd m List.not_mem_nil).2
 
 theorem Passed.create {o : Order} (cert : Certificate K.cs) (safe : ¬ Collides H (risk K.cs) asked)
@@ -647,7 +711,8 @@ theorem Passed.create {o : Order} (cert : Certificate K.cs) (safe : ¬ Collides 
     have stays : CodeStays o.world k := fun a h => by
       rw [(others a fun e => h (e ▸ step.lawful.code)).1]; exact h
     have ev : Evolves K asked Nobody w.ours o.world ((o.me,C) :: w.ours) k :=
-      (Evolves.same (fun a D h _ => others a (apart a D h)) (fun a D h => (others a (apart a D h)).1) warm stays spent time).add id step.known step.lawful.native rests
+      (Evolves.same (fun a D h _ => have ⟨x,y,z,e⟩ := others a (apart a D h)
+          ⟨x,y,z,fun owes => Nat.le_of_eq (e fun src => step.payer D (src ▸ h) ((cert.creation D (went.good.solid a D h).known).counts owes)).symm⟩) (fun a D h => (others a (apart a D h)).1) warm stays spent time).add id step.known step.lawful.native rests
     exact ⟨went.good.evolve ev (one_add good.one apart) (sized step.drift.sized),ev,
       fun ro => by rw [step.writes] at ro; contradiction⟩
 
@@ -754,7 +819,7 @@ theorem Stands.step (cert : Certificate K.cs) (loose : Loose K) (here : Stands K
     have fine := here.good.solid a D h
     exact fine.code.solid (cert.code D fine.known)
   have ev : Evolves K asked (· = f.owner) r p.journal r q.journal :=
-    .same (fun a D h ne => same_alike (top_foreign (here.apart ne) (solid a D h) act).1)
+    .same (fun a D h ne => have ⟨x,y,z,e⟩ := same_alike (top_foreign (here.apart ne) (solid a D h) act).1; ⟨x,y,z,fun _ => e⟩)
       (fun a D h => top_code act (solid a D h)) (top_warm act) (fun _ h => by rw [top_code act h]; exact h)
       (Nat.le_of_eq (top_supply act)) (top_time act)
   have stays := top_stays act
@@ -866,15 +931,12 @@ theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collid
 theorem Stands.inside (runtime : Frames C.package) (known : C ∈ K.cs)
     (entry : K.In f.owner C → Entry C.package asked f.owner j f φ ∧ ∀ t, φ = .idle t → K.Holds C f.owner (blockTime j) t)
     (here : Stands K asked C j f φ ws r p) (act : LocalCreate.step p = .enter t) :
-    Good K asked Nobody r t.entry ∧ ∀ a D, (a,D) ∈ r → ¬ a = f.owner →
-      (D.package.rules asked a).Rel (account a p.journal) (account a t.entry) := by
+    Good K asked Nobody r t.entry (prior · t.entry t.child) ∧ ∀ a D, (a,D) ∈ r → ¬ a = f.owner →
+      account a p.journal = prior a t.entry t.child := by
   have go := top_enter act
   have time := (enter_time go).1
-  have paid (a D) (_ : (a,D) ∈ r) (ne : ¬ a = f.owner) :
-      (D.package.rules asked a).Rel (account a p.journal) (account a t.entry) := by
-    obtain ⟨_,_,_,v,e⟩ := foreign_enter (here.apart ne) go
-    have ⟨x,y,z⟩ := credit_alike e
-    exact Package.like_rel x y z time
+  have paid (a D) (_ : (a,D) ∈ r) (ne : ¬ a = f.owner) : account a p.journal = prior a t.entry t.child :=
+    (enter_prior (here.apart ne) go).symm
   refine ⟨⟨here.good.one,fun a D h => (here.good.solid a D h).keep (by rw [child_code go]),fun a D h _ g => ?_,fun D h => by rw [time]; exact here.good.ticks D h,
     enter_sized go here.good.sized,here.good.there⟩,paid⟩
   by_cases mine : a = f.owner
@@ -887,7 +949,8 @@ theorem Stands.inside (runtime : Frames C.package) (known : C ∈ K.cs)
     rcases same u e with same | ⟨free,s,same,shown⟩
     · exact past u same
     · exact K.during known (past s same) free (genuine rfl entry.funds entry.sane) shown
-  · exact (here.good.each a D h mine g).rel (paid a D h mine)
+  · have ⟨known,native,phase⟩ := here.good.each a D h mine g
+    exact ⟨known,native,by rw [← paid a D h mine,time]; exact phase⟩
 
 theorem Seen.call (loose : Loose K) (runtime : ∀ C ∈ K.cs, Frames C.package) (act : LocalCreate.step p = .enter t)
     (child : Answered K asked r t.entry t.child l b r')
@@ -920,7 +983,7 @@ theorem Seen.call (loose : Loose K) (runtime : ∀ C ∈ K.cs, Frames C.package)
   have fair (g : K.In f.owner C) : Fair f.owner (C.package.rules asked f.owner) t b := by
     refine ⟨gas,size,ether,warm,by rw [world]; exact went.moved.stays,sized,fun ⟨tick,_⟩ => ?_,fun ro => ?_⟩
     · have rel := went.moved.old _ C here.mem id g
-      have fine := (inside.each _ C here.mem id g).rel rel
+      have fine := (inside.each _ C here.mem id g).rel rfl rel
       rw [← world] at rel fine
       obtain ⟨φ,at_,_⟩ := fine.phase
       exact ⟨⟨by rw [show (account f.owner b.pending).time = _ from time]; exact tick,φ,at_⟩,rel⟩
@@ -938,8 +1001,8 @@ theorem Seen.call (loose : Loose K) (runtime : ∀ C ∈ K.cs, Frames C.package)
       split
       · have := went.moved.old a D h id g
         rw [← world] at this
-        exact Package.rel_trans (paid a D h ne) this
-      · rw [paused]; exact Package.like_rel rfl rfl rfl rfl
+        rw [paid a D h ne]; exact this
+      · rw [paused]; exact Package.rel_refl
     · by_cases ok : b.exit.success = true
       · rcases went.moved.new a D h with old | ⟨_,solid,rests⟩
         · exact .inl old
@@ -995,7 +1058,7 @@ theorem Seen.call (loose : Loose K) (runtime : ∀ C ∈ K.cs, Frames C.package)
       unfold account blockTime
       rw [same]
     · exact paused a
-  have told : Told K asked (· = f.owner) r p.journal (⟨p,.called t b⟩ :: vs) l := by
+  have told : Told K asked (· = f.owner) r (account · p.journal) (⟨p,.called t b⟩ :: vs) l := by
     refine ⟨met.fits,fun u m g => ?_,met.exact⟩
     cases met.links u m g with
     | known h => exact .known h
@@ -1003,7 +1066,7 @@ theorem Seen.call (loose : Loose K) (runtime : ∀ C ∈ K.cs, Frames C.package)
     | here _ mem rel =>
       by_cases mine : u.frame.owner = f.owner
       · exact .running mine (fun D h => here.good.one _ _ _ h mem) p t b List.mem_cons_self rel
-      · exact .here mine mem (Package.rel_trans (paid _ _ mem mine) rel)
+      · exact .here mine mem (by rw [paid _ _ mem mine]; exact rel)
   obtain ⟨met',spoken,ok,z,e,left,fin,stop,result,cheap,ev',quiet'⟩ := rest known entry there honors.right served
   rw [List.append_assoc] at fin
   have answered : Spoken K.In asked r ⟨p,.called t b⟩ := ⟨nofun,fun _ _ e => by
@@ -1020,12 +1083,12 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
   intro good sane funds honors
   have solid := good.solid _ C mem
   -- outside of the group the phase does not matter
-  obtain ⟨φ,start_⟩ : ∃ φ, K.In f.owner C → C.package.At asked (account f.owner j) φ ∧
+  obtain ⟨φ,start_⟩ : ∃ φ, K.In f.owner C → C.package.At asked (prior f.owner j f) φ ∧
       ∀ s, φ = .idle s → K.Holds C f.owner (blockTime j) s := by
     by_cases g : K.In f.owner C
     · obtain ⟨φ,h⟩ := (good.each _ C mem id g).phase; exact ⟨φ,fun _ => h⟩
     · exact ⟨.busy none,fun h => absurd h g⟩
-  have entry (g : K.In f.owner C) (φ) (at_ : C.package.At asked (account f.owner j) φ) :
+  have entry (g : K.In f.owner C) (φ) (at_ : C.package.At asked (prior f.owner j f) φ) :
       Entry C.package asked f.owner j f φ :=
     ⟨⟨rfl,code⟩,funds C mem,solid.native,sane,good.sized,good.ticks C solid.known,at_,fun h => safe (wider (le_risk solid.known) h),
       K.From f.owner C,K.fair f.owner C,fun s rests => by
@@ -1042,9 +1105,9 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
   obtain ⟨met,spoken,rfl,q,e,left,fin,stop,rfl,cheap,ev,quiet⟩ := run solid.known
     (fun g => ⟨entry g φ (start_ g).1,(start_ g).2⟩)
     ⟨fun _ => .here _,fun _ _ m => absurd m List.not_mem_nil,fun _ _ m => absurd m List.not_mem_nil,within,sane.start,rfl,code,id,mem,rfl,
-      ⟨good.one,good.solid,fun a D h _ => good.each a D h id,good.ticks,good.sized,good.there⟩⟩ honors.left fun g => (bound g).2
+      ⟨good.one,good.solid,fun a D h ne g => prior_foreign (me := a) (Ne.symm ne) ▸ good.each a D h id g,good.ticks,good.sized,good.there⟩⟩ honors.left fun g => (bound g).2
   rw [List.nil_append] at fin
-  have acts (g : K.In f.owner C) (φ) (at_ : C.package.At asked (account f.owner j) φ) :=
+  have acts (g : K.In f.owner C) (φ) (at_ : C.package.At asked (prior f.owner j f) φ) :=
     (cert.runtime C solid.known).acts (entry g φ at_) (fin.path g) (fin.fair g) (fin.served g)
       (honest_of_bound cert.names (cert.peers C solid.known) cert.wire (fun a D m => (good.solid a D m).known)
         (fun v m => spoken v (Package.foreign_mem m)) ((bound g).1 φ at_)) stop
@@ -1053,32 +1116,33 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
       (cert.runtime C solid.known).feeds (entry g φ (start_ g).1) (fin.path g) (fin.fair g) (fin.served g)⟩,⟨φ,start_ g⟩,
       ⟨mem,fun x m => (good.solid x.1 x.2 m).known,fun x m t b e => ((spoken x m).2 t b e).2.1⟩,
       ⟨rfl,f.sender.isLt,sane.value,Nat.lt_of_le_of_lt (le_supply _ _) sane.ether,rfl,j.ledger.state.timestamp.isLt,funds C mem⟩⟩
-  have told : Told K asked Nobody r j [] (l ++ [.visit ⟨C,j,r,f,vs,true,close j q e left⟩]) := by
+  have told : Told K asked Nobody r (prior · j f) [] (l ++ [.visit ⟨C,j,r,f,vs,true,close j q e left⟩]) := by
     refine ⟨fun d m => (List.mem_append.mp m).elim (met.fits d) fun m g => ?_,fun u m g => ?_,
       fun u m => (List.mem_append.mp m).elim (met.exact u) fun m => by cases List.mem_singleton.mp m; rfl⟩
     · cases List.mem_singleton.mp m; exact visit g
     rcases List.mem_append.mp m with m | m
     · cases met.links u m g with
       | known h => exact .known (h.more fun _ => List.mem_append_left _)
-      | here _ mem rel => exact .here id mem rel
+      | here ne mem rel => exact .here id mem (prior_foreign (me := u.frame.owner) (j := j) (Ne.symm ne) ▸ rel)
       | running own one p t b made inside =>
         exact .known (.within _ (List.mem_append_right _ (List.mem_singleton.mpr rfl)) (one C (own ▸ mem)) own.symm
           p t b made inside)
     · cases List.mem_singleton.mp m
-      exact .here id mem (Package.like_rel rfl rfl rfl rfl)
+      exact .here id mem Package.rel_refl
   have ⟨spare,short⟩ := top_ends fin.fit stop
   have rel (g : K.In f.owner C) :
-      (C.package.rules asked f.owner).Rel (account f.owner j) (account f.owner (close j q e left).pending) := by
+      (C.package.rules asked f.owner).Rel (prior f.owner j f) (account f.owner (close j q e left).pending) := by
     obtain ⟨_,first,_⟩ := acts g φ (start_ g).1
-    refine ⟨(first.later rfl (funds C mem) sane).2.2.1,?_,(first.later rfl (funds C mem) sane).2.2.2,fun φ at_ => ?_⟩
+    refine ⟨(first.later rfl (funds C mem) sane (prior_covered rfl (start_ g).1)).2.2.1,?_,
+      (first.later rfl (funds C mem) sane (prior_covered rfl (start_ g).1)).2.2.2,fun φ at_ => ?_⟩
     · change blockTime (if e.success then q.journal else j) = blockTime j
       split
       · exact ev.time
       · rfl
     · obtain ⟨ψ,act,after⟩ := acts g φ at_
-      have ⟨later,same,_⟩ := act.later rfl (funds C mem) sane
-      exact ⟨ψ,after,later,fun e => by rw [same e]⟩
-  have answers (D) (h : (f.owner,D) ∈ r) (g : K.In f.owner D) : ∃ φ ψ vs, D.package.At asked (account f.owner j) φ ∧
+      have ⟨later,same,_⟩ := act.later rfl (funds C mem) sane (prior_covered rfl at_)
+      exact ⟨ψ,after,later,fun e => by rw [same e]; exact ⟨rfl,fun _ => Nat.sub_le _ _⟩⟩
+  have answers (D) (h : (f.owner,D) ∈ r) (g : K.In f.owner D) : ∃ φ ψ vs, D.package.At asked (prior f.owner j f) φ ∧
       D.package.Acts asked j f φ vs (close j q e left) ψ := by
     cases good.one _ C D mem h
     obtain ⟨ψ,act,_⟩ := acts g φ (start_ g).1
@@ -1094,13 +1158,15 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
     have : settle ⟨j,r⟩ s (close j q e left) = ⟨q.journal,s⟩ := by
       unfold settle; rw [ite_eq_left (show (close j q e left).exit.success = true from ok),world]
     rw [this]
-    have ev' : Evolves K asked Nobody r j s q.journal := by
+    have ev' : Evolves K asked Nobody r j s q.journal (prior · j f) := by
       refine ⟨ev.kept,ev.codes,fun a D h _ g => ?_,fun a D h => ?_,ev.warm,ev.stays,ev.ether,ev.time⟩
       · by_cases mine : a = f.owner
         · subst mine
           cases good.one _ C D mem h
           exact rel g
-        · exact ev.old a D h mine g
+        · have := ev.old a D h mine g
+          change (D.package.rules asked a).Rel (prior a j f) _
+          rwa [prior_foreign (Ne.symm mine)]
       · rcases ev.new a D h with h | ⟨_,h⟩
         · exact .inl h
         · exact .inr ⟨id,h⟩
@@ -1108,18 +1174,24 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
   · have : settle ⟨j,r⟩ s (close j q e left) = ⟨j,r⟩ := by
       unfold settle; rw [ite_eq_right (show ¬ (close j q e left).exit.success = true from ok)]
     rw [this]
-    exact ⟨good,.refl _ _,fun _ _ _ _ => rfl⟩
+    exact ⟨good.evolve .paid good.one good.sized,.paid,fun _ _ _ _ => rfl⟩
 
 theorem Answered.others {w : Chain} (out : ∀ C, (f.owner,C) ∉ r) (steps : Passed K asked f.readOnly ⟨j,r⟩ l w)
     (post : a.pending = if a.exit.success = true then w.state else j) (gas : a.gasLeft ≤ f.gas)
     (size : (data a.exit).length < 2^64) : Answered K asked r j f l a w.ours := by
   intro good sane _ honors
-  obtain ⟨met,went⟩ := steps good sane.ether honors
-  refine ⟨met,gas,size,?_,?_,fun C m => absurd m (out C)⟩ <;> unfold settle <;> split
+  -- nobody of ours was paid
+  have same (b C) (h : (b,C) ∈ r) : prior b j f = account b j := prior_foreign fun e => out C (e ▸ h)
+  obtain ⟨met,went⟩ := steps ⟨good.one,good.solid,fun b C h n g => same b C h ▸ good.each b C h n g,good.ticks,good.sized,good.there⟩ sane.ether honors
+  replace went : Went K asked f.readOnly ⟨j,r⟩ w (prior · j f) :=
+    ⟨went.good,⟨went.moved.kept,went.moved.codes,fun b C h n g => (same b C h).symm ▸ went.moved.old b C h n g,went.moved.new,went.moved.warm,
+      went.moved.stays,went.moved.ether,went.moved.time⟩,went.quiet⟩
+  have still : Good K asked Nobody r j := good.evolve .paid good.one good.sized
+  refine ⟨met.same fun b C h => (same b C h).symm,gas,size,?_,?_,fun C m => absurd m (out C)⟩ <;> unfold settle <;> split
   next ok => rfl
   next ok => rw [post,ite_eq_right ok]
   next ok => rw [post,ite_eq_left ok]; exact went
-  next ok => exact ⟨good,.refl _ _,fun _ _ _ _ => rfl⟩
+  next ok => exact ⟨still,.paid,fun _ _ _ _ => rfl⟩
 
 end
 
@@ -1154,10 +1226,11 @@ structure Rested (K : Lore) (asked : List Bytes) (w : Chain) : Prop where
   each : ∀ a C, (a,C) ∈ w.ours → K.In a C → Rests K asked a C w.state
   there : ∀ a C, K.From a C ≠ none → (a,C) ∈ w.ours
 
-theorem Opens.rests (opens : Opens K.cs w k) (h : (a,C) ∈ w.ours) (rests : Rests K asked a C w.state)
+theorem Opens.rests (cert : Certificate K.cs) (known : C ∈ K.cs) (opens : Opens K.cs w k) (h : (a,C) ∈ w.ours) (rests : Rests K asked a C w.state)
     (ages : K.Ages (blockTime w.state) (blockTime k)) : Rests K asked a C k := by
   obtain ⟨s,past,at_⟩ := rests
-  exact ⟨s,K.ages past ages,at_.later (opens.code a C h) (opens.storage a C h) (opens.transient a C h)⟩
+  exact ⟨s,K.ages past ages,at_.later (opens.code a C h) (opens.storage a C h) (opens.transient a C h)
+    fun owes => opens.keeps a C h ((cert.creation C known).counts owes)⟩
 
 /-- A history whose block times follow each other as this lore needs. -/
 inductive Chronicle (K : Lore) (asked : List Bytes) : Chain → List Deed → Chain → Prop
@@ -1174,7 +1247,7 @@ theorem Chronicle.explained (cert : Certificate K.cs) (loose : Loose K)
   induction past with
   | done w => exact ⟨fun _ m => absurd m List.not_mem_nil,fun _ m => absurd m List.not_mem_nil,rested,fun _ m => absurd m List.not_mem_nil⟩
   | @next w v u k l l' opens ages steps _ ih =>
-    have now (a C) (h : (a,C) ∈ w.ours) (g : K.In a C) := opens.rests h (rested.each a C h g) ages
+    have now (a C) (h : (a,C) ∈ w.ours) (g : K.In a C) := opens.rests cert (rested.solid a C h).known h (rested.each a C h g) ages
     have still (a C) (h : (a,C) ∈ w.ours) : Settled K a C k := (rested.solid a C h).keep (opens.code a C h)
     have good : Good K asked Nobody w.ours k := ⟨rested.one,still,fun a C h _ g =>
       (now a C h g).fine (rested.solid a C h).known (rested.solid a C h).native,opens.ticks,opens.sized,rested.there⟩
@@ -1190,8 +1263,7 @@ theorem Chronicle.explained (cert : Certificate K.cs) (loose : Loose K)
       | known h => exact h.more fun _ => List.mem_append_left _
       | running own => exact own.elim
       | here _ mem rel =>
-        obtain ⟨s,_,at_⟩ := (now _ _ mem g).rel (rested.solid _ _ mem).known rel
-        exact .rests s at_
+        exact (now _ _ mem g).prior (rested.solid _ _ mem).known rel
     · exact (links u m g).more fun _ => List.mem_append_right _
 
 /-- At the beginning there is no contract of ours. -/
@@ -1216,7 +1288,7 @@ theorem _root_.Hence.Core.Storage.Represents.wider {L : Layout} {before : List B
 theorem _root_.Hence.Core.Package.At.wider {P : Package} {before : List Bytes} {x : Account} {s : Spec.State} (h : P.At before x (.idle s))
     (wf : P.layout.WellFormed) (sub : ∀ b ∈ before, b ∈ asked) (safe : ¬ Collides H P.layout.risk asked) :
     P.At asked x (.idle s) :=
-  ⟨h.code,h.fixed,h.words,h.brief,h.quiet,h.keyed,h.phase.1,h.phase.2.1.wider wf sub safe,h.phase.2.2⟩
+  ⟨h.code,h.fixed,h.words,h.brief,h.quiet,h.keyed,⟨h.phase.1,h.phase.2.1.wider wf sub safe,h.phase.2.2⟩,h.covered⟩
 
 theorem Standing.since {F : Origins} (a : Address) (C : Child) (S : Spec.State → Prop) (s : Spec.State) (_ : C ∈ cs)
     (o : F a C = some S) (here : S s) : Since C.package a (F a C) s := by
@@ -1355,10 +1427,10 @@ theorem Certificate.nested (cert : Certificate cs) {before : List Bytes} {F : Or
     (standing : Standing cs F before v) (sub : ∀ b ∈ before, b ∈ asked)
     (past : History cs asked v l w) (safe : ¬ Collides H (risk cs) asked) {G : Group} (closed : Closed asked l G)
     {u : Visit} (mem : .visit u ∈ l) (inside : G u.frame.owner u.contract) :
-    (∃ s, u.contract.package.At asked (account u.frame.owner u.world) (.idle s)) ∨
+    (∃ s, u.contract.package.At asked (prior u.frame.owner u.world u.frame) (.idle s)) ∨
     ∃ v p t b, .visit v ∈ l ∧ v.contract = u.contract ∧ v.frame.owner = u.frame.owner ∧
-      ⟨p,.called t b⟩ ∈ v.talks ∧ ∀ φ, u.contract.package.At asked (account u.frame.owner t.entry) φ →
-        ∃ ψ, u.contract.package.At asked (account u.frame.owner u.world) ψ ∧
+      ⟨p,.called t b⟩ ∈ v.talks ∧ ∀ φ, u.contract.package.At asked (prior u.frame.owner t.entry t.child) φ →
+        ∃ ψ, u.contract.package.At asked (prior u.frame.owner u.world u.frame) ψ ∧
           u.contract.package.Later u.frame.owner (blockTime t.entry) φ ψ := by
   have ⟨_,links,_⟩ := (past.plain G.wide F standing.limits).explained (K := .plain cs G.wide F standing.limits) cert
     (cert.loose rfl rfl) safe (standing.rested (K := .plain cs G.wide F standing.limits) cert sub safe Standing.since) closed.wide

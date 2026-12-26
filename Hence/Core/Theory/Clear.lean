@@ -69,7 +69,7 @@ def Step.scan (seen : Seen) : Step → Option Seen
     else some ((table,change.sets,keys.map (·.fixed)) :: seen)
   | .choose .only _ => none
   -- A call with a window stores the writes before it goes out.
-  | .call _ _ _ _ _ during _ => some (if during.isEmpty then seen else [])
+  | .call _ _ _ _ _ during _ | .send _ _ _ during _ => some (if during.isEmpty then seen else [])
   | _ => some seen
 /-- The writes where the body ends, and those where it returns. -/
 def Body.scan (seen : Seen) : Body → Option (Seen × Seen)
@@ -251,21 +251,35 @@ theorem step_clear {st : Step} {f : Frame} {xs : List Act} {next : Frame → Flo
           | nil => exact stuck.elim
           | cons x xs => exact answer (g := {f with state := x.state, updates := []}) (.none rfl) stuck.2
     · exact sticks_fail
-  | send target value =>
-    cases (Option.some.inj h : a = b)
+  | send target value gas during why =>
+    have h := Option.some.inj h
+    have answer {g : Frame} {r : Reply} {ys : List Act} (e : g.Noted b) :
+        ¬ Flow.Sticks (match r with | .returned _ => next g | .failed said => .fail (why.eval p f c said)) ys := by
+      cases r with
+      | failed => exact sticks_fail
+      | returned rs => exact go _ _ e
     unfold Step.run; dsimp only
     split
     · split
       · exact sticks_fail
-      · intro stuck
+      split
+      · next none_ =>
+        subst none_; cases (h : a = b)
+        intro stuck
         cases xs with
         | nil => exact stuck.elim
-        | cons x xs =>
-          have stuck := stuck.2
-          revert stuck
-          cases x.reply <;> first | exact sticks_fail | exact go _ _ noted
+        | cons x xs => exact answer noted stuck.2
+      · intro stuck
+        cases now : commit (loose p) first f.state f.updates with
+        | fail => rw [now] at stuck; exact sticks_fail stuck
+        | stuck => exact commit_clear noted now
+        | ok t =>
+          rw [now] at stuck
+          cases xs with
+          | nil => exact stuck.elim
+          | cons x xs => exact answer (g := {f with state := x.state, updates := []}) (.none rfl) stuck.2
     · exact sticks_fail
-  | create name inputs es value =>
+  | create name inputs es value why =>
     cases (Option.some.inj h : a = b)
     unfold Step.run; dsimp only
     split

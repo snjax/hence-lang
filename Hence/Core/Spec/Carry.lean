@@ -54,7 +54,8 @@ theorem Spec.Fulfils.reached {P : Package} {cs : List Spec.Claim} {me : Address}
     inputs, and `Open.Guarantee.likely` bounds how likely a collision is. The states are those that the
     storage represents, at the end of the history and at every entry that finds the contract at rest.
     The beginning of a history is a history, so the claims hold between any two transactions. An entry
-    during a call of the contract finds a state in the middle of a method, of which nothing is said.
+    during a call of the contract finds a state in the middle of a method, of which nothing is said. An entry finds the
+    account as it was before its own payment.
     A contract with certified callees has to belong to a closed group, as in `Open.Explained`. -/
 structure Carried (source text : String) (P : Package) (init : Bytes) (need : Nat) (skip : List (List Nat))
     (others : List (String × Child)) (xs : List Spec.Property) : Prop where
@@ -70,7 +71,7 @@ structure Carried (source text : String) (P : Package) (init : Bytes) (need : Na
     let family := P.alone init need ++ others.map Prod.snd
     Open.History family asked ⟨j,[]⟩ log w → ¬ Collides H (Open.risk family) asked →
     ∀ G, Open.Closed asked log G → ∀ v, .visit v ∈ log → G v.frame.owner v.contract → v.contract.package = P →
-      ∃ φ, P.At asked (account v.frame.owner v.world) φ ∧ ∀ s, φ = .idle s → P.Shows x.claims v.frame.owner s
+      ∃ φ, P.At asked (prior v.frame.owner v.world v.frame) φ ∧ ∀ s, φ = .idle s → P.Shows x.claims v.frame.owner s
 
 /-- All contracts from a package without certified callees, assumptions and libraries are a closed group. -/
 theorem Open.Closed.free [Hash] {asked : List Bytes} {log : List Open.Deed} {P : Package} (free : P.peers = [])

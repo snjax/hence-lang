@@ -124,15 +124,16 @@ variable [H : Hash] {asked : List Bytes} {me : Address} {j k : State} {f : Frame
 
 /-- Others leave the state of the contract alone. -/
 theorem at_next {P : Package} {V : Bytes} {Link : State → State → Prop} {Time : Nat → Prop}
-    {left : Nat → Nat} (at_ : P.At asked (account me (install me V j)) (.idle s) left) (link : Between me Link Time j k) :
+    {left : Nat → Nat} (owes : P.spec.owes = none) (at_ : P.At asked (account me (install me V j)) (.idle s) left) (link : Between me Link Time j k) :
     P.At asked (account me (install me V k)) (.idle s) left :=
   at_.later ((ite_eq_left rfl : (install me V k).ledger.code me = V).trans
     (ite_eq_left rfl : (install me V j).ledger.code me = V).symm) link.storage link.transient
+    fun some_ => absurd owes some_
 
 theorem at_whole {P : Package} {R : Bytes} (none_ : P.holes = []) (at_ : ({P with runtime := R} : Package).At asked (account me j) (.idle s)) :
     j.ledger.code me = R ∧ P.At asked (account me (install me P.runtime j)) (.idle s) :=
   ⟨(Package.image_iff (P := {P with runtime := R}) none_).mp at_.code,(Package.image_iff none_).mpr (ite_eq_left rfl),
-    fun _ _ => Package.fixed_none none_ _ _,at_.words,at_.brief,at_.quiet,at_.keyed,at_.phase⟩
+    fun _ _ => Package.fixed_none none_ _ _,at_.words,at_.brief,at_.quiet,at_.keyed,at_.phase,at_.covered⟩
 
 end Sound
 
@@ -150,7 +151,7 @@ theorem Replaceable.Certificate.guarantee {B : Replaceable} {init : Bytes} {need
     exact ⟨code,time,at_⟩
   · intro H asked me j k s at_ link
     cases s with
-    | first s => exact ⟨link.code.trans at_.1,link.time,at_next at_.2.2 link⟩
+    | first s => exact ⟨link.code.trans at_.1,link.time,at_next cert.checked.runtime.owes at_.2.2 link⟩
     | left => exact link.code.trans at_
 
 theorem Succession.Certificate.guarantee {C : Succession} {init : Bytes} {need : Nat} (cert : C.Certificate init need) :
@@ -171,7 +172,7 @@ theorem Succession.Certificate.guarantee {C : Succession} {init : Bytes} {need :
     exact ⟨code,time,at_⟩
   · intro H asked me j k s at_ link
     cases s with
-    | first s => exact ⟨link.code.trans at_.1,link.time,at_next at_.2.2 link⟩
+    | first s => exact ⟨link.code.trans at_.1,link.time,at_next h.base.runtime.owes at_.2.2 link⟩
     | second x was s =>
       obtain ⟨code,_,there,native,seat,left,old,at_⟩ := at_
       have word : seatOf j me = Spec.seated (C.upgrade.number+1) x.val := by
@@ -180,7 +181,7 @@ theorem Succession.Certificate.guarantee {C : Succession} {init : Bytes} {need :
       have keeps := link.link
       unfold Succession.Keeps at keeps
       rw [here] at keeps
-      exact ⟨link.code.trans code,link.time,keeps there,native,seat,left,old,at_next at_ link⟩
+      exact ⟨link.code.trans code,link.time,keeps there,native,seat,left,old,at_next h.next.owes at_ link⟩
     | astray => exact link.code.trans at_
 
 end Hence.Core

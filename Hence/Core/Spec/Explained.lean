@@ -492,12 +492,18 @@ noncomputable def Step.trace (p : Spec) (first : Bool) (c : Ctx) (h : Here) (t :
         | .fail => .fail .empty t.blame
         | .stuck => .stuck
     | _, _, _ => .fail .empty [h.point t.toFrame]
-  | .send target value gas why => match t.toFrame.eval c target, t.toFrame.eval c value with
+  | .send target value gas during why => match t.toFrame.eval c target, t.toFrame.eval c value with
     | some a, some v =>
       if 2^256 ≤ v then .fail .empty [h.point t.toFrame] else
-      .call (.send a v gas) none fun _ r => match r with
-        | .returned _ => next t
+      let answer (g : Track) (r : Reply) : Trace := match r with
+        | .returned _ => next g
         | .failed said => .fail (why.eval p t.toFrame c said) [{h.point t.toFrame with reply := some (.failed said)}]
+      if during = [] then .call (.send a v gas) none fun _ r => answer t r
+      else match commit p first t.state t.updates with
+        | .ok u => .call (.send a v gas) (some ⟨u,during⟩) fun s r =>
+            answer {t with state := s, updates := [], writes := []} r
+        | .fail => .fail .empty t.blame
+        | .stuck => .stuck
     | _, _ => .fail .empty [h.point t.toFrame]
   | .create name inputs es value why => match t.toFrame.evalAll c es, t.toFrame.eval c value with
     | some vs, some v =>
@@ -568,15 +574,21 @@ theorem step_flow {first : Bool} (st : Step) {h : Here} {t : Track} {next : Trac
     cases t.toFrame.evalAll c es <;> cases p.events.find? (·.name == event) <;> try rfl
     dsimp only
     split <;> first | rfl | exact same _
-  case send target value _ why =>
+  case send target value gas during why =>
     cases t.toFrame.eval c target <;> cases t.toFrame.eval c value <;> try rfl
     dsimp only
     split
     · rfl
-    · simp only [Trace.flow]
-      congr 1
-      funext _ r
-      cases r <;> first | rfl | exact same _
+    · split
+      · simp only [Trace.flow]
+        congr 1
+        funext _ r
+        cases r <;> first | rfl | exact same _
+      · cases commit p first t.state t.updates <;> try rfl
+        simp only [Trace.flow]
+        congr 1
+        funext _ r
+        cases r <;> first | rfl | exact same _
   case create name inputs es value why =>
     cases t.toFrame.evalAll c es <;> cases t.toFrame.eval c value <;> try rfl
     dsimp only
@@ -669,7 +681,7 @@ def Cause.Holds (p : Spec) (first : Bool) (c : Ctx) (m : Method) (input : List N
     pt.updates = [] ∧ pt.frame.env.length = vars ∧ ¬ ∃ n, k.Picks (fun n => test.True pt.frame.state c (pt.frame.env ++ [n])) n
   | .large _ _ limit e => pt.updates = [] ∧ ∃ v, pt.frame.eval c e = some v ∧ limit ≤ v
   | .call sig _ => ∃ r, pt.reply = some r ∧ ∀ vs, r = .returned vs → accepts sig.outputs vs = false
-  | .send _ => ∃ said, pt.reply = some (.failed said)
+  | .send .. => ∃ said, pt.reply = some (.failed said)
   | .create _ => ∃ r, pt.reply = some r ∧ ∀ a, r = .returned [a] → a = 0 ∨ 2^160 ≤ a
   | .uncovered table keys _ => ∃ ks, pt.frame.evalAll c keys = some ks ∧
       pt.frame.state table ks < debits (deltas pt.updates table ks)
@@ -1366,7 +1378,7 @@ theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (
                   · next bad => exact failed (.returned rs) fun us e => by cases e; simpa using bad
               | fail => exact held.blame fine real committed
               | stuck => exact explained_stuck
-  | send target value gas why =>
+  | send target value gas during why =>
     simp only [Step.formed,Bool.and_eq_true] at formed
     simp only [Step.reverts,List.append_subset] at rows
     obtain ⟨⟨rv,rl⟩,rs⟩ := rows
@@ -1383,11 +1395,34 @@ theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (
         dsimp only
         split
         · next big => exact fit.ether real (fine.low held.good) ev big rl
-        · refine explained_call fun _ r _ => ?_
-          cases r with
-          | failed said => exact fit.single (cause := .send target) (rs List.mem_cons_self) _ ⟨said,rfl⟩
-          | returned _ =>
-            exact on _ [] held rfl (by simp) .nil id
+        · have failed (said : List UInt8) : Explained p G first c m input R
+              (.fail (why.eval p t.toFrame c said) [{h.point t.toFrame with reply := some (.failed said)}]) :=
+            fit.single (cause := .send target gas) (rs List.mem_cons_self) _ ⟨said,rfl⟩
+          split
+          · next empty =>
+            subst empty
+            refine explained_call fun _ r _ => ?_
+            cases r with
+            | failed said => exact failed said
+            | returned _ => exact on _ [] held rfl (by simp) .nil id
+          · next open_ =>
+            cases committed : commit p first t.state t.updates with
+            | ok u =>
+              refine explained_call fun s r good => ?_
+              have good := good nofun
+              cases r with
+              | failed said => exact failed said
+              | returned _ =>
+                have opens : (Step.send target value gas during why).opens = true := by
+                  cases during <;> simp [Step.opens] at open_ ⊢
+                refine go _ ⟨good,by simp,by simp⟩ ⟨fit.line,fit.path,fit.taken,?_,?_⟩ (fun e => by simp [opens] at e) ?_
+                · rw [after_tops]
+                  show Bounded (w.tops ++ []) t.env
+                  rw [List.append_nil]; exact fit.known
+                · simp only [Step.after,opens,Site.bind,ite_true]; intro q hq; cases hq
+                · simp [Step.width]
+            | fail => exact held.blame fine real committed
+            | stuck => exact explained_stuck
   | create name inputs es value why =>
     simp only [Step.formed,Bool.and_eq_true,beq_iff_eq] at formed
     simp only [Step.reverts,List.append_subset] at rows

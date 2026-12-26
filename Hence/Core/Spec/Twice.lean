@@ -83,9 +83,14 @@ def step (env : List Expr) (under : List (Nat × Bool)) (line : Nat) (w : Way) :
   | .write table keys change => return ([],← w.add ⟨table,values env w.era keys,change matches .set _,line,under⟩)
   | .call _ sig _ _ _ during _ => do
     let rs ← sig.outputs.mapM fun _ => return .var (← fresh)
+    return (rs,← behind during)
+  | .send _ _ _ during _ => return ([],← behind during)
+  | .require .. | .emit .. => return ([],w)
+where
+  /-- If methods stay open, the changes made so far are stored, and the next ones count from there. -/
+  behind (during : List String) : M Way := do
     let next ← fresh
-    return (rs,if during.isEmpty then w else {era := next})
-  | .require .. | .emit .. | .send .. => return ([],w)
+    return if during.isEmpty then w else {era := next}
 
 /-- The way behind the end of a block, and the one behind its `return` with the number of results. -/
 def walk (env : List Expr) (under : List (Nat × Bool)) : Body → Way → M (Option Way × Option (Way × Nat))

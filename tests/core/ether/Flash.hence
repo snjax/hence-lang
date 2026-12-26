@@ -1,0 +1,28 @@
+// Lends its ether for the time of one call. Meanwhile the borrower can pay it back, and what is lent is not there.
+contract Flash {
+  interface Receiver { payable onLoan(amount: UInt) }
+  endpoint Client using Receiver
+  state assets, lent: UInt
+  invariant lent <= assets
+  invariant assets - lent <= self.balance
+
+  external payable give() {
+    require lent == 0
+    assets += paid
+  }
+
+  external borrow(client: Client, amount: UInt) {
+    require lent == 0 && 0 < amount && amount <= assets
+    lent = amount
+    call client.onLoan(amount) value amount during (repay, owed)
+    require lent == 0 else "not repaid"
+  }
+
+  external payable repay() {
+    require 0 < lent && lent <= paid
+    assets += paid - lent
+    lent = 0
+  }
+
+  external view owed() = lent
+}

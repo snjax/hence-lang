@@ -74,12 +74,12 @@ theorem must {P : Package} {init : EVM.Bytes} {need : Nat} (cert : P.Certificate
     ⟨⟨rfl,rfl⟩,Nat.zero_le _,native,sane _,fun _ _ => Nat.two_pow_pos _,
       ⟨by change P.Image (if me = me then P.runtime else []); rw [ite_eq_left rfl]; exact P.image_self,
         fun _ _ => Package.fixed_none none_ _ _,fun _ _ => Nat.two_pow_pos 256,fun _ _ => Nat.two_pow_pos 256,
-        fun _ _ => rfl,fun _ e => by cases e; exact .empty,by unfold Package.lock; split <;> rfl,
+        fun _ _ => rfl,fun _ e => by cases e; exact .empty,⟨by unfold Package.lock; split <;> rfl,
         by
           have zero : P.cells .empty = fun _ => 0 := by
             funext c; exact P.cells_zero fun _ _ => rfl
           rw [zero]; exact .empty,
-        by rw [same]; exact valid _⟩,
+        by rw [same]; exact valid _⟩,fun _ _ => .free (by rw [same]; rfl) _ _⟩,
       by rw [quiet]; exact fun _ m => m,safe,cert.runtime.rely native safe _⟩
   obtain ⟨ψ,acts,_⟩ := cert.runtime.acts entry ran
   have flow : P.flow (ctx (world P.runtime) frame) (Abi.input P.spec frame.data) (.idle .empty) =

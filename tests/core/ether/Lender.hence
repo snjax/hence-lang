@@ -1,0 +1,16 @@
+// Pays ether to a client and lets others in meanwhile. The payment is booked before.
+contract Lender {
+  interface Client { payable got(amount: UInt) }
+  endpoint Borrower using Client
+  state held: UInt
+  invariant held <= self.balance
+
+  external payable put() { held += paid }
+
+  external take(client: Borrower, amount: UInt) {
+    held -= amount
+    call client.got(amount) value amount during (put, owed)
+  }
+
+  external view owed() = held
+}

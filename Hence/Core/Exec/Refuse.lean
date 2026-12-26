@@ -341,6 +341,16 @@ def paid (why : List UInt8 → Failure) (q : Request) (pt : Point) (next : Trace
     | .returned _ => next
     | .failed said => .fail (why said) [{pt with reply := some (.failed said)}]
 
+/-- A payment that leaves the methods `ms` open. -/
+def parted (why : List UInt8 → Failure) (k : Commit) (blame : List Point) (ms : List String) (q : Request) (pt : Point)
+    (next : State → Trace) : Trace :=
+  match k with
+  | .ok u => .call q (some ⟨u,ms⟩) fun s r => match r with
+    | .returned _ => next s
+    | .failed said => .fail (why said) [{pt with reply := some (.failed said)}]
+  | .fail => .fail .empty blame
+  | .stuck => .stuck
+
 def born (why : List UInt8 → Failure) (q : Request) (pt : Point) (next : Nat → Trace) : Trace :=
   .call q none fun _ r => match r with
     | .returned [a] => if a ≠ 0 ∧ a < 2^160 then next a else .fail (why r.said) [{pt with reply := some r}]
@@ -408,6 +418,22 @@ def Trace.Later (G : State → Prop) (q : State → Prop) : Prop := ∀ s, G s �
   | failed said => exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ a.1 said
   | returned _ => exact a.2
 
+@[core_trace] theorem avoids_parted {why : List UInt8 → Failure} {k : Commit} {blame : List Point} {ms : List String} {q : Request}
+    {pt : Point} {next : State → Trace} : (parted why k blame ms q pt next).Avoids G Q ↔
+      k.Fails (∀ pt ∈ blame, Q pt) ∧
+        k.Runs (Trace.Later G fun s => (∀ said, Q {pt with reply := some (.failed said)}) ∧ (next s).Avoids G Q) := by
+  cases k with
+  | ok u =>
+    refine ⟨fun a => ⟨nofun,fun _ s here => ?_⟩,fun a => avoids_call.mpr fun s r here => ?_⟩
+    · exact ⟨fun said => (avoids_fail _ _).mp (avoids_call.mp a s (.failed said) fun _ => here) _ List.mem_cons_self,
+        avoids_call.mp a s (.returned []) fun _ => here⟩
+    · have := a.2 ⟨u,rfl⟩ s (here nofun)
+      cases r with
+      | failed said => exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ this.1 said
+      | returned _ => exact this.2
+  | fail => exact ⟨fun a => ⟨fun _ => (avoids_fail _ _).mp a,nofun⟩,fun a => (avoids_fail _ _).mpr (a.1 rfl)⟩
+  | stuck => exact ⟨fun _ => ⟨nofun,nofun⟩,fun _ => avoids_stuck.mpr trivial⟩
+
 @[core_trace] theorem avoids_born {why : List UInt8 → Failure} {q : Request} {pt : Point} {next : Nat → Trace} :
     (born why q pt next).Avoids G Q ↔ (∀ r, (∀ a, a ≠ 0 ∧ a < 2^160 → r ≠ .returned [a]) → Q {pt with reply := some r}) ∧
       ∀ a, a ≠ 0 ∧ a < 2^160 → (next a).Avoids G Q := by
@@ -454,10 +480,14 @@ def Trace.Later (G : State → Prop) (q : State → Prop) : Prop := ∀ s, G s �
       cases commit p first t.state t.updates <;> rfl
   · rw [ite_eq_left ok,ite_eq_right ok]
 
-@[core_trace] theorem trace_send (target value : Expr) (gas : Option Nat) (why : Reason) : (Step.send target value gas why).trace p first c h t next =
+@[core_trace] theorem trace_send (target value : Expr) (gas : Option Nat) (during : List String) (why : Reason) :
+    (Step.send target value gas during why).trace p first c h t next =
     given (t.toFrame.eval c target) (.fail .empty [h.point t.toFrame]) fun a =>
       given (t.toFrame.eval c value) (.fail .empty [h.point t.toFrame]) fun v =>
-        if 2^256 ≤ v then .fail .empty [h.point t.toFrame] else paid (why.eval p t.toFrame c) (.send a v gas) (h.point t.toFrame) (next t) := by
+        if 2^256 ≤ v then .fail .empty [h.point t.toFrame] else
+          if during = [] then paid (why.eval p t.toFrame c) (.send a v gas) (h.point t.toFrame) (next t)
+          else parted (why.eval p t.toFrame c) (commit p first t.state t.updates) t.blame during (.send a v gas)
+            (h.point t.toFrame) fun s => next {t with state := s, updates := [], writes := []} := by
   unfold Step.trace; dsimp only
   cases t.toFrame.eval c target <;> cases t.toFrame.eval c value <;> rfl
 
@@ -650,7 +680,7 @@ end
 /-- A proof may exclude such a cause. The others come from outside the contract: from the call or from
 another contract. -/
 def Spec.Cause.inner : Spec.Cause → Bool
-  | .arguments _ | .ether | .static | .reentry _ | .call .. | .send _ | .create _ => false
+  | .arguments _ | .ether | .static | .reentry _ | .call .. | .send .. | .create _ => false
   | _ => true
 
 /-- The rows without the dropped ones. -/

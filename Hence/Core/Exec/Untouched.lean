@@ -87,7 +87,27 @@ private theorem step_still {first : Bool} {f : Frame} {next : Frame → Flow} (s
         · trivial
         · trivial
     · trivial
-  | bind | choose | require | emit | send | create =>
+  | send target value during why =>
+    rw [Step.run]
+    dsimp only
+    split
+    · split
+      · trivial
+      split
+      · intro s a _
+        cases a with
+        | failed => trivial
+        | returned _ => exact ok _ v
+      · split
+        · intro s a w
+          have w := w.resolve_left (by nofun)
+          cases a with
+          | failed => trivial
+          | returned _ => exact ok _ ⟨w,fun _ m => absurd m List.not_mem_nil⟩
+        · trivial
+        · trivial
+    · trivial
+  | bind | choose | require | emit | create =>
     rw [Step.run]
     try dsimp only
     repeat' first

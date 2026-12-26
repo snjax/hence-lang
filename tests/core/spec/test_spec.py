@@ -149,7 +149,16 @@ REJECTED = [
     ("state a, b: UInt invariant a == b external f() {\na = ?\na = 1 b = 1 }",
      "line 3: f changes a twice on one way, here and in line 2"),
     ("state x: UInt invariant x <= now", "an invariant depends only on the fields of the contract, and now is not one of them"),
-    ("state x: UInt invariant x <= self.balance", "and self.balance is not one of them. A promise about its ether cannot be written yet"),
+    *((f"state x, y: UInt entity T(id: UInt) {{ n: UInt }} state o: address constructor(a: address) {{ o = a }} {line}", said) for line, said in [
+        *((f"invariant {rule}", "has the form amount <= self.balance") for rule in (
+            "x == self.balance", "x < self.balance", "self.balance <= x", "x + self.balance <= y", "x <= self.balance - y", "x <= self.balance || y == 0",
+            "if y == 0 then x <= self.balance else x == 0", "nondecreasing((self.balance + 1) / (x + 1))", "sum(T.n) == self.balance", "self.balance <= self.balance")),
+        ("invariant each t: T, t.n <= self.balance", "so this line has no each. Write the sum"),
+        ("invariant x <= self.balance invariant y <= self.balance", "a second invariant about self.balance"),
+        ("invariant x + sum(T.n) <= self.balance", "a sum over records stands in an invariant, alone"),
+        *((f"receive() {{ }} invariant x + {name} <= self.balance", f"depends only on the fields of the contract, and {name} is not one of them") for name in ("now", "paid")),
+        ("function f(n) = n <= self.balance invariant f(x)", "has the form amount <= self.balance"),
+        ("upgradeable by o invariant x <= self.balance", "does not go together with upgrades yet")]),
     ("entity P(id: UInt) { to: address n: UInt } abi { view all = P }", "P is a whole record and not a value. Name one of its fields, such as P."),
     ("entity P(id: UInt) { to: address n: UInt } external f(i: UInt) = P(i).n + P", "P is a whole record and not a value"),
     ("external f(xs: UInt[]) { }", "a list has a fixed length, such as UInt[3]"),
@@ -169,6 +178,8 @@ REJECTED = [
     ("receive() { } receive any() { }", "second receive"),
     ("receive any(n: UInt) { }", "expected )"),
     ("receive every() { }", "expected ("),
+    ("external f() { send(caller, 1) during (g) }", "there is no external method g that could stay open during the call"),
+    ("external f() { send(caller, 1) else \"no\" during (f) }", "expected a statement"),
     ("state x: UInt external f() { now = 1 }", "expected a name, found now"),
     ("external f(caller: address) { require caller != zero }", "expected a name, found caller"),
     ("state paid: UInt receive() { paid = 1 }", "paid is the ether that came with the call"),
@@ -286,6 +297,7 @@ APART = [
     "state x: UInt transition g(n: UInt) { if n > 5 { x = n return 1 } return 2 } external f(n: UInt) { let m = g(n) if m == 2 { x = 9 } }",
     # A call with `during` stores the changes made so far, and the next ones count from there.
     "state x: UInt state peer: P external g() { } external f() { x = 1 call peer.hello() during (g) x = 2 }",
+    "state x: UInt external g() { } external f() { x = 1 send(caller, 1) during (g) x = 2 }",
     "state x: UInt state peer: P relation r(UInt): UInt external g() { } external f() { r(x) = 1 x = 5 call peer.hello() during (g) r(x) = 2 }",
 ]
 

@@ -26,7 +26,7 @@ theorem Package.Moves.past (ok : P.spec.stamped ts = true) {d : Doors} {s t : Sp
   induction moves using Package.Moves.rec
     (motive_2 := fun f r _ => f.Always (Spec.Past ts now) → Spec.Past ts now r.state) with
   | refl => exact old
-  | step c i real _ _ ihf ihr => exact ihr (ihf (real.time ▸ turn_past ok (real.time.symm ▸ old) i))
+  | step c i real _ _ _ ihf ihr => exact ihr (ihf (real.time ▸ turn_past ok (real.time.symm ▸ old) i))
   | done => rename_i keeps; exact keeps
   | shut s a _ ih => rename_i keeps; exact ih (keeps s a)
   | window _ a _ ihm ihr => rename_i keeps; exact ihr (keeps.2 _ a (ihm keeps.1))
@@ -35,7 +35,7 @@ theorem Package.Runs.past {f : Spec.Flow} {r : Spec.Outcome} (ok : P.spec.stampe
     (runs : P.Runs me now f r) (keeps : f.Always (Spec.Past ts now)) : Spec.Past ts now r.state := by
   induction runs using Package.Runs.rec (motive_1 := fun _ s t _ => Spec.Past ts now s → Spec.Past ts now t) with
   | refl => rename_i old; exact old
-  | step c i real _ _ ihf ihr => rename_i old; exact ihr (ihf (real.time ▸ turn_past ok (real.time.symm ▸ old) i))
+  | step c i real _ _ _ ihf ihr => rename_i old; exact ihr (ihf (real.time ▸ turn_past ok (real.time.symm ▸ old) i))
   | done => exact keeps
   | shut s a _ ih => exact ih (keeps s a)
   | window _ a _ ihm ihr => exact ihr (keeps.2 _ a (ihm keeps.1))

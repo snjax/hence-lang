@@ -1,0 +1,38 @@
+// Income of a contract for two partners. The owner keeps one percent.
+contract Splitter {
+  entity Partner(who: address) { due: UInt }
+  state owner, first, second: address
+  state dues, fees: UInt
+  invariant sum(Partner.due) == dues
+  invariant dues + fees <= self.balance
+
+  constructor(a: address, b: address) {
+    require a != b
+    owner = caller
+    first = a
+    second = b
+  }
+
+  receive() {
+    let fee = paid / 100
+    let half = (paid - fee) / 2
+    fees += fee
+    Partner(first).due += half
+    Partner(second).due += paid - fee - half
+    dues = ?
+  }
+
+  external withdraw() {
+    let me = Partner(caller)
+    require me.due > 0
+    me.due = 0
+    dues = ?
+    send(caller, me.due)
+  }
+
+  external collect() {
+    require caller == owner
+    fees = 0
+    send(owner, fees)
+  }
+}

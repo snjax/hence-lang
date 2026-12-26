@@ -24,6 +24,8 @@ deriving instance Lean.ToExpr for Spec.Invariant
 deriving instance Lean.ToExpr for Spec.Event
 deriving instance Lean.ToExpr for Spec.ErrorDecl
 deriving instance Lean.ToExpr for Spec.Decoding
+deriving instance Lean.ToExpr for Spec.Due
+deriving instance Lean.ToExpr for Spec.Owed
 deriving instance Lean.ToExpr for Spec
 
 end Hence.Core

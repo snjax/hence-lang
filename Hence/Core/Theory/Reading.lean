@@ -128,9 +128,14 @@ def Step.Reads {σ : Type} (view : State → σ) (p : Core.Spec) (first : Bool) 
           Asks (.call (target.val f.state c f.env) (value.val f.state c f.env) sig (vals f.state c f.env es) trust)
             (some (view seen,view left)) xs fun r ys => Takes (flat sig.outputs) fun rs =>
               r = .returned rs ∧ next ({f with state := left, updates := []}.bind rs) ys)
-  | .send target value gas _ => target.Def f.state c f.env ∧ value.Def f.state c f.env ∧ value.val f.state c f.env < 2^256 ∧
-      Asks (.send (target.val f.state c f.env) (value.val f.state c f.env) gas) none xs fun r ys =>
-        (∃ rs, r = .returned rs) ∧ next f ys
+  | .send target value gas during _ => target.Def f.state c f.env ∧ value.Def f.state c f.env ∧ value.val f.state c f.env < 2^256 ∧
+      (match during with
+      | [] => Asks (.send (target.val f.state c f.env) (value.val f.state c f.env) gas) none xs fun r ys =>
+          (∃ rs, r = .returned rs) ∧ next f ys
+      | _ :: _ => ∃ seen, Beyond p.tables f.state seen ∧ Results p first f.updates f.state seen ∧
+          ∃ left, Beyond p.tables seen left ∧ Holds p left ∧
+          Asks (.send (target.val f.state c f.env) (value.val f.state c f.env) gas) (some (view seen,view left)) xs fun r ys =>
+            (∃ rs, r = .returned rs) ∧ next {f with state := left, updates := []} ys)
   | .create name inputs es value _ => Defs f.state c f.env es ∧ value.Def f.state c f.env ∧
       Sized (flat inputs) (vals f.state c f.env es) ∧ value.val f.state c f.env < 2^256 ∧
       Asks (.create name inputs (vals f.state c f.env es) (value.val f.state c f.env)) none xs fun r ys =>
@@ -350,10 +355,18 @@ theorem step_reads {step : Step} {names : List String} {f : Frame} {xs : List Ac
       refine answered_open w kept far fun r u ys su far => ?_
       have again (rs : List Nat) : (({f with state := u, updates := []} : Frame).bind rs).Kept p.tables s := ⟨su,rfl⟩
       simp only [go _ _ (again _) far,and_left_comm]
-  | send target value gas why =>
-    rw [Step.Does,Step.Reads,one,one]
-    refine and_congr_right fun _ => and_congr_right fun _ => and_congr_right fun _ => answered_asks far fun r ys far => ?_
-    rw [go _ _ kept far]
+  | send target value gas during why =>
+    rw [Step.Does,one,one]
+    cases during with
+    | nil =>
+      simp only [ne_eq,not_true_eq_false,false_and,or_false,true_and,Step.Reads]
+      refine and_congr_right fun _ => and_congr_right fun _ => and_congr_right fun _ => answered_asks far fun r ys far => ?_
+      rw [go _ _ kept far]
+    | cons m ms =>
+      simp only [ne_eq,reduceCtorEq,not_false_eq_true,false_and,false_or,true_and,Step.Reads]
+      refine and_congr_right fun _ => and_congr_right fun _ => and_congr_right fun _ => ?_
+      refine answered_open w kept far fun r u ys su far => ?_
+      rw [go _ _ ⟨su,rfl⟩ far]
   | create name inputs es value why =>
     rw [Step.Does,Step.Reads,many,one]
     simp only [accepts_sized,and_assoc,Named]

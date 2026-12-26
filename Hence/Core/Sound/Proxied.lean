@@ -225,10 +225,10 @@ theorem _root_.Hence.Core.Proxied.Checked.call (h : B.Checked) (own : Own me f) 
     · have world : a.pending.ledger = b'.pending.ledger := by rw [back]; unfold returned; rw [ok]; rfl
       have code' : a.pending.ledger.code me = B.proxy := by rw [run_code ran]; exact code
       by_cases to : B.runs t = B.runs s
-      · refine ⟨.here t,ran,⟨code',by rw [time]; exact tick,?_,?_⟩,.here (passes_moves own.1 sane funds p),.here p to⟩
+      · refine ⟨.here t,ran,⟨code',by rw [time]; exact tick,?_,?_⟩,.here (passes_moves h.runtime.owes own.1 sane funds p),.here p to⟩
         · rw [to,named]; exact ⟨by rw [run_code ran]; exact there,native'⟩
-        · rw [account_ledger world]; exact at_of_ready h.free ready
-      · exact ⟨.left t,ran,code',.leave (passes_moves own.1 sane funds p) to,.leave p to⟩
+        · rw [account_ledger world]; exact at_of_ready h.free h.runtime.owes ready
+      · exact ⟨.left t,ran,code',.leave (passes_moves h.runtime.owes own.1 sane funds p) to,.leave p to⟩
   cases relay with
   | short low out =>
     refine stay (.short ?_ (by rw [out]; rfl) (by rw [out])) (by rw [out])
@@ -271,7 +271,7 @@ theorem Proxied.Certificate.guarantee {B : Proxied} {init : Bytes} {need : Nat} 
       unfold Proxied.Keeps Proxied.named at keeps
       have same : B.front.site.at (j.ledger.state.current me) = B.runs s := h.names at_.phase.2.1
       rw [same] at keeps
-      exact ⟨link.code.trans code,link.time,⟨keeps there,native⟩,at_next at_ link⟩
+      exact ⟨link.code.trans code,link.time,⟨keeps there,native⟩,at_next h.runtime.owes at_ link⟩
     | left => exact link.code.trans at_
 
 end Hence.Core

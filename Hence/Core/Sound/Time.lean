@@ -42,7 +42,7 @@ def Package.Endures (P : Package) (I : Spec.State → Nat → Prop) [Hash] (aske
       ∃ t, P.Answers asked me i.world i.frame a s t ∧ I t i.time ∧
         (i.frame.owner ≠ me → ∀ v ∈ talks (i.frame.gas+1) (start i.world i.frame),
           ∀ e b, v.result = .called e b →
-            ∃ u, I u i.time ∧ P.At asked (account me e.entry) (.idle u)) ∧
+            ∃ u, I u i.time ∧ P.At asked (prior me e.entry e.child) (.idle u)) ∧
         Endures P I asked me rest t
 
 variable {P : Package} {I : Spec.State → Nat → Prop} {me : Address}
@@ -52,7 +52,7 @@ theorem Package.Lasting.moves (last : P.Lasting I) {now : Nat} {s t : Spec.State
   generalize shut : (none : Doors) = d at h
   induction h using Package.Moves.rec (motive_2 := fun _ _ _ => True) with
   | refl => exact start
-  | step c i real flow rest _ ih => subst shut; exact ih (last.enter real start flow) rfl
+  | step c i real _ flow rest _ ih => subst shut; exact ih (last.enter real start flow) rfl
   | done | shut | window => trivial
 
 theorem Package.Lasting.endures [Hash] {asked : List Bytes} (last : P.Lasting I) (txs : List Transaction)
@@ -77,7 +77,7 @@ theorem Package.Conforms.endures [H : Hash] {init : Bytes} {need : Nat} {o : Ord
     (ok : o.Lawful)
     (timed : P.Ticks (blockTime o.world) ∧ P.Timed txs)
     (ordered : Chronological (blockTime o.world) txs) {j : State}
-    (made : birth o (P.initcode init o) = some (.created j)) (lawful : Lawful o.me txs j) :
+    (made : birth o (P.initcode init o) = some (.created j)) (lawful : Lawful P.CountsEther o.me txs j) :
     ∃ asked r, ¬ Collides H P.layout.risk asked ∧
       (Abi.create P.spec (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o))) o.data).Permits
         [] (.success r) ∧

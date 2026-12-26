@@ -243,11 +243,14 @@ partial def reel (p : Core.Spec) (first : Bool) (c : Ctx) (paid : Sym) (f : Seat
           answers := answers ++ [x]
         modify fun t => {t with calls := t.calls.tail, sent := t.sent.push vs.toArray}
         pure {f with store := l, updates := if during.isEmpty then f.updates else [], env := f.env ++ answers}
-      | .send target v _ _ =>
+      | .send target v _ during _ =>
         discard <| (pin (← ev target) : Follow Nat)
         let v ← ev v
+        let l ← if during.isEmpty then pure f.store else do
+          let later := (← get).calls.head?.elim [] (·.store)
+          (settle p first later f.store f.updates : Follow Shadow)
         modify fun t => {t with calls := t.calls.tail, sent := t.sent.push #[v]}
-        pure f
+        pure {f with store := l, updates := if during.isEmpty then f.updates else []}
       | .create .. => throw "a contract that creates others"
     reel p first c paid g rest
 

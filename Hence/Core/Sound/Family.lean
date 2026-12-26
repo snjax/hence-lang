@@ -96,7 +96,7 @@ end Spec
 variable {P : Package} [H : Hash] {asked : List Bytes} {j : State} {f : Frame} {φ ψ : Phase} {vs : List Talk} {a : Outcome}
 
 /-- A successful entry into a method returns an answer of the specification, whatever phase it found. -/
-theorem Package.Acts.answers (h : P.Acts asked j f φ vs a ψ) (at_ : P.At asked (account f.owner j) φ)
+theorem Package.Acts.answers (h : P.Acts asked j f φ vs a ψ) (at_ : P.At asked (prior f.owner j f) φ)
     {sig : String} {args : List Nat} (asks : Abi.input P.spec f.data = .method sig args)
     {bs : Bytes} (exit : a.exit = .returned bs) :
     ∃ m values, P.spec.methods.find? (·.canonical == sig) = some m ∧ P.spec.Answers sig args values ∧
@@ -395,7 +395,7 @@ theorem Package.Acts.replies {D : Package} {p : Process} {t : Call} {b : Outcome
     {sig : Spec.Signature} {args : List Nat} {trust : Spec.Trust} (act : step p = .enter t)
     (sends : (Talk.mk p (.called t b)).asks = Abi.sent (.call to value sig args trust))
     (typed : Spec.accepts sig.inputs args = true) (offers : Abi.offers D.spec sig = true) (wire : Abi.static D.spec = true)
-    (at_ : D.At asked (account t.child.owner t.entry) φ) (acts : D.Acts asked t.entry t.child φ vs b ψ) :
+    (at_ : D.At asked (prior t.child.owner t.entry t.child) φ) (acts : D.Acts asked t.entry t.child φ vs b ψ) :
     ((Talk.mk p (.called t b)).reply (.call to value sig args trust)).Fails ∨ ∃ values,
       (Talk.mk p (.called t b)).reply (.call to value sig args trust) = .returned values ∧
         D.spec.Answers sig.canonical args values := by
@@ -451,7 +451,7 @@ def Spoken (G : Group) (asked : List Bytes) (r : Ours) (v : Talk) : Prop :=
   (∀ t b, v.result = .answered t b → dial v.parent = .entered t ∧ ∀ D, (t.child.owner,D) ∉ r) ∧
   ∀ t b, v.result = .called t b → LocalCreate.step v.parent = .enter t ∧
     (∀ a D, (a,D) ∈ r → D.package.Image (t.entry.ledger.code a)) ∧
-    ∀ D, (t.child.owner,D) ∈ r → G t.child.owner D → ∃ φ ψ vs, D.package.At asked (account t.child.owner t.entry) φ ∧
+    ∀ D, (t.child.owner,D) ∈ r → G t.child.owner D → ∃ φ ψ vs, D.package.At asked (prior t.child.owner t.entry t.child) φ ∧
       D.package.Acts asked t.entry t.child φ vs b ψ
 
 theorem Spoken.less {G : Group} {r s : Ours} {v : Talk} (h : Spoken G asked s v) (sub : ∀ x ∈ r, x ∈ s) :

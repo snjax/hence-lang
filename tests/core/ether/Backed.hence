@@ -1,0 +1,12 @@
+// Ether as a token without a total. The contract has at least as much ether as it owes to all holders together.
+contract Backed {
+  entity Holder(owner: address) { balance: UInt }
+  invariant sum(Holder.balance) <= self.balance
+
+  external payable deposit() { Holder(caller).balance += paid }
+
+  external withdraw(amount: UInt) {
+    Holder(caller).balance -= amount
+    send(caller, amount)
+  }
+}

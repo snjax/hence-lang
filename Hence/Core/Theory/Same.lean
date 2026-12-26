@@ -52,9 +52,6 @@ theorem Package.At.valid {x : Account} {φ : Phase} (h : P.At asked x φ) : ∀ 
   · cases e
   · cases e; exact this.2.2.2
 
-omit [Hash] in
-theorem Package.waiting_state (w : Spec.Window) : (P.waiting w).state? = some w.state := by unfold Package.waiting; split <;> rfl
-
 /-- One storage, one state. -/
 theorem Package.At.same (d : P.Determined) {x : Account} {w : Spec.Window} {s : Spec.State} (a : P.At asked x (P.waiting w))
     (b : P.At asked x (P.waiting {w with state := s})) (ha : Spec.Worded w.state) (hb : Spec.Worded s) : w.state = s := by
@@ -134,7 +131,7 @@ theorem Package.Moves.worded (small : P.spec.worded = true) {d : Doors} {s t : S
   induction h using Package.Moves.rec
     (motive_2 := fun f r _ => (f.Holds fun s => Spec.Valid P.spec s ∧ Spec.Worded s) → Spec.Valid P.spec r.state ∧ Spec.Worded r.state) with
   | refl => exact fun h => h
-  | step c i real _ _ ihf ihr => exact fun h => ihr (ihf (P.turn_holds small _ h real.real i))
+  | step c i real _ _ _ ihf ihr => exact fun h => ihr (ihf (P.turn_holds small _ h real.real i))
   | done r => rename_i h; exact h
   | shut s a _ ih => rename_i h; exact ih (h s a)
   | window _ a _ ihm ihr => rename_i h; exact ihr (h.2 _ a (ihm h.1))

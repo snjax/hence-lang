@@ -1,0 +1,35 @@
+// VERIFIED
+// While somebody is paid, the methods behind `during` can be entered. The changes above the payment are stored then, and
+// below it nothing is known about the fields that the open methods write.
+contract OpenSend {
+  interface Token { transfer(to: address, value: UInt): bool }
+  endpoint Coin using Token
+  state coin: Coin
+  relation owed(address): UInt
+  state total: UInt
+  invariant sum(owed) == total
+  invariant total <= 1000
+  constructor(c: Coin) { coin = c }
+  external payable add() {
+    require total + paid <= 1000
+    owed(caller) += paid
+    total += paid
+  }
+  external take(n: UInt) {
+    owed(caller) -= n
+    total -= n
+    send(caller, n) during (add, take)
+  }
+  external last(n: UInt) {
+    owed(caller) -= n
+    total -= n
+    send(caller, n) during (add)
+    require owed(caller) == 0 else "Something is left"
+  }
+  external give(n: UInt, to: address) {
+    owed(caller) -= n
+    total -= n
+    pay n of coin to to during (add)
+  }
+  external view look(who: address): UInt = owed(who)
+}

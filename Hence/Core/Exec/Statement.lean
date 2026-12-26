@@ -160,6 +160,11 @@ variable {P} in
 theorem Image.solid {code : EVM.Bytes} (h : P.Image code) (some_ : P.runtime ≠ []) : code ≠ [] := fun e =>
   some_ (List.length_eq_zero_iff.mp (h.1.symm.trans (by rw [e]; rfl)))
 
+
+/-- The source says how much ether the contract has at least, and no transaction is sent by an account that holds this code. The machine
+takes no code that begins with 0xef. An account that lets another contract speak for it (EIP-7702) has such bytes, and its
+owner sends transactions. No field stands in the first byte. -/
+def CountsEther : Prop := P.spec.owes ≠ none ∧ P.runtime.head? ≠ some 0xef ∧ ∀ h ∈ P.holes, 0 < h.start
 /-- No proof used anything about the answers of other contracts. -/
 def Unaided : Prop := P.peers = [] ∧ P.laws = [] ∧ P.libraries = []
 

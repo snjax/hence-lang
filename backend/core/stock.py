@@ -1102,10 +1102,12 @@ class Stock:
         amount = self.eval(p, st, s["value"])
         self.fit(p, amount, MAX)
         xs = p.one(target), p.one(amount)
-        self.entrance(p, st, s, later)
+        opened = self.entrance(p, st, s, later)
         ok, size = self.fresh(), self.fresh()
         p.emit("call", *xs, out=(ok, size), signature="")
         p.guard(ok)
+        if opened:
+            self.reopen(p, st)
 
     def create(self, p, st, s, later):
         args = [self.eval(p, st, a) for a in s["args"]]

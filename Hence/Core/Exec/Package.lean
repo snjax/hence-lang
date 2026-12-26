@@ -266,6 +266,8 @@ structure Package.Runtime (P : Package) : Prop where
   size : P.runtime.length < modulus
   /-- Every table has a place in the storage, or an invariant determines it. -/
   complete : P.housed = true
+  /-- The source says nothing about its ether. Otherwise the certificate is about open runs. -/
+  owes : P.spec.owes = none
   explored : ∀ w ∈ Exec.ways P.spec, ∃ n ls,
     Exec.exec P.text n (w.begin P []).start = .ok ls ∧
     (∀ l ∈ ls, l.plain = true) ∧ (∀ l ∈ ls, l.Void ∨ l.state.need ≤ w.claim P) ∧ ∀ l ∈ ls, l.Good P

@@ -60,6 +60,7 @@ def Leaf.Begins (P : Package) [Hash] (l : Leaf) (σ : Val) (o : Order) : Prop :=
   | .fault => False
   | .reverted => ∃ why, flow.Fails why ∧ .reverted (l.data.den σ) = Abi.exit P.spec why
   | .returned => P.Image (l.data.den σ) ∧ ∃ r, flow = .done r ∧ Spec.Valid P.spec r.state ∧ P.Fixed (l.data.den σ) r.state ∧
+      P.spec.Backs r.state (σ.base.ledger.balance σ.frame.owner) ∧
       l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       Represents P.layout σ.asked (l.state.writes.over σ fun _ => 0) (P.cells r.state)
 
@@ -110,6 +111,10 @@ theorem Package.Image.taken {P : Package} {code : Bytes} (h : P.Image code) (ok 
 theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
     (built : P.Built init need) : P.Constructor init need where
   usual := built.usual
+  counts := fun owes => ⟨owes,fun ef => by
+    have ok := built.deposit
+    unfold EVM.Deployment.validCode at ok
+    rw [ef] at ok; simp at ok,fun x m => of_decide_eq_true (List.all_eq_true.mp built.clear x m)⟩
   creates := by
     intro H asked o ok tick known safe
     obtain ⟨n,ls,run_,good⟩ := built.explored
@@ -179,7 +184,7 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
         omega
       | returned =>
         simp only [Exec.Leaf.Begins,k,frame,base,asks] at g
-        obtain ⟨data,r,flow,valid,fixed,logs,rep⟩ := g
+        obtain ⟨data,r,flow,valid,fixed,backs,logs,rep⟩ := g
         have ⟨takes,price_⟩ := data.taken built.deposit built.clear
         change ∃ b, (if EVM.Deployment.validCode (l.data.den σ) = true ∧
           EVM.Deployment.deposit (l.data.den σ) ≤ left then
@@ -206,7 +211,7 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
             unfold Order.left
             rw [show eval (o.entry (P.initcode init o)) (start _ (o.frame (P.initcode init o))) = _ from stop,k]
             exact congrArg (left - ·) price_
-          refine ⟨_,rfl,.done _ r ⟨_,Exec.after_nil _,flow⟩ ?_ ⟨?_,fun _ e => ?_,?_,?_,fun x _ => congrFun tran x,fun _ e => ?_,?_,?_,valid⟩ ?_ ?_⟩
+          refine ⟨_,rfl,.done _ r ⟨_,Exec.after_nil _,flow⟩ ?_ ⟨?_,fun _ e => ?_,?_,?_,fun x _ => congrFun tran x,fun _ e => ?_,⟨?_,?_,valid⟩,fun _ e => ?_⟩ ?_ ?_⟩
           · refine links.logs.trans ?_
             rw [out,show σ.world 0 = j from base,accounts,logs]
             rfl
@@ -242,6 +247,10 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
               rw [tran]
           · change Represents _ _ (q.journal.ledger.state.current o.me) _ _
             rw [cur]; exact rep
+          · cases e
+            change P.spec.Backs r.state (q.journal.ledger.balance o.me)
+            rw [links.balance,show σ.world l.state.outer = j by rw [out]; exact base]
+            exact backs
           · have ⟨state,codes,nonces⟩ := transfer_apart o.world.ledger o.sender o.me o.value
             have start : σ.world l.state.outer = j := by rw [out]; exact base
             refine ⟨links.balance.trans (by rw [start]; rfl),links.nonce.trans ?_,fun a other => ?_,links.time.trans ?_,fun a other => ?_⟩

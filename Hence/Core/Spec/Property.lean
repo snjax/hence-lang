@@ -279,15 +279,39 @@ theorem safe_window {target value : Expr} {sig : Signature} {es : List Expr} {tr
       · trivial
   · trivial
 
-theorem safe_send {target value : Expr} {gas : Option Nat} {why : Reason} {next : Frame → Flow}
-    (h : ∀ v, f.eval c value = some v → v < 2^256 → Safe p cs K f.state (next f)) :
-    Safe p cs K f.state ((Step.send target value gas why).run p first c f next) := by
+/-- The same for a payment. -/
+theorem safe_send_window {target value : Expr} {gas : Option Nat} {during : List String} {why : Reason} {next : Frame → Flow}
+    (some_ : during ≠ []) (still : Still K) (good : Good p cs first f.state) (now : Commits p cs K first f.state f.updates)
+    (h : ∀ v t, f.eval c value = some v → v < 2^256 → Valid p t → Claimed cs t →
+      Safe p cs K t (next {f with state := t, updates := []})) :
+    Safe p cs K f.state ((Step.send target value gas during why).run p first c f next) := by
   unfold Step.run; dsimp only
   split
   · next b =>
     split
     · trivial
     · next fits =>
+      split
+      · next e =>
+        have := now.ok still good e
+        refine ⟨this.1,this.2,fun t r valid _ => ?_⟩
+        cases r with
+        | failed => trivial
+        | returned _ => exact h _ t b (Nat.not_le.mp fits) valid.1 valid.2
+      · trivial
+      · trivial
+  · trivial
+
+theorem safe_send {target value : Expr} {gas : Option Nat} {why : Reason} {next : Frame → Flow}
+    (h : ∀ v, f.eval c value = some v → v < 2^256 → Safe p cs K f.state (next f)) :
+    Safe p cs K f.state ((Step.send target value gas [] why).run p first c f next) := by
+  unfold Step.run; dsimp only
+  split
+  · next b =>
+    split
+    · trivial
+    · next fits =>
+      rw [ite_eq_left rfl]
       intro t r _
       cases r with
       | failed => trivial

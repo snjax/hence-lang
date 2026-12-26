@@ -28,7 +28,7 @@ theorem keys_words {ts : List Ty} (h : ts.all (·.under (2^256)) = true) : ts.ma
 theorem formed_keys {p : Core.Spec} (h : p.formed = true) {t : Table} (mem : t ∈ p.tables) :
     t.keys.all (·.under (2^256)) = true := by
   simp only [Spec.formed,Spec.objects,Bool.and_eq_true] at h
-  exact List.all_eq_true.mp h.1.1.1.2.1 t mem
+  exact List.all_eq_true.mp h.1.1.1.2.1.1 t mem
 
 def Limit.Holds (l : Limit) (s : State) : Prop := ∀ ks, keysFit l.keys ks → s l.table ks ≤ l.most
 

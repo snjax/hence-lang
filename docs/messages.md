@@ -2319,7 +2319,7 @@ An invariant is a condition and not a number.
   }
 ```
 
-### `a sum over records stands in an invariant, alone on one side of ==, as in sum(Member.shares) == total. For a limit, keep the sum in a field and limit that field, total <= 100`
+### `a sum over records stands in an invariant, alone on one side of ==, as in sum(Member.shares) == total, or alone before <= self.balance. For a limit, keep the sum in a field and limit that field, total <= 100`
 
 A sum over records is one side of an equation. The code keeps the other side up to date, and a limit is stated about that. If a sum over an `enum` stands around a sum over records, change their order: `sum a in address { sum s in Side { … } }`.
 
@@ -2520,16 +2520,92 @@ The time goes on without a call, so an invariant about it could break by itself.
   }
 ```
 
-### `an invariant depends only on the fields of the contract, and self.balance is not one of them. A promise about its ether cannot be written yet`
+### `an invariant about the ether of a contract has the form amount <= self.balance. Anybody can send ether to it without a call, so it can always have more`
 
-Anybody can send ether to a contract in a way that no code of it sees. Keep the promised amount in a field.
+So an upper limit, an equation or `<` cannot be kept. Say how much the contract has at least.
 
 ```diff
   contract A {
     state held: UInt
+-   invariant held == self.balance
++   invariant held <= self.balance
+    external payable put() { held += paid }
+  }
+```
+
+<!-- case:
+  contract A {
+    state held: UInt
+-   invariant self.balance <= held + «100|2^128»
++   invariant held <= self.balance
+  }
+-->
+
+### `the ether has to cover what the contract owes to all of them together, so this line has no each. Write the sum, as in sum(Member.deposit) <= self.balance`
+
+Two members with 5 wei each could both be covered by the same 5 wei.
+
+```diff
+  contract A {
+    entity Member(who: address) { deposit: UInt }
+-   invariant each m: Member, m.deposit <= self.balance
++   invariant sum(Member.deposit) <= self.balance
+  }
+```
+
+### `a second invariant about self.balance. Both could hold while the ether covers only one of them. Write one line with everything that the contract owes, as in held + fees <= self.balance`
+
+```diff
+  contract A {
+    state held, fees: UInt
+-   invariant held <= self.balance
+-   invariant fees <= self.balance
++   invariant held + fees <= self.balance
+  }
+```
+
+### `the amount that self.balance covers depends only on the fields of the contract, and paid is not one of them`
+
+The invariant holds between two calls too, when nobody pays.
+
+```diff
+  contract A {
+    state held: UInt
+-   invariant held + paid <= self.balance
++   invariant held <= self.balance
+    external payable put() { held += paid }
+  }
+```
+
+### `an invariant about self.balance does not go together with upgrades yet`
+
+The next version could spend the ether. Keep the total in a field and compare it with the records.
+
+```diff
+  contract A {
+    state manager: address
+    state held: UInt
+    upgradeable by manager
 -   invariant held <= self.balance
 +   invariant held <= 2^128
   }
+```
+
+### `a property says nothing about self.balance. The contract itself can, as invariant amount <= self.balance`
+
+Only the proof of the bytecode knows how much each payment takes away.
+
+```diff
+@@ B.hence @@
+  contract B {
+    state held: UInt
++   invariant held <= self.balance
+    external payable put() { held += paid }
+  }
+@@ A.hence @@
+  import "B.hence"
+- property Covered of B { held <= self.balance }
++ property Grows of B { nondecreasing(held) }
 ```
 
 ### `nondecreasing compares one exact fraction, but a division inside of it rounds. Write a * c / b for a / b * c, and a / (b * c) for a / b / c`

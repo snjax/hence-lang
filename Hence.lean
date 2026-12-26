@@ -8,6 +8,7 @@ import Hence.Core.Sound.Passed
 import Hence.Core.Sound.Times
 import Hence.Core.Sound.Examples.Begin
 import Hence.Core.Sound.Examples.Closed
+import Hence.Core.Sound.Examples.Delegates
 import Hence.Core.Sound.Examples.Stamp
 import Hence.Core.Storage
 import Hence.Core.Storage.Examples.Adversary

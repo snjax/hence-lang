@@ -63,6 +63,20 @@ theorem step_ends {P : List Act → Prop} {step : Step} {f : Frame} {xs : List A
     (go : ∀ g ys, g.Sound p first s → Fair p ys → next g ys → P ys) : P xs := by
   have none_ : ∀ x : Act, x.left = none → Fair p [x] → x.Far p s := fun x l _ t e => by rw [l] at e; cases e
   have same {vs : List Nat} : (f.bind vs).Sound p first s := ⟨⟨sound.kept.state,sound.kept.updates⟩,sound.valid⟩
+  -- Others can come in: the updates are stored before, and the method goes on with the state that they left.
+  have window {q : Request} (t : State) (e : commit p first f.state f.updates = .ok t) (n : Reply → Frame → List Act → Prop)
+      (h : Answered q (some t) xs fun r u ys => n r {f with state := u, updates := []} ys)
+      (go : ∀ {r} ys (g : Frame), g.Sound p first s → Fair p ys → n r g ys → P ys) : P xs := by
+    have now := commit_far sound.kept.updates e
+    have st := sound.kept.state.trans now.1
+    have v := now.2 sound.valid
+    have after (x : Act) (l : x.left = some t) (one : Fair p [x]) : Beyond p.tables s x.state ∧ Valid p x.state :=
+      have := one x (by simp) t l v
+      ⟨st.trans this.1,this.2⟩
+    refine answered_ends push fair (fun x l one u e => ?_) h ?_
+    · rw [l] at e; cases e; exact ⟨st,(after x l one).1,(after x l one).2,v⟩
+    · rintro _ _ ys ⟨x,l,rfl,one⟩ fair h
+      exact go _ _ ⟨⟨(after x l one).1,rfl⟩,.inr (after x l one).2⟩ fair h
   cases step with
   | bind e => obtain ⟨v,_,h⟩ := h; exact go _ _ same fair h
   | choose k test => obtain ⟨n,_,h⟩ := h; exact go _ _ same fair h
@@ -81,25 +95,18 @@ theorem step_ends {P : List Act → Prop} {step : Step} {f : Frame} {xs : List A
     obtain ⟨vs,_,d,_,_,h⟩ := h
     refine go _ _ ?_ fair h
     exact ⟨⟨sound.kept.state,sound.kept.updates⟩,sound.valid⟩
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     obtain ⟨a,_,vs,_,v,_,_,h⟩ := h
     rcases h with ⟨_,h⟩ | ⟨_,t,e,h⟩
     · exact answered_ends push fair none_ h fun _ _ ys _ fair ⟨rs,_,_,h⟩ => go _ _ same fair h
-    · have now := commit_far sound.kept.updates e
-      have st := sound.kept.state.trans now.1
-      have v := now.2 sound.valid
-      have after (x : Act) (l : x.left = some t) (one : Fair p [x]) : Beyond p.tables s x.state ∧ Valid p x.state :=
-        have := one x (by simp) t l v
-        ⟨st.trans this.1,this.2⟩
-      refine answered_ends push fair (fun x l one u e => ?_) h ?_
-      · rw [l] at e; cases e; exact ⟨st,(after x l one).1,(after x l one).2,v⟩
-      · rintro _ _ ys ⟨x,l,rfl,one⟩ fair ⟨rs,_,_,h⟩
-        refine go _ _ ?_ fair h
-        exact ⟨⟨(after x l one).1,rfl⟩,.inr (after x l one).2⟩
-  | send target value =>
+    · refine window t e (fun r g ys => ∃ rs, r = .returned rs ∧ accepts sig.outputs rs = true ∧ next (g.bind rs) ys) h
+        fun ys g sound fair ⟨rs,_,_,h⟩ => go (g.bind rs) _ ⟨⟨sound.kept.state,sound.kept.updates⟩,sound.valid⟩ fair h
+  | send target value gas during why =>
     obtain ⟨a,_,v,_,_,h⟩ := h
-    exact answered_ends push fair none_ h fun _ _ ys _ fair ⟨_,h⟩ => go _ _ sound fair h
-  | create name inputs es value =>
+    rcases h with ⟨_,h⟩ | ⟨_,t,e,h⟩
+    · exact answered_ends push fair none_ h fun _ _ ys _ fair ⟨_,h⟩ => go _ _ sound fair h
+    · exact window t e (fun r g ys => (∃ rs, r = .returned rs) ∧ next g ys) h fun ys g sound fair ⟨_,h⟩ => go _ _ sound fair h
+  | create name inputs es value why =>
     obtain ⟨vs,_,v,_,_,h⟩ := h
     exact answered_ends push fair none_ h fun _ _ ys _ fair ⟨a,_,_,h⟩ => go _ _ same fair h
 

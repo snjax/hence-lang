@@ -1005,19 +1005,15 @@ private partial def walk (k : Job) (line : Nat) (names : List String) (g : MVarI
       e.assign (toExpr d)
       found.assign (← mkExpectedTypeHint (← mkEqRefl (← mkAppM ``Option.some #[toExpr d])) (← instantiateMVars (← found.getType)))
       go line [] (← intros g names)
-    | (``Step.send,_) => one g ``safe_send
+    | (``Step.send,args) =>
+      if (← whnf args[2]!).isAppOf ``List.nil then one g ``safe_send
+      else windowed g ``safe_send_window fun g => do go line [] (← intros g [])
     | (``Step.create,_) => one g ``safe_create
     | (``Step.call,#[_,_,_,_,_,during,_]) =>
       if (← whnf during).isAppOf ``List.nil then
         for g in ← rule g ``safe_call do answered g 3 names
       else
-        let gs ← rule g ``safe_window
-        for g in gs do
-          let t ← g.withContext do instantiateMVars (← g.getType)
-          if t.isAppOf ``Commits then settle k line g
-          else if t.isAppOf ``Still || t.isAppOf ``Good then calm g
-          else if t.isForall then answered g 2 names
-          else unless (← simpGoal g true []).isNone do throwError "the window is empty"
+        windowed g ``safe_window fun g => answered g 2 names
     | _ => throwError "unknown step{indentExpr step}"
   | ``finish =>
     let (g,_) ← at' 4
@@ -1052,6 +1048,14 @@ where
     else
       for g in ← g.applyConst ``Or.inr do
         for g in ← g.applyConst ``And.intro do g.assumption
+  /-- A step that leaves methods open: the changes above it hold, and `next` goes on below it. -/
+  windowed (g : MVarId) (r : Name) (next : MVarId → M Unit) : M Unit := do
+    for g in ← rule g r do
+      let t ← g.withContext do instantiateMVars (← g.getType)
+      if t.isAppOf ``Commits then settle k line g
+      else if t.isAppOf ``Still || t.isAppOf ``Good then calm g
+      else if t.isForall then next g
+      else unless (← simpGoal g true []).isNone do throwError "the window is empty"
   /-- An answer: `n` values come before the results. -/
   answered (g : MVarId) (n : Nat) (names : List String) : M Unit := do
     let mut g := g

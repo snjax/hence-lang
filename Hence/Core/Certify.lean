@@ -103,6 +103,10 @@ private def premises (source : String) (P : Package) : List Json :=
     Json.mkObj ([("contract",toJson P.spec.name),("assumption",toJson a.name),("method",toJson a.method.canonical),("condition",toJson (a.print P.spec))] ++
       ((Spec.assumedAt source a.name).map (("line",toJson ·))).toList)
 
+/-- What the source says about the ether of its contract. Such a certificate rests on `Pause.keeps`. -/
+private def ether (P : Package) : List Json :=
+  P.spec.owes.toList.map fun o => Json.mkObj [("contract",.str P.spec.name),("line",toJson o.line),("condition",.str (o.print P.spec))]
+
 /-- The tables that are in no storage cell, with the invariant that determines each. -/
 private def computed (P : Package) : List Json :=
   P.unplaced.map fun (t,i) => Json.mkObj [("contract",.str P.spec.name),("table",.str t),("line",toJson i.line),
@@ -539,6 +543,8 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
   let entry := fun (title : String) (gas : Nat) (body : Spec.Body) (rows late : List Spec.Revert) =>
     let text := fun (r : Spec.Revert) => (r.cause.inner,r.cause.kind,r.condition P.spec,r.line)
     let left := late.map text
+    -- without a lock nobody is refused because the contract waits for somebody
+    let rows := if P.guard.isNone then rows.filter fun r => !(r.cause matches .reentry _) else rows
     Json.mkObj [("signature",title),("gas",gas),("calls",toJson (body.asking + if gives title then 1 else 0)),("reverts",
       .arr (((rows.map text ++
           (if gives title then P.spec.methods.flatMap (·.refused) else []).map fun r => (false,r)).eraseDups).map
@@ -657,6 +663,7 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
     ("engraved",.arr ((P :: others.map (·.2.package)).flatMap fun Q => Q.holes.map fun h =>
       Json.mkObj ([("contract",(Q.spec.name : Json)),("field",(h.field : Json)),("start",(h.start : Json)),("length",(h.bytes : Json))] ++
         if h.keys.isEmpty then [] else [("keys",toJson h.keys)])).toArray),
+    ("ether",.arr ((P :: others.map (·.2.package)).flatMap ether).toArray),
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
       ("runtime",hexOf C.package.runtime)]).toArray),
     ("clock",clock.map toJson |>.getD .null),

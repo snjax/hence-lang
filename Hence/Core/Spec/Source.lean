@@ -164,8 +164,7 @@ private def foreign : Nat → Expr → Option String
 /-- `what` has to be determined by the fields of the contract. -/
 private def stateOnly (what : String) (e : Expr) : M Expr := do
   if let some x := foreign fuel e then
-    throw s!"{what} depends only on the fields of the contract, and {x} is not one of them{if x == "self.balance" then
-      ". A promise about its ether cannot be written yet" else ""}"
+    throw s!"{what} depends only on the fields of the contract, and {x} is not one of them"
   return e
 
 /-- `each k in S { p }` is one rule for every member of `S`. -/
@@ -253,6 +252,18 @@ private def local_ (b : Built) (free : Nat) (keys : List (String × Ty)) : Nat �
         unless (ks.zip row.keys).all fun (k,ty') => k != .var (free+i) || ty' == ty do
           throw s!"{t} has keys of another type than {x}"
 
+/-- The summand of a sum, if it makes sense: a record that nobody has written to does not count. -/
+private def summand (b : Built) (sc : Scope) (s : Summed) : M Expr := do
+  local_ b sc.depth s.keys fuel s.part
+  let x := (s.keys.head?.map (·.1)).getD ""
+  match blank sc.depth .open_ fuel s.part, blank sc.depth (.is 0) fuel s.part with
+  | .undefined, _ => throw s!"for a {x} that nobody has written to this has no value, because it divides by zero or subtracts too much"
+  | _, .undefined => throw "with 0 for every key this has no value, because it divides by zero or subtracts too much"
+  | .is 0, _ => pure ()
+  | _, _ => throw s!"every {x} that nobody has written to would count in this sum. Multiply by one of its fields, or count only \
+      where one of them is not zero"
+  stateOnly "an invariant" s.part
+
 /-- One rule of an invariant, behind the keys of `outer`. -/
 private def ruled (b : Built) (outer : List Ty) (sc : Scope) (t : Term) : M Spec.Rule := do
   let closed := stateOnly "an invariant"
@@ -265,17 +276,45 @@ private def ruled (b : Built) (outer : List Ty) (sc : Scope) (t : Term) : M Spec
       | none, none => pure none
     | _ => pure none
   if let some (s,total) := sides then
-    local_ b sc.depth s.keys fuel s.part
-    let x := (s.keys.head?.map (·.1)).getD ""
-    match blank sc.depth .open_ fuel s.part, blank sc.depth (.is 0) fuel s.part with
-    | .undefined, _ => throw s!"for a {x} that nobody has written to this has no value, because it divides by zero or subtracts too much"
-    | _, .undefined => throw "with 0 for every key this has no value, because it divides by zero or subtracts too much"
-    | .is 0, _ => pure ()
-    | _, _ => throw s!"every {x} that nobody has written to would count in this sum. Multiply by one of its fields, or count only \
-        where one of them is not zero"
-    return .sum outer (s.keys.map (·.2)) (← closed s.part) (← closed (← (← b.g.expr sc total).nat))
+    return .sum outer (s.keys.map (·.2)) (← summand b sc s) (← closed (← (← b.g.expr sc total).nat))
   let test ← closed (← (← b.g.expr sc t).bool)
   return if outer.isEmpty then .holds test else .every outer test
+
+/- ## Ether -/
+
+/-- Whether a term speaks about the contract's ether, also in a function that it calls. -/
+private def aboutEther (g : Globals) : Nat → Term → Bool
+  | 0, _ => false
+  | n+1, t => match t with
+    | .field (.name "self") "balance" => true
+    | .app f xs => xs.any (aboutEther g n) || (g.functions.lookup f).any fun (_,body) => aboutEther g n body
+    | .bin _ x y | .at x y => aboutEther g n x || aboutEther g n y
+    | .ite c x y => aboutEther g n c || aboutEther g n x || aboutEther g n y
+    | .vector xs | .tuple xs | .invoke _ _ xs => xs.any (aboutEther g n)
+    | .not x | .field x _ | .over _ _ _ x => aboutEther g n x
+    | .num _ | .address _ | .text _ | .word _ | .name _ => false
+
+private def _root_.Hence.Core.Spec.Surface.Law.aboutEther (g : Globals) : Law → Bool
+  | .holds t | .every _ _ t => Resolve.aboutEther g fuel t
+  | .grows x y => Resolve.aboutEther g fuel x || Resolve.aboutEther g fuel y
+
+/-- The amount `E` of a line `E <= self.balance`. An invariant that does not speak about ether has none. -/
+private def due (b : Built) (law : Law) : M (Option Due) := do
+  unless law.aboutEther b.g do return none
+  let form := "an invariant about the ether of a contract has the form amount <= self.balance. Anybody can send ether to it without \
+    a call, so it can always have more"
+  let whole := "the ether has to cover what the contract owes to all of them together, so this line has no each. Write the sum, \
+    as in sum(Member.deposit) <= self.balance"
+  match law with
+  | .every .. | .holds (.over "each" ..) => throw whole
+  | .grows .. => throw form
+  | .holds t =>
+    let (amount,ether) ← match t with
+      | .bin "<=" x y | .bin ">=" y x => pure (x,y)
+      | _ => throw form
+    unless !aboutEther b.g fuel amount && ether matches .field (.name "self") "balance" do throw form
+    if let some s ← summed b {} fuel amount then return some (.sum (s.keys.map (·.2)) (← summand b {} s))
+    return some (.value (← stateOnly "the amount that self.balance covers" (← (← b.g.expr {} amount).nat)))
 
 /- ## Assumptions -/
 
@@ -502,16 +541,23 @@ private def built (all : List Contract) (c : Contract) : M (List (Nat × Decl) �
 /-- The methods that calls leave open, with the lines of the calls. -/
 def _root_.Hence.Core.Spec.Body.opened : Body → List (Nat × String)
   | .stop | .ret _ => []
-  | .step n _ (.call _ _ _ _ _ during _) rest => during.map ((n,·)) ++ rest.opened
+  | .step n _ (.call _ _ _ _ _ during _) rest | .step n _ (.send _ _ _ during _) rest => during.map ((n,·)) ++ rest.opened
   | .step _ _ _ rest => rest.opened
   | .branch _ _ yes no rest => yes.opened ++ no.opened ++ rest.opened
   | .inline _ _ _ _ body rest => body.opened ++ rest.opened
 
 def contract (all : List Contract) (c : Contract) : M Spec := do
   let (rows,b) ← built all c
-  let invariants ← rows.flatMapM fun
-    | (line,.invariant law) => locate line do return (← invariant b law).map (⟨line,·⟩)
-    | _ => pure []
+  let mut invariants := []
+  let mut owes := none
+  for (line,d) in rows do
+    let .invariant law := d | continue
+    match ← locate line (due b law) with
+    | none => invariants := invariants ++ (← locate line (invariant b law)).map (⟨line,·⟩)
+    | some due =>
+      if owes.isSome then throw s!"line {line}: a second invariant about self.balance. Both could hold while the ether covers only one \
+        of them. Write one line with everything that the contract owes, as in held + fees <= self.balance"
+      owes := some ⟨line,due⟩
   let mut defs : List Transition := []
   let mut methods := []
   let mut creation : Method := {name := "constructor", body := .stop}
@@ -562,7 +608,7 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
   unique "abi line" lines
   for (line,x) in lines do
     unless known.contains x do throw s!"line {line}: there is no {x}"
-  return ⟨c.name,b.tables,invariants,b.events,b.errors,creation,methods,receive,decoding,any⟩
+  return ⟨c.name,b.tables,invariants,b.events,b.errors,creation,methods,receive,decoding,any,owes⟩
 
 /- ## Upgrades -/
 
@@ -669,6 +715,9 @@ def versionOf (all : List Contract) : Nat → Contract → M Version
         if spec.methods.any (·.canonical == u.gate.signature) then
           throw s!"line {line}: {u.gate.signature} is the method that upgrades {old}"
         v := {v with upgrade := some {u with line}}
+    if let some o := spec.owes then
+      if v.upgradeable.isSome || v.upgrade.isSome then
+        throw s!"line {o.line}: an invariant about self.balance does not go together with upgrades yet"
     return v
 
 def version (all : List Contract) (c : Contract) : M Version := versionOf all (all.length + 1) c
@@ -682,6 +731,8 @@ def claims (all : List Contract) (c : Contract) (p : Spec) (x : Surface.Property
       if ms.isEmpty then throw s!"{c.name} has no method {name}"
       if ms.all (·.view) then throw s!"{name} is a view and changes nothing"
       return ms.map (·.canonical)
+    if law.aboutEther b.g then
+      throw "a property says nothing about self.balance. The contract itself can, as invariant amount <= self.balance"
     return (← invariant b law).map ({line, rule := ·, except})
   if cs.isEmpty then throw s!"{x.name} is empty"
   return cs

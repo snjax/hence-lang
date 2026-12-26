@@ -1514,17 +1514,18 @@ def Leaf.Asks (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : Lis
   | .returned => ¬ lacks m low σ ∧ Passed P.spec old (fun f => ∃ r, Follows f new (.done r) ∧
       l.data.den σ = Abi.encode m.outputs r.values ∧
       logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
-      Wrote P σ rows (l.tables σ s) r.state) flow
+      Wrote P σ rows (l.tables σ s) r.state ∧ P.spec.Backs r.state (σ.balance (newest l.state.sent))) flow
 
 /-- The condition of a call that leaves methods open. Others see the tables that the
-specification commits before it, and these are the ones that the code has written. -/
+specification commits before it, and these are the ones that the code has written. The ether that is left covers them. -/
 def Leaf.Offers (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : List Row) (σ : Val)
     (s : Spec.State) : Prop :=
   ¬ lacks m low σ ∧ match l.state.sent with
   | [] => False
-  | x :: _ => Passed P.spec (l.before.map (·.heard σ)) (fun f => ∃ q t k,
+  | x :: xs => Passed P.spec (l.before.map (·.heard σ)) (fun f => ∃ q t k,
       Follows f (l.since.map (·.heard σ)) (.call q (some ⟨t,x.during⟩) k) ∧
-      Abi.sent q = some (x.asks σ) ∧ Spec.Valid P.spec t ∧ Wrote P σ rows (l.tables σ s) t)
+      Carries (x.asks σ) x.gas q ∧ Spec.Valid P.spec t ∧ Wrote P σ rows (l.tables σ s) t ∧
+      P.spec.Backs t (unspent (σ.balance (newest xs)) (x.value.den σ)))
       (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))
 
 /-- What the calls that are over leave for a condition. -/
@@ -1628,7 +1629,7 @@ theorem Leaf.obeys (owed : l.owed = none) {m : Spec.Method} {low : Nat} {rows : 
         .reverted (l.data.den σ) = Abi.exit P.spec why
     | .returned => ∃ r, Follows f (l.heard σ) (.done r) ∧ l.data.den σ = Abi.encode m.outputs r.values ∧
         logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
-        Wrote P σ rows (l.tables σ s) r.state := by
+        Wrote P σ rows (l.tables σ s) r.state ∧ P.spec.Backs r.state (σ.balance (newest l.state.sent)) := by
   have old : l.past = l.state.sent := by unfold Leaf.past; rw [owed]
   have heard := l.heard_split (σ := σ) owed
   unfold Leaf.Asks at ask
@@ -1653,7 +1654,7 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     {L : Lowered} (ok : l.lower P = .ok L) {doors : List Nat} (owed : l.owed = none)
     (route : ∀ x ∈ (Way.method m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Answered P σ → l.Heeds P m (least P m) σ s → l.Asks P m (least P m) L.writes σ s) :
+      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Spends P σ → l.Answered P σ → l.Heeds P m (least P m) σ s → l.Asks P m (least P m) L.writes σ s) :
     l.Fine P doors := by
   intro H σ s h free answered past told
   have old : l.past = l.state.sent := by unfold Leaf.past; rw [owed]
@@ -1661,7 +1662,7 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
   have stand := stand (by unfold Leaf.loops; rw [owed])
   have ⟨inp,find⟩ := method_input sane mem (h.path _ (route _ List.mem_cons_self))
     (h.path _ (route _ (List.mem_cons_of_mem _ List.mem_cons_self)))
-  have ask := vc σ s h.wf h.valid h.path eqs free later answered fun long => by
+  have ask := vc σ s h.wf h.valid h.path eqs free later (by unfold Leaf.Spends; rw [old]; exact past.spent) answered fun long => by
     unfold Package.entered at told
     rw [inp,ite_eq_right long,l.heard_split owed] at told
     simpa only [Spec.enter,find] using told
@@ -1682,8 +1683,8 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
   unfold Leaf.Obeys
   dsimp only
   cases k : l.kind <;> rw [k] at obeys <;> dsimp only at obeys ⊢
-  · obtain ⟨r,flow,data,logs,state⟩ := obeys
-    refine ⟨r,flow,?_,logs,stand _ state (.of_proper (past.ends (h.holds sane) flow))⟩
+  · obtain ⟨r,flow,data,logs,state,backs⟩ := obeys
+    refine ⟨r,flow,?_,logs,stand _ state (.of_proper (past.ends (h.holds sane) flow)),backs⟩
     rw [inp,ite_eq_right short]
     simp only [Abi.outputs,find,Option.map_some,Option.getD_some]; exact data
   · exact obeys
@@ -1730,21 +1731,21 @@ theorem Leaf.fine_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spec
     {doors : List Nat} (owed : l.owed = none)
     (plain : ∀ [Hash] (σ : Val), l.state.holds σ → Abi.input P.spec σ.frame.data = .plain)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Answered P σ → l.Heeds P m 0 σ s → l.Asks P m 0 L.writes σ s) : l.Fine P doors := by
+      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Spends P σ → l.Answered P σ → l.Heeds P m 0 σ s → l.Asks P m 0 L.writes σ s) : l.Fine P doors := by
   intro H σ s h free answered past told
   have old : l.past = l.state.sent := by unfold Leaf.past; rw [owed]
   have ⟨eqs,later,stand⟩ := lowered sane ok h (old.symm ▸ past)
   have stand := stand (by unfold Leaf.loops; rw [owed])
   have inp := plain σ h.path
   have enter := receive_input (s := s) mem inputs inp
-  have ask := vc σ s h.wf h.valid h.path eqs free later answered fun _ => by
+  have ask := vc σ s h.wf h.valid h.path eqs free later (by unfold Leaf.Spends; rw [old]; exact past.spent) answered fun _ => by
     rw [← enter,← l.heard_split owed]; exact told
   have obeys := l.obeys owed enter.symm (lacks_none inputs) past ask
   unfold Leaf.Obeys
   dsimp only
   cases k : l.kind <;> rw [k] at obeys <;> dsimp only at obeys ⊢
-  · obtain ⟨r,flow,data,logs,state⟩ := obeys
-    exact ⟨r,flow,by rw [data,outputs,inp]; rfl,logs,stand _ state (.of_proper (past.ends (h.holds sane) flow))⟩
+  · obtain ⟨r,flow,data,logs,state,backs⟩ := obeys
+    exact ⟨r,flow,by rw [data,outputs,inp]; rfl,logs,stand _ state (.of_proper (past.ends (h.holds sane) flow)),backs⟩
   · exact obeys
   · rw [inp]
     exact obeys.imp_left fun obeys => ⟨obeys.1,by simp only [writes,mem,Option.isSome_some]⟩
@@ -1765,24 +1766,24 @@ theorem Leaf.shows (owed : l.owed = some .window) {m : Spec.Method} {low : Nat} 
   | cons x xs =>
     rw [sent] at ask past old
     dsimp only at ask ⊢
-    obtain ⟨g,⟨q,t,k,follows,sends,valid,state⟩,whole⟩ := ask.whole (old ▸ past)
+    obtain ⟨g,⟨q,t,k,follows,sends,valid,state,backs⟩,whole⟩ := ask.whole (old ▸ past)
     have came := whole _ _ follows
     rw [← List.map_append,← l.past_split,old] at came
-    exact ⟨q,_,k,came,sends,valid,stand _ state (.of_proper (Past.ends past good came).1)⟩
+    exact ⟨q,_,k,came,sends,valid,stand _ state (.of_proper (Past.ends past good came).1),backs⟩
 
 omit H in
 theorem Leaf.shows_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P.spec.methods)
     {L : Lowered} (ok : l.lower P = .ok L) {doors : List Nat} (owed : l.owed = some .window)
     (route : ∀ x ∈ (Way.method m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Offers P m (least P m) L.writes σ s) :
+      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Spends P σ → l.Offers P m (least P m) L.writes σ s) :
     l.Owes P doors .window := by
   intro H σ s h free
   dsimp only
   intro past
   have old : l.past = l.state.sent.tail := by unfold Leaf.past; rw [owed]
   have ⟨eqs,later,stand⟩ := lowered sane ok h (old.symm ▸ past)
-  have ask := vc σ s h.wf h.valid h.path eqs free later
+  have ask := vc σ s h.wf h.valid h.path eqs free later (by unfold Leaf.Spends; rw [old]; exact past.spent)
   have ⟨inp,find⟩ := method_input sane mem (h.path _ (route _ List.mem_cons_self))
     (h.path _ (route _ (List.mem_cons_of_mem _ List.mem_cons_self)))
   refine l.shows owed ?_ (stand (by unfold Leaf.loops; rw [owed])) (h.holds sane) past ask
@@ -1795,14 +1796,14 @@ theorem Leaf.shows_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spe
     (inputs : m.inputs = []) {L : Lowered} (ok : l.lower P = .ok L) {doors : List Nat} (owed : l.owed = some .window)
     (plain : ∀ [Hash] (σ : Val), l.state.holds σ → Abi.input P.spec σ.frame.data = .plain)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Offers P m 0 L.writes σ s) :
+      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Spends P σ → l.Offers P m 0 L.writes σ s) :
     l.Owes P doors .window := by
   intro H σ s h free
   dsimp only
   intro past
   have old : l.past = l.state.sent.tail := by unfold Leaf.past; rw [owed]
   have ⟨eqs,later,stand⟩ := lowered sane ok h (old.symm ▸ past)
-  have ask := vc σ s h.wf h.valid h.path eqs free later
+  have ask := vc σ s h.wf h.valid h.path eqs free later (by unfold Leaf.Spends; rw [old]; exact past.spent)
   have enter := receive_input (s := s) mem inputs (plain σ h.path)
   exact l.shows owed enter.symm (stand (by unfold Leaf.loops; rw [owed])) (h.holds sane) past ask
 

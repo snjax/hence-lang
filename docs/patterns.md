@@ -326,7 +326,7 @@ contract Splitter {
 
 Nothing is lost by rounding. What is too little for a whole wei stays in the contract and counts at the next time.
 
-`taken[k] += amount` is the only protection against taking twice, and no rule guards it. An invariant cannot speak about the ether of the contract, so read this line yourself.
+`taken[k] += amount` is the only protection against taking twice, and no rule of this contract guards it. So read this line yourself.
 
 ## An escrow
 

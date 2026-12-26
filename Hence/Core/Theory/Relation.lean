@@ -31,6 +31,11 @@ abbrev Rest := Frame → List Act → Prop
 def Answered (q : Request) (left : Option State) (xs : List Act) (next : Reply → State → List Act → Prop) : Prop :=
   ∃ x ys, xs = x :: ys ∧ (x.request = q ∧ x.left = left) ∧ next x.reply x.state ys
 
+/-- The methods that others can call while this step waits for them. -/
+def Step.during : Step → List String
+  | .call _ _ _ _ _ during _ | .send _ _ _ during _ => during
+  | _ => []
+
 /-- The step succeeds and `next` holds after it. -/
 def Step.Does (p : Spec) (first : Bool) (c : Ctx) (f : Frame) (xs : List Act) (next : Rest) : Step → Prop
   | .bind e => ∃ v, f.eval c e = some v ∧ next (f.bind [v]) xs
@@ -47,8 +52,10 @@ def Step.Does (p : Spec) (first : Bool) (c : Ctx) (f : Frame) (xs : List Act) (n
        (during ≠ [] ∧ ∃ t, commit p first f.state f.updates = .ok t ∧
           Answered (.call a v sig vs trust) (some t) xs fun r s ys => ∃ rs, r = .returned rs ∧
             accepts sig.outputs rs = true ∧ next ({f with state := s, updates := []}.bind rs) ys))
-  | .send target value gas _ => ∃ a, f.eval c target = some a ∧ ∃ v, f.eval c value = some v ∧ v < 2^256 ∧
-      Answered (.send a v gas) none xs fun r _ ys => (∃ rs, r = .returned rs) ∧ next f ys
+  | .send target value gas during _ => ∃ a, f.eval c target = some a ∧ ∃ v, f.eval c value = some v ∧ v < 2^256 ∧
+      ((during = [] ∧ Answered (.send a v gas) none xs fun r _ ys => (∃ rs, r = .returned rs) ∧ next f ys) ∨
+       (during ≠ [] ∧ ∃ t, commit p first f.state f.updates = .ok t ∧
+          Answered (.send a v gas) (some t) xs fun r s ys => (∃ rs, r = .returned rs) ∧ next {f with state := s, updates := []} ys))
   | .create name inputs es value _ => ∃ vs, f.evalAll c es = some vs ∧ ∃ v, f.eval c value = some v ∧
       (accepts inputs vs = true ∧ v < 2^256) ∧
       Answered (.create name inputs vs v) none xs fun r _ ys => ∃ a, r = .returned [a] ∧ (a ≠ 0 ∧ a < 2^160) ∧
@@ -163,7 +170,11 @@ theorem step_does {step : Step} {f : Frame} {xs : List Act} {next : Frame → Fl
     · next no =>
       refine ⟨fun g => (goes_fail.mp g).elim,?_⟩
       rintro ⟨a,ha,vs,hvs,v,hv,_⟩; exact (no _ _ _ ha hvs hv).elim
-  | send target value gas why =>
+  | send target value gas during why =>
+    have answer (g : Frame) (r : Reply) (ys : List Act) : (match r with
+          | .returned _ => next g
+          | .failed said => .fail (why.eval p f c said) : Flow).Goes ys o ↔ (∃ rs, r = .returned rs) ∧ (next g).Goes ys o := by
+      cases r <;> simp [goes_fail]
     unfold Step.run Step.Does; dsimp only
     split
     · next a b =>
@@ -171,10 +182,20 @@ theorem step_does {step : Step} {f : Frame} {xs : List Act} {next : Frame → Fl
       split
       · next no => exact ⟨fun g => (goes_fail.mp g).elim,fun h => (Nat.not_lt.mpr no h.1).elim⟩
       · next fits =>
-        rw [goes_call]
-        simp only [Nat.not_le.mp fits,true_and]
-        refine Answered.congr fun r _ ys => ?_
-        cases r <;> simp [goes_fail]
+        split
+        · next e =>
+          rw [goes_call]
+          simp only [Nat.not_le.mp fits,e,true_and,ne_eq,not_true_eq_false,false_and,or_false]
+          exact Answered.congr fun r _ ys => answer f r ys
+        · next e =>
+          simp only [Nat.not_le.mp fits,e,true_and,ne_eq,not_false_eq_true,false_and,false_or]
+          split
+          · next h =>
+            rw [goes_call]
+            simp only [h,Commit.ok.injEq,exists_eq_left']
+            exact Answered.congr fun r s ys => answer {f with state := s, updates := []} r ys
+          · next h => simp [h,goes_fail]
+          · next h => simp [h,goes_stuck]
     · next no =>
       refine ⟨fun g => (goes_fail.mp g).elim,?_⟩
       rintro ⟨a,ha,v,hv,_⟩; exact (no _ _ ha hv).elim

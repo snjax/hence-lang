@@ -61,7 +61,7 @@ def Step.formed (p : Spec) (n : Nat) : Step → Bool
       (flat (d.inputs.map Prod.fst)).length == es.length
   | .call target sig es value _ _ _ => target.scoped n && scopedAll n es && value.scoped n &&
       (flat sig.inputs).length == es.length
-  | .send target value _ _ => target.scoped n && value.scoped n
+  | .send target value _ _ _ => target.scoped n && value.scoped n
   | .create _ inputs es value _ => scopedAll n es && value.scoped n && (flat inputs).length == es.length
 
 /-- `n` variables are bound before the block and `r` values are returned. -/
@@ -95,11 +95,13 @@ end Spec
 others. The sum over a whole table is over the objects of this table. -/
 def Spec.objects (p : Spec) : Bool :=
   let words := fun (keys : List Spec.Ty) => keys.all (·.under (2^256))
-  p.tables.all (words ·.keys) && p.invariants.all fun i => match i.rule with
+  p.tables.all (words ·.keys) && (p.invariants.all fun i => match i.rule with
     | r@(.sum outer keys _ _) => words outer && words keys &&
         r.whole?.all fun (t,keys,_) => p.tables.any fun row => row.name == t && row.keys == keys
     | .every keys _ => words keys
-    | _ => true
+    | _ => true) && p.owes.all fun o => match o.due with
+    | .sum keys _ => words keys
+    | .value _ => true
 
 /-- Zero is a value of every table, because every table starts with zeros. -/
 def Spec.formed (p : Spec) : Bool :=

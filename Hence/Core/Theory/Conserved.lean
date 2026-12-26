@@ -189,7 +189,7 @@ private theorem step_heeds {st : Step} {next : Frame → Flow} (go : ∀ g : Fra
       · exact go _
       · trivial
     · trivial
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -214,16 +214,24 @@ private theorem step_heeds {st : Step} {next : Frame → Flow} (go : ∀ g : Fra
           · trivial
           · trivial
     · trivial
-  | send target value =>
+  | send target value gas during why =>
     dsimp only [Step.run]; split
     · split
       · trivial
-      · intro t r
-        cases r with
-        | failed => exact .inl ⟨_,rfl⟩
-        | returned vs => exact .inr ⟨⟨trivial,vs,rfl⟩,go _⟩
+      · split
+        · intro t r
+          cases r with
+          | failed => exact .inl ⟨_,rfl⟩
+          | returned vs => exact .inr ⟨⟨trivial,vs,rfl⟩,go _⟩
+        · split
+          · intro t r
+            cases r with
+            | failed => exact .inl ⟨_,rfl⟩
+            | returned vs => exact .inr ⟨⟨trivial,vs,rfl⟩,go _⟩
+          · trivial
+          · trivial
     · trivial
-  | create name inputs es value =>
+  | create name inputs es value why =>
     dsimp only [Step.run]; split
     · split
       · trivial

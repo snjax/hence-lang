@@ -1,0 +1,25 @@
+// Every gift gets a contract of its own, which starts with the ether. The rest is paid in and out by the owner.
+contract Gift {
+  state to: address
+  constructor(who: address) payable { to = who }
+  external open() {
+    require caller == to
+    send(to, self.balance)
+  }
+}
+
+contract Gifts {
+  state owner: address
+  state budget: UInt
+  invariant budget <= self.balance
+  constructor() { owner = caller }
+
+  external payable add() { budget += paid }
+
+  external give(who: address, amount: UInt) {
+    require caller == owner
+    budget -= amount
+    let gift = create Gift(who) value amount
+    return gift
+  }
+}

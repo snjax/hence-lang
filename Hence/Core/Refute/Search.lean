@@ -153,7 +153,7 @@ def Arena.touched (a : Arena) (old new : World) : Bool :=
 /-- The methods that a contract lets others call while it waits. -/
 def opened : Body → List String
   | .stop | .ret _ => []
-  | .step _ _ s rest => (match s with | .call _ _ _ _ _ during _ => during | _ => []) ++ opened rest
+  | .step _ _ s rest => s.during ++ opened rest
   | .branch _ _ x y rest => opened x ++ opened y ++ opened rest
   | .inline _ _ _ _ x rest => opened x ++ opened rest
 
@@ -289,7 +289,8 @@ def delay (s : Setup) (w : World) : Rand Nat := do
 def Way.visits (s : Setup) (w : World) (y : Way) : Rand (Array Visit) := do
   if y.during.isEmpty || (← chance 10) then return #[]
   let some h := w.host y.target | return #[]
-  let methods := (h.spec.methods.filter fun m => !m.view && y.during.contains m.name).toArray
+  let open_ := h.spec.methods.map (fun m => (some m.canonical,m)) ++ h.spec.receive.toList.map (none,·)
+  let methods := (open_.filter fun (_,m) => !m.view && y.during.contains m.name).toArray
   let fields := (h.spec.tables.filter fun t => t.keys.isEmpty && t.value != .address).toArray.map fun t => Place.field y.target t.name []
   let amount (near : Array Place × Array Place) : Rand Amount := do
     if fields.isEmpty || (← chance 30) then return ← number s near
@@ -299,14 +300,14 @@ def Way.visits (s : Setup) (w : World) (y : Way) : Rand (Array Visit) := do
   let mut out := #[]
   let count ← below 3
   for _ in [0:if ← chance 30 then 1 + count else 1] do
-    let some m := methods[← below methods.size]? | return out
+    let some (name,m) := methods[← below methods.size]? | return out
     let who ← among s.arena.callers 1
     let near := places w who
     let args ← (flat m.inputs).toArray.mapM fun slot => do match slot.ty with
       | .address | .bool | .index _ => argument s near who slot
       | _ => amount near
     let paid ← amount near
-    out := out.push ⟨who,some m.canonical,if m.payable then paid else .lit 0,args⟩
+    out := out.push ⟨who,name,if m.payable then paid else .lit 0,args⟩
   return out
 
 def Way.move (s : Setup) (w : World) (y : Way) (who : Nat) : Rand Move := do

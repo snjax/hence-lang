@@ -16,7 +16,7 @@ def Hence.Core.Spec.Life.time (h : Life p) : Nat := (h.calls.getLast?.map (·.ct
 /-- The ether that the group gets in all calls and in those that come in meanwhile, also together with a call, less what it pays. -/
 def Hence.Core.Spec.Life.ether (h : Life p) (G : Group) : Int :=
   let one (e : Entered) : Int := (e.acts.map fun x => match x.request with
-    | .call a v _ _ _ | .send a v => if a ∈ G then (v : Int) else 0
+    | .call a v _ _ _ | .send a v _ => if a ∈ G then (v : Int) else 0
     | _ => 0).sum - if e.ctx.sender ∈ G then (e.ctx.value : Int) else 0
   (h.calls.map fun c => one c.toEntered + (c.inside.map one).sum).sum
 

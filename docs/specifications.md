@@ -22,7 +22,27 @@ The mistake is a line that is **missing**. No rule in the file contradicts it, s
 
 ## Keep books
 
-Say what you owe. One field, one rule:
+Say what you owe. For ether one rule is enough:
+
+```hence unproved
+contract Purse {
+  entity Saver(who: address) { balance: uint256 }
+  invariant sum(Saver.balance) <= self.balance
+
+  external payable put() { Saver(caller).balance += paid }
+
+  external take() { send(caller, Saver(caller).balance) }
+}
+```
+
+```text
+take(), line 7, success 3.3
+    The call can leave less ether than it owes, against the invariant in line 3: sum(Saver.balance) <= self.balance
+```
+
+The same forgotten line, and now Hence shows it. The rule says that the contract [always has the ether](reference/invariants.md#the-ether-that-the-contract-owes) that belongs to its savers.
+
+No rule can mention the balance of a token. There you keep the total in a field, and the rule compares this field with the records. It looks like this, here again with ether:
 
 ```hence unproved
 contract Purse {
@@ -51,11 +71,11 @@ take(), line 14, success 3.3
       held 1 → 0, Saver.balance[caller] 1
 ```
 
-The same forgotten line, and now Hence shows it. Beside each payment stands a line that takes the amount out of the books, and the rule asks which record it belongs to.
+Beside each payment stands a line that takes the amount out of the books, and the rule asks which record it belongs to.
 
-Do this for everything that the contract holds: one field for the ether, one for each token. If the amount is in one place only, such as the rest of a lot, count both what is left and what is gone: `sold + left == lot`.
+Do this for everything that the contract holds: one rule for the ether, one field for each token. If the amount is in one place only, such as the rest of a lot, count both what is left and what is gone: `sold + left == lot`.
 
-**The limit of this method.** If both lines are missing, the debit of the record and the debit of the books, the contract verifies again. An invariant cannot mention the ether of the contract, so nothing ties the books to the payment. Keep the three lines together, and read them as one.
+**The limit of this method.** If both lines are missing, the debit of the record and the debit of the books, the contract verifies again. For ether, add `invariant held <= self.balance`, and this is refused too. For a token nothing ties the books to the payment. So keep the three lines together, and read them as one.
 
 **Do not ask for the books with `?`.** With `held = ?` Hence computes the value that fits the rule. A forgotten debit then fits as well, and the mistake is hidden again. Use `?` for what follows from your decisions, and never for the number that shall check them.
 

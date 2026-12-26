@@ -14,12 +14,12 @@ structure Visit.Spares [Hash] (asked : List Bytes) (v : Visit) : Prop where
   failed : v.result.exit.success = false → v.result.pending = v.world
   /-- While the contract waits for another one and leaves no method open, a call of it fails. The storage need not make sense
       at such a moment, so `storage` does not speak about it. -/
-  closed : v.contract.package.At asked (account v.frame.owner v.world) (.busy none) → v.result.exit.success = false
+  closed : v.contract.package.At asked (prior v.frame.owner v.world v.frame) (.busy none) → v.result.exit.success = false
   /-- All transient storage of the contract is as before. -/
   transient : v.result.pending.ledger.state.transient v.frame.owner = v.world.ledger.state.transient v.frame.owner
   /-- In a state `s` the call ends in a state `t`, and every slot keeps its value unless an entry lies there that is
       different in `s` and `t`. What was called back meanwhile is a visit of its own, so its changes are in `t` too. -/
-  storage : ∀ φ s, v.contract.package.At asked (account v.frame.owner v.world) φ → φ.state? = some s →
+  storage : ∀ φ s, v.contract.package.At asked (prior v.frame.owner v.world v.frame) φ → φ.state? = some s →
     ∃ ψ t, v.contract.package.Acts asked v.world v.frame φ v.talks v.result ψ ∧
       v.contract.package.At asked (account v.frame.owner v.result.pending) ψ ∧ ψ.state? = some t ∧
       ∀ k, v.result.pending.ledger.state.current v.frame.owner k ≠ v.world.ledger.state.current v.frame.owner k →

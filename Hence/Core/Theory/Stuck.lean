@@ -40,7 +40,7 @@ theorem sticks_call {q : Request} {w : Option Window} {k : State → Reply → F
 def Step.Halts (p : Core.Spec) (first : Bool) (c : Ctx) (f : Frame) (xs : List Act) : Step → Prop
   | .choose k test => (k = .only ∧ (∃ n, test.True f.state c (f.env ++ [n])) ∧
       ¬ ∃ n, k.Picks (fun n => test.True f.state c (f.env ++ [n])) n) ∧ xs = []
-  | .call _ _ _ _ _ during _ => (during ≠ [] ∧ commit p first f.state f.updates = .stuck) ∧ xs = []
+  | .call _ _ _ _ _ during _ | .send _ _ _ during _ => (during ≠ [] ∧ commit p first f.state f.updates = .stuck) ∧ xs = []
   | _ => False
 
 theorem step_sticks {step : Step} {f : Frame} {xs : List Act} {next : Frame → Flow} (h : (step.run p first c f next).Sticks xs) :
@@ -109,20 +109,32 @@ theorem step_sticks {step : Step} {f : Frame} {xs : List Act} {next : Frame → 
           · exact (sticks_fail h).elim
           · next now => exact .inl ⟨⟨e,now⟩,sticks_stuck h⟩
     · exact (sticks_fail h).elim
-  | send target value =>
+  | send target value gas during why =>
+    have answer {g : Frame} {r : Reply} {ys : List Act} (h : (match r with
+          | .returned _ => next g
+          | .failed said => .fail (why.eval p f c said) : Flow).Sticks ys) : (∃ rs, r = .returned rs) ∧ (next g).Sticks ys := by
+      cases r with
+      | failed => exact (sticks_fail h).elim
+      | returned rs => exact ⟨⟨rs,rfl⟩,h⟩
     unfold Step.run at h; dsimp only at h
     split at h
     · next a b =>
       split at h
       · exact (sticks_fail h).elim
       · next fits =>
-        obtain ⟨x,ys,q,l,h⟩ := sticks_call h
-        refine .inr ⟨_,a,_,b,Nat.not_le.mp fits,x,ys,q,l,?_⟩
         split at h
-        · next rs e => exact ⟨⟨rs,e⟩,h⟩
-        · exact (sticks_fail h).elim
+        · next e =>
+          obtain ⟨x,ys,q,l,h⟩ := sticks_call h
+          exact .inr ⟨_,a,_,b,Nat.not_le.mp fits,.inl ⟨e,x,ys,q,l,answer h⟩⟩
+        · next e =>
+          split at h
+          · next t now =>
+            obtain ⟨x,ys,q,l,h⟩ := sticks_call h
+            exact .inr ⟨_,a,_,b,Nat.not_le.mp fits,.inr ⟨e,t,now,x,ys,q,l,answer h⟩⟩
+          · exact (sticks_fail h).elim
+          · next now => exact .inl ⟨⟨e,now⟩,sticks_stuck h⟩
     · exact (sticks_fail h).elim
-  | create name inputs es value =>
+  | create name inputs es value why =>
     unfold Step.run at h; dsimp only at h
     split at h
     · next a b =>
@@ -150,15 +162,17 @@ theorem Step.Does.pull {ι : Sort _} {step : Step} {f : Frame} {xs : List Act} {
   | require test why => exact (split _ _ h.2).imp fun _ x => ⟨h.1,x⟩
   | write table keys change => obtain ⟨ks,k,d,e,h⟩ := h; exact (split _ _ h).imp fun _ h => ⟨ks,k,d,e,h⟩
   | emit event es => obtain ⟨vs,k,d,e,i,h⟩ := h; exact (split _ _ h).imp fun _ h => ⟨vs,k,d,e,i,h⟩
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     obtain ⟨x,hx,vs,hv,v,e,fits,h⟩ := h
     rcases h with ⟨none_,y,ys,k,l,rs,i,j,h⟩ | ⟨some_,t,now,y,ys,k,l,rs,i,j,h⟩
     · exact (split _ _ h).imp fun _ h => ⟨x,hx,vs,hv,v,e,fits,.inl ⟨none_,y,ys,k,l,rs,i,j,h⟩⟩
     · exact (split _ _ h).imp fun _ h => ⟨x,hx,vs,hv,v,e,fits,.inr ⟨some_,t,now,y,ys,k,l,rs,i,j,h⟩⟩
-  | send target value =>
-    obtain ⟨x,hx,v,e,fits,y,ys,k,l,i,h⟩ := h
-    exact (split _ _ h).imp fun _ h => ⟨x,hx,v,e,fits,y,ys,k,l,i,h⟩
-  | create name inputs es value =>
+  | send target value gas during why =>
+    obtain ⟨x,hx,v,e,fits,h⟩ := h
+    rcases h with ⟨none_,y,ys,k,l,i,h⟩ | ⟨some_,t,now,y,ys,k,l,i,h⟩
+    · exact (split _ _ h).imp fun _ h => ⟨x,hx,v,e,fits,.inl ⟨none_,y,ys,k,l,i,h⟩⟩
+    · exact (split _ _ h).imp fun _ h => ⟨x,hx,v,e,fits,.inr ⟨some_,t,now,y,ys,k,l,i,h⟩⟩
+  | create name inputs es value why =>
     obtain ⟨x,hx,v,e,fits,y,ys,k,l,n,i,j,h⟩ := h
     exact (split _ _ h).imp fun _ h => ⟨x,hx,v,e,fits,y,ys,k,l,n,i,j,h⟩
 
@@ -210,12 +224,15 @@ theorem Body.Does.same {P : Prop} {body : Body} {f : Frame} {xs : List Act} {m :
     | require test why => exact go _ _ (by rfl) h.2
     | write table keys change => obtain ⟨_,_,_,_,h⟩ := h; exact go _ _ (by rfl) h
     | emit event es => obtain ⟨_,_,_,_,_,h⟩ := h; exact go _ _ (by rfl) h
-    | call target sig es value trust during =>
+    | call target sig es value trust during why =>
       obtain ⟨_,_,_,_,_,_,_,h⟩ := h
       rcases h with ⟨_,_,_,_,_,_,_,_,h⟩ | ⟨some_,_⟩
       · exact go _ _ (by rfl) h
       · exact (some_ (List.isEmpty_iff.mp shut.1)).elim
-    | send target value => obtain ⟨_,_,_,_,_,_,_,_,_,_,h⟩ := h; exact go _ _ (by rfl) h
+    | send target value gas during why =>
+      obtain ⟨_,_,_,_,_,⟨_,_,_,_,_,_,h⟩ | ⟨some_,_⟩⟩ := h
+      · exact go _ _ (by rfl) h
+      · exact (some_ (List.isEmpty_iff.mp shut.1)).elim
     | create name inputs es value => obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,h⟩ := h; exact go _ _ (by rfl) h
   | branch line test yes no rest iy inn ir =>
     simp only [Body.shut,Bool.and_eq_true] at shut
@@ -560,7 +577,7 @@ theorem method_safe {m : Method} {args : List Nat} {xs : List Act} (w : Setting 
 /-- No place inside the body can get stuck: no `?` for a number that asks for the only one, and no other method open during a call. -/
 def Body.calm : Body → Bool
   | .stop | .ret _ => true
-  | .step _ _ s rest => (match s with | .choose .only _ => false | .call _ _ _ _ _ during _ => during.isEmpty | _ => true) && rest.calm
+  | .step _ _ s rest => (match s with | .choose .only _ => false | _ => s.during.isEmpty) && rest.calm
   | .branch _ _ yes no rest => yes.calm && no.calm && rest.calm
   | .inline _ _ _ _ body rest => body.calm && rest.calm
 
@@ -572,7 +589,7 @@ theorem calm_halts {body : Body} (h : body.calm = true) {f : Frame} {xs : List A
     rintro (x | x)
     · cases s with
       | choose k test => obtain ⟨⟨rfl,_⟩,_⟩ := x; cases h.1
-      | call target sig es value trust during => exact x.1.1 (List.isEmpty_iff.mp h.1)
+      | call | send => exact x.1.1 (List.isEmpty_iff.mp h.1)
       | _ => exact x
     · obtain ⟨i,_⟩ := x.pull (a := fun i : False => i.elim) fun g ys h' => (ih h.2 h').elim
       exact i

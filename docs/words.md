@@ -25,7 +25,7 @@ Words of Hence, and words that you may know from Solidity or Go, in the order of
 | assembly | [Not in the language](limits.md#what-you-cannot-write) |
 | `assert` | An [`invariant`](reference/invariants.md), which is proved and not tested |
 | `assumed`, `assumption` | [Assume something](reference/calls.md#assume-something) about another contract |
-| balance in ether | [`self.balance`](reference/calls.md#ether) |
+| balance in ether | [`self.balance`](reference/calls.md#ether), and [what it has to cover](reference/invariants.md#the-ether-that-the-contract-owes) |
 | `block.number`, `block.chainid` | [Not yet](limits.md#what-you-cannot-write) |
 | `block.timestamp` | [`now`](reference/expressions.md#time) |
 | `bool` | [Types](reference/types.md#all-types) |

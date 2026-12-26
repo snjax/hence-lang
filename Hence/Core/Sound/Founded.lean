@@ -87,8 +87,8 @@ theorem Package.Founded.history {C : Child} {cs : List Child} {x : Sample} (mem 
   have made : Open.Steps cs ((birthGame o (C.package.initcode C.init o)).asked Hash.keccak) false ⟨x.world,[]⟩
       [.birth C o (birth o (C.package.initcode C.init o))]
       ⟨k,[(Sample.place,C)]⟩ :=
-    .create ⟨mem,rfl,⟨Open.unowned,rfl,Nat.le_refl _,⟨fun _ h => h,fun _ _ h => h⟩,fun _ h => h,sized⟩,h.lawful⟩ (fun _ m => m)
+    .create ⟨mem,rfl,⟨Open.unowned,rfl,Nat.le_refl _,⟨fun _ h => h,fun _ _ h => h⟩,fun _ h => h,sized⟩,h.lawful,fun _ m => absurd m List.not_mem_nil⟩ (fun _ m => m)
       (by rw [after]; exact .done _)
-  exact ⟨_,_,k,.next ⟨Open.unowned,Open.unowned,Open.unowned,h.lawful.ether,sized,ticks⟩ made (.done _)⟩
+  exact ⟨_,_,k,.next (.first h.lawful.ether sized ticks) made (.done _)⟩
 
 end Hence.Core

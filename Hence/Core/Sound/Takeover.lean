@@ -139,9 +139,11 @@ theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owne
       obtain ⟨v,mv,name,suits⟩ := before t ks some_
       exact ⟨u,m,ok.1,suits.roomier ((ok.2 v mv).resolve_left fun no => no name)⟩
     · exact absurd rfl some_
+  have owes : C.mover.spec.owes = none := by
+    rw [h.move]; exact (congrArg Core.Spec.owes h.was).trans h.base.runtime.owes
   have there : C.mover.At asked (account me (install me C.mover.runtime J)) (.idle s₂) (J.ledger.state.current me) :=
     ⟨(Package.image_iff h.filled.1).mpr (ite_eq_left rfl),fun _ _ => Package.fixed_none h.filled.1 _ _,at_.words,at_.brief,fun k _ => at_.quiet k (by rw [show C.old.guard = none from h.base.fronts.free]; nofun),fun _ e => by cases e; exact keyed₂,
-      by unfold Package.lock; rw [h.unlocked],rep,valid₂⟩
+      ⟨by unfold Package.lock; rw [h.unlocked],rep,valid₂⟩,fun _ _ => .free owes _ _⟩
   have closed : C.mover.solitary = true := by
     have := h.alone
     simp only [Package.solitary,Bool.and_eq_true] at this ⊢
@@ -185,7 +187,8 @@ theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owne
     subst own
     refine ⟨by rw [exit]; rfl,.inr ⟨by rw [exit]; rfl,?_,by simpa using logs,kept⟩⟩
     refine ⟨(Package.image_iff h.filled.2).mpr (ite_eq_left rfl),fun _ _ => Package.fixed_none h.filled.2 _ _,ready.words,ready.brief,fun k _ => ready.quiet k (by rw [h.unlocked]; nofun),
-      fun _ e => by cases e; exact keyed,by unfold Package.lock; rw [h.free],?_,h.sound.valid s₁ valid⟩
+      fun _ e => by cases e; exact keyed,⟨by unfold Package.lock; rw [h.free],?_,h.sound.valid s₁ valid⟩,
+      fun _ _ => .free h.next.owes _ _⟩
     have stands := stands _ rep
     refine placed_sound h.after stands (fun y y' ks _ look one => ?_) (fun _ m => absurd m List.not_mem_nil) (tidy_rest h.tidy rep stands)
     rw [Spec.Upgrade.state_within O same]

@@ -33,7 +33,7 @@ inductive Forward [H : Hash] (cs : List Child) (asked : List Bytes) : Chain → 
 
 /-- Every contract that rests when a visit begins has the property at that time. -/
 def Deed.Has [Hash] (I : Property) (asked : List Bytes) : Deed → Prop
-  | .visit v => ∃ φ, v.contract.package.At asked (account v.frame.owner v.world) φ ∧
+  | .visit v => ∃ φ, v.contract.package.At asked (prior v.frame.owner v.world v.frame) φ ∧
       ∀ s, φ = .idle s → Reached v.contract.package v.frame.owner s ∧ I v.contract s (blockTime v.world)
   | _ => True
 

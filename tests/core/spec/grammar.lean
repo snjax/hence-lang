@@ -67,7 +67,7 @@ partial def action : Stmt → Json
   | .require _ s why => .arr #["require",given s,reason why]
   | .assign _ p op s => .arr #["assign",tree p,op,given s]
   | .emit _ e xs => .arr #["emit",e,row xs]
-  | .send _ a b gas why => .arr #["send",tree a,tree b,toJson gas,reason why]
+  | .send _ a b gas during why => .arr #["send",tree a,tree b,toJson gas,toJson during,reason why]
   | .perform _ s => .arr #["perform",given s]
   | .branch _ t a b => .arr #["branch",tree t,.arr (a.map action).toArray,.arr (b.map action).toArray]
   | .each _ i set b => .arr #["each",i,set,.arr (b.map action).toArray]

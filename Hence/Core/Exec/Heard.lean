@@ -51,6 +51,19 @@ theorem Heard.meets {x : Heard} {q : Spec.Request} (made : x.made = none) (gas :
     | none => exact ⟨made,gas,sends⟩
     | some => cases sends
 
+/-- A CALL that asks for `a` and names the gas `g`, or passes on all of it, carries this request. -/
+def Carries (a : World.Kind × Nat × EVM.Bytes) (g : Option Nat) : Spec.Request → Prop
+  | .send target value (some most) => a = (.call value,target,[]) ∧ ∃ c, g = some c ∧ c ≤ most
+  | q => g = none ∧ Abi.sent q = some a
+
+theorem Carries.meets {x : Heard} {q : Spec.Request} (made : x.made = none) (h : Carries x.asks x.gas q) : x.Meets q := by
+  cases q with
+  | create => cases h.2
+  | call => exact ⟨made,h⟩
+  | send _ _ g => cases g with
+    | none => exact ⟨made,h⟩
+    | some => exact ⟨made,h⟩
+
 /-- What the specification makes of the answer. -/
 def Heard.reply (x : Heard) : Spec.Request → Spec.Reply
   | .call _ _ sig _ _ =>
@@ -141,6 +154,21 @@ def Leaf.heard (σ : Val) [Hash] (l : Leaf) : List Heard := l.calls.map (·.hear
 noncomputable def _root_.Hence.Core.Package.entered (P : Package) (σ : Val) (s : Spec.State) : Spec.Flow :=
   P.spec.enter s (ctx σ.base σ.frame) (Abi.input P.spec σ.frame.data)
 
+/-- The number of the newest call, or 0 for the beginning of the frame. -/
+def newest : List Sent → Nat
+  | [] => 0
+  | x :: _ => x.id
+
+/-- What is left of `b` wei for others to see while `v` wei are paid. The EVM refuses to pay more than there is. -/
+def unspent (b v : Nat) : Nat := if v ≤ b then b-v else b
+
+/-- What the calls left of the contract's ether. If no method was open, then nobody but the frame can have spent any. If
+some were, then the tables that they left are covered. -/
+def Spent (P : Package) [Hash] (σ : Val) : List Sent → Prop
+  | [] => True
+  | x :: xs => Spent P σ xs ∧ if x.during = [] then σ.balance (newest xs) ≤ σ.balance x.id + x.value.den σ else
+      P.spec.Backs (σ.state x.id) (σ.balance x.id)
+
 /-- What is known after calls that left methods open: the tables make sense, and
 the specification came as far as this call. The newest call is the first. -/
 def Past (P : Package) [Hash] (σ : Val) (f : Spec.Flow) : List Sent → Prop
@@ -148,11 +176,15 @@ def Past (P : Package) [Hash] (σ : Val) (f : Spec.Flow) : List Sent → Prop
   | x :: xs => Past P σ f xs ∧ (x.during ≠ [] →
       Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) σ.left ∧
       P.Right (σ.buf .code) (σ.state x.id) ∧ (∃ g, Follows f ((x :: xs).reverse.map (·.heard σ)) g) ∧
-      Stays P.spec f ((x :: xs).reverse.map (·.heard σ)))
+      Stays P.spec f ((x :: xs).reverse.map (·.heard σ))) ∧ (P.spec.owes ≠ none →
+      if x.during = [] then σ.balance (newest xs) ≤ σ.balance x.id + x.value.den σ else P.spec.Backs (σ.state x.id) (σ.balance x.id))
 
 /-- The calls that are over, the newest first. A path that ends at a call that
 leaves methods open says nothing yet about this call. -/
 def Leaf.past (l : Leaf) : List Sent := match l.owed with | some .window => l.state.sent.tail | _ => l.state.sent
+
+/-- What a condition may use about the contract's ether. -/
+def Leaf.Spends (P : Package) [Hash] (l : Leaf) (σ : Val) : Prop := P.spec.owes ≠ none → Spent P σ l.past
 
 /-- The calls up to the last one that left methods open. -/
 def Leaf.before (l : Leaf) : List Sent := (l.past.dropWhile (·.during.isEmpty)).reverse
@@ -180,7 +212,7 @@ theorem Past.came [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sen
     split
     · exact ih h.1
     · next some_ =>
-      obtain ⟨_,_,g⟩ := h.2 (by simpa using some_)
+      obtain ⟨_,_,g⟩ := h.2.1 (by simpa using some_)
       exact g
 
 /-- As far as the specification came, others have kept to the open methods. -/
@@ -196,7 +228,7 @@ theorem Past.stays [Hash] {P : Package} {σ : Val} {f g : Spec.Flow} {xs : List 
       cases b with
       | call _ _ tail => exact ⟨nofun,.nil _⟩
       | window no => exact absurd some_ no
-    · exact (h.2 some_).2.2.2
+    · exact (h.2.1 some_).2.2.2
 
 theorem Past.known [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sent} (h : Past P σ f xs) :
     ∀ x ∈ xs, x.during ≠ [] →
@@ -207,7 +239,7 @@ theorem Past.known [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Se
   | cons x xs ih =>
     intro y m some_
     rcases List.mem_cons.mp m with rfl | m
-    · exact ⟨(h.2 some_).1,(h.2 some_).2.1.1.1,(h.2 some_).2.1.2⟩
+    · exact ⟨(h.2.1 some_).1,(h.2.1 some_).2.1.1.1,(h.2.1 some_).2.1.2⟩
     · exact ih h.1 y m some_
 
 theorem Past.good [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sent} (h : Past P σ f xs) :
@@ -217,8 +249,34 @@ theorem Past.good [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sen
   | cons x xs ih =>
     intro y m some_
     rcases List.mem_cons.mp m with rfl | m
-    · exact (h.2 some_).2.1
+    · exact (h.2.1 some_).2.1
     · exact ih h.1 y m some_
+
+theorem Past.spent [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sent} (h : Past P σ f xs)
+    (owes : P.spec.owes ≠ none) : Spent P σ xs := by
+  induction xs with
+  | nil => trivial
+  | cons x xs ih =>
+    obtain ⟨old,_,new⟩ := h
+    refine ⟨ih old,?_⟩
+    have new := new owes
+    split at new
+    · next none_ => rw [ite_eq_left none_]; exact new
+    · next some_ => rw [ite_eq_right some_]; exact new
+
+/-- A frame that has paid nobody still has all its ether. -/
+theorem Spent.calm [Hash] {P : Package} {σ : Val} {xs : List Sent} (h : Spent P σ xs)
+    (none_ : ∀ x ∈ xs, x.during = [] ∧ x.value.den σ = 0) : σ.balance 0 ≤ σ.balance (newest xs) := by
+  induction xs with
+  | nil => exact Nat.le_refl _
+  | cons x xs ih =>
+    have ⟨shut,free⟩ := none_ x List.mem_cons_self
+    have one : σ.balance (newest xs) ≤ σ.balance x.id := by
+      have one := h.2
+      split at one
+      · rwa [free] at one
+      · contradiction
+    exact Nat.le_trans (ih h.1 fun y m => none_ y (List.mem_cons_of_mem _ m)) one
 
 /-- What a flow keeps is there after some of its calls, if the others keep it too. -/
 theorem Follows.holds {V : Spec.State → Prop} {f g : Spec.Flow} {xs : List Heard} (h : Follows f xs g) (e : f.Holds V)
@@ -233,13 +291,14 @@ theorem Follows.holds {V : Spec.State → Prop} {f g : Spec.Flow} {xs : List Hea
 def Val.tables (σ : Val) (s : Spec.State) (e : Nat) : Spec.State := if e = 0 then s else σ.state e
 
 /-- The call that begins at the end of this path is the next request. The tables
-that others can see now are those of the specification. -/
+that others can see now are those of the specification, and what is left of the ether covers them. -/
 def Leaf.Shows (P : Package) [Hash] (l : Leaf) (σ : Val) (f : Spec.Flow) : Prop :=
   match l.state.sent with
   | [] => False
   | x :: xs => ∃ q t k, Follows f (xs.reverse.map (·.heard σ)) (.call q (some ⟨t,x.during⟩) k) ∧
-      Abi.sent q = some (x.asks σ) ∧ Spec.Valid P.spec t ∧
-      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells t) σ.left
+      Carries (x.asks σ) x.gas q ∧ Spec.Valid P.spec t ∧
+      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells t) σ.left ∧
+      P.spec.Backs t (unspent (σ.balance (newest xs)) (x.value.den σ))
 
 /-- The code has looked, and nobody is at the address that the specification calls next. -/
 def Leaf.Deserts [Hash] (l : Leaf) (σ : Val) (why : Spec.Failure) (f : Spec.Flow) : Prop :=
@@ -259,7 +318,8 @@ def Leaf.Obeys (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Pro
       l.data.den σ = Abi.encode (Abi.outputs P.spec i) r.values ∧
       logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) =
         r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
-      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells r.state) σ.left
+      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells r.state) σ.left ∧
+      P.spec.Backs r.state (σ.balance (newest l.state.sent))
 
 /-- What is known when a frame finds its way open. -/
 structure _root_.Hence.Core.Package.Free (P : Package) (doors : List Nat) (σ : Val) (s : Spec.State) : Prop where
@@ -268,6 +328,8 @@ structure _root_.Hence.Core.Package.Free (P : Package) (doors : List Nat) (σ : 
   a call of the contract leaves methods open. -/
   limits : (∀ g, P.guard = some g → σ.tstore 0 g = 0) → ∀ l ∈ P.limits, l.Holds s
   tick : P.Ticks σ.base.ledger.state.timestamp.val
+  /-- The ether that the contract had before this call covers its tables. -/
+  backs : P.spec.Backs s (σ.balance 0 - σ.frame.value)
 
 /-- A way that is open only while the contract rests. -/
 theorem _root_.Hence.Core.Package.Free.rests {P : Package} {doors : List Nat} {σ : Val} {s : Spec.State}
@@ -314,11 +376,11 @@ variable [H : Hash] {P : Package} {doors : List Nat} {l : Leaf} {σ : Val} {s : 
 theorem Leaf.answered_none (none_ : P.libraries = []) : l.Answered P σ := by
   unfold Leaf.Answered Leaf.quits; rw [none_]; nofun
 
-theorem Leaf.Fine.good (fine : l.Fine P doors) (none_ : P.guard = none) (own : P.libraries = []) (any : P.limits = []) (alone : l.state.sent = [])
-    (first : l.state.epoch = 0) (blind : l.looks = false) : l.Good P := by
+theorem Leaf.Fine.good (fine : l.Fine P doors) (none_ : P.guard = none) (own : P.libraries = []) (any : P.limits = []) (owes : P.spec.owes = none)
+    (alone : l.state.sent = []) (first : l.state.epoch = 0) (blind : l.looks = false) : l.Good P := by
   intro H σ s h
   have quiet : l.heard σ = [] := by unfold Leaf.heard Leaf.calls; rw [alone]; rfl
-  have := fine σ s h ⟨fun g e => by rw [none_] at e; contradiction,fun _ l m => (by rw [any] at m; cases m),h.tick⟩ (l.answered_none own) (by rw [alone]; exact trivial)
+  have := fine σ s h ⟨fun g e => by rw [none_] at e; contradiction,fun _ l m => (by rw [any] at m; cases m),h.tick,.free owes _ _⟩ (l.answered_none own) (by rw [alone]; exact trivial)
     (by rw [quiet]; exact .nil _)
   have none_ : l.calls = [] := by unfold Leaf.calls; rw [alone]; rfl
   unfold Leaf.Obeys Package.entered at this
@@ -326,7 +388,7 @@ theorem Leaf.Fine.good (fine : l.Fine P doors) (none_ : P.guard = none) (own : P
   unfold Leaf.Fulfills
   dsimp only at this ⊢
   cases kind : l.kind <;> rw [kind] at this <;> dsimp only at this ⊢
-  · obtain ⟨r,follows,data,logs,state⟩ := this
+  · obtain ⟨r,follows,data,logs,state,_⟩ := this
     rw [quiet] at follows
     rw [none_] at logs
     refine ⟨r,?_,data,logs,state⟩

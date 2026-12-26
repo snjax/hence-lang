@@ -10,7 +10,7 @@ namespace Hence.Core.Spec
 variable {p : Core.Spec} {first : Bool} {c : Ctx}
 
 theorem step_plain {st : Step} {f : Frame} {xs : List Act} {n n' : Rest}
-    (calm : (match st with | .choose .only _ => false | .call _ _ _ _ _ during _ => during.isEmpty | _ => true) = true) (k : st.known = true) (plain : Plain f.updates = true)
+    (calm : (match st with | .choose .only _ => false | _ => st.during.isEmpty) = true) (k : st.known = true) (plain : Plain f.updates = true)
     (go : ∀ g ys, Plain g.updates = true → n g ys → n' g ys) (h : st.Does (loose p) first c f xs n) : st.Does p first c f xs n' := by
   cases st with
   | bind e => obtain ⟨v,e,h⟩ := h; exact ⟨v,e,go _ _ plain h⟩
@@ -26,12 +26,15 @@ theorem step_plain {st : Step} {f : Frame} {xs : List Act} {n n' : Rest}
     simp only [Plain,List.all_append,List.all_cons,List.all_nil,Bool.and_true,Bool.and_eq_true] at plain ⊢
     exact ⟨plain,this⟩
   | emit event es => obtain ⟨vs,ev,d,ed,ok,h⟩ := h; exact ⟨vs,ev,d,ed,ok,go _ _ plain h⟩
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     obtain ⟨a,ea,vs,ev,v,hv,fit,⟨no,x,ys,e,q,rs,er,ok,h⟩ | ⟨no,_⟩⟩ := h
     · exact ⟨a,ea,vs,ev,v,hv,fit,.inl ⟨no,x,ys,e,q,rs,er,ok,go _ _ plain h⟩⟩
     · exact (no (List.isEmpty_iff.mp calm)).elim
-  | send target value => obtain ⟨a,ea,v,hv,lt,x,ys,e,q,r,h⟩ := h; exact ⟨a,ea,v,hv,lt,x,ys,e,q,r,go _ _ plain h⟩
-  | create name inputs es value =>
+  | send target value gas during why =>
+    obtain ⟨a,ea,v,hv,lt,⟨no,x,ys,e,q,r,h⟩ | ⟨no,_⟩⟩ := h
+    · exact ⟨a,ea,v,hv,lt,.inl ⟨no,x,ys,e,q,r,go _ _ plain h⟩⟩
+    · exact (no (List.isEmpty_iff.mp calm)).elim
+  | create name inputs es value why =>
     obtain ⟨vs,ev,v,hv,fit,x,ys,e,q,a,ea,ok,h⟩ := h
     exact ⟨vs,ev,v,hv,fit,x,ys,e,q,a,ea,ok,go _ _ plain h⟩
 

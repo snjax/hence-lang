@@ -68,7 +68,7 @@ Meaning: [`Valid`](../../Hence/Core/Spec/Meaning.lean) says that a state satisfi
 
 `invariant c` takes any [condition](expressions.md#conditions) on the fields. It can use constants, `if`, `sum k in Side { … }` and every `function` that only reads fields.
 
-It cannot use the caller, the payment, the time or the ether of the contract, because these change without a call of a method:
+It cannot use the caller, the payment or the time, because these change without a call of a method:
 
 ```hence refused
 contract Sale {
@@ -81,7 +81,7 @@ contract Sale {
 line 3: an invariant depends only on the fields of the contract, and now is not one of them
 ```
 
-A rule about the current call is a `require`. To state what the contract owes in ether, keep the total in a field, such as `held`, and write `invariant sum(Buyer.deposit) == held`. That `held` is covered by `self.balance` cannot be promised yet.
+A rule about the current call is a `require`. What the contract can say about its ether is [below](#the-ether-that-the-contract-owes).
 
 **A condition without a value is broken.** Before the first call every field is empty, so `total / count <= 100` divides by zero there. Write `count == 0 || total / count <= 100`, or `total <= 100 * count`, which has a value in every state.
 
@@ -130,7 +130,7 @@ Meaning: [`Rule.every`](../../Hence/Core/Spec/Syntax.lean). For an `enum` the re
 * `sum(limit)` for a `relation limit(A, B): UInt` adds up all its entries, and `sum(limit.amount)` one of its fields.
 * If the field has one value for each member of an `enum`, all of them are added. For the sum of one class use [the general form](#the-sum-over-a-part-of-the-records), `sum m in Member { m.units[Class.junior] } == juniors`.
 
-The sum stands alone on one side of `==`. For a limit, limit the total:
+The sum stands alone on one side of `==`. The only other form is [a sum that the ether covers](#the-ether-that-the-contract-owes). For a limit, limit the total:
 
 ```hence refused
 contract Shares {
@@ -140,12 +140,60 @@ contract Shares {
 ```
 
 ```text
-line 3: a sum over records stands in an invariant, alone on one side of ==, as in sum(Member.shares) == total. For a limit, keep the sum in a field and limit that field, total <= 100
+line 3: a sum over records stands in an invariant, alone on one side of ==, as in sum(Member.shares) == total, or alone before <= self.balance. For a limit, keep the sum in a field and limit that field, total <= 100
 ```
 
 No code computes the sum. Each method that changes `units` has to change `issued` too, either by an amount or with `issued = ?`. A sum also says that no record has more than the total. So with `Member(caller).units -= n`, the debit `issued -= n` is always covered.
 
 Meaning: [`Rule.sum`](../../Hence/Core/Spec/Syntax.lean), and [`Adds`](../../Hence/Core/Spec/Meaning.lean) defines the sum over all objects.
+
+## The ether that the contract owes
+
+`invariant sum(Saver.balance) <= self.balance` says that the contract always has the ether that belongs to its savers. This contract forgets that it has paid:
+
+```hence unproved
+contract Purse {
+  entity Saver(who: address) { balance: uint256 }
+  invariant sum(Saver.balance) <= self.balance
+
+  external payable put() { Saver(caller).balance += paid }
+
+  external take() { send(caller, Saver(caller).balance) }
+}
+```
+
+```text
+take(), line 7, success 3.3
+    The call can leave less ether than it owes, against the invariant in line 3: sum(Saver.balance) <= self.balance
+```
+
+The second `take` would pay with the ether of the others. With the missing line Hence proves that the ether of every saver is always there:
+
+```hence verified
+contract Purse {
+  entity Saver(who: address) { balance: uint256 }
+  invariant sum(Saver.balance) <= self.balance
+
+  external payable put() { Saver(caller).balance += paid }
+
+  external take(amount: uint256) {
+    Saver(caller).balance -= amount
+    send(caller, amount)
+  }
+}
+```
+
+* **On the left stands an amount or one sum.** An amount is any expression on the fields, such as `held + fees` or `if settled then 0 else highest`. To add something to a sum, keep the sum in a field: `invariant sum(Saver.balance) == held` and `invariant held + fees <= self.balance`.
+* **There is one such line in a contract.** It names everything that the contract owes, since the same wei cannot pay two debts.
+* **It is always a lower limit.** Anybody can send ether to a contract without a call, so it can have more than it knows about.
+* **It holds whenever others look.** That is before and after each call, and also while the contract calls somebody and leaves methods open with [`during`](calls.md#while-a-call-is-running). So what goes out with such a call has to leave the books before it.
+* **`paid` is there from the first line of the method.** A constructor starts with what is paid to it. If it accepts nothing, the amount has to be 0 at the beginning.
+
+The proof uses the line too. If the contract owes `amount` to a saver, it has it, and `send` fails only if the receiver refuses.
+
+Such a certificate rests on one more assumption, and the report names it: no transaction is sent by an account that holds the code of the contract. [Trust](../trust.md#what-has-to-be-right) says why this is so on Ethereum. A contract with [upgrades](upgrades.md) cannot have this line yet.
+
+Meaning: [`Backs`](../../Hence/Core/Spec/Meaning.lean) says that some ether is enough, and [`Package.At`](../../Hence/Core/Sound/Calls.lean) that the contract has it.
 
 ## The sum over a part of the records
 

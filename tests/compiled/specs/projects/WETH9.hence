@@ -1,10 +1,17 @@
 // Wrapped ether, 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 on Ethereum: one token for each wei that somebody has paid in.
 contract WETH9 {
+  decodes short wide
   entity Holder(who: address) { balance: uint256 }
   relation allowance(address, address): uint256
   state name: String[32]
   state symbol: String[32]
   state decimals: uint8
+
+  invariant name == "Wrapped Ether"
+  invariant symbol == "WETH"
+  invariant decimals == 18
+  // everybody can get their ether back
+  invariant sum(Holder.balance) <= self.balance
 
   event Approval(address, address, uint256)
   event Transfer(address, address, uint256)
@@ -22,8 +29,8 @@ contract WETH9 {
     emit Deposit(caller, paid)
   }
 
-  // The code does the same for every selector that it does not know. The language cannot say that yet.
-  receive() {
+  // The code does the same for every selector that it does not know.
+  receive any() {
     Holder(caller).balance += paid
     emit Deposit(caller, paid)
   }
@@ -31,7 +38,7 @@ contract WETH9 {
   external withdraw(amount: uint256) {
     require Holder(caller).balance >= amount
     Holder(caller).balance -= amount
-    send(caller, amount)
+    send(caller, amount) with 2300 gas during (deposit, withdraw, approve, transfer, transferFrom, totalSupply, name, symbol, decimals, balanceOf, allowance)
     emit Withdrawal(caller, amount)
   }
 

@@ -988,7 +988,7 @@ def unfinished(progress):
 
 def meant(row):
     """What a row of Lean says about the state after the call in the words of the source, see Hence/Core/Exec/Blame.lean."""
-    return {k: row[k] for k in ("invariants", "unknown", "example") if row.get(k) is not None}
+    return {k: row[k] for k in ("invariants", "unknown", "owes", "example") if row.get(k) is not None}
 
 
 DECLARED = r"\b(invariant|state|entity|external|transition|constructor|event|error|const|abi)\b"
@@ -1014,6 +1014,7 @@ def opened(found, hints, source=""):
                               **meant(r), **split(r["goal"])) for r in foreign]
         for r in rejected.open:     # a line would seem to belong to the source at hand
             r.update({k: [{"condition": i["condition"]} for i in r[k]] for k in ("invariants",) if k in r})
+            r.get("owes", {}).pop("line", None)
         return rejected
     lines = sorted((pc, line) for pc, line in hints.get("lines", []))
     fail = hints.get("fail")
@@ -1025,7 +1026,7 @@ def opened(found, hints, source=""):
             return None
         return next((n for pc, n in reversed(lines) if pc <= row["pc"]), None)
 
-    for i in (i for r in found for i in r.get("invariants", ())):
+    for i in (i for r in found for i in [*r.get("invariants", ()), *filter(None, [r.get("owes")])]):
         if text := quoted(source, i["line"]):
             i["text"] = text
     rejected = Rejected(min((r["reason"] for r in found), key=ORDER.index), "")
@@ -1056,7 +1057,7 @@ def placed(rows, files, *keys):
             if file:
                 row["file"] = file
         if not keys:
-            placed(row.get("invariants", ()), files)
+            placed([*row.get("invariants", ()), *filter(None, [row.get("owes")])], files)
         for key in keys or ("goal",):
             if key in row:
                 row[key] = re.sub(r"^line (\d+): ", named, row[key], flags=re.M)
@@ -1076,7 +1077,7 @@ def settled(found, main, others):
                 row["condition"] = re.sub(r"\bline (\d+)", named, row["condition"])
     for part in (main, *others):
         files = main.files if part is main else [*part.files, None]
-        placed([row for key in ("premises", "computed") for row in found[key] if row["contract"] == part.name], files)
+        placed([row for key in ("premises", "computed", "ether") for row in found[key] if row["contract"] == part.name], files)
 
 
 def needed(part, what, name, given=(), option="--callee SOURCE PACKAGE with the source and the package"):
@@ -1092,7 +1093,7 @@ def unlimited(rows, notes, clock, names={}):
         method = names.get(row["method"], (row["method"] or "").partition("(")[0])
         found = [n.partition(", ")[2] for n in notes if n.startswith(f"{method}, ")
                  and "proved unique" not in n]      # the row says itself what is not unique
-        if found and row.get("reason") == "condition" and str(2**256) in row.get("goal", "") and not row.get("contract"):
+        if found and row.get("reason") == "condition" and not row.get("owes") and str(2**256) in row.get("goal", "") and not row.get("contract"):
             row["hint"] = "\n".join([*found, "If nothing limits such a field yet, declare it as uint256, or state an invariant and require it where the field grows",
                                      *["With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them"] * ("timestamp" in row["goal"] and not clock)])
 
@@ -1396,6 +1397,11 @@ UNLOCKED = ("The code of {} has no lock. While one of its methods waits for anot
             "waiting method assigns before the call has happened, and what it does afterwards has not. The invariants of the source hold in "
             "that state too. A person has to judge whether others may act on it.")
 
+UNPAYING = ("The theorem assumes that no transaction is sent by an account that holds the code of a {contract}. Between two transactions its ether can then only grow. "
+            "Ethereum refuses a transaction from an account with the code of a contract (EIP-3607). Check this for another chain, and check "
+            "that the account has the runtime code of this package itself. An account that only delegates to it (EIP-7702) can send "
+            "transactions and spend the ether, and the theorem does not speak about it.")
+
 UNCALLED = ("The package shows no successful call of {}. This does not say that there is none: when it is built, a search tries some "
             "arguments, senders and answers of other contracts, and gives up after a while. But if the conditions of a method contradict "
             "each other, it always fails, and the theorem says nothing else about it. So choose arguments for which none of the reasons "
@@ -1476,6 +1482,7 @@ def surrounded(found, family):
                   for part in family.values() for name in part.peers]
     deployment += [dict(contract=row["contract"], callee=row["name"], condition=STANDING.format(caller=row["contract"], address=f"0x{row['address']}"))
                    for row in found["libraries"]]
+    deployment += [dict(contract=row["contract"], condition=UNPAYING.format(contract=row["contract"])) for row in found["ether"]]
     return callees, deployment
 
 
@@ -1530,7 +1537,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
             "blockGasLimit": limit, "clock": clock, "moments": found["moments"], "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
-            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"] | {"shared": together(main.hints["places"])}, "computed": found["computed"], **engraving(family), "unobserved": hidden, "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
+            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"] | {"shared": together(main.hints["places"])}, "computed": found["computed"], **({"ether": found["ether"]} if found["ether"] else {}), **engraving(family), "unobserved": hidden, "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
             "readings": main.readings,
             # only if there is such a contract
             **({"unlocked": [dict(contract=n, meaning=UNLOCKED.format(n)) for n in found["unlocked"]]} if found.get("unlocked") else {}),

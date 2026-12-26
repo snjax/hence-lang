@@ -309,11 +309,12 @@ end
 /-! ### What came in while a call was waiting -/
 
 variable (asked a) in
-/-- The calls `g` into the contract at `a` came in during the talk `v` of this contract with somebody. -/
+/-- The calls `g` into the contract at `a` came in during the talk `v` of this contract with somebody. Before the first of them the
+    contract is as it was before the payment of its own call. -/
 def During (P : Package) (now : Nat) (v : Talk) (g : List Visit) : Prop :=
   match v.result with
   | .called t _ => (t.child.readOnly = true ∨ (P.library v).isSome = true → ∀ x ∈ g, x.frame.readOnly = true) ∧
-      ∀ φ, P.At asked (account a t.entry) φ → φ.Worded P.spec →
+      ∀ φ, P.At asked (prior a t.entry t.child) φ → φ.Worded P.spec →
         ∃ kept ψ, visits kept = g ∧ Leads P asked a.val now (some φ) kept (some ψ) ∧ P.At asked (account a v.after) ψ ∧ ψ.Worded P.spec
   | _ => g = []
 
@@ -403,10 +404,10 @@ theorem _root_.Hence.Core.Package.Walk.succeeds (one : P.Determined) (ether : P.
       · obtain ⟨t,b,called⟩ := called
         unfold During at during
         rw [called] at during
-        obtain ⟨kept,ψ,rfl,lead,there,words⟩ := during.2 _ (phase t b called) fun _ _ e => by cases (Package.waiting_state w).symm.trans e; exact holds.1.2
+        obtain ⟨kept,ψ,rfl,lead,there,words⟩ := during.2 _ (phase t b called) fun _ _ e => by cases (P.waiting_state w).symm.trans e; exact holds.1.2
         obtain ⟨s',ys,e,mean,came⟩ := lead.window (fun free => ether free shut) w names rfl
         cases e
-        have same : s' = s := Package.At.same one (w := {w with state := s'}) there back (words shut _ (Package.waiting_state _)) after.2
+        have same : s' = s := Package.At.same one (w := {w with state := s'}) there back (words shut _ (P.waiting_state _)) after.2
         exact ⟨ys,same ▸ mean,came⟩
       · have none_ : g₁ = [] := by
           unfold During at during
@@ -422,16 +423,17 @@ end
 /-! ### One step of a history -/
 
 variable (asked a C) in
-/-- The contract `C` stands at the address `a` in this phase, at this block time, or nobody of ours does. -/
-def Here (now : Nat) (r : Ours) (j : State) (m : Option Phase) : Prop :=
+/-- The contract `C` stands at the address `a` in this phase, at this block time, or nobody of ours does. `x` is its account in the world `j`.
+    For a contract that is called it is the account before the payment. -/
+def Here (now : Nat) (r : Ours) (j : State) (x : Account) (m : Option Phase) : Prop :=
   blockTime j = now ∧ match m with
     | none => ∀ D, (a,D) ∉ r
-    | some φ => (a,C) ∈ r ∧ C.package.At asked (account a j) φ ∧ φ.Worded C.package.spec
+    | some φ => (a,C) ∈ r ∧ C.package.At asked x φ ∧ φ.Worded C.package.spec
 
 variable (asked a C) in
 /-- What has lasted leads the contract from one world to the other. Only a history in which nobody else gets the address is of interest. -/
-def Goes (r : Ours) (j : State) (g : List Lasted) (s : Ours) (k : State) : Prop :=
-  (∀ D, (a,D) ∈ s → D = C) → ∀ now m, Here asked a C now r j m → ∃ n, Leads C.package asked a.val now m g n ∧ Here asked a C now s k n
+def Goes (r : Ours) (j : State) (x : Account) (g : List Lasted) (s : Ours) (k : State) : Prop :=
+  (∀ D, (a,D) ∈ s → D = C) → ∀ now m, Here asked a C now r j x m → ∃ n, Leads C.package asked a.val now m g n ∧ Here asked a C now s k (account a k) n
 
 variable (asked a C) in
 /-- What is already known about the deeds of a history. -/
@@ -445,40 +447,53 @@ theorem Clear.left {l l' : List Deed} (h : Clear asked a C (l ++ l')) : Clear as
 theorem Clear.right {l l' : List Deed} (h : Clear asked a C (l ++ l')) : Clear asked a C l' :=
   ⟨fun v m => h.exact v (List.mem_append_right _ m),fun d m => h.meets d (List.mem_append_right _ m)⟩
 
-variable {r s : Ours} {j k : State} {m : Option Phase} {now : Nat}
+/-- An account is as before, but it may have received ether. -/
+def Alike (P : Package) (x y : Account) : Prop :=
+  y.code = x.code ∧ y.storage = x.storage ∧ y.transient = x.transient ∧ (P.spec.owes ≠ none → x.balance ≤ y.balance)
 
-theorem Here.like (h : Here asked a C now r j m) (time : blockTime k = blockTime j)
-    (same : (a,C) ∈ r → C.package.Image (j.ledger.code a) → k.ledger.code a = j.ledger.code a ∧
-      k.ledger.state.current a = j.ledger.state.current a ∧ k.ledger.state.transient a = j.ledger.state.transient a) : Here asked a C now r k m := by
+omit H in
+private theorem alike_same {P : Package} {x y : Account} (h : y = x) : Alike P x y := h ▸ ⟨rfl,rfl,rfl,fun _ => Nat.le_refl _⟩
+
+omit H in
+private theorem alike_credit {P : Package} {x y : Account} {v : Nat} (h : y = x.credit v) : Alike P x y := h ▸ ⟨rfl,rfl,rfl,fun _ => Nat.le_add_right _ v⟩
+
+omit H in
+private theorem alike_debit {P : Package} {x y : Account} {v : Nat} (h : x = y.debit v) : Alike P x y := h ▸ ⟨rfl,rfl,rfl,fun _ => Nat.sub_le _ v⟩
+
+variable {r s : Ours} {j k : State} {x y : Account} {m : Option Phase} {now : Nat}
+
+theorem Here.like (h : Here asked a C now r j x m) (time : blockTime k = blockTime j)
+    (same : (a,C) ∈ r → C.package.Image x.code → Alike C.package x y) : Here asked a C now r k y m := by
   obtain ⟨at_time,h⟩ := h
   refine ⟨time.trans at_time,?_⟩
   cases m with
   | none => exact h
   | some φ =>
-    have ⟨x,y,z⟩ := same h.1 h.2.1.code
-    exact ⟨h.1,h.2.1.like x y z,h.2.2⟩
+    have ⟨x,y,z,e⟩ := same h.1 h.2.1.code
+    exact ⟨h.1,h.2.1.like x y z e,h.2.2⟩
 
-theorem Goes.refl (alike : ∀ now m, Here asked a C now r j m → Here asked a C now r k m) : Goes asked a C r j [] r k :=
+theorem Goes.refl (alike : ∀ now m, Here asked a C now r j x m → Here asked a C now r k (account a k) m) : Goes asked a C r j x [] r k :=
   fun _ now m h => ⟨m,.nil m,alike now m h⟩
 
-theorem Goes.back {g : List Lasted} {i : State} (alike : ∀ now m, Here asked a C now r j m → Here asked a C now r k m) (h : Goes asked a C r k g s i) :
-    Goes asked a C r j g s i := fun one now m here => h one now m (alike now m here)
+theorem Goes.back {g : List Lasted} {i : State} (alike : ∀ now m, Here asked a C now r j x m → Here asked a C now r k y m) (h : Goes asked a C r k y g s i) :
+    Goes asked a C r j x g s i := fun one now m here => h one now m (alike now m here)
 
-theorem Goes.on {g : List Lasted} {i : State} (h : Goes asked a C r j g s i) (alike : ∀ now m, Here asked a C now s i m → Here asked a C now s k m) :
-    Goes asked a C r j g s k := fun one now m here => have ⟨n,lead,there⟩ := h one now m here; ⟨n,lead,alike now n there⟩
+theorem Goes.on {g : List Lasted} {i : State} (h : Goes asked a C r j x g s i)
+    (alike : ∀ now m, Here asked a C now s i (account a i) m → Here asked a C now s k (account a k) m) : Goes asked a C r j x g s k := fun one now m here => have ⟨n,lead,there⟩ := h one now m here; ⟨n,lead,alike now n there⟩
 
-theorem Goes.trans {u : Ours} {i : State} {g g' : List Lasted} (x : Goes asked a C r j g s k) (kept : ∀ x ∈ s, x ∈ u) (y : Goes asked a C s k g' u i) :
-    Goes asked a C r j (g ++ g') u i := fun one now m h =>
-  have ⟨_,lead,there⟩ := x (fun D h => one D (kept _ h)) now m h
+theorem Goes.trans {u : Ours} {i : State} {g g' : List Lasted} (h : Goes asked a C r j x g s k) (kept : ∀ x ∈ s, x ∈ u)
+    (y : Goes asked a C s k (account a k) g' u i) : Goes asked a C r j x (g ++ g') u i := fun one now m here =>
+  have ⟨_,lead,there⟩ := h (fun D h => one D (kept _ h)) now m here
   have ⟨_,lead',there'⟩ := y one now _ there
   ⟨_,lead.trans lead',there'⟩
 
 /-- A new contract appears at the address `n`. -/
-theorem Goes.add {n : Address} {D : Child} {d : Deed} (alike : ∀ now m, Here asked a C now r j m → Here asked a C now r k m)
-    (free : ∀ now m, n = a → Here asked a C now r j m → m = none)
+theorem Goes.add {n : Address} {D : Child} {d : Deed}
+    (alike : ∀ now m, Here asked a C now r j x m → Here asked a C now r k (account a k) m)
+    (free : ∀ now m, n = a → Here asked a C now r j x m → m = none)
     (makes : d.Creates a ↔ n = a)
     (born : n = a → D = C → ∃ c args o, Spec.Born C.package.spec a.val c args o ∧ c.time = blockTime k ∧ C.package.Created asked c args o.state d ∧ C.package.At asked (account a k) (.idle o.state))
-    (traced : C.package.spec.traced = true) : Goes asked a C r j (d.created a) ((n,D) :: r) k := by
+    (traced : C.package.spec.traced = true) : Goes asked a C r j x (d.created a) ((n,D) :: r) k := by
   intro one now m h
   have there := alike now m h
   by_cases here : n = a
@@ -559,16 +574,16 @@ theorem Called.Keeps.static {j : State} {f : Frame} {l : List Deed} {b : Outcome
 private def Owns (asked : List Bytes) (a : Address) (C : Child) (i : State) (r : Ours) (p : Process) (l : List Deed) (vs : List Talk) (x : Bool)
     (o : Outcome) (s : Ours) (g : List Lasted) : Prop :=
   x = true → Clear asked a C l → (blockTime i = blockTime p.journal → blockTime o.pending = blockTime p.journal) ∧
-    (o.exit.success = true → (∀ x ∈ r, x ∈ s) ∧ (p.env.owner ≠ a → Goes asked a C r p.journal g s o.pending) ∧
+    (o.exit.success = true → (∀ x ∈ r, x ∈ s) ∧ (p.env.owner ≠ a → Goes asked a C r p.journal (account a p.journal) g s o.pending) ∧
       (p.env.owner = a → (∀ D, (a,D) ∈ s → D = C) → (a,C) ∈ r → Split asked a C.package (blockTime p.journal) vs (visits g)))
 
-private def Calls (asked : List Bytes) (a : Address) (C : Child) (r : Ours) (j : State) (l : List Deed) (o : Outcome) (s : Ours)
+private def Calls (asked : List Bytes) (a : Address) (C : Child) (r : Ours) (j : State) (f : Frame) (l : List Deed) (o : Outcome) (s : Ours)
     (g : List Lasted) : Prop :=
   Clear asked a C l → blockTime o.pending = blockTime j ∧
-    (o.exit.success = true → (∀ x ∈ r, x ∈ s) ∧ Goes asked a C r j g s o.pending) ∧ (¬ o.exit.success = true → g = [])
+    (o.exit.success = true → (∀ x ∈ r, x ∈ s) ∧ Goes asked a C r j (prior a j f) g s o.pending) ∧ (¬ o.exit.success = true → g = [])
 
 private def Others (asked : List Bytes) (a : Address) (C : Child) (w : Chain) (l : List Deed) (v : Chain) (g : List Lasted) : Prop :=
-  Clear asked a C l → blockTime v.state = blockTime w.state ∧ (∀ x ∈ w.ours, x ∈ v.ours) ∧ Goes asked a C w.ours w.state g v.ours v.state
+  Clear asked a C l → blockTime v.state = blockTime w.state ∧ (∀ x ∈ w.ours, x ∈ v.ours) ∧ Goes asked a C w.ours w.state (account a w.state) g v.ours v.state
 
 /-- One visit of the contract itself. -/
 private theorem visited (one_ : C.package.Determined)
@@ -577,7 +592,7 @@ private theorem visited (one_ : C.package.Determined)
     (there : .visit ⟨C,j,r,f,vs,true,o⟩ ∈ l) (owner : f.owner = a) (mem : (f.owner,C) ∈ r) (worked : o.exit.success = true)
     (kept : ∀ x ∈ r, x ∈ s) (time : blockTime o.pending = blockTime j)
     (split_ : (∀ D, (a,D) ∈ s → D = C) → Split asked a C.package (blockTime j) vs g) :
-    Goes asked a C r j [.call ⟨C,j,r,f,vs,true,o⟩ g] s o.pending := by
+    Goes asked a C r j (prior a j f) [.call ⟨C,j,r,f,vs,true,o⟩ g] s o.pending := by
   subst owner
   intro one now m here
   have ⟨⟨_,_,acts,_⟩,real⟩ := clear.meets _ there fun v e => by cases e; exact ⟨rfl,rfl⟩
@@ -595,7 +610,7 @@ private theorem visited (one_ : C.package.Determined)
     | done q walk exit threads =>
       obtain ⟨acts,xs,goes,heard,inside,small⟩ := walk.succeeds one_ ether rfl rfl (split_ one) (Package.flow_traced traced at_.valid words real.real _)
       have ends (ψ : Phase) (e : φ.put q.state = ψ) (state : ψ.state? = some q.state) :
-          Here asked f.owner C (blockTime j) s o.pending (some (φ.put q.state)) :=
+          Here asked f.owner C (blockTime j) s o.pending (account f.owner o.pending) (some (φ.put q.state)) :=
         ⟨time,kept _ mem,after,fun shut _ e' => by rw [e,state] at e'; cases e'; exact small shut⟩
       rcases φ with t | (_ | w)
       · exact ⟨_,.call (c := ⟨⟨ctx j f,Abi.input C.package.spec f.data,acts,q⟩,xs⟩) ⟨real.real,real.self,goes⟩ real.time ⟨rfl,rfl,heard,exit,threads⟩ after inside
@@ -610,16 +625,24 @@ private theorem owner_next {p q : Process} (h : LocalCreate.step p = .next q) (n
 
 /-- Another frame of ours does one instruction. -/
 private theorem here_next (solid : C.package.runtime ≠ []) {p q : Process} (h : LocalCreate.step p = .next q) (ne : p.env.owner ≠ a)
-    (now : Nat) (m : Option Phase) (here : Here asked a C now r p.journal m) : Here asked a C now r q.journal m :=
-  here.like (top_time h) fun _ code => same_alike (top_foreign ne (code.solid solid) h).1
+    (now : Nat) (m : Option Phase) (here : Here asked a C now r p.journal (account a p.journal) m) :
+    Here asked a C now r q.journal (account a q.journal) m :=
+  here.like (top_time h) fun _ code => alike_same (top_foreign ne (code.solid solid) h).1
 
 omit H in
-/-- A payment changes no code and no storage. -/
-private theorem entry_alike {t : Execution.Call} : t.entry.ledger.code a = t.suspended.journal.ledger.code a ∧
-    t.entry.ledger.state.current a = t.suspended.journal.ledger.state.current a ∧
-    t.entry.ledger.state.transient a = t.suspended.journal.ledger.state.transient a := by
-  simp only [Ticket.entry,Ledger.transfer]
-  split <;> exact ⟨rfl,rfl,rfl⟩
+/-- If the call of a contract fails, it has its payment again. -/
+private theorem entry_alike {P : Package} {t : Execution.Call} (own : t.suspended.env.owner = a) :
+    Alike P (prior a t.entry t.child) (account a t.suspended.journal) := by
+  subst own
+  unfold prior Alike
+  simp only [Sound.Account.debit,account,Ticket.entry,Ledger.transfer]
+  split
+  · exact ⟨rfl,rfl,rfl,fun _ => Nat.sub_le _ _⟩
+  · next pays =>
+    refine ⟨rfl,rfl,rfl,fun _ => Nat.le_trans (Nat.sub_le _ _) ?_⟩
+    dsimp only
+    rw [ite_eq_left rfl]
+    exact Nat.sub_le _ _
 
 omit H in
 private theorem asked_static [Hash] {p : Process} {t : Execution.Call} {e : Event} {to : Nat} {bs : Bytes}
@@ -663,12 +686,12 @@ private theorem Split.note {P : Package} {p q : Process} {vs : List Talk} {g : L
 
 theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.package.traced = true) {static : Bool} {l : List Deed} {w v : Chain}
     {steps : Steps cs asked static w l v} {g : List Lasted} (h : steps.Keeps a g) (clear : Clear asked a C l) :
-    blockTime v.state = blockTime w.state ∧ (∀ x ∈ w.ours, x ∈ v.ours) ∧ Goes asked a C w.ours w.state g v.ours v.state := by
+    blockTime v.state = blockTime w.state ∧ (∀ x ∈ w.ours, x ∈ v.ours) ∧ Goes asked a C w.ours w.state (account a w.state) g v.ours v.state := by
   have solid := cert.code C known
   revert clear
   refine Steps.Keeps.rec (cs := cs) (asked := asked) (a := a)
     (motive_1 := fun {i r p l vs x b s} _ g _ => Owns asked a C i r p l vs x b s g)
-    (motive_2 := fun {r j _ l b s} _ g _ => Calls asked a C r j l b s g)
+    (motive_2 := fun {r j f l b s} _ g _ => Calls asked a C r j f l b s g)
     (motive_3 := fun {_ w l v} _ g _ => Others asked a C w l v g) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   · -- our code ends
     intro i r p e left act _ _
@@ -741,25 +764,25 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
       rw [now] at kept goes split_
       refine ⟨fun x m => kept x (old x m),fun ne => .trans (.on (.back (fun _ m here => ?_) first) fun _ m here => ?_) kept
         (goes (by rw [owner]; exact ne)),fun own one mem => ?_⟩
-      · obtain ⟨_,_,_,_,e⟩ := foreign_enter ne go
-        exact here.like (enter_time go).1 fun _ _ => credit_alike e
-      · exact here.like (back.trans ((enter_time go).1.symm.trans inner_time.symm)) fun _ _ => same_alike (account_resume.trans (ite_eq_left fine))
+      · exact here.like (enter_time go).1 fun _ _ => alike_same (enter_prior ne go)
+      · exact here.like (back.trans ((enter_time go).1.symm.trans inner_time.symm)) fun _ _ => alike_same (account_resume.trans (ite_eq_left fine))
       · rw [visits_append]
         refine .cons ⟨views,fun φ at_ words => ?_⟩ (back ▸ split_ (owner.trans own) one (old _ mem))
         obtain ⟨n,lead,_,there⟩ := first (fun D m => one D (kept _ m)) _ (some φ) ⟨(enter_time go).1,mem,at_,words⟩
         obtain ⟨ψ,rfl⟩ := lead.stays _ rfl
-        have ⟨x,y,z⟩ := same_alike (account_resume.trans (ite_eq_left fine) : account a (resume t b).journal = account a b.pending)
-        exact ⟨g,ψ,rfl,lead,there.2.1.like x y z,there.2.2⟩
+        have ⟨x,y,z,e⟩ : Alike C.package _ _ := alike_same (account_resume.trans (ite_eq_left fine) : account a (resume t b).journal = account a b.pending)
+        exact ⟨g,ψ,rfl,lead,there.2.1.like x y z e,there.2.2⟩
     · have now : (settle ⟨t.entry,r⟩ r' b).ours = r := by unfold settle; rw [ite_eq_right fine]
       rw [now] at kept goes split_
       cases bad fine
       refine ⟨kept,fun ne => .trans (.refl fun _ m here => ?_) kept (goes (by rw [owner]; exact ne)),fun own one mem => ?_⟩
       · obtain ⟨_,_,same,_⟩ := foreign_enter ne go
-        exact here.like back fun _ _ => same_alike ((account_resume.trans (ite_eq_right fine)).trans same)
+        exact here.like back fun _ _ => alike_same ((account_resume.trans (ite_eq_right fine)).trans same)
       · refine .cons (g := []) ⟨views,fun φ at_ words => ?_⟩ (back ▸ split_ (owner.trans own) one mem)
-        have ⟨x,y,z⟩ := same_alike (account_resume.trans (ite_eq_right fine) : account a (resume t b).journal = account a t.suspended.journal)
-        have ⟨x',y',z'⟩ := entry_alike (a := a) (t := t)
-        exact ⟨[],φ,rfl,.nil _,at_.like (x.trans x'.symm) (y.trans y'.symm) (z.trans z'.symm),words⟩
+        have ⟨x,y,z,e⟩ := entry_alike (P := C.package) (a := a) (t := t) ((entered (entered_step go)).owner.trans own)
+        have at_ := at_.like x y z e
+        exact ⟨[],φ,rfl,.nil _,by
+          rw [show account a (Talk.after ⟨p,.called t b⟩) = _ from account_resume.trans (ite_eq_right fine)]; exact at_,words⟩
   · -- one of ours is called
     intro r s j f l vs x b D g mem code run during ih clear
     have there : Deed.visit ⟨D,j,r,f,vs,x,b⟩ ∈ l ++ [.visit ⟨D,j,r,f,vs,x,b⟩] := List.mem_append_right _ (List.mem_singleton.mpr rfl)
@@ -778,6 +801,7 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
       subst same
       exact visited (cert.determined D known) (Package.traced_ether traced) (Package.traced_spec traced) clear there own mem ok kept time (fun one => split_ own one (own ▸ mem)) one
     · rw [show Visit.outer a ⟨D,j,r,f,vs,true,b⟩ g = g from ite_eq_right own]
+      rw [prior_foreign own]
       exact goes own
   · -- others are called
     intro r j l w b g f out steps post gas size during ih clear
@@ -787,13 +811,13 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
       · exact time
       · rfl
     rw [show lasts b g = g from ite_eq_left ok,post,ite_eq_left ok]
-    exact ⟨kept,goes⟩
+    exact ⟨kept,.back (fun _ m here => here.like rfl fun _ _ => alike_debit rfl) goes⟩
   · exact fun w _ => ⟨rfl,fun _ m => m,.refl fun _ _ here => here⟩
   · intro static l k g w v step rest after ih clear
     obtain ⟨time,kept,goes⟩ := ih clear
     refine ⟨time.trans step.time,kept,.back (fun _ m here => here.like step.time fun mem _ => ?_) goes⟩
     obtain ⟨_,e,_⟩ := step.kept a C mem
-    exact credit_alike e
+    exact alike_credit e
   · -- others call one of ours
     intro static k D f l l' b s g g' w v step call rest during after ihc ihr clear
     have ⟨inner_time,good,bad⟩ := ihc clear.left
@@ -803,7 +827,7 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
       have now : settle w s b = ⟨b.pending,s⟩ := ite_eq_left fine
       rw [now] at kept goes time
       exact ⟨time.trans (inner_time.trans step.time),fun x m => kept x (old x m),
-        .trans (.back (fun _ m here => here.like step.time fun mem _ => credit_alike (step.paid a C mem)) first) kept goes⟩
+        .trans (.back (fun _ m here => here.like step.time fun mem _ => alike_same (step.prior mem)) first) kept goes⟩
     · have now : settle w s b = w := ite_eq_right fine
       rw [now] at kept goes time
       rw [bad fine]
@@ -812,9 +836,10 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
     intro static l g w v D o step asks rest after ih clear
     obtain ⟨time,kept,goes⟩ := ih (Clear.right (l := [_]) clear)
     have ⟨meets,real⟩ := clear.meets _ List.mem_cons_self fun v e => by cases e
-    have drift (now m) (here : Here asked a C now w.ours w.state m) : Here asked a C now w.ours o.world m := here.like step.drift.time fun mem _ => by
+    have drift (now m) (here : Here asked a C now w.ours w.state (account a w.state) m) :
+        Here asked a C now w.ours o.world (account a o.world) m := here.like step.drift.time fun mem _ => by
       obtain ⟨_,e,_⟩ := step.drift.kept a C mem
-      exact credit_alike e
+      exact alike_credit e
     have real : Genuine o.me (blockTime o.world) (ctx (o.entry (D.package.initcode D.init o)) (o.frame (D.package.initcode D.init o))) := real
     revert meets time kept goes
     generalize made : birth o (D.package.initcode D.init o) = b
@@ -833,7 +858,8 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
         · cases m with
           | none => exact ⟨later.trans (drift _ _ here).1,here.2⟩
           | some t => exact absurd (same ▸ step.lawful.code) ((drift _ _ here).2.2.1.code.solid solid)
-        · exact (drift _ m here).like later fun _ _ => others a same
+        · exact (drift _ m here).like later fun mem _ => have ⟨x,y,z,e⟩ := others a same
+          ⟨x,y,z,fun owes => Nat.le_of_eq (e fun src => step.payer C (src ▸ mem) ((cert.creation C known).counts owes)).symm⟩
       · subst same
         cases m with
         | none => rfl
@@ -846,20 +872,22 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
 /-- Between two transactions the block time can grow, and the contract rests. -/
 theorem Forward.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.package.traced = true) {l : List Deed} {w v : Chain}
     {past : Forward cs asked w l v} {g : List Lasted} (h : past.Keeps a g) (clear : Clear asked a C l) :
-    (∀ x ∈ w.ours, x ∈ v.ours) ∧ ((∀ D, (a,D) ∈ v.ours → D = C) → ∀ m, Rest m → Here asked a C (blockTime w.state) w.ours w.state m →
-      ∃ n, Rest n ∧ Ages C.package asked a.val (blockTime w.state) m g n ∧ Here asked a C (blockTime v.state) v.ours v.state n) := by
+    (∀ x ∈ w.ours, x ∈ v.ours) ∧ ((∀ D, (a,D) ∈ v.ours → D = C) → ∀ m, Rest m →
+      Here asked a C (blockTime w.state) w.ours w.state (account a w.state) m →
+      ∃ n, Rest n ∧ Ages C.package asked a.val (blockTime w.state) m g n ∧ Here asked a C (blockTime v.state) v.ours v.state (account a v.state) n) := by
   induction h with
   | done w => exact ⟨fun _ m => m,fun _ m rests here => ⟨m,rests,.nil _ m,here⟩⟩
   | @next _ _ k _ _ w _ _ opens later steps rest during after ih =>
     obtain ⟨time,old,first⟩ := steps.goes cert known traced during clear.left
     obtain ⟨kept,goes⟩ := ih clear.right
     refine ⟨fun x m => kept x (old x m),fun one m rests here => ?_⟩
-    have opened : Here asked a C (blockTime k) w.ours k m := by
+    have opened : Here asked a C (blockTime k) w.ours k (account a k) m := by
       refine ⟨rfl,?_⟩
       have here := here.2
       rcases m with _ | (s | w)
       · exact here
-      · exact ⟨here.1,here.2.1.later (opens.code a C here.1) (opens.storage a C here.1) (opens.transient a C here.1),here.2.2⟩
+      · exact ⟨here.1,here.2.1.later (opens.code a C here.1) (opens.storage a C here.1) (opens.transient a C here.1)
+          fun owes => opens.keeps a C here.1 ((cert.creation C known).counts owes),here.2.2⟩
       · exact rests.elim
     obtain ⟨n,lead,there⟩ := first (fun D m => one D (kept _ m)) _ m opened
     have rests := lead.rest rests

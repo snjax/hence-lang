@@ -29,7 +29,8 @@ def Help.fact (h : Help) : Law := .or (.rel .eq (.arg 0) (.lit 0)) (.or (.rel .e
 
 /-- How a contract closes itself while it calls others: its lock, and the
 values of the lock that leave some methods open. `kids` are the contracts that
-it may create, with their initcode, and `helps` the places that ask a library. -/
+it may create, with their initcode, and `helps` the places that ask a library. If it `owes`, then its source says
+how much ether it has to have. -/
 structure Outside where
   guard : Option Nat
   windows : List (Nat × List String)
@@ -39,6 +40,7 @@ structure Outside where
   names : List String := []
   /-- The gas that sends of the specification may name (`Spec.caps`). Only for them may a CALL name a constant. -/
   caps : List Nat := []
+  owes : Bool := false
   deriving DecidableEq, Repr
 
 /-- The library that this place asks. -/
