@@ -79,7 +79,7 @@ hence verify "$src" .work/SplitPay
 
 [Token.hence](../examples/fixed/Token.hence) adds allowances. Each belongs to an owner and a spender, and any number of spenders can have one:
 
-```hence
+```hence part
 relation limit(Account, Account): UInt
 ```
 

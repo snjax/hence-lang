@@ -50,7 +50,7 @@ The last lines are the condition as the proof has it. `s "assets" []` is the fie
 
 If the report shows no numbers, it says `It is not proved that the call keeps the invariant`. Then the invariant can be false or too hard for the proof. To find out, copy the source, take this invariant out of the copy, and state it as a [property](core-language.md#properties) of the copy:
 
-```hence
+```hence part
 import "Copy.hence"
 
 property Price of Vault {
@@ -102,7 +102,7 @@ Not every contract with a form on the left is refused. Build yours first, and lo
 
 ## A number can outgrow its storage
 
-```hence
+```hence refused
 contract Counter {
   state total: UInt
   external add(n: UInt) { total += n }

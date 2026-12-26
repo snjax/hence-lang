@@ -371,7 +371,7 @@ While a method is waiting for a call, every entry to your contract reverts, view
 
 Most of this page meets in a vault. People deposit a token and get shares, and every share is the same part of the assets:
 
-```hence
+```hence part
   entity Holder(owner: address) { shares: UInt }
   state asset: Asset
   state assets, supply: UInt
@@ -439,7 +439,7 @@ contract Market {
 
 An invariant is a part of the protocol: it can determine unknown values, and it limits which code is acceptable. A `property` only states what you expect to follow. It stands in a file of its own that imports the contract:
 
-```hence
+```hence verified
 import "ShareLedger.hence"
 
 property FairPrice of ShareLedger {
@@ -497,7 +497,7 @@ A contract can let one address replace its code. The next version states how the
 
 `upgradeable by manager` in the first version `Savings` says that the address in its field `manager` may replace the code. The second version says what every state of the first one becomes. `old.x` is the field `x` of the first version:
 
-```hence
+```hence part
 import "Savings.hence"
 
 contract SavingsV2 {
@@ -508,7 +508,6 @@ contract SavingsV2 {
     admin = old.manager
     successor = zero
   }
-  …
 }
 ```
 
@@ -552,7 +551,7 @@ The manager can also name an address with other code. The method checks only tha
 
 Every contract with `upgradeable by` has the method `upgradeTo(address)`. The `abi` section can give it another name:
 
-```hence
+```hence part
 abi {
   setImplementation(address) = upgrade
 }

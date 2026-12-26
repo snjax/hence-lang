@@ -161,6 +161,8 @@ SUITES = {
     # Which reasons to revert a report of the whole 3pool lists. This needs only the source, so it says that a proof got lost
     # also while the contract does not verify. It takes long, so a push does not run it.
     "core-reasons": [ENGINE, (*PY, "untrusted/core_reasons.py", "examples/core/ThreePool.hence", "--clock", "64")],
+    # The proofs of the examples in the documentation. A push only compiles these examples.
+    "docs-proofs": [ENGINE, (*PY, "tests/core/spec/test_docs.py", "--build")],
     "spec-upgrades": [ENGINE, (*PY, "tests/core/spec/test_upgrades.py")],
     # The compiler of the Core engine is not trusted. These runs find its mistakes before the checker does.
     "core-backend": [
@@ -169,6 +171,7 @@ SUITES = {
         (*PY, "tests/core/spec/test_spec.py"),
         (*PY, "tests/core/spec/test_grammar.py"),
         (*PY, "tests/core/spec/test_guide.py"),
+        (*PY, "tests/core/spec/test_docs.py"),
         (*PY, "tests/core/spec/test_pools.py"),
         (*PY, "tests/core/spec/test_replay.py"),
         (*PY, "untrusted/core_cases.py", "--doubt", "5"),
