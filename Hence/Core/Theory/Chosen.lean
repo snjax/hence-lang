@@ -140,10 +140,17 @@ where
           -- What the engine reads of a history, such as its calls, can be anything, and doesn't say which history it is.
           let ours := known.made n || [``Spec.Life,``Spec.Together].any (·.isPrefixOf n)
           for a in args do
-            -- Whoever compares two histories asks only which ones they are. Everybody else can read all of them.
-            unless [``Eq,``Ne,``HEq,``ite,``dite].contains n do if ← isHistory (← inferType a) then add .anything
+            -- Whoever compares two histories that the statement names asks only which ones they are. Everybody else can read all of them.
+            -- Another term can be a history of which its type or its definition tells more.
+            if ← isHistory (← inferType a) then
+              unless [``Eq,``Ne,``HEq,``ite,``dite].contains n && named known a.consumeMData do add .anything
             unless ours && (← whole a) do go bound a
       | f => go bound f; args.forM (go bound)
+  /-- A variable, a contract of a common history, or a choice. What stands in a choice is looked at by itself. -/
+  named (known : Known) (e : Expr) : Bool := match e, e.getAppFn with
+    | .fvar _, _ => true
+    | _, .const n _ => [``Spec.Together.life,``ite,``dite].contains n || known.made n
+    | _, _ => false
   field? (known : Known) (n : Name) : Option Decides := match n with
     | .str (.str x "State") f =>
       if f != "mk" && known.made n && known.specs.contains (x ++ `spec) then some (.field (x ++ `spec) n) else none

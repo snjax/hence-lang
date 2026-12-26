@@ -43,6 +43,18 @@ theorem by_ex_imp (h : Life Switch.spec) (G : Group) : ∃ t : Address, (h.now.l
 theorem by_sum (h : Life Switch.spec) (G : Group) : ((List.range h.now.later).map fun t => h.gain G t).sum = ((List.range h.now.later).map fun t => h.gain G t).sum := rfl
 theorem by_by_gain_sum (h : Life Switch.spec) (G : Group) (t u : Address) (_ : (t : Int) = h.gain G u) : Le h G t := Int.le_refl _
 theorem by_after (h : Life Switch.spec) (G : Group) (n : Nat) (_ : n = h.calls.length) : h.gainAfter n G n ≤ h.gainAfter n G n := Int.le_refl _
+structure Early where
+  life : Life Switch.spec
+  none : life.calls = []
+open Classical in
+theorem by_type (h : Twins) (G : Group) : Le h.one G (if ∃ y : Early, h.one = y.life then h.one.start.first else h.one.start.second) := Int.le_refl _
+open Classical in
+theorem by_type_whose (h : Twins) (G : Group) : Le (if ∃ y : Early, h.one = y.life then h.one else h.two) G ether := Int.le_refl _
+open Classical in
+theorem by_type_premise (h : Twins) (G : Group) (t : Address) (_ : t = if ∃ y : Early, h.one = y.life then h.one.me else h.two.me) : Le h.one G t := Int.le_refl _
+open Classical in
+theorem by_point (h : Twins) (G : Group) : Le h.one G (if h.one = Classical.choice ⟨h.one⟩ then h.one.me else h.two.me) := Int.le_refl _
 theorem fix_const (h : Life Switch.spec) (G : Group) : h.now.later = 0 → Le h G 5 := fun _ => Int.le_refl _
 theorem fix_other_var (h : Life Switch.spec) (G : Group) (t u : Address) (_ : u = h.now.later) (_ : t ≠ ether) : Le h G t := Int.le_refl _
+theorem fix_same_life (h : Twins) (G : Group) (x : Life Switch.spec) (_ : x = h.one) : Le h.one G x.me := Int.le_refl _
 theorem fix_after (h : Life Switch.spec) (G : Group) (n : Nat) (_ : n = h.calls.length) : h.gainAfter n G ether ≤ h.gainAfter n G ether := Int.le_refl _
