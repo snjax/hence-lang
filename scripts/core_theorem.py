@@ -674,7 +674,7 @@ def unseen(project, r):
         if kind == "me":
             continue
         if kind == "unread":
-            found["h.gain counts everything that the contract does, because this theorem does not name the source of the contract, so nothing was looked at", None] = {}
+            found["h.gain counts everything that the contract does, because nothing was looked at. This theorem names no source", None] = {}
             continue
         contract = contract_of(project, r["module"], x["spec"])
         if kind == "call":

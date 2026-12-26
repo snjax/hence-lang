@@ -1047,7 +1047,7 @@ def forms(root):
     rows = {x["name"]: [z for y in x["conditions"] if y["about"] == "gain" for z in (y["says"], *y["places"])] for x in found["theorems"]}
     need(set(rows) == set(re.findall(r"(?m)^theorem (\w+)", FORMS)), f"every theorem of forms is checked: {rows}")
     for name, says in rows.items():
-        part = {"ok": None, "any": "buy calls ", "own": "the token is not Shares itself", "no": "h.gain counts everything that the contract does, because this theorem does not name the source"}[name.split("_")[0]]
+        part = {"ok": None, "any": "buy calls ", "own": "the token is not Shares itself", "no": "h.gain counts everything that the contract does, because nothing was looked at. This theorem names no source"}[name.split("_")[0]]
         need(any(part in x for x in says) if part else not says, f"what the report says about {name}: {says}")
     [none] = [x for x in found["theorems"] if x["name"] == "no_source"]
     need(none["status"] == "conditional", f"a theorem without a source is not simply proved: {none}")
