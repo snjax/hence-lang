@@ -8,12 +8,10 @@ namespace Hence.Core.Spec.Surface
 
 inductive Term where
   | num (n : Nat)
-  /-- `0x` and this many hexadecimal digits, but not forty. -/
+  /-- `0x` and this many hexadecimal digits, but not forty. With 64 it is a `bytes32`. -/
   | hex (digits n : Nat)
   /-- `0x` and forty hexadecimal digits. -/
   | address (n : Nat)
-  /-- `0x` and 64 hexadecimal digits, a `bytes32`. -/
-  | word (n : Nat)
   | text (s : String)
   | name (x : String)
   | field (t : Term) (x : String)

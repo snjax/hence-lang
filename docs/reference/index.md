@@ -93,6 +93,6 @@ These words have a meaning in one place, and are free as names everywhere else:
 
 No declaration can have the name of a type, such as `address` or `uint8`, and `_` stands for a [result that nobody needs](methods.md#names-for-values).
 
-Some of the words above are not quite free. Only methods, parameters, names behind `let` and the fields of a record can be called `sum` or `nondecreasing`, nothing else that a contract declares. `value`, `from`, `to` and `of` cannot be names of a `transition`.
+Some of the words above are not quite free. Only methods, parameters, names behind `let` and the fields of a record can be called `sum` or `nondecreasing`, nothing else that a contract declares. `value`, `from`, `to`, `of` and `with` cannot be names of a `transition`.
 
 Meaning: [`reserved`](../../Hence/Core/Spec/Parse.lean) has the words that cannot be names.
