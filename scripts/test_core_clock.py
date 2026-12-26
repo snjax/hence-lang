@@ -79,7 +79,8 @@ def main():
         for k, options in enumerate(((), clock)):
             accept(DRIVER, "build", SMALL / "Ramp.hence", tmp / f"Ramp{k}", *options)
             sizes.append(len(read_hex(tmp / f"Ramp{k}/runtime.hex")))
-        need(2*sizes[1] < sizes[0], f"the code of Ramp has {sizes[1]} bytes with a limit of the time and {sizes[0]} without it")
+        # Three fields stand in both codes, with 33 bytes each.
+        need(3*sizes[1] < 2*sizes[0], f"the code of Ramp has {sizes[1]} bytes with a limit of the time and {sizes[0]} without it")
         reject(DRIVER, "code for a limited time, for every time", "verify", SMALL / "Ramp.hence", tmp / "Ramp1", *FAST,
                reasons=BEHAVIOR, methods=["move()"])
         # The same packages without the limit.
