@@ -7,7 +7,8 @@ contract has to verify as it is, and each change of its code, its specification 
 stands beside it. None of this code comes from a compiler, so nothing here depends on a version.
 
 The compiler of Hence uses two more forms: a place as narrow as the type of its field, and a table whose places are the entries
-of a field with keys, from which a call selects one.
+of a field with keys, from which a call selects one. A narrow place also stands beside storage in the form of ERC-7201, which
+imported code uses.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -110,6 +111,9 @@ SMALL = """contract Store {
 """
 ONE_BYTE = MARK.format(token="?token/20", rate="1000 ?rate/1 LT ISZERO @fail JUMPI ?rate/1")
 TWICE = MARK.format(token="?token/20", rate="?rate ?rate OR")
+# The slot of ERC-7201 for the name hence.store, as `named` in scripts/core.py computes it.
+NAMED = int.from_bytes(keccak((int.from_bytes(keccak(b"hence.store")) - 1).to_bytes(32))) >> 8 << 8
+APART = NARROW.replace(" 0 SSTORE", f" {NAMED} SSTORE")
 BEHIND = MARK.format(token="32 @end 32 ADD 0 CODECOPY 0 MLOAD", rate="32 @end 0 CODECOPY 0 MLOAD")
 # Memory: the two arguments, and from byte 64 on the code.
 START = ("CALLVALUE @fail JUMPI 64 @args CODESIZE SUB LT @fail JUMPI 64 @args 0 CODECOPY {check} "
@@ -120,9 +124,10 @@ class Case:
     """CODE is the runtime and TAIL what follows it. A fault changes the runtime, the constructor or the source, as a pair of texts, or
     the hints, as a function. ARGS says where the argument for each field is in the memory of the constructor. `rate.1` is the entry of
     `rate` with the key 1."""
-    def __init__(self, code, tail, faults, source=SOURCE, method="mark()", args={"rate": 0, "token": 32}, check="32 MLOAD 160 SHR @fail JUMPI"):
+    def __init__(self, code, tail, faults, source=SOURCE, method="mark()", args={"rate": 0, "token": 32}, check="32 MLOAD 160 SHR @fail JUMPI",
+                 slot=0):
         self.code, self.tail, self.faults, self.source, self.method = code, tail, faults, source, method
-        self.args, self.check = args, check
+        self.args, self.check, self.slot = args, check, slot
 
 
 def places(**change):
@@ -192,6 +197,15 @@ CASES = {
         "the code reads fewer bytes": ("code", "?token/20 EQ", "?token/20 8 SHR EQ"),
         "two fields share bytes": places(rate=lambda p: {"code": [*p["rate"]["code"], [p["token"]["code"][0][0] + 4, 16]]}),
         "two places of a field share bytes": places(rate=lambda p: {"code": [*p["rate"]["code"], [p["rate"]["code"][0][0] + 8, 16]]})}),
+    # `total` stands in a slot of ERC-7201, the layout names it by its text.
+    "narrow beside a named slot": Case(APART, METADATA, {
+        "a place one byte too wide": places(token=lambda p: {"code": [[at, 21] for at, _ in p["token"]["code"]]}),
+        "the constructor accepts every word": ("start", "32 MLOAD 160 SHR @fail JUMPI ", ""),
+        "the code stores in slot 0": ("code", f"{NAMED} SSTORE", "0 SSTORE"),
+        "the code stores in the slot before": ("code", f"{NAMED} SSTORE", f"{NAMED - 1} SSTORE"),
+        "the layout names another text": lambda h: h["layout"]["entries"][0].update(scalar=[{"erc7201": "hence.other"}]),
+        "the field of the code has the named slot too": places(token=lambda p: {"entry": 0, "field": 0, "shift": 0})},
+        slot={"erc7201": "hence.store"}),
     "small": Case(ONE_BYTE, METADATA, {
         "the source says nothing about the limit": [("source", "    require first < 256\n", ""), ("source", "  invariant rate < 256\n", "")],
         "the constructor cuts the number": ("start", "0 MLOAD 8 SHR @fail JUMPI ", ""),
@@ -263,7 +277,7 @@ def package(case, folder, fault=None):
         return {"size": len(b), "sha256": hashlib.sha256(b).hexdigest()}
     hints = {"format": "hence-core-hints/1", "name": "Store", "runtime": about(runtime),
              "creation": about(creation) | {"runtimeOffset": size, "argsOffset": len(creation)},
-             "layout": {"entries": [{"scalar": [0]}], "tagBytes": 32, "fieldBits": 0}, "places": {"total": {"entry": 0, "field": 0, "shift": 0}, **at},
+             "layout": {"entries": [{"scalar": [case.slot]}], "tagBytes": 32, "fieldBits": 0}, "places": {"total": {"entry": 0, "field": 0, "shift": 0}, **at},
              "methods": [{"name": "mark", "signature": case.method, "gas": {"max": 90_000}}],
              "idle": 1000, "cuts": [], "loops": [], "functions": [], "calls": [], "lines": []}
     if callable(fault):
