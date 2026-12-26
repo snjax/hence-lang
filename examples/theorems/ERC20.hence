@@ -1,0 +1,9 @@
+// The calls of ERC-20, for contracts that hold or move tokens of others.
+interface ERC20 {
+  view totalSupply(): UInt
+  view balanceOf(owner: address): UInt
+  view allowance(owner: address, spender: address): UInt
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+  approve(spender: address, amount: UInt): bool
+}

@@ -546,7 +546,8 @@ def round (a : Arena) (l : Line) : Line := Id.run do
           let (l',_) := replay a {l with moves := l.moves.set! i m'}
           if l'.score > 0 && l'.moves.size = l.moves.size then l := l'; break
     if l.moves == before then break
-  return l
+  -- With small amounts one person can often do what took two before.
+  return merged a l
 
 /-- One attempt: a random beginning or one that was kept, some more moves, completed and improved. -/
 def attempt (s : Setup) (pool : Pool) (kept best : Array Line) : Rand (Line × Pool) := do
