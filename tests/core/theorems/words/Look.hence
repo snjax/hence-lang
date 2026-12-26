@@ -1,0 +1,16 @@
+// A view moves nothing, but this one has the name of a transfer. `h.gain` counts it as a payment of the caller.
+interface Odd {
+  view transferFrom(from: address, to: address, amount: UInt): bool
+  transfer(to: address, amount: UInt): bool
+}
+contract Look {
+  endpoint Money using Odd
+  state coin: Money
+  constructor(token: Money) { coin = token }
+  external other() { }
+  external reward(amount: UInt) {
+    let ok = call coin.transferFrom(caller, self, amount)
+    require ok
+    require call coin.transfer(caller, amount)
+  }
+}

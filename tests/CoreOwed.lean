@@ -53,3 +53,13 @@ theorem nest_pays (h : Life Nest.spec) (G : Group) : h.gain G ether ≤ 0 := by 
 example (G : Group) (a n : Nat) (m : a ∈ G) : Request.gain G ether (.create "Purse" [] [] n,.returned [a]) = n := by simp [Request.gain,m]
 example (G : Group) (a n : Nat) (m : a ∉ G) : Request.gain G ether (.create "Purse" [] [] n,.returned [a]) = 0 := by simp [Request.gain,m]
 example (G : Group) (n : Nat) : Request.gain G ether (.create "Purse" [] [] n,.failed) = 0 := rfl
+
+/-! The gain begins with what the creator pays in. Keep gives the ether of its creation to nobody, so the creator has lost it. -/
+hence_import Keep from "core/theorems/words/Keep.hence"
+/--
+error: not proved by induction over the calls
+the creation: could not show the statement
+-/
+#guard_msgs in
+theorem keep_loses (h : Life Keep.spec) (G : Group) : 0 ≤ h.gain G ether := by auto_hence
+theorem keep_wins (h : Life Keep.spec) (G : Group) : h.gain G ether ≤ 0 := by auto_hence

@@ -415,20 +415,26 @@ theorem Entered.gain_split {token : Address} {A G H : Group} (parts : ∀ a, a �
 
 /-- Everybody who took part in the history besides the contract. -/
 def Life.everybody (h : Life p) : Group :=
-  (h.entries.flatMap fun e => e.ctx.sender :: e.acts.flatMap fun x => x.request.parties x.reply).filter (· ≠ h.me)
+  (h.creator.sender :: h.entries.flatMap fun e => e.ctx.sender :: e.acts.flatMap fun x => x.request.parties x.reply).filter (· ≠ h.me)
 
-theorem Life.gain_entries (h : Life p) (G : Group) (token : Address) : h.gain G token = (h.entries.map (Entered.gain (h.outside G) token)).sum := by
+/-- What the contract has more at the end than before its creation: what came with the creation, and what all entries have moved. -/
+def Life.own (h : Life p) (token : Address) : Int :=
+  (if token = Spec.ether ∧ h.creator.sender ≠ h.me then (h.creator.value : Int) else 0) + (h.entries.map (Entered.own h.me token)).sum
+
+theorem Life.gain_entries (h : Life p) (G : Group) (token : Address) :
+    h.gain G token = (h.entries.map (Entered.gain (h.outside G) token)).sum - paidIn (h.outside G) token h.creator := by
   unfold Life.gain Spec.gain Life.entries
   rw [List.drop_zero]
+  refine congrArg (· - _) ?_
   induction h.calls with
   | nil => rfl
   | cons c cs ih => simp only [List.map_cons,List.sum_cons,List.flatMap_cons,List.map_append,List.sum_append,ih]; rfl
 
-/-- **No way of moving value is forgotten.** In every history, what a group has gained, what everybody else has gained and what the contract
-    has more of make 0 together. For ether this needs no condition about the methods that are called. For a token, a request that `gain`
+/-- **No way of moving value is forgotten.** In every history, the creation included, what a group has gained, what everybody else has gained
+    and what the contract has make 0 together. For ether this needs no condition about the methods that are called. For a token, a request that `gain`
     cannot read has to go to somebody else, and the report names each one that may not. -/
 theorem Life.conserved (h : Life p) (G : Group) {token : Address} (clear : ∀ e ∈ h.entries, ∀ x ∈ e.acts, x.request.Clear token) :
-    h.gain G token + h.gain (h.everybody.filter (· ∉ G)) token + (h.entries.map (Entered.own h.me token)).sum = 0 := by
+    h.gain G token + h.gain (h.everybody.filter (· ∉ G)) token + h.own token = 0 := by
   have heeds : ∀ e ∈ h.entries, e.Heeds := by simpa [Life.entries] using h.run.heeds
   let H := h.outside (h.everybody.filter (· ∉ G))
   let A := h.outside G ++ H
@@ -437,7 +443,7 @@ theorem Life.conserved (h : Life p) (G : Group) {token : Address} (clear : ∀ e
       a = h.me ∨ a ∈ A := by
     by_cases s : a = h.me
     · exact .inl s
-    · have : a ∈ h.everybody := List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨e,m,k⟩,by simpa using s⟩
+    · have : a ∈ h.everybody := List.mem_filter.mpr ⟨List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨e,m,k⟩),by simpa using s⟩
       by_cases g : a ∈ G <;> simp [A,H,Life.outside,s,g,this]
   have each (e : Entered) (m : e ∈ h.entries) :
       Entered.gain (h.outside G) token e + Entered.gain H token e + e.own h.me token = 0 := by
@@ -446,8 +452,18 @@ theorem Life.conserved (h : Life p) (G : Group) {token : Address} (clear : ∀ e
     have split_ := Entered.gain_split (token := token) (A := A) (G := h.outside G) (H := H) (by simp [A])
       (by intro a g k; simp only [H,Life.outside,List.mem_filter,decide_eq_true_eq] at g k; exact k.1.2 g.1) e
     omega
+  have paid : paidIn (h.outside G) token h.creator + paidIn H token h.creator =
+      if token = Spec.ether ∧ h.creator.sender ≠ h.me then (h.creator.value : Int) else 0 := by
+    by_cases t : token = Spec.ether
+    · by_cases s : h.creator.sender = h.me
+      · simp [paidIn,H,Life.outside,s]
+      · by_cases g : h.creator.sender ∈ G <;> simp [paidIn,H,Life.outside,Life.everybody,t,s,g]
+    · simp [paidIn,t]
   rw [h.gain_entries,h.gain_entries]
-  show _ + (h.entries.map (Entered.gain H token)).sum + _ = 0
+  unfold Life.own
+  rw [← paid]
+  suffices sums : (h.entries.map (Entered.gain (h.outside G) token)).sum + (h.entries.map (Entered.gain H token)).sum + (h.entries.map (Entered.own h.me token)).sum = 0 by
+    simp only [H] at sums ⊢; omega
   generalize h.entries = es at each
   induction es with
   | nil => rfl

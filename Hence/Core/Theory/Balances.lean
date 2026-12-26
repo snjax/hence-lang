@@ -249,7 +249,7 @@ theorem gain_is_change (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M 
     (h.life i).gain G (h.me j) =
       caused (fun s => (holding ((h.life i).outside G).eraseDups (balance ((M j).view s)) : Int)) (·.ctx.sender = h.me i) (h.life j).first.state (h.life j).calls := by
   have : OneCallAtATime (p i) := Family.shut i
-  rw [Life.gain_alone,← gainAlone_once]
+  rw [Life.gain_alone,paidIn_token some_,Int.sub_zero,← gainAlone_once]
   exact h.turns.gain_from ne (fun _ _ => h.me_inj) h.mem_family law (nodup_eraseDups _) (fun m => (h.life i).not_member G (List.mem_eraseDups.mp m)) some_ (J := Valid (p i)) (fun _ _ fits valid => (fits.step valid).1)
     (fun s c valid fits x m to => asks _ _ _ _ _ ((M i).valid valid) ((M i).valid (fits.step valid).1) (fits.step valid).2 (x.seen (M i).view) (List.mem_map.mpr ⟨x,m,rfl⟩) to) nofun
     ((h.life i).birth (M := M i)).1 ((h.life j).birth (M := M j)).1

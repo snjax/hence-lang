@@ -46,7 +46,7 @@ theorem door_shut : ∀ h : Life OwnDoor.spec, ∀ G : Group, h.others G = [] �
     (by simpa [Life.others,List.filter_eq_nil_iff] using alone) ?_ ?_ ?_
   · exact this
   · rintro c b - - - made
-    simp
+    simp [Spec.paidIn_nonneg]
   · rw [own_door]
     generalize h.outside G = O at *
     intro a c m xs b g va vb real self who kind s j

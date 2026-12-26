@@ -1,0 +1,6 @@
+// The ether that comes with the creation stays here forever, so the creator has lost it.
+contract Keep {
+  state n: UInt
+  constructor() payable { }
+  external other() { n = 1 }
+}

@@ -11,7 +11,7 @@ open Hence.Core Spec
 hence_import Nest from "core/theorems/ordinary/Nest.hence"
 /-- For ether the law has no condition about the methods that are called. Only a call to the address 0 is left out, where nobody has code. -/
 example (h : Life Nest.spec) (G : Group) (none_ : ∀ e ∈ h.entries, ∀ x ∈ e.acts, x.request.to ≠ some ether) :
-    h.gain G ether + h.gain (h.everybody.filter (· ∉ G)) ether + (h.entries.map (Entered.own h.me ether)).sum = 0 :=
+    h.gain G ether + h.gain (h.everybody.filter (· ∉ G)) ether + h.own ether = 0 :=
   h.conserved G fun e m x k => .inl ⟨rfl,none_ e m x k⟩
 
 /-! What `gain` can read is a transfer of one amount. Before the law was proved, all of these were on the list. -/

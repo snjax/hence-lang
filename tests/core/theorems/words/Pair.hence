@@ -1,0 +1,10 @@
+// The amounts are an array. `h.gain` reads a transfer of one amount only, and counts 0 here.
+interface Odd { transfer(to: address, amounts: UInt[2]): bool }
+contract Pair {
+  endpoint Money using Odd
+  state coin: Money
+  state n: UInt
+  constructor(token: Money) { coin = token }
+  external other() { n = 1 }
+  external reward(amounts: UInt[2]) { require call coin.transfer(caller, amounts) }
+}

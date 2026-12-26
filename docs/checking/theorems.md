@@ -234,8 +234,8 @@ theorem same_tokens (h : Life Pool.spec) : h.now.first = h.start.first ∧ h.now
 | `G : Group` | Some accounts that act together, a list of addresses such as `[a, b]` |
 | `h.others G` | The calls of everybody else, also those that came in while another call was waiting. `∀ c ∈ h.others G, …` says something about each of them |
 | `h.gain G token` | What the group has received of a token in calls of this contract, less what it has paid. A transfer counts if the token confirms it: if it answers `false`, nothing has moved |
-| `h.gain G ether` | The same for ether. What is sent along with a call counts as paid |
-| `h.gainAfter n G token` | The same for the calls after the first `n`. `NoArbitrage` uses it |
+| `h.gain G ether` | The same for ether. What is sent along with a call or with the creation counts as paid. Ether that goes into a new contract counts for a group with this contract |
+| `h.gainAfter n G token` | The same for the calls after the first `n`. What the creator paid in is not in it, also for `n = 0`. `NoArbitrage` uses it |
 
 Block times never decrease in `h`: no call is earlier than the creation or than a call before it. `h.after_creation` and `h.time_le` say this in a proof. The bytecode cannot enforce it, so the report names it as an assumption under every theorem about a history: `takes for granted: block times never decrease`.
 

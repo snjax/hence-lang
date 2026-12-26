@@ -444,12 +444,18 @@ def outside (h : Together p) (G : Group) : Group := G.filter (· ∉ h.family)
     led to it. -/
 def others (h : Together p) (G : Group) : List (ι × Call) :=
   h.calls.filter fun d => d.2.ctx.sender ∉ h.outside G ∧ d.2.ctx.sender ∉ h.family
-/-- What the group has gained over all contracts since the creation. -/
-def gain (h : Together p) (G : Group) (token : Address) : Int := Spec.gain (h.outside G) token (h.calls.map (·.2))
+/-- What the group has gained over all contracts, less the ether with which members have created them. -/
+def gain (h : Together p) (G : Group) (token : Address) : Int :=
+  Spec.gain (h.outside G) token (h.calls.map (·.2)) - ((Family.members p).map fun i => paidIn (h.outside G) token (h.life i).creator).sum
 
 /-- The gain in one contract after the other, each of them counted in its own life. -/
 theorem gain_sum (h : Together p) (G : Group) (token : Address) :
-    h.gain G token = ((Family.members p).map fun i => Spec.gain (h.outside G) token (h.life i).calls).sum := by
+    h.gain G token = ((Family.members p).map fun i => Spec.gain (h.outside G) token (h.life i).calls - paidIn (h.outside G) token (h.life i).creator).sum := by
+  have less (a b : ι → Int) : ∀ is : List ι, (is.map fun i => a i - b i).sum = (is.map a).sum - (is.map b).sum := by
+    intro is; induction is with
+    | nil => rfl
+    | cons i is ih => simp only [List.map_cons,List.sum_cons,ih]; omega
+  rw [less]; refine congrArg (· - _) ?_
   have one (c : ι × Call) (f : Call → Int) : ∀ is : List ι, is.Nodup → c.1 ∈ is →
       (is.map fun i => if c.1 = i then f c.2 else 0).sum = f c.2 := by
     intro is

@@ -273,7 +273,8 @@ theorem no_inflation_of_shares {p : Core.Spec} [OneCallAtATime p] [M : Model p] 
     Spec.NoInflation p A deposit few := by
   intro h G only less
   have out := h.not_member G
-  simp only [Life.gain_alone]
+  rw [Life.gain_alone]
+  refine Int.le_trans (Int.sub_le_self _ paidIn_nonneg) ?_
   simp only [Life.others_alone,List.drop_zero,List.length_map,List.forall_mem_map] at only less
   generalize h.outside G = G at *
   have same : ∀ k, k ∈ G.eraseDups ↔ k ∈ G := fun k => List.mem_eraseDups

@@ -159,9 +159,11 @@ theorem Life.gain_total (h : Life p) (n : Nat) (G : Group) (token : Address) :
   induction cs with
   | nil => rfl
   | cons c cs ih => rw [List.flatMap_cons,total_append,← ih]; simp [Spec.gain,Call.gain,total]
-
-/-- What a caller pays with the call itself. -/
-def paidIn (G : Group) (token : Address) (c : Ctx) : Int := ((if token = ether ∧ c.sender ∈ G then c.value else 0 : Nat) : Int)
+omit M in
+theorem Life.gain_whole (h : Life p) (G : Group) (token : Address) :
+    h.gain G token = -paidIn (h.outside G) token h.creator + total (h.outside G) token (h.calls.flatMap Call.all) := by
+  have : Spec.gain (h.outside G) token h.calls = total (h.outside G) token (h.calls.flatMap Call.all) := h.gain_total 0 G token
+  unfold Life.gain; omega
 
 section
 /-- Each of these methods leads from the claim `E` back to it, and to `K` where others come in. -/
@@ -246,20 +248,18 @@ end
 /-- **The induction for contracts that let others in.** `P` is what is known about every caller, also about those who came in
     while another call was waiting, such as that they are all in the group. -/
 theorem Life.gain_within (h : Life p) (G : Group) (token : Address) {J : M.State → Int → Prop} (K : M.State → Int → Prop) (P : Ctx → Prop)
-    (who : ∀ e ∈ h.entries, P e.ctx) (starts : ∀ c b, c.Real → c.self = h.me → M.Valid b → M.Created c [] b → J b 0)
+    (who : ∀ e ∈ h.entries, P e.ctx) (starts : ∀ c b, c.Real → c.self = h.me → M.Valid b → M.Created c [] b → J b (-paidIn (h.outside G) token c))
     (inside : Carries p h.me (h.outside G) token P K K (· ∈ doors p)) (each : Carries p h.me (h.outside G) token P K J fun _ => True) : J h.now (h.gain G token) := by
-  have := h.run.within inside each h.birth.1 (by simpa [Life.entries] using who) 0 (starts _ _ h.born.real h.born.self (M.valid h.birth.1) h.created)
-  have e : h.gain G token = total (h.outside G) token (h.calls.flatMap Call.all) := h.gain_total 0 G token
-  rw [e]; simpa using this
+  have := h.run.within inside each h.birth.1 (by simpa [Life.entries] using who) _ (starts _ _ h.born.real h.born.self (M.valid h.birth.1) h.created)
+  rw [h.gain_whole]; exact this
 
 /-- The same, with the start of this life. -/
 theorem Life.by_within (h : Life p) (G : Group) (token : Address) {J : M.State → Int → Prop} (K : M.State → Int → Prop) (P : Ctx → Prop)
-    (who : ∀ e ∈ h.entries, P e.ctx) (starts : ∀ s, h.start = s → M.Valid s → M.Created h.creator [] s → J s 0)
+    (who : ∀ e ∈ h.entries, P e.ctx) (starts : ∀ s, h.start = s → M.Valid s → M.Created h.creator [] s → J s (-paidIn (h.outside G) token h.creator))
     (inside : Carries p h.me (h.outside G) token P K K (· ∈ doors p)) (each : Carries p h.me (h.outside G) token P K J fun _ => True) :
     J h.now (h.gain G token) := by
-  have := h.run.within inside each h.birth.1 (by simpa [Life.entries] using who) 0 (starts _ rfl (M.valid h.birth.1) h.created)
-  have e : h.gain G token = total (h.outside G) token (h.calls.flatMap Call.all) := h.gain_total 0 G token
-  rw [e]; simpa using this
+  have := h.run.within inside each h.birth.1 (by simpa [Life.entries] using who) _ (starts _ rfl (M.valid h.birth.1) h.created)
+  rw [h.gain_whole]; exact this
 
 omit M in
 /-- If nobody else acts, every caller is in the group. -/

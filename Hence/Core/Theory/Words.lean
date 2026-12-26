@@ -53,8 +53,12 @@ def gain (G : Group) (token : Address) (cs : List Call) : Int := (cs.map (Call.g
 variable {p : Core.Spec}
 /-- The group as seen by a contract, which is never a member itself. So no statement has to exclude it. -/
 def Life.outside (h : Life p) (G : Group) : Group := G.filter (· ≠ h.me)
-/-- What the group has gained since the creation, also in calls inside another one. -/
-def Life.gain (h : Life p) (G : Group) (token : Address) : Int := Spec.gain (h.outside G) token h.calls
+/-- What a caller, or the creator, pays with the call itself. -/
+def paidIn (G : Group) (token : Address) (c : Ctx) : Int := ((if token = ether ∧ c.sender ∈ G then c.value else 0 : Nat) : Int)
+/-- What the group has gained over the whole life, also in calls inside another one. It begins with what the creator has paid in, if the
+    creator is one of them. -/
+def Life.gain (h : Life p) (G : Group) (token : Address) : Int :=
+  Spec.gain (h.outside G) token h.calls - paidIn (h.outside G) token h.creator
 /-- What the group has gained in the calls after the first `n`. -/
 def Life.gainAfter (h : Life p) (n : Nat) (G : Group) (token : Address) : Int := Spec.gain (h.outside G) token (h.calls.drop n)
 /-- All entries, those after the first `n` calls. A call that came in while another one was waiting is an entry too. -/
@@ -79,8 +83,19 @@ theorem gain_of_alone {G : Group} {token : Address} : ∀ {cs : List Call}, (∀
     simp only [gain,gainAlone] at ih ⊢
     simp [Call.gain,h c List.mem_cons_self,ih]
 
-theorem Life.gain_alone [OneCallAtATime p] (h : Life p) (G : Group) (token : Address) : h.gain G token = gainAlone (h.outside G) token h.calls :=
-  gain_of_alone h.nobody_inside
+theorem Life.gain_alone [OneCallAtATime p] (h : Life p) (G : Group) (token : Address) :
+    h.gain G token = gainAlone (h.outside G) token h.calls - paidIn (h.outside G) token h.creator := by
+  unfold Life.gain; rw [gain_of_alone h.nobody_inside]
+theorem paidIn_nonneg {G : Group} {token : Address} {c : Ctx} : 0 ≤ paidIn G token c := Int.natCast_nonneg _
+/-- Tokens don't go along with a call. -/
+theorem paidIn_token {G : Group} {token : Address} (some_ : token ≠ ether) {c : Ctx} : paidIn G token c = 0 := by simp [paidIn,some_]
+/-- A constructor that is not payable gets nothing. -/
+theorem Life.paid_nothing (h : Life p) (free : p.creation.payable = false) (G : Group) (token : Address) : paidIn G token h.creator = 0 := by
+  have none_ : h.creator.value = 0 := Classical.byContradiction fun paid => by
+    have goes := h.born.goes
+    simp only [Core.Spec.create,Method.flow,free,ne_eq,paid,not_false_eq_true,and_self,ite_true] at goes
+    split at goes <;> exact goes.elim
+  simp [paidIn,none_]
 theorem Life.gainAfter_alone [OneCallAtATime p] (h : Life p) (n : Nat) (G : Group) (token : Address) :
     h.gainAfter n G token = gainAlone (h.outside G) token (h.calls.drop n) :=
   gain_of_alone fun c m => h.nobody_inside c (List.mem_of_mem_drop m)

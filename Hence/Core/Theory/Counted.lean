@@ -471,7 +471,7 @@ theorem gain_counts_where (h : Together p) {i j : ι} (ne : i ≠ j) {balance : 
     (h.life i).gain G (h.me j) =
       caused (fun s => (holding ((h.life i).outside G).eraseDups (balance ((M j).view s)) : Int)) (·.ctx.sender = h.me i) (h.life j).first.state (h.life j).calls := by
   have : OneCallAtATime (p i) := Family.shut i
-  rw [Life.gain_alone,← gainAlone_once]
+  rw [Life.gain_alone,paidIn_token some_,Int.sub_zero,← gainAlone_once]
   refine h.turns.gain_from ne (fun _ _ => h.me_inj) h.mem_family law (nodup_eraseDups _) (fun m => (h.life i).not_member G (List.mem_eraseDups.mp m)) some_ keeps
     (fun s c valid fits x m to => ?_) nofun start ((h.life j).birth (M := M j)).1
   have from_ := enter_from (K := fun _ => True) (.inr fun _ => trivial) trivial fits.goes.goes x m

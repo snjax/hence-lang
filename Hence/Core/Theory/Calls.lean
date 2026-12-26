@@ -298,7 +298,8 @@ private def byWithin (root : Name) (h : FVarId) (g : MVarId) : TacticM Unit := d
           open_step made of $id
           open_step valid of $id
           note_members
-          simp_all <;> first | omega | grind))) do
+          try simp only [Spec.Life.paid_nothing $(mkIdent `life) rfl, Int.neg_zero]
+          simp_all [Spec.paidIn] <;> first | omega | grind))) do
         says := says.push m!"the creation: could not show the statement"
       if says.isEmpty || !quick then says := says ++ (← calls last xs[1]!.mvarId! true quick)
       if says.isEmpty || !quick then says := says ++ (← calls last xs[2]!.mvarId! false quick)
@@ -362,6 +363,8 @@ def byCalls : TacticM Unit := do
   replaceMainGoal [g]
   evalTactic (← `(tactic| try simp only [Spec.Life.gain_alone, Spec.Life.gainAfter_alone, Spec.Life.others_alone, Spec.Life.entries_alone,
     List.drop_zero, List.map_eq_nil_iff, List.filter_eq_nil_iff, List.length_map, List.forall_mem_map]))
+  -- What the creator has paid in stays in the statement only if the constructor takes ether.
+  evalTactic (← `(tactic| try simp only [Spec.Life.paid_nothing $(mkIdent `life) rfl, Int.sub_zero]))
   -- Of the group only its members count, and the contract is none of them.
   g ← getMainGoal
   let outs ← g.withContext do
@@ -397,7 +400,7 @@ def byCalls : TacticM Unit := do
       open_step made of $(mkIdent root)
       open_step valid of $(mkIdent root)
       note_members
-      simp_all [Spec.gain_nil] <;> first | omega | grind))) do
+      simp_all [Spec.gain_nil, Spec.paidIn] <;> first | omega | grind))) do
     says := says.push m!"the creation: could not show the statement"
   let (_,turned) ← each.introN 9 [`cs,`a,`c,`x,`m,`xs,`b,`turn,`before]
   replaceMainGoal [turned]
