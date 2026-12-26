@@ -613,6 +613,9 @@ def Asked.search (a : Asked) (ps : List Core.Spec) (score : Data → Int) (good 
     (if a.scope == .life then some (founded p (hence.refute.steps.get o)) else none)
   let effort : Effort := ⟨(← IO.monoMsNow) - begun,(rs.map (·.attempts)).sum,(rs.map (·.calls)).sum,people.size,({starts := #[], callers := people, score := fun _ => 0} : Arena).longest,jobs,false,alone,(rs.filter (·.late)).size⟩
   if starts.all (·.isEmpty) then
+    -- `Rule.check` gives such a rule no answer, so no state counts as valid. That says nothing about the constructor.
+    if let some q := ps.find? (·.invariants.any fun i => i.rule matches .sum .. && i.rule.whole?.isNone) then
+      return .error m!"the search cannot evaluate a sum over a part of the records, and an invariant of {q.name} has one"
     return .error (if a.scope == .life then m!"no call of the constructor of {p.name} succeeded, {noStart}"
       else m!"{", ".intercalate (ps.map (·.name))} could not be created together, {noStart}")
   let mut first : Option Nat := none

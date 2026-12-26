@@ -1515,6 +1515,21 @@ def seeming(root):
     need("=> True" in "\n".join(core_theorem.show([hidden], [])), f"the full form of a statement that hides an instance: {hidden}")
 
 
+def parts_of_a_table(root):
+    """An invariant with a sum over a part of the records: a theorem can use it, and the search says why it cannot start."""
+    folder = ROOT / "tests/core/theorems/parts"
+    write(root, {"Part.hence": (folder / "Part.hence").read_text(), "theorems/Parts.lean": (folder / "Parts.lean").read_text()})
+    code, found, said = run(root, search=5)
+    need(found, f"parts: {code}, {said}")
+    rows = {x["name"]: x for x in found["theorems"]}
+    need({n: x["errors"] for n, x in rows.items()} == {"units_le": [], "stays_empty": []}, f"the two theorems: {said}")
+    need(rows["units_le"]["status"] in ("proved", "conditional") and all(c["about"] == "history" for c in rows["units_le"]["conditions"]), f"a theorem from the invariant: {rows['units_le']}")
+    need({x["contract"]: x["invariants"] for x in found["contracts"]} == {"Part": "shown"}, f"the call keeps the sum: {found['contracts']}")
+    why = "the search cannot evaluate a sum over a part of the records, and an invariant of Part has one"
+    need(rows["stays_empty"]["status"] == "open" and rows["stays_empty"]["search"].get("why") == why, f"the reason of the search: {rows['stays_empty']}")
+    need("nobody can create" not in str(rows).lower() and "no call of the constructor" not in str(rows), f"nothing false about the constructor: {rows}")
+
+
 def together(root):
     """Theorems about several contracts are about the specifications only, and each of them says so."""
     code, found, said = run(pair(root))
@@ -1618,7 +1633,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, disguised=disguised, unreadable=unreadable, missing=missing, together=together, answers=answers, itself=itself, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed, seeming=seeming)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, disguised=disguised, unreadable=unreadable, missing=missing, together=together, answers=answers, itself=itself, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed, seeming=seeming, parts=parts_of_a_table)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.

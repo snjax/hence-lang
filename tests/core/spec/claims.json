@@ -1931,6 +1931,9 @@
  "tests/core/theorems/ordinary/Skimmer.hence": [
   "18 proved"
  ],
+ "tests/core/theorems/parts/Part.hence": [
+  "4 proved"
+ ],
  "tests/core/theorems/seeming/Money.hence": [
   "5 proved"
  ],

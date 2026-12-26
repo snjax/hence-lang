@@ -1,0 +1,6 @@
+contract Part {
+  entity Pool(id: uint256) { total: uint256 }
+  relation units(Pool, address): uint256
+  invariant each p: Pool, sum who in address { units(p, who) } == p.total
+  external join(p: Pool) { units(p, caller) += 1   p.total += 1 }
+}
