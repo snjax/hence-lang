@@ -344,25 +344,35 @@ def simpler (n : Nat) : List Nat :=
   let ten := 10 ^ ((toString n).length - 1)
   ([0,1,2,3,10,100,1000,10^6,ten/10^9,ten/1000,ten/10,ten,n/ten*ten,n/2,n/10*10,n-1].filter (· < n)).eraseDups
 
+/-- Ways to make all amounts smaller at once. -/
+def together : List (Nat → Nat) :=
+  [10,10^5,10^10].flatMap fun least =>
+    ([10^12,1000,10,2].flatMap fun d => [fun n => if n < least then n else n/d, fun n => if n < least then n else (n+d-1)/d]) ++
+    [10^9,1000,100,10].map fun digits => fun n => if n < least then n else
+      let unit := 10 ^ ((toString n).length - 1) / digits
+      if unit = 0 then n else n/unit*unit
+
 /-- Makes the numbers small, as long as every move still succeeds and the statement stays broken. -/
 def round (a : Arena) (l : Line) : Line := Id.run do
   let mut l := {l with moves := literal (replay a l).2}
   for _ in [0:12] do
     let before := l.moves
-    -- All large numbers together, since they often belong together.
-    for d in [10^12,1000,10,2] do
+    -- All amounts together, since they often belong together: first divided, then with a few digits only. Small numbers
+    -- are often rates or times, so there are attempts that leave them alone.
+    for f in together do
       let less : Amount → Amount
-        | .lit n => .lit (if n < 10 then n else n/d)
+        | .lit n => .lit (f n)
         | a => a
       let (l',_) := replay a {l with moves := l.moves.map fun m => {m with value := less m.value, args := m.args.map less, told := m.told.map less}}
       if l'.score > 0 && l'.moves.size = l.moves.size then l := l'
     for i in [0:l.moves.size] do
       let some first := l.moves[i]? | continue
-      if first.wait != 0 then
-        let (l',_) := replay a {l with moves := l.moves.set! i {first with wait := 0}}
-        if l'.score > 0 && l'.moves.size = l.moves.size then l := l'
+      for t in [0,1,3600,86400,30*86400,365*86400,first.wait/2,first.wait/(365*86400)*(365*86400),first.wait/86400*86400] do
+        if t < (l.moves[i]?.getD first).wait then
+          let (l',_) := replay a {l with moves := l.moves.set! i {(l.moves[i]?.getD first) with wait := t}}
+          if l'.score > 0 && l'.moves.size = l.moves.size then l := l'
       if !first.told.isEmpty then
-        let (l',_) := replay a {l with moves := l.moves.set! i {first with told := #[]}}
+        let (l',_) := replay a {l with moves := l.moves.set! i {(l.moves[i]?.getD first) with told := #[]}}
         if l'.score > 0 && l'.moves.size = l.moves.size then l := l'
       -- The arguments, the ether and the answers of others.
       let count := first.args.size
