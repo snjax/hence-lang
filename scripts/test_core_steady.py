@@ -15,9 +15,19 @@ from tempfile import TemporaryDirectory
 
 import core
 from backend.core.evm import keccak
-from test_core_layouts import assembled
+from test_core_layouts import CODES, assembled, push
 
 NAME = int.from_bytes(b"Name") << 224 | 2*len(b"Name")      # as Solidity keeps a text of up to 31 bytes
+
+
+def head(text):
+    """Where the label `:round` of TEXT stands once it is assembled: the head of the loop over the name."""
+    pc = 0
+    for w in text.split():
+        if w == ":round":
+            return pc
+        pc += 3 if w[0] == "@" else 1 if w[0] == ":" or w in CODES else len(push(int(w, 0)))
+    raise ValueError("no :round")
 
 
 def selector(signature):
@@ -48,20 +58,22 @@ SOURCE = f"""contract Named {{
   external view name() = "Name"
 }}
 """
-FAULTS = {      # what changes in the constructor, the runtime, the source or the places
-    "another name": {"constructor": (f"{NAME} 0 SSTORE", f"{NAME ^ 1 << 224} 0 SSTORE")},
-    "a longer name": {"constructor": (f"{NAME} 0 SSTORE", f"{NAME + 2} 0 SSTORE")},
-    "a method changes the name": {"runtime": ("1 SSTORE STOP", "1 SSTORE 0 0 SSTORE STOP")},
-    "a method changes the name after it was read": {"runtime": (":name 32 0 MSTORE 0 SLOAD", ":name 32 0 MSTORE 0 SLOAD 0 0 SSTORE")},
-    "a read after a write": {"runtime": (":name 32 0 MSTORE", ":name 32 0 MSTORE 6 0 SSTORE")},
-    "the word beside it": {"runtime": ("MSTORE 0 SLOAD", "MSTORE 1 SLOAD")},
-    "the answer has another name": {"source": ('= "Name"', '= "Fame"')},
-    "no invariant": {"source": (f"invariant word == {NAME}", "")},
-    "an invariant that does not fix the word": {"source": (f"word == {NAME}\n", f"word >= {NAME}\n")},
-    "an invariant about another field": {"source": (f"invariant word == {NAME}", f"invariant count == {NAME}")},
-    "the fields are exchanged": {"places": {"word": 1, "count": 0}},
-    "the constructor reads what it has written": {"constructor": ("0 SLOAD 255 AND", "CALLER 0 SSTORE 0 SLOAD 255 AND")},
-    "the constructor writes behind the name": {"constructor": (":done", ":done 1 7 SSTORE")},
+# What changes in the constructor, the runtime, the source or the places, and why the package is refused: the reason and a part of
+# the path and its goal. Path 1000 is the creation, 2 is bump() and 3 is name().
+FAULTS = {
+    "another name": {"why": ("condition", " 1000."), "constructor": (f"{NAME} 0 SSTORE", f"{NAME ^ 1 << 224} 0 SSTORE")},
+    "a longer name": {"why": ("condition", " 1000."), "constructor": (f"{NAME} 0 SSTORE", f"{NAME + 2} 0 SSTORE")},
+    "a method changes the name": {"why": ("condition", " 2."), "runtime": ("1 SSTORE STOP", "1 SSTORE 0 0 SSTORE STOP")},
+    "a method changes the name after it was read": {"why": ("condition", "view = false"), "runtime": (":name 32 0 MSTORE 0 SLOAD", ":name 32 0 MSTORE 0 SLOAD 0 0 SSTORE")},
+    "a read after a write": {"why": ("condition", "view = false"), "runtime": (":name 32 0 MSTORE", ":name 32 0 MSTORE 6 0 SSTORE")},
+    "the word beside it": {"why": ("condition", " 3."), "runtime": ("MSTORE 0 SLOAD", "MSTORE 1 SLOAD")},
+    "the answer has another name": {"why": ("condition", " 3."), "source": ('= "Name"', '= "Fame"')},
+    "no invariant": {"why": ("condition", " 3."), "source": (f"invariant word == {NAME}", "")},
+    "an invariant that does not fix the word": {"why": ("condition", " 3."), "source": (f"word == {NAME}\n", f"word >= {NAME}\n")},
+    "an invariant about another field": {"why": ("condition", " 1000."), "source": (f"invariant word == {NAME}", f"invariant count == {NAME}")},
+    "the fields are exchanged": {"why": ("condition", " 1000."), "places": {"word": 1, "count": 0}},
+    "the constructor reads what it has written": {"why": ("layout", "write outside the layout"), "constructor": ("0 SLOAD 255 AND", "CALLER 0 SSTORE 0 SLOAD 255 AND")},
+    "the constructor writes behind the name": {"why": ("layout", "write outside the layout"), "constructor": (":done", ":done 1 7 SSTORE")},
 }
 
 
@@ -93,7 +105,8 @@ def package(folder, fault):
         "layout": {"entries": [{"scalar": [0, 1]}], "tagBytes": 32, "fieldBits": 0},
         "places": {k: {"entry": 0, "field": f} for k, f in places.items()},
         "methods": [{"name": n, "signature": f"{n}()", "gas": {"max": 90_000}} for n in ("bump", "name")],
-        "idle": 1000, "cuts": [], "loops": [], "functions": [], "followed": True, "calls": [], "lines": []}))
+        # The engine follows the loop over the name round by round, as many as the invariant allows.
+        "idle": 1000, "cuts": [], "loops": [], "counted": [head(texts["runtime"])], "functions": [], "followed": True, "calls": [], "lines": []}))
     return source, out
 
 
@@ -116,9 +129,10 @@ def main():
                 for i, (name, fault) in enumerate({"as it is": {}, **FAULTS}.items())]
         for name, fault, run in runs:
             reason, goal = run.result()
-            ok = (reason is None) == (not fault)
+            ok = reason is None if not fault else reason == fault["why"][0] and fault["why"][1] in f" {goal}"
             failed += not ok
-            print(f"{'ok  ' if ok else 'FAIL'} {name}: {'verified' if reason is None else f'{reason}, {goal[:150]}'}", flush=True)
+            print(f"{'ok  ' if ok else 'FAIL'} {name}: {'verified' if reason is None else f'{reason}, {goal[:150]}'}"
+                  + ("" if ok or not fault else f"; expected {fault['why'][0]} with {fault['why'][1].strip()!r}"), flush=True)
     if failed:
         raise SystemExit(f"{failed} of {len(runs)} failed")
 
