@@ -89,6 +89,7 @@ SUITES = {
         (*PY, "scripts/test_core_command.py"),
         (*PY, "tests/core/order/test_order.py"),
         (*PY, "tests/core/machine/test_model.py"),
+        (*PY, "scripts/test_core_instructions.py"),
         (*PY, "scripts/test_core_mutants.py"),
         # The programs that count, each with a planted loss that it has to notice.
         (*PY, "scripts/test_core_counts.py"),
@@ -132,6 +133,7 @@ SUITES = {
         (*PY, "scripts/test_core_kept.py"),
         (*PY, "scripts/test_core_malicious.py"),
         (*PY, "scripts/test_core_keys.py"),
+        (*PY, "scripts/test_core_layouts.py"),
         (*PY, "scripts/test_core_short.py"),
         (*PY, "scripts/test_core_callees.py"),
         (*PY, "scripts/test_core_balance.py"),
