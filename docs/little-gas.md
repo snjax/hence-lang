@@ -56,6 +56,8 @@ deposit(uint256)  at most 72,995 gas
 
 **A limit is a part of the contract.** A call beyond it reverts, also one that pays back a debt. So choose a number far above every real amount, such as 2^112 for a token with 18 decimals. Write it as an invariant, so that every method can use it, and as a `require` above the formula.
 
+**Limits also let fields share a slot.** The compiler can put fields with the same keys into one slot if they take at most 256 bits together, and it does so where it expects cheaper calls. What limits a field is its type, such as `uint128`, or an invariant. Without a limit a `UInt` and a `uint256` take a slot each.
+
 **An exact answer for every amount up to 2^256 is a promise, and it has a price.** Our [Uniswap market](../examples/core/uniswap/Exchange.hence) makes it. The contract of 2018 does not: it refuses a trade if one of its products reaches 2^256. You can decide the same with one `require`:
 
 ```hence verified
@@ -264,11 +266,11 @@ These choices cost nothing or next to nothing, so make them for the reader:
 
 | You may know this from Solidity | In Hence |
 | --- | --- |
-| Order the fields so that small ones share a slot | The order has no meaning. **In this version every field has a slot of its own,** so a stored `uint8` is no cheaper than a `uint256` |
+| Order the fields so that small ones share a slot | The order has no meaning. **The compiler decides which fields share a slot,** as far as their types and [limits](#limit-the-numbers) leave room for it. In a contract with [upgrades](reference/upgrades.md) each field has a slot of its own |
 | `constant` | A [`const`](reference/expressions.md#constants) stands in the code |
 | `immutable` | **A field that only the constructor sets is read from the storage in this version,** up to 2,100 gas in each call |
 | `unchecked` | A check is left out where a proof shows that it can never fail |
-<!-- not accepted yet: shared slots (perf-slots) and constants in the code (perf-const). Then two rows change, and "Limit the numbers" gets a second reason: limits let fields share a slot. -->
+<!-- not accepted yet: constants in the code (perf-const). Then the row about `immutable` changes. -->
 
 ## Measure it
 
