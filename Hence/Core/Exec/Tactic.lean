@@ -2472,6 +2472,7 @@ private def sides (k : Known) (gs : List MVarId) (valid s : Expr) (usl : List Ex
           Blame.saying scene (.kept k.spec.invariants[n]?.toList) <| keepInvariant g t ps xs
         for ((g,t),n) in rest do
           Blame.saying scene (.kept k.spec.invariants[n]?.toList) <| keepInvariant g t (later ++ ps) xs
+    | `reach => if k.computed.isEmpty then discharge g else Blame.saying scene (.booked usl) <| discharge g
     | `keeps => Blame.saying scene (.kept (k.spec.invariants.filter (·.rule matches .grows ..))) <| discharge g
     | `alone =>
       let open_ := usl.filter fun u => (u.getArg! 2).isAppOf ``Spec.Delta.solve

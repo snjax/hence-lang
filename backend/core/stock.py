@@ -1370,6 +1370,11 @@ def lower(spec, gone=None):
         found = excess.Search(spec, probe.program()).find()
         if found:
             table, line = probe.large[found[0]]
+            trial = kept.Trial(probe, probe.program(), "constructor")
+            if worse := excess.Search(spec, trial.program, lambda storage: trial.breaks(table, storage)).find():
+                (rule, text), calls, _ = worse
+                raise IRError(f"line {line}: a call can break the invariant `{text}` in line {rule}, for example "
+                              f"{', then '.join(calls) or 'the constructor'}. Write a `require` for it where {table} changes")
             raise IRError(f"line {line}: {table} can need more than one word, for example after {', then '.join(found[1])}")
     kept.check(s, program)
     program.others = tuple(partial(lower, source, gone | {t: sums}) for t, *sums in computed.candidates(spec, gone))

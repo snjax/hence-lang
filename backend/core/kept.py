@@ -338,13 +338,32 @@ class Trial:
             if kind == "sum" and self.eval(a[1], storage) != sum(x for (_, _, t), x in storage.items() if t == a[0]):
                 return False
             if kind == "every":
-                from .stock import bound_of
-                seen = {k for _, ks, _ in storage for k in ks} | people | {0, 1}
-                tops = [bound_of(t) for t in a[0]]
-                sets = [range(b+1) if b is not None and b < 16 else [k for k in seen if b is None or k <= b] for b in tops]
-                if prod(map(len, sets)) > 5000 or any(self.eval(a[1], storage, env) != 1 for env in product(*sets)):
+                envs = self.records(a[0], storage, people)
+                if envs is None or any(self.eval(a[1], storage, env) != 1 for env in envs):
                     return False
         return True
+
+    def records(self, types, storage, people=frozenset()):
+        """The keys that a rule for every record is tried with, or None if there are too many."""
+        from .stock import bound_of
+        seen = {k for _, ks, _ in storage for k in ks} | people | {0, 1}
+        tops = map(bound_of, types)
+        sets = [range(b+1) if b is not None and b < 16 else [k for k in seen if b is None or k <= b] for b in tops]
+        return None if prod(map(len, sets)) > 5000 else product(*sets)
+
+    def breaks(self, table, storage):
+        """The first condition of an invariant that reads this field and does not hold, with its line."""
+        for i in self.spec["invariants"]:
+            kind, *a = i["rule"]
+            if kind not in ("holds", "every"):
+                continue
+            envs = [()] if kind == "holds" else self.records(a[0], storage) or ()
+            conditions = [c for c in self.gen.conjuncts(a[-1]) if table in tables_of(c)]
+            for env in envs:
+                for c in conditions:
+                    if self.eval(c, storage, env) == 0:
+                        return i["line"], spoken(c)
+        return None
 
     def grown(self, before, after):
         for i in self.spec["invariants"]:

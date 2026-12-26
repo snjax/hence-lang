@@ -2823,6 +2823,21 @@ A `UInt` has no upper limit, but a word of the storage has one. The report shows
   }
 ```
 
+### `` a call can break the invariant `count <= 100` in line 3, for example add(101). Write a `require` for it where count changes ``
+
+The invariant limits a field, and the method does not keep the limit. The code never adds a check by itself, since the call would then fail for a reason that is not in the source.
+
+```diff
+  contract A {
+    state count: UInt
+    invariant count <= 100
+    external add(n: UInt) {
++     require count + n <= 100 else "full"
+      count += n
+    }
+  }
+```
+
 ### `a constructor does not support a call of another contract yet. Write it into a method that works only once`
 
 While a contract is created, it cannot call others.

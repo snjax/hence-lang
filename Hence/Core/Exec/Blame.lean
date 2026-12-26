@@ -67,6 +67,9 @@ inductive Matter where
   | kept (of : List Spec.Invariant)
   /-- Whether there is another solution for these entries, each a table with its keys. -/
   | only (places : List (Expr × Expr))
+  /-- Whether the code's final state has the changes `updates` of the source. The code computes some fields from an
+  invariant, so if such a field does not get its value, the changes of the source break the invariant. -/
+  | booked (updates : List Expr)
 
 /-- An entry of a table as the source writes it, its keys as numbers and its value. -/
 private structure Entry where
@@ -108,6 +111,32 @@ private def Scene.possible (x : Scene) (s t : Spec.State) : Bool :=
     | .grows .. => x.first || keeps? s t i.rule != some false
     | r => keeps? s t r != some false
 
+/-- The entries after the changes of the source, and the tables of those that the source leaves open. `old` has the
+value before, and `code` the one that the code leaves. -/
+private def Scene.booked (x : Scene) (lctx : LocalContext) (known : Expr → Option Nat) (old code : Entry → Option Nat)
+    (updates : List Expr) : Option (List Entry × List String) := do
+  let steps ← updates.mapM fun u => do
+    let (``Spec.Update.mk,#[T,ks,d]) := u.getAppFnArgs | none
+    let e ← x.entry lctx known T ks none
+    let _ ← e.keys
+    let delta : Spec.Delta ← match d.getAppFnArgs with
+      | (``Spec.Delta.set,#[v]) => .set <$> number? known v
+      | (``Spec.Delta.add,#[v]) => .add <$> number? known v
+      | (``Spec.Delta.sub,#[v]) => .sub <$> number? known v
+      | (``Spec.Delta.solve,_) => some (.solve .only)
+      | _ => none
+    return (e,delta)
+  let mut done : List Entry := []
+  let mut open_ : List String := []
+  for (e,_) in steps do
+    if done.any fun d => d.table == e.table && d.keys == e.keys then continue
+    let ds := (steps.filter fun (d,_) => d.table == e.table && d.keys == e.keys).map (·.2)
+    if Spec.solved ds then
+      done := done ++ [{e with value := some (← code e)}]
+      open_ := e.table :: open_
+    else done := done ++ [{e with value := some (Spec.result ds (← old e))}]
+  return (done,open_)
+
 /-- The fields of the report. Numbers that do not show what they should are left out. -/
 private def Scene.describe (x : Scene) (lctx : LocalContext) (values : Array (Expr × Nat)) (sampled found : Bool) : Matter → Json := fun m =>
   let known := fun e => (values.find? (·.1 == e)).map (·.2)
@@ -116,13 +145,17 @@ private def Scene.describe (x : Scene) (lctx : LocalContext) (values : Array (Ex
     let (s,T,ks) ← read e
     if which s then x.entry lctx known T ks (some n) else none
   let before := given (· == x.before)
-  let written := if !x.after.isAppOfArity ``Spec.State.puts 2 then [] else
+  let left := if !x.after.isAppOfArity ``Spec.State.puts 2 then [] else
     (((x.after.getArg! 1).listLit?.map (·.2)).getD []).filterMap fun p => do
       let (``Prod.mk,#[_,_,T,p]) := p.getAppFnArgs | none
       let (``Prod.mk,#[_,_,ks,v]) := p.getAppFnArgs | none
       x.entry lctx known T ks (number? known v)
   let same := fun (a b : Entry) => a.table == b.table && (a.name == b.name || a.keys.isSome && a.keys == b.keys)
   let old := fun (e : Entry) => if x.first then some 0 else (before.find? (same e)).bind (·.value)
+  let source := match m with
+    | .booked us => x.booked lctx known old (fun e => (left.find? (same e)).bind (·.value)) us
+    | _ => none
+  let written := (source.map (·.1)).getD left
   let rows := written.map (fun e => (e.table,e.name,old e,e.value)) ++
     (before.filter fun e => !written.any (same e)).map fun e => (e.table,e.name,e.value,e.value)
   let (s,t) := (state (if x.first then [] else before),state (written ++ before))
@@ -147,6 +180,12 @@ private def Scene.describe (x : Scene) (lctx : LocalContext) (values : Array (Ex
     let is := if found && !guilty.isEmpty then guilty else is
     Json.mkObj [("invariants",.arr (is.map fun i => Json.mkObj [("line",i.line),
       ("condition",.str ((Spec.Claim.mk i.line i.rule []).print x.spec))]).toArray),("example",numbers ok is)]
+  | .booked _ =>
+    let guilty := x.spec.invariants.filter fun i => keeps? s t i.rule == some false &&
+      !((source.map (·.2)).getD []).any i.rule.reads
+    let shown := numbers (source.isSome && !guilty.isEmpty) guilty
+    if shown.isNull then .null else Json.mkObj [("invariants",.arr (guilty.map fun i => Json.mkObj [("line",i.line),
+      ("condition",.str ((Spec.Claim.mk i.line i.rule []).print x.spec))]).toArray),("example",shown)]
   | .only places =>
     let other := given fun s => s != x.before && s.fvarId?.any fun h => (lctx.find? h).any (·.userName.eraseMacroScopes == `t')
     let t' := state (other ++ before)
@@ -167,7 +206,9 @@ def saying {α : Type} (x : Scene) (m : Matter) (run : TacticM α) : TacticM α 
     let examples := (← (← Core.Tactic.Undecided.store).get).examples
     let found := (tags message).findSome? fun | .num `hence.example n => examples[n]? | _ => none
     let (at_,values,sampled) := found.getD (lctx,#[],false)
-    let text := (x.describe at_ values sampled found.isSome m).compress
+    let said := x.describe at_ values sampled found.isSome m
+    if said.isNull then throw e
+    let text := said.compress
     let told := MessageData.tagged (.str `hence.about text) message
     -- the kind of the outermost part tells others that the budget is used up
     throw <| .error ref (if e.isRuntime then .tagged message.stripNestedTags.kind told else told)

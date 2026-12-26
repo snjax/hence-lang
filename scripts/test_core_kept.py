@@ -4,6 +4,7 @@
 
 Each source of tests/core/small compiles without an open question about such an invariant. Without one of its
 conditions the compiler has to refuse it, name the invariant and show a call that breaks it. See backend/core/kept.py.
+The same holds for a field that outgrows its word although an invariant limits it: the invariant is the reason, not the word.
 """
 import json
 from pathlib import Path
@@ -25,6 +26,19 @@ FAULTS = [
     # With two coins the sum has no other entry that could hold the rest, so the example needs one in the coin itself.
     ("CoinsCleared", "require reserve[b] == 0", "", "sum(reserve) == held"),
     ("AboveTotal", "total += n", "total += 2 * n", "sum(Member.part) == total"),
+]
+
+# A body, the line and the text of the invariant, and the calls that the error shows.
+UNLIMITED = [
+    ("state count: UInt\n  invariant count <= 100\n  external add(n: UInt) { count += n }", 3, "count <= 100", "add(101)", "count"),
+    ("entity Member(who: address) { units: UInt }\n  invariant each m: Member, m.units <= 1000\n  external add(n: UInt) { Member(caller).units += n }",
+     3, "Member.units[a] <= 1000", "add(1001)", "Member.units"),
+    # Only the condition that limits the field is named, and not the other one of the same line.
+    ("state count, most: UInt\n  invariant most <= 10^30 && count <= most\n  external raise(n: UInt) { require n <= 10^30 && n >= most most = n }\n"
+     "  external add(n: UInt) { count += n }", 3, "count <= most", "add(3)", "count"),
+    ("state count: UInt\n  invariant count <= 100\n  constructor(n: UInt) { count = n * n }", 3, "count <= 100", "constructor(50)", "count"),
+    # Nothing limits this field.
+    ("state count, other: UInt\n  invariant other <= 100\n  external add(n: UInt) { count += n }", None, None, "add(2), then add(2^256-1)", "count"),
 ]
 
 
@@ -60,7 +74,12 @@ def main():
     (ROOT / ".work").mkdir(exist_ok=True)
     for fault in FAULTS:
         print(one(fault), flush=True)
-    print(f"kept: {len(FAULTS)} sources without a condition refused")
+    for body, line, rule, calls, field in UNLIMITED:
+        _, error = lower(f"contract C {{\n  {body}\n}}\n")
+        said = (f"a call can break the invariant `{rule}` in line {line}, for example {calls}. Write a `require` for it where {field} changes" if rule
+                else f"{field} can need more than one word, for example after {calls}")
+        assert error and error.partition(": ")[2] == said, f"expected: {said}\n     got: {error}"
+    print(f"kept: {len(FAULTS)} sources without a condition and {len(UNLIMITED)} without a limit refused")
 
 
 if __name__ == "__main__":

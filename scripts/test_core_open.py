@@ -102,6 +102,18 @@ ENTRY = """contract Entry {
   }
 }
 """
+# The code stores one of the two fields and computes the other from the invariant, so it never leaves the state that the source asks for.
+SEATS = """contract Seats {
+  state free, sold: UInt
+  invariant free + sold == 500
+  constructor() { free = 500 }
+  external sell(n: UInt) {
+    require n <= free else "sold out"
+    free -= n
+    sold += n
+  }
+}
+"""
 RULE = "contract Rule {\n  state top: UInt\n\n  invariant top <= 100\n}\n"
 HEIR = 'import "Rule.hence"\n\ncontract Heir extends Rule {\n  external set(n: UInt) { require n <= 101 top = n }\n}\n'
 
@@ -166,6 +178,11 @@ def main():
     breaks("a list as argument", 4, "size[left] <= size[right]", lambda s, t: t["size[0]"] <= t["size[1]"], PAIR, "set(uint256[2])")
     _, file = breaks("a rule of another file", 4, "top <= 100", lambda s, t: t["top"] <= 100, HEIR, "set(uint256)", Rule=RULE)
     assert Path(file).name == "Rule.hence", file
+
+    seats = lambda s, t: t["free"] + t["sold"] == 500
+    for forgotten in ("free -= n", "sold += n"):
+        breaks(f"without {forgotten}", 3, "free + sold == 500", seats, swapped(SEATS, f"    {forgotten}\n", ""), "sell(uint256)")
+    breaks("a wrong start of a computed field", 3, "free + sold == 500", seats, swapped(SEATS, "free = 500", "free = 400"), "constructor")
 
     # Two values of a field, and what the report advises
     rows, said = rejected(CAP)

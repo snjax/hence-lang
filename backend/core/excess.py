@@ -40,7 +40,9 @@ def show(n):
 
 
 class Search:
-    def __init__(self, spec, program, seed=0):
+    """With `broken`, a function of the storage, calls count that end in a state for which it returns something."""
+    def __init__(self, spec, program, broken=None, seed=0):
+        self.broken = broken
         self.spec, self.program, self.rng = spec, program, Random(seed)
         self.topic = program.events[EVENT].topic
         fixed = {n for n in constants(spec) if n <= MAX}
@@ -94,6 +96,8 @@ class Search:
             if not ok:
                 return None, w, a
             found = [int.from_bytes(d, "big") for _, t, d in w.logs if t and t[0] == self.topic]
+            if self.broken:
+                found = [x] if (x := self.broken(w.at(a).storage)) else []
         return found, w, a
 
     def step(self, m, state, places):
@@ -106,7 +110,7 @@ class Search:
         """The field and the calls of the shortest example, or None."""
         hits = []
         methods = [m for m in [*self.spec["methods"], self.spec["receive"]] if m and not m["view"]]
-        for _ in range(HISTORIES):
+        for _ in range(HISTORIES*(8 if self.broken else 1)):     # one call is often enough, and small numbers say more
             history = [self.step(self.spec["constructor"], [], PEOPLE)]
             found, w, a = self.run(history)
             for _ in range(CALLS):
