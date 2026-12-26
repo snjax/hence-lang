@@ -84,6 +84,10 @@ code,pre,.kicker,.tag {font-family:var(--mono)}
 .correct {background:#101b36;border-color:#101b36;color:#fff;--line:#354465;--highlight:#193d56;--accent:#73f2cd;--muted:#c0d0fc}
 .correct pre b {font-weight:400}
 article pre b {color:#a7baff}
+article pre i {color:#9fabc6;font-style:normal}
+article pre :is(ins,del,.language-diff span) {display:block;text-decoration:none;padding:0 8px;margin:0 -8px}
+article pre ins {background:#14423d}
+article pre del {background:#4a2338}
 .correct mark b,article pre strong {color:#79f3d3}
 .sample code {min-width:0}
 @container (width < 515px) {
@@ -234,7 +238,7 @@ article pre {white-space:pre-wrap;overflow-wrap:anywhere;background:#121c33;colo
 table {width:100%;border-collapse:collapse;font-size:15px;line-height:1.5}
 th,td {padding:10px 14px;text-align:left;vertical-align:top;overflow-wrap:normal}
 article :is(th,td) {overflow-wrap:break-word}
-article :is(th,td) code,.builds :is(th,td) {overflow-wrap:anywhere}
+article .builds :is(th,td) {overflow-wrap:anywhere}
 td {border-top:1px solid var(--line)}
 th {background:var(--paper)}
 article blockquote {border-left:3px solid var(--blue);padding-left:16px;margin:1.4em 0}
@@ -286,7 +290,9 @@ body:has(dialog[open]) {overflow:hidden}
   article table {font-size:clamp(12px,3.45vw,15px)}
   article :is(th,td) {padding:9px 5px}
   .numbers table,.receipts {font-size:clamp(10.5px,3vw,15px);letter-spacing:-.025em}
-  .numbers :is(th,td):first-child,.receipts :is(th,td):first-child {white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+  .numbers :is(th,td):first-child,.receipts :is(th,td):first-child {white-space:normal;line-height:1.25}
+  .numbers :is(th,td):first-child {overflow-wrap:anywhere}
+  .receipts :is(th,td):first-child {min-width:9em}
   .receipts :is(th,td) {padding:9px 3px}
   .numbers :is(th,td) {padding:9px 2px}
   footer .container {gap:14px;font-size:13px}

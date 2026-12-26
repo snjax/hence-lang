@@ -26,14 +26,15 @@ SECTIONS = {
         "docs/patterns/auctions.md": "Auctions and orders", "docs/patterns/vaults.md": "Money that grows",
         "docs/patterns/pools.md": "A pool", "docs/patterns/oracles.md": "Prices"},
     "Language reference": {
-        "docs/reference/index.md": "Overview and words", "docs/reference/source.md": "Source files", "docs/reference/state.md": "Contracts and state",
-        "docs/reference/types.md": "Types",
-        "docs/reference/methods.md": "Methods", "docs/reference/expressions.md": "Expressions",
-        "docs/reference/invariants.md": "Invariants",
-        "docs/reference/unknowns.md": "Unknown values", "docs/reference/calls.md": "Calls to other contracts",
+        "docs/reference/index.md": "Overview and words", "docs/reference/source.md": "Source files",
+        "docs/reference/types.md": "Types", "docs/reference/expressions.md": "Expressions",
+        "docs/reference/state.md": "Contracts and state", "docs/reference/invariants.md": "Invariants",
+        "docs/reference/methods.md": "Methods", "docs/reference/unknowns.md": "Unknown values",
+        "docs/reference/calls.md": "Calls to other contracts",
         "docs/reference/abi.md": "ABI", "docs/reference/reverts.md": "When a call reverts",
         "docs/reference/upgrades.md": "Upgrades"},
-    "Checking a specification": {"docs/checking/index.md": "Overview", "docs/checking/properties.md": "Properties"},
+    "Checking a specification": {"docs/checking/index.md": "Overview", "docs/checking/properties.md": "Properties",
+                                 "docs/checking/theorems.md": "Theorems"},
     "Tools": {"docs/cli.md": "Commands", "docs/messages.md": "Messages", "docs/troubleshooting.md": "Troubleshooting", "docs/gas.md": "Gas"},
     "Examples": {"docs/incidents.md": "DeFi incidents",
                  "docs/amm.md": "Balancer and Bunny"},
@@ -121,10 +122,35 @@ def language(fence):
     return fence.info.partition(" ")[0]
 
 
-def highlight(snippet):
-    code = re.sub(r"\b(external|view|uint256|UInt|bool|where|(?:min|max)(?=\s*\?)|nondecreasing|require|let|contract|curve|transition|invariant|state|constructor|entity|event|emit|error|else|return|address|indexed|const|if|true|do|update|interface)\b",
-                  r"<b>\1</b>", escape(snippet))
-    return code.replace("?", "<strong>?</strong>")
+def reserved():
+    """The reserved words of the language, from its grammar."""
+    rule = re.search(r"^reserved +=(.*?) \.$", (ROOT/"docs/reference/hence.ebnf").read_text(), re.M | re.S)
+    return set(re.findall(r'"(\w+)"', rule[1]))
+
+
+# Words that are free as names, but have a meaning where the pages show them. The last ones are of Solidity.
+HENCE = reserved() | set("""UInt address bool uint256 bytes32 String property extends using nondecreasing sum pay emit paid
+                            do update mapping""".split())
+LEAN = set("import open theorem example by forall fun let have show refute hence_import def".split())
+TOKEN = re.compile(r'(?P<comment>//.*|/--[\s\S]*?-/)|(?P<text>"[^"\n]*")|(?P<word>[A-Za-z_]\w*)|(?P<unknown>\?)|[\s\S]')
+
+
+def highlight(snippet, words=HENCE):
+    def one(m):
+        shown = escape(m[0])
+        if m["comment"]:
+            return f"<i>{shown}</i>"
+        if m["unknown"]:
+            return "<strong>?</strong>"
+        chosen = m["word"] in {"min", "max"} and words is HENCE and re.match(r"\s*\?", snippet[m.end():])
+        return f"<b>{shown}</b>" if m["word"] in words or chosen else shown
+    return TOKEN.sub(one, snippet)
+
+
+def changes(snippet):
+    """Lines that go and lines that come."""
+    tags = {"-": "del", "+": "ins"}
+    return "".join(f"<{tag}>{highlight(line)}</{tag}>" for line in snippet.split("\n") for tag in [tags.get(line[:1], "span")])
 
 
 class Document:
@@ -268,10 +294,12 @@ def render(doc, docs, files, out, repo, revision, prefix):
         if t.type != "fence":
             continue
         t.info = language(t)
-        if t.info not in {"hence", "lean"}:
+        if t.info not in {"hence", "lean", "diff"}:
             continue
         t.type = "html_block"
-        t.content = f'<pre><code class="language-{t.info}">{highlight(t.content.rstrip())}</code></pre>\n'
+        source = t.content.rstrip()
+        code = changes(source) if t.info == "diff" else highlight(source, LEAN if t.info == "lean" else HENCE)
+        t.content = f'<pre><code class="language-{t.info}">{code}</code></pre>\n'
     content = MD.renderer.render(doc.tokens, MD.options, {})
     content = content.replace("<table>", '<div class="scroll-table" tabindex="0"><table>').replace("</table>", "</table></div>")
     if doc.file == "docs/gas.md":
