@@ -2,7 +2,7 @@
 
 A specification says what a contract does, and the compiler chooses the code. So most of what you know about cheap Solidity is not your task here. **What stays your decision is which values exist, how far they can grow, and what a caller learns from a refusal.** This page shows what these decisions cost.
 
-The numbers below an example are from its report by `hence build`: proved bounds for one call, without the price of the transaction itself. Those about Lender and 3pool were measured on a test chain. The bound of the constructor contains the price of the code, 200 gas for each byte. Build two versions and compare their reports, and you know the price of a line.
+The numbers below an example are from its report by `hence build`: proved bounds for one call, without the price of the transaction itself. Those about Lender, 3pool and the Uniswap market were measured on a test chain. The bound of the constructor contains the price of the code, 200 gas for each byte. Build two versions and compare their reports, and you know the price of a line.
 
 ## Limit the numbers
 
@@ -55,6 +55,9 @@ deposit(uint256)  at most 72,995 gas
 ```
 
 **A limit is a part of the contract.** A call beyond it reverts, also one that pays back a debt. So choose a number far above every real amount, such as 2^112 for a token with 18 decimals. Write it as an invariant, so that every method can use it, and as a `require` above the formula.
+
+The [Uniswap market](../examples/core/uniswap/Exchange.hence) promises an exact price for every amount up to 2^256. A version that refuses the same huge amounts as the contract of 2018 needed 257,354 gas less for the deployment, and 470 to 2,438 less for each trade. We kept the promise. Whether yours is worth its price is a question about the protocol.
+<!-- next/perf.md, perf-spec, 26 December, compiled with 472225d35, 27 calls. The narrower version has no certificate. -->
 
 ## Store what happened, not what follows
 
@@ -120,6 +123,8 @@ rate()  at most 2,205 gas
 
 Our [Lender](../examples/core/Lender.hence) stores a toll, a thousandth of the loan. As a [`function`](reference/expressions.md#formulas) in place of a field it saves 17,862 gas for each loan, with the same answers.
 
+**An event needs no old value.** `emit Moved(level, next)` costs 267 gas more in each call than `emit Moved(next)`, and the event before has already told what `level` was.
+
 **You need not avoid sums and multiples.** If an invariant gives a field as a sum, a difference or a multiple of others, as in `sold + open == 500` or `fee == sold * 3`, the compiler can leave it out of the storage. We built a sale with all three fields and one with `sold` alone, and got the same bytes. Write the one that is easier to read.
 
 **Keep a total that guards money.** `sum(Saver.balance) == held` is the rule that [finds a forgotten debit](specifications.md#keep-books). In this version `held` costs a slot, up to 22,100 gas when it was 0 before and 5,000 otherwise, even if nothing but the rule reads it. That is the price of the check, and it is worth paying. A later version will leave such totals out of the storage, so keep them in the text.
@@ -177,13 +182,15 @@ contract Door {
 constructor  at most 90,132 gas
 ```
 
+In a small contract with four reasons, each text of up to 32 characters added about 9,200 gas to the constructor, each one of up to 64 about 18,100, and each named error about 2,900.
+
 A call that succeeds costs almost the same with both. An error can also carry a value, as `Full` does here. A text is easier to read in a wallet that doesn't know your contract.
 
 ## Ask the same question in the same words
 
 If two methods contain the same formula, the compiler can put it into the code once. In a small pool we wrote a price twice, and then once as a [`transition`](reference/methods.md#transitions): the bytes were the same.
 
-It does not see that two different formulas always have the same answer. If a deposit and a withdrawal need the same number, describe it with the same condition in both, best in one `transition` with a name. In a trial with [3pool](../examples/core/ThreePool.hence), one shared transition in place of three similar conditions saved 820,749 of 3,790,978 gas for the deployment, and all calls of the test gave the same answers. This is a measurement, and the variant has no certificate yet.
+It does not see that two different formulas always have the same answer. If a deposit and a withdrawal need the same number, describe it with the same condition in both, best in one `transition` with a name. In a trial with [3pool](../examples/core/ThreePool.hence), one shared transition in place of three similar conditions saved 820,749 of 3,790,978 gas for the deployment and 2,106 to 6,900 in each call that uses it, and all calls of the test gave the same answers. This is a measurement, and the variant has no certificate yet.
 
 **Let the transition return the finished number,** such as the payout, and not a step on the way that each caller has to continue. In the same trial the second form made the calls dearer.
 <!-- perf-spec, 26 December, on 37517d5c6, next/perf.md: compiled, all paths of four methods proved. Not in an accepted source. Returning the raw solution made the 30 calls 40,009 dearer than the finished quantity did. Lender's toll and CurveLP's order: verified on perf/spec, not in the accepted sources either. -->
@@ -195,6 +202,15 @@ If the answer to one question makes a second one needless, put the second one in
 This holds for an `if`. The order of the `require` lines [decides which error a caller gets](reference/reverts.md#the-first-reason-counts), so it is a part of your contract.
 
 **Keep simple facts, even if they look needless.** `require x > 0` costs a few gas, and it can spare the compiler more than that. Without such a line for the reserves the calls of 3pool became dearer.
+
+## Choose the clearest text
+
+These choices cost nothing or next to nothing, so make them for the reader:
+
+* **A `transition` or its lines written out.** In Escrow, CurveLP and the Uniswap market both forms gave the same bytes.
+* **The order of the changes, and of conditions without a reason.** We turned it round in five contracts. Two kept the same bytes and one the same size. The largest difference was in [CurveLP](../examples/core/CurveLP.hence): with the two changes of `burnFrom` in the other order, its code is 34 bytes shorter, and the bound for a call is 47 gas higher.
+* **A rounding in the middle of a formula.** One division less saved 11 gas in a call, as long as all products fit into one word. So round where the protocol means it.
+<!-- Compiled on bbac39ebc by core-release: Escrow, CurveLP, Vesting, Collectible, Savings. Bounds proved for both forms of CurveLP. The market and the rounding: perf-spec, next/perf.md. -->
 
 ## What the compiler does for you
 
