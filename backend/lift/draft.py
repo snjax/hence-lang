@@ -5,6 +5,7 @@ where they fit or where the code has tested that they do. Everything else is wri
 hides that something can wrap. Lines with TODO are what the language or this program cannot say.
 """
 import itertools
+import re
 
 from ..core.evm import selector, topic
 from . import families, term
@@ -29,6 +30,36 @@ def constant(head, words, apart):
         data, head = (data, head >> 1) if head & 1 else (head.to_bytes(32, "big")[:31], (head & 255) >> 1)
     text = data[:head]
     return text.decode() if len(text) == head and text.isascii() and text.decode().isprintable() and not set(text) & set(b'"\\\\') else None
+
+
+def statements(lines, pad):
+    """The lines as whole statements, each one a list."""
+    out = []
+    for x in lines:
+        text = x if isinstance(x, str) else x[1]+"let"
+        if text.startswith(pad) and text[len(pad):len(pad)+1] not in (" ", "}", "") or not out:
+            out.append([])
+        out[-1].append(x)
+    return out
+
+
+def bound(parts):
+    """The names that these statements introduce."""
+    return {n for part in parts for x in part if isinstance(x, str) for m in re.finditer(r"\blet \(?([\w, ]+)\)? =", x) for n in m[1].split(", ")}
+
+
+def choice(p, c, left, right, pad):
+    """Two ways as an `if`. What both do at the end stands behind it, unless it needs a name that only one way introduces."""
+    a, b = statements(left, pad+"  "), statements(right, pad+"  ")
+    k = next((i for i in range(min(len(a), len(b))) if a[-1-i] != b[-1-i]), min(len(a), len(b)))
+    while k:
+        used = {n for part in a[len(a)-k:] for x in part if isinstance(x, str) for n in re.findall(r"\w+", x)}
+        if not used & bound(a[:len(a)-k]+b[:len(b)-k]):
+            break
+        k -= 1
+    left, right = ([x for part in parts[:len(parts)-k] for x in part] for parts in (a, b))
+    out = [f"{pad}if {p.test(c, bool(left))} {{", *(left or right), *([f"{pad}}} else {{", *right] if left and right else []), f"{pad}}}"] if left or right else []
+    return out + [x[2:] if isinstance(x, str) else (x[0], x[1][2:]) for part in a[len(a)-k:] for x in part]
 
 
 def ahead(b):
@@ -788,21 +819,14 @@ class Draft:
                         there = []
                         left, right = self.block(yes, q, pad+"  ", place, there), self.block(no, r, pad+"  ", place, there)
                         if there and (both := p.merged(there)):
-                            if left or right:
-                                out += [f"{pad}if {p.test(c, bool(left))} {{", *(left or right), *([f"{pad}}} else {{", *right] if left and right else []), f"{pad}}}"]
+                            out += choice(p, c, left, right, pad)
                             b, p = place, both
                             continue
                         q, r = p.copy(), p.copy()
                         q.learn(c, True)
                         r.learn(c, False)
                     left, right = self.block(yes, q, pad+"  "), self.block(no, r, pad+"  ")
-                    if left == right:       # they differ only in the memory that they use
-                        return out + [x[2:] if isinstance(x, str) else (x[0], x[1][2:]) for x in left]
-                    out.append(f"{pad}if {p.test(c)} {{")
-                    out += left
-                    if right:
-                        out += [f"{pad}}} else {{", *right]
-                    return [*out, f"{pad}}}"]
+                    return out + choice(p, c, left, right, pad)
             except Unsaid as x:
                 return [*out, f"{pad}// TODO pc {b.last}: {x}"]
 
