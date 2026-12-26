@@ -372,14 +372,17 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
       rw [ite_eq_right full]
       have data := h.returns (by simpa [k] using out)
       refine ⟨data,r,flow,Spec.create_valid flow,logs,?_⟩
-      rw [← state.holds]
+      have good : Spec.Proper P.spec r.state := by
+        have := Spec.create_holds (Package.housed_keyed complete) (c := ctx σ.base σ.frame)
+          (by rw [h.base,h.frame]; exact h.lawful.real) (supplied P init.length σ)
+        rw [flow] at this; exact this
       have epoch : l.state.epoch = 0 := by
         unfold Leaf.plain at plain
         simp only [Bool.and_eq_true,decide_eq_true_eq] at plain
         exact plain.1.1
-      have stand := stand once
-      unfold Leaf.tables Val.tables at stand
-      rw [epoch,ite_eq_left rfl,h.bare] at stand
+      have stand := stand once r.state
+        (by unfold Leaf.tables Val.tables; rw [epoch,ite_eq_left rfl]; exact state) (.of_proper good)
+      rw [epoch,h.bare] at stand
       rwa [show σ.store 0 = fun _ => 0 from h.blank] at stand
   · cases run
 

@@ -1,6 +1,7 @@
 import Hence.Core.Exec.Statement
 import Hence.Core.Spec.Computed
 import Hence.Core.Spec.Keys
+import Hence.Core.Spec.Bounds
 
 /-! Where the fields of a specification are in the storage, as computed from the package. -/
 namespace Hence.Core
@@ -35,20 +36,26 @@ def Package.placed (P : Package) (t : Spec.Table) : Bool :=
   t.value.pieces.all fun part => P.places.any fun (name,p) =>
     name == t.name && p.part == part && (P.layout.entries[p.entry]?).any (·.hosts t.keys p.field)
 
-/-- So many bits hold every value of this type. A number without a bound needs a word of its own. -/
-def Spec.Ty.bits (t : Spec.Ty) : Nat := match t.bound with
-  | some b => (b-1).log2+1
-  | none => 256
+/-- So many bits hold every number below `b`. -/
+def bitsBelow (b : Nat) : Nat := (b-1).log2+1
 
-/-- How many bits of its word this place takes. -/
+/-- How many bits of its word this place takes. The type of a table and the invariants limit its values. A number
+without such a limit needs a word of its own. -/
 def Package.room (P : Package) (T : String) (p : Place) : Nat := match p.part with
-  | .whole => ((P.spec.tables.find? (·.name == T)).map (·.value.bits)).getD 256
+  | .whole => match P.spec.tables.filter (·.name == T) with
+    | [t] => ((t.limit P.spec).map bitsBelow).getD 256
+    | _ => 256
   | _ => 256
 
-/-- These two places share no bit. -/
+/-- What limits the keys of a table. -/
+def Package.ranges (P : Package) (T : String) : List (List (Option Nat)) :=
+  (P.spec.tables.filter (·.name == T)).map fun t => t.keys.map (·.bound)
+
+/-- These two places share no bit. If they share a word, their tables have the same keys: an invariant limits a value
+only for keys of the right types. -/
 def Package.apart (P : Package) (x y : String × Place) : Bool :=
-  x.2.entry != y.2.entry || x.2.field != y.2.field ||
-    x.2.shift + P.room x.1 x.2 ≤ y.2.shift || y.2.shift + P.room y.1 y.2 ≤ x.2.shift
+  x.2.entry != y.2.entry || x.2.field != y.2.field || (P.ranges x.1 == P.ranges y.1 &&
+    (x.2.shift + P.room x.1 x.2 ≤ y.2.shift || y.2.shift + P.room y.1 y.2 ≤ x.2.shift))
 
 /-- This table without keys has a cell and is not `t`. -/
 def Package.beside (P : Package) (t : Spec.Table) (T : String) : Bool :=

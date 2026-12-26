@@ -66,6 +66,11 @@ structure Leaf.Placed (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.S
 structure Leaf.Assumes (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop extends
     l.Placed P σ s where
   valid : Spec.Valid P.spec s
+  keyed : Spec.Keyed P.spec s
+  real : (ctx σ.base σ.frame).Real
+
+theorem Leaf.Assumes.proper {P : Package} [Hash] {l : Leaf} {σ : Val} {s : Spec.State} (h : l.Assumes P σ s) :
+    Spec.Proper P.spec s := ⟨h.valid,h.keyed⟩
 
 def Leaf.Good (P : Package) (l : Leaf) : Prop :=
   ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → l.Fulfills P σ s
@@ -159,7 +164,8 @@ theorem entry_sound (ready : P.Ready asked a j s left) (phys : Physical a f) (fu
   obtain ⟨⟨ep,out⟩,tw⟩ := shape
   have assume (x : ∀ b ∈ l.state.asks, b.bytes σ ∈ σ.asked) : l.Assumes P σ s :=
     ⟨⟨wf',holds,x,by rw [asks]; exact safe,
-     by rw [asks,frame,base,phys.owner,rests]; exact ready.stands,by rw [base]; exact ready.tick⟩,ready.valid⟩
+     by rw [asks,frame,base,phys.owner,rests]; exact ready.stands,by rw [base]; exact ready.tick⟩,ready.valid,ready.keyed,
+     by rw [base,frame]; exact phys.real funds ether⟩
   cases ends with
   | short o low =>
     exact ⟨_,s,open_.trans o,.short (Nat.lt_of_lt_of_le (frame ▸ low)

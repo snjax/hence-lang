@@ -1,5 +1,6 @@
 import Hence.Core.Exec.Placed
 import Hence.Core.Exec.Text
+import Hence.Core.Spec.Keyed
 
 /-! One word of the storage can hold several values. Each has bits of its own, so every one can be found in the word. -/
 namespace Hence.Core
@@ -95,12 +96,11 @@ theorem Package.housed_parted (ok : P.housed = true) : P.Parted := by
   exact ⟨ok.1.1,ok.1.2.1,ok.1.2.2⟩
 
 theorem Package.apart_symm {x y : String × Place} (h : P.apart x y = true) : P.apart y x = true := by
-  simp only [Package.apart,Bool.or_eq_true,bne_iff_ne,decide_eq_true_eq,ne_eq] at h ⊢
-  rcases h with ((h | h) | h) | h
-  · exact .inl (.inl (.inl (Ne.symm h)))
-  · exact .inl (.inl (.inr (Ne.symm h)))
-  · exact .inr h
-  · exact .inl (.inr h)
+  simp only [Package.apart,Bool.or_eq_true,Bool.and_eq_true,bne_iff_ne,decide_eq_true_eq,beq_iff_eq,ne_eq] at h ⊢
+  rcases h with (h | h) | ⟨h,k⟩
+  · exact .inl (.inl (Ne.symm h))
+  · exact .inl (.inr (Ne.symm h))
+  · exact .inr ⟨h.symm,k.symm⟩
 
 theorem pairwise_two {α : Type} {R : α → α → Prop} (symm : ∀ {a b}, R a b → R b a) {l : List α} (h : l.Pairwise R) {x y : α}
     (hx : x ∈ l) (hy : y ∈ l) (ne : x ≠ y) : R x y := by
@@ -134,16 +134,26 @@ theorem Package.Parted.bits (h : P.Parted) {x y : String × Place} {e f : Nat} (
   obtain ⟨mx,ex,fx⟩ := among_iff.mp hx
   obtain ⟨my,ey,fy⟩ := among_iff.mp hy
   have := h.two mx my ne
-  simpa [Package.apart,ex,ey,fx,fy] using this
+  simp only [Package.apart,ex,ey,fx,fy,bne_self_eq_false,Bool.false_or,Bool.and_eq_true,Bool.or_eq_true,decide_eq_true_eq] at this
+  exact this.2
+
+/-- The tables of one word have the same keys. -/
+theorem Package.Parted.ranges (h : P.Parted) {x y : String × Place} {e f : Nat} (hx : x ∈ P.among e f) (hy : y ∈ P.among e f)
+    (ne : x ≠ y) : P.ranges x.1 = P.ranges y.1 := by
+  obtain ⟨mx,ex,fx⟩ := among_iff.mp hx
+  obtain ⟨my,ey,fy⟩ := among_iff.mp hy
+  have := h.two mx my ne
+  simp only [Package.apart,ex,ey,fx,fy,bne_self_eq_false,Bool.false_or,Bool.and_eq_true,beq_iff_eq] at this
+  exact this.1
 
 theorem Package.room_pos (T : String) (p : Place) : 0 < P.room T p := by
   unfold Package.room
   split
-  · cases P.spec.tables.find? (·.name == T) with
-    | none => decide
-    | some t =>
-      change 0 < t.value.bits
-      unfold Spec.Ty.bits; split <;> omega
+  · split
+    · next t _ => cases t.limit P.spec with
+      | none => decide
+      | some b => exact Nat.succ_pos _
+    · decide
   · decide
 
 /-- Each value fits the bits of its place. -/
@@ -227,52 +237,69 @@ theorem Package.Parted.alone (h : P.Parted) {x : String × Place} {e f : Nat} (h
     rw [a,b] at nodup
     exact absurd List.mem_cons_self (List.nodup_cons.mp nodup).1
 
-/-- A value of a type with a bound fits its bits. -/
-theorem _root_.Hence.Core.Spec.Ty.bits_has {t : Spec.Ty} {v b : Nat} (bound : t.bound = some b) (h : t.has v = true) :
-    v < 2^t.bits := by
-  unfold Spec.Ty.has at h
-  rw [bound,Option.all_some,decide_eq_true_eq] at h
-  unfold Spec.Ty.bits
-  rw [bound]
+theorem bitsBelow_lt {v b : Nat} (h : v < b) : v < 2^bitsBelow b := by
   have : v ≤ b-1 := by omega
   exact Nat.lt_of_le_of_lt this Nat.lt_log2_self
 
-/-- The word of a table whose places are all known: the table is among those of the specification. -/
-theorem Package.room_whole {T : String} {p : Place} (whole : p.part = .whole) (narrow : P.room T p < 256) :
-    ∃ t ∈ P.spec.tables, t.name = T ∧ P.room T p = t.value.bits ∧ ∃ b, t.value.bound = some b := by
+/-- A place that leaves room for others belongs to the only table of its name, and this table has a limit. -/
+theorem Package.room_limit {T : String} {p : Place} (narrow : P.room T p < 256) : p.part = .whole ∧
+    ∃ t b, P.spec.tables.filter (·.name == T) = [t] ∧ t.name = T ∧ t.limit P.spec = some b ∧ P.room T p = bitsBelow b := by
   unfold Package.room at narrow ⊢
-  rw [whole] at narrow ⊢
-  dsimp only at narrow ⊢
-  cases found : P.spec.tables.find? (·.name == T) with
-  | none => rw [found] at narrow; exact absurd narrow (by decide)
-  | some t =>
-    rw [found] at narrow
-    refine ⟨t,List.mem_of_find?_eq_some found,by simpa using List.find?_some found,rfl,?_⟩
-    change t.value.bits < 256 at narrow
-    unfold Spec.Ty.bits at narrow
-    cases e : t.value.bound with
-    | none => rw [e] at narrow; exact absurd narrow (by decide)
-    | some b => exact ⟨b,rfl⟩
-
-theorem Package.room_whole' {T : String} {p : Place} (narrow : P.room T p < 256) : p.part = .whole := by
-  unfold Package.room at narrow
   split at narrow
-  · assumption
+  · next whole =>
+    refine ⟨whole,?_⟩
+    split at narrow
+    · next t one =>
+      cases e : t.limit P.spec with
+      | none => rw [e] at narrow; exact absurd narrow (by decide)
+      | some b =>
+        have mem : t ∈ P.spec.tables.filter (·.name == T) := by rw [one]; exact List.mem_cons_self
+        exact ⟨t,b,one,by simpa using (List.mem_filter.mp mem).2,e,rfl⟩
+    · exact absurd narrow (by decide)
   · exact absurd narrow (by decide)
 
-/-- In a state whose entries have their types, every value fits, unless it has a whole word and is alone there. -/
-theorem Package.Parted.fitting (h : P.Parted) {s : Spec.State} (typed : ∀ t ∈ P.spec.tables, ∀ ks, t.value.has (s t.name ks) = true)
-    {c : Storage.Cell} : P.Fitting (Exec.spread s) c ∨ ∃ x, P.among c.entry c.field = [x] ∧ x.2.shift = 0 := by
+/-- The only table of its name. -/
+theorem only_table {ts : List Spec.Table} {T : String} {t u : Spec.Table} (one : ts.filter (·.name == T) = [t]) (mem : u ∈ ts)
+    (name : u.name = T) : u = t :=
+  List.mem_singleton.mp (one ▸ List.mem_filter.mpr ⟨mem,by simpa using name⟩)
+
+/-- In a state that a call can find, a value fits its place whatever words its keys are. -/
+theorem Package.room_proper {s : Spec.State} (good : Spec.Proper P.spec s) {T : String} {p : Place} (narrow : P.room T p < 256)
+    {ks : List Nat} (small : ∀ k ∈ ks, k < modulus) : p.part.of (s T ks) < 2^P.room T p := by
+  obtain ⟨whole,t,b,one,name,limit,is⟩ := P.room_limit narrow
+  rw [is,whole]
+  change s T ks < _
+  by_cases z : s T ks = 0
+  · rw [z]; exact Nat.two_pow_pos _
+  obtain ⟨u,mem,same,suit⟩ := good.2 T ks z
+  obtain rfl := only_table one mem same
+  exact bitsBelow_lt (name ▸ Spec.Table.limit_holds good.1 limit (suit.fits small))
+
+/-- If the keys are of the types of one table in this word, every value there fits, unless one has the whole word and is
+alone there. -/
+theorem Package.Parted.fitting (h : P.Parted) {s : Spec.State} (valid : Spec.Valid P.spec s) {c : Storage.Cell}
+    {x : String × Place} (hx : x ∈ P.among c.entry c.field) {t : Spec.Table} (mem : t ∈ P.spec.tables) (name : t.name = x.1)
+    (keys : Spec.Bounded (t.keys.map (·.bound)) c.keys) :
+    P.Fitting (Exec.spread s) c ∨ ∃ x, P.among c.entry c.field = [x] ∧ x.2.shift = 0 := by
   by_cases wide : ∃ x ∈ P.among c.entry c.field, 256 ≤ P.room x.1 x.2
   · obtain ⟨x,hx,wide⟩ := wide
     exact .inr ⟨x,h.alone hx wide⟩
-  refine .inl fun x hx => ?_
-  have narrow : P.room x.1 x.2 < 256 := Nat.not_le.mp fun le => wide ⟨x,hx,le⟩
-  have whole := P.room_whole' narrow
-  obtain ⟨t,mem,name,is,b,bound⟩ := P.room_whole whole narrow
-  rw [is,← name]
-  change (x.2.part.of (s t.name c.keys)) < _
-  rw [whole]
-  exact Spec.Ty.bits_has bound (typed t mem c.keys)
+  have narrow (y) (hy : y ∈ P.among c.entry c.field) : P.room y.1 y.2 < 256 := Nat.not_le.mp fun le => wide ⟨y,hy,le⟩
+  refine .inl fun y hy => ?_
+  obtain ⟨whole,u,b,one,called,limit,is⟩ := P.room_limit (narrow y hy)
+  have fit : Spec.Bounded (u.keys.map (·.bound)) c.keys := by
+    by_cases e : x = y
+    · subst e; exact only_table one mem name ▸ keys
+    obtain ⟨_,v,_,only,_⟩ := P.room_limit (narrow x hx)
+    have : t = v := only_table only mem name
+    subst this
+    have same := h.ranges hx hy e
+    unfold Package.ranges at same
+    rw [one,only] at same
+    have same : t.keys.map (·.bound) = u.keys.map (·.bound) := (List.cons.inj same).1
+    exact same ▸ keys
+  rw [is,whole]
+  change s y.1 c.keys < _
+  exact bitsBelow_lt (called ▸ Spec.Low.valid valid _ _ _ fit b limit)
 
 end Hence.Core

@@ -19,17 +19,15 @@ CUT, PUT = 11, 22                       # taking one field out of a word, and pu
 
 # Widths
 
-def least(e, low):
-    """A number that the value of an expression never goes below."""
+# The same rules as in Hence/Core/Spec/Bounds.lean, which proves them.
+
+def least(e):
+    """A number that the value of an expression never goes below, whatever the fields are."""
     if isinstance(e, int):
         return e
-    if e[0] == "read":
-        return low.get(place(e), 0)
     if e[0] in ("add", "mul"):
-        a, b = least(e[1], low), least(e[2], low)
+        a, b = least(e[1]), least(e[2])
         return a+b if e[0] == "add" else a*b
-    if e[0] == "ite":
-        return min(least(e[2], low), least(e[3], low))
     return 0
 
 
@@ -38,7 +36,7 @@ def place(e):
     return e[1], tuple(k if isinstance(k, int) else None if k[0] == "var" else "?" for k in e[2])
 
 
-def limit(e, top, low, out):
+def limit(e, top, out):
     """Note what `e <= top` says about the values that e reads."""
     if isinstance(e, int) or top < 0:
         return
@@ -48,14 +46,14 @@ def limit(e, top, low, out):
         if "?" not in p[1] and len({str(k) for k in e[2] if isinstance(k, list)}) == sum(isinstance(k, list) for k in e[2]):
             out[p] = min(out.get(p, MAX), top)
     elif op == "add":
-        limit(a[0], top-least(a[1], low), low, out)
-        limit(a[1], top-least(a[0], low), low, out)
+        limit(a[0], top-least(a[1]), out)
+        limit(a[1], top-least(a[0]), out)
     elif op == "mul":
         for x, y in (a, a[::-1]):
-            if n := least(y, low):
-                limit(x, top//n, low, out)
+            if n := least(y):
+                limit(x, top//n, out)
     elif op == "div" and isinstance(a[1], int) and a[1]:
-        limit(a[0], (top+1)*a[1]-1, low, out)
+        limit(a[0], (top+1)*a[1]-1, out)
 
 
 def most(e, tops):
@@ -84,15 +82,12 @@ def widths(spec):
     typed = {n: bound_of(t["value"]) for n, t in tables.items()}
     claims = [c for i in spec["invariants"] if i["rule"][0] in ("holds", "every")
               for c in Stock.conjuncts(i["rule"][-1]) if isinstance(c, list) and c[0] in ("le", "lt", "eq")]
-    low, tops = {}, {(n, (None,)*len(tables[n]["keys"])): b for n, b in typed.items() if b is not None}
-    for c in claims:
-        if c[0] in ("le", "lt") and isinstance(c[1], int) and isinstance(c[2], list) and c[2][0] == "read":
-            low[place(c[2])] = max(low.get(place(c[2]), 0), c[1]+(c[0] == "lt"))
+    tops = {(n, (None,)*len(tables[n]["keys"])): b for n, b in typed.items() if b is not None}
     for _ in range(3):      # a bound of one field can bound the next
         for c in claims:
             for a, b in ((c[1], c[2]), (c[2], c[1]))[:1+(c[0] == "eq")]:
                 if (top := most(b, tops)) is not None:
-                    limit(a, top-(c[0] == "lt"), low, tops)
+                    limit(a, top-(c[0] == "lt"), tops)
         for i in spec["invariants"]:        # no part of a sum exceeds it
             if i["rule"][0] == "sum" and (top := most(i["rule"][2], tops)) is not None:
                 p = i["rule"][1], (None,)*len(tables[i["rule"][1]]["keys"])

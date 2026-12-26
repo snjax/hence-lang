@@ -148,7 +148,7 @@ theorem Low.of {cs : List Cap} (h : ∀ c ∈ cs, c.True s) : Low (.of cs) s := 
         obtain ⟨n,hn,e⟩ := mapM_mem em ks (mem_tuples et known)
         exact hm ▸ Nat.lt_of_lt_of_le (use _ _ e fun _ => id) ((le_foldl_max ns 0).2 n hn)
 
-private theorem keysFit_of : ∀ {tys : List Ty} {at' : List Nat}, tys.length = at'.length →
+theorem keysFit_of : ∀ {tys : List Ty} {at' : List Nat}, tys.length = at'.length →
     (((tys.map fun t => (0,t.bound)).zip at').all fun ((lo,hi),k) => lo ≤ k && hi.all (k < ·)) = true → keysFit tys at'
   | [], [], _, _ => trivial
   | t :: tys, a :: at', len, h => by
@@ -253,7 +253,7 @@ private theorem caps_true {box : List Expr → Option (List (Nat × Option Nat))
       exact z.mpr rfl hw.symm
   · cases hcap
 
-private theorem single_eval {env : List Nat} : ∀ {ks : List Expr} {box : List (Nat × Option Nat)}, single ks = some box →
+theorem single_eval {env : List Nat} : ∀ {ks : List Expr} {box : List (Nat × Option Nat)}, single ks = some box →
     ∀ {at' vs : List Nat}, box.length = at'.length →
     ((box.zip at').all fun ((lo,hi),k) => lo ≤ k && hi.all (k < ·)) = true →
     evalAll s nobody env ks = some vs → vs = at'
@@ -280,7 +280,7 @@ private theorem single_eval {env : List Nat} : ∀ {ks : List Expr} {box : List 
         congr 1
         omega
 
-private theorem whole_eval {tys : List Ty} {at' : List Nat} (len : tys.length = at'.length) {vs : List Nat}
+theorem whole_eval {tys : List Ty} {at' : List Nat} (len : tys.length = at'.length) {vs : List Nat}
     (h : evalAll s nobody at' ((List.range tys.length).map .var) = some vs) : vs = at' := by
   have go : ∀ (ns vs : List Nat), (∀ i ∈ ns, i < at'.length) →
       evalAll s nobody at' (ns.map .var) = some vs → vs = ns.map (at'[·]!) := by

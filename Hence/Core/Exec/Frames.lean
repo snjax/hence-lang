@@ -356,7 +356,7 @@ its tables, or it fails without a reason. -/
 theorem entry_doors (cert : P.CheckedFor N helps) {w : Way} (e : Open.Entry P asked me j f φ) {σ : Val} (frame : σ.frame = f) (base : σ.base = j)
     (target : Abi.target P.spec f.data = w.method?) :
     (φ ≠ .busy none ∧ ∃ s, P.Free (w.doors P) σ s ∧ P.flow (ctx j f) (Abi.input P.spec f.data) φ = P.entered σ s ∧
-      Storage.Represents P.layout asked (σ.store 0) (P.cells s) ∧ Spec.Valid P.spec s) ∨
+      Storage.Represents P.layout asked (σ.store 0) (P.cells s) ∧ Spec.Proper P.spec s) ∨
     (¬ P.Opens (w.doors P) σ ∧ P.flow (ctx j f) (Abi.input P.spec f.data) φ = .fail .empty) := by
   have store : σ.store 0 = (account me j).storage := by
     change σ.base.ledger.state.current σ.frame.owner = _; rw [frame,base,e.own.1]; rfl
@@ -366,7 +366,7 @@ theorem entry_doors (cert : P.CheckedFor N helps) {w : Way} (e : Open.Entry P as
   have here := e.at_.phase
   match φ with
   | .idle s =>
-    refine .inl ⟨nofun,s,⟨fun g guard => ?_,fun _ => Open.Past.limits cert.limited cert.housed e.past e.at_,tick⟩,rfl,here.2⟩
+    refine .inl ⟨nofun,s,⟨fun g guard => ?_,fun _ => Open.Past.limits cert.limited cert.housed e.past e.at_,tick⟩,rfl,here.2.1,here.2.2,e.at_.keyed _ rfl⟩
     rw [← lock_eq frame base e.own.1 guard,here.1]; exact List.mem_cons_self
   | .busy none =>
     refine .inr ⟨fun opens => ?_,rfl⟩
@@ -388,15 +388,17 @@ theorem entry_doors (cert : P.CheckedFor N helps) {w : Way} (e : Open.Entry P as
       rw [lock_eq frame base e.own.1 guard] at here
       rcases doors_flow (σ := σ) (c := ctx j f) (by rw [frame]; exact target) guard here.1 here.2.1 with ⟨o,h⟩ | ⟨o,h⟩ <;>
         rw [frame] at h
-      · exact .inl ⟨nofun,W.state,⟨o,fun rests => absurd (rests g guard) here.1,tick⟩,h,here.2.2⟩
+      · exact .inl ⟨nofun,W.state,⟨o,fun rests => absurd (rests g guard) here.1,tick⟩,h,here.2.2.1,here.2.2.2,e.at_.keyed _ rfl⟩
       · exact .inr ⟨o,h⟩
+
+theorem entry_real (e : Open.Entry P asked me j f φ) : (ctx j f).Real :=
+  ⟨f.sender.isLt,f.owner.isLt,e.sane.value,Nat.lt_of_le_of_lt (Sound.le_supply _ _) e.sane.ether,
+    j.ledger.state.timestamp.isLt,by change _ ≤ j.ledger.balance f.owner; rw [e.own.1]; exact e.funds⟩
 
 /-- Every state that this entry commits makes sense. -/
 theorem kept_flow (ok : P.housed = true) (e : Open.Entry P asked me j f φ) :
     (P.flow (ctx j f) (Abi.input P.spec f.data) φ).Holds (Spec.Proper P.spec) := by
-  have real : (ctx j f).Real := ⟨f.sender.isLt,f.owner.isLt,e.sane.value,
-    Nat.lt_of_le_of_lt (Sound.le_supply _ _) e.sane.ether,j.ledger.state.timestamp.isLt,by
-      change _ ≤ j.ledger.balance f.owner; rw [e.own.1]; exact e.funds⟩
+  have real := entry_real e
   have typed := Package.housed_keyed ok
   have here := e.at_.phase
   match φ with
@@ -416,9 +418,9 @@ theorem kept_flow (ok : P.housed = true) (e : Open.Entry P asked me j f φ) :
 theorem assumes (e : Open.Entry P asked me j f φ) {σ : Val} {l : Leaf} {s : Spec.State} (frame : σ.frame = f)
     (base : σ.base = j) (same : σ.asked = asked) (wf : σ.WF) (holds : l.state.holds σ)
     (asks : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked)
-    (bare : σ.left = fun _ => 0) (stands : Storage.Represents P.layout asked (σ.store 0) (P.cells s)) (valid : Spec.Valid P.spec s) :
+    (bare : σ.left = fun _ => 0) (stands : Storage.Represents P.layout asked (σ.store 0) (P.cells s)) (good : Spec.Proper P.spec s) :
     l.Assumes P σ s :=
-  ⟨⟨wf,holds,asks,by rw [same]; exact e.safe,by unfold Package.Stands; rw [same,bare]; exact stands,by rw [base]; exact e.tick⟩,valid⟩
+  ⟨⟨wf,holds,asks,by rw [same]; exact e.safe,by unfold Package.Stands; rw [same,bare]; exact stands,by rw [base]; exact e.tick⟩,good.1,good.2,by rw [base,frame]; exact entry_real e⟩
 
 /-- In every phase, a path that found its way closed owes nothing. -/
 theorem owes (cert : P.CheckedFor N helps) {w : Way} (e : Open.Entry P asked me j f φ) (target : Abi.target P.spec f.data = w.method?)
