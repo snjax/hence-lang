@@ -14,6 +14,7 @@ GOLDEN = {"Token": "examples/fixed/Token.hence", "Limits": "examples/auto/Limits
 UNSUPPORTED = {
     "examples/core/tokens/FixedToken.hence",  # Lacks the constants that a token declares.
     "examples/core/tokens/ERC20.hence",  # An interface without a contract.
+    "examples/theorems/ERC20.hence",  # The same.
 }
 # Files of one protocol, the main one first, and the expected report of --check without the folder.
 PROTOCOLS = [

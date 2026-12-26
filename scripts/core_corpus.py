@@ -31,9 +31,9 @@ sys.path[:0] = [str(ROOT), str(ROOT/"scripts")]
 import core
 from backend.core import codegen, ir, stock
 
-# All examples outside of examples/core, and specifications that were written without running Hence.
+# All examples outside of examples/core, and specifications that were written without running Hence. A file that only declares interfaces is none.
 CORPUS = [p for d in ("examples", "tests/auto", "tests/formula") for p in sorted((ROOT/d).rglob("*.hence"))
-          if not p.is_relative_to(ROOT/"examples/core")]
+          if not p.is_relative_to(ROOT/"examples/core") and re.search(r"^(contract|library)\b", p.read_text(), re.M)]
 STORE = ROOT/"tests/core/corpus.json"
 # How far a source gets. A proof that ends with open conditions is as far as one without an answer.
 FAR = {"crash": 0, "language": 0, "compiler": 1, "open": 2, "timeout": 2, "proved": 3}
