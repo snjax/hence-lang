@@ -53,6 +53,39 @@ theorem sumW_den (ρ : Val) (a b : Option W) (wf : ρ.WF) :
       rw [Nat.add_zero,Nat.mod_eq_of_lt (W.den_lt wf a)]
     | some b => simp only [sumW,rootDen,W.den,Bin.eval]
 
+/-- What is left of a sum without one of its terms. `none` in it is zero. -/
+def W.without (t : W) : W → Option (Option W)
+  | .bin .add a b => if .bin .add a b = t then some none else match W.without t a with
+    | some r => some (sumW r (some b))
+    | none => (W.without t b).map (sumW (some a))
+  | w => if w = t then some none else none
+
+theorem W.without_den (wf : ρ.WF) (t : W) : ∀ {w : W} {r : Option W}, W.without t w = some r → w.den ρ = (rootDen ρ r + t.den ρ) % modulus := by
+  have same {w : W} {r : Option W} (h : (if w = t then some none else none) = some r) : w.den ρ = (rootDen ρ r + t.den ρ) % modulus := by
+    split at h <;> cases h
+    next e => rw [e]; simp only [rootDen,Nat.zero_add]; exact (Nat.mod_eq_of_lt (W.den_lt wf t)).symm
+  intro w
+  induction w with
+  | bin op a b ha hb =>
+    intro r h
+    cases op with
+    | add =>
+      rw [W.without] at h
+      split at h
+      · next e => cases h; rw [e]; simp only [rootDen,Nat.zero_add]; exact (Nat.mod_eq_of_lt (W.den_lt wf t)).symm
+      split at h
+      · next q e =>
+        cases h
+        rw [W.den,Bin.eval,ha e,sumW_den ρ _ _ wf]
+        simp only [rootDen,Nat.mod_add_mod]
+        congr 1; omega
+      · obtain ⟨q,e,rfl⟩ := Option.map_eq_some_iff.mp h
+        rw [W.den,Bin.eval,hb e,sumW_den ρ _ _ wf]
+        simp only [rootDen,Nat.add_mod_mod,Nat.mod_add_mod]
+        congr 1; omega
+    | _ => exact same h
+  | _ => intro r h; exact same h
+
 /-- A word as a root and a distance from it, without regard to an overflow. -/
 def W.place : W → MemPos
   | .lit n => (none,n % modulus)
@@ -60,7 +93,10 @@ def W.place : W → MemPos
   | .bin .sub a b =>
     let x := a.place; let y := b.place
     if y.2 ≤ x.2 ∧ y.1 = none then (x.1,x.2-y.2) else
-    if y.2 ≤ x.2 ∧ y.1 = x.1 then (none,x.2-y.2) else (some (.bin .sub a b),0)
+    if y.2 ≤ x.2 ∧ y.1 = x.1 then (none,x.2-y.2) else
+    match (if y.2 ≤ x.2 then x.1.bind fun w => y.1.bind (W.without · w) else none) with
+    | some r => (r,x.2-y.2)
+    | none => (some (.bin .sub a b),0)
   | w => (some w,0)
 
 theorem W.place_den (wf : ρ.WF) (w : W) : w.den ρ = placeDen ρ w.place % modulus ∧ w.place.2 < modulus := by
@@ -103,6 +139,25 @@ theorem W.place_den (wf : ρ.WF) (w : W) : w.den ρ = placeDen ρ w.place % modu
         rw [ha.1,hb.1]; unfold placeDen
         rw [c.2]
         generalize rootDen ρ a.place.1 = r at *
+        generalize a.place.2 = x at *
+        generalize b.place.2 = y at *
+        unfold modulus at *; omega
+      split
+      · next r e =>
+        split at e
+        case isFalse => cases e
+        next le =>
+        obtain ⟨w,ew,e⟩ := Option.bind_eq_some_iff.mp e
+        obtain ⟨t,et,e⟩ := Option.bind_eq_some_iff.mp e
+        have left := W.without_den wf t e
+        refine ⟨?_,by dsimp only; omega⟩
+        change (a.den ρ + modulus - b.den ρ) % modulus = (rootDen ρ r + (a.place.2 - b.place.2)) % modulus
+        rw [ha.1,hb.1]; unfold placeDen
+        rw [ew,et,show rootDen ρ (some w) = W.den ρ w from rfl,show rootDen ρ (some t) = W.den ρ t from rfl,left]
+        have := W.den_lt wf t
+        have lt' := hb.2
+        generalize W.den ρ t = u at *
+        generalize rootDen ρ r = q at *
         generalize a.place.2 = x at *
         generalize b.place.2 = y at *
         unfold modulus at *; omega
