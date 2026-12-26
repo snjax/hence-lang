@@ -26,6 +26,18 @@ def Fact.range (t : W) : Fact → Range
   | .test x false => if x = t then (0,0) else .full
   | _ => .full
 
+/-- The mask of the lowest bits in `u`, if `u` is `t` behind a mask. -/
+def W.clipped (t : W) : W → Option Nat
+  | .bin .and (.lit m) x | .bin .and x (.lit m) => if x = t then some (m%modulus) else none
+  | _ => none
+
+/-- A word that a mask leaves as it is does not exceed the mask. Compilers test the type of an argument in this way. -/
+def Fact.clip (t : W) : Fact → Range
+  | .test (.bin .eq a b) true | .test (.bin .sub a b) false =>
+    if a = t then (match W.clipped t b with | some m => (0,m) | none => .full)
+    else if b = t then (match W.clipped t a with | some m => (0,m) | none => .full) else .full
+  | _ => .full
+
 /-- The interval without one of its ends. -/
 def Range.skip (r : Range) (n : Nat) : Range :=
   if r.1 = n then (n+1,r.2) else if r.2 = n then (r.1,n-1) else r
@@ -104,7 +116,7 @@ def W.shape (path : List Fact) (go : W → Range) : W → Range
 
 def W.range (path : List Fact) : Nat → W → Range
   | 0, _ => .full
-  | n+1, t => path.foldr (fun f r => f.without t (r.meet (f.range t))) (t.shape path (W.range path n))
+  | n+1, t => path.foldr (fun f r => f.without t ((r.meet (f.range t)).meet (f.clip t))) (t.shape path (W.range path n))
 
 def Range.Has (r : Range) (n : Nat) : Prop := r.1 ≤ n ∧ n ≤ r.2
 
@@ -387,6 +399,51 @@ theorem Fact.range_has (wf : ρ.WF) {f : Fact} (h : f.holds ρ) (t : W) :
     · exact all
   · exact all
 
+theorem W.clipped_le {t u : W} {m : Nat} (h : t.clipped u = some m) : u.den ρ ≤ m := by
+  unfold clipped at h
+  split at h
+  · split at h
+    · cases h; rw [W.den,W.den,Bin.eval]; exact Nat.and_le_left
+    · cases h
+  · split at h
+    · cases h; rw [W.den,W.den,Bin.eval]; exact Nat.and_le_right
+    · cases h
+  · cases h
+
+theorem Fact.clip_has (wf : ρ.WF) {f : Fact} (h : f.holds ρ) (t : W) : (f.clip t).Has (t.den ρ) := by
+  have all := Range.full_has (W.den_lt wf t)
+  have both {a b : W} (e : a.den ρ = b.den ρ) :
+      (if a = t then (match W.clipped t b with | some m => (0,m) | none => Range.full)
+        else if b = t then (match W.clipped t a with | some m => (0,m) | none => Range.full) else Range.full).Has (t.den ρ) := by
+    split
+    · next is =>
+      subst is
+      split
+      · next c => exact ⟨Nat.zero_le _,e ▸ W.clipped_le c⟩
+      · exact all
+    split
+    · next is =>
+      subst is
+      split
+      · next c => exact ⟨Nat.zero_le _,e ▸ W.clipped_le c⟩
+      · exact all
+    · exact all
+  unfold clip
+  split
+  · exact both (Classical.not_not.mp (mt (flag_zero _).mpr h))
+  · next a b =>
+    refine both ?_
+    have la := W.den_lt wf a
+    have lb := W.den_lt wf b
+    simp only [Fact.holds,W.den,Bin.eval] at h
+    revert h la lb
+    generalize a.den ρ = x
+    generalize b.den ρ = y
+    unfold modulus
+    intro h la lb
+    omega
+  · exact all
+
 omit H in
 theorem Range.skip_has {r : Range} {n x : Nat} (h : r.Has x) (ne : x ≠ n) : (r.skip n).Has x := by
   unfold skip; unfold Has at *
@@ -422,7 +479,7 @@ theorem W.range_has (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.h
   | succ n ih =>
     have all := Range.full_has (W.den_lt wf t)
     have go : ∀ (fs : List Fact) (r : Range), (∀ f ∈ fs, f.holds ρ) → r.Has (t.den ρ) →
-        (fs.foldr (fun f r => f.without t (r.meet (f.range t))) r).Has (t.den ρ) := by
+        (fs.foldr (fun f r => f.without t ((r.meet (f.range t)).meet (f.clip t))) r).Has (t.den ρ) := by
       intro fs
       induction fs with
       | nil => intro r _ h; exact h
@@ -430,7 +487,8 @@ theorem W.range_has (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.h
         intro r hf h
         have hold := hf f List.mem_cons_self
         exact Fact.without_has hold
-          (Range.meet_has (ih r (fun g m => hf g (List.mem_cons_of_mem _ m)) h) (Fact.range_has wf hold t))
+          (Range.meet_has (Range.meet_has (ih r (fun g m => hf g (List.mem_cons_of_mem _ m)) h) (Fact.range_has wf hold t))
+            (Fact.clip_has wf hold t))
     rw [W.range]
     refine go path _ holds ?_
     unfold W.shape
