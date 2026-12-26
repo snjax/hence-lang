@@ -86,16 +86,30 @@ def entries(*new, **places):
     return change
 
 
+PUT = "put(bool,uint256)"       # the language bounds no key of a number yet, so a flag is the index
+BIT = f"{WHO} 1 SHR @fail JUMPI"
+
+
+def PUT_AT(slot):
+    return f"36 CALLDATALOAD {slot} SSTORE"
+
+
+def ROW(size):
+    return {"row": 1, "size": size}
+
+
 UNITS = "relation units(address): uint256\n  state last: address"
 CREDITS = "require units(who) + n < 2^256\n    units(who) += n\n    last = who"
 LAST = f"{WHO} 0 SSTORE"
 ONE = path(1, KEY)
 
+class Same(list):
+    """A change that is no fault: the contract has to verify with it as well."""
+    harmless = True
+
+
 def also(*new):
-    """A fault that is none: the same contract has to verify with these entries as well."""
-    change = entries(*new)
-    change.harmless = True
-    return change
+    return Same([entries(*new)])
 
 
 CASES = {
@@ -146,6 +160,32 @@ CASES = {
         "a name that could be a key and a hash": entries(path(NAMED, KEY, fields=2), {"scalar": [{"keccak": "Example!" * 8}]}),
         "a number far behind a name": entries(path(NAMED, KEY, fields=2), {"scalar": [{"keccak": "example.far", "plus": 2**33}]}),
         "two ways to one word": entries(path(NAMED, KEY), path(NAMED, KEY), units=place(0), times=place(1))}),
+    # An array of a fixed size: element i lies i words behind the first one. The type of the key bounds the index.
+    "array": Case("relation items(bool): uint256", PUT, "items(who) = n", f"{BIT} {PUT_AT(f'{WHO} 1 ADD')}",
+                  [path(1, ROW(2))], {"items": place(0)}, {
+        "an index beyond the array": entries(path(1, ROW(1))),
+        "a small word on the last place of the array": entries(path(1, ROW(2)), {"scalar": [2]}),
+        "an index without a bound": (BIT, ""),
+        "two words for each element": (f"{WHO} 1 ADD", f"{WHO} 2 MUL 1 ADD"),
+        "an array of two words for each element": entries(path(1, {"row": 2, "size": 2}))}),
+    # A list of Solidity: element i lies i words behind the hash of its slot.
+    "list": Case("relation items(bool): uint256", PUT, "items(who) = n", f"{BIT} {PUT_AT(f'2 0 MSTORE 32 0 KECCAK {WHO} ADD')}",
+                 [path(2, {"list": 1})], {"items": place(0)}, {
+        "the index first": Same([(f"32 0 KECCAK {WHO} ADD", f"{WHO} 32 0 KECCAK ADD")]),
+        "the list hashed with another word": ("2 0 MSTORE 32 0 KECCAK", "2 0 MSTORE 64 0 KECCAK"),
+        "the hash of another slot": ("2 0 MSTORE", "3 0 MSTORE"),
+        "an index without a bound": (BIT, ""),
+        "a list of records": entries(path(2, {"list": 2})),
+        "a mapping where the list is": entries(path(2, KEY))}),
+    # A list of records with two words: the second word of element i.
+    "list of records": Case("relation times(bool): uint256", PUT, "times(who) = n",
+                            f"{BIT} {PUT_AT(f'2 0 MSTORE 32 0 KECCAK {WHO} 1 SHL ADD 1 ADD')}",
+                            [path(2, {"list": 2}, fields=2)], {"times": place(0, 1)}, {
+        "the index multiplied": Same([("1 SHL ADD", "2 MUL ADD")]),
+        "the index multiplied from the left": Same([("1 SHL ADD", "2 SWAP1 MUL ADD")]),
+        "the first word": ("1 SHL ADD 1 ADD", "1 SHL ADD"),
+        "a stride of one": ("1 SHL ADD 1 ADD", "ADD 1 ADD"),
+        "records of one word": entries(path(2, {"list": 1}, fields=2))}),
     # Two values in one word behind a mapping.
     "packed record": Case("relation units(address): uint128\n  relation times(address): uint64", "mark(address,uint256)",
                           "require n < 2^64\n    times(who) = n",

@@ -74,24 +74,48 @@ def slotHash : W → Option (W × Nat)
     if b % modulus = 2^161 then some (args,f % modulus) else none
   | _ => none
 
-/-- The indices of a row that this distance has. -/
-def rowKeys (r : Storage.Row) (k : W) : Option (List W) :=
-  if r.dims = [] ∧ k.num? = some r.start then some [] else none
+/-- A term as a sum of words with constant factors and a constant, both modulo `2^256`. Names are followed. -/
+def linear (path : List Fact) : Nat → W → Option (List (W × Nat) × Nat)
+  | _, .lit n => some ([],n % modulus)
+  | n+1, .bin .add a b => match linear path n a, linear path n b with
+    | some (x,c), some (y,d) => some (x ++ y,c + d)
+    | _, _ => none
+  | n+1, .bin .mul (.lit t) a | n+1, .bin .mul a (.lit t) =>
+    (linear path n a).map fun (x,c) => (x.map fun (v,k) => (v,k * (t % modulus)),c * (t % modulus))
+  | n+1, .bin .shl (.lit t) a => if t % modulus < 256 then
+      (linear path n a).map fun (x,c) => (x.map fun (v,k) => (v,k * 2^(t % modulus)),c * 2^(t % modulus))
+    else none
+  | n+1, .var i => match named path i with
+    | some v => linear path n v
+    | none => some ([(.var i,1)],0)
+  | _, w => some ([(w,1)],0)
+
+/-- The indices of a row that this distance has: none, or one whose bound the path shows. -/
+def rowKeys (path : List Fact) (r : Storage.Row) (k : W) : Option (List W) :=
+  match linear path 8 k, r.dims with
+  | some ([],c), [] => if c = r.start ∧ c < modulus then some [] else none
+  | some ([(i,t)],c), [d] =>
+    if t = d.stride ∧ c = r.start + d.start ∧ i.top path < d.count ∧ i.top path * t + c < modulus then some [i] else none
+  | _, _ => none
 
 /-- The hash in a slot, and what is added to it. -/
 def hashPlus (path : List Fact) : Nat → W → Option (W × W)
   | _, .hash args => some (args,.lit 0)
-  | _, .bin .add (.hash args) k | _, .bin .add k (.hash args) => some (args,k)
-  | n+1, .var i => (named path i).bind (hashPlus path n)
+  | n+1, .bin .add a b => match hashPlus path n a with
+    | some (args,f) => some (args,.bin .add f b)
+    | none => (hashPlus path n b).map fun (args,f) => (args,.bin .add a f)
+  | n+1, .var i => match named path i with
+    | some v => hashPlus path n v
+    | none => none
   | _, _ => none
 
 /-- The keys on a way in the scheme of Solidity and Vyper, read from its end on. The last link comes first. -/
 def wayKeys (path : List Fact) (asks : List W) (slotFirst : Bool) (first : Storage.Row) : List Storage.Link → W → Option (List W)
-  | [], k => rowKeys first k
+  | [], k => rowKeys path first k
   | (w,r)::ls, k => do
-    let (args,far) ← hashPlus path 4 k
+    let (args,far) ← hashPlus path 6 k
     if args ∉ asks then none else
-    let later ← rowKeys r far
+    let later ← rowKeys path r far
     match w, args.items with
     | some 32, some [a,b] =>
       let front ← wayKeys path asks slotFirst first ls (if slotFirst then a else b)
@@ -330,39 +354,114 @@ theorem slotHash_den {k args : W} {f : Nat} (h : slotHash k = some (args,f)) :
        simp only [W.den,Bin.eval,Storage.hashedSlot,Nat.xor_zero,e]
        first | rfl | (rw [Nat.or_comm]) | (rw [Nat.xor_comm]) | (rw [Nat.xor_comm,Nat.or_comm]))
 
-theorem rowKeys_den {r : Storage.Row} {k : W} {ks : List W} (h : rowKeys r k = some ks) :
-    ks = [] ∧ r.dims = [] ∧ k.den σ = r.start := by
-  unfold rowKeys at h
-  split at h <;> cases h
-  next c => exact ⟨rfl,c.1,num_den c.2⟩
+/-- What a linear form adds up to. -/
+def sumOf (σ : Val) (x : List (W × Nat)) : Nat := (x.map fun (v,k) => k * v.den σ).sum
 
-theorem hashPlus_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) {args far : W} {n : Nat} {k : W} (h : hashPlus path n k = some (args,far)) :
-    k.den σ = (H.word (args.bytes σ) + far.den σ) % modulus := by
-  have plain : (W.hash args).den σ = (H.word (args.bytes σ) + (W.lit 0).den σ) % modulus := by
-    rw [W.den,W.den,Nat.zero_mod,Nat.add_zero,Nat.mod_eq_of_lt (H.lt _)]
-  have turned : (W.bin .add far (.hash args)).den σ = (H.word (args.bytes σ) + far.den σ) % modulus := by
-    rw [W.den,W.den,Bin.eval,Nat.add_comm]
-  induction n generalizing k with
-  | zero =>
-    unfold hashPlus at h
-    split at h
-    · cases h; exact plain
-    · cases h; rfl
-    · cases h; exact turned
-    · next no => cases no
-    · cases h
-  | succ n ih =>
-    unfold hashPlus at h
-    split at h
-    · cases h; exact plain
-    · cases h; rfl
-    · cases h; exact turned
-    · next same =>
-      obtain ⟨v,e,h⟩ := Option.bind_eq_some_iff.mp h
-      cases same
-      rw [W.den,named_den holds e]
-      exact ih h
-    · cases h
+theorem sumOf_append (x y : List (W × Nat)) : sumOf σ (x ++ y) = sumOf σ x + sumOf σ y := by
+  simp only [sumOf,List.map_append,List.sum_append]
+
+theorem sumOf_scale (x : List (W × Nat)) (t : Nat) : sumOf σ (x.map fun (v,k) => (v,k * t)) = sumOf σ x * t := by
+  induction x with
+  | nil => simp [sumOf]
+  | cons y x ih =>
+    simp only [sumOf,List.map_map,List.map_cons,List.sum_cons] at ih ⊢
+    rw [Function.comp_def] at ih ⊢
+    rw [ih,Nat.add_mul,Nat.mul_right_comm]
+
+theorem linear_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (n : Nat) (w : W) :
+    ∀ {x : List (W × Nat)} {c : Nat}, linear path n w = some (x,c) → w.den σ = (sumOf σ x + c) % modulus := by
+  have atom (w : W) : w.den σ = (sumOf σ [(w,1)] + 0) % modulus := by
+    simp only [sumOf,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil,Nat.one_mul,Nat.add_zero]
+    exact (Nat.mod_eq_of_lt (W.den_lt wf w)).symm
+  have scaled {a : W} {x : List (W × Nat)} {c t : Nat} (h : a.den σ = (sumOf σ x + c) % modulus) :
+      (a.den σ * t) % modulus = (sumOf σ (x.map fun (v,k) => (v,k * t)) + c * t) % modulus := by
+    rw [sumOf_scale,h,Nat.mod_mul_mod,Nat.add_mul]
+  fun_induction linear path n w <;> intro x c h
+  case case1 => cases h; simp [sumOf,W.den]
+  case case2 =>
+    rename_i n a b x' c' y d hb ha iha ihb
+    cases h
+    simp only [W.den,Bin.eval]
+    rw [iha ha,ihb hb,sumOf_append,Nat.add_mod_mod,Nat.mod_add_mod]
+    congr 1; omega
+  case case3 => cases h
+  case case4 =>
+    rename_i n t a iha
+    obtain ⟨⟨x',c'⟩,ha,h⟩ := Option.map_eq_some_iff.mp h
+    cases h
+    simp only [W.den,Bin.eval]
+    rw [Nat.mul_comm]
+    exact scaled (iha ha)
+  case case5 =>
+    rename_i n a t _ iha
+    obtain ⟨⟨x',c'⟩,ha,h⟩ := Option.map_eq_some_iff.mp h
+    cases h
+    simp only [W.den,Bin.eval]
+    exact scaled (iha ha)
+  case case6 =>
+    rename_i n t a lt iha
+    obtain ⟨⟨x',c'⟩,ha,h⟩ := Option.map_eq_some_iff.mp h
+    cases h
+    simp only [W.den,Bin.eval,if_pos lt,Nat.shiftLeft_eq]
+    exact scaled (iha ha)
+  case case7 => cases h
+  case case8 =>
+    rename_i n i v e ih
+    rw [W.den,named_den holds e]
+    exact ih h
+  case case9 => cases h; exact atom _
+  case case10 => cases h; exact atom _
+
+theorem rowKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) {r : Storage.Row} {k : W} {ks : List W}
+    (h : rowKeys path r k = some ks) : Storage.Below (ks.map (W.den σ)) (r.dims.map (·.count)) ∧ k.den σ = r.far (ks.map (W.den σ)) := by
+  unfold rowKeys at h
+  split at h
+  · next c e dims =>
+    split at h <;> cases h
+    next ok =>
+    have := linear_den wf holds _ _ e
+    simp only [sumOf,List.map_nil,List.sum_nil,Nat.zero_add] at this
+    refine ⟨by rw [dims]; trivial,?_⟩
+    rw [this,Nat.mod_eq_of_lt ok.2,ok.1]
+    simp [Storage.Row.far,dims,Storage.along]
+  · next i t c d e dims =>
+    split at h <;> cases h
+    next ok =>
+    obtain ⟨rfl,rfl,small,fits⟩ := ok
+    have val := linear_den wf holds _ _ e
+    simp only [sumOf,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil,Nat.add_zero] at val
+    have le := W.top_le wf holds i
+    have prod : i.den σ * d.stride ≤ i.top path * d.stride := Nat.mul_le_mul_right _ le
+    refine ⟨by rw [dims]; exact ⟨Nat.lt_of_le_of_lt le small,trivial⟩,?_⟩
+    rw [val,Nat.mul_comm]
+    simp only [Storage.Row.far,dims,List.map_cons,List.map_nil,Storage.along]
+    generalize i.den σ * d.stride = p at *
+    generalize i.top path * d.stride = q at *
+    rw [Nat.mod_eq_of_lt (by omega)]
+    omega
+  · cases h
+
+theorem hashPlus_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (n : Nat) (k : W) : ∀ {args far : W},
+    hashPlus path n k = some (args,far) → k.den σ = (H.word (args.bytes σ) + far.den σ) % modulus := by
+  fun_induction hashPlus path n k <;> intro args far h
+  case case1 => cases h; rw [W.den,W.den,Nat.zero_mod,Nat.add_zero,Nat.mod_eq_of_lt (H.lt _)]
+  case case2 =>
+    rename_i n a b args' f e ih
+    cases h
+    simp only [W.den,Bin.eval]
+    rw [ih e,Nat.mod_add_mod,Nat.add_mod_mod,Nat.add_assoc]
+  case case3 =>
+    rename_i n a b no ih2 ih1
+    obtain ⟨⟨args',f⟩,e,h⟩ := Option.map_eq_some_iff.mp h
+    cases h
+    simp only [W.den,Bin.eval]
+    first | rw [ih1 e] | rw [ih2 e]
+    rw [Nat.add_mod_mod,Nat.add_mod_mod,Nat.add_left_comm]
+  case case4 =>
+    rename_i n i v e ih
+    rw [W.den,named_den holds e]
+    exact ih h
+  all_goals cases h
 
 /-- What the keys on a way say. -/
 theorem wayKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : ∀ a ∈ asks, a.bytes σ ∈ σ.asked) {f : Bool}
@@ -375,29 +474,26 @@ theorem wayKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : �
   induction ls with
   | nil =>
     intro k ks h
-    have ⟨a,b,c⟩ := rowKeys_den (σ := σ) (h : rowKeys first k = some ks)
-    subst a
-    refine ⟨by rw [b]; trivial,?_,nofun⟩
-    change first.start + Storage.along first.dims [] = _
-    rw [b,c]; rfl
+    have ⟨a,b⟩ := rowKeys_den wf holds (h : rowKeys path first k = some ks)
+    refine ⟨by rw [List.reverse_nil]; simp only [Storage.limits,List.append_nil]; exact a,?_,nofun⟩
+    rw [List.reverse_nil,Storage.links,Storage.arrive,b]
   | cons l ls ih =>
     intro k ks h
     obtain ⟨w,r⟩ := l
     simp only [wayKeys,Option.bind_eq_bind,Option.bind_eq_some_iff] at h
     obtain ⟨⟨args,far⟩,split_,h⟩ := h
-    have slot := hashPlus_den wf holds split_
+    have slot := hashPlus_den wf holds _ _ split_
     dsimp only at h
     split at h
     · cases h
     next mem =>
     have known := asked _ (Classical.not_not.mp mem)
     obtain ⟨later,row,h⟩ := Option.bind_eq_some_iff.mp h
-    have ⟨none_,flat,start⟩ := rowKeys_den (σ := σ) row
-    subst none_
+    have ⟨low_r,far_eq⟩ := rowKeys_den wf holds row
     -- one link more at the end
     have more {here : W} {front own : List W} {key : EVM.Bytes} (e : wayKeys path asks f first ls here = some front)
         (low : Storage.Below (own.map (W.den σ)) (Storage.limits [(w,r)]))
-        (link : Storage.links [(w,r)] (own.map (W.den σ)) = [(key,r.start)])
+        (link : Storage.links [(w,r)] (own.map (W.den σ)) = [(key,far.den σ)])
         (bytes : args.bytes σ = Storage.joined f (here.den σ) key) :
         Storage.Below ((front ++ own).map (W.den σ)) (first.dims.map (·.count) ++ Storage.limits ((w,r)::ls).reverse) ∧
         Storage.arrive f (first.far ((front ++ own).map (W.den σ)))
@@ -415,21 +511,17 @@ theorem wayKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : �
       rw [same,rest,List.reverse_cons,Storage.links_append _ a.drop,link,Storage.arrive_snoc,Storage.hashes_snoc,b,← bytes]
       refine ⟨?_,?_,fun p mp => ?_⟩
       · rw [List.map_append,Storage.limits_append,← List.append_assoc]; exact a.append low
-      · rw [slot,start]
+      · exact slot.symm
       · rcases List.mem_append.mp mp with mp | mp
         · exact c p mp
         · rw [List.mem_singleton.mp mp]; exact known
-    have far0 (js : List Nat) : r.far js = r.start := by
-      unfold Storage.Row.far
-      rw [flat]
-      cases js <;> rfl
     split at h
     · next a b items _ =>
       obtain ⟨front,e,h⟩ := Option.bind_eq_some_iff.mp h
       cases h
       refine more (key := write 32 ((if f then b else a).den σ)) e ?_ ?_ ?_
-      · simp only [Storage.limits,flat]; exact ⟨W.den_lt wf _,trivial⟩
-      · simp only [Storage.links,far0]; rfl
+      · simp only [Storage.limits,List.append_nil,List.map_cons]; exact ⟨W.den_lt wf _,low_r⟩
+      · simp only [Storage.links,List.map_cons,List.headD_cons,List.drop_succ_cons,List.drop_zero,far_eq]
       · rw [items_den items]
         unfold Storage.joined
         cases f <;> simp
@@ -437,8 +529,8 @@ theorem wayKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : �
       obtain ⟨front,e,h⟩ := Option.bind_eq_some_iff.mp h
       cases h
       refine more (key := []) e ?_ ?_ ?_
-      · simp only [Storage.limits,flat]; trivial
-      · simp only [Storage.links,far0]
+      · simp only [Storage.limits,List.append_nil]; exact low_r
+      · simp only [Storage.links,far_eq]
       · rw [items_den items]
         unfold Storage.joined
         cases f <;> simp
