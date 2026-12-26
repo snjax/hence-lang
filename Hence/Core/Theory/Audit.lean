@@ -405,9 +405,17 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
       | .other why => other := other.push (a,why,toString (← ppExpr (← getConstInfo a).type))
     let statement ← ppExpr info.type
     let used := closure env [n] isMine
-    let about := (sources.filter fun (spec,_) => used.contains spec).map (·.1)
+    -- Whatever an import has made stands in the namespace of the source, such as the relation of one method.
+    let belongs := fun (spec : Name) (m : Name) => m != n && spec.getPrefix.isPrefixOf m
+    let about := (sources.filter fun (spec,_) => used.toList.any (belongs spec)).map (·.1)
     -- What the proof uses does not matter here, only what the theorem says.
-    let together := (closure env info.type.getUsedConstants.toList isMine).contains ``Spec.Together
+    let says := closure env info.type.getUsedConstants.toList isMine
+    let together := says.contains ``Spec.Together
+    -- A definition of the user can have a name that looks like one of the engine, and it can say anything.
+    let own := says.toArray.filter fun m => isMine m && !m.isInternalDetail && !(sources.any fun (spec,_) => belongs spec m) && match env.find? m with
+      | some (.defnInfo _) | some (.inductInfo _) | some (.opaqueInfo _) | some (.axiomInfo _) => true
+      | _ => false
+    let own := own.toList.map fun m => Json.mkObj [("name",toString (files.user m)),("module",toString (home.getD m .anonymous)),("engine",(files.user m).getRoot == `Hence)]
     let waits := if !open_ then [] else (direct.filter fun m => m != n && used.contains m).map fun m =>
       Json.mkObj [("name",toString (files.user m)),("module",toString (home.getD m .anonymous))]
     -- The search adds a theorem that says the opposite. It has to be about the same statement and to rest on nothing else.
@@ -429,7 +437,7 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
       | none => pure .null
     let row : List (String × Json) := [("name",toString (files.user n)),("module",toString module),
       ("ready",ready),("granted",toJson (granted env info.type)),
-      ("statement",statement.pretty 110),("open",open_),("refuted",refuted),("together",together),("waits",.arr waits.toArray),("about",toJson (about.map toString)),
+      ("statement",statement.pretty 110),("open",open_),("refuted",refuted),("together",together),("waits",.arr waits.toArray),("uses",.arr own.toArray),("about",toJson (about.map toString)),
       ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
       ("axioms",.arr (other.map fun (a,why,type) => .mkObj [("name",toString a),("why",why),("statement",type)]))]
     rows := rows.push (.mkObj (row ++ deployed))

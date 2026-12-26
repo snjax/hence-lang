@@ -70,8 +70,11 @@ what failed stands in the result with `sorry`. -/
 elab "hence_compiled " out:str : command => do
   let env ← getEnv
   let mut rows := #[]
+  let mut own := #[]
   for (n,info) in env.constants.map₂.toList do
-    unless info.isTheorem do continue
+    unless info.isTheorem do
+      if let some r ← findDeclarationRanges? n then own := own.push (toString (privateToUserName n),toJson r.range.pos.line)
+      continue
     let open_ := (← liftCoreM (collectAxioms n)).contains ``sorryAx
     let some r ← findDeclarationRanges? n | continue
     rows := rows.push <| Json.mkObj [("name",toString (privateToUserName n)),("line",r.range.pos.line),("column",r.range.pos.column),
@@ -82,6 +85,7 @@ elab "hence_compiled " out:str : command => do
     | _ => none
   let words := words.map fun (n,xs) => (toString n,toJson (xs.map (·.getString!)))
   logInfo m!"hence-names {(Json.mkObj (words ++ states)).compress}"
+  logInfo m!"hence-definitions {(Json.mkObj own.toList).compress}"
   logInfo m!"hence-theorems {(Json.arr rows).compress}"
   writeModule env out.getString
 

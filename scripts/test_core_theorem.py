@@ -3,7 +3,7 @@
     python3 -B scripts/test_core_theorem.py [PART]...
 
 The parts are honest, complete, library, empty, unclear, joined, apart, ready, functions, forged, unreadable, together,
-brought, families, window and packages. They do not depend on each other.
+brought, conditions, families, window and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
 false statement as proved: with an axiom, without the kernel, with replaced machine code, with a forged report, and with a
@@ -183,10 +183,10 @@ def honest(root):
     need(code == 3 and found and found["status"] == "false", f"a project with false and open theorems: {code}, {said}")
     rows = {r["name"]: r for r in found["theorems"]}
     need({n: r["status"] for n, r in rows.items()} == {"fits_a_word": "proved", "has_an_address": "proved", "unfinished": "false", "uses_a_guess": "false",
-                                                       "unproved": "open", "wrong": "false", "about_no_call": "proved", "not_about_a_life": "proved", "about_nothing": "proved"}, f"the status of each theorem: {said}")
+                                                       "unproved": "open", "wrong": "false", "about_no_call": "conditional", "not_about_a_life": "proved", "about_nothing": "proved"}, f"the status of each theorem: {said}")
     broken = rows["unfinished"]["counterexample"]
     need([c["method"] for c in broken["calls"]] == ["constructor", "increase"] and broken["sides"][1] == "5" and "Alice calls increase" in broken["text"], f"a counterexample: {broken}")
-    need(rows["about_no_call"]["premises"] == {"met": False, "warning": core_theorem.NOT_MET} and rows["fits_a_word"]["premises"]["met"] is True and "calls" in rows["fits_a_word"]["premises"]["text"]
+    need(rows["about_no_call"]["premises"] == {"met": False} and rows["about_no_call"]["conditions"] == [{"about": "history", "says": core_theorem.NOT_MET}] and rows["fits_a_word"]["premises"]["met"] is True and "calls" in rows["fits_a_word"]["premises"]["text"]
          and "histories of one contract" in rows["about_nothing"]["premises"]["why"], f"whether the premises can be met: {[r.get('premises') for r in rows.values()]}")
     need(rows["unproved"]["search"]["attempts"] > 0, f"the search that finds nothing: {rows['unproved']}")
     need(rows["fits_a_word"]["statement"] == "∀ (h : Count.spec.Life), h.now.total < 2 ^ 256", f"a statement: {rows['fits_a_word']['statement']}")
@@ -235,7 +235,8 @@ def library(root):
 
 
 def empty(root):
-    """A theorem whose premises contradict each other is proved and says nothing. The report has to warn, and also if nobody knows."""
+    """A theorem whose premises contradict each other is proved and says nothing. It counts only once somebody accepts that, and so does
+    one about which nobody knows."""
     write(root, {"theorems/Empty.lean": 'import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from "../Count.hence"\n'
         "theorem never (h : Life Count.spec) (low : h.now.total < 3) (high : 5 < h.now.total) : h.now.total = 100 := by omega\n"
         "theorem hidden (h : Life Count.spec) (none : ∀ c ∈ h.calls, c.ctx.self ≠ h.me) (some : h.calls ≠ []) : h.now.total = 100 := by\n"
@@ -248,18 +249,26 @@ def empty(root):
     code, found, said = run(root)
     rows = {r["name"]: r for r in found["theorems"]}
     human = "\n".join(core_theorem.show(found["theorems"], []))
-    need(code == 0 and found["status"] == "proved", f"proved theorems about nothing: {said}")
+    empty_ = ["hidden", "never", "unknown"]
+    need(code == 4 and found["status"] == "conditional", f"proved theorems about nothing: {said}")
+    need({n: r["status"] for n, r in rows.items()} == {n: "conditional" for n in empty_} | {"real": "proved", "no_contract": "proved"}, f"which count: {said}")
     for name in "never", "hidden":
-        need(rows[name]["premises"] == {"met": False, "warning": core_theorem.NOT_MET}, f"premises that contradict each other: {rows[name]}")
-    need(rows["unknown"]["premises"]["warning"].startswith(core_theorem.NOT_KNOWN), f"premises that the search does not understand: {rows['unknown']}")
-    need(rows["real"]["premises"]["met"] and "calls increase" in rows["real"]["premises"]["text"] and "warning" not in rows["real"]["premises"], f"premises that hold: {rows['real']}")
-    need("warning" not in rows["no_contract"]["premises"], f"a theorem about no contract: {rows['no_contract']}")
+        need(rows[name]["conditions"] == [{"about": "history", "says": core_theorem.NOT_MET}], f"premises that contradict each other: {rows[name]}")
+    need(rows["unknown"]["conditions"][0]["says"].startswith(core_theorem.NOT_KNOWN), f"premises that the search does not understand: {rows['unknown']}")
+    need(rows["real"]["premises"]["met"] and "calls increase" in rows["real"]["premises"]["text"] and not rows["real"]["conditions"], f"premises that hold: {rows['real']}")
     lines = human.splitlines()
-    need(all(("proved, but see the warning" in x) == (x.partition(":")[0] in ("hidden", "never", "unknown")) for x in lines if ": proved" in x), f"the first lines: {human}")
-    warned = [lines[i - 1].partition(":")[0] for i, x in enumerate(lines) if x.startswith("  WARNING: ")]
-    need(sorted(warned) == ["hidden", "never", "unknown"], f"the warnings stand below the names: {human}")
+    need(all(("proved only under the conditions below" in x) == (x.partition(":")[0] in empty_) for x in lines if ": proved" in x), f"the first lines: {human}")
+    need(sorted(lines[i - 1].partition(":")[0] for i, x in enumerate(lines) if x.startswith("  ONLY IF ")) == empty_, f"the conditions stand below the names: {human}")
+    # Whoever has a reason can take them, one theorem at a time, and the report says so.
+    code, found, said = run(root, "--accept", "never", "--accept", "hidden")
+    need(code == 4 and [r["name"] for r in found["theorems"] if r["accepted"]] == ["never", "hidden"], f"two of three: {said}")
+    code, found, said = run(root, *(y for x in empty_ for y in ("--accept", x)))
+    human = "\n".join(core_theorem.show(found["theorems"], []))
+    need(code == 0 and found["status"] == "proved" and human.count("  ACCEPTED ") == human.count("proved, and --accept takes its conditions") == 3, f"all of them: {human}")
+    code, _, said = run(root, "--accept", "nobody")
+    need(code == 1 and "there is no theorem of this name" in said, f"a name that no theorem has: {said}")
     code, found, said = run(root, search=0)
-    need(code == 0 and all("warning" in r["premises"] for r in found["theorems"] if r["about"]), f"without a search nobody knows: {said}")
+    need(code == 4 and all(r["conditions"] for r in found["theorems"] if r["about"]), f"without a search nobody knows: {said}")
 
 
 def unclear(root):
@@ -285,17 +294,30 @@ def unclear(root):
     need([x["line"] for x in row["errors"]] == [4] and row["errors"][0]["message"].endswith("Count.State has these fields: total"), f"the names of the state: {row['errors']}")
     caller, wrong, right = found["theorems"][1:]
     need(caller["status"] == "error" and "Call has these fields: caller, paid, time, method," in caller["errors"][0]["message"], f"the names of a call: {caller['errors']}")
-    need(wrong["status"] == "proved" and wrong["warnings"] == ['The statement names "raise", and no contract here has a method, field, event or error of this name. '
-                                                               "Count has the methods count, increase"] and right["status"] == "proved" and not right["warnings"], f"a method that does not exist: {found}")
+    need(wrong["status"] == "conditional" and wrong["conditions"] == [{"about": "names", "says": 'the statement means what it says. It names "raise", and no contract here has a method, field, '
+                                                                       "event or error of this name. Count has the methods count, increase"}] and right["status"] == "proved", f"a method that does not exist: {found}")
     human = "\n".join(core_theorem.show(found["theorems"], []))
     # A truth value of the source is compared with `true`.
-    write(root, {"Door.hence": "contract Door {\n  state open: bool\n  external push() { open = true }\n  external shut() { open = false }\n}\n",
+    write(root, {"Door.hence": "contract Door {\n  state open: bool\n  state pushed: uint256\n  relation knows(address): bool\n  external push() { open = true }\n  external shut() { open = false }\n}\n",
                  "theorems/Wrong.lean": 'import Hence.Theory\nopen Hence.Core Spec\nhence_import Door from "../Door.hence"\n'
                                         "theorem one (h : Life Door.spec) (yes : h.now.open = true) : h.now.open ≠ false := by omega\n"
-                                        "theorem never (h : Life Door.spec) : h.now.open = false := by sorry\n"})
+                                        "theorem never (h : Life Door.spec) : h.now.open = false := by sorry\n"
+                                        # 1 and 0 would be amounts and addresses here.
+                                        "theorem an_amount (h : Life Door.spec) (all : h.now.pushed = true) : h.now.pushed = 1 := all\n"
+                                        "theorem an_address (h : Life Door.spec) : h.now.knows true = h.now.knows true := rfl\n"
+                                        "theorem a_caller (h : Life Door.spec) : ∀ c ∈ h.calls, c.caller ≥ false := by simp\n"})
     code, found, said = run(root)
-    need([r["status"] for r in found["theorems"]] == ["proved", "false"] and found["theorems"][0]["premises"]["met"], f"a truth value: {said}")
-    need("no_method: proved, but see the warning, " in human and "a_field: proved, " + right["file"] in human, f"the first line does not hide a warning: {human}")
+    need([r["status"] for r in found["theorems"]] == ["proved", "false", "error", "error", "error"] and found["theorems"][0]["premises"]["met"], f"a truth value: {said}")
+    need([r["errors"][0]["message"] for r in found["theorems"][2:]] == ["h.now.pushed is a uint256, so it cannot be compared with true", "knows has an address as its key, so it cannot be true",
+                                                                         "c.caller is a number, so it cannot be compared with false"], f"what is wrong with them: {said}")
+    need("no_method: proved only under the conditions below, " in human and "a_field: proved, " + right["file"] in human, f"the first line does not hide a condition: {human}")
+    # A definition of the user can say anything, so the report names it. It has no name of the engine.
+    write(root, {"theorems/Wrong.lean": "/-- Says nothing. -/\ndef Hence.NoInflation (n : Nat) : Prop := n = n\ndef fits (n : Nat) : Prop := n < 5\n"
+                                        "theorem lookalike : Hence.NoInflation 3 := rfl\ntheorem mine : fits 3 := by unfold fits; decide\n"})
+    code, found, said = run(root)
+    rows = {r["name"]: r for r in found["theorems"]}
+    need(rows["lookalike"]["status"] == "error" and "Names in Hence belong to the engine" in rows["lookalike"]["errors"][0]["message"], f"a name of the engine: {said}")
+    need(rows["mine"]["status"] == "proved" and [(x["name"], x["line"]) for x in rows["mine"]["uses"]] == [("fits", 3)], f"a definition of the user: {said}")
 
 
 def joined(root):
@@ -439,6 +461,48 @@ def families(root):
     code, found, said = run(root, "--package", root / "out/BoundShop", "--package", root / "out/Other")
     need(code == 3 and found["status"] == "rejected" and "BoundShop" in said, f"a feed that promises less: {said}")
     print("theorems hold for contracts with others")
+
+
+UNCLEAR = """contract Unclear {
+  state a, b: uint256
+  invariant a * a * a + b * b * b + 7 != 33 * a * b + 5
+  external put(x: UInt, y: UInt) {
+    require x < 2^60 && y < 2^60 && x % 2 == 0 && y % 2 == 0
+    a = x
+    b = y
+  }
+}
+"""
+
+
+def conditions(root):
+    """A history has no call that would break an invariant of the source, so a theorem counts only if there is none: the engine shows
+    that, or a package does. Otherwise the report says so, or shows the call."""
+    write(root, {"Hidden.hence": (ROOT / "tests/core/theorems/HiddenLoss.hence").read_text(), "Unclear.hence": UNCLEAR, "Count.hence": (ROOT / "examples/auto/Count.hence").read_text(),
+                 "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in ("Hidden", "Unclear", "Count"))
+                 + "".join(f"theorem of{x} (h : Life {x}.spec) : h.me < 2^160 := h.born.self ▸ h.born.real.self\n" for x in ("Hidden", "Unclear", "Count"))
+                 + "theorem of_a_step {a b c m xs} (h : Hidden.Step a c m xs b) : a.apples = a.apples := rfl\n"})
+    code, found, said = run(root)
+    rows, sources = {r["name"]: r for r in found["theorems"]}, {x["contract"]: x for x in found["contracts"]}
+    need(code == 3 and {n: r["status"] for n, r in rows.items()} == {"ofHidden": "error", "ofUnclear": "conditional", "ofCount": "proved", "of_a_step": "error"}, f"three sources: {said}")
+    need({n: x["invariants"] for n, x in sources.items()} == {"Hidden": "broken", "Unclear": "open", "Count": "shown"}, f"what is known about the invariants: {said}")
+    need("calls buyApples" in sources["Hidden"]["counterexample"]["text"] and "line 12" in sources["Hidden"]["counterexample"]["text"], f"the call that breaks one: {sources['Hidden']}")
+    need(sources["Hidden"]["sourceSha256"] == core.digest((root / "Hidden.hence").read_bytes()), f"the source that was read: {sources['Hidden']}")
+    [only] = rows["ofUnclear"]["conditions"]
+    need(only["about"] == "invariants" and "put(uint256,uint256) in line 7 for the invariant in line 3" in only["says"], f"the invariant that nobody has shown: {only}")
+    human = "\n".join(core_theorem.show(found["theorems"], [], found["contracts"]))
+    need("ofHidden: a call breaks an invariant of Hidden, so nothing is proved, " in human and "Hidden: these calls break an invariant of the source" in human and
+         "Count: the engine has shown that every call keeps its invariants" in human, f"the report for people: {human}")
+    again = run(root)
+    # Only what nobody could decide is tried again.
+    need(again[:2] == (code, found) and [x.split()[5] for x in again[2].splitlines() if x.startswith("showing that every call of")] == ["Unclear"], f"the second run reads what is stored: {again[2]}")
+    # Another text is another source, although the theorems are the same.
+    hidden = (root / "Hidden.hence").read_text()
+    repaired = hidden.replace("(pay_ * 99 * appleStock + pearStock * 100 + pay_ * 99 - 1) / ", "pay_ * 99 * appleStock / ")
+    need(repaired != hidden, "the payout that rounds up")
+    (root / "Hidden.hence").write_text(repaired)
+    code, found, said = run(root, "--accept", "ofUnclear", "--accept", "of_a_step")
+    need(code == 0 and {x["contract"]: x["invariants"] for x in found["contracts"]} == {"Hidden": "shown", "Unclear": "open", "Count": "shown"}, f"the repaired source: {said}")
 
 
 TICKETS = """contract Tickets {
@@ -629,7 +693,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, together=together, brought=brought, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, together=together, brought=brought, conditions=conditions, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.
