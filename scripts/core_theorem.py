@@ -48,6 +48,7 @@ does not hold for a package, and 1 for any other failure. --accept NAME takes th
 exit code is 0 if nothing else is wrong, and the status of the whole report is "accepted" instead of "proved".
 """
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 from contextlib import contextmanager
 import fcntl
@@ -334,7 +335,7 @@ def told(place, found, contract):
     return "\n".join(one(x) for x in found.split("\n"))
 
 
-def compiled(project, x):
+def compiled(project, x, among=1):
     """Compile a file, or take what is there if nothing has changed."""
     below = [project.module(n) for n in x.imports]
     key = core.digest(json.dumps([engine(n for n, y in zip(x.imports, below) if y is None), x.text, [y.key for y in below if y]]).encode())
@@ -350,7 +351,7 @@ def compiled(project, x):
         record.unlink(missing_ok=True)
         object_.unlink(missing_ok=True)
         copy.write_text(ending(x.text, object_))
-        out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", f"-Dweak.hence.folder={x.path.parent}", copy, folders=[project.keep / "lean"])
+        out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", f"-Dweak.hence.folder={x.path.parent}", copy, folders=[project.keep / "lean"], among=among)
         messages = messages_of(out)
         if short:
             raise RuntimeError(f"{shown(x.path)}: {short}")
@@ -390,7 +391,7 @@ def compile_all(project, jobs):
         with slots:
             if not failed:
                 try:
-                    compiled(project, x)
+                    compiled(project, x, min(jobs, abreast(project)))
                 except BaseException as exc:
                     failed.append(exc)
     with ThreadPoolExecutor(len(project.order)) as pool:
@@ -503,8 +504,22 @@ def unseen(project, r):
 
 
 def shares(jobs):
-    """How many files of Lean are compiled at the same time. Each one takes the memory of one Lean."""
-    return jobs or max(1, min(4, (os.cpu_count() or 1) // 4))
+    """How many files of Lean are compiled at the same time: one for each 4 processors that this process may use, and for each 4 GB of
+    memory. They share the memory."""
+    return jobs or max(1, min(4, core.processors() // 4, (core.allowed() or 4096) // 4096))
+
+
+def hunters(jobs):
+    """How many searches run at the same time, all in one process of Lean. One with its solver takes about 40 MB, on top of the engine."""
+    return jobs or max(1, min(core.processors(), ((core.allowed() or 4096) - 1024) // 100))
+
+
+def abreast(project):
+    """How many files can be compiled at the same time at most, because none of them needs another one."""
+    depth = {}
+    for x in project.order:
+        depth[x] = 1 + max((depth[y] for n in x.imports if (y := project.module(n))), default=0)
+    return max(Counter(depth.values()).values(), default=1)
 
 
 PARTS = "HenceSure"     # the modules about one source, which no file of a user imports
@@ -530,11 +545,11 @@ def sure(project, name, text, prove, seconds, jobs):
     def save():
         (folder / "record.json").write_text(json.dumps(old))
 
-    def ran(module, *about):
-        """What Lean prints about this module, and what to say if it did not reach its end."""
+    def ran(module, *about, among=1):
+        """What Lean prints about this module, and what to say if it did not reach its end. It shares the memory with those AMONG which it runs."""
         copy, object_ = folder / f"{PARTS}_{module}.lean", folder / f"{PARTS}_{module}.olean"
         copy.write_text("\n".join([*about, ""]))
-        out, err, code, short = core.bounded("--json", f"--root={folder}", "-o", object_, copy, folders=[folder])
+        out, err, code, short = core.bounded("--json", f"--root={folder}", "-o", object_, copy, folders=[folder], among=among)
         found = messages_of(out)
         faults = [core.plain(m["data"]) for m in found if m["severity"] == "error"]
         return found, short or (code or faults) and ("\n".join(faults) or err or f"exit code {code}").strip()[-500:]
@@ -543,6 +558,7 @@ def sure(project, name, text, prove, seconds, jobs):
         return [json.loads(m["data"].removeprefix(f"hence-{word} ")) for m in found if m["data"].startswith(f"hence-{word} ")]
     if old["entries"] is None:
         (folder / "Source.hence").write_text(text)
+        # The proofs need the specification that `hence_import` writes out. Of one that is still to be parsed the kernel would run the parser.
         found, why = ran("Source", f"import {KEPT}", 'hence_import C from "Source.hence"',
                          'run_cmd Lean.logInfo m!"hence-entries {(Lean.toJson ((Hence.Core.Spec.allEntries C.spec).map (·.1))).compress}"')
         if why:
@@ -556,14 +572,15 @@ def sure(project, name, text, prove, seconds, jobs):
     if prove and not old["broken"] and unanswered():
         # A large method takes about 4 GB. What did not end beside others is tried once more alone.
         room = 8 if core.memory else (core.allowed() or 32768) // 4096
-        many = jobs or max(1, min(8, room, (os.cpu_count() or 1) // 3))
+        many = jobs or max(1, min(8, room, core.processors() // 3))
         print(f"showing that the histories of {name} leave no call out: {len(entries)} entries, {min(many, len(entries))} at once. What is shown is kept for this source",
               file=sys.stderr, flush=True)
         old["joined"], last = None, monotonic()
         for at_once in dict.fromkeys((many, 1)):
             todo = unanswered()
             with ThreadPoolExecutor(at_once) as pool:
-                runs = {pool.submit(ran, f"Entry{i}", f"import {PARTS}_Source", f"import {KEPT}", f"hence_keeps {i + 1} of {len(entries)} C.spec"): i for i in todo}
+                runs = {pool.submit(ran, f"Entry{i}", f"import {PARTS}_Source", f"import {KEPT}", f"hence_keeps {i + 1} of {len(entries)} C.spec",
+                                    among=max(1, min(at_once, len(todo)))): i for i in todo}
                 for done, run in enumerate(as_completed(runs), 1):
                     (found, why), i = run.result(), runs[run]
                     old["rows"][str(i)] = next(iter(said(found, "kept")), None) or {"entry": entries[i], "why": why or "Lean said nothing"}
@@ -591,7 +608,7 @@ def sure(project, name, text, prove, seconds, jobs):
     # If all are kept there is no such call, and something else is missing.
     if not old["broken"] and seconds > old["seconds"] and not (len(rows) == len(entries) and all(r.get("kept") for r in rows)):
         found, why = ran("Search", f"import {PARTS}_Source", f"import {SEARCH}", f"set_option hence.refute.seconds {seconds}",
-                         f"set_option hence.refute.jobs {jobs or len(os.sched_getaffinity(0))}", "hence_invariants C.spec")
+                         f"set_option hence.refute.jobs {hunters(jobs)}", "hence_invariants C.spec")
         if not why and (x := next(iter(said(found, "searched")), None)) and "why" not in x:
             old |= {"seconds": seconds, "broken": x["invariant"] | {"text": x["text"]} if "invariant" in x else None}
             save()
@@ -755,7 +772,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
     with alone(project):
         # All searches run in one Lean.
         compile_all(project, shares(jobs))
-        against, tried_ = search(project, seconds, jobs or len(os.sched_getaffinity(0)))
+        against, tried_ = search(project, seconds, hunters(jobs))
         found = [None] if not packages else []
         if packages:
             files = {(x.name, row["name"]): x.path.parent / row["file"] for x in project.order for row in read(x.messages)}
@@ -953,9 +970,9 @@ def main(argv=None, command=None):
     parser.add_argument("--block-gas-limit", type=int, default=core.BLOCK, metavar="N", help="default: %(default)s")
     parser.add_argument("--clock", type=int, metavar="N", help="assume block times below 2^N, as the package was built")
     parser.add_argument("--search", type=int, metavar="SECONDS", default=20, help="how long to look for a counterexample to each theorem without a proof, 0 for not at all (default: %(default)s)")
-    parser.add_argument("--jobs", type=int, metavar="N", help="how many files to compile, and how many searches to run, at the same time (default: a file for each 4 processors, up to 4, and a search on each processor)")
+    parser.add_argument("--jobs", type=int, metavar="N", help="how many files to compile, and how many searches to run, at the same time (default: a file for each 4 processors and 4 GB of memory, up to 4, and a search on each processor. Only those count that this process may use)")
     parser.add_argument("--accept", action="append", default=[], metavar="NAME", help="take the conditions under which this theorem is proved. The report repeats them. Can be given several times")
-    parser.add_argument("--memory", type=float, metavar="GB", help="how much memory each run of Lean may use (default: what is free, but at least three quarters of the whole)")
+    parser.add_argument("--memory", type=float, metavar="GB", help="how much memory each run of Lean may use (default: what is free, but at least three quarters of the whole, shared by those that run at the same time)")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="compiled", help="default: %(default)s")
     args = parser.parse_args(argv)
     if args.clock is not None and not args.package:

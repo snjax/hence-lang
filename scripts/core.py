@@ -201,29 +201,49 @@ def tactics(wanted, program="core", make=False):
 jobs = None  # what --jobs says
 
 
+def groups():
+    """The folders of the groups of processes that this one belongs to, as in a container, from the inside out."""
+    root = Path("/sys/fs/cgroup")
+    group = root / re.search(r"^0::/(.*)$", Path("/proc/self/cgroup").read_text(), re.M)[1]
+    return [x for x in (group, *group.parents) if root in (x, *x.parents)]
+
+
+def processors():
+    """How many processors this process may use. The machine can have more: a container or a run on a shared server has a part of them."""
+    threads = os.environ.get("LEAN_NUM_THREADS", "")
+    found = [int(threads)] if threads.isdecimal() and int(threads) else []
+    found.append(len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1)
+    try:
+        for folder in groups():
+            if (folder / "cpu.max").exists() and (quota := (folder / "cpu.max").read_text().split())[0] != "max":
+                found.append(max(1, int(quota[0]) // int(quota[1])))
+    except (OSError, TypeError, ValueError):
+        pass    # not Linux, or another kind of groups
+    return min(found)
+
+
 def at_once():
     """How many paths of a method are proved at the same time. Each of them keeps a thread of Lean and mostly a solver busy.
     The methods follow each other and end with their longest path, so more than 14 hardly help. Six are the least, also on a
     small machine, and there are more only with 12 GB of free memory: 14 paths of ThreePool took 8.4 GB."""
     if jobs:
         return jobs
-    threads = os.environ.get("LEAN_NUM_THREADS", "")
-    threads = int(threads) if threads.isdecimal() and int(threads) else len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
     try:
         free = int(re.search(r"^MemAvailable: +(\d+) kB", Path("/proc/meminfo").read_text(), re.M)[1]) / 2**20
     except (OSError, TypeError):
         free = 0
-    return min(14, max(6, threads // 2)) if free >= 12 else 6
+    return min(14, max(6, processors() // 2)) if free >= 12 else 6
 
 
 memory = None  # what --memory says, in gigabytes
 
 
-def allowed():
+def allowed(among=1):
     """How many megabytes Lean may use for a proof, or None for any number. At its own limit it says where it was and reports all that
     it has found. If the system ends it first, most of that is lost. The limit is what is free, or three quarters of the whole if that
     is more: what another program has now may be free soon. Both are the least of the machine and of each group of processes with a
     limit of its own that this one belongs to, as in a container. Swap does not count, a proof that needs it hardly ends.
+    AMONG processes of Lean that run side by side share it, if --memory does not say what each one may use.
     Lean counts 1.7 GB of the engine that the system can take back, so what is free has this much to spare."""
     if memory:
         return round(memory * 1024)
@@ -234,16 +254,14 @@ def allowed():
     try:
         rows = read(Path("/proc/meminfo"))
         found.append((rows["MemAvailable"] // 1024, rows["MemTotal"] // 1024))
-        root = Path("/sys/fs/cgroup")
-        group = root / re.search(r"^0::/(.*)$", Path("/proc/self/cgroup").read_text(), re.M)[1]
-        for folder in (group, *group.parents):
-            if root in (folder, *folder.parents) and (folder / "memory.max").exists() and (most := (folder / "memory.max").read_text().strip()) != "max":
+        for folder in groups():
+            if (folder / "memory.max").exists() and (most := (folder / "memory.max").read_text().strip()) != "max":
                 rows = read(folder / "memory.stat")
                 used = int((folder / "memory.current").read_text()) - rows["active_file"] - rows["inactive_file"]
                 found.append(((int(most) - used) // 2**20, int(most) // 2**20))
     except (OSError, KeyError, TypeError, ValueError):
         pass    # not Linux, or another kind of groups
-    return max(min(free for free, _ in found), min(whole for _, whole in found) * 3 // 4) if found else None
+    return max(min(free for free, _ in found), min(whole for _, whole in found) * 3 // 4) // among if found else None
 
 
 def running():
@@ -257,9 +275,9 @@ def lean(*args, folders=()):
     return run.stdout, run.stderr, run.returncode
 
 
-def bounded(*args, folders=()):
-    """Lean with a limit of memory. Also returns what to say if that was not enough, or None."""
-    most = allowed()
+def bounded(*args, folders=(), among=1):
+    """Lean with a limit of memory, which it shares with the others AMONG which it runs. Also returns what to say if that was not enough, or None."""
+    most = allowed(among)
     out, err, code = lean(*(["-M", most] if most else []), *args, folders=folders)
     why = None
     if code == -signal.SIGKILL:

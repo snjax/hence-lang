@@ -329,6 +329,22 @@ class Command(unittest.TestCase):
         self.assertEqual(list((self.folder / "out").iterdir()), [])
         self.assertEqual(list(tmp.iterdir()), [])
 
+    def test_the_processors_of_a_part_of_the_machine(self):
+        """The least of what the machine, a container around this process and the user allow."""
+        def processors(machine, *quotas, threads=""):
+            files = {"/proc/self/cgroup": "0::/a/b\n"} | {f"{x}/cpu.max": q for x, q in zip(("/sys/fs/cgroup/a/b", "/sys/fs/cgroup/a"), quotas)}
+
+            def read(path, *_, **__):
+                if str(path) not in files:
+                    raise FileNotFoundError(path)
+                return files[str(path)]
+            with patch.object(Path, "read_text", read), patch.object(Path, "exists", lambda path: str(path) in files), \
+                    patch.object(os, "sched_getaffinity", lambda _: set(range(machine))), patch.dict(os.environ, {"LEAN_NUM_THREADS": threads}):
+                return core.processors()
+
+        self.assertEqual([processors(32), processors(32, "max 100000"), processors(32, "400000 100000"), processors(32, "50000 100000")], [32, 32, 4, 1])
+        self.assertEqual([processors(32, "max 100000", "800000 100000"), processors(2, "800000 100000"), processors(32, threads="4")], [8, 2, 4])
+
     def test_the_lines_about_progress(self):
         begun = ["2.0/9 pay(uint256), returned at pc 5", "2.1/9 pay(uint256), reverted at pc 7", "3.0/9 take(), returned at pc 9"]
         self.assertEqual(core.unfinished(""), "stopped without an answer")
@@ -360,6 +376,7 @@ class Command(unittest.TestCase):
         self.assertEqual(allowed(2, 128, (16 * gb, 0, 0)), 12)
         with patch.object(Path, "read_text", side_effect=FileNotFoundError):
             self.assertIsNone(core.allowed())
+            self.assertEqual(core.processors(), min(len(os.sched_getaffinity(0)), int(os.environ.get("LEAN_NUM_THREADS") or 999)))
         with patch.object(core, "memory", 30.5):
             self.assertEqual(allowed(1, 16), 30.5)
         for wrong in ("0", "2", "-1"):
@@ -603,7 +620,7 @@ contract Main extends Base {
         def at_once(threads, free, wanted=None):
             told = f"MemTotal: 99 kB\nMemAvailable:   {free * 2**20} kB\n"
             with patch.object(core, "jobs", wanted), patch.dict(os.environ, {"LEAN_NUM_THREADS": str(threads)}), \
-                    patch.object(Path, "read_text", return_value=told):
+                    patch.object(os, "sched_getaffinity", lambda _: set(range(64))), patch.object(Path, "read_text", return_value=told):
                 self.assertIn(f"-Dweak.hence.core.jobs={core.at_once()}", core.running())
                 return core.at_once()
 
