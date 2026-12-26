@@ -16,8 +16,8 @@ hence_import Up from "core/theorems/ProductPoolRoundedUp.hence"
 hence_duties Filled
 /-- info: Filled.Duties.step_solved : Filled.Duties → Filled.step.solved -/
 #guard_msgs in #check @Filled.Duties.step_solved
-/-- info: Filled.sure : Filled.Duties → Filled.spec.Sure -/
-#guard_msgs in #check @Filled.sure
+/-- info: Filled.sure_if : Filled.Duties → Filled.spec.Sure -/
+#guard_msgs in #check @Filled.sure_if
 
 hence_duties Swapped
 example : Swapped.swap.clear := by intro a c x y valid real ⟨h,no⟩; simp_all

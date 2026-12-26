@@ -17,7 +17,10 @@ CASES = {"TokenVault": set(), "ProductPool": set(), "CurvePool": set(),
          "ProductPoolRoundedUp": {("back(uint256)","y == 0 || x > 0")},
          # Two rules that are false together. Each one follows from the other, so trying them one by one shows nothing.
          "Twins": {("raise(uint256)","a <= 5"),("raise(uint256)","b <= 5")}}
-SURE = {"TokenVault","ProductPool","CurvePool"}
+SURE = {"TokenVault","ProductPool","CurvePool","Apart"}
+# Two updates may meet in one entry of a table. In Apart a require excludes it, in Swapped one client can stand for both.
+CASES |= {"Apart": set(), "Swapped": set()}
+MEET = {"Swapped": ["swap(address,address)","blind(address,address)"]}
 # Here a `?` in the state gets its value from the rule, so leaving the rules out says nothing about it.
 CASES["Filled"] = {("step(uint256)","x + y <= 100")}
 UNCLEAR = {"Filled": ["step(uint256)"]}
@@ -39,12 +42,12 @@ def case(name, folder):
     source = HERE/f"{name}.hence" if name != "Twins" else folder/"Twins.hence"
     if name == "Twins": source.write_text(TWINS)
     lines = source.read_text().splitlines()
-    native = sorted((ROOT/".lake/build/native").glob("core-*.so"),key=lambda p: p.stat().st_mtime)
+    engine = sorted((ROOT/".lake/build/native").glob("core-*.so"),key=lambda p: p.stat().st_mtime)
     # The shares are files of their own, compiled at the same time. The last file joins them to one theorem.
     def lean(module, text):
         (folder/f"{module}.lean").write_text(text)
         run = subprocess.run(["lake","env","sh","-c",'LEAN_PATH="$LEAN_PATH:$1" && export LEAN_PATH && shift && exec lean "$@"',"sh",folder,
-            *(f"--load-dynlib={x}" for x in native[-1:]),"-R",folder,"-o",folder/f"{module}.olean",folder/f"{module}.lean"],
+            *(f"--load-dynlib={x}" for x in engine[-1:]),"-R",folder,"-o",folder/f"{module}.olean",folder/f"{module}.lean"],
             cwd=ROOT,capture_output=True,text=True,timeout=200)
         return run.stdout+run.stderr
     out = lean("Source",f'import Hence.Core.Theory.Import\nhence_import C from "{source}"\n')
@@ -62,11 +65,13 @@ def case(name, folder):
     clear = all("why" not in r and r["kept"] == (not r.get("open")) for r in rows)
     # The theorem is there exactly if every entry is kept and the source is clear. Otherwise the reason is named.
     axioms = "".join(out.split("depends on axioms: [")[1:]).split("]")[0].split(",") if name in SURE else []
-    known = all(a.strip() in STANDARD or a.strip().startswith("Hence.Core._z3.") for a in axioms)
+    # That two updates never meet is written down with values that Lean computes natively.
+    native = ("_native.native_decide.",) if name == "Apart" else ()
+    known = all(a.strip() in STANDARD or a.strip().startswith(("Hence.Core._z3.",*native)) for a in axioms)
     if len(joined) != 1: one = False
     elif name in SURE: one = joined[0]["sure"] and joined[0]["theorem"] == "C.sure" and bool(axioms) and known
     else: one = not joined[0]["sure"] and set(joined[0]["missing"]) == {e for e,_ in found} and "error" not in out and \
-        [x["entry"] for x in joined[0]["unclear"]] == UNCLEAR.get(name,[])
+        [x["entry"] for x in joined[0]["unclear"]] == UNCLEAR.get(name,MEET.get(name,[])) and ("blind.clear" in joined[0].get("why","")) == (name in MEET)
     return fits and whole and clear and one, out
 
 def main():

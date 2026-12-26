@@ -1,5 +1,5 @@
 import Hence.Core.Spec.Prove
-import Hence.Core.Theory.Clear
+import Hence.Core.Theory.Settle
 
 /-!
 Do the methods of a contract keep its invariants? A specification gives no result to a call that would break one, so a theorem
@@ -44,19 +44,22 @@ elab "hence_keeps " part:(share)? s:term : command =>
 
 /-- `hence_sure Pool.spec` joins the theorems of `hence_keeps`, from this file or from the files that it imports, to `Pool.sure`: no
     call that the requires allow is left out of the histories. Otherwise it says which entries miss a proof, and where the source has a
-    place that these theorems do not speak about. -/
-elab "hence_sure " s:term : command =>
-  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+    place that these theorems do not speak about. Where two updates may meet in one entry of a table, it tries to show from the requires
+    that they do not. For that the source has to come from `hence_import`. -/
+elab "hence_sure " s:term : command => do
+  let (e,p) ← liftTermElabM do
     let e ← instantiateMVars (← Term.elabTermEnsuringType s (some (mkConst ``Core.Spec)))
-    let p ← unsafe Meta.evalExpr Core.Spec (mkConst ``Core.Spec) e
-    let entries := (Spec.allEntries p).map (·.1)
-    let env ← getEnv
-    let kept := fun (i : Nat) => root e ++ .mkSimple s!"kept_{i}"
-    let missing := entries.zipIdx.filter fun (_,i) => !env.contains (kept i)
-    let row ← if !missing.isEmpty || !Spec.clear p || !Spec.even p then
-        pure [("sure",Json.bool false),("missing",toJson (missing.map (·.1))),
-          ("unclear",.arr ((Spec.unclear p).map fun (x,why) => .mkObj [("entry",.str x),("why",.str why)]).toArray),("even",.bool (Spec.even p))]
-      else try
+    return (e,← unsafe Meta.evalExpr Core.Spec (mkConst ``Core.Spec) e)
+  let entries := (Spec.allEntries p).map (·.1)
+  let kept := fun (i : Nat) => root e ++ .mkSimple s!"kept_{i}"
+  let env ← getEnv
+  let missing := entries.zipIdx.filter fun (_,i) => !env.contains (kept i)
+  let open_ := [("missing",toJson (missing.map (·.1))),
+    ("unclear",.arr ((Spec.unclear p).map fun (x,why) => .mkObj [("entry",.str x),("why",.str why)]).toArray),("even",.bool (Spec.even p))]
+  let name := root e ++ `sure
+  let row ← if !missing.isEmpty || !Spec.known p || !Spec.even p then pure (("sure",Json.bool false) :: open_)
+    else try
+      if Spec.clear p then liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
         let P ← withLocalDeclD `i (mkConst ``Nat) fun i => do mkLambdaFVars #[i] (← mkAppM ``Spec.KeptAt #[e,i])
         let mut all ← mkAppOptM ``Spec.kept_none #[P]
         for (_,i) in entries.zipIdx do
@@ -66,10 +69,17 @@ elab "hence_sure " s:term : command =>
         let proof := mkApp2 (mkConst ``Spec.sure_at) e h
         let .forallE _ t _ _ ← whnf (← inferType proof) | throwError "sure_at"
         let proof := mkApp proof (← mkExpectedTypeHint all t)
-        let name := root e ++ `sure
         addDecl <| .thmDecl {name, levelParams := [], type := ← mkAppM ``Spec.Sure #[e], value := ← instantiateMVars proof}
-        pure [("sure",Json.bool true),("theorem",Json.str (toString name))]
-      catch x => pure [("sure",Json.bool false),("why",Json.str (← x.toMessageData.toString))]
-    logInfoAt s m!"hence-sure {(Json.mkObj (("contract",Json.str (toString (← ppExpr e))) :: row)).compress}"
+      else
+        unless e.isConstOf (root e ++ `spec) do throwError "two updates may meet in one entry, and this source is not from hence_import"
+        unless (← getEnv).contains (root e ++ `Duties) do
+          let here ← get
+          elabCommand (← `(command| hence_duties $(mkIdent (`_root_ ++ root e))))
+          if (← get).messages.hasErrors && !here.messages.hasErrors then set here; throwError "the duties of this source cannot be written down"
+        liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+          discard <| Theory.sure name p e ((entries.zipIdx.map fun (_,i) => mkConst (kept i)).toArray) (root e)
+      pure [("sure",Json.bool true),("theorem",Json.str (toString name))]
+    catch x => pure ([("sure",Json.bool false),("why",Json.str (← x.toMessageData.toString))] ++ open_)
+  logInfoAt s m!"hence-sure {(Json.mkObj (("contract",Json.str (← liftTermElabM do return toString (← ppExpr e))) :: row)).compress}"
 
 end Hence.Core.Theory

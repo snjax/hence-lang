@@ -12,7 +12,7 @@ open Lean Meta Elab Term Spec
 def clearDuty (clear : Name) : TermElabM Lean.Expr := do
   let said := mkIdent (clear.getPrefix ++ `clash)
   let goal := mkIdent clear
-  let proof ← Term.withoutErrToSorry do
+  let proof ← try Term.withoutErrToSorry do
     let t ← elabTerm (← `(by
       unfold $goal:ident; intros
       first
@@ -20,6 +20,7 @@ def clearDuty (clear : Name) : TermElabM Lean.Expr := do
         | (simp only [$said:ident] at *; grind)
         | (simp_all [$said:ident]; omega))) (some (.const clear []))
     synthesizeSyntheticMVarsNoPostponing; instantiateMVars t
+    catch _ => throwError "{clear} is not shown"
   if proof.hasSorry || proof.hasExprMVar then throwError "{clear} is not shown"
   return proof
 

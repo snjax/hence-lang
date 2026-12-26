@@ -14,7 +14,7 @@ such histories can be true while the contract is broken. So the invariants have 
 * `Pool.buy.inner`: nothing inside the method gets stuck: a `?` for a number with two solutions, or a state that others would see
   during a call and that breaks an invariant. This one speaks about the specification and not yet about readable states;
 * `Pool.Duties`: all of these for all methods and the constructor. What is true at once is left out;
-* `Pool.sure : Pool.Duties → Spec.Sure Pool.spec`.
+* `Pool.sure_if : Pool.Duties → Spec.Sure Pool.spec`. `Pool.sure` is the theorem of `hence_sure`, which shows the duties.
 -/
 namespace Hence.Core.Theory
 open Lean Meta Elab Command Term
@@ -282,6 +282,6 @@ elab "hence_duties " name:ident : command => do
     let enter ← mkAppOptM ``Spec.enter_safe #[x.term,Lean.mkConst (root ++ `closed),each,pay]
     let goal ← mkAppM ``Spec.Sure #[x.term]
     let proof ← mkAppM ``Spec.sure_all #[← find `create,enter]
-    prove (root ++ `sure) (← mkArrow (.const (root ++ `Duties) []) goal) (← mkLambdaFVars #[d] (← mkExpectedTypeHint proof goal))
+    prove (root ++ `sure_if) (← mkArrow (.const (root ++ `Duties) []) goal) (← mkLambdaFVars #[d] (← mkExpectedTypeHint proof goal))
 
 end Hence.Core.Theory
