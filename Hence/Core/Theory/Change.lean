@@ -2,7 +2,7 @@ import Hence.Core.Spec.Property
 
 /-!
 The change that a commit makes, place by place and without lists of updates to
-filter. `commit_plain` is for updates that are all known, `commit_best` for
+filter. `commit_known` is for updates that are all known, `commit_best` for
 those with a `?`.
 -/
 namespace Hence.Core.Spec
@@ -178,7 +178,7 @@ private theorem clash_any : us.any (fun u => clash (deltas us u.table u.keys)) =
   simp [Apart]
 
 /-- The whole meaning of a commit whose updates are all known. -/
-theorem commit_plain (h : Plain us = true) (some_ : us ≠ [] ∨ first = true) :
+theorem commit_known (h : Plain us = true) (some_ : us ≠ [] ∨ first = true) :
     commit p first s us = .ok t ↔ Apart us ∧ Funded us s us ∧ Becomes us s t ∧ Valid p t ∧
       (first = true ∨ ∀ i ∈ p.invariants, i.rule.Keeps s t) := by
   have ne : ¬ (us = [] ∧ first = false) := fun x => by rcases some_ with y | y <;> simp_all

@@ -28,7 +28,7 @@ def Flow.Goes : Flow → List Act → Outcome → Prop
 abbrev Rest := Frame → List Act → Prop
 
 /-- The answer that a request got. -/
-def Heard (q : Request) (left : Option State) (xs : List Act) (next : Reply → State → List Act → Prop) : Prop :=
+def Answered (q : Request) (left : Option State) (xs : List Act) (next : Reply → State → List Act → Prop) : Prop :=
   ∃ x ys, xs = x :: ys ∧ (x.request = q ∧ x.left = left) ∧ next x.reply x.state ys
 
 /-- The step succeeds and `next` holds after it. -/
@@ -42,16 +42,16 @@ def Step.Does (p : Spec) (first : Bool) (c : Ctx) (f : Frame) (xs : List Act) (n
       accepts (d.inputs.map Prod.fst) vs = true ∧ next {f with logs := f.logs ++ [⟨event,vs⟩]} xs
   | .call target sig es value trust during => ∃ a, f.eval c target = some a ∧ ∃ vs, f.evalAll c es = some vs ∧
       ∃ v, f.eval c value = some v ∧ (accepts sig.inputs vs = true ∧ v < 2^256) ∧
-      ((during = [] ∧ Heard (.call a v sig vs trust) none xs fun r _ ys => ∃ rs, r = .returned rs ∧
+      ((during = [] ∧ Answered (.call a v sig vs trust) none xs fun r _ ys => ∃ rs, r = .returned rs ∧
           accepts sig.outputs rs = true ∧ next (f.bind rs) ys) ∨
        (during ≠ [] ∧ ∃ t, commit p first f.state f.updates = .ok t ∧
-          Heard (.call a v sig vs trust) (some t) xs fun r s ys => ∃ rs, r = .returned rs ∧
+          Answered (.call a v sig vs trust) (some t) xs fun r s ys => ∃ rs, r = .returned rs ∧
             accepts sig.outputs rs = true ∧ next ({f with state := s, updates := []}.bind rs) ys))
   | .send target value => ∃ a, f.eval c target = some a ∧ ∃ v, f.eval c value = some v ∧ v < 2^256 ∧
-      Heard (.send a v) none xs fun r _ ys => (∃ rs, r = .returned rs) ∧ next f ys
+      Answered (.send a v) none xs fun r _ ys => (∃ rs, r = .returned rs) ∧ next f ys
   | .create name inputs es value => ∃ vs, f.evalAll c es = some vs ∧ ∃ v, f.eval c value = some v ∧
       (accepts inputs vs = true ∧ v < 2^256) ∧
-      Heard (.create name inputs vs v) none xs fun r _ ys => ∃ a, r = .returned [a] ∧ (a ≠ 0 ∧ a < 2^160) ∧
+      Answered (.create name inputs vs v) none xs fun r _ ys => ∃ a, r = .returned [a] ∧ (a ≠ 0 ∧ a < 2^160) ∧
         next (f.bind [a]) ys
 
 def Body.Does (p : Spec) (first : Bool) (c : Ctx) : Body → Frame → List Act → (List Nat → Rest) → Rest → Prop
@@ -83,16 +83,16 @@ theorem goes_fail {why : Failure} {xs : List Act} : (Flow.fail why).Goes xs o �
 theorem goes_stuck {xs : List Act} : Flow.stuck.Goes xs o ↔ False := by cases xs <;> exact Iff.rfl
 
 theorem goes_call {q : Request} {w : Option Window} {k : State → Reply → Flow} {xs : List Act} :
-    (Flow.call q w k).Goes xs o ↔ Heard q (w.map (·.state)) xs fun r s ys => (k s r).Goes ys o := by
+    (Flow.call q w k).Goes xs o ↔ Answered q (w.map (·.state)) xs fun r s ys => (k s r).Goes ys o := by
   constructor
   · cases xs with
     | nil => exact False.elim
     | cons x xs => exact fun h => ⟨x,xs,rfl,h.1,h.2⟩
   · rintro ⟨x,ys,rfl,h,g⟩; exact ⟨h,g⟩
 
-theorem Heard.congr {q : Request} {left : Option State} {xs : List Act} {a b : Reply → State → List Act → Prop}
-    (h : ∀ r s ys, a r s ys ↔ b r s ys) : Heard q left xs a ↔ Heard q left xs b := by
-  simp only [Heard,h]
+theorem Answered.congr {q : Request} {left : Option State} {xs : List Act} {a b : Reply → State → List Act → Prop}
+    (h : ∀ r s ys, a r s ys ↔ b r s ys) : Answered q left xs a ↔ Answered q left xs b := by
+  simp only [Answered,h]
 
 theorem step_does {step : Step} {f : Frame} {xs : List Act} {next : Frame → Flow} :
     (step.run p first c f next).Goes xs o ↔ step.Does p first c f xs fun g ys => (next g).Goes ys o := by
@@ -150,14 +150,14 @@ theorem step_does {step : Step} {f : Frame} {xs : List Act} {next : Frame → Fl
         · next e =>
           rw [goes_call]
           simp only [fits,e,true_and,and_self,ne_eq,not_true_eq_false,false_and,or_false]
-          exact Heard.congr fun r _ ys => answer f r ys
+          exact Answered.congr fun r _ ys => answer f r ys
         · next e =>
           simp only [fits,e,true_and,and_self,ne_eq,not_false_eq_true,false_and,false_or]
           split
           · next h =>
             rw [goes_call]
             simp only [h,Commit.ok.injEq,exists_eq_left']
-            exact Heard.congr fun r s ys => answer {f with state := s, updates := []} r ys
+            exact Answered.congr fun r s ys => answer {f with state := s, updates := []} r ys
           · next h => simp [h,goes_fail]
           · next h => simp [h,goes_stuck]
     · next no =>
@@ -173,7 +173,7 @@ theorem step_does {step : Step} {f : Frame} {xs : List Act} {next : Frame → Fl
       · next fits =>
         rw [goes_call]
         simp only [Nat.not_le.mp fits,true_and]
-        refine Heard.congr fun r _ ys => ?_
+        refine Answered.congr fun r _ ys => ?_
         cases r <;> simp [goes_fail]
     · next no =>
       refine ⟨fun g => (goes_fail.mp g).elim,?_⟩
@@ -188,7 +188,7 @@ theorem step_does {step : Step} {f : Frame} {xs : List Act} {next : Frame → Fl
       · next fits =>
         rw [goes_call]
         simp only [Classical.not_not.mp fits,true_and,and_self]
-        refine Heard.congr fun r _ ys => ?_
+        refine Answered.congr fun r _ ys => ?_
         split
         · split
           · next small => simp [small]
