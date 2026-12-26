@@ -43,21 +43,21 @@
   ],
   "clock": 64,
   "paths": {
-   "2.14/32 get_dy(int128,int128,uint256), revert": 40212,
-   "3.12/40 exchange(int128,int128,uint256,uint256), revert": 28315,
-   "4.20/146 add_liquidity(uint256[3],uint256), round of the loop": 25722,
-   "7.14/81 calc_withdraw_one_coin(uint256,int128), start of the loop": 67042,
-   "4.92/146 add_liquidity(uint256[3],uint256), revert": 156371,
-   "4.142/146 add_liquidity(uint256[3],uint256), revert": 197262
+   "2.12/33 get_dy(int128,int128,uint256), revert": 46781,
+   "3.3/48 exchange(int128,int128,uint256,uint256), revert": 29667,
+   "4.82/142 add_liquidity(uint256[3],uint256), round of the loop": 24588,
+   "7.12/159 calc_withdraw_one_coin(uint256,int128), start of the loop": 68838,
+   "4.128/142 add_liquidity(uint256[3],uint256), revert": 157558,
+   "4.136/142 add_liquidity(uint256[3],uint256), revert": 196308
   },
-  "code": "1f368c9b062337ab",
+  "code": "4442fdc818f741d3",
   "long": {
-   "6.52/72 remove_liquidity_imbalance(uint256[3],uint256), success": 611363,
-   "7.47/81 calc_withdraw_one_coin(uint256,int128), success": 1064860,
-   "8.61/127 remove_liquidity_one_coin(uint256,int128,uint256), revert": 742704,
-   "4.138/146 add_liquidity(uint256[3],uint256), success": 510310,
-   "7.46/81 calc_withdraw_one_coin(uint256,int128), revert": 1026989,
-   "8.65/127 remove_liquidity_one_coin(uint256,int128,uint256), success": 1421295
+   "6.43/70 remove_liquidity_imbalance(uint256[3],uint256), success": 595848,
+   "7.52/159 calc_withdraw_one_coin(uint256,int128), success": 560277,
+   "8.60/209 remove_liquidity_one_coin(uint256,int128,uint256), revert": 708688,
+   "4.73/142 add_liquidity(uint256[3],uint256), success": 508207,
+   "3.31/48 exchange(int128,int128,uint256,uint256), revert": 1234465,
+   "8.58/209 remove_liquidity_one_coin(uint256,int128,uint256), success": 1164206
   }
  },
  "tests/core/unseen/Loan.hence": {
