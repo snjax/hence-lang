@@ -51,20 +51,46 @@ theorem flag_ite {α : Type} {p : Prop} [Decidable p] {h : Decidable ((if p then
     @ite α ((if p then 1 else 0) = 0) h a b = if p then b else a := by
   by_cases q : p <;> simp [q]
 
+/-! Operations and updates by equations. Unfolded, they would be compared with their value again by the kernel, which opens the
+division in `(x + n) / 7` first and then counts up to `n`. The proofs go through `Eq.trans`, as `simp` leaves out a proof by `rfl`. -/
+section
+open Hence.Core.Spec
+variable (x y : Nat) (T : String) (ks : List Nat)
+theorem val_add : Op.val .add x y = x + y := .trans rfl rfl
+theorem val_sub : Op.val .sub x y = x - y := .trans rfl rfl
+theorem val_mul : Op.val .mul x y = x * y := .trans rfl rfl
+theorem val_div : Op.val .div x y = x / y := .trans rfl rfl
+theorem val_mod : Op.val .mod x y = x % y := .trans rfl rfl
+theorem val_pow : Op.val .pow x y = x ^ y := .trans rfl rfl
+theorem val_eq : Op.val .eq x y = if x = y then 1 else 0 := .trans rfl rfl
+theorem val_lt : Op.val .lt x y = if x < y then 1 else 0 := .trans rfl rfl
+theorem val_le : Op.val .le x y = if x ≤ y then 1 else 0 := .trans rfl rfl
+theorem plus_add : Delta.plus (.add x) = x := .trans rfl rfl
+theorem plus_sub : Delta.plus (.sub x) = 0 := .trans rfl rfl
+theorem plus_set : Delta.plus (.set x) = 0 := .trans rfl rfl
+theorem plus_solve (k : Choice) : Delta.plus (.solve k) = 0 := .trans rfl rfl
+theorem minus_add : Delta.minus (.add x) = 0 := .trans rfl rfl
+theorem minus_sub : Delta.minus (.sub x) = x := .trans rfl rfl
+theorem minus_set : Delta.minus (.set x) = 0 := .trans rfl rfl
+theorem minus_solve (k : Choice) : Delta.minus (.solve k) = 0 := .trans rfl rfl
+end
+
 /-- Definitions that disappear. -/
 def readers : List Name := [``Spec.Method.Reads,``Spec.Body.Reads,``Spec.Step.Reads,``Spec.Expr.atom,``Spec.Expr.Def,
-  ``Spec.Expr.Cond,``Spec.Expr.val,``Spec.Op.val,``Spec.Op.Def,``Spec.Defs,``Spec.vals,``Spec.Change.val,``Spec.Change.Def,
+  ``Spec.Expr.Cond,``Spec.Expr.val,``Spec.Op.Def,``Spec.Defs,``Spec.vals,``Spec.Change.val,``Spec.Change.Def,
   ``Spec.Expr.Says,``Spec.Expr.flag,``Spec.Ctx.get,``Spec.label,``Spec.Let,``Spec.Frame.bind,``Spec.Sized,``Spec.Takes,
   ``Spec.flat,``Spec.Slot.limit,``Spec.Wire.limit,``Spec.Ty.bound,``Spec.Closes,``Spec.Results,
   ``Spec.Clears,``Spec.Clears.ClearOf,``Spec.Update.Clear,``Spec.Update.sets,``Spec.Funded,``Spec.minus,``Spec.Plain,
-  ``Spec.inside,``Spec.Entries,``Spec.Each,``Spec.after,``Spec.after.go,``Spec.plus,``Spec.Delta.plus,``Spec.Delta.minus,
+  ``Spec.inside,``Spec.Entries,``Spec.Each,``Spec.after,``Spec.after.go,``Spec.plus,
   ``Spec.Delta.known,``Spec.Rule.Reads,``Spec.Rule.Compares,``Spec.Types,``Spec.Rules,``Spec.Steps,``Spec.Every,``Spec.pad,
   ``Spec.nobody,``Spec.Finds,``Spec.Step.sums,``Spec.Body.sums,``Spec.Body.splits,``Spec.Body.gives,``Spec.Body.shared,``Spec.Names,``Spec.Possible,``Spec.Solves,``Spec.Sought,``Spec.Better,``Spec.Strictly,``Spec.State.empty,``List.flatMap,``List.replicate,``Option.getD]
 
 /-- Laws of logic and of lists of known length. -/
-def cleaners : List Name := [``true_and,``and_true,``false_and,``and_false,``true_or,``or_true,``false_or,``or_false,
+def cleaners : List Name := [``val_add,``val_sub,``val_mul,``val_div,``val_mod,``val_pow,``val_eq,``val_lt,``val_le,
+  ``plus_add,``plus_sub,``plus_set,``plus_solve,``minus_add,``minus_sub,``minus_set,``minus_solve,
+  ``true_and,``and_true,``false_and,``and_false,``true_or,``or_true,``false_or,``or_false,
   ``and_self,``or_self,``not_true_eq_false,``not_false_eq_true,``Classical.not_not,``ite_true,``ite_false,``flag_ite,``ite_self,``if_true_left,
-  ``eq_self,``ne_eq,``forall_const,``implies_true,``true_implies,``false_implies,``Bool.false_eq_true,``reduceCtorEq,
+  ``eq_self,``ne_eq,``forall_const,``implies_true,``true_implies,``false_implies,``Bool.false_eq_true,
   ``List.all_cons,``List.all_nil,``List.any_cons,``List.any_nil,``Bool.and_true,``Bool.true_and,``Bool.and_false,
   ``Bool.false_and,``Bool.or_true,``Bool.true_or,``Bool.or_false,``Bool.false_or,``Bool.not_true,``Bool.not_false,
   ``List.headD_cons,``List.headD_nil,``List.tail_cons,``List.map_cons,``List.map_nil,``List.flatten_cons,``List.flatten_nil,``List.append_nil,``List.nil_append,``List.cons_append,
@@ -76,10 +102,9 @@ private def context (more : Array LExpr) : MetaM (Simp.Context × Simprocs) := d
   let mut thms : SimpTheorems := {}
   for n in readers do thms ← thms.addDeclToUnfold n
   for n in cleaners do
-    if n == ``reduceCtorEq then continue
     thms ← thms.addConst n
   for (e,i) in more.zipIdx do thms ← thms.add (.other (.num `more i)) #[] e
-  let procs := (← Simp.getSimprocs).erase ``Nat.reducePow
+  let procs := ((← Simp.getSimprocs).erase ``Nat.reducePow).erase ``reduceCtorEq
   -- Without `ite_congr`: to apply it, Lean evaluates each branch as it was before, with all variables of the method.
   return (← Simp.mkContext {maxSteps := 2000000} (simpTheorems := #[thms]),procs)
 
@@ -111,6 +136,9 @@ def unfold (e : LExpr) (more : Array LExpr) (last : LExpr → MetaM (Option (LEx
   let (ctx,procs) ← context more
   let usual := Simp.mkDefaultMethodsCore #[procs]
   let methods := {usual with post := fun e => do
+    -- Not for numbers: that `10^18 * (x + 1)` is not 0, it would show in unary.
+    if let (``Eq,#[t,_,_]) := e.getAppFnArgs then
+      if !t.isConstOf ``Nat then if let r@(.done _) ← reduceCtorEq e then return r
     if let some (e',h) ← (do return (← usualChoice e) <|> (← smaller e) <|> (← last e)) then return .visit {expr := e',proof? := some h}
     usual.post e}
   let (r,_) ← withTheReader Lean.Core.Context (fun c => {c with maxRecDepth := max c.maxRecDepth 20000}) <|
@@ -225,8 +253,18 @@ def some_ (e : LExpr) : MetaM (Option (LExpr × LExpr)) := do
       let proof := mkApp2 (.const (x.root ++ `some_state) []) from_ q
       return some (e',← mkAppM ``propext #[← mkExpectedTypeHint proof (mkApp2 (.const ``Iff []) e e')])
 
-/-- Both. -/
+/-- An entry of a state as a field. With a proof for each entry the kernel never has to compare whole formulas, where it could
+    count up to a number of the source. -/
+def entry (e : LExpr) : MetaM (Option (LExpr × LExpr)) := do
+  let .app (.app s@(.fvar _) (.lit (.strVal _))) _ := e | return none
+  unless (← inferType s).isConstOf ``Spec.State do return none
+  let e' := x.lift s (x.view s) e
+  if e' == e then return none
+  return some (e',← mkExpectedTypeHint (← mkEqRefl e') (← mkEq e e'))
+
+/-- All three. -/
 def states (e : LExpr) : MetaM (Option (LExpr × LExpr)) := do
+  if let some r ← x.entry e then return some r
   if let some r ← x.others e then return some r
   x.some_ e
 
@@ -634,9 +672,13 @@ elab "hence_import " name:ident " from " path:str : command => do
       let closed ← computed (mkApp (.const ``Spec.closed []) x.term)
       prove (x.root ++ `closed) (← inferType closed) closed
       -- every method has the time limit for itself
-      withCurrHeartbeats <| relation x `create spec.creation .creation base
-      for (n,m) in methods do withCurrHeartbeats <| relation x n m .method base
-      if let some m := spec.receive then withCurrHeartbeats <| relation x `receive m .payment base
+      let read (n : Name) (m : Method) (kind : Kind) := withCurrHeartbeats <| tryCatchRuntimeEx (relation x n m kind base) fun e => do
+        if e.isInterrupt then throw e
+        let ways := if e.isMaxHeartbeat || e.isMaxRecDepth || (e.toMessageData.hasTag (·==`runtime.maxHeartbeats)) then m!" It has too many ways through it, or is too long." else m!""
+        throwErrorAt path "line {m.line}: {n} could not be read.{ways}\n{e.toMessageData}"
+      read `create spec.creation .creation
+      for (n,m) in methods do read n m .method
+      if let some m := spec.receive then read `receive m .payment
     -- a successful creation, and one successful call of anybody
     let asked : Term ← `(List (Spec.Asked $state))
     let case (n : Name) (m : Method) (type : Name) : CommandElabM (TSyntax ``Lean.Parser.Command.ctor) := do

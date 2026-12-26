@@ -17,6 +17,9 @@ hence_import Ledger from "../examples/auto/ShareLedger.hence"
 hence_import Claim from "../examples/auto/Claim.hence"
 hence_import Flash from "../examples/pools/Flash.hence"
 hence_import Uneven from "core/small/Uneven.hence"
+-- numbers such as 10^18 in a division, which nothing may count up to
+hence_import Large from "core/small/LargeDivisor.hence"
+hence_import Up from "core/formulas/UpProduct.hence"
 
 /-- Without units there are no assets, at any time and whoever calls. No line of the source says so. -/
 theorem no_units_no_assets (h : Spec.Life Ledger.spec) :
