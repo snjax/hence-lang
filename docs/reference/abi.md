@@ -167,27 +167,7 @@ contract Relay {
 }
 ```
 
-The type has to carry the same kind of value:
-
-<!-- around: contract A {
-  state owner: address
-HERE
-} -->
-```hence refused part
-external change(next: address) { owner = next }
-abi { change(uint256) }
-```
-
-```text
-Rejected  source
-    line 2: address cannot travel as uint256
-```
-
-Meaning: [`travel`](../../Hence/Core/Spec/Resolve.lean) has the choices for each type, and [`Abi.results`](../../Hence/Core/Sound/Calls.lean) reads an answer with `bool?`.
-
-## Another name outside
-
-Other contracts can need a method with a name that Hence reserves, such as `state` or `create`. Behind `as` stands the name that they use, and a `view` can have such a name directly:
+Behind `as` stands the name that others use. It can also be a word that Hence keeps for itself, as `state` and `create`. A `view` gives such a name directly:
 
 ```hence verified
 contract Sale {
@@ -209,11 +189,25 @@ contract Sale {
 }
 ```
 
-This contract has the methods `state()`, `create(uint256)` and `end()`. Every word can stand there. The source keeps the name of the declaration, for example in `during (buy)`.
+This contract has the methods `state()`, `create(uint256)` and `end()`. Inside of the source the old names go on, as in `during (buy)`. In front of `as` can also stand a method of an interface, `Feed.phase as state(): uint8`.
 
-A method of an [interface](calls.md#interfaces-and-endpoints) can have another name in the same way, as in `Feed.phase as state(): uint8`.
+The type has to carry the same kind of value:
 
-Meaning: the field `abi` of a [`Method`](../../Hence/Core/Spec/Syntax.lean). `Method.canonical` puts it into the signature, from which the selector follows.
+<!-- around: contract A {
+  state owner: address
+HERE
+} -->
+```hence refused part
+external change(next: address) { owner = next }
+abi { change(uint256) }
+```
+
+```text
+Rejected  source
+    line 2: address cannot travel as uint256
+```
+
+Meaning: [`travel`](../../Hence/Core/Spec/Resolve.lean) has the choices for each type, and [`Abi.results`](../../Hence/Core/Sound/Calls.lean) reads an answer with `bool?`.
 
 ## Methods with the same name
 
