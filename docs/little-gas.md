@@ -159,14 +159,14 @@ enter(uint256)  at most 46,452 gas
 rate()  at most 2,205 gas
 ```
 
-Our [Lender](../examples/core/Lender.hence) stores a toll, a thousandth of the loan. As a [`function`](reference/expressions.md#formulas) in place of a field it saves 17,862 gas for each loan, with the same answers.
+Our [Lender](../examples/core/Lender.hence) takes a toll, a thousandth of the loan. It is a [`function`](reference/expressions.md#formulas) of the loan and no field. With a field, each loan cost 17,862 gas more and got the same answers.
 
 **An event needs no old value.** `emit Moved(level, next)` costs 267 gas more in each call than `emit Moved(next)`, and the event before has already told what `level` was.
 
 **You need not avoid sums and multiples.** If an invariant gives a field as a sum, a difference or a multiple of others, as in `sold + open == 500` or `fee == sold * 3`, the compiler can leave it out of the storage. We built a sale with all three fields and one with `sold` alone, and got the same bytes. Write the one that is easier to read.
 
 **Keep a total that guards money.** `sum(Saver.balance) == held` is the rule that [finds a forgotten debit](specifications.md#keep-books). In this version `held` costs a slot, up to 22,100 gas when it was 0 before and 5,000 otherwise, even if nothing but the rule reads it. That is the price of the check, and it is worth paying. A later version will leave such totals out of the storage, so keep them in the text.
-<!-- Not accepted yet, decided by team-lead on 26 December. When the rule has joined, this paragraph says: a total that only a rule reads costs nothing as UInt. As uint256 it costs about 5,000 gas in every call that writes it and about 22,100 the first time, because a call has to fail when the total overflows, and only the stored value shows that. As soon as a view, an event, a call or a condition uses a UInt total, it has a slot again. The compiler then refuses the contract if the total can outgrow one word, and names the line that needs the value. Escrow.held, Loan.pledged and OrderBook.held become UInt. -->
+<!-- Not accepted yet, decided by team-lead on 26 December. When the rule has joined, this paragraph says: a total that only a rule reads costs nothing as UInt. As uint256 it costs about 5,000 gas in every call that writes it and about 22,100 the first time, because a call has to fail when the total overflows, and only the stored value shows that. As soon as a view, an event, a call or a condition uses a UInt total, it has a slot again. The compiler then refuses the contract if the total can outgrow one word, and names the line that needs the value. A total also keeps its slot if its entries are UInt and only the stored total shows that they fit a word. Escrow.held, Loan.pledged and OrderBook.held become UInt. -->
 
 ## Name the errors
 
@@ -231,11 +231,21 @@ If two methods contain the same formula, the compiler can put it into the code o
 It does not see that two different formulas always have the same answer. If a deposit and a withdrawal need the same number, describe it with the same condition in both, best in one `transition` with a name. In a trial with [3pool](../examples/core/ThreePool.hence), one shared transition in place of three similar conditions saved 820,749 of 3,790,978 gas for the deployment and 2,106 to 6,900 in each call that uses it, and all calls of the test gave the same answers. This is a measurement, and the variant has no certificate yet.
 
 **Let the transition return the finished number,** such as the payout, and not a step on the way that each caller has to continue. In the same trial the second form made the calls dearer.
-<!-- perf-spec, 26 December, on 37517d5c6, next/perf.md: compiled, all paths of four methods proved. Not in an accepted source. Returning the raw solution made the 30 calls 40,009 dearer than the finished quantity did. Lender's toll and CurveLP's order: verified on perf/spec, not in the accepted sources either. -->
+<!-- perf-spec, 26 December, on 37517d5c6, next/perf.md: compiled, all paths of four methods proved. Not in an accepted source. Returning the raw solution made the 30 calls 40,009 dearer than the finished quantity did. -->
 
 ## Ask first what usually decides
 
-If the answer to one question makes a second one needless, put the second one inside of the first `if`. The LP token of 3pool has to know whether a spender has an unlimited allowance and whether it is the pool itself. Usually the allowance decides. A transfer with an unlimited one costs 2,125 gas less if the token looks at it first, because it doesn't read the address of the pool then.
+If the answer to one question makes a second one needless, put the second one inside of the first `if`. The LP token of 3pool has to know whether a spender has an unlimited allowance and whether it is the pool itself. Usually the allowance decides, so the token looks at it first:
+
+```hence from=examples/core/CurveLP.hence
+    if limit(owner, spender) != unlimited {
+      if spender != issuer {
+        limit(owner, spender) -= amount
+      }
+    }
+```
+
+A transfer with an unlimited allowance costs 2,125 gas less this way than with the two questions in the other order, because it doesn't read the address of the pool.
 
 This holds for an `if`. The order of the `require` lines [decides which error a caller gets](reference/reverts.md#the-first-reason-counts), so it is a part of your contract.
 
