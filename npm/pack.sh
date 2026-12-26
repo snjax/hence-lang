@@ -79,7 +79,7 @@ tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "LICENSE", "np
     ":!*.md", ":!scripts/core_corpus.py", ":!scripts/core_prices.py", ":!scripts/core_replay.lean"], text=True).split("\0")[:-1]
 # What the engine imports, and nothing else from this folder.
 known = {x for x in tracked if x.startswith("Hence/")}
-found, todo = set(), [x for x in known if x.startswith("Hence/Core/")]
+found, todo = set(), [x for x in known if x.startswith(("Hence/Core/", "Hence/Theory.lean"))]
 while todo:
     if (x := todo.pop()) not in found:
         found.add(x)

@@ -19,7 +19,9 @@ import beta_ci
 
 ROOT = beta_ci.ROOT
 OUTER = {"package.json", "LICENSE", "README.md", "npm/README.md", "npm/hence.cjs"}
-SINGLE = {"LICENSE", "lake-manifest.json", "lakefile.toml", "lean-toolchain", "requirements-solvers.txt", "examples/fixed/Token.hence"}
+SINGLE = {"LICENSE", "lake-manifest.json", "lakefile.toml", "lean-toolchain", "requirements-solvers.txt", "examples/fixed/Token.hence",
+          # What the files of a user import, and nothing here does.
+          "Hence/Theory.lean"}
 # The command, and a tool that BETA.md describes. What they use of scripts/ belongs into the archive, the tools of our tests do not.
 TOOLS = "scripts/hence.py", "scripts/core_conditions.py"
 FOLDERS = "backend/core/", "examples/core/", "examples/auto/", "npm/licenses/", "Hence/Core/"

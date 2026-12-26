@@ -82,6 +82,27 @@ cp -r "sent package" damaged
 sed -i 's/..$/00/' damaged/runtime.hex
 rejects hints verify mine/Shares.hence damaged
 
+# A theorem in Lean about every history of the contract, down to the package, and a wrong one with the calls that break it.
+mkdir -p mine/theorems
+cat > mine/theorems/Ledger.lean <<'LEAN'
+import Hence.Theory
+open Hence.Core Spec
+
+hence_import Shares from "../Shares.hence"
+
+theorem within_the_cap (h : Life Shares.spec) : h.now.issued <= 10^18 := by
+  have := h.valid
+  simp_all [Shares.Valid]
+
+theorem never_empty (h : Life Shares.spec) : 0 < h.now.assets := by
+  sorry
+LEAN
+if hence theorem mine --package "sent package" > theorem.log; then exit 1; fi
+grep -q '^within_the_cap: proved' theorem.log
+grep -q 'proved for the bytecode in sent package' theorem.log
+grep -q '^never_empty: false' theorem.log
+grep -q 'calls redeem' theorem.log
+
 # A contract that relies on the certificate of another one.
 feed=examples/core/external/PriceFeed.hence
 hence build "$feed" Feed > /dev/null
