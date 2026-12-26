@@ -606,6 +606,10 @@ def ownCalls (p : Core.Spec) : List (String × Nat × String) := ((p.methods ++ 
   m.body.requests.filterMap fun a =>
     if p.methods.any fun n => a.during.contains n.name && n.canonical == a.sig.canonical then some (m.name,a.line,a.sig.name) else none).eraseDups
 
+/-- The words of a history that say nothing about its calls. -/
+def onlyStates : List Name := [``Spec.Life,``Spec.Life.now,``Spec.Life.start,``Spec.Life.me,``Spec.Life.state,``Spec.Life.first,``Spec.Together,
+  ``Spec.Together.life,``Spec.Together.me,``Spec.Family,``Spec.Address,``Spec.Group,``Spec.ether]
+
 /-- `gain` reads a call by its name and the number of its arguments. With any other number it counts 0. -/
 def readAsTransfer (sig : Spec.Signature) : Bool := (Spec.flat sig.inputs).length == if sig.name == "transfer" then 2 else 3
 
@@ -736,9 +740,11 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
       let source ← sources.lookup spec
       let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | none
       (Spec.parse text).toOption)
-    -- Whether it speaks about the others, also inside a word of the engine such as `NoArbitrage`.
+    -- Whether it speaks about more than the states of a history: about calls, callers, gains or ether. There are many ways to say that the others do
+    -- nothing, so this goes by the words that say nothing about calls, and every other word of the engine counts.
     let inEngine := fun m => ((env.getModuleIdxFor? m).bind (env.header.moduleNames[·.toNat]?)).any (`Hence.Core.Theory).isPrefixOf
-    let others := (closure env info.type.getUsedConstants.toList (fun m => isMine m || inEngine m) (proofs := false)).contains ``Spec.Life.others
+    let others := (closure env info.type.getUsedConstants.toList (fun m => isMine m && !made m) (proofs := false)).toList.any fun m =>
+      inEngine m && !onlyStates.contains m && !(``Spec.Model).isPrefixOf m
     let toItself : Option Json := if !others && gains.isEmpty then some (.arr #[]) else do
       let known ← parsed.mapM fun (spec,p) => return (spec,← p)
       return .arr (known.flatMap fun (spec,p) => (ownCalls p).map fun (inside,line,method) =>

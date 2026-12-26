@@ -1554,6 +1554,10 @@ def itself(root):
         + "theorem never (h : Life EtherOwn.spec) (G : Group) (_ : h.others G = []) : h.now.given = h.now.given := rfl\n"
         + "def Alone (h : Life EtherOwn.spec) (G : Group) : Prop := h.others G = []\n"
         + "theorem behind (h : Life EtherOwn.spec) (G : Group) (_ : Alone h G) : h.now.given = h.now.given := rfl\n"
+        + "theorem outside (h : Life EtherOwn.spec) (G : Group) (_ : ∀ c ∈ h.entries, c.ctx.sender ∈ h.outside G) : h.now.given = h.now.given := rfl\n"
+        + "theorem by_hand (h : Life EtherOwn.spec) (G : Group) (_ : ∀ c ∈ h.entries, c.ctx.sender ∈ G) : h.now.given = h.now.given := rfl\n"
+        + "theorem sender (h : Life EtherOwn.spec) (a : Address) (_ : ∀ c ∈ h.calls, ∀ x ∈ c.inside, x.ctx.sender = a) : h.now.given = h.now.given := rfl\n"
+        + "theorem count (h : Life EtherOwn.spec) (_ : h.calls.length = 1) : h.now.given = h.now.given := rfl\n"
         + "theorem renamed (h : Life Renamed.spec) (G : Group) (_ : h.others G = []) : h.now.coin = h.now.coin := rfl\n"
         + "theorem word : NoArbitrage Renamed coin := by sorry\n"
         + "theorem silent (h : Life EtherOwn.spec) : h.now.given = h.now.given := rfl\n"
@@ -1562,7 +1566,7 @@ def itself(root):
     need(found, said)
     rows = {r["name"]: [(c["says"].partition(", because ")[0], *c["places"]) for c in r["conditions"] + r.get("afterwards", []) if "call itself" in c["says"]] for r in found["theorems"]}
     ether, coin = [("EtherOwn does not call itself here", "take calls give, line 8")], [("Renamed does not call itself here", "take calls give, line 19")]
-    need(rows == {"wei": ether, "never": ether, "behind": ether, "renamed": coin, "word": coin, "silent": [], "twin": []}, f"who can call itself: {said}")
+    need(rows == {"wei": ether, "never": ether, "behind": ether, "outside": ether, "by_hand": ether, "sender": ether, "count": ether, "renamed": coin, "word": coin, "silent": [], "twin": []}, f"who can call itself: {said}")
 
 
 def stops(root):

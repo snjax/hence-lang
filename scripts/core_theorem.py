@@ -1176,7 +1176,7 @@ def its_answers(x):
 
 def its_own_calls(x):
     """A call of a contract to itself has the contract as its caller, which is no member of any group. So a premise that the others do nothing
-    leaves it out, whether the statement speaks of a gain or not."""
+    leaves it out, in whatever words. The audit names these calls for every statement that speaks about more than the states of a history."""
     if x.r["own"] == []:
         return CONFIRMED if x.r["others"] in (True, False) else None
     found = {}
@@ -1184,7 +1184,7 @@ def its_own_calls(x):
         contract = x.contract(y["spec"])
         within = f"{contract}.{y['within']}" if len(x.r["about"]) > 1 else y["within"]
         found.setdefault(contract, {})[f"{within} calls {y['method']}, {x.at(y['spec'])(y['line'])}"] = None
-    return [dict(about="gain", says=f"{name} does not call itself here, because h.others counts such a call as one of the others", places=list(at)) for name, at in found.items()] or None
+    return [dict(about="gain", says=f"{name} does not call itself here, because the caller of such a call is the contract, and h.others counts it as one of the others", places=list(at)) for name, at in found.items()] or None
 
 
 def its_source(x, name):
