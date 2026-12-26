@@ -15,11 +15,13 @@ def sameCells : Entry → Nat → Entry → Nat → Bool
   | .scalar s, i, .scalar s', i' => s[i]?.isSome && s[i]? == s'[i']?
   | .direct s b, i, .direct s' b', i' => s[i]?.isSome && s[i]? == s'[i']? && b == b'
   | .hashed t ws n, i, .hashed t' ws' n', i' => t == t' && ws == ws' && i == i' && decide (i < n) && decide (i' < n')
+  | .chain r ls, i, .chain r' ls', i' => r == r' && ls == ls' && i == 0 && i' == 0
   | _, _, _, _ => false
 
 def fieldsOf : Entry → Nat
   | .scalar s | .direct s _ => s.length
   | .hashed _ _ n => n
+  | .chain .. => 1
 
 def _root_.Hence.Core.Storage.Entry.isScalar : Entry → Bool
   | .scalar _ => true
@@ -29,7 +31,7 @@ def _root_.Hence.Core.Storage.Entry.isScalar : Entry → Bool
     word. The tables in `single` have no keys. Those in `free` need no counterpart, `Q` does not say what is there. Each of
     them is a number with a word of its own. -/
 def placed (P Q : Package) (carry : List (String × String)) (single free : List String) : Bool :=
-  P.layout.tagBytes == Q.layout.tagBytes && P.layout.fieldBits == Q.layout.fieldBits &&
+  P.layout.tagBytes == Q.layout.tagBytes && P.layout.slotFirst == Q.layout.slotFirst && P.layout.risk == Q.layout.risk &&
   (List.range P.layout.entries.length).all fun k => match P.layout.entries[k]? with
     | none => false
     | some e => (List.range (fieldsOf e)).all fun i =>
@@ -53,7 +55,7 @@ variable [H : Hash] {P Q : Package} {carry : List (String × String)} {single fr
   {phys left l : Nat → Nat} {s t : Spec.State}
 
 omit H in
-theorem placed_bits (ok : placed P Q carry single free = true) : P.layout.fieldBits = Q.layout.fieldBits := by
+theorem placed_risk (ok : placed P Q carry single free = true) : P.layout.risk = Q.layout.risk := by
   simp only [placed,Bool.and_eq_true,beq_iff_eq] at ok
   exact ok.1.2
 
@@ -78,23 +80,23 @@ theorem words_same {ks : List Nat} {xs ys : List (String × Place)}
 
 /-- For a cell of `P` there is one of `Q` at the same place, or its table is free. -/
 theorem placed_cell (ok : placed P Q carry single free = true) {c : Cell} (vc : P.layout.Valid c) :
-    (∃ x, x ∈ free ∧ c.keys = [] ∧ P.places.lookup x = some ⟨c.entry,c.field,.whole,0⟩ ∧ P.layout.preimage c = none ∧
+    (∃ x, x ∈ free ∧ c.keys = [] ∧ P.places.lookup x = some ⟨c.entry,c.field,.whole,0⟩ ∧ P.layout.preimages c = [] ∧
       ∀ t : Spec.State, P.cells t c = t x c.keys) ∨
-    ∃ d, Q.layout.Valid d ∧ Q.layout.slot d = P.layout.slot c ∧ Q.layout.preimage d = P.layout.preimage c ∧
+    ∃ d, Q.layout.Valid d ∧ Q.layout.slot d = P.layout.slot c ∧ Q.layout.preimages d = P.layout.preimages c ∧
       ∀ s t : Spec.State, (∀ x x', x ∉ free → carry.lookup x = some x' → (x ∈ single → c.keys = []) → t x c.keys = s x' c.keys) →
         P.cells t c = Q.cells s d := by
   obtain ⟨e,he,ad⟩ := vc
   obtain ⟨k,ks,i⟩ := c
   dsimp only at he ad
   simp only [placed,Bool.and_eq_true,beq_iff_eq,List.all_eq_true,List.mem_range] at ok
-  obtain ⟨⟨tag,_⟩,all⟩ := ok
+  obtain ⟨⟨⟨tag,order⟩,_⟩,all⟩ := ok
   have here := all k (List.getElem?_eq_some_iff.mp he).1
   rw [he] at here
   have small : i < fieldsOf e := by
-    cases e <;> exact ad.2
+    cases e <;> first | exact ad.2 | exact Nat.lt_of_le_of_lt (Nat.le_of_eq ad.2) Nat.one_pos
   have here := List.all_eq_true.mp here i (List.mem_range.mpr small)
-  have alone (h : e.isScalar = true) : ks = [] ∧ P.layout.preimage ⟨k,ks,i⟩ = none := by
-    cases e <;> first | contradiction | exact ⟨ad.1,by unfold Layout.preimage; dsimp only; rw [he]⟩
+  have alone (h : e.isScalar = true) : ks = [] ∧ P.layout.preimages ⟨k,ks,i⟩ = [] := by
+    cases e <;> first | contradiction | exact ⟨ad.1,by unfold Layout.preimages; dsimp only; rw [he]⟩
   split at here
   · contradiction
   next x h more hp =>
@@ -139,21 +141,27 @@ theorem placed_cell (ok : placed P Q carry single free = true) {c : Cell} (vc : 
       exact (List.getElem?_eq_some_iff.mp (Option.eq_some_of_isSome this)).1
     · obtain ⟨⟨⟨⟨_,rfl⟩,_⟩,_⟩,lt⟩ := cells
       exact ⟨ad.1,lt⟩
+    · obtain ⟨⟨⟨rfl,rfl⟩,_⟩,z⟩ := cells
+      exact ⟨ad.1,z⟩
   · unfold Layout.slot
     dsimp only
-    rw [he,he',tag]
+    rw [he,he',tag,order]
     cases e <;> cases e' <;> simp only [sameCells,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,Bool.false_eq_true] at cells
     · dsimp only; rw [cells.2]
     · dsimp only; rw [cells.1.2]
     · obtain ⟨⟨⟨⟨rfl,rfl⟩,rfl⟩,_⟩,_⟩ := cells
       rfl
-  · unfold Layout.preimage
+    · obtain ⟨⟨⟨rfl,rfl⟩,_⟩,_⟩ := cells
+      rfl
+  · unfold Layout.preimages
     dsimp only
-    rw [he,he',tag]
+    rw [he,he',tag,order]
     cases e <;> cases e' <;> simp only [sameCells,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,Bool.false_eq_true] at cells
     all_goals first
       | rfl
       | (obtain ⟨⟨⟨⟨rfl,rfl⟩,rfl⟩,_⟩,_⟩ := cells
+         rfl)
+      | (obtain ⟨⟨⟨rfl,rfl⟩,_⟩,_⟩ := cells
          rfl)
 
 /-- Where a table without keys lies. -/

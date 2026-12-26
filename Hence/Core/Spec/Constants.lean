@@ -65,7 +65,7 @@ theorem Package.Conforms.fixed [H : Hash] {init : Bytes} {need : Nat} {o : Order
     (ok : o.Lawful)
     (timed : P.Ticks (blockTime o.world) ∧ P.Timed txs) {j : Execution.State}
     (made : birth o (P.initcode init o) = some (.created j)) (lawful : Lawful o.me txs j) :
-    ∃ asked r, ¬ Collides H P.layout.fieldBits asked ∧
+    ∃ asked r, ¬ Collides H P.layout.risk asked ∧
       (Abi.create P.spec (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o))) o.data).Permits
         [] (.success r) ∧
       P.At asked (account o.me j) (.idle r.state) ∧

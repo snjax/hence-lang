@@ -12,12 +12,16 @@ def _root_.Hence.Core.Storage.Entry.hosts (keys : List Spec.Ty) (field : Nat) : 
   | .direct banks bits => (match keys with | [k] => k.bound.getD modulus ≤ 2^bits | _ => false) && field < banks.length
   | .hashed _ widths fields => keys.length == widths.length && field < fields &&
       (keys.zip widths).all fun (k,w) => k.bound.getD modulus ≤ 256^w
+  | .chain first rest => keys.length == (first.dims.map (·.count) ++ Storage.limits rest).length && field == 0 &&
+      (keys.zip (first.dims.map (·.count) ++ Storage.limits rest)).all fun (k,n) => k.bound.getD modulus ≤ n
 
 /-- The family has as many keys as the table, and each of them is a word at most. -/
 def _root_.Hence.Core.Storage.Entry.takes (keys : Nat) : Storage.Entry → Bool
   | .scalar _ => keys == 0
   | .direct _ bits => keys == 1 && bits ≤ 256
   | .hashed _ widths _ => widths.length == keys && widths.all (· ≤ 32)
+  | .chain first rest => (first.dims.map (·.count) ++ Storage.limits rest).length == keys &&
+      (first.dims.map (·.count) ++ Storage.limits rest).all (· ≤ modulus)
 
 /-- This place belongs to a table of the specification and has the keys of this table. -/
 def Package.owns (P : Package) (name : String) (p : Place) : Bool :=

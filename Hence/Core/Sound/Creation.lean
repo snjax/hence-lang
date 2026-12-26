@@ -71,7 +71,7 @@ structure Leaf.Presumes (P : Package) (init : Bytes) [H : Hash] (l : Leaf) (σ :
   frame : σ.frame = o.frame (P.initcode init o)
   lawful : o.Lawful
   asks : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked
-  safe : ¬ Collides H P.layout.fieldBits σ.asked
+  safe : ¬ Collides H P.layout.risk σ.asked
   tick : P.Ticks (blockTime σ.base)
   bare : σ.left = fun _ => 0
 

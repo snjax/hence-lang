@@ -54,20 +54,16 @@ section
 variable [H : Hash] {cs : List Child} {asked : List Bytes}
 
 omit H in
-theorem le_width {cs : List Child} {C : Child} (mem : C ∈ cs) : C.package.layout.fieldBits ≤ width cs := by
+theorem le_risk {cs : List Child} {C : Child} (mem : C ∈ cs) : C.package.layout.risk.Le (risk cs) := by
   induction cs with
   | nil => cases mem
   | cons D cs ih =>
     rcases List.mem_cons.mp mem with rfl | m
-    · exact Nat.le_max_left _ _
-    · exact Nat.le_trans (ih m) (Nat.le_max_right _ _)
+    · exact Risk.le_left _ _
+    · exact (ih m).trans (Risk.le_right _ _)
 
 omit H in
-theorem wider {H : Hash} {m n : Nat} (le : m ≤ n) (h : Collides H m asked) : Collides H n asked := by
-  obtain ⟨p,hp,q,hq,ne,same⟩ := h
-  refine ⟨p,hp,q,hq,ne,?_⟩
-  unfold root at same ⊢
-  rw [← Nat.add_sub_cancel' le,Nat.shiftRight_add,Nat.shiftRight_add,same]
+theorem wider {H : Hash} {R S : Risk} (le : R.Le S) (h : Collides H R asked) : Collides H S asked := h.wider le fun _ m => m
 
 theorem Path.trans {p q r : Process} {vs ws : List Talk} (a : Path asked p vs q) (b : Path asked q ws r) :
     Path asked p (vs ++ ws) r := by
@@ -598,14 +594,14 @@ theorem Passed.enter {f : Frame} {a : Outcome} (step : Enters static w C f k) (c
     exact into.trans ⟨went.good,went.moved,fun ro => went.quiet (step.static ro).1⟩
   · exact (Passed.done good ether fun _ m => absurd m List.not_mem_nil).2
 
-theorem Passed.create {o : Order} (cert : Certificate K.cs) (safe : ¬ Collides H (width K.cs) asked)
+theorem Passed.create {o : Order} (cert : Certificate K.cs) (safe : ¬ Collides H (risk K.cs) asked)
     (step : Starts K.cs static w C o) (asks : ∀ b ∈ (birthGame o (C.package.initcode C.init o)).asked H, b ∈ asked)
     (rest : Passed K asked static (founded o C w.ours (birth o (C.package.initcode C.init o))) l v) :
     Passed K asked static w (.birth C o (birth o (C.package.initcode C.init o)) :: l) v := by
   intro good ether honors
   have went := step.drift.went good
   obtain ⟨b,made,begins⟩ := (cert.creation C step.known).creates step.lawful
-    (went.good.ticks C step.known) asks fun h => safe (wider (le_width step.known) h)
+    (went.good.ticks C step.known) asks fun h => safe (wider (le_risk step.known) h)
   refine Passed.next (l := [_]) ether (Honors.right (l := [_]) honors) ⟨.one ?_ (fun _ => Deed.noConfusion),?_⟩ rest
   · exact ⟨⟨b,made,begins,begins.decided⟩,trivial,trivial⟩
   rw [made]
@@ -761,7 +757,7 @@ theorem Seen.next (cert : Certificate K.cs) (loose : Loose K) (act : LocalCreate
   exact ⟨met.back ev fun _ => List.mem_append_right _,fun v m => (List.mem_append.mp m).elim note_spoken (spoken v),ok,z,e,left,fin,stop,result,Nat.le_trans cheap less,ev.trans ev',quiet.trans ev.kept quiet'⟩
 
 /-- Our contract created one of ours. -/
-theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collides H (width K.cs) asked) {D : Child} {data : Bytes} {value : Nat}
+theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collides H (risk K.cs) asked) {D : Child} {data : Bytes} {value : Nat}
     (ours : Adopts K.cs p q D data value) (act : LocalCreate.step p = .next q)
     (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked)
     (rest : Seen K asked j (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,D) :: r) q l vs x a s) :
@@ -770,7 +766,7 @@ theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collid
   rw [← List.append_assoc] at served
   obtain ⟨there,less,ev,quiet⟩ := here.step cert loose act asks fun g => (served g).left
   obtain ⟨raises,apart,_⟩ := (cert.creation D ours.known).raises
-    (fun h => safe (wider (le_width ours.known) h)) here.fit (creator_alive ours.creates (here.code.trans here.owner.symm)) rfl ours.clean ours.odd
+    (fun h => safe (wider (le_risk ours.known) h)) here.fit (creator_alive ours.creates (here.code.trans here.owner.symm)) rfl ours.clean ours.odd
     ours.creates act ours.makes (here.good.ticks D ours.known) asks
   have met : (Deed.child D data value ⟨p,.created q⟩).Fits K asked :=
     ⟨⟨raises,create_leaves ours.creates act ours.makes fun zero => ours.odd (.inl zero)⟩,trivial,trivial⟩
@@ -953,7 +949,7 @@ theorem Seen.call (loose : Loose K) (runtime : ∀ C ∈ K.cs, Frames C.package)
     ev.trans ev',quiet.trans ev.kept quiet'⟩
 
 /-- A frame of ours is finished. In the group its certificate says what it did. -/
-theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collides H (width K.cs) asked)
+theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collides H (risk K.cs) asked)
     (mem : (f.owner,C) ∈ r) (code : f.codeAt = f.owner) (run : Seen K asked j r (start j f) l vs x a s) :
     Answered K asked r j f (l ++ [.visit ⟨C,j,r,f,vs,x,a⟩]) a s := by
   intro good sane funds honors
@@ -966,7 +962,7 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
     · exact ⟨.busy none,fun h => absurd h g⟩
   have entry (g : K.In f.owner C) (φ) (at_ : C.package.At asked (account f.owner j) φ) :
       Entry C.package asked f.owner j f φ :=
-    ⟨⟨rfl,code⟩,funds C mem,solid.native,sane,good.sized,good.ticks C solid.known,at_,fun h => safe (wider (le_width solid.known) h),
+    ⟨⟨rfl,code⟩,funds C mem,solid.native,sane,good.sized,good.ticks C solid.known,at_,fun h => safe (wider (le_risk solid.known) h),
       K.From f.owner C,K.fair f.owner C,fun s rests => by
         obtain ⟨x,past⟩ := start_ g
         have ⟨t,e⟩ := x.rests rests
@@ -1062,7 +1058,7 @@ end
 
 variable {static : Bool} {l : List Deed} {w v : Chain}
 
-theorem Steps.passed (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collides H (width K.cs) asked)
+theorem Steps.passed (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collides H (risk K.cs) asked)
     (steps : Steps K.cs asked static w l v) : Passed K asked static w l v := by
   refine Steps.rec (motive_1 := fun j r p l vs x a s _ => Seen K asked j r p l vs x a s)
     (motive_2 := fun r j f l a s _ => Answered K asked r j f l a s)
@@ -1102,7 +1098,7 @@ inductive Chronicle (K : Lore) (asked : List Bytes) : Chain → List Deed → Ch
       (rest : Chronicle K asked v l' u) : Chronicle K asked w (l ++ l') u
 
 theorem Chronicle.explained (cert : Certificate K.cs) (loose : Loose K)
-    (safe : ¬ Collides H (width K.cs) asked) (past : Chronicle K asked w l v) (rested : Rested K asked w)
+    (safe : ¬ Collides H (risk K.cs) asked) (past : Chronicle K asked w l v) (rested : Rested K asked w)
     (honors : Honors K asked l) : (∀ d ∈ l, d.Claimed K → d.Fits K asked) ∧
       (∀ u, .visit u ∈ l → K.In u.frame.owner u.contract → u.Comes asked l) ∧ Rested K asked v := by
   induction past with
@@ -1136,7 +1132,7 @@ theorem Rested.none (j : State) (new : ∀ a C, K.From a C = none) : Rested K as
     later is empty, and its slot is too: otherwise it would be the slot of another entry. -/
 theorem _root_.Hence.Core.Storage.Represents.wider {L : Layout} {before : List Bytes} {store : Nat → Nat} {state : Cell → Nat}
     (rep : Represents L before store state) (wf : L.WellFormed) (sub : ∀ b ∈ before, b ∈ asked)
-    (safe : ¬ Collides H L.fieldBits asked) : Represents L asked store state := by
+    (safe : ¬ Collides H L.risk asked) : Represents L asked store state := by
   refine ⟨fun {c} valid known => ?_,fun {c} valid no => rep.fresh valid fun old => no (old.mono sub),
     fun x out => rep.rest x fun c valid old => out c valid (old.mono sub)⟩
   by_cases old : L.Asked before c
@@ -1147,7 +1143,7 @@ theorem _root_.Hence.Core.Storage.Represents.wider {L : Layout} {before : List B
   exact first
 
 theorem _root_.Hence.Core.Package.At.wider {P : Package} {before : List Bytes} {x : Account} {s : Spec.State} (h : P.At before x (.idle s))
-    (wf : P.layout.WellFormed) (sub : ∀ b ∈ before, b ∈ asked) (safe : ¬ Collides H P.layout.fieldBits asked) :
+    (wf : P.layout.WellFormed) (sub : ∀ b ∈ before, b ∈ asked) (safe : ¬ Collides H P.layout.risk asked) :
     P.At asked x (.idle s) :=
   ⟨h.code,h.words,h.brief,h.quiet,h.keyed,h.phase.1,h.phase.2.1.wider wf sub safe,h.phase.2.2⟩
 
@@ -1157,7 +1153,7 @@ theorem Standing.since {F : Origins} (a : Address) (C : Child) (S : Spec.State �
 
 /-- What is known about each contract at the beginning. -/
 theorem Standing.rested {before : List Bytes} (standing : Standing K.cs K.From before w) (cert : Certificate K.cs)
-    (sub : ∀ b ∈ before, b ∈ asked) (safe : ¬ Collides H (width K.cs) asked)
+    (sub : ∀ b ∈ before, b ∈ asked) (safe : ¬ Collides H (risk K.cs) asked)
     (holds : ∀ a C S s, C ∈ K.cs → K.From a C = some S → S s → K.Holds C a (blockTime w.state) s) : Rested K asked w where
   one := standing.one
   there := standing.there
@@ -1166,7 +1162,7 @@ theorem Standing.rested {before : List Bytes} (standing : Standing K.cs K.From b
   each a C m _ := by
     obtain ⟨S,s,from_,here,at_⟩ := standing.rests a C m
     have known := standing.known a C m
-    exact ⟨s,holds a C S s known from_ here,at_.wider (cert.formed C known) sub fun h => safe (wider (le_width known) h)⟩
+    exact ⟨s,holds a C S s known from_ here,at_.wider (cert.formed C known) sub fun h => safe (wider (le_risk known) h)⟩
 
 theorem History.plain (past : History cs asked w l v) (G : Group) (F : Origins)
     (fair : ∀ a C S, F a C = some S → ∀ s, S s → ∀ t, Onward C.package a s t → ∀ l ∈ C.package.limits, l.Holds t) :
@@ -1212,7 +1208,7 @@ theorem Certificate.loose {cs : List Child} (cert : Certificate cs) {K : Lore} (
 /-- Every history is explained, if no two of the hashed inputs collide. -/
 theorem Certificate.exact (cert : Certificate cs) {before : List Bytes} {F : Origins} {v : Chain}
     (standing : Standing cs F before v) (sub : ∀ b ∈ before, b ∈ asked)
-    (past : History cs asked v l w) (safe : ¬ Collides H (width cs) asked) : Explained asked l w F := by
+    (past : History cs asked v l w) (safe : ¬ Collides H (risk cs) asked) : Explained asked l w F := by
   have all (G : Group) (h : Closed asked l G) :=
     (past.plain G.wide F standing.limits).explained (K := .plain cs G.wide F standing.limits) cert (cert.loose rfl rfl) safe
       (standing.rested (K := .plain cs G.wide F standing.limits) cert sub safe Standing.since) h.wide
@@ -1244,7 +1240,7 @@ noncomputable def Origins.next (F : Origins) (asked : List Bytes) (w : Chain) : 
     For a contract that has followed its specification since its creation they are true at every block. -/
 theorem Certificate.standing (cert : Certificate cs) {before : List Bytes} {F : Origins} {v : Chain}
     (standing : Standing cs F before v) (sub : ∀ b ∈ before, b ∈ asked) (past : History cs asked v l w)
-    (safe : ¬ Collides H (width cs) asked) (closed : Closed asked l fun _ _ => True)
+    (safe : ¬ Collides H (risk cs) asked) (closed : Closed asked l fun _ _ => True)
     (limits : ∀ C ∈ cs, ∀ me o, (∀ S, o = some S → ∀ s, S s → ∀ t, Onward C.package me s t → ∀ x ∈ C.package.limits, x.Holds t) →
       ∀ s, Since C.package me o s → ∀ x ∈ C.package.limits, x.Holds s) : Standing cs (F.next asked w) asked w := by
   let K := Lore.plain cs (Group.wide fun _ _ => True) F standing.limits
@@ -1284,7 +1280,7 @@ theorem Explained.pair {F : Origins} (h : Explained asked l w F) {a f : Address}
     methods that were open. `Visit.Meets` of the calling visit says which. -/
 theorem Certificate.nested (cert : Certificate cs) {before : List Bytes} {F : Origins} {v : Chain}
     (standing : Standing cs F before v) (sub : ∀ b ∈ before, b ∈ asked)
-    (past : History cs asked v l w) (safe : ¬ Collides H (width cs) asked) {G : Group} (closed : Closed asked l G)
+    (past : History cs asked v l w) (safe : ¬ Collides H (risk cs) asked) {G : Group} (closed : Closed asked l G)
     {u : Visit} (mem : .visit u ∈ l) (inside : G u.frame.owner u.contract) :
     (∃ s, u.contract.package.At asked (account u.frame.owner u.world) (.idle s)) ∨
     ∃ v p t b, .visit v ∈ l ∧ v.contract = u.contract ∧ v.frame.owner = u.frame.owner ∧

@@ -17,7 +17,7 @@ def _root_.Hence.Core.Package.solitary (P : Package) : Bool :=
 /-- The checked theorem about one call, for the calldata that `sel` accepts. -/
 def _root_.Hence.Core.Package.Serves (P : Package) (sel : Bytes → Prop) : Prop := ∀ [H : Hash] {asked : List Bytes} {a : Address} {j : State}
   {f : Frame} {s : Spec.State} {left : Nat → Nat}, P.Ready asked a j s left → Physical a f → f.value ≤ j.ledger.balance a → supply j.ledger.balance < modulus → sel f.data →
-  (∀ b ∈ hashed j (start j f), b ∈ asked) → ¬ Collides H P.layout.fieldBits asked →
+  (∀ b ∈ hashed j (start j f), b ∈ asked) → ¬ Collides H P.layout.risk asked →
   ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t left
 
 theorem serves_all {P : Package} (cert : P.Runtime) : Package.Serves P fun _ => True :=
@@ -59,7 +59,7 @@ variable [H : Hash] {P : Package} {me x : Address} {j : State} {f : Frame} {s : 
 theorem guest {sel : Bytes → Prop} (closed : Package.solitary P = true) (cert : Package.Serves P sel) (chosen : sel f.data) (owner : f.owner = me) (at_x : f.codeAt = x)
     (native : precompile me = false) (native' : precompile x = false) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (code : j.ledger.code x = P.runtime)
     (tick : P.Ticks (blockTime j)) (at_ : P.At asked (account me (install me P.runtime j)) (.idle s) left)
-    (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H P.layout.fieldBits asked) :
+    (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H P.layout.risk asked) :
     ∃ b t, run j f = some b ∧ (∀ Q, Watched Q j (start j f) b) ∧ b.observed = [] ∧
       P.Meets asked (install me P.runtime j) {f with codeAt := me} s
         {b with pending := install me P.runtime b.pending} t ∧

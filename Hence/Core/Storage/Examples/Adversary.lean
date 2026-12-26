@@ -12,14 +12,32 @@ open EVM (Bytes Hash modulus)
 
 abbrev Write (L : Layout) := {w : Cell × Nat // L.Valid w.1}
 
+/-- Hashes what leads to a cell. -/
+def along (slotFirst : Bool) : Nat → List (Bytes × Nat) → Game Unit
+  | _, [] => .done ()
+  | here, (key,far)::ls => .ask (joined slotFirst here key) fun h => along slotFirst ((h + far) % modulus) ls
+
+def way (L : Layout) (c : Cell) : Game Unit := match L.entries[c.entry]? with
+  | some (.hashed tag widths _) => .ask (EVM.write L.tagBytes tag ++ encode c.keys widths) fun _ => .done ()
+  | some (.chain first rest) => along L.slotFirst (first.far c.keys) (links rest (c.keys.drop first.dims.length))
+  | _ => .done ()
+
+theorem way_asked (H : Hash) (L : Layout) (c : Cell) : (way L c).asked H = L.preimages c := by
+  have one (f : Bool) (n : Nat) (ls : List (Bytes × Nat)) : (along f n ls).asked H = hashes f n ls := by
+    induction ls generalizing n with
+    | nil => rfl
+    | cons x ls ih => exact congrArg (_ :: ·) (ih _)
+  unfold way Layout.preimages
+  cases L.entries[c.entry]? with
+  | none => rfl
+  | some e => cases e <;> first | rfl | exact one _ _ _
+
 def writes (L : Layout) (A : List (Write L) → Game (Option (Write L))) :
     Nat → List (Write L) → Game (List (Write L))
   | 0, past => .done past
   | n+1, past => (A past).bind fun
     | none => .done past
-    | some w => match L.preimage w.1.1 with
-      | none => writes L A n (w::past)
-      | some p => .ask p fun _ => writes L A n (w::past)
+    | some w => (way L w.1.1).bind fun _ => writes L A n (w::past)
 
 def physical [H : Hash] (L : Layout) (ws : List (Cell × Nat)) : Nat → Nat :=
   ws.foldr (fun w s => fun x => if x = L.slot w.1 then w.2 else s x) fun _ => 0
@@ -39,23 +57,12 @@ private theorem writes_asked (H : Hash) (L : Layout) (A) (n : Nat) (past : List 
     cases (A past).eval H with
     | none => simpa only [Game.eval,Game.asked,List.append_nil] using grown
     | some w =>
-      simp only
-      cases pre : L.preimage w.1.1 with
-      | none =>
-        have := ih (w::past) (known ++ (A past).asked H) fun x hx => by
-          rcases List.mem_cons.mp hx with rfl | hx
-          · intro p hp; rw [pre] at hp; contradiction
-          · exact grown x hx
-        simpa only [List.append_assoc] using this
-      | some p =>
-        have := ih (w::past) (known ++ (A past).asked H ++ [p]) fun x hx => by
-          rcases List.mem_cons.mp hx with rfl | hx
-          · intro r hr
-            rw [pre] at hr
-            cases hr
-            exact List.mem_append_right _ (List.mem_singleton.mpr rfl)
-          · exact (grown x hx).mono fun r hr => List.mem_append_left _ hr
-        simpa only [Game.eval,Game.asked,List.append_assoc,List.singleton_append] using this
+      simp only [Game.eval_bind,Game.asked_bind,way_asked]
+      have := ih (w::past) (known ++ (A past).asked H ++ @Layout.preimages H L w.1.1) fun x hx => by
+        rcases List.mem_cons.mp hx with rfl | hx
+        · exact fun p hp => List.mem_append_right _ hp
+        · exact (grown x hx).mono fun r hr => List.mem_append_left _ hr
+      simpa only [List.append_assoc] using this
 
 /-- Every adversary with at most `q` hashes in total, its own and those of the
     storage, breaks the representation with at most this probability. -/
@@ -66,11 +73,11 @@ def Bounded (L : Layout) : Prop :=
     ∀ H, Pr domain H (fun K => ¬ Represents (H := K) L ((writes L A n []).asked K)
         (physical (H := K) L (((writes L A n []).eval K).map (·.1)))
         (logical (((writes L A n []).eval K).map (·.1)))) ≤
-      ((q * (q-1) * 2^L.fieldBits : Nat) : Rat) / (2^256 : Nat)
+      ((L.risk.cost q : Nat) : Rat) / (2^256 : Nat)
 
 theorem bounded {L : Layout} (wf : L.WellFormed) : Bounded L := by
   intro A n q budget domain nodup cover H
-  refine storage_sound L (writes L A n []) q budget (fun K => Represents (H := K) L _ _ _)
+  refine storage_sound L.risk (writes L A n []) q budget (fun K => Represents (H := K) L _ _ _)
     ?_ nodup cover H
   intro K safe
   refine Represents.empty.writes wf safe _ fun x hx => ?_
@@ -79,10 +86,13 @@ theorem bounded {L : Layout} (wf : L.WellFormed) : Bounded L := by
 
 theorem token_bound : Bounded token := bounded (by decide)
 theorem orders_bound : Bounded orders := bounded (by decide)
+theorem solidity_bound : Bounded solidity := bounded (by decide)
+theorem vyper_bound : Bounded vyper := bounded (by decide)
 
-/-- At `2^64` hashes the numbers are below `2^-128` and `2^-126`. -/
-example : 2^64 * (2^64-1) * 2^token.fieldBits * 2^128 ≤ 2^256 ∧
-    2^64 * (2^64-1) * 2^orders.fieldBits * 2^126 ≤ 2^256 := by decide
+/-- At `2^64` hashes the numbers are below `2^-128` and `2^-126` for our layouts and below `2^-126` for the one of Vyper. The
+    list in the one of Solidity may have `2^64` records, which gives only `2^-62`. -/
+example : token.risk.cost (2^64) * 2^128 ≤ 2^256 ∧ orders.risk.cost (2^64) * 2^126 ≤ 2^256 ∧
+    vyper.risk.cost (2^64) * 2^126 ≤ 2^256 ∧ solidity.risk.cost (2^64) * 2^62 ≤ 2^256 := by decide
 
 /-- PUSH1 32, PUSH1 0, KECCAK256, PUSH1 0, MSTORE, PUSH1 32, PUSH1 0, RETURN. -/
 def hashWord : Bytes := [0x60,32,0x60,0,0x20,0x60,0,0x52,0x60,32,0x60,0,0xf3]

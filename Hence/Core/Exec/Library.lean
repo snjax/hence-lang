@@ -136,7 +136,7 @@ private theorem walk_nil {now : Nat} {φ : Phase} {f g : Spec.Flow} (h : P.Walk 
 It answers what the specification says, or it had too little gas. An answer costs at most the claimed gas. -/
 theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime) (own : Sound.Own me f)
     (native : precompile me = false) (sane : Sound.Sane j f) (funds : f.value ≤ j.ledger.balance me) (sized : Open.Sized j)
-    (safe : ¬ Storage.Collides H P.layout.fieldBits asked) (needs : N.Hold P.spec f.data) :
+    (safe : ¬ Storage.Collides H P.layout.risk asked) (needs : N.Hold P.spec f.data) :
     ∃ a ψ, run j f = some a ∧ P.Acts asked j f (.idle (Spec.State.empty.update [])) [] a ψ ∧
       (a.exit.success = true → f.gas ≤ a.gasLeft + P.claim f.data) := by
   have ok := lib.computes

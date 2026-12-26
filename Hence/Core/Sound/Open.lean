@@ -542,7 +542,7 @@ structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j 
   sized : Sized j
   tick : P.Ticks (blockTime j)
   at_ : P.At asked (account me j) φ
-  safe : ¬ Collides H P.layout.fieldBits asked
+  safe : ¬ Collides H P.layout.risk asked
   past : Past P asked me j
 
 /-- The certificate of the runtime, proved from its bytes. What the package says about the answers of
@@ -612,8 +612,8 @@ structure Certificate (cs : List Child) : Prop where
   determined : ∀ C ∈ cs, C.package.Determined
   confined : ∀ C ∈ cs, C.package.Confined
 
-/-- The widest storage record of the family. -/
-def width (cs : List Child) : Nat := cs.foldr (fun C n => max C.package.layout.fieldBits n) 0
+/-- The storage of every member of the family decides what counts as a collision. -/
+def risk (cs : List Child) : Risk := cs.foldr (fun C r => C.package.layout.risk.join r) {}
 
 /-- The meaning of a certificate. -/
 structure Guarantee (cs : List Child) : Prop where
@@ -632,23 +632,23 @@ structure Guarantee (cs : List Child) : Prop where
       The claim holds at the end of each transaction. A callee that is replaced later changes nothing about the time before. -/
   exact : ∀ [H : Hash] (asked before : List Bytes) (F : Origins) (v : Chain) (log : List Deed) (w : Chain),
     Standing cs F before v → (∀ b ∈ before, b ∈ asked) →
-    History cs asked v log w → ¬ Collides H (width cs) asked → Explained asked log w F
+    History cs asked v log w → ¬ Collides H (risk cs) asked → Explained asked log w F
   /-- For a random hash, an adversary with `queries` hashes that makes our
       contracts burn `gas` gas almost never sees anything else. The hashes that `start` needs count among the `queries`.
       Two entries whose hashes collide cannot both be stored, so for such a hash `start` may be anything. -/
   likely : ∀ (A : Adversary cs) (moves turns queries gas : Nat) (F : Origins) (start : Game Chain),
-    (∀ H : Hash, ¬ Collides H (width cs) (start.asked H) → Standing cs F (start.asked H) (start.eval H)) →
+    (∀ H : Hash, ¬ Collides H (risk cs) (start.asked H) → Standing cs F (start.asked H) (start.eval H)) →
     (∀ H, ((A.game moves turns start).eval H).queries ≤ queries) →
     (∀ H, (((A.game moves turns start).eval H).log.map Deed.gas).sum ≤ gas) →
     ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.game moves turns start).asked H, p ∈ domain) →
     ∀ H, Pr domain H (fun K =>
         let end_ := (A.game moves turns start).eval K
         ¬ @Explained K ((A.game moves turns start).asked K) end_.log ⟨end_.state,end_.ours⟩ F) ≤
-      (((queries + gas/30) * (queries + gas/30 - 1) * 2^width cs : Nat) : Rat) / (2^256 : Nat)
+      (((risk cs).cost (queries + gas/30) : Nat) : Rat) / (2^256 : Nat)
 
 /-- The history of contracts that are all created in it. -/
 theorem Guarantee.created {cs : List Child} (h : Guarantee cs) [H : Hash] (asked : List Bytes) (j : State) (log : List Deed)
-    (w : Chain) (past : History cs asked ⟨j,[]⟩ log w) (safe : ¬ Collides H (width cs) asked) : Explained asked log w :=
+    (w : Chain) (past : History cs asked ⟨j,[]⟩ log w) (safe : ¬ Collides H (risk cs) asked) : Explained asked log w :=
   h.exact asked [] .none _ log w (.empty j) (fun _ m => absurd m List.not_mem_nil) past safe
 
 /-- `whole` in `Likely.lean` proves it. -/

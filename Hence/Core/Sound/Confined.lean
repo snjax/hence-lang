@@ -49,6 +49,14 @@ private theorem fits_words : ∀ {ks ws : List Nat}, (∀ w ∈ ws, w ≤ 32) �
       decide
     · exact fits_words (fun w m => small w (List.mem_cons_of_mem _ m)) h.2 x m
 
+private theorem below_words : ∀ {ks ns : List Nat}, (∀ n ∈ ns, n ≤ EVM.modulus) → Below ks ns → ∀ k ∈ ks, k < 2^256
+  | [], _, _, _, _, m => absurd m List.not_mem_nil
+  | _ :: _, [], _, h, _, _ => h.elim
+  | k :: ks, n :: ns, small, h, x, m => by
+    rcases List.mem_cons.mp m with rfl | m
+    · exact Nat.lt_of_lt_of_le h.1 (Nat.le_trans (small n List.mem_cons_self) (by decide))
+    · exact below_words (fun n m => small n (List.mem_cons_of_mem _ m)) h.2 x m
+
 omit H in
 /-- The keys of an entry that has a slot are words. -/
 theorem Package.owns_words {T : String} {p : Place} {ks : List Nat} (owns : P.owns T p = true)
@@ -71,6 +79,9 @@ theorem Package.owns_words {T : String} {p : Place} {ks : List Nat} (owns : P.ow
   | hashed tag widths fields =>
     simp only [Entry.takes,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at one
     exact fits_words one.2 admits.1 k mem
+  | chain first rest =>
+    simp only [Entry.takes,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at one
+    exact below_words one.2 admits.1 k mem
 
 /-- Which entry a cell is part of, if some state has a value there. -/
 private theorem lies (ok : P.housed = true) (h : P.At asked x φ left) (is : φ.state? = some s) {c : Cell}

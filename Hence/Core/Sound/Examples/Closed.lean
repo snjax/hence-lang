@@ -191,7 +191,7 @@ theorem must {P : Package} {code : EVM.Bytes} {need : Nat} (cert : P.Certificate
   have whole : P.initcode code order = code := List.append_nil _
   obtain ⟨b,done,begins⟩ := cert.creation.creates (asked := []) lawful
     (fun _ e => nomatch any.symm.trans e)
-    (by rw [whole,quiet]; exact fun _ m => m) (fun ⟨_,m,_⟩ => absurd m List.not_mem_nil)
+    (by rw [whole,quiet]; exact fun _ m => m) Storage.Collides.none
   have ends := begins.decided (by rw [whole]; exact small) (cert.affordable.enough (by rw [same]; decide) args usual rfl (by rw [block]; decide))
   unfold Package.Settles at ends
   dsimp only at ends

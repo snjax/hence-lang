@@ -58,7 +58,7 @@ structure Leaf.Placed (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.S
   wf : σ.WF
   path : l.state.holds σ
   asks : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked
-  safe : ¬ Storage.Collides H P.layout.fieldBits σ.asked
+  safe : ¬ Storage.Collides H P.layout.risk σ.asked
   stands : P.Stands σ.asked σ.frame.owner σ.base s σ.left
   tick : P.Ticks σ.base.ledger.state.timestamp.val
 
@@ -117,7 +117,7 @@ theorem entry_sound (ready : P.Ready asked a j s left) (phys : Physical a f) (fu
     (ether : Sound.supply j.ledger.balance < modulus)
     (size : P.runtime.length < modulus) (typed : P.spec.keyed = true) {c : Code} (closed : c.outside = none) (uncut : c.cuts = []) (img : c.For P.runtime)
     (hashes : ∀ b ∈ Storage.hashed j (start j f), b ∈ asked)
-    (safe : ¬ Storage.Collides H P.layout.fieldBits asked)
+    (safe : ¬ Storage.Collides H P.layout.risk asked)
     {r : Route} {n : Nat} {ls : List Leaf} (run_ : exec c n r.start = .ok ls)
     (route : ∀ x ∈ r, x.holds (entryVal asked j f left))
     (good : ∀ l ∈ ls, l.Good P) (plain : ∀ l ∈ ls, l.plain = true)

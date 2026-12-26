@@ -78,7 +78,7 @@ theorem tidy_rest (h : C.tidy = true) {s : Spec.State} {before after : Nat → N
   obtain ⟨k,lt,ek⟩ := List.getElem_of_mem mem
   obtain ⟨i,small,ei⟩ := List.getElem_of_mem (List.contains_iff_mem.mp here)
   have found' : C.new.layout.entries[k]? = some (.scalar mine) := by rw [List.getElem?_eq_getElem lt,ek]
-  refine out ⟨k,[],i⟩ ⟨_,found',rfl,small⟩ (fun b e => by unfold Storage.Layout.preimage at e; dsimp only at e; rw [found'] at e; cases e) ?_
+  refine out ⟨k,[],i⟩ ⟨_,found',rfl,small⟩ (fun b e => by unfold Storage.Layout.preimages at e; dsimp only at e; rw [found'] at e; cases e) ?_
   unfold Storage.Layout.slot
   dsimp only
   rw [found',← place.1,at_,← place.2]
@@ -92,7 +92,7 @@ theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owne
     (at_ : C.old.At asked (account me (install me C.old.runtime J)) (.idle s₁))
     (turn : s₁ Spec.seat [] = Spec.seated C.upgrade.number x.val)
     (input : Abi.input C.mover.spec f.data = .method C.sig [x.val]) (sel : Selects f.data C.sig) (gift : f.value = 0)
-    (known : ∀ b ∈ hashed J (start J f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked) :
+    (known : ∀ b ∈ hashed J (start J f), b ∈ asked) (safe : ¬ Collides H C.old.layout.risk asked) :
     ∃ b, run J f = some b ∧ World.Calls.data b.exit = [] ∧
       ((b.exit.success = false ∧ (f.gas < C.mover.claim f.data ∨ f.readOnly = true)) ∨
         b.exit.success = true ∧ C.new.At asked (account me (install me C.new.runtime b.pending)) (.idle (C.upgrade.state s₁))
@@ -149,7 +149,7 @@ theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owne
     exact ⟨⟨this.1.1,rfl⟩,this.2⟩
   obtain ⟨b,t,ran,_,_,meets,ready⟩ := guest (sel := fun d => Selects d (C.upgrade.mover C.keep).canonical) closed
     (serves_one h.single) (by rw [h.name]; exact sel) own at_x native native'
-    sane funds (by rw [h.same]; exact code) tick.2.2 there known (by rw [placed_bits h.before]; exact safe)
+    sane funds (by rw [h.same]; exact code) tick.2.2 there known (by rw [placed_risk h.before]; exact safe)
   refine ⟨b,ran,?_⟩
   have meets := meets_real (f := {f with codeAt := me}) own mine ((congrFun (run_code ran) me).trans mine) meets
   have flow := Spec.Upgrade.move_flow O (s := s₂) (c := ctx J {f with codeAt := me}) x.isLt gift (by

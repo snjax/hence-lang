@@ -521,7 +521,7 @@ theorem Certificate.guarantee {cs : List Child} (cert : Certificate cs) : Guaran
   exact _ _ _ _ _ _ standing sub past safe := cert.exact standing sub past safe
   likely A moves turns queries gas F start stands few cheap domain nodup cover H := by
     refine Pr_le (by decide) (Nat.le_trans (Nat.mul_le_mul_right _ (count_mono (Y := fun K =>
-      Collides K (width cs) ((A.game moves turns start).asked K)) ?_)) (collision_count (width cs) (queries + gas/30)
+      Collides K (risk cs) ((A.game moves turns start).asked K)) ?_)) (collision_count (risk cs) (queries + gas/30)
         (A.game moves turns start) nodup cover (fun K => ?_) H))
     · intro K _ bad
       refine Classical.byContradiction fun safe => bad ?_

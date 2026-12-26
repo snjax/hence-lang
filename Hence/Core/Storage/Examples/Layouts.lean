@@ -31,6 +31,34 @@ example : ¬ Layout.WellFormed {entries := [.direct [0] 160,.scalar [0]]} := by 
 example : ¬ Layout.WellFormed {entries := [.hashed 1 [32] 1,.hashed 1 [32,32] 1]} := by decide
 example : ¬ Layout.WellFormed {entries := [.hashed 1 [32] 2]} := by decide
 
+/-- The storage of a token as Solidity lays it out: the owner and the supply, balances, allowances, a record of two words for
+    each address, and a list of records with two words. -/
+def solidity : Layout where
+  entries := [.scalar [0,1],.chain ⟨2,[]⟩ [(some 32,{})],.chain ⟨3,[]⟩ [(some 32,{}),(some 32,{})],
+    .chain ⟨4,[]⟩ [(some 32,{})],.chain ⟨4,[]⟩ [(some 32,⟨1,[]⟩)],
+    .scalar [5],.chain ⟨5,[]⟩ [(none,⟨0,[⟨2^64,2,0⟩]⟩)],.chain ⟨5,[]⟩ [(none,⟨0,[⟨2^64,2,1⟩]⟩)]]
+
+/-- The mappings of the same token in Vyper. -/
+def vyper : Layout where
+  entries := [.scalar [0,1],.chain ⟨2,[]⟩ [(some 32,{})],.chain ⟨3,[]⟩ [(some 32,{}),(some 32,{})]]
+  slotFirst := true
+
+example : solidity.WellFormed := by decide
+example : vyper.WellFormed := by decide
+
+/- Two tables in one place, a mapping whose record runs into the next field, an element that is the field of another table,
+   overlapping fixed arrays, and both schemes in one layout are all rejected. -/
+example : ¬ Layout.WellFormed {entries := [.chain ⟨2,[]⟩ [(some 32,{})],.chain ⟨2,[]⟩ [(some 32,{})]]} := by decide
+example : ¬ Layout.WellFormed {entries := [.chain ⟨4,[]⟩ [(some 32,⟨0,[⟨3,1,0⟩]⟩)],.chain ⟨4,[]⟩ [(some 32,⟨2,[]⟩)]]} := by decide
+example : ¬ Layout.WellFormed {entries := [.chain ⟨5,[]⟩ [(none,⟨0,[⟨2^64,1,0⟩]⟩)],.chain ⟨5,[]⟩ [(none,⟨7,[]⟩)]]} := by decide
+example : ¬ Layout.WellFormed {entries := [.chain ⟨0,[⟨3,1,0⟩]⟩ [],.chain ⟨2,[]⟩ []]} := by decide
+example : ¬ Layout.WellFormed {entries := [.hashed 0 [32] 1,.chain ⟨4,[]⟩ [(some 32,{})]]} := by decide
+
+/-- A number at the slot of an entry that somebody knows. If this passed, its owner could bring about a history in which a
+    hash meets a fixed slot, by a call about his own entry. -/
+example : ¬ Layout.WellFormed {entries := [.chain ⟨1,[]⟩ [(some 32,{})],
+    .scalar [0x5fa5b2f4e3b1d1b2c8a4c1c4f0d3a2b1908f7e6d5c4b3a291807f6e5d4c3b2a1]]} := by decide
+
 def allowance (owner spender : Nat) : Cell := ⟨2,[owner,spender],0⟩
 def order (maker nonce side field : Nat) : Cell := ⟨2,[maker,nonce,side],field⟩
 
@@ -51,7 +79,7 @@ theorem order_slot (m n s i : Nat) : orders.slot (order m n s i) =
     (2^161 ||| H.word (write 12 7 ++ write 20 m ++ write 32 n ++ write 4 s)) ^^^ i := by
   simp [Layout.slot,order,orders,encode,hashedSlot]
 
-theorem approve (safe : ¬ Collides H 0 asked) (rep : Represents token asked physical state)
+theorem approve (safe : ¬ Collides H token.risk asked) (rep : Represents token asked physical state)
     {a b : Nat} (ha : a < modulus) (hb : b < modulus)
     (hash : write 32 0 ++ write 32 a ++ write 32 b ∈ asked) (v : Nat) :
     Represents token asked
@@ -59,9 +87,9 @@ theorem approve (safe : ¬ Collides H 0 asked) (rep : Represents token asked phy
       (update state (allowance a b) v) := by
   rw [←allowance_slot]
   exact rep.write token_ok safe (allowance_valid ha hb)
-    (fun p hp => by simp [Layout.preimage,allowance,token,encode] at hp; simpa [←hp] using hash) v
+    (fun p hp => by simp [Layout.preimages,allowance,token,encode] at hp; simpa [hp] using hash) v
 
-theorem fill (safe : ¬ Collides H 2 asked) (rep : Represents orders asked physical state)
+theorem fill (safe : ¬ Collides H orders.risk asked) (rep : Represents orders asked physical state)
     {m n s i : Nat} (hm : m < 2^160) (hn : n < modulus) (hs : s < 2^32) (hi : i < 4)
     (hash : write 12 7 ++ write 20 m ++ write 32 n ++ write 4 s ∈ asked) (v : Nat) :
     Represents orders asked
@@ -70,6 +98,6 @@ theorem fill (safe : ¬ Collides H 2 asked) (rep : Represents orders asked physi
       (update state (order m n s i) v) := by
   rw [←order_slot]
   exact rep.write orders_ok safe (order_valid hm hn hs hi)
-    (fun p hp => by simp [Layout.preimage,order,orders,encode] at hp; simpa [←hp] using hash) v
+    (fun p hp => by simp [Layout.preimages,order,orders,encode] at hp; simpa [hp] using hash) v
 
 end Hence.Core.Storage.Examples

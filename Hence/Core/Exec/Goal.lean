@@ -861,7 +861,7 @@ theorem words_small (wf : P.layout.WellFormed) (small : σ.WF) {n : Nat} (here :
       have cell := P.hold_alone (w := spread (σ.tables s n)) (c := ⟨p.entry,[],p.field⟩) ok.2.1 ok.2.2.2
       have valid : P.layout.Valid ⟨p.entry,[],p.field⟩ := ⟨_,at_,rfl,ok.1⟩
       have here := Storage.Represents.read here valid (fun b hb => by
-        unfold Storage.Layout.preimage at hb
+        unfold Storage.Layout.preimages at hb
         dsimp only at hb
         rw [at_] at hb; cases hb)
       have low := small.store n _ (Storage.Layout.slot_lt wf valid)

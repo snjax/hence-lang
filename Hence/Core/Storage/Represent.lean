@@ -47,7 +47,7 @@ theorem Represents.empty : Represents L asked (fun _ => 0) (fun _ => 0) :=
   ⟨fun _ _ => rfl,fun _ _ => rfl,fun _ _ => rfl⟩
 
 /-- An SSTORE at the slot of a queried cell changes exactly that cell. -/
-theorem Represents.write (wf : L.WellFormed) (safe : ¬ Collides H L.fieldBits asked)
+theorem Represents.write (wf : L.WellFormed) (safe : ¬ Collides H L.risk asked)
     (rep : Represents L asked physical state left) {c : Cell} (vc : L.Valid c) (ac : L.Asked asked c)
     (v : Nat) :
     Represents L asked (fun x => if x = L.slot c then v else physical x) (update state c v) left := by
@@ -61,7 +61,7 @@ theorem Represents.write (wf : L.WellFormed) (safe : ¬ Collides H L.fieldBits a
     rw [update_other (fun h : d = c => ad (h ▸ ac))]
     exact rep.fresh vd ad
 
-theorem Represents.store (wf : L.WellFormed) (safe : ¬ Collides H L.fieldBits asked)
+theorem Represents.store (wf : L.WellFormed) (safe : ¬ Collides H L.risk asked)
     {s : EVM.Storage.State} {e : EVM.Storage.Env}
     (rep : Represents L asked s.current state left) {c : Cell} (vc : L.Valid c) (ac : L.Asked asked c)
     (v : Nat) :
@@ -70,7 +70,7 @@ theorem Represents.store (wf : L.WellFormed) (safe : ¬ Collides H L.fieldBits a
 
 /-- Reads and writes of a finished run, latest first. The empty list is an
     untouched storage. -/
-theorem Represents.writes (wf : L.WellFormed) (safe : ¬ Collides H L.fieldBits asked)
+theorem Represents.writes (wf : L.WellFormed) (safe : ¬ Collides H L.risk asked)
     (rep : Represents L asked physical state left) (ws : List (Cell × Nat))
     (ok : ∀ w ∈ ws, L.Valid w.1 ∧ L.Asked asked w.1) :
     Represents L asked

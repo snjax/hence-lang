@@ -511,7 +511,7 @@ structure Package.Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Addr
   tick : P.Ticks (blockTime j)
   at_ : P.At asked (account me j) φ
   known : ∀ b ∈ (factoryGame j f).asked H, b ∈ asked
-  safe : ¬ Collides H P.layout.fieldBits asked
+  safe : ¬ Collides H P.layout.risk asked
   /-- Every call keeps the account within the rules, whoever is called. -/
   rely : Rely me asked (P.rules asked me) f.gas
 
@@ -836,7 +836,7 @@ theorem top_walk {R : Rules} (D : Disciplined me asked R) (solid : ∀ x, R.Inv 
 
 /-- One entry into the code settles every call tree in every world. -/
 theorem Package.Frames.disciplined (cert : P.Frames) (native : precompile me = false)
-    (safe : ¬ Collides H P.layout.fieldBits asked) : Disciplined me asked (P.rules asked me) where
+    (safe : ¬ Collides H P.layout.risk asked) : Disciplined me asked (P.rules asked me) where
   refl x := ⟨rfl,rfl,fun φ h => ⟨φ,h,.refl φ,fun _ => rfl⟩⟩
   trans := fun ⟨e,t,one⟩ ⟨g,u,two⟩ => ⟨g.trans e,u.trans t,fun φ h => by
     obtain ⟨ψ,hψ,a,x⟩ := one φ h

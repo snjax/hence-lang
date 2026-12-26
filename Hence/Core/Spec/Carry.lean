@@ -46,12 +46,12 @@ structure Carried (source text : String) (P : Package) (init : Bytes) (need : Na
   same : ∀ x ∈ xs, x.spec = P.spec
   now : ∀ x ∈ xs, ∀ [H : Hash] (asked : List Bytes) (j : State) (log : List Open.Deed) (w : Open.Chain),
     let family := P.alone init need ++ others.map Prod.snd
-    Open.History family asked ⟨j,[]⟩ log w → ¬ Collides H (Open.width family) asked →
+    Open.History family asked ⟨j,[]⟩ log w → ¬ Collides H (Open.risk family) asked →
     ∀ G, Open.Closed asked log G → ∀ a C, (a,C) ∈ w.ours → G a C → C.package = P →
       ∃ s, P.At asked (account a w.state) (.idle s) ∧ P.Shows x.claims a s
   entered : ∀ x ∈ xs, ∀ [H : Hash] (asked : List Bytes) (j : State) (log : List Open.Deed) (w : Open.Chain),
     let family := P.alone init need ++ others.map Prod.snd
-    Open.History family asked ⟨j,[]⟩ log w → ¬ Collides H (Open.width family) asked →
+    Open.History family asked ⟨j,[]⟩ log w → ¬ Collides H (Open.risk family) asked →
     ∀ G, Open.Closed asked log G → ∀ v, .visit v ∈ log → G v.frame.owner v.contract → v.contract.package = P →
       ∃ φ, P.At asked (account v.frame.owner v.world) φ ∧ ∀ s, φ = .idle s → P.Shows x.claims v.frame.owner s
 

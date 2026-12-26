@@ -130,7 +130,7 @@ structure Constructor (need : Nat) : Prop where
   creates : ∀ [H : Hash] {asked : List Bytes} {o : Order},
     o.Lawful → P.Ticks (blockTime o.world) →
     (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
-    ¬ Collides H P.layout.fieldBits asked →
+    ¬ Collides H P.layout.risk asked →
     ∃ b, birth o (P.initcode init o) = some b ∧ P.Begins init asked need o b
 
 /-- The most a creation transaction without access list pays before the
@@ -198,7 +198,7 @@ def Settles [Hash] (asked : List Bytes) (o : Order) (b : Birth) : Prop :=
     Block times matter only to a package that declares `clock`. -/
 def Conforms [H : Hash] (need : Nat) (o : Order) (txs : List Transaction) : Prop :=
   o.Lawful → P.Ticks (blockTime o.world) →
-    ∃ asked b, birth o (P.initcode init o) = some b ∧ ¬ Collides H P.layout.fieldBits asked ∧
+    ∃ asked b, birth o (P.initcode init o) = some b ∧ ¬ Collides H P.layout.risk asked ∧
       P.Begins init asked need o b ∧
       ((P.initcode init o).length ≤ 49152 → o.intrinsic (P.initcode init o) + need ≤ o.gas → P.Settles init asked o b) ∧
       ∀ j, b = .created j → Core.Lawful o.me txs j → P.Timed txs →
@@ -294,14 +294,14 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
     cases done
 
 theorem Package.Frames.rely (cert : P.Frames) (native : World.Calls.precompile me = false)
-    (safe : ¬ Collides H P.layout.fieldBits asked) (gas : Nat) :
+    (safe : ¬ Collides H P.layout.risk asked) (gas : Nat) :
     Rely me asked (P.rules asked me) gas := fun _ routed sane inv known ran =>
   have kept := (cert.disciplined native safe).call routed sane inv known ran
   ⟨kept.inv,kept.rel⟩
 
 /-- One transaction to any contract. -/
 theorem Package.Frames.answer (cert : P.Frames) (native : World.Calls.precompile me = false)
-    (solid : P.runtime ≠ []) (safe : ¬ Collides H P.layout.fieldBits asked) {j : State} {f : Frame}
+    (solid : P.runtime ≠ []) (safe : ¬ Collides H P.layout.risk asked) {j : State} {f : Frame}
     {a : Outcome} {s : Spec.State} (sane : Sane j f) (routed : Routed me j f) (tick : P.Ticks (blockTime j))
     (ready : P.At asked (account me j) (.idle s))
     (known : ∀ b ∈ (factoryGame j f).asked H, b ∈ asked) (ran : LocalCreate.run j f = some a) :
@@ -347,7 +347,7 @@ theorem Package.Frames.answer (cert : P.Frames) (native : World.Calls.precompile
         | idle moves => exact ⟨_,moves,at_⟩
 
 theorem Package.Frames.explains (cert : P.Frames) (native : World.Calls.precompile me = false)
-    (solid : P.runtime ≠ []) (safe : ¬ Collides H P.layout.fieldBits asked) (txs : List Transaction) {j : State}
+    (solid : P.runtime ≠ []) (safe : ¬ Collides H P.layout.risk asked) (txs : List Transaction) {j : State}
     {s : Spec.State} (ready : P.At asked (account me j) (.idle s)) (lawful : Lawful me txs j) (timed : P.Timed txs)
     (known : ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked) : P.Explains asked me txs s := by
   induction txs generalizing j s with
@@ -409,7 +409,7 @@ theorem Package.Certificate.conforms {init : Bytes} {need : Nat} (cert : P.Certi
     (made : ∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked)
     (called : ∀ j, birth o (P.initcode init o) = some (.created j) →
       ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked)
-    (safe : ¬ Collides H P.layout.fieldBits asked) : P.Conforms init need o txs := by
+    (safe : ¬ Collides H P.layout.risk asked) : P.Conforms init need o txs := by
   intro ok tick
   obtain ⟨b,done,begins⟩ := cert.creation.creates ok tick made safe
   refine ⟨asked,b,done,safe,begins,begins.decided,fun j e lawful timed => ?_⟩
@@ -533,19 +533,19 @@ theorem hashes (H : Hash) :
   omega
 
 /-- A deterministic statement about hashes without a collision fails rarely
-    against an adversary. `bits` is the width of a storage record. -/
-theorem sound (bits : Nat) (Good : Hash → Order → List Transaction → Prop)
+    against an adversary. -/
+theorem sound (R : Risk) (Good : Hash → Order → List Transaction → Prop)
     (conforms : ∀ (H : Hash) (asked : List Bytes) (o : Order) (txs : List Transaction),
       (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
       (∀ j, birth (H := H) o (P.initcode init o) = some (.created j) →
         ∀ b ∈ hashedRuns (H := H) Transaction.turn txs j, b ∈ asked) →
-      ¬ Collides H bits asked → Good H o txs)
+      ¬ Collides H R asked → Good H o txs)
     (offline gas : Nat) (less : ∀ H, A.offline P init H ≤ offline) (cheap : ∀ H, A.gas P init H ≤ gas)
     {domain : List Bytes} (nodup : domain.Nodup)
     (cover : ∀ H, ∀ p ∈ (A.game P init).asked H, p ∈ domain) (H : Hash) :
     Pr domain H (fun K => ¬ Good K (A.order.eval K) ((A.game P init).eval K).1) ≤
-      (((offline + gas/30) * (offline + gas/30 - 1) * 2^bits : Nat) : Rat) / (2^256 : Nat) := by
-  have := launch_sound {P.layout with fieldBits := bits} Transaction.turn (A.launch P init) after
+      ((R.cost (offline + gas/30) : Nat) : Rat) / (2^256 : Nat) := by
+  have := launch_sound R Transaction.turn (A.launch P init) after
     (fun K b txs _ => Good K b.1 txs)
     (by
       intro K txs safe
@@ -578,7 +578,7 @@ structure Package.Guarantee (P : Package) (init : Bytes) (need : Nat) : Prop whe
     (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
     (∀ j, birth o (P.initcode init o) = some (.created j) →
       ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked) →
-    ¬ Collides H P.layout.fieldBits asked → P.Conforms init need o txs
+    ¬ Collides H P.layout.risk asked → P.Conforms init need o txs
   /-- For a random hash, an adversary that computes at most `offline` hashes
       and pays for at most `gas` gas almost never sees anything else. -/
   likely : ∀ (A : Adversary) (offline gas : Nat),
@@ -586,7 +586,7 @@ structure Package.Guarantee (P : Package) (init : Bytes) (need : Nat) : Prop whe
     ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.game P init).asked H, p ∈ domain) →
     ∀ H, Pr domain H (fun K =>
         ¬ P.Conforms (H := K) init need (A.order.eval K) ((A.game P init).eval K).1) ≤
-      (((offline + gas/30) * (offline + gas/30 - 1) * 2^P.layout.fieldBits : Nat) : Rat) /
+      ((P.layout.risk.cost (offline + gas/30) : Nat) : Rat) /
         (2^256 : Nat)
 
 /-- The one theorem behind every certificate. -/
@@ -597,7 +597,7 @@ theorem Package.Certificate.guarantee {init : Bytes} {need : Nat} (cert : P.Cert
   usual := cert.creation.usual
   exact _ o txs made called safe := cert.conforms o txs made called safe
   likely A offline gas less cheap _ nodup cover H :=
-    A.sound P init P.layout.fieldBits (fun K o txs => P.Conforms (H := K) init need o txs)
+    A.sound P init P.layout.risk (fun K o txs => P.Conforms (H := K) init need o txs)
       (fun K _ o txs made called safe => cert.conforms (H := K) o txs made called safe)
       offline gas less cheap nodup cover H
 

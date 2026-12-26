@@ -19,6 +19,19 @@ theorem fits_hosts {keys : List Spec.Ty} {widths : List Nat} {ks : List Nat} (le
       simp only [List.zip_cons_cons,List.forall_mem_cons] at small wide
       exact ⟨Nat.lt_of_lt_of_le small.1 wide.1,ih (Nat.succ.inj len) (Nat.succ.inj same) small.2 wide.2⟩
 
+theorem below_hosts {keys : List Spec.Ty} {ns ks : List Nat} (len : ks.length = keys.length)
+    (same : keys.length = ns.length) (small : ∀ x ∈ ks.zip keys, x.1 < x.2.bound.getD modulus)
+    (wide : ∀ x ∈ keys.zip ns, x.1.bound.getD modulus ≤ x.2) : Below ks ns := by
+  induction ks generalizing keys ns with
+  | nil => cases keys <;> cases ns <;> simp_all [Below]
+  | cons k ks ih =>
+    match keys, ns with
+    | [],_ => contradiction
+    | _ :: _,[] => contradiction
+    | t :: ts, n :: ns =>
+      simp only [List.zip_cons_cons,List.forall_mem_cons] at small wide
+      exact ⟨Nat.lt_of_lt_of_le small.1 wide.1,ih (Nat.succ.inj len) (Nat.succ.inj same) small.2 wide.2⟩
+
 /-- For every table with places, each part of its values and all keys of the right types, the storage has a
 place of its own. -/
 theorem Package.housed_cell {P : Package} {t : Spec.Table} (placed : P.placed t = true)
@@ -48,6 +61,9 @@ theorem Package.housed_cell {P : Package} {t : Spec.Table} (placed : P.placed t 
     | hashed tag widths fields =>
       simp only [Entry.hosts,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq,List.all_eq_true] at house
       exact ⟨fits_hosts len house.1.1 small house.2,house.1.2⟩
+    | chain first rest =>
+      simp only [Entry.hosts,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq,List.all_eq_true] at house
+      exact ⟨below_hosts len house.1.1 small house.2,house.1.2⟩
 
 /-- Two states with the same storage agree about every value that has a place. -/
 theorem Package.Parted.same {P : Package} (parted : P.Parted) {s u : Spec.State} (ts : Spec.Typed P.spec.tables s)

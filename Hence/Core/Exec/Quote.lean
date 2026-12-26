@@ -56,6 +56,10 @@ deriving instance Lean.ToExpr for Spec
 deriving instance Lean.ToExpr for Spec.Cause
 deriving instance Lean.ToExpr for Spec.Branch
 deriving instance Lean.ToExpr for Spec.Revert
+deriving instance Lean.ToExpr for Storage.Dim
+deriving instance Lean.ToExpr for Storage.Naming
+deriving instance Lean.ToExpr for Storage.Name
+deriving instance Lean.ToExpr for Storage.Row
 deriving instance Lean.ToExpr for Storage.Entry
 deriving instance Lean.ToExpr for Storage.Layout
 deriving instance Lean.ToExpr for Place

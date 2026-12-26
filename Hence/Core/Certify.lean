@@ -488,7 +488,10 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
     | none => pure (build :: rows)
   let build' :: rows' := late | throwError "no entries"
   let q := "(hashes + gas/30)"
-  let bits := others.foldl (fun n x => max n x.2.package.layout.fieldBits) P.layout.fieldBits
+  let risk := others.foldl (fun r x => r.join x.2.package.layout.risk) P.layout.risk
+  let load := (risk.fixed.map fun s => s.2 + risk.reach).sum
+  let bound := if risk.reach == 0 && load == 0 then s!"{q} * ({q} - 1) * 2^{risk.fieldBits} / 2^256"
+    else s!"({q} * ({q} - 1) * {2^risk.fieldBits + risk.reach} + {q} * {load}) / 2^256"
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
   if let some e := othersE then
     if says == ``VerifiedOpen then
@@ -533,7 +536,7 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
       else later (P.passed m) (entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs late)).toArray),
     ("premises",.arr (((source,P) :: others.map fun (text,C) => (text,C.package)).flatMap fun (text,Q) => premises text Q).toArray),
     ("libraries",.arr (← (P :: others.map (·.2.package)).flatMapM fun P => librariesJson known P).toArray),
-    ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{bits} / 2^256")]),
+    ("storage",.mkObj [("queries",q),("bound",bound)]),
     ("computed",.arr ((P :: others.map (·.2.package)).flatMap computed).toArray),
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
       ("runtime",hexOf C.package.runtime)]).toArray),

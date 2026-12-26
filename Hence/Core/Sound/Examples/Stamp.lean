@@ -68,7 +68,7 @@ theorem must {P : Package} {init : EVM.Bytes} {need : Nat} (cert : P.Certificate
     (alone : talks (frame.gas+1) (start (world P.runtime) frame) = []) :
     a.exit = .returned [] := by
   have native : World.Calls.precompile me = false := by decide
-  have safe : ¬ Collides Hash.keccak P.layout.fieldBits [] := fun ⟨_,m,_⟩ => absurd m List.not_mem_nil
+  have safe : ¬ Collides Hash.keccak P.layout.risk [] := Collides.none
   have input : Abi.input P.spec frame.data = .plain := rfl
   have entry : P.Entry [] me (world P.runtime) frame (.idle .empty) :=
     ⟨⟨rfl,rfl⟩,Nat.zero_le _,native,sane _,fun _ _ => Nat.two_pow_pos _,

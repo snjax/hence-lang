@@ -12,7 +12,7 @@ variable [H : Hash] {C : Succession} {asked : List Bytes} {me x : Address} {j k 
 
 /-- A call while the second version runs. -/
 theorem _root_.Hence.Core.Succession.Checked.second (h : C.Checked) (own : Own me f) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me)
-    (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
+    (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.risk asked)
     (ran : run j f = some a) (at_ : C.At asked me j (.second x was s)) :
     ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) (.second x was s) t ∧ C.Does asked j f a (.second x was s) t := by
   obtain ⟨code,tick,there,native',seat,left,old,at_⟩ := at_
@@ -24,8 +24,8 @@ theorem _root_.Hence.Core.Succession.Checked.second (h : C.Checked) (own : Own m
   have stay (p : C.new.Passes asked j f s a s) (back : a.pending = j) :
       ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) (.second x was s) t ∧ C.Does asked j f a (.second x was s) t :=
     ⟨.second x was s,by rw [back]; exact ⟨code,tick,there,native',seat,left,old,at_⟩,.second (.refl _ _),.second p⟩
-  have bits : ¬ Collides H C.new.layout.fieldBits asked := by
-    rw [placed_bits h.after,placed_bits h.before]; exact safe
+  have bits : ¬ Collides H C.new.layout.risk asked := by
+    rw [placed_risk h.after,placed_risk h.before]; exact safe
   have full := forwarded h.base.fronts.real own native code later
   rw [here] at full
   obtain ⟨a',ran',relay⟩ := full.resolve_right fun lost => by have := lost.run; rw [ran] at this; cases this
@@ -103,7 +103,7 @@ private theorem need_child {gas c m k G : Nat} (paid : gas ≤ G + (c + 39) + 26
 
 /-- `Replaceable.Checked.opening` for the first of two versions. -/
 theorem _root_.Hence.Core.Succession.Checked.opening (h : C.Checked) (own : Own me f) (native : precompile me = false)
-    (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
+    (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.risk asked)
     (at_ : C.At asked me j (.first s)) :
     (∃ a t, run j f = some a ∧ C.old.Meets asked j f s a t ∧ (Selects f.data C.sig → a.exit.success = false) ∧
       C.old.At asked (account me (install me C.old.runtime a.pending)) (.idle t)) ∨
@@ -116,7 +116,7 @@ theorem _root_.Hence.Core.Succession.Checked.opening (h : C.Checked) (own : Own 
 
 /-- The second version always answers when the first one hands over to it. -/
 private theorem taken (h : C.Checked) (own : Own me f) (native : precompile me = false) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me)
-    (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
+    (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.risk asked)
     (code : j.ledger.code me = C.code) (tick : C.Ticks (blockTime j)) {q : Process} (go : Steps (start j f) q)
     (chosen : Selects f.data C.sig) (word : nextWord f.data = x.val) (long : 36 ≤ f.data.length)
     (allowed : C.upgrade.gate.Allows s (ctx j f))
@@ -147,7 +147,7 @@ private theorem taken (h : C.Checked) (own : Own me f) (native : precompile me =
 
 /-- A call while the first version runs. -/
 theorem _root_.Hence.Core.Succession.Checked.first (h : C.Checked) (own : Own me f) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me)
-    (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
+    (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.risk asked)
     (ran : run j f = some a) (at_ : C.At asked me j (.first s)) :
     ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) (.first s) t ∧ C.Does asked j f a (.first s) t := by
   have native : precompile me = false := own.2 ▸ run_native ran
@@ -241,7 +241,7 @@ theorem _root_.Hence.Core.Succession.Checked.first (h : C.Checked) (own : Own me
 
 /-- An own call without an end has named code that is not the second version. Nothing else can keep it waiting. -/
 theorem _root_.Hence.Core.Succession.Checked.waits (h : C.Checked) (own : Own me f) (native : precompile me = false)
-    (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
+    (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.risk asked)
     (at_ : C.At asked me j (.first s)) (none_ : run j f = none) :
     LocalCreate.run j f = none ∧ ∃ x : Address, Abi.input C.old.spec f.data = .method C.sig [x.val] ∧
       C.upgrade.gate.Allows s (ctx j f) ∧ (j.ledger.code x = C.new.runtime → precompile x = true) := by
@@ -266,7 +266,7 @@ theorem _root_.Hence.Core.Succession.Checked.waits (h : C.Checked) (own : Own me
 
 /-- The second version always answers. -/
 theorem _root_.Hence.Core.Succession.Checked.replies (h : C.Checked) (own : Own me f) (native : precompile me = false)
-    (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
+    (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.risk asked)
     (at_ : C.At asked me j (.second x was s)) : ∃ a, run j f = some a := by
   obtain ⟨code,tick,there,native',seat,left,old,at_⟩ := at_
   have word : seatOf j me = Spec.seated (C.upgrade.number+1) x.val := by
@@ -282,11 +282,11 @@ theorem _root_.Hence.Core.Succession.Checked.replies (h : C.Checked) (own : Own 
   obtain ⟨_,_,ran,_⟩ := guest (me := me) (j := lentWorld (glance j me seatSlot) x)
     (f := relayed f x f.data G) (sel := fun _ => True) h.alone (serves_all h.next) trivial own.1 rfl native native'
     (fine sane) funds (by rw [mine]; exact there) tick.2.1 (by rw [account_ledger mine]; exact at_)
-    (fun b m => known b (asks native' b m)) (by rw [placed_bits h.after,placed_bits h.before]; exact safe)
+    (fun b m => known b (asks native' b m)) (by rw [placed_risk h.after,placed_risk h.before]; exact safe)
   rw [child] at ran; cases ran
 
 /-- All that has to be shown about the entries into the contract. -/
-theorem _root_.Hence.Core.Succession.Checked.frames (h : C.Checked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
+theorem _root_.Hence.Core.Succession.Checked.frames (h : C.Checked) (safe : ¬ Collides H C.old.layout.risk asked)
     {s : Succession.Stage} (own : Own me f) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ x ∈ hashed j (start j f), x ∈ asked)
     (ran : run j f = some a) (at_ : C.At asked me j s) :
     ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) s t ∧ C.Does asked j f a s t := by

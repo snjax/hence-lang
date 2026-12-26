@@ -333,11 +333,11 @@ theorem play_asked (H : Hash) (turn : Turn ι) (A : Player ι) (n : Nat) (past :
     creation, and `enter` is the world it leaves. `conforms` is a deterministic
     theorem about every hash and every list of moves. Then an adaptive
     adversary with at most `q` hashes in total, on chain and off, breaks the
-    specification with probability at most `q(q-1)·2^f / 2^256`. -/
-theorem launch_sound {β : Type v} (L : Layout) (turn : Turn ι) (launch : Game β) (enter : β → State)
+    specification with probability at most `R.cost q / 2^256`. -/
+theorem launch_sound {β : Type v} (R : Risk) (turn : Turn ι) (launch : Game β) (enter : β → State)
     (Good : Hash → β → List ι → Option (List Outcome × State) → Prop)
     (conforms : ∀ (H : Hash) calls,
-      ¬ Collides H L.fieldBits (launch.asked H ++ hashedRuns (H := H) turn calls (enter (launch.eval H))) →
+      ¬ Collides H R (launch.asked H ++ hashedRuns (H := H) turn calls (enter (launch.eval H))) →
       Good H (launch.eval H) calls (runs (H := H) turn calls (enter (launch.eval H))))
     (A : β → Player ι) (n q : Nat)
     (budget : ∀ H, ((launch.bind fun b => play turn (A b) n [] (enter b)).asked H).length ≤ q)
@@ -348,8 +348,8 @@ theorem launch_sound {β : Type v} (L : Layout) (turn : Turn ι) (launch : Game 
       let b := launch.eval K
       let r := (play turn (A b) n [] (enter b)).eval K
       ¬ Good K b r.1 r.2) ≤
-      ((q * (q-1) * 2^L.fieldBits : Nat) : Rat) / (2^256 : Nat) := by
-  refine storage_sound L (launch.bind fun b => play turn (A b) n [] (enter b)) q budget
+      ((R.cost q : Nat) : Rat) / (2^256 : Nat) := by
+  refine storage_sound R (launch.bind fun b => play turn (A b) n [] (enter b)) q budget
     (fun K => Good K (launch.eval K)
       ((play turn (A (launch.eval K)) n [] (enter (launch.eval K))).eval K).1
       ((play turn (A (launch.eval K)) n [] (enter (launch.eval K))).eval K).2) ?_ nodup cover H
@@ -362,10 +362,10 @@ theorem launch_sound {β : Type v} (L : Layout) (turn : Turn ι) (launch : Game 
     · exact List.mem_append_right _ (play_asked K turn _ n [] _ p h))
 
 /-- The same for `World.Execution.series` from a fixed world. -/
-theorem history_sound (L : Layout) (j : State)
+theorem history_sound (R : Risk) (j : State)
     (Good : Hash → List Invocation → Option (List Outcome × State) → Prop)
     (conforms : ∀ (H : Hash) calls,
-      ¬ Collides H L.fieldBits (hashedSeries (H := H) calls j) →
+      ¬ Collides H R (hashedSeries (H := H) calls j) →
       Good H calls (series (H := H) calls j))
     (A : Player Invocation) (n q : Nat)
     (budget : ∀ H, ((play Invocation.turn A n [] j).asked H).length ≤ q)
@@ -373,8 +373,8 @@ theorem history_sound (L : Layout) (j : State)
     (cover : ∀ H, ∀ p ∈ (play Invocation.turn A n [] j).asked H, p ∈ domain) (H : Hash) :
     Pr domain H (fun K => ¬ Good K ((play Invocation.turn A n [] j).eval K).1
         ((play Invocation.turn A n [] j).eval K).2) ≤
-      ((q * (q-1) * 2^L.fieldBits : Nat) : Rat) / (2^256 : Nat) :=
-  launch_sound L Invocation.turn (.done j) id (fun K _ => Good K)
+      ((R.cost q : Nat) : Rat) / (2^256 : Nat) :=
+  launch_sound R Invocation.turn (.done j) id (fun K _ => Good K)
     (fun K calls safe => by
       rw [runs_series]
       exact conforms K calls (by rw [←hashedRuns_series]; exact safe))

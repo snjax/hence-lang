@@ -206,10 +206,9 @@ theorem hashSpot_is (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) {args : W}
         simp only [Storage.Layout.slot,Spot.cell]
         rw [at_]
       · intro p hp
-        simp only [Storage.Layout.preimage,Spot.cell] at hp
+        simp only [Storage.Layout.preimages,Spot.cell] at hp
         rw [at_] at hp
-        cases hp
-        rw [← b]; exact ask
+        rw [List.mem_singleton.mp hp,← b]; exact ask
     · contradiction
   · contradiction
 
@@ -265,7 +264,7 @@ theorem lowSpot_is (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) {k : W} {c 
     · simp only [Storage.Layout.slot,Spot.cell]
       rw [at_]; dsimp only; rw [at',num_den (ρ := σ) n]; rfl
     · intro p hp
-      simp only [Storage.Layout.preimage,Spot.cell] at hp
+      simp only [Storage.Layout.preimages,Spot.cell] at hp
       rw [at_] at hp; cases hp
   · next banks bits i eq' =>
     cases eq'
@@ -278,7 +277,7 @@ theorem lowSpot_is (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) {k : W} {c 
     · simp only [Storage.Layout.slot,Spot.cell]
       rw [at_]; dsimp only; rw [at',b]; rfl
     · intro p hp
-      simp only [Storage.Layout.preimage,Spot.cell] at hp
+      simp only [Storage.Layout.preimages,Spot.cell] at hp
       rw [at_] at hp; cases hp
   · contradiction
 

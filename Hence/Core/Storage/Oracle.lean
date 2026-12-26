@@ -1,4 +1,4 @@
-import Hence.Core.Storage.Layout
+import Hence.Core.Storage.Risk
 
 /-! Collisions of a uniformly random hash against an adaptive adversary.
 
@@ -237,6 +237,25 @@ theorem root_count (n bits c : Nat) :
           Nat.testBit_or,Nat.testBit_or,Nat.testBit_two_pow_of_ne (Ne.symm forced)] at this
         simpa only [Bool.false_or] using this
 
+/-- One of the `R` slots from `v` on is one of the `n` slots from `a` on. -/
+private def Touch (R a n v : Nat) : Prop := ∃ i < R, ∃ x, (v+i) % modulus = x % modulus ∧ a ≤ x ∧ x < a+n
+
+open Classical in
+/-- So many hashes have a record behind them that takes one of these slots. -/
+private theorem touch_count (R a n : Nat) : sum modulus (fun v => if Touch R a n v then 1 else 0) ≤ n + R := by
+  have small : sum modulus (fun v => if Touch R a n v then 1 else 0) =
+      sum modulus (fun v => if v < modulus ∧ Touch R a n v then 1 else 0) :=
+    sum_congr fun v lt => by simp only [lt,true_and]
+  rw [small]
+  -- counted from `R` slots before `a` on
+  refine sum_injective (fun v => (v + R + (modulus - a % modulus)) % modulus) ?_ ?_
+  · rintro v ⟨lt,i,hi,x,e,ge,below⟩
+    unfold modulus at *
+    omega
+  · rintro v w ⟨hv,_⟩ ⟨hw,_⟩ e
+    unfold modulus at *
+    omega
+
 /-- Each new question can hit the record of every earlier one. -/
 def pairs : Nat → Nat → Nat
   | _, 0 => 0
@@ -255,44 +274,110 @@ theorem pairs_closed (t r : Nat) : 2 * pairs t r + r = 2 * (r * t) + r * r := by
     simp only [pairs,Nat.mul_add,Nat.add_mul,Nat.mul_one,Nat.one_mul] at this ⊢
     omega
 
-private theorem collides_congr {H K : Hash} {bits : Nat} {a b : List Bytes}
-    (same : ∀ p, p ∈ a ↔ p ∈ b) (words : ∀ p ∈ a, H.word p = K.word p) :
-    Collides H bits a → Collides K bits b := by
-  rintro ⟨p,hp,q,hq,ne,eq⟩
-  exact ⟨p,(same p).mp hp,q,(same q).mp hq,ne,by rw [←words p hp,←words q hq,eq]⟩
+/-- A collision, whether or not the hash that strikes a fixed range leads from one. -/
+private def Bad (H : Hash) (R : Risk) (asked : List Bytes) : Prop :=
+  (∃ p ∈ asked, ∃ q ∈ asked, p ≠ q ∧ R.Meet (H.word p) (H.word q)) ∨ ∃ p ∈ asked, R.Strikes (H.word p)
+
+private theorem Collides.bad {H : Hash} {R : Risk} {asked : List Bytes} (h : Collides H R asked) : Bad H R asked :=
+  h.imp id fun ⟨p,leads,strikes⟩ => ⟨p,leads.asked,strikes⟩
+
+private theorem bad_congr {H K : Hash} {R : Risk} {a b : List Bytes}
+    (same : ∀ p, p ∈ a ↔ p ∈ b) (words : ∀ p ∈ a, H.word p = K.word p) : Bad H R a → Bad K R b := by
+  rintro (⟨p,hp,q,hq,ne,eq⟩ | ⟨p,hp,eq⟩)
+  · exact .inl ⟨p,(same p).mp hp,q,(same q).mp hq,ne,by rw [←words p hp,←words q hq]; exact eq⟩
+  · exact .inr ⟨p,(same p).mp hp,by rw [←words p hp]; exact eq⟩
+
+theorem Risk.Meet.symm {R : Risk} {v w : Nat} : R.Meet v w → R.Meet w v
+  | .inl e => .inl e.symm
+  | .inr ⟨i,hi,j,hj,e⟩ => .inr ⟨j,hj,i,hi,e.symm⟩
 
 open Classical in
-private theorem hits_count (n bits : Nat) (H : Hash) (known : List Bytes) :
-    sum n (fun v => if ∃ q ∈ known, root bits v = root bits (H.word q) then 1 else 0)
-      ≤ known.length * 2^(bits+1) := by
+private theorem meet_count (R : Risk) (w : Nat) :
+    sum modulus (fun v => if R.Meet v w then 1 else 0) ≤ 2 * (2^R.fieldBits + R.reach) := by
+  refine Nat.le_trans (sum_mono (g := fun v => (if root R.fieldBits v = root R.fieldBits w then 1 else 0) +
+    (if Touch R.reach w R.reach v then 1 else 0)) ?_) ?_
+  · intro v _
+    by_cases a : root R.fieldBits v = root R.fieldBits w
+    · rw [ite_eq_left (show R.Meet v w from .inl a),ite_eq_left a]; omega
+    by_cases b : ∃ i < R.reach, ∃ j < R.reach, (v+i) % modulus = (w+j) % modulus
+    · obtain ⟨i,hi,j,hj,e⟩ := b
+      rw [ite_eq_left (show Touch R.reach w R.reach v from ⟨i,hi,w+j,e,Nat.le_add_right _ _,Nat.add_lt_add_left hj _⟩)]
+      split <;> omega
+    · rw [ite_eq_right (show ¬ R.Meet v w from fun h => h.elim a b)]; omega
+  · rw [sum_add]
+    refine Nat.le_trans (Nat.add_le_add (root_count _ _ _) (touch_count _ _ _)) ?_
+    rw [Nat.pow_succ]; omega
+
+/-- So many hashes strike the fixed ranges. -/
+private def Risk.load (R : Risk) : Nat := (R.fixed.map fun s => s.2 + R.reach).sum
+
+open Classical in
+private theorem strikes_count (R : Risk) : sum modulus (fun v => if R.Strikes v then 1 else 0) ≤ R.load := by
+  obtain ⟨b,r,l⟩ := R
+  induction l with
+  | nil =>
+    rw [sum_congr (g := fun _ => 0) fun v _ => ite_eq_right (by rintro ⟨_,_,_,m,_⟩; cases m),sum_const]
+    exact Nat.zero_le _
+  | cons s l ih =>
+    refine Nat.le_trans (sum_mono (g := fun v =>
+      (if Touch r s.1 s.2 v then 1 else 0) + (if Risk.Strikes ⟨b,r,l⟩ v then 1 else 0)) ?_)
+      (by rw [sum_add]; exact Nat.add_le_add (touch_count _ _ _) ih)
+    intro v _
+    split
+    · next h =>
+      obtain ⟨i,hi,t,m,le,lt⟩ := h
+      rcases List.mem_cons.mp m with rfl | m
+      · rw [ite_eq_left (show Touch r t.1 t.2 v from ⟨i,hi,_,(Nat.mod_mod _ _).symm,le,lt⟩)]
+        omega
+      · rw [ite_eq_left (show Risk.Strikes ⟨b,r,l⟩ v from ⟨i,hi,t,m,le,lt⟩)]
+        omega
+    · omega
+
+open Classical in
+private theorem hits_count (R : Risk) (H : Hash) (known : List Bytes) :
+    sum modulus (fun v => if (∃ q ∈ known, R.Meet v (H.word q)) ∨ R.Strikes v then 1 else 0)
+      ≤ known.length * (2 * (2^R.fieldBits + R.reach)) + R.load := by
   induction known with
-  | nil => simp [sum_const]
+  | nil =>
+    rw [List.length_nil,Nat.zero_mul,Nat.zero_add]
+    refine Nat.le_trans (Nat.le_of_eq (sum_congr (g := fun v => if R.Strikes v then 1 else 0) fun v _ => ?_)) (strikes_count R)
+    simp only [List.not_mem_nil,false_and,exists_false,false_or]
   | cons q known ih =>
     refine Nat.le_trans (sum_mono (g := fun v =>
-      (if ∃ q ∈ known, root bits v = root bits (H.word q) then 1 else 0) +
-      (if root bits v = root bits (H.word q) then 1 else 0)) ?_) ?_
+      (if (∃ q ∈ known, R.Meet v (H.word q)) ∨ R.Strikes v then 1 else 0) + (if R.Meet v (H.word q) then 1 else 0)) ?_) ?_
     · intro v _
-      by_cases a : root bits v = root bits (H.word q) <;>
-        by_cases b : ∃ q ∈ known, root bits v = root bits (H.word q) <;> simp [a,b]
+      by_cases a : R.Meet v (H.word q)
+      · rw [ite_eq_left a]; split <;> omega
+      · rw [ite_eq_right a]
+        by_cases b : (∃ q ∈ known, R.Meet v (H.word q)) ∨ R.Strikes v
+        · rw [ite_eq_left b]; split <;> omega
+        · rw [ite_eq_right b,ite_eq_right]
+          · omega
+          · rintro (⟨p,m,meet⟩ | s)
+            · rcases List.mem_cons.mp m with rfl | m
+              · exact a meet
+              · exact b (.inl ⟨p,m,meet⟩)
+            · exact b (.inr s)
     · rw [sum_add,List.length_cons,Nat.succ_mul]
-      exact Nat.add_le_add ih (root_count _ _ _)
+      have := meet_count R (H.word q)
+      omega
 
 open Classical in
-private theorem birthday {α : Type u} (bits : Nat) (g : Game α) :
+private theorem birthday {α : Type u} (R : Risk) (g : Game α) :
     ∀ (known domain : List Bytes) (H : Hash) (r : Nat), domain.Nodup →
     (∀ p ∈ known, p ∉ domain) →
     (∀ K, Off domain H K → ∀ p ∈ g.asked K, p ∈ known ∨ p ∈ domain) →
     (∀ K, Off domain H K → (g.asked K).length ≤ r) →
-    ¬ Collides H bits known →
-    modulus * count (fun K => Collides K bits (known ++ g.asked K)) domain H ≤
-      2^(bits+1) * pairs known.length r * modulus ^ domain.length := by
+    ¬ Bad H R known →
+    modulus * count (fun K => Bad K R (known ++ g.asked K)) domain H ≤
+      (2 * (2^R.fieldBits + R.reach) * pairs known.length r + r * R.load) * modulus ^ domain.length := by
   induction g with
   | done a =>
     intro known domain H r _ away _ _ safe
     rw [count_zero]
     · exact Nat.zero_le _
     · intro K off bad
-      refine safe (collides_congr (by simp [Game.asked]) ?_ bad)
+      refine safe (bad_congr (by simp [Game.asked]) ?_ bad)
       intro p hp
       exact off p (away p (by simpa [Game.asked] using hp))
   | ask p next ih =>
@@ -311,7 +396,7 @@ private theorem birthday {α : Type u} (bits : Nat) (g : Game α) :
           omega) safe
       refine Nat.le_trans (Nat.mul_le_mul_left _ (count_mono ?_)) (Nat.le_trans step ?_)
       · intro K off
-        refine collides_congr (fun q => ?_) (fun _ _ => rfl)
+        refine bad_congr (fun q => ?_) (fun _ _ => rfl)
         simp only [Game.asked,word K off,List.mem_append,List.mem_cons]
         constructor
         · rintro (h | rfl | h)
@@ -321,7 +406,7 @@ private theorem birthday {α : Type u} (bits : Nat) (g : Game α) :
         · rintro (h | h)
           · exact .inl h
           · exact .inr (.inr h)
-      · refine Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ ?_)
+      · refine Nat.mul_le_mul_right _ (Nat.add_le_add (Nat.mul_le_mul_left _ ?_) (Nat.mul_le_mul_right _ (Nat.le_succ _)))
         exact Nat.le_trans (pairs_mono r (Nat.le_succ _)) (Nat.le_add_left ..)
     · have mem : p ∈ domain := (cover H (Off.refl _ _) p (List.mem_cons_self ..)).resolve_left old
       have len : domain.length = (domain.erase p).length + 1 := by
@@ -330,11 +415,11 @@ private theorem birthday {α : Type u} (bits : Nat) (g : Game α) :
         omega
       rw [count_first _ mem,←sum_mul]
       let M := modulus ^ (domain.erase p).length
-      let hit := fun v => ∃ q ∈ known, root bits v = root bits (H.word q)
+      let hit := fun v => (∃ q ∈ known, R.Meet v (H.word q)) ∨ R.Strikes v
       have each : ∀ v < modulus,
-          modulus * count (fun K => Collides K bits (known ++ (Game.ask p next).asked K))
+          modulus * count (fun K => Bad K R (known ++ (Game.ask p next).asked K))
             (domain.erase p) (set H p v) ≤
-          modulus * M * (if hit v then 1 else 0) + 2^(bits+1) * pairs (known.length+1) r * M := by
+          modulus * M * (if hit v then 1 else 0) + (2 * (2^R.fieldBits + R.reach) * pairs (known.length+1) r + r * R.load) * M := by
         intro v hv
         by_cases h : hit v
         · rw [ite_eq_left h,Nat.mul_one]
@@ -349,7 +434,7 @@ private theorem birthday {α : Type u} (bits : Nat) (g : Game α) :
         have step := ih v (p::known) (domain.erase p) (set H p v) r (nodup.erase _) ?_ ?_ ?_ ?_
         · refine Nat.le_trans (Nat.mul_le_mul_left _ (count_mono ?_)) step
           intro K off
-          refine collides_congr (fun q => ?_) (fun _ _ => rfl)
+          refine bad_congr (fun q => ?_) (fun _ _ => rfl)
           simp only [Game.asked,here K off,List.mem_append,List.mem_cons]
           constructor
           · rintro (h | h | h)
@@ -374,39 +459,44 @@ private theorem birthday {α : Type u} (bits : Nat) (g : Game α) :
           have := budget K (off.set mem)
           simp only [Game.asked,here K off,List.length_cons] at this
           omega
-        · rintro ⟨a,ha,b,hb,ne,eq⟩
-          rcases List.mem_cons.mp ha with ea | ka <;> rcases List.mem_cons.mp hb with eb | kb
-          · exact ne (ea.trans eb.symm)
-          · exact h ⟨b,kb,by rwa [ea,self,keep b kb] at eq⟩
-          · exact h ⟨a,ka,by rw [eb,self,keep a ka] at eq; exact eq.symm⟩
-          · exact safe ⟨a,ka,b,kb,ne,by rwa [keep a ka,keep b kb] at eq⟩
+        · rintro (⟨a,ha,b,hb,ne,eq⟩ | ⟨a,ha,eq⟩)
+          · rcases List.mem_cons.mp ha with ea | ka <;> rcases List.mem_cons.mp hb with eb | kb
+            · exact ne (ea.trans eb.symm)
+            · exact h (.inl ⟨b,kb,by rwa [ea,self,keep b kb] at eq⟩)
+            · exact h (.inl ⟨a,ka,by rw [eb,self,keep a ka] at eq; exact eq.symm⟩)
+            · exact safe (.inl ⟨a,ka,b,kb,ne,by rwa [keep a ka,keep b kb] at eq⟩)
+          · rcases List.mem_cons.mp ha with ea | ka
+            · exact h (.inr (by rwa [ea,self] at eq))
+            · exact safe (.inr ⟨a,ka,by rwa [keep a ka] at eq⟩)
       refine Nat.le_trans (sum_mono each) ?_
       rw [sum_add,sum_mul,sum_const,len,
         show modulus ^ ((domain.erase p).length+1) = M * modulus from Nat.pow_succ ..]
-      refine Nat.le_trans (Nat.add_le_add_right (Nat.mul_le_mul_left _ (hits_count modulus bits H known)) _) ?_
+      refine Nat.le_trans (Nat.add_le_add_right (Nat.mul_le_mul_left _ (hits_count R H known)) _) ?_
       apply Nat.le_of_eq
-      change _ = _ * (known.length + pairs (known.length+1) r) * _
-      generalize 2^(bits+1) = c
-      simp only [Nat.mul_add,Nat.add_mul]
+      change _ = (_ * (known.length + pairs (known.length+1) r) + (r+1) * _) * _
+      generalize 2 * (2^R.fieldBits + R.reach) = c
+      generalize R.load = d
+      simp only [Nat.mul_add,Nat.add_mul,Nat.one_mul]
       ac_rfl
 
 /-- The birthday bound, as a count of hash functions. -/
-theorem collision_count {α : Type u} (bits q : Nat) (g : Game α) {domain : List Bytes}
+theorem collision_count {α : Type u} (R : Risk) (q : Nat) (g : Game α) {domain : List Bytes}
     (nodup : domain.Nodup) (cover : ∀ H, ∀ p ∈ g.asked H, p ∈ domain)
     (budget : ∀ H, (g.asked H).length ≤ q) (H : Hash) :
-    count (fun K => Collides K bits (g.asked K)) domain H * 2^256 ≤
-      q * (q-1) * 2^bits * modulus ^ domain.length := by
-  have h := birthday bits g [] domain H q nodup (by simp) (fun K _ p hp => .inr (cover K p hp))
-    (fun K _ => budget K) (by rintro ⟨_,h,_⟩; cases h)
+    count (fun K => Collides K R (g.asked K)) domain H * 2^256 ≤ R.cost q * modulus ^ domain.length := by
+  have h := birthday R g [] domain H q nodup (by simp) (fun K _ p hp => .inr (cover K p hp))
+    (fun K _ => budget K) (by rintro (⟨_,h,_⟩ | ⟨_,h,_⟩) <;> cases h)
   have closed : 2 * pairs 0 q = q * (q-1) := by
     have := pairs_closed 0 q
     rw [Nat.mul_sub_one]
     omega
-  rw [Nat.mul_comm,←closed]
-  simp only [List.nil_append,List.length_nil] at h
-  refine Nat.le_trans h (Nat.le_of_eq ?_)
-  rw [Nat.pow_succ]
-  ac_rfl
+  have cost : 2 * (2^R.fieldBits + R.reach) * pairs 0 q + q * R.load = R.cost q := by
+    unfold Risk.cost Risk.load
+    rw [←closed]
+    ac_rfl
+  simp only [List.nil_append,List.length_nil,cost] at h
+  rw [Nat.mul_comm]
+  exact Nat.le_trans (Nat.mul_le_mul_left _ (count_mono fun K _ bad => Collides.bad bad)) h
 
 /-- Two natural counts over the same total, as a probability. -/
 theorem Pr_le {X : Hash → Prop} {domain : List Bytes} {H : Hash} {a b : Nat} (pos : 0 < b)
@@ -428,15 +518,15 @@ theorem Pr_le {X : Hash → Prop} {domain : List Bytes} {H : Hash} {a b : Nat} (
 
 /-- Sound storage for a whole game. `Good` is any property of the outcome
     that the package proves for every hash without collisions. -/
-theorem storage_sound {α : Type u} (L : Layout) (g : Game α) (q : Nat)
+theorem storage_sound {α : Type u} (R : Risk) (g : Game α) (q : Nat)
     (budget : ∀ H, (g.asked H).length ≤ q) (Good : Hash → Prop)
-    (conforms : ∀ H, ¬ Collides H L.fieldBits (g.asked H) → Good H)
+    (conforms : ∀ H, ¬ Collides H R (g.asked H) → Good H)
     {domain : List Bytes} (nodup : domain.Nodup)
     (cover : ∀ H, ∀ p ∈ g.asked H, p ∈ domain) (H : Hash) :
-    Pr domain H (fun K => ¬ Good K) ≤ ((q * (q-1) * 2^L.fieldBits : Nat) : Rat) / (2^256 : Nat) := by
+    Pr domain H (fun K => ¬ Good K) ≤ ((R.cost q : Nat) : Rat) / (2^256 : Nat) := by
   apply Pr_le (by decide)
   refine Nat.le_trans (Nat.mul_le_mul_right _ (count_mono ?_))
-    (collision_count L.fieldBits q g nodup cover budget H)
+    (collision_count R q g nodup cover budget H)
   exact fun K _ bad => Classical.byContradiction fun safe => bad (conforms K safe)
 
 private theorem exists_nodup (l : List Bytes) : ∃ d : List Bytes, d.Nodup ∧ ∀ p ∈ l, p ∈ d := by

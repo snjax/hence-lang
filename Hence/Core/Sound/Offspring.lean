@@ -365,7 +365,7 @@ private theorem finish_known {paused : Process} {j : State} {out : EVM.Storage.O
 /-- One CREATE with the initcode of a certified package, by any code. If it makes a contract, the
     transaction `o` makes the same one. -/
 theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Constructor init need)
-    (safe : ¬ Collides H C.layout.fieldBits asked) (fit : Fit p)
+    (safe : ¬ Collides H C.layout.risk asked) (fit : Fit p)
     (alive : p.journal.ledger.code p.env.owner ≠ []) {v : Talk} (here : v = ⟨p,.created q⟩)
     (clean : Vacant (account v.fresh p.journal))
     (odd : ¬ v.Odd) (creates : Creates p) (go : LocalCreate.step p = .next q)
@@ -505,7 +505,7 @@ variable {C : Package} {init : Bytes} {need : Nat} [H : Hash] {asked : List Byte
 
 /-- The certificate of a package covers the contracts that others create. -/
 theorem Package.Certificate.grows (cert : C.Certificate init need)
-    (safe : ¬ Collides H C.layout.fieldBits asked) (txs : List Transaction) (j : State)
+    (safe : ¬ Collides H C.layout.risk asked) (txs : List Transaction) (j : State)
     (known : ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked) : C.Grows init need asked txs := by
   induction txs generalizing j with
   | nil => trivial

@@ -78,7 +78,7 @@ theorem Package.Conforms.endures [H : Hash] {init : Bytes} {need : Nat} {o : Ord
     (timed : P.Ticks (blockTime o.world) ∧ P.Timed txs)
     (ordered : Chronological (blockTime o.world) txs) {j : State}
     (made : birth o (P.initcode init o) = some (.created j)) (lawful : Lawful o.me txs j) :
-    ∃ asked r, ¬ Collides H P.layout.fieldBits asked ∧
+    ∃ asked r, ¬ Collides H P.layout.risk asked ∧
       (Abi.create P.spec (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o))) o.data).Permits
         [] (.success r) ∧
       P.At asked (account o.me j) (.idle r.state) ∧ P.Endures I asked o.me txs r.state := by

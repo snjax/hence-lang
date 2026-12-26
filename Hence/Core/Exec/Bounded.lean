@@ -93,7 +93,12 @@ def Storage.Entry.houses : Storage.Entry → Nat → List Spec.Ty → Bool
   | .direct banks bits, f, [t] => t.under (2^bits) && decide (f < banks.length)
   | .direct .., _, _ => false
   | .hashed _ widths fields, f, ts => keys ts widths && decide (f < fields)
+  | .chain first rest, f, ts => indices ts (first.dims.map (·.count) ++ Storage.limits rest) && f == 0
 where
+  indices : List Spec.Ty → List Nat → Bool
+    | [], [] => true
+    | t :: ts, n :: ns => t.under n && indices ts ns
+    | _, _ => false
   keys : List Spec.Ty → List Nat → Bool
     | [], [] => true
     | t :: ts, w :: ws => t.under (256^w) && keys ts ws
@@ -105,6 +110,13 @@ theorem Storage.Entry.houses_fits : ∀ {ts : List Spec.Ty} {ws ks : List Nat}, 
   | t :: ts, w :: ws, k :: ks, h, fit => by
     simp only [houses.keys,Bool.and_eq_true] at h
     exact ⟨Spec.Ty.under_lt h.1 fit.1,houses_fits h.2 fit.2⟩
+
+theorem Storage.Entry.houses_below : ∀ {ts : List Spec.Ty} {ns ks : List Nat}, houses.indices ts ns = true →
+    Spec.keysFit ts ks → Storage.Below ks ns
+  | [], [], [], _, _ => trivial
+  | t :: ts, n :: ns, k :: ks, h, fit => by
+    simp only [houses.indices,Bool.and_eq_true] at h
+    exact ⟨Spec.Ty.under_lt h.1 fit.1,houses_below h.2 fit.2⟩
 
 theorem Storage.Entry.houses_admits {E : Storage.Entry} {f : Nat} {ts : List Spec.Ty} {ks : List Nat}
     (h : E.houses f ts = true) (fit : Spec.keysFit ts ks) : E.Admits ks f := by
@@ -120,6 +132,8 @@ theorem Storage.Entry.houses_admits {E : Storage.Entry} {f : Nat} {ts : List Spe
   · cases h
   · simp only [Bool.and_eq_true,decide_eq_true_eq] at h
     exact ⟨houses_fits h.1 fit,h.2⟩
+  · simp only [Bool.and_eq_true,beq_iff_eq] at h
+    exact ⟨houses_below h.1 fit,h.2⟩
 
 theorem Spec.keysFit_words : ∀ {ts : List Spec.Ty} {ks : List Nat}, Spec.keysFit (ts.map Spec.Ty.key) ks →
     ks.length = ts.length ∧ ∀ x ∈ ks.zip ts, x.1 < x.2.bound.getD modulus

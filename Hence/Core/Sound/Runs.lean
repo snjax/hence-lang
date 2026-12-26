@@ -373,7 +373,7 @@ theorem site_later (sized : Sized p.journal) : Later p.journal (Talk.mk p (.crea
 
 /-- A CREATE with the initcode of a package that did not fail. The new contract has code, and a
     transaction makes the same one. -/
-theorem Adopts.made (cert : Certificate cs) (safe : ¬ Collides H (width cs) asked) {D : Child} {data : Bytes}
+theorem Adopts.made (cert : Certificate cs) (safe : ¬ Collides H (risk cs) asked) {D : Child} {data : Bytes}
     {value : Nat} (adopts : Adopts cs p q D data value) (act : LocalCreate.step p = .next q)
     (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked) (fit : Fit p)
     (ticks : ∀ C ∈ cs, C.package.Ticks (blockTime p.journal)) (alive : p.journal.ledger.code p.env.owner ≠ [])
@@ -383,7 +383,7 @@ theorem Adopts.made (cert : Certificate cs) (safe : ¬ Collides H (width cs) ask
         o.Lawful ∧ (∀ b ∈ (birthGame o (D.package.initcode D.init o)).asked H, b ∈ asked) ∧
         birth o (D.package.initcode D.init o) = some (.created q.journal) := by
   obtain ⟨raises,_,same⟩ := (cert.creation D adopts.known).raises
-    (fun h => safe (wider (le_width adopts.known) h)) fit alive rfl adopts.clean adopts.odd
+    (fun h => safe (wider (le_risk adopts.known) h)) fit alive rfl adopts.clean adopts.odd
     adopts.creates act adopts.makes (ticks D adopts.known) asks
   refine ⟨?_,same made⟩
   have made : (Talk.mk p (.created q)).reply (.create "" [] [] 0) ≠ .failed := made
@@ -457,7 +457,7 @@ theorem Grown.after {ms : List Talk} {s : Ours} (solid : Solid r p.journal) (lat
   · exact solid.later later c C m
 
 /-- Some contracts of ours fit any run, also one that no history of ours explains. -/
-theorem Runs.grown {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides H (width cs) asked)
+theorem Runs.grown {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides H (risk cs) asked)
     (run : Runs asked entry p a ms) : ∀ r, Fit p → Sized p.journal → (∀ C ∈ cs, C.package.Ticks (blockTime p.journal)) →
       Solid r p.journal → Proper [] p → ∃ s, Grown cs r p.journal ms s a := by
   induction run with
@@ -489,7 +489,7 @@ theorem Runs.grown {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides 
     obtain ⟨u,more⟩ := outer _ fit' sized' (by rw [later.time]; exact ticks) (grown.after solid later back) (proper.resume act later)
     exact ⟨u,grown.call go later more⟩
 
-theorem Explains.next {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides H (width cs) asked) (fit : Fit p)
+theorem Explains.next {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides H (risk cs) asked) (fit : Fit p)
     (ticks : ∀ C ∈ cs, C.package.Ticks (blockTime p.journal))
     (solid : Solid r p.journal) (proper : Proper r p) (sized : Sized p.journal)
     (act : LocalCreate.step p = .next q) (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked)
@@ -702,7 +702,7 @@ theorem Explains.enter {ms ms' : List Talk} (solid : Solid r p.journal) (proper 
 
 /-- Every run of the machine from a world with our contracts is one of the
     possible histories of these contracts. -/
-theorem Runs.explains {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides H (width cs) asked)
+theorem Runs.explains {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides H (risk cs) asked)
     (run : Runs asked entry p a ms) : ∀ r, Fit p → Sized p.journal → (∀ C ∈ cs, C.package.Ticks (blockTime p.journal)) →
       Solid r p.journal → Proper r p → Explains cs asked entry p a ms r := by
   induction run with
@@ -871,7 +871,7 @@ theorem Sent.pays {c : Address} (ne : c ≠ f.sender) :
     · rfl
 
 /-- One transaction. -/
-theorem Sent.explained {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides H (width cs) asked)
+theorem Sent.explained {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides H (risk cs) asked)
     (ticks : ∀ C ∈ cs, C.package.Ticks (blockTime k)) (sent : Sent k f) (ether : supply k.ledger.balance < modulus) (sized : Sized k)
     (solid : Solid r k) (run : Runs asked (Sent.world k f) (start (Sent.world k f) f) a ms) :
     ∃ l s, Steps cs asked false ⟨k,r⟩ l (if a.exit.success = true then ⟨a.pending,s⟩ else ⟨k,r⟩) ∧ Complete cs l ∧
@@ -915,7 +915,7 @@ theorem Sent.explained {ms : List Talk} (cert : Certificate cs) (safe : ¬ Colli
     next no => exact .undone moves (.done _)
 
 /-- Every sequence of transactions on the machine is a history. -/
-theorem Mined.history {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides H (width cs) asked) (run : Mined cs asked j k ms) :
+theorem Mined.history {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides H (risk cs) asked) (run : Mined cs asked j k ms) :
     ∀ r, Solid r j → ∃ l s, History cs asked ⟨j,r⟩ l ⟨k,s⟩ ∧ Complete cs l ∧ (∀ c C, (c,C) ∈ r → (c,C) ∈ s) ∧ Born cs ms s := by
   induction run with
   | done j => exact fun r _ => ⟨[],r,.done _,.nil,fun _ _ m => m,.nil⟩
@@ -939,7 +939,7 @@ theorem Mined.history {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collid
     intro r solid
     have old := pause.solid solid
     obtain ⟨b,made,begins⟩ := (cert.creation C known).creates lawful (pause.ticks C known) asks
-      fun h => safe (wider (le_width known) h)
+      fun h => safe (wider (le_risk known) h)
     have ⟨s,shape,solid',old_⟩ : ∃ s, founded o C r (birth o (C.package.initcode C.init o)) =
         ⟨(founded o C [] (birth o (C.package.initcode C.init o))).state,s⟩ ∧
         Solid s (founded o C [] (birth o (C.package.initcode C.init o))).state ∧ ∀ c D, (c,D) ∈ r → (c,D) ∈ s := by
@@ -968,7 +968,7 @@ theorem Mined.history {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collid
     contract of somebody else. -/
 theorem Certificate.mined {ms : List Talk} (cert : Certificate cs) {before : List Bytes} {F : Origins} {r : Ours}
     (standing : Standing cs F before ⟨j,r⟩) (sub : ∀ b ∈ before, b ∈ asked)
-    (safe : ¬ Collides H (width cs) asked) (run : Mined cs asked j k ms) :
+    (safe : ¬ Collides H (risk cs) asked) (run : Mined cs asked j k ms) :
     ∃ l s, Explained asked l ⟨k,s⟩ F ∧ Complete cs l ∧ Born cs ms s ∧ ∀ c C, (c,C) ∈ r → (c,C) ∈ s :=
   have ⟨l,s,past,full,kept,born⟩ := run.history cert safe r fun a C m => by
     obtain ⟨_,_,_,_,at_⟩ := standing.rests a C m

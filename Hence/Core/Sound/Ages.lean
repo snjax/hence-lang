@@ -230,17 +230,17 @@ theorem among_hashes (H : Hash) : ((A.among P init).asked H).length ≤ A.alone 
 
 omit H in
 /-- `Adversary.sound` for entries. -/
-theorem among_sound (bits : Nat) (Good : Hash → Order → List Entrance → Prop)
+theorem among_sound (R : Risk) (Good : Hash → Order → List Entrance → Prop)
     (conforms : ∀ (H : Hash) (asked : List Bytes) (o : Order) (l : List Entrance),
       (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
       (∀ j, birth (H := H) o (P.initcode init o) = some (.created j) →
         ∀ b ∈ hashedRuns (H := H) Entrance.turn l j, b ∈ asked) →
-      ¬ Collides H bits asked → Good H o l)
+      ¬ Collides H R asked → Good H o l)
     (queries gas : Nat) (less : ∀ H, A.alone P init H ≤ queries) (cheap : ∀ H, A.burnt P init H ≤ gas)
     {domain : List Bytes} (nodup : domain.Nodup) (cover : ∀ H, ∀ p ∈ (A.among P init).asked H, p ∈ domain) (H : Hash) :
     Pr domain H (fun K => ¬ Good K (A.order.eval K) ((A.among P init).eval K).1) ≤
-      (((queries + gas/30) * (queries + gas/30 - 1) * 2^bits : Nat) : Rat) / (2^256 : Nat) := by
-  have := launch_sound {P.layout with fieldBits := bits} Entrance.turn (A.launch P init) after
+      ((R.cost (queries + gas/30) : Nat) : Rat) / (2^256 : Nat) := by
+  have := launch_sound R Entrance.turn (A.launch P init) after
     (fun K b l _ => Good K b.1 l)
     (by
       intro K l safe
@@ -296,7 +296,7 @@ def Package.Unfolds (P : Package) (init : Bytes) {Stage : Type} (K : Hash → Li
     (first : Spec.State → Stage) (Link : Address → State → State → Prop) (Time : Nat → Prop) [H : Hash] (need : Nat) (o : Order)
     (l : List Entrance) : Prop :=
   o.Lawful → P.Ticks (blockTime o.world) → Time (blockTime o.world) →
-    ∃ asked b, birth o (P.initcode init o) = some b ∧ ¬ Collides H P.layout.fieldBits asked ∧
+    ∃ asked b, birth o (P.initcode init o) = some b ∧ ¬ Collides H P.layout.risk asked ∧
       P.Begins init asked need o b ∧
       ((P.initcode init o).length ≤ 49152 → o.intrinsic (P.initcode init o) + need ≤ o.gas → P.Settles init asked o b) ∧
       ∀ j e, b = .created j → Among o.me (Link o.me) Time j l e →
@@ -316,7 +316,7 @@ structure Package.Pledge (P : Package) (init : Bytes) (need : Nat) {Stage : Type
   exact : ∀ [H : Hash] (asked : List Bytes) (o : Order) (l : List Entrance),
     (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
     (∀ j, birth o (P.initcode init o) = some (.created j) → ∀ b ∈ hashedRuns Entrance.turn l j, b ∈ asked) →
-    ¬ Collides H P.layout.fieldBits asked → P.Unfolds init K first Link Time need o l
+    ¬ Collides H P.layout.risk asked → P.Unfolds init K first Link Time need o l
   /-- For a random hash, an adversary that computes at most `queries` hashes and makes the contract burn at most
       `gas` gas almost never sees anything else. -/
   likely : ∀ (A : Adversary) (queries gas : Nat),
@@ -324,14 +324,14 @@ structure Package.Pledge (P : Package) (init : Bytes) (need : Nat) {Stage : Type
     ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.among P init).asked H, p ∈ domain) →
     ∀ H, Pr domain H (fun G =>
         ¬ P.Unfolds init K first Link Time (H := G) need (A.order.eval G) ((A.among P init).eval G).1) ≤
-      (((queries + gas/30) * (queries + gas/30 - 1) * 2^P.layout.fieldBits : Nat) : Rat) / (2^256 : Nat)
+      ((P.layout.risk.cost (queries + gas/30) : Nat) : Rat) / (2^256 : Nat)
 
 omit H in
 /-- What the stages, the creation and the prices have to say together. -/
 theorem Package.pledge {P : Package} {init : Bytes} {need : Nat} {K : Hash → List Bytes → Address → Course Stage}
     {first : Spec.State → Stage} {Link : Address → State → State → Prop} {Time : Nat → Prop}
     (creation : P.Constructor init need) (affordable : P.Affordable init need) (wire : Abi.static P.spec = true)
-    (holds : ∀ (H : Hash) (asked : List Bytes) (me : Address), ¬ Collides H P.layout.fieldBits asked →
+    (holds : ∀ (H : Hash) (asked : List Bytes) (me : Address), ¬ Collides H P.layout.risk asked →
       World.Calls.precompile me = false → (K H asked me).Holds me asked)
     (start_ : ∀ (H : Hash) {asked : List Bytes} {me : Address} {j : State} {s : Spec.State}, Time (blockTime j) →
       P.At asked (account me j) (.idle s) → (K H asked me).At j (first s))
@@ -342,7 +342,7 @@ theorem Package.pledge {P : Package} {init : Bytes} {need : Nat} {K : Hash → L
       (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
       (∀ j, birth (H := H) o (P.initcode init o) = some (.created j) →
         ∀ b ∈ hashedRuns (H := H) Entrance.turn l j, b ∈ asked) →
-      ¬ Collides H P.layout.fieldBits asked → P.Unfolds init K first Link Time (H := H) need o l := by
+      ¬ Collides H P.layout.risk asked → P.Unfolds init K first Link Time (H := H) need o l := by
     intro H asked o l made called safe ok tick time
     obtain ⟨b,done,begins⟩ := creation.creates ok tick made safe
     refine ⟨asked,b,done,safe,begins,begins.decided,fun j e eq among => ?_⟩
@@ -357,7 +357,7 @@ theorem Package.pledge {P : Package} {init : Bytes} {need : Nat} {K : Hash → L
     exact all i m x (by rw [runGame_asked H (by rw [own.2]; exact ok.native)]; exact mx)
   exact ⟨affordable,wire,creation.usual,fun asked o l made called safe => lives _ asked o l made called safe,
     fun A queries gas less cheap _ nodup cover H =>
-      A.among_sound P init P.layout.fieldBits (fun G o l => P.Unfolds init K first Link Time (H := G) need o l)
+      A.among_sound P init P.layout.risk (fun G o l => P.Unfolds init K first Link Time (H := G) need o l)
         lives queries gas less cheap nodup cover H⟩
 
 end Hence.Core

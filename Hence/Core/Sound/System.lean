@@ -58,10 +58,10 @@ instance (P : Package) (init : Bytes) (need : Nat) (kids : List Child) :
     ∀ m ∈ P.spec.receive.toList, 21000 + P.bare + Package.births kids m.body ≤ P.block)
     ⟨fun ⟨a,b,c⟩ => ⟨a,b,c⟩,fun ⟨a,b,c⟩ => ⟨a,b,c⟩⟩
 
-/-- The widest storage records decide how many hashes may collide. -/
-def Package.width (P : Package) : List Child → Nat
-  | [] => P.layout.fieldBits
-  | k :: ks => max k.package.layout.fieldBits (width P ks)
+/-- The storage of every contract decides what counts as a collision. -/
+def Package.risk (P : Package) : List Child → Risk
+  | [] => P.layout.risk
+  | k :: ks => k.package.layout.risk.join (risk P ks)
 
 structure Package.System (P : Package) (init : Bytes) (need : Nat) (kids : List Child) : Prop where
   main : P.Certificate init need
@@ -75,7 +75,7 @@ structure Package.System (P : Package) (init : Bytes) (need : Nat) (kids : List 
 def Package.Together (P : Package) (init : Bytes) (need : Nat) (kids : List Child) [H : Hash]
     (o : Order) (txs : List Transaction) : Prop :=
   P.Conforms init need o txs ∧
-    ∃ asked, ¬ Collides H (P.width kids) asked ∧
+    ∃ asked, ¬ Collides H (P.risk kids) asked ∧
       ∀ j, birth o (P.initcode init o) = some (.created j) →
         (∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked) ∧
         ∀ k ∈ kids, k.package.Grows k.init k.need asked txs
@@ -93,29 +93,21 @@ structure Package.Assurance (P : Package) (init : Bytes) (need : Nat) (kids : Li
     (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
     (∀ j, birth o (P.initcode init o) = some (.created j) →
       ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked) →
-    ¬ Collides H (P.width kids) asked → P.Together init need kids o txs
+    ¬ Collides H (P.risk kids) asked → P.Together init need kids o txs
   likely : ∀ (A : Adversary) (offline gas : Nat),
     (∀ H, A.offline P init H ≤ offline) → (∀ H, A.gas P init H ≤ gas) →
     ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.game P init).asked H, p ∈ domain) →
     ∀ H, Pr domain H (fun K =>
         ¬ P.Together (H := K) init need kids (A.order.eval K) ((A.game P init).eval K).1) ≤
-      (((offline + gas/30) * (offline + gas/30 - 1) * 2^P.width kids : Nat) : Rat) /
+      (((P.risk kids).cost (offline + gas/30) : Nat) : Rat) /
         (2^256 : Nat)
 
-private theorem wider {H : Hash} {m n : Nat} {asked : List Bytes} (le : m ≤ n)
-    (h : Collides H m asked) : Collides H n asked := by
-  obtain ⟨p,hp,q,hq,ne,same⟩ := h
-  refine ⟨p,hp,q,hq,ne,?_⟩
-  unfold root at same ⊢
-  rw [← Nat.add_sub_cancel' le,Nat.shiftRight_add,Nat.shiftRight_add,same]
-
-theorem Package.le_width (P : Package) (kids : List Child) : P.layout.fieldBits ≤ P.width kids ∧
-    ∀ k ∈ kids, k.package.layout.fieldBits ≤ P.width kids := by
+theorem Package.le_risk (P : Package) (kids : List Child) : P.layout.risk.Le (P.risk kids) ∧
+    ∀ k ∈ kids, k.package.layout.risk.Le (P.risk kids) := by
   induction kids with
-  | nil => exact ⟨Nat.le_refl _,fun _ m => absurd m List.not_mem_nil⟩
+  | nil => exact ⟨.refl _,fun _ m => absurd m List.not_mem_nil⟩
   | cons k ks ih =>
-    refine ⟨Nat.le_trans ih.1 (Nat.le_max_right _ _),List.forall_mem_cons.mpr
-      ⟨Nat.le_max_left _ _,fun c m => Nat.le_trans (ih.2 c m) (Nat.le_max_right _ _)⟩⟩
+    exact ⟨ih.1.trans (Risk.le_right _ _),List.forall_mem_cons.mpr ⟨Risk.le_left _ _,fun c m => (ih.2 c m).trans (Risk.le_right _ _)⟩⟩
 
 theorem Package.System.assurance {P : Package} {init : Bytes} {need : Nat} {kids : List Child}
     (system : P.System init need kids) : P.Assurance init need kids := by
@@ -123,15 +115,15 @@ theorem Package.System.assurance {P : Package} {init : Bytes} {need : Nat} {kids
       (made : ∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked)
       (called : ∀ j, birth o (P.initcode init o) = some (.created j) →
         ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked)
-      (safe : ¬ Collides H (P.width kids) asked) : P.Together init need kids o txs :=
-    have wide := P.le_width kids
-    ⟨system.main.conforms o txs made called fun h => safe (wider wide.1 h),asked,safe,fun j done =>
+      (safe : ¬ Collides H (P.risk kids) asked) : P.Together init need kids o txs :=
+    have wide := P.le_risk kids
+    ⟨system.main.conforms o txs made called fun h => safe (h.wider wide.1 fun _ m => m),asked,safe,fun j done =>
       ⟨called j done,fun k m => (system.each k m).grows
-        (fun h => safe (wider (wide.2 k m) h)) txs j (called j done)⟩⟩
+        (fun h => safe (h.wider (wide.2 k m) fun _ m => m)) txs j (called j done)⟩⟩
   exact ⟨system.main.guarantee,system.endowed,system.names,fun k m => (system.each k m).guarantee,
     fun asked o txs => exact_ _ asked o txs,
     fun A offline gas less cheap domain nodup cover H =>
-      A.sound P init (P.width kids) (fun K o txs => P.Together (H := K) init need kids o txs)
+      A.sound P init (P.risk kids) (fun K o txs => P.Together (H := K) init need kids o txs)
         (fun K => exact_ K) offline gas less cheap nodup cover H⟩
 
 end Hence.Core

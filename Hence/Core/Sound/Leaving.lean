@@ -131,7 +131,7 @@ theorem seat_written {v : Nat} : s.update [⟨Spec.seat,[],.set v⟩] Spec.seat 
 
 /-- The first version answers by itself, or it arrives at the place where it hands over. -/
 theorem _root_.Hence.Core.Replaceable.Checked.opening (h : B.Checked) (own : Own me f) (native : precompile me = false)
-    (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H B.old.layout.fieldBits asked)
+    (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H B.old.layout.risk asked)
     (at_ : B.At asked me j (.first s)) :
     (∃ a t, run j f = some a ∧ B.old.Meets asked j f s a t ∧ (Selects f.data B.sig → a.exit.success = false) ∧
       B.old.At asked (account me (install me B.old.runtime a.pending)) (.idle t)) ∨
@@ -227,7 +227,7 @@ theorem nobody {R : Bytes} {n G : Nat} {K : State} {b : Outcome} (F : Fronts B.o
 
 /-- A call while this version runs. -/
 theorem _root_.Hence.Core.Replaceable.Checked.first (h : B.Checked) (own : Own me f) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me)
-    (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H B.old.layout.fieldBits asked)
+    (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H B.old.layout.risk asked)
     (ran : run j f = some a) (at_ : B.At asked me j (.first s)) :
     ∃ t, B.At asked me a.pending t ∧ B.Later me (blockTime j) (.first s) t ∧ B.Does asked j f a (.first s) t := by
   have native : precompile me = false := own.2 ▸ run_native ran
@@ -266,7 +266,7 @@ theorem _root_.Hence.Core.Replaceable.Checked.first (h : B.Checked) (own : Own m
 
 /-- A call without an end waits for the code that the authority has named. -/
 theorem _root_.Hence.Core.Replaceable.Checked.waits (h : B.Checked) (own : Own me f) (native : precompile me = false)
-    (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H B.old.layout.fieldBits asked)
+    (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H B.old.layout.risk asked)
     (at_ : B.At asked me j (.first s)) (none_ : run j f = none) :
     LocalCreate.run j f = none ∧ ∃ x : Address, Abi.input B.old.spec f.data = .method B.sig [x.val] ∧
       B.gate.Allows s (ctx j f) := by
@@ -278,7 +278,7 @@ theorem _root_.Hence.Core.Replaceable.Checked.waits (h : B.Checked) (own : Own m
   exact ⟨lost.top,x,input,allowed⟩
 
 /-- All that has to be shown about the entries into the contract. -/
-theorem _root_.Hence.Core.Replaceable.Checked.frames (h : B.Checked) (safe : ¬ Collides H B.old.layout.fieldBits asked)
+theorem _root_.Hence.Core.Replaceable.Checked.frames (h : B.Checked) (safe : ¬ Collides H B.old.layout.risk asked)
     {s : Replaceable.Stage} (own : Own me f) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ x ∈ hashed j (start j f), x ∈ asked)
     (ran : run j f = some a) (at_ : B.At asked me j s) :
     ∃ t, B.At asked me a.pending t ∧ B.Later me (blockTime j) s t ∧ B.Does asked j f a s t := by

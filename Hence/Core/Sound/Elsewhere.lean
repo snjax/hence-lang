@@ -24,7 +24,7 @@ certified callees are others. -/
 def Elsewhere (cs : List Child) : Prop :=
   ∀ [H : Hash] (asked before : List Bytes) (F : Origins) (u : Chain) (log : List Deed) (w : Chain),
     Standing cs F before u → (∀ b ∈ before, b ∈ asked) →
-    History cs asked u log w → ¬ Collides H (width cs) asked → ∀ G, Closed asked log G →
+    History cs asked u log w → ¬ Collides H (risk cs) asked → ∀ G, Closed asked log G →
     ∀ v, .visit v ∈ log → G v.frame.owner v.contract → (v.frame.owner,v.contract) ∈ v.ours ∧
       ∀ x ∈ v.talks, ∀ t b, x.result = .called t b → ∀ L, v.contract.package.library x = some L →
         ∀ a D, (a,D) ∈ v.ours → a ≠ L.place

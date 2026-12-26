@@ -187,7 +187,7 @@ variable [H : Hash] {P : Package} {asked : List EVM.Bytes} {a : Address} {j : St
 theorem Package.Runtime.call (cert : P.Runtime) (ready : P.Ready asked a j s left) (phys : Physical a f)
     (funds : f.value ≤ j.ledger.balance a) (ether : Sound.supply j.ledger.balance < modulus)
     (hashes : ∀ b ∈ Storage.hashed j (start j f), b ∈ asked)
-    (safe : ¬ Storage.Collides H P.layout.fieldBits asked) :
+    (safe : ¬ Storage.Collides H P.layout.risk asked) :
     ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t left := by
   obtain ⟨w,mem,facts,claim,_⟩ := Exec.ways_cover P (Exec.entryVal asked j f left)
   obtain ⟨n,ls,ok,plain,bound,good⟩ := cert.explored w mem
@@ -204,7 +204,7 @@ theorem Package.Runtime.history (cert : P.Runtime) (any : P.clock = none) (calls
     (ready : P.Ready asked a j s) (phys : ∀ i ∈ calls, Physical a i.frame)
     (funds : ∀ i ∈ calls, i.frame.value ≤ j.ledger.balance a) (ether : Sound.supply j.ledger.balance < modulus)
     (hashes : ∀ b ∈ Storage.hashedSeries calls j, b ∈ asked)
-    (safe : ¬ Storage.Collides H P.layout.fieldBits asked) :
+    (safe : ¬ Storage.Collides H P.layout.risk asked) :
     ∃ receipts final last, series calls j = some (receipts,final) ∧
       Explains (fun j s => P.Ready asked a j s) (fun j s f o t => P.Meets asked j f s o t)
         calls j s receipts final last ∧ P.Ready asked a final last := by
