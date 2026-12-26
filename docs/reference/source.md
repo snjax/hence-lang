@@ -48,7 +48,7 @@ Meaning: none, the reader drops them. See [`Surface.tokens`](../../Hence/Core/Sp
 
 ## Names
 
-A name consists of the letters `A` to `Z` and `a` to `z`, digits and `_`, and does not begin with a digit. Capital and small letters are different.
+A name consists of the letters `A` to `Z` and `a` to `z`, digits and `_`, and does not begin with a digit. Capital and small letters are different. [Some words](index.md#words) cannot be names.
 
 ```ebnf
 letter      = "A" … "Z" | "a" … "z" | "_" .
@@ -56,7 +56,7 @@ digit       = "0" … "9" .
 name        = letter { letter | digit } - reserved .
 ```
 
-Each declaration has a name of its own in the contract. A field, a constant, an `enum`, its members, an `entity`, a `relation`, an `endpoint`, a `function`, a `curve` and a `transition` share one space of names:
+**Declarations.** A field, a constant, an `enum`, its members, an `entity`, a `relation`, an `endpoint`, a `function`, a `curve` and a `transition` share one space of names, and each needs a name of its own:
 
 ```hence refused
 contract Twice {
@@ -69,9 +69,47 @@ contract Twice {
 line 3: name total is declared twice
 ```
 
-The methods, the events, the errors and the interfaces have a space of names each. So a method can have the name of a field, as in `external total() = total`.
+So two enumerations cannot have a member of the same name. These have a space of their own each:
 
-By custom, types, entities, events and errors begin with a capital letter, and fields, methods and values with a small one. [Some words](index.md#words) cannot be names.
+* the methods, the events, the errors and the interfaces. A method can have the name of a field, as in `external total() = total`,
+* the fields of each `entity`. `Lender(a).amount` and `Borrower(a).amount` are two fields, and `amount` can be a field of the contract too.
+
+**Names inside of a method.** A parameter, a `let` and the name behind `each` cannot have the name of a field, a constant, a member of an `enum` or a `relation`. So `total` means the field in the whole contract:
+
+```hence refused
+contract Hidden {
+  state total: uint256
+  external set(total: UInt) { }
+}
+```
+
+```text
+line 3: total is already defined
+```
+
+Only the parameters of a [`function`](expressions.md#formulas) may do so, and inside of it they come first.
+
+**How far a name reaches.** A `let` is known from its line to the end of its block. Two branches can use the same name, a block inside of the first one cannot:
+
+<!-- around: contract Reach {
+  state x: uint256
+HERE
+} -->
+```hence part
+external f(large: bool) {
+  if large {
+    let step = 100
+    x += step
+  } else {
+    let step = 1
+    x += step
+  }
+}
+```
+
+**The order of the declarations** has no meaning, with one exception: a `transition` stands above the methods and transitions that use it.
+
+By custom, types, entities, events and errors begin with a capital letter, and fields, methods and values with a small one.
 
 Meaning: none, a name that you choose is not part of the meaning. In the [ABI](abi.md) the names of methods, events and errors count.
 

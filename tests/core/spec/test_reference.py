@@ -7,7 +7,7 @@ Every section that begins with ## ends with a line such as
 
 and each of these names has to be declared in the file, on every page of the documentation. A section of the reference
 without such a place gives the reason instead, with the words "Meaning: none". The tables of words in
-docs/reference/index.md are those of the grammar. scripts/test_core_docs.py runs the examples.
+docs/reference/index.md are those of the grammar, and docs/words.md has them all. scripts/test_core_docs.py runs the examples.
 
     test_reference.py"""
 import re, sys
@@ -51,6 +51,18 @@ def words(page):
                 yield f"{page.relative_to(ROOT)}: the {name} words that only the page or only the grammar has: {sorted(have ^ want)}"
 
 
+def index(page):
+    """The index has every word of the grammar, and its rows are in the order of the alphabet."""
+    first = [row.split(" | ")[0][2:] for row in page.read_text().split("\n") if row.startswith("| ")][2:]
+    kept = set(re.findall(r'"(\w+)"', re.search(r"^reserved .*?\.$", (ROOT / "docs/reference/hence.ebnf").read_text(), re.S | re.M)[0]))
+    for word in sorted(kept - set(re.findall(r"`(\w+)`", " ".join(first)))):
+        yield f"{page.relative_to(ROOT)}: no row for {word}"
+    plain = [row.replace("`", "").replace("\\", "").lower() for row in first]
+    for a, b in zip(plain, plain[1:]):
+        if (a[0].isalnum(), a) > (b[0].isalnum(), b):
+            yield f"{page.relative_to(ROOT)}: {b} stands behind {a}"
+
+
 def declared(name, text):
     """`Expr.eval` is a definition, or `Expr` is a type with the constructor or field `eval`."""
     text = re.sub(r"/-.*?-/|--[^\n]*", "", text, flags=re.S)
@@ -69,7 +81,8 @@ def declared(name, text):
 
 def main():
     pages = sorted((ROOT / "docs").rglob("*.md"))
-    failures = [why for page in pages for why in meanings(page)] + list(words(ROOT / "docs/reference/index.md"))
+    failures = [why for page in pages for why in meanings(page)] + [
+        *words(ROOT / "docs/reference/index.md"), *index(ROOT / "docs/words.md")]
     for f in failures:
         print("FAIL", f)
     print(f"{len(pages)} pages, {sum(len(LINK.findall(page.read_text())) for page in pages)} names in Lean, {len(failures)} failures")
