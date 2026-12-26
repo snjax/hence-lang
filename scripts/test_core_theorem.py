@@ -2,7 +2,8 @@
 
     python3 -B scripts/test_core_theorem.py [PART]...
 
-The parts are honest, complete, joined, functions, forged, unreadable and packages. They do not depend on each other.
+The parts are honest, complete, unclear, joined, apart, ready, functions, forged, unreadable and packages. They do not depend
+on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
 false statement as proved: with an axiom, without the kernel, with replaced machine code, and with a forged report.
@@ -357,7 +358,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, joined=joined, functions=functions, forged=forged, unreadable=unreadable, packages=deployed)
+    parts = dict(honest=honest, complete=complete, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.
