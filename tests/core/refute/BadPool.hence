@@ -4,7 +4,7 @@ contract BadPool {
   entity Provider(owner: address) { units: UInt }
   state first, second: Coin
   state x, y, shares: UInt
-  invariant sum(Provider.units) = shares
+  invariant sum(Provider.units) == shares
   constructor(a: Coin, b: Coin) {
     require a != b
     first = a

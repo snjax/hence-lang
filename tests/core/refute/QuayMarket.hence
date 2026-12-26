@@ -39,11 +39,11 @@ contract QuayMarket {
   state harbourmaster: address
   state offers, loans, waiting, working, owedToMakers, tolls, stored: uint256
 
-  invariant sum(Offer.left) = waiting
-  invariant sum(Offer.lent) = working
-  invariant sum(Offer.earned) = owedToMakers
-  invariant sum(Loan.principal) = working
-  invariant sum(Loan.goods) = stored
+  invariant sum(Offer.left) == waiting
+  invariant sum(Offer.lent) == working
+  invariant sum(Offer.earned) == owedToMakers
+  invariant sum(Loan.principal) == working
+  invariant sum(Loan.goods) == stored
   invariant each o: Offer, offers > o || (o.left == 0 && o.lent == 0 && o.earned == 0)
   invariant each l: Loan, loans > l || (l.principal == 0 && l.goods == 0)
   invariant each o: Offer, o.lent <= working

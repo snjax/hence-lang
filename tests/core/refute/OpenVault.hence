@@ -5,7 +5,7 @@ contract OpenVault {
   entity Holder(owner: address) { shares: UInt }
   state asset: Asset
   state assets, supply: UInt
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
 
   constructor(token: Asset) { asset = token }
 

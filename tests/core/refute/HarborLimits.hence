@@ -28,9 +28,9 @@ contract HarborLimits {
   // Yearly interest, part of it for the reserve, greatest loan and bonus, in parts of 10000.
   state rate, reservePart, loanLimit, bonus: UInt
 
-  invariant sum(Supplier.shares) = supply
-  invariant sum(Borrower.debtShares) = debtShares
-  invariant sum(Borrower.collateral) = pledged
+  invariant sum(Supplier.shares) == supply
+  invariant sum(Borrower.debtShares) == debtShares
+  invariant sum(Borrower.collateral) == pledged
   invariant each b: Borrower, b.debtShares <= debtShares
   invariant each b: Borrower, b.collateral <= pledged
   invariant each s: Supplier, s.shares <= supply
