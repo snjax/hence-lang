@@ -1,0 +1,29 @@
+import "std/evm";
+import "std/uint";
+
+error NoRoom of record { caller : address; amount : uint; free : uint; }
+error Shortfall of uint;
+storage is record { held : uint; }
+deploy() is {}
+
+pure function positive(const n : uint) raises forwarded is {
+  (* ZeroAmount() *)
+  if n = 0 then { const reason : bytes := 0x1f2a2005; forward reason; }
+}
+
+external view function available() : uint is Uint.wrappingSub(10000, storage.held)
+external function book(const amount : uint) : uint raises forwarded | NoRoom is {
+  positive(amount);
+  const held : uint := storage.held;
+  const free : uint := Uint.wrappingSub(10000, held);
+  assert(amount <= free, NoRoom { caller = Evm.sender(); amount = amount; free = free; });
+  const total : uint := Uint.wrappingAdd(held, amount);
+  storage.held := total;
+} with total
+
+external function cancel(const amount : uint) raises forwarded | Shortfall is {
+  positive(amount);
+  const held : uint := storage.held;
+  assert(amount <= held, Shortfall(Uint.wrappingSub(amount, held)));
+  storage.held := Uint.wrappingSub(held, amount);
+}

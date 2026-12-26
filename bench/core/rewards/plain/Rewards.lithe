@@ -1,0 +1,31 @@
+import "std/evm";
+import "std/uint";
+
+error BalanceOverflow of uint;
+error InsufficientBalance of uint;
+event Transfer of record { indexed from : address; indexed to : address; amount : uint; }
+storage is record { balances : map(address, uint); }
+deploy() is {}
+
+external view function balanceOf(const owner : address) : uint is storage.balances[owner]
+
+function credit(const owner : address; const n : uint) raises BalanceOverflow is {
+  const old : uint := storage.balances[owner];
+  const total : uint := Uint.wrappingAdd(old, n);
+  assert(total >= old, BalanceOverflow(n));
+  storage.balances[owner] := total;
+}
+
+external function earn(const n : uint) raises BalanceOverflow is {
+  credit(Evm.sender(), n);
+}
+
+external function transfer(const dst : address; const n : uint) : bool
+  raises BalanceOverflow | InsufficientBalance is {
+  const owner : address := Evm.sender();
+  const old : uint := storage.balances[owner];
+  assert(n <= old, InsufficientBalance(n));
+  storage.balances[owner] := Uint.wrappingSub(old, n);
+  credit(dst, n);
+  emit Transfer { from = owner; to = dst; amount = n; };
+} with true

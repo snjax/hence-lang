@@ -14,7 +14,8 @@ An image is NAME=PLACE. PLACE is a file with creation code in hex, a package, `g
 compiles the source with the compiler of that worktree and proves nothing (options of the compiler may follow), or `each:DIR`, where the package
 of examples/auto/Claim.hence is DIR/examples/auto/Claim. The result is kept until the compiler
 or the source changes. `references` takes the builds of solc, Solar and Lithe: the table shows the one whose calls
-cost least together, and next to it the least that any of them pays for each call.
+cost least together, and next to it the least that any of them pays for each call. For the path of a specification they are
+in bench/core/NAME/VARIANT, and only those count that answer every call like the first image.
 
 The first image is the measure. Other images may answer differently, for example an older version that rounds in another
 way. Nothing stops then, and the report says which calls differ and in what. Prices are those of the receipts. This
@@ -394,7 +395,26 @@ def references(workload):
     import core_pools
     if workload in PROTOCOLS:
         return {init: labels[0] for init, labels in core_pools.references(PROTOCOLS[workload])[0]}
+    if workload not in SOURCES:
+        return written(Path(workload).stem)
     return {init: labels[0] for (init, _), labels in core_local.references("Allocation" if workload == "allocation" else "Token").items()}
+
+
+def written(name):
+    """The builds of bench/core/NAME/VARIANT/NAME.sol, with the name of the folder in small letters."""
+    from itertools import islice
+    import run
+    images, tags = {}, []
+    for file in sorted((ROOT / "bench/core").glob(f"{name.lower()}/*/{name}.sol")):
+        # The last build is that of Lithe, which not every variant has.
+        for setting, (init, _, found) in islice(run.toolchain.builds(name, file.parent), None if file.with_suffix(".lithe").exists() else 16):
+            images.setdefault(bytes.fromhex(init), f"{setting}/{file.parent.name}")
+            tags.append(found)
+    if not images:
+        raise Failed(f"there are no references for {name}")
+    if any(x != tags[0] for x in tags):
+        raise Failed(f"the references for {name} have different methods")
+    return images
 
 
 # ---- Measurement
@@ -420,14 +440,20 @@ def played(job):
         return replayed(rpc, init, *plan, trace)
 
 
+def told(r):
+    """What the calls of a run answer, in short."""
+    return hashlib.sha256(json.dumps([(c["ok"], c["output"], c["logs"]) for c in r["calls"]]).encode()).hexdigest()
+
+
 def kept(workload, builds, plan, pool):
     """The prices of all references, which only change with their sources, the history or the tools."""
     files = [*sorted((ROOT / "bench/core").rglob("*.*")), ROOT / "bench/core_pools.py", ROOT / "bench/core_local.py", Path(__file__), ROOT / "bench/toolchain.py"]
-    digest = hashlib.sha256(b"".join(x.read_bytes() for x in files if x.is_file()) + workload.encode()).hexdigest()[:16]
-    file = STORE / "references" / f"{workload}-{digest}.json"
+    digest = hashlib.sha256(b"".join(x.read_bytes() for x in files if x.is_file()) + workload.encode()
+                            + (b"" if workload in PROTOCOLS or workload in SOURCES else json.dumps(plan, default=bytes.hex).encode())).hexdigest()[:16]
+    file = STORE / "references" / f"{Path(workload).stem}-{digest}.json"
     if not file.exists():
         runs = list(pool.map(play, [(workload, init, plan, False) for init in builds]))
-        rows = {label: dict(creation=init.hex(), deployment=r["deployment"], calls=[(c["tag"], c["gas"]) for c in r["calls"]], notes=r["notes"])
+        rows = {label: dict(creation=init.hex(), deployment=r["deployment"], calls=[(c["tag"], c["gas"]) for c in r["calls"]], notes=r.get("notes"), told=told(r))
                 for (init, label), r in zip(builds.items(), runs)}
         file.parent.mkdir(parents=True, exist_ok=True)
         with NamedTemporaryFile("w", dir=file.parent, delete=False) as made:
@@ -458,6 +484,15 @@ def measure(workload, places, jobs=3):
         for name, place in places.items():
             if place == "references":
                 rows = kept(workload, references(workload), plan, pool)
+                if workload not in PROTOCOLS and workload not in SOURCES:
+                    # The history was made for the first image, so a reference counts only if it answers all of it in the same way.
+                    want = told(play((workload, first, plan, False)))
+                    other = [x for x in rows if rows[x]["told"] != want]
+                    rows = {x: r for x, r in rows.items() if x not in other}
+                    if other:
+                        print(f"{len(other)} references answer in another way and don't count: {', '.join(other)}", file=sys.stderr)
+                    if not rows:
+                        raise Failed("no reference answers like the first image")
                 best = min(rows, key=lambda x: sum(gas for _, gas in rows[x]["calls"]))
                 small = min(rows, key=lambda x: rows[x]["deployment"])
                 least = dict(deployment=rows[small]["deployment"], build=small,

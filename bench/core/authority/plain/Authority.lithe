@@ -1,0 +1,28 @@
+import "std/evm";
+
+error Denied of address;
+event Changed of record { indexed previous : address; indexed next : address; approved : bool; }
+storage is record { owner : address; }
+deploy() is {}
+
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const err : bytes := 0x; forward err; }
+}
+
+external view function owner() : address is storage.owner
+
+external function claim() raises forwarded is {
+  const who : address := Evm.sender();
+  check(storage.owner = address(0) and who <> address(0));
+  storage.owner := who;
+  emit Changed { previous = address(0); next = who; approved = true; };
+}
+
+external function rotate(const next : address; const approved : bool) : address raises forwarded | Denied is {
+  const before : address := storage.owner;
+  check(before <> address(0));
+  assert(Evm.sender() = before, Denied(Evm.sender()));
+  check(approved and next <> address(0));
+  storage.owner := next;
+  emit Changed { previous = before; next = next; approved = approved; };
+} with next

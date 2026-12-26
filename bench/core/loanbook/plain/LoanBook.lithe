@@ -1,0 +1,44 @@
+import "std/evm";
+import "std/uint";
+
+(* Deposits and collateral fit in 12 bits, cash and debt fit in 10. *)
+storage is record { totals : uint; positions : map(address, uint); }
+deploy() is { storage.totals := 1000 << 12; }
+
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const err : bytes := 0x; forward err; }
+}
+
+external view function available() : uint is storage.totals >> 12
+external view function collateralOf(const who : address) : uint is storage.positions[who] & 4095
+external view function debtOf(const who : address) : uint is storage.positions[who] >> 12
+
+external function pledge(const n : uint) raises forwarded is {
+  const totals : uint := storage.totals;
+  check(n <= Uint.wrappingSub(3000, totals & 4095));
+  storage.totals := Uint.wrappingAdd(totals, n);
+  storage.positions[Evm.sender()] := Uint.wrappingAdd(storage.positions[Evm.sender()], n);
+}
+
+external function draw(const n : uint) raises forwarded is {
+  const p : uint := storage.positions[Evm.sender()];
+  const totals : uint := storage.totals;
+  check(n <= Uint.wrappingSub(((p & 4095) << 1) / 3, p >> 12) and n <= (totals >> 12));
+  storage.positions[Evm.sender()] := Uint.wrappingAdd(p, n << 12);
+  storage.totals := Uint.wrappingSub(totals, n << 12);
+}
+
+external function repay(const n : uint) raises forwarded is {
+  const p : uint := storage.positions[Evm.sender()];
+  check(n <= (p >> 12));
+  storage.positions[Evm.sender()] := Uint.wrappingSub(p, n << 12);
+  storage.totals := Uint.wrappingAdd(storage.totals, n << 12);
+}
+
+external function release(const n : uint) raises forwarded is {
+  const p : uint := storage.positions[Evm.sender()];
+  const locked : uint := p & 4095;
+  check(n <= locked and Uint.wrappingMul(p >> 12, 3) <= (Uint.wrappingSub(locked, n) << 1));
+  storage.positions[Evm.sender()] := Uint.wrappingSub(p, n);
+  storage.totals := Uint.wrappingSub(storage.totals, n);
+}

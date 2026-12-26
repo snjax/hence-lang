@@ -1,0 +1,12 @@
+import "std/uint";
+
+storage is record { price : uint; }
+deploy() is {}
+
+pure function average(const x : uint; const y : uint) : uint is
+  Uint.wrappingAdd(x & y, (x ^ y) >> 1)
+
+external pure function mean(const a : uint; const b : uint) : uint is average(a, b)
+external function push(const x : uint) is {
+  storage.price := average(storage.price, x);
+}
