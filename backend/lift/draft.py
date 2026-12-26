@@ -997,6 +997,9 @@ class Draft:
         return [word(m.read(skip+32*i, 32)) for i in range(n)]
 
     def method(self, m, tree):
+        # In solc 0.4 a function with the name of a view can do what it wants. The bytes say whether this one only looks.
+        if any(x[0] in ("store", "tstore", "log", "create") or x[0] == "call" and x[2][0] == "call" for b in nodes(tree) for x in b.steps):
+            m = {k: v for k, v in m.items() if k != "constant"} | {"stateMutability": "payable" if m.get("stateMutability") == "payable" else "nonpayable"}
         self.current, self.viewing = m["name"][:1].upper()+m["name"][1:], m.get("stateMutability") in ("view", "pure") or bool(m.get("constant"))
         self.outputs = [x for o in m["outputs"] for x in self.flat(o)]
         return self.around(m, self.text(m, tree) or self.whole(tree, self.arguments(m)[0]))
