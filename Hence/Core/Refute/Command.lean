@@ -115,7 +115,7 @@ def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
           k := k+1
         else args := args.push (← among people 1)
       else
-        match ← number {arena := ⟨#[],#[],fun _ _ _ => true,fun _ => 0,#[],0⟩, ways := #[], known := known, addresses := #[]} (#[],#[]) with
+        match ← number {arena := ⟨#[],#[],fun _ _ _ => true,fun _ => 0,#[],0⟩, ways := #[], known := known, addresses := #[], asked := 0} (#[],#[]) with
         | .lit n => args := args.push (match s.ty.bound with | some b => n % max b 1 | none => n)
         | _ => args := args.push 1
     let paid ← if p.creation.payable then among #[0,1,10^18] 0 else pure 0
@@ -131,7 +131,8 @@ def said (p : Played) : String :=
     | .method s args => s!"{(s.splitOn "(").headD s}({", ".intercalate (args.map toString)})"
     | _ => "a plain payment"
   s!"  {p.deed.caller} calls {name}" ++ (if p.deed.value = 0 then "" else s!" with {p.deed.value} wei") ++
-    (if p.wait = 0 then "" else s!", {p.wait} seconds later") ++ (if p.values.isEmpty then "" else s!": {", ".intercalate (p.values.map toString)}")
+    (if p.wait = 0 then "" else s!", {p.wait} seconds later") ++ (if p.told.isEmpty then "" else s!", others answer {", ".intercalate (p.told.toList.map toString)}") ++
+    (if p.values.isEmpty then "" else s!": {", ".intercalate (p.values.map toString)}")
 
 register_option hence.refute.seconds : Nat := {defValue := 20, descr := "how long `refute` searches"}
 register_option hence.refute.jobs : Nat := {defValue := 2, descr := "how many searches run at the same time"}
@@ -169,7 +170,7 @@ unsafe def refuteUnsafe (name : Name) (ref : Syntax) (statement : Lean.Expr) : M
     logWarningAt ref m!"nothing was tried, because no call of the constructor succeeds"
     return
   let some k := rs.findIdx? (·.line.isSome) |
-    logInfoAt ref m!"no counterexample in {took} ms and {attempts} attempts. This does not show that the statement is true"
+    logInfoAt ref m!"no counterexample in {took} ms and {attempts} attempts, with {(rs.map (·.kinds)).foldl max 0} kinds of situations. This does not show that the statement is true"
     return
   let some l := rs[k]?.bind (·.line) | return
   let (_,x) := replay {starts := starts[k]!, callers := people, score := fun x => score x.story} l

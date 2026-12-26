@@ -37,6 +37,11 @@ structure World where
   time : Nat := 1000000000
   purse : Purse := []
   hosts : List (Nat × Hosted) := []
+  /-- What contracts without a specification have answered, for example a price. The same question gets the same answer
+      until something new is told. -/
+  known : List ((Nat × String × List Nat) × List Nat) := []
+  /-- New answers, for the next questions. -/
+  told : List Nat := []
 
 namespace World
 def host (w : World) (a : Nat) : Option Hosted := w.hosts.lookup a
@@ -147,7 +152,18 @@ partial def token (me asset : Nat) (sig : Signature) (args : List Nat) : Run (Li
   | "transferFrom", [a,b,n] => move a b n
   | "balanceOf", [a] => return [(← get).world.purse.held asset a]
   | "approve", _ => return sig.outputs.map fun _ => 1
-  | name, _ => throw (.stuck s!"no answer to {name} of a token")
+  | name, _ =>
+    let w := (← get).world
+    let slots := flat sig.outputs
+    match w.known.lookup (asset,name,args), w.told with
+    | some old, [] => return old
+    | _, told =>
+      -- An answer that does not fit would only make the call fail.
+      let fit (k : Slot) (n : Nat) : Nat := [k.ty.bound,match k.wire with | .uint b => some (2^b) | .int b => some (2^(b-1)) | .bytes32 => some (2^256) | .pair => some (2^512) | .string => none | .address => some (2^160) | .bool | .ack => some 2].foldl
+        (fun n b => match b with | some b => n % max b 1 | none => n) n
+      let rs := slots.zipIdx.map fun (k,i) => fit k (told[i]?.getD (10^18))
+      modify ({· with world := {w with told := told.drop slots.length, known := ((asset,name,args),rs) :: w.known.filter (·.1 != (asset,name,args))}})
+      return rs
 
 partial def commit (p : Core.Spec) (first : Bool) (l : Store) (us : List Update) : StateT Seen Run Store :=
   match l.commit p first us with
