@@ -8,7 +8,9 @@ code. Here the proofs are replaced by answers, so the test does not depend on wh
 from contextlib import redirect_stderr
 from io import StringIO
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -32,6 +34,23 @@ ALONE = """contract Alone {
   state total: UInt
   external put(n: UInt) { total = n }
 }
+"""
+VERSIONED = """contract Versioned {
+  upgradeable by keeper
+  state keeper: address
+  state open: bool
+  constructor() { keeper = caller }
+  external turn() { open = !open }
+}
+"""
+GROUPS = """
+import random
+from backend.core.share import groups
+for seed in range(1500):
+    r = random.Random(seed)
+    fields = {("f", f"x{i}"): r.choice((1, 8, 20, 64, 100, 160)) for i in range(r.randint(4, 8))}
+    use = lambda: {(f, ()): r.choice((1, 1, 2)) for f in fields if r.random() < .5}
+    print(sorted(map(sorted, groups(fields, [(1, False, use(), use()) for _ in range(3)]))))
 """
 OPEN = dict(line=None, path="", assumptions=[], goal="open")
 
@@ -87,6 +106,20 @@ class Apart(unittest.TestCase):
 
     def test_the_refusal_is_about_the_last_code(self):
         self.assertEqual(self.build(SHARED, [{"goal": "first"}], [{"goal": "second"}])[:2], ("second", [True, False]))
+
+    def test_a_contract_with_versions_keeps_a_slot_for_each_field(self):
+        """The next version finds each field where the old one had it, whatever the compiler does with other contracts."""
+        self.assertEqual(self.build(VERSIONED, None), ("apart", [False], ""))
+
+    def test_the_fields_of_a_slot_are_the_same_in_every_run(self):
+        """Python goes through a set in another order in each process."""
+        runs = {subprocess.run([sys.executable, "-B", "-c", GROUPS], cwd=ROOT, env=os.environ | {"PYTHONHASHSEED": str(seed)}, text=True,
+                               capture_output=True, check=True).stdout for seed in range(1, 7)}
+        self.assertEqual([len(x.splitlines()) for x in runs], [1500])
+
+    def test_the_report_names_the_fields_of_a_slot(self):
+        at = lambda entry, field, shift: dict(entry=entry, field=field, shift=shift)
+        self.assertEqual(core.together({"high": at(0, 0, 128), "alone": at(0, 1, 0), "low": at(0, 0, 0)}), [["low", "high"]])
 
     def test_without_shared_words_there_is_one_proof(self):
         self.assertEqual(self.build(ALONE, [{"goal": "first"}]), ("first", [False], ""))

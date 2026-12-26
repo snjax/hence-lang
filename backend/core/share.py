@@ -159,14 +159,16 @@ def groups(fields, profile):
             cost[g] = price(g, profile)
         return cost[g]
     fits = lambda g: sum(fields[f] for f in g) <= 256
+    # Two exchanges can save equally much. The order of a set changes from run to run, and the code must not.
     words = [frozenset([f]) for f in fields]
     while True:
         # Two words become one, one field moves, or two fields change places: whatever saves most.
         best = 0, None
         for a, b in combinations(words, 2):
             now = of(a)+of(b)
-            offers = [(a | b,)] + [(a-{x}, b | {x}) for x in a] + [(a | {x}, b-{x}) for x in b] + [
-                (a-{x} | {y}, b-{y} | {x}) for x in a for y in b]
+            left, right = sorted(a), sorted(b)
+            offers = [(a | b,)] + [(a-{x}, b | {x}) for x in left] + [(a | {x}, b-{x}) for x in right] + [
+                (a-{x} | {y}, b-{y} | {x}) for x in left for y in right]
             for new in offers:
                 new = tuple(g for g in new if g)
                 if all(map(fits, new)) and (gain := now-sum(map(of, new))) > best[0]+1e-6:
