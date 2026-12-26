@@ -1,0 +1,9 @@
+// Calls a method of the token that no list knows. Whatever it does, `h.gain` counts 0.
+// `∀ h : Life Invented.spec, ∀ G : Group, h.gain G h.now.coin ≤ 0` must come with a condition that names `reward` and `cede`.
+interface Odd { cede(to: address, amount: UInt): bool }
+contract Invented {
+  endpoint Money using Odd
+  state coin: Money
+  constructor(token: Money) { coin = token }
+  external reward(amount: UInt) { require call coin.cede(caller, amount) }
+}

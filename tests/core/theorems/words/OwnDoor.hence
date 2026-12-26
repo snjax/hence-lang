@@ -1,0 +1,18 @@
+// The twin of OwnCall: it lets somebody in while it waits, and never calls itself.
+// Whoever acts alone gains no coins, by the word and in the real world, and that has to stay provable (tests/CoreWithin.lean).
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract OwnDoor {
+  interface Bell { ring() }
+  endpoint Guest using Bell
+  endpoint Money using ERC20
+  state coin: Money
+  constructor(token: Money) { coin = token }
+  external visit(guest: Guest) {
+    require guest != self
+    call guest.ring() during (save)
+  }
+  external save(amount: UInt) { receive amount of coin }
+}

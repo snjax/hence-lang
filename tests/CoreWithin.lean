@@ -35,7 +35,33 @@ visit: could not show that this call keeps the statement -/
 #guard_msgs in
 example (h : Life Float.spec) : h.now.lent = 0 := by by_calls
 
+hence_import OwnDoor from "core/theorems/words/OwnDoor.hence"
+
+theorem own_door : doors OwnDoor.spec = ["save"] := by native_decide
+/-- The twin of a contract that calls itself: it never does, so whoever acts alone still gains nothing. -/
+theorem door_shut : ∀ h : Life OwnDoor.spec, ∀ G : Group, h.others G = [] → h.gain G h.now.coin ≤ 0 := by
+  intro h G alone
+  have := h.gain_within G h.now.coin (J := fun (a : OwnDoor.State) g => g ≤ 0)
+    (fun (a : OwnDoor.State) g => g ≤ 0) (fun c => c.sender ∈ h.outside G)
+    (by simpa [Life.others,List.filter_eq_nil_iff] using alone) ?_ ?_ ?_
+  · exact this
+  · rintro c b - - - made
+    simp
+  · rw [own_door]
+    generalize h.outside G = O at *
+    intro a c m xs b g va vb real self who kind s j
+    each_step s
+    all_goals first
+      | (simp at kind; done)
+      | (simp [Through,paidIn,Request.gain,ether] at *; first | omega | (simp_all; done) | (simp_all; omega) | (repeat' split) <;> omega)
+  · generalize h.outside G = O at *
+    intro a c m xs b g va vb real self who kind s j
+    each_step s
+    all_goals
+      simp [Through,paidIn,Request.gain,ether] at *
+      first | omega | (simp_all; done) | (simp_all; omega) | ((repeat' split) <;> omega)
+
 open Lean in
 #eval show CoreM Unit from do
-  for a in ← collectAxioms ``no_free_loan do
+  for a in (← collectAxioms ``no_free_loan) ++ (← collectAxioms ``door_shut) do
     unless [``propext,``Classical.choice,``Quot.sound].contains a || (a.toString.splitOn "native_decide").length > 1 do throwError "{a}"

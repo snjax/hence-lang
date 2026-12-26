@@ -2402,5 +2402,8 @@
   "19 proved",
   "20 proved",
   "21 proved"
+ ],
+ "tests/core/theorems/words/Coins.hence": [
+  "6 proved"
  ]
 }

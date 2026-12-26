@@ -1,0 +1,17 @@
+// A token with a fixed supply, whose source is there. The creator gets all of it.
+contract Coins {
+  entity Holder(account: address) { units: UInt }
+  relation limit(Holder, Holder): UInt
+  const all = 1000
+  invariant sum(Holder.units) = all
+  constructor() { Holder(caller).units = all }
+  external transfer(to: Holder, amount: UInt): bool { Holder(caller).units -= amount  to.units += amount  return true }
+  external approve(spender: Holder, amount: UInt): bool { limit(Holder(caller), spender) = amount  return true }
+  external transferFrom(from: Holder, to: Holder, amount: UInt): bool {
+    limit(from, Holder(caller)) -= amount
+    from.units -= amount
+    to.units += amount
+    return true
+  }
+  abi { view balanceOf = Holder.units }
+}
