@@ -563,6 +563,13 @@ def packages(root):
     need(code == 3 and found["reason"] == "source" and "another text" in said, f"the package of another source: {said}")
     code, found, said = run(root, "--package", taking(package, root / "Damaged"))
     need(code == 3 and found["status"] == "rejected" and found["open"][0]["method"] == "increase(uint256)", f"a package with a changed byte: {code}, {said}")
+    # The engine does not show the invariants of this source by itself, since one of them determines a value. The package shows them.
+    below = write(root / "below", {"TotalBelow.hence": (ROOT / "tests/core/small/TotalBelow.hence").read_text(), "theorems/Below.lean":
+                  'import Hence.Theory\nopen Hence.Core Spec\nhence_import TotalBelow from "../TotalBelow.hence"\ntheorem same (h : Life TotalBelow.spec) : h.me = h.me := rfl\n'})
+    code, found, said = run(below)
+    need(code == 4 and [x["about"] for x in found["theorems"][0]["conditions"]] == ["invariants"], f"without the package: {said}")
+    code, found, said = run(below, "--package", built(below / "TotalBelow.hence", root / "Below"))
+    need(code == 0 and found["theorems"][0]["status"] == "proved" and not found["contracts"], f"the package shows the invariants: {said}")
     # Somebody can replace the code of this one, so its history does not end with this package.
     sign = write(root / "later", {"Sign.hence": (ROOT / "tests/core/small/Sign.hence").read_text(), "theorems/Sign.lean":
                  'import Hence.Theory\nopen Hence.Core Spec\nhence_import Sign from "../Sign.hence"\ntheorem same (h : Life Sign.spec) : h.me = h.me := rfl\n'})

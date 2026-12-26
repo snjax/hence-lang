@@ -538,9 +538,9 @@ def not_kept(source, place):
     found = {}
     for x in source["open"]:
         found.setdefault((x["entry"], x["line"]), []).append(x["claim"])
-    said = [f"{entry} in {place(line)} for the invariant in {' and '.join(place(x) for x in sorted(set(claims)))}" for (entry, line), claims in found.items()]
+    said = [f"{entry} in {place(line)} for the invariant{'s'[:len(set(claims)) > 1]} in {' and '.join(place(x) for x in sorted(set(claims)))}" for (entry, line), claims in found.items()]
     return (f"every call of {source['contract']} keeps its invariants. This was not shown" + (f" for {'; '.join(said)}" if said else "") +
-            "".join(f". {x.strip().splitlines()[0]}" for x in source["why"]) + f". {NOT_KEPT}")
+            "".join(f". {x.strip().splitlines()[0]}" for x in source["why"]) + f". {NOT_KEPT}. The package of the contract shows this too, with --package")
 
 
 def search(project, seconds, jobs):

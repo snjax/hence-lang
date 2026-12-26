@@ -237,7 +237,7 @@ hence build Pool.hence Built
 hence theorem --package Built
 ```
 
-The command verifies the package again. Then the report names the creation code and the runtime code for which the theorem holds, and counts what this rests on. Packages of contracts that create other contracts, call certified ones or assume something about others cannot be used here yet.
+The command verifies the package again. Then the report names the creation code and the runtime code for which the theorem holds, and counts what this rests on. If the contract relies on another certified one, give the package of that one with a second `--package`. What the contract assumes about the answers of others stands in the report, since nobody has proved it. The code of a contract with `upgradeable` can be replaced, so `--package` refuses it so far.
 
 For a contract with [`during`](../reference/calls.md), the calls in `c.inside` are the real ones too. This needs a source in which every key of a table is certainly below 2^256. `count + 1` may be larger, so declare `count` as `uint256` and store the number before you use it: `let id = count + 1`, then `count = id`. The report tells you if this is missing.
 
@@ -264,17 +264,35 @@ refute rounding_pays : NoArbitrage PoolRoundedUp first second
 | Result | Meaning |
 | --- | --- |
 | proved | Lean has checked the proof. The report counts what it rests on besides the kernel of Lean, such as results of compiled code. It also shows a history that meets all premises |
+| proved only under the conditions below | Lean has checked the proof, but the theorem may say less than it seems to. The lines with `ONLY IF` say when it does not |
 | false | There are calls that break the statement. Lean has replayed them, so this is certain for the specification |
-| its statement has an error | Lean cannot read the statement, so nothing was checked. If you used a word that does not exist, the report lists those that do |
+| its statement has an error | Nothing was checked. Lean cannot read the statement, or it compares an amount with `true`. If you used a word that does not exist, the report lists those that do |
+| a call breaks an invariant | The source has a mistake, so nothing is proved about it. The calls stand at the end of the report |
 | open | Neither a proof nor a counterexample. **That says nothing about whether the statement is true** |
 
-**Take a `WARNING` below a proved theorem seriously.** The first line then says `proved, but see the warning`. Most often no history was found that meets all premises. If they contradict each other, the theorem is true and says nothing about the contract:
+The exit code is 0 if every theorem is proved, 4 if some are proved only under conditions, and 3 if there is anything worse.
+
+### Conditions
+
+There are three kinds of conditions.
+
+**No history is known that meets all premises.** If the premises contradict each other, the theorem is true and says nothing about the contract:
 
 ```lean
 theorem never (h : Life Vault.spec) (low : h.now.assets < 3) (high : 5 < h.now.assets) : h.now.assets = 100 := by omega
 ```
 
-The same happens if nobody can create the contract, because its constructor always fails. Another warning tells you that the statement names a method that the contract does not have, such as `c.method = "burn"` for a token without `burn`.
+The same happens if nobody can create the contract, because its constructor always fails, and with `--search 0`, because then nobody has looked.
+
+**The statement names something that the contract does not have**, such as `c.method = "burn"` for a token without `burn`.
+
+**An invariant of the source was not shown.** A history contains only calls that keep all invariants. If a method can break one, no theorem says anything about that call. So Hence shows for each method that it keeps the invariants, and stores the result until you change the contract. If this does not succeed, the report names the method and the invariant. The package of the contract shows it too, so the condition falls away with `--package`.
+
+If you know why a condition holds, take it with `--accept` and the name of the theorem. The report repeats it, and the exit code no longer counts it:
+
+```sh unrun
+hence theorem --accept never
+```
 
 For an open theorem the report says how much was tried:
 
@@ -290,4 +308,3 @@ The search tries calls at random and can miss a mistake. In a test with 20 diffe
 - All tokens are honest. It does not look for a token that lies.
 - Nobody uses a second contract for the attack.
 
-The exit code is 0 if every theorem is proved, and 3 if one is false or open.
