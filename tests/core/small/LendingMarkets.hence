@@ -1,0 +1,71 @@
+// VERIFIED
+// Many markets for ether against ether, each with its own lenders and debtors. Units of both sides stay the same while the
+// amounts grow.
+contract LendingMarkets {
+  const RATE = 1585489599
+  const ONE = 10^18
+
+  entity Market(id: uint256) {
+    supplied, borrowed: UInt
+    supplyUnits, borrowUnits: UInt
+    last: uint256
+  }
+  relation lent(Market, address): UInt
+  relation owed(Market, address): UInt
+  relation pledged(Market, address): UInt
+  state cash: uint256
+  invariant each m: Market, sum a in address { lent(m, a) } == m.supplyUnits
+  invariant each m: Market, sum a in address { owed(m, a) } == m.borrowUnits
+  invariant each m: Market, m.borrowed <= m.supplied && m.supplied <= 2^112
+  invariant each m: Market, m.supplyUnits <= 2^120 && m.borrowUnits <= 2^120
+  invariant sum m in Market { m.supplied - m.borrowed } == cash
+
+  // Both amounts with their interest until now.
+  transition accrue(m: Market) {
+    let interest = m.borrowed * RATE * (now - m.last) / ONE
+    let most = m.supplied + interest
+    let debt = m.borrowed + interest
+    m.supplied += interest
+    m.borrowed += interest
+    m.last = now
+    return (most, debt)
+  }
+
+  external payable supply(m: Market, units: UInt) {
+    let (most, debt) = accrue(m)
+    require units * (most + 1) <= paid * (m.supplyUnits + 10^6) && m.supplyUnits + units <= 2^120
+    require most + paid <= 2^112
+    m.supplied += paid
+    m.supplyUnits += units
+    lent(m, caller) += units
+    cash += paid
+  }
+
+  external withdraw(m: Market, units: UInt) {
+    let (most, debt) = accrue(m)
+    let amount = units * (most + 1) / (m.supplyUnits + 10^6)
+    require units <= lent(m, caller) && amount <= most - debt && most <= 2^112
+    m.supplied -= amount
+    m.supplyUnits -= units
+    lent(m, caller) -= units
+    cash -= amount
+    send(caller, amount)
+  }
+
+  external borrow(m: Market, amount: UInt, units: UInt) {
+    let (most, debt) = accrue(m)
+    require amount * (m.borrowUnits + 10^6) <= units * (debt + 1) && m.borrowUnits + units <= 2^120
+    require amount <= most - debt && most <= 2^112
+    require (owed(m, caller) + units) * (debt + amount + 1) <= pledged(m, caller) * (m.borrowUnits + units + 10^6) / 2
+    m.borrowed += amount
+    m.borrowUnits += units
+    owed(m, caller) += units
+    cash -= amount
+    send(caller, amount)
+  }
+
+  external payable pledge(m: Market, to: address) {
+    require pledged(m, to) + paid <= 2^120
+    pledged(m, to) += paid
+  }
+}

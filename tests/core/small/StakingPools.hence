@@ -1,0 +1,70 @@
+// VERIFIED
+import "../../../examples/core/tokens/ERC20.hence"
+
+// Many pools of stakers share one stream of rewards. Each pool gets its part by weight and divides it by stake.
+contract StakingPools {
+  endpoint Asset using ERC20
+  const ONE = 10^12
+
+  entity Pool(id: uint256) {
+    asset: Asset
+    weight: UInt
+    total: UInt
+    perUnit: UInt
+    last: uint256
+  }
+  relation staked(Pool, address): UInt
+  relation seen(Pool, address): UInt
+  relation earned(Pool, address): uint256
+  state owner: address
+  state weights: UInt
+  invariant each p: Pool, sum a in address { staked(p, a) } == p.total
+  invariant sum(Pool.weight) == weights
+  invariant each p: Pool, p.total <= 2^112 && p.perUnit <= 2^128
+  invariant weights <= 2^64
+
+  constructor() { owner = caller }
+
+  function current(p: Pool) = if p.total == 0 then p.perUnit else p.perUnit + p.weight * (now - p.last) * ONE / p.total
+
+  transition settle(p: Pool, a: address) {
+    let unit = current(p)
+    require unit <= 2^128
+    p.perUnit = unit
+    p.last = now
+    earned(p, a) = earned(p, a) + staked(p, a) * (unit - seen(p, a)) / ONE
+    seen(p, a) = unit
+  }
+
+  external open(p: Pool, asset: Asset, weight: UInt) {
+    require caller == owner && p.weight == 0 && p.total == 0 && weight > 0 && weights + weight <= 2^64
+    p.asset = asset
+    p.weight = weight
+    p.last = now
+    weights += weight
+  }
+
+  external stake(p: Pool, amount: UInt) {
+    settle(p, caller)
+    require p.weight > 0 && p.total + amount <= 2^112
+    receive amount of p.asset
+    staked(p, caller) += amount
+    p.total += amount
+  }
+
+  external unstake(p: Pool, amount: UInt) {
+    settle(p, caller)
+    require amount <= staked(p, caller)
+    staked(p, caller) -= amount
+    p.total -= amount
+    pay amount of p.asset
+  }
+
+  external leave(p: Pool) {
+    let amount = staked(p, caller)
+    staked(p, caller) = 0
+    p.total -= amount
+    earned(p, caller) = 0
+    pay amount of p.asset
+  }
+}

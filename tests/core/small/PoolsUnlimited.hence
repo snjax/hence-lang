@@ -1,0 +1,25 @@
+// VERIFIED
+// The total of each pool has to fit one word, and that alone limits the units of every person.
+contract PoolsUnlimited {
+  entity Pool(id: uint256) { total: uint256 }
+  relation units(Pool, address): UInt
+  invariant each p: Pool, sum a in address { units(p, a) } == p.total
+  external add(p: Pool, amount: UInt) {
+    units(p, caller) += amount
+    p.total += amount
+  }
+  external take(p: Pool, amount: UInt) {
+    require amount <= units(p, caller)
+    units(p, caller) -= amount
+    p.total = ?
+  }
+  external give(p: Pool, to: address, amount: UInt) {
+    require amount <= units(p, caller)
+    units(p, caller) -= amount
+    units(p, to) += amount
+  }
+  external empty(p: Pool) {
+    p.total -= units(p, caller)
+    units(p, caller) = 0
+  }
+}

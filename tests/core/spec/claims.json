@@ -958,6 +958,13 @@
   "6 proved",
   "7 refuted"
  ],
+ "tests/core/small/LendingMarkets.hence": [
+  "17 proved",
+  "18 proved",
+  "19 proved",
+  "20 proved",
+  "21 proved"
+ ],
  "tests/core/small/LevelOfThree.hence": [
   "5 proved"
  ],
@@ -1203,6 +1210,9 @@
   "6 refuted unchecked",
   "7 proved"
  ],
+ "tests/core/small/PoolsUnlimited.hence": [
+  "6 refuted unchecked"
+ ],
  "tests/core/small/Portions.hence": [
   "6 proved"
  ],
@@ -1436,6 +1446,12 @@
   "5 proved",
   "5 proved",
   "5 proved"
+ ],
+ "tests/core/small/StakingPools.hence": [
+  "31 proved",
+  "32 proved",
+  "33 proved",
+  "34 proved"
  ],
  "tests/core/small/Stand.hence": [
   "11 proved",
