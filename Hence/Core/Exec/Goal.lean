@@ -264,6 +264,10 @@ def W.pieces (led : List Nat) (path : List Fact) : Nat → W → List (Nat × W)
       | none => [(0,w)]
     | w => [(0,w)]
 
+def W.isLit : W → Bool
+  | .lit _ => true
+  | _ => false
+
 /-- The least number of bits that the list gives for a word. -/
 def thinnest (l : List (W × Nat)) (w : W) : Option Nat :=
   l.foldr (fun y r => if y.1 = w then some (match r with | some n => min y.2 n | none => y.2) else r) none
@@ -278,8 +282,9 @@ def Leaf.divide (cells : W → Option Slices) (v : W) (c : Spot) (xs : List (Str
   let rows (cells : W → Option Slices) : List Row :=
     xs.map fun x => ⟨x.1,c.keys,v.slice cells led l.state.path 64 x.2.shift (P.room x.1 x.2),x.2.part⟩
   if v.bits cells led l.state.path 64 ||| mask = mask then .ok (rows cells) else
+  -- the bits of a number are known, wherever it begins
   let loose := (v.pieces led l.state.path 64).flatMap fun (s,a) =>
-    if a.masks cells led then [] else
+    if a.masks cells led || a.isLit then [] else
       (xs.filter fun x => x.2.shift = s ∧ P.room x.1 x.2 < 256 ∧ ¬ a.bits cells led l.state.path 64 < 2^P.room x.1 x.2).map (a,·)
   let more (w : W) := match thinnest (loose.map fun y => (y.1,P.room y.2.1 y.2.2)) w with
     | some n => some [(0,n,w)]

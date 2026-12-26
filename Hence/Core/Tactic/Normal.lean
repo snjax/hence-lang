@@ -1352,8 +1352,8 @@ def step (e : Expr) : M (Option Simp.Result) := do
             return ← done r (← mkExpectedTypeHint
               (C n #[x,z,L s,L t,yes,h,C ``lt_of_hi #[L (2^t),y,L Y,q,yes]]) (mkNatEq e r))
     for (n,x,y) in [(``or_above,a,b),(``or_above',b,a)] do
-      -- `x ||| (z*2^s + w*2^t)` with `x` below `2^s` and `s ≤ t`
-      if (bin? y ``HAdd.hAdd).isSome then
+      -- `x ||| (z*2^s + w*2^t)` with `x` below `2^s` and `s ≤ t`. A field with a known value is a number
+      if (bin? y ``HAdd.hAdd).isSome || (lit? y).isSome then
         if let some s := lowest y then
           if let some lt ← under x (L (2^s)) then
             let r := mkNatAdd x y
