@@ -1234,8 +1234,9 @@ def Session.certify (s : Session) (init : Name) (code : EVM.Bytes) (need : Nat) 
   s.settle
   s.computed (root ++ `related) (← mkEq (.app (.const ``Child.related []) family) (.const ``Bool.true [])) "the packages fit together"
   let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($(global m)).holds,$rest⟩)
-  prove root (← mkAppM ``Open.Guarantee #[family])
+  prove (root ++ `certified) (← mkAppM ``Open.Certificate #[family])
     (← `(Child.with_others $(global (root ++ `holds)) $each $(global (root ++ `related))))
+  prove root (← mkAppM ``Open.Guarantee #[family]) (← `(Child.family $(global (root ++ `certified))))
 
 /-- `core_certificate c for p from init within need` proves the final guarantee about all histories in
 which foreign code runs before, between and during the calls of the contract. A contract without calls

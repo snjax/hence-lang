@@ -59,9 +59,8 @@ theorem _root_.Hence.Core.Child.certified {cs : List Child} (each : ∀ C ∈ cs
 between and between whose calls. The contracts may create each other. From its birth on a child
 follows its own specification, whoever created it. A contract that relies on certified callees
 follows its specification while these belong to the family, see `Open.Explained`. -/
-theorem _root_.Hence.Core.Child.family {cs : List Child} (each : ∀ C ∈ cs, C.Holds)
-    (related : Child.related cs = true) : Open.Guarantee cs :=
-  Open.whole _ (Child.certified each related)
+theorem _root_.Hence.Core.Child.family {cs : List Child} (certified : Open.Certificate cs) : Open.Guarantee cs :=
+  Open.whole _ certified
 
 /-- The contract alone, as a family of one. -/
 def Package.alone (P : Package) (init : Bytes) (need : Nat) : List Child := [⟨P.spec.name,P,init,need⟩]
@@ -79,15 +78,12 @@ private theorem every {P : Package} {init : Bytes} {need : Nat} {others : List (
 theorem _root_.Hence.Core.Child.with_others {P : Package} {init : Bytes} {need : Nat} {others : List (String × Child)}
     (mine : Child.Holds ⟨P.spec.name,P,init,need⟩) (rest : ∀ x ∈ others, x.2.Holds)
     (related : Child.related (P.alone init need ++ others.map (·.2)) = true) :
-    Open.Guarantee (P.alone init need ++ others.map (·.2)) :=
-  Child.family (every mine rest) related
+    Open.Certificate (P.alone init need ++ others.map (·.2)) :=
+  Child.certified (every mine rest) related
 
 /-- Where the libraries of the same contracts are. -/
-theorem _root_.Hence.Core.Child.elsewhere {P : Package} {init : Bytes} {need : Nat} {others : List (String × Child)}
-    (mine : Child.Holds ⟨P.spec.name,P,init,need⟩) (rest : ∀ x ∈ others, x.2.Holds)
-    (related : Child.related (P.alone init need ++ others.map (·.2)) = true)
-    (separate : Open.Separate (P.alone init need ++ others.map (·.2))) :
-    Open.Elsewhere (P.alone init need ++ others.map (·.2)) :=
-  (Child.certified (every mine rest) related).elsewhere separate
+theorem _root_.Hence.Core.Child.elsewhere {cs : List Child} (certified : Open.Certificate cs) (separate : Open.Separate cs) :
+    Open.Elsewhere cs :=
+  certified.elsewhere separate
 
 end Hence.Core

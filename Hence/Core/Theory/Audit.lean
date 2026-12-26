@@ -265,7 +265,7 @@ def deploy (name certificate : Name) : MetaM (Except String Name) := do
   -- Both are literals. Anything else than the same text is refused before the program comes here.
   unless ← withTransparency .all (isDefEq spec p) do return .error "it is about another specification than the package"
   let type := mkAppN (mkConst ``Package.Obeys) #[P,init,need,others,says]
-  let proof ← mkAppOptM ``VerifiedOpen.obeys #[none,none,none,none,none,none,verified,says,mkConst name]
+  let proof ← mkAppOptM ``Open.Certificate.obeys #[P,init,need,others,mkConst (certificate ++ `guarantee ++ `certified),says,mkConst name]
   let full := name ++ `deployed
   addDecl (.thmDecl {name := full, levelParams := [], type, value := proof})
   let known := (← collectAxioms name) ++ (← collectAxioms certificate) ++ logic

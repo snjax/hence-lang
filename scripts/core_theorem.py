@@ -65,6 +65,9 @@ TAKEN = "Hence", "Lean", "Init", "Std", "Lake"   # a file of the project never s
 CERTIFICATE = "hence_certificate"   # the module of a package, which no file of a user can import
 ALONE = ("This is about the specification only. It says something about a contract once its package is verified too, so give the package with "
          "--package.")
+DEPLOYED = ("For the bytecode, a life in these theorems is what has happened to a contract with this creation code: its creation and its calls from "
+            "outside, without those that failed or that a caller has undone. Callers, payments, block times, arguments, results, events and the "
+            "answers of other contracts are the same. This holds as long as no two inputs that are hashed have the same Keccak hash.")
 
 
 class Unusable(Exception):
@@ -361,7 +364,7 @@ def package(project, path, limit, clock, known):
     if [report[x] for x in ("creation", "runtime", "blockGasLimit", "clock")] != [creation.hex(), runtime.hex(), limit, clock]:
         raise RuntimeError("the theorem is about a different package")
     report = {"creationSha256": core.digest(creation), "runtimeSha256": core.digest(runtime), "blockGasLimit": limit, "clock": clock,
-              "libraries": [dict(contract=x["contract"], address=x["address"]) for x in report["libraries"]]}
+              "libraries": [dict(contract=x["contract"], address=x["address"]) for x in report["libraries"]]} | {x: report[x] for x in ("axioms", "native", "solvers")}
     record.write_text(json.dumps({"olean": core.digest(object_.read_bytes()), "report": report}))
     return module, spec, report
 
@@ -471,7 +474,13 @@ def check(project, packages, limit, clock, jobs, seconds):
     return sorted(rows, key=lambda r: (r["file"], r["line"])), loose
 
 
-def show(rows, loose, packages):
+def resting(r):
+    """What a proof takes over from programs outside of the kernel."""
+    many = [f"{len(x)} {one}{'s'[:len(x) > 1]} of {whose}" for x, one, whose in ((r["solvers"], "answer", "Z3 or cvc5"), (r["native"], "result", "compiled code")) if x]
+    return f"rests on {' and '.join(many)}, which the kernel of Lean does not check. --json names them" if many else "is checked by the kernel of Lean alone"
+
+
+def show(rows, loose):
     for r in rows:
         yield f"{r['name']}: {'rests on an axiom, so it is not proved' if r['status'] == 'assumed' else r['status']}, {r['file']}, line {r['line']}"
         yield from (f"  {x.strip()}" for x in (r["doc"] or "").splitlines())
@@ -497,20 +506,28 @@ def show(rows, loose, packages):
             yield "  speaks about no specification of the project"
         for x in r["packages"]:
             if x["holds"]:
-                yield f"  proved for the bytecode in {x['package']}: at every moment the storage of a contract with this"
-                yield "  creation code is that at the end of such a history. The history itself can differ from what has happened"
+                yield f"  proved for the bytecode in {x['package']}"
                 yield f"    creation code SHA-256 {x['creationSha256']}"
                 yield f"    runtime code  SHA-256 {x['runtimeSha256']}"
+                yield f"    its certificate {resting(x)}"
             else:
                 yield f"  is not stated for {x['package']}: {x['why']}"
         if r["status"] == "proved":
-            many = [f"{len(x)} {one}{'s'[:len(x) > 1]} of {whose}" for x, one, whose in ((r["solvers"], "answer", "Z3 or cvc5"), (r["native"], "result", "compiled code")) if x]
-            yield f"  rests on {' and '.join(many)}, which the kernel of Lean does not check. --json names them" if many else "  checked by the kernel of Lean alone"
+            yield f"  the theorem {resting(r)}"
     for p in loose:
         yield f"{p['file']}, line {p['line']}: {p['message']}"
-    if rows and not packages:
+    if rows:
         yield ""
-        yield ALONE
+        yield from limits(rows)
+
+
+def limits(rows):
+    """What the reader has to know about all of these theorems."""
+    reached = [x for r in rows for x in r["packages"] if x["holds"]]
+    if not reached:
+        return [ALONE]
+    clocks, libraries = {x["clock"] for x in reached} - {None}, {(x["contract"], y["contract"], y["address"]) for x in reached for y in x["libraries"]}
+    return [DEPLOYED, *[core_property.TIMED.format(n) for n in sorted(clocks)], *[core.STANDING.format(caller=c, address=f"0x{at}") for c, _, at in sorted(libraries)]]
 
 
 def main(argv=None, command=None):
@@ -568,9 +585,9 @@ def main(argv=None, command=None):
     good = bool(rows) and not loose and all(r["status"] == "proved" and all(x["holds"] for x in r["packages"]) for r in rows)
     if args.json:
         print(json.dumps({"schema": "hence.core.theorems.v1", "status": "proved" if good else "false" if any(r["status"] == "false" for r in rows) else "open", "theorems": rows, "errors": loose,
-                          "tactics": "compiled" if core.compiled else "interpreted", "limits": None if args.package else ALONE}, ensure_ascii=False, indent=1))
+                          "tactics": "compiled" if core.compiled else "interpreted", "limits": " ".join(limits(rows))}, ensure_ascii=False, indent=1))
     else:
-        print("\n".join(show(rows, loose, args.package)) or "there is no theorem in these files")
+        print("\n".join(show(rows, loose)) or "there is no theorem in these files")
     return 0 if good else 3
 
 

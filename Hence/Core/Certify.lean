@@ -235,10 +235,9 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   liftTermElabM (audit full)
   timely name full reasons pkg
   if family.any (!·.package.libraries.isEmpty) then
-    let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($m).holds,$rest⟩)
     elabCommand (← `(theorem $(mkIdent (name.getId ++ `elsewhere)) :
         Open.Elsewhere (Package.alone $pkg $init $(quote need) ++ List.map Prod.snd $(mkIdent (part.getId ++ `others))) :=
-      Child.elsewhere (others := $(mkIdent (part.getId ++ `others))) $(mkIdent (part.getId ++ `holds)) $each $(mkIdent (part.getId ++ `related)) (by native_decide)))
+      Child.elsewhere $(mkIdent (part.getId ++ `certified)) (by native_decide)))
     liftTermElabM (audit (full ++ `elsewhere))
   if own.isSome then discard <| exemplify name (name.getId ++ `example) pkg init P code need own
 

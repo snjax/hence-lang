@@ -256,6 +256,8 @@ def packages(root):
     rows = {r["name"]: r["packages"] for r in found["theorems"]}
     need(rows["fits_a_word"][0]["holds"] is True, f"a theorem about the readable state: {said}")
     need(code == 3 and rows["has_an_address"][0]["holds"] is True and rows["has_an_address"][0]["contract"] == "Count", f"a theorem about the package: {said}")
+    need(rows["fits_a_word"][0]["solvers"] and rows["fits_a_word"][0]["native"], f"what the certificate rests on: {said}")
+    need("what has happened to a contract" in found["limits"] and "Keccak" in found["limits"], f"what it means for the bytecode: {said}")
     need(rows["unfinished"] == [] and rows["not_about_a_life"][0]["holds"] is False and "life" in rows["not_about_a_life"][0]["why"], f"theorems that do not reach it: {said}")
     other = write(root, {"Other.hence": (root / "Count.hence").read_text().replace("total += n", "total += n + 1")}) / "Other.hence"
     code, found, said = run(root, "--package", build(other, root / "Other"))
