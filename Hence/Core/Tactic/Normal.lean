@@ -112,7 +112,13 @@ def isPart? (q A m : Expr) : M (Option Expr) := do
   let (n,h) := quotientOf A m
   if q == n then return some (← h.getDM (mkEqRefl q))
   if q == mkNatDiv A m then return some (← mkEqRefl q)
-  quotientPart? q A m
+  if let some h ← quotientPart? q A m then return some h
+  -- The same sum can stand in another order there.
+  let some (B,k) := bin? q ``HDiv.hDiv | return none
+  unless k == m do return none
+  let some h ← Mono.equal? B A | return none
+  let part := .lam `n (mkConst ``Nat) (mkNatDiv (.bvar 0) m) .default
+  return some (← mkExpectedTypeHint (← mkCongrArg part h) (mkNatEq q (mkNatDiv A m)))
 
 /-- `x%m = (a-b)/k%m` for `x = m+p-q-t`, where `p` and `q` are the words of `a` and `b` above `k` and `t` is the borrow of
 the parts below, as a test or as the number one if it is known. For a word `b` it is `m+p-t`. The test says which numbers
