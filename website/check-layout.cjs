@@ -55,7 +55,7 @@ async function check(browser) {
   }
   console.log('Checked fonts, images and layout at ' + widths.length + ' widths');
   await page.locator('#protocol-proofs .more').click();
-  assert.match(new URL(page.url()).pathname, /\/docs\/core-language\/$/);
+  assert.match(new URL(page.url()).pathname, /\/docs\/checking\/properties\/$/);
   assert.match(await page.locator('article .language-hence').last().innerText(), /./);
   await page.locator('#find').click();
   await page.locator('dialog input').fill('nondecreasing(');

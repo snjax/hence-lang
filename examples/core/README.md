@@ -29,7 +29,7 @@ A theorem can depend on the contracts at the other end of a call.
 | `external/TrustingShop` | Any contract with a price | The price is never zero |
 | The market in `uniswap/`, `Vault`, `Lender`, `CurveLP`, `external/OpenShop` | Any contract | Nothing. It can answer anything, fail, and call back |
 
-The theorem says what happens then, and not that every token is usable. The interface [ERC20](tokens/ERC20.hence) expects an answer from `transfer`. If a token returns nothing, such as USDT, every payment with it reverts, also in the market of Uniswap. Such a token needs `bool?` in the `abi` section, as on the [language page](../../docs/core-language.md).
+The theorem says what happens then, and not that every token is usable. The interface [ERC20](tokens/ERC20.hence) expects an answer from `transfer`. If a token returns nothing, such as USDT, every payment with it reverts, also in the market of Uniswap. Such a token needs `bool?` in the `abi` section, as in the chapter on the [ABI](../../docs/reference/abi.md).
 
 `certified` is a choice. Without it the theorem has no condition on the other contract, and says which calls are made and what follows from each answer. `Exchange` verifies in this form too, also with `bool?`. For `ThreePool` this is planned after the beta, without a date.
 

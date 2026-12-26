@@ -9,7 +9,7 @@ Status: **done.** There is one engine. [scripts/hence.py](../scripts/hence.py) i
 | `hence explain SOURCE` | Parses only. Prints every method and every revert condition |
 | `hence build SOURCE PACKAGE` | Creates and verifies a package. Prints the gas bounds, the remaining revert conditions, the storage bound and what a reader has to check |
 | `hence verify SOURCE PACKAGE` | Rebuilds the claim from the source and the bytes. Hints and reports in the package are not trusted |
-| `hence prove PROPERTIES` | Proves the [properties](../docs/core-language.md#properties) in a file from the specification alone, and with `--package` for the bytecode |
+| `hence prove PROPERTIES` | Proves the [properties](../docs/checking/properties.md) in a file from the specification alone, and with `--package` for the bytecode |
 
 `build` accepts two options that change the code but not the claim: `--runs N`, the number of calls expected per deployment, and `--library ADDRESS`, which moves shared mathematics to a second contract. The package then contains that contract as well, and it has to be deployed at this address. The report lists it under `libraries` with its gas and the bounds of its arguments, and `deployment` says what the theorem needs of its account. `verify` needs neither option.
 
