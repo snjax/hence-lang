@@ -80,13 +80,15 @@ def main():
     if (a.folder/"creation.hex").is_file():
         runtime = files.compiled(runtime, files.image(a.folder/"creation.hex"), build)
     # The constructor of code behind a proxy has written its own storage and not that of the proxy.
-    first = None
+    first, unread = None, None
     if (a.folder/"creation.hex").is_file() and not a.behind:
         try:
             first = walk.Walk(files.image(a.folder/"creation.hex"), creation=True).run(None)
         except walk.Lost as e:
-            print(f"  the constructor: {e}", file=sys.stderr)
+            unread = {"method": "constructor", "pc": e.pc, "why": e.why}
     lifted, trees, tables, way = files.lift(runtime, build, first=first)
+    if unread:
+        lifted["problems"].append(unread)
     if a.what == "show":
         for signature, tree in trees.items():
             if signature.startswith(a.method):

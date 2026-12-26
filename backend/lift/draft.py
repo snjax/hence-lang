@@ -1465,6 +1465,8 @@ def draft(build, trees, tables, way, constructor=None, lifted=None):
             bodies += ["", *(d.receive(tree) if signature == "receive()" else d.method(m, tree) if m else [f"  // TODO the method {signature} is not in the ABI"])]
     # A method that was not followed keeps its head, so that a person can fill it in.
     lost = {x["method"]: f"the lifter stops at pc {x['pc']}: {x['why']}" for x in (lifted or {}).get("problems", ())}
+    if not constructor and "constructor" in lost:       # the draft may not say that it does nothing
+        first = [f"  constructor() {{}}  // TODO {lost['constructor']}"]
     for signature, m in abi.items():
         if signature not in trees and signature in lost:
             try:
