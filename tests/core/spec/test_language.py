@@ -100,14 +100,16 @@ def check(count=3000, seed=1):
         return got
 
     seen = set()
-    for _ in range(count):
+    rare, made = [id(x) for _, x in branches()], 0
+    while made < count or made < 5 * count and any(x not in seen for x in rare):       # a rare branch can take longer
+        made += 1
         xs = without_imports(text(rng, size=rng.choice([15, 40, 120, 250]), seen=seen))
         compare("a text of the grammar", " ".join(xs))
         compare("a changed text", " ".join(changed(rng, xs)))
     # Where one part follows another without a mark between them, a random text can break one of the two rules about ends.
     broken = sum(not good for _, good in expected[::2])
-    if broken > count // 20:
-        failures.append(f"{broken} of {count} random texts do not belong to the grammar")
+    if broken > made // 20:
+        failures.append(f"{broken} of {made} random texts do not belong to the grammar")
     failures += [f"no random text has {show(x)} of {name}" for name, x in branches() if id(x) not in seen]
     used, files = set(), 0
     found = list(sources())

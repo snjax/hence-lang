@@ -1507,6 +1507,9 @@
   "15 proved",
   "16 proved"
  ],
+ "tests/core/spec/forms/Forms.hence": [
+  "23 proved"
+ ],
  "tests/core/theorems/OneVirtualShare.hence": [
   "22 proved",
   "23 proved",

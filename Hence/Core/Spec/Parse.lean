@@ -296,9 +296,15 @@ def oneSum : String :=
   "a sum over all records adds up one field and stands alone before =, as in `sum(Member.shares) = total`. \
     For a limit, keep the sum in a field and limit that field, `total <= 100`"
 
+/-- Whether an expression begins with `sum(…)`. -/
+private def Term.adds : Term → Bool
+  | .bin _ x _ => x.adds
+  | .app "sum" _ => true
+  | _ => false
+
 /-- No condition goes on with =, although it is easy to write one. -/
-def compared : P Unit := do
-  if ← sees "=" then error (if (← sees "sum" 1) && (← sees "(" 2) then oneSum else "a condition compares two values with ==")
+def compared (t : Term) : P Unit := do
+  if ← sees "=" then error (if t.adds || (← sees "sum" 1) && (← sees "(" 2) then oneSum else "a condition compares two values with ==")
 
 mutual
 /-- An expression whose operators bind at least as strongly as `level`. -/
@@ -307,7 +313,7 @@ def term (level : Nat) : Nat → P Term
   | n+1 => do
     if ← accept "if" then
       let c ← term 1 n
-      compared
+      compared c
       expect "then"
       let x ← term 1 n
       expect "else"
@@ -405,7 +411,7 @@ def depth : Nat := 512
 def expression : P Term := term 1 depth
 def condition : P Term := do
   let t ← expression
-  compared
+  compared t
   return t
 /-- Something that can be changed or asked: a field, a record or a local name. -/
 def place : P Term := do suffixes (← named depth) depth
@@ -667,14 +673,16 @@ def law : P Law := do
     if (← sees ":" 1) || (← sees "each") && (← sees ":" 2) then
       error "a rule about two records cannot be written yet. A field between them can help, as in each a: A, a.x <= most and each b: B, most <= b.y"
     return .every x t (← condition)
+  let field (t : Term) : Bool := t matches .name _ | .field (.name _) _
   match ← expression with
-  | .bin "==" (.app "sum" [t]) total => return .sum t total
+  | .bin "==" (.app "sum" [t]) total =>
+    return if field t then .sum t total else .holds (.bin "==" (.app "sum" [t]) total)
   | .app "nondecreasing" [.bin "/" a b] => return .grows a b
   | .app "nondecreasing" [t] => return .grows t (.num 1)
   | t =>
     if let .app "sum" [table] := t then
-      if ← accept "=" then return .sum table (← expression)
-    compared
+      if field table then if ← accept "=" then return .sum table (← expression)
+    compared t
     return .holds t
 
 private def bindings : Nat → P (List (String × Term))

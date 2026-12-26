@@ -87,7 +87,7 @@ READ = [
     ("Write `if n > 5 { x = n } else { x = 0 }` instead.", "external f(n: UInt) { if n > 5 { x = n } else { x = 0 } }", True),
     ("the build has to prove that the two do not meet", "external f(a: address, b: address) { require a != b Member(a).units = 1 Member(b).units = 2 }", True),
     ("`sum(Saver.units[senior])` is refused", "enum Class { senior, junior } entity Saver(owner: address) { units: UInt[Class] } invariant sum(Saver.units[senior]) = x",
-     "expected a table or Entity.field inside sum"),
+     "a sum over all records adds up one field and stands alone before ="),
     ("and a line for each, such as `invariant sum(Saver.senior) = seniorIssued`",
      "entity Saver(owner: address) { senior, junior: uint256 } state seniorIssued, juniorIssued: uint256 invariant sum(Saver.senior) = seniorIssued invariant sum(Saver.junior) = juniorIssued", True),
     ("neither can be compared with 0", "external f(h: bytes32) { require h != 0 }", "bytes32 and a number cannot be compared. The empty bytes32 is `bytes32(\"\")`"),

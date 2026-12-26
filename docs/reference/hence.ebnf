@@ -62,7 +62,7 @@ Fields      = name { "," name } ":" Type .
 
 Invariant   = "invariant" Rule .
 Rule        = "each" name ":" name "," Expression
-            | "sum" "(" Expression ")" "=" Expression                // Only a field of all records, as `Holder.shares`
+            | "sum" "(" name [ "." name ] ")" "=" Expression         // The field of all records, as `Holder.shares`
             | "nondecreasing" "(" Expression ")"
             | Expression .
 
