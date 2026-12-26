@@ -6,6 +6,7 @@ contract Counter {
 
   event Bumped(indexed address, uint256)
 
+  // Vyper refuses ether at the creation only if the source has an `__init__`.
   constructor() payable {}
 
   external bump(by: uint256): uint256 {

@@ -3,6 +3,7 @@ import json
 import unittest
 
 import compiled_corpus as corpus
+import core
 
 
 class CompiledCorpusTest(unittest.TestCase):
@@ -12,6 +13,11 @@ class CompiledCorpusTest(unittest.TestCase):
     def test_opcodes_leave_out_data_behind_the_code(self):
         # PUSH1 0 DUP1 REVERT, then the bytes of ADDMOD, then JUMPDEST STOP and the bytes of MULMOD
         self.assertEqual(corpus.opcodes(bytes.fromhex("600080fd085b0009")), "005b6080fd")
+
+    def test_a_checksum_behind_the_code_is_no_lock(self):
+        # The metadata of these builds has a byte that would be TLOAD or TSTORE as an instruction. No contract here uses them.
+        for place in corpus.FOLDER.glob("*/*/runtime.hex"):
+            self.assertFalse({0x5C, 0x5D} & set(core.opcodes(bytes.fromhex(place.read_text()))), place.parent)
 
     def test_a_push_hides_its_bytes(self):
         self.assertEqual(corpus.opcodes(bytes.fromhex("61085b00")), "0061")

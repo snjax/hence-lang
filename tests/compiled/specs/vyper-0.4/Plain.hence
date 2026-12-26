@@ -5,6 +5,7 @@ contract Plain {
   // So `undo` never reverts.
   invariant last <= total
 
+  // Vyper refuses ether at the creation only if the source has an `__init__`.
   constructor() payable {}
 
   external put(x: uint256): uint256 {

@@ -1,0 +1,51 @@
+// Shares in the tokens that the contract holds. The balance is asked of the token, so anybody can add to it.
+// There is no lock: while the token is asked to pay, every method is open and sees the new shares.
+interface Token {
+  transfer(to: address, value: uint256): bool
+  transferFrom(from: address, to: address, value: uint256): bool
+  view balanceOf(who: address): uint256
+}
+
+contract Vault {
+  endpoint Asset using Token
+  entity Holder(who: address) { shares: uint256 }
+  state asset: Asset
+  state totalShares: uint256
+  invariant sum(Holder.shares) = totalShares
+  event Deposit(indexed address, uint256, uint256)
+  event Redeem(indexed address, uint256, uint256)
+  error Panic(uint256)
+
+  constructor(token: Asset) { asset = token }
+
+  external deposit(amount: uint256) {
+    let held = call asset.balanceOf(self)
+    require totalShares == 0 || amount * totalShares < 2^256 else Panic(17)
+    require totalShares == 0 || held > 0 else Panic(18)
+    let shares = if totalShares == 0 then amount else amount * totalShares / held
+    require shares > 0 else "zero"
+    require totalShares + shares < 2^256 else Panic(17)
+    totalShares += shares
+    Holder(caller).shares += shares
+    require call asset.transferFrom(caller, self, amount) during (deposit, redeem, asset, totalShares, sharesOf) else "in"
+    emit Deposit(caller, amount, shares)
+    return shares
+  }
+
+  external redeem(shares: uint256) {
+    require Holder(caller).shares >= shares else "shares"
+    require shares > 0 else "zero"
+    let held = call asset.balanceOf(self)
+    require shares * held < 2^256 else Panic(17)
+    let amount = shares * held / totalShares
+    Holder(caller).shares -= shares
+    totalShares -= shares
+    require call asset.transfer(caller, amount) during (deposit, redeem, asset, totalShares, sharesOf) else "out"
+    emit Redeem(caller, amount, shares)
+    return amount
+  }
+
+  external view asset(): address = asset
+  external view totalShares() = totalShares
+  external view sharesOf(who: address) = Holder(who).shares
+}

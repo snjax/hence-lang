@@ -4,7 +4,7 @@
     compiled_score.py [PATTERN ...] [--jobs N] [--seconds S] [--spoil] [-o FILE] [--against FILE]
 
 For each build in tests/compiled: lift the bytes, join them with the specification of their contract
-(tests/compiled/specs/<folder of the source>/<contract>.hence), and let `core.py verify` check the package. PATTERN picks builds
+(tests/compiled/specs/<folder of the source>/<contract>.hence, with a <contract>.link.json if names differ), and let `core.py verify` check the package. PATTERN picks builds
 by a part of their name, such as Counter/ or vyper-0.4.3 or Token/solc-0.8.36-ir-200.
 
     verified        the certificate holds for these bytes
@@ -94,6 +94,8 @@ def tried(place, seconds, spoil):
             said = run("-m", "backend.lift", "lift", folder / "input" if spoil else place, "-o", folder / "work")
             if said.returncode:
                 return result("not lifted", said.stderr.strip().splitlines()[-1:])
+            if (link := source.with_suffix(".link.json")).exists():
+                (folder / "work/link.json").write_text(link.read_text())
             said = run("-m", "backend.lift", "link", folder / "work", source, "-o", folder / "package")
             if said.returncode:
                 return result("not linked", said.stderr.strip().splitlines()[-1:])
@@ -112,7 +114,8 @@ def tried(place, seconds, spoil):
         rows = collections.Counter(f"{x.get('method')}, {x.get('path') or 'pc ' + str(x.get('pc'))}: {x['goal'][:160]}"
                                    for x in report["open"])
         return result("open" if report["reason"] == "condition" else "refused",
-                      {"reason": report["reason"], "open": len(report["open"]), "first": [k for k, _ in rows.most_common(6)]})
+                      {"reason": report["reason"], "open": len(report["open"]), "first": [k for k, _ in rows.most_common(6)],
+                       "methods": sorted({str(x.get("method") or "the whole contract").split("(")[0] for x in report["open"]})})
 
 
 def table(results):
@@ -150,7 +153,9 @@ def main():
             results[name] = r
             why = r.get("why", "")
             first = why["first"][0] if isinstance(why, dict) and why["first"] else " ".join(why) if isinstance(why, list) else why
-            print(f"{name}: {r['status']}, {r['seconds']} s{f', {first}' if first else ''}"[:260], flush=True)
+            # The first row says nothing about the others, so their number and their methods stand before it.
+            many = f" ({why['open']} rows: {', '.join(why['methods'])})" if isinstance(why, dict) else ""
+            print(f"{name}: {r['status']}{many}, {r['seconds']} s{f', {first}' if first else ''}"[:400], flush=True)
     results = dict(sorted(results.items()))
     if a.output:
         a.output.write_text(json.dumps({"schema": "hence.compiled.score.v1", "spoiled": a.spoil, "builds": results}, indent=1) + "\n")

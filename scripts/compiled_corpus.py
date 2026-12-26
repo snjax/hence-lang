@@ -84,6 +84,7 @@ def solidity(name, version, folder, evm, ir, runs):
     return f"solc-{version}-{'ir' if ir else 'legacy'}-{'off' if runs is None else runs}", code["object"], made["object"], {
         "language": "Solidity", "compiler": {"name": "solc", "version": json.loads(c["metadata"])["compiler"]["version"]},
         "settings": settings, "sources": {"0": source}, "abi": c["abi"],
+        **({"interfaces": others} if (others := {k: v["abi"] for k, v in out["contracts"][source].items() if k != name}) else {}),
         "methods": c["evm"]["methodIdentifiers"], "storageLayout": c.get("storageLayout"),
         "runtime": {**part(code), "immutables": code.get("immutableReferences", {})}, "creation": part(made)}
 
@@ -103,6 +104,7 @@ def vyper(name, version, python, folder, evm, venom, level):
     maps = ("pc_pos_map", "pc_jump_map", "error_map")
     printed, creation = c["bytecode_runtime"][2:], c["bytecode"][2:]
     runtime = installed(creation) if version.startswith("0.4.") else printed
+    others = declared((FOLDER / "sources" / source).read_text())
     # Through Venom, Vyper 0.4.3 can print another runtime than the one in its creation code. Its map is of no use then.
     said_maps = c.get("source_map_runtime", {}) if runtime == printed else {}
     return f"vyper-{version}-{'venom' if venom else 'legacy'}-{level}", runtime, creation, {
@@ -111,8 +113,21 @@ def vyper(name, version, python, folder, evm, venom, level):
         # A selector is printed as a number there, without its leading zeros, and 0.3 lists the constructor too.
         "abi": c["abi"], "methods": {k: v[2:].zfill(8) for k, v in c["method_identifiers"].items()
                                       if not k.startswith("__")},
+        **({"interfaces": others} if others else {}),
         "storageLayout": c.get("layout"), "runtime": {k: said_maps.get(k) for k in maps},
         "creation": {k: c["source_map"].get(k) for k in maps}}
+
+
+def declared(text):
+    """The interfaces that a source of Vyper declares, name -> ABI. The compiler does not print them."""
+    def word(name, type_):
+        return {"name": name, "type": re.sub(r"^(String|Bytes)\[\d+\]$", lambda m: m[1].lower(), type_)}
+    out = {}
+    for name, body in re.findall(r"^interface (\w+):\n((?:[ \t]+.*\n)+)", text, re.M):
+        out[name] = [{"type": "function", "name": f, "stateMutability": kind, "outputs": [word("", back)] if back else [],
+                      "inputs": [word(*re.split(r":\s*", a.strip())) for a in args.split(",") if a.strip()]}
+                     for f, args, back, kind in re.findall(r"def (\w+)\((.*?)\)(?: -> ([^:]+))?: (\w+)", body)]
+    return out
 
 
 def installed(creation):
@@ -132,14 +147,14 @@ def trailer(code):
 
 
 def opcodes(code):
-    """The opcodes that can run. What stands behind a STOP, JUMP, RETURN, REVERT or INVALID and before the next JUMPDEST
-    is no code, and there both compilers keep their data."""
+    """The opcodes that can run. Behind a jump or an end nothing runs before the next JUMPDEST, and there both
+    compilers keep their data."""
     seen, i, live = set(), 0, True
     while i < len(code):
         live = live or code[i] == 0x5B
         if live:
             seen.add(code[i])
-            live = code[i] not in (0x00, 0x56, 0xF3, 0xFD, 0xFE)
+            live = code[i] not in (0x00, 0x56, 0xF3, 0xFD, 0xFE, 0xFF)
         i += 1 + (code[i] - 0x5F if 0x60 <= code[i] <= 0x7F else 0)
     return "".join(f"{x:02x}" for x in sorted(seen))
 
