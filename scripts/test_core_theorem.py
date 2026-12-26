@@ -973,7 +973,7 @@ def unseen(root):
 def words(root):
     """Contracts whose gain is not what it seems, one for each kind of condition, and the twins for which there is none."""
     folder = ROOT / "tests/core/theorems/words"
-    tokens = {"Printer": "coin", "Allowance": "coin", "Gallery": "pictures", "Swapper": "coin", "OwnCall": "coin", "OtherShare": "coin", "MovingShare": "coin", "Till": "coin", "OwnToken": "coin", "Pair": "coin", "Look": "coin"}
+    tokens = {"Printer": "coin", "Allowance": "coin", "Gallery": "pictures", "Swapper": "coin", "OwnCall": "coin", "OtherShare": "coin", "MovingShare": "coin", "Till": "coin", "OwnToken": "coin", "Pair": "coin", "Look": "coin", "TableShare": "coin", "TableHalf": "coin"}
     # Tokens in a table, by a constant key and by any key.
     entries = {"First": ("TriShare", "0"), "Each": ("TriShare", "k"), "Second": ("TwoOfThree", "1"), "Third": ("TwoOfThree", "2"), "Inner": ("InnerShare", "0")}
     tables = dict.fromkeys(x for x, _ in entries.values())
@@ -1005,7 +1005,9 @@ def words(root):
         # A variable can be a key that the table does not have, and nothing is known of the token there.
         "Each": [("none of the units of shares that are minted here goes to the group", "join calls shares.mint, line 20")],
         **{x: [] for x in ("First", "Second", "Inner")},
-        "OtherShare": [], "Till": [], "Shares": []}, f"what the report says about each contract: {rows}")
+        # The other way round: the token has its own field, and the other contract stands in a table.
+        "TableHalf": [("coin and share are different contracts", "follow calls share.mint, line 23", "any calls share.mint, line 27")],
+        "TableShare": [], "OtherShare": [], "Till": [], "Shares": []}, f"what the report says about each contract: {rows}")
     # The caller of `leave` owns the new contract and empties it. So this is false, whether the search finds a history or not.
     nest = (ROOT / "tests/core/theorems/ordinary/Nest.hence").read_text()
     code, found, said = run(write(root / "nest", {"Nest.hence": nest, "theorems/Nest.lean": "import Hence.Theory\nopen Hence.Core Spec\nhence_import Nest from \"../Nest.hence\"\n"
