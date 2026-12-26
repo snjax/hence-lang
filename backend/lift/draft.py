@@ -8,7 +8,7 @@ import itertools
 import re
 
 from ..core.evm import selector, topic
-from . import families, term
+from . import families, term, wide
 from .files import fails, paid, reason
 from .memory import Memory, word
 from .term import WORD, mask, op, signed
@@ -383,6 +383,10 @@ class Path:
         if isinstance(x, int):
             return plain(x)
         k = x[0]
+        if (h := wide.high(x)) and h[2] == 1:
+            return f"({self.say(h[0])} * {self.say(h[1])} / 2^256)"
+        if (q := wide.quotient(x)):
+            return "(({} * {}) / {})".format(*map(self.say, q))
         if (f := self.part(x)) and k in ("and", "shr"):
             return self.read(f[1], f[0])
         if k in ("and", "shr") and isinstance(x[1], int):       # some bits of a word that the code has put together itself
@@ -460,6 +464,10 @@ class Path:
                 _, a, b, fits = m
                 return f"{self.say(a)} * {self.say(b)} {'<' if truth == fits else '>='} 2^256"
             return f"({self.test(c[1], truth)} {word_} {self.test(c[2], truth)})"
+        if (h := wide.high(c)):
+            return f"{self.say(h[0])} * {self.say(h[1])} {'>=' if truth else '<'} 2^256"
+        if k == "lt" and (h := wide.high(c[1])) and h[2] == 1:      # the quotient by c[2] is a word
+            return f"{self.say(h[0])} * {self.say(h[1])} {'<' if truth else '>='} 2^256 * {self.say(c[2])}"
         if k == "slt":
             low = [self.width(y) < 256 for y in c[1:]]
             if all(low):
@@ -483,6 +491,10 @@ class Path:
             if isinstance(c[1], int) and have == "bool":
                 return self.test(c[2], truth == bool(c[1]))
             a, b = (c[2], c[1]) if isinstance(c[1], int) else c[1:]
+            for x, y in ((a, b), (b, a)):       # a == -b says that a + b is zero
+                if have == "number" and isinstance(x, tuple) and x[0] == "sum" and signed(x[1]) <= 0 and all(signed(n) < 0 for _, n in x[2]):
+                    a, b = op("sub", y, x), 0
+                    break
             return f"{self.say(a, have)} {'==' if truth else '!='} {self.say(b, have)}"
         have = self.type(c)
         if have == "bool":
@@ -562,10 +574,10 @@ class Path:
         if c[0] != "or":
             return None
         for zero, same in (c[1:], c[:0:-1]):
-            if zero[0] == "iszero" and same[0] == "eq":
-                a = zero[1]
+            if same[0] == "eq":
                 for q, b in (same[1:], same[:0:-1]):
-                    if isinstance(q, tuple) and q[0] == "div" and q[2] == a and q[1] == op("mul", a, b):
+                    # The test of a factor for zero compares two words if the factor is their difference.
+                    if isinstance(q, tuple) and q[0] == "div" and zero == op("iszero", a := q[2]) and q[1] == op("mul", a, b):
                         return q[1], a, b, True
         return None
 
@@ -596,6 +608,8 @@ class Path:
                 self.exact.add(c[1])
             if isinstance(c[2], int) and (n := term.low(c[2]-1)):
                 self.small[c[1]] = min(n, self.small.get(c[1], 256))
+        if (h := wide.high(c)) and not truth:
+            self.exact.add(op("mul", *h[:2]))
         if (m := self.product(c)) and truth == m[3]:
             self.exact.add(m[0])
         if c[0] not in term.TRUTH and truth:
@@ -603,6 +617,10 @@ class Path:
             self.exact.add(op("sub", c, 1))
         if c[0] == "eq" and not truth:      # two words that differ have a difference
             self.positive |= {op("sub", c[1], c[2]), op("sub", c[2], c[1])}
+            for x in (op("sub", c[1], c[2]), op("sub", c[2], c[1])):
+                y = op("sub", x, 1)         # x is y + 1, and y is not the greatest word
+                if isinstance(y, tuple) and (y[0] != "sum" or y in self.exact):
+                    self.exact.add(x)
 
 
 def member(name):
@@ -695,8 +713,8 @@ class Draft:
         def way(size, value, ok=1):
             """Where the code gets to with this answer, as far as only the answer decides."""
             given, x, y, z = {("replysize", n): size, ("replyword", n, 0): value, ("ok", n): ok}, c, yes, no
-            while term.leaves(x) <= given.keys():
-                b = y if at(x, given) else z
+            while (leaves := term.leaves(x)) and all(t in given or t[0] == "extcodesize" for t in leaves):     # the token is there
+                b = y if at(x, given | {t: 1 for t in leaves if t[0] == "extcodesize"}) else z
                 while b.end[0] == "join" and not b.steps and b is not until:
                     b = b.end[1]
                 if b is until or b.end[0] != "if" or any(x[0] != "read" or x[2][0] != "extcodesize" for x in b.steps):
