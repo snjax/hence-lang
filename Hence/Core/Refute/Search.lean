@@ -61,6 +61,8 @@ structure Move where
   wait : Nat := 0
   /-- What other contracts answer from now on, see `World.told`. -/
   told : Array Amount := #[]
+  /-- So many equal calls, one after the other. -/
+  times : Nat := 1
   deriving Repr, BEq
 
 def Place.read (w : World) : Place → Nat
@@ -86,6 +88,7 @@ structure Played where
   told : Array Nat := #[]
   /-- It has changed no balance and no state, like a payment of nothing. -/
   hollow : Bool := false
+  times : Nat := 1
 
 /-- The same balances and states. An entry that is zero says as much as none. -/
 def World.same (v w : World) : Bool :=
@@ -95,11 +98,14 @@ def World.same (v w : World) : Bool :=
 def Move.play (w : World) (m : Move) : Except Stop (World × Played) := do
   let w := {w with time := w.time + m.wait, told := (m.told.map (·.read w)).toList}
   let d := m.deed w
-  let (vs,g) ← w.act d
+  let mut (vs,g) ← w.act d
+  for _ in [1:m.times] do
+    let (vs',g') ← g.world.act d
+    vs := vs'; g := {g' with records := g.records ++ g'.records}
   let got := g.world.purse.foldl (init := w.got) fun got ((a,b),n) =>
     let before := w.purse.held a b
     if before < n then got.put a b (n - before) else got
-  return ({g.world with told := [], got := got},⟨m.wait,d,vs,g.records,m.told.map (·.read w),w.same g.world⟩)
+  return ({g.world with told := [], got := got},⟨m.wait,d,vs,g.records,m.told.map (·.read w),w.same g.world,m.times⟩)
 
 /- ## What can be tried -/
 
@@ -261,7 +267,7 @@ def Way.move (s : Setup) (w : World) (y : Way) (who : Nat) : Rand Move := do
   let later ← chance 15
   let wait ← among #[1,3600,86400,31536000] 1
   let told ← if s.asked > 0 && (← chance 30) then (Array.range s.asked).mapM fun _ => number s near else pure #[]
-  return ⟨who,y.target,y.method,if y.payable then paid else .lit 0,args,if later then wait else 0,told⟩
+  return ⟨who,y.target,y.method,if y.payable then paid else .lit 0,args,if later then wait else 0,told,1⟩
 
 /-- Changes one argument, or who calls. -/
 def Move.changed (s : Setup) (w : World) (m : Move) : Rand Move := do
@@ -310,7 +316,7 @@ def back (s : Setup) (x : Course) : Rand (Option (Way × Move)) := do
   if !numbers.isEmpty && !got.isEmpty then
     out := out.setIfInBounds (numbers[← below numbers.size]?.getD 0) (.part (← among got .time) 1 1 0 0)
   let wait ← among #[0,0,0,1,86400,31536000] 0
-  return some (y,⟨who,y.target,y.method,.lit p.deed.value,out,wait,#[]⟩)
+  return some (y,⟨who,y.target,y.method,.lit p.deed.value,out,wait,#[],1⟩)
 
 /-- A move that succeeds, after a few tries. -/
 def next (s : Setup) (x : Course) : Rand (Option (Move × Course)) := do
@@ -466,7 +472,7 @@ def shorten (a : Arena) (l : Line) : Line := Id.run do
 /-- The moves with the numbers that they had, instead of references. -/
 def literal (x : Course) : Array Move := x.played.map fun p =>
   let (m,args) := match p.deed.input with | .method s args => (some s,args) | _ => (none,[])
-  ⟨p.deed.caller,p.deed.target,m,.lit p.deed.value,(args.map .lit).toArray,p.wait,p.told.map .lit⟩
+  ⟨p.deed.caller,p.deed.target,m,.lit p.deed.value,(args.map .lit).toArray,p.wait,p.told.map .lit,p.times⟩
 
 /-- Simpler numbers than `n`, the simplest first. -/
 def simpler (n : Nat) : List Nat :=
@@ -494,6 +500,8 @@ def merged (a : Arena) (l : Line) : Line := Id.run do
 /-- Makes the numbers small, as long as every move still succeeds and the statement stays broken. -/
 def round (a : Arena) (l : Line) : Line := Id.run do
   let mut l := merged a {l with moves := literal (replay a l).2}
+  -- Each try plays all calls again.
+  if (l.moves.map (·.times)).sum > 64 then return l
   for _ in [0:12] do
     let before := l.moves
     -- All amounts together, since they often belong together: first divided, then with a few digits only. Small numbers
@@ -600,6 +608,39 @@ def repeated (s : Setup) (l : Line) : Line := Id.run do
     if best.score > 0 then break
   return if best.score > ruledOut then best else l
 
+def Line.calls (l : Line) : Nat := (l.moves.map (·.times)).sum
+
+/-- The most equal calls that a search makes one after the other. -/
+def mostCalls : Nat := 4096
+
+/-- A loss by rounding can be too small for one call to matter, and a thousand calls matter. From eight equal calls it can be told
+whether `mostCalls` of them would break the statement if each one brings as much as these. Where that is so, 64 and 512 calls have to
+say the same, because for example nobody can sell their shares again and again. In the end there are no more calls than needed. -/
+def multiplied (s : Setup) (l : Line) (tries : Nat) : Rand Line := do
+  for _ in [0:tries] do
+    -- What one call takes to be small is large for another, so each amount has its own order of magnitude.
+    let (l,_) := replay s.arena {l with moves := ← l.moves.mapM fun m => do m.redrawn s (10 ^ (← below 10))}
+    if l.score > 0 then return l
+    if l.score ≤ ruledOut then continue
+    for i in [0:l.moves.size] do
+      let mut n := 1
+      let mut last := l
+      while n < mostCalls do
+        let next := play l i (8*n)
+        if next.moves.size != l.moves.size || next.score ≤ last.score then break
+        let hope := next.score + (next.score - last.score) * (mostCalls - 8*n : Nat) / (7*n : Nat)
+        last := next; n := 8*n
+        if hope ≤ 0 || last.score > 0 then break
+      if last.score > 0 then
+        let mut low := n/8
+        while low + 1 < n do
+          let mid := (low+n)/2
+          let l' := play l i mid
+          if l'.score > 0 then n := mid; last := l' else low := mid
+        return last
+  return l
+where play (l : Line) (i n : Nat) : Line := (replay s.arena {l with moves := l.moves.modify i ({· with times := n})}).1
+
 /-- The best history in which one of the calls comes at another time. -/
 def moved (s : Setup) (l : Line) : Rand Line := do
   let i ← below l.moves.size
@@ -664,7 +705,7 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fu
       let ((l,x),g') := (do
         let l ← sample groups
         let k ← below 10
-        let l ← if k < 4 then pure (repeated s l)
+        let l ← if n % 6 = 0 then multiplied s l 16 else if k < 4 then pure (repeated s l)
           else if k < 6 then moved s l
           else settled s (← if k < 8 then pure (replay s.arena {l with moves := ← longer s l}).1 else pure l) 16
         return (l,(replay s.arena l).2) : Rand (Line × Course)).run g

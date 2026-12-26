@@ -137,7 +137,7 @@ unsafe def unkeptUnsafe (name : Name) (spec : Lean.Expr) : MetaM Verdict := do
   let some (_,x) := found | return .nothing effort
   let some (t,i) := x.story.upToBreak p | return .cannot "the search and the check disagree about an invariant. This is an error of Hence"
   let story := name ++ `story
-  addAndCompile <| .defnDecl {name := story, levelParams := [], type := .const ``Story [], value := toExpr t, hints := .regular 0, safety := .safe}
+  addAndCompile <| .defnDecl {name := story, levelParams := [], type := .const ``Story [], value := t.quote, hints := .regular 0, safety := .safe}
   let good ← mkEq (← mkAppM ``Story.unkept #[spec,toExpr i,.const story []]) (.const ``Bool.true [])
   let g ← mkFreshExprSyntheticOpaqueMVar good
   let rest ← Term.TermElabM.run' <| Tactic.run g.mvarId! <| Tactic.evalTactic (← `(tactic| native_decide))
@@ -151,7 +151,7 @@ unsafe def unkeptUnsafe (name : Name) (spec : Lean.Expr) : MetaM Verdict := do
   let plain := match i.rule with
     | .grows .. => s!"{claim} says that a value never decreases, and call {t.entries.length} decreases it"
     | _ => s!"{claim} does not hold {when_}"
-  return .refuted name {contract := p.name, story := t, stands := [], calls := t.told p ns, balances := t.balances p ns, claim, sides := none, plain := some plain, rule := some i.line} effort
+  return .refuted name {contract := p.name, story := t, stands := [], calls := t.told p ns, balances := t.balances p ns, dated := t.dated p, claim, sides := none, plain := some plain, rule := some i.line} effort
 
 @[implemented_by unkeptUnsafe]
 opaque unkept (name : Name) (spec : Lean.Expr) : MetaM Verdict

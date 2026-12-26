@@ -324,7 +324,7 @@ structure Effort where
   alone : Bool := false
 
 def Effort.text (e : Effort) : String :=
-  s!"{e.attempts} histories with up to {e.longest} calls by {e.callers} callers, {e.calls} calls tried, {(e.ms + 500) / 1000} s on {e.searches} threads" ++ if e.helped then ", with amounts from Z3" else if e.alone then ". Z3 did not start, so amounts were only tried at random" else ""
+  s!"{e.attempts} histories with up to {e.longest} calls by {e.callers} callers, one of them repeated up to {mostCalls} times, {e.calls} calls tried, {(e.ms + 500) / 1000} s on {e.searches} threads" ++ if e.helped then ", with amounts from Z3" else if e.alone then ". Z3 did not start, so amounts were only tried at random" else ""
 
 /-- What a search has ended with. -/
 inductive Verdict where
@@ -509,7 +509,7 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
   let t := x.story
   -- The proof: the statement gives this life, and there it is false.
   let story := name ++ `story
-  addAndCompile <| .defnDecl {name := story, levelParams := [], type := .const ``Story [], value := toExpr t, hints := .regular 0, safety := .safe}
+  addAndCompile <| .defnDecl {name := story, levelParams := [], type := .const ``Story [], value := t.quote, hints := .regular 0, safety := .safe}
   let native (e : Lean.Expr) : MetaM Lean.Expr := do
     let g ← mkFreshExprSyntheticOpaqueMVar e
     let rest ← Term.TermElabM.run' <| Tactic.run g.mvarId! <| Tactic.evalTactic (← `(tactic| native_decide))

@@ -111,6 +111,22 @@ structure Told where
   results : List Nat
   /-- What other contracts answered, except to payments: contract, method and answers. -/
   answers : List (String × String × List Nat)
+  /-- So many equal calls in a row, told as one, with the results of the last one. -/
+  times : Nat := 1
+  /-- Whether all of them had the same results. -/
+  alike : Bool := true
+
+/-- Four equal calls or more, one after the other, become one row. -/
+def Told.joined (xs : List Told) : List Told := Id.run do
+  let same (x y : Told) : Bool := x.who == y.who && x.method == y.method && x.args == y.args && x.value == y.value && x.time == y.time && x.answers == y.answers
+  let mut out : Array (Array Told) := #[]
+  for x in xs do
+    match out.back? with
+    | some row => if (row.back?.map (same x)).getD false then out := out.pop.push (row.push x) else out := out.push #[x]
+    | none => out := out.push #[x]
+  return out.toList.flatMap fun row => match row.back? with
+    | some x => if row.size < 4 then row.toList else [{x with times := row.size, alike := row.all (·.results == x.results)}]
+    | none => []
 
 def shown (ns : Names) (s : Slot) (n : Nat) : String :=
   if s.ty == .address then ns.of n else if s.ty == .bool then (if n = 0 then "false" else "true") else toString n
@@ -122,14 +138,14 @@ def heard (ns : Names) (xs : List Heard) : List (String × String × List Nat) :
 def named (m : Method) (ns : Names) (args : List Nat) : List (String × String) :=
   (((flat m.inputs).zip (slotNames (flat m.inputs))).zip args).map fun ((s,x),n) => (x,shown ns s n)
 
-def Story.told (p : Core.Spec) (t : Story) (ns : Names) : List Told :=
-  ⟨ns.of t.creator.sender,"constructor",named p.creation ns t.args,t.creator.value,t.creator.time,p.creation.line,[],[]⟩ ::
+def Story.told (p : Core.Spec) (t : Story) (ns : Names) : List Told := Told.joined <|
+  ⟨ns.of t.creator.sender,"constructor",named p.creation ns t.args,t.creator.value,t.creator.time,p.creation.line,[],[],1,true⟩ ::
   t.entries.map fun e =>
     let (m,args) : Option Method × List Nat := match e.input with
       | .method s args => (p.methods.find? (Method.canonical · == s),args)
       | _ => (p.receive,[])
     ⟨ns.of e.ctx.sender,(m.map Method.name).getD "a payment",(m.map (named · ns args)).getD [],e.ctx.value,e.ctx.time,(m.map Method.line).getD 0,
-      e.values,heard ns e.calls⟩
+      e.values,heard ns e.calls,1,true⟩
 
 /-- A statement that is false, with the history that shows it. -/
 structure Counterexample where
@@ -173,13 +189,15 @@ def Counterexample.text (x : Counterexample) : String := Id.run do
   let mut k := 0
   for c in x.calls do
     let args := ", ".intercalate (c.args.map fun (n,v) => if n.isEmpty then v else s!"{n} = {v}")
-    out := out.push <| "  " ++ (if k = 0 then s!"{c.who} creates {x.contract}({args})" else s!"{k}. {c.who} calls {c.method}({args})") ++
+    out := out.push <| "  " ++ (if k = 0 then s!"{c.who} creates {x.contract}({args})" else if c.times = 1 then s!"{k}. {c.who} calls {c.method}({args})"
+        else s!"{k} to {k+c.times-1}. {c.who} calls {c.method}({args}), {c.times} times") ++
       (if c.value = 0 then "" else s!" with {c.value} wei") ++ (if c.time > time then s!", {c.time - time} seconds later" else "") ++ (if x.dated then s!", at time {c.time}" else "") ++
-      (if c.results.isEmpty then "" else s!" and gets {", ".intercalate (c.results.map toString)}") ++
+      (if c.results.isEmpty then "" else if !c.alike then s!" and gets {", ".intercalate (c.results.map toString)} for the last one"
+        else s!" and gets {", ".intercalate (c.results.map toString)}" ++ if c.times = 1 then "" else " each time") ++
       (if c.line = 0 then "" else s!"  (line {c.line})")
     for (a,m,vs) in c.answers.eraseDups do out := out.push s!"       {a}.{m} answers {", ".intercalate (vs.map toString)}"
     time := c.time
-    k := k+1
+    k := k+c.times
   unless x.balances.isEmpty do
     out := out.push (if x.since = 0 then "  before and after:" else s!"  before call {x.since + 1} and at the end:")
     for b in x.balances do out := out.push s!"    {b.who}: {b.what} {b.before} → {b.after}"
@@ -192,7 +210,7 @@ def Counterexample.json (x : Counterexample) (theorem_ : String) : Json :=
   .mkObj [("theorem",theorem_),("contract",x.contract),("needs",x.needs),
     ("given",.arr (x.stands.map fun (n,v) => .arr #[.str n,.str v]).toArray),
     ("calls",.arr (x.calls.map fun c => .mkObj [("contract",x.contract),("caller",c.who),("method",c.method),
-      ("args",.arr (c.args.map fun (n,v) => .arr #[.str n,.str v]).toArray),("value",num c.value),("time",num c.time),("line",.num c.line),
+      ("args",.arr (c.args.map fun (n,v) => .arr #[.str n,.str v]).toArray),("value",num c.value),("times",num c.times),("time",num c.time),("line",.num c.line),
       ("results",.arr (c.results.map num).toArray),
       ("answers",.arr (c.answers.map fun (a,m,vs) => .arr #[.str a,.str m,.arr (vs.map num).toArray]).toArray)]).toArray),
     ("balances",.arr (x.balances.map fun b => .arr #[.str b.who,.str b.what,num b.before,num b.after]).toArray),("balancesSince",.num x.since),

@@ -1,0 +1,42 @@
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+// A vault with 1000 virtual parts. Taking money from the others needs more than a thousand deposits.
+contract Chest {
+  endpoint Money using ERC20
+  entity Member(who: address) { parts: UInt }
+  state coin: Money
+  state coins, parts: UInt
+  invariant sum(Member.parts) == parts
+  invariant coins <= 10^30 && parts <= 10^36
+  invariant nondecreasing((coins + 1) / (parts + 1000))
+
+  constructor(token: Money) { coin = token }
+
+  external putIn(amount: UInt) {
+    let got = amount * (parts + 1000) / (coins + 1)
+    require coins + amount <= 10^30 && parts + got <= 10^36
+    receive amount of coin
+    coins += amount
+    parts += got
+    Member(caller).parts += got
+    return got
+  }
+
+  external takeOut(units: UInt) {
+    let amount = units * (coins + 1) / (parts + 1000)
+    Member(caller).parts -= units
+    parts -= units
+    coins -= amount
+    pay amount of coin
+    return amount
+  }
+
+  external present(amount: UInt) {
+    require coins + amount <= 10^30
+    receive amount of coin
+    coins += amount
+  }
+}

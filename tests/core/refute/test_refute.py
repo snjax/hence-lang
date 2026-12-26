@@ -12,7 +12,7 @@ ROOT = HERE.parents[2]
 sys.path.insert(0,str(ROOT/"scripts"))
 import core_solvers
 core_solvers.find()  # Lean gets the Python with Z3 by HENCE_SOLVER_PYTHON.
-SOURCES = {name: f"tests/core/refute/{name}.hence" for name in ("FairPool","BadPool","GrossPool","OpenVault","HarborLimits","QuayMarket")}
+SOURCES = {name: f"tests/core/refute/{name}.hence" for name in ("FairPool","BadPool","GrossPool","OpenVault","HarborLimits","QuayMarket","Chest")}
 SOURCES["OneVirtualShare"] = "tests/core/theorems/OneVirtualShare.hence"
 # What a developer would write about a contract C, in the words of Hence/Core/Theory/Words.lean.
 STATEMENTS = {
@@ -20,6 +20,8 @@ STATEMENTS = {
  "NoInflation": "NoInflation C asset deposit (10^6)",
  "OneVictim": """∀ h : Life C.spec, ∀ G : Group, (∀ c ∈ h.others G, c.method = "deposit") → (h.others G).length ≤ 1 →
    h.gain G h.now.asset ≤ 0""",
+ # As many deposits by others as they like. This takes more than a thousand of them, told as one row.
+ "ManyVictims": """∀ h : Life C.spec, ∀ G : Group, (∀ c ∈ h.others G, c.method = "putIn") → h.gain G h.now.coin ≤ 0""",
  # Nobody owes something without collateral.
  "Covered": "∀ h : Life C.spec, ∀ b : Address, h.now.Borrower_collateral b = 0 → h.now.Borrower_debtShares b = 0",
  # A liquidation that leaves some collateral does not raise the debt for each piece of it.
@@ -37,9 +39,10 @@ STATEMENTS = {
  "Never": "∀ h : Life C.spec, h.calls.length = 0 → h.now.assets = 0"}
 # The statement, the contract, and whether it is false. One thread with a fixed seed takes the same way every time, so only the
 # time depends on the machine. These seeds were quick in a measurement. A change of the search can need others.
-SEEDS = {"Covered":1,"Helps":8,"Lasts":3,"NoInflation":1}
+SEEDS = {"Covered":1,"Helps":8,"Lasts":9,"NoInflation":1}
 CASES = [("NoArbitrage","BadPool",True),("NoArbitrage","GrossPool",True),("NoArbitrage","FairPool",False),
          ("OneVictim","OpenVault",True),("OneVictim","OneVirtualShare",False),("NoInflation","OneVirtualShare",True),
+         ("ManyVictims","Chest",True),
          ("Covered","HarborLimits",True),("Helps","HarborLimits",True),("Lasts","QuayMarket",True),("Principal","QuayMarket",False)]
 # An invariant that does not hold would hide the calls that break it from every theorem. A source, a change of it, and a part of the
 # report. Without a change nothing may be found.
@@ -64,13 +67,15 @@ def lean(text):
 def case(statement, contract, false):
     code, out = lean(f'hence_import C from "{ROOT/SOURCES[contract]}"\nset_option hence.refute.jobs 1\nset_option hence.refute.seed {SEEDS.get(statement,1)}\nset_option hence.refute.seconds {120 if false else 8}\n'
                      f"refute refutation : {STATEMENTS[statement]}\n"+("#print axioms refutation\n#check (refutation : ¬ ("+STATEMENTS[statement]+"))\n"
-                     '#eval s!"accepted {refutation.story.good C.spec}, altered {(refutation.story.altered.filter (·.good C.spec)).length} of {refutation.story.altered.length}"\n' if false else ""))
+                     'def altered := if refutation.story.entries.length > 100 then (refutation.story.altered.take 40) else refutation.story.altered\n#eval s!"accepted {refutation.story.good C.spec}, altered {(altered.filter (·.good C.spec)).length} of {altered.length}"\n' if false else ""))
     if not false: return code == 0 and "No counterexample was found" in out, out
     axioms = re.search(r"depends on axioms: \[(.*?)\]",out,re.S)
     # Only the compiled check of the history comes on top of Lean's own axioms.
     extra = {x.strip() for x in axioms[1].split(",")}-AXIOMS if axioms else {"none printed"}
+    # Of a history with a thousand calls only the first ones are altered, since each time all are checked.
     altered = re.search(r"accepted true, altered 0 of ([1-9]\d*)",out)
-    return code == 0 and all("native_decide" in x or x == "Lean.ofReduceBool" for x in extra) and bool(altered) and "broken:" in out, out
+    many = statement != "ManyVictims" or re.search(r"Bob calls putIn\(amount = \d+\), \d{4} times",out)
+    return code == 0 and all("native_decide" in x or x == "Lean.ofReduceBool" for x in extra) and bool(altered and many) and "broken:" in out, out
 
 def premises():
     code, out = lean(f'hence_import C from "{ROOT/SOURCES["OneVirtualShare"]}"\nset_option hence.refute.seconds 5\n'
