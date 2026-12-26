@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"scripts")]
 import core  # noqa: E402
 from backend.core.evm import selector  # noqa: E402
-from backend.lift import draft, families, files, term, walk  # noqa: E402
+from backend.lift import draft, families, files, term, texts, walk  # noqa: E402
 from backend.lift.declared import constants, declared, sources  # noqa: E402
 
 FOLDER = ROOT/"tests/compiled"
@@ -274,6 +274,50 @@ def closed():
     return [] if got == [(0, 7)] else [f"arguments that belong to the creation code: {got} instead of [(0, 7)]"]
 
 
+def lengths():
+    """What texts.py says about words of the storage and about pieces of the memory. A text that is cut, that has something behind it, or
+    whose length is that of another one is no argument."""
+    wrong = []
+    for apart in (False, True):
+        for n in (0, 1, 5, 31, 32, 33, 64):
+            c = texts.Case({4: ("a", "string"), 36: ("b", "string")}, {"a": n, "b": 40}, {}, apart, None)
+            parts = {i: ("calldataload", 100+32*i) for i in range(texts.words(n))}
+            first = n if apart else 2*n+1 if n > 31 else 0 if n == 0 else ("or", 2*n, ("calldataload", 100))
+            rest = parts if apart or n > 31 else {}
+            name = f"text of {n} bytes, {'Vyper' if apart else 'Solidity'}"
+            if (got := c.stored(first, rest)) != ("args", "a"):
+                wrong.append(f"{name}: {got}")
+            if n > 32 and (got := c.stored(first, {0: rest[0]})) is not None:
+                wrong.append(f"{name} without its last word: {got}")
+            if n > 1 and not isinstance(first, tuple) and (got := c.stored(first-(1 if apart else 2), rest)) is not None:
+                wrong.append(f"{name}, cut by one byte: {got}")
+            if (got := c.text([("calldata", 100, n)])) != ("args", "a") or n and c.text([("calldata", 100, n), b"\0"]) is not None:
+                wrong.append(f"{name} in the memory: {got}")
+            answer = lambda size: [b"\0"*31+b"\x20", n.to_bytes(32, "big"), ("calldata", 100, size)]
+            if (got := c.coded(answer(32*texts.words(n)), [0])) != [("args", "a")]:
+                wrong.append(f"{name} in an answer: {got}")
+            if n % 32 and (got := c.coded(answer(n), [0])) is not None:
+                wrong.append(f"{name} in an answer without the zeros behind it: {got}")
+    wrong += [f"the longest text of {want}: {got}" for want in (0, 31, 32, 64, 1000, None) if (got := texts.limit(lambda n: want is not None and n > want)) != want]
+    # Two texts with limits of their own, and an old text that its field can hold.
+    some = list(texts.cases({4: ("a", "string"), 36: ("b", "string")}, {"a": 64, "b": 32}, {"b": (7, 32)}, True, None))
+    seen = [(c.places["a"][1], c.places["b"][1], c.kept["b"]) for c in some]
+    if any(a == b or a > 64 or b > 32 or k > 32 for a, b, k in seen) or not {63, 64} <= {a for a, _, _ in seen} or not {31, 32} <= {b for _, b, _ in seen} \
+            or not {0, 32} <= {k for _, _, k in seen}:
+        wrong.append(f"the lengths of two texts: {seen}")
+    # A text behind a hash, as in Vyper up to 0.2.12: the length and two words.
+    head = {"root": 6, "steps": (("hash", 1),), "offset": 0}
+    parts = {"root": 6, "steps": (("hash", 1), ("field", 1), ("row", 1, 2)), "offset": 0}
+    got = [(families.keys(term.add(("hash", 6), i), head), families.keys(term.add(("hash", 6), i), parts)) for i in range(4)]
+    if got != [((), None), (None, (0,)), (None, (1,)), (None, None)]:
+        wrong.append(f"the places of a text behind a hash: {got}")
+    slot = "hash", ("caller",), 0
+    wrong += [f"{a} and {b} are {'' if walk.related(a, b) else 'not '}related" for a, b, want in (
+        (slot, ("hash", 4), False), (slot, ("hash", ("caller",), 1), False), (slot, ("hash", ("address",), 0), True), (slot, 7, False),
+        (slot, ("calldataload", 4), True), (("hash", ("hash", ("caller",), 0)), ("hash", 4), True)) if walk.related(a, b) != want]
+    return wrong
+
+
 def exchange():
     """The Uniswap V1 exchange, from Vyper of 2018. The price has both reserves in its divisor, and contracts that are called with
     ether accept it."""
@@ -316,7 +360,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt() + apart() + closed() + asked() + ordered() + exchange()
+    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt() + apart() + closed() + lengths() + asked() + ordered() + exchange()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing

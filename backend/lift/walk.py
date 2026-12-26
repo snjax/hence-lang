@@ -20,7 +20,7 @@ walked twice. What differs between the rounds is found by walking again until no
 import sys
 from dataclasses import dataclass, field
 
-from ..core.evm import OPS, keccak
+from ..core.evm import OPS, hash_words, keccak
 from . import term
 from .memory import Memory, apart, size, tidy, without, word
 from .term import MAX, WORD, op
@@ -103,6 +103,7 @@ class Block:
     done: bool = False
     free: bool = False  # whether it copies, hashes or logs data of a length that nobody knows, so its gas has no bound
     begin: tuple = ()   # for meet.py: ((place in the stack or the memory, its word), ...) at the beginning
+    again: object = field(default=None, repr=False, compare=False)      # for the first block: a function of TEXTS and OLDS that walks the method again
 
 
 @dataclass
@@ -170,11 +171,17 @@ def positive(c):
 
 
 def related(a, b):
-    """Whether two slots can be the same one: "no" for two different numbers, and for a number and a hash."""
+    """Whether two slots can be the same one: "no" for two different numbers, for a number and a hash, and for hashes of inputs that differ
+    in their length or in a number."""
     def kind(x):
-        return ("number", x) if isinstance(x, int) else ("hash", None) if term.split(x)[0] and term.split(x)[0][0] == "hash" else ("any", None)
+        if isinstance(x, int):
+            return "number", x
+        base, at = term.split(x)
+        return ("hash", base[1:]) if base and base[0] == "hash" and abs(at) < 2**64 else ("any", None)
     (k, x), (m, y) = kind(a), kind(b)
-    return a == b or not (k == m == "number" or {k, m} == {"number", "hash"})
+    if k == m == "hash" and x != y:
+        return len(x) == len(y) and not any(isinstance(i, int) and isinstance(j, int) and i != j for i, j in zip(x, y))
+    return a == b or "any" in (k, m)
 
 
 def common(states, times):
@@ -190,11 +197,15 @@ def common(states, times):
     return s
 
 
+SMALL = {hash_words(n): n for n in range(256)}
+
+
 class Walk:
-    def __init__(self, code, limit=STEPS, creation=False, fixed=None, still=None):
+    def __init__(self, code, limit=STEPS, creation=False, fixed=None, still=None, texts=None, olds=None):
         """FIXED has the values that the constructor puts into the code, see `families.fixed`. With CREATION the code is that of a constructor. Its arguments stand behind it. They are named like those of a method,
         so the first one is the word of the calldata at 4."""
         self.code, self.dests, self.limit, self.creation = code, destinations(code), limit, creation
+        self.texts, self.olds = texts or {}, olds or {}     # words of the calldata and of the storage before the call that are given, see texts.py
         self.holes = {at: (n, k) for k, x in (fixed or {}).items() for at, n in x["places"]}
         self.behind = {x["behind"]: k for k, x in (fixed or {}).items() if x["behind"] is not None}
         self.still = still or {}        # slot -> its value, if only the constructor writes it and always the same number, see `families.still`
@@ -228,7 +239,7 @@ class Walk:
     def calldata(self, at):
         if at == 0 and self.selector is not None:
             return ("calldataload", 0)
-        return 0 if not self.data else ("calldataload", at)
+        return 0 if not self.data else self.texts[at] if at in self.texts else ("calldataload", at)
 
     def settle(self, x):
         """The first word of the calldata has the selector on top."""
@@ -577,11 +588,11 @@ class Walk:
             return name,
         match name:
             case "calldatasize":
-                return (name,) if self.data and not self.creation else 0
+                return self.texts.get("size", (name,)) if self.data and not self.creation else 0
             case "calldataload":
                 return self.calldata(a[0]) if not self.creation else 0
             case "codesize":
-                return op("add", ("calldatasize",), len(self.code)-4) if self.creation else len(self.code)
+                return op("add", self.texts.get("size", ("calldatasize",)), len(self.code)-4) if self.creation else len(self.code)
             case "pc":
                 return pc
             case "jumpdest" | "pop":
@@ -605,11 +616,14 @@ class Walk:
                 self.touch(b, *a)
                 b.gas += 6*((a[1]+31)//32) if isinstance(a[1], int) else 0
                 b.free |= not isinstance(a[1], int)
-                return self.hashed(s, *a)
+                x = self.hashed(s, *a)
+                # The loops over a stored text compare such places, and with numbers they end. `seat` finds the hash again.
+                return term.literal(x) if (self.texts or self.olds) and x[0] == "hash" and len(x) == 2 and isinstance(x[1], int) and x[1] < 256 else x
             case "sload" | "tload":
-                return self.load(s, b, pc, name[0] == "t", a[0])
+                return self.load(s, b, pc, name[0] == "t", self.seat(a[0]))
             case "sstore" | "tstore":
                 t = name[0] == "t"
+                a[0] = self.seat(a[0])
                 if not t:
                     self.warm(s, b, ("store", a[0]), 2000)
                 s.stored.insert(0, (t, a[0], a[1]))
@@ -676,8 +690,8 @@ class Walk:
         if name == "mcopy":
             return s.memory.write(to, s.memory.read(at, n))
         if name == "codecopy":
-            if self.creation and isinstance(at, int) and at >= len(self.code):
-                return s.memory.write(to, [("calldata", at-len(self.code)+4, n)])
+            if self.creation and term.linear(at)[0] >= len(self.code):      # behind the code, also if an argument says where
+                return s.memory.write(to, [("calldata", term.add(at, 4-len(self.code)), n)])
             # The end of the code and what stands behind it. All of that is copied if the arguments of a creation belong to its code.
             head = self.code[at:] if self.creation and isinstance(at, int) else b""
             if head and ((rest := op("sub", n, len(head))) == op("sub", ("calldatasize",), 4) or isinstance(n, int) and n > len(head)):
@@ -716,6 +730,12 @@ class Walk:
             if t == transient and related(k, slot):
                 return None
 
+    def seat(self, slot):
+        """The slot as `hash(n) + k`, if `keccak` has made a number of it."""
+        if not (self.texts or self.olds) or not isinstance(slot, int) or slot < 2**64:
+            return slot
+        return next((term.add(("hash", n), slot-h) for h, n in SMALL.items() if 0 <= slot-h < 2**32), slot)
+
     def load(self, s, b, pc, transient, slot):
         if not transient:
             self.warm(s, b, ("store", slot), 2000)
@@ -726,6 +746,8 @@ class Walk:
         b.asked.append(("cell", (transient, slot), known))
         if known is not None:
             return known
+        if not transient and self.olds and (at := term.literal(slot)) in self.olds:
+            return self.olds[at]
         x = self.fresh(s, b, "tload" if transient else "load", slot)
         b.steps.append(("read", pc, x))
         s.stored.insert(0, (transient, slot, x))

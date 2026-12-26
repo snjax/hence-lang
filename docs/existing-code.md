@@ -126,12 +126,14 @@ A proxy is a contract of its own, and the certificate of the code behind it says
 | An address that another contract answers and that is called next | The interface answers with an endpoint, as in `move(address): Token` |
 | `unchecked { total += n; }`, and every sum before Solidity 0.8 without a library | `total = (total + n) % 2^256`, or `total += n` with an invariant that bounds it |
 | `immutable`, on a chain | The folder has the code of the chain in `chain.hex`. `runtime.hex` has zeros at these places, as the compiler made it, and the certificate covers every value |
+| `string` and `String[n]` | `String[n]`, where `n` is the greatest length that the code takes. The draft finds it, and reads the copying loops of any compiler by comparing the bytes for several lengths. An argument of the constructor without a limit gets `String[49152]`, because no creation is longer |
 | Changes before a call | The same order. The proof compares what a reentrant call sees |
 
 ## What has no words yet
 
 - answers of other contracts that are too short or too large for their type, which solc 0.4 and Vyper 0.2 accept
 - two reasons for one call: its own text if the other contract is silent, and the reason of the other one if it gave any, as in SafeERC20 of OpenZeppelin. The same holds for a text of its own if there is no contract at the address
+- a `string` argument of a method that takes any length, and the length of a stored text
 - the number of the block and the id of the chain
 - a fallback that answers unknown selectors, such as the one of WETH9
 - `delegatecall`, signed integers and arguments of type `bytes4`

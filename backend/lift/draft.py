@@ -9,12 +9,12 @@ import math
 import re
 
 from ..core.evm import hash_words, selector, topic
-from . import ends, families, meet, term, wide
+from . import ends, families, meet, term, texts, wide
 from .files import fails, paid, reason
 from .loops import EXACT
 from .memory import Memory, word
 from .term import MAX, WORD, mask, op, signed
-from .walk import PLAIN, Block, nodes, related
+from .walk import PLAIN, Block, Lost, nodes, related
 
 ONE = ("callvalue",)
 LOOKS = "extcodesize", "extcodehash"        # whether a contract is there
@@ -312,7 +312,8 @@ class Path:
         self.old = {}       # what was read before a call that let others in -> the Gate of this call
         self.said, self.kinds = {}, {}      # a word that a loop or a choice leaves -> its name, its type
         self.positive, self.zero, self.small = set(), set(), {}     # what is not zero, what is, and how many bits a word has at most
-        self.sizes, self.answers = {("calldatasize",): (4 + 32*len(inputs), MOST)}, {}     # lengths, and the calls: number -> (names, types)
+        self.sizes = {("calldatasize",): (draft.case.end if draft.case else 4 + 32*len(inputs), MOST)}      # lengths
+        self.answers = {}       # the calls: number -> (names, types)
         self.calls = {}     # the lines of the calls: number -> (text, place)
         self.moved = False  # whether the storage can be another one than at the start, because of a change that a call has seen or made
         self.spent = False  # whether a call could have moved ether, a static one cannot
@@ -468,6 +469,8 @@ class Path:
             if len(found) > 1:
                 raise Unsaid("a packed word is used as a whole")
             t = found[0]
+        if t["type"] in ("string", "bytes") or t["type"].startswith(("String[", "Bytes[")):
+            raise Unsaid(f"the length or the form of {t['name']}, and the language has no words for that")
         out = self.name(t, keys)
         for slot, value in self.loads.get(x, ()):
             other, theirs = self.tables(slot)
@@ -664,6 +667,11 @@ class Path:
             if (d := self.below(c)) is not None:
                 return f"{self.say(d[0])} {'>=' if truth else '<'} {self.say(d[1])}" if d[1] != 1 else f"{self.say(d[0])} {'!=' if truth else '=='} 0"
             return f"{self.say(c[1])} {'<' if truth else '>='} {self.say(c[2])}"
+        if k == "eq" and self.draft.case and all(isinstance(y, tuple) and y[0] in ("hash", "hashbytes") for y in c[1:]):
+            a, b = (self.draft.quoted(self, self.draft.case.text(y[1] if y[0] == "hashbytes" else [("word", z, 0, 32) for z in y[1:]]), False) for y in c[1:])
+            if a and b:
+                a, b = sorted((a, b), key=lambda x: (x not in self.draft.case.places, x))
+                return f"{a} {'==' if truth else '!='} {b}"
         if k == "eq":
             have = next((self.type(y) for y in c[1:] if isinstance(y, tuple)), "number")
             if isinstance(c[1], int) and have == "bool":
@@ -881,6 +889,7 @@ class Draft:
         self.judged = {}    # the line of a call -> what stands behind its `else`
         self.asked, self.lenient = {}, set()    # call -> (endpoint, signature), and those of them whose answer can be empty
         self.known = foreign(build)
+        self.case, self.limits, self.over, self.flows, self.vyper = None, {}, {}, set(), build.get("compiler", {}).get("name") == "vyper"     # for methods with texts, see texts.py
 
     def listed(self, names, hashed):
         """The event or error with this hash. If only a source declares it, the draft does so from now on."""
@@ -1005,7 +1014,7 @@ class Draft:
             m = {k: v for k, v in m.items() if k != "constant"} | {"stateMutability": "payable" if m.get("stateMutability") == "payable" else "nonpayable"}
         self.current, self.viewing = m["name"][:1].upper()+m["name"][1:], m.get("stateMutability") in ("view", "pure") or bool(m.get("constant"))
         self.outputs = [x for o in m["outputs"] for x in self.flat(o)]
-        return self.around(m, self.text(m, tree) or self.whole(tree, self.arguments(m)[0]))
+        return self.around(m, self.text(m, tree) or self.lengths(tree, self.arguments(m)[0]))
 
     def around(self, m, body):
         self.outputs = [x for o in m["outputs"] for x in self.flat(o)]
@@ -1040,7 +1049,7 @@ class Draft:
         """The constructor, or its head if nobody could follow it, with the reason WHY."""
         m = next((m for m in self.build.get("abi", []) if m.get("type") == "constructor"), {"inputs": []})
         self.outputs, self.building, self.current = [], True, "Constructor"
-        body = [f"    // TODO {why}"] if why else self.whole(tree, self.arguments(m)[0])
+        body = [f"    // TODO {why}"] if why else self.lengths(tree, self.arguments(m)[0])
         self.building = False
         head = f"  constructor({', '.join(self.arguments(m)[1])}){' payable' if (m.get('stateMutability') == 'payable' if why else paid(tree)) else ''}"
         return [f"{head} {{", *body, "  }"] if body else [f"{head} {{}}"]
@@ -1066,21 +1075,69 @@ class Draft:
             else:
                 many = [f"{name}[{i}]" for i in range(len(parts))] if len(parts) > 1 else [name]
                 names.append(f"{name}: {self.typed_at((self.current, name), x['type'])}")
+            if x["type"] == "string" and (self.current, name) in self.limits:
+                names[-1] = f"{name}: String[{self.longest(self.current, name)}]"
             for n, y in zip(many, parts):
                 inputs[at] = n, y["type"]
                 at += 32
         return inputs, names
 
-    @staticmethod
-    def typed(type):
+    def longest(self, method, name):
+        """The greatest length of a text that a method takes. A creation cannot be longer than 49152 bytes in all."""
+        return n if (n := self.limits[method, name]) is not None else 49152 if method == "Constructor" else 65535
+
+    def typed(self, type):
         if type in ("string", "bytes"):
-            return "String[256]"
+            return f"String[{max((self.longest(*x) for x in self.flows), default=256)}]"
         return "address" if type.startswith("contract ") else "uint8" if type.startswith("enum ") else type
 
-    def whole(self, tree, inputs):
+    def lengths(self, tree, inputs):
+        """The body of a method. If its loops hide what it does with texts, it is written for texts of fixed lengths, see texts.py."""
+        body = self.whole(tree, inputs)
+        names = [name for name, type in inputs.values() if type == "string"]
+        kept = {t["of"]: ((hash_words(x["root"]) if x["steps"] else x["root"])+x["offset"], int(x["type"][7:-1]) if x["type"].startswith("String[") else None)
+                for t in self.tables if "of" in t for x in self.tables if x["name"] == t["of"] and x["steps"] in ((), (("hash", 1),))}
+        if not tree.again or not any("// TODO" in x for x in body) or not names and not any(
+                "of" in t for _, _, slot, _ in families.accesses(tree) for t in families.match(self.tables, slot, self.way)[0]):
+            return body
+        find = lambda slot: families.match(self.tables, families.opened(slot, {}), self.way)
+        try:
+            for x in names:
+                def refused(n):
+                    case = texts.Case(inputs, {y: n if x == y else 0 for y in names}, {}, self.vyper, find)
+                    return refuses(tree.again(case.words, case.olds), {("calldatasize",): case.end})
+                if (self.current, x) not in self.limits:
+                    self.limits[self.current, x] = texts.limit(refused)
+            limits = {x: self.limits[self.current, x] for x in names}
+            if None in limits.values() and any(most for _, most in kept.values()):
+                for self.case in itertools.islice(texts.cases(inputs, limits, kept, self.vyper, find), 1):
+                    for line in self.whole(tree.again(self.case.words, self.case.olds), inputs):
+                        if (m := re.fullmatch(r" *(\w+) = (\w+)", line)) and limits.get(m[2], 0) is None and (most := kept.get(m[1], (0, None))[1]):
+                            limits[m[2]] = self.limits[self.current, m[2]] = most
+                            self.over[self.current, m[2]] = (f"    // TODO nobody checks the length of {m[2]}, and a text of more than {most} bytes goes beyond the end of {m[1]}")
+            free = [self.over[self.current, x] for x in names if (self.current, x) in self.over] + [f"    // TODO the code takes a text of any length for {x}, and String[n] has a limit" for x in names if limits[x] is None and not self.building]
+            some = []
+            for short in (None, lambda t: ends.straight(meet.once(t))):     # where ways meet, a value can be a part of one text or of another
+                found = set()
+                for self.case in texts.cases(inputs, limits, kept, self.vyper, find):
+                    found.add(tuple(self.whole(tree.again(self.case.words, self.case.olds), inputs, short)))
+                    if len(found) > 1:      # one of them can have the reason
+                        some = some or free + next((list(x) for x in found if any("// TODO" in y for y in x)), [])
+                        break
+                else:
+                    if found and not any("// TODO" in x for x in list(*found)):
+                        return free + list(*found)
+                    some = some or free + [x for y in found for x in y]
+            return some if len(some) >= len(body) else body     # with a gap of another kind, the way that says more, and here its true reason
+        except Lost:
+            return body
+        finally:
+            self.case = None
+
+    def whole(self, tree, inputs, short=None):
         """The body of a method."""
         out, self.behind, self.blocks, self.lets, self.parted, self.lone = [], {}, 20_000, 0, set(), {}
-        tree = self.short(tree)
+        tree = (short or self.short)(tree)
         self.homes = homes(tree)
         self.sums = {x for x in families.terms(tree) if x[0] == "sum" and 0 < x[1] < 2**32}
         for x in self.block(tree, Path(self, inputs), "    "):
@@ -1260,7 +1317,8 @@ class Draft:
                     continue
                 rest, plainly = list(topics[1:]), [i for i in e["inputs"] if not i["indexed"]]
                 data = self.words(pieces, 0, len(plainly))
-                args = [p.say(rest.pop(0) if i["indexed"] else data.pop(0), kind(i["type"])) for i in e["inputs"]]
+                shown = self.outward(p, pieces, [i["type"] for i in plainly], data)
+                args = [p.say(rest.pop(0), kind(i["type"])) if i["indexed"] else shown.pop(0) for i in e["inputs"]]
                 out.append(f"{pad}emit {e['name']}({', '.join(args)})")
             elif x[0] == "meet":
                 pass
@@ -1432,6 +1490,10 @@ class Draft:
                 self.meet(p, x, v)
         if e[0] == "return" and self.outputs:
             outs = self.outputs
+            if self.case and any(o["type"] == "string" for o in outs):
+                data = self.words(e[1], 0, len(outs))
+                values = self.outward(p, e[1], [o["type"] for o in outs], data)
+                return [*out, f"{pad}return " + (values[0] if len(values) == 1 else f"({', '.join(values)})")]
             if len(outs) == 1 and outs[0]["type"] in ("string", "bytes"):
                 data = b"".join(x for x in e[1] if isinstance(x, bytes))
                 if sum(len(x) if isinstance(x, bytes) else 0 for x in e[1]) < 64 or not all(isinstance(x, bytes) for x in e[1]):
@@ -1442,23 +1504,51 @@ class Draft:
             out.append(f"{pad}return " + (values[0] if len(values) == 1 else f"({', '.join(values)})"))
         return out
 
+    def outward(self, p, pieces, types, data):
+        """The values of an event or an answer that these bytes encode, where DATA has the first words."""
+        out, which = [None if t == "string" else p.say(x, kind(t)) for t, x in zip(types, data)], [i for i, t in enumerate(types) if t == "string"]
+        if which:
+            if not self.case:
+                raise Unsaid("a text that is no constant")
+            if (found := self.case.coded(pieces, which)) is None:
+                raise Unsaid("a text that is not encoded in the usual way")
+            for i, x in zip(which, found):
+                if (what := self.quoted(p, x)) is None:
+                    raise Unsaid("a text that is neither an argument, nor a field, nor a constant")
+                out[i] = what
+        return out
+
+    def quoted(self, p, what, goes=True):
+        """The expression for a text that texts.py has found, or None. If it GOES somewhere, its length counts for the types there."""
+        if what is None:
+            return None
+        sort, x = what
+        if sort == "text":
+            return f'"{x.decode()}"' if x.isascii() and x.decode().isprintable() and not set(x) & set(b'"\\') else None
+        if sort == "args" and goes:
+            self.flows.add((self.current, x))
+        return x if sort == "args" else p.name(next(t for t in self.tables if t["name"] == x), ())
+
     def changes(self, p, pad):
         out, last = [], {}
         for slot, value in p.stores:
             last[slot] = value
-        texts, parts = {}, {}
+        heads, parts, rest = {}, {}, {}
         for slot, value in last.items():
             found, keys = p.tables(slot)
             for t in found:
                 if "of" in t:
                     parts.setdefault(t["of"], []).append(value)
+                    rest.setdefault(t["of"], {})[keys[-1] if keys else 0] = value
                 elif t["type"].startswith(("string", "bytes", "String", "Bytes")) and t["type"][5:6] in ("", "g", "["):
-                    texts[t["name"]] = value
-        said = {k: constant(v, parts.get(k, ()), bool(self.build.get("compiler", {}).get("name") == "vyper")) for k, v in texts.items()}
+                    heads[t["name"]] = value
+        said = {k: None if (x := constant(v, parts.get(k, ()), self.vyper)) is None else f'"{x}"' for k, v in heads.items()}
+        if self.case:
+            said = {k: self.quoted(p, self.case.stored(heads[k], rest.get(k, {}))) or x for k, x in said.items()}
         for slot, value in last.items():
             found, keys = p.tables(slot)
             if said.get(name := found[0].get("of", found[0]["name"])) is not None:
-                out += [f'{pad}{p.name(found[0], keys)} = "{said[name]}"']*("of" not in found[0])
+                out += [f"{pad}{p.name(found[0], keys)} = {said[name]}"]*("of" not in found[0])
                 continue
             for t in found:
                 out += self.update(p, t, keys, slot, value, pad)

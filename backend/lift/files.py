@@ -113,10 +113,29 @@ def paid(tree):
     return False
 
 
+def again(run):
+    """RUN(texts, olds) with a memory. A draft is written more than once, and each time it asks for the same walks."""
+    done = {}
+
+    def walked(texts, olds):
+        key = frozenset(texts.items()), frozenset(olds.items())
+        if key not in done:
+            try:
+                done[key] = run(texts, olds)
+            except walk.Lost as e:
+                done[key] = e
+        if isinstance(done[key], walk.Lost):
+            raise done[key]
+        return done[key]
+    return walked
+
+
 def constructor(creation, build, walker=walk.Walk):
     """The tree of the constructor. It may use a fixed key that no method has, whose hash the compiler has computed as well."""
     families.study(creation, build)
-    return walker(creation, creation=True).run(None)
+    tree = walker(creation, creation=True).run(None)
+    tree.again = again(lambda texts, olds: walker(creation, creation=True, texts=texts).run(None))
+    return tree
 
 
 def lift(runtime, build, walker=walk.Walk, first=None):
@@ -137,6 +156,7 @@ def lift(runtime, build, walker=walk.Walk, first=None):
             w.used = False
             try:
                 trees[signature] = w.run(x)
+                trees[signature].again = again(lambda texts, olds, x=x: walker(runtime, fixed=rows, still=still, texts=texts, olds=olds).run(x))
                 bare[signature] = plain.run(x) if w.used else trees[signature]
             except walk.Lost as e:
                 if signature not in trees:
@@ -194,7 +214,7 @@ def lift(runtime, build, walker=walk.Walk, first=None):
 
 
 def step(s):
-    return {"map": s[1]} if s[0] == "map" else {"list": s[1]} if s[0] == "list" else {"row": s[1], "size": s[2]} if s[0] == "row" else {"field": s[1]}
+    return {"row": s[1], "size": s[2]} if s[0] == "row" else {s[0]: s[1]}
 
 
 # Hints
@@ -276,6 +296,8 @@ def entries(lifted, spec, link, slot=None):
             raise Unlinked(f"{name}: " + ("several tables fit: " + ", ".join(x["name"] for x in found) if found else f"the code has no table {wanted}")
                            + ". Name one under tables in link.json")
         x = found[0]
+        if any("hash" in s for s in x["steps"]):
+            raise Unlinked(f"{name}: it stands behind the hash of its place, as in Vyper up to 0.2.12, and the checker has no such table")
         if len(x["keys"]) != len(t["keys"]):
             raise Unlinked(f"{name} has {len(t['keys'])} keys, and {x['name']} of the code has {len(x['keys'])}")
         key = x["root"], json.dumps(x["steps"])
@@ -290,7 +312,7 @@ def entries(lifted, spec, link, slot=None):
             return {"entry": seen[key], "field": row["offsets"].index(offset), **more}
         if isinstance(t["value"], list) and t["value"][0] == "text":
             # Only Vyper has the first word of a text in the slot behind its length. An ABI calls both `string`.
-            apart = any(y["name"].startswith(f"{x['name']}_words_") for y in lifted["tables"])
+            apart = any(y["name"] == f"{x['name']}_words" and "row" in y["steps"][-1] for y in lifted["tables"])
             if x["type"] in ("string", "bytes") and not apart:
                 if t["value"][1] > 31:
                     raise Unlinked(f"{name}: a text of up to {t['value'][1]} bytes. The checker knows the form of Solidity for up to 31 bytes, String[31]")

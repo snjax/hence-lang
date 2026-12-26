@@ -1,8 +1,8 @@
 """Storage tables of compiled code: what the layout of the compiler says, and what the code itself does.
 
 A table is a path from a literal slot. {"map": "key-slot"} is keccak(key . here), as in Solidity, {"map": "slot-key"} is
-keccak(here . key), as in Vyper, {"list": n} is keccak(here) + n*i, {"row": n, "size": m} is here + n*i for i < m, and
-{"field": k} is here + k. The fields stand behind each other from the end of the path on.
+keccak(here . key), as in Vyper, {"list": n} is keccak(here) + n*i, {"hash": 1} is keccak(here), {"row": n, "size": m} is
+here + n*i for i < m, and {"field": k} is here + k. The fields stand behind each other from the end of the path on.
 """
 import itertools
 
@@ -64,7 +64,7 @@ def keys(slot, t):
 
 
 def back(x, root, steps):
-    last = max((i for i, s in enumerate(steps) if s[0] in ("map", "list")), default=None)
+    last = max((i for i, s in enumerate(steps) if s[0] in ("map", "list", "hash")), default=None)
     rows = [s for s in steps[0 if last is None else last+1:] if s[0] == "row"]
     x = term.add(x, sum(s[1] for s in steps[0 if last is None else last+1:] if s[0] == "field"), -1)
     if last is None:
@@ -461,7 +461,7 @@ def tables(build, trees, way):
             if t["shift"] == z:
                 t.setdefault("shown", []).append(by)
         for t in some:
-            if t.get("found") and t["shift"] == z and id(t) not in named and not any(u["name"] == name for u in out):
+            if t.get("found") and t["shift"] == z and id(t) not in named and not t["type"].lower().startswith(("string", "bytes[")) and not any(u["name"] == name for u in out):
                 named.add(id(t))
                 base, _, last = name.partition(".")
                 t.update(name=(t.get("near") or base) + (f".{last}" if last else ""), type=type, keys=kinds)
@@ -479,6 +479,12 @@ def strings(tables, build, trees):
         if len(head) != 1 or not head[0].get("found") or (head[0]["shift"], head[0]["bits"]) != (0, 256) and any(t is not head[0] and place(t) == place(head[0]) for t in tables):
             continue
         head, rest = head[0], [t for slot in slots for t in match(tables, slot)[0]]
+        if head["steps"][-1:] == (("list", 1),) and all(t is head for t in rest) and sorted({match(tables, slot)[1][-1:] for slot in slots}) == [(i,) for i in range(len(slots))] != [(0,)]:
+            # Vyper up to 0.2.12 puts a text behind the hash of its place, the length first.
+            tables[:] = [t for t in tables if t is head or place(t)[:2] != place(head)[:2] or not 0 <= t["offset"]-head["offset"] < len(slots)]
+            tables.append(head | dict(name=f"{m['name']}_words", type="bytes32", of=m["name"], steps=head["steps"][:-1] + (("hash", 1), ("field", head["offset"]+1), ("row", 1, len(slots)-1)), offset=0))
+            head.update(name=m["name"], type=f"{m['outputs'][0]['type'].capitalize()}[{32*(len(slots)-1)}]", steps=head["steps"][:-1] + (("hash", 1),), keys=head["keys"][:-1])
+            continue
         rest = list({id(t): t for t in rest if t is not head}.values())
         behind = head["steps"] + field(head["offset"]) if head["steps"] else (), head["root"] + (0 if head["steps"] else head["offset"])
         if any(not t.get("found") or t["type"] == "address" or not (
@@ -486,8 +492,15 @@ def strings(tables, build, trees):
                 0 < t["root"] + t["offset"] - head["root"] - head["offset"] <= len(rest)) for t in rest):
             continue
         head.update(name=m["name"], type=m["outputs"][0]["type"], shift=0, bits=256, keys=tuple(i["type"] for i in m["inputs"]))
+        words = dict(name=f"{m['name']}_words", type="bytes32", of=m["name"])
+        apart = [t for t in rest if t["steps"] == head["steps"]]
+        if apart:       # the words behind the length, one after the other, as a compiler that names them would show them
+            root, steps = (head["root"], head["steps"] + field(head["offset"]+1)) if head["steps"] else (head["root"]+head["offset"]+1, ())
+            tables.append(head | words | dict(root=root, steps=steps + (("row", 1, len(apart)),), offset=0, keys=head["keys"] + ("uint256",)))
+            tables[:] = [t for t in tables if not any(t is x for x in apart)]
+            head["type"] = f"{'String' if head['type'] == 'string' else 'Bytes'}[{32*len(apart)}]"
         for t in rest:
-            t.update(name=f"{m['name']}_words" + (f"_{t['root'] + t['offset'] - head['root'] - head['offset']}" if t["steps"] == head["steps"] else ""), type="bytes32", of=m["name"])
+            t.update(words)
 
 
 def place(t):
