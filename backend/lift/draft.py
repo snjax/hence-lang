@@ -679,7 +679,7 @@ class Draft:
                     if not bad.steps and bad.end[0] in ("revert", "invalid"):
                         plain = bad.end[0] == "revert"
                         if not (p.decided(c, truth) or plain and reason(bad.end[1]) == "empty" and self.implied(c, truth, p)):
-                            out.append(f"{pad}require {p.test(c, truth)}{self.otherwise(bad.end[1], p) if plain else '  // TODO otherwise the code takes all gas'}")
+                            out.append(f"{pad}require {p.test(c, truth)}{self.otherwise(bad.end[1], p) if plain else ' else invalid'}")
                         p.learn(c, truth)
                         b = good
                         break
@@ -800,7 +800,7 @@ class Draft:
         if e[0] == "revert":
             return [f"{pad}require false{self.otherwise(e[1], p)}"]
         if e[0] == "invalid":
-            return [f"{pad}require false  // TODO otherwise the code takes all gas"]
+            return [f"{pad}require false else invalid"]
         if e[0] not in ("return", "stop"):
             return [f"{pad}// TODO this way ends with {e[0]}"]
         out = self.changes(p, pad)

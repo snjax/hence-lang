@@ -56,8 +56,11 @@ elab "core_idle " name:ident " for " spec:ident runtime:ident hints:(loopsFrom)?
   liftTermElabM do
     let p ← evalAs Core.Spec (.const ``Core.Spec []) (.const spec [])
     let code ← bytes runtime
-    let cuts := priced p (Exec.Code.ofBytes code) (← loopsOf code hints)
-    discard <| define ((← getCurrNamespace) ++ name.getId) (.const ``Nat []) (mkNatLit (Exec.idleGas p code cuts fuel))
+    -- a check of one method says nothing about such calls
+    let gas ← if leftOut (hence.core.only.get (← getOptions)) "unknown selector" then pure 0 else do
+      let cuts := priced p (Exec.Code.ofBytes code) (← loopsOf code hints)
+      pure (Exec.idleGas p code cuts fuel)
+    discard <| define ((← getCurrNamespace) ++ name.getId) (.const ``Nat []) (mkNatLit gas)
 
 /-- `core_laws spec` is the list of the assumptions about others that this specification states and
 uses. A package that takes it over has them as premises. -/
@@ -176,9 +179,10 @@ elab "core_member " name:ident " : " source:ident spec:ident pkg:ident init:iden
     helps:(helpsFrom)? own:(tryingThis)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
-  let need := Exec.startGas P.runtime code Exec.startFuel
+  let uncreated := leftOut (hence.core.only.get (← getOptions)) "constructor"
+  let need := if uncreated then 0 else Exec.startGas P.runtime code Exec.startFuel
   unless ← sound name P code need P.spec.name do return
-  if own.isNone then if (← exemplify name (name.getId ++ `example) pkg init P code need none P.spec.name).isNone then return
+  if own.isNone && !uncreated then if (← exemplify name (name.getId ++ `example) pkg init P code need none P.spec.name).isNone then return
   let part := mkIdent (name.getId ++ `proof)
   elabCommand (← `(core_member $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]? $[$helps:helpsFrom]?))
   unless (← getEnv).contains ((← getCurrNamespace) ++ part.getId ++ `holds) do return
@@ -202,7 +206,9 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
     helps:(helpsFrom)? others:(membersWith)? own:(tryingThis)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
-  let need := Exec.startGas P.runtime code Exec.startFuel
+  -- A check of one method says nothing about the creation, and following its code can take long.
+  let uncreated := leftOut (hence.core.only.get (← getOptions)) "constructor"
+  let need := if uncreated then 0 else Exec.startGas P.runtime code Exec.startFuel
   unless ← sound name P code need do return
   let part := mkIdent (name.getId ++ `guarantee)
   let full := (← getCurrNamespace) ++ name.getId
@@ -220,7 +226,7 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
     evalAs Child (.const ``Child []) child
   let family := P.alone code need ++ family.toList
   unless ← separate name family do return
-  if own.isNone then if (← exemplify name (name.getId ++ `example) pkg init P code need).isNone then return
+  if own.isNone && !uncreated then if (← exemplify name (name.getId ++ `example) pkg init P code need).isNone then return
   elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]?
       $[$helps:helpsFrom]? $[$others:membersWith]?))
   unless (← getEnv).contains (full ++ `guarantee) do return

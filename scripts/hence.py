@@ -6,6 +6,7 @@
   hence verify SOURCE PACKAGE       check a package that you received against your own source
   hence prove PROPERTIES            prove the properties in a file, with --package DIR for the bytecode
   hence theorem [PROJECT]           check the theorems in Lean in PROJECT/theorems, with --package DIR for the bytecode
+  hence import INPUT WORK           draft a specification for a contract of solc or Vyper, and compare both
 
 hence COMMAND --help lists the options of a command.
 The guide is at https://hence-lang.org/docs/."""
@@ -61,6 +62,9 @@ def main(argv):
     if command == "theorem":
         import core_theorem
         return core_theorem.main(rest, "hence")
+    if command == "import":
+        import core_import
+        return core_import.main(rest, "hence")
     if command == "examples":
         return examples(rest)
     if command in (None, "help", "-h", "--help"):

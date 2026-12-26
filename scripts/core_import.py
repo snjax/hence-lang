@@ -1,0 +1,179 @@
+"""Describe a contract that already exists: its bytes stay as they are, and a specification is written for them.
+
+  hence import INPUT WORK      read what the bytes do, write a draft of the specification, and compare both
+  hence import WORK            compare again, after a change of WORK/NAME.hence or WORK/link.json
+
+INPUT is one of these:
+  a folder with runtime.hex, creation.hex and build.json, as in tests/compiled
+  a .sol or .vy file, with --compiler for the program that compiles it
+  the JSON output of solc or Vyper, or an artifact of Foundry
+
+WORK gets these files, lift.json (what the bytes do), NAME.hence (the draft), link.json (which stored table each field is)
+and report.json. A method with a line `// TODO` is not described yet. NAME.hence and link.json are yours: no later run
+changes them. The comparison runs both sides on Anvil. It finds mistakes and proves nothing: that does `hence verify`.
+The exit code is 0 if no difference is left and every method is described, 1 if something is left, 2 for a wrong input."""
+import argparse
+import json
+from pathlib import Path
+import signal
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from backend.lift import draft, families, files, walk
+
+
+class Unclear(Exception):
+    """The input does not say enough."""
+
+
+class Patient(walk.Walk):
+    """A method that takes too long stays open, and the others still get their draft."""
+    SECONDS = 10
+
+    def run(self, *what, **how):
+        def stop(*_):
+            raise walk.Lost(0, f"its paths take longer than {self.SECONDS} s")
+        before = signal.signal(signal.SIGALRM, stop)
+        signal.setitimer(signal.ITIMER_REAL, self.SECONDS, 1)
+        try:
+            return super().run(*what, **how)
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, before)
+
+
+def compiled(source, a):
+    """What the compiler says about one file, as its standard JSON."""
+    if source.suffix == ".vy":
+        settings = {"outputSelection": {"*": ["abi", "evm.bytecode.object", "evm.deployedBytecode.object", "evm.methodIdentifiers", "layout"]}}
+    else:
+        settings = {"outputSelection": {"*": {"*": ["abi", "metadata", "storageLayout", "evm.bytecode", "evm.deployedBytecode", "evm.methodIdentifiers"]}},
+                    "optimizer": {"enabled": a.runs is not None, "runs": a.runs or 200}, **({"viaIR": True} if a.via_ir else {})}
+    if a.evm:
+        settings["evmVersion"] = a.evm
+    asked = {"language": "Vyper" if source.suffix == ".vy" else "Solidity", "sources": {source.name: {"content": source.read_text()}}, "settings": settings}
+    run = subprocess.run([a.compiler, "--standard-json"], input=json.dumps(asked), capture_output=True, text=True)
+    try:
+        out = json.loads(run.stdout)
+    except ValueError:
+        raise Unclear((run.stderr or run.stdout).strip()[:500] or f"{a.compiler} gave no answer") from None
+    wrong = [e.get("formattedMessage", e["message"]) for e in out.get("errors", []) if e["severity"] == "error"]
+    if wrong:
+        raise Unclear(wrong[0].strip())
+    return out
+
+
+def collect(data, name):
+    """The two codes and build.json, in the format of tests/compiled."""
+    if "contracts" in data:
+        found = {(file, n): c for file, cs in data["contracts"].items() for n, c in cs.items() if code(c["evm"]["bytecode"]) and name in (None, n)}
+        if len(found) != 1:
+            raise Unclear("name one of the contracts with --name: "+", ".join(sorted({n for _, n in found})) if found else "there is no such contract with bytes")
+        [((source, name), c)] = found.items()
+        evm = c["evm"]
+    elif "abi" in data and "bytecode" in data:
+        c = data
+        meta = c.get("metadata") if isinstance(c.get("metadata"), dict) else json.loads(c.get("metadata") or c.get("rawMetadata") or "{}")
+        [(source, own)] = meta.get("settings", {}).get("compilationTarget", {"": name}).items()
+        name = name or own
+        if not name:
+            raise Unclear("say the name of the contract with --name")
+        evm = {"bytecode": c["bytecode"], "deployedBytecode": c["deployedBytecode"], "methodIdentifiers": c.get("methodIdentifiers", {})}
+    else:
+        raise Unclear("this is neither the output of a compiler nor an artifact of Foundry")
+    meta = c.get("metadata") or {}
+    meta = json.loads(meta) if isinstance(meta, str) and meta.startswith("{") else meta if isinstance(meta, dict) else {}
+    vyper = "layout" in c or source.endswith(".vy")
+    made, deployed = ({"object": x} if isinstance(x, str) else x for x in (evm["bytecode"], evm["deployedBytecode"]))
+    part = lambda x: {"sourceMap": x.get("sourceMap"), "functions": x.get("functionDebugData", {}), "linkReferences": x.get("linkReferences", {})}
+    settings = {k: v for k, v in meta.get("settings", {}).items() if k in ("evmVersion", "viaIR", "optimizer")}
+    build = {"contract": name, "build": "", "language": "Vyper" if vyper else "Solidity",
+             "compiler": {"name": "vyper" if vyper else "solc", "version": meta.get("compiler", {}).get("version") or data.get("compiler", "")},
+             "settings": settings, "sources": {"0": source}, "abi": c["abi"],
+             "methods": {k: v.removeprefix("0x").zfill(8) for k, v in evm["methodIdentifiers"].items()},
+             "storageLayout": c.get("storageLayout") or c.get("layout"),
+             "runtime": {**part(deployed), "immutables": deployed.get("immutableReferences", {})}, "creation": part(made)}
+    return code(deployed), code(made), build
+
+
+def code(x):
+    x = x if isinstance(x, str) else x.get("object", "")
+    if "__" in x:
+        raise Unclear("the bytes have a gap for a library that is not linked")
+    return x.removeprefix("0x")
+
+
+def start(a):
+    """Fill the new folder. Gives the name of the contract."""
+    work = a.work
+    if work.exists() and any(work.iterdir()):
+        raise Unclear(f"{work} is not empty. Without INPUT, `import {work}` compares what is there")
+    if a.input.is_dir():
+        build = json.loads(p.read_text()) if (p := a.input/"build.json").exists() else {"contract": a.name or a.input.name, "abi": []}
+        texts = {n: p.read_text() for n in ("runtime.hex", "creation.hex") if (p := a.input/n).exists()}
+    else:
+        if a.input.suffix in (".sol", ".vy") and not a.compiler:
+            raise Unclear("say with --compiler which program compiles this file")
+        runtime, creation, build = collect(compiled(a.input, a) if a.compiler else json.loads(a.input.read_text()), a.name)
+        texts = {"runtime.hex": runtime+"\n", "creation.hex": creation+"\n"}
+    if "origin" in build and "creation.hex" in texts:
+        import core_compare
+        creation, arguments = core_compare.split(build, bytes.fromhex(texts["creation.hex"].strip().removeprefix("0x")))
+        if arguments:
+            build["arguments"], texts["creation.hex"] = arguments.hex(), creation.hex()+"\n"
+    lifted, trees = files.lift(bytes.fromhex(texts["runtime.hex"].strip().removeprefix("0x")), build, Patient)
+    way = families.order([x[2] for t in trees.values() for x in families.accesses(t)])
+    tables, first = families.tables(build, trees, way), None
+    broken = (RecursionError, LookupError, TypeError, AttributeError, ValueError, ArithmeticError)
+
+    def lost(method, e):
+        lifted["problems"].append({"method": method, "pc": getattr(e, "pc", 0), "why": getattr(e, "why", f"no draft: {type(e).__name__}")})
+    if "creation.hex" in texts:
+        try:
+            first = Patient(bytes.fromhex(texts["creation.hex"].strip().removeprefix("0x")), creation=True).run(None)
+            draft.draft(build, {}, tables, way, first, lifted)
+        except (walk.Lost, *broken) as e:
+            first = lost("constructor", e)
+    try:
+        text = draft.draft(build, trees, tables, way, first, lifted)
+    except broken:      # One method that has no draft leaves the others theirs.
+        good = {}
+        for signature, tree in trees.items():
+            try:
+                draft.draft(build, {signature: tree}, tables, way, None, lifted)
+                good[signature] = tree
+            except broken as e:
+                lost(signature, e)
+        text = draft.draft(build, good, tables, way, first, lifted)
+    work.mkdir(parents=True, exist_ok=True)
+    for n, x in {**texts, "build.json": json.dumps(build, indent=1)+"\n", "lift.json": json.dumps(lifted, indent=1)+"\n",
+                 "link.json": "{}\n", f"{build['contract']}.hence": text}.items():
+        (work/n).write_text(x)
+
+
+def main(argv, prog="hence"):
+    import core_compare
+    ap = argparse.ArgumentParser(prog=f"{prog} import", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("input", type=Path, metavar="INPUT")
+    ap.add_argument("work", type=Path, nargs="?", metavar="WORK")
+    ap.add_argument("--name", help="the contract, if there are several")
+    ap.add_argument("--compiler", metavar="PROGRAM", help="solc or vyper, for a source file")
+    ap.add_argument("--runs", type=int, help="turn the optimiser of solc on, for this many runs")
+    ap.add_argument("--via-ir", action="store_true")
+    ap.add_argument("--evm", metavar="VERSION", help="the EVM version for the compiler")
+    core_compare.options(ap)
+    a = ap.parse_args(argv)
+    try:
+        if a.work:
+            start(a)
+        return core_compare.run(a.work or a.input, a)
+    except (Unclear, OSError, ValueError) as e:
+        print(f"{prog} import: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

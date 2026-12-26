@@ -219,11 +219,21 @@ def W.mkUn (op : Un) : W → W
   | .lit n => .lit (op.eval (n % modulus))
   | a => .un op a
 
-/-- A counter that goes down by constants stays one difference, however often the loop ran. -/
+/-- A mask that is at least as wide as what a shift leaves of a word. -/
+def covers (m n : Nat) : Bool := let k := (m % modulus).log2+1; m % modulus = 2^k-1 && 256 ≤ n % modulus+k
+
+/-- A counter that goes down by constants stays one difference, however often the loop ran. The upper part of a word of the
+input has one form, whether the code shifts or divides, and whether it masks what is left or not. -/
 def W.mkBin (op : Bin) (a b : W) : W :=
   match op, a, b with
   | op, .lit x, .lit y => .lit (op.eval (x % modulus) (y % modulus))
   | .sub, .bin .sub a (.lit x), .lit y => .bin .sub a (.lit ((x+y) % modulus))
+  | .div, .word b off, .lit y =>
+    if y % modulus = 2^(y % modulus).log2 then .bin .shr (.lit (y % modulus).log2) (.word b off) else .bin .div (.word b off) (.lit y)
+  | .and, .lit m, .bin .shr (.lit n) (.word b off) =>
+    if covers m n then .bin .shr (.lit n) (.word b off) else .bin .and (.lit m) (.bin .shr (.lit n) (.word b off))
+  | .and, .bin .shr (.lit n) (.word b off), .lit m =>
+    if covers m n then .bin .shr (.lit n) (.word b off) else .bin .and (.bin .shr (.lit n) (.word b off)) (.lit m)
   | op, a, b => .bin op a b
 
 def W.mkIte (c a b : W) : W :=
@@ -236,6 +246,14 @@ theorem W.mkUn_den (ρ : Val) (op : Un) (a : W) :
   · rw [den,den,Nat.mod_eq_of_lt (Un.eval_lt _ _)]
   · rw [den]
 
+omit H in
+theorem covers_and {m n x : Nat} (h : covers m n = true) (small : x < modulus) : x >>> (n % modulus) &&& (m % modulus) = x >>> (n % modulus) := by
+  simp only [covers,Bool.and_eq_true,decide_eq_true_eq] at h
+  rw [h.1,Nat.and_two_pow_sub_one_eq_mod]
+  refine Nat.mod_eq_of_lt ?_
+  rw [Nat.shiftRight_eq_div_pow,Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _),← Nat.pow_add]
+  exact Nat.lt_of_lt_of_le small (Nat.pow_le_pow_right (by decide) (by omega))
+
 theorem W.mkBin_den (ρ : Val) (op : Bin) (a b : W) :
     (mkBin op a b).den ρ = op.eval (a.den ρ) (b.den ρ) := by
   unfold mkBin
@@ -246,6 +264,21 @@ theorem W.mkBin_den (ρ : Val) (op : Bin) (a b : W) :
     generalize a.den ρ = n
     unfold modulus
     omega
+  · next b off y =>
+    split
+    · next h =>
+      have small : (y % modulus).log2 < modulus := Nat.lt_of_le_of_lt (Nat.log2_le_self _) (Nat.mod_lt _ (by decide))
+      simp only [den,Bin.eval]
+      rw [Nat.mod_eq_of_lt small,Nat.shiftRight_eq_div_pow,← h]
+    · simp only [den]
+  · next m n b off =>
+    split
+    · next h => simp only [den,Bin.eval]; rw [Nat.and_comm,covers_and h (read_lt 32 _)]
+    · simp only [den]
+  · next n b off m =>
+    split
+    · next h => simp only [den,Bin.eval]; rw [covers_and h (read_lt 32 _)]
+    · simp only [den]
   · rw [den]
 
 theorem W.mkIte_den (ρ : Val) (c a b : W) :

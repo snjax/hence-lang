@@ -73,9 +73,12 @@ def reason(pieces):
 
 def idle(w, known):
     """The most gas of an input that selects no method. A dispatcher compares the selector with numbers or takes a place in a
-    table from it, so neighbours of the known ones and many small numbers reach every way through it. None if one goes on into a loop."""
+    table from it, so neighbours of the known ones and many small numbers reach every way through it. None if one goes on into a loop or gets lost."""
     probes = {0, 2**32-1, *range(256)} | {(s+d) % 2**32 for s in known for d in (-1, 1)}
-    trees = [w.run(s) for s in sorted(probes-known)] + [w.run(s << 8, brief=True) for s in range(256)] + [w.run(None, data=False)]
+    try:
+        trees = [w.run(s) for s in sorted(probes-known)] + [w.run(s << 8, brief=True) for s in range(256)] + [w.run(None, data=False)]
+    except walk.Lost:
+        return None
     prices = [price(t) for t in trees]
     return None if None in prices else max(prices)
 
@@ -86,10 +89,10 @@ def paid(tree):
     return c != ("callvalue",) and not (c and c[0] == "or" and ("callvalue",) in c)
 
 
-def lift(runtime, build):
+def lift(runtime, build, walker=walk.Walk):
     """What is in lift.json, and the tree of each method."""
     rows = families.fixed(build)
-    w, methods, trees, problems = walk.Walk(runtime, fixed=rows), [], {}, []
+    w, methods, trees, problems = walker(runtime, fixed=rows), [], {}, []
     known = {s: int(x, 16) for s, x in build.get("methods", {}).items()}
     if not known:
         known = {f"0x{x:08x}": x for x in sorted(walk.constants(runtime))}

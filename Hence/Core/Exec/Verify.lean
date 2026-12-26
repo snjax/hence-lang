@@ -524,6 +524,10 @@ private def pathName (index j : Nat) (label : String) (l : Exec.Leaf) : String :
 private def chosenBy (filter name : String) : Bool :=
   (filter.splitOn "|").any fun part => (name.splitOn part).length > 1
 
+/-- Whether the option `hence.core.only` names a method, and not this entry. Then nobody has to know the paths of the entry. -/
+def leftOut (filter title : String) : Bool :=
+  !filter.isEmpty && (filter.splitOn "|").all fun part => part.startsWith " " && part.endsWith ", " && part != s!" {title}, "
+
 /-- Whether an earlier version has the same path, and nothing else is to be said about it: it does nothing `bad` and keeps to
 the `claim`. -/
 private def repeated (before : List Exec.Leaf) (bad : Exec.Leaf → Option String) (claim : Nat) (l : Exec.Leaf) : Bool :=
@@ -790,7 +794,9 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
   let mut parts : Array Expr := .replicate ways.length default
   let mut proofs : Array (Expr × Expr) := .replicate ways.length default
   let known ← s.learnt
-  let walked : Array (Except String (List Exec.Leaf)) := (ways.map fun (w,_) => Exec.listed code fuel (s.start w)).toArray
+  let only := hence.core.only.get (← getOptions)
+  let walked : Array (Except String (List Exec.Leaf)) := (ways.map fun (w,_) =>
+    if leftOut only (wayName w) then .ok [] else Exec.listed code fuel (s.start w)).toArray
   -- Too many paths of one method are known before the others are proved, which can take long. Otherwise nothing happens here, also
   -- if something is open, since a partial check leaves out paths and goes on.
   let mut full := false
@@ -810,6 +816,9 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
   let common ← s.common code ways walked before
   -- Methods first. Other calldata can run into a faulty method, which should be named.
   for (w,i) in ways.drop 2 ++ ways.take 2 do
+    if leftOut only (wayName w) then
+      s.debts.modify (·.push {reason := "condition", method := some (wayName w), path := "", pc := 0, goal := "skipped"})
+      continue
     let method := s.root ++ (`method).appendIndexAfter i
     let flow := s.root ++ (`flow).appendIndexAfter i
     let ((label,sig,way) : String × Option String × Expr) ← match w with
@@ -914,6 +923,9 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
 /-- Proves `P.Built init need`. -/
 def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need : Nat) :
     TermElabM Unit := do
+  if leftOut (hence.core.only.get (← getOptions)) "constructor" then
+    s.debts.modify (·.push {reason := "condition", method := "constructor", path := "", pc := 0, goal := "skipped"})
+    return
   s.crowded [("constructor",s.P.spec.creation)]
   let method := s.root ++ `constructor
   let flow := s.root ++ `constructor_flow
