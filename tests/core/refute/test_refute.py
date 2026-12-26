@@ -61,6 +61,7 @@ STATEMENTS = {
 # time is enough.
 # Lasts: 14 of 24 runs found it in 120 s, whatever the search was told. So six of them all fail about once in a hundred times.
 # SameTokenPool: 7 of 12 runs. Covered: 8 of 18.
+# Helps: 12 of 12, so two of three is enough. It was 9 of 12 while the attempts with the contract's own address stood in place of others.
 # The joint case Curve: 13 of 24 runs, 7 of 12 for one statement and 6 of 12 for the other.
 HITS = {"Lasts":(1,6),"SameTokenPool":(1,5),"Covered":(1,6),"Curve":(1,6)}
 CASES = [("NoArbitrage","BadPool",True),("NoArbitrage","GrossPool",True),("NoArbitrage","FairPool",False),
