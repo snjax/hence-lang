@@ -795,16 +795,19 @@ class Gate(unittest.TestCase):
                 self.run_suite(fault)
 
     def test_same_theorem(self):
-        """Counters in the names of native evaluations do not matter, their number and all else does."""
+        """Counters in the names of native evaluations do not matter, their number and all else does.
+        Why no fields share a slot, only build knows."""
         ax = "_private._stdin.0._native.native_decide.ax"
         said = dict(theorem="Certificate.verified", tactics="compiled", solvers=["q1"], axioms=["propext"],
+                    storage=dict(shared=[], asked=True, apart=["pay()"]),
                     native=[f"{ax}_164_64", f"{ax}_3", "Certificate.spec.parsed._native.native_decide.ax_1_1"])
-        again = dict(said, tactics="interpreted", solvers=["q2", "q3"],
+        again = dict(said, tactics="interpreted", solvers=["q2", "q3"], storage=dict(shared=[]),
                      native=[f"{ax}_164_69", f"{ax}_4", "Certificate.spec.parsed._native.native_decide.ax_1_1"])
         self.assertTrue(core_suite.same(said, again))
         for change in (dict(native=again["native"][:2]), dict(native=again["native"] + [f"{ax}_5"]),
                        dict(native=again["native"][:2] + ["Certificate.other._native.native_decide.ax_1_1"]),
-                       dict(axioms=["propext", "sorryAx"]), dict(theorem="Certificate.member")):
+                       dict(axioms=["propext", "sorryAx"]), dict(theorem="Certificate.member"),
+                       dict(storage=dict(shared=[["last", "total"]]))):
             with self.subTest(change=change):
                 self.assertFalse(core_suite.same(said, dict(again, **change)))
 
@@ -843,7 +846,7 @@ class Gate(unittest.TestCase):
                 core_suite.joined(self.root / name)
 
     def test_what_two_runs_may_differ_in(self):
-        said = {"theorem": "t", "axioms": ["propext"], "native": ["ax_1"], "solvers": ["q_1"], "tactics": "compiled"}
+        said = {"theorem": "t", "axioms": ["propext"], "native": ["ax_1"], "solvers": ["q_1"], "tactics": "compiled", "storage": {"shared": []}}
         self.assertTrue(core_suite.same(said, said | {"native": ["ax_2"], "solvers": ["q_2", "q_3"], "tactics": "interpreted"}))
         for key, value in (("theorem", "u"), ("axioms", ["propext", "other"])):
             self.assertFalse(core_suite.same(said, said | {key: value}))
