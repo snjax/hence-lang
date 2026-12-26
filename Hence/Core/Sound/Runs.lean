@@ -979,8 +979,7 @@ theorem Certificate.mined {ms : List Talk} (cert : Certificate cs) {before : Lis
     ∃ l s, Explained asked l ⟨k,s⟩ F ∧ Complete cs l ∧ Born cs ms s ∧ ∀ c C, (c,C) ∈ r → (c,C) ∈ s :=
   have ⟨l,s,past,full,kept,born⟩ := run.history cert safe r fun a C m => by
     obtain ⟨_,_,_,_,at_⟩ := standing.rests a C m
-    rw [show j.ledger.code a = C.package.runtime from at_.code]
-    exact cert.code C (standing.known a C m)
+    exact at_.code.solid (cert.code C (standing.known a C m))
   ⟨l,s,cert.exact standing sub past safe,full,born,kept⟩
 
 end

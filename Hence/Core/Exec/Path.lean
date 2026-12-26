@@ -523,13 +523,14 @@ theorem Answer.native {ms : List String} {m : Message} {b : Outcome} (came : beg
       split at is_ <;> cases is_
       unfold EVM.words at le
       omega
-  refine ⟨it.gas,size,?_,?_,?_,?_,?_,?_⟩ <;> rw [j]
+  refine ⟨it.gas,size,?_,?_,?_,?_,?_,?_,?_⟩ <;> rw [j]
   · exact ⟨rfl,fun _ => rfl,words,rfl,rfl,rfl,fun _ h => h⟩
   · change (m.target == m.target || _) = true; simp
   · exact fun x h => (Bool.or_eq_true ..).mpr (.inr h)
   · exact sized
   · exact fun _ h => h
   · exact Nat.le_refl _
+  · exact fun _ => rfl
 
 /-- No other code has seen this call. The machine refused it or answered it itself. -/
 structure Unheard (me : Address) (ms : List String) (p : Process) (T : Call) (b : Outcome) (v : Talk) : Prop where
@@ -1387,7 +1388,7 @@ theorem Stage.echo (sc : Scene P asked me φ ρ) {helps : List Help} (known : c.
   have left_ : (a.echo p ρ).gasLeft = (ticket p (a.message ρ)).child.gas - (15 + 3*EVM.words a.n) := by
     unfold Echoed.echo; dsimp only; rw [ite_eq_right poor]
   refine .inr ⟨_,s.pay cost t,false,hs,ag,⟨same.sent,same.outer,same.epoch,same.brief,same.aids⟩,⟨n,_,run,sub⟩,wf',path',Nat.lt_of_lt_of_le pos more,
-    at'.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,?_,?_,?_,?_,?_,(ag.kept scope h.kept).grow same.epoch same.brief,?_,?_,?_,?_,
+    at'.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,?_,?_,?_,?_,?_,(ag.kept scope h.kept).grow same.epoch same.brief,?_,?_,?_,?_,?_,
     h.bound,loops.more more,fun x m => Sent.within_more (h.sents x (same.sent ▸ m)) more,h.pays.agree ag,
     h.excused.agree ag (fun i m => (h.excused i m).1) same.aids more (Nat.le_add_right _ _)⟩
   · rw [ag.frame,equal]
@@ -1407,6 +1408,7 @@ theorem Stage.echo (sc : Scene P asked me φ ρ) {helps : List Help} (known : c.
   · change CodeStays _ (Val.world _ t.outer); rw [same.outer,ag.world _ h.outer,ag.base]; exact h.stays
   · change Sound.supply (Val.world _ t.outer).ledger.balance < _; rw [same.outer,ag.world _ h.outer]; exact h.ether
   · change (Val.world _ t.outer).ledger.state.timestamp = _; rw [same.outer,ag.world _ h.outer,ag.base]; exact h.time
+  · exact ag.purse h.outer h.sents h.purse same.outer same.sent
 
 set_option maxHeartbeats 1600000 in
 /-- Every instruction of the machine is a turn of the executor, which does not

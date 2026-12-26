@@ -209,7 +209,7 @@ theorem Open.Past.limits {P : Package} [Hash] {asked : List EVM.Bytes} {me : Wor
   intro l mem ks fit
   obtain ⟨_,fair,past⟩ := past
   obtain ⟨t,reached,there⟩ := past s here
-  rw [Package.houses_same (housed l mem) here.phase.2.1 there.phase.2.1 here.phase.2.2 there.phase.2.2 fit]
+  rw [Package.houses_same (housed l mem) here.phase.2.1 there.phase.2.1 (here.fixed _ rfl) (there.fixed _ rfl) here.phase.2.2 there.phase.2.2 fit]
   exact reached.limits limited fair l mem ks fit
 
 end Hence.Core

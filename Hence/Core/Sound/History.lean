@@ -1210,7 +1210,7 @@ theorem _root_.Hence.Core.Storage.Represents.wider {L : Layout} {before : List B
 theorem _root_.Hence.Core.Package.At.wider {P : Package} {before : List Bytes} {x : Account} {s : Spec.State} (h : P.At before x (.idle s))
     (wf : P.layout.WellFormed) (sub : ∀ b ∈ before, b ∈ asked) (safe : ¬ Collides H P.layout.risk asked) :
     P.At asked x (.idle s) :=
-  ⟨h.code,h.words,h.brief,h.quiet,h.keyed,h.phase.1,h.phase.2.1.wider wf sub safe,h.phase.2.2⟩
+  ⟨h.code,h.fixed,h.words,h.brief,h.quiet,h.keyed,h.phase.1,h.phase.2.1.wider wf sub safe,h.phase.2.2⟩
 
 theorem Standing.since {F : Origins} (a : Address) (C : Child) (S : Spec.State → Prop) (s : Spec.State) (_ : C ∈ cs)
     (o : F a C = some S) (here : S s) : Since C.package a (F a C) s := by
