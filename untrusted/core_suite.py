@@ -415,11 +415,12 @@ def same(said, report):
     """Two runs must prove the same theorem. The paths of a method are proved in parallel, so the proofs
     can use other answers of the solver. Lean numbers native evaluations as it declares them, also in
     parallel. So their names count without the numbers at the end, each as often as it occurs.
-    Only build knows why no fields share a slot."""
+    Only build knows why no fields share a slot or stand in the code, and for which fields it left out a search."""
     def fixed(data):
         native = sorted(re.sub(r"(_\d+)+$", "", name) for name in data["native"])
-        storage = {k: v for k, v in data["storage"].items() if k not in ("apart", "asked")}
-        return data | {"tactics": None, "solvers": None, "native": native, "storage": storage}
+        storage = {k: v for k, v in data["storage"].items() if k not in ("apart", "asked", "parted", "stored")}
+        engraved = {k: v for k, v in data.get("engraved", {}).items() if k != "untried"}
+        return data | {"tactics": None, "solvers": None, "native": native, "storage": storage, "engraved": engraved}
     return fixed(said) == fixed(report)
 
 

@@ -24,6 +24,7 @@ class Options:
     weights: dict = field(default_factory=dict)     # expected calls per method
     search: bool = False        # compile at several prices of a byte and keep the best for each method
     fixed: bool = True          # fields that only the constructor writes stand in the code
+    stored: tuple = ()          # except these, each as its family and its field
 
     @property
     def weight(self):
@@ -641,7 +642,7 @@ class Build:
             program.library[name] = library[name].creation, len(self.tail)
         self.fixed = {}         # fields that stand in the code, see fixed.py
         if places is None and options.fixed:
-            self.fixed = engraved(program, self.names)
+            self.fixed = engraved(program, self.names, options.stored)
         self.places = places or layout.allocate(program.families.values(), usage(program), options.packing, self.fixed, program.rows)
         # One shared value check is cheaper to deploy, one per method is cheaper to run.
         free = [m for m in program.methods if m.mutability != "payable"]
@@ -725,9 +726,9 @@ class Build:
         return out
 
 
-def engraved(program, names):
+def engraved(program, names, stored=()):
     """The fields that stand in the code, see fixed.py."""
-    return fixed.choose(program, opt.simplify(opt.inline(program, founder(program).body, names), names), names)
+    return fixed.choose(program, opt.simplify(opt.inline(program, founder(program).body, names), names), names, stored)
 
 
 def compile(program, options=None, places=None, library=None):

@@ -180,6 +180,12 @@ compiled = None
 # Lean limits the search by the memory that it allocates, and interpreted tactics allocate up to 1.8 times as much as compiled
 # ones. With the same limit verify would refuse what build has proved. In thousands of heartbeats for each path.
 PATIENCE = 2_000_000
+# After so many hard questions of one path the proof ends where another layout can still help. Each of them can take both solvers
+# 20 seconds, which the budget of the path does not count. Whether there was an answer does not matter: that can depend on the
+# machine, and the layout must not.
+QUESTIONS = 96
+# Up to so many fields in the code are taken out of it one at a time if a proof stays open.
+FEW = 4
 
 
 def tactics(wanted, program="core", make=False):
@@ -770,9 +776,10 @@ def endless(part):
     return None
 
 
-def check(main, others, limit, first, clock=None, alone=False, scope=None, search=False):
+def check(main, others, limit, first, clock=None, alone=False, scope=None, search=False, questions=0):
     """Run the certificate. Returns what its theorem says or raises Rejected. With `alone` it only looks
-    for a fault of `main` and returns nothing. With a `scope` it does this too, but only there, and never returns."""
+    for a fault of `main` and returns nothing. With a `scope` it does this too, but only there, and never returns. A path of `main`
+    ends the run after so many hard QUESTIONS, or never with 0."""
     alone = alone or scope is not None
     own = len(main.runtime) - sum(len(p.creation) for p in others if p.name in main.children)
     if (first and others and not main.replaces and not alone and own < sum(len(p.runtime) for p in others)
@@ -800,7 +807,8 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
         try:
             with alive(main.name, progress):
                 # Lean names a file after its path below the root, and names in the report begin with that.
-                out, err, code, short = bounded("--json", f"--root={tmp}", f"-Dweak.hence.core.progress={progress}", path)
+                out, err, code, short = bounded("--json", f"--root={tmp}", f"-Dweak.hence.core.progress={progress}",
+                                                f"-Dweak.hence.core.questions={questions}", path)
         except KeyboardInterrupt:
             raise KeyboardInterrupt(unfinished(progress.read_text() if progress.exists() else "")) from None
         done = progress.read_text(errors="replace") if progress.exists() else ""
@@ -918,8 +926,9 @@ def unfinished(progress):
 
 
 def meant(row):
-    """What a row of Lean says about the state after the call in the words of the source, see Hence/Core/Exec/Blame.lean."""
-    return {k: row[k] for k in ("invariants", "unknown", "example") if row.get(k) is not None}
+    """What a row of Lean says about the state after the call in the words of the source, see Hence/Core/Exec/Blame.lean.
+    `questions` is there if the path ended at the limit of hard questions."""
+    return {k: row[k] for k in ("invariants", "unknown", "example", "questions") if row.get(k) is not None}
 
 
 DECLARED = r"\b(invariant|state|entity|external|transition|constructor|event|error|const|abi)\b"
@@ -1381,7 +1390,7 @@ def surrounded(found, family):
     return callees, deployment
 
 
-def verify(source, package, limit, callees=(), first=False, clock=None, scope=None, search=False):
+def verify(source, package, limit, callees=(), first=False, clock=None, scope=None, search=False, questions=0):
     main = member(source, package)
     if scope and (main.version or main.replaces):
         raise ValueError("a contract with upgrades is always checked as a whole")
@@ -1396,7 +1405,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
     if main.replaces and (main.hints.get("calls") or main.hints.get("loops")):
         raise Rejected("unsupported", "a version that replaces another one cannot call other contracts or have loops yet")
     try:
-        found = check(main, others, limit, first, clock, scope=scope, search=search)
+        found = check(main, others, limit, first, clock, scope=scope, search=search, questions=questions)
     except Rejected as exc:
         placed(exc.open, main.files)
         raise
@@ -1538,12 +1547,13 @@ def offspring(source, version, folder, callees, *options):
     return [*pairs.values()]
 
 
-def written(folder, out, second, text, example):
-    """Writes what the compiler has made into FOLDER and returns the hints."""
+def written(folder, out, second, text, example, reasons=None):
+    """Writes what the compiler has made into FOLDER and returns the hints. REASONS says what an open proof has changed: `parted`
+    why no fields share a slot, and `stored` why the fields that only the constructor writes do not stand in the code."""
     from backend.core import ir
     (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
     (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
-    hints = out.hints | ({"example": example} if example else {}) | ({"kept": out.program.kept} if out.program.kept else {})
+    hints = out.hints | ({"example": example} if example else {}) | ({"kept": out.program.kept} if out.program.kept else {}) | (reasons or {})
     (folder / "hints.json").write_text(json.dumps(hints, indent=1) + "\n")
     (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
     if second:
@@ -1555,13 +1565,47 @@ def written(folder, out, second, text, example):
     return hints
 
 
-def crowded(out, exc):
-    """Whether a slot for each field can help a proof that stayed open. Only Lean leaves a proof open. A package that is missing
-    or too much gas needs something else. With an example that breaks a rule the source is wrong, whatever the layout. After a
-    run that lacked time or memory this stays open: the layout must not depend on the machine."""
-    shares = any(len(word) > 1 for family in out.program.families.values() for word in family.words)
+def shares(out):
+    """Whether fields share a storage slot."""
+    return any(len(word) > 1 for family in out.program.families.values() for word in family.words)
+
+
+def stuck(exc):
+    """Whether another code can help a proof that stayed open. Only Lean leaves a proof open. A package that is missing
+    or too much gas needs something else. With an example that breaks a rule the source is wrong, whatever the code. After a
+    run that lacked time or memory this stays open: the code must not depend on the machine."""
     proofs = any(row.get("reason") in ("condition", "layout") and not row.get("contract") for row in exc.open)
-    return shares and proofs and not exc.short and not any(row.get("example") for row in exc.open)
+    return proofs and not exc.short and not any(row.get("example") for row in exc.open)
+
+
+def simpler(out, hints, exc):
+    """What the compiler can do without where a proof stays open, in the order in which it is tried: fields that share a slot,
+    each field in the code if there are few, all of these, and both. Each comes with the fields that go back into the storage,
+    and with the reasons for the package. Of the fields in the code the one with the fewest places goes first, since the calls
+    lose the least by it. Which method stayed open does not matter: that can depend on what else the machine does."""
+    from backend.core.hints import named
+    methods = sorted({row["method"] for row in exc.open if row.get("method")})
+    most = max((row["questions"] for row in exc.open if row.get("questions")), default=0)
+    reason = lambda fields: {"fields": fields, "methods": methods} | ({"questions": most} if most else {})
+    parted = {"parted": reason(together(hints["places"]))} if shares(out) else {}
+    count = Counter((family, field) for _, _, (family, field, _) in out.holes)
+    stored = lambda fields: {"stored": reason([named(out.program, *f) for f in fields])}
+    fields = sorted(count, key=lambda f: (count[f], f))
+    ways = [((), parted)] if parted else []
+    if 1 < len(fields) <= FEW:
+        ways += [((f,), stored([f])) for f in fields]
+    if fields:
+        ways.append((tuple(fields), stored(fields)))
+    return ways + ([(tuple(fields), parted | stored(fields))] if parted and fields else [])
+
+
+def changed(reasons):
+    """What the user hears when another attempt begins."""
+    where = [f"where fields share a slot ({'; '.join(map(', '.join, reasons['parted']['fields']))})"] if "parted" in reasons else []
+    where += [f"where the code has what only the constructor writes ({', '.join(reasons['stored']['fields'])})"] if "stored" in reasons else []
+    most = next(iter(reasons.values())).get("questions")
+    return (f"a proof stays open {' and '.join(where)}" + f", since one path asks {most} hard questions" * bool(most) + ". "
+            + ("Each field gets a slot of its own now, which --apart does at once" if "stored" not in reasons else "Each of them gets a slot now"))
 
 
 def made(source, folder, limit, callees, first, clock, runs, address, example, scope, apart=False):
@@ -1587,8 +1631,8 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
         if address is not None and places:
             raise Rejected("unsupported", "a version that replaces another one cannot use a library yet")
 
-        def compiled(packing):
-            options = codegen.Options(packing=packing) if runs is None else codegen.Options(packing=packing, runs=runs, search=True)
+        def compiled(packing, stored=()):
+            options = codegen.Options(packing=packing, stored=stored, **({} if runs is None else {"runs": runs, "search": True}))
             if address is None:
                 made = codegen.compile(program, options, places=places, library=library), None, None
             else:
@@ -1614,25 +1658,38 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
         raise rejected from exc
     (folder / "source.hence").write_bytes(joined(source).encode())
     (folder / "abi.json").write_text(interface(source))
-    hints = written(folder, out, second, text, example)
+    hints, kept, reasons = written(folder, out, second, text, example), (), {}
     try:
         try:
-            report = verify(source, folder, limit, callees, first, clock, scope, search=True)
-            if not apart and (closer := share.closer(out.program, codegen.Options(packing=True), spec)):
-                placed([at for row in closer for at in row["limits"]], version["files"])
-                report["storage"]["closer"] = closer
+            limited = QUESTIONS if shares(out) or out.holes else 0
+            report = verify(source, folder, limit, callees, first, clock, scope, search=True, questions=limited)
         except Rejected as exc:
-            if not crowded(out, exc):
+            ways = simpler(out, hints, exc) if stuck(exc) else []
+            for n, (kept, reasons) in enumerate(ways, 1):
+                last = n == len(ways)
+                try:
+                    out, *rest = compiled(not apart and "parted" not in reasons, kept)
+                except (ir.IRError, Rejected):
+                    if last:
+                        raise exc from None
+                    continue
+                print(f"{spec['name']}: {changed(reasons)}", file=sys.stderr, flush=True)
+                hints = written(folder, out, *rest, example, reasons)
+                try:
+                    # only the last attempt tells the user what is open, so each other one ends at the first open condition
+                    report = verify(source, folder, limit, callees, first or not last, clock, scope, search=True, questions=0 if last else QUESTIONS)
+                    break
+                except Rejected as other:
+                    if last or not stuck(other):
+                        raise
+            else:
                 raise
-            try:
-                plain = compiled(False)
-            except (ir.IRError, Rejected):
-                raise exc from None
-            print(f"{spec['name']}: a proof stays open where fields share a slot. Each field gets a slot of its own now, "
-                  "which --apart does at once", file=sys.stderr, flush=True)
-            hints = written(folder, *plain, example)
-            report = verify(source, folder, limit, callees, first, clock, scope, search=True)
-            report["storage"]["apart"] = sorted({row["method"] for row in exc.open if row.get("method")})
+        if "parted" in reasons:
+            report["storage"]["apart"] = reasons["parted"]["methods"]
+        report["storage"] |= reasons
+        if not apart and "parted" not in reasons and (closer := share.closer(out.program, codegen.Options(packing=True, stored=kept), spec)):
+            placed([at for row in closer for at in row["limits"]], version["files"])
+            report["storage"]["closer"] = closer
         if apart:
             report["storage"]["asked"] = True
         if names := choose.untried(out, codegen.Options(search=runs is not None)):

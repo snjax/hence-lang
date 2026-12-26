@@ -3,7 +3,8 @@
     python3 -B scripts/test_core_apart.py
 
 If a proof stays open and there is no example against the source, the driver gives each field a slot of its own and proves that
-code. With --apart it does so at once. Here the proofs are replaced by answers, so the tests do not depend on what the prover can
+code. With --apart it does so at once. Fields that only the constructor writes stand in the code, and they get slots for the same
+reason. Here the proofs are replaced by answers, so the tests do not depend on what the prover can
 do today, except the one that proves both codes of a contract.
 """
 from contextlib import redirect_stderr, redirect_stdout
@@ -49,6 +50,28 @@ CHOICES = """contract Choices {
     who = caller
   }
 }
+"""
+# Two fields that can share a slot, and one that only the constructor writes.
+OWNED = SHARED.replace("Shared", "Owned").replace("  external", "  state owner: address\n  constructor() { owner = caller }\n  external").replace(
+    "require", "require caller == owner && ")
+ALONE_OWNED = """contract AloneOwned {
+  state owner: address
+  state total: UInt
+  constructor() { owner = caller }
+  external put(n: UInt) {
+    require caller == owner
+    total = n
+  }
+}
+"""
+# The code of the second method reads the owner once more.
+TWO_OWNED = ALONE_OWNED.replace("AloneOwned", "TwoOwned").replace("  constructor() {", "  state first: UInt\n  constructor() { first = now").replace(
+    "== owner", "== owner && n != first")[:-2] + "  external clear() { require caller == owner total = 0 }\n}\n"
+# A solver that finds every question hard, except the one whether it is there.
+SILENT = """#!/bin/sh
+while read -r number question; do
+  case "$question" in "(assert true)") echo "$number sat"; echo easy;; *) echo "$number unknown"; echo hard;; esac
+done
 """
 ALONE = """contract Alone {
   state total: UInt
@@ -140,7 +163,75 @@ class Apart(unittest.TestCase):
         out, tried, said = self.build(SHARED, [{}], None)
         self.assertEqual((out, tried), ("apart", [True, False]))
         self.assertIn("a slot of its own", said)
-        self.assertEqual(self.report["storage"], {"apart": ["put(uint128)"]})
+        self.assertNotIn("the solvers", said)
+        self.assertEqual(self.report["storage"], {"apart": ["put(uint128)"], "parted": {"fields": [["last", "total"]], "methods": ["put(uint128)"]}})
+
+    def test_the_report_names_the_hard_questions(self):
+        out, tried, said = self.build(SHARED, [{"questions": 25}], None)
+        self.assertEqual((out, tried), ("apart", [True, False]))
+        self.assertIn("(last, total), since one path asks 25 hard questions", said)
+        self.assertEqual(self.report["storage"]["parted"]["questions"], 25)
+
+    def attempts(self, source, *answers, **options):
+        """For each code that was to be proved: whether fields share a slot, whether one stands in the code, whether the first open
+        condition ends the run, and the limit of hard questions. Then the storage of the report, or what stayed open."""
+        tried, answers, self.engraved = [], list(answers), (kept := [])
+
+        def verify(source, folder, limit, callees, first, *_, questions=0, **__):
+            places = json.loads((folder / "hints.json").read_text())["places"].values()
+            tried.append((any(p.get("shift") for p in places), any("code" in p for p in places), first, questions))
+            kept.append([name for name, p in json.loads((folder / "hints.json").read_text())["places"].items() if "code" in p])
+            if (row := answers.pop(0)) is not None:
+                refusal = core.Rejected("condition", "open", "put(uint128)")
+                refusal.open = [OPEN | {"method": "put(uint128)"} | row]
+                raise refusal
+            return {"methods": [], "example": None, "storage": {}, "engraved": {}}
+        with TemporaryDirectory() as tmp, patch.object(core, "verify", verify), redirect_stderr(StringIO()) as said:
+            source_, package = Path(tmp) / "C.hence", Path(tmp) / "package"
+            source_.write_text(source)
+            try:
+                out = core.build(source_, package, core.BLOCK, **options)["storage"]
+                hints = json.loads((package / "hints.json").read_text())
+                self.assertEqual({k: v for k, v in out.items() if k in ("parted", "stored")}, {k: hints[k] for k in ("parted", "stored") if k in hints})
+            except core.Rejected as exc:
+                out = exc.open[0]["goal"]
+        self.assertEqual(answers, [], "fewer proofs than expected")
+        return out, tried, said.getvalue()
+
+    def test_an_open_proof_gives_the_fields_in_the_code_slots(self):
+        out, tried, said = self.attempts(ALONE_OWNED, {"questions": core.QUESTIONS}, None)
+        self.assertEqual(tried, [(False, True, False, core.QUESTIONS), (False, False, False, 0)])
+        self.assertEqual(out, {"stored": {"fields": ["owner"], "methods": ["put(uint128)"], "questions": core.QUESTIONS}})
+        self.assertIn(f"only the constructor writes (owner), since one path asks {core.QUESTIONS} hard questions. Each of them gets a slot now", said)
+        out, tried, _ = self.attempts(ALONE_OWNED, {"goal": "first"}, {"goal": "second"})
+        self.assertEqual((out, len(tried)), ("second", 2))
+
+    def test_few_fields_leave_the_code_one_at_a_time(self):
+        for n, (left, stored) in enumerate([(["first", "owner"], None), (["owner"], ["first"]), (["first"], ["owner"]), ([], ["first", "owner"])]):
+            out, tried, _ = self.attempts(TWO_OWNED, *[{}] * n, None)
+            self.assertEqual((sorted(self.engraved[-1]), out.get("stored", {}).get("fields")), (left, stored))
+            self.assertEqual([(first, limit) for *_, first, limit in tried], [(False, core.QUESTIONS), *[(True, core.QUESTIONS)] * 2, (False, 0)][:n+1])
+        with patch.object(core, "FEW", 1):
+            self.attempts(TWO_OWNED, {}, None)
+            self.assertEqual(list(map(sorted, self.engraved)), [["first", "owner"], []])
+
+    def test_shared_slots_go_first_then_the_fields_in_the_code_then_both(self):
+        most, reason = core.QUESTIONS, {"methods": ["put(uint128)"]}
+        parted, stored = {"parted": reason | {"fields": [["last", "total"]]}}, {"stored": reason | {"fields": ["owner"]}}
+        steps = [(True, True, False, most), (False, True, True, most), (True, False, True, most), (False, False, False, 0)]
+        for n, kept in enumerate(({}, parted | {"apart": reason["methods"]}, stored, parted | stored | {"apart": reason["methods"]})):
+            out, tried, said = self.attempts(OWNED, *[{}] * n, None)
+            self.assertEqual((out, tried, said.count("a proof stays open")), (kept, steps[:n+1], n))
+        self.assertEqual(self.attempts(OWNED, *[{}] * 3, {"goal": "last"})[:2], ("last", steps))
+
+    def test_apart_leaves_only_the_fields_in_the_code(self):
+        out, tried, _ = self.attempts(OWNED, {}, None, apart=True)
+        self.assertEqual(tried, [(False, True, False, core.QUESTIONS), (False, False, False, 0)])
+        self.assertEqual((out["asked"], out["stored"]["fields"]), (True, ["owner"]))
+
+    def test_another_code_does_not_help_a_wrong_source(self):
+        for row in {"example": {"calls": []}}, {"reason": "gas"}, {"contract": "Other"}:
+            self.assertEqual(self.attempts(OWNED, row | {"goal": "first"})[0], "first")
 
     def test_the_option_gives_each_field_a_slot_at_once(self):
         self.assertEqual(self.build(SHARED, None, apart=True), ("apart", [False], ""))
@@ -160,6 +251,39 @@ class Apart(unittest.TestCase):
                     self.assertEqual(self.build(CHOICES, None, runs=runs, apart=apart)[:2], ("apart", [False]) if apart else ("shared", [True]))
                     self.assertGreater(len(tried), 1)
                     self.assertEqual(any(tried), not apart)
+
+    def test_a_path_with_hard_questions_ends_and_gives_each_field_a_slot(self):
+        for kept in [], ["keeper"]:
+            with self.subTest(kept=kept):
+                self.hard(kept)
+
+    def hard(self, kept):
+        """This one asks Lean too, with a solver that finds every question hard. The last attempt has no limit, and the real solvers."""
+        limits, real = [], core.check
+
+        def check(*args, questions=0, **more):
+            limits.append(questions)
+            # the second code is proved with the real solvers
+            with patch.object(core_solvers, "find", (lambda: str(silent)) if questions else find):
+                return real(*args, questions=questions, **more)
+        find, said = core_solvers.find, StringIO()
+        with TemporaryDirectory() as tmp:
+            source, package, silent = (Path(tmp) / x for x in ("Choices.hence", "package", "silent"))
+            source.write_text(CHOICES if not kept else CHOICES.replace("free = 100", "free = 100 keeper = caller").replace(
+                "  state who", "  state keeper: address\n  state who").replace("require", "require caller == keeper && "))
+            silent.write_text(SILENT)
+            silent.chmod(0o755)
+            with patch.object(core, "check", check), patch.object(core, "QUESTIONS", 1), redirect_stderr(said):
+                report = core.build(source, package, core.BLOCK)
+            hints = json.loads((package / "hints.json").read_text())
+        self.assertEqual(limits, [1, 1, 1, 0] if kept else [1, 0])
+        self.assertEqual((report["status"], report["storage"]["shared"]), ("verified", []))
+        self.assertNotIn("engraved", report)
+        self.assertEqual(kept, ["keeper"] if "stored" in hints else [])
+        for reason in ("parted", "stored") if kept else ("parted",):
+            self.assertEqual(report["storage"][reason], hints[reason])
+            self.assertEqual(hints[reason]["questions"], 1)
+        self.assertEqual(said.getvalue().count("one path asks 1 hard questions"), len(limits) - 1)
 
     def test_both_codes_are_proved(self):
         """This one asks Lean. The package keeps the choice, and `verify` finds the places in it."""
@@ -259,10 +383,15 @@ class Apart(unittest.TestCase):
         said = lambda storage, **more: " ".join(core_explain.slots({"storage": storage, "upgradeable": None, "upgrade": None} | more))
         self.assertEqual(said({"shared": [["low", "high"]]}), "Fields that share a slot: low, high.")
         self.assertIn("a proof stays open: put(uint128)", said({"shared": [], "apart": ["put(uint128)"]}))
+        long = said({"shared": [], "apart": ["put(uint128)"], "parted": {"fields": [["low", "high"]], "methods": ["put(uint128)"], "questions": 25}})
+        self.assertIn("share a slot (low, high), a proof stays open: put(uint128). One path asks 25 hard questions.", long)
         self.assertIn("told so with --apart", said({"shared": [], "asked": True}))
         for key in ("upgradeable", "upgrade"):
             self.assertIn("an upgrade cannot take over shared slots yet", said({"shared": []}, **{key: {"method": "next()"}}))
         self.assertEqual(said({"shared": []}), "")
+        kept = said({"shared": [["low", "high"]], "stored": {"fields": ["owner"], "methods": ["put(uint128)"], "questions": 96}})
+        self.assertIn("Fields that share a slot: low, high. Only the constructor writes owner, and still they have slots.", kept)
+        self.assertIn("a proof stays open: put(uint128). One path asks 96 hard questions.", kept)
 
     def test_a_limit_with_one_bit_too_many(self):
         self.assertEqual(self.build(LIMITS.format("UInt", "<= 2^128", "<= 2^128"), None), ("apart", [False], ""))

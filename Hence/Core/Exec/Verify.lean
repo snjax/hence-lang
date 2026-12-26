@@ -169,7 +169,13 @@ def audit (root : Name) (again : Bool := false) : MetaM Unit := do
 def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM Unit) : TermElabM Unit := do
   let goal ← mkFreshExprSyntheticOpaqueMVar type
   Core.Tactic.Undecided.enter
-  let rest ← Tactic.run goal.mvarId! do run (← Tactic.getMainGoal); Tactic.setGoals []
+  let run : TermElabM (List MVarId) := Tactic.run goal.mvarId! do run (← Tactic.getMainGoal); Tactic.setGoals []
+  -- what ends a path at its limit of questions has passed all attempts, and here it is an open condition like any other
+  let rest ← controlAt CoreM fun back => show CoreM _ from fun c s => do
+    try back run c s catch e =>
+      if e.isInterrupt && (← (Core.Tactic.Undecided.tired : CoreM Bool) c s) then
+        throw (.error .missing m!"the path has asked {← (Core.Tactic.Undecided.hard : CoreM Nat) c s} hard questions, which is its limit")
+      throw e
   unless rest.isEmpty do throwError "open"
   theorem_ name type goal
 
@@ -216,6 +222,8 @@ structure Debt where
   line : Option Nat := none
   /-- What the condition means for the final state, see `Blame`. -/
   about : List (String × Json) := []
+  /-- The path ended at the limit `hence.core.questions`, and that ends the run as well: who sets it does something else then. -/
+  tired : Bool := false
 
 def Debt.json (d : Debt) : Json := Json.mkObj <| d.about ++ (d.line.toList.map fun n => ("line",toJson n)) ++ [("contract",(d.contract.map Json.str).getD .null),("reason",d.reason),
   ("method",match d.method with | some m => m | none => Json.null),("path",d.path),("pc",d.pc),
@@ -333,7 +341,7 @@ private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (e
         let some p := done[i]? | break
         p.resolve (← (act ()).toBaseIO) : BaseIO _)
   try
-    if hence.core.first.get (← getOptions) then
+    if hence.core.first.get (← getOptions) || 0 < hence.core.questions.get (← getOptions) then
       let mut left := done.toList.zipIdx
       while !left.isEmpty do
         let tasks := left.map fun (p,i) => p.result?.map ((i,·))
@@ -354,7 +362,7 @@ private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (e
 def Debt.say (d : Debt) (ref : Syntax) (report : MessageData) : MetaM Unit := do
   logErrorAt ref report
   logInfoAt ref m!"hence-open {d.json.compress}"
-  if hence.core.first.get (← getOptions) then throwErrorAt ref "stopped at the first open condition"
+  if hence.core.first.get (← getOptions) || d.tired then throwErrorAt ref "stopped at the first open condition"
 
 def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := do
   s.debts.modify (·.push d)
@@ -616,6 +624,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
         | .ok ds => return ds
         | .error e => throwError "the proof cannot be kept: {e}"
       let mut out : Outcome := {debts := owed}
+      let mut posed := 0
       if locked && owed.isEmpty then
         budget <| solve (tag "path") (← condition leaf (.const ``Exec.Basis.closed [])) held
         out := {decls := ← proof_}
@@ -649,10 +658,13 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
             let some run := goal (tag "leaf") (tag "tables") l
               | throwError "on this path the code does not refuse a call that selects no method. Whether a call can take it was not examined"
             stage "path" <| budget <| solve (tag "path") (← condition leaf (basis tables)) run
+            posed := ← Core.Tactic.Undecided.hard
             out := {decls := ← proof_}
           catch e =>
+            let (tired,most) := (← Core.Tactic.Undecided.tired,← Core.Tactic.Undecided.hard)
             setEnv base
-            out := {debts := [({debt with goal := ← e.toMessageData.toString, about := Blame.about e.toMessageData},
+            let about := if tired then [("questions",toJson most)] else Blame.about e.toMessageData
+            out := {debts := [({debt with goal := ← e.toMessageData.toString, about, tired},
               m!"{at_}: open condition{also}{indentD (← addMessageContextFull e.toMessageData)}")]}
           if let some p := promise then p.resolve out.debts.isEmpty
         if let some fit := fit then
@@ -675,25 +687,28 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
             out := {debts := [({debt with reason := if first then "layout" else "condition", goal, about := Blame.about e.toMessageData},
               m!"{at_}: {if first then part else "open condition"}{indentD (← addMessageContextFull e.toMessageData)}")]}
         -- nothing is owed for a path that no call takes, whatever it does with the lock
-        if !out.debts.isEmpty then
+        let tired := out.debts.any (·.1.tired)
+        if !out.debts.isEmpty && !tired then
           try
             budget (part := 6) <| solve (tag "path") (← condition leaf (.const ``Exec.Basis.void [])) (idle (tag "leaf"))
             out := {decls := ← proof_, void := true}
           catch _ => setEnv base
         -- a path that the invariants exclude can read places that the layout does not know
-        if let (false,some tables,some known) := (out.debts.isEmpty,glimpse,known) then
+        if let (false,some tables,some known) := (out.debts.isEmpty || tired,glimpse,known) then
           try
             budget (part := 6) <| solve (tag "path") (← condition leaf (excluded tables)) (barred (known (tag "leaf") (tag "glimpse") l))
             out := {decls := ← proof_}
           catch _ => setEnv base
       let ms := (← IO.monoMsNow) - start
       trace[Hence.core] "{at_}: {ms} ms"
-      say s!"{name}\n  {if out.debts.isEmpty then "proved" else "open"} after {ms} ms, {((← work)-spent)/1000} beats"
+      let asked := if posed = 0 then "" else s!"\n  asked {posed} hard questions"
+      say s!"{name}\n  {if out.debts.isEmpty then "proved" else "open"} after {ms} ms, {((← work)-spent)/1000} beats{asked}"
       return {out with messages := ← Core.getMessageLog, traces := ← getTraces}
   let old := (← getTraces).size
   let said := (← Core.getMessageLog).toList.length
   let lists ← IO.mkRef #[]
-  together jobs (!·.debts.isEmpty) fun i out => do
+  let first := hence.core.first.get (← getOptions)
+  together jobs (fun out => if first then !out.debts.isEmpty else out.debts.any (·.1.tired)) fun i out => do
     -- a job starts with the messages and traces that were there before
     for m in out.messages.toList.drop said do modifyThe Core.State fun s => {s with messages := s.messages.add m}
     modifyTraces fun ts => (out.traces.toArray.extract old out.traces.size).foldl (·.push ·) ts
@@ -1205,7 +1220,9 @@ private def Session.demands (s : Session) : TermElabM Unit := do
 
 /-- What the bytes of one contract prove by themselves. `alone` says that its constructor makes no
 calls. -/
-private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need : Nat) (closed := false) : TermElabM Unit := do
+private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need : Nat) (closed := false) : TermElabM Unit :=
+    -- the limit of questions is for the contract that can still get another layout, and not for the others of its family
+    withOptions (fun o => if s.contract.isSome then hence.core.questions.set o 0 else o) do
   let root := s.root
   s.demands
   unless decide (s.P.Affordable code need) do
@@ -1215,7 +1232,7 @@ private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need :
   try s.creation (root ++ `built) init code need catch e =>
     -- a constructor that is left out is no reason to stop
     let all := (hence.core.only.get (← getOptions)).isEmpty && (hence.core.since.get (← getOptions)).isEmpty
-    if hence.core.first.get (← getOptions) && all then throw e else logException e
+    if (hence.core.first.get (← getOptions) || (← s.debts.get).any (·.tired)) && all then throw e else logException e
   s.runtime (root ++ `runtime) true closed
   s.settle
   prove (root ++ `affordable) (← mkAppM ``Package.Affordable #[s.package,.const init [],mkNatLit need])
