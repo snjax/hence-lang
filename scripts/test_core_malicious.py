@@ -154,10 +154,10 @@ def compiled(source, place, attack, callees):
 class Attack(SimpleNamespace):
     """`code` maps places to code, `hints` changes the hints, and `why` names the part of the theorem that excludes it. With
     `success` the refusal counts only if the way to a successful end is open too, and not some way to a failure alone. `first`
-    changes the hints of the version before, and `callee` is an attack on the package of the certified callee. With `late` nothing but the type check of Lean stops the package, so no condition is named."""
-    def __init__(self, name, code=None, hints=None, why="", harmless=False, success=None, late=False, first=None, callee=None):
+    changes the hints of the version before, and `callee` is an attack on the package of the certified callee."""
+    def __init__(self, name, code=None, hints=None, why="", harmless=False, success=None, first=None, callee=None):
         success = why in (REST, ENTRY, SPARE, LOGS, ANSWER) if success is None else success
-        super().__init__(name=name, code=code or {}, hints=hints, why=why, harmless=harmless, success=success, late=late, first=first, callee=callee)
+        super().__init__(name=name, code=code or {}, hints=hints, why=why, harmless=harmless, success=success, first=first, callee=callee)
 
 
 def store(slot, value="1"):
@@ -422,7 +422,7 @@ V2 = [
     Attack("an entry of the new table that is hashed", {"success": f"0 0 MSTORE 5 32 MSTORE {EVIL} 64 MSTORE {store('96 0 KECCAK ' + str(2**161) + ' OR')}"}, why=ENTRY),
     Attack("another code in the seat", {"success": store(SEAT, f"{3 * WIDE + EVIL}")}, why=VERSION),
     Attack("a new table that the hints do not call empty", hints=lambda h: h["move"].update(blank=[]), why=VERSION),
-    Attack("a new table where the old one was", hints=lambda h: h["move"]["places"].update({"$new.count": h["move"]["places"]["old"]}), why=VERSION, late=True),
+    Attack("a new table where the old one was", hints=lambda h: h["move"]["places"].update({"$new.count": h["move"]["places"]["old"]}), why=VERSION),
     Attack("a delegate call of its own", {"entry": when(f"CALLER {EVIL} EQ", "0 0 100 0 4 CALLDATALOAD GAS DELEGATECALL STOP")}, why=MACHINE),
     # The numbers of the three layouts.
     Attack("wide records in the second version", hints=lambda h: h["layout"].update(fieldBits=161), why=HASH),
@@ -685,7 +685,7 @@ def judged(attack, reason, rows):
     ways = [r for r in rows if str(r.get("path")).startswith("success")]
     row = (ways if attack.success and ways else rows or [{}])[0]
     right = reason is None if attack.harmless else reason in ("layout", "unsupported", "hints", "gas", "callee", "bytes") or \
-        attack.late and reason == "crash" and "Application type mismatch" in str(rows) or reason == "condition" and (ways or not attack.success)
+        reason == "condition" and (ways or not attack.success)
     return bool(right), f"{row.get('method')} {row.get('path')}: {' '.join(str(row.get('goal')).split())}"
 
 

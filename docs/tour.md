@@ -95,11 +95,11 @@ contract Seats {
 sell(uint256), line 8, success 2.3
     The call can break the invariant in line 3: free + sold <= 500
     For example with
-      n = 2
-      sold 0 → 2, free 499
+      n = 3
+      sold 0 → 3, free 498
 ```
 
-The numbers are a state and a call that break the rule: with 499 free seats and 2 more sold there would be 501. `success 2.3` says where the proof stopped, and you do not need it.
+The numbers are a state and a call that break the rule: with 498 free seats and 3 more sold there would be 501. `success 2.3` says where the proof stopped, and you do not need it.
 
 ## 4. Let Hence find the value
 

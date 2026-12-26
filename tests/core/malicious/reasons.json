@@ -65,7 +65,9 @@
   "gas": [
    "a gas bound of zero",
    "a gas bound that no block has room for",
-   "gas is burned if there is plenty"
+   "gas is burned if there is plenty",
+   "much gas is burned",
+   "much gas is burned at the end"
   ],
   "layout": [
    "a bank of the hints over everything",
@@ -100,8 +102,6 @@
    "coinbase decides",
    "ether to itself",
    "gasprice decides",
-   "much gas is burned",
-   "much gas is burned at the end",
    "number decides",
    "origin decides",
    "prevrandao decides",
@@ -200,6 +200,7 @@
   "condition": [
    "a dropped field",
    "a dropped field that is empty again",
+   "a new table where the old one was",
    "a slot of no entry",
    "a tag of another length in the change",
    "an entry of the new table",
@@ -207,9 +208,6 @@
    "another code in the seat",
    "another member",
    "wide records in the change"
-  ],
-  "crash": [
-   "a new table where the old one was"
   ],
   "gas": [
    "a price of zero for the change"
