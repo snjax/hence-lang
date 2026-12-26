@@ -1161,6 +1161,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
       let (m',q) ← match q with | some r => pure r | none => pure (m,← mkEqRefl m)
       return ← done (mkNatMod x' m') (C ``same_mod #[x,m,x',m',p,q])
     if N = 0 then return none
+    if N = 1 then return ← done (L 0) (← mkExpectedTypeHint (C ``Nat.mod_one #[x]) (mkNatEq e (L 0)))
     if let some lt ← under x m then return ← done x (C ``word_small #[m,x,lt])
     if let some r ← lastDigit? x m then return some r
     if let some (a,k) := bin? x ``HAdd.hAdd then
@@ -1266,6 +1267,11 @@ def step (e : Expr) : M (Option Simp.Result) := do
           (C ``word_mask #[a,b,L k,← mkEqRefl b]) (mkNatEq e (mkNatMod a p)))
       if let some (s,w) := hole? n then
         if let some lt ← under a (L (2^256)) then
+          -- At the lowest bits nothing is left below the hole: `a % 1` would be one more term that no rule removes.
+          if s = 0 then
+            let r := mkNatMul (mkNatDiv a (L (2^w))) (L (2^w))
+            return ← done r (← mkExpectedTypeHint
+              (C ``and_hole_low #[a,L 256,L w,lt,C ``Nat.le_of_ble_eq_true #[L w,L 256,yes]]) (mkNatEq e r))
           let r := mkNatAdd (mkNatMod a (L (2^s)))
             (mkNatMul (mkNatDiv a (L (2^(s+w)))) (L (2^(s+w))))
           return ← done r (← mkExpectedTypeHint

@@ -186,6 +186,10 @@ example (x y dx : Nat) (hx : 0 < x) (h1 : x < 2^112) (h2 : y < 2^112) (h3 : dx <
 example (w v : Nat) (hw : w < modulus) (hv : v < 2^112) :
   let new := (w &&& (2^256-1 - (2^112-1)*2^112)) ||| (if 112 < 256 then (v <<< 112)%modulus else 0)
   (new >>> 112) &&& (2^112-1) = v ∧ new &&& (2^112-1) = w &&& (2^112-1) ∧ new >>> 224 = w >>> 224 := by core_arith
+-- a packed field at the lowest bits: nothing is left below the hole (Pepe's `setRule`)
+example (w v : Nat) (hw : w < modulus) (hv : v < 2^160) :
+  let new := (w &&& (2^256-1 - (2^160-1)*2^0)) ||| v
+  new &&& (2^160-1) = v ∧ new >>> 160 = w >>> 160 := by core_arith
 -- product of three words in two limbs
 example (x y z : Nat) (hx : x ≤ 10^30) (hy : y ≤ 10^30) (hz : z ≤ 10^30) (h : z ≠ 0) :
   (x*y%modulus)*z/modulus < modulus ∧ x*y%modulus*z = x*y*z ∧ 3*x*y%modulus = 3*x*y := by core_arith
