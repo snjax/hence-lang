@@ -502,7 +502,7 @@ theorem reaches (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e 
   obtain ⟨cuts,n,ls,ok,bound,settled⟩ := cert.explored w mem
   have known : ∀ x ∈ P.known, x.holds (entryVal asked j f) := known_holds (open_wf e) fun free => by
     rcases entry_doors (σ := entryVal asked j f) cert e rfl rfl target with ⟨_,s,_,_,stands,valid⟩ | ⟨shut,_⟩
-    · exact ⟨s,stands,valid.1⟩
+    · exact ⟨s,stands,valid.1.1⟩
     · exact absurd (fun _ some_ => nomatch free.symm.trans some_) shut
   have start_ := entry_rep (asked := asked) (j := j) (f := f) (left := fun _ => 0) (w.begin P N)
   have set : Setting P asked me φ ((P.code helps).cutting cuts) (entryVal asked j f) :=

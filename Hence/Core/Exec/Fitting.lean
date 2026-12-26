@@ -12,13 +12,14 @@ def fitLaw : Nat → List (W × Nat) → Law
   | _, [] => .yes
   | i, (_,n) :: r => .and (.rel .lt (.arg i) (.lit (2^n))) (fitLaw (i+1) r)
 
-/-- The same as tests of a path. -/
+/-- The same as tests of a path. A word that looks at the length of a code is left out: such a test would let the path
+excuse a revert by an address without code, see `Leaf.Deserts`. -/
 def fitFacts (fs : List (W × Nat)) : List Fact :=
-  fs.filterMap fun (w,n) => if n < 256 then some (.test (.bin .lt w (.lit (2^n))) true) else none
+  fs.filterMap fun (w,n) => if n < 256 ∧ w.looks = false then some (.test (.bin .lt w (.lit (2^n))) true) else none
 
 /-- What such a path owes. The code has not come to its end yet, so nothing that it stored matters. -/
 def Leaf.owing (l : Leaf) (fs : List (W × Nat)) : Leaf :=
-  {l with state := {l.state with writes := [], logs := []}, kind := .fault, data := [], owed := some (.bounds l.state.pc (fitLaw 0 fs) (fs.map (·.1)))}
+  {l with state := {l.state with writes := [], logs := []}, kind := .fault, data := .parts [], owed := some (.bounds l.state.pc (fitLaw 0 fs) (fs.map (·.1)))}
 
 /-- The path with what it owed as facts. -/
 def Leaf.knowing (l : Leaf) (fs : List (W × Nat)) : Leaf := {l with state := {l.state with path := fitFacts fs ++ l.state.path}}
@@ -39,11 +40,27 @@ theorem fitFacts_hold [Hash] {σ : Val} {fs : List (W × Nat)} (h : ∀ f ∈ fs
   obtain ⟨⟨w,n⟩,mem,e⟩ := List.mem_filterMap.mp m
   dsimp only at e
   split at e <;> cases e
-  next small =>
+  next both =>
+  have small := both.1
   have low : 2^n % modulus = 2^n := Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) small)
   change (W.bin .lt w (.lit (2^n))).den σ ≠ 0
   rw [W.den,Bin.eval,W.den,low]
   exact mt (flag_zero _).mp (not_not_intro (h _ mem))
+
+/-- The facts about the fitted words look at no code, so the path excuses the same reverts with them. -/
+theorem Leaf.knowing_looks (l : Leaf) (fs : List (W × Nat)) : (l.knowing fs).looks = l.looks := by
+  have none_ : ∀ f ∈ fitFacts fs, ∃ w n, f = .test (.bin .lt w (.lit (2^n))) true ∧ w.looks = false := fun f m => by
+    obtain ⟨⟨w,n⟩,_,e⟩ := List.mem_filterMap.mp m
+    dsimp only at e
+    split at e <;> cases e
+    next both => exact ⟨w,n,rfl,both.2⟩
+  unfold Leaf.looks Leaf.knowing
+  apply Bool.eq_iff_iff.mpr
+  simp only [List.any_append,Bool.or_eq_true,List.any_eq_true]
+  refine ⟨fun h => h.resolve_left ?_,.inr⟩
+  rintro ⟨f,m,hf⟩
+  obtain ⟨w,n,rfl,nl⟩ := none_ f m
+  simp [W.looks,nl] at hf
 
 /-- What the path owes and what follows from it are together what is to be shown about the path. -/
 theorem Leaf.proved_knowing {P : Package} {doors : List Nat} {l : Leaf} {fs : List (W × Nat)}
@@ -57,7 +74,12 @@ theorem Leaf.proved_knowing {P : Package} {doors : List Nat} {l : Leaf} {fs : Li
   unfold Leaf.Proved at rest ⊢
   change match l.owed with | none => _ | some g => _ at rest
   split
-  · next e => rw [e] at rest; intro H σ s h free; exact rest σ s (more h free) free
+  · next e =>
+    rw [e] at rest; intro H σ s h free answered past sincere
+    have obeys := rest σ s (more h free) free answered past sincere
+    unfold Leaf.Obeys Leaf.Deserts at obeys ⊢
+    rw [Leaf.knowing_looks] at obeys
+    exact obeys
   · next g e => rw [e] at rest; intro H σ s h free; exact rest σ s (more h free) free
 
 /-- The values that the path has stored and that need not fit their bits, except in what it stored last. A later change of the
