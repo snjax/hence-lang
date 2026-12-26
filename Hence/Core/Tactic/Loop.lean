@@ -384,16 +384,17 @@ def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × E
     if keep then some (p,h) else none
   return if out.size + 8 ≤ hyps.size then some out else none
 
-/-- The choices `if p then a else b` that are factors of a product. -/
+/-- The choices `if p then a else b` that are factors of a product or divisors. -/
 def factors (e : Expr) : Array Expr := Id.run do
   let choice (e : Expr) := e.isAppOfArity ``ite 5 && (e.getArg! 0).isConstOf ``Nat && e.hasFVar && !e.hasLooseBVars
   let rec go (e : Expr) (acc : ExprSet × Array Expr) : ExprSet × Array Expr :=
     if acc.1.contains e then acc else
     let acc := (acc.1.insert e,acc.2)
-    let acc := match bin? e ``HMul.hMul with
-      | some (a,b) => #[a,b].foldl (init := acc) fun acc x =>
-          if choice x && !acc.2.contains x then (acc.1,acc.2.push x) else acc
-      | none => acc
+    let own := match bin? e ``HMul.hMul, bin? e ``HDiv.hDiv <|> bin? e ``HMod.hMod with
+      | some (a,b), _ => #[a,b]
+      | _, some (_,d) => #[d]
+      | _, _ => #[]
+    let acc := own.foldl (init := acc) fun acc x => if choice x && !acc.2.contains x then (acc.1,acc.2.push x) else acc
     match e with
     | .app f a => go a (go f acc)
     | .lam _ d b _ | .forallE _ d b _ => go b (go d acc)
@@ -413,8 +414,8 @@ private partial def splitChoices (g : MVarId) (fuel : Nat) (k : MVarId → M (Op
   let some p := openChoice? r.expr | return ← k g
   byCases (← applySimpResultToTarget g goal r) p (splitChoices · (fuel-1) k)
 
-/-- The goal with a number in place of every choice that is a factor in it and that a fact mentions as
-well. Of such a number only the bounds and those facts are known. Products of a choice would otherwise
+/-- The goal with a number in place of every choice that is a factor or a divisor in it and that a fact mentions as
+well. Of such a number only the bounds and those facts are known. Products of a choice and quotients by one would otherwise
 be taken apart into its cases again and again, although both sides only need that it is the same number. -/
 private def choices (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := g.withContext do
   let goal ← instantiateMVars (← g.getType)
