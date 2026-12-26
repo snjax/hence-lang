@@ -43,8 +43,11 @@ def namesFor (contracts : Names) (senders : List Nat) (fields stands : Names) : 
     if (out.lookup a).isSome then continue
     out := out ++ [(a,free.headD s!"account {a}")]
     free := free.tail
+  -- A field can hold somebody else than the contract with its name, and two contracts can have fields of the same name.
   for (a,x) in fields do
-    if (out.lookup a).isNone then out := out ++ [(a,x)]
+    if (out.lookup a).isSome then continue
+    let same := (out.filter fun (_,y) => y == x || y.startsWith s!"another {x}").length
+    out := out ++ [(a,if same = 0 then x else if same = 1 then s!"another {x}" else s!"another {x} ({same})")]
   return out
 
 def Story.names (p : Core.Spec) (t : Story) (stands : Names) : Names :=
