@@ -45,7 +45,7 @@ example : found Printer.spec "coin" = [("print",8,.call "mint" (some "coin"))] :
 example : found Allowance.spec "coin" = [("grant",13,.call "approve" (some "coin"))] := by native_decide
 example : found Gallery.spec "pictures" = [10,11,12].map fun n => ("trade",n,.call "transferFrom" (some "pictures")) := by native_decide
 example : found Swapper.spec "coin" = [("leave",16,.changes)] := by native_decide
-example : found OwnCall.spec "coin" = [("take",15,.call "give" (some "me")),("take",15,.itself "give")] := by native_decide
+example : found OwnCall.spec "coin" = [("take",15,.call "give" (some "me"))] := by native_decide
 example : found LP.spec "x" = [("transfer",69,.offers "transfer"),("transferFrom",84,.offers "transferFrom")] := by native_decide
 hence_import OtherShare from "core/theorems/words/OtherShare.hence"
 hence_import MovingShare from "core/theorems/words/MovingShare.hence"

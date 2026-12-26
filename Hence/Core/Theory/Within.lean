@@ -1,4 +1,4 @@
-import Hence.Core.Theory.Words
+import Hence.Core.Theory.Itself
 
 /-!
 What a group gains from a contract that lets others in while it waits. Then a call is not one step: the group can have paid or
@@ -194,10 +194,10 @@ private theorem one_entry (each : Carries p me G token P K E kind) {s : State} {
 private theorem succeeds_within (inside : Carries p me G token P K K (· ∈ doors p)) {f : Flow} {acts : List Act} {es : List Entered} {r : Outcome} (h : Succeeds p me now f acts es r) :
     f.Opens (openings p) → (∀ e ∈ es, P e.ctx) → (∀ x ∈ acts, ∀ t, x.left = some t → Valid p t) →
       ∀ (E : M.State → Int → Prop) g b, Through K E G token b g (acts.map (Act.seen M.view)) → E b (g + (acts.map fun x => Request.gain G token x.said).sum + total G token es) := by
-  induction h using Succeeds.rec (motive_1 := fun d s es t _ => (∀ ms, d = some ms → ms ⊆ openings p) → d.isSome = true → (∀ e ∈ es, P e.ctx) →
+  induction h using Succeeds.rec (motive_1 := fun _ d s es t _ => (∀ ms, d = some ms → ms ⊆ openings p) → d.isSome = true → (∀ e ∈ es, P e.ctx) →
       Valid p s → ∀ g, K (M.view s) g → K (M.view t) (g + total G token es)) with
-  | none d s _ _ _ _ g j => simpa [total] using j
-  | @call d s t acts r xs ys c i real self time goes rest inner more sub open_ who valid g j =>
+  | none _ d s _ _ _ _ g j => simpa [total] using j
+  | @call _ d s t acts r xs ys c i real self time _ goes rest inner more sub open_ who valid g j =>
     obtain ⟨ms,rfl⟩ := Option.isSome_iff_exists.mp open_
     have ⟨w1,w2⟩ := pushed who
     have go := entry_goes goes.goes
@@ -260,10 +260,5 @@ theorem Life.by_within (h : Life p) (G : Group) (token : Address) {J : M.State �
     J h.now (h.gain G token) := by
   have := h.run.within inside each h.birth.1 (by simpa [Life.entries] using who) _ (starts _ rfl (M.valid h.birth.1) h.created)
   rw [h.gain_whole]; exact this
-
-omit M in
-/-- If nobody else acts, every caller is in the group. -/
-theorem Life.only_members {h : Life p} {G : Group} (alone : h.others G = []) : ∀ e ∈ h.entries, e.ctx.sender ∈ h.outside G := by
-  simpa [Life.others,List.filter_eq_nil_iff] using alone
 
 end Hence.Core.Spec

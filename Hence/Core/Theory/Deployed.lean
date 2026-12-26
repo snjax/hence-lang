@@ -20,7 +20,8 @@ open World.Execution Storage Sound
 
     Block times never decrease in it (`Open.Forward`). The bytecode cannot enforce that, so it is an assumption about the chain.
 
-    `kept` are the deeds that lasted, see `Open.Forward.Keeps`, and every history has them. A contract with certified callees has
+    `kept` are the deeds that lasted, see `Open.Forward.Keeps`. Every history has them in which no transaction is sent from the address of
+    one of our contracts (`Open.Forward.Apart`). The bytecode cannot check this either. A contract with certified callees has
     to belong to a closed group, as in `Open.Explained`. -/
 def Package.Obeys (P : Package) (init : Bytes) (need : Nat) (others : List (String × Child))
     (Φ : Spec.Life P.spec → Prop) : Prop :=

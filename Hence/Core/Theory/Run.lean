@@ -1,6 +1,7 @@
 import Hence.Core.Theory.Relation
 import Hence.Core.Spec.Real
 import Hence.Core.Theory.Takes
+import Hence.Core.Exec.Answer
 
 /-!
 Everything that can happen to a contract, as its specification says it. A run is
@@ -40,13 +41,14 @@ noncomputable def entry (p : Core.Spec) (d : Doors) (s : State) (c : Ctx) (i : I
 
 mutual
 
-/-- What others did to the state while a call was waiting for them: any successful calls of the open methods, listed as in
-    `Call.inside`. -/
-inductive Meanwhile (p : Core.Spec) (me now : Nat) : Doors → State → List Entered → State → Prop
-  | none (d : Doors) (s : State) : Meanwhile p me now d s [] s
-  | call {d : Doors} {s t : State} {acts : List Act} {r : Outcome} {xs ys : List Entered} (c : Ctx) (i : Input) (real : c.Real)
-      (self : c.self = me) (time : c.time = now) (goes : Succeeds p me now (entry p d s c i) acts xs r)
-      (rest : Meanwhile p me now d r.state ys t) : Meanwhile p me now d s (xs ++ ⟨c,i,acts,r⟩ :: ys) t
+/-- What happened to the state while a call was waiting for the answer to `q`: any successful calls of the open methods, listed as in
+    `Call.inside`. The contract itself is the caller only of what it asks for, so of the call `q`, and only if `q` goes to itself.
+    This allows more than the chain does: nothing says that `q` was made only once, or that the answer is the result of this call. -/
+inductive Meanwhile (p : Core.Spec) (me now : Nat) : Request → Doors → State → List Entered → State → Prop
+  | none (q : Request) (d : Doors) (s : State) : Meanwhile p me now q d s [] s
+  | call {q : Request} {d : Doors} {s t : State} {acts : List Act} {r : Outcome} {xs ys : List Entered} (c : Ctx) (i : Input) (real : c.Real)
+      (self : c.self = me) (time : c.time = now) (mine : c.sender = me → q.to = some me ∧ q.seen p = i) (goes : Succeeds p me now (entry p d s c i) acts xs r)
+      (rest : Meanwhile p me now q d r.state ys t) : Meanwhile p me now q d s (xs ++ ⟨c,i,acts,r⟩ :: ys) t
 
 /-- `Flow.Goes`, where the state after a call to others is one that they can have left behind, by the calls in the second list. -/
 inductive Succeeds (p : Core.Spec) (me now : Nat) : Flow → List Act → List Entered → Outcome → Prop
@@ -54,7 +56,7 @@ inductive Succeeds (p : Core.Spec) (me now : Nat) : Flow → List Act → List E
   | shut {q : Request} {k : State → Reply → Flow} {acts : List Act} {xs : List Entered} {r : Outcome} (s : State) (a : Reply)
       (rest : Succeeds p me now (k s a) acts xs r) : Succeeds p me now (.call q none k) (⟨q,a,none,s⟩ :: acts) xs r
   | window {q : Request} {w : Window} {k : State → Reply → Flow} {acts : List Act} {xs ys : List Entered} {r : Outcome} {s : State}
-      (a : Reply) (during : Meanwhile p me now (some w.methods) w.state xs s) (rest : Succeeds p me now (k s a) acts ys r) :
+      (a : Reply) (during : Meanwhile p me now q (some w.methods) w.state xs s) (rest : Succeeds p me now (k s a) acts ys r) :
       Succeeds p me now (.call q (some w) k) (⟨q,a,some w.state,s⟩ :: acts) (xs ++ ys) r
 
 end
@@ -63,6 +65,8 @@ end
 structure Call.Fits (p : Core.Spec) (me : Nat) (s : State) (c : Call) : Prop where
   real : c.ctx.Real
   self : c.ctx.self = me
+  /-- Nobody else calls with the address of this contract, see `Open.Steps.Apart`. -/
+  stranger : c.ctx.sender ≠ me
   goes : Succeeds p me c.ctx.time (p.enter s c.ctx c.input) c.acts c.inside c.result
 
 /-- The calls lead from the first state to the last one. `me` is the address of the contract. -/
@@ -82,7 +86,7 @@ structure Born (p : Core.Spec) (me : Nat) (c : Ctx) (args : List Nat) (r : Outco
 def Forward (born : Nat) (cs : List Call) : Prop := (born :: cs.map (·.ctx.time)).Pairwise (· ≤ ·)
 
 /-- A contract from its creation to some moment. -/
-@[takes_for_granted "block times never decrease"]
+@[takes_for_granted "block times never decrease, and no transaction is sent from the address of the contract itself"]
 structure Life (p : Core.Spec) where
   me : Nat
   /-- Who created it, when, and with how much ether. -/
@@ -99,7 +103,7 @@ structure Life (p : Core.Spec) where
 variable {p : Core.Spec} {me now : Nat}
 
 theorem Succeeds.goes {f : Flow} {acts : List Act} {xs : List Entered} {r : Outcome} (h : Succeeds p me now f acts xs r) : f.Goes acts r := by
-  induction h using Succeeds.rec (motive_1 := fun _ _ _ _ _ => True) with
+  induction h using Succeeds.rec (motive_1 := fun _ _ _ _ _ _ => True) with
   | none | call => trivial
   | done r => exact rfl
   | shut s a _ ih => exact ⟨⟨rfl,rfl⟩,ih⟩
@@ -111,6 +115,12 @@ theorem Run.append {s t u : State} {cs ds : List Call} (a : Run p me s cs t) (b 
   | cons fits _ ih => exact .cons fits (ih b)
 
 theorem Run.one {s : State} {c : Call} (fits : c.Fits p me s) : Run p me s [c] c.result.state := .cons fits (.nil _)
+
+/-- Each call of a run is permitted in the state where it happened. -/
+theorem Run.fits {s t : State} {cs : List Call} (h : Run p me s cs t) : ∀ c ∈ cs, ∃ u, c.Fits p me u := by
+  induction h with
+  | nil => nofun
+  | cons fits _ ih => exact fun d m => (List.mem_cons.mp m).elim (fun e => ⟨_,e ▸ fits⟩) (ih d)
 
 /-- What each call keeps, every run keeps. -/
 theorem Run.keeps {I : State → Prop} (each : ∀ (s : State) (c : Call), c.Fits p me s → I s → I c.result.state) {s t : State} {cs : List Call}

@@ -70,8 +70,9 @@ example : (repaid.all.map (·.caller)) = [3,1] := by decide
 /-- If the group is alone, nobody else came in meanwhile either. -/
 example (h : Life Lender.spec) (G : Group) (alone : h.others G = []) (c : Call) (m : c ∈ h.calls) (e : Entered) (i : e ∈ c.inside) :
     e.caller ∈ h.outside G := by
-  simp only [Life.others,Life.entries,List.drop_zero,List.filter_eq_nil_iff,List.mem_flatMap,Call.all] at alone
-  simpa using alone e ⟨c,m,List.mem_append_left _ i⟩
+  refine Life.only_members alone (by native_decide) e ?_
+  simp only [Life.entries,List.drop_zero,List.mem_flatMap,Call.all]
+  exact ⟨c,m,List.mem_append_left _ i⟩
 end
 /-- error: Lender lets others in while it waits (`during`). The ready theorems do not cover such a contract yet -/
 #guard_msgs in

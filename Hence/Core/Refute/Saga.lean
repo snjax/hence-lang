@@ -21,7 +21,7 @@ def Step.call (e : Step) : Call := ({toStep := e} : Entry).call
 
 /-- `x` asks the contract `q` for the call `d` and has what the caller reads of its results. -/
 def isCall (q : Core.Spec) (x : Act) (d : Call) : Bool :=
-  x.request.to = some d.ctx.self ∧ x.request.ether = d.ctx.value ∧ x.request.input = d.input ∧ x.reply = x.request.hears (declares q d.input) d.result.values
+  x.request.to = some d.ctx.self ∧ x.request.paid = d.ctx.value ∧ x.request.input = d.input ∧ x.reply = x.request.hears (declares q d.input) d.result.values
 
 section
 variable {ι : Type} [DecidableEq ι]

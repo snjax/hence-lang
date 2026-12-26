@@ -715,8 +715,7 @@ def unseen(project, r):
     found, place, many = {}, line_places(project, project.modules[r["module"]]), len(r["about"]) > 1
     for x in r["gaps"]:
         kind, token, field, method = (x[k] for k in ("kind", "token", "field", "method"))
-        # `its_own_calls` speaks of the calls to itself, whichever token it is.
-        if kind in ("me", "itself"):
+        if kind == "me":
             continue
         if kind in ("unread", "form"):
             why = "The form of this gain is not known" if kind == "form" else "This theorem names no source"
@@ -1161,15 +1160,13 @@ def its_history(x):
 
 def its_gains(x):
     if x.r["gaps"]:
-        found = [*own_units(x.project, x.r), *unseen(x.project, x.r)]
-        # The next check has these, with a condition for each.
-        return found or (CONFIRMED if all(y["kind"] == "itself" for y in x.r["gaps"]) and x.r["own"] else None)
+        return [*own_units(x.project, x.r), *unseen(x.project, x.r)] or None
     return CONFIRMED if x.r["gaps"] == [] and x.r["gains"] > 0 else None
 
 
 def its_own_calls(x):
-    """A call of a contract to itself has the contract as its caller, which is no member of any group. So a premise that the others do nothing
-    leaves it out, in whatever words. The audit names these calls for every statement that speaks about more than the states of a history."""
+    """A call of a contract to itself has the contract as its caller, which is no member of any group. `h.others` knows that, and a premise in
+    other words can leave such a call out. The audit names these calls for every statement that speaks about more than the states of a history."""
     if x.r["own"] == []:
         return CONFIRMED if x.r["others"] in (True, False) else None
     found = {}
@@ -1177,7 +1174,7 @@ def its_own_calls(x):
         contract = x.contract(y["spec"])
         within = f"{contract}.{y['within']}" if len(x.r["about"]) > 1 else y["within"]
         found.setdefault(contract, {})[f"{within} calls {y['method']}, {x.at(y['spec'])(y['line'])}"] = None
-    return [dict(about="gain", says=f"{name} does not call itself here, because the caller of such a call is the contract, and h.others counts it as one of the others", places=list(at)) for name, at in found.items()] or None
+    return [dict(about="gain", says=f"{name} does not call itself here, because the caller of such a call is the contract, and a premise about all callers can leave it out. h.others = [] does not", places=list(at)) for name, at in found.items()] or None
 
 
 def its_source(x, name):
@@ -1227,7 +1224,7 @@ CHECKS = [
     ("each method or field that it names is in the source", lambda x: x.r["contract"] is not False or x.sources, its_names),
     ("the report names what it takes for granted", always, its_assumptions),
     ("h.gain misses nothing here", lambda x: x.r["spoken"] != 0 or x.r["gains"] != 0 or x.r["gaps"] != [], its_gains),
-    ("the others in the statement are others than the contract itself", always, its_own_calls),
+    ("no premise about all callers leaves out a call of the contract to itself", always, its_own_calls),
 ]
 EACH = [
     ("the source of {} is the text that was read", its_source),

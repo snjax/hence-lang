@@ -102,7 +102,7 @@ theorem enter_shut [closed : OneCallAtATime p] (s : State) (i : Input) : (p.ente
 
 theorem Succeeds.nobody {me now : Nat} {f : Flow} {acts : List Act} {xs : List Entered} {r : Outcome} (h : Succeeds p me now f acts xs r) :
     f.Shut → xs = [] := by
-  induction h using Succeeds.rec (motive_1 := fun _ _ _ _ _ => True) with
+  induction h using Succeeds.rec (motive_1 := fun _ _ _ _ _ _ => True) with
   | none | call => trivial
   | done r => exact fun _ => rfl
   | shut s a _ ih => exact fun closed => ih (closed.2 _ _)

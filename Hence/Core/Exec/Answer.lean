@@ -40,6 +40,22 @@ def declares (q : Core.Spec) : Input → List Slot
   | .method sig _ => ((q.methods.find? (·.canonical == sig)).map (·.outputs)).getD []
   | .plain | .invalid => []
 
+/-- The address that a request goes to. The address of a new contract is not known before. -/
+def Request.to : Request → Option Nat
+  | .call a .. | .send a _ => some a
+  | .create .. => none
+
+/-- The ether that goes along. -/
+def Request.paid : Request → Nat
+  | .call _ v .. | .send _ v | .create _ _ _ v => v
+
+/-- What the contract `p` reads from the bytes of this request. A method is chosen by its selector, so it can have another name than the one
+    that the caller has declared. -/
+def Request.seen (p : Core.Spec) : Request → Input
+  | .call _ _ sig args _ => Abi.input p (EVM.write 4 (EVM.methodID sig.canonical) ++ Abi.encode sig.inputs args)
+  | .send .. => Abi.input p []
+  | .create .. => .invalid
+
 /-- What the caller gets when the other one returns the values `vs` and declares them as `outs`. The answer travels as bytes, and the caller
     reads them by its own declaration. If it expects less, it does not see the rest. If there are too few bytes, its call fails. -/
 def Request.hears (outs : List Slot) (vs : List Nat) : Request → Reply

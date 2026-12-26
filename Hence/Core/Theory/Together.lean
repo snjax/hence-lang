@@ -27,11 +27,6 @@ class Family (p : ι → Core.Spec) where
   once : members.Nodup
   shut : ∀ i, OneCallAtATime (p i)
 
-/-- The address that a request goes to. The address of a new contract is not known before. -/
-def Request.to : Request → Option Nat
-  | .call a .. | .send a _ => some a
-  | .create .. => none
-
 /-- How the one that is asked sees the request. -/
 def Request.input : Request → Input
   | .call _ _ sig args _ => .method sig.canonical args
@@ -46,25 +41,16 @@ def Request.method : Request → String
 
 theorem Request.input_name (q : Request) : q.input.name = q.method := by cases q <;> rfl
 
-def Request.ether : Request → Nat
-  | .call _ v .. | .send _ v | .create _ _ _ v => v
-
 theorem Flow.Typed.goes {outs : List Slot} : ∀ {f : Flow} {xs : List Act} {r : Outcome}, f.Typed outs → f.Goes xs r → accepts outs r.values = true
   | .done _, [], _, h, g => by cases (show _ = _ from g); exact h
   | .call _ _ _, _ :: _, _, h, g => (h _ _).goes g.2
   | .done _, _ :: _, _, _, g | .fail _, _, _, _, g | .stuck, _, _, _, g => by simp [Flow.Goes] at g
   | .call .., [], _, _, g => by simp [Flow.Goes] at g
 
-/-- Each call of a run is permitted in the state where it happened. -/
-theorem Run.fits {p : Core.Spec} {me : Nat} {s t : State} {cs : List Call} (h : Run p me s cs t) : ∀ c ∈ cs, ∃ u, c.Fits p me u := by
-  induction h with
-  | nil => nofun
-  | cons fits _ ih => exact fun d m => (List.mem_cons.mp m).elim (fun e => ⟨_,e ▸ fits⟩) (ih d)
-
 /-- `d` is the call that `x` asks the contract `q` for, seen by this contract, and `x` has what the caller reads of its results. -/
 structure Act.IsCall (q : Core.Spec) (x : Act) (d : Call) : Prop where
   to : x.request.to = some d.ctx.self
-  ether : x.request.ether = d.ctx.value
+  ether : x.request.paid = d.ctx.value
   input : x.request.input = d.input
   answer : x.reply = x.request.hears (declares q d.input) d.result.values
 
@@ -479,7 +465,7 @@ end
 variable {p : ι → Core.Spec}
 
 /-- Several contracts from their creation to some moment. -/
-@[takes_for_granted "block times never decrease"]
+@[takes_for_granted "block times never decrease, and no transaction is sent from the address of one of these contracts"]
 structure Together (p : ι → Core.Spec) [Family p] where
   /-- The creation of each one. Constructors call nobody, so their order does not matter. -/
   birth : ∀ i, {l : Life (p i) // l.calls = []}
@@ -600,7 +586,7 @@ theorem between {h g : Together p} (later : h ≤ g) (i : ι) :
 theorem keeps {h g : Together p} (later : h ≤ g) {W : ι → Ctx → String → Prop} {Q : ι → Request → Prop} {I : ∀ i, (M i).State → Prop}
     (known : ∀ d ∈ g.since h, W d.1 d.2.ctx d.2.method)
     (each : ∀ i a c m xs b, (M i).Valid a → (M i).Valid b → c.Real → c.self = h.me i → (M i).Step a c m xs b → W i c m →
-      (c.sender ∈ h.family → ∃ j q, c.sender = h.me j ∧ Q j q ∧ q.to = some c.self ∧ q.ether = c.value ∧ q.method = m) →
+      (c.sender ∈ h.family → ∃ j q, c.sender = h.me j ∧ Q j q ∧ q.to = some c.self ∧ q.paid = c.value ∧ q.method = m) →
       I i a → I i b ∧ ∀ x ∈ xs, Q i x.request)
     (start : ∀ i, I i (h.life i).now) : ∀ i, I i (g.life i).now := by
   obtain ⟨_,cs,e,turns⟩ := later

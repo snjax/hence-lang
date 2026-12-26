@@ -35,7 +35,7 @@ def Signature.moves (me : Address) (sig : Signature) (args : List Nat) : Option 
 /-- What the contract at `me` has more after the request, negative if it has less. The ether of a request leaves the contract, whatever
     kind of request it is. `none`: the token was asked for something that this list does not know. -/
 def Request.own (me : Address) (token : Address) (q : Request) (r : Reply) : Option Int :=
-  if token = Spec.ether then some ((if me ∈ payee q r then (q.ether : Int) else 0) - q.ether) else match q with
+  if token = Spec.ether then some ((if me ∈ payee q r then (q.paid : Int) else 0) - q.paid) else match q with
     | .call a _ sig args _ =>
       if a = token ∧ r.confirms then (sig.moves me args).map fun ((a,b,n) : Address × Address × Nat) => (if b = me then (n : Int) else 0) - (if a = me then (n : Int) else 0)
       else some 0
@@ -79,21 +79,21 @@ theorem Request.conserved {me token : Address} {A : Group} (out : me ∉ A) {q :
     have := who (a := a) (by simp [Request.parties]) v
     rcases known with ⟨rfl,_⟩ | ⟨no,_⟩
     · refine ⟨_,by rw [Request.own,ite_eq_left rfl],?_⟩
-      simp only [Request.gain,Request.own.payee,Request.ether,List.mem_singleton,true_and,eq_comm (a := me)]; omega
+      simp only [Request.gain,Request.own.payee,Request.paid,List.mem_singleton,true_and,eq_comm (a := me)]; omega
     · exact ⟨0,by simp [Request.own,no],by simp [Request.gain,no]⟩
   | create c xs vs v =>
     obtain ⟨a,rfl,_⟩ := taken
     have := who (a := a) (by simp [Request.parties]) v
     rcases known with ⟨rfl,_⟩ | ⟨no,_⟩
     · refine ⟨_,by rw [Request.own,ite_eq_left rfl],?_⟩
-      simp only [Request.gain,Request.own.payee,Request.ether,List.mem_singleton,true_and,eq_comm (a := me)]; omega
+      simp only [Request.gain,Request.own.payee,Request.paid,List.mem_singleton,true_and,eq_comm (a := me)]; omega
     · exact ⟨0,by simp [Request.own,no],by simp [Request.gain,no]⟩
   | call a v sig args trust =>
     rcases known with ⟨rfl,far⟩ | ⟨no,seen⟩
     · have := who (a := a) (by simp [Request.parties]) v
       have far : a ≠ Spec.ether := fun e => far (congrArg some e)
       refine ⟨_,by rw [Request.own,ite_eq_left rfl],?_⟩
-      simp only [Request.gain,Request.own.payee,Request.ether,List.mem_singleton,true_and,eq_comm (a := me),far,false_and,ite_false]; omega
+      simp only [Request.gain,Request.own.payee,Request.paid,List.mem_singleton,true_and,eq_comm (a := me),far,false_and,ite_false]; omega
     · by_cases at_ : a = token ∧ r.confirms = true
       case neg => exact ⟨0,by simp [Request.own,no,at_],by simp only [Request.gain,no,at_,false_and,ite_false]; rfl⟩
       obtain ⟨rfl,ok⟩ := at_
@@ -295,12 +295,12 @@ theorem entry_heeds (d : Doors) (s : State) (i : Input) : (entry p d s c i).Heed
 def Entered.Heeds (e : Entered) : Prop := ∀ x ∈ e.acts, x.request.Typed ∧ x.request.Taken x.reply
 
 theorem Succeeds.heeds {me now : Nat} {f : Flow} {acts : List Act} {xs : List Entered} {r : Outcome} (h : Succeeds p me now f acts xs r) : ∀ e ∈ xs, e.Heeds := by
-  induction h using Succeeds.rec (motive_1 := fun _ _ xs _ _ => ∀ e ∈ xs, e.Heeds) with
+  induction h using Succeeds.rec (motive_1 := fun _ _ _ xs _ _ => ∀ e ∈ xs, e.Heeds) with
   | none => rename_i m; cases m
   | done => exact fun _ m => absurd m List.not_mem_nil
   | shut _ _ _ ih => exact ih
   | window _ _ _ ih ih' => exact fun e m => (List.mem_append.mp m).elim (ih e) (ih' e)
-  | call c i _ _ _ goes _ ih ih' =>
+  | call c i _ _ _ _ goes _ ih ih' =>
     rename_i e m
     rcases List.mem_append.mp m with m | m
     · exact ih e m

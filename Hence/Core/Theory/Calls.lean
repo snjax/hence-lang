@@ -234,7 +234,10 @@ private def byWithin (root : Name) (h : FVarId) (g : MVarId) : TacticM Unit := d
     let (P,who) ← match alone with
       | some (f,G) => do
         let P ← Term.elabTermAndSynthesize (← `(fun c : Spec.Ctx => c.sender ∈ Spec.Life.outside $(mkIdent `life) $(← Term.exprToSyntax G))) none
-        pure (P,← mkAppM ``Spec.Life.only_members #[.fvar f])
+        -- A call of the contract to itself is none of the others, so the premise says nothing about it.
+        let never ← mkFreshExprSyntheticOpaqueMVar (← mkEq (← mkAppM ``Spec.neverItself #[spec]) (mkConst ``Bool.true))
+        unless ← closes never.mvarId! (← `(tactic| native_decide)) do throwError "by_calls: this contract can call itself, and this method has no induction for that"
+        pure (P,← mkAppM ``Spec.Life.only_members #[.fvar f,← instantiateMVars never])
       | none => do
         let P := mkLambda `c .default ctx (mkConst ``True)
         let entries ← Term.elabTermAndSynthesize (← `(∀ e ∈ Spec.Life.entries $(mkIdent `life), (fun _ : Spec.Ctx => True) e.ctx)) none

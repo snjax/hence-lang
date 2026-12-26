@@ -34,8 +34,6 @@ inductive Gap where
   | call (method : String) (at_ : Option String)
   /-- The field gets another token here, and `gain` looks at one of them only. -/
   | changes
-  /-- The contract can call itself here, and this call counts as one of the others. -/
-  | itself (method : String)
   /-- The contract offers this method of a token itself, so it can be the token in its own field. -/
   | offers (method : String)
   deriving Repr, DecidableEq
@@ -83,10 +81,9 @@ def farFrom (p : Core.Spec) (token : String) (ats : List (List Nat)) (target : E
 def Step.gaps (token : String) (far : Expr → Bool) : Step → List Gap
   | .bind _ => [] | .choose .. => [] | .require .. => [] | .emit .. => []
   | .write table _ _ => if table == token then [.changes] else []
-  | .call target sig _ _ _ during =>
+  | .call target sig _ _ _ _ =>
     let field := match target with | .read f _ => some f | _ => none
-    (if sig.counted || far target then [] else [.call sig.name field]) ++
-      if during.contains sig.name then [.itself sig.name] else []
+    if sig.counted || far target then [] else [.call sig.name field]
   -- Ether is another token.
   | .send .. => [] | .create .. => []
 
@@ -121,7 +118,8 @@ theorem Body.gaps_asks {token : String} {far : Expr → Bool} : ∀ {b : Body}, 
     · cases s with
       | call target sig es value trust during =>
         cases List.mem_singleton.mp m
-        have := (List.append_eq_nil_iff.mp h.1).1
+        have := h.1
+        dsimp only [Step.gaps] at this
         by_cases k : (sig.counted || (Ask.elsewhere far ⟨line,target,sig,during⟩)) = true
         · exact k
         · exact absurd this (by simp only [Ask.elsewhere] at k; rw [ite_eq_right k]; exact List.cons_ne_nil _ _)

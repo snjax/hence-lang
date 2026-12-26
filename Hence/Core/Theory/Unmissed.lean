@@ -43,10 +43,10 @@ def Entered.FromSource (p : Core.Spec) (s₀ : State) (e : Entered) : Prop := �
 theorem Succeeds.from_source {f : Flow} {acts : List Act} {xs : List Entered} {r : Outcome} (h : Succeeds p me now f acts xs r) :
     ∀ s, (∀ T, Fixed p T → f.Leaves T s) → f.Every (AsFirst p s₀) (Request.From (AsFirst p s₀) (asks p) (pays p)) → AsFirst p s₀ s →
       AsFirst p s₀ r.state ∧ (∀ x ∈ acts, x.request.From (AsFirst p s₀) (asks p) (pays p)) ∧ ∀ e ∈ xs, e.FromSource p s₀ := by
-  induction h using Succeeds.rec (motive_1 := fun _ s xs t _ => AsFirst p s₀ s → AsFirst p s₀ t ∧ ∀ e ∈ xs, e.FromSource p s₀) with
+  induction h using Succeeds.rec (motive_1 := fun _ _ s xs t _ => AsFirst p s₀ s → AsFirst p s₀ t ∧ ∀ e ∈ xs, e.FromSource p s₀) with
   | none => rename_i first; exact ⟨first,fun _ m => absurd m List.not_mem_nil⟩
-  | call c i _ _ _ goes _ ih ih' =>
-    rename_i acts r xs _ _ _ _ _ first
+  | call c i _ _ _ _ goes _ ih ih' =>
+    rename_i acts r xs _ _ _ _ _ _ first
     have ⟨after,acts,inside⟩ : AsFirst p s₀ r.state ∧ (∀ x ∈ acts, x.request.From (AsFirst p s₀) (asks p) (pays p)) ∧ ∀ e ∈ xs, e.FromSource p s₀ := by
       rcases entry_or (p := p) _ _ c i with ⟨j,e⟩ | e
       · exact ih _ (fun T k => by rw [e]; exact enter_leaves k _ c j) (by rw [e]; exact enter_every first) first
