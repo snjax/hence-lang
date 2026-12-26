@@ -71,7 +71,7 @@ def W.resolve (path : List Fact) (t : W) : W :=
     match (a.range path 8).sign, (b.range path 8).sign with
     | some p, some q => if p = q then .mkBin .lt a b else .lit (if p then 1 else 0)
     | _, _ => t
-  | .bin .. | .un .. | .mulmod .. => let t := ((t.cancel.unmask path).neutral).rest path; let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
+  | .bin .. | .un .. | .mulmod .. => let t := (((t.cancel.jumpless path).unmask path).neutral).rest path; let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
   | _ => t
 
 def Sym.settle (s : Sym) : Sym :=
@@ -404,7 +404,7 @@ theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
     split
     · next ha hb => rw [signed a b ha hb,W.den]; rfl
     · rfl
-  iterate 3 exact (fixed _).trans ((W.rest_den wf path _).trans ((W.neutral_den wf _).trans ((W.unmask_den wf path _).trans (W.cancel_den wf _))))
+  iterate 3 exact (fixed _).trans ((W.rest_den wf path _).trans ((W.neutral_den wf _).trans ((W.unmask_den wf path _).trans ((W.jumpless_den wf path _).trans (W.cancel_den wf _)))))
   · rfl
 
 theorem At.settle (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) : At ρ s.settle p := by

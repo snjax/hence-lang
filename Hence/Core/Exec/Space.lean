@@ -165,6 +165,61 @@ theorem W.place_den (wf : ρ.WF) (w : W) : w.den ρ = placeDen ρ w.place % modu
     | _ => exact atom _
   | _ => exact atom _
 
+/-- Zero or one, whatever is in it. -/
+def W.flagged : W → Bool
+  | .un .iszero _ | .bin .lt .. | .bin .gt .. | .bin .slt .. | .bin .sgt .. | .bin .eq .. => true
+  | _ => false
+
+theorem W.flagged_den {w : W} (h : w.flagged = true) : w.den ρ = 0 ∨ w.den ρ = 1 := by
+  have bit (p : Prop) [Decidable p] : flag p = 0 ∨ flag p = 1 := by unfold flag; split <;> simp
+  unfold W.flagged at h
+  split at h <;> first | contradiction | (rw [W.den]; exact bit _)
+
+/-- `x = (a ^ b)*c` or with `a` and `b` in the other order, where `c` is zero or one: then `x ^ b` is `a` or `b`. -/
+def W.picked (d c : W) : W → Option W
+  | .bin .xor a b => if c.flagged then if b = d then some (.ite c a b) else if a = d then some (.ite c b a) else none else none
+  | _ => none
+
+/-- `(a ^ b)*c ^ b`, a choice without a jump. Vyper writes the smaller one of two numbers this way, and so do many libraries. -/
+def W.chosen (d : W) : W → Option W
+  | .bin .mul p q => (W.picked d p q).orElse fun _ => W.picked d q p
+  | _ => none
+
+theorem W.picked_den (wf : ρ.WF) {d c x r : W} (h : W.picked d c x = some r) : r.den ρ = (c.den ρ * x.den ρ) % modulus ^^^ d.den ρ := by
+  unfold W.picked at h
+  split at h
+  · next a b =>
+    split at h
+    case isFalse => cases h
+    next one =>
+    have small := Nat.xor_lt_two_pow (W.den_lt wf a) (W.den_lt wf b)
+    have here : (W.bin .xor a b).den ρ = a.den ρ ^^^ b.den ρ := by rw [W.den,Bin.eval]
+    rw [here]
+    split at h
+    · next e =>
+      cases h; subst e; rw [W.den]
+      rcases W.flagged_den (ρ := ρ) one with z | z <;> rw [z]
+      · simp
+      · rw [Nat.one_mul,Nat.mod_eq_of_lt small,Nat.xor_assoc,Nat.xor_self,Nat.xor_zero]; rfl
+    split at h
+    · next e =>
+      cases h; subst e; rw [W.den]
+      rcases W.flagged_den (ρ := ρ) one with z | z <;> rw [z]
+      · simp
+      · rw [Nat.one_mul,Nat.mod_eq_of_lt small,Nat.xor_comm (a.den ρ),Nat.xor_assoc,Nat.xor_self,Nat.xor_zero]; rfl
+    · cases h
+  · cases h
+
+theorem W.chosen_den (wf : ρ.WF) {d x r : W} (h : W.chosen d x = some r) : r.den ρ = x.den ρ ^^^ d.den ρ := by
+  unfold W.chosen at h
+  split at h
+  · next p q =>
+    rw [W.den,Bin.eval]
+    rcases e : W.picked d p q with _ | s
+    · rw [e] at h; rw [Nat.mul_comm]; exact W.picked_den wf h
+    · rw [e] at h; cases h; exact W.picked_den wf e
+  · cases h
+
 /-- A difference in which everything cancels but one word or number. Compilers get a length back this way. -/
 def W.cancel (w : W) : W :=
   match w with
@@ -240,6 +295,25 @@ theorem W.unnamed_den (holds : ∀ f ∈ path, f.holds ρ) (w : W) : (w.unnamed 
     cases e : named path i with
     | none => rfl
     | some w => exact (named_den holds e).symm
+  · rfl
+
+/-- A choice without a jump becomes one that says so. The product in it has a name by then. -/
+def W.jumpless (path : List Fact) (w : W) : W :=
+  match w with
+  | .bin .xor a b => ((W.chosen b (a.unnamed path)).orElse fun _ => W.chosen a (b.unnamed path)).getD w
+  | _ => w
+
+theorem W.jumpless_den (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (w : W) : (w.jumpless path).den ρ = w.den ρ := by
+  unfold W.jumpless
+  split
+  · next a b =>
+    rcases e : W.chosen b (a.unnamed path) with _ | r
+    · rcases e' : W.chosen a (b.unnamed path) with _ | r
+      · rfl
+      · change r.den ρ = _
+        rw [W.chosen_den wf e',W.unnamed_den holds,W.den,Bin.eval,Nat.xor_comm]
+    · change r.den ρ = _
+      rw [W.chosen_den wf e,W.unnamed_den holds,W.den,Bin.eval]
   · rfl
 
 /-- What a length was rounded up from. The value is more than this less 32. -/

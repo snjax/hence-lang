@@ -19,3 +19,15 @@ example : (W.bin .sub (.bin .add first second) .caller).cancel = .bin .sub (.bin
 example : (W.bin .sub first (.bin .add first second)).cancel = .bin .sub first (.bin .add first second) := by decide
 example : (W.bin .sub (.bin .add (.bin .add second second) .caller) second).cancel = .bin .add second .caller := by decide
 example : (W.bin .sub (.bin .add first second) (.bin .add first (.lit 1))).cancel = .bin .sub (.bin .add first second) (.bin .add first (.lit 1)) := by decide
+
+/-! A choice without a jump. Vyper takes the smaller one of 32 and the length of the answer this way. -/
+
+private def long : W := .un .iszero (.bin .lt second (.lit 33))
+
+example : (W.bin .xor (.bin .mul long (.bin .xor (.lit 32) second)) second).jumpless [] = .ite long (.lit 32) second := by decide
+example : (W.bin .xor second (.bin .mul (.bin .xor (.lit 32) second) long)).jumpless [] = .ite long (.lit 32) second := by decide
+example : (W.bin .xor (.bin .mul long (.bin .xor second (.lit 32))) second).jumpless [] = .ite long (.lit 32) second := by decide
+example : (W.bin .xor (.var 7) second).jumpless [.name 7 (.bin .mul long (.bin .xor (.lit 32) second))] = .ite long (.lit 32) second := by decide
+-- the factor has to be zero or one, and the word has to be one of the two
+example : (W.bin .xor (.bin .mul .value (.bin .xor (.lit 32) second)) second).jumpless [] = .bin .xor (.bin .mul .value (.bin .xor (.lit 32) second)) second := by decide
+example : (W.bin .xor (.bin .mul long (.bin .xor (.lit 32) second)) .caller).jumpless [] = .bin .xor (.bin .mul long (.bin .xor (.lit 32) second)) .caller := by decide
