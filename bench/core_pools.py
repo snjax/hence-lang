@@ -108,9 +108,13 @@ class Trial:
         need(receipt["status"] == "0x1", "a deployment reverts")
         return receipt["contractAddress"].lower(), receipt
 
+    def image(self, *args):
+        """The creation code with the arguments of the constructor."""
+        return self.creation + bytes.fromhex(words(*args))
+
     def deploy(self, *args):
         """Price of the image as a contract of its own."""
-        data = self.creation.hex() + words(*args)
+        data = self.image(*args).hex()
         address, receipt = self.create(data)
         need(self.runtime is None or self.rpc.call("eth_getCode", address, "latest") == "0x" + self.runtime.hex(),
              "the deployment leaves other code than the package states")
@@ -156,6 +160,9 @@ class Trial:
             self.gas[tag] = used
         return trace.get("output", "0x")
 
+    def ready(self, market, factory, token):
+        """Hook for images that do not take their token in the constructor, see bench/core_gas.py."""
+
     def watch(self, to, signature, *args):
         self.watched.append({"from": self.users[0], "to": to, "data": self.data(signature, *args), "gas": hex(12_000_000)})
 
@@ -169,12 +176,13 @@ def exchange(trial, code):
     factory, _ = t.create(code["Markets"])
     markets = []
     for token in tokens:
-        image = t.creation + bytes.fromhex(words(token))
+        image = t.image(token)
         padded = image.hex() + "00" * (-len(image) % 32)
         t.selector("create(address,bytes)")
         receipt = t.send(factory, "0x" + t.selector("create(address,bytes)") + words(token, 64, len(image)) + padded)
         need(receipt["status"] == "0x1", "the factory cannot create a market")
         markets.append("0x" + t.read(factory, "getExchange(address)", token)[1][-40:])
+        t.ready(markets[-1], factory, token)
         t.prepare(token, "approve(address,uint256)", markets[-1], MAX)
     t.images = markets
     a, b = markets
