@@ -3569,17 +3569,27 @@ private partial def unreached (k : Known) (g : MVarId) (valid s : FVarId) (split
     let some (σ,y) ← identified yes.mvarId yes.fvarId | throwError "cannot identify the keys {a} and {b}"
     unreached k y (σ.get valid).fvarId! (σ.get s).fvarId! (splits-1)
 
-/-- Two terms that both are keys and that a fact makes equal become one, such as `src &&& (2^160 - 1)` and the sender, or
-`from / 3` and the word that the code has for it. The updates `xs` are computed with one name for each place. -/
+/-- A key and another key or a variable that a fact makes equal become one, such as `src &&& (2^160 - 1)` and the sender, or
+`from / 3` and the word that the code has for it. The updates `xs` are computed with one name for each place. No fact is
+needed for `n % 8` of the source and `n &&& 7` of the code. -/
 private def alike? (g : MVarId) (s : FVarId) (xs : Array (Expr × List Expr)) : MetaM (Option (FVarSubst × MVarId)) :=
   g.withContext do
   let own := xs.flatMap (·.2.toArray)
   let equal := (← factsOf).filterMap fun (h,t) => t.eq?.bind fun (_,a,b) =>
     if a != b && a.nat?.isNone && b.nat?.isNone && (own.contains a || own.contains b) then some (h,a,b) else none
-  if equal.isEmpty then return none
+  let rests := own.any fun a => a.isAppOfArity ``HMod.hMod 6 || a.isAppOfArity ``HAnd.hAnd 6
+  if equal.isEmpty && !rests then return none
   let keys := own ++ (← mentioned g s).flatMap (·.2.toArray)
+  for a in keys do
+    unless a.isAppOfArity ``HMod.hMod 6 do continue
+    let (x,some n) := (a.getArg! 4,(a.getArg! 5).nat?) | continue
+    unless n == 2^n.log2 do continue
+    let some b := keys.find? fun b => b.isAppOfArity ``HAnd.hAnd 6 && b.getArg! 4 == x && (b.getArg! 5).nat? == some (n-1) | continue
+    let same ← mkEqSymm (← mkExpectedTypeHint (mkApp2 (.const ``Nat.and_two_pow_sub_one_eq_mod []) x (mkNatLit n.log2)) (← mkEq b a))
+    let (h,g) ← note g same `same
+    return ← identified g h
   for (h,a,b) in equal do
-    if keys.contains a && keys.contains b then
+    if (a.isFVar || keys.contains a) && (b.isFVar || keys.contains b) then
       if let some r ← identified g h then return some r
   return none
 
