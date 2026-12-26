@@ -181,18 +181,23 @@ def main():
     if not places:
         parser.error("no such build")
     results = {}
+
+    def store():
+        if a.output:
+            a.output.write_text(json.dumps({"schema": "hence.compiled.score.v1", "spoiled": a.spoil, "drafts": a.drafts, "builds": dict(sorted(results.items()))}, indent=1) + "\n")
+
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
         for done in concurrent.futures.as_completed([pool.submit(tried, p, a.seconds, a.spoil, a.drafts) for p in places]):
             name, r = done.result()
             results[name] = r
+            store()     # a run can be ended from outside
             why = r.get("why", "")
             first = why["first"][0] if isinstance(why, dict) and why["first"] else " ".join(why) if isinstance(why, list) else why
             # The first row says nothing about the others, so their number and their methods stand before it.
             many = f" ({why['open']} rows: {', '.join(why['methods'])})" if isinstance(why, dict) else ""
             print(f"{name}: {r['status']}{many}, {r['seconds']} s{f', {first}' if first else ''}"[:400], flush=True)
     results = dict(sorted(results.items()))
-    if a.output:
-        a.output.write_text(json.dumps({"schema": "hence.compiled.score.v1", "spoiled": a.spoil, "drafts": a.drafts, "builds": results}, indent=1) + "\n")
+    store()
     print(table(results))
     bad = [f"{k}: verified, although {'a byte was changed' if a.spoil else 'its compiler made a mistake'}"
            for k, r in results.items() if r["status"] == "verified" and (a.spoil or k in WRONG and not a.drafts)]
