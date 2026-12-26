@@ -585,6 +585,21 @@ def declaration (sig : Spec.Signature) : String :=
   let outs := ",".intercalate (sig.outputs.map Spec.Slot.abi)
   sig.canonical ++ (if sig.view then " view" else "") ++ if sig.outputs.isEmpty then "" else s!" returns ({outs})"
 
+/-- How values travel in an answer: one word, two words, or a string. -/
+def shape (outputs : List Spec.Slot) : List String := (Spec.flat outputs).map fun s => match s.wire with
+  | .pair => "two words"
+  | .string => "a string"
+  -- Each kind by its name, so that a new one has to be looked at here.
+  | .uint _ | .int _ | .address | .bool | .bytes32 | .ack => "a word"
+
+/-- The requests of `p` that `q` answers with other results than `p` expects. In a common history the caller gets the values as the other
+contract gives them, see `Act.IsCall`. The bytecode gives them as words, and the caller reads what it has declared. That is the same only if both
+declare the same number of values of the same shape. Otherwise no history has a call that succeeds, though the chain can have one. -/
+def unheard (p q : Core.Spec) : List (Nat × String × String) := ((Spec.asks p).flatMap fun a => q.methods.filterMap fun m =>
+  if m.canonical == a.sig.canonical && shape m.outputs != shape a.sig.outputs then
+    some (a.line,declaration a.sig,declaration {name := m.abi.getD m.name, inputs := m.inputs, outputs := m.outputs, view := m.view})
+  else none).eraseDups
+
 /-- `gain` reads a call by its name and the number of its arguments. With any other number it counts 0. -/
 def readAsTransfer (sig : Spec.Signature) : Bool := (Spec.flat sig.inputs).length == if sig.name == "transfer" then 2 else 3
 
@@ -691,6 +706,17 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
     let named := (sources.filter fun (spec,_) => says.contains spec).map (·.1)
     let handmade := given.any fun e => e.getUsedConstants.any fun m => !isMine m && givesSpec env m
     let anyone := anySpec info.type
+    -- Whether it speaks about a common history. Then the contracts have to agree on the results of their calls.
+    let common := says.toList.any fun m => ((env.getModuleIdxFor? m).bind (env.header.moduleNames[·.toNat]?)) == some `Hence.Core.Theory.Together
+    let parsed := ((about ++ named).eraseDups).map fun spec => (spec,do
+      let source ← sources.lookup spec
+      let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | none
+      (Spec.parse text).toOption)
+    -- A source that cannot be read gives no answer here.
+    let answers : Option Json := if !common then some (.arr #[]) else do
+      let known ← parsed.mapM fun (spec,p) => return (spec,← p)
+      return .arr (known.flatMap fun (a,p) => known.flatMap fun (b,q) => (unheard p q).map fun (line,asked,given) =>
+        Json.mkObj [("spec",toString a),("line",line),("asked",asked),("other",toString b),("given",given)]).toArray
     let specs : Option Bool ← try some <$> given.allM (knownSpecs fun m => isMine m || givesSpec env m) catch _ => pure none
     -- What an import has made has no row, and nobody reads it.
     let statement : Shown ← if made n then pure {text := "", same := false} else shownAs files info.levelParams info.type
@@ -725,7 +751,8 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
       ("rests",Json.mkObj [("all",axioms.size),("logic",logics),("native",native.size),("solvers",solved.size)]),("about",toJson (about.map toString)),
       ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
       ("axioms",.arr (other.map fun (a,why,type) => .mkObj [("name",toString a),("why",why),("statement",type)]))]
-    rows := rows.push (.mkObj (row ++ deployed))
+    let heard : List (String × Json) := [("common",common),("unheard",answers.getD .null)]
+    rows := rows.push (.mkObj (row ++ heard ++ deployed))
   let texts ← sources.mapM fun (spec,source) => do
     let words := (read.find? (·.spec == spec)).getD {spec}
     let compared := [("spec",toJson (toString spec)),("compared",toJson words.compared)]

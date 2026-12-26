@@ -3,7 +3,7 @@
     python3 -B scripts/test_core_theorem.py [PART]...
 
 The parts are honest, complete, library, empty, unclear, joined, apart, ready, small, late, functions, forged, silent, disguised, unreadable, missing, together,
-brought, conditions, stops, unseen, words, forms, families, window and packages. They do not depend on each other.
+answers, brought, conditions, stops, unseen, words, forms, families, window and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
 false statement as proved: with an axiom, without the kernel, with replaced machine code, with a forged report, and with a
@@ -288,7 +288,7 @@ def silent(root):
         not_proved("--accept", lambda rows, read_: None, None, ("kept", "gained"), "--accept", "kept", "--accept", "gained")
         core_theorem.CHECKS[0] = checks[0]
         # An answer that is missing is no empty answer. These fields decide, and the others only describe.
-        for field in "open", "refuted", "axioms", "rests", "same", "specs", "full", "words", "uses", "foreign", "contract", "handmade", "strings", "unclear", "granted", "met", "gaps", "spoken", "gains", "named", "about":
+        for field in "open", "refuted", "axioms", "rests", "same", "specs", "full", "words", "uses", "foreign", "contract", "handmade", "strings", "unclear", "granted", "met", "gaps", "spoken", "gains", "named", "about", "common", "unheard":
             # A theorem without a gain needs no answer about gains, and one that names its source needs none about the others.
             not_proved(f"no answer for {field}", lambda rows, read_: [r.pop(field) for r in rows], None, ("gained",))
         for field in "compared", "text", "sha", "asks", "version", "assumes":
@@ -1471,6 +1471,47 @@ def together(root):
     need(core_theorem.TOGETHER in shown and core_theorem.ALONE not in shown, f"what the reader is told: {shown}")
 
 
+# The same contract with an interface that declares no result, and one with a result. Each stands beside a token that does the other.
+PAYER = """interface Coin { transfer(to: address, amount: UInt)%s }
+contract %s {
+  endpoint Money using Coin
+  state coin: Money
+  state paid: UInt
+  constructor(at: Money) { coin = at }
+  external pay(amount: UInt) {
+    paid += amount
+    %scall coin.transfer(caller, amount)
+  }
+}
+"""
+MONEY = """contract %s {
+  entity Account(who: address) { balance: UInt }
+  external transfer(to: address, amount: UInt) {
+    Account(caller).balance -= amount
+    Account(to).balance += amount%s
+  }
+}
+"""
+
+
+def answers(root):
+    """A call that succeeds on the chain is in no common history if the two contracts declare other results. So such a theorem has a condition."""
+    write(root, {"Silent.hence": PAYER % ("", "Silent", ""), "Asking.hence": PAYER % (": bool", "Asking", "require "), "Money.hence": MONEY % ("Money", "\n    return true"), "Mute.hence": MONEY % ("Mute", ""),
+        "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in ("Silent", "Asking", "Money", "Mute"))
+        + "".join(f"hence_together {a}{b} with payer : {a}, coin : {b}\ntheorem of{a}{b} (h : {a}{b}) : h.payer.me = h.payer.me := rfl\n" for a in ("Silent", "Asking") for b in ("Money", "Mute"))
+        + "theorem never_pays (h : SilentMoney) : h.payer.now.paid = h.payer.start.paid := by sorry\ntheorem alone (h : Life Silent.spec) (g : Life Money.spec) : h.me = h.me := rfl\n"})
+    code, found, said = run(root)
+    need(found, said)
+    rows = {r["name"]: [c for c in r["conditions"] if c["about"] == "answers"] for r in found["theorems"]}
+    # The chain breaks this one with a single call of `pay`, and no history does. An open theorem says so too.
+    [never] = [r for r in found["theorems"] if r["name"] == "never_pays"]
+    need(never["status"] == "open" and any(c["about"] == "answers" for c in never["afterwards"]), f"an open theorem about such a pair: {never}")
+    need(code == 3 and {n for n, r in rows.items() if r} == {"ofSilentMoney", "ofAskingMute"}, f"which pairs declare other results: {said}")
+    for name, asked, given in ("ofSilentMoney", "transfer(address,uint256) by Silent", "transfer(address,uint256) returns (bool)"), ("ofAskingMute", "transfer(address,uint256) returns (bool) by Asking", "Mute has transfer(address,uint256)."):
+        [row] = rows[name]
+        need(asked in row["says"] and given in row["says"] and [x.endswith("line 9") for x in row["places"]] == [True], f"what the condition says: {row}")
+
+
 def stops(root):
     """A true statement without a proof: the report shows a state that the invariants allow, and the call that breaks the statement from there."""
     source = "contract Fee {\n  state fee, planned: uint256\n\n  external plan(percent: UInt) {\n    require percent <= 100\n    planned = percent\n  }\n\n  external apply() { fee = planned }\n}\n"
@@ -1497,7 +1538,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, disguised=disguised, unreadable=unreadable, missing=missing, together=together, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, disguised=disguised, unreadable=unreadable, missing=missing, together=together, answers=answers, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.

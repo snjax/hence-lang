@@ -1142,6 +1142,18 @@ def its_gains(x):
     return CONFIRMED if x.r["gaps"] == [] and x.r["gains"] > 0 else None
 
 
+def its_answers(x):
+    """In a common history a call succeeds only if both contracts declare results of the same shape. On the chain it can succeed anyway."""
+    if x.r["common"] is False:
+        return CONFIRMED if x.r["unheard"] == [] else None
+    found = {}
+    for y in x.r["unheard"]:
+        one, other = x.contract(y["spec"]), x.contract(y["other"])
+        says = f"no call of {y['asked']} by {one} succeeds at {other}, because {other} has {y['given']}. A history has no such call, since the results differ, and on the chain it can succeed"
+        found.setdefault(says, {})[x.at(y["spec"])(y["line"])] = None
+    return [dict(about="answers", says=says, places=list(at), helps="The search for a history that breaks a theorem plays no such call either") for says, at in found.items()] or (CONFIRMED if x.r["common"] is True and x.r["unheard"] == [] else None)
+
+
 def its_source(x, name):
     source = x.r["read"][name]
     if source["compared"] is False:
@@ -1188,6 +1200,7 @@ CHECKS = [
     ("a history meets its premises", on_contracts, its_history),
     ("each method or field that it names is in the source", lambda x: x.r["contract"] is not False or x.sources, its_names),
     ("the report names what it takes for granted", always, its_assumptions),
+    ("contracts that call each other declare the same results", always, its_answers),
     ("h.gain misses nothing here", lambda x: x.r["spoken"] != 0 or x.r["gains"] != 0 or x.r["gaps"] != [], its_gains),
 ]
 EACH = [
@@ -1351,7 +1364,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
             row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "effort", "why", "step")}
         if status in ("open", "assumed"):
             # Nobody should work on a proof of a statement that does not mean what it seems to.
-            row["afterwards"] = [c for c in conditions if c["about"] in ("code", "creation", "gain")]
+            row["afterwards"] = [c for c in conditions if c["about"] in ("code", "creation", "gain", "answers")]
         for x, a, _ in audits if found else ():
             path, _, report, spec = x
             # Two files can use the same name for different sources.
