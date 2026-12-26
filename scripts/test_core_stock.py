@@ -509,7 +509,7 @@ def start_of_search():
     else high
   curve level(x, y, z, A) = D {
     let Q = 27 * x * y * z
-    D^4 + 3*A*D*Q == (3*A*(x + y + z) + D) * Q
+    D^4 + 3*A*D*Q >= (3*A*(x + y + z) + D) * Q
   }
   external total() {
     let D = max ? { level(a, b, c, factor()) >= D }
@@ -521,6 +521,7 @@ def start_of_search():
         path = Path(tmp)/"RampedLevel.hence"
         path.write_text(source)
         spec = export(path)
+    assert not isinstance(spec, str), spec      # the message of a refusal
     real = solve.candidate
     for clock in (None, 64):
         found = []
