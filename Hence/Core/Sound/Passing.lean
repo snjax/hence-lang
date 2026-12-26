@@ -123,10 +123,12 @@ theorem passes (own : f.owner = me)
   | failed why flow exit _ _ _ =>
     rw [context] at flow
     rcases ends with ⟨e,k⟩ | ⟨low,e,k⟩
-    · rw [exit] at e
+    · rw [exit,Abi.exit_fails] at e
+      have e : a.exit = .reverted (World.Calls.data (Abi.exit P.spec why)) := e
+      rw [Abi.exit_data] at e
       have back : a.pending = j := by rw [k,e]; rfl
       exact .inl ⟨.failed why flow e back,back⟩
-    · exact .inl ⟨far (.inr ⟨why,flow,rfl⟩) (by rw [exit]; rfl) low e k,k⟩
+    · exact .inl ⟨far (.inr ⟨why,flow,rfl⟩) (by rw [exit,Abi.exit_data]) low e k,k⟩
   | done r flow exit logs stands kept _ _ =>
     rw [context] at flow
     rcases ends with ⟨e,k⟩ | ⟨low,e,k⟩

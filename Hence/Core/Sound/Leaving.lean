@@ -198,7 +198,7 @@ theorem _root_.Hence.Core.Replaceable.Checked.opening (h : B.Checked) (own : Own
     cases meets with
     | short _ out => cases congrArg Attempt.exit out
     | static _ _ out => cases congrArg Attempt.exit out
-    | failed _ _ exit => cases exit
+    | failed _ _ exit => exact absurd exit.symm Abi.exit_returned
     | done r flow _ logs _ kept => exact ⟨r,flow,rfl,logs,kept⟩
   obtain ⟨x,input,word,long,allowed,rfl⟩ := upgrade_called arrive h.entry h.who chosen flow
   exact .inr ⟨q,x,go,pc,stack,paid,chosen,input,word,long,allowed,logs.trans (by simp),kept,at_of_ready h.fronts.free ready⟩

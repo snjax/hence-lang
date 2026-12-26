@@ -102,7 +102,8 @@ theorem Package.Acts.answers (h : P.Acts asked j f φ vs a ψ) (at_ : P.At asked
     ∃ m values, P.spec.methods.find? (·.canonical == sig) = some m ∧ P.spec.Answers sig args values ∧
       Spec.accepts m.outputs values = true ∧ bs = Abi.encode m.outputs values := by
   cases h with
-  | short _ e | static _ _ e | unhelped _ _ e | failed _ _ _ _ _ e => rw [e] at exit; cases exit
+  | short _ e | static _ _ e | unhelped _ _ e => rw [e] at exit; cases exit
+  | failed _ _ _ _ _ e => exact absurd (e.symm.trans exit) Abi.exit_returned
   | done r walk e =>
     rw [e] at exit
     cases exit

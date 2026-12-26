@@ -61,6 +61,7 @@ private def Change.json : Change → Json
 
 private def Reason.json : Reason → Json
   | .empty => .null
+  | .invalid => tag "invalid" []
   | .text m => tag "text" [m]
   | .error name args => tag "error" [name,list Expr.json args]
 

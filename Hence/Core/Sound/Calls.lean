@@ -466,11 +466,11 @@ inductive Package.Acts (P : Package) [Hash] (asked : List Bytes) (j : State) (f 
       (exit : a.exit = .reverted []) (back : a.pending = j)
       (paid : f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum) : Acts P asked j f φ vs a φ
   /-- The specification fails, for this reason. As in `Flow.Permits` the
-      failure may be noticed early or late. -/
+      failure may be noticed early or late. Only with the reason `invalid` all gas is gone, see `Abi.exit`. -/
   | failed (why : Spec.Failure) (n : Nat) (g : Spec.Flow)
       (walk : P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) ((P.foreign vs).take n) g)
-      (fails : g.Fails why) (exit : a.exit = .reverted (Abi.failure P.spec why))
-      (back : a.pending = j) (paid : f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum) :
+      (fails : g.Fails why) (exit : a.exit = Abi.exit P.spec why)
+      (back : a.pending = j) (paid : why ≠ .invalid → f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum) :
       Acts P asked j f φ vs a φ
   | done (r : Spec.Outcome)
       (walk : P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) (P.foreign vs) (.done r))
@@ -482,15 +482,22 @@ inductive Package.Acts (P : Package) [Hash] (asked : List Bytes) (j : State) (f 
       Acts P asked j f φ vs a (φ.put r.state)
 
 /-- What the report prints: a call uses at most its bound and what the contracts used that it called, however much gas it
-got and however it ends. The one exception is a static call of a method that writes. The machine stops it and takes all. -/
+got and however it ends. There are two exceptions. The machine stops a static call of a method that writes, and takes all.
+And where the source says `invalid`, all gas is gone too. -/
 theorem Package.Acts.spent {P : Package} [Hash] {asked : List Bytes} {j : State} {f : Frame} {φ ψ : Phase} {vs : List Talk}
     {a : Outcome} (h : P.Acts asked j f φ vs a ψ)
     (may : f.readOnly = false ∨ writes P.spec (Abi.input P.spec f.data) = false) :
-    f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum := by
+    f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum ∨
+      ∃ n g, P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) ((P.foreign vs).take n) g ∧
+        g.Fails .invalid := by
   cases h with
-  | short low => omega
+  | short low => exact .inl (by omega)
   | static ro writes => rcases may with no | no <;> simp_all
-  | unhelped _ _ _ _ paid | failed _ _ _ _ _ _ _ paid | done _ _ _ _ _ paid => exact paid
+  | unhelped _ _ _ _ paid | done _ _ _ _ _ paid => exact .inl paid
+  | failed why n g walk fails _ _ paid =>
+    by_cases all : why = .invalid
+    · exact .inr ⟨n,g,walk,all ▸ fails⟩
+    · exact .inl (paid all)
 
 /-- What the contract relies on during a call, and what it gives to others. -/
 def Package.rules (P : Package) [Hash] (asked : List Bytes) (me : Address) : Rules where

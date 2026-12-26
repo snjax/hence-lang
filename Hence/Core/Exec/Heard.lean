@@ -234,10 +234,11 @@ def Leaf.Obeys (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Pro
   let i := Abi.input P.spec σ.frame.data
   let flow := P.entered σ s
   match l.kind with
-  | .fault => σ.frame.readOnly = true ∧ writes P.spec i = true
+  | .fault => (σ.frame.readOnly = true ∧ writes P.spec i = true) ∨
+      ∃ n g, Follows flow ((l.heard σ).take n) g ∧ g.Fails .invalid
   -- The failure may be certain already after some of the calls.
   | .reverted => ∃ why n g, Follows flow ((l.heard σ).take n) g ∧ g.Fails why ∧
-      l.data.den σ = Abi.failure P.spec why
+      .reverted (l.data.den σ) = Abi.exit P.spec why
   | .returned => ∃ r, Follows flow (l.heard σ) (.done r) ∧
       l.data.den σ = Abi.encode (Abi.outputs P.spec i) r.values ∧
       logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) =
@@ -320,6 +321,9 @@ theorem Leaf.Fine.good (fine : l.Fine P doors) (none_ : P.guard = none) (own : P
     rw [quiet,List.take_nil] at follows
     generalize P.spec.enter s _ _ = f at follows ⊢
     cases follows; exact ⟨why,fails,data⟩
-  · exact this
+  · refine this.imp_right fun ⟨n,g,follows,fails⟩ => ?_
+    rw [quiet,List.take_nil] at follows
+    generalize P.spec.enter s _ _ = f at follows ⊢
+    cases follows; exact fails
 
 end Hence.Core.Exec

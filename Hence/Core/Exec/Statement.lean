@@ -140,6 +140,27 @@ def writes (p : Core.Spec) : Spec.Input → Bool
   | .plain => p.receive.isSome
   | .invalid => false
 
+/-- How a call ends that fails for this reason. INVALID takes all gas. The others leave what the call has not used. -/
+def Abi.exit (p : Core.Spec) : Spec.Failure → World.Exit
+  | .invalid => .exception
+  | why => .reverted (Abi.failure p why)
+
+namespace Abi
+variable {p : Core.Spec} {why : Spec.Failure}
+
+theorem exit_fails : (exit p why).success = false := by cases why <;> rfl
+
+theorem exit_returned {bs : EVM.Bytes} : exit p why ≠ .returned bs := by cases why <;> nofun
+
+theorem exit_data : World.Calls.data (exit p why) = failure p why := by cases why <;> rfl
+
+theorem exit_reverted {bs : EVM.Bytes} : .reverted bs = exit p why ↔ why ≠ .invalid ∧ bs = failure p why := by
+  cases why <;> simp [exit]
+
+theorem exit_exception : .exception = exit p why ↔ why = .invalid := by cases why <;> simp [exit]
+
+end Abi
+
 /-- The only outcomes of an entry in the state `s`, and the state after it.
 There is no other way to fail than those listed here. An entry that returns or reverts has used at most
 its bound (`paid`), however much gas it got. -/
@@ -154,8 +175,8 @@ inductive Package.Meets (P : Package) [Hash] (asked : List EVM.Bytes) (j : State
   /-- The specification fails, for this reason. -/
   | failed (why : Spec.Failure)
       (flow : (P.spec.enter s (ctx j f) (Abi.input P.spec f.data)).Permits [] (.failure why))
-      (exit : o.exit = .reverted (Abi.failure P.spec why)) (back : o.pending = j)
-      (seen : o.observed = []) (paid : f.gas ≤ o.gasLeft + P.claim f.data) : Meets P asked j f s o s
+      (exit : o.exit = Abi.exit P.spec why) (back : o.pending = j)
+      (seen : o.observed = []) (paid : why ≠ .invalid → f.gas ≤ o.gasLeft + P.claim f.data) : Meets P asked j f s o s
   | done (r : Spec.Outcome)
       (flow : (P.spec.enter s (ctx j f) (Abi.input P.spec f.data)).Permits [] (.success r))
       (exit : o.exit = .returned

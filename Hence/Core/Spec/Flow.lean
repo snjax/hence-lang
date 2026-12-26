@@ -26,9 +26,10 @@ def Ctx.get (c : Ctx) : Ambient → Nat
   | .balance => c.balance
   | .time => c.time
 
-/-- Data returned with a failure. -/
+/-- Data returned with a failure. With `invalid` there is none, and the gas is lost. -/
 inductive Failure where
   | empty
+  | invalid
   | text (message : String)
   | error (name : String) (args : List Nat)
   deriving Repr, DecidableEq

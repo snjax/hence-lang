@@ -206,7 +206,7 @@ def utf8 (s : String) : Bytes := s.toUTF8.toList
 def message (s : String) : Bytes := write 4 0x08c379a0 ++ write 32 32 ++ text (utf8 s)
 
 def failure (p : Core.Spec) : Failure → Bytes
-  | .empty => []
+  | .empty | .invalid => []
   | .text m => message m
   | .error name args =>
     match p.errors.find? (·.name == name) with

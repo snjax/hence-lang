@@ -176,7 +176,7 @@ theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime)
     | static ro writes exit => exact .static ro writes exit (undone (congrArg Exit.success exit))
     | unhelped asks why exit => exact absurd own_ asks
     | failed why n g walk fails exit _ paid =>
-      refine .failed why n g ?_ fails exit (undone (congrArg Exit.success exit)) paid
+      refine .failed why n g ?_ fails exit (undone ((congrArg Exit.success exit).trans Abi.exit_fails)) paid
       rw [show P.foreign [] = [] from rfl,List.take_nil] at walk ⊢
       rw [← walk_nil walk]; exact .nil _
     | done r walk exit threads _ paid =>

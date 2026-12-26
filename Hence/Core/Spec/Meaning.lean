@@ -194,6 +194,7 @@ end Frame
 
 def Reason.eval (p : Spec) (f : Frame) (c : Ctx) : Reason → Failure
   | .empty => .empty
+  | .invalid => .invalid
   | .text m => .text m
   | .error name es => ((do
       let vs ← f.evalAll c es

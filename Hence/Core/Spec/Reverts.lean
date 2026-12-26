@@ -470,6 +470,7 @@ def Revert.condition (p : Spec) (r : Revert) (at_ : Nat → String := fun n => s
   let path := r.path.map fun b => (if b.taken then b.test else b.test.negation).print p b.known 1
   let data := match r.data with
     | .empty => ""
+    | .invalid => " [INVALID, takes all gas]"
     | .text m => s!" [\"{m}\"]"
     | .error x es =>
       let types := ((p.errors.find? (·.name == x)).map (·.inputs.map (·.ty))).getD []

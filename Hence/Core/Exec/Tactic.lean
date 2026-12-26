@@ -30,35 +30,35 @@ def Returns (P : Package) (outs : List Slot) (self : Nat) (data : Bytes) (logs :
 
 /-- The flow fails for the reason of the code. Further calls do not matter if every
 answer leads to the same failure. -/
-def Reverts (P : Package) (data : Bytes) (f : Flow) : Prop :=
-  ∃ why, f.Fails why ∧ data = Abi.failure P.spec why
+def Reverts (P : Package) (e : World.Exit) (f : Flow) : Prop :=
+  ∃ why, f.Fails why ∧ e = Abi.exit P.spec why
 
 /-- The code returned. The flow `w` stands where a fact about an answer would be false, see
 `heeding`. Nothing is to be shown there, and `w` is arbitrary. -/
 def Ended (w : Flow) (P : Package) (outs : List Slot) (self : Nat) (data : Bytes) (logs : List Storage.Log)
     (W : State → Prop) (f : Flow) : Prop := f = w ∨ Returns P outs self data logs W f
 
-/-- The code reverted. -/
-def Failed (w : Flow) (P : Package) (data : Bytes) (f : Flow) : Prop := f = w ∨ Reverts P data f
+/-- The code failed and ended like this. -/
+def Failed (w : Flow) (P : Package) (e : World.Exit) (f : Flow) : Prop := f = w ∨ Reverts P e f
 
 /-- A call fails if it fails with every number that the specification can pick. -/
-theorem Failed.greatest {w : Flow} {P : Package} {data : Bytes} {Q : Nat → Prop} {next : Nat → Flow}
-    (none_ : (¬ ∃ n, Math.IsMax Q n) → Failed w P data (.fail .empty)) (all : ∀ n, Math.IsMax Q n → Failed w P data (next n)) :
-    Failed w P data (Spec.choice .greatest Q next) := by
+theorem Failed.greatest {w : Flow} {P : Package} {e : World.Exit} {Q : Nat → Prop} {next : Nat → Flow}
+    (none_ : (¬ ∃ n, Math.IsMax Q n) → Failed w P e (.fail .empty)) (all : ∀ n, Math.IsMax Q n → Failed w P e (next n)) :
+    Failed w P e (Spec.choice .greatest Q next) := by
   by_cases h : ∃ n, Math.IsMax Q n
   · obtain ⟨n,h⟩ := h
     rw [Spec.choice_max h]; exact all n h
   · rw [Spec.choice_none (k := .greatest) (P := Q) (fun n hn => h ⟨n,hn⟩) (by decide)]; exact none_ h
-theorem Failed.least {w : Flow} {P : Package} {data : Bytes} {Q : Nat → Prop} {next : Nat → Flow}
-    (none_ : (¬ ∃ n, Math.IsMin Q n) → Failed w P data (.fail .empty)) (all : ∀ n, Math.IsMin Q n → Failed w P data (next n)) :
-    Failed w P data (Spec.choice .least Q next) := by
+theorem Failed.least {w : Flow} {P : Package} {e : World.Exit} {Q : Nat → Prop} {next : Nat → Flow}
+    (none_ : (¬ ∃ n, Math.IsMin Q n) → Failed w P e (.fail .empty)) (all : ∀ n, Math.IsMin Q n → Failed w P e (next n)) :
+    Failed w P e (Spec.choice .least Q next) := by
   by_cases h : ∃ n, Math.IsMin Q n
   · obtain ⟨n,h⟩ := h
     rw [Spec.choice_min h]; exact all n h
   · rw [Spec.choice_none (k := .least) (P := Q) (fun n hn => h ⟨n,hn⟩) (by decide)]; exact none_ h
 
 section
-variable {w : Flow} {P : Package} {outs : List Slot} {self : Nat} {data : Bytes} {logs : List Storage.Log}
+variable {w : Flow} {P : Package} {outs : List Slot} {self : Nat} {data : Bytes} {e : World.Exit} {logs : List Storage.Log}
   {W : State → Prop} {t : State}
 
 theorem Ended.ite {q : Prop} [Decidable q] {a b : Flow} (yes : q → Ended w P outs self data logs W a)
@@ -68,16 +68,16 @@ theorem Ended.ite {q : Prop} [Decidable q] {a b : Flow} (yes : q → Ended w P o
   · exact yes ‹_›
   · exact no ‹_›
 
-theorem Failed.ite {q : Prop} [Decidable q] {a b : Flow} (yes : q → Failed w P data a)
-    (no : ¬ q → Failed w P data b) : Failed w P data (if q then a else b) := by
+theorem Failed.ite {q : Prop} [Decidable q] {a b : Flow} (yes : q → Failed w P e a)
+    (no : ¬ q → Failed w P e b) : Failed w P e (if q then a else b) := by
   split
   · exact yes ‹_›
   · exact no ‹_›
 
 theorem Ended.named {v : Nat} {k : Nat → Flow} (all : ∀ x, x = v → Ended w P outs self data logs W (k x)) :
     Ended w P outs self data logs W (Spec.named v k) := all v rfl
-theorem Failed.named {v : Nat} {k : Nat → Flow} (all : ∀ x, x = v → Failed w P data (k x)) :
-    Failed w P data (Spec.named v k) := all v rfl
+theorem Failed.named {v : Nat} {k : Nat → Flow} (all : ∀ x, x = v → Failed w P e (k x)) :
+    Failed w P e (Spec.named v k) := all v rfl
 
 theorem Ended.settle {vs : List Nat} {ls : List Log} {c : Commit} (state : c = .ok t)
     (values : data = Abi.encode outs vs) (events : logs = ls.map (Abi.log P.spec self)) (is : W t) :
@@ -85,14 +85,14 @@ theorem Ended.settle {vs : List Nat} {ls : List Log} {c : Commit} (state : c = .
   .inr ⟨⟨t,vs,ls⟩,by rw [state]; rfl,values,events,is⟩
 
 theorem Failed.settle {vs : List Nat} {ls : List Log} {c : Commit} (state : c = .fail)
-    (empty : data = []) : Failed w P data (settle vs ls c) :=
+    (empty : e = .reverted []) : Failed w P e (settle vs ls c) :=
   .inr ⟨.empty,by rw [state]; exact .now,empty⟩
 
 theorem Failed.opened {ms : List String} {q : Request} {k : State → Reply → Flow} {c : Commit} (state : c = .fail)
-    (empty : data = []) : Failed w P data (Spec.opened ms q k c) := .inr ⟨.empty,by rw [state]; exact .now,empty⟩
+    (empty : e = .reverted []) : Failed w P e (Spec.opened ms q k c) := .inr ⟨.empty,by rw [state]; exact .now,empty⟩
 
-theorem Failed.fail {why : Failure} (same : data = Abi.failure P.spec why) :
-    Failed w P data (.fail why) := .inr ⟨why,.now,same⟩
+theorem Failed.fail {why : Failure} (same : e = Abi.exit P.spec why) :
+    Failed w P e (.fail why) := .inr ⟨why,.now,same⟩
 
 open Classical in
 /-- Both sides made the same call. -/
@@ -102,7 +102,7 @@ theorem Ended.agreed {a b : World.Kind × Nat × Bytes} {f g : Flow} (same : a =
 
 open Classical in
 theorem Failed.agreed {a b : World.Kind × Nat × Bytes} {f g : Flow} (same : a = b)
-    (rest : Failed w P data f) : Failed w P data (if Agreed a b then f else g) := by
+    (rest : Failed w P e f) : Failed w P e (if Agreed a b then f else g) := by
   rw [ite_eq_left (show Agreed a b from same)]; exact rest
 
 /-- A fact about an answer. -/
@@ -111,8 +111,8 @@ theorem Ended.heeding {fact : Prop} {f : Flow} (rest : fact → Ended w P outs s
   unfold Exec.heeding; split
   · exact rest ‹_›
   · exact .inl rfl
-theorem Failed.heeding {fact : Prop} {f : Flow} (rest : fact → Failed w P data f) :
-    Failed w P data (heeding fact f w) := by
+theorem Failed.heeding {fact : Prop} {f : Flow} (rest : fact → Failed w P e f) :
+    Failed w P e (heeding fact f w) := by
   unfold Exec.heeding; split
   · exact rest ‹_›
   · exact .inl rfl
@@ -121,8 +121,8 @@ theorem Failed.heeding {fact : Prop} {f : Flow} (rest : fact → Failed w P data
 def Fated (why : Failure) (f : Flow) : Prop := f.Fails why
 
 theorem Failed.later {q : Request} {o : Option Window} {k : State → Reply → Flow} (why : Failure)
-    (same : data = Abi.failure P.spec why) (all : ∀ s r, Fated why (k s r)) :
-    Failed w P data (.call q o k) := .inr ⟨why,.later all,same⟩
+    (same : e = Abi.exit P.spec why) (all : ∀ s r, Fated why (k s r)) :
+    Failed w P e (.call q o k) := .inr ⟨why,.later all,same⟩
 
 section
 variable {why : Failure}
@@ -162,7 +162,7 @@ theorem post_puts (rows : List Row) (s : State) :
 
 theorem asks_fault (kind : l.kind = .fault) (long : ¬ lacks m low σ) (ro : σ.frame.readOnly = true)
     (view : m.view = false) : l.Heeds P m low σ s → l.Asks P m low rows σ s := by
-  intro _; unfold Leaf.Asks; rw [kind]; exact ⟨long,ro,view⟩
+  intro _; unfold Leaf.Asks; rw [kind]; exact ⟨long,.inl ⟨ro,view⟩⟩
 
 /-- An entry of a table that no open method can write is after the call what the commit before the call made of it. -/
 theorem opened_reaches {p : Core.Spec} {ms : List String} {us : List Update} {s st : State}
@@ -192,7 +192,7 @@ theorem opened_reaches {p : Core.Spec} {ms : List String} {us : List Update} {s 
 theorem asks_reverted {data : Bytes} {os cs : List Heard} (kind : l.kind = .reverted) (is : l.data.den σ = data)
     (old : l.before.map (·.heard σ) = os) (hs : l.since.map (·.heard σ) = cs)
     (short : lacks m low σ → data = [])
-    (fails : ¬ lacks m low σ → ∀ w, passed P.spec (fun f => Failed w P data (play P.says w cs f)) os
+    (fails : ¬ lacks m low σ → ∀ w, passed P.spec (fun f => Failed w P (.reverted data) (play P.says w cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
     l.Heeds P m low σ s → l.Asks P m low rows σ s := by
   intro told
@@ -205,6 +205,21 @@ theorem asks_reverted {data : Bytes} {os cs : List Heard} (kind : l.kind = .reve
     obtain ⟨why,f,same⟩ := play_spared told fun w => passed_sound (fails h w) e to stays
     obtain ⟨n,g,to,f⟩ := play_fails told f
     exact ⟨why,n,g,to,f,same⟩
+
+/-- The code ends with INVALID, and the source has this reason. -/
+theorem asks_invalid {os cs : List Heard} (kind : l.kind = .fault)
+    (old : l.before.map (·.heard σ) = os) (hs : l.since.map (·.heard σ) = cs) (size : ¬ lacks m low σ)
+    (fails : ¬ lacks m low σ → ∀ w, passed P.spec (fun f => Failed w P .exception (play P.says w cs f)) os
+      (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
+    l.Heeds P m low σ s → l.Asks P m low rows σ s := by
+  intro told
+  subst old hs
+  unfold Leaf.Asks; rw [kind]
+  refine ⟨size,.inr fun e to stays => ?_⟩
+  have told := (told size).after to
+  obtain ⟨why,f,same⟩ := play_spared told fun w => passed_sound (fails size w) e to stays
+  obtain ⟨n,g,to,f⟩ := play_fails told f
+  exact ⟨n,g,to,Abi.exit_exception.mp same ▸ f⟩
 
 theorem asks_returned {data : Bytes} {logs : List Storage.Log} {ps : List (String × List Nat × Nat)}
     {os cs : List Heard} {u : State} (kind : l.kind = .returned)
@@ -286,7 +301,7 @@ theorem offered_computed {x : Sent} {xs : List Sent} {a : World.Kind × Nat × B
 theorem founds_reverted {data : Bytes} {n : Nat} (kind : l.kind = .reverted)
     (is : l.data.den σ = data) (short : Scant P n σ → data = [])
     (fails : ¬ Scant P n σ → ∀ (w : Flow) (s : State), s.Blank →
-      Failed w P data (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) (supplied P n σ))) :
+      Failed w P (.reverted data) (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) (supplied P n σ))) :
     l.Founds P n rows σ := by
   subst is
   unfold Leaf.Founds; rw [kind]
@@ -3546,8 +3561,10 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
         | throwError "choice"
       let (none_,no) ← no.intro `none_
       -- without a number the specification fails with empty data
-      let data ← no.withContext do whnfR (← instantiateMVars ((← no.getType).getArg! 2))
-      if data.isAppOf ``List.nil then follow k (← no.clear none_) valid s seen
+      let blank ← no.withContext do
+        let exit ← whnfR (← instantiateMVars ((← no.getType).getArg! 2))
+        return exit.isAppOfArity ``World.Exit.reverted 1 && (← whnfR exit.appArg!).isAppOf ``List.nil
+      if blank then follow k (← no.clear none_) valid s seen
       else meets no none_ (f.getArg! 1) greatest
       let (_,all) ← all.introN 2 [`number,`picked]
       follow k all valid s seen
@@ -4544,6 +4561,11 @@ private def clocked (k : Known) (g : MVarId) (ticks : MetaM Expr) : MetaM MVarId
       (← mkAppM ``LT.lt #[time,mkNatLit (2^n)])) `clock
   return g
 
+/-- The source of this method can fail with `invalid`. -/
+private def throws (method : Name) : MetaM Bool := do
+  let some e := (← getConstInfo method).value? | return false
+  return (e.find? (·.isConstOf ``Spec.Reason.invalid)).isSome
+
 /-- One path of one method. -/
 def path (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 9 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free,`later]
@@ -4594,11 +4616,23 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     return ← cases_ k (← agree.tryClear free) wf σ valid s later
   match k.kind with
   | .fault =>
+    let saved ← saveState
     let [kind,size,ro,view] ← g.applyConst ``Exec.asks_fault | throwError "fault"
-    kind.refl; view.refl
-    long size
-    unless ← withReducible ro.assumptionCore do
-      throwError "the code throws on this path, and it is not proved that the call is static"
+    if ← withReducible ro.assumptionCore then
+      kind.refl; view.refl
+      long size
+    else if ← throws k.method then
+      -- the code comes to INVALID, and it has to be exactly where the source fails with this reason
+      saved.restore
+      let (kind :: old :: hs :: rest) ← g.applyConst ``Exec.asks_invalid | throwError "invalid"
+      kind.refl
+      for g in [old,hs] do stage "normal" <| normal k reads g
+      let [size,fails] ← rest.filterM fun g => return !(← g.isAssigned) && !(← g.getType).isConst | throwError "invalid"
+      stage "long" <| long size
+      let some fails ← given fails | return
+      let (other,fails) ← fails.intro `other
+      cases_ k (← fails.tryClear other) wf σ valid s later free
+    else throwError "the code throws on this path, and it is not proved that the call is static"
   | .reverted =>
     let (kind :: is :: old :: hs :: rest) ← g.applyConst ``Exec.asks_reverted | throwError "reverted"
     kind.refl

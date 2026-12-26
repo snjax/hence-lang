@@ -43,7 +43,8 @@ theorem Visit.Meets.spares (h : v.Meets asked) (confined : v.contract.package.Co
     | done _ _ exit => rw [exit] at fail; cases fail
   · obtain ⟨ψ,acts,_⟩ := h.acts _ at_
     cases acts with
-    | short _ exit | static _ _ exit | unhelped _ _ exit | failed _ _ _ _ _ exit => rw [exit]; rfl
+    | short _ exit | static _ _ exit | unhelped _ _ exit => rw [exit]; rfl
+    | failed _ _ _ _ _ exit => rw [exit]; exact Abi.exit_fails
     | done _ walk => cases walk_fails walk rfl
   · cases acts with
     | short _ _ back | static _ _ _ back | unhelped _ _ _ back | failed _ _ _ _ _ _ back => rw [back]

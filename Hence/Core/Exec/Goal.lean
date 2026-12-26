@@ -1020,10 +1020,12 @@ def Leaf.Asks (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : Lis
   let old := l.before.map (·.heard σ)
   let new := l.since.map (·.heard σ)
   match l.kind with
-  | .fault => ¬ lacks m low σ ∧ σ.frame.readOnly = true ∧ m.view = false
+  -- INVALID in the code is a static call that writes, or the source has the reason `invalid`
+  | .fault => ¬ lacks m low σ ∧ ((σ.frame.readOnly = true ∧ m.view = false) ∨
+      Passed P.spec old (fun f => ∃ n g, Follows f (new.take n) g ∧ g.Fails .invalid) flow)
   | .reverted => (lacks m low σ ∧ l.data.den σ = []) ∨
       (¬ lacks m low σ ∧ Passed P.spec old (fun f => ∃ why n g, Follows f (new.take n) g ∧ g.Fails why ∧
-        l.data.den σ = Abi.failure P.spec why) flow)
+        .reverted (l.data.den σ) = Abi.exit P.spec why) flow)
   | .returned => ¬ lacks m low σ ∧ Passed P.spec old (fun f => ∃ r, Follows f new (.done r) ∧
       l.data.den σ = Abi.encode m.outputs r.values ∧
       logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
@@ -1117,9 +1119,9 @@ theorem Leaf.obeys (owed : l.owed = none) {m : Spec.Method} {low : Nat} {rows : 
     (flow : m.flow P.spec false s (ctx σ.base σ.frame) (called m σ) = f) (long : ¬ lacks m low σ)
     (past : Past P σ f l.state.sent) (ask : l.Asks P m low rows σ s) :
     match l.kind with
-    | .fault => σ.frame.readOnly = true ∧ m.view = false
+    | .fault => (σ.frame.readOnly = true ∧ m.view = false) ∨ ∃ n g, Follows f ((l.heard σ).take n) g ∧ g.Fails .invalid
     | .reverted => ∃ why n g, Follows f ((l.heard σ).take n) g ∧ g.Fails why ∧
-        l.data.den σ = Abi.failure P.spec why
+        .reverted (l.data.den σ) = Abi.exit P.spec why
     | .returned => ∃ r, Follows f (l.heard σ) (.done r) ∧ l.data.den σ = Abi.encode m.outputs r.values ∧
         logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
         Wrote P σ rows (l.tables σ s) r.state := by
@@ -1136,7 +1138,11 @@ theorem Leaf.obeys (owed : l.owed = none) {m : Spec.Method} {low : Nat} {rows : 
     refine ⟨why,(l.before.map (·.heard σ)).length + n,e,?_,rest⟩
     rw [heard,List.take_length_add_append]
     exact whole _ _ follows
-  · exact ask.2
+  · refine ask.2.imp_right fun ask => ?_
+    obtain ⟨g,⟨n,e,follows,fails⟩,whole⟩ := ask.whole past
+    refine ⟨(l.before.map (·.heard σ)).length + n,e,?_,fails⟩
+    rw [heard,List.take_length_add_append]
+    exact whole _ _ follows
 
 omit H in
 theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P.spec.methods)
@@ -1162,7 +1168,7 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     rw [inp,ite_eq_left short]
     cases k : l.kind <;> rw [k] at ask <;> dsimp only at ask ⊢
     · exact absurd short ask.1
-    · exact ⟨.empty,0,_,.nil _,.now,(ask.resolve_right fun x => x.1 short).2⟩
+    · exact ⟨.empty,0,_,.nil _,.now,congrArg _ (ask.resolve_right fun x => x.1 short).2⟩
     · exact absurd short ask.1
   have enter : P.entered σ s = m.flow P.spec false s (ctx σ.base σ.frame) (called m σ) := by
     unfold Package.entered
@@ -1178,7 +1184,7 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     simp only [Abi.outputs,find,Option.map_some,Option.getD_some]; exact data
   · exact obeys
   · rw [inp,ite_eq_right short]
-    exact ⟨obeys.1,by simp only [writes,find,Option.any_some,obeys.2]; rfl⟩
+    exact obeys.imp_left fun obeys => ⟨obeys.1,by simp only [writes,find,Option.any_some,obeys.2]; rfl⟩
 
 omit H in
 /-- Without arguments nothing can be missing. -/
@@ -1221,7 +1227,7 @@ theorem Leaf.fine_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spec
     exact ⟨r,flow,by rw [data,outputs,inp]; rfl,logs,by rw [← state.holds]; exact stand⟩
   · exact obeys
   · rw [inp]
-    exact ⟨obeys.1,by simp only [writes,mem,Option.isSome_some]⟩
+    exact obeys.imp_left fun obeys => ⟨obeys.1,by simp only [writes,mem,Option.isSome_some]⟩
 
 /-- A call that leaves methods open, made by a method that the call has reached. -/
 theorem Leaf.shows (owed : l.owed = some .window) {m : Spec.Method} {low : Nat} {rows : List Row} {f : Spec.Flow}

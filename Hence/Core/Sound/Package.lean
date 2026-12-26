@@ -104,7 +104,8 @@ inductive Begins [Hash] (asked : List Bytes) (need : Nat) (o : Order) : Birth �
   /-- No transaction can create a contract with more bytes than this. -/
   | long (big : 49152 < (P.initcode init o).length) : Begins asked need o .invalid
   | short (low : o.gas < o.intrinsic (P.initcode init o) + need) : Begins asked need o .exhausted
-  | failed (why : Spec.Failure)
+  /-- A constructor cannot fail with `invalid`, such a package gets no certificate. -/
+  | failed (why : Spec.Failure) (real : why ≠ .invalid)
       (flow : (Abi.create P.spec (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o)))
         o.data).Permits [] (.failure why))
       (paid : o.gas ≤ o.left (P.initcode init o) + (o.intrinsic (P.initcode init o) + need)) :
@@ -254,7 +255,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
       obtain ⟨_,g,eq,fails⟩ := flow
       rw [List.take_nil,Exec.after_nil] at eq
       cases eq
-      exact .failed why 0 _ (.nil _) fails exit back (Nat.le_trans paid (Nat.le_add_right _ _))
+      exact .failed why 0 _ (.nil _) fails exit back fun real => Nat.le_trans (paid real) (Nat.le_add_right _ _)
     | done r flow exit logs stands kept seen paid =>
       obtain ⟨g,eq,flow⟩ := flow
       rw [Exec.after_nil] at eq
@@ -375,7 +376,7 @@ theorem Package.Begins.decided [H : Hash] {init : Bytes} {need : Nat} {o : Order
   | invalid low => omega
   | long big => omega
   | short low => omega
-  | failed why flow =>
+  | failed why _ flow =>
     obtain ⟨n,g,e,fails⟩ := flow
     rw [List.take_nil,Exec.after_nil] at e
     cases e

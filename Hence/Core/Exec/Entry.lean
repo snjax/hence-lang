@@ -47,8 +47,8 @@ def Leaf.Fulfills (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : 
   let i := Abi.input P.spec σ.frame.data
   let flow := P.spec.enter s (ctx σ.base σ.frame) i
   match l.kind with
-  | .fault => σ.frame.readOnly = true ∧ writes P.spec i = true
-  | .reverted => ∃ why, flow.Fails why ∧ l.data.den σ = Abi.failure P.spec why
+  | .fault => (σ.frame.readOnly = true ∧ writes P.spec i = true) ∨ flow.Fails .invalid
+  | .reverted => ∃ why, flow.Fails why ∧ .reverted (l.data.den σ) = Abi.exit P.spec why
   | .returned => ∃ r, flow = .done r ∧
       l.data.den σ = Abi.encode (Abi.outputs P.spec i) r.values ∧
       l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
@@ -166,8 +166,10 @@ theorem entry_sound (ready : P.Ready asked a j s left) (phys : Physical a f) (fu
       ((bound l mem).resolve_left fun v => v σ wf' holds)) rfl,ready⟩
   | fault q at_ kind o =>
     have g := good l mem σ s (assume at_.links.asks)
-    simp only [Leaf.Fulfills,kind,frame] at g
-    exact ⟨_,s,open_.trans o,.static g.1 g.2 rfl,ready⟩
+    simp only [Leaf.Fulfills,kind,frame,base] at g
+    rcases g with g | g
+    · exact ⟨_,s,open_.trans o,.static g.1 g.2 rfl,ready⟩
+    · exact ⟨_,s,open_.trans o,.failed .invalid ⟨0,_,after_nil _,g⟩ rfl rfl rfl fun no => absurd rfl no,ready⟩
   | done q gasLeft at_ seen kind o paid _ _ cost =>
     have g := good l mem σ s (assume at_.links.asks)
     have links := at_.links
@@ -180,7 +182,7 @@ theorem entry_sound (ready : P.Ready asked a j s left) (phys : Physical a f) (fu
       obtain ⟨why,flow,data⟩ := g
       rw [k] at o
       exact ⟨_,s,open_.trans o,.failed why ⟨0,_,after_nil _,flow⟩
-        (by rw [← data]; rfl) rfl seen cheap,ready⟩
+        data rfl seen fun _ => cheap,ready⟩
     | returned =>
       simp only [Leaf.Fulfills,k,frame,base,asks,rests] at g
       obtain ⟨r,flow,data,logs,store⟩ := g

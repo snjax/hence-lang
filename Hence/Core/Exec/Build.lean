@@ -224,7 +224,7 @@ def Leaf.Founds (P : Package) (n : Nat) (l : Leaf) (rows : List Row) [Hash] (σ 
   match l.kind with
   | .fault => False
   | .reverted => (Scant P n σ ∧ l.data.den σ = []) ∨
-      (¬ Scant P n σ ∧ ∃ why, flow.Fails why ∧ l.data.den σ = Abi.failure P.spec why)
+      (¬ Scant P n σ ∧ ∃ why, flow.Fails why ∧ .reverted (l.data.den σ) = Abi.exit P.spec why)
   | .returned => ¬ Scant P n σ ∧ ∃ r, flow = .done r ∧
       l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       Wrote P σ rows Spec.State.empty r.state
@@ -364,7 +364,7 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
     | reverted =>
       rw [k] at ask
       rcases ask with ⟨scant,none_⟩ | ⟨full,ask⟩
-      · rw [ite_eq_left scant]; exact ⟨.empty,.now,none_⟩
+      · rw [ite_eq_left scant]; exact ⟨.empty,.now,congrArg _ none_⟩
       · rw [ite_eq_right full]; exact ask
     | returned =>
       rw [k] at ask

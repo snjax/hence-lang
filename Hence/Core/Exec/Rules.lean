@@ -152,6 +152,18 @@ simproc_decl body_first (Body.run _ _ _ _ _ _ _) := deciding 4
     Abi.failure p (if q then a else b) = if q then Abi.failure p a else Abi.failure p b := by
   split <;> rfl
 
+@[core_flow] theorem exit_empty (p : Spec) : Abi.exit p .empty = .reverted [] := rfl
+@[core_flow] theorem exit_invalid (p : Spec) : Abi.exit p .invalid = .exception := rfl
+@[core_flow] theorem exit_text (p : Spec) (m : String) : Abi.exit p (.text m) = .reverted (Abi.failure p (.text m)) := rfl
+@[core_flow] theorem exit_error (p : Spec) (name : String) (args : List Nat) :
+    Abi.exit p (.error name args) = .reverted (Abi.failure p (.error name args)) := rfl
+@[core_flow] theorem exit_ite (p : Spec) (q : Prop) [Decidable q] (a b : Failure) :
+    Abi.exit p (if q then a else b) = if q then Abi.exit p a else Abi.exit p b := by
+  split <;> rfl
+@[core_flow] theorem reverted_same (a b : Bytes) : (World.Exit.reverted a = .reverted b) = (a = b) := by rw [World.Exit.reverted.injEq]
+@[core_flow] theorem reverted_exception (a : Bytes) : (World.Exit.reverted a = .exception) = False := by simp
+@[core_flow] theorem exception_reverted (a : Bytes) : (World.Exit.exception = .reverted a) = False := by simp
+
 /-! ### Choices
 
 `max ? P`, `min ? P` and `? P` with a linear constraint have one closed form. -/

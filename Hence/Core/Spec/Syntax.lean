@@ -186,6 +186,8 @@ inductive Change where
 
 inductive Reason where
   | empty
+  /-- The call ends with INVALID. It returns nothing, as with `empty`, but takes all gas. Old Solidity fails like this. -/
+  | invalid
   | text (message : String)
   | error (name : String) (args : List Expr)
   deriving Repr, DecidableEq

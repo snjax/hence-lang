@@ -58,7 +58,7 @@ def Leaf.Begins (P : Package) [Hash] (l : Leaf) (σ : Val) (o : Order) : Prop :=
   let flow := Abi.create P.spec (ctx σ.base σ.frame) o.data
   match l.kind with
   | .fault => False
-  | .reverted => ∃ why, flow.Fails why ∧ l.data.den σ = Abi.failure P.spec why
+  | .reverted => ∃ why, flow.Fails why ∧ .reverted (l.data.den σ) = Abi.exit P.spec why
   | .returned => l.data.den σ = P.runtime ∧ ∃ r, flow = .done r ∧ Spec.Valid P.spec r.state ∧
       l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       Represents P.layout σ.asked (l.state.writes.over σ fun _ => 0) (P.cells r.state)
@@ -158,8 +158,9 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
           unfold Order.left
           rw [show eval (o.entry (P.initcode init o)) (start _ (o.frame (P.initcode init o))) = _ from stop,k]
           rfl
+        obtain ⟨real,data⟩ := Abi.exit_reverted.mp data
         rw [data]
-        refine .failed why ⟨0,_,Exec.after_nil _,flow⟩ ?_
+        refine .failed why real ⟨0,_,Exec.after_nil _,flow⟩ ?_
         rw [rest]
         change o.gas ≤ left + (o.intrinsic c + need)
         rw [frame] at spent

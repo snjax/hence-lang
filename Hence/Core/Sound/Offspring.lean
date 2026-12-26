@@ -244,7 +244,7 @@ private theorem finish_raised [H : Hash] {asked : List Bytes} {paused : Process}
       have made : b = .failed data := (Option.some.inj made).symm
       subst made
       cases begins with
-      | failed why flow paid =>
+      | failed why _ flow paid =>
         rw [same,about] at flow
         exact .inl (.failed why flow (thrifty (by unfold Order.left; rw [run_]; rfl) rfl paid))
     | false =>

@@ -561,7 +561,7 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
       obtain ⟨_,free | ⟨kind,empty⟩⟩ := locked
       · exact absurd (l.free_opens free holds) shut
       · rw [kind] at undone act ⊢
-        refine ⟨_,.failed .empty 0 _ (.nil _) (by rw [flow]; exact .now) ?_ (undone rfl) (paid (by rw [kind]; nofun)),by rw [undone rfl]; exact e.at_⟩
+        refine ⟨_,.failed .empty 0 _ (.nil _) (by rw [flow]; exact .now) ?_ (undone rfl) fun _ => paid (by rw [kind]; nofun),by rw [undone rfl]; exact e.at_⟩
         rw [List.isEmpty_iff.mp empty]; rfl
   by_cases silent : l.quits P = true ∧ ∃ i ∈ l.state.aids, σ.var i = 0 ∨ σ.reply i = []
   · -- a library did not answer, or nobody was there
@@ -589,11 +589,13 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
   | fault =>
     rw [kind,frame] at obeys
     rw [kind] at undone
-    exact ⟨_,.static obeys.1 obeys.2 rfl (undone rfl),by rw [undone rfl]; exact e.at_⟩
+    rcases obeys with ⟨ro,writes⟩ | ⟨n,g,follows,fails⟩
+    · exact ⟨_,.static ro writes rfl (undone rfl),by rw [undone rfl]; exact e.at_⟩
+    · exact ⟨_,.failed .invalid n g (walk follows) fails rfl (undone rfl) fun no => absurd rfl no,by rw [undone rfl]; exact e.at_⟩
   | reverted =>
     rw [kind] at obeys undone
     obtain ⟨why,n,g,follows,fails,data⟩ := obeys
-    exact ⟨_,.failed why n g (walk follows) fails (by rw [← data]; rfl) (undone rfl) (paid (by rw [kind]; nofun)),
+    exact ⟨_,.failed why n g (walk follows) fails data (undone rfl) fun _ => paid (by rw [kind]; nofun),
       by rw [undone rfl]; exact e.at_⟩
   | returned =>
     rw [kind] at obeys
