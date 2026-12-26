@@ -146,6 +146,7 @@ class Memory:
                 out.append(part(p, at-s, k))
             else:
                 k = min([s-at for s in area if s > at] + [end-at])
-                out.append(bytes(k))
+                # Memory that nobody has written is zero. At a distance that only the input knows, somebody may have.
+                out.append(bytes(k) if base == 0 else ("other", ("memory", term.add(base, at)), k))
             at += k
         return tidy(out)
