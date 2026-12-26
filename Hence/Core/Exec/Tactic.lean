@@ -3899,9 +3899,10 @@ where
   /-- The code gives up because nobody is at the address that the flow calls next. Then the flow has to fail with the same
   reason when this call fails without data. -/
   deserted (k : Known) (g : MVarId) (valid s : FVarId) (f : Expr) (xs : Array (Expr × List Expr)) : TacticM Bool := do
-    let open_ := f.isAppOf ``Spec.opened
+    let open_ := f.isAppOfArity ``Spec.opened 4
+    unless open_ || f.isAppOfArity ``Spec.Flow.call 3 do return false
     let (q,rest) := if open_ then (f.getArg! 1,f.getArg! 2) else (f.getArg! 0,f.getArg! 2)
-    unless q.isAppOfArity ``Spec.Request.call 5 && f.getAppNumArgs == (if open_ then 4 else 3) do return false
+    unless q.isAppOfArity ``Spec.Request.call 5 do return false
     unless (← g.withContext factsOf).any (·.2.isAppOf ``Exec.Val.Nobody) do return false
     let answers := [``Spec.Reply.Fails,``Spec.Reply.Ok,``Spec.Reply.said,``Spec.Reply.nth]
     let saved ← saveState
