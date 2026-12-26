@@ -84,7 +84,8 @@ CUT = """contract Cut {
   }
 }
 """
-# The code finds the number, and only the proof of that is missing. It is found after the change that the hint names.
+# The code finds the number through a function of the table. The engine proves it, with and without the change that the hint
+# of a missing proof names.
 ENTRY = """contract Entry {
   enum Side { left, right }
   state stock: UInt[Side]
@@ -209,15 +210,19 @@ def main():
         source.write_text(swapped(CUT, "require now < until", "require now < until && from <= now"))
         assert core.build(source, Path(tmp) / "package", core.BLOCK)["methods"]
 
-    # A searched number whose proof is missing. The report must not say that the code does not find it.
-    rows, said = rejected(ENTRY)
-    assert rows and all(r["goal"].startswith("it is not proved that the code finds the number") and r["line"] == 13 for r in rows), rows
+    # A searched number. The engine proves that the code finds it, also without the help that the hint below names.
+    for text in (ENTRY, swapped(ENTRY, "with(i, y, left) * with(i, y, right)", "y * other")):
+        with TemporaryDirectory(prefix="hence-open-") as tmp:
+            file = Path(tmp) / "Main.hence"
+            file.write_text(text)
+            assert core.build(file, Path(tmp) / "package", core.BLOCK)["methods"]
+    # Where the proof of a searched number is missing, the report must not say that the code does not find it.
+    exc = core.Rejected("condition", "it is not proved that the code finds the number\n  Spec.choice Spec.Choice.least\n  no proof was found",
+                        method="needed(uint8,uint256)", line=13)
+    core.unproved(exc.open)
+    said = "\n".join(core_explain.rejection(exc))
     assert "The source and the code can be right." in said and "Compute with `let` above it" in said and "does not find" not in said, said
-    with TemporaryDirectory(prefix="hence-open-") as tmp:
-        file = Path(tmp) / "Main.hence"
-        file.write_text(swapped(ENTRY, "with(i, y, left) * with(i, y, right)", "y * other"))
-        assert core.build(file, Path(tmp) / "package", core.BLOCK)["methods"]
-    print("a searched number without a proof: the report does not blame the code, and the hint helps", flush=True)
+    print("a searched number: the engine proves it, and a missing proof does not blame the code", flush=True)
 
     # A proof that the kernel does not check is a fault of the engine, and the report says so.
     rows = [dict(goal="it is not proved that the code finds the number\n  (kernel) deep recursion detected"), dict(goal="x ≤ y")]
