@@ -460,9 +460,19 @@ def together : List (Nat → Nat) :=
       let unit := 10 ^ ((toString n).length - 1) / digits
       if unit = 0 then n else n/unit*unit
 
+/-- With as few people as possible: one takes the part of another where the statement stays broken. -/
+def merged (a : Arena) (l : Line) : Line := Id.run do
+  let mut l := l
+  for x in a.callers do for y in a.callers do
+    if x = y || !l.moves.any (·.caller = y) then continue
+    let moves := l.moves.map fun m => {m with caller := if m.caller = y then x else m.caller, args := m.args.map fun v => if v == .lit y then .lit x else v}
+    let (l',_) := replay a {l with moves}
+    if l'.score > 0 && l'.moves.size = l.moves.size then l := l'
+  return l
+
 /-- Makes the numbers small, as long as every move still succeeds and the statement stays broken. -/
 def round (a : Arena) (l : Line) : Line := Id.run do
-  let mut l := {l with moves := literal (replay a l).2}
+  let mut l := merged a {l with moves := literal (replay a l).2}
   for _ in [0:12] do
     let before := l.moves
     -- All amounts together, since they often belong together: first divided, then with a few digits only. Small numbers

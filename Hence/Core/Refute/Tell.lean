@@ -136,8 +136,11 @@ structure Counterexample where
   /-- The part of the statement that is false, and what its two sides are here. -/
   claim : String
   sides : Option (Int × Int)
+  /-- The same in words, if the claim has a form that is known. -/
+  plain : Option String := none
 
 def Counterexample.broken (x : Counterexample) : String :=
+  if let some w := x.plain then w else
   s!"{x.claim}" ++ match x.sides with | some (a,b) => s!", but here the left side is {a} and the right side {b}" | none => " does not hold"
 
 /-- What the history takes besides the calls: whether another contract has to answer something that the search chose. The

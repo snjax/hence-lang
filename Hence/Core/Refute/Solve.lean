@@ -433,7 +433,7 @@ def solved (z : Z3) (a : Arena) (p : Core.Spec) (ways : Story → Ways) (l : Lin
   let .ok s := script p t | return none
   let mut asked := 0
   for w in [0:(ways t).length] do
-    if asked ≥ 4 then break
+    if asked ≥ 8 then break
     let some q := s.question t ways w | continue
     asked := asked+1
     let some ns ← z.ask steps (s.amounts.toList.map (·.2.2.text)) q | continue
