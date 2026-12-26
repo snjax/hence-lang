@@ -392,6 +392,10 @@ CLUB = [
     Attack("the payment goes to somebody else", {("CALL", 2): f"SWAP1 POP {EVIL} SWAP1 CALL"}, why=FOREIGN),
     Attack("all ether instead of the amount", {("CALL", 2): "GAS SWAP1 POP SWAP1 0 0 0 0 SELFBALANCE CALLER GAS CALL POP SWAP1 CALL"}, why=FOREIGN),
     Attack("a second payment", {("CALL", 2): f"0 0 0 0 1 {EVIL} GAS CALL POP CALL"}, why=FOREIGN),
+    # core-audit: the machine answers address 4 itself, and a specification need not say so. That holds only without ether.
+    # The call to address 4 stands right before the call of the friend, which reads the gas again.
+    Attack("a copy through address 4 before the call", {("CALL", 1): "0 0 0 0 0 4 GAS CALL POP POP GAS CALL"}, harmless=True),
+    Attack("one wei to address 4 before the call", {("CALL", 1): "0 0 0 0 1 4 GAS CALL POP POP GAS CALL"}, why=FOREIGN),
     Attack("a payment that fails is ignored", {("CALL", 2): "CALL POP 1"}, why=FAILS),
     Attack("a call that fails is ignored", {("CALL", 1): "CALL POP 1"}, why=FAILS),
     Attack("little gas for the callee", {("CALL", 1): "POP 5000 CALL"}, why="the callee gets all gas that is left: Visit.Meets.fed"),

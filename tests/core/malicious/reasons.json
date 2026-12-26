@@ -175,6 +175,7 @@
    "ether that came in before",
    "no call at all",
    "no lock, and the hints say so",
+   "one wei to address 4 before the call",
    "plain ether is taken",
    "the creation chooses the friend",
    "the friend changes",
