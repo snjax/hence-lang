@@ -1711,6 +1711,9 @@
   "8 open",
   "9 open"
  ],
+ "tests/core/small/TopField.hence": [
+  "7 proved"
+ ],
  "tests/core/small/TotalAbove.hence": [
   "7 refuted",
   "8 refuted"
