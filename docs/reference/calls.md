@@ -193,20 +193,21 @@ While a method waits for another contract, every entry to yours is closed, views
 `during` opens the methods that you name. This is how a loan for one call is repaid:
 
 ```hence from=examples/core/Lender.hence
+  // The toll is a thousandth of the loan, rounded up.
+  function toll() = (lent + 999) / 1000
+
   external borrow(client: Client, amount: UInt) {
     require 0 < amount && amount <= assets
     lent = amount
-    toll = min ? { 1000 * toll >= amount }
     call client.onLoan(amount) value amount during (repay, owed)
     require lent == 0 else "The loan was not repaid"
     emit Lent(client, amount, assets)
   }
 
   external payable repay() {
-    require 0 < lent && paid == lent + toll && assets + toll <= limit
-    assets += toll
+    require 0 < lent && paid == lent + toll() && assets + toll() <= limit
+    assets += toll()
     lent = 0
-    toll = 0
   }
 ```
 

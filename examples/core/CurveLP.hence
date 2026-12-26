@@ -84,8 +84,8 @@ contract CurveLP {
   external transferFrom(owner: Provider, to: Provider, amount: UInt) {
     let spender = Provider(caller)
     move(owner, to, amount)
-    if spender != issuer {
-      if limit(owner, spender) != unlimited {
+    if limit(owner, spender) != unlimited {
+      if spender != issuer {
         limit(owner, spender) -= amount
       }
     }

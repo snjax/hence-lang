@@ -601,8 +601,8 @@
             "unitsOf(address)": ["reentry"]
           },
           "impossible": [
-            {"kind": "no-solution", "methods": ["deposit", "withdraw", "borrow"], "because": "The factor of the unknown is positive, and the new sum of the units determines the total"},
-            {"kind": "result-width", "methods": ["deposit", "owed"], "because": "The invariants limit the assets, the loan and the toll by 10^27, and the units by 10^33, so a deposit mints at most 10^33 units. withdraw is not listed: a caller who has the units gets at most the assets, but withdraw(10^77) with total = 0 and assets = 10^7 computes more than 10^78. The debit would refuse that call anyway"}
+            {"kind": "no-solution", "methods": ["deposit", "withdraw"], "because": "The factor of the unknown is positive, and the new sum of the units determines the total"},
+            {"kind": "result-width", "methods": ["deposit"], "because": "The invariants limit the assets by 10^27 and the units by 10^33, so a deposit mints at most 10^33 units. withdraw is not listed: a caller who has the units gets at most the assets, but withdraw(10^77) with total = 0 and assets = 10^7 computes more than 10^78. The debit would refuse that call anyway"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of the transferred ether and of the storage accesses that no implementation can avoid in some valid call",
@@ -613,8 +613,8 @@
           },
           "edits": [
             {"name": "refuse to lend 7 wei", "expect": "undeclared", "method": "borrow(address,uint256)", "replace": ["require 0 < amount && amount <= assets", "require 0 < amount && amount <= assets && amount != 7"]},
-            {"name": "lend for free", "expect": "stale", "method": "borrow(address,uint256)", "replace": ["toll = min ? { 1000 * toll >= amount }", "toll = 0"]},
-            {"name": "accept a repayment of any size", "expect": "stale", "method": "repay()", "replace": ["paid == lent + toll", "paid >= lent + toll"]},
+            {"name": "lend for free", "expect": "stale", "method": "repay()", "replace": ["function toll() = (lent + 999) / 1000", "function toll() = 0"]},
+            {"name": "accept a repayment of any size", "expect": "stale", "method": "repay()", "replace": ["paid == lent + toll()", "paid >= lent + toll()"]},
             {"name": "round a payout up", "expect": "stale", "method": "withdraw(uint256)", "replace": ["let payout = max ? { payout * (total + virtual) <= units * (assets + 1) }", "let payout = min ? { payout * (total + virtual) >= units * (assets + 1) }"]},
             {"name": "close the window for repayments", "expect": "stale", "method": "borrow(address,uint256)", "replace": ["during (repay, owed)", "during (owed)"]}
           ],

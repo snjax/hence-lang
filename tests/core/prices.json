@@ -26,7 +26,7 @@
   "burnFrom(address,uint256)": 48465,
   "transfer(address,uint256)": 46311,
   "approve(address,uint256)": 26485,
-  "transferFrom(address,address,uint256)": 70745,
+  "transferFrom(address,address,uint256)": 70742,
   "name()": 6608,
   "symbol()": 4465,
   "decimals()": 2387,
@@ -44,9 +44,9 @@
  "examples/core/Lender.hence": {
   "deposit()": 67284,
   "withdraw(uint256)": 108180,
-  "borrow(address,uint256)": 85479,
-  "repay()": 66662,
-  "owed()": 4507,
+  "borrow(address,uint256)": 63350,
+  "repay()": 44564,
+  "owed()": 2424,
   "totalAssets()": 2309,
   "totalUnits()": 2324,
   "unitsOf(address)": 2351
