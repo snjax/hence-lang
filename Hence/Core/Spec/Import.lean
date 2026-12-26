@@ -62,12 +62,15 @@ structure Joined where
   /-- The files in the order of the text, with the number of their lines. -/
   parts : List (String × Nat)
 
-/-- The first file is the main one. An `import` becomes an empty line. -/
+/-- The lines of a file. An `import` becomes an empty one. -/
+def File.lines (f : File) : List String :=
+  let imports := f.imports.map (·.2)
+  (f.text.splitOn "\n").zipIdx.map fun (line,k) => if imports.contains (k+1) then "" else line
+
+/-- The first file is the main one. -/
 def join (files : List File) : Except Fault Joined := do
   let some main := files.head? | throw ("",1,"no file")
-  let parts := (← collect files 256 [] [] main).map fun f =>
-    let lines := f.imports.map (·.2)
-    (f.name,(f.text.splitOn "\n").zipIdx.map fun (line,k) => if lines.contains (k+1) then "" else line)
+  let parts := (← collect files 256 [] [] main).map fun f => (f.name,f.lines)
   return ⟨String.intercalate "\n" (parts.flatMap (·.2)),parts.map fun (name,lines) => (name,lines.length)⟩
 
 /-- The file and the line in it for a line of the whole text. -/
@@ -108,7 +111,7 @@ def others (text : String) : Except String Unit := do
     | _ => []
   for (c,p) in read do
     if let .error e := p then
-      if created.contains c.name || !all.any (·.base.any (·.1 == c.name)) then throw e
+      if created.contains c.name || !all.any (·.base == some c.name) then throw e
 
 /-- Errors belong to the file and the line where they stand. -/
 private def reading {α} (files : List File) (read : String → Except String α) : Except Fault (α × Joined) := do
@@ -127,6 +130,10 @@ def parseFiles (files : List File) : Except Fault (Spec × Joined) :=
 /-- Read a file of properties with the contracts that it imports. -/
 def readProperties (files : List File) : Except Fault (List Property × Joined) := do
   let (xs,j) ← reading files properties
+  -- The joined text has the contracts too, so each file is asked by itself.
+  for f in files do
+    if let .ok own := Surface.read (String.intercalate "\n" f.lines) then
+      if let some (line,e) := own.misplaced.bind located then throw (f.name,line,e)
   if xs.isEmpty then throw ((files.head?.map (·.name)).getD "",1,"expected a property")
   return (xs,j)
 

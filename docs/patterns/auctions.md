@@ -23,13 +23,13 @@ contract Auction {
   state stock: UInt
   state end: uint256
   state open: bool
-  invariant sum(Bidder.refund) = refunds
+  invariant sum(Bidder.refund) == refunds
   invariant refunds + best == held
   invariant held <= 2^128
   invariant stock == (if open then lot else 0)
 
-  event Bid(indexed address, UInt)
-  event Sold(indexed address, UInt)
+  event Bid(address, UInt)
+  event Sold(address, UInt)
 
   constructor(token: Asset, amount: UInt, lowest: UInt) {
     require amount > 0 && lowest > 0
@@ -110,7 +110,7 @@ contract FallingPrice {
   invariant sold + left == lot && lot <= 2^96
   invariant 0 < length
 
-  event Bought(indexed address, UInt, UInt)
+  event Bought(address, UInt, UInt)
 
   constructor(token: Asset, highest: UInt, lowest: UInt, duration: UInt) {
     require lowest <= highest && highest <= 2^96 && duration > 0
@@ -177,13 +177,13 @@ contract OrderBook {
   state count: uint256
   // The tokens of all offers.
   state held: uint256
-  invariant sum(Offer.left) = held
+  invariant sum(Offer.left) == held
   // Nobody has written into the offers that do not exist yet.
   invariant each o: Offer, count > o || o.left == 0
   invariant each o: Offer, o.price <= 2^96
 
-  event Made(indexed UInt, indexed address, UInt, UInt)
-  event Taken(indexed UInt, indexed address, UInt, UInt)
+  event Made(UInt, address, UInt, UInt)
+  event Taken(UInt, address, UInt, UInt)
 
   constructor(token: Asset) { asset = token }
 
@@ -218,7 +218,11 @@ contract OrderBook {
     pay offer.left of asset
   }
 
-  abi { view sellerOf = Offer.seller, leftOf = Offer.left, priceOf = Offer.price }
+  abi {
+    event Made(indexed uint256, indexed address, uint256, uint256)
+    event Taken(indexed uint256, indexed address, uint256, uint256)
+    view sellerOf = Offer.seller, leftOf = Offer.left, priceOf = Offer.price
+  }
 }
 ```
 

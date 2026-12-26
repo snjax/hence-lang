@@ -8,7 +8,7 @@ contract EarlyExit {
   entity Stake(owner: address) { amount: uint256 until: uint256 }
   state asset: Asset
   state staked, pot: uint256
-  invariant sum(Stake.amount) = staked
+  invariant sum(Stake.amount) == staked
   constructor(token: Asset) { asset = token }
   external stake(amount: UInt, time: UInt) {
     let me = Stake(caller)

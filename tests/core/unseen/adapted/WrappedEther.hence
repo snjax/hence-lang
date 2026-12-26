@@ -3,12 +3,12 @@ contract WrappedEther {
   entity Holder(owner: address) { balance: UInt }
   relation allowed(Holder, Holder): UInt
   state supply: uint256
-  invariant sum(Holder.balance) = supply
+  invariant sum(Holder.balance) == supply
 
-  event Transfer(indexed address, indexed address, UInt)
-  event Approval(indexed address, indexed address, UInt)
-  event Deposit(indexed address, UInt)
-  event Withdrawal(indexed address, UInt)
+  event Transfer(address, address, UInt)
+  event Approval(address, address, UInt)
+  event Deposit(address, UInt)
+  event Withdrawal(address, UInt)
 
   transition wrap() {
     Holder(caller).balance += paid

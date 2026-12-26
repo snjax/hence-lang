@@ -9,8 +9,8 @@ contract CoveredClass {
   state issued: uint256[Class]
   state cover: UInt
 
-  invariant sum(Saver.deckUnits) = issued[deck]
-  invariant sum(Saver.keelUnits) = issued[keel]
+  invariant sum(Saver.deckUnits) == issued[deck]
+  invariant sum(Saver.keelUnits) == issued[keel]
   invariant cover <= 10000
 
   error TooLittleCover(UInt, UInt)

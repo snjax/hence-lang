@@ -7,8 +7,8 @@ contract PaymentSplitter {
   }
   state weights: UInt
   state released: uint256
-  invariant sum(Payee.weight) = weights
-  invariant sum(Payee.released) = released
+  invariant sum(Payee.weight) == weights
+  invariant sum(Payee.released) == released
   invariant 0 < weights && weights <= 10000
 
   event Received(address, UInt)

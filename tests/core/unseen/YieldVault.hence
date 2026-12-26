@@ -13,14 +13,14 @@ contract YieldVault {
   relation allowed(Holder, Holder): UInt
   state asset: Asset
   state totalAssets, totalSupply: UInt
-  invariant sum(Holder.shares) = totalSupply
+  invariant sum(Holder.shares) == totalSupply
   invariant totalAssets <= 2^128 && totalSupply <= 2^128
   invariant nondecreasing((totalAssets + 1) / (totalSupply + 1))
 
-  event Transfer(indexed address, indexed address, UInt)
-  event Approval(indexed address, indexed address, UInt)
-  event Deposit(indexed address, indexed address, UInt, UInt)
-  event Withdraw(indexed address, indexed address, indexed address, UInt, UInt)
+  event Transfer(address, address, UInt)
+  event Approval(address, address, UInt)
+  event Deposit(address, address, UInt, UInt)
+  event Withdraw(address, address, address, UInt, UInt)
 
   constructor(token: Asset) { asset = token }
 

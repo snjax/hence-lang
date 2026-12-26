@@ -3,19 +3,19 @@ contract ShareLedger {
   state assets, issued: UInt
   const cap = 10^18
 
-  invariant sum(Member.units) = issued
+  invariant sum(Member.units) == issued
   invariant issued <= cap
   invariant assets <= cap
 
   constructor() {
-    let member = Member(msg.sender)
+    let member = Member(caller)
     assets = 17
     issued = 5
     member.units = 5
   }
 
   external mint(n: UInt, limit: UInt) {
-    let member = Member(msg.sender)
+    let member = Member(caller)
     require n > 0 && n <= cap - issued
     let due = min ? { due * issued >= n * assets }
     require due <= limit && due <= cap - assets
@@ -26,7 +26,7 @@ contract ShareLedger {
   }
 
   external withdraw(out: UInt) {
-    let member = Member(msg.sender)
+    let member = Member(caller)
     require out > 0 && out <= assets
     let cost = min ? { cost * assets >= out * issued }
     require cost < issued
@@ -37,7 +37,7 @@ contract ShareLedger {
   }
 
   external redeem(n: UInt) {
-    let member = Member(msg.sender)
+    let member = Member(caller)
     require n > 0 && n <= issued
     let amount = max ? { amount * issued <= n * assets }
     member.units -= n

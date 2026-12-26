@@ -3,7 +3,7 @@
 contract RoomBound {
   entity Holder(owner: address) { shares: uint256 }
   state supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   state cap: uint256
   invariant supply <= cap
   invariant each h: Holder, h.shares <= cap

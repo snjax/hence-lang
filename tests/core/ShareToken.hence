@@ -4,9 +4,9 @@ contract ShareToken {
   relation limit(Provider, Provider): UInt
   state issuer: address
   state shares: uint256
-  invariant sum(Provider.units) = shares
+  invariant sum(Provider.units) == shares
 
-  event Transfer(indexed address, indexed address, UInt)
+  event Transfer(address, address, UInt)
 
   constructor(pool: address) { issuer = pool }
 
@@ -14,7 +14,7 @@ contract ShareToken {
   external view balanceOf(owner: Provider) = owner.units
 
   external mint(to: Provider, amount: UInt) {
-    require msg.sender == issuer && to != zero
+    require caller== issuer && to != zero
     to.units += amount
     shares += amount
     emit Transfer(zero, to, amount)
@@ -22,7 +22,7 @@ contract ShareToken {
   }
 
   external burnFrom(holder: Provider, amount: UInt) {
-    require msg.sender == issuer && holder != zero
+    require caller== issuer && holder != zero
     holder.units -= amount
     shares -= amount
     emit Transfer(holder, zero, amount)

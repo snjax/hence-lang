@@ -3,7 +3,7 @@ contract RewardPerShare {
   const UNIT = 10^18
   entity Holder(owner: address) { shares: uint256 paid: uint256 }
   state supply, perShare, waiting: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant each h: Holder, h.paid <= perShare
   external reward(amount: UInt) {
     if supply == 0 {

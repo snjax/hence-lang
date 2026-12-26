@@ -143,7 +143,7 @@ def condition(rng, size):
 
 
 # `self` always is the contract, so nothing else can have this name.
-FREE = [x for x in NAMES if x != "self"]
+FREE = [x for x in NAMES if x not in ("self", "caller")]
 
 
 # ### Statements, written as the sections "Methods", "Unknown values" and "Calls to other contracts" say
@@ -205,8 +205,8 @@ def block(rng, size):
 
 def statement(rng, size=2, kind=None):
     """The words of a statement and its tree."""
-    kind = kind or rng.choices(["let", "several", "gather", "require", "assign", "emit", "send", "perform", "each", "if", "want", "return", "receive", "pay"],
-                       [12, 3, 4, 12, 16, 4, 3, 8, 4, 6, 3, 5, 10, 10])[0]
+    kind = kind or rng.choices(["let", "several", "gather", "require", "assign", "emit", "send", "perform", "each", "if", "return", "receive", "pay"],
+                       [12, 3, 4, 12, 16, 4, 3, 8, 4, 6, 5, 10, 10])[0]
     if kind in ("gather", "each", "if") and not size:
         kind = "assign"
     name = rng.choice(FREE)
@@ -265,15 +265,12 @@ def statement(rng, size=2, kind=None):
             other, t = statement(rng, size - 1, "if")
             return ["if", *write(c), *w, "else", *other], ["branch", c, yes, [t]]
         return ["if", *write(c), *w, "else", *v], ["branch", c, yes, no]
-    if kind == "want":
-        t = tree(rng, 3)
-        return ["invariant", *write(t)], ["want", t]
     if kind == "return":
         w, t = given(rng)
         return ["return", *w], ["return", t]
     # The short forms for tokens stand for a call.
     n, token, other = value(rng, rng.randint(1, 3)), place(rng), value(rng, rng.randint(1, 3)) if rng.random() < .6 else None
-    who = other or ["field", ["name", "msg"], "sender"]
+    who = other or ["name", "caller"]
     word = "from" if kind == "receive" else "to"
     t = (["invoke", token, "transferFrom", [who, ["name", "self"], n]] if kind == "receive" else ["invoke", token, "transfer", [who, n]])
     return [kind, *write(n), "of", *write(token), *([word, *write(other)] if other else [])], ["require", ["call", t, None, []], None]

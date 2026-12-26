@@ -11,9 +11,9 @@ contract NameRegistry {
   state yearly: UInt
   state treasury: address
 
-  event Registered(indexed bytes32, indexed address, UInt)
-  event Renewed(indexed bytes32, UInt)
-  event Transferred(indexed bytes32, indexed address)
+  event Registered(bytes32, address, UInt)
+  event Renewed(bytes32, UInt)
+  event Transferred(bytes32, address)
 
   constructor(price: UInt, to: address) {
     require to != zero
@@ -55,6 +55,9 @@ contract NameRegistry {
   }
 
   abi {
+    event Registered(indexed bytes32, indexed address, uint256)
+    event Renewed(indexed bytes32, uint256)
+    event Transferred(indexed bytes32, indexed address)
     view expires = Name.expires
     view yearly
   }

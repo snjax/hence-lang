@@ -68,7 +68,6 @@ partial def action : Stmt → Json
   | .perform _ s => .arr #["perform",given s]
   | .branch _ t a b => .arr #["branch",tree t,.arr (a.map action).toArray,.arr (b.map action).toArray]
   | .each _ i set b => .arr #["each",i,set,.arr (b.map action).toArray]
-  | .want _ t => .arr #["want",tree t]
   | .ret _ s => .arr #["return",given s]
 
 def readBody (text : String) : Json := match tokens text >>= body.run with
@@ -77,7 +76,7 @@ def readBody (text : String) : Json := match tokens text >>= body.run with
   | .error e => .str e
 
 def readFile (text : String) : Json := match Hence.Core.Spec.Surface.read text with
-  | .ok _ => .null
+  | .ok f => f.misplaced.elim .null .str
   | .error e => .str e
 
 def readWords (text : String) : Json := match tokens text with

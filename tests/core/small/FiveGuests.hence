@@ -3,7 +3,7 @@
 contract FiveGuests {
   entity Guest(account: address) { visits: uint256 }
   state visits: uint256
-  invariant sum(Guest.visits) = visits
+  invariant sum(Guest.visits) == visits
   invariant visits <= 10^30
 
   external visit(a: address, b: address, c: address, d: address, e: address) {

@@ -33,8 +33,8 @@ contract Owned {
   invariant owner != zero
   invariant fee <= 1000
 
-  event Offered(indexed address, indexed address)
-  event Taken(indexed address, indexed address)
+  event Offered(address, address)
+  event Taken(address, address)
   error NotOwner(address)
 
   constructor() {
@@ -71,7 +71,7 @@ contract Owned {
 - **The new owner accepts.** With a single step, a mistyped address would lock the contract for ever.
 - **Two rules hold for everybody, the owner included:** there is always an owner, and the fee is never above 10 %. The certificate promises them to the users of the contract, who do not have to trust the owner for that.
 
-What nobody proves: that `onlyOwner()` stands in every method that needs it. Look at the reasons for a failed call in the report. For `setFee` they have to contain `msg.sender != owner`.
+What nobody proves: that `onlyOwner()` stands in every method that needs it. Look at the reasons for a failed call in the report. For `setFee` they have to contain `caller != owner`.
 
 ## Roles
 
@@ -82,8 +82,8 @@ contract Roles {
   entity Account(who: address) { has: bool[Role] }
   state minted: uint256
 
-  event Granted(Role, indexed address)
-  event Revoked(Role, indexed address)
+  event Granted(Role, address)
+  event Revoked(Role, address)
   error Missing(address, Role)
 
   constructor() { Account(caller).has[admin] = true }
@@ -180,11 +180,11 @@ contract Council {
   state member: address[Seat]
   // `planned` is the ether of all open payments.
   state count, planned: uint256
-  invariant sum(Payment.amount) = planned
+  invariant sum(Payment.amount) == planned
   invariant each p: Payment, count > p || p.amount == 0
 
-  event Proposed(UInt, indexed address, UInt)
-  event Paid(UInt, indexed address, UInt)
+  event Proposed(UInt, address, UInt)
+  event Paid(UInt, address, UInt)
 
   constructor(members: address[Seat]) {
     require members[first] != members[second] && members[second] != members[third] && members[first] != members[third] else "each member has one seat"
@@ -240,11 +240,11 @@ contract Pausable {
   state owner, guardian: address
   state paused: bool
   state held: UInt
-  invariant sum(Saver.balance) = held
+  invariant sum(Saver.balance) == held
   invariant held <= 2^128
 
-  event Paused(indexed address)
-  event Opened(indexed address)
+  event Paused(address)
+  event Opened(address)
 
   constructor(watch: address) {
     owner = caller
@@ -341,12 +341,12 @@ contract Escrow {
     deadline: uint256
   }
   state count, held: uint256
-  invariant sum(Deal.amount) = held
+  invariant sum(Deal.amount) == held
   // Nobody has written into the deals that do not exist yet.
   invariant each d: Deal, count > d || d.amount == 0
 
-  event Opened(indexed UInt, indexed address, indexed address, UInt)
-  event Closed(indexed UInt, indexed address)
+  event Opened(UInt, address, address, UInt)
+  event Closed(UInt, address)
 
   external payable open(seller: address, deadline: UInt) {
     require paid > 0 && seller != zero && deadline > now
@@ -382,6 +382,10 @@ contract Escrow {
   external takeBack(deal: Deal) {
     require caller == deal.buyer && now > deal.deadline else "not yet"
     close(deal, deal.buyer)
+  }
+  abi {
+    event Opened(indexed uint256, indexed address, indexed address, uint256)
+    event Closed(indexed uint256, indexed address)
   }
 }
 ```

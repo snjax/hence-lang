@@ -2,13 +2,13 @@ contract Rewards {
   entity Provider(owner: address) { units: UInt }
   relation limit(Provider, Provider): UInt
   state shares: UInt
-  invariant sum(Provider.units) = shares
+  invariant sum(Provider.units) == shares
 
-  event Transfer(indexed address, indexed address, UInt)
-  event Approval(indexed address, indexed address, UInt)
+  event Transfer(address, address, UInt)
+  event Approval(address, address, UInt)
 
   constructor() {
-    let creator = Provider(msg.sender)
+    let creator = Provider(caller)
     creator.units = 1000000
     shares = 1000000
   }
@@ -23,7 +23,7 @@ contract Rewards {
   }
 
   external pay(to: Provider, amount: UInt) {
-    let sender = Provider(msg.sender)
+    let sender = Provider(caller)
     move(sender, to, amount)
     emit Transfer(sender, to, amount)
     return true

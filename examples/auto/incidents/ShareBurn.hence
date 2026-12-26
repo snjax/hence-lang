@@ -4,8 +4,7 @@ contract ShareBurn {
   external quote(amount: UInt, assets: UInt, shares: UInt)
     where assets > 0 && shares > 0 && amount <= assets
   {
-    invariant burned * assets >= amount * shares
-    burned = min ?
+    burned = min ? { burned * assets >= amount * shares }
   }
 
   external view sharesToBurn() = burned

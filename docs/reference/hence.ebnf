@@ -24,9 +24,9 @@ number      = digit { digit } | "0x" hex { hex } .                 // With forty
 string      = `"` { printable - `"` } `"` .                        // There is no way to write a " inside
 mark        = "==" | "!=" | "<=" | ">=" | "+=" | "-=" | "&&" | "||" | "=" | "<" | ">" | "+" | "-" | "*" | "/"
             | "%" | "^" | "!" | "?" | "." | "," | ":" | "(" | ")" | "[" | "]" | "{" | "}" .
-reserved    = "abi" | "block" | "call" | "const" | "constructor" | "contract" | "create" | "curve" | "during"
+reserved    = "abi" | "call" | "caller" | "const" | "constructor" | "contract" | "create" | "curve" | "during"
             | "each" | "else" | "emit" | "endpoint" | "entity" | "enum" | "error" | "event" | "except" | "external"
-            | "false" | "function" | "if" | "in" | "indexed" | "interface" | "invariant" | "let" | "msg"
+            | "false" | "function" | "if" | "in" | "indexed" | "interface" | "invariant" | "let" | "now"
             | "payable" | "receive" | "relation" | "require" | "return" | "self" | "send" | "state" | "then"
             | "transition" | "true" | "view" | "where" | "zero" .
 
@@ -34,11 +34,10 @@ reserved    = "abi" | "block" | "call" | "const" | "constructor" | "contract" | 
 
 // ## Files
 
-SourceFile  = { Import } { Interface | Assumption | Contract | Property } .
+File        = SourceFile | PropertyFile .
+SourceFile  = { Import } { Interface | Assumption | Contract } .
 Import      = "import" string .                                    // On a line of its own, before everything else
-Contract    = "contract" name [ "extends" name [ "except" Names ] ] "{" { Declaration } "}" .
-Property    = "property" name "of" name "{" { Claim } "}" .
-Claim       = "nondecreasing" "(" Expression ")" "except" Names | Rule .
+Contract    = "contract" name [ "extends" name ] "{" { Declaration } "}" .
 Names       = "(" [ name { "," name } [ "," ] ] ")" .
 
 // ## Declarations
@@ -55,19 +54,19 @@ Assumption  = "assumption" name "of" name "{" { Expression } "}" .
 Endpoint    = "endpoint" name "using" Peer .
 Peer        = name [ ( "assumed" | "certified" ) name ] .
 
-Entity      = "entity" name "(" name ":" Type ")" [ "using" Peer ] "{" { Fields } "}" .
+Entity      = "entity" name "(" name ":" Type ")" "{" { Fields } "}" .
 Relation    = "relation" name "(" [ Type { "," Type } [ "," ] ] ")" ( ":" Type | "{" { Fields } "}" ) .
 State       = "state" Fields .
 Fields      = name { "," name } ":" Type .
 
 Invariant   = "invariant" Rule .
 Rule        = "each" name ":" name "," Expression
-            | "sum" "(" name [ "." name ] ")" "=" Expression         // The field of all records, as `Holder.shares`
             | "nondecreasing" "(" Expression ")"
-            | Expression .
+            | Expression .                                         // Also sum(E.f) == total, over all records of E
 
-Function    = "function" name Parameters "=" Expression .
-Curve       = "curve" name Parameters "=" name "{" { "let" name "=" Expression } Expression "}" .
+Function    = "function" name Variables "=" Expression .
+Curve       = "curve" name Variables "=" name "{" { "let" name "=" Expression } Expression "}" .
+Variables   = "(" [ name [ ":" Type ] { "," name [ ":" Type ] } [ "," ] ] ")" .
 Transition  = "transition" TransitionName Parameters Block .
 TransitionName = name - ( "value" | "from" | "to" | "of" ) .
 Event       = "event" name Inputs .
@@ -79,9 +78,9 @@ Method      = "external" [ "view" ] [ "payable" ] name Parameters [ Results ] [ 
 Receive     = "receive" "(" ")" Block .
 
 Type        = name [ "[" ( name | number ) "]" ] .
-Parameters  = "(" [ name [ ":" Type ] { "," name [ ":" Type ] } [ "," ] ] ")" .
+Parameters  = "(" [ name ":" Type { "," name ":" Type } [ "," ] ] ")" .
 Inputs      = "(" [ Input { "," Input } [ "," ] ] ")" .
-Input       = [ name ":" ] [ "indexed" ] Type .
+Input       = [ name ":" ] Type .
 Results     = ":" ( Type | "(" [ Type { "," Type } [ "," ] ] ")" ) .
 
 // ## The words of the ABI
@@ -100,7 +99,7 @@ Upgrade     = "upgrade" "from" name [ "except" Names ] "{" { Place "=" Expressio
 // ## Statements
 
 Block       = "{" { Statement } "}" .
-Statement   = Let | Change | Require | Use | Call | Create | Payment | Emit | If | Each | Selection | Return .
+Statement   = Let | Change | Require | Use | Call | Create | Payment | Emit | If | Each | Return .
 
 Let         = "let" ( name [ ":" Type ] "=" Value
                     | Names "=" Value
@@ -108,7 +107,6 @@ Let         = "let" ( name [ ":" Type ] "=" Value
                     | name "=" "each" name "in" name Block ) .
 Change      = Place ( ( "=" | "+=" | "-=" ) Value | "=" Unknown [ "{" Expression "}" ] ) .
 Unknown     = [ "min" | "max" ] "?" .
-Selection   = "invariant" Expression .
 
 Require     = "require" ( Expression | Call ) [ "else" ( string | name Arguments ) ] .
 Use         = TransitionName Arguments .
@@ -128,7 +126,8 @@ Place       = name [ Arguments ] { "[" Expression "]" | "." name } .
 
 // Two rules say where a part ends, because line breaks do not:
 //   A ( after a name and a [ after a value belong to what stands before them.
-//   The words value, from, to, of and pay are names if one of the marks [ . = += -= follows.
+//   The words value, from, to, of and pay are names if one of the marks [ . = += -= follows. Otherwise
+//   value, from, to and of go on with the call or payment before them.
 
 // ## Expressions
 //
@@ -144,9 +143,17 @@ Order       = "==" | "!=" | "<" | "<=" | ">" | ">=" .
 Sum         = Operand { Operator Operand } .
 Operator    = "+" | "-" | "*" | "/" | "%" | "^" .
 Operand     = { "!" } Primary .
-Primary     = ( number | string | "true" | "false" | "zero" | "self" | "msg" | "block"
+Primary     = ( number | string | "true" | "false" | "zero" | "self" | "caller" | "now"
               | name [ Arguments ]
               | ( "each" | "sum" | "product" ) name "in" name "{" Expression "}"
               | "(" Expression { "," Expression } [ "," ] ")"      // Several values only behind `return` and `let`
               | "[" Expression { "," Expression } [ "," ] "]" ) { "[" Expression "]" | "." name } .
 Arguments   = "(" [ Expression { "," Expression } [ "," ] ] ")" .
+
+// ## Properties
+//
+// They stand in a file of their own, which `hence prove` reads. No contract depends on them.
+
+PropertyFile = { Import } { Property } .
+Property    = "property" name "of" name "{" { Claim } "}" .
+Claim       = "nondecreasing" "(" Expression ")" "except" Names | Rule .

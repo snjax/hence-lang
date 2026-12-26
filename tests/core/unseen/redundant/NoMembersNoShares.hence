@@ -2,8 +2,8 @@
 contract NoMembersNoShares {
   entity Member(owner: address) { inside: uint256 share: uint256 }
   state members, shares: uint256
-  invariant sum(Member.inside) = members
-  invariant sum(Member.share) = shares
+  invariant sum(Member.inside) == members
+  invariant sum(Member.share) == shares
   invariant each m: Member, m.inside == 1 || m.share == 0
   invariant shares == 0 || members > 0
   external enter(n: UInt) {

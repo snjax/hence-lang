@@ -3,7 +3,7 @@
 contract DebtPartsUp {
   entity Debtor(owner: address) { parts: uint256 }
   state parts, owed: uint256
-  invariant sum(Debtor.parts) = parts
+  invariant sum(Debtor.parts) == parts
   invariant parts == 0 || owed > 0
   invariant parts <= 2 * owed
   external open(n: UInt) {

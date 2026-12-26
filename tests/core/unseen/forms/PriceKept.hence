@@ -2,7 +2,7 @@
 contract PriceKept {
   entity Holder(owner: address) { shares: uint256 }
   state assets, supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant nondecreasing((assets + 1) / (supply + 1))
   external join(amount: UInt) {
     let minted = amount * (supply + 1) / (assets + 1)

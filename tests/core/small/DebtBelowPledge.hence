@@ -3,8 +3,8 @@
 contract DebtBelowPledge {
   entity Account(owner: address) { pledge, debt: uint256 }
   state pledged, lent: uint256
-  invariant sum(Account.pledge) = pledged
-  invariant sum(Account.debt) = lent
+  invariant sum(Account.pledge) == pledged
+  invariant sum(Account.debt) == lent
   invariant each a: Account, 2 * a.debt <= a.pledge
   invariant 2 * lent <= pledged
   external payable deposit() {

@@ -4,7 +4,7 @@ contract CoinsLeft {
   enum Coin { a, b, c }
   state reserve: uint256[Coin]
   state held: uint256
-  invariant sum(reserve) = held
+  invariant sum(reserve) == held
   external add(k: Coin, n: UInt) {
     reserve[k] += n
     held += n

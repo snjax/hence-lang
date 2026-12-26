@@ -2,8 +2,8 @@
 contract PartsWithRest {
   entity Plan(owner: address) { left: uint256 released: uint256 }
   state left, released, totals: uint256
-  invariant sum(Plan.left) = left
-  invariant sum(Plan.released) = released
+  invariant sum(Plan.left) == left
+  invariant sum(Plan.released) == released
   invariant left + released == totals
   invariant released <= totals
   external grant(n: UInt) {

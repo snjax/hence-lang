@@ -3,8 +3,7 @@ contract Redemption {
   external redeem(units: UInt, assets: UInt, shares: UInt)
     where units <= shares
   {
-    invariant paid * shares <= units * assets
-    paid = max ?
+    paid = max ? { paid * shares <= units * assets }
   }
   external view payout() = paid
 }

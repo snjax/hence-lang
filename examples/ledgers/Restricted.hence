@@ -3,13 +3,13 @@ contract Restricted {
   relation limit(Provider, Provider): UInt
   state shares: UInt
   const cap = 100000
-  invariant sum(Provider.units) = shares
+  invariant sum(Provider.units) == shares
 
-  event Transfer(indexed address, indexed address, UInt)
-  event Approval(indexed address, indexed address, UInt)
+  event Transfer(address, address, UInt)
+  event Approval(address, address, UInt)
 
   constructor() {
-    let creator = Provider(msg.sender)
+    let creator = Provider(caller)
     creator.units = 1000000
     shares = 1000000
   }
@@ -30,7 +30,7 @@ contract Restricted {
   external transfer(to: Provider, amount: UInt) {
     require to != zero
     require amount <= cap
-    let sender = Provider(msg.sender)
+    let sender = Provider(caller)
     move(sender, to, amount)
     emit Transfer(sender, to, amount)
     return true
@@ -38,8 +38,8 @@ contract Restricted {
 
   external approve(spender: Provider, amount: UInt) {
     require spender != zero
-    require spender != msg.sender
-    let owner = Provider(msg.sender)
+    require spender != caller
+    let owner = Provider(caller)
     limit(owner, spender) = amount
     emit Approval(owner, spender, amount)
     return true
@@ -48,7 +48,7 @@ contract Restricted {
   external transferFrom(owner: Provider, to: Provider, amount: UInt) {
     require owner != zero && to != zero
     require amount <= cap
-    let spender = Provider(msg.sender)
+    let spender = Provider(caller)
     move(owner, to, amount)
     require amount <= limit(owner, spender)
     limit(owner, spender) -= amount

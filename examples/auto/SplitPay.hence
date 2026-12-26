@@ -1,12 +1,12 @@
 contract SplitPay {
   entity Wallet(owner: address) { balance: UInt }
-  invariant sum(Wallet.balance) = 1000000
+  invariant sum(Wallet.balance) == 1000000
   constructor() {
-    let u = Wallet(msg.sender)
+    let u = Wallet(caller)
     u.balance = 1000000
   }
   external pay(to: Wallet, referrer: Wallet, amount: UInt, fee: UInt) {
-    let u = Wallet(msg.sender)
+    let u = Wallet(caller)
     u.balance -= amount
     u.balance -= fee
     to.balance = ?

@@ -2,7 +2,7 @@
 contract ShareLimit {
   entity Voter(owner: address) { votes: uint256 }
   state total: uint256
-  invariant sum(Voter.votes) = total
+  invariant sum(Voter.votes) == total
   invariant total >= 1000
   constructor(first: address) {
     Voter(first).votes = 1000

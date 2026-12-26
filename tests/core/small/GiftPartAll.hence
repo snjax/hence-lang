@@ -5,7 +5,7 @@ contract GiftPartAll {
   state total, funds, opened: uint256
   state part: uint256
 
-  invariant sum(Holder.units) = total
+  invariant sum(Holder.units) == total
   invariant total <= funds
   invariant funds > total || opened == 0
   invariant part <= 100

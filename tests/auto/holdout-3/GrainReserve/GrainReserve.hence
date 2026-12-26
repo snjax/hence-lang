@@ -17,7 +17,7 @@ contract GrainReserve {
   error OutsideQuote(UInt)
 
   constructor() {
-    clerk = msg.sender
+    clerk = caller
     sacks = 119
     slips = 70
   }
@@ -26,7 +26,7 @@ contract GrainReserve {
   external view circulation() = slips
 
   external subscribe(count: UInt, budget: UInt) {
-    require msg.sender == clerk else ClerkOnly(msg.sender)
+    require caller== clerk else ClerkOnly(caller)
     require count > 0
     require slips > 0 else Closed()
     require count <= registerSize - slips else BookFull()
@@ -40,7 +40,7 @@ contract GrainReserve {
   }
 
   external cashOut(count: UInt, minimum: UInt) {
-    require msg.sender == clerk else ClerkOnly(msg.sender)
+    require caller== clerk else ClerkOnly(caller)
     require count > 0
     require count <= slips else MissingSlips()
     let payout = count * sacks / slips

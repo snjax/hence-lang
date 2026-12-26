@@ -11,7 +11,7 @@ contract BellFee {
     call tower.ring(listener) during (repay)
     fees += amount
   }
-  external payable repay() { require msg.value > 0 }
+  external payable repay() { require paid> 0 }
   external charge(extra: UInt) {
     require extra <= 2^100 && fees + extra <= 2^200
     fees += extra

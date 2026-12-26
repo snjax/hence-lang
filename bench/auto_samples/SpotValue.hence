@@ -1,5 +1,5 @@
 contract SpotValue {
-  external view value(price: Nat, quantity: Nat) {
+  external view value(price: UInt, quantity: UInt) {
     require price < 2^128
     require quantity < 2^128
     return price * quantity / 2^96

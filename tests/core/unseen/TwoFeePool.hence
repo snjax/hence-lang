@@ -15,13 +15,13 @@ contract TwoFeePool {
   state reserve: UInt[Coin]
   state fees: UInt[Coin]
   state supply: UInt
-  invariant sum(Provider.shares) = supply
+  invariant sum(Provider.shares) == supply
   invariant supply <= 2^112
   invariant each k in Coin { reserve[k] <= 2^112 && fees[k] <= 2^112 }
 
-  event Swapped(indexed address, Coin, UInt, UInt)
-  event Added(indexed address, UInt, UInt, UInt)
-  event Removed(indexed address, UInt, UInt, UInt)
+  event Swapped(address, Coin, UInt, UInt)
+  event Added(address, UInt, UInt, UInt)
+  event Removed(address, UInt, UInt, UInt)
   error Slippage(UInt)
 
   constructor(base: Token, quote: Token) {

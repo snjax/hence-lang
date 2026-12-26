@@ -21,7 +21,7 @@ A rule gives a name to a form. Quotes surround what stands in the source, `[ ]` 
 
 ```ebnf
 Import      = "import" string .
-Contract    = "contract" name [ "extends" name [ "except" Names ] ] "{" { Declaration } "}" .
+Contract    = "contract" name [ "extends" name ] "{" { Declaration } "}" .
 Transition  = "transition" TransitionName Parameters Block .
 Block       = "{" { Statement } "}" .
 ```

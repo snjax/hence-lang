@@ -10,7 +10,7 @@ contract Club {
   state total: uint256
   state desk: Friend
 
-  invariant sum(Member.units) = total
+  invariant sum(Member.units) == total
 
   constructor(friend: Friend) { desk = friend }
 

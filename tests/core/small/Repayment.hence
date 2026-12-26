@@ -6,7 +6,7 @@ contract Repayment {
   state rate: UInt
   state cash, lent, fees: uint256
   invariant rate <= 3000
-  invariant sum(Loan.principal) = lent
+  invariant sum(Loan.principal) == lent
   function newInterest(b: Loan) = (b.principal * rate * (now - b.since) + 315359999999) / 315360000000
 
   external borrow(amount: UInt) {

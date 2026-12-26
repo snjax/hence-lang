@@ -16,13 +16,13 @@ contract Auction {
   state stock: UInt
   state end: uint256
   state open: bool
-  invariant sum(Bidder.refund) = refunds
+  invariant sum(Bidder.refund) == refunds
   invariant refunds + best == held
   invariant held <= 2^128
   invariant stock == (if open then lot else 0)
 
-  event Bid(indexed address, UInt)
-  event Sold(indexed address, UInt)
+  event Bid(address, UInt)
+  event Sold(address, UInt)
 
   constructor(token: Asset, amount: UInt, lowest: UInt) {
     require amount > 0 && lowest > 0

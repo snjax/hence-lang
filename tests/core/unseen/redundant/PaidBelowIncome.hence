@@ -2,8 +2,8 @@
 contract PaidBelowIncome {
   entity Payee(owner: address) { weight: uint256 paid: uint256 }
   state weights, income, paid: uint256
-  invariant sum(Payee.weight) = weights
-  invariant sum(Payee.paid) = paid
+  invariant sum(Payee.weight) == weights
+  invariant sum(Payee.paid) == paid
   invariant each p: Payee, p.paid * weights <= income * p.weight
   invariant paid <= income
   constructor(a: address, b: address) {

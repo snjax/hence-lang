@@ -3,7 +3,7 @@
 contract TollOnShareTwice {
   entity Member(who: address) { units: uint256 }
   state pool, issued, rate, pot, balance: uint256
-  invariant sum(Member.units) = issued
+  invariant sum(Member.units) == issued
   invariant rate <= 500
   invariant balance == pool + pot
 

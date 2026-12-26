@@ -13,7 +13,7 @@ contract FreshPrice {
   state feed: Source
   state treasury: address
 
-  event Bought(indexed address, UInt, UInt)
+  event Bought(address, UInt, UInt)
 
   constructor(source: Source) {
     feed = source

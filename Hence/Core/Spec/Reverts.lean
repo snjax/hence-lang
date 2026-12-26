@@ -359,8 +359,8 @@ def Expr.print (p : Spec) (k : Known) (level : Nat) : Expr → String
   | .lit n => number level n
   | .var i => match k[i]? with | some (x,_) => paren level (if x.contains ' ' then 0 else 9) x | none => s!"?{i}"
   | .ctx a => match a with
-    | .sender => "msg.sender" | .self => "self" | .value => "msg.value"
-    | .balance => "self.balance" | .time => "block.timestamp"
+    | .sender => "caller" | .self => "self" | .value => "paid"
+    | .balance => "self.balance" | .time => "now"
   | .read t keys =>
     let args := printAll p k keys
     match (p.tables.find? (·.name == t)), t.splitOn "." with

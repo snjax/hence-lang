@@ -6,7 +6,7 @@ contract Coin {
   state owner: address
   state paused: bool
 
-  invariant sum(Holder.units) = total
+  invariant sum(Holder.units) == total
 
   event Transfer(address, address, uint256)
 

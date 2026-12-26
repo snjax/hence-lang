@@ -6,10 +6,10 @@ contract Funded {
   }
   state admin: address
   state funds: UInt
-  invariant sum(Wallet.points) = funds
-  invariant sum(Wallet.locked) = 47
+  invariant sum(Wallet.points) == funds
+  invariant sum(Wallet.locked) == 47
   constructor(amount: UInt, who: address) {
-    let user = Wallet(msg.sender)
+    let user = Wallet(caller)
     let other = Wallet(who)
     admin = who
     other.locked = 47

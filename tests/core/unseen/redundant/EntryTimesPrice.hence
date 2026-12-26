@@ -2,7 +2,7 @@
 contract EntryTimesPrice {
   entity Holder(owner: address) { shares: uint256 }
   state supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   state assets: uint256
   invariant each h: Holder, h.shares * assets <= supply * assets
   external mint(n: UInt) {

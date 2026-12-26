@@ -8,7 +8,7 @@ contract Pot {
   state x, y: UInt
   state total: UInt
 
-  invariant sum(Member.units) = total
+  invariant sum(Member.units) == total
   invariant x <= cap && y <= cap
   // Units never promise more than there is.
   invariant total^2 <= x * y

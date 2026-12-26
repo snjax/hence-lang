@@ -19,15 +19,15 @@ contract Pledge {
   state cash: uint256
   state lent: uint256
   state locked: uint256
-  invariant sum(User.debt) = lent
-  invariant sum(User.pledged) = locked
+  invariant sum(User.debt) == lent
+  invariant sum(User.pledged) == locked
 
-  event Funded(indexed address, UInt)
-  event Pledged(indexed address, UInt)
-  event Released(indexed address, UInt)
-  event Borrowed(indexed address, UInt, UInt)
-  event Repaid(indexed address, UInt)
-  event Seized(indexed address, indexed address, UInt, UInt)
+  event Funded(address, UInt)
+  event Pledged(address, UInt)
+  event Released(address, UInt)
+  event Borrowed(address, UInt, UInt)
+  event Repaid(address, UInt)
+  event Seized(address, address, UInt, UInt)
   error Closed(UInt)
   error NotCovered()
   error StillCovered()
@@ -39,70 +39,70 @@ contract Pledge {
     gold = metal
     coin = money
     feed = source
-    closing = block.timestamp + 30 * 86400
+    closing = now+ 30 * 86400
   }
 
   external fund(amount: UInt) {
-    require call coin.transferFrom(msg.sender, self, amount)
+    require call coin.transferFrom(caller, self, amount)
     cash += amount
-    emit Funded(msg.sender, amount)
+    emit Funded(caller, amount)
   }
 
   external pledge(amount: UInt) {
-    let me = User(msg.sender)
-    require call gold.transferFrom(msg.sender, self, amount)
+    let me = User(caller)
+    require call gold.transferFrom(caller, self, amount)
     me.pledged += amount
     locked = ?
-    emit Pledged(msg.sender, amount)
+    emit Pledged(caller, amount)
   }
 
   external release(amount: UInt) {
-    let me = User(msg.sender)
+    let me = User(caller)
     require amount <= me.pledged
     let price = call feed.price(gold)
     require covered(me.pledged - amount, me.debt, price) else NotCovered()
-    require call gold.transfer(msg.sender, amount)
+    require call gold.transfer(caller, amount)
     me.pledged -= amount
     locked = ?
-    emit Released(msg.sender, amount)
+    emit Released(caller, amount)
   }
 
   // The fee is one percent, rounded up and added to the debt.
   external borrow(amount: UInt) {
-    require block.timestamp < closing else Closed(closing)
-    let me = User(msg.sender)
+    require now< closing else Closed(closing)
+    let me = User(caller)
     let price = call feed.price(gold)
     let owed = min ? { amount * 101 <= owed * 100 }
     require covered(me.pledged, me.debt + owed, price) else NotCovered()
-    require call coin.transfer(msg.sender, amount)
+    require call coin.transfer(caller, amount)
     me.debt += owed
     lent = ?
     cash -= amount
-    emit Borrowed(msg.sender, amount, owed)
+    emit Borrowed(caller, amount, owed)
     return owed
   }
 
   external repay(amount: UInt) {
-    let me = User(msg.sender)
-    require call coin.transferFrom(msg.sender, self, amount)
+    let me = User(caller)
+    require call coin.transferFrom(caller, self, amount)
     me.debt -= amount
     lent = ?
     cash += amount
-    emit Repaid(msg.sender, amount)
+    emit Repaid(caller, amount)
   }
 
   // Whoever pays the debt of an uncovered loan gets all of its gold.
   external seize(user: User) {
     let price = call feed.price(gold)
     require !covered(user.pledged, user.debt, price) else StillCovered()
-    require call coin.transferFrom(msg.sender, self, user.debt)
-    require call gold.transfer(msg.sender, user.pledged)
+    require call coin.transferFrom(caller, self, user.debt)
+    require call gold.transfer(caller, user.pledged)
     user.debt = 0
     user.pledged = 0
     lent = ?
     locked = ?
     cash += user.debt
-    emit Seized(user, msg.sender, user.debt, user.pledged)
+    emit Seized(user, caller, user.debt, user.pledged)
   }
 
   external view pledgedOf(user: User) = user.pledged

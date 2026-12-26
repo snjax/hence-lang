@@ -15,13 +15,13 @@ contract OrderBook {
   state count: uint256
   // The tokens of all offers.
   state held: uint256
-  invariant sum(Offer.left) = held
+  invariant sum(Offer.left) == held
   // Nobody has written into the offers that do not exist yet.
   invariant each o: Offer, count > o || o.left == 0
   invariant each o: Offer, o.price <= 2^96
 
-  event Made(indexed UInt, indexed address, UInt, UInt)
-  event Taken(indexed UInt, indexed address, UInt, UInt)
+  event Made(UInt, address, UInt, UInt)
+  event Taken(UInt, address, UInt, UInt)
 
   constructor(token: Asset) { asset = token }
 
@@ -56,5 +56,9 @@ contract OrderBook {
     pay offer.left of asset
   }
 
-  abi { view sellerOf = Offer.seller, leftOf = Offer.left, priceOf = Offer.price }
+  abi {
+    event Made(indexed uint256, indexed address, uint256, uint256)
+    event Taken(indexed uint256, indexed address, uint256, uint256)
+    view sellerOf = Offer.seller, leftOf = Offer.left, priceOf = Offer.price
+  }
 }

@@ -2,8 +2,8 @@
 contract Classes {
   entity Holder(owner: address) { senior: uint256 junior: uint256 }
   state assets, seniors, juniors: uint256
-  invariant sum(Holder.senior) = seniors
-  invariant sum(Holder.junior) = juniors
+  invariant sum(Holder.senior) == seniors
+  invariant sum(Holder.junior) == juniors
   invariant seniors <= assets
   external joinSenior(amount: UInt) {
     assets += amount

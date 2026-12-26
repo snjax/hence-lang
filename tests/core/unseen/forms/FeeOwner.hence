@@ -3,7 +3,7 @@ contract FeeOwner {
   const BPS = 10000
   entity Holder(owner: address) { shares: uint256 }
   state assets, supply, fees, balance: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant balance == assets + fees
   invariant supply > 0 || assets == 0
   external seed(amount: UInt) {

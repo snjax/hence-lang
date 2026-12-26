@@ -5,8 +5,7 @@ contract ExactOut {
   external quote(amountOut: UInt, rate: UInt)
     where rate > 0
   {
-    invariant scaledOut * WAD >= amountOut * rate
-    scaledOut = min ?
+    scaledOut = min ? { scaledOut * WAD >= amountOut * rate }
   }
 
   external view normalized() = scaledOut

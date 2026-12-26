@@ -4,8 +4,8 @@ contract SharesOfMembers {
   const MOST = 20
   entity Member(owner: address) { inside, share: uint256 }
   state members, shares: uint256
-  invariant sum(Member.inside) = members
-  invariant sum(Member.share) = shares
+  invariant sum(Member.inside) == members
+  invariant sum(Member.share) == shares
   invariant each m: Member, m.inside <= 1
   invariant members <= MOST
   invariant each m: Member, m.inside == 1 || m.share == 0

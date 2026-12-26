@@ -33,8 +33,8 @@ contract Governor {
   state locked: UInt
   state quorum: UInt
   state count: uint256
-  invariant sum(Member.locked) = locked
-  invariant sum(Member.power) = locked
+  invariant sum(Member.locked) == locked
+  invariant sum(Member.power) == locked
   invariant locked <= 10^30
   invariant 0 < quorum && quorum <= 100
 

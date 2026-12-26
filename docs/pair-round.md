@@ -93,7 +93,7 @@ The vault had five open conditions after 350 seconds, the market four after 4,40
 
 Both builds ended with five open conditions, the vault's after 463 seconds and the market's after 113.
 
-* **A bound for each entry beside the sum.** The market has the line `invariant each a: Position, a.debt <= used` beside `invariant sum(Position.debt) = used`. It follows from the sum, but the engine compared only one entry with the sum and not two. All ten conditions were of this kind.
+* **A bound for each entry beside the sum.** The market has the line `invariant each a: Position, a.debt <= used` beside `invariant sum(Position.debt) == used`. It follows from the sum, but the engine compared only one entry with the sum and not two. All ten conditions were of this kind.
 * **A surplus that a part cannot use up.** Behind it the vault had a second gap, in the line `assets > supply || started == 0`. When a saver leaves with a part of the shares and of the prize, some of the prize is left. The report names one open condition for each path, so this gap was hidden in the round.
 
 After the round we took the four lines of these two kinds out of copies. The copies verified on the same commit, all 453 calls agreed, and `hence prove` proved the four lines on their own. That was a check, not a passed round:

@@ -12,7 +12,7 @@ contract Lender {
   state total, assets: UInt
   state lent, toll: UInt
 
-  invariant sum(Owner.units) = total
+  invariant sum(Owner.units) == total
   invariant total <= assets && assets <= limit
   invariant lent <= limit && toll <= lent
   // The value of a unit never falls.

@@ -14,11 +14,11 @@ contract TimedToken {
   }
   state supply: UInt
   state minter: address
-  invariant sum(Holder.balance) = supply
+  invariant sum(Holder.balance) == supply
   invariant supply <= cap
 
-  event Transfer(indexed address, indexed address, UInt)
-  event Approval(indexed address, indexed address, UInt)
+  event Transfer(address, address, UInt)
+  event Approval(address, address, UInt)
   error Expired(UInt)
 
   constructor(owner: address, initial: UInt) {

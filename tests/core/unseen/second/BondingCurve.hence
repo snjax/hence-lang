@@ -5,11 +5,11 @@ contract BondingCurve {
 
   entity Holder(owner: address) { balance: UInt }
   state supply, reserve: UInt
-  invariant sum(Holder.balance) = supply
+  invariant sum(Holder.balance) == supply
   invariant supply^2 <= scale * reserve
   invariant reserve <= 10^27
 
-  event Transfer(indexed address, indexed address, UInt)
+  event Transfer(address, address, UInt)
   event Bought(address, UInt, UInt)
   event Sold(address, UInt, UInt)
   error Slippage(UInt)

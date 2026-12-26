@@ -3,7 +3,7 @@
 contract LastOutDebt {
   entity Holder(owner: address) { debt: uint256 }
   state owed, units: uint256
-  invariant sum(Holder.debt) = units
+  invariant sum(Holder.debt) == units
   invariant units > 0 || owed == 0
 
   external borrow(amount: UInt) {

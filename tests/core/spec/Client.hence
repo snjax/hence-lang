@@ -22,7 +22,7 @@ contract Client {
   external start(amount: UInt) { call bank.borrow(self, amount) during (onLoan) }
 
   external payable onLoan(amount: UInt) {
-    require msg.sender == bank
+    require caller== bank
     let due = call bank.owed()
     require due == amount
     if sly { let got = call bank.deposit() value amount }

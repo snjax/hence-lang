@@ -2,8 +2,8 @@
 contract Liquidate {
   entity Loan(owner: address) { collateral: uint256 debt: uint256 }
   state pledged, lent: uint256
-  invariant sum(Loan.collateral) = pledged
-  invariant sum(Loan.debt) = lent
+  invariant sum(Loan.collateral) == pledged
+  invariant sum(Loan.debt) == lent
   external open(collateral: UInt, debt: UInt) {
     let me = Loan(caller)
     require me.debt == 0 && debt * 150 <= collateral * 100

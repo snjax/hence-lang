@@ -130,14 +130,14 @@ Meaning: the same as for the greatest or the least number, with [`Step.choose`](
 ## Curves
 
 ```ebnf
-Curve       = "curve" name Parameters "=" name "{" { "let" name "=" Expression } Expression "}" .
+Curve       = "curve" name Variables "=" name "{" { "let" name "=" Expression } Expression "}" .
 ```
 
-A `curve` names a number by an equation, for a formula that no operator computes:
+A `curve` names a number by a condition, for a formula that no operator computes:
 
 ```hence verified
 contract Roots {
-  curve root(a: UInt) = r { r^2 == a }
+  curve root(a: UInt) = r { r^2 >= a }
 
   external view side(area: UInt) {
     let s = min ? { root(area) <= s }
@@ -148,11 +148,23 @@ contract Roots {
 }
 ```
 
-`root(a)` stands for the exact solution `r` of the equation, which is in general no whole number. So it is not a value, and it can only be compared with a number. **The comparison means the equation with this number in the place of `r`:** `root(area) <= s` is `s^2 >= area`, and `root(area) > n` is `n^2 < area`. `side(10)` is 4, because 3^2 is less than 10 and 4^2 is not.
+The braces hold one comparison with `>=` or `<=`. It is false for every number below `r` and true from `r` on. So `root(a)` is the exact root, which is in general no whole number. It is therefore not a value, and can only be compared with a number:
 
-This is the usual meaning of the comparison if the left side of the equation grows with `r` and the right side does not contain `r`. The reader does not check that, so check it yourself.
+| You write | It means | In words |
+| --- | --- | --- |
+| `root(a) <= s` | `s^2 >= a` | The condition holds at `s` |
+| `root(a) > s` | `s^2 < a` | It does not hold at `s` |
+| `root(a) < s` | `s^2 > a` | It holds at `s`, and the two sides differ |
+| `root(a) >= s` | `s^2 <= a` | The opposite of the line above |
+| `root(a) == s` | `s^2 == a` | The two sides are equal at `s` |
 
-`let` lines can stand above the equation, and a curve can use the fields of the contract.
+`side(10)` is 4, because 3^2 is less than 10 and 4^2 is not.
+
+A condition with `<=` works in the same way. For `curve parts(a: UInt) = r { a / (r + 1) <= 3 }`, `parts(a) <= s` means `a / (s + 1) <= 3`.
+
+**Choose the sign that holds for large numbers.** The reader does not check that the condition stays true once it is true. `a / (r + 1) >= 3` holds for small numbers and fails for large ones, so with this sign every comparison would mean the opposite of what one reads.
+
+`let` lines can stand above the condition, and a curve can use the fields of the contract.
 
 Meaning: none of its own, the reader writes the comparison out. See [`Globals.sides`](../../Hence/Core/Spec/Resolve.lean).
 

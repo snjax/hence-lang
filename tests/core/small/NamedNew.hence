@@ -3,7 +3,7 @@
 contract NamedNew {
   entity Holder(owner: address) { shares: uint256 }
   state supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   state team, pool: address
   invariant team != pool
   invariant Holder(team).shares + Holder(pool).shares <= supply

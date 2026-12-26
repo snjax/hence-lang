@@ -7,7 +7,7 @@ contract Flash {
   state lender: address
   state fees: UInt
   invariant fees <= 2^200
-  event Settled(indexed address, UInt, UInt)
+  event Settled(address, UInt, UInt)
   error Underpaid(UInt, UInt)
   constructor(token: Asset, source: address) {
     asset = token

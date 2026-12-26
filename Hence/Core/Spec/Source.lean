@@ -14,16 +14,9 @@ def inherited (all : List Contract) : Nat → Contract → M (List (Nat × Decl)
   | 0, _ => throw "circular extends"
   | n+1, c => match c.base with
     | none => pure c.decls
-    | some (name,without) => do
+    | some name => do
       let some b := all.find? (·.name == name) | throw s!"unknown contract {name}"
-      let rows ← inherited all n b
-      let named (x : String) : Decl → Bool
-        | .method h .. => h.name == x
-        | .event e _ | .error e _ => e == x
-        | _ => false
-      for x in without do
-        unless rows.any (named x ·.2) do throw s!"{name} has no {x}"
-      return rows.filter (fun (_,d) => !without.any (named · d)) ++ c.decls
+      return (← inherited all n b) ++ c.decls
 
 def inherit (all : List Contract) (c : Contract) : M (List (Nat × Decl)) :=
   return c.shared ++ (← inherited all 16 c)
@@ -39,7 +32,7 @@ private def named : Decl → List String
   | .const x _ _ | .curve x .. | .function x _ _ | .transition x _ _ | .endpoint x _ => [x]
   | .enum x members => x :: members
   | .state xs _ => xs
-  | .entity x _ _ fields => x :: fields.map (s!"{x}.{·.name}")
+  | .entity x _ fields => x :: fields.map (s!"{x}.{·.name}")
   | .relation x _ _ fields => x :: fields.map (s!"{x}.{·.name}")
   | _ => []
 
@@ -62,7 +55,7 @@ def types (rows : List (Nat × Decl)) : M Globals := do
   for (line,d) in rows do
     match d with
     | .endpoint name _ => g := {g with types := (name,⟨address,false,none⟩) :: g.types}
-    | .entity name key _ _ =>
+    | .entity name key _ =>
       let some t := key.type | throw s!"line {line}: the key of an entity needs a type"
       let key ← locate line ({g with types := []}.resolve t)
       g := {g with types := (name,⟨key,true,none⟩) :: g.types}
@@ -83,7 +76,6 @@ def types (rows : List (Nat × Decl)) : M Globals := do
   for (line,d) in rows do
     match d with
     | .endpoint name p => linked := (name,← locate line (link p)) :: linked
-    | .entity name _ (some p) _ => linked := (name,← locate line (link p)) :: linked
     | _ => pure ()
   return {g with interfaces, types := g.types.map fun (name,t) => (name,{t with peer := linked.lookup name})}
 
@@ -116,7 +108,7 @@ def declare (b : Built) : Decl → M Built
   | .state xs t => do
     let r ← b.g.resolve t
     xs.foldlM (fun b x => b.table x x [] r) b
-  | .entity name key _ fields => do
+  | .entity name key fields => do
     let some t := key.type | throw "the key of an entity needs a type"
     let r ← b.g.keyed t
     b.fields name [{r with kind := .named name}] fields
@@ -126,7 +118,8 @@ def declare (b : Built) : Decl → M Built
     | some t => b.table name name ks (← b.g.resolve t)
     | none => b.fields name ks fields
   | .curve name ps d lets eq => do
-    b.g.checkNames ps
+    b.g.checkNames (ps ++ (d :: lets.map (·.1)).map ({name := ·}))
+    unless eq matches .bin ">=" _ _ | .bin "<=" _ _ do throw (notCurve name)
     return {b with g := {b.g with curves := (name,ps,d,lets,eq) :: b.g.curves}}
   | .function name ps t => do
     b.g.checkNames ps
@@ -137,12 +130,10 @@ def declare (b : Built) : Decl → M Built
     let slots ← match asked with
       | some x => locate x.line (travels false (x.inputs.map (·.2)) slots)
       | none => pure slots
-    -- Without a mark, the first three addresses are indexed.
+    -- Without a line in the `abi` section, the first three addresses are indexed.
     let usual := slots.zipIdx.map fun (s,k) =>
       s.abi == "address" && ((slots.take k).filter (·.abi == "address")).length < 3
-    let marks := match asked with
-      | some x => x.inputs.map (·.1)
-      | none => if ps.any (·.indexed) then ps.map (·.indexed) else usual
+    let marks := asked.elim usual (·.inputs.map (·.1))
     if (marks.filter id).length > 3 then throw "at most three indexed values"
     if (slots.zip marks).any (fun (s,i) => i && (s.count.isSome || s.wire == .string)) then
       throw "an indexed value has to fit one word"
@@ -247,7 +238,7 @@ def assume (rows : List (Nat × Decl)) (g : Globals) : M Globals := do
   let mut g := g
   for (line,d) in rows do
     let (type,p) ← match d with
-      | .endpoint type p | .entity type _ (some p) _ => pure (type,p)
+      | .endpoint type p => pure (type,p)
       | _ => continue
     let some ("assumed",name) := p.trust | continue
     let some (_,_,laws) := known.find? fun (x,i,_) => x == name && i == p.interface
@@ -305,16 +296,6 @@ private def slotOf (g : Globals) (s : Shape) : M Slot := do
       | none => throw s!"unknown type {x}"
   return ⟨"",ty,wire,← s.set.mapM g.size⟩
 
-/-- `external f(a, b) = t(x, y)` takes the types of `a` and `b` from the last parameters of `t`. -/
-private def forwarded (defs : List Transition) (ps : List Param) (body : List Stmt) :
-    M (List Param × List Stmt) := do
-  if ps.isEmpty || ps.any (·.type.isSome) then return (ps,body)
-  let [.ret line (.term (.app f args))] := body | throw "parameters need types"
-  let some t := defs.find? (·.name == f) | throw "parameters need types"
-  let last := t.params.drop (t.params.length - ps.length)
-  unless last.map (·.name) == ps.map (·.name) do throw s!"these are not the last parameters of {f}"
-  return (last,[.ret line (.term (.app f (args ++ ps.map (Term.name ·.name))))])
-
 /-- A type that names this kind. -/
 private def Kind.type : Kind → Type'
   | .nat => ⟨"UInt",none⟩
@@ -346,10 +327,9 @@ inductive Role where
 
 def method (g : Globals) (defs : List Transition) (role : Role) (line : Nat) (h : Head)
     (domain : Option Term) (body : List Stmt) : M Method := locate line do
-  let (ps,body) ← forwarded defs h.params body
-  let (inputs,shapes) ← g.signature ps
+  let (inputs,shapes) ← g.signature h.params
   -- A written text can travel as `bytes32`.
-  let words := role == .external && (g.outside false h.name ps.length).any (·.outputs == some ["bytes32"])
+  let words := role == .external && (g.outside false h.name h.params.length).any (·.outputs == some ["bytes32"])
   let body := if words then body.map fun
       | .ret line (.term (.text s)) => .ret line (.term (.app "bytes32" [.text s]))
       | s => s
@@ -361,10 +341,9 @@ def method (g : Globals) (defs : List Transition) (role : Role) (line : Nat) (h 
           throw s!"a caller cannot supply a certified {x}"
   let (vs,sc) ← g.fresh {} shapes
   let mut scope := sc
-  for (p,v) in ps.zip vs do scope ← scope.bind g p.name v
+  for (p,v) in h.params.zip vs do scope ← scope.bind g p.name v
   let body := (domain.map fun t => Stmt.require line (.term t) none).toList ++ body
-  let mode ← Mode.enter {g, view := h.view} body
-  let (code,out,_) ← block mode defs scope fuel body
+  let (code,out,_) ← block {g, view := h.view} defs scope fuel body
   if out.isSome && code.falls then throw s!"{h.name} does not return a value on every path"
   if let some c := Twice.find scope.depth code then throw (c.print h.name)
   let shapes := out.getD []
@@ -408,7 +387,12 @@ private def built (all : List Contract) (c : Contract) : M (List (Nat × Decl) �
   unique "error" (rows.filterMap fun | (l,.error x _) => some (l,x) | _ => none)
   unique "interface" (rows.filterMap fun | (l,.interface x _) => some (l,x) | _ => none)
   unique "assumption" (rows.filterMap fun | (l,.assumption x ..) => some (l,x) | _ => none)
-  let mut b : Built := {g := {← types rows with creations := ← creations all c.name}}
+  let ether := rows.any fun
+    | (_,.method h _ _) | (_,.creation h _) => h.payable
+    | (_,.receive _) => true
+    | _ => false
+  let mut b : Built := {g := {← types rows with creations := ← creations all c.name, ether}}
+  for (l,x) in names do locate l (b.g.free x)
   -- Constants and state are visible in every definition, wherever they are declared.
   for (line,d) in rows do b ← locate line (declare b d)
   return (rows,{b with g := ← assume rows b.g})

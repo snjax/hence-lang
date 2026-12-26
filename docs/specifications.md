@@ -86,7 +86,7 @@ Ask for each of them who gains if it is false. A rule that nobody would miss onl
 
 For each method the report lists every reason for which a call can fail, and the list is proved to be complete. Read it with three questions.
 
-**Is the right person asked?** The list of a method for the owner has to contain `msg.sender != owner`. If it does not, everybody can call it.
+**Is the right person asked?** The list of a method for the owner has to contain `caller != owner`. If it does not, everybody can call it.
 
 **Can somebody else stop it?** Here a seller hands over a deed for a price:
 

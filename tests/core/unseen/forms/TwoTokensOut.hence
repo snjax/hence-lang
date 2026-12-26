@@ -10,7 +10,7 @@ contract TwoTokensOut {
   state a: A
   state b: B
   state x, y, supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant supply > 0 || x == 0 && y == 0
   constructor(p: A, q: B) {
     require p != q

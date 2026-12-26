@@ -4,7 +4,7 @@ contract Referral {
   entity Account(owner: address) { balance: uint256 }
   state owner: address
   state total: uint256
-  invariant sum(Account.balance) = total
+  invariant sum(Account.balance) == total
   constructor(o: address) {
     owner = o
   }

@@ -208,7 +208,7 @@ Meaning: [`Method.canonical`](../../Hence/Core/Spec/Syntax.lean) is the signatur
 ```ebnf
 Event       = "event" name Inputs .
 Inputs      = "(" [ Input { "," Input } [ "," ] ] ")" .
-Input       = [ name ":" ] [ "indexed" ] Type .
+Input       = [ name ":" ] Type .
 ```
 
 An event lists the types of its values. Names are allowed and appear in `abi.json`:

@@ -3,9 +3,9 @@
 contract LockedAndStakedLoose {
   entity Holder(owner: address) { units, locked, staked: uint256 }
   state supply, locks, stakes: uint256
-  invariant sum(Holder.units) = supply
-  invariant sum(Holder.locked) = locks
-  invariant sum(Holder.staked) = stakes
+  invariant sum(Holder.units) == supply
+  invariant sum(Holder.locked) == locks
+  invariant sum(Holder.staked) == stakes
   invariant supply <= 10^30 && locks <= 10^30 && stakes <= 10^30
   invariant each h: Holder, h.locked <= h.units && h.staked <= h.units
   invariant locks + stakes <= supply

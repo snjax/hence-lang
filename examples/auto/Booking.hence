@@ -11,7 +11,7 @@ contract Booking {
   external book(amount: UInt) {
     let free = 10000 - held
     require 0 < amount else ZeroAmount()
-    require amount <= free else NoRoom(msg.sender, amount, free)
+    require amount <= free else NoRoom(caller, amount, free)
     held += amount
     return held + amount
   }

@@ -8,7 +8,7 @@ contract ThreeParts {
   entity Account(owner: address) { credit: uint256 }
   state asset: Asset
   state held: uint256
-  invariant sum(Account.credit) = held
+  invariant sum(Account.credit) == held
   constructor(token: Asset) { asset = token }
   external split(a: Account, b: Account, c: Account, wa: UInt, wb: UInt, amount: UInt) {
     require wa + wb <= 100

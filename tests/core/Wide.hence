@@ -19,7 +19,7 @@ contract Wide {
   external bid(amount: UInt, share: UInt) {
     require best < amount / 2^200
     best = amount / 2^256
-    emit Product(amount, msg.sender, share)
+    emit Product(amount, caller, share)
   }
   external view through(g: Glass, a: UInt) {
     let r = call g.twice(a, 3)

@@ -5,8 +5,8 @@ contract Owned {
   invariant owner != zero
   invariant fee <= 1000
 
-  event Offered(indexed address, indexed address)
-  event Taken(indexed address, indexed address)
+  event Offered(address, address)
+  event Taken(address, address)
   error NotOwner(address)
 
   constructor() {

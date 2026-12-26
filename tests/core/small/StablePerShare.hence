@@ -8,14 +8,14 @@ contract StablePerShare {
   entity Member(who: address) { shares: uint256 }
 
   invariant x <= MAX && y <= MAX && supply <= MAX && fee <= 30
-  invariant sum(Member.shares) = supply
+  invariant sum(Member.shares) == supply
   invariant supply > 0 || x == 0 && y == 0
   invariant nondecreasing(level() / (supply * supply * supply * supply))
 
   function level() = x * y * (x * x + y * y)
 
   // How much of one token belongs to `a` of the other at this level.
-  curve partner(a: UInt, at: UInt) = b { a^3 * b + a * b^3 == at }
+  curve partner(a: UInt, at: UInt) = b { a^3 * b + a * b^3 >= at }
 
   constructor(rate: UInt) {
     require rate <= 30

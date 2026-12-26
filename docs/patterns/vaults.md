@@ -25,12 +25,12 @@ contract Savings {
   state asset: Asset
   state manager: address
   state assets, supply: UInt
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant assets <= LIMIT && supply <= LIMIT * VIRTUAL
   invariant nondecreasing((assets + 1) / (supply + VIRTUAL))
 
-  event Deposit(indexed address, UInt, UInt)
-  event Withdraw(indexed address, UInt, UInt)
+  event Deposit(address, UInt, UInt)
+  event Withdraw(address, UInt, UInt)
   event Gain(UInt, UInt)
 
   constructor(token: Asset) {
@@ -103,7 +103,7 @@ contract Staking {
   state rate: UInt
   state last: uint256
   state perUnit: UInt
-  invariant sum(Staker.staked) = total
+  invariant sum(Staker.staked) == total
   invariant total <= 2^112
   invariant rate <= 2^64
   invariant perUnit <= 2^192
@@ -258,8 +258,8 @@ contract Loan {
   state cash, drawn, pledged: uint256
   state total, index: UInt
   state last: uint256
-  invariant sum(Debtor.units) = total
-  invariant sum(Debtor.pledge) = pledged
+  invariant sum(Debtor.units) == total
+  invariant sum(Debtor.pledge) == pledged
   // What the lender has, in cash, in debts and in hand, never falls.
   invariant nondecreasing((cash + drawn) * ONE + total * index)
   invariant ONE <= index && index <= 2^96

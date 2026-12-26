@@ -7,11 +7,11 @@ contract Pool {
   state token: Asset[Coin]
   state reserve: UInt[Coin]
   state shares: UInt
-  invariant sum(Provider.units) = shares
+  invariant sum(Provider.units) == shares
   invariant shares <= cap
   invariant each k in Coin { reserve[k] <= cap }
   invariant nondecreasing(reserve[a] * reserve[b] / (shares * shares))
-  event Swap(indexed address, Coin, UInt, UInt)
+  event Swap(address, Coin, UInt, UInt)
   constructor(tokens: Asset[Coin]) { token = tokens }
   external seed(amounts: UInt[Coin]) {
     require shares == 0 && amounts[a] > 0 && amounts[b] > 0 && amounts[a] <= cap && amounts[b] <= cap

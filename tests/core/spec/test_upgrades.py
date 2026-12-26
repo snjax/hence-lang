@@ -19,7 +19,7 @@ PHASES = """contract Old {
   state phase: Phase
   state held: UInt[Coin]
   state seen: UInt
-  constructor() { keeper = msg.sender }
+  constructor() { keeper = caller }
 }
 """
 
@@ -80,7 +80,7 @@ REJECTED = [
     (first(), second({**LINES, "Member.points": "1"}), "it starts with a whole field old.x or with 0"),
     (first(), second({**LINES, "Member.points": "old.Member.score"}), "Savings has no field Member.score"),
     (first(), second({**LINES, "Member.points": "old.total"}), "total has another type in Savings"),
-    (first(), second({**LINES, "admin": "msg.sender"}), "an upgrade depends only on the fields of the contract, and caller is not one of them"),
+    (first(), second({**LINES, "admin": "caller"}), "an upgrade depends only on the fields of the contract, and caller is not one of them"),
     (first(), second({**LINES, "basisPoints": "now"}), "and now is not one of them"),
     (first(), second({**LINES, "supply": "old.total supply = 0"}), "line of the upgrade for supply is declared twice"),
     (first(), second({**LINES, "supply": "?"}), "a search with ? cannot stand inside of an expression"),
@@ -91,7 +91,7 @@ REJECTED = [
     (first(), second(head="upgrade from SavingsV2"), "SavingsV2 cannot be its own old version"),
     (first().replace("  upgradeable by manager\n", ""), second(), "Savings does not say who may upgrade it"),
     (first(lambda s: s.replace("state total", "upgradeable by zero state total")), None, "second upgradeable"),
-    (first().replace("upgradeable by manager", "upgradeable by msg.sender"), None, "who may upgrade depends only on the fields of the contract, and caller is not one of them"),
+    (first().replace("upgradeable by manager", "upgradeable by caller"), None, "who may upgrade depends only on the fields of the contract, and caller is not one of them"),
     (first().replace("upgradeable by manager", "upgradeable by total"), None, "expected address"),
     (first().replace("upgradeable by manager", "upgradeable by manager external upgradeTo(x: address) { }"), None,
      "upgradeTo(address) is declared twice"),

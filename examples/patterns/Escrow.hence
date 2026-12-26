@@ -8,12 +8,12 @@ contract Escrow {
     deadline: uint256
   }
   state count, held: uint256
-  invariant sum(Deal.amount) = held
+  invariant sum(Deal.amount) == held
   // Nobody has written into the deals that do not exist yet.
   invariant each d: Deal, count > d || d.amount == 0
 
-  event Opened(indexed UInt, indexed address, indexed address, UInt)
-  event Closed(indexed UInt, indexed address)
+  event Opened(UInt, address, address, UInt)
+  event Closed(UInt, address)
 
   external payable open(seller: address, deadline: UInt) {
     require paid > 0 && seller != zero && deadline > now
@@ -49,5 +49,9 @@ contract Escrow {
   external takeBack(deal: Deal) {
     require caller == deal.buyer && now > deal.deadline else "not yet"
     close(deal, deal.buyer)
+  }
+  abi {
+    event Opened(indexed uint256, indexed address, indexed address, uint256)
+    event Closed(indexed uint256, indexed address)
   }
 }

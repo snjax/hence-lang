@@ -2,7 +2,7 @@
 contract RepayAll {
   entity Borrower(owner: address) { units: uint256 }
   state owed, units: uint256
-  invariant sum(Borrower.units) = units
+  invariant sum(Borrower.units) == units
   invariant units > 0 || owed == 0
   external borrow(amount: UInt) {
     require amount > 0 && units == 0

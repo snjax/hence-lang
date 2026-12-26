@@ -3,7 +3,7 @@ contract WadFeeShare {
   const WAD = 10^18
   entity Holder(owner: address) { shares: uint256 }
   state assets, supply, fees, rate: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant supply == 0 || assets > 0
   invariant rate <= WAD / 100
   external setRate(r: UInt) {

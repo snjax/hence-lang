@@ -15,7 +15,7 @@ contract SavingsV2 {
   state admin: address
   entity Member(owner: address) { points: UInt }
   state supply: UInt
-  invariant sum(Member.points) = supply
+  invariant sum(Member.points) == supply
   invariant basisPoints <= 10000
   invariant supply <= 10^30
 

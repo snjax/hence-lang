@@ -19,7 +19,7 @@ contract BondDesk {
   error Overpayment()
 
   constructor() {
-    agent = msg.sender
+    agent = caller
     floatCash = facility
   }
 
@@ -28,7 +28,7 @@ contract BondDesk {
   external view security() = pledged
 
   external lodge(bonds: UInt) {
-    require msg.sender == agent else AgentOnly(msg.sender)
+    require caller== agent else AgentOnly(caller)
     require bonds > 0
     require bonds <= bondIssue - pledged else ExcessBonds()
     pledged += bonds
@@ -36,7 +36,7 @@ contract BondDesk {
   }
 
   external draw(gross: UInt) {
-    require msg.sender == agent else AgentOnly(msg.sender)
+    require caller== agent else AgentOnly(caller)
     require gross <= floatCash else NoLiquidity()
     require 5 * (principal + gross) <= 3 * pledged else Margin()
     let fee = (gross * 3 + 199) / 200
@@ -48,7 +48,7 @@ contract BondDesk {
   }
 
   external settle(payment: UInt, release: UInt) {
-    require msg.sender == agent else AgentOnly(msg.sender)
+    require caller== agent else AgentOnly(caller)
     require payment <= principal else Overpayment()
     require release <= pledged else ExcessBonds()
     require payment + release > 0

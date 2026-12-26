@@ -3,7 +3,7 @@
 contract SameTotal {
   state total, seen: uint256
   entity Box(owner: address) { n: uint256 }
-  invariant sum(Box.n) = total
+  invariant sum(Box.n) == total
 
   external put(n: UInt) {
     if n > 5 { Box(caller).n += n }

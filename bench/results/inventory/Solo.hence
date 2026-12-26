@@ -1,5 +1,5 @@
 contract Solo {
-  state dock: Nat
+  state dock: UInt
   constructor() { dock = 123 }
   invariant dock == 123
   external view inbound() = dock

@@ -4,12 +4,12 @@
 contract BookedFee {
   interface Client { onFlash(amount: UInt): bool }
   endpoint Borrower using Client
-  state fees, paid: UInt
+  state fees, back: UInt
   invariant fees <= 2^200
   external loan(borrower: Borrower, amount: UInt) {
     require amount > 0 && amount <= 2^100 && fees + amount <= 2^200
     require call borrower.onFlash(amount) during (repay)
     fees += amount
   }
-  external payable repay() { require msg.value > 0 }
+  external payable repay() { require paid > 0 }
 }

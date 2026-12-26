@@ -3,18 +3,18 @@
 contract Tips {
   entity Giver(who: address) { sum: UInt }
   state total: UInt
-  invariant sum(Giver.sum) = total
+  invariant sum(Giver.sum) == total
   invariant total <= 10^30
   receive() {
-    require total + msg.value <= 10^30 else "full"
-    let giver = Giver(msg.sender)
-    giver.sum += msg.value
-    total += msg.value
+    require total + paid<= 10^30 else "full"
+    let giver = Giver(caller)
+    giver.sum += paid
+    total += paid
   }
   external payable give(to: Giver) {
-    require total + msg.value <= 10^30
-    to.sum += msg.value
-    total += msg.value
+    require total + paid<= 10^30
+    to.sum += paid
+    total += paid
   }
   external view given(who: Giver) = who.sum
 }

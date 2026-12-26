@@ -3,7 +3,7 @@ contract TwoFields {
   entity Partner(who: address) { due: UInt }
   state first, second: address
   state dues: UInt
-  invariant sum(Partner.due) = dues
+  invariant sum(Partner.due) == dues
 
   constructor(a: address, b: address) {
     first = a

@@ -4,7 +4,7 @@ contract GiftFixed {
   entity Holder(owner: address) { units: uint256 }
   state total, funds, opened: uint256
 
-  invariant sum(Holder.units) = total
+  invariant sum(Holder.units) == total
   invariant total <= funds
   invariant funds > total || opened == 0
 

@@ -7,7 +7,7 @@ contract Crowdfund {
   state end: uint256
   state raised: uint256
   state finished: bool
-  invariant sum(Backer.given) = raised
+  invariant sum(Backer.given) == raised
   invariant goal > 0
 
   event Given(address, UInt)

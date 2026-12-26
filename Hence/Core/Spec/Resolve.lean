@@ -82,6 +82,8 @@ structure Globals where
   creations : List (String × List Slot × List Shape × Bool) := []
   /-- The lines of the `abi` section. -/
   abi : List External := []
+  /-- Whether the contract accepts ether. -/
+  ether : Bool := false
 
 structure Scope where
   names : List (String × Val) := []
@@ -142,7 +144,7 @@ def Globals.travels (g : Globals) (peer : Bool) (name : String) (inputs outputs 
 
 def Globals.resolve (g : Globals) (t : Type') : M Resolved := do
   let base : Resolved ← match t.name with
-    | "UInt" | "Nat" => pure ⟨⟨.nat,none⟩,.uint,.uint 256⟩
+    | "UInt" => pure ⟨⟨.nat,none⟩,.uint,.uint 256⟩
     | "address" => pure ⟨⟨.address,none⟩,.address,.address⟩
     | "bool" => pure ⟨⟨.bool,none⟩,.bool,.bool⟩
     | "bytes32" => pure ⟨⟨.bytes32,none⟩,.bytes32,.bytes32⟩
@@ -154,6 +156,7 @@ def Globals.resolve (g : Globals) (t : Type') : M Resolved := do
       | _, some xs, _ => pure ⟨⟨.index name,none⟩,.index xs.length,.uint 256⟩
       | _, _, some n => pure {n.key with kind := .named name}
       | _, _, _ => throw (if name == "bytes" then "data of any length cannot be passed on yet, so there is no type bytes"
+        else if name == "Nat" then "there is no type Nat. Write UInt, it has every natural number"
         else if name == "string" then "a text has a greatest length, such as String[64]"
         else if (bits "int" name).isSome then s!"no number has a sign, so there is no type {name}. Declare UInt, and \
           write {name} in the abi section if the value travels as this type"
@@ -177,9 +180,16 @@ def Globals.keyed (g : Globals) (t : Type') : M Resolved := do
   if let (.nat,.word n) := (r.kind,r.ty) then if n < 256 then unlimited t else return r
   else return r
 
+/-- `paid` is an ordinary word for an amount, but beside a method that accepts ether it would be mistaken for the payment. -/
+def Globals.free (g : Globals) (name : String) : M Unit := do
+  if g.ether && name == "paid" then
+    throw "paid is the ether that came with the call, and this contract accepts ether. Choose another name"
+
 /-- Refuse a wrong type also if nobody uses the name. -/
 def Globals.checkNames (g : Globals) (ps : List Param) : M Unit :=
-  ps.forM fun p => p.type.forM fun t => discard (g.naming t)
+  ps.forM fun p => do
+    g.free p.name
+    p.type.forM fun t => discard (g.naming t)
 
 def Globals.slot (g : Globals) (name : String) (r : Resolved) : M Slot := do
   return ⟨name,r.ty,r.wire,← r.set.mapM g.size⟩
@@ -340,6 +350,10 @@ def unknown (f : String) : String :=
   else if f == "address" then "address(…) has no meaning. 0x with 40 hexadecimal digits is an address, self is this contract and zero the empty address"
   else s!"unknown function or transition {f}, a transition is declared before it is used"
 
+/-- A curve is the end of a condition, so the reader needs to know on which side of it the condition holds. -/
+def notCurve (name : String) : String :=
+  s!"the curve {name} needs a condition with >= or <= that holds from the described number on, such as r^2 >= a for the root of a"
+
 mutual
 def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
   | 0, _ => throw "expression is nested too deeply"
@@ -354,16 +368,13 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
     | .name "zero" => return value .address (.lit 0)
     | .name "self" => return value .address (.ctx .self)
     | .field (.name "self") "balance" => return value .nat (.ctx .balance)
-    | .field (.name "msg") "sender" => return value .address (.ctx .sender)
-    | .field (.name "msg") "value" => return value .nat (.ctx .value)
-    | .field (.name "block") "timestamp" => return value .nat (.ctx .time)
+    | .name "caller" => return value .address (.ctx .sender)
+    | .name "now" => return value .nat (.ctx .time)
     | .name x => match sc.names.lookup x, g.consts.lookup x with
       | some v, _ | none, some v => return v
-      -- These words are free for other names.
       | _, _ => match x with
-        | "caller" => return value .address (.ctx .sender)
+        -- A contract without ether can use this word as a name, see `Globals.free`.
         | "paid" => return value .nat (.ctx .value)
-        | "now" => return value .nat (.ctx .time)
         | _ =>
           if let some (table,_) := g.tables.find? (·.1.startsWith s!"{x}.") then
             throw s!"{x} is a whole record and not a value. Name one of its fields, such as {table}"
@@ -371,7 +382,11 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
             throw s!"{x} was declared inside of a branch or a loop and ended with it. Declare it before, such as let {x} = if c then a else b"
           throw s!"unknown name {x}"
     | .field (.name set) x =>
-      let some xs := g.enums.lookup set | throw ((g.held sc t).getD s!"unknown field {x}")
+      let some xs := g.enums.lookup set | throw (match set, x with
+        | "msg", "sender" | "tx", "origin" => s!"write caller in place of {set}.{x}"
+        | "msg", "value" => "write paid in place of msg.value"
+        | "block", "timestamp" => "write now in place of block.timestamp"
+        | _, _ => (g.held sc t).getD s!"unknown field {x}")
       let some k := xs.idxOf? x | throw s!"{set} has no member {x}"
       return value (.index set) (.lit k)
     | .field _ x => throw s!"unknown field {x}"
@@ -406,9 +421,9 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
     | .bin "||" x y => return value .bool (.or (← (← g.term sc n x).bool) (← (← g.term sc n y).bool))
     | .bin op x y =>
       if let some compare := comparison op then
-        -- `curve(…) <= d` says that the left side of its equation has reached the right one.
-        if let some (l,r) ← g.sides sc n x y then return value .bool (compare r l)
-        if let some (l,r) ← g.sides sc n y x then return value .bool (compare l r)
+        -- `curve(…) <= d` says that the condition of the curve holds at `d`.
+        if let some (more,less) ← g.sides sc n x y then return value .bool (compare less more)
+        if let some (more,less) ← g.sides sc n y x then return value .bool (compare more less)
         let x ← g.term sc n x
         let y ← g.term sc n y
         let (x,y) ← match x.kind, y.kind with
@@ -432,6 +447,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
       | none, some _ => return {y with exprs := y.exprs.map (compute o (x.exprs.headD (.lit 0)))}
       | none, none => return value .nat (compute o (← x.one) (← y.one))
     | .over how x set body =>
+      g.free x
       let vs ← (List.range (← g.size set)).mapM fun k => do
         unless (sc.names.lookup x).isNone do throw s!"{x} is already defined"
         g.term {sc with names := (x,value (.index set) (.lit k)) :: sc.names} n body
@@ -450,7 +466,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
       return ⟨⟨v.kind,some (toString xs.length)⟩,← vs.mapM (·.one)⟩
     | .tuple _ => throw "a tuple can only be returned"
 
-/-- Both sides of the equation of `curve` at the given level. -/
+/-- Both sides of the condition of `curve` at the given level, the one that has to be larger first. -/
 def Globals.sides (g : Globals) (sc : Scope) : Nat → Term → Term → M (Option (Expr × Expr))
   | 0, _, _ => throw "expression is nested too deeply"
   | n+1, curve, level => do
@@ -461,8 +477,11 @@ def Globals.sides (g : Globals) (sc : Scope) : Nat → Term → Term → M (Opti
     let mut inner : Scope := {names := (d,value .nat at') :: (ps.map (·.name)).zip vs, depth := sc.depth}
     for (x,t) in lets do
       inner := {inner with names := (x,← g.term inner n t) :: inner.names}
-    let .bin "==" l r := equation | throw s!"{f} is not defined by an equation"
-    return some (← (← g.term inner n l).nat, ← (← g.term inner n r).nat)
+    let (more,less) ← match equation with
+      | .bin ">=" x y => pure (x,y)
+      | .bin "<=" x y => pure (y,x)
+      | _ => throw (notCurve f)
+    return some (← (← g.term inner n more).nat, ← (← g.term inner n less).nat)
 
 /-- A place that can be updated. `none` if the term has another form. -/
 def Globals.place (g : Globals) (sc : Scope) : Nat → Term → M (Option Place)
@@ -511,8 +530,6 @@ structure Transition where
 structure Mode where
   g : Globals
   view : Bool := false
-  /-- Conditions on the final value of a field that is chosen in the same block. -/
-  wants : List Term := []
 
 /-- The values handed over by `return`. `none` if a block never returns. -/
 abbrev Returned := Option (List Shape)
@@ -520,6 +537,7 @@ abbrev Returned := Option (List Shape)
 def Globals.expr (g : Globals) (sc : Scope) (t : Term) : M Val := g.term sc fuel t
 
 def Scope.bind (sc : Scope) (g : Globals) (x : String) (v : Val) : M Scope := do
+  g.free x
   if (sc.names.lookup x).isSome || (g.consts.lookup x).isSome || (g.tables.lookup x).isSome then
     throw s!"{x} is already defined"
   return {sc with names := (x,v) :: sc.names}
@@ -545,26 +563,6 @@ def Globals.arguments (g : Globals) (sc : Scope) (what : String) (shapes : List 
     M (List Expr) := do
   unless args.length == shapes.length do throw s!"{what} takes {shapes.length} arguments"
   return (← (args.zip shapes).mapM fun (a,s) => do g.cast s (← g.expr sc a)).flatMap (·.exprs)
-
-private def mentions (x : String) : Nat → Term → Bool
-  | 0, _ => true
-  | n+1, t => match t with
-    | .name y => x == y
-    | .field t _ => mentions x n t
-    | .at a b | .bin _ a b => mentions x n a || mentions x n b
-    | .app _ as | .vector as | .tuple as => as.any (mentions x n)
-    | .invoke t _ as => mentions x n t || as.any (mentions x n)
-    | .not a | .over _ _ _ a => mentions x n a
-    | .ite a b c => mentions x n a || mentions x n b || mentions x n c
-    | .num _ | .address _ | .text _ => false
-
-/-- Enter a block. Its conditions on final values have to select an unknown of the same block. -/
-def Mode.enter (m : Mode) (body : List Stmt) : M Mode := do
-  let wants := body.filterMap fun | .want line t => some (line,t) | _ => none
-  for (line,t) in wants do
-    unless body.any (fun | .assign _ (.name x) "=" (.choose _ none) => mentions x fuel t | _ => false) do
-      throw s!"line {line}: this condition selects no unknown field"
-  return {m with wants := wants.map Prod.snd}
 
 abbrev Wrap := Body → Body
 
@@ -622,7 +620,7 @@ def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) (names 
       let (vs,start) ← g.fresh {} shapes
       let mut inner := start
       for (p,v) in tr.params.zip vs do inner ← inner.bind g p.name v
-      let (body,out,_) ← block (← m.enter tr.body) earlier inner n tr.body
+      let (body,out,_) ← block m earlier inner n tr.body
       if out.isSome && body.falls then throw s!"{f} does not return a value on every path"
       let (rs,sc) ← g.fresh sc (out.getD [])
       return (.inline line f (labels names rs) es body,sc,rs,true)
@@ -683,7 +681,6 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       for (x,v) in xs.zip names do out ← out.bind g x v
       return (w ∘ binds line (labels xs vs) es,out,none)
     | .gather line x i set body =>
-      let m ← m.enter body
       let mut wrap : Wrap := id
       let mut inner := sc
       let mut kinds := []
@@ -702,7 +699,6 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       return (wrap,← inner.bind g x ⟨⟨kind,some set⟩,es⟩,none)
     | .each _ i set body =>
       let sc := {sc with ended := body.flatMap (declared n) ++ sc.ended}
-      let m ← m.enter body
       let mut wrap : Wrap := id
       let mut depth := sc.depth
       for k in List.range (← g.size set) do
@@ -737,22 +733,15 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
         let named ← match place with
           | .name x => pure (some x)
           | _ => pure none
-        let wants := named.toList.flatMap fun x => m.wants.filter (mentions x fuel)
-        match test, named, wants with
-        | none, _, [] => return (.step line [] (.write p.table p.keys (.solve (choiceOf how))),sc,none)
-        | none, some x, w :: ws =>
-          let inner := {sc with names := (x,value .nat (.var sc.depth)) :: sc.names}
-          let test ← (← g.expr inner (ws.foldl (.bin "&&") w)).bool
-          return (fun rest => .step line [x] (.choose (choiceOf how) test)
-              (.step line [] (.write p.table p.keys (.set (.var sc.depth))) rest),
-            {sc with depth := sc.depth+1},none)
-        | some t, some x, _ =>
+        match test, named with
+        | none, _ => return (.step line [] (.write p.table p.keys (.solve (choiceOf how))),sc,none)
+        | some t, some x =>
           let inner := {sc with names := (x,value .nat (.var sc.depth)) :: sc.names}
           let test ← (← g.expr inner t).bool
           return (fun rest => .step line [x] (.choose (choiceOf how) test)
               (.step line [] (.write p.table p.keys (.set (.var sc.depth))) rest),
             {sc with depth := sc.depth+1},none)
-        | _, _, _ => throw "name the unknown with let first"
+        | some _, none => throw "name the unknown with let first"
       | _, _ =>
         let (w,next,vs,_) ← source m defs sc line [] n rhs
         let [v] := vs | throw "expected one value"
@@ -780,14 +769,13 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       return (w,{sc with depth := next.depth},none)
     | .branch line test yes no =>
       let test ← (← g.expr sc test).bool
-      let (a,x,_) ← block (← m.enter yes) defs sc n yes
-      let (b,y,_) ← block (← m.enter no) defs sc n no
+      let (a,x,_) ← block m defs sc n yes
+      let (b,y,_) ← block m defs sc n no
       let out ← match x, y with
         | some s, some t => if s == t then pure x else throw "the branches return different types"
         | some _, none => pure x
         | none, _ => pure y
       return (.branch line test a b,{sc with ended := (yes ++ no).flatMap (declared n) ++ sc.ended},out)
-    | .want _ _ => return (id,sc,none)
     | .ret .. => throw "misplaced return"
 
 def block (m : Mode) (defs : List Transition) (sc : Scope) : Nat → List Stmt → M (Body × Returned × Nat)
@@ -809,7 +797,7 @@ def block (m : Mode) (defs : List Transition) (sc : Scope) : Nat → List Stmt �
 where
   lineOf : Stmt → Nat
     | .bind l .. | .gather l .. | .require l .. | .assign l .. | .emit l .. | .send l .. | .perform l ..
-    | .branch l .. | .each l .. | .want l .. | .ret l .. => l
+    | .branch l .. | .each l .. | .ret l .. => l
 end
 
 end Hence.Core.Spec.Resolve

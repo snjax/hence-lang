@@ -28,10 +28,10 @@ WORTH = "transition worth(n: UInt) { let m = max ? { 2 * m <= n } return m } "
 READ = [
     *[(text, body, f"{size} sets no limit here. Write UInt, and state the limit in a `require` or an invariant") for text, size, body in (
         *(("can have the type `UInt`, but none with a limit, because nothing would check it there", size, body.replace("uint", size)) for size in ("uint8", "uint128", "uint256") for body in (
-            "external f() { let a: uint = 300 }", "function g(n: uint) = n", "transition g(n: uint) { x = n }", "curve root(a: uint) = r { r^2 == a }")),
+            "external f() { let a: uint = 300 }", "function g(n: uint) = n", "transition g(n: uint) { x = n }", "curve root(a: uint) = r { r^2 >= a }")),
         ("The key of a record or a relation is a `UInt` or a `uint256`", "uint8", "entity P(id: uint8) { n: UInt }"),
         ("The key of a record or a relation is a `UInt` or a `uint256`", "uint248", "relation r(address, uint248): UInt"))],
-    ("can have the type `UInt`, but none with a limit, because nothing would check it there", "function g(n: UInt) = n curve root(a: UInt) = r { r^2 == a } transition t(n: UInt) { x = n } external f(n: UInt) { let a: UInt = g(n) t(a) }", True),
+    ("can have the type `UInt`, but none with a limit, because nothing would check it there", "function g(n: UInt) = n curve root(a: UInt) = r { r^2 >= a } transition t(n: UInt) { x = n } external f(n: UInt) { let a: UInt = g(n) t(a) }", True),
     ("The key of a record or a relation is a `UInt` or a `uint256`", "entity P(id: uint256) { n: UInt } relation r(P, uint256): UInt external f(p: P) { r(p, 3) = P(7).n }", True),
     ("Conditions are of the type `bool` and nothing else.", "function g(a: bool) = a external f(n: UInt) { require g(n) }", "argument a of g: expected a condition, found a number"),
     ("a number does not become an address", "function g(a: address) = a external f(n: UInt) = g(n)", "argument a of g: expected address, found a number"),
@@ -46,8 +46,8 @@ READ = [
         "invariant x = 1", "invariant each m: Member, m.units = x", "external f(n: UInt) { require x = n x = n }", "external f(n: UInt) { if x = n { x = 1 } }",
         "external f(n: UInt) = if x = n then 1 else 2", "external f(n: UInt) { let m = min ? { 2 * m = n } x = m }")],
     *[("The sum stands alone on the left side.", f"invariant {rule}", "a sum over all records adds up one field and stands alone before =") for rule in (
-        "sum(Member.units) <= x", "x = sum(Member.units)", "x >= sum(Member.units)", "sum(Member.units) + 1 = x", "sum(Member.units) = sum(Member.units)", "sum(Member.units + 1) = x")],
-    ("For a limit, limit the total", "state all: uint256 invariant sum(Member.units) = all invariant all <= x external f(n: UInt) { Member(caller).units -= n all = ? }", True),
+        "sum(Member.units) <= x", "x = sum(Member.units)", "x >= sum(Member.units)", "sum(Member.units) + 1 = x", "sum(Member.units) == sum(Member.units)", "sum(Member.units + 1) = x")],
+    ("For a limit, limit the total", "state all: uint256 invariant sum(Member.units) == all invariant all <= x external f(n: UInt) { Member(caller).units -= n all = ? }", True),
     ("`invariant each k in Class { c }` is the same for the members of an `enum`.", "invariant each s: Side, z[s] <= x", "Side is an enum, write `each s in Side { … }`"),
     ("`invariant each k in Class { c }` is the same for the members of an `enum`.", "invariant each s in Side { z[s] <= x }", True),
     ("Nothing runs over all accounts or up to a number of the caller", "external f() { each m in Member { x += 1 } }", "Member is an entity. Only an invariant covers all its records, as in `each x: Member, …`"),
@@ -84,13 +84,13 @@ READ = [
     ("For a sum of one class, give each class a field of its own.", "enum Class { senior, junior } entity Saver(owner: address) { units: UInt[Class] } invariant sum(Saver.units[senior]) = x",
      "a sum over all records adds up one field and stands alone before ="),
     ("For a sum of one class, give each class a field of its own.",
-     "entity Saver(owner: address) { senior, junior: uint256 } state seniorIssued, juniorIssued: uint256 invariant sum(Saver.senior) = seniorIssued invariant sum(Saver.junior) = juniorIssued", True),
+     "entity Saver(owner: address) { senior, junior: uint256 } state seniorIssued, juniorIssued: uint256 invariant sum(Saver.senior) == seniorIssued invariant sum(Saver.junior) == juniorIssued", True),
     ("It is no number, and it cannot be written with hexadecimal digits yet.", "external f(h: bytes32) { require h != 0 }", "bytes32 and a number cannot be compared. The empty bytes32 is `bytes32(\"\")`"),
     ("An address is no number, so it is compared with `zero` and not with 0", "external f(a: address) { require 0 != a }", "a number and address cannot be compared. The empty address is `zero`"),
     ("| `bytes32` | 32 bytes | `bytes32(\"\")` |", "state h: bytes32 external f(a: address, b: bytes32) { require a != zero && b != bytes32(\"\") h = b }", True),
     ("It stands above the methods and transitions that use it, and it cannot use itself.", "external f(n: UInt) = worth(n) " + WORTH, "declared before it is used"),
     ("It stands above the methods and transitions that use it, and it cannot use itself.", "transition g(n: UInt) { let m = worth(n) return m } " + WORTH, "declared before it is used"),
-    ("Its parameters need types.", "transition g(n) { x = n }", "parameters need types"),
+    ("Its parameters need types.", "transition g(n) { x = n }", "the parameter n needs a type"),
     ("is the whole right side of `let`, `=`, `+=`, `-=` or `return`",
      WORTH + "transition split(n: UInt) { return (n, 2 * n) } external f(n: UInt) { let y = worth(n) let (a, b) = split(n) x += worth(n) return worth(a + b + y) }", True),
     ("It cannot stand inside an expression or a `require`, so give its result a name first.", WORTH + "external f(n: UInt) { let y = 1 + worth(n) }", "a transition is declared before it is used"),
@@ -148,8 +148,8 @@ PLAYED = [
 ]
 # A sentence about the list of reasons, a body, and a part of the list.
 LISTED = [
-    ("| A field | Never makes a call revert. The build has to prove that it fits the storage | A value that does not fit reverts |", "external f(n: UInt) { Member(caller).units += n }", "the new Member(msg.sender).units is not below 2^256"),
-    ("`now - start` has no value if `start` lies in the future.", "state start: uint256 external open() { start = now } external f() = now - start", "block.timestamp < start, so the difference is undefined"),
+    ("| A field | Never makes a call revert. The build has to prove that it fits the storage | A value that does not fit reverts |", "external f(n: UInt) { Member(caller).units += n }", "the new Member(caller).units is not below 2^256"),
+    ("`now - start` has no value if `start` lies in the future.", "state start: uint256 external open() { start = now } external f() = now - start", "now < start, so the difference is undefined"),
 ]
 # A token that can also refuse, with false or with a text of its own.
 TOKEN = """contract Token {

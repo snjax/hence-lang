@@ -18,7 +18,7 @@ contract Thief {
   external plan(m: UInt) { mode = m }
 
   external payable onLoan(amount: UInt) {
-    let t = Target(msg.sender)
+    let t = Target(caller)
     if mode == 1 { let got = call t.deposit() value amount }
     if mode == 2 { let got = call t.unitsOf(self) }
     if mode == 3 { call t.give(zero, 0) }
@@ -29,13 +29,13 @@ contract Thief {
   }
 
   external transferFrom(a: address, b: address, amount: UInt) {
-    let t = Target(msg.sender)
+    let t = Target(caller)
     if mode == 1 { let got = call t.balances(A) }
     if mode == 2 { call t.fund([1, 1, 1]) }
     return true
   }
   external transfer(a: address, amount: UInt) {
-    let t = Target(msg.sender)
+    let t = Target(caller)
     if mode == 3 { let got = call t.balances(B) }
     return true
   }

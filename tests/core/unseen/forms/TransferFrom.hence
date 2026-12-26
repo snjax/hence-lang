@@ -4,7 +4,7 @@ contract TransferFrom {
   entity Holder(owner: address) { shares: uint256 }
   relation allowed(Holder, Holder): uint256
   state supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   external mint(n: UInt) {
     supply += n
     Holder(caller).shares += n

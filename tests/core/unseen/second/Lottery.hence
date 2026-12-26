@@ -15,7 +15,7 @@ contract Lottery {
   state phase: Phase
   // The tickets that have not been paid back.
   state sold: UInt
-  invariant sum(Player.tickets) = sold
+  invariant sum(Player.tickets) == sold
   invariant sold <= 10^9
   invariant price <= 10^24
 

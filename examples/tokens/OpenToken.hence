@@ -6,10 +6,10 @@ contract OpenToken extends TokenABI {
 
   const supply = 10^24
   const unlimited = 2^256 - 1
-  invariant sum(Account.balance) = supply
+  invariant sum(Account.balance) == supply
 
   constructor() {
-    let creator = Account(msg.sender)
+    let creator = Account(caller)
     require creator != zero else ERC20InvalidReceiver(creator)
     creator.balance = supply
     emit Transfer(zero, creator, supply)
@@ -32,14 +32,14 @@ contract OpenToken extends TokenABI {
   }
 
   external transfer(to: Account, value: UInt) {
-    let src = Account(msg.sender)
+    let src = Account(caller)
     require src != zero else ERC20InvalidSender(src)
     move(src, to, value)
     return true
   }
 
   external approve(spender: Account, value: UInt) {
-    let owner = Account(msg.sender)
+    let owner = Account(caller)
     require owner != zero else ERC20InvalidApprover(owner)
     require spender != zero else ERC20InvalidSpender(spender)
     limit(owner, spender) = value
@@ -48,7 +48,7 @@ contract OpenToken extends TokenABI {
   }
 
   external transferFrom(owner: Account, to: Account, value: UInt) {
-    let spender = Account(msg.sender)
+    let spender = Account(caller)
     let allowed = limit(owner, spender)
     require allowed >= value else ERC20InsufficientAllowance(spender, allowed, value)
     require owner != zero else ERC20InvalidApprover(owner)

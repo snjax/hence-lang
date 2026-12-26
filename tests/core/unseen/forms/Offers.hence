@@ -11,7 +11,7 @@ contract Offers {
   state a: A
   state b: B
   state count, held: uint256
-  invariant sum(Offer.left) = held
+  invariant sum(Offer.left) == held
   constructor(p: A, q: B) {
     require p != q
     a = p

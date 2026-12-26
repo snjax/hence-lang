@@ -4,7 +4,7 @@ contract TransferFee {
   entity Holder(owner: address) { shares: uint256 }
   state treasury: address
   state supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   constructor(t: address, first: Holder, amount: uint256) {
     treasury = t
     first.shares = amount

@@ -11,7 +11,7 @@ The whole contract is [Capped.hence](../../examples/patterns/Capped.hence). It t
   relation allowed(Account, Account): UInt
   state supply: UInt
   state minter: address
-  invariant sum(Account.balance) = supply
+  invariant sum(Account.balance) == supply
   invariant supply <= cap
 ```
 

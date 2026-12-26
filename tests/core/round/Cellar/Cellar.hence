@@ -11,10 +11,10 @@ contract Cellar {
   state keeper: address
   state held: uint256
   state issued: uint256
-  invariant sum(Holder.units) = issued
+  invariant sum(Holder.units) == issued
 
-  event Deposited(indexed address, UInt, UInt)
-  event Redeemed(indexed address, UInt, UInt)
+  event Deposited(address, UInt, UInt)
+  event Redeemed(address, UInt, UInt)
   event Spoiled(UInt)
   error OnlyKeeper(address)
   error NoShares()
@@ -27,31 +27,31 @@ contract Cellar {
 
   // One extra unit on both sides keeps the price defined for an empty cellar.
   external deposit(amount: UInt) {
-    let me = Holder(msg.sender)
+    let me = Holder(caller)
     let bought = max ? { bought * (held + 1) <= amount * (issued + 1) }
     require bought > 0 else NoShares()
-    require call asset.transferFrom(msg.sender, self, amount)
+    require call asset.transferFrom(caller, self, amount)
     me.units += bought
     issued = ?
     held += amount
-    emit Deposited(msg.sender, amount, bought)
+    emit Deposited(caller, amount, bought)
     return bought
   }
 
   // Two percent of the value stays for the other savers.
   external redeem(units: UInt) {
-    let me = Holder(msg.sender)
+    let me = Holder(caller)
     let paid = max ? { paid * (issued + 1) * 100 <= units * (held + 1) * 98 }
     me.units -= units
     issued = ?
     held -= paid
-    require call asset.transfer(msg.sender, paid)
-    emit Redeemed(msg.sender, units, paid)
+    require call asset.transfer(caller, paid)
+    emit Redeemed(caller, units, paid)
     return paid
   }
 
   external spoil(amount: UInt) {
-    require msg.sender == keeper else OnlyKeeper(msg.sender)
+    require caller== keeper else OnlyKeeper(caller)
     held -= amount
     require call asset.transfer(keeper, amount)
     emit Spoiled(amount)

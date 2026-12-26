@@ -5,8 +5,8 @@ contract CloseEnough {
   entity Loan(owner: address) { debt: uint256  pledge: uint256  until: UInt }
   state least, lent, held: uint256
 
-  invariant sum(Loan.debt) = lent
-  invariant sum(Loan.pledge) = held
+  invariant sum(Loan.debt) == lent
+  invariant sum(Loan.pledge) == held
 
   error TooMuch(UInt)
 

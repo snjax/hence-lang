@@ -2,8 +2,8 @@
 contract TwoStakes {
   entity Staker(owner: address) { stake: uint256 reward: uint256 }
   state staked, owed, held: uint256
-  invariant sum(Staker.stake) = staked
-  invariant sum(Staker.reward) = owed
+  invariant sum(Staker.stake) == staked
+  invariant sum(Staker.reward) == owed
   invariant staked + owed <= held
   invariant each s: Staker, s.stake + s.reward <= held
   external stake(n: UInt) {

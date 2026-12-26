@@ -35,7 +35,7 @@ contract Registry {
 ## Contracts in a file
 
 ```ebnf
-Contract    = "contract" name [ "extends" name [ "except" Names ] ] "{" { Declaration } "}" .
+Contract    = "contract" name [ "extends" name ] "{" { Declaration } "}" .
 ```
 
 A file holds one or more contracts. **The last one is the contract that is built.** The others can be created by it, called by it as [`certified`](calls.md), extended or [upgraded](upgrades.md).

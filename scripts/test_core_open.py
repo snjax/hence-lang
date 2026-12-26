@@ -166,7 +166,7 @@ def main():
     call, _ = breaks("rounded in favour of the caller", 15, "nondecreasing((assets + 1) / (supply + virtual))", price,
                      swapped(VAULT, *ROUNDED), "deposit(uint256)")
     assert call["amount"] > 0 and "caller" in call, call
-    breaks("a share too much", 13, "sum(Holder.shares) = supply", lambda s, t: t["Holder.shares[caller]"] <= t["supply"],
+    breaks("a share too much", 13, "sum(Holder.shares) == supply", lambda s, t: t["Holder.shares[caller]"] <= t["supply"],
            swapped(VAULT, SHARE, SHARE.replace("minted", "minted + 1")), "deposit(uint256)")
     breaks("one of two prices", 5, "nondecreasing((b + 1) / (c + 1))", lambda s, t: (s["b"] + 1) * (t["c"] + 1) <= (t["b"] + 1) * (s["c"] + 1),
            PRICES, "move(uint256)")

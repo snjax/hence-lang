@@ -4,7 +4,7 @@ contract CheckedAccount {
   external view read(who: Account) = who.total
 
   external update(y: UInt) {
-    let user = Account(msg.sender)
+    let user = Account(caller)
     let n = user.total + y
     require n <= 2^256 - 1
     user.total = n

@@ -4,7 +4,7 @@
 contract TotalAbove {
   entity Member(owner: address) { points: UInt }
   state total: UInt
-  invariant sum(Member.points) = total
+  invariant sum(Member.points) == total
   invariant total <= 10^30
   external grant(to: Member, points: UInt) {
     to.points += points

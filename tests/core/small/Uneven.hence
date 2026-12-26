@@ -13,7 +13,7 @@ contract Uneven {
   curve level(x: UInt[Coin], A: UInt) = D {
     let S = sum k in Coin { x[k] }
     let P = 4 * product k in Coin { x[k] }
-    D^3 + A*D*P == (A*S + D) * P
+    D^3 + A*D*P >= (A*S + D) * P
   }
   function weight() =
     if now < endTime then

@@ -6,8 +6,8 @@ contract OwedByPrice {
   state supply, promised: uint256
   state top: UInt
   invariant top <= 10^33
-  invariant sum(Holder.shares) = supply
-  invariant sum(Holder.owed) = promised
+  invariant sum(Holder.shares) == supply
+  invariant sum(Holder.owed) == promised
   invariant each h: Holder, h.owed * 10^27 <= h.shares * top
   invariant promised * 10^27 <= supply * top
   error TooMany(UInt)

@@ -1,10 +1,10 @@
 contract FractionalMeter {
-  state accrued: Nat
+  state accrued: UInt
   invariant accrued <= 2^128 - 1
 
   external view units() = accrued / 2^64
 
-  external credit(delta: Nat) {
+  external credit(delta: UInt) {
     require delta <= 2^128 - 1 - accrued
     accrued += delta
     return (accrued + delta) / 2^64

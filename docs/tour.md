@@ -148,7 +148,7 @@ An `entity` gives every address a record of its own. `Member(caller)` is the rec
 
 `sum(Member.points)` adds up a field over all people. No method can compute this, but an invariant can speak about it. Here it says that `total` really is the total.
 
-`give` needs no test. The points of the caller cannot fall below zero, so `-= n` fails by itself if they do not suffice. The list of reasons says it like this: `Member(msg.sender).points at entry does not cover all debits, here n`. Write a `require` if the caller should get an error with a name.
+`give` needs no test. The points of the caller cannot fall below zero, so `-= n` fails by itself if they do not suffice. The list of reasons says it like this: `Member(caller).points at entry does not cover all debits, here n`. Write a `require` if the caller should get an error with a name.
 
 A new method that forgets the total is refused:
 

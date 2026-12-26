@@ -5,14 +5,14 @@ contract CreditLines {
   relation limit(Borrower, address): UInt
 
   external authorize(lender: address, amount: UInt) {
-    let borrower = Borrower(msg.sender)
+    let borrower = Borrower(caller)
     require lender == prime || lender == reserve
     limit(borrower, lender) = amount
   }
 
   external draw(borrower: Borrower, amount: UInt) {
-    require msg.sender == prime || msg.sender == reserve
-    limit(borrower, msg.sender) -= amount
+    require caller== prime || caller== reserve
+    limit(borrower, caller) -= amount
   }
 
   external view primeLimit(borrower: Borrower) = limit(borrower, prime)

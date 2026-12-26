@@ -5,7 +5,7 @@ contract LiquidityToken {
   entity Provider(owner: address) { units: UInt }
   relation limit(Provider, Provider): UInt
   state shares: UInt
-  invariant sum(Provider.units) = shares
+  invariant sum(Provider.units) == shares
   // ERC-20 reports a supply below 2^256.
   const most = 2^256 - 1
   invariant shares <= most

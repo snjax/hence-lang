@@ -14,8 +14,8 @@ contract Loan {
   state cash, drawn, pledged: uint256
   state total, index: UInt
   state last: uint256
-  invariant sum(Debtor.units) = total
-  invariant sum(Debtor.pledge) = pledged
+  invariant sum(Debtor.units) == total
+  invariant sum(Debtor.pledge) == pledged
   // What the lender has, in cash, in debts and in hand, never falls.
   invariant nondecreasing((cash + drawn) * ONE + total * index)
   invariant ONE <= index && index <= 2^96

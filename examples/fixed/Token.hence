@@ -2,13 +2,13 @@ contract Token {
   entity Account(owner: address) { balance: UInt }
   relation limit(Account, Account): UInt
   state supply: UInt
-  invariant sum(Account.balance) = supply
+  invariant sum(Account.balance) == supply
 
-  event Transfer(indexed address, indexed address, UInt)
-  event Approval(indexed address, indexed address, UInt)
+  event Transfer(address, address, UInt)
+  event Approval(address, address, UInt)
 
   constructor(initial: UInt) {
-    let creator = Account(msg.sender)
+    let creator = Account(caller)
     creator.balance = initial
     supply = initial
   }
@@ -23,21 +23,21 @@ contract Token {
   }
 
   external transfer(to: Account, amount: UInt) {
-    let sender = Account(msg.sender)
+    let sender = Account(caller)
     move(sender, to, amount)
     emit Transfer(sender, to, amount)
     return true
   }
 
   external approve(spender: Account, amount: UInt) {
-    let owner = Account(msg.sender)
+    let owner = Account(caller)
     limit(owner, spender) = amount
     emit Approval(owner, spender, amount)
     return true
   }
 
   external transferFrom(owner: Account, to: Account, amount: UInt) {
-    let spender = Account(msg.sender)
+    let spender = Account(caller)
     move(owner, to, amount)
     if limit(owner, spender) != 2^256 - 1 {
       limit(owner, spender) -= amount

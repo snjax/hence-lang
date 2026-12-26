@@ -8,8 +8,8 @@ contract ReserveCredit {
   const pledgeUnits = 7
   const feeScale = 40
 
-  invariant sum(Account.pledge) = posted
-  invariant sum(Account.debt) = loans
+  invariant sum(Account.pledge) == posted
+  invariant sum(Account.debt) == loans
   invariant each a: Account, a.debt * pledgeUnits <= a.pledge * loanUnits
   invariant posted <= capacity
   invariant cash + loans == capital
@@ -18,14 +18,14 @@ contract ReserveCredit {
   constructor() { cash = capital }
 
   external post(amount: UInt) {
-    let a = Account(msg.sender)
+    let a = Account(caller)
     require amount > 0 && amount <= capacity - posted
     a.pledge += amount
     posted += amount
   }
 
   external borrow(principal: UInt, minNet: UInt) {
-    let a = Account(msg.sender)
+    let a = Account(caller)
     require principal > 0 && principal <= cash - buffer
     let line = max ? { line * pledgeUnits <= a.pledge * loanUnits }
     require principal <= line - a.debt
@@ -46,7 +46,7 @@ contract ReserveCredit {
   }
 
   external unlock(amount: UInt) {
-    let a = Account(msg.sender)
+    let a = Account(caller)
     require amount > 0
     require a.debt * pledgeUnits <= (a.pledge - amount) * loanUnits
     a.pledge -= amount

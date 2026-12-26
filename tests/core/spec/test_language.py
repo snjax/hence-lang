@@ -85,7 +85,7 @@ def check(count=3000, seed=1):
     rng = random.Random(seed)
     failures = list(misquoted())
     named = {x[1] for r in SYNTAX.values() for x in parts(r) if x[0] == "ref"}
-    failures += [f"nothing uses the rule {x}" for x in SYNTAX if x not in named and x != "SourceFile"]
+    failures += [f"nothing uses the rule {x}" for x in SYNTAX if x not in named and x != "File"]
     failures += [f"there is no rule {x}" for x in named - set(language.RULES)]
     quoted = {x[1] for r in SYNTAX.values() for x in parts(r) if x[0] == "text"}
     failures += [f"{x} is reserved, but no rule has it" for x in RESERVED - quoted]
@@ -118,7 +118,7 @@ def check(count=3000, seed=1):
         got = compare(name, source, None if wrong else used)
         if got:
             compare(f"{name} with a mistake", " ".join(changed(rng, [w for _, w in got])))
-    failures += [f"no source of this repository has {show(x)} of {name}" for name, x in branches() if id(x) not in used and name != "SourceFile"]
+    failures += [f"no source of this repository has {show(x)} of {name}" for name, x in branches() if id(x) not in used and x != ("many", ("ref", "Import"))]
     for _ in range(count):
         s = "".join(rng.choice(CHARACTERS) for _ in range(rng.randint(1, 12)))
         compare("random characters", f"contract C {{ const a = {s}\n}}")

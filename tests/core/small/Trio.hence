@@ -4,7 +4,7 @@
 contract Trio {
   entity Payee(account: address) { weight: UInt }
   state weights: UInt
-  invariant sum(Payee.weight) = weights
+  invariant sum(Payee.weight) == weights
   invariant 0 < weights && weights <= 10000
 
   constructor(a: address, b: address, c: address, x: UInt, y: UInt, z: UInt) {

@@ -3,21 +3,21 @@ contract StagedVault {
   state backing, supply, pending: UInt
   const cap = 10^18
 
-  invariant sum(Holder.shares) = supply
-  invariant sum(Holder.claim) = pending
+  invariant sum(Holder.shares) == supply
+  invariant sum(Holder.claim) == pending
   invariant backing <= cap
   invariant supply <= cap
   invariant pending <= cap
 
   constructor() {
-    let h = Holder(msg.sender)
+    let h = Holder(caller)
     backing = 29
     supply = 11
     h.shares = 11
   }
 
   external deposit(amount: UInt, minShares: UInt) {
-    let h = Holder(msg.sender)
+    let h = Holder(caller)
     require amount > 0 && amount <= cap - backing
     let minted = max ? { minted * backing <= amount * supply }
     require minted > 0 && minted >= minShares
@@ -29,7 +29,7 @@ contract StagedVault {
   }
 
   external requestCash(amount: UInt, maxShares: UInt) {
-    let h = Holder(msg.sender)
+    let h = Holder(caller)
     require amount > 0 && amount <= backing
     let cost = min ? { cost * backing >= amount * supply }
     require cost < supply && cost <= maxShares
@@ -43,7 +43,7 @@ contract StagedVault {
   }
 
   external requestExit(count: UInt, minCash: UInt) {
-    let h = Holder(msg.sender)
+    let h = Holder(caller)
     require count > 0 && count <= supply
     let payout = max ? { payout * supply <= count * backing }
     require payout > 0 && payout >= minCash
@@ -57,7 +57,7 @@ contract StagedVault {
   }
 
   external collect(amount: UInt) {
-    let h = Holder(msg.sender)
+    let h = Holder(caller)
     require amount > 0
     h.claim -= amount
     pending -= amount

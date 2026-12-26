@@ -21,7 +21,7 @@ contract Subscriptions {
   state price, period: UInt
   // What all subscribers have paid in advance, and what the provider can take.
   state credits, earned: uint256
-  invariant sum(Subscriber.credit) = credits
+  invariant sum(Subscriber.credit) == credits
   invariant 0 < price && price <= 10^30
   invariant 3600 <= period && period <= 366 * 86400
 

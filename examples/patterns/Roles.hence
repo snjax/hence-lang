@@ -4,8 +4,8 @@ contract Roles {
   entity Account(who: address) { has: bool[Role] }
   state minted: uint256
 
-  event Granted(Role, indexed address)
-  event Revoked(Role, indexed address)
+  event Granted(Role, address)
+  event Revoked(Role, address)
   error Missing(address, Role)
 
   constructor() { Account(caller).has[admin] = true }

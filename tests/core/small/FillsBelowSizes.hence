@@ -3,8 +3,8 @@
 contract FillsBelowSizes {
   entity Order(id: UInt) { size, filled: uint256 }
   state sizes, fills: uint256
-  invariant sum(Order.size) = sizes
-  invariant sum(Order.filled) = fills
+  invariant sum(Order.size) == sizes
+  invariant sum(Order.filled) == fills
   invariant each o: Order, o.filled <= o.size
   invariant fills <= sizes
   external place(o: Order, n: UInt) {

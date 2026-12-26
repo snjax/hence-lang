@@ -22,7 +22,7 @@ contract Farm {
   state last, end: uint64
   state staked: UInt
   state perToken: UInt
-  invariant sum(Farmer.staked) = staked
+  invariant sum(Farmer.staked) == staked
   invariant staked <= 2^112
   invariant perSecond <= 2^64
   invariant perToken <= 2^192
@@ -30,9 +30,9 @@ contract Farm {
   invariant each f: Farmer, f.owed <= 2^128
   invariant last <= end
 
-  event Staked(indexed address, UInt)
-  event Left(indexed address, UInt)
-  event Harvested(indexed address, UInt)
+  event Staked(address, UInt)
+  event Left(address, UInt)
+  event Harvested(address, UInt)
 
   constructor(what: Stake, gives: Reward, speed: UInt, duration: UInt) {
     require speed <= 2^64 && duration <= 2^40

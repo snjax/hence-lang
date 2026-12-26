@@ -2,7 +2,7 @@
 contract VaultWorth {
   entity Holder(owner: address) { shares: uint256 }
   state assets, supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant each h: Holder, h.shares * assets <= supply * assets
   external join(amount: UInt) {
     require supply == 0 || assets > 0

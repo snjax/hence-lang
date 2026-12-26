@@ -5,7 +5,7 @@ contract Covers {
   entity Member(owner: address) { units, leaving: uint256 }
   state issued, pool, reserve, placed: uint256
 
-  invariant sum(Member.units) = issued
+  invariant sum(Member.units) == issued
   invariant each m: Member, m.leaving <= m.units
   invariant placed <= pool + reserve
 

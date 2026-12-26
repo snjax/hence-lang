@@ -8,7 +8,7 @@ contract Treasury {
   constructor(initial: address, amount: UInt, recipient: address) {
     admin = initial
     vault = recipient
-    founder = msg.sender
+    founder = caller
     funds = amount
     rate = 25
   }
@@ -16,7 +16,7 @@ contract Treasury {
   external view balance() = funds
   external view treasury() = vault
   external redirect(next: address) {
-    require msg.sender == admin
+    require caller== admin
     vault = next
   }
 }

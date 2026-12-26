@@ -4,7 +4,7 @@ contract SurplusGone {
   entity Holder(owner: address) { shares: uint256 }
   state assets, supply: uint256
   state open: bool
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant assets >= supply
   invariant !open || assets > supply
   external put(amount: UInt) {

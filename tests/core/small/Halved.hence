@@ -4,7 +4,7 @@
 contract Halved {
   entity Holder(who: address) { units: UInt }
   state total: UInt
-  invariant sum(Holder.units) = total
+  invariant sum(Holder.units) == total
   invariant total <= 10^30
 
   constructor() {

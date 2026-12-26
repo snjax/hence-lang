@@ -4,7 +4,7 @@ contract VaultPlain {
   const LIMIT = 10^30
   entity Holder(owner: address) { shares: UInt }
   state assets, supply: UInt
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant assets <= LIMIT && supply <= LIMIT
   external deposit(amount: UInt) {
     let minted = if supply == 0 then amount else amount * supply / assets

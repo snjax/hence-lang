@@ -11,7 +11,7 @@ contract Accrual {
   }
   state staked: UInt
   state perToken: UInt
-  invariant sum(Member.stake) = staked
+  invariant sum(Member.stake) == staked
   invariant staked <= 2^128
   invariant perToken <= 2^128
   invariant each m: Member, m.seen <= perToken

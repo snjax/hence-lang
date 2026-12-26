@@ -3,7 +3,7 @@
 contract PaidByWeight {
   entity Payee(owner: address) { weight: uint256 paid_: uint256 }
   state weights, income: uint256
-  invariant sum(Payee.weight) = weights
+  invariant sum(Payee.weight) == weights
   external join(weight: UInt) {
     require Payee(caller).weight == 0 && weight > 0
     Payee(caller).weight = weight

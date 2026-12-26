@@ -4,7 +4,7 @@ contract MixedAccount {
   external view read(who: Account) = who.total
 
   external update(y: UInt) {
-    let user = Account(msg.sender)
+    let user = Account(caller)
     let n = y + user.total / y
     user.total = n
     return n

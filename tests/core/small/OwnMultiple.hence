@@ -4,7 +4,7 @@
 contract OwnMultiple {
   entity Member(owner: address) { units: uint256 }
   state total: uint256
-  invariant sum(Member.units) = total
+  invariant sum(Member.units) == total
   external join(units: uint256) {
     Member(caller).units += units
     total = ?

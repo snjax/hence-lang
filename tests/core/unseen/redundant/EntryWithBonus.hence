@@ -2,7 +2,7 @@
 contract EntryWithBonus {
   entity Holder(owner: address) { shares: uint256 }
   state supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   state bonus: uint256
   invariant each h: Holder, h.shares <= supply + bonus
   external mint(n: UInt) {

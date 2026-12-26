@@ -6,7 +6,7 @@ contract Savings {
   state total: UInt
   state manager: address
   state percent: UInt
-  invariant sum(Member.points) = total
+  invariant sum(Member.points) == total
   invariant percent <= 100
   // The programme ends after 10^30 points.
   invariant total <= 10^30

@@ -36,7 +36,7 @@ contract Tickets {
 ```ebnf
 Method      = "external" [ "view" ] [ "payable" ] name Parameters [ Results ] [ "where" Expression ]
               ( "=" Value | Block ) .
-Parameters  = "(" [ name [ ":" Type ] { "," name [ ":" Type ] } [ "," ] ] ")" .
+Parameters  = "(" [ name ":" Type { "," name ":" Type } [ "," ] ] ")" .
 Results     = ":" ( Type | "(" [ Type { "," Type } [ "," ] ] ")" ) .
 ```
 

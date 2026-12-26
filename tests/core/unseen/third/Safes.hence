@@ -43,7 +43,7 @@ contract Safes {
   state count: uint256
   state fee, collected: uint256
   state operator: address
-  invariant sum(Giver.safes) = count
+  invariant sum(Giver.safes) == count
   invariant fee <= 10^18
 
   event Opened(UInt, address, address, UInt)

@@ -13,7 +13,7 @@ contract FallingPrice {
   invariant sold + left == lot && lot <= 2^96
   invariant 0 < length
 
-  event Bought(indexed address, UInt, UInt)
+  event Bought(address, UInt, UInt)
 
   constructor(token: Asset, highest: UInt, lowest: UInt, duration: UInt) {
     require lowest <= highest && highest <= 2^96 && duration > 0

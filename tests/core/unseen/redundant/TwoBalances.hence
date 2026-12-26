@@ -3,7 +3,7 @@ contract TwoBalances {
   entity Holder(owner: address) { balance: uint256 }
   state team, pool: address
   state supply: uint256
-  invariant sum(Holder.balance) = supply
+  invariant sum(Holder.balance) == supply
   invariant team != pool
   invariant Holder(team).balance + Holder(pool).balance <= supply
   constructor(a: address, b: address) {

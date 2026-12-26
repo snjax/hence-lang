@@ -45,7 +45,7 @@ KEPT = """contract Kept {
   entity Holder(owner: address) { balance: UInt }
   state minter: address
   state supply: UInt
-  invariant sum(Holder.balance) = supply
+  invariant sum(Holder.balance) == supply
   constructor(owner: address, initial: UInt) {
     require initial <= 100
     minter = owner
@@ -155,7 +155,7 @@ CLAIMS = [
     (LEDGER, "ShareLedger", "nondecreasing((assets + 1) / (issued + 1))",
      {"mint(uint256,uint256)", "withdraw(uint256)", "redeem(uint256)"}),
     (LEDGER, "ShareLedger", "issued > 0", {"redeem(uint256)"}),
-    (LEDGER, "ShareLedger", "sum(Member.units) = issued + 1", {"constructor"}),
+    (LEDGER, "ShareLedger", "sum(Member.units) == issued + 1", {"constructor"}),
     (LEDGER, "ShareLedger", "each m: Member, m.units <= issued issued <= 10^18", set()),
     (LEDGER, "ShareLedger", "each m: Member, m.units <= 5", {"mint(uint256,uint256)"}),
     (FIELDS, "TwoFields", "each p: Partner, p.due <= dues", set()),
@@ -183,8 +183,8 @@ CLAIMS = [
     (RATCHET, "Ratchet", "nondecreasing((n + 1) / (n - floor + 1))", {"set(uint256)"}),
     (RESERVE, "Reserve", "held * 100 <= owed * 101 + 99", set()),
     (RESERVE, "Reserve", "held * 100 <= owed * 101 + 50", {"lend(uint256)"}),
-    (COINS.replace("LAST", "reserve[b] = 0"), "Coins", "sum(reserve) = held", set()),
-    (COINS.replace("LAST", ""), "Coins", "sum(reserve) = held", {"clear()"}),
+    (COINS.replace("LAST", "reserve[b] = 0"), "Coins", "sum(reserve) == held", set()),
+    (COINS.replace("LAST", ""), "Coins", "sum(reserve) == held", {"clear()"}),
     (PAIR, "Pair", "best < 2^256", set()),
     (PAIR, "Pair", "best < 2^256 - 1", {"bid((uint256,uint256))"}),
 ]
@@ -387,8 +387,8 @@ def limited(tmp):
 PARTS = """contract Parts {
   entity Plan(owner: address) { total, released: uint256 }
   state totals, released: uint256
-  invariant sum(Plan.total) = totals
-  invariant sum(Plan.released) = released
+  invariant sum(Plan.total) == totals
+  invariant sum(Plan.released) == released
   invariant each p: Plan, p.released <= p.total
   external grant(n: UInt) { Plan(caller).total += n totals += n }
   external release(n: UInt) {
@@ -429,11 +429,11 @@ DEALS = """contract Deals {
 def reached(tmp):
     """`Held` is true, because a number above the counter has no amount yet. The prover does not know this, and its example starts
     from a deal under such a number. The claim must not be said to fail. The others fail, with calls that anybody can repeat."""
-    path = importing(tmp, DEALS, """property Held of Deals { sum(Deal.amount) = held }
+    path = importing(tmp, DEALS, """property Held of Deals { sum(Deal.amount) == held }
 property Few of Deals { held <= 1000 }
 property Rises of Deals { nondecreasing(held) }
 property Both of Deals {
-  sum(Deal.amount) = held
+  sum(Deal.amount) == held
   each d: Deal, count > d || d.amount == 0
 }""")
     run, reports = prove(path)
@@ -514,7 +514,7 @@ def played(tmp):
     (tmp / "Few.hence").write_text("""contract Few {
   entity Holder(owner: address) { units: uint256 }
   state supply, high: uint256
-  invariant sum(Holder.units) = supply
+  invariant sum(Holder.units) == supply
   invariant each h: Holder, h.units <= 5
   invariant nondecreasing(1 / (high + 1))
   external put(n: UInt) { require Holder(caller).units + n <= 5 Holder(caller).units += n supply += n }

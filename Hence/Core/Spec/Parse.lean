@@ -35,7 +35,6 @@ structure Type' where
 structure Param where
   name : String := ""
   type : Option Type' := none
-  indexed : Bool := false
   deriving Repr, Inhabited
 
 /-- A right-hand side with an effect or an unknown. -/
@@ -64,7 +63,6 @@ inductive Stmt where
   | perform (line : Nat) (what : Source)
   | branch (line : Nat) (test : Term) (yes no : List Stmt)
   | each (line : Nat) (i set : String) (body : List Stmt)
-  | want (line : Nat) (test : Term)
   | ret (line : Nat) (rhs : Source)
   deriving Repr, Inhabited
 
@@ -108,7 +106,7 @@ inductive Decl where
   /-- Conditions on single answers of the methods of an interface. -/
   | assumption (name interface : String) (laws : List Term)
   | endpoint (name : String) (peer : Peer)
-  | entity (name : String) (key : Param) (peer : Option Peer) (fields : List Param)
+  | entity (name : String) (key : Param) (fields : List Param)
   | relation (name : String) (keys : List Type') (value : Option Type') (fields : List Param)
   | state (names : List String) (type : Type')
   | invariant (law : Law)
@@ -131,7 +129,7 @@ inductive Decl where
 structure Contract where
   line : Nat
   name : String
-  base : Option (String × List String) := none
+  base : Option String := none
   decls : List (Nat × Decl)
   /-- Interfaces and assumptions declared outside of all contracts. -/
   shared : List (Nat × Decl) := []
@@ -232,7 +230,7 @@ def reserved : List String :=
   ["let","require","if","then","else","return","emit","send","call","create","each","in","where",
    "external","view","payable","constructor","transition","function","curve","state","entity",
    "relation","endpoint","interface","enum","const","event","error","invariant","receive","contract","abi",
-   "during","except","indexed","true","false","zero","self","msg","block"]
+   "during","except","indexed","true","false","zero","self","caller","now"]
 
 def ident : P String := do
   match ← ahead with
@@ -293,13 +291,16 @@ private def unnamed : String :=
 
 /-- What the reader says to every other form of a sum over all records. -/
 def oneSum : String :=
-  "a sum over all records adds up one field and stands alone before =, as in `sum(Member.shares) = total`. \
+  "a sum over all records adds up one field and stands alone before ==, as in `sum(Member.shares) == total`. \
     For a limit, keep the sum in a field and limit that field, `total <= 100`"
 
-/-- Whether an expression begins with `sum(…)`. -/
+/-- A field `x`, or the field `E.x` of all records. -/
+def Term.isField (t : Term) : Bool := t matches .name _ | .field (.name _) _
+
+/-- Whether an expression begins with a sum over all records that is more than `sum(x)`. -/
 private def Term.adds : Term → Bool
-  | .bin _ x _ => x.adds
-  | .app "sum" _ => true
+  | .bin _ x _ => x matches .app "sum" _ || x.adds
+  | .app "sum" [t] => !t.isField
   | _ => false
 
 /-- No condition goes on with =, although it is easy to write one. -/
@@ -380,7 +381,7 @@ def atom : Nat → P Term
         let body ← term 1 n
         expect "}"
         return .over x i set body
-      if ["true","false","zero","self","msg","block"].contains x then skip; return .name x
+      if ["true","false","zero","self","caller","now"].contains x then skip; return .name x
       named n
     | some (.mark "?") => error unnamed
     | _ => error "expected an expression"
@@ -430,20 +431,23 @@ def type' : P Type' := do
     else pure none
   return ⟨name,size⟩
 
-/-- `x: T`, `x`, and inside events also `T`, `indexed T` and `x: indexed T`. -/
-def param (typeOnly : Bool) : P Param := do
-  if typeOnly then
-    let named ← sees ":" 1
-    let name ← if named then do let x ← ident; expect ":"; pure x else pure ""
-    let indexed ← accept "indexed"
-    return ⟨name,some (← type'),indexed⟩
+/-- `x: T`, or only `x` if that is `enough`. -/
+private def param (enough : Bool) : P Param := do
   let name ← ident
   if ← accept ":" then return {name, type := some (← type')}
+  unless enough do error s!"the parameter {name} needs a type, such as {name}: UInt"
   return {name}
 
-def params (typeOnly := false) : P (List Param) := do
-  expect "("
-  items ")" (param typeOnly)
+/-- `T` or `x: T`, for what others receive. -/
+private def input : P Param := do
+  let name ← if ← sees ":" 1 then do let x ← ident; expect ":"; pure x else pure ""
+  if ← sees "indexed" then error "the abi section says which values an event indexes, such as event Paid(indexed address, uint256)"
+  return {name, type := some (← type')}
+
+def params : P (List Param) := do expect "("; items ")" (param false)
+/-- The parameters of a `function` or a `curve`. -/
+def variables : P (List Param) := do expect "("; items ")" (param true)
+def inputs : P (List Param) := do expect "("; items ")" input
 
 /- ### Statements -/
 
@@ -511,7 +515,7 @@ private def payment (line : Nat) (incoming : Bool) : P Stmt := do
   unless ← acceptWord "of" do error "expected of"
   let token ← place
   let other ← if ← acceptWord (if incoming then "from" else "to") then expression
-    else pure (.field (.name "msg") "sender")
+    else pure (.name "caller")
   return .require line (.call (if incoming then .invoke token "transferFrom" [other,.name "self",amount]
     else .invoke token "transfer" [other,amount]) none []) none
 
@@ -551,7 +555,8 @@ def statement : Nat → P Stmt
       let set ← ident
       expect "{"
       return .each line i set (← block n)
-    if ← accept "invariant" then return .want line (← condition)
+    if ← sees "invariant" then
+      error "an invariant is a promise of the contract and stands outside of its methods. The condition of a chosen value stands behind the choice, such as x = max ? { x * x <= n }"
     if ← accept "receive" then return ← payment line true
     let change : P Stmt := do
       let place ← place
@@ -614,10 +619,10 @@ private def outputs : P (Option (List Type')) := do
   if ← accept "(" then return some (← items ")" type')
   return some [← type']
 
-private def head (typeOnly : Bool) : P Head := do
+private def head (params : P (List Param)) : P Head := do
   let view ← accept "view"
   let payable ← accept "payable"
-  return {name := ← ident, params := ← params typeOnly, outputs := ← outputs, view, payable}
+  return {name := ← ident, params := ← params, outputs := ← outputs, view, payable}
 
 /-- `uint256`, `uint256[3]`, `(uint256,uint256)` or `bool?`. -/
 private def abiType : P String := do
@@ -674,15 +679,12 @@ def law : P Law := do
     if (← sees ":" 1) || (← sees "each") && (← sees ":" 2) then
       error "a rule about two records cannot be written yet. A field between them can help, as in each a: A, a.x <= most and each b: B, most <= b.y"
     return .every x t (← condition)
-  let field (t : Term) : Bool := t matches .name _ | .field (.name _) _
   match ← expression with
   | .bin "==" (.app "sum" [t]) total =>
-    return if field t then .sum t total else .holds (.bin "==" (.app "sum" [t]) total)
+    return if t.isField then .sum t total else .holds (.bin "==" (.app "sum" [t]) total)
   | .app "nondecreasing" [.bin "/" a b] => return .grows a b
   | .app "nondecreasing" [t] => return .grows t (.num 1)
   | t =>
-    if let .app "sum" [table] := t then
-      if field table then if ← accept "=" then return .sum table (← expression)
     compared t
     return .holds t
 
@@ -726,7 +728,7 @@ def declaration : P Decl := do
     return .enum name (← items "}" ident)
   | "interface" =>
     let name ← ident
-    return .interface name (← braces do let _ ← accept "external"; head true)
+    return .interface name (← braces do let _ ← accept "external"; head inputs)
   | "assumption" =>
     let name ← ident
     expect "of"
@@ -741,9 +743,10 @@ def declaration : P Decl := do
     let x ← ident
     unless ← accept ":" do error "the key of an entity needs a type"
     let key : Param := {name := x, type := some (← type')}
-    unless ← accept ")" do error "an entity has one key"
-    let peer ← if ← accept "using" then some <$> peer else pure none
-    return .entity name key peer (← braces fieldRow).flatten
+    unless ← accept ")" do error s!"an entity has one key. A relation has several, such as relation {name}(address, UInt) \{ … }"
+    if ← sees "using" then
+      error s!"an entity has no interface. Declare an endpoint, such as endpoint Source using …, and call Source(x) for a record x of {name}"
+    return .entity name key (← braces fieldRow).flatten
   | "relation" =>
     let name ← ident
     expect "("
@@ -757,7 +760,7 @@ def declaration : P Decl := do
   | "invariant" => return .invariant (← law)
   | "curve" =>
     let name ← ident
-    let ps ← params
+    let ps ← variables
     expect "="
     let level ← ident
     expect "{"
@@ -767,11 +770,11 @@ def declaration : P Decl := do
     return .curve name ps level lets equation
   | "function" =>
     let name ← ident
-    let ps ← params
+    let ps ← variables
     expect "="
     return .function name ps (← expression)
-  | "event" => return .event (← ident) (← params true)
-  | "error" => return .error (← ident) (← params true)
+  | "event" => return .event (← ident) (← inputs)
+  | "error" => return .error (← ident) (← inputs)
   | "abi" =>
     let rows ← braces do
       let line ← here
@@ -798,7 +801,7 @@ def declaration : P Decl := do
     transitionName x
     return .transition x (← params) (← body)
   | "external" =>
-    let h ← head false
+    let h ← head params
     let domain ← if ← accept "where" then some <$> expression else pure none
     let line ← here
     if ← accept "=" then return .method h domain [.ret line (← source)]
@@ -815,11 +818,8 @@ def contract : P Contract := do
   let line ← here
   expect "contract"
   let name ← ident
-  let base ← if ← accept "extends" then
-      let b ← ident
-      let without ← if ← accept "except" then names else pure []
-      pure (some (b,without))
-    else pure none
+  let base ← if ← accept "extends" then some <$> ident else pure none
+  if ← sees "except" then error "a contract takes over everything that it extends. Leave the method out of the other contract"
   return {line, name, base, decls := ← braces do return (← here, ← declaration)}
 
 /-- Claims about a contract that should follow from its specification. -/
@@ -849,6 +849,13 @@ structure File where
   contracts : List Contract := []
   properties : List Property := []
 
+/-- A certificate of a contract says nothing about properties, so they cannot stand in its file. This finds one that does. -/
+def File.misplaced (f : File) : Option String := do
+  let x ← f.properties.head?
+  guard !(f.contracts.isEmpty && f.shared.isEmpty)
+  return s!"line {x.line}: a property needs a file of its own that imports {x.contract}. \
+    Use hence prove for that file, and hence build and hence explain for the file of the contract"
+
 private def topLevel : Nat → File → P File
   | 0, _ => error "too many contracts"
   | n+1, f => do
@@ -866,13 +873,10 @@ def read (source : String) : Except String File := do
   | .error e => throw (if e.startsWith "end of file" then s!"line {last}: {e}" else e)
 
 /-- All contracts of a file. The last one is the subject, the others may be
-    extended or created by it. A certificate of a contract says nothing about
-    properties, so they cannot stand in its source. -/
+    extended or created by it. -/
 def parse (source : String) : Except String (List Contract) := do
   let f ← read source
-  if let some x := f.properties.head? then
-    throw s!"line {x.line}: a property needs a file of its own that imports {x.contract}. \
-      Use hence prove for that file, and hence build and hence explain for the file of the contract"
+  if let some e := f.misplaced then throw e
   return f.contracts
 
 end Hence.Core.Spec.Surface

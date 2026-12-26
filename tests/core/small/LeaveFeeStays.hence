@@ -4,7 +4,7 @@
 contract LeaveFeeStays {
   entity Holder(owner: address) { shares: uint256 }
   state assets, supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant supply <= assets
   external seed(n: UInt) {
     require supply == 0 && assets == 0 && n > 0

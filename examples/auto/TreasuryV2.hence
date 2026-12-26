@@ -9,7 +9,7 @@ contract TreasuryV2 {
     previous = recipient
     vault = recipient
     admin = initial
-    founder = msg.sender
+    founder = caller
     rate = fee
     funds = amount
   }
@@ -18,7 +18,7 @@ contract TreasuryV2 {
   external view treasury() = vault
   external view former() = previous
   external redirect(next: address) {
-    require msg.sender == admin
+    require caller== admin
     previous = vault
     vault = next
   }

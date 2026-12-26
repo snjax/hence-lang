@@ -40,7 +40,7 @@ RECORD = {"m": "uint256", "l": "uint128", "ok": "bool", "to": "address"}
 ARGUMENTS = {"p": "UInt", "r": "UInt", "u": "uint8", "w": "bool", "k": "address", "z": "Side"}
 # An invariant, the field that `= ?` can take from it and how, and changes that keep it
 RULES = {
-    "sum(Box.m) = a": ("a", "?", {"Box.m": "Box(who).m += n", "a": "a += n"}),
+    "sum(Box.m) == a": ("a", "?", {"Box.m": "Box(who).m += n", "a": "a += n"}),
     "b == c + d": ("b", "?", {"c": "c += n", "b": "b += n"}),
     "count * 100 <= a": ("count", "max ?", {}),
     "each x: Box, x.l <= x.m": (None, None, {"Box.m": "Box(who).m += n", "Box.l": "Box(who).l = 0"}),

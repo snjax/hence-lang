@@ -2,7 +2,7 @@
 contract NoAssetsNoShares {
   entity Holder(owner: address) { shares: uint256 }
   state assets, supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant assets >= supply
   external join(amount: UInt) {
     let minted = if supply == 0 then amount else amount * supply / assets

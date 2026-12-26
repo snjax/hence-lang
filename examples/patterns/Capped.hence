@@ -9,7 +9,7 @@ contract Capped extends TokenABI {
   relation allowed(Account, Account): UInt
   state supply: UInt
   state minter: address
-  invariant sum(Account.balance) = supply
+  invariant sum(Account.balance) == supply
   invariant supply <= cap
 
   constructor() { minter = caller }

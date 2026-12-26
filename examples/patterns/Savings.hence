@@ -11,12 +11,12 @@ contract Savings {
   state asset: Asset
   state manager: address
   state assets, supply: UInt
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant assets <= LIMIT && supply <= LIMIT * VIRTUAL
   invariant nondecreasing((assets + 1) / (supply + VIRTUAL))
 
-  event Deposit(indexed address, UInt, UInt)
-  event Withdraw(indexed address, UInt, UInt)
+  event Deposit(address, UInt, UInt)
+  event Withdraw(address, UInt, UInt)
   event Gain(UInt, UInt)
 
   constructor(token: Asset) {

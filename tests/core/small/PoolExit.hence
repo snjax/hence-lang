@@ -4,7 +4,7 @@
 contract PoolExit {
   state left, right, shares: UInt
   entity Provider(owner: address) { units: UInt }
-  invariant sum(Provider.units) = shares
+  invariant sum(Provider.units) == shares
   invariant shares <= 2^60 && left <= 2^60 && right <= 2^60
   invariant nondecreasing(left * right / (shares * shares))
   external seed(a: UInt, b: UInt) {

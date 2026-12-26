@@ -5,8 +5,8 @@ contract LoanBook {
   const limit = 3000
   const debtUnits = 2
   const collateralUnits = 3
-  invariant sum(Position.locked) = deposits
-  invariant sum(Position.owed) = outstanding
+  invariant sum(Position.locked) == deposits
+  invariant sum(Position.owed) == outstanding
   invariant each p: Position, p.owed * collateralUnits <= p.locked * debtUnits
   invariant deposits <= limit
   invariant cash + outstanding == liquidity
@@ -14,14 +14,14 @@ contract LoanBook {
   constructor() { cash = liquidity }
 
   external pledge(n: UInt) {
-    let p = Position(msg.sender)
+    let p = Position(caller)
     require n <= limit - deposits
     deposits += n
     p.locked += n
   }
 
   external draw(n: UInt) {
-    let p = Position(msg.sender)
+    let p = Position(caller)
     let ceiling = max ? { ceiling * collateralUnits <= p.locked * debtUnits }
     require n <= ceiling - p.owed
     p.owed += n
@@ -30,14 +30,14 @@ contract LoanBook {
   }
 
   external repay(n: UInt) {
-    let p = Position(msg.sender)
+    let p = Position(caller)
     p.owed -= n
     outstanding -= n
     cash += n
   }
 
   external release(n: UInt) {
-    let p = Position(msg.sender)
+    let p = Position(caller)
     require p.owed * collateralUnits <= (p.locked - n) * debtUnits
     p.locked -= n
     deposits -= n

@@ -65,11 +65,11 @@ REJECTED = [
     ("interface I { m(): UInt } endpoint P using I external f(p: P) { let a: uint8 = call p.m() }", "uint8 sets no limit here"),
     ("function g(n: uint8) = n", "uint8 sets no limit here"),
     ("transition g(n: uint8) { }", "uint8 sets no limit here"),
-    ("curve root(a: uint8) = r { r^2 == a }", "uint8 sets no limit here"),
+    ("curve root(a: uint8) = r { r^2 >= a }", "uint8 sets no limit here"),
     ("function g(n: uint256) = n", "uint256 sets no limit here"),
     ("function g(n: int8) = n", "no number has a sign, so there is no type int8"),
     ("function g(n: Unknown) = 1", "unknown type Unknown"),
-    ("curve root(a: Unknown) = r { r^2 == a }", "unknown type Unknown"),
+    ("curve root(a: Unknown) = r { r^2 >= a }", "unknown type Unknown"),
     # The arguments of a function or curve have the kinds of its parameters.
     ("function g(a: bool) = a + 1\nexternal f() {\nlet x = g(3) }", "line 3: argument a of g: expected a condition, found a number"),
     ("function g(n: UInt) = n + 1\nexternal f() {\nlet x = g(true) }", "line 3: argument n of g: expected a number, found a condition"),
@@ -84,7 +84,7 @@ REJECTED = [
     ("state h: bytes32 external f() { h = bytes32(5) }", "bytes32(…) takes a text in quotes"),
     ("external f(x: String[8][2]) { }", "there are no lists of lists and no lists of texts"),
     ("external f(x: string) { }", "a text has a greatest length"),
-    ("state s: UInt invariant root(true) <= s curve root(a: UInt) = r { r^2 == a }", "argument a of root: expected a number, found a condition"),
+    ("state s: UInt invariant root(true) <= s curve root(a: UInt) = r { r^2 >= a }", "argument a of root: expected a number, found a condition"),
     # The search for a number is a statement of its own.
     ("external f(a: UInt) { let b = 1 + max ? { b * b <= a } }", "such as let x = max ? { … }, and the expression then uses x"),
     ("external f(a: UInt) { require (min ? { true }) > a }", "such as let x = max ? { … }, and the expression then uses x"),
@@ -112,7 +112,7 @@ REJECTED = [
     ("entity P(id: bytes32) { x: UInt } event E(UInt) external f(p: P) { emit E(p) }", "expected a number, found P"),
     ("entity P(id: UInt) { x: UInt } event E(address) external f(p: P) { emit E(p) }", "expected address, found P"),
     ("entity P(id: UInt) { x: UInt } entity Q(id: UInt) { x: UInt } transition g(q: Q) { q.x = 1 } external f(p: P) { g(p) }", "expected Q, found P"),
-    ("relation r(address): UInt state n: UInt invariant sum(r) = == n", "expected an expression"),
+    ("relation r(address): UInt state n: UInt invariant sum(r) == == n", "expected an expression"),
     ("state a, b, c: UInt invariant a < b < c", "comparisons cannot be chained"),
     # A record is ordered against a number only if a number is its key. Two records are names and no quantities.
     *((f"entity D(id: UInt) {{ n: UInt }} entity H(owner: address) {{ n: UInt }} enum K {{ low, high }} state count: UInt external f(d: D, e: D, h: H, k: K) {{ require {test} }}", said)
@@ -150,7 +150,25 @@ REJECTED = [
     ("external f(xs: UInt[]) { }", "a list has a fixed length, such as UInt[3]"),
     ("external f(data: bytes) { }", "data of any length cannot be passed on yet, so there is no type bytes"),
     ("state x: bytes32 external f(n: UInt) { require hash(n) == x }", "the language has no hash function yet"),
-    ("state x: UInt external f() { now = 1 }", "only state can be assigned"),
+    ("state x: UInt external f() { paid = 1 }", "only state can be assigned"),
+    ("state x: UInt external f() { now = 1 }", "expected a name, found now"),
+    ("external f(caller: address) { require caller != zero }", "expected a name, found caller"),
+    ("state paid: UInt receive() { paid = 1 }", "paid is the ether that came with the call"),
+    ("external payable f(paid: UInt) { }", "paid is the ether that came with the call"),
+    ("external payable f() { } external g(n: UInt) { let paid = n return paid }", "paid is the ether that came with the call"),
+    ("function f(paid) = paid external payable g() { }", "paid is the ether that came with the call"),
+    ("external payable f() { } external g(n: UInt) { let s = sum paid in Side { n } } enum Side { a, b }", "paid is the ether that came with the call"),
+    ("state x: address external f() { x = msg.sender }", "write caller in place of msg.sender"),
+    ("state x: UInt external payable f() { x = msg.value }", "write paid in place of msg.value"),
+    ("state x: UInt external f() { x = block.timestamp }", "write now in place of block.timestamp"),
+    ("state x: Nat", "there is no type Nat. Write UInt"),
+    ("curve root(a) = r { r^2 == a }", "the curve root needs a condition with >= or <="),
+    ("curve root(a) = r { r^2 }", "the curve root needs a condition with >= or <="),
+    ("entity U(a: address) { x: UInt } state n: UInt invariant sum(U.x) = n", "a condition compares two values with =="),
+    ("event Paid(indexed address)", "the abi section says which values an event indexes"),
+    ("external f(a, b: UInt) { }", "the parameter a needs a type"),
+    ("transition t(a) { } external f() { t(1) }", "the parameter a needs a type"),
+    ("interface I { f() } entity U(a: address) using I { x: UInt }", "an entity has no interface"),
     # A field that holds a record. The form in the message is one of SAME.
     *((HOLDING + text, said) for text, said in [
         ("external f(n: UInt) { best.x += n }", "the field best holds a record of U, so write U(best).x"),
@@ -186,7 +204,7 @@ REJECTED = [
     ("state x: UInt external f(x: UInt) { }", "x is already defined"),
     ("state x: address external f() { x += 1 }", "expected"),
     ("external f(a: UInt) { let b = min ? { c >= a } }", "unknown name c"),
-    ("state x: UInt invariant x <= msg.value", "and paid is not one of them"),
+    ("state x: UInt invariant x <= paid", "and paid is not one of them"),
     ("external f() { return 1 return 2 }", "nothing can follow return"),
     ("external f(a: UInt) { if a > 0 { return 1 } return zero }", "different return types"),
     ("external f(a: UInt) = a external f(b: UInt) = b", "declared twice"),
@@ -199,11 +217,11 @@ REJECTED = [
     ("enum E { a, b } state x: UInt[E] external f() { x[2] = 1 }", "the index 2 is too large"),
     ("external f(a: UInt) { require a < 1 < 2 }", "cannot be chained"),
     ("guard transient", "closed to reentry by default"),
-    ("state x: UInt external f() { invariant x > 1 x = 2 }", "selects no unknown field"),
+    ("state x: UInt external f() { invariant x > 1 x = 2 }", "an invariant is a promise of the contract"),
     ("function f(a) = a function f(b) = b", "line 1: name f is declared twice"),
     ("state x: UInt function x() = 1", "name x is declared twice"),
     ("event E(UInt) event E(address)", "event E is declared twice"),
-    ("enum E { a } state x: UInt[E] invariant each k in E { x[k] + msg.value > 0 }", "and paid is not one of them"),
+    ("enum E { a } state x: UInt[E] invariant each k in E { x[k] + paid > 0 }", "and paid is not one of them"),
     ("external f() {", "line 1: "),
     ("state x: UInt external f(n: UInt) { if n == 0 { return 1 } x = n }", "does not return a value on every path"),
     ("transition g(n: UInt) { if n == 0 { return 5 } } external view f(n: UInt) { let y = g(n) return y }",
@@ -247,8 +265,6 @@ SAME = [
      "contract C { entity U(o: address) { x: UInt } state best: address external f(u: U, n: UInt) { best = u U(best).x += n return U(best).x } }"),
     # Interfaces outside of the contracts belong to all of them.
     (TOKEN + "contract C { " + HOLDER + "}", "contract C { " + TOKEN + HOLDER + "}"),
-    ("contract C { state o: address state n: UInt external payable f() { require caller == o && now > 5 n = paid } }",
-     "contract C { state o: address state n: UInt external payable f() { require msg.sender == o && block.timestamp > 5 n = msg.value } }"),
     # Parentheses change nothing if one name stands in them.
     (TOKEN + "contract C { " + HOLDER + PAYING.format("from (o)", "to (o)") + " }", TOKEN + "contract C { " + HOLDER + PAYING.format("from o", "to o") + " }"),
     # A field can have the name of a word that follows a call.
@@ -270,13 +286,13 @@ SAME = [
     ("contract C { external f(n: UInt) { // \tне больше 10 → n\r\n require n <= 10 } }",
      "contract C { external f(n: UInt) {\n require n <= 10 } }"),
     # The three words stay free for other names, which come first.
-    ("contract C { external f(caller: address, now: UInt) { let paid = now + 1 return (caller, paid) } }",
-     "contract C { external f(caller: address, now: UInt) { let paid = now + 1 return (caller, paid) } }"),
-    ("contract C { state now: UInt external f() { now = 3 } external g() = now }",
-     "contract C { state now: UInt external f() { now = 3 } external view g() = now }"),
+    ("contract C { external f(x: address, n: UInt) { let paid = n + 1 return (x, paid) } }",
+     "contract C { external f(x: address, n: UInt) { let more = n + 1 return (x, more) } }"),
+    ("contract C { state paid: UInt external f() { paid = 3 } external g() = paid }",
+     "contract C { state paid: UInt external f() { paid = 3 } external view g() = paid }"),
     ("contract C { " + TOKEN + HOLDER + "external f(x: UInt, a: address) { receive 2 * x of t pay x of t receive x of t from a pay x of t to a } }",
-     "contract C { " + TOKEN + HOLDER + "external f(x: UInt, a: address) { require call t.transferFrom(msg.sender, self, 2 * x) "
-     "require call t.transfer(msg.sender, x) require call t.transferFrom(a, self, x) require call t.transfer(a, x) } }"),
+     "contract C { " + TOKEN + HOLDER + "external f(x: UInt, a: address) { require call t.transferFrom(caller, self, 2 * x) "
+     "require call t.transfer(caller, x) require call t.transferFrom(a, self, x) require call t.transfer(a, x) } }"),
     ("contract C { transition pay(x: UInt) { n = x } state n: UInt external f() { pay(1) } }",
      "contract C { transition pay(x: UInt) { n = x } state n: UInt external f() { pay(1) } }"),
     # `to` and `from` stay names of parameters.
@@ -312,14 +328,14 @@ PEER = ("interface I { ping(): bool } endpoint P using I entity U(o: address) { 
 # A body, conditions that the list must contain and conditions that it must not contain.
 # Completeness is a theorem (Hence/Core/Spec/Explained.lean), this fixes what is left out.
 BANK = ("entity U(a: address) { x: UInt y: UInt z: uint8 w: UInt } state n0: UInt state n1: UInt "
-        "invariant sum(U.x) = n0 invariant sum(U.y) = n1 ")
+        "invariant sum(U.x) == n0 invariant sum(U.y) == n1 ")
 EXPLAINED = [
     ("transition area(a: UInt, b: UInt) { if a == 0 { return 1 } return a * b } "
      "external view f(a: UInt, b: UInt) { let n = area(a, b) return n }", ["n does not fit uint256 in result"], []),
     ("external view f(a: UInt, b: UInt) { require b <= a return a - b }", ["a < b"], ["undefined"]),
     ("external view f(a: UInt, b: UInt) { return if b < a then a - b else 0 }", [], ["undefined"]),
     ("const owner = 0x00997970c51812dc3a010c7d01b50e0d17dc79c8 external f() { require caller == owner }",
-     ["msg.sender != 0x00997970c51812dc3a010c7d01b50e0d17dc79c8"], []),
+     ["caller != 0x00997970c51812dc3a010c7d01b50e0d17dc79c8"], []),
     ("external view f(a: UInt, b: UInt) { return a - b }", ["a < b, so the difference is undefined"], []),
     ("external view f(a: UInt, b: UInt) { require b > 0 return a / b + a / 2 }", [], ["undefined"]),
     ("external view f(a: UInt, b: UInt) { return a / b }", ["b == 0, so the quotient is undefined"], []),
@@ -334,7 +350,7 @@ EXPLAINED = [
     ("enum E { a, b } state r: UInt[E] invariant r[a] + 2 * r[b] <= 60 external view g() = r[a] * 2^250 external view h() = r[b] * 2^251",
      ["r[1] * 2^251 does not fit"], ["r[0] * 2^250 does not fit"]),
     ("enum E { a, b } state r: UInt[E] invariant each k in E { r[k] <= 7 } external view g(k: E) = r[k] * 2^253", [], ["does not fit"]),
-    ("entity U(a: address) { x: UInt } state n: UInt invariant sum(U.x) = n invariant n <= 7 external view g(u: U) = u.x * 2^253",
+    ("entity U(a: address) { x: UInt } state n: UInt invariant sum(U.x) == n invariant n <= 7 external view g(u: U) = u.x * 2^253",
      [], ["does not fit"]),
     ("external view f(a: UInt, b: UInt) { require a + b <= 2^256 - 1 return b }", [], ["b does not fit"]),
     # The recipient takes the debit, unless another rule has a say.
@@ -445,10 +461,10 @@ READ = [
     ("state a, b: UInt  external f(x: UInt) { a = ? { a + (if x > b then 1 else a - b) == x } }",
      [(1, "? { (a + (if x > b then 1 else (a - b))) == x }")]),
     ("enum E { u, v } entity U(o: address) { x: UInt } state w: UInt[E] state t: UInt  invariant each u: U, u.x <= t + 1 "
-     "invariant each k in E { w[k] * 2 <= t } invariant sum(U.x) = t + 1 invariant nondecreasing((t + 1) / (w[u] + 1))",
+     "invariant each k in E { w[k] * 2 <= t } invariant sum(U.x) == t + 1 invariant nondecreasing((t + 1) / (w[u] + 1))",
      [(1, "invariant each u: U, u.x <= (t + 1)"), (1, "invariant each k in E { (w[k] * 2) <= t }"), (1, "invariant sum(U.x) == (t + 1)")]),
-    ("interface F { now(): UInt }  assumption A of F { now() > 0 && now() < 9\n now() != 7 }  external f(x: UInt) where x > 1 + 2 { }",
-     [(1, "assumption A: (now() > 0) && (now() < 9)"), (2, "where x > (1 + 2)")]),
+    ("interface F { rate(): UInt }  assumption A of F { rate() > 0 && rate() < 9\n rate() != 7 }  external f(x: UInt) where x > 1 + 2 { }",
+     [(1, "assumption A: (rate() > 0) && (rate() < 9)"), (2, "where x > (1 + 2)")]),
     # Values are shown if they multiply a rounded quotient and leave out a pair of parentheses.
     ("state a, b, c: UInt  function f(x) = x / 3 * 2  external g(x: UInt) {\n let y = a / b * c + 1\n b = x * (a / b)  c += (a / b + 1) * x\n"
      " let z = a * b / c  a -= if x > b + 1 then x / 2 * 3 else 0  return b * x / c * 2 }",

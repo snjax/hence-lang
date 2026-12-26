@@ -10,7 +10,7 @@ contract NetOut {
   state asset: Asset
   state owner: address
   state assets, supply, fees, held: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant held == assets + fees
   constructor(token: Asset, o: address) {
     asset = token

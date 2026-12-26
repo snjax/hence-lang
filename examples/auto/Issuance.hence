@@ -1,7 +1,7 @@
 contract Issuance {
   entity Wallet(owner: address) { balance: UInt }
   constructor() {
-    let user = Wallet(msg.sender)
+    let user = Wallet(caller)
     user.balance = 1000000000000000000000000
   }
   external view balanceOf(user: Wallet) = user.balance

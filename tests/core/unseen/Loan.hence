@@ -27,7 +27,7 @@ contract Loan {
   state rate: UInt
   state index, updated: UInt
   state shares: uint256
-  invariant sum(Borrower.share) = shares
+  invariant sum(Borrower.share) == shares
   invariant unit <= index
   invariant rate <= unit
   // The index is limited, and the loans stop when it is reached.

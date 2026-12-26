@@ -8,7 +8,7 @@ contract ShareOrNone {
     owed: UInt
   }
   state all, total: UInt
-  invariant sum(Member.parts) = all
+  invariant sum(Member.parts) == all
   invariant all <= 2^112 && total <= 2^192
   invariant each m: Member, m.seen <= total
   invariant each m: Member, m.owed <= 2^128

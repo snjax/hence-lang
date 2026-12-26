@@ -8,8 +8,8 @@ contract Stand {
     weight: UInt
   }
   state total: UInt
-  invariant sum(Account.stake) = total
-  invariant sum(Account.weight) = total
+  invariant sum(Account.stake) == total
+  invariant sum(Account.weight) == total
   invariant total <= 10^30
 
   function holder(a: Account) = if a.proxy == zero then a else a.proxy

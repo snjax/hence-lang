@@ -10,7 +10,7 @@ contract BatchPayments {
 
   entity Account(owner: address) { credit: UInt }
   state credits: uint256
-  invariant sum(Account.credit) = credits
+  invariant sum(Account.credit) == credits
 
   event Batch(address, UInt)
   event Credited(address, address, UInt)

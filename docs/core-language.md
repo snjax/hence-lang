@@ -20,7 +20,7 @@ contract Escrow {
   entity Buyer(owner: address) { deposit: UInt }
   state asset: Asset
   state held: UInt
-  invariant sum(Buyer.deposit) = held
+  invariant sum(Buyer.deposit) == held
   // The escrow accepts at most 10^30 units.
   invariant held <= 10^30
 
@@ -54,7 +54,7 @@ contract Escrow {
 }
 ```
 
-The fields of an `entity` can share a line or have a line each. A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`, but not in its constructor yet. A constructor cannot call other contracts or send ether either. Use a method that works only once instead, with a test such as `require treasury == zero`. A contract can create only those that are declared before it or imported. `hence build` builds the package of each of them too and puts it into the folder `created` of the package. If you give one with `--callee`, that one is used and stays as it is, and it has to say the same as the contract in your source. With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. If both declare a constructor, the source is rejected. Comments start with `//`.
+The fields of an `entity` can share a line or have a line each. A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`, but not in its constructor yet. A constructor cannot call other contracts or send ether either. Use a method that works only once instead, with a test such as `require treasury == zero`. A contract can create only those that are declared before it or imported. `hence build` builds the package of each of them too and puts it into the folder `created` of the package. If you give one with `--callee`, that one is used and stays as it is, and it has to say the same as the contract in your source. With `extends Name` it takes over everything another contract declares, including the constructor. If both declare a constructor, the source is rejected. Comments start with `//`.
 
 `import "tokens/ERC20.hence"` at the top of a file adds the contracts and interfaces of another file. The path is relative to the file with the import. A contract that you create has to be valid too. An interface declared outside of the contracts can be used by all of them.
 
@@ -77,7 +77,7 @@ The fields of an `entity` can share a line or have a line each. A file can hold 
 * For token amounts without a limit in the protocol, store `uint256` and use `UInt` for arguments and formulas. The list of reasons to revert then says that a new amount may not fit. A sum needs no limit of your own. A quotient [often does](troubleshooting.md#a-correct-contract-is-refused).
 * A reward that grows with the time needs limits all the same, as in `f.staked * (perToken + perSecond * (now - last) * 10^18 / staked - f.paidPerToken) / 10^18`. Without them the build can refuse it, or run for many minutes without an answer. Limit what is multiplied, such as `invariant staked <= 2^112`, `invariant perSecond <= 2^64` and `invariant perToken <= 2^192`, and `require` the same where these fields change. This [farm](../tests/core/unseen/Farm.hence) does it. For tokens with 18 decimals these limits allow about 18 reward tokens per second and 5 * 10^15 staked tokens.
 * Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`. [Which operator comes first](#order-of-operators) is fixed. `a && b` looks at `b` only if `a` is true, and `a || b` only if `a` is false. So `b > 0 && a / b > 1` always has a value.
-* `caller`, `now` (the time of the block in seconds), `self` (this contract) and `zero` (the zero address) can be used in every method. `paid` is the ether sent with the call. If you give one of the names `caller`, `now` or `paid` to a value of your own, it means your value. `msg.sender`, `block.timestamp` and `msg.value` are the same three values.
+* `caller`, `now` (the time of the block in seconds), `self` (this contract) and `zero` (the zero address) can be used in every method. `paid` is the ether sent with the call. Nothing else can be called `caller` or `now`, and nothing else `paid` in a contract that accepts ether.
 * The call reverts if `start` in `now - start` is later than the block. If no call gives `start` a value later than its own block time, this cannot happen, because block times never decrease. The proof finds such fields by itself: they receive `now`, zero, the value of another such field, or something smaller, such as `now - 10` or `now / 2`. The report leaves out every reason to revert that needs one of them to be in the future. It says how many it leaves out, and `--json` shows them as `backwards`. The theorem about the code does not depend on the order of block times: the code still checks each of these cases.
 * The report can still list such a reason in three cases: if the field also receives another value, such as `now + 100` or an argument, behind a call that lets others in with [`during`](#calls-to-other-contracts), and in a version that replaces an earlier one with `upgrade from`.
 * The proof of an invariant does not use the order of block times. With `invariant until <= from + 100`, a method that writes `from = now` therefore needs `require from <= now`, also if `from` never receives another value than `now`. Without it, the build shows an example in which `from` is later than the block.
@@ -116,7 +116,7 @@ How the source was read, with all parentheses
   Payout.hence, line 10: min ? { (cost * ((3 * part) + rest)) >= (3 * part * cash) }
 ```
 
-The list has every `invariant`, `require`, `where`, `if` and `{ ... }` behind a `?`, every condition of an `assumption` or a `property`, and the equation of a `curve`, if the source has fewer parentheses than the reading. Imported files are included. A chain such as `a + b + c` or `p && q && r` and a power of two numbers such as `10^18` get none, because the order does not matter there.
+The list has every `invariant`, `require`, `where`, `if` and `{ ... }` behind a `?`, every condition of an `assumption` or a `property`, and the condition of a `curve`, if the source has fewer parentheses than the reading. Imported files are included. A chain such as `a + b + c` or `p && q && r` and a power of two numbers such as `10^18` get none, because the order does not matter there.
 
 A value is listed only if it multiplies a rounded quotient and leaves out parentheses. `let fee = amount / 1000 * 3` appears as `= (amount / 1000) * 3`: it can be almost 3 too low, while `amount * 3 / 1000` is less than 1 too low. This covers the values behind `=`, `+=`, `-=` and `return`. A quotient that has a name of its own, as in `let part = amount / 1000`, is not followed.
 
@@ -124,7 +124,7 @@ The JSON report has the list under `readings`, and `hence prove` prints the read
 
 ### Names
 
-These words cannot be names: `let`, `require`, `if`, `then`, `else`, `return`, `emit`, `send`, `call`, `create`, `each`, `in`, `where`, `external`, `view`, `payable`, `constructor`, `transition`, `function`, `curve`, `state`, `entity`, `relation`, `endpoint`, `interface`, `enum`, `const`, `event`, `error`, `invariant`, `receive`, `contract`, `abi`, `during`, `except`, `indexed`, `true`, `false`, `zero`, `self`, `msg`, `block`.
+These words cannot be names: `let`, `require`, `if`, `then`, `else`, `return`, `emit`, `send`, `call`, `create`, `each`, `in`, `where`, `external`, `view`, `payable`, `constructor`, `transition`, `function`, `curve`, `state`, `entity`, `relation`, `endpoint`, `interface`, `enum`, `const`, `event`, `error`, `invariant`, `receive`, `contract`, `abi`, `during`, `except`, `indexed`, `true`, `false`, `zero`, `self`, `caller`, `now`.
 
 Every other word is free, also `value`, `from`, `to` and `paid`, with two exceptions: a declaration cannot be called `sum` or `nondecreasing`, and a transition cannot be called `value`, `from`, `to` or `of`, because these words can continue the statement before it.
 
@@ -154,16 +154,16 @@ An `invariant` holds after the constructor and after every successful call:
 | Form | Meaning |
 | --- | --- |
 | `invariant a + b <= 100` | A condition on the fields |
-| `invariant sum(Buyer.deposit) = held` | The total over all buyers |
+| `invariant sum(Buyer.deposit) == held` | The total over all buyers |
 | `invariant each b: Buyer, b.deposit <= 100` | A condition for every account |
 | `invariant each k in Side { x[k] <= 100 }` | A condition for every member of a finite set. After `each b: Buyer,` it covers every member for every account |
 | `invariant nondecreasing(assets / shares)` | No call lowers the exact fraction. No other division can stand in it, also not in a function that it calls, because that one would round: `nondecreasing(assets / shares * price)` is an error, write `nondecreasing(assets * price / shares)`. `0 / 0` is not compared with anything: once all shares are gone, the next price can be lower. `(assets + 1) / (shares + 1)` has no such gap |
 
-An invariant depends only on the fields of the contract. It cannot mention `caller`, `now`, `paid`, `self` or `self.balance`. So the ether of the contract cannot be compared with what it owes yet. State the total that it owes, such as `invariant sum(Buyer.deposit) = held`, and check yourself that no payment leaves without lowering it.
+An invariant depends only on the fields of the contract. It cannot mention `caller`, `now`, `paid`, `self` or `self.balance`. So the ether of the contract cannot be compared with what it owes yet. State the total that it owes, such as `invariant sum(Buyer.deposit) == held`, and check yourself that no payment leaves without lowering it.
 
-`sum` adds up one field over all records and counts each of them once. There is one record for each value of the key: for `Buyer(owner: address)` one for every address, for `Order(id: UInt)` one for every number below 2^256. `each` speaks about the same records. The sum cannot pick one member of a field such as `units: UInt[Class]`, so `sum(Saver.units[senior])` is refused. Give each class a field of its own instead, `entity Saver(owner: address) { senior, junior: uint256 }`, and a line for each, such as `invariant sum(Saver.senior) = seniorIssued`.
+`sum` adds up one field over all records and counts each of them once. There is one record for each value of the key: for `Buyer(owner: address)` one for every address, for `Order(id: UInt)` one for every number below 2^256. `each` speaks about the same records. The sum cannot pick one member of a field such as `units: UInt[Class]`, so `sum(Saver.units[senior])` is refused. Give each class a field of its own instead, `entity Saver(owner: address) { senior, junior: uint256 }`, and a line for each, such as `invariant sum(Saver.senior) == seniorIssued`.
 
-A sum stands alone before `=`, so a limit such as `sum(Member.shares) <= supply` is refused. Keep the sum in a field and limit that field: `invariant sum(Member.shares) = issued` and `invariant issued <= supply`. Each method that changes `shares` then changes `issued` too, for example with `issued = ?`.
+A sum stands alone before `==`, so a limit such as `sum(Member.shares) <= supply` is refused. Keep the sum in a field and limit that field: `invariant sum(Member.shares) == issued` and `invariant issued <= supply`. Each method that changes `shares` then changes `issued` too, for example with `issued = ?`.
 
 To compare two totals, such as `invariant fills <= sizes`, the proof often needs to know that the comparison holds for each record. State this as well: `invariant each o: Order, o.filled <= o.size`. With this line the build proves [this example](../tests/core/small/FillsBelowSizes.hence), and [without it](../tests/core/small/FillsWithoutRule.hence) it refuses the call that fills an order.
 
@@ -175,7 +175,7 @@ If a contract numbers its records, the proof does not know that the record under
 contract Deals {
   entity Deal(id: UInt) { buyer: address amount: uint256 }
   state count, held: uint256
-  invariant sum(Deal.amount) = held
+  invariant sum(Deal.amount) == held
   // The numbers from count on are free.
   invariant each d: Deal, count > d || d.amount == 0
 
@@ -226,7 +226,7 @@ contract Club {
     asked: uint256
   }
   state issued, pool: uint256
-  invariant sum(Member.units) = issued
+  invariant sum(Member.units) == issued
 
   event Left(address, UInt)
   error NoNotice()
@@ -284,7 +284,7 @@ State which value you want, not how to find it.
 
 ```hence
 contract Quotes {
-  curve root(a: UInt) = r { r^2 == a }
+  curve root(a: UInt) = r { r^2 >= a }
 
   external view units(budget: UInt, price: UInt) {
     let n = max ? { n * price <= budget }
@@ -303,7 +303,7 @@ contract Quotes {
 * The same holds in a `require` and in a `function`. For a field of a record choose a number first, `let n = max ? { ... }`, and then write `me.units = n`. To use such a number in several methods, let a [transition](#shared-formulas-and-statements) return it, as `worth` does.
 * `field = ?` is the only value that the invariants allow. If there is none, the call reverts. In the escrow, a payment above the limit fails this way. `field = min ?` takes the least. An invariant that does not mention the field determines nothing here: the conditions of the method have to keep it, and the code does not test it. If a call can break it, the build fails and shows such a call. An `invariant` line inside the method adds a condition for this choice. If several values are possible and you did not say which one, the build fails.
 * `field = ?`, `min ?` and `max ?` for a field stand outside of every `if`, once for each field. Let the branches change the other fields, and write `field = ?` below them. A transition that contains it can be used once in a method, and not in a branch.
-* `curve` defines a value by an equation whose left side grows with that value. Compare the curve with a number: `root(area) <= s` means that `s` has reached the curve.
+* `curve` describes a number by a condition with `>=` or `<=` that is false below this number and true from there on. Compare the curve with a number: `root(area) <= s` means that the condition holds at `s`.
 
 ## Calls to other contracts
 
@@ -375,7 +375,7 @@ Most of this page meets in a vault. People deposit a token and get shares, and e
   entity Holder(owner: address) { shares: UInt }
   state asset: Asset
   state assets, supply: UInt
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant assets <= limit && supply <= limit * virtual
   invariant nondecreasing((assets + 1) / (supply + virtual))
 
@@ -481,7 +481,7 @@ The proof looks at one call at a time. It knows about the state before the call 
 
 ```text
 Held of Deals: open
-  sum(Deal.amount) = held
+  sum(Deal.amount) == held
     is not proved in open(uint256), Deals.hence, line 8. One call would break it from this state, but no calls from the constructor on were found that do
       caller = 0, n = 0
       held 1, Deal.amount[count] 1 → 0, count 0 → 1

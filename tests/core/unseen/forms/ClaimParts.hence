@@ -2,7 +2,7 @@
 contract ClaimParts {
   entity Heir(owner: address) { weight: uint256 }
   state left, weights: uint256
-  invariant sum(Heir.weight) = weights
+  invariant sum(Heir.weight) == weights
   external fund(who: address, weight: UInt, amount: UInt) {
     require weight > 0
     Heir(who).weight += weight

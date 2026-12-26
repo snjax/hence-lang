@@ -3,7 +3,7 @@
 contract BurnAtPrice {
   entity Holder(owner: address) { shares: UInt }
   state assets, supply: UInt
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant assets <= 2^128 && supply <= 2^128
   invariant nondecreasing((assets + 1) / (supply + 1))
   external redeem(n: UInt) {

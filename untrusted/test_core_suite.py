@@ -903,7 +903,7 @@ class Gate(unittest.TestCase):
             source.write_text("""contract Parts {
   entity Holder(who: address) { units: uint64 }
   state start, end, total: uint256
-  invariant sum(Holder.units) = total
+  invariant sum(Holder.units) == total
   external view part() = if now < end then (now - start) / (end - start) else 0
   external put(n: UInt, m: UInt) {
     require n > 0 require m > 0
@@ -921,7 +921,7 @@ class Gate(unittest.TestCase):
             name = next(k for k in rows if k.startswith(name))
             return {label.split(": ", 1)[1].split(" when ")[0] for label in core_reasons.shown(spec, rows, name, call)}
 
-        before, order, zero = ("block.timestamp < start, so the difference is undefined", "end < start, so the difference is undefined",
+        before, order, zero = ("now < start, so the difference is undefined", "end < start, so the difference is undefined",
                                "end - start == 0, so the quotient is undefined")
         self.assertEqual(why("part", time=3, start=5, end=9), {before})
         self.assertEqual(why("part", time=3, start=5, end=4), {before, order})
@@ -929,10 +929,10 @@ class Gate(unittest.TestCase):
         self.assertNotIn(zero, why("part", time=3, start=5, end=5))
         self.assertEqual(why("put", (0, 0)), {"n <= 0"})
         self.assertEqual(why("put", (1, 0)), {"m <= 0"})
-        self.assertEqual(why("put", (2**64, 1)), {"no value of Holder(msg.sender).units satisfies the invariants"})
+        self.assertEqual(why("put", (2**64, 1)), {"no value of Holder(caller).units satisfies the invariants"})
         self.assertEqual(why("two", (1, 1)), {"total at entry does not cover all debits, here n",
-                                              "Holder(msg.sender).units at entry does not cover all debits, here m"})
-        self.assertEqual(why("two", (1, 2), units=1, total=1), {"Holder(msg.sender).units at entry does not cover all debits, here m"})
+                                              "Holder(caller).units at entry does not cover all debits, here m"})
+        self.assertEqual(why("two", (1, 2), units=1, total=1), {"Holder(caller).units at entry does not cover all debits, here m"})
 
     @unittest.skipUnless(LEAN, "needs --lean")
     def test_every_failure_has_a_reason(self):

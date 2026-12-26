@@ -2,7 +2,7 @@
 contract BalanceBelowSupply {
   entity Holder(owner: address) { balance: uint256 }
   state supply: uint256
-  invariant sum(Holder.balance) = supply
+  invariant sum(Holder.balance) == supply
   invariant each h: Holder, h.balance <= supply
   constructor(first: address, amount: uint256) {
     Holder(first).balance = amount

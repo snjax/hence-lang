@@ -3,7 +3,7 @@
 contract OrdersTaken {
   entity Order(id: UInt) { left: uint256 }
   state held: uint256
-  invariant sum(Order.left) = held
+  invariant sum(Order.left) == held
   invariant each o: Order, o.left <= held
   external payable place(id: UInt) {
     Order(id).left += paid

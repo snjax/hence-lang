@@ -7,7 +7,7 @@ contract Desk {
   state keeper: address
   state old: uint256
 
-  invariant sum(Member.units) = total
+  invariant sum(Member.units) == total
 
   constructor() { keeper = caller }
 

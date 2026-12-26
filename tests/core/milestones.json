@@ -73,7 +73,7 @@
             {"name": "charge the owner's own allowance", "expect": "stale", "replace": ["limit(owner, spender) -= amount", "limit(spender, owner) -= amount"]},
             {"name": "approve in the wrong direction", "expect": "stale", "replace": ["limit(owner, spender) = amount", "limit(spender, owner) = amount"]},
             {"name": "log the wrong recipient", "expect": "stale", "replace": ["emit Transfer(sender, to, amount)", "emit Transfer(to, sender, amount)"]},
-            {"name": "undetermined recipient balance", "expect": "refused", "replace": ["  invariant sum(Account.balance) = supply\n", ""]}
+            {"name": "undetermined recipient balance", "expect": "refused", "replace": ["  invariant sum(Account.balance) == supply\n", ""]}
           ],
           "opcodes": [["SSTORE", "TSTORE"], ["OR", "XOR"]]
         }
@@ -217,7 +217,7 @@
             {"kind": "no-solution", "methods": ["get_dy", "exchange", "add_liquidity", "remove_liquidity_imbalance", "calc_withdraw_one_coin", "remove_liquidity_one_coin"], "because": "The amplification and all balances are positive. The curve is a polynomial that changes its sign once, so every level and every missing balance exists"},
             {"kind": "debit", "methods": ["exchange", "remove_liquidity_one_coin"], "because": "paid and kept together are at most the distance from the reserve to the balance that stays"},
             {"kind": "debit", "methods": ["remove_liquidity"], "because": "It needs burned > supply, and then supply - burned is undefined first"},
-            {"kind": "undefined", "methods": ["ramp_A"], "because": "block.timestamp >= startTime + day is required first, so a running ramp has started and has a length"},
+            {"kind": "undefined", "methods": ["ramp_A"], "because": "now >= startTime + day is required first, so a running ramp has started and has a length"},
             {"kind": "result-width", "methods": ["remove_liquidity_imbalance"], "because": "The pool holds at most 10^30 of each coin, a level is at most three times as large and the burned shares are at most maximum"},
             {"kind": "result-width", "methods": ["get_virtual_price"], "because": "The level is at most 3 * 10^30, so the quotient is at most 3 * 10^48"},
             {"kind": "result-width", "methods": ["A", "ramp_A", "stop_ramp_A"], "because": "The invariants limit the amplification and all rates"},
@@ -296,7 +296,7 @@
             {"kind": "undefined", "methods": ["receive", "ethToTokenSwapInput", "ethToTokenTransferInput", "ethToTokenSwapOutput", "ethToTokenTransferOutput"], "because": "The balance of a contract already includes the ether of the call"},
             {"kind": "no-solution", "methods": ["receive", "getEthToTokenInputPrice", "getTokenToEthInputPrice", "ethToTokenSwapInput", "ethToTokenTransferInput", "tokenToEthSwapInput", "tokenToEthTransferInput", "tokenToTokenSwapInput", "tokenToTokenTransferInput", "tokenToExchangeSwapInput", "tokenToExchangeTransferInput"], "because": "Nothing bought is always fair, and a positive reserve limits what is fair"},
             {"kind": "result-width", "methods": ["receive", "getEthToTokenInputPrice", "getTokenToEthInputPrice", "ethToTokenSwapInput", "ethToTokenTransferInput", "tokenToEthSwapInput", "tokenToEthTransferInput", "tokenToTokenSwapInput", "tokenToTokenTransferInput", "tokenToExchangeSwapInput", "tokenToExchangeTransferInput"], "because": "A trade buys less than the reserve that pays, and a reserve fits a word"},
-            {"kind": "result-width", "methods": ["ethToTokenSwapOutput", "ethToTokenTransferOutput", "tokenToEthSwapOutput", "tokenToEthTransferOutput", "tokenToTokenSwapOutput", "tokenToTokenTransferOutput", "tokenToExchangeSwapOutput", "tokenToExchangeTransferOutput"], "because": "The price is at most msg.value or maxTokens, and this is required first"},
+            {"kind": "result-width", "methods": ["ethToTokenSwapOutput", "ethToTokenTransferOutput", "tokenToEthSwapOutput", "tokenToEthTransferOutput", "tokenToTokenSwapOutput", "tokenToTokenTransferOutput", "tokenToExchangeSwapOutput", "tokenToExchangeTransferOutput"], "because": "The price is at most paid or maxTokens, and this is required first"},
             {"kind": "result-width", "methods": ["addLiquidity"], "because": "tokens <= maxTokens and shares + minted <= most are required first"}
           ],
           "gasFloor": {

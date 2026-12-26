@@ -139,7 +139,7 @@ contract Shares {
 ```
 
 ```text
-line 3: a sum over all records adds up one field and stands alone before =, as in `sum(Member.shares) = total`. For a limit, keep the sum in a field and limit that field, `total <= 100`
+line 3: a sum over all records adds up one field and stands alone before ==, as in `sum(Member.shares) == total`. For a limit, keep the sum in a field and limit that field, `total <= 100`
 ```
 
 The sum of a part of the records, such as the members of one pool, cannot be written yet.

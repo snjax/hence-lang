@@ -3,7 +3,7 @@
 contract NamedLess {
   entity Holder(owner: address) { shares: uint256 }
   state supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   state team, pool: address
   state lost: uint256
   invariant team != pool

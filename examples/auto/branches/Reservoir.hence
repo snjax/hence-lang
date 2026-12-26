@@ -1,6 +1,6 @@
 contract Reservoir {
   state stored: UInt
-  event Drawn(indexed UInt, UInt)
+  event Drawn(UInt, UInt)
   error Limit(UInt)
 
   constructor() { stored = 800 }
@@ -24,5 +24,8 @@ contract Reservoir {
     if active == true {
       if fee < stored { stored -= fee }
     }
+  }
+  abi {
+    event Drawn(indexed uint256, uint256)
   }
 }

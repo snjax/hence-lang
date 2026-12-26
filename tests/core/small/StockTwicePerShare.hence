@@ -8,7 +8,7 @@ contract StockTwicePerShare {
   entity Member(who: address) { shares: uint256 }
 
   invariant x <= MAX && y <= MAX && supply <= MAX && fee <= 30
-  invariant sum(Member.shares) = supply
+  invariant sum(Member.shares) == supply
   invariant supply > 0 || x == 0 && y == 0
   invariant nondecreasing(x * x * y / (supply * supply * supply))
 

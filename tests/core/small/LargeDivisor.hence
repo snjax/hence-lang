@@ -4,7 +4,7 @@ contract LargeDivisor {
   const ONE = 10^18
   entity Holder(account: address) { shares: uint256 }
   state cash, supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant cash <= 2^112 && supply <= 2^112
 
   external view worthOf(who: Holder) = who.shares * cash / (ONE * (supply + 1))

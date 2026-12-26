@@ -11,7 +11,7 @@ contract RipeClub {
   state coin: Money
   state founder: address
   state total, pot, since: uint256
-  invariant sum(Member.parts) = total
+  invariant sum(Member.parts) == total
   invariant each m: Member, m.parts <= total
   invariant total <= pot
   invariant total > 0 || pot == 0

@@ -39,11 +39,11 @@ buy(uint256,uint128) returns (uint256)
     ether is sent
     it runs inside a static call and has an effect
     another contract calls it while a call of this contract is running
-    line 19: end <= block.timestamp ["the sale is over"]
+    line 19: end <= now ["the sale is over"]
     line 20: left < count [SoldOut(left)]
     line 21: price == 0, so the quotient is undefined
     line 22: left at entry does not cover all debits, here count
-    line 23: the new Buyer(msg.sender).points is not below 2^256
+    line 23: the new Buyer(caller).points is not below 2^256
     line 24: count * price does not fit uint256 in call transferFrom
     line 24: token.transferFrom fails or returns malformed data
     line 24: !transferFrom(…)
@@ -72,7 +72,7 @@ Each statement adds its own reasons:
 
 | The list says | Because | To avoid it |
 | --- | --- | --- |
-| `end <= block.timestamp` | The opposite of a `require` or a `where` | |
+| `end <= now` | The opposite of a `require` or a `where` | |
 | `a < b, so the difference is undefined` | There are no negative numbers | `require b <= a` with an error above it |
 | `b == 0, so the quotient is undefined` | A quotient or a remainder by zero | `require b > 0`, or an invariant |
 | `… at entry does not cover all debits` | `-=` takes more than the field had before the call | `require` with an error |

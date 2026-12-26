@@ -2,18 +2,18 @@ contract Reservations {
   entity Member(owner: address) { held: UInt free: UInt }
   state reserved: UInt
   state available: UInt
-  invariant sum(Member.free) = available
-  invariant sum(Member.held) = reserved
+  invariant sum(Member.free) == available
+  invariant sum(Member.held) == reserved
   invariant reserved + available == 100
 
   constructor() {
-    let u = Member(msg.sender)
+    let u = Member(caller)
     u.free = 100
     available = 100
   }
 
   external reserve(amount: UInt) {
-    let u = Member(msg.sender)
+    let u = Member(caller)
     u.free -= amount
     u.held = ?
     reserved += amount

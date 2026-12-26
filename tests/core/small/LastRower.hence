@@ -8,8 +8,8 @@ contract LastRower {
     signed: uint256
   }
   state pot, seats, signed, harsh, gate: uint256
-  invariant sum(Rower.seats) = seats
-  invariant sum(Rower.signed) = signed
+  invariant sum(Rower.seats) == seats
+  invariant sum(Rower.signed) == signed
   invariant each r: Rower, r.signed <= r.seats
   invariant seats > 0 || pot == 0
   external join(n: UInt) {

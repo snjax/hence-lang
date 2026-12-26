@@ -3,7 +3,7 @@
 contract AboveTotal {
   entity Member(owner: address) { part: UInt }
   state total, y: UInt
-  invariant sum(Member.part) = total
+  invariant sum(Member.part) == total
   invariant total <= 10^20
   invariant total <= y && y <= 10^21
   external put(n: UInt) {

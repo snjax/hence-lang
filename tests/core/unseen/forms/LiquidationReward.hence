@@ -3,9 +3,9 @@ contract LiquidationReward {
   entity Account(owner: address) { free: uint256 pledged: uint256 debt: uint256 }
   state lender: address
   state deposits, pledges, lent: uint256
-  invariant sum(Account.free) = deposits
-  invariant sum(Account.pledged) = pledges
-  invariant sum(Account.debt) = lent
+  invariant sum(Account.free) == deposits
+  invariant sum(Account.pledged) == pledges
+  invariant sum(Account.debt) == lent
   constructor(l: address) { lender = l }
   external put(n: UInt) {
     deposits += n

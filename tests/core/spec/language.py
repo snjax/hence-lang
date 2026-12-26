@@ -149,7 +149,7 @@ def begins(r):
     return BEGIN[id(r)]
 
 
-def accepts(tokens, rule=("ref", "SourceFile"), used=None):
+def accepts(tokens, rule=("ref", "File"), used=None):
     """Whether the words are a text of this rule. `used` receives every branch of the grammar on the way."""
     memo = {}
 
@@ -182,7 +182,10 @@ def accepts(tokens, rule=("ref", "SourceFile"), used=None):
         if kind == "or":
             return set().union(*(ends(x, k) for x in r[1:]))
         if kind == "maybe":
-            return {k} | ends(r[1], k)
+            # The second rule: such a word goes on with the call before it.
+            first = r[1][1] if r[1][0] == "all" else r[1]
+            held = first[0] == "text" and first[1] in FREE and k < len(tokens) and keyword(k, first[1])
+            return ends(r[1], k) if held else {k} | ends(r[1], k)
         if kind == "many":
             out, new = {k}, {k}
             while new:
@@ -295,11 +298,11 @@ def inside(r, below={}):
     return below[id(r)]
 
 
-NAMES = ["a", "b", "x1", "Total", "value", "from", "to", "of", "pay", "min", "max", "sum", "caller", "uint256", "product", "nondecreasing"]
+NAMES = ["a", "b", "x1", "Total", "value", "from", "to", "of", "pay", "min", "max", "sum", "paid", "uint256", "product", "nondecreasing"]
 NUMBERS = ["0", "1", "10000", "0x1F", "0x" + "Ab" * 20]
 
 
-def text(rng, rule="SourceFile", size=60, seen=None):
+def text(rng, rule="File", size=60, seen=None):
     """The words of a random text. Ways to a branch that no text has taken yet are preferred, `seen` has the others."""
     seen = set() if seen is None else seen
     out = []

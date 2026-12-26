@@ -2,8 +2,8 @@
 contract Locked {
   entity Holder(owner: address) { balance: uint256 locked: uint256 }
   state supply, locked: uint256
-  invariant sum(Holder.balance) = supply
-  invariant sum(Holder.locked) = locked
+  invariant sum(Holder.balance) == supply
+  invariant sum(Holder.locked) == locked
   invariant each h: Holder, h.locked <= h.balance
   invariant locked <= supply
   external mint(n: UInt) {

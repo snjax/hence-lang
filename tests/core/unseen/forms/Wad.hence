@@ -3,7 +3,7 @@ contract Wad {
   const WAD = 10^18
   entity Borrower(owner: address) { base: uint256 }
   state index, total: uint256
-  invariant sum(Borrower.base) = total
+  invariant sum(Borrower.base) == total
   invariant index >= WAD && index <= 10^30
   constructor() {
     index = WAD

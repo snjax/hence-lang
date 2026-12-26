@@ -4,11 +4,11 @@ contract Pausable {
   state owner, guardian: address
   state paused: bool
   state held: UInt
-  invariant sum(Saver.balance) = held
+  invariant sum(Saver.balance) == held
   invariant held <= 2^128
 
-  event Paused(indexed address)
-  event Opened(indexed address)
+  event Paused(address)
+  event Opened(address)
 
   constructor(watch: address) {
     owner = caller

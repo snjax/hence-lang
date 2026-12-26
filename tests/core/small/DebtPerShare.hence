@@ -8,7 +8,7 @@ contract DebtPerShare {
   state cash, debts, supply, index: uint256
   entity Lender(who: address) { shares: uint256 }
 
-  invariant sum(Lender.shares) = supply
+  invariant sum(Lender.shares) == supply
   invariant cash <= MAX && debts <= MAX && supply <= MAX && ONE <= index && index <= TOP
   // One share and one unit are there from the beginning.
   invariant nondecreasing((cash * ONE + debts * index + ONE) / (supply + 1))

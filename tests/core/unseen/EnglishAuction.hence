@@ -17,7 +17,7 @@ contract EnglishAuction {
   state open: bool
   // What outbid bidders can take back.
   state refunds: UInt
-  invariant sum(Bidder.refund) = refunds
+  invariant sum(Bidder.refund) == refunds
   invariant best + refunds <= 2^128
 
   event Bid(address, UInt)

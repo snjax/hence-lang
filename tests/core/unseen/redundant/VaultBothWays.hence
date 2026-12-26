@@ -2,7 +2,7 @@
 contract VaultBothWays {
   entity Holder(owner: address) { shares: uint256 }
   state assets, supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant supply == 0 || assets > 0
   invariant assets == 0 || supply > 0
   invariant each h: Holder, h.shares <= supply

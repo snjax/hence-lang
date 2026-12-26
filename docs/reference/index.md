@@ -49,15 +49,14 @@ These words belong to the language and cannot be names:
 | Word | Page |
 | --- | --- |
 | `abi` | [ABI](abi.md) |
-| `block`, `msg` | [Expressions](expressions.md) |
 | `call`, `create`, `during`, `endpoint`, `interface`, `send` | [Calls to other contracts](calls.md) |
-| `const`, `curve`, `function`, `if`, `then`, `else`, `in`, `self`, `true`, `false`, `zero` | [Expressions](expressions.md) |
+| `caller`, `now`, `self`, `zero`, `true`, `false`, `const`, `curve`, `function`, `if`, `then`, `else`, `in` | [Expressions](expressions.md) |
 | `constructor`, `contract`, `entity`, `relation`, `state` | [Contracts and state](state.md) |
 | `each` | [Methods](methods.md#repeat-for-a-finite-set) and [Invariants](invariants.md) |
 | `emit`, `external`, `let`, `payable`, `receive`, `require`, `return`, `transition`, `view`, `where` | [Methods](methods.md) |
 | `enum` | [Types](types.md) |
 | `error`, `event`, `indexed` | [ABI](abi.md) |
-| `except` | [Contracts and state](state.md#take-over-another-contract), [Upgrades](upgrades.md) and [Properties](../checking/properties.md) |
+| `except` | [Upgrades](upgrades.md) and [Properties](../checking/properties.md) |
 | `invariant` | [Invariants](invariants.md) |
 
 These words have a meaning in one place, and are free as names everywhere else:
@@ -76,6 +75,6 @@ These words have a meaning in one place, and are free as names everywhere else:
 
 Two of them are not quite free: no declaration can have the name `sum` or `nondecreasing`, and no `transition` the name `value`, `from`, `to` or `of`.
 
-`caller`, `now` and `paid` are names that the language gives. If you use one of them for a value of your own, it means your value.
+`paid` is the ether that came with the call. In a contract that accepts ether nothing else can have this name, and in any other contract it is free.
 
 Meaning: [`reserved`](../../Hence/Core/Spec/Parse.lean) has the words that cannot be names.

@@ -129,7 +129,7 @@ Six sources differ from the first draft. FeeOwner has the condition named above.
 
 ## Rules that follow from others
 
-An author may write an invariant as documentation although it follows from the rest. With `sum(Holder.shares) = supply`, for example, no holder has more than `supply`. Such a rule was refused in a contract that is right, so 26 contracts with such rules were written on 25 December 2026: tokens, vaults, fees, staking, vesting and members. The author had worked on the engine. Random calls from the constructor on broke no rule in any of them.
+An author may write an invariant as documentation although it follows from the rest. With `sum(Holder.shares) == supply`, for example, no holder has more than `supply`. Such a rule was refused in a contract that is right, so 26 contracts with such rules were written on 25 December 2026: tokens, vaults, fees, staking, vesting and members. The author had worked on the engine. Random calls from the constructor on broke no rule in any of them.
 
 | Engine | Verified | Refused |
 | --- | --- | --- |

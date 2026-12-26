@@ -3,7 +3,7 @@
 contract HalfTotal {
   state total: uint256
   entity Box(owner: address) { n: uint256 }
-  invariant sum(Box.n) = total
+  invariant sum(Box.n) == total
 
   external put(n: UInt) {
     Box(caller).n += n

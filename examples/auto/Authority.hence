@@ -1,20 +1,20 @@
 contract Authority {
   state admin: address
-  event Changed(indexed address, indexed address, bool)
+  event Changed(address, address, bool)
   error Denied(address)
 
   external view owner() = admin
 
   external claim() {
     require admin == zero
-    require msg.sender != zero
-    admin = msg.sender
-    emit Changed(zero, msg.sender, true)
+    require caller!= zero
+    admin = caller
+    emit Changed(zero, caller, true)
   }
 
   external rotate(next: address, approved: bool) {
     require admin != zero
-    require msg.sender == admin else Denied(msg.sender)
+    require caller== admin else Denied(caller)
     require approved == true
     require next != zero
     admin = next

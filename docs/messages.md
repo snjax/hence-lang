@@ -217,17 +217,19 @@ Two contracts extend each other.
   contract B extends A { state y: UInt }
 ```
 
-### `B has no g`
+### `a contract takes over everything that it extends. Leave the method out of the other contract`
 
-After `except` stand methods of the contract that is extended.
+To share only a part, put that part into a contract of its own. Several contracts can extend it.
 
 ```diff
-  contract B {
-    state y: UInt
++ contract Base { state y: UInt }
+- contract B {
++ contract B extends Base {
+-   state y: UInt
     external f() { y = 1 }
   }
-- contract A extends B except (g) { state x: UInt }
-+ contract A extends B except (f) { state x: UInt }
+- contract A extends B except (f) { state x: UInt }
++ contract A extends Base { state x: UInt }
 ```
 
 ### `end of file: expected a declaration`
@@ -457,7 +459,7 @@ A `let` ends with the branch or the `each` in which it stands.
   }
 ```
 
-### `unknown field now`
+### `unknown field number`
 
 The block has only its time, and the word for it is `now`. The number of the block, its base fee and the like do not exist here.
 
@@ -465,8 +467,61 @@ The block has only its time, and the word for it is `now`. The number of the blo
   contract A {
     state x: uint256
     external f() {
--     x = block.now
+-     x = block.number
 +     x = now
+    }
+  }
+```
+
+### `write caller in place of msg.sender`
+
+The three words from Solidity are `caller`, `paid` for `msg.value` and `now` for `block.timestamp`.
+
+```diff
+  contract A {
+    state owner: address
+-   constructor() { owner = msg.sender }
++   constructor() { owner = caller }
+  }
+```
+
+### `write paid in place of msg.value`
+
+`paid` is the ether that came with the call.
+
+```diff
+  contract A {
+    state held: uint256
+-   external payable give() { held += msg.value }
++   external payable give() { held += paid }
+  }
+```
+
+### `write now in place of block.timestamp`
+
+`now` is the time of the block in seconds.
+
+```diff
+  contract A {
+    state start: uint256
+-   external open() { start = block.timestamp }
++   external open() { start = now }
+  }
+```
+
+### `paid is the ether that came with the call, and this contract accepts ether. Choose another name`
+
+A contract without a `payable` method can use the word as a name. Beside such a method a reader would take the name for the payment.
+
+```diff
+  contract A {
+    state held: uint256
+    external payable give() { held += paid }
+    external take(n: UInt) {
+-     let paid = n / 2
++     let half = n / 2
+-     held -= paid
++     held -= half
     }
   }
 ```
@@ -481,6 +536,15 @@ The block has only its time, and the word for it is `now`. The number of the blo
   contract A {
 -   state x: uint
 +   state x: uint256
+  }
+```
+
+### `there is no type Nat. Write UInt, it has every natural number`
+
+```diff
+  contract A {
+-   state x: Nat
++   state x: UInt
   }
 ```
 
@@ -720,21 +784,6 @@ Both sides of `+`, `-`, `*`, `/`, `%` and `^` are numbers.
     external f() {
 -     name += "a"
 +     name = "a"
-    }
-  }
-```
-
-### `a has no type`
-
-Each parameter of a method has a type of its own. The short form `a, b: address` exists only for fields.
-
-```diff
-  contract A {
-    state x: uint256
--   external f(a, b: address) {
-+   external f(a: address, b: address) {
-      require a != b
-      x = 1
     }
   }
 ```
@@ -1171,7 +1220,7 @@ Several values in parentheses stand only behind `return`. A list has brackets.
 
 ## Records and tables
 
-### `an entity has one key`
+### `an entity has one key. A relation has several, such as relation Deal(address, UInt) { … }`
 
 A record has one key. A table with several keys is a `relation`.
 
@@ -1179,6 +1228,21 @@ A record has one key. A table with several keys is a `relation`.
   contract A {
 -   entity Deal(seller: address, buyer: address) { price: UInt }
 +   relation deal(address, address) { price: UInt }
+  }
+```
+
+### `an entity has no interface. Declare an endpoint, such as endpoint Source using …, and call Source(x) for a record x of Market`
+
+The key of a record can be the address of another contract. `Source(m)` is then this contract.
+
+```diff
+  interface Feed { view price(): UInt }
+  contract A {
++   endpoint Source using Feed
+-   entity Market(at: address) using Feed { last: uint256 }
++   entity Market(at: address) { last: uint256 }
+-   external f(m: Market) { m.last = call m.price() }
++   external f(m: Market) { m.last = call Source(m).price() }
   }
 ```
 
@@ -1300,28 +1364,18 @@ Nobody can go through all records in one call, because their number has no limit
 
 ## Methods and statements
 
-### `parameters need types`
+### `the parameter a needs a type, such as a: UInt`
 
-Each parameter of a method has a type. Only those of a `function` or a `curve` can do without.
-
-```diff
-  contract A {
-    state x: UInt
--   external f(n) { x = n }
-+   external f(n: UInt) { x = n }
-  }
-```
-
-### `these are not the last parameters of move`
-
-In `external f(to) = move(caller)` the names are the last parameters of the transition, spelled as there, and get their types from it.
+Each parameter of a method or a `transition` has a type of its own. The short form `a, b: address` exists only for fields, and only the parameters of a `function` or a `curve` can do without a type.
 
 ```diff
   contract A {
-    relation held(address): UInt
-    transition move(from: address, to: address) { held(from) = 0 held(to) = 1 }
--   external f(dest) = move(caller)
-+   external f(to) = move(caller)
+    state x: uint256
+-   external f(a, b: address) {
++   external f(a: address, b: address) {
+      require a != b
+      x = 1
+    }
   }
 ```
 
@@ -1397,17 +1451,17 @@ The type is always a number without a limit.
   }
 ```
 
-### `this condition selects no unknown field`
+### `an invariant is a promise of the contract and stands outside of its methods. The condition of a chosen value stands behind the choice, such as x = max ? { x * x <= n }`
 
-An `invariant` inside of a method says which value `= ?` has. If there is none, the condition is a `require`.
+A condition for a single call is a `require`. A condition that chooses a number stands in the braces behind `?`.
 
 ```diff
   contract A {
     state x: UInt
-    external f(n: uint128) {
--     invariant n > 5
-+     require n > 5
-      x = n
+    external f(n: UInt) {
+-     invariant x * x <= n
+-     x = max ?
++     x = max ? { x * x <= n }
     }
   }
 ```
@@ -1716,8 +1770,23 @@ The EVM has room for three indexed values. The others travel in the data.
 
 ```diff
   contract A {
--   event Paid(indexed address, indexed address, indexed uint256, indexed uint256)
-+   event Paid(indexed address, indexed address, indexed uint256, uint256)
+    event Paid(address, address, UInt, UInt)
+    abi {
+-     event Paid(indexed address, indexed address, indexed uint256, indexed uint256)
++     event Paid(indexed address, indexed address, indexed uint256, uint256)
+    }
+  }
+```
+
+### `the abi section says which values an event indexes, such as event Paid(indexed address, uint256)`
+
+The first three addresses are indexed without a word. For any other choice, write the event with its ABI types into the `abi` section.
+
+```diff
+  contract A {
+-   event Listed(id: indexed UInt, seller: indexed address)
++   event Listed(id: UInt, seller: address)
++   abi { event Listed(indexed uint256, indexed address) }
   }
 ```
 
@@ -1727,8 +1796,12 @@ The log would keep only the hash of a longer value, and the value would be lost.
 
 ```diff
   contract A {
--   event Named(indexed String[64])
-+   event Named(String[64])
+    enum Side { left, right }
+    event Moved(UInt[Side])
+    abi {
+-     event Moved(indexed uint256[2])
++     event Moved(uint256[2])
+    }
   }
 ```
 
@@ -2146,7 +2219,7 @@ An invariant is a condition and not a number.
   }
 ```
 
-### `` a sum over all records adds up one field and stands alone before =, as in `sum(Member.shares) = total`. For a limit, keep the sum in a field and limit that field, `total <= 100` ``
+### `` a sum over all records adds up one field and stands alone before ==, as in `sum(Member.shares) == total`. For a limit, keep the sum in a field and limit that field, `total <= 100` ``
 
 A sum over all records is an equation with one field. The code keeps that field up to date, and a limit is stated about the field.
 
@@ -2155,7 +2228,7 @@ A sum over all records is an equation with one field. The code keeps that field 
     entity Member(who: address) { shares: UInt }
     state total: UInt
 -   invariant sum(Member.shares) <= 100
-+   invariant sum(Member.shares) = total
++   invariant sum(Member.shares) == total
 +   invariant total <= 100
   }
 ```
@@ -2168,8 +2241,8 @@ Inside of `sum` stands a field of an entity, or a relation.
   contract A {
     entity Member(who: address) { shares: UInt }
     state total: UInt
--   invariant sum(Member.share) = total
-+   invariant sum(Member.shares) = total
+-   invariant sum(Member.share) == total
++   invariant sum(Member.shares) == total
   }
 ```
 
@@ -2181,8 +2254,8 @@ Addresses and conditions have no sum.
   contract A {
     entity Member(who: address) { shares: UInt joined: bool }
     state total: UInt
--   invariant sum(Member.joined) = total
-+   invariant sum(Member.shares) = total
+-   invariant sum(Member.joined) == total
++   invariant sum(Member.shares) == total
   }
 ```
 
@@ -2289,7 +2362,7 @@ A `curve` has at most 63 `let` before its equation.
     curve root(a) = r {
 -     «64|let y% = a + %|\n»
 +     «63|let y% = a + %|\n»
-      r^2 == a + y1
+      r^2 >= a + y1
     }
     external f(n: UInt) { require root(n) <= 5 x = 1 }
   }
@@ -2302,21 +2375,21 @@ A `curve` is a number and no condition.
 ```diff
   contract A {
     state x, y: UInt
-    curve level(a, b) = k { a * b == k * k }
+    curve level(a, b) = k { k * k >= a * b }
 -   invariant level(x, y)
 +   invariant level(x, y) <= 100
   }
 ```
 
-### `level is not defined by an equation`
+### `the curve level needs a condition with >= or <= that holds from the described number on, such as r^2 >= a for the root of a`
 
-An invariant uses the equation of a `curve`. One with `<=` describes many numbers.
+A `curve` describes a number by a condition that is false below it and true from there on. With `==` the reader could not know on which side of the number the condition holds.
 
 ```diff
   contract A {
     state x, y: UInt
--   curve level(a, b) = k { a * b <= k * k }
-+   curve level(a, b) = k { a * b == k * k }
+-   curve level(a, b) = k { a * b == k * k }
++   curve level(a, b) = k { k * k >= a * b }
     invariant level(x, y) <= 100
   }
 ```

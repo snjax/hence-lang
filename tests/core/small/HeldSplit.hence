@@ -3,7 +3,7 @@
 contract HeldSplit {
   entity Member(owner: address) { units: uint256 }
   state open, spare, total: uint256
-  invariant sum(Member.units) = open
+  invariant sum(Member.units) == open
   invariant total + spare == 2 * open
   invariant each m: Member, m.units <= total
   external join(n: UInt) {

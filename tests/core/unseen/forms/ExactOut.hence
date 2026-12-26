@@ -2,7 +2,7 @@
 contract ExactOut {
   entity Holder(owner: address) { shares: uint256 }
   state assets, supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant supply > 0 || assets == 0
   external seed(amount: UInt) {
     require supply == 0 && amount > 0

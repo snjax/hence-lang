@@ -4,7 +4,7 @@ contract SurplusEarnedUp {
   entity Holder(owner: address) { shares: uint96  since: uint40 }
   state assets, supply: uint96
   state open: bool
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant assets >= supply
   invariant !open || assets > supply
   external put(amount: UInt) {

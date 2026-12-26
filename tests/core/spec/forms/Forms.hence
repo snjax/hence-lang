@@ -1,6 +1,7 @@
 // Forms of the grammar that no other source of this repository has. See test_language.py.
 interface Child { external view size(): UInt }
 interface Bank { payable put(of: address,) view held(of: address): (UInt, UInt,) }
+assumption Small of Child { size() < 10^18 }
 
 contract Small {
   state size, paidIn: UInt
@@ -12,19 +13,19 @@ contract Base {
   enum Side { left, right, }
   state count: uint256
   external add() { count += 1 }
-  external drop() { count = 0 }
 }
 
-contract Forms extends Base except (drop,) {
+contract Forms extends Base {
+  function twice(n, m: UInt,) = 2 * (n + m)
   const LIMIT[Side] = [3, 4,]
-  entity Branch(at: address) using Child { visits: uint256 }
+  entity Branch(at: address) { visits: uint256 }
   relation allowed(address, address,): bool
   state list: UInt[Side]
   invariant list[left] <= 10^18 && list[right] <= 10^18
 
   external visit(b: Branch, by: UInt[Side],) {
     let sizes = each k in Side {
-      let more = by[k] + LIMIT[k]
+      let more = by[k] + twice(LIMIT[k], 0)
       return more
     }
     require sizes[left] < 10^18 && sizes[right] < 10^18

@@ -2,7 +2,7 @@
 contract PoolOut {
   entity Holder(owner: address) { shares: uint256 }
   state x, y, supply: uint256
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant supply > 0 || x == 0 && y == 0
   external seed(dx: UInt, dy: UInt) {
     require supply == 0 && dx > 0 && dy > 0

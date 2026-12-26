@@ -2,13 +2,13 @@ contract Split {
   entity Provider(owner: address) { units: UInt }
   relation limit(Provider, Provider): UInt
   state shares: UInt
-  invariant sum(Provider.units) = shares
+  invariant sum(Provider.units) == shares
 
-  event Transfer(indexed address, indexed address, UInt)
-  event Approval(indexed address, indexed address, UInt)
+  event Transfer(address, address, UInt)
+  event Approval(address, address, UInt)
 
   constructor() {
-    let creator = Provider(msg.sender)
+    let creator = Provider(caller)
     creator.units = 1000000
     shares = 1000000
   }
@@ -17,7 +17,7 @@ contract Split {
   external view totalSupply() = shares
 
   external distribute(to: Provider, collector: Provider, amount: UInt) {
-    let sender = Provider(msg.sender)
+    let sender = Provider(caller)
     require amount <= sender.units
     let fee = amount * 37 / 10000
     let net = amount - fee

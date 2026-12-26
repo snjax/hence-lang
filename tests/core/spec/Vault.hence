@@ -10,7 +10,7 @@ contract Vault {
   relation pledge(Account, Account): UInt
   state supply, assets, lent: UInt
 
-  invariant sum(Account.units) = supply
+  invariant sum(Account.units) == supply
   invariant each a: Account, a.units <= limit
   invariant lent <= assets
   invariant nondecreasing((assets + 1) / (supply + 1))
@@ -19,19 +19,19 @@ contract Vault {
   error TooMuch(UInt, UInt)
 
   external payable deposit() {
-    let me = Account(msg.sender)
-    let minted = max ? { minted * (assets + 1) <= msg.value * (supply + 1) }
+    let me = Account(caller)
+    let minted = max ? { minted * (assets + 1) <= paid * (supply + 1) }
     require me.units + minted <= limit else "too rich"
     me.units += minted
     supply = ?
-    assets += msg.value
-    emit Moved(msg.sender, msg.value, minted)
+    assets += paid
+    emit Moved(caller, paid, minted)
     return minted
   }
 
   // The payer chooses what to pay in units. The entry of the receiver follows from the total.
   external give(to: Account, amount: UInt) {
-    let me = Account(msg.sender)
+    let me = Account(caller)
     require me != to
     require amount <= me.units else TooMuch(amount, me.units)
     require to.units + amount <= limit
@@ -40,16 +40,16 @@ contract Vault {
   }
 
   external withdraw(units: UInt) {
-    let me = Account(msg.sender)
+    let me = Account(caller)
     require units <= me.units else TooMuch(units, me.units)
-    let paid = max ? { paid * (supply + 1) <= units * (assets + 1) }
-    require paid + lent <= assets else "lent out"
+    let out = max ? { out * (supply + 1) <= units * (assets + 1) }
+    require out + lent <= assets else "lent out"
     me.units -= units
     supply = ?
-    assets -= paid
-    send(msg.sender, paid)
-    emit Moved(msg.sender, units, paid)
-    return paid
+    assets -= out
+    send(caller, out)
+    emit Moved(caller, units, out)
+    return out
   }
 
   // Others see the loan while the client uses it, and only `repay` and `owed` answer.
@@ -61,8 +61,8 @@ contract Vault {
   }
 
   external payable repay() {
-    require 0 < lent && lent <= msg.value else TooMuch(lent, msg.value)
-    assets += msg.value - lent
+    require 0 < lent && lent <= paid else TooMuch(lent, paid)
+    assets += paid - lent
     lent = 0
   }
 

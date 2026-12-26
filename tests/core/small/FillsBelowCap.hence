@@ -3,8 +3,8 @@
 contract FillsBelowCap {
   entity Order(id: UInt) { size, filled: uint256 }
   state sizes, fills: uint256
-  invariant sum(Order.size) = sizes
-  invariant sum(Order.filled) = fills
+  invariant sum(Order.size) == sizes
+  invariant sum(Order.filled) == fills
   invariant each o: Order, o.filled <= o.size
   invariant sizes <= 10^24
   invariant fills <= 10^24

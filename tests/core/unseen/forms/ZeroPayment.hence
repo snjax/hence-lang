@@ -8,8 +8,8 @@ contract ZeroPayment {
   entity Member(owner: address) { weight: uint256 taken: uint256 }
   state asset: Asset
   state weights, income, spent: uint256
-  invariant sum(Member.weight) = weights
-  invariant sum(Member.taken) = spent
+  invariant sum(Member.weight) == weights
+  invariant sum(Member.taken) == spent
   constructor(token: Asset, first: address, second: address) {
     asset = token
     weights = 3

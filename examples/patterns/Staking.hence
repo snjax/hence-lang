@@ -17,7 +17,7 @@ contract Staking {
   state rate: UInt
   state last: uint256
   state perUnit: UInt
-  invariant sum(Staker.staked) = total
+  invariant sum(Staker.staked) == total
   invariant total <= 2^112
   invariant rate <= 2^64
   invariant perUnit <= 2^192

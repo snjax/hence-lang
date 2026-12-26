@@ -15,14 +15,14 @@ contract Pair {
   state token: Asset[Side]
   state reserve: UInt[Side]
   state supply: UInt
-  invariant sum(Provider.shares) = supply
+  invariant sum(Provider.shares) == supply
   invariant supply <= MAX
   invariant each k in Side { reserve[k] <= MAX }
   invariant supply > 0 || reserve[left] == 0 && reserve[right] == 0
   // What one share stands for never falls.
   invariant nondecreasing(reserve[left] * reserve[right] / (supply * supply))
 
-  event Traded(indexed address, Side, UInt, UInt)
+  event Traded(address, Side, UInt, UInt)
 
   constructor(tokens: Asset[Side]) {
     require tokens[left] != tokens[right]

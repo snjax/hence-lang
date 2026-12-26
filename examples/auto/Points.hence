@@ -9,7 +9,7 @@ contract Points {
   }
 
   external redeem(amount: UInt) {
-    let user = Wallet(msg.sender)
+    let user = Wallet(caller)
     require amount <= user.points
     user.points -= amount
   }

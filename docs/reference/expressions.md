@@ -176,7 +176,7 @@ They have the same value everywhere in a method, also behind a call to another c
 
 `caller` can be a contract. The language has no word for the account that signed the transaction, for the number of the block, or for the ether and the code of another account.
 
-`caller`, `paid` and `now` are free as names. If you call a value of your own `paid`, the word means your value there.
+Nothing else can have the name `caller` or `now`, so `require caller == owner` always asks who calls. `paid` is a common word for an amount, and only a contract that accepts ether keeps it for the payment. In any other contract it is free as a name.
 
 Meaning: [`Ctx`](../../Hence/Core/Spec/Flow.lean) has the five values.
 

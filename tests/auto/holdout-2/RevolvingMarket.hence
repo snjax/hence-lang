@@ -4,9 +4,9 @@ contract RevolvingMarket {
   const capital = 100
   const collateralCap = 1000
 
-  invariant sum(Facility.pledged) = posted
-  invariant sum(Facility.line) = committed
-  invariant sum(Facility.debt) = principal
+  invariant sum(Facility.pledged) == posted
+  invariant sum(Facility.line) == committed
+  invariant sum(Facility.debt) == principal
   invariant each f: Facility, f.line * 5 <= f.pledged * 3
   invariant each f: Facility, f.debt <= f.line
   invariant posted <= collateralCap
@@ -16,7 +16,7 @@ contract RevolvingMarket {
   constructor() { idle = capital }
 
   external expand(lock: UInt, extra: UInt) {
-    let f = Facility(msg.sender)
+    let f = Facility(caller)
     require lock > 0 && lock <= collateralCap - posted
     require extra > 0 && extra <= idle
     require (f.line + extra) * 5 <= (f.pledged + lock) * 3
@@ -29,7 +29,7 @@ contract RevolvingMarket {
   }
 
   external draw(amount: UInt) {
-    let f = Facility(msg.sender)
+    let f = Facility(caller)
     require amount > 0 && amount <= f.line - f.debt
     f.debt += amount
     standby -= amount
@@ -37,7 +37,7 @@ contract RevolvingMarket {
   }
 
   external repay(amount: UInt) {
-    let f = Facility(msg.sender)
+    let f = Facility(caller)
     require amount > 0
     f.debt -= amount
     principal -= amount
@@ -45,7 +45,7 @@ contract RevolvingMarket {
   }
 
   external trim(cut: UInt, unlock: UInt) {
-    let f = Facility(msg.sender)
+    let f = Facility(caller)
     require cut <= f.line - f.debt && unlock <= f.pledged
     require cut + unlock > 0
     require (f.line - cut) * 5 <= (f.pledged - unlock) * 3

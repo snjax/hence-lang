@@ -12,8 +12,8 @@ contract WriteOff {
   state loanToken, collateralToken: Token
   state price: uint256
   state cash, lent, fees, pledged: uint256
-  invariant sum(Borrower.principal) = lent
-  invariant sum(Borrower.collateral) = pledged
+  invariant sum(Borrower.principal) == lent
+  invariant sum(Borrower.collateral) == pledged
   event Repaired(address, address, UInt, UInt)
   constructor(l: Token, c: Token) { loanToken = l  collateralToken = c }
   external put(a: UInt, p: UInt) { Borrower(caller).collateral += a  pledged += a  Borrower(caller).principal += p  lent += p }

@@ -7,7 +7,7 @@ contract FixedToken extends TokenABI {
   relation limit(Account, Account): UInt
 
   const unlimited = 2^256 - 1
-  invariant sum(Account.balance) = supply
+  invariant sum(Account.balance) == supply
 
   constructor() {
     let creator = Account(caller)

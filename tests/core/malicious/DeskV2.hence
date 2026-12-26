@@ -16,7 +16,7 @@ contract DeskV2 {
   state admin: address
   state count: uint256
 
-  invariant sum(Member.units) = total
+  invariant sum(Member.units) == total
 
   constructor() { admin = caller }
 

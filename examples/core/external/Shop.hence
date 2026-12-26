@@ -9,7 +9,7 @@ contract Shop {
   entity Guest(owner: address) { tickets: UInt }
   state sold, income: UInt
 
-  invariant sum(Guest.tickets) = sold
+  invariant sum(Guest.tickets) == sold
   invariant income <= limit
   // No ticket is given away.
   invariant sold <= income

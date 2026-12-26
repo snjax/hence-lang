@@ -3,20 +3,20 @@ contract ExitVault {
   state backing, shares, queued: UInt
   const capacity = 1000
 
-  invariant sum(Holder.units) = shares
-  invariant sum(Holder.claim) = queued
+  invariant sum(Holder.units) == shares
+  invariant sum(Holder.claim) == queued
   invariant backing + queued <= capacity
   invariant shares <= capacity
 
   constructor() {
-    let founder = Holder(msg.sender)
+    let founder = Holder(caller)
     backing = 103
     shares = 40
     founder.units = 40
   }
 
   external subscribe(payment: UInt, minUnits: UInt) {
-    let h = Holder(msg.sender)
+    let h = Holder(caller)
     require shares > 0 && backing > 0
     require payment > 0 && payment <= capacity - (backing + queued)
     let minted = max ? { minted * backing <= payment * shares }
@@ -29,7 +29,7 @@ contract ExitVault {
   }
 
   external queueExit(units: UInt, minAssets: UInt) {
-    let h = Holder(msg.sender)
+    let h = Holder(caller)
     require units > 0 && units <= shares
     let due = max ? { due * shares <= units * backing }
     require due > 0 && due >= minAssets
@@ -42,7 +42,7 @@ contract ExitVault {
   }
 
   external collect(amount: UInt) {
-    let h = Holder(msg.sender)
+    let h = Holder(caller)
     require amount > 0
     h.claim -= amount
     queued -= amount

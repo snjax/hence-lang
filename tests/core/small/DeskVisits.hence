@@ -30,7 +30,7 @@ contract DeskVisits {
   state seen: UInt
   state held: UInt[Coin]
   state phase: Phase
-  invariant sum(Visitor.visits) = visits
+  invariant sum(Visitor.visits) == visits
   invariant visits <= 10^9
   invariant each v: Visitor, v.spent <= 1000 * v.visits
 

@@ -2,7 +2,7 @@
 contract NoHolderWithoutSupply {
   entity Holder(owner: address) { balance: uint256 }
   state supply: uint256
-  invariant sum(Holder.balance) = supply
+  invariant sum(Holder.balance) == supply
   invariant each h: Holder, h.balance == 0 || supply > 0
   external mint(n: UInt) {
     supply += n

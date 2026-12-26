@@ -13,14 +13,14 @@ contract ManagedFund {
   state manager: address
   state entryFee, exitFee: UInt
   state assets, units, earned: UInt
-  invariant sum(Investor.units) = units
+  invariant sum(Investor.units) == units
   // Fees are in hundredths of a percent, at most five percent.
   invariant entryFee <= 500 && exitFee <= 500
   invariant assets <= 2^112 && units <= 2^112 && earned <= 2^112
   invariant nondecreasing((assets + 1) / (units + 1))
 
-  event Invested(indexed address, UInt, UInt)
-  event Divested(indexed address, UInt, UInt)
+  event Invested(address, UInt, UInt)
+  event Divested(address, UInt, UInt)
   event Profit(UInt)
   error OnlyManager(address)
   error TooLittle(UInt)

@@ -2,9 +2,9 @@ contract Registration {
   state taken: UInt
   invariant taken <= 10000
 
-  event Changed(UInt, indexed address, UInt, indexed UInt)
-  event Cancelled(indexed address, indexed UInt, indexed UInt)
-  event Noted(indexed address)
+  event Changed(UInt, address, UInt, UInt)
+  event Cancelled(address, UInt, UInt)
+  event Noted(address)
   event Checked()
   error Full(UInt)
 
@@ -12,17 +12,21 @@ contract Registration {
     require seats <= 10000 - taken else Full(10000 - taken)
     let total = taken + seats
     taken = total
-    emit Changed(taken, msg.sender, total, id)
-    emit Noted(msg.sender)
+    emit Changed(taken, caller, total, id)
+    emit Noted(caller)
     return total
   }
 
   external cancel(id: UInt, seats: UInt) {
     taken -= seats
-    emit Cancelled(msg.sender, id, seats)
+    emit Cancelled(caller, id, seats)
   }
 
   external ping() {
     emit Checked()
+  }
+  abi {
+    event Changed(uint256, indexed address, uint256, indexed uint256)
+    event Cancelled(indexed address, indexed uint256, indexed uint256)
   }
 }

@@ -1,11 +1,11 @@
 contract LiquidityToken {
-  entity Provider(owner: address) { units: Nat }
-  relation limit(Provider, Provider): Nat
-  state shares: Nat
-  invariant sum(Provider.units) = shares
+  entity Provider(owner: address) { units: UInt }
+  relation limit(Provider, Provider): UInt
+  state shares: UInt
+  invariant sum(Provider.units) == shares
 
-  event Transfer(indexed address, indexed address, Nat)
-  event Approval(indexed address, indexed address, Nat)
+  event Transfer(address, address, UInt)
+  event Approval(address, address, UInt)
 
   external view name() = bytes32("Uniswap V1")
   external view symbol() = bytes32("UNI-V1")
@@ -14,28 +14,28 @@ contract LiquidityToken {
   external view balanceOf(owner: Provider) = owner.units
   external view allowance(owner: Provider, spender: Provider) = limit(owner, spender)
 
-  transition move(src: Provider, dst: Provider, amount: Nat) {
+  transition move(src: Provider, dst: Provider, amount: UInt) {
     require amount <= src.units
     src.units = ?
     dst.units += amount
   }
 
-  external transfer(to: Provider, amount: Nat) {
-    let sender = Provider(msg.sender)
+  external transfer(to: Provider, amount: UInt) {
+    let sender = Provider(caller)
     move(sender, to, amount)
     emit Transfer(sender, to, amount)
     return true
   }
 
-  external approve(spender: Provider, amount: Nat) {
-    let owner = Provider(msg.sender)
+  external approve(spender: Provider, amount: UInt) {
+    let owner = Provider(caller)
     limit(owner, spender) = amount
     emit Approval(owner, spender, amount)
     return true
   }
 
-  external transferFrom(owner: Provider, to: Provider, amount: Nat) {
-    let spender = Provider(msg.sender)
+  external transferFrom(owner: Provider, to: Provider, amount: UInt) {
+    let spender = Provider(caller)
     move(owner, to, amount)
     require amount <= limit(owner, spender)
     limit(owner, spender) -= amount

@@ -1,10 +1,10 @@
 contract Shares {
   entity Wallet(owner: address) { balance: UInt }
   state supply: UInt
-  invariant sum(Wallet.balance) = supply
+  invariant sum(Wallet.balance) == supply
 
   constructor() {
-    let user = Wallet(msg.sender)
+    let user = Wallet(caller)
     user.balance = 1000000000000000000000000
     supply = 1000000000000000000000000
   }
@@ -13,19 +13,19 @@ contract Shares {
   external view balanceOf(who: Wallet) = who.balance
   external mint(amount: UInt) {
     require amount <= (2^256 - 1) - supply
-    let user = Wallet(msg.sender)
+    let user = Wallet(caller)
     user.balance += amount
     supply += amount
   }
 
   external burn(amount: UInt) {
-    let user = Wallet(msg.sender)
+    let user = Wallet(caller)
     user.balance -= amount
     supply -= amount
   }
 
   external transfer(to: Wallet, amount: UInt) {
-    let user = Wallet(msg.sender)
+    let user = Wallet(caller)
     require amount <= user.balance
     user.balance -= amount
     to.balance += amount

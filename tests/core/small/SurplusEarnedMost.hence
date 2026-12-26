@@ -5,7 +5,7 @@ contract SurplusEarnedMost {
   state assets, supply: uint96
   state open: bool
   state period: uint32
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant assets >= supply
   invariant !open || assets > supply
   invariant period > 0

@@ -18,13 +18,13 @@ contract SavingsRate {
   // The interest for one second, in units of 10^-27.
   state rate: UInt
   state updated: uint64
-  invariant sum(Saver.shares) = shares
+  invariant sum(Saver.shares) == shares
   invariant shares <= 2^112
   invariant index >= ONE && index <= 2^128
   invariant rate <= 10^20
 
-  event Deposited(indexed address, UInt, UInt)
-  event Withdrawn(indexed address, UInt, UInt)
+  event Deposited(address, UInt, UInt)
+  event Withdrawn(address, UInt, UInt)
   event Rate(UInt)
   error NotOwner()
 

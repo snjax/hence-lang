@@ -16,7 +16,7 @@ contract SealedBids {
   state bidsEnd, showEnd: uint256
   state held: uint256
   state settled: bool
-  invariant sum(Bidder.deposit) = held
+  invariant sum(Bidder.deposit) == held
   invariant second <= best
   invariant bidsEnd <= showEnd
 

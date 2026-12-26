@@ -21,8 +21,8 @@ contract OrderBook {
   state bidder, asker: address
   state bidPrice, bidAmount, bidMoney: UInt
   state askPrice, askAmount: UInt
-  invariant sum(Trader.base) = owedBase
-  invariant sum(Trader.quote) = owedQuote
+  invariant sum(Trader.base) == owedBase
+  invariant sum(Trader.quote) == owedQuote
   invariant bidPrice <= most && bidAmount <= most && askPrice <= most && askAmount <= most
   // The money behind the bid is enough for all that it buys.
   invariant bidPrice * bidAmount <= lot * bidMoney

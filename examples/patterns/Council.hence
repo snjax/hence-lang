@@ -11,11 +11,11 @@ contract Council {
   state member: address[Seat]
   // `planned` is the ether of all open payments.
   state count, planned: uint256
-  invariant sum(Payment.amount) = planned
+  invariant sum(Payment.amount) == planned
   invariant each p: Payment, count > p || p.amount == 0
 
-  event Proposed(UInt, indexed address, UInt)
-  event Paid(UInt, indexed address, UInt)
+  event Proposed(UInt, address, UInt)
+  event Paid(UInt, address, UInt)
 
   constructor(members: address[Seat]) {
     require members[first] != members[second] && members[second] != members[third] && members[first] != members[third] else "each member has one seat"

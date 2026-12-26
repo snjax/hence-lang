@@ -9,7 +9,7 @@ contract OneVirtualShare {
   entity Holder(owner: address) { shares: UInt }
   state asset: Asset
   state assets, supply: UInt
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant assets <= limit && supply <= limit
   invariant nondecreasing((assets + 1) / (supply + 1))
 
@@ -42,8 +42,8 @@ contract OneVirtualShare {
     assets += amount
   }
 
-  event Deposit(indexed address, UInt, UInt)
-  event Withdraw(indexed address, UInt, UInt)
+  event Deposit(address, UInt, UInt)
+  event Withdraw(address, UInt, UInt)
 
   constructor(token: Asset) { asset = token }
 

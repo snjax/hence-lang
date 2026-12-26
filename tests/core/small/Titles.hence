@@ -26,7 +26,7 @@ contract Titles {
     return before
   }
   external sign(nick: String[33]) {
-    visit(User(msg.sender), nick)
+    visit(User(caller), nick)
   }
   external view nickOf(u: User) = u.nick
   external view same(text: String[70]) = text == title

@@ -3,7 +3,7 @@
 contract EachBelowUnknown {
   entity Member(owner: address) { units: uint256 }
   state total: uint256
-  invariant sum(Member.units) = total
+  invariant sum(Member.units) == total
   invariant each m: Member, m.units <= total
 
   external join(n: UInt) {
