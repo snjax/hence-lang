@@ -1,0 +1,76 @@
+// Lends ether against ether of other people. A debt grows with a common index, so interest needs no loop over the debtors.
+contract Loan {
+  const ONE = 10^18
+  // About 5 % a year: 1585489599 * 365 days / 10^18 = 0.05.
+  const RATE = 1585489599
+
+  entity Debtor(who: address) {
+    // The debt in units that stay the same while the index grows.
+    units: UInt
+    pledge: uint256
+  }
+  state owner: address
+  state cash: uint256
+  state total, index: UInt
+  state last: uint256
+  invariant sum(Debtor.units) = total
+  invariant ONE <= index && index <= 2^96
+  invariant total <= 2^112
+
+  constructor() {
+    owner = caller
+    index = ONE
+    last = now
+  }
+
+  function current() = index + index * RATE * (now - last) / ONE
+
+  transition accrue() {
+    require current() <= 2^96
+    index = current()
+    last = now
+  }
+
+  external view debtOf(d: Debtor) {
+    let debt = min ? { debt * ONE >= d.units * current() }
+    return debt
+  }
+
+  external payable fund() { cash += paid }
+
+  external payable pledge() { Debtor(caller).pledge += paid }
+
+  // A debt is at most half of the pledge.
+  external borrow(amount: UInt) {
+    accrue()
+    let me = Debtor(caller)
+    let units = min ? { units * current() >= amount * ONE }
+    require total + units <= 2^112 && amount <= cash else "not enough"
+    require 2 * (me.units + units) * current() <= me.pledge * ONE else "pledge more"
+    me.units += units
+    total += units
+    cash -= amount
+    send(caller, amount)
+  }
+
+  external payable repay() {
+    accrue()
+    let me = Debtor(caller)
+    let units = max ? { units * current() <= paid * ONE }
+    require units <= me.units else "more than the debt"
+    me.units -= units
+    total -= units
+    cash += paid
+  }
+
+  external withdraw(amount: UInt) {
+    accrue()
+    let me = Debtor(caller)
+    require amount <= me.pledge else "not covered"
+    require 2 * me.units * current() <= (me.pledge - amount) * ONE else "the debt needs it"
+    me.pledge -= amount
+    send(caller, amount)
+  }
+
+  abi { view cash, index, unitsOf = Debtor.units, pledgeOf = Debtor.pledge }
+}

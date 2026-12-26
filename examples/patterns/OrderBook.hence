@@ -1,0 +1,60 @@
+import "../core/tokens/ERC20.hence"
+
+// People offer tokens for ether at a price of their own. Everybody can take an offer, whole or in part.
+contract OrderBook {
+  endpoint Asset using ERC20
+  const ONE = 10^18
+
+  entity Offer(id: UInt) {
+    seller: address
+    left: uint256
+    // Wei for a whole token of 10^18 units.
+    price: UInt
+  }
+  state asset: Asset
+  state count: uint256
+  // The tokens of all offers.
+  state held: uint256
+  invariant sum(Offer.left) = held
+  // Nobody has written into the offers that do not exist yet.
+  invariant each o: Offer, count > o || o.left == 0
+  invariant each o: Offer, o.price <= 2^96
+
+  event Made(indexed UInt, indexed address, UInt, UInt)
+  event Taken(indexed UInt, indexed address, UInt, UInt)
+
+  constructor(token: Asset) { asset = token }
+
+  external make(amount: UInt, price: UInt) {
+    require amount > 0 && price > 0 && price <= 2^96
+    let offer = Offer(count)
+    receive amount of asset
+    offer.seller = caller
+    offer.left = amount
+    offer.price = price
+    held += amount
+    count += 1
+    emit Made(count, caller, amount, price)
+    return count
+  }
+
+  external payable take(offer: Offer, amount: UInt) {
+    require amount > 0 && amount <= offer.left else "not so many"
+    let cost = min ? { cost * ONE >= amount * offer.price }
+    require paid == cost else "wrong payment"
+    offer.left -= amount
+    held -= amount
+    pay amount of asset
+    send(offer.seller, cost)
+    emit Taken(offer, caller, amount, cost)
+  }
+
+  external cancel(offer: Offer) {
+    require caller == offer.seller else "not your offer"
+    offer.left = 0
+    held -= offer.left
+    pay offer.left of asset
+  }
+
+  abi { view sellerOf = Offer.seller, leftOf = Offer.left, priceOf = Offer.price }
+}

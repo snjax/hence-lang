@@ -1,0 +1,49 @@
+// Deals between two people. The buyer pays ether and releases it when the goods have arrived. The seller can give it back,
+// and after the deadline the buyer can take it back.
+contract Escrow {
+  enum Stage { none, open, closed }
+  entity Deal(id: UInt) {
+    buyer, seller: address
+    amount, deadline: uint256
+    stage: Stage
+  }
+  state count: uint256
+
+  event Opened(indexed UInt, indexed address, indexed address, UInt)
+  event Closed(indexed UInt, indexed address)
+
+  external payable open(seller: address, deadline: UInt) {
+    require paid > 0 && seller != zero && deadline > now
+    let deal = Deal(count)
+    deal.buyer = caller
+    deal.seller = seller
+    deal.amount = paid
+    deal.deadline = deadline
+    deal.stage = open
+    count += 1
+    emit Opened(count, caller, seller, paid)
+    return count
+  }
+
+  transition close(deal: Deal, to: address) {
+    require deal.stage == open else "not open"
+    deal.stage = closed
+    send(to, deal.amount)
+    emit Closed(deal, to)
+  }
+
+  external release(deal: Deal) {
+    require caller == deal.buyer else "not the buyer"
+    close(deal, deal.seller)
+  }
+
+  external giveBack(deal: Deal) {
+    require caller == deal.seller else "not the seller"
+    close(deal, deal.buyer)
+  }
+
+  external takeBack(deal: Deal) {
+    require caller == deal.buyer && now > deal.deadline else "not yet"
+    close(deal, deal.buyer)
+  }
+}
