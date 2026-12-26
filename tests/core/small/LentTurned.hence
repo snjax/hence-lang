@@ -1,0 +1,18 @@
+// REFUSED condition
+// The loan is written with the borrower first, so the sum of the lender stays and the count of the lender grows.
+contract LentTurned {
+  entity Person(who: address) { out: UInt }
+  relation lent(Person, Person): UInt
+  invariant each p: Person, sum q in Person { lent(p, q) } == p.out
+  invariant each p: Person, p.out <= 2^200
+  external lend(to: Person, amount: UInt) {
+    require Person(caller).out + amount <= 2^200
+    lent(to, Person(caller)) += amount
+    Person(caller).out += amount
+  }
+  external forgive(to: Person, amount: UInt) {
+    require amount <= lent(Person(caller), to)
+    lent(Person(caller), to) -= amount
+    Person(caller).out -= amount
+  }
+}

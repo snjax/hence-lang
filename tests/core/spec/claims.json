@@ -980,6 +980,14 @@
   "20 proved",
   "21 proved"
  ],
+ "tests/core/small/LentPairs.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/small/LentTurned.hence": [
+  "6 refuted unchecked",
+  "7 proved"
+ ],
  "tests/core/small/LevelOfThree.hence": [
   "5 proved"
  ],

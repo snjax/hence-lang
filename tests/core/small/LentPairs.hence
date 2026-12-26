@@ -1,0 +1,18 @@
+// VERIFIED
+// What a person has lent is a sum over the borrowers, and both keys of the loan are persons.
+contract LentPairs {
+  entity Person(who: address) { out: UInt }
+  relation lent(Person, Person): UInt
+  invariant each p: Person, sum q in Person { lent(p, q) } == p.out
+  invariant each p: Person, p.out <= 2^200
+  external lend(to: Person, amount: UInt) {
+    require Person(caller).out + amount <= 2^200
+    lent(Person(caller), to) += amount
+    Person(caller).out += amount
+  }
+  external forgive(to: Person, amount: UInt) {
+    require amount <= lent(Person(caller), to)
+    lent(Person(caller), to) -= amount
+    Person(caller).out -= amount
+  }
+}
