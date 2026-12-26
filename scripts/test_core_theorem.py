@@ -283,9 +283,9 @@ BIRTH = """contract {} {{
 }}
 """
 # What the constructor demands, and what a theorem about the contract is then.
-BORN = {"Nobody": ("a < b && b < a", "error"), "Particular": ("a == 1234567", "proved"),
-        # The product of two primes. The search does not find them, and nothing shows that there are none.
-        "Primes": ("1 < a && a < b && a * b == 1000000016000000063", "conditional")}
+BORN = {"Nobody": ("a < b && b < a", "error"), "Particular": ("a == 1234567 && b == a * a + 3", "proved"),
+        # The product of the primes 1234567890123456817 and 3141592653589793239. The search does not find them, and nothing shows that there are none.
+        "Primes": ("1 < a && a < b && a * b == 3878509413969702993931275206975060263", "conditional")}
 
 
 def empty(root):
