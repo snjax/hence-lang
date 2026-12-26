@@ -148,12 +148,15 @@ def Globals.resolve (g : Globals) (t : Type') : M Resolved := do
     | "bytes32" => pure ⟨⟨.bytes32,none⟩,.bytes32,.bytes32⟩
     | "String" => match t.size.bind Surface.number with
       | some n => return ⟨⟨.text n,none⟩,.text n,.string⟩
-      | none => throw "expected String[maximum length]"
+      | none => throw "a text has a greatest length, such as String[64]"
     | name => match bits "uint" name, g.enums.lookup name, g.types.lookup name with
       | some n, _, _ => pure ⟨⟨.nat,none⟩,.word n,.uint n⟩
       | _, some xs, _ => pure ⟨⟨.index name,none⟩,.index xs.length,.uint 256⟩
       | _, _, some n => pure {n.key with kind := .named name}
       | _, _, _ => throw (if name == "bytes" then "data of any length cannot be passed on yet, so there is no type bytes"
+        else if name == "string" then "a text has a greatest length, such as String[64]"
+        else if (bits "int" name).isSome then s!"no number has a sign, so there is no type {name}. Declare UInt, and \
+          write {name} in the abi section if the value travels as this type"
         else s!"unknown type {name}")
   if let some set := t.size then let _ ← g.size set
   return {base with set := t.size}
@@ -247,6 +250,11 @@ def emptyValue (k : Kind) (v : Val) : String :=
   | .bytes32, .nat, [.lit 0] => ". The empty bytes32 is `bytes32(\"\")`"
   | _, _, _ => ""
 
+/-- How many values there are, in the words of a message. -/
+def shaped : Option String → String
+  | none => "a single value"
+  | some set => if (Surface.number set).isSome then s!"a list of {set} values" else s!"one value for each member of {set}"
+
 /-- Use a value where `want` is expected. A literal can stand for a member of a finite set. -/
 def Globals.cast (g : Globals) (want : Shape) (v : Val) : M Val := do
   -- A written list `[a, b, c]` has no enumeration of its own.
@@ -255,10 +263,14 @@ def Globals.cast (g : Globals) (want : Shape) (v : Val) : M Val := do
     | some a, some b => if a == b then pure true else
       pure ((Surface.number b).isSome && (← g.size a) == (← g.size b))
     | _, _ => pure false
-  unless same do throw "a family over one enumeration is used where another shape is expected"
+  unless same do throw s!"expected {shaped want.set}, found {shaped v.set}"
   if let (.index set, .nat, [.lit n]) := (want.kind,v.kind,v.exprs) then
-    unless n < (← g.size set) do throw s!"{n} is outside {set}"
+    let size ← g.size set
+    unless n < size do throw s!"the index {n} is too large, the last one is {size-1}"
     return {v with toShape := want}
+  if let (.index set, .nat) := (want.kind,v.kind) then
+    throw (if (Surface.number set).isSome then "the index of a list has to be written out, such as x[0]. To choose with a value, use an enum in place of the length"
+      else s!"expected a member of {set}, found a number. Declare the value with the type {set}")
   unless g.fits want.kind v.kind do throw s!"expected {want.kind.print}, found {v.kind.print}{emptyValue want.kind v}"
   return {v with toShape := want}
 
@@ -365,10 +377,11 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
     | .field _ x => throw s!"unknown field {x}"
     | .at t i =>
       let v ← g.term sc n t
-      let some set := v.set | throw "only a family can be indexed"
+      let some set := v.set | throw "only a list or a value with an enum in its type has an index"
       let i ← g.cast ⟨.index set,none⟩ (← g.term sc n i)
       return value v.kind (pick (← i.one) v.exprs)
     | .app "bytes32" [.text s] => return value .bytes32 (.lit (← bytes32 s))
+    | .app "bytes32" _ => throw "bytes32(…) takes a text in quotes"
     | .app f args =>
       if let some (ps,body) := g.functions.lookup f then
         let vs ← g.given f ps (← args.mapM (g.term sc n))
@@ -413,7 +426,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
       -- Arithmetic on families is member by member.
       match x.set, y.set with
       | some a, some b =>
-        unless a == b do throw "families over different enumerations"
+        unless a == b do throw s!"{op} cannot join {shaped a} and {shaped b}"
         return {x with exprs := x.exprs.zipWith (compute o) y.exprs}
       | some _, none => return {x with exprs := x.exprs.map (compute o · (y.exprs.headD (.lit 0)))}
       | none, some _ => return {y with exprs := y.exprs.map (compute o (x.exprs.headD (.lit 0)))}
@@ -482,7 +495,7 @@ def Globals.place (g : Globals) (sc : Scope) : Nat → Term → M (Option Place)
       table s!"{type}.{f}" [v]
     | .at t i =>
       let some p ← g.place sc n t | return none
-      let some set := p.set | throw "only a family can be indexed"
+      let some set := p.set | throw "only a list or a value with an enum in its type has an index"
       let i ← g.cast ⟨.index set,none⟩ (← g.term sc n i)
       return some {p with set := none, keys := p.keys ++ [← i.one]}
     | _ => return none

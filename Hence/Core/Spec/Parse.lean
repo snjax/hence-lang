@@ -425,6 +425,7 @@ def type' : P Type' := do
           if x.toList.head?.any Char.isDigit then numeral else ident
         else ident
       expect "]"
+      if ← sees "[" then error "a type has one pair of brackets, so there are no lists of lists and no lists of texts"
       pure (some n)
     else pure none
   return ⟨name,size⟩
