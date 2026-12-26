@@ -228,10 +228,10 @@ A call that succeeds costs almost the same with both. An error can also carry a 
 
 If two methods contain the same formula, the compiler can put it into the code once. In a small pool we wrote a price twice, and then once as a [`transition`](reference/methods.md#transitions): the bytes were the same.
 
-It does not see that two different formulas always have the same answer. If a deposit and a withdrawal need the same number, describe it with the same condition in both, best in one `transition` with a name. In a trial with [3pool](../examples/core/ThreePool.hence), one shared transition in place of three similar conditions saved 820,749 of 3,790,978 gas for the deployment and 2,106 to 6,900 in each call that uses it, and all calls of the test gave the same answers. This is a measurement, and the variant has no certificate yet.
+It does not see that two different formulas always have the same answer. If a deposit and a withdrawal need the same number, describe it with the same condition in both, best in one `transition` with a name. In [3pool](../examples/core/ThreePool.hence) the transition `released` takes the place of three similar conditions. That made the deployment cheaper by 821,611 of 3,577,886 gas, and no successful call of our test dearer.
 
-**Let the transition return the finished number,** such as the payout, and not a step on the way that each caller has to continue. In the same trial the second form made the calls dearer.
-<!-- perf-spec, 26 December, on 37517d5c6, next/perf.md: compiled, all paths of four methods proved. Not in an accepted source. Returning the raw solution made the 30 calls 40,009 dearer than the finished quantity did. -->
+**Let the transition return the finished number,** such as the payout, and not a step on the way that each caller has to continue. In a trial with 3pool the second form saved almost as much for the deployment, but the 30 calls of our test cost 40,009 gas more than with three separate conditions.
+<!-- next/perf.md, 26 December. The deployment: perf-lead on 507ac526c with `--clock 64`, two histories. This changes when the searches of all methods share their code (after batch 4): then `released` saves only 190,985, and a call costs 450 more on average. It stays in the source because it is the clearer text (team-lead). The second form: perf-spec on 37517d5c6, 784,316 less for the deployment, 30 calls 40,009 dearer than the unchanged pool (2,507,551) and 71,238 dearer than `released`. -->
 
 ## Ask first what usually decides
 
