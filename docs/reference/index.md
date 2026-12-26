@@ -53,11 +53,11 @@ These words belong to the language and cannot be names:
 | `call`, `create`, `during`, `endpoint`, `interface`, `send` | [Calls to other contracts](calls.md) |
 | `const`, `curve`, `function`, `if`, `then`, `else`, `in`, `self`, `true`, `false`, `zero` | [Expressions](expressions.md) |
 | `constructor`, `contract`, `entity`, `relation`, `state` | [Contracts and state](state.md) |
-| `except` | [Contracts and state](state.md#take-over-another-contract) and [Upgrades](upgrades.md) |
 | `each` | [Methods](methods.md#repeat-for-a-finite-set) and [Invariants](invariants.md) |
 | `emit`, `external`, `let`, `payable`, `receive`, `require`, `return`, `transition`, `view`, `where` | [Methods](methods.md) |
 | `enum` | [Types](types.md) |
 | `error`, `event`, `indexed` | [ABI](abi.md) |
+| `except` | [Contracts and state](state.md#take-over-another-contract), [Upgrades](upgrades.md) and [Properties](../checking/properties.md) |
 | `invariant` | [Invariants](invariants.md) |
 
 These words have a meaning in one place, and are free as names everywhere else:

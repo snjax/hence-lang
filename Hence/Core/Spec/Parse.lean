@@ -340,7 +340,7 @@ def operators' (level : Nat) (x : Term) : Nat → P Term
   | 0 => error "expression is too long"
   | n+1 => do
     if let some (.mark op) ← ahead then
-      if strength op == some 3 then error "comparisons cannot be chained"
+      if strength op == some 3 then error "comparisons cannot be chained. Write a < b && b < c for a < b < c"
     operators level x n
 
 def atom : Nat → P Term
