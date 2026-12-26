@@ -133,7 +133,7 @@ theorem unpack_pack (bs : List Nat) (small : ∀ b ∈ bs, b < 256) : unpack (pa
     have low : c < 256 := small c (by simp)
     have step : pack (c :: cs).reverse = 256 * pack cs.reverse + c + 1 := by
       unfold pack; rw [List.reverse_cons,List.foldl_append]; rfl
-    rw [unpack,step,if_neg (by omega),Nat.add_sub_cancel,show (256 * pack cs.reverse + c) / 256 = pack cs.reverse by omega,
+    rw [unpack,step,ite_eq_right (by omega),Nat.add_sub_cancel,show (256 * pack cs.reverse + c) / 256 = pack cs.reverse by omega,
       show (256 * pack cs.reverse + c) % 256 = c by omega,ih,List.reverse_cons,List.map_append]
     rfl
 
