@@ -316,7 +316,7 @@ hence theorem --package Built
 
 The command verifies the package again. If the package was built from another source of the same contract, the report says so, and the package adds nothing to the theorem. Otherwise the report names the creation code and the runtime code for which the theorem holds, and counts what this rests on. If the contract relies on another certified one, give the package of that one with a second `--package`. What the contract assumes about the answers of others stands in the report, since nobody has proved it. The code of a contract with `upgradeable` can be replaced, so `--package` refuses it so far.
 
-For a contract with [`during`](../reference/calls.md), the calls in `c.inside` are the real ones too. This needs a source in which every key of a table is certainly below 2^256. `count + 1` may be larger, so declare `count` as `uint256` and store the number before you use it: `let id = count + 1`, then `count = id`. The report tells you if this is missing.
+For a contract with [`during`](../reference/calls.md), the calls in `c.inside` are the real ones too. This needs a source in which every key of a table is certainly below 2^256. `count + 1` may be larger, so declare `count` as `uint256` and store the number before you use it: `let id = count + 1`, then `count = id`. The report tells you if this is missing. Bytecode that Hence has not compiled may let others in without a lock. Such a contract takes plain ether at that time too, if it has a `receive`, and no history has such a payment during a call. Then the report gives this as the reason why the theorem doesn't reach the bytecode.
 
 ## In a Lean project of your own
 

@@ -1326,6 +1326,31 @@ def built(source, target, *more):
     return target
 
 
+def lifted(code, root):
+    """The package of code that Hence has not made, from tests/unlocked, and its source in a project."""
+    source = write(root, {"Till.hence": (ROOT / f"tests/unlocked/specs/{code}.hence").read_text()}) / "Till.hence"
+    lift = [sys.executable, "-B", "-m", "backend.lift"]
+    work = root / "work"
+    for args in (["lift", ROOT / f"tests/unlocked/code/{code}", "-o", work], ["link", work, source, "-o", root / "out"]):
+        if args[0] == "link":
+            (work / "link.json").write_text(json.dumps({"gas": {("pass" if code == "pass" else "take") + "(uint256)": 200000}}))
+        done = subprocess.run([*lift, *args], cwd=ROOT, text=True, capture_output=True)
+        need(done.returncode == 0, f"{code}: {done.stdout}{done.stderr}")
+    write(root, {"theorems/Same.lean": "import Hence.Theory\nopen Hence.Core Spec\nhence_import Till from \"../Till.hence\"\ntheorem same (h : Life Till.spec) : h.me = h.me := rfl\n"})
+    return root / "out"
+
+
+def unlocked(root):
+    """Two contracts without a lock that let others in. The second takes plain ether also at that time, and no history has that."""
+    for code, holds in (("till", True), ("pass", False)):
+        package = lifted(code, root / code)
+        done, found, said = run(root / code, "--package", package)
+        need(found and "theorems" in found, f"{code}: {done}, {said}")
+        [row] = found["theorems"][0]["packages"]
+        need(row["holds"] is holds, f"{code}: {done}, {said}")
+        need(holds or "it takes ether by `receive`" in row["why"], f"the reason: {row}")
+
+
 def packages(root):
     """Down to the bytecode, only for the contract that the theorem is about."""
     package = built(root / "Count.hence", root / "Count")
@@ -1669,7 +1694,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, disguised=disguised, unreadable=unreadable, missing=missing, together=together, answers=answers, itself=itself, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed, seeming=seeming, parts=parts_of_a_table)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, unlocked=unlocked, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, disguised=disguised, unreadable=unreadable, missing=missing, together=together, answers=answers, itself=itself, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed, seeming=seeming, parts=parts_of_a_table)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.
