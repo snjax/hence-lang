@@ -80,6 +80,12 @@ def idle(w, known):
     return None if None in prices else max(prices)
 
 
+def paid(tree):
+    """Whether the code takes ether. If it does not, that is the first thing it looks at."""
+    c = tree.end[1] if tree.end[0] == "if" else ()
+    return c != ("callvalue",) and not (c and c[0] == "or" and ("callvalue",) in c)
+
+
 def lift(runtime, build):
     """What is in lift.json, and the tree of each method."""
     rows = families.fixed(build)
@@ -101,10 +107,9 @@ def lift(runtime, build):
     reverts, calls, heads = {}, {}, []
     for signature, t in trees.items():
         all_ = list(nodes(t))
-        first = t.end[1] if t.end[0] == "if" else None
         methods.append({"signature": signature, "selector": f"0x{known[signature]:08x}" if signature in known else None, "gas": price(t),
                         "paths": sum(b.end[0] not in ("if", "loop") for b in all_),
-                        "payable": first != ("callvalue",) and not (first and first[0] == "or" and ("callvalue",) in first),
+                        "payable": paid(t),
                         **({"view": abi[signature].get("stateMutability") in ("view", "pure")} if signature in abi else {})})
         for b in all_:
             if b.end[0] == "revert":
@@ -125,7 +130,9 @@ def lift(runtime, build):
                 problems.append({"method": signature, "pc": pc, "why": f"no table has the slot {term.show(slot)}"})
             for x in m or ():
                 x.setdefault("writes" if kind == "store" else "reads", set()).add(pc)
-    out = {"format": FORMAT, "runtime": about(runtime), "methods": methods, "idle": idle(w, set(known.values())),
+    # A lock in the transient storage. The bytes behind the code can look like its instructions, so only what runs counts.
+    brief = sorted({slot for t in trees.values() for (kind, _, slot, _) in families.accesses(t) if kind[0] == "t" and isinstance(slot, int)})
+    out = {"format": FORMAT, "transient": brief, "runtime": about(runtime), "methods": methods, "idle": idle(w, set(known.values())),
            "tables": [{**{k: t[k] for k in ("name", "type", "root", "offset", "shift", "bits")}, "steps": [step(x) for x in t["steps"]],
                        "keys": list(t["keys"]), "reads": sorted(t.get("reads", ())), "writes": sorted(t.get("writes", ()))} for t in tables],
            "fixed": [{"key": k, **x} for k, x in rows.items()], "heads": heads, "reverts": sorted(reverts.values(), key=lambda r: (r["pc"], r["method"])), "calls": sorted(calls.values(), key=lambda c: c["pc"]),
@@ -204,4 +211,5 @@ def hints(lifted, spec, link, runtime, creation):
     return {"format": "hence-core-hints/1", "name": spec["name"], "runtime": about(runtime),
             "creation": about(creation) | {"runtimeOffset": where, "argsOffset": len(creation)}, "layout": layout, "places": places,
             "methods": methods, "idle": link.get("idle", lifted["idle"]), "cuts": link.get("cuts", []), "loops": link.get("loops", []), "functions": [],
+            "lock": link.get("lock", {"slot": lifted["transient"][0], "windows": []} if lifted["transient"] else None),
             "calls": lifted["calls"], "lines": [], **({"receive": {"gas": {"max": gas["receive()"]}}} if "receive()" in gas else {}), **({"example": link["example"]} if "example" in link else {})}

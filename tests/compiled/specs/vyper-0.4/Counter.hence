@@ -6,7 +6,7 @@ contract Counter {
 
   event Bumped(indexed address, uint256)
 
-  constructor() {}
+  constructor() payable {}
 
   external bump(by: uint256): uint256 {
     require by > 0 else "zero"

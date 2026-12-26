@@ -8,7 +8,7 @@ import itertools
 
 from ..core.evm import selector, topic
 from . import families, term
-from .files import fails, reason
+from .files import fails, paid, reason
 from .memory import Memory, word
 from .term import WORD, mask, op, signed
 from .walk import Block
@@ -598,7 +598,7 @@ class Draft:
         self.outputs, self.building, self.current = [], True, "Constructor"
         body = self.block(tree, Path(self, self.arguments(m)[0]), "    ")
         self.building = False
-        head = f"  {'payable ' if m.get('stateMutability') == 'payable' else ''}constructor({', '.join(self.arguments(m)[1])})"
+        head = f"  constructor({', '.join(self.arguments(m)[1])}){' payable' if paid(tree) else ''}"
         return [f"{head} {{", *body, "  }"] if body else [f"{head} {{}}"]
 
     @staticmethod

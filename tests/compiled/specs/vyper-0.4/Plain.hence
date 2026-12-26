@@ -5,7 +5,7 @@ contract Plain {
   // So `undo` never reverts.
   invariant last <= total
 
-  constructor() {}
+  constructor() payable {}
 
   external put(x: uint256): uint256 {
     require x > 0 else "zero"
