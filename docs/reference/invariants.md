@@ -181,7 +181,7 @@ Three limits have to do with the records that nobody has used. There are more of
 
 **An unused record adds nothing.** So the expression has to be `0` if all its fields are `0`. In the count above `t.owner != zero` is needed for this reason. Without it every number that no token has would count for the owner `zero`.
 
-**An unused record has a value.** `units(p, k) * (10 / k)` is refused for a number `k`: at `k = 0` it divides by zero, and then the sum has no value in any state.
+**An unused record has a value.** `units(p, k) * (10 / k)` is refused for a number `k`: `k = 0` is a key like any other, and there it divides by zero. So the sum would have no value in any state. Write `if k == 0 then 0 else 10 / k`.
 
 **Every field in the sum has all of its keys.** `units(p, who) * p.price` is refused, because a new price would change the summands of all people at once. Write `p.price` on the other side of `==`.
 

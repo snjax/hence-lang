@@ -2319,16 +2319,16 @@ All fields of an unused record are zero. A choice gives it a value.
   }
 ```
 
-### `for a k that nobody has written to this can be without a value, because it divides by a number that can be zero or subtracts one that can be greater`
+### `with 0 for every key this has no value, because it divides by zero or subtracts too much`
 
-A sum over `k` has a summand for every `k`, also for zero. If one of them has no value, the sum has none, and the invariant is false in every state.
+A sum over `k` has a summand for every `k`, also for `0`. If one of them has no value, the sum has none, and the invariant is false in every state. A choice gives it a value.
 
 ```diff
   contract A {
     entity Pool(id: uint256) { total: uint256 }
     relation units(Pool, uint256): uint256
 -   invariant each p: Pool, sum k in uint256 { units(p, k) * (10 / k) } == p.total
-+   invariant each p: Pool, sum k in uint256 { units(p, k) * (10 / (k + 1)) } == p.total
++   invariant each p: Pool, sum k in uint256 { units(p, k) * (if k == 0 then 0 else 10 / k) } == p.total
   }
 ```
 
