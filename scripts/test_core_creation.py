@@ -58,7 +58,8 @@ def title(node, a, _):
 # inside of the bytes takes 32 of them. An image without it verifies.
 # Nor does it matter whether the place of the string has a limit of 2^64 or of 2^255: behind each of these places
 # there is no byte, since a creation code has at most 49152 (EIP-3860), and the check of the end refuses it. SAME has
-# this image, which has to verify. Without any limit the end could wrap around 2^256.
+# this image, which has to verify. An image without any limit is no wrong one either, although the prover refuses it: where
+# the end wraps around 2^256, the length begins with the last bytes of the code itself and is far above 40.
 CASES = {
     "examples/core/external/OpenShop.hence": (
         feed, FEED,
@@ -74,9 +75,8 @@ CASES = {
         {"no argument": b"", "one byte too few": words(32)[:-1], "no string": words(32), "a string that ends behind the last byte": string(32, length=33),
          "a string that begins behind the last byte": words(4096), "a string at 2^64": words(2**64, 7) + TEXT,
          "a string at 2^256 - 32": words(2**256 - 32, 7) + TEXT, "a string that is too long for its type": string(32, b"x" * 41)},
-        # PUSH1 64, SHR. PUSH2 SIZE, CODESIZE, SUB. PUSH1 40, DUP3, GT.
-        {"a string at any place": lambda size: (b"\x60\x40\x1c", b"\x60\x00\x02"),       # MUL by 0 in the place of SHR
-         "a string that ends one byte behind the last byte": lambda size: (
+        # PUSH2 SIZE, CODESIZE, SUB. PUSH1 40, DUP3, GT.
+        {"a string that ends one byte behind the last byte": lambda size: (
              b"\x61" + size + b"\x38\x03", b"\x61" + (int.from_bytes(size) - 1).to_bytes(2) + b"\x38\x03"),
          "a string that ends behind the last byte": lambda size: (b"\x61" + size + b"\x38\x03", b"\x61\0\0\x38\x03"),
          "a string that is too long for its type": lambda size: (b"\x60\x28\x82\x11", b"\x60\x29\x82\x11")}),
@@ -91,8 +91,6 @@ CASES = {
 
 # Another check that refuses the same bytes. Such an image is no wrong one, so it has to verify, and on Anvil it does the same.
 SAME = {"tests/core/small/Caption.hence": {"a limit of 2^255 for the place of the string": lambda size: (b"\x60\x40\x1c", b"\x60\xff\x1c")}}
-# An altered image that Anvil shows to be wrong: it accepts these malformed bytes.
-SHOWN = {"a string that ends one byte behind the last byte": string(32, length=33)}
 
 
 def altered(package, folder, change):
@@ -169,8 +167,8 @@ def main():
                              f"{name}: a creation with {what}{image} does not store its argument")
                     for what, data in bad.items():
                         need(list(create(node, code, data)) == [None, None], f"{name}: a creation with {what}{image} succeeds")
-                for what in wrong.keys() & SHOWN.keys():
-                    need(None not in create(node, wrong[what], SHOWN[what]), f"{name}: the image that takes {what} is not wrong on Anvil")
+                for what, code in wrong.items():      # a wrong image creates the contract with malformed bytes, by a transaction and in the factory
+                    need(any(None not in tuple(create(node, code, data)) for data in bad.values()), f"{name}: the image that takes {what} is not wrong on Anvil")
             made += 2 * (1 + len(same)) * (len(good) + len(bad))
         tasks.append(endless(Path(tmp)))
         parallel(tasks + right, 2)
