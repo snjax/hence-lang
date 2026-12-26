@@ -167,9 +167,8 @@ structure Counterexample where
   /-- The line of the source that these calls break, if it is an invariant. -/
   rule : Option Nat := none
 
-/-- Whether a reader has to know the block times. The text of the specification names the block time like this. -/
-def Story.dated (p : Core.Spec) (t : Story) : Bool :=
-  t.entries.any (·.ctx.time != t.creator.time) || (p.json.compress.splitOn "\"time\"").length > 1
+/-- Whether a reader has to know the block times. -/
+def Story.dated (p : Core.Spec) (t : Story) : Bool := t.entries.any (·.ctx.time != t.creator.time) || usesTime p
 
 def Counterexample.broken (x : Counterexample) : String :=
   if let some w := x.plain then w else

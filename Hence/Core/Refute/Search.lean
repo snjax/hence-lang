@@ -1,5 +1,6 @@
 import Hence.Core.Refute.Run
 import Hence.Core.Refute.Story
+import Hence.Core.Spec.Export
 import Std.Data.HashMap
 
 /-!
@@ -191,6 +192,9 @@ def called : Body → List (String × String)
   | .branch _ _ x y rest => called x ++ called y ++ called rest
   | .inline _ _ _ _ x rest => called x ++ called rest
 
+/-- The contract uses the block time. The text of the specification names it like this. -/
+def usesTime (p : Core.Spec) : Bool := (p.json.compress.splitOn "\"time\"").length > 1
+
 structure Setup where
   arena : Arena
   ways : Array Way
@@ -260,12 +264,22 @@ def argument (s : Setup) (near : Array Place × Array Place) (who : Nat) (slot :
   | .index n => return .lit (← below n)
   | _ => number s near
 
+/-- How long somebody waits. A contract compares the time with something it has stored, or with that and a period from its source.
+What matters happens at that second, just before it or just after it. -/
+def delay (s : Setup) (w : World) : Rand Nat := do
+  let mut ends := #[]
+  for (_,x) in w.hosts do for (_,v) in x.store do
+    if 10^8 < v then for t in #[v] ++ s.known.map (v + ·) do
+      if w.time ≤ t && t < w.time + 10^10 && !ends.contains t then ends := ends.push t
+  if !ends.isEmpty && (← chance 60) then return (← among ends 0) + (← among #[0,1,2] 1) - 1 - w.time
+  among #[1,3600,86400,31536000] 1
+
 def Way.move (s : Setup) (w : World) (y : Way) (who : Nat) : Rand Move := do
   let near := places w who
   let args ← y.slots.mapM (argument s near who)
   let paid ← number s near
   let later ← chance 15
-  let wait ← among #[1,3600,86400,31536000] 1
+  let wait ← delay s w
   let told ← if s.asked > 0 && (← chance 30) then (Array.range s.asked).mapM fun _ => number s near else pure #[]
   return ⟨who,y.target,y.method,if y.payable then paid else .lit 0,args,if later then wait else 0,told,1⟩
 
@@ -315,7 +329,7 @@ def back (s : Setup) (x : Course) : Rand (Option (Way × Move)) := do
   let got := x.world.got.toArray.filterMap fun ((a,b),_) => if b = who then some (Place.got a b) else none
   if !numbers.isEmpty && !got.isEmpty then
     out := out.setIfInBounds (numbers[← below numbers.size]?.getD 0) (.part (← among got .time) 1 1 0 0)
-  let wait ← among #[0,0,0,1,86400,31536000] 0
+  let wait ← if ← chance 50 then pure 0 else delay s x.world
   return some (y,⟨who,y.target,y.method,.lit p.deed.value,out,wait,#[],1⟩)
 
 /-- A move that succeeds, after a few tries. -/
@@ -450,7 +464,7 @@ def improve (s : Setup) (pool : Pool) (l : Line) (tries : Nat) : Rand (Line × P
       if k = count && m.value == .lit 0 && count > 0 then below count else pure (if k ≤ count then k else k+1)
     let m' ← if k < count then pure {m with args := m.args.set! k (← tuned m.args[k]!)}
       else if k = count then pure {m with value := ← tuned m.value}
-      else if k = count+1 then pure {m with wait := ← among #[0,m.wait*2,m.wait/2,m.wait+86400,31536000] 0}
+      else if k = count+1 then pure {m with wait := ← among #[0,m.wait*2,m.wait/2,m.wait+86400,31536000,m.wait+1,m.wait-1] 0}
       else pure {m with told := m.told.set! (k-count-2) (← tuned (m.told[k-count-2]?.getD (.lit 1)))}
     if m' == m then continue
     let (l',_) := replay s.arena {l with moves := l.moves.set! i m'}
@@ -617,7 +631,10 @@ def mostCalls : Nat := 4096
 whether `mostCalls` of them would break the statement if each one brings as much as these. Where that is so, 64 and 512 calls have to
 say the same, because for example nobody can sell their shares again and again. In the end there are no more calls than needed. -/
 def multiplied (s : Setup) (l : Line) (tries : Nat) : Rand Line := do
+  -- One attempt must not take the time of the whole search.
+  let mut left := 20000
   for _ in [0:tries] do
+    if left = 0 then break
     -- What one call takes to be small is large for another, so each amount has its own order of magnitude.
     let (l,_) := replay s.arena {l with moves := ← l.moves.mapM fun m => do m.redrawn s (10 ^ (← below 10))}
     if l.score > 0 then return l
@@ -625,7 +642,8 @@ def multiplied (s : Setup) (l : Line) (tries : Nat) : Rand Line := do
     for i in [0:l.moves.size] do
       let mut n := 1
       let mut last := l
-      while n < mostCalls do
+      while n < mostCalls && left > 0 do
+        left := left - 8*n
         let next := play l i (8*n)
         if next.moves.size != l.moves.size || next.score ≤ last.score then break
         let hope := next.score + (next.score - last.score) * (mostCalls - 8*n : Nat) / (7*n : Nat)

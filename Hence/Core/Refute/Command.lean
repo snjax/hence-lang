@@ -235,18 +235,27 @@ def roles (p : Core.Spec) (slots : List Slot) (numbers : Rand (Array Nat)) : Ran
 def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
   let known := (constants p).toArray
   let slots := flat p.creation.inputs
+  let dated := usesTime p
   let numbers : Rand (Array Nat) := do
     let mut out := #[]
+    let dated := dated && (← chance 33)
     for s in slots do
+      -- A deadline that is still to come.
+      if dated && (s.ty matches .uint | .word _) && s.ty.bound.all (· > 2^31) && (← chance 40) then
+        out := out.push (({} : World).time + (← among (#[1,3600,86400,31536000] ++ known.filter (· < 10^9)) 1))
+        continue
       match ← number {arena := ⟨#[],#[],fun _ _ _ => true,fun _ => 0,#[],0⟩, ways := #[], known := known, addresses := #[], asked := 0} (#[],#[]) with
       | .lit n => out := out.push (match s.ty.bound with | some b => n % max b 1 | none => n)
+      -- A deadline that is still to come.
+      | .part .time _ _ more _ => out := out.push (({} : World).time + more)
       | _ => out := out.push 1
     return out
   let roles ← roles p slots numbers
   let mut out := #[]
   let mut seen : List (List Nat) := []
-  for _ in [0:count*60] do
-    if out.size ≥ count then break
+  for k in [0:count*600] do
+    -- Without any beginning there is no search, so for the first one it tries longer.
+    if out.size ≥ count || (k ≥ count*60 && !out.isEmpty) then break
     let creator ← among people 1
     let mut args ← numbers
     let mut purse := purses

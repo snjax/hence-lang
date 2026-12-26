@@ -12,7 +12,7 @@ ROOT = HERE.parents[2]
 sys.path.insert(0,str(ROOT/"scripts"))
 import core_solvers
 core_solvers.find()  # Lean gets the Python with Z3 by HENCE_SOLVER_PYTHON.
-SOURCES = {name: f"tests/core/refute/{name}.hence" for name in ("FairPool","BadPool","GrossPool","OpenVault","HarborLimits","QuayMarket","Chest")}
+SOURCES = {name: f"tests/core/refute/{name}.hence" for name in ("FairPool","BadPool","GrossPool","OpenVault","HarborLimits","QuayMarket","Chest","Auction")}
 SOURCES["OneVirtualShare"] = "tests/core/theorems/OneVirtualShare.hence"
 # What a developer would write about a contract C, in the words of Hence/Core/Theory/Words.lean.
 STATEMENTS = {
@@ -35,14 +35,16 @@ STATEMENTS = {
      (10000 * 365 * 86400)) * 10^18 ≤ h.now.Loan_goods l * h.price""",
  # The same without interest.
  "Principal": "∀ h : Life C.spec, ∀ l : Nat, (∀ P ∈ h.prices, P = h.price) → h.now.Loan_principal l * 10^18 ≤ h.now.Loan_goods l * h.price",
+ # The last bid comes at the very second in which the auction ends.
+ "InTime": """∀ h : Life C.spec, ∀ c ∈ h.calls, c.method = "bid" → c.time < h.now.end""",
  # The premises contradict each other as soon as somebody calls.
  "Never": "∀ h : Life C.spec, h.calls.length = 0 → h.now.assets = 0"}
 # The statement, the contract, and whether it is false. One thread with a fixed seed takes the same way every time, so only the
 # time depends on the machine. These seeds were quick in a measurement. A change of the search can need others.
-SEEDS = {"Covered":1,"Helps":8,"Lasts":9,"NoInflation":1}
+SEEDS = {"Covered":2,"Helps":2,"ManyVictims":3,"Lasts":6,"NoInflation":1}
 CASES = [("NoArbitrage","BadPool",True),("NoArbitrage","GrossPool",True),("NoArbitrage","FairPool",False),
          ("OneVictim","OpenVault",True),("OneVictim","OneVirtualShare",False),("NoInflation","OneVirtualShare",True),
-         ("ManyVictims","Chest",True),
+         ("ManyVictims","Chest",True),("InTime","Auction",True),
          ("Covered","HarborLimits",True),("Helps","HarborLimits",True),("Lasts","QuayMarket",True),("Principal","QuayMarket",False)]
 # An invariant that does not hold would hide the calls that break it from every theorem. A source, a change of it, and a part of the
 # report. Without a change nothing may be found.
