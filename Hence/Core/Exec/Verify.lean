@@ -104,7 +104,12 @@ def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
   Tactic.Solver.restore value
   -- closing the variables copies every shared term once for each depth it occurs at, and
   -- the kernel would check each copy
-  admit (.thmDecl {name, levelParams := [], type, value := ShareCommon.shareCommon' value})
+  try admit (.thmDecl {name, levelParams := [], type, value := ShareCommon.shareCommon' value})
+  catch e =>
+    if hence.core.steps.get (← getOptions) then
+      let found ← try culprit value catch e => pure (some m!"the search for the step fails: {e.toMessageData}")
+      say m!"{name} is refused by the kernel:\n{found.getD "every step alone is accepted"}"
+    throw e
 
 def define (name : Name) (type value : Expr) : MetaM Expr := do
   admit (compile := true) (.defnDecl {
