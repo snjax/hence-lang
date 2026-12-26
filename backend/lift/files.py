@@ -1,0 +1,192 @@
+"""lift.json from compiled code, and the hints of a package from lift.json, link.json and a specification.
+
+design/CoreHints.md has the format of the hints. Nobody has to trust any of these files.
+"""
+import hashlib
+import json
+from pathlib import Path
+
+from ..core.evm import selector
+from . import families, term, walk
+
+FORMAT = "hence-lift/1"
+
+
+def image(path):
+    """A file with code. Compilers write it with or without 0x."""
+    return bytes.fromhex(Path(path).read_text().strip().removeprefix("0x"))
+
+
+def about(code):
+    return {"size": len(code), "sha256": hashlib.sha256(code).hexdigest()}
+
+
+def memory(size):
+    words = (size+31)//32
+    return 3*words + words*words//512
+
+
+def price(b, size=0):
+    """The most gas from here on, or None if a loop has no bound. SIZE is the memory so far."""
+    size = max(size, b.size)
+    e = b.end
+    if e[0] == "if":
+        ends = [price(x, size) for x in e[2:4]]
+        return None if None in ends else b.gas + max(ends)
+    if e[0] in ("loop", "again"):
+        return None
+    return b.gas + memory(size)
+
+
+def nodes(b):
+    yield b
+    for x in b.end:
+        if isinstance(x, walk.Block):
+            yield from nodes(x)
+
+
+def reason(pieces):
+    """What a revert says."""
+    if not pieces:
+        return "empty"
+    data = b"".join(p for p in pieces if isinstance(p, bytes))
+    whole = len(pieces) == 1 and isinstance(pieces[0], bytes)
+    if whole and len(data) == 36 and data[:4] == bytes.fromhex("4e487b71"):
+        return {"panic": int.from_bytes(data[4:], "big")}
+    if whole and data[:4] == bytes.fromhex("08c379a0") and len(data) >= 68:
+        n = int.from_bytes(data[36:68], "big")
+        try:
+            return {"text": data[68:68+n].decode()}
+        except UnicodeDecodeError:
+            return "unknown"
+    if all(not isinstance(p, bytes) and p[0] == "reply" for p in pieces):
+        return {"reply": pieces[0][1]}
+    if isinstance(pieces[0], bytes) and len(pieces[0]) >= 4:
+        return {"error": "0x"+pieces[0][:4].hex()}
+    return "unknown"
+
+
+def idle(w, known):
+    """The most gas of an input that selects no method. A dispatcher compares the selector with numbers or takes a place in a
+    table from it, so neighbours of the known ones and many small numbers reach every way through it. None if one goes on into a loop."""
+    probes = {0, 2**32-1, *range(256)} | {(s+d) % 2**32 for s in known for d in (-1, 1)}
+    trees = [w.run(s) for s in sorted(probes-known)] + [w.run(s << 8, brief=True) for s in range(256)] + [w.run(None, data=False)]
+    prices = [price(t) for t in trees]
+    return None if None in prices else max(prices)
+
+
+def lift(runtime, build):
+    """What is in lift.json, and the tree of each method."""
+    w, methods, trees, problems = walk.Walk(runtime), [], {}, []
+    known = {s: int(x, 16) for s, x in build.get("methods", {}).items()}
+    if not known:
+        known = {f"0x{x:08x}": x for x in sorted(walk.constants(runtime))}
+    abi = {f"{m['name']}({','.join(i['type'] for i in m['inputs'])})": m for m in build.get("abi", []) if m.get("type") == "function"}
+    for signature, x in known.items():
+        try:
+            trees[signature] = w.run(x)
+        except walk.Lost as e:
+            problems.append({"method": signature, "pc": e.pc, "why": e.why})
+    way = families.order([a[2] for t in trees.values() for a in families.accesses(t)])
+    tables = families.tables(build, trees.values(), way)
+    reverts, calls, heads = {}, {}, []
+    for signature, t in trees.items():
+        all_ = list(nodes(t))
+        first = t.end[1] if t.end[0] == "if" else None
+        methods.append({"signature": signature, "selector": f"0x{known[signature]:08x}", "gas": price(t),
+                        "paths": sum(b.end[0] not in ("if", "loop") for b in all_),
+                        "payable": first != ("callvalue",) and not (first and first[0] == "or" and ("callvalue",) in first),
+                        **({"view": abi[signature].get("stateMutability") in ("view", "pure")} if signature in abi else {})})
+        for b in all_:
+            if b.end[0] == "revert":
+                why = reason(b.end[1])
+                reverts[b.last, json.dumps(why), signature] = {"pc": b.last, "data": why, "method": signature}
+            if b.end[0] == "loop":
+                head = b.end[1]
+                heads.append({"id": f"{signature}/loop@{head.pc}", "pc": head.pc, "kind": "loop", "method": signature, "depth": head.depth,
+                              "vars": [{"name": f"v{i}", "at": [p[0], *([p[1]] if p[0] == "stack" else [term.show(p[1]) if p[1] != 0 else 0, p[2]])][:2]
+                                        if p[0] == "stack" else ["memory", p[2]]} for i, p in enumerate(head.places)],
+                              "start": [term.show(v) for v in head.start.values()]})
+            for s in b.steps:
+                if s[0] in ("call", "create"):
+                    calls[s[1]] = {"pc": s[1], "kind": s[2][0], "method": signature}
+        for kind, pc, slot, _ in families.accesses(t):
+            m, _ = families.match(tables, slot, way)
+            if kind[0] != "t" and not m:
+                problems.append({"method": signature, "pc": pc, "why": f"no table has the slot {term.show(slot)}"})
+            for x in m or ():
+                x.setdefault("writes" if kind == "store" else "reads", set()).add(pc)
+    out = {"format": FORMAT, "runtime": about(runtime), "methods": methods, "idle": idle(w, set(known.values())),
+           "tables": [{**{k: t[k] for k in ("name", "type", "root", "offset", "shift", "bits")}, "steps": [step(x) for x in t["steps"]],
+                       "keys": list(t["keys"]), "reads": sorted(t.get("reads", ())), "writes": sorted(t.get("writes", ()))} for t in tables],
+           "heads": heads, "reverts": sorted(reverts.values(), key=lambda r: (r["pc"], r["method"])), "calls": sorted(calls.values(), key=lambda c: c["pc"]),
+           "problems": problems}
+    return out, trees
+
+
+def step(s):
+    return {"map": s[1]} if s[0] == "map" else {"list": s[1]} if s[0] == "list" else {"field": s[1]}
+
+
+# Hints
+
+class Unlinked(Exception):
+    pass
+
+
+def entries(lifted, spec, link):
+    """The layout and the place of each table of the specification."""
+    given, rows, places, seen = link.get("tables", {}), [], {}, {}
+    for t in spec["tables"]:
+        name = t["name"]
+        wanted = given.get(name, name)
+        found = [x for x in lifted["tables"] if x["name"] == wanted]
+        if not found and name not in given:     # Account.count stands in the table count, and Position.amount in positions.amount
+            last = name.rpartition(".")[2]
+            found = [x for x in lifted["tables"] if len(x["keys"]) == len(t["keys"]) and (x["name"] == last or x["name"].endswith("."+last))]
+        if len(found) != 1:
+            raise Unlinked(f"{name}: " + ("several tables fit: " + ", ".join(x["name"] for x in found) if found else f"the code has no table {wanted}")
+                           + ". Name one under tables in link.json")
+        x = found[0]
+        if len(x["keys"]) != len(t["keys"]):
+            raise Unlinked(f"{name} has {len(t['keys'])} keys, and {x['name']} of the code has {len(x['keys'])}")
+        key = x["root"], json.dumps(x["steps"])
+        if key not in seen:
+            seen[key] = len(rows)
+            rows.append({"root": x["root"], "steps": x["steps"], "offsets": []})
+        row = rows[seen[key]]
+        if x["offset"] not in row["offsets"]:
+            row["offsets"].append(x["offset"])
+        places[name] = {"entry": seen[key], "field": row["offsets"].index(x["offset"]), "shift": x["shift"], "bits": x["bits"]}
+    out = []
+    for r in rows:
+        if not r["steps"]:
+            out.append({"scalar": [r["root"]+o for o in r["offsets"]]})
+        else:
+            fields = max(r["offsets"])+1
+            for name, p in places.items():
+                if rows[p["entry"]] is r:
+                    p["field"] = r["offsets"][p["field"]]
+            out.append({"root": r["root"], "steps": r["steps"], "fields": fields})
+    return {"entries": out, "tagBytes": 32, "fieldBits": 0}, places
+
+
+def hints(lifted, spec, link, runtime, creation):
+    """hints.json for this specification."""
+    layout, places = entries(lifted, spec, link)
+    gas = {m["signature"]: m["gas"] for m in lifted["methods"]} | link.get("gas", {})
+    methods = []
+    for m in spec["methods"]:
+        if m["signature"] not in gas:
+            raise Unlinked(f"the code has no method {m['signature']}")
+        if gas[m["signature"]] is None:
+            raise Unlinked(f"{m['signature']} has a loop. Name its gas under gas in link.json")
+        methods.append({"name": m["name"], "signature": m["signature"], "selector": f"0x{selector(m['signature']):08x}", "gas": {"max": gas[m["signature"]]}})
+    extra = [s for s in gas if s not in {m["signature"] for m in methods}]
+    if extra:
+        raise Unlinked("the specification lacks " + ", ".join(extra))
+    where = creation.find(runtime)
+    return {"format": "hence-core-hints/1", "name": spec["name"], "runtime": about(runtime),
+            "creation": about(creation) | {"runtimeOffset": where, "argsOffset": len(creation)}, "layout": layout, "places": places,
+            "methods": methods, "idle": link.get("idle", lifted["idle"]), "cuts": link.get("cuts", []), "loops": link.get("loops", []), "functions": [],
+            "calls": lifted["calls"], "lines": [], **({"example": link["example"]} if "example" in link else {})}

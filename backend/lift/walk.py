@@ -76,6 +76,7 @@ class Block:
     end: tuple = ()
     gas: int = 0
     size: int = 0       # the memory that the block needs, if it is known
+    last: int = 0       # the pc of the instruction at its end
 
 
 @dataclass
@@ -139,7 +140,7 @@ class Walk:
         while True:
             self.steps, self.count = 0, 0
             try:
-                return self.follow(State(0, [], Memory(), dict(known), 4 if selector is not None else int(brief)))
+                return self.follow(State(0, [], Memory(), dict(known), int(brief) if brief or selector is None else 4))
             except Restart:
                 continue
 
@@ -262,6 +263,7 @@ class Walk:
             if pc in self.dests and not skip and self.arrive(s, b):
                 return b
             skip = False
+            b.last = pc
             self.reached.add(pc)
             o = code[pc] if pc < len(code) else 0
             if 0x5f <= o <= 0x7f:
