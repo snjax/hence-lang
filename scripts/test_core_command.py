@@ -389,7 +389,7 @@ class Command(unittest.TestCase):
         real = core.lean
 
         def failed(kind, *answer, progress=""):
-            def lean(*args, folders=()):
+            def lean(*args, folders=(), until=None):
                 file = next((str(x).partition("=")[2] for x in args if "core.progress=" in str(x)), None)
                 if not file:    # not the certificate
                     return real(*args, folders=folders)
