@@ -105,17 +105,23 @@ def at(x, given):
 MOST = 2**24        # nobody can pay for a longer calldata or reply
 
 
+class Gate(dict):
+    """A place in front of a call that lets others in: text -> name. What was read before the call and is used behind it gets
+    a name here, since an expression behind the call reads the state that the call has left."""
+
+
 class Path:
     """What is known on the way to a statement."""
     def __init__(self, draft, inputs):
         self.draft, self.inputs = draft, inputs     # the head of the arguments: byte -> (name, type)
         self.loads, self.stores, self.exact, self.lines = {}, [], set(), []
+        self.old = {}       # what was read before a call that let others in -> the Gate of this call
         self.positive, self.small = set(), {}       # what is not zero, and how many bits a word has at most
         self.sizes, self.answers = {("calldatasize",): (4 + 32*len(inputs), MOST)}, {}     # lengths, and the calls: number -> (names, types)
 
     def copy(self):
         p = Path(self.draft, self.inputs)
-        p.sizes, p.answers = dict(self.sizes), dict(self.answers)
+        p.sizes, p.answers, p.old = dict(self.sizes), dict(self.answers), dict(self.old)
         p.loads, p.stores, p.exact, p.positive, p.small = dict(self.loads), list(self.stores), set(self.exact), set(self.positive), dict(self.small)
         return p
 
@@ -236,7 +242,16 @@ class Path:
                 out = new
             elif (same := self.same(t, keys, theirs)):
                 out = f"(if {same} then {new} else {out})"
-        return out
+        return self.named(self.old[x], out, t) if x in self.old else out
+
+    def named(self, gate, text, t):
+        """The name in front of the call for what this text says there."""
+        if text not in gate:
+            name = t["name"].replace(".", "_") + "_before"
+            while any(name in g.values() for g in self.old.values()):
+                name += "_"
+            gate[text] = name
+        return gate[text]
 
     def same(self, t, keys, theirs):
         """The condition that two entries of a table are one, or None if they never are."""
@@ -510,6 +525,8 @@ class Draft:
                 signature = f"{e['name']}({','.join(i['type'] for i in e['inputs'])})"
                 self.errors["0x"+topic(signature).to_bytes(32, "big")[:4].hex()] = e
         self.panics, self.building = False, False
+        # Without a lock every method is open while another contract is called.
+        self.open = [] if (lifted or {}).get("transient") else list(dict.fromkeys(m["signature"].partition("(")[0] for m in (lifted or {}).get("methods", ()) if m["selector"]))
         # Who is called: (method, argument) or ("", field) -> signature -> method. The first round of a draft finds them, the second one writes their types.
         self.endpoints, self.alias, self.current = {}, {}, ""
         self.known = {}
@@ -583,7 +600,7 @@ class Draft:
     def method(self, m, tree):
         self.current = m["name"][:1].upper()+m["name"][1:]
         self.outputs = [x for o in m["outputs"] for x in self.flat(o)]
-        body = self.block(tree, Path(self, self.arguments(m)[0]), "    ")
+        body = self.whole(tree, self.arguments(m)[0])
         view = "view " if m.get("stateMutability") in ("view", "pure") else "payable " if m.get("stateMutability") == "payable" else ""
         outs = [self.typed(o["type"]) for o in self.outputs]
         head = f"  external {view}{m['name']}({', '.join(self.arguments(m)[1])})" + (f": {outs[0]}" if len(outs) == 1 else f": ({', '.join(outs)})" if outs else "")
@@ -591,12 +608,12 @@ class Draft:
 
     def receive(self, tree):
         self.current, self.outputs = "Receive", []
-        return ["  receive() {", *self.block(tree, Path(self, {}), "    "), "  }"]
+        return ["  receive() {", *self.whole(tree, {}), "  }"]
 
     def constructor(self, tree):
         m = next((m for m in self.build.get("abi", []) if m.get("type") == "constructor"), {"inputs": []})
         self.outputs, self.building, self.current = [], True, "Constructor"
-        body = self.block(tree, Path(self, self.arguments(m)[0]), "    ")
+        body = self.whole(tree, self.arguments(m)[0])
         self.building = False
         head = f"  constructor({', '.join(self.arguments(m)[1])}){' payable' if paid(tree) else ''}"
         return [f"{head} {{", *body, "  }"] if body else [f"{head} {{}}"]
@@ -627,6 +644,13 @@ class Draft:
         if type in ("string", "bytes"):
             return "String[256]"
         return "address" if type.startswith("contract ") else "uint8" if type.startswith("enum ") else type
+
+    def whole(self, tree, inputs):
+        """The body of a method."""
+        out = []
+        for x in self.block(tree, Path(self, inputs), "    "):
+            out += [x] if isinstance(x, str) else [f"{x[1]}let {name} = {text}" for text, name in x[0].items()]
+        return out
 
     def block(self, b, p, pad):
         """The statements from here to the end of the call."""
@@ -665,7 +689,7 @@ class Draft:
                     r.learn(c, False)
                     left, right = self.block(yes, q, pad+"  "), self.block(no, r, pad+"  ")
                     if left == right:       # they differ only in the memory that they use
-                        return out + [x[2:] for x in left]
+                        return out + [x[2:] if isinstance(x, str) else (x[0], x[1][2:]) for x in left]
                     out.append(f"{pad}if {p.test(c)} {{")
                     out += left
                     if right:
@@ -704,6 +728,7 @@ class Draft:
             if how != "call":
                 raise Unsaid("a view without a method is asked")
             p.sizes["replysize", n], p.answers[n] = (0, MOST), ()
+            self.let_in(p, pad, out)
             out.append(f"{pad}send({p.say(to, 'address')}, {p.say(value)})")
             return
         first = pieces[0] if isinstance(pieces[0], bytes) else b""
@@ -719,7 +744,19 @@ class Draft:
         p.answers[n] = tuple((a, o["type"]) for a, o in zip(names, m["outputs"]))
         p.sizes["replysize", n] = 32*len(names), MOST
         left = f"let {names[0]} = " if len(names) == 1 else f"let ({', '.join(names)}) = " if names else ""
-        out.append(f"{pad}{left}call {name}.{m['name']}({args})" + (f" value {p.say(value)}" if value != 0 else ""))
+        line = f"{pad}{left}call {name}.{m['name']}({args})" + (f" value {p.say(value)}" if value != 0 else "")
+        if how == "call" and self.open:
+            self.let_in(p, pad, out)
+            line += f" during ({', '.join(self.open)})"
+        out.append(line)
+
+    def let_in(self, p, pad, out):
+        """What the path has changed so far is stored before a call without a lock, and others see it."""
+        if self.open and not self.building:
+            gate = Gate()
+            out += [(gate, pad), *self.changes(p, pad)]
+            p.stores = []
+            p.old = {x: gate for x in p.loads} | p.old
 
     def endpoint(self, p, to, m):
         """The name of the callee. Its field or argument gets a type of its own."""
@@ -766,14 +803,7 @@ class Draft:
             return [f"{pad}require false  // TODO otherwise the code takes all gas"]
         if e[0] not in ("return", "stop"):
             return [f"{pad}// TODO this way ends with {e[0]}"]
-        out, last = [], {}
-        for slot, value in p.stores:
-            last[slot] = value
-        for slot, value in last.items():
-            found, keys = p.tables(slot)
-            for t in found:
-                out += self.update(p, t, keys, slot, value, pad)
-                self.meet(p, t, value)
+        out = self.changes(p, pad)
         if e[0] == "return" and self.building:      # the code that the constructor hands over, with its values
             code = Memory()
             code.write(0, e[1])
@@ -793,6 +823,17 @@ class Draft:
             out.append(f"{pad}return " + (values[0] if len(values) == 1 else f"({', '.join(values)})"))
         return out
 
+    def changes(self, p, pad):
+        out, last = [], {}
+        for slot, value in p.stores:
+            last[slot] = value
+        for slot, value in last.items():
+            found, keys = p.tables(slot)
+            for t in found:
+                out += self.update(p, t, keys, slot, value, pad)
+                self.meet(p, t, value)
+        return out
+
     def meet(self, p, t, value):
         """An address from an argument that goes into a field with an endpoint is one too."""
         v = bitfield(value, t.get("shift", 0), t.get("bits", 256), p.width)
@@ -805,7 +846,7 @@ class Draft:
         name = p.name(t, keys)
         new = bitfield(value, t["shift"], t["bits"], p.width)
         for x in p.loads:
-            if x[2] != slot:
+            if x[2] != slot or x in p.old:
                 continue
             old = bitfield(x, t["shift"], t["bits"], p.width)
             if new == old:
