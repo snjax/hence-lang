@@ -2537,6 +2537,28 @@ example (a b t e x y z w u v A n : Nat) (_ : 0 < a) (_ : a ≤ 10^6) (_ : 0 < b)
     (_ : A = if t < e then a else b) (_ : u = 0) (_ : v = w + u*modulus) :
     Math.IsMax (fun n => n^4 + 3*A*n*(27*(x*(y*10^12)*(z*10^12))) ≤ (3*A*(x+y*10^12+z*10^12)+n)*(27*(x*(y*10^12)*(z*10^12)))) v := by core_arith
 
+/-! ### The same number on both sides. The kernel must not compare what is left part by part, or it counts to a factor. -/
+
+open Lean Meta Elab Command in
+/-- Simplifies each statement with the procedures of the engine alone and gives the proof to the kernel. -/
+elab "kernel_sees " ts:term,+ : command => liftTermElabM do
+  for t in ts.getElems do
+    lambdaTelescope (← Term.elabTermAndSynthesize t none) fun xs p => do
+      let ctx ← Simp.mkContext {implicitDefEqProofs := false} #[] (← getSimpCongrTheorems)
+      let (r,_) ← Meta.simp p ctx #[← Hence.Core.Tactic.simprocs]
+      let some h := r.proof? | throwError "nothing is simplified in {p}"
+      let e ← mkEq p r.expr
+      let type ← instantiateMVars (← mkForallFVars xs e)
+      let value ← instantiateMVars (← mkLambdaFVars xs (← mkExpectedTypeHint h e))
+      addDecl (.thmDecl {name := ← mkFreshId, levelParams := [], type, value})
+
+set_option Elab.async false in
+kernel_sees fun a p q s : Nat => a + 10^18 ≤ p*10^18 + q*s + 10^18, fun a p q s : Nat => p*10^18 + q*s + 10^18 ≤ a + 10^18,
+  fun a p q s : Nat => a + 10^18 ≤ p*10^18 + q*s + 10^20, fun a p q s : Nat => a + 10^18 = p*10^18 + q*s + 10^18,
+  fun a p q s : Nat => (a + 10^18 == p*10^18 + q*s + 10^18), fun a p q s : Nat => (a + 10^18 != p*10^18 + q*s + 10^18),
+  fun a p q s : Nat => (a + 10^18) - (p*10^18 + q*s + 10^18), fun p q s : Nat => (p*10^18 + q*s + 10^18) - 10^18,
+  fun a p q s : Nat => a + 10^17 + 9*10^17 ≤ p*10^18 + q*s + 10^18
+
 -- `a+k+k` is read as `a+2*k`. Lean's own rules leave this to the kernel, which counts from `k` = 2^256-1 down to zero.
 example (a : Nat) : a + 115792089237316195423570985008687907853269984665640564039457584007913129639935 + 115792089237316195423570985008687907853269984665640564039457584007913129639935 - 1 = a + 231584178474632390847141970017375815706539969331281128078915168015826259279869 := by simp only [countedSub]
 example (a b : Nat) : (a + 115792089237316195423570985008687907853269984665640564039457584007913129639935 + 115792089237316195423570985008687907853269984665640564039457584007913129639935 = b + 1) = (a + 231584178474632390847141970017375815706539969331281128078915168015826259279869 = b) := by simp only [countedEq]

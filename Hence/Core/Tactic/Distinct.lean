@@ -43,12 +43,13 @@ simproc_decl distinct (_ = _) := fun e => do
   if zero b then if let some h ← aboveZero? a then return .done {expr := .const ``False [], proof? := mkApp2 (.const ``eq_zero []) a h}
   return .continue
 
+private def offset? (e : Expr) : Option (Expr × Expr × Nat) := do
+  let (``HAdd.hAdd,#[t,_,_,_,x,k]) := e.consumeMData.getAppFnArgs | none
+  guard (t.isConstOf ``Nat)
+  return (x,k,← k.nat? <|> k.rawNatLit?)
+
 /-- `x+k+l` as `x+n`, with the proof. It takes any number of numbers. -/
 partial def joined? (e : Expr) : MetaM (Option (Expr × Expr)) := do
-  let offset? (e : Expr) : Option (Expr × Expr × Nat) := do
-    let (``HAdd.hAdd,#[t,_,_,_,x,k]) := e.consumeMData.getAppFnArgs | none
-    guard (t.isConstOf ``Nat)
-    return (x,k,← k.nat? <|> k.rawNatLit?)
   let some (y,l,m) := offset? e | return none
   let before ← joined? y
   let y' := (before.map (·.1)).getD y
@@ -58,26 +59,46 @@ partial def joined? (e : Expr) : MetaM (Option (Expr × Expr)) := do
   let some (_,b) := before | return some (e',h)
   return some (e',← mkEqTrans (← mkCongrArg (.lam `z (mkConst ``Nat) (mkNatAdd (.bvar 0) l) .default) b) h)
 
+private theorem same_sub (a b k : Nat) : (a+k) - (b+k) = a - b := Nat.add_sub_add_right a k b
+private theorem same_le (a b k : Nat) : (a+k ≤ b+k) = (a ≤ b) := propext (Nat.add_le_add_iff_right ..)
+private theorem same_eq (a b k : Nat) : (a+k = b+k) = (a = b) := propext Nat.add_right_cancel_iff
+private theorem same_beq (a b k : Nat) : (a+k == b+k) = (a == b) := by
+  rw [Bool.eq_iff_iff,beq_iff_eq,beq_iff_eq,same_eq]
+private theorem same_bne (a b k : Nat) : (a+k != b+k) = (a != b) := by simp only [bne,same_beq]
+private theorem rest_sub (a k : Nat) : a + k - k = a := Nat.add_sub_cancel ..
+
 /-- Lean's rules for two sides with a number each read `x+k+l` as `x+(k+l)` and leave it to the kernel to see that this
 is the same. The kernel counts `l` down to zero, and with a number near 2^256 it reports a deep recursion after a while. Here
-the step is a theorem, and the rule sees one number on each side. Its result is the same as before. -/
-private def counted (rule : Simp.Simproc) : Simp.Simproc := fun e => do
+the step is a theorem, and the rule sees one number on each side. Its result is the same as before. If both numbers are the
+same, Lean writes `y` for `y+(k-k)`. When `y` is a sum itself, the kernel compares the two part by part and counts to a
+factor inside of `y`. That step is the theorem `same`. -/
+private def counted (rule : Simp.Simproc) (same : Name) : Simp.Simproc := fun e => do
   let .app (.app f a) b := e | rule e
   let (a',b') := (← joined? a,← joined? b)
-  if a'.isNone && b'.isNone then return ← rule e
+  let once (a b : Expr) : Option Simp.Result := do
+    let (x,k,n) ← offset? a
+    if same == ``same_sub && (b.nat? <|> b.rawNatLit?) == some n then return {expr := x, proof? := mkApp2 (.const ``rest_sub []) x k}
+    let (y,_,m) ← offset? b
+    guard (n == m)
+    return {expr := mkApp2 f x y, proof? := mkApp3 (.const same []) x y k}
+  if a'.isNone && b'.isNone then
+    if let some r := once a b then return .visit r
+    return ← rule e
   let side (x : Expr) (r : Option (Expr × Expr)) : Simp.Result := r.elim {expr := x} fun (y,h) => {expr := y, proof? := h}
-  let r ← Simp.mkCongr (← Simp.mkCongr {expr := f} (side a a')) (side b b')
+  let (a,b) := (side a a',side b b')
+  let r ← Simp.mkCongr (← Simp.mkCongr {expr := f} a) b
+  if let some s := once a.expr b.expr then return .visit (← r.mkEqTrans s)
   match ← rule r.expr with
   | .done s => return .done (← r.mkEqTrans s)
   | .visit s => return .visit (← r.mkEqTrans s)
   | .continue (some s) => return .continue (some (← r.mkEqTrans s))
   | .continue none => return .continue
 
-simproc_decl countedSub ((_ - _ : Nat)) := counted Nat.reduceSubDiff
-simproc_decl countedLe ((_ : Nat) ≤ _) := counted Nat.reduceLeDiff
-simproc_decl countedEq ((_ : Nat) = _) := counted Nat.reduceEqDiff
-simproc_decl countedBeq ((_ : Nat) == _) := counted Nat.reduceBeqDiff
-simproc_decl countedBne ((_ : Nat) != _) := counted Nat.reduceBneDiff
+simproc_decl countedSub ((_ - _ : Nat)) := counted Nat.reduceSubDiff ``same_sub
+simproc_decl countedLe ((_ : Nat) ≤ _) := counted Nat.reduceLeDiff ``same_le
+simproc_decl countedEq ((_ : Nat) = _) := counted Nat.reduceEqDiff ``same_eq
+simproc_decl countedBeq ((_ : Nat) == _) := counted Nat.reduceBeqDiff ``same_beq
+simproc_decl countedBne ((_ : Nat) != _) := counted Nat.reduceBneDiff ``same_bne
 
 /-- Lean adds two numbers without a proof. If a definition is unfolded in the same step, as in a condition of the hints
 that contains `1000 + 2^256 - fee`, the kernel has to see both at once and counts. With a proof of its own for the
