@@ -364,8 +364,9 @@ def deploy (name certificate : Name) : MetaM (Except String Name) := do
   unless ← withTransparency .all (isDefEq spec p) do return .error "it is about another specification than the package"
   let traced := mkApp (mkConst ``Spec.traced) p
   let .ok (.const ``Bool.true _) := Kernel.whnf (← getEnv) {} traced
-    | return .error "others can call the contract while it waits (`during`), and the source does not show that every key of a table is below 2^256. \
-        Then nobody could read from the storage what they have done. A key like count + 1 can be too large, unless count is stored first or has a smaller type"
+    | return .error "others can call it while it waits (`during`). To know from its storage what they did, the source has to show that every key \
+        of a table is below 2^256. A key like count + 1 can be larger. Declare count as uint256 and store the number first (`let id = count + 1`, `count = id`), \
+        or give count a smaller type"
   let type := mkAppN (mkConst ``Package.Obeys) #[P,init,need,others,says]
   let traced ← mkExpectedTypeHint (← mkEqRefl (mkConst ``Bool.true)) (← mkEq (← mkAppM ``Spec.traced #[spec]) (mkConst ``Bool.true))
   let proof ← mkAppOptM ``Open.Certificate.obeys #[P,init,need,others,mkConst (certificate ++ `guarantee ++ `certified),traced,says,mkConst name]

@@ -144,6 +144,8 @@ Nobody but you can check that the feed was really created from that package. So 
 
 The code of a contract with `upgradeable` can be replaced, so `--package` refuses it so far.
 
+For a contract with [`during`](../reference/calls.md), the calls in `c.inside` are the real ones too. This needs a source in which every key of a table is certainly below 2^256. `count + 1` may be larger, so declare `count` as `uint256` and store the number before you use it: `let id = count + 1`, then `count = id`. The report tells you if this is missing.
+
 ## In a Lean project of your own
 
 You need no Lean project for `hence theorem`. If you have one, require this package in its `lakefile.toml`, and take the version of Lean from the `lean-toolchain` of Hence:

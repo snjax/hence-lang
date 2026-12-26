@@ -2,8 +2,8 @@
 
     python3 -B scripts/test_core_theorem.py [PART]...
 
-The parts are honest, complete, library, empty, unclear, joined, apart, ready, functions, forged, unreadable, families and
-packages. They do not depend on each other.
+The parts are honest, complete, library, empty, unclear, joined, apart, ready, functions, forged, unreadable, families,
+window and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
 false statement as proved: with an axiom, without the kernel, with replaced machine code, and with a forged report.
@@ -439,6 +439,40 @@ def families(root):
     print("theorems hold for contracts with others")
 
 
+TICKETS = """contract Tickets {
+  interface Guest { ring() }
+  endpoint Visitor using Guest
+  entity Ticket(id: UInt) { owner: address }
+  state count: UInt
+  external sell(visitor: Visitor) {
+    require count < 2^255
+    count += 1
+    Ticket(count + 1).owner = caller
+    call visitor.ring() during (mark)
+  }
+  external mark() { Ticket(0).owner = caller }
+  abi { view sold = count, ownerOf = Ticket.owner }
+}
+"""
+
+
+def window(root):
+    """Down to the bytecode of a contract that others can call while it waits. A second one numbers its records so that a number could be
+    too large for a key, and then its storage does not say what they have done."""
+    stored = TICKETS.replace("count += 1", "let id = count + 1\n    count = id").replace("Ticket(count + 1)", "Ticket(id)").replace("count: UInt", "count: uint256").replace("Tickets", "Stored")
+    names = "OpenCounter", "Tickets", "Stored"
+    write(root, {"OpenCounter.hence": (ROOT / "tests/core/small/OpenCounter.hence").read_text(), "Tickets.hence": TICKETS, "Stored.hence": stored,
+                 "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in names)
+                 + "".join(f"theorem of{x} (h : Life {x}.spec) : ∀ c ∈ h.calls, c.inside.length = (c.inside.map (·.ctx)).length := by simp\n" for x in names)})
+    for x in names:
+        built(root / f"{x}.hence", root / "out" / x)
+    code, found, said = run(root, *(y for x in names for y in ("--package", root / "out" / x)))
+    rows = {r["name"]: r["packages"][0] for r in found["theorems"]}
+    need(code == 3 and {k: x["holds"] for k, x in rows.items()} == {"ofOpenCounter": True, "ofTickets": False, "ofStored": True}, f"contracts with a window: {said}")
+    need("every key of a table is below 2^256" in rows["ofTickets"]["why"], f"why a theorem does not reach the bytecode: {rows['ofTickets']}")
+    print("theorems hold for contracts that others can call while they wait")
+
+
 def built(source, target, *more):
     done = subprocess.run([sys.executable, "-B", DRIVER, "build", source, target, *more], text=True, capture_output=True)
     need(done.returncode == 0, f"{source}: {done.stdout}{done.stderr}")
@@ -504,7 +538,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, together=together, families=families, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, together=together, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.
