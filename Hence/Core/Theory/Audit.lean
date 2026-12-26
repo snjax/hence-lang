@@ -377,6 +377,8 @@ def compare (files : Files) (env : Environment) (spec source : Name) : IO Words 
   return files.constants.fold (init := {spec}) fun w n c => match made[privateToUserName n]? with
     | none => w
     | some m =>
+      -- An axiom is no word. What a theorem may rest on is looked at by `ground`.
+      if c.isAxiom && m.isAxiom then w else
       let c := renamedInfo privateToUserName c
       if same c m then {w with made := w.made.insert n} else {w with others := n :: w.others}
 

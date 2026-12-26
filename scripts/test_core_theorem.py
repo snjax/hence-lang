@@ -434,7 +434,7 @@ def ready(root):
     need(code == 3 and {x: r["status"] for x, r in rows.items()} == {x: status for x, (_, status) in pools.items()}, f"three pools: {said}")
     for x, r in rows.items():
         need(r["statement"] == f"NoArbitrage {x} first second" and r["ready"]["name"] == "NoArbitrage" and "has won none of them" in r["ready"]["says"], f"what a ready property says: {r}")
-        need(len(r["granted"]) == 2 and any("tokens are honest" in x for x in r["granted"]) and "block times never decrease" in r["granted"], f"what a ready property takes for granted: {r}")
+        need(len(r["granted"]) == 2 and any("tokens are honest" in x and "Nobody has code at the address 0" in x for x in r["granted"]) and "block times never decrease" in r["granted"], f"what a ready property takes for granted: {r}")
     need("invariant first != second" in rows["Bare"]["errors"][0]["message"], f"a proposal: {rows['Bare']}")
     need(any(c["method"] == "back" for c in rows["RoundedUp"]["counterexample"]["calls"]), f"the trade that breaks it: {rows['RoundedUp']}")
     human = "\n".join(core_theorem.show(found["theorems"], []))
@@ -569,7 +569,8 @@ def forged(root):
         code, found, said = run(root / "views", search=0)
         need(found and "theorems" in found, f"views: {code}, {said}")
         rows = [r for r in found["theorems"] if r["name"] == "forged"]
-        need(len(rows) == len(VIEWS) and all(r["status"] == "error" and any("not the one that hence_import makes" in e["message"] for e in r["errors"]) for r in rows), f"another view: {rows}")
+        need(len(rows) == len(VIEWS) and all(r["status"] == "error" and any(f"{'Two.State' if 'Written' in r['file'] else 'Hence.Core.Spec.Model'} is not the one that hence_import makes" in e["message"]
+                                                                   for e in r["errors"]) for r in rows), f"another view: {rows}")
         need(all(not r["errors"] and not r["uses"] for r in found["theorems"] if r["name"] == "real"), f"the view of the import: {found['theorems']}")
         need([u["name"] for r in found["theorems"] if r["name"] == "added" for u in r["uses"]] == ["Two.fine"], f"a word among those of the source: {found['theorems']}")
     print("not proved: a view with two fields swapped")

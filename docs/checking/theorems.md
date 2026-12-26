@@ -400,6 +400,10 @@ So with a condition about `mint`, `h.gain G h.now.shares ≤ 0` does not say tha
 
 `h.gain G h.me` is an error for the same reason: a contract moves its own units in its own fields and asks nobody for it. Use the fields, such as `h.now.units`.
 
+The report looks at each gain by itself. It knows which token you mean if you write `ether`, a field of the contract such as `h.now.coin` or `h.start.token 0`, or another contract of the same history such as `h.vault.me`. A definition of yours that says one of these is fine too. **Every other token can be any address**, and then the report names all places that matter for some token. This is also so for `h.now.token k` with a variable `k`. If the theorem names no source, the condition is `h.gain counts everything that the contract does`, since there is nothing to look at. For ether nothing is missing, as nobody has code at the address 0.
+
+**The words of a source have to be those that `hence_import` makes.** The report imports each source once more and compares. If a file brings its own `State`, `view` or `Spec.Model`, `h.now.a` could show another field, so a theorem about it is an error.
+
 **Calls may be missing in the histories.** A history contains only calls that keep all invariants. If a method can break one, no theorem says anything about that call. The same holds for a call that writes one entry of a table twice, and for a `?` that gets its value from the invariants. So Hence proves for each contract that no call is missing, and stores the result until you change the source. If this does not succeed, the report names the method, the line and the reason. The package of the contract shows it too, so the condition falls away with `--package`.
 
 A contract with an `assumption` is different. The report repeats it under `takes for granted`, and every theorem holds only as long as no answer of the other contract breaks it.

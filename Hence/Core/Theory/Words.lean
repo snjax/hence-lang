@@ -30,7 +30,7 @@ def Reply.confirms : Reply → Bool
 
     This believes the token. It counts too much if a token takes a fee, or confirms a transfer that it has not made. Where the source
     declares no result, a call that does not fail counts as confirmed, and an answer `false` is not seen. -/
-@[takes_for_granted "tokens are honest: a transfer that a token confirms moves exactly its amount, without a fee. A call confirms it if it neither fails nor answers false. An answer that the source does not declare is not seen. Only transfers that the contract asks for count, not what people move at the token themselves"]
+@[takes_for_granted "tokens are honest: a transfer that a token confirms moves exactly its amount, without a fee. A call confirms it if it neither fails nor answers false. An answer that the source does not declare is not seen. Only transfers that the contract asks for count, not what people move at the token themselves. Nobody has code at the address 0"]
 def Request.gain (G : Group) (token : Address) : Request × Reply → Int
   | (.call a v sig args _,r) => (if token = ether ∧ a ∈ G then (v : Int) else 0) + if a = token ∧ r.confirms then match sig.name, args with
     | "transfer", [to,n] => if to ∈ G then n else 0
