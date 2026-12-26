@@ -67,14 +67,19 @@ def refused(python):
     return run.stdout.strip() or (run.stderr.strip().splitlines() or [f"ends with exit code {run.returncode}"])[-1]
 
 
+def cache():
+    """The folder that the engine has for itself in the home of the user, and whether nobody else can write there."""
+    xdg = os.environ.get("XDG_CACHE_HOME", "")
+    folder = Path(xdg if os.path.isabs(xdg) else Path.home() / ".cache") / "hence"
+    return folder, folder.is_dir() and not folder.is_symlink() and folder.stat().st_uid == os.getuid() and not folder.stat().st_mode & 0o022
+
+
 def installed():
     """The Python of each installation of the npm package, the newest first. See npm/hence.cjs."""
-    xdg = os.environ.get("XDG_CACHE_HOME", "")
-    cache = Path(xdg if os.path.isabs(xdg) else Path.home() / ".cache") / "hence"
-    # Others must not be able to put a program there.
-    if not cache.is_dir() or cache.is_symlink() or cache.stat().st_uid != os.getuid() or cache.stat().st_mode & 0o022:
+    folder, private = cache()
+    if not private:
         return []
-    return [str(p) for p in sorted(cache.glob("[0-9a-f]*/python/bin/python3.12"), key=lambda p: -p.parents[2].stat().st_ctime)]
+    return [str(p) for p in sorted(folder.glob("[0-9a-f]*/python/bin/python3.12"), key=lambda p: -p.parents[2].stat().st_ctime)]
 
 
 def find():

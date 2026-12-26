@@ -25,7 +25,10 @@ Lean runs code of the files while it compiles them, with the rights of the user.
 program: read it first, or check it on a machine with nothing to lose.
 
 With --package the package is verified too, and each theorem that begins with a life of its specification is
-stated for the deployed contract. What Lean compiles stays in .hence/ in the project.
+stated for the deployed contract.
+
+What Lean compiles of a project stays in the cache of the user, ~/.cache/hence/theorems/, and never in the project: a file
+that came with it need not belong to its text.
 The exit code is 0 if every theorem is proved, 3 if one is false or open, rests on an axiom or does not hold for a
 package, and 1 for any other failure.
 """
@@ -61,7 +64,7 @@ PROJECT = "Hence.Core.Theory.Project"
 SEARCH = "Hence.Core.Theory.Refuted"
 ROOTS = "Hence.Theory", PROJECT, SEARCH, "Hence.Core.Theory.Audit"
 RESULTS = "theorems"
-KEEP = ".hence"
+KEEP = "theorems"   # in the cache of the user
 TAKEN = "Hence", "Lean", "Init", "Std", "Lake"   # a file of the project never stands for one of these
 TOGETHER = "about the specifications only: it speaks about several contracts in one history, and that deployed contracts have such a history is not proved"
 CERTIFICATE = "hence_certificate"   # the module of a package, which no file of a user can import
@@ -154,9 +157,18 @@ def shown(path):
     return min(os.path.relpath(path), str(path), key=len)
 
 
+def kept(root):
+    """Where this user keeps what Lean has compiled of the project in this folder."""
+    folder, _ = core.core_solvers.cache()
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if not core.core_solvers.cache()[1]:
+        raise Unusable(f"use a private XDG_CACHE_HOME. Others can write into {folder}")
+    return folder / KEEP / core.digest(str(root).encode())[:16]
+
+
 class Project:
     def __init__(self, root, files):
-        self.root, self.keep = root, root / KEEP
+        self.root, self.keep = root, kept(root)
         self.modules = {}
         self.results = [self.module(self.name(x)) for x in files]
         self.order = []
@@ -216,8 +228,7 @@ def find(given):
 @contextmanager
 def alone(project):
     """Two runs at the same time would write the same files."""
-    project.keep.mkdir(exist_ok=True)
-    (project.keep / ".gitignore").write_text("*\n")
+    project.keep.mkdir(parents=True, exist_ok=True)
     with open(project.keep / "lock", "w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -440,7 +451,7 @@ def search(project, seconds, jobs):
             continue
         # A history that breaks a theorem stays true, also if the next search is shorter.
         broken = project.keep / "said" / f"hence_broken_{core.digest(json.dumps([engine([SEARCH]), module, project.modules[module].key]).encode())[:16]}.json"
-        own, said = searched(project, module, rows, seconds, jobs, kept(project, broken))
+        own, said = searched(project, module, rows, seconds, jobs, refuted(project, broken))
         against += own
         found |= {(module, name): x for name, x in said.items()}
         broken.write_text(json.dumps({name: x for name, x in said.items() if "counterexample" in x}))
@@ -456,7 +467,7 @@ def result(project, module):
         return None
 
 
-def kept(project, broken):
+def refuted(project, broken):
     """The theorems of a file that an earlier search has refuted, each with the module where the refutation stands."""
     try:
         return {name: x for name, x in json.loads(broken.read_text()).items() if result(project, x["module"]) is not None}

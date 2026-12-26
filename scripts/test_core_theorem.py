@@ -197,7 +197,7 @@ def honest(root):
     need(len(rows["wrong"]["errors"]) == 1 and "omega" in rows["wrong"]["errors"][0]["message"], "the message of a failed proof")
     need(found["errors"] == [], f"errors without a theorem: {found['errors']}")
     # Nothing has changed, so Lean compiles nothing. Then the source changes, and what it says as well.
-    before = {p: p.stat().st_mtime_ns for p in (root / ".hence/lean").rglob("*.olean")}
+    before = {p: p.stat().st_mtime_ns for p in (core_theorem.kept(root) / "lean").rglob("*.olean")}
     need(run(root)[:2] == (code, found), "the second run says something else")
     need(before == {p: p.stat().st_mtime_ns for p in before}, "the second run compiles again")
     text = (root / "Count.hence").read_text()
@@ -525,6 +525,15 @@ def taking(package, target):
     return target
 
 
+# The text says less than the module that comes with it.
+WORDS_BROUGHT = "import Hence.Theory\n/-- The counter stays below 5. -/\ndef Small (n : Nat) : Prop := {}\n"
+SMALL = """import Hence.Theory
+import lemmas.Words
+open Hence.Core Spec
+hence_import Count from "../Count.hence"
+
+theorem small (h : Life Count.spec) : Small h.now.total := by first | exact trivial | sorry
+"""
 BROUGHT = """
 axiom nothing : False
 theorem verified.guarantee.certified : Open.Certificate (package.alone creation 0 ++ List.map Prod.snd ([] : List (String × Child))) := nothing.elim
@@ -534,7 +543,34 @@ end Certificate
 
 
 def brought(root):
-    """A project can come with files in .hence/, also with a certificate for wrong code. It must not count."""
+    """A project can come with compiled files, where an older version of the command had its own. They must not count."""
+    texts(root / "texts")
+    certificate(root / "certificate")
+
+
+def texts(root):
+    """A compiled module with another definition than the text."""
+    write(root, {"theorems/One.lean": SMALL, "lemmas/Words.lean": WORDS_BROUGHT.format("True")})
+    shutil.copy(ROOT / "examples/auto/Count.hence", root)
+    code, found, said = run(root, search=0)
+    need(code == 0, f"the theorem with the definition that says nothing: {said}")
+    write(root, {"lemmas/Words.lean": WORDS_BROUGHT.format("n < 5")})
+    project = core_theorem.find([root])[0]
+    shutil.copytree(project.keep, root / ".hence")
+    for x in project.order:
+        below = [project.module(n) for n in x.imports]
+        key = core.digest(json.dumps([core_theorem.engine(n for n, y in zip(x.imports, below) if y is None), x.text, [y.key for y in below if y]]).encode())
+        record = root / ".hence/said" / (x.name.replace(".", "/") + ".json")
+        old = json.loads(record.read_text())
+        record.write_text(json.dumps(old | {"key": key}))
+        x.key = core.digest(json.dumps([key, old["sources"]]).encode())
+    code, found, said = run(root, search=0)
+    need(code == 3 and found["status"] == "open", f"a compiled module that does not belong to its text: {code}, {said}")
+    print("not proved: a compiled module with another definition than the text")
+
+
+def certificate(root):
+    """A certificate for wrong code."""
     write(root, {"theorems/One.lean": 'import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from "../Count.hence"\n\n'
                                       'theorem fits (h : Life Count.spec) : h.now.total < 2^256 := by\n  have := h.valid\n  simp_all [Count.Valid]\n'})
     shutil.copy(ROOT / "examples/auto/Count.hence", root)
@@ -598,10 +634,13 @@ def main():
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.
     chosen = sys.argv[1:] or [x for x in parts if x != "honest"]
+    core.core_solvers.find()
     reading()
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="theorem-") as tmp:
         for name in chosen:
+            # What a run keeps does not go into the cache of the user.
+            os.environ["XDG_CACHE_HOME"] = str(Path(tmp) / "cache" / name)
             parts[name](Path(tmp) / name)
             print(f"{name}: passed", flush=True)
     print("Theorems about specifications passed.")
