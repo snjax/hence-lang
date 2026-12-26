@@ -21,7 +21,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from backend.lift import draft, families, files, walk
+from backend.lift import draft, files, walk
 from backend.lift.declared import declared, vyper  # noqa: E402
 import core_prove
 
@@ -136,18 +136,22 @@ def start(a):
         creation, arguments = core_compare.split(build, bytes.fromhex(texts["creation.hex"].strip().removeprefix("0x")))
         if arguments:
             build["arguments"], texts["creation.hex"] = arguments.hex(), creation.hex()+"\n"
-    lifted, trees = files.lift(bytes.fromhex(texts["runtime.hex"].strip().removeprefix("0x")), build, Patient)
-    way = families.order([x[2] for t in trees.values() for x in families.accesses(t)])
-    tables, first = families.tables(build, trees, way), None
-    broken = (RecursionError, LookupError, TypeError, AttributeError, ValueError, ArithmeticError)
-
-    def lost(method, e):
-        lifted["problems"].append({"method": method, "pc": getattr(e, "pc", 0), "why": getattr(e, "why", f"no draft: {type(e).__name__}")})
+    broken, first, stopped = (RecursionError, LookupError, TypeError, AttributeError, ValueError, ArithmeticError), None, None
     if "creation.hex" in texts:
         try:
             first = Patient(bytes.fromhex(texts["creation.hex"].strip().removeprefix("0x")), creation=True).run(None)
-            draft.draft(build, {}, tables, way, first, lifted)
         except (walk.Lost, *broken) as e:
+            stopped = e
+    lifted, trees, tables, way = files.lift(bytes.fromhex(texts["runtime.hex"].strip().removeprefix("0x")), build, Patient, first)
+
+    def lost(method, e):
+        lifted["problems"].append({"method": method, "pc": getattr(e, "pc", 0), "why": getattr(e, "why", f"no draft: {type(e).__name__}")})
+    if stopped:
+        lost("constructor", stopped)
+    elif first:
+        try:
+            draft.draft(build, {}, tables, way, first, lifted)
+        except broken as e:
             first = lost("constructor", e)
     try:
         text = draft.draft(build, trees, tables, way, first, lifted)

@@ -101,25 +101,42 @@ def paid(tree):
     return False
 
 
-def lift(runtime, build, walker=walk.Walk):
-    """What is in lift.json, and the tree of each method."""
+def lift(runtime, build, walker=walk.Walk, first=None):
+    """What is in lift.json, the tree of each method, the tables and the order of the hashes. FIRST is the tree of the constructor."""
     rows = families.fixed(build)
     families.study(runtime)
-    w, methods, trees, problems = walker(runtime, fixed=rows), [], {}, []
+    methods = []
     known = {s: int(x, 16) for s, x in build.get("methods", {}).items()}
     if not known:
         known = {f"0x{x:08x}": x for x in sorted(walk.constants(runtime))}
     abi = {f"{m['name']}({','.join(i['type'] for i in m['inputs'])})": m for m in build.get("abi", []) if m.get("type") == "function"}
-    for signature, x in known.items():
-        try:
-            trees[signature] = w.run(x)
-        except walk.Lost as e:
-            problems.append({"method": signature, "pc": e.pc, "why": e.why})
-    if not fails(empty := w.run(None, data=False)):
-        trees["receive()"] = empty
-    way = families.order([a[2] for t in trees.values() for a in families.accesses(t)])
-    tables = families.tables(build, trees, way)
-    families.christen(rows, build, trees)
+
+    def follow(still):
+        """The trees, and those that read none of the numbers from the constructor, for the names: getters are known by what they load."""
+        w, plain = walker(runtime, fixed=rows, still=still), walker(runtime, fixed=rows)
+        trees, bare, problems = {}, {}, []
+        for signature, x in known.items():
+            w.used = False
+            try:
+                trees[signature] = w.run(x)
+                bare[signature] = plain.run(x) if w.used else trees[signature]
+            except walk.Lost as e:
+                if signature not in trees:
+                    problems.append({"method": signature, "pc": e.pc, "why": e.why})
+        if not fails(empty := w.run(None, data=False)):
+            trees["receive()"] = bare["receive()"] = empty
+        return w, trees, bare, problems
+    # Words that nobody changes end the loops that depend on them. So they are assumed first and then compared with what the methods write.
+    still = families.still(first, {})
+    while True:
+        w, trees, bare, problems = follow(still)
+        less = {} if problems else families.still(first, trees) if still else still
+        if less == still:
+            break
+        still = less
+    way = families.order([a[2] for t in bare.values() for a in families.accesses(t)])
+    tables = families.tables(build, bare, way)
+    families.christen(rows, build, bare)
     reverts, calls, heads = {}, {}, []
     for signature, t in trees.items():
         all_ = list(nodes(t))
@@ -140,7 +157,7 @@ def lift(runtime, build, walker=walk.Walk):
             for s in b.steps:
                 if s[0] in ("call", "create"):
                     calls[s[1]] = {"pc": s[1], "kind": s[2][0], "method": signature}
-        for kind, pc, slot, _ in families.accesses(t):
+        for kind, pc, slot, _ in families.accesses(bare.get(signature, t)):
             m, _ = families.match(tables, slot, way)
             if kind[0] != "t" and not m:
                 problems.append({"method": signature, "pc": pc, "why": f"no table has the slot {term.show(slot)}"})
@@ -151,9 +168,10 @@ def lift(runtime, build, walker=walk.Walk):
     out = {"format": FORMAT, "transient": brief, "runtime": about(runtime), "methods": methods, "idle": idle(w, set(known.values())),
            "tables": [{**{k: t[k] for k in ("name", "type", "root", "offset", "shift", "bits")}, "steps": [step(x) for x in t["steps"]],
                        "keys": list(t["keys"]), "reads": sorted(t.get("reads", ())), "writes": sorted(t.get("writes", ())), "shown": [list(x) for x in t.get("shown", ())]} for t in tables],
-           "fixed": [{"key": k, **x} for k, x in rows.items()], "heads": heads, "counted": sorted(w.counted), "reverts": sorted(reverts.values(), key=lambda r: (r["pc"], r["method"])), "calls": sorted(calls.values(), key=lambda c: c["pc"]),
+           "fixed": [{"key": k, **x} for k, x in rows.items()], "still": [[hex(s), hex(v)] for s, v in sorted(still.items())],
+           "heads": heads, "counted": sorted(w.counted), "reverts": sorted(reverts.values(), key=lambda r: (r["pc"], r["method"])), "calls": sorted(calls.values(), key=lambda c: c["pc"]),
            "problems": problems}
-    return out, trees
+    return out, trees, tables, way
 
 
 def step(s):
@@ -202,9 +220,21 @@ def entries(lifted, spec, link):
             seen[key] = len(rows)
             rows.append({"root": x["root"], "steps": x["steps"], "offsets": []})
         row = rows[seen[key]]
-        if x["offset"] not in row["offsets"]:
-            row["offsets"].append(x["offset"])
-        places[name] = {"entry": seen[key], "field": row["offsets"].index(x["offset"]), "shift": x["shift"], "bits": x["bits"]}
+
+        def put(offset, **more):
+            if offset not in row["offsets"]:
+                row["offsets"].append(offset)
+            return {"entry": seen[key], "field": row["offsets"].index(offset), **more}
+        if isinstance(t["value"], list) and t["value"][0] == "text":
+            if x["type"] in ("string", "bytes"):
+                if t["value"][1] > 31:
+                    raise Unlinked(f"{name}: a text of up to {t['value'][1]} bytes. The checker knows the form of Solidity for up to 31 bytes, String[31]")
+                places[name] = put(x["offset"], part="head")
+            else:       # Vyper keeps the length and then the words
+                places[f"{name}.length"] = put(x["offset"])
+                places |= {f"{name}.{i}": put(x["offset"]+1+i) for i in range((t["value"][1]+31)//32)}
+            continue
+        places[name] = put(x["offset"], shift=x["shift"], bits=x["bits"])
     out = []
     for r in rows:
         if not r["steps"]:

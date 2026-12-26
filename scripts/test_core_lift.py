@@ -38,14 +38,13 @@ def gaps(folder):
     """What is missing in the draft of a build, and the draft."""
     build, out, first = json.loads((folder/"build.json").read_text()), set(), None
     try:
-        lifted, trees = files.lift(files.image(folder/"runtime.hex"), build)
-        out |= {f"problem: {short(p['why'])}" for p in lifted["problems"]}
         try:
             first = walk.Walk(files.image(folder/"creation.hex"), creation=True).run(None)
         except walk.Lost as e:
             out.add(f"constructor: {short(e.why)}")
-        way = families.order([x[2] for t in trees.values() for x in families.accesses(t)])
-        text = draft.draft(build, trees, families.tables(build, trees, way), way, first, lifted)
+        lifted, trees, tables, way = files.lift(files.image(folder/"runtime.hex"), build, first=first)
+        out |= {f"problem: {short(p['why'])}" for p in lifted["problems"]}
+        text = draft.draft(build, trees, tables, way, first, lifted)
     except (LookupError, TypeError, ValueError, ArithmeticError, AttributeError, RecursionError, walk.Lost, core.Rejected) as e:
         return sorted(out | {f"failed: {type(e).__name__}"}), ""
     out |= {short(line.strip().partition("// TODO ")[2]) for line in text.split("\n") if "// TODO " in line}

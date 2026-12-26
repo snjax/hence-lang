@@ -7,7 +7,7 @@ hides that something can wrap. Lines with TODO are what the language or this pro
 import itertools
 import re
 
-from ..core.evm import selector, topic
+from ..core.evm import hash_words, selector, topic
 from . import ends, families, meet, term, wide
 from .files import fails, paid, reason
 from .loops import EXACT
@@ -705,6 +705,7 @@ class Draft:
     def __init__(self, build, tables, way, lifted=None):
         self.build, self.tables, self.way = build, tables, way
         self.fixed = {x["key"]: x for x in (lifted or {}).get("fixed", ())}
+        self.still = {int(s, 16): int(v, 16) for s, v in (lifted or {}).get("still", ())}
         self.size = (lifted or {}).get("runtime", {}).get("size", 0)
         # What the ABI does not have is declared in a source, see declared.py. It gets into the draft if the code uses it.
         (self.events, self.errors), (self.unlisted, unlisted) = named_by_hash(build.get("abi", [])), named_by_hash(build.get("declared", []))
@@ -1138,6 +1139,25 @@ class Draft:
         same = [q for q in self.endpoints if q != place and q[1] == place[1]]
         return name + (f"Of{self.current}" if same and place[0] else "") + "_"*(name in RESERVED or name == self.build.get("contract"))
 
+    def settles(self, t):
+        """The value of a field that keeps what the constructor has given it, or None."""
+        at = t["root"] + t["offset"]
+        if t["steps"] or at not in self.still:
+            return None
+        if kind(t["type"]) != "text":
+            return self.still[at] >> t["shift"] & (1 << t["bits"])-1
+        apart = self.build.get("compiler", {}).get("name") == "vyper"
+        n, base = self.still[at], at+1 if apart else hash_words(at)
+        n = n if apart else n >> 1 if n & 1 else 0
+        words = [self.still.get(base+i) for i in range((n+31)//32)] if n <= 1024 else [None]
+        return None if None in words else constant(self.still[at], words, apart)
+
+    def field(self, t):
+        """The type of a field of the storage. Solidity keeps up to 31 bytes in one slot, and that is the only form that the checker knows."""
+        if t["type"] in ("string", "bytes") and isinstance(text := self.settles(t), str) and len(text) < 32:
+            return "String[31]"
+        return self.typed_at(self.place(t), t["type"])
+
     def leave(self, e, p, pad):
         if e[0] == "revert":
             return [f"{pad}require false{self.otherwise(e[1], p)}"]
@@ -1292,7 +1312,7 @@ def draft(build, trees, tables, way, constructor=None, lifted=None):
         out += ["}", ""]
     out.append(f"contract {build.get('contract') or 'Lifted'} {{")
     out += [f"  endpoint {name} using {name}Methods" for name in faces]
-    done, tables = set(), [t for t in tables if "of" not in t]       # the words of a string belong to it
+    laws, done, tables = [], set(), [t for t in tables if "of" not in t]       # the words of a string belong to it
     for t in tables:
         base, _, last = t["name"].partition(".")
         if (base, t["keys"]) in done:
@@ -1301,7 +1321,11 @@ def draft(build, trees, tables, way, constructor=None, lifted=None):
         fields = [x for x in tables if x["name"].partition(".")[0] == base and x["keys"] == t["keys"]]
         keys = ", ".join("address" if kind(k) == "address" else k for k in t["keys"])
         if not t["keys"]:
-            out += [f"  state {d.single(x['name'])}: {d.typed_at(d.place(x), x['type'])}" for x in fields]
+            out += [f"  state {d.single(x['name'])}: {d.field(x)}" for x in fields]
+            for x in fields:
+                v, sort = d.settles(x), kind(x["type"])
+                if isinstance(v, str) or v is not None and sort in ("number", "bool", "address"):
+                    laws.append(f"  invariant {d.single(x['name'])} == " + (f'"{v}"' if isinstance(v, str) else Path(d, {}).say(v, sort)))
         elif last and d.apart(t):
             out += [f"  relation {d.single(x['name'])}({keys}): {d.typed_at(d.place(x), x['type'])}" for x in fields]
         elif len(fields) == 1 and not last:
@@ -1311,6 +1335,7 @@ def draft(build, trees, tables, way, constructor=None, lifted=None):
             out += [f"    {member(x['name'].partition('.')[2])}: {d.typed_at(d.place(x), x['type'])}" for x in fields]
             out.append("  }")
     out += [f"  state {safe(x['name'])}: {d.typed_at(d.place(x), x['type'])}  // in the code, not in storage" for x in d.fixed.values()]
+    out += laws
     for e in d.events.values():
         out.append(f"  event {e['name']}({', '.join(('indexed ' if i['indexed'] else '') + d.typed(i['type']) for i in e['inputs'])})")
     out += ["  error Panic(uint256)"]*d.panics

@@ -1133,7 +1133,7 @@ def main():
     """The loops of one method. It stands in the input, with the bounds of the loops that somebody has given."""
     work, ask = Path(sys.argv[1]), json.load(sys.stdin)
     lifted, name = json.loads((work/"lift.json").read_text()), ask["method"]["signature"]
-    w = walk.Walk(files.image(work/"runtime.hex"), fixed={x["key"]: x for x in lifted["fixed"]})
+    w = walk.Walk(files.image(work/"runtime.hex"), fixed={x["key"]: x for x in lifted["fixed"]}, still={int(s, 16): int(v, 16) for s, v in lifted.get("still", ())})
     m = next(m for m in lifted["methods"] if m["signature"] == name)
     tree = w.run(int(m["selector"], 16)) if m["selector"] else w.run(None, data=False)
     cuts, rows, missing = annotate({name: tree}, {"methods": [ask["method"]]})

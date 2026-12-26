@@ -190,12 +190,14 @@ def common(states, times):
 
 
 class Walk:
-    def __init__(self, code, limit=STEPS, creation=False, fixed=None):
+    def __init__(self, code, limit=STEPS, creation=False, fixed=None, still=None):
         """FIXED has the values that the constructor puts into the code, see `families.fixed`. With CREATION the code is that of a constructor. Its arguments stand behind it. They are named like those of a method,
         so the first one is the word of the calldata at 4."""
         self.code, self.dests, self.limit, self.creation = code, destinations(code), limit, creation
         self.holes = {at: (n, k) for k, x in (fixed or {}).items() for at, n in x["places"]}
         self.behind = {x["behind"]: k for k, x in (fixed or {}).items() if x["behind"] is not None}
+        self.still = still or {}        # slot -> its value, if only the constructor writes it and always the same number, see `families.still`
+        self.used = False       # whether a run has read one of them
         self.reached = set()
         self.probes, self.literal, self.passes, self.marks = {}, {}, {}, {}
         self.counted = set()    # where the loops begin that constants end, over all runs
@@ -696,6 +698,9 @@ class Walk:
     def load(self, s, b, pc, transient, slot):
         if not transient:
             self.warm(s, b, ("store", slot), 2000)
+            if self.still and (at := term.literal(slot)) in self.still:
+                self.used = True
+                return self.still[at]
         known = self.cached(s, transient, slot)
         b.asked.append(("cell", (transient, slot), known))
         if known is not None:

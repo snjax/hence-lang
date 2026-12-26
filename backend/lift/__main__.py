@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from . import draft, families, files, loops, walk
+from . import draft, files, loops, walk
 from .declared import declared
 
 
@@ -60,20 +60,19 @@ def main():
     build = json.loads(p.read_text()) if (p := a.folder/"build.json").is_file() else {}
     build.setdefault("declared", declared(a.folder))
     runtime = files.image(a.folder/"runtime.hex")
-    lifted, trees = files.lift(runtime, build)
+    first = None
+    if (a.folder/"creation.hex").is_file():
+        try:
+            first = walk.Walk(files.image(a.folder/"creation.hex"), creation=True).run(None)
+        except walk.Lost as e:
+            print(f"  the constructor: {e}", file=sys.stderr)
+    lifted, trees, tables, way = files.lift(runtime, build, first=first)
     if a.what == "show":
         for signature, tree in trees.items():
             if signature.startswith(a.method):
                 print(f"{signature}\n{walk.outline(tree, 1)}\n")
     elif a.what == "draft":
-        way = families.order([x[2] for t in trees.values() for x in families.accesses(t)])
-        first = None
-        if (a.folder/"creation.hex").is_file():
-            try:
-                first = walk.Walk(files.image(a.folder/"creation.hex"), creation=True).run(None)
-            except walk.Lost as e:
-                print(f"  the constructor: {e}", file=sys.stderr)
-        print(draft.draft(build, trees, families.tables(build, trees, way), way, first, lifted), end="")
+        print(draft.draft(build, trees, tables, way, first, lifted), end="")
     else:
         a.output.mkdir(parents=True, exist_ok=True)
         (a.output/"lift.json").write_text(json.dumps(lifted, indent=1)+"\n")

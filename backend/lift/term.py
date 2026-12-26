@@ -6,6 +6,7 @@ negation. Where a word is known to have few bits, a mask that keeps them all dis
 """
 from functools import lru_cache
 
+from ..core.evm import hash_words
 from ..core.interp import arithmetic
 
 WORD = 1 << 256
@@ -292,6 +293,16 @@ def op(name, *a):
             if isinstance(x, int):
                 return op("and", 255, op("shr", 248-8*x, y)) if x < 32 else 0
     return name, *a
+
+
+def literal(slot):
+    """The number of a slot if it is known, also behind the hash of numbers. Otherwise None."""
+    c, parts = linear(slot)
+    for x, k in parts.items():
+        if x[0] != "hash" or not all(isinstance(y, int) for y in x[1:]):
+            return None
+        c += k*hash_words(*x[1:])
+    return c % WORD
 
 
 def show(x):

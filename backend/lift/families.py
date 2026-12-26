@@ -122,6 +122,45 @@ def order(slots):
     return max(votes, key=votes.get)
 
 
+def still(tree, trees):
+    """The storage words that never change: the constructor leaves the same number there on every way, and no method writes them. TREE is
+    that of the constructor. A slot whose number is not known could be any of those that are written by their number."""
+    if tree is None:
+        return {}
+    known, wrote = {}, {}
+
+    def unknown(slot):
+        """Whether this could be the slot of any number. A place behind the hash of a key is none."""
+        return term.literal(slot) is None and not any(x[0] == "hash" and k == 1 for x, k in term.linear(slot)[1].items())
+
+    def left(b):
+        """What a creation that comes from here leaves behind: slot -> number, with None for one that is not known. None if none comes from here."""
+        if id(b) in known:
+            return known[id(b)]
+        ways = [x for x in map(left, [x for x in b.end if hasattr(x, "end")]) if x is not None]
+        if not ways and b.end[0] not in ("return", "stop"):
+            known[id(b)] = None
+            return None
+        out = {s: ways[0].get(s) if all(w.get(s) == ways[0].get(s) for w in ways) else None for s in set().union(*ways)} if ways else {}
+        for x in reversed(b.steps):
+            if x[0] == "store" and (at := term.literal(x[2])) is not None:
+                out.setdefault(at, x[3] if isinstance(x[3], int) else None)
+        known[id(b)] = out
+        return out
+    for x in (x for b in nodes(tree) for x in b.steps if x[0] == "store"):
+        if unknown(x[2]):
+            return {}
+        wrote.setdefault(term.literal(x[2]), set()).add(x[3])
+    numbers = {s: v for s, v in (left(tree) or {}).items() if v is not None and wrote[s] == {v}}
+    for t in trees.values():
+        for kind, _, slot, _ in accesses(t):
+            if kind == "store":
+                if unknown(slot):
+                    return {}
+                numbers.pop(term.literal(slot), None)
+    return numbers
+
+
 def aliases(build):
     """What the types stand for that a source defines with `type Name is uint8`, as far as the ABI or a source says it."""
     out, todo = {}, [e for e in build.get("abi", []) if isinstance(e, dict)]
