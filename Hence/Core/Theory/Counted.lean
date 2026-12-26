@@ -243,7 +243,7 @@ def Request.Counted : Request → Prop
   | .send .. | .create .. => True
 
 /-- All methods that the contract calls, `receive` if it pays ether without calling one. A law about the token has to know the counted ones. -/
-def counts (p : Core.Spec) (used : List String) : Bool :=
+def countsAll (p : Core.Spec) (used : List String) : Bool :=
   (!pays p || used.contains "receive") && (asks p).all fun a => !a.sig.counted || used.contains a.sig.name
 
 /-- Why `gain` can miss something at the token in the field `token`. Each one is a condition in the report. -/
@@ -456,7 +456,7 @@ variable {ι : Type} [DecidableEq ι] {p : ι → Core.Spec} [M : ∀ i, Model (
 /-- **What the conditions of the report say is enough.** If the calls that `gain` does not count do not go to the token, `gain` is what the
     contract has done to the balances of the group. -/
 theorem gain_counts_where (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).State → Address → Nat} {used : List String}
-    (law : Transfers (p j) balance used) (some_ : h.me j ≠ Spec.ether) (list : counts (p i) used = true)
+    (law : Transfers (p j) balance used) (some_ : h.me j ≠ Spec.ether) (list : countsAll (p i) used = true)
     {J : State → Prop} (keeps : ∀ (s : State) (c : Call), c.Fits (p i) (h.me i) s → J s → J c.result.state) (start : J (h.life i).first.state)
     (rest : ∀ (s : State) (c : Call), J s → c.Fits (p i) (h.me i) s → ∀ x ∈ c.acts, x.request.to = some (h.me j) → x.request.Counted)
     (G : Group) :
@@ -468,7 +468,7 @@ theorem gain_counts_where (h : Together p) {i j : ι} (ne : i ≠ j) {balance : 
     (fun s c valid fits x m to => ?_) nofun start ((h.life j).birth (M := M j)).1
   have from_ := enter_from (K := fun _ => True) (.inr fun _ => trivial) trivial fits.goes.goes x m
   have good := rest s c valid fits x m to
-  simp only [counts,Bool.and_eq_true,Bool.or_eq_true,Bool.not_eq_true',List.all_eq_true,List.contains_iff_mem] at list
+  simp only [countsAll,Bool.and_eq_true,Bool.or_eq_true,Bool.not_eq_true',List.all_eq_true,List.contains_iff_mem] at list
   revert from_ to good
   cases x.request with
   | create => exact nofun
@@ -483,7 +483,7 @@ theorem gain_counts_where (h : Together p) {i j : ι} (ne : i ≠ j) {balance : 
 /-- **The list is right.** If `gain` counts all calls in the source of the contract, it is what the contract has done to the balances of the
     group. Nothing else about the contract has to be shown. -/
 theorem gain_counts (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).State → Address → Nat} {used : List String} (law : Transfers (p j) balance used)
-    (some_ : h.me j ≠ Spec.ether) (list : counts (p i) used = true) (none_ : uncounted (p i) = []) (G : Group) :
+    (some_ : h.me j ≠ Spec.ether) (list : countsAll (p i) used = true) (none_ : uncounted (p i) = []) (G : Group) :
     (h.life i).gain G (h.me j) =
       caused (fun s => (holding ((h.life i).outside G).eraseDups (balance ((M j).view s)) : Int)) (·.ctx.sender = h.me i) (h.life j).first.state (h.life j).calls := by
   refine h.gain_counts_where ne law some_ list (J := fun _ => True) (fun _ _ _ _ => trivial) trivial (fun s c _ fits x m _ => ?_) G
@@ -504,7 +504,7 @@ theorem gain_counts (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).
 
 /-- **Where the report has no condition, nothing is missed.** `token` is the field with the token, and it still holds this address. -/
 theorem gain_without_gaps (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).State → Address → Nat} {used : List String} (law : Transfers (p j) balance used)
-    (some_ : h.me j ≠ Spec.ether) (list : counts (p i) used = true) {token : String} (none_ : gaps (p i) token = [])
+    (some_ : h.me j ≠ Spec.ether) (list : countsAll (p i) used = true) {token : String} (none_ : gaps (p i) token = [])
     (now : (h.life i).first.state token [] = h.me j) (G : Group) :
     (h.life i).gain G (h.me j) =
       caused (fun s => (holding ((h.life i).outside G).eraseDups (balance ((M j).view s)) : Int)) (·.ctx.sender = h.me i) (h.life j).first.state (h.life j).calls := by

@@ -74,6 +74,19 @@ def case(name, folder):
         [x["entry"] for x in joined[0]["unclear"]] == UNCLEAR.get(name,MEET.get(name,[])) and ("blind.clear" in joined[0].get("why","")) == (name in MEET)
     return fits and whole and clear and one, out
 
+def refused(folder):
+    """A specification that is still to be parsed is refused at once. The kernel would run the parser, which takes many GB."""
+    file = folder/"Parsed.lean"
+    file.write_text(f"""import Hence.Core.Theory.Kept
+import Hence.Core.Theory.Refuted
+def spec : Hence.Core.Spec := (Hence.Core.Spec.parse {json.dumps(TWINS)}).toOption.get!
+hence_keeps spec
+""")
+    run = subprocess.run(["lake","env","lean",file],cwd=ROOT,capture_output=True,text=True,timeout=100)
+    good = "this specification is not written out" in run.stdout and "hence-kept" not in run.stdout
+    print(f"{'ok' if good else 'FAILED'} a specification that is not written out"); good or print(run.stdout[:2000])
+    return good
+
 def main():
     p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("names",nargs="*",choices=[*CASES,[]]); p.add_argument("--jobs",type=int,default=3)
@@ -83,6 +96,7 @@ def main():
         for name, good, out, took in pool.map(one,a.names or CASES):
             print(f"{'ok' if good else 'FAILED'} {name} {took:.0f} s",flush=True)
             if not good: bad += 1; print(out[:3000])
+        if not a.names: bad += not refused(Path(folder))
     return bad > 0
 
 if __name__ == "__main__": sys.exit(main())

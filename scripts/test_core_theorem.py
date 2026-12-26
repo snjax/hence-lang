@@ -388,6 +388,14 @@ def ready(root):
     need(human.count("NoArbitrage means: ") == 1 and human.count("takes for granted: ") == 6, f"the report for people: {human}")
 
 
+def small(root):
+    """4 GB of memory are enough to show that the calls of a pool keep its invariants."""
+    write(root, {"Pool.hence": (ROOT / "tests/core/theorems/ProductPool.hence").read_text(), "theorems/Pool.lean":
+        'import Hence.Theory\nopen Hence.Core Hence.Core.Spec\nhence_import Pool from "../Pool.hence"\ntheorem t (h : Life Pool.spec) : h.calls.length = h.calls.length := rfl\n'})
+    code, found, said = run(root, "--memory", "4", search=0)
+    need(found and {x["contract"]: x["invariants"] for x in found["contracts"]} == {"Pool": "shown"}, f"a pool in 4 GB: {code}, {said}")
+
+
 def functions(root):
     write(root, {"theorems/Functions.lean": FUNCTIONS, "theorems/Again.lean": AGAIN, "theorems/Third.lean": AGAIN.replace("second", "third"),
                  "theorems/Both.lean": "import theorems.Again\nimport theorems.Third\ntheorem both : factorial 3 = 6 := by native_decide\n",
@@ -803,7 +811,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, together=together, brought=brought, conditions=conditions, stops=stops, unseen=unseen, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, functions=functions, forged=forged, unreadable=unreadable, together=together, brought=brought, conditions=conditions, stops=stops, unseen=unseen, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.

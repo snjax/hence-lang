@@ -20,6 +20,10 @@ syntax share := atomic(num " of ") num
 elab "hence_keeps " part:(share)? s:term : command =>
   liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
     let e ← instantiateMVars (← Term.elabTermEnsuringType s (some (mkConst ``Core.Spec)))
+    -- The theorem is about `s` and its proof about the value of `s`. If `s` is a text that is still to be parsed, the kernel runs the
+    -- parser to compare them. That took more than 8 GB for a small pool.
+    unless ((← unfoldDefinition? e).getD e).isAppOf ``Core.Spec.mk do
+      throwErrorAt s "this specification is not written out. Take the one that `hence_import` makes, as in `Pool.spec`"
     let p ← unsafe Meta.evalExpr Core.Spec (mkConst ``Core.Spec) e
     let (mine,all) ← match part with
       | some x => match x with
