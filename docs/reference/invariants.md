@@ -54,6 +54,7 @@ Rejected  condition
   join(), line 6, success …
     The call can break the invariant in line 3: members <= seats
     For example with
+      caller = 0
       members …
 ```
 
