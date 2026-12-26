@@ -250,7 +250,7 @@ If a method has [`during`](../reference/calls.md), others can call the contract 
 
 ## Several contracts
 
-A pool that trades the shares of a vault, or one that mints its own shares, works with a second contract. `hence_together` puts several imported contracts into one history:
+A pool that trades the shares of a vault, or one that mints its own shares, works with a second contract. `hence_together` puts several imported contracts into one history. The two in this example are in `tests/core/theorems` of the repository:
 
 ```lean
 hence_import Vault from "../TradedVault.hence"
@@ -262,7 +262,7 @@ theorem shares_rest : ∀ h g : Market, h ≤ g → 0 < h.vault.now.supply →
     ∀ a : Address, g.vault.now.Holder_shares a ≤ h.vault.now.Holder_shares a := by sorry
 ```
 
-For `h : Market`, `h.vault` and `h.pool` are the histories of the two contracts, with all the words above. `h ≤ g` says that `g` is the same history at a later moment, and `g.since h` has the calls between the two. The statement above says that nobody gets more shares while only the pool calls the vault, once there are shares at all. It is false, and the report shows the calls between the contracts too:
+For `h : Market`, `h.vault` and `h.pool` are the histories of the two contracts, with all the words above. `h ≤ g` says that `g` is the same history at a later moment, and `g.since h` has the calls between the two. The statement above says that nobody gets more shares while only the pool calls the vault, once there are shares at all. It is false, and the report shows the calls between the contracts too. With several contracts a search takes longer: here 20 seconds are often too short, so use `--search 120`:
 
 ```text
 for h = after call 3, g = at the end
