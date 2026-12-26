@@ -56,6 +56,9 @@ def title(node, a, _):
 # checks of the constructor that an altered image lacks. SIZE is that of the creation code without arguments.
 # Caption does not need the check of the least size: its only argument is a string, and a string that lies
 # inside of the bytes takes 32 of them. An image without it verifies.
+# Nor does it matter whether the place of the string has a limit of 2^64 or of 2^255: behind each of these places
+# there is no byte, since a creation code has at most 49152 (EIP-3860), and the check of the end refuses it. SAME has
+# this image, which has to verify. Without any limit the end could wrap around 2^256.
 CASES = {
     "examples/core/external/OpenShop.hence": (
         feed, FEED,
@@ -72,7 +75,9 @@ CASES = {
          "a string that begins behind the last byte": words(4096), "a string at 2^64": words(2**64, 7) + TEXT,
          "a string at 2^256 - 32": words(2**256 - 32, 7) + TEXT, "a string that is too long for its type": string(32, b"x" * 41)},
         # PUSH1 64, SHR. PUSH2 SIZE, CODESIZE, SUB. PUSH1 40, DUP3, GT.
-        {"a string far behind the last byte": lambda size: (b"\x60\x40\x1c", b"\x60\xff\x1c"),
+        {"a string at any place": lambda size: (b"\x60\x40\x1c", b"\x60\x00\x02"),       # MUL by 0 in the place of SHR
+         "a string that ends one byte behind the last byte": lambda size: (
+             b"\x61" + size + b"\x38\x03", b"\x61" + (int.from_bytes(size) - 1).to_bytes(2) + b"\x38\x03"),
          "a string that ends behind the last byte": lambda size: (b"\x61" + size + b"\x38\x03", b"\x61\0\0\x38\x03"),
          "a string that is too long for its type": lambda size: (b"\x60\x28\x82\x11", b"\x60\x29\x82\x11")}),
     "tests/core/small/Titles.hence": (
@@ -83,6 +88,11 @@ CASES = {
         {"no argument": b"", "32 zeros, which would be two empty strings at 0": words(0)},
         {"any length": lambda size: (ENOUGH, NEVER)}),
 }
+
+# Another check that refuses the same bytes. Such an image is no wrong one, so it has to verify, and on Anvil it does the same.
+SAME = {"tests/core/small/Caption.hence": {"a limit of 2^255 for the place of the string": lambda size: (b"\x60\x40\x1c", b"\x60\xff\x1c")}}
+# An altered image that Anvil shows to be wrong: it accepts these malformed bytes.
+SHOWN = {"a string that ends one byte behind the last byte": string(32, length=33)}
 
 
 def altered(package, folder, change):
@@ -133,28 +143,39 @@ def endless(tmp):
 def main():
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="creation-") as tmp:
-        tasks, made = [child(Path(tmp))], 0
+        tasks, right, made = [child(Path(tmp))], [], 0
         for k, (name, (read, value, good, bad, checks)) in enumerate(CASES.items()):
             package = Path(tmp) / f"good{k}"
             accept(DRIVER, "build", ROOT / name, package)
             creation, hints = read_hex(package / "creation.hex"), json.loads((package / "hints.json").read_text())
-            with chain.anvil() as node:
-                node.many([("anvil_setBalance", chain.address(SENDER), hex(10**20)), ("anvil_impersonateAccount", chain.address(SENDER)),
-                           ("anvil_setCode", chain.address(FACTORY), "0x" + CREATE.hex())])
-                for what, data in good.items():
-                    need(all(a is not None and read(node, a, hints) == value for a in create(node, creation, data)),
-                         f"{name}: a creation with {what} does not store its argument")
-                for what, data in bad.items():
-                    need(list(create(node, creation, data)) == [None, None], f"{name}: a creation with {what} succeeds")
-            made += 2 * (len(good) + len(bad))
+            same, wrong = {}, {}
+            for j, (what, change) in enumerate(SAME.get(name, {}).items()):
+                folder = Path(tmp) / f"same{k}-{j}"
+                altered(package, folder, change)
+                same[what] = read_hex(folder / "creation.hex")
+                right.append(partial(accept, DRIVER, "verify", ROOT / name, folder, *FAST))
             for j, (what, change) in enumerate(checks.items()):
                 folder = Path(tmp) / f"bad{k}-{j}"
                 altered(package, folder, change)
+                wrong[what] = read_hex(folder / "creation.hex")
                 tasks.append(partial(reject, DRIVER, f"{Path(name).stem} takes {what}", "verify", ROOT / name, folder, *FAST,
                                      reasons={"condition"}, methods=["constructor"]))
+            with chain.anvil() as node:
+                node.many([("anvil_setBalance", chain.address(SENDER), hex(10**20)), ("anvil_impersonateAccount", chain.address(SENDER)),
+                           ("anvil_setCode", chain.address(FACTORY), "0x" + CREATE.hex())])
+                for image, code in {"": creation, **{f" and {x}": c for x, c in same.items()}}.items():
+                    for what, data in good.items():
+                        need(all(a is not None and read(node, a, hints) == value for a in create(node, code, data)),
+                             f"{name}: a creation with {what}{image} does not store its argument")
+                    for what, data in bad.items():
+                        need(list(create(node, code, data)) == [None, None], f"{name}: a creation with {what}{image} succeeds")
+                for what in wrong.keys() & SHOWN.keys():
+                    need(None not in create(node, wrong[what], SHOWN[what]), f"{name}: the image that takes {what} is not wrong on Anvil")
+            made += 2 * (1 + len(same)) * (len(good) + len(bad))
         tasks.append(endless(Path(tmp)))
-        parallel(tasks, 2)
-    print(f"creation: {len(CASES)} packages verified, {made} creations as specified, {len(tasks)} altered images rejected")
+        parallel(tasks + right, 2)
+    print(f"creation: {len(CASES)} packages verified, {made} creations as specified, {len(tasks)} altered images rejected, "
+          f"{len(right)} that does the same verified")
 
 
 if __name__ == "__main__":

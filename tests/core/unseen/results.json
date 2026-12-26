@@ -93,7 +93,10 @@
   "result": "verified"
  },
  "causes/FeeOnQuotient.hence": {
-  "result": "open"
+  "result": "verified",
+  "methods": [
+   "leave(uint256)"
+  ]
  },
  "causes/FeeThenChoice.hence": {
   "result": "verified"
