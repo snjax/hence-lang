@@ -1,3 +1,4 @@
+import Hence.Core.Exec.Behind
 import Hence.Core.Exec.Served
 import Hence.Core.Exec.Succeed
 import Hence.Core.Exec.Tries
@@ -56,8 +57,11 @@ elab "core_idle " name:ident " for " spec:ident runtime:ident hints:(loopsFrom)?
   liftTermElabM do
     let p ← evalAs Core.Spec (.const ``Core.Spec []) (.const spec [])
     let code ← bytes runtime
-    let cuts := priced p (Exec.Code.ofBytes code) (← loopsOf code hints)
-    discard <| define ((← getCurrNamespace) ++ name.getId) (.const ``Nat []) (mkNatLit (Exec.idleGas p code cuts fuel))
+    -- a check of one method says nothing about such calls
+    let gas ← if leftOut (hence.core.only.get (← getOptions)) "unknown selector" then pure 0 else do
+      let cuts := priced p (Exec.Code.ofBytes code) (← loopsOf code hints)
+      pure (Exec.idleGas p code cuts fuel)
+    discard <| define ((← getCurrNamespace) ++ name.getId) (.const ``Nat []) (mkNatLit gas)
 
 /-- `core_laws spec` is the list of the assumptions about others that this specification states and
 uses. A package that takes it over has them as premises. -/
@@ -176,9 +180,10 @@ elab "core_member " name:ident " : " source:ident spec:ident pkg:ident init:iden
     helps:(helpsFrom)? own:(tryingThis)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
-  let need := Exec.startGas P.runtime code Exec.startFuel
+  let uncreated := leftOut (hence.core.only.get (← getOptions)) "constructor"
+  let need := if uncreated then 0 else Exec.startGas P.runtime code Exec.startFuel
   unless ← sound name P code need P.spec.name do return
-  if own.isNone then if (← exemplify name (name.getId ++ `example) pkg init P code need none P.spec.name).isNone then return
+  if own.isNone && !uncreated then if (← exemplify name (name.getId ++ `example) pkg init P code need none P.spec.name).isNone then return
   let part := mkIdent (name.getId ++ `proof)
   elabCommand (← `(core_member $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]? $[$helps:helpsFrom]?))
   unless (← getEnv).contains ((← getCurrNamespace) ++ part.getId ++ `holds) do return
@@ -202,7 +207,9 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
     helps:(helpsFrom)? others:(membersWith)? own:(tryingThis)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
-  let need := Exec.startGas P.runtime code Exec.startFuel
+  -- A check of one method says nothing about the creation, and following its code can take long.
+  let uncreated := leftOut (hence.core.only.get (← getOptions)) "constructor"
+  let need := if uncreated then 0 else Exec.startGas P.runtime code Exec.startFuel
   unless ← sound name P code need do return
   let part := mkIdent (name.getId ++ `guarantee)
   let full := (← getCurrNamespace) ++ name.getId
@@ -220,7 +227,7 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
     evalAs Child (.const ``Child []) child
   let family := P.alone code need ++ family.toList
   unless ← separate name family do return
-  if own.isNone then if (← exemplify name (name.getId ++ `example) pkg init P code need).isNone then return
+  if own.isNone && !uncreated then if (← exemplify name (name.getId ++ `example) pkg init P code need).isNone then return
   elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]?
       $[$helps:helpsFrom]? $[$others:membersWith]?))
   unless (← getEnv).contains (full ++ `guarantee) do return
@@ -271,6 +278,37 @@ elab "core_replaceable " name:ident " : " source:ident version:ident pkg:ident r
   liftTermElabM (audit full)
   timely name full reasons pkg
   if own.isSome then discard <| exemplify name (name.getId ++ `example) pkg init P code need own
+
+/-- `core_proxied c : source spec package proxy init` proves the statement about a contract behind a proxy. The account has the
+bytes `proxy`, which `init` installs, and `package` has the bytes of the other account. -/
+elab "core_proxied " name:ident " : " source:ident spec:ident pkg:ident proxy:ident init:ident own:(tryingThis)? : command => do
+  let P ← liftTermElabM (package (← resolve pkg))
+  let code ← liftTermElabM (bytes (← resolve init))
+  let full := (← getCurrNamespace) ++ name.getId
+  let R ← liftTermElabM (bytes (← resolve proxy))
+  let B := Proxied.find P R
+  let (record,whole) := (mkIdent (name.getId ++ `contract),mkIdent (name.getId ++ `whole))
+  liftTermElabM do
+    let E ← define (full ++ `contract) (.const ``Proxied []) (← mkAppM ``Proxied.mk
+      #[.const (← realizeGlobalConstNoOverloadWithInfo pkg) [],.const (← realizeGlobalConstNoOverloadWithInfo proxy) [],toExpr B.front,toExpr B.field])
+    discard <| define (full ++ `whole) (.const ``Package []) (← mkAppM ``Proxied.whole #[E])
+  for d in B.faults do owe name d
+  unless B.faults.isEmpty do return
+  let need := Exec.startGas B.proxy code Exec.startFuel
+  unless ← sound name B.whole code need do return
+  if own.isNone then if (← exemplify name (name.getId ++ `example) whole init B.whole code need).isNone then return
+  let part := mkIdent (name.getId ++ `guarantee)
+  elabCommand (← `(core_proxied $part for $record from $init within $(quote need)))
+  unless (← getEnv).contains (full ++ `guarantee) do return
+  let reasons := full ++ `guarantee ++ `reasons
+  let some known := (← getEnv).find? reasons | throwErrorAt name "{reasons} is missing"
+  let some skip := known.type.getAppArgs[1]? | throwErrorAt name "{known.type}"
+  let skip ← liftTermElabM (evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skip)
+  elabCommand (← `(theorem $name : VerifiedProxied $source $record $init $(quote need) $(quote skip) :=
+    ⟨$(mkIdent (spec.getId ++ `parsed)),$part,$(mkIdent (`_root_ ++ reasons))⟩))
+  liftTermElabM (audit full)
+  timely name full reasons pkg
+  if own.isSome then discard <| exemplify name (name.getId ++ `example) whole init B.whole code need own
 
 /-- `core_succession c : source version package creation move mover from source' version' package' code' creation'`
 proves the statement about a version with `upgrade from`. The first names are those of `core_verified`, `move` is the
@@ -437,6 +475,7 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
   let (sourceE,pkgE,initE,needE,skipE,othersE) ← match says,args with
     | ``VerifiedOpen,#[a,b,c,d,e,f] => pure (a,b,c,d,e,some f)
     | ``VerifiedReplaceable,#[a,_,b,c,d,e] => pure (a,← field b 0,c,d,e,none)
+    | ``VerifiedProxied,#[a,b,c,d,e] => pure (a,← field b 0,c,d,e,none)
     | ``VerifiedSuccession,#[a,_,b,c,d,e,a',_,c',d'] =>
       let old ← mkAppM ``Replaceable.whole #[← mkAppM ``Succession.base #[b]]
       let first ← mkAppM ``Child.mk #[← mkAppM ``Core.Spec.name #[← mkAppM ``Package.spec #[old]],old,c',d']
@@ -445,6 +484,9 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
     | _,_ => throwError "{root} does not state that a package is verified"
   let base ← match says,args with
     | ``VerifiedReplaceable,#[_,_,b,_,_,_] => some <$> evalAs Replaceable (.const ``Replaceable []) b
+    | _,_ => pure none
+  let front ← match says,args with
+    | ``VerifiedProxied,#[_,b,_,_,_] => some <$> evalAs Proxied (.const ``Proxied []) b
     | _,_ => pure none
   let pair ← match says,args with
     | ``VerifiedSuccession,#[_,_,b,_,_,_,_,_,_,_] => some <$> evalAs Succession (.const ``Succession []) b
@@ -493,21 +535,26 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
   let q := "(hashes + gas/30)"
   let risk := others.foldl (fun r x => r.join x.2.package.layout.risk) P.layout.risk
   let load := (risk.fixed.map fun s => s.2 + risk.reach).sum
-  let bound := if risk.reach == 0 && load == 0 then s!"{q} * ({q} - 1) * 2^{risk.fieldBits} / 2^256"
-    else s!"({q} * ({q} - 1) * {2^risk.fieldBits + risk.reach} + {q} * {load}) / 2^256"
+  -- each named input counts as two more questions for each question
+  let pairs := if risk.named.isEmpty then s!"({q} - 1)" else s!"({q} - 1 + {2 * risk.named.length})"
+  let bound := if risk.reach == 0 && load == 0 then s!"{q} * {pairs} * 2^{risk.fieldBits} / 2^256"
+    else s!"({q} * {pairs} * {2^risk.fieldBits + risk.reach} + {q} * {load}) / 2^256"
+  let hex := fun (b : EVM.Bytes) => "0x" ++ String.join (b.map fun x => (Nat.toDigits 16 (x.toNat + 256)).drop 1 |>.asString)
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
   if let some e := othersE then
     if says == ``VerifiedOpen then
       let family ← mkAppM ``HAppend.hAppend #[← mkAppM ``Package.alone #[pkgE,initE,needE],
         ← mkAppM ``List.map #[← mkAppOptM ``Prod.snd #[some (.const ``String []),some (.const ``Child [])],e]]
       placed root family ((P.alone [] need) ++ others.map (·.2))
-  let example_ ← founded (root ++ `example) pkg init need
+  -- `init` creates the proxy
+  let example_ ← founded (root ++ `example) (if front.isSome then root ++ `whole else pkg) init need
+  let behind := (front.map (·.settled)).getD id
   let asks ← match example_ with
     | some x => answered (root ++ `example) pkg init need x
     | none => pure []
   -- both ways end in the same check, so the report is the same if the package keeps what the search has found
   let check := fun (code : EVM.Bytes) (first : Option Stop) (starts : IO (List Stop)) => do
-    let holds (x : Shown) := x.holds P code need first pair
+    let holds (x : Shown) := x.holds P code need first pair behind
     match calls with
     | some t => match t with
       | `(callsFrom| showing $text:str) => pure (P.recalled text.getString holds)
@@ -520,7 +567,7 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
       check code (x.origin C.base.whole code need true) (C.starts code need x who)
     | _,_ => do
       let (code,some x) := (← bytes init,example_) | pure []
-      check code (x.origin P code need true) (P.starts code need x)
+      check code (x.origin P code need true behind) (P.starts code need x behind)
   let tried := fun (i : Nat) (row : Json) => row.setObjVal! "example" ((shown[i]?.join.map Shown.json).getD .null)
   -- the report of a caller has no place for what is not known about the gas of its callees
   for (_,C) in others do
@@ -551,16 +598,19 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
   let found : List (String × Json) := [("theorem",root.toString),
     ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",block),
-    ("constructor",entry "constructor" need P.spec.creation.body build build'),("example",(example_.map fun x => (x.json).mergeObj (.mkObj asks)).getD .null),("idle",P.idle),
-    ("idleAfterUpgrade",if pair.isSome then toJson P.passedIdle else .null),
+    ("constructor",entry "constructor" need P.spec.creation.body build build'),("example",(example_.map fun x => (x.json).mergeObj (.mkObj asks)).getD .null),
+    ("idle",(front.map fun B => P.passedIdle B.front.toToll).getD P.idle),
+    ("idleAfterUpgrade",if pair.isSome then toJson (P.passedIdle .own) else .null),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip (rows.zip rows')).zipIdx.map fun (((m,bare),(rs,late)),i) => tried i <|
       -- after an upgrade the call goes through the first version
       let later := fun (gas : Nat) (row : Json) => if pair.isSome then row.setObjVal! "gasAfterUpgrade" (toJson gas) else row
-      if bare then later P.passedBare (entry "receive()" P.bare m.body rs late)
-      else later (P.passed m) (priced m.canonical (entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs late))).toArray),
+      if bare then later (P.passedBare .own) (entry "receive()" ((front.map fun B => P.passedBare B.front.toToll).getD P.bare) m.body rs late)
+      else later (P.passed .own m) (priced m.canonical (entry m.canonical
+        ((front.map fun B => P.passed B.front.toToll m).getD ((P.gas.lookup m.canonical).getD 0)) m.body rs late))).toArray),
     ("premises",.arr (((source,P) :: others.map fun (text,C) => (text,C.package)).flatMap fun (text,Q) => premises text Q).toArray),
     ("libraries",.arr (← (P :: others.map (·.2.package)).flatMapM fun P => librariesJson known P).toArray),
-    ("storage",.mkObj [("queries",q),("bound",bound)]),
+    ("storage",.mkObj ([("queries",toJson q),("bound",toJson bound)] ++
+      if risk.named.isEmpty then [] else [("named",Json.arr (risk.named.map fun b => toJson (hex b)).toArray)])),
     ("computed",.arr ((P :: others.map (·.2.package)).flatMap computed).toArray),
     -- what `runtime` has in these places does not count
     ("engraved",.arr ((P :: others.map (·.2.package)).flatMap fun Q => Q.holes.map fun h =>
@@ -573,12 +623,20 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
     ("moments",toJson (if (← getEnv).contains (root ++ `onTime) then P.spec.stamps else [])),
     ("upgradeable",(base.map fun B => Json.mkObj [("method",B.sig),("by",B.gate.who.print P.spec [] 0),("version",B.number),
       ("trust",s!"{B.gate.who.print P.spec [] 0} is trusted with the whole contract: it can install any code, and nothing is claimed about the contract after that")]).getD .null),
+    -- `runtime` is then the code of another account, and the contract itself has `proxy`
+    ("behind",(front.map fun B => Json.mkObj [("proxy",hexOf B.proxy),
+      ("address",match B.front.site with | .code a => toJson a | _ => .null),
+      ("slot",match B.front.site with | .slot k => toJson k | _ => .null),
+      ("field",match B.front.site with | .slot _ => toJson B.field | _ => .null)]).getD .null),
     ("upgrade",(pair.map fun C => Json.mkObj [("from",C.old.spec.name),("method",C.sig),("by",C.upgrade.gate.who.print C.old.spec [] 0),
       ("version",toJson (C.upgrade.number+1)),("gas",toJson C.need),("example",first),
       ("trust",s!"until the upgrade {C.upgrade.gate.who.print C.old.spec [] 0} can name any other code instead, and nothing is claimed about the contract after that"),
       ("except",toJson C.upgrade.except),
       ("removed",toJson (removed C.old.spec P.spec)),("narrowed",toJson (narrowed C.old.spec P.spec)),
       ("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
+    -- contracts that have no lock and let others in during a call
+    ("unlocked",toJson ((P :: others.map (·.2.package)).filterMap fun Q =>
+      if Q.guard.isNone && (Q.spec.methods ++ Q.spec.receive.toList).any (!·.body.during.isEmpty) then some Q.spec.name else none)),
     ("axioms",names logic)]
   logInfoAt name m!"hence-report {(Json.mkObj (found ++ Tactic.Trust.json native solved)).compress}"
 

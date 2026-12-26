@@ -1,4 +1,5 @@
 import Hence.Core.Spec.Fixed
+import Hence.Core.Sound.Kept
 import Hence.Core.Sound.Time
 import Hence.Core.Sound.Open
 
@@ -13,26 +14,12 @@ open World.Execution Storage Sound
 
 variable {P : Package} {T : String} {me : Address}
 
-/-- Everything that happens in one transaction, by calls at any depth. -/
-theorem Package.Moves.fixed (h : P.spec.fixed T = true) {now : Nat} {d : Doors} {s t : Spec.State}
-    (moves : P.Moves me now d s t) : Spec.Same T s t := by
-  induction moves using Package.Moves.rec (motive_2 := fun f r _ => ∀ s, f.Leaves T s → Spec.Same T s r.state) with
-  | refl => exact fun _ => rfl
-  | @step d s t r c i _ _ _ ihf ihr =>
-    refine (ihf s ?_).trans ihr
-    have enter := Spec.fixed_leaves h s c i
-    unfold Package.turn
-    split
-    · exact enter
-    · unfold Spec.reenter
-      split
-      · split
-        · exact enter
-        · trivial
-      · trivial
-  | done => rename_i s leaves; exact leaves
-  | shut s' a _ ih => rename_i s leaves; exact ih s (leaves s' a)
-  | window _ a _ ihm ihr => rename_i s leaves; exact leaves.1.trans (ihm.trans (ihr _ (leaves.2 _ a)))
+theorem Package.AtCall.fixed (h : P.spec.fixed T = true) {now : Nat} {f : Spec.Flow} {s t : Spec.State}
+    (shown : P.AtCall me now f t) (leaves : f.Leaves T s) : Spec.Same T s t := by
+  induction shown generalizing s with
+  | here => exact leaves.1
+  | shut s' a _ ih => exact ih (leaves s' a)
+  | window during a _ ih => exact leaves.1.trans ((during.fixed h).trans (ih (leaves.2 _ a)))
 
 /-- Every state that the specification allows has the values of a successful constructor call. -/
 theorem Open.Reached.fixed (h : P.spec.fixed T = true) {s : Spec.State} (past : Open.Reached P me s) :
@@ -42,6 +29,9 @@ theorem Open.Reached.fixed (h : P.spec.fixed T = true) {s : Spec.State} (past : 
   induction past with
   | born real typed flow => exact ⟨_,_,_,_,real,typed,flow,fun _ => rfl⟩
   | later _ moves ih => obtain ⟨now,c,args,r,real,typed,flow,same⟩ := ih; exact ⟨now,c,args,r,real,typed,flow,same.trans (moves.fixed h)⟩
+  | during _ _ _ shown ih =>
+    obtain ⟨now,c,args,r,real,typed,flow,same⟩ := ih
+    exact ⟨now,c,args,r,real,typed,flow,same.trans (shown.fixed h (Spec.fixed_leaves h _ _ _))⟩
 
 theorem Package.Explains.fixed [Hash] {asked : List Bytes} (h : P.spec.fixed T = true) (txs : List Transaction)
     {s₀ s : Spec.State} (now : Spec.Same T s₀ s) (explains : P.Explains asked me txs s) :

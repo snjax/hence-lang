@@ -15,6 +15,29 @@ example (l r : Nat) (h : l+r ≤ 101) : r*l ≤ 2550 := by core_arith
 example (l r w : Nat) (hl : l < modulus) (hr : r < modulus) (h : ¬100 < l+r) (hw : w = r*l % modulus) :
   w ≤ 2500 := by core_arith
 
+/-! Loops of other compilers, which have no solver of their own: a bisection that ends with two neighbours, and a search
+for the highest bit that halves one word and counts in another. -/
+
+example (y a b : Nat) (_ : y ≤ 2^100) (_ : a < modulus) (_ : y < a*a) (_ : b*b ≤ y) (_ : b < a)
+  (_ : (a+modulus-b)%modulus ≤ 1) : IsMax (fun n => n*n ≤ y) b := by core_arith
+example (x w : Nat) (_ : 0 < x) (_ : x < modulus) (_ : 2^w ≤ x) (_ : x < (1+1)*2^w) :
+  IsMax (fun n => 2^n ≤ x) w := by core_arith
+example (x w v u : Nat) (_ : x < modulus) (_ : w ≤ 255) (_ : 1 < v) (_ : v*2^w ≤ x) (_ : u = v/2) :
+  u*2^((1+w)%modulus) ≤ x := by core_arith
+example (x w v u : Nat) (_ : x < modulus) (_ : w ≤ 255) (_ : 1 < v) (_ : x < (v+1)*2^w) (_ : u = v/2) :
+  x < (u+1)*2^((1+w)%modulus) := by core_arith
+example (a n i s : Nat) (_ : a ≤ 10^18) (_ : n ≤ 60) (_ : i < n) (_ : a*2^i = s) : a*2^((1+i)%modulus) = s*2 := by core_arith
+example (x w v : Nat) (_ : x < modulus) (_ : w < 256) (_ : 1 < v) (_ : v*2^w ≤ x) : v/2*2^((w+1)%modulus) ≤ x := by core_arith
+example : IsMax (fun n => 2^n ≤ 1) 0 := by core_arith
+example (x w v : Nat) (_ : w < 256) (_ : 2^w ≤ x) (_ : v*2^w ≤ x) : (1+w)%modulus ≤ x+1 := by core_arith
+
+/-! The same bisection in a loop with a fixed number of rounds. The way between the ends stays a whole number. -/
+
+example (lo hi i : Nat) (_ : i < 51) (_ : hi ≤ 2^51) (_ : hi = lo + 2^(51-i)) :
+  hi = (lo+hi)/2 + 2^(51-(1+i)) := by core_arith
+example (lo hi i : Nat) (_ : i < 51) (_ : hi ≤ 2^51) (_ : hi = lo + 2^(51-i)) :
+  ((lo+hi)%modulus)>>>1 = lo + 2^(51-(1+i)%modulus) := by core_arith
+
 /-! The code chooses between two words without a jump, more often than the search may split. -/
 
 example (c0 c1 c2 c3 c4 c5 b p q v : Nat) (_ : b < 2^200) (_ : p < 2^200)
@@ -141,6 +164,11 @@ example (a b p q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : p = a*b%modulus
 #guard_msgs (error, substring := true) in
 example (a b p q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : p = a*b%modulus) (_ : q = p/b) (_ : ¬(¬a = q ∧ ¬b = 2)) :
   b*a < modulus := by core_arith
+-- with another number the product can be too large, as for a = 2 and b = 2^255
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b p q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : p = a*b%modulus) (_ : q = p/b) (_ : ¬(¬a = q+2 ∧ ¬b = 0)) :
+  b*a < modulus := by core_arith
 -- the same through the largest factor that fits, as solc compares before 0.8.19
 example (a b q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : q = (modulus-1)/a) (_ : ¬(¬a = 0 ∧ q < b)) : a*b < modulus := by core_arith
 /-- error: core_arith: the condition is false for -/
@@ -165,6 +193,10 @@ example (x y dx : Nat) (hx : 0 < x) (h1 : x < 2^112) (h2 : y < 2^112) (h3 : dx <
 example (w v : Nat) (hw : w < modulus) (hv : v < 2^112) :
   let new := (w &&& (2^256-1 - (2^112-1)*2^112)) ||| (if 112 < 256 then (v <<< 112)%modulus else 0)
   (new >>> 112) &&& (2^112-1) = v ∧ new &&& (2^112-1) = w &&& (2^112-1) ∧ new >>> 224 = w >>> 224 := by core_arith
+-- a packed field at the lowest bits: nothing is left below the hole (Pepe's `setRule`)
+example (w v : Nat) (hw : w < modulus) (hv : v < 2^160) :
+  let new := (w &&& (2^256-1 - (2^160-1)*2^0)) ||| v
+  new &&& (2^160-1) = v ∧ new >>> 160 = w >>> 160 := by core_arith
 -- product of three words in two limbs
 example (x y z : Nat) (hx : x ≤ 10^30) (hy : y ≤ 10^30) (hz : z ≤ 10^30) (h : z ≠ 0) :
   (x*y%modulus)*z/modulus < modulus ∧ x*y%modulus*z = x*y*z ∧ 3*x*y%modulus = 3*x*y := by core_arith

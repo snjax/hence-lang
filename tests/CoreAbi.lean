@@ -1,4 +1,4 @@
-import Hence.Core.Exec.Abi
+import Hence.Core.Sound.Calls
 import Hence.Core.Spec.Source
 
 /-! The encoding of the model against `abi.encode` of solc 0.8.36. Each list has the words that the
@@ -86,5 +86,82 @@ example : reasonOf "Bad(n)" = some "Bad with 1" := by native_decide
 example : reasonOf "invalid" = some "INVALID" := by native_decide
 example : reasonOf "invalid()" = some "invalid with 0" := by native_decide
 example : reasonOf "\"too small\"" = some "too small" := by native_decide
+
+/-! ### Calldata of old code
+
+A source for code that exists already can say `decodes short`, `decodes wide` or both, see `Spec.Decoding`. -/
+
+def setter (d : Spec.Decoding) : Core.Spec :=
+  {name := "T", creation := {name := "constructor", body := .stop}, decoding := d,
+   methods := [{name := "set", inputs := [⟨"to",.address,.address,none⟩,⟨"on",.bool,.bool,none⟩], body := .stop}]}
+def called (ws : List Nat) : Bytes := write 4 (methodID "set(address,bool)") ++ words ws
+
+example : (Core.Spec.parse "contract T {\n  decodes short wide\n  external set(to: address) { }\n}").toOption.map (·.decoding) =
+    some {short := true, created := true, wide := true, answers := true} := by native_decide
+example : (Core.Spec.parse "contract T {\n  decodes wide\n  external set(to: address) { }\n}").toOption.map (·.decoding) =
+    some {wide := true, answers := true} := by native_decide
+example : (Core.Spec.parse "contract T {\n  external set(to: address) { }\n}").toOption.map (·.decoding) = some {} := by native_decide
+example : (Core.Spec.parse "contract T {\n  decodes\n  external set(to: address) { }\n}").toOption = none := by native_decide
+example : (Core.Spec.parse "contract T {\n  decodes short\n  decodes wide\n  external set(to: address) { }\n}").toOption = none := by
+  native_decide
+example : (Core.Spec.parse "contract T {\n  decodes short short\n  external set(to: address) { }\n}").toOption = none := by
+  native_decide
+example : (Core.Spec.parse "contract T {\n  decodes wide short\n  external set(to: address) { }\n}").toOption.map (·.decoding) =
+    some {short := true, created := true, wide := true, answers := true} := by native_decide
+
+/-- Only the constructor, as in newer versions of Vyper. A constructor in the next line does not belong to the word. -/
+example : (Core.Spec.parse "contract T {\n  decodes short constructor\n  constructor(n: uint256) { }\n}").toOption.map (·.decoding) =
+    some {created := true} := by native_decide
+example : (Core.Spec.parse "contract T {\n  decodes short constructor wide\n  constructor(n: uint256) { }\n}").toOption.map (·.decoding) =
+    some {created := true, wide := true, answers := true} := by native_decide
+example : (Core.Spec.parse "contract T {\n  decodes short\n  constructor(n: uint256) { }\n}").toOption.map (·.decoding) =
+    some {short := true, created := true} := by native_decide
+example : (Core.Spec.parse "contract T {\n  decodes short constructor short\n  constructor(n: uint256) { }\n}").toOption = none := by
+  native_decide
+example : input (setter {created := true}) (called [5]) = .invalid := by native_decide
+
+/-- Only the answers of other contracts, as in Vyper 0.2. -/
+example : (Core.Spec.parse "contract T {\n  decodes wide answers short\n  external set(to: address) { }\n}").toOption.map (·.decoding) =
+    some {short := true, created := true, answers := true} := by native_decide
+example : (Core.Spec.parse "contract T {\n  decodes wide answers wide\n  external set(to: address) { }\n}").toOption = none := by
+  native_decide
+example : (Core.Spec.parse "contract T {\n  decodes answers\n  external set(to: address) { }\n}").toOption = none := by native_decide
+example : input (setter {answers := true}) (called [2^200+5,7]) = .method "set(address,bool)" [2^200+5,7] := by native_decide
+
+/-- What a caller makes of an answer. With the word a flag that is not 0 is true and an address has 160 bits. An answer
+that is too short, or none at all from an address without code, is a failure with any word. -/
+def told (wide : Bool) (wire : Spec.Wire) (ty : Spec.Ty) (data : Bytes) (code : Bytes := [0]) : Spec.Reply :=
+  reply code (.call 1 0 ⟨"ask",[],[⟨"",ty,wire,none⟩],true,false,wide⟩ [] .abi) (.returned data)
+example : told false .bool .bool (words [2]) = .returned [2] ∧ told true .bool .bool (words [2]) = .returned [1] ∧
+    told true .bool .bool (words [0]) = .returned [0] := by native_decide
+example : told false .address .address (words [2^200+5]) = .returned [2^200+5] ∧
+    told true .address .address (words [2^200+5]) = .returned [5] := by native_decide
+example : told true .ack .bool [] = .returned [1] ∧ told true .ack .bool (words [2]) = .returned [1] ∧
+    told true .ack .bool [] [] = .failed [] := by native_decide
+example : told true .bool .bool (words [2]).dropLast = .failed [] ∧ told true .bool .bool [] = .failed [] := by native_decide
+
+/-- Without a word a call is refused if a byte of its arguments is missing, and a value goes on as it is. -/
+example : input (setter {}) (called [5]) = .invalid := by native_decide
+example : input (setter {}) (called [2^200+5,7]) = .method "set(address,bool)" [2^200+5,7] := by native_decide
+/-- Missing bytes count as zeros. -/
+example : input (setter {short := true}) (called [5]) = .method "set(address,bool)" [5,0] := by native_decide
+example : input (setter {short := true}) (called [5,1]).dropLast = .method "set(address,bool)" [5,0] := by native_decide
+example : input (setter {short := true}) (called [2^200+5,7]) = .method "set(address,bool)" [2^200+5,7] := by native_decide
+/-- A value is cut to its wire: an address to 160 bits, and a flag that is not 0 is true. -/
+example : input (setter {wide := true}) (called [2^200+5,7]) = .method "set(address,bool)" [5,1] := by native_decide
+example : input (setter {wide := true}) (called [5]) = .invalid := by native_decide
+example : input (setter {short := true, wide := true}) (called [2^200+5]) = .method "set(address,bool)" [5,0] := by native_decide
+/-- Calls without the selector of a method stay as they are. -/
+example : input (setter {short := true}) (write 4 (methodID "set(address,bool)")).dropLast = .invalid := by native_decide
+example : input (setter {short := true}) [] = .plain := by native_decide
+/-! A send can name the gas that the code passes, as `transfer` of Solidity does. Only such amounts are exceptions of `Fed`. -/
+def payout (tail : String) : String :=
+  "contract P {\n  constructor() payable {}\n  external pay(to: address) {\n    send(to, 1)" ++ tail ++ "\n  }\n}"
+
+example : (Core.Spec.parse (payout " with 2300 gas")).toOption.map (·.caps) = some [2300] := by native_decide
+example : (Core.Spec.parse (payout "")).toOption.map (·.caps) = some [] := by native_decide
+example : (Core.Spec.parse (payout " with gas")).toOption.map (·.caps) = none := by native_decide
+example : (Core.Spec.parse (payout " with 2300")).toOption.map (·.caps) = none := by native_decide
+example : (Core.Spec.parse (payout " with 2300 gas with 0 gas")).toOption.map (·.caps) = none := by native_decide
 
 end Hence.Core.Abi.Tests

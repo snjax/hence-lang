@@ -11,7 +11,7 @@ namespace Exec
 /-- What the storage words say: a number for each part of a table. -/
 abbrev Words := String → Piece → List Nat → Nat
 
-def spread (s : Spec.State) : Words := fun t p ks => p.of (s t ks)
+def spread (s : Spec.State) : Words := fun t p ks => p.at ks (s t (p.keys ks))
 
 end Exec
 
@@ -22,6 +22,11 @@ def Package.hold (P : Package) (w : Exec.Words) (c : Storage.Cell) : Nat :=
   (P.among c.entry c.field).foldr (fun (t,p) n => w t p.part c.keys <<< p.shift ||| n) 0
 
 theorem hold_spread (s : Spec.State) : P.hold (Exec.spread s) = P.cells s := rfl
+
+/-- Every part but the words of a long string is a function of the entry with the keys of the cell. -/
+theorem spread_of (s : Spec.State) (t : String) {p : Piece} (h : p ≠ .long) (ks : List Nat) :
+    Exec.spread s t p ks = p.of (s t ks) := by
+  cases p <;> first | rfl | exact absurd rfl h
 
 theorem Package.among_iff {x : String × Place} {e f : Nat} :
     x ∈ P.among e f ↔ x ∈ P.places ∧ x.2.entry = e ∧ x.2.field = f := by
@@ -65,10 +70,10 @@ theorem or_zero {α : Type} {f : α → Nat} {xs : List α} (h : ∀ x ∈ xs, f
   | cons x xs ih => rw [List.foldr_cons,h x List.mem_cons_self,ih fun y m => h y (List.mem_cons_of_mem _ m),Nat.or_zero]
 
 /-- A word is zero if all values that live there are. -/
-theorem Package.cells_zero {s : Spec.State} {c : Storage.Cell} (h : ∀ x ∈ P.among c.entry c.field, s x.1 c.keys = 0) :
-    P.cells s c = 0 :=
-  or_zero (f := fun x : String × Place => x.2.word (s x.1 c.keys)) fun x m => by
-    rw [h x m]; unfold Place.word; rw [Piece.of_zero,Nat.zero_shiftLeft]
+theorem Package.cells_zero {s : Spec.State} {c : Storage.Cell}
+    (h : ∀ x ∈ P.among c.entry c.field, s x.1 (x.2.part.keys c.keys) = 0) : P.cells s c = 0 :=
+  or_zero (f := fun x : String × Place => x.2.part.at c.keys (s x.1 (x.2.part.keys c.keys)) <<< x.2.shift) fun x m => by
+    rw [h x m,Piece.at_zero,Nat.zero_shiftLeft]
 
 theorem Package.hold_bit (w : Exec.Words) (c : Storage.Cell) (i : Nat) :
     (P.hold w c).testBit i = (P.among c.entry c.field).any fun x => (w x.1 x.2.part c.keys <<< x.2.shift).testBit i :=

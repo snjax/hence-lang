@@ -43,11 +43,13 @@ theorem Fair.of_run (go : step p = .enter t) (fit : Fit p) (sized : Sized p.jour
   have ⟨_,run⟩ := Runs.of_eval _ (Nat.lt_succ_self _) (run_eval ran) known
   have sized' := enter_sized go sized
   have fin := run.ending (fit.enter go).start sized'
-  refine ⟨fin.gas,fin.size,Nat.le_of_eq (supply_run ran),?_,?_,fun inv => rely cheap routed (fit.enter go) inv known ran,
+  refine ⟨fin.gas,fin.size,Nat.le_of_eq (supply_run ran),?_,?_,?_,fun inv => rely cheap routed (fit.enter go) inv known ran,
     fun ro => ?_⟩
   all_goals cases ok : b.exit.success
   · rw [fin.bad ok]; exact .refl _
   · exact (fin.good ok).1.warm
+  · rw [fin.bad ok]; exact fun _ h => h
+  · exact (fin.good ok).1.stays
   · rw [fin.bad ok]; exact sized'
   · exact (fin.good ok).2
   · rw [fin.bad ok]
@@ -170,7 +172,7 @@ theorem Frames.old_acts {P : Package} (cert : Frames P) (alone : P.Unaided) [H :
 theorem Frames.old_calls {P : Package} (cert : Frames P) [H : Hash] {asked : List Bytes} {me : Address} {j : State}
     {f : Frame} {φ : Phase} {a : Outcome} (x : P.Entry asked me j f φ) (sized : Sized j)
     (past : Past P asked me j) (served : P.Served (talks (f.gas+1) (start j f))) (ran : LocalCreate.run j f = some a) :
-    Fed f.gas (P.claim f.data) (P.foreign (talks (f.gas+1) (start j f))) ∧
+    Fed f.gas (P.claim f.data) P.spec.caps (P.foreign (talks (f.gas+1) (start j f))) ∧
     ∀ v ∈ talks (f.gas+1) (start j f), ∀ t b, v.result = .called t b →
       Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ := by
   have ⟨entry,q,e,left,path,fair,_,_⟩ := cert.runs x sized past served ran

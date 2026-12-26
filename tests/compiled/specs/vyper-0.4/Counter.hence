@@ -1,0 +1,28 @@
+// Everybody has a counter of his own, and there is one for all together.
+contract Counter {
+  entity Person(who: address) { count: uint256 }
+  state total: uint256
+  invariant sum(Person.count) == total
+
+  event Bumped(address, uint256)
+
+  // Vyper refuses ether at the creation only if the source has an `__init__`.
+  constructor() payable {}
+
+  external bump(by: uint256): uint256 {
+    require by > 0 else "zero"
+    require total + by < 2^256
+    emit Bumped(caller, by)
+    total += by
+    Person(caller).count += by
+    return Person(caller).count + by
+  }
+
+  external clear() {
+    total -= Person(caller).count
+    Person(caller).count = 0
+  }
+
+  external view count(who: Person) = who.count
+  external view total() = total
+}

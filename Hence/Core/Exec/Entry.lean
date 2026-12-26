@@ -80,6 +80,17 @@ def Leaf.Good (P : Package) (l : Leaf) : Prop :=
 /-- No call ever takes this path. -/
 def Leaf.Void (l : Leaf) : Prop := ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → False
 
+/-- Whether a word depends on the length of the code of an account. -/
+def W.looks : W → Bool
+  | .codeSize .. => true
+  | .un _ a | .hash a | .fetch _ a | .sel _ a | .tsel _ a => a.looks
+  | .bin _ a b | .cons a b => a.looks || b.looks
+  | .mulmod a b c | .ite a b c => a.looks || b.looks || c.looks
+  | _ => false
+
+/-- The path knows something about the length of the code of an account. -/
+def Leaf.looks (l : Leaf) : Bool := l.state.path.any fun | .test w _ => w.looks | _ => false
+
 /-- Nothing but the leaf's writes and logs happened. -/
 def Leaf.plain (l : Leaf) : Bool := l.state.epoch = 0 && l.state.outer = 0 && l.state.twrites.isEmpty
 
@@ -92,6 +103,9 @@ def Route.start (r : Route) : Sym := {path := r}
 than EIP-3860 allows. So a copy of the arguments has a price. -/
 def initRoute (n : Nat) : Route :=
   [.test (.bin .lt (.size .code) (.lit n)) false,.test (.bin .gt (.size .code) (.lit 49152)) false]
+
+/-- The same for a new account. -/
+def birthRoute (n : Nat) : Route := .blank :: initRoute n
 
 def entryVal (asked : List EVM.Bytes) (j : State) (f : World.Frame) (left : Nat → Nat := fun _ => 0) : Val :=
   {frame := f, asked, world := fun _ => j, var := fun _ => 0, reply := fun _ => [], left}
@@ -127,6 +141,13 @@ theorem initRoute_holds [H : Hash] {ρ : Val} {init tail : EVM.Bytes} (code : ρ
   rcases mem with rfl | rfl <;> simp only [Fact.holds,W.den,Bin.eval,code,a,b]
   · exact ite_eq_right (by omega)
   · exact ite_eq_right (by omega)
+
+theorem birthRoute_holds [H : Hash] {ρ : Val} {init tail : EVM.Bytes} (blank : ∀ k, ρ.store 0 k = 0) (code : ρ.buf .code = init ++ tail)
+    (small : (init ++ tail).length ≤ 49152) : (birthRoute init.length).start.holds ρ := by
+  intro f mem
+  rcases List.mem_cons.mp mem with rfl | mem
+  · exact blank
+  · exact initRoute_holds code small f mem
 
 omit H in
 theorem entry_rep [H : Hash] (r : Route) : Rep (entryVal asked j f left) r.start (start j f) :=

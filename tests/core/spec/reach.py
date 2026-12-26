@@ -54,7 +54,7 @@ class Entry(Run):
         inputs = s["method"]["inputs"] if op == "call" else s.get("inputs", [])
         if not accepts(inputs, args) or value >= WORD:
             raise Revert("argument too large")
-        k, fresh = len(self.asked), True
+        k, fresh, why = len(self.asked), True, self.why(s.get("why"), ev)
         self.asked.append((op, target, value, label(s)[1], args))
         if k == len(self.answers):
             self.answers.append(None)
@@ -74,7 +74,7 @@ class Entry(Run):
         if isinstance(answer, dict):
             answer = answer["results"]
         if answer is None:
-            raise Revert("call fails")
+            raise Revert("call fails", why)
         return answer
 
     def window(self, answer, names):

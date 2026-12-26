@@ -1,0 +1,31 @@
+// Everybody pays ether in and takes his own out again.
+contract Purse {
+  entity Payer(who: address) { paidIn: uint256 }
+  error Panic(uint256)
+
+  event Paid(address, uint256)
+  event Taken(address, uint256)
+
+  constructor() {}
+
+  external payable pay() {
+    require Payer(caller).paidIn + paid < 2^256 else Panic(17)
+    emit Paid(caller, paid)
+    Payer(caller).paidIn += paid
+  }
+
+  external take(amount: uint256) {
+    require Payer(caller).paidIn >= amount else "too much"
+    Payer(caller).paidIn -= amount
+    send(caller, amount) else "refused"
+    emit Taken(caller, amount)
+  }
+
+  external view paid(who: Payer) = who.paidIn
+
+  receive() {
+    require Payer(caller).paidIn + paid < 2^256 else Panic(17)
+    emit Paid(caller, paid)
+    Payer(caller).paidIn += paid
+  }
+}

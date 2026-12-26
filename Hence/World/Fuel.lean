@@ -66,9 +66,27 @@ private theorem strict_copy (p : Process) (bs dst off size rest) :
   · exact strict_advance _ _ _ _ _ (by omega)
 
 omit H in
+private theorem strict_answer {p : Process} {t : Call} {a : Outcome} (h : beginCall p = .answered t a) :
+    Strict p (.next (finishCall t a)) := by
+  have it := answered h
+  have facts := dialled it.dials
+  have afford := facts.affordable
+  have left := it.gas
+  rw [frame_gas facts.dispatch] at left
+  change t.suspended.env.gas + a.gasLeft < p.env.gas
+  rw [facts.reserved]
+  have fee : stipend t.msg < overhead p t.msg := by
+    unfold stipend overhead
+    dsimp only
+    split <;> split <;> omega
+  unfold forwarded at left ⊢
+  omega
+
+omit H in
 private theorem strict_refusal {p q : Process} (h : beginCall p = .refused q) :
     Strict p (.next q) := by
-  unfold beginCall at h
+  replace h := begin_refused h
+  unfold dial at h
   dsimp only at h
   split at h <;> try contradiction
   next msg _ =>
@@ -101,7 +119,8 @@ private theorem strict_extra (p : Process) : Strict p (extra p) := by
     | exact strict_copy ..
     | exact True.intro
     | exact (by assumption : beginCall p = .entered _)
-    | apply strict_refusal; assumption
+    | exact strict_refusal (by assumption)
+    | exact strict_answer (by assumption)
 
 private theorem strict (p : Process) : Strict p (step p) := by
   have h := charged (image p) (Pure.input p.env) (context p.journal p.env) p.cpu

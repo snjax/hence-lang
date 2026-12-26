@@ -1,0 +1,54 @@
+// An owner who can hand over, a fee fixed at creation, and three phases: 0 open, 1 paused, 2 closed.
+contract Owned {
+  state fee: uint256
+  state owner: address
+  state next: address
+  state phase: uint8
+  invariant fee <= 10000
+  invariant phase <= 2
+
+  constructor(share: uint256) {
+    require share <= 10000 else "fee"
+    fee = share
+    owner = caller
+  }
+
+  external offer(to: address) {
+    require caller == owner else "owner"
+    next = to
+  }
+
+  external accept() {
+    require caller == next else "next"
+    owner = next
+    next = zero
+  }
+
+  external pause() {
+    require caller == owner else "owner"
+    require phase == 0 else "phase"
+    phase = 1
+  }
+
+  external resume() {
+    require caller == owner else "owner"
+    require phase == 1 else "phase"
+    phase = 0
+  }
+
+  external close() {
+    require caller == owner else "owner"
+    phase = 2
+  }
+
+  external view charge(amount: uint256): uint256 {
+    require phase == 0 else "phase"
+    require amount * fee < 2^256
+    return amount * fee / 10000
+  }
+
+  external view fee() = fee
+  external view owner() = owner
+  external view next() = next
+  external view phase() = phase
+}

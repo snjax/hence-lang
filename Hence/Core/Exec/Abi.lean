@@ -71,16 +71,84 @@ def received (slots : List Slot) (args : Bytes) (ws : List Nat) : List Nat :=
     | .string => textAt args w
     | _ => w
 
+/-- The values that old code reads: with `wide` each one is cut to its wire. -/
+def cuts (wide : Bool) (slots : List Slot) (vs : List Nat) : List Nat :=
+  if wide then ((flat slots).zip vs).map fun (s,v) => s.wire.cut v else vs
+
+/-- The arguments that old code reads. -/
+def trim (d : Spec.Decoding) (slots : List Slot) (vs : List Nat) : List Nat := cuts d.wide slots vs
+
 /-- Surplus calldata is ignored, as by every Solidity contract. The tails of strings may stand in any
-order and share bytes, but none of them reaches behind the end of the calldata. -/
+order and share bytes, but none of them reaches behind the end of the calldata. A source for old code can say that
+missing bytes of the head are zeros, and that values are cut, see `Spec.Decoding`. -/
 def input (p : Core.Spec) (data : Bytes) : Spec.Input :=
   if data = [] then .plain else
   match target p data with
   | none => .invalid
   | some m =>
     let ws := head data (words m.inputs)
-    if data.length < 4+32*words m.inputs ∨ lies m.inputs (data.drop 4) ws = false then .invalid
-    else .method m.canonical (received m.inputs (data.drop 4) ws)
+    if (data.length < 4+32*words m.inputs ∧ p.decoding.short = false) ∨ lies m.inputs (data.drop 4) ws = false then .invalid
+    else .method m.canonical (trim p.decoding m.inputs (received m.inputs (data.drop 4) ws))
+
+@[simp] theorem trim_strict (slots : List Slot) (vs : List Nat) : trim {} slots vs = vs := rfl
+
+/-- A value that fits its wire stays as it is. -/
+theorem cut_carries {w : Spec.Wire} {n : Nat} (h : w.carries n = true) : w.cut n = n := by
+  cases w <;> simp only [Spec.Wire.carries,Spec.Wire.cut,decide_eq_true_eq] at h ⊢
+  case uint => exact Nat.mod_eq_of_lt h
+  case int bits => exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) (Nat.sub_le _ _)))
+  case address => exact Nat.mod_eq_of_lt h
+  all_goals split <;> omega
+
+/-- Values of the right types are read alike by every decoding. -/
+theorem cuts_accepts {wide : Bool} {slots : List Slot} {vs : List Nat} (h : Spec.accepts slots vs = true) :
+    cuts wide slots vs = vs := by
+  unfold cuts
+  split
+  · unfold Spec.accepts at h
+    simp only [Bool.and_eq_true,beq_iff_eq,List.all_eq_true] at h
+    obtain ⟨len,each⟩ := h
+    generalize flat slots = fs at len each ⊢
+    induction fs generalizing vs with
+    | nil => cases vs with
+      | nil => rfl
+      | cons => cases len
+    | cons s fs ih => cases vs with
+      | nil => cases len
+      | cons v vs =>
+        simp only [List.zip_cons_cons,List.map_cons]
+        have one := each (s,v) (by simp)
+        simp only [Spec.Slot.accepts,Bool.and_eq_true] at one
+        rw [cut_carries one.2,ih (by simpa using len) fun x m => each x (by simp [m])]
+  · rfl
+
+theorem trim_accepts {d : Spec.Decoding} {slots : List Slot} {vs : List Nat} (h : Spec.accepts slots vs = true) :
+    trim d slots vs = vs := cuts_accepts h
+
+/-- Without such a word in the source every call has to be properly encoded. -/
+theorem input_strict {p : Core.Spec} (h : p.decoding = {}) (data : Bytes) : input p data =
+    if data = [] then .plain else
+    match target p data with
+    | none => .invalid
+    | some m =>
+      let ws := head data (words m.inputs)
+      if data.length < 4+32*words m.inputs ∨ lies m.inputs (data.drop 4) ws = false then .invalid
+      else .method m.canonical (received m.inputs (data.drop 4) ws) := by
+  unfold input
+  simp only [h,and_true,trim_strict]
+
+/-- A properly encoded call means the same under every decoding: all bytes of the arguments are there, and each value
+    has its type. So a caller who encodes properly may read the specification as if the source had no `decodes`. -/
+theorem input_proper {p : Core.Spec} {data : Bytes} {m : Spec.Method} (chosen : target p data = some m)
+    (long : 4 + 32*words m.inputs ≤ data.length)
+    (typed : Spec.accepts m.inputs (received m.inputs (data.drop 4) (head data (words m.inputs))) = true) :
+    input p data = input {p with decoding := {}} data := by
+  have some_ : data ≠ [] := by rintro rfl; simp at long
+  have chosen' : target {p with decoding := {}} data = some m := chosen
+  unfold input
+  rw [ite_eq_right some_,ite_eq_right some_,chosen,chosen']
+  dsimp only
+  simp only [Nat.not_lt.mpr long,false_and,false_or,trim_accepts typed]
 
 /-- The first `n` pieces of `w` bytes. -/
 def split (w n : Nat) (data : Bytes) : List Nat :=
@@ -88,18 +156,28 @@ def split (w n : Nat) (data : Bytes) : List Nat :=
 
 /-- What the specification says about a creation, if `data` follows the creation code. The bytes are decoded like
 calldata: surplus bytes are ignored and strings may stand anywhere, but arguments that do not lie inside of `data`
-make the creation fail. So does a value outside of its type, see `Spec.Method.flow`. -/
+make the creation fail. So does a value outside of its type, see `Spec.Method.flow`. Old code may read them as `input` does
+with `Spec.Decoding`. -/
 noncomputable def create (p : Core.Spec) (c : Spec.Ctx) (data : Bytes) : Spec.Flow :=
   let slots := p.creation.inputs
   let ws := split 32 (words slots) data
-  if data.length < 32*words slots ∨ lies slots data ws = false then .fail .empty
-  else p.create c (received slots data ws)
+  if (data.length < 32*words slots ∧ p.decoding.created = false) ∨ lies slots data ws = false then .fail .empty
+  else p.create c (trim p.decoding slots (received slots data ws))
+
+theorem create_strict {p : Core.Spec} (h : p.decoding = {}) (c : Spec.Ctx) (data : Bytes) : create p c data =
+    let slots := p.creation.inputs
+    let ws := split 32 (words slots) data
+    if data.length < 32*words slots ∨ lies slots data ws = false then .fail .empty
+    else p.create c (received slots data ws) := by
+  unfold create
+  simp only [h,and_true,trim_strict]
 
 /-- The bytes `data` have all the arguments `args`, and these have the right types. -/
 def Decodes (p : Core.Spec) (data : Bytes) (args : List Nat) : Prop :=
   let slots := p.creation.inputs
   let ws := split 32 (words slots) data
-  32*words slots ≤ data.length ∧ lies slots data ws = true ∧ received slots data ws = args ∧ accepts slots args = true
+  (32*words slots ≤ data.length ∨ p.decoding.created = true) ∧ lies slots data ws = true ∧
+    trim p.decoding slots (received slots data ws) = args ∧ accepts slots args = true
 
 /-- Only then a creation can succeed. -/
 theorem create_done {p : Core.Spec} {c : Spec.Ctx} {data : Bytes} {r : Spec.Outcome}
@@ -114,7 +192,14 @@ theorem create_done {p : Core.Spec} {c : Spec.Ctx} {data : Bytes} {r : Spec.Outc
   · exact (nothing h).elim
   next full =>
   have ⟨long,inside⟩ := not_or.mp full
-  refine ⟨_,⟨Nat.le_of_not_lt long,Bool.not_eq_false _ ▸ inside,rfl,?_⟩,h⟩
+  have long : 32*words p.creation.inputs ≤ data.length ∨ p.decoding.created = true := by
+    by_cases e : 32*words p.creation.inputs ≤ data.length
+    · exact .inl e
+    · right
+      cases s : p.decoding.created
+      · exact absurd ⟨by omega,s⟩ long
+      · rfl
+  refine ⟨_,⟨long,Bool.not_eq_false _ ▸ inside,rfl,?_⟩,h⟩
   unfold Spec.create Method.flow at h
   split at h
   · exact (nothing h).elim
@@ -208,6 +293,7 @@ def message (s : String) : Bytes := write 4 0x08c379a0 ++ write 32 32 ++ text (u
 def failure (p : Core.Spec) : Failure → Bytes
   | .empty | .invalid => []
   | .text m => message m
+  | .passed data => data
   | .error name args =>
     match p.errors.find? (·.name == name) with
     | some d => write 4 (methodID d.canonical) ++ encode d.inputs args
@@ -255,8 +341,8 @@ def Event.static (e : Event) : Bool :=
 /-- The answers of other contracts have static types. -/
 def Body.static : Body → Bool
   | .stop | .ret _ => true
-  | .step _ _ (.call _ m _ _ _ _) rest => m.inputs.all Slot.sent && m.outputs.all Slot.static && Body.static rest
-  | .step _ _ (.create _ inputs _ _) rest => inputs.all Slot.sent && Body.static rest
+  | .step _ _ (.call _ m _ _ _ _ _) rest => m.inputs.all Slot.sent && m.outputs.all Slot.static && Body.static rest
+  | .step _ _ (.create _ inputs _ _ _) rest => inputs.all Slot.sent && Body.static rest
   | .step _ _ _ rest => Body.static rest
   | .branch _ _ yes no rest => Body.static yes && Body.static no && Body.static rest
   | .inline _ _ _ _ body rest => Body.static body && Body.static rest
@@ -321,12 +407,12 @@ theorem received_static {slots : List Slot} (all : slots.all Slot.static = true)
       · rfl
 
 /-- A method without strings among its arguments reads its input as it always did. -/
-theorem input_static {p : Core.Spec} {data : Bytes} (all : ∀ m ∈ p.methods, m.inputs.all Slot.static = true) :
+theorem input_static {p : Core.Spec} {data : Bytes} (strict : p.decoding = {}) (all : ∀ m ∈ p.methods, m.inputs.all Slot.static = true) :
     input p data = if data = [] then .plain else match target p data with
       | none => .invalid
       | some m => if data.length < 4+32*words m.inputs then .invalid
         else .method m.canonical (values (flat m.inputs) (head data (words m.inputs))) := by
-  unfold input
+  rw [input_strict strict]
   split
   · rfl
   split

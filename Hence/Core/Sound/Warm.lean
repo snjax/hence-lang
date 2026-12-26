@@ -44,7 +44,8 @@ private theorem copy_warms (bs dst off size rest) : Warms p (copy p bs dst off s
   · exact advance_warms (.refl _)
 
 private theorem refused_warms (h : beginCall p = .refused q) : Warmer p.journal q.journal := by
-  unfold beginCall at h
+  replace h := begin_refused h
+  unfold dial at h
   dsimp only at h
   split at h <;> try contradiction
   simp only [invoke] at h
@@ -52,6 +53,12 @@ private theorem refused_warms (h : beginCall p = .refused q) : Warmer p.journal 
   split at h <;> try contradiction
   split at h <;> try contradiction
   cases h
+  exact .touch _ _
+
+private theorem answered_warms {t : Call} {a : Outcome} (h : beginCall p = .answered t a) :
+    Warmer p.journal (finishCall t a).journal := by
+  have it := answered h
+  rw [it.journal]
   exact .touch _ _
 
 private theorem extra_warms : Warms p (extra p) := by
@@ -67,6 +74,7 @@ private theorem extra_warms : Warms p (extra p) := by
     | exact copy_warms ..
     | trivial
     | exact refused_warms (by assumption)
+    | exact answered_warms (by assumption)
     | exact advance_warms (.refl _)
     | exact advance_warms (.of_eq rfl rfl)
 

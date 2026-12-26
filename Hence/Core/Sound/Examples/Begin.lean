@@ -10,7 +10,7 @@ open EVM (Bytes Hash)
 
 variable [Hash] {cs : List Child} {F : Origins} {before : List Bytes} {w : Chain} {a : World.Address} {C : Child}
 
-theorem code (there : (a,C) ∈ w.ours) (other : ¬ C.package.Image (w.state.ledger.code a)) : ¬ Standing cs F before w :=
+theorem code (there : (a,C) ∈ w.ours) (other : ¬ C.package.Image (account a w.state).code) : ¬ Standing cs F before w :=
   fun h => have ⟨_,_,_,_,at_⟩ := h.rests a C there; other at_.code
 
 /-- The states that `F` names have other values for the fields that stand in the code. -/

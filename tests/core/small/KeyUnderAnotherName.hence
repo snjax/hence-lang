@@ -1,0 +1,16 @@
+// VERIFIED
+// `from / 3` is the key of one entry and equals `mine`. A proof that `to / 3` is another entry than `from / 3` has to say so
+// of `mine` as well, because this is the name under which the entry is read afterwards.
+contract KeyUnderAnotherName {
+  relation held(uint256): uint256
+
+  external put(at: uint256, n: uint256) { held(at) = n }
+
+  external move(from: uint256, to: uint256, mine: uint256, n: uint256) {
+    require held(from / 3) >= n
+    require (if to / 3 == from / 3 then held(from / 3) - n else held(to / 3)) + n < 2^256
+    if from / 3 != mine { require n < 100 }
+    held(from / 3) -= n
+    held(to / 3) += n
+  }
+}

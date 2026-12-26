@@ -87,7 +87,7 @@ theorem approve (safe : ¬ Collides H token.risk asked) (rep : Represents token 
       (update state (allowance a b) v) := by
   rw [←allowance_slot]
   exact rep.write token_ok safe (allowance_valid ha hb)
-    (fun p hp => by simp [Layout.preimages,allowance,token,encode] at hp; simpa [hp] using hash) v
+    (fun p hp => List.mem_append_right _ (by simp [Layout.preimages,allowance,token,encode] at hp; simpa [hp] using hash)) v
 
 theorem fill (safe : ¬ Collides H orders.risk asked) (rep : Represents orders asked physical state)
     {m n s i : Nat} (hm : m < 2^160) (hn : n < modulus) (hs : s < 2^32) (hi : i < 4)
@@ -98,6 +98,6 @@ theorem fill (safe : ¬ Collides H orders.risk asked) (rep : Represents orders a
       (update state (order m n s i) v) := by
   rw [←order_slot]
   exact rep.write orders_ok safe (order_valid hm hn hs hi)
-    (fun p hp => by simp [Layout.preimages,order,orders,encode] at hp; simpa [hp] using hash) v
+    (fun p hp => List.mem_append_right _ (by simp [Layout.preimages,order,orders,encode] at hp; simpa [hp] using hash)) v
 
 end Hence.Core.Storage.Examples

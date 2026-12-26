@@ -75,7 +75,10 @@ CASES = [
     ("the package names a call that succeeds", SOMETIMES, named(1, 2), False, None),
     ("the package names a call that is too dear", SOMETIMES, named(1001, 2), False, "example"),
     ("the package names a call that reverts", {}, named(1, 100), False, "example"),
-    ("the package names no call", {}, nameless, False, "example"),
+    # The checker looks for a call itself then, as for code that exists already. If there is none, as for `ALWAYS`, the package is refused.
+    ("the package names no call", {}, nameless, False, None),
+    ("the package names no call, and none can succeed", ALWAYS, nameless, True, "example"),
+    ("the package names no call and none succeeds", ALWAYS, nameless, False, "example"),
     ("a bound that is too high and not missing", SOMETIMES, large, True, "gas"),
     ("a wrong result behind the missing bound", {"success": "7 0 SSTORE"}, free, True, "condition"),
 ]

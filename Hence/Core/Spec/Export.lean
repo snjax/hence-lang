@@ -63,16 +63,22 @@ private def Reason.json : Reason → Json
   | .empty => .null
   | .invalid => tag "invalid" []
   | .text m => tag "text" [m]
+  | .passed => tag "passed" []
   | .error name args => tag "error" [name,list Expr.json args]
+
+/-- The reason of a call that fails, if the source names one. -/
+private def Reason.behind (why : Reason) (step : List (String × Json)) : List (String × Json) :=
+  if why = .empty then step else step ++ [("why",why.json)]
 
 def Trust.json : Trust → Json
   | .abi => tag "abi" []
   | .assumed x law => tag "assumed" [x,law.json]
   | .certified x => tag "certified" [x]
 
-def Signature.json (s : Signature) : Json := .mkObj
-  [("name",s.name),("signature",s.canonical),("inputs",list Slot.json s.inputs),
-   ("outputs",list Slot.json s.outputs),("view",s.view),("payable",s.payable)]
+def Signature.json (s : Signature) : Json :=
+  let fields : List (String × Json) := [("name",s.name),("signature",s.canonical),("inputs",list Slot.json s.inputs),
+    ("outputs",list Slot.json s.outputs),("view",s.view),("payable",s.payable)]
+  .mkObj (if s.wide then fields ++ [("wide",.bool true)] else fields)
 
 private def Step.fields : Step → List (String × Json)
   | .bind e => [("op","bind"),("value",e.json)]
@@ -80,10 +86,11 @@ private def Step.fields : Step → List (String × Json)
   | .require t why => [("op","require"),("test",t.json),("why",why.json)]
   | .write t keys change => [("op","write"),("table",t),("keys",list Expr.json keys),("change",change.json)]
   | .emit e args => [("op","emit"),("event",e),("args",list Expr.json args)]
-  | .call target m args v trust during => [("op","call"),("target",target.json),("method",m.json),
+  | .call target m args v trust during why => why.behind [("op","call"),("target",target.json),("method",m.json),
       ("args",list Expr.json args),("value",v.json),("trust",trust.json),("during",list Json.str during)]
-  | .send target v => [("op","send"),("target",target.json),("value",v.json)]
-  | .create c inputs args v => [("op","create"),("contract",c),("inputs",list Slot.json inputs),
+  | .send target v gas why => why.behind (([("op","send"),("target",target.json),("value",v.json)] : List (String × Json)) ++
+      gas.toList.map fun g => ("gas",Lean.toJson g))
+  | .create c inputs args v why => why.behind [("op","create"),("contract",c),("inputs",list Slot.json inputs),
       ("args",list Expr.json args),("value",v.json)]
 
 private def named (names : List String) : List (String × Json) :=
@@ -171,7 +178,8 @@ def Spec.json (p : Spec) : Lean.Json := .mkObj
    ("invariants",Spec.list (fun i => .mkObj [("line",Spec.nat i.line),("rule",i.rule.json)]) p.invariants),
    ("events",Spec.list Spec.Event.json p.events),("errors",Spec.list Spec.ErrorDecl.json p.errors),
    ("constructor",p.creation.json),("methods",Spec.list Spec.Method.json p.methods),
-   ("receive",match p.receive with | some m => m.json | none => .null)]
+   ("receive",match p.receive with | some m => m.json | none => .null)] |> fun j =>
+  if p.decoding == {} then j else j.setObjVal! "decoding" (.mkObj [("short",p.decoding.short),("created",p.decoding.created),("wide",p.decoding.wide),("answers",p.decoding.answers)])
 
 /-- The old specification comes whole, because the lines of the upgrade speak about its state. -/
 def Spec.Upgrade.json (u : Spec.Upgrade) : Lean.Json := .mkObj

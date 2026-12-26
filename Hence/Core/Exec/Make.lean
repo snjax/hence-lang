@@ -1,4 +1,4 @@
-import Hence.Core.Exec.Call
+import Hence.Core.Exec.Echo
 
 /-! A symbolic CREATE: which instruction it was, and what the executor has checked. -/
 namespace Hence.Core.Exec
@@ -16,6 +16,12 @@ theorem symCall_make {o : Outside} {static : Bool} {g a v i n out m : W} {r : Li
     | contradiction
     | split at h
     | (unfold symAid at h; dsimp only at h)
+    | (unfold symEcho at h; dsimp only at h)
+
+theorem symEther_make {v : W} {k : Move} (call : k ≠ .make cost t) : symEther s v k ≠ .make cost t := fun h => by
+  rcases symEther_call h with h | ⟨_,h⟩ | h
+  · exact call h
+  all_goals contradiction
 
 theorem symSpecial_make {n : Nat} {st : List W} (h : symSpecial c s n st = .make cost t) :
     ∃ o v i k r, c.outside = some o ∧ n = 0xf0 ∧ st = v :: i :: k :: r ∧ symMake c o s v i k r = .make cost t := by
@@ -29,8 +35,13 @@ theorem symSpecial_make {n : Nat} {st : List W} (h : symSpecial c s n st = .make
     | (split at h
        · exact absurd h symCall_make
        · contradiction)
+    | (split at h
+       · exact absurd h (symEther_make symCall_make)
+       · contradiction)
     | skip
   all_goals
+    try unfold symRare at h
+    try unfold symAnswer at h
     try unfold symCode at h
     try unfold symCopy at h
     try unfold symMove at h
@@ -102,7 +113,7 @@ namespace Crafted
 variable {o : Outside} {v i n : W} {r : List W} (h : Crafted c o s i n)
 
 def sent (v : W) : Sent :=
-  ⟨s.vars,false,.lit 0,v,(s.mem.slice h.off h.size).drop h.init.length,s.logs,[],some h.name⟩
+  ⟨s.vars,false,.lit 0,v,(s.mem.slice h.off h.size).drop h.init.length,s.logs,[],some h.name,none⟩
 
 def price : Nat := 32000 + grow s h.off h.size + 2 * EVM.words h.size
 

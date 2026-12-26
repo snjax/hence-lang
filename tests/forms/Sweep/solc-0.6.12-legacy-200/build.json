@@ -1,0 +1,350 @@
+{
+ "contract": "Sweep",
+ "build": "",
+ "language": "Solidity",
+ "compiler": {
+  "name": "solc",
+  "version": "0.6.12+commit.27d51765"
+ },
+ "settings": {
+  "evmVersion": "istanbul",
+  "optimizer": {
+   "enabled": true,
+   "runs": 200
+  }
+ },
+ "sources": {
+  "0": "Sweep.sol"
+ },
+ "abi": [
+  {
+   "inputs": [
+    {
+     "internalType": "contract Token",
+     "name": "token_",
+     "type": "address"
+    },
+    {
+     "internalType": "contract Mover",
+     "name": "mover_",
+     "type": "address"
+    }
+   ],
+   "stateMutability": "nonpayable",
+   "type": "constructor"
+  },
+  {
+   "inputs": [],
+   "name": "change",
+   "outputs": [],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "to",
+     "type": "uint256"
+    }
+   ],
+   "name": "due",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "last",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "mover",
+   "outputs": [
+    {
+     "internalType": "contract Mover",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "owner",
+   "outputs": [
+    {
+     "internalType": "address",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "amount",
+     "type": "uint256"
+    }
+   ],
+   "name": "sweep",
+   "outputs": [],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "token",
+   "outputs": [
+    {
+     "internalType": "contract Token",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  }
+ ],
+ "declared": [
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "token",
+     "type": "address"
+    }
+   ],
+   "name": "move",
+   "outputs": [
+    {
+     "internalType": "contract Token",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "change",
+   "outputs": [],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "to",
+     "type": "uint256"
+    }
+   ],
+   "name": "due",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "last",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "mover",
+   "outputs": [
+    {
+     "internalType": "contract Mover",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "owner",
+   "outputs": [
+    {
+     "internalType": "address",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "amount",
+     "type": "uint256"
+    }
+   ],
+   "name": "sweep",
+   "outputs": [],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "token",
+   "outputs": [
+    {
+     "internalType": "contract Token",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "owner",
+     "type": "address"
+    }
+   ],
+   "name": "balanceOf",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "to",
+     "type": "address"
+    },
+    {
+     "internalType": "uint256",
+     "name": "amount",
+     "type": "uint256"
+    }
+   ],
+   "name": "transfer",
+   "outputs": [
+    {
+     "internalType": "bool",
+     "name": "",
+     "type": "bool"
+    }
+   ],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  }
+ ],
+ "methods": {
+  "change()": "2ee79ded",
+  "due(uint256)": "6ff50b3f",
+  "last()": "47799da8",
+  "mover()": "ae09a457",
+  "owner()": "8da5cb5b",
+  "sweep(uint256)": "aa60e733",
+  "token()": "fc0c546a"
+ },
+ "storageLayout": {
+  "storage": [
+   {
+    "astId": 28,
+    "contract": "Sweep.sol:Sweep",
+    "label": "owner",
+    "offset": 0,
+    "slot": "0",
+    "type": "t_address"
+   },
+   {
+    "astId": 30,
+    "contract": "Sweep.sol:Sweep",
+    "label": "token",
+    "offset": 0,
+    "slot": "1",
+    "type": "t_contract(Token)18"
+   },
+   {
+    "astId": 32,
+    "contract": "Sweep.sol:Sweep",
+    "label": "mover",
+    "offset": 0,
+    "slot": "2",
+    "type": "t_contract(Mover)26"
+   },
+   {
+    "astId": 34,
+    "contract": "Sweep.sol:Sweep",
+    "label": "last",
+    "offset": 0,
+    "slot": "3",
+    "type": "t_uint256"
+   }
+  ],
+  "types": {
+   "t_address": {
+    "encoding": "inplace",
+    "label": "address",
+    "numberOfBytes": "20"
+   },
+   "t_contract(Mover)26": {
+    "encoding": "inplace",
+    "label": "contract Mover",
+    "numberOfBytes": "20"
+   },
+   "t_contract(Token)18": {
+    "encoding": "inplace",
+    "label": "contract Token",
+    "numberOfBytes": "20"
+   },
+   "t_uint256": {
+    "encoding": "inplace",
+    "label": "uint256",
+    "numberOfBytes": "32"
+   }
+  }
+ }
+}

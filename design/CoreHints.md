@@ -104,6 +104,8 @@ python3 -m backend.core Factory.json Exchange.json     # a specification and the
 | `idle` | Gas bound of every input that selects no method |
 | `cuts` | Loop heads, and joins where paths go on as one |
 | `loops` | Annotations of the loop heads |
+| `followed` | `true` if somebody has gone along every path of the code: each loop without a head ends after a number of rounds that the code itself gives, such as the copy of a constant text. Without it a loop that has no head is refused at once. If it is wrong, the engine stops at its limit of steps |
+| `lock` | `{slot, windows}` of the lock in the transient storage, `null` if the code has none. Without this field it is taken to be slot 0 if the code uses transient storage |
 | `calls` | `{pc, kind, signature, results, line}` for each CALL, STATICCALL and CREATE. A creation adds the name of the contract as `creates`, and a call of the library `library: true` |
 | `version` | Number of a version that can be replaced. Its runtime begins with a fixed prologue of 118 bytes, see `backend/core/upgrade.py` |
 | `move` | `{method, layout, places, blank}` of a version that replaces another one: the method that converts the storage, and where it finds the old and the new fields. `blank` lists the new tables with keys, which the method does not write. The certificate gives them places in the storage of the first version too and proves that they stay empty there |

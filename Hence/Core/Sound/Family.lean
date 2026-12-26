@@ -210,8 +210,9 @@ theorem input_encode {p : Core.Spec} {m : Spec.Method} {args : List Nat} (mem : 
   dsimp only
   have static : m.inputs.all Slot.static = true := by
     unfold plain at ok; rw [Bool.and_eq_true] at ok; exact ok.1
-  rw [lies_static static,received_static static,ite_eq_right (by rw [List.length_append,four,size]; rintro (h | h); omega; cases h)]
-  refine congrArg (Spec.Input.method m.canonical) (Eq.trans (congrArg (values _) ?_) back)
+  rw [lies_static static,received_static static,ite_eq_right (by rw [List.length_append,four,size]; rintro (⟨h,_⟩ | h); omega; cases h)]
+  refine congrArg (Spec.Input.method m.canonical)
+    ((congrArg (trim p.decoding m.inputs) (Eq.trans (congrArg (values _) ?_) back)).trans (trim_accepts typed))
   unfold head split
   refine List.map_congr_left fun i _ => ?_
   rw [← List.drop_drop,show (EVM.write 4 (EVM.methodID m.canonical) ++ encode m.inputs args).drop 4 = encode m.inputs args from
@@ -359,12 +360,11 @@ end Abi
 
 /-- The frame that a request enters: the account it names, with its calldata. A request never
     asks for a delegation. -/
-theorem asked_frame {p : Process} {t : Call} {e : Event} {k : Kind} {to : Nat} {bs : Bytes}
-    (act : step p = .enter t) (asks : (Talk.mk p e).asks = some (k,to,bs)) (plain : k ≠ .delegateCall) :
+theorem asked_dial {p : Process} {t : Call} {e : Event} {k : Kind} {to : Nat} {bs : Bytes}
+    (go : dial p = .entered t) (asks : (Talk.mk p e).asks = some (k,to,bs)) (plain : k ≠ .delegateCall) :
     t.child.owner.val = to ∧ t.child.codeAt = t.child.owner ∧ t.child.data = bs := by
-  have go := entered_step act
   unfold Talk.asks image at asks
-  unfold beginCall at go
+  unfold dial at go
   dsimp only at asks go
   split at go <;> try contradiction
   next msg parsed =>
@@ -384,6 +384,11 @@ theorem asked_frame {p : Process} {t : Call} {e : Event} {k : Kind} {to : Nat} {
   · cases routed; exact ⟨rfl,rfl,rfl⟩
   · next e => exact absurd e plain
 
+theorem asked_frame {p : Process} {t : Call} {e : Event} {k : Kind} {to : Nat} {bs : Bytes}
+    (act : step p = .enter t) (asks : (Talk.mk p e).asks = some (k,to,bs)) (plain : k ≠ .delegateCall) :
+    t.child.owner.val = to ∧ t.child.codeAt = t.child.owner ∧ t.child.data = bs :=
+  asked_dial (begin_entered (entered_step act)).1 asks plain
+
 /-- What the package `D` proves about one call of a method that it offers: the call fails, or its
     results are an answer of the specification of `D` to these arguments. -/
 theorem Package.Acts.replies {D : Package} {p : Process} {t : Call} {b : Outcome} {to value : Nat}
@@ -391,7 +396,7 @@ theorem Package.Acts.replies {D : Package} {p : Process} {t : Call} {b : Outcome
     (sends : (Talk.mk p (.called t b)).asks = Abi.sent (.call to value sig args trust))
     (typed : Spec.accepts sig.inputs args = true) (offers : Abi.offers D.spec sig = true) (wire : Abi.static D.spec = true)
     (at_ : D.At asked (account t.child.owner t.entry) φ) (acts : D.Acts asked t.entry t.child φ vs b ψ) :
-    (Talk.mk p (.called t b)).reply (.call to value sig args trust) = .failed ∨ ∃ values,
+    ((Talk.mk p (.called t b)).reply (.call to value sig args trust)).Fails ∨ ∃ values,
       (Talk.mk p (.called t b)).reply (.call to value sig args trust) = .returned values ∧
         D.spec.Answers sig.canonical args values := by
   obtain ⟨m,mem,fits⟩ := List.any_eq_true.mp offers
@@ -405,7 +410,7 @@ theorem Package.Acts.replies {D : Package} {p : Process} {t : Call} {b : Outcome
   have asks : Abi.input D.spec t.child.data = .method m.canonical args := by
     rw [data,← name,Abi.alike_encode ins plainIn]
     exact Abi.input_encode mem apart plainIn (Abi.alike_accepts ins args ▸ typed)
-  change Abi.reply _ _ b.exit = _ ∨ ∃ values, Abi.reply _ _ b.exit = _ ∧ _
+  change (Abi.reply _ _ b.exit).Fails ∨ ∃ values, Abi.reply _ _ b.exit = _ ∧ _
   cases exit : b.exit with
   | returned bs =>
     obtain ⟨n,values,found,answer,typed,rfl⟩ := acts.answers at_ asks exit
@@ -431,27 +436,28 @@ theorem Package.Acts.replies {D : Package} {p : Process} {t : Call} {b : Outcome
     unfold Abi.reply
     dsimp only
     split
-    · exact .inl rfl
+    · exact .inl trivial
     · rw [Abi.alike_results outs plainOut typed]
-      exact .inr ⟨values,rfl,name ▸ answer⟩
-  | reverted | exception | refused => exact .inl rfl
+      exact .inr ⟨values,congrArg Spec.Reply.returned (Abi.cuts_accepts (Abi.alike_accepts outs values ▸ typed)),name ▸ answer⟩
+  | reverted | exception | refused => exact .inl trivial
 
 /-! ### Contracts that call each other -/
 
 namespace Open
 
 /-- What the certificates of the callees in the group say about a call that a frame made. All contracts of the
-    family had their code when it began. -/
+    family had their code when it began. None of them is at an address where the machine itself answers. -/
 def Spoken (G : Group) (asked : List Bytes) (r : Ours) (v : Talk) : Prop :=
+  (∀ t b, v.result = .answered t b → dial v.parent = .entered t ∧ ∀ D, (t.child.owner,D) ∉ r) ∧
   ∀ t b, v.result = .called t b → LocalCreate.step v.parent = .enter t ∧
     (∀ a D, (a,D) ∈ r → D.package.Image (t.entry.ledger.code a)) ∧
     ∀ D, (t.child.owner,D) ∈ r → G t.child.owner D → ∃ φ ψ vs, D.package.At asked (account t.child.owner t.entry) φ ∧
       D.package.Acts asked t.entry t.child φ vs b ψ
 
 theorem Spoken.less {G : Group} {r s : Ours} {v : Talk} (h : Spoken G asked s v) (sub : ∀ x ∈ r, x ∈ s) :
-    Spoken G asked r v := fun t b e =>
-  have ⟨act,codes,says⟩ := h t b e
-  ⟨act,fun a D m => codes a D (sub _ m),fun D m => says D (sub _ m)⟩
+    Spoken G asked r v := ⟨fun t b e => ⟨(h.1 t b e).1,fun D m => (h.1 t b e).2 D (sub _ m)⟩,fun t b e =>
+  have ⟨act,codes,says⟩ := h.2 t b e
+  ⟨act,fun a D m => codes a D (sub _ m),fun D m => says D (sub _ m)⟩⟩
 
 omit H in
 /-- The specifications that `P` names are those of the packages in the family. -/
@@ -494,9 +500,11 @@ theorem honest_of_bound {me : Address} {P : Package} {cs : List Child} {G : Grou
   induction h with
   | nil f => exact .nil f
   | over ends => exact .over ends
-  | @call q w k v vs here rest ih =>
-    refine .call (fun sends => ?_) fun sends s back => ih sends s back fun u m => spoken u (List.mem_cons_of_mem _ m)
+  | @call q w k v vs here rest passed ih over =>
+    refine .call (fun sends => ?_) (fun sends s back => ih sends s back fun u m => spoken u (List.mem_cons_of_mem _ m))
+      fun idle => over idle fun u m => spoken u (List.mem_cons_of_mem _ m)
     have placed := here sends
+    clear passed over ih rest here
     unfold Package.says
     split
     · next to value sig args n values reply =>
@@ -509,7 +517,7 @@ theorem honest_of_bound {me : Address} {P : Package} {cs : List Child} {G : Grou
       | refused => cases reply
       | created => cases reply
       | called t b =>
-        have ⟨act,_,says⟩ := spoken _ List.mem_cons_self t b rfl
+        have ⟨act,_,says⟩ := (spoken _ List.mem_cons_self).2 t b rfl
         have go := top_enter act
         have sends : (Talk.mk parent (.called t b)).asks = Abi.sent (.call to value sig args (.certified n)) := sends
         have ⟨owner,_,_⟩ := asked_frame go (k := if sig.view then .staticCall else .call value) sends (by split <;> nofun)
@@ -517,8 +525,15 @@ theorem honest_of_bound {me : Address} {P : Package} {cs : List Child} {G : Grou
         subst this
         obtain ⟨φ,ψ,ws,at_,acts⟩ := says D mem inside
         rcases acts.replies go sends typed offers (wire D (ours _ D mem)) at_ with e | ⟨us,e,answer⟩
-        · rw [e] at reply; cases reply
+        · rw [reply] at e; cases e
         · rw [e] at reply; cases reply; exact answer
+      | answered t b =>
+        exfalso
+        obtain ⟨go,apart⟩ := (spoken _ List.mem_cons_self).1 t b rfl
+        have sends : (Talk.mk parent (.answered t b)).asks = Abi.sent (.call to value sig args (.certified n)) := sends
+        have ⟨owner,_,_⟩ := asked_dial go (k := if sig.view then .staticCall else .call value) sends (by split <;> nofun)
+        have : a = t.child.owner := Fin.ext (same.trans owner.symm)
+        exact apart D (this ▸ mem)
     · next reply =>
       rw [reply] at placed
       exact placed

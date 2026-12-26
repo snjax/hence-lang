@@ -32,6 +32,8 @@ inductive Failure where
   | invalid
   | text (message : String)
   | error (name : String) (args : List Nat)
+  /-- Exactly these bytes. Another contract failed with them, and the method passes them on. -/
+  | passed (data : List UInt8)
   deriving Repr, DecidableEq
 
 structure Log where
@@ -46,16 +48,32 @@ structure Outcome where
 
 inductive Request where
   | call (target value : Nat) (method : Signature) (args : List Nat) (trust : Trust)
-  | send (target value : Nat)
+  /-- Ether without calldata. With `gas`, the code names at most this much gas for the other contract, which gets the
+      stipend besides. Without it, the other contract gets all gas that the machine lets go. -/
+  | send (target value : Nat) (gas : Option Nat)
   | create (contract : String) (inputs : List Slot) (args : List Nat) (value : Nat)
   deriving Repr, DecidableEq
 
 /-- `failed` covers a reverted call, a method call to an address without code
-    and return data that does not match the ABI. -/
+    and return data that does not match the ABI. `data` is what the other contract
+    said when it reverted, and empty in all other cases. -/
 inductive Reply where
-  | failed
+  | failed (data : List UInt8)
   | returned (values : List Nat)
   deriving Repr, DecidableEq
+
+/-- What the other contract said when it failed. -/
+def Reply.said : Reply → List UInt8
+  | .failed data => data
+  | .returned _ => []
+
+def Reply.Fails : Reply → Prop
+  | .failed _ => True
+  | .returned _ => False
+
+instance : (r : Reply) → Decidable r.Fails
+  | .failed _ => .isTrue trivial
+  | .returned _ => .isFalse id
 
 /-- The state other contracts may observe during a call, and the methods they
     may enter. Without a window every entry is rejected. -/
@@ -90,6 +108,24 @@ def Flow.after : Flow → List Exchange → Option Flow
 inductive Flow.Fails (why : Failure) : Flow → Prop
   | now : Fails why (.fail why)
   | later {q w k} (all : ∀ s r, Fails why (k s r)) : Fails why (.call q w k)
+
+/-- Nobody is at the address that the flow calls next, as far as `gone` knows, and the flow fails with this reason if this
+    call fails without data. That is the answer of an address without code, see `Reply`. -/
+def Flow.Deserts (gone : Nat → Prop) (why : Failure) : Flow → Prop
+  | .call (.call target _ _ _ _) _ k => gone target ∧ ∀ s, (k s (.failed [])).Fails why
+  | _ => False
+
+theorem Flow.Deserts.nowhere {why : Failure} {f : Flow} : ¬ f.Deserts (fun _ => False) why := by
+  unfold Flow.Deserts; split
+  · exact fun h => h.1
+  · exact id
+
+theorem Flow.Deserts.mono {gone gone' : Nat → Prop} (more : ∀ t, gone t → gone' t) {why : Failure} {f : Flow}
+    (h : f.Deserts gone why) : f.Deserts gone' why := by
+  unfold Flow.Deserts at h ⊢
+  split at h
+  · exact ⟨more _ h.1,h.2⟩
+  · exact h.elim
 
 inductive Ending where
   | success (result : Outcome)

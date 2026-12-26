@@ -20,10 +20,10 @@ def mute (op : Nat) : Bool := Coverage.localOpcode op && op != 0x20 && !Sound.st
 /-- Computed: the package is a library. It has no state, no assumption and no instruction that calls,
 not even one that is never reached. -/
 def Package.computes (P : Package) : Bool :=
-  Coverage.scan mute 0 P.runtime && P.spec.tables.isEmpty && P.spec.invariants.isEmpty && P.layout.entries.isEmpty &&
+  P.spec.decoding == {} && Coverage.scan mute 0 P.runtime && P.spec.tables.isEmpty && P.spec.invariants.isEmpty && P.layout.entries.isEmpty &&
   P.guard.isNone && P.clock.isNone && P.peers.isEmpty && P.laws.isEmpty && P.libraries.isEmpty && P.holes.isEmpty && P.spec.methods.all (·.view) &&
   P.spec.receive.isNone && P.spec.creation.inputs.isEmpty && P.spec.creation.outputs.isEmpty &&
-  match P.spec.creation.body with | .stop => true | _ => false
+  P.layout.named.isEmpty && match P.spec.creation.body with | .stop => true | _ => false
 
 /-- Every call of an account with these bytes ends as the source says, if its arguments are what `N` expects: with the
 result, for a reason that the source gives, for lack of gas, or because a static call may not write. A call that succeeds

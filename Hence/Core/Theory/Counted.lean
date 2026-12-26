@@ -16,7 +16,7 @@ structure Ask where
 
 def Step.requests (line : Nat) : Step → List Ask
   | .bind _ => [] | .choose .. => [] | .require .. => [] | .write .. => [] | .emit .. => []
-  | .call target sig _ _ _ during => [⟨line,target,sig,during⟩]
+  | .call target sig _ _ _ during _ => [⟨line,target,sig,during⟩]
   | .send .. => [] | .create .. => []
 
 def Body.requests : Body → List Ask
@@ -293,7 +293,7 @@ def farFrom (p : Core.Spec) (token : String) (ats : List (List Nat)) (target : E
 def Step.gaps (token : String) (far : Expr → Bool) : Step → List Gap
   | .bind _ => [] | .choose .. => [] | .require .. => [] | .emit .. => []
   | .write table _ _ => if table == token then [.changes] else []
-  | .call target sig _ _ _ during =>
+  | .call target sig _ _ _ during _ =>
     let field := match target with | .read f _ => some f | _ => none
     (if sig.counted || far target then [] else [.call sig.name field]) ++
       if during.contains sig.name then [.itself sig.name] else []

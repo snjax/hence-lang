@@ -10,6 +10,17 @@ open EVM (Hash modulus)
 open World.Calls (precompile beginCall)
 open Sound (Creates step_plain blank blanked stores)
 
+
+theorem Package.computes_plain {P : Package} (h : P.computes = true) : P.layout.named = [] := by
+  unfold Package.computes at h
+  simp only [Bool.and_eq_true,List.isEmpty_iff] at h
+  exact h.1.2
+
+theorem Package.computes_strict {P : Package} (h : P.computes = true) : P.spec.decoding = {} := by
+  unfold Package.computes at h
+  cases e : (P.spec.decoding == {}) with
+  | false => rw [e] at h; simp at h
+  | true => exact beq_iff_eq.mp e
 namespace Library
 variable {source : String} {P : Package} {N : Exec.Needs}
 
@@ -31,7 +42,8 @@ private theorem mute_step {p : Process} (op : mute ((image p)[p.cpu.pc]?.getD 0)
       unfold World.Calls.parse
       split <;> first | rfl | (next h => rw [h] at op; exact absurd op (by decide)) |
         (next h _ => rw [h] at op; exact absurd op (by decide))
-    unfold beginCall
+    apply World.Calls.unsupported_begin
+    unfold World.Calls.dial
     dsimp only
     unfold image at none
     rw [none]
@@ -117,7 +129,7 @@ theorem answers_of (checked : P.CheckedFor N) (computes : P.computes = true) : P
   have ok := computes
   unfold Package.computes at ok
   simp only [Bool.and_eq_true,List.isEmpty_iff,Option.isNone_iff_eq_none] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨silent,tables⟩,rules⟩,entries⟩,guard⟩,clock⟩,peers⟩,laws⟩,own_⟩,filled⟩,views⟩,receive⟩,inputs⟩,outputs⟩,body⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_,silent⟩,tables⟩,rules⟩,entries⟩,guard⟩,clock⟩,peers⟩,laws⟩,own_⟩,filled⟩,views⟩,receive⟩,inputs⟩,outputs⟩,_⟩,body⟩ := ok
   have body : P.spec.creation.body = .stop := by
     generalize P.spec.creation.body = b at body
     cases b <;> first | rfl | contradiction

@@ -32,6 +32,8 @@ inductive W where
   /-- The ether of the owner. Every call and creation begins a new epoch, so an
   old value says nothing about it later. -/
   | bal (epoch : Nat)
+  /-- The length of the code of any account. -/
+  | codeSize (epoch : Nat) (a : W)
   | size (b : Buf)
   | word (b : Buf) (off : Nat)
   /-- 32 bytes at a place that the input itself names. -/
@@ -74,6 +76,9 @@ def Val.tstore (ρ : Val) (e : Nat) : Nat → Nat :=
 
 def Val.balance (ρ : Val) (e : Nat) : Nat := (ρ.world e).ledger.balance ρ.frame.owner
 
+/-- The length of the code of an account. All codes are shorter than a machine word can tell, see `Sound.Sized`. -/
+def Val.codeSize (ρ : Val) (e a : Nat) : Nat := ((ρ.world e).ledger.code (Fin.ofNat _ a)).length % modulus
+
 def Val.buf (ρ : Val) : Buf → EVM.Bytes
   | .data => ρ.frame.data
   | .code => ρ.base.ledger.code ρ.frame.codeAt
@@ -112,6 +117,7 @@ def W.den (ρ : Val) : W → Nat
   | .value => ρ.frame.value
   | .time => ρ.base.ledger.state.timestamp.val
   | .bal e => ρ.balance e
+  | .codeSize e a => ρ.codeSize e (a.den ρ)
   | .size b => (ρ.buf b).length
   | .word b off => read 32 ((ρ.buf b).drop off)
   | .fetch b k => read 32 ((ρ.buf b).drop (k.den ρ))
@@ -196,6 +202,7 @@ theorem W.den_lt {ρ : Val} (h : ρ.WF) (t : W) : t.den ρ < modulus := by
   | value => rw [den]; exact h.value
   | time => rw [den]; exact ρ.base.ledger.state.timestamp.isLt
   | bal => rw [den]; exact h.rich _
+  | codeSize => rw [den]; exact Nat.mod_lt _ (by decide)
   | size => rw [den]; exact h.size _
   | word | fetch => rw [den]; exact read_lt 32 _
   | un => rw [den]; exact Un.eval_lt _ _
@@ -219,11 +226,21 @@ def W.mkUn (op : Un) : W → W
   | .lit n => .lit (op.eval (n % modulus))
   | a => .un op a
 
-/-- A counter that goes down by constants stays one difference, however often the loop ran. -/
+/-- A mask that is at least as wide as what a shift leaves of a word. -/
+def covers (m n : Nat) : Bool := let k := (m % modulus).log2+1; m % modulus = 2^k-1 && 256 ≤ n % modulus+k
+
+/-- A counter that goes down by constants stays one difference, however often the loop ran. The upper part of a word of the
+input has one form, whether the code shifts or divides, and whether it masks what is left or not. -/
 def W.mkBin (op : Bin) (a b : W) : W :=
   match op, a, b with
   | op, .lit x, .lit y => .lit (op.eval (x % modulus) (y % modulus))
   | .sub, .bin .sub a (.lit x), .lit y => .bin .sub a (.lit ((x+y) % modulus))
+  | .div, .word b off, .lit y =>
+    if y % modulus = 2^(y % modulus).log2 then .bin .shr (.lit (y % modulus).log2) (.word b off) else .bin .div (.word b off) (.lit y)
+  | .and, .lit m, .bin .shr (.lit n) (.word b off) =>
+    if covers m n then .bin .shr (.lit n) (.word b off) else .bin .and (.lit m) (.bin .shr (.lit n) (.word b off))
+  | .and, .bin .shr (.lit n) (.word b off), .lit m =>
+    if covers m n then .bin .shr (.lit n) (.word b off) else .bin .and (.bin .shr (.lit n) (.word b off)) (.lit m)
   | op, a, b => .bin op a b
 
 def W.mkIte (c a b : W) : W :=
@@ -236,6 +253,14 @@ theorem W.mkUn_den (ρ : Val) (op : Un) (a : W) :
   · rw [den,den,Nat.mod_eq_of_lt (Un.eval_lt _ _)]
   · rw [den]
 
+omit H in
+theorem covers_and {m n x : Nat} (h : covers m n = true) (small : x < modulus) : x >>> (n % modulus) &&& (m % modulus) = x >>> (n % modulus) := by
+  simp only [covers,Bool.and_eq_true,decide_eq_true_eq] at h
+  rw [h.1,Nat.and_two_pow_sub_one_eq_mod]
+  refine Nat.mod_eq_of_lt ?_
+  rw [Nat.shiftRight_eq_div_pow,Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _),← Nat.pow_add]
+  exact Nat.lt_of_lt_of_le small (Nat.pow_le_pow_right (by decide) (by omega))
+
 theorem W.mkBin_den (ρ : Val) (op : Bin) (a b : W) :
     (mkBin op a b).den ρ = op.eval (a.den ρ) (b.den ρ) := by
   unfold mkBin
@@ -246,6 +271,21 @@ theorem W.mkBin_den (ρ : Val) (op : Bin) (a b : W) :
     generalize a.den ρ = n
     unfold modulus
     omega
+  · next b off y =>
+    split
+    · next h =>
+      have small : (y % modulus).log2 < modulus := Nat.lt_of_le_of_lt (Nat.log2_le_self _) (Nat.mod_lt _ (by decide))
+      simp only [den,Bin.eval]
+      rw [Nat.mod_eq_of_lt small,Nat.shiftRight_eq_div_pow,← h]
+    · simp only [den]
+  · next m n b off =>
+    split
+    · next h => simp only [den,Bin.eval]; rw [Nat.and_comm,covers_and h (read_lt 32 _)]
+    · simp only [den]
+  · next n b off m =>
+    split
+    · next h => simp only [den,Bin.eval]; rw [covers_and h (read_lt 32 _)]
+    · simp only [den]
   · rw [den]
 
 theorem W.mkIte_den (ρ : Val) (c a b : W) :
@@ -272,7 +312,7 @@ def W.within (n : Nat) : W → Bool
   | .bin _ a b => a.within n && b.within n
   | .mulmod a b m => a.within n && b.within n && m.within n
   | .ite c a b => c.within n && a.within n && b.within n
-  | .sel e k | .tsel e k => e < n && k.within n
+  | .sel e k | .tsel e k | .codeSize e k => e < n && k.within n
   | .hash a => a.within n
   | .cons a b => a.within n && b.within n
   | _ => true
@@ -337,9 +377,9 @@ theorem Agree.both {n : Nat} {ρ σ : Val} (h : Agree n ρ σ) (t : W) (ok : t.w
   | mulmod _ _ _ ha hb hm | ite _ _ _ ha hb hm =>
     simp only [W.within,Bool.and_eq_true] at ok
     simp only [W.den,W.bytes,(ha ok.1.1).1,(hb ok.1.2).1,(hm ok.2).1,and_self]
-  | sel e _ ih | tsel e _ ih =>
+  | sel e _ ih | tsel e _ ih | codeSize e _ ih =>
     simp only [W.within,Bool.and_eq_true,decide_eq_true_eq] at ok
-    simp only [W.den,W.bytes,Val.store,Val.tstore,h.world e ok.1,h.frame,(ih ok.2).1,and_self]
+    simp only [W.den,W.bytes,Val.store,Val.tstore,Val.codeSize,h.world e ok.1,h.frame,(ih ok.2).1,and_self]
   | hash _ ih => simp only [W.den,W.bytes,(ih ok).2,and_self]
   | cons _ _ ha hb =>
     simp only [W.within,Bool.and_eq_true] at ok

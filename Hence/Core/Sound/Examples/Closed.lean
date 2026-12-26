@@ -52,7 +52,7 @@ theorem run : package.Runtime where
       · rfl
       rw [List.mem_singleton.mp m]; rfl
     have shape : ∀ l ∈ ((exec (Code.ofBytes runtime) 5 (w.route spec).start).toOption.getD []),
-        l.kind = .reverted ∧ l.data = [] ∧ l.plain = true ∧ l.state.need ≤ w.claim package := by
+        l.kind = .reverted ∧ l.data = .parts [] ∧ l.plain = true ∧ l.state.need ≤ w.claim package := by
       rcases List.mem_cons.mp m with rfl | m
       · decide
       rw [List.mem_singleton.mp m]; decide
@@ -88,18 +88,18 @@ theorem build : package.Built init 617 where
   clear := by decide
   usual c args ok := Abi.create_encoded (by decide) (by decide) (by decide) ok c
   explored := by
-    refine ⟨20,((exec (Code.ofBytes init) 20 (initRoute init.length).start).toOption.getD []),rfl,?_⟩
+    refine ⟨20,((exec (Code.ofBytes init) 20 (birthRoute init.length).start).toOption.getD []),rfl,?_⟩
     intro l m
     have shape : l.plain = true ∧ l.state.need ≤ 617 ∧
         l.state.cost + EVM.Deployment.deposit runtime ≤ 617 ∧ l.kind = .returned ∧
-        l.state.logs = [] ∧ l.data = [⟨.word (.lit 6250493),29,3⟩] ∧ l.state.writes = [] := by
+        l.state.logs = [] ∧ l.data = .parts [⟨.word (.lit 6250493),29,3⟩] ∧ l.state.writes = [] := by
       revert l; decide
     refine ⟨shape.1,shape.2.1,shape.2.2.1,?_⟩
     intro _ σ o pre
     unfold Leaf.Begins
     rw [shape.2.2.2.1,shape.2.2.2.2.1,shape.2.2.2.2.2.1,shape.2.2.2.2.2.2]
     have done : Abi.create package.spec (ctx σ.base σ.frame) o.data = .done ⟨.empty,[],[]⟩ := by
-      unfold Abi.create
+      rw [Abi.create_strict rfl]
       dsimp only
       rw [ite_eq_right (fun h => h.elim (Nat.not_lt_zero _) nofun)]
       exact creates _
@@ -139,8 +139,8 @@ theorem system : package.Assurance init 617 [child] :=
 /-- One of two branches creates a contract, then both create another one. -/
 def twice : Spec.Method where
   name := "twice"
-  body := .branch 0 (.lit 1) (.step 0 [] (.create "Closed" [] [] (.lit 0)) .stop) .stop
-    (.step 0 [] (.create "Closed" [] [] (.lit 0)) .stop)
+  body := .branch 0 (.lit 1) (.step 0 [] (.create "Closed" [] [] (.lit 0) .empty) .stop) .stop
+    (.step 0 [] (.create "Closed" [] [] (.lit 0) .empty) .stop)
 
 /-- 21000 for the transaction, 64 for the selector, 5000 for its own code and
     two times 617 with the part that CREATE keeps back. -/
@@ -186,14 +186,14 @@ theorem lawful : order.Lawful where
 /-- A certified creation succeeds here. -/
 theorem must {P : Package} {code : EVM.Bytes} {need : Nat} (cert : P.Certificate code need)
     (same : P.spec = spec) (block : P.block = 16777216) (any : P.clock = none)
-    (quiet : (birthGame order code).asked Hash.keccak = []) (small : code.length ≤ 49152) :
+    (quiet : (birthGame order code).asked Hash.keccak = []) (small : code.length ≤ 49152) (plain : P.layout.named = []) :
     ∃ j, birth order code = some (.created j) := by
   have args : Spec.accepts P.spec.creation.inputs [] = true := by rw [same]; decide
   have usual : order.data = Abi.encode P.spec.creation.inputs [] := by rw [same]; rfl
   have whole : P.initcode code order = code := List.append_nil _
   obtain ⟨b,done,begins⟩ := cert.creation.creates (asked := []) lawful
     (fun _ e => nomatch any.symm.trans e)
-    (by rw [whole,quiet]; exact fun _ m => m) Storage.Collides.none
+    (by rw [whole,quiet]; exact fun _ m => m) (Storage.Collides.none_plain plain)
   have ends := begins.decided (by rw [whole]; exact small) (cert.affordable.enough (by rw [same]; decide) args usual rfl (by rw [block]; decide))
   unfold Package.Settles at ends
   dsimp only at ends
@@ -203,14 +203,14 @@ theorem must {P : Package} {code : EVM.Bytes} {need : Nat} (cert : P.Certificate
 
 /-- PUSH0 PUSH0 REVERT as initcode. -/
 theorem no_revert (need : Nat) : ¬ package.Certificate [0x5f,0x5f,0xfd] need := fun cert => by
-  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl (by decide)
+  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl (by decide) rfl
   have : birth order [0x5f,0x5f,0xfd] = some (.failed []) := rfl
   rw [this] at h
   cases h
 
 /-- INVALID as initcode. -/
 theorem no_invalid (need : Nat) : ¬ package.Certificate [0xfe] need := fun cert => by
-  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl (by decide)
+  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl (by decide) rfl
   have : birth order [0xfe] = some .exhausted := rfl
   rw [this] at h
   cases h

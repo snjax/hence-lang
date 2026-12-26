@@ -22,11 +22,13 @@ open World.Calls World.Execution Storage Sound
 namespace Abi
 
 /-- The CALL a request stands for: kind, target and calldata. A view is called
-    statically. Creations are not calls. -/
+    statically. Creations are not calls, and neither kind, target nor calldata says how much gas a send names, so a send
+    with `gas` is left to `Package.Sends`. -/
 def sent : Spec.Request → Option (Kind × Nat × Bytes)
   | .call target value sig args _ => some (if sig.view then .staticCall else .call value,target,
       EVM.write 4 (EVM.methodID sig.canonical) ++ encode sig.inputs args)
-  | .send target value => some (.call value,target,[])
+  | .send target value none => some (.call value,target,[])
+  | .send _ _ (some _) => none
   | .create .. => none
 
 /-- Return data by its output types. An acknowledgement may be empty. -/
@@ -36,17 +38,20 @@ def results (outs : List Spec.Slot) (data : Bytes) : Option (List Nat) :=
   else some (values (Spec.flat outs)
     ((List.range (words outs)).map fun i => EVM.read 32 (data.drop (32*i))))
 
-/-- What the caller makes of the end of a call. `code` is the code of the target
-    after the call. Like in Solidity a method call to an address without code
-    has failed, although the machine reports success. Only an answer with the
+/-- What the caller makes of the end of a call. Old code cuts the values of an answer to their types, see `Spec.Decoding`. `code` is the code of the target
+    after the call. A contract that reverts can say why, with any bytes. All other
+    failures say nothing: without gas or with INVALID it returns no data, and an
+    answer of the wrong form is no reason. Like in Solidity a method call to an address
+    without code has failed, although the machine reports success. Only an answer with the
     results that the method declares proves that somebody is there, for example
     a precompiled contract. -/
 def reply (code : Bytes) : Spec.Request → Exit → Spec.Reply
   | .call _ _ sig _ _, .returned data =>
-    if code = [] ∧ (data = [] ∨ sig.outputs = []) then .failed
-    else ((results sig.outputs data).map .returned).getD .failed
+    if code = [] ∧ (data = [] ∨ sig.outputs = []) then .failed []
+    else ((results sig.outputs data).map fun vs => .returned (cuts sig.wide sig.outputs vs)).getD (.failed [])
   | .send .., .returned _ => .returned []
-  | _, _ => .failed
+  | _, .reverted data => .failed data
+  | _, _ => .failed []
 
 end Abi
 
@@ -55,6 +60,9 @@ inductive Event where
   /-- No call was made: the depth limit, or not enough ether. -/
   | refused
   | called (t : Call) (b : Outcome)
+  /-- A contract that the machine itself contains has answered, see `World.Calls.builtin`. It runs no code, calls
+      nobody and changes nothing. -/
+  | answered (t : Call) (b : Outcome)
   /-- The frame after CREATE. The new address, or zero, is on its stack. -/
   | created (q : Process)
 
@@ -72,6 +80,22 @@ def asks (v : Talk) : Option (Kind × Nat × Bytes) :=
       EVM.slice (EVM.slice v.parent.cpu.memory 0 (m.memorySize v.parent.cpu.memory)) m.inOffset m.inSize)
   | _ => none
 
+/-- The gas that a CALL names. The other contract gets at most this and the stipend. -/
+def named (v : Talk) : Option Nat :=
+  match parse (((image v.parent)[v.parent.cpu.pc]?).getD 0) v.parent.cpu.stack with
+  | .call m => some m.requested
+  | _ => none
+
+/-- A send without `gas` names at least the gas that the frame has, so it passes on all that the machine lets go. One with
+    `gas` names at most so much. -/
+def Capped (v : Talk) : Option Nat → Prop
+  | none => ∀ r, v.named = some r → v.parent.env.gas ≤ r
+  | some g => ∃ r, v.named = some r ∧ r ≤ g
+
+/-- A send without calldata that names at most one of these amounts of gas. -/
+def Pays (v : Talk) (caps : List Nat) : Prop :=
+  (∃ k t, v.asks = some (k,t,[])) ∧ ∃ r, v.named = some r ∧ ∃ g ∈ caps, r ≤ g
+
 /-- What a CREATE asks for: ether and initcode. -/
 def makes (v : Talk) : Option (Nat × Bytes) :=
   match v.result, v.parent.cpu.stack with
@@ -88,31 +112,40 @@ def budget (v : Talk) : Nat :=
 def given (v : Talk) : Nat :=
   match v.result with
   | .refused => 0
-  | .called t _ => t.child.gas
+  | .called t _ | .answered t _ => t.child.gas
   | .created _ => v.budget - v.budget/64
 
 def reply (v : Talk) (q : Spec.Request) : Spec.Reply :=
   match v.result, q with
-  | .called t b, _ => Abi.reply (b.pending.ledger.code t.child.codeAt) q b.exit
+  | .called t b, _ | .answered t b, _ => Abi.reply (b.pending.ledger.code t.child.codeAt) q b.exit
   | .created p, .create .. =>
     match p.cpu.stack with
-    | [] | 0 :: _ => .failed
+    | [] | 0 :: _ => .failed p.returnData
     | a :: _ => .returned [a]
-  | _, _ => .failed
+  | _, _ => .failed []
 
 /-- The world in which the frame goes on. -/
 def after (v : Talk) : State :=
   match v.result with
   | .refused => v.parent.journal
   | .called t b => (resume t b).journal
+  | .answered t b => (finishCall t b).journal
   | .created q => q.journal
 
 /-- The gas the other contract used up. -/
 def used (v : Talk) : Nat :=
   match v.result with
   | .refused => 0
-  | .called t b => t.child.gas - b.gasLeft
+  | .called t b | .answered t b => t.child.gas - b.gasLeft
   | .created q => v.budget - q.env.gas
+
+/-- The world after the last of these calls, or `j` if there is none. -/
+def last (j : State) : List Talk → State
+  | [] => j
+  | v :: vs => last v.after vs
+
+/-- Nobody else ran, so nothing has changed, and nobody could enter this contract meanwhile. -/
+def Idle (v : Talk) : Prop := v.result = .refused ∨ ∃ t b, v.result = .answered t b
 
 end Talk
 
@@ -233,6 +266,7 @@ def talks : Nat → Process → List Talk
       if Creates p then ⟨p,.created q⟩ :: talks fuel q else
       match beginCall p with
       | .refused _ => ⟨p,.refused⟩ :: talks fuel q
+      | .answered t b => ⟨p,.answered t b⟩ :: talks fuel q
       | _ => talks fuel q
     | .enter t => match run t.entry t.child with
       | none => []
@@ -275,6 +309,16 @@ noncomputable def Package.turn (P : Package) (d : Doors) (s : Spec.State) (c : S
   | none => P.spec.enter s c i
   | some ms => P.spec.reenter (some ⟨s,ms⟩) s c i
 
+/-- What is open during a call that leaves these methods open. Without a lock nothing can be closed, so all is open. -/
+def Package.doors (P : Package) (ms : List String) : Doors := if P.guard = none then none else some ms
+
+/-- Without a lock every method stays open during a call, so a specification has to name them all. -/
+def Package.Names (P : Package) (ms : List String) : Prop := P.guard = none → ∀ m ∈ P.spec.methods, m.name ∈ ms
+
+/-- What a call that leaves methods open looks like for others. A contract with a lock is busy. One without a lock
+    looks as if it rested, in the state that the specification shows at this call. -/
+def Package.waiting (P : Package) (w : Spec.Window) : Phase := if P.guard = none then .idle w.state else .busy (some w)
+
 noncomputable def Package.flow (P : Package) (c : Spec.Ctx) (i : Spec.Input) : Phase → Spec.Flow
   | .idle s => P.turn none s c i
   | .busy none => .fail .empty
@@ -311,10 +355,20 @@ inductive Package.Runs (P : Package) (me : Address) (now : Nat) : Spec.Flow → 
       (a : Spec.Reply) {r : Spec.Outcome} (rest : Runs P me now (k s a) r) :
       Runs P me now (.call q none k) r
   | window {q : Spec.Request} {w : Spec.Window} {k : Spec.State → Spec.Reply → Spec.Flow}
-      {s : Spec.State} (during : Moves P me now (some w.methods) w.state s) (a : Spec.Reply)
+      {s : Spec.State} (during : Moves P me now (P.doors w.methods) w.state s) (a : Spec.Reply)
       {r : Spec.Outcome} (rest : Runs P me now (k s a) r) : Runs P me now (.call q (some w) k) r
 
 end
+
+/-- A state that a flow shows at one of its calls, whatever the other contracts answer and do before. -/
+inductive Package.AtCall (P : Package) (me : Address) (now : Nat) : Spec.Flow → Spec.State → Prop
+  | here {q : Spec.Request} {w : Spec.Window} {k : Spec.State → Spec.Reply → Spec.Flow} :
+      AtCall P me now (.call q (some w) k) w.state
+  | shut {q : Spec.Request} {k : Spec.State → Spec.Reply → Spec.Flow} (s : Spec.State) (a : Spec.Reply) {t : Spec.State}
+      (rest : AtCall P me now (k s a) t) : AtCall P me now (.call q none k) t
+  | window {q : Spec.Request} {w : Spec.Window} {k : Spec.State → Spec.Reply → Spec.Flow} {s : Spec.State}
+      (during : P.Moves me now (P.doors w.methods) w.state s) (a : Spec.Reply) {t : Spec.State}
+      (rest : AtCall P me now (k s a) t) : AtCall P me now (.call q (some w) k) t
 
 /-- One phase later, after any code has run in the same transaction. -/
 inductive Package.Later (P : Package) (me : Address) (now : Nat) : Phase → Phase → Prop
@@ -377,6 +431,50 @@ theorem Package.At.rests {P : Package} [Hash] {asked : List Bytes} {x : Account}
   | .busy none, h => exact absurd free h.1
   | .busy (some _), h => exact absurd free h.1
 
+/-- Only a contract with a lock can look busy. -/
+theorem Package.At.guarded {P : Package} [Hash] {asked : List Bytes} {x : Account} {w : Option Spec.Window}
+    (h : P.At asked x (.busy w)) : P.guard ≠ none := fun free => by
+  have zero : P.lock x = 0 := by unfold Package.lock; rw [free]
+  match w, h.phase with
+  | none, h => exact h.1 zero
+  | some _, h => exact h.1 zero
+
+theorem Package.doors_some {P : Package} (locked : P.guard ≠ none) (ms : List String) : P.doors ms = some ms :=
+  ite_eq_right locked
+
+theorem Package.doors_none {P : Package} (free : P.guard = none) (ms : List String) : P.doors ms = none := ite_eq_left free
+
+theorem Package.waiting_some {P : Package} (locked : P.guard ≠ none) (w : Spec.Window) : P.waiting w = .busy (some w) :=
+  ite_eq_right locked
+
+theorem Package.waiting_none {P : Package} (free : P.guard = none) (w : Spec.Window) : P.waiting w = .idle w.state :=
+  ite_eq_left free
+
+/-- During such a call the storage makes sense, with a lock or without. -/
+theorem Package.At.waits {P : Package} [Hash] {asked : List Bytes} {x : Account} {w : Spec.Window} {left : Nat → Nat}
+    (h : P.At asked x (P.waiting w) left) :
+    Represents P.layout asked x.storage (P.cells w.state) left ∧ Spec.Valid P.spec w.state ∧ Spec.Keyed P.spec w.state := by
+  by_cases free : P.guard = none
+  · rw [Package.waiting_none free] at h; exact ⟨h.phase.2.1,h.phase.2.2,h.keyed _ rfl⟩
+  · rw [Package.waiting_some free] at h; exact ⟨h.phase.2.2.1,h.phase.2.2.2,h.keyed _ rfl⟩
+
+/-- The fields in the code are those of the state that the call shows. -/
+theorem Package.At.waits_fixed {P : Package} [Hash] {asked : List Bytes} {x : Account} {w : Spec.Window} {left : Nat → Nat}
+    (h : P.At asked x (P.waiting w) left) : P.Fixed x.code w.state := by
+  by_cases free : P.guard = none
+  · rw [Package.waiting_none free] at h; exact h.fixed _ rfl
+  · rw [Package.waiting_some free] at h; exact h.fixed _ rfl
+
+/-- Whoever ran meanwhile, the state has changed as the open methods allow. -/
+theorem Package.Later.waited {P : Package} {me : Address} {now : Nat} {w : Spec.Window} {ψ : Phase}
+    (h : P.Later me now (P.waiting w) ψ) :
+    ∃ t, ψ = P.waiting {w with state := t} ∧ P.Moves me now (P.doors w.methods) w.state t := by
+  by_cases free : P.guard = none
+  · rw [Package.waiting_none free] at h
+    cases h with | @idle _ t moves => exact ⟨t,(Package.waiting_none free {w with state := t}).symm,by rw [Package.doors_none free]; exact moves⟩
+  · rw [Package.waiting_some free] at h
+    cases h with | @window _ t moves => exact ⟨t,(Package.waiting_some free {w with state := t}).symm,by rw [Package.doors_some free]; exact moves⟩
+
 /-! ### One frame -/
 
 /-- The instruction carries the request. A creation deploys the initcode that
@@ -384,6 +482,7 @@ theorem Package.At.rests {P : Package} [Hash] {asked : List Bytes} {x : Account}
 def Package.Sends (P : Package) (v : Talk) : Spec.Request → Prop
   | .create name inputs args value => ∃ init, P.children.lookup name = some init ∧
       v.makes = some (value,init ++ Abi.encode inputs args)
+  | .send target value gas => v.asks = some (.call value,target,[]) ∧ v.Capped gas
   | q => v.asks = Abi.sent q
 
 /-- The talks of a frame entered in the phase `φ` are the requests of the flow,
@@ -391,8 +490,9 @@ def Package.Sends (P : Package) (v : Talk) : Spec.Request → Prop
 inductive Package.Walk (P : Package) [Hash] (asked : List Bytes) (me : Address) (now : Nat) (φ : Phase) :
     Spec.Flow → List Talk → Spec.Flow → Prop
   | nil (g : Spec.Flow) : Walk P asked me now φ g [] g
-  /-- A call that the machine refused had no effect and may be ignored. -/
-  | skip {f g : Spec.Flow} {v : Talk} {rest : List Talk} (refused : v.result = .refused)
+  /-- A call that the machine refused had no effect and may be ignored. The same is true if the machine itself has
+      answered it: code can copy memory through address 4, and the specification does not have to say so. -/
+  | skip {f g : Spec.Flow} {v : Talk} {rest : List Talk} (idle : v.Idle)
       (tail : Walk P asked me now φ f rest g) : Walk P asked me now φ f (v :: rest) g
   /-- Every entry is closed meanwhile. A static call may leave them open if the
       frame has not changed anything yet, because only views can be used then.
@@ -405,11 +505,12 @@ inductive Package.Walk (P : Package) [Hash] (asked : List Bytes) (me : Address) 
       Walk P asked me now φ (.call q none k) (v :: rest) g
   | window {q : Spec.Request} {w : Spec.Window} {k : Spec.State → Spec.Reply → Spec.Flow}
       {v : Talk} {rest : List Talk} {g : Spec.Flow} {s : Spec.State} (sends : P.Sends v q)
-      (phase : ∀ t b, v.result = .called t b → P.At asked (account me t.entry) (.busy (some w)))
-      (moves : P.Moves me now (some w.methods) w.state s)
+      (names : P.Names w.methods)
+      (phase : ∀ t b, v.result = .called t b → P.At asked (account me t.entry) (P.waiting w))
+      (moves : P.Moves me now (P.doors w.methods) w.state s)
       /- If the machine did not make the call, nobody can have come in. -/
       (still : (∀ t b, v.result ≠ .called t b) → s = w.state)
-      (back : P.At asked (account me v.after) (.busy (some {w with state := s})))
+      (back : P.At asked (account me v.after) (P.waiting {w with state := s}))
       (tail : Walk P asked me now φ (k s (v.reply q)) rest g) :
       Walk P asked me now φ (.call q (some w) k) (v :: rest) g
 
@@ -428,20 +529,21 @@ structure Alone (me : Address) (j k : State) (own : List EVM.Storage.Log) : Prop
 inductive Threads (me : Address) : State → List Talk → List EVM.Storage.Log → State → Prop
   | last {j k : State} {own : List EVM.Storage.Log} (alone : Alone me j k own) : Threads me j [] own k
   | skip {j k : State} {v : Talk} {rest : List Talk} {own : List EVM.Storage.Log}
-      (refused : v.result = .refused) (tail : Threads me j rest own k) : Threads me j (v :: rest) own k
+      (idle : v.Idle) (tail : Threads me j rest own k) : Threads me j (v :: rest) own k
   | call {j k : State} {v : Talk} {rest : List Talk} {own more : List EVM.Storage.Log}
       (alone : Alone me j v.parent.journal own) (tail : Threads me v.after rest more k) :
       Threads me j (v :: rest) (own ++ more) k
 
 /-- Each contract gets all the gas that the frame itself does not need, less
     the 64th part that the machine holds back. The claim includes the price of
-    CREATE without the constructor. -/
-def Fed (gas claim : Nat) : List Talk → Prop
+    CREATE without the constructor. The one exception is a send that names at most one of the amounts `caps` of the
+    specification (`Spec.caps`); a package without them has none. -/
+def Fed (gas claim : Nat) (caps : List Nat) : List Talk → Prop
   | [] => True
   | v :: rest => (match v.result with
-      | .refused => True
-      | _ => (gas-claim) - (gas-claim)/64 ≤ v.given) ∧
-    Fed (gas - v.used) claim rest
+      | .refused | .answered _ _ => True
+      | _ => (gas-claim) - (gas-claim)/64 ≤ v.given ∨ v.Pays caps) ∧
+    Fed (gas - v.used) claim caps rest
 
 /-- The only outcomes of an own frame in the phase `φ`, and the phase after it.
     There is no other way to fail than those listed here. `vs` are its talks. The specification mentions
@@ -470,10 +572,16 @@ inductive Package.Acts (P : Package) [Hash] (asked : List Bytes) (j : State) (f 
       (exit : a.exit = .reverted []) (back : a.pending = j)
       (paid : f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum) : Acts P asked j f φ vs a φ
   /-- The specification fails, for this reason. As in `Flow.Permits` the
-      failure may be noticed early or late. Only with the reason `invalid` all gas is gone, see `Abi.exit`. -/
+      failure may be noticed early or late. Only with the reason `invalid` all gas is gone, see `Abi.exit`.
+
+      Code may also look whether there is code at an address before it calls it, as solc did before 0.8.10. If there is
+      none, it can fail without the call, and it fails as if the call had failed without data. What counts is the world
+      in which the frame gives up, after the last call that it made of anybody: code can appear at the address during such
+      a call, so an earlier look says nothing. The contracts that are built into the machine have no code either, so such
+      code never calls them. -/
   | failed (why : Spec.Failure) (n : Nat) (g : Spec.Flow)
       (walk : P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) ((P.foreign vs).take n) g)
-      (fails : g.Fails why) (exit : a.exit = Abi.exit P.spec why)
+      (fails : g.Fails why ∨ g.Deserts (fun t => (Talk.last j vs).ledger.code (Fin.ofNat _ t) = []) why) (exit : a.exit = Abi.exit P.spec why)
       (back : a.pending = j) (paid : why ≠ .invalid → f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum) :
       Acts P asked j f φ vs a φ
   | done (r : Spec.Outcome)
@@ -494,7 +602,7 @@ theorem Package.Acts.spent {P : Package} [Hash] {asked : List Bytes} {j : State}
     (may : f.readOnly = false ∨ writes P.spec (Abi.input P.spec f.data) = false) :
     f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum ∨
       ∃ n g, P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) ((P.foreign vs).take n) g ∧
-        g.Fails .invalid := by
+        (g.Fails .invalid ∨ g.Deserts (fun t => (Talk.last j vs).ledger.code (Fin.ofNat _ t) = []) .invalid) := by
   cases h with
   | short low => exact .inl (by omega)
   | static ro writes => rcases may with no | no <;> simp_all
@@ -541,7 +649,7 @@ structure Package.Frames (P : Package) : Prop where
     ∃ ψ, P.Acts asked j f φ (talks (f.gas+1) (start j f)) a ψ ∧ P.At asked (account me a.pending) ψ
   /-- Also the calls of a frame that fails in the end are made in a phase. -/
   calls : ∀ [Hash] {asked me j f φ a}, P.Entry asked me j f φ → LocalCreate.run j f = some a →
-    Fed f.gas (P.claim f.data) (talks (f.gas+1) (start j f)) ∧
+    Fed f.gas (P.claim f.data) P.spec.caps (talks (f.gas+1) (start j f)) ∧
     ∀ v ∈ talks (f.gas+1) (start j f), ∀ t b, v.result = .called t b →
       Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ
   /-- The frame always finishes, unless a contract it has to call does not. -/
@@ -579,7 +687,7 @@ theorem Package.Walk.runs {g h : Spec.Flow} {vs : List Talk} {r : Spec.Outcome}
   | nil => exact rest
   | skip _ _ ih => exact ih rest
   | shut s _ _ _ ih => exact .shut s _ (ih rest)
-  | window _ _ moves _ _ _ ih => exact .window moves _ (ih rest)
+  | window _ _ _ moves _ _ _ ih => exact .window moves _ (ih rest)
 
 theorem Package.Walk.failed {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk asked me now φ g vs h)
     {why : Spec.Failure} (e : g = .fail why) : h = .fail why := by
@@ -588,7 +696,16 @@ theorem Package.Walk.failed {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk as
   | skip _ _ ih => exact ih e
   | shut | window => cases e
 
-theorem Package.Walk.skips (g : Spec.Flow) : ∀ vs : List Talk, (∀ v ∈ vs, v.result = .refused) →
+/-- What a flow shows after some calls, it shows. -/
+theorem Package.Walk.shown {g h : Spec.Flow} {vs : List Talk} {t : Spec.State}
+    (walk : P.Walk asked me now φ g vs h) (rest : P.AtCall me now h t) : P.AtCall me now g t := by
+  induction walk with
+  | nil => exact rest
+  | skip _ _ ih => exact ih rest
+  | shut s _ _ _ ih => exact .shut s _ (ih rest)
+  | window _ _ _ moves _ _ _ ih => exact .window moves _ (ih rest)
+
+theorem Package.Walk.skips (g : Spec.Flow) : ∀ vs : List Talk, (∀ v ∈ vs, v.Idle) →
     P.Walk asked me now φ g vs g
   | [], _ => .nil g
   | v :: vs, h => .skip (h v List.mem_cons_self)
@@ -604,9 +721,16 @@ theorem Package.Walk.after {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk ask
   | @shut q k v _ _ s _ _ _ ih =>
     obtain ⟨xs,e⟩ := ih
     exact ⟨⟨q,v.reply q,s⟩ :: xs,by rw [Spec.Flow.after,ite_eq_left rfl]; exact e⟩
-  | @window q w k v _ _ s _ _ _ _ _ _ ih =>
+  | @window q w k v _ _ s _ _ _ _ _ _ _ ih =>
     obtain ⟨xs,e⟩ := ih
     exact ⟨⟨q,v.reply q,s⟩ :: xs,by rw [Spec.Flow.after,ite_eq_left rfl]; exact e⟩
+
+omit H in
+/-- What a frame sees of its call is what a call can look like. -/
+theorem genuine (own : f.owner = me) (funds : f.value ≤ j.ledger.balance me) (sane : Sane j f) :
+    Genuine me (blockTime j) (ctx j f) := by
+  subst own
+  exact ⟨rfl,f.sender.isLt,sane.value,Nat.lt_of_le_of_lt (le_supply _ _) sane.ether,rfl,j.ledger.state.timestamp.isLt,funds⟩
 
 /-- What one frame does to the contract is a step of the specification. -/
 theorem Package.Acts.later {vs : List Talk} (h : P.Acts asked j f φ vs a ψ) (own : f.owner = me)
@@ -651,6 +775,7 @@ theorem children_talks {n : Nat} (low : p.env.gas < n) (done : eval entry p = so
       · exact List.mem_cons_of_mem _ mem
       split
       · exact List.mem_cons_of_mem _ mem
+      · exact List.mem_cons_of_mem _ mem
       · exact mem
     | enter t =>
       have came := entered_step act
@@ -668,9 +793,9 @@ theorem children_talks {n : Nat} (low : p.env.gas < n) (done : eval entry p = so
         · obtain ⟨v,mem,c,e⟩ := ih (by omega) done u m
           exact ⟨v,List.mem_cons_of_mem _ mem,c,e⟩
 
-/-- A frame without observations made no call that the machine accepted. -/
+/-- In a frame without observations nobody else ran. -/
 theorem talks_quiet {n : Nat} (low : p.env.gas < n) (done : eval entry p = some a)
-    (quiet : a.observed = []) : ∀ v ∈ talks n p, v.result = .refused := by
+    (quiet : a.observed = []) : ∀ v ∈ talks n p, v.Idle := by
   induction n generalizing p with
   | zero => omega
   | succ n ih =>
@@ -687,7 +812,11 @@ theorem talks_quiet {n : Nat} (low : p.env.gas < n) (done : eval entry p = some 
       split
       · intro v m
         rcases List.mem_cons.mp m with rfl | m
-        · rfl
+        · exact .inl rfl
+        · exact ih (by omega) done v m
+      · intro v m
+        rcases List.mem_cons.mp m with rfl | m
+        · exact .inr ⟨_,_,rfl⟩
         · exact ih (by omega) done v m
       · exact ih (by omega) done
     | enter t =>
@@ -745,6 +874,10 @@ theorem talks_time {n : Nat} : ∀ v ∈ talks n p, blockTime v.after = blockTim
       · exact List.forall_mem_cons.mpr ⟨⟨t,nofun⟩,tail⟩
       split
       · exact List.forall_mem_cons.mpr ⟨⟨rfl,nofun⟩,tail⟩
+      · next begins =>
+        refine List.forall_mem_cons.mpr ⟨⟨?_,nofun⟩,tail⟩
+        change blockTime (finishCall _ _).journal = _
+        rw [(answered begins).journal]; rfl
       · exact tail
     case enter t =>
       cases ran : run t.entry t.child <;> dsimp only
@@ -772,6 +905,7 @@ theorem talks_known {n : Nat} (fit : Fit p) (known : ∀ b ∈ (followCreate ent
       split
       · exact List.forall_mem_cons.mpr ⟨nofun,tail⟩
       split
+      · exact List.forall_mem_cons.mpr ⟨nofun,tail⟩
       · exact List.forall_mem_cons.mpr ⟨nofun,tail⟩
       · exact tail
     case enter t =>
@@ -821,6 +955,7 @@ theorem top_walk {R : Rules} (D : Disciplined me asked R) (solid : ∀ x, R.Inv 
       split
       · exact List.forall_mem_cons.mpr ⟨nofun,head⟩
       split
+      · exact List.forall_mem_cons.mpr ⟨nofun,head⟩
       · exact List.forall_mem_cons.mpr ⟨nofun,head⟩
       · exact head
     case enter t =>
@@ -896,7 +1031,7 @@ theorem Package.Frames.of_run
     (acts : ∀ [Hash] {asked me j f φ a}, P.Entry asked me j f φ → run j f = some a →
       ∃ ψ, P.Acts asked j f φ (talks (f.gas+1) (start j f)) a ψ ∧ P.At asked (account me a.pending) ψ)
     (calls : ∀ [Hash] {asked me j f φ a}, P.Entry asked me j f φ → run j f = some a →
-      Fed f.gas (P.claim f.data) (talks (f.gas+1) (start j f)) ∧
+      Fed f.gas (P.claim f.data) P.spec.caps (talks (f.gas+1) (start j f)) ∧
       ∀ v ∈ talks (f.gas+1) (start j f), ∀ t b, v.result = .called t b →
         Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ)
     (total : ∀ [Hash] {asked me j f φ}, P.Entry asked me j f φ → run j f = none →

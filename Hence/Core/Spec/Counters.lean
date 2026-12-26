@@ -210,7 +210,7 @@ private theorem Step.run_raises {first : Bool} {c : Ctx} {next : Frame → Flow}
       · exact after {f with logs := _} a slow
       · trivial
     · trivial
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     cases known; simp only [Step.run]
     split
     · split
@@ -237,7 +237,7 @@ private theorem Step.run_raises {first : Bool} {c : Ctx} {next : Frame → Flow}
           · trivial
           · trivial
     · trivial
-  | send target value =>
+  | send target value why =>
     cases known; simp only [Step.run]
     split
     · split
@@ -247,7 +247,7 @@ private theorem Step.run_raises {first : Bool} {c : Ctx} {next : Frame → Flow}
         | failed => trivial
         | returned rs => exact after f a slow
     · trivial
-  | create name inputs es value =>
+  | create name inputs es value why =>
     cases known; simp only [Step.run]
     split
     · split

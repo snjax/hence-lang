@@ -77,6 +77,14 @@ def Wire.carries : Wire → Nat → Bool
   | .pair, n => n < 2^512
   | .string, _ => true
 
+/-- What old code makes of a word that does not fit this wire. It keeps the low bits, and a bool is true for every word but 0.
+    A signed word keeps its low bits as well, and if they are negative it still carries no natural number. -/
+def Wire.cut : Wire → Nat → Nat
+  | .uint bits, n | .int bits, n => n % 2^bits
+  | .address, n => n % 2^160
+  | .bool, n | .ack, n => if n = 0 then 0 else 1
+  | _, n => n
+
 /-- One position of an ABI signature. With `count` it is a static array and
     stands for that many consecutive values. -/
 structure Slot where
@@ -190,6 +198,8 @@ inductive Reason where
   | invalid
   | text (message : String)
   | error (name : String) (args : List Expr)
+  /-- What the contract said that was called and failed. It stands only at a call. -/
+  | passed
   deriving Repr, DecidableEq
 
 /-- What is known about the code behind an address. The meaning of a call never
@@ -207,6 +217,8 @@ structure Signature where
   outputs : List Slot
   view : Bool
   payable : Bool := false
+  /-- The caller cuts every value of the answer to its type, see `Decoding.answers`. -/
+  wide : Bool := false
   deriving Repr, DecidableEq
 
 def Signature.canonical (s : Signature) : String := Spec.canonical s.name s.inputs
@@ -220,13 +232,15 @@ inductive Step where
   | write (table : String) (keys : List Expr) (change : Change)
   | emit (event : String) (args : List Expr)
   /-- Results become the next variables. While the call runs, every entry to
-      this contract is rejected, except the methods in `during`. -/
+      this contract is rejected, except the methods in `during`. If the call
+      fails, the method fails with `why`, which reads the same values as `args`. -/
   | call (target : Expr) (method : Signature) (args : List Expr) (value : Expr)
-      (trust : Trust) (during : List String)
-  /-- Pay ether without calldata. -/
-  | send (target value : Expr)
+      (trust : Trust) (during : List String) (why : Reason)
+  /-- Pay ether without calldata. With `gas`, the code names at most this much gas for the other contract, as
+      `transfer` and `send` of Solidity do with 2300. -/
+  | send (target value : Expr) (gas : Option Nat) (why : Reason)
   /-- Deploy a contract of this package. Its address becomes the next variable. -/
-  | create (contract : String) (inputs : List Slot) (args : List Expr) (value : Expr)
+  | create (contract : String) (inputs : List Slot) (args : List Expr) (value : Expr) (why : Reason)
   deriving Repr, DecidableEq
 
 /-- The source line and the names of the new variables are for diagnostics only. -/
@@ -326,6 +340,21 @@ structure ErrorDecl where
 
 def ErrorDecl.canonical (e : ErrorDecl) : String := Spec.canonical e.name e.inputs
 
+/-- How a contract that exists already reads its arguments, and the answers of others. Newer compilers refuse calldata that is too short, and a value
+    that does not fit its type. A source says otherwise only for code of others. -/
+structure Decoding where
+  /-- Missing bytes of the arguments of a call count as zeros, as in solc up to 0.4 and Vyper up to 0.2. Strings still have
+      to lie inside of the calldata. -/
+  short : Bool := false
+  /-- The same for the arguments of the constructor, as in solc up to 0.4 and in every Vyper. -/
+  created : Bool := false
+  /-- A value outside of its type is cut to it, see `Wire.cut`, as in solc 0.5 to 0.7. -/
+  wide : Bool := false
+  /-- The same for the answers of other contracts that are not certified, as in solc up to 0.7 and Vyper 0.2. An
+      assumption about such an answer speaks of the values after the cut. -/
+  answers : Bool := false
+  deriving Repr, DecidableEq
+
 end Hence.Core.Spec
 
 /-- One contract. -/
@@ -339,4 +368,21 @@ structure Hence.Core.Spec where
   methods : List Spec.Method := []
   /-- Plain ether transfers, with empty calldata. -/
   receive : Option Spec.Method := none
+  decoding : Spec.Decoding := {}
   deriving Repr, DecidableEq
+
+namespace Hence.Core.Spec
+
+/-- The gas that the sends of the body name. -/
+def Body.caps : Body → List Nat
+  | .stop | .ret _ => []
+  | .step _ _ (.send _ _ (some g) _) rest => g :: rest.caps
+  | .step _ _ _ rest => rest.caps
+  | .branch _ _ yes no rest => yes.caps ++ no.caps ++ rest.caps
+  | .inline _ _ _ _ body rest => body.caps ++ rest.caps
+
+end Hence.Core.Spec
+
+/-- The gas that sends of the contract name. Only such a send may give the other contract less than all gas. -/
+def Hence.Core.Spec.caps (p : Hence.Core.Spec) : List Nat :=
+  (p.creation :: p.methods ++ p.receive.toList).flatMap (·.body.caps)

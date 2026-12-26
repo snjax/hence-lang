@@ -1013,6 +1013,12 @@
   "13 proved",
   "15 refuted"
  ],
+ "tests/core/small/KeptBound.hence": [
+  "9 proved",
+  "10 proved",
+  "11 open",
+  "12 open"
+ ],
  "tests/core/small/Kiosk.hence": [
   "0 proved"
  ],
@@ -2565,5 +2571,14 @@
   "19 proved",
   "20 proved",
   "21 proved"
+ ],
+ "tests/unlocked/specs/locked-early.hence": [
+  "13 open"
+ ],
+ "tests/unlocked/specs/locked-hole.hence": [
+  "13 open"
+ ],
+ "tests/unlocked/specs/locked.hence": [
+  "13 open"
  ]
 }

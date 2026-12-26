@@ -81,7 +81,7 @@ def step (env : List Expr) (under : List (Nat × Bool)) (line : Nat) (w : Way) :
   | .bind e => return ([← named env w.era e],w)
   | .choose .. | .create .. => return ([.var (← fresh)],w)
   | .write table keys change => return ([],← w.add ⟨table,values env w.era keys,change matches .set _,line,under⟩)
-  | .call _ sig _ _ _ during => do
+  | .call _ sig _ _ _ during _ => do
     let rs ← sig.outputs.mapM fun _ => return .var (← fresh)
     let next ← fresh
     return (rs,if during.isEmpty then w else {era := next})

@@ -376,6 +376,10 @@ CLUB = [
     Attack("a door that the hints widen", hints=lambda h: h["lock"].update(windows=[[2, ["join", "leave", "visit"]]]), why=CLOSED),
     Attack("a door that the hints close", hints=lambda h: h["lock"].update(windows=[]), why=CLOSED),
     Attack("another lock in the hints", hints=lambda h: h["lock"].update(slot=5), why=CLOSED),
+    # Without a lock the source has to name every method at every call, and nothing may be written to the transient storage.
+    Attack("a lock that the hints leave out", hints=lambda h: h.update(lock=None), why=CLOSED),
+    Attack("no lock, and the hints say so", {(op, n): code for op, code in (("TLOAD", "POP 0"), ("TSTORE", "POP POP")) for n in (4, 3, 2, 1)},
+           lambda h: h.update(lock=None), why=CLOSED),
     Attack("a lock that nobody asks for one sender", {("TLOAD", 2): f"TLOAD CALLER {EVIL} EQ ISZERO MUL"}, why=OPENED),
     Attack("a lock that nobody asks", {("TLOAD", 2): "POP 0"}, why=OPENED),
     Attack("a lock that nobody asks in a view", {("TLOAD", 1): "POP 0"}, why=OPENED),
@@ -391,6 +395,7 @@ CLUB = [
     Attack("a payment that fails is ignored", {("CALL", 2): "CALL POP 1"}, why=FAILS),
     Attack("a call that fails is ignored", {("CALL", 1): "CALL POP 1"}, why=FAILS),
     Attack("little gas for the callee", {("CALL", 1): "POP 5000 CALL"}, why="the callee gets all gas that is left: Visit.Meets.fed"),
+    Attack("the gas of transfer for the payment", {("CALL", 2): "POP 2300 CALL"}, why="a send without `with … gas` passes on all gas: Package.Sends"),
     Attack("no call at all", {("CALL", 1): "POP POP POP POP POP POP POP 1"}, why=FOREIGN),
     Attack("a payment to the caller before a revert", {"revert": "0 0 0 0 SELFBALANCE CALLER GAS CALL POP"}, why="undone, and the theorem allows it after the failure is certain"),
     Attack("the size of the answer opens a door", {"success": when("RETURNDATASIZE 77 EQ", store(EVIL, "1000"))}, why=ENTRY),

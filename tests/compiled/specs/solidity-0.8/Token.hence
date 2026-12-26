@@ -1,0 +1,49 @@
+// A small ERC-20 with a fixed supply.
+contract Token {
+  entity Holder(owner: address) { balance: uint256 }
+  relation allowance(address, address): uint256
+  state totalSupply: uint256
+  invariant sum(Holder.balance) == totalSupply
+
+  event Transfer(address, address, uint256)
+  event Approval(address, address, uint256)
+
+  constructor(supply: uint256) {
+    emit Transfer(zero, caller, supply)
+    totalSupply = supply
+    Holder(caller).balance = supply
+  }
+
+  external transfer(to: Holder, value: uint256): bool {
+    require to != zero else "to zero"
+    require Holder(caller).balance >= value else "balance"
+    emit Transfer(caller, to, value)
+    Holder(caller).balance -= value
+    to.balance += value
+    return true
+  }
+
+  external approve(spender: address, value: uint256): bool {
+    emit Approval(caller, spender, value)
+    allowance(caller, spender) = value
+    return true
+  }
+
+  external transferFrom(from: Holder, to: Holder, value: uint256): bool {
+    require allowance(from, caller) >= value else "allowance"
+    require to != zero else "to zero"
+    require from.balance >= value else "balance"
+    emit Transfer(from, to, value)
+    allowance(from, caller) -= value
+    from.balance -= value
+    to.balance += value
+    return true
+  }
+
+  external view name() = "Small Token"
+  external view symbol() = "SMALL"
+  external view decimals(): uint8 = 18
+  external view totalSupply() = totalSupply
+  external view balanceOf(owner: Holder) = owner.balance
+  external view allowance(owner: address, spender: address) = allowance(owner, spender)
+}

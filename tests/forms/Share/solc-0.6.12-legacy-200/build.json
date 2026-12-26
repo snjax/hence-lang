@@ -1,0 +1,247 @@
+{
+ "contract": "Share",
+ "build": "",
+ "language": "Solidity",
+ "compiler": {
+  "name": "solc",
+  "version": "0.6.12+commit.27d51765"
+ },
+ "settings": {
+  "evmVersion": "istanbul",
+  "optimizer": {
+   "enabled": true,
+   "runs": 200
+  }
+ },
+ "sources": {
+  "0": "Share.sol"
+ },
+ "abi": [
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "a",
+     "type": "uint256"
+    },
+    {
+     "internalType": "uint256",
+     "name": "b",
+     "type": "uint256"
+    }
+   ],
+   "name": "between",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "a",
+     "type": "uint256"
+    },
+    {
+     "internalType": "uint256",
+     "name": "b",
+     "type": "uint256"
+    }
+   ],
+   "name": "either",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "n",
+     "type": "uint256"
+    }
+   ],
+   "name": "part",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "pot",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "n",
+     "type": "uint256"
+    }
+   ],
+   "name": "some",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  }
+ ],
+ "declared": [
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "a",
+     "type": "uint256"
+    },
+    {
+     "internalType": "uint256",
+     "name": "b",
+     "type": "uint256"
+    }
+   ],
+   "name": "between",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "a",
+     "type": "uint256"
+    },
+    {
+     "internalType": "uint256",
+     "name": "b",
+     "type": "uint256"
+    }
+   ],
+   "name": "either",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "n",
+     "type": "uint256"
+    }
+   ],
+   "name": "part",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "pot",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "n",
+     "type": "uint256"
+    }
+   ],
+   "name": "some",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  }
+ ],
+ "methods": {
+  "between(uint256,uint256)": "bc83f870",
+  "either(uint256,uint256)": "d6cacadd",
+  "part(uint256)": "85164c99",
+  "pot()": "4ba2363a",
+  "some(uint256)": "206e0cd6"
+ },
+ "storageLayout": {
+  "storage": [
+   {
+    "astId": 4,
+    "contract": "Share.sol:Share",
+    "label": "pot",
+    "offset": 0,
+    "slot": "0",
+    "type": "t_uint256"
+   }
+  ],
+  "types": {
+   "t_uint256": {
+    "encoding": "inplace",
+    "label": "uint256",
+    "numberOfBytes": "32"
+   }
+  }
+ }
+}

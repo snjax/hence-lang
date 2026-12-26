@@ -175,15 +175,15 @@ end Exec
 open Exec in
 /-- Computed: the places in the code that ask a library are the ones that the package names. -/
 def Package.helped (P : Package) (helps : List Help) : Bool :=
-  helps.all (fun h => P.text.byte h.pc == some 0xfa) &&
+  helps.all (fun h => P.text.byte h.pc == some 0xfa && !World.Calls.precompile (Fin.ofNat _ h.address)) &&
   P.libraries.all fun L => L.calls.all fun pc => helps.any (·.pc == pc)
 
 open Exec in
 theorem Package.Aided.of {P : Package} {helps : List Help} (ok : P.helped helps = true)
     (right : ∀ h ∈ helps, ∃ L, P.libraries.find? (·.calls.contains h.pc) = some L ∧ L.address = h.address ∧ h.Right L) :
     P.Aided helps := by
-  simp only [Package.helped,Bool.and_eq_true,List.all_eq_true,beq_iff_eq] at ok
-  refine ⟨ok.1,fun found => ?_,fun none_ => ?_⟩
+  simp only [Package.helped,Bool.and_eq_true,List.all_eq_true,beq_iff_eq,Bool.not_eq_true'] at ok
+  refine ⟨fun h m => (ok.1 h m).1,fun h m => (ok.1 h m).2,fun found => ?_,fun none_ => ?_⟩
   · have pc := List.find?_some found
     have := right _ (List.mem_of_find?_eq_some found)
     rwa [of_decide_eq_true pc] at this
@@ -222,7 +222,7 @@ theorem Library.right {source : String} {Q : Package} {N : Needs} (lib : Library
       fun x => decide (EVM.methodID m.canonical = EVM.methodID x.canonical) := by funext x; simp [eq_comm]
     first | exact select | (rw [← this]; exact select)
   have input : Abi.input Q.spec f.data = .method m.canonical (Abi.head f.data m.inputs.length) := by
-    unfold Abi.input
+    rw [Abi.input_strict (Package.computes_strict lib.computes)]
     rw [ite_eq_right (fun e => by rw [e] at len; simp at len; omega),target]
     dsimp only
     have static := Abi.static_plain inputs
@@ -236,7 +236,7 @@ theorem Library.right {source : String} {Q : Package} {N : Needs} (lib : Library
     rw [e] at law; exact law
   have claim : Q.claim f.data = (Way.method m).claim Q := by unfold Package.claim; rw [target]; rfl
   obtain ⟨a,ψ,done,acts,cheap⟩ := lib.answers (asked := []) (me := f.owner) (by rw [code,same]) ⟨rfl,codeAt⟩ native sane
-    (by rw [value]; exact Nat.zero_le _) sized Storage.Collides.none needs
+    (by rw [value]; exact Nat.zero_le _) sized (Storage.Collides.none_plain (Package.computes_plain lib.computes)) needs
   rw [ran] at done
   cases done
   refine ⟨(readOnly ran ro).1,?_⟩
@@ -263,18 +263,20 @@ theorem Library.right {source : String} {Q : Package} {N : Needs} (lib : Library
     have ok := lib.computes
     unfold Package.computes at ok
     simp only [Bool.and_eq_true] at ok
-    have views := ok.1.1.1.1.2
+    have views := ok.1.1.1.1.1.2
     have := List.all_eq_true.mp views m (List.mem_of_find?_eq_some named)
     rw [Option.any_some,this] at writes; cases writes
   | unhelped asks =>
     have ok := lib.computes
     unfold Package.computes at ok
     simp only [Bool.and_eq_true,List.isEmpty_iff] at ok
-    exact absurd ok.1.1.1.1.1.1.2 asks
+    exact absurd ok.1.1.1.1.1.1.1.2 asks
   | failed why n g walk fails =>
     rw [flow,show Q.foreign [] = [] from rfl,List.take_nil] at walk
     cases walk
-    cases fails
+    rcases fails with fails | fails
+    · cases fails
+    · exact fails.elim
   | done r walk exit =>
     rw [flow] at walk
     cases walk

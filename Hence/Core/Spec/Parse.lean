@@ -10,6 +10,8 @@ inductive Term where
   | num (n : Nat)
   /-- `0x` and forty hexadecimal digits. -/
   | address (n : Nat)
+  /-- `0x` and 64 hexadecimal digits, a `bytes32`. -/
+  | word (n : Nat)
   | text (s : String)
   | name (x : String)
   | field (t : Term) (x : String)
@@ -37,19 +39,21 @@ structure Param where
   type : Option Type' := none
   deriving Repr, Inhabited
 
+/-- What stands behind `else`: a text, an error with its values, `invalid` or `its reason`. -/
+structure Why where
+  text : Option String := none
+  invalid : Bool := false
+  its : Bool := false
+  name : String := ""
+  args : List Term := []
+  deriving Repr, Inhabited
+
 /-- A right-hand side with an effect or an unknown. -/
 inductive Source where
   | term (t : Term)
   | choose (how : String) (test : Option Term)
-  | call (t : Term) (value : Option Term) (during : List String)
-  | create (contract : String) (args : List Term) (value : Option Term)
-  deriving Repr, Inhabited
-
-structure Why where
-  text : Option String := none
-  invalid : Bool := false
-  name : String := ""
-  args : List Term := []
+  | call (t : Term) (value : Option Term) (during : List String) (why : Option Why)
+  | create (contract : String) (args : List Term) (value : Option Term) (why : Option Why)
   deriving Repr, Inhabited
 
 inductive Stmt where
@@ -59,7 +63,8 @@ inductive Stmt where
   | require (line : Nat) (test : Source) (why : Option Why)
   | assign (line : Nat) (place : Term) (op : String) (rhs : Source)
   | emit (line : Nat) (event : String) (args : List Term)
-  | send (line : Nat) (to amount : Term)
+  /-- `send(to, amount)`, and `send(to, amount) with 2300 gas` for code that names the gas. -/
+  | send (line : Nat) (to amount : Term) (gas : Option Nat) (why : Option Why)
   /-- A call or a transition used for its effect only. -/
   | perform (line : Nat) (what : Source)
   | branch (line : Nat) (test : Term) (yes no : List Stmt)
@@ -118,6 +123,8 @@ inductive Decl where
   /-- Signatures, and the values that everybody can read under a name. -/
   | abi (lines : List External) (views : List (Nat × String × Term))
   | error (name : String) (inputs : List Param)
+  /-- How the code of others reads calldata and answers, see `Spec.Decoding`. -/
+  | decodes (short created wide answers : Bool)
   /-- The address that may replace the code. -/
   | upgradeable (who : Term)
   /-- The old version, the views that may change, and the lines `field = value`. -/
@@ -372,7 +379,7 @@ def atom : Nat → P Term
     | some (.word x) =>
       if x.toList.head?.any Char.isDigit then
         let k := (number (← numeral)).getD 0
-        return if x.startsWith "0x" && x.length == 42 then .address k else .num k
+        return if !x.startsWith "0x" then .num k else if x.length == 42 then .address k else if x.length == 66 then .word k else .num k
       if ["min","max"].contains x && (← sees "?" 1) then error unnamed
       let over ← sees "in" 2
       if ["each","sum","product"].contains x && over then
@@ -466,7 +473,7 @@ private def acceptWord (word : String) : P Bool := do
 
 /-- These words can follow what is a complete statement without them. No transition has such a name, because
     `value(x)` would be both the end of a call and a statement of its own. -/
-private def continuing : List String := ["value","from","to","of"]
+private def continuing : List String := ["value","from","to","of","with"]
 private def transitionName (x : String) : P Unit := do
   if continuing.contains x then error s!"{x} cannot name a transition, it belongs to calls and payments"
 
@@ -486,30 +493,38 @@ private def unknown : P (Option Source) := do
   expect "}"
   return some (.choose how (some test))
 
-def source : P Source := do
+/-- `its reason` stands only behind a call, since nobody else can have said something. -/
+private def why (called : Bool := false) : P (Option Why) := do
+  unless ← accept "else" do return none
+  if let some (.text s) ← ahead then
+    skip
+    return some {text := some s}
+  if (← sees "its") && (← sees "reason" 1) then
+    unless called do
+      error "`its reason` stands only behind a call. Write `let ok = call …(…) else its reason`, then `require ok`"
+    skip; skip
+    return some {its := true}
+  let name ← ident
+  -- `invalid` without parentheses: the code ends with INVALID. `sees` only looks, so it may stand in the condition.
+  if name == "invalid" && !(← sees "(") then return some {invalid := true}
+  return some {name, args := ← arguments}
+
+/-- Without `own` an `else` behind a call belongs to the statement around it. -/
+def source (own : Bool := true) : P Source := do
+  let reason := if own then why true else pure none
   if ← accept "call" then
     let target ← place
     unless ← accept "." do error "expected call peer.method(…)"
     let t := .invoke target (← ident) (← arguments)
     let value ← if ← acceptWord "value" then some <$> expression else pure none
     let during ← if ← accept "during" then names else pure []
-    return .call t value during
+    return .call t value during (← reason)
   if ← accept "create" then
     let name ← ident
     let args ← arguments
     let value ← if ← acceptWord "value" then some <$> expression else pure none
-    return .create name args value
+    return .create name args value (← reason)
   return .term (← expression)
-
-private def why : P (Option Why) := do
-  unless ← accept "else" do return none
-  if let some (.text s) ← ahead then
-    skip
-    return some {text := some s}
-  let name ← ident
-  -- `invalid` without parentheses: the code ends with INVALID. `sees` only looks, so it may stand in the condition.
-  if name == "invalid" && !(← sees "(") then return some {invalid := true}
-  return some {name, args := ← arguments}
 
 /-- Try `first`. If it fails, start again with `second`. -/
 private def orElse {α} (first second : P α) : P α := fun ts =>
@@ -518,15 +533,19 @@ private def orElse {α} (first second : P α) : P α := fun ts =>
   | .error _ => second ts
 
 /-- `receive n of token from x` and `pay n of token to x` stand for the ERC-20 transfer and the
-    demand that it succeeds. Without `x` it is the caller. -/
+    demand that it succeeds. Without `x` it is the caller. An `else` covers both
+    ways to fail. -/
 private def payment (line : Nat) (incoming : Bool) : P Stmt := do
   let amount ← expression
   unless ← acceptWord "of" do error "expected of"
   let token ← place
   let other ← if ← acceptWord (if incoming then "from" else "to") then expression
     else pure (.name "caller")
+  let why ← why true
+  -- An answer `false` says nothing more.
+  let no := why.filter (!·.its)
   return .require line (.call (if incoming then .invoke token "transferFrom" [other,.name "self",amount]
-    else .invoke token "transfer" [other,amount]) none []) none
+    else .invoke token "transfer" [other,amount]) none [] why) no
 
 mutual
 def statement : Nat → P Stmt
@@ -539,7 +558,7 @@ def statement : Nat → P Stmt
       expect "="
       return .bind line xs none (← source)
     if ← accept "require" then
-      let test ← if ← sees "call" then source else .term <$> condition
+      let test ← if ← sees "call" then source false else .term <$> condition
       return .require line test (← why)
     if ← accept "emit" then return .emit line (← ident) (← arguments)
     if ← accept "send" then
@@ -548,7 +567,12 @@ def statement : Nat → P Stmt
       expect ","
       let amount ← expression
       expect ")"
-      return .send line to amount
+      let gas ← if ← acceptWord "with" then do
+          let n := (number (← numeral)).getD 0
+          unless ← acceptWord "gas" do error "expected gas"
+          pure (some n)
+        else pure none
+      return .send line to amount gas (← why true)
     if ← accept "if" then
       let test ← condition
       expect "{"
@@ -794,6 +818,28 @@ def declaration : P Decl := do
       let line ← here
       if ← accept "view" then return (none,← shownRow line 64) else return (some (← external),[])
     return .abi (rows.filterMap (·.1)) (rows.flatMap (·.2))
+  | "decodes" =>
+    -- `short` means calls and the constructor, `short constructor` only the constructor.
+    -- `wide` means arguments and answers, `wide answers` only the answers.
+    let mut short := false
+    let mut created := false
+    let mut wide := false
+    let mut answers := false
+    repeat
+      if ← acceptWord "short" then
+        if created then error "short twice"
+        -- `constructor (` is the declaration in the next line.
+        let only := (← sees "constructor") && !(← sees "(" 1)
+        if only then skip
+        created := true
+        short := !only
+      else if ← acceptWord "wide" then
+        if answers then error "wide twice"
+        wide := !(← acceptWord "answers")
+        answers := true
+      else break
+    unless created || answers do error "expected short or wide"
+    return .decodes short created wide answers
   | "upgradeable" =>
     expect "by"
     return .upgradeable (← expression)

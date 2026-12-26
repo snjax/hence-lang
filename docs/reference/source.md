@@ -121,6 +121,7 @@ Meaning: none, a name that you choose is not part of the meaning. In the [ABI](a
 | `10^18`, `90 * 86400` | A number, computed exactly |
 | `0xff`, `0x2A` | A number in hexadecimal digits |
 | `0x` with 40 hexadecimal digits | An `address`, and not a number. The checksum in the letters is not checked |
+| `0x` with 64 hexadecimal digits | A `bytes32`, such as the hash of a role, and not a number |
 | `"too late"` | A text. It holds printable ASCII and no `"` |
 | `true`, `false`, `zero` | The two values of `bool`, and the empty address |
 

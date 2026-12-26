@@ -192,11 +192,13 @@ def evalAll (f : Frame) (c : Ctx) (es : List Expr) : Option (List Nat) := Spec.e
 def bind (f : Frame) (vs : List Nat) : Frame := {f with env := f.env ++ vs}
 end Frame
 
-def Reason.eval (p : Spec) (f : Frame) (c : Ctx) : Reason → Failure
-  | .empty => .empty
-  | .invalid => .invalid
-  | .text m => .text m
-  | .error name es => ((do
+/-- `said` is what the other contract said, if the reason stands behind a call. -/
+def Reason.eval (p : Spec) (f : Frame) (c : Ctx) : Reason → (said : List UInt8) → Failure
+  | .empty, _ => .empty
+  | .invalid, _ => .invalid
+  | .text m, _ => .text m
+  | .passed, said => .passed said
+  | .error name es, _ => ((do
       let vs ← f.evalAll c es
       let d ← p.errors.find? (·.name == name)
       if accepts d.inputs vs then some (Failure.error name vs) else none) : Option Failure).getD .empty
@@ -219,7 +221,7 @@ noncomputable def Step.run (p : Spec) (first : Bool) (c : Ctx) (f : Frame) (next
     else if k = .only ∧ ∃ n, holds n then .stuck else .fail .empty
   | .require test why => match f.eval c test with
     | none => .fail .empty
-    | some 0 => .fail (why.eval p f c)
+    | some 0 => .fail (why.eval p f c [])
     | some _ => next f
   | .write table keys change => match f.evalAll c keys, change.eval f c with
     | some ks, some d => next {f with updates := f.updates ++ [⟨table,ks,d⟩]}
@@ -229,13 +231,13 @@ noncomputable def Step.run (p : Spec) (first : Bool) (c : Ctx) (f : Frame) (next
       if accepts (d.inputs.map Prod.fst) vs then next {f with logs := f.logs ++ [⟨event,vs⟩]}
       else .fail .empty
     | _, _ => .fail .empty
-  | .call target sig es value trust during =>
+  | .call target sig es value trust during why =>
     match f.eval c target, f.evalAll c es, f.eval c value with
     | some a, some vs, some v =>
       if ¬ (accepts sig.inputs vs ∧ v < 2^256) then .fail .empty else
       let answer (g : Frame) : Reply → Flow
-        | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail .empty
-        | .failed => .fail .empty
+        | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail (why.eval p f c [])
+        | .failed said => .fail (why.eval p f c said)
       if during = [] then
         .call (.call a v sig vs trust) none fun _ r => answer f r
       else match commit p first f.state f.updates with
@@ -244,20 +246,20 @@ noncomputable def Step.run (p : Spec) (first : Bool) (c : Ctx) (f : Frame) (next
         | .fail => .fail .empty
         | .stuck => .stuck
     | _, _, _ => .fail .empty
-  | .send target value => match f.eval c target, f.eval c value with
+  | .send target value gas why => match f.eval c target, f.eval c value with
     | some a, some v =>
       if 2^256 ≤ v then .fail .empty else
-      .call (.send a v) none fun _ r => match r with
+      .call (.send a v gas) none fun _ r => match r with
         | .returned _ => next f
-        | .failed => .fail .empty
+        | .failed said => .fail (why.eval p f c said)
     | _, _ => .fail .empty
-  | .create name inputs es value => match f.evalAll c es, f.eval c value with
+  | .create name inputs es value why => match f.evalAll c es, f.eval c value with
     | some vs, some v =>
       if ¬ (accepts inputs vs ∧ v < 2^256) then .fail .empty else
       .call (.create name inputs vs v) none fun _ r => match r with
         -- no contract has the address zero
-        | .returned [a] => if a ≠ 0 ∧ a < 2^160 then next (f.bind [a]) else .fail .empty
-        | _ => .fail .empty
+        | .returned [a] => if a ≠ 0 ∧ a < 2^160 then next (f.bind [a]) else .fail (why.eval p f c [])
+        | r => .fail (why.eval p f c r.said)
     | _, _ => .fail .empty
 
 /-- `back` continues after `return`, `next` after the end of the block. -/

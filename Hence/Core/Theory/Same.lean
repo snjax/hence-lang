@@ -19,6 +19,16 @@ open World.Execution Storage Sound
     says which state others have left behind. -/
 def Spec.traced (p : Core.Spec) : Bool := p.shut || p.worded
 
+/-- Whether a life can say all that happens to the contract, see `Certificate.tells`. While a call waits, a life lets others in by the
+    methods that the source names. A contract with a lock closes everything else. Without one it takes ether at any time, so it must have
+    no `receive` then, or let nobody in. -/
+def Package.traced (P : Package) : Bool := P.spec.traced && (P.guard.isSome || P.spec.shut || P.spec.receive.isNone)
+
+theorem Package.traced_spec {P : Package} (h : P.traced = true) : P.spec.traced = true := (Bool.and_eq_true_iff.mp h).1
+
+theorem Package.traced_ether {P : Package} (h : P.traced = true) (free : P.guard = none) (open_ : P.spec.shut = false) : P.spec.receive = none := by
+  simpa [Package.traced,free,open_] using (Bool.and_eq_true_iff.mp h).2
+
 /-- The states that others see have only words as keys. For a contract that lets nobody in it does not matter. -/
 def Phase.Worded (p : Core.Spec) (φ : Phase) : Prop := p.shut = false → ∀ s, φ.state? = some s → Spec.Worded s
 
@@ -42,19 +52,22 @@ theorem Package.At.valid {x : Account} {φ : Phase} (h : P.At asked x φ) : ∀ 
   · cases e
   · cases e; exact this.2.2.2
 
+omit [Hash] in
+theorem Package.waiting_state (w : Spec.Window) : (P.waiting w).state? = some w.state := by unfold Package.waiting; split <;> rfl
+
 /-- One storage, one state. -/
-theorem Package.At.same (d : P.Determined) {x : Account} {w : Spec.Window} {s : Spec.State} (a : P.At asked x (.busy (some w)))
-    (b : P.At asked x (.busy (some {w with state := s}))) (ha : Spec.Worded w.state) (hb : Spec.Worded s) : w.state = s := by
+theorem Package.At.same (d : P.Determined) {x : Account} {w : Spec.Window} {s : Spec.State} (a : P.At asked x (P.waiting w))
+    (b : P.At asked x (P.waiting {w with state := s})) (ha : Spec.Worded w.state) (hb : Spec.Worded s) : w.state = s := by
   funext T ks
   have meet {T : String} {ks : List Nat} (there : ∃ t ∈ P.spec.tables, t.name = T ∧ Spec.suits t.keys ks) (small : ∀ k ∈ ks, k < 2^256) :
       w.state T ks = s T ks := by
     obtain ⟨t,mem,rfl,fit⟩ := there
-    exact d a.phase.2.2.1 (a.fixed _ rfl) a.phase.2.2.2 b.phase.2.2.1 (b.fixed _ rfl) b.phase.2.2.2 t mem ks (suits_key fit small)
+    exact d a.waits.1 a.waits_fixed a.waits.2.1 b.waits.1 b.waits_fixed b.waits.2.1 t mem ks (suits_key fit small)
   by_cases x : w.state T ks = 0
   · by_cases y : s T ks = 0
     · rw [x,y]
-    · exact meet (b.keyed _ rfl T ks y) (hb T ks y)
-  · exact meet (a.keyed _ rfl T ks x) (ha T ks x)
+    · exact meet (b.waits.2.2 T ks y) (hb T ks y)
+  · exact meet (a.waits.2.2 T ks x) (ha T ks x)
 
 end
 

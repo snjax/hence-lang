@@ -1,0 +1,28 @@
+// Balances with an allowance that is looked at after the transfer.
+contract Late {
+  entity Holder(who: address) { balance: uint256 }
+  relation allowance(address, address): uint256
+  state totalSupply: uint256
+  invariant sum(Holder.balance) == totalSupply
+
+  constructor() {
+    totalSupply = 10^24
+    Holder(caller).balance = 10^24
+  }
+
+  external approve(spender: address, value: uint256) {
+    allowance(caller, spender) = value
+  }
+
+  external transferFrom(from: Holder, to: Holder, value: uint256) {
+    require from.balance >= value else "balance"
+    require allowance(from, caller) >= value else "allowance"
+    from.balance -= value
+    to.balance += value
+    allowance(from, caller) -= value
+  }
+
+  external view balanceOf(who: Holder) = who.balance
+  external view allowance(owner: address, spender: address) = allowance(owner, spender)
+  external view totalSupply() = totalSupply
+}

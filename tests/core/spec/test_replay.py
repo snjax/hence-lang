@@ -37,6 +37,31 @@ FAILING = """contract Failing {
 }
 """
 
+# A contract that fails in every way, and one that passes on what the other says, or says something of its own.
+RELAY = """contract Relay {
+  interface Asks { ask(uint256, address): uint256 }
+  endpoint Other using Asks
+  error Low(uint256, address)
+  state n: uint256
+  external ask(k: uint256, of: Other): uint256 {
+    require k != 1 else "one"
+    require k != 2 else Low(k, caller)
+    require k != 3
+    require k != 4 else invalid
+    n += 1
+    if k > 9 {
+      let x = call of.ask(k - 10, of) else its reason
+      return x + 1
+    }
+    return k
+  }
+  external own(k: uint256, of: Other): uint256 {
+    let x = call of.ask(k, of) else Low(k, of)
+    return x
+  }
+}
+"""
+
 
 def failing():
     with tempfile.NamedTemporaryFile("w", suffix=".hence") as file:
@@ -51,6 +76,37 @@ def failing():
         other = {json.dumps(None): ["invalid"], json.dumps(["invalid"]): None}
         changed = [{**r, "result": ["fail", other.get(json.dumps(r["result"][1]), r["result"][1])]} if r["result"][0] == "fail" else r for r in runs]
         return [r["result"][1] for r in runs if r["result"][0] == "fail"], *(check(x).splitlines()[-1] for x in (runs, changed))
+
+
+def relay():
+    """What a contract says if the one that it asks fails. Behind two stages the reason is the same."""
+    with tempfile.NamedTemporaryFile("w", suffix=".hence") as file:
+        file.write(RELAY)
+        file.flush()
+        spec, w, ends = load(file.name), World(), []
+        a, b, c = (w.deploy(spec, OWNER) for _ in range(3))
+        for name, k in [("ask", k) for k in (0, 1, 2, 3, 4, 10, 11, 12, 13, 14)] + [("own", k) for k in (0, 1, 3, 11)]:
+            try:
+                ends.append(w.call(OWNER, a, name, k, b))
+            except Revert as e:
+                ends.append(e.why)
+        # Nobody is at the address 99.
+        for name in "ask", "own":
+            try:
+                ends.append(w.call(OWNER, c, name, 10, 99))
+            except Revert as e:
+                ends.append(e.why)
+        records = World.records
+        wrong = [copy.deepcopy(r) for r in records if r["result"][0] == "fail" and r["result"][1] and r["result"][1][0] == "passed" and r["result"][1][1]]
+        for r in wrong:
+            r["result"][1][1] = "00" + r["result"][1][1][2:]
+        return ends, check(records), check(wrong).splitlines()[-1]
+
+
+WORD = "{:064x}".format
+# Error(string) with the text "one", and Low(uint256, address) with 2 and the contract that asks, the first one of the world + 1.
+ONE = "08c379a0" + WORD(32) + WORD(3) + b"one".hex().ljust(64, "0")
+LOW = "10e5227e" + WORD(2) + WORD(1000001)
 
 
 def mirror():
@@ -171,6 +227,8 @@ def main():
     rng = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
     World.records = []
     asked, fails = mirror(), failing()
+    World.records = []
+    passed = relay()
     records = World.records = []
     ends = vault(5 * steps, rng)
     print("vault:", {", ".join(k): n for k, n in sorted(ends.items())})
@@ -196,6 +254,11 @@ def main():
         failures.append(f"a contract that asks itself: {asked}")
     if fails != ([None, ["invalid"], ["text", "large"]], "5 runs agree with the semantics, 0 do not", "3 runs agree with the semantics, 2 do not"):
         failures.append(f"three reasons to fail: {fails}")
+    said = [["text", "one"], ["error", "Low", [2, OWNER]], None, ["invalid"]]
+    if passed[0] != [0, *said, 1, *(["passed", x] for x in (ONE, LOW, "", "")), 0, *(["error", "Low", [k, 1000002]] for k in (1, 3, 11)),
+                     ["passed", ""], ["error", "Low", [10, 99]]] \
+            or not passed[1].endswith(", 0 do not") or passed[2] != "0 runs agree with the semantics, 2 do not":
+        failures.append(f"what another contract says: {passed}")
     for f in failures:
         print("FAIL", f)
     return bool(failures) or not (verdict.endswith(", 0 do not") and refused == f"0 runs agree with the semantics, {len(wrong)} do not")

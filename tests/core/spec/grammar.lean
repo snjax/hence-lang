@@ -19,6 +19,7 @@ open Lean Hence.Core Spec Surface
 partial def tree : Surface.Term → Json
   | .num n => .arr #["num",n]
   | .address n => .arr #["address",n]
+  | .word n => .arr #["word",n]
   | .text s => .arr #["text",s]
   | .name x => .arr #["name",x]
   | .field t x => .arr #["field",tree t,x]
@@ -48,16 +49,17 @@ def readReading (text : String) : Json :=
 def maybe (t : Option Surface.Term) : Json := t.elim .null tree
 def row (ts : List Surface.Term) : Json := .arr (ts.map tree).toArray
 
+def reason : Option Why → Json
+  | none => .null
+  | some {its := true, ..} => .str "its reason"
+  | some {invalid := true, ..} => .str "invalid"
+  | some w => .arr #[toJson w.text,w.name,row w.args]
+
 def given : Source → Json
   | .term t => .arr #["term",tree t]
   | .choose how t => .arr #["choose",how,maybe t]
-  | .call t v during => .arr #["call",tree t,maybe v,toJson during]
-  | .create c xs v => .arr #["create",c,row xs,maybe v]
-
-def reason : Option Why → Json
-  | none => .null
-  | some {invalid := true, ..} => .arr #["invalid"]
-  | some {text, name, args, ..} => .arr #[toJson text,name,row args]
+  | .call t v during why => .arr #["call",tree t,maybe v,toJson during,reason why]
+  | .create c xs v why => .arr #["create",c,row xs,maybe v,reason why]
 
 partial def action : Stmt → Json
   | .bind _ xs type s => .arr #["let",toJson xs,type.elim .null fun t => .arr #[t.name,toJson t.size],given s]
@@ -65,7 +67,7 @@ partial def action : Stmt → Json
   | .require _ s why => .arr #["require",given s,reason why]
   | .assign _ p op s => .arr #["assign",tree p,op,given s]
   | .emit _ e xs => .arr #["emit",e,row xs]
-  | .send _ a b => .arr #["send",tree a,tree b]
+  | .send _ a b gas why => .arr #["send",tree a,tree b,toJson gas,reason why]
   | .perform _ s => .arr #["perform",given s]
   | .branch _ t a b => .arr #["branch",tree t,.arr (a.map action).toArray,.arr (b.map action).toArray]
   | .each _ i set b => .arr #["each",i,set,.arr (b.map action).toArray]

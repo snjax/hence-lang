@@ -55,15 +55,17 @@ theorem Package.says_alone {P : Package} (none_ : P.Unaided) (q : Spec.Request) 
 def Package.Resumes (P : Package) [EVM.Hash] (asked : List EVM.Bytes) (me : World.Address) (v : Talk) :
     Option Spec.Window → Spec.State → Prop
   | none, _ => True
-  | some w, s => P.At asked (Sound.account me v.after) (.busy (some {w with state := s}))
+  | some w, s => P.At asked (Sound.account me v.after) (P.waiting {w with state := s})
 
-/-- Along the flow, each of these calls got an answer of which `says` is true. -/
+/-- Along the flow, each of these calls got an answer of which `says` is true. The flow may also pass over a call that
+    nobody else has seen, see `Package.Walk.skip`. Then the same holds for the calls after it. -/
 inductive Package.Honest (P : Package) [EVM.Hash] (asked : List EVM.Bytes) (me : World.Address) (says : Says) :
     Spec.Flow → List Talk → Prop
   | nil (f : Spec.Flow) : Honest P asked me says f []
   | call {q : Spec.Request} {w : Option Spec.Window} {k : Spec.State → Spec.Reply → Spec.Flow} {v : Talk} {vs : List Talk}
       (here : P.Sends v q → says q (v.reply q))
-      (rest : P.Sends v q → ∀ s, P.Resumes asked me v w s → Honest P asked me says (k s (v.reply q)) vs) :
+      (rest : P.Sends v q → ∀ s, P.Resumes asked me v w s → Honest P asked me says (k s (v.reply q)) vs)
+      (over : v.Idle → Honest P asked me says (.call q w k) vs) :
       Honest P asked me says (.call q w k) (v :: vs)
   | over {f : Spec.Flow} {v : Talk} {vs : List Talk} (ends : ∀ q w k, f ≠ .call q w k) : Honest P asked me says f (v :: vs)
 
@@ -73,7 +75,7 @@ variable [EVM.Hash] {P : Package} {asked : List EVM.Bytes} {me : World.Address}
 theorem Package.Honest.always {says : Says} (true_ : ∀ q r, says q r) :
     ∀ {vs : List Talk} {f : Spec.Flow}, P.Honest asked me says f vs
   | [], f => .nil f
-  | _ :: _, .call .. => .call (fun _ => true_ _ _) fun _ _ _ => Honest.always true_
+  | _ :: _, .call .. => .call (fun _ => true_ _ _) (fun _ _ _ => Honest.always true_) fun _ => Honest.always true_
   | _ :: _, .done _ | _ :: _, .fail _ | _ :: _, .stuck => .over nofun
 
 theorem Package.Honest.alone {Q : Package} (none_ : Q.Unaided) {vs : List Talk} {f : Spec.Flow} :
@@ -85,7 +87,7 @@ theorem Package.Honest.mono {says says' : Says} (weaker : ∀ q r, says q r → 
   induction h with
   | nil f => exact .nil f
   | over ends => exact .over ends
-  | call here _ ih => exact .call (fun sends => weaker _ _ (here sends)) fun sends s back => ih sends s back
+  | call here _ _ ih over => exact .call (fun sends => weaker _ _ (here sends)) (fun sends s back => ih sends s back) over
 end
 
 /-- Every instruction of the ordinary machine except DELEGATECALL, which runs other code for our account. -/

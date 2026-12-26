@@ -130,7 +130,7 @@ variable {next : Track → Trace}
 @[core_trace] theorem trace_require (e : Expr) (why : Reason) :
     (Step.require e why).trace p first c h t next =
       pick (t.toFrame.eval c e) (.fail .empty [h.point t.toFrame])
-        (.fail (why.eval p t.toFrame c) [h.point t.toFrame]) (next t) := by
+        (.fail (why.eval p t.toFrame c []) [h.point t.toFrame]) (next t) := by
   unfold Step.trace; dsimp only; cases t.toFrame.eval c e with
   | none => rfl
   | some v => cases v <;> rfl
@@ -319,40 +319,41 @@ theorem avoids_call {q : Request} {w : Option Window} {k : State → Reply → T
   ⟨fun a s r good _ _ h => a _ _ (.later s r good h),fun a _ _ h => by
     cases h with | later s r good rest => exact a s r good _ _ rest⟩
 
-def answered (outs : List Slot) (pt : Point) (next : List Nat → Trace) : Reply → Trace
-  | .returned rs => if accepts outs rs then next rs else .fail .empty [{pt with reply := some (.returned rs)}]
-  | .failed => .fail .empty [{pt with reply := some .failed}]
+/-- `why` is what the method says if the call fails, also with the bytes of the other contract. -/
+def answered (why : List UInt8 → Failure) (outs : List Slot) (pt : Point) (next : List Nat → Trace) : Reply → Trace
+  | .returned rs => if accepts outs rs then next rs else .fail (why []) [{pt with reply := some (.returned rs)}]
+  | .failed said => .fail (why said) [{pt with reply := some (.failed said)}]
 
 /-- A call during which every method is closed. -/
-def asked (q : Request) (outs : List Slot) (pt : Point) (next : List Nat → Trace) : Trace :=
-  .call q none fun _ => answered outs pt next
+def asked (why : List UInt8 → Failure) (q : Request) (outs : List Slot) (pt : Point) (next : List Nat → Trace) : Trace :=
+  .call q none fun _ => answered why outs pt next
 
 /-- A call that leaves the methods `ms` open. The changes so far are committed before. -/
-def paused (k : Commit) (blame : List Point) (ms : List String) (q : Request) (outs : List Slot) (pt : Point)
+def paused (why : List UInt8 → Failure) (k : Commit) (blame : List Point) (ms : List String) (q : Request) (outs : List Slot) (pt : Point)
     (next : State → List Nat → Trace) : Trace :=
   match k with
-  | .ok u => .call q (some ⟨u,ms⟩) fun s => answered outs pt (next s)
+  | .ok u => .call q (some ⟨u,ms⟩) fun s => answered why outs pt (next s)
   | .fail => .fail .empty blame
   | .stuck => .stuck
 
-def paid (q : Request) (pt : Point) (next : Trace) : Trace :=
+def paid (why : List UInt8 → Failure) (q : Request) (pt : Point) (next : Trace) : Trace :=
   .call q none fun _ r => match r with
     | .returned _ => next
-    | .failed => .fail .empty [{pt with reply := some .failed}]
+    | .failed said => .fail (why said) [{pt with reply := some (.failed said)}]
 
-def born (q : Request) (pt : Point) (next : Nat → Trace) : Trace :=
+def born (why : List UInt8 → Failure) (q : Request) (pt : Point) (next : Nat → Trace) : Trace :=
   .call q none fun _ r => match r with
-    | .returned [a] => if a ≠ 0 ∧ a < 2^160 then next a else .fail .empty [{pt with reply := some r}]
-    | _ => .fail .empty [{pt with reply := some r}]
+    | .returned [a] => if a ≠ 0 ∧ a < 2^160 then next a else .fail (why r.said) [{pt with reply := some r}]
+    | _ => .fail (why r.said) [{pt with reply := some r}]
 
 /-- An answer blames the call or fits the declaration. -/
-theorem avoids_answered {outs : List Slot} {pt : Point} {next : List Nat → Trace} :
-    (∀ r, (answered outs pt next r).Avoids G Q) ↔ Q {pt with reply := some .failed} ∧
+theorem avoids_answered {why : List UInt8 → Failure} {outs : List Slot} {pt : Point} {next : List Nat → Trace} :
+    (∀ r, (answered why outs pt next r).Avoids G Q) ↔ (∀ said, Q {pt with reply := some (.failed said)}) ∧
       (∀ rs, ¬ accepts outs rs = true → Q {pt with reply := some (.returned rs)}) ∧
       Spread (flat outs).length fun rs => accepts outs rs = true → (next rs).Avoids G Q := by
   constructor
   · intro a
-    refine ⟨(avoids_fail _ _).mp (a .failed) _ List.mem_cons_self,fun rs bad => ?_,?_⟩
+    refine ⟨fun said => (avoids_fail _ _).mp (a (.failed said)) _ List.mem_cons_self,fun rs bad => ?_,?_⟩
     · have := a (.returned rs)
       unfold answered at this; dsimp only at this
       rw [ite_eq_right bad] at this
@@ -365,7 +366,7 @@ theorem avoids_answered {outs : List Slot} {pt : Point} {next : List Nat → Tra
   · rintro ⟨failed,bad,good⟩ r
     unfold answered
     cases r with
-    | failed => exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ failed
+    | failed said => exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ failed said
     | returned rs =>
       dsimp only
       split
@@ -376,8 +377,8 @@ theorem avoids_answered {outs : List Slot} {pt : Point} {next : List Nat → Tra
         exact good.at rs ok'.1.symm ok
       · next no => exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ bad rs no
 
-@[core_trace] theorem avoids_asked {q : Request} {outs : List Slot} {pt : Point} {next : List Nat → Trace} :
-    (asked q outs pt next).Avoids G Q ↔ Q {pt with reply := some .failed} ∧
+@[core_trace] theorem avoids_asked {why : List UInt8 → Failure} {q : Request} {outs : List Slot} {pt : Point} {next : List Nat → Trace} :
+    (asked why q outs pt next).Avoids G Q ↔ (∀ said, Q {pt with reply := some (.failed said)}) ∧
       (∀ rs, ¬ accepts outs rs = true → Q {pt with reply := some (.returned rs)}) ∧
       Spread (flat outs).length fun rs => accepts outs rs = true → (next rs).Avoids G Q :=
   avoids_call.trans <| ⟨fun a => avoids_answered.mp fun r => a State.empty r nofun,fun a _ r _ => avoids_answered.mpr a r⟩
@@ -387,9 +388,9 @@ def Trace.Later (G : State → Prop) (q : State → Prop) : Prop := ∀ s, G s �
 @[core_trace] theorem later_true (G : State → Prop) : (Trace.Later G fun _ => True) ↔ True :=
   iff_true_intro fun _ _ => trivial
 
-@[core_trace] theorem avoids_paused {k : Commit} {blame : List Point} {ms : List String} {q : Request} {outs : List Slot}
-    {pt : Point} {next : State → List Nat → Trace} : (paused k blame ms q outs pt next).Avoids G Q ↔
-      k.Fails (∀ pt ∈ blame, Q pt) ∧ k.Runs (Trace.Later G fun s => Q {pt with reply := some .failed} ∧
+@[core_trace] theorem avoids_paused {why : List UInt8 → Failure} {k : Commit} {blame : List Point} {ms : List String} {q : Request} {outs : List Slot}
+    {pt : Point} {next : State → List Nat → Trace} : (paused why k blame ms q outs pt next).Avoids G Q ↔
+      k.Fails (∀ pt ∈ blame, Q pt) ∧ k.Runs (Trace.Later G fun s => (∀ said, Q {pt with reply := some (.failed said)}) ∧
         (∀ rs, ¬ accepts outs rs = true → Q {pt with reply := some (.returned rs)}) ∧
         Spread (flat outs).length fun rs => accepts outs rs = true → (next s rs).Avoids G Q) := by
   cases k with
@@ -399,16 +400,16 @@ def Trace.Later (G : State → Prop) (q : State → Prop) : Prop := ∀ s, G s �
   | fail => exact ⟨fun a => ⟨fun _ => (avoids_fail _ _).mp a,nofun⟩,fun a => (avoids_fail _ _).mpr (a.1 rfl)⟩
   | stuck => exact ⟨fun _ => ⟨nofun,nofun⟩,fun _ => avoids_stuck.mpr trivial⟩
 
-@[core_trace] theorem avoids_paid {q : Request} {pt : Point} {next : Trace} :
-    (paid q pt next).Avoids G Q ↔ Q {pt with reply := some .failed} ∧ next.Avoids G Q := by
-  refine avoids_call.trans ⟨fun a => ⟨(avoids_fail _ _).mp (a State.empty .failed nofun) _ List.mem_cons_self,
+@[core_trace] theorem avoids_paid {why : List UInt8 → Failure} {q : Request} {pt : Point} {next : Trace} :
+    (paid why q pt next).Avoids G Q ↔ (∀ said, Q {pt with reply := some (.failed said)}) ∧ next.Avoids G Q := by
+  refine avoids_call.trans ⟨fun a => ⟨fun said => (avoids_fail _ _).mp (a State.empty (.failed said) nofun) _ List.mem_cons_self,
     a State.empty (.returned []) nofun⟩,fun a _ r _ => ?_⟩
   cases r with
-  | failed => exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ a.1
+  | failed said => exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ a.1 said
   | returned _ => exact a.2
 
-@[core_trace] theorem avoids_born {q : Request} {pt : Point} {next : Nat → Trace} :
-    (born q pt next).Avoids G Q ↔ (∀ r, (∀ a, a ≠ 0 ∧ a < 2^160 → r ≠ .returned [a]) → Q {pt with reply := some r}) ∧
+@[core_trace] theorem avoids_born {why : List UInt8 → Failure} {q : Request} {pt : Point} {next : Nat → Trace} :
+    (born why q pt next).Avoids G Q ↔ (∀ r, (∀ a, a ≠ 0 ∧ a < 2^160 → r ≠ .returned [a]) → Q {pt with reply := some r}) ∧
       ∀ a, a ≠ 0 ∧ a < 2^160 → (next a).Avoids G Q := by
   refine avoids_call.trans ⟨fun h => ⟨fun r bad => ?_,fun a ok => ?_⟩,fun h _ r _ => ?_⟩
   · have := h State.empty r nofun
@@ -430,13 +431,13 @@ def Trace.Later (G : State → Prop) (q : State → Prop) : Prop := ∀ s, G s �
       exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ h.1 _ fun b _ e => other b e
 
 @[core_trace] theorem trace_call (target : Expr) (sig : Signature) (es : List Expr) (value : Expr) (trust : Trust)
-    (during : List String) : (Step.call target sig es value trust during).trace p first c h t next =
+    (during : List String) (why : Reason) : (Step.call target sig es value trust during why).trace p first c h t next =
       given (t.toFrame.eval c target) (.fail .empty [h.point t.toFrame]) fun a =>
         given (t.toFrame.evalAll c es) (.fail .empty [h.point t.toFrame]) fun vs =>
           given (t.toFrame.eval c value) (.fail .empty [h.point t.toFrame]) fun v =>
             if accepts sig.inputs vs ∧ v < 2^256 then
-              if during = [] then asked (.call a v sig vs trust) sig.outputs (h.point t.toFrame) fun rs => next (t.bind rs)
-              else paused (commit p first t.state t.updates) t.blame during (.call a v sig vs trust) sig.outputs
+              if during = [] then asked (why.eval p t.toFrame c) (.call a v sig vs trust) sig.outputs (h.point t.toFrame) fun rs => next (t.bind rs)
+              else paused (why.eval p t.toFrame c) (commit p first t.state t.updates) t.blame during (.call a v sig vs trust) sig.outputs
                 (h.point t.toFrame) fun s rs => next (({t with state := s, updates := [], writes := []} : Track).bind rs)
             else .fail .empty [h.point t.toFrame] := by
   unfold Step.trace; dsimp only
@@ -453,19 +454,19 @@ def Trace.Later (G : State → Prop) (q : State → Prop) : Prop := ∀ s, G s �
       cases commit p first t.state t.updates <;> rfl
   · rw [ite_eq_left ok,ite_eq_right ok]
 
-@[core_trace] theorem trace_send (target value : Expr) : (Step.send target value).trace p first c h t next =
+@[core_trace] theorem trace_send (target value : Expr) (gas : Option Nat) (why : Reason) : (Step.send target value gas why).trace p first c h t next =
     given (t.toFrame.eval c target) (.fail .empty [h.point t.toFrame]) fun a =>
       given (t.toFrame.eval c value) (.fail .empty [h.point t.toFrame]) fun v =>
-        if 2^256 ≤ v then .fail .empty [h.point t.toFrame] else paid (.send a v) (h.point t.toFrame) (next t) := by
+        if 2^256 ≤ v then .fail .empty [h.point t.toFrame] else paid (why.eval p t.toFrame c) (.send a v gas) (h.point t.toFrame) (next t) := by
   unfold Step.trace; dsimp only
   cases t.toFrame.eval c target <;> cases t.toFrame.eval c value <;> rfl
 
-@[core_trace] theorem trace_create (name : String) (inputs : List Slot) (es : List Expr) (value : Expr) :
-    (Step.create name inputs es value).trace p first c h t next =
+@[core_trace] theorem trace_create (name : String) (inputs : List Slot) (es : List Expr) (value : Expr) (why : Reason) :
+    (Step.create name inputs es value why).trace p first c h t next =
       given (t.toFrame.evalAll c es) (.fail .empty [h.point t.toFrame]) fun vs =>
         given (t.toFrame.eval c value) (.fail .empty [h.point t.toFrame]) fun v =>
           if accepts inputs vs ∧ v < 2^256 then
-            born (.create name inputs vs v) (h.point t.toFrame) fun a => next (t.bind [a])
+            born (why.eval p t.toFrame c) (.create name inputs vs v) (h.point t.toFrame) fun a => next (t.bind [a])
           else .fail .empty [h.point t.toFrame] := by
   unfold Step.trace; dsimp only
   cases t.toFrame.evalAll c es <;> cases t.toFrame.eval c value <;> try rfl

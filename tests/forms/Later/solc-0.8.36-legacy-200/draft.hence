@@ -1,0 +1,40 @@
+interface CoinMethods {
+  view balanceOf(address): uint256
+  transfer(address, uint256): bool
+}
+
+contract Later {
+  endpoint Coin using CoinMethods
+  state left: uint256
+  state cap: uint256
+  state coin: Coin  // in the code, not in storage
+
+  constructor(c: Coin, most: uint256) {
+    cap = most
+    coin = c
+  }
+
+  external view cap(): uint256 {
+    return cap
+  }
+
+  external view coin(): address {
+    return coin
+  }
+
+  external view left(): uint256 {
+    return left
+  }
+
+  external pay(to: address, n: uint256) {
+    let answer1 = call coin.balanceOf(self) else its reason
+    require answer1 >= n else "too much"
+    let answer2 = call coin.transfer(to, n) during (cap, coin, left, pay) else its reason
+    require answer2 else "transfer"
+    let cap_before = cap
+    let answer3 = call coin.balanceOf(self) during (cap, coin, left, pay) else its reason
+    require cap_before >= answer3 else "cap"
+    left = answer3
+    cap = (cap_before - answer3)
+  }
+}

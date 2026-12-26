@@ -1,0 +1,15 @@
+// One text of up to 64 bytes.
+contract Text {
+  state text: String[64]
+  event Said(address, String[64])
+
+  constructor() {}
+
+  external say(what: String[64]) {
+    text = what
+    emit Said(caller, what)
+  }
+
+  external view text() = text
+  external view same(what: String[64]): bool = what == text
+}

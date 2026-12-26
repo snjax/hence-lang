@@ -1,0 +1,101 @@
+{
+ "schema": "hence.projects.v1",
+ "contracts": {
+  "CompoundDai": {
+   "address": "0x5d3a536E4D6DbD6114cc1Ead35777bAB948E3643",
+   "contract": "CErc20Delegator",
+   "compiler": "solc 0.5.12+commit.7709ece9",
+   "licence": "not named",
+   "runtimeBytes": 7608,
+   "runtimeSha256": "484d716b4aea55e49084146144ceafccc92f747dfcb2f49f74b698f42fe9c23c"
+  },
+  "CompoundEther": {
+   "address": "0x4Ddc2D193948926D02f9B1fE9e1daa0718270ED5",
+   "contract": "CEther",
+   "compiler": "solc 0.5.8+commit.23d335f2",
+   "licence": "not named",
+   "runtimeBytes": 19629,
+   "runtimeSha256": "5b883cd2234f79475a140807df82e9e3faee02b4bb35d032b0810705152ad78b"
+  },
+  "CrvUSD": {
+   "address": "0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E",
+   "contract": "crvUSDStablecoin",
+   "compiler": "vyper 0.3.7+commit.6020b8bb",
+   "licence": "not named",
+   "runtimeBytes": 3572,
+   "runtimeSha256": "5d1056b9d6b0868fb55dd8aea315f03aeaf51ba67f123fbcc765349df0b2b5ef"
+  },
+  "Dai": {
+   "address": "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+   "contract": "Dai",
+   "compiler": "solc 0.5.12+commit.7709ece9",
+   "licence": "AGPL-3.0",
+   "runtimeBytes": 7904,
+   "runtimeSha256": "5ce810033426a017721777f241665c27bdd4663ca8a1c27558b4b372a1731f4e"
+  },
+  "MasterChef": {
+   "address": "0xc2EdaD668740f1aA35E4D8f227fB8E17dcA888Cd",
+   "contract": "MasterChef",
+   "compiler": "solc 0.6.12+commit.27d51765",
+   "licence": "not named",
+   "runtimeBytes": 7269,
+   "runtimeSha256": "0a859c09ebc1c505ae79d39be385e3a8a0be2b4c3dbcdac74ab5ddd0c648008c"
+  },
+  "Morpho": {
+   "address": "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
+   "contract": "Morpho",
+   "compiler": "solc 0.8.19+commit.7dd6d404",
+   "licence": "BUSL-1.1, GPL-2.0-or-later",
+   "runtimeBytes": 15623,
+   "runtimeSha256": "fd5aa16eea01735e0e33e51e913a27f7d5ed998adc0cec2bf1f9ea368d9e1bdf"
+  },
+  "Pepe": {
+   "address": "0x6982508145454Ce325dDbE47a25d4ec3d2311933",
+   "contract": "PepeToken",
+   "compiler": "solc 0.8.0+commit.c7dfd78e",
+   "licence": "MIT",
+   "runtimeBytes": 4517,
+   "runtimeSha256": "92cc803b6309d9080015e9ae084757871138b8ed59632f44d0d123b708dbf12b"
+  },
+  "SavingsDai": {
+   "address": "0x83F20F44975D03b1b09e64809B757c47f942BEeA",
+   "contract": "SavingsDai",
+   "compiler": "solc 0.8.17+commit.8df45f5f",
+   "licence": "AGPL-3.0-or-later",
+   "runtimeBytes": 10925,
+   "runtimeSha256": "4a530ac3ac752c1ccaefd94ee06610e007d4c43dc8f8a6a7504d36a3ddb84718"
+  },
+  "StakedUSDe": {
+   "address": "0x9D39A5DE30e57443BfF2A8307A4256c8797A3497",
+   "contract": "StakedUSDeV2",
+   "compiler": "solc 0.8.19+commit.7dd6d404",
+   "licence": "GPL-3.0, MIT",
+   "runtimeBytes": 17299,
+   "runtimeSha256": "4ef7631314ff56c84fc45b5bbff1d2ee56a6ce1746d9f494bad8939822ecb0e7"
+  },
+  "ThreePool": {
+   "address": "0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7",
+   "contract": "Vyper_contract",
+   "compiler": "vyper 0.2.4+commit.7949850",
+   "licence": "not named",
+   "runtimeBytes": 21199,
+   "runtimeSha256": "eb09f8e03f107e5355ad85ec428609a1d8cb47bc30509c80455a2c8a108cac0d"
+  },
+  "UniswapV2Pair": {
+   "address": "0xB4e16d0168e52d35CaCD2c6185b44281Ec28C9Dc",
+   "contract": "UniswapV2Pair",
+   "compiler": "solc 0.5.16+commit.9c3226ce",
+   "licence": "not named",
+   "runtimeBytes": 11293,
+   "runtimeSha256": "8b5db55fa9ab3b9527508d4abe0b39eb588bf310270c8e04b3f38214e8ba63b4"
+  },
+  "WETH9": {
+   "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+   "contract": "WETH9",
+   "compiler": "solc 0.4.19+commit.c4cbbb05",
+   "licence": "GPL-3.0",
+   "runtimeBytes": 3124,
+   "runtimeSha256": "5566bf50796faf93c9b6f6adacd3b32c70bfe16b48ffc59db6cd144cbdc89739"
+  }
+ }
+}

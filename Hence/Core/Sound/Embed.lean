@@ -63,27 +63,34 @@ omit H in
 /-- Two words are equal if the same parts of equal values stand at the same bits. -/
 theorem words_same {ks : List Nat} {xs ys : List (String × Place)}
     (e : xs.map (fun x => (carry.lookup x.1,x.2.part,x.2.shift)) = ys.map fun q => (some q.1,q.2.part,q.2.shift))
-    (same : ∀ x ∈ xs, ∀ x', carry.lookup x.1 = some x' → t x.1 ks = s x' ks) :
-    xs.foldr (fun (x,p) w => p.word (t x ks) ||| w) 0 = ys.foldr (fun (x,p) w => p.word (s x ks) ||| w) 0 := by
+    (same : ∀ x ∈ xs, ∀ x', carry.lookup x.1 = some x' → t x.1 (x.2.part.keys ks) = s x' (x.2.part.keys ks)) :
+    xs.foldr (fun (x,p) w => p.part.at ks (t x (p.part.keys ks)) <<< p.shift ||| w) 0 =
+      ys.foldr (fun (x,p) w => p.part.at ks (s x (p.part.keys ks)) <<< p.shift ||| w) 0 := by
   induction xs generalizing ys with
-  | nil => cases ys <;> first | rfl | cases e
+  | nil =>
+    cases ys with
+    | nil => rw [List.foldr_nil,List.foldr_nil]
+    | cons => cases e
   | cons x xs ih =>
     cases ys with
     | nil => cases e
     | cons y ys =>
+      obtain ⟨xn,xp⟩ := x
+      obtain ⟨yn,yp⟩ := y
       simp only [List.map_cons,List.cons.injEq,Prod.mk.injEq] at e
       obtain ⟨⟨name,part_,shift⟩,rest⟩ := e
+      have here := same (xn,xp) List.mem_cons_self yn name
+      dsimp only at here part_ shift
       rw [List.foldr_cons,List.foldr_cons,ih rest fun x m => same x (List.mem_cons_of_mem _ m)]
-      refine congrArg (· ||| _) ?_
-      unfold Place.word
-      rw [same x List.mem_cons_self _ name,part_,shift]
+      dsimp only
+      rw [here,part_,shift]
 
 /-- For a cell of `P` there is one of `Q` at the same place, or its table is free. -/
 theorem placed_cell (ok : placed P Q carry single free = true) {c : Cell} (vc : P.layout.Valid c) :
     (∃ x, x ∈ free ∧ c.keys = [] ∧ P.places.lookup x = some ⟨c.entry,c.field,.whole,0⟩ ∧ P.layout.preimages c = [] ∧
       ∀ t : Spec.State, P.cells t c = t x c.keys) ∨
     ∃ d, Q.layout.Valid d ∧ Q.layout.slot d = P.layout.slot c ∧ Q.layout.preimages d = P.layout.preimages c ∧
-      ∀ s t : Spec.State, (∀ x x', x ∉ free → carry.lookup x = some x' → (x ∈ single → c.keys = []) → t x c.keys = s x' c.keys) →
+      ∀ s t : Spec.State, (∀ x x' ks, x ∉ free → carry.lookup x = some x' → (x ∈ single → ks = []) → t x ks = s x' ks) →
         P.cells t c = Q.cells s d := by
   obtain ⟨e,he,ad⟩ := vc
   obtain ⟨k,ks,i⟩ := c
@@ -129,7 +136,7 @@ theorem placed_cell (ok : placed P Q carry single free = true) {c : Cell} (vc : 
     refine words_same words fun y my y' look => ?_
     have := List.all_eq_true.mp shape y my
     simp only [Bool.and_eq_true,Bool.or_eq_true,Bool.not_eq_true',Bool.eq_false_iff,ne_eq,List.contains_iff_mem] at this
-    exact same y.1 y' this.1 look fun m => (alone (this.2.resolve_left fun no => no m)).1
+    exact same y.1 y' _ this.1 look fun m => by rw [(alone (this.2.resolve_left fun no => no m)).1]; cases y.2.part <;> rfl
   · refine ⟨e',he',?_⟩
     dsimp only
     cases e <;> cases e' <;> simp only [sameCells,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,Bool.false_eq_true] at cells
@@ -170,6 +177,10 @@ def _root_.Hence.Core.Package.slotOf (P : Package) (x : String) : Nat :=
   | some p => P.layout.slot ⟨p.entry,[],p.field⟩
   | none => 0
 
+theorem placed_named (ok : placed P Q carry single free = true) : P.layout.named = Q.layout.named := by
+  simp only [placed,Bool.and_eq_true,beq_iff_eq] at ok
+  exact congrArg Storage.Risk.named ok.1.2
+
 theorem placed_sound (ok : placed P Q carry single free = true) (rep : Represents Q.layout asked phys (Q.cells s) left)
     (same : ∀ x x' ks, x ∉ free → carry.lookup x = some x' → (x ∈ single → ks = []) → t x ks = s x' ks)
     (own : ∀ x ∈ free, t x [] = phys (P.slotOf x)) (rest : ∀ x, P.layout.Outside asked x → phys x = l x) :
@@ -180,11 +191,11 @@ theorem placed_sound (ok : placed P Q carry single free = true) (rep : Represent
     · rw [readP,keys,own x f]
       unfold Package.slotOf
       rw [at_,← keys]
-    · rw [← slot,rep.read vd (fun b e => ac b (pre ▸ e)),word s t fun x x' nf hc sg => same x x' _ nf hc sg]
+    · rw [← slot,rep.read vd (fun b e => placed_named ok ▸ ac b (pre ▸ e)),word s t same]
   · intro c vc ac
     rcases placed_cell ok vc with ⟨x,f,keys,at_,pre,readP⟩ | ⟨d,vd,slot,pre,word⟩
     · exact absurd (fun b e => by rw [pre] at e; cases e) ac
-    · rw [word s t fun x x' nf hc sg => same x x' _ nf hc sg]
-      exact rep.fresh vd fun a => ac fun b e => a b (pre.symm ▸ e)
+    · rw [word s t same]
+      exact rep.fresh vd fun a => ac fun b e => (placed_named ok).symm ▸ a b (pre.symm ▸ e)
 
 end Hence.Core.Sound

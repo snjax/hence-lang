@@ -227,7 +227,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
     match φ, rest with
     | .idle s, ⟨_,stands,valid⟩ =>
       exact ⟨s,rfl,cert.call ⟨e.at_.code,e.at_.fixed _ rfl,stands,valid,e.at_.keyed _ rfl,e.at_.words,e.at_.brief,e.at_.quiet,e.tick⟩
-        ⟨e.own.1,e.own.2,e.native,e.sane.gas,e.sane.value,e.sane.data⟩ e.funds e.sane.ether
+        ⟨e.own.1,e.own.2,e.native,e.sane.small,e.sane.value,e.sane.data⟩ e.funds e.sane.ether
         (fun b m => e.known b (hashed_within b m (by rw [e.own.2]; exact e.native))) e.safe⟩
     | .busy none, ⟨off,_⟩ => exact absurd (still _) off
     | .busy (some _), ⟨off,_⟩ => exact absurd (still _) off
@@ -240,7 +240,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
     | done _ _ _ _ _ _ seen _ => exact seen
   have none_ {H : Hash} {asked : List Bytes} {j : State} {f : Frame} {s t : Spec.State} {o : Outcome}
       (h : P.Meets asked j f s o t) (ran : run j f = some o) :
-      ∀ v ∈ talks (f.gas+1) (start j f), v.result = .refused :=
+      ∀ v ∈ talks (f.gas+1) (start j f), v.Idle :=
     talks_quiet (Nat.lt_succ_self _) (run_eval ran) (quiet h)
   refine .of_run ?_ ?_ ?_
   · intro H asked me j f φ a e ran
@@ -256,7 +256,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
       obtain ⟨_,g,eq,fails⟩ := flow
       rw [List.take_nil,Exec.after_nil] at eq
       cases eq
-      exact .failed why 0 _ (.nil _) fails exit back fun real => Nat.le_trans (paid real) (Nat.le_add_right _ _)
+      exact .failed why 0 _ (.nil _) (.inl fails) exit back fun real => Nat.le_trans (paid real) (Nat.le_add_right _ _)
     | done r flow exit logs stands kept seen paid =>
       obtain ⟨g,eq,flow⟩ := flow
       rw [Exec.after_nil] at eq
@@ -285,11 +285,10 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
       induction vs generalizing gas with
       | nil => trivial
       | cons v vs ih =>
-        exact ⟨by rw [idle v List.mem_cons_self]; trivial,
+        exact ⟨by rcases idle v List.mem_cons_self with r | ⟨_,_,r⟩ <;> rw [r] <;> trivial,
           ih (fun u m => idle u (List.mem_cons_of_mem _ m)) _⟩
     · intro v m t b eq
-      rw [idle v m] at eq
-      cases eq
+      rcases idle v m with r | ⟨_,_,r⟩ <;> rw [r] at eq <;> cases eq
   · intro H asked me j f φ e stop
     obtain ⟨_,_,o,_,done,_⟩ := enter e
     rw [stop] at done
@@ -538,7 +537,7 @@ theorem hashes (H : Hash) :
 
 /-- A deterministic statement about hashes without a collision fails rarely
     against an adversary. -/
-theorem sound (R : Risk) (Good : Hash → Order → List Transaction → Prop)
+theorem sound (R : Risk) (plain : R.named = []) (Good : Hash → Order → List Transaction → Prop)
     (conforms : ∀ (H : Hash) (asked : List Bytes) (o : Order) (txs : List Transaction),
       (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
       (∀ j, birth (H := H) o (P.initcode init o) = some (.created j) →
@@ -549,7 +548,7 @@ theorem sound (R : Risk) (Good : Hash → Order → List Transaction → Prop)
     (cover : ∀ H, ∀ p ∈ (A.game P init).asked H, p ∈ domain) (H : Hash) :
     Pr domain H (fun K => ¬ Good K (A.order.eval K) ((A.game P init).eval K).1) ≤
       ((R.cost (offline + gas/30) : Nat) : Rat) / (2^256 : Nat) := by
-  have := launch_sound R Transaction.turn (A.launch P init) after
+  have := launch_sound R plain Transaction.turn (A.launch P init) after
     (fun K b txs _ => Good K b.1 txs)
     (by
       intro K txs safe
@@ -586,7 +585,7 @@ structure Package.Guarantee (P : Package) (init : Bytes) (need : Nat) : Prop whe
   /-- For a random hash, an adversary that computes at most `offline` hashes
       and pays for at most `gas` gas almost never sees anything else. -/
   likely : ∀ (A : Adversary) (offline gas : Nat),
-    (∀ H, A.offline P init H ≤ offline) → (∀ H, A.gas P init H ≤ gas) →
+    (∀ H, A.offline P init H ≤ offline) → (∀ H, A.gas P init H ≤ gas) → P.layout.named = [] →
     ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.game P init).asked H, p ∈ domain) →
     ∀ H, Pr domain H (fun K =>
         ¬ P.Conforms (H := K) init need (A.order.eval K) ((A.game P init).eval K).1) ≤
@@ -600,8 +599,8 @@ theorem Package.Certificate.guarantee {init : Bytes} {need : Nat} (cert : P.Cert
   wire := cert.wire
   usual := cert.creation.usual
   exact _ o txs made called safe := cert.conforms o txs made called safe
-  likely A offline gas less cheap _ nodup cover H :=
-    A.sound P init P.layout.risk (fun K o txs => P.Conforms (H := K) init need o txs)
+  likely A offline gas less cheap plain _ nodup cover H :=
+    A.sound P init P.layout.risk plain (fun K o txs => P.Conforms (H := K) init need o txs)
       (fun K _ o txs made called safe => cert.conforms (H := K) o txs made called safe)
       offline gas less cheap nodup cover H
 

@@ -38,15 +38,15 @@ def Odd (v : Talk) : Prop := v.fresh.val = 0 ∨ precompile v.fresh = true
 end Talk
 
 /-- The only ways a CREATE can go with the initcode of a package and the bytes `data` behind it,
-    and what the creator is told. A constructor that returns or reverts has used at most `need`, the deposit of the code
+    and what the creator is told. If the constructor fails, that is its reason. A constructor that returns or reverts has used at most `need`, the deposit of the code
     included (`paid`). The bound of the creator does not contain this gas, see `Acts.paid`. -/
 inductive Package.Raised (C : Package) [Hash] (asked : List Bytes) (need : Nat) (data : Bytes)
     (value : Nat) (v : Talk) : Spec.Reply → Prop
-  | barred (h : v.Barred value) : Raised C asked need data value v .failed
-  | short (low : v.given < need) : Raised C asked need data value v .failed
+  | barred (h : v.Barred value) : Raised C asked need data value v (.failed [])
+  | short (low : v.given < need) : Raised C asked need data value v (.failed [])
   | failed (why : Spec.Failure)
       (flow : (Abi.create C.spec (v.birth value) data).Permits [] (.failure why)) (paid : v.used ≤ need) :
-      Raised C asked need data value v .failed
+      Raised C asked need data value v (.failed (Abi.failure C.spec why))
   | done (r : Spec.Outcome) (flow : (Abi.create C.spec (v.birth value) data).Permits [] (.success r))
       (ready : C.At asked (account v.fresh v.after) (.idle r.state))
       (logs : v.after.ledger.state.logs =
@@ -199,7 +199,7 @@ private theorem finish_raised [H : Hash] {asked : List Bytes} {paused : Process}
       C.Begins init asked need (order p me value gas c extra) b)
     (same : C.initcode init (order p me value gas c extra) = c) (paid : c.length ≤ 49152)
     (h : LocalCreate.finish paused (LocalCreate.attempt p.journal p.env.owner me) me value out = .next q) :
-    C.Raised asked need extra value v (match q.cpu.stack with | [] | 0 :: _ => .failed | a :: _ => .returned [a])
+    C.Raised asked need extra value v (match q.cpu.stack with | [] | 0 :: _ => .failed q.returnData | a :: _ => .returned [a])
       ∨ me.val = 0 := by
   let o := order p me value gas c extra
   have run_ : eval (o.entry c) (start (o.entry c) (o.frame c)) = observe (o.entry c) me out := by
@@ -313,7 +313,7 @@ private theorem finish_born [H : Hash] {paused : Process} {out : EVM.Storage.Out
     (ran : localRun ((order p me value gas c extra).entry c) ((order p me value gas c extra).frame c) = out)
     (native : precompile me = false) (paid : c.length ≤ 49152)
     (h : LocalCreate.finish paused (LocalCreate.attempt p.journal p.env.owner me) me value out = .next q)
-    (made : (match q.cpu.stack with | [] | 0 :: _ => Spec.Reply.failed | a :: _ => .returned [a]) ≠ .failed) :
+    (made : ¬ (match q.cpu.stack with | [] | 0 :: _ => Spec.Reply.failed q.returnData | a :: _ => .returned [a]).Fails) :
     birth (order p me value gas c extra) c = some (.created q.journal) := by
   let o := order p me value gas c extra
   have run_ : eval (o.entry c) (start (o.entry c) (o.frame c)) = observe (o.entry c) me out := by
@@ -329,10 +329,10 @@ private theorem finish_born [H : Hash] {paused : Process} {out : EVM.Storage.Out
   obtain ⟨res,post⟩ := out
   cases res with
   | unsupported => exact absurd rfl known
-  | exception => cases h; exact absurd rfl made
+  | exception => cases h; exact absurd trivial made
   | done rev data left =>
     cases rev with
-    | true => cases h; exact absurd rfl made
+    | true => cases h; exact absurd trivial made
     | false =>
       unfold LocalCreate.finish at h
       dsimp only at h
@@ -343,7 +343,7 @@ private theorem finish_born [H : Hash] {paused : Process} {out : EVM.Storage.Out
         rw [ite_eq_left ok]
         refine congrArg (some ∘ Birth.created) (Eq.symm ?_)
         exact (by rw [owner] : _ = LocalCreate.install _ p.env.owner me value data post).trans install_deposited
-      · cases h; exact absurd rfl made
+      · cases h; exact absurd trivial made
 
 /-- A creator runs code of its own account. -/
 theorem creator_alive (creates : Creates p) (routed : p.env.codeAt = p.env.owner) :
@@ -372,8 +372,8 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
     (sent : v.makes = some (value,init ++ extra)) (tick : C.Ticks (blockTime p.journal))
     (known : ∀ b ∈ (moveCreate p).asked H, b ∈ asked) :
     let answer := v.reply (.create "" [] [] 0)
-    C.Raised asked need extra value v answer ∧ (answer ≠ .failed → p.env.owner ≠ v.fresh) ∧
-      (answer ≠ .failed → p.env.readOnly = false ∧ ∃ o : Order, o.world = v.site ∧ o.me = v.fresh ∧ o.data = extra ∧
+    C.Raised asked need extra value v answer ∧ (¬ answer.Fails → p.env.owner ≠ v.fresh) ∧
+      (¬ answer.Fails → p.env.readOnly = false ∧ ∃ o : Order, o.world = v.site ∧ o.me = v.fresh ∧ o.data = extra ∧
         o.Lawful ∧ (∀ b ∈ (birthGame o (C.initcode init o)).asked H, b ∈ asked) ∧
         birth o (C.initcode init o) = some (.created q.journal)) := by
   subst here
@@ -402,7 +402,7 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
   split at go
   next busy =>
     cases go
-    refine ⟨.barred ?_,fun h => absurd rfl h,fun h => absurd rfl h⟩
+    refine ⟨.barred ?_,fun h => absurd trivial h,fun h => absurd trivial h⟩
     rcases busy with h | h | h
     · exact .inl h
     · exact .inr (.inl h)
@@ -412,7 +412,7 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
   split at go
   next taken =>
     cases go
-    exact ⟨.barred (.inr (.inr (.inr taken))),fun h => absurd rfl h,fun h => absurd rfl h⟩
+    exact ⟨.barred (.inr (.inr (.inr taken))),fun h => absurd trivial h,fun h => absurd trivial h⟩
   next free =>
   rw [ite_eq_right free,Game.asked_bind] at known
   have free' : p.journal.ledger.nonce (Talk.mk p (.created q)).fresh = 0 ∧
@@ -496,7 +496,7 @@ def Package.Grows (C : Package) (init : Bytes) (need : Nat) [Hash] (asked : List
       ∀ value data, v.makes = some (value,init ++ data) → ¬ v.Odd →
         let answer := v.reply (.create "" [] [] 0)
         C.Raised asked need data value v answer ∧
-          (answer ≠ .failed → ∀ s, C.At asked (account v.fresh v.after) (.idle s) →
+          (¬ answer.Fails → ∀ s, C.At asked (account v.fresh v.after) (.idle s) →
             C.Lives asked i v later rest s)) ∧
       ∀ o, LocalCreate.run i.world i.frame = some o → Grows C init need asked rest
 
@@ -517,7 +517,7 @@ theorem Package.Certificate.grows (cert : C.Certificate init need)
         unfold Talk.makes at sent
         cases res with
         | created q => exact ⟨q,rfl⟩
-        | refused | called => contradiction
+        | refused | called | answered => contradiction
       have native : ¬ World.Calls.precompile i.frame.codeAt = true := by rw [proper.native]; nofun
       have asks : ∀ b ∈ (followCreate i.world (i.frame.gas+1) (start i.world i.frame)).asked H,
           b ∈ asked := fun b m => known b (List.mem_append_left _ (by

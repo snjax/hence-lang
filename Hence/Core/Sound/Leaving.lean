@@ -32,14 +32,14 @@ theorem meets_moves (own : f.owner = me) (sane : Sane j f) (funds : f.value ≤ 
   | short | static | failed => exact .refl _ _
   | done r flow => exact step_of rfl flow (genuine own sane funds)
 
-theorem passes_moves (own : f.owner = me) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (h : P.Passes asked j f s a t) :
+theorem passes_moves {T : Toll} (own : f.owner = me) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (h : P.Passes T asked j f s a t) :
     P.Moves me (blockTime j) none s t := by
   cases h with
   | short | late | deep | static | failed => exact .refl _ _
   | done r flow => exact step_of rfl flow (genuine own sane funds)
 
 /-- No call of the version changes a table that its methods do not write. -/
-theorem passes_still {T : String} (still : P.spec.spares T = true) (h : P.Passes asked j f s a t) : t T = s T := by
+theorem passes_still {T : Toll} {n : String} (still : P.spec.spares n = true) (h : P.Passes T asked j f s a t) : t n = s n := by
   cases h with
   | short | late | deep | static | failed => rfl
   | done r flow =>
@@ -76,6 +76,7 @@ theorem upgrade_called {P : Package} {g : Spec.Upgradeable} {n cost steps at_ : 
       g.Allows s c ∧ r = ⟨s.update [⟨Spec.seat,[],.set (Spec.seated n x.val)⟩],[],[]⟩ := by
   simp only [arrives,Bool.and_eq_true,List.all_eq_true,beq_iff_eq,Bool.or_eq_true,bne_iff_ne] at ok
   have apart_ := ok.1.2
+  have strict : P.spec.decoding = {} := ok.1.1.1
   have name : (g.entry n).canonical = g.signature := by simpa using List.find?_some entry
   have target : Abi.target P.spec data = some (g.entry n) := by
     unfold Abi.target
@@ -90,7 +91,7 @@ theorem upgrade_called {P : Package} {g : Spec.Upgradeable} {n cost steps at_ : 
   rw [Exec.after_nil] at eq
   cases eq
   have some_ : data ≠ [] := by rintro rfl; exact chosen.1 (by decide)
-  unfold Abi.input at done ⊢
+  rw [Abi.input_strict strict] at done ⊢
   rw [ite_eq_right some_,target] at done ⊢
   dsimp only at done ⊢
   have words : Abi.words (g.entry n).inputs = 1 := rfl
@@ -159,7 +160,7 @@ theorem _root_.Hence.Core.Replaceable.Checked.opening (h : B.Checked) (own : Own
       rw [← own.2]
     rw [same] at this
     exact fun b m => known b (this b m)
-  have phys : Physical me f := ⟨own.1,own.2,native,sane.gas,sane.value,sane.data⟩
+  have phys : Physical me f := ⟨own.1,own.2,native,sane.small,sane.value,sane.data⟩
   have arrived {q : Process} {d : Bytes} {left : Nat} (go : Steps (start (install me B.old.runtime j) f) (host me B.old.runtime q))
       (stop : step (host me B.old.runtime q) = .halt (.returned d) left) :=
     arrives_sound arrive h.runtime.size start_ phys funds sane.ether hashes go stop

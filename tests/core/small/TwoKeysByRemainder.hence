@@ -1,0 +1,15 @@
+// VERIFIED
+// The code has a mask for the remainder: `from &&& 7` for `from % 8`. Both are one key, although no test of the code says so.
+contract TwoKeysByRemainder {
+  relation held(uint256): uint256
+
+  external put(at: uint256, n: uint256) { held(at) = n }
+
+  external move(from: uint256, to: uint256, mine: uint256, n: uint256) {
+    require held(from % 8) >= n
+    require (if to % 8 == from % 8 then held(from % 8) - n else held(to % 8)) + n < 2^256
+    if from % 8 != mine { require n < 100 }
+    held(from % 8) -= n
+    held(to % 8) += n
+  }
+}

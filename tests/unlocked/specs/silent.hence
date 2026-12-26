@@ -1,0 +1,33 @@
+// Pays out a token. The code has no lock, so everybody can come in while the token is called.
+interface Token {
+  transfer(address, uint256): bool
+}
+
+contract Till {
+  endpoint Asset using Token
+  state token: Asset
+  relation owed(address): uint256
+  error Panic(uint256)
+
+  constructor(token_: Asset, amount: uint256) {
+    token = token_
+    owed(caller) = amount
+  }
+
+  external view token(): address { return token }
+  external view owed(who: address): uint256 { return owed(who) }
+
+  external move(to: address, amount: uint256) {
+    require owed(caller) >= amount else "owed"
+    require to == caller || owed(to) + amount < 2^256 else Panic(17)
+    owed(caller) -= amount
+    owed(to) += amount
+  }
+
+  external take(amount: uint256) {
+    require owed(caller) >= amount else "owed"
+    owed(caller) -= amount
+    let done = call token.transfer(caller, amount)
+    require done else "refused"
+  }
+}

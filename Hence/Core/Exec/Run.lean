@@ -13,7 +13,7 @@ def W.weight : W → Nat
   | .un _ a | .hash a => a.weight+1
   | .bin _ a b | .cons a b => a.weight+b.weight+1
   | .mulmod a b c | .ite a b c => a.weight+b.weight+c.weight+1
-  | .sel _ k | .tsel _ k | .fetch _ k => k.weight+1
+  | .sel _ k | .tsel _ k | .fetch _ k | .codeSize _ k => k.weight+1
   | _ => 0
 
 /-- Results that later code tends to use several times get a name. This keeps
@@ -47,6 +47,14 @@ def W.rest (path : List Fact) : W → W
   | .bin .gt b a => if a.remains path b then .lit 1 else .bin .gt b a
   | t => t
 
+/-- An operation that changes nothing, such as the zero that a compiler adds to the slot of the first field. Without this rule
+the same slot would have several names, and each would be paid for as a new one. Shifts by zero and an `or` with zero stay:
+the rule for the bit length of a word reads its steps from them if the word is known to be small. -/
+def W.neutral : W → W
+  | .bin .add a (.lit 0) | .bin .add (.lit 0) a | .bin .sub a (.lit 0)
+  | .bin .mul a (.lit 1) | .bin .mul (.lit 1) a | .bin .div a (.lit 1) => a
+  | t => t
+
 /-- A computed value that the path condition fixes, such as a known selector. A signed comparison of two words with
 the same known sign becomes the usual one. -/
 def W.resolve (path : List Fact) (t : W) : W :=
@@ -55,7 +63,7 @@ def W.resolve (path : List Fact) (t : W) : W :=
     match (a.range path 8).sign, (b.range path 8).sign with
     | some p, some q => if p = q then .mkBin .lt a b else .lit (if p then 1 else 0)
     | _, _ => t
-  | .bin .. | .un .. | .mulmod .. => let t := (t.cancel.unmask path).rest path; let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
+  | .bin .. | .un .. | .mulmod .. => let t := (((t.cancel.jumpless path).unmask path).neutral).rest path; let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
   | _ => t
 
 def Sym.settle (s : Sym) : Sym :=
@@ -110,17 +118,26 @@ def Sym.opens (t : Sym) : Bool := match t.sent with | x :: _ => !x.during.isEmpt
 
 /-- The path up to a call that leaves methods open. -/
 def Sym.offers (s : Sym) (cost : Nat) (t : Sym) : Leaf :=
-  ⟨{s with sent := t.sent, cost := s.cost+cost, need := max s.need (s.cost+cost)},.fault,[],some .window⟩
+  ⟨{s with sent := t.sent, cost := s.cost+cost, need := max s.need (s.cost+cost)},.fault,.parts [],some .window⟩
 
 /-- The path up to the call of a library. -/
-def Sym.begs (s : Sym) (law : Law) (args : List W) : Leaf := ⟨s,.fault,[],some (.bounds s.pc law args)⟩
+def Sym.begs (s : Sym) (law : Law) (args : List W) : Leaf := ⟨s,.fault,.parts [],some (.bounds s.pc law args)⟩
+
+/-- Whether all places that a loop changes are there. Memory is longer once it has been written. -/
+def Sym.reaches (s : Sym) (vars : List Site) : Bool := vars.all fun
+  | .memory o => o+32 ≤ s.mem.size
+  | _ => true
+
+/-- The annotated place at which the path stands. A loop whose variables are not in memory yet, because its first round
+writes them, begins at a later arrival. Until then its code is like any other. -/
+def Code.headAt (c : Code) (s : Sym) : Option Cut := (c.cutAt s.pc).filter fun k => k.passed || s.reaches k.vars
 
 /-- Some path that comes to `pc`. This is a search: nothing depends on what it finds, see `Sym.meeting`. -/
 def seek (c : Code) (pc : Nat) : Nat → Bool → List Loop → Sym → Option Sym
   | 0, _, _, _ => none
   | n+1, hot, hs, s =>
     if s.pc = pc then some s else
-    match if hot then none else c.cutAt s.pc with
+    match if hot then none else c.headAt s with
     | some k =>
       if (returns s hs).isSome then none else
       if k.passed then seek c pc n true hs (s.named k.names) else
@@ -132,6 +149,7 @@ def seek (c : Code) (pc : Nat) : Nat → Bool → List Loop → Sym → Option S
     | .ask q => (seek c pc n true hs (s.assume (q.fact true))).or (seek c pc n true hs (s.assume (q.fact false)))
     | .gas => seek c pc n false hs s.reading
     | .go cost guard t => seek c pc n false hs ((s.charge cost guard t).tidy c)
+    | .copy cost t => seek c pc n false hs (s.pay cost t)
     | _ => none
 
 /-- Whether both sides of the branch at `s` come to `h` with the same words, as far as these are numbers. After a jump
@@ -161,7 +179,7 @@ that is `hot` has just arrived at one and goes on from there. -/
 def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List Leaf)
   | 0, _, _, s => .error s!"pc {s.pc}: step limit"
   | n+1, hot, hs, s =>
-    match if hot then none else c.cutAt s.pc with
+    match if hot then none else c.headAt s with
     | some k =>
       match returns s hs with
       | some (.ok l) => .ok [l]
@@ -208,9 +226,13 @@ def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List
         | .error e => .error e
         | .ok ls => .ok (s.begs law args :: ls)
       else .error s!"pc {s.pc}: scope of a call"
+    | .copy cost t =>
+      if s.within s.vars ∧ t.within t.vars ∧ c.weighs t.pc then walk c n false hs (s.pay cost t)
+      else .error s!"pc {s.pc}: scope of a copy by a call"
     | .go cost guard t =>
-      if t.stack.length ≤ 1024 ∧ cost ≤ dearest then walk c n false hs ((s.charge cost guard t).tidy c)
-      else .error s!"pc {s.pc}: {if dearest < cost then tooDear else "stack limit"}"
+      -- the price at a computed place holds for the longest answer that somebody can give, and most are short
+      if t.stack.length ≤ 1024 ∧ (cost ≤ dearest ∨ t.flat = false) then walk c n false hs ((s.charge cost guard t).tidy c)
+      else .error s!"pc {s.pc}: {if t.stack.length ≤ 1024 then tooDear else "stack limit"}"
 
 def exec (c : Code) (n : Nat) (s : Sym) : Except String (List Leaf) := walk c n false [] s
 
@@ -297,6 +319,17 @@ theorem W.rest_den (wf : ρ.WF) (path : s.holds ρ) (t : W) : (t.rest s.path).de
     · rfl
   · rfl
 
+theorem W.neutral_den (wf : ρ.WF) (t : W) : t.neutral.den ρ = t.den ρ := by
+  have small (a : W) : a.den ρ % modulus = a.den ρ := Nat.mod_eq_of_lt (W.den_lt wf a)
+  have zero : (W.lit 0).den ρ = 0 := by rw [W.den]; decide
+  have one : (W.lit 1).den ρ = 1 := by rw [W.den]; decide
+  have bin (op : Bin) (a b : W) : (W.bin op a b).den ρ = op.eval (a.den ρ) (b.den ρ) := by rw [W.den]
+  unfold neutral
+  split
+  case h_7 => exact rfl
+  all_goals simp only [bin,Bin.eval,zero,one,Nat.add_zero,Nat.zero_add,Nat.sub_zero,Nat.add_mod_right,Nat.mul_one,
+        Nat.one_mul,Nat.div_one,small]
+
 theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
     (t.resolve s.path).den ρ = t.den ρ := by
   have fixed (u : W) : (let r := u.range s.path 8; if r.1 = r.2 then W.lit r.1 else u).den ρ = u.den ρ := by
@@ -337,7 +370,7 @@ theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
     split
     · next ha hb => rw [signed a b ha hb,W.den]; rfl
     · rfl
-  iterate 3 exact (fixed _).trans ((W.rest_den wf path _).trans ((W.unmask_den wf path _).trans (W.cancel_den wf _)))
+  iterate 3 exact (fixed _).trans ((W.rest_den wf path _).trans ((W.neutral_den wf _).trans ((W.unmask_den wf path _).trans ((W.jumpless_den wf path _).trans (W.cancel_den wf _)))))
   · rfl
 
 theorem At.settle (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) : At ρ s.settle p := by
@@ -487,17 +520,30 @@ theorem answer_some {cost : Nat} (act : symStep c s = .call cost t) (scope : s.w
   obtain ⟨o,_,_,_,_,_,run⟩ := symStep_call act
   obtain ⟨p,_,after,_⟩ := Operands.placed run
   have vars : s.vars ≤ t.vars := by rw [after]; exact Nat.le_add_right _ 2
-  have path_ : t.path = .test (.bin .lt (.var s.vars) (.lit 2)) true :: s.path := by rw [after]; rfl
-  have agree : Agree s.vars ρ (ρ.hears s.vars ρ.base 0 0 [] []) := Val.hears_agree pos
+  have path_ : t.path = .test (.bin .lt (.var s.vars) (.lit 2)) true :: (s.manning o.target s.vars ++ s.path) := by rw [after]; rfl
+  have agree : Agree s.vars ρ (ρ.hears s.vars ρ.base 0 1 [] []) := Val.hears_agree pos
   refine ⟨_,agree,wf.hears pos (by decide) (by decide) (by decide) (by decide) (wf.store 0) (wf.tstore 0) (wf.rich 0),?_,vars⟩
   intro f m
   change f ∈ t.path at m
   rw [path_] at m
   rcases List.mem_cons.mp m with rfl | m
   · change Bin.eval .lt (W.den _ (.var s.vars)) (W.den _ (.lit 2)) ≠ 0
-    rw [W.den,W.den,show (ρ.hears s.vars ρ.base 0 0 [] []).var s.vars = 0 from ite_eq_left rfl]
+    rw [W.den,W.den,show (ρ.hears s.vars ρ.base 0 1 [] []).var s.vars = 0 from ite_eq_left rfl]
     decide
+  rcases List.mem_append.mp m with m | m
+  · unfold Sym.manning at m
+    split at m
+    · cases List.mem_singleton.mp m
+      change W.den _ (.var (s.vars+1)) ≠ 0
+      rw [W.den,show (ρ.hears s.vars ρ.base 0 1 [] []).var (s.vars+1) = 1 from (ite_eq_right (by omega)).trans (ite_eq_left rfl)]
+      decide
+    · cases m
   · exact agree.holds scope path f m
+
+theorem copy_some {cost : Nat} (act : symStep c s = .copy cost t) : t.path = s.path ∧ s.vars ≤ t.vars := by
+  obtain ⟨o,_,_,_,_,_,run⟩ := symStep_dials (m := .copy cost t) trivial act
+  obtain ⟨e⟩ := Operands.echoes run
+  rw [e.after]; exact ⟨rfl,Nat.le_add_right _ 2⟩
 
 /-- A library can always fail. Then nothing is known about its answer. -/
 theorem aid_some {cost guard : Nat} {law : Law} {args : List W} (act : symStep c s = .aid cost guard law args t)
@@ -670,6 +716,13 @@ theorem walk_leaf {n : Nat} {hot : Bool} {hs : List Loop} (run : walk c n hot hs
         obtain ⟨τ,ag',wf'',l,mem,ok,le'⟩ := ih run wf' path' (Nat.lt_of_lt_of_le pos le)
         exact ⟨τ,ag.trans ag' le,wf'',l,sub l mem,ok,le'.down (Nat.le_max_left _ _)⟩
       · contradiction
+    · next cost t act =>
+      split at run
+      · obtain ⟨path',le⟩ := copy_some act
+        obtain ⟨τ,ag',wf'',l,mem,ok,le'⟩ := ih run wf (s := s.pay cost t) (by unfold Sym.holds Sym.pay; dsimp only; rw [path']; exact path)
+          (Nat.lt_of_lt_of_le pos le)
+        exact ⟨τ,(Agree.refl pos ρ).trans ag' le,wf'',l,mem,ok,le'.down (Nat.le_max_left _ _)⟩
+      · contradiction
     · next cost guard t act =>
       split at run
       · obtain ⟨σ,ag,wf',path',pos',le,_,need,_⟩ := tidy_step (s := s.charge cost guard t) wf
@@ -694,10 +747,10 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
   induction n generalizing s ls ρ p hot with
   | zero => contradiction
   | succ n ih =>
-    have sound := step_sound h.toAt wf path (fun b e => asked b (Storage.hashed_here e)) img
+    have sound := step_sound h.toAt wf path (fun ne => absurd closed ne) (h.toAt.purse closed) (fun b e => asked b (Storage.hashed_here e)) img
     have h' := h
-    have none_ : (if hot then none else c.cutAt s.pc) = none := by
-      unfold Code.cutAt; rw [plain]; cases hot <;> rfl
+    have none_ : (if hot then none else c.headAt s) = none := by
+      unfold Code.headAt Code.cutAt; rw [plain]; cases hot <;> rfl
     rw [walk,none_] at run
     dsimp only at run
     split at run <;> rename_i act <;> rw [act] at sound
@@ -787,6 +840,8 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
     · obtain ⟨_,_,_,_,_,_,_,open_,_⟩ := symStep_make act
       rw [closed] at open_; contradiction
     · obtain ⟨_,_,_,open_,_⟩ := symStep_aid act
+      rw [closed] at open_; contradiction
+    · obtain ⟨_,_,_,open_,_⟩ := symStep_dials (m := .copy ..) trivial act
       rw [closed] at open_; contradiction
     · -- an ordinary instruction
       rename_i cost guard t

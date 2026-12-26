@@ -1,0 +1,48 @@
+// Pays first and writes afterwards. `move` does not ask for the lock.
+interface Token {
+  transfer(address, uint256): bool
+}
+
+contract Till {
+  endpoint Asset using Token
+  state token: Asset
+  state total: uint256
+  state unlocked: uint256
+  relation owed(address): uint256
+  relation limit(address): uint256
+  invariant sum(owed) == total
+  error Panic(uint256)
+
+  constructor(token_: Asset, amount: uint256) {
+    unlocked = 1
+    token = token_
+    owed(caller) = amount
+    total = amount
+  }
+
+  external view token(): address { return token }
+  external view total(): uint256 { return total }
+  external view owed(who: address): uint256 { return owed(who) }
+  external view limit(who: address): uint256 { return limit(who) }
+
+  external set(most: uint256) { limit(caller) = most }
+
+  external move(to: address, amount: uint256) {
+    require owed(caller) >= amount else "owed"
+    require to == caller || owed(to) + amount < 2^256 else Panic(17)
+    owed(caller) -= amount
+    owed(to) += amount
+  }
+
+  external take(amount: uint256) {
+    require unlocked == 1 else "locked"
+    let had = owed(caller)
+    require had >= amount else "owed"
+    unlocked = 0
+    let done = call token.transfer(caller, amount) during (token, total, owed, limit, set, move, take) else its reason
+    require done else "refused"
+    owed(caller) = had - amount
+    total -= amount
+    unlocked = 1
+  }
+}

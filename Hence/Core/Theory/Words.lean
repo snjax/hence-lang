@@ -21,7 +21,7 @@ def Call.all (c : Call) : List Entered := c.inside ++ [c.toEntered]
 
 /-- The other contract has done what it was asked for. A token can also answer `false` instead of a failure, and then nothing has moved. -/
 def Reply.confirms : Reply → Bool
-  | .failed => false
+  | .failed _ => false
   | .returned [] => true
   | .returned (v :: _) => v != 0
 
@@ -36,7 +36,7 @@ def Request.gain (G : Group) (token : Address) : Request × Reply → Int
     | "transfer", [to,n] => if to ∈ G then n else 0
     | "transferFrom", [a,b,n] => (if b ∈ G then (n : Int) else 0) - if a ∈ G then n else 0
     | _, _ => 0 else 0
-  | (.send to n,_) => if token = ether ∧ to ∈ G then n else 0
+  | (.send to n _,_) => if token = ether ∧ to ∈ G then n else 0
   -- The new contract gets the ether, and only the reply says where it is. Whoever counts it in the group has gained.
   | (.create _ _ _ n,.returned [a]) => if token = ether ∧ a ∈ G then n else 0
   | (.create ..,_) => 0

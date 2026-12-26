@@ -60,6 +60,7 @@ def types (rows : List (Nat × Decl)) : M Globals := do
       let key ← locate line ({g with types := []}.resolve t)
       g := {g with types := (name,⟨key,true,none⟩) :: g.types}
     | _ => pure ()
+  let wide := rows.any fun | (_,.decodes _ _ _ answers) => answers | _ => false
   let mut interfaces : List (String × List PeerMethod) := []
   for (line,d) in rows do
     if let .interface name heads := d then
@@ -68,11 +69,13 @@ def types (rows : List (Nat × Decl)) : M Globals := do
         let (outputs,outs) ← g.signature ((h.outputs.getD []).map fun t => {type := some t})
         let (inputs,outputs) ← g.travels true s!"{name}.{h.name}" inputs outputs
         let said := ((g.outside false s!"{name}.{h.name}" h.params.length).bind (·.said)).getD h.name
-        return {name := h.name, sig := ⟨said,inputs,outputs,h.view,h.payable⟩, inputs := ins, outputs := outs}
+        return {name := h.name, sig := ⟨said,inputs,outputs,h.view,h.payable,wide⟩, inputs := ins, outputs := outs}
       interfaces := (name,ms) :: interfaces
   let link (p : Peer) : M (List PeerMethod × Trust) := do
     let some ms := interfaces.lookup p.interface | throw s!"unknown interface {p.interface}"
-    return (ms,trustOf p.trust)
+    -- The answers of a certified contract have their types.
+    let trust := trustOf p.trust
+    return (if trust matches .certified _ then ms.map fun m => {m with sig := {m.sig with wide := false}} else ms,trust)
   let mut linked := []
   for (line,d) in rows do
     match d with
@@ -360,7 +363,7 @@ private def divides (g : Globals) : Nat → Term → Bool
     | .at x y => divides g n x || divides g n y
     | .vector xs | .tuple xs | .invoke _ _ xs => xs.any (divides g n)
     | .not x | .field x _ | .over _ _ _ x => divides g n x
-    | .num _ | .address _ | .text _ | .name _ => false
+    | .num _ | .address _ | .word _ | .text _ | .name _ => false
 
 def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
   let closed := stateOnly "an invariant"
@@ -499,7 +502,7 @@ private def built (all : List Contract) (c : Contract) : M (List (Nat × Decl) �
 /-- The methods that calls leave open, with the lines of the calls. -/
 def _root_.Hence.Core.Spec.Body.opened : Body → List (Nat × String)
   | .stop | .ret _ => []
-  | .step n _ (.call _ _ _ _ _ during) rest => during.map ((n,·)) ++ rest.opened
+  | .step n _ (.call _ _ _ _ _ during _) rest => during.map ((n,·)) ++ rest.opened
   | .step _ _ _ rest => rest.opened
   | .branch _ _ yes no rest => yes.opened ++ no.opened ++ rest.opened
   | .inline _ _ _ _ body rest => body.opened ++ rest.opened
@@ -513,8 +516,12 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
   let mut methods := []
   let mut creation : Method := {name := "constructor", body := .stop}
   let mut receive := none
+  let mut decoding : Spec.Decoding := {}
   for (line,d) in rows do
     match d with
+    | .decodes short created wide answers =>
+      if decoding != {} then throw s!"line {line}: second line about decoding"
+      decoding := {short,created,wide,answers}
     | .transition name ps body =>
       locate line (b.g.checkNames ps)
       -- Check it even if nobody uses it.
@@ -553,7 +560,7 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
   unique "abi line" lines
   for (line,x) in lines do
     unless known.contains x do throw s!"line {line}: there is no {x}"
-  return ⟨c.name,b.tables,invariants,b.events,b.errors,creation,methods,receive⟩
+  return ⟨c.name,b.tables,invariants,b.events,b.errors,creation,methods,receive,decoding⟩
 
 /- ## Upgrades -/
 

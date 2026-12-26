@@ -40,7 +40,7 @@ theorem sticks_call {q : Request} {w : Option Window} {k : State → Reply → F
 def Step.Halts (p : Core.Spec) (first : Bool) (c : Ctx) (f : Frame) (xs : List Act) : Step → Prop
   | .choose k test => (k = .only ∧ (∃ n, test.True f.state c (f.env ++ [n])) ∧
       ¬ ∃ n, k.Picks (fun n => test.True f.state c (f.env ++ [n])) n) ∧ xs = []
-  | .call _ _ _ _ _ during => (during ≠ [] ∧ commit p first f.state f.updates = .stuck) ∧ xs = []
+  | .call _ _ _ _ _ during _ => (during ≠ [] ∧ commit p first f.state f.updates = .stuck) ∧ xs = []
   | _ => False
 
 theorem step_sticks {step : Step} {f : Frame} {xs : List Act} {next : Frame → Flow} (h : (step.run p first c f next).Sticks xs) :
@@ -78,10 +78,10 @@ theorem step_sticks {step : Step} {f : Frame} {xs : List Act} {next : Frame → 
       · next fits => exact .inr ⟨_,a,_,b,fits,h⟩
       · exact (sticks_fail h).elim
     · exact (sticks_fail h).elim
-  | call target sig es value trust during =>
-    have answer {g : Frame} {r : Reply} {ys : List Act} (h : (match r with
-          | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail .empty
-          | .failed => .fail .empty : Flow).Sticks ys) :
+  | call target sig es value trust during why =>
+    have answer {g : Frame} {r : Reply} {ys : List Act} {bad : Failure} {said : List UInt8 → Failure} (h : (match r with
+          | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail bad
+          | .failed data => .fail (said data) : Flow).Sticks ys) :
         ∃ rs, r = .returned rs ∧ accepts sig.outputs rs = true ∧ (next (g.bind rs)).Sticks ys := by
       cases r with
       | failed => exact (sticks_fail h).elim
@@ -560,7 +560,7 @@ theorem method_safe {m : Method} {args : List Nat} {xs : List Act} (w : Setting 
 /-- No place inside the body can get stuck: no `?` for a number that asks for the only one, and no other method open during a call. -/
 def Body.calm : Body → Bool
   | .stop | .ret _ => true
-  | .step _ _ s rest => (match s with | .choose .only _ => false | .call _ _ _ _ _ during => during.isEmpty | _ => true) && rest.calm
+  | .step _ _ s rest => (match s with | .choose .only _ => false | .call _ _ _ _ _ during _ => during.isEmpty | _ => true) && rest.calm
   | .branch _ _ yes no rest => yes.calm && no.calm && rest.calm
   | .inline _ _ _ _ body rest => body.calm && rest.calm
 

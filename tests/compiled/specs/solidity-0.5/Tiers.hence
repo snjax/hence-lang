@@ -1,0 +1,44 @@
+// Choices whose two ways go on together: a fee by the amount, a first member who starts the clock, a clock that may stand still.
+contract Tiers {
+  entity Member(who: address) { shares: uint256 }
+  state total: uint256
+  state fees: uint256
+  state members: uint256
+  state last: uint256
+  state age: uint256
+  invariant sum(Member.shares) == total
+  event Joined(address, uint256, uint256)
+
+  constructor() {}
+
+  external join(amount: uint256): uint256 {
+    let first = total == 0
+    let base = if amount > 1000 then amount / 100 else 10
+    let fee = if first then base + 5 else base
+    let start = if first then now else last
+    require amount > fee else "fee"
+    let made = amount - fee
+    require now >= start else "underflow"
+    require age + (now - start) < 2^256 else "overflow"
+    if Member(caller).shares == 0 {
+      require members + 1 < 2^256 else "overflow"
+      members += 1
+    }
+    require fees + fee < 2^256 else "overflow"
+    require total + made < 2^256 else "overflow"
+    age += now - start
+    last = now
+    fees += fee
+    total += made
+    Member(caller).shares += made
+    emit Joined(caller, made, fee)
+    return made
+  }
+
+  external view shares(who: Member) = who.shares
+  external view total() = total
+  external view fees() = fees
+  external view members() = members
+  external view last() = last
+  external view age() = age
+}

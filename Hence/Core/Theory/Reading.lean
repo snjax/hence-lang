@@ -118,7 +118,7 @@ def Step.Reads {σ : Type} (view : State → σ) (p : Core.Spec) (first : Bool) 
   | .emit event es => Defs f.state c f.env es ∧ (match p.events.find? (·.name == event) with
       | some d => Sized (flat (d.inputs.map Prod.fst)) (vals f.state c f.env es)
       | none => False) ∧ next {f with logs := f.logs ++ [⟨event,vals f.state c f.env es⟩]} xs
-  | .call target sig es value trust during => target.Def f.state c f.env ∧ Defs f.state c f.env es ∧
+  | .call target sig es value trust during _ => target.Def f.state c f.env ∧ Defs f.state c f.env es ∧
       value.Def f.state c f.env ∧ Sized (flat sig.inputs) (vals f.state c f.env es) ∧ value.val f.state c f.env < 2^256 ∧
       (match during with
       | [] => Asks (.call (target.val f.state c f.env) (value.val f.state c f.env) sig (vals f.state c f.env es) trust)
@@ -128,10 +128,10 @@ def Step.Reads {σ : Type} (view : State → σ) (p : Core.Spec) (first : Bool) 
           Asks (.call (target.val f.state c f.env) (value.val f.state c f.env) sig (vals f.state c f.env es) trust)
             (some (view seen,view left)) xs fun r ys => Takes (flat sig.outputs) fun rs =>
               r = .returned rs ∧ next ({f with state := left, updates := []}.bind rs) ys)
-  | .send target value => target.Def f.state c f.env ∧ value.Def f.state c f.env ∧ value.val f.state c f.env < 2^256 ∧
-      Asks (.send (target.val f.state c f.env) (value.val f.state c f.env)) none xs fun r ys =>
+  | .send target value gas _ => target.Def f.state c f.env ∧ value.Def f.state c f.env ∧ value.val f.state c f.env < 2^256 ∧
+      Asks (.send (target.val f.state c f.env) (value.val f.state c f.env) gas) none xs fun r ys =>
         (∃ rs, r = .returned rs) ∧ next f ys
-  | .create name inputs es value => Defs f.state c f.env es ∧ value.Def f.state c f.env ∧
+  | .create name inputs es value _ => Defs f.state c f.env es ∧ value.Def f.state c f.env ∧
       Sized (flat inputs) (vals f.state c f.env es) ∧ value.val f.state c f.env < 2^256 ∧
       Asks (.create name inputs (vals f.state c f.env es) (value.val f.state c f.env)) none xs fun r ys =>
         Named (label names) fun a => r = .returned [a] ∧ a ≠ 0 ∧ a < 2^160 ∧ next (f.bind [a]) ys
@@ -335,7 +335,7 @@ theorem step_reads {step : Step} {names : List String} {f : Frame} {xs : List Ac
     have logs (l : List Log) : ({f with logs := l} : Frame).Kept p.tables s := ⟨kept.state,kept.updates⟩
     simp only [go _ _ (logs _) far]
     cases p.events.find? (·.name == event) <;> simp [accepts_sized]
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     rw [Step.Does,one,many,one]
     simp only [accepts_sized,and_assoc]
     cases during with
@@ -350,11 +350,11 @@ theorem step_reads {step : Step} {names : List String} {f : Frame} {xs : List Ac
       refine answered_open w kept far fun r u ys su far => ?_
       have again (rs : List Nat) : (({f with state := u, updates := []} : Frame).bind rs).Kept p.tables s := ⟨su,rfl⟩
       simp only [go _ _ (again _) far,and_left_comm]
-  | send target value =>
+  | send target value gas why =>
     rw [Step.Does,Step.Reads,one,one]
     refine and_congr_right fun _ => and_congr_right fun _ => and_congr_right fun _ => answered_asks far fun r ys far => ?_
     rw [go _ _ kept far]
-  | create name inputs es value =>
+  | create name inputs es value why =>
     rw [Step.Does,Step.Reads,many,one]
     simp only [accepts_sized,and_assoc,Named]
     refine and_congr_right fun _ => and_congr_right fun _ => and_congr_right fun _ => and_congr_right fun _ => answered_asks far fun r ys far => ?_

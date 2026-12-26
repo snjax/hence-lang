@@ -201,7 +201,7 @@ private theorem step_past {st : Step} (stamps : st.stamps ts = true) {next : Fra
       · exact go _ early old
       · trivial
     · trivial
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -221,7 +221,7 @@ private theorem step_past {st : Step} (stamps : st.stamps ts = true) {next : Fra
           · trivial
           · trivial
     · trivial
-  | send target value =>
+  | send target value why =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -230,7 +230,7 @@ private theorem step_past {st : Step} (stamps : st.stamps ts = true) {next : Fra
         | failed => trivial
         | returned _ => exact go _ early old
     · trivial
-  | create name inputs es value =>
+  | create name inputs es value why =>
     dsimp only [Step.run]; split
     · split
       · trivial

@@ -16,11 +16,11 @@ open World.Calls World.Execution Storage Sound
 namespace Package
 variable (P : Package)
 
-/-- The libraries stand at their addresses, with empty storage. The contract is as `j` left it, and no other account
-has code. -/
+/-- The start of a new transaction. The libraries stand at their addresses, with empty storage. The contract is as `j`
+left it, and no other account has code. -/
 def stocked (j : State) : State :=
   let at_ := fun a => P.libraries.find? (·.place = a)
-  {j with ledger := {j.ledger with
+  {j with depth := 0, ledger := {j.ledger with
     code := fun a => match at_ a with | some L => L.runtime | none => if a = Sample.place then j.ledger.code a else []
     state := {j.ledger.state with
       current := fun a k => if (at_ a).isSome then 0 else j.ledger.state.current a k
@@ -43,7 +43,7 @@ structure Asked (init : Bytes) (need : Nat) (x : Sample) (data : Bytes) : Prop w
   apart : ∀ L ∈ P.libraries, L.address < 2^160 ∧ L.place ≠ Sample.place ∧ precompile L.place = false
   small : ∀ L ∈ P.libraries, L.runtime.length < modulus
   length : data.length < 2^64
-  gas : P.claim data < 2^64
+  gas : P.claim data ≤ allowance 0
   asked : letI := Hash.keccak
     ∃ j a, birth (x.order P init need) (P.initcode init (x.order P init need)) = some (.created j) ∧
       (j.ledger.code Sample.place).length < modulus ∧
@@ -54,7 +54,7 @@ structure Asked (init : Bytes) (need : Nat) (x : Sample) (data : Bytes) : Prop w
 /-- Computed: all of this. -/
 def asks (init : Bytes) (need : Nat) (x : Sample) (data : Bytes) : Bool :=
   letI := Hash.keccak
-  x.founds P init need && decide (data.length < 2^64) && decide (P.claim data < 2^64) &&
+  x.founds P init need && decide (data.length < 2^64) && decide (P.claim data ≤ allowance 0) &&
   P.libraries.all (fun L => decide (L.address < 2^160) && decide (L.place ≠ Sample.place) && !precompile L.place &&
     decide (L.runtime.length < modulus)) &&
   match birth (x.order P init need) (P.initcode init (x.order P init need)) with
@@ -182,7 +182,7 @@ private theorem follow {me : Address} (apart : ∀ L ∈ P.libraries, L.place �
               (Nat.le_of_eq (by rw [still])) (by
                 cases ok : b.exit.success
                 · rw [fin.bad ok]; exact .refl _
-                · exact (fin.good ok).1.warm) small) (.done _)
+                · exact (fin.good ok).1.warm) (fun x h => by rw [still]; exact h) small) (.done _)
           have child : Called cs asked [(me,C)] t.entry t.child [] b [(me,C)] :=
             .others (fun D m => by
               cases List.mem_singleton.mp m
@@ -255,13 +255,13 @@ theorem Package.Asked.history {C : Child} {cs : List Child} {x : Sample} {data :
     blank sane.start sized (fun b m => List.mem_append_right _ (by unfold factoryGame; rw [ite_eq_right native]; exact m))
   let v : Open.Visit := ⟨C,k,[(Sample.place,C)],f,talks (C.package.claim data+1) (start k f),true,a⟩
   have first : Open.Steps cs asked false ⟨x.world,[]⟩ [.birth C o (birth o (C.package.initcode C.init o))] ⟨j,[(Sample.place,C)]⟩ :=
-    .create ⟨mem,rfl,⟨nofun,rfl,Nat.le_refl _,⟨fun _ h => h,fun _ _ h => h⟩,fun _ => by change (0 : Nat) < _; decide⟩,h.founded.lawful⟩
+    .create ⟨mem,rfl,⟨Open.unowned,rfl,Nat.le_refl _,⟨fun _ h => h,fun _ _ h => h⟩,fun _ h => h,fun _ => by change (0 : Nat) < _; decide⟩,h.founded.lawful⟩
       (fun _ m => List.mem_append_left _ m)
       (by rw [show Open.founded o C [] (birth o (C.package.initcode C.init o)) = ⟨j,[(Sample.place,C)]⟩ by rw [made]; rfl]; exact .done _)
   have second : Open.Steps cs asked false ⟨k,[(Sample.place,C)]⟩ ([.visit v] ++ []) (Open.settle ⟨k,[(Sample.place,C)]⟩ [(Sample.place,C)] a) :=
     .enter ⟨List.mem_singleton_self _,rfl,nofun,fun c D m => by
         change _ = Account.credit _ (if c = Sample.place then 0 else 0); rw [ite_self]; rfl,
-      rfl,Nat.le_refl _,.refl _,sized,sane⟩
+      rfl,Nat.le_refl _,.refl _,fun _ h => h,sized,sane⟩
       (.ours (l := []) (List.mem_singleton_self _) rfl run) (.done _)
   have opens : Open.Opens cs ⟨j,[(Sample.place,C)]⟩ k := by
     refine ⟨fun c D m => ?_,fun c D m => ?_,fun c D m => .inl ?_,enough,sized,fun D m => by
@@ -273,7 +273,7 @@ theorem Package.Asked.history {C : Child} {cs : List Child} {x : Sample} {data :
       funext y
       change (if (C.package.libraries.find? (fun (L : LibraryAt) => L.place = Sample.place)).isSome then _ else _) = _
       rw [none_]; rfl
-  refine ⟨asked,_,_,.next ⟨nofun,nofun,nofun,h.founded.lawful.ether,fun _ => by change (0 : Nat) < _; decide,ticks⟩ first
+  refine ⟨asked,_,_,.next ⟨Open.unowned,Open.unowned,Open.unowned,h.founded.lawful.ether,fun _ => by change (0 : Nat) < _; decide,ticks⟩ first
     (.next opens second (.done _)),?_,v,by simp,rfl,rfl,success,?_⟩
   · intro u m _
     have : u = v := by simpa using m

@@ -136,10 +136,10 @@ theorem step_follows {st : Step} {f : Frame} {xs : List Act} {next next' : Frame
       · exact go _ _ ⟨even.plain,even.valid⟩
       · exact follows_fail
     · exact follows_fail
-  | call target sig es value trust during =>
-    have answer {g : Frame} {r : Reply} {ys : List Act} (e : g.Even p first) : Follows p first entry g.state ys
-        (match r with | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail .empty | .failed => .fail .empty)
-        (match r with | .returned rs => if accepts sig.outputs rs then next' (g.bind rs) else .fail .empty | .failed => .fail .empty) := by
+  | call target sig es value trust during why =>
+    have answer {g : Frame} {r : Reply} {ys : List Act} {bad bad' : Failure} {said said' : List UInt8 → Failure} (e : g.Even p first) : Follows p first entry g.state ys
+        (match r with | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail bad | .failed data => .fail (said data))
+        (match r with | .returned rs => if accepts sig.outputs rs then next' (g.bind rs) else .fail bad' | .failed data => .fail (said' data)) := by
       cases r with
       | failed => exact follows_fail
       | returned rs =>

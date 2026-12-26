@@ -185,6 +185,7 @@ theorem note_free {p q : Process} (vs : List Talk) : ((note p q ++ vs).map hande
   · exact Nat.zero_add _
   split
   · exact Nat.zero_add _
+  · exact Nat.zero_add _
   · rfl
 
 omit H in
@@ -226,7 +227,7 @@ theorem own_ran {others : A.Memory → Bool → Chain → Game A.Turn}
       have cost := next_priced act
       have less := top_less act
       by_cases h : ∃ x : Child × Bytes × Nat, Adopts cs p q x.1 x.2.1 x.2.2
-      · have rest := ih m entry (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,h.choose.1) :: r) q (by omega)
+      · have rest := ih m entry (if (raised p q).Fails then r else ((Talk.mk p (.created q)).fresh,h.choose.1) :: r) q (by omega)
         refine .of (y := ((A.own others n m entry _ q).eval H).after (note p q) [.child h.choose.1 h.choose.2.1 h.choose.2.2 ⟨p,.created q⟩])
           (asks := (moveCreate p).asked H ++ (A.own others n m entry _ q).asked H)
           (by rw [Game.eval_bind,moveCreate_eval,act]; dsimp only; rw [dite_eq_left h,Game.eval_bind]; rfl)
@@ -519,10 +520,10 @@ theorem Certificate.guarantee {cs : List Child} (cert : Certificate cs) : Guaran
   confined := cert.confined
   peers := cert.peers
   exact _ _ _ _ _ _ standing sub past safe := cert.exact standing sub past safe
-  likely A moves turns queries gas F start stands few cheap domain nodup cover H := by
+  likely A moves turns queries gas F start stands few cheap domain nodup cover away H agree := by
     refine Pr_le (by decide) (Nat.le_trans (Nat.mul_le_mul_right _ (count_mono (Y := fun K =>
       Collides K (risk cs) ((A.game moves turns start).asked K)) ?_)) (collision_count (risk cs) (queries + gas/30)
-        (A.game moves turns start) nodup cover (fun K => ?_) H))
+        (A.game moves turns start) nodup away cover (fun K => ?_) H agree cert.clean))
     · intro K _ bad
       refine Classical.byContradiction fun safe => bad ?_
       have ⟨past,sub⟩ := Adversary.game_past (H := K) (A := A) moves turns start

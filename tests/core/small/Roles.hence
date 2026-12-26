@@ -1,0 +1,22 @@
+// VERIFIED
+// Who may do what is kept under the hash of the name of a role, which the source writes as a literal of 64 digits.
+contract Roles {
+  const admin = bytes32("")
+  const minter = 0x9f2df0fed2c77648de5860a4cc508cd0818c85b8b8a1ab4ceeef8d981c8956a6
+  relation member(bytes32, address): bool
+  state supply: uint256
+
+  constructor(chief: address) { member(admin, chief) = true }
+
+  external grant(role: bytes32, who: address) {
+    require member(admin, caller)
+    member(role, who) = true
+  }
+
+  external mint(amount: UInt) {
+    require member(minter, caller)
+    supply += amount
+  }
+
+  external view isMinter(who: address) = member(minter, who)
+}

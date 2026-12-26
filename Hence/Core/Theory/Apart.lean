@@ -10,7 +10,7 @@ namespace Hence.Core.Spec
 variable {p : Core.Spec} {first : Bool} {c : Ctx}
 
 theorem step_plain {st : Step} {f : Frame} {xs : List Act} {n n' : Rest}
-    (calm : (match st with | .choose .only _ => false | .call _ _ _ _ _ during => during.isEmpty | _ => true) = true) (k : st.known = true) (plain : Plain f.updates = true)
+    (calm : (match st with | .choose .only _ => false | .call _ _ _ _ _ during _ => during.isEmpty | _ => true) = true) (k : st.known = true) (plain : Plain f.updates = true)
     (go : ∀ g ys, Plain g.updates = true → n g ys → n' g ys) (h : st.Does (loose p) first c f xs n) : st.Does p first c f xs n' := by
   cases st with
   | bind e => obtain ⟨v,e,h⟩ := h; exact ⟨v,e,go _ _ plain h⟩

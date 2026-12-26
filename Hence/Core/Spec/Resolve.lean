@@ -374,6 +374,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
     match t with
     | .num k => return value .nat (.lit k)
     | .address k => return value .address (.lit k)
+    | .word k => return value .bytes32 (.lit k)
     | .text s => return value (.text s.length) (.lit (pack (s.toList.map Char.toNat)))
     | .name "true" => return value .bool (.lit 1)
     | .name "false" => return value .bool (.lit 0)
@@ -598,6 +599,16 @@ def Body.then (rest : Body) : Body → Body
   | .branch l c a b k => .branch l c a b (Body.then rest k)
   | .inline l x xs es a k => .inline l x xs es a (Body.then rest k)
 
+/-- What stands behind `else`. -/
+def Globals.reason (g : Globals) (sc : Scope) : Option Why → M Reason
+  | none => return .empty
+  | some {text := some s, ..} => return .text s
+  | some {invalid := true, ..} => return .invalid
+  | some {its := true, ..} => return .passed
+  | some w => do
+    let some shapes := g.errors.lookup w.name | throw s!"unknown error {w.name}"
+    return .error w.name (← g.arguments sc w.name shapes w.args)
+
 /-- Replace the last `return` of a block by bindings. -/
 def Body.yield (line : Nat) (name : String) : Body → M (Wrap)
   | .stop => throw "expected a return"
@@ -640,7 +651,7 @@ def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) (names 
     | .term (.tuple ts) => return (id,sc,← ts.mapM (g.expr sc),false)
     | .term t => return (id,sc,[← g.expr sc t],false)
     | .choose _ _ => throw "`?` needs a name and a condition"
-    | .call t payment during =>
+    | .call t payment during why =>
       let .invoke target f args := t | throw "expected call peer.method(…)"
       let target ← g.expr sc target
       let .named type := target.kind | throw "expected an endpoint"
@@ -656,8 +667,8 @@ def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) (names 
         | none => pure (.lit 0)
       let (vs,next) ← g.fresh sc p.outputs
       let trust := match trust with | .assumed x _ => .assumed x p.law | t => t
-      return (.step line (labels names vs) (.call (← target.one) p.sig es pay trust during),next,vs,true)
-    | .create name args payment =>
+      return (.step line (labels names vs) (.call (← target.one) p.sig es pay trust during (← g.reason sc why)),next,vs,true)
+    | .create name args payment why =>
       if m.view then throw "a view cannot create a contract"
       let some (slots,shapes,payable) := g.creations.lookup name | 
         throw s!"unknown contract {name}. A contract can create only those that are declared before it or imported, so never itself, also not through others"
@@ -667,7 +678,7 @@ def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) (names 
         | some t => do (← g.expr sc t).nat
         | none => pure (.lit 0)
       let (vs,next) ← g.fresh sc [⟨.address,none⟩]
-      return (.step line (labels names vs) (.create name slots es pay),next,vs,true)
+      return (.step line (labels names vs) (.create name slots es pay (← g.reason sc why)),next,vs,true)
 
 /-- One statement other than `return`. -/
 def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt → M (Wrap × Scope × Returned)
@@ -724,13 +735,7 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
         depth := d
       return (wrap,{sc with depth},none)
     | .require line test why =>
-      let reason ← match why with
-        | none => pure Reason.empty
-        | some {text := some s, ..} => pure (.text s)
-        | some {invalid := true, ..} => pure .invalid
-        | some w => do
-          let some shapes := g.errors.lookup w.name | throw s!"unknown error {w.name}"
-          pure (.error w.name (← g.arguments sc w.name shapes w.args))
+      let reason ← g.reason sc why
       match test with
       | .term t =>
         let tests ← (conjuncts fuel t).mapM fun t => do (← g.expr sc t).bool
@@ -778,10 +783,10 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       writable
       let some shapes := g.events.lookup name | throw s!"unknown event {name}"
       return (.step line [] (.emit name (← g.arguments sc name shapes args)),sc,none)
-    | .send line to amount =>
+    | .send line to amount gas why =>
       writable
       let to ← g.cast ⟨.address,none⟩ (← g.expr sc to)
-      return (.step line [] (.send (← to.one) (← (← g.expr sc amount).nat)),sc,none)
+      return (.step line [] (.send (← to.one) (← (← g.expr sc amount).nat) gas (← g.reason sc why)),sc,none)
     | .perform line what =>
       if let .term (.app f _) := what then
         unless defs.any (·.name == f) do throw s!"unknown transition {f}, a transition is declared before it is used"

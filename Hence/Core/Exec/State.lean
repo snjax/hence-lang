@@ -13,6 +13,8 @@ inductive Fact where
   | readOnly (b : Bool)
   /-- The invariant of a loop at its head. -/
   | law (l : Law) (args : List W)
+  /-- Nothing stood in the storage at entry, as in a new account. -/
+  | blank
   deriving DecidableEq, Repr, Hashable
 
 structure SLog where
@@ -39,6 +41,9 @@ structure Sent where
   /-- The name of the contract that a CREATE makes. Then the variable is its
   address or zero, `data` are the encoded arguments, and there is no target. -/
   made : Option String := none
+  /-- The gas that a CALL names if the code names a constant. Then the other contract gets at most this and the stipend.
+  Without it the CALL passes on all gas. -/
+  gas : Option Nat := none
   deriving DecidableEq, Repr, Hashable
 
 /-- `epoch` and `outer` name the journals that own storage and everything else
@@ -82,6 +87,7 @@ def Fact.holds (ρ : Val) : Fact → Prop
   | .name i w => ρ.var i = w.den ρ
   | .readOnly b => ρ.frame.readOnly = b
   | .law l args => l.holds (args.map (W.den ρ)) 0
+  | .blank => ∀ k, ρ.store 0 k = 0
 
 def SLog.den (ρ : Val) (l : SLog) : Storage.Log :=
   ⟨ρ.frame.owner.val, l.topics.map (W.den ρ), l.data.den ρ⟩
@@ -161,6 +167,7 @@ def Fact.within (n : Nat) : Fact → Bool
   | .name i w => i < n && w.within n
   | .readOnly _ => true
   | .law _ args => args.all (W.within n)
+  | .blank => true
 
 def Sym.within (n : Nat) (s : Sym) : Bool :=
   (s.high.all (Room.within n) && s.aids.all (· < n)) && s.stack.all (W.within n) && s.mem.within n && s.writes.within n && s.twrites.within n &&
@@ -258,28 +265,28 @@ theorem over_append [Hash] {ρ : Val} (us ws : Writes) (f : Nat → Nat) :
 /-- Transient storage is what the frame made of that at entry, because others
 never change it. After a call that left methods open storage starts anew. -/
 def Kept (ρ : Val) (s : Sym) : Prop :=
-  s.epoch = 0 ∨ s.twrites ≠ [] ∧ s.twrites.over ρ (ρ.tstore s.epoch) = s.twrites.over ρ (ρ.tstore 0)
+  s.epoch = 0 ∨ s.twrites.over ρ (ρ.tstore s.epoch) = s.twrites.over ρ (ρ.tstore 0)
 
 omit H in
 theorem Kept.eq [Hash] {ρ : Val} {s : Sym} (h : Kept ρ s) :
     s.twrites.over ρ (ρ.tstore s.epoch) = s.twrites.over ρ (ρ.tstore 0) := by
   rcases h with e | h
   · rw [e]
-  · exact h.2
+  · exact h
 
 omit H in
 theorem Kept.grow [Hash] {ρ : Val} {s t : Sym} (h : Kept ρ s) (e : t.epoch = s.epoch)
     (more : ∃ us, t.twrites = us ++ s.twrites) : Kept ρ t := by
   obtain ⟨us,more⟩ := more
-  rcases h with h | ⟨some_,h⟩
+  rcases h with h | h
   · exact .inl (e.trans h)
-  · refine .inr ⟨by rw [more]; exact fun n => some_ (List.append_eq_nil_iff.mp n).2,?_⟩
+  · refine .inr ?_
     rw [more,e,over_append,over_append,h]
 
 theorem Agree.kept (h : Agree n ρ σ) (ok : s.within n = true) (k : Kept ρ s) : Kept σ s := by
   simp only [Sym.within,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_,ts⟩,_⟩,_⟩,_⟩,_⟩,ep⟩,_⟩,_⟩,_⟩ := ok
-  refine k.imp_right fun ⟨some_,k⟩ => ⟨some_,?_⟩
+  refine k.imp_right fun k => ?_
   rw [h.over ts,h.over ts,Val.tstore,Val.tstore,h.world _ ep,h.world _ h.pos,h.frame]
   exact k
 
@@ -297,6 +304,9 @@ theorem Agree.fact (h : Agree n ρ σ) {f : Fact} (ok : f.within n = true) :
     simp only [Fact.holds,h.den ok.2,h.var i ok.1]
   | readOnly b => simp only [Fact.holds,h.frame]
   | law l args => simp only [Fact.holds,h.words ok]
+  | blank =>
+    change (∀ k, σ.base.ledger.state.current σ.frame.owner k = 0) ↔ ∀ k, ρ.base.ledger.state.current ρ.frame.owner k = 0
+    rw [h.base,h.frame]
 
 theorem Agree.holds (h : Agree n ρ σ) (ok : s.within n = true) (all : s.holds ρ) :
     s.holds σ := by

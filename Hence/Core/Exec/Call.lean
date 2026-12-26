@@ -38,9 +38,17 @@ def run (o : Operands) (s : Sym) : Move :=
   symCall o.outside s o.static o.gas o.target o.value o.off o.size o.out o.room o.rest
 end Operands
 
-/-- A call instruction, to another contract or to a library. -/
+theorem symEther_call {k m : Move} {v : W} (h : symEther s v k = m) : k = m ∨ (∃ q, m = .ask q) ∨ m = .stop 0 .fault (.parts []) := by
+  unfold symEther at h
+  repeat' first
+    | exact .inl h
+    | exact .inr (.inl ⟨_,h.symm⟩)
+    | exact .inr (.inr h.symm)
+    | split at h
+
+/-- A call instruction, to another contract, to a library or to the machine itself. -/
 def Move.dials : Move → Prop
-  | .call .. | .aid .. => True
+  | .call .. | .aid .. | .copy .. => True
   | _ => False
 
 theorem symMake_dials {o : Outside} {v i n : W} {r : List W} : ¬ (symMake c o s v i n r).dials := by
@@ -59,13 +67,18 @@ theorem symSpecial_dials {m : Move} (remote : m.dials) {n : Nat} {st : List W} (
        · exact absurd (h ▸ remote) symMake_dials
        · subst h; exact remote.elim)
     | (split at h
-       · next o e => exact ⟨⟨o,false,_,_,_,_,_,_,_,_⟩,e,rfl,rfl,h⟩
+       · next o e =>
+         rcases symEther_call h with h | ⟨_,h⟩ | h
+         · exact ⟨⟨o,false,_,_,_,_,_,_,_,_⟩,e,rfl,rfl,h⟩
+         all_goals subst h; exact remote.elim
        · subst h; exact remote.elim)
     | (split at h
        · next o e => exact ⟨⟨o,true,_,_,.lit 0,_,_,_,_,_⟩,e,rfl,rfl,h⟩
        · subst h; exact remote.elim)
     | skip
   all_goals
+    try unfold symRare at h
+    try unfold symAnswer at h
     try unfold symCode at h
     try unfold symCopy at h
     try unfold symMove at h
@@ -115,30 +128,62 @@ theorem symStep_call (h : symStep c s = .call cost t) :
 
 /-- A call that the executor accepts, with everything it has checked. -/
 structure Placed (o : Operands) (s : Sym) (cost : Nat) (t : Sym) where
-  i : Nat
   n : Nat
-  out : Nat
   words : Nat
-  off : o.off.num? = some i
-  size : o.size.num? = some n
-  output : o.out.num? = some out
-  room : o.room.num? = some (32*words)
+  /-- What is sent, the memory after the answer, and what this adds to its price. -/
+  data : Mem
+  space : Space
+  toll : Nat
+  size : o.size.count s.path = some n
+  room : o.room.count s.path = some (32*words)
+  span : s.span o.off n o.out (heard s.vars words) = some (data,space,toll)
   few : words ≤ longest
-  fuel : ∃ x, s.fuel = some x ∧ o.gas = .var x
-  closed : o.outside.shut s = true ∨ o.static = true ∧ s.still = true ∨ o.outside.open_ s ≠ []
-  pays : o.static = true ∨ o.value.num? = some 0 ∨ .readOnly false ∈ s.path
-  flat : s.flat = true
+  /-- `none` if the CALL passes on all gas, else the constant that it names. -/
+  named : Option Nat
+  gas_ : o.outside.named s o.static o.gas o.size = some named
+  closed : o.outside.shut s = true ∨ o.static = true ∧ s.still = true ∨ o.outside.open_ o.static s ≠ []
+  pays : o.static = true ∨ o.value.num? = some 0 ∨ .readOnly false ∈ s.path ∨ o.value.vanishes s.path = true
 
 namespace Placed
 variable {o : Operands} (h : Placed o s cost t)
 
-def memory : Nat := 32 * EVM.words (max s.mem.size (max (endOf h.i h.n) (endOf h.out (32*h.words))))
-
 def sent : Sent := ⟨s.vars,o.static,o.target,if o.static then .lit 0 else o.value,
-  (s.mem.slice 0 h.memory).slice h.i h.n,s.logs,o.outside.open_ s,none⟩
+  h.data,s.logs,o.outside.open_ o.static s,none,h.named⟩
+
+/-- A CALL that passes on all gas names the variable of GAS. -/
+theorem fuel (all : h.named = none) : ∃ x, s.fuel = some x ∧ o.gas = .var x := by
+  have e := h.gas_
+  rw [all] at e
+  unfold Outside.named at e
+  split at e
+  · next f =>
+    cases w : s.fuel with
+    | none => rw [w] at f; cases f
+    | some x => rw [w] at f; exact ⟨x,rfl,(Option.some.inj f).symm⟩
+  · dsimp only at e
+    split at e <;> simp at e
+
+/-- A CALL that names less than all gas pays without calldata while all methods are closed, and names at most an amount of
+the specification. -/
+theorem capped {c : Nat} (some_ : h.named = some c) : (o.gas.range s.path 8).2 = c ∧ o.size.num? = some 0 ∧ o.static = false ∧
+    o.outside.open_ o.static s = [] ∧ ∃ g ∈ o.outside.caps, c ≤ g := by
+  have e := h.gas_
+  rw [some_] at e
+  unfold Outside.named at e
+  split at e
+  · simp at e
+  · dsimp only at e
+    split at e
+    · next ok =>
+      have same : (o.gas.range s.path 8).2 = c := by simpa using e
+      obtain ⟨size,static,quiet,caps⟩ := ok
+      simp only [List.isEmpty_iff,List.any_eq_true,decide_eq_true_eq] at quiet caps
+      rw [same] at caps
+      exact ⟨same,size,static,quiet,caps⟩
+    · simp at e
 
 /-- What the machine of Cancun can charge. -/
-def least : Nat := memCost h.memory - memCost s.mem.size + 2600 +
+def least : Nat := h.toll + 2600 +
   if o.static || o.value.num? = some 0 then 0 else 34000
 
 /-- What is counted. Since Prague an account can delegate to the code of another one (EIP-7702), and to read that one costs up to
@@ -147,22 +192,17 @@ def price : Nat := h.least + if o.static || o.value.num? = some 0 then 2600 else
 
 theorem least_le : h.least ≤ h.price := Nat.le_add_right _ _
 
-def after : Sym := {s.step (.var s.vars :: o.rest) with
-  mem := (s.mem.slice 0 h.memory).put h.out (heard s.vars h.words)
+def after : Sym := {(s.step (.var s.vars :: o.rest)).laid h.space with
   ret := some s.vars, outer := s.vars, vars := s.vars+2, logs := [], fuel := none
-  epoch := if (o.outside.open_ s).isEmpty then s.epoch else s.vars
-  writes := if (o.outside.open_ s).isEmpty then s.writes else []
+  epoch := if (o.outside.open_ o.static s).isEmpty then s.epoch else s.vars
+  writes := if (o.outside.open_ o.static s).isEmpty then s.writes else []
   sent := h.sent :: s.sent
-  path := .test (.bin .lt (.var s.vars) (.lit 2)) true :: s.path}
+  path := .test (.bin .lt (.var s.vars) (.lit 2)) true :: (s.manning o.target s.vars ++ s.path)}
 end Placed
 
 theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
     ∃ p : Placed o s cost t, cost = p.price ∧ t = p.after ∧ o.outside.help s.pc = none := by
   unfold Operands.run symCall at h
-  split at h
-  · contradiction
-  next flat =>
-  have flat : s.flat = true := by simpa using flat
   split at h
   · unfold symAid at h
     dsimp only at h
@@ -171,8 +211,14 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
       | split at h
   next here =>
   split at h
+  · unfold symEcho at h
+    dsimp only at h
+    repeat' first
+      | contradiction
+      | split at h
+  split at h
   · contradiction
-  next fuel =>
+  next named gas =>
   split at h
   · contradiction
   next closed =>
@@ -180,7 +226,7 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
   · contradiction
   next pays =>
   split at h
-  · next i n out m hi hn ho hm =>
+  · next n m hn hm =>
     split at h
     · contradiction
     next whole =>
@@ -189,14 +235,14 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
     split at h
     · contradiction
     next few =>
+    split at h
+    · contradiction
+    next data t g e =>
     obtain ⟨k,rfl⟩ : ∃ k, m = 32*k := ⟨m/32,by omega⟩
-    rw [Nat.mul_div_cancel_left k (by decide)] at h few
+    rw [Nat.mul_div_cancel_left k (by decide)] at e few
     simp only [Move.call.injEq] at h
     obtain ⟨rfl,rfl⟩ := h
-    refine ⟨⟨i,n,out,k,hi,hn,ho,hm,Nat.le_of_not_lt few,?_,?_,?_,flat⟩,rfl,rfl,Option.eq_none_iff_forall_ne_some.mpr fun a e => here a e⟩
-    · cases e : s.fuel with
-      | none => rw [e] at fuel; exact absurd nofun fuel
-      | some x => rw [e] at fuel; exact ⟨x,rfl,by simpa [eq_comm] using fuel⟩
+    refine ⟨⟨n,k,data,t,g,hn,hm,e,Nat.le_of_not_lt few,named,gas,?_,?_⟩,rfl,rfl,Option.eq_none_iff_forall_ne_some.mpr fun a e => here a e⟩
     · cases x : o.outside.shut s
       · refine .inr ?_
         rw [x] at closed
@@ -214,8 +260,7 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
 
 /-- The state after the call of a library. Nothing outside of the frame has changed. -/
 def Placed.quiet {o : Operands} (h : Placed o s cost t) (a : Help) (args : List W) : Sym :=
-  {s.step (.var s.vars :: o.rest) with
-    mem := (s.mem.slice 0 h.memory).put h.out (heard s.vars h.words)
+  {(s.step (.var s.vars :: o.rest)).laid h.space with
     ret := some s.vars, vars := s.vars+2, fuel := none, aids := s.vars :: s.aids
     path := .law a.fact (a.words s.vars args) :: .test (.bin .lt (.var s.vars) (.lit 2)) true :: s.path}
 
@@ -231,25 +276,24 @@ structure Helped (o : Operands) (s : Sym) (cost guard : Nat) (law : Law) (args :
   size : call.n = 4+32*aid.inputs
   short : call.n < 2^64
   room : call.words = aid.outputs
-  found : aid.args ((s.mem.slice 0 call.memory).slice call.i call.n) = some args
+  found : aid.args call.data = some args
   law : law = aid.law
   -- a library is no account that delegates, its code is known
   price : cost = call.least + aid.gas
   guard : guard = call.least + aid.gas + aid.gas/63 + 1
   after : t = call.quiet aid args
+  /-- A library gets all gas. -/
+  all : call.named = none
 
 theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
     (h : o.run s = .aid cost guard law args t) : Nonempty (Helped o s cost guard law args t) := by
   unfold Operands.run symCall at h
   split at h
-  · contradiction
-  next flat =>
-  have flat : s.flat = true := by simpa using flat
-  split at h
   case h_2 =>
     repeat' first
       | contradiction
       | split at h
+      | (unfold symEcho at h; dsimp only at h)
   next a here =>
   unfold symAid at h
   split at h
@@ -268,7 +312,7 @@ theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
   · contradiction
   next closed =>
   split at h
-  · next i n out m hi hn ho hm =>
+  · next n m hn hm =>
     split at h
     · contradiction
     next long =>
@@ -276,7 +320,9 @@ theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
     subst len room
     split at h
     · contradiction
-    dsimp only at h
+    split at h
+    · contradiction
+    next data t g e =>
     split at h
     · contradiction
     next args_ found =>
@@ -289,13 +335,11 @@ theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
       | false => rw [x] at closed; exact .inr (by simpa using closed)
     have own {k : Nat} : k + 2600 + (if o.static || o.value.num? = some 0 then 0 else 34000) = k + 2600 := by
       rw [static]; rfl
-    refine ⟨a,⟨i,_,out,a.outputs,hi,hn,ho,hm,few,?_,closed.imp id fun x => .inl ⟨static,x⟩,.inl static,flat⟩,here,static,some_,
-      Decidable.not_not.mp target,closed,rfl,short,rfl,found,rfl,?_,?_,rfl⟩
-    · cases e : s.fuel with
-      | none => rw [e] at fuel; exact absurd nofun fuel
-      | some x => rw [e] at fuel; exact ⟨x,rfl,by simpa [eq_comm] using fuel⟩
-    · unfold Placed.least; rw [own]; rfl
-    · unfold Placed.least; rw [own]; rfl
+    refine ⟨a,⟨_,a.outputs,data,t,g,hn,hm,e,few,none,?_,closed.imp id fun x => .inl ⟨static,x⟩,.inl static⟩,here,static,some_,
+      Decidable.not_not.mp target,closed,rfl,short,rfl,found,rfl,?_,?_,rfl,rfl⟩
+    · unfold Outside.named; rw [if_pos (Decidable.not_not.mp fuel)]
+    · unfold Placed.least; rw [own]
+    · unfold Placed.least; rw [own]
   · contradiction
 
 theorem symStep_aid {guard : Nat} {law : Law} {args : List W} (h : symStep c s = .aid cost guard law args t) :
@@ -314,35 +358,137 @@ theorem num_lt {w : W} {n : Nat} (h : w.num? = some n) : n < modulus := by
   split at h <;> cases h
   exact Nat.mod_lt _ (by decide)
 
-theorem step_dial (op : opcode p = 0xf1 ∨ opcode p = 0xfa) : step p = match beginCall p with
-    | .exception => .halt .exception 0
-    | .refused q => .next q
-    | .entered t => .enter t
-    | .unsupported => .unsupported := by
-  unfold opcode at op
-  rcases op with op | op <;>
-    (rw [Execution.step,EVM.Storage.step,EVM.step]
-     dsimp only
-     rw [op]
-     change extra p = _
-     rw [extra]
-     dsimp only
-     rw [op] <;> rfl)
+theorem heard_size (id words : Nat) : (heard id words).size = 32*words := by
+  unfold heard Mem.size
+  rw [List.map_map]
+  induction words with
+  | zero => rfl
+  | succ n ih => rw [List.range_succ,List.map_append,List.sum_append,ih]; rfl
 
-/-- The call that a message starts. All gas that the machine permits goes along. -/
+section Reached
+omit H
+
+/-- How long the memory is while a call runs. -/
+def reached (b : EVM.Bytes) (i n out m : Nat) : Nat := 32 * EVM.words (max b.length (max (endOf i n) (endOf out m)))
+
+theorem reached_le (b : EVM.Bytes) (i n out m : Nat) :
+    b.length ≤ reached b i n out m ∧ endOf i n ≤ reached b i n out m ∧ endOf out m ≤ reached b i n out m := by
+  unfold reached EVM.words; omega
+
+theorem slice_grown {b : EVM.Bytes} {k : Nat} (le : b.length ≤ k) (i n : Nat) : slice (slice b 0 k) i n = slice b i n := by
+  refine slice_ext (slice_length ..) (slice_length ..) fun j lt => ?_
+  simp only [slice_get,ite_eq_left lt,Option.getD_some]
+  split
+  · rw [Nat.zero_add]; rfl
+  · rw [List.getElem?_eq_none (by omega)]
+
+theorem grown_extend {b : EVM.Bytes} {k i n : Nat} (le : b.length ≤ k) (fit : endOf i n ≤ k) :
+    ∃ c, slice b 0 k = EVM.Storage.extend b i n ++ c := by
+  rw [slice_pad,List.drop_zero,List.take_of_length_le le]
+  unfold EVM.Storage.extend endOf at *
+  split
+  · exact ⟨_,rfl⟩
+  · next no =>
+    rw [ite_eq_right (by omega)] at fit
+    refine ⟨List.replicate (k-(i+n)) 0,?_⟩
+    rw [List.append_assoc,List.replicate_append_replicate]
+    congr 2; omega
+
+end Reached
+
+/-- The memory of a call, as the executor describes it. -/
+theorem Sym.span_den {ρ : Val} (wf : ρ.WF) (path : s.holds ρ) {b : EVM.Bytes} (h : s.space.Is ρ b) {i out : W} {n g : Nat} {d x : Mem}
+    {u : Space} (e : s.span i n out d = some (x,u,g)) :
+    let k := reached b (i.den ρ) n (out.den ρ) d.size
+    x.den ρ = slice (slice b 0 k) (i.den ρ) n ∧ u.Is ρ (put (slice b 0 k) (out.den ρ) (d.den ρ)) ∧ memCost k - memCost b.length ≤ g := by
+  dsimp only
+  have ⟨long,read_,write_⟩ := reached_le b (i.den ρ) n (out.den ρ) d.size
+  generalize e' : reached b (i.den ρ) n (out.den ρ) d.size = k at *
+  unfold Sym.span at e
+  split at e
+  · next a o flat hi ho =>
+    cases e
+    have ⟨none_,firm⟩ := Sym.flat_eq flat
+    have same : b = s.mem.den ρ := by
+      change Lay ρ s.mem s.high s.loose b at h
+      rw [none_,firm] at h; exact h.flat
+    have len : s.mem.size = b.length := by rw [same,Mem.den_length]
+    have k_ : 32 * EVM.words (max s.mem.size (max (endOf a n) (endOf o d.size))) = k := by
+      rw [← e',len,num_den hi,num_den ho]; rfl
+    rw [k_,len]
+    refine ⟨?_,Lay.of ?_,Nat.le_refl _⟩
+    · rw [Mem.slice_den,Mem.slice_den,num_den hi,same]
+    · rw [Mem.put_den,Mem.slice_den,num_den ho,same]
+  · split at e <;> try contradiction
+    next sent t g₁ seen =>
+    simp only [Option.map_eq_some_iff,Prod.mk.injEq] at e
+    obtain ⟨⟨u',g₂⟩,filled,rfl,rfl,rfl⟩ := e
+    have ⟨den,is_,cost₁⟩ := Sym.view_den wf path h seen
+    have loosen (c : EVM.Bytes) : (s.laid {t with loose := true}).space.Is ρ (EVM.Storage.extend b (i.den ρ) n ++ c) :=
+      ⟨is_.rooms.append c,Nat.le_trans is_.size (by rw [List.length_append]; omega),nofun⟩
+    obtain ⟨c,whole⟩ := grown_extend long read_
+    have path' : (s.laid {t with loose := true}).holds ρ := path
+    refine ⟨by rw [den,slice_grown long],?_,?_⟩
+    · rw [whole]; exact (Sym.fill_den wf path' (loosen c) filled).1
+    · have cost₂ := (Sym.fill_den wf path' (loosen []) filled).2
+      rw [List.append_nil] at cost₂
+      have top : memCost k = memCost (max b.length (max (endOf (i.den ρ) n) (endOf (out.den ρ) d.size))) := by
+        have (a : Nat) : EVM.words (32*EVM.words a) = EVM.words a := by unfold EVM.words; omega
+        rw [← e']; unfold reached memCost; rw [this]
+      have len : (EVM.Storage.extend b (i.den ρ) n).length = max b.length (endOf (i.den ρ) n) := by
+        unfold EVM.Storage.extend endOf
+        split
+        · split <;> omega
+        · rw [List.length_append,List.length_replicate,ite_eq_right (by omega)]; omega
+      unfold EVM.expand at cost₁ cost₂
+      rw [len] at cost₂
+      rw [top]
+      have a : memCost (max b.length (endOf (i.den ρ) n)) ≤ memCost b.length + g₁ := by
+        unfold endOf
+        split at cost₁
+        · next z => rw [ite_eq_left z,Nat.max_zero]; omega
+        · next z =>
+          rw [ite_eq_right z]
+          rcases Nat.le_total b.length (i.den ρ + n) with le | le
+          · rw [Nat.max_eq_right le]; omega
+          · rw [Nat.max_eq_left le]; omega
+      have b_ : memCost (max b.length (max (endOf (i.den ρ) n) (endOf (out.den ρ) d.size))) ≤
+          memCost (max b.length (endOf (i.den ρ) n)) + g₂ := by
+        rw [← Nat.max_assoc]
+        generalize max b.length (endOf (i.den ρ) n) = y at *
+        unfold endOf
+        split at cost₂
+        · next z => rw [ite_eq_left z,Nat.max_zero]; omega
+        · next z =>
+          rw [ite_eq_right z]
+          rcases Nat.le_total y (out.den ρ + d.size) with le | le
+          · rw [Nat.max_eq_right le]; omega
+          · rw [Nat.max_eq_left le]; omega
+      omega
+
+/-- The call that a message starts, with the gas that the machine passes on (`forwarded`). -/
 def ticket (p : Process) (m : Message) : Call :=
   let budget := p.env.gas - overhead p m
+  let reserve := forwarded budget m.requested
   let memory := EVM.slice p.cpu.memory 0 (m.memorySize p.cpu.memory)
   ⟨{p with
       cpu := ⟨p.cpu.pc+1,m.rest,memory⟩
-      env := {p.env with gas := budget - (budget - budget/64)}
+      env := {p.env with gas := budget - reserve}
       journal := p.journal.touch m.target
       returnData := []},m,
     ⟨m.target,m.target,p.env.owner,m.transfer,EVM.slice memory m.inOffset m.inSize,
-      budget - budget/64 + stipend m,match m.kind with | .staticCall => true | _ => p.env.readOnly⟩⟩
+      reserve + stipend m,match m.kind with | .staticCall => true | _ => p.env.readOnly⟩⟩
+
+/-- A message that names at least the gas of the frame passes on all but the 64th part. -/
+theorem forwarded_all {budget requested : Nat} (rich : budget ≤ requested) :
+    forwarded budget requested = budget - budget/64 := by
+  unfold forwarded; omega
+
+theorem forwarded_le (budget requested : Nat) : forwarded budget requested ≤ budget := by
+  unfold forwarded; omega
 
 omit H in
-theorem invoke_eq {m : Message} (rich : p.env.gas ≤ m.requested) (kind : m.kind ≠ .delegateCall)
+theorem invoke_eq {m : Message} (kind : m.kind ≠ .delegateCall)
     (pays : m.transfer = 0 ∨ p.env.readOnly = false) : invoke p m =
       if p.env.gas < overhead p m then .exception else
       if p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < m.transfer then
@@ -352,9 +498,6 @@ theorem invoke_eq {m : Message} (rich : p.env.gas ≤ m.requested) (kind : m.kin
   dsimp only
   split
   · rfl
-  have all : forwarded (p.env.gas - overhead p m) m.requested =
-      p.env.gas - overhead p m - (p.env.gas - overhead p m)/64 := by unfold forwarded; omega
-  rw [all]
   obtain ⟨kd,target,requested,i,n,out,room,rest⟩ := m
   cases kd with
   | delegateCall => exact absurd rfl kind
@@ -371,40 +514,39 @@ namespace Placed
 variable {o : Operands} {ρ : Val} (h : Placed o s cost t)
 
 def message (ρ : Val) : Message := ⟨if o.static then .staticCall else .call (o.value.den ρ),
-  o.target.address ρ,o.gas.den ρ,h.i,h.n,h.out,32*h.words,o.rest.map (W.den ρ)⟩
+  o.target.address ρ,o.gas.den ρ,o.off.den ρ,h.n,o.out.den ρ,32*h.words,o.rest.map (W.den ρ)⟩
 
-theorem parsed {b : UInt8} (op : b.toNat = o.opcode) :
+theorem parsed (wf : ρ.WF) (path : s.holds ρ) {b : UInt8} (op : b.toNat = o.opcode) :
     parse b (o.stack.map (W.den ρ)) = .call (h.message ρ) := by
-  have a := num_den (ρ := ρ) h.off
-  have c := num_den (ρ := ρ) h.size
-  have d := num_den (ρ := ρ) h.output
-  have e := num_den (ρ := ρ) h.room
+  have c := W.count_den wf path h.size
+  have e := W.count_den wf path h.room
   unfold parse message
   unfold Operands.opcode at op
   unfold Operands.stack
   rw [op]
-  cases x : o.static <;> simp only [Bool.false_eq_true,↓reduceIte,List.map_cons,a,c,d,e] <;> rfl
+  cases x : o.static <;> simp only [Bool.false_eq_true,↓reduceIte,List.map_cons,c,e] <;> rfl
 
-include h in
-omit H in
-theorem after_flat [Hash] {u : Sym} {σ : Val} (b : EVM.Bytes) (high : u.high = s.high) (loose : u.loose = s.loose) :
-    Lay σ u.mem u.high u.loose b ↔ b = u.mem.den σ := by
-  rw [high,loose,(Sym.flat_eq h.flat).1,(Sym.flat_eq h.flat).2]
-  exact ⟨Lay.flat,Lay.of⟩
+/-- What the call makes of the memory, whatever comes back. -/
+theorem spans (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) :
+    let k := (h.message ρ).memorySize p.cpu.memory
+    h.data.den ρ = slice (slice p.cpu.memory 0 k) (o.off.den ρ) h.n ∧
+      h.space.Is ρ (put (slice p.cpu.memory 0 k) (o.out.den ρ) ((heard s.vars h.words).den ρ)) ∧
+      memCost k - memCost p.cpu.memory.length ≤ h.toll := by
+  have := Sym.span_den wf path at_.mem h.span
+  rwa [heard_size] at this
 
-theorem memory_eq (at_ : At ρ s p) : (h.message ρ).memorySize p.cpu.memory = h.memory := by
-  unfold Message.memorySize memory
-  rw [at_.flat_mem h.flat,Mem.den_length]
-  rfl
+theorem data_length (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) : (h.data.den ρ).length = h.n := by
+  rw [(h.spans at_ wf path).1,slice_length]
 
 theorem transfer_eq : (h.message ρ).transfer = if o.static then 0 else o.value.den ρ := by
   unfold message Message.transfer
   cases o.static <;> rfl
 
-theorem overhead_le (at_ : At ρ s p) : overhead p (h.message ρ) ≤ h.least := by
+theorem overhead_le (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) : overhead p (h.message ρ) ≤ h.least := by
+  have toll := (h.spans at_ wf path).2.2
   unfold overhead least
-  rw [h.memory_eq at_,at_.flat_mem h.flat,Mem.den_length,h.transfer_eq]
-  dsimp only
+  rw [h.transfer_eq]
+  dsimp only at toll ⊢
   have free : (o.static || decide (o.value.num? = some 0)) = true →
       (if o.static = true then 0 else o.value.den ρ) = 0 := by
     intro e
@@ -426,45 +568,52 @@ theorem overhead_le (at_ : At ρ s p) : overhead p (h.message ρ) ≤ h.least :=
     split <;> omega
 
 /-- How the call starts. -/
-theorem dials (at_ : At ρ s p) (path : s.holds ρ) {b : UInt8} (op : b.toNat = o.opcode)
-    (here : (image p)[p.cpu.pc]? = some b) (st : s.stack = o.stack) (rich : p.env.gas ≤ o.gas.den ρ) :
+theorem dials (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {b : UInt8} (op : b.toNat = o.opcode)
+    (here : (image p)[p.cpu.pc]? = some b) (st : s.stack = o.stack) :
     let m := h.message ρ
     beginCall p = if p.env.gas < overhead p m then .exception else
       if p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < m.transfer then
         .refused (finishCall (ticket p m) ⟨(ticket p m).suspended.journal,.refused,(ticket p m).child.gas,[]⟩)
-      else .entered (ticket p m) := by
-  have begin_ : beginCall p = invoke p (h.message ρ) := by
-    unfold beginCall
-    change (match parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack with
-      | .unsupported => _ | .underflow => _ | .call m => _) = _
-    rw [here,at_.stack,st,Option.getD_some,h.parsed op]
+      else match (ticket p m).builtin with
+        | some a => .answered (ticket p m) a
+        | none => .entered (ticket p m) := by
+  have begin_ := begin_parsed (p := p) (m := h.message ρ) (by
+    change parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack = _
+    rw [here,at_.stack,st,Option.getD_some,h.parsed wf path op])
   have pays : (h.message ρ).transfer = 0 ∨ p.env.readOnly = false := by
     rw [h.transfer_eq]
-    rcases h.pays with e | e | e
+    rcases h.pays with e | e | e | e
     · exact .inl (ite_eq_left e)
     · left; rw [num_den (ρ := ρ) e]; split <;> rfl
     · exact .inr (readOnly_of at_ path e)
-  exact begin_.trans (invoke_eq rich (by unfold message; cases o.static <;> nofun) pays)
+    · left; rw [W.vanishes_den wf path e]; split <;> rfl
+  dsimp only
+  rw [begin_,invoke_eq (by unfold message; cases o.static <;> nofun) pays]
+  by_cases low : p.env.gas < overhead p (h.message ρ)
+  · simp only [low,↓reduceIte]
+  by_cases no : p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < (h.message ρ).transfer
+  · simp only [low,no,↓reduceIte]
+  · simp only [low,no,↓reduceIte]
+    cases (ticket p (h.message ρ)).builtin <;> rfl
 
 theorem steps {b : UInt8} (op : b.toNat = o.opcode) (here : (image p)[p.cpu.pc]? = some b) :
     step p = match beginCall p with
     | .exception => .halt .exception 0
     | .refused q => .next q
+    | .answered t a => .next (finishCall t a)
     | .entered t => .enter t
     | .unsupported => .unsupported := by
   have op' : opcode p = o.opcode := by unfold opcode; rw [here]; exact op
   exact step_dial (by rw [op']; unfold Operands.opcode; cases o.static <;> simp)
 
 /-- What the frame asks for. -/
-theorem asks (at_ : At ρ s p) {b : UInt8} (op : b.toNat = o.opcode)
+theorem asks (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {b : UInt8} (op : b.toNat = o.opcode)
     (here : (image p)[p.cpu.pc]? = some b) (st : s.stack = o.stack) :
     parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack = .call (h.message ρ) ∧
-    EVM.slice (EVM.slice p.cpu.memory 0 ((h.message ρ).memorySize p.cpu.memory)) h.i h.n = h.sent.data.den ρ := by
+    EVM.slice (EVM.slice p.cpu.memory 0 ((h.message ρ).memorySize p.cpu.memory)) (o.off.den ρ) h.n = h.sent.data.den ρ := by
   constructor
-  · rw [here,at_.stack,st,Option.getD_some,h.parsed op]
-  · rw [h.memory_eq at_]
-    change _ = ((s.mem.slice 0 h.memory).slice h.i h.n).den ρ
-    rw [Mem.slice_den,Mem.slice_den,at_.flat_mem h.flat]
+  · rw [here,at_.stack,st,Option.getD_some,h.parsed wf path op]
+  · exact (h.spans at_ wf path).1.symm
 
 end Placed
 
@@ -687,23 +836,83 @@ variable {o : Operands} {ρ : Val} (h : Placed o s cost t)
 /-- The valuation after the answer `b`. -/
 def answer (ρ : Val) (q : Process) (ok : Bool) (u : String → List Nat → Nat) : Val :=
   ρ.hears s.vars q.journal (if ok then 1 else 0) (q.journal.ledger.code (o.target.address ρ)).length q.returnData
-    (EVM.slice q.cpu.memory h.out (32*h.words)) u
+    (EVM.slice q.cpu.memory (o.out.den ρ) (32*h.words)) u
 
 theorem words_few : 32*h.words < 2^64 := Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 32 h.few) (by decide)
 
-theorem words_lt : 32*h.words < modulus := num_lt h.room
+theorem words_lt : 32*h.words < modulus := Nat.lt_trans h.words_few (by decide)
 
-theorem fits (some_ : h.words ≠ 0) : h.out + 32*h.words ≤ h.memory := by
-  unfold memory
-  have : endOf h.out (32*h.words) = h.out + 32*h.words := ite_eq_right (by omega)
-  rw [this]
-  unfold EVM.words
-  omega
+theorem fits (some_ : h.words ≠ 0) (b : EVM.Bytes) : o.out.den ρ + 32*h.words ≤ (h.message ρ).memorySize b := by
+  have := (reached_le b (o.off.den ρ) h.n (o.out.den ρ) (32*h.words)).2.2
+  rwa [show endOf (o.out.den ρ) (32*h.words) = o.out.den ρ + 32*h.words from ite_eq_right (by omega)] at this
+
+/-- The input is the same under a valuation that agrees on everything known so far. -/
+theorem data_same (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (scope : s.within s.vars = true) (st : s.stack = o.stack)
+    {σ : Val} (agree : Agree s.vars ρ σ) (wf' : σ.WF) : h.data.den σ = h.data.den ρ := by
+  have scope_ := scope
+  simp only [Sym.within,Bool.and_eq_true] at scope_
+  have stack := scope_.1.1.1.1.1.1.1.1.1.1.1.2
+  rw [st] at stack
+  have off : o.off.den σ = o.off.den ρ :=
+    agree.den (List.all_eq_true.mp stack _ (by unfold Operands.stack; split <;> simp))
+  have a := (h.spans at_ wf path).1.trans (slice_grown (reached_le ..).1 _ _)
+  have b := (h.spans (agree.at_ scope at_) wf' (agree.holds scope path)).1.trans (slice_grown (reached_le ..).1 _ _)
+  rw [a,b,off]
+
+/-- The memory after the answer. -/
+theorem remains (at_ : At ρ s p) (path : s.holds ρ) (scope : s.within s.vars = true) (st : s.stack = o.stack)
+    {σ : Val} (agree : Agree s.vars ρ σ) (wf' : σ.WF) {r : EVM.Bytes} (reply : σ.reply s.vars = r) {q : EVM.Bytes}
+    (after_ : q = put (slice p.cpu.memory 0 ((h.message ρ).memorySize p.cpu.memory)) (o.out.den ρ) (r.take (32*h.words)))
+    (range : σ.reply (s.vars+1) = slice q (o.out.den ρ) (32*h.words)) : h.space.Is σ q := by
+  have scope_ := scope
+  simp only [Sym.within,Bool.and_eq_true,decide_eq_true_eq] at scope_
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨stack,mem⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩ := scope_
+  have stack := stack.2
+  rw [st] at stack
+  have inside (w : W) (m : w ∈ o.stack) : w.den σ = w.den ρ := agree.den (List.all_eq_true.mp stack w m)
+  have out := inside o.out (by unfold Operands.stack; split <;> simp)
+  have off := inside o.off (by unfold Operands.stack; split <;> simp)
+  have is_ := (h.spans (agree.at_ scope at_) wf' (agree.holds scope path)).2.1
+  have same : (h.message σ).memorySize p.cpu.memory = (h.message ρ).memorySize p.cpu.memory := by
+    unfold Message.memorySize message; rw [off,out]
+  rw [same,out] at is_
+  have whole := slice_length p.cpu.memory 0 ((h.message ρ).memorySize p.cpu.memory)
+  by_cases none_ : h.words = 0
+  · rw [none_] at is_ after_
+    rw [after_]; exact is_
+  · have fit := h.fits (ρ := ρ) none_ p.cpu.memory
+    rwa [heard_den (m := slice p.cpu.memory 0 ((h.message ρ).memorySize p.cpu.memory)) (d := r) (off := o.out.den ρ)
+        (by rw [whole]; exact fit) h.words_lt reply (by rw [range,after_]),
+      put_back (by rw [whole]; exact fit) (by rw [List.length_take]; omega),← after_] at is_
+
+theorem _root_.Hence.Core.Exec.Sym.manned_den {j : Journal} (l : Links ρ s j) (wf : ρ.WF) (path : s.holds ρ) {a : W} (h : s.manned a = true) :
+    j.ledger.code (a.address ρ) ≠ [] := by
+  unfold Sym.manned at h
+  rcases (Bool.or_eq_true ..).mp h with h | h
+  · have yes : (W.codeSize s.outer a).den ρ ≠ 0 := W.decided_den wf path (of_decide_eq_true h)
+    rw [W.den,Val.codeSize,← l.code] at yes
+    exact fun none_ => yes (by rw [show j.ledger.code (Fin.ofNat _ (a.den ρ)) = [] from none_]; rfl)
+  · split at h
+    · next i e =>
+      have yes : (W.var i).den ρ ≠ 0 := W.decided_den wf path (of_decide_eq_true h)
+      unfold Sym.answerer at e
+      split at e
+      · next x xs sent =>
+        split at e
+        · next same =>
+          cases e
+          have size := (l.peer x (by rw [sent]; rfl) same.2).2
+          rw [W.den,size,same.1] at yes
+          exact fun none_ => yes (by rw [none_]; rfl)
+        · cases e
+      · cases e
+    · cases h
 
 theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) (st : s.stack = o.stack)
     (scope : s.within s.vars = true) (own : ρ.frame.codeAt = ρ.frame.owner) {b : Outcome} {q : Process}
     (done : q = finishCall (ticket p (h.message ρ)) b)
-    (calm : Calm ρ.frame.owner (o.outside.open_ s) p.journal q.journal) (u : String → List Nat → Nat)
+    (calm : Calm ρ.frame.owner (o.outside.open_ o.static s) p.journal q.journal) (u : String → List Nat → Nat)
+    (stays : p.journal.ledger.code (o.target.address ρ) ≠ [] → q.journal.ledger.code (o.target.address ρ) ≠ [])
     (peer : q.journal.warm (o.target.address ρ) = true)
     (sized : (q.journal.ledger.code (o.target.address ρ)).length < modulus)
     (size : (World.Calls.data b.exit).length < 2^64) (rich : q.journal.ledger.balance ρ.frame.owner < modulus) :
@@ -728,28 +937,37 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
   have code : σ.var (s.vars+1) = (q.journal.ledger.code (o.target.address ρ)).length := by
     rw [← e]; exact (ite_eq_right (by omega)).trans (ite_eq_left rfl)
   have reply : σ.reply s.vars = q.returnData := by rw [← e]; exact ite_eq_left rfl
-  have range : σ.reply (s.vars+1) = EVM.slice q.cpu.memory h.out (32*h.words) := by
+  have range : σ.reply (s.vars+1) = EVM.slice q.cpu.memory (o.out.den ρ) (32*h.words) := by
     rw [← e]; exact (ite_eq_right (by omega)).trans (ite_eq_left rfl)
   have world : σ.world s.vars = q.journal := by rw [← e]; exact ite_eq_left rfl
   have frame : σ.frame = ρ.frame := agree.frame
   have data_ : q.returnData = World.Calls.data b.exit := by rw [done]; rfl
-  have whole : (EVM.slice p.cpu.memory 0 h.memory).length = h.memory := slice_length _ _ _
-  have memory_ : q.cpu.memory = EVM.put (EVM.slice p.cpu.memory 0 h.memory) h.out
+  have memory_ : q.cpu.memory = EVM.put (EVM.slice p.cpu.memory 0 ((h.message ρ).memorySize p.cpu.memory)) (o.out.den ρ)
       (q.returnData.take (32*h.words)) := by
-    rw [data_,done,← h.memory_eq at_]; rfl
-  refine ⟨agree,?_,?_,?_⟩
-  · rw [← e]
+    rw [data_,done]; rfl
+  have wf' : σ.WF := by
+    rw [← e]
     refine wf.hears pos (by split <;> decide) sized (by rw [data_]; exact size)
       (by rw [slice_length]; exact h.words_few) ?_ ?_ rich
-    · by_cases shut : o.outside.open_ s = []
+    · by_cases shut : o.outside.open_ o.static s = []
       · rw [calm.store shut,at_.links.store]; exact over_lt wf (wf.store s.epoch) _
       · exact calm.words shut
     · rw [calm.brief,at_.links.tstore]; exact over_lt wf (wf.tstore s.epoch) _
+  refine ⟨agree,wf',?_,?_⟩
   · intro f m
     rcases List.mem_cons.mp m with rfl | m
     · change Bin.eval .lt (W.den σ (.var s.vars)) (W.den σ (.lit 2)) ≠ 0
       rw [W.den,W.den,ok]
       split <;> decide
+    rcases List.mem_append.mp m with m | m
+    · unfold Sym.manning at m
+      split at m
+      · next yes =>
+        cases List.mem_singleton.mp m
+        change W.den σ (.var (s.vars+1)) ≠ 0
+        rw [W.den,code]
+        exact fun none_ => stays (Sym.manned_den at_.links wf path yes) (List.length_eq_zero_iff.mp none_)
+      · cases m
     · exact agree.holds scope path f m
   · refine ⟨?_,?_,?_,?_,?_,?_⟩
     · rw [frame,done]
@@ -758,16 +976,7 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
     · rw [done]
       change (if b.exit.success then 1 else 0) :: o.rest.map (W.den ρ) = W.den σ (.var s.vars) :: o.rest.map (W.den σ)
       rw [W.den,ok,agree.words rest]
-    · refine (h.after_flat (u := h.after) _ rfl rfl).mpr ?_
-      change _ = ((s.mem.slice 0 h.memory).put h.out (heard s.vars h.words)).den σ
-      rw [Mem.put_den,Mem.slice_den,agree.mem mem,← at_.flat_mem h.flat]
-      by_cases none_ : h.words = 0
-      · rw [none_,memory_,none_]; rfl
-      · have fit := h.fits none_
-        rw [heard_den (m := EVM.slice p.cpu.memory 0 h.memory) (d := q.returnData) (off := h.out)
-            (by rw [whole]; exact fit) h.words_lt reply (by rw [range,memory_]),
-          put_back (by rw [whole]; exact fit) (by rw [List.length_take]; omega)]
-        exact memory_
+    · exact h.remains at_ path scope st agree wf' reply memory_ range
     · exact reply.symm
     · constructor
       · change _ = (σ.world s.vars).ledger.code; rw [world]
@@ -779,21 +988,21 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
       · intro a _
         change _ = (σ.world s.vars).ledger.state.current a ∧ _ = (σ.world s.vars).ledger.state.transient a
         rw [world]; exact ⟨rfl,rfl⟩
-      · by_cases shut : o.outside.open_ s = []
+      · by_cases shut : o.outside.open_ o.static s = []
         · have a : h.after.writes = s.writes := by unfold after; rw [shut]; rfl
           have b : h.after.epoch = s.epoch := by unfold after; rw [shut]; rfl
           rw [a,b,frame,calm.store shut,← frame,links.store]
-        · have no : (o.outside.open_ s).isEmpty = false := by simpa using shut
+        · have no : (o.outside.open_ o.static s).isEmpty = false := by simpa using shut
           have a : h.after.writes = [] := by unfold after; simp only [no]; rfl
           have b : h.after.epoch = s.vars := by unfold after; simp only [no]; rfl
           rw [a,b]
           change _ = (σ.world s.vars).ledger.state.current σ.frame.owner
           rw [world]
       · rw [frame,calm.brief,← frame,links.tstore]
-        by_cases shut : o.outside.open_ s = []
+        by_cases shut : o.outside.open_ o.static s = []
         · have b : h.after.epoch = s.epoch := by unfold after; rw [shut]; rfl
           rw [b]; rfl
-        · have no : (o.outside.open_ s).isEmpty = false := by simpa using shut
+        · have no : (o.outside.open_ o.static s).isEmpty = false := by simpa using shut
           have b : h.after.epoch = s.vars := by unfold after; simp only [no]; rfl
           have e : σ.tstore s.vars = s.twrites.over σ (σ.tstore s.epoch) := by
             change (σ.world s.vars).ledger.state.transient σ.frame.owner = _
@@ -869,10 +1078,10 @@ theorem quiet_returns {a : Help} {args : List W} (at_ : At ρ s p) (wf : ρ.WF) 
     (warm : ∀ x, p.journal.warm x = true → q.journal.warm x = true)
     (sized : (q.journal.ledger.code (o.target.address ρ)).length < modulus)
     (size : (World.Calls.data b.exit).length < 2^64) (rich : q.journal.ledger.balance ρ.frame.owner < modulus)
-    (args_ : a.args ((s.mem.slice 0 h.memory).slice h.i h.n) = some args)
+    (args_ : a.args h.data = some args)
     (says : a.fact.holds ((if b.exit.success then 1 else 0) :: q.returnData.length ::
       ((List.range a.outputs).map fun i => EVM.read 32 (q.returnData.drop (32*i))) ++
-        Abi.head (((s.mem.slice 0 h.memory).slice h.i h.n).den ρ) a.inputs) 0)
+        Abi.head (h.data.den ρ) a.inputs) 0)
     (known : ∀ w ∈ args, w.within s.vars = true) :
     let σ := h.answer ρ q b.exit.success fun _ _ => 0
     Agree s.vars ρ σ ∧ σ.WF ∧ (h.quiet a args).holds σ ∧ At σ (h.quiet a args) q := by
@@ -890,14 +1099,13 @@ theorem quiet_returns {a : Help} {args : List W} (at_ : At ρ s p) (wf : ρ.WF) 
     unfold Operands.stack; split <;> simp [m]
   have ok : σ.var s.vars = if b.exit.success then 1 else 0 := by rw [← e]; exact ite_eq_left rfl
   have reply : σ.reply s.vars = q.returnData := by rw [← e]; exact ite_eq_left rfl
-  have range : σ.reply (s.vars+1) = EVM.slice q.cpu.memory h.out (32*h.words) := by
+  have range : σ.reply (s.vars+1) = EVM.slice q.cpu.memory (o.out.den ρ) (32*h.words) := by
     rw [← e]; exact (ite_eq_right (by omega)).trans (ite_eq_left rfl)
   have frame : σ.frame = ρ.frame := agree.frame
   have data_ : q.returnData = World.Calls.data b.exit := by rw [done]; rfl
-  have whole : (EVM.slice p.cpu.memory 0 h.memory).length = h.memory := slice_length _ _ _
-  have memory_ : q.cpu.memory = EVM.put (EVM.slice p.cpu.memory 0 h.memory) h.out
+  have memory_ : q.cpu.memory = EVM.put (EVM.slice p.cpu.memory 0 ((h.message ρ).memorySize p.cpu.memory)) (o.out.den ρ)
       (q.returnData.take (32*h.words)) := by
-    rw [data_,done,← h.memory_eq at_]; rfl
+    rw [data_,done]; rfl
   have wf' : σ.WF := by
     rw [← e]
     refine wf.hears pos (by split <;> decide) sized (by rw [data_]; exact size)
@@ -914,7 +1122,7 @@ theorem quiet_returns {a : Help} {args : List W} (at_ : At ρ s p) (wf : ρ.WF) 
         rw [List.map_map]
         refine List.map_congr_left fun i _ => ?_
         rw [Function.comp_apply,W.den,Val.buf,reply]
-      have inputs : args.map (W.den σ) = Abi.head (((s.mem.slice 0 h.memory).slice h.i h.n).den ρ) a.inputs := by
+      have inputs : args.map (W.den σ) = Abi.head (h.data.den ρ) a.inputs := by
         rw [← (Help.args_den wf args_).2]
         exact List.map_congr_left fun w m => agree.den (known w m)
       rw [List.cons_append,List.cons_append,List.map_cons,List.map_cons,List.map_append,results,inputs,W.den,ok,W.den,Val.buf,reply]
@@ -931,16 +1139,7 @@ theorem quiet_returns {a : Help} {args : List W} (at_ : At ρ s p) (wf : ρ.WF) 
     · rw [done]
       change (if b.exit.success then 1 else 0) :: o.rest.map (W.den ρ) = W.den σ (.var s.vars) :: o.rest.map (W.den σ)
       rw [W.den,ok,agree.words rest]
-    · refine (h.after_flat (u := h.quiet a args) _ rfl rfl).mpr ?_
-      change _ = ((s.mem.slice 0 h.memory).put h.out (heard s.vars h.words)).den σ
-      rw [Mem.put_den,Mem.slice_den,agree.mem mem,← at_.flat_mem h.flat]
-      by_cases none_ : h.words = 0
-      · rw [none_,memory_,none_]; rfl
-      · have fit := h.fits none_
-        rw [heard_den (m := EVM.slice p.cpu.memory 0 h.memory) (d := q.returnData) (off := h.out)
-            (by rw [whole]; exact fit) h.words_lt reply (by rw [range,memory_]),
-          put_back (by rw [whole]; exact fit) (by rw [List.length_take]; omega)]
-        exact memory_
+    · exact h.remains at_ path scope st agree wf' reply memory_ range
     · exact reply.symm
     · obtain ⟨h1,h2,h3,h4,h5,h6,h7,h8,h9,h10,h11,h12,h13⟩ := links
       refine ⟨by rw [same]; exact h1,by rw [same]; exact h2,by rw [same]; exact h3,calm.depth.trans h4,by rw [same]; exact h5,

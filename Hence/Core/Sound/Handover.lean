@@ -22,9 +22,9 @@ def isWay (sig : String) : Exec.Way → Bool
   | _ => false
 
 /-- Every path of the method `sig` that succeeds ends at `at_`, and no path of another one does. `cost` bounds the
-    price of the former. -/
+    price of the former. Calls are properly encoded. -/
 def arrives (P : Package) (sig : String) (at_ cost steps : Nat) : Bool :=
-  P.spec.methods.any (·.canonical == sig) &&
+  P.spec.decoding == {} && P.spec.methods.any (·.canonical == sig) &&
   P.spec.methods.all (fun m => m.canonical == sig || EVM.methodID m.canonical != EVM.methodID sig) &&
   (Exec.ways P.spec).all fun w => match Exec.exec P.text steps (w.route P.spec).start with
     | .error _ => false
@@ -77,7 +77,7 @@ theorem arrives_sound {sig : String} {at_ cost steps : Nat} (ok : arrives P sig 
     (go : Steps (start j f) q) (stop : step q = .halt (.returned d) left) :
     if Selects f.data sig then q.cpu.pc = at_ ∧ q.cpu.stack.length ≤ 1000 ∧ f.gas ≤ left + cost else q.cpu.pc ≠ at_ := by
   simp only [arrives,Bool.and_eq_true,List.any_eq_true,List.all_eq_true,beq_iff_eq,Bool.or_eq_true,bne_iff_ne] at ok
-  obtain ⟨⟨known,apart_⟩,each⟩ := ok
+  obtain ⟨⟨⟨_,known⟩,apart_⟩,each⟩ := ok
   have wf := Exec.entry_wf (f := f) ready phys funds ether size
   obtain ⟨w,mem,facts,_⟩ := Exec.ways_cover P (Exec.entryVal asked j f)
   have sel := way_selects known apart_ mem facts

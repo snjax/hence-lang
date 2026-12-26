@@ -21,7 +21,7 @@ theorem _root_.Hence.Core.Succession.Checked.second (h : C.Checked) (own : Own m
     rw [← seat,← seats_word h.seatAfter at_.phase.2.1]; rfl
   have later : C.upgrade.number < seatOf j me >>> 160 := by rw [word,seated_shift x.isLt]; exact Nat.lt_succ_self _
   have here : seated j me = x := by unfold seated; rw [word]; exact seated_address x
-  have stay (p : C.new.Passes asked j f s a s) (back : a.pending = j) :
+  have stay (p : C.new.Passes .own asked j f s a s) (back : a.pending = j) :
       ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) (.second x was s) t ∧ C.Does asked j f a (.second x was s) t :=
     ⟨.second x was s,by rw [back]; exact ⟨code,tick,there,native',seat,left,old,at_⟩,.second (.refl _ _),.second p⟩
   have bits : ¬ Collides H C.new.layout.risk asked := by
@@ -31,14 +31,14 @@ theorem _root_.Hence.Core.Succession.Checked.second (h : C.Checked) (own : Own m
   obtain ⟨a',ran',relay⟩ := full.resolve_right fun lost => by have := lost.run; rw [ran] at this; cases this
   obtain rfl : a' = a := Option.some.inj (ran'.symm.trans ran)
   -- The second version has answered.
-  have answered {G : Nat} {b : Outcome} (paid : f.gas ≤ G + (moving f.data.length + 2156) + 2600)
+  have answered {G : Nat} {b : Outcome} (paid : f.gas ≤ G + Toll.own.before.den f.data.length + 2600)
       (child : run (lentWorld (glance j me seatSlot) x) (relayed f x f.data G) = some b)
       (asks : ∀ h ∈ hashed (lentWorld (glance j me seatSlot) x) (start (lentWorld (glance j me seatSlot) x)
         (relayed f x f.data G)),h ∈ hashed j (start j f))
       (fine : Sane j f → Sane (lentWorld (glance j me seatSlot) x) (relayed f x f.data G))
       (ends : (a'.exit = passed b.exit.success (returned (glance j me seatSlot) x b) (World.Calls.data b.exit) ∧
           a'.pending = if a'.exit.success then returned (glance j me seatSlot) x b else j) ∨
-        (G/64 + b.gasLeft < moving (World.Calls.data b.exit).length + 32 ∧ a'.exit = .exception ∧ a'.pending = j)) :
+        (G/64 + b.gasLeft < Toll.own.after.den (World.Calls.data b.exit).length ∧ a'.exit = .exception ∧ a'.pending = j)) :
       ∃ t, C.At asked me a'.pending t ∧ C.Later me (blockTime j) (.second x was s) t ∧ C.Does asked j f a' (.second x was s) t := by
     have mine : (lentWorld (glance j me seatSlot) x).ledger = j.ledger := rfl
     obtain ⟨b',t,ran₂,_,_,meets,ready⟩ := guest (me := me) (j := lentWorld (glance j me seatSlot) x)
@@ -135,7 +135,7 @@ private theorem taken (h : C.Checked) (own : Own me f) (native : precompile me =
   have codeK : q.journal.ledger.code = j.ledger.code := go.code
   have clock : blockTime (lentWorld q.journal x) = blockTime j := congrArg Fin.val kept.time
   have inputs : (C.upgrade.mover C.keep).inputs = [{name := "next", ty := .address, wire := .address}] := rfl
-  have ⟨sel,read_,target⟩ := handed_input (p := C.mover.spec) (by rw [h.move]; rfl) h.name inputs chosen long
+  have ⟨sel,read_,target⟩ := handed_input (p := C.mover.spec) (by rw [h.move]; rfl) h.name inputs chosen long (by rw [h.move]; rfl)
   rw [word] at read_
   have price : C.mover.claim (handed f.data) = (C.mover.gas.lookup C.sig).getD 0 := by
     unfold Package.claim; rw [target]; dsimp only; rw [h.name]

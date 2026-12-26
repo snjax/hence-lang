@@ -103,7 +103,7 @@ Meaning: `address` in [`Ty`](../../Hence/Core/Spec/Syntax.lean), the numbers bel
 
 ## Bytes and texts
 
-`bytes32` holds 32 bytes, such as a hash that somebody else has computed. `bytes32("USD")` is the text in quotes with zeros behind it, as in Solidity. A `bytes32` can be stored, compared and used as a key. It is no number, and it cannot be written with hexadecimal digits yet.
+`bytes32` holds 32 bytes, such as a hash that somebody else has computed. `bytes32("USD")` is the text in quotes with zeros behind it, as in Solidity. A `bytes32` can be stored, compared and used as a key. It is no number, and `0x` with 64 hexadecimal digits is one, such as the hash of a role.
 
 `String[n]` is a text of at most `n` bytes. The limit is a part of the protocol: a longer argument reverts. In the storage it has at most 992 bytes. A text can be compared with `==`, and it can be assigned where the limit is not smaller. Nothing else is possible with it: no length, no order, and no joining of two texts.
 

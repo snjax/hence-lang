@@ -152,7 +152,6 @@ Rejected  source
 ```
 
 * **A failed call to another contract gives no data,** and what that contract said is lost. So `require call token.transfer(to, n) else NotPaid()` gives `NotPaid()` if the token answers `false`, and no data if the token reverts.
-* **The short forms `receive`, `pay` and `send` cannot name an error.** Write the call itself, as in the line above.
 * **An error whose values have no value gives no data.** The same holds if one does not fit its type.
 
 Meaning: [`Reason.eval`](../../Hence/Core/Spec/Meaning.lean) computes the data.

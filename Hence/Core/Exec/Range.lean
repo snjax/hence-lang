@@ -606,10 +606,50 @@ theorem W.cond_den (wf : ρ.WF) (w : W) :
   | case5 a b => simp only [↓reduceIte,den,Bin.eval,flag_zero,ne_eq,gt_iff_lt]
   | case6 => simp only [↓reduceIte]
 
+/-- The term without the summands that the path makes zero. -/
+def W.bare (path : List Fact) : W → W
+  | .bin .add a b => if (b.range path 8).2 = 0 then a.bare path else if (a.range path 8).2 = 0 then b.bare path else .bin .add a b
+  | w => w
+
+theorem W.bare_den (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) (w : W) : (w.bare path).den ρ = w.den ρ := by
+  fun_induction W.bare path w with
+  | case1 a b zero ih =>
+    have := (b.range_has wf holds 8).2
+    rw [ih,den,Bin.eval,show b.den ρ = 0 by omega,Nat.add_zero,Nat.mod_eq_of_lt (den_lt wf a)]
+  | case2 a b _ zero ih =>
+    have := (a.range_has wf holds 8).2
+    rw [ih,den,Bin.eval,show a.den ρ = 0 by omega,Nat.zero_add,Nat.mod_eq_of_lt (den_lt wf b)]
+  | case3 => rfl
+  | case4 => rfl
+
+/-- A term compared with itself, up to summands that the path makes zero. -/
+def W.itself (path : List Fact) : W → Option Bool
+  | .bin .lt a b | .bin .gt a b => if a.bare path = b.bare path then some false else none
+  | .bin .eq a b => if a.bare path = b.bare path then some true else none
+  | _ => none
+
+theorem W.itself_den (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) {c : W} {b : Bool}
+    (h : c.itself path = some b) : (Fact.test c b).holds ρ := by
+  unfold itself at h
+  split at h
+  all_goals first
+    | (split at h
+       · next same =>
+         cases h
+         have := congrArg (W.den ρ) same
+         rw [bare_den wf holds,bare_den wf holds] at this
+         simp only [Fact.holds,den,Bin.eval,flag,this]
+         simp
+       · cases h)
+    | cases h
+
 /-- The value of a condition where the path already determines it. -/
 def W.decided (path : List Fact) (c : W) : Option Bool :=
   if .test c true ∈ path then some true else
   if .test c false ∈ path then some false else
+  match c.itself path with
+  | some b => some b
+  | none =>
   let r := c.range path 8
   if r.2 = 0 then some false else if r.1 ≠ 0 then some true else none
 
@@ -621,6 +661,8 @@ theorem W.decided_den (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f
   · next m => cases h; exact holds _ m
   split at h
   · next m => cases h; exact holds _ m
+  split at h
+  · next b' same => cases h; exact W.itself_den wf holds same
   dsimp only at h
   split at h
   · next z => cases h; have := r.2; rw [z] at this; exact Nat.le_zero.mp this
@@ -698,6 +740,37 @@ theorem W.apart_ne (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.ho
     have := congrArg (b.inRecord.1.den ρ ^^^ ·) same
     simpa only [← Nat.xor_assoc,Nat.xor_self,Nat.zero_xor] using this
   · exact W.unlike_ne wf holds h
+
+/-- The number that a fact of the path gives this term, or the term itself. -/
+def W.settled (path : List Fact) (w : W) : W :=
+  (path.findSome? fun
+    | .test (.bin .eq a (.lit n)) true => if a = w then some (.lit n) else none
+    | .blank => match w with | .sel 0 _ => some (.lit 0) | _ => none
+    | _ => none).getD w
+
+theorem W.settled_den {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) (w : W) : (w.settled path).den ρ = w.den ρ := by
+  unfold settled
+  cases h : path.findSome? _ with
+  | none => rfl
+  | some v =>
+    obtain ⟨x,mem,h⟩ := List.exists_of_findSome?_eq_some h
+    split at h
+    · next a n =>
+      split at h
+      · next same =>
+        cases h
+        subst same
+        have here := holds _ mem
+        change flag (a.den ρ = (W.lit n).den ρ) ≠ 0 at here
+        by_cases e : a.den ρ = (W.lit n).den ρ
+        · exact e.symm
+        · exact absurd (if_neg e) here
+      · cases h
+    · split at h
+      · cases h
+        exact (holds _ mem _).symm
+      · cases h
+    · cases h
 
 /-- `base` reads the store below the listed writes. An undecided key
 comparison becomes an explicit choice in the resulting term. -/

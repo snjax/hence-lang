@@ -31,12 +31,12 @@ theorem Offered.agreed {b c : World.Kind × Nat × Bytes} {f g : Flow} (same : b
   rw [ite_eq_left (show Agreed b c from same)]; exact rest
 
 theorem Offered.opened {s : State} {us : List Update} {to v : Nat} {name : String} {ins outs : List Slot}
-    {view pay : Bool} {args : List Nat} {trust : Trust} {k : State → Reply → Flow}
+    {view pay wide : Bool} {args : List Nat} {trust : Trust} {k : State → Reply → Flow}
     (state : commit P.spec false s us = .ok t) (valid : Valid P.spec s)
     (same : a = (if view then .staticCall else .call v,to,
       EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args)) (is : W t) :
-    Offered P a ms W (Spec.opened ms (.call to v ⟨name,ins,outs,view,pay⟩ args trust) k (commit P.spec false s us)) :=
-  ⟨.call to v ⟨name,ins,outs,view,pay⟩ args trust,t,k,by rw [state]; rfl,congrArg some same.symm,
+    Offered P a ms W (Spec.opened ms (.call to v ⟨name,ins,outs,view,pay,wide⟩ args trust) k (commit P.spec false s us)) :=
+  ⟨.call to v ⟨name,ins,outs,view,pay,wide⟩ args trust,t,k,by rw [state]; rfl,congrArg some same.symm,
     commit_valid state (.inr valid),is⟩
 end
 
@@ -48,7 +48,7 @@ theorem offers_open {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Bytes}
     (old : l.before.map (·.heard σ) = os) (hs : l.since.map (·.heard σ) = cs) (tables : l.tables σ s = u)
     (rs : ∀ t, W t → Wrote P σ rows u t) (long : ¬ lacks m low σ)
     (agree : passed P.spec (fun f => Offered P a ms W (play nothing .stuck cs f)) os
-      (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
+      (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Offers P m low rows σ s := by
   subst is open_ old hs tables
   unfold Leaf.Offers

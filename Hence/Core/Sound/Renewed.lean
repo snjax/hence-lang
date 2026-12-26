@@ -21,7 +21,7 @@ def site : Address := ⟨0xc0de00000000000000000002,by decide⟩
     deployed the second version. -/
 def request (j : State) (who : Address) : Entrance :=
   let data := EVM.write 4 (EVM.methodID C.sig) ++ EVM.write 32 site.val
-  ⟨install site C.new.runtime j,⟨Sample.place,Sample.place,who,0,data,C.need,false⟩⟩
+  ⟨{install site C.new.runtime j with depth := 0},⟨Sample.place,Sample.place,who,0,data,C.need,false⟩⟩
 
 /-- The first version can be created with these arguments, and `who` can then upgrade it. -/
 structure Renewed (init : Bytes) (need : Nat) (x : Sample) (who : Address) : Prop where
@@ -45,7 +45,7 @@ theorem ticks_sound {P : Package} {now : Nat} (h : ticks P now = true) : P.Ticks
 /-- Computed: the upgrade succeeds. -/
 def renews (init : Bytes) (need : Nat) (x : Sample) (who : Address) : Bool :=
   let now := blockTime x.world
-  x.founds C.base.whole init need && ticks C.old now && ticks C.new now && ticks C.mover now && decide (C.need < 2^64) &&
+  x.founds C.base.whole init need && ticks C.old now && ticks C.new now && ticks C.mover now && decide (C.need ≤ allowance 0) &&
   match birth (H := Hash.keccak) (x.order C.base.whole init need) (C.base.whole.initcode init (x.order C.base.whole init need)) with
   | some (.created j) =>
     let i := C.request j who

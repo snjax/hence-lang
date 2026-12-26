@@ -684,6 +684,34 @@ Here a number has to stand, and this value is a condition, an address or a text.
   }
 ```
 
+### `expected gas`
+
+After `with`, a payment names the gas that existing code passes on, and the word `gas` ends the form. Code of this compiler always
+passes all gas, so there the payment has no `with`.
+
+```diff
+  contract A {
+    external pay(to: address) {
+-     send(to, 1) with 2300
++     send(to, 1)
+    }
+  }
+```
+
+### `a payment with a limit of gas describes code that exists already. The compiler always passes all gas`
+
+`send(to, n) with 2300 gas` describes `transfer` and `send` of Solidity in a contract that someone else compiled. The compiler gives a
+receiver all the gas that is left, so it builds only the payment without `with`.
+
+```diff
+  contract A {
+    external pay(to: address) {
+-     send(to, 1) with 2300 gas
++     send(to, 1)
+    }
+  }
+```
+
 ### `expected a condition`
 
 `require`, `if` and `where` take a comparison or a `bool`. A number does not count as true.
@@ -3713,7 +3741,7 @@ The source is accepted, and the proof about the bytecode has an open condition. 
 | `no creation of … that succeeds was found` | The search tried some arguments. Give one that works with `--example`. If there is none, the constructor contradicts an invariant |
 | `… writes an entry, and nothing in the text of the source keeps its key within the type of the key` | Give the parameter the type of the key |
 | `the constructor of … reads the block time or makes a call, which a contract that another one creates cannot do yet` | Set the time in a method, or create the contract from outside |
-| `a path takes more than … steps. The loops of a constructor are followed round by round` | The constructor computes a root. Take it as an argument and require that it is the right one |
+| `a path takes more than … steps or too much work. A loop is followed round by round here, and it may have no end` | The constructor computes a root. Take it as an argument and require that it is the right one |
 | `… takes no ether any more` | This is no refusal. The report of an upgrade lists what callers of the old version lose. Declare the method `payable` if they rely on it |
 | `… is not a view any more` | This is no refusal either. A contract that calls the method inside of a view fails after the upgrade |
 
@@ -3733,6 +3761,10 @@ The source is accepted, and the proof about the bytecode has an open condition. 
 | `the hints belong to a different …` | Files of two packages are mixed |
 | `hints.json does not describe a package: …` | The file was changed, or another version of Hence wrote it. Build again |
 | `the loop at pc … of … has no annotation` | The same |
+| `` … hashes the key before its slot, as Solidity does, and … the slot before its key, as Vyper does. One contract can have only one of the two orders here. Correct `map` of the wrong one in the layout of hints.json `` | Only hints from another tool than `hence build` can say this. A compiler uses one order for the whole contract, so one of the two is wrong. Code that really has both, which inline assembly can do, cannot be proved yet |
+| `the mapping of … has the order …. There are key-slot, as in Solidity, and slot-key, as in Vyper` | The same: correct `map` in the layout of `hints.json` |
+| `a named input has words, a text or bytes: …` | `named` in the layout of `hints.json` lists the inputs whose keccak the code holds as a constant, each as `{"words": [...]}`, `{"text": "..."}` or `{"bytes": "0x..."}`. `hence import` writes them so; correct the entry |
+| `a named input has a word of more than 32 bytes: …` | The same: each of its `words` is a number below 2^256 |
 | `the creation code does not install runtime.hex` | The two files belong to different builds |
 | `abi.json is not the interface of the source` | The file was changed after the build |
 | `the code is shorter than its prologue` | `runtime.hex` was changed after the build |
@@ -3754,6 +3786,27 @@ The source is accepted, and the proof about the bytecode has an open condition. 
 | `a version that replaces another one cannot call other contracts or have loops yet` | Leave out the call or the root in the new version |
 | `a version that replaces another one cannot use a library yet` | Build it without `--library` |
 
+### Code that exists already
+
+These words and files are for [contracts that somebody else has compiled](existing-code.md).
+
+| Message | Cause and repair |
+| --- | --- |
+| `expected short or wide` | `decodes` says how the code reads its input: `decodes short`, `decodes wide` or both. `hence import` finds the right words in the bytes |
+| `short twice` | Write the word once |
+| `wide twice` | Write the word once. `wide` covers `wide answers` already |
+| `second line about decoding` | One line `decodes …` has all the words |
+| `` `decodes` describes code that exists already. The compiler always checks the length and the types of calldata `` | Remove the line. A contract that Hence compiles does not need it |
+| `` `else invalid` describes code that exists already. The compiler never writes INVALID `` | Give the condition another reason, or none |
+| `` `its reason` stands only behind a call. Write `let ok = call …(…) else its reason`, then `require ok` `` | It passes on the data with which the other contract has refused, so there has to be a call. A `require` has a text or an error of its own |
+| `the reason behind this call cannot be compiled yet` | `verify` can prove it for code that exists. For a contract that Hence compiles, leave the reason out |
+| `a package of a proxy has …, and its hints describe this code` | Either the file `implementation.hex` or its description in `hints.json` is missing. Link the package again with `--proxy` |
+| `the hints belong to a different implementation` | `implementation.hex` was changed after the package was linked |
+| `` a version with `upgradeable by` or `upgrade from` has its own way to other code, and no proxy in front of it `` | Describe the code behind the proxy without these words |
+| `a contract with upgrades or behind a proxy is always checked as a whole` | Leave out `--only`, `--part` and `--since` |
+| `the theorem has another proxy than the package` | The certificate and the files differ. This is a fault of Hence, so [report it](troubleshooting.md#report-a-problem) |
+| `the theorem has other fields in the code than the package` | The same |
+
 ## Options
 
 [Commands](cli.md) has all options. Those that leave out a part of the proof, `--only`, `--part` and `--since`, are for work on the engine and exist only in `scripts/core.py` of a checkout.
@@ -3774,7 +3827,6 @@ The source is accepted, and the proof about the bytecode has an open condition. 
 | `--since is for verify, a new package has no earlier version` | Leave it out |
 | `--since needs a package of the same source, use --only for another one` | `--since` leaves out the paths that are the same in both packages |
 | `--since needs a package with the same hints, but these differ: …` | Verify the whole package |
-| `a contract with upgrades is always checked as a whole` | Leave out `--only`, `--part` and `--since` |
 | `--clock belongs to a --package` | A property of a source holds for every time |
 
 ## Properties and packages

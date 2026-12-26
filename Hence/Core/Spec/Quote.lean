@@ -23,6 +23,7 @@ deriving instance Lean.ToExpr for Spec.Rule
 deriving instance Lean.ToExpr for Spec.Invariant
 deriving instance Lean.ToExpr for Spec.Event
 deriving instance Lean.ToExpr for Spec.ErrorDecl
+deriving instance Lean.ToExpr for Spec.Decoding
 deriving instance Lean.ToExpr for Spec
 
 end Hence.Core

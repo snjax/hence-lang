@@ -404,7 +404,7 @@ end
 structure Leaf where
   state : Sym
   kind : Kind
-  data : Mem
+  data : Out
   /-- Such a path ends at the head of a loop, or at a call that leaves methods open,
   and not with the frame. -/
   owed : Option Owed := none
@@ -435,7 +435,7 @@ def Sym.arrive (c : Cut) (s : Sym) : Except String (Loop × Leaf) :=
     | some now, some args =>
       let u := s.enter c x args
       if s.within s.vars ∧ u.within u.vars then
-        .ok (⟨c,s,u,args,false⟩,⟨{s with cost := u.cost, need := u.need},.fault,[],some (.start c now)⟩)
+        .ok (⟨c,s,u,args,false⟩,⟨{s with cost := u.cost, need := u.need},.fault,.parts [],some (.start c now)⟩)
       else .error s!"pc {s.pc}: scope of a loop"
     | _, _ => .error s!"pc {s.pc}: the invariant names a word that is not there"
 
@@ -504,7 +504,7 @@ def Loop.close (h : Loop) (t : Sym) : Except String Leaf :=
   | some x, some now =>
     if x = (h.head.stack,h.head.mem) ∧ t.alike h.from_ ∧ t.asks.all (· ∈ h.from_.asks) ∧
         t.cost ≤ h.head.cost + h.cut.price ∧ t.need ≤ max h.head.need (h.head.cost + h.cut.price) then
-      .ok ⟨{t with cost := 0, need := 0},.fault,[],
+      .ok ⟨{t with cost := 0, need := 0},.fault,.parts [],
         some (.round h.cut now h.args (max (t.cost - h.head.cost) (if t.need ≤ h.head.need then 0 else t.need - h.head.cost)))⟩
     else .error s!"pc {t.pc}: {h.differs t x}"
   | _, _ => .error s!"pc {t.pc}: a word of the loop is missing after a round"
@@ -514,19 +514,29 @@ def Loop.meet (h : Loop) (t : Sym) : Except String Leaf :=
   match t.clear h.cut.vars h.from_.vars, looks h.from_.vars t.stack t.mem h.cut.args with
   | some x, some now =>
     if x = (h.head.stack,h.head.mem) ∧ t.alike h.from_ ∧ t.cost ≤ h.from_.cost ∧ t.need ≤ h.head.need then
-      .ok ⟨{t with cost := h.head.cost, need := h.head.need},.fault,[],some (.start h.cut now)⟩
+      .ok ⟨{t with cost := h.head.cost, need := h.head.need},.fault,.parts [],some (.start h.cut now)⟩
     else .error s!"pc {t.pc}: paths that shall go on as one differ, {h.parts t x}"
   | _, _ => .error s!"pc {t.pc}: a word is missing where paths meet"
 
-def returns (t : Sym) : List Loop → Option (Except String Leaf)
+def closes (t : Sym) : List Loop → Option (Except String Leaf)
   | [] => none
-  | h :: hs => if h.similar t then some (if h.waits then h.meet t else h.close t) else returns t hs
+  | h :: hs => if h.similar t then some (if h.waits then h.meet t else h.close t) else closes t hs
+
+/-- Whether `t` stands before a loop that this path has been through already, and not at the end of a round of it. The first
+round of an outer loop can run through the inner one before the outer one begins, see `Code.headAt`. -/
+def afresh (t : Sym) (hs : List Loop) : Bool :=
+  (hs.filter (·.cut.pc = t.pc)).length = 1 && (hs.takeWhile (·.cut.pc ≠ t.pc)).any (0 < ·.cut.bound)
+
+def returns (t : Sym) (hs : List Loop) : Option (Except String Leaf) :=
+  match closes t hs with
+  | some (.error e) => if afresh t hs then none else some (.error e)
+  | r => r
 
 /-- What a first arrival has checked. -/
 structure Loop.Made (h : Loop) (l : Leaf) : Prop where
   clear : h.from_.clear h.cut.vars h.from_.vars = some (h.head.stack,h.head.mem)
   now : ∃ now, looks h.from_.vars h.from_.stack h.from_.mem h.cut.args = some now ∧
-    l = ⟨{h.from_ with cost := h.head.cost, need := h.head.need},.fault,[],some (.start h.cut now)⟩
+    l = ⟨{h.from_ with cost := h.head.cost, need := h.head.need},.fault,.parts [],some (.start h.cut now)⟩
   args : looks h.from_.vars h.head.stack h.head.mem h.cut.args = some h.args
   head : h.head = h.from_.enter h.cut (h.head.stack,h.head.mem) h.args
   before : h.from_.within h.from_.vars = true
@@ -548,7 +558,7 @@ theorem arrive_made {c : Cut} {s : Sym} {h : Loop} {l : Leaf} (e : s.arrive c = 
 structure Loop.Closed (h : Loop) (t : Sym) (l : Leaf) : Prop where
   clear : t.clear h.cut.vars h.from_.vars = some (h.head.stack,h.head.mem)
   now : ∃ now g, looks h.from_.vars t.stack t.mem h.cut.args = some now ∧
-    l = ⟨{t with cost := 0, need := 0},.fault,[],some (.round h.cut now h.args g)⟩
+    l = ⟨{t with cost := 0, need := 0},.fault,.parts [],some (.round h.cut now h.args g)⟩
   alike : t.alike h.from_ = true
   asks : ∀ a ∈ t.asks, a ∈ h.from_.asks
   cost : t.cost ≤ h.head.cost + h.cut.price
@@ -567,7 +577,7 @@ theorem close_closed {h : Loop} {t : Sym} {l : Leaf} (e : h.close t = .ok l) : h
 structure Loop.Met (h : Loop) (t : Sym) (l : Leaf) : Prop where
   clear : t.clear h.cut.vars h.from_.vars = some (h.head.stack,h.head.mem)
   now : ∃ now, looks h.from_.vars t.stack t.mem h.cut.args = some now ∧
-    l = ⟨{t with cost := h.head.cost, need := h.head.need},.fault,[],some (.start h.cut now)⟩
+    l = ⟨{t with cost := h.head.cost, need := h.head.need},.fault,.parts [],some (.start h.cut now)⟩
   alike : t.alike h.from_ = true
   cost : t.cost ≤ h.from_.cost
   need : t.need ≤ h.head.need
@@ -582,12 +592,12 @@ theorem meet_met {h : Loop} {t : Sym} {l : Leaf} (e : h.meet t = .ok l) : h.Met 
     exact ⟨cl,⟨now,lo,rfl⟩,al,co,ne⟩
   · contradiction
 
-theorem returns_some {t : Sym} {hs : List Loop} {l : Leaf} (e : returns t hs = some (.ok l)) :
+theorem closes_some {t : Sym} {hs : List Loop} {l : Leaf} (e : closes t hs = some (.ok l)) :
     ∃ pre h outer, hs = pre ++ h :: outer ∧ (h.waits = false ∧ h.Closed t l ∨ h.waits = true ∧ h.Met t l) := by
   induction hs with
   | nil => contradiction
   | cons h hs ih =>
-    unfold returns at e
+    unfold closes at e
     split at e
     · refine ⟨[],h,hs,rfl,?_⟩
       have e := Option.some.inj e
@@ -596,6 +606,13 @@ theorem returns_some {t : Sym} {hs : List Loop} {l : Leaf} (e : returns t hs = s
       · next w => exact .inl ⟨Bool.eq_false_iff.mpr w,close_closed e⟩
     · obtain ⟨pre,g,outer,rfl,ok⟩ := ih e
       exact ⟨h :: pre,g,outer,rfl,ok⟩
+
+theorem returns_some {t : Sym} {hs : List Loop} {l : Leaf} (e : returns t hs = some (.ok l)) :
+    ∃ pre h outer, hs = pre ++ h :: outer ∧ (h.waits = false ∧ h.Closed t l ∨ h.waits = true ∧ h.Met t l) := by
+  unfold returns at e
+  split at e
+  · split at e <;> cases e
+  · exact closes_some e
 
 section
 variable [H : Hash] {ρ σ : Val} {p : Process} {s t : Sym} {h : Loop} {l : Leaf} {hs : List Loop}

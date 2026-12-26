@@ -11,6 +11,73 @@ open EVM (Bytes Hash modulus)
 open World hiding Bytes
 open World.Calls World.Execution Storage
 
+/-! ### Prices -/
+
+/-- A price that depends on how many bytes are passed on. -/
+structure Fee where
+  base : Nat := 0
+  copies : Nat := 0
+  /-- Copies begin at most here. -/
+  reach : Nat := 0
+  deriving DecidableEq, Repr, Inhabited
+
+def Fee.den (c : Fee) (n : Nat) : Nat := c.base + c.copies*(3 + 3*EVM.words n + EVM.memCost (c.reach + n))
+
+def Fee.le (a b : Fee) : Bool := decide (a.base ≤ b.base ∧ a.copies ≤ b.copies ∧ a.reach ≤ b.reach)
+
+def Fee.add (c : Fee) (n : Nat) : Fee := {c with base := c.base + n}
+
+def Fee.copy (c : Fee) (dst : Nat) : Fee := {c with copies := c.copies + 1, reach := max c.reach dst}
+
+def Fee.join (a b : Fee) : Fee := ⟨max a.base b.base,max a.copies b.copies,max a.reach b.reach⟩
+
+theorem memCost_mono {a b : Nat} (le : a ≤ b) : EVM.memCost a ≤ EVM.memCost b := by
+  have : EVM.words a ≤ EVM.words b := by unfold EVM.words; omega
+  unfold EVM.memCost
+  exact Nat.add_le_add (Nat.mul_le_mul_left 3 this) (Nat.div_le_div_right (Nat.pow_le_pow_left this 2))
+
+theorem Fee.le_den {a b : Fee} (h : a.le b = true) (n : Nat) : a.den n ≤ b.den n := by
+  have ⟨x,y,z⟩ := of_decide_eq_true h
+  unfold Fee.den
+  have := memCost_mono (Nat.add_le_add_right z n)
+  exact Nat.add_le_add x (Nat.mul_le_mul y (by omega))
+
+theorem Fee.add_den (c : Fee) (k n : Nat) : (c.add k).den n = c.den n + k := by unfold Fee.den Fee.add; dsimp only; omega
+
+theorem Fee.copy_den (c : Fee) (dst n : Nat) : c.den n + (3 + 3*EVM.words n + EVM.memCost (dst+n)) ≤ (c.copy dst).den n := by
+  unfold Fee.den Fee.copy
+  dsimp only
+  have a := memCost_mono (Nat.add_le_add_right (Nat.le_max_left c.reach dst) n)
+  have b := memCost_mono (Nat.add_le_add_right (Nat.le_max_right c.reach dst) n)
+  have two := Nat.mul_le_mul_left c.copies (show 3 + 3*EVM.words n + EVM.memCost (c.reach+n) ≤ 3 + 3*EVM.words n + EVM.memCost (max c.reach dst+n) by omega)
+  have one : 3 + 3*EVM.words n + EVM.memCost (dst+n) ≤ 3 + 3*EVM.words n + EVM.memCost (max c.reach dst+n) := by omega
+  rw [Nat.add_mul,Nat.one_mul]
+  exact Nat.le_trans (Nat.add_le_add (Nat.add_le_add_left two _) one) (Nat.le_of_eq (Nat.add_assoc _ _ _))
+
+theorem Fee.den_mono (c : Fee) {a b : Nat} (h : a ≤ b) : c.den a ≤ c.den b := by
+  unfold Fee.den
+  have w : EVM.words a ≤ EVM.words b := by unfold EVM.words; omega
+  have := memCost_mono (Nat.add_le_add_left h c.reach)
+  exact Nat.add_le_add_left (Nat.mul_le_mul_left _ (by omega)) _
+
+/-- What a frame pays that hands its call to other code: before the call for the calldata, without the price of the call
+itself, and behind it for the answer. -/
+structure Toll where
+  before : Fee
+  after : Fee
+  deriving DecidableEq, Repr, Inhabited
+
+/-- The fixed code of our own contracts, see `prologue`. -/
+def Toll.own : Toll := ⟨⟨2156,1,0⟩,⟨32,1,0⟩⟩
+
+theorem Toll.own_before (n : Nat) : Toll.own.before.den n = moving n + 2156 := by
+  unfold Fee.den moving Toll.own; dsimp only; rw [Nat.zero_add]; omega
+
+theorem Toll.own_after (n : Nat) : Toll.own.after.den n = moving n + 32 := by
+  unfold Fee.den moving Toll.own; dsimp only; rw [Nat.zero_add]; omega
+
+/-! ### The call -/
+
 variable [H : Hash] {j K : State} {f : Frame} {p : Process} {a : Outcome}
 
 /-- The world after the call, if the frame goes on. -/
@@ -103,14 +170,14 @@ theorem Steps.stalled {p q : Process} {t : Call} (a : Steps p q) (act : step q =
 
 /-- The frame arrives at the call with the arguments in memory. -/
 theorem relay {R : Bytes} {me : Address} {before : Nat} {after : Nat → Nat} {verdict : Bool → State → Bytes → Exit}
-    {world : State → State} {g pc w len : Nat} {st : List Nat} {m : Bytes} (native : precompile f.codeAt = false)
+    {world : State → State} {g pc w len q o oo : Nat} {st : List Nat} {m D : Bytes} (native : precompile f.codeAt = false)
     (owner : f.owner = me) (code : j.ledger.code f.codeAt = R) (same : K.ledger.code = j.ledger.code)
-    (go : Goes before (start j f) (put (start j f) g ⟨pc,g::w::0::len::0::0::st,m⟩ K))
-    (call : Byte (start j f) K pc 0xf4) (fits : len ≤ m.length) (ends : Closes R me (pc+1) st after verdict world)
+    (go : Goes before (start j f) (put {start j f with returnData := D} g ⟨pc,q::w::o::len::oo::0::st,m⟩ K)) (all : g ≤ q)
+    (call : Byte (start j f) K pc 0xf4) (fits : len = 0 ∨ o + len ≤ m.length) (ends : Closes R me (pc+1) st after verdict world)
     (no : ∀ J D, (verdict false J D).success = false) :
     let x : Address := Fin.ofNat (2^160) w
-    (∃ a, run j f = some a ∧ Relay j K f x (EVM.slice m 0 len) before after verdict world a) ∨
-      Lost j K f x (EVM.slice m 0 len) := by
+    (∃ a, run j f = some a ∧ Relay j K f x (EVM.slice m o len) before after verdict world a) ∨
+      Lost j K f x (EVM.slice m o len) := by
   intro x
   have opened : run j f = eval j (start j f) := by unfold run; exact ite_eq_right (by simp [native])
   have dead (h : ∃ r, Steps (start j f) r ∧ step r = .halt .exception 0) :
@@ -122,7 +189,7 @@ theorem relay {R : Bytes} {me : Address} {before : Nat} {after : Nat → Nat} {v
   cases go with
   | out r steps stop low => exact .inl ⟨_,dead ⟨r,steps,stop⟩,.short (Nat.lt_of_lt_of_le low (Nat.le_add_right _ _)) rfl⟩
   | on steps paid =>
-    obtain ⟨poor,deep,rich⟩ := delegate_step (p := start j f) (j := K) (g := g) (q := g) (a := w) (st := st) call fits
+    obtain ⟨poor,deep,rich⟩ := delegate_step (p := {start j f with returnData := D}) (j := K) (g := g) (q := q) (a := w) (o := o) (oo := oo) (st := st) call fits
     have fee : reachFee K x ≤ 2600 := by unfold reachFee; split <;> decide
     have paid : f.gas ≤ g + before := paid
     by_cases low : g < reachFee K x
@@ -142,12 +209,12 @@ theorem relay {R : Bytes} {me : Address} {before : Nat} {after : Nat → Nat} {v
       have came := entered_step act
       have start_ := (steps.eval j).trans (eval_enter came j)
       generalize size : g - reachFee K x = G at child back
-      have part : granted G g = G - G/64 := Nat.min_eq_right (by omega)
-      have mine : t.child = relayed f x (EVM.slice m 0 len) G := by
+      have part : granted G q = G - G/64 := Nat.min_eq_right (by omega)
+      have mine : t.child = relayed f x (EVM.slice m o len) G := by
         rw [child,part,slice_whole m fits]; rfl
       have much : f.gas ≤ G + before + 2600 := by omega
       rw [entry,mine] at start_
-      cases ran : run (lentWorld K x) (relayed f x (EVM.slice m 0 len) G) with
+      cases ran : run (lentWorld K x) (relayed f x (EVM.slice m o len) G) with
       | none =>
         rw [ran] at start_
         refine .inr ⟨opened.trans start_,?_,G,ran,fun s => ?_,fun other => ?_⟩
@@ -167,17 +234,17 @@ theorem relay {R : Bytes} {me : Address} {before : Nat} {after : Nat → Nat} {v
         change _ = eval j (resume t b) at start_
         rw [back] at start_ kept
         obtain ⟨q,left,go,world_,stop⟩ := ends {start j f with
-            returnData := data b.exit, observations := [⟨.delegateCall,relayed f x (EVM.slice m 0 len) G,b.exit,b.gasLeft⟩] ++ b.observed}
+            returnData := data b.exit, observations := [⟨.delegateCall,relayed f x (EVM.slice m o len) G,b.exit,b.gasLeft⟩] ++ b.observed}
           (G - (G - G/64) + b.gasLeft) (whole m) (returned K x b) b.exit.success
           ((congrFun (kept.trans same) _).trans code) owner
         have rest : G - (G - G/64) = G/64 := by omega
-        have asks : ∀ h ∈ Storage.hashed (lentWorld K x) (start (lentWorld K x) (relayed f x (EVM.slice m 0 len) G)),
+        have asks : ∀ h ∈ Storage.hashed (lentWorld K x) (start (lentWorld K x) (relayed f x (EVM.slice m o len) G)),
             h ∈ Storage.hashed j (start j f) := by
           have cheap := World.Execution.child_gas came
           have below := Storage.hashed_child (entry := j) act (by rw [mine]; exact run_native ran) cheap
           rw [entry,mine] at below
           exact fun h m => steps.asks h (below h m)
-        have sane : Sane j f → Sane (lentWorld K x) (relayed f x (EVM.slice m 0 len) G) := fun s => by
+        have sane : Sane j f → Sane (lentWorld K x) (relayed f x (EVM.slice m o len) G) := fun s => by
           have := (steps.fit s.start).enter act
           rwa [entry,mine] at this
         rcases go.ends stop j with e | ⟨less,e⟩
@@ -204,8 +271,8 @@ variable {R : Bytes} {n : Nat} {me : Address} {q : Process}
 theorem forwarded (F : Fronted R n) (own : Own me f) (native : precompile me = false) (code : j.ledger.code me = R)
     (later : n < seatOf j me >>> 160) :
     let K := glance j me seatSlot
-    let before := moving f.data.length + 2156
-    let after := fun k => moving k + 32
+    let before := Toll.own.before.den f.data.length
+    let after := Toll.own.after.den
     (∃ a, run j f = some a ∧ Relay j K f (seated j me) f.data before after passed id a) ∨
       Lost j K f (seated j me) f.data := by
   intro K before after
@@ -217,12 +284,12 @@ theorem forwarded (F : Fronted R n) (own : Own me f) (native : precompile me = f
   generalize f.gas - headPrice (j.warmSlot me seatSlot) (n < seatOf j me >>> 160) = g₁ at one
   obtain ⟨g₂,two⟩ := forward_goes (p := start j f) (g := g₁) (j := K) F code' (seatOf j me)
   have go : Goes before (start j f) _ := (one.trans two).more (by
-    change _ + (moving f.data.length + 18) ≤ moving f.data.length + 2156; omega)
-  have all := relay (K := K) (after := after) (verdict := passed) (world := id) (by rw [here]; exact native) owner code' rfl go
-    (F.byte (p := start j f) code' 44 0xf4 rfl) (Nat.le_refl _) (fun r g m J ok codeR _ => by
+    change _ + (moving f.data.length + 18) ≤ Toll.own.before.den f.data.length; rw [Toll.own_before]; omega)
+  have all := relay (D := []) (K := K) (after := after) (verdict := passed) (world := id) (by rw [here]; exact native) owner code' rfl go (Nat.le_refl _)
+    (F.byte (p := start j f) code' 44 0xf4 rfl) (.inr (by rw [Nat.zero_add]; exact Nat.le_refl _)) (fun r g m J ok codeR _ => by
       obtain ⟨q,left,go,world,stop⟩ := forward_ends (p := r) (g := g) (m := m) (j := J) F codeR (seatOf j me)
         (if ok then 1 else 0) (by cases ok <;> simp)
-      refine ⟨q,left,go,world,stop.trans ?_⟩
+      refine ⟨q,left,go.more (Nat.le_of_eq (Toll.own_after _).symm),world,stop.trans ?_⟩
       cases ok <;> rfl) (fun _ _ => rfl)
   rw [show EVM.slice (start j f).env.data 0 (start j f).env.data.length = f.data from slice_self _] at all
   exact all
@@ -241,13 +308,13 @@ theorem handed_over (F : Fronted R n) (own : Own me f) (native : precompile me =
   have code' : j.ledger.code f.codeAt = R := by rw [here]; exact code
   have same := go.code
   have codeK : q.journal.ledger.code f.codeAt = R := (congrFun same _).trans code'
-  have form : q = put (start j f) q.env.gas ⟨59,q.cpu.stack,q.cpu.memory⟩ q.journal := by
+  have form : q = put {start j f with returnData := q.returnData} q.env.gas ⟨59,q.cpu.stack,q.cpu.memory⟩ q.journal := by
     rw [← at_]; exact go.form
-  obtain ⟨g₂,M,two,fits,args⟩ := handover_goes (p := start j f) (g := q.env.gas) (m := q.cpu.memory) F codeK
+  obtain ⟨g₂,M,two,fits,args⟩ := handover_goes (p := {start j f with returnData := q.returnData}) (g := q.env.gas) (m := q.cpu.memory) F codeK
     (st := q.cpu.stack) (by omega)
   have go : Goes (cost + 39) (start j f) _ := (Goes.on (form ▸ go) paid).trans two
-  have all := relay (after := after) (verdict := settled n me) (world := (glance · me seatSlot)) (by rw [here]; exact native)
-    owner code' same go (F.byte (p := start j f) codeK 73 0xf4 rfl) fits (fun r g m J ok codeR ownerR => by
+  have all := relay (D := q.returnData) (after := after) (verdict := settled n me) (world := (glance · me seatSlot)) (by rw [here]; exact native)
+    owner code' same go (Nat.le_refl _) (F.byte (p := start j f) codeK 73 0xf4 rfl) (.inr (by rw [Nat.zero_add]; exact fits)) (fun r g m J ok codeR ownerR => by
       obtain ⟨q,left,go,world,stop⟩ := handover_ends (p := r) (g := g) (m := m) (j := J) F codeR (st := q.cpu.stack) (by omega)
         (if ok then 1 else 0) (by cases ok <;> simp)
       refine ⟨q,left,go,ownerR ▸ world,stop.trans ?_⟩

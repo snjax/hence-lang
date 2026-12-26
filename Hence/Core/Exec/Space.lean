@@ -53,6 +53,39 @@ theorem sumW_den (ρ : Val) (a b : Option W) (wf : ρ.WF) :
       rw [Nat.add_zero,Nat.mod_eq_of_lt (W.den_lt wf a)]
     | some b => simp only [sumW,rootDen,W.den,Bin.eval]
 
+/-- What is left of a sum without one of its terms. `none` in it is zero. -/
+def W.without (t : W) : W → Option (Option W)
+  | .bin .add a b => if .bin .add a b = t then some none else match W.without t a with
+    | some r => some (sumW r (some b))
+    | none => (W.without t b).map (sumW (some a))
+  | w => if w = t then some none else none
+
+theorem W.without_den (wf : ρ.WF) (t : W) : ∀ {w : W} {r : Option W}, W.without t w = some r → w.den ρ = (rootDen ρ r + t.den ρ) % modulus := by
+  have same {w : W} {r : Option W} (h : (if w = t then some none else none) = some r) : w.den ρ = (rootDen ρ r + t.den ρ) % modulus := by
+    split at h <;> cases h
+    next e => rw [e]; simp only [rootDen,Nat.zero_add]; exact (Nat.mod_eq_of_lt (W.den_lt wf t)).symm
+  intro w
+  induction w with
+  | bin op a b ha hb =>
+    intro r h
+    cases op with
+    | add =>
+      rw [W.without] at h
+      split at h
+      · next e => cases h; rw [e]; simp only [rootDen,Nat.zero_add]; exact (Nat.mod_eq_of_lt (W.den_lt wf t)).symm
+      split at h
+      · next q e =>
+        cases h
+        rw [W.den,Bin.eval,ha e,sumW_den ρ _ _ wf]
+        simp only [rootDen,Nat.mod_add_mod]
+        congr 1; omega
+      · obtain ⟨q,e,rfl⟩ := Option.map_eq_some_iff.mp h
+        rw [W.den,Bin.eval,hb e,sumW_den ρ _ _ wf]
+        simp only [rootDen,Nat.add_mod_mod,Nat.mod_add_mod]
+        congr 1; omega
+    | _ => exact same h
+  | _ => intro r h; exact same h
+
 /-- A word as a root and a distance from it, without regard to an overflow. -/
 def W.place : W → MemPos
   | .lit n => (none,n % modulus)
@@ -60,7 +93,10 @@ def W.place : W → MemPos
   | .bin .sub a b =>
     let x := a.place; let y := b.place
     if y.2 ≤ x.2 ∧ y.1 = none then (x.1,x.2-y.2) else
-    if y.2 ≤ x.2 ∧ y.1 = x.1 then (none,x.2-y.2) else (some (.bin .sub a b),0)
+    if y.2 ≤ x.2 ∧ y.1 = x.1 then (none,x.2-y.2) else
+    match (if y.2 ≤ x.2 then x.1.bind fun w => y.1.bind (W.without · w) else none) with
+    | some r => (r,x.2-y.2)
+    | none => (some (.bin .sub a b),0)
   | w => (some w,0)
 
 theorem W.place_den (wf : ρ.WF) (w : W) : w.den ρ = placeDen ρ w.place % modulus ∧ w.place.2 < modulus := by
@@ -103,6 +139,25 @@ theorem W.place_den (wf : ρ.WF) (w : W) : w.den ρ = placeDen ρ w.place % modu
         rw [ha.1,hb.1]; unfold placeDen
         rw [c.2]
         generalize rootDen ρ a.place.1 = r at *
+        generalize a.place.2 = x at *
+        generalize b.place.2 = y at *
+        unfold modulus at *; omega
+      split
+      · next r e =>
+        split at e
+        case isFalse => cases e
+        next le =>
+        obtain ⟨w,ew,e⟩ := Option.bind_eq_some_iff.mp e
+        obtain ⟨t,et,e⟩ := Option.bind_eq_some_iff.mp e
+        have left := W.without_den wf t e
+        refine ⟨?_,by dsimp only; omega⟩
+        change (a.den ρ + modulus - b.den ρ) % modulus = (rootDen ρ r + (a.place.2 - b.place.2)) % modulus
+        rw [ha.1,hb.1]; unfold placeDen
+        rw [ew,et,show rootDen ρ (some w) = W.den ρ w from rfl,show rootDen ρ (some t) = W.den ρ t from rfl,left]
+        have := W.den_lt wf t
+        have lt' := hb.2
+        generalize W.den ρ t = u at *
+        generalize rootDen ρ r = q at *
         generalize a.place.2 = x at *
         generalize b.place.2 = y at *
         unfold modulus at *; omega
@@ -177,6 +232,61 @@ theorem W.span_has (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) {x : W} {o 
   split at h <;> cases h
   exact ⟨x.den ρ-(x.range path 8).1,List.mem_range.mpr (by omega),by omega⟩
 
+/-- Zero or one, whatever is in it. -/
+def W.flagged : W → Bool
+  | .un .iszero _ | .bin .lt .. | .bin .gt .. | .bin .slt .. | .bin .sgt .. | .bin .eq .. => true
+  | _ => false
+
+theorem W.flagged_den {w : W} (h : w.flagged = true) : w.den ρ = 0 ∨ w.den ρ = 1 := by
+  have bit (p : Prop) [Decidable p] : flag p = 0 ∨ flag p = 1 := by unfold flag; split <;> simp
+  unfold W.flagged at h
+  split at h <;> first | contradiction | (rw [W.den]; exact bit _)
+
+/-- `x = (a ^ b)*c` or with `a` and `b` in the other order, where `c` is zero or one: then `x ^ b` is `a` or `b`. -/
+def W.picked (d c : W) : W → Option W
+  | .bin .xor a b => if c.flagged then if b = d then some (.ite c a b) else if a = d then some (.ite c b a) else none else none
+  | _ => none
+
+/-- `(a ^ b)*c ^ b`, a choice without a jump. Vyper writes the smaller one of two numbers this way, and so do many libraries. -/
+def W.chosen (d : W) : W → Option W
+  | .bin .mul p q => (W.picked d p q).orElse fun _ => W.picked d q p
+  | _ => none
+
+theorem W.picked_den (wf : ρ.WF) {d c x r : W} (h : W.picked d c x = some r) : r.den ρ = (c.den ρ * x.den ρ) % modulus ^^^ d.den ρ := by
+  unfold W.picked at h
+  split at h
+  · next a b =>
+    split at h
+    case isFalse => cases h
+    next one =>
+    have small := Nat.xor_lt_two_pow (W.den_lt wf a) (W.den_lt wf b)
+    have here : (W.bin .xor a b).den ρ = a.den ρ ^^^ b.den ρ := by rw [W.den,Bin.eval]
+    rw [here]
+    split at h
+    · next e =>
+      cases h; subst e; rw [W.den]
+      rcases W.flagged_den (ρ := ρ) one with z | z <;> rw [z]
+      · simp
+      · rw [Nat.one_mul,Nat.mod_eq_of_lt small,Nat.xor_assoc,Nat.xor_self,Nat.xor_zero]; rfl
+    split at h
+    · next e =>
+      cases h; subst e; rw [W.den]
+      rcases W.flagged_den (ρ := ρ) one with z | z <;> rw [z]
+      · simp
+      · rw [Nat.one_mul,Nat.mod_eq_of_lt small,Nat.xor_comm (a.den ρ),Nat.xor_assoc,Nat.xor_self,Nat.xor_zero]; rfl
+    · cases h
+  · cases h
+
+theorem W.chosen_den (wf : ρ.WF) {d x r : W} (h : W.chosen d x = some r) : r.den ρ = x.den ρ ^^^ d.den ρ := by
+  unfold W.chosen at h
+  split at h
+  · next p q =>
+    rw [W.den,Bin.eval]
+    rcases e : W.picked d p q with _ | s
+    · rw [e] at h; rw [Nat.mul_comm]; exact W.picked_den wf h
+    · rw [e] at h; cases h; exact W.picked_den wf e
+  · cases h
+
 /-- A difference in which everything cancels but one word or number. Compilers get a length back this way. -/
 def W.cancel (w : W) : W :=
   match w with
@@ -241,6 +351,24 @@ theorem W.count_den (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) {w : W} {n
   rw [this.1]
   exact (congrArg (· % modulus) (Nat.zero_add _)).trans (Nat.mod_eq_of_lt this.2)
 
+/-- A choice without a jump becomes one that says so. The product in it has a name by then. -/
+def W.jumpless (path : List Fact) (w : W) : W :=
+  match w with
+  | .bin .xor a b => ((W.chosen b (a.unnamed path)).orElse fun _ => W.chosen a (b.unnamed path)).getD w
+  | _ => w
+
+theorem W.jumpless_den (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (w : W) : (w.jumpless path).den ρ = w.den ρ := by
+  unfold W.jumpless
+  split
+  · next a b =>
+    rcases e : W.chosen b (a.unnamed path) with _ | r
+    · rcases e' : W.chosen a (b.unnamed path) with _ | r
+      · rfl
+      · change r.den ρ = _
+        rw [W.chosen_den wf e',W.unnamed_den holds,W.den,Bin.eval,Nat.xor_comm]
+    · change r.den ρ = _
+      rw [W.chosen_den wf e,W.unnamed_den holds,W.den,Bin.eval]
+  · rfl
 /-- What a length was rounded up from. The value is more than this less 32. -/
 def W.floor (path : List Fact) (w : W) : Option MemPos :=
   match w.unnamed path with
@@ -291,29 +419,43 @@ theorem W.floor_den (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) {w : W} {x
     rw [mask,Nat.and_comm]; exact and_floor (W.den_lt wf _)
   · contradiction
 
+/-- `a + p ≤ b + q` for the pair `(p,q)`, where the intervals or the rounding of a length show it. -/
+def nearStart (path : List Fact) (a : Option W) (b : W) : Nat × Nat :=
+  let far := (foot path (some b),peak path a)
+  match b.floor path with
+  | some (r,c) => if r = a ∧ foot path (some b) + 31 ≤ peak path a + c then (c,31) else far
+  | none => far
+
+/-- The pair that says more. -/
+def ahead (x y : Nat × Nat) : Nat × Nat := if x.1 + y.2 < y.1 + x.2 then y else x
+
+/-- The same for a sum: if one summand is far enough, then so is the sum. Room after room, compilers add up the lengths this way. -/
+def sumStart (path : List Fact) (a : Option W) : W → Nat × Nat
+  | .bin .add u v =>
+    if some (.bin .add u v) = a then (0,0) else
+    let near := nearStart path a (.bin .add u v)
+    if peak path (some u) + peak path (some v) < modulus then
+      let x := sumStart path a u
+      let y := sumStart path a v
+      ahead near (ahead (x.1 + foot path (some v),x.2) (y.1 + foot path (some u),y.2))
+    else near
+  | w => if some w = a then (0,0) else nearStart path a w
+
 /-- `a + p ≤ b + q` for the pair `(p,q)`. -/
 def headStart (path : List Fact) (a b : Option W) : Nat × Nat :=
-  if a = b then (0,0) else
-  let far := (foot path b,peak path a)
-  match b with
-  | none => far
-  | some w => match w.floor path with
-    | some (r,c) => if r = a ∧ foot path b + 31 ≤ peak path a + c then (c,31) else far
-    | none => far
+  match a, b with
+  | none, _ => (foot path b,0)
+  | some _, none => (0,peak path a)
+  | some _, some w => sumStart path a w
 
-theorem headStart_le (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (a b : Option W) :
-    rootDen ρ a + (headStart path a b).1 ≤ rootDen ρ b + (headStart path a b).2 := by
-  have far : rootDen ρ a + foot path b ≤ rootDen ρ b + peak path a := by
-    have := foot_le wf holds b
+theorem nearStart_le (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (a : Option W) (b : W) :
+    rootDen ρ a + (nearStart path a b).1 ≤ b.den ρ + (nearStart path a b).2 := by
+  have far : rootDen ρ a + foot path (some b) ≤ b.den ρ + peak path a := by
+    have : foot path (some b) ≤ b.den ρ := foot_le wf holds (some b)
     have := peak_le wf holds a
     omega
-  unfold headStart
-  split
-  · next e => subst e; exact Nat.le_refl _
+  unfold nearStart
   dsimp only
-  split
-  · exact far
-  next w _ =>
   split
   · next r c e =>
     split
@@ -323,6 +465,40 @@ theorem headStart_le (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (a b : Op
       rw [← same.1]; dsimp only at this ⊢; exact this
     · exact far
   · exact far
+
+theorem ahead_le {k n : Nat} {x y : Nat × Nat} (h : k + x.1 ≤ n + x.2) (h' : k + y.1 ≤ n + y.2) :
+    k + (ahead x y).1 ≤ n + (ahead x y).2 := by
+  unfold ahead; split <;> assumption
+
+theorem sumStart_le (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (a : Option W) (b : W) :
+    rootDen ρ a + (sumStart path a b).1 ≤ b.den ρ + (sumStart path a b).2 := by
+  fun_induction sumStart path a b with
+  | case1 u v e => subst e; exact Nat.le_refl _
+  | case2 u v _ near small x y hu hv =>
+    have eq : (W.bin .add u v).den ρ = u.den ρ + v.den ρ := by
+      have hu : u.den ρ ≤ _ := peak_le wf holds (some u)
+      have hv : v.den ρ ≤ _ := peak_le wf holds (some v)
+      simp only [W.den,Bin.eval]
+      exact Nat.mod_eq_of_lt (by omega)
+    have fu : foot path (some u) ≤ u.den ρ := foot_le wf holds (some u)
+    have fv : foot path (some v) ≤ v.den ρ := foot_le wf holds (some v)
+    refine ahead_le (nearStart_le wf holds a _) ?_
+    rw [eq]
+    refine ahead_le ?_ ?_
+    · change _ + ((sumStart path a u).1 + _) ≤ _ + (sumStart path a u).2; omega
+    · change _ + ((sumStart path a v).1 + _) ≤ _ + (sumStart path a v).2; omega
+  | case3 u v => exact nearStart_le wf holds a _
+  | case4 w _ e => subst e; exact Nat.le_refl _
+  | case5 w => exact nearStart_le wf holds a _
+
+theorem headStart_le (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (a b : Option W) :
+    rootDen ρ a + (headStart path a b).1 ≤ rootDen ρ b + (headStart path a b).2 := by
+  cases a with
+  | none => have := foot_le wf holds b; simp only [headStart,rootDen] at this ⊢; omega
+  | some a =>
+    cases b with
+    | none => have := peak_le wf holds (some a); simp only [headStart,rootDen] at this ⊢; omega
+    | some b => exact sumStart_le wf holds _ b
 
 /-! ### Reading and writing -/
 
@@ -337,9 +513,14 @@ def Space.end_ (sp : Space) : MemPos := lastPos sp.mem sp.high
 
 def Space.Is (ρ : Val) (sp : Space) (b : Bytes) : Prop := Lay ρ sp.mem sp.high sp.loose b
 
+/-- These bytes stand before the end of one of the parts. -/
+def covered (m : Mem) (x : MemPos) (n : Nat) : List Room → Bool
+  | [] => x.1 = none ∧ x.2 + n ≤ m.size
+  | r :: rs => (x.1 = r.root ∧ x.2 + n ≤ r.lit + r.mem.size) || covered m x n rs
+
 /-- What an access to `n` bytes adds to the price of the memory, at most. -/
 def Space.rise (path : List Fact) (sp : Space) (x : MemPos) (n : Nat) : Nat :=
-  if n = 0 then 0 else memCost (peak path x.1 + x.2 + n) - memCost (foot path sp.end_.1 + sp.end_.2)
+  if n = 0 ∨ covered sp.mem x n sp.high then 0 else memCost (peak path x.1 + x.2 + n) - memCost (foot path sp.end_.1 + sp.end_.2)
 
 /-- Bytes of a copied buffer. -/
 def Room.copied (path : List Fact) (r : Room) (g n : Nat) : Option Mem :=
@@ -356,6 +537,11 @@ def findRoom (path : List Fact) (m : Mem) (x : MemPos) (n : Nat) : List Room →
     let e := lastPos m rs
     if x.1 = e.1 ∧ e.2 ≤ x.2 ∧ x.2 - e.2 + n ≤ foot path (some r.len) then r.copied path (x.2-e.2) n else
     findRoom path m x n rs
+
+/-- The buffer of which all bytes stand at a place, if `n` is its length. -/
+def wholeRoom (m : Mem) (x : MemPos) (n : W) : List Room → Option Buf
+  | [] => none
+  | r :: rs => if n = .size r.buf ∧ r.len = n ∧ r.off = .lit 0 ∧ lastPos m rs = x then some r.buf else wholeRoom m x n rs
 
 /-- The bytes at a place, and the memory after they were read. Reading behind the end makes the memory longer. -/
 def Space.look (path : List Fact) (sp : Space) (x : MemPos) (n : Nat) : Option (Mem × Space) :=
@@ -1054,12 +1240,28 @@ theorem memCost_mono {a b : Nat} (h : a ≤ b) : memCost a ≤ memCost b := by
   have := Nat.div_le_div_right (c := 512) (Nat.pow_le_pow_left w 2)
   omega
 
+theorem covered_le {m : Mem} {b : Bytes} {hs : List Room} (h : Rooms ρ m b hs) {x : MemPos} {n : Nat}
+    (e : covered m x n hs = true) : placeDen ρ x + n ≤ placeDen ρ (lastPos m hs) := by
+  induction hs with
+  | nil =>
+    simp only [covered,decide_eq_true_eq] at e
+    unfold placeDen; rw [e.1]; simp only [lastPos]; omega
+  | cons r rs ih =>
+    simp only [covered,Bool.or_eq_true,decide_eq_true_eq] at e
+    rcases e with e | e
+    · unfold placeDen; rw [e.1]; simp only [lastPos]; omega
+    · have := ending_le h; have := ih h.1 e; omega
+
 theorem Space.rise_le (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) {sp : Space} {b : Bytes} (h : sp.Is ρ b)
     (x : MemPos) {n k : Nat} (le : n ≤ k) : expand b (placeDen ρ x) n ≤ sp.rise path x k := by
   unfold expand Space.rise
   split
   · exact Nat.zero_le _
-  rw [ite_eq_right (by omega)]
+  split
+  · next none_ some_ =>
+    have inside := covered_le h.rooms (some_.resolve_left (by omega))
+    have := memCost_mono (show placeDen ρ x + n ≤ b.length from Nat.le_trans (by omega) h.size)
+    omega
   have a := peak_le wf holds x.1
   have b_ := foot_le wf holds sp.end_.1
   have size := h.size
@@ -1111,6 +1313,43 @@ theorem Sym.view_den (wf : ρ.WF) {s : Sym} (holds : s.holds ρ) {b : Bytes} (h 
   rw [W.seat_den wf holds seat]
   have := Space.look_den wf holds h e
   exact ⟨this.1,this.2,Space.rise_le wf holds h x (Nat.le_refl _)⟩
+
+theorem whole_den {m : Mem} {b : Bytes} {hs : List Room} (h : Rooms ρ m b hs) {x : MemPos} {n : W} {f : Buf}
+    (e : wholeRoom m x n hs = some f) : slice b (placeDen ρ x) (n.den ρ) = ρ.buf f := by
+  induction hs with
+  | nil => contradiction
+  | cons r rs ih =>
+    unfold wholeRoom at e
+    split at e
+    · next c =>
+      cases e
+      obtain ⟨size,len,off,place⟩ := c
+      obtain ⟨_,_,here,_⟩ := h
+      rw [place,len,off,size,show slice (ρ.buf r.buf) (W.den ρ (.lit 0)) (W.den ρ (.size r.buf)) = ρ.buf r.buf by
+        change slice (ρ.buf r.buf) (0 % modulus) (ρ.buf r.buf).length = _
+        simp [slice]] at here
+      rw [size]
+      refine List.ext_getElem? fun i => ?_
+      rw [slice_get]
+      change (if i < (ρ.buf r.buf).length then _ else _) = _
+      split
+      · next lt => rw [here i lt,List.getElem?_eq_getElem lt]; rfl
+      · next ge => rw [List.getElem?_eq_none (by omega)]
+    · exact ih h.1 e
+
+theorem whole_fits {m : Mem} {b : Bytes} {hs : List Room} (h : Rooms ρ m b hs) {x : MemPos} {n : W} {f : Buf}
+    (e : wholeRoom m x n hs = some f) (some_ : n.den ρ ≠ 0) : placeDen ρ x + n.den ρ ≤ b.length := by
+  induction hs with
+  | nil => contradiction
+  | cons r rs ih =>
+    unfold wholeRoom at e
+    split at e
+    · next c =>
+      obtain ⟨_,len,_,place⟩ := c
+      obtain ⟨_,_,here,_⟩ := h
+      have := BytesAt.lt here (i := n.den ρ - 1) (by rw [slice_length,len]; omega)
+      rw [place] at this; omega
+    · exact ih h.1 e
 
 theorem Sym.fill_den (wf : ρ.WF) {s : Sym} (holds : s.holds ρ) {b : Bytes} (h : s.space.Is ρ b) {off : W} {d : Mem}
     {g : Nat} {t : Space} (e : s.fill off d = some (t,g)) : t.Is ρ (put b (off.den ρ) (d.den ρ)) ∧

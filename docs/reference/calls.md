@@ -139,7 +139,7 @@ Meaning: `Step.call` in [`Step.run`](../../Hence/Core/Spec/Meaning.lean). [`Abi.
 For tokens there is a short form. The interface has to contain the method that it uses.
 
 ```ebnf
-Payment     = "send" "(" Expression "," Expression ")"
+Payment     = "send" "(" Expression "," Expression ")" [ "with" number "gas" ]
             | "receive" Expression "of" Place [ "from" Expression ]
             | "pay" Expression "of" Place [ "to" Expression ] .
 ```
@@ -151,9 +151,8 @@ Payment     = "send" "(" Expression "," Expression ")"
 | `pay n of token` | `require call token.transfer(caller, n)` |
 | `pay n of token to a` | `require call token.transfer(a, n)` |
 
-`receive` takes tokens that the owner has approved for your contract before.
+`receive` takes tokens that the owner has approved for your contract before. The short forms and `send` can name an error too, as in `receive n of asset else NotPaid()`.
 
-* **The short form cannot name an error.** Write `require call token.transfer(to, n) else NotPaid()` for that.
 * **Some tokens answer nothing,** such as USDT. With the interface above every payment with them reverts. [`bool?`](abi.md) in the `abi` section accepts an empty answer.
 * **Your contract does not see how much arrived.** If a token keeps a fee for itself, less arrives than your fields say. If you want to use such tokens, ask for `balanceOf(self)` before and after the payment.
 
@@ -180,11 +179,12 @@ contract Till {
 
 * **`self.balance` is the balance at the beginning of the call,** and includes `paid`. So `self.balance - paid`, the balance before the call, always has a value. It does not change while the method runs.
 * **The receiver can be a contract.** Its code runs then and gets all the gas that is left, as in every other call.
+* **`send(to, n) with 2300 gas` describes code that exists already,** such as `transfer` and `send` of Solidity and `send` of Vyper. Such code names at most this much gas for the receiver, which gets 2300 more with the ether. The theorem says so for exactly these sends: the receiver gets no more, and code that passes all its gas does not fit. The compiler refuses the form, because it always passes all gas.
 * **Ether can also arrive without a call,** as a reward of a block or from `SELFDESTRUCT`. So no invariant can speak about `self.balance`. Count what you owe in a field of your own.
 
 [Plain ether](methods.md#plain-ether) describes `receive()`.
 
-Meaning: `Step.send` in [`Step.run`](../../Hence/Core/Spec/Meaning.lean). [`Ctx`](../../Hence/Core/Spec/Flow.lean) has the balance and the payment.
+Meaning: `Step.send` in [`Step.run`](../../Hence/Core/Spec/Meaning.lean). [`Ctx`](../../Hence/Core/Spec/Flow.lean) has the balance and the payment. [`Package.Sends`](../../Hence/Core/Sound/Calls.lean) says what `with … gas` asks of the code, and [`Fed`](../../Hence/Core/Sound/Calls.lean) leaves out exactly such sends.
 
 ## While a call is running
 

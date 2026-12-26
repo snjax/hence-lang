@@ -20,6 +20,9 @@ abbrev Property := Child → Spec.State → Nat → Prop
 structure Property.Lasts (I : Property) (cs : List Child) : Prop where
   starts : ∀ C ∈ cs, C.package.Starts (I C)
   lasts : ∀ C ∈ cs, C.package.Lasting (I C)
+  /-- A contract without a lock can be entered during its own calls, so the property has to hold there too. -/
+  during : ∀ C ∈ cs, C.package.guard = none → ∀ {me now s t c i}, Genuine me now c → I C s now →
+    C.package.AtCall me now (C.package.turn none s c i) t → I C t now
 
 /-- A history whose block times never decrease. -/
 inductive Forward [H : Hash] (cs : List Child) (asked : List Bytes) : Chain → List Deed → Chain → Prop
@@ -47,6 +50,7 @@ def Property.lore (I : Property) (cs : List Child) (lasts : I.Lasts cs) (G : Gro
   reached h := h.2.1
   born known real args flow _ := ⟨known,.born real args flow,lasts.starts _ known real args flow⟩
   later known h moves := ⟨known,.later h.2.1 moves,(lasts.lasts _ known).moves moves h.2.2⟩
+  during known h free real shown := ⟨known,.during h.2.1 free real shown,lasts.during _ known free real h.2.2 shown⟩
   ages h more := ⟨h.1,h.2.1,(lasts.lasts _ h.1).ages h.2.2 more⟩
 
 section

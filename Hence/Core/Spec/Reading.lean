@@ -7,15 +7,16 @@ a rounded quotient. No proof and no certificate uses this file. A fault here can
 -/
 namespace Hence.Core.Spec.Surface
 
-private def hex (n : Nat) : String :=
+private def hex (n : Nat) (digits : Nat := 40) : String :=
   let ds := String.ofList (Nat.toDigits 16 n)
-  "0x" ++ String.ofList (List.replicate (40 - ds.length) '0') ++ ds
+  "0x" ++ String.ofList (List.replicate (digits - ds.length) '0') ++ ds
 
 /-- The term with parentheses around every operand that is not a single thing. A power of two numbers counts
     as a number, and the order of `a + b + c`, `a * b * c`, `a && b && c` and `a || b || c` does not matter. -/
 partial def Term.full : Term → String
   | .num n => toString n
   | .address n => hex n
+  | .word n => hex n 64
   | .text s => s!"\"{s}\""
   | .name x => x
   | .field t x => s!"{inner t}.{x}"

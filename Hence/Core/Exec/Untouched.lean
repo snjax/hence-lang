@@ -56,7 +56,7 @@ private theorem step_still {first : Bool} {f : Frame} {next : Frame → Flow} (s
       · cases List.mem_singleton.mp m
         exact spares _ List.mem_cons_self
     · trivial
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     rw [Step.run]
     dsimp only
     split

@@ -1,0 +1,46 @@
+// Who may do what stands under the hash of the name of a role. The bytes have only the hash of that and the slot, which the optimiser has computed.
+contract Roles {
+  const admin = bytes32("")
+  const minter = 0xf0887ba65ee2024ea881d91b74c2450ef19e1557f03bed3ea9f16b037cbe2dc9  // the hash of MINTER
+
+  relation has(bytes32, address): bool
+  entity Holder(who: address) { held: uint256 }
+  state supply: uint256
+  invariant sum(Holder.held) == supply
+
+  event Granted(bytes32, address)
+  event Revoked(bytes32, address)
+  error Panic(uint256)
+
+  constructor() { has(admin, caller) = true }
+
+  external grant(role: bytes32, who: address) {
+    require has(admin, caller) else "admin"
+    if !has(role, who) {
+      emit Granted(role, who)
+      has(role, who) = true
+    }
+  }
+
+  external revoke(role: bytes32, who: address) {
+    require has(admin, caller) else "admin"
+    emit Revoked(role, who)
+    has(role, who) = false
+  }
+
+  external mint(to: address, amount: uint256) {
+    require has(minter, caller) else "minter"
+    require supply + amount < 2^256 else Panic(17)
+    supply += amount
+    Holder(to).held += amount
+  }
+
+  external view isMinter(who: address): bool = has(minter, who)
+  external view has(role: bytes32, who: address): bool = has(role, who)
+  external view held(who: address): uint256 = Holder(who).held
+  external view supply(): uint256 = supply
+  abi {
+    event Granted(indexed bytes32, indexed address)
+    event Revoked(indexed bytes32, indexed address)
+  }
+}

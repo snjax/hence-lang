@@ -38,7 +38,8 @@ private theorem copy_remains (bs dst off size rest) :
   · exact advance_remains
 
 private theorem refused_remains (h : beginCall p = .refused q) : Stays p q := by
-  unfold beginCall at h
+  replace h := begin_refused h
+  unfold dial at h
   dsimp only at h
   split at h <;> try contradiction
   simp only [invoke] at h
@@ -47,6 +48,12 @@ private theorem refused_remains (h : beginCall p = .refused q) : Stays p q := by
   split at h <;> try contradiction
   cases h
   exact ⟨rfl,rfl⟩
+
+private theorem answered_remains {t : Call} {a : Outcome} (h : beginCall p = .answered t a) :
+    Stays p (finishCall t a) := by
+  have it := answered h
+  have same := (dialled_shape it.dials).1
+  exact ⟨(dialled it.dials).owner,show t.suspended.env.codeAt = _ by rw [same]⟩
 
 private theorem extra_remains : Remains p (extra p) := by
   unfold extra
@@ -61,6 +68,7 @@ private theorem extra_remains : Remains p (extra p) := by
     | exact copy_remains ..
     | trivial
     | exact refused_remains (by assumption)
+    | exact answered_remains (by assumption)
 
 section
 variable [H : Hash]
@@ -247,7 +255,8 @@ theorem Stays.plain {p q : Process} (h : Stays p q) (e : p.env.codeAt = p.env.ow
 
 private theorem resume_stays {b : Outcome} (h : step p = .enter t) : Stays p (resume t b) := by
   have came := entered_step h
-  unfold beginCall at came
+  replace came := (begin_entered came).1
+  unfold dial at came
   dsimp only at came
   split at came <;> try contradiction
   simp only [invoke] at came
@@ -290,6 +299,9 @@ theorem talks_point {asked : List Bytes} {n : Nat} {before later : List Talk} {x
             n,l.symm,tail,fun o e => by rw [LocalCreate.drive,act] at e; exact e⟩
         | cons y ys => exact go (List.cons.inj split_).2
       split at split_
+      · cases before with
+        | nil => cases (List.cons.inj split_).1
+        | cons y ys => exact go (List.cons.inj split_).2
       · cases before with
         | nil => cases (List.cons.inj split_).1
         | cons y ys => exact go (List.cons.inj split_).2

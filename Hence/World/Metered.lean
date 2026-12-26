@@ -49,12 +49,12 @@ private theorem copy_safe (p : Process) (bs dst off size rest) :
   · exact advance_safe _ _ _ _ _ (fun _ => rfl)
 
 omit H in
-private theorem call_safe (p : Process) {b} (h : beginCall p = b) :
+private theorem call_safe (p : Process) {b} (h : dial p = b) :
     match b with
     | .refused q => Safe p (.next q)
     | .entered t => t.suspended.env.readOnly = p.env.readOnly
     | _ => True := by
-  unfold beginCall at h
+  unfold dial at h
   dsimp only at h
   split at h <;> try (cases h; trivial)
   next msg _ =>
@@ -77,6 +77,26 @@ private theorem call_safe (p : Process) {b} (h : beginCall p = b) :
     · cases h; rfl
 
 omit H in
+private theorem answer_safe {p : Process} {t : Call} {a : Outcome} (h : beginCall p = .answered t a) :
+    Safe p (.next (finishCall t a)) := by
+  have it := answered h
+  have facts := dialled it.dials
+  have afford := facts.affordable
+  have left := it.gas
+  rw [frame_gas facts.dispatch] at left
+  refine ⟨?_,?_,fun ro => ⟨(call_safe p it.dials).trans ro,by rw [it.journal]; rfl⟩⟩
+  · change t.suspended.env.gas + a.gasLeft ≤ p.env.gas
+    rw [facts.reserved]
+    have fee : stipend t.msg < overhead p t.msg := by
+      unfold stipend overhead
+      dsimp only
+      split <;> split <;> omega
+    unfold forwarded at left ⊢
+    omega
+  · change t.suspended.observations ++ a.observed = _
+    rw [it.silent,List.append_nil,facts.history]
+
+omit H in
 private theorem extra_safe (p : Process) : Safe p (extra p) := by
   unfold extra
   dsimp only
@@ -93,7 +113,8 @@ private theorem extra_safe (p : Process) : Safe p (extra p) := by
     · next rw => exact advance_safe _ _ _ _ _ (fun ro => False.elim (rw ro))
   · split
     · exact Nat.zero_le _
-    · next q h => exact call_safe p h
+    · next q h => exact call_safe p (begin_refused h)
+    · next q h => exact answer_safe h
     · next t h => exact h
     · trivial
 
@@ -153,7 +174,7 @@ private theorem drive_safe {entry p a n} (run : drive entry n p = some a) :
         refine ⟨Nat.le_trans cost (Nat.le_of_lt less), fun ro same history => ?_⟩
         obtain ⟨static,ledger⟩ := static_entry ok ro
         obtain ⟨unchanged,observed⟩ := sub static rfl (by simp [StaticHistory,start])
-        have suspended : t.suspended.env.readOnly = p.env.readOnly := call_safe _ ok
+        have suspended : t.suspended.env.readOnly = p.env.readOnly := call_safe _ (begin_entered ok).1
         apply tail (suspended.trans ro)
         · simp only [resume,finishCall,Attempt.finish]
           split

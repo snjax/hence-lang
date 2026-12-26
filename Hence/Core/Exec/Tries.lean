@@ -90,13 +90,13 @@ private def vary (a b : Attempt) (draw : Nat → Nat) : Attempt :=
 end Attempt
 
 /-- The contract of the example `x`, and some that other arguments create. -/
-def Package.starts (P : Package) (init : Bytes) (need : Nat) (x : Sample) : IO (List Stop) := do
+def Package.starts (P : Package) (init : Bytes) (need : Nat) (x : Sample) (behind : State → State := id) : IO (List Stop) := do
   let all ← if P.spec.creation.inputs.isEmpty then pure [] else P.samples init need 100 (tries := 400)
   -- first one of each sort, since a deadline that has passed and one that lies ahead lead to different calls
   let sort (y : Sample) := (y.value == 0) :: y.args.flatMap fun n => [n < 8,n < 2^20,n < y.time,n ≤ y.time,n < 2*y.time,n < 2^120]
   let (first,rest) := (all.filter (· != x)).foldl (init := (([] : List Sample),([] : List Sample))) fun (first,rest) y =>
     if (x :: first).any (sort · == sort y) then (first,rest ++ [y]) else (first ++ [y],rest)
-  return (x.origin P init need true :: ((first ++ rest).take 12).map (·.origin P init need false)).reduceOption
+  return (x.origin P init need true behind :: ((first ++ rest).take 12).map (·.origin P init need false behind)).reduceOption
 
 /-- For each method, and at last for plain ether, a call that succeeds, all states that the search has come to, and the number
 of calls that it has tried. Every history begins with one of `starts`. Half of the calls of a method are new. The others change

@@ -27,7 +27,7 @@ def storeM (l : Store) : m Store := l.mapM fun ((t,ks),v) => return ((t,← ks.m
 
 def Request.mapM : Request → m Request
   | .call a v sig args trust => return .call (← f a) (← f v) sig (← args.mapM f) trust
-  | .send a v => return .send (← f a) (← f v)
+  | .send a v gas => return .send (← f a) (← f v) gas
   | .create c slots args v => return .create c slots (← args.mapM f) (← f v)
 
 def Heard.mapM (x : Heard) : m Heard := do
@@ -36,7 +36,7 @@ def Heard.mapM (x : Heard) : m Heard := do
     | none => pure none
   let reply ← match x.reply with
     | .returned vs => pure (.returned (← vs.mapM f))
-    | .failed => pure .failed
+    | .failed data => pure (.failed data)
   return ⟨← Request.mapM f x.request,window,reply,← storeM f x.store⟩
 
 def Step.mapM (e : Step) : m Step := do

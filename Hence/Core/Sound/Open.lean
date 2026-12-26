@@ -40,6 +40,9 @@ structure Warmer (j k : State) : Prop where
   accounts : ∀ a, j.warm a = true → k.warm a = true
   slots : ∀ a x, j.warmSlot a x = true → k.warmSlot a x = true
 
+/-- An account that has code still has code. -/
+def CodeStays (j k : State) : Prop := ∀ a, j.ledger.code a ≠ [] → k.ledger.code a ≠ []
+
 /-- Contracts of ours that exist, with their packages. -/
 abbrev Ours := List (Address × Child)
 
@@ -58,6 +61,8 @@ structure Drift (static : Bool) (w : Chain) (k : State) : Prop where
   /-- Nobody makes ether within a transaction. -/
   ether : supply k.ledger.balance ≤ supply w.state.ledger.balance
   warm : Warmer w.state k
+  /-- Code does not vanish within a transaction. A SELFDESTRUCT removes it at the end. -/
+  codes : CodeStays w.state k
   sized : Sized k
 
 /-- Other code calls one of our contracts, with any caller, input, value and
@@ -71,6 +76,7 @@ structure Enters (static : Bool) (w : Chain) (C : Child) (f : Frame) (k : State)
   time : blockTime k = blockTime w.state
   ether : supply k.ledger.balance ≤ supply w.state.ledger.balance
   warm : Warmer w.state k
+  codes : CodeStays w.state k
   sized : Sized k
   /-- Value, gas and the length of the input are machine words, and less than
       `2^256` wei exist. -/
@@ -126,6 +132,7 @@ def note (p q : Process) : List Talk :=
   if Creates p then [⟨p,.created q⟩] else
   match beginCall p with
   | .refused _ => [⟨p,.refused⟩]
+  | .answered t b => [⟨p,.answered t b⟩]
   | _ => []
 
 /-- Our code creates a contract from the initcode of a package, with any bytes behind it. An address
@@ -180,7 +187,7 @@ inductive Own : State → Ours → Process → List Deed → List Talk → Bool 
   | adopt {entry : State} {r s : Ours} {p q : Process} {l : List Deed} {vs : List Talk} {x : Bool} {a : Outcome}
       {C : Child} {data : Bytes} {value : Nat} (ours : Adopts cs p q C data value)
       (act : LocalCreate.step p = .next q) (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked)
-      (rest : Own entry (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,C) :: r)
+      (rest : Own entry (if (raised p q).Fails then r else ((Talk.mk p (.created q)).fresh,C) :: r)
         q l vs x a s) :
       Own entry r p (.child C data value ⟨p,.created q⟩ :: l) (note p q ++ vs) x a s
   | call {entry : State} {r r' s : Ours} {p : Process} {t : Call} {b a : Outcome} {l l' : List Deed} {vs : List Talk}
@@ -236,11 +243,18 @@ inductive Reached (P : Package) (me : Address) : Spec.State → Prop
       (flow : (P.spec.create c args).Permits [] (.success r)) : Reached P me r.state
   | later {now : Nat} {s t : Spec.State} (past : Reached P me s) (moves : P.Moves me now none s t) :
       Reached P me t
+  /-- A contract without a lock can be entered during its own calls. It is then in the state that the
+      specification shows at this call. A contract with a lock never looks idle meanwhile. -/
+  | during {now : Nat} {s t : Spec.State} {c : Spec.Ctx} {i : Spec.Input} (past : Reached P me s) (free : P.guard = none)
+      (real : Genuine me now c) (shown : P.AtCall me now (P.turn none s c i) t) : Reached P me t
 
 /-- Any number of transactions lead from `s` to `t`. -/
 inductive Onward (P : Package) (me : Address) (s : Spec.State) : Spec.State → Prop
   | refl : Onward P me s s
   | later {now : Nat} {t u : Spec.State} (past : Onward P me s t) (moves : P.Moves me now none t u) : Onward P me s u
+  /-- A contract without a lock can be entered during its own calls, as in `Reached.during`. -/
+  | during {now : Nat} {t u : Spec.State} {c : Spec.Ctx} {i : Spec.Input} (past : Onward P me s t) (free : P.guard = none)
+      (real : Genuine me now c) (shown : P.AtCall me now (P.turn none t c i) u) : Onward P me s u
 
 /-- Where a contract comes from. Either the history creates it, or it is there when the history begins, in one of these
 states. -/
@@ -290,7 +304,7 @@ structure Visit.Meets [Hash] (asked : List Bytes) (v : Visit) (F : Origins := .n
       v.contract.package.At asked (account v.frame.owner v.result.pending) ψ
   /-- Nobody whom it called was short of gas because of it. Otherwise a contract could make each call fail
       and then give that as its reason. `acts` says the same about its libraries. -/
-  fed : Fed v.frame.gas (v.contract.package.claim v.frame.data) (v.contract.package.foreign v.talks)
+  fed : Fed v.frame.gas (v.contract.package.claim v.frame.data) v.contract.package.spec.caps (v.contract.package.foreign v.talks)
 
 def Deed.Meets [Hash] (asked : List Bytes) (d : Deed) (F : Origins := .none) : Prop :=
   match d with
@@ -432,7 +446,7 @@ noncomputable def own (others : A.Memory → Bool → Chain → Game A.Turn) :
     | .next q =>
       if h : ∃ x : Child × Bytes × Nat, Adopts cs p q x.1 x.2.1 x.2.2 then
         let x := h.choose
-        (own others n m entry (if raised p q = .failed then r else
+        (own others n m entry (if (raised p q).Fails then r else
           ((Talk.mk p (.created q)).fresh,x.1) :: r) q).bind fun y =>
         .done (y.after (note p q) [.child x.1 x.2.1 x.2.2 ⟨p,.created q⟩])
       else (own others n m entry r q).bind fun y => .done (y.after (note p q) [])
@@ -518,6 +532,7 @@ structure Fair (me : Address) (R : Rules) (t : Call) (b : Outcome) : Prop where
   size : (data b.exit).length < 2^64
   ether : supply b.pending.ledger.balance ≤ supply t.entry.ledger.balance
   warm : Warmer t.entry b.pending
+  codes : CodeStays t.entry b.pending
   sized : Sized b.pending
   keeps : R.Inv (account me t.entry) → R.Inv (account me b.pending) ∧
     R.Rel (account me t.entry) (account me b.pending)
@@ -557,19 +572,20 @@ structure Frames (P : Package) : Prop where
     ∃ ψ, P.Acts asked j f φ vs (close j p e left) ψ ∧ P.At asked (account me (close j p e left).pending) ψ
   /-- Every call is made in a phase, and never runs other code for the account.
       If the contract looks idle meanwhile, its state is the one it was entered
-      in. Without this the theorem would be false (an argument on paper, Lean has
+      in, or it has no lock and the specification shows this state at the call. Without this the theorem would be false (an argument on paper, Lean has
       not checked it): when gas is low, the code could write a state that the
       specification never reaches, call somebody without a lock, and fail.
       `acts` allows that, but whoever enters during the call sees this state. -/
   calls : ∀ [Hash] {asked me j f φ vs p t}, Entry P asked me j f φ → Path asked (start j f) vs p →
     Fairly me (P.rules asked me) vs → P.Served vs → LocalCreate.step p = .enter t →
-    Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ ∧ ∀ s, χ = .idle s → φ = .idle s
+    Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ ∧ ∀ s, χ = .idle s → φ = .idle s ∨
+      P.guard = none ∧ ∃ u, φ = .idle u ∧ P.AtCall me (blockTime j) (P.turn none u (ctx j f) (Abi.input P.spec f.data)) s
   /-- No instruction outside the machine is ever reached. -/
   known : ∀ [Hash] {asked me j f φ vs p}, Entry P asked me j f φ → Path asked (start j f) vs p →
     Fairly me (P.rules asked me) vs → P.Served vs → LocalCreate.step p ≠ .unsupported
   /-- Every call gets the gas that the frame itself does not need. -/
   feeds : ∀ [Hash] {asked me j f φ vs p}, Entry P asked me j f φ → Path asked (start j f) vs p →
-    Fairly me (P.rules asked me) vs → P.Served vs → Fed f.gas (P.claim f.data) (P.foreign vs)
+    Fairly me (P.rules asked me) vs → P.Served vs → Fed f.gas (P.claim f.data) P.spec.caps (P.foreign vs)
 
 /-- The storage says everything about the state. `Package.At` ties a state to the storage by `Represents` and `Valid`.
     A field that stands in the code is tied to it by `Fixed`.
@@ -590,6 +606,9 @@ theorem _root_.Hence.Core.Package.Determined.sum {P : Package} (d : P.Determined
     (b : Represents P.layout asked storage (P.cells t) left) (ft : P.Fixed code t) (ht : Spec.Valid P.spec t)
     {T : Spec.Table} (mem : T ∈ P.spec.tables) {n : Nat} (h : Spec.Total s T.name T.keys n) : Spec.Total t T.name T.keys n :=
   h.adds.congr fun k fit => d b ft ht a fs hs T mem k (by rwa [Spec.keys_words (Spec.formed_keys formed mem)])
+
+/-- The storage of every member of the family decides what counts as a collision. -/
+def risk (cs : List Child) : Risk := cs.foldr (fun C r => C.package.layout.risk.join r) {}
 
 /-- Everything that is computed for a family of contracts. A single contract is
     a family of one. -/
@@ -613,9 +632,8 @@ structure Certificate (cs : List Child) : Prop where
   contained : ∀ C ∈ cs, C.package.Unaided ∨ C.package.contained = true
   determined : ∀ C ∈ cs, C.package.Determined
   confined : ∀ C ∈ cs, C.package.Confined
-
-/-- The storage of every member of the family decides what counts as a collision. -/
-def risk (cs : List Child) : Risk := cs.foldr (fun C r => C.package.layout.risk.join r) {}
+  /-- The inputs whose keccak the code holds are apart under keccak. -/
+  clean : (risk cs).Clean
 
 /-- The meaning of a certificate. -/
 structure Guarantee (cs : List Child) : Prop where
@@ -638,13 +656,15 @@ structure Guarantee (cs : List Child) : Prop where
   /-- For a random hash, an adversary with `queries` hashes that makes our
       contracts burn `gas` gas almost never sees anything else. The hashes that `start` needs count among the `queries`.
       Two entries whose hashes collide cannot both be stored, so for such a hash `start` may be anything. Whoever prepared
-      the start has seen the hash, so the states `F` that it may hold depend on it too. -/
+      the start has seen the hash, so the states `F` that it may hold depend on it too. The code holds the keccak of the
+      named inputs, so these lie outside of the random part, and there the hash is keccak. -/
   likely : ∀ (A : Adversary cs) (moves turns queries gas : Nat) (F : Hash → Origins) (start : Game Chain),
     (∀ H : Hash, ¬ Collides H (risk cs) (start.asked H) → Standing cs (F H) (start.asked H) (start.eval H)) →
     (∀ H, ((A.game moves turns start).eval H).queries ≤ queries) →
     (∀ H, (((A.game moves turns start).eval H).log.map Deed.gas).sum ≤ gas) →
-    ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.game moves turns start).asked H, p ∈ domain) →
-    ∀ H, Pr domain H (fun K =>
+    ∀ {domain : List Bytes}, domain.Nodup →
+    (∀ H, ∀ p ∈ (A.game moves turns start).asked H, p ∈ (risk cs).named ∨ p ∈ domain) → (∀ p ∈ (risk cs).named, p ∉ domain) →
+    ∀ H, (∀ p ∈ (risk cs).named, H.word p = EVM.keccak p) → Pr domain H (fun K =>
         let end_ := (A.game moves turns start).eval K
         ¬ @Explained K ((A.game moves turns start).asked K) end_.log ⟨end_.state,end_.ours⟩ (F K)) ≤
       (((risk cs).cost (queries + gas/30) : Nat) : Rat) / (2^256 : Nat)

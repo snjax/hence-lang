@@ -35,6 +35,10 @@ structure Outside where
   windows : List (Nat × List String)
   kids : List (String × Bytes) := []
   helps : List Help := []
+  /-- All methods. Without a lock they stay open during every call. -/
+  names : List String := []
+  /-- The gas that sends of the specification may name (`Spec.caps`). Only for them may a CALL name a constant. -/
+  caps : List Nat := []
   deriving DecidableEq, Repr
 
 /-- The library that this place asks. -/

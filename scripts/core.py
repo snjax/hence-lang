@@ -16,6 +16,10 @@ theorem covers both versions and the step from the first to the second.
 A source can import other files. The package then holds all of them in one
 source.hence. The theorem is about this text, and line numbers refer to it.
 
+A package with implementation.hex is about a contract behind a proxy. The
+account has the bytes in runtime.hex, which pass every call on, and the
+specification is about the bytes in implementation.hex, which another account has.
+
 A contract that SOURCE creates needs a package too. build makes it and puts it
 into PACKAGE/created/NAME, unless --callee gives one. Its source is SOURCE up to
 the end of that contract. verify tests this and proves all of them together.
@@ -70,6 +74,7 @@ LIBRARY = ROOT / ".lake/build/lib/lean"
 ENGINE = "Hence.Core.Certify"
 MODULES = ENGINE, "Hence.Core.Spec.Import"
 FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json")
+BEHIND = "implementation.hex"     # only in the package of a proxy: the code at the address that it names
 LIBRARY_FILES = ("source.hence", "creation.hex", "runtime.hex", "hints.json")
 BLOCK = 2**24
 LONGEST = 2**64     # elements of a list in the storage, see Storage/Chain.lean. The bound for collisions grows with it
@@ -394,7 +399,10 @@ def way(e, far, names):
             path.append([0, []])
         elif "list" in s:
             keys.append("none")
-            path.append([0, [[LONGEST, int(number(s["list"])), 0]]])
+            path.append([0, [[int(number(s.get("size", LONGEST))), int(number(s["list"])), 0]]])
+        elif "hash" in s:       # the slot alone is hashed, as Vyper up to 0.2.12 does it for a text and a struct
+            keys.append("none")
+            path.append([0, []])
         elif "row" in s:
             path[-1][1].append([int(number(s["size"])), int(number(s["row"])), 0])
         else:
@@ -420,16 +428,32 @@ def ways(layout, places):
             moved[name] = p | {"entry": at[i, far], "field": 0}
         else:
             moved[name] = p | {"entry": at.get(i, i)}
-    orders = {s["map"] for e in layout["entries"] for s in e.get("steps", ()) if "map" in s}
-    if not orders <= {"key-slot", "slot-key"} or len(orders) > 1:
-        raise ValueError("all mappings of a contract hash the key and the slot in the same order, key-slot or slot-key")
-    return out, moved, orders == {"slot-key"}, list(names)
+    orders = {}     # each order with the first field that has it
+    for i, e in enumerate(layout["entries"]):
+        for s in e.get("steps", ()):
+            if "map" in s:
+                orders.setdefault(s["map"], next((name for name, p in places.items() if int(number(p["entry"])) == i), f"entry {i}"))
+    for order, name in orders.items():
+        if order not in ("key-slot", "slot-key"):
+            raise ValueError(f"the mapping of {name} has the order {order!r}. There are key-slot, as in Solidity, and slot-key, as in Vyper")
+    if len(orders) > 1:
+        raise ValueError(f"{orders['key-slot']} hashes the key before its slot, as Solidity does, and {orders['slot-key']} the slot before its key, as "
+                         "Vyper does. One contract can have only one of the two orders here. Correct `map` of the wrong one in the layout of hints.json")
+    return out, moved, "slot-key" in orders, list(names)
+
+
+def trailer(code):
+    """The length of the CBOR data that solc and older Vyper put behind the code, with its two bytes of length; 0 if there is
+    none. Nothing there runs, although a byte of its hash can look like a JUMPDEST."""
+    n = int.from_bytes(code[-2:], "big") + 2
+    return n if n < len(code) and code[-n] >> 4 == 0xA and re.search(rb"solc|bzzr|ipfs|vyper", code[-n:]) else 0
 
 
 def opcodes(code):
-    """What the code can run. Behind a jump or an end nothing runs before the next JUMPDEST, there compilers keep data."""
-    pc, runs = 0, True
-    while pc < len(code):
+    """What the code can run. Behind a jump or an end nothing runs before the next JUMPDEST, there compilers keep data,
+    and nothing runs in the `trailer`."""
+    pc, runs, end = 0, True, len(code) - trailer(code)
+    while pc < end:
         op = code[pc]
         runs = runs or op == 0x5b
         if runs:
@@ -466,6 +490,7 @@ class Part:
     files: list = field(default_factory=list)     # the imported files and the source, with their numbers of lines in `source`
     library: "Part" = None      # its shared mathematics in a contract of its own, see backend/core/placement.py
     spec: dict = None           # what core_spec.lean says about the source
+    proxy: bytes = b""          # what the account itself has, if it is a proxy. `runtime` is then the code of another account
 
     def said(self):
         return self.source, self.creation.hex(), grown(self.runtime, self.hints).hex()
@@ -494,8 +519,13 @@ def trying(part):
 
 def showing(part, search):
     """The calls that the package shows, one for each method. Lean runs them and leaves out those that do not do what they
-    say. Only with SEARCH it looks for calls itself."""
-    return "" if search else f" showing {quote(json.dumps(part.hints.get('examples')))}"
+    say. Only with SEARCH it looks for calls itself, or if the package has none for a method without a gas bound: such a method
+    needs one, and the package would be refused."""
+    shown = part.hints.get("examples")
+    needed = [m["signature"] for m in part.hints["methods"] if m["gas"]["max"] is None]
+    if search or any(x not in (shown if isinstance(shown, dict) else {}) for x in needed):
+        return ""
+    return f" showing {quote(json.dumps(shown))}"
 
 
 def approved(source):
@@ -523,13 +553,30 @@ def grown(runtime, hints):
     return runtime.ljust(max([0, *(at+n for _, at, n, _ in engraved(hints, len(runtime)))]), b"\0")
 
 
+
+
+def preimage(x):
+    """A named input: words of 32 bytes, a text in UTF-8, or bytes in hex. The code holds its keccak as a constant, and Lean
+    computes that keccak itself."""
+    if set(x) == {"words"}:
+        words = [int(number(w)) for w in x["words"]]
+        if any(w >= 2**256 for w in words):
+            raise ValueError(f"a named input has a word of more than 32 bytes: {json.dumps(x)}")
+        return b"".join(w.to_bytes(32, "big") for w in words)
+    if set(x) == {"text"}:
+        return x["text"].encode()
+    if set(x) == {"bytes"} and re.fullmatch(r"0x(?:[0-9a-fA-F]{2})*", x["bytes"]):
+        return bytes.fromhex(x["bytes"][2:])
+    raise ValueError(f"a named input has words, a text or bytes: {json.dumps(x)}")
 def storage(hints):
     """Where the tables of a specification stand."""
     layout = hints["layout"]
     stored = {name: p for name, p in hints["places"].items() if "code" not in p and "behind" not in p}
     entries, places, first, names = ways(layout, stored)
+    named = [preimage(x) for x in layout.get("named", ())]
+    named = f", named := [{', '.join('[' + ','.join(map(str, b)) + ']' for b in named)}]" if named else ""
     return {"layout": f"{{entries := {rows(entries)}, tagBytes := {number(layout['tagBytes'])}, "
-                      f"fieldBits := {number(layout['fieldBits'])}{', slotFirst := true' if first else ''}{f', names := {rows(names)}' if names else ''}}}",
+                      f"fieldBits := {number(layout['fieldBits'])}{', slotFirst := true' if first else ''}{f', names := {rows(names)}' if names else ''}{named}}}",
             "places": rows(place(name, p, places) for name, p in places.items())}
 
 
@@ -544,11 +591,17 @@ def together(places):
 
 
 def place(name, p, places):
-    """A table, its word and the lowest bit of its value there. A string has one word for its length and further ones for its bytes, `T.length`, `T.0`, `T.1`."""
+    """A table, its word and the lowest bit of its value there. A string has one word for its length and further ones for its bytes, `T.length`, `T.0`, `T.1`,
+    or with `"part": "head"` one slot in the form of Solidity, and with `"part": "long"` under the name `T.ANY` the words of a longer one behind the
+    hash of that slot, one key more than the table."""
     table, _, last = name.rpartition(".")
     part = ""
     if f"{table}.0" in places and (last == "length" or last.isdigit()):
         name, part = table, ", part := .length" if last == "length" else f", part := .word {number(int(last))}"
+    if p.get("part") == "head":
+        part = ", part := .head"
+    if p.get("part") == "long":
+        name, part = table, ", part := .long"
     if p.get("shift"):
         part += f", shift := {number(p['shift'])}"
     return f"({quote(name)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}{part}}})"
@@ -573,11 +626,11 @@ def data(part, limit, clock, initcode, specs, other={}):
               {"holes": rows(f"{{start := {at}, field := {quote(name)}" + (f", keys := {keys}" if keys else "") + (f", bytes := {n}" if n != 32 else "") + "}"
                              for name, at, n, keys in holes)} if holes else {}) | other
     limits = "core_limits limits for spec\n"
-    if part.version or part.replaces:
+    if part.version or part.replaces or part.proxy:
         # Only the certificates of other contracts speak about whole histories inside of a call.
         fields["limits"], limits = "[]", ""
     # A wrong slot only makes the proof fail.
-    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) and not (part.version or part.replaces) else None)
+    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) and not (part.version or part.replaces or part.proxy) else None)
     if lock is not None:
         fields["guard"] = f"some {number(lock['slot'])}"
         if lock["windows"]:
@@ -684,6 +737,19 @@ def certificate(main, others, limit, first, clock=None, alone=False, scope=None,
         texts.append(f"namespace {spaces[part.name]}\n{shared(part, limit)}{text}{help_}\n"
                      f"core_member member : source spec package creation{loops}{using}{trying(part)}\n"
                      f"end {spaces[part.name]}\n\n")
+    if main.proxy:
+        # The theorem has no invariants about whole histories yet, only the specification itself.
+        return f"""import {ENGINE}
+set_option hence.core.first {str(first).lower()}
+namespace Certificate
+open Hence Hence.Core
+
+{"".join(texts)}{data(main, limit, clock, initcode, specs)[0]}def proxy : EVM.Bytes := hex "{main.proxy.hex()}"
+
+core_proxied verified : source spec package proxy creation{trying(main)}
+core_report verified{showing(main, search)}
+end Certificate
+"""
     text, loops = data(main, limit, clock, initcode, specs)
     if main.version:
         return f"""import {ENGINE}
@@ -728,12 +794,14 @@ def expensive(main, limit):
 
 
 def endless(part):
-    """A place in a loop that has no annotated head, or None. It looks at jumps to fixed targets only.
+    """A place in a loop that has no annotated head, or None. It looks at jumps to fixed targets only. The hints name the loops
+    that constants end under `counted`: the engine follows these round by round.
     The engine would follow such a loop round by round and give no answer. The creation code of a child
     is data here, whatever its bytes look like: a number that is a place in it is no return address."""
     code = part.runtime
     known = [l["cut"] for l in loops] if isinstance(loops := part.hints.get("loops", []), list) else []
     heads = {c["pc"] for c in part.hints.get("cuts", []) if c.get("law") or c.get("id") in known}
+    heads |= set(part.hints.get("counted", []))
     children = [range(c["offset"], c["offset"] + c["size"]) for c in part.hints.get("library", {}).values()]
     after, todo = {}, [(0, None)]
     while todo:
@@ -784,7 +852,8 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
     try:
         text = certificate(main, others, limit, first, clock, alone, scope, search)
         high = expensive(main, limit) if others else []
-        loops = [(part.name, pc) for part in (main, *others) if (pc := endless(part)) is not None]
+        # A look at one method does not go through the loops of the others.
+        loops = [(part.name, pc) for part in (main, *others) if not scope and (pc := endless(part)) is not None]
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Rejected("hints", f"hints.json does not describe a package: {type(exc).__name__}: {exc}") from exc
     if loops:
@@ -1178,6 +1247,18 @@ def read(package, files=FILES):
     return creation, runtime, hints
 
 
+def behind(package, hints):
+    """The code behind a proxy, or nothing if the package is about no proxy. The hints and the files have to agree."""
+    if (package / BEHIND).is_file() != ("implementation" in hints):
+        raise Rejected("bytes", f"a package of a proxy has {BEHIND}, and its hints describe this code")
+    if "implementation" not in hints:
+        return b""
+    code, known = read_image(package / BEHIND), hints["implementation"]
+    if not isinstance(known, dict) or known.get("size") != len(code) or known.get("sha256") != digest(code):
+        raise Rejected("hints", "the hints belong to a different implementation")
+    return code
+
+
 def steps(spec, op):
     """All steps of one kind in an exported specification."""
     if isinstance(spec, list):
@@ -1247,8 +1328,11 @@ def member(source, package):
     if number and len(runtime) < upgrade.BEGIN:
         raise Rejected("bytes", "the code is shorter than its prologue")
     replaces = version["upgrade"]["from"] if version["upgrade"] else ""
-    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces, version["readings"], version["files"],
-                asked(package, spec["name"], hints), spec)
+    code = behind(package, hints)
+    if code and (number or replaces):
+        raise Rejected("unsupported", "a version with `upgradeable by` or `upgrade from` has its own way to other code, and no proxy in front of it")
+    return Part(spec["name"], text, creation, code or runtime, hints, created(spec), relied(spec), number, replaces, version["readings"], version["files"],
+                asked(package, spec["name"], hints), spec=spec, proxy=runtime if code else b"")
 
 
 def asked(package, name, hints):
@@ -1297,6 +1381,18 @@ LASTING = ("Deploy the new version yourself with the creation code of this packa
            "transaction and put other code there later, and then its creator controls the contract. The certificate cannot see this. The "
            "theorem covers the time after the upgrade only as long as that account keeps the code of this package. The code cannot remove "
            "or replace itself, so under the rules of Cancun it stays in the two cases above.")
+
+PROXIED = ("{name} is a proxy: its own code, runtime.hex, passes every call on to {there}. The theorem covers {name} as long as that account "
+           "has the code of implementation.hex, SHA-256 {code}, from the end of the creation of {name} on. Check that it has this code. The code "
+           "cannot remove or replace itself, so under the rules of Cancun it stays, unless the account was created in the same transaction by creation code that "
+           "can delete it. The certificate cannot see this.")
+REPLACED = (" A call that changes `{field}` still does what the source says. After it other code runs, and nothing is claimed about the contract any "
+            "more. The source says who can make such a call, and whoever can is trusted with the whole contract.")
+
+UNLOCKED = ("The code of {} has no lock. While one of its methods waits for another contract, everybody can call every method, and "
+            "receive() too if there is one. The theorem covers these calls. They begin in the state that the source has at this call: what the "
+            "waiting method assigns before the call has happened, and what it does afterwards has not. The invariants of the source hold in "
+            "that state too. A person has to judge whether others may act on it.")
 
 UNCALLED = ("The package shows no successful call of {}. This does not say that there is none: when it is built, a search tries some "
             "arguments, senders and answers of other contracts, and gives up after a while. But if the conditions of a method contradict "
@@ -1383,14 +1479,17 @@ def surrounded(found, family):
 
 def verify(source, package, limit, callees=(), first=False, clock=None, scope=None, search=False):
     main = member(source, package)
-    if scope and (main.version or main.replaces):
-        raise ValueError("a contract with upgrades is always checked as a whole")
+    if scope and (main.version or main.replaces or main.proxy):
+        raise ValueError("a contract with upgrades or behind a proxy is always checked as a whole")
     if scope and scope.only and scope.only not in [m["signature"] for m in main.hints.get("methods", ())] + ["receive()"] * ("receive" in main.hints):
         # Otherwise every path would be left out, and nothing would be open.
         raise ValueError(f"{main.name} has no method {scope.only}")
     # One theorem covers the whole family, so all of its packages are proved together.
     family = related(main, package, callees)
     others = list(family.values())[1:]
+    for part in family.values():
+        if part.proxy and (others or part.library):
+            raise Rejected("unsupported", f"{part.name} stands behind a proxy, and such a contract cannot belong to a family or ask a library yet")
     if main.replaces and (len(others) != 1 or not others[0].version):
         raise Rejected("callee", f"{main.name} belongs to a family of two, itself and the version {main.replaces} that it replaces")
     if main.replaces and (main.hints.get("calls") or main.hints.get("loops")):
@@ -1402,6 +1501,12 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
         raise
     agreed(found, family, limit, clock)
     hidden = unobserved(main, found)
+    written = [row for part in family.values() for row in part.written()]
+    front = found["behind"]
+    if (bytes.fromhex(front["proxy"].removeprefix("0x")) if front else b"") != main.proxy:
+        raise RuntimeError("the theorem has another proxy than the package")
+    if found["engraved"] != written:
+        raise RuntimeError("the theorem has other fields in the code than the package")
     settled(found, main, others)
     bound, deployment = surrounded(found, family)
     libraries = [dict(contract=row["contract"], name=row["name"], address=f"0x{row['address']}", sourceSha256=digest(row["source"].encode()),
@@ -1409,14 +1514,24 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
                       methods=row["methods"], bounds=SINGLE.format(caller=row["contract"]), depth=DEEPEST) for row in found["libraries"]]
     if main.replaces:
         deployment.append(dict(contract=main.replaces, callee=main.name, condition=LASTING))
+    if front:
+        there = f"0x{front['address']:040x}" if front["address"] is not None else f"the address in `{front['field']}`, slot 0x{front['slot']:064x}"
+        deployment.append(dict(contract=main.name, callee=None, condition=PROXIED.format(name=main.name, there=there, code=digest(main.runtime)) + (
+            REPLACED.format(field=front["field"]) if front["field"] else "")))
+        front = dict(address=front["address"] and f"0x{front['address']:040x}", slot=front["slot"] and f"0x{front['slot']:064x}", field=front["field"],
+                     implementationSha256=digest(main.runtime))
     missed = uncalled(found)
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
-            "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
+            "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.proxy or main.runtime),
+            # only for a proxy: whose code the specification is about
+            **({"behind": front} if front else {}),
             "blockGasLimit": limit, "clock": clock, "moments": found["moments"], "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
             "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"] | {"shared": together(main.hints["places"])}, "computed": found["computed"], **engraving(family), "unobserved": hidden, "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
             "readings": main.readings,
+            # only if there is such a contract
+            **({"unlocked": [dict(contract=n, meaning=UNLOCKED.format(n)) for n in found["unlocked"]]} if found.get("unlocked") else {}),
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 

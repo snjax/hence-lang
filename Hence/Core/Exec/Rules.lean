@@ -46,6 +46,34 @@ variable {p : Core.Spec} {first : Bool} {c : Ctx} {f : Frame} {next : Frame → 
 @[core_flow] theorem values_nil (ws : List Nat) : Abi.values [] ws = [] := by
   unfold Abi.values; rfl
 
+/-- The value of an assignment, or the number `n` if there is none. These equations stand for the `match` in `result`. If the
+simplifier reduced that `match` itself, the kernel would compute both sides, and it adds a constant like 2^96 in steps of one. -/
+def assignedOr (n : Nat) : List Nat → Nat
+  | v :: _ => v
+  | [] => n
+@[core_flow] theorem assignedOr_cons (n v : Nat) (vs : List Nat) : assignedOr n (v :: vs) = v := rfl
+@[core_flow] theorem assignedOr_nil (n : Nat) : assignedOr n [] = n := rfl
+theorem result_assigned (ds : List Delta) (start : Nat) :
+    result ds start = assignedOr (start - debits ds + credits ds) (assigned ds) := by
+  unfold result assignedOr; rfl
+
+/-! What the source says about calldata that is not properly encoded. The word `short` changes no value, and only `wide` cuts one. -/
+@[core_flow] theorem trim_cuts (short created wide answers : Bool) (slots : List Slot) (vs : List Nat) :
+    Abi.trim ⟨short,created,wide,answers⟩ slots vs = Abi.cuts wide slots vs := rfl
+@[core_flow] theorem cuts_whole (slots : List Slot) (vs : List Nat) : Abi.cuts false slots vs = vs := rfl
+@[core_flow] theorem cuts_wide (slots : List Slot) (vs : List Nat) :
+    Abi.cuts true slots vs = ((flat slots).zip vs).map fun (s,v) => s.wire.cut v := rfl
+-- As the code does it, so that both name the same place of a table. The mask is on the right, see `mask_value`.
+@[core_flow] theorem cut_uint (bits n : Nat) : Wire.cut (.uint bits) n = n &&& (2^bits-1) := (Nat.and_two_pow_sub_one_eq_mod n bits).symm
+@[core_flow] theorem cut_int (bits n : Nat) : Wire.cut (.int bits) n = n &&& (2^bits-1) := (Nat.and_two_pow_sub_one_eq_mod n bits).symm
+@[core_flow] theorem cut_address (n : Nat) : Wire.cut .address n = n &&& (2^160-1) := (Nat.and_two_pow_sub_one_eq_mod n 160).symm
+@[core_flow high] theorem cut_full (d : Bytes) : Wire.cut (.uint 256) (read 32 d) = read 32 d := Nat.mod_eq_of_lt (read_lt 32 d)
+@[core_flow] theorem cut_bool (n : Nat) : Wire.cut .bool n = if n = 0 then 0 else 1 := rfl
+@[core_flow] theorem cut_ack (n : Nat) : Wire.cut .ack n = if n = 0 then 0 else 1 := rfl
+@[core_flow] theorem cut_word (n : Nat) : Wire.cut .bytes32 n = n := rfl
+@[core_flow] theorem cut_string (n : Nat) : Wire.cut .string n = n := rfl
+@[core_flow] theorem cut_pair (n : Nat) : Wire.cut .pair n = n := rfl
+
 @[core_flow] theorem pick_none {α : Type} (n z m : α) : pick none n z m = n := rfl
 @[core_flow] theorem pick_some {α : Type} (v : Nat) (n z m : α) :
     pick (some v) n z m = if v = 0 then z else m := by cases v <;> rfl
@@ -148,6 +176,7 @@ simproc_decl body_first (Body.run _ _ _ _ _ _ _) := deciding 4
     Abi.failure p (.error name args) = ((p.errors.find? (·.name == name)).map fun d =>
       EVM.write 4 (EVM.methodID d.canonical) ++ Abi.encode d.inputs args).getD [] := by
   unfold Abi.failure; dsimp only; cases p.errors.find? (·.name == name) <;> rfl
+@[core_flow] theorem failure_passed (p : Spec) (data : Bytes) : Abi.failure p (.passed data) = data := rfl
 @[core_flow] theorem failure_ite (p : Spec) (q : Prop) [Decidable q] (a b : Failure) :
     Abi.failure p (if q then a else b) = if q then Abi.failure p a else Abi.failure p b := by
   split <;> rfl
@@ -157,6 +186,7 @@ simproc_decl body_first (Body.run _ _ _ _ _ _ _) := deciding 4
 @[core_flow] theorem exit_text (p : Spec) (m : String) : Abi.exit p (.text m) = .reverted (Abi.failure p (.text m)) := rfl
 @[core_flow] theorem exit_error (p : Spec) (name : String) (args : List Nat) :
     Abi.exit p (.error name args) = .reverted (Abi.failure p (.error name args)) := rfl
+@[core_flow] theorem exit_passed (p : Spec) (data : Bytes) : Abi.exit p (.passed data) = .reverted data := rfl
 @[core_flow] theorem exit_ite (p : Spec) (q : Prop) [Decidable q] (a b : Failure) :
     Abi.exit p (if q then a else b) = if q then Abi.exit p a else Abi.exit p b := by
   split <;> rfl
@@ -357,6 +387,7 @@ simproc_decl piece_known (Piece.of _ _) := fun e => do
   let some piece ← (do
       if p.isConstOf ``Piece.length then return some Piece.length
       if p.isAppOfArity ``Piece.word 1 then if let some i ← Nat.fromExpr? p.appArg! then return some (Piece.word i)
+      if p.isConstOf ``Piece.head then return some Piece.head
       return none) | return .continue
   let out := mkNatLit (piece.of n)
   let same ← mkEq e out
@@ -465,7 +496,7 @@ theorem both_num (p q : Prop) [Decidable p] [Decidable q] :
   unfold Step.run; dsimp only; cases f.eval c e <;> rfl
 @[core_flow] theorem step_require (t : Expr) (why : Reason) :
     (Step.require t why).run p first c f next =
-      pick (f.eval c t) (.fail .empty) (.fail (why.eval p f c)) (next f) := by
+      pick (f.eval c t) (.fail .empty) (.fail (why.eval p f c [])) (next f) := by
   unfold Step.run; dsimp only; cases f.eval c t with
   | none => rfl
   | some v => cases v <;> rfl
@@ -598,6 +629,15 @@ theorem ite_congr' {α : Type} {p q : Prop} [Decidable p] [Decidable q] (h : p �
   rw [write_append,slice_pad,List.drop_append_of_le_length (by simp),List.length_append]
   simp [List.drop_eq_nil_of_le,List.take_of_length_le]
 
+/-- The last word of a text: its bytes, and zeros behind them. A compiler writes the zeros over the end of what it has copied. -/
+@[core_word] theorem slice_padded {n m : Nat} (h : n + m = 32) (x : Nat) :
+    EVM.slice (EVM.write 32 x) 0 n ++ EVM.slice (EVM.write 32 0) 0 m = EVM.write 32 (x / 256^m * 256^m) := by
+  rw [Exec.write_part _ (by omega),Exec.write_part _ (by omega),Nat.zero_div,show 32-0-n = m by omega,← h,write_append,
+    Nat.mul_div_cancel _ (Nat.pow_pos (by decide)),← write_mod m (x/256^m*256^m),Nat.mul_mod_left]
+@[core_word] theorem slice_padded_on {n m : Nat} (h : n + m = 32) (x : Nat) (r : EVM.Bytes) :
+    EVM.slice (EVM.write 32 x) 0 n ++ (EVM.slice (EVM.write 32 0) 0 m ++ r) = EVM.write 32 (x / 256^m * 256^m) ++ r := by
+  rw [← List.append_assoc,slice_padded h]
+
 @[core_word] theorem lt_value : (W.bin .lt a b).den σ = if a.den σ < b.den σ then 1 else 0 :=
   ite_congr' Iff.rfl 1 0
 @[core_word] theorem gt_value : (W.bin .gt a b).den σ = if b.den σ < a.den σ then 1 else 0 :=
@@ -614,6 +654,9 @@ theorem ite_congr' {α : Type} {p q : Prop} [Decidable p] [Decidable q] (h : p �
 @[core_word] theorem mod_value :
     (W.bin .mod a b).den σ = if b.den σ = 0 then 0 else a.den σ % b.den σ := rfl
 @[core_word] theorem and_value : (W.bin .and a b).den σ = a.den σ &&& b.den σ := rfl
+/-- Compilers put a mask on either side. -/
+@[core_word high] theorem mask_value (m : Nat) : (W.bin .and (.lit m) b).den σ = b.den σ &&& (m % modulus) := by
+  rw [W.den,W.den]; exact Nat.and_comm _ _
 @[core_word] theorem or_value : (W.bin .or a b).den σ = a.den σ ||| b.den σ := rfl
 @[core_word] theorem xor_value : (W.bin .xor a b).den σ = a.den σ ^^^ b.den σ := rfl
 @[core_word] theorem shr_value : (W.bin .shr a b).den σ = b.den σ >>> a.den σ := rfl
@@ -635,11 +678,23 @@ omit H in
 @[core_word] theorem value_value : W.value.den σ = σ.frame.value := by rw [W.den]
 @[core_word] theorem time_value : W.time.den σ = σ.base.ledger.state.timestamp.val := by rw [W.den]
 @[core_word] theorem bal_value (e : Nat) : (W.bal e).den σ = σ.balance e := by rw [W.den]
+@[core_word] theorem codeSize_value (e : Nat) : (W.codeSize e a).den σ = σ.codeSize e (a.den σ) := by rw [W.den]
+omit H in
+/-- There is no code at the address `a`. -/
+def Val.Nobody (σ : Val) (e a : Nat) : Prop := σ.codeSize e a = 0
+omit H in
+theorem codeSize_lt (e n : Nat) : σ.codeSize e n < modulus := Nat.mod_lt _ (by decide)
 /-- The balance that the specification means is the one at entry. -/
 theorem ctx_entry : ctx σ.base σ.frame = ⟨σ.frame.sender.val,σ.frame.owner.val,σ.frame.value,σ.balance 0,
     σ.base.ledger.state.timestamp.val⟩ := rfl
 @[core_word] theorem size_value : (W.size .data).den σ = σ.frame.data.length := by rw [W.den]; rfl
 @[core_word] theorem code_size : (W.size .code).den σ = (σ.buf .code).length := by rw [W.den]
+/-- A word that is copied is the one that a load would give, also behind the end, where both read zeros. The length of what
+stands there need not be known. -/
+@[core_word] theorem code_copied (b : Buf) (off : Nat) : EVM.slice (σ.buf b) off 32 = write 32 (read 32 ((σ.buf b).drop off)) :=
+  (slice_read _ _).symm
+@[core_word] theorem data_copied (off : Nat) : EVM.slice σ.frame.data off 32 = write 32 (read 32 (σ.frame.data.drop off)) :=
+  (slice_read _ _).symm
 @[core_word] theorem code_value (off : Nat) :
     (W.word .code off).den σ = read 32 ((σ.buf .code).drop off) := by rw [W.den]
 @[core_word high] theorem arg_fetch : (W.fetch .data a).den σ = read 32 (σ.frame.data.drop (a.den σ)) := by rw [W.den]; rfl
@@ -657,6 +712,40 @@ theorem ctx_entry : ctx σ.base σ.frame = ⟨σ.frame.sender.val,σ.frame.owner
     exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_mul_le_self _ _) small)
   · next far =>
     rw [Nat.div_eq_of_lt (Nat.lt_of_lt_of_le small (Nat.pow_le_pow_right (by decide) (by omega))),Nat.zero_mul]
+/-- A mask of the first bits of a word keeps what `Piece.trimmed` keeps. -/
+theorem high_mask {x : Nat} (small : x < 2^256) (c : Nat) :
+    (modulus - 1 - 115792089237316195423570985008687907853269984665640564039457584007913129639935 >>> c) &&& x = Piece.trimmed (256 - c) x := by
+  have ones : 115792089237316195423570985008687907853269984665640564039457584007913129639935 >>> c < 2^256 :=
+    Nat.lt_of_le_of_lt (Nat.shiftRight_le _ _) (by decide)
+  rw [show modulus - 1 - 115792089237316195423570985008687907853269984665640564039457584007913129639935 >>> c = 2^256 - (115792089237316195423570985008687907853269984665640564039457584007913129639935 >>> c + 1) by
+    change 2^256 - 1 - _ = _; omega]
+  apply Nat.eq_of_testBit_eq
+  intro i
+  unfold Piece.trimmed
+  rw [← Nat.shiftRight_eq_div_pow,← Nat.shiftLeft_eq,Nat.testBit_and,Nat.testBit_two_pow_sub_succ ones,Nat.testBit_shiftRight,
+    show (115792089237316195423570985008687907853269984665640564039457584007913129639935 : Nat) = 2^256 - 1 from rfl,Nat.testBit_two_pow_sub_one,Nat.testBit_shiftLeft,Nat.testBit_shiftRight]
+  by_cases h : i < 256
+  · by_cases k : 256 - c ≤ i
+    · rw [Nat.add_sub_cancel' k]; simp [h,k]; omega
+    · simp [h,k]; omega
+  · have far : 256 - c + (i - (256 - c)) = i := by omega
+    rw [far,Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le small (Nat.pow_le_pow_right (by decide) (Nat.le_of_not_lt h)))]
+    simp
+
+/-- Solidity clears the bytes behind the end of a string with a mask of its first bytes. -/
+@[core_word high] theorem masked_value (from_ : Buf) :
+    (W.bin .and (.un .not (.bin .shr c (.lit 115792089237316195423570985008687907853269984665640564039457584007913129639935))) (.fetch from_ b)).den σ =
+      Piece.trimmed (256 - c.den σ) ((W.fetch from_ b).den σ) := by
+  have small : (W.fetch from_ b).den σ < 2^256 := by rw [W.den]; exact read_lt 32 _
+  exact high_mask small _
+
+@[core_word high] theorem value_masked (from_ : Buf) :
+    (W.bin .and (.fetch from_ b) (.un .not (.bin .shr c (.lit 115792089237316195423570985008687907853269984665640564039457584007913129639935)))).den σ =
+      Piece.trimmed (256 - c.den σ) ((W.fetch from_ b).den σ) := by
+  have small : (W.fetch from_ b).den σ < 2^256 := by rw [W.den]; exact read_lt 32 _
+  change _ &&& _ = _
+  rw [Nat.and_comm]
+  exact high_mask small _
 @[core_word] theorem arg_value (off : Nat) :
     (W.word .data off).den σ = read 32 (σ.frame.data.drop off) := by rw [W.den]; rfl
 

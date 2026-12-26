@@ -160,7 +160,7 @@ inductive Does [Hash] (asked : List Bytes) (j : State) (f : Frame) (a : Outcome)
   | leave {s : Spec.State} (x : Address) (named : Abi.input C.old.spec f.data = .method C.sig [x.val])
       (allowed : C.upgrade.gate.Allows s (ctx j f)) (some_ : j.ledger.code x ≠ []) (other : j.ledger.code x ≠ C.new.runtime) :
       Does asked j f a (.first s) (.astray x (j.ledger.code x))
-  | second {x : Address} {was s t : Spec.State} (passes : C.new.Passes asked j f s a t) :
+  | second {x : Address} {was s t : Spec.State} (passes : C.new.Passes .own asked j f s a t) :
       Does asked j f a (.second x was s) (.second x was t)
   | astray (x : Address) (c : Bytes) : Does asked j f a (.astray x c) (.astray x c)
 

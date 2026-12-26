@@ -30,7 +30,8 @@ private theorem copy_still (bs dst off size rest) : Still p (copy p bs dst off s
   · exact advance_still fun _ => rfl
 
 private theorem refused_still (h : beginCall p = .refused q) : Still p (.next q) := by
-  unfold beginCall at h
+  replace h := begin_refused h
+  unfold dial at h
   dsimp only at h
   split at h <;> try contradiction
   simp only [invoke] at h
@@ -39,6 +40,12 @@ private theorem refused_still (h : beginCall p = .refused q) : Still p (.next q)
   split at h <;> try contradiction
   cases h
   exact ⟨rfl,fun _ => rfl⟩
+
+private theorem answered_still {t : Call} {a : Outcome} (h : beginCall p = .answered t a) :
+    Still p (.next (finishCall t a)) := by
+  have it := answered h
+  have same := (dialled_shape it.dials).1
+  exact ⟨show t.suspended.env.readOnly = _ by rw [same],fun _ => by rw [it.journal]; rfl⟩
 
 private theorem extra_still : Still p (extra p) := by
   unfold extra
@@ -52,6 +59,7 @@ private theorem extra_still : Still p (extra p) := by
     | exact copy_still ..
     | trivial
     | exact refused_still (by assumption)
+    | exact answered_still (by assumption)
     | exact advance_still fun ro => absurd ro (by assumption)
 
 /-- The storage interpreter obeys the static flag. -/
@@ -134,7 +142,8 @@ theorem still_enter (ro : p.env.readOnly = true) (h : step p = .enter t) :
   · change Ledger.transfer _ _ _ t.msg.transfer = _
     rw [free,paused]
     exact ite_eq_left (.inl rfl)
-  · unfold beginCall at come
+  · replace come := (begin_entered come).1
+    unfold dial at come
     dsimp only at come
     split at come <;> try contradiction
     simp only [invoke] at come

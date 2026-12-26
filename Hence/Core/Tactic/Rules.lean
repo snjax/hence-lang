@@ -516,6 +516,11 @@ theorem and_hole {x : Nat} (w s b : Nat) (h : x < 2^w) (fit : s+b ≤ w) :
     have : i-(s+b)+(s+b) = i := by omega
     simp [*]
 
+/-- A hole at the lowest bits: only the high part is left, without a remainder by `2^0`. -/
+theorem and_hole_low {x : Nat} (w b : Nat) (h : x < 2^w) (fit : b ≤ w) :
+    x &&& (2^w-1 - (2^b-1)*2^0) = x/2^b*2^b := by
+  rw [and_hole w 0 b h (by omega),Nat.pow_zero,Nat.mod_one,Nat.zero_add,Nat.zero_add]
+
 theorem two_div {n k : Nat} (h : k ≤ n) : 2^n/2^k = 2^(n-k) := Nat.pow_div h (by decide)
 theorem same_div {a b c d : Nat} (h : a = c) (g : b = d) : a/b = c/d := by rw [h,g]
 theorem same_mod {a b c d : Nat} (h : a = c) (g : b = d) : a%b = c%d := by rw [h,g]

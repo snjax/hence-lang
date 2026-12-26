@@ -1,0 +1,69 @@
+interface TokenMethods {
+  view balanceOf(address): uint256
+  transfer(address, uint256): bool
+}
+
+interface MoverMethods {
+  move(address): Token
+}
+
+contract Sweep {
+  decodes wide
+  endpoint Token using TokenMethods
+  endpoint Mover using MoverMethods
+  state owner: address
+  state token: Token
+  state mover: Mover
+  state last: uint256
+
+  abi {
+    TokenMethods.transfer(address, uint256): bool?
+  }
+
+  constructor(token_: Token, mover_: Mover) {
+    owner = caller
+    token = token_
+    mover = mover_
+  }
+
+  external change() {
+    require owner == caller else "only the owner"
+    let answer1 = call token.balanceOf(self) else its reason
+    let answer2 = call mover.move(token) during (change, due, last, mover, owner, sweep, token) else its reason
+    let answer3 = call answer2.balanceOf(self) during (change, due, last, mover, owner, sweep, token) else its reason
+    require answer3 == answer1 else "another balance"
+    token = answer2
+    last = now
+  }
+
+  external view due(to: uint256): uint256 {
+    require to >= last else "too early"
+    if to != last {
+      require (to - last) * 10 < 2^256 else "too long"
+    }
+    return (10 * to - 10 * last)
+  }
+
+  external view last(): uint256 {
+    return last
+  }
+
+  external view mover(): address {
+    return mover
+  }
+
+  external view owner(): address {
+    return owner
+  }
+
+  external sweep(amount: uint256) {
+    require owner == caller else "only the owner"
+    // TODO if there is no contract, the reason is "no contract is there"
+    let answer1 = call token.transfer(owner, amount) during (change, due, last, mover, owner, sweep, token) else "the transfer has failed"
+    require answer1 else "the token has answered false to this transfer"
+  }
+
+  external view token(): address {
+    return token
+  }
+}

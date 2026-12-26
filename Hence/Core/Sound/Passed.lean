@@ -7,32 +7,26 @@ open EVM (Bytes Hash modulus)
 open World hiding Bytes
 open World.Calls World.Execution Storage Sound
 
-private theorem moving_mono {a b : Nat} (h : a ≤ b) : moving a ≤ moving b := by
-  have w : EVM.words a ≤ EVM.words b := by unfold EVM.words; omega
-  have s := Nat.div_le_div_right (c := 512) (Nat.pow_le_pow_left w 2)
-  unfold moving EVM.memCost
-  omega
-
-theorem passNeed_mono {a b c : Nat} (h : a ≤ b) : passNeed a c ≤ passNeed b c := by
-  have := moving_mono h
+theorem passNeed_mono {T : Toll} {a b c : Nat} (h : a ≤ b) : passNeed T a c ≤ passNeed T b c := by
+  have := T.before.den_mono h
   unfold passNeed; omega
 
-theorem lateNeed_mono {a b c d : Nat} (h : a ≤ b) (k : c ≤ d) : lateNeed a c ≤ lateNeed b d := by
-  have := moving_mono h
-  have := moving_mono k
+theorem lateNeed_mono {T : Toll} {a b c d : Nat} (h : a ≤ b) (k : c ≤ d) : lateNeed T a c ≤ lateNeed T b d := by
+  have := T.before.den_mono h
+  have := T.after.den_mono k
   unfold lateNeed; omega
 
-/-- With `P.passed m` a call of `m` succeeds, or fails for a reason that has nothing to do with gas. -/
-theorem Package.Passes.enough [Hash] {P : Package} {asked : List Bytes} {j : State} {f : Frame} {s t : Spec.State} {a : Outcome}
-    {m : Spec.Method} (h : P.Passes asked j f s a t) (target : Abi.target P.spec f.data = some m)
+/-- With `P.passed T m` a call of `m` succeeds, or fails for a reason that has nothing to do with gas. -/
+theorem Package.Passes.enough [Hash] {P : Package} {T : Toll} {asked : List Bytes} {j : State} {f : Frame} {s t : Spec.State} {a : Outcome}
+    {m : Spec.Method} (h : P.Passes T asked j f s a t) (target : Abi.target P.spec f.data = some m)
     (named : P.spec.methods.find? (·.canonical == m.canonical) = some m) (bounded : m.outputs.all Abi.Slot.taken = true)
-    (long : f.data.length ≤ 4 + Abi.size m.inputs) (paid : P.passed m ≤ f.gas) :
+    (long : f.data.length ≤ 4 + Abi.size m.inputs) (paid : P.passed T m ≤ f.gas) :
     a.exit.success = true ∨ 1024 ≤ j.depth ∨ (f.readOnly = true ∧ writes P.spec (Abi.input P.spec f.data) = true) ∨
       ∃ why, (P.spec.enter s (ctx j f) (Abi.input P.spec f.data)).Permits [] (.failure why) := by
   have enough := Nat.max_le.mp paid
   cases h with
   | short low =>
-    have := passNeed_mono (c := (P.gas.lookup m.canonical).getD 0) long
+    have := passNeed_mono (T := T) (c := (P.gas.lookup m.canonical).getD 0) long
     unfold Package.claim at low
     rw [target] at low
     dsimp only at low
@@ -64,7 +58,7 @@ theorem Package.Passes.enough [Hash] {P : Package} {asked : List Bytes} {j : Sta
         change (Abi.encode m.outputs r.values).length ≤ _
         rw [Abi.encode_length same.1]
         exact Abi.extent_le bounded typed
-      have := lateNeed_mono long sized
+      have := lateNeed_mono (T := T) long sized
       omega
     · exact .inr (.inr (.inr ⟨why,flow⟩))
   | deep full => exact .inr (.inl full)
@@ -73,8 +67,8 @@ theorem Package.Passes.enough [Hash] {P : Package} {asked : List Bytes} {j : Sta
   | done r flow exit => rw [exit]; exact .inl rfl
 
 /-- The same for a plain payment, which reaches `receive` or is refused. -/
-theorem Package.Passes.enough_bare [Hash] {P : Package} {asked : List Bytes} {j : State} {f : Frame} {s t : Spec.State} {a : Outcome}
-    (h : P.Passes asked j f s a t) (plain : f.data = []) (paid : P.passedBare ≤ f.gas) :
+theorem Package.Passes.enough_bare [Hash] {P : Package} {T : Toll} {asked : List Bytes} {j : State} {f : Frame} {s t : Spec.State} {a : Outcome}
+    (h : P.Passes T asked j f s a t) (plain : f.data = []) (paid : P.passedBare T ≤ f.gas) :
     a.exit.success = true ∨ 1024 ≤ j.depth ∨ (f.readOnly = true ∧ writes P.spec (Abi.input P.spec f.data) = true) ∨
       ∃ why, (P.spec.enter s (ctx j f) (Abi.input P.spec f.data)).Permits [] (.failure why) := by
   have enough := Nat.max_le.mp paid
@@ -94,10 +88,10 @@ theorem Package.Passes.enough_bare [Hash] {P : Package} {asked : List Bytes} {j 
   | failed why flow => exact .inr (.inr (.inr ⟨why,flow⟩))
   | done r flow exit => rw [exit]; exact .inl rfl
 
-/-- With `P.passedIdle` a selector that no method has gets an empty revert, and not the answer of a call without gas. -/
-theorem Package.Passes.refused [Hash] {P : Package} {asked : List Bytes} {j : State} {f : Frame} {s t : Spec.State} {a : Outcome}
-    (h : P.Passes asked j f s a t) (unknown : Abi.target P.spec f.data = none) (some_ : f.data ≠ [])
-    (brief : f.data.length ≤ 4) (paid : P.passedIdle ≤ f.gas) :
+/-- With `P.passedIdle T` a selector that no method has gets an empty revert, and not the answer of a call without gas. -/
+theorem Package.Passes.refused [Hash] {P : Package} {T : Toll} {asked : List Bytes} {j : State} {f : Frame} {s t : Spec.State} {a : Outcome}
+    (h : P.Passes T asked j f s a t) (unknown : Abi.target P.spec f.data = none) (some_ : f.data ≠ [])
+    (brief : f.data.length ≤ 4) (paid : P.passedIdle T ≤ f.gas) :
     (a.exit = .reverted [] ∧ a.pending = j) ∨ 1024 ≤ j.depth := by
   have enough := Nat.max_le.mp paid
   have input : Abi.input P.spec f.data = .invalid := by unfold Abi.input; rw [ite_eq_right some_,unknown]
@@ -110,7 +104,7 @@ theorem Package.Passes.refused [Hash] {P : Package} {asked : List Bytes} {j : St
   cases h with
   | short low =>
     rw [claim] at low
-    have := passNeed_mono (c := P.idle) brief
+    have := passNeed_mono (T := T) (c := P.idle) brief
     omega
   | late D says low =>
     rcases says with ⟨r,yes,rfl⟩ | ⟨why,no,rfl⟩
@@ -118,8 +112,8 @@ theorem Package.Passes.refused [Hash] {P : Package} {asked : List Bytes} {j : St
       obtain ⟨g,go,rfl⟩ := yes
       cases go
     · cases flow no
-      have := lateNeed_mono brief (Nat.le_refl 0)
-      have low : f.gas < lateNeed f.data.length 0 := low
+      have := lateNeed_mono (T := T) brief (Nat.le_refl 0)
+      have low : f.gas < lateNeed T f.data.length 0 := low
       omega
   | deep full => exact .inr full
   | static ro writes_ => rw [input] at writes_; cases writes_

@@ -1,0 +1,56 @@
+// Pays first and writes a balance that it has read before. The lock is the one that Vyper 0.3 makes for `@nonreentrant`.
+interface TokenMethods {
+  transferFrom(address, address, uint256): bool
+  transfer(address, uint256): bool
+}
+
+contract Guard {
+  decodes short constructor
+  endpoint Token using TokenMethods
+  state nonreentrant_lock: uint256
+  state token: Token
+  state total: uint256
+  relation owed(address): uint256
+
+  constructor(t: Token) {
+    token = t
+  }
+
+  external put(amount: uint256) {
+    require nonreentrant_lock != 2
+    let owed_before = owed(caller)
+    nonreentrant_lock = 2
+    let answer1 = call token.transferFrom(caller, self, amount) during (put, take, token, total, owed) else its reason
+    require answer1 else "in"
+    require owed_before + amount < 2^256
+    require total + amount < 2^256
+    owed(caller) += amount
+    total += amount
+    nonreentrant_lock = 3
+  }
+
+  external take(amount: uint256) {
+    require nonreentrant_lock != 2
+    require owed(caller) >= amount else "owed"
+    let owed_before = owed(caller)
+    nonreentrant_lock = 2
+    let answer1 = call token.transfer(caller, amount) during (put, take, token, total, owed) else its reason
+    require answer1 else "out"
+    require total >= amount
+    owed(caller) -= amount
+    total -= amount
+    nonreentrant_lock = 3
+  }
+
+  external view token(): address {
+    return token
+  }
+
+  external view total(): uint256 {
+    return total
+  }
+
+  external view owed(arg0: address): uint256 {
+    return owed(arg0)
+  }
+}

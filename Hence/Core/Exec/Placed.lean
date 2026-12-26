@@ -25,17 +25,49 @@ def _root_.Hence.Core.Storage.Entry.takes (keys : Nat) : Storage.Entry → Bool
   | .chain first rest => (first.dims.map (·.count) ++ Storage.limits rest).length == keys &&
       (first.dims.map (·.count) ++ Storage.limits rest).all (· ≤ modulus)
 
-/-- This place belongs to a table of the specification and has the keys of this table. -/
+/-- The key that a part has besides those of its table: the index of a word of a long string. -/
+def Piece.extra : Piece → Spec.Ty → List Spec.Ty
+  | .long, .text most => [.index ((most+31)/32)]
+  | _, _ => []
+
+/-- The bounds of the keys of an entry that is a chain. -/
+def _root_.Hence.Core.Storage.Entry.bounds : Storage.Entry → Option (List Nat)
+  | .chain first rest => some (first.dims.map (·.count) ++ Storage.limits rest)
+  | _ => none
+
+/-- How many words behind the hash the place of a long string has: the bound of the last key of its chain. -/
+def Package.behind (P : Package) (p : Place) : Nat :=
+  (((P.layout.entries[p.entry]?).bind (·.bounds)).bind (·.getLast?)).getD 0
+
+/-- Every place of a long string lies in a chain with at least one key. -/
+def Package.longs (P : Package) : Bool :=
+  P.places.all fun (_,p) => p.part != .long || ((P.layout.entries[p.entry]?).bind (·.bounds)).any (!·.isEmpty)
+
+/-- This place belongs to a table of the specification and has the keys of this table, and the words of a long string one
+    more. -/
 def Package.owns (P : Package) (name : String) (p : Place) : Bool :=
-  P.spec.tables.any fun t => t.name == name && (P.layout.entries[p.entry]?).any (·.takes t.keys.length)
+  P.spec.tables.any fun t => t.name == name &&
+    (P.layout.entries[p.entry]?).any (·.takes (t.keys.length + (p.part.extra t.value).length))
 
 /-- No place is for something that the specification does not know. -/
 def Package.tabled (P : Package) : Bool := P.places.all fun (name,p) => P.owns name p
 
-/-- The table has a cell of its own, and one that holds strings has a cell of its own for the length and for each word. -/
+/-- The parts that may hold the values of a type together. A string may also live as Solidity keeps it: up to 31 bytes in
+    one slot, a longer one with its length there and its words behind the hash of the slot. -/
+def Spec.Ty.forms (t : Spec.Ty) : List (List Piece) :=
+  t.pieces :: match t with
+    | .text most => [if most < 32 then [.head] else [.head,.long]]
+    | _ => []
+
+/-- This part of the table has a cell of its own for every key, and the words of a long string for every index. -/
+def Package.hosts (P : Package) (t : Spec.Table) (part : Piece) : Bool :=
+  P.places.any fun (name,p) => name == t.name && p.part == part &&
+    (P.layout.entries[p.entry]?).any (·.hosts (t.keys ++ part.extra t.value) p.field)
+
+/-- The table has a cell of its own, and one that holds strings has a cell of its own for the length and for each word,
+    or one slot as Solidity keeps a short string. -/
 def Package.placed (P : Package) (t : Spec.Table) : Bool :=
-  t.value.pieces.all fun part => P.places.any fun (name,p) =>
-    name == t.name && p.part == part && (P.layout.entries[p.entry]?).any (·.hosts t.keys p.field)
+  t.value.forms.any fun parts => parts.all (P.hosts t)
 
 /-- So many bits hold every number below `b`. -/
 def bitsBelow (b : Nat) : Nat := (b-1).log2+1
@@ -99,13 +131,71 @@ def Package.fixes (P : Package) (t : Spec.Table) (i : Spec.Invariant) : Bool :=
 def Package.computed (P : Package) (t : Spec.Table) : Bool :=
   t.keys.isEmpty && P.spec.invariants.any (P.fixes t)
 
-/-- Every table has cells, stands in the code or follows from others by an invariant. A table with neither would be missing in what
+/-- What an invariant `T <= m` or `T < m` says about a table `T` without keys: its value is at most this number. The code of
+    solc's IR pipeline keeps the length of a list below `2^64` like this, whatever the type of the length. -/
+def Spec.Rule.below (T : String) : Spec.Rule → Option Nat
+  | .holds (.op .le (.read T' []) (.lit m)) => if T' = T then some m else none
+  | .holds (.op .lt (.read T' []) (.lit m)) => if T' = T then some (m - 1) else none
+  | _ => none
+
+/-- What an invariant `T <= m` or `T < m` says about the value of `T`. -/
+theorem Spec.Rule.below_le {T : String} {r : Spec.Rule} {m : Nat} (h : r.below T = some m) {s : Spec.State}
+    (holds : r.Holds s) : s T [] ≤ m := by
+  unfold Spec.Rule.below at h
+  split at h
+  all_goals first
+    | (split at h
+       · next same =>
+         cases h; subst same
+         simp only [Spec.Rule.Holds,Spec.Expr.True,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,bind,Option.bind,pure] at holds
+         split at holds <;> simp_all <;> omega
+       · cases h)
+    | cases h
+
+/-- A number that no value of this expression exceeds in a typed state where `rules` hold: a number itself, or for a table
+    without keys, as the length of a list is, the bound that an invariant gives or else the bound of its type. -/
+def Spec.Expr.cap (tables : List Spec.Table) (rules : List Spec.Rule) : Spec.Expr → Option Nat
+  | .lit m => some m
+  | .read T [] => (rules.findSome? (·.below T)).or
+      ((tables.find? fun u => u.name == T && u.keys.isEmpty).bind (·.value.bound))
+  | _ => none
+
+/-- An invariant `each r: T, r < m || r.f == 0` about a table of one key, with the key types of the table, where `m` is a
+    number or a table without keys that a type or an invariant bounds: it is zero from the bound on. -/
+def Spec.Rule.zeroFrom (t : String) (keys : List Spec.Ty) (tables : List Spec.Table) (rules : List Spec.Rule) :
+    Spec.Rule → Option Nat
+  | .every tys (.ite (.op .lt (.var 0) e) (.lit 1) (.op .eq (.read t' [.var 0]) (.lit 0))) =>
+    if t' = t ∧ tys = keys ∧ tys.length = 1 then e.cap tables rules else none
+  | _ => none
+
+/-- An entry with one key whose row has a place for each key below `m`, as an array of a fixed size has. -/
+def roomIn (m field : Nat) : List Nat → Bool
+  | [n] => m ≤ n && field == 0
+  | _ => false
+
+theorem roomIn_one {m field : Nat} : ∀ {cs : List Nat}, roomIn m field cs = true → ∃ n, cs = [n] ∧ m ≤ n ∧ field = 0
+  | [n], h => by simp only [roomIn,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at h; exact ⟨n,rfl,h⟩
+  | [], h | _::_::_, h => by simp [roomIn] at h
+
+def _root_.Hence.Core.Storage.Entry.room (m field : Nat) : Storage.Entry → Bool
+  | .chain first rest => roomIn m field (first.dims.map (·.count) ++ Storage.limits rest)
+  | _ => false
+
+/-- A table of one key that an invariant makes zero from some key on, with a place for every key below it. Keys from there
+    on need no cell: in a valid state their value is zero. -/
+def Package.capped (P : Package) (t : Spec.Table) : Bool :=
+  decide (t.value.pieces = [.whole]) && P.spec.invariants.any fun i => (i.rule.zeroFrom t.name t.keys P.spec.tables (P.spec.invariants.map (·.rule))).any fun m =>
+    P.places.any fun (name,p) => name == t.name && p.part == .whole && (P.layout.entries[p.entry]?).any (·.room m p.field)
+
+/-- Every table has cells, stands in the code, follows from others by an invariant, or has cells below a key from which an
+invariant makes it zero. A table with none of these would be missing in what
 `Stands` and `Valid` say together, see `Package.housed_same`. Two parts never share a bit, every part ends within its
 word, and nothing else has a cell. Every method keeps the keys of its writes within their types, see `Spec.Keyed`. -/
 def Package.housed (P : Package) : Bool :=
   decide (P.places.map fun p => (p.1,p.2.part)).Nodup &&
     (decide (P.places.Pairwise (P.apart · ·)) && P.places.all fun (T,p) => p.shift + P.room T p ≤ 256) &&
-    (P.spec.keyed && P.tabled && P.engraved && P.spec.tables.all fun t => P.placed t || P.graven t || P.computed t)
+    (P.spec.keyed && P.tabled && P.engraved &&
+      P.spec.tables.all fun t => P.placed t || P.graven t || P.computed t || P.capped t)
 
 theorem Package.housed_keyed {P : Package} (ok : P.housed = true) : P.spec.keyed = true := by
   simp only [Package.housed,Bool.and_eq_true] at ok
@@ -129,5 +219,39 @@ def Package.unplaced (P : Package) : List (String × Spec.Invariant) :=
 table and the expression for its sum stand there too. -/
 def Package.recipes (P : Package) : List (String × Spec.Expr × Option (String × Spec.Expr)) :=
   P.unplaced.filterMap fun (t,i) => (i.rule.solve t).map (t,·,i.rule.whole?.map fun (T,_,total) => (T,total))
+
+/-- The last of the keys of a cell is below the last bound. -/
+theorem below_last : ∀ {ks ns : List Nat}, Storage.Below ks ns → ns ≠ [] →
+    ks = ks.dropLast ++ [ks.getLast?.getD 0] ∧ ks.getLast?.getD 0 < ns.getLast?.getD 0
+  | [], [], _, h => absurd rfl h
+  | [_], [_], h, _ => ⟨rfl,by simpa [Storage.Below] using h⟩
+  | k :: k' :: ks, n :: n' :: ns, h, _ => by
+    obtain ⟨_,rest⟩ := h
+    obtain ⟨e,lt⟩ := below_last (ks := k' :: ks) (ns := n' :: ns) rest (List.cons_ne_nil _ _)
+    refine ⟨?_,by simpa only [List.getLast?_cons_cons] using lt⟩
+    rw [List.dropLast_cons_cons,List.getLast?_cons_cons,List.cons_append,← e]
+  | [_], _ :: _ :: _, h, _ => by simp [Storage.Below] at h
+  | _ :: _ :: _, [_], h, _ => by simp [Storage.Below] at h
+  | [], _ :: _, h, _ => h.elim
+  | _ :: _, [], h, _ => h.elim
+
+/-- A cell of the place of a long string has the keys of the entry and the index of a word below the bound of the place. -/
+theorem Package.long_cell {P : Package} (longs : P.longs = true) {y : String × Place} (m : y ∈ P.places)
+    (long : y.2.part = .long) {ks : List Nat} (valid : P.layout.Valid ⟨y.2.entry,ks,y.2.field⟩) :
+    ks = ks.dropLast ++ [ks.getLast?.getD 0] ∧ ks.getLast?.getD 0 < P.behind y.2 := by
+  have one := List.all_eq_true.mp longs y m
+  obtain ⟨name,p⟩ := y
+  dsimp only at one long valid ⊢
+  rw [long] at one
+  obtain ⟨e,at_,admits⟩ := valid
+  dsimp only at at_ admits
+  unfold Package.behind
+  rw [at_] at one ⊢
+  cases e with
+  | chain first rest =>
+    simp only [Option.bind_some,Storage.Entry.bounds,Option.any_some,bne_self_eq_false,Bool.false_or,Bool.not_eq_true',
+      List.isEmpty_eq_false_iff] at one
+    exact below_last admits.1 one
+  | _ => simp [Storage.Entry.bounds] at one
 
 end Hence.Core

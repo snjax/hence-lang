@@ -57,6 +57,10 @@ HOLDING = "enum E { a, b } entity U(o: address) { x: UInt y: UInt[E] } state bes
 RECORDS = "entity U(o: address) { x: UInt } entity P(i: UInt) { n: UInt } invariant "
 # A body or a set of declarations, and a part of the expected message.
 REJECTED = [
+    ("external f() { require block.timestamp > 5 else its reason }", "`its reason` stands only behind a call"),
+    ("external f() { send(caller, 1) else Lost(1) }", "unknown error Lost"),
+    ("error Lost(UInt) external f() { send(caller, 1) else Lost() }", "Lost takes 1 arguments"),
+    ("external f() { send(caller, 1) else }", "expected a name"),
     # A name for a value has no limit, so its type cannot promise one, also if the value fits or nobody uses the name.
     # The same holds for a key. An invariant for `each p: P` would leave out the entries beyond the limit.
     ("entity P(id: uint8) { n: UInt }", "uint8 sets no limit here"),
@@ -363,6 +367,10 @@ PEER = ("interface I { ping(): bool } endpoint P using I entity U(o: address) { 
 BANK = ("entity U(a: address) { x: UInt y: UInt z: uint8 w: UInt } state n0: UInt state n1: UInt "
         "invariant sum(U.x) == n0 invariant sum(U.y) == n1 ")
 EXPLAINED = [
+    ("error Lost(UInt, address) state n: uint256 external f() { n += 1 send(caller, n) else Lost(n, self) }",
+     ["msg.sender does not accept the ether, or there is too little of it [Lost(n, self)]"], []),
+    ("external f() { send(caller, 5) else \"refused\" }", ["there is too little of it [\"refused\"]"], []),
+    ("external f() { send(caller, 5) }", ["there is too little of it"], ["too little of it ["]),
     ("transition area(a: UInt, b: UInt) { if a == 0 { return 1 } return a * b } "
      "external view f(a: UInt, b: UInt) { let n = area(a, b) return n }", ["n does not fit uint256 in result"], []),
     ("external view f(a: UInt, b: UInt) { require b <= a return a - b }", ["a < b"], ["undefined"]),

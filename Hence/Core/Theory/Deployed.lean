@@ -31,9 +31,9 @@ def Package.Obeys (P : Package) (init : Bytes) (need : Nat) (others : List (Stri
       ∃ l : Spec.Life P.spec, l.me = a.val ∧ P.At asked (account a w.state) (.idle l.state) ∧ P.Tells asked l kept ∧ Φ l
 
 /-- The way from a theorem about the specification to the bytecode. `traced` is easy to compute: it is true for a contract without
-    `during`, and for one with it if all its keys are certainly words. -/
+    `during`. For one with it all keys have to be words for certain, and a contract without a lock must not have a `receive`. -/
 theorem Open.Certificate.obeys {P : Package} {init : Bytes} {need : Nat} {others : List (String × Child)}
-    (certified : Open.Certificate (P.alone init need ++ others.map Prod.snd)) (traced : P.spec.traced = true) {Φ : Spec.Life P.spec → Prop} (all : ∀ l, Φ l) :
+    (certified : Open.Certificate (P.alone init need ++ others.map Prod.snd)) (traced : P.traced = true) {Φ : Spec.Life P.spec → Prop} (all : ∀ l, Φ l) :
     P.Obeys init need others Φ := by
   intro _ asked j log w _ past safe G closed a C mem inside same kept keeps
   subst same

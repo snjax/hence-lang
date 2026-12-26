@@ -17,6 +17,19 @@ def Package.Shows (P : Package) (cs : List Spec.Claim) (me : Address) (s : Spec.
   (Spec.Valid P.spec s ∧ Spec.Claimed cs s) ∧ ∃ (now : Nat) (c : Spec.Ctx) (args : List Nat) (r : Spec.Outcome),
     Genuine me now c ∧ (P.spec.create c args).Permits [] (.success r) ∧ Spec.Chain P.spec cs r.state s
 
+/-- The claims also hold in the states that a method shows at its calls. -/
+theorem Spec.Fulfils.shown {P : Package} {cs : List Spec.Claim} {me : Address} (h : P.spec.Fulfils cs)
+    (free : P.spec.assumes = []) {now : Nat} {f : Spec.Flow} {s t : Spec.State} {entry : String}
+    (shown : P.AtCall me now f t) (open_ : f.Free) (keeps : f.Keeps (fun s => Spec.Valid P.spec s ∧ Spec.Claimed cs s)
+      (Spec.Kept cs entry) s) (good : Spec.Valid P.spec s ∧ Spec.Claimed cs s) : Spec.Chain P.spec cs s t := by
+  induction shown generalizing s with
+  | here => exact .link (keeps.2.1.link keeps.1) (.refl _)
+  | shut s' a _ ih => exact ih (open_.2 s' a) (keeps s' a (open_.1 a)) good
+  | window during a _ ih =>
+    have meanwhile := h.moves free during keeps.1
+    have back := meanwhile.good keeps.1
+    exact .link (keeps.2.1.link keeps.1) (meanwhile.trans (ih (open_.2 _ a) (keeps.2.2 _ a back (open_.1 a)) back))
+
 /-- The specification alone allows no other states. -/
 theorem Spec.Fulfils.reached {P : Package} {cs : List Spec.Claim} {me : Address} {s : Spec.State}
     (h : P.spec.Fulfils cs) (free : P.spec.assumes = []) (past : Open.Reached P me s) : P.Shows cs me s := by
@@ -31,6 +44,10 @@ theorem Spec.Fulfils.reached {P : Package} {cs : List Spec.Claim} {me : Address}
   | later _ moves ih =>
     obtain ⟨good,now,c,args,r,real,flow,chain⟩ := ih
     have more := h.moves free moves good
+    exact ⟨more.good good,now,c,args,r,real,flow,chain.trans more⟩
+  | @during _ s _ x i _ _ real' shown ih =>
+    obtain ⟨good,now,c,args,r,real,flow,chain⟩ := ih
+    have more := h.shown free shown (Spec.enter_free free s x i) (h.lasts s x i real'.real good.1 good.2) good
     exact ⟨more.good good,now,c,args,r,real,flow,chain.trans more⟩
 
 /-- The properties `xs` hold for the package: in every history without a collision of two hashed

@@ -69,7 +69,7 @@ def Step.scan (seen : Seen) : Step → Option Seen
     else some ((table,change.sets,keys.map (·.fixed)) :: seen)
   | .choose .only _ => none
   -- A call with a window stores the writes before it goes out.
-  | .call _ _ _ _ _ during => some (if during.isEmpty then seen else [])
+  | .call _ _ _ _ _ during _ => some (if during.isEmpty then seen else [])
   | _ => some seen
 /-- The writes where the body ends, and those where it returns. -/
 def Body.scan (seen : Seen) : Body → Option (Seen × Seen)
@@ -219,10 +219,10 @@ theorem step_clear {st : Step} {f : Frame} {xs : List Act} {next : Frame → Flo
       · exact go _ _ ⟨noted.plain,noted.among,noted.apart⟩
       · exact sticks_fail
     · exact sticks_fail
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     have h := Option.some.inj h
-    have answer {g : Frame} {r : Reply} {ys : List Act} (e : g.Noted b) : ¬ Flow.Sticks
-        (match r with | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail .empty | .failed => .fail .empty) ys := by
+    have answer {g : Frame} {r : Reply} {ys : List Act} {bad : Failure} {said : List UInt8 → Failure} (e : g.Noted b) : ¬ Flow.Sticks
+        (match r with | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail bad | .failed data => .fail (said data)) ys := by
       cases r with
       | failed => exact sticks_fail
       | returned rs =>

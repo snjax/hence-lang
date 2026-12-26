@@ -1,0 +1,140 @@
+// PEPE, 0x6982508145454Ce325dDbE47a25d4ec3d2311933 on Ethereum: an ERC-20 whose owner decides when trading begins,
+// who may not take part, and how much a buyer may hold.
+contract Pepe {
+  entity Holder(who: address) {
+    balance: uint256
+    blacklisted: bool
+  }
+  relation allowance(address, address): uint256
+  state totalSupply: uint256
+  state owner: address
+  state limited: bool
+  state uniswapV2Pair: address
+  state maxHoldingAmount: uint256
+  state minHoldingAmount: uint256
+  state tokenName: String[32]
+  state tokenSymbol: String[32]
+  invariant sum(Holder.balance) == totalSupply
+
+  event Transfer(address, address, uint256)
+  event Approval(address, address, uint256)
+  event OwnershipTransferred(address, address)
+  error Panic(uint256)
+
+  constructor(supply: uint256) {
+    require caller != zero else "ERC20: mint to the zero address"
+    owner = caller
+    emit OwnershipTransferred(zero, caller)
+    tokenName = "Pepe"
+    tokenSymbol = "PEPE"
+    totalSupply = supply
+    Holder(caller).balance = supply
+    emit Transfer(zero, caller, supply)
+  }
+
+  // Burning is a transfer to the zero address here.
+  transition permitted(giver: Holder, taker: Holder, amount: UInt) {
+    require !taker.blacklisted && !giver.blacklisted else "Blacklisted"
+    if uniswapV2Pair == zero {
+      require giver == owner || taker == owner else "trading is not started"
+    } else {
+      if limited && giver == uniswapV2Pair {
+        require taker.balance + amount < 2^256 else Panic(17)
+        require taker.balance + amount <= maxHoldingAmount && taker.balance + amount >= minHoldingAmount else "Forbid"
+      }
+    }
+  }
+
+  transition move(giver: Holder, taker: Holder, amount: UInt) {
+    require giver != zero else "ERC20: transfer from the zero address"
+    require taker != zero else "ERC20: transfer to the zero address"
+    permitted(giver, taker, amount)
+    require giver.balance >= amount else "ERC20: transfer amount exceeds balance"
+    giver.balance -= amount
+    taker.balance += amount
+    emit Transfer(giver, taker, amount)
+  }
+
+  external transfer(recipient: Holder, amount: uint256): bool {
+    move(Holder(caller), recipient, amount)
+    return true
+  }
+
+  external transferFrom(sender: Holder, recipient: Holder, amount: uint256): bool {
+    move(sender, recipient, amount)
+    require allowance(sender, caller) >= amount else "ERC20: transfer amount exceeds allowance"
+    require caller != zero else "ERC20: approve to the zero address"
+    allowance(sender, caller) -= amount
+    emit Approval(sender, caller, allowance(sender, caller) - amount)
+    return true
+  }
+
+  external burn(amount: uint256) {
+    require caller != zero else "ERC20: burn from the zero address"
+    permitted(Holder(caller), Holder(zero), amount)
+    require Holder(caller).balance >= amount else "ERC20: burn amount exceeds balance"
+    Holder(caller).balance -= amount
+    totalSupply -= amount
+    emit Transfer(caller, zero, amount)
+  }
+
+  external approve(spender: address, amount: uint256): bool {
+    require caller != zero else "ERC20: approve from the zero address"
+    require spender != zero else "ERC20: approve to the zero address"
+    allowance(caller, spender) = amount
+    emit Approval(caller, spender, amount)
+    return true
+  }
+
+  external increaseAllowance(spender: address, more: uint256): bool {
+    require allowance(caller, spender) + more < 2^256 else Panic(17)
+    require caller != zero else "ERC20: approve from the zero address"
+    require spender != zero else "ERC20: approve to the zero address"
+    allowance(caller, spender) += more
+    emit Approval(caller, spender, allowance(caller, spender) + more)
+    return true
+  }
+
+  external decreaseAllowance(spender: address, less: uint256): bool {
+    require allowance(caller, spender) >= less else "ERC20: decreased allowance below zero"
+    require caller != zero else "ERC20: approve from the zero address"
+    require spender != zero else "ERC20: approve to the zero address"
+    allowance(caller, spender) -= less
+    emit Approval(caller, spender, allowance(caller, spender) - less)
+    return true
+  }
+
+  external blacklist(who: Holder, barred: bool) {
+    require caller == owner else "Ownable: caller is not the owner"
+    who.blacklisted = barred
+  }
+
+  external setRule(on: bool, pair: address, most: uint256, least: uint256) {
+    require caller == owner else "Ownable: caller is not the owner"
+    limited = on
+    uniswapV2Pair = pair
+    maxHoldingAmount = most
+    minHoldingAmount = least
+  }
+
+  external transferOwnership(next: address) {
+    require caller == owner else "Ownable: caller is not the owner"
+    require next != zero else "Ownable: new owner is the zero address"
+    owner = next
+    emit OwnershipTransferred(owner, next)
+  }
+
+  external renounceOwnership() {
+    require caller == owner else "Ownable: caller is not the owner"
+    owner = zero
+    emit OwnershipTransferred(owner, zero)
+  }
+
+  external view decimals(): uint8 = 18
+
+  abi {
+    view name = tokenName, symbol = tokenSymbol, totalSupply = totalSupply, balanceOf = Holder.balance
+    view allowance = allowance, blacklists = Holder.blacklisted, owner = owner, limited = limited
+    view uniswapV2Pair = uniswapV2Pair, maxHoldingAmount = maxHoldingAmount, minHoldingAmount = minHoldingAmount
+  }
+}

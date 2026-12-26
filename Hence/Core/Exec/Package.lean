@@ -1,5 +1,6 @@
 import Hence.Core.Exec.Entry
 import Hence.Core.Exec.Placed
+import Hence.Core.Exec.Steady
 
 /-! One symbolic run per selector, one for unknown selectors, one for calldata
 without a selector and one for `receive` cover every input. Histories follow by induction. -/
@@ -49,6 +50,9 @@ def Way.given (N : Needs) : Way → Route
     | some l => [.law l ((List.range (Abi.words m.inputs)).map fun i => .word .data (4+32*i))]
     | none => []
   | _ => []
+
+/-- Everything that is known before the first instruction. -/
+def Way.begin (P : Package) (N : Needs) (w : Way) : Route := w.given N ++ P.known ++ w.route P.spec
 
 theorem given_nil (w : Way) : w.given [] = [] := by cases w <;> rfl
 
@@ -161,6 +165,19 @@ theorem ways_cover (P : Package) (ρ : Val) :
 
 end Exec
 
+/-- What is known before the first instruction of a call on a contract that rests. -/
+theorem Exec.begin_holds [Hash] {P : Package} {asked : List EVM.Bytes} {a : Address} {j : State} {f : World.Frame} {s : Spec.State}
+    {left : Nat → Nat} (ready : P.Ready asked a j s left) (phys : Physical a f) (wf : (Exec.entryVal asked j f left).WF)
+    {w : Exec.Way} (route : ∀ x ∈ w.route P.spec, x.holds (Exec.entryVal asked j f left)) :
+    ∀ x ∈ w.begin P [], x.holds (Exec.entryVal asked j f left) := by
+  intro x mem
+  unfold Exec.Way.begin at mem
+  rw [Exec.given_nil,List.nil_append] at mem
+  refine (List.mem_append.mp mem).elim (Exec.known_holds (asked := asked) (left := left) wf (fun _ => ⟨s,?_,ready.valid⟩) x) (route x)
+  change Storage.Represents P.layout asked (j.ledger.state.current f.owner) (P.cells s) left
+  rw [phys.owner]
+  exact ready.stands
+
 /-- Everything a package certificate has to supply for its runtime. The first
 part is computed, the last one is arithmetic. -/
 structure Package.Runtime (P : Package) : Prop where
@@ -168,7 +185,7 @@ structure Package.Runtime (P : Package) : Prop where
   /-- Every table has a place in the storage, or an invariant determines it. -/
   complete : P.housed = true
   explored : ∀ w ∈ Exec.ways P.spec, ∃ n ls,
-    Exec.exec P.text n (w.route P.spec).start = .ok ls ∧
+    Exec.exec P.text n (w.begin P []).start = .ok ls ∧
     (∀ l ∈ ls, l.plain = true) ∧ (∀ l ∈ ls, l.Void ∨ l.state.need ≤ w.claim P) ∧ ∀ l ∈ ls, l.Good P
 
 variable [H : Hash] {P : Package} {asked : List EVM.Bytes} {a : Address} {j : State}
@@ -182,7 +199,7 @@ theorem Package.Runtime.call (cert : P.Runtime) (ready : P.Ready asked a j s lef
     ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t left := by
   obtain ⟨w,mem,facts,claim,_⟩ := Exec.ways_cover P (Exec.entryVal asked j f left)
   obtain ⟨n,ls,ok,plain,bound,good⟩ := cert.explored w mem
-  exact Exec.entry_sound ready phys funds ether cert.size cert.complete P.text_plain.1 P.text_plain.2 (P.text_for ready.code) hashes safe ok facts good
+  exact Exec.entry_sound ready phys funds ether cert.size cert.complete P.text_plain.1 P.text_plain.2 (P.text_for ready.code) hashes safe ok (Exec.begin_holds ready phys (Exec.entry_wf ready phys funds ether cert.size) facts) good
     plain (fun l m => claim ▸ bound l m)
 
 theorem Package.Ready.enter (ready : P.Ready asked a j s left) (any : P.clock = none) (o : Opening) :

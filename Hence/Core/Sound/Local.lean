@@ -53,7 +53,8 @@ private theorem inward {p : Process} (op : outward (opcode p) = false)
   have e : step p = extra p := by unfold step; rw [show EVM.Storage.step _ _ _ _ _ = _ from stop]
   rw [e]
   have none_ : beginCall p = .unsupported := by
-    unfold beginCall
+    apply unsupported_begin
+    unfold dial
     change (match parse ((Execution.image p)[p.cpu.pc]?.getD 0) p.cpu.stack with
       | .unsupported => _ | .underflow => _ | .call m => _) = _
     have : parse ((Execution.image p)[p.cpu.pc]?.getD 0) p.cpu.stack = .unsupported := by
@@ -77,14 +78,14 @@ def Runs (p : Process) : Prop :=
   ∀ entry m, p.env.gas < m → (EVM.Storage.drive (Execution.image p) (Pure.input p.env)
     (context p.journal p.env) entry m p.env.gas p.cpu (project p.journal p.env.owner)).1 ≠ .unsupported
 
-theorem isolated_sound {c : Code} {n : Nat} {ρ : Val} {s : Sym} {p : Process} (j : State)
+theorem isolated_sound {c : Code} {n : Nat} {ρ : Val} {s : Sym} {p : Process} (j : State) (closed : c.outside = none)
     (ok : isolated c n s = true) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars)
     (img : c.For (Execution.image p)) (h : At ρ s p) (asked : ∀ b ∈ Storage.hashed j p, b ∈ ρ.asked) :
     Runs p := by
   induction n generalizing s ρ p with
   | zero => contradiction
   | succ n ih =>
-    have sound := step_sound h wf path (fun b e => asked b (Storage.hashed_here e)) img
+    have sound := step_sound h wf path (fun ne => absurd closed ne) (h.purse closed) (fun b e => asked b (Storage.hashed_here e)) img
     rw [isolated,Bool.and_eq_true] at ok
     obtain ⟨op,ok⟩ := ok
     have known : ∀ b, c.byte s.pc = some b → outward (opcode p) = false := by

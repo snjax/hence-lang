@@ -196,8 +196,8 @@ theorem create_encoded {p : Core.Spec} (fit : (flat p.creation.inputs).all Slot.
     rw [length]; exact Nat.le_add_right _ _
   unfold create
   dsimp only
-  rw [inside,back]
-  exact ite_eq_right fun h => h.elim (Nat.not_lt_of_le enough) nofun
+  rw [inside,back,trim_accepts typed]
+  exact ite_eq_right fun h => h.elim (fun h => Nat.not_lt_of_le enough h.1) nofun
 
 end Abi
 
@@ -209,11 +209,14 @@ def behind (P : Package) (n : Nat) (σ : Val) : List Nat :=
 
 /-- These arguments. -/
 def supplied (P : Package) (n : Nat) (σ : Val) : List Nat :=
-  Abi.received P.spec.creation.inputs ((σ.buf .code).drop n) (behind P n σ)
+  Abi.trim P.spec.decoding P.spec.creation.inputs (Abi.received P.spec.creation.inputs ((σ.buf .code).drop n) (behind P n σ))
+
+/-- The least bytes behind the initcode, see `least`. -/
+def ample (P : Package) : Nat := if P.spec.decoding.created then 0 else 32*Abi.words P.spec.creation.inputs
 
 /-- The bytes behind the initcode are too few for the arguments, or a string does not lie inside of them. -/
 def Scant (P : Package) (n : Nat) (σ : Val) : Prop :=
-  (σ.buf .code).length < n + 32*Abi.words P.spec.creation.inputs ∨
+  (σ.buf .code).length < n + ample P ∨
     Abi.lies P.spec.creation.inputs ((σ.buf .code).drop n) (behind P n σ) = false
 
 instance (P : Package) (n : Nat) (σ : Val) : Decidable (Scant P n σ) := inferInstanceAs (Decidable (_ ∨ _))
@@ -247,15 +250,21 @@ def Chunk.known (init : Bytes) (c : Chunk) : List (Option UInt8) :=
 
 /-- The leaf returns the runtime. Only in the holes there may be other bytes. -/
 def Leaf.carries (P : Package) (init : Bytes) (l : Leaf) : Bool :=
-  let known := l.data.flatMap (Chunk.known init)
+  match l.data with
+  | .whole _ => false
+  | .parts m =>
+  let known := m.flatMap (Chunk.known init)
   known.length == P.runtime.length && (known.zip P.runtime).zipIdx.all fun ((k,b),i) =>
     k == some b || P.holes.any fun h => h.start ≤ i && i < h.start+h.bytes
 
 /-- What the leaf puts into this hole. A narrow hole has the last bytes of a word. This is the word itself if the path knows
 that the others are zero, so the same field in a hole of 32 bytes has the same value. -/
 def Leaf.fills (l : Leaf) (h : Hole) : Option W :=
-  let m := l.data.slice h.start h.bytes
-  if h.bytes = 32 then m.toWord else m.number.map (W.unmask l.state.path)
+  match l.data with
+  | .parts m =>
+    let m := m.slice h.start h.bytes
+    if h.bytes = 32 then m.toWord else m.number.map (W.unmask l.state.path)
+  | .whole _ => none
 
 /-- The fields in the code, like writes to the storage. -/
 def Leaf.graves (P : Package) (l : Leaf) : List Row :=
@@ -273,9 +282,10 @@ def Leaf.laid (P : Package) (l : Leaf) : Except String Lowered :=
 def Leaf.lays (P : Package) (l : Leaf) (L : Lowered) : Bool :=
   match l.laid P with | .ok K => decide (K = L) | .error _ => false
 
-/-- A field in the code has no place in the storage. -/
+/-- A field in the code has no place in the storage, and it is no word of a long string. -/
 def _root_.Hence.Core.Package.codeOnly (P : Package) : Bool :=
-  P.holes.all fun h => decide (0 < h.start) && decide (h.bytes ≤ 32 ∧ ∀ k ∈ h.keys, k < modulus) && P.places.all fun x => x.1 != h.field
+  P.holes.all fun h => decide (0 < h.start) && decide (h.bytes ≤ 32 ∧ ∀ k ∈ h.keys, k < modulus) &&
+    (P.places.all fun x => x.1 != h.field) && h.part != .long
 
 end Exec
 
@@ -285,7 +295,7 @@ def Package.checkInit (P : Package) (init : Bytes) (n need fuel : Nat) (part : P
   decide (init.length = n) && P.sane && (Spec.flat P.spec.creation.inputs).all Abi.Slot.fits &&
   decide (init.length + Abi.size P.spec.creation.inputs ≤ 49152) &&
   EVM.Deployment.validCode P.runtime && P.codeOnly &&
-  (match exec (Code.ofBytes init) fuel (initRoute n).start with
+  (match exec (Code.ofBytes init) fuel (birthRoute n).start with
     | .ok ls => decide (ls = part.map (·.1))
     | .error _ => false) &&
   part.all fun (l,b) => l.plain && (l.owed.isNone && l.state.sent.isEmpty) && decide (l.state.need ≤ need) &&
@@ -308,10 +318,14 @@ theorem Leaf.Presumes.flow (h : l.Presumes P init σ o) (c : Spec.Ctx) : Abi.cre
     unfold behind Abi.split
     refine List.map_congr_left fun i _ => ?_
     rw [h.code,Package.initcode,← List.drop_drop,List.drop_left]
-  have size : (σ.buf .code).length < init.length + 32*Abi.words P.spec.creation.inputs ↔
-      o.data.length < 32*Abi.words P.spec.creation.inputs := by
-    rw [h.code,Package.initcode,List.length_append]; omega
-  have scant : Scant P init.length σ ↔ o.data.length < 32*Abi.words P.spec.creation.inputs ∨
+  have size : (σ.buf .code).length < init.length + ample P ↔
+      o.data.length < 32*Abi.words P.spec.creation.inputs ∧ P.spec.decoding.created = false := by
+    rw [h.code,Package.initcode,List.length_append]
+    unfold ample
+    cases P.spec.decoding.created
+    · simp only [and_true]; rw [if_neg Bool.false_ne_true]; omega
+    · simp only [if_true,Bool.true_eq_false,and_false,iff_false]; omega
+  have scant : Scant P init.length σ ↔ (o.data.length < 32*Abi.words P.spec.creation.inputs ∧ P.spec.decoding.created = false) ∨
       Abi.lies P.spec.creation.inputs o.data (Abi.split 32 (Abi.words P.spec.creation.inputs) o.data) = false := by
     unfold Scant
     rw [size,words,h.code,Package.initcode,List.drop_left]
@@ -410,18 +424,24 @@ theorem Mem.known_den (code : ∃ tail, σ.buf .code = init ++ tail) (m : Mem) :
     · next le => rw [ite_eq_right le]; exact ih.2 _ b h
 
 theorem Leaf.Presumes.returns (h : l.Presumes P init σ o) (ok : l.carries P init = true) : P.Image (l.data.den σ) := by
-  have ⟨len,known⟩ := Mem.known_den (init := init) (σ := σ) ⟨o.data,h.code⟩ l.data
-  simp only [Leaf.carries,Bool.and_eq_true,beq_iff_eq,List.all_eq_true] at ok
+  unfold Leaf.carries at ok
+  split at ok
+  · contradiction
+  next m data =>
+  rw [data]
+  change P.Image (m.den σ)
+  have ⟨len,known⟩ := Mem.known_den (init := init) (σ := σ) ⟨o.data,h.code⟩ m
+  simp only [Bool.and_eq_true,beq_iff_eq,List.all_eq_true] at ok
   obtain ⟨size,each⟩ := ok
   refine ⟨by rw [← len]; exact size,fun i free => ?_⟩
   by_cases lt : i < P.runtime.length
   rotate_left
   · rw [List.getElem?_eq_none (Nat.le_of_not_lt lt),List.getElem?_eq_none (by rw [← len]; omega)]
-  have a : (l.data.flatMap (Chunk.known init))[i]? = some ((l.data.flatMap (Chunk.known init))[i]'(by omega)) :=
+  have a : (m.flatMap (Chunk.known init))[i]? = some ((m.flatMap (Chunk.known init))[i]'(by omega)) :=
     List.getElem?_eq_getElem _
   have b : P.runtime[i]? = some P.runtime[i] := List.getElem?_eq_getElem lt
-  have there : ((((l.data.flatMap (Chunk.known init))[i]'(by omega)),P.runtime[i]),i) ∈
-      ((l.data.flatMap (Chunk.known init)).zip P.runtime).zipIdx := by
+  have there : ((((m.flatMap (Chunk.known init))[i]'(by omega)),P.runtime[i]),i) ∈
+      ((m.flatMap (Chunk.known init)).zip P.runtime).zipIdx := by
     rw [List.mem_zipIdx_iff_getElem?,List.getElem?_zip_eq_some]
     exact ⟨a,b⟩
   have one := each _ there
@@ -468,11 +488,11 @@ theorem Leaf.graves_mem {r : Row} (m : r ∈ l.graves P) : ∃ h ∈ P.holes, �
 theorem kept_graves (apart : P.codeOnly = true) {rows : List Row} {s t : Spec.State}
     (wrote : Wrote P σ (rows ++ l.graves P) s t) : Held P σ rows s t := by
   simp only [Package.codeOnly,List.all_eq_true,Bool.and_eq_true,bne_iff_ne] at apart
-  intro x there ks
+  intro x there ks valid
   have none_ : ∀ r ∈ l.graves P, r.table ≠ x.1 := fun r m => by
     obtain ⟨h,mh,_,_,rfl⟩ := l.graves_mem m
-    exact fun e => (apart h mh).2 _ there e.symm
-  rw [wrote.kept x there ks,written_append]
+    exact fun e => (apart h mh).1.2 _ there e.symm
+  rw [wrote.kept x there ks valid,written_append]
   clear wrote
   generalize x.2.part = q
   induction rows with
@@ -484,6 +504,9 @@ theorem kept_graves (apart : P.codeOnly = true) {rows : List Row} {s t : Spec.St
 theorem Leaf.fills_den (wf : σ.WF) (holds : l.state.holds σ) {h : Hole} (le : h.bytes ≤ 32) {w : W} (fill : l.fills h = some w) :
     EVM.read h.bytes ((l.data.den σ).drop h.start) = w.den σ := by
   unfold Leaf.fills at fill
+  split at fill <;> try contradiction
+  next m data =>
+  rw [data,show Out.den σ (.parts m) = m.den σ from rfl]
   dsimp only at fill
   rw [← read_slice]
   split at fill
@@ -491,7 +514,7 @@ theorem Leaf.fills_den (wf : σ.WF) (holds : l.state.holds σ) {h : Hole} (le : 
     have := Mem.toWord_read wf fill
     rw [e] at this ⊢
     rwa [Mem.slice_den] at this
-  · have size : (l.data.slice h.start h.bytes).size = h.bytes := by rw [Mem.size_den σ,Mem.slice_den,slice_length]
+  · have size : (m.slice h.start h.bytes).size = h.bytes := by rw [Mem.size_den σ,Mem.slice_den,slice_length]
     obtain ⟨v,number,rfl⟩ := Option.map_eq_some_iff.mp fill
     have := Mem.number_den wf (by rw [size]; exact le) number
     rw [size,Mem.slice_den] at this
@@ -505,22 +528,22 @@ theorem Leaf.graves_fixed (wf : σ.WF) (holds : l.state.holds σ) (agrees : l.ag
   simp only [Leaf.agrees,List.all_eq_true,Bool.and_eq_true,Bool.or_eq_true,bne_iff_ne,beq_iff_eq] at agrees
   simp only [Package.codeOnly,List.all_eq_true,Bool.and_eq_true,bne_iff_ne,decide_eq_true_eq] at apart
   intro h mh
-  obtain ⟨⟨_,le,small⟩,_⟩ := apart h mh
+  obtain ⟨⟨⟨_,le,small⟩,_⟩,_⟩ := apart h mh
   obtain ⟨some_,same⟩ := agrees h mh
   obtain ⟨w,fill⟩ := Option.isSome_iff_exists.mp some_
   rw [Leaf.fills_den wf holds le fill]
-  refine Eq.symm ((wrote _ (P.parts_hole mh) h.keys).trans ?_)
+  refine Eq.symm ((wrote _ (P.parts_hole mh) h.keys (.inr ⟨_,mh,rfl,rfl⟩)).trans ?_)
   rw [written_append,written_else (T := h.field) fun r m e => ?_]
   · refine written_graves h _ (fun r m a b c => ?_)
       ⟨⟨h.field,h.keys.map .lit,w,h.part⟩,List.mem_filterMap.mpr ⟨h,mh,by rw [fill]; rfl⟩,⟨rfl,rfl⟩,lits_den small⟩ _
     obtain ⟨g,mg,v,fg,rfl⟩ := l.graves_mem m
     dsimp only at a b c
-    rw [lits_den (apart g mg).1.2.2] at c
+    rw [lits_den (apart g mg).1.1.2.2] at c
     have := ((same g mg).resolve_left fun x => x.elim (fun x => x.elim (· a.symm) (· c.symm)) (· b.symm))
     rw [fill,fg] at this
     cases this; rfl
   · obtain ⟨x,mx,ex⟩ := places r m
-    exact (apart h mh).2 x mx (ex.trans e)
+    exact (apart h mh).1.2 x mx (ex.trans e)
 
 omit H in
 theorem Leaf.lays_is {L : Lowered} (h : l.lays P L = true) :

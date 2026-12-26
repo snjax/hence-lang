@@ -34,7 +34,8 @@ theorem step_create (h : Creates p) : step p = .unsupported := by
   dsimp only
   rw [h]
   have none_ : beginCall p = .unsupported := by
-    unfold beginCall
+    apply unsupported_begin
+    unfold dial
     change (match parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack with
       | .unsupported => _ | .underflow => _ | .call m => _) = _
     rw [h]
@@ -73,6 +74,8 @@ theorem top_enter (h : LocalCreate.step p = .enter t) : step p = .enter t := by
 structure Spares (me : Address) (p q : Process) : Prop where
   ether : supply q.journal.ledger.balance = supply p.journal.ledger.balance
   gas : q.env.gas + memCost q.cpu.memory.length ≤ p.env.gas + memCost p.cpu.memory.length
+  less : q.env.gas ≤ p.env.gas
+  depth : q.journal.depth = p.journal.depth
   value : q.env.value = p.env.value
   owner : q.env.owner = p.env.owner
   account : p.env.owner ≠ me → p.journal.ledger.code me ≠ [] →
@@ -150,18 +153,25 @@ theorem create_spares {value off size : Nat} {stack : List Nat}
   generalize LocalCreate.cost p.cpu.memory off size = cost at *
   split at h
   · cases h
-    refine ⟨rfl,?_,rfl,rfl,fun _ _ => rfl⟩
+    refine ⟨rfl,?_,?_,rfl,rfl,rfl,fun _ _ => rfl⟩
+    rotate_left
+    · change p.env.gas - cost - _ + _ ≤ _; omega
     change p.env.gas - cost - _ + _ + memCost (EVM.Storage.extend p.cpu.memory off size).length ≤ _
     omega
   next room =>
   split at h
   · cases h
-    refine ⟨rfl,?_,rfl,rfl,fun foreign _ => account_attempt foreign _⟩
+    refine ⟨rfl,?_,?_,rfl,rfl,rfl,fun foreign _ => account_attempt foreign _⟩
+    rotate_left
+    · change p.env.gas - cost - _ + 0 ≤ _; omega
     change p.env.gas - cost - _ + 0 + memCost (EVM.Storage.extend p.cpu.memory off size).length ≤ _
     omega
   next free =>
   have ⟨gas,mem,value_,owner,world⟩ := finish_next h
-  refine ⟨?_,?_,value_,owner,fun foreign solid => ?_⟩
+  have gas : q.env.gas ≤ p.env.gas - cost - (p.env.gas - cost - (p.env.gas - cost) / 64) +
+      (p.env.gas - cost - (p.env.gas - cost) / 64) :=
+    Nat.le_trans gas (Nat.add_le_add_left storage_metered _)
+  refine ⟨?_,?_,by omega,by rcases world with e | ⟨_,_,e⟩ <;> rw [e] <;> rfl,value_,owner,fun foreign solid => ?_⟩
   · rcases world with e | ⟨code,post,e⟩
     · rw [e]; rfl
     · rw [e]
@@ -169,9 +179,6 @@ theorem create_spares {value off size : Nat} {stack : List Nat}
       change value ≤ p.journal.ledger.balance p.env.owner
       omega
   · rw [mem]
-    have gas : q.env.gas ≤ p.env.gas - cost - (p.env.gas - cost - (p.env.gas - cost) / 64) +
-        (p.env.gas - cost - (p.env.gas - cost) / 64) :=
-      Nat.le_trans gas (Nat.add_le_add_left storage_metered _)
     change _ + memCost (EVM.Storage.extend p.cpu.memory off size).length ≤ _
     omega
   · have other : EVM.Create.address p.env.owner (p.journal.ledger.nonce p.env.owner) ≠ me := by
@@ -190,7 +197,7 @@ theorem top_fit (fit : Fit p) (h : LocalCreate.step p = .next q) : Fit q := by
     rw [LocalCreate.step,ite_eq_left c] at h
     split at h
     · have s := create_spares (me := p.env.owner) h
-      exact ⟨s.ether ▸ fit.ether,Nat.lt_of_le_of_lt s.gas fit.gas,s.value ▸ fit.value⟩
+      exact ⟨s.ether ▸ fit.ether,Nat.lt_of_le_of_lt s.gas fit.gas,s.depth ▸ Nat.le_trans s.less fit.deep,s.value ▸ fit.value⟩
     · contradiction
   · rw [step_plain c] at h; exact fit.next h
 

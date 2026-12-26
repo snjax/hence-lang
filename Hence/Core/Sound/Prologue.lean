@@ -235,7 +235,7 @@ theorem go_sload (b : Byte p j pc 0x54) (w : st.length < 1024) : Exact (EVM.Stor
   rfl
 
 omit H in
-private theorem opcode_of {b : UInt8} (b' : Byte p j pc b) : opcode (put p g ⟨pc,st,m⟩ j) = b.toNat := by
+theorem opcode_of {b : UInt8} (b' : Byte p j pc b) : opcode (put p g ⟨pc,st,m⟩ j) = b.toNat := by
   unfold opcode
   exact congrArg UInt8.toNat b'
 
@@ -277,12 +277,12 @@ theorem expand_le (m : Bytes) (off n : Nat) : EVM.expand m off n ≤ EVM.memCost
   · exact Nat.zero_le _
   · exact Nat.sub_le _ _
 
-private theorem goes_copy {src : Bytes} {dst off n : Nat} (act : step (put p g ⟨pc,dst::off::n::st,m⟩ j) =
+theorem goes_copy {src : Bytes} {dst off n : Nat} (act : step (put p g ⟨pc,dst::off::n::st,m⟩ j) =
       copy (put p g ⟨pc,dst::off::n::st,m⟩ j) src dst off n st) (w : st.length ≤ 1024) :
-    ∃ g', Goes (3 + 3*EVM.words n + EVM.memCost (dst+n)) (put p g ⟨pc,dst::off::n::st,m⟩ j)
+    ∃ g', g' ≤ g ∧ Goes (3 + 3*EVM.words n + EVM.memCost (dst+n)) (put p g ⟨pc,dst::off::n::st,m⟩ j)
       (put p g' ⟨pc+1,st,EVM.put m dst (EVM.slice src off n)⟩ j) := by
   have le := expand_le m dst n
-  refine ⟨g - (3 + 3*EVM.words n + EVM.expand m dst n),goes_step (guard := 0) (act.trans ?_) (by omega) (Nat.zero_le _) w⟩
+  refine ⟨g - (3 + 3*EVM.words n + EVM.expand m dst n),Nat.sub_le _ _,goes_step (guard := 0) (act.trans ?_) (by omega) (Nat.zero_le _) w⟩
   unfold copy
   change (if g < 3 + 3*EVM.words n + EVM.expand m dst n then _ else _) = _
   split
@@ -292,12 +292,12 @@ private theorem goes_copy {src : Bytes} {dst off n : Nat} (act : step (put p g �
 theorem go_input {dst off n : Nat} (b : Byte p j pc 0x37) (w : st.length ≤ 1024) :
     ∃ g', Goes (3 + 3*EVM.words n + EVM.memCost (dst+n)) (put p g ⟨pc,dst::off::n::st,m⟩ j)
       (put p g' ⟨pc+1,st,EVM.put m dst (EVM.slice p.env.data off n)⟩ j) := by
-  exact goes_copy (step_calldatacopy (opcode_of b) rfl) w
+  exact (goes_copy (step_calldatacopy (opcode_of b) rfl) w).imp fun _ h => h.2
 
 theorem go_fetch {dst off n : Nat} (b : Byte p j pc 0x3e) (w : st.length ≤ 1024) (all : off + n ≤ p.returnData.length) :
     ∃ g', Goes (3 + 3*EVM.words n + EVM.memCost (dst+n)) (put p g ⟨pc,dst::off::n::st,m⟩ j)
       (put p g' ⟨pc+1,st,EVM.put m dst (EVM.slice p.returnData off n)⟩ j) := by
-  exact goes_copy (step_returndatacopy (opcode_of b) rfl all) w
+  exact (goes_copy (step_returndatacopy (opcode_of b) rfl all) w).imp fun _ h => h.2
 
 /-- Nothing but the price of later accesses has changed. -/
 structure Same (j k : State) : Prop where
@@ -422,23 +422,24 @@ def lentBack (p : Process) (j : State) (f : Frame) (pc left : Nat) (st : List Na
     (left + a.gasLeft) ⟨pc,(if a.exit.success then 1 else 0)::st,m⟩
     {(if a.exit.success then a.pending else j.touch f.codeAt) with depth := j.depth}
 
-theorem delegate_step {a len q : Nat} (b : Byte p j pc 0xf4) (fits : len ≤ m.length) :
-    let P := put p g ⟨pc,q::a::0::len::0::0::st,m⟩ j
+/-- The arguments stand at `o`, and nothing is written where the answer could go. -/
+theorem delegate_step {a len q o oo : Nat} (b : Byte p j pc 0xf4) (fits : len = 0 ∨ o + len ≤ m.length) :
+    let P := put p g ⟨pc,q::a::o::len::oo::0::st,m⟩ j
     let x : Address := Fin.ofNat _ a
     let fee := reachFee j x
     let grant := granted (g-fee) q
-    let child := lent p x (EVM.slice (whole m) 0 len) grant
+    let child := lent p x (EVM.slice (whole m) o len) grant
     (g < fee → step P = .halt .exception 0) ∧
     (fee ≤ g → 1024 ≤ j.depth → step P =
       .next (put {p with returnData := []} (g-fee) ⟨pc+1,0::st,whole m⟩ (j.touch x))) ∧
     (fee ≤ g → j.depth < 1024 → ∃ t, step P = .enter t ∧ t.entry = lentWorld j x ∧ t.child = child ∧
-      ∀ o, resume t o = lentBack p j child (pc+1) (g-fee-grant) st (whole m) o) := by
+      ∀ r, resume t r = lentBack p j child (pc+1) (g-fee-grant) st (whole m) r) := by
   intro P x fee grant child
-  let msg : Message := ⟨.delegateCall,x,q,0,len,0,0,st⟩
+  let msg : Message := ⟨.delegateCall,x,q,o,len,oo,0,st⟩
   have size : msg.memorySize m = 32 * EVM.words m.length := by
     unfold Message.memorySize
     have : max m.length (max (endOf msg.inOffset msg.inSize) (endOf msg.outOffset msg.outSize)) = m.length := by
-      change max m.length (max (endOf 0 len) (endOf 0 0)) = _
+      change max m.length (max (endOf o len) (endOf oo 0)) = _
       unfold endOf
       split <;> simp <;> omega
     rw [this]
@@ -450,13 +451,13 @@ theorem delegate_step {a len q : Nat} (b : Byte p j pc 0xf4) (fits : len ≤ m.l
     omega
   have op : opcode P = 0xf4 := opcode_of b
   have begin_ : beginCall P = invoke P msg := by
-    unfold beginCall
-    change (match parse ((j.ledger.code p.env.codeAt)[pc]?.getD 0) (q::a::0::len::0::0::st) with
-      | .unsupported => _ | .underflow => _ | .call msg => _) = _
+    refine begin_delegate ?_ rfl
+    change parse ((j.ledger.code p.env.codeAt)[pc]?.getD 0) (q::a::o::len::oo::0::st) = _
     rw [show _ = _ from b]
     rfl
   have act : step P = match invoke P msg with
-      | .exception => .halt .exception 0 | .refused q => .next q | .entered t => .enter t | .unsupported => .unsupported := by
+      | .exception => .halt .exception 0 | .refused q => .next q | .answered t a => .next (finishCall t a) | .entered t => .enter t
+      | .unsupported => .unsupported := by
     have op' : ((image P)[P.cpu.pc]?.getD 0).toNat = 0xf4 := op
     rw [step,EVM.Storage.step,EVM.step]
     dsimp only
@@ -503,11 +504,14 @@ theorem delegate_step {a len q : Nat} (b : Byte p j pc 0xf4) (fits : len ≤ m.l
 /-! ### Memory around the call -/
 
 omit H in
-theorem slice_whole (m : Bytes) {k : Nat} (fits : k ≤ m.length) : EVM.slice (whole m) 0 k = EVM.slice m 0 k := by
+theorem slice_whole (m : Bytes) {o k : Nat} (fits : k = 0 ∨ o + k ≤ m.length) : EVM.slice (whole m) o k = EVM.slice m o k := by
+  rcases fits with rfl | fits
+  · simp [EVM.slice]
   have le : m.length ≤ 32 * EVM.words m.length := by unfold EVM.words; omega
   unfold whole EVM.slice
   dsimp only
-  rw [List.drop_zero,List.drop_zero,List.take_of_length_le le,List.take_append_of_le_length fits]
+  rw [List.drop_zero,List.take_of_length_le le,List.drop_append_of_le_length (by omega),
+    List.take_append_of_le_length (by rw [List.length_drop]; omega)]
 
 omit H in
 theorem slice_self (m : Bytes) : EVM.slice m 0 m.length = m := by simp [EVM.slice]
@@ -527,7 +531,7 @@ theorem put_front (m d : Bytes) : EVM.slice (EVM.put m 0 d) 0 d.length = d ∧ d
     · rw [List.length_append]; omega
 
 omit H in
-theorem expand_none {off n : Nat} (fits : off + n ≤ m.length) : EVM.expand m off n = 0 := by
+theorem expand_none {off n : Nat} (fits : n = 0 ∨ off + n ≤ m.length) : EVM.expand m off n = 0 := by
   unfold EVM.expand
   split
   · rfl
@@ -538,7 +542,7 @@ theorem expand_none {off n : Nat} (fits : off + n ≤ m.length) : EVM.expand m o
     omega
 
 /-- RETURN and REVERT of bytes that lie in memory. -/
-theorem ends_with {off n : Nat} {b : UInt8} (b' : Byte p j pc b) (which : b = 0xf3 ∨ b = 0xfd) (fits : off + n ≤ m.length) :
+theorem ends_with {off n : Nat} {b : UInt8} (b' : Byte p j pc b) (which : b = 0xf3 ∨ b = 0xfd) (fits : n = 0 ∨ off + n ≤ m.length) :
     step (put p g ⟨pc,off::n::st,m⟩ j) =
       .halt (if b = 0xf3 then .returned (EVM.slice m off n) else .reverted (EVM.slice m off n)) g := by
   have h : EVM.step (j.ledger.code p.env.codeAt) ⟨p.env.data,p.env.value⟩ ⟨pc,off::n::st,m⟩ =

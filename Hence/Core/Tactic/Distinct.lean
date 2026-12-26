@@ -116,6 +116,20 @@ simproc_decl statedAdd ((_ + _ : Nat)) := stated Nat.reduceAdd
 simproc_decl statedSub ((_ - _ : Nat)) := stated Nat.reduceSub
 simproc_decl statedMul ((_ * _ : Nat)) := stated Nat.reduceMul
 
+theorem pow_next (b n : Nat) : b^(1+n) = b*b^n := by rw [Nat.add_comm,Nat.pow_succ,Nat.mul_comm]
+theorem pow_next' (b n : Nat) : b^(n+1) = b*b^n := by rw [Nat.pow_succ,Nat.mul_comm]
+
+/-- `b^(n+1)` is `b*b^n`, as after a round of a loop that counts an exponent up. As a rule for the simplifier it would also
+take `x^5` apart, since a number is one more than another one. -/
+simproc_decl powNext ((_ ^ _ : Nat)) := fun e => do
+  let (``HPow.hPow,#[_,_,_,_,b,m]) := e.getAppFnArgs | return .continue
+  let (``HAdd.hAdd,#[_,_,_,_,x,y]) := m.getAppFnArgs | return .continue
+  let next (n : Expr) (rule : Name) : Simp.Step := .visit {expr := mkNatMul b (.app e.appFn! n), proof? := mkApp2 (mkConst rule) b n}
+  let one (e : Expr) : Bool := e.nat? == some 1
+  if one y && x.nat?.isNone then return next x ``pow_next'
+  if one x && y.nat?.isNone then return next y ``pow_next
+  return .continue
+
 /-- The simplification procedures of Lean, with `distinct` for constructors and with sums of numbers that the kernel need not count. -/
 def simprocs : CoreM Simprocs := do
   let mut s := (← Simp.getSimprocs).erase ``reduceCtorEq
@@ -123,6 +137,7 @@ def simprocs : CoreM Simprocs := do
       (``Nat.reduceBeqDiff,``countedBeq),(``Nat.reduceBneDiff,``countedBne),
       (``Nat.reduceAdd,``statedAdd),(``Nat.reduceSub,``statedSub),(``Nat.reduceMul,``statedMul)] do
     s ← (s.erase old).add new true
+  s ← s.add ``powNext true
   s.add ``distinct true
 
 end Hence.Core.Tactic

@@ -25,7 +25,7 @@ example {h : Spec.Life P.spec} {kept : List Lasted} (told : P.Tells asked h kept
 
 /-- Every call that came in while the contract was waiting, and that could change anything, stands inside. Nobody can leave it out. -/
 example {xs : List Spec.Entered} {vs : List Open.Visit} (told : P.Inside asked xs vs) : ∀ v ∈ vs, v.frame.readOnly = false →
-    ∃ x ∈ xs, P.Records x v ∧ ∃ ms, P.At asked (account v.frame.owner v.result.pending) (.busy (some ⟨x.result.state,ms⟩)) := by
+    ∃ x ∈ xs, P.Records x v ∧ ∃ ms, P.At asked (account v.frame.owner v.result.pending) (P.waiting ⟨x.result.state,ms⟩) := by
   induction told with
   | nil => exact fun _ m => nomatch m
   | view static _ ih =>

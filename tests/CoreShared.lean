@@ -7,7 +7,7 @@ open Lean Meta Elab Hence.Core Hence.Core.Exec
 /-- The function has loaded two slots and has seen that the first value is smaller than the second. At
 the place where its paths meet it owes that the words `a` and `b` are in this order. -/
 def compared (a b : W) : Leaf :=
-  ⟨{path := [.test (.bin .lt (.var 1) (.var 2)) true,.name 2 (.sel 0 (.lit 1)),.name 1 (.sel 0 (.lit 0))], vars := 3},.fault,[],
+  ⟨{path := [.test (.bin .lt (.var 1) (.var 2)) true,.name 2 (.sel 0 (.lit 1)),.name 1 (.sel 0 (.lit 0))], vars := 3},.fault,.parts [],
     some (.start {pc := 0, vars := [], args := [], law := .rel .lt (.arg 0) (.arg 1), rank := .num (.lit 0), bound := 0, price := 0}
       [a,b])⟩
 
@@ -74,3 +74,37 @@ run_meta withLocalDeclD `d (.const ``Hence.EVM.Bytes []) fun d => do
       for t in [h.type,← g.getType] do
         if (t.find? (·.isAppOf ``Hence.EVM.read)).isSome || !t.containsFVar x.fvarId then
           throwError "the number kept its old form"
+
+/-! Code with 2^60 paths that lead nowhere is refused as soon as one of them has been followed. -/
+
+/-- `n` branches in a row, each on another bit of the ether paid, that go on at the same place. Then comes `after`. -/
+def forks (n : Nat) (after : List UInt8) : Hence.EVM.Bytes :=
+  (List.range n).flatMap (fun i => let d := 12*i+11
+    [0x34,0x60,i.toUInt8,0x1c,0x60,1,0x16,0x61,(d/256).toUInt8,(d%256).toUInt8,0x57,0x5b]) ++ after
+
+def answer (code : Hence.EVM.Bytes) : String ⊕ Nat :=
+  match Exec.listed (.ofBytes code) 1000 {} with
+  | .ok paths => .inr paths.length
+  | .error why => .inl why
+
+example : answer (forks 5 [0]) = .inr 32 := by native_decide
+-- `CALLVALUE JUMP`: nobody knows where that goes
+example : answer (forks 60 [0x34,0x56]) = .inl "pc 721: symbolic jump target" := by native_decide
+
+/-! A loop without an end gets an answer too, within a second. -/
+
+def circles (code : Hence.EVM.Bytes) : Bool :=
+  match Exec.listed (.ofBytes code) Verify.fuel {} with
+  | .ok _ => false
+  | .error why => (why.splitOn s!"a path takes more than {Verify.fuel} steps").length = 2
+
+-- behind 60 branches, back to 0x02d0 = 720
+example : circles (forks 60 [0x5b,0x61,0x02,0xd0,0x56]) = true := by native_decide
+-- `for (i = 0; ; i += 32) mstore(i, i)`
+example : circles [0x5f,0x5b,0x80,0x80,0x52,0x60,32,0x01,0x60,1,0x56] = true := by native_decide
+-- `for (i = 0; calldataload(i) == 0; i += 32) {}`, which ends in every transaction, but not for a reader of the code
+example : circles [0x5f,0x5b,0x80,0x35,0x60,14,0x57,0x60,32,0x01,0x60,1,0x56,0x00,0x5b,0x00] = true := by native_decide
+-- `do x = sload(keccak(x)) while (x != 0)`, whose steps get dearer with every round. Even a million steps would be allowed here, but
+-- not their price.
+example : (match Exec.spare (.ofBytes [0x5f,0x5b,0x5f,0x52,0x60,32,0x5f,0x20,0x54,0x80,0x60,1,0x57,0x00]) (10^6) Exec.patience (Exec.crowd+1) false [] {} with
+    | .error why => why.endsWith "step limit" | .ok _ => false) = true := by native_decide

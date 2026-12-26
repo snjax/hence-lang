@@ -1,0 +1,10 @@
+// Texts that come in and go out.
+contract Echo {
+  constructor() payable {}
+
+  external view echo(what: String[64]): String[64] { return what }
+
+  external view pick(left: bool, a: String[64], b: String[64]): String[64] {
+    return if left then a else b
+  }
+}

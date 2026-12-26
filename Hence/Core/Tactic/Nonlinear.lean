@@ -2,6 +2,7 @@ import Hence.Core.Tactic.Derived
 import Hence.Core.Tactic.Shares
 import Hence.Core.Tactic.Digit
 import Hence.Core.Tactic.Rates
+import Hence.Core.Tactic.Powers
 
 /-!
 Nonlinear facts for the linear solver. Every product is expanded over a common set of monomials,
@@ -44,6 +45,8 @@ where
     | _, _, _ => false
 
 theorem quotient_low (a b : Nat) : a/b*b ≤ a := Nat.div_mul_le_self a b
+/-- What a division by a number cuts off is less than the number. -/
+theorem part_above (x k : Nat) (pos : 0 < k) : x+1 ≤ k*(x/k)+k := Nat.lt_mul_div_succ x pos
 theorem quotient_high (a b : Nat) (pos : 0 < b) : a+1 ≤ a/b*b+b := div_above a b pos
 /-- Two ordered pairs: `(K-x)*(b-a)` is not negative. -/
 theorem rearranged {x K a b : Nat} (h : x ≤ K) (k : a ≤ b) : x*b + K*a ≤ x*a + K*b := by
@@ -258,7 +261,7 @@ def consequences (level : Nat) : M (Array Expr) := do
             unless stated.contains (mkNatLT (L 0) v) do out := out.push h
         if 4 < n && (lit? x).isNone && (lit? y).isNone then
           out := out.push (C ``sum_of_product #[x,y,L n,L (root (4*n-1)),f,yes])
-  out := out ++ (← roots)
+  out := out ++ (← roots) ++ (← neighbours facts types)
   let table ← if level < 2 then get else withFactors types
   let mut atoms := (← get).atoms
   let mut pairs : Array (Expr × Expr) := #[]
@@ -418,6 +421,9 @@ def consequences (level : Nat) : M (Array Expr) := do
               occurs := whole.norm.all fun (_,l) => l.isEmpty || monos.contains (Mono.monomial as l)
             if occurs then
               rel := rel.push (mkNatMul k t,x,x,mkApp2 (mkConst ``Nat.mul_div_le) x k)
+              -- the other side is needed less often: a loop that halves `x` keeps `y < (x+1)*c`
+              if level ≥ 2 && (lit? k).any (0 < ·) then
+                rel := rel.push (mkNatAdd x (L 1),mkNatAdd (mkNatMul k t) k,x,C ``part_above #[x,k,C ``lit_lt #[L 0,k,yes]])
               gain := some x
         for (u,h) in table.below.getD t #[] do
           let base := match bin? u ``HAdd.hAdd with

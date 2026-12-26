@@ -101,6 +101,11 @@ partial def law (j : Json) : M Law := do
   | _, _ => throw s!"unknown condition {j.compress}"
 end
 
+/-- A measure. `["clog", x]` says that each round at least halves `x`. -/
+def rank : Json → M Rank
+  | .arr #[.str "clog",x] => return .clog (← num x)
+  | x => return .num (← num x)
+
 def list (j : Json) (k : String) : List Json := ((j.getObjVal? k >>= (·.getArr?)).toOption.getD #[]).toList
 
 /-- `newton degree=2 order=1 …` -/
@@ -191,7 +196,7 @@ def head (cut loop : Json) : Except String Cut := do
         .newton (get "degree") (get "order") (get "precision") p m c x,bound.getD (get "rounds" + 1))
     | "" => do
       let some n := bound | throw "a loop needs a bound"
-      return (own,.num (← num (← loop.getObjVal? "measure")),n)
+      return (own,← rank (← loop.getObjVal? "measure"),n)
     | name => throw s!"there is no rule for the loops of the solver '{name}'"
   let ((law,rank,bound),env) ← main.run {known := vars ++ where_}
   return split cut {pc := ← cut.getObjValAs? Nat "pc", vars := sites, args := env.sites.toList, law, rank, bound,

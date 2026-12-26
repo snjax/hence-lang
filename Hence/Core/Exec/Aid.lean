@@ -24,14 +24,17 @@ def Exec.Help.Right (h : Help) (L : LibraryAt) : Prop :=
 /-- `helps` describes the libraries that the package names, at the same places. -/
 structure Package.Aided (P : Package) (helps : List Help) : Prop where
   place : ∀ h ∈ helps, P.text.byte h.pc = some 0xfa
+  /-- The machine itself answers nothing there. -/
+  native : ∀ h ∈ helps, World.Calls.precompile (Fin.ofNat _ h.address) = false
   named : ∀ {pc : Nat} {h : Help}, helps.find? (·.pc = pc) = some h →
     ∃ L, P.libraries.find? (·.calls.contains pc) = some L ∧ L.address = h.address ∧ h.Right L
   others : ∀ {pc : Nat}, helps.find? (·.pc = pc) = none → P.libraries.find? (·.calls.contains pc) = none
 
 theorem Package.Aided.none {P : Package} (none_ : P.libraries = []) : P.Aided [] :=
-  ⟨nofun,nofun,fun _ => by rw [none_]; rfl⟩
+  ⟨nofun,nofun,nofun,fun _ => by rw [none_]; rfl⟩
 
 /-- What the executor knows about the world outside. -/
-abbrev Package.outside (P : Package) (helps : List Help) : Exec.Outside := ⟨P.guard,P.windows,P.children,helps⟩
+abbrev Package.outside (P : Package) (helps : List Help) : Exec.Outside :=
+  ⟨P.guard,P.windows,P.children,helps,P.spec.methods.map (·.name),P.spec.caps⟩
 
 end Hence.Core

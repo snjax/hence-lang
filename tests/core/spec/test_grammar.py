@@ -178,20 +178,38 @@ def unknown(rng, condition):
     return [*([] if how == "only" else [how]), "?", *(["{", *write(t), "}"] if t else [])], ["choose", how, t]
 
 
+def reason(rng, called=False):
+    """An `else` with a text, an error or `invalid`, or nothing: the words and the tree. Behind a call it can be `its reason`."""
+    why = rng.choice([None, None, "text", "error", "invalid", *["its"] * called])
+    if why == "its":
+        return ["else", "its", "reason"], "its reason"
+    if why == "invalid":
+        return ["else", "invalid"], "invalid"
+    if why == "text":
+        return ["else", '"to few"'], ["to few", "", []]
+    if why == "error":
+        xs = [tree(rng, 2) for _ in range(rng.randint(0, 2))]
+        name = rng.choice(["Few", "invalid"])       # with parentheses it is an error of the source, also with this name
+        return ["else", name, "(", *row(xs), ")"], [None, name, xs]
+    return [], None
+
+
 def given(rng, create=True):
-    """What can stand behind `=` and `return`, and without `create` behind `require`: the words and the tree."""
+    """What can stand behind `=` and `return`, and without `create` behind `require`: the words and the tree. Behind `require` an
+    `else` behind a call belongs to the require."""
     kind = rng.choices(["term", "call", "create"], [50, 20, 10 if create else 0])[0]
     if kind == "term":
         t = tree(rng, rng.randint(1, 5))
         return write(t), ["term", t]
     sent = value(rng, rng.randint(1, 3)) if rng.random() < .5 else None
     behind = ["value", *write(sent)] if sent else []
+    other, why = reason(rng, True) if create else ([], None)
     if kind == "call":
         t = request(rng)
         during = rng.sample(["repay", "to", "pay"], rng.randint(1, 2)) if rng.random() < .3 else []
-        return ["call", *write(t), *behind, *(["during", "(", *", ".join(during).replace(",", " ,").split(), ")"] if during else [])], ["call", t, sent, during]
+        return ["call", *write(t), *behind, *(["during", "(", *", ".join(during).replace(",", " ,").split(), ")"] if during else []), *other], ["call", t, sent, during, why]
     xs = [tree(rng, rng.randint(1, 3)) for _ in range(rng.randint(0, 2))]
-    return ["create", "Child", "(", *row(xs), ")", *behind], ["create", "Child", xs, sent]
+    return ["create", "Child", "(", *row(xs), ")", *behind, *other], ["create", "Child", xs, sent, why]
 
 
 def block(rng, size):
@@ -227,17 +245,8 @@ def statement(rng, size=2, kind=None):
         v, r = given(rng)
         return ["let", name, "=", "each", "k", "in", "Side", *w[:-1], "return", *v, "}"], ["gather", name, "k", "Side", [*t, ["return", r]]]
     if kind == "require":
-        w, t = given(rng, False)
-        why = rng.choice([None, None, "text", "error", "invalid"])
-        if why == "text":
-            return ["require", *w, "else", '"to few"'], ["require", t, ["to few", "", []]]
-        if why == "error":
-            xs = [tree(rng, 2) for _ in range(rng.randint(0, 2))]
-            name = rng.choice(["Few", "invalid"])       # with parentheses it is an error of the source, also with this name
-            return ["require", *w, "else", name, "(", *row(xs), ")"], ["require", t, [None, name, xs]]
-        if why == "invalid":
-            return ["require", *w, "else", "invalid"], ["require", t, ["invalid"]]
-        return ["require", *w], ["require", t, None]
+        (w, t), (other, why) = given(rng, False), reason(rng)
+        return ["require", *w, *other], ["require", t, why]
     if kind == "assign":
         p, op, (w, t) = place(rng), rng.choice(["=", "+=", "-="]), given(rng)
         if op == "=" and rng.random() < .3:
@@ -247,8 +256,8 @@ def statement(rng, size=2, kind=None):
         xs = [tree(rng, 2) for _ in range(rng.randint(0, 2))]
         return ["emit", "Paid", "(", *row(xs), ")"], ["emit", "Paid", xs]
     if kind == "send":
-        a, b = tree(rng, 2), tree(rng, 2)
-        return ["send", "(", *write(a), ",", *write(b), ")"], ["send", a, b]
+        a, b, gas, (w, why) = tree(rng, 2), tree(rng, 2), rng.choice([None, None, 0, 2300]), reason(rng, True)
+        return ["send", "(", *write(a), ",", *write(b), ")", *([] if gas is None else ["with", str(gas), "gas"]), *w], ["send", a, b, gas, why]
     if kind == "perform":
         if rng.random() < .3:
             w, t = given(rng)
@@ -276,7 +285,10 @@ def statement(rng, size=2, kind=None):
     who = other or ["name", "caller"]
     word = "from" if kind == "receive" else "to"
     t = (["invoke", token, "transferFrom", [who, ["name", "self"], n]] if kind == "receive" else ["invoke", token, "transfer", [who, n]])
-    return [kind, *write(n), "of", *write(token), *([word, *write(other)] if other else [])], ["require", ["call", t, None, []], None]
+    w, why = reason(rng, True)
+    # An answer `false` says nothing more.
+    no = None if why == "its reason" else why
+    return [kind, *write(n), "of", *write(token), *([word, *write(other)] if other else []), *w], ["require", ["call", t, None, [], why], no]
 
 
 def ask(rows):
