@@ -85,6 +85,8 @@ STEPS = [("../../../../examples/theorems/Vault","∀ h : Life C.spec, h.now.supp
          ("LeakyBox","∀ h : Life C.spec, ∀ G : Group, h.others G = [] → h.gain G h.now.coin + h.now.owed + h.now.jar ≤ 0","leave","These calls are a history"),
          ("Gift","∀ h : Life C.spec, ∀ G : Group, h.gain G ether ≤ 0","grab","then this is false: h.gain G ether ≤ 0"),
          ("Box","∀ h : Life C.spec, ∀ G : Group, h.others G = [] → h.gain G h.now.coin + h.now.owed + h.now.jar ≤ 0",None,"no state was found")]
+# Some changed histories are real ones too: anybody can call `grab` and name anybody, and a trade that pays 2 also accepts 1 as minimum.
+ALSO = {"Ether":2,"SameToken":1}
 AXIOMS = {"propext","Classical.choice","Quot.sound"}
 
 def lean(text):
@@ -96,8 +98,8 @@ def lean(text):
     # Without Z3 the false statements often stand, and that would look like a weaker search.
     return run.returncode or "Z3 did not start" in out, out
 
-def case(statement, contract, false):
-    code, out = lean(f'hence_import C from "{ROOT/SOURCES[contract]}"\nset_option hence.refute.jobs 1\nset_option hence.refute.seed {SEEDS.get(statement,1)}\nset_option hence.refute.seconds {120 if false else 8}\n'
+def case(statement, contract, false, seed=None):
+    code, out = lean(f'hence_import C from "{ROOT/SOURCES[contract]}"\nset_option hence.refute.jobs 1\nset_option hence.refute.seed {seed or SEEDS.get(statement,1)}\nset_option hence.refute.seconds {120 if false else 8}\n'
                      f"refute refutation : {STATEMENTS[statement]}\n"+("#print axioms refutation\n#check (refutation : ¬ ("+STATEMENTS[statement]+"))\n"
                      'def altered := if refutation.story.entries.length > 100 then (refutation.story.altered.take 40) else refutation.story.altered\n#eval s!"accepted {refutation.story.good C.spec}, altered {(altered.filter (·.good C.spec)).length} of {altered.length}"\n' if false else ""))
     if not false: return code == 0 and "No counterexample was found" in out, out
@@ -105,7 +107,7 @@ def case(statement, contract, false):
     # Only the compiled check of the history comes on top of Lean's own axioms.
     extra = {x.strip() for x in axioms[1].split(",")}-AXIOMS if axioms else {"none printed"}
     # Of a history with a thousand calls only the first ones are altered, since each time all are checked.
-    altered = re.search(r"accepted true, altered 0 of ([1-9]\d*)",out)
+    altered = re.search(rf"accepted true, altered {ALSO.get(statement,0)} of ([1-9]\d*)",out)
     many = statement != "ManyVictims" or re.search(r"Bob calls putIn\(amount = \d+\), \d{4} times",out)
     many = many and (statement != "Toll" or "while it waits, " in out)
     return code == 0 and all("native_decide" in x or x == "Lean.ofReduceBool" for x in extra) and bool(altered and many) and "broken:" in out, out
@@ -151,14 +153,20 @@ def rules(source, change, says):
 
 p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
 p.add_argument("names",nargs="*"); p.add_argument("--jobs",type=int,default=2)
+p.add_argument("--seeds",type=int,default=0,help="measure: each false statement with so many seeds")
 a = p.parse_args()
 tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises)]
 tests += [(f"invariants of {s.split('/')[1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
 tests += [(f"together {x[0]}{'' if x[3] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
 tests += [(f"step {x[0]}",lambda x=x: step(*x)) for x in STEPS]
+# How often the search finds what is there. A single seed tells little about a change of it.
+if a.seeds: tests = [(f"{s} {c}, seed {k}",lambda x=(s,c,f,k): case(*x)) for s,c,f in CASES if f for k in range(1,a.seeds+1)]
 tests = [t for t in tests if not a.names or any(n in t[0] for n in a.names)]
 def run(t):
-    start = time.time(); ok, out = t[1](); return t[0], ok, time.time()-start, out
+    start = time.time()
+    try: ok, out = t[1]()
+    except subprocess.TimeoutExpired: ok, out = False, "no end after 200 s"
+    return t[0], ok, time.time()-start, out
 bad = 0
 with ThreadPoolExecutor(a.jobs) as pool:
     for name, ok, took, out in pool.map(run,tests):

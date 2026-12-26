@@ -326,6 +326,10 @@ def Move.changed (s : Setup) (w : World) (m : Move) : Rand Move := do
   let near := places w m.caller
   if !y.during.isEmpty && (← chance 40) then return {m with inside := ← y.visits s w}
   if s.asked > 0 && (← chance 20) then return {m with told := ← (Array.range s.asked).mapM fun _ => number s near}
+  -- Limits such as the least amounts that somebody accepts: several numbers become 0 at once.
+  if m.args.size > 1 && (← chance 20) then
+    let args ← (m.args.zip y.slots).mapM fun (v,k) => do if !(k.ty matches .address) && (← chance 60) then return .lit 0 else return v
+    if args.size = m.args.size then return {m with args}
   let k ← below (m.args.size + (if y.payable then 1 else 0))
   if h : k < y.slots.size then return {m with args := m.args.set! k (← argument s near m.caller y.slots[k])}
   if y.payable then return {m with value := ← number s near}
