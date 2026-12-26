@@ -278,7 +278,10 @@ class Path:
     # Storage
 
     def tables(self, slot):
-        found, keys = families.match(self.draft.tables, families.opened(slot, {}), self.draft.way)
+        known = self.draft.matched      # a tree asks for the same few slots on every path
+        if slot not in known:
+            known[slot] = families.match(self.draft.tables, families.opened(slot, {}), self.draft.way)
+        found, keys = known[slot]
         if not found:
             raise Unsaid(f"no table has the slot {term.show(slot)}")
         return found, keys
@@ -658,7 +661,7 @@ class Draft:
         # What the ABI does not have is declared in a source, see declared.py. It gets into the draft if the code uses it.
         (self.events, self.errors), (self.unlisted, unlisted) = named_by_hash(build.get("abi", [])), named_by_hash(build.get("declared", []))
         self.unlisted |= unlisted
-        self.panics, self.building = False, False
+        self.panics, self.building, self.matched = False, False, {}
         # Without a lock every method is open while another contract is called.
         self.open = [] if (lifted or {}).get("transient") else list(dict.fromkeys(m["signature"].partition("(")[0] for m in (lifted or {}).get("methods", ()) if m["selector"]))
         # Who is called: (method, argument) or ("", field) -> signature -> method. The first round of a draft finds them, the second one writes their types.
