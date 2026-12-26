@@ -21,7 +21,10 @@ def part (s n m : Nat) : Nat := m >>> s % 2^n
 def Slices.mask (l : Slices) : Nat := l.foldr (fun (s,n,_) m => ones n <<< s ||| m) 0
 
 section
-variable (cells : W → Option Slices) (path : List Fact)
+variable (cells : W → Option Slices) (led : List Nat) (path : List Fact)
+
+/-- What a name stands for, if masks and shifts lead from there to a loaded word. Other names stay as they are. -/
+def through (i : Nat) : Option W := if led.contains i then named path i else none
 
 /-- The bits of a word that can be one. -/
 def W.bits : Nat → W → Nat
@@ -35,11 +38,14 @@ def W.bits : Nat → W → Nat
       | .ite _ a b => a.bits k ||| b.bits k
       | .bin .shl (.lit m) a => if m % modulus < 256 then (a.bits k <<< (m % modulus)) % 2^256 else 0
       | .bin .shr (.lit m) a => a.bits k >>> (m % modulus)
+      | .var i => match through led path i with
+        | some v => v.bits k
+        | none => ones (((W.var i).range path 8).2.log2+1)
       | w => ones ((w.range path 8).2.log2+1)
 
 /-- `n` bits of a word from bit `s` on, without any knowledge about them. -/
 def W.cut (k s n : Nat) (w : W) : W :=
-  let b := w.bits cells path k
+  let b := w.bits cells led path k
   let moved := if s = 0 then w else .bin .shr (.lit s) w
   if b >>> s < 2^n then moved else .bin .and moved (.lit (ones n))
 
@@ -98,11 +104,11 @@ def W.lowered (go : Nat → Nat → W → W) (s n m : Nat) (a : W) : W :=
 
 /-- `n` bits of a word from bit `s` on, where `s+n ≤ 256`. -/
 def W.slice : Nat → Nat → Nat → W → W
-  | 0, s, n, w => w.cut cells path 0 s n
+  | 0, s, n, w => w.cut cells led path 0 s n
   | k+1, s, n, w =>
-    if part s n (w.bits cells path (k+1)) = 0 then .lit 0 else
+    if part s n (w.bits cells led path (k+1)) = 0 then .lit 0 else
     match cells w with
-    | some l => (l.between s n).getD (w.cut cells path (k+1) s n)
+    | some l => (l.between s n).getD (w.cut cells led path (k+1) s n)
     | none => match w with
       | .bin .or a b => (W.slice k s n a).orr (W.slice k s n b)
       | .ite c a b => .mkIte c (W.slice k s n a) (W.slice k s n b)
@@ -110,12 +116,15 @@ def W.slice : Nat → Nat → Nat → W → W
       | .bin .shl (.lit m) a => W.raised (W.slice k) s n (m % modulus) a
       | .bin .mul (.lit m) a | .bin .mul a (.lit m) => match power? (m % modulus) with
         | some m => W.raised (W.slice k) s n m a
-        | none => w.cut cells path (k+1) s n
+        | none => w.cut cells led path (k+1) s n
       | .bin .shr (.lit m) a => W.lowered (W.slice k) s n (m % modulus) a
       | .bin .div a (.lit m) => match power? (m % modulus) with
         | some m => W.lowered (W.slice k) s n m a
-        | none => w.cut cells path (k+1) s n
-      | w => w.cut cells path (k+1) s n
+        | none => w.cut cells led path (k+1) s n
+      | .var i => match through led path i with
+        | some v => W.slice k s n v
+        | none => w.cut cells led path (k+1) s n
+      | w => w.cut cells led path (k+1) s n
 end
 
 variable [Hash] {ρ : Val}
@@ -170,10 +179,16 @@ theorem W.shl_den (m : Nat) (a : W) (lt : m % modulus < 256) :
 theorem W.shl_zero (m : Nat) (a : W) (ge : ¬ m % modulus < 256) : (W.bin .shl (.lit m) a).den ρ = 0 := by
   rw [W.den,W.den]; exact ite_eq_right ge
 
-variable {cells : W → Option Slices} {path : List Fact}
+variable {cells : W → Option Slices} {led : List Nat} {path : List Fact}
+
+theorem through_den (holds : ∀ f ∈ path, f.holds ρ) {i : Nat} {w : W} (e : through led path i = some w) : (W.var i).den ρ = w.den ρ := by
+  unfold through at e
+  split at e
+  · rw [W.den]; exact named_den holds e
+  · cases e
 
 theorem W.bits_den (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (known : ∀ w l, cells w = some l → Slices.Are l ρ w)
-    (k : Nat) : ∀ (w : W) (i : Nat), (w.den ρ).testBit i = true → (w.bits cells path k).testBit i = true := by
+    (k : Nat) : ∀ (w : W) (i : Nat), (w.den ρ).testBit i = true → (w.bits cells led path k).testBit i = true := by
   induction k with
   | zero => intro w i on; exact small_ones (W.den_lt wf w) i on
   | succ k ih =>
@@ -219,16 +234,20 @@ theorem W.bits_den (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (known : �
     · next m a _ =>
       simp only [W.den,Bin.eval,Nat.testBit_shiftRight] at on ⊢
       exact ih a _ on
+    · next j _ =>
+      split
+      · next v e => rw [through_den holds e] at on; exact ih v i on
+      · exact small_ones (Nat.lt_of_le_of_lt (W.range_has wf holds 8 _).2 Nat.lt_log2_self) i on
     · exact small_ones (Nat.lt_of_le_of_lt (W.range_has wf holds 8 _).2 Nat.lt_log2_self) i on
 
 theorem W.bits_small (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (known : ∀ w l, cells w = some l → Slices.Are l ρ w)
-    {k s n : Nat} {w : W} (h : w.bits cells path k >>> s < 2^n) : w.den ρ >>> s < 2^n :=
+    {k s n : Nat} {w : W} (h : w.bits cells led path k >>> s < 2^n) : w.den ρ >>> s < 2^n :=
   within_small (fun i on => by
     rw [shr_testBit] at on ⊢
     exact W.bits_den wf holds known k w _ on) h
 
 theorem W.cut_den (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (known : ∀ w l, cells w = some l → Slices.Are l ρ w)
-    (k s n : Nat) (w : W) (small : s < 256) (fits : n ≤ 256) : (w.cut cells path k s n).den ρ = part s n (w.den ρ) := by
+    (k s n : Nat) (w : W) (small : s < 256) (fits : n ≤ 256) : (w.cut cells led path k s n).den ρ = part s n (w.den ρ) := by
   have moved : (if s = 0 then w else .bin .shr (.lit s) w : W).den ρ = w.den ρ >>> s := by
     split
     · next z => rw [z,Nat.shiftRight_zero]
@@ -442,12 +461,12 @@ theorem W.lowered_den (wf : ρ.WF) {go : Nat → Nat → W → W} {s n m : Nat} 
 
 /-- The term stands for these bits. -/
 theorem W.slice_den (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (known : ∀ w l, cells w = some l → Slices.Are l ρ w)
-    (k : Nat) : ∀ (s n : Nat) (w : W), s < 256 → s+n ≤ 256 → (w.slice cells path k s n).den ρ = part s n (w.den ρ) := by
+    (k : Nat) : ∀ (s n : Nat) (w : W), s < 256 → s+n ≤ 256 → (w.slice cells led path k s n).den ρ = part s n (w.den ρ) := by
   induction k with
   | zero => intro s n w small fits; exact W.cut_den wf holds known 0 s n w small (by omega)
   | succ k ih =>
     intro s n w small fits
-    have cut := W.cut_den wf holds known (k+1) s n w small (by omega)
+    have cut := W.cut_den (led := led) wf holds known (k+1) s n w small (by omega)
     unfold W.slice
     split
     · next zero =>
@@ -499,6 +518,10 @@ theorem W.slice_den (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (known : �
       split
       · next j e =>
         rw [W.lowered_den wf ih,Nat.shiftRight_eq_div_pow,← power_eq e]; rfl
+      · exact cut
+    · next j _ _ =>
+      split
+      · next v e => rw [ih _ _ _ small fits,through_den holds e]
       · exact cut
     · exact cut
 

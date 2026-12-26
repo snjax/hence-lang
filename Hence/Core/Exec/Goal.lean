@@ -206,11 +206,25 @@ def Leaf.slices (es : List Nat) : W → Option Slices
   | .sel e k => if e ∈ es then (l.spot P es k).bind fun (_,xs) => slicesOf P xs (.sel e k) else none
   | _ => none
 
+/-- Masks and shifts lead from here to a loaded word whose values are known, or to one of the names `led` that do. -/
+def W.masks (cells : W → Option Slices) (led : List Nat) : W → Bool
+  | .bin o a b => (o matches .and | .or | .shl | .shr | .mul | .div) && (a.masks cells led || b.masks cells led)
+  | .ite _ a b => a.masks cells led || b.masks cells led
+  | .var i => led.contains i
+  | .sel e k => (cells (.sel e k)).isSome
+  | _ => false
+
+/-- The names from which masks and shifts lead to a loaded word. A path has its newest fact first. -/
+def Leaf.led (cells : W → Option Slices) : List Nat :=
+  l.state.path.foldr (fun f led => match f with
+    | .name i w => if w.masks cells led then i :: led else led
+    | _ => led) []
+
 /-- The values that a write of `v` leaves in the word `c`, each with its table. All other bits have to be zero. -/
 def Leaf.divide (cells : W → Option Slices) (v : W) (c : Spot) (xs : List (String × Place)) : Except String (List Row) :=
   let mask := Slices.mask (xs.map fun x => (x.2.shift,P.room x.1 x.2,.lit 0))
-  if v.bits cells l.state.path 32 ||| mask = mask then
-    .ok (xs.map fun x => ⟨x.1,c.keys,v.slice cells l.state.path 32 x.2.shift (P.room x.1 x.2),x.2.part⟩)
+  if v.bits cells (l.led cells) l.state.path 64 ||| mask = mask then
+    .ok (xs.map fun x => ⟨x.1,c.keys,v.slice cells (l.led cells) l.state.path 64 x.2.shift (P.room x.1 x.2),x.2.part⟩)
   else .error s!"pc {l.state.pc}: write to bits that no table has"
 
 def Leaf.row (es : List Nat) (cells : W → Option Slices) : W × W → Except String (List Row)
@@ -226,22 +240,15 @@ def _root_.Hence.Core.Package.words : List String :=
       if p.field < slots.length ∧ P.among p.entry p.field = [(t,p)] ∧ p.part = .whole ∧ p.shift = 0 then some t else none
     | _ => none
 
-/-- Masks and shifts lead from here to a loaded word whose values are known. -/
-def W.masks (cells : W → Option Slices) : W → Bool
-  | .bin o a b => (o matches .and | .or | .shl | .shr | .mul | .div) && (a.masks cells || b.masks cells)
-  | .ite _ a b => a.masks cells || b.masks cells
-  | .sel e k => (cells (.sel e k)).isSome
-  | _ => false
-
 /-- All terms of this kind inside of a term. -/
-def W.masking (cells : W → Option Slices) : W → List W
-  | .un op a => a.masking cells
-  | .bin op a b => (if (W.bin op a b).masks cells then [.bin op a b] else []) ++ a.masking cells ++ b.masking cells
-  | .cons a b => a.masking cells ++ b.masking cells
-  | .mulmod a b m => a.masking cells ++ b.masking cells ++ m.masking cells
-  | .ite c a b => (if (W.ite c a b).masks cells then [.ite c a b] else []) ++ c.masking cells ++ a.masking cells ++ b.masking cells
-  | .fetch _ a | .tsel _ a | .hash a => a.masking cells
-  | .sel e k => (if (W.sel e k).masks cells then [.sel e k] else []) ++ k.masking cells
+def W.masking (cells : W → Option Slices) (led : List Nat) : W → List W
+  | .un op a => a.masking cells led
+  | .bin o a b => (if (W.bin o a b).masks cells led then [.bin o a b] else []) ++ a.masking cells led ++ b.masking cells led
+  | .cons a b => a.masking cells led ++ b.masking cells led
+  | .mulmod a b m => a.masking cells led ++ b.masking cells led ++ m.masking cells led
+  | .ite c a b => (if (W.ite c a b).masks cells led then [.ite c a b] else []) ++ c.masking cells led ++ a.masking cells led ++ b.masking cells led
+  | .fetch _ a | .tsel _ a | .hash a => a.masking cells led
+  | .sel e k => (if (W.sel e k).masks cells led then [.sel e k] else []) ++ k.masking cells led
   | _ => []
 
 /-- Looks the loaded words up that a leaf mentions. -/
@@ -253,8 +260,9 @@ def Leaf.known (es : List Nat) (parts : List W) : W → Option Slices :=
 
 /-- The masks and shifts that the values of the loaded words make superfluous. -/
 def Leaf.fields (cells : W → Option Slices) : List (W × W) :=
-  (l.terms.flatMap (W.masking cells)).eraseDups.filterMap fun w =>
-    let v := w.slice cells l.state.path 32 0 256
+  let led := l.led cells
+  (l.terms.flatMap (W.masking cells led)).eraseDups.filterMap fun w =>
+    let v := w.slice cells led l.state.path 64 0 256
     if v = w then none else some (w,v)
 
 def Leaf.lower : Except String Lowered := do
@@ -627,7 +635,7 @@ theorem fields_den (h : l.Placed P σ s) {cells : W → Option Slices} (are : �
   obtain ⟨w,_,e⟩ := List.mem_filterMap.mp m
   dsimp only at e
   split at e <;> cases e
-  rw [W.slice_den h.wf h.path are 32 0 256 w (by decide) (by decide)]
+  rw [W.slice_den h.wf h.path are 64 0 256 w (by decide) (by decide)]
   unfold part
   rw [Nat.shiftRight_zero]
   exact (Nat.mod_eq_of_lt (W.den_lt h.wf w)).symm
@@ -744,15 +752,15 @@ theorem row_den (h : l.Placed P σ s) (parted : P.Parted) {es : List Nat} (known
     intro i
     rw [or_bits,Bool.eq_iff_iff,List.any_eq_true]
     have value (x : String × Place) (m : x ∈ P.among c.entry c.field) :
-        (v.slice cells l.state.path 32 x.2.shift (P.room x.1 x.2)).den σ = part x.2.shift (P.room x.1 x.2) (v.den σ) := by
+        (v.slice cells (l.led cells) l.state.path 64 x.2.shift (P.room x.1 x.2)).den σ = part x.2.shift (P.room x.1 x.2) (v.den σ) := by
       have ends := parted.within x (Package.among_iff.mp m).1
       have pos := P.room_pos x.1 x.2
-      exact W.slice_den h.wf h.path are 32 _ _ v (by omega) (by omega)
+      exact W.slice_den h.wf h.path are 64 _ _ v (by omega) (by omega)
     constructor
     · intro on
-      have : (v.bits cells l.state.path 32 ||| Slices.mask ((P.among c.entry c.field).map fun x =>
+      have : (v.bits cells (l.led cells) l.state.path 64 ||| Slices.mask ((P.among c.entry c.field).map fun x =>
           (x.2.shift,P.room x.1 x.2,.lit 0))).testBit i = true := by
-        rw [Nat.testBit_or,W.bits_den h.wf h.path are 32 v i on]; rfl
+        rw [Nat.testBit_or,W.bits_den h.wf h.path are 64 v i on]; rfl
       rw [mask,Slices.mask_bit,List.any_map,List.any_eq_true] at this
       obtain ⟨x,m,inside⟩ := this
       simp only [Function.comp,Bool.and_eq_true,decide_eq_true_eq] at inside
