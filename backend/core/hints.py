@@ -505,8 +505,7 @@ def entries(places, logical):
         else:
             layout.append({"hashed": p.base, "widths": p.json()["widths"], "fields": words})
         for f in p.fields:
-            index[f.name if logical else f"{p.name}.{f.name}" if f.name else p.name] = {"entry": k, "field": f.offset,
-                                                                 "shift": f.shift, "bits": f.bits}
+            index[f.name if logical else f"{p.name}.{f.name}" if f.name else p.name] = {"entry": k, "field": f.offset, "shift": f.shift}
     hashed = [p for p in places.values() if p.kind == "hashed" and not p.transient]
     fields = max((len({f.offset for f in p.fields}) for p in hashed), default=1)
     return {"entries": layout, "tagBytes": 12 if hashed and hashed[0].joined else 32,

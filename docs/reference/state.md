@@ -225,7 +225,7 @@ Meaning: none, the reader joins the declarations. See [`inherited`](../../Hence/
 
 The source never names a slot. In this version every field has a slot of its own, also a small one. If an invariant determines a field from others, as in `free + used == 10000`, the compiler may store no value for it and compute it wherever it is read. That does not change what the contract does.
 
-A program that reads the storage directly finds the places in `hints.json` of the package: `places` names the entry of each field, and `layout` the slots of the entries. The certificate says that the fields have these places, and that no call changes any other storage of the contract. The report lists the fields without a place under `computed`.
+A program that reads the storage directly finds the places in `hints.json` of the package: `places` names the entry of each field, and `layout` the slots of the entries. Where fields share a slot, `shift` is the lowest bit of a field. Its value reaches up to the next field in this slot, and the bits above the last field are zero. The certificate says that the fields have these places, and that no call changes any other storage of the contract. The report lists the fields without a place under `computed`.
 
 An entry of an `entity` or a `relation` has a place that depends on its key. For one `entity` with addresses as keys the compiler can take the address itself as the slot. The other places are hashes. Two of them could only meet if two hashes collide, and the report states a [bound for the probability](../trust.md#the-hash-function).
 
