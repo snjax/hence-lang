@@ -1493,6 +1493,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
 
 /-- What a name stands for says what its length and its words are. For a choice between texts this is a choice between
 numbers, and for a known text a number. The names in it come next, so a choice can contain names of other choices.
+An entry of a table is a name too: an invariant can say which text it is.
 `found` are the lengths and words in question. -/
 private def parted (g : MVarId) (found : Array Expr) : MetaM (MVarId × Array Expr) := do
   let ctx ← Simp.mkContext (config := {implicitDefEqProofs := false}) (congrTheorems := ← getSimpCongrTheorems)
@@ -1506,7 +1507,7 @@ private def parted (g : MVarId) (found : Array Expr) : MetaM (MVarId × Array Ex
     let e :: rest := all | break
     all := rest
     let (part,x) := (e.getArg! 0,e.getArg! 1)
-    unless x.isFVar do continue
+    unless x.isFVar || x.isApp && x.getAppFn.isFVar do continue
     for (h,t) in ← g.withContext factsOf do
       let some (_,a,b) := t.eq? | continue
       let v := if a == x then b else a
