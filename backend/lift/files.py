@@ -342,6 +342,9 @@ def hints(lifted, spec, link, runtime, creation, proxy=None):
     """hints.json for this specification. With PROXY the account has these bytes, and RUNTIME stands at the address that they name."""
     place = seat(proxy) if proxy else None
     layout, places = entries(lifted, spec, link, place[1] if isinstance(place, tuple) else None)
+    # A hash that the compiler has computed for a fixed key: the checker gets its input, the words in the order of the hash.
+    if lifted.get("folded"):
+        layout["named"] = [{"words": words} for _, *words in lifted["folded"]]
     gas = {m["signature"]: m["gas"] for m in lifted["methods"]} | link.get("gas", {})
     methods = []
     for m in spec["methods"]:

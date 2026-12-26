@@ -189,6 +189,27 @@ def named():
     return [] if len(used) == 2 and used == there else [f"types of arguments {sorted(used)}, declared {sorted(there)}"]
 
 
+def folded():
+    """An optimiser has computed the slot of has[MINTER][who] for the key MINTER itself. The checker gets its input, the words in
+    the order of the hash, else it reads outside the layout."""
+    place = FOLDER/"Roles/solc-0.8.19-legacy-200"
+    import compiled_score
+    import subprocess
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        source = compiled_score.specification(json.loads((place/"build.json").read_text()))
+        (tmp/source.name).write_text(compiled_score.decoded(source.read_text(), place.name))
+        for command in (["lift", place, "-o", tmp/"work"], ["link", tmp/"work", tmp/source.name, "-o", tmp/"package"]):
+            said = subprocess.run([sys.executable, "-B", "-m", "backend.lift", *map(str, command)], cwd=ROOT, text=True, capture_output=True)
+            if said.returncode:
+                return [f"Roles with a computed hash: {said.stderr.strip()[-300:]}"]
+        hashes = json.loads((tmp/"work/lift.json").read_text())["folded"]
+        named = json.loads((tmp/"package/hints.json").read_text())["layout"].get("named", [])
+    want = [{"words": words} for _, *words in hashes]
+    right = all(int(h, 16) == families.hash_words(*(int(w, 16) for w in words)) for h, *words in hashes)
+    return [] if hashes and named == want and right else [f"Roles with a computed hash: folded {hashes}, named {named}"]
+
+
 def spelt():
     """Compilers ask in several ways whether a sum or a product is a word. The draft has one, and only if the code computes the sum."""
     op, top = term.op, term.MAX
@@ -401,7 +422,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt() + apart() + closed() + lengths() + little() + rounds() + housed() + asked() + ordered() + exchange()
+    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + folded() + spelt() + apart() + closed() + lengths() + little() + rounds() + housed() + asked() + ordered() + exchange()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing
