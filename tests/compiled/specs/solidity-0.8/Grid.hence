@@ -1,22 +1,25 @@
-// A table of four rows and four columns, with the sum of each row.
+// Cells in a square of four by four, and the sum of each row.
 contract Grid {
+  entity Row(x: uint256) { sum: uint256 }
   relation cells(uint256, uint256) {
     value: uint256
     by: address
     since: uint48
     count: uint48
   }
-  relation sums(uint256): uint256
+  invariant each r: Row, r < 4 || r.sum == 0
+
   error Panic(uint256)
 
   constructor() {}
 
   external put(x: uint256, y: uint256, value: uint256) {
-    require x < 4 && y < 4 else "outside"
-    require sums(x) >= cells(x, y).value else Panic(17)
-    require sums(x) - cells(x, y).value + value < 2^256 else Panic(17)
+    require x < 4 else "outside"
+    require y < 4 else "outside"
+    require Row(x).sum >= cells(x, y).value else Panic(17)
+    require Row(x).sum - cells(x, y).value + value < 2^256 else Panic(17)
     require cells(x, y).count + 1 < 2^48 else Panic(17)
-    sums(x) = sums(x) - cells(x, y).value + value
+    Row(x).sum = Row(x).sum - cells(x, y).value + value
     cells(x, y).value = value
     cells(x, y).by = caller
     cells(x, y).since = now % 2^48
@@ -31,11 +34,13 @@ contract Grid {
 
   external view sums(x: uint256): uint256 {
     require x < 4
-    return sums(x)
+    return Row(x).sum
   }
 
   external view total(): uint256 {
-    require sums(0) + sums(1) + sums(2) + sums(3) < 2^256 else Panic(17)
-    return sums(0) + sums(1) + sums(2) + sums(3)
+    require Row(0).sum + Row(1).sum < 2^256 else Panic(17)
+    require Row(0).sum + Row(1).sum + Row(2).sum < 2^256 else Panic(17)
+    require Row(0).sum + Row(1).sum + Row(2).sum + Row(3).sum < 2^256 else Panic(17)
+    return Row(0).sum + Row(1).sum + Row(2).sum + Row(3).sum
   }
 }
