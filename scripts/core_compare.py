@@ -1267,18 +1267,19 @@ def placed(work, spec):
             at, size = x["places"][0] if x["places"] else (lifted["runtime"]["size"]+x["behind"], x["size"])
             places.append({"field": t["name"], "code": at, "bytes": size})
             continue
+        text = isinstance(t["value"], list) and t["value"][0] == "text"     # `Store.text` finds the words of a text of any length from the first one
         try:
-            layout, where = files.entries(lifted, spec | {"tables": [t]}, link)
+            layout, where = files.entries(lifted, spec | {"tables": [t | {"value": ["text", 31]} if text else t]}, link)
         except files.Unlinked as e:
             lost[t["name"]] = str(e)
             continue
         if not layout["entries"]:
             lost[t["name"]] = f"{t['name']}: a value of more or less than one word in the code"
             continue
-        [row], [p] = layout["entries"], where.values()
+        [row], p = layout["entries"], next(iter(where.values()))
         plain = "scalar" in row
         places.append({"field": t["name"], "root": row["scalar"][p["field"]] if plain else row["root"], "steps": [] if plain else row["steps"],
-                       "offset": 0 if plain else p["field"], "shift": p["shift"], "bits": p["bits"]})
+                       "offset": 0 if plain else p["field"], "shift": p.get("shift", 0), "bits": p.get("bits", 256)})
     return places, lost
 
 
