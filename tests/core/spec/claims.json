@@ -995,6 +995,12 @@
   "13 proved",
   "15 refuted"
  ],
+ "tests/core/small/KeptBound.hence": [
+  "9 proved",
+  "10 proved",
+  "11 open",
+  "12 open"
+ ],
  "tests/core/small/Kiosk.hence": [
   "0 proved"
  ],

@@ -1,0 +1,36 @@
+// VERIFIED
+// While the guest is called, `add` can change what is owed, and nobody can change `locked` and `held`. After the call only the invariants
+// speak about them, and they hold because both are still 0.
+contract KeptBound {
+  interface Guest { go(n: UInt) }
+  endpoint Visitor using Guest
+  entity Person(who: address) { owed, held: uint256 }
+  state total, locked: uint256
+  invariant sum(Person.owed) == total
+  invariant total <= 1000
+  invariant locked <= total
+  invariant each p: Person, p.held <= p.owed
+
+  external add(n: UInt) {
+    require total + n <= 1000
+    Person(caller).owed += n
+    total += n
+  }
+
+  external leave(guest: Visitor, n: UInt) {
+    require locked == 0 && Person(caller).held == 0
+    call guest.go(n) during (add)
+    Person(caller).owed -= n
+    total -= n
+  }
+
+  external lock(n: UInt) {
+    require n <= total
+    locked = n
+  }
+
+  external hold(n: UInt) {
+    require n <= Person(caller).owed
+    Person(caller).held = n
+  }
+}

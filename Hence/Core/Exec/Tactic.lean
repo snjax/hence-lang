@@ -4426,7 +4426,8 @@ private def closedLocks (k : Known) (ok : FVarId) : MetaM (Option (List Spec.Exp
 /-- What a commit before a call with open methods says about the tables after it. `h` proves `Spec.Stills` for the
 tables that this commit left. Only the tables count that the open methods cannot write, or not while a lock is closed.
 Of these it takes the entries that the path or the rest of the specification mentions now or behind a later call, since
-such an entry comes to the start of the path only through all calls between them. -/
+such an entry comes to the start of the path only through all calls between them. An invariant of the state after the call can
+need more: the fields that it reads, and its entries under a key that is mentioned. -/
 private def opened (k : Known) (g : MVarId) (h : FVarId) : TacticM (Option MVarId) := do
   let mut commit := none
   for (f,t) in ← g.withContext factsOf do
@@ -4440,6 +4441,8 @@ private def opened (k : Known) (g : MVarId) (h : FVarId) : TacticM (Option MVarI
     let st := still.getArg! 3
     let some ms := (← listLit? (still.getArg! 1)).bind (·.mapM fun | .lit (.strVal n) => some n | _ => none) | return #[]
     let hits ← IO.mkRef (#[] : Array (Expr × Expr))
+    let places ← IO.mkRef (#[] : Array (String × Expr))
+    let closed := fun n => k.spec.sealed ms n || locks.any (k.spec.latched ·.1 n)
     let number := fun (x : Expr) => if x.isAppOfArity ``Exec.Val.state 2 then x.appArg!.nat? else none
     let before := (← instantiateMVars (← ok.getType)).eq?.map (·.2.1.getArg! 2)
     -- the last state of the path has a name and no number, and in the rest of the specification later states are bound
@@ -4452,10 +4455,22 @@ private def opened (k : Known) (g : MVarId) (h : FVarId) : TacticM (Option MVarI
       let some (T,ks) := place | return
       if ks.hasLooseBVars then return
       let .lit (.strVal n) := T | return
-      if (k.spec.sealed ms n || locks.any (k.spec.latched ·.1 n)) && !(← hits.get).contains (T,ks) then hits.modify (·.push (T,ks))
+      unless (← places.get).contains (n,ks) do
+        places.modify (·.push (n,ks))
+        if closed n then hits.modify (·.push (T,ks))
     for d in ← getLCtx do
       unless d.isImplementationDetail do visit (← instantiateMVars d.type)
     visit (← instantiateMVars (← g.getType))
+    let rules := k.spec.invariants.map (·.rule)
+    let field ← mkListLit (.const ``Nat []) []
+    let keysOf := fun n => (k.spec.tables.find? (·.name == n)).map (·.keys)
+    for t in k.spec.tables do
+      let own := rules.filter (·.reads t.name)
+      if own.isEmpty || !closed t.name then continue
+      let near := fun (n,ks) => if keysOf n == some t.keys && own.any (·.reads n) then some ks else none
+      let named ← places.get
+      for ks in if t.keys.isEmpty then #[field] else named.filterMap near do
+        unless (← hits.get).contains (mkStrLit t.name,ks) do hits.modify (·.push (mkStrLit t.name,ks))
     let yes (e : Expr) : MetaM Expr := do mkExpectedTypeHint (← mkEqRefl (.const ``Bool.true [])) (← mkEq e (.const ``Bool.true []))
     let mut out := #[]
     let mut behind_ := none
