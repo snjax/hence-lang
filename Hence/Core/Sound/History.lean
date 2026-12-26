@@ -125,10 +125,18 @@ def Deed.Placed [Hash] (K : Lore) : Deed → Prop
       ∀ x ∈ v.talks, ∀ t b, x.result = .called t b → ∀ a D, (a,D) ∈ v.ours → t.entry.ledger.code a = D.package.runtime
   | _ => True
 
+/-- What a contract of ours can learn about its caller or creator is possible in the machine. -/
+def Deed.Real [Hash] : Deed → Prop
+  | .visit v => Genuine v.frame.owner (blockTime v.world) (ctx v.world v.frame)
+  | .birth C o _ => Genuine o.me (blockTime o.world) (ctx (o.entry (C.package.initcode C.init o)) (o.frame (C.package.initcode C.init o)))
+  | .child _ _ value v => v.reply (.create "" [] [] 0) ≠ .failed → v.parent.env.owner ≠ v.fresh →
+      Genuine v.fresh (blockTime v.parent.journal) (v.birth value)
+
 structure Deed.Fits [Hash] (K : Lore) (asked : List Bytes) (d : Deed) : Prop where
   meets : d.Meets asked K.From
   held : d.Held K asked
   placed : d.Placed K
+  real : d.Real
 
 /-- Something is claimed about this. -/
 def Deed.Claimed (K : Lore) : Deed → Prop
@@ -432,6 +440,8 @@ structure Told (K : Lore) (asked : List Bytes) (but : Address → Prop) (r : Our
     (l : List Deed) : Prop where
   fits : ∀ d ∈ l, d.Claimed K → d.Fits K asked
   links : ∀ u, .visit u ∈ l → K.In u.frame.owner u.contract → Link asked but r j vs l u
+  /-- Also outside of the group nobody leaves the modelled instructions. -/
+  exact : ∀ u, .visit u ∈ l → u.exact = true
 
 section
 variable {vs ws : List Talk} {l l' : List Deed} {u : Visit}
@@ -463,20 +473,23 @@ theorem Honors.left (h : Honors K asked (l ++ l')) : Honors K asked l := fun v m
 
 theorem Honors.right (h : Honors K asked (l ++ l')) : Honors K asked l' := fun v m => h v (List.mem_append_right _ m)
 
-theorem Told.nil : Told K asked but r j vs [] := ⟨fun _ m => absurd m List.not_mem_nil,fun _ m => absurd m List.not_mem_nil⟩
+theorem Told.nil : Told K asked but r j vs [] :=
+  ⟨fun _ m => absurd m List.not_mem_nil,fun _ m => absurd m List.not_mem_nil,fun _ m => absurd m List.not_mem_nil⟩
 
 theorem Told.append (x : Told K asked but r j vs l) (ev : Evolves K asked but r j s k)
     (y : Told K asked but s k ws l') (left : ∀ v ∈ vs, v ∈ ws) : Told K asked but r j ws (l ++ l') :=
   ⟨fun d m => (List.mem_append.mp m).elim (x.fits d) (y.fits d),fun u m g => (List.mem_append.mp m).elim
     (fun m => (x.links u m g).more (fun _ => List.mem_append_left _) left)
-    (fun m => ((y.links u m g).back g ev).more (fun _ => List.mem_append_right _) fun _ m => m)⟩
+    (fun m => ((y.links u m g).back g ev).more (fun _ => List.mem_append_right _) fun _ m => m),
+    fun u m => (List.mem_append.mp m).elim (x.exact u) (y.exact u)⟩
 
 theorem Told.back (x : Told K asked but s k vs l) (ev : Evolves K asked but r j s k) (tail : ∀ v ∈ vs, v ∈ ws) :
-    Told K asked but r j ws l := ⟨x.fits,fun u m g => ((x.links u m g).back g ev).more (fun _ m => m) tail⟩
+    Told K asked but r j ws l := ⟨x.fits,fun u m g => ((x.links u m g).back g ev).more (fun _ m => m) tail,x.exact⟩
 
 /-- A deed that is no visit. -/
 theorem Told.one {d : Deed} (fits : d.Fits K asked) (plain : ∀ u, d ≠ .visit u) : Told K asked but r j vs [d] :=
-  ⟨fun _ m _ => List.mem_singleton.mp m ▸ fits,fun u m => absurd (List.mem_singleton.mp m).symm (plain u)⟩
+  ⟨fun _ m _ => List.mem_singleton.mp m ▸ fits,fun u m => absurd (List.mem_singleton.mp m).symm (plain u),
+    fun u m => absurd (List.mem_singleton.mp m).symm (plain u)⟩
 
 end
 
@@ -603,7 +616,7 @@ theorem Passed.create {o : Order} (cert : Certificate K.cs) (safe : ¬ Collides 
   obtain ⟨b,made,begins⟩ := (cert.creation C step.known).creates step.lawful
     (went.good.ticks C step.known) asks fun h => safe (wider (le_risk step.known) h)
   refine Passed.next (l := [_]) ether (Honors.right (l := [_]) honors) ⟨.one ?_ (fun _ => Deed.noConfusion),?_⟩ rest
-  · exact ⟨⟨b,made,begins,begins.decided⟩,trivial,trivial⟩
+  · exact ⟨⟨b,made,begins,begins.decided⟩,trivial,trivial,birth_genuine step.lawful⟩
   rw [made]
   cases begins with
   | invalid | long | short | failed => exact went
@@ -769,7 +782,8 @@ theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collid
     (fun h => safe (wider (le_risk ours.known) h)) here.fit (creator_alive ours.creates (here.code.trans here.owner.symm)) rfl ours.clean ours.odd
     ours.creates act ours.makes (here.good.ticks D ours.known) asks
   have met : (Deed.child D data value ⟨p,.created q⟩).Fits K asked :=
-    ⟨⟨raises,create_leaves ours.creates act ours.makes fun zero => ours.odd (.inl zero)⟩,trivial,trivial⟩
+    ⟨⟨raises,create_leaves ours.creates act ours.makes fun zero => ours.odd (.inl zero)⟩,trivial,trivial,
+      fun worked other => child_genuine ours.creates act ours.makes worked other here.fit.ether⟩
   have grown : Stands K asked C j f φ (ws ++ note p q)
         (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,D) :: r) q ∧
       Evolves K asked (· = f.owner) r p.journal
@@ -931,7 +945,7 @@ theorem Seen.call (loose : Loose K) (runtime : ∀ C ∈ K.cs, Frames C.package)
       rw [same]
     · exact paused a
   have told : Told K asked (· = f.owner) r p.journal (⟨p,.called t b⟩ :: vs) l := by
-    refine ⟨met.fits,fun u m g => ?_⟩
+    refine ⟨met.fits,fun u m g => ?_,met.exact⟩
     cases met.links u m g with
     | known h => exact .known h
     | running own => exact own.elim
@@ -984,9 +998,11 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
   have visit (g : K.In f.owner C) : (Deed.visit ⟨C,j,r,f,vs,true,close j q e left⟩).Fits K asked :=
     ⟨⟨rfl,⟨φ,(start_ g).1,fun s e => K.reached ((start_ g).2 s e)⟩,acts g,
       (cert.runtime C solid.known).feeds (entry g φ (start_ g).1) (fin.path g) (fin.fair g) (fin.served g)⟩,⟨φ,start_ g⟩,
-      mem,fun x m => (good.solid x.1 x.2 m).known,fun x m t b e => (spoken x m t b e).2.1⟩
+      ⟨mem,fun x m => (good.solid x.1 x.2 m).known,fun x m t b e => (spoken x m t b e).2.1⟩,
+      ⟨rfl,f.sender.isLt,sane.value,Nat.lt_of_le_of_lt (le_supply _ _) sane.ether,rfl,j.ledger.state.timestamp.isLt,funds C mem⟩⟩
   have told : Told K asked Nobody r j [] (l ++ [.visit ⟨C,j,r,f,vs,true,close j q e left⟩]) := by
-    refine ⟨fun d m => (List.mem_append.mp m).elim (met.fits d) fun m g => ?_,fun u m g => ?_⟩
+    refine ⟨fun d m => (List.mem_append.mp m).elim (met.fits d) fun m g => ?_,fun u m g => ?_,
+      fun u m => (List.mem_append.mp m).elim (met.exact u) fun m => by cases List.mem_singleton.mp m; rfl⟩
     · cases List.mem_singleton.mp m; exact visit g
     rcases List.mem_append.mp m with m | m
     · cases met.links u m g with
@@ -1100,20 +1116,22 @@ inductive Chronicle (K : Lore) (asked : List Bytes) : Chain → List Deed → Ch
 theorem Chronicle.explained (cert : Certificate K.cs) (loose : Loose K)
     (safe : ¬ Collides H (risk K.cs) asked) (past : Chronicle K asked w l v) (rested : Rested K asked w)
     (honors : Honors K asked l) : (∀ d ∈ l, d.Claimed K → d.Fits K asked) ∧
-      (∀ u, .visit u ∈ l → K.In u.frame.owner u.contract → u.Comes asked l) ∧ Rested K asked v := by
+      (∀ u, .visit u ∈ l → K.In u.frame.owner u.contract → u.Comes asked l) ∧ Rested K asked v ∧
+      ∀ u, .visit u ∈ l → u.exact = true := by
   induction past with
-  | done w => exact ⟨fun _ m => absurd m List.not_mem_nil,fun _ m => absurd m List.not_mem_nil,rested⟩
+  | done w => exact ⟨fun _ m => absurd m List.not_mem_nil,fun _ m => absurd m List.not_mem_nil,rested,fun _ m => absurd m List.not_mem_nil⟩
   | @next w v u k l l' opens ages steps _ ih =>
     have now (a C) (h : (a,C) ∈ w.ours) (g : K.In a C) := opens.rests h (rested.each a C h g) ages
     have still (a C) (h : (a,C) ∈ w.ours) : Settled K a C k := (rested.solid a C h).keep (opens.code a C h)
     have good : Good K asked Nobody w.ours k := ⟨rested.one,still,fun a C h _ g =>
       (now a C h g).fine (rested.solid a C h).known (rested.solid a C h).native,opens.ticks,opens.sized,rested.there⟩
     obtain ⟨met,went⟩ := steps.passed cert loose safe good opens.ether honors.left
-    have ⟨rest,links,final⟩ := ih ⟨went.good.one,went.good.solid,fun a C h g => by
+    have ⟨rest,links,final,whole⟩ := ih ⟨went.good.one,went.good.solid,fun a C h g => by
       rcases went.moved.new a C h with h | ⟨_,_,h⟩
       · exact (now a C h g).rel (rested.solid a C h).known (went.moved.old a C h id g)
       · exact h g,went.good.there⟩ honors.right
-    refine ⟨fun d m => (List.mem_append.mp m).elim (met.fits d) (rest d),fun u m g => ?_,final⟩
+    refine ⟨fun d m => (List.mem_append.mp m).elim (met.fits d) (rest d),fun u m g => ?_,final,
+      fun u m => (List.mem_append.mp m).elim (met.exact u) (whole u)⟩
     rcases List.mem_append.mp m with m | m
     · cases met.links u m g with
       | known h => exact h.more fun _ => List.mem_append_left _
@@ -1213,7 +1231,7 @@ theorem Certificate.exact (cert : Certificate cs) {before : List Bytes} {F : Ori
     (past.plain G.wide F standing.limits).explained (K := .plain cs G.wide F standing.limits) cert (cert.loose rfl rfl) safe
       (standing.rested (K := .plain cs G.wide F standing.limits) cert sub safe Standing.since) h.wide
   refine ⟨fun d m plain => ?_,fun G h v m g => ((all G h).1 _ m (.inl g)).meets,
-    fun G h a C m g => (all G h).2.2.each a C m (.inl g)⟩
+    fun G h a C m g => (all G h).2.2.1.each a C m (.inl g)⟩
   refine ((all (fun _ _ => False) fun _ _ g => g.elim).1 d m ?_).meets
   cases d with
   | visit v => exact absurd rfl (plain v)

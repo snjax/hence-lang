@@ -69,7 +69,7 @@ theorem Certificate.lasting (cert : Certificate cs) (lasts : I.Lasts cs)
     (∀ v, .visit v ∈ l → G v.frame.owner v.contract → (Deed.visit v).Has I asked) ∧
     ∀ a C, (a,C) ∈ w.ours → G a C → ∃ s, Reached C.package a s ∧ I C s (blockTime w.state) ∧
       C.package.At asked (account a w.state) (.idle s) := by
-  have ⟨met,_,rested⟩ := (past.chronicle lasts G.wide).explained (K := I.lore cs lasts G.wide) cert
+  have ⟨met,_,rested,_⟩ := (past.chronicle lasts G.wide).explained (K := I.lore cs lasts G.wide) cert
     (cert.loose rfl rfl) safe (.none j fun _ _ => rfl) closed.wide
   refine ⟨fun v m g => ?_,fun a C m g => ?_⟩
   · obtain ⟨φ,at_,holds⟩ := (met _ m (.inl g)).held
