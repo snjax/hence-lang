@@ -50,13 +50,6 @@ def over {α : Type} (xs : List α) (f : α → Int) : Int := ((most xs f).map (
 /-- How far a statement about each member of a list is broken. -/
 def each {α : Type} (xs : List α) (f : α → Int) : Int := (xs.map fun x => max 0 (f x)).sum
 
-unsafe def Story.guessUnsafe {p : Core.Spec} {α : Type} (t : Story) (_ : α) (f : Life p → α) : α := f (t.life lcProof)
-
-/-- The value for the life that the story describes. The search does not check the story, only the proof does. -/
-@[implemented_by Story.guessUnsafe]
-def Story.guess {p : Core.Spec} {α : Type} (t : Story) (d : α) (f : Life p → α) : α :=
-  if h : t.good p = true then f (t.life h) else d
-
 /-- All premises hold and the statement behind them is broken. -/
 def alsoIn (a : List Int) (b : List (List Int)) : List (List Int) := b.map (· ++ a)
 /-- Both parts are broken. -/
@@ -267,7 +260,7 @@ register_option hence.refute.steps : Nat := {defValue := 100000, descr := "how m
 register_option hence.refute.jobs : Nat := {defValue := 0, descr := "how many searches run at the same time, 0 for one on each processor"}
 register_option hence.refute.seed : Nat := {defValue := 0, descr := "another number gives another search"}
 
-unsafe def evalStory (α : Type) (e type : Lean.Expr) : MetaM (Story → α) := do evalExpr (Story → α) (← mkArrow (.const ``Story []) type) e
+unsafe def evalStory (α : Type) (e type : Lean.Expr) : MetaM (Story → α) := do evalExpr (Story → α) (← mkArrow (.const ``Story []) type) e (safety := .unsafe)
 
 /-- Searches with several seeds at once. The find with the fewest attempts wins, and not the one that is ready first: the
 others go on until they have made as many. So the same file has the same answer for the same number of searches, unless the
@@ -336,10 +329,14 @@ def asked? (statement : Lean.Expr) : MetaM (Option Asked) := do
   if spec.hasLooseBVars || spec.hasFVar then return none
   return some ⟨spec,life,body⟩
 
-/-- `fun story => k story life`, where the life is that of the story. -/
-def Asked.guess (a : Asked) (α d : Lean.Expr) (k : Lean.Expr → Lean.Expr → MetaM Lean.Expr) : MetaM Lean.Expr :=
+/-- `fun story => k story life`, where the life is that of the story. The search does not check the story, so in place of the
+proof there is `lcProof`, and only an unsafe definition can hold this term. The library has no function that does this: its
+compiled code would not be that of its definition, and a proof by `native_decide` could use the difference. -/
+def Asked.guess (a : Asked) (k : Lean.Expr → Lean.Expr → MetaM Lean.Expr) : MetaM Lean.Expr :=
   withLocalDeclD `t (.const ``Story []) fun t => withLocalDeclD `h a.life fun h => do
-    mkLambdaFVars #[t] (← mkAppOptM ``Story.guess #[a.spec,α,t,d,← mkLambdaFVars #[h] (← k t h)])
+    let good ← mkEq (← mkAppM ``Story.good #[a.spec,t]) (.const ``Bool.true [])
+    let life ← mkAppM ``Story.life #[t,mkApp (.const ``lcProof []) good]
+    mkLambdaFVars #[t] (mkApp (← mkLambdaFVars #[h] (← k t h)) life)
 
 def Asked.contract (a : Asked) : MetaM Core.Spec := unsafe evalExpr Core.Spec (.const ``Core.Spec []) a.spec
 
@@ -408,23 +405,23 @@ where
     | _, _ => return []
   fails (e : Lean.Expr) : MetaM Bool := do
     try
-      let f ← a.guess (.const ``Int []) (toExpr (0 : Int)) fun t h' => broken t ((e.replaceFVars (values.map (·.1)) (values.map (·.2))).replaceFVar h h')
+      let f ← a.guess fun t h' => broken t ((e.replaceFVars (values.map (·.1)) (values.map (·.2))).replaceFVar h h')
       return 0 < (← unsafe evalStory Int f (.const ``Int [])) t
     catch _ => return false
   plain (e : Lean.Expr) : MetaM (String × Option (Int × Int) × Option Gained) := return (← text e,none,none)
   /-- The value of an expression in this history. -/
-  value (α : Type) (ty d x : Lean.Expr) : MetaM (Option α) := do
+  value (α : Type) (ty x : Lean.Expr) : MetaM (Option α) := do
     let x := x.replaceFVars (values.map (·.1)) (values.map (·.2))
     if x.hasAnyFVar (· != h.fvarId!) then return none
-    let f ← a.guess ty d fun _ h' => return x.replaceFVar h h'
+    let f ← a.guess fun _ h' => return x.replaceFVar h h'
     return some ((← unsafe evalStory α f ty) t)
   /-- The words of Theory/Words.lean, which the search does not import. -/
   gained (x : Lean.Expr) : MetaM (Option Gained) := do
     let nat := .const ``Nat []
     let of (g token n : Lean.Expr) : MetaM (Option Gained) := do
-      let some g ← value (List Nat) (mkApp (.const ``List [0]) nat) (toExpr ([] : List Nat)) g | return none
-      let some token ← value Nat nat (toExpr (0 : Nat)) token | return none
-      let some n ← value Nat nat (toExpr (0 : Nat)) n | return none
+      let some g ← value (List Nat) (mkApp (.const ``List [0]) nat) g | return none
+      let some token ← value Nat nat token | return none
+      let some n ← value Nat nat n | return none
       return some ⟨g,token,n⟩
     match x.getAppFn.constName?, x.getAppArgs.toList.reverse with
     | some `Hence.Core.Spec.Life.gain, token :: g :: _ => of g token (toExpr (0 : Nat))
@@ -435,7 +432,7 @@ where
     if x.hasAnyFVar (· != h.fvarId!) then return none
     let ty ← whnfR (← inferType x)
     let x ← if ty.isConstOf ``Nat then mkAppM ``Int.ofNat #[x] else if ty.isConstOf ``Int then pure x else return none
-    let f ← a.guess (.const ``Int []) (toExpr (0 : Int)) fun _ h' => return x.replaceFVar h h'
+    let f ← a.guess fun _ h' => return x.replaceFVar h h'
     return some ((← unsafe evalStory Int f (.const ``Int [])) t)
 
 /-- The statement uses the variable as an address: it is compared with a sender or the contract, is a member of a group, or is
@@ -479,11 +476,11 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
   let some a ← asked? statement | return .cannot "the statement does not begin with all histories of one contract, `∀ h : Life p, …`"
   let p ← a.contract
   let int := .const ``Int []
-  let score ← try evalStory Int (← a.guess int (toExpr (0 : Int)) fun t h => broken t (a.body.instantiate1 h)) int
+  let score ← try evalStory Int (← a.guess fun t h => broken t (a.body.instantiate1 h)) int
     catch e => return .cannot e.toMessageData
   let ints := mkApp (.const ``List [0]) (mkApp (.const ``List [0]) int)
   let ways : Option (Story → Ways) ← if hence.refute.steps.get (← getOptions) = 0 then pure none else
-    try some <$> evalStory Ways (← a.guess ints (← mkListLit (mkApp (.const ``List [0]) int) []) fun t h => ways t (a.body.instantiate1 h)) ints
+    try some <$> evalStory Ways (← a.guess fun t h => ways t (a.body.instantiate1 h)) ints
     catch _ => pure none
   let (found,effort) ← match ← a.search p score ways with
     | .ok x => pure x
@@ -574,7 +571,7 @@ unsafe def meetsUnsafe (statement : Lean.Expr) : MetaM (Except MessageData (Opti
   let some a ← asked? statement | return .error "the statement does not begin with all histories of one contract, `∀ h : Life p, …`"
   let p ← a.contract
   let int := .const ``Int []
-  let score ← try evalStory Int (← a.guess int (toExpr (0 : Int)) fun t h => broken t (a.body.instantiate1 h) (met := true)) int
+  let score ← try evalStory Int (← a.guess fun t h => broken t (a.body.instantiate1 h) (met := true)) int
     catch e => return .error e.toMessageData
   match ← a.search p fun t => if t.entries.isEmpty then min 0 (score t) else score t with
   | .error why => return .error why
