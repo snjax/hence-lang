@@ -666,20 +666,37 @@ theorem W.unlike_ne (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.h
     rw [Nat.or_mod_two_pow,free,Nat.or_zero,Nat.mod_eq_of_lt lt]
   exact ne ((low (Nat.lt_of_le_of_lt x.2 hx)).symm.trans ((congrArg (· % _) e).trans (low (Nat.lt_of_le_of_lt y.2 hy))))
 
+/-- The slot of a record and the number of the word in it. -/
+def W.inRecord : W → W × Nat
+  | .bin .xor a (.lit k) | .bin .xor (.lit k) a => (a,k % modulus)
+  | w => (w,0)
+
+theorem W.inRecord_den (w : W) : w.den ρ = w.inRecord.1.den ρ ^^^ w.inRecord.2 := by
+  unfold inRecord; split
+  · rfl
+  · exact Nat.xor_comm ..
+  · exact (Nat.xor_zero _).symm
+
 /-- Different storage keys. Nothing is assumed about a hash: its forced bit
-alone separates it from a direct slot. -/
+alone separates it from a direct slot. Two words of one record differ whatever its slot is. -/
 def W.apart (path : List Fact) (a b : W) : Bool :=
   let x := a.range path 8; let y := b.range path 8
-  x.2 < y.1 || y.2 < x.1 || a.unlike path b
+  x.2 < y.1 || y.2 < x.1 || (a.inRecord.1 = b.inRecord.1 && a.inRecord.2 != b.inRecord.2) || a.unlike path b
 
 theorem W.apart_ne (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) {a b : W}
     (h : a.apart path b = true) : a.den ρ ≠ b.den ρ := by
   have x := a.range_has wf holds 8
   have y := b.range_has wf holds 8
   simp only [apart,Bool.or_eq_true,decide_eq_true_eq] at h
-  rcases h with h | h
+  rcases h with (h | h) | h
   · simp only [Range.Has] at x y
     omega
+  · simp only [Bool.and_eq_true,decide_eq_true_eq,bne_iff_ne,ne_eq] at h
+    intro same
+    rw [a.inRecord_den,b.inRecord_den,h.1] at same
+    refine h.2 ?_
+    have := congrArg (b.inRecord.1.den ρ ^^^ ·) same
+    simpa only [← Nat.xor_assoc,Nat.xor_self,Nat.zero_xor] using this
   · exact W.unlike_ne wf holds h
 
 /-- `base` reads the store below the listed writes. An undecided key
