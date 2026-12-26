@@ -44,6 +44,13 @@ def W.rest (path : List Fact) : W → W
   | .bin .gt b a => if a.remains path b then .lit 1 else .bin .gt b a
   | t => t
 
+/-- An operation that changes nothing, such as the zero that a compiler adds to the slot of the first field. Without this rule
+the same slot would have several names, and each would be paid for as a new one. -/
+def W.neutral : W → W
+  | .bin .add a (.lit 0) | .bin .add (.lit 0) a | .bin .sub a (.lit 0) | .bin .or a (.lit 0) | .bin .or (.lit 0) a
+  | .bin .shl (.lit 0) a | .bin .shr (.lit 0) a | .bin .mul a (.lit 1) | .bin .mul (.lit 1) a | .bin .div a (.lit 1) => a
+  | t => t
+
 /-- A computed value that the path condition fixes, such as a known selector. A signed comparison of two words with
 the same known sign becomes the usual one. -/
 def W.resolve (path : List Fact) (t : W) : W :=
@@ -52,7 +59,7 @@ def W.resolve (path : List Fact) (t : W) : W :=
     match (a.range path 8).sign, (b.range path 8).sign with
     | some p, some q => if p = q then .mkBin .lt a b else .lit (if p then 1 else 0)
     | _, _ => t
-  | .bin .. | .un .. | .mulmod .. => let t := (t.cancel.unmask path).rest path; let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
+  | .bin .. | .un .. | .mulmod .. => let t := ((t.cancel.unmask path).rest path).neutral; let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
   | _ => t
 
 def Sym.settle (s : Sym) : Sym :=
@@ -294,6 +301,18 @@ theorem W.rest_den (wf : ρ.WF) (path : s.holds ρ) (t : W) : (t.rest s.path).de
     · rfl
   · rfl
 
+theorem W.neutral_den (wf : ρ.WF) (t : W) : t.neutral.den ρ = t.den ρ := by
+  have small (a : W) : a.den ρ % modulus = a.den ρ := Nat.mod_eq_of_lt (W.den_lt wf a)
+  have zero : (W.lit 0).den ρ = 0 := by rw [W.den]; decide
+  have one : (W.lit 1).den ρ = 1 := by rw [W.den]; decide
+  have bin (op : Bin) (a b : W) : (W.bin op a b).den ρ = op.eval (a.den ρ) (b.den ρ) := by rw [W.den]
+  unfold neutral
+  split
+  case h_11 => exact rfl
+  all_goals simp only [bin,Bin.eval,zero,one,Nat.add_zero,Nat.zero_add,Nat.sub_zero,Nat.add_mod_right,Nat.mul_one,
+        Nat.one_mul,Nat.div_one,Nat.or_zero,Nat.zero_or,Nat.shiftLeft_zero,Nat.shiftRight_zero,small,
+        show (0:Nat) < 256 by decide,ite_true]
+
 theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
     (t.resolve s.path).den ρ = t.den ρ := by
   have fixed (u : W) : (let r := u.range s.path 8; if r.1 = r.2 then W.lit r.1 else u).den ρ = u.den ρ := by
@@ -334,7 +353,7 @@ theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
     split
     · next ha hb => rw [signed a b ha hb,W.den]; rfl
     · rfl
-  iterate 3 exact (fixed _).trans ((W.rest_den wf path _).trans ((W.unmask_den wf path _).trans (W.cancel_den wf _)))
+  iterate 3 exact (fixed _).trans ((W.neutral_den wf _).trans ((W.rest_den wf path _).trans ((W.unmask_den wf path _).trans (W.cancel_den wf _))))
   · rfl
 
 theorem At.settle (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) : At ρ s.settle p := by
