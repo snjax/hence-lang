@@ -44,7 +44,11 @@ elab "hence_compiled " out:str : command => do
     let open_ := (← liftCoreM (collectAxioms n)).contains ``sorryAx
     let some r ← findDeclarationRanges? n | continue
     rows := rows.push <| Json.mkObj [("name",toString (privateToUserName n)),("line",r.range.pos.line),("column",r.range.pos.column),
-      ("last",r.range.endPos.line),("open",open_),("doc",toJson (← findDocString? env n))]
+      ("last",r.range.endPos.line),("open",open_),("unclear",info.type.hasSorry),("doc",toJson (← findDocString? env n))]
+  let states := env.constants.map₂.toList.filterMap fun (n,_) => match n with
+    | .str spec "State" => if env.contains (spec ++ `spec) then some (toString n,toJson (getStructureFields env n)) else none
+    | _ => none
+  logInfo m!"hence-names {(Json.mkObj states).compress}"
   logInfo m!"hence-theorems {(Json.arr rows).compress}"
   writeModule env out.getString
 

@@ -220,6 +220,17 @@ def complete(root):
     need(code == 0 and [r["name"] for r in found["theorems"]] == ["two"], f"one file of a project: {code}, {said}")
 
 
+def unclear(root):
+    """A statement with an error is not searched, and the report shows the names that a statement can use."""
+    write(root, {"theorems/Wrong.lean": 'import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from "../Count.hence"\n'
+                                        "theorem amount (h : Life Count.spec) : h.now.amount < 5 := by sorry\n"})
+    shutil.copy(ROOT / "examples/auto/Count.hence", root)
+    code, found, said = run(root)
+    row = found["theorems"][0]
+    need(code == 3 and row["status"] == "open" and row["search"] == {"why": "its statement has an error"}, f"a statement with an error: {said}")
+    need([x["line"] for x in row["errors"]] == [4] and row["errors"][0]["message"].endswith("Count.State has these fields: total"), f"the names of the state: {row['errors']}")
+
+
 def joined(root):
     """A counterexample names the file and the line, also if the source imports another one."""
     write(root, {"Twice.hence": 'import "parts/Count.hence"\n\ncontract Twice {\n  state total: uint256\n\n  external add(n: uint256) { total += n }\n}\n',

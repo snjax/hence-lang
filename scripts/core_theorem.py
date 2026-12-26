@@ -302,9 +302,15 @@ def compiled(project, x):
 
 
 def problems(x):
-    """The errors of a file, each with its line."""
+    """The errors of a file, each with its line. Whoever misses the name of a field sees the names that there are."""
     last = x.text.count("\n") + 1
-    return [dict(line=min(m["pos"]["line"], last), message=core.plain(m["data"])) for m in x.messages if m["severity"] == "error"]
+    states = {name: fields for m in x.messages if m["data"].startswith("hence-names ") and m["pos"]["line"] > last
+              for name, fields in json.loads(m["data"].removeprefix("hence-names ")).items()}
+
+    def said(text):
+        at = re.search(r"^Invalid field .*?does not contain `([\w.]+\.State)\.", text)
+        return text + (f"\n{at[1]} has these fields: {', '.join(states[at[1]])}" if at and at[1] in states else "")
+    return [dict(line=min(m["pos"]["line"], last), message=said(core.plain(m["data"]))) for m in x.messages if m["severity"] == "error"]
 
 
 def compile_all(project, jobs):
@@ -390,7 +396,7 @@ def search(project, seconds, jobs):
     texts = {x.name: x.text for x in project.results}
     todo = []
     for m in placed(project):
-        rows = [(r["open"], r["name"]) for r in m["rows"] if m["module"] in texts and written(texts[m["module"]], r["line"], r["column"])]
+        rows = [(r["open"], r["name"]) for r in m["rows"] if not r["unclear"] and m["module"] in texts and written(texts[m["module"]], r["line"], r["column"])]
         parts = [("hence_refute", [n for is_open, n in rows if is_open]), ("hence_meets", [n for is_open, n in rows if not is_open])]
         if rows and seconds:
             todo.append((m["module"], [x for x in parts if x[1]]))
@@ -469,7 +475,7 @@ def check(project, packages, limit, clock, jobs, seconds):
             found = [(path, *package(project, path, limit, clock, known)) for path in packages]
         audits = [(x, audit(project, x and x[1], against)) for x in found]
     rows, first = [], audits[0][1]
-    places = {(m["module"], r["name"]): {k: r[k] for k in ("line", "column", "last", "doc")} for m in placed(project) for r in m["rows"]}
+    places = {(m["module"], r["name"]): {k: r[k] for k in ("line", "column", "last", "doc", "unclear")} for m in placed(project) for r in m["rows"]}
     theorems = [r | place for r in first if (place := places.get((r["module"], r["name"])))
                 and written(project.modules[r["module"]].text, place["line"], place["column"])]
     errors = [dict(module=x.name, file=shown(x.path), **p) for x in project.order for p in problems(x)]
@@ -486,7 +492,7 @@ def check(project, packages, limit, clock, jobs, seconds):
         if r["refuted"] and not r["open"] and not r["axioms"]:
             raise RuntimeError(f"{r['name']} is proved and refuted. This is a contradiction, and nothing here can be believed. Please report it")
         status = "false" if r["refuted"] else "open" if r["open"] else "assumed" if r["axioms"] else "proved"
-        tried = tried_.get((r["module"], r["name"]), {})
+        tried = tried_.get((r["module"], r["name"]), {"why": "its statement has an error"} if r["unclear"] else {})
         row = dict(name=r["name"], file=shown(module.path), line=r["line"], status=status, doc=r["doc"] and r["doc"].strip(), statement=r["statement"],
                    about=r["about"], errors=[public(p) for p in errors if inside(p, r)],
                    waits=[dict(name=w["name"], file=shown(project.modules[w["module"]].path), line=places[w["module"], w["name"]]["line"])
