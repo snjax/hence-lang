@@ -952,7 +952,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
           package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
           flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true, computed := s.P.recipes
           start := code.length, texts := s.texts s.P.spec.creation.inputs, behind := s.behind, parts := s.P.parts} g)
-      (before := if (hence.core.since.get (← getOptions)).isEmpty then [] else leaves)
+      (before := if (hence.core.since.get (← getOptions)).isEmpty then [] else leaves) (tables := fun l => l.laid s.P)
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part
     theorem_ (name ++ `paths) (← inferType proof) proof
