@@ -11,7 +11,9 @@ A theorem about `Together` is one about the specifications only. No theorem says
 What these histories leave out:
 * contracts that let others in while they wait (`during`). `Family` excludes them;
 * a call back while a view waits. Other views of the same contract still answer then, and `free` does not allow that;
-* contracts that are created during the history. All of them exist from the start.
+* contracts that are created during the history. All of them exist from the start;
+* a call by another name with the same selector. A request is matched with a method by its name and types. The chain compares only
+  the four bytes of the selector, so there such a call reaches the method.
 -/
 namespace Hence.Core.Spec
 variable {ι : Type} [DecidableEq ι]
