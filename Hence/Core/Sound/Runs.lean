@@ -824,7 +824,8 @@ structure Sent (k : State) (f : Frame) : Prop where
   code : f.codeAt = f.owner
   funds : f.value ≤ k.ledger.balance f.sender
   gas : f.gas < modulus
-  size : f.data.length < modulus
+  /-- A premise about the world outside: each byte costs the sender at least 4 gas. -/
+  size : f.data.length < 2^255
 
 /-- The world in which its first frame starts. -/
 def Sent.world (k : State) (f : Frame) : State := {k with ledger := k.ledger.transfer f.sender f.owner f.value}

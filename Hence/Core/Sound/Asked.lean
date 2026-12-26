@@ -42,7 +42,7 @@ structure Asked (init : Bytes) (need : Nat) (x : Sample) (data : Bytes) : Prop w
   /-- The libraries stand neither at the address of the contract nor at one of a precompiled contract. -/
   apart : ∀ L ∈ P.libraries, L.address < 2^160 ∧ L.place ≠ Sample.place ∧ precompile L.place = false
   small : ∀ L ∈ P.libraries, L.runtime.length < modulus
-  length : data.length < modulus
+  length : data.length < 2^255
   gas : P.claim data < modulus
   asked : letI := Hash.keccak
     ∃ j a, birth (x.order P init need) (P.initcode init (x.order P init need)) = some (.created j) ∧
@@ -54,7 +54,7 @@ structure Asked (init : Bytes) (need : Nat) (x : Sample) (data : Bytes) : Prop w
 /-- Computed: all of this. -/
 def asks (init : Bytes) (need : Nat) (x : Sample) (data : Bytes) : Bool :=
   letI := Hash.keccak
-  x.founds P init need && decide (data.length < modulus) && decide (P.claim data < modulus) &&
+  x.founds P init need && decide (data.length < 2^255) && decide (P.claim data < modulus) &&
   P.libraries.all (fun L => decide (L.address < 2^160) && decide (L.place ≠ Sample.place) && !precompile L.place &&
     decide (L.runtime.length < modulus)) &&
   match birth (x.order P init need) (P.initcode init (x.order P init need)) with

@@ -257,7 +257,7 @@ def symAid (o : Outside) (h : Help) (s : Sym) (static : Bool) (gas target i n ou
   if !(o.shut s || s.still) then .stuck "a library is asked while other methods are open" else
   match i.num?, n.num?, out.num?, m.num? with
   | some i, some n, some out, some m =>
-    if n ≠ 4+32*h.inputs ∨ m ≠ 32*h.outputs then .stuck strangeLength else
+    if n ≠ 4+32*h.inputs ∨ m ≠ 32*h.outputs ∨ 2^255 ≤ n then .stuck strangeLength else
     if dearest < memCost (32 * words (max s.mem.size (max (endOf i n) (endOf out m)))) - memCost s.mem.size then .stuck tooDear else
     let size := 32 * words (max s.mem.size (max (endOf i n) (endOf out m)))
     let mem := s.mem.slice 0 size

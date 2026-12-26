@@ -43,6 +43,16 @@ def Range.less (a b : Range) : Range :=
 def Range.same (a b : Range) : Range :=
   if a.2 < b.1 ∨ b.2 < a.1 then (0,0) else if a.1 = a.2 ∧ b = a then (1,1) else .bit
 
+/-- The sign of all numbers of an interval, if it is the same. -/
+def Range.sign (r : Range) : Option Bool :=
+  if r.2 < 2^255 then some false else if 2^255 ≤ r.1 then some true else none
+
+/-- An interval for the signed `x < y`. -/
+def Range.below (a b : Range) : Range :=
+  match a.sign, b.sign with
+  | some p, some q => if p = q then a.less b else if p then (1,1) else (0,0)
+  | _, _ => .bit
+
 def Bin.wide : Bin → Range → Range → Range
   | .add, a, b => Range.fits (a.1+b.1,a.2+b.2)
   | .mul, a, b => Range.fits (a.1*b.1,a.2*b.2)
@@ -52,7 +62,8 @@ def Bin.wide : Bin → Range → Range → Range
   | .lt, a, b => a.less b
   | .gt, a, b => b.less a
   | .eq, a, b => a.same b
-  | .slt, _, _ | .sgt, _, _ => .bit
+  | .slt, a, b => a.below b
+  | .sgt, a, b => b.below a
   | .and, a, b => (0,min a.2 b.2)
   | .or, a, b => (max a.1 b.1,2^(max a.2 b.2).log2.succ-1)
   | .xor, a, b => (0,2^(max a.2 b.2).log2.succ-1)
@@ -71,10 +82,16 @@ def Un.range : Un → Range → Range
 def named (path : List Fact) (i : Nat) : Option W :=
   path.findSome? fun | .name j w => if j = i then some w else none | _ => none
 
+/-- The calldata of a call is much shorter, see `Val.WF.short`. -/
+def Buf.range : Buf → Range
+  | .data => (0,2^255-1)
+  | _ => .full
+
 /-- `go` bounds the direct parts of the term. -/
 def W.shape (path : List Fact) (go : W → Range) : W → Range
   | .lit k => (k%modulus,k%modulus)
   | .caller | .self => (0,2^160-1)
+  | .size b => b.range
   | .un op a => op.range (go a)
   | .bin op a b => op.range (go a) (go b)
   | .ite c a b => let r := go c; if r.2 = 0 then go b else if r.1 ≠ 0 then go a else (go a).join (go b)
@@ -124,6 +141,42 @@ theorem flag_congr {p q : Prop} [Decidable p] [Decidable q] (h : p ↔ q) : flag
   unfold flag; by_cases e : p
   · rw [ite_eq_left e,ite_eq_left (h.mp e)]
   · rw [ite_eq_right e,ite_eq_right (mt h.mpr e)]
+
+theorem Range.sign_has {r : Range} {x : Nat} {b : Bool} (h : r.sign = some b) (hx : r.Has x) (small : x < modulus) :
+    signedWord x = if b then (x:Int) - modulus else x := by
+  simp only [Has] at hx
+  unfold sign at h
+  unfold signedWord
+  split at h
+  · cases h; rw [ite_eq_left (by omega)]; rfl
+  split at h
+  · cases h; rw [ite_eq_right (by omega)]; rfl
+  · contradiction
+
+/-- Between two words of the same sign the signed order is the usual one. -/
+theorem signed_lt {a b : Range} {x y : Nat} {p : Bool} (ha : a.sign = some p) (hb : b.sign = some p) (hx : a.Has x)
+    (hy : b.Has y) (lx : x < modulus) (ly : y < modulus) : signedWord x < signedWord y ↔ x < y := by
+  rw [Range.sign_has ha hx lx,Range.sign_has hb hy ly]
+  cases p <;> simp only [Bool.false_eq_true,↓reduceIte] <;> omega
+
+theorem Range.below_has {a b : Range} {x y : Nat} (hx : a.Has x) (hy : b.Has y) (lx : x < modulus) (ly : y < modulus) :
+    (a.below b).Has (flag (signedWord x < signedWord y)) := by
+  unfold below
+  split
+  · next p q ha hb =>
+    split
+    · next e =>
+      subst e
+      rw [flag_congr (signed_lt ha hb hx hy lx ly)]
+      exact less_has hx hy
+    · next ne =>
+      rw [sign_has ha hx lx,sign_has hb hy ly]
+      cases p <;> cases q <;> try exact absurd rfl ne
+      · simp only [Bool.false_eq_true,↓reduceIte]
+        unfold flag; rw [ite_eq_right (by omega)]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+      · simp only [Bool.false_eq_true,↓reduceIte]
+        unfold flag; rw [ite_eq_left (by omega)]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+  · exact bit_has _
 
 theorem Range.meet_has {a b : Range} {n : Nat} (ha : a.Has n) (hb : b.Has n) : (a.meet b).Has n :=
   ⟨Nat.max_le.mpr ⟨ha.1,hb.1⟩,Nat.le_min.mpr ⟨ha.2,hb.2⟩⟩
@@ -175,7 +228,8 @@ private theorem Bin.wide_has (op : Bin) {a b : Range} {x y : Nat} (hx : a.Has x)
   case lt => exact Range.less_has ⟨a1,a2⟩ ⟨b1,b2⟩
   case gt => exact Range.less_has ⟨b1,b2⟩ ⟨a1,a2⟩
   case eq => exact Range.same_has ⟨a1,a2⟩ ⟨b1,b2⟩
-  case slt | sgt => exact Range.bit_has _
+  case slt => exact Range.below_has ⟨a1,a2⟩ ⟨b1,b2⟩ lx ly
+  case sgt => exact Range.below_has ⟨b1,b2⟩ ⟨a1,a2⟩ ly lx
   case and =>
     exact ⟨Nat.zero_le _,Nat.le_min.mpr ⟨Nat.le_trans Nat.and_le_left a2,Nat.le_trans Nat.and_le_right b2⟩⟩
   case or =>
@@ -373,6 +427,10 @@ theorem W.range_has (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.h
     · rw [W.den]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
     · rw [W.den]; exact ⟨Nat.zero_le _,Nat.le_sub_one_of_lt ρ.frame.sender.isLt⟩
     · rw [W.den]; exact ⟨Nat.zero_le _,Nat.le_sub_one_of_lt ρ.frame.owner.isLt⟩
+    · next b =>
+      cases b with
+      | data => rw [W.den]; exact ⟨Nat.zero_le _,Nat.le_sub_one_of_lt wf.short⟩
+      | _ => exact all
     · rw [W.den]; exact Un.range_has _ (ih _)
     · rw [W.den]; exact Bin.range_has _ (ih _) (ih _) (W.den_lt wf _) (W.den_lt wf _)
     · next c a b =>

@@ -3474,8 +3474,11 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
           | some 0 | none => `balance
           | some i => Name.mkSimple s!"balance_{i}"
         return (some (← mkAppM ``Exec.Val.WF.rich #[.fvar wf,e.getArg! 1]),name)
+      else if let some ``Exec.Buf.data := buffer e.appArg! then
+        -- code computes with this length: the ends of strings, or what follows the selector
+        return (some (← mkExpectedTypeHint (← mkAppM ``Exec.Val.WF.short #[.fvar wf])
+          (← mkLt e (← mkAppM ``HPow.hPow #[mkNatLit 2,mkNatLit 255]))),`size)
       else if let (true,some b) := (texts,buffer e.appArg!) then
-        -- the ends of strings are compared with this length, and the machine computes modulo 2^256
         return (some (← mkExpectedTypeHint (← mkAppM ``Exec.Val.WF.size #[.fvar wf,.const b []])
           (← mkLt e (.const ``EVM.modulus []))),`size)
       else return (none,match answerOf e with | some i => Name.mkSimple s!"size_{i}" | none => `size)

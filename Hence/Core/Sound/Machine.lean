@@ -111,9 +111,11 @@ private theorem cost_mono {a b : Nat} (h : a ≤ b) : memCost a ≤ memCost b :=
   omega
 
 /-- Memory that was paid for is far shorter than a machine word can say. -/
-theorem length_lt {n : Nat} (h : memCost n < modulus) : n < modulus := by
+theorem length_short {n : Nat} (h : memCost n < modulus) : n < 2^255 := by
   refine Nat.lt_of_not_le fun big => absurd (cost_mono big) (Nat.not_le_of_lt (Nat.lt_of_lt_of_le h ?_))
   decide
+
+theorem length_lt {n : Nat} (h : memCost n < modulus) : n < modulus := Nat.lt_trans (length_short h) (by decide)
 
 theorem slice_length (xs : Bytes) (off n : Nat) : (EVM.slice xs off n).length = n := by
   simp only [EVM.slice,List.length_append,List.length_take,List.length_drop,List.length_replicate]
@@ -246,7 +248,8 @@ structure Sane (j : State) (f : Frame) : Prop where
   ether : supply j.ledger.balance < modulus
   gas : f.gas < modulus
   value : f.value < modulus
-  data : f.data.length < modulus
+  /-- Between contracts this follows from the gas, see `Fit.enter`. -/
+  data : f.data.length < 2^255
 
 variable {p q : Process} {t : Call} {j : State} {f : Frame} {a : Outcome}
 
@@ -524,7 +527,7 @@ theorem Fit.enter (h : Fit p) (move : step p = .enter t) : Sane t.entry t.child 
       · rw [←Option.some.inj route]; exact slice_length ..
       · rw [←Option.some.inj route]; exact slice_length ..
     rw [size]
-    have all : t.msg.memorySize p.cpu.memory < modulus := length_lt (by omega)
+    have all : t.msg.memorySize p.cpu.memory < 2^255 := length_short (by omega)
     have := room.2.1
     split at this <;> omega
 

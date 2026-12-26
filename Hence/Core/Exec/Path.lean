@@ -985,7 +985,7 @@ theorem Stage.help (sc : Scene P asked me φ ρ) {helps : List Help} (known : c.
       rw [finish_journal,yes]; exact kept.trans ledger
     have sane : Sound.Sane (ticket p (a.call.message ρ)).entry (ticket p (a.call.message ρ)).child :=
       ⟨by rw [ledger]; exact h.ether_here,by have := wf.gas; rw [gas_]; omega,by change (a.call.message ρ).transfer < _; rw [free]; exact Nat.two_pow_pos 256,
-        by rw [input,Mem.slice_den,slice_length]; exact num_lt a.call.size⟩
+        by rw [input,Mem.slice_den,slice_length]; exact a.short⟩
     have done := right (j := (ticket p (a.call.message ρ)).entry) (f := (ticket p (a.call.message ρ)).child) (b := b)
       to rfl (by change (ticket p (a.call.message ρ)).entry.ledger.code (a.call.message ρ).target = _; rw [to,← address]; exact serves.code)
       (by change ∀ k, k < _ → (ticket p (a.call.message ρ)).entry.ledger.state.current (a.call.message ρ).target k < _; rw [to,← address]; exact serves.words)

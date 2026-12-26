@@ -24,9 +24,14 @@ def W.heavy : W → Bool
   | .bin .mul .. | .bin .div .. | .bin .mod .. | .mulmod .. | .ite .. | .sel .. | .tsel .. => true
   | t => 24 ≤ t.weight
 
-/-- A computed value that the path condition fixes, such as a known selector. -/
+/-- A computed value that the path condition fixes, such as a known selector. A signed comparison of two words with
+the same known sign becomes the usual one. -/
 def W.resolve (path : List Fact) (t : W) : W :=
   match t with
+  | .bin .slt a b | .bin .sgt b a =>
+    match (a.range path 8).sign, (b.range path 8).sign with
+    | some p, some q => if p = q then .mkBin .lt a b else .lit (if p then 1 else 0)
+    | _, _ => t
   | .bin .. | .un .. => let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
   | _ => t
 
@@ -197,7 +202,7 @@ theorem Val.with_agree (ρ : Val) {n : Nat} (pos : 0 < n) (v : Nat) : Agree n ρ
 
 omit H in
 theorem Val.WF.with {ρ : Val} (h : ρ.WF) {n v : Nat} (small : v < modulus) : (ρ.with n v).WF := by
-  refine ⟨h.gas,h.value,h.funds,fun b => ?_,fun i => ?_,h.store,h.tstore,h.rich⟩
+  refine ⟨h.gas,h.value,h.funds,fun b => ?_,h.short,fun i => ?_,h.store,h.tstore,h.rich⟩
   · have := h.size b
     cases b <;> exact this
   · change (if i = n then v else ρ.var i) < modulus
@@ -223,8 +228,37 @@ theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
     (t.resolve s.path).den ρ = t.den ρ := by
   have r := t.range_has wf path 8
   have small := W.den_lt wf t
+  have signed (a b : W) {p q : Bool} (ha : (a.range s.path 8).sign = some p) (hb : (b.range s.path 8).sign = some q) :
+      (if p = q then W.mkBin .lt a b else .lit (if p then 1 else 0)).den ρ = flag (signedWord (a.den ρ) < signedWord (b.den ρ)) := by
+    have xa := a.range_has wf path 8
+    have xb := b.range_has wf path 8
+    have la := W.den_lt wf a
+    have lb := W.den_lt wf b
+    split
+    · next e =>
+      subst e
+      rw [W.mkBin_den]
+      exact (flag_congr (signed_lt ha hb xa xb la lb)).symm
+    · next ne =>
+      have := Range.below_has xa xb la lb
+      unfold Range.below at this
+      rw [ha,hb] at this
+      simp only [ne,↓reduceIte] at this
+      cases p <;> simp only [Bool.false_eq_true,↓reduceIte,Range.Has] at this ⊢ <;> rw [W.den]
+      · rw [show 0 % modulus = 0 by decide]; omega
+      · rw [show 1 % modulus = 1 by decide]; omega
   unfold resolve
-  split <;> try rfl
+  split
+  · next a b =>
+    split
+    · next ha hb => rw [signed a b ha hb,W.den]; rfl
+    · rfl
+  · next b a =>
+    split
+    · next ha hb => rw [signed a b ha hb,W.den]; rfl
+    · rfl
+  rotate_left 2
+  · rfl
   all_goals
     dsimp only
     split

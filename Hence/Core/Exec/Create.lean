@@ -28,7 +28,7 @@ theorem Quiet.of_check {init : EVM.Bytes} {n : Nat} (ok : isolated (Code.ofBytes
   let j : State := {ledger := {state := a, code := fun _ => init ++ tail, balance := fun _ => value}, warmSlot := fun _ => s.warm}
   let f : World.Frame := ⟨self,self,caller,value,[],gas,false⟩
   have wf : (entryVal (Storage.hashed j (start j f)) j f).WF := by
-    refine ⟨small,paid,Nat.le_refl _,fun b => ?_,fun _ => Nat.two_pow_pos 256,fun _ k _ => ?_,fun _ k _ => Nat.two_pow_pos 256,
+    refine ⟨small,paid,Nat.le_refl _,fun b => ?_,Nat.two_pow_pos 255,fun _ => Nat.two_pow_pos 256,fun _ k _ => ?_,fun _ k _ => Nat.two_pow_pos 256,
       fun _ => paid⟩
     · cases b with
       | code => exact size

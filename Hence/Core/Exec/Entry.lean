@@ -26,7 +26,8 @@ structure Physical (a : Address) (f : World.Frame) : Prop where
   native : World.Calls.precompile a = false
   gas : f.gas < modulus
   value : f.value < modulus
-  data : f.data.length < modulus
+  /-- A caller pays for the memory of the calldata, and a transaction for each of its bytes. -/
+  data : f.data.length < 2^255
 
 /-- What every call can rely on. -/
 theorem Physical.real {a : Address} {f : World.Frame} {j : State} (phys : Physical a f) (funds : f.value ≤ j.ledger.balance a)
@@ -89,10 +90,10 @@ variable [H : Hash] {P : Package} {asked : List EVM.Bytes} {a : Address} {j : St
 omit H in
 theorem entry_wf [H : Hash] (ready : P.Ready asked a j s left) (phys : Physical a f) (funds : f.value ≤ j.ledger.balance a)
     (ether : Sound.supply j.ledger.balance < modulus) (size : P.runtime.length < modulus) : (entryVal asked j f left).WF := by
-  refine ⟨phys.gas,phys.value,by change f.value ≤ j.ledger.balance f.owner; rw [phys.owner]; exact funds,fun b => ?_,fun _ => Nat.two_pow_pos 256,fun _ k h => ?_,fun _ k h => ?_,
+  refine ⟨phys.gas,phys.value,by change f.value ≤ j.ledger.balance f.owner; rw [phys.owner]; exact funds,fun b => ?_,phys.data,fun _ => Nat.two_pow_pos 256,fun _ k h => ?_,fun _ k h => ?_,
     fun _ => Nat.lt_of_le_of_lt (Sound.le_supply _ _) ether⟩
   · cases b with
-    | data => exact phys.data
+    | data => exact Nat.lt_trans phys.data (by decide)
     | code =>
       change (j.ledger.code f.codeAt).length < modulus
       rw [phys.code,ready.code]; exact size

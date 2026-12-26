@@ -137,7 +137,7 @@ theorem W.put_all (ts : List W) : (ts.map (W.put ws)).map (W.den σ) = ts.map (W
   rw [List.map_map]; exact List.map_congr_left fun t _ => t.put_den
 
 theorem Val.WF.put (wf : σ.WF) : (σ.put ws).WF :=
-  ⟨wf.gas,wf.value,wf.paid,fun b => b.put_buf (σ := σ) ▸ wf.size _,fun _ => W.den_lt wf _,fun _ => wf.store _,fun _ => wf.tstore _,
+  ⟨wf.gas,wf.value,wf.paid,fun b => b.put_buf (σ := σ) ▸ wf.size _,wf.short,fun _ => W.den_lt wf _,fun _ => wf.store _,fun _ => wf.tstore _,
     fun _ => wf.rich _⟩
 
 theorem Fact.follows_holds (wf : σ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds σ) {f : Fact}

@@ -135,6 +135,8 @@ structure Val.WF (ρ : Val) : Prop where
   value : ρ.frame.value < modulus
   funds : ρ.frame.value ≤ ρ.base.ledger.balance ρ.frame.owner
   size : ∀ b, (ρ.buf b).length < modulus
+  /-- A caller pays for the memory that the calldata comes from. -/
+  short : ρ.frame.data.length < 2^255
   var : ∀ i, ρ.var i < modulus
   store : ∀ e k, k < modulus → ρ.store e k < modulus
   tstore : ∀ e k, k < modulus → ρ.tstore e k < modulus

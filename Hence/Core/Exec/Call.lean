@@ -221,6 +221,7 @@ structure Helped (o : Operands) (s : Sym) (cost guard : Nat) (law : Law) (args :
   target : o.target.num? = some aid.address
   closed : o.outside.shut s = true ∨ s.still = true
   size : call.n = 4+32*aid.inputs
+  short : call.n < 2^255
   room : call.words = aid.outputs
   found : aid.args ((s.mem.slice 0 call.memory).slice call.i call.n) = some args
   law : law = aid.law
@@ -259,7 +260,7 @@ theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
     split at h
     · contradiction
     next long =>
-    have ⟨len,room⟩ : n = 4+32*a.inputs ∧ m = 32*a.outputs := by omega
+    have ⟨len,room,short⟩ : n = 4+32*a.inputs ∧ m = 32*a.outputs ∧ n < 2^255 := by omega
     subst len room
     split at h
     · contradiction
@@ -277,7 +278,7 @@ theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
     have own {k : Nat} : k + 2600 + (if o.static || o.value.num? = some 0 then 0 else 34000) = k + 2600 := by
       rw [static]; rfl
     refine ⟨a,⟨i,_,out,a.outputs,hi,hn,ho,hm,?_,closed.imp id fun x => .inl ⟨static,x⟩,.inl static⟩,here,static,some_,
-      Decidable.not_not.mp target,closed,rfl,rfl,found,rfl,?_,?_,rfl⟩
+      Decidable.not_not.mp target,closed,rfl,short,rfl,found,rfl,?_,?_,rfl⟩
     · cases e : s.fuel with
       | none => rw [e] at fuel; exact absurd nofun fuel
       | some x => rw [e] at fuel; exact ⟨x,rfl,by simpa [eq_comm] using fuel⟩
@@ -476,7 +477,7 @@ theorem Val.WF.hears (wf : ρ.WF) (pos : 0 < id) (a : ok < modulus) (b : size < 
     (rich : k.ledger.balance ρ.frame.owner < modulus) :
     (ρ.hears id k ok size reply rest u).WF := by
   have base : (ρ.hears id k ok size reply rest u).base = ρ.base := (Val.hears_agree pos).base
-  refine ⟨wf.gas,wf.value,by rw [base]; exact wf.funds,fun b => ?_,fun i => ?_,fun e x lt => ?_,fun e x lt => ?_,fun e => ?_⟩
+  refine ⟨wf.gas,wf.value,by rw [base]; exact wf.funds,fun b => ?_,wf.short,fun i => ?_,fun e x lt => ?_,fun e x lt => ?_,fun e => ?_⟩
   · cases b with
     | data => exact wf.size .data
     | code => unfold Val.buf; rw [base]; exact wf.size .code
