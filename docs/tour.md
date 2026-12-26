@@ -201,7 +201,7 @@ contract Jar {
 
 A method accepts ether only if it is `payable`. `paid` is what came with the call. `send(to, amount)` pays, and if the receiver refuses, the whole call fails.
 
-Is this contract safe against a receiver that calls back during `send`? Yes, and you do not have to do anything for it. While a method waits for somebody else, every method of the contract is closed, views included. A contract can open some of them, but it has to [say so](core-language.md#calls-to-other-contracts).
+Is this contract safe against a receiver that calls back during `send`? Yes, and you do not have to do anything for it. While a method waits for somebody else, every method of the contract is closed, views included. A contract can open some of them, but it has to [say so](reference/calls.md).
 
 ## 7. Everything happens at once
 
@@ -328,7 +328,7 @@ join(), line 12, success 2.4
 
 Before the call the fraction was 2/1, after it 3/2.
 
-`assets` and `supply` are of type `UInt`, so the contract has to say how large they can get. That is the second invariant, and `join` requires it. [Types](core-language.md#values) explains when a `UInt` needs a limit.
+`assets` and `supply` are of type `UInt`, so the contract has to say how large they can get. That is the second invariant, and `join` requires it. [Types](reference/types.md#numbers) explains when a `UInt` needs a limit.
 
 ## 10. Time and stages
 
@@ -399,7 +399,7 @@ contract Deposit {
 
 An `interface` lists the methods of another contract. An `endpoint` is an address behind which you expect this interface. `receive amount of asset` takes tokens from the caller, who has to approve them first, and `pay amount of asset` sends them to the caller. Both fail if the token answers `false`.
 
-Hence assumes nothing about the token. It can do anything, also call back, and all that the certificate promises holds nevertheless. It does not promise that the token is honest: if the token keeps a fee for itself, less arrives than `held` says. [Calls to other contracts](core-language.md#calls-to-other-contracts) shows how to state what you expect from it, or to have it proved.
+Hence assumes nothing about the token. It can do anything, also call back, and all that the certificate promises holds nevertheless. It does not promise that the token is honest: if the token keeps a fee for itself, less arrives than `held` says. [Calls to other contracts](reference/calls.md) shows how to state what you expect from it, or to have it proved.
 
 ## 12. Say it once
 
@@ -450,6 +450,6 @@ It does not mean that the file says what you want. Read the reasons for a failed
 
 - Solutions for common tasks: [Patterns](patterns.md).
 - How to choose good rules: [Writing good specifications](specifications.md).
-- The exact meaning of every word: [the language](core-language.md).
+- The exact meaning of every word: [the language](reference/index.md).
 - If you know Solidity: [Coming from Solidity](from-solidity.md).
 - What the proof rests on: [What you have to trust](trust.md).

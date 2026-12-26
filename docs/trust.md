@@ -11,7 +11,7 @@ Hence is a beta, and the [plan](../BETA.md#milestones) says which milestones pas
 | Assumption | Why it is needed | What it does not cover |
 | --- | --- | --- |
 | The specification says what you want | The theorem compares the bytes with the approved source | A wrong price formula in the source gives a correct proof of a wrong price |
-| Hence reads the source as you do | The theorem is about the meaning that our [reader](../Hence/Core/Spec/Parse.lean) and our [definition of the language](../Hence/Core/Spec/Meaning.lean) give to your text, and about our [encoding of calls](../Hence/Core/Exec/Abi.lean) | There is no second reader to compare it with. The report prints conditions that are easy to misread with all parentheses, see [how a source is read](core-language.md#order-of-operators) |
+| Hence reads the source as you do | The theorem is about the meaning that our [reader](../Hence/Core/Spec/Parse.lean) and our [definition of the language](../Hence/Core/Spec/Meaning.lean) give to your text, and about our [encoding of calls](../Hence/Core/Exec/Abi.lean) | There is no second reader to compare it with. The report prints conditions that are easy to misread with all parentheses, see [how a source is read](reference/expressions.md#order-of-operators) |
 | Each contract that yours calls as `certified` was created with the creation code of its package | The proof uses what the package of the called contract guarantees | Any other contract at this address, also a correct one with the same interface or the same runtime code. The certificate cannot see this. The report lists it under `deployment` |
 | If your contract uses them: what its source assumes about other contracts, the code of a library at its address, and the code that an upgrade installs | The proof takes these conditions as given | Other answers, other code at the address of the library, or another second version than the certified one. The report lists these conditions too |
 | The Lean model of the EVM matches Cancun | The theorem is about the model's execution | Other forks, consensus rules and client bugs. Ethereum has had two upgrades since then, Pectra in May 2025 and Fusaka in December 2025. We have not compared the model with all their rules. The gas bounds are proved for the prices of Cancun. They also count the 2,600 gas that a call without ether can cost more since Pectra, if the called account delegates to the code of a contract ([EIP-7702](https://eips.ethereum.org/EIPS/eip-7702)). Every method also has to fit into a transaction that pays 40 gas for each byte of its longest arguments ([EIP-7623](https://eips.ethereum.org/EIPS/eip-7623)). The next upgrade, Glamsterdam, [raises the prices of storage](https://blog.ethereum.org/2026/08/24/glamsterdam-repricing-testing) |
@@ -97,7 +97,7 @@ Selectors, event topics and contract addresses use the concrete Keccak-256.
 
 ### Solvers and native evaluation
 
-[TASK.md](../TASK.md) allows both in the trusted base for the first release. With `--json` the report of each package says what its proof rests on. The report about a [property](core-language.md#properties) has the last three fields too.
+[TASK.md](../TASK.md) allows both in the trusted base for the first release. With `--json` the report of each package says what its proof rests on. The report about a [property](checking/properties.md) has the last three fields too.
 
 | Field | What it lists |
 | --- | --- |

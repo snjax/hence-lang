@@ -109,4 +109,4 @@ Once you have a build, state the rule for its bytecode.
 hence prove "$rule" --package "$out"
 ```
 
-The rule compares the fees before and after each change of the state. It says nothing about who can spend the budget: in this contract, anyone can. Next, read the [language](core-language.md) or the [commands](cli.md), or look at the [examples](../examples/core/README.md).
+The rule compares the fees before and after each change of the state. It says nothing about who can spend the budget: in this contract, anyone can. Next, read the [language](reference/index.md) or the [commands](cli.md), or look at the [examples](../examples/core/README.md).

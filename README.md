@@ -1,6 +1,6 @@
 # Hence
 
-[Website](https://hence-lang.org/) · [Your first contract](docs/index.md) · [Language](docs/core-language.md) · [Commands](docs/cli.md) · [Examples](examples/core/README.md) · [What you have to trust](docs/trust.md)
+[Website](https://hence-lang.org/) · [Your first contract](docs/index.md) · [Language](docs/reference/index.md) · [Commands](docs/cli.md) · [Examples](examples/core/README.md) · [What you have to trust](docs/trust.md)
 
 Hence is a declarative language for the EVM. You write what a contract does as mathematics, and nothing about storage, loops or word sizes. The compiler finds an implementation, and Lean checks one theorem: this creation code and this runtime code do what the specification says, for every caller, input and call history.
 

@@ -112,7 +112,7 @@ What is different:
 
 ## What you no longer do
 
-**Checks, effects, interactions.** Write the statements in the order in which they are easiest to read. All changes happen together at the end, and while the contract waits for another one, every entry to it is closed. If somebody has to enter, for example to repay a flash loan, [`during`](core-language.md#calls-to-other-contracts) names the method. The invariants then have to hold at that moment already.
+**Checks, effects, interactions.** Write the statements in the order in which they are easiest to read. All changes happen together at the end, and while the contract waits for another one, every entry to it is closed. If somebody has to enter, for example to repay a flash loan, [`during`](reference/calls.md) names the method. The invariants then have to hold at that moment already.
 
 **Overflow.** A `UInt` is a number without an upper end, and `a * b / c` never overflows in between. A result that does not fit its type reverts. So `mulDiv` and its relatives are not needed.
 
@@ -180,7 +180,7 @@ If your contract needs one of these, Hence cannot express it today:
 | `try` … `catch` | A failed call to another contract undoes everything |
 | `block.number`, `block.chainid`, `tx.origin` | `now` for time |
 | Calls to other contracts in the constructor | A method that works once |
-| Inline assembly, `delegatecall`, `selfdestruct` | [Upgrades](core-language.md#upgrades) exist without them |
+| Inline assembly, `delegatecall`, `selfdestruct` | [Upgrades](reference/upgrades.md) exist without them |
 
 ## Tools and storage
 
