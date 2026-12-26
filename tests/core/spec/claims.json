@@ -2355,5 +2355,13 @@
   "49 open",
   "50 open",
   "51 open"
+ ],
+ "tests/core/small/UnitsBound.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/small/UnitsBoundOver.hence": [
+  "5 proved",
+  "6 refuted"
  ]
 }

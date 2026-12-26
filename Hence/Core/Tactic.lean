@@ -3,6 +3,7 @@ import Hence.Core.Tactic.Condense
 import Hence.Core.Tactic.Seal
 import Hence.Core.Tactic.Outside
 import Hence.Core.Tactic.Plain
+import Hence.Core.Tactic.Products
 import Hence.Core.Tactic.Size
 import Hence.Core.Tactic.Twins
 
@@ -86,6 +87,11 @@ def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
     saved.restore
     return .refuted e report
   | none =>
+    if shown.isNone then
+      saved.restore
+      let (_,h) ← g.intros
+      if ← Products.closes h then return .proved
+      saved.restore
     let why := match shown, unreadable with
       | some v, _ => m!"This part is false for {v}"
       | none, some e => m!"Counterexamples could not be looked for, {e}"

@@ -1,0 +1,17 @@
+// REFUSED condition
+// One unit too many for a first deposit: UnitsBound.hence with 10^6 + 1.
+contract UnitsBoundOver {
+  state total, assets: UInt
+  invariant assets <= 10^27
+  invariant total <= 10^6 * assets
+
+  external payable deposit() {
+    require assets + paid <= 10^27
+    let minted = max ? { minted * (assets + 1) <= paid * (total + 10^6 + 1) }
+    total += minted
+    assets += paid
+    return minted
+  }
+
+  abi { view total, assets }
+}

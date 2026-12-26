@@ -1,0 +1,18 @@
+// VERIFIED
+// At most 10^6 units for each part of the assets. That a deposit keeps this follows from products of three unknown numbers:
+// minted * (assets + 1) <= paid * (total + 10^6) <= paid * 10^6 * (assets + 1).
+contract UnitsBound {
+  state total, assets: UInt
+  invariant assets <= 10^27
+  invariant total <= 10^6 * assets
+
+  external payable deposit() {
+    require assets + paid <= 10^27
+    let minted = max ? { minted * (assets + 1) <= paid * (total + 10^6) }
+    total += minted
+    assets += paid
+    return minted
+  }
+
+  abi { view total, assets }
+}

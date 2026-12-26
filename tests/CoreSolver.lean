@@ -1,4 +1,4 @@
-import Hence.Core.Tactic.Solver
+import Hence.Core.Tactic
 
 /-! The trusted translation of conditions about numbers: what it proves holds, and what fails is refuted. -/
 open Lean Meta Elab Hence.Core.Tactic
@@ -90,6 +90,19 @@ solver_skips products ∀ x y : Nat, @HMul.hMul Nat Nat Nat (@instHMul Nat oddMu
 @[instance_reducible] private def oddThree : OfNat Nat (nat_lit 3) := ⟨5⟩
 solver_skips products ∀ x : Nat, x ^ (@OfNat.ofNat Nat (nat_lit 3) oddThree) = x * x * x
 solver_skips ∀ x : Nat, x * (@OfNat.ofNat Nat (nat_lit 3) oddThree) = x + x + x
+
+/-! What no rule closes and no numbers refute goes to the solvers with its products. `m` units for `v` paid into a pot with `A` and
+`T` units, of which there are at most a million for each part of the pot, and the way back. -/
+example (A T m v : Nat) (h : m * (A+1) ≤ v * (T+10^6)) (k : v * (T+10^6) < (m+1) * (A+1)) (i : T ≤ 10^6*A) (l : A + v ≤ 10^27) :
+    T + m ≤ 10^6 * (A+v) := by core_arith
+example (A T p u : Nat) (h : p * (T+10^6) ≤ u * (A+1)) (i : T ≤ 10^6*A) (l : u ≤ T) (q : p ≤ A) : T - u ≤ 10^6 * (A-p) := by core_arith
+-- the same amounts as quotients by an unknown number
+example (A T v : Nat) (i : T ≤ 10^6*A) (l : A + v ≤ 10^27) : (10^6*v + v*T) / (1 + A) + T ≤ 10^6 * (v+A) := by core_arith
+example (A T u : Nat) (i : T ≤ 10^6*A) (l : u ≤ T) (q : u*(A+1) / (T+10^6) ≤ A) : T - u ≤ 10^6 * (A - u*(A+1) / (T+10^6)) := by core_arith
+-- What is false stays open.
+/-- error: core_arith: the condition is false for v = 1, T = 0, A = 0 -/
+#guard_msgs (substring := true) in
+example (A T v : Nat) (i : T ≤ 10^6*A) (l : A + v ≤ 10^27) : ((10^6+1)*v + v*T) / (1 + A) + T ≤ 10^6 * (v+A) := by core_arith
 
 -- The name of an axiom is no proof: the solver must have answered in this run.
 axiom Hence.Core._z3.q1_1 : False
