@@ -1149,7 +1149,8 @@ LASTING = ("Deploy the new version yourself with the creation code of this packa
 
 UNCALLED = ("The package shows no successful call of {}. This does not say that there is none: when it is built, a search tries some "
             "arguments, senders and answers of other contracts, and gives up after a while. But if the conditions of a method contradict "
-            "each other, it always fails, and the theorem says nothing else about it. So try a call yourself.")
+            "each other, it always fails, and the theorem says nothing else about it. So choose arguments for which none of the reasons "
+            "above holds, and try this call on a test chain.")
 
 
 def verify(source, package, limit, callees=(), first=False, clock=None, scope=None, search=False):

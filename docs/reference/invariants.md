@@ -142,7 +142,7 @@ contract Shares {
 line 3: a sum over all records adds up one field and stands alone before ==, as in `sum(Member.shares) == total`. For a limit, keep the sum in a field and limit that field, `total <= 100`
 ```
 
-The sum of a part of the records, such as the members of one pool, cannot be written yet.
+The sum of a part of the records, such as the members of one pool, cannot be written yet. So Hence does not know, for example, that a counter `Person(a).names` agrees with the names that `a` holds. If somebody gives a name away, the report then lists `Person(caller).names at entry does not cover all debits` as a reason to revert, although it never happens.
 
 No code computes the sum. Each method that changes `units` has to change `issued` too, either by an amount or with `issued = ?`. A sum also says that no record has more than the total. So with `Member(caller).units -= n`, the debit `issued -= n` is always covered.
 

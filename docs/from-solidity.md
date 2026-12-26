@@ -91,7 +91,9 @@ What is different:
 
 | Solidity | Hence |
 | --- | --- |
+| `;` at the end of a statement | Nothing |
 | `uint256 public x;` | `state x: uint256`, and `view x` in the `abi` section |
+| `uint256 x = 5;` as a field | `state x: uint256`, and `x = 5` in the constructor. Without it the field begins with zero |
 | `mapping(address => uint256) balance` | `entity Holder(who: address) { balance: uint256 }`, used as `Holder(a).balance` |
 | `mapping(address => mapping(address => uint256)) allowance` | `relation allowance(address, address): uint256`, used as `allowance(a, b)` |
 | `mapping(uint256 => Order) orders`, with a `struct Order` | `entity Order(id: UInt) { … }`, used as `Order(7).price` |
@@ -99,11 +101,15 @@ What is different:
 | `immutable` | A `state` field that only the constructor sets |
 | `msg.sender`, `msg.value`, `block.timestamp`, `address(this)` | `caller`, `paid`, `now`, `self` |
 | `address(0)` | `zero` |
+| `1 ether`, `1 gwei`, `7 days` | `10^18`, `10^9`, `7 * 86400`. A `const` can give them names |
+| `a ** b`, `x++`, `delete x` | `a ^ b`, `x += 1`, `x = 0` |
 | `require(c, "text")`, `if (!c) revert E(x);` | `require c else "text"`, `require c else E(x)` |
+| `revert E(x);` in a branch | `require false else E(x)`, or better the condition itself |
+| `event E(address indexed a, uint256 n)` | `event E(address, UInt)`. The first three addresses are indexed, and the [`abi` section](reference/abi.md#events) can choose others |
 | `function f() external`, `external view`, `external payable` | `external f()`, `external view f()`, `external payable f()` |
 | `internal` function with statements | `transition` |
 | `internal pure` or `view` function for a formula | `function` |
-| `modifier` | A `transition` with a `require`, called in the first line |
+| `modifier` | A `transition` with a `require` in it, called in the first line. If it only returns a `bool`, it stops nobody |
 | `payable(a).call{value: n}("")` with a check | `send(a, n)` |
 | `token.safeTransfer(a, n)`, `token.safeTransferFrom(a, address(this), n)` | `pay n of token to a`, `receive n of token from a` |
 | `x ? a : b` | `if x then a else b` |
@@ -112,11 +118,28 @@ What is different:
 
 ## What you no longer do
 
-**Checks, effects, interactions.** Write the statements in the order in which they are easiest to read. All changes happen together at the end, and while the contract waits for another one, every entry to it is closed. If somebody has to enter, for example to repay a flash loan, [`during`](reference/calls.md) names the method. The invariants then have to hold at that moment already.
+**Checks, effects, interactions.** All changes happen together at the end, and while the contract waits for another one, every entry to it is closed. If somebody has to enter, for example to repay a flash loan, [`during`](reference/calls.md) names the method. The invariants then have to hold at that moment already.
 
 **Overflow.** A `UInt` is a number without an upper end, and `a * b / c` never overflows in between. A result that does not fit its type reverts. So `mulDiv` and its relatives are not needed.
 
-**Order of assignments.** `a = b` and `b = a` exchange two fields. If you want the new value, name it with `let`:
+**Order of assignments.** `a = b` and `b = a` exchange two fields, because every expression reads the state from before the call.
+
+**But a habit from Solidity becomes a mistake:** to change a field first and then test it, log it or return it. The line below the change still reads the old value, so this limit stops nobody at the first call:
+
+<!-- around: contract Meter {
+  state count: uint256
+  event Moved(UInt)
+  external move(n: UInt) {
+HERE
+  }
+} -->
+```hence part
+count += n
+require count <= 100
+emit Moved(count)
+```
+
+If you want the new value, name it with `let`:
 
 ```hence verified
 contract Meter {
@@ -126,13 +149,12 @@ contract Meter {
 
   external move(n: UInt) {
     let after = count + n
+    require after <= 100
     count = after
     emit Moved(after)
   }
 }
 ```
-
-`emit Moved(count)` would write the count from before the call.
 
 **Rounding by formula.** `(a + b - 1) / b` works, but the reader has to know what it means. `min ? { … }` says it, and the compiler finds the formula.
 

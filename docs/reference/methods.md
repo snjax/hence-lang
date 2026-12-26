@@ -76,6 +76,8 @@ contract Pair {
 
 `swap` exchanges the two values. If the lines ran one after the other, both fields would end with the old `b`. The example `buy` above returns `left - count` for the same reason: `left` is still the old value.
 
+**This holds for a `require` too.** Below `spent += n`, the line `require spent <= 100` tests the old value, and not the sum. Give the sum a name, test the name and store it: `let after = spent + n`.
+
 Only a call with [`during`](calls.md) divides a method into two steps. The changes above it are stored first, and expressions below it read the state that the call has left.
 
 If a call fails, nothing has happened: no field changes, no event is logged, and no ether moves.
@@ -343,6 +345,7 @@ contract Members {
 ```
 
 * A transition stands alone, as in `give`, or is the whole right side of `let`, `=`, `+=`, `-=` or `return`. It cannot stand inside an expression or a `require`, so give its result a name first.
+* If it stands alone, its result is dropped, as the points in `give`. So a transition that only returns `caller == owner` stops nobody. It needs the `require` in itself.
 * Its `return` ends the transition, and not the method.
 * It knows the fields and constants, `caller`, `now` and `paid`, but not the names of the method that uses it. Both can use the same names for their own values.
 * Its changes belong to the method. In `giveTwo` the two debits add up, and the old balance has to cover both.

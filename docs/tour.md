@@ -99,7 +99,7 @@ sell(uint256), line 8, success 2.3
       sold 0 → 2, free 499
 ```
 
-The numbers are a state and a call that break the rule: with 499 free seats and 2 more sold there would be 501.
+The numbers are a state and a call that break the rule: with 499 free seats and 2 more sold there would be 501. `success 2.3` says where the proof stopped, and you do not need it.
 
 ## 4. Let Hence find the value
 
@@ -236,7 +236,54 @@ contract Swap {
 
 `turn` exchanges the two values. Every expression reads the state **from before the call**, so the second line still sees the old `left`. The changes happen together at the end.
 
-This is the greatest difference from Solidity, where the second line would read what the first one wrote. The order of assignments has no meaning here. The order of `require` and of payments has one: the first condition that fails decides what the caller gets, and payments leave in the order in which they are written.
+This is the greatest difference from Solidity, where the second line would read what the first one wrote.
+
+**A `require` below a change reads the old value as well.** Suppose nobody may spend more than 100:
+
+<!-- around: contract Budget {
+  state spent: uint256
+  external spend(n: UInt) {
+HERE
+  }
+} -->
+```hence part
+spent += n
+require spent <= 100 else "over the limit"
+```
+
+This limits nothing. `spent` is 0 before the first call, so that call can spend any amount. Name the new value, and use the name:
+
+```hence part
+let after = spent + n
+require after <= 100 else "over the limit"
+spent = after
+```
+
+Better still, write the limit as an invariant, `invariant spent <= 100`. Then Hence refuses the first version.
+
+<!-- hence unproved
+contract Budget {
+  state spent: uint256
+  invariant spent <= 100
+  external spend(n: UInt) {
+    spent += n
+    require spent <= 100 else "over the limit"
+  }
+}
+says: The call can break the invariant in line 3: spent <= 100
+-->
+<!-- hence verified
+contract Budget {
+  state spent: uint256
+  invariant spent <= 100
+  external spend(n: UInt) {
+    let after = spent + n
+    require after <= 100 else "over the limit"
+    spent = after
+  }
+}
+-->
+The order of assignments has no meaning. The order of `require` and of payments has one: the first condition that fails decides what the caller gets, and payments leave in the order in which they are written.
 
 ## 8. Ask for a number
 
