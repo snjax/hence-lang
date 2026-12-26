@@ -550,7 +550,8 @@ def conditions(root):
     need("step(uint256) in line 8: a ? in the state" in says["ofFilled"]["invariants"] and "may break" not in says["ofFilled"]["invariants"] and not known["Filled"]["open"], f"a ? without a value: {says}")
     need("blind(address,address) in line 17: two updates" in says["ofSwapped"]["invariants"] and "swap(" not in says["ofSwapped"]["invariants"], f"two updates that may meet: {says}")
     need(says["ofGhost"]["history"] == f"{core_theorem.NOT_KNOWN}: no call of the constructor of Ghost succeeded, so there is nothing to start from", f"a contract that nobody can create: {says}")
-    need(rows["ofTrusting"]["granted"] == ["every answer to price() fulfils PositivePrice: 0 < price()"] and not rows["ofCount"]["granted"], f"an assumption: {rows['ofTrusting']}")
+    need(rows["ofTrusting"]["granted"] == ["block times never decrease", "every answer to price() fulfils PositivePrice: 0 < price()"] and
+         rows["ofCount"]["granted"] == ["block times never decrease"], f"an assumption: {rows['ofTrusting']}")
     human = "\n".join(core_theorem.show(found["theorems"], [], found["contracts"]))
     need("ofHidden: a call breaks an invariant of Hidden, so nothing is proved, " in human and "Hidden: these calls break an invariant of the source" in human and
          "Count: the engine has shown that every call keeps the invariants" in human and "takes for granted: every answer to price()" in human, f"the report for people: {human}")
