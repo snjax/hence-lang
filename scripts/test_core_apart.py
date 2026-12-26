@@ -1,0 +1,96 @@
+"""Fields share a storage word only if the proof is found like that.
+
+    python3 -B scripts/test_core_apart.py
+
+If a proof stays open and there is no example against the source, the driver gives each field a slot of its own and proves that
+code. Here the proofs are replaced by answers, so the test does not depend on what the prover can do today.
+"""
+from contextlib import redirect_stderr
+from io import StringIO
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT)]
+import core
+import core_solvers
+
+SHARED = """contract Shared {
+  state total: uint128
+  state last: uint64
+  external put(n: uint128) {
+    require total + n < 2^128
+    total += n
+    last = now
+  }
+}
+"""
+ALONE = """contract Alone {
+  state total: UInt
+  external put(n: UInt) { total = n }
+}
+"""
+OPEN = dict(line=None, path="", assumptions=[], goal="open")
+
+
+class Apart(unittest.TestCase):
+    def build(self, source, *answers):
+        """What comes out, the storage of each code that was to be proved, and what the user was told."""
+        tried, answers = [], list(answers)
+
+        def verify(source, folder, *_, **__):
+            places = json.loads((folder / "hints.json").read_text())["places"]
+            tried.append(any(p.get("shift") for p in places.values()))
+            if rows := answers.pop(0):
+                refusal = core.Rejected(rows[0].get("reason", "condition"), "open", "put(uint128)")
+                refusal.open = [OPEN | {"method": "put(uint128)"} | r for r in rows]
+                refusal.short = rows[0].get("short", False)
+                raise refusal
+            return {"methods": [], "example": None}
+        real, core.verify = core.verify, verify
+        said = StringIO()
+        try:
+            with TemporaryDirectory() as tmp, redirect_stderr(said):
+                path, package = Path(tmp) / "C.hence", Path(tmp) / "package"
+                path.write_text(source)
+                try:
+                    core.build(path, package, core.BLOCK)
+                    places = json.loads((package / "hints.json").read_text())["places"]
+                    out = "shared" if any(p.get("shift") for p in places.values()) else "apart"
+                except core.Rejected as exc:
+                    self.assertFalse(package.exists())
+                    out = exc.open[0]["goal"]
+        finally:
+            core.verify = real
+        self.assertEqual(answers, [], "fewer proofs than expected")
+        return out, tried, said.getvalue()
+
+    def test_a_proof_with_shared_words_is_enough(self):
+        self.assertEqual(self.build(SHARED, None), ("shared", [True], ""))
+
+    def test_an_open_proof_gives_each_field_a_slot(self):
+        out, tried, said = self.build(SHARED, [{}], None)
+        self.assertEqual((out, tried), ("apart", [True, False]))
+        self.assertIn("a slot of its own", said)
+
+    def test_an_example_against_the_source_ends_the_build(self):
+        out, tried, said = self.build(SHARED, [{}, {"goal": "wrong", "example": {"call": []}}])
+        self.assertEqual((tried, said), ([True], ""))
+
+    def test_the_layout_does_not_depend_on_the_machine(self):
+        self.assertEqual(self.build(SHARED, [{"goal": "first", "short": True}]), ("first", [True], ""))
+
+    def test_the_refusal_is_about_the_last_code(self):
+        self.assertEqual(self.build(SHARED, [{"goal": "first"}], [{"goal": "second"}])[:2], ("second", [True, False]))
+
+    def test_without_shared_words_there_is_one_proof(self):
+        self.assertEqual(self.build(ALONE, [{"goal": "first"}]), ("first", [False], ""))
+
+
+if __name__ == "__main__":
+    core_solvers.find()
+    core.built("test_core_apart", *core.MODULES)
+    unittest.main()

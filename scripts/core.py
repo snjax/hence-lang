@@ -94,6 +94,7 @@ class Rejected(Exception):
     def __init__(self, reason, goal, method=None, **more):
         super().__init__(goal)
         self.reason, self.open = reason, [dict(method=method, goal=goal, **more)]
+        self.short = False      # whether time or memory ended the run, so that more may be open
 
 
 class Partial(Exception):
@@ -788,7 +789,9 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
             if row["goal"] == "the normal form of the specification":
                 row["goal"] = f"{CASES[2:]}: undecided, because checking them takes more memory than Lean may use here"
     if found:
-        raise opened([r | {"contract": None} for r in found] if alone else found, main.hints, main.source)
+        rejected = opened([r | {"contract": None} for r in found] if alone else found, main.hints, main.source)
+        rejected.short = bool(short)
+        raise rejected
     for start, reason in (("the specification does not parse: ", "source"), ("the loop annotations cannot be read: ", "hints")):
         refusal = next((x for x in failures if x.startswith(start)), None)
         if refusal:
@@ -1483,6 +1486,30 @@ def offspring(source, version, folder, callees, *options):
     return [*pairs.values()]
 
 
+def written(folder, out, second, text, example):
+    """Writes what the compiler has made into FOLDER and returns the hints."""
+    from backend.core import ir
+    (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
+    (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
+    hints = out.hints | ({"example": example} if example else {}) | ({"kept": out.program.kept} if out.program.kept else {})
+    (folder / "hints.json").write_text(json.dumps(hints, indent=1) + "\n")
+    (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
+    if second:
+        (folder / "library").mkdir(exist_ok=True)
+        (folder / "library/source.hence").write_text(text)
+        (folder / "library/creation.hex").write_text(f"0x{second.creation.hex()}\n")
+        (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
+        (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")
+    return hints
+
+
+def crowded(out, exc):
+    """Whether a slot for each field can help a proof that stayed open. With an example that breaks a rule the source is wrong,
+    whatever the layout. After a run that lacked time or memory this stays open: the layout must not depend on the machine."""
+    shares = any(len(word) > 1 for family in out.program.families.values() for word in family.words)
+    return shares and not exc.short and not any(row.get("example") for row in exc.open)
+
+
 def made(source, folder, limit, callees, first, clock, runs, address, example, scope):
     """Fills the empty FOLDER with the package of SOURCE and verifies it."""
     from backend.core import codegen, ir, placement
@@ -1497,19 +1524,28 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
                 raise needed(spec["name"], "replaces", old)
             was = json.loads((before / "hints.json").read_text())
         program, places = upgrade.lower(version, was, clock)
-        options = codegen.Options(packing=True) if runs is None else codegen.Options(packing=True, runs=runs, search=True)
         # A contract creates others with the bytes of their packages.
         library = {json.loads(specification(path.resolve()))["name"]: SimpleNamespace(creation=read_image(folder / "creation.hex"))
                    for path, folder in offspring(source, version, folder / "created", callees, limit, first, clock)}
         for name in codegen.children(program):
             if name not in library:
                 raise needed(spec["name"], "creates", name)
-        if address is None:
-            out, second, text = codegen.compile(program, options, places=places, library=library), None, None
-        elif places:
+        if address is not None and places:
             raise Rejected("unsupported", "a version that replaces another one cannot use a library yet")
-        else:
-            out, second, text = placement.compile(program, address, options, library)
+
+        def compiled(packing):
+            options = codegen.Options(packing=packing) if runs is None else codegen.Options(packing=packing, runs=runs, search=True)
+            if address is None:
+                made = codegen.compile(program, options, places=places, library=library), None, None
+            else:
+                made = placement.compile(program, address, options, library)
+            if endless := [m for m in made[0].hints["methods"] if m["gas"]["max"] is None]:
+                # `verify` accepts this for code that exists already. New code has no reason to need it.
+                rejected = Rejected("gas", "")
+                rejected.open = [dict(method=m["signature"], goal=f"the compiler finds no gas bound: {m['gas'].get('why')}") for m in endless]
+                raise rejected
+            return made
+        out, second, text = compiled(True)
     except ir.IRError as exc:
         rejected = Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc))
         placed(rejected.open, version["files"])
@@ -1522,26 +1558,22 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
                             f"({type(exc).__name__}: {exc}). This is a mistake in Hence and not in the source. Please report it with the source")
         placed(rejected.open, version["files"])
         raise rejected from exc
-    if endless := [m for m in out.hints["methods"] if m["gas"]["max"] is None]:
-        # `verify` accepts this for code that exists already. New code has no reason to need it.
-        rejected = Rejected("gas", "")
-        rejected.open = [dict(method=m["signature"], goal=f"the compiler finds no gas bound: {m['gas'].get('why')}") for m in endless]
-        raise rejected
     (folder / "source.hence").write_bytes(joined(source).encode())
-    (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
-    (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
     (folder / "abi.json").write_text(interface(source))
-    hints = out.hints | ({"example": example} if example else {}) | ({"kept": out.program.kept} if out.program.kept else {})
-    (folder / "hints.json").write_text(json.dumps(hints, indent=1) + "\n")
-    (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
-    if second:
-        (folder / "library").mkdir()
-        (folder / "library/source.hence").write_text(text)
-        (folder / "library/creation.hex").write_text(f"0x{second.creation.hex()}\n")
-        (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
-        (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")
+    hints = written(folder, out, second, text, example)
     try:
-        report = verify(source, folder, limit, callees, first, clock, scope, search=True)
+        try:
+            report = verify(source, folder, limit, callees, first, clock, scope, search=True)
+        except Rejected as exc:
+            if not crowded(out, exc):
+                raise
+            try:
+                plain = compiled(False)
+            except (ir.IRError, Rejected):
+                raise exc from None
+            print(f"{spec['name']}: a proof stays open where fields share a storage word. Each field gets a slot of its own now", file=sys.stderr, flush=True)
+            hints = written(folder, *plain, example)
+            report = verify(source, folder, limit, callees, first, clock, scope, search=True)
     except Rejected as exc:
         file, line = home(version["files"], spec["constructor"]["line"])
         for row in exc.open:
