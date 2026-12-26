@@ -125,7 +125,7 @@ rounded_up: false, theorems/Protocol.lean, line 12
     1. Alice calls seed(a = 1, b = 4)  (line 26)
     2. Alice calls swap(input = 1) and gets 2  (line 36)
     3. Alice calls back(input = 1) and gets 1  (line 46)
-    broken: Alice has gained 1 of second since call 2. The statement allows no gain
+    broken: Alice has gained 1 of second in calls 2 to 3. The statement allows no gain
 ```
 
 In call 2 Alice pays 1 of `first` and gets 2 of `second`. In call 3 Alice pays 1 of `second` and gets the 1 of `first` back. So Alice keeps 1 of `second`, which the pool loses. Anybody else could do the same. One unit is little. But the report names the methods, and in a token with few decimals one unit is worth more. Your own run may show another history with the same mistake.
