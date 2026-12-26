@@ -60,13 +60,13 @@
   "unitsOf(address)": 2236
  },
  "examples/core/ThreePool.hence": {
-  "get_dy(int128,int128,uint256)": 88355,
-  "exchange(int128,int128,uint256,uint256)": 174187,
+  "get_dy(int128,int128,uint256)": 88436,
+  "exchange(int128,int128,uint256,uint256)": 174268,
   "add_liquidity(uint256[3],uint256)": 264637,
   "remove_liquidity(uint256,uint256[3])": 106482,
   "remove_liquidity_imbalance(uint256[3],uint256)": 264269,
-  "calc_withdraw_one_coin(uint256,int128)": 107268,
-  "remove_liquidity_one_coin(uint256,int128,uint256)": 170586,
+  "calc_withdraw_one_coin(uint256,int128)": 107285,
+  "remove_liquidity_one_coin(uint256,int128,uint256)": 170603,
   "get_virtual_price()": 48118,
   "calc_token_amount(uint256[3],bool)": 86817,
   "ramp_A(uint256,uint256)": 97638,

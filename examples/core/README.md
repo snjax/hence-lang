@@ -123,7 +123,9 @@ Other differences:
 * A coin whose `transfer` and `transferFrom` return nothing, such as USDT, cannot be used: every payment with it
   reverts, already that of the first deposit. The old contract accepts an empty answer.
 * No method can be entered during an outgoing call, views included.
-* The constructor checks the amplification and the fees.
+* The constructor checks the amplification and the fees, and that the three coins and the shares are four different tokens.
+  With one token in two places the pool counts one balance twice, and a trade between the two paid 2 units for 1. The old
+  contract doesn't check this.
 
 ## What limits the numbers
 
