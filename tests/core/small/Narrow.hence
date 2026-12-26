@@ -1,0 +1,29 @@
+// VERIFIED
+// Four values of small types share one word of the storage. Each method changes some of them and has to leave the others alone.
+contract Narrow {
+  state owner: address
+  state paused: bool
+  state until: uint64
+  state level: uint8
+  error Locked()
+
+  constructor(lord: address) { owner = lord }
+
+  external pass(next: address) {
+    require caller == owner && !paused
+    owner = next
+  }
+
+  external pause(flag: bool, time: uint64) {
+    require caller == owner
+    paused = flag
+    until = time
+  }
+
+  external raise() {
+    require !paused && now >= until else Locked()
+    level += 1
+  }
+
+  external view asked(): (address, uint64) { return (owner, until) }
+}
