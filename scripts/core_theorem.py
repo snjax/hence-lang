@@ -258,6 +258,10 @@ GRACE = 60          # seconds after the limit for the check of what is done
 running = {}        # what the command is doing: since when, and a function that says how far it is
 
 
+def listed(words):
+    return " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words)
+
+
 def the_limit():
     return f"the limit of {minutes:g} minute{'s'[:minutes != 1]}"
 
@@ -477,7 +481,7 @@ def undecided(x):
     """A row for each theorem in a file that Lean has not finished. Nothing is known about them, also of those that stand in front."""
     working, _, part = x.at.partition(": ")
     for name, line in declared(x.text):
-        why = f"auto_hence was last at {part}" if name == working else x.late
+        why = f"auto_hence was working on {part}" if name == working and part != "done" else x.late
         yield dict(name=name, file=shown(x.path), line=line, status="open", together=False, doc=None, statement="", about=[], errors=[], uses=[], waits=[], ready=None, granted=[],
                    axioms=[], native=[], solvers=[], packages=[], broken=[], conditions=[], accepted=False, search={}, late=f"not decided within {the_limit()}: {why}")
 
@@ -590,7 +594,17 @@ def package(folder, path, spec, family, limit, clock):
 UNCLEAR = "its statement has an error"
 NOT_MET = "some history with a call meets its premises. None was found, and if there is none the theorem says nothing about the contract"
 NOT_KNOWN = "some history meets its premises. If there is none, the theorem says nothing about the contract. This is not known"
-UNSEEN = "h.gain counts everything that the group gets. It counts transfer and transferFrom only, and 0 for any other call"
+# What `h.gain` can miss: the condition, and why it is needed. A new kind of `Gap` in Hence/Core/Theory/Counted.lean needs its line here.
+# `what` is a method with its token, and `within` the method of the contract that has the place.
+GAPS = {
+    "call": ("the group gets and loses nothing through {what}", "{within} calls it in {line}, and h.gain counts transfer and transferFrom only"),
+    "other token": ("{token} and {field} are different contracts", "{within} calls {what} in {line}, and h.gain does not count that. "
+                    "The source shows it with an invariant {token} != {field}, if only the constructor sets the two"),
+    "other form": ("the last argument of {what} is an amount and not the number of an NFT", "{within} calls it in {line}, and its declaration is not that of ERC-20"),
+    "changes": ("{token} is the same token in the whole history", "{within} writes it in {line}"),
+    "itself": ("{within} does not call {method} of {contract} itself in {line}", "h.others counts such a call as one of the others"),
+    "offers": ("{token} is not {contract} itself", "{contract} has a method {method} in {line}, and h.gain does not count what it moves"),
+}
 NOT_KEPT = "A theorem about histories says nothing about a call that breaks an invariant"
 
 
@@ -606,37 +620,31 @@ def unknown(project, module, texts):
 
 
 def unseen(project, r):
-    """What `h.gain` can miss at the tokens of the statement, as conditions. The kinds are those of `Gap` in Counted.lean, and an unknown
-    one is an error."""
-    found = {}
+    """What `h.gain` can miss at the tokens of the statement, as conditions. The rows are those of `gaps` in Counted.lean."""
+    lines_, place = {}, line_places(project, project.modules[r["module"]])
     for x in r["gaps"]:
-        contract, token, field, method = contract_of(project, r["module"], x["spec"]), x["token"], x["field"], x["method"]
+        lines_.setdefault(tuple(x[k] for k in ("spec", "token", "kind", "within", "method", "field")), []).append(x["line"])
+    found = {}
+    for (spec, token, kind, within, method, field), at in lines_.items():
+        contract = contract_of(project, r["module"], spec)
+        if kind == "call":
+            kind = "other token" if token and field and field != token else "other form" if method == "transferFrom" else kind
+        says, why = GAPS.get(kind) or ("h.gain misses nothing at {within} in {line}", f"the engine found something of the kind {kind!r} there")
+        words = dict(contract=contract, token=token or "the token", field=field, method=method, within=f"{contract}.{within}", line=listed(list(dict.fromkeys(place(contract, x) for x in at))),
+                     what=f"{field}.{method}" if field else f"{method} at an address that no field names")
+        found.setdefault(says.format(**words), {})[why.format(**words)] = None
+    return [". ".join([says, *whys]) for says, whys in found.items()]
+
+
+def own_units(project, r):
+    """What is wrong with a statement about `h.gain G h.me`: it says nothing about the units of the contract itself."""
+    for x in r["gaps"]:
         if x["kind"] == "me":
-            found.setdefault(f"h.gain counts the units of {contract} itself", {})["It counts calls to other contracts only, so it is always 0 at h.me. "
-                f"Use the fields of {contract}, such as h.now and h.start"] = None
-            continue
-        line = line_places(project, project.modules[r["module"]])(contract, x["line"])
-        at = f"{field}.{method}" if field else f"{method} at an address that no field names"
-        here = f"{contract}.{x['within']}"
-        if x["kind"] == "call" and token and field and field != token:
-            says, why = f"{token} and {field} are different tokens", (f"{here} calls {at} in {line}, and h.gain does not count that. The source excludes "
-                f"that they are the same if an invariant says {token} != {field} and only the constructor sets them")
-        elif x["kind"] == "call" and method == "transferFrom":
-            says, why = "the last argument of transferFrom is an amount", (f"{here} calls {at} in {line}. The interface declares no result there, so it "
-                "can also be a token such as an NFT, where this is a number and no amount")
-        elif x["kind"] == "call":
-            says, why = UNSEEN, f"{here} calls {at} in {line}"
-        elif x["kind"] == "changes":
-            says, why = f"{token} holds the same token in the whole history", f"{here} writes it in {line}, and h.gain counts one token only"
-        elif x["kind"] == "itself":
-            says, why = "a call of the contract to itself does not count as one of the others", (f"{here} can call {method} of the contract itself in {line}, "
-                "and h.others counts this call")
-        elif x["kind"] == "offers":
-            says, why = f"{token or 'the token'} is not {contract} itself", f"{contract} offers {method} in {line}, and h.gain does not count what moves there without a call to another contract"
-        else:
-            raise RuntimeError(f"no sentence for {x}")
-        found.setdefault(says, {})[why] = None
-    return [f"{says}{': ' if says == UNSEEN else '. '}{'; '.join(whys) if says == UNSEEN else '. '.join(whys)}" for says, whys in found.items()]
+            contract, name = contract_of(project, r["module"], x["spec"]), x["spec"].removesuffix(".spec")
+            fields = next((names[f"{name}.State"] for y in reached(project, r["module"]) for m in project.modules[y].messages if m["data"].startswith("hence-names ")
+                           if f"{name}.State" in (names := json.loads(m["data"].removeprefix("hence-names ")))), [])
+            yield dict(line=r["line"], mistaken=True, message=f"h.gain counts what {contract} asks other contracts to move, so h.gain G h.me says nothing about the units of {contract} itself. "
+                       f"They stand in its own fields{': ' * bool(fields)}{', '.join(f'h.now.{y}' for y in fields)}")
 
 
 def shares(jobs):
@@ -802,8 +810,7 @@ def not_kept(source, place):
             for (entry, line), claims in found.items()]
     said += [f"{x['entry']}{x['line'] and ' in ' + place(x['line']) or ''}: {x['why']}" for x in source["unclear"]] + [x.strip().splitlines()[0] for x in source["why"]]
     if late := source["late"]:
-        few = late if len(late) < 7 else [*late[:5], f"{len(late) - 5} more"]
-        said.append(f"Not shown within {the_limit()}: every call of {', '.join(few[:-1])}{' and ' * (len(few) > 1)}{few[-1]} keeps the invariants")
+        said.append(f"Not shown within {the_limit()}: every call of {listed(late if len(late) < 7 else [*late[:5], f'{len(late) - 5} more'])} keeps the invariants")
     return (f"the histories contain every call that {source['contract']} allows. This was not shown. {'. '.join(said)}. "
             "The package of the contract shows it too, with --package")
 
@@ -981,7 +988,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
                     x.late = x.late or "the check of what it rests on did not end"
             _, first, texts = audits[0]
             places = {(m["module"], r["name"]): {k: r[k] for k in ("line", "column", "last", "doc", "unclear", "texts")} for m in placed(project) for r in m["rows"]}
-            theorems = [r | place for r in first if (place := places.get((r["module"], r["name"])))
+            theorems = [r | place | {"unclear": place["unclear"] or any(x["kind"] == "me" for x in r["gaps"])} for r in first if (place := places.get((r["module"], r["name"])))
                         and written(project.modules[r["module"]].text, place["line"], place["column"])]
             # Every successful call of the bytecode is in the life of the contract, so no call can hide behind an invariant there.
             carried = {(y["name"], y["module"]) for _, a, _ in audits for y in a if y.get("deployed")}
@@ -1013,6 +1020,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
         uses = [dict(name=u["name"], file=shown(project.modules[u["module"]].path), line=own_.get((u["module"], u["name"]))) for u in r["uses"]]
         faults += [dict(line=r["line"], message=f"{u['name']} is a definition of this project. Names in Hence belong to the engine, so give it another one", mistaken=True)
                    for u in r["uses"] if u["engine"]]
+        faults += own_units(project, r)
         mistaken = r["unclear"] or any(p.get("mistaken") for p in faults)
         status = "error" if mistaken else "false" if r["refuted"] else "error" if broken else "open" if r["open"] else "assumed" if r["axioms"] else "proved"
         tried = {"why": UNCLEAR} if mistaken else tried_.get((r["module"], r["name"]), {})

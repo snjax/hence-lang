@@ -344,7 +344,18 @@ The same happens if nobody can create the contract, because its constructor alwa
 
 **The statement names something that the contract does not have**, such as `c.method = "burn"` for a token without `burn`.
 
-**The contract calls a method of a token that `h.gain` does not count.** `h.gain` counts `transfer` and `transferFrom`. If the contract mints shares for somebody, `h.gain G h.now.shares` does not see it, so the report names each such call. The same condition appears if another field of the contract could hold the same token. It falls away if an invariant says that the two fields differ, such as `coin != shares`, and only the constructor sets them.
+**`h.gain` can miss something.** It counts the transfers that the contract asks for with `transfer` and `transferFrom` as ERC-20 declares them. The report names each place in the source where something else can happen:
+
+| The source | The condition |
+| --- | --- |
+| calls another method of the token, such as `shares.mint` | The group gets and loses nothing through it |
+| calls such a method at another field, which could hold the same token | The two fields are different contracts. This falls away with an invariant such as `coin != shares`, if only the constructor sets the two |
+| declares `transferFrom` without a result | Its last argument is an amount and not the number of an NFT |
+| writes the field that holds the token | It is the same token in the whole history |
+| can call itself, with `during` | It does not, because `h.others` counts such a call as one of the others |
+| has a `transfer` of its own | The token is not the contract itself |
+
+`h.gain G h.me` is an error for the same reason: a contract moves its own units in its own fields and asks nobody for it. Use the fields, such as `h.now.units`.
 
 **Calls may be missing in the histories.** A history contains only calls that keep all invariants. If a method can break one, no theorem says anything about that call. The same holds for a call that writes one entry of a table twice, and for a `?` that gets its value from the invariants. So Hence proves for each contract that no call is missing, and stores the result until you change the source. If this does not succeed, the report names the method, the line and the reason. The package of the contract shows it too, so the condition falls away with `--package`.
 

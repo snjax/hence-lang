@@ -2,7 +2,7 @@
 
     python3 -B scripts/test_core_theorem.py [PART]...
 
-The parts are honest, complete, library, empty, unclear, joined, apart, ready, functions, forged, unreadable, together,
+The parts are honest, complete, library, empty, unclear, joined, apart, ready, small, late, functions, forged, unreadable, together,
 brought, conditions, stops, unseen, words, families, window and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
@@ -672,8 +672,8 @@ def unseen(root):
     rows = {x["name"]: x for x in found["theorems"]}
     need(code == 3 and {n: (r["status"], [x["about"] for x in r["conditions"]]) for n, r in rows.items()} ==
          {n: ("conditional", ["gain"]) for n in ("shares", "coins", "its_own", "later", "any")} | {n: ("proved", []) for n in ("wei", "others")} | {"loose": ("error", [])}, f"a gain that does not see minted shares: {said}")
-    need("ShareMinter.buy calls share.mint in line 21" in rows["shares"]["conditions"][0]["says"], f"the call that counts as 0: {rows['shares']}")
-    need(rows["coins"]["conditions"][0]["says"].startswith("coin and share are different tokens. ShareMinter.buy calls share.mint in line 21"), f"a field that can hold the same token: {rows['coins']}")
+    need(rows["shares"]["conditions"][0]["says"].startswith("the group gets and loses nothing through share.mint. ShareMinter.buy calls it in line 21"), f"the call that counts as 0: {rows['shares']}")
+    need(rows["coins"]["conditions"][0]["says"].startswith("coin and share are different contracts. ShareMinter.buy calls share.mint in line 21"), f"a field that can hold the same token: {rows['coins']}")
     write(root, {"Loose.hence": apart_.replace("ShareMinter", "Loose")})
     need(run(root, *(y for x in ("shares", "coins", "its_own", "later", "any") for y in ("--accept", x)))[0] == 0, "taken conditions, and the repaired source")
 
@@ -689,15 +689,18 @@ def words(root):
         + "theorem ofAny (h : Life Shares.spec) (G : Group) (t : Address) : h.gain G t ≤ h.gain G t := Int.le_refl _\n"})
     code, found, said = run(root, search=0)
     need(found, f"words: {code}, {said}")
-    need(len(found["theorems"]) == len(tokens) + 2 and all(x["status"] in ("proved", "conditional") for x in found["theorems"]), f"every theorem of words is checked: {said}")
+    [own] = [x for x in found["theorems"] if x["name"] == "ofShares"]
+    need(own["status"] == "error" and "says nothing about the units of Shares itself. They stand in its own fields: h.now." in own["errors"][0]["message"], f"a gain at the contract itself: {own}")
+    need(len(found["theorems"]) == len(tokens) + 2 and all(x["status"] in ("proved", "conditional") for x in found["theorems"] if x != own), f"every theorem of words is checked: {said}")
     rows = {x["name"][2:]: [y["says"] for y in x["conditions"] if y["about"] == "gain"] for x in found["theorems"]}
-    for name, parts in {"Printer": ["Printer.print calls coin.mint in line 8"], "Allowance": ["Allowance.grant calls coin.approve in line 13"],
-                        "Gallery": ["the last argument of transferFrom is an amount", "in line 10", "in line 11", "in line 12"],
-                        "Swapper": ["coin holds the same token in the whole history", "Swapper.leave writes it in line 16"],
-                        "OwnCall": ["OwnCall.take calls me.give in line 15", "OwnCall.take can call give of the contract itself in line 15"],
-                        "MovingShare": ["coin and share are different tokens", "MovingShare.buy calls share.mint in line 22"],
-                        "Shares": ["h.gain counts the units of Shares itself"], "OwnToken": ["coin is not OwnToken itself. OwnToken offers transfer in line 10"],
-                        "Any": ["the token is not Shares itself. Shares offers transfer in line 8"]}.items():
+    for name, parts in {"Printer": ["the group gets and loses nothing through coin.mint. Printer.print calls it in line 8, "],
+                        "Allowance": ["the group gets and loses nothing through coin.approve. Allowance.grant calls it in line 13, "],
+                        "Gallery": ["the last argument of pictures.transferFrom is an amount and not the number of an NFT. Gallery.trade calls it in line 10, line 11 and line 12, "],
+                        "Swapper": ["coin is the same token in the whole history. Swapper.leave writes it in line 16"],
+                        "OwnCall": ["coin and me are different contracts. OwnCall.take calls me.give in line 15, ", "OwnCall.take does not call give of OwnCall itself in line 15. "],
+                        "MovingShare": ["coin and share are different contracts. MovingShare.buy calls share.mint in line 22, "],
+                        "OwnToken": ["coin is not OwnToken itself. OwnToken has a method transfer in line 10, "],
+                        "Any": ["the token is not Shares itself. Shares has a method transfer in line 8, "]}.items():
         need(all(any(p in x for x in rows[name]) for p in parts), f"what the report says about {name}: {rows[name]}")
     need(rows["OtherShare"] == [] and rows["Till"] == [], f"nothing is missing here: {rows}")
 

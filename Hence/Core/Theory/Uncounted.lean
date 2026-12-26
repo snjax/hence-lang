@@ -9,20 +9,24 @@ open Lean
 /-- Where the words of the library have the token, or the tokens, among their arguments. -/
 private def tokenAt : List (Name × Nat) := [(``Spec.Life.gain,3),(``Spec.Life.gainAfter,4),(``Spec.NoArbitrage,2),(``Spec.NoArbitrageBy,2),(``Spec.NoInflation,2)]
 
-/-- Every place in `e` where one of `words` stands, with its arguments. -/
-private partial def places (words : Name → Bool) (e : Expr) (found : Array (Name × Array Expr) := #[]) : Array (Name × Array Expr) :=
-  match e with
-  | .const n _ => if words n then found.push (n,#[]) else found
-  | .app .. =>
-    let args := e.getAppArgs
-    let found := match e.getAppFn with
-      | .const n _ => if words n then found.push (n,args) else found
-      | f => places words f found
-    args.foldl (fun found a => places words a found) found
-  | .lam _ d b _ | .forallE _ d b _ => places words b (places words d found)
-  | .letE _ t v b _ => places words b (places words v (places words t found))
-  | .mdata _ b | .proj _ _ b => places words b found
-  | _ => found
+/-- Every place in `e` where one of `words` stands, with its arguments. A proof can hold one part many times, and each part is read once. -/
+private partial def places (words : Name → Bool) (e : Expr) : Array (Name × Array Expr) := ((go e).run ({},#[])).2.2
+where
+  go (e : Expr) : StateM (Std.HashSet Expr × Array (Name × Array Expr)) Unit := do
+    if (← get).1.contains e then return
+    modify fun (seen,found) => (seen.insert e,found)
+    match e with
+    | .const n _ => if words n then modify fun (seen,found) => (seen,found.push (n,#[]))
+    | .app .. =>
+      let args := e.getAppArgs
+      match e.getAppFn with
+      | .const n _ => if words n then modify fun (seen,found) => (seen,found.push (n,args))
+      | f => go f
+      args.forM go
+    | .lam _ d b _ | .forallE _ d b _ => go d; go b
+    | .letE _ t v b _ => go t; go v; go b
+    | .mdata _ b | .proj _ _ b => go b
+    | _ => return
 
 /-- The tokens that some statements about a gain speak of. Ether is not among them, since `gain` counts all of it. -/
 structure GainTokens where

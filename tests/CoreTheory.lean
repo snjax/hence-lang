@@ -1,6 +1,7 @@
 import Hence.Theory
 import Hence.Core.Theory.Project
 import Hence.Core.Theory.Refuted
+import Hence.Core.Theory.Uncounted
 
 /-! Theorems about specifications, without any code. Contracts that have nothing in common go through the same command
 and the same theorems about histories. -/
@@ -77,6 +78,13 @@ open Lean in
     for a in ← collectAxioms t do
       unless [``propext,``Classical.choice,``Quot.sound].contains a || (a.toString.splitOn "native_decide").length > 1 do
         throwError "{t} rests on {a}"
+
+/-- The report asks which tokens a statement speaks of. This one has the same gain 2^200 times, and each part of it is read once. -/
+def many_times : Lean.Expr :=
+  let gain := Lean.mkApp4 (Lean.mkConst ``Spec.Life.gain) (.bvar 0) (.bvar 1) (.bvar 2) (.app (Lean.mkConst `Pool.State.coin) (.bvar 3))
+  (List.range 200).foldl (fun e _ => Lean.mkApp2 (Lean.mkConst ``And) e e) gain
+
+#guard (Theory.gainTokens (· == ``Spec.Life.gain) (·.getRoot == `Pool) [many_times]).fields == [`Pool.State.coin]
 
 /-! What cannot be imported is refused with a reason. -/
 
