@@ -28,7 +28,7 @@ RELEASES = "https://binaries.soliditylang.org/linux-amd64/"
 
 # The contracts, with the constructor's arguments for `run`. "Token" there is the address of a token made before.
 CONTRACTS = {"Counter": [], "Packed": [], "Token": [10**24], "Purse": [], "Owned": [30], "Lists": [], "Text": [],
-             "Figures": [], "Vault": ["Token"], "Grid": [], "Plain": [], "Named": [], "Late": [], "Loops": []}
+             "Figures": [], "Vault": ["Token"], "Grid": [], "Plain": [], "Named": [], "Late": [], "Loops": [], "Tiers": []}
 RUNS = (None, 200, 10**6)
 # Version, folder of the sources, EVM (the compiler's own default or the last one that it knew well), via IR, optimiser runs.
 SOLIDITY = [(version, folder, evm, ir, runs) for version, folder, evm, irs in (
@@ -311,7 +311,11 @@ CALLS = {
              (BOB, "transferFrom(address,address,uint256)", [None, BOB, 2**256 - 1]),
              (BOB, "transferFrom(address,address,uint256)", [None, BOB, 10**24 - 5]), (BOB, "allowance(address,address)", [None, BOB]),
              (BOB, "balanceOf(address)", [None]), (BOB, "balanceOf(address)", [BOB]),
-             (ALICE, "transferFrom(address,address,uint256)", [BOB, BOB, 1])]}
+             (ALICE, "transferFrom(address,address,uint256)", [BOB, BOB, 1])],
+    "Tiers": [(ALICE, "join(uint256)", [15]), (ALICE, "join(uint256)", [16]), (ALICE, "last()", []), (BOB, "join(uint256)", [1000]),
+              (BOB, "join(uint256)", [1001]), (BOB, "join(uint256)", [10]), (ALICE, "join(uint256)", [2**256 - 1]),
+              (ALICE, "join(uint256)", [10**20]), (BOB, "members()", []), (BOB, "total()", []), (BOB, "fees()", []), (BOB, "age()", []),
+              (BOB, "last()", []), (BOB, "shares(address)", [ALICE]), (BOB, "shares(address)", [BOB])]}
 
 
 def encode(values):
