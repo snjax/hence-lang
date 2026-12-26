@@ -79,7 +79,7 @@ def version(source, gone=None, was=None):
     said = json.loads(core.specification(source, "--version"))
     sums = {t: x for t, *x in computed.candidates(said["host"], {}) if t == gone}
     assert len(sums) == (gone is not None)
-    with patch.object(stock, "lower", lambda spec: real(spec, sums if spec is said["host"] else None)):
+    with patch.object(stock, "lower", lambda spec, **options: real(spec, sums if spec is said["host"] else None, **options)):
         program, places = upgrade.lower(said, was and was.hints)
     out = codegen.compile(program, OPTIONS, places=places, library={})
     assert gone not in out.hints["places"]
