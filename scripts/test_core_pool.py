@@ -15,6 +15,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"scripts"), str(ROOT/"tests/core/spec")]
+import core
 import simulate
 from simulate import Revert
 import test_core_stock as single
@@ -299,7 +300,7 @@ def market(node, token, pool, factory, calls):
             assert w.call(people[1], f, "createExchange", c), "the factory fails"
             assert int.from_bytes(w.reply, "big") == a
             code = bytearray.fromhex(w.node.rpc("eth_getCode", chain.address(a), "latest")[2:])
-            for at, n, (_, field, _) in pool[1].holes:
+            for field, at, n, _ in core.engraved(pool[1].hints, len(pool[1].runtime)):
                 assert int.from_bytes(code[at:at+n]) == {"token": c, "factory": f}[field], f"the child has another {field} in its code"
                 code[at:at+n] = bytes(n)
             assert code == pool[1].runtime
