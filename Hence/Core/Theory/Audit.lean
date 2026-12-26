@@ -1,0 +1,324 @@
+import Hence.Core.Tactic.Trust
+import Hence.Core.Theory.Deployed
+
+/-!
+Looks at the compiled theorems of a user. Lean has run code of the user's files
+while it compiled them, so nothing that they say about themselves counts here.
+This program loads the engine alone and takes from the compiled files only
+their declarations, which the kernel checks once more. Their attributes,
+notations, printers and compiled functions stay outside. Results of compiled
+code are evaluated again, with functions that are compiled here from the checked
+definitions, and the solvers are asked again.
+-/
+namespace Hence.Core.Theory.Audit
+open Lean Meta
+
+def logic : List Name := [``propext,``Classical.choice,``Quot.sound]
+
+/-! ### The declarations -/
+
+structure Files where
+  /-- The modules with the names of their declarations. -/
+  modules : List (Name × Array Name)
+  constants : Std.HashMap Name ConstantInfo
+
+/-- Every constant after those that it uses. The constructors of a type count as a part of it. -/
+partial def sorted (files : Files) : Array Name :=
+  (files.modules.forM fun (_,ns) => ns.forM go).run (({} : NameSet),#[]) |>.2.2
+where
+  go (n : Name) : StateM (NameSet × Array Name) Unit := do
+    if (← get).1.contains n then return
+    let some c := files.constants[n]? | return
+    modify fun (seen,out) => (seen.insert n,out)
+    for m in c.getUsedConstantsAsSet do go m
+    if let .inductInfo i := c then
+      for k in i.ctors do
+        if let some k := files.constants[k]? then for m in k.getUsedConstantsAsSet do go m
+    modify fun (seen,out) => (seen,out.push n)
+
+/-- Two constants with one name say the same. Lean makes some theorems about a definition only when a file needs them, so two
+files can have made the same one. -/
+def same (a b : ConstantInfo) : Bool :=
+  a.levelParams == b.levelParams && a.type == b.type && match a,b with
+    | .thmInfo _,.thmInfo _ => true
+    | .defnInfo x,.defnInfo y => x.value == y.value
+    | .ctorInfo x,.ctorInfo y => x == y
+    | .recInfo x,.recInfo y => x == y
+    | .inductInfo x,.inductInfo y => x.ctors == y.ctors
+    | _,_ => false
+
+/-- The kernel adds one constant. The case analysis of a type is made here, as the compiler knows its meaning by its name. -/
+def add (files : Files) (n : Name) (c : ConstantInfo) : MetaM Unit := do
+  if c.isUnsafe || c.isPartial then return   -- no proof can use them
+  -- The compiler takes `f._unsafe_rec` for the code of `f`. Here only this program may write one.
+  if (Compiler.isUnsafeRecName? n).isSome || n.getRoot == `_hence then throwError "{n} is a name that only the compiler gives"
+  if let .str t "casesOn" := n then
+    if let some (.inductInfo _) := files.constants[t]? then unless (← getEnv).contains n do mkCasesOn t
+  if let some old := (← getEnv).constants.find? n then
+    unless same old c do throwError "{n} is declared twice, in two ways"
+    return
+  let decl : Declaration ← match c with
+    | .defnInfo i => pure (.defnDecl i)
+    | .thmInfo i => pure (.thmDecl i)
+    | .axiomInfo i => pure (.axiomDecl i)
+    | .opaqueInfo i => pure (.opaqueDecl i)
+    | .inductInfo i =>
+      let part := fun k => match files.constants[k]? with | some x => pure x | none => throwError "{n} without {k}"
+      let types ← i.all.mapM fun t => do
+        let x ← part t
+        let .inductInfo x' := x | throwError "{t} is no type"
+        return {name := t, type := x.type, ctors := ← x'.ctors.mapM fun k => return {name := k, type := (← part k).type}}
+      pure (.inductDecl i.levelParams i.numParams types false)
+    -- The kernel makes them with their type, which comes before them, and then they are compared.
+    | .ctorInfo _ | .recInfo _ | .quotInfo _ => throwError "{n} does not come from a type"
+  match (← getEnv).addDeclCore 0 0 decl none with
+  | .ok env => setEnv env
+  | .error why => throwError "the kernel does not accept {n}: {why.toMessageData {}}"
+
+/-- Constructors and recursors stand in the files besides their types, and one can come first in the order. -/
+def addAll (files : Files) : MetaM Unit := do
+  let (late,first) := (sorted files).partition fun n => match files.constants[n]? with
+    | some (.ctorInfo _) | some (.recInfo _) => true
+    | _ => false
+  for n in first ++ late do
+    if let some c := files.constants[n]? then add files n c
+
+/-! ### Their grounds -/
+
+/-- The recursors that the compiler does not know. It handles those of propositions, which leave nothing to compute.
+`Environment.find?` does not know those that the kernel makes for a type inside of another one. -/
+def recursor? (env : Environment) (n : Name) : Option RecursorVal := do
+  let .recInfo r ← env.constants.find? n | none
+  guard (!r.rules.isEmpty)
+  let .inductInfo i ← env.find? n.getPrefix | none
+  guard !(i.type.getForallBody.isProp)
+  return r
+
+def written (r : Name) : Name := `_hence ++ r
+
+/-- A function that computes as the kernel does with this recursor: it looks at the constructor and takes the right side of its rule. -/
+def recursion (r : RecursorVal) : MetaM DefinitionVal := do
+  let value ← forallTelescope r.type fun xs result => do
+    let (major,given) := (xs.back!,xs.extract 0 (r.numParams + r.numMotives + r.numMinors))
+    let indices := xs.extract given.size (xs.size - 1)
+    let type ← whnf (← inferType major)
+    let .const t us := type.getAppFn | throwError "{r.name} is not about a type"
+    let some (.inductInfo i) := (← getEnv).find? t | throwError "{t} is no type"
+    let levels := r.levelParams.map Level.param
+    let cases := mkConst (t ++ `casesOn) (if (← getConstInfo (t ++ `casesOn)).levelParams.length > us.length then levels.head! :: us else us)
+    let motive ← mkLambdaFVars (indices.push major) result
+    let arms := r.rules.toArray.map fun rule => (rule.rhs.instantiateLevelParams r.levelParams levels).beta given
+    mkLambdaFVars xs (mkAppN cases (type.getAppArgs.extract 0 i.numParams ++ #[motive] ++ indices ++ #[major] ++ arms))
+  return {name := written r.name, levelParams := r.levelParams, type := r.type, value, hints := .opaque, safety := .unsafe}
+
+/-- Compiled code for the recursors in `e`, and `e` with it. These functions are unsafe, so no theorem can use them. -/
+def withRecursion (e : Expr) : MetaM Expr := do
+  let env ← getEnv
+  let mut (group,next) := ((#[] : Array RecursorVal),(e.getUsedConstants.filterMap (recursor? env)).toList)
+  while !next.isEmpty do
+    let r :: rest := next | break
+    next := rest
+    if env.contains (written r.name) || group.any (·.name == r.name) then continue
+    group := group.push r
+    next := (r.rules.flatMap fun x => (x.rhs.getUsedConstants.filterMap (recursor? env)).toList) ++ next
+  let replace := fun (e : Expr) => e.replace fun
+    | .const n us => if (recursor? env n).isSome then some (.const (written n) us) else none
+    | _ => none
+  unless group.isEmpty do
+    let defs ← group.toList.mapM fun r => do let d ← recursion r; return {d with value := replace d.value, all := group.toList.map (written ·.name)}
+    unchecked (.mutualDefnDecl defs)
+    compileDecls (group.map (written ·.name))
+  return replace e
+where
+  /-- With other names in it the kernel would not see that the types agree. -/
+  unchecked (d : Declaration) : MetaM Unit := do
+    match (← getEnv).addDeclCore 0 0 d none (doCheck := false) with
+    | .ok env => setEnv env
+    | .error why => throwError why.toMessageData {}
+
+/-- The parts with an underscore in front that Lean itself gives to a definition. The compiler finds its own functions by such
+names too, for example `f._boxed` for `f`, so a definition with another one could stand for a function that it is not. -/
+def usual (n : Name) : Bool := n.components.all fun
+  | .str _ s => !s.startsWith "_" || ["_private","_f","_unary","_mutual","_native"].contains s
+  | _ => true
+
+/-- Compiles one constant of the user, or the recursion that Lean has written for a type. -/
+def compile (n : Name) : MetaM Unit := do
+  unless usual n do throwError "{n} has a name like those that the compiler gives"
+  if let .defnInfo d ← getConstInfo n then
+    let env ← getEnv
+    if d.value.getUsedConstants.any fun c => (recursor? env c).isSome then
+      let name := Compiler.mkUnsafeRecName n
+      withRecursion.unchecked (.defnDecl {d with name, value := ← withRecursion d.value, safety := .unsafe, hints := .opaque, all := [name]})
+  compileDecls #[n]
+
+/-- What has to be compiled for `n`, each after what it uses. The engine is compiled, up to the recursion that Lean writes for a type. -/
+partial def uncompiled (env : Environment) (isMine : Name → Bool) (n : Name) : StateM (NameSet × Array Name) Unit := do
+  if (← get).1.contains n then return
+  modify fun (seen,out) => (seen.insert n,out)
+  match env.find? n with
+  | some (.ctorInfo i) => uncompiled env isMine i.induct
+  | some (.inductInfo _) => if isMine n then modify fun (seen,out) => (seen,out.push n)
+  | some c =>
+    let some value := c.value? (allowOpaque := true) | return
+    if c.isTheorem then return
+    unless isMine n || isBRecOnRecursor env n || isBRecOnRecursor env n.getPrefix do return
+    for m in value.getUsedConstants do uncompiled env isMine m
+    modify fun (seen,out) => (seen,out.push n)
+  | none => return
+
+/-- The value of `e` with functions that are compiled now. `done` are those that have been. -/
+def evaluate (isMine : Name → Bool) (done : IO.Ref NameSet) (e : Expr) : MetaM (Except String Bool) := do
+  let (_,(_,todo)) := (e.getUsedConstants.forM (uncompiled (← getEnv) isMine)).run (← done.get,#[])
+  try
+    for n in todo do
+      compile n
+      done.modify (·.insert n)
+  catch x => return .error (← x.toMessageData.toString)
+  Tactic.Trust.again e
+
+inductive Ground where
+  | logic | native | solver | sorry
+  /-- An axiom that somebody wrote down, or one of the other kinds whose check has failed, and why. -/
+  | other (why : String)
+
+/-- What an axiom is, checked now. -/
+def ground (isMine : Name → Bool) (done : IO.Ref NameSet) (a : Name) : MetaM Ground := do
+  if logic.contains a then return .logic
+  if a == ``sorryAx then return .sorry
+  let type := (← getConstInfo a).type
+  if let some e := Tactic.Trust.computed type then
+    return match ← evaluate isMine done e with
+      | .ok true => .native
+      | .ok false => .other "a result of compiled code that evaluates to false now"
+      | .error why => .other s!"a result of compiled code that cannot be evaluated again: {why}"
+  for products in [false,true] do
+    if (← Tactic.Solver.decide type products).1 == .proved then return .solver
+  return .other "an axiom"
+
+/-! ### What they speak about -/
+
+/-- Everything that the types and values of these constants mention. -/
+partial def closure (env : Environment) (roots : List Name) (isMine : Name → Bool) : Std.HashSet Name := go {} roots
+where
+  go (seen : Std.HashSet Name) : List Name → Std.HashSet Name
+    | [] => seen
+    | n :: rest =>
+      if seen.contains n then go seen rest else
+      let seen := seen.insert n
+      if !isMine n then go seen rest else
+      match env.find? n with
+      | none => go seen rest
+      | some info =>
+        let used := info.type.getUsedConstants ++ ((info.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]
+        go seen (used.toList ++ rest)
+
+/-- The sources that the files read: the name of each specification, and that of its text. -/
+def sources (env : Environment) (mine : List Name) : List (Name × Name) := mine.filterMap fun n => do
+  let .thmInfo info ← env.find? n | none
+  let (``Eq,#[_,parsed,ok]) := info.type.getAppFnArgs | none
+  let (``Spec.parse,#[.const source _]) := parsed.getAppFnArgs | none
+  let (``Except.ok,#[_,_,.const spec _]) := ok.getAppFnArgs | none
+  return (spec,source)
+
+/-! ### The deployed contract -/
+
+/-- What is missing in a statement so that it speaks about every life of a specification, or the specification and what it
+says about a life. Definitions are unfolded as long as no life shows. -/
+partial def aboutLives (type : Expr) : MetaM (Except String (Expr × Expr)) := do
+  match type.consumeMData with
+  | .forallE x d b _ =>
+    match (← whnf d).getAppFnArgs with
+    | (``Spec.Life,#[p]) => return .ok (p,.lam x d b .default)
+    | _ => return .error "it does not begin with a life of the specification"
+  | t => match ← unfoldDefinition? t with
+    | some t => aboutLives t.headBeta
+    | none => return .error "it does not begin with a life of the specification"
+
+/-- `name.deployed`: what the theorem `name` says about every life holds for the contract behind the certificate. Its axioms are
+those of the theorem and those of the certificate, which the run that made the certificate has checked. -/
+def deploy (name certificate : Name) : MetaM (Except String Name) := do
+  let info ← getConstInfo name
+  unless info.levelParams.isEmpty do return .error "it is about any universe"
+  let (p,says) ← match ← aboutLives info.type with | .ok x => pure x | .error e => return .error e
+  let verified := mkConst certificate
+  let (``VerifiedOpen,#[_,P,init,need,_,others]) := (← inferType verified).getAppFnArgs
+    | return .error "a package of this kind is not supported yet: the code of the contract can be replaced"
+  let spec ← mkAppM ``Package.spec #[P]
+  -- Both are literals. Anything else than the same text is refused before the program comes here.
+  unless ← withTransparency .all (isDefEq spec p) do return .error "it is about another specification than the package"
+  let type := mkAppN (mkConst ``Package.Obeys) #[P,init,need,others,says]
+  let proof ← mkAppOptM ``VerifiedOpen.obeys #[none,none,none,none,none,none,verified,says,mkConst name]
+  let full := name ++ `deployed
+  addDecl (.thmDecl {name := full, levelParams := [], type, value := proof})
+  let known := (← collectAxioms name) ++ (← collectAxioms certificate) ++ logic
+  for a in ← collectAxioms full do
+    unless known.contains a do return .error s!"the last step needs {a}"
+  return .ok full
+
+def report (files : Files) (results : List Name) (certificate : Option Name) : MetaM Json := do
+  let isMine := files.constants.contains
+  let env ← getEnv
+  let mine := files.constants.toList.map (·.1) |>.filter env.contains
+  let home : Std.HashMap Name Name := files.modules.foldl (fun s (m,ns) => ns.foldl (·.insert · m) s) {}
+  let sources := sources env mine
+  let (known,done) := (← IO.mkRef ({} : Std.HashMap Name Ground),← IO.mkRef {})
+  let mut rows := #[]
+  let direct := mine.filter fun n => match env.find? n with
+    | some info => info.getUsedConstantsAsSet.contains ``sorryAx
+    | none => false
+  for n in mine.toArray.qsort (·.toString < ·.toString) do
+    let some (.thmInfo info) := env.find? n | continue
+    let some module := home[n]? | continue
+    unless results.contains module do continue
+    let mut (native,solved,other,open_) := (#[],#[],#[],false)
+    for a in ← collectAxioms n do
+      let g ← match (← known.get)[a]? with
+        | some g => pure g
+        | none => do let g ← ground isMine done a; known.modify (·.insert a g); pure g
+      match g with
+      | .logic => pure ()
+      | .native => native := native.push a
+      | .solver => solved := solved.push a
+      | .sorry => open_ := true
+      | .other why => other := other.push (a,why,toString (← ppExpr (← getConstInfo a).type))
+    let statement ← ppExpr info.type
+    let used := closure env [n] isMine
+    let about := (sources.filter fun (spec,_) => used.contains spec).map (·.1)
+    let waits := if !open_ then [] else (direct.filter fun m => m != n && used.contains m).map fun m =>
+      Json.mkObj [("name",toString (privateToUserName m)),("module",toString (home.getD m .anonymous))]
+    let mut deployed : List (String × Json) := []
+    if let some c := certificate then unless open_ || !other.isEmpty do
+      deployed := match ← deploy n c with
+        | .ok _ => [("deployed",true)]
+        | .error why => [("deployed",false),("why",why)]
+    let row : List (String × Json) := [("name",toString (privateToUserName n)),("module",toString module),
+      ("statement",statement.pretty 110),("open",open_),("waits",.arr waits.toArray),("about",toJson (about.map toString)),
+      ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
+      ("axioms",.arr (other.map fun (a,why,type) => .mkObj [("name",toString a),("why",why),("statement",type)]))]
+    rows := rows.push (.mkObj (row ++ deployed))
+  let read ← sources.mapM fun (spec,source) => do
+    let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | throwError "{source} is not a text"
+    return Json.mkObj [("spec",toString spec),("text",text)]
+  return .mkObj [("theorems",.arr rows),("sources",.arr read.toArray)]
+
+/-- What the theorems say and rest on. `results` are those of the user's modules whose theorems are listed, and `certificate` is a
+module that scripts/core.py wrote and checked, with `Certificate.verified`. -/
+unsafe def main (modules results : List Name) (certificate : Option Name) : IO Json := do
+  initSearchPath (← findSysroot)
+  let datas ← modules.mapM fun m => return (m,(← readModuleData (← findOLean m)).1)
+  let files : Files := {
+    modules := datas.map fun (m,d) => (m,d.constNames)
+    constants := datas.foldl (fun s (_,d) => (d.constNames.zip d.constants).foldl (fun s (n,c) => s.insert n c) s) {}}
+  let engine := (datas.flatMap (·.2.imports.toList)).filter (!modules.contains ·.module)
+  -- For the notations of the engine. No module of the user is imported.
+  enableInitializersExecution
+  let more : List Import := ([`Hence.Core.Theory.Deployed] ++ certificate.toList).map ({module := ·})
+  let env ← importModules (engine ++ more).toArray {} (trustLevel := 0) (loadExts := true)
+  let opened : List OpenDecl := [`Hence,`Hence.Core,`Hence.Core.Spec,`Hence.Core.Theory].map fun n => .simple n []
+  let deep := Lean.maxRecDepth.set {} 100000
+  let context : Core.Context := {fileName := "", fileMap := default, maxHeartbeats := 0, options := deep, openDecls := opened}
+  let check : MetaM Json := do addAll files; report files results (certificate.map fun _ => `Certificate.verified)
+  return (← check.run'.toIO context {env}).1
+
+end Hence.Core.Theory.Audit

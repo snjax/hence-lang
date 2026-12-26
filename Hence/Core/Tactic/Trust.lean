@@ -16,6 +16,12 @@ private unsafe def evaluated (e : Expr) : MetaM (Except MessageData Bool) :=
 
 @[implemented_by evaluated] private opaque evaluates (e : Expr) : MetaM (Except MessageData Bool)
 
+/-- The value of a closed `e`, evaluated now, or why there is none. -/
+def again (e : Expr) : MetaM (Except String Bool) := do
+  match ← evaluates e with
+  | .ok b => return .ok b
+  | .error why => return .error (← why.toString)
+
 /-- `e` if `type` says `e = true` for a closed `e`. -/
 def computed (type : Expr) : Option Expr := do
   let (``Eq,#[.const ``Bool [],e,.const ``Bool.true []]) := type.getAppFnArgs | none
