@@ -11,8 +11,8 @@ namespace Hence.Core.Spec
 /-- The new value of every entry of these tables, as far as it is known. -/
 def Solves (us : List Update) (s t : State) : List Table → Prop
   | [] => True
-  | x :: ts => Each x.keys.length (fun ks => (Asked x.name ks us → plus x.name ks us ≤ t x.name ks) ∧
-      (¬ Asked x.name ks us → t x.name ks = after us x.name ks (s x.name ks))) ∧ Solves us s t ts
+  | x :: ts => Each x.keys.length (fun ks => (Sought x.name ks us → plus x.name ks us ≤ t x.name ks) ∧
+      (¬ Sought x.name ks us → t x.name ks = after us x.name ks (s x.name ks))) ∧ Solves us s t ts
 
 /-- The state is a possible result of these updates. -/
 def Possible (p : Core.Spec) (first : Bool) (us : List Update) (s t : State) : Prop :=
@@ -74,22 +74,22 @@ theorem agree_eq {ts : List Table} {s t t' : State} (a : Beyond ts s t) (b : Bey
     exact (b T ks no).trans (a T ks no).symm
 
 theorem solves_iff {us : List Update} {s t : State} : ∀ {ts : List Table}, Solves us s t ts ↔
-    ∀ x ∈ ts, ∀ ks, ks.length = x.keys.length → (Asked x.name ks us → plus x.name ks us ≤ t x.name ks) ∧
-      (¬ Asked x.name ks us → t x.name ks = after us x.name ks (s x.name ks))
+    ∀ x ∈ ts, ∀ ks, ks.length = x.keys.length → (Sought x.name ks us → plus x.name ks us ≤ t x.name ks) ∧
+      (¬ Sought x.name ks us → t x.name ks = after us x.name ks (s x.name ks))
   | [] => by simp [Solves]
   | x :: ts => by simp [Solves,solves_iff,each_iff]
 
 theorem changes_asked {us : List Update} {s t : State} : Changes us s t ↔ ∀ T ks,
-    (Asked T ks us → plus T ks us ≤ t T ks) ∧ (¬ Asked T ks us → t T ks = after us T ks (s T ks)) := by
+    (Sought T ks us → plus T ks us ≤ t T ks) ∧ (¬ Sought T ks us → t T ks = after us T ks (s T ks)) := by
   refine forall_congr' fun T => forall_congr' fun ks => ?_
   dsimp only
   rw [credits_plus,result_after]
-  by_cases h : Asked T ks us
+  by_cases h : Sought T ks us
   · simp [(solved_asked T ks us).mpr h,h]
   · have : solved (deltas us T ks) = false := Bool.eq_false_iff.mpr fun x => h ((solved_asked T ks us).mp x)
     simp [this,h]
 
-theorem asked_mem {T : String} {ks : List Nat} : ∀ {us : List Update}, Asked T ks us → ∃ u ∈ us, u.table = T ∧ ks = u.keys
+theorem asked_mem {T : String} {ks : List Nat} : ∀ {us : List Update}, Sought T ks us → ∃ u ∈ us, u.table = T ∧ ks = u.keys
   | u :: us, h => by
     rcases h with h | h
     · exact ⟨u,List.mem_cons_self,h.2⟩
@@ -105,13 +105,13 @@ theorem changes_entries {ts : List Table} {us : List Update} {s t : State} (h : 
   rw [changes_asked,solves_iff]
   constructor
   · refine fun c => ⟨fun x _ ks _ => c x.name ks,fun T ks no => ?_⟩
-    have unasked : ¬ Asked T ks us := fun a => by obtain ⟨u,m,e⟩ := asked_mem a; exact outside no u m e
+    have unasked : ¬ Sought T ks us := fun a => by obtain ⟨u,m,e⟩ := asked_mem a; exact outside no u m e
     exact ((c T ks).2 unasked).trans (after_elsewhere (outside no))
   · rintro ⟨e,b⟩ T ks
     by_cases x : ∃ x ∈ ts, x.owns T ks
     · obtain ⟨x,m,rfl,len⟩ := x; exact e x m ks len
     · have no : ∀ x ∈ ts, ¬ x.owns T ks := fun y m o => x ⟨y,m,o⟩
-      have unasked : ¬ Asked T ks us := fun a => by obtain ⟨u,m,e⟩ := asked_mem a; exact outside no u m e
+      have unasked : ¬ Sought T ks us := fun a => by obtain ⟨u,m,e⟩ := asked_mem a; exact outside no u m e
       exact ⟨fun a => (unasked a).elim,fun _ => (b T ks no).trans (after_elsewhere (outside no)).symm⟩
 
 theorem best_here {p : Core.Spec} {first : Bool} {us : List Update} {s t : State}
@@ -151,5 +151,10 @@ theorem any_state {α : Type} {ts : List Table} {view : State → α} {raw : α 
     (back : ∀ s a, view (over ts s (raw a)) = a) (s : State) (q : α → Prop) :
     (∀ t, Beyond ts s t → q (view t)) ↔ ∀ a, q a :=
   ⟨fun h a => back s a ▸ h _ (over_beyond ts s (raw a)),fun h t _ => h (view t)⟩
+
+theorem some_state {α : Type} {ts : List Table} {view : State → α} {raw : α → State}
+    (back : ∀ s a, view (over ts s (raw a)) = a) (s : State) (q : α → Prop) :
+    (∃ t, Beyond ts s t ∧ q (view t)) ↔ ∃ a, q a :=
+  ⟨fun ⟨t,_,h⟩ => ⟨view t,h⟩,fun ⟨a,h⟩ => ⟨_,over_beyond ts s (raw a),(back s a).symm ▸ h⟩⟩
 
 end Hence.Core.Spec

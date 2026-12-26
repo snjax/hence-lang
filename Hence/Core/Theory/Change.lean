@@ -37,9 +37,9 @@ where
       | .add _ | .sub _ | .solve _ => go rest
 
 /-- The entry is one that the updates leave to be found. -/
-def Asked (T : String) (ks : List Nat) : List Update → Prop
+def Sought (T : String) (ks : List Nat) : List Update → Prop
   | [] => False
-  | u :: us => (u.delta.known = false ∧ u.table = T ∧ ks = u.keys) ∨ Asked T ks us
+  | u :: us => (u.delta.known = false ∧ u.table = T ∧ ks = u.keys) ∨ Sought T ks us
 
 theorem deltas_cons (u : Update) (us : List Update) (T : String) (ks : List Nat) :
     deltas (u :: us) T ks = if u.table = T ∧ ks = u.keys then u.delta :: deltas us T ks else deltas us T ks := by
@@ -99,11 +99,11 @@ theorem result_after (us : List Update) (T : String) (ks : List Nat) (old : Nat)
   rw [after,← go us,result,debits_minus,credits_plus]
   cases assigned (deltas us T ks) <;> rfl
 
-theorem solved_asked (T : String) (ks : List Nat) : ∀ us, solved (deltas us T ks) = true ↔ Asked T ks us
-  | [] => by simp [deltas,solved,Asked]
+theorem solved_asked (T : String) (ks : List Nat) : ∀ us, solved (deltas us T ks) = true ↔ Sought T ks us
+  | [] => by simp [deltas,solved,Sought]
   | ⟨T',ks',d⟩ :: us => by
     have ih := solved_asked T ks us
-    rw [deltas_cons,Asked,← ih]
+    rw [deltas_cons,Sought,← ih]
     dsimp only
     split
     · next e => cases d <;> simp [solved,Delta.known,e.1,e.2]

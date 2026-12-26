@@ -9,20 +9,57 @@ states, and the theorems below give them.
 -/
 namespace Hence.Core.Spec
 
--- `hence_import` makes its model known, so that `h.now` for `h : Life Pool.spec` is a `Pool.State`.
-attribute [class] Model
-
 variable {p : Core.Spec} [M : Model p]
 
 /-- The call as `Model.History` lists it. -/
-def Call.turn (c : Call) : Model.Turn := ⟨c.ctx,c.acts⟩
+def Call.turn (c : Call) : M.Turn := ⟨c.ctx,c.acts.map (Act.seen M.view)⟩
+
+theorem entry_goes {d : Doors} {s : State} {c : Ctx} {i : Input} {xs : List Act} {o : Outcome} (h : (entry p d s c i).Goes xs o) :
+    (p.enter s c i).Goes xs o := by
+  cases d with
+  | none => exact h
+  | some ms =>
+    unfold entry Spec.reenter at h
+    dsimp only at h
+    split at h
+    · split at h
+      · next e _ => cases e; exact h
+      · exact (goes_fail.mp h).elim
+    · exact (goes_fail.mp h).elim
+
+/-- What others did while a call was waiting is a history too. So nothing has to be assumed about these calls. -/
+theorem Succeeds.others {me now : Nat} {f : Flow} {acts : List Act} {r : Outcome} (h : Succeeds p me now f acts r) :
+    ∀ x ∈ acts, ∀ t, x.left = some t → Valid p t →
+      (Beyond p.tables t x.state ∧ Valid p x.state) ∧ ∃ us, M.History (M.view t) us (M.view x.state) := by
+  induction h using Succeeds.rec (motive_1 := fun _ s t _ => Valid p s →
+      (Beyond p.tables s t ∧ Valid p t) ∧ ∃ us, M.History (M.view s) us (M.view t)) with
+  | none d s v => exact ⟨⟨.refl _ _,v⟩,[],.nil (M.valid v)⟩
+  | call c i real self time goes rest ih more v =>
+    have fair : Fair p _ := fun x m t l v => (ih x m t l v).1
+    have go := entry_goes goes.goes
+    have one := M.call v real fair (fun x m t l v => (ih x m t l v).2) go
+    have far := (enter_far M.closed v fair go).1.1
+    obtain ⟨⟨b,w⟩,us,h⟩ := more one.1
+    exact ⟨⟨far.trans b,w⟩,_,one.2.append h⟩
+  | done r => intro x m; cases m
+  | shut s a _ ih =>
+    intro x m t l v
+    rcases List.mem_cons.mp m with rfl | m
+    · cases l
+    · exact ih x m t l v
+  | window a _ _ during ih =>
+    intro x m t l v
+    rcases List.mem_cons.mp m with rfl | m
+    · cases l; exact during v
+    · exact ih x m t l v
 
 theorem Run.history {me : Nat} {s t : State} {cs : List Call} (h : Run p me s cs t) (valid : Valid p s) :
     Valid p t ∧ M.History (M.view s) (cs.map Call.turn) (M.view t) := by
   induction h with
   | nil => exact ⟨valid,.nil (M.valid valid)⟩
   | cons fits _ ih =>
-    have ⟨after,one⟩ := M.call valid fits.real fits.goes.goes
+    have others := fits.goes.others (M := M)
+    have ⟨after,one⟩ := M.call valid fits.real (fun x m t l v => (others x m t l v).1) (fun x m t l v => (others x m t l v).2) fits.goes.goes
     have ⟨last,rest⟩ := ih after
     exact ⟨last,one.append rest⟩
 
@@ -30,12 +67,15 @@ theorem Run.history {me : Nat} {s t : State} {cs : List Call} (h : Run p me s cs
 abbrev Life.start (h : Life p) : M.State := M.view h.first.state
 abbrev Life.now (h : Life p) : M.State := M.view h.state
 /-- The calls with their callers, times and what they asked other contracts. -/
-def Life.turns (h : Life p) : List Model.Turn := h.calls.map Call.turn
+def Life.turns (h : Life p) : List M.Turn := h.calls.map Call.turn
 
-theorem Life.created (h : Life p) : M.Created h.creator [] h.start := (M.birth h.born.goes).2
+private theorem Life.birth (h : Life p) : Valid p h.first.state ∧ M.Created h.creator [] h.start :=
+  M.birth (fun _ m => by cases m) h.born.goes
+
+theorem Life.created (h : Life p) : M.Created h.creator [] h.start := h.birth.2
 
 /-- All calls of a life are steps of the import. -/
-theorem Life.history (h : Life p) : M.History h.start h.turns h.now := (h.run.history (M.birth h.born.goes).1).2
+theorem Life.history (h : Life p) : M.History h.start h.turns h.now := (h.run.history h.birth.1).2
 
 theorem Life.valid (h : Life p) : M.Valid h.now := h.history.last
 
@@ -43,6 +83,12 @@ theorem Life.valid (h : Life p) : M.Valid h.now := h.history.last
 theorem Life.always {I : M.State → Prop} (h : Life p) (starts : ∀ c b, c.Real → c.self = h.me → M.Created c [] b → I b)
     (each : ∀ a c xs b, M.Valid a → M.Valid b → c.Real → M.Step a c xs b → I a → I b) : I h.now :=
   h.history.keeps each (starts _ _ h.born.real h.born.self h.created)
+
+/-- The same for a contract that lets others in while it waits, see `Model.History.keeps_during`. -/
+theorem Life.always_during {I : M.State → Prop} (h : Life p) (starts : ∀ c b, c.Real → c.self = h.me → M.Created c [] b → I b)
+    (each : ∀ a c xs b, M.Valid a → M.Valid b → c.Real → M.Step a c xs b → I a →
+      Model.Passes I xs ∧ ((∀ x ∈ xs, ∀ q, x.between = some q → I q.2) → I b)) : I h.now :=
+  h.history.keeps_during each (starts _ _ h.born.real h.born.self h.created)
 
 omit M in
 /-- Every call was made to this contract. -/

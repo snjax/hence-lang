@@ -1,4 +1,4 @@
-import Hence.Core.Theory.Reading
+import Hence.Core.Theory.Entries
 import Hence.Core.Spec.Sum
 
 /-!
