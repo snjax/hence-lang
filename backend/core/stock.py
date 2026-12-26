@@ -1451,7 +1451,7 @@ def lower(spec, gone=None, clock=None, slots=False):
     if not slots:
         s.notes = told(s, spec, gone, clock)
     program.others = () if slots else tuple(partial(lower, source, gone | {t: sums}, clock) for t, *sums in computed.candidates(spec, gone))
-    program.notes, program.tops = s.notes, share.widths(spec)
+    program.notes, program.tops = s.notes, share.widths(spec, [t["name"] for t in source["tables"] if texts.is_text(t["value"])])
     return program, s.notes
 
 

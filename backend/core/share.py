@@ -74,8 +74,9 @@ def most(e, tops):
     return {"add": a+b, "mul": a*b, "ite": max(a, b), "div": a, "mod": max(a, b)}.get(e[0])
 
 
-def widths(spec):
-    """The largest value of every table that types and invariants limit below a word."""
+def widths(spec, strings=()):
+    """The largest value of every table that types and invariants limit below a word. The length of a string has a word of its
+    own, since Lean knows no other place for it."""
     from .stock import Stock, bound_of
     from .texts import is_text
     tables = {t["name"]: t for t in spec["tables"] if not is_text(t["value"])}
@@ -99,7 +100,7 @@ def widths(spec):
         ends = [bound_of(k) for k in t["keys"]]
         if len(ends) == 1 and ends[0] is not None and ends[0] < 64:
             free = min(free, max(tops.get((n, (k,)), MAX) for k in range(ends[0]+1)))
-        if free < MAX >> 1:
+        if free < MAX >> 1 and n.rpartition(".")[0] not in strings:
             out[n] = free
     return out
 
@@ -193,6 +194,8 @@ def share(program, options):
         for x, bits in f.fields:
             homes[f.name, x] = f
             top = program.tops.get(x)
+            if program.logical and x not in program.tops:
+                bits = 256
             kinds.setdefault((f.keys, f.transient), {})[f.name, x] = min(bits, 256 if top is None else max(1, top.bit_length()))
     rename, families = {}, {n: [] for n in program.families}
     for (_, transient), fields in kinds.items():
