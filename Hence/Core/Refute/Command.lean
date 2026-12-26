@@ -1,4 +1,5 @@
 import Hence.Core.Refute.Search
+import Hence.Core.Refute.Tell
 import Hence.Core.Refute.Quote
 
 /-!
@@ -43,8 +44,9 @@ unsafe def Story.guessUnsafe {p : Core.Spec} {α : Type} (t : Story) (_ : α) (f
 def Story.guess {p : Core.Spec} {α : Type} (t : Story) (d : α) (f : Life p → α) : α :=
   if h : t.good p = true then f (t.life h) else d
 
-/-- A term for how far the statement is broken: positive exactly if it is false. `story` is the story of the life. -/
-partial def broken (story : Lean.Expr) (e : Lean.Expr) : MetaM Lean.Expr := do
+/-- A term for how far the statement is broken: positive exactly if it is false. `story` is the story of the life.
+With `met` only the premises count, and it is positive exactly if all of them hold. -/
+partial def broken (story : Lean.Expr) (e : Lean.Expr) (met : Bool := false) : MetaM Lean.Expr := do
   let int (x : Lean.Expr) : MetaM Lean.Expr := do
     if (← whnfR (← inferType x)).isConstOf ``Nat then mkAppM ``Int.ofNat #[x] else return x
   let number (x : Lean.Expr) : MetaM Bool := do
@@ -56,18 +58,22 @@ partial def broken (story : Lean.Expr) (e : Lean.Expr) : MetaM Lean.Expr := do
   | .forallE n t b bi =>
     if ← isProp t then
       if b.hasLooseBVars then throwError "the premise {t} is used in the statement behind it"
-      let rest ← broken story b
+      let rest ← broken story b met
       return ← mkAppM ``premise #[← broken story t,.lam `u (.const ``Unit []) rest .default]
-    if let .forallE _ mem rest _ := b then
+    if let (.forallE _ mem rest _,false) := (b,met) then
       if let (some ``Membership.mem, #[_,c,_,xs,.bvar 0]) := (mem.getAppFn.constName?,mem.getAppArgs) then
         if (← whnfR c).isAppOf ``List && !xs.hasLooseBVars && !rest.hasLooseBVar 0 then
           return ← withLocalDecl n bi t fun x => do
             mkAppM ``each #[xs,← mkLambdaFVars #[x] (← broken story ((rest.lowerLooseBVars 1 1).instantiate1 x))]
     withLocalDecl n bi t fun x => do
-      let f ← mkLambdaFVars #[x] (← broken story (b.instantiate1 x))
+      let f ← mkLambdaFVars #[x] (← broken story (b.instantiate1 x) met)
       let tries ← mkAppOptM ``Tried.tries #[t,none,story]
       mkAppM ``over #[tries,f]
   | _ =>
+  if met then
+    -- Behind the last premise. The name of a statement can still hide some.
+    if let some e' ← delta? e then if (← whnfCore e').isForall then return ← broken story e' met
+    return toExpr (1 : Int)
   match e.getAppFn.constName?, e.getAppArgs with
   | some ``And, #[a,b] => mkAppM ``max #[← broken story a,← broken story b]
   | some ``Or, #[a,b] => mkAppM ``min #[← broken story a,← broken story b]
@@ -126,108 +132,205 @@ def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
 
 /- ## The command -/
 
-def said (p : Played) : String :=
-  let name := match p.deed.input with
-    | .method s args => s!"{(s.splitOn "(").headD s}({", ".intercalate (args.map toString)})"
-    | _ => "a plain payment"
-  s!"  {p.deed.caller} calls {name}" ++ (if p.deed.value = 0 then "" else s!" with {p.deed.value} wei") ++
-    (if p.wait = 0 then "" else s!", {p.wait} seconds later") ++ (if p.told.isEmpty then "" else s!", others answer {", ".intercalate (p.told.toList.map toString)}") ++
-    (if p.values.isEmpty then "" else s!": {", ".intercalate (p.values.map toString)}")
-
 register_option hence.refute.seconds : Nat := {defValue := 20, descr := "how long `refute` searches"}
 register_option hence.refute.jobs : Nat := {defValue := 2, descr := "how many searches run at the same time"}
+register_option hence.refute.seed : Nat := {defValue := 0, descr := "another number gives another search"}
 
-unsafe def evalInt (e : Lean.Expr) : MetaM (Story → Int) := do evalExpr (Story → Int) (← mkArrow (.const ``Story []) (.const ``Int [])) e
-unsafe def evalTerm (e : Lean.Expr) : MetaM (Story → Lean.Expr) := do
-  evalExpr (Story → Lean.Expr) (← mkArrow (.const ``Story []) (.const ``Lean.Expr [])) e
+unsafe def evalStory (α : Type) (e type : Lean.Expr) : MetaM (Story → α) := do evalExpr (Story → α) (← mkArrow (.const ``Story []) type) e
 
-/-- Searches with several seeds at once. The first counterexample ends the others. -/
-def hunt (starts : UInt64 → Array Course) (score : Course → Int) (seconds jobs : Nat) : IO (Array Report × Array (Array Course)) := do
+/-- Searches with several seeds at once. The first find ends the others. -/
+def hunt (starts : UInt64 → Array Course) (score : Course → Int) (seconds jobs : Nat) (seed : UInt64) : IO (Array Report × Array (Array Course)) := do
   let done ← IO.mkRef false
-  let begins := (Array.range jobs).map fun k => starts k.toUInt64
+  let begins := (Array.range jobs).map fun k => starts (seed + k.toUInt64)
   let tasks ← (Array.range jobs).mapM fun k => IO.asTask (prio := .dedicated) do
-    let r ← explore {starts := begins[k]!, callers := people, score := score} k.toUInt64 (1000*seconds) done.get
+    let r ← explore {starts := begins[k]!, callers := people, score := score} (seed + k.toUInt64) (1000*seconds) done.get
     if r.line.isSome then done.set true
     return r
   let rs ← tasks.mapM fun t => do IO.ofExcept (← IO.wait t)
   return (rs,begins)
 
-unsafe def refuteUnsafe (name : Name) (ref : Syntax) (statement : Lean.Expr) : MetaM Unit := do
-  let .forallE n life body bi := (← whnf statement).cleanupAnnotations | throwErrorAt ref "expected `∀ h : Life p, …`"
-  let .app (.const ``Life _) spec := ← whnfR life | throwErrorAt ref "expected `∀ h : Life p, …` and not a statement about {life}"
-  let p ← evalExpr Core.Spec (.const ``Core.Spec []) spec
-  -- From here on the life is that of a story.
-  let guess (α : Lean.Expr) (d : Lean.Expr) (k : Lean.Expr → Lean.Expr → MetaM Lean.Expr) : MetaM Lean.Expr :=
-    withLocalDeclD `t (.const ``Story []) fun t => withLocalDecl n bi life fun h => do
-      mkLambdaFVars #[t] (← mkAppOptM ``Story.guess #[spec,α,t,d,← mkLambdaFVars #[h] (← k t h)])
-  let score ← evalInt (← guess (.const ``Int []) (toExpr (0 : Int)) fun t h => broken t (body.instantiate1 h))
-  let seconds := hence.refute.seconds.get (← getOptions)
+/-- What a search has ended with. -/
+inductive Verdict where
+  /-- The statement is false, and `name` is the theorem that says so. -/
+  | refuted (name : Name) (x : Counterexample) (ms attempts : Nat)
+  /-- Nothing was found. That does not show that the statement is true. -/
+  | nothing (ms attempts : Nat)
+  /-- The search cannot start: the statement or the contract has a form that it does not know. -/
+  | cannot (why : MessageData)
+
+/-- A statement about all lives of a contract: the contract, the type of the lives and what is said about each. -/
+structure Asked where
+  spec : Lean.Expr
+  life : Lean.Expr
+  body : Lean.Expr
+
+def asked? (statement : Lean.Expr) : MetaM (Option Asked) := do
+  let .forallE _ life body _ := (← whnf statement).cleanupAnnotations | return none
+  let .app (.const ``Life _) spec := ← whnfR life | return none
+  if spec.hasLooseBVars || spec.hasFVar then return none
+  return some ⟨spec,life,body⟩
+
+/-- `fun story => k story life`, where the life is that of the story. -/
+def Asked.guess (a : Asked) (α d : Lean.Expr) (k : Lean.Expr → Lean.Expr → MetaM Lean.Expr) : MetaM Lean.Expr :=
+  withLocalDeclD `t (.const ``Story []) fun t => withLocalDeclD `h a.life fun h => do
+    mkLambdaFVars #[t] (← mkAppOptM ``Story.guess #[a.spec,α,t,d,← mkLambdaFVars #[h] (← k t h)])
+
+def Asked.contract (a : Asked) : MetaM Core.Spec := unsafe evalExpr Core.Spec (.const ``Core.Spec []) a.spec
+
+/-- A history for which the score is positive. `none` if nothing was found. -/
+def Asked.search (a : Asked) (p : Core.Spec) (score : Story → Int) : MetaM (Except MessageData (Option (Line × Course) × Nat × Nat)) := do
+  let o ← getOptions
   let begun ← IO.monoMsNow
-  let (rs,starts) ← hunt (fun k => ((beginnings p 6).run (0x9E3779B97F4A7C15 * (k+7))).1) (fun x => score x.story) seconds (hence.refute.jobs.get (← getOptions))
+  let (rs,starts) ← hunt (fun k => ((beginnings p 6).run (0x9E3779B97F4A7C15 * (k+7))).1) (fun x => score x.story)
+    (hence.refute.seconds.get o) (hence.refute.jobs.get o) (1000 * (hence.refute.seed.get o).toUInt64)
   let took := (← IO.monoMsNow) - begun
   let attempts := (rs.map (·.attempts)).sum
   if starts.all (·.isEmpty) then
-    logWarningAt ref m!"nothing was tried, because no call of the constructor succeeds"
-    return
-  let some k := rs.findIdx? (·.line.isSome) |
-    logInfoAt ref m!"no counterexample in {took} ms and {attempts} attempts, with {(rs.map (·.kinds)).foldl max 0} kinds of situations. This does not show that the statement is true"
-    return
-  let some l := rs[k]?.bind (·.line) | return
-  let (_,x) := replay {starts := starts[k]!, callers := people, score := fun x => score x.story} l
+    return .error m!"no call of the constructor of {p.name} succeeded, so there is nothing to start from"
+  let some k := rs.findIdx? (·.line.isSome) | return .ok (none,took,attempts)
+  let some l := rs[k]?.bind (·.line) | return .ok (none,took,attempts)
+  let (l,x) := replay {starts := starts[k]!, callers := people, score := fun x => score x.story} l
+  unless x.story.good p do
+    return .error m!"the search found calls that the meaning of the specification does not accept. This is an error of Hence"
+  return .ok (some (l,x),took,attempts)
+
+def isDecidable (e : Lean.Expr) : MetaM Bool := do
+  try discard <| synthInstance (← mkAppM ``Decidable #[e]); return true catch _ => return false
+
+/-- The last claim behind all premises, with its two sides if it compares numbers. -/
+partial def Asked.claim (a : Asked) (t : Story) (e : Lean.Expr) (values : Array (Lean.Expr × Lean.Expr)) (h : Lean.Expr) :
+    MetaM (String × Option (Int × Int)) := do
+  match e with
+  | .mdata _ e => a.claim t e values h
+  | .forallE n ty b _ =>
+    if ← isProp ty then if b.hasLooseBVars then plain e else a.claim t b values h
+    else withLocalDeclD n ty fun x => a.claim t (b.instantiate1 x) values h
+  | _ =>
+    if let (some c,args) := (e.getAppFn.constName?,e.getAppArgs) then
+      if [``LE.le,``LT.lt,``Eq,``GE.ge,``GT.gt].contains c && args.size ≥ 3 then
+        if let (some x,some y) := (← side args[args.size-2]!,← side args[args.size-1]!) then
+          return (← text e,some (x,y))
+    plain e
+where
+  text (e : Lean.Expr) : MetaM String := return (← ppExpr e).pretty 100
+  plain (e : Lean.Expr) : MetaM (String × Option (Int × Int)) := return (← text e,none)
+  side (x : Lean.Expr) : MetaM (Option Int) := do
+    let x := x.replaceFVars (values.map (·.1)) (values.map (·.2))
+    if x.hasAnyFVar (· != h.fvarId!) then return none
+    let ty ← whnfR (← inferType x)
+    let x ← if ty.isConstOf ``Nat then mkAppM ``Int.ofNat #[x] else if ty.isConstOf ``Int then pure x else return none
+    let f ← a.guess (.const ``Int []) (toExpr (0 : Int)) fun _ h' => return x.replaceFVar h h'
+    return some ((← unsafe evalStory Int f (.const ``Int [])) t)
+
+/-- Searches a history that breaks the statement. With one it adds the theorem `name`, which is the negation. -/
+unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := do
+  let some a ← asked? statement | return .cannot "the statement does not begin with all histories of one contract, `∀ h : Life p, …`"
+  let p ← a.contract
+  let int := .const ``Int []
+  let score ← try evalStory Int (← a.guess int (toExpr (0 : Int)) fun t h => broken t (a.body.instantiate1 h)) int
+    catch e => return .cannot e.toMessageData
+  let (found,took,attempts) ← match ← a.search p score with
+    | .ok x => pure x
+    | .error why => return .cannot why
+  let some (_,x) := found | return .nothing took attempts
   let t := x.story
-  unless t.good p do throwErrorAt ref "the search found calls that the meaning of the specification does not accept"
   -- The proof: the statement gives this life, and there it is false.
   let story := name ++ `story
   addAndCompile <| .defnDecl {name := story, levelParams := [], type := .const ``Story [], value := toExpr t, hints := .regular 0, safety := .safe}
   let native (e : Lean.Expr) : MetaM Lean.Expr := do
     let g ← mkFreshExprSyntheticOpaqueMVar e
     let rest ← Term.TermElabM.run' <| Tactic.run g.mvarId! <| Tactic.evalTactic (← `(tactic| native_decide))
-    unless rest.isEmpty do throwErrorAt ref "the counterexample could not be checked"
+    unless rest.isEmpty do throwError "the counterexample could not be checked"
     instantiateMVars g
-  let good ← mkEq (← mkAppM ``Story.good #[spec,.const story []]) (.const ``Bool.true [])
+  let good ← mkEq (← mkAppM ``Story.good #[a.spec,.const story []]) (.const ``Bool.true [])
   let good ← mkAuxTheorem good (← native good)
-  let at_ ← mkAppOptM ``Story.life #[spec,mkConst story,good]
-  let proof ← withLocalDeclD `all statement fun all => do
+  let at_ ← mkAppOptM ``Story.life #[a.spec,mkConst story,good]
+  let (values,proof) ← withLocalDeclD `all statement fun all => do
     let mut h := mkApp all at_
-    let mut e := body.instantiate1 at_
-    let mut values := #[]
+    let mut e := a.body.instantiate1 at_
+    let mut values : Array (Name × Lean.Expr) := #[]
     repeat
       let e' := e.headBeta
       match e' with
       | .forallE n t b bi =>
+        -- The last part can be decided as a whole. Before it stand values that have to be chosen.
+        if ← isDecidable e' then e := e'; break
         if ← isProp t then
-          -- The last part can be decided as a whole. Before it stand premises of further values.
-          if (← try some <$> synthInstance (← mkAppM ``Decidable #[e']) catch _ => pure none).isSome then e := e'; break
           h := mkApp h (← mkAuxTheorem t (← native t)); e := b.instantiate1 h
         else
-          let value ← evalTerm (← withLocalDeclD `t (.const ``Story []) fun s => do
+          let term ← withLocalDeclD `t (.const ``Story []) fun s => do
             let f ← withLocalDecl n bi t fun x => do mkLambdaFVars #[x] (← broken s (b.instantiate1 x))
             let best ← mkAppM ``most #[← mkAppOptM ``Tried.tries #[t,none,s],f]
-            let quote ← withLocalDeclD `v (← mkAppM ``Prod #[.const ``Int [],t]) fun v => do
+            let quote ← withLocalDeclD `v (← mkAppM ``Prod #[int,t]) fun v => do
               mkLambdaFVars #[v] (← mkAppM ``toExpr #[← mkAppM ``Prod.snd #[v]])
-            mkLambdaFVars #[s] (← mkAppM ``Option.getD #[← mkAppM ``Option.map #[quote,best],← mkAppM ``toExpr #[toExpr (0 : Nat)]]))
-          let v := value x.story
+            mkLambdaFVars #[s] (← mkAppM ``Option.getD #[← mkAppM ``Option.map #[quote,best],← mkAppM ``toExpr #[toExpr (0 : Nat)]])
+          let v := (← evalStory Lean.Expr term (.const ``Lean.Expr [])) x.story
           values := values.push (n,v)
           h := mkApp h v; e := b.instantiate1 v
       | _ =>
-        if let some u ← if (← try some <$> synthInstance (← mkAppM ``Decidable #[e']) catch _ => pure none).isSome then pure none else Meta.unfoldDefinition? e' then e := u
-        else e := e'; break
-    let no ← mkAppM ``Not #[e]
-    let no ← mkAuxTheorem no (← native no)
+        if ← isDecidable e' then e := e'; break
+        if let some u ← Meta.unfoldDefinition? e' then e := u else throwError "this part cannot be decided: {e'}"
+    let no ← mkAuxTheorem (← mkAppM ``Not #[e]) (← native (← mkAppM ``Not #[e]))
     return (values,← mkLambdaFVars #[all] (mkApp no h))
-  let type ← mkAppM ``Not #[statement]
-  addDecl <| .thmDecl {name := name, levelParams := [], type := type, value := ← instantiateMVars proof.2}
-  let first := t.args.map toString
-  let more := proof.1.toList.map fun ((n,v) : Name × Lean.Expr) => m!", {n} = {v}"
-  logInfoAt ref <| m!"refuted in {took} ms and {attempts} attempts: broken by {l.score}{MessageData.joinSep more ""}\n  {t.creator.sender} creates {p.name}({", ".intercalate first})" ++
-    (if t.creator.value = 0 then m!"" else m!" with {t.creator.value} wei") ++ m!"\n{"\n".intercalate (x.played.toList.map said)}"
+  addDecl <| .thmDecl {name := name, levelParams := [], type := ← mkAppM ``Not #[statement], value := ← instantiateMVars proof}
+  -- The report.
+  let number? (v : Lean.Expr) : MetaM (Option Nat) := do
+    unless (← whnfR (← inferType v)).isConstOf ``Nat do return none
+    return some (← evalExpr Nat (.const ``Nat []) v)
+  let numbers ← values.mapM fun (n,v) => return (n.eraseMacroScopes.toString,← number? v,(← ppExpr v).pretty)
+  let people := t.entries.map (·.ctx.sender) ++ [t.creator.sender]
+  let given_ := numbers.toList.filterMap fun (n,v,_) => v.bind fun v => if people.contains v then some (v,n) else none
+  let ns := t.names p given_
+  let (claim,sides) ← withLocalDeclD `h a.life fun h => do
+    let rec go (e : Lean.Expr) (k : Nat) (vs : Array (Lean.Expr × Lean.Expr)) : MetaM (String × Option (Int × Int)) := do
+      match e, values[k]? with
+      | .forallE n ty b _, some (_,v) =>
+        if ← isProp ty then if b.hasLooseBVars then a.claim t e vs h else go b k vs
+        else withLocalDeclD n ty fun x => go (b.instantiate1 x) (k+1) (vs.push (x,v))
+      | _, _ => a.claim t e vs h
+    go (a.body.instantiate1 h) 0 #[]
+  -- A person is told once, by the name.
+  let said := numbers.toList.filterMap fun (n,v,s) => if v.any fun v => List.lookup v ns == some n then none else some (n,(v.bind fun v => List.lookup v ns).getD s)
+  return .refuted name ⟨p.name,t,said,t.told p ns,t.balances p ns,claim,sides⟩ took attempts
 
-@[implemented_by refuteUnsafe]
-opaque refute (name : Name) (ref : Syntax) (statement : Lean.Expr) : MetaM Unit
+@[implemented_by seekUnsafe]
+opaque seek (name : Name) (statement : Lean.Expr) : MetaM Verdict
 
+/-- Searches a history that meets all premises of the statement, with at least one call. A theorem without such a history says
+nothing. `none` if nothing was found. -/
+unsafe def meetsUnsafe (statement : Lean.Expr) : MetaM (Except MessageData (Option Counterexample)) := do
+  let some a ← asked? statement | return .error "the statement does not begin with all histories of one contract, `∀ h : Life p, …`"
+  let p ← a.contract
+  let int := .const ``Int []
+  let score ← try evalStory Int (← a.guess int (toExpr (0 : Int)) fun t h => broken t (a.body.instantiate1 h) (met := true)) int
+    catch e => return .error e.toMessageData
+  match ← a.search p fun t => if t.entries.isEmpty then min 0 (score t) else score t with
+  | .error why => return .error why
+  | .ok (none,_) => return .ok none
+  | .ok (some (_,x),_) =>
+    let t := x.story
+    let ns := t.names p []
+    return .ok (some ⟨p.name,t,[],t.told p ns,t.balances p ns,"",none⟩)
+
+@[implemented_by meetsUnsafe]
+opaque meets (statement : Lean.Expr) : MetaM (Except MessageData (Option Counterexample))
+
+/-- `refute name : statement` adds the theorem `name : ¬ statement`, if a history is found that breaks it. -/
 elab "refute " name:ident " : " t:term : command => Command.liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
   let e ← Term.elabType t
   Term.synthesizeSyntheticMVarsNoPostponing
-  refute ((← getCurrNamespace) ++ name.getId) name (← instantiateMVars e)
+  match ← seek ((← getCurrNamespace) ++ name.getId) (← instantiateMVars e) with
+  | .refuted _ x ms _ => logInfoAt name m!"false, found in {ms} ms\n{x.text}"
+  | .nothing ms n => logInfoAt name m!"no counterexample in {ms} ms and {n} attempts. This does not show that the statement is true"
+  | .cannot why => logErrorAt name why
+
+/-- `meets statement` shows a history that fulfils its premises. -/
+elab "meets " t:term : command => Command.liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+  let e ← Term.elabType t
+  Term.synthesizeSyntheticMVarsNoPostponing
+  match ← meets (← instantiateMVars e) with
+  | .ok (some x) => logInfoAt t m!"the premises can be met\n{x.text}"
+  | .ok none => logWarningAt t "no history was found that meets the premises. If there is none, the statement says nothing"
+  | .error why => logErrorAt t why
 
 end Hence.Core.Refute

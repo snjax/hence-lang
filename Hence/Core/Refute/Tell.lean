@@ -1,0 +1,171 @@
+import Hence.Core.Refute.Search
+import Lean.Data.Json
+
+/-!
+Tells a counterexample in the words of the source: who calls which method with which arguments, what everybody has
+before and after, and the lines. Addresses get names. A token is named after the field that holds it.
+-/
+namespace Hence.Core.Refute
+open Lean Spec
+
+/-- The names of addresses in a report. -/
+abbrev Names := List (Nat × String)
+
+def Names.of (ns : Names) (a : Nat) : String := (ns.lookup a).getD (toString a)
+
+def Story.last' (t : Story) : Store := Story.last t.first t.entries
+
+/-- Fields without a key that hold an address, and arguments of the constructor. -/
+def fieldNames (p : Core.Spec) (t : Story) : Names :=
+  let fields := p.tables.filterMap fun (x : Spec.Table) =>
+    if x.value == .address && x.keys.isEmpty then
+      let v := t.last'.state x.name []
+      if v = 0 then none else some (v,x.name)
+    else none
+  let args := (flat p.creation.inputs).zip t.args |>.filterMap fun (s,v) => if s.ty == .address && v != 0 then some (v,s.name) else none
+  fields ++ args
+
+/-- `stands` are names that the statement itself has for somebody. -/
+def Story.names (p : Core.Spec) (t : Story) (stands : Names) : Names := Id.run do
+  let senders := (t.entries.map (·.ctx.sender) ++ [t.creator.sender]).eraseDups
+  let mut out : Names := [(t.creator.self,p.name)]
+  for (a,x) in stands do
+    if senders.contains a && (out.lookup a).isNone then out := out ++ [(a,x)]
+  let mut free := ["Alice","Bob","Carol","Dave","Eve"].filter fun x => !stands.any (·.2 == x)
+  for a in senders do
+    if (out.lookup a).isSome then continue
+    out := out ++ [(a,free.headD s!"account {a}")]
+    free := free.tail
+  for (a,x) in fieldNames p t do
+    if (out.lookup a).isNone then out := out ++ [(a,x)]
+  return out
+
+/-- Amounts that move in one entry, in their order: asset, from, to, amount. Ether is the asset zero. -/
+def Entry.moves (e : Entry) : List (Nat × Nat × Nat × Nat) :=
+  (if e.ctx.value = 0 then [] else [(0,e.ctx.sender,e.ctx.self,e.ctx.value)]) ++ e.calls.filterMap fun x => match x.request with
+    | .send a v => if v = 0 then none else some (0,e.ctx.self,a,v)
+    | .call a _ sig args _ => match sig.name, args with
+      | "transfer", [b,n] => some (a,e.ctx.self,b,n)
+      | "transferFrom", [b,c,n] => some (a,b,c,n)
+      | _, _ => none
+    | _ => none
+
+/-- What somebody needs of an asset at the start to make all payments, and what is there at the end. -/
+def Story.wealth (t : Story) (asset who : Nat) : Nat × Nat := Id.run do
+  let start : Entry := ⟨t.creator,.plain,[],[],[],[],[],[]⟩
+  let mut now : Int := 0
+  let mut low : Int := 0
+  for (a,b,c,n) in (start :: t.entries).flatMap (·.moves) do
+    if a ≠ asset then continue
+    if b = who then now := now-n
+    low := min low now
+    if c = who then now := now+n
+  return ((-low).toNat,(now-low).toNat)
+
+/-- One line of the table of balances: whose, of what, before and after. -/
+structure Balance where
+  who : String
+  what : String
+  before : Nat
+  after : Nat
+
+def ethers : Names := [(0,"ether")]
+
+def Story.balances (p : Core.Spec) (t : Story) (ns : Names) : List Balance := Id.run do
+  let moved := t.entries.flatMap (·.moves) |>.map (·.1) |>.eraseDups
+  let assets := (if t.creator.value ≠ 0 && !moved.contains 0 then [0] else []) ++ moved
+  let people := (t.entries.map (·.ctx.sender) ++ [t.creator.sender]).eraseDups
+  let mut out := []
+  for who in people ++ [t.creator.self] do
+    for a in assets do
+      let (x,y) := t.wealth a who
+      if x ≠ 0 || y ≠ 0 then out := out ++ [⟨ns.of who,(ethers ++ ns).of a,x,y⟩]
+    -- What the contract itself keeps for somebody.
+    for f in p.tables do
+      if f.keys == [.address] && f.value != .address then
+        let (x,y) := (t.first.state f.name [who],t.last'.state f.name [who])
+        if x ≠ 0 || y ≠ 0 then out := out ++ [⟨ns.of who,f.name,x,y⟩]
+  return out
+
+/-- One transaction for a reader. -/
+structure Told where
+  who : String
+  method : String
+  /-- The arguments with their names. -/
+  args : List (String × String)
+  value : Nat
+  time : Nat
+  /-- The line of the method in the joined source. -/
+  line : Nat
+  results : List Nat
+  /-- What other contracts answered, except to payments: contract, method and answers. -/
+  answers : List (String × String × List Nat)
+
+def shown (ns : Names) (s : Slot) (n : Nat) : String :=
+  if s.ty == .address then ns.of n else if s.ty == .bool then (if n = 0 then "false" else "true") else toString n
+
+def heard (ns : Names) (xs : List Heard) : List (String × String × List Nat) := xs.filterMap fun x => match x.request, x.reply with
+  | .call a _ sig _ _, .returned vs => if ["transfer","transferFrom","approve"].contains sig.name then none else some (ns.of a,sig.name,vs)
+  | _, _ => none
+
+def named (m : Method) (ns : Names) (args : List Nat) : List (String × String) :=
+  ((flat m.inputs).zip args).map fun (s,n) => (s.name,shown ns s n)
+
+def Story.told (p : Core.Spec) (t : Story) (ns : Names) : List Told :=
+  ⟨ns.of t.creator.sender,"constructor",named p.creation ns t.args,t.creator.value,t.creator.time,p.creation.line,[],[]⟩ ::
+  t.entries.map fun e =>
+    let (m,args) : Option Method × List Nat := match e.input with
+      | .method s args => (p.methods.find? (Method.canonical · == s),args)
+      | _ => (p.receive,[])
+    ⟨ns.of e.ctx.sender,(m.map Method.name).getD "a payment",(m.map (named · ns args)).getD [],e.ctx.value,e.ctx.time,(m.map Method.line).getD 0,
+      e.values,heard ns e.calls⟩
+
+/-- A statement that is false, with the history that shows it. -/
+structure Counterexample where
+  contract : String
+  story : Story
+  /-- What the statement's own variables stand for. -/
+  stands : List (String × String)
+  calls : List Told
+  balances : List Balance
+  /-- The part of the statement that is false, and what its two sides are here. -/
+  claim : String
+  sides : Option (Int × Int)
+
+def Counterexample.broken (x : Counterexample) : String :=
+  s!"{x.claim}" ++ match x.sides with | some (a,b) => s!", but here the left side is {a} and the right side {b}" | none => " does not hold"
+
+def Counterexample.text (x : Counterexample) : String := Id.run do
+  let mut out := #[]
+  unless x.stands.isEmpty do out := out.push s!"  for {", ".intercalate (x.stands.map fun (n,v) => s!"{n} = {v}")}"
+  let mut time := x.story.creator.time
+  let mut k := 0
+  for c in x.calls do
+    let args := ", ".intercalate (c.args.map fun (n,v) => if n.isEmpty then v else s!"{n} = {v}")
+    out := out.push <| "  " ++ (if k = 0 then s!"{c.who} creates {x.contract}({args})" else s!"{k}. {c.who} calls {c.method}({args})") ++
+      (if c.value = 0 then "" else s!" with {c.value} wei") ++ (if c.time > time then s!", {c.time - time} seconds later" else "") ++
+      (if c.results.isEmpty then "" else s!" and gets {", ".intercalate (c.results.map toString)}") ++
+      (if c.line = 0 then "" else s!"  (line {c.line})")
+    for (a,m,vs) in c.answers.eraseDups do out := out.push s!"       {a}.{m} answers {", ".intercalate (vs.map toString)}"
+    time := c.time
+    k := k+1
+  unless x.balances.isEmpty do
+    out := out.push "  before and after:"
+    for b in x.balances do out := out.push s!"    {b.who}: {b.what} {b.before} → {b.after}"
+  unless x.claim.isEmpty do out := out.push s!"  broken: {x.broken}"
+  return "\n".intercalate out.toList
+
+/-- Numbers are strings, since readers of JSON lose digits. -/
+def Counterexample.json (x : Counterexample) (theorem_ : String) : Json :=
+  let num (n : Nat) : Json := .str (toString n)
+  .mkObj [("theorem",theorem_),("contract",x.contract),
+    ("given",.arr (x.stands.map fun (n,v) => .arr #[.str n,.str v]).toArray),
+    ("calls",.arr (x.calls.map fun c => .mkObj [("contract",x.contract),("caller",c.who),("method",c.method),
+      ("args",.arr (c.args.map fun (n,v) => .arr #[.str n,.str v]).toArray),("value",num c.value),("time",num c.time),("line",.num c.line),
+      ("results",.arr (c.results.map num).toArray),
+      ("answers",.arr (c.answers.map fun (a,m,vs) => .arr #[.str a,.str m,.arr (vs.map num).toArray]).toArray)]).toArray),
+    ("balances",.arr (x.balances.map fun b => .arr #[.str b.who,.str b.what,num b.before,num b.after]).toArray),
+    ("claim",x.claim),("sides",match x.sides with | some (a,b) => .arr #[.str (toString a),.str (toString b)] | none => .null),
+    ("broken",x.broken),("replayed",.bool true)]
+
+end Hence.Core.Refute

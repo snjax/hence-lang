@@ -349,19 +349,28 @@ def round (a : Arena) (l : Line) : Line := Id.run do
     let before := l.moves
     -- All large numbers together, since they often belong together.
     for d in [10^12,1000,10,2] do
-      let less : Amount → Amount | .lit n => .lit (if n < 10 then n else n/d) | a => a
-      let (l',_) := replay a {l with moves := l.moves.map fun m => {m with value := less m.value, args := m.args.map less}}
+      let less : Amount → Amount
+        | .lit n => .lit (if n < 10 then n else n/d)
+        | a => a
+      let (l',_) := replay a {l with moves := l.moves.map fun m => {m with value := less m.value, args := m.args.map less, told := m.told.map less}}
       if l'.score > 0 && l'.moves.size = l.moves.size then l := l'
     for i in [0:l.moves.size] do
       let some first := l.moves[i]? | continue
       if first.wait != 0 then
         let (l',_) := replay a {l with moves := l.moves.set! i {first with wait := 0}}
         if l'.score > 0 && l'.moves.size = l.moves.size then l := l'
-      for k in [0:first.args.size+1] do
+      if !first.told.isEmpty then
+        let (l',_) := replay a {l with moves := l.moves.set! i {first with told := #[]}}
+        if l'.score > 0 && l'.moves.size = l.moves.size then l := l'
+      -- The arguments, the ether and the answers of others.
+      let count := first.args.size
+      for k in [0:count+1+first.told.size] do
         let some m := l.moves[i]? | continue
-        let .lit n := (if k < m.args.size then m.args[k]! else m.value) | continue
+        let .lit n := (if k < count then m.args[k]! else if k = count then m.value else m.told[k-count-1]?.getD (.lit 0)) | continue
         for c in simpler n do
-          let (l',_) := replay a {l with moves := l.moves.set! i (if k < m.args.size then {m with args := m.args.set! k (.lit c)} else {m with value := .lit c})}
+          let m' := if k < count then {m with args := m.args.set! k (.lit c)} else if k = count then {m with value := .lit c}
+            else {m with told := m.told.set! (k-count-1) (.lit c)}
+          let (l',_) := replay a {l with moves := l.moves.set! i m'}
           if l'.score > 0 && l'.moves.size = l.moves.size then l := l'; break
     if l.moves == before then break
   return l
