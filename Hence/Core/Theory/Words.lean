@@ -12,15 +12,15 @@ abbrev Address := Nat
 /-- Some accounts that act together. One person can have many. -/
 abbrev Group := List Address
 /-- Ether is counted like a token. No token has this address. -/
-def ether : Address := 0
+abbrev ether : Address := 0
 
 /-- The call was made by one of these accounts. -/
 abbrev Call.by (c : Call) (G : Group) : Prop := c.ctx.sender ∈ G
 
-/-- What one call to a token moves to the group, less what it moves away from it. -/
+/-- What one call to a token moves to the group, less what it moves away from it. Ether can go along with any call. -/
 @[takes_for_granted "a token moves exactly the amount of each transfer that it confirms"]
 def Request.gain (G : Group) (token : Address) : Request → Int
-  | .call a _ sig args _ => if a = token then match sig.name, args with
+  | .call a v sig args _ => (if token = ether ∧ a ∈ G then (v : Int) else 0) + if a = token then match sig.name, args with
     | "transfer", [to,n] => if to ∈ G then n else 0
     | "transferFrom", [a,b,n] => (if b ∈ G then (n : Int) else 0) - if a ∈ G then n else 0
     | _, _ => 0 else 0

@@ -7,6 +7,7 @@ hence_import Coin from "core/theorems/ordinary/Coin.hence"
 hence_import Box from "core/theorems/ordinary/Box.hence"
 hence_import LeakyBox from "core/theorems/ordinary/LeakyBox.hence"
 hence_import Auction from "core/theorems/ordinary/Auction.hence"
+hence_import Gift from "core/theorems/ordinary/Gift.hence"
 hence_import Vault from "core/theorems/TokenVault.hence"
 hence_import Exchange from "../examples/core/Exchange.hence"
 
@@ -34,6 +35,8 @@ theorem keeper_pays_nothing : ∀ h : Life Box.spec, (∀ c ∈ h.calls, c.calle
 
 theorem bids_grow : ∀ h : Life Auction.spec, h.start.best ≤ h.now.best := by auto_hence
 theorem shares_of_all : ∀ h : Life Vault.spec, ∀ a : Address, h.now.Holder_shares a ≤ h.now.supply := by auto_hence
+/-- Ether that goes along with a call counts as well as ether that is sent. -/
+theorem ether_is_there : ∀ h : Life Gift.spec, ∀ G : Group, h.others G = [] → h.gain G ether + h.now.total ≤ 0 := by auto_hence
 theorem tokens_stay : ∀ h : Life Exchange.spec, h.now.token = h.start.token := by auto_hence
 
 /--
@@ -48,3 +51,9 @@ leave: could not show that this call keeps the statement
 -/
 #guard_msgs in
 theorem leaky : Solvent LeakyBox.spec LeakyBox.State.coin LeakyBox.State.owed LeakyBox.State.jar := by auto_hence
+/--
+error: not proved by induction over the calls
+grab: could not show that this call keeps the statement
+-/
+#guard_msgs in
+theorem nobody_wins_ether : ∀ h : Life Gift.spec, ∀ G : Group, h.gain G ether ≤ 0 := by auto_hence

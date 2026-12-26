@@ -1,0 +1,14 @@
+// Whoever comes first takes all ether. It goes along with a call, not as a plain payment.
+contract Gift {
+  interface Taker { payable take() }
+  endpoint Client using Taker
+  state total: uint256
+
+  external payable put() { total += paid }
+
+  external grab(to: Client) {
+    require total > 0
+    total = 0
+    call to.take() value total
+  }
+}
