@@ -143,7 +143,8 @@ UNSEEN = {text: reason for reason, texts in {
         "field ….… does not fit", "duplicate tag …", "the bank of … is not aligned", "direct storage intervals overlap",
         "a direct slot sets the forced bit", "cannot evaluate …", "…: return inside a loop of a function",
         "…: a nested conditional returns on only some paths", "no annotation for …",
-        "the options left nothing out, although such a run may not end with a theorem"],
+        "the options left nothing out, although such a run may not end with a theorem",
+        "the length of the creation code does not settle"],
     "the reader has checked what it says here": ["internal error, the property is not well formed"],
     "the driver has compared the package of the old version with its source before": [
         "the package of the old version has a table … that its source does not have", "an upgrade of packed storage is not supported yet",
