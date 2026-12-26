@@ -19,7 +19,7 @@ import core_solvers
 VAULT = (ROOT / "examples/core/Vault.hence").read_text().replace('"tokens/ERC20.hence"', '"ERC20.hence"')
 TOKEN = (ROOT / "examples/core/tokens/ERC20.hence").read_text()
 SHARE = "    Holder(caller).shares += minted\n"
-ROUNDED = "max ? { minted * (assets + 1) <= amount * (supply + 1) }", "min ? { minted * (assets + 1) >= amount * (supply + 1) }"
+ROUNDED = "max ? { minted * (assets + 1) <= amount * (supply + virtual) }", "min ? { minted * (assets + 1) >= amount * (supply + virtual) }"
 CAP = """contract Cap {
   state held, reserve: UInt
   invariant reserve <= held
@@ -150,11 +150,11 @@ def main():
     core.built("test_core_open", *core.MODULES)
     core.tactics("compiled")
 
-    price = lambda s, t: (s["assets"] + 1) * (t["supply"] + 1) <= (t["assets"] + 1) * (s["supply"] + 1)
-    call, _ = breaks("rounded in favour of the caller", 13, "nondecreasing((assets + 1) / (supply + 1))", price,
+    price = lambda s, t: (s["assets"] + 1) * (t["supply"] + 10**6) <= (t["assets"] + 1) * (s["supply"] + 10**6)
+    call, _ = breaks("rounded in favour of the caller", 15, "nondecreasing((assets + 1) / (supply + virtual))", price,
                      swapped(VAULT, *ROUNDED), "deposit(uint256)")
     assert call["amount"] > 0 and "caller" in call, call
-    breaks("a share too much", 11, "sum(Holder.shares) = supply", lambda s, t: t["Holder.shares[caller]"] <= t["supply"],
+    breaks("a share too much", 13, "sum(Holder.shares) = supply", lambda s, t: t["Holder.shares[caller]"] <= t["supply"],
            swapped(VAULT, SHARE, SHARE.replace("minted", "minted + 1")), "deposit(uint256)")
     breaks("one of two prices", 5, "nondecreasing((b + 1) / (c + 1))", lambda s, t: (s["b"] + 1) * (t["c"] + 1) <= (t["b"] + 1) * (s["c"] + 1),
            PRICES, "move(uint256)")

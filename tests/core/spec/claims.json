@@ -196,9 +196,9 @@
   "50 proved"
  ],
  "examples/core/Vault.hence": [
-  "21 proved",
-  "22 proved",
-  "23 proved"
+  "23 proved",
+  "24 proved",
+  "25 proved"
  ],
  "examples/core/external/BoundShop.hence": [
   "12 proved",
@@ -1500,6 +1500,11 @@
   "14 proved",
   "15 proved",
   "16 proved"
+ ],
+ "tests/core/theorems/OneVirtualShare.hence": [
+  "22 proved",
+  "23 proved",
+  "24 proved"
  ],
  "tests/core/unseen/DutchAuction.hence": [
   "16 proved",

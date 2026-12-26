@@ -376,13 +376,13 @@ Most of this page meets in a vault. People deposit a token and get shares, and e
   state asset: Asset
   state assets, supply: UInt
   invariant sum(Holder.shares) = supply
-  invariant assets <= limit && supply <= limit
-  invariant nondecreasing((assets + 1) / (supply + 1))
+  invariant assets <= limit && supply <= limit * virtual
+  invariant nondecreasing((assets + 1) / (supply + virtual))
 
   external deposit(amount: UInt) {
-    let minted = max ? { minted * (assets + 1) <= amount * (supply + 1) }
+    let minted = max ? { minted * (assets + 1) <= amount * (supply + virtual) }
     require minted > 0 else "too little"
-    require assets + amount <= limit && supply + minted <= limit else "full"
+    require assets + amount <= limit && supply + minted <= limit * virtual else "full"
     receive amount of asset
     assets += amount
     supply += minted
@@ -395,8 +395,10 @@ Most of this page meets in a vault. People deposit a token and get shares, and e
 The [whole file](../examples/core/Vault.hence) also has `redeem` and a method that pays in a gain. You find it in the examples that `hence examples` copies.
 
 * **Rounding.** `minted` is the greatest number of shares that is worth no more than the deposit. With `min ?` and `>=` the vault would give away a part of a share, and the build would refuse it. [Troubleshooting](troubleshooting.md#a-condition-of-the-proof-is-open) shows how this looks.
-* **The first deposit.** An empty vault has no price. `(assets + 1) / (supply + 1)` always has one, as if one share and one unit of the token were there from the beginning. Use the same formula for `minted` and for the price in the invariant.
-* **Limits.** Both fields can grow, so the vault declares `const limit = 10^30` and requires it where they grow.
+* **The first deposit.** An empty vault has no price. `(assets + 1) / (supply + virtual)` always has one, as if one unit of the token and `virtual` shares, which belong to nobody, were there from the beginning. The vault declares `const virtual = 10^6`. Use the same formula for `minted`, for `redeem` and for the price in the invariant. A share is then a millionth of what it would be with one virtual share, so show six more decimals than the token has.
+* **The inflation attack.** Whoever holds the first shares can raise their price with a gift. `minted` is rounded down, so a later depositor loses up to almost the price of one share, and a part of it goes to the attacker. With one virtual share, `(assets + 1) / (supply + 1)`, this can pay: deposit 1, give 4, four others deposit 5, 7, 8 and 10 for one share each, redeem for 6. No invariant excludes it, because that vault does what its specification says. With 10^6 virtual shares the attacker gains less than one unit of the token, under these premises: the vault was empty at the start, others make fewer than 10^6 deposits, and they neither redeem nor give. This bound is proved for steps written by hand from the formulas of the vault, not for this file, and the certificate does not contain it.
+* **A least number of shares.** An argument `least` of `deposit`, with `require minted >= least`, protects against a price that changes while the transaction waits. Alone it does not stop the attack: whoever asks the vault for the number after the gift gets the low one and accepts it.
+* **Limits.** Both fields can grow, so the vault declares `const limit = 10^30` and requires it where they grow. `supply` can become `virtual` times as large as `assets`, and so its limit is `limit * virtual`.
 * **What the vault believes.** The vault counts `amount` after the token has answered `true`. It does not ask for its own balance. A token that keeps a fee, or changes balances by itself, can leave it with less than `assets`. The certificate promises nothing about the token, unless the endpoint is `certified`.
 
 ## ABI

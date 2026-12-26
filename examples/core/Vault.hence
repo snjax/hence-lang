@@ -4,18 +4,20 @@ import "tokens/ERC20.hence"
 contract Vault {
   endpoint Asset using ERC20
   const limit = 10^30
+  // Shares that belong to nobody. They take most of a gift to an almost empty vault, so raising the price costs more than it brings.
+  const virtual = 10^6
 
   entity Holder(owner: address) { shares: UInt }
   state asset: Asset
   state assets, supply: UInt
   invariant sum(Holder.shares) = supply
-  invariant assets <= limit && supply <= limit
-  invariant nondecreasing((assets + 1) / (supply + 1))
+  invariant assets <= limit && supply <= limit * virtual
+  invariant nondecreasing((assets + 1) / (supply + virtual))
 
   external deposit(amount: UInt) {
-    let minted = max ? { minted * (assets + 1) <= amount * (supply + 1) }
+    let minted = max ? { minted * (assets + 1) <= amount * (supply + virtual) }
     require minted > 0 else "too little"
-    require assets + amount <= limit && supply + minted <= limit else "full"
+    require assets + amount <= limit && supply + minted <= limit * virtual else "full"
     receive amount of asset
     assets += amount
     supply += minted
@@ -25,7 +27,7 @@ contract Vault {
   }
 
   external redeem(units: UInt) {
-    let amount = max ? { amount * (supply + 1) <= units * (assets + 1) }
+    let amount = max ? { amount * (supply + virtual) <= units * (assets + 1) }
     Holder(caller).shares -= units
     supply -= units
     assets -= amount

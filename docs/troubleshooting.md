@@ -31,20 +31,20 @@ An open condition does not show that the contract is wrong. If the search found 
 
 ```text
 Rejected  condition
-  deposit(uint256), line 23, success 2.7
-    The call can break the invariant in line 13: nondecreasing((assets + 1) / (supply + 1))
+  deposit(uint256), line 25, success 2.7
+    The call can break the invariant in line 15: nondecreasing((assets + 1) / (supply + virtual))
     For example with
       amount = 1, caller = 0
-      supply 0 → 1, assets 1 → 2, Holder.shares[caller] 0 → 1
+      supply 0 → 333334, assets 2 → 3, Holder.shares[caller] 0 → 333334
     The search tried some facts on samples only, so check these numbers before you rely on them
     This is open in the proof:
     (s "assets" [] + 1) *
-          ((word_5 + word_2) % 1157…9936 + 1) ≤
+          ((word_5 + word_2) % 1157…9936 + 1000000) ≤
         ((amount + word_7) % 1157…9936 + 1) *
-          (s "supply" [] + 1)
+          (s "supply" [] + 1000000)
 ```
 
-Before the call the price of a share is 2, and after it 3/2. A field that keeps its value is only shown if the invariant reads it. Each number of an argument that is a list has the name `to[?]`, because the report does not know its place in the list.
+Before the call the price of a share is 3/1000000, and after it 4/1333334, which is a little less. A field that keeps its value is only shown if the invariant reads it. Each number of an argument that is a list has the name `to[?]`, because the report does not know its place in the list.
 
 The last lines are the condition as the proof has it. `s "assets" []` is the field `assets` before the call, and `s "Holder.shares" [sender]` the entry of the caller. A `word_5` is a word that the bytecode has read or computed, and the facts below the condition say which one. The long number, here shortened, is 2^256.
 
@@ -54,7 +54,7 @@ If the report shows no numbers, it says `It is not proved that the call keeps th
 import "Copy.hence"
 
 property Price of Vault {
-  nondecreasing((assets + 1) / (supply + 1))
+  nondecreasing((assets + 1) / (supply + virtual))
 }
 ```
 
