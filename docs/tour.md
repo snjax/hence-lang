@@ -95,7 +95,7 @@ contract Seats {
 sell(uint256), line 8, success 2.3
     The call can break the invariant in line 3: free + sold <= 500
     For example with
-      n = 3
+      n = 3, caller = 0
       sold 0 → 3, free 498
 ```
 
