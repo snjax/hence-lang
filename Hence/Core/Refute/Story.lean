@@ -2,8 +2,8 @@ import Hence.Core.Theory.Run
 import Hence.Core.Spec.Replay
 
 /-!
-A recorded trace is a life of the contract. The search writes a trace down as data. `Trace.good` checks it with
-numbers, and `Trace.life` makes from an accepted one the `Life` that theorems about a protocol speak of. So a statement
+A recorded story is a life of the contract. The search writes a trace down as data. `Story.good` checks it with
+numbers, and `Story.life` makes from an accepted one the `Life` that theorems about a protocol speak of. So a statement
 about all lives that is false for this one is refuted, and nobody has to trust the search.
 
 Two kinds of traces are refused: those where others change the state while a call is waiting for them, and those that
@@ -71,7 +71,7 @@ theorem fits {p : Core.Spec} {me : Nat} {before : Store} {e : Entry} (h : e.good
   exact follows_succeeds (replays_sound runs) still
 end Entry
 
-structure Trace where
+structure Story where
   creator : Ctx
   args : List Nat
   choices : List (Option Nat) := []
@@ -80,8 +80,8 @@ structure Trace where
   logs : List Log := []
   entries : List Entry
 
-namespace Trace
-def birth (t : Trace) : Record := ⟨.create t.args,t.creator,[],t.choices,[],.done t.first t.values t.logs⟩
+namespace Story
+def birth (t : Story) : Record := ⟨.create t.args,t.creator,[],t.choices,[],.done t.first t.values t.logs⟩
 
 def follows (p : Core.Spec) (me : Nat) : Store → List Entry → Bool
   | _, [] => true
@@ -98,11 +98,11 @@ theorem run {p : Core.Spec} {me : Nat} : ∀ {es : List Entry} {s : Store}, foll
     simp only [follows,Bool.and_eq_true] at h
     exact .cons (Entry.fits h.1) (run h.2)
 
-def good (p : Core.Spec) (t : Trace) : Bool :=
+def good (p : Core.Spec) (t : Story) : Bool :=
   t.creator.Real && accepts p.creation.inputs t.args && t.birth.replays p && follows p t.creator.self t.first t.entries
 
 /-- The life that an accepted trace describes. -/
-def life {p : Core.Spec} (t : Trace) (h : t.good p = true) : Life p where
+def life {p : Core.Spec} (t : Story) (h : t.good p = true) : Life p where
   me := t.creator.self
   creator := t.creator
   args := t.args
@@ -117,10 +117,10 @@ def life {p : Core.Spec} (t : Trace) (h : t.good p = true) : Life p where
   run := by
     simp only [good,Bool.and_eq_true] at h
     exact run h.2
-end Trace
+end Story
 
 /-- A statement about all lives is false if it is false for one. -/
-theorem refuted {p : Core.Spec} {Q : Life p → Prop} (t : Trace) (h : t.good p = true) (no : ¬ Q (t.life h)) : ¬ ∀ l, Q l :=
+theorem refuted {p : Core.Spec} {Q : Life p → Prop} (t : Story) (h : t.good p = true) (no : ¬ Q (t.life h)) : ¬ ∀ l, Q l :=
   fun all => no (all _)
 
 end Hence.Core.Refute

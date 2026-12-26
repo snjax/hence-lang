@@ -118,6 +118,16 @@ structure Seen where
   choices : Array (Option Nat) := #[]
   calls : Array Heard := #[]
 
+/-- Each place once, without zeros. -/
+def compact (l : Store) : Store := Id.run do
+  let mut out : Array ((String × List Nat) × Nat) := #[]
+  let mut seen : List (String × List Nat) := []
+  for (k,v) in l do
+    if seen.contains k then continue
+    seen := k :: seen
+    if v != 0 then out := out.push (k,v)
+  return out.toList
+
 private def fail {α} (why : String) : StateT Seen Run α := throw (.fail why)
 
 private def value {α} (why : String) : Option α → StateT Seen Run α
@@ -222,6 +232,7 @@ partial def method (p : Core.Spec) (first : Bool) (m : Method) (d : Deed) (door 
     let vs := out.getD []
     if !accepts m.outputs vs then fail "a result too large"
     return (← commit p first g.store g.updates,vs,g.logs) : StateT Seen Run (Store × List Nat × List Spec.Log)).run {}
+  let l := compact l
   let w := (← get).world
   let some h := w.host d.target | throw (.stuck "no such contract")
   let record : Record := ⟨door,c,store,seen.choices.toList,seen.calls.toList,.done l vs logs⟩

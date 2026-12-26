@@ -1,4 +1,5 @@
 import Hence.Core.Refute.Run
+import Hence.Core.Refute.Story
 
 /-!
 Searches a sequence of transactions that some people gain from, or that breaks another statement about a world.
@@ -81,19 +82,42 @@ structure Way where
   slots : Array Slot
   payable : Bool
 
+/-- What has happened so far: the creation of the contract at `me` and the transactions after it. -/
+structure Course where
+  me : Nat
+  birth : Record
+  world : World
+  played : Array Played := #[]
+
+instance : Inhabited World := ⟨⟨0,[],[]⟩⟩
+instance : Inhabited Course := ⟨⟨0,⟨.enter .plain,⟨0,0,0,0,0⟩,[],[],[],.fail .empty⟩,default,#[]⟩⟩
+
+/-- The course as data that a proof can use. The calls to other contracts are not a part of it. -/
+def Course.story (x : Course) : Story :=
+  let done : Record → Store × List Nat × List Spec.Log := fun r => match r.result with
+    | .done l vs logs => (l,vs,logs)
+    | .fail _ => ([],[],[])
+  let (first,values,logs) := done x.birth
+  let entries := x.played.toList.flatMap fun p => p.records.toList.filterMap fun (at_,r) =>
+    match at_ == x.me, r.door with
+    | true, .enter i => let (l,vs,logs) := done r; some ⟨r.ctx,i,r.store,r.choices,r.calls,l,vs,logs⟩
+    | _, _ => none
+  ⟨x.birth.ctx,match x.birth.door with | .create args => args | _ => [],x.birth.choices,first,values,logs,entries⟩
+
 structure Arena where
-  start : World
+  /-- Contracts right after their creation. Each attempt takes one of them. -/
+  starts : Array Course
   /-- Who sends the transactions. -/
   callers : Array Nat
   /-- Which methods somebody calls, by contract and signature. Without this everybody calls everything. -/
   may : Nat → Nat → Option String → Bool := fun _ _ _ => true
   /-- How far the statement is broken. It is refuted where this is positive. -/
-  score : World → Int
+  score : Course → Int
   /-- Other addresses that can be an argument. -/
   others : Array Nat := #[]
   longest : Nat := 6
 
-def Arena.ways (a : Arena) : Array Way := (a.start.hosts.flatMap fun (t,h) =>
+def World.ways (w : World) : Array Way := (w.hosts.flatMap fun (t,h) =>
   (h.spec.methods.filter (!·.view)).map (fun m => ⟨t,some m.canonical,(flat m.inputs).toArray,m.payable⟩)
     ++ (h.spec.receive.map fun _ => ⟨t,none,#[],true⟩).toList).toArray
 
@@ -132,9 +156,10 @@ structure Setup where
   addresses : Array Nat
 
 def Arena.setup (a : Arena) : Setup :=
-  let known := (a.start.hosts.flatMap fun (_,h) => constants h.spec).foldl (fun s n => if s.contains n then s else s.push n) #[]
-  let tokens := (a.start.purse.map (·.1.1)).foldl (fun s n => if n = 0 || s.contains n then s else s.push n) #[]
-  ⟨a,a.ways,known,a.callers ++ a.others ++ tokens ++ (a.start.hosts.map (·.1)).toArray⟩
+  let start := (a.starts[0]?.map (·.world)).getD default
+  let known := (start.hosts.flatMap fun (_,h) => constants h.spec).foldl (fun s n => if s.contains n then s else s.push n) #[]
+  let tokens := (start.purse.map (·.1.1)).foldl (fun s n => if n = 0 || s.contains n then s else s.push n) #[]
+  ⟨a,start.ways,known,a.callers ++ a.others ++ tokens ++ (start.hosts.map (·.1)).toArray⟩
 
 /-- Everything that stands in the world. What belongs to the caller comes first. -/
 def places (w : World) (who : Nat) : Array Place × Array Place := Id.run do
@@ -192,48 +217,49 @@ def Move.changed (s : Setup) (w : World) (m : Move) : Rand Move := do
   return m
 
 /-- A move that succeeds, after a few tries. -/
-def next (s : Setup) (w : World) : Rand (Option (Move × World × Played)) := do
+def next (s : Setup) (x : Course) : Rand (Option (Move × Course)) := do
   let who ← among s.arena.callers 1
   let ways := s.ways.filter fun y => s.arena.may who y.target y.method
   let some y := ways[← below ways.size]? | return none
-  let mut m ← y.move s w who
+  let mut m ← y.move s x.world who
   for _ in [0:6] do
-    match m.play w with
-    | .ok (w',p) => return some (m,w',p)
-    | .error _ => m ← m.changed s w
+    match m.play x.world with
+    | .ok (w,p) => return some (m,{x with world := w, played := x.played.push p})
+    | .error _ => m ← m.changed s x.world
   return none
 
-/-- A sequence that can be played, and how far it breaks the statement at its best point. -/
+/-- A sequence that can be played from one of the beginnings, and how far it breaks the statement. -/
 structure Line where
-  moves : Array Move
-  score : Int
+  start : Nat := 0
+  moves : Array Move := #[]
+  score : Int := 0
   deriving Repr
 
-/-- Plays the moves from the start and leaves out those that fail. The best state ends the line. -/
-def replay (a : Arena) (ms : Array Move) : Line × World := Id.run do
-  let mut w := a.start
+/-- Plays the moves and leaves out those that fail. -/
+def replay (a : Arena) (l : Line) : Line × Course := Id.run do
+  let mut x := (a.starts[l.start]?).getD a.starts[0]!
   let mut out := #[]
-  for m in ms do
-    if let .ok (w',_) := m.play w then
-      w := w'
+  for m in l.moves do
+    if let .ok (w,p) := m.play x.world then
+      x := {x with world := w, played := x.played.push p}
       out := out.push m
-  return (⟨out,a.score w⟩,w)
+  return ({l with moves := out, score := a.score x},x)
 
 /-- Appends moves as long as one of a few helps. -/
-def complete (s : Setup) (ms : Array Move) (w : World) (tries : Nat) : Rand Line := do
-  let mut ms := ms
-  let mut w := w
-  let mut best := s.arena.score w
+def complete (s : Setup) (l : Line) (x : Course) (tries : Nat) : Rand Line := do
+  let mut l := {l with score := s.arena.score x}
+  let mut x := x
   for _ in [0:4] do
-    if ms.size ≥ s.arena.longest then break
-    let mut found : Option (Move × World × Int) := none
+    if l.moves.size ≥ s.arena.longest then break
+    let mut found : Option (Line × Course) := none
     for _ in [0:tries] do
-      if let some (m,w',_) ← next s w then
-        let v := s.arena.score w'
-        if v > (match found with | some (_,_,u) => u | none => best) then found := some (m,w',v)
-    let some (m,w',v) := found | break
-    ms := ms.push m; w := w'; best := v
-  return ⟨ms,best⟩
+      if let some (m,x') ← next s x then
+        let v := s.arena.score x'
+        if v > (match found with | some (k,_) => k.score | none => l.score) then
+          found := some ({l with moves := l.moves.push m, score := v},x')
+    let some (l',x') := found | break
+    l := l'; x := x'
+  return l
 
 def tuned : Amount → Rand Amount
   | .lit n => do
@@ -258,7 +284,7 @@ def improve (s : Setup) (l : Line) (tries : Nat) : Rand Line := do
     let n ← tuned (if k < m.args.size then m.args[k]! else m.value)
     let m' := if k < m.args.size then {m with args := m.args.set! k n} else {m with value := n}
     if m' == m then continue
-    let (l',_) := replay s.arena (l.moves.set! i m')
+    let (l',_) := replay s.arena {l with moves := l.moves.set! i m'}
     if l'.score ≥ l.score then l := l'
   return l
 
@@ -268,7 +294,7 @@ def shorten (a : Arena) (l : Line) : Line := Id.run do
   let mut i := l.moves.size
   while i > 0 do
     i := i-1
-    let (l',_) := replay a (l.moves.eraseIdx! i)
+    let (l',_) := replay a {l with moves := l.moves.eraseIdx! i}
     if l'.score > 0 then
       l := l'
       i := min i l.moves.size
@@ -288,22 +314,19 @@ def round (a : Arena) (l : Line) : Line := Id.run do
       for c in [1,ten,n/ten*ten] do
         if c ≥ n then continue
         let m' := if k < m.args.size then {m with args := m.args.set! k (.lit c)} else {m with value := .lit c}
-        let (l',_) := replay a (l.moves.set! i m')
+        let (l',_) := replay a {l with moves := l.moves.set! i m'}
         if l'.score > 0 && l'.moves.size = l.moves.size then l := l'; break
   return l
 
 /-- One attempt: a random beginning, completed and improved. Good lines are kept in `pool` and changed again. -/
 def attempt (s : Setup) (pool : Array Line) : Rand Line := do
-  let mut ms := #[]
-  let mut w := s.arena.start
+  let mut (l,x) := replay s.arena {start := ← below s.arena.starts.size}
   if !pool.isEmpty && (← chance 50) then
-    let l ← among pool ⟨#[],0⟩
-    let cut ← below (l.moves.size + 1)
-    let (l,w') := replay s.arena (l.moves.extract 0 cut)
-    ms := l.moves; w := w'
-  for _ in [0:← below (s.arena.longest - ms.size)] do
-    if let some (m,w',_) ← next s w then ms := ms.push m; w := w'
-  complete s ms w 12
+    let old ← among pool {}
+    (l,x) := replay s.arena {old with moves := old.moves.extract 0 (← below (old.moves.size + 1))}
+  for _ in [0:← below (s.arena.longest - l.moves.size)] do
+    if let some (m,x') ← next s x then l := {l with moves := l.moves.push m}; x := x'
+  complete s l x 12
 
 structure Report where
   line : Option Line := none
@@ -313,6 +336,7 @@ structure Report where
 
 /-- Tries for some milliseconds. `stop` ends the search from outside. -/
 def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : IO Bool := return false) : IO Report := do
+  if a.starts.isEmpty then return {}
   let s := a.setup
   let mut g : UInt64 := 0x9E3779B97F4A7C15 * (seed + 1)
   let mut pool : Array Line := #[]
@@ -330,13 +354,5 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : IO Bool := return fal
     unless l.moves.isEmpty do
       pool := ((pool.push l).qsort (fun x y => x.score > y.score)).extract 0 24
   return {best := pool[0]?, attempts := n}
-
-/-- What a line does, with numbers instead of references. -/
-def Line.played (a : Arena) (l : Line) : Array Played := Id.run do
-  let mut w := a.start
-  let mut out := #[]
-  for m in l.moves do
-    if let .ok (w',p) := m.play w then w := w'; out := out.push p
-  return out
 
 end Hence.Core.Refute
