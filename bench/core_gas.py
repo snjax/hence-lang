@@ -42,6 +42,7 @@ from pathlib import Path
 import random
 import subprocess
 import sys
+from http.client import HTTPException
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from unittest import mock
 
@@ -397,8 +398,17 @@ def references(workload):
 
 # ---- Measurement
 
-def play(job):
-    """One image in a node of its own."""
+def play(job, tries=3):
+    """One image in a node of its own. On a full machine the node may answer too late, then a new one starts over."""
+    try:
+        return played(job)
+    except (OSError, HTTPException):
+        if tries == 1:
+            raise
+        return play(job, tries - 1)
+
+
+def played(job):
     workload, init, plan, trace = job
     import run
     run.toolchain.activate()
