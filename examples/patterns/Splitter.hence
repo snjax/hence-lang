@@ -1,0 +1,31 @@
+// Shares all ether that arrives among some people in fixed parts. Each one takes the own part at any time.
+contract Splitter {
+  enum Seat { first, second, third }
+  const parts[Seat] = [50, 30, 20]
+
+  state member: address[Seat]
+  state taken: uint256[Seat]
+
+  event Taken(Seat, UInt)
+
+  constructor(members: address[Seat]) { member = members }
+
+  receive() { }
+
+  // Everything that ever arrived.
+  function income() = self.balance + sum k in Seat { taken[k] }
+  function due(k: Seat) = income() * parts[k] / 100 - taken[k]
+
+  external view dueOf(k: Seat) = due(k)
+
+  external take(k: Seat) {
+    let amount = due(k)
+    require caller == member[k] else "not your part"
+    require amount > 0 else "nothing to take"
+    taken[k] += amount
+    send(caller, amount)
+    emit Taken(k, amount)
+  }
+
+  abi { view member, taken }
+}

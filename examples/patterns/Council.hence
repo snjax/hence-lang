@@ -1,0 +1,53 @@
+// Ether that leaves only if two of three members agree.
+contract Council {
+  enum Seat { first, second, third }
+  const NEEDED = 2
+  entity Payment(id: UInt) {
+    to: address
+    amount: uint256
+    done: bool
+  }
+  relation agrees(Payment, address): bool
+  state member: address[Seat]
+  state count: uint256
+
+  event Proposed(UInt, indexed address, UInt)
+  event Paid(UInt, indexed address, UInt)
+
+  constructor(members: address[Seat]) {
+    require members[first] != members[second] && members[second] != members[third] && members[first] != members[third] else "each member has one seat"
+    member = members
+  }
+
+  function sits(a: address) = a == member[first] || a == member[second] || a == member[third]
+  function votes(p: Payment) = sum k in Seat { if agrees(p, member[k]) then 1 else 0 }
+
+  receive() { }
+
+  external propose(to: address, amount: UInt) {
+    require sits(caller) else "not a member"
+    let p = Payment(count)
+    p.to = to
+    p.amount = amount
+    agrees(p, caller) = true
+    count += 1
+    emit Proposed(p, to, amount)
+    return count
+  }
+
+  external agree(p: Payment) {
+    require sits(caller) else "not a member"
+    require count > p && !p.done else "nothing to decide"
+    agrees(p, caller) = true
+  }
+
+  external pay(p: Payment) {
+    require count > p && !p.done else "nothing to pay"
+    require votes(p) >= NEEDED else "too few votes"
+    p.done = true
+    send(p.to, p.amount)
+    emit Paid(p, p.to, p.amount)
+  }
+
+  abi { view member, count, amountOf = Payment.amount, paid = Payment.done }
+}

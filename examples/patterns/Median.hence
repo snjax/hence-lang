@@ -1,0 +1,34 @@
+// The middle one of three prices. One reporter alone, wrong or bought, cannot move it past the other two.
+contract Median {
+  enum Source { first, second, third }
+  const OLDEST = 3600
+
+  state reporter: address[Source]
+  state reported, since: uint256[Source]
+
+  event Reported(Source, UInt)
+
+  constructor(reporters: address[Source]) {
+    require reporters[first] != reporters[second] && reporters[second] != reporters[third] && reporters[first] != reporters[third] else "three different reporters"
+    reporter = reporters
+  }
+
+  external report(from: Source, value: UInt) {
+    require caller == reporter[from] else "not the reporter"
+    require value > 0 else "no price"
+    reported[from] = value
+    since[from] = now
+    emit Reported(from, value)
+  }
+
+  function least(a: UInt, b: UInt) = if a <= b then a else b
+  function most(a: UInt, b: UInt) = if a <= b then b else a
+  function middle(a: UInt, b: UInt, c: UInt) = most(least(a, b), least(most(a, b), c))
+
+  external view price() {
+    each k in Source { require now - since[k] <= OLDEST else "an old report" }
+    return middle(reported[first], reported[second], reported[third])
+  }
+
+  abi { view reporter, reported, since }
+}

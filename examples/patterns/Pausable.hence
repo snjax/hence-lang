@@ -1,0 +1,46 @@
+// A guardian stops new deposits at once. Only the owner opens again, and nobody can stop a withdrawal.
+contract Pausable {
+  entity Saver(who: address) { balance: UInt }
+  state owner, guardian: address
+  state paused: bool
+  state held: UInt
+  invariant sum(Saver.balance) = held
+  invariant held <= 2^128
+
+  event Paused(indexed address)
+  event Opened(indexed address)
+
+  constructor(watch: address) {
+    owner = caller
+    guardian = watch
+  }
+
+  external pause() {
+    require caller == guardian || caller == owner else "not allowed"
+    paused = true
+    emit Paused(caller)
+  }
+
+  external open() {
+    require caller == owner else "not the owner"
+    paused = false
+    emit Opened(caller)
+  }
+
+  external payable deposit() {
+    require !paused else "paused"
+    require held + paid <= 2^128 else "full"
+    Saver(caller).balance += paid
+    held += paid
+  }
+
+  // No test of `paused` here.
+  external withdraw(amount: UInt) {
+    require amount <= Saver(caller).balance else "not covered"
+    Saver(caller).balance -= amount
+    held -= amount
+    send(caller, amount)
+  }
+
+  abi { view paused, balanceOf = Saver.balance }
+}

@@ -1,0 +1,61 @@
+import "../core/tokens/ERC20.hence"
+
+// A grant of tokens that is earned over time, with a cliff. The employer can stop it: what is earned until then stays earned.
+contract Vesting {
+  endpoint Asset using ERC20
+  state asset: Asset
+  state employer, person: address
+  state granted, released: uint256
+  state begin, cliff, length: UInt
+  // The time at which the employer stopped the grant. Zero: it runs.
+  state stopped: uint256
+  invariant released <= granted
+  invariant 0 < length && cliff <= length
+
+  event Released(UInt)
+  event Stopped(UInt)
+
+  constructor(token: Asset, who: address, start: UInt, wait: UInt, duration: UInt) {
+    require who != zero && duration > 0 && wait <= duration
+    asset = token
+    employer = caller
+    person = who
+    begin = start
+    cliff = wait
+    length = duration
+  }
+
+  function earned(t: UInt) =
+    if t < begin + cliff then 0
+    else if t >= begin + length then granted
+    else granted * (t - begin) / length
+
+  external view earnedAt(t: UInt) = earned(t)
+
+  external fund(amount: UInt) {
+    require caller == employer && stopped == 0 else "not allowed"
+    receive amount of asset
+    granted += amount
+  }
+
+  external release() {
+    let due = (if stopped > 0 then granted else earned(now)) - released
+    require due > 0 else "nothing to release"
+    released += due
+    pay due of asset to person
+    emit Released(due)
+  }
+
+  // What is not earned yet goes back. The rest is all that is left of the grant, so it is earned.
+  external stop() {
+    require caller == employer && stopped == 0 else "not allowed"
+    let keeps = earned(now)
+    require keeps >= released
+    stopped = now
+    pay granted - keeps of asset to employer
+    granted = keeps
+    emit Stopped(keeps)
+  }
+
+  abi { view person, granted, released, stopped }
+}

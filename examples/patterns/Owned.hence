@@ -1,0 +1,39 @@
+// One owner sets the fee. A new owner has to accept, so a mistyped address cannot lock the contract.
+contract Owned {
+  state owner, next: address
+  state fee: UInt
+  invariant owner != zero
+  invariant fee <= 1000
+
+  event Offered(indexed address, indexed address)
+  event Taken(indexed address, indexed address)
+  error NotOwner(address)
+
+  constructor() {
+    require caller != zero
+    owner = caller
+  }
+
+  transition onlyOwner() { require caller == owner else NotOwner(caller) }
+
+  external setFee(perTenThousand: UInt) {
+    onlyOwner()
+    require perTenThousand <= 1000 else "more than 10 %"
+    fee = perTenThousand
+  }
+
+  external offer(to: address) {
+    onlyOwner()
+    next = to
+    emit Offered(owner, to)
+  }
+
+  external accept() {
+    require caller == next && caller != zero else NotOwner(caller)
+    owner = caller
+    next = zero
+    emit Taken(owner, caller)
+  }
+
+  abi { view owner, next, fee }
+}

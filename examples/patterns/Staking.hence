@@ -1,0 +1,74 @@
+import "../core/tokens/ERC20.hence"
+
+// Rewards for stakers, in proportion to stake and time. The sponsor pays the rewards in advance.
+contract Staking {
+  endpoint Asset using ERC20
+  const ONE = 10^18
+
+  entity Staker(who: address) {
+    staked: UInt
+    // What a unit of stake had earned when this person was last here.
+    seen: UInt
+    earned: uint256
+  }
+  state asset, reward: Asset
+  state total: UInt
+  // Reward units that each second brings to all stakers together.
+  state rate: UInt
+  state last: uint256
+  state perUnit: UInt
+  invariant sum(Staker.staked) = total
+  invariant total <= 2^112
+  invariant rate <= 2^64
+  invariant perUnit <= 2^192
+
+  constructor(stake: Asset, pays: Asset, perSecond: UInt) {
+    require stake != pays && perSecond <= 2^64
+    asset = stake
+    reward = pays
+    rate = perSecond
+  }
+
+  function current() = if total == 0 then perUnit else perUnit + rate * (now - last) * ONE / total
+  function due(s: Staker) = s.earned + s.staked * (current() - s.seen) / ONE
+
+  transition settle(s: Staker) {
+    require current() <= 2^192
+    perUnit = current()
+    last = now
+    s.earned = due(s)
+    s.seen = current()
+  }
+
+  external view earnedBy(s: Staker) = due(s)
+
+  external stake(amount: UInt) {
+    let me = Staker(caller)
+    settle(me)
+    require total + amount <= 2^112 else "full"
+    receive amount of asset
+    me.staked += amount
+    total += amount
+  }
+
+  external unstake(amount: UInt) {
+    let me = Staker(caller)
+    settle(me)
+    require amount <= me.staked else "not covered"
+    me.staked -= amount
+    total -= amount
+    pay amount of asset
+  }
+
+  external claim() {
+    let me = Staker(caller)
+    require current() <= 2^192
+    perUnit = current()
+    last = now
+    me.earned = 0
+    me.seen = current()
+    pay due(me) of reward
+  }
+
+  abi { view stakedBy = Staker.staked, total, rate }
+}

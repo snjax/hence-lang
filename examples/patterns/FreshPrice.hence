@@ -1,0 +1,39 @@
+// Sells credits for ether at a price in dollars. An oracle knows the price of ether, and an old answer is refused.
+interface Feed {
+  view latestRoundData(): (UInt, UInt, UInt, UInt, UInt)
+}
+
+contract FreshPrice {
+  endpoint Source using Feed
+  const OLDEST = 3600
+  // A credit costs one dollar. The feed has 8 decimals.
+  const UNIT = 10^8
+
+  entity Buyer(who: address) { credits: uint256 }
+  state feed: Source
+  state treasury: address
+
+  event Bought(indexed address, UInt, UInt)
+
+  constructor(source: Source) {
+    feed = source
+    treasury = caller
+  }
+
+  external payable buy() {
+    let (round, price, started, updated, answered) = call feed.latestRoundData()
+    require price > 0 && updated <= now && now - updated <= OLDEST else "no fresh price"
+    let credits = max ? { credits * 10^18 * UNIT <= paid * price }
+    require credits > 0 else "too little"
+    Buyer(caller).credits += credits
+    send(treasury, paid)
+    emit Bought(caller, paid, credits)
+    return credits
+  }
+
+  abi {
+    view creditsOf = Buyer.credits
+    // A negative price is no answer: the call reverts.
+    Feed.latestRoundData(): (uint80, int256, uint256, uint256, uint80)
+  }
+}

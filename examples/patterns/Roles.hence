@@ -1,0 +1,35 @@
+// Each address can have several roles. The admin role gives and takes all of them, and somebody always has it.
+contract Roles {
+  enum Role { admin, minter, guardian }
+  entity Account(who: address) { has: bool[Role] }
+  state minted: uint256
+
+  event Granted(Role, indexed address)
+  event Revoked(Role, indexed address)
+  error Missing(address, Role)
+
+  constructor() { Account(caller).has[admin] = true }
+
+  transition only(role: Role) { require Account(caller).has[role] else Missing(caller, role) }
+
+  external grant(role: Role, to: address) {
+    only(admin)
+    Account(to).has[role] = true
+    emit Granted(role, to)
+  }
+
+  // An admin cannot take this role from itself, so there is always one.
+  external revoke(role: Role, from: address) {
+    only(admin)
+    require role != admin || from != caller else "somebody has to stay admin"
+    Account(from).has[role] = false
+    emit Revoked(role, from)
+  }
+
+  external mint(amount: UInt) {
+    only(minter)
+    minted += amount
+  }
+
+  abi { view hasRole = Account.has }
+}

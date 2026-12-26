@@ -1,0 +1,38 @@
+// The owner announces a new fee two days before it counts, so that everybody can leave before.
+contract Timelock {
+  const NOTICE = 2 * 86400
+  state owner: address
+  state fee, planned: UInt
+  // The time from which the planned fee can be taken over. Zero: nothing is planned.
+  state ready: uint256
+  invariant fee <= 1000 && planned <= 1000
+
+  event Planned(UInt, UInt)
+  event Changed(UInt)
+
+  constructor() { owner = caller }
+
+  external plan(newFee: UInt) {
+    require caller == owner else "not the owner"
+    require newFee <= 1000 else "more than 10 %"
+    planned = newFee
+    ready = now + NOTICE
+    emit Planned(newFee, now + NOTICE)
+  }
+
+  external cancel() {
+    require caller == owner else "not the owner"
+    ready = 0
+  }
+
+  // Anybody can carry out what was announced.
+  external change() {
+    require ready > 0 else "nothing is planned"
+    require now >= ready else "too early"
+    fee = planned
+    ready = 0
+    emit Changed(planned)
+  }
+
+  abi { view fee, planned, ready }
+}

@@ -1,0 +1,67 @@
+import "../core/tokens/TokenABI.hence"
+
+// A token with a limit. The minter creates new units up to the cap, and every holder can burn their own.
+contract Capped extends TokenABI {
+  const cap = 10^27
+  const unlimited = 2^256 - 1
+
+  entity Account(owner: address) { balance: UInt }
+  relation allowed(Account, Account): UInt
+  state supply: UInt
+  state minter: address
+  invariant sum(Account.balance) = supply
+  invariant supply <= cap
+
+  constructor() { minter = caller }
+
+  transition move(from: Account, to: Account, amount: UInt) {
+    require to != zero else ERC20InvalidReceiver(to)
+    require amount <= from.balance else ERC20InsufficientBalance(from, from.balance, amount)
+    from.balance -= amount
+    to.balance += amount
+    emit Transfer(from, to, amount)
+  }
+
+  external transfer(to: Account, amount: UInt) {
+    move(Account(caller), to, amount)
+    return true
+  }
+
+  external transferFrom(from: Account, to: Account, amount: UInt) {
+    let limit = allowed(from, Account(caller))
+    require amount <= limit else ERC20InsufficientAllowance(caller, limit, amount)
+    if limit != unlimited { allowed(from, Account(caller)) -= amount }
+    move(from, to, amount)
+    return true
+  }
+
+  external approve(spender: Account, amount: UInt) {
+    require spender != zero else ERC20InvalidSpender(spender)
+    allowed(Account(caller), spender) = amount
+    emit Approval(caller, spender, amount)
+    return true
+  }
+
+  external mint(to: Account, amount: UInt) {
+    require caller == minter else "not the minter"
+    require to != zero else ERC20InvalidReceiver(to)
+    require supply + amount <= cap else "above the cap"
+    to.balance += amount
+    supply += amount
+    emit Transfer(zero, to, amount)
+  }
+
+  external burn(amount: UInt) {
+    let me = Account(caller)
+    require amount <= me.balance else ERC20InsufficientBalance(caller, me.balance, amount)
+    me.balance -= amount
+    supply -= amount
+    emit Transfer(caller, zero, amount)
+  }
+
+  abi {
+    view name = "Capped", symbol = "CAP", decimals = 18
+    view totalSupply = supply, balanceOf = Account.balance, allowance = allowed
+    decimals(): uint8
+  }
+}

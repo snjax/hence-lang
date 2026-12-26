@@ -1,0 +1,50 @@
+import "../core/tokens/ERC20.hence"
+
+// Sells tokens at a price that falls from a high to a low one. Everybody can buy a part.
+contract FallingPrice {
+  endpoint Asset using ERC20
+  state asset: Asset
+  state seller: address
+  // Wei for a whole token of 10^18 units.
+  state high, low: UInt
+  state begin, length: UInt
+  state left: UInt
+  invariant low <= high && high <= 2^96
+  invariant left <= 2^96
+  invariant 0 < length
+
+  event Bought(indexed address, UInt, UInt)
+
+  constructor(token: Asset, highest: UInt, lowest: UInt, duration: UInt) {
+    require lowest <= highest && highest <= 2^96 && duration > 0
+    asset = token
+    seller = caller
+    high = highest
+    low = lowest
+    length = duration
+  }
+
+  external start(amount: UInt) {
+    require caller == seller && left == 0 && amount <= 2^96 else "not now"
+    receive amount of asset
+    left = amount
+    begin = now
+  }
+
+  function price() = if now >= begin + length then low else high - (high - low) * (now - begin) / length
+
+  external view currentPrice() = price()
+
+  external payable buy(amount: UInt) {
+    require amount > 0 && amount <= left else "not so many"
+    let cost = min ? { cost * 10^18 >= amount * price() }
+    require cost <= paid else "the price is higher"
+    left -= amount
+    pay amount of asset
+    send(seller, cost)
+    if paid > cost { send(caller, paid - cost) }
+    emit Bought(caller, amount, cost)
+  }
+
+  abi { view left, begin }
+}

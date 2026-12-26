@@ -1,0 +1,69 @@
+import "../core/tokens/ERC20.hence"
+
+// Sells one lot of tokens for ether to the highest bidder. Whoever is outbid takes the money back.
+contract Auction {
+  endpoint Asset using ERC20
+  // A bid in the last ten minutes leaves the others ten minutes to answer.
+  const ANSWER = 600
+
+  entity Bidder(who: address) { refund: UInt }
+  state asset: Asset
+  state seller, leader: address
+  state lot, reserve, best, refunds: UInt
+  state end: uint256
+  state open: bool
+  invariant sum(Bidder.refund) = refunds
+  invariant best + refunds <= 2^128
+
+  event Bid(indexed address, UInt)
+  event Sold(indexed address, UInt)
+
+  constructor(token: Asset, amount: UInt, lowest: UInt) {
+    require amount > 0 && lowest > 0
+    asset = token
+    seller = caller
+    lot = amount
+    reserve = lowest
+  }
+
+  external start(length: UInt) {
+    require caller == seller && end == 0 else "already started"
+    receive lot of asset
+    open = true
+    end = now + length
+  }
+
+  external payable bid() {
+    require open && now < end else "closed"
+    require paid >= reserve else "below the reserve"
+    require 100 * paid >= 105 * best else "5 % more than the best bid"
+    require paid + best + refunds <= 2^128
+    Bidder(leader).refund += best
+    refunds += best
+    best = paid
+    leader = caller
+    if now + ANSWER > end { end = now + ANSWER }
+    emit Bid(caller, paid)
+  }
+
+  external takeBack() {
+    let me = Bidder(caller)
+    require me.refund > 0 else "nothing to take"
+    me.refund = 0
+    refunds -= me.refund
+    send(caller, me.refund)
+  }
+
+  external settle() {
+    require open && now >= end else "not over"
+    open = false
+    best = 0
+    if leader == zero { pay lot of asset to seller } else {
+      pay lot of asset to leader
+      send(seller, best)
+    }
+    emit Sold(leader, best)
+  }
+
+  abi { view leader, best, end, refundOf = Bidder.refund }
+}

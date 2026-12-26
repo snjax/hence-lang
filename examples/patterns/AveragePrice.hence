@@ -1,0 +1,43 @@
+// The average price since the last time somebody looked, from a sum of price times time, as in Uniswap V2.
+contract AveragePrice {
+  const PERIOD = 3600
+  state keeper: address
+  state price: UInt
+  // The sum of price times seconds up to `last`, and what it was at the beginning of the period.
+  state total, before: uint256
+  state last, begin: uint256
+  state average: UInt
+  invariant price <= 2^128 && average <= 2^128
+  invariant before <= total
+
+  constructor(first: UInt) {
+    require first <= 2^128
+    keeper = caller
+    price = first
+    average = first
+    last = now
+    begin = now
+  }
+
+  function current() = total + price * (now - last)
+
+  external set(value: UInt) {
+    require caller == keeper && value <= 2^128 else "not allowed"
+    total = current()
+    last = now
+    price = value
+  }
+
+  external close() {
+    require now - begin >= PERIOD else "too early"
+    let mean = max ? { mean * (now - begin) <= current() - before }
+    require mean <= 2^128
+    average = mean
+    total = current()
+    last = now
+    before = current()
+    begin = now
+  }
+
+  abi { view average, price }
+}
