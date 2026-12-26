@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"scripts")]
 import core  # noqa: E402
-from backend.lift import draft, families, files, walk  # noqa: E402
+from backend.lift import draft, families, files, term, walk  # noqa: E402
 from backend.lift.declared import constants, declared, sources  # noqa: E402
 
 FOLDER = ROOT/"tests/compiled"
@@ -179,6 +179,23 @@ def named():
     return [] if len(used) == 2 and used == there else [f"types of arguments {sorted(used)}, declared {sorted(there)}"]
 
 
+def spelt():
+    """Compilers ask in several ways whether a sum or a product is a word. The draft has one, and only if the code computes the sum."""
+    op, top = term.op, term.MAX
+    a, b = ("calldataload", 4), ("calldataload", 36)
+    d = draft.Draft({"abi": []}, [], "key-slot")
+    p = draft.Path(d, {4: ("a", "uint256"), 36: ("b", "uint256")})
+    wrong = []
+    d.sums = {op("add", a, 5), op("add", a, 1)}
+    p.positive.add(a)
+    for c, truth, want in ((op("lt", op("add", a, 5), 5), False, "a + 5 < 2^256"), (op("lt", a, top-4), True, "a + 5 < 2^256"), (op("lt", top-5, a), False, "a + 5 < 2^256"),
+                           (op("eq", a, top), False, "a + 1 < 2^256"), (op("add", a, 1), True, "a + 1 < 2^256"), (op("eq", b, top), False, "b != (2^256 - 1)"),
+                           (op("lt", op("div", top, a), b), False, "a * b < 2^256")):
+        if (got := p.test(c, truth)) != want:
+            wrong.append(f"{term.show(c)} is written as {got}")
+    return wrong
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("filter", nargs="?", default="")
@@ -192,7 +209,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled()
+    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing

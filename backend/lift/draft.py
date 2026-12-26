@@ -12,7 +12,7 @@ from . import ends, families, meet, term, wide
 from .files import fails, paid, reason
 from .loops import EXACT
 from .memory import Memory, word
-from .term import WORD, mask, op, signed
+from .term import MAX, WORD, mask, op, signed
 from .walk import PLAIN, Block, nodes, related
 
 ONE = ("callvalue",)
@@ -584,6 +584,8 @@ class Path:
         if isinstance(c, int):
             return "true" if bool(c) == truth else "false"
         k = c[0]
+        if (f := self.fits(c)) is not None:
+            return f"{self.say(f[0])} + {f[1]} {'<' if truth == f[2] else '>='} 2^256"
         if k == "iszero":
             return self.test(c[1], not truth)
         if k == "sum" and wide.high(c) is None and signed(c[1]) <= 0 and all(signed(n) < 0 for _, n in c[2]):
@@ -606,6 +608,8 @@ class Path:
             half = [f"{y} >= 2^255" for y in (a, b)]
             less = f"(if {half[0]} then ({b} < 2^255 || {a} < {b}) else ({b} < 2^255 && {a} < {b}))"
             return less if truth else f"!{less}"
+        if k in ("eq", "lt") and (m := self.product(c)) is not None:
+            return f"{self.say(m[1])} * {self.say(m[2])} {'<' if truth == m[3] else '>='} 2^256"
         if k == "lt":
             w = self.wraps(c)
             if w is None and isinstance(x := c[1], tuple) and x[0] == "sum" and signed(x[1]) < 0 and any(signed(n) < 0 for _, n in x[2]):
@@ -617,8 +621,6 @@ class Path:
             if (d := self.below(c)) is not None:
                 return f"{self.say(d[0])} {'>=' if truth else '<'} {self.say(d[1])}" if d[1] != 1 else f"{self.say(d[0])} {'!=' if truth else '=='} 0"
             return f"{self.say(c[1])} {'<' if truth else '>='} {self.say(c[2])}"
-        if k == "eq" and (m := self.product(c)) is not None:
-            return f"{self.say(m[1])} * {self.say(m[2])} {'<' if truth else '>='} 2^256"
         if k == "eq":
             have = next((self.type(y) for y in c[1:] if isinstance(y, tuple)), "number")
             if isinstance(c[1], int) and have == "bool":
@@ -634,6 +636,25 @@ class Path:
             text = self.value(c)
             return text if truth else f"!{text}"
         return f"{self.say(c, have)} {'!=' if truth else '=='} {self.say(0, have)}"
+
+    def fits(self, c):
+        """The tests of x + k for a small number k: (x, k, whether C says that the sum is a word). Compilers write it as x + k < k,
+        x < 2^256 - k, x > 2^256 - 1 - k, x == 2^256 - 1 or x + 1 != 0. Only a sum that the code computes too is meant here, for
+        somebody can also want to know whether an allowance has no end."""
+        if c[0] == "iszero":
+            return (f[0], f[1], not f[2]) if isinstance(c[1], tuple) and (f := self.fits(c[1])) is not None else None
+        x, k, fits = None, 0, False
+        if c[0] == "lt" and isinstance(c[2], int):
+            x, k, fits = (op("sub", c[1], c[2]), c[2], False) if isinstance(c[1], tuple) and c[1][0] == "sum" and c[1][1] == c[2] else (c[1], WORD-c[2], True)
+        elif c[0] == "lt" and isinstance(c[1], int):
+            x, k = c[2], WORD-1-c[1]
+        elif c[0] == "eq" and MAX in c[1:]:
+            x, k = c[2] if c[1] == MAX else c[1], 1
+        elif c[0] == "sum" and c[1] == 1:
+            x, k, fits = op("sub", c, 1), 1, True
+        if not isinstance(x, tuple) or not 0 < k < 2**32 or self.width(x) < 256 or op("add", x, k) not in self.draft.sums or x[0] == "sum" and not self.whole(x):
+            return None
+        return x, k, fits
 
     def wraps(self, c):
         """The test of an addition or a subtraction for leaving the words: (True, a, b) for a + b, (False, a, b) for a - b.
@@ -690,6 +711,8 @@ class Path:
             d = op("sub", c[1], c[2])
             return d in self.positive or isinstance(d, tuple) and d[0] == "sum" and self.whole(d) and all(signed(k) > 0 for _, k in d[2]) \
                 and signed(d[1]) >= 0 and any(t in self.positive for t, _ in d[2])      # nothing is cut off, and one part is not zero
+        if (f := self.fits(c)) is not None and truth == f[2] and op("add", *f[:2]) in self.exact:
+            return True
         if c[0] == "lt" and not truth:
             w = self.wraps(c)
             return op("sub", c[1], c[2]) in self.exact and self.whole(c[1]) and self.whole(c[2]) or w is not None and op("add" if w[0] else "sub", *w[1:]) in self.exact
@@ -706,6 +729,8 @@ class Path:
             for q, b in (c[1:], c[:0:-1]):
                 if isinstance(q, tuple) and q[0] == "div" and (q[2] in self.positive or isinstance(q[2], int) and q[2]) and q[1] == op("mul", q[2], b):
                     return q[1], q[2], b, True
+        if c[0] == "lt" and isinstance(c[1], tuple) and c[1][0] == "div" and c[1][1] == MAX and (c[1][2] in self.positive or isinstance(c[1][2], int) and c[1][2]):
+            return op("mul", c[1][2], c[2]), c[1][2], c[2], False
         if c[0] != "or":
             return None
         for zero, same in (c[1:], c[:0:-1]):
@@ -717,6 +742,8 @@ class Path:
         return None
 
     def learn(self, c, truth):
+        if (f := self.fits(c)) is not None and truth == f[2]:
+            self.exact.add(op("add", *f[:2]))
         if c[0] == "slt" and all(self.width(y) < 256 for y in c[1:]):
             c = op("lt", *c[1:])
             if isinstance(c, int):
@@ -747,6 +774,8 @@ class Path:
             self.exact.add(op("mul", *h[:2]))
         if (m := self.product(c)) and truth == m[3]:
             self.exact.add(m[0])
+            if all(y if isinstance(y, int) else y in self.positive for y in m[1:3]):
+                self.positive.add(m[0])
         if c[0] not in term.TRUTH and truth:
             self.positive.add(c)
             self.exact.add(op("sub", c, 1))
@@ -982,6 +1011,7 @@ class Draft:
         out, self.behind, self.blocks, self.lets, self.parted, self.lone = [], {}, 20_000, 0, set(), {}
         tree = meet.shorter(ends.straight(meet.once(tree)))
         self.homes = homes(tree)
+        self.sums = {x for x in families.terms(tree) if x[0] == "sum" and 0 < x[1] < 2**32}
         for x in self.block(tree, Path(self, inputs), "    "):
             out += [x] if isinstance(x, str) else [f"{x[1]}let {name} = {text}" for text, name in x[0].items()]
         for i in reversed(range(len(out))):     # a value that nobody uses says nothing
