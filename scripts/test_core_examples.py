@@ -49,7 +49,7 @@ from core_mutants import encoded
 # contract stands in the same file: this test compiles the created ones from their own files. And FeeOnQuotient, whose supply
 # is always zero, so that no call can succeed.
 LEFT_OUT = {f"{x}.hence" for x in (
-    "examples/core/properties/ShareLedger", "examples/core/properties/Allocation", "examples/core/tokens/ERC20", "examples/core/tokens/FixedToken", "examples/core/tokens/TokenABI",
+    "examples/core/properties/ShareLedger", "examples/core/properties/Allocation", "examples/core/tokens/FixedToken", "examples/core/tokens/TokenABI",
     "tests/core/unseen/DeadlineEscrow",
     "tests/core/unseen/MultiSig", "tests/core/unseen/earlier/NextD", "tests/core/unseen/Raffle", "tests/core/unseen/WrappedEther",
     "tests/core/unseen/third/Council", "tests/core/unseen/third/Safes", "tests/core/unseen/causes/CreatedAtOnce",
@@ -403,12 +403,12 @@ def certified(source, options):
 
 
 def sources():
-    """Every contract that verifies, and those that the engine had not seen, whether it can prove them or not."""
+    """Every contract that verifies, and those that the engine had not seen, whether it can prove them or not. A file of interfaces has none."""
     small = [p for p, (mark, _) in core_small.sources().items() if mark == "VERIFIED"]
     found = dict.fromkeys([*CORPUS, *small, *sorted((ROOT / "examples/core").rglob("*.hence")),
                            *sorted((ROOT / "tests/core/unseen").rglob("*.hence"))])
     # The long ones first, so that no job waits for them at the end.
-    return sorted((p for p in found if str(p.relative_to(ROOT)) not in LEFT_OUT), key=lambda p: -p.stat().st_size)
+    return sorted((p for p in found if str(p.relative_to(ROOT)) not in LEFT_OUT and re.search(r"^(contract|library)\b", p.read_text(), re.M)), key=lambda p: -p.stat().st_size)
 
 
 def callees(source):

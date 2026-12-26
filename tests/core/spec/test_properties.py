@@ -377,7 +377,7 @@ def limited(tmp):
     import core
     import core_property
     path, lean = importing(tmp, LEDGER, "property P of ShareLedger { issued <= issued + assets }"), core.lean
-    with mock.patch.object(core, "lean", lambda *args: lean("-Dweak.hence.property.effort=1", *args)):
+    with mock.patch.object(core, "lean", lambda *args, **more: lean("-Dweak.hence.property.effort=1", *args, **more)):
         text = "\n".join(x for r in core_property.prove(path) for x in core_property.show(r))
     if "P of ShareLedger: open" not in text or "is not proved, because the search hit its limit, in " not in text or "fails in" in text:
         yield f"a search with a tiny budget\n    got: {text}"

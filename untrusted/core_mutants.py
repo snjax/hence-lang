@@ -730,9 +730,9 @@ def hurried(seconds):
     """From now on `core.lean` gives up after this time. `main` undoes this and the next one."""
     whole, bound = core.lean, core.BOUND
 
-    def lean(*args):
+    def lean(*args, **more):
         start = monotonic()
-        out, err, code = whole(*args)
+        out, err, code = whole(*args, **more)
         # GNU says 137, or dies as well, and others say 124. Lean can also be killed for another reason, but then earlier.
         if code == 124 or code in (137, -9) and monotonic() - start >= seconds:
             raise TimeoutError(f"after {seconds} s")
