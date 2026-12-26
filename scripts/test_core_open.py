@@ -182,7 +182,9 @@ def main():
     seats = lambda s, t: t["free"] + t["sold"] == 500
     for forgotten in ("free -= n", "sold += n"):
         breaks(f"without {forgotten}", 3, "free + sold == 500", seats, swapped(SEATS, f"    {forgotten}\n", ""), "sell(uint256)")
-    breaks("a wrong start of a computed field", 3, "free + sold == 500", seats, swapped(SEATS, "free = 500", "free = 400"), "constructor")
+    # a constructor has no state before it
+    breaks("a wrong start of a computed field", 3, "free + sold == 500", lambda s, t: s is t or t["free"] + t.get("sold", 0) == 500,
+           swapped(SEATS, "free = 500", "free = 400"), "constructor")
 
     # Two values of a field, and what the report advises
     rows, said = rejected(CAP)
