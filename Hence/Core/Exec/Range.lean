@@ -96,9 +96,9 @@ def Un.range : Un → Range → Range
 def named (path : List Fact) (i : Nat) : Option W :=
   path.findSome? fun | .name j w => if j = i then some w else none | _ => none
 
-/-- The calldata of a call is much shorter, see `Val.WF.short`. -/
+/-- Calldata and answers are much shorter, see `Val.WF.short`. -/
 def Buf.range : Buf → Range
-  | .data => (0,2^255-1)
+  | .data | .reply _ => (0,2^64-1)
   | _ => .full
 
 /-- `go` bounds the direct parts of the term. -/
@@ -499,6 +499,7 @@ theorem W.range_has (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.h
     · next b =>
       cases b with
       | data => rw [W.den]; exact ⟨Nat.zero_le _,Nat.le_sub_one_of_lt wf.short⟩
+      | reply i => rw [W.den]; exact ⟨Nat.zero_le _,Nat.le_sub_one_of_lt (wf.heard i)⟩
       | _ => exact all
     · rw [W.den]; exact Un.range_has _ (ih _)
     · rw [W.den]; exact Bin.range_has _ (ih _) (ih _) (W.den_lt wf _) (W.den_lt wf _)

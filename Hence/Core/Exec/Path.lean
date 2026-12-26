@@ -401,7 +401,7 @@ end
 /-- What the certificate needs to know about an answer. -/
 structure Answer (me : Address) (ms : List String) (p : Process) (T : Call) (b : Outcome) : Prop where
   gas : b.gasLeft ≤ T.child.gas
-  size : (World.Calls.data b.exit).length < modulus
+  size : (World.Calls.data b.exit).length < 2^64
   calm : Calm me ms p.journal (finishCall T b).journal
   peer : (finishCall T b).journal.warm T.msg.target = true
   warm : ∀ x, p.journal.warm x = true → (finishCall T b).journal.warm x = true
@@ -412,7 +412,7 @@ omit H in
 theorem Answer.failed {ms : List String} {m : Message} {b : Outcome} (sized : Sized p.journal)
     (gas : b.gasLeft ≤ (ticket p m).child.gas)
     (words : ms ≠ [] → ∀ k, k < modulus → p.journal.ledger.state.current me k < modulus)
-    (size : (World.Calls.data b.exit).length < modulus) (no : b.exit.success = false) :
+    (size : (World.Calls.data b.exit).length < 2^64) (no : b.exit.success = false) :
     Answer me ms p (ticket p m) b := by
   have j : (finishCall (ticket p m) b).journal = p.journal.touch m.target := by
     rw [finish_journal,no]; rfl
@@ -1195,7 +1195,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
           (have h := agree.holds ok.2 path; h) (Nat.succ_pos s.vars) h.bound loops (h.pays.agree agree)
         exact .short (fails sound) (by omega)
       · have small : p.env.gas-2 < modulus :=
-          Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.lt_of_le_of_lt most wf.gas)
+          Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.lt_of_le_of_lt most (Nat.lt_trans wf.gas (by decide)))
         rw [advance,ite_eq_right (by simp only [List.length_cons,size]; omega)] at sound
         have sound : step p = .next (next p 2
           ⟨p.cpu.pc+1,(p.env.gas-2) :: p.cpu.stack,p.cpu.memory⟩ p.journal) := sound
@@ -1937,7 +1937,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
       rw [note] at fair served ⊢
       have ans : Answer me [] p (ticket p m) b := by
         subst eb
-        exact .failed h.sized_here (Nat.le_refl _) (fun some_ => absurd rfl some_) (Nat.two_pow_pos 256) rfl
+        exact .failed h.sized_here (Nat.le_refl _) (fun some_ => absurd rfl some_) (Nat.two_pow_pos 64) rfl
       obtain ⟨σ,ag,stage,gone⟩ := after b b.observed ans (.inl ⟨by rw [eb],by rw [eb],deep⟩)
       have sent_ : t.sent = s.sent := same.sent
       refine Arrives.helped library ag h.told same grow (fun i m => (gone i m).imp id fun x a b => ?_)
@@ -1956,7 +1956,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
       rw [note] at fair served ⊢
       have ans : Answer me x.during p (ticket p m) b := by
         subst eb
-        refine .failed h.sized_here (Nat.le_refl _) (fun some_ => ?_) (Nat.two_pow_pos 256) rfl
+        refine .failed h.sized_here (Nat.le_refl _) (fun some_ => ?_) (Nat.two_pow_pos 64) rfl
         rcases phase with ⟨none_,_⟩ | ⟨_,_,_,_,_,_,here⟩
         · exact absurd none_ some_
         · exact here.words

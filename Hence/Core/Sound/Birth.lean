@@ -54,7 +54,7 @@ structure Lawful : Prop where
   native : World.Calls.precompile o.me = false
   funds : o.value ≤ o.world.ledger.balance o.sender
   ether : supply o.world.ledger.balance < modulus
-  gas : o.gas < modulus
+  gas : o.gas < 2^64
 
 end Order
 

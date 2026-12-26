@@ -152,7 +152,7 @@ private theorem order_ctx (apart : p.env.owner ≠ me) :
 private theorem order_lawful (apart : p.env.owner ≠ me) (code : p.journal.ledger.code me = [])
     (nonce : p.journal.ledger.nonce me = 0) (clean : p.journal.ledger.state.transient me = fun _ => 0)
     (native : precompile me = false) (funds : value ≤ p.journal.ledger.balance p.env.owner)
-    (ether : supply p.journal.ledger.balance < modulus) (fit : gas + EVM.Deployment.base c < modulus) :
+    (ether : supply p.journal.ledger.balance < modulus) (fit : gas + EVM.Deployment.base c < 2^64) :
     (order p me value gas c extra).Lawful where
   code := code
   nonce := by
@@ -166,8 +166,8 @@ private theorem order_lawful (apart : p.env.owner ≠ me) (code : p.journal.ledg
   gas := fit
 
 private theorem spare_gas {fee size : Nat} {g : Nat} (small : size ≤ 49152)
-    (len : c.length = size) (le : g + fee ≤ modulus) (dear : 32000 ≤ fee) :
-    g - g/64 + EVM.Deployment.base c < modulus := by
+    (len : c.length = size) (le : g + fee ≤ 2^64) (dear : 32000 ≤ fee) :
+    g - g/64 + EVM.Deployment.base c < 2^64 := by
   have price := base_le c
   have words : EVM.words c.length ≤ 1536 := by unfold EVM.words; omega
   rw [len] at price words
@@ -440,7 +440,7 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
     dsimp only
     omega
   have room : p.env.gas - LocalCreate.cost p.cpu.memory off size + LocalCreate.cost p.cpu.memory off size
-      ≤ modulus := by have := fit.gas; omega
+      ≤ 2^64 := by have := fit.gas; omega
   have low := spare_gas (c := EVM.slice p.cpu.memory off size) (by omega) size_ room fee
   have lawful : (order p me value' _ _ extra).Lawful :=
     order_lawful apart free'.2 free'.1 clean native (by omega) fit.ether low

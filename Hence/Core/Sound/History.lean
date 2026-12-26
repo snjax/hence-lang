@@ -498,7 +498,7 @@ def Passed (K : Lore) (asked : List Bytes) (static : Bool) (w : Chain) (l : List
 def Answered (K : Lore) (asked : List Bytes) (r : Ours) (j : State) (f : Frame) (l : List Deed)
     (a : Outcome) (s : Ours) : Prop :=
   Good K asked Nobody r j → Sane j f → (∀ C, (f.owner,C) ∈ r → f.value ≤ j.ledger.balance f.owner) → Honors K asked l →
-    Told K asked Nobody r j [] l ∧ a.gasLeft ≤ f.gas ∧ (data a.exit).length < modulus ∧
+    Told K asked Nobody r j [] l ∧ a.gasLeft ≤ f.gas ∧ (data a.exit).length < 2^64 ∧
     a.pending = (settle ⟨j,r⟩ s a).state ∧ Went K asked f.readOnly ⟨j,r⟩ (settle ⟨j,r⟩ s a) ∧
     ∀ C, (f.owner,C) ∈ r → K.In f.owner C → ∃ φ ψ vs, C.package.At asked (account f.owner j) φ ∧
       C.package.Acts asked j f φ vs a ψ
@@ -1043,7 +1043,7 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
 
 theorem Answered.others {w : Chain} (out : ∀ C, (f.owner,C) ∉ r) (steps : Passed K asked f.readOnly ⟨j,r⟩ l w)
     (post : a.pending = if a.exit.success = true then w.state else j) (gas : a.gasLeft ≤ f.gas)
-    (size : (data a.exit).length < modulus) : Answered K asked r j f l a w.ours := by
+    (size : (data a.exit).length < 2^64) : Answered K asked r j f l a w.ours := by
   intro good sane _ honors
   obtain ⟨met,went⟩ := steps good sane.ether honors
   refine ⟨met,gas,size,?_,?_,fun C m => absurd m (out C)⟩ <;> unfold settle <;> split

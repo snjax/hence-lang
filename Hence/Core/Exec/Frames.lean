@@ -331,7 +331,7 @@ variable [H : Hash] {P : Package} {N : Needs} {helps : List Help} {asked : List 
 omit H in
 theorem open_wf [H : Hash] (e : Open.Entry P asked me j f φ) : (entryVal asked j f).WF := by
   refine ⟨e.sane.gas,e.sane.value,by change f.value ≤ j.ledger.balance f.owner; rw [e.own.1]; exact e.funds,
-    fun b => ?_,e.sane.data,fun _ => Nat.two_pow_pos 256,fun _ k h => ?_,fun _ k h => ?_,
+    fun b => ?_,e.sane.data,fun _ => Nat.two_pow_pos 64,fun _ => Nat.two_pow_pos 256,fun _ k h => ?_,fun _ k h => ?_,
     fun _ => Nat.lt_of_le_of_lt (Sound.le_supply _ _) e.sane.ether⟩
   · cases b with
     | data => exact Nat.lt_trans e.sane.data (by decide)

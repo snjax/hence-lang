@@ -211,7 +211,7 @@ theorem Val.with_agree (ρ : Val) {n : Nat} (pos : 0 < n) (v : Nat) : Agree n ρ
 
 omit H in
 theorem Val.WF.with {ρ : Val} (h : ρ.WF) {n v : Nat} (small : v < modulus) : (ρ.with n v).WF := by
-  refine ⟨h.gas,h.value,h.funds,fun b => ?_,h.short,fun i => ?_,h.store,h.tstore,h.rich⟩
+  refine ⟨h.gas,h.value,h.funds,fun b => ?_,h.short,h.heard,fun i => ?_,h.store,h.tstore,h.rich⟩
   · have := h.size b
     cases b <;> exact this
   · change (if i = n then v else ρ.var i) < modulus
@@ -715,7 +715,7 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
         change ρ.frame.gas < _
         omega
       · have small : p.env.gas-2 < modulus :=
-          Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.lt_of_le_of_lt h.most wf.gas)
+          Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.lt_of_le_of_lt h.most (Nat.lt_trans wf.gas (by decide)))
         rw [advance,ite_eq_right (by simp only [List.length_cons,size]; omega)] at sound
         have sound : step p = .next (next p 2
           ⟨p.cpu.pc+1,(p.env.gas-2) :: p.cpu.stack,p.cpu.memory⟩ p.journal) := sound

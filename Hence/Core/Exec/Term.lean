@@ -131,12 +131,14 @@ end
 /-- Physical side conditions of an entered frame. None restricts a request:
 every word of the machine is below 2^256, and a call pays before it enters. -/
 structure Val.WF (ρ : Val) : Prop where
-  gas : ρ.frame.gas < modulus
+  gas : ρ.frame.gas < 2^64
   value : ρ.frame.value < modulus
   funds : ρ.frame.value ≤ ρ.base.ledger.balance ρ.frame.owner
   size : ∀ b, (ρ.buf b).length < modulus
   /-- A caller pays for the memory that the calldata comes from. -/
-  short : ρ.frame.data.length < 2^255
+  short : ρ.frame.data.length < 2^64
+  /-- A callee pays for the memory that it returns. -/
+  heard : ∀ i, (ρ.reply i).length < 2^64
   var : ∀ i, ρ.var i < modulus
   store : ∀ e k, k < modulus → ρ.store e k < modulus
   tstore : ∀ e k, k < modulus → ρ.tstore e k < modulus

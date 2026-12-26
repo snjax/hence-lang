@@ -123,6 +123,7 @@ structure Placed (o : Operands) (s : Sym) (cost : Nat) (t : Sym) where
   size : o.size.num? = some n
   output : o.out.num? = some out
   room : o.room.num? = some (32*words)
+  few : words ≤ longest
   fuel : ∃ x, s.fuel = some x ∧ o.gas = .var x
   closed : o.outside.shut s = true ∨ o.static = true ∧ s.still = true ∨ o.outside.open_ s ≠ []
   pays : o.static = true ∨ o.value.num? = some 0 ∨ .readOnly false ∈ s.path
@@ -187,11 +188,12 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
     · contradiction
     split at h
     · contradiction
+    next few =>
     obtain ⟨k,rfl⟩ : ∃ k, m = 32*k := ⟨m/32,by omega⟩
-    rw [Nat.mul_div_cancel_left k (by decide)] at h
+    rw [Nat.mul_div_cancel_left k (by decide)] at h few
     simp only [Move.call.injEq] at h
     obtain ⟨rfl,rfl⟩ := h
-    refine ⟨⟨i,n,out,k,hi,hn,ho,hm,?_,?_,?_,flat⟩,rfl,rfl,Option.eq_none_iff_forall_ne_some.mpr fun a e => here a e⟩
+    refine ⟨⟨i,n,out,k,hi,hn,ho,hm,Nat.le_of_not_lt few,?_,?_,?_,flat⟩,rfl,rfl,Option.eq_none_iff_forall_ne_some.mpr fun a e => here a e⟩
     · cases e : s.fuel with
       | none => rw [e] at fuel; exact absurd nofun fuel
       | some x => rw [e] at fuel; exact ⟨x,rfl,by simpa [eq_comm] using fuel⟩
@@ -227,7 +229,7 @@ structure Helped (o : Operands) (s : Sym) (cost guard : Nat) (law : Law) (args :
   target : o.target.num? = some aid.address
   closed : o.outside.shut s = true ∨ s.still = true
   size : call.n = 4+32*aid.inputs
-  short : call.n < 2^255
+  short : call.n < 2^64
   room : call.words = aid.outputs
   found : aid.args ((s.mem.slice 0 call.memory).slice call.i call.n) = some args
   law : law = aid.law
@@ -270,7 +272,7 @@ theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
     split at h
     · contradiction
     next long =>
-    have ⟨len,room,short⟩ : n = 4+32*a.inputs ∧ m = 32*a.outputs ∧ n < 2^255 := by omega
+    have ⟨len,room,short,few⟩ : n = 4+32*a.inputs ∧ m = 32*a.outputs ∧ n < 2^64 ∧ a.outputs ≤ longest := by omega
     subst len room
     split at h
     · contradiction
@@ -287,7 +289,7 @@ theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
       | false => rw [x] at closed; exact .inr (by simpa using closed)
     have own {k : Nat} : k + 2600 + (if o.static || o.value.num? = some 0 then 0 else 34000) = k + 2600 := by
       rw [static]; rfl
-    refine ⟨a,⟨i,_,out,a.outputs,hi,hn,ho,hm,?_,closed.imp id fun x => .inl ⟨static,x⟩,.inl static,flat⟩,here,static,some_,
+    refine ⟨a,⟨i,_,out,a.outputs,hi,hn,ho,hm,few,?_,closed.imp id fun x => .inl ⟨static,x⟩,.inl static,flat⟩,here,static,some_,
       Decidable.not_not.mp target,closed,rfl,short,rfl,found,rfl,?_,?_,rfl⟩
     · cases e : s.fuel with
       | none => rw [e] at fuel; exact absurd nofun fuel
@@ -488,23 +490,29 @@ theorem Val.hears_agree (pos : 0 < id) : Agree id ρ (ρ.hears id k ok size repl
 
 omit H in
 theorem Val.WF.hears (wf : ρ.WF) (pos : 0 < id) (a : ok < modulus) (b : size < modulus)
-    (c : reply.length < modulus) (d : rest.length < modulus)
+    (c : reply.length < 2^64) (d : rest.length < 2^64)
     (store : ∀ x, x < modulus → k.ledger.state.current ρ.frame.owner x < modulus)
     (brief : ∀ x, x < modulus → k.ledger.state.transient ρ.frame.owner x < modulus)
     (rich : k.ledger.balance ρ.frame.owner < modulus) :
     (ρ.hears id k ok size reply rest u).WF := by
   have base : (ρ.hears id k ok size reply rest u).base = ρ.base := (Val.hears_agree pos).base
-  refine ⟨wf.gas,wf.value,by rw [base]; exact wf.funds,fun b => ?_,wf.short,fun i => ?_,fun e x lt => ?_,fun e x lt => ?_,fun e => ?_⟩
+  refine ⟨wf.gas,wf.value,by rw [base]; exact wf.funds,fun b => ?_,wf.short,fun i => ?_,fun i => ?_,fun e x lt => ?_,fun e x lt => ?_,fun e => ?_⟩
   · cases b with
     | data => exact wf.size .data
     | code => unfold Val.buf; rw [base]; exact wf.size .code
     | reply i =>
       change (if i = id then reply else if i = id+1 then rest else ρ.reply i).length < _
       split
-      · exact c
+      · exact Nat.lt_trans c (by decide)
       split
-      · exact d
+      · exact Nat.lt_trans d (by decide)
       · exact wf.size (.reply i)
+  · change (if i = id then reply else if i = id+1 then rest else ρ.reply i).length < _
+    split
+    · exact c
+    split
+    · exact d
+    · exact wf.heard i
   · change (if i = id then ok else if i = id+1 then size else ρ.var i) < _
     split
     · exact a
@@ -681,6 +689,8 @@ def answer (ρ : Val) (q : Process) (ok : Bool) (u : String → List Nat → Nat
   ρ.hears s.vars q.journal (if ok then 1 else 0) (q.journal.ledger.code (o.target.address ρ)).length q.returnData
     (EVM.slice q.cpu.memory h.out (32*h.words)) u
 
+theorem words_few : 32*h.words < 2^64 := Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 32 h.few) (by decide)
+
 theorem words_lt : 32*h.words < modulus := num_lt h.room
 
 theorem fits (some_ : h.words ≠ 0) : h.out + 32*h.words ≤ h.memory := by
@@ -696,7 +706,7 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
     (calm : Calm ρ.frame.owner (o.outside.open_ s) p.journal q.journal) (u : String → List Nat → Nat)
     (peer : q.journal.warm (o.target.address ρ) = true)
     (sized : (q.journal.ledger.code (o.target.address ρ)).length < modulus)
-    (size : (World.Calls.data b.exit).length < modulus) (rich : q.journal.ledger.balance ρ.frame.owner < modulus) :
+    (size : (World.Calls.data b.exit).length < 2^64) (rich : q.journal.ledger.balance ρ.frame.owner < modulus) :
     Agree s.vars ρ (h.answer ρ q b.exit.success u) ∧ (h.answer ρ q b.exit.success u).WF ∧
       h.after.holds (h.answer ρ q b.exit.success u) ∧ At (h.answer ρ q b.exit.success u) h.after q := by
   generalize e : h.answer ρ q b.exit.success u = σ
@@ -730,7 +740,7 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
   refine ⟨agree,?_,?_,?_⟩
   · rw [← e]
     refine wf.hears pos (by split <;> decide) sized (by rw [data_]; exact size)
-      (by rw [slice_length]; exact h.words_lt) ?_ ?_ rich
+      (by rw [slice_length]; exact h.words_few) ?_ ?_ rich
     · by_cases shut : o.outside.open_ s = []
       · rw [calm.store shut,at_.links.store]; exact over_lt wf (wf.store s.epoch) _
       · exact calm.words shut
@@ -858,7 +868,7 @@ theorem quiet_returns {a : Help} {args : List W} (at_ : At ρ s p) (wf : ρ.WF) 
     (calm : Calm ρ.frame.owner [] p.journal q.journal) (same : q.journal.ledger = p.journal.ledger)
     (warm : ∀ x, p.journal.warm x = true → q.journal.warm x = true)
     (sized : (q.journal.ledger.code (o.target.address ρ)).length < modulus)
-    (size : (World.Calls.data b.exit).length < modulus) (rich : q.journal.ledger.balance ρ.frame.owner < modulus)
+    (size : (World.Calls.data b.exit).length < 2^64) (rich : q.journal.ledger.balance ρ.frame.owner < modulus)
     (args_ : a.args ((s.mem.slice 0 h.memory).slice h.i h.n) = some args)
     (says : a.fact.holds ((if b.exit.success then 1 else 0) :: q.returnData.length ::
       ((List.range a.outputs).map fun i => EVM.read 32 (q.returnData.drop (32*i))) ++
@@ -891,7 +901,7 @@ theorem quiet_returns {a : Help} {args : List W} (at_ : At ρ s p) (wf : ρ.WF) 
   have wf' : σ.WF := by
     rw [← e]
     refine wf.hears pos (by split <;> decide) sized (by rw [data_]; exact size)
-      (by rw [slice_length]; exact h.words_lt) ?_ ?_ rich
+      (by rw [slice_length]; exact h.words_few) ?_ ?_ rich
     · rw [calm.store rfl,at_.links.store]; exact over_lt wf (wf.store s.epoch) _
     · rw [calm.brief,at_.links.tstore]; exact over_lt wf (wf.tstore s.epoch) _
   refine ⟨agree,wf',?_,?_⟩

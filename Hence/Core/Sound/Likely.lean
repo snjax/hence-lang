@@ -291,16 +291,16 @@ theorem own_ran {others : A.Memory → Bool → Chain → Game A.Turn}
         omega
       · have answer := moved (A.hears m (.called t.child)) t.child.readOnly ⟨t.entry,r⟩
         let b := (others (A.hears m (.called t.child)) t.child.readOnly ⟨t.entry,r⟩).eval H
-        let exit := if (data b.exit).length < modulus then b.exit else .exception
+        let exit := if (data b.exit).length < 2^64 then b.exit else .exception
         let a : Outcome := ⟨if exit.success = true then b.state else t.entry,exit,min b.left t.child.gas,[]⟩
         have less : a.gasLeft ≤ t.child.gas := Nat.min_le_right _ _
         have paid := enter_gas go (b := a) less
         have rest := ih b.memory entry (settle ⟨t.entry,r⟩ b.ours a).ours (resume t a) (by omega)
-        have short : (data a.exit).length < modulus := by
-          change (data (if (data b.exit).length < modulus then b.exit else .exception)).length < _
+        have short : (data a.exit).length < 2^64 := by
+          change (data (if (data b.exit).length < 2^64 then b.exit else .exception)).length < _
           split
           · assumption
-          · exact Nat.two_pow_pos 256
+          · exact Nat.two_pow_pos 64
         refine .of (y := ((A.own others n b.memory entry (settle ⟨t.entry,r⟩ b.ours a).ours (resume t a)).eval H).after
             [⟨p,.called t a⟩] b.log b.queries)
           (asks := (others (A.hears m (.called t.child)) t.child.readOnly ⟨t.entry,r⟩).asked H ++

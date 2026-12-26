@@ -165,7 +165,7 @@ structure Ending (entry : State) (p : Process) (a : Outcome) : Prop where
   good : a.exit.success = true → Later p.journal a.pending ∧ Sized a.pending
   bad : a.exit.success = false → a.pending = entry
   gas : a.gasLeft ≤ p.env.gas
-  size : (data a.exit).length < modulus
+  size : (data a.exit).length < 2^64
 
 theorem Ending.answer (x : Ending t.entry (start t.entry t.child) b) (act : step p = .enter t) (fit : Fit p)
     (sized : Sized p.journal) : Fit (resume t b) ∧ Sized (resume t b).journal ∧ Later p.journal (resume t b).journal ∧
@@ -823,9 +823,10 @@ structure Sent (k : State) (f : Frame) : Prop where
   sender : k.ledger.code f.sender = []
   code : f.codeAt = f.owner
   funds : f.value ≤ k.ledger.balance f.sender
-  gas : f.gas < modulus
-  /-- A premise about the world outside: each byte costs the sender at least 4 gas. -/
-  size : f.data.length < 2^255
+  /-- A premise about the world outside: clients count gas in 64 bits. -/
+  gas : f.gas < 2^64
+  /-- Another one: each byte costs the sender at least 4 gas. -/
+  size : f.data.length < 2^64
 
 /-- The world in which its first frame starts. -/
 def Sent.world (k : State) (f : Frame) : State := {k with ledger := k.ledger.transfer f.sender f.owner f.value}

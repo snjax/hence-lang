@@ -45,7 +45,7 @@ theorem ticks_sound {P : Package} {now : Nat} (h : ticks P now = true) : P.Ticks
 /-- Computed: the upgrade succeeds. -/
 def renews (init : Bytes) (need : Nat) (x : Sample) (who : Address) : Bool :=
   let now := blockTime x.world
-  x.founds C.base.whole init need && ticks C.old now && ticks C.new now && ticks C.mover now && decide (C.need < modulus) &&
+  x.founds C.base.whole init need && ticks C.old now && ticks C.new now && ticks C.mover now && decide (C.need < 2^64) &&
   match birth (H := Hash.keccak) (x.order C.base.whole init need) (C.base.whole.initcode init (x.order C.base.whole init need)) with
   | some (.created j) =>
     let i := C.request j who

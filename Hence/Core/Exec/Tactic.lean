@@ -3477,7 +3477,10 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
       else if let some ``Exec.Buf.data := buffer e.appArg! then
         -- code computes with this length: the ends of strings, or what follows the selector
         return (some (← mkExpectedTypeHint (← mkAppM ``Exec.Val.WF.short #[.fvar wf])
-          (← mkLt e (← mkAppM ``HPow.hPow #[mkNatLit 2,mkNatLit 255]))),`size)
+          (← mkLt e (← mkAppM ``HPow.hPow #[mkNatLit 2,mkNatLit 64]))),`size)
+      else if let (true,(``Exec.Val.reply,#[_,i])) := (texts,e.appArg!.getAppFnArgs) then
+        return (some (← mkExpectedTypeHint (← mkAppM ``Exec.Val.WF.heard #[.fvar wf,i])
+          (← mkLt e (← mkAppM ``HPow.hPow #[mkNatLit 2,mkNatLit 64]))),Name.mkSimple s!"size_{i.nat?.getD 0}")
       else if let (true,some b) := (texts,buffer e.appArg!) then
         return (some (← mkExpectedTypeHint (← mkAppM ``Exec.Val.WF.size #[.fvar wf,.const b []])
           (← mkLt e (.const ``EVM.modulus []))),`size)

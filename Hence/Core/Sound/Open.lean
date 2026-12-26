@@ -198,7 +198,7 @@ inductive Called : Ours → State → Frame → List Deed → Outcome → Ours �
   | others {r : Ours} {j : State} {f : Frame} {l : List Deed} {w : Chain} {a : Outcome}
       (out : ∀ C, (f.owner,C) ∉ r) (steps : Steps f.readOnly ⟨j,r⟩ l w)
       (post : a.pending = if a.exit.success = true then w.state else j)
-      (gas : a.gasLeft ≤ f.gas) (size : (data a.exit).length < modulus) : Called r j f l a w.ours
+      (gas : a.gasLeft ≤ f.gas) (size : (data a.exit).length < 2^64) : Called r j f l a w.ours
 
 /-- Other code runs, within one transaction. -/
 inductive Steps : Bool → Chain → List Deed → Chain → Prop
@@ -445,7 +445,7 @@ noncomputable def own (others : A.Memory → Bool → Chain → Game A.Turn) :
           (b.log ++ [.visit ⟨h.choose,t.entry,r,t.child,b.talks,b.exact,b.result⟩]) b.queries)
       else
         (others (A.hears m (.called t.child)) t.child.readOnly ⟨t.entry,r⟩).bind fun b =>
-        let exit := if (data b.exit).length < modulus then b.exit else .exception
+        let exit := if (data b.exit).length < 2^64 then b.exit else .exception
         let a : Outcome := ⟨if exit.success = true then b.state else t.entry,exit,min b.left t.child.gas,[]⟩
         (own others n b.memory entry (settle ⟨t.entry,r⟩ b.ours a).ours (resume t a)).bind fun y =>
         .done (y.after [⟨p,.called t a⟩] b.log b.queries)
@@ -514,7 +514,8 @@ inductive Path [H : Hash] (asked : List Bytes) : Process → List Talk → Proce
 /-- What our code may expect from a call, whoever is called. -/
 structure Fair (me : Address) (R : Rules) (t : Call) (b : Outcome) : Prop where
   gas : b.gasLeft ≤ t.child.gas
-  size : (data b.exit).length < modulus
+  /-- The callee has paid for this memory. -/
+  size : (data b.exit).length < 2^64
   ether : supply b.pending.ledger.balance ≤ supply t.entry.ledger.balance
   warm : Warmer t.entry b.pending
   sized : Sized b.pending

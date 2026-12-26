@@ -18,7 +18,7 @@ set_option maxRecDepth 4000
 and in whatever world. -/
 def Quiet (init : EVM.Bytes) : Prop :=
   ∀ [Hash] (tail : EVM.Bytes) (value gas : Nat) (caller self : Address) (s : EVM.Storage.State),
-    (init ++ tail).length ≤ 49152 → value < modulus → gas < modulus → s.current = (fun _ => 0) →
+    (init ++ tail).length ≤ 49152 → value < modulus → gas < 2^64 → s.current = (fun _ => 0) →
     (EVM.Storage.run (init ++ tail) ⟨[],value⟩ {caller := caller.val, self := self.val} gas s).1 ≠ .unsupported
 
 /-- Checked by computation, once for each created package. -/
@@ -28,7 +28,7 @@ theorem Quiet.of_check {init : EVM.Bytes} {n : Nat} (ok : isolated (Code.ofBytes
   let j : State := {ledger := {state := a, code := fun _ => init ++ tail, balance := fun _ => value}, warmSlot := fun _ => s.warm}
   let f : World.Frame := ⟨self,self,caller,value,[],gas,false⟩
   have wf : (entryVal (Storage.hashed j (start j f)) j f).WF := by
-    refine ⟨small,paid,Nat.le_refl _,fun b => ?_,Nat.two_pow_pos 255,fun _ => Nat.two_pow_pos 256,fun _ k _ => ?_,fun _ k _ => Nat.two_pow_pos 256,
+    refine ⟨small,paid,Nat.le_refl _,fun b => ?_,Nat.two_pow_pos 64,fun _ => Nat.two_pow_pos 64,fun _ => Nat.two_pow_pos 256,fun _ k _ => ?_,fun _ k _ => Nat.two_pow_pos 256,
       fun _ => paid⟩
     · cases b with
       | code => exact Nat.lt_of_le_of_lt size (by decide)
@@ -48,7 +48,7 @@ structure Crafts (p q : Process) (left off size : Nat) (rest : List Nat) (w : Na
   cpu : q.cpu = ⟨p.cpu.pc+1,w :: rest,EVM.Storage.extend p.cpu.memory off size⟩
   env : q.env = {p.env with gas := q.env.gas}
   gas : q.env.gas ≤ left
-  size : q.returnData.length < modulus
+  size : q.returnData.length < 2^64
   calm : Calm p.env.owner [] p.journal q.journal
 
 omit H in
@@ -81,7 +81,7 @@ theorem Calm.trans {me : Address} {j k l : Journal} (a : Calm me [] j k) (b : Ca
 /-- A creation either cannot be paid for, or the creator goes on. -/
 theorem create_crafts {init tail : EVM.Bytes} {value off size : Nat} {rest : List Nat} (quiet : Quiet init)
     (code : EVM.slice p.cpu.memory off size = init ++ tail) (ro : p.env.readOnly = false) (small : size ≤ 49152)
-    (rich : p.env.gas < modulus) (paid : value < modulus) (solid : p.journal.ledger.code p.env.owner ≠ []) :
+    (rich : p.env.gas < 2^64) (paid : value < modulus) (solid : p.journal.ledger.code p.env.owner ≠ []) :
     (p.env.gas < LocalCreate.cost p.cpu.memory off size ∧
       LocalCreate.create p value off size rest = .halt .exception 0) ∨
     (LocalCreate.cost p.cpu.memory off size ≤ p.env.gas ∧ ∃ q w, LocalCreate.create p value off size rest = .next q ∧
@@ -93,13 +93,13 @@ theorem create_crafts {init tail : EVM.Bytes} {value off size : Nat} {rest : Lis
   dsimp only
   rw [ite_eq_right (by rw [ro]; simp; omega)]
   generalize left_ : p.env.gas - LocalCreate.cost p.cpu.memory off size = left
-  have less : left < modulus := by omega
+  have less : left < 2^64 := by omega
   split
   · exact ⟨_,0,rfl,Nat.two_pow_pos 160,rfl,rfl,by change left - (left - left/64) + (left - left/64) ≤ left; omega,
-      Nat.two_pow_pos 256,⟨rfl,fun _ => rfl,fun h => absurd rfl h,rfl,rfl,rfl,fun _ h => h⟩⟩
+      Nat.two_pow_pos 64,⟨rfl,fun _ => rfl,fun h => absurd rfl h,rfl,rfl,rfl,fun _ h => h⟩⟩
   split
   · exact ⟨_,0,rfl,Nat.two_pow_pos 160,rfl,rfl,by change left - (left - left/64) + 0 ≤ left; omega,
-      Nat.two_pow_pos 256,calm_attempt ..⟩
+      Nat.two_pow_pos 64,calm_attempt ..⟩
   next free =>
   have other : p.env.owner ≠ Create.address p.env.owner (p.journal.ledger.nonce p.env.owner) := by
     intro e
@@ -119,7 +119,7 @@ theorem create_crafts {init tail : EVM.Bytes} {value off size : Nat} {rest : Lis
   | unsupported => exact absurd rfl runs
   | exception =>
     exact ⟨_,0,rfl,Nat.two_pow_pos 160,rfl,rfl,by change left - (left - left/64) + 0 ≤ left; omega,
-      Nat.two_pow_pos 256,calm_attempt ..⟩
+      Nat.two_pow_pos 64,calm_attempt ..⟩
   | done r d back =>
     have metered : back ≤ left - left/64 := metered
     cases r with
@@ -131,9 +131,9 @@ theorem create_crafts {init tail : EVM.Bytes} {value off size : Nat} {rest : Lis
       split
       · exact ⟨_,_,rfl,Fin.isLt _,rfl,rfl,
           by change left - (left - left/64) + (back - Deployment.deposit d) ≤ left; omega,
-          Nat.two_pow_pos 256,(calm_attempt ..).trans (calm_install other ..)⟩
+          Nat.two_pow_pos 64,(calm_attempt ..).trans (calm_install other ..)⟩
       · exact ⟨_,0,rfl,Nat.two_pow_pos 160,rfl,rfl,by change left - (left - left/64) + 0 ≤ left; omega,
-          Nat.two_pow_pos 256,calm_attempt ..⟩
+          Nat.two_pow_pos 64,calm_attempt ..⟩
 
 /-! ### The executor -/
 

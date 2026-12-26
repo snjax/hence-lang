@@ -254,11 +254,11 @@ theorem resume_sized [Hash] (h : step p = .enter t) (sized : Sized p.journal) (a
 /-! ### The end of a frame -/
 
 private def Ends (p : Process) : Action → Prop
-  | .halt e left => left ≤ p.env.gas ∧ (data e).length < modulus
+  | .halt e left => left ≤ p.env.gas ∧ (data e).length < 2^64
   | _ => True
 
 omit H in
-private theorem ends_fail : Ends p (.halt .exception 0) := ⟨Nat.zero_le _,Nat.two_pow_pos 256⟩
+private theorem ends_fail : Ends p (.halt .exception 0) := ⟨Nat.zero_le _,Nat.two_pow_pos 64⟩
 
 omit H in
 private theorem advance_ends {cost guard : Nat} {cpu : EVM.Frame} : Ends p (advance p cost guard cpu k) := by
@@ -352,14 +352,14 @@ private theorem step_ends (fit : Fit p) : Ends p (step p) := by
     next enough =>
       refine ⟨Nat.sub_le _ _,?_⟩
       have := fit.gas
-      have short : d.length < modulus := length_lt (by omega)
+      have short : d.length < 2^64 := length_lt (by omega)
       cases rev <;> exact short
   · exact ends_fail
   · exact extra_ends
 
-/-- What a frame returns fits a machine word, and it cannot gain gas. -/
+/-- What a frame returns is short, and it cannot gain gas. -/
 theorem top_ends (fit : Fit p) {e : Exit} {left : Nat} (h : LocalCreate.step p = .halt e left) :
-    left ≤ p.env.gas ∧ (data e).length < modulus := by
+    left ≤ p.env.gas ∧ (data e).length < 2^64 := by
   by_cases c : Creates p
   · have fail : e = .exception ∧ left = 0 := by
       unfold Creates at c
@@ -379,7 +379,7 @@ theorem top_ends (fit : Fit p) {e : Exit} {left : Nat} (h : LocalCreate.step p =
         all_goals contradiction
       · cases h; exact ⟨rfl,rfl⟩
     rw [fail.1,fail.2]
-    exact ⟨Nat.zero_le _,Nat.two_pow_pos 256⟩
+    exact ⟨Nat.zero_le _,Nat.two_pow_pos 64⟩
   · rw [step_plain c] at h
     have := step_ends fit
     rwa [h] at this
@@ -405,8 +405,8 @@ theorem run_metered {c : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} {gas : Nat
     remaining (EVM.Storage.run c i e gas s) ≤ gas := local_metered
 
 private theorem local_short {c : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} {entry s u : EVM.Storage.State}
-    {fuel gas left : Nat} {f : EVM.Frame} {r : Bool} {d : Bytes} (paid : gas + memCost f.memory.length < modulus)
-    (h : EVM.Storage.drive c i e entry fuel gas f s = (.done r d left,u)) : d.length < modulus := by
+    {fuel gas left : Nat} {f : EVM.Frame} {r : Bool} {d : Bytes} (paid : gas + memCost f.memory.length < 2^64)
+    (h : EVM.Storage.drive c i e entry fuel gas f s = (.done r d left,u)) : d.length < 2^64 := by
   induction fuel generalizing gas f s with
   | zero => cases h
   | succ n ih =>
@@ -426,11 +426,11 @@ private theorem local_short {c : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} {e
     · cases h
     · cases h
 
-/-- What a constructor returns fits a machine word. -/
+/-- What a constructor returns is short. -/
 theorem run_short {c : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} {gas left : Nat} {s u : EVM.Storage.State}
-    {r : Bool} {d : Bytes} (small : gas < modulus) (h : EVM.Storage.run c i e gas s = (.done r d left,u)) :
-    d.length < modulus :=
-  local_short (by change gas + memCost 0 < modulus; exact small) h
+    {r : Bool} {d : Bytes} (small : gas < 2^64) (h : EVM.Storage.run c i e gas s = (.done r d left,u)) :
+    d.length < 2^64 :=
+  local_short (by change gas + memCost 0 < 2^64; exact small) h
 
 /-- Every instruction costs gas. -/
 theorem top_less (h : LocalCreate.step p = .next q) : q.env.gas < p.env.gas := by

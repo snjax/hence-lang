@@ -37,7 +37,7 @@ def order : Order := {
 
 /-- Computed: the contract exists afterwards. -/
 def founds : Bool :=
-  Spec.accepts P.spec.creation.inputs x.args && decide (x.value < modulus) && decide (x.gas P init need < modulus) &&
+  Spec.accepts P.spec.creation.inputs x.args && decide (x.value < modulus) && decide (x.gas P init need < 2^64) &&
   -- nobody creates itself
   decide (x.deployer ≠ place) &&
   (match P.clock with | none => true | some n => decide (x.time % modulus < 2^n)) &&
