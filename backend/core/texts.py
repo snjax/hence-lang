@@ -122,6 +122,9 @@ class Scope:
     def rule(self, r):
         if r[0] == "sum":
             return ["sum", r[1], self.expr(r[2])]
+        if r[0] == "adds":
+            of = lambda types: Scope(self.tables, self.texts, range(len(types)), len(types))
+            return ["adds", r[1], r[2], of(r[1]+r[2]).expr(r[3]), of(r[1]).expr(r[4])]
         if r[0] == "every":
             inner = Scope(self.tables, self.texts, range(len(r[1])), len(r[1]))
             return ["every", r[1], inner.expr(r[2])]

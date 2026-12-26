@@ -551,11 +551,16 @@ class Stock:
 
     def instances(self, p, t):
         """Instances of quantified rules that mention this place."""
+        from .solve import named, plain
         table, keys, version = t.args
         for i in self.spec["invariants"]:
             rule = i["rule"]
             if rule[0] == "sum" and rule[1] == table:
                 total, _ = self.expr(p, State([], base=version), rule[2])
+                p.assume(compare("le", t, total))
+            if rule[0] == "adds" and plain(rule[3]) == table:
+                env = named(rule[3][2], keys, len(rule[1]))
+                total, _ = self.expr(p, State(env, base=version), rule[4])
                 p.assume(compare("le", t, total))
             if rule[0] == "every":
                 for pattern in self.patterns(rule[2], table):

@@ -1115,6 +1115,83 @@ class After:
         raise IRError(f"line {self.p.line}: {op} in an invariant about an unknown value")
 
 
+def plain(e):
+    """The table of a summand that is one entry, as in `sum a in address { units(p, a) }`, or None."""
+    return e[1] if isinstance(e, list) and e[0] == "read" and all(isinstance(k, list) and k[0] == "var" for k in e[2]) else None
+
+
+def named(pattern, keys, n):
+    """What the first `n` variables of a rule are at a place. None for those that the reading does not have as a key."""
+    env = [None]*n
+    for k, x in zip(pattern, keys):
+        if isinstance(k, list) and k[0] == "var" and k[1] < n:
+            env[k[1]] = x
+    return env
+
+
+def alike(p, xs, ys):
+    """That two lists of keys are equal. A key that one of them does not name fits any."""
+    same = ONE
+    for a, b in zip(xs, ys):
+        if a is not None and b is not None:
+            same = ite(same, p.simplify(compare("eq", a, b)), ZERO)
+    return same
+
+
+def shifts(gen, p, st, after, total, env, table, belongs):
+    """The change of a total less the known changes of the entries of the table, each as far as it belongs to the sum."""
+    from .stock import State
+    ms = {}
+    for sign, t in ((1, after.expr(total, env)[0]), (-1, gen.expr(p, State(list(env), base=st.base), total)[0])):
+        for m, c in monomials(t).items():
+            ms[m] = ms.get(m, 0)+sign*c
+    for u in st.updates:
+        if u.table != table or u.kind == "solve" or (when := belongs(u)) is ZERO:
+            continue
+        when = when if u.cond is None else ite(when, u.cond, ZERO)
+        only = lambda t: t if when is ONE else ite(when, t, ZERO)
+        before = only(gen.current(p, st, table, u.keys)) if u.kind == "set" else ZERO
+        for m, c in minus(only(u.amount), before).items():
+            ms[m] = ms.get(m, 0)+(c if u.kind == "sub" else -c)
+    return {m: c for m, c in ms.items() if c}
+
+
+def balances(gen, p, st, after, rule):
+    """What a sum over a part of the records asks of the updates, at all outer keys that they name: the conditions under which
+    both sides exist, and multiples that have to add up to zero, as the change of the total less that of the summands."""
+    from .stock import State
+    _, outer, types, part, total = rule
+    n, size = len(outer), len(outer)+len(types)
+    changed = [named(k, u.keys, size) for u in st.updates for k in gen.patterns(part, u.table)]
+    changed = [env for env in changed if None not in env[n:]]
+    places = []
+    for env in [*changed, *(named(k, u.keys, n) for u in st.updates for k in gen.patterns(total, u.table))]:
+        if None not in env[:n] and env[:n] not in places:
+            places.append(env[:n])
+    for ks in places:
+        obls = after.expr(total, ks)[1]
+        if table := plain(part):
+            yield obls, shifts(gen, p, st, after, total, ks, table, lambda u: alike(p, named(part[2], u.keys, n), ks))
+            continue
+        rows, ms = [], {}
+        for env in changed:
+            if alike(p, env[:n], ks) is not ZERO and env[n:] not in rows:
+                rows.append(env[n:])
+        parts = [(1, after.expr(total, ks)[0]), (-1, gen.expr(p, State(list(ks), base=st.base), total)[0])]
+        for i, x in enumerate(rows):
+            new, more = after.expr(part, [*ks, *x])
+            obls = obls+more
+            for sign, t in ((-1, new), (1, gen.expr(p, State([*ks, *x], base=st.base), part)[0])):
+                for y in rows[:i]:      # a record that has two names counts once
+                    if (same := alike(p, x, y)) is not ZERO:
+                        t = ite(same, ZERO, subst(t, same, ZERO))
+                parts.append((sign, p.simplify(t)))
+        for sign, t in parts:
+            for m, c in monomials(t).items():
+                ms[m] = ms.get(m, 0)+sign*c
+        yield obls, {m: c for m, c in ms.items() if c}
+
+
 def complete(gen, p, st):
     """Replace every unknown update by a known one."""
     from .stock import State, Update
@@ -1126,12 +1203,16 @@ def complete(gen, p, st):
     after = After(gen, p, st, symbols)
     rules = [i["rule"] for i in gen.spec["invariants"]]
     names = {u.table for u in unknown}
-    constraints, sums, everywhere = [], [], []
+    constraints, sums, parts, everywhere = [], [], [], []
     # A condition without the unknown determines nothing. It has to hold anyway, see kept.py.
     for rule in rules:
         if rule[0] == "sum":
             if rule[1] in names or tables_of(rule[2]) & names:
                 sums.append(rule)
+            continue
+        if rule[0] == "adds":
+            if tables_of(rule[3:]) & names:
+                parts.append(rule)
             continue
         if not tables_of(rule[1:]) & names:
             continue
@@ -1158,25 +1239,32 @@ def complete(gen, p, st):
     changes = {}
     for rule in sums:
         table, total = rule[1:]
-        ms = {}
-        for sign, t in ((1, after.expr(total)[0]), (-1, gen.expr(p, State([], base=st.base), total)[0])):
-            for m, c in monomials(t).items():
-                ms[m] = ms.get(m, 0)+sign*c
         mine = [u for u in unknown if u.table == table]
         if len(mine) > 1:
             raise IRError(f"{line}: two unknown values in one sum")
-        for u in st.updates:
-            if u.table != table or u.kind == "solve":
-                continue
-            only = lambda t: t if u.cond is None else ite(u.cond, t, ZERO)
-            before = only(gen.current(p, st, table, u.keys)) if u.kind == "set" else ZERO
-            for m, c in minus(only(u.amount), before).items():
-                ms[m] = ms.get(m, 0)+(c if u.kind == "sub" else -c)
-        ms = {m: c for m, c in ms.items() if c}
+        ms = shifts(gen, p, st, after, total, (), table, lambda u: ONE)
         if mine:
             changes[id(mine[0])] = ms       # the change of the unknown place
         else:
             constraints.append(([], None, ms))
+    for rule in parts:
+        _, outer, _, part, total = rule
+        mine = [u for u in unknown if u.table == plain(part)]
+        if not mine:
+            constraints += [(obls, None, ms) for obls, ms in balances(gen, p, st, after, rule)]
+        for u in mine:
+            belongs = lambda v: alike(p, named(part[2], v.keys, len(outer)), ks)
+            ks = named(part[2], u.keys, len(outer))
+            if any(v is not u and belongs(v) is not ZERO for v in mine):
+                raise IRError(f"{line}: two unknown values in one sum")
+            ms = shifts(gen, p, st, after, total, ks, u.table, belongs)
+            if id(u) in changes:        # the entry counts in two sums, and both change by the same amount
+                both = dict(ms)
+                for m, c in changes[id(u)].items():
+                    both[m] = both.get(m, 0)-c
+                constraints.append(([], None, {m: c for m, c in both.items() if c}))
+            else:
+                changes[id(u)] = ms
     # A rule about every place cannot be tested. If equations leave one value only, the proof has to show that it keeps the rule.
     if everywhere:
         fixed, found = set(), True

@@ -38,7 +38,7 @@ def tables_of(e):
 
 def duties(gen, p, st, names):
     """Record what has to follow at the end of a method. `st` has no unknown updates any more, `names` had them."""
-    from .solve import After, difference, monomials
+    from .solve import After, balances, difference, monomials
     from .stock import Path as Point, State, bound_of
     changed = {u.table for u in st.updates}-names
     concerns = lambda e: tables_of(e) & changed and not tables_of(e) & names
@@ -90,6 +90,8 @@ def duties(gen, p, st, names):
                 for m, c in monomials(t).items():
                     ms[m] = ms.get(m, 0)+sign*c
             found = [(rule, compare("eq", *difference({m: c for m, c in ms.items() if c})), [])]
+        elif rule[0] == "adds" and concerns(rule[3:]):
+            found = [(rule, compare("eq", *difference(ms)), needs) for needs, ms in balances(gen, q, st, after, rule)]
         for c, t, needs in found:
             for g in [t, *flat(needs)]:
                 g = q.simplify(g)
@@ -132,6 +134,8 @@ def spoken(e):
         return f"nondecreasing({spoken(a[0])} / {spoken(a[1])})"
     if op == "sum":
         return f"sum({a[0]}) == {spoken(a[1])}"
+    if op == "adds":
+        return f"(sum of {spoken(a[2])}) == {spoken(a[3])}"
     if op == "ite":
         return f"(if {spoken(a[0])} then {spoken(a[1])} else {spoken(a[2])})"
     if op in SIGNS:
@@ -337,11 +341,23 @@ class Trial:
                 return False
             if kind == "sum" and self.eval(a[1], storage) != sum(x for (_, _, t), x in storage.items() if t == a[0]):
                 return False
+            if kind == "adds" and not self.balanced(a, storage, people):
+                return False
             if kind == "every":
                 envs = self.records(a[0], storage, people)
                 if envs is None or any(self.eval(a[1], storage, env) != 1 for env in envs):
                     return False
         return True
+
+    def balanced(self, rule, storage, people):
+        """A sum over a part of the records, at the outer keys that occur. A record that nobody has written to counts nothing."""
+        from .solve import named
+        outer, types, part, total = rule
+        inner = {tuple(env[len(outer):]) for (_, ks, t) in storage for k in self.gen.patterns(part, t)
+                 if None not in (env := named(k, ks, len(outer)+len(types)))[len(outer):]}
+        envs = self.records(outer, storage, people)
+        return envs is not None and len(inner) < 50 and all(
+            None not in (xs := [self.eval(part, storage, (*env, *x)) for x in inner]) and sum(xs) == self.eval(total, storage, env) for env in envs)
 
     def records(self, types, storage, people=frozenset()):
         """The keys that a rule for every record is tried with, or None if there are too many."""
