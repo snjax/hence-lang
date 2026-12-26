@@ -8,7 +8,7 @@ What you cannot write, how large things can be, and which correct contracts Henc
 
 | Not in the language | What you can do |
 | --- | --- |
-| A hash, the check of a signature, and so a `permit` | [Ask another contract](reference/calls.md) |
+| A hash, `abi.encode`, the check of a signature, and so a `permit` | [Ask another contract](reference/calls.md) |
 | The number of the block, the chain, `tx.origin`, the gas that is left | For a time there is [`now`](reference/expressions.md#time) |
 | Bit operations | `a / 2^k` moves to the right, `a * 2^k` to the left, and `a % 2^k` keeps the lowest `k` bits |
 | Numbers with a sign or a fraction | Two fields, or a unit such as 10^18 for one. In the ABI a number can [travel as `int256`](reference/abi.md#how-values-travel) |

@@ -1,4 +1,4 @@
-# Index
+# Index of words
 
 Words of Hence, and words that you may know from Solidity or Go, in the order of the alphabet. The [language reference](reference/index.md) has the same words by subject, and [Coming from Solidity](from-solidity.md) shows whole contracts side by side.
 
