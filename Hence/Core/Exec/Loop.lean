@@ -181,7 +181,7 @@ theorem Val.WF.land [H : Hash] {ρ : Val} (h : ρ.WF) (b : Nat) (vars : List Sit
           | none => exact Nat.two_pow_pos 256
           | some x => exact small x (List.mem_of_getElem? e)
         | memory => exact read_lt 32 _
-        | word | oldStack | oldMemory | oldStore => exact Nat.two_pow_pos 256
+        | word | oldStack | oldMemory | oldStore | oldField => exact Nat.two_pow_pos 256
       · exact Nat.two_pow_pos 256
     · exact h.var i
 
@@ -200,7 +200,7 @@ theorem stackPart_var {i v : Nat} (h : (i,v) ∈ stackPart b vars) : ∃ j, v = 
       rcases List.mem_cons.mp h with e | h
       · cases e; exact ⟨0,rfl,rfl⟩
       · exact later h
-    | memory | word | oldStack | oldMemory | oldStore => exact later h
+    | memory | word | oldStack | oldMemory | oldStore | oldField => exact later h
 
 theorem memoryPart_var {i v : Nat} (h : (i,v) ∈ memoryPart b vars) : ∃ j, v = b+j ∧ vars[j]? = some (.memory i) := by
   induction vars generalizing b with
@@ -214,7 +214,7 @@ theorem memoryPart_var {i v : Nat} (h : (i,v) ∈ memoryPart b vars) : ∃ j, v 
       rcases List.mem_cons.mp h with e | h
       · cases e; exact ⟨0,rfl,rfl⟩
       · exact later h
-    | stack | word | oldStack | oldMemory | oldStore => exact later h
+    | stack | word | oldStack | oldMemory | oldStore | oldField => exact later h
 
 theorem Val.land_var {j : Nat} {x : Site} (h : vars[j]? = some x) : (ρ.land b vars p).var (b+j) = x.now p := by
   change (if b ≤ b+j then _ else _) = _
@@ -348,7 +348,7 @@ theorem looks_same {σ : Val} (wf : ρ.WF) (wf' : σ.WF) (ag : Agree b ρ σ) {a
       rw [ite_eq_left ok] at hy
       cases hx; cases hy
       exact (ag.den ok).symm
-    | oldStack | oldMemory | oldStore => simp only [look] at hx; contradiction
+    | oldStack | oldMemory | oldStore | oldField => simp only [look] at hx; contradiction
   induction ps generalizing xs ys with
   | nil => cases hx; cases hy; rfl
   | cons q ps ih =>
@@ -450,6 +450,11 @@ def Sym.recall (s : Sym) : Site → Site
     | some w => .word w
     | none => .oldMemory o
   | .oldStore k => .word (s.writes.load s.path (.sel s.epoch) k)
+  -- cut out of the word as the code does it: such terms are replaced by the entries of the tables
+  | .oldField k shift bits =>
+    let w := s.writes.load s.path (.sel s.epoch) k
+    let w := if shift = 0 then w else .bin .shr (.lit shift) w
+    .word (if shift+bits < 256 then .bin .and w (.lit (2^bits-1)) else w)
   | x => x
 
 /-- `t` is one arrival, found by a search that nobody has to trust. The common state keeps from it

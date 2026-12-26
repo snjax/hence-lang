@@ -474,9 +474,7 @@ def statement(routine, b, branch, terms, params, kept, found):
                     if key[0] not in ("arg", "caller"):
                         return ["lost", t, [t]]
                     at = ["or", list(key), base] if base else list(key)
-                e = ["split", ["store", at]]
-                e = ["shr", shift, e] if shift else e
-                return ["%", e, 1 << bits] if shift+bits < 256 else e
+                return ["split", ["field", at, shift, bits] if bits < 256 else ["store", at]]
             x = n.args[int(k)]
             if x in params:
                 return x

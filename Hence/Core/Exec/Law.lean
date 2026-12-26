@@ -112,6 +112,8 @@ inductive Site where
   | oldStack (i : Nat)
   | oldMemory (off : Nat)
   | oldStore (slot : W)
+  /-- A field of such a word: `bits` bits from bit `shift` on. -/
+  | oldField (slot : W) (shift bits : Nat)
   deriving DecidableEq, Repr, Hashable
 
 /-- The head of a loop. `vars` are the only places that a round changes, `args`
