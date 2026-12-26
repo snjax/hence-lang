@@ -274,15 +274,16 @@ def foundings (p : Core.Spec) (count : Nat) : Rand (Array Course × Array Founde
   let mut out := #[]
   let mut lost := #[]
   let mut seen : List (List Nat) := []
-  for k in [0:count*600] do
+  for tries in [0:count*600] do
     -- Without any beginning there is no search, so for the first one it tries longer.
-    if out.size ≥ count || (k ≥ count*60 && !out.isEmpty) then break
+    if out.size ≥ count || (tries ≥ count*60 && !out.isEmpty) then break
     let creator ← among people 1
     let mut args ← numbers
     let mut purse := purses
     let mut k := 0
     let places := (slots.zipIdx.filter (·.1.ty == .address)).toArray.map (·.2)
-    let own ← if out.size % 6 = 5 then pure places[← below places.size]? else pure none
+    -- Also while nothing has succeeded: the constructor can ask for exactly this address.
+    let own ← if out.size % 6 = 5 || (out.isEmpty && tries % 6 = 5) then pure places[← below places.size]? else pure none
     for (s,i) in slots.zipIdx do
       if s.ty == .address then
         let role := (roles.bind (·[i]?)).getD .other

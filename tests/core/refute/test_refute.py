@@ -268,6 +268,35 @@ def founders():
     good = lambda name, shows: rows[f"of{name}"].get("created") is False if shows is None else shows in rows[f"of{name}"].get("text","")
     return code == 0 and len(rows) == len(FOUNDED) and all(good(name,shows) for name,(_,_,shows) in FOUNDED.items()), out
 
+def itself():
+    """The constructor takes no address but that of the contract. A call to itself with ether then moves nothing, and `poke` counts it all the same."""
+    with tempfile.TemporaryDirectory() as folder:
+        (Path(folder)/"Own.hence").write_text("""interface Pokes { payable poke() }
+contract Own {
+  endpoint Peer using Pokes
+  state peer: Peer
+  state got: UInt
+  constructor(p: Peer) {
+    require p == self
+    peer = p
+  }
+  external payable poke() {
+    require got + paid <= 2^200
+    got += paid
+  }
+  external go(amount: UInt) { call peer.poke() value amount during (poke) }
+}
+""")
+        code, out = lean(f"""set_option hence.refute.seconds 6
+hence_import Own from "{folder}/Own.hence"
+theorem once (h : Life Own.spec) (first : h.calls.map (·.paid) = [1,0]) : h.now.got ≤ 1 := by sorry
+hence_refute "once"
+""")
+    rows = [json.loads(x.split("hence-searched ",1)[1]) for x in out.splitlines() if "hence-searched " in x]
+    found = rows[0].get("counterexample",{}) if len(rows) == 1 else {}
+    inner = [(c["caller"],c["method"],c["value"]) for c in found.get("calls",[]) if c["inside"]]
+    return code == 0 and inner == [("Own","poke","1")] and ["Own","ether","0","1"] in found["balances"] and "left side is 2" in found["broken"], out
+
 # A search follows one history. What a statement needs besides, and the reason that the reader gets.
 BESIDE = {"two": ("(g : Life D.spec) : h.me = h.me ∧ g.me = g.me := ⟨rfl,rfl⟩","g"), "same": ("(k : Life C.spec) : h.me = h.me ∧ k.me = k.me := ⟨rfl,rfl⟩","k"),
           "behind": ("(n : Nat) (_ : h.me < n) (g : Life D.spec) : g.me = g.me := rfl","g"), "word": ("(s : String) : s = s := rfl",None),
@@ -308,7 +337,7 @@ p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDesc
 p.add_argument("names",nargs="*"); p.add_argument("--jobs",type=int,default=2)
 p.add_argument("--seeds",type=int,default=0,help="measure: each false statement with so many seeds")
 a = p.parse_args()
-tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless),("reached",reached),("nested",nested),("founded",founded),("founders",founders),("beside",beside)]
+tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless),("reached",reached),("nested",nested),("founded",founded),("founders",founders),("itself",itself),("beside",beside)]
 tests += [(f"invariants of {s.split('/')[-1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
 tests += [(f"together {x[0]}{'' if x[2] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
 tests += [(f"step {x[0]}",lambda x=x: step(*x)) for x in STEPS]
