@@ -105,6 +105,7 @@ SUITES = {
         (*PY, "scripts/test_core_names.py"),
         (*PY, "scripts/test_core_lift.py"),
         (*PY, "scripts/test_core_proxies.py"),
+        (*PY, "scripts/test_core_behind.py"),
         (*PY, "scripts/test_core_import.py"),
         (*PY, "scripts/test_core_command.py"),
         (*PY, "scripts/test_core_theorem.py"),
@@ -168,6 +169,10 @@ SUITES = {
         (*PY, "scripts/test_core_little.py"),
         (*PY, "scripts/test_core_balance.py"),
         (*PY, "scripts/test_core_division.py"),
+        (*PY, "scripts/test_core_decodes.py"),
+        (*PY, "scripts/test_core_echo.py"),
+        (*PY, "scripts/test_core_gone.py"),
+        (*PY, "scripts/test_core_steady.py"),
     ],
     "core-shared": [ENGINE, (*PY, "scripts/test_core_shared.py")],
     # Every example in the documentation, read and compiled, and every message and command that it explains. The proofs and the
