@@ -716,6 +716,28 @@ theorem etch_den (c : Code) (o k : Nat) : (c.etch o k).den ρ = slice (ρ.buf .c
       extend_eq (by decide),slice_length,show h-o+32-k = 0 by omega]
     simp
 
+theorem fetch_den {code : EVM.Bytes} (img : c.For code) {o k : Nat} (small : k ≤ 32) (fit : o+k ≤ c.bytes.size) (free : c.clear o k = true) :
+    Chunk.den ρ ⟨.word (.lit (c.fetch o k)),32-k,k⟩ = slice code o k := by
+  simp only [Chunk.den,Src.den,W.den]
+  rw [write_part _ (by omega),show 32-(32-k)-k = 0 by omega,Nat.pow_zero,Nat.div_one,← img.push fit free]
+  have lt : read k (code.drop o) < modulus := Nat.lt_of_lt_of_le (read_lt _ _)
+    (Nat.pow_le_pow_right (by decide) small : 256^k ≤ 256^32)
+  rw [Nat.mod_eq_of_lt lt,← read_slice,write_read _ _ (slice_length _ _ _)]
+
+theorem known_den (img : c.For (ρ.buf .code)) (m : Mem) : (c.known m).den ρ = m.den ρ := by
+  unfold Code.known Mem.den
+  rw [List.flatMap_map]
+  refine congrArg (List.flatMap · m) (funext fun x => ?_)
+  split
+  · next is =>
+    split
+    · next fit =>
+      rw [fetch_den img fit.2.1 fit.2.2.1 fit.2.2.2]
+      obtain ⟨src,off,len⟩ := x
+      cases is; rfl
+    · rfl
+  · rfl
+
 theorem code_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (img : c.For (Execution.image p))
     {d o k : W} {r : List W} (st : s.stack = d :: o :: k :: r)
     (act : ∀ {a b c : Nat} {r : List Nat}, p.cpu.stack = a :: b :: c :: r →
@@ -1226,7 +1248,7 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
           unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
         refine h.laid act (by omega) ?_ ?_ (by omega)
         · change _ :: _ = _ :: _
-          rw [← read_slice,← data,Mem.toWord_read wf hw]
+          rw [← read_slice,← data,← known_den (h.image ▸ img),Mem.toWord_read wf hw]
         · rw [put_same _ _ _ (by decide)]; exact memory
       · trivial
     · exact pin_sound

@@ -188,6 +188,11 @@ def symAnswer (s : Sym) (dst src n : W) (rest : List W) : Move :=
 def Code.etch (c : Code) (o k : Nat) : Mem :=
   (c.holes.filter fun h => o ≤ h ∧ h+32 ≤ o+k).foldr (fun h m => m.put (h-o) [⟨.word (.word .code h),0,32⟩]) [⟨.buf .code,o,k⟩]
 
+/-- Pieces of the checked code are constants, like those of PUSH. A longer copy stays one piece until somebody reads a word of it. -/
+def Code.known (c : Code) (m : Mem) : Mem := m.map fun x => match x.src with
+  | .buf .code => if 0 < x.len ∧ x.len ≤ 32 ∧ x.off+x.len ≤ c.bytes.size ∧ c.clear x.off x.len then ⟨.word (.lit (c.fetch x.off x.len)),32-x.len,x.len⟩ else x
+  | _ => x
+
 /-- CODECOPY. The bytes of a table are constants, like those of PUSH, and a hole is a word, also if other bytes stand around it. -/
 def symCode (c : Code) (s : Sym) (dst src n : W) (rest : List W) : Move :=
   match src.count s.path, n.count s.path with
@@ -562,7 +567,7 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     | some q => .ask (.test q)
     | none => match s.view off 32 with
       | some (d,t,g) =>
-        match d.toWord with
+        match (c.known d).toWord with
         | some w => .go (3+g) 0 ((s.step (w :: r)).laid t)
         | none => .stuck "load of a partial word"
       | none => s.pin off "symbolic memory offset"
