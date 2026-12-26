@@ -428,5 +428,65 @@ theorem alike_results {as bs : List Spec.Slot} {vs : List Nat} (h : alike as bs 
   rw [size,List.length_nil] at this
   omega
 
+/- A selector is a concrete Keccak hash. Nothing here depends on its value. -/
+section
+attribute [local irreducible] EVM.methodID
+
+/-- The callee reads the method and the arguments that the caller asked for. -/
+theorem input_encode {p : Core.Spec} {m : Spec.Method} {args : List Nat} (mem : m ∈ p.methods)
+    (apart : (p.methods.map fun m => EVM.methodID m.canonical).Nodup) (ok : plain m.inputs = true)
+    (typed : Spec.accepts m.inputs args = true) :
+    input p (EVM.write 4 (EVM.methodID m.canonical) ++ encode m.inputs args) = .method m.canonical args := by
+  have ⟨size,back⟩ := encode_back ok typed
+  have four := EVM.write_length 4 (EVM.methodID m.canonical)
+  have sel : EVM.read 4 (EVM.write 4 (EVM.methodID m.canonical) ++ encode m.inputs args) = EVM.methodID m.canonical := by
+    rw [read_front]; exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_eq (EVM.methodID_lt _) (show (2:Nat)^32 = 256^4 by decide))
+  have found : p.methods.find? (fun x => EVM.methodID x.canonical = EVM.methodID m.canonical) = some m := by
+    generalize p.methods = ms at mem apart
+    induction ms with
+    | nil => cases mem
+    | cons x xs ih =>
+      rw [List.map_cons,List.nodup_cons] at apart
+      by_cases e : EVM.methodID x.canonical = EVM.methodID m.canonical
+      · rcases List.mem_cons.mp mem with rfl | mem
+        · exact List.find?_cons_of_pos (by simp)
+        · exact absurd (e ▸ List.mem_map_of_mem mem) apart.1
+      · rw [List.find?_cons_of_neg (by simpa using e)]
+        rcases List.mem_cons.mp mem with rfl | mem
+        · exact absurd rfl e
+        · exact ih mem apart.2
+  unfold input
+  rw [ite_eq_right (fun e => by
+    have := congrArg List.length e
+    rw [List.length_append,four,List.length_nil] at this; omega)]
+  unfold target
+  rw [ite_eq_right (by rw [List.length_append,four]; omega),sel,found]
+  dsimp only
+  have static : m.inputs.all Slot.static = true := by
+    unfold plain at ok; rw [Bool.and_eq_true] at ok; exact ok.1
+  rw [lies_static static,received_static static,ite_eq_right (by rw [List.length_append,four,size]; rintro (h | h); omega; cases h)]
+  refine congrArg (Spec.Input.method m.canonical) (Eq.trans (congrArg (values _) ?_) back)
+  unfold head split
+  refine List.map_congr_left fun i _ => ?_
+  rw [← List.drop_drop,show (EVM.write 4 (EVM.methodID m.canonical) ++ encode m.inputs args).drop 4 = encode m.inputs args from
+    by have := List.drop_left (l₁ := EVM.write 4 (EVM.methodID m.canonical)) (l₂ := encode m.inputs args); rwa [four] at this]
+
+/-- No method has this selector. -/
+theorem input_none {p : Core.Spec} {sig : String} (none_ : ∀ m ∈ p.methods, EVM.methodID m.canonical ≠ EVM.methodID sig) (bs : Bytes) :
+    input p (EVM.write 4 (EVM.methodID sig) ++ bs) = .invalid := by
+  have four := EVM.write_length 4 (EVM.methodID sig)
+  have sel : EVM.read 4 (EVM.write 4 (EVM.methodID sig) ++ bs) = EVM.methodID sig := by
+    rw [read_front]; exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_eq (EVM.methodID_lt _) (show (2:Nat)^32 = 256^4 by decide))
+  unfold input
+  rw [ite_eq_right (fun e => by
+    have := congrArg List.length e
+    rw [List.length_append,four,List.length_nil] at this; omega)]
+  have : target p (EVM.write 4 (EVM.methodID sig) ++ bs) = none := by
+    unfold target
+    rw [ite_eq_right (by rw [List.length_append,four]; omega),sel]
+    exact List.find?_eq_none.mpr fun m mem => by simpa using none_ m mem
+  rw [this]
+end
+
 end Abi
 end Hence.Core

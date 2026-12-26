@@ -50,11 +50,11 @@ theorem counter_tidy : Spec.Tidy Counter.spec.tables .empty := Spec.tidy_empty (
 theorem front_tidy : Spec.Tidy Front.spec.tables .empty := Spec.tidy_empty (by rw [Front.tables]; decide)
 
 theorem inner_fits : inner.Fits Counter.spec 2 (counted 0) := by
-  refine ⟨by constructor <;> decide,rfl,closed_goes nofun ?_⟩
+  refine ⟨by constructor <;> decide,rfl,by decide,closed_goes nofun ?_⟩
   refine (Counter.add_iff _ _ _ _ _ _ ((counted_beyond 0).tidy Counter.names counter_tidy) ((counted_beyond 0).symm.trans (counted_beyond 5))).mpr ?_
   simp [Counter.add,Counter.view,Counter.Valid,counted,inner]
 theorem outer_fits : outer.Fits Front.spec 1 (fronted 0) := by
-  refine ⟨by constructor <;> decide,rfl,closed_goes (by simp [outer,asks]) ?_⟩
+  refine ⟨by constructor <;> decide,rfl,by decide,closed_goes (by simp [outer,asks]) ?_⟩
   refine (Front.push_iff _ _ _ _ _ _ ((fronted_beyond 0).tidy Front.names front_tidy) (.refl _ _) (by simp [Spec.Far,outer,asks])).mpr ?_
   simp [Front.push,Front.view,Front.Valid,fronted,outer,asks,adds,Spec.Asks,Spec.Act.seen,eq_comm]
   exact ⟨_,_,⟨rfl,rfl⟩,0,by decide,rfl,rfl,rfl⟩
@@ -102,13 +102,13 @@ def nested : Two where
       rw [this]; exact .nil _
     have all : Spec.Turns Two.specs me [1,2] [] (both 0 0) [(Two.Who.store,inner),(Two.Who.front,outer)] (both 0 5) := by
       refine .cons (them := [1,2]) (busy := []) (me := me) (inner := [(Two.Who.store,inner)]) Two.Who.front outer nofun outer_fits (by decide) first (by simp [inner,outer]) ?_ ?_
-      · have called : adds.canonical = "add(uint256)" := by native_decide
+      · have called : (Spec.Request.call 2 0 adds [5] .abi).seen Counter.spec = .method "add(uint256)" [5] := by native_decide
         refine ⟨by simp [outer,inner,asks,me,Spec.Request.to],?_⟩
         simp only [outer,inner,asks,me,Spec.Request.to]
         intro q m
         simp at m
         subst m
-        exact ⟨rfl,rfl,by simp [Spec.Request.input,called],rfl⟩
+        exact ⟨rfl,rfl,called,rfl⟩
       · have : (fun j => if j = Two.Who.front then outer.result.state else both 0 5 j) = both 0 5 := by funext j; cases j <;> rfl
         rw [this]; exact .nil _
     have e : (fun i => ((match i with | .front => ⟨frontLife,rfl⟩ | .store => ⟨counterLife,rfl⟩ : {l : Spec.Life (Two.specs i) // l.calls = []})).1.me) = me := by

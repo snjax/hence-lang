@@ -117,7 +117,7 @@ theorem Life.clear [Model p] (h : Life p) {token : String} {ats : List (List Nat
   cases x.request with
   | create | send => exact fun _ _ => trivial
   | call a v sig args trust =>
-    intro to ⟨b,m,e,s,same,there⟩
+    intro to ⟨b,m,e,⟨s,same,there⟩,_⟩
     subst e
     show b.sig.counted = true
     cases k : b.sig.counted with

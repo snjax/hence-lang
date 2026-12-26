@@ -65,7 +65,7 @@ theorem Flow.Shut.left : ∀ {f : Flow} {xs : List Act} {o : Outcome}, f.Shut �
 /-- A request comes from one of these calls. Where the source names a field as its target, or an entry of a table by constant keys, it is
     the value there in a state of which `K` is known. -/
 def Request.From (K : State → Prop) (as : List Ask) (pays : Bool) : Request → Prop
-  | .call to _ sig _ _ => ∃ a ∈ as, a.sig = sig ∧ ∃ s, K s ∧ ∀ g ks, a.target = .read g (ks.map .lit) → to = s g ks
+  | .call to _ sig args _ => ∃ a ∈ as, a.sig = sig ∧ (∃ s, K s ∧ ∀ g ks, a.target = .read g (ks.map .lit) → to = s g ks) ∧ accepts sig.inputs args = true
   | .send .. => pays = true
   | .create .. => True
 
@@ -104,15 +104,17 @@ private theorem step_every {st : Step} {line : Nat} (all : ∀ q : Request, q.Fr
         subst e; simpa [Frame.eval,Expr.eval,evalAll_lits] using tos.symm
       split
       · trivial
-      · split
-        · refine ⟨all _ ⟨_,List.mem_singleton.mpr rfl,rfl,f.state,here,there⟩,fun t r _ => ?_⟩
+      next ok =>
+        have typed := (Classical.not_not.mp ok).1
+        split
+        · refine ⟨all _ ⟨_,List.mem_singleton.mpr rfl,rfl,⟨f.state,here,there⟩,typed⟩,fun t r _ => ?_⟩
           cases r with
           | failed => trivial
           | returned rs => dsimp only; split; · exact go _ here
                            · trivial
         next shut =>
           split
-          · refine ⟨all _ ⟨_,List.mem_singleton.mpr rfl,rfl,f.state,here,there⟩,fun t r back => ?_⟩
+          · refine ⟨all _ ⟨_,List.mem_singleton.mpr rfl,rfl,⟨f.state,here,there⟩,typed⟩,fun t r back => ?_⟩
             cases r with
             | failed => trivial
             | returned rs => dsimp only; split; · exact go _ (back rfl)

@@ -10,9 +10,9 @@ hence_together Curve with pool : Pool, lp : LP
 /-- Without a call of the pool the supply of its shares stays the same, if only the pool may mint and burn. -/
 theorem supply_rests {h g : Curve} (later : h ≤ g) (mine : h.lp.now.issuer = h.pool.me)
     (quiet : ∀ d ∈ g.since h, d.1 ≠ .pool) : g.lp.now.shares = h.lp.now.shares := by
-  refine (Spec.Together.keeps later (W := fun i _ _ => i ≠ .pool) (Q := fun i _ => i ≠ .pool)
+  refine ((Spec.Together.keeps later (W := fun i _ _ => i ≠ .pool) (Q := fun i _ => i ≠ .pool)
     (I := fun | .pool => fun _ => True | .lp => fun a : LP.State => a.issuer = h.pool.me ∧ a.shares = h.lp.now.shares) quiet ?_
-    (fun | .pool => trivial | .lp => ⟨mine,rfl⟩) .lp).2
+    (fun | .pool => trivial | .lp => ⟨mine,rfl⟩)) .lp).2
   rintro (_ | _) a c m xs b va vb real self step w by_ old
   · exact absurd rfl w
   -- the pool makes no call, so nobody else can be the issuer
@@ -24,9 +24,9 @@ theorem supply_rests {h g : Curve} (later : h ≤ g) (mine : h.lp.now.issuer = h
 
 /-- The pool stays the only one that may mint and burn: it could hand this right on, but it never asks for that. -/
 theorem issuer_stays {h g : Curve} (later : h ≤ g) (mine : h.lp.now.issuer = h.pool.me) : g.lp.now.issuer = h.pool.me := by
-  refine Spec.Together.keeps later (W := fun _ _ _ => True) (Q := fun i q => i = .pool → q.method ≠ "set_minter")
+  refine (Spec.Together.keeps later (W := fun _ _ _ => True) (Q := fun i q => i = .pool → q.method ≠ "set_minter")
     (I := fun | .pool => fun _ => True | .lp => fun a : LP.State => a.issuer = h.pool.me) (fun _ _ => trivial) ?_
-    (fun | .pool => trivial | .lp => mine) .lp
+    (fun | .pool => trivial | .lp => mine)) .lp
   rintro (_ | _) a c m xs b va vb real self step - by_ old
   · refine ⟨trivial,?_⟩
     each_step step <;> simp [Spec.Request.method]
@@ -73,10 +73,10 @@ theorem price_never_falls {h g : Market} (later : h ≤ g) :
 theorem trades_leave_the_vault {h g : Market} (later : h ≤ g)
     (quiet : ∀ d ∈ g.since h, d.1 = .vault → d.2.ctx.sender = h.pool.me) :
     g.vault.now.assets = h.vault.now.assets ∧ g.vault.now.supply = h.vault.now.supply := by
-  refine Spec.Together.keeps later (W := fun i c _ => i = .vault → c.sender = h.pool.me)
+  refine (Spec.Together.keeps later (W := fun i c _ => i = .vault → c.sender = h.pool.me)
     (Q := fun i q => i = .pool → q.method = "transfer" ∨ q.method = "transferFrom")
     (I := fun | .pool => fun _ => True | .vault => fun a : Vault.State => a.assets = h.vault.now.assets ∧ a.supply = h.vault.now.supply)
-    quiet ?_ (fun | .pool => trivial | .vault => ⟨rfl,rfl⟩) .vault
+    quiet ?_ (fun | .pool => trivial | .vault => ⟨rfl,rfl⟩)) .vault
   rintro (_ | _) a c m xs b va vb real self step w by_ old
   · refine ⟨?_,fun _ _ => nofun⟩
     obtain ⟨j,q,s,n,-,-,e⟩ := by_ (w rfl ▸ h.mem_family .pool)

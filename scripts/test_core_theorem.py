@@ -1566,7 +1566,7 @@ MONEY = """contract %s {
 """
 
 
-# These two have the same selector, 0x6b75a207. So on the chain a call of the first one enters the second one.
+# These two names have the same selector, 0x6b75a207. So on the chain a call of the first one enters the second one.
 ALIKE = "set6760", "set24954"
 ASKER = """contract Asker {
   interface Door { %s(x: UInt) }
@@ -1596,7 +1596,10 @@ def answers(root):
         # An empty answer counts as `true` here, so it can pay with a token that returns nothing.
         "Patient.hence": (PAYER % (": bool", "Patient", "require ")).removesuffix("}\n") + "  abi { Coin.transfer(address, uint256): bool? }\n}\n",
         "Money.hence": MONEY % ("Money", "\n    return true"), "Mute.hence": MONEY % ("Mute", ""),
-        "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in ("Silent", "Asking", "Patient", "Money", "Mute"))
+        "Asker.hence": ASKER, "Slot.hence": SLOT % ("Slot", ALIKE[1]), "Other.hence": SLOT % ("Other", "set"),
+        "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in ("Silent", "Asking", "Patient", "Money", "Mute", "Asker", "Slot", "Other"))
+        # A method is found by its selector, also if it has another name.
+        + "".join(f"hence_together Asker{b} with payer : Asker, coin : {b}\ntheorem done{b} (h : Asker{b}) (_ : h.payer.start.other = h.coin.me) : h.payer.now.done = h.payer.start.done := by sorry\n" for b in ("Slot", "Other"))
         + "".join(f"hence_together {a}{b} with payer : {a}, coin : {b}\ntheorem of{a}{b} (h : {a}{b}) : h.payer.me = h.payer.me := rfl\n"
                   f"theorem never{a}{b} (h : {a}{b}) (_ : h.payer.now.coin = h.coin.me) : h.payer.now.paid = h.payer.start.paid := by sorry\n" for a, b in pairs)
         + "theorem elsewhere (h : AskingMute) : h.payer.now.paid = h.payer.start.paid := by sorry\n"})
@@ -1606,6 +1609,7 @@ def answers(root):
     need(code == 3 and not any(r["conditions"] for n, r in rows.items() if n.startswith("of")), f"no pair needs a condition: {said}")
     # The premise says that the payer pays at this token and at no other one. Nobody has any money, so each payment is one of 0, and `paid` counts them. `Asking` expects a word, and `Mute` gives none. So this call fails on the chain too.
     need({n: r["status"] for n, r in rows.items() if n.startswith("never")} == {f"never{a}{b}": "open" if a + b == "AskingMute" else "false" for a, b in pairs}, f"which pairs can pay: {said}")
+    need((rows["doneSlot"]["status"], rows["doneOther"]["status"]) == ("false", "open"), f"two names with one selector: {said}")
     # Without the premise it pays at another token, and the report does not call both of them `coin`.
     calls = rows["elsewhere"]["counterexample"]["calls"]
     need(rows["elsewhere"]["status"] == "false" and calls[0]["args"] == [["at", "another coin"]] and any(c["contract"].startswith("coin = ") for c in calls), f"two tokens with one name: {calls}")

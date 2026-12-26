@@ -299,9 +299,11 @@ partial def step (p : Core.Spec) (first : Bool) (c : Ctx) (f : Seat) (s : Spec.S
     let (l,rs) ← ask (.call a v sig vs trust) window l do
       if let some other := (← get).world.host a then
         -- The caller reads the answer by its own declaration.
-        let input := Input.method sig.canonical vs
+        -- It finds its method by the selector. Hashing takes time, and the same name has the same selector.
+        let q : Request := .call a v sig vs trust
+        let input := if other.spec.methods.any (·.canonical == sig.canonical) then .method sig.canonical vs else q.seen other.spec
         let given ← enter ⟨c.self,a,v,input⟩
-        match Request.hears (declares other.spec input) given (.call a v sig vs trust) with
+        match Request.hears (declares other.spec input) given q with
         | .returned rs => return rs
         | .failed => throw (.fail "too short an answer")
       else

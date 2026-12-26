@@ -51,7 +51,8 @@ theorem Flow.Typed.goes {outs : List Slot} : ∀ {f : Flow} {xs : List Act} {r :
 structure Act.IsCall (q : Core.Spec) (x : Act) (d : Call) : Prop where
   to : x.request.to = some d.ctx.self
   ether : x.request.paid = d.ctx.value
-  input : x.request.input = d.input
+  /-- The chain finds the method by its selector, so it can have another name than the one that `x` asks for. -/
+  input : x.request.seen q = d.input
   answer : x.reply = x.request.hears (declares q d.input) d.result.values
 
 /-- The same where the caller reads exactly the values that the other one has returned. -/
@@ -60,14 +61,16 @@ structure Act.Same (x : Act) (d : Call) : Prop where
   input : x.request.input = d.input
   answer : x.reply = .returned d.result.values
 
-/-- Computed from the two sources: what `p` asks by the name of a method of `q`, it declares with the results of `q`. Names do not matter, and a
-    truth value may stand for an acknowledgement. Then `p` reads what `q` has returned. -/
+/-- Computed from the two sources: where a request of `p` has the selector of a method of `q`, `p` declares this method, with its name, arguments and
+    results. The names of arguments and results do not matter, and a truth value may stand for an acknowledgement. Then `q` reads the arguments
+    that `p` has sent, and `p` reads what `q` has returned. -/
 def hearsAll (p q : Core.Spec) : Bool :=
-  ((asks p).all fun a => q.methods.all fun m => m.canonical != a.sig.canonical || (Abi.alike a.sig.outputs m.outputs && Abi.plain m.outputs)) &&
-    q.receive.all fun m => m.outputs.isEmpty
+  ((asks p).all fun a => q.methods.all fun m => EVM.methodID m.canonical != EVM.methodID a.sig.canonical ||
+      (m.canonical == a.sig.canonical && Abi.alike a.sig.inputs m.inputs && Abi.plain m.inputs && Abi.alike a.sig.outputs m.outputs && Abi.plain m.outputs)) &&
+    decide (q.methods.map fun m => EVM.methodID m.canonical).Nodup && q.receive.all fun m => m.outputs.isEmpty
 
 /-- `hearsAll` for two sources, computed. -/
-macro "hears" : tactic => `(tactic| first | assumption | native_decide | fail "One of the two contracts calls a method of the other one, and what it reads is not simply what was returned: it declares other results than this method has, or the method returns a string or bytes. This theorem does not apply then.")
+macro "hears" : tactic => `(tactic| first | native_decide | assumption | fail "One of the two contracts calls a method of the other one, and the two sources do not agree about it: the caller declares another name, other arguments or other results than the method with this selector has, or it takes or returns a string or bytes. This theorem does not apply then.")
 
 theorem declares_typed {q : Core.Spec} {me : Nat} {s : State} {c : Call} (h : c.Fits q me s) (ends : q.receive.all (fun m => m.outputs.isEmpty) = true) :
     accepts (declares q c.input) c.result.values = true := by
@@ -90,10 +93,35 @@ theorem declares_typed {q : Core.Spec} {me : Nat} {s : State} {c : Call} (h : c.
       have typed := (Method.flow_typed (p := q) (c := c.ctx) (s := s) (args := []) (first := false) (m := m)).goes (by unfold Spec.enter at goes; dsimp only at goes; rwa [found] at goes)
       rwa [none_] at typed
 
-/-- **Contracts that declare the same results hear each other.** -/
+/-- The other contract sees the request as its own source names it, if `hearsAll` holds. -/
+theorem Act.IsCall.named {p q : Core.Spec} {x : Act} {d : Call} (agree : hearsAll p q = true) {K : State → Prop} {pay : Bool} (from_ : x.request.From K (asks p) pay)
+    {me : Nat} {s : State} (fits : d.Fits q me s) (h : x.IsCall q d) : x.request.input = d.input := by
+  obtain ⟨to,_,input,_⟩ := h
+  simp only [hearsAll,Bool.and_eq_true] at agree
+  have goes := fits.goes.goes
+  rw [← input] at goes ⊢
+  obtain ⟨request,_,_,_⟩ := x
+  cases request with
+  | create => cases to
+  | send => rfl
+  | call a v sig args trust =>
+    obtain ⟨a,mem,rfl,_,typed⟩ := from_
+    by_cases one : ∃ m ∈ q.methods, EVM.methodID m.canonical = EVM.methodID a.sig.canonical
+    · obtain ⟨m,there,same⟩ := one
+      have ok := List.all_eq_true.mp (List.all_eq_true.mp agree.1.1 a mem) m there
+      simp only [same,bne_self_eq_false,Bool.false_or,Bool.and_eq_true,beq_iff_eq] at ok
+      obtain ⟨⟨⟨⟨name,ins⟩,plainIn⟩,_⟩,_⟩ := ok
+      dsimp only [Request.input,Request.seen]
+      rw [← name,Abi.alike_encode ins plainIn,Abi.input_encode there (of_decide_eq_true agree.1.2) plainIn (Abi.alike_accepts ins args ▸ typed)]
+    · dsimp only [Request.seen] at goes
+      rw [Abi.input_none (fun m there same => one ⟨m,there,same⟩)] at goes
+      exact (goes_fail.mp goes).elim
+
+/-- **Contracts that declare the same methods hear each other.** -/
 theorem Act.IsCall.same {p q : Core.Spec} {x : Act} {d : Call} (agree : hearsAll p q = true) {K : State → Prop} {pay : Bool} (from_ : x.request.From K (asks p) pay)
     {me : Nat} {s : State} (fits : d.Fits q me s) (h : x.IsCall q d) : x.Same d := by
-  obtain ⟨to,_,input,answer⟩ := h
+  have input := h.named agree from_ fits
+  obtain ⟨to,_,_,answer⟩ := h
   refine ⟨to,input,answer.trans ?_⟩
   simp only [hearsAll,Bool.and_eq_true] at agree
   have typed := declares_typed fits agree.2
@@ -113,11 +141,11 @@ theorem Act.IsCall.same {p q : Core.Spec} {x : Act} {d : Call} (agree : hearsAll
       have here : declares q (.method a.sig.canonical args) = m.outputs := by unfold declares; dsimp only; rw [found]; rfl
       dsimp only [Request.input] at typed ⊢
       rw [here] at typed ⊢
-      have ok := List.all_eq_true.mp (List.all_eq_true.mp agree.1 a mem) m (List.mem_of_find?_eq_some found)
       have name : m.canonical = a.sig.canonical := by simpa using List.find?_some found
+      have ok := List.all_eq_true.mp (List.all_eq_true.mp agree.1.1 a mem) m (List.mem_of_find?_eq_some found)
       simp only [name,bne_self_eq_false,Bool.false_or,Bool.and_eq_true] at ok
       unfold Request.hears; dsimp only
-      rw [Abi.alike_results ok.1 ok.2 typed]; rfl
+      rw [Abi.alike_results ok.1.2 ok.2 typed]; rfl
 
 /-- The calls that the contract at `me` made to the addresses `them` in the call `c` are, one by one, those in `inner` that come
     from it. -/
@@ -588,17 +616,18 @@ theorem keeps {h g : Together p} (later : h ≤ g) {W : ι → Ctx → String �
     (each : ∀ i a c m xs b, (M i).Valid a → (M i).Valid b → c.Real → c.self = h.me i → (M i).Step a c m xs b → W i c m →
       (c.sender ∈ h.family → ∃ j q, c.sender = h.me j ∧ Q j q ∧ q.to = some c.self ∧ q.paid = c.value ∧ q.method = m) →
       I i a → I i b ∧ ∀ x ∈ xs, Q i x.request)
-    (start : ∀ i, I i (h.life i).now) : ∀ i, I i (g.life i).now := by
+    (start : ∀ i, I i (h.life i).now) (agree : ∀ j i, hearsAll (p j) (p i) = true := by intro j i; cases j <;> cases i <;> hears) :
+    ∀ i, I i (g.life i).now := by
   obtain ⟨_,cs,e,turns⟩ := later
   have known : ∀ d ∈ cs, W d.1 d.2.ctx d.2.method := by simpa [since,e] using known
-  have all := turns.keeps (W := fun i c => W i c.ctx c.method) (Q := fun i x => Q i x.request)
+  have all := turns.keeps (W := fun i c => W i c.ctx c.method) (Q := fun i x => Q i x.request ∧ x.request.From (fun _ => True) (asks (p i)) (pays (p i)))
     (I := fun i s => Spec.Valid (p i) s ∧ I i ((M i).view s))
     (fun i s c w fits by_ start => by
       have ⟨valid,step⟩ := fits.step start.1
       have ⟨last,asks⟩ := each i _ _ _ _ _ ((M i).valid start.1) ((M i).valid valid) fits.real fits.self step w (fun m => by
         obtain ⟨j,x,s,q,y⟩ := by_ m
-        exact ⟨j,x.request,s,q,y.to,y.ether,by rw [← Request.input_name,y.input]⟩) start.2
-      exact ⟨⟨valid,last⟩,fun x m => asks _ (List.mem_map.mpr ⟨x,m,rfl⟩)⟩)
+        exact ⟨j,x.request,s,q.1,y.to,y.ether,by rw [← Request.input_name,y.named (agree j i) q.2 fits]⟩) start.2
+      exact ⟨⟨valid,last⟩,fun x m => ⟨asks _ (List.mem_map.mpr ⟨x,m,rfl⟩),enter_from trivial fits.goes.goes (fun _ _ _ => trivial) x m⟩⟩)
     known (fun j e => by cases e) (fun i => ⟨((h.life i).run.history (h.life i).birth.1).1,start i⟩)
   exact fun i => (all i).2
 

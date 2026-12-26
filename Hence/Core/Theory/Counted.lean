@@ -208,7 +208,7 @@ theorem counted_of_gaps [OneCallAtATime p] {token : String} {ats : List (List Na
   cases x.request with
   | create | send => exact fun _ _ => trivial
   | call to v sig args trust =>
-    intro ⟨a,m,e,t,same,there⟩ at_
+    intro ⟨a,m,e,⟨t,same,there⟩,_⟩ at_
     subst e same
     cases at_
     show a.sig.counted = true
