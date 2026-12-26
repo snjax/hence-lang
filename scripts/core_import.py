@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from backend.lift import draft, families, files, walk
+from backend.lift.declared import declared  # noqa: E402
 import core_prove
 
 
@@ -109,6 +110,7 @@ def start(a):
         raise Unclear(f"{work} is not empty. Without INPUT, `import {work}` compares what is there")
     if a.input.is_dir():
         build = json.loads(p.read_text()) if (p := a.input/"build.json").exists() else {"contract": a.name or a.input.name, "abi": []}
+        build.setdefault("declared", declared(a.input))
         texts = {n: p.read_text() for n in ("runtime.hex", "creation.hex") if (p := a.input/n).exists()}
     else:
         if a.input.suffix in (".sol", ".vy") and not a.compiler:

@@ -548,26 +548,42 @@ def safe(name):
     return name + "_"*(name in RESERVED)
 
 
+def named_by_hash(entries):
+    """The events of these declarations by their topic, and the errors by their selector as build.json writes it."""
+    events, errors = {}, {}
+    for e in entries:
+        if e.get("type") in ("event", "error") and not e.get("anonymous") and not any(i["type"].startswith(("(", "tuple")) for i in e["inputs"]):
+            hashed = topic(f"{e['name']}({','.join(i['type'] for i in e['inputs'])})")
+            if e["type"] == "event":
+                events.setdefault(hashed, e)
+            else:
+                errors.setdefault("0x"+hashed.to_bytes(32, "big")[:4].hex(), e)
+    return events, errors
+
+
 class Draft:
     def __init__(self, build, tables, way, lifted=None):
         self.build, self.tables, self.way = build, tables, way
         self.fixed = {x["key"]: x for x in (lifted or {}).get("fixed", ())}
         self.size = (lifted or {}).get("runtime", {}).get("size", 0)
-        self.events = {topic(f"{e['name']}({','.join(i['type'] for i in e['inputs'])})"): e for e in build.get("abi", []) if e.get("type") == "event"}
-        self.errors = {}
-        for e in build.get("abi", []):
-            if e.get("type") == "error":
-                signature = f"{e['name']}({','.join(i['type'] for i in e['inputs'])})"
-                self.errors["0x"+topic(signature).to_bytes(32, "big")[:4].hex()] = e
+        # What the ABI does not have is declared in a source, see declared.py. It gets into the draft if the code uses it.
+        (self.events, self.errors), (self.unlisted, unlisted) = named_by_hash(build.get("abi", [])), named_by_hash(build.get("declared", []))
+        self.unlisted |= unlisted
         self.panics, self.building = False, False
         # Without a lock every method is open while another contract is called.
         self.open = [] if (lifted or {}).get("transient") else list(dict.fromkeys(m["signature"].partition("(")[0] for m in (lifted or {}).get("methods", ()) if m["selector"]))
         # Who is called: (method, argument) or ("", field) -> signature -> method. The first round of a draft finds them, the second one writes their types.
         self.endpoints, self.alias, self.current = {}, {}, ""
         self.known = {}
-        for m in [*COMMON, *(m for x in build.get("interfaces", {}).values() for m in x), *build.get("abi", [])]:
+        for m in [*COMMON, *(m for x in build.get("interfaces", {}).values() for m in x), *build.get("abi", []), *build.get("declared", [])]:
             if m.get("type", "function") == "function":
                 self.known.setdefault(f"{selector(m['name']+'('+','.join(i['type'] for i in m['inputs'])+')'):08x}", m)
+
+    def listed(self, names, hashed):
+        """The event or error with this hash. If only a source declares it, the draft does so from now on."""
+        if hashed not in names and hashed in self.unlisted:
+            names[hashed] = self.unlisted[hashed]
+        return names.get(hashed)
 
     def implied(self, c, truth, p):
         """The signature of a method or a call already says it: arguments and answers of their types, no ether, a contract that is there."""
@@ -623,8 +639,7 @@ class Draft:
             return f" else Panic({why['panic']})"
         if isinstance(why, dict) and "text" in why:
             return f' else "{why["text"]}"'
-        if isinstance(why, dict) and why.get("error") in self.errors:
-            e = self.errors[why["error"]]
+        if isinstance(why, dict) and "error" in why and (e := self.listed(self.errors, why["error"])):
             args = self.words(pieces, 4, len(e["inputs"]))
             return f" else {e['name']}({', '.join(p.say(a, kind(i['type'])) for a, i in zip(args, e['inputs']))})"
         return f"  // TODO the reason is {why}"
@@ -799,8 +814,8 @@ class Draft:
                 p.stores.append((x[2], x[3]))
             elif x[0] == "log":
                 topics, pieces = x[2:]
-                e = self.events.get(topics[0]) if topics and isinstance(topics[0], int) else None
-                if e is None:
+                e = self.listed(self.events, topics[0]) if topics and isinstance(topics[0], int) else None
+                if e is None or sum(i["indexed"] for i in e["inputs"]) != len(topics)-1:
                     out.append(f"{pad}// TODO pc {x[1]}: an event that the ABI does not name")
                     continue
                 rest, plainly = list(topics[1:]), [i for i in e["inputs"] if not i["indexed"]]
@@ -830,6 +845,8 @@ class Draft:
             raise Unsaid(f"nobody has said which method 0x{first[:4].hex() or '?'} of another contract is")
         if any(i["type"] in ("string", "bytes") or i["type"].endswith("[]") for i in m["inputs"]+m["outputs"]):
             raise Unsaid(f"{m['name']} has an argument or an answer without a fixed length")
+        if any(i["type"][:1] == "(" or i["type"].startswith("tuple") for i in m["inputs"]+m["outputs"]):
+            raise Unsaid(f"{m['name']} has a record as an argument or an answer")
         name = self.endpoint(p, to, m)
         args = ", ".join(p.say(a, kind(i["type"])) for a, i in zip(self.words(pieces, 4, len(m["inputs"])), m["inputs"]))
         k = sum(len(a) > 0 for a in p.answers.values())

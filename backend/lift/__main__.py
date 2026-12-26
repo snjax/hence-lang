@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from . import draft, families, files, walk
+from .declared import declared
 
 
 def main():
@@ -47,6 +48,7 @@ def main():
         (a.output/"hints.json").write_text(json.dumps(hints, indent=1)+"\n")
         return
     build = json.loads(p.read_text()) if (p := a.folder/"build.json").is_file() else {}
+    build.setdefault("declared", declared(a.folder))
     runtime = files.image(a.folder/"runtime.hex")
     lifted, trees = files.lift(runtime, build)
     if a.what == "show":
