@@ -1,0 +1,8 @@
+// The owner can put another code in the place of this one, and that code can do anything.
+contract Replaced {
+  upgradeable by owner
+  state n: UInt
+  state owner: address
+  constructor() { owner = caller }
+  external save() { n = 1 }
+}

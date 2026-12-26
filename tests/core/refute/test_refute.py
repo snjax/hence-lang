@@ -75,7 +75,10 @@ RULES = [("refute/FairPool",GROWS,None),("refute/BadPool",GROWS,"in line 8 says 
          ("refute/FairPool",("    shares = a\n","    shares = a + b\n"),"in line 7 does not hold after call 1"),
          ("theorems/OneVirtualShare",None,None),("theorems/OneVirtualShare",VAULT,"says that a value never decreases"),
          ("theorems/EtherVault",None,None),("theorems/EtherVault",("paid <= 10^27","paid <= 10^28"),"in line 7 does not hold"),
-         ("refute/HarborLimits",None,None)]
+         ("refute/HarborLimits",None,None),
+         # A call that finds no value for ? fails, so the limit of 10^30 points is never broken. Other mistakes in such a contract are found.
+         ("../../examples/core/upgrade/Savings",None,None),
+         ("../../examples/core/upgrade/Savings",("    require bonus <= 100\n",""),"in line 10 does not hold after the creation")]
 # Several contracts in one history: their sources, the statement, the seed and a part of the report. Without this part it is true.
 PAIRS = {"Two":(("front","theorems/Front"),("store","theorems/Counter")),"Market":(("vault","theorems/TradedVault"),("pool","theorems/ProductPool")),
          "Curve":(("pool","../../examples/core/ThreePool"),("lp","../../examples/core/CurveLP")),
@@ -227,7 +230,7 @@ p.add_argument("names",nargs="*"); p.add_argument("--jobs",type=int,default=2)
 p.add_argument("--seeds",type=int,default=0,help="measure: each false statement with so many seeds")
 a = p.parse_args()
 tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless)]
-tests += [(f"invariants of {s.split('/')[1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
+tests += [(f"invariants of {s.split('/')[-1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
 tests += [(f"together {x[0]}{'' if x[2] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
 tests += [(f"step {x[0]}",lambda x=x: step(*x)) for x in STEPS]
 # How often the search finds what is there. A single seed tells little about a change of it.

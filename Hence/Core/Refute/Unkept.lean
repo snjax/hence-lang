@@ -24,10 +24,17 @@ def loose (p : Core.Spec) : Core.Spec :=
   let open_ := (p.creation :: p.receive.toList ++ p.methods).any fun m => solves m.body
   {p with invariants := if open_ then p.invariants.filter fun i => i.rule matches .sum .. else []}
 
-/-- This invariant can fail for a call that is reachable. -/
+/-- The method writes some value as `?`. If no value fits the invariants, such a call fails, and that is no mistake of the source. -/
+def solving (p : Core.Spec) : Input → Bool
+  | .method name _ => p.methods.any fun m => m.canonical == name && solves m.body
+  | _ => p.receive.any fun m => solves m.body
+
+/-- This invariant can fail for a call that is reachable. Neither the call nor one that came in while it was waiting is of a kind that
+fails instead. -/
 inductive Unkept (p : Core.Spec) (i : Invariant) : Prop
-  | birth {me : Nat} {c : Ctx} {args : List Nat} {r : Outcome} (born : Born (loose p) me c args r) (no : ¬ i.rule.Holds r.state)
-  | call (h : Life p) (c : Call) (fits : c.Fits (loose p) h.me h.state)
+  | birth {me : Nat} {c : Ctx} {args : List Nat} {r : Outcome} (plain : solves p.creation.body = false) (born : Born (loose p) me c args r)
+      (no : ¬ i.rule.Holds r.state)
+  | call (h : Life p) (c : Call) (plain : c.all.any (solving p ·.input) = false) (fits : c.Fits (loose p) h.me h.state)
       (no : ¬ i.rule.Holds c.result.state ∨ ¬ i.rule.Keeps h.state c.result.state)
 
 /- ## The check -/
@@ -71,23 +78,23 @@ theorem falls_sound {l l' : Store} {r : Rule} (h : falls l l' r = true) : ¬ r.K
 /-- All calls but the last one are a life of the source, and the last one breaks this invariant. -/
 def Story.unkept (p : Core.Spec) (i : Invariant) (t : Story) : Bool :=
   match t.entries.getLast? with
-  | none => t.creator.Real && accepts p.creation.inputs t.args && t.birth.replays (loose p) && fails t.first i.rule
+  | none => !solves p.creation.body && t.creator.Real && accepts p.creation.inputs t.args && t.birth.replays (loose p) && fails t.first i.rule
   | some e =>
     let before := {t with entries := t.entries.dropLast}
     let l := Story.last t.first before.entries
-    before.good p && e.good (loose p) t.creator.self l && (fails e.after i.rule || falls l e.after i.rule)
+    !e.call.all.any (solving p ·.input) && before.good p && e.good (loose p) t.creator.self l && (fails e.after i.rule || falls l e.after i.rule)
 
 theorem Story.unkept_sound {p : Core.Spec} {i : Invariant} {t : Story} (h : t.unkept p i = true) : Unkept p i := by
   unfold Story.unkept at h
   split at h
-  · simp only [Bool.and_eq_true,decide_eq_true_eq] at h
-    obtain ⟨⟨⟨real,typed⟩,runs⟩,no⟩ := h
+  · simp only [Bool.and_eq_true,Bool.not_eq_true',decide_eq_true_eq] at h
+    obtain ⟨⟨⟨⟨plain,real⟩,typed⟩,runs⟩,no⟩ := h
     have runs : (loose p).create t.creator t.args = _ := follows_nil (replays_sound runs)
-    exact .birth (me := t.creator.self) (r := ⟨t.first.state,t.values,t.logs⟩)
+    exact .birth (me := t.creator.self) (r := ⟨t.first.state,t.values,t.logs⟩) plain
       ⟨real,rfl,typed,by rw [runs]; exact rfl⟩ (fails_sound no)
   · next e _ =>
-    simp only [Bool.and_eq_true,Bool.or_eq_true] at h
-    exact .call (Story.life _ h.1.1) e.call (Entry.fits h.1.2) (h.2.imp fails_sound falls_sound)
+    simp only [Bool.and_eq_true,Bool.or_eq_true,Bool.not_eq_true'] at h
+    exact .call (Story.life _ h.1.1.2) e.call h.1.1.1 (Entry.fits h.1.2) (h.2.imp fails_sound falls_sound)
 
 /- ## The search -/
 
@@ -118,7 +125,11 @@ def ruleGap (before : Option Store) (l : Store) (r : Rule) : Int :=
 def Story.states (t : Story) : List (Option Store × Store) :=
   (none,t.first) :: ((t.first :: t.entries.map (·.after)).zip (t.entries.map (·.after))).map fun (a,b) => (some a,b)
 
+/-- Before each of these states a call that would have failed in place of breaking an invariant. -/
+def Story.solved (p : Core.Spec) (t : Story) : List Bool := solves p.creation.body :: t.entries.map (·.call.all.any (solving p ·.input))
+
 def Story.unkeptBy (p : Core.Spec) (t : Story) : Int :=
+  if (t.states.zip (t.solved p)).any fun ((a,b),x) => x && p.invariants.any fun i => ruleGap a b i.rule > 0 then ruledOut else
   (t.states.flatMap fun (a,b) => p.invariants.map fun i => ruleGap a b i.rule).foldl max ruledOut
 
 /-- The calls up to the first one that breaks an invariant, and the first invariant that it breaks. -/
