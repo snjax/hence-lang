@@ -670,11 +670,7 @@ def listed (best : Array Line) (l : Line) : Array Line :=
   if l.moves.isEmpty then best else
   match best.findIdx? (·.parts = l.parts) with
   | some i => if (best[i]?.map (better l)).getD false then (best.set! i l).qsort better else best
-  | none =>
-    -- Four from each beginning come first. Otherwise one that looks good and leads nowhere fills the list.
-    let all := (best.push l).qsort better
-    let (first,rest) := all.zipIdx.partition fun (x,i) => ((all.extract 0 i).filter (·.start = x.start)).size < 4
-    (((first ++ rest).extract 0 24).map (·.1)).qsort better
+  | none => ((best.push l).qsort better).extract 0 24
 
 /-- A line of the pool, where every way to share the methods is equally likely. Most lines are variants of a few harmless
 ones. Half of the time it is one of its best four, and half of the time one of the ways that came nearest. -/
@@ -710,9 +706,9 @@ def mostCalls : Nat := 4096
 /-- A loss by rounding can be too small for one call to matter, and a thousand calls matter. From eight equal calls it can be told
 whether `mostCalls` of them would break the statement if each one brings as much as these. Where that is so, 64 and 512 calls have to
 say the same, because for example nobody can sell their shares again and again. In the end there are no more calls than needed. -/
-def multiplied (s : Setup) (l : Line) (tries : Nat) : Rand Line := do
+def multiplied (s : Setup) (l : Line) (tries : Nat) (most : Nat := 20000) : Rand Line := do
   -- One attempt must not take the time of the whole search.
-  let mut left := 20000
+  let mut left := most
   for _ in [0:tries] do
     if left = 0 then break
     -- What one call takes to be small is large for another, so each amount has its own order of magnitude.
@@ -788,6 +784,14 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fu
   let mut groups : Array (Array Line) := #[]
   let mut best : Array Line := #[]
   let begun ← IO.monoMsNow
+  -- The solver gets half of the time at most, or hard questions would leave none for the search.
+  let spent ← IO.mkRef 0
+  let asked (ask : IO (Option Line)) : IO (Option Line) := do
+    let now ← IO.monoMsNow
+    if 2 * (← spent.get) > now - begun + 4000 then return none
+    let r ← ask
+    spent.modify (· + ((← IO.monoMsNow) - now))
+    return r
   let mut n := 0
   while (← IO.monoMsNow) - begun < ms do
     if ← stop (n+1) then break
@@ -801,10 +805,12 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fu
       return {line := some (shorten a (round a (shorten a l))), attempts := n, calls := g.calls, kinds := pool.size}
     -- The order of some calls may be right and only the amounts wrong. Sometimes one call is missing too.
     if !groups.isEmpty then
+      -- As many calls as this contract makes in about three seconds.
+      let most := min 20000 (max 1000 (3000 * g.calls / ((← IO.monoMsNow) - begun + 1)))
       let ((l,x),g') := (do
         let l ← sample groups
         let k ← below 10
-        let l ← if n % 6 = 0 then multiplied s l 16 else if k < 4 then pure (repeated s l)
+        let l ← if n % 6 = 0 then multiplied s l 16 most else if k < 4 then pure (repeated s l)
           else if k < 6 then moved s l
           else settled s (← if k < 8 then pure (replay s.arena {l with moves := ← longer s l}).1 else pure l) 16
         return (l,(replay s.arena l).2) : Rand (Line × Course)).run g
@@ -818,7 +824,7 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fu
     if n % 16 = 0 then
       let (pick,g') := (below (2^40)).run g
       g := g'
-      if let some l ← help (if n % 32 = 0 && !kept.isEmpty then kept else #[l]) pick then
+      if let some l ← asked (help (if n % 32 = 0 && !kept.isEmpty then kept else #[l]) pick) then
         return {line := some (shorten a (round a (shorten a l))), attempts := n, calls := g.calls, kinds := pool.size, helped := true}
     -- A method that hardly ever went through, after one of the kept lines.
     if n % 6 = 5 && !kept.isEmpty then
@@ -835,7 +841,7 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fu
         return some (l,{m with args}) : Rand (Option (Line × Move))).run g
       g := g'
       if let some (l,m) := try_ then
-        if let some l ← unlock l m then
+        if let some l ← asked (unlock l m) then
           let (l,x) := replay a l
           if l.score > 0 then
             return {line := some (shorten a (round a (shorten a l))), attempts := n, calls := g.calls, kinds := pool.size, helped := true}

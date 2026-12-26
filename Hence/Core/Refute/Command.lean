@@ -18,7 +18,7 @@ open Lean Meta Elab Spec
 class Tried (α : Type) where
   tries : Cast → List α
 
-instance : Tried Nat := ⟨fun t => List.range (t.calls+1) ++ t.people.filter (t.calls < ·)⟩
+instance : Tried Nat := ⟨fun t => t.moments ++ t.people.filter (t.calls < ·)⟩
 /-- Single people first, then two that act together. -/
 instance : Tried (List Nat) := ⟨fun t =>
   let ps := t.people
@@ -769,7 +769,7 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
   -- A person is told once, by the name.
   let groups ← values.filterMapM fun (n,v,_) => return (← group? v).map fun g => (n.eraseMacroScopes.toString,", ".intercalate (g.map ns.of))
   let said := groups.toList ++ (numbers.toList.filter fun (n,_) => !groups.any (·.1 == n)).filterMap fun (n,v,s,person) =>
-    -- The sentence about the gain says since which call it counts.
+    -- The sentence about the gain says in which calls it counts.
     if gained.any (fun g => g.start.any (·.eraseMacroScopes.toString == n)) then none
     else if person && v.any fun v => List.lookup v ns == some n then none else some (n,if person then (v.bind fun v => List.lookup v ns).getD s else s)
   let plain := match gained, sides with
@@ -777,7 +777,7 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
       let who := " and ".intercalate (g.group.map ns.of)
       let what := List.lookup g.token (ethers ++ ns) |>.getD (toString g.token)
       some <| s!"{who} {if g.group.length = 1 then "has" else "have"} {if x < 0 then "lost" else "gained"} {x.natAbs} of {what}" ++
-        (if g.after = 0 then "" else s!" since call {g.after + 1}") ++
+        (if g.after = 0 then "" else if g.after + 1 = d.cast.calls then s!" in call {g.after + 1}" else s!" in calls {g.after + 1} to {d.cast.calls}") ++
         (if claim.contains '≤' then if y = 0 then ". The statement allows no gain" else s!". The statement allows at most {y}" else "")
     | _, _ => none
   let since := (gained.map (·.after)).getD 0

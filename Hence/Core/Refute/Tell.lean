@@ -203,10 +203,19 @@ def Data.cut : Data → Nat | .saga _ n => n | .story _ => 0
 structure Cast where
   people : List Nat
   calls : Nat
+  /-- The moments from which something can be counted. Between equal calls, one after the other, there are too many of them. -/
+  moments : List Nat
+
+/-- The first moments, all where another kind of call begins, and the end. -/
+def Story.moments (t : Story) : List Nat :=
+  let n := t.entries.length
+  if n ≤ 40 then List.range (n+1) else
+  let kinds := t.entries.map fun e => (e.ctx.sender,match e.input with | .method s _ => s | _ => "")
+  (((kinds.zip kinds.tail).zipIdx 1).filterMap fun ((a,b),i) => if i ≤ 5 || a != b then some i else none) |> fun out => 0 :: out ++ [n]
 
 def Data.cast : Data → Cast
-  | .story t => ⟨(t.entries.flatMap (·.senders)).eraseDups,t.entries.length⟩
-  | .saga t _ => ⟨t.scene.outer.map (·.ctx.sender) |>.eraseDups,t.scene.length⟩
+  | .story t => ⟨(t.entries.flatMap (·.senders)).eraseDups,t.entries.length,t.moments⟩
+  | .saga t _ => ⟨t.scene.outer.map (·.ctx.sender) |>.eraseDups,t.scene.length,List.range (t.scene.length+1)⟩
 
 def Data.quote : Data → Lean.Expr
   | .story t => t.quote

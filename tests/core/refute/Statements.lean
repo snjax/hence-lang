@@ -20,19 +20,25 @@ def Hence.Core.Spec.Life.ether (h : Life p) (G : Group) : Int :=
     | _ => 0).sum - if e.ctx.sender ∈ G then (e.ctx.value : Int) else 0
   (h.calls.map fun c => one c.toEntered + (c.inside.map one).sum).sum
 
-/-- The story with one number changed: in the arguments, results, senders, amounts of ether, choices, answers and state. -/
+/-- The story with one number changed: that follows from the rest: a result, a state, or a call that
+came in meanwhile. -/
 def Hence.Core.Refute.Story.altered (t : Story) : List Story := t.entries.zipIdx.flatMap fun (e,i) =>
   let put (e' : Entry) : Story := {t with entries := t.entries.set i e'}
   let each (xs : List Nat) (f : List Nat → Entry) : List Story := (List.range xs.length).map fun k => put (f (xs.set k (xs[k]?.getD 0 + 1)))
-  (match e.input with | .method s xs => each xs fun ys => {e with input := .method s ys} | _ => []) ++
   each e.values (fun ys => {e with values := ys}) ++
-  -- Anybody can take a loan, and anybody can pay for nothing.
-  (if e.values = [0] || !e.inside.isEmpty then [] else [put {e with ctx := {e.ctx with sender := e.ctx.sender + 1}}]) ++
   -- The calls that came in meanwhile: without them, with one wei more, and with another state after them.
   (if e.inside.isEmpty then [] else [put {e with inside := []},
     put {e with inside := e.inside.map (·.map fun d => {d with ctx := {d.ctx with value := d.ctx.value + 1}})},
     put {e with inside := e.inside.map (·.map fun d => {d with after := d.after.map fun (k,n) => (k,n+1)})}]) ++
   (List.range e.after.length).map fun k => put {e with after := e.after.set k (((e.after[k]?.map (·.1)).getD ("",[])),(e.after[k]?.map (·.2)).getD 0 + 1)}
+
+/-- The story with another argument or another caller. Some of these are true ones as well: anybody can call a method that takes from
+nobody, and a trade that pays 2 also accepts 1 as the least amount. So not all of them are refused. -/
+def Hence.Core.Refute.Story.varied (t : Story) : List Story := t.entries.zipIdx.flatMap fun (e,i) =>
+  let put (e' : Entry) : Story := {t with entries := t.entries.set i e'}
+  (match e.input with
+    | .method s xs => (List.range xs.length).map fun k => put {e with input := .method s (xs.set k (xs[k]?.getD 0 + 1))}
+    | _ => []) ++ [put {e with ctx := {e.ctx with sender := e.ctx.sender + 1}}]
 
 /-- The scene with one thing changed: a result or a state with another number, a call that happens at another time, or one of the
 calls between the contracts left out. -/

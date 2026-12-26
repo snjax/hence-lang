@@ -15,6 +15,7 @@ core_solvers.find()  # Lean gets the Python with Z3 by HENCE_SOLVER_PYTHON.
 SOURCES = {name: f"tests/core/refute/{name}.hence" for name in ("FairPool","BadPool","GrossPool","OpenVault","HarborLimits","QuayMarket","Chest","Auction")}
 for name in ("OneVirtualShare","OneVirtualUnit","CurvePoolRoundedUp","ordinary/Gift"): SOURCES[name.split("/")[-1]] = f"tests/core/theorems/{name}.hence"
 SOURCES["Careless"] = "tests/core/theorems/ordinary/Careless.hence"
+SOURCES["ThreePoolEqualTokens"] = "tests/core/refute/ThreePoolEqualTokens.hence"; SOURCES["Farm"] = "tests/core/unseen/Farm.hence"
 SOURCES["Exchange"] = "tests/core/refute/ExchangeEqualTokens.hence"
 # What a developer would write about a contract C, in the words of Hence/Core/Theory/Words.lean.
 STATEMENTS = {
@@ -46,18 +47,23 @@ STATEMENTS = {
  # The token answers `false`, and the contract does not look.
  "Backed": "∀ h : Life C.spec, ∀ G : Group, h.others G = [] → h.gain G h.now.coin + h.now.total ≤ 0",
  # The constructor accepts the same token for two of the coins.
- "SameToken": "NoArbitrage C (token 0) (token 1) (token 2) using exchange",
+ "SameToken": "NoArbitrage C (token 0) (token 1) (token 2) using exchange, fund",
+ # The same in the whole pool.
+ "SameTokenPool": "NoArbitrage C (token 0) (token 1) (token 2) using exchange",
+ # The stakes and the rewards are the same token, and the rewards come out of the stakes.
+ "Stakes": "∀ h : Life C.spec, ∀ G : Group, h.others G = [] → h.gain G h.now.stake + h.now.staked ≤ 0",
  # Others only deposit. The toll of a loan to oneself, paid back while the lender waits, raises the price before their deposits.
  "Toll": """∀ h : Life C.spec, ∀ G : Group, h.me ∉ G → (∀ c ∈ h.others G, c.method = "deposit") →
    (∀ c ∈ h.calls, ∀ d ∈ c.inside, d.ctx.sender ∈ G) → h.ether G ≤ 0""",
  # The premises contradict each other as soon as somebody calls.
  "Never": "∀ h : Life C.spec, h.calls.length = 0 → h.now.assets = 0"}
-# The statement, the contract, and whether it is false. One thread with a fixed seed takes the same way every time, so only the
-# time depends on the machine. These seeds were quick in a measurement. A change of the search can need others.
-SEEDS = {"Covered":2,"Helps":2,"ManyVictims":3,"Lasts":6,"NoInflation":1,"Toll":2}
+# The statement, the contract, and whether it is false. One thread with a fixed seed takes the same way every time, as long as the
+# time is enough.
+# Lasts: 14 of 24 runs found it in 120 s, whatever the search was told. So six of them all fail about once in a hundred times.
+HITS = {"Lasts":(1,6)}
 CASES = [("NoArbitrage","BadPool",True),("NoArbitrage","GrossPool",True),("NoArbitrage","FairPool",False),
          ("OneVictim","OpenVault",True),("OneVictim","OneVirtualShare",False),("NoInflation","OneVirtualShare",True),
-         ("ManyVictims","Chest",True),("InTime","Auction",True),("Toll","OneVirtualUnit",True),("Ether","Gift",True),("Trades","CurvePoolRoundedUp",True),("SameToken","Exchange",True),("Backed","Careless",True),
+         ("ManyVictims","Chest",True),("InTime","Auction",True),("Toll","OneVirtualUnit",True),("Ether","Gift",True),("Trades","CurvePoolRoundedUp",True),("SameToken","Exchange",True),("SameTokenPool","ThreePoolEqualTokens",True),("Stakes","Farm",True),("Backed","Careless",True),
          ("Covered","HarborLimits",True),("Helps","HarborLimits",True),("Lasts","QuayMarket",True),("Principal","QuayMarket",False)]
 # An invariant that does not hold would hide the calls that break it from every theorem. A source, a change of it, and a part of the
 # report. Without a change nothing may be found.
@@ -70,10 +76,17 @@ RULES = [("refute/FairPool",GROWS,None),("refute/BadPool",GROWS,"in line 8 says 
          ("refute/HarborLimits",None,None)]
 # Several contracts in one history: their sources, the statement, the seed and a part of the report. Without this part it is true.
 PAIRS = {"Two":(("front","theorems/Front"),("store","theorems/Counter")),"Market":(("vault","theorems/TradedVault"),("pool","theorems/ProductPool")),
-         "Curve":(("pool","../../examples/core/ThreePool"),("lp","../../examples/core/CurveLP"))}
+         "Curve":(("pool","../../examples/core/ThreePool"),("lp","../../examples/core/CurveLP")),
+         "Shop":(("coins","theorems/words/Coins"),("till","theorems/words/Till")),
+         "Desk":(("coins","theorems/words/Coins"),("desk","theorems/words/Allowance"))}
 JOINT = [("Two","∀ h : Two, h.front.now.seen ≤ h.store.now.count ∧ (h.front.now.seen = h.store.now.count ∨ h.front.now.seen = 0)",1,"     front calls store.add("),
          ("Two","∀ h : Two, h.front.now.store = h.store.me → h.front.now.seen ≤ h.store.now.count",1,None),
          ("Two","∀ h g : Two, h ≤ g → 3 ≤ h.store.now.count → g.store.now.count ≤ h.store.now.count",1,"  for h = after call "),
+         # Only by the word: what a person sends to a contract with a call of the token does not count as paid.
+         ("Shop","∀ h : Shop, h.till.now.coin = h.coins.me → ∀ G : Group, h.others G = [] → h.gain G h.coins.me ≤ 0",1,"broken: Alice has gained "),
+         # The contract only allows it, and the person fetches the coins at the token.
+         ("Desk","""∀ h g : Desk, h ≤ g → h.desk.now.coin = h.coins.me → ∀ a : Address, a ≠ h.desk.me →
+            (∀ d ∈ g.since h, d.2.ctx.sender = a ∨ d.2.ctx.sender = h.desk.me) → g.coins.now.Holder_units a ≤ h.coins.now.Holder_units a""",1,"calls coins.transferFrom(from = desk"),
          # Only the pool calls the vault, and still somebody has more shares afterwards.
          ("Market","""∀ h g : Market, h ≤ g → 0 < h.vault.now.supply → (∀ d ∈ g.since h, d.1 = .vault → d.2.ctx.sender = h.pool.me) →
             ∀ a : Address, g.vault.now.Holder_shares a ≤ h.vault.now.Holder_shares a""",0,"     pool calls vault.transfer"),
@@ -88,34 +101,56 @@ STEPS = [("../../../../examples/theorems/Vault","∀ h : Life C.spec, h.now.supp
          ("LeakyBox","∀ h : Life C.spec, ∀ G : Group, h.others G = [] → h.gain G h.now.coin + h.now.owed + h.now.jar ≤ 0","leave","These calls are a history"),
          ("Gift","∀ h : Life C.spec, ∀ G : Group, h.gain G ether ≤ 0","grab","then this is false: h.gain G ether ≤ 0"),
          ("Box","∀ h : Life C.spec, ∀ G : Group, h.others G = [] → h.gain G h.now.coin + h.now.owed + h.now.jar ≤ 0",None,"no state was found")]
-# Some changed histories are real ones too: anybody can call `grab` and name anybody, and a trade that pays 2 also accepts 1 as minimum.
-ALSO = {"Ether":2,"SameToken":1}
 AXIOMS = {"propext","Classical.choice","Quot.sound"}
 
 def lean(text):
     native = sorted((ROOT/".lake/build/native").glob("core-*.so"))
     with tempfile.NamedTemporaryFile("w",suffix=".lean") as f:
         f.write((HERE/"Statements.lean").read_text()+text); f.flush()
-        run = subprocess.run(["lake","env","lean",*(f"--load-dynlib={x}" for x in native[-1:]),f.name],cwd=ROOT,capture_output=True,text=True,timeout=200)
+        run = subprocess.run(["lake","env","lean",*(f"--load-dynlib={x}" for x in native[-1:]),f.name],cwd=ROOT,capture_output=True,text=True,timeout=300)
     out = run.stdout+run.stderr
     # Without Z3 the false statements often stand, and that would look like a weaker search.
     return run.returncode or "Z3 did not start" in out, out
 
-def case(statement, contract, false, seed=None):
-    code, out = lean(f'hence_import C from "{ROOT/SOURCES[contract]}"\nset_option hence.refute.jobs 1\nset_option hence.refute.seed {seed or SEEDS.get(statement,1)}\nset_option hence.refute.seconds {120 if false else 8}\n'
-                     f"refute refutation : {STATEMENTS[statement]}\n"+("#print axioms refutation\n#check (refutation : ¬ ("+STATEMENTS[statement]+"))\n"
-                     'def altered := if refutation.story.entries.length > 100 then (refutation.story.altered.take 40) else refutation.story.altered\n#eval s!"accepted {refutation.story.good C.spec}, altered {(altered.filter (·.good C.spec)).length} of {altered.length}"\n' if false else ""))
-    if not false: return code == 0 and "No counterexample was found" in out, out
+def once(statement, contract, seed, seconds=120):
+    """Whether this seed breaks the statement. What it finds has to be right, so the second result is a fault."""
+    code, out = lean(f'hence_import C from "{ROOT/SOURCES[contract]}"\nset_option hence.refute.jobs 1\nset_option hence.refute.seed {seed}\nset_option hence.refute.seconds {seconds}\n'
+                     f"refute refutation : {STATEMENTS[statement]}\n")
+    if code == 0 and "No counterexample was found" in out: return False, False, out
+    return code == 0 and "broken:" in out, code != 0, out
+
+def checked(statement, contract, seed):
+    """The same with everything that a find has to bring."""
+    code, out = lean(f'hence_import C from "{ROOT/SOURCES[contract]}"\nset_option hence.refute.jobs 1\nset_option hence.refute.seed {seed}\nset_option hence.refute.seconds 120\n'
+                     f"refute refutation : {STATEMENTS[statement]}\n#print axioms refutation\n#check (refutation : ¬ ({STATEMENTS[statement]}))\n"
+                     'def few (xs : List Hence.Core.Refute.Story) := if refutation.story.entries.length > 100 then xs.take 40 else xs\n'
+                     'def count (xs : List Hence.Core.Refute.Story) := s!"{((few xs).filter (·.good C.spec)).length} of {(few xs).length}"\n'
+                     '#eval s!"accepted {refutation.story.good C.spec}, altered {count refutation.story.altered}, varied {count refutation.story.varied}"\n')
+    if "No counterexample was found" in out: return False, False, out
     axioms = re.search(r"depends on axioms: \[(.*?)\]",out,re.S)
     # Only the compiled check of the history comes on top of Lean's own axioms.
     extra = {x.strip() for x in axioms[1].split(",")}-AXIOMS if axioms else {"none printed"}
     # Of a history with a thousand calls only the first ones are altered, since each time all are checked.
-    altered = re.search(rf"accepted true, altered {ALSO.get(statement,0)} of ([1-9]\d*)",out)
-    # Which changed histories are real ones too depends on the history, so over many seeds only a find counts.
-    altered = altered or seed and "accepted true" in out
+    altered = re.search(r"accepted true, altered 0 of [1-9]\d*, varied (\d+) of (\d+)",out)
     many = statement != "ManyVictims" or re.search(r"Bob calls putIn\(amount = \d+\), \d{4} times",out)
     many = many and (statement != "Toll" or "while it waits, " in out)
-    return code == 0 and all("native_decide" in x or x == "Lean.ofReduceBool" for x in extra) and bool(altered and many) and "broken:" in out, out
+    good = code == 0 and all("native_decide" in x or x == "Lean.ofReduceBool" for x in extra) and bool(altered and int(altered[1]) < int(altered[2]) and many) and "broken:" in out
+    return good, not good, out
+
+def case(statement, contract, false):
+    if not false:
+        code, out = lean(f'hence_import C from "{ROOT/SOURCES[contract]}"\nset_option hence.refute.jobs 1\nset_option hence.refute.seconds 8\nrefute refutation : {STATEMENTS[statement]}\n')
+        return code == 0 and "No counterexample was found" in out, out
+    # A single seed tells little: a change that has nothing to do with a statement can make its seed a bad one.
+    need, tries = HITS.get(statement,(2,3))
+    hits, rows = 0, []
+    for seed in range(1,tries+1):
+        good, fault, out = checked(statement,contract,seed)
+        if fault: return False, out
+        hits += good; rows.append(f"seed {seed}: {'found' if good else 'nothing'}")
+        if hits >= need: return True, out
+        if hits + tries - seed < need: break
+    return False, f"{', '.join(rows)}. {need} finds are needed\n{out}"
 
 def joint(family, statement, seed, says):
     names = PAIRS[family]
@@ -165,16 +200,17 @@ tests += [(f"invariants of {s.split('/')[1]}{', changed' if c else ''}",lambda x
 tests += [(f"together {x[0]}{'' if x[3] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
 tests += [(f"step {x[0]}",lambda x=x: step(*x)) for x in STEPS]
 # How often the search finds what is there. A single seed tells little about a change of it.
-if a.seeds: tests = [(f"{s} {c}, seed {k}",lambda x=(s,c,f,k): case(*x)) for s,c,f in CASES if f for k in range(1,a.seeds+1)]
+if a.seeds: tests = [(f"{s} {c}, seed {k}",lambda x=(s,c,k): (lambda y: (y[0],y[2]))(once(*x))) for s,c,f in CASES if f for k in range(1,a.seeds+1)]
 tests = [t for t in tests if not a.names or any(n in t[0] for n in a.names)]
 def run(t):
     start = time.time()
     try: ok, out = t[1]()
-    except subprocess.TimeoutExpired: ok, out = False, "no end after 200 s"
+    except subprocess.TimeoutExpired: ok, out = False, "no end after 300 s"
     return t[0], ok, time.time()-start, out
 bad = 0
 with ThreadPoolExecutor(a.jobs) as pool:
     for name, ok, took, out in pool.map(run,tests):
-        print(f"{'ok  ' if ok else 'FAIL'} {name}, {took:.0f} s",flush=True)
+        effort = re.search(r"found after (\d+) histories|among (\d+) histories",out) if a.seeds else None
+        print(f"{'ok  ' if ok else 'FAIL'} {name}, {took:.0f} s"+(f", {effort[1] or effort[2]} histories" if effort else ""),flush=True)
         if not ok: bad += 1; print(out[:3000])
 sys.exit(1 if bad or not tests else 0)

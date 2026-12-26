@@ -371,7 +371,7 @@ print('ready', flush=True)
 for line in sys.stdin:
     steps, names, text = line.rstrip('\\n').split('\\t')
     try:
-        s = z3.Solver(); s.set('rlimit', int(steps)); s.set('timeout', 20000); s.set('random_seed', 1); s.from_string(text)
+        s = z3.Solver(); s.set('rlimit', int(steps)); s.set('timeout', 5000); s.set('random_seed', 1); s.from_string(text)
         r = s.check()
         m = s.model() if r == z3.sat else None
         print(' '.join(str(m.eval(z3.Int(n), model_completion=True)) for n in names.split()) if m else str(r), flush=True)
@@ -444,8 +444,9 @@ def solved (z : Z3) (a : Arena) (p : Core.Spec) (ways : Story → Ways) (l : Lin
   let .ok s := script p t | return none
   let f := s.reaction t ways
   let mut asked := 0
+  let begun ← IO.monoMsNow
   for w in [0:f.base.length] do
-    if asked ≥ 8 then break
+    if asked ≥ 8 || (← IO.monoMsNow) > begun + 5000 then break
     let some q := s.question f w | continue
     asked := asked+1
     let some ns ← z.ask steps (s.amounts.toList.map (·.2.2.text)) q | continue
