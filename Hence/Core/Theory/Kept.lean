@@ -35,7 +35,13 @@ elab "hence_keeps " part:(share)? s:term : command =>
       unless i % all == mine - 1 do continue
       let start ← IO.monoMsNow
       -- The largest methods of a real pool need more than the usual effort, and here nobody waits for a single one.
-      let row ← try match ← withOptions (fun o => Prove.hence.property.effort.set o (max 6000000 (Prove.hence.property.effort.get o))) <| Prove.keeps (`_kept ++ .mkSimple s!"{← ppExpr e} {i}") p i with
+      let row ← if Spec.still p i then do
+          -- Most methods of a contract only read. The kernel looks at the text of the method, and no invariant is opened.
+          let test ← mkEq (← mkAppM ``Spec.still #[e,toExpr i]) (mkConst ``Bool.true)
+          let h ← mkAppM ``Spec.kept_still #[← mkExpectedTypeHint (← mkEqRefl (mkConst ``Bool.true)) test]
+          discard <| Prove.add (root e ++ .mkSimple s!"kept_{i}") (← mkAppM ``Spec.KeptAt #[e,toExpr i]) h
+          pure (("kept",Json.bool true) :: Tactic.Trust.json [] [])
+        else try match ← withOptions (fun o => Prove.hence.property.effort.set o (max 6000000 (Prove.hence.property.effort.get o))) <| Prove.keeps (`_kept ++ .mkSimple s!"{← ppExpr e} {i}") p i with
           | some (_,.ok h) =>
             discard <| Prove.add (root e ++ .mkSimple s!"kept_{i}") (← mkAppM ``Spec.KeptAt #[e,toExpr i]) h
             let (_,native,solved) ← Tactic.Trust.shared h.getUsedConstants.toList (again := true)

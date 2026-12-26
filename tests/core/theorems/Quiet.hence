@@ -1,0 +1,12 @@
+// Which methods write nothing? One writes only in a branch, one only in a transition that it uses.
+contract Quiet {
+  state count: UInt
+  state top: UInt
+  invariant count <= top
+  constructor(most: UInt) { top = most }
+  transition bump(by: UInt) { count += by  return count }
+  external left() { return top - count }
+  external look(limit: UInt) { require count <= limit  return count }
+  external maybe(yes: bool) { if yes { require count < top  count += 1 } }
+  external hidden() { require count < top  let after = bump(1)  return after }
+}

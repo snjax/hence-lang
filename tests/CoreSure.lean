@@ -79,3 +79,9 @@ run_elab withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
 /-! ### A call with a window stores the first write before the second one -/
 hence_import Root from "core/small/RootAfter.hence"
 #guard clear Root.spec
+
+/-! A method that writes nothing keeps the invariants without a proof about them. A write in a branch or in a transition counts. -/
+hence_import Quiet from "core/theorems/Quiet.hence"
+/-- info: [("constructor", false), ("left()", true), ("look(uint256)", true), ("maybe(bool)", false), ("hidden()", false)] -/
+#guard_msgs in
+#eval (Spec.allEntries Quiet.spec).zipIdx.map fun (x,i) => (x.1,Spec.still Quiet.spec i)

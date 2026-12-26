@@ -434,6 +434,38 @@ def KeptAt (p : Core.Spec) (i : Nat) : Prop := match (allEntries p)[i]? with
   | some (name,false,m) => m.Safe (loose p) (ruled p) name
   | none => True
 
+/-- A flow that changes no table keeps whatever holds of the state. -/
+theorem Flow.keeps_still {I : State → Prop} {K : State → State → Prop} (same : ∀ s, K s s) :
+    ∀ {f : Flow} {s : State}, (∀ T, f.Leaves T s) → I s → f.Keeps I K s
+  | .done r, s, h, i => by
+    have e : r.state = s := funext fun T => funext (h T)
+    exact ⟨e ▸ i,e ▸ same s⟩
+  | .fail _, _, _, _ | .stuck, _, _, _ => trivial
+  | .call _ none k, _, h, i => fun t a _ => Flow.keeps_still same (fun T => h T t a) i
+  | .call _ (some w) k, s, h, i => by
+    have e : w.state = s := funext fun T => funext (h T).1
+    exact ⟨e ▸ i,e ▸ same s,fun t a j _ => Flow.keeps_still same (fun T => (h T).2 t a) j⟩
+
+/-- A method that writes nothing keeps every claim, however many there are. -/
+theorem Method.safe_still {m : Method} {cs : List Claim} {entry : String} (none_ : m.body.writes = []) : m.Safe p cs entry := by
+  intro s c args _ v k fits pays
+  have h := Flow.keeps_still (I := fun s => Valid p s ∧ Claimed cs s) (K := Kept cs entry) (fun _ no => absurd rfl no)
+    (fun T => Method.same (p := p) (first := false) (c := c) (T := T) (m := m) (by rw [Body.spares,none_]; rfl) s args) ⟨v,k⟩
+  unfold Method.flow at h
+  rw [ite_eq_right (not_not_intro fits),ite_eq_right (by rcases pays with z | z <;> simp [z])] at h
+  exact h
+
+/-- The entry `i` is a method that writes nothing. -/
+def still (p : Core.Spec) (i : Nat) : Bool := match (allEntries p)[i]? with
+  | some (_,false,m) => m.body.writes.isEmpty
+  | _ => false
+
+theorem kept_still {i : Nat} (h : still p i = true) : KeptAt p i := by
+  unfold still at h; unfold KeptAt
+  split at h
+  · next e => rw [e]; exact Method.safe_still (List.isEmpty_iff.mp h)
+  · contradiction
+
 theorem kept_none {P : Nat → Prop} : ∀ i, i < 0 → P i := fun _ h => absurd h (Nat.not_lt_zero _)
 theorem kept_more {P : Nat → Prop} {n : Nat} (h : ∀ i, i < n → P i) (one : P n) (i : Nat) (lt : i < n + 1) : P i :=
   if e : i = n then e ▸ one else h i (by omega)
