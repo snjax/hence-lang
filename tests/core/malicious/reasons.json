@@ -165,6 +165,7 @@
    "a lock with a door for join",
    "a payment that fails is ignored",
    "a slot of no entry only during a call",
+   "a static call to the callee before",
    "a transient word during a call",
    "a transient word that shows a call back",
    "another callee",
@@ -177,6 +178,7 @@
    "no lock, and the hints say so",
    "one wei to address 4 before the call",
    "plain ether is taken",
+   "the callee is asked twice",
    "the creation chooses the friend",
    "the friend changes",
    "the payment goes to somebody else",
@@ -191,10 +193,8 @@
    "a lock that is open",
    "a payment to the caller before a revert",
    "a second payment",
-   "a static call to the callee before",
    "all ether instead of the amount",
    "little gas for the callee",
-   "the callee is asked twice",
    "the creation pays an account without code",
    "the gas of transfer for the payment"
   ]
