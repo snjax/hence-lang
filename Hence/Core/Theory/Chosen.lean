@@ -2,7 +2,10 @@ import Hence.Core.Theory.Uncounted
 
 /-! A gain looks at one token in the whole history. If the state decides which token a statement means, the statement says nothing about the
 tokens that it would have meant before. So the report asks here what can decide it. The answer is never "this form is not known": where the
-reading does not get to the end, anything can. -/
+reading does not get to the end, anything can. The same holds for the contract whose gain it is.
+
+Only this decides nothing: a constant, a field at the start, the address of a contract that the statement names, and a variable of the
+statement that no part of it ties to anything else. -/
 namespace Hence.Core.Theory
 open Lean Meta
 
@@ -29,8 +32,10 @@ structure Reads where
   deriving Inhabited
 
 private structure Walk where
-  /-- Bound by a quantifier of the statement, and of a type whose values say nothing about a history. -/
+  /-- Bound by a quantifier of the statement: a number, an address, a group, the name of a contract, or a history that is not in `whole`. -/
   plain : Std.HashSet FVarId := {}
+  /-- The history that the statement is about, the first one behind a ∀ in front. Nearly every part reads its state, and this doesn't tie it. -/
+  whole : Std.HashSet FVarId := {}
   /-- What each part of the statement ties together. -/
   parts : Array Reads := #[]
   tokens : Array (Option Name × Reads) := #[]
@@ -51,40 +56,55 @@ private def unfolded (e : Expr) : WalkM Expr := do
     | _ => return .continue e)
   Core.betaReduce (← zetaReduce e)
 
-/-- The type of a variable that knows nothing about a history: numbers, addresses, groups, and the names of the contracts of a common history. -/
+/-- The type of a variable that knows nothing about a history: numbers, addresses, groups, and enumerations such as the names of the contracts of a
+common history. -/
 private def plainType (d : Expr) : WalkM Bool := do
   let env ← getEnv
-  let known ← read
   return d.getUsedConstants.all fun n =>
-    [``Nat,``Spec.Address,``Spec.Group,``List,``Bool,``Int,``Fin,``OfNat.ofNat,``instOfNatNat].contains n ||
-      known.made n && match env.find? n with
-        | some (.inductInfo i) => i.ctors.all fun c => (env.find? c).any (·.type.isConst)
-        | _ => false
+    [``Nat,``Spec.Address,``Spec.Group,``List,``Bool,``Int,``Fin,``OfNat.ofNat,``instOfNatNat].contains n || match env.find? n with
+      | some (.inductInfo i) => i.ctors.all fun c => (env.find? c).any (·.type.isConst)
+      | _ => false
 
-/-- The life of one contract, named and not computed. -/
-private partial def oneLife (known : Known) (e : Expr) : Bool := match e.consumeMData with
-  | .fvar _ => true
-  | .const n _ => known.made n
-  | e => match e.getAppFn with
-    | .const n _ => (known.made n || n == ``Spec.Together.life) && (e.getAppArgs.back?).any fun x => oneLife known x || x.isConst
-    | _ => false
+/-- A life, or a history of several contracts. -/
+private def isHistory (type : Expr) : MetaM Bool := return [``Spec.Life,``Spec.Together].any (← whnf type).isAppOf
 
-/-- What `e` depends on. In a part of the statement a gain itself is left out: `h.gain G t ≤ 0` does not decide what `t` is. -/
-private partial def reads (part : Bool) (e : Expr) : WalkM Reads := return (← (go {} e).run ({},{})).2.2
+/-- What `e` depends on. In a part of the statement a gain by itself is left out: `h.gain G t ≤ 0` does not decide what `t` is. If something
+else stands beside it, as in `t = if h.gain G ether ≤ 0 then a else b`, the gain decides like the state. -/
+private partial def reads (part : Bool) (e : Expr) : WalkM Reads := do
+  let (_,_,r,gained) ← (go {} e).run ({},{},false)
+  return if gained && !r.vars.isEmpty then {r with choices := r.choices.insert .anything} else r
 where
-  add (d : Decides) : StateT (Std.HashSet Expr × Reads) WalkM Unit := modify fun (s,r) => (s,{r with choices := r.choices.insert d})
+  add (d : Decides) : StateT (Std.HashSet Expr × Reads × Bool) WalkM Unit := modify fun (s,r,g) => (s,{r with choices := r.choices.insert d},g)
+  var (x : FVarId) : StateT (Std.HashSet Expr × Reads × Bool) WalkM Unit := modify fun (s,r,g) => (s,{r with vars := r.vars.insert x},g)
+  /-- A history of which only an address or a state is read. A contract that is named decides nothing. Its name can be computed. -/
+  whose (bound : Std.HashSet FVarId) (e : Expr) : StateT (Std.HashSet Expr × Reads × Bool) WalkM Unit := do
+    let e := e.consumeMData
+    if let .fvar x := e then if (← getThe Walk).whole.contains x then
+      -- So a part ties the whole history only if it speaks of it as a value, as in `h = …`.
+      return ← if part then pure () else var x
+    let args := e.getAppArgs
+    match e.getAppFn with
+    | .const n _ =>
+      if n == ``Spec.Together.life && 2 ≤ args.size then
+        whose bound args[args.size-2]!
+        go bound args.back!
+      else if (← read).made n && args.size == 1 && (← isHistory (← inferType args[0]!)) then whose bound args[0]!
+      else go bound e
+    | _ => go bound e
   /-- `bound` are the variables inside of `e`. What they are comes from the rest of `e`. -/
-  go (bound : Std.HashSet FVarId) (e : Expr) : StateT (Std.HashSet Expr × Reads) WalkM Unit := do
+  go (bound : Std.HashSet FVarId) (e : Expr) : StateT (Std.HashSet Expr × Reads × Bool) WalkM Unit := do
     if (← get).1.contains e then return
     modify fun (s,r) => (s.insert e,r)
     let known ← read
-    let life := fun (n : Name) => [``Spec.Life.me,``Spec.Life.start].contains n
+    let whole := fun (e : Expr) => return e.consumeMData.isFVar && (← getThe Walk).whole.contains e.consumeMData.fvarId!
     match e with
     | .lit _ | .sort _ => return
     | .const n _ => if let some d := field? known n then add d
     | .fvar x =>
-      if (← getThe Walk).plain.contains x then modify fun (s,r) => (s,{r with vars := r.vars.insert x})
-      else unless bound.contains x do add .anything
+      if (← getThe Walk).plain.contains x then var x
+      else unless bound.contains x do
+        if ← whole e then var x
+        add .anything
     | .mdata _ b | .proj _ _ b => go bound b
     | .lam x d b _ | .forallE x d b _ =>
       go bound d
@@ -92,54 +112,67 @@ where
     | .letE _ _ v b _ => go bound (b.instantiate1 v)
     | .mvar _ | .bvar _ => add .anything
     | .app .. =>
+      -- A proof has no value. What `Classical.choose` takes stands in its other argument too.
       if ← isProof e then return
       let args := e.getAppArgs
       match e.getAppFn with
       | .const n _ =>
-        if part && known.word n then return
-        if life n && (args.back?).any (oneLife known) then return
-        if n == ``Spec.Together.me && 2 ≤ args.size && oneLife known args[args.size-2]! then return ← go bound args.back!
+        if part && known.word n then return ← modify fun (s,r,_) => (s,r,true)
+        if [``Spec.Life.me,``Spec.Life.start].contains n && args.size == 2 then return ← whose bound args[1]!
+        if n == ``Spec.Together.me && 2 ≤ args.size then
+          whose bound args[args.size-2]!
+          return ← go bound args.back!
         match field? known n with
         | some d =>
           let s := args[0]!.consumeMData
-          let at_ := fun n => s.isAppOf n && (s.getAppArgs.back?).any (oneLife known)
+          let at_ := fun n => s.isAppOf n && s.getAppNumArgs == 3
           -- The start stays what it was.
-          unless at_ ``Spec.Life.start do
-            add d
-            unless at_ ``Spec.Life.now || s.isFVar do go bound s
+          unless at_ ``Spec.Life.start do add d
+          if at_ ``Spec.Life.start || at_ ``Spec.Life.now then whose bound s.appArg! else go bound s
           (args.toList.drop 1).forM (go bound)
-        | none => args.forM (go bound)
+        | none =>
+          if (← isHistory (← inferType e)) && (n == ``Spec.Together.life || known.made n) then return ← whose bound e
+          -- What the engine reads of a history, such as its calls, can be anything, and doesn't say which history it is.
+          let ours := known.made n || [``Spec.Life,``Spec.Together].any (·.isPrefixOf n)
+          for a in args do if ours && (← whole a) then add .anything else go bound a
       | f => go bound f; args.forM (go bound)
   field? (known : Known) (n : Name) : Option Decides := match n with
     | .str (.str x "State") f =>
       if f != "mk" && known.made n && known.specs.contains (x ++ `spec) then some (.field (x ++ `spec) n) else none
     | _ => none
 
-/-- Goes through a statement. Behind its quantifiers and connectives stand the parts, and each one can tie a variable to the state. If the
-statement is only a piece of a definition, nobody knows what its variables stand for, and `outer` is false. -/
-private partial def walk (outer : Bool) (e : Expr) : StateT (Std.HashSet Expr) WalkM Unit := do
+/-- Goes through a statement. Its premises and the members of a conjunction are its parts, and each one can tie a variable to the state. Any other
+formula is one part as a whole, since `(a → t = u) ∧ (¬ a → t = v)` ties `t` to `a`. If the statement is only a piece of a definition, nobody knows
+what its variables stand for, and `outer` is false. `front` is true for what stands behind nothing but ∀, premises and ∧, and `first` until a
+history has been bound there. -/
+private partial def walk (outer front first : Bool) (e : Expr) : StateT (Std.HashSet Expr) WalkM Unit := do
   let e := e.consumeMData
   if (← get).contains e then return
   modify (·.insert e)
-  let bind := fun (x : Name) (d b : Expr) => withLocalDeclD x d fun v => do
-    if outer && (← plainType d) then modifyThe Walk fun w => {w with plain := w.plain.insert v.fvarId!}
-    walk outer (b.instantiate1 v)
+  let bind := fun (front first : Bool) (x : Name) (d b : Expr) => withLocalDeclD x d fun v => do
+    let history ← isHistory d
+    if outer then
+      if history && first then modifyThe Walk fun w => {w with whole := w.whole.insert v.fvarId!}
+      else if history || (← plainType d) then modifyThe Walk fun w => {w with plain := w.plain.insert v.fvarId!}
+    walk outer front (first && !history) (b.instantiate1 v)
   match e with
-  | .forallE x d b _ => if ← isProp d then walk outer d
-                        bind x d b
-  | .letE _ _ v b _ => walk outer (b.instantiate1 v)
+  | .forallE x d b _ =>
+    unless front do tie e
+    if ← isProp d then walk outer false false d
+    bind front first x d b
+  | .letE _ _ v b _ => walk outer front first (b.instantiate1 v)
   | _ => match e.getAppFnArgs with
-    | (``And,#[a,b]) | (``Or,#[a,b]) | (``Iff,#[a,b]) => walk outer a; walk outer b
-    | (``Not,#[a]) => walk outer a
+    | (``And,#[a,b]) => walk outer front first a; walk outer front first b
+    | (``Or,#[a,b]) | (``Iff,#[a,b]) => tie e; walk outer false false a; walk outer false false b
+    | (``Not,#[a]) => tie e; walk outer false false a
     | (``Exists,#[_,f]) => match f.consumeMData with
-      | .lam x d b _ => bind x d b
-      | _ => part e
-    | _ => part e
+      | .lam x d b _ => bind false false x d b
+      | _ => tie e; discard <| (gains e).run {}
+    | _ => tie e; discard <| (gains e).run {}
 where
-  part (e : Expr) : StateT (Std.HashSet Expr) WalkM Unit := do
+  tie (e : Expr) : StateT (Std.HashSet Expr) WalkM Unit := do
     let r ← reads true e
     modifyThe Walk fun w => {w with parts := w.parts.push r}
-    discard <| (gains e).run {}
   /-- The gains in a part. A variable that is bound in here, as in a sum over a list, can stand for anything. -/
   gains (e : Expr) : StateT (Std.HashSet Expr) WalkM Unit := do
     if (← get).contains e then return
@@ -150,10 +183,15 @@ where
       if let .const n _ := e.getAppFn then
         let known ← read
         if known.word n then
+          let whose := args[0]?.bind (·.consumeMData.constName?)
+          -- The contract can be chosen like the token, also if the token is ether or a field of this contract.
+          if [``Spec.Life.gain,``Spec.Life.gainAfter].contains n then if let some life := args[1]? then
+            let r ← reads false (mkApp2 (mkConst ``Spec.Life.me) args[0]! life)
+            modifyThe Walk fun w => {w with tokens := w.tokens.push (whose,r)}
           for (held,t) in (heldBy (← getEnv) known.mine n args).getD [] do
             if held == .any then
               let r ← reads false t
-              modifyThe Walk fun w => {w with tokens := w.tokens.push (args[0]?.bind (·.consumeMData.constName?),r)}
+              modifyThe Walk fun w => {w with tokens := w.tokens.push (whose,r)}
       else gains e.getAppFn
       args.forM gains
     | .lam x d b _ | .forallE x d b _ => gains d; withLocalDeclD x d fun v => gains (b.instantiate1 v)
@@ -167,13 +205,13 @@ private partial def tied (parts : Array Reads) (r : Reads) : Reads :=
     if x.vars.any r.vars.contains then {vars := x.vars.fold (·.insert ·) r.vars, choices := x.choices.fold (·.insert ·) r.choices} else r
   if more.vars.size == r.vars.size && more.choices.size == r.choices.size then r else tied parts more
 
-/-- What decides the tokens of the gains in this statement, if anything does: the contract of each gain, and a field or anything. A gain
-whose token is read as a field, ether or another contract is not here, see `Held`. -/
+/-- What decides the tokens of the gains in this statement, or whose gains they are, if anything does: the contract of each gain, and a field or
+anything. A token that is read as a field, ether or another contract is not here, see `Held`. -/
 def decided (known : Known) (statement : Expr) : MetaM (List (Option Name × Decides)) := do
   let env ← getEnv
   let go : WalkM Unit := do
     let e ← unfolded statement
-    discard <| (walk true e).run {}
+    discard <| (walk true true true e).run {}
     -- What cannot be unfolded, such as a structure of the user: there the gain stands in a type of its own.
     let mut seen : Std.HashSet Name := {}
     let mut todo := e.getUsedConstants.toList
@@ -189,7 +227,7 @@ def decided (known : Known) (statement : Expr) : MetaM (List (Option Name × Dec
         | c => c.type :: (c.value? (allowOpaque := true)).toList
       for x in more do
         let x ← unfolded x
-        discard <| (walk false x).run {}
+        discard <| (walk false false false x).run {}
         todo := x.getUsedConstants.toList ++ todo
   try
     let (_,w) ← (go.run known).run {}

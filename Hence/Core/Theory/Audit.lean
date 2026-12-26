@@ -706,7 +706,7 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
     -- So no name is a reason to leave it out.
     let made := fun m => read.any (·.made.contains m)
     let specs := (sources.filter fun (spec,_) => says.contains spec).map (·.1)
-    let chosen ← if gains.any (·.token == .any) then pure (deciding env sources specs (← decided {word := words.contains, mine := isMine, made, specs} info.type)) else pure []
+    let chosen ← if !gains.isEmpty then pure (deciding env sources specs (← decided {word := words.contains, mine := isMine, made, specs} info.type)) else pure []
     let missed := ((← gains.mapM (missing env sources)).flatten ++ chosen).eraseDups.toArray.map Missed.json
     let ours := says.toArray.filter isMine
     let own := ours.filter fun m => !made m && match look env m with
