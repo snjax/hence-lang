@@ -13,21 +13,14 @@ private theorem address_fits {k : Nat} (h : k < 2^160) : keysFit [Ty.address] [k
 theorem Adds.changed {F G : Nat → Nat} {n m : Nat} (a : Adds [Ty.address] (fun ks => F (ks.headD 0)) n)
     (b : Adds [Ty.address] (fun ks => G (ks.headD 0)) m) (xs : List Nat) (nd : xs.Nodup) (fits : ∀ x ∈ xs, x < 2^160)
     (same : ∀ k, k ∉ xs → G k = F k) : m + (xs.map F).sum = n + (xs.map G).sum := by
-  -- No list of another length is a key, so the functions are compared only where they count.
-  have b' : Adds [Ty.address] (fun ks => if keysFit [Ty.address] ks then G (ks.headD 0) else F (ks.headD 0)) m :=
-    b.congr fun ks h => ite_eq_left h
-  have := a.diff b' (xs.map ([·])) (List.Pairwise.map _ (fun x y ne => by simpa using ne) nd)
+  have := a.diff b (xs.map ([·])) (List.Pairwise.map _ (fun x y ne => by simpa using ne) nd)
     (by intro k h; obtain ⟨x,m,rfl⟩ := List.mem_map.mp h; exact address_fits (fits x m)) (by
-      intro ks no
-      by_cases h : keysFit [Ty.address] ks
-      · match ks, h with
-        | [], h => simp [keysFit] at h
-        | [j], h => simpa [h] using same j (by simpa using no)
-        | _ :: _ :: _, h => simp [keysFit] at h
-      · simp [h])
-  have e : ((xs.map ([·])).map fun ks => if keysFit [Ty.address] ks then G (ks.headD 0) else F (ks.headD 0)) = xs.map G := by
-    rw [List.map_map]; exact List.map_congr_left fun x m => by simp [address_fits (fits x m)]
-  rw [e,List.map_map] at this
+      intro ks h no
+      match ks, h with
+      | [], h => simp [keysFit] at h
+      | [j], _ => exact same j (by simpa using no)
+      | _ :: _ :: _, h => simp [keysFit] at h)
+  rw [List.map_map,List.map_map] at this
   simpa [Function.comp_def] using this.symm
 
 theorem Adds.changed_none {F G : Nat → Nat} {n m : Nat} (a : Adds [Ty.address] (fun ks => F (ks.headD 0)) n)

@@ -157,7 +157,8 @@ def settle (p : Core.Spec) (first : Bool) (after : Store) (l : Shadow) (us : Lis
     | .every tys e =>
       for ks in tys.foldr (fun ty rest => (marks.filter ty.has).flatMap fun m => rest.map (m :: ·)) [[]] do
         discard <| pin (← follow out none_ ⟨0,none⟩ (ks.map (⟨·,none⟩)) e)
-    | .sum t _ total =>
+    | r@(.sum ..) =>
+      let some (t,_,total) := r.whole? | throw "a sum over a part"
       let x ← follow out none_ ⟨0,none⟩ [] total
       need s!"(= {x.text} (+ 0 0 {" ".intercalate ((out.filter (·.1.1 == t)).map (·.2.text))}))"
     | .grows num den =>

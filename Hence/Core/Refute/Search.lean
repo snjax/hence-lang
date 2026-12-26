@@ -176,8 +176,8 @@ end
 /-- The numbers in the conditions of a specification. -/
 def constants (p : Core.Spec) : List Nat :=
   let rule : Rule → List Nat
-    | .holds e | .every _ e | .sum _ _ e => lits e
-    | .grows x y => lits x ++ lits y
+    | .holds e | .every _ e => lits e
+    | .grows x y | .sum _ _ x y => lits x ++ lits y
   let rec body : Body → List Nat
     | .stop => []
     | .ret es => litsAll es

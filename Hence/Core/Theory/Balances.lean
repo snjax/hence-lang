@@ -281,34 +281,26 @@ theorem Adds.receiver {f g : List Nat → Nat} {n m : Nat} (a : Adds [Ty.address
     g [k] = f [k] + if x = k then 0 else d := by
   subst same
   have fit {j : Nat} (h : j < 2^160) : keysFit [Ty.address] [j] := keysFit_cons (has_below rfl h) keysFit_nil
-  -- No list of another length is a key, so the functions are compared only where they count.
-  let g' : List Nat → Nat := fun ks => if keysFit [Ty.address] ks then g ks else f ks
-  have b' : Adds [Ty.address] g' m := b.congr fun ks h => ite_eq_left h
   have one : ∀ ks, keysFit [Ty.address] ks → ∃ j, ks = [j] := by
     intro ks h
     match ks, h with
     | [], h => simp [keysFit] at h
     | [j], _ => exact ⟨j,rfl⟩
     | _ :: _ :: _, h => simp [keysFit] at h
-  have at_ {j : Nat} (h : j < 2^160) : g' [j] = g [j] := ite_eq_left (fit h)
   by_cases e : x = k
   · subst e
-    have := a.diff b' [[x]] (by simp) (by simpa using fit hx) fun ks no => by
-      by_cases h : keysFit [Ty.address] ks
-      · obtain ⟨j,rfl⟩ := one ks h
-        have ne : ¬ j = x := by simpa using no
-        exact (ite_eq_left h).trans (by simpa [ne] using others j ne)
-      · exact ite_eq_right h
-    simp only [List.map_cons,List.map_nil,List.sum_cons,List.sum_nil,at_ hx] at this
+    have := a.diff b [[x]] (by simp) (by simpa using fit hx) fun ks h no => by
+      obtain ⟨j,rfl⟩ := one ks h
+      have ne : ¬ j = x := by simpa using no
+      simpa [ne] using others j ne
+    simp only [List.map_cons,List.map_nil,List.sum_cons,List.sum_nil] at this
     simp; omega
-  · have := a.diff b' [[k],[x]] (by simpa using Ne.symm e) (by simpa using ⟨fit hk,fit hx⟩) fun ks no => by
-      by_cases h : keysFit [Ty.address] ks
-      · obtain ⟨j,rfl⟩ := one ks h
-        have ⟨n1,n2⟩ : ¬ j = k ∧ ¬ j = x := by simpa using no
-        exact (ite_eq_left h).trans (by simpa [n2] using others j n1)
-      · exact ite_eq_right h
+  · have := a.diff b [[k],[x]] (by simpa using Ne.symm e) (by simpa using ⟨fit hk,fit hx⟩) fun ks h no => by
+      obtain ⟨j,rfl⟩ := one ks h
+      have ⟨n1,n2⟩ : ¬ j = k ∧ ¬ j = x := by simpa using no
+      simpa [n2] using others j n1
     have paid := others x e
-    simp only [List.map_cons,List.map_nil,List.sum_cons,List.sum_nil,at_ hx,at_ hk] at this
+    simp only [List.map_cons,List.map_nil,List.sum_cons,List.sum_nil] at this
     simp only [ite_true] at paid
     simp only [e,ite_false]; omega
 

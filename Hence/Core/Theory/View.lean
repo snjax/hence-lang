@@ -45,17 +45,22 @@ theorem pad_fit : ∀ {tys : List Ty} {ks : List Nat}, keysFit tys ks → pad ty
 def Rule.Reads (s : State) : Rule → Prop
   | .holds e => e.Says s nobody []
   | .every tys e => Every tys fun ks => e.Says s nobody ks
-  | .sum T tys e => e.Def s nobody [] ∧ Adds tys (fun ks => s T (pad tys.length ks)) (e.val s nobody [])
+  | .sum outer tys part total => Every outer fun ks => (total.Def s nobody ks ∧ Every tys fun k => part.Def s nobody (ks ++ k)) ∧
+      Adds tys (fun k => part.val s nobody (ks ++ pad tys.length k)) (total.val s nobody ks)
   | .grows .. => True
 
 theorem Rule.reads_iff {s : State} : ∀ {r : Rule}, r.Holds s ↔ r.Reads s
   | .holds e => Expr.true_says
   | .every tys e => by simp only [Rule.Holds,Rule.Reads,every_iff,Expr.true_says]
-  | .sum T tys e => by
-    have same (n : Nat) : Total s T tys n ↔ Adds tys (fun ks => s T (pad tys.length ks)) n :=
-      ⟨fun h => h.adds.congr fun k fit => by rw [pad_fit fit],fun h => h.congr fun k fit => by rw [pad_fit fit]⟩
-    simp only [Rule.Holds,Rule.Reads,e.eval_val,same]
-    exact ⟨fun ⟨_,⟨d,h⟩,t⟩ => ⟨d,h ▸ t⟩,fun ⟨d,t⟩ => ⟨_,⟨d,rfl⟩,t⟩⟩
+  | .sum outer tys part total => by
+    simp only [Rule.Holds,Rule.Reads,every_iff]
+    refine forall_congr' fun ks => imp_congr_right fun _ => ⟨?_,fun ⟨⟨d,p⟩,a⟩ => ?_⟩
+    · rintro ⟨f,n,t,p,a⟩
+      obtain ⟨d,rfl⟩ := (total.eval_val n).mp t
+      exact ⟨⟨d,fun k fit => ((part.eval_val _).mp (p k fit)).1⟩,
+        a.congr fun k fit => by rw [pad_fit fit]; exact (((part.eval_val _).mp (p k fit)).2).symm⟩
+    · exact ⟨fun k => part.val s nobody (ks ++ k),_,(total.eval_val _).mpr ⟨d,rfl⟩,fun k fit => (part.eval_val _).mpr ⟨p k fit,rfl⟩,
+        a.congr fun k fit => by rw [pad_fit fit]⟩
   | .grows .. => Iff.rfl
 
 def Rule.Compares (s t : State) : Rule → Prop

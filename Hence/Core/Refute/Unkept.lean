@@ -52,7 +52,8 @@ def fails (l : Store) : Rule → Bool
     (shapes l.marks tys).any fun env =>
       let ks := env.map (·.getD other)
       decide (keysFit tys ks) && !decide (e.True l.state nobody ks)
-  | .sum t tys total => total.eval l.state nobody [] != some (l.total t tys)
+  -- A sum over a part of the records gets no answer yet, as in `Rule.check`.
+  | r@(.sum ..) => r.whole?.any fun (t,tys,total) => total.eval l.state nobody [] != some (l.total t tys)
   | .grows .. => false
 
 /-- The fraction has decreased, or is not defined. -/
@@ -64,8 +65,11 @@ theorem fails_sound {l : Store} : ∀ {r : Rule}, fails l r = true → ¬ r.Hold
     simp only [fails,List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true',decide_eq_false_iff_not] at h
     obtain ⟨env,_,fit,bad⟩ := h
     exact bad (no _ fit)
-  | .sum t tys total, h, ⟨n,e,sum⟩ => by
-    simp only [fails,bne_iff_ne,ne_eq] at h
+  | .sum .., h, holds => by
+    obtain ⟨⟨t,tys,total⟩,is,h⟩ := (Option.any_eq_true (p := _) _).mp h
+    rw [Rule.whole?_eq is] at holds
+    obtain ⟨n,e,sum⟩ := Rule.whole_holds.mp holds
+    simp only [bne_iff_ne,ne_eq] at h
     exact h (e.trans (congrArg some (sum.adds.unique (l.total_sound t tys).adds)))
   | .grows .., h, _ => by cases h
 
