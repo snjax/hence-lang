@@ -136,6 +136,21 @@ def main():
                     tell(reason is None, f"{name if reason else 'the same callee with a bound'}", "verified")
                 except core.Rejected as exc:
                     tell(exc.reason == reason, name, f"{exc.reason}: {exc.open}")
+        name = "the first version of an upgrade without a bound"
+        if args.case in name:
+            # The report of the second version speaks about the time before the upgrade too, and has no place for this.
+            one, two = (ROOT / "examples/core/upgrade" / x for x in ("Savings.hence", "SavingsV2.hence"))
+            old, new = Path(tmp) / "one", Path(tmp) / "two"
+            malicious.compiled(one, old, malicious.Attack(name, ALWAYS), [])
+            hints = json.loads((old / "hints.json").read_text())
+            free(hints)
+            (old / "hints.json").write_text(json.dumps(hints))
+            malicious.compiled(two, new, malicious.Attack(name), [(one, old)])
+            try:
+                core.verify(two, new, core.BLOCK, [(one, old)], search=True)
+                tell(False, name, "verified")
+            except core.Rejected as exc:
+                tell(exc.reason == "callee", name, f"{exc.reason}: {exc.open}")
     print(f"{count} packages, {wrong} wrong")
     return wrong > 0 or not count
 

@@ -102,6 +102,7 @@ def early(code):
 
 
 LOST = end("invalid", INVALID)
+FIRST, SECOND = "    require i < 5 else invalid\n", "    require v < 100 else \"large\"\n"
 # name, source, changes of the code, whether it verifies
 CASES = [
     ("INVALID where the source says so", CELLS, [LOST], True),
@@ -119,6 +120,8 @@ CASES = [
     ("the code accepts one less", CELLS, [LOST, limit(5, 4)], False),
     ("another reason ends with INVALID too", CELLS, [LOST, end("large", INVALID)], False),
     ("short calldata ends with INVALID too", CELLS, [LOST, put(early, INVALID)], False),
+    # with both numbers too large the source says "large", and the code has looked at the other one first
+    ("the source fails for another reason first", CELLS.replace(FIRST + SECOND, SECOND + FIRST), [LOST], False),
     ("a constructor that ends with INVALID", FOUNDED, [LOST], False),
 ]
 
