@@ -2202,7 +2202,7 @@ private def Share.nothing (y : Share) (g : MVarId) (sum total : Expr) : TacticM 
       mkLambdaFVars #[same] (← mkAppM ``Spec.part_void #[sum,← instantiateMVars goal,total])
 
 /-- What the invariants say about the state `s` at the touched places. The list
-has the fact `Total s T tys v` of every sum. -/
+has the fact `Total s T tys v` of every sum. Two sums over the same whole table are equal. -/
 def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
     TacticM (Option (MVarId × List (Option Expr))) := do
   let bounds := (entries k · valid (near := true))
@@ -2247,6 +2247,14 @@ def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × Li
       let (h,g') ← note g total `total
       g := g'
       totals := totals ++ [some (.fvar h)]
+      let same := (k.spec.invariants.zip totals).findSome? fun (i',h') => match i'.rule.whole?, h' with
+        | some (T',tys',e'), some h' => if T' == T && tys' == tys && e' != e then some h' else none
+        | _, _ => none
+      if let some h' := same then
+        let equal ← g.withContext do mkAppM ``Spec.Adds.unique #[← mkAppM ``Spec.Total.adds #[h'],← mkAppM ``Spec.Total.adds #[.fvar h]]
+        let (h,g') ← note g equal `rule
+        let some g' ← simplify g' h | return none
+        g := g'
       let at_ := placesIn (toExpr T) xs
       let part := fun ks => observing? (partOf g h (toExpr T) (toExpr tys) ks bounds)
       -- a table with few keys has no other entries, so the sum is that of all of them
