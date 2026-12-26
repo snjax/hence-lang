@@ -1,0 +1,613 @@
+import "std/uint";
+import "std/evm";
+import "std/abi";
+
+interface Asset is {
+  function transfer(to : address; amount : uint) : bool;
+  function transferFrom(owner : address; to : address; amount : uint) : bool;
+}
+
+interface Shares is {
+  view function totalSupply() : uint;
+  function mint(to : address; amount : uint) : bool;
+  function burnFrom(owner : address; amount : uint) : bool;
+}
+
+event TokenExchange of record { indexed buyer : address; i : int128; dx : uint; j : int128; dy : uint; }
+event AddLiquidity of record {
+  indexed provider : address; amounts : list(uint, 3); fees : list(uint, 3); level : uint; supply : uint;
+}
+event RemoveLiquidity of record { indexed provider : address; amounts : list(uint, 3); fees : list(uint, 3); supply : uint; }
+event RemoveLiquidityOne of record { indexed provider : address; burned : uint; paid : uint; }
+event RemoveLiquidityImbalance of record {
+  indexed provider : address; amounts : list(uint, 3); fees : list(uint, 3); level : uint; supply : uint;
+}
+event CommitNewAdmin of record { indexed deadline : uint; indexed admin : address; }
+event NewAdmin of record { indexed admin : address; }
+event CommitNewFee of record { indexed deadline : uint; fee : uint; share : uint; }
+event NewFee of record { fee : uint; share : uint; }
+event RampA of record { from : uint; to : uint; start : uint; finish : uint; }
+event StopRampA of record { a : uint; time : uint; }
+
+(* The pool of examples/core/ThreePool.hence, written by hand for a gas comparison.
+   ThreePool.sol explains the method, and the fields below are packed as in that file. *)
+immutable is record { dai : Asset; usdc : Asset; usdt : Asset; shares : Shares; killDeadline : uint; }
+storage is record {
+  coin : list(uint, 3);
+  params : uint;
+  admin : address;
+  feeChange : uint;
+  ownerChange : uint;
+}
+transient storage guard is record { locked : bool; }
+
+pure function add(const a : uint; const b : uint) : uint is Uint.wrappingAdd(a, b)
+pure function sub(const a : uint; const b : uint) : uint is Uint.wrappingSub(a, b)
+pure function mul(const a : uint; const b : uint) : uint is Uint.wrappingMul(a, b)
+pure function div0(const a : uint; const b : uint) : uint is if b = 0 then 0 else a / b
+pure function parts() : uint is 10000000000
+pure function cap() : uint is 1000000000000000000000000000000
+pure function scale() : uint is 1000000000000
+pure function low(const a : uint) : uint is a & 0xffffffffffffffffffffffffffffffff
+pure function rateOf(const all : uint) : uint is (all >> 48) & 0xffffffffff
+pure function shareOf(const all : uint) : uint is (all >> 88) & 0xffffffffff
+pure function startOf(const all : uint) : uint is (all >> 128) & 0xffffffffffffff
+pure function endOf(const all : uint) : uint is (all >> 184) & 0xffffffffffffff
+pure function middle(const all : uint) : uint is ((all >> 48) & 0xffffffffffffffffffff) << 48
+pure function unit(const k : uint) : uint is if k = 0 then 1 else scale()
+pure function distance(const a : uint; const b : uint) : uint is if a < b then sub(b, a) else sub(a, b)
+pure function excess(const a : uint; const b : uint) : uint is if b < a then sub(a, b) else 0
+view function time() : uint is uint(Evm.blockTimestamp())
+
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const reason : bytes := 0x; forward reason; }
+}
+
+pure function complain(const text : string) raises forwarded is {
+  const reason : bytes := Abi.encodeWithSelector(0x08c379a0, text);
+  forward reason;
+}
+
+view function open() raises forwarded is {
+  check(not transient.guard.locked);
+}
+
+view function owned() raises forwarded is {
+  check(not transient.guard.locked and Evm.sender() = storage.admin);
+}
+
+deploy(const owner : address; const tokens : list(address, 3); const pool : address; const a : uint; const rate : uint;
+    const share : uint) raises forwarded is {
+  check(a <> 0 and a < 1000000 and rate <= 5000000000 and share <= parts());
+  check(tokens[0] <> address(0) and tokens[1] <> address(0) and tokens[2] <> address(0));
+  immutable.dai := Asset(tokens[0]);
+  immutable.usdc := Asset(tokens[1]);
+  immutable.usdt := Asset(tokens[2]);
+  immutable.shares := Shares(pool);
+  immutable.killDeadline := add(time(), 5184000);
+  storage.params := a | (a << 24) | (rate << 48) | (share << 88);
+  storage.admin := owner;
+}
+
+view function token(const k : uint) : Asset is
+  if k = 0 then immutable.dai else if k = 1 then immutable.usdc else immutable.usdt
+
+(* The curve *)
+
+pure function wide(const a : uint; const b : uint) : (uint, uint) is {
+  const l : uint := mul(a, b);
+  const mm : uint := Uint.mulMod(a, b, Uint.max);
+} with (l, sub(sub(mm, l), uint(mm < l)))
+
+pure function atLeast(const l : uint; const h : uint; const l2 : uint; const h2 : uint; const strictly : bool) : bool is
+  if h = h2 then (if strictly then l > l2 else l >= l2) else h > h2
+
+pure function above(const b : uint; const slope : uint; const w : uint; const wh : uint; const d : uint; const strictly : bool)
+    : bool is {
+  const falling : uint := mul(slope, d);
+  var result : bool := true;
+  if falling < b then {
+    const rate : uint := sub(b, falling);
+    const (l, h) : (uint, uint) := wide(mul(d, d), mul(d, d));
+    const (r, rh) : (uint, uint) := wide(w, rate);
+    result := atLeast(l, h, r, add(rh, mul(wh, rate)), strictly);
+  }
+} with result
+
+pure function first(const b : uint; const slope : uint; const w : uint; const wh : uint; const start : uint; const strictly : bool)
+    : uint is {
+  var hi : uint := start;
+  var lo : uint := start;
+  var step : uint := 1;
+  var stop : bool := false;
+  if above(b, slope, w, wh, start, strictly) then {
+    for _ : uint in 0 .. 256 until stop do {
+      lo := if hi > step then sub(hi, step) else 0;
+      if above(b, slope, w, wh, lo, strictly) then { hi := lo; step := mul(2, step); } else { stop := true; }
+    }
+  } else {
+    for _ : uint in 0 .. 256 until stop do {
+      hi := add(lo, step);
+      if above(b, slope, w, wh, hi, strictly) then { stop := true; } else { lo := hi; step := mul(2, step); }
+    }
+  }
+  for _ : uint in 0 .. 256 until sub(hi, lo) <= 1 do {
+    const m : uint := add(lo, hi) >> 1;
+    if above(b, slope, w, wh, m, strictly) then { hi := m; } else { lo := m; }
+  }
+} with hi
+
+pure function level(const x : uint; const y : uint; const z : uint; const a : uint; const up : bool) : uint is {
+  var d : uint := 0;
+  if x <> 0 and y <> 0 and z <> 0 then {
+    d := add(add(x, y), z);
+    const slope : uint := sub(mul(3, a), 1);
+    const b : uint := mul(mul(3, a), d);
+    var stop : bool := false;
+    for _ : uint in 0 .. 32 until stop do {
+      const p : uint := div0(mul(div0(mul(div0(mul(d, d), mul(3, x)), d), mul(3, y)), d), mul(3, z));
+      const n : uint := div0(mul(add(b, mul(3, p)), d), add(mul(slope, d), mul(4, p)));
+      if n >= d then { stop := true; } else { d := n; }
+    }
+    const (w, wh) : (uint, uint) := wide(mul(27, mul(x, y)), z);
+    d := first(b, slope, w, wh, d, not up);
+    if not up then { d := sub(d, 1); }
+  }
+} with d
+
+pure function reaches(const q : uint; const base : uint; const slope : uint; const l : uint; const h : uint; const t : uint)
+    : bool is {
+  const rate : uint := add(base, mul(slope, t));
+  var result : bool := false;
+  if rate <> 0 and rate >> 255 = 0 then {
+    const (r, rh) : (uint, uint) := wide(mul(rate, t), q);
+    result := atLeast(r, rh, l, h, false);
+  }
+} with result
+
+pure function guess(const u : uint; const z : uint; const start : uint; const slope : uint; const d : uint) : uint is {
+  const p : uint := div0(mul(div0(mul(div0(mul(d, d), mul(3, u)), d), mul(3, z)), d), 3);
+  const c : uint := sub(add(mul(slope, add(u, z)), d), mul(slope, d));
+  var t : uint := start;
+  var stop : bool := false;
+  for _ : uint in 0 .. 32 until stop do {
+    const n : uint := div0(add(mul(mul(slope, t), t), p), add(mul(mul(2, slope), t), c));
+    if n >= t then { stop := true; } else { t := n; }
+  }
+} with t
+
+pure function balance(const u : uint; const z : uint; const start : uint; const a : uint; const d : uint) : uint
+    raises forwarded is {
+  check(u <> 0 and z <> 0 and d <> 0 and start <> 0);
+  const slope : uint := mul(3, a);
+  const (l, h) : (uint, uint) := wide(mul(d, d), mul(d, d));
+  const q : uint := mul(27, mul(u, z));
+  const base : uint := sub(add(mul(slope, add(u, z)), d), mul(slope, d));
+  var hi : uint := guess(u, z, start, slope, d);
+  var lo : uint := hi;
+  var step : uint := 1;
+  var stop : bool := false;
+  if reaches(q, base, slope, l, h, hi) then {
+    for _ : uint in 0 .. 256 until stop do {
+      lo := if hi > step then sub(hi, step) else 0;
+      if reaches(q, base, slope, l, h, lo) then { hi := lo; step := mul(2, step); } else { stop := true; }
+    }
+  } else {
+    for _ : uint in 0 .. 256 until stop do {
+      hi := add(lo, step);
+      if reaches(q, base, slope, l, h, hi) then { stop := true; } else { lo := hi; step := mul(2, step); }
+    }
+  }
+  for _ : uint in 0 .. 256 until sub(hi, lo) <= 1 do {
+    const m : uint := add(lo, hi) >> 1;
+    if reaches(q, base, slope, l, h, m) then { hi := m; } else { lo := m; }
+  }
+} with hi
+
+view function amplification(const all : uint) : uint is {
+  const from : uint := all & 0xffffff;
+  const to : uint := (all >> 24) & 0xffffff;
+  const start : uint := startOf(all);
+  const stop : uint := endOf(all);
+  var a : uint := to;
+  if time() < stop then {
+    const moved : uint := div0(mul(distance(from, to), sub(time(), start)), sub(stop, start));
+    a := if from < to then add(from, moved) else sub(from, moved);
+  }
+} with a
+
+(* Trading *)
+
+type Quote is record { paid : uint; kept : uint; packedIn : uint; packedOut : uint; }
+
+view function price(const i : uint; const j : uint; const amount : uint; const all : uint) : Quote raises forwarded is {
+  check(i < 3 and j < 3 and i <> j and amount <= cap());
+  const packedIn : uint := storage.coin[i];
+  const packedOut : uint := storage.coin[j];
+  const k : uint := sub(sub(3, i), j);
+  const z : uint := mul(low(storage.coin[k]), unit(k));
+  const x : uint := mul(low(packedIn), unit(i));
+  const y : uint := mul(low(packedOut), unit(j));
+  check(x <> 0 and y <> 0 and z <> 0 and mul(add(add(low(packedIn), packedIn >> 128), amount), unit(i)) <= cap());
+  const a : uint := amplification(all);
+  const gross : uint := excess(y, balance(add(x, mul(amount, unit(i))), z, y, a, level(x, y, z, a, true)));
+  const fee : uint := mul(gross, rateOf(all)) / parts();
+} with { paid = sub(gross, fee) / unit(j); kept = mul(fee, shareOf(all)) / parts() / unit(j);
+         packedIn = packedIn; packedOut = packedOut; }
+
+pure function index(const i : int128) : uint is Uint.fromBits(int(i))
+
+external view function get_dy(const i : int128; const j : int128; const dx : uint) : uint raises forwarded is {
+  open();
+} with price(index(i), index(j), dx, storage.params).paid
+
+external function exchange(const i : int128; const j : int128; const dx : uint; const minimum : uint) raises forwarded is {
+  open();
+  const all : uint := storage.params;
+  check(all >> 240 = 0);
+  const quote : Quote := price(index(i), index(j), dx, all);
+  if quote.paid < minimum then { complain("Exchange resulted in fewer coins than expected"); }
+  const buyer : address := Evm.sender();
+  transient.guard.locked := true;
+  storage.coin[index(i)] := add(quote.packedIn, dx);
+  storage.coin[index(j)] := add(sub(sub(quote.packedOut, quote.paid), quote.kept), quote.kept << 128);
+  defer token(index(i)).transferFrom(buyer, Evm.self(), dx) then (got : bool) { check(got); };
+  defer token(index(j)).transfer(buyer, quote.paid) then (sent : bool) {
+    check(sent);
+    emit TokenExchange { buyer = buyer; i = i; dx = dx; j = j; dy = quote.paid; };
+    transient.guard.locked := false;
+  };
+}
+
+(* Liquidity *)
+
+pure function levelOf(const x : list(uint, 3); const a : uint; const up : bool) : uint is
+  level(x[0], mul(x[1], scale()), mul(x[2], scale()), a, up)
+
+pure function rest(const x : uint; const fee : uint) : uint is sub(x, fee)
+
+pure function feeOf(const x : uint; const next : uint; const before : uint; const ideal : uint; const all : uint) : uint is
+  mul(distance(mul(x, ideal) / before, next), mul(rateOf(all), 3) / 8) / parts()
+
+function settle(const k : uint; const next : uint; const accrued : uint; const fee : uint; const all : uint) is {
+  const kept : uint := mul(fee, shareOf(all)) / parts();
+  storage.coin[k] := sub(next, kept) | (add(accrued, kept) << 128);
+}
+
+function collect(const k : uint; const amount : uint) raises forwarded is {
+  if amount <> 0 then {
+    defer token(k).transferFrom(Evm.sender(), Evm.self(), amount) then (got : bool) { check(got); };
+  }
+}
+
+external function add_liquidity(const amounts : list(uint, 3); const minimum : uint) raises forwarded is {
+  open();
+  const all : uint := storage.params;
+  check(all >> 240 = 0);
+  const supply : uint := query immutable.shares.totalSupply();
+  const c0 : uint := storage.coin[0];
+  const c1 : uint := storage.coin[1];
+  const c2 : uint := storage.coin[2];
+  check(amounts[0] <= cap() and amounts[1] <= cap() and amounts[2] <= cap());
+  const x : list(uint, 3) := [low(c0), low(c1), low(c2)];
+  const next : list(uint, 3) := [add(low(c0), amounts[0]), add(low(c1), amounts[1]), add(low(c2), amounts[2])];
+  check(next[0] <> 0 and next[1] <> 0 and next[2] <> 0 and add(next[0], c0 >> 128) <= cap()
+    and mul(add(next[1], c1 >> 128), scale()) <= cap() and mul(add(next[2], c2 >> 128), scale()) <= cap());
+  const a : uint := amplification(all);
+  const before : uint := levelOf(x, a, true);
+  const ideal : uint := levelOf(next, a, false);
+  check(supply = 0 or before <> 0);
+  const fees : list(uint, 3) := if supply = 0 then [0, 0, 0] else
+    [feeOf(x[0], next[0], before, ideal, all), feeOf(x[1], next[1], before, ideal, all), feeOf(x[2], next[2], before, ideal, all)];
+  if fees[0] >= next[0] or fees[1] >= next[1] or fees[2] >= next[2] then { complain("The deposit is too uneven"); }
+  const left : uint := if supply = 0 then ideal else
+    levelOf([rest(next[0], fees[0]), rest(next[1], fees[1]), rest(next[2], fees[2])], a, false);
+  if before >= left then { complain("The deposit is too small"); }
+  const minted : uint := if supply = 0 then ideal else mul(supply, sub(left, before)) / before;
+  if minted < minimum then { complain("Slippage screwed you"); }
+  const provider : address := Evm.sender();
+  transient.guard.locked := true;
+  settle(0, next[0], c0 >> 128, fees[0], all);
+  settle(1, next[1], c1 >> 128, fees[1], all);
+  settle(2, next[2], c2 >> 128, fees[2], all);
+  collect(0, amounts[0]);
+  collect(1, amounts[1]);
+  collect(2, amounts[2]);
+  defer immutable.shares.mint(provider, minted) then (ok : bool) {
+    check(ok);
+    emit AddLiquidity { provider = provider; amounts = amounts; fees = fees; level = ideal; supply = add(supply, minted); };
+    transient.guard.locked := false;
+  };
+}
+
+external function remove_liquidity(const burned : uint; const minima : list(uint, 3)) raises forwarded is {
+  open();
+  const supply : uint := query immutable.shares.totalSupply();
+  check(burned <= supply and supply <> 0);
+  const c0 : uint := storage.coin[0];
+  const c1 : uint := storage.coin[1];
+  const c2 : uint := storage.coin[2];
+  const amounts : list(uint, 3) := [mul(low(c0), burned) / supply, mul(low(c1), burned) / supply, mul(low(c2), burned) / supply];
+  if amounts[0] < minima[0] or amounts[1] < minima[1] or amounts[2] < minima[2] then {
+    complain("Withdrawal resulted in fewer coins than expected");
+  }
+  const provider : address := Evm.sender();
+  transient.guard.locked := true;
+  storage.coin[0] := sub(c0, amounts[0]);
+  storage.coin[1] := sub(c1, amounts[1]);
+  storage.coin[2] := sub(c2, amounts[2]);
+  defer immutable.shares.burnFrom(provider, burned) then (ok : bool) { check(ok); };
+  defer immutable.dai.transfer(provider, amounts[0]) then (ok : bool) { check(ok); };
+  defer immutable.usdc.transfer(provider, amounts[1]) then (ok : bool) { check(ok); };
+  defer immutable.usdt.transfer(provider, amounts[2]) then (ok : bool) {
+    check(ok);
+    emit RemoveLiquidity { provider = provider; amounts = amounts; fees = [0, 0, 0]; supply = sub(supply, burned); };
+    transient.guard.locked := false;
+  };
+}
+
+(* The event follows the last payment, and each payment can be absent. *)
+type Imbalance is record { amounts : list(uint, 3); fees : list(uint, 3); level : uint; supply : uint; loud : bool; }
+
+function conclude(const done : Imbalance) is {
+  if done.loud then {
+    emit RemoveLiquidityImbalance { provider = Evm.sender(); amounts = done.amounts; fees = done.fees; level = done.level;
+                                    supply = done.supply; };
+  }
+  transient.guard.locked := false;
+}
+
+function pay2(const done : Imbalance) raises forwarded is {
+  if done.amounts[2] <> 0 then {
+    defer immutable.usdt.transfer(Evm.sender(), done.amounts[2]) then (ok : bool) { check(ok); conclude(done); };
+  } else { conclude(done); }
+}
+
+function pay1(const done : Imbalance) raises forwarded is {
+  if done.amounts[1] <> 0 then {
+    defer immutable.usdc.transfer(Evm.sender(), done.amounts[1]) then (ok : bool) { check(ok); pay2(done); };
+  } else { pay2(done); }
+}
+
+function pay0(const done : Imbalance) raises forwarded is {
+  if done.amounts[0] <> 0 then {
+    defer immutable.dai.transfer(Evm.sender(), done.amounts[0]) then (ok : bool) { check(ok); pay1(done); };
+  } else { pay1(done); }
+}
+
+external function remove_liquidity_imbalance(const amounts : list(uint, 3); const maximum : uint) raises forwarded is {
+  open();
+  const all : uint := storage.params;
+  check(all >> 240 = 0);
+  const supply : uint := query immutable.shares.totalSupply();
+  const c0 : uint := storage.coin[0];
+  const c1 : uint := storage.coin[1];
+  const c2 : uint := storage.coin[2];
+  const x : list(uint, 3) := [low(c0), low(c1), low(c2)];
+  check(amounts[0] < x[0] and amounts[1] < x[1] and amounts[2] < x[2]);
+  const next : list(uint, 3) := [sub(x[0], amounts[0]), sub(x[1], amounts[1]), sub(x[2], amounts[2])];
+  const a : uint := amplification(all);
+  const before : uint := levelOf(x, a, true);
+  const ideal : uint := levelOf(next, a, false);
+  const fees : list(uint, 3) :=
+    [feeOf(x[0], next[0], before, ideal, all), feeOf(x[1], next[1], before, ideal, all), feeOf(x[2], next[2], before, ideal, all)];
+  if fees[0] >= next[0] or fees[1] >= next[1] or fees[2] >= next[2] then { complain("The withdrawal is too uneven"); }
+  const left : uint := levelOf([rest(next[0], fees[0]), rest(next[1], fees[1]), rest(next[2], fees[2])], a, false);
+  const burned : uint := sub(add(mul(supply, sub(before, left)), before), 1) / before;
+  if burned = 0 or burned > maximum then { complain("Slippage screwed you"); }
+  if burned >= supply then { complain("The last share leaves with remove_liquidity"); }
+  transient.guard.locked := true;
+  settle(0, next[0], c0 >> 128, fees[0], all);
+  settle(1, next[1], c1 >> 128, fees[1], all);
+  settle(2, next[2], c2 >> 128, fees[2], all);
+  const done : Imbalance := { amounts = amounts; fees = fees; level = ideal; supply = sub(supply, burned); loud = true; };
+  defer immutable.shares.burnFrom(Evm.sender(), burned) then (ok : bool) {
+    check(ok);
+    pay0(done);
+  };
+}
+
+type Leaving is record { paid : uint; fee : uint; packed : uint; }
+
+pure function reduced(const x : uint; const ideal : uint; const left : uint; const before : uint; const rate : uint) : uint is
+  sub(x, mul(distance(mul(x, left) / before, ideal), rate) / parts())
+
+view function withdrawal(const burned : uint; const i : uint; const all : uint) : Leaving raises forwarded is {
+  check(i < 3);
+  const supply : uint := query immutable.shares.totalSupply();
+  if burned >= supply then { complain("The last share leaves with remove_liquidity"); }
+  const packed : uint := storage.coin[i];
+  const j : uint := if i = 0 then 1 else 0;
+  const k : uint := sub(sub(3, i), j);
+  const x : uint := mul(low(packed), unit(i));
+  const u : uint := mul(low(storage.coin[j]), unit(j));
+  const z : uint := mul(low(storage.coin[k]), unit(k));
+  const a : uint := amplification(all);
+  const before : uint := level(x, u, z, a, true);
+  check(before <> 0);
+  const left : uint := sub(add(mul(before, sub(supply, burned)), supply), 1) / supply;
+  const y : uint := balance(u, z, x, a, left);
+  const rate : uint := mul(rateOf(all), 3) / 8;
+  const x2 : uint := reduced(x, y, left, before, rate);
+  const paid : uint := excess(x2, balance(reduced(u, u, left, before, rate), reduced(z, z, left, before, rate), x2, a, left)) / unit(i);
+  const whole : uint := excess(x, y) / unit(i);
+  check(paid <= whole);
+} with { paid = paid; fee = sub(whole, paid); packed = packed; }
+
+external view function calc_withdraw_one_coin(const burned : uint; const i : int128) : uint raises forwarded is {
+  open();
+} with withdrawal(burned, index(i), storage.params).paid
+
+external function remove_liquidity_one_coin(const burned : uint; const i : int128; const minimum : uint) raises forwarded is {
+  open();
+  const all : uint := storage.params;
+  check(all >> 240 = 0);
+  const quote : Leaving := withdrawal(burned, index(i), all);
+  if quote.paid < minimum then { complain("Not enough coins removed"); }
+  const kept : uint := mul(quote.fee, shareOf(all)) / parts();
+  const provider : address := Evm.sender();
+  transient.guard.locked := true;
+  storage.coin[index(i)] := add(sub(sub(quote.packed, quote.paid), kept), kept << 128);
+  defer immutable.shares.burnFrom(provider, burned) then (ok : bool) { check(ok); };
+  defer token(index(i)).transfer(provider, quote.paid) then (ok : bool) {
+    check(ok);
+    emit RemoveLiquidityOne { provider = provider; burned = burned; paid = quote.paid; };
+    transient.guard.locked := false;
+  };
+}
+
+(* Quotes *)
+
+external view function get_virtual_price() : uint raises forwarded is {
+  open();
+  const supply : uint := query immutable.shares.totalSupply();
+  check(supply <> 0);
+  const x : list(uint, 3) := [low(storage.coin[0]), low(storage.coin[1]), low(storage.coin[2])];
+} with mul(levelOf(x, amplification(storage.params), false), 1000000000000000000) / supply
+
+pure function moved(const packed : uint; const amount : uint; const deposit : bool; const size : uint) : uint raises forwarded is {
+  check(amount <= (if deposit then cap() else low(packed)));
+  const x : uint := if deposit then add(low(packed), amount) else sub(low(packed), amount);
+  check(mul(add(x, packed >> 128), size) <= cap());
+} with x
+
+external view function calc_token_amount(const amounts : list(uint, 3); const deposit : bool) : uint raises forwarded is {
+  open();
+  const c0 : uint := storage.coin[0];
+  const c1 : uint := storage.coin[1];
+  const c2 : uint := storage.coin[2];
+  const a : uint := amplification(storage.params);
+  const before : uint := levelOf([low(c0), low(c1), low(c2)], a, false);
+  check(before <> 0);
+  const next : list(uint, 3) := [moved(c0, amounts[0], deposit, 1), moved(c1, amounts[1], deposit, scale()),
+                                 moved(c2, amounts[2], deposit, scale())];
+} with mul(distance(before, levelOf(next, a, false)), query immutable.shares.totalSupply()) / before
+
+(* Administration *)
+
+external function ramp_A(const target : uint; const until_ : uint) raises forwarded is {
+  owned();
+  const all : uint := storage.params;
+  const now : uint := time();
+  check(now >= add(startOf(all), 86400) and until_ >= add(now, 86400) and until_ >> 56 = 0);
+  const a : uint := amplification(all);
+  check(target <> 0 and target < 1000000 and target <= mul(10, a) and a <= mul(10, target));
+  storage.params := a | (target << 24) | middle(all) | (now << 128) | (until_ << 184) | ((all >> 240) << 240);
+  emit RampA { from = a; to = target; start = now; finish = until_; };
+}
+
+external function stop_ramp_A() raises forwarded is {
+  owned();
+  const all : uint := storage.params;
+  const now : uint := time();
+  const a : uint := amplification(all);
+  storage.params := a | (a << 24) | middle(all) | (now << 128) | (now << 184) | ((all >> 240) << 240);
+  emit StopRampA { a = a; time = now; };
+}
+
+external function commit_new_fee(const rate : uint; const share : uint) raises forwarded is {
+  owned();
+  check(storage.feeChange >> 80 = 0 and rate <= 5000000000 and share <= parts());
+  const deadline : uint := add(time(), 259200);
+  storage.feeChange := rate | (share << 40) | (deadline << 80);
+  emit CommitNewFee { deadline = deadline; fee = rate; share = share; };
+}
+
+external function apply_new_fee() raises forwarded is {
+  owned();
+  const change : uint := storage.feeChange;
+  check(change >> 80 <> 0 and change >> 80 <= time());
+  const kept : uint := change & 0xffffffffffffffffffff;
+  const all : uint := storage.params;
+  storage.feeChange := kept;
+  storage.params := sub(all, middle(all)) | (kept << 48);
+  emit NewFee { fee = kept & 0xffffffffff; share = kept >> 40; };
+}
+
+external function revert_new_parameters() raises forwarded is {
+  owned();
+  storage.feeChange := storage.feeChange & 0xffffffffffffffffffff;
+}
+
+external function commit_transfer_ownership(const next : address) raises forwarded is {
+  owned();
+  check(storage.ownerChange >> 160 = 0);
+  const deadline : uint := add(time(), 259200);
+  storage.ownerChange := uint(uint160(next)) | (deadline << 160);
+  emit CommitNewAdmin { deadline = deadline; admin = next; };
+}
+
+external function apply_transfer_ownership() raises forwarded is {
+  owned();
+  const change : uint := storage.ownerChange;
+  check(change >> 160 <> 0 and change >> 160 <= time());
+  const next : uint := (change << 96) >> 96;
+  storage.ownerChange := next;
+  storage.admin := address(uint160(next));
+  emit NewAdmin { admin = address(uint160(next)); };
+}
+
+external function revert_transfer_ownership() raises forwarded is {
+  owned();
+  storage.ownerChange := (storage.ownerChange << 96) >> 96;
+}
+
+external function withdraw_admin_fees() raises forwarded is {
+  owned();
+  const c0 : uint := storage.coin[0];
+  const c1 : uint := storage.coin[1];
+  const c2 : uint := storage.coin[2];
+  transient.guard.locked := true;
+  if c0 >> 128 <> 0 then { storage.coin[0] := low(c0); }
+  if c1 >> 128 <> 0 then { storage.coin[1] := low(c1); }
+  if c2 >> 128 <> 0 then { storage.coin[2] := low(c2); }
+  pay0({ amounts = [c0 >> 128, c1 >> 128, c2 >> 128]; fees = [0, 0, 0]; level = 0; supply = 0; loud = false; });
+}
+
+function donate(const k : uint) is {
+  const packed : uint := storage.coin[k];
+  if packed >> 128 <> 0 then { storage.coin[k] := add(low(packed), packed >> 128); }
+}
+
+external function donate_admin_fees() raises forwarded is {
+  owned();
+  donate(0);
+  donate(1);
+  donate(2);
+}
+
+external function kill_me() raises forwarded is {
+  owned();
+  check(time() < immutable.killDeadline);
+  storage.params := storage.params | (1 << 240);
+}
+
+external function unkill_me() raises forwarded is {
+  owned();
+  storage.params := (storage.params << 16) >> 16;
+}
+
+(* Views *)
+
+view function at(const k : uint) raises forwarded is {
+  open();
+  check(k < 3);
+}
+
+external view function coins(const k : uint) : address raises forwarded is { at(k); } with address(token(k))
+external view function balances(const k : uint) : uint raises forwarded is { at(k); } with low(storage.coin[k])
+external view function admin_balances(const k : uint) : uint raises forwarded is { at(k); } with storage.coin[k] >> 128
+external view function A() : uint raises forwarded is { open(); } with amplification(storage.params)
+external view function initial_A() : uint raises forwarded is { open(); } with storage.params & 0xffffff
+external view function future_A() : uint raises forwarded is { open(); } with (storage.params >> 24) & 0xffffff
+external view function initial_A_time() : uint raises forwarded is { open(); } with startOf(storage.params)
+external view function future_A_time() : uint raises forwarded is { open(); } with endOf(storage.params)
+external view function fee() : uint raises forwarded is { open(); } with rateOf(storage.params)
+external view function admin_fee() : uint raises forwarded is { open(); } with shareOf(storage.params)
+external view function owner() : address raises forwarded is { open(); } with storage.admin
+external view function future_fee() : uint raises forwarded is { open(); } with storage.feeChange & 0xffffffffff
+external view function future_admin_fee() : uint raises forwarded is { open(); } with (storage.feeChange >> 40) & 0xffffffffff
+external view function admin_actions_deadline() : uint raises forwarded is { open(); } with storage.feeChange >> 80
+external view function future_owner() : address raises forwarded is { open(); }
+  with address(uint160((storage.ownerChange << 96) >> 96))
+external view function transfer_ownership_deadline() : uint raises forwarded is { open(); } with storage.ownerChange >> 160

@@ -7,6 +7,7 @@ measured from the trace of the instructions, without the gas of the contracts it
 refunds, and must not exceed the bound.
 """
 import json
+import random
 
 from core_suite import Failure, need
 from run import MAX, intrinsic, isolated, toolchain
@@ -34,8 +35,9 @@ def world():
 def references(name):
     """Every distinct image that the compilers make of the hand-written sources, with its labels."""
     images = {}
-    for label, (init, _, ids) in toolchain.builds(name, FOLDER):
-        images.setdefault(bytes.fromhex(init), ([], ids))[0].append(label)
+    for folder in (FOLDER, *sorted(x.parent for x in FOLDER.glob(f"variants/*/{name}.sol"))):
+        for label, (init, _, ids) in toolchain.builds(name, folder):
+            images.setdefault(bytes.fromhex(init), ([], ids))[0].append(label if folder == FOLDER else f"{label}/{folder.name}")
     ids = [ids for _, ids in images.values()]
     need(all(x == ids[0] for x in ids), "the references have different methods")
     return [(init, labels) for init, (labels, _) in images.items()], ids[0]
@@ -276,12 +278,15 @@ def bought(reserves, A, fee, i, j, dx):
     return (gross - gross * fee // 10**10) // unit[j]
 
 
-def pool(trial, code):
-    """The history of experiment/curve/bench.py without get_dy_underlying, which the specification leaves out."""
-    t = trial
+GET, SWAP = "get_dy(int128,int128,uint256)", "exchange(int128,int128,uint256,uint256)"
+ADD, ONE_COIN = "add_liquidity(uint256[3],uint256)", "remove_liquidity_one_coin(uint256,int128,uint256)"
+
+
+def opened(t, code):
+    """A new pool, the units of its coins, and a check of its quotes against exact integers."""
     one = 10**18, 10**6, 10**6
     A, fee, share = 2000, 4 * 10**6, 5 * 10**9
-    alice, bob, _ = t.users
+    alice = t.users[0]
     tokens = [t.create(code["Token"] + words(10**7 * u))[0] for u in one]
     shares, _ = t.create(code["Token"] + words(0))
     a = t.deploy(alice, *tokens, shares, A, fee, share)
@@ -300,17 +305,23 @@ def pool(trial, code):
                  "future_admin_fee", "future_owner", "admin_actions_deadline", "transfer_ownership_deadline"):
         t.watch(a, name + "()")
 
-    get, swap = "get_dy(int128,int128,uint256)", "exchange(int128,int128,uint256,uint256)"
-    add, one_coin = "add_liquidity(uint256[3],uint256)", "remove_liquidity_one_coin(uint256,int128,uint256)"
-
     def quotes(tag):
         reserves = [int(t.read(a, "balances(uint256)", k)[1], 16) for k in range(3)]
         for i in range(3):
             for j in range(3):
                 for n in (1, 7 * one[i], 123_457 * one[i], 750_000 * one[i]) if i != j else ():
-                    expected, answer = bought(reserves, A, fee, i, j, n), t.read(a, get, i, j, n)
-                    need(answer == (True, "0x" + words(expected)), f"{tag}: {get} of {i}, {j}, {n} is {answer} instead of {expected}")
+                    expected, answer = bought(reserves, A, fee, i, j, n), t.read(a, GET, i, j, n)
+                    need(answer == (True, "0x" + words(expected)), f"{tag}: {GET} of {i}, {j}, {n} is {answer} instead of {expected}")
 
+    return a, one, quotes
+
+
+def pool(trial, code):
+    """The history of experiment/curve/bench.py without get_dy_underlying, which the specification leaves out."""
+    t = trial
+    bob = t.users[1]
+    a, one, quotes = opened(t, code)
+    get, swap, add, one_coin = GET, SWAP, ADD, ONE_COIN
     t.act("first deposit", a, add, [10**6 * u for u in one], 0)
     quotes("balanced")
     t.act("get_dy", a, get, 0, 1, 1000 * one[0])
@@ -352,6 +363,27 @@ def pool(trial, code):
     t.act("apply_transfer_ownership", a, "apply_transfer_ownership()", seconds=259_200)
     t.act("kill_me by a former owner", a, "kill_me()", ok=False)
     t.act("exchange with the new fee", a, swap, 2, 1, 2500 * one[2], 1)
+
+
+def busy(trial, code):
+    """What a pool sees in its daily life: 90 quotes and trades in all directions, some liquidity, and two calls of the owner."""
+    t, chance = trial, random.Random(3)
+    a, one, quotes = opened(t, code)
+    t.act("first deposit", a, ADD, [10**6 * u for u in one], 0)
+    rare = {9: ("add one coin", ADD, [0, 5000 * one[1], 0], 1), 21: ("add three coins", ADD, [900 * one[0], 1100 * one[1], 800 * one[2]], 1),
+            34: ("remove_liquidity", "remove_liquidity(uint256,uint256[3])", 1000 * one[0], [0, 0, 0]),
+            47: ("withdraw_admin_fees", "withdraw_admin_fees()"), 55: ("remove_liquidity_one_coin", ONE_COIN, 3000 * one[0], 1, 1),
+            63: ("get_virtual_price", "get_virtual_price()"), 71: ("ramp_A", "ramp_A(uint256,uint256)", 2200, t.time + 5 * 86_400),
+            80: ("add one coin again", ADD, [2500 * one[0], 0, 0], 1), 86: ("remove_liquidity_one_coin again", ONE_COIN, 1500 * one[0], 0, 1)}
+    for n in range(90):
+        if n in rare:
+            t.act(*rare[n][:1], a, *rare[n][1:], seconds=600)
+        i, j = chance.sample(range(3), 2)
+        amount = int(10**chance.uniform(1, 5) * one[i])
+        if chance.random() < .3:
+            t.act(f"{n}: get_dy {i} to {j}", a, GET, i, j, amount, seconds=60)
+        else:
+            t.act(f"{n}: exchange {i} to {j}", a, SWAP, i, j, amount, 1, seconds=600)
 
 
 def factory(trial, code):

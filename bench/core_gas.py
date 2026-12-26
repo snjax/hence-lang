@@ -6,7 +6,7 @@
     python3 -B bench/core_gas.py examples/auto now=tree:. before=tree:../other
     python3 -B bench/core_gas.py pool now=tree:.,packing=true plain=tree:.
 
-The first argument is a workload: pool, exchange, token, token-positive, allocation, or the path of a specification that
+The first argument is a workload: pool, pool-busy (nearly only quotes and trades), exchange, token, token-positive, allocation, or the path of a specification that
 calls no other contract. The last kind gets a history that is searched with the first image and then played by all.
 A folder stands for all specifications in it and gives one row for each. Those that an image cannot be made of are named.
 
@@ -49,7 +49,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "bench"), str(ROOT / "untrusted")]
 STORE = ROOT / ".work/gas"
-SOURCES = {"pool": "examples/core/ThreePool.hence", "exchange": "examples/core/uniswap/Exchange.hence", "token": "examples/fixed/Token.hence",
+PROTOCOLS = {"pool": "ThreePool", "pool-busy": "ThreePool", "exchange": "Exchange"}       # with the names of their references
+SOURCES = {"pool": "examples/core/ThreePool.hence", "pool-busy": "examples/core/ThreePool.hence", "exchange": "examples/core/uniswap/Exchange.hence", "token": "examples/fixed/Token.hence",
            "token-positive": "examples/fixed/Token.hence", "allocation": "examples/auto/Allocation.hence"}
 OWN = "sload", "sstore", "hash", "log", "lock", "memory", "call", "arith", "stack", "move", "jump"
 PARTS = *OWN, "outside", "base", "refund"
@@ -204,7 +205,7 @@ def tolerant(rpc, workload, init, trace):
         if not fine:
             trial.notes.append(text)
 
-    history = core_pools.HISTORIES[workload][0]
+    history = core_pools.busy if workload == "pool-busy" else core_pools.HISTORIES[workload][0]
     code = core_pools.world()
     with isolated(rpc), mock.patch.object(core_pools, "need", doubt):
         history(trial, code)
@@ -391,8 +392,8 @@ def references(workload):
     """Every distinct build of the hand-written sources: {creation code: label}."""
     import core_local
     import core_pools
-    if workload in ("pool", "exchange"):
-        return {init: labels[0] for init, labels in core_pools.references(core_pools.HISTORIES[workload][1])[0]}
+    if workload in PROTOCOLS:
+        return {init: labels[0] for init, labels in core_pools.references(PROTOCOLS[workload])[0]}
     return {init: labels[0] for (init, _), labels in core_local.references("Allocation" if workload == "allocation" else "Token").items()}
 
 
@@ -414,7 +415,7 @@ def played(job):
     run.toolchain.activate()
     with run.chain.anvil("--steps-tracing") as rpc:
         run.check_gas_schedule(rpc)
-        if workload in ("pool", "exchange"):
+        if workload in PROTOCOLS:
             return tolerant(rpc, workload, init, trace)
         return replayed(rpc, init, *plan, trace)
 
@@ -443,7 +444,7 @@ def measure(workload, places, jobs=3):
     with ProcessPoolExecutor(jobs, mp_context=get_context("fork")) as pool:
         given = {name: image(place, source) for name, place in places.items() if place != "references"}
         plan = None
-        if workload not in ("pool", "exchange"):
+        if workload not in PROTOCOLS:
             with run.chain.anvil() as rpc:
                 if workload in SOURCES:
                     plan = local(rpc, workload)
