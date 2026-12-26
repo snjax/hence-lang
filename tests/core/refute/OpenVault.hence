@@ -1,0 +1,34 @@
+interface ERC20 { transfer(to: address, amount: UInt): bool transferFrom(from: address, to: address, amount: UInt): bool }
+// Shares by the token balance, which anybody can raise with a gift.
+contract OpenVault {
+  endpoint Asset using ERC20
+  entity Holder(owner: address) { shares: UInt }
+  state asset: Asset
+  state assets, supply: UInt
+  invariant sum(Holder.shares) = supply
+
+  constructor(token: Asset) { asset = token }
+
+  external deposit(amount: UInt) {
+    let minted = if supply == 0 then amount else amount * supply / assets
+    receive amount of asset
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+    return minted
+  }
+
+  external redeem(units: UInt) {
+    let amount = units * assets / supply
+    Holder(caller).shares -= units
+    supply -= units
+    assets -= amount
+    pay amount of asset
+    return amount
+  }
+
+  external gift(amount: UInt) {
+    receive amount of asset
+    assets += amount
+  }
+}

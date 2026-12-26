@@ -155,7 +155,8 @@ def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
     return out
   let roles ← roles p slots numbers
   let mut out := #[]
-  for _ in [0:count*40] do
+  let mut seen : List (List Nat) := []
+  for _ in [0:count*60] do
     if out.size ≥ count then break
     let creator ← among people 1
     let mut args ← numbers
@@ -171,9 +172,13 @@ def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
           k := k+1
           purse := if role == .made then purse.filter (·.1.1 != token)
             else if tokens.contains token then purse else purse ++ people.toList.map fun x => ((token,x),10^30)
+    -- Without arguments everything starts alike.
+    if seen.contains args.toList && !args.isEmpty then continue
     let paid ← if p.creation.payable then among #[0,1,10^18] 0 else pure 0
     if let .ok g := ({purse := purse} : World).create p creator place paid args.toList then
-      if let some (_,r) := g.records.back? then out := out.push {me := place, birth := r, world := g.world}
+      if let some (_,r) := g.records.back? then
+        seen := args.toList :: seen
+        out := out.push {me := place, birth := r, world := g.world}
   return out
 
 /- ## The command -/
@@ -227,8 +232,8 @@ def Asked.contract (a : Asked) : MetaM Core.Spec := unsafe evalExpr Core.Spec (.
 def Asked.search (a : Asked) (p : Core.Spec) (score : Story → Int) : MetaM (Except MessageData (Option (Line × Course) × Nat × Nat)) := do
   let o ← getOptions
   let begun ← IO.monoMsNow
-  let (rs,starts) ← hunt (fun k => (beginnings p 6).from (0x9E3779B97F4A7C15 * (k+7))) (fun x => score x.story)
-    (hence.refute.seconds.get o) (hence.refute.jobs.get o) (1000 * (hence.refute.seed.get o).toUInt64)
+  let (rs,starts) ← hunt (fun k => (beginnings p 10).from (0x9E3779B97F4A7C15 * (k+7))) (fun x => score x.story)
+    (hence.refute.seconds.get o) (hence.refute.jobs.get o) (1001 * (hence.refute.seed.get o).toUInt64)
   let took := (← IO.monoMsNow) - begun
   let attempts := (rs.map (·.attempts)).sum
   if starts.all (·.isEmpty) then
@@ -239,6 +244,11 @@ def Asked.search (a : Asked) (p : Core.Spec) (score : Story → Int) : MetaM (Ex
   unless x.story.good p do
     return .error m!"the search found calls that the meaning of the specification does not accept. This is an error of Hence"
   return .ok (some (l,x),took,attempts)
+
+/-- The text of a statement whose parts have names. -/
+def unfolded (e : Lean.Expr) : MetaM Lean.Expr := do
+  if (← whnfR e).isForall then return e
+  return (← Meta.unfoldDefinition? e).getD e
 
 def isDecidable (e : Lean.Expr) : MetaM Bool := do
   try discard <| synthInstance (← mkAppM ``Decidable #[e]); return true catch _ => return false
@@ -268,6 +278,39 @@ where
     let f ← a.guess (.const ``Int []) (toExpr (0 : Int)) fun _ h' => return x.replaceFVar h h'
     return some ((← unsafe evalStory Int f (.const ``Int [])) t)
 
+/-- The statement uses the variable as an address: it is compared with a sender or the contract, is a member of a group, or is
+the key of a table at a place for an address. A count can have the same value as an address by chance. -/
+partial def isPerson (p : Core.Spec) (x e : Lean.Expr) : Bool :=
+  (e.find? fun e => match e.getAppFn.constName?, e.getAppArgs with
+    | some ``Eq, #[_,a,b] | some ``Ne, #[_,a,b] => (a == x && speaks b) || (b == x && speaks a)
+    | some ``List.cons, #[_,a,_] => a == x && !keyed.any (·.any (· == e))
+    | _, args => (table? args).any fun (t,ks) => (t.keys.zip ks).any fun (ty,k) => ty == .address && k == x).isSome
+where
+  speaks (e : Lean.Expr) : Bool := (e.find? fun e => e.isConstOf ``Ctx.sender || e.isConstOf ``Life.me).isSome
+  members (e : Lean.Expr) : List Lean.Expr := match e.getAppFn.constName?, e.getAppArgs with
+    | some ``List.cons, #[_,a,b] => a :: members b
+    | _, _ => []
+  table? (args : Array Lean.Expr) : Option (Spec.Table × List Lean.Expr) := do
+    guard (args.size ≥ 2)
+    let .lit (.strVal t) := args[args.size-2]! | none
+    return (← p.tables.find? (·.name == t),members args.back!)
+  /-- The lists of keys, with their ends, that stand behind the name of a table. -/
+  keyed : List (List Lean.Expr) := Id.run do
+    let mut out := []
+    let mut todo := [e]
+    while !todo.isEmpty do
+      let some y := todo.head? | break
+      todo := todo.tail
+      let args := y.getAppArgs
+      if (table? args).isSome then out := tails args.back! :: out
+      todo := (match y with
+        | .app f a => [f,a] | .lam _ t b _ | .forallE _ t b _ => [t,b] | .mdata _ b => [b] | .proj _ _ b => [b]
+        | .letE _ t v b _ => [t,v,b] | _ => []) ++ todo
+    return out
+  tails (e : Lean.Expr) : List Lean.Expr := match e.getAppFn.constName?, e.getAppArgs with
+    | some ``List.cons, #[_,_,b] => e :: tails b
+    | _, _ => []
+
 /-- Searches a history that breaks the statement. With one it adds the theorem `name`, which is the negation. -/
 unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := do
   let some a ← asked? statement | return .cannot "the statement does not begin with all histories of one contract, `∀ h : Life p, …`"
@@ -294,7 +337,7 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
   let (values,proof) ← withLocalDeclD `all statement fun all => do
     let mut h := mkApp all at_
     let mut e := a.body.instantiate1 at_
-    let mut values : Array (Name × Lean.Expr) := #[]
+    let mut values : Array (Name × Lean.Expr × Bool) := #[]
     repeat
       let e' := e.headBeta
       match e' with
@@ -311,7 +354,8 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
               mkLambdaFVars #[v] (← mkAppM ``toExpr #[← mkAppM ``Prod.snd #[v]])
             mkLambdaFVars #[s] (← mkAppM ``Option.getD #[← mkAppM ``Option.map #[quote,best],← mkAppM ``toExpr #[toExpr (0 : Nat)]])
           let v := (← evalStory Lean.Expr term (.const ``Lean.Expr [])) x.story
-          values := values.push (n,v)
+          let person ← withLocalDecl n bi t fun x => return isPerson p x (← unfolded (b.instantiate1 x))
+          values := values.push (n,v,person)
           h := mkApp h v; e := b.instantiate1 v
       | _ =>
         if ← isDecidable e' then e := e'; break
@@ -323,20 +367,21 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
   let number? (v : Lean.Expr) : MetaM (Option Nat) := do
     unless (← whnfR (← inferType v)).isConstOf ``Nat do return none
     return some (← evalExpr Nat (.const ``Nat []) v)
-  let numbers ← values.mapM fun (n,v) => return (n.eraseMacroScopes.toString,← number? v,(← ppExpr v).pretty)
+  let numbers ← values.mapM fun (n,v,person) => return (n.eraseMacroScopes.toString,← number? v,(← ppExpr v).pretty,person)
   let people := t.entries.map (·.ctx.sender) ++ [t.creator.sender]
-  let given_ := numbers.toList.filterMap fun (n,v,_) => v.bind fun v => if people.contains v then some (v,n) else none
+  let given_ := numbers.toList.filterMap fun (n,v,_,person) => v.bind fun v => if person && people.contains v then some (v,n) else none
   let ns := t.names p given_
   let (claim,sides) ← withLocalDeclD `h a.life fun h => do
     let rec go (e : Lean.Expr) (k : Nat) (vs : Array (Lean.Expr × Lean.Expr)) : MetaM (String × Option (Int × Int)) := do
       match e, values[k]? with
-      | .forallE n ty b _, some (_,v) =>
+      | .forallE n ty b _, some (_,v,_) =>
         if ← isProp ty then if b.hasLooseBVars then a.claim t e vs h else go b k vs
         else withLocalDeclD n ty fun x => go (b.instantiate1 x) (k+1) (vs.push (x,v))
       | _, _ => a.claim t e vs h
     go (a.body.instantiate1 h) 0 #[]
   -- A person is told once, by the name.
-  let said := numbers.toList.filterMap fun (n,v,s) => if v.any fun v => List.lookup v ns == some n then none else some (n,(v.bind fun v => List.lookup v ns).getD s)
+  let said := numbers.toList.filterMap fun (n,v,s,person) =>
+    if person && v.any fun v => List.lookup v ns == some n then none else some (n,if person then (v.bind fun v => List.lookup v ns).getD s else s)
   return .refuted name ⟨p.name,t,said,t.told p ns,t.balances p ns,claim,sides⟩ took attempts
 
 @[implemented_by seekUnsafe]

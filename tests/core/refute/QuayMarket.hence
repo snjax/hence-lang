@@ -1,0 +1,183 @@
+// Lenders post offers with their own rate, term and cover. Borrowers fill an offer in parts. Every loan belongs to one
+// offer, so nobody shares the loss of another lender. A late or weak loan goes to the lender or to a buyer.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+interface Oracle { view price(base: address, quote: address): UInt }
+
+contract QuayMarket {
+  const YEAR = 365 * 86400
+  const BASE = 10000
+  const SCALE = 10^18
+  const TOLL = 50
+
+  endpoint Goods using ERC20
+  endpoint Coin using ERC20
+  endpoint Source using Oracle
+
+  entity Offer(id: UInt) {
+    maker: address
+    left: uint256
+    lent: uint256
+    earned: uint256
+    rate: uint256
+    term: uint256
+    cover: uint256
+  }
+  entity Loan(id: UInt) {
+    offer: uint256
+    taker: address
+    goods: uint256
+    principal: uint256
+    start: uint256
+  }
+
+  state goods: Goods
+  state coin: Coin
+  state source: Source
+  state harbourmaster: address
+  state offers, loans, waiting, working, owedToMakers, tolls, stored: uint256
+
+  invariant sum(Offer.left) = waiting
+  invariant sum(Offer.lent) = working
+  invariant sum(Offer.earned) = owedToMakers
+  invariant sum(Loan.principal) = working
+  invariant sum(Loan.goods) = stored
+  invariant each o: Offer, offers > o || (o.left == 0 && o.lent == 0 && o.earned == 0)
+  invariant each l: Loan, loans > l || (l.principal == 0 && l.goods == 0)
+  invariant each o: Offer, o.lent <= working
+  invariant each o: Offer, o.rate <= 5000 && o.term <= YEAR
+  invariant each l: Loan, l.principal <= working
+
+  event Posted(UInt, address, UInt)
+  event Pulled(UInt, UInt)
+  event Filled(UInt, UInt, address, UInt, UInt)
+  event Settled(UInt, UInt, UInt)
+  event Defaulted(UInt, address, UInt)
+  event Paid(address, UInt)
+
+  error Zero()
+  error NotMaker(UInt, address)
+  error NotTaker(UInt, address)
+  error NotMaster()
+  error Exceeds(UInt, UInt)
+  error BadTerms(UInt, UInt, UInt)
+  error Weak(UInt, UInt)
+  error Fine(UInt)
+
+  constructor(g: Goods, c: Coin, s: Source) {
+    require g != c && g != zero && c != zero && s != zero
+    goods = g
+    coin = c
+    source = s
+    harbourmaster = caller
+  }
+
+  external post(n: UInt, rate: UInt, term: UInt, cover: UInt) {
+    require n > 0 else Zero()
+    require rate <= 5000 && term > 0 && term <= YEAR && cover >= 10500 && cover <= 100000 else BadTerms(rate, term, cover)
+    receive n of coin
+    let o = Offer(offers)
+    o.maker = caller
+    o.left = n
+    o.rate = rate
+    o.term = term
+    o.cover = cover
+    waiting += n
+    offers += 1
+    emit Posted(offers, caller, n)
+    return offers
+  }
+
+  external pull(o: Offer, n: UInt) {
+    require o.maker == caller else NotMaker(o, o.maker)
+    require n <= o.left else Exceeds(n, o.left)
+    let sum1 = n + o.earned
+    require sum1 > 0 else Zero()
+    o.left -= n
+    o.earned = 0
+    waiting -= n
+    owedToMakers -= o.earned
+    pay sum1 of coin
+    emit Pulled(o, n)
+    emit Paid(caller, o.earned)
+    return sum1
+  }
+
+  external fill(o: Offer, n: UInt, pledge: UInt) {
+    require n > 0 else Zero()
+    require n <= o.left else Exceeds(n, o.left)
+    let p = call source.price(goods, coin)
+    let needed = min ? { needed * p * BASE >= n * SCALE * o.cover }
+    require pledge >= needed else Weak(pledge, needed)
+    receive pledge of goods
+    let l = Loan(loans)
+    l.offer = o
+    l.taker = caller
+    l.goods = pledge
+    l.principal = n
+    l.start = now
+    loans += 1
+    o.left -= n
+    o.lent += n
+    waiting -= n
+    working += n
+    stored += pledge
+    pay n of coin
+    emit Filled(loans, o, caller, n, pledge)
+    return loans
+  }
+
+  function interest(l: Loan) = l.principal * Offer(l.offer).rate * (now - l.start) / (BASE * YEAR)
+
+  external settle(l: Loan) {
+    require l.taker == caller else NotTaker(l, l.taker)
+    require l.principal > 0 else Zero()
+    let o = Offer(l.offer)
+    let gain = interest(l)
+    let toll = gain * TOLL / BASE
+    receive l.principal + gain of coin
+    o.lent -= l.principal
+    o.left += l.principal
+    o.earned += gain - toll
+    working -= l.principal
+    waiting += l.principal
+    owedToMakers += gain - toll
+    tolls += toll
+    stored -= l.goods
+    l.principal = 0
+    l.goods = 0
+    pay l.goods of goods
+    emit Settled(l, l.principal, gain)
+  }
+
+  // The maker of the offer takes the goods of a loan that is late or no longer covered.
+  external seize(l: Loan) {
+    let o = Offer(l.offer)
+    require o.maker == caller else NotMaker(l.offer, o.maker)
+    require l.principal > 0 else Zero()
+    let p = call source.price(goods, coin)
+    let late = now > l.start + o.term
+    require late || l.goods * p < l.principal * SCALE else Fine(l)
+    o.lent -= l.principal
+    working -= l.principal
+    stored -= l.goods
+    l.principal = 0
+    l.goods = 0
+    pay l.goods of goods
+    emit Defaulted(l, caller, l.goods)
+    return l.goods
+  }
+
+  external takeTolls(to: address) {
+    require caller == harbourmaster else NotMaster()
+    tolls = 0
+    pay tolls of coin to to
+  }
+
+  external view owedBy(l: Loan) = l.principal + interest(l)
+  external view offerOf(o: Offer) { return (o.maker, o.left, o.lent, o.earned) }
+
+  abi { view offers, loans, waiting, working, stored, tolls }
+}

@@ -1,0 +1,237 @@
+// A lending market with interest by index. Suppliers hold shares of the cash and the loans. A part of the interest stays
+// as a reserve. A loan that is not safe can be repaid in part by anybody, who takes collateral with a bonus.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+interface PriceFeed { view price(): UInt }
+
+contract HarborLimits {
+  const RAY = 10^18
+  const BASE = 10000
+  const YEAR = 365 * 86400
+
+  endpoint Gold using ERC20
+  endpoint Cash using ERC20
+  endpoint Feed using PriceFeed
+
+  entity Supplier(owner: address) { shares: uint256 }
+  entity Borrower(owner: address) { collateral: uint256 debtShares: uint256 }
+
+  state gold: Gold
+  state cash: Cash
+  state feed: Feed
+  state owner: address
+  // Cash in the contract, loans with interest, the reserve in it, and the shares of both sides.
+  state idle, loans, reserve, supply, debtShares, pledged: uint256
+  state touched: UInt
+  // Yearly interest, part of it for the reserve, greatest loan and bonus, in parts of 10000.
+  state rate, reservePart, loanLimit, bonus: UInt
+
+  invariant sum(Supplier.shares) = supply
+  invariant sum(Borrower.debtShares) = debtShares
+  invariant sum(Borrower.collateral) = pledged
+  invariant each b: Borrower, b.debtShares <= debtShares
+  invariant each b: Borrower, b.collateral <= pledged
+  invariant each s: Supplier, s.shares <= supply
+  invariant reserve <= idle + loans
+  invariant rate <= 5000 && reservePart <= 5000
+  invariant loanLimit <= 9000 && bonus <= 1000
+  invariant idle <= 2^112 && loans <= 2^112 && debtShares <= 2^112 && pledged <= 2^112
+  invariant debtShares > 0 || loans == 0
+
+  event Supplied(address, UInt, UInt)
+  event Withdrawn(address, UInt, UInt)
+  event Pledged(address, UInt)
+  event Released(address, UInt)
+  event Borrowed(address, UInt, UInt)
+  event Repaid(address, address, UInt, UInt)
+  event Seized(address, address, UInt, UInt)
+  event Accrued(UInt, UInt)
+
+  error Zero()
+  error Limit(UInt, UInt)
+  error Unsafe(address, UInt, UInt)
+  error Safe(address, UInt, UInt)
+  error NoCash(UInt, UInt)
+  error TooMuch(UInt, UInt)
+  error OnlyOwner(address)
+  error BadPrice()
+  error Late(UInt)
+
+  constructor(g: Gold, c: Cash, f: Feed, yearly: UInt, part: UInt, limit: UInt, extra: UInt) {
+    require g != c && g != zero && c != zero && f != zero
+    require yearly <= 5000 else Limit(yearly, 5000)
+    require part <= 5000 else Limit(part, 5000)
+    require limit <= 9000 else Limit(limit, 9000)
+    require extra <= 1000 else Limit(extra, 1000)
+    gold = g
+    cash = c
+    feed = f
+    owner = caller
+    rate = yearly
+    reservePart = part
+    loanLimit = limit
+    bonus = extra
+    touched = now
+  }
+
+  // Every method that uses the loans first needs the interest up to now.
+  function current() = touched == now
+
+  external accrue() {
+    let interest = loans * rate * (now - touched) / (YEAR * BASE)
+    require loans + interest <= 2^112 else Limit(loans + interest, 2^112)
+    let kept = interest * reservePart / BASE
+    loans += interest
+    reserve += kept
+    touched = now
+    emit Accrued(interest, kept)
+    return interest
+  }
+
+  function assets() = idle + loans - reserve
+
+  external supplyCash(n: UInt) {
+    require current() else Late(touched)
+    require n > 0 else Zero()
+    let units = max ? { units * (assets() + 1) <= n * (supply + 1) }
+    require units > 0 else Zero()
+    require idle + n <= 2^112 else Limit(idle + n, 2^112)
+    receive n of cash
+    idle += n
+    supply += units
+    Supplier(caller).shares += units
+    emit Supplied(caller, n, units)
+    return units
+  }
+
+  external withdrawCash(units: UInt) {
+    require current() else Late(touched)
+    let me = Supplier(caller)
+    require units > 0 else Zero()
+    require units <= me.shares else TooMuch(units, me.shares)
+    let n = max ? { n * (supply + 1) <= units * (assets() + 1) }
+    require n <= idle else NoCash(n, idle)
+    me.shares -= units
+    supply -= units
+    idle -= n
+    pay n of cash
+    emit Withdrawn(caller, n, units)
+    return n
+  }
+
+  external pledge(n: UInt) {
+    require n > 0 else Zero()
+    receive n of gold
+    Borrower(caller).collateral += n
+    require pledged + n <= 2^112 else Limit(pledged + n, 2^112)
+    pledged += n
+    emit Pledged(caller, n)
+  }
+
+  external release(n: UInt) {
+    require current() else Late(touched)
+    let me = Borrower(caller)
+    require n > 0 else Zero()
+    require n <= me.collateral else TooMuch(n, me.collateral)
+    let p = call feed.price()
+    require p > 0 && p <= 2^96 else BadPrice()
+    let debt = min ? { debt * debtShares >= me.debtShares * loans }
+    let most = (me.collateral - n) * p * loanLimit / (RAY * BASE)
+    require debt <= most else Unsafe(caller, debt, most)
+    me.collateral -= n
+    pledged -= n
+    pay n of gold
+    emit Released(caller, n)
+  }
+
+  external borrow(n: UInt) {
+    require current() else Late(touched)
+    let me = Borrower(caller)
+    require n > 0 else Zero()
+    require n <= idle else NoCash(n, idle)
+    require loans + n <= 2^112 else Limit(loans + n, 2^112)
+    let p = call feed.price()
+    require p > 0 && p <= 2^96 else BadPrice()
+    // Rounded up, so that nobody borrows without a share of the debt.
+    let units = min ? { units * (loans + 1) >= n * (debtShares + 1) }
+    require debtShares + units <= 2^112 else Limit(debtShares + units, 2^112)
+    let debt = (me.debtShares + units) * (loans + n) / (debtShares + units) + 1
+    let most = me.collateral * p * loanLimit / (RAY * BASE)
+    require debt <= most else Unsafe(caller, debt, most)
+    me.debtShares += units
+    debtShares += units
+    loans += n
+    idle -= n
+    pay n of cash
+    emit Borrowed(caller, n, units)
+    return units
+  }
+
+  external repay(who: Borrower, units: UInt) {
+    require current() else Late(touched)
+    require units > 0 else Zero()
+    require units <= who.debtShares else TooMuch(units, who.debtShares)
+    let n = min ? { n * debtShares >= units * loans }
+    require idle + n <= 2^112 else Limit(idle + n, 2^112)
+    receive n of cash
+    who.debtShares -= units
+    debtShares -= units
+    loans -= n
+    idle += n
+    emit Repaid(caller, who, n, units)
+    return n
+  }
+
+  external liquidate(who: Borrower, units: UInt) {
+    require current() else Late(touched)
+    require units > 0 else Zero()
+    require 2 * units <= who.debtShares + 1 else TooMuch(units, (who.debtShares + 1) / 2)
+    let p = call feed.price()
+    require p > 0 && p <= 2^96 else BadPrice()
+    let debt = min ? { debt * debtShares >= who.debtShares * loans }
+    let most = who.collateral * p * loanLimit / (RAY * BASE)
+    require debt > most else Safe(who, debt, most)
+    let n = min ? { n * debtShares >= units * loans }
+    let prize = max ? { prize * p * BASE <= n * RAY * (BASE + bonus) }
+    let taken = if prize < who.collateral then prize else who.collateral
+    require idle + n <= 2^112 else Limit(idle + n, 2^112)
+    receive n of cash
+    who.debtShares -= units
+    debtShares -= units
+    loans -= n
+    idle += n
+    who.collateral -= taken
+    pledged -= taken
+    pay taken of gold
+    emit Repaid(caller, who, n, units)
+    emit Seized(caller, who, n, taken)
+    return taken
+  }
+
+  external takeReserve(n: UInt, to: address) {
+    require caller == owner else OnlyOwner(owner)
+    require n <= reserve else TooMuch(n, reserve)
+    require n <= idle else NoCash(n, idle)
+    reserve -= n
+    idle -= n
+    pay n of cash to to
+  }
+
+  external setRate(yearly: UInt) {
+    require caller == owner else OnlyOwner(owner)
+    require current() else Late(touched)
+    require yearly <= 5000 else Limit(yearly, 5000)
+    rate = yearly
+  }
+
+  external view debtOf(b: Borrower) {
+    if b.debtShares == 0 { return 0 } else { return (b.debtShares * loans + debtShares - 1) / debtShares }
+  }
+
+  abi {
+    view sharesOf = Supplier.shares, collateralOf = Borrower.collateral, debtSharesOf = Borrower.debtShares
+    view idle, loans, reserve, supply, pledged, rate, owner, touched
+  }
+}

@@ -14,7 +14,7 @@ open Spec
 
 /- ## Random numbers -/
 
-/-- The state of a search: random bits, and how often a call by somebody was tried and was of use. -/
+/-- The state of a search: random bits, and how often a call by somebody went through and kept the premises. -/
 structure Dice where
   bits : UInt64
   odds : Std.HashMap UInt64 (Nat × Nat) := {}
@@ -183,6 +183,8 @@ structure Setup where
   addresses : Array Nat
   /-- How many numbers other contracts can be asked for. -/
   asked : Nat := 0
+  /-- Keep a line for each order of magnitude. -/
+  sized : Bool := true
 
 /-- The numbers that a method asks other contracts for. The methods of a token are answered without them. -/
 def asks : Body → Nat
@@ -198,7 +200,7 @@ def Arena.setup (a : Arena) : Setup :=
   let known := (start.hosts.flatMap fun (_,h) => constants h.spec).foldl (fun s n => if s.contains n then s else s.push n) #[]
   let tokens := (start.purse.map (·.1.1)).foldl (fun s n => if n = 0 || s.contains n then s else s.push n) #[]
   ⟨a,start.ways,known,a.callers ++ a.others ++ tokens ++ (start.hosts.map (·.1)).toArray,
-    (start.hosts.map fun (_,h) => ((h.spec.methods.map fun m => asks m.body).foldl max 0)).foldl max 0⟩
+    (start.hosts.map fun (_,h) => ((h.spec.methods.map fun m => asks m.body).foldl max 0)).foldl max 0,true⟩
 
 /-- Everything that stands in the world. What belongs to the caller comes first. -/
 def places (w : World) (who : Nat) : Array Place × Array Place := Id.run do
@@ -220,7 +222,8 @@ def number (s : Setup) (near : Array Place × Array Place) : Rand Amount := do
   let way ← below 100
   if way < 55 then
     let from_ := if near.1.isEmpty then near.2 else if near.2.isEmpty || way < 38 then near.1 else near.2
-    if from_.isEmpty then return .lit 1
+    -- Nothing exists yet, as in a constructor: any order of magnitude.
+    if from_.isEmpty then return .lit (← below (10 ^ (1 + (← below 20))))
     let p := from_[← below from_.size]?.getD (.purse 0 0)
     if ← chance 45 then return .part p 1 1 0 0
     let (n,d) ← among #[(1,2),(1,3),(2,1),(1,10),(9,10),(1,1000),(10,1),(1,1),(← below 1000,1000)] (1,1)
@@ -264,8 +267,8 @@ def Move.changed (s : Setup) (w : World) (m : Move) : Rand Move := do
 /-- Below this a premise of the statement is broken. -/
 def ruledOut : Int := -2^299
 
-/-- A caller and a method. Those that failed or broke a premise before come up less often, but never not at all, since
-that can change with the state. -/
+/-- A caller and a method. Those that broke a premise before come up less often. A call that fails does not count against
+its method: a liquidation fails until the price falls, and then it is the one that matters. -/
 def choose (s : Setup) : Rand (Option (Nat × Way × UInt64)) := do
   let mut last := none
   for _ in [0:12] do
@@ -275,13 +278,37 @@ def choose (s : Setup) : Rand (Option (Nat × Way × UInt64)) := do
     let key := hash (who,y.target,y.method)
     let (tried,good) := (← get).odds.getD key (0,0)
     last := some (who,y,key)
-    if ← chance (max 3 (100*(good+2)/(tried+2))) then break
+    if ← chance (max 5 (100*(good+2)/(tried+2))) then break
   return last
+
+/-- An earlier call of somebody the other way round: two choices or addresses change places, and a number becomes what
+they received last. So a trade is taken back. -/
+def back (s : Setup) (x : Course) : Rand (Option (Way × Move)) := do
+  let some p := x.played[← below x.played.size]? | return none
+  let .method name args := p.deed.input | return none
+  let some y := s.ways.find? fun y => y.target = p.deed.target && y.method == some name | return none
+  let who := p.deed.caller
+  let mut out := args.toArray.map Amount.lit
+  let isPlace (t : Ty) : Bool := match t with | .index _ | .address => true | _ => false
+  let at_ := (Array.range out.size).filter fun i => (y.slots[i]?.map (isPlace ·.ty)).getD false
+  if at_.size ≥ 2 then
+    let i := at_[← below at_.size]?.getD 0
+    let j := at_[← below at_.size]?.getD 0
+    let (a,b) := (out[i]?.getD (.lit 0),out[j]?.getD (.lit 0))
+    out := (out.setIfInBounds i b).setIfInBounds j a
+  let numbers := (Array.range out.size).filter fun i => !at_.contains i
+  let got := x.world.got.toArray.filterMap fun ((a,b),_) => if b = who then some (Place.got a b) else none
+  if !numbers.isEmpty && !got.isEmpty then
+    out := out.setIfInBounds (numbers[← below numbers.size]?.getD 0) (.part (← among got .time) 1 1 0 0)
+  let wait ← among #[0,0,0,1,86400,31536000] 0
+  return some (y,⟨who,y.target,y.method,.lit p.deed.value,out,wait,#[]⟩)
 
 /-- A move that succeeds, after a few tries. -/
 def next (s : Setup) (x : Course) : Rand (Option (Move × Course)) := do
   let some (who,y,key) ← choose s | return none
-  let mut m ← y.move s x.world who
+  let again ← if ← chance 12 then back s x else pure none
+  let key := match again with | some (y,m) => hash (m.caller,y.target,y.method) | none => key
+  let mut m ← match again with | some (_,m) => pure m | none => y.move s x.world who
   let note (good : Bool) : Rand Unit := modify fun d =>
     let (n,k) := d.odds.getD key (0,0)
     {d with odds := d.odds.insert key (if n < 400 then (n+1,if good then k+1 else k) else (n/2,k/2))}
@@ -296,7 +323,6 @@ def next (s : Setup) (x : Course) : Rand (Option (Move × Course)) := do
       if !good && (← chance 70) then return none
       return some (m,x')
     | .error _ => m ← m.changed s x.world
-  note false
   return none
 
 /-- A sequence that can be played from one of the beginnings, and how far it breaks the statement. -/
@@ -356,11 +382,12 @@ def longer (s : Setup) (l : Line) : Rand (Array Move) := do
 
 /-- What kind of situation this is: which entries are not zero, and the largest numbers roughly. The search keeps the best
 line for each kind, so that it can go on from a loan although nobody has gained from it yet. -/
-def Course.kind (x : Course) : UInt64 := Id.run do
+def Course.kind (x : Course) (sized : Bool) : UInt64 := Id.run do
   let mut sum : UInt64 := 0
   for (h,y) in x.world.hosts do
     for ((t,ks),v) in y.store do
       if v != 0 then sum := sum + mixHash (hash (h,t,ks)) (if v < 2 then 1 else 2)
+  if !sized then return sum
   -- Small amounts lose less than large ones and would push them out.
   let size := x.world.got.foldl (fun n (_,k) => max n k) 0
   return mixHash sum (Nat.log2 (size+1) / 10).toUInt64
@@ -381,7 +408,7 @@ def improve (s : Setup) (pool : Pool) (l : Line) (tries : Nat) : Rand (Line × P
   for _ in [0:tries] do
     if l.moves.size < s.arena.longest && (← chance 30) then
       let (l',x') := replay s.arena {l with moves := ← longer s l}
-      if l'.score > ruledOut then pool := pool.keep x'.kind l'
+      if l'.score > ruledOut then pool := pool.keep (x'.kind s.sized) l'
       if l'.score > l.score || l'.score = l.score && l'.moves.size ≤ l.moves.size then l := l'
       continue
     let i ← below l.moves.size
@@ -476,11 +503,11 @@ def attempt (s : Setup) (pool : Pool) (kept best : Array Line) : Rand (Line × P
   for _ in [0:← below (min 4 (s.arena.longest - l.moves.size) + 1)] do
     if let some (m,x') ← next s x then
       l := {l with moves := l.moves.push m, score := s.arena.score x'}; x := x'
-      pool := pool.keep x.kind l
+      pool := pool.keep (x.kind s.sized) l
   let done ← complete s l x 8
   let (done,more) ← if done.moves.isEmpty then pure (done,pool) else improve s pool done 6
   pool := more
-  return (done,pool.keep (replay s.arena done).2.kind done)
+  return (done,pool.keep ((replay s.arena done).2.kind s.sized) done)
 
 structure Report where
   line : Option Line := none
@@ -493,7 +520,9 @@ structure Report where
 /-- Tries for some milliseconds. `stop` ends the search from outside. -/
 def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : IO Bool := return false) : IO Report := do
   if a.starts.isEmpty then return {}
-  let s := a.setup
+  -- No way of searching is the best one for every statement, so searches side by side differ. Sorting by size helps less
+  -- often, and a search that is not careful was never better in a measurement with 24 seeds.
+  let s := {a.setup with sized := seed % 2 = 1}
   let mut g : Dice := ⟨0x9E3779B97F4A7C15 * (seed + 1),{}⟩
   let mut pool : Pool := {}
   let mut kept : Array Line := #[]
