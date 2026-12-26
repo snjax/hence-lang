@@ -210,8 +210,6 @@ def hints(lifted, spec, link, runtime, creation):
     for m in spec["methods"]:
         if m["signature"] not in gas:
             raise Unlinked(f"the code has no method {m['signature']}")
-        if gas[m["signature"]] is None:
-            raise Unlinked(f"{m['signature']} has a loop. Name its gas under gas in link.json")
         methods.append({"name": m["name"], "signature": m["signature"], "selector": f"0x{selector(m['signature']):08x}", "gas": {"max": gas[m["signature"]]}})
     known = {m["signature"] for m in methods} | ({"receive()"} if spec.get("receive") else set())
     extra = [s for s in gas if s not in known]
