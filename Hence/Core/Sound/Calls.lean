@@ -312,8 +312,9 @@ noncomputable def Package.turn (P : Package) (d : Doors) (s : Spec.State) (c : S
 /-- What is open during a call that leaves these methods open. Without a lock nothing can be closed, so all is open. -/
 def Package.doors (P : Package) (ms : List String) : Doors := if P.guard = none then none else some ms
 
-/-- Without a lock every method stays open during a call, so a specification has to name them all. -/
-def Package.Names (P : Package) (ms : List String) : Prop := P.guard = none → ∀ m ∈ P.spec.methods, m.name ∈ ms
+/-- Without a lock every method stays open during a call, and so does plain ether. So a specification has to name them all, and
+    `receive` too if there is one. -/
+def Package.Names (P : Package) (ms : List String) : Prop := P.guard = none → ∀ m ∈ P.spec.methods ++ P.spec.receive.toList, m.name ∈ ms
 
 /-- What a call that leaves methods open looks like for others. A contract with a lock is busy. One without a lock
     looks as if it rested, in the state that the specification shows at this call. -/

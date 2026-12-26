@@ -247,33 +247,37 @@ theorem Ages.life {m n : Option Phase} {g : List Lasted} (x : Ages P asked me no
     · exact rests.elim
 
 omit H in
-/-- Without a lock everything is open during a call. If the source names all methods and takes no plain ether, then what comes in is
-    a call of a method that it names. -/
-theorem entry_all {ms : List String} (names : P.Names ms) (free : P.guard = none) (ether : P.spec.receive = none) {s : Spec.State} {c : Spec.Ctx}
+/-- Without a lock everything is open during a call. The source names all methods, and `receive` if there is one, so what comes in
+    is a call of something that it names. -/
+theorem entry_all {ms : List String} (names : P.Names ms) (free : P.guard = none) {s : Spec.State} {c : Spec.Ctx}
     {i : Spec.Input} {acts : List Spec.Act} {xs : List Spec.Entered} {r : Spec.Outcome}
     (h : Spec.Succeeds P.spec me now (P.spec.enter s c i) acts xs r) : Spec.Succeeds P.spec me now (Spec.entry P.spec (some ms) s c i) acts xs r := by
-  cases i with
-  | invalid => exact nomatch (show Spec.Succeeds P.spec me now (.fail .empty) acts xs r from h)
-  | plain =>
-    unfold Spec.enter at h
-    simp only [ether] at h
-    exact nomatch h
-  | method sig args =>
-    cases f : P.spec.methods.find? (·.canonical == sig) with
-    | none =>
-      unfold Spec.enter at h
-      simp only [f] at h
-      exact nomatch h
-    | some m =>
-      have open_ : (P.spec.methods.find? (·.canonical == sig)).any (ms.contains ·.name) = true := by
-        rw [f]; exact List.contains_iff_mem.mpr (names free m (List.mem_of_find?_eq_some f))
-      unfold Spec.entry Spec.reenter
-      dsimp only
-      rw [ite_eq_left open_]
-      exact h
+  have named : (P.spec.found i).any (ms.contains ·.name) = true ∨ P.spec.enter s c i = .fail .empty := by
+    cases i with
+    | invalid => exact .inr rfl
+    | plain =>
+      cases f : P.spec.receive with
+      | none => exact .inr (by unfold Spec.enter; simp only [f])
+      | some m =>
+        refine .inl ?_
+        unfold Spec.found; dsimp only
+        rw [f]; exact List.contains_iff_mem.mpr (names free m (List.mem_append_right _ (by rw [f]; exact List.mem_singleton_self m)))
+    | method sig args =>
+      cases f : P.spec.methods.find? (·.canonical == sig) with
+      | none => exact .inr (by unfold Spec.enter; simp only [f])
+      | some m =>
+        refine .inl ?_
+        unfold Spec.found; dsimp only
+        rw [f]; exact List.contains_iff_mem.mpr (names free m (List.mem_append_left _ (List.mem_of_find?_eq_some f)))
+  rcases named with open_ | bad
+  · unfold Spec.entry Spec.reenter
+    dsimp only
+    rw [ite_eq_left open_]
+    exact h
+  · rw [bad] at h; exact nomatch h
 
 /-- What others do in a window, as the specification says it, with a lock or without. -/
-theorem Leads.window {m n : Option Phase} {g : List Lasted} (x : Leads P asked me now m g n) (ether : P.guard = none → P.spec.receive = none) :
+theorem Leads.window {m n : Option Phase} {g : List Lasted} (x : Leads P asked me now m g n) :
     ∀ w : Spec.Window, P.Names w.methods → m = some (P.waiting w) →
       ∃ s xs, n = some (P.waiting {w with state := s}) ∧ Spec.Meanwhile P.spec me now (some w.methods) w.state xs s ∧ P.Inside asked xs (visits g) := by
   induction x with
@@ -286,7 +290,7 @@ theorem Leads.window {m n : Option Phase} {g : List Lasted} (x : Leads P asked m
     · rw [Package.waiting_none free] at e
       cases e
       obtain ⟨s,xs,e,moves,more⟩ := ih ⟨c.result.state,w.methods⟩ names (by rw [Package.waiting_none free])
-      exact ⟨s,_,e,.call _ _ fits.real fits.self time (entry_all names free (ether free) (time ▸ fits.goes)) moves,
+      exact ⟨s,_,e,.call _ _ fits.real fits.self time (entry_all names free (time ▸ fits.goes)) moves,
         inside.append (.cons (ms := w.methods) records (by rw [Package.waiting_none free]; exact state) more)⟩
     · rw [Package.waiting_some free] at e; cases e
   | inner real self time goes records state inside _ ih =>
@@ -354,7 +358,7 @@ theorem Split.foreign {vs : List Talk} {g : List Visit} (h : Split asked a P now
       exact ⟨g ++ g₀,g₁,g₂,vs',by simp,fun x m => (List.mem_append.mp m).elim (views x) (old x),during,rfl,split_⟩
 
 /-- A call that succeeded, with all calls that came in meanwhile. -/
-theorem _root_.Hence.Core.Package.Walk.succeeds (one : P.Determined) (ether : P.guard = none → P.spec.shut = false → P.spec.receive = none) {φ : Phase} {f h : Spec.Flow} {ws : List Talk} {r : Spec.Outcome}
+theorem _root_.Hence.Core.Package.Walk.succeeds (one : P.Determined) {φ : Phase} {f h : Spec.Flow} {ws : List Talk} {r : Spec.Outcome}
     (walk : P.Walk asked a now φ f ws h) (ends : h = .done r) : ∀ {vs : List Talk} {g : List Visit}, ws = P.foreign vs →
     Split asked a P now vs g → Traced P.spec f →
     ∃ acts xs, Spec.Succeeds P.spec a.val now f acts xs r ∧ P.Heard acts ws ∧ P.Inside asked xs g ∧ (P.spec.shut = false → Spec.Worded r.state) := by
@@ -405,7 +409,7 @@ theorem _root_.Hence.Core.Package.Walk.succeeds (one : P.Determined) (ether : P.
         unfold During at during
         rw [called] at during
         obtain ⟨kept,ψ,rfl,lead,there,words⟩ := during.2 _ (phase t b called) fun _ _ e => by cases (P.waiting_state w).symm.trans e; exact holds.1.2
-        obtain ⟨s',ys,e,mean,came⟩ := lead.window (fun free => ether free shut) w names rfl
+        obtain ⟨s',ys,e,mean,came⟩ := lead.window w names rfl
         cases e
         have same : s' = s := Package.At.same one (w := {w with state := s'}) there back (words shut _ (P.waiting_state _)) after.2
         exact ⟨ys,same ▸ mean,came⟩
@@ -587,7 +591,7 @@ private def Others (asked : List Bytes) (a : Address) (C : Child) (w : Chain) (l
 
 /-- One visit of the contract itself. -/
 private theorem visited (one_ : C.package.Determined)
-    (ether : C.package.guard = none → C.package.spec.shut = false → C.package.spec.receive = none) (traced : C.package.spec.traced = true) {f : Frame} {l : List Deed} {vs : List Talk}
+    (traced : C.package.spec.traced = true) {f : Frame} {l : List Deed} {vs : List Talk}
     {o : Outcome} {g : List Visit} (clear : Clear asked a C l)
     (there : .visit ⟨C,j,r,f,vs,true,o⟩ ∈ l) (owner : f.owner = a) (mem : (f.owner,C) ∈ r) (worked : o.exit.success = true)
     (kept : ∀ x ∈ r, x ∈ s) (time : blockTime o.pending = blockTime j)
@@ -608,7 +612,7 @@ private theorem visited (one_ : C.package.Determined)
     | short _ exit | static _ _ exit | unhelped _ _ exit => rw [show o.exit = _ from exit] at worked; cases worked
     | failed _ _ _ _ _ exit => rw [show o.exit = _ from exit,Abi.exit_fails] at worked; cases worked
     | done q walk exit threads =>
-      obtain ⟨acts,xs,goes,heard,inside,small⟩ := walk.succeeds one_ ether rfl rfl (split_ one) (Package.flow_traced traced at_.valid words real.real _)
+      obtain ⟨acts,xs,goes,heard,inside,small⟩ := walk.succeeds one_ rfl rfl (split_ one) (Package.flow_traced traced at_.valid words real.real _)
       have ends (ψ : Phase) (e : φ.put q.state = ψ) (state : ψ.state? = some q.state) :
           Here asked f.owner C (blockTime j) s o.pending (account f.owner o.pending) (some (φ.put q.state)) :=
         ⟨time,kept _ mem,after,fun shut _ e' => by rw [e,state] at e'; cases e'; exact small shut⟩
@@ -684,7 +688,7 @@ private theorem Split.note {P : Package} {p q : Process} {vs : List Talk} {g : L
     · exact .cons (g := []) rfl h
     · exact h
 
-theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.package.traced = true) {static : Bool} {l : List Deed} {w v : Chain}
+theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.package.spec.traced = true) {static : Bool} {l : List Deed} {w v : Chain}
     {steps : Steps cs asked static w l v} {g : List Lasted} (h : steps.Keeps a g) (clear : Clear asked a C l) :
     blockTime v.state = blockTime w.state ∧ (∀ x ∈ w.ours, x ∈ v.ours) ∧ Goes asked a C w.ours w.state (account a w.state) g v.ours v.state := by
   have solid := cert.code C known
@@ -727,7 +731,7 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
         rw [none_]
         exact .refl (here_next solid act ne)
       · rw [ite_eq_right failed]
-        refine .add (here_next solid act ne) (fun _ m same here => ?_) ⟨And.left,fun e => ⟨e,failed⟩⟩ (fun same own => ?_) (Package.traced_spec traced)
+        refine .add (here_next solid act ne) (fun _ m same here => ?_) ⟨And.left,fun e => ⟨e,failed⟩⟩ (fun same own => ?_) traced
         · subst same
           cases m with
           | none => rfl
@@ -799,7 +803,7 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
       intro one
       have same : D = C := one D (own ▸ kept _ mem)
       subst same
-      exact visited (cert.determined D known) (Package.traced_ether traced) (Package.traced_spec traced) clear there own mem ok kept time (fun one => split_ own one (own ▸ mem)) one
+      exact visited (cert.determined D known) traced clear there own mem ok kept time (fun one => split_ own one (own ▸ mem)) one
     · rw [show Visit.outer a ⟨D,j,r,f,vs,true,b⟩ g = g from ite_eq_right own]
       rw [prior_foreign own]
       exact goes own
@@ -853,7 +857,7 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
     | done k q flow logs ready =>
       have ⟨others,_,_,later,_⟩ := birth_world (cert.alone D step.known) step.lawful made
       refine ⟨time.trans (later.trans step.drift.time),fun x m => kept x (List.mem_cons_of_mem _ m),
-        .trans (.add (fun _ m here => ?_) (fun _ m same here => ?_) ⟨And.left,fun e => ⟨e,_,rfl⟩⟩ (fun same own => ?_) (Package.traced_spec traced)) kept goes⟩
+        .trans (.add (fun _ m here => ?_) (fun _ m same here => ?_) ⟨And.left,fun e => ⟨e,_,rfl⟩⟩ (fun same own => ?_) traced) kept goes⟩
       · by_cases same : a = o.me
         · cases m with
           | none => exact ⟨later.trans (drift _ _ here).1,here.2⟩
@@ -870,7 +874,7 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
   · exact fun _ _ _ ih clear => ih clear.right
 
 /-- Between two transactions the block time can grow, and the contract rests. -/
-theorem Forward.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.package.traced = true) {l : List Deed} {w v : Chain}
+theorem Forward.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.package.spec.traced = true) {l : List Deed} {w v : Chain}
     {past : Forward cs asked w l v} {g : List Lasted} (h : past.Keeps a g) (clear : Clear asked a C l) :
     (∀ x ∈ w.ours, x ∈ v.ours) ∧ ((∀ D, (a,D) ∈ v.ours → D = C) → ∀ m, Rest m →
       Here asked a C (blockTime w.state) w.ours w.state (account a w.state) m →
@@ -895,7 +899,7 @@ theorem Forward.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.pack
     exact ⟨n',rests',.next later lead rests (time ▸ ages),there'⟩
 
 /-- Every contract of a closed group has a life that tells what has happened to it. -/
-theorem Certificate.tells (cert : Certificate cs) (traced : C.package.traced = true) {j : State} {l : List Deed} {w : Chain}
+theorem Certificate.tells (cert : Certificate cs) (traced : C.package.spec.traced = true) {j : State} {l : List Deed} {w : Chain}
     (past : Forward cs asked ⟨j,[]⟩ l w) (safe : ¬ Collides H (risk cs) asked) {G : Group} (closed : Closed asked l G) (mem : (a,C) ∈ w.ours)
     (inside : G a C) {g : List Lasted} (kept : past.Keeps a g) :
     ∃ h : Spec.Life C.package.spec, h.me = a.val ∧ C.package.At asked (account a w.state) (.idle h.state) ∧ C.package.Tells asked h g := by

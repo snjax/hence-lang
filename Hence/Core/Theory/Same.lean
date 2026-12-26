@@ -19,16 +19,6 @@ open World.Execution Storage Sound
     says which state others have left behind. -/
 def Spec.traced (p : Core.Spec) : Bool := p.shut || p.worded
 
-/-- Whether a life can say all that happens to the contract, see `Certificate.tells`. While a call waits, a life lets others in by the
-    methods that the source names. A contract with a lock closes everything else. Without one it takes ether at any time, so it must have
-    no `receive` then, or let nobody in. -/
-def Package.traced (P : Package) : Bool := P.spec.traced && (P.guard.isSome || P.spec.shut || P.spec.receive.isNone)
-
-theorem Package.traced_spec {P : Package} (h : P.traced = true) : P.spec.traced = true := (Bool.and_eq_true_iff.mp h).1
-
-theorem Package.traced_ether {P : Package} (h : P.traced = true) (free : P.guard = none) (open_ : P.spec.shut = false) : P.spec.receive = none := by
-  simpa [Package.traced,free,open_] using (Bool.and_eq_true_iff.mp h).2
-
 /-- The states that others see have only words as keys. For a contract that lets nobody in it does not matter. -/
 def Phase.Worded (p : Core.Spec) (φ : Phase) : Prop := p.shut = false → ∀ s, φ.state? = some s → Spec.Worded s
 

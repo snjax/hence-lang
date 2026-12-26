@@ -103,7 +103,7 @@ def seen : Step → List Expr
   | .write _ keys change => keys ++ match change with | .set e | .add e | .sub e => [e] | .solve _ => []
   | .emit _ es => es
   | .call target _ es value _ _ why => target :: value :: es ++ told why
-  | .send target value _ why => target :: value :: told why
+  | .send target value _ _ why => target :: value :: told why
   | .create _ _ es value why => value :: es ++ told why
 
 mutual

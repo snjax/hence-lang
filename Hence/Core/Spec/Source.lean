@@ -560,7 +560,7 @@ private def built (all : List Contract) (c : Contract) : M (List (Nat × Decl) �
   let entries := rows.flatMap fun
     | (_,.method h _ _) => [h.name]
     | (_,.abi _ views) => views.map (·.2.1)
-    | (_,.receive _) => ["receive"]
+    | (_,.receive ..) => ["receive"]
     | _ => []
   let mut b : Built := {g := {← types rows with creations := ← creations all c.name, entries := entries.eraseDups}}
   for (l,x) in names do locate l (usable x)

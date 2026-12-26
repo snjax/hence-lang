@@ -17,7 +17,7 @@ theorem other {P : Package} (counts : P.CountsEther) {code : EVM.Bytes} (h : cod
     exact (same.2 0 fun x m => .inl (counts.2.2 x m)).symm.trans h)
 
 /-- This is why no field may stand in the first byte: then an account that begins with 0xef can have the code of the package. -/
-theorem engraved {P : Package} {h : Hole} (mem : h ∈ P.holes) (first : h.start = 0) (some_ : P.runtime ≠ []) :
+theorem engraved {P : Package} {h : Hole} (mem : h ∈ P.holes) (first : h.start = 0) (wide : 0 < h.bytes) (some_ : P.runtime ≠ []) :
     ∃ code, P.Image code ∧ code.head? = some 0xef := by
   obtain ⟨b,bs,e⟩ := List.exists_cons_of_ne_nil some_
   refine ⟨0xef :: bs,⟨by rw [e]; rfl,fun i away => ?_⟩,rfl⟩

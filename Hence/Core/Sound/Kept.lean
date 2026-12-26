@@ -112,16 +112,18 @@ theorem Package.Moves.kept {ms : List String} (names : P.Names ms) {now : Nat}
   refine ⟨?_,fun es T ok shut => moves.latched ok shut⟩
   intro T ok
   simp only [Spec.sealed,Bool.and_eq_true,List.all_eq_true,Bool.or_eq_true,Bool.not_eq_true'] at ok
-  obtain ⟨⟨inside,each⟩,ether⟩ := ok
+  obtain ⟨inside,each⟩ := ok
   by_cases free : P.guard = none
   · refine moves.fixed ?_
-    have reached (m) (mem : m ∈ P.spec.methods) := inside _ (names free m mem)
-    simp only [Spec.fixed,Bool.and_eq_true,List.all_eq_true]
-    refine ⟨fun m mem => ?_,ether.resolve_left fun no => ?_⟩
-    · rcases each m mem with no | ⟨_,spares⟩
-      · rw [reached m mem] at no; cases no
+    have spares (m) (mem : m ∈ P.spec.methods ++ P.spec.receive.toList) : m.body.spares T = true := by
+      rcases each m mem with no | ⟨_,spares⟩
+      · rw [inside _ (names free m mem)] at no; cases no
       · exact spares
-    · rw [List.all_eq_true.mpr reached] at no; cases no
+    simp only [Spec.fixed,Bool.and_eq_true,List.all_eq_true]
+    refine ⟨fun m mem => spares m (List.mem_append_left _ mem),?_⟩
+    cases r : P.spec.receive with
+    | none => rfl
+    | some m => exact spares m (List.mem_append_right _ (by rw [r]; exact List.mem_singleton_self m))
   rw [Package.doors_some free] at moves
   refine moves_shut (r := P.spec.reach P.spec.methods.length ms) free (fun m mem named => ?_) moves
     ⟨ms,rfl,fun n m => by simpa using inside n m⟩

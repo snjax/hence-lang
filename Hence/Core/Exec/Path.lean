@@ -373,7 +373,7 @@ theorem still_phase (sc : Scene P asked me φ ρ) (at_ : At ρ s p) (kept : Kept
 omit H in
 /-- What a call leaves open if there is no lock. -/
 theorem open_free {helps : List Help} {static : Bool} (free : P.guard = none) : (P.outside helps).open_ static s =
-    if (static && (P.outside helps).calm s || !s.twrites.isEmpty) = true then [] else P.spec.methods.map (·.name) := by
+    if (static && (P.outside helps).calm s || !s.twrites.isEmpty) = true then [] else (P.spec.methods ++ P.spec.receive.toList).map (·.name) := by
   unfold Outside.open_
   split
   · next g some_ => cases free.symm.trans some_

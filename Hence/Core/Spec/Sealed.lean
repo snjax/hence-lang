@@ -108,10 +108,9 @@ def Spec.reach (p : Spec) : Nat → List String → List String
       (((p.methods ++ p.receive.toList).filter (ms.contains ·.name)).flatMap (·.body.during)).eraseDups.filter (!ms.contains ·))
 
 /-- No entry while the methods `ms` are open writes the table. The result of `reach` is checked and not trusted.
-    If these are all methods, the contract may have no lock, and then ether can arrive as well. -/
+    Without a lock these are all methods and `receive`, see `Package.Names`. -/
 def Spec.sealed (p : Spec) (ms : List String) (T : String) : Bool :=
   let r := p.reach p.methods.length ms
-  ms.all r.contains && ((p.methods ++ p.receive.toList).all fun m => !r.contains m.name || (m.body.during.all r.contains && m.body.spares T)) &&
-    (!(p.methods.all (r.contains ·.name)) || p.receive.all (·.body.spares T))
+  ms.all r.contains && (p.methods ++ p.receive.toList).all fun m => !r.contains m.name || (m.body.during.all r.contains && m.body.spares T)
 
 end Hence.Core
