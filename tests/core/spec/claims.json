@@ -2292,5 +2292,47 @@
  "tests/core/theorems/TradedVault.hence": [
   "23 proved",
   "24 proved"
+ ],
+ "examples/theorems/Pool.hence": [
+  "14 proved",
+  "15 proved",
+  "16 proved",
+  "17 proved",
+  "18 proved"
+ ],
+ "examples/theorems/PoolRoundedUp.hence": [
+  "14 proved",
+  "15 proved",
+  "16 proved",
+  "17 refuted",
+  "18 proved"
+ ],
+ "examples/theorems/RepairedVault.hence": [
+  "23 proved",
+  "24 proved",
+  "25 proved"
+ ],
+ "examples/theorems/Vault.hence": [
+  "21 proved",
+  "22 proved",
+  "23 proved"
+ ],
+ "tests/core/refute/Chest.hence": [
+  "12 proved",
+  "13 proved",
+  "14 proved"
+ ],
+ "tests/core/refute/HarborLimits.hence": [
+  "31 proved",
+  "32 proved",
+  "33 proved",
+  "34 proved",
+  "35 proved",
+  "36 proved",
+  "37 proved",
+  "38 proved",
+  "39 proved",
+  "40 proved",
+  "41 proved"
  ]
 }
