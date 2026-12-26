@@ -81,10 +81,13 @@ open Lean in
 
 /-- The report asks which tokens a statement speaks of. This one has the same gain 2^200 times, and each part of it is read once. -/
 def many_times : Lean.Expr :=
-  let gain := Lean.mkApp4 (Lean.mkConst ``Spec.Life.gain) (.bvar 0) (.bvar 1) (.bvar 2) (.app (Lean.mkConst `Pool.State.coin) (.bvar 3))
+  let gain := Lean.mkApp4 (Lean.mkConst ``Spec.Life.gain) (Lean.mkConst ``Ring.spec) (.bvar 1) (.bvar 2) (.app (Lean.mkConst `Ring.State.coin) (.bvar 3))
   (List.range 200).foldl (fun e _ => Lean.mkApp2 (Lean.mkConst ``And) e e) gain
 
-#guard (Theory.gainTokens (· == ``Spec.Life.gain) (·.getRoot == `Pool) [many_times]).fields == [`Pool.State.coin]
+open Lean in
+#eval show CoreM Unit from do
+  let found := Theory.sought (← getEnv) (· == ``Spec.Life.gain) (·.getRoot == `Ring) [many_times]
+  unless found.map (·.spec) == [some ``Ring.spec] do throwError "{found.length} gains"
 
 /-! What cannot be imported is refused with a reason. -/
 
