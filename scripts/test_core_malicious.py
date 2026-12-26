@@ -166,6 +166,11 @@ def store(slot, value="1"):
     return f"{value} {slot} SSTORE"
 
 
+def change(slot, bits):
+    """Turns these bits of a word around and leaves the others."""
+    return store(slot, f"{slot} SLOAD {bits} XOR")
+
+
 def pair(tag, first, second):
     """The slot of allowance[first][second], as the compiler of an attacker can compute it beforehand."""
     return 2**161 | int.from_bytes(keccak(tag.to_bytes(12, "big") + first.to_bytes(20, "big") + second.to_bytes(32, "big")), "big")
@@ -176,8 +181,9 @@ def pair32(tag, first, second):
     return 2**161 | int.from_bytes(keccak(b"".join(x.to_bytes(32, "big") for x in (tag, first, second))), "big")
 
 
-# The words of Coin: the units of holders in a bank at 0, three words behind it and a hashed table.
-TOTAL, OWNER, PAUSED = WIDE, WIDE + 1, WIDE + 2
+# The words of Coin: the units of holders in a bank at 0, two words behind it and a hashed table. The first of the two has the
+# flag `paused` in its lowest bit and the owner in the 160 bits above.
+OWNER, TOTAL = WIDE, WIDE + 1
 MAGIC = 0xDEADBEEF
 SELECTOR = "0 CALLDATALOAD 224 SHR"
 HIDDEN = f"{SELECTOR} {MAGIC} EQ"
@@ -241,8 +247,15 @@ COIN = [
     Attack("an allowance that is hashed", {"success": f"{OTHER} 0 MSTORE {EVIL} 32 MSTORE {store('64 0 KECCAK ' + str(2**161) + ' OR', '1000')}"}, why=ENTRY),
     Attack("an allowance of a sender beyond all addresses", {"success": f"{OTHER} 0 MSTORE {WIDE + 5} 32 MSTORE {store('64 0 KECCAK ' + str(2**161) + ' OR', '1000')}"}, why=ENTRY),
     Attack("a spare bit of an address", {"success": store(OWNER, f"{OWNER} SLOAD {2**200} OR")}, why=SPARE),
-    Attack("a spare bit of a flag", {"success": store(PAUSED, f"{PAUSED} SLOAD 2 OR")}, why=SPARE),
-    Attack("a spare bit of a flag, for one sender", {"success": when(f"CALLER {EVIL} EQ", store(PAUSED, f"{PAUSED} SLOAD {2**255} OR"))}, why=SPARE),
+    Attack("the first spare bit of a slot with two fields", {"success": store(OWNER, f"{OWNER} SLOAD {2**161} OR")}, why=SPARE),
+    Attack("the last spare bit of a slot with two fields, for one sender", {"success": when(f"CALLER {EVIL} EQ", store(OWNER, f"{OWNER} SLOAD {2**255} OR"))}, why=SPARE),
+    Attack("the flag beside the owner", {"success": change(OWNER, 1)}, why=ENTRY),
+    Attack("the flag beside the owner, for one sender", {"entry": when(f"CALLER {EVIL} EQ", change(OWNER, 1))}, why=ENTRY),
+    Attack("the lowest bit of the owner beside the flag", {"success": change(OWNER, 2)}, why=ENTRY),
+    Attack("the highest bit of the owner", {"success": change(OWNER, 2**160)}, why=ENTRY),
+    Attack("the owner is cleared and the flag stays", {"success": store(OWNER, f"{OWNER} SLOAD 1 AND")}, why=ENTRY),
+    Attack("the flag is cleared and the owner stays", {"success": store(OWNER, f"{OWNER} SLOAD {2**161 - 2} AND")}, why=ENTRY),
+    Attack("the owner takes the place of the flag too", {"success": when(f"CALLER {EVIL} EQ", store(OWNER, "CALLER"))}, why=ENTRY),
     # A write before a revert is undone, but in a static call it takes the place of the reason.
     Attack("a write before a revert", {"revert": store(FREE)}, why=FAILS),
     Attack("a write that ends the call without a revert", {"revert": store(FREE) + " STOP"}, why=FAILS),
@@ -302,7 +315,8 @@ COIN = [
     Attack("the creation writes to a slot of no entry, for one sender", {"creation": when(f"CALLER {EVIL} EQ", store(FREE))}, why=REST),
     Attack("the creation writes an entry", {"creation": store(EVIL, "1000")}, why=ENTRY),
     Attack("the creation makes two entries fit", {"creation": f"{store(EVIL, '1000')} {store(TOTAL, '1000')}"}, why=ENTRY),
-    Attack("the creation closes the contract", {"creation": store(PAUSED)}, why=ENTRY),
+    Attack("the creation closes the contract", {"deployed": store(OWNER, f"{OWNER} SLOAD 1 OR")}, why=ENTRY),
+    Attack("the creation makes another account the owner and leaves the flag", {"deployed": store(OWNER, str(EVIL * 2))}, why=ENTRY),
     Attack("the creation logs", {"creation": "0 0 LOG0"}, why=BIRTH),
     Attack("the creation calls", {"creation": f"0 0 0 0 0 {EVIL} GAS CALL POP"}, why=BIRTH),
     Attack("the creation runs foreign code", {"creation": f"0 0 0 0 {EVIL} GAS DELEGATECALL POP"}, why=BIRTH),
@@ -328,6 +342,8 @@ COIN = [
     Attack("a table for few keys", hints=lambda h: h["layout"]["entries"][0].update(bits=8), why="Package.Determined"),
     Attack("two tables in one place", hints=lambda h: h["places"].update(paused=h["places"]["owner"]), why="Package.Determined"),
     Attack("two tables with some bits in common", hints=lambda h: h["places"].update(paused=h["places"]["owner"] | {"shift": 159}), why="Package.Determined"),
+    Attack("two fields of a slot exchanged", hints=lambda h: (h["places"]["owner"].update(shift=0), h["places"]["paused"].update(shift=160)), why="Package.Determined"),
+    Attack("a field one bit further up", hints=lambda h: h["places"]["owner"].update(shift=2), why="Package.Determined"),
     Attack("a table that begins behind its word", hints=lambda h: h["places"]["paused"].update(shift=256), why="Package.Determined"),
 ]
 
