@@ -366,6 +366,8 @@ And for each contract that the theorem speaks about, here `Vault`:
 
 A theorem can be proved without naming a source, for example a lemma about numbers. The report then says `speaks about no specification of the project`.
 
+**If somebody else wrote the file**, nothing that it says about its own theorems counts, because the command checks each of them again. But a statement means what its definitions say, and only you can judge that: read each definition that the report lists after `its words include`. And read the project before you run the command, because Lean [runs code from it](#a-pool-with-a-mistake) with your rights, and such code could change Hence itself.
+
 Two more lines belong to a theorem that is proved:
 
 - **`takes for granted`** names what nobody can check here, for example that a token moves exactly the amount of a transfer. If it is wrong for your token, the theorem says nothing about it.
