@@ -84,7 +84,8 @@ PARTNERS = {0x57000001: "word", 0x57000002: "word", 0x57000003: "fails", 0x57000
 # that they answer with, and the input of the call back. It pays the ether that they got and `more`.
 # `replies` are pairs of a selector and the word with which it is answered instead. `main` is the code of the contract,
 # for a callee that asks it something. `later` are two selectors and the word that the second one answers after the first was called.
-Play = namedtuple("Play", "kind word back more replies main later", defaults=(None, 1, b"", None, (), b"", None))
+# An answer is the word `width` times.
+Play = namedtuple("Play", "kind word back more replies main later width", defaults=(None, 1, b"", None, (), b"", None, 4))
 GAS = 10**7
 # The balance of the contract and the number of its creations stand next to its storage. The slots of
 # another contract with real code are pairs of its address and the slot, and its code is there too.
@@ -203,7 +204,7 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
                 transient[to, 1] = 1
             if data[:4] == second and transient.get((to, 1)):
                 word = other
-        return True, word.to_bytes(32, "big") * 4
+        return True, word.to_bytes(32, "big") * play.width
 
     def create(value, init):
         """The address of a new contract, or zero, and the answer."""
@@ -356,7 +357,7 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
 def answers(others):
     """The parts of a Play that say what the called contracts answer, from an example of the report."""
     named, later = lambda method: keccak(method.encode())[:4], others["later"]
-    return dict(replies=tuple((named(r["method"]), r["answer"]) for r in others["replies"]),
+    return dict(width=others.get("width", 4), replies=tuple((named(r["method"]), r["answer"]) for r in others["replies"]),
                 later=later and (named(later["after"]), named(later["method"]), later["answer"]))
 
 

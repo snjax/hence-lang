@@ -45,11 +45,11 @@ simulate.Run = Run
 class Partner:
     """A called contract without a specification. It answers with one word, or with another one for some methods. Before
     that it calls back, once in a transaction. `back` is a method, its arguments and the ether that it adds, or None. After a
-    call of the first method in `later`, the second one answers the word there."""
+    call of the first method in `later`, the second one answers the word there. The answer is WIDTH times the word."""
     spec = {"name": "partner", "receive": None, "methods": []}
 
-    def __init__(self, answer, back=None, replies=(), later=None):
-        self.answer, self.back, self.replies, self.later = answer, back, dict(replies), later
+    def __init__(self, answer, back=None, replies=(), later=None, width=4):
+        self.answer, self.back, self.replies, self.later, self.width = answer, back, dict(replies), later, width
         self.state, self.running, self.asked, self.moved = {}, False, False, False
 
     def says(self, name):
@@ -115,7 +115,7 @@ class Expected(World):
             method = plain if name == "receive" else step["method"]
             self.pay(sender, address, value)
             self.back(target, sender, address, method, value)
-            reply = interp.encode(target.says(name)) * 4
+            reply = interp.encode(target.says(name)) * target.width
             out = decoded(method["outputs"], reply)
             if out is None:
                 raise Revert("malformed answer")

@@ -56,6 +56,16 @@ LEFT_OUT = {f"{x}.hence" for x in (
     "tests/core/unseen/causes/FeeOnQuotient")}
 # Methods without an example in sources that cannot say so in their first line.
 UNCALLED = {}
+# Calls written by hand, for methods that can succeed although the search of Lean finds no call. They run and are compared like
+# its own ones, and an entry has to go as soon as the search finds a call. A report does not show them.
+# FreshPrice: the feed has five answers, and a contract that the search plays gives four words at most. All five are the same
+# word here, so the time of the block is the price as well.
+FEED = 0xa11ce000
+NAMED = {
+    "examples/patterns/FreshPrice.hence": {"buy()": {
+        "creation": {"arguments": [FEED], "sender": 0xde9107e5, "time": 1_800_000_000, "value": 0}, "after": [], "inside": False,
+        "arguments": [], "sender": 0xb0b0b0b0, "time": 1_800_000_000, "value": 10**18,
+        "others": {"at": [FEED], "width": 5, "answer": 1_800_000_000, "callsBack": None, "replies": [], "later": None}}}}
 # Changes of a specification that the comparison has to notice, each with what differs then from the unchanged bytecode.
 # Without an earlier version, these contracts also have to fail with half of the promised gas.
 CHANGES = {
@@ -88,10 +98,10 @@ def push(data):
     return bytes([0x5f + len(data)]) + data
 
 
-def partner(answer, back, replies=(), later=None):
+def partner(answer, back, replies=(), later=None, width=4):
     """The code of a called contract. `back` is the input of its call back and the ether that it adds, or None.
     `replies` are selectors with an answer of their own. `later` are two selectors and what the second one answers after the
-    first one was called."""
+    first one was called. It answers with WIDTH equal words, four in the search of Lean."""
     differs = lambda selector: b"\x5f\x35\x60\xe0\x1c" + push(selector) + b"\x18"
 
     def reply(start):
@@ -106,8 +116,9 @@ def partner(answer, back, replies=(), later=None):
             code += differs(first) + there + b"\x57\x60\x01\x60\x01\x5d\x5b"
             there = push((start + len(code) + 54).to_bytes(2, "big"))
             code += differs(selector) + b"\x60\x01\x5c\x15\x17" + there + b"\x57\x50" + push(words([word])) + b"\x5b"
-        # The word goes to memory four times: DUP1, PUSH offset, MSTORE.
-        return code + b"\x80\x5f\x52\x80\x60\x20\x52\x80\x60\x40\x52\x60\x60\x52\x60\x80\x5f\xf3"
+        # The word goes to memory WIDTH times: DUP1, PUSH offset, MSTORE.
+        stores = [(b"\x5f" if i == 0 else push(bytes([32 * i]))) + b"\x52" for i in range(width)]
+        return code + b"\x80" + b"\x80".join(stores[:-1]) + stores[-1] + push(bytes([32 * width])) + b"\x5f\xf3"
     if back is None:
         return reply(0)
     data, more = back
@@ -322,13 +333,13 @@ def replay(node, report, first, second=None, parts=()):
                     mine = lambda n: me if n == PLACE else n
                     replies = [(keccak(r["method"].encode())[:4], mine(r["answer"])) for r in call["others"]["replies"]]
                     later = (r := call["others"]["later"]) and (*(keccak(r[k].encode())[:4] for k in ("after", "method")), r["answer"])
-                    others = call["others"]["at"]
+                    others, width = call["others"]["at"], call["others"].get("width", 4)
                     more = back and back["pays"]
                     asked = back and version.inputs(back, back["method"], me)
-                    install(others, partner(mine(answer), back and (asked[0], more), replies, later))
+                    install(others, partner(mine(answer), back and (asked[0], more), replies, later, width))
                     partners = {a: Partner(mine(answer), back and (name_of(back["method"]), asked[1], more),
                                            [(int.from_bytes(k, "big"), n) for k, n in replies],
-                                           later and (*(int.from_bytes(k, "big") for k in later[:2]), later[2])) for a in others}
+                                           later and (*(int.from_bytes(k, "big") for k in later[:2]), later[2]), width) for a in others}
                 bound = 21000 + calldata(data) + (upgrade["gas"] if moves else version.methods[name]["gas"])
                 receipt, fault = client.exact(call["sender"], me, data, call["value"], call["time"], bound)
                 if fault:
@@ -518,8 +529,14 @@ def play(source, prove, count):
     replaces = re.search(r"\bupgrade from \w+", source.read_text())
     report, parts = certified(source, options) if prove or replaces else searched(source, others)
     first, second = (next(p for p in parts if p.spec["name"] == report["upgrade"]["from"]), parts[0]) if report["upgrade"] else (parts[0], None)
+    named, spare = NAMED.get(os.path.relpath(source, ROOT), {}), []
+    for m in report["methods"]:
+        if m["signature"] in named:
+            spare += [f"the search finds a call of {m['signature']} itself, so the one in NAMED can go"] if m["example"] else []
+            m["example"] = m["example"] or named[m["signature"]]
     with chain.anvil() as node:
         ran, wrong, taken = replay(node, report, first, second, parts)
+        wrong += spare
         altered, blind, unseen, endless = (0, [], 0, 0) if wrong else noticed(node, report, first, second, parts, count)
         wrong += blind
         for kind, text, part in changed(source, second or first):
