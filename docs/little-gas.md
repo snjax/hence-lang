@@ -122,7 +122,7 @@ Our [Lender](../examples/core/Lender.hence) stores a toll, a thousandth of the l
 
 **You need not avoid sums and multiples.** If an invariant gives a field as a sum, a difference or a multiple of others, as in `sold + open == 500` or `fee == sold * 3`, the compiler can leave it out of the storage. We built a sale with all three fields and one with `sold` alone, and got the same bytes. Write the one that is easier to read.
 
-**Keep a total that guards money.** `sum(Saver.balance) == held` is the rule that [finds a forgotten debit](specifications.md#keep-books). In this version `held` costs a slot, up to 22,100 gas when it was 0 before and 5,000 otherwise, even if nothing but the rule reads it. That is the price of the check, and it is worth paying.
+**Keep a total that guards money.** `sum(Saver.balance) == held` is the rule that [finds a forgotten debit](specifications.md#keep-books). In this version `held` costs a slot, up to 22,100 gas when it was 0 before and 5,000 otherwise, even if nothing but the rule reads it. That is the price of the check, and it is worth paying. A later version will leave such totals out of the storage, so keep them in the text.
 <!-- not accepted yet: totals that only invariants read get no slot (decisions.md; perf-spec builds it). Then this paragraph says that they cost nothing. -->
 
 ## Name the errors
