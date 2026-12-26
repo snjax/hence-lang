@@ -1243,6 +1243,21 @@ def prove (root : Name) (x : Spec.Property) : TermElabM (Except (Array Open) Exp
       if r.isOk then return (r,false)
   return (← conclude root x type ``fulfils ws,assumes)
 
+/-- The entries of a specification: the constructor, the methods in their order, and `receive()`. -/
+def entries (p : Core.Spec) : List (String × Bool × Method) :=
+  ("constructor",true,p.creation) :: p.methods.map (fun m => (m.canonical,false,m)) ++ p.receive.toList.map (("receive()",false,·))
+
+/-- Does the entry `i` keep every invariant? They are claims here about the source without any of them, so none can hide a call
+    that breaks another one. Each entry is a proof of its own, so entries can be proved at the same time. -/
+def keeps (root : Name) (p : Core.Spec) (i : Nat) : TermElabM (Option (String × Except (Array Open) Expr)) := do
+  let some (entry,first,m) := (entries p)[i]? | return none
+  let spec := {p with invariants := []}
+  let claims : List Claim := p.invariants.map fun i => {line := i.line, rule := i.rule}
+  let q ← define (root ++ `spec) (.const ``Core.Spec []) (toExpr spec)
+  let cs ← define (root ++ `claims) (toTypeExpr (List Claim)) (toExpr claims)
+  let w ← follow (root ++ `entry) {spec, claims, entry, first, laws := !spec.assumes.isEmpty} m q cs
+  return some (entry,← w.finish)
+
 /-- Tries to prove `p.Counts x` for a definition `p` of the specification. -/
 def count (root : Name) (spec : Core.Spec) (p : Expr) (x : Tally) : TermElabM (Except (Array Open) Expr) := do
   let cs ← define (root ++ `claims) (toTypeExpr (List Claim)) (toExpr ([] : List Claim))
@@ -1251,7 +1266,7 @@ def count (root : Name) (spec : Core.Spec) (p : Expr) (x : Tally) : TermElabM (E
   unless (refuted ws).isEmpty do return .error (refuted ws)
   conclude root y (← mkAppM ``Core.Spec.Counts #[p,toExpr x]) ``Spec.counts ws
 
-private def Open.json (o : Open) : Json := .mkObj [("entry",o.entry),("claim",o.claim),("line",o.line),
+def Open.json (o : Open) : Json := .mkObj [("entry",o.entry),("claim",o.claim),("line",o.line),
   ("example",match o.example? with
     | some (xs,ys) =>
       let number := fun (n : Option Nat) => match n with | some n => Json.str (toString n) | none => .null

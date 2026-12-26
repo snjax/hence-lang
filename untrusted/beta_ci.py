@@ -95,6 +95,7 @@ SUITES = {
         (*PY, "scripts/test_core_command.py"),
         (*PY, "scripts/test_core_theorem.py"),
         (*PY, "tests/core/refute/test_refute.py"),
+        (*PY, "tests/core/theorems/test_kept.py"),
         (*PY, "tests/core/order/test_order.py"),
         (*PY, "tests/core/machine/test_model.py"),
         (*PY, "scripts/test_core_instructions.py"),

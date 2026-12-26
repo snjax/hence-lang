@@ -1,0 +1,50 @@
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+// Swaps apples for pears. 1 % of the input stays in the pool.
+contract HiddenLoss {
+  endpoint Fruit using ERC20
+  state apples, pears: Fruit
+  state appleStock, pearStock: uint256
+  invariant apples != pears
+  invariant nondecreasing(appleStock * pearStock)
+  invariant appleStock == 0 || pearStock > 0
+  invariant pearStock == 0 || appleStock > 0
+
+  constructor(a: Fruit, p: Fruit) {
+    require a != p
+    apples = a
+    pears = p
+  }
+
+  external open(a: UInt, p: UInt) {
+    require appleStock == 0 && pearStock == 0
+    require a > 0 && p > 0
+    receive a of apples
+    receive p of pears
+    appleStock = a
+    pearStock = p
+  }
+
+  external buyPears(pay_: UInt) {
+    require appleStock > 0 && pearStock > 0
+    let got = pay_ * 99 * pearStock / (appleStock * 100 + pay_ * 99)
+    receive pay_ of apples
+    pay got of pears
+    appleStock += pay_
+    pearStock -= got
+    return got
+  }
+
+  external buyApples(pay_: UInt) {
+    require appleStock > 0 && pearStock > 0
+    let got = (pay_ * 99 * appleStock + pearStock * 100 + pay_ * 99 - 1) / (pearStock * 100 + pay_ * 99)
+    receive pay_ of pears
+    pay got of apples
+    pearStock += pay_
+    appleStock -= got
+    return got
+  }
+}

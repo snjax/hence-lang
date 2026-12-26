@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Do the methods of a contract keep its invariants (Hence/Core/Theory/Kept.lean)? A theorem about histories is silent about a
+call that breaks one, so the report on a theorem rests on this answer. Run after `lake build Hence.Core.Theory.Kept` and
+`scripts/core_native.py --only`. Usage: test_kept.py [NAME]... [--jobs N]"""
+import argparse, json, subprocess, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+sys.path.insert(0,str(ROOT/"scripts"))
+import core_solvers
+core_solvers.find()
+# What stays open: a method and the text of the rule. Nothing means that all is kept.
+CASES = {"TokenVault": set(), "ProductPool": set(), "CurvePool": set(),
+         "HiddenLoss": {("buyApples(uint256)","nondecreasing"),("buyApples(uint256)","pearStock == 0 || appleStock > 0")},
+         "ProductPoolRoundedUp": {("back(uint256)","y == 0 || x > 0")},
+         # Two rules that are false together. Each one follows from the other, so trying them one by one shows nothing.
+         "Twins": {("raise(uint256)","a <= 5"),("raise(uint256)","b <= 5")}}
+TWINS = """contract Twins {
+  state a, b: uint256
+  invariant a == b
+  invariant a <= 5
+  invariant b <= 5
+  external raise(n: UInt) {
+    a = n
+    b = n
+  }
+}
+"""
+
+def case(name, folder):
+    source = HERE/f"{name}.hence"
+    if name == "Twins": source = Path(folder)/"Twins.hence"; source.write_text(TWINS)
+    lines = source.read_text().splitlines()
+    native = sorted((ROOT/".lake/build/native").glob("core-*.so"),key=lambda p: p.stat().st_mtime)
+    def share(k):
+        file = Path(folder)/f"{name}{k}.lean"
+        file.write_text(f'import Hence.Core.Theory.Kept\nimport Hence.Core.Theory.Import\nhence_import C from "{source}"\nhence_keeps {k} of 2 C.spec\n')
+        run = subprocess.run(["lake","env","lean",*(f"--load-dynlib={x}" for x in native[-1:]),file],cwd=ROOT,capture_output=True,text=True,timeout=200)
+        return run.stdout+run.stderr
+    with ThreadPoolExecutor(2) as pool: out = "".join(pool.map(share,(1,2)))
+    rows = [json.loads(x[x.index("hence-kept ")+11:]) for x in out.splitlines() if "hence-kept " in x]
+    found = {(r["entry"],lines[o["claim"]-1].strip()) for r in rows for o in r.get("open",[])}
+    fits = len(found) == len(CASES[name]) and all(any(e == f and rule in text for f,text in found) for e,rule in CASES[name])
+    entries = [r["entry"] for r in rows]
+    # Each entry has one answer, and one without a proof names an open rule.
+    whole = bool(rows) and len(set(entries)) == len(entries) == rows[0]["entries"]
+    clear = all("why" not in r and r["kept"] == (not r.get("open")) for r in rows)
+    return fits and whole and clear, out
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("names",nargs="*",choices=[*CASES,[]]); p.add_argument("--jobs",type=int,default=3)
+    a = p.parse_args(); bad = 0
+    with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(a.jobs) as pool:
+        def one(name): start = time.time(); return name, *case(name,folder), time.time()-start
+        for name, good, out, took in pool.map(one,a.names or CASES):
+            print(f"{'ok' if good else 'FAILED'} {name} {took:.0f} s",flush=True)
+            if not good: bad += 1; print(out[:3000])
+    return bad > 0
+
+if __name__ == "__main__": sys.exit(main())
