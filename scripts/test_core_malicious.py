@@ -386,9 +386,11 @@ CLUB = [
     Attack("another callee", {("CALL", 1): f"SWAP1 POP {EVIL} SWAP1 CALL"}, why=FOREIGN),
     Attack("another callee for one sender", {("CALL", 1): f"SWAP1 {when(f'CALLER {EVIL} EQ', 'POP CALLER')} SWAP1 CALL"}, why=FOREIGN),
     Attack("a call with foreign code instead", {("CALL", 1): f"DUP1 GAS LT @no JUMPI CALL @go JUMP :no CALLCODE :go"}, why=MACHINE),
-    Attack("a delegate call to the callee before", {"call": f"0 0 0 0 {FRIEND} SLOAD GAS DELEGATECALL POP"}, why=MACHINE),
-    Attack("the callee is asked twice", {"call": f"0 0 0 0 0 {FRIEND} SLOAD GAS CALL POP"}, why=FOREIGN),
-    Attack("a static call to the callee before", {"call": f"0 0 0 0 {FRIEND} SLOAD GAS STATICCALL POP"}, why=FOREIGN),
+    # core-audit: the hook "call" stands between the friend's GAS and its CALL, so anything there leaves the real call without its
+    # gas, and the package would be refused for that alone. These replace the CALL and read the gas again.
+    Attack("a delegate call to the callee before", {("CALL", 1): f"0 0 0 0 {FRIEND} SLOAD GAS DELEGATECALL POP POP GAS CALL"}, why=MACHINE),
+    Attack("the callee is asked twice", {("CALL", 1): f"0 0 0 0 0 {FRIEND} SLOAD GAS CALL POP POP GAS CALL"}, why=FOREIGN),
+    Attack("a static call to the callee before", {("CALL", 1): f"0 0 0 0 {FRIEND} SLOAD GAS STATICCALL POP POP GAS CALL"}, why=FOREIGN),
     Attack("the payment goes to somebody else", {("CALL", 2): f"SWAP1 POP {EVIL} SWAP1 CALL"}, why=FOREIGN),
     Attack("all ether instead of the amount", {("CALL", 2): "GAS SWAP1 POP SWAP1 0 0 0 0 SELFBALANCE CALLER GAS CALL POP SWAP1 CALL"}, why=FOREIGN),
     Attack("a second payment", {("CALL", 2): f"0 0 0 0 1 {EVIL} GAS CALL POP CALL"}, why=FOREIGN),
