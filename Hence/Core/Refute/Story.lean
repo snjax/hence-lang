@@ -6,8 +6,9 @@ A recorded story is a life of the contract. The search writes a trace down as da
 numbers, and `Story.life` makes from an accepted one the `Life` that theorems about a protocol speak of. So a statement
 about all lives that is false for this one is refuted, and nobody has to trust the search.
 
-Two kinds of traces are refused: those where others change the state while a call is waiting for them, and those that
-`Record.play` cannot follow, see Replay.lean.
+Others can call while a call waits for them (`during`), and their calls stand in the entry of that call. Two kinds of traces are
+refused: those where a third one changes the state while such an inner call waits itself, and those that `Record.play` cannot follow,
+see Replay.lean.
 -/
 namespace Hence.Core.Refute
 open Spec
@@ -42,8 +43,8 @@ theorem follows_succeeds {p : Core.Spec} {me now : Nat} {l : Store} {vs : List N
       rw [← same]; exact .none _ _
   | _ :: _, .done _, h, _ | _ :: _, .fail _, h, _ | _ :: _, .stuck, h, _ => by cases h
 
-/-- One transaction: who calls what in which state, and what comes out. -/
-structure Entry where
+/-- One call: who calls what in which state, and what comes out. -/
+structure Step where
   ctx : Ctx
   input : Input
   store : Store
@@ -53,23 +54,83 @@ structure Entry where
   values : List Nat := []
   logs : List Log := []
 
+/-- One transaction. -/
+structure Entry extends Step where
+  /-- What others called while this call was waiting: a list for each of its calls to others, as far as somebody used them. -/
+  inside : List (List Step) := []
+
+namespace Step
+def outcome (e : Step) : Outcome := ⟨e.after.state,e.values,e.logs⟩
+def entered (e : Step) : Entered := {ctx := e.ctx, input := e.input, acts := e.calls.map act, result := e.outcome}
+def record (d : Door) (e : Step) : Record := ⟨d,e.ctx,e.store,e.choices,e.calls,.done e.after e.values e.logs⟩
+end Step
+
+/-- These calls of the open methods `ms` lead from one state to the other, all in the block at time `now`. While they wait themselves
+nobody changes the state. -/
+def between (p : Core.Spec) (me now : Nat) (ms : List String) : Store → List Step → Store → Bool
+  | s, [], t => s.same t
+  | s, e :: es, t => e.ctx.Real && e.ctx.self == me && e.ctx.time == now && s.same e.store && e.calls.all quiet &&
+      (e.record (.reenter (some (e.store,ms)) e.input)).replays p && between p me now ms e.after es t
+
+theorem between_sound {p : Core.Spec} {me now : Nat} {ms : List String} : ∀ {es : List Step} {s t : Store},
+    between p me now ms s es t = true → Meanwhile p me now (some ms) s.state (es.map Step.entered) t.state
+  | [], s, t, h => by rw [Store.same_sound h]; exact .none _ _
+  | e :: es, s, t, h => by
+    simp only [between,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨⟨⟨real,self⟩,time⟩,same⟩,still⟩,runs⟩,rest⟩ := h
+    rw [Store.same_sound same]
+    exact .call (xs := []) e.ctx e.input real self time (follows_succeeds (replays_sound runs) still) (between_sound rest)
+
+/-- Each call to others is answered in the state that the calls in the list for it have left. -/
+def answered (p : Core.Spec) (me now : Nat) : List Heard → List (List Step) → Bool
+  | [], ins => ins.isEmpty
+  | x :: xs, ins =>
+    (match x.window with
+      | none => (ins.headD []).isEmpty
+      | some (l,ms) => between p me now ms l (ins.headD []) x.store) && answered p me now xs ins.tail
+
+theorem answered_succeeds {p : Core.Spec} {me now : Nat} {l : Store} {vs : List Nat} {logs : List Log} :
+    ∀ {xs : List Heard} {ins : List (List Step)} {f : Flow}, f.Follows xs (.done l vs logs) → answered p me now xs ins = true →
+      Succeeds p me now f (xs.map act) (ins.flatten.map Step.entered) ⟨l.state,vs,logs⟩
+  | [], ins, f, h, no => by
+    simp only [answered,List.isEmpty_iff] at no
+    subst no; rw [follows_nil h]; exact .done _
+  | x :: xs, ins, .call q w k, ⟨a,b,h⟩, ok => by
+    simp only [answered,Bool.and_eq_true] at ok
+    have rest := answered_succeeds h ok.2
+    have parts : ins.flatten.map Step.entered = (ins.headD []).map Step.entered ++ ins.tail.flatten.map Step.entered := by
+      cases ins <;> simp
+    rw [parts]
+    obtain ⟨request,window,reply,store⟩ := x
+    cases a
+    cases window with
+    | none =>
+      cases b
+      have none_ : ins.headD [] = [] := List.isEmpty_iff.mp ok.1
+      rw [none_]; exact .shut _ _ rest
+    | some seen => cases b; exact .window _ (between_sound ok.1) rest
+  | _ :: _, _, .done _, h, _ | _ :: _, _, .fail _, h, _ | _ :: _, _, .stuck, h, _ => by cases h
+
 namespace Entry
-def record (e : Entry) : Record := ⟨.enter e.input,e.ctx,e.store,e.choices,e.calls,.done e.after e.values e.logs⟩
-def outcome (e : Entry) : Outcome := ⟨e.after.state,e.values,e.logs⟩
-def call (e : Entry) : Call := {ctx := e.ctx, input := e.input, acts := e.calls.map act, result := e.outcome}
+def record (e : Entry) : Record := e.toStep.record (.enter e.input)
+def outcome (e : Entry) : Outcome := e.toStep.outcome
+def call (e : Entry) : Call := {e.toStep.entered with inside := e.inside.flatten.map Step.entered}
 
 /-- The entry starts from this state and is a run of the specification. -/
 def good (p : Core.Spec) (me : Nat) (before : Store) (e : Entry) : Bool :=
-  e.ctx.Real && e.ctx.self == me && before.same e.store && e.calls.all quiet && e.record.replays p
+  e.ctx.Real && e.ctx.self == me && before.same e.store && answered p me e.ctx.time e.calls e.inside && e.record.replays p
 
 theorem fits {p : Core.Spec} {me : Nat} {before : Store} {e : Entry} (h : e.good p me before = true) :
     e.call.Fits p me before.state := by
   simp only [good,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at h
-  obtain ⟨⟨⟨⟨real,self⟩,same⟩,still⟩,runs⟩ := h
+  obtain ⟨⟨⟨⟨real,self⟩,same⟩,ok⟩,runs⟩ := h
   refine ⟨real,self,?_⟩
   rw [Store.same_sound same]
-  exact follows_succeeds (replays_sound runs) still
+  exact answered_succeeds (replays_sound runs) ok
 end Entry
+
+/-- Everybody who calls in this transaction. -/
+def Entry.senders (e : Entry) : List Nat := e.ctx.sender :: e.inside.flatten.map (·.ctx.sender)
 
 structure Story where
   creator : Ctx

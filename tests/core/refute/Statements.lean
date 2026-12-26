@@ -13,10 +13,23 @@ def Hence.Core.Spec.Life.prices (h : Life p) : List Nat := h.calls.flatMap fun c
 def Hence.Core.Spec.Life.price (h : Life p) : Nat := h.prices.headD 0
 def Hence.Core.Spec.Life.time (h : Life p) : Nat := (h.calls.getLast?.map (·.ctx.time)).getD h.creator.time
 
+/-- The ether that the group gets in all calls and in those that come in meanwhile, also together with a call, less what it pays. -/
+def Hence.Core.Spec.Life.ether (h : Life p) (G : Group) : Int :=
+  let one (e : Entered) : Int := (e.acts.map fun x => match x.request with
+    | .call a v _ _ _ | .send a v => if a ∈ G then (v : Int) else 0
+    | _ => 0).sum - if e.ctx.sender ∈ G then (e.ctx.value : Int) else 0
+  (h.calls.map fun c => one c.toEntered + (c.inside.map one).sum).sum
+
 /-- The story with one number changed: in the arguments, results, senders, amounts of ether, choices, answers and state. -/
 def Hence.Core.Refute.Story.altered (t : Story) : List Story := t.entries.zipIdx.flatMap fun (e,i) =>
   let put (e' : Entry) : Story := {t with entries := t.entries.set i e'}
   let each (xs : List Nat) (f : List Nat → Entry) : List Story := (List.range xs.length).map fun k => put (f (xs.set k (xs[k]?.getD 0 + 1)))
   (match e.input with | .method s xs => each xs fun ys => {e with input := .method s ys} | _ => []) ++
-  each e.values (fun ys => {e with values := ys}) ++ [put {e with ctx := {e.ctx with sender := e.ctx.sender + 1}}] ++
+  each e.values (fun ys => {e with values := ys}) ++
+  -- Anybody can take a loan, and anybody can pay for nothing.
+  (if e.values = [0] || !e.inside.isEmpty then [] else [put {e with ctx := {e.ctx with sender := e.ctx.sender + 1}}]) ++
+  -- The calls that came in meanwhile: without them, with one wei more, and with another state after them.
+  (if e.inside.isEmpty then [] else [put {e with inside := []},
+    put {e with inside := e.inside.map (·.map fun d => {d with ctx := {d.ctx with value := d.ctx.value + 1}})},
+    put {e with inside := e.inside.map (·.map fun d => {d with after := d.after.map fun (k,n) => (k,n+1)})}]) ++
   (List.range e.after.length).map fun k => put {e with after := e.after.set k (((e.after[k]?.map (·.1)).getD ("",[])),(e.after[k]?.map (·.2)).getD 0 + 1)}

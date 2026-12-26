@@ -14,6 +14,7 @@ deriving instance Lean.ToExpr for Input
 deriving instance Lean.ToExpr for Ctx
 deriving instance Lean.ToExpr for Request
 deriving instance Lean.ToExpr for Heard
+deriving instance Lean.ToExpr for Step
 deriving instance Lean.ToExpr for Entry
 deriving instance Lean.ToExpr for Story
 
@@ -36,8 +37,7 @@ def Heard.mapM (x : Heard) : m Heard := do
     | .failed => pure .failed
   return ⟨← Request.mapM f x.request,window,reply,← storeM f x.store⟩
 
-/-- Replaces all numbers of a call, in a fixed order. -/
-def Entry.mapM (e : Entry) : m Entry := do
+def Step.mapM (e : Step) : m Step := do
   let c := e.ctx
   let ctx : Ctx := {c with sender := ← f c.sender, self := ← f c.self, value := ← f c.value, balance := ← f c.balance, time := ← f c.time}
   let input ← match e.input with
@@ -48,6 +48,10 @@ def Entry.mapM (e : Entry) : m Entry := do
     | none => return none
   return ⟨ctx,input,← storeM f e.store,choices,← e.calls.mapM (Heard.mapM f),← storeM f e.after,← e.values.mapM f,
     ← e.logs.mapM fun l => return ⟨l.event,← l.args.mapM f⟩⟩
+
+/-- Replaces all numbers of a call, in a fixed order. -/
+def Entry.mapM (e : Entry) : m Entry := do
+  return {← Step.mapM f e.toStep with inside := ← e.inside.mapM (·.mapM (Step.mapM f))}
 end
 
 def Entry.numbers (e : Entry) : List Nat :=

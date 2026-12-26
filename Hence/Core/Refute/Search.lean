@@ -36,50 +36,6 @@ def below (n : Nat) : Rand Nat := return (← bits) % max n 1
 def among {α} (xs : Array α) (d : α) : Rand α := return xs[← below xs.size]?.getD d
 def chance (n : Nat) : Rand Bool := return (← below 100) < n
 
-/- ## Moves -/
-
-/-- Where an amount of the world stands. -/
-inductive Place where
-  | purse (asset who : Nat)
-  | field (host : Nat) (table : String) (keys : List Nat)
-  /-- What somebody received last. Trading back exactly that amount is a common step. -/
-  | got (asset who : Nat)
-  | time
-  deriving Repr, BEq
-
-inductive Amount where
-  | lit (n : Nat)
-  /-- `n / d` of what stands there, and `more` or `less` than that. -/
-  | part (p : Place) (n d more less : Nat)
-  deriving Repr, BEq, Inhabited
-
-structure Move where
-  caller : Nat
-  target : Nat
-  method : Option String
-  value : Amount := .lit 0
-  args : Array Amount := #[]
-  wait : Nat := 0
-  /-- What other contracts answer from now on, see `World.told`. -/
-  told : Array Amount := #[]
-  /-- So many equal calls, one after the other. -/
-  times : Nat := 1
-  deriving Repr, BEq
-
-def Place.read (w : World) : Place → Nat
-  | .purse a b => w.purse.held a b
-  | .field h t ks => match w.host h with | some x => x.store.state t ks | none => 0
-  | .got a b => w.got.held a b
-  | .time => w.time
-
-def Amount.read (w : World) : Amount → Nat
-  | .lit n => n
-  | .part p n d more less => p.read w * n / max d 1 + more - less
-
-def Move.deed (w : World) (m : Move) : Deed := {
-  caller := m.caller, target := m.target, value := m.value.read w
-  input := match m.method with | some s => .method s (m.args.map (·.read w)).toList | none => .plain}
-
 /-- One transaction of a trace, with the time before it. -/
 structure Played where
   wait : Nat
@@ -90,6 +46,7 @@ structure Played where
   /-- It has changed no balance and no state, like a payment of nothing. -/
   hollow : Bool := false
   times : Nat := 1
+  inside : Array Visit := #[]
 
 /-- The same balances and states. An entry that is zero says as much as none. -/
 def World.same (v w : World) : Bool :=
@@ -97,16 +54,16 @@ def World.same (v w : World) : Bool :=
   real v.purse == real w.purse && (v.hosts.map fun (a,h) => (a,real h.store)) == (w.hosts.map fun (a,h) => (a,real h.store))
 
 def Move.play (w : World) (m : Move) : Except Stop (World × Played) := do
-  let w := {w with time := w.time + m.wait, told := (m.told.map (·.read w)).toList}
+  let w := {w with time := w.time + m.wait, told := (m.told.map (·.read w)).toList, inside := m.inside.toList}
   let d := m.deed w
   let mut (vs,g) ← w.act d
   for _ in [1:m.times] do
-    let (vs',g') ← g.world.act d
+    let (vs',g') ← {g.world with inside := m.inside.toList}.act d
     vs := vs'; g := {g' with records := g.records ++ g'.records}
   let got := g.world.purse.foldl (init := w.got) fun got ((a,b),n) =>
     let before := w.purse.held a b
     if before < n then got.put a b (n - before) else got
-  return ({g.world with told := [], got := got},⟨m.wait,d,vs,g.records,m.told.map (·.read w),w.same g.world,m.times⟩)
+  return ({g.world with told := [], inside := [], got := got},⟨m.wait,d,vs,g.records,m.told.map (·.read w),w.same g.world,m.times,m.inside⟩)
 
 /- ## What can be tried -/
 
@@ -116,6 +73,8 @@ structure Way where
   method : Option String
   slots : Array Slot
   payable : Bool
+  /-- What others can call while this one waits. -/
+  during : List String := []
 
 /-- What has happened so far: the creation of the contract at `me` and the transactions after it. -/
 structure Course where
@@ -133,10 +92,15 @@ def Course.story (x : Course) : Story :=
     | .done l vs logs => (l,vs,logs)
     | .fail _ => ([],[],[])
   let (first,values,logs) := done x.birth
-  let entries := x.played.toList.flatMap fun p => p.records.toList.filterMap fun (at_,r) =>
+  let step (r : Record) (i : Input) : Step := let (l,vs,logs) := done r; ⟨r.ctx,i,r.store,r.choices,r.calls,l,vs,logs⟩
+  -- Those who come in while a call waits end before it, so their records stand in front of its own.
+  let entries := x.played.toList.flatMap fun p => (p.records.foldl (init := (([] : List Entry),([] : List Step))) fun (es,ins) (at_,r) =>
     match at_ == x.me, r.door with
-    | true, .enter i => let (l,vs,logs) := done r; some ⟨r.ctx,i,r.store,r.choices,r.calls,l,vs,logs⟩
-    | _, _ => none
+    | true, .enter i =>
+      let e := step r i
+      ({e with inside := if ins.isEmpty then [] else List.replicate (e.calls.findIdx (·.window.isSome)) [] ++ [ins.reverse]} :: es,[])
+    | true, .reenter _ i => (es,step r i :: ins)
+    | _, _ => (es,ins)).1.reverse
   ⟨x.birth.ctx,match x.birth.door with | .create args => args | _ => [],x.birth.choices,first,values,logs,entries⟩
 
 structure Arena where
@@ -152,9 +116,16 @@ structure Arena where
   others : Array Nat := #[]
   longest : Nat := 10
 
+/-- The methods that a contract lets others call while it waits. -/
+def opened : Body → List String
+  | .stop | .ret _ => []
+  | .step _ _ s rest => (match s with | .call _ _ _ _ _ during => during | _ => []) ++ opened rest
+  | .branch _ _ x y rest => opened x ++ opened y ++ opened rest
+  | .inline _ _ _ _ x rest => opened x ++ opened rest
+
 def World.ways (w : World) : Array Way := (w.hosts.flatMap fun (t,h) =>
-  (h.spec.methods.filter (!·.view)).map (fun m => ⟨t,some m.canonical,(flat m.inputs).toArray,m.payable⟩)
-    ++ (h.spec.receive.map fun _ => ⟨t,none,#[],true⟩).toList).toArray
+  (h.spec.methods.filter (!·.view)).map (fun m => ⟨t,some m.canonical,(flat m.inputs).toArray,m.payable,(opened m.body).eraseDups⟩)
+    ++ (h.spec.receive.map fun _ => ⟨t,none,#[],true,[]⟩).toList).toArray
 
 mutual
 def lits : Expr → List Nat
@@ -274,6 +245,30 @@ def delay (s : Setup) (w : World) : Rand Nat := do
   if !ends.isEmpty && (← chance 60) then return (← among ends 0) + (← among #[0,1,2] 1) - 1 - w.time
   among #[1,3600,86400,31536000] 1
 
+/-- Somebody comes in while the contract waits. What it has just stored is often what they have to pay. -/
+def Way.visits (s : Setup) (w : World) (y : Way) : Rand (Array Visit) := do
+  if y.during.isEmpty || (← chance 10) then return #[]
+  let some h := w.host y.target | return #[]
+  let methods := (h.spec.methods.filter fun m => !m.view && y.during.contains m.name).toArray
+  let fields := (h.spec.tables.filter fun t => t.keys.isEmpty && t.value != .address).toArray.map fun t => Place.field y.target t.name []
+  let amount (near : Array Place × Array Place) : Rand Amount := do
+    if fields.isEmpty || (← chance 30) then return ← number s near
+    let p ← among fields .time
+    if ← chance 50 then return .sum p (← among fields .time)
+    return .part p 1 1 (← below 2) 0
+  let mut out := #[]
+  let count ← below 3
+  for _ in [0:if ← chance 30 then 1 + count else 1] do
+    let some m := methods[← below methods.size]? | return out
+    let who ← among s.arena.callers 1
+    let near := places w who
+    let args ← (flat m.inputs).toArray.mapM fun slot => do match slot.ty with
+      | .address | .bool | .index _ => argument s near who slot
+      | _ => amount near
+    let paid ← amount near
+    out := out.push ⟨who,some m.canonical,if m.payable then paid else .lit 0,args⟩
+  return out
+
 def Way.move (s : Setup) (w : World) (y : Way) (who : Nat) : Rand Move := do
   let near := places w who
   let args ← y.slots.mapM (argument s near who)
@@ -281,12 +276,13 @@ def Way.move (s : Setup) (w : World) (y : Way) (who : Nat) : Rand Move := do
   let later ← chance 15
   let wait ← delay s w
   let told ← if s.asked > 0 && (← chance 30) then (Array.range s.asked).mapM fun _ => number s near else pure #[]
-  return ⟨who,y.target,y.method,if y.payable then paid else .lit 0,args,if later then wait else 0,told,1⟩
+  return ⟨who,y.target,y.method,if y.payable then paid else .lit 0,args,if later then wait else 0,told,1,← y.visits s w⟩
 
 /-- Changes one argument, or who calls. -/
 def Move.changed (s : Setup) (w : World) (m : Move) : Rand Move := do
   let some y := s.ways.find? fun y => y.target = m.target && y.method == m.method | return m
   let near := places w m.caller
+  if !y.during.isEmpty && (← chance 40) then return {m with inside := ← y.visits s w}
   if s.asked > 0 && (← chance 20) then return {m with told := ← (Array.range s.asked).mapM fun _ => number s near}
   let k ← below (m.args.size + (if y.payable then 1 else 0))
   if h : k < y.slots.size then return {m with args := m.args.set! k (← argument s near m.caller y.slots[k])}
@@ -330,7 +326,7 @@ def back (s : Setup) (x : Course) : Rand (Option (Way × Move)) := do
   if !numbers.isEmpty && !got.isEmpty then
     out := out.setIfInBounds (numbers[← below numbers.size]?.getD 0) (.part (← among got .time) 1 1 0 0)
   let wait ← if ← chance 50 then pure 0 else delay s x.world
-  return some (y,⟨who,y.target,y.method,.lit p.deed.value,out,wait,#[],1⟩)
+  return some (y,⟨who,y.target,y.method,.lit p.deed.value,out,wait,#[],1,← y.visits s x.world⟩)
 
 /-- A move that succeeds, after a few tries. -/
 def next (s : Setup) (x : Course) : Rand (Option (Move × Course)) := do
@@ -407,6 +403,7 @@ def tuned : Amount → Rand Amount
     let k ← below 8
     return .lit (match k with
       | 0 => 2*n | 1 => n/2 | 2 => n+1 | 3 => n-1 | 4 => n + n/10 | 5 => n - n/10 | 6 => 10*n | _ => n/10)
+  | .sum p q => return .sum p q
   | .part p n d a b => do
     let k ← below 8
     let (n,d) := if d < 1000 then (n*1000,d*1000) else (n,d)
@@ -486,7 +483,7 @@ def shorten (a : Arena) (l : Line) : Line := Id.run do
 /-- The moves with the numbers that they had, instead of references. -/
 def literal (x : Course) : Array Move := x.played.map fun p =>
   let (m,args) := match p.deed.input with | .method s args => (some s,args) | _ => (none,[])
-  ⟨p.deed.caller,p.deed.target,m,.lit p.deed.value,(args.map .lit).toArray,p.wait,p.told.map .lit,p.times⟩
+  ⟨p.deed.caller,p.deed.target,m,.lit p.deed.value,(args.map .lit).toArray,p.wait,p.told.map .lit,p.times,p.inside⟩
 
 /-- Simpler numbers than `n`, the simplest first. -/
 def simpler (n : Nat) : List Nat :=
@@ -505,8 +502,10 @@ def together : List (Nat → Nat) :=
 def merged (a : Arena) (l : Line) : Line := Id.run do
   let mut l := l
   for x in a.callers do for y in a.callers do
-    if x = y || !l.moves.any (·.caller = y) then continue
-    let moves := l.moves.map fun m => {m with caller := if m.caller = y then x else m.caller, args := m.args.map fun v => if v == .lit y then .lit x else v}
+    if x = y || !l.moves.any (fun m => m.caller = y || m.inside.any (·.caller = y)) then continue
+    let who (n : Nat) := if n = y then x else n
+    let arg (v : Amount) := if v == .lit y then .lit x else v
+    let moves := l.moves.map fun m => {m with caller := who m.caller, args := m.args.map arg, inside := m.inside.map fun v => {v with caller := who v.caller}}
     let (l',_) := replay a {l with moves}
     if l'.score > 0 && l'.moves.size = l.moves.size then l := l'
   return l
@@ -532,6 +531,10 @@ def round (a : Arena) (l : Line) : Line := Id.run do
         if t < (l.moves[i]?.getD first).wait then
           let (l',_) := replay a {l with moves := l.moves.set! i {(l.moves[i]?.getD first) with wait := t}}
           if l'.score > 0 && l'.moves.size = l.moves.size then l := l'
+      for k in [0:first.inside.size] do
+        let some m := l.moves[i]? | continue
+        let (l',_) := replay a {l with moves := l.moves.set! i {m with inside := m.inside.eraseIdxIfInBounds (first.inside.size-1-k)}}
+        if l'.score > 0 && l'.moves.size = l.moves.size then l := l'
       if !first.told.isEmpty then
         let (l',_) := replay a {l with moves := l.moves.set! i {(l.moves[i]?.getD first) with told := #[]}}
         if l'.score > 0 && l'.moves.size = l.moves.size then l := l'

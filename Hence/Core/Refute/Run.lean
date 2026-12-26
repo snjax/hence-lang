@@ -30,6 +30,50 @@ end Purse
 /-- The methods that a token answers from what everybody holds. -/
 def tokenMethods : List String := ["transfer","transferFrom","balanceOf","approve","totalSupply","mint","burn","burnFrom"]
 
+/- ## Moves -/
+
+/-- Where an amount of the world stands. -/
+inductive Place where
+  | purse (asset who : Nat)
+  | field (host : Nat) (table : String) (keys : List Nat)
+  /-- What somebody received last. Trading back exactly that amount is a common step. -/
+  | got (asset who : Nat)
+  | time
+  deriving Repr, BEq
+
+inductive Amount where
+  | lit (n : Nat)
+  /-- `n / d` of what stands there, and `more` or `less` than that. -/
+  | part (p : Place) (n d more less : Nat)
+  /-- What stands at two places together, for example a debt and its fee. -/
+  | sum (p q : Place)
+  deriving Repr, BEq, Inhabited
+
+/-- A call that comes in while the contract waits for another one. -/
+structure Visit where
+  caller : Nat
+  method : Option String
+  value : Amount := .lit 0
+  args : Array Amount := #[]
+  deriving Repr, BEq
+
+structure Move where
+  caller : Nat
+  target : Nat
+  method : Option String
+  value : Amount := .lit 0
+  args : Array Amount := #[]
+  wait : Nat := 0
+  /-- What other contracts answer from now on, see `World.told`. -/
+  told : Array Amount := #[]
+  /-- So many equal calls, one after the other. -/
+  times : Nat := 1
+  /-- What others do when the contract first waits for them and lets them in. -/
+  inside : Array Visit := #[]
+  deriving Repr, BEq
+
+/- ## The world -/
+
 /-- A contract in the world. While it calls others only the methods of an open window can be entered. -/
 structure Hosted where
   spec : Core.Spec
@@ -48,6 +92,8 @@ structure World where
   got : Purse := []
   /-- New answers, for the next questions. -/
   told : List Nat := []
+  /-- Who comes in when the next contract waits. -/
+  inside : List Visit := []
 
 namespace World
 def host (w : World) (a : Nat) : Option Hosted := w.hosts.lookup a
@@ -69,6 +115,25 @@ inductive Stop where
   /-- The specification has no result, or this program cannot find it. -/
   | stuck (why : String)
   deriving Repr
+
+def Place.read (w : World) : Place → Nat
+  | .purse a b => w.purse.held a b
+  | .field h t ks => match w.host h with | some x => x.store.state t ks | none => 0
+  | .got a b => w.got.held a b
+  | .time => w.time
+
+def Amount.read (w : World) : Amount → Nat
+  | .lit n => n
+  | .part p n d more less => p.read w * n / max d 1 + more - less
+  | .sum p q => p.read w + q.read w
+
+def Move.deed (w : World) (m : Move) : Deed := {
+  caller := m.caller, target := m.target, value := m.value.read w
+  input := match m.method with | some s => .method s (m.args.map (·.read w)).toList | none => .plain}
+
+def Visit.deed (w : World) (target : Nat) (m : Visit) : Deed := {
+  caller := m.caller, target := target, value := m.value.read w
+  input := match m.method with | some s => .method s (m.args.map (·.read w)).toList | none => .plain}
 
 /- ## The numbers that a condition asks for -/
 
@@ -221,8 +286,15 @@ partial def step (p : Core.Spec) (first : Bool) (c : Ctx) (f : Seat) (s : Spec.S
       let l ← commit p first f.store f.updates
       pure (l,some (l,during),[])
     let (l,rs) ← ask (.call a v sig vs trust) window l do
-      if ((← get).world.host a).isSome then enter ⟨c.self,a,v,.method sig.canonical vs⟩
-      else token c.self a sig vs
+      if ((← get).world.host a).isSome then enter ⟨c.self,a,v,.method sig.canonical vs⟩ else
+        let w := (← get).world
+        let some q := w.purse.move 0 c.self a v | throw (.fail "too little ether")
+        modify ({· with world := {w with purse := q}})
+        if window.isSome then
+          let visits := w.inside
+          modify fun g => {g with world := {g.world with inside := []}}
+          for m in visits do discard <| enter (m.deed (← get).world c.self)
+        token c.self a sig vs
     if !accepts sig.outputs rs then fail "a malformed answer"
     return {f with store := if during.isEmpty then f.store else l, updates := us, env := f.env ++ rs}
   | .send target v =>

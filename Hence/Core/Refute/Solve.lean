@@ -420,7 +420,7 @@ def unlocked (z : Z3) (a : Arena) (p : Core.Spec) (l : Line) (m : Move) (steps :
   let mut x := x0
   let mut m := {m with value := .lit (m.value.read x.world), args := m.args.map fun n => .lit (n.read x.world), told := m.told.map fun n => .lit (n.read x.world)}
   for _ in [0:8] do
-    if x.story.entries.length != l.moves.size then return none
+    if x.story.entries.length != l.moves.size || x.story.entries.any (!·.inside.isEmpty) then return none
     let d := m.deed x.world
     let e : Entry := {ctx := ⟨d.caller,d.target,d.value,0,x.world.time+m.wait⟩, input := d.input, store := [], after := []}
     let .ok s := script p x.story (some (e,(m.told.map (·.read x.world)).toList)) | return none
@@ -439,7 +439,8 @@ def solved (z : Z3) (a : Arena) (p : Core.Spec) (ways : Story → Ways) (l : Lin
   let (l,x) := exact a l
   let t := x.story
   -- One entry for each move, or the numbers would go to the wrong call.
-  if t.entries.length != l.moves.size then return none
+  -- The questions to Z3 know nothing about calls that come in meanwhile.
+  if t.entries.length != l.moves.size || t.entries.any (!·.inside.isEmpty) then return none
   let .ok s := script p t | return none
   let f := s.reaction t ways
   let mut asked := 0

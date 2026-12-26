@@ -19,7 +19,7 @@ class Tried (α : Type) where
   tries : Story → List α
 
 /-- The people who take part. -/
-def Story.people (t : Story) : List Nat := (t.entries.map (·.ctx.sender)).eraseDups
+def Story.people (t : Story) : List Nat := (t.entries.flatMap (·.senders)).eraseDups
 
 instance : Tried Nat := ⟨fun t => List.range (t.entries.length+1) ++ t.people.filter (t.entries.length < ·)⟩
 /-- Single people first, then two that act together. -/
@@ -566,7 +566,7 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
     unless (← whnf ty.appArg!).isConstOf ``Nat do return none
     return some (← evalExpr (List Nat) (mkApp (.const ``List [0]) (.const ``Nat [])) v)
   let numbers ← values.mapM fun (n,v,person) => return (n.eraseMacroScopes.toString,← number? v,(← ppExpr v).pretty,person)
-  let people := t.entries.map (·.ctx.sender) ++ [t.creator.sender]
+  let people := t.entries.flatMap (·.senders) ++ [t.creator.sender]
   let given_ := numbers.toList.filterMap fun (n,v,_,person) => v.bind fun v => if person && people.contains v then some (v,n) else none
   let ns := t.names p given_
   let (claim,sides,gained) ← withLocalDeclD `h a.life fun h => do

@@ -33,7 +33,7 @@ def fieldNames (p : Core.Spec) (t : Story) : Names :=
 
 /-- `stands` are names that the statement itself has for somebody. -/
 def Story.names (p : Core.Spec) (t : Story) (stands : Names) : Names := Id.run do
-  let senders := (t.entries.map (·.ctx.sender) ++ [t.creator.sender]).eraseDups
+  let senders := (t.entries.flatMap (·.senders) ++ [t.creator.sender]).eraseDups
   let mut out : Names := [(t.creator.self,p.name)]
   for (a,x) in stands do
     if senders.contains a && (out.lookup a).isNone then out := out ++ [(a,x)]
@@ -48,18 +48,21 @@ def Story.names (p : Core.Spec) (t : Story) (stands : Names) : Names := Id.run d
 
 /-- Amounts that move in one entry, in their order: asset, from, to, amount. Ether is the asset zero. -/
 def Entry.moves (e : Entry) : List (Nat × Nat × Nat × Nat) :=
-  (if e.ctx.value = 0 then [] else [(0,e.ctx.sender,e.ctx.self,e.ctx.value)]) ++ e.calls.filterMap fun x => match x.request with
-    | .send a v => if v = 0 then none else some (0,e.ctx.self,a,v)
-    | .call a _ sig args _ => match sig.name, args with
-      | "transfer", [b,n] => some (a,e.ctx.self,b,n)
-      | "transferFrom", [b,c,n] => some (a,b,c,n)
-      | _, _ => none
-    | _ => none
+  let ether (a b v : Nat) := if v = 0 then [] else [(0,a,b,v)]
+  let one (self : Nat) (x : Heard) : List (Nat × Nat × Nat × Nat) := match x.request with
+    | .send a v => ether self a v
+    | .call a v sig args _ => ether self a v ++ match sig.name, args with
+      | "transfer", [b,n] => [(a,self,b,n)]
+      | "transferFrom", [b,c,n] => [(a,b,c,n)]
+      | _, _ => []
+    | _ => []
+  ether e.ctx.sender e.ctx.self e.ctx.value ++ e.calls.zipIdx.flatMap fun (x,i) => one e.ctx.self x ++
+    (e.inside[i]?.getD []).flatMap fun d => ether d.ctx.sender d.ctx.self d.ctx.value ++ d.calls.flatMap (one d.ctx.self)
 
 /-- What somebody has of an asset before the call `since + 1`, or before the creation if this is 0, and at the end. At the start
 everybody has exactly what all payments take. -/
 def Story.wealth (t : Story) (asset who : Nat) (since : Nat := 0) : Nat × Nat := Id.run do
-  let start : Entry := ⟨t.creator,.plain,[],[],[],[],[],[]⟩
+  let start : Entry := {ctx := t.creator, input := .plain, store := [], after := []}
   let mut now : Int := 0
   let mut low : Int := 0
   let mut before : Int := 0
@@ -85,7 +88,7 @@ def Story.balances (p : Core.Spec) (t : Story) (ns : Names) (since : Nat := 0) :
   let moved := (t.entries.drop since).flatMap (·.moves) |>.map (·.1) |>.eraseDups
   let assets := (if since = 0 && t.creator.value ≠ 0 && !moved.contains 0 then [0] else []) ++ moved
   let first := last t.first (t.entries.take since)
-  let people := (t.entries.map (·.ctx.sender) ++ [t.creator.sender]).eraseDups
+  let people := (t.entries.flatMap (·.senders) ++ [t.creator.sender]).eraseDups
   let mut out := []
   for who in people ++ [t.creator.self] do
     for a in assets do
@@ -115,10 +118,12 @@ structure Told where
   times : Nat := 1
   /-- Whether all of them had the same results. -/
   alike : Bool := true
+  /-- It came in while the call above it was waiting. -/
+  inner : Bool := false
 
 /-- Four equal calls or more, one after the other, become one row. -/
 def Told.joined (xs : List Told) : List Told := Id.run do
-  let same (x y : Told) : Bool := x.who == y.who && x.method == y.method && x.args == y.args && x.value == y.value && x.time == y.time && x.answers == y.answers
+  let same (x y : Told) : Bool := x.who == y.who && x.method == y.method && x.args == y.args && x.value == y.value && x.time == y.time && x.answers == y.answers && !x.inner && !y.inner
   let mut out : Array (Array Told) := #[]
   for x in xs do
     match out.back? with
@@ -132,20 +137,21 @@ def shown (ns : Names) (s : Slot) (n : Nat) : String :=
   if s.ty == .address then ns.of n else if s.ty == .bool then (if n = 0 then "false" else "true") else toString n
 
 def heard (ns : Names) (xs : List Heard) : List (String × String × List Nat) := xs.filterMap fun x => match x.request, x.reply with
-  | .call a _ sig _ _, .returned vs => if tokenMethods.contains sig.name then none else some (ns.of a,sig.name,vs)
+  | .call a _ sig _ _, .returned vs => if tokenMethods.contains sig.name || vs.isEmpty then none else some (ns.of a,sig.name,vs)
   | _, _ => none
 
 def named (m : Method) (ns : Names) (args : List Nat) : List (String × String) :=
   (((flat m.inputs).zip (slotNames (flat m.inputs))).zip args).map fun ((s,x),n) => (x,shown ns s n)
 
 def Story.told (p : Core.Spec) (t : Story) (ns : Names) : List Told := Told.joined <|
-  ⟨ns.of t.creator.sender,"constructor",named p.creation ns t.args,t.creator.value,t.creator.time,p.creation.line,[],[],1,true⟩ ::
-  t.entries.map fun e =>
-    let (m,args) : Option Method × List Nat := match e.input with
-      | .method s args => (p.methods.find? (Method.canonical · == s),args)
-      | _ => (p.receive,[])
-    ⟨ns.of e.ctx.sender,(m.map Method.name).getD "a payment",(m.map (named · ns args)).getD [],e.ctx.value,e.ctx.time,(m.map Method.line).getD 0,
-      e.values,heard ns e.calls,1,true⟩
+  ⟨ns.of t.creator.sender,"constructor",named p.creation ns t.args,t.creator.value,t.creator.time,p.creation.line,[],[],1,true,false⟩ ::
+  t.entries.flatMap fun e => one e.toStep false :: e.inside.flatten.map (one · true)
+where one (e : Step) (inner : Bool) : Told :=
+  let (m,args) : Option Method × List Nat := match e.input with
+    | .method s args => (p.methods.find? (Method.canonical · == s),args)
+    | _ => (p.receive,[])
+  ⟨ns.of e.ctx.sender,(m.map Method.name).getD "a payment",(m.map (named · ns args)).getD [],e.ctx.value,e.ctx.time,(m.map Method.line).getD 0,
+    e.values,heard ns e.calls,1,true,inner⟩
 
 /-- A statement that is false, with the history that shows it. -/
 structure Counterexample where
@@ -188,7 +194,7 @@ def Counterexample.text (x : Counterexample) : String := Id.run do
   let mut k := 0
   for c in x.calls do
     let args := ", ".intercalate (c.args.map fun (n,v) => if n.isEmpty then v else s!"{n} = {v}")
-    out := out.push <| "  " ++ (if k = 0 then s!"{c.who} creates {x.contract}({args})" else if c.times = 1 then s!"{k}. {c.who} calls {c.method}({args})"
+    out := out.push <| "  " ++ (if k = 0 then s!"{c.who} creates {x.contract}({args})" else if c.inner then s!"   while it waits, {c.who} calls {c.method}({args})" else if c.times = 1 then s!"{k}. {c.who} calls {c.method}({args})"
         else s!"{k} to {k+c.times-1}. {c.who} calls {c.method}({args}), {c.times} times") ++
       (if c.value = 0 then "" else s!" with {c.value} wei") ++ (if c.time > time then s!", {c.time - time} seconds later" else "") ++ (if x.dated then s!", at time {c.time}" else "") ++
       (if c.results.isEmpty then "" else if !c.alike then s!" and gets {", ".intercalate (c.results.map toString)} for the last one"
@@ -196,7 +202,7 @@ def Counterexample.text (x : Counterexample) : String := Id.run do
       (if c.line = 0 then "" else s!"  (line {c.line})")
     for (a,m,vs) in c.answers.eraseDups do out := out.push s!"       {a}.{m} answers {", ".intercalate (vs.map toString)}"
     time := c.time
-    k := k+c.times
+    unless c.inner do k := k+c.times
   unless x.balances.isEmpty do
     out := out.push (if x.since = 0 then "  before and after:" else s!"  before call {x.since + 1} and at the end:")
     for b in x.balances do out := out.push s!"    {b.who}: {b.what} {b.before} → {b.after}"
@@ -209,7 +215,7 @@ def Counterexample.json (x : Counterexample) (theorem_ : String) : Json :=
   .mkObj [("theorem",theorem_),("contract",x.contract),("needs",x.needs),
     ("given",.arr (x.stands.map fun (n,v) => .arr #[.str n,.str v]).toArray),
     ("calls",.arr (x.calls.map fun c => .mkObj [("contract",x.contract),("caller",c.who),("method",c.method),
-      ("args",.arr (c.args.map fun (n,v) => .arr #[.str n,.str v]).toArray),("value",num c.value),("times",num c.times),("time",num c.time),("line",.num c.line),
+      ("args",.arr (c.args.map fun (n,v) => .arr #[.str n,.str v]).toArray),("value",num c.value),("times",num c.times),("inside",.bool c.inner),("time",num c.time),("line",.num c.line),
       ("results",.arr (c.results.map num).toArray),
       ("answers",.arr (c.answers.map fun (a,m,vs) => .arr #[.str a,.str m,.arr (vs.map num).toArray]).toArray)]).toArray),
     ("balances",.arr (x.balances.map fun b => .arr #[.str b.who,.str b.what,num b.before,num b.after]).toArray),("balancesSince",.num x.since),
