@@ -424,10 +424,18 @@ def ways(layout, places):
             moved[name] = p | {"entry": at[i, far], "field": 0}
         else:
             moved[name] = p | {"entry": at.get(i, i)}
-    orders = {s["map"] for e in layout["entries"] for s in e.get("steps", ()) if "map" in s}
-    if not orders <= {"key-slot", "slot-key"} or len(orders) > 1:
-        raise ValueError("all mappings of a contract hash the key and the slot in the same order, key-slot or slot-key")
-    return out, moved, orders == {"slot-key"}, list(names)
+    orders = {}     # each order with the first field that has it
+    for i, e in enumerate(layout["entries"]):
+        for s in e.get("steps", ()):
+            if "map" in s:
+                orders.setdefault(s["map"], next((name for name, p in places.items() if int(number(p["entry"])) == i), f"entry {i}"))
+    for order, name in orders.items():
+        if order not in ("key-slot", "slot-key"):
+            raise ValueError(f"the mapping of {name} has the order {order!r}. There are key-slot, as in Solidity, and slot-key, as in Vyper")
+    if len(orders) > 1:
+        raise ValueError(f"{orders['key-slot']} hashes the key before its slot, as Solidity does, and {orders['slot-key']} the slot before its key, as "
+                         "Vyper does. One contract can have only one of the two orders here. Correct `map` of the wrong one in the layout of hints.json")
+    return out, moved, "slot-key" in orders, list(names)
 
 
 def opcodes(code):

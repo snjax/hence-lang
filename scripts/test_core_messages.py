@@ -148,8 +148,6 @@ UNSEEN = {text: reason for reason, texts in {
     "the driver has compared the package of the old version with its source before": [
         "the package of the old version has a table … that its source does not have", "an upgrade of packed storage is not supported yet",
         "… replaces …, whose package is missing", "the package of the old version has no place for …"],
-    "the compiler names a slot by its entry, and only hints from elsewhere name it by the way that leads to it": [
-        "all mappings of a contract hash the key and the slot in the same order, key-slot or slot-key"],
     "the new fields would need more than 2^160 places": ["no storage is left for the new fields"],
 }.items() for text in texts}
 
