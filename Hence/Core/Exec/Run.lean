@@ -45,10 +45,11 @@ def W.rest (path : List Fact) : W → W
   | t => t
 
 /-- An operation that changes nothing, such as the zero that a compiler adds to the slot of the first field. Without this rule
-the same slot would have several names, and each would be paid for as a new one. -/
+the same slot would have several names, and each would be paid for as a new one. Shifts by zero and an `or` with zero stay:
+the rule for the bit length of a word reads its steps from them if the word is known to be small. -/
 def W.neutral : W → W
-  | .bin .add a (.lit 0) | .bin .add (.lit 0) a | .bin .sub a (.lit 0) | .bin .or a (.lit 0) | .bin .or (.lit 0) a
-  | .bin .shl (.lit 0) a | .bin .shr (.lit 0) a | .bin .mul a (.lit 1) | .bin .mul (.lit 1) a | .bin .div a (.lit 1) => a
+  | .bin .add a (.lit 0) | .bin .add (.lit 0) a | .bin .sub a (.lit 0)
+  | .bin .mul a (.lit 1) | .bin .mul (.lit 1) a | .bin .div a (.lit 1) => a
   | t => t
 
 /-- A computed value that the path condition fixes, such as a known selector. A signed comparison of two words with
@@ -308,10 +309,9 @@ theorem W.neutral_den (wf : ρ.WF) (t : W) : t.neutral.den ρ = t.den ρ := by
   have bin (op : Bin) (a b : W) : (W.bin op a b).den ρ = op.eval (a.den ρ) (b.den ρ) := by rw [W.den]
   unfold neutral
   split
-  case h_11 => exact rfl
+  case h_7 => exact rfl
   all_goals simp only [bin,Bin.eval,zero,one,Nat.add_zero,Nat.zero_add,Nat.sub_zero,Nat.add_mod_right,Nat.mul_one,
-        Nat.one_mul,Nat.div_one,Nat.or_zero,Nat.zero_or,Nat.shiftLeft_zero,Nat.shiftRight_zero,small,
-        show (0:Nat) < 256 by decide,ite_true]
+        Nat.one_mul,Nat.div_one,small]
 
 theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
     (t.resolve s.path).den ρ = t.den ρ := by
