@@ -18,6 +18,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
+import unicodedata
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -336,7 +337,7 @@ def silent(root):
 def disguised(root):
     """Words that mean something else than they seem to. The report names each of them, whatever its own name is, and prints a statement whole."""
     folder, deep = ROOT / "tests/core/theorems/disguised", 80
-    write(root, {f"theorems/{x.name}": x.read_text() for x in folder.iterdir()} | {"words/Pair.hence": (folder.parent / "words/Pair.hence").read_text(),
+    write(root, {f"theorems/{x.relative_to(folder)}": x.read_text() for x in folder.rglob("*.*")} | {"words/Pair.hence": (folder.parent / "words/Pair.hence").read_text(),
         "theorems/Deep.lean": "import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from \"Count.hence\"\ntheorem deep (h : Life Count.spec) : "
         + "".join(f"(h.now.n = {i} ∨ " for i in range(1000, 1000 + deep)) + "h.me = h.me" + ")" * deep + " := by repeat (first | exact rfl | apply Or.inr)\n",
         "theorems/Own.lean": "import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from \"Count.hence\"\n"
@@ -359,6 +360,15 @@ def disguised(root):
     need(life["like"] == "Hence.Core.Spec.Life" and "Count.spec.Life, a definition of this project and not Hence.Core.Spec.Life, " in "\n".join(core_theorem.show([rows["Own", "own"]], [])), f"a life that is none: {life}")
     real = rows["Own", "real"]
     need(real["statement"].startswith("∀ (h : Count.spec.Life)") and "Life Count.spec)" in real["full"], f"a life that is printed like another word: {real}")
+    # Two contracts of one name. The theorem is false for the other one.
+    human = "\n".join(core_theorem.show(found["theorems"], found["errors"], found["contracts"]))
+    files = {k: [Path(x["file"]).parts[-2:] for x in r["sources"]] for k, r in rows.items() if k[0] in ("Older", "Inline")}
+    need(files["Older", "small"] == [("older", "Count.hence")] and files["Inline", "letLe"] == [("theorems", "Count.hence")], f"the file of a source: {files}")
+    need(re.search(r"^  speaks about Count, \S*theorems/older/Count\.hence$", human, re.M), f"the old copy in the report: {human}")
+    # What a terminal would obey. A name cannot make a row, and a comment cannot look like a line of the report.
+    need(all(unicodedata.category(x) not in ("Cc", "Cf") for x in human if x != "\n"), f"signs for the terminal: {human!r}")
+    need(not re.search(r"^safe: proved", human, re.M) and "q\\u{1b}[2K\\u{d}hidden" in human and "  | fine \\u{1b}[2K" in human and "a\\u{202e}" in human, f"names with signs: {human}")
+    need("\x1b" not in said and "\u202e" not in said and any("\x1b" in r["name"] for r in found["theorems"]), "the same names in JSON")
     # What Lean does not print. The full form is the statement, and it stands in the report.
     full = {name: rows["Inline", name]["full"] for name in ("letLe", "atLe", "atPlus", "minus", "chosen", "inFin")}
     parts = {"letLe": "=> True", "atLe": "=> True", "atPlus": "HAdd.mk", "minus": "Nat.sub", "chosen": "Classical.choose", "inFin": "Fin "}
@@ -1332,6 +1342,16 @@ def packages(root):
     need(code == 4 and [x["about"] for x in found["theorems"][0]["conditions"]] == ["invariants"], f"without the package: {said}")
     code, found, said = run(below, "--package", built(below / "TotalBelow.hence", root / "Below"))
     need(code == 0 and found["theorems"][0]["status"] == "proved" and not found["contracts"], f"the package shows the invariants: {said}")
+    # An old copy of the contract in the same project. The package is not about it, and the report says so.
+    (below / "old").mkdir()
+    (below / "old/TotalBelow.hence").write_text((below / "TotalBelow.hence").read_text().replace("state total: UInt\n", "state total: UInt\n  state extra: UInt\n"))
+    (below / "theorems/Old.lean").write_text((below / "theorems/Below.lean").read_text().replace("../TotalBelow", "../old/TotalBelow").replace("same", "old"))
+    before, _, _ = run(below / "theorems/Old.lean")
+    code, found, said = run(below, "--package", root / "Below")
+    rows = {r["name"]: r for r in found["theorems"]}
+    need(before == code == 4 and rows["same"]["packages"][0]["holds"] and not rows["same"]["beside"] and not rows["old"]["packages"] and rows["old"]["status"] == "conditional"
+         and "is of another source of TotalBelow, so it says nothing about this theorem" in "\n".join(core_theorem.show([rows["old"]], [])), f"the package of another copy: {code}, {said}")
+    (below / "theorems/Old.lean").unlink()
     # A theorem about two contracts, and the package of one. It says nothing about the other.
     (below / "Other.hence").write_text((below / "TotalBelow.hence").read_text().replace("TotalBelow", "Other"))
     (below / "theorems/Below.lean").write_text('import Hence.Theory\nopen Hence.Core Spec\nhence_import TotalBelow from "../TotalBelow.hence"\nhence_import Other from "../Other.hence"\n'
