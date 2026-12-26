@@ -53,6 +53,10 @@ WRONG = {
     "RepaidTwice": ("Flash", [("paid - lent", "paid")], {"repay()"}),
     # Nobody has to send ether to a constructor.
     "StartsPoor": ("Lender", [(LINE, "  constructor() { held = 5 }\n" + LINE)], {"constructor"}),
+    # core-audit: in a constructor the balance has the payment in it already.
+    "CountsPaidTwice": ("Lender", [(LINE, "  constructor() payable { held = self.balance + paid }\n" + LINE)], {"constructor"}),
+    # core-audit: what is left after a closed call is not the balance before it.
+    "SpendsSurplusTwice": ("Lender", [(TAKE, "    require amount <= self.balance - held\n    call client.got(amount) value amount\n    send(caller, amount)\n")], {"take(address,uint256)"}),
     # The contract can be the receiver of its own payment, and then `paid` is no new ether.
     "PaysItself": ("Lender", [(LINE, "  external give(to: address, n: UInt) { send(to, n) }\n" + LINE)], {"give(address,uint256)"}),
     # The others see the total before the payment has been booked.
