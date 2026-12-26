@@ -5,7 +5,7 @@
 solc up to 0.4 and Vyper up to 0.2 read missing bytes as zeros. solc up to 0.7 cuts an address to 160 bits. Later compilers refuse
 both, but every Vyper reads missing arguments of the constructor as zeros. Vyper 0.2 checks its arguments, but takes a token's answer
 of 2 as true. The builds are from tests/compiled: a counter, whose constructor has no arguments, a token, whose constructor has one,
-and a vault, which calls a token. For each of them exactly one line `decodes ...` is true, and
+a contract whose constructor writes that one into its code, and a vault, which calls a token. For each of them exactly one line `decodes ...` is true, and
 with any other the package has to be refused.
 """
 import argparse
@@ -29,6 +29,8 @@ BUILDS = [      # the build, the folder of the specification, the word that is t
     ("Token/solc-0.8.36-legacy-200", "solidity-0.8", "", CREATION),
     ("Token/vyper-0.2.16-legacy-gas", "vyper-0.2", "short", CREATION),
     ("Token/vyper-0.4.3-legacy-gas", "vyper-0.4", "short constructor", CREATION),
+    # The constructor writes the fee behind the code, from an argument that may be missing.
+    ("Owned/vyper-0.4.3-legacy-gas", "vyper-0.4", "short constructor", CREATION),
     ("Vault/vyper-0.2.16-legacy-gas", "vyper-0.2", "short wide answers", ANSWERS),
 ]
 
