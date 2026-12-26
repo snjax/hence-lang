@@ -333,6 +333,8 @@ refute rounding_pays : NoArbitrage PoolRoundedUp first second
 
 The exit code is 0 if every theorem is proved, 4 if some are proved only under conditions, and 3 if there is anything worse.
 
+"Proved" is never the answer because nothing was found. The command has a list of checks, for example that every word of the statement is known, that the source is the one that you see, and that the histories contain every call. Each check that a theorem needs has to confirm. If one gives no answer, the report says `not shown` with the name of the check, the exit code is 4, and `--accept` does not take it.
+
 A statement can use definitions of your own. The report names each of them with its file and line, because the theorem says only what they say. Names that begin with `Hence.` belong to the engine and are refused.
 
 ### Time

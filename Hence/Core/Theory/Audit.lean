@@ -6,6 +6,9 @@ import Hence.Core.Theory.Takes
 import Hence.Core.Theory.Together
 import Hence.Core.Theory.Uncounted
 import Hence.Core.Theory.Import
+import Hence.Core.Theory.Kept
+import Hence.Core.Theory.Project
+import Hence.Core.Refute.Command
 
 /-!
 Looks at the compiled theorems of a user. Lean has run code of the user's files
@@ -234,7 +237,7 @@ where
 /-- The parts with an underscore in front that Lean itself gives to a definition. The compiler finds its own functions by such
 names too, for example `f._boxed` for `f`, so a definition with another one could stand for a function that it is not. -/
 def usual (n : Name) : Bool := n.components.all fun
-  | .str _ s => !s.startsWith "_" || ["_private","_f","_unary","_mutual","_native","_refuted"].contains s
+  | .str _ s => !s.startsWith "_" || ["_private","_f","_unary","_mutual","_native","_refuted","_met"].contains s
   | _ => true
 
 /-- Compiles one constant of the user, or the recursion that Lean has written for a type. -/
@@ -317,6 +320,9 @@ def ground (isMine : Name → Bool) (done : IO.Ref Done) (a : Name) : MetaM Grou
 
 /-! ### What they speak about -/
 
+/-- A constant, also a recursor that `Environment.find?` does not know, see `recursor?`. -/
+def look (env : Environment) (n : Name) : Option ConstantInfo := env.find? n <|> env.constants.find? n
+
 /-- Everything that the types and values of these constants mention. -/
 partial def closure (env : Environment) (roots : List Name) (isMine : Name → Bool) : Std.HashSet Name := go {} roots
 where
@@ -326,11 +332,13 @@ where
       if seen.contains n then go seen rest else
       let seen := seen.insert n
       if !isMine n then go seen rest else
-      match env.find? n with
+      match look env n with
       | none => go seen rest
       | some info =>
         let used := info.type.getUsedConstants ++ ((info.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]
-        go seen (used.toList ++ rest)
+        -- What a structure says stands in its constructor.
+        let parts := match info with | .inductInfo i => i.ctors | _ => []
+        go seen (used.toList ++ parts ++ rest)
 
 /-- The sources that the files read: the name of each specification, and that of its text. -/
 def sources (find? : Name → Option ConstantInfo) (mine : List Name) : List (Name × Name) := mine.filterMap fun n => do
@@ -349,10 +357,16 @@ names. So the engine imports the text once more, without the files, and compares
 /-- What an import has made, as this program has found it. -/
 structure Words where
   spec : Name
+  /-- The text could be imported again. Otherwise nobody knows what the names stand for. -/
+  compared : Bool := false
   /-- All names that are as the engine makes them. -/
   made : NameSet := {}
   /-- Names of the import that stand for something else in the files. -/
   others : List Name := []
+
+/-- Private names below `root` lose the file that they come from. Every other one keeps it, since a private name of the user can look like one
+of the engine. -/
+def named (root n : Name) : Name := if root.isPrefixOf (privateToUserName n) then privateToUserName n else n
 
 /-- The definitions that the engine itself makes of the text. `none` if it cannot read it. -/
 def again (env : Environment) (root : Name) (text : String) : IO (Option (Std.HashMap Name ConstantInfo)) := do
@@ -366,21 +380,46 @@ def again (env : Environment) (root : Name) (text : String) : IO (Option (Std.Ha
     let done ← ref.get
     if done.messages.hasErrors then return none
     let add := fun (s : Std.HashMap Name ConstantInfo) n c =>
-      let n := privateToUserName n
-      if root.isPrefixOf n then s.insert n (renamedInfo privateToUserName c) else s
+      let n := named root n
+      if root.isPrefixOf n then s.insert n (renamedInfo (named root) c) else s
     return some (done.env.constants.foldStage2 add {})
 
 /-- Compares what the files say about a source with what the engine makes of it. A theorem is what its statement says, whoever has made it. -/
 def compare (files : Files) (env : Environment) (spec source : Name) : IO Words := do
   let some (.lit (.strVal text)) := (files.constants[source]?).bind (·.value?) | return {spec}
   let some made ← again env spec.getPrefix text | return {spec}
-  return files.constants.fold (init := {spec}) fun w n c => match made[privateToUserName n]? with
+  return files.constants.fold (init := {spec, compared := true}) fun w n c => match made[named spec.getPrefix n]? with
     | none => w
     | some m =>
       -- An axiom is no word. What a theorem may rest on is looked at by `ground`.
       if c.isAxiom && m.isAxiom then w else
-      let c := renamedInfo privateToUserName c
+      let c := renamedInfo (named spec.getPrefix) c
       if same c m then {w with made := w.made.insert n} else {w with others := n :: w.others}
+
+/-- This constant of the engine gives a specification, such as the constructor or the parser. One that `hence_import` has written out needs none
+of them outside of its own definition. -/
+def givesSpec (env : Environment) (n : Name) : Bool := match env.find? n with
+  | some c => c.type.getForallBody.getUsedConstants.contains ``Core.Spec
+  | none => false
+
+/-- Whether a statement speaks about every specification, or about some. -/
+def anySpec (e : Expr) : Bool := (e.find? fun
+  | .forallE _ d _ _ | .lam _ d _ _ => d.getForallBody.isConstOf ``Core.Spec
+  | _ => false).isSome
+
+/-- The texts in a statement or a definition. -/
+def strings (e : Expr) : List String := (go e).run ({},[]) |>.2.2
+where
+  go (e : Expr) : StateM (Std.HashSet Expr × List String) Unit := do
+    if (← get).1.contains e then return
+    modify fun (seen,out) => (seen.insert e,out)
+    match e with
+    | .lit (.strVal s) => modify fun (seen,out) => (seen,s :: out)
+    | .app f a => go f; go a
+    | .lam _ d b _ | .forallE _ d b _ => go d; go b
+    | .letE _ t v b _ => go t; go v; go b
+    | .mdata _ b | .proj _ _ b => go b
+    | _ => return
 
 /-! ### The deployed contract -/
 
@@ -398,8 +437,9 @@ partial def aboutLives (type : Expr) : MetaM (Except String (Expr × Expr)) := d
     | none => return .error "it does not begin with a life of the specification"
 
 /-- `name.deployed`: what the theorem `name` says about every life holds for the contract behind the certificate. Its axioms are
-those of the theorem and those of the certificate, which the run that made the certificate has checked. -/
-def deploy (name certificate : Name) : MetaM (Except String Name) := do
+those of the theorem and those of the certificate, which the run that made the certificate has checked. It gives the specification of this
+life. The theorem can speak about others too, and nothing is said about them. -/
+def deploy (name certificate : Name) : MetaM (Except String Expr) := do
   let info ← getConstInfo name
   unless info.levelParams.isEmpty do return .error "it is about any universe"
   let (p,says) ← match ← aboutLives info.type with | .ok x => pure x | .error e => return .error e
@@ -422,7 +462,7 @@ def deploy (name certificate : Name) : MetaM (Except String Name) := do
   let known := (← collectAxioms name) ++ (← collectAxioms certificate) ++ logic
   for a in ← collectAxioms full do
     unless known.contains a do return .error s!"the last step needs {a}"
-  return .ok full
+  return .ok p
 
 /-- One thing that a gain in a statement can miss. -/
 structure Missed where
@@ -430,7 +470,8 @@ structure Missed where
   spec : Option Name
   /-- The field with the token, if it stands in one of the contract's own. -/
   token : Option String := none
-  /-- The constructor of `Gap`, `me` for the gain at the address of the contract itself, and `unread` without a source. -/
+  /-- The constructor of `Gap`, `me` for the gain at the address of the contract itself, `unread` without a source, and
+      `form` for a gain whose arguments are not known. -/
   kind : String
   place : Option Spec.Gap.Place := none
   /-- What the source declares, if the call has the name of a transfer. -/
@@ -467,12 +508,13 @@ def Missed.json (x : Missed) : Json :=
 a field and `Life.clear_any` for another address. Ether needs only that nobody answers at the address 0. -/
 def missing (env : Environment) (sources : List (Name × Name)) (x : Sought) : MetaM (List Missed) := do
   let source := x.spec.bind fun s => sources.find? (·.1 == s)
+  if !x.known then return [{spec := none, kind := "form"}]
   match x.token, source with
   | .ether, _ => return []
   | _, none => return [{spec := none, kind := "unread"}]
   | token, some (spec,source) =>
-    let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | throwError "{source} is not a text"
-    let .ok p := Spec.parse text | throwError "{source} cannot be read"
+    let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | return [{spec := none, kind := "unread"}]
+    let .ok p := Spec.parse text | return [{spec := none, kind := "unread"}]
     let any := (Spec.gaps p "" [] ++ Spec.offered p).flatMap (Missed.of p spec none)
     match token with
     | .ether => return []
@@ -498,13 +540,14 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
     let some (.thmInfo info) := env.find? n | continue
     let some module := home[n]? | continue
     unless results.contains module do continue
-    let mut (native,solved,other,open_) := (#[],#[],#[],false)
-    for a in ← collectAxioms n do
+    let mut (native,solved,other,open_,logics) := (#[],#[],#[],false,0)
+    let axioms ← collectAxioms n
+    for a in axioms do
       let g ← match (← known.get)[a]? with
         | some g => pure g
         | none => do let g ← ground isMine done a; known.modify (·.insert a g); pure g
       match g with
-      | .logic => pure ()
+      | .logic => logics := logics + 1
       | .native => native := native.push a
       | .solver => solved := solved.push a
       | .sorry => open_ := true
@@ -519,33 +562,53 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
     let together := says.contains ``Spec.Together
     -- What `gain` does not see of the tokens that the statement speaks of.
     let words := says.toList.filter fun m => !isMine m && (granted env (mkConst m)).any (·.startsWith "tokens are honest")
-    let texts := info.type :: says.toList.filterMap fun m => if isMine m then (env.find? m).bind (·.value? (allowOpaque := true)) else none
-    let missed := (← (sought env words.contains isMine texts).mapM (missing env sources)).flatten.eraseDups.toArray.map Missed.json
-    -- A definition of the user can have a name that looks like one of the engine, and it can say anything.
-    let own := says.toArray.filter fun m => isMine m && !m.isInternalDetail && !(read.any (·.made.contains m)) && match env.find? m with
-      | some (.defnInfo _) | some (.inductInfo _) | some (.opaqueInfo _) | some (.axiomInfo _) => true
+    -- What a definition says stands in its value, and what a structure says in the type of its constructor. Proofs and axioms say nothing here.
+    let content := fun (m : Name) => match env.find? m with
+      | some (.thmInfo _) | some (.axiomInfo _) => []
+      | some c => c.type :: (c.value? (allowOpaque := true)).toList
+      | none => []
+    let texts := info.type :: (says.toList.filter isMine).flatMap content
+    let gains := sought env words.contains isMine texts
+    let missed := (← gains.mapM (missing env sources)).flatten.eraseDups.toArray.map Missed.json
+    -- A definition of the user can have a name that looks like one of the engine or of the compiler, and it can say anything.
+    -- So no name is a reason to leave it out.
+    let made := fun m => read.any (·.made.contains m)
+    let ours := says.toArray.filter isMine
+    let own := ours.filter fun m => !made m && match look env m with
+      | some (.defnInfo _) | some (.inductInfo _) | some (.opaqueInfo _) => true
+      | some (.axiomInfo _) => !axioms.contains m
       | _ => false
+    -- What is neither made by an import nor listed: proofs, the axioms that `rests` counts, and parts of a type, whose type is listed with them.
+    let parts := ours.filter fun m => !made m && match look env m with
+      | some (.thmInfo _) | some (.ctorInfo _) | some (.recInfo _) => true
+      | some (.axiomInfo _) => axioms.contains m
+      | _ => false
+    let accounted := Json.mkObj [("all",ours.size),("made",(ours.filter made).size),("listed",own.size),("parts",parts.size)]
     let own := own.toList.map fun m => Json.mkObj [("name",toString (files.user m)),("module",toString (home.getD m .anonymous)),("engine",(files.user m).getRoot == `Hence)]
     -- A view that the files have made can show every field under the name of another one.
-    let given := info.type :: says.toList.filterMap fun m =>
-      if isMine m && !(read.any (·.made.contains m)) then (env.find? m).bind (·.value? (allowOpaque := true)) else none
-    let foreign := (read.filter fun w => about.contains w.spec).flatMap (·.others) ++
+    let given := info.type :: (says.toList.filter fun m => isMine m && !made m).flatMap content
+    let foreign := (read.flatMap (·.others.filter says.contains)).map files.user ++
       if given.any fun e => e.getUsedConstantsAsSet.contains ``Spec.Model.mk then [``Spec.Model] else []
+    -- Whether it speaks about contracts at all, and whether each of them comes from a source.
+    let contract := says.toList.any fun m => m == ``Core.Spec || (env.find? m).any (·.type.getUsedConstantsAsSet.contains ``Core.Spec)
+    let named := (sources.filter fun (spec,_) => says.contains spec).map (·.1)
+    let handmade := given.any fun e => e.getUsedConstants.any fun m => !isMine m && givesSpec env m
+    let anyone := anySpec info.type
+    let strings := (given.flatMap strings).eraseDups
     let waits := if !open_ then [] else (direct.filter fun m => m != n && used.contains m).map fun m =>
       Json.mkObj [("name",toString (files.user m)),("module",toString (home.getD m .anonymous))]
-    -- The search adds a theorem that says the opposite. It has to be about the same statement and to rest on nothing else.
-    let mut refuted := false
-    if let some no := env.find? (`_refuted ++ files.user n) then
-      if no.isTheorem && no.type == mkApp (mkConst ``Not) info.type then
-        refuted := true
-        for a in ← collectAxioms no.name do
-          match ← ground isMine done a with
-          | .sorry | .other _ => refuted := false
-          | _ => pure ()
+    -- The search adds theorems: that this one is false, or that some history meets its premises. Each has to be about the same statement and
+    -- to rest on nothing else.
+    let shown := fun (name : Name) (type : Expr) => do
+      let some no := env.find? name | return false
+      unless no.isTheorem && no.type == mkApp (mkConst ``Not) type do return false
+      (← collectAxioms no.name).allM fun a => return !((← ground isMine done a) matches .sorry | .other _)
+    let refuted ← shown (`_refuted ++ files.user n) info.type
+    let met ← if (env.find? (`_met ++ files.user n)).isSome then shown (`_met ++ files.user n) (← Refute.emptied info.type) else pure false
     let mut deployed : List (String × Json) := []
     if let some c := certificate then unless open_ || !other.isEmpty do
       deployed := match ← deploy n c with
-        | .ok _ => [("deployed",true)]
+        | .ok p => [("deployed",true),("carries",toString p)]
         | .error why => [("deployed",false),("why",why)]
     let ready ← match ← ready env info.type with
       | some (n,says) => pure (Json.mkObj [("name",n.componentsRev.head!.toString (escape := false)),("says",says)])
@@ -556,14 +619,21 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
       | _ => .null
     let row : List (String × Json) := [("sure",sure),("name",toString (files.user n)),("module",toString module),
       ("ready",ready),("granted",toJson (granted env info.type)),("gaps",.arr missed),
-      ("statement",statement.pretty 110),("open",open_),("refuted",refuted),("together",together),("waits",.arr waits.toArray),("uses",.arr own.toArray),("foreign",toJson (foreign.map (toString ∘ files.user))),("about",toJson (about.map toString)),
+      ("statement",statement.pretty 110),("open",open_),("refuted",refuted),("together",together),("waits",.arr waits.toArray),("uses",.arr own.toArray),("foreign",toJson (foreign.map toString)),
+      ("words",accounted),("contract",contract),("named",toJson (named.map toString)),("handmade",handmade),("anyone",anyone),("strings",toJson strings),
+      ("unclear",given.any (·.hasSorry)),("met",met),("gains",gains.length),("spoken",words.length),
+      ("rests",Json.mkObj [("all",axioms.size),("logic",logics),("native",native.size),("solvers",solved.size)]),("about",toJson (about.map toString)),
       ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
       ("axioms",.arr (other.map fun (a,why,type) => .mkObj [("name",toString a),("why",why),("statement",type)]))]
     rows := rows.push (.mkObj (row ++ deployed))
   let texts ← sources.mapM fun (spec,source) => do
-    let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | throwError "{source} is not a text"
-    let assumes := match Spec.parse text with | .ok p => p.assumesJson | .error _ => .null
-    return Json.mkObj [("spec",toString spec),("text",text),("assumes",assumes)]
+    let words := (read.find? (·.spec == spec)).getD {spec}
+    let compared := [("spec",toJson (toString spec)),("compared",toJson words.compared)]
+    -- Without a text there is nothing to say, and scripts/core_theorem.py sees what is missing.
+    let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | return Json.mkObj compared
+    let .ok p := Spec.parse text | return Json.mkObj compared
+    return Json.mkObj (compared ++ [("text",.str text),("assumes",p.assumesJson),("version",versionOf text),("names",toJson (p.name :: spoken p)),
+      ("methods",toJson (p.methods.map (·.name))),("asks",.arr (p.creation.body.refused.map fun (line,why) => Json.mkObj [("line",line),("why",why)]).toArray)])
   return .mkObj [("theorems",.arr rows),("sources",.arr texts.toArray)]
 
 /-- What the theorems say and rest on. `results` are those of the user's modules whose theorems are listed, and `certificate` is a

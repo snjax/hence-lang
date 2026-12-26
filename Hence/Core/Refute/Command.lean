@@ -864,8 +864,10 @@ partial def emptied (e : Lean.Expr) : MetaM Lean.Expr := do
 
 /-- Searches a history that meets all premises of the statement, with at least one call, and in which nobody replaces the code. A theorem
 without such a history says nothing. `none` if nothing was found. A statement without premises says something as soon as somebody can create the contract. The
-search does not follow every call, such as one that creates another contract, so there the creation is enough if no call is found. -/
-unsafe def meetsUnsafe (statement : Lean.Expr) : MetaM (Except MessageData (Option Counterexample)) := do
+search does not follow every call, such as one that creates another contract, so there the creation is enough if no call is found.
+
+With a `name` it also adds the theorem that the premises are met, `¬ emptied statement`, and only what Lean accepts is an answer. -/
+unsafe def meetsUnsafe (statement : Lean.Expr) (name : Option Name := none) : MetaM (Except MessageData (Option Counterexample)) := do
   let some a ← asked? statement | return .error noHistory
   let ps ← a.contracts
   let int := .const ``Int []
@@ -878,10 +880,16 @@ unsafe def meetsUnsafe (statement : Lean.Expr) : MetaM (Except MessageData (Opti
   match found with
   | .error why => return .error why
   | .ok (none,_) => return .ok none
-  | .ok (some (_,_,d),_) => return .ok (some (d.report ps (d.names ps []) a.vars))
+  | .ok (some (_,_,d),effort) =>
+    if let some n := name then
+      match ← seekUnsafe n (← emptied statement) (some (d,effort)) with
+      | .refuted .. => pure ()
+      | .cannot why => return .error m!"a history was found, and Lean does not accept it as an example. {why}"
+      | .nothing _ => return .error "a history was found, and Lean does not accept it as an example"
+    return .ok (some (d.report ps (d.names ps []) a.vars))
 
 @[implemented_by meetsUnsafe]
-opaque meets (statement : Lean.Expr) : MetaM (Except MessageData (Option Counterexample))
+opaque meets (statement : Lean.Expr) (name : Option Name := none) : MetaM (Except MessageData (Option Counterexample))
 
 /-- `refute name : statement` adds the theorem `name : ¬ statement`, if a history is found that breaks it. -/
 elab "refute " name:ident " : " t:term : command => Command.liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do

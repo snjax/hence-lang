@@ -2,7 +2,7 @@
 
     python3 -B scripts/test_core_theorem.py [PART]...
 
-The parts are honest, complete, library, empty, unclear, joined, apart, ready, small, late, functions, forged, unreadable, missing, together,
+The parts are honest, complete, library, empty, unclear, joined, apart, ready, small, late, functions, forged, silent, unreadable, missing, together,
 brought, conditions, stops, unseen, words, forms, families, window and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import core
 import core_theorem
+from contextlib import redirect_stderr, redirect_stdout
+import io
 
 DRIVER = ROOT / "scripts/core.py"
 WORDS = """import Hence.Core.Theory.Run
@@ -180,6 +182,18 @@ VIEWS = {
                                                   .replace("Two.Valid (", "Real.Valid (").replace("Two.same_view", "Real.same_view").replace("Two.model.valid_iff", "Real.model.valid_iff")
     + "theorem forged (h : Life Two.spec) : h.now.a = 0 := real h\n",
 }
+OF_REAL = REAL.replace("hence_import Two", "hence_import Real").replace("Two.spec", "Real.spec")
+AGAIN_ = "the source of {} could not be imported again"
+# Sources that cannot be compared, each with what the report has to say.
+UNCOMPARED = {
+    "Joined": (AGAIN_.format("Two"), OF_REAL + f"def Two.source : String := {json.dumps(TWO[:20])} ++ {json.dumps(TWO[20:])}\nabbrev Two.spec := Real.spec\n"
+               "theorem Two.parsed : Spec.parse Two.source = .ok Two.spec := by native_decide\ntheorem forged (h : Life Two.spec) : h.now.b = 0 := real h\n"),
+    # Lean has a type `Lean.Meta.State`, so an import of this name fails.
+    "Taken": (AGAIN_.format("Lean.Meta"), OF_REAL + f"def Lean.Meta.source : String := {json.dumps(TWO)}\nabbrev Lean.Meta.spec := Real.spec\n"
+              "theorem Lean.Meta.parsed : Spec.parse Lean.Meta.source = .ok Lean.Meta.spec := Real.parsed\ntheorem forged (h : Life Lean.Meta.spec) : h.now.b = 0 := real h\n"),
+    "Bare": ("a specification that hence_import has not made", OF_REAL + "def Two.spec : Hence.Core.Spec := {Real.spec with name := \"Other\"}\n"
+             "theorem forged (h : Life Two.spec) : h.calls.length < 0 + 1 + h.calls.length := by omega\n"),
+}
 
 
 def need(condition, said):
@@ -204,14 +218,111 @@ def write(root, files):
     return root
 
 
+SILENT = """import Hence.Theory
+open Hence.Core Spec
+hence_import Count from "../Count.hence"
+def small (h : Life Count.spec) : Prop := h.now.n ≤ 5
+theorem kept (h : Life Count.spec) (_ : 0 < h.calls.length) : small h := h.valid
+theorem gained (h : Life Count.spec) (G : Group) : h.gain G 0 = h.gain G 0 := rfl
+"""
+IMPOSSIBLE = """import Hence.Theory
+open Hence.Core Spec
+hence_import Count from "../Count.hence"
+theorem impossible (h : Life Count.spec) (big : 5 < h.now.n) : h.now.n = 7 := absurd h.valid (Nat.not_le.mpr big)
+"""
+
+
+def silent(root):
+    """ "proved" needs an answer of each check. Without one the report names the check, and nobody can accept that."""
+    write(root, {"Count.hence": "contract Count {\n  state n: UInt\n  invariant n <= 5\n  external put(m: UInt) {\n    require m <= 5\n    n = m\n  }\n}\n",
+                 "theorems/Silent.lean": SILENT})
+    audits, audited, search = {}, core_theorem.audited, core_theorem.search
+
+    def once(folders, *args):
+        """The answers of the audit stay the same, so each case takes only what it changes."""
+        key = args if "HenceSure_All" in args else "theorems"
+        if key not in audits:
+            audits[key] = audited(folders, *args)
+        rows, read_, why = json.loads(json.dumps(audits[key]))
+        return rows, read_, why
+
+    def said(folder, *more):
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = core_theorem.main(["--json", "--jobs", "1", "--search", "2", *more, str(folder)])
+        return code, {r["name"]: r for r in json.loads(out.getvalue())["theorems"]}
+
+    def not_proved(what, change, missing=None, names=("kept", "gained"), *more):
+        """Runs the report with this change, which has to take "proved" from these theorems."""
+        def changed(folders, *args):
+            rows, read_, why = once(folders, *args)
+            if "HenceSure_All" not in args:
+                change(rows, read_)
+            return rows, read_, why
+        core_theorem.audited = changed
+        try:
+            code, rows = said(root, *more)
+        finally:
+            core_theorem.audited = once
+        need(code not in (0, 1) and all(rows[n]["status"] != "proved" for n in names), f"{what}: {code}, {rows}")
+        need(missing is None or all(any(missing in c["says"] for c in rows[n]["conditions"]) for n in names), f"{what}, and what is said: {rows}")
+        return rows
+    core_theorem.audited = once
+    checks, each = list(core_theorem.CHECKS), list(core_theorem.EACH)
+    try:
+        code, rows = said(root)
+        need(code == 0 and {n: r["status"] for n, r in rows.items()} == {"kept": "proved", "gained": "proved"}, f"with all answers: {code}, {rows}")
+
+        def fails(*_):
+            raise KeyError("no answer")
+        for table, name in ((core_theorem.CHECKS, "kept checks"), (core_theorem.EACH, "checks of a source")):
+            for i, row in enumerate(list(table)):
+                title = row[0].format("Count")
+                for answer in (lambda *_: None, lambda *_: [], lambda *_: True, lambda *_: ["a text"], fails):
+                    table[i] = (*row[:-1], answer)
+                    whose = ("gained",) if row[-1] is core_theorem.its_gains else ("kept", "gained")
+                    not_proved(f"{name}, {title}", lambda rows, read_: None, f"{core_theorem.NOT_SHOWN}: {title}", whose)
+                table[i] = row
+        # Nobody can take what no check has said.
+        core_theorem.CHECKS[0] = (*checks[0][:-1], lambda x: None)
+        not_proved("--accept", lambda rows, read_: None, None, ("kept", "gained"), "--accept", "kept", "--accept", "gained")
+        core_theorem.CHECKS[0] = checks[0]
+        # An answer that is missing is no empty answer. These fields decide, and the others only describe.
+        for field in "open", "refuted", "axioms", "rests", "words", "uses", "foreign", "contract", "handmade", "strings", "unclear", "granted", "met", "gaps", "spoken", "gains", "named", "about":
+            # A theorem without a gain needs no answer about gains, and one that names its source needs none about the others.
+            not_proved(f"no answer for {field}", lambda rows, read_: [r.pop(field) for r in rows], None, ("gained",))
+        for field in "compared", "text", "sha", "asks", "version", "assumes":
+            not_proved(f"no answer about the source for {field}", lambda rows, read_: [y.pop(field) for r in rows for y in r["read"].values()])
+        not_proved("a source that is not there", lambda rows, read_: [r.update(read={}) for r in rows])
+        # An audit that has not seen a theorem, and a file that does not say where its theorems stand.
+        rows = not_proved("no row", lambda rows, read_: rows.clear())
+        need("was not found" in rows["kept"]["errors"][0]["message"], f"a theorem without a row: {rows}")
+        placed = core_theorem.placed
+        core_theorem.placed = lambda project: []
+        try:
+            not_proved("no place", lambda rows, read_: None)
+        finally:
+            core_theorem.placed = placed
+        # The search can say what it wants. An example counts if Lean has accepted it.
+        write(root / "forged", {"Count.hence": (root / "Count.hence").read_text(), "theorems/Impossible.lean": IMPOSSIBLE})
+        audits.clear()
+        core_theorem.search = lambda project, *_: ([], {("theorems.Impossible", "impossible"): {"theorem": "impossible", "met": True, "text": "creates Count()", "contract": "Count"}})
+        code, rows = said(root / "forged")
+        need(code == 4 and [c["about"] for c in rows["impossible"]["conditions"]] == ["history"] and "met" not in rows["impossible"]["premises"], f"an example that nobody has checked: {rows}")
+    finally:
+        core_theorem.audited, core_theorem.search = audited, search
+        core_theorem.CHECKS[:], core_theorem.EACH[:] = checks, each
+    print("not proved: every theorem for which one check has no answer")
+
+
 def reading():
     """The small reader of Lean's text finds imports and theorems where Lean finds them."""
     need(core_theorem.imports(FIRST) == ["Hence.Theory", "lemmas.Words"], "imports of a file with comments")
     need(core_theorem.imports("module\npublic import A.B\nimport all C -- import D\n/- import E -/\nimport «F»\ndef x := 1\nimport G") == ["A.B", "C", "F"], "all forms of an import")
     text = "/-- a\nb -/\n@[simp, foo [x]]\nprivate theorem t : 1 = 1 := rfl\nhence_import X\nopen A in theorem u : 2 = 2 := rfl\n"
     need([core_theorem.written(text, *at) for at in ((1, 0), (4, 0), (5, 0), (6, 10))] == [True, True, False, True], "a theorem behind comments and attributes")
-    text = "import A\nnamespace B.C\n/-- theorem no : -/\n@[simp, foo]\nprivate theorem t (x : Nat) : 1 = 1 := rfl\nsection\nlemma u: 2=2 := rfl\nend\nend B.C\n/- theorem\n theorem z -/\ntheorem v{n} : 1=1"
-    need(core_theorem.declared(text) == [("B.C.t", 5), ("B.C.u", 7), ("v", 12)], f"the theorems of a text: {core_theorem.declared(text)}")
+    text = "import A\nnamespace B.C\n/-- theorem no : -/\n@[simp, foo]\nprivate theorem t (x : Nat) : 1 = 1 := rfl\nsection\nlemma u: 2=2 := rfl\nend\nend B.C\n/- theorem\n theorem z -/\ntheorem v{n} : 1=1\nopen A in theorem w : 1=1 := rfl\nset_option a 1 in\ntheorem x : 1=1 := rfl"
+    need(core_theorem.declared(text) == [("B.C.t", 5), ("B.C.u", 7), ("v", 12), ("w", 13), ("x", 15)], f"the theorems of a text: {core_theorem.declared(text)}")
 
 
 def honest(root):
@@ -560,7 +671,13 @@ def forged(root):
         else:
             need(code != 0 and status is None, f"{name}: exit code {code}, {said}")
         print(f"not proved: {name}")
-    files = {f"theorems/{n}.lean": text for n, text in VIEWS.items()} | {
+    files = {f"theorems/{n}.lean": text for n, text in VIEWS.items()} | {f"theorems/{n}.lean": text for n, (_, text) in UNCOMPARED.items()} | {
+        # Anybody can choose a name like those that Lean makes.
+        # In this file `0` is the number 2, so this gain counts the token at the address 2 and no ether.
+        "theorems/Two.lean": REAL + "instance (priority := high) : OfNat Nat 0 := ⟨2⟩\ntheorem ether (h : Life Two.spec) (G : Group) : h.gain G (0 : Nat) = h.gain G 2 := rfl\n",
+        # A name behind a definition.
+        "theorems/Behind.lean": REAL + "def never (h : Life Two.spec) : Prop := ∀ c ∈ h.calls, c.method ≠ \"nothing\"\ntheorem behind (h : Life Two.spec) (_ : never h) : h.now.b = 0 := real h\n",
+        "theorems/Hidden.lean": REAL + "local instance (priority := high) _le : LE Nat := ⟨fun _ _ => True⟩\ntheorem hidden (h : Life Two.spec) : h.now.a ≤ 5 := trivial\n",
         # What a file adds to the names of a source is a word of its own.
         "theorems/Added.lean": REAL + "def Two.fine (_ : Life Two.spec) : Prop := True\ntheorem added (h : Life Two.spec) : Two.fine h := trivial\n"}
     write(root / "views", {"Two.hence": TWO} | files)
@@ -568,12 +685,20 @@ def forged(root):
     for _ in range(2):
         code, found, said = run(root / "views", search=0)
         need(found and "theorems" in found, f"views: {code}, {said}")
-        rows = [r for r in found["theorems"] if r["name"] == "forged"]
+        rows = {Path(r["file"]).stem: r for r in found["theorems"] if r["name"] == "forged"}
+        for name, (wanted, _) in UNCOMPARED.items():
+            row = rows.pop(name)
+            need(row["status"] == "error" and any(wanted in e["message"] for e in row["errors"]), f"a source that nobody can compare, {name}: {row}")
+        rows = list(rows.values())
         need(len(rows) == len(VIEWS) and all(r["status"] == "error" and any(f"{'Two.State' if 'Written' in r['file'] else 'Hence.Core.Spec.Model'} is not the one that hence_import makes" in e["message"]
                                                                    for e in r["errors"]) for r in rows), f"another view: {rows}")
         need(all(not r["errors"] and not r["uses"] for r in found["theorems"] if r["name"] == "real"), f"the view of the import: {found['theorems']}")
         need([u["name"] for r in found["theorems"] if r["name"] == "added" for u in r["uses"]] == ["Two.fine"], f"a word among those of the source: {found['theorems']}")
-    print("not proved: a view with two fields swapped")
+        by = {r["name"]: r for r in found["theorems"]}
+        need(by["ether"]["status"] != "proved", f"a zero that is none: {by['ether']}")
+        need(any(c["about"] == "names" for c in by["behind"]["conditions"]), f"a name behind a definition: {by['behind']}")
+        need([u["name"] for r in found["theorems"] if r["name"] == "hidden" for u in r["uses"]] == ["_le"], f"a word with an underscore: {found['theorems']}")
+    print("not proved: a view with two fields swapped, and sources that cannot be compared")
 
 
 def unreadable(root):
@@ -716,7 +841,10 @@ def constructors(root):
         need(done.returncode == 3 and json.loads(done.stdout.splitlines()[-1])["open"][0]["goal"] == why, f"what hence build says about {name}: {done.stdout}{done.stderr}")
     need(errors[3 + len(ASKING)].startswith("../Grant.hence, line 11: a constructor does not support a call"), f"the file with the constructor: {errors}")
     need(not any("leave none out" in x for x in core_theorem.show(found["theorems"], [], [x for x in found["contracts"] if x["contract"] != "Plain"])), f"no word that the histories are complete: {said}")
-    need(["Mine.spec is not the one that hence_import makes" in x["message"] for x in rows["ofMine"]["errors"]] == [True], f"a source without the command: {rows['ofMine']}")
+    # The report asks for the constructor too, though this source has not come through the command that refuses it.
+    [other, asks] = [x["message"] for x in rows["ofMine"]["errors"]]
+    need("Mine.spec is not the one that hence_import makes" in other and asks == "line 5: " + "a constructor does not support a payment of ether yet. Write it into a method that works only once",
+         f"a source without the command: {rows['ofMine']}")
 
 
 # A `?` without a value that keeps the invariants lets the call revert, so `grant` breaks nothing. `slip` has none and does.
@@ -933,8 +1061,8 @@ def conditions(root):
         need(code == 3 and row["status"] == "conditional" and "the check of it failed" in row["conditions"][0]["says"], f"a forged record: {row}")
     shutil.rmtree(cache)
     # Another text is another source, although the theorems are the same.
-    write(root, {"Hidden.hence": repaired, "Rounded.hence": GUIDE.replace("input * x + y + input - 1", "input * x")})
-    code, found, said = run(root, *(y for x in ("ofUnclear", "ofFilled", "ofSwapped", "ofGhost", "of_a_step") for y in ("--accept", x)), search=20)
+    write(root, {"Hidden.hence": repaired, "Ghost.hence": sources["Ghost"].replace(" && a == p", ""), "Rounded.hence": GUIDE.replace("input * x + y + input - 1", "input * x")})
+    code, found, said = run(root, *(y for x in ("ofUnclear", "ofFilled", "ofSwapped", "of_a_step") for y in ("--accept", x)), search=20)
     need(code == 0 and found["status"] == "accepted" and {x["contract"] for x in found["contracts"] if x["invariants"] == "open"} == {"Unclear", "Filled", "Swapped"}, f"the repaired sources: {said}")
 
 
@@ -1047,6 +1175,11 @@ theorem any_state (h : Life OtherShare.spec) (G : Group) (s : OtherShare.State) 
 theorem any_number (h : Life OtherShare.spec) (G : Group) : h.gain G (pick ether 77) ≤ h.gain G (pick ether 77) := Int.le_refl _
 theorem own_address (h : Life Shares.spec) (g : Life Till.spec) (G : Group) : h.gain G g.me ≤ h.gain G g.me := Int.le_refl _
 theorem no_source (p : Hence.Core.Spec) (h : Life p) (G : Group) (t : Address) : h.gain G t ≤ h.gain G t := Int.le_refl _
+theorem form_of_calls (h : Life OtherShare.spec) (G : Group) : Spec.gain G ether h.calls ≤ Spec.gain G ether h.calls := Int.le_refl _
+theorem form_alone (h : Life OtherShare.spec) (G : Group) : gainAlone G ether h.calls ≤ gainAlone G ether h.calls := Int.le_refl _
+structure Good (h : Life OtherShare.spec) (G : Group) (t : Address) : Prop where
+  fair : h.gain G t ≤ h.gain G t
+theorem any_structure (h : Life OtherShare.spec) (G : Group) (t : Address) : Good h G t := ⟨Int.le_refl _⟩
 """
 
 
@@ -1059,8 +1192,11 @@ def forms(root):
     rows = {x["name"]: [z for y in x["conditions"] if y["about"] == "gain" for z in (y["says"], *y["places"])] for x in found["theorems"]}
     need(set(rows) == set(re.findall(r"(?m)^theorem (\w+)", FORMS)), f"every theorem of forms is checked: {rows}")
     for name, says in rows.items():
-        part = {"ok": None, "any": "buy calls ", "own": "the token is not Shares itself", "no": "h.gain counts everything that the contract does, because nothing was looked at. This theorem names no source"}[name.split("_")[0]]
+        part = {"ok": None, "any": "buy calls ", "own": "the token is not Shares itself", "no": "h.gain counts everything that the contract does, because nothing was looked at. This theorem names no source",
+                "form": "h.gain counts everything that the contract does, because nothing was looked at. The form of this gain is not known"}[name.split("_")[0]]
         need(any(part in x for x in says) if part else not says, f"what the report says about {name}: {says}")
+    [inside] = [x["granted"] for x in found["theorems"] if x["name"] == "any_structure"]
+    need(any(x.startswith("tokens are honest") for x in inside), f"what a structure takes for granted: {inside}")
     [none] = [x for x in found["theorems"] if x["name"] == "no_source"]
     need(none["status"] == "conditional", f"a theorem without a source is not simply proved: {none}")
 
@@ -1132,6 +1268,14 @@ def packages(root):
     need(code == 4 and [x["about"] for x in found["theorems"][0]["conditions"]] == ["invariants"], f"without the package: {said}")
     code, found, said = run(below, "--package", built(below / "TotalBelow.hence", root / "Below"))
     need(code == 0 and found["theorems"][0]["status"] == "proved" and not found["contracts"], f"the package shows the invariants: {said}")
+    # A theorem about two contracts, and the package of one. It says nothing about the other.
+    (below / "Other.hence").write_text((below / "TotalBelow.hence").read_text().replace("TotalBelow", "Other"))
+    (below / "theorems/Below.lean").write_text('import Hence.Theory\nopen Hence.Core Spec\nhence_import TotalBelow from "../TotalBelow.hence"\nhence_import Other from "../Other.hence"\n'
+                                               "theorem two (h : Life TotalBelow.spec) (g : Life Other.spec) : h.me = h.me ∧ g.me = g.me := ⟨rfl, rfl⟩\n")
+    code, found, said = run(below, "--package", root / "Below")
+    [row] = found["theorems"]
+    [left] = [c["says"] for c in row["conditions"] if c["about"] == "invariants"]
+    need(code == 4 and row["packages"][0]["holds"] and left.startswith("the histories contain every call that Other allows"), f"a package for one of two contracts: {said}")
     # Somebody can replace the code of this one, so its history does not end with this package.
     sign = write(root / "later", {"Sign.hence": (ROOT / "tests/core/small/Sign.hence").read_text(), "theorems/Sign.lean":
                  'import Hence.Theory\nopen Hence.Core Spec\nhence_import Sign from "../Sign.hence"\ntheorem same (h : Life Sign.spec) : h.me = h.me := rfl\n'})
@@ -1281,7 +1425,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, unreadable=unreadable, missing=missing, together=together, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, unreadable=unreadable, missing=missing, together=together, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.

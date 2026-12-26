@@ -47,6 +47,8 @@ its source. -/
 structure Sought where
   spec : Option Name
   token : Held
+  /-- The gain is one of the words whose arguments are known here. A sum over some calls, for example, is not. -/
+  known : Bool := true
   deriving BEq, Repr
 
 /-- Unfolds the definitions of the user at the head, also the abbreviations that `hence_together` makes. The fields of a state are none. -/
@@ -78,7 +80,12 @@ private def sameContract (env : Environment) (mine : Name → Bool) (a b : Expr)
       if h != g then none else if i == j then some true else if made i && made j then some false else none
     | _, _ => none
 
-private def number? (e : Expr) : Option Nat := e.consumeMData.nat? <|> e.consumeMData.rawNatLit?
+/-- A number, and no other term that prints like one: a file can have an instance of its own, in which `0` is 2. -/
+private def number? (e : Expr) : Option Nat := match e.consumeMData with
+  | .lit (.natVal n) => some n
+  | e => match e.getAppFnArgs with
+    | (``OfNat.ofNat,#[_,.lit (.natVal n),i]) => if i.consumeMData == mkApp (.const ``instOfNatNat []) (.lit (.natVal n)) then some n else none
+    | _ => none
 
 /-- Reads the token `t` of a gain at the contract `spec`. `here` says of an expression that it is a state of this contract, and `whose` of
 the life of a contract whether it is this one. -/
@@ -130,7 +137,9 @@ def sought (env : Environment) (word mine : Name → Bool) (es : List Expr) : Li
           | .lam _ _ b _ => held env mine spec (· == Expr.bvar 0) (fun _ => none) b
           | f => held env mine spec (· == Expr.bvar 0) (fun _ => none) (.app f (.bvar 0))
         | _, _, _ => [.any]
-      found := tokens.map (⟨spec,·⟩) ++ found
+      -- A word of the engine that says something about no token still has to be looked at.
+      let known := (one.isSome || fields.isSome) && !tokens.isEmpty
+      found := (if known then tokens.map ({spec, token := ·}) else [{spec, token := .any, known}]) ++ found
   return found.eraseDups
 
 end Hence.Core.Theory

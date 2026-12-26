@@ -26,8 +26,12 @@ where
     if let some x := takesForGrantedAttr.getParam? env n then modify fun (seen,out) => (seen,x :: out)
     -- Below the words of the theory nothing carries a premise, and proofs say nothing.
     unless (`Hence).isPrefixOf n || (env.getModuleIdxFor? n).isNone do return
-    if let some (.defnInfo d) := env.find? n then
-      for m in d.type.getUsedConstants ++ d.value.getUsedConstants do go m
+    match env.find? n with
+    | some (.defnInfo d) => for m in d.type.getUsedConstants ++ d.value.getUsedConstants do go m
+    -- A structure of the user can be a statement too.
+    | some (.inductInfo i) => if (env.getModuleIdxFor? n).isNone then
+        for c in i.ctors do for m in ((env.find? c).map (·.type.getUsedConstants)).getD #[] do go m
+    | _ => return
 
 /-- The ready property that a statement is, such as `NoArbitrage Pool first second`, with what its documentation says. -/
 def ready (env : Environment) (statement : Expr) : CoreM (Option (Name × String)) := do

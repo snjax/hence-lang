@@ -10,6 +10,9 @@ open Lean Elab Command
 /-- The refutation of the theorem `n`. `Audit.lean` finds it by this name, and checks it like every other theorem. -/
 def refutedName (n : Name) : Name := `_refuted ++ privateToUserName n
 
+/-- The theorem that the premises of the theorem `n` are met. -/
+def metName (n : Name) : Name := `_met ++ privateToUserName n
+
 /-- Runs a search for each of these theorems, and says what it has found. -/
 private def each (names : Array (TSyntax `str)) (search : Name → Expr → MetaM (List (String × Json))) : CommandElabM Unit :=
   liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
@@ -38,8 +41,8 @@ elab "hence_refute " names:str,+ : command => each names.getElems fun n statemen
   | .cannot why => return [("why",← why.toString)]
 
 /-- Looks for a history with at least one call that meets the premises of these theorems. -/
-elab "hence_meets " names:str,+ : command => each names.getElems fun _ statement => do
-  match ← Refute.meets statement with
+elab "hence_meets " names:str,+ : command => each names.getElems fun n statement => do
+  match ← Refute.meets statement (metName n) with
   | .ok x => return ("met",x.isSome) :: (x.map fun x => [("contract",Json.str x.contract),("text",Json.str x.text)]).getD []
   | .error why => let why ← why.toString; return [("why",Json.str why),("created",!why.endsWith Refute.noStart)]
 
