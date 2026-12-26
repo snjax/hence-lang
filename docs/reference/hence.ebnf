@@ -86,10 +86,11 @@ Results     = ":" ( Type | "(" [ Type { "," Type } [ "," ] ] ")" ) .
 // ## The words of the ABI
 
 ABI         = "abi" "{" { "view" Shown { "," Shown } | Signature } "}" .
-Shown       = name [ "=" Expression ] .
-Signature   = ( [ "event" ] name [ "." name ] | "constructor" )
+Shown       = name | Outside "=" Expression .
+Signature   = ( "event" name | name [ "." name ] [ "as" Outside ] | "constructor" )
               "(" [ [ "indexed" ] ABIType { "," [ "indexed" ] ABIType } [ "," ] ] ")"
               [ ":" ( Word | "(" [ ABIType { "," ABIType } [ "," ] ] ")" ) ] [ "=" "upgrade" ] .
+Outside     = name | reserved .                                    // Other contracts can use every word as a name
 Word        = name [ "[" number "]" ] [ "?" ] .
 ABIType     = Word | "(" name "," name ")" .
 

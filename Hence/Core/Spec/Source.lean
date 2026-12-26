@@ -67,7 +67,8 @@ def types (rows : List (Nat × Decl)) : M Globals := do
         let (inputs,ins) ← g.signature h.params
         let (outputs,outs) ← g.signature ((h.outputs.getD []).map fun t => {type := some t})
         let (inputs,outputs) ← g.travels true s!"{name}.{h.name}" inputs outputs
-        return {sig := ⟨h.name,inputs,outputs,h.view,h.payable⟩, inputs := ins, outputs := outs}
+        let said := ((g.outside false s!"{name}.{h.name}" h.params.length).bind (·.said)).getD h.name
+        return {name := h.name, sig := ⟨said,inputs,outputs,h.view,h.payable⟩, inputs := ins, outputs := outs}
       interfaces := (name,ms) :: interfaces
   let link (p : Peer) : M (List PeerMethod × Trust) := do
     let some ms := interfaces.lookup p.interface | throw s!"unknown interface {p.interface}"
@@ -209,9 +210,9 @@ private def asks (methods : List String) (seen : Option (String × List String))
 private def laws (g : Globals) (name interface : String) (ts : List Term) : M (List (PeerMethod × Expr)) := do
   let some methods := g.interfaces.lookup interface | throw s!"unknown interface {interface}"
   let rows ← ts.flatMapM fun t => do
-    let (t,some (f,names)) ← asks (methods.map (·.sig.name)) none fuel t
+    let (t,some (f,names)) ← asks (methods.map (·.name)) none fuel t
       | throw s!"a condition of an assumption speaks about an answer of {interface}"
-    let some m := methods.find? fun m => m.sig.name == f && m.inputs.length == names.length
+    let some m := methods.find? fun m => m.name == f && m.inputs.length == names.length
       | throw s!"{interface} has no method {f} with {names.length} arguments"
     let [_] := m.outputs | throw s!"{f} does not return one value"
     let (vs,sc) ← g.fresh {} (m.inputs ++ m.outputs)
@@ -227,7 +228,7 @@ private def laws (g : Globals) (name interface : String) (ts : List Term) : M (L
       | some _ => out.map fun (m',e') => (m',if m'.sig == m.sig then .and e' e else e')
   for (m,law) in out do
     if let .error args := example? m.sig law then
-      throw s!"no answer of {m.sig.name}({String.intercalate ", " (args.map toString)}) was found that obeys {name}"
+      throw s!"no answer of {m.name}({String.intercalate ", " (args.map toString)}) was found that obeys {name}"
   return out
 
 /-- Attach the laws to the endpoints that assume them. -/
@@ -333,7 +334,8 @@ def method (g : Globals) (defs : List Transition) (role : Role) (line : Nat) (h 
     (domain : Option Term) (body : List Stmt) : M Method := locate line do
   let (inputs,shapes) ← g.signature h.params
   -- A written text can travel as `bytes32`.
-  let words := role == .external && (g.outside false h.name h.params.length).any (·.outputs == some ["bytes32"])
+  let asked := if role == .external then g.outside false h.name h.params.length else none
+  let words := asked.any (·.outputs == some ["bytes32"])
   let body := if words then body.map fun
       | .ret line (.term (.text s)) => .ret line (.term (.app "bytes32" [.text s]))
       | s => s
@@ -362,7 +364,7 @@ def method (g : Globals) (defs : List Transition) (role : Role) (line : Nat) (h 
   let (inputs,outputs) ← if role == .internal then pure (inputs,outputs) else g.travels false h.name inputs outputs
   -- A method without any effect is a view, also without the word.
   let view := h.view || role == .external && !h.payable && code.quiet
-  return {name := h.name, inputs, outputs, view, payable := h.payable, body := code, line}
+  return {name := h.name, abi := asked.bind (·.said), inputs, outputs, view, payable := h.payable, body := code, line}
 
 /-- Constructors of the contracts before this one, for `create`. The code of a contract contains the code of those that it
     creates, so there can be no circle. -/

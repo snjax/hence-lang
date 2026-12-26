@@ -330,7 +330,7 @@ A name is missing, or there is something else in its place.
 
 ### `expected a name, found event`
 
-The word belongs to the language. [All words](reference/index.md) has the list.
+The word belongs to the language. [All words](reference/index.md) has the list. If other contracts need it as the name of a method, say so in the [`abi` section](reference/abi.md#signatures-of-your-choice), as in `phase as state()`.
 
 ```diff
   contract A {

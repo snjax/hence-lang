@@ -70,6 +70,7 @@ These words have a meaning in one place, and are free as names everywhere else:
 | `nondecreasing` | In [invariants](invariants.md) |
 | `pay`, `of`, `from`, `to`, `value` | In [calls and payments](calls.md) |
 | `using`, `assumed`, `certified`, `assumption` | In front of or behind the name of an [`endpoint`](calls.md) |
+| `as` | In the [`abi` section](abi.md#signatures-of-your-choice) |
 | `property` | In a file of [properties](../checking/properties.md) |
 | `upgradeable`, `by`, `upgrade` | In a contract with [upgrades](upgrades.md) |
 
