@@ -53,6 +53,19 @@ example : found OtherShare.spec "coin" = [] := by native_decide
 example : found OtherShare.spec "share" = [("buy",18,.call "mint" (some "share"))] := by native_decide
 example : found MovingShare.spec "coin" = [("buy",22,.call "mint" (some "share"))] := by native_decide
 example : found Vault.spec "asset" = [] := by native_decide
+/-! Tokens in a table. `ats` are the keys that a statement can mean. -/
+hence_import TriShare from "core/theorems/words/TriShare.hence"
+hence_import TwoOfThree from "core/theorems/words/TwoOfThree.hence"
+hence_import InnerShare from "core/theorems/words/InnerShare.hence"
+def foundAt (p : Hence.Core.Spec) (token : String) (ats : List (List Nat)) := (gaps p token ats).map fun x => (x.gap)
+example : everyKey [.index 3] = [[0],[1],[2]] ∧ everyKey [.index 2,.index 2] = [[0,0],[0,1],[1,0],[1,1]] ∧ everyKey [.address] = [] := by native_decide
+example : foundAt TriShare.spec "token" [[0],[1],[2]] = [] := by native_decide
+-- Without a list of the keys, or with one that the enumeration does not have, nothing is known.
+example : foundAt TriShare.spec "token" [] = [.call "mint" (some "shares")] ∧ foundAt TriShare.spec "token" [[3]] = [.call "mint" (some "shares")] := by native_decide
+example : foundAt TriShare.spec "shares" [[]] = [.call "mint" (some "shares")] := by native_decide
+example : foundAt TwoOfThree.spec "token" [[0],[1]] = [] ∧ foundAt TwoOfThree.spec "token" [[2]] = [.call "mint" (some "shares")] ∧
+  foundAt TwoOfThree.spec "token" [[0],[1],[2]] = [.call "mint" (some "shares")] := by native_decide
+example : foundAt InnerShare.spec "token" [[0]] = [] ∧ foundAt InnerShare.spec "token" [[1]] = [.call "mint" (some "token")] := by native_decide
 -- The name alone is not enough, a view may have any name, and what is not on the list is not counted.
 example : ({name := "transfer", inputs := [{name := "to", ty := .address, wire := .address},{name := "amount", ty := .uint, wire := .uint 256}], outputs := [], view := false} : Signature).counted = true := by native_decide
 example : ({name := "transfer", inputs := [{name := "to", ty := .address, wire := .address},{name := "other", ty := .address, wire := .address}], outputs := [], view := false} : Signature).counted = false := by native_decide
@@ -112,7 +125,7 @@ hence_together Sale with shop : OtherShare, coin : Token
 theorem sale (h : Sale) (coin : h.shop.start.coin = h.coin.me) (real : h.coin.me ≠ ether) (G : Group) :
     h.shop.gain G h.coin.me = caused (fun s => (holding (h.shop.outside G).eraseDups (Token.view s).Account_balance : Int))
       (·.ctx.sender = h.shop.me) h.coin.first.state h.coin.calls :=
-  h.gain_without_gaps (i := .shop) (j := .coin) (by decide) token real (by native_decide) (token := "coin") (by native_decide) coin G
+  h.gain_without_gaps (i := .shop) (j := .coin) (by decide) token real (by native_decide) (token := "coin") (ats := [[]]) (by native_decide) (List.mem_singleton.mpr rfl) coin G
 
 open Lean in
 #eval show CoreM Unit from do

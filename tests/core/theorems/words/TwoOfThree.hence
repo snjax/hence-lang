@@ -1,0 +1,21 @@
+// As TriShare, but nothing says that the third coin is not the token of the shares. What `gain` misses there is a condition.
+contract TwoOfThree {
+  enum Coin { one, two, three }
+  interface Token {
+    mint(to: address, amount: UInt): bool
+    transferFrom(from: address, to: address, amount: UInt): bool
+  }
+  endpoint Money using Token
+  state token: Money[Coin]
+  state shares: Money
+  invariant shares != token[Coin.one] && shares != token[Coin.two]
+  constructor(tokens: Money[Coin], pool: Money) {
+    require pool != tokens[Coin.one] && pool != tokens[Coin.two]
+    token = tokens
+    shares = pool
+  }
+  external join(amount: UInt) {
+    each k in Coin { require call token[k].transferFrom(caller, self, amount) }
+    require call shares.mint(caller, amount)
+  }
+}

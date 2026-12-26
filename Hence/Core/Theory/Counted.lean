@@ -51,14 +51,18 @@ theorem Flow.Every.goes {Q : Request → Prop} : ∀ {f : Flow} {xs : List Act} 
   | .done _, _ :: _, _, _, g | .fail _, _, _, _, g | .stuck, _, _, _, g => by simp [Flow.Goes] at g
   | .call .., [], _, _, g => by simp [Flow.Goes] at g
 
-/-- A request comes from one of these calls. Where the source names a field as its target, it is the value of this field in a state of
-    which `K` is known. -/
+/-- A request comes from one of these calls. Where the source names a field as its target, or an entry of a table by constant keys, it is
+    the value there in a state of which `K` is known. -/
 def Request.From (K : State → Prop) (as : List Ask) (pays : Bool) : Request → Prop
-  | .call to _ sig _ _ => ∃ a ∈ as, a.sig = sig ∧ ∃ s, K s ∧ ∀ g, a.target = .read g [] → to = s g []
+  | .call to _ sig _ _ => ∃ a ∈ as, a.sig = sig ∧ ∃ s, K s ∧ ∀ g ks, a.target = .read g (ks.map .lit) → to = s g ks
   | .send .. => pays = true
   | .create .. => True
 
 variable {p : Core.Spec} {first : Bool} {c : Ctx} {Q : Request → Prop} {K : State → Prop}
+
+theorem evalAll_lits {s : State} {c : Ctx} {env : List Nat} : ∀ ks : List Nat, evalAll s c env (ks.map .lit) = some ks
+  | [] => rfl
+  | k :: ks => by simp [evalAll,Expr.eval,evalAll_lits ks]
 
 private theorem step_every {st : Step} {line : Nat} (all : ∀ q : Request, q.From K (st.requests line) st.pays → Q q) {next : Frame → Flow} (wins : (∀ a ∈ st.requests line, a.during = []) ∨ ∀ s, K s)
     (go : ∀ g : Frame, K g.state → (next g).Every Q) :
@@ -85,8 +89,8 @@ private theorem step_every {st : Step} {line : Nat} (all : ∀ q : Request, q.Fr
   | call target sig es value trust during =>
     dsimp only [Step.run]; split
     next to _ _ tos _ _ =>
-      have there : ∀ g, target = .read g [] → to = f.state g [] := fun g e => by
-        subst e; simpa [Frame.eval,Expr.eval,evalAll] using tos.symm
+      have there : ∀ g ks, target = .read g (ks.map .lit) → to = f.state g ks := fun g ks e => by
+        subst e; simpa [Frame.eval,Expr.eval,evalAll_lits] using tos.symm
       split
       · trivial
       · split
@@ -267,31 +271,57 @@ structure Gap.Place where
   gap : Gap
   deriving Repr, DecidableEq
 
-/-- The condition says that these two fields differ. -/
-def Expr.differs (f g : String) : Expr → Bool
-  | .ite (.op .eq (.read a []) (.read b [])) (.lit 0) (.lit 1) => a == f && b == g || a == g && b == f
+/-- The expression reads this field, or this entry of a table. -/
+def Expr.standsAt (e : Expr) (x : String × List Nat) : Bool := e.same (.read x.1 (x.2.map .lit))
+
+def constantKeys : List Expr → Option (List Nat)
+  | [] => some []
+  | .lit n :: es => (constantKeys es).map (n :: ·)
+  | _ => none
+
+/-- The field that an expression reads, with its keys if they are constants. -/
+def Expr.entry : Expr → Option (String × List Nat)
+  | .read f es => (constantKeys es).map (f,·)
+  | _ => none
+
+/-- The condition says that these two entries differ. A field is an entry without keys. -/
+def Expr.differs (f g : String × List Nat) : Expr → Bool
+  | .ite (.op .eq a b) (.lit 0) (.lit 1) => a.standsAt f && b.standsAt g || a.standsAt g && b.standsAt f
   -- both of two conditions
   | .ite x y (.lit 0) => x.differs f g || y.differs f g
   | _ => false
 
-/-- Two fields that hold different tokens in the whole history: an invariant says so, and only the constructor sets them. Otherwise a
+/-- Two entries that hold different tokens in the whole history: an invariant says so, and only the constructor sets them. Otherwise a
     token that is in one of them now could have been in the other one before. -/
-def fieldsDiffer (p : Core.Spec) (f g : String) : Bool :=
+def entriesDiffer (p : Core.Spec) (f g : String × List Nat) : Bool :=
   (p.invariants.any fun i => match i.rule with | .holds e => e.differs f g | _ => false) &&
-    (p.methods ++ p.receive.toList).all fun m => m.body.spares f && m.body.spares g
+    (p.methods ++ p.receive.toList).all fun m => m.body.spares f.1 && m.body.spares g.1
 
-/-- What one step can hide. `far` are the fields that never hold the same address as `token`. -/
-def Step.gaps (token : String) (far : String → Bool) : Step → List Gap
+/-- All keys of a table over enumerations. For other keys there is no such list, and the empty one stands for that. -/
+def everyKey : List Ty → List (List Nat)
+  | [] => [[]]
+  | .index n :: ts => (List.range n).flatMap fun k => (everyKey ts).map (k :: ·)
+  | _ => []
+
+/-- The target of a call never is the token, whichever of the entries `ats` of the field `token` it stands in. The proof needs the keys of
+    the target, so they have to be constants. -/
+def farFrom (p : Core.Spec) (token : String) (ats : List (List Nat)) (target : Expr) : Bool :=
+  match target.entry with
+  | some g => !ats.isEmpty && ats.all fun ks => entriesDiffer p (token,ks) g
+  | none => false
+
+/-- What one step can hide. `far` says of a target that it never is the token. -/
+def Step.gaps (token : String) (far : Expr → Bool) : Step → List Gap
   | .bind _ => [] | .choose .. => [] | .require .. => [] | .emit .. => []
   | .write table _ _ => if table == token then [.changes] else []
   | .call target sig _ _ _ during =>
     let field := match target with | .read f _ => some f | _ => none
-    (if sig.counted || (match target with | .read f [] => far f | _ => false) then [] else [.call sig.name field]) ++
+    (if sig.counted || far target then [] else [.call sig.name field]) ++
       if during.contains sig.name then [.itself sig.name] else []
   -- Ether is another token.
   | .send .. => [] | .create .. => []
 
-def Body.gaps (token : String) (far : String → Bool) : Body → List (Nat × Gap)
+def Body.gaps (token : String) (far : Expr → Bool) : Body → List (Nat × Gap)
   | .stop => [] | .ret _ => []
   | .step line _ s rest => (s.gaps token far).map (line,·) ++ rest.gaps token far
   | .branch _ _ yes no rest => yes.gaps token far ++ no.gaps token far ++ rest.gaps token far
@@ -305,15 +335,16 @@ def offered (p : Core.Spec) : List Gap.Place := (p.methods.filter fun m => trans
 
 /-- **All that `gain` can miss at the token in this field.** The report has a condition for each place, and none means that nothing is missed.
     A contract that offers transfers can be the token in its own field, even if it never calls it: then everybody gains by a direct
-    `transfer`, and `gain` is 0. Without a field, `""`, nothing says that the contract knows the token, and this does not count. -/
-def gaps (p : Core.Spec) (token : String) : List Gap.Place :=
+    `transfer`, and `gain` is 0. Without a field, `""`, nothing says that the contract knows the token, and this does not count.
+    If the field is a table, `ats` are the keys that the statement can mean. -/
+def gaps (p : Core.Spec) (token : String) (ats : List (List Nat) := [[]]) : List Gap.Place :=
   (if token.isEmpty then [] else offered p) ++
-  ((p.methods ++ p.receive.toList).flatMap fun m => (m.body.gaps token (fieldsDiffer p token)).map fun (n,g) => ⟨m.name,n,g⟩).eraseDups
+  ((p.methods ++ p.receive.toList).flatMap fun m => (m.body.gaps token (farFrom p token ats)).map fun (n,g) => ⟨m.name,n,g⟩).eraseDups
 
 /-- A call at a field that never holds the token. -/
-def Ask.elsewhere (far : String → Bool) (a : Ask) : Bool := match a.target with | .read f [] => far f | _ => false
+def Ask.elsewhere (far : Expr → Bool) (a : Ask) : Bool := far a.target
 
-theorem Body.gaps_asks {token : String} {far : String → Bool} : ∀ {b : Body}, b.gaps token far = [] → ∀ a ∈ b.requests, a.sig.counted || a.elsewhere far
+theorem Body.gaps_asks {token : String} {far : Expr → Bool} : ∀ {b : Body}, b.gaps token far = [] → ∀ a ∈ b.requests, a.sig.counted || a.elsewhere far
   | .stop, _, _, m | .ret _, _, _, m => by simp [Body.requests] at m
   | .step line _ s rest, h, a, m => by
     simp only [Body.gaps,List.append_eq_nil_iff,List.map_eq_nil_iff] at h
@@ -341,31 +372,52 @@ theorem Body.gaps_asks {token : String} {far : String → Bool} : ∀ {b : Body}
     · exact Body.gaps_asks h.2 a m
 
 /-- Where the report has no condition, `gain` counts every call in the source that can go to the token. -/
-theorem uncounted_of_gaps {p : Core.Spec} {token : String} (none_ : gaps p token = []) : ∀ a ∈ uncounted p, a.elsewhere (fieldsDiffer p token) = true := by
+theorem uncounted_of_gaps {p : Core.Spec} {token : String} {ats : List (List Nat)} (none_ : gaps p token ats = []) : ∀ a ∈ uncounted p, a.elsewhere (farFrom p token ats) = true := by
   intro a m
   obtain ⟨m,no⟩ := List.mem_filter.mp m
   obtain ⟨b,k,m⟩ := List.mem_flatMap.mp m
-  have empty : b.body.gaps token (fieldsDiffer p token) = [] := by
+  have empty : b.body.gaps token (farFrom p token ats) = [] := by
     refine List.eq_nil_iff_forall_not_mem.mpr fun ⟨n,g⟩ mem => ?_
-    have : (⟨b.name,n,g⟩ : Gap.Place) ∈ gaps p token :=
+    have : (⟨b.name,n,g⟩ : Gap.Place) ∈ gaps p token ats :=
       List.mem_append_right _ <| List.mem_eraseDups.mpr (List.mem_flatMap.mpr ⟨b,k,List.mem_map.mpr ⟨_,mem,rfl⟩⟩)
     rw [none_] at this; cases this
   have := Body.gaps_asks empty a m
   simp_all
 
-theorem Expr.differs_sound {f g : String} {s : State} {e : Expr} {n : Nat} :
-    e.differs f g = true → e.eval s nobody [] = some n → n ≠ 0 → s f [] ≠ s g [] := by
+theorem constantKeys_eq : ∀ {es : List Expr} {ks : List Nat}, constantKeys es = some ks → es = ks.map .lit
+  | [], _, h => by cases h; rfl
+  | e :: es, ks, h => by
+    unfold constantKeys at h
+    split at h
+    · next => simp_all
+    · next n rest e' =>
+      cases e'
+      cases k : constantKeys es with
+      | none => simp [k] at h
+      | some js => simp [k] at h; subst h; rw [constantKeys_eq k]; rfl
+    · cases h
+
+theorem Expr.entry_eq {e : Expr} {g : String × List Nat} (h : e.entry = some g) : e = .read g.1 (g.2.map .lit) := by
+  unfold Expr.entry at h
+  split at h
+  · next f es =>
+    cases k : constantKeys es with
+    | none => simp [k] at h
+    | some js => simp [k] at h; subst h; rw [constantKeys_eq k]
+  · cases h
+
+theorem Expr.standsAt_eval {e : Expr} {x : String × List Nat} {s : State} (h : e.standsAt x = true) : e.eval s nobody [] = some (s x.1 x.2) := by
+  rw [(Expr.same_iff _ _).mp h]; simp [Expr.eval,evalAll_lits]
+
+theorem Expr.differs_sound {f g : String × List Nat} {s : State} {e : Expr} {n : Nat} :
+    e.differs f g = true → e.eval s nobody [] = some n → n ≠ 0 → s f.1 f.2 ≠ s g.1 g.2 := by
   fun_induction Expr.differs f g e generalizing n with
   | case1 a b =>
-    intro d t z
-    have ne : s a [] ≠ s b [] := by
-      intro same
-      simp [Expr.eval,evalAll,Op.apply,same] at t
+    intro d t z same
+    simp only [Bool.or_eq_true,Bool.and_eq_true] at d
+    rcases d with ⟨x,y⟩ | ⟨x,y⟩ <;>
+    · simp [Expr.eval,Expr.standsAt_eval x,Expr.standsAt_eval y,Op.apply,same] at t
       exact z t.symm
-    simp only [Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq] at d
-    rcases d with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
-    · exact ne
-    · exact ne.symm
   | case2 x y ix iy =>
     intro d t z
     simp only [Expr.eval] at t
@@ -381,9 +433,9 @@ theorem Expr.differs_sound {f g : String} {s : State} {e : Expr} {n : Nat} :
   | case3 => exact nofun
 
 /-- A request to the token that the list does not name is counted. -/
-theorem counted_of_gaps [OneCallAtATime p] {token : String} (none_ : gaps p token = []) {s : State} {i : Input} {xs : List Act} {o : Outcome}
-    (valid : Valid p s) (h : (p.enter s c i).Goes xs o) : ∀ x ∈ xs, x.request.to = some (s token []) → x.request.Counted := by
-  intro x m
+theorem counted_of_gaps [OneCallAtATime p] {token : String} {ats : List (List Nat)} (none_ : gaps p token ats = []) {s : State} {i : Input} {xs : List Act} {o : Outcome}
+    (valid : Valid p s) (h : (p.enter s c i).Goes xs o) : ∀ ks ∈ ats, ∀ x ∈ xs, x.request.to = some (s token ks) → x.request.Counted := by
+  intro ks here x m
   have from_ := enter_from (K := (· = s)) (.inl shut_asks) rfl h x m
   revert from_
   cases x.request with
@@ -397,20 +449,22 @@ theorem counted_of_gaps [OneCallAtATime p] {token : String} (none_ : gaps p toke
     | true => rfl
     | false =>
       have far := uncounted_of_gaps none_ a (List.mem_filter.mpr ⟨m,by simp only [k,Bool.not_false]⟩)
-      unfold Ask.elsewhere at far
+      unfold Ask.elsewhere farFrom at far
       split at far
-      next f e =>
-        simp only [fieldsDiffer,Bool.and_eq_true,List.any_eq_true] at far
+      next g e =>
+        simp only [Bool.and_eq_true,List.all_eq_true] at far
+        have far := far.2 ks here
+        simp only [entriesDiffer,Bool.and_eq_true,List.any_eq_true] at far
         obtain ⟨⟨r,mem,d⟩,_⟩ := far
         have holds := valid.2 r mem
         split at d
         next cond e' =>
           rw [e'] at holds
-          exact absurd (there f e) (Expr.differs_sound d holds Nat.one_ne_zero)
+          exact absurd (there g.1 g.2 (Expr.entry_eq e)) (Expr.differs_sound d holds Nat.one_ne_zero)
         next => cases d
       next => cases far
 
-theorem Body.gaps_spares {token : String} {far : String → Bool} : ∀ {b : Body}, b.gaps token far = [] → b.spares token = true
+theorem Body.gaps_spares {token : String} {far : Expr → Bool} : ∀ {b : Body}, b.gaps token far = [] → b.spares token = true
   | .stop, _ | .ret _, _ => rfl
   | .step line _ s rest, h => by
     simp only [Body.gaps,List.append_eq_nil_iff,List.map_eq_nil_iff] at h
@@ -429,9 +483,9 @@ theorem Body.gaps_spares {token : String} {far : String → Bool} : ∀ {b : Bod
     simp only [Body.spares,Body.writes,List.all_append,Bool.and_eq_true] at a b ⊢
     exact ⟨a,b⟩
 
-theorem gaps_body {token : String} (none_ : gaps p token = []) {b : Method} (k : b ∈ p.methods ++ p.receive.toList) : b.body.gaps token (fieldsDiffer p token) = [] := by
+theorem gaps_body {token : String} {ats : List (List Nat)} (none_ : gaps p token ats = []) {b : Method} (k : b ∈ p.methods ++ p.receive.toList) : b.body.gaps token (farFrom p token ats) = [] := by
   refine List.eq_nil_iff_forall_not_mem.mpr fun ⟨n,g⟩ mem => ?_
-  have : (⟨b.name,n,g⟩ : Gap.Place) ∈ gaps p token :=
+  have : (⟨b.name,n,g⟩ : Gap.Place) ∈ gaps p token ats :=
     List.mem_append_right _ <| List.mem_eraseDups.mpr (List.mem_flatMap.mpr ⟨b,k,List.mem_map.mpr ⟨_,mem,rfl⟩⟩)
   rw [none_] at this; cases this
 
@@ -444,9 +498,9 @@ theorem leaves_goes {T : String} : ∀ {f : Flow} {s : State} {xs : List Act} {o
   | .call .., _, [], _, _, _, g => by simp [Flow.Goes] at g
 
 /-- The token stays the same if the list has nothing. -/
-theorem token_stays [alone : OneCallAtATime p] {token : String} (none_ : gaps p token = []) {s : State} {i : Input} {xs : List Act} {o : Outcome}
-    (h : (p.enter s c i).Goes xs o) : o.state token [] = s token [] := by
-  refine leaves_goes (enter_shut _ _) ?_ h []
+theorem token_stays [alone : OneCallAtATime p] {token : String} {ats : List (List Nat)} (none_ : gaps p token ats = []) {s : State} {i : Input} {xs : List Act} {o : Outcome}
+    (h : (p.enter s c i).Goes xs o) (ks : List Nat) : o.state token ks = s token ks := by
+  refine leaves_goes (enter_shut _ _) ?_ h ks
   have each {m : Method} (mem : m ∈ p.methods ++ p.receive.toList) (args : List Nat) : (m.flow p false s c args).Leaves token s :=
     Method.same (Body.gaps_spares (gaps_body none_ mem)) s args
   unfold Spec.enter; split
@@ -510,18 +564,19 @@ theorem gain_counts (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).
       rw [none_] at there
       exact absurd there List.not_mem_nil
 
-/-- **Where the report has no condition, nothing is missed.** `token` is the field with the token, and it still holds this address.
+/-- **Where the report has no condition, nothing is missed.** `token` is the field with the token, `ks` its keys if it is
+    a table, and it still holds this address.
     `ne` says that the contract is not its own token. This is exactly the condition `Gap.offers`, which the report has if the contract
     offers transfers. If it offers none, it cannot be such a token. -/
 theorem gain_without_gaps (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).State → Address → Nat} {used : List String} (law : Transfers (p j) balance used)
-    (some_ : h.me j ≠ Spec.ether) (list : countsAll (p i) used = true) {token : String} (none_ : gaps (p i) token = [])
-    (now : (h.life i).first.state token [] = h.me j) (G : Group) :
+    (some_ : h.me j ≠ Spec.ether) (list : countsAll (p i) used = true) {token : String} {ats : List (List Nat)}
+    (none_ : gaps (p i) token ats = []) {ks : List Nat} (which : ks ∈ ats) (now : (h.life i).first.state token ks = h.me j) (G : Group) :
     (h.life i).gain G (h.me j) =
       caused (fun s => (holding ((h.life i).outside G).eraseDups (balance ((M j).view s)) : Int)) (·.ctx.sender = h.me i) (h.life j).first.state (h.life j).calls := by
   have : OneCallAtATime (p i) := Family.shut i
-  exact h.gain_counts_where ne law some_ list (J := fun s => Valid (p i) s ∧ s token [] = h.me j)
-    (fun s c fits here => ⟨(fits.step (M := M i) here.1).1,(token_stays none_ fits.goes.goes).trans here.2⟩) ⟨((h.life i).birth (M := M i)).1,now⟩
-    (fun s c here fits x m to => counted_of_gaps none_ here.1 fits.goes.goes x m (to.trans (congrArg some here.2.symm))) G
+  exact h.gain_counts_where ne law some_ list (J := fun s => Valid (p i) s ∧ s token ks = h.me j)
+    (fun s c fits here => ⟨(fits.step (M := M i) here.1).1,(token_stays none_ fits.goes.goes ks).trans here.2⟩) ⟨((h.life i).birth (M := M i)).1,now⟩
+    (fun s c here fits x m to => counted_of_gaps none_ here.1 fits.goes.goes ks which x m (to.trans (congrArg some here.2.symm))) G
 
 end Together
 end Hence.Core.Spec

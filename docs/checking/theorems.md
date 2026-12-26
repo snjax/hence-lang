@@ -388,7 +388,7 @@ There are six kinds of conditions.
 | --- | --- |
 | calls `mint` or `burn` of the token | None of the units goes to the group, or is taken from it |
 | calls another method of the token, such as `approve` | The group gets and loses nothing through it |
-| calls such a method at another field, which could hold the same token | The two fields are different contracts. This falls away with an invariant such as `coin != shares`, if only the constructor sets the two |
+| calls such a method at another field, which could hold the same token | The two fields are different contracts. This falls away with an invariant such as `coin != shares`, if only the constructor sets the two. For a table such as `token[Coin]` the invariant has to name the entry that the statement speaks of, or all of them if the key is a variable |
 | declares `transferFrom` without a result | Its last argument is an amount and not the number of an NFT |
 | writes the field that holds the token | It is the same token in the whole history |
 | can call itself, with `during` | It does not, because `h.others` counts such a call as one of the others |

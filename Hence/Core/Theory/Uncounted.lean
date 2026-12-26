@@ -28,10 +28,26 @@ where
     | .mdata _ b | .proj _ _ b => go b
     | _ => return
 
+/-- The fields of a state that `e` reads, with their keys. `field` says which names are such fields. -/
+private partial def fieldsIn (field : Name → Bool) (e : Expr) : List (Name × Option (List Nat)) :=
+  match e with
+  | .const n _ => if field n then [(n,none)] else []
+  | .app .. =>
+    let args := e.getAppArgs
+    let own := match e.getAppFn with
+      -- the first argument is the state
+      | .const n _ => if field n then [(n,(args.toList.drop 1).mapM fun a => a.consumeMData.nat? <|> a.consumeMData.rawNatLit?)] else []
+      | f => fieldsIn field f
+    own ++ args.toList.flatMap (fieldsIn field)
+  | .lam _ d b _ | .forallE _ d b _ => fieldsIn field d ++ fieldsIn field b
+  | .letE _ t v b _ => fieldsIn field t ++ fieldsIn field v ++ fieldsIn field b
+  | .mdata _ b | .proj _ _ b => fieldsIn field b
+  | _ => []
+
 /-- The tokens that some statements about a gain speak of. Ether is not among them, since `gain` counts all of it. -/
 structure GainTokens where
-  /-- Fields of the state that hold a token. -/
-  fields : List Name := []
+  /-- Fields of the state that hold a token. For a table also the keys, if the statement names them by constants. -/
+  fields : List (Name × Option (List Nat)) := []
   /-- Another contract of the same history, `h.vault.gain G h.coin.me`. -/
   known : Bool := false
   /-- A token that nothing says more about. -/
@@ -46,7 +62,7 @@ def gainTokens (word mine : Name → Bool) (es : List Expr) : GainTokens := Id.r
     for (n,args) in places word e do
       let some t := (tokenAt.lookup n).bind (args[·]?) | found := {found with any := true}; continue
       let t := t.consumeMData
-      let named := t.getUsedConstants.toList.filter fun c => mine c && match c.getPrefix with | .str _ s => s == "State" | _ => false
+      let named := fieldsIn (e := t) fun c => mine c && match c.getPrefix with | .str _ s => s == "State" | _ => false
       if named.isEmpty then
         if t.nat? == some 0 || t.rawNatLit? == some 0 || !t.hasLooseBVars && t.getUsedConstants.contains ``Spec.ether then continue
         if t.isAppOfArity ``Spec.Life.me 2 then

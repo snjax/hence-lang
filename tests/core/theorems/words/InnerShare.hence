@@ -1,0 +1,19 @@
+// One table holds the coin and the shares. The invariant says that these two entries differ.
+contract InnerShare {
+  enum Kind { coin, share }
+  interface Token {
+    mint(to: address, amount: UInt): bool
+    transferFrom(from: address, to: address, amount: UInt): bool
+  }
+  endpoint Money using Token
+  state token: Money[Kind]
+  invariant token[Kind.coin] != token[Kind.share]
+  constructor(tokens: Money[Kind]) {
+    require tokens[Kind.coin] != tokens[Kind.share]
+    token = tokens
+  }
+  external buy(amount: UInt) {
+    require call token[Kind.coin].transferFrom(caller, self, amount)
+    require call token[Kind.share].mint(caller, amount)
+  }
+}

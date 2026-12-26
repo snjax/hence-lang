@@ -925,8 +925,12 @@ def words(root):
     """Contracts whose gain is not what it seems, one for each kind of condition, and the twins for which there is none."""
     folder = ROOT / "tests/core/theorems/words"
     tokens = {"Printer": "coin", "Allowance": "coin", "Gallery": "pictures", "Swapper": "coin", "OwnCall": "coin", "OtherShare": "coin", "MovingShare": "coin", "Till": "coin", "OwnToken": "coin", "Pair": "coin", "Look": "coin"}
-    write(root, {f"{x}.hence": (folder / f"{x}.hence").read_text() for x in (*tokens, "Shares")} | {"theorems/Words.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
-        + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in tokens)
+    # Tokens in a table, by a constant key and by any key.
+    entries = {"First": ("TriShare", "0"), "Each": ("TriShare", "k"), "Second": ("TwoOfThree", "1"), "Third": ("TwoOfThree", "2"), "Every": ("TwoOfThree", "k"), "Inner": ("InnerShare", "0")}
+    tables = dict.fromkeys(x for x, _ in entries.values())
+    write(root, {f"{x}.hence": (folder / f"{x}.hence").read_text() for x in (*tokens, *tables, "Shares")} | {"theorems/Words.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
+        + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in (*tokens, *tables))
+        + "".join(f"theorem of{n} (h : Life {x}.spec) (G : Group) (k : Nat) : h.gain G (h.now.token {k}) ≤ h.gain G (h.now.token {k}) := Int.le_refl _\n" for n, (x, k) in entries.items())
         + "".join(f"theorem of{x} (h : Life {x}.spec) (G : Group) : h.gain G h.now.{t} ≤ h.gain G h.now.{t} := Int.le_refl _\n" for x, t in tokens.items())
         + 'hence_import Shares from "../Shares.hence"\ntheorem ofShares (h : Life Shares.spec) (G : Group) : h.gain G h.me ≤ h.gain G h.me := Int.le_refl _\n'
         + "theorem ofAny (h : Life Shares.spec) (G : Group) (t : Address) : h.gain G t ≤ h.gain G t := Int.le_refl _\n"})
@@ -934,7 +938,7 @@ def words(root):
     need(found, f"words: {code}, {said}")
     [own] = [x for x in found["theorems"] if x["name"] == "ofShares"]
     need(own["status"] == "error" and "says nothing about the units of Shares itself. They stand in its own fields: h.now." in own["errors"][0]["message"], f"a gain at the contract itself: {own}")
-    need(len(found["theorems"]) == len(tokens) + 2 and all(x["status"] in ("proved", "conditional") for x in found["theorems"] if x != own), f"every theorem of words is checked: {said}")
+    need(len(found["theorems"]) == len(tokens) + len(entries) + 2 and all(x["status"] in ("proved", "conditional") for x in found["theorems"] if x != own), f"every theorem of words is checked: {said}")
     rows = {x["name"][2:]: [(y["says"].partition(", because ")[0], *y["places"]) for y in x["conditions"] if y["about"] == "gain"] for x in found["theorems"]}
     need(rows == {
         "Printer": [("none of the units of coin that are minted here goes to the group", "print calls coin.mint, line 8")],
@@ -948,6 +952,8 @@ def words(root):
         # A transfer of an array counts as 0, and a view with the name of a transfer would count as a payment.
         "Pair": [("the group gets and loses nothing through coin.transfer", "reward calls it, line 9")],
         "Look": [("the last argument of coin.transferFrom is an amount and not the number of an NFT", "reward calls it, line 12")],
+        **{x: [("token and shares are different contracts", "join calls shares.mint, line 19")] for x in ("Third", "Every")},
+        **{x: [] for x in ("First", "Each", "Second", "Inner")},
         "OtherShare": [], "Till": [], "Shares": []}, f"what the report says about each contract: {rows}")
 
 

@@ -1906,6 +1906,9 @@
  "tests/core/theorems/words/Coins.hence": [
   "6 proved"
  ],
+ "tests/core/theorems/words/InnerShare.hence": [
+  "10 proved"
+ ],
  "tests/core/theorems/words/MovingShare.hence": [
   "10 proved"
  ],
@@ -1917,6 +1920,12 @@
  ],
  "tests/core/theorems/words/Shares.hence": [
   "6 proved"
+ ],
+ "tests/core/theorems/words/TriShare.hence": [
+  "12 proved"
+ ],
+ "tests/core/theorems/words/TwoOfThree.hence": [
+  "11 proved"
  ],
  "tests/core/unseen/DutchAuction.hence": [
   "16 proved",

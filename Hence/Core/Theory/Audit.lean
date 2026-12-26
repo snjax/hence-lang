@@ -427,9 +427,13 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
         unless about.contains spec do continue
         let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | throwError "{source} is not a text"
         let .ok p := Spec.parse text | throwError "{source} cannot be read"
-        let mine := (p.tables.map (·.name)).filter fun f => tokens.fields.contains (spec.getPrefix ++ `State ++ fieldName f)
+        let mine := p.tables.filterMap fun t =>
+          let read := (tokens.fields.filter fun (f,_) => f == spec.getPrefix ++ `State ++ fieldName t.name).map (·.2)
+          -- A key that is no constant can be any of them.
+          let known := read.filterMap fun ks => ks.filter (·.length == t.keys.length)
+          if read.isEmpty then none else some (t.name,if known.length == read.length then known.eraseDups else Spec.everyKey t.keys)
         -- A token that no field of this contract names can be any of those that it calls. If nothing is known of it, it can be the contract itself.
-        let found := mine.flatMap (fun t => (Spec.gaps p t).map (t,·)) ++
+        let found := mine.flatMap (fun (t,ats) => (Spec.gaps p t ats).map (t,·)) ++
           (if tokens.any || tokens.known || mine.isEmpty then (Spec.gaps p "").map ("",·) else []) ++
           (if tokens.any then (Spec.offered p).map ("",·) else [])
         for (token,x) in found.eraseDups do
