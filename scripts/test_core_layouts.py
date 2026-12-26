@@ -278,6 +278,10 @@ CASES = {
         "the words behind the slot itself": ("0 0 MSTORE 32 0 KECCAK", "0"),
         "the length of a long string halved twice": (":long 1 SHR", ":long 2 SHR"),
         "a list of one word": entries({"scalar": [0]}, path(0, {"list": 1, "size": 1})),
+        # The words run on into other slots only behind the list, and there the layout has no cell.
+        "the word behind the last one": ("1 ADD SLOAD 96", "2 ADD SLOAD 96"),
+        # A list without a size has 2^64 elements: the bound for collisions counts them all.
+        "a list of 2^64 words": also({"scalar": [0]}, path(0, {"list": 1})),
     }),
     "long string written": Case("state name: String[64]", "put(string)", "external put(text: String[64]) {\n    name = text\n  }",
                                 WRITE, [{"scalar": [0]}, WORDS], LONG_PLACES, {
@@ -285,6 +289,13 @@ CASES = {
         "the bytes behind the end of a long string kept": ("0 NOT 32 DUP4 SUB 3 SHL SHR NOT AND SWAP1 POP", "SWAP1 POP"),
         "a long string with an even head": ("DUP1 1 SHL 1 ADD 0 SSTORE", "DUP1 1 SHL 0 SSTORE"),
         "a string of 32 bytes kept in its slot": ("DUP1 32 GT", "DUP1 33 GT"),
+        "a string of 31 bytes in the long form": ("DUP1 32 GT", "DUP1 31 GT"),
+        # A long string of one word over one of two leaves the second word as it was.
+        "a string of 32 bytes leaves the old second word": [("1 ADD SWAP2", "1 ADD DUP2 32 EQ @skip JUMPI SWAP2"),
+                                                            ("STOP :short", "STOP :skip STOP :short")],
+        "the words of a short string kept": ("0 0 MSTORE 32 0 KECCAK 0 DUP2 SSTORE 0 SWAP1 1 ADD SSTORE", ""),
+        "a word that is not zero behind a short string": ("KECCAK 0 DUP2 SSTORE", "KECCAK 1 DUP2 SSTORE"),
+        "the words behind the hash of another slot": entries({"scalar": [0]}, path(1, {"list": 1, "size": 2})),
     }),
     "string of Vyper written": Case("state name: String[64]", "put(string)", "external put(text: String[64]) {\n    name = text\n  }",
                                     VYPER, [{"scalar": [0, 1, 2]}], VYPER_PLACES, {
