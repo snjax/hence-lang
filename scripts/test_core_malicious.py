@@ -370,6 +370,7 @@ CLUB = [
     Attack("a payment that fails is ignored", {("CALL", 2): "CALL POP 1"}, why=FAILS),
     Attack("a call that fails is ignored", {("CALL", 1): "CALL POP 1"}, why=FAILS),
     Attack("little gas for the callee", {("CALL", 1): "POP 5000 CALL"}, why="the callee gets all gas that is left: Visit.Meets.fed"),
+    Attack("the gas of transfer for the payment", {("CALL", 2): "POP 2300 CALL"}, why="a send without `with … gas` passes on all gas: Package.Sends"),
     Attack("no call at all", {("CALL", 1): "POP POP POP POP POP POP POP 1"}, why=FOREIGN),
     Attack("a payment to the caller before a revert", {"revert": "0 0 0 0 SELFBALANCE CALLER GAS CALL POP"}, why="undone, and the theorem allows it after the failure is certain"),
     Attack("the size of the answer opens a door", {"success": when("RETURNDATASIZE 77 EQ", store(EVIL, "1000"))}, why=ENTRY),

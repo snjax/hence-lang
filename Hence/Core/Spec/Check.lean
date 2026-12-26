@@ -61,7 +61,7 @@ def Step.formed (p : Spec) (n : Nat) : Step → Bool
       (flat (d.inputs.map Prod.fst)).length == es.length
   | .call target sig es value _ _ _ => target.scoped n && scopedAll n es && value.scoped n &&
       (flat sig.inputs).length == es.length
-  | .send target value _ => target.scoped n && value.scoped n
+  | .send target value _ _ => target.scoped n && value.scoped n
   | .create _ inputs es value _ => scopedAll n es && value.scoped n && (flat inputs).length == es.length
 
 /-- `n` variables are bound before the block and `r` values are returned. -/

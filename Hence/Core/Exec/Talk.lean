@@ -158,10 +158,10 @@ starts from any tables again. -/
           · rw [ite_eq_left (fun h => hv h.2),ite_eq_left hi,ite_eq_right hv]
         · rw [ite_eq_left (fun h => hi h.1),ite_eq_right hi]
 
-@[core_flow] theorem step_send (target value : Expr) (why : Reason) :
-    (Step.send target value why).run p first c f next =
+@[core_flow] theorem step_send (target value : Expr) (gas : Option Nat) (why : Reason) :
+    (Step.send target value gas why).run p first c f next =
       given (f.eval c target) (.fail .empty) fun a => given (f.eval c value) (.fail .empty) fun v =>
-        if v < 2^256 then .call (.send a v) none fun _ r => if r.Fails then .fail (why.eval p f c r.said) else next f
+        if v < 2^256 then .call (.send a v gas) none fun _ r => if r.Fails then .fail (why.eval p f c r.said) else next f
         else .fail .empty := by
   unfold Step.run; dsimp only
   cases f.eval c target with
@@ -371,14 +371,14 @@ theorem play_choice {c : Choice} {Q : Nat → Prop} {k : Nat → Flow} :
     · exact play_fail
 
 theorem play_send {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {k : State → Reply → Flow} :
-    play says w (⟨a,ok,code,data,[],st,none⟩ :: xs) (.call (.send t v) none k) =
+    play says w (⟨a,ok,code,data,[],st,none⟩ :: xs) (.call (.send t v none) none k) =
       open Classical in if Agreed a (.call v,t,[]) then
         if ok = 0 then play says w xs (k st (.failed data)) else play says w xs (k st (.returned []))
       else .stuck := by
   rw [play]
-  have same := meets (st := st) (a := a) (ok := ok) (code := code) (data := data) (q := .send t v) nofun rfl
+  have same := meets (st := st) (a := a) (ok := ok) (code := code) (data := data) (q := .send t v none) nofun rfl
   by_cases h : Agreed a (.call v,t,[])
-  · rw [ite_eq_left (same.mpr h),ite_eq_left h,heeding_yes (fact := heeds says (.send t v) _) trivial]
+  · rw [ite_eq_left (same.mpr h),ite_eq_left h,heeding_yes (fact := heeds says (.send t v none) _) trivial]
     unfold Heard.reply; dsimp only
     split <;> rfl
   · rw [ite_eq_right (fun e => h (same.mp e)),ite_eq_right h]
@@ -584,8 +584,8 @@ theorem passed_choice {c : Choice} {R : Nat → Prop} {k : Nat → Flow} :
     refine propext ⟨fun _ n g => absurd ⟨n,g⟩ h,fun _ => ?_⟩
     split <;> trivial
 
-theorem passed_send {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {k : State → Reply → Flow} :
-    passed p Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call (.send t v) none k) =
+theorem passed_send {t v ok code : Nat} {gas : Option Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {k : State → Reply → Flow} :
+    passed p Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call (.send t v gas) none k) =
       passed p Q xs (if ok = 0 then k st (.failed data) else k st (.returned [])) := by
   change passed p Q xs (k st (Heard.reply _ _)) = _
   unfold Heard.reply; dsimp only

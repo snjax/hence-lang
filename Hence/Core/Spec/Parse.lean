@@ -63,7 +63,8 @@ inductive Stmt where
   | require (line : Nat) (test : Source) (why : Option Why)
   | assign (line : Nat) (place : Term) (op : String) (rhs : Source)
   | emit (line : Nat) (event : String) (args : List Term)
-  | send (line : Nat) (to amount : Term) (why : Option Why)
+  /-- `send(to, amount)`, and `send(to, amount) with 2300 gas` for code that names the gas. -/
+  | send (line : Nat) (to amount : Term) (gas : Option Nat) (why : Option Why)
   /-- A call or a transition used for its effect only. -/
   | perform (line : Nat) (what : Source)
   | branch (line : Nat) (test : Term) (yes no : List Stmt)
@@ -472,7 +473,7 @@ private def acceptWord (word : String) : P Bool := do
 
 /-- These words can follow what is a complete statement without them. No transition has such a name, because
     `value(x)` would be both the end of a call and a statement of its own. -/
-private def continuing : List String := ["value","from","to","of"]
+private def continuing : List String := ["value","from","to","of","with"]
 private def transitionName (x : String) : P Unit := do
   if continuing.contains x then error s!"{x} cannot name a transition, it belongs to calls and payments"
 
@@ -566,7 +567,12 @@ def statement : Nat → P Stmt
       expect ","
       let amount ← expression
       expect ")"
-      return .send line to amount (← why true)
+      let gas ← if ← acceptWord "with" then do
+          let n := (number (← numeral)).getD 0
+          unless ← acceptWord "gas" do error "expected gas"
+          pure (some n)
+        else pure none
+      return .send line to amount gas (← why true)
     if ← accept "if" then
       let test ← condition
       expect "{"

@@ -83,14 +83,14 @@ These words have a meaning in one place, and are free as names everywhere else:
 | `min`, `max` | In front of a `?`, for [unknown values](unknowns.md) |
 | `sum`, `product` | In front of a name and `in`, in [expressions](expressions.md). `sum(` also in [invariants](invariants.md) |
 | `nondecreasing` | In [invariants](invariants.md) |
-| `pay`, `of`, `from`, `to`, `value` | In [calls and payments](calls.md) |
+| `pay`, `of`, `from`, `to`, `value`, `with`, `gas` | In [calls and payments](calls.md) |
 | `invalid` | Behind [`else`](methods.md#conditions), for code that exists already |
 | `using`, `assumed`, `certified`, `assumption` | In front of or behind the name of an [`endpoint`](calls.md) |
 | `as` | In the [`abi` section](abi.md#another-name-outside) |
 | `property` | In a file of [properties](../checking/properties.md) |
 | `upgradeable`, `by`, `upgrade` | In a contract with [upgrades](upgrades.md) |
 
-Some of them are not quite free: no declaration can have the name `sum` or `nondecreasing`, and no `transition` the name `value`, `from`, `to` or `of`.
+Some of them are not quite free: no declaration can have the name `sum` or `nondecreasing`, and no `transition` the name `value`, `from`, `to`, `of` or `with`.
 
 `paid` is the ether that came with the call. In a contract that accepts ether nothing else can have this name, and in any other contract it is free.
 

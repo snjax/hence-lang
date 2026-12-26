@@ -155,7 +155,8 @@
    "all ether instead of the amount",
    "little gas for the callee",
    "the callee is asked twice",
-   "the creation pays an account without code"
+   "the creation pays an account without code",
+   "the gas of transfer for the payment"
   ]
  },
  "Nursery": {

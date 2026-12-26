@@ -783,10 +783,10 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       writable
       let some shapes := g.events.lookup name | throw s!"unknown event {name}"
       return (.step line [] (.emit name (← g.arguments sc name shapes args)),sc,none)
-    | .send line to amount why =>
+    | .send line to amount gas why =>
       writable
       let to ← g.cast ⟨.address,none⟩ (← g.expr sc to)
-      return (.step line [] (.send (← to.one) (← (← g.expr sc amount).nat) (← g.reason sc why)),sc,none)
+      return (.step line [] (.send (← to.one) (← (← g.expr sc amount).nat) gas (← g.reason sc why)),sc,none)
     | .perform line what =>
       if let .term (.app f _) := what then
         unless defs.any (·.name == f) do throw s!"unknown transition {f}, a transition is declared before it is used"

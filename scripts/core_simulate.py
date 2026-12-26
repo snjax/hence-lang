@@ -390,7 +390,7 @@ class Run:
         if s.get("during"):
             self.commit(False)
             self.updates, window = [], (dict(self.c.state), s["during"])
-        call = {"request": {"send": ["send", target, value], "create": ["create", s.get("contract"), args, value],
+        call = {"request": {"send": ["send", target, value] + ([s["gas"]] if "gas" in s else []), "create": ["create", s.get("contract"), args, value],
                             "call": ["call", target, value, s.get("method"), s.get("trust"), args]}[op],
                 "window": window and [rows(window[0]), window[1]], "reply": None}
         self.calls.append(call)

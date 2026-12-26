@@ -304,7 +304,7 @@ structure Visit.Meets [Hash] (asked : List Bytes) (v : Visit) (F : Origins := .n
       v.contract.package.At asked (account v.frame.owner v.result.pending) ψ
   /-- Nobody whom it called was short of gas because of it. Otherwise a contract could make each call fail
       and then give that as its reason. `acts` says the same about its libraries. -/
-  fed : Fed v.frame.gas (v.contract.package.claim v.frame.data) (v.contract.package.foreign v.talks)
+  fed : Fed v.frame.gas (v.contract.package.claim v.frame.data) v.contract.package.spec.caps (v.contract.package.foreign v.talks)
 
 def Deed.Meets [Hash] (asked : List Bytes) (d : Deed) (F : Origins := .none) : Prop :=
   match d with
@@ -585,7 +585,7 @@ structure Frames (P : Package) : Prop where
     Fairly me (P.rules asked me) vs → P.Served vs → LocalCreate.step p ≠ .unsupported
   /-- Every call gets the gas that the frame itself does not need. -/
   feeds : ∀ [Hash] {asked me j f φ vs p}, Entry P asked me j f φ → Path asked (start j f) vs p →
-    Fairly me (P.rules asked me) vs → P.Served vs → Fed f.gas (P.claim f.data) (P.foreign vs)
+    Fairly me (P.rules asked me) vs → P.Served vs → Fed f.gas (P.claim f.data) P.spec.caps (P.foreign vs)
 
 /-- The storage says everything about the state. `Package.At` ties a state to the storage by `Represents` and `Valid`.
     A field that stands in the code is tied to it by `Fixed`.

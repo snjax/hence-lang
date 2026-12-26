@@ -236,8 +236,9 @@ inductive Step where
       fails, the method fails with `why`, which reads the same values as `args`. -/
   | call (target : Expr) (method : Signature) (args : List Expr) (value : Expr)
       (trust : Trust) (during : List String) (why : Reason)
-  /-- Pay ether without calldata. -/
-  | send (target value : Expr) (why : Reason)
+  /-- Pay ether without calldata. With `gas`, the code names at most this much gas for the other contract, as
+      `transfer` and `send` of Solidity do with 2300. -/
+  | send (target value : Expr) (gas : Option Nat) (why : Reason)
   /-- Deploy a contract of this package. Its address becomes the next variable. -/
   | create (contract : String) (inputs : List Slot) (args : List Expr) (value : Expr) (why : Reason)
   deriving Repr, DecidableEq
@@ -369,3 +370,19 @@ structure Hence.Core.Spec where
   receive : Option Spec.Method := none
   decoding : Spec.Decoding := {}
   deriving Repr, DecidableEq
+
+namespace Hence.Core.Spec
+
+/-- The gas that the sends of the body name. -/
+def Body.caps : Body → List Nat
+  | .stop | .ret _ => []
+  | .step _ _ (.send _ _ (some g) _) rest => g :: rest.caps
+  | .step _ _ _ rest => rest.caps
+  | .branch _ _ yes no rest => yes.caps ++ no.caps ++ rest.caps
+  | .inline _ _ _ _ body rest => body.caps ++ rest.caps
+
+end Hence.Core.Spec
+
+/-- The gas that sends of the contract name. Only such a send may give the other contract less than all gas. -/
+def Hence.Core.Spec.caps (p : Hence.Core.Spec) : List Nat :=
+  (p.creation :: p.methods ++ p.receive.toList).flatMap (·.body.caps)

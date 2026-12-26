@@ -22,11 +22,13 @@ open World.Calls World.Execution Storage Sound
 namespace Abi
 
 /-- The CALL a request stands for: kind, target and calldata. A view is called
-    statically. Creations are not calls. -/
+    statically. Creations are not calls, and neither kind, target nor calldata says how much gas a send names, so a send
+    with `gas` is left to `Package.Sends`. -/
 def sent : Spec.Request → Option (Kind × Nat × Bytes)
   | .call target value sig args _ => some (if sig.view then .staticCall else .call value,target,
       EVM.write 4 (EVM.methodID sig.canonical) ++ encode sig.inputs args)
-  | .send target value => some (.call value,target,[])
+  | .send target value none => some (.call value,target,[])
+  | .send _ _ (some _) => none
   | .create .. => none
 
 /-- Return data by its output types. An acknowledgement may be empty. -/
@@ -77,6 +79,22 @@ def asks (v : Talk) : Option (Kind × Nat × Bytes) :=
   | .call m => some (m.kind,m.target.val,
       EVM.slice (EVM.slice v.parent.cpu.memory 0 (m.memorySize v.parent.cpu.memory)) m.inOffset m.inSize)
   | _ => none
+
+/-- The gas that a CALL names. The other contract gets at most this and the stipend. -/
+def named (v : Talk) : Option Nat :=
+  match parse (((image v.parent)[v.parent.cpu.pc]?).getD 0) v.parent.cpu.stack with
+  | .call m => some m.requested
+  | _ => none
+
+/-- A send without `gas` names at least the gas that the frame has, so it passes on all that the machine lets go. One with
+    `gas` names at most so much. -/
+def Capped (v : Talk) : Option Nat → Prop
+  | none => ∀ r, v.named = some r → v.parent.env.gas ≤ r
+  | some g => ∃ r, v.named = some r ∧ r ≤ g
+
+/-- A send without calldata that names at most one of these amounts of gas. -/
+def Pays (v : Talk) (caps : List Nat) : Prop :=
+  (∃ k t, v.asks = some (k,t,[])) ∧ ∃ r, v.named = some r ∧ ∃ g ∈ caps, r ≤ g
 
 /-- What a CREATE asks for: ether and initcode. -/
 def makes (v : Talk) : Option (Nat × Bytes) :=
@@ -459,6 +477,7 @@ theorem Package.Later.waited {P : Package} {me : Address} {now : Nat} {w : Spec.
 def Package.Sends (P : Package) (v : Talk) : Spec.Request → Prop
   | .create name inputs args value => ∃ init, P.children.lookup name = some init ∧
       v.makes = some (value,init ++ Abi.encode inputs args)
+  | .send target value gas => v.asks = some (.call value,target,[]) ∧ v.Capped gas
   | q => v.asks = Abi.sent q
 
 /-- The talks of a frame entered in the phase `φ` are the requests of the flow,
@@ -512,13 +531,14 @@ inductive Threads (me : Address) : State → List Talk → List EVM.Storage.Log 
 
 /-- Each contract gets all the gas that the frame itself does not need, less
     the 64th part that the machine holds back. The claim includes the price of
-    CREATE without the constructor. -/
-def Fed (gas claim : Nat) : List Talk → Prop
+    CREATE without the constructor. The one exception is a send that names at most one of the amounts `caps` of the
+    specification (`Spec.caps`); a package without them has none. -/
+def Fed (gas claim : Nat) (caps : List Nat) : List Talk → Prop
   | [] => True
   | v :: rest => (match v.result with
       | .refused | .answered _ _ => True
-      | _ => (gas-claim) - (gas-claim)/64 ≤ v.given) ∧
-    Fed (gas - v.used) claim rest
+      | _ => (gas-claim) - (gas-claim)/64 ≤ v.given ∨ v.Pays caps) ∧
+    Fed (gas - v.used) claim caps rest
 
 /-- The only outcomes of an own frame in the phase `φ`, and the phase after it.
     There is no other way to fail than those listed here. `vs` are its talks. The specification mentions
@@ -622,7 +642,7 @@ structure Package.Frames (P : Package) : Prop where
     ∃ ψ, P.Acts asked j f φ (talks (f.gas+1) (start j f)) a ψ ∧ P.At asked (account me a.pending) ψ
   /-- Also the calls of a frame that fails in the end are made in a phase. -/
   calls : ∀ [Hash] {asked me j f φ a}, P.Entry asked me j f φ → LocalCreate.run j f = some a →
-    Fed f.gas (P.claim f.data) (talks (f.gas+1) (start j f)) ∧
+    Fed f.gas (P.claim f.data) P.spec.caps (talks (f.gas+1) (start j f)) ∧
     ∀ v ∈ talks (f.gas+1) (start j f), ∀ t b, v.result = .called t b →
       Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ
   /-- The frame always finishes, unless a contract it has to call does not. -/
@@ -1004,7 +1024,7 @@ theorem Package.Frames.of_run
     (acts : ∀ [Hash] {asked me j f φ a}, P.Entry asked me j f φ → run j f = some a →
       ∃ ψ, P.Acts asked j f φ (talks (f.gas+1) (start j f)) a ψ ∧ P.At asked (account me a.pending) ψ)
     (calls : ∀ [Hash] {asked me j f φ a}, P.Entry asked me j f φ → run j f = some a →
-      Fed f.gas (P.claim f.data) (talks (f.gas+1) (start j f)) ∧
+      Fed f.gas (P.claim f.data) P.spec.caps (talks (f.gas+1) (start j f)) ∧
       ∀ v ∈ talks (f.gas+1) (start j f), ∀ t b, v.result = .called t b →
         Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ)
     (total : ∀ [Hash] {asked me j f φ}, P.Entry asked me j f φ → run j f = none →

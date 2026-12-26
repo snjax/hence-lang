@@ -279,9 +279,9 @@ theorem safe_window {target value : Expr} {sig : Signature} {es : List Expr} {tr
       · trivial
   · trivial
 
-theorem safe_send {target value : Expr} {why : Reason} {next : Frame → Flow}
+theorem safe_send {target value : Expr} {gas : Option Nat} {why : Reason} {next : Frame → Flow}
     (h : ∀ v, f.eval c value = some v → v < 2^256 → Safe p cs K f.state (next f)) :
-    Safe p cs K f.state ((Step.send target value why).run p first c f next) := by
+    Safe p cs K f.state ((Step.send target value gas why).run p first c f next) := by
   unfold Step.run; dsimp only
   split
   · next b =>

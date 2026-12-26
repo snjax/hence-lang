@@ -492,10 +492,10 @@ noncomputable def Step.trace (p : Spec) (first : Bool) (c : Ctx) (h : Here) (t :
         | .fail => .fail .empty t.blame
         | .stuck => .stuck
     | _, _, _ => .fail .empty [h.point t.toFrame]
-  | .send target value why => match t.toFrame.eval c target, t.toFrame.eval c value with
+  | .send target value gas why => match t.toFrame.eval c target, t.toFrame.eval c value with
     | some a, some v =>
       if 2^256 ≤ v then .fail .empty [h.point t.toFrame] else
-      .call (.send a v) none fun _ r => match r with
+      .call (.send a v gas) none fun _ r => match r with
         | .returned _ => next t
         | .failed said => .fail (why.eval p t.toFrame c said) [{h.point t.toFrame with reply := some (.failed said)}]
     | _, _ => .fail .empty [h.point t.toFrame]
@@ -568,7 +568,7 @@ theorem step_flow {first : Bool} (st : Step) {h : Here} {t : Track} {next : Trac
     cases t.toFrame.evalAll c es <;> cases p.events.find? (·.name == event) <;> try rfl
     dsimp only
     split <;> first | rfl | exact same _
-  case send target value why =>
+  case send target value _ why =>
     cases t.toFrame.eval c target <;> cases t.toFrame.eval c value <;> try rfl
     dsimp only
     split
@@ -1366,7 +1366,7 @@ theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (
                   · next bad => exact failed (.returned rs) fun us e => by cases e; simpa using bad
               | fail => exact held.blame fine real committed
               | stuck => exact explained_stuck
-  | send target value why =>
+  | send target value gas why =>
     simp only [Step.formed,Bool.and_eq_true] at formed
     simp only [Step.reverts,List.append_subset] at rows
     obtain ⟨⟨rv,rl⟩,rs⟩ := rows

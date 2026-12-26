@@ -454,10 +454,10 @@ def Trace.Later (G : State → Prop) (q : State → Prop) : Prop := ∀ s, G s �
       cases commit p first t.state t.updates <;> rfl
   · rw [ite_eq_left ok,ite_eq_right ok]
 
-@[core_trace] theorem trace_send (target value : Expr) (why : Reason) : (Step.send target value why).trace p first c h t next =
+@[core_trace] theorem trace_send (target value : Expr) (gas : Option Nat) (why : Reason) : (Step.send target value gas why).trace p first c h t next =
     given (t.toFrame.eval c target) (.fail .empty [h.point t.toFrame]) fun a =>
       given (t.toFrame.eval c value) (.fail .empty [h.point t.toFrame]) fun v =>
-        if 2^256 ≤ v then .fail .empty [h.point t.toFrame] else paid (why.eval p t.toFrame c) (.send a v) (h.point t.toFrame) (next t) := by
+        if 2^256 ≤ v then .fail .empty [h.point t.toFrame] else paid (why.eval p t.toFrame c) (.send a v gas) (h.point t.toFrame) (next t) := by
   unfold Step.trace; dsimp only
   cases t.toFrame.eval c target <;> cases t.toFrame.eval c value <;> rfl
 

@@ -252,7 +252,7 @@ def Step.reverts (p : Spec) (l : Limits) (names : List String) (w : Site) : Step
   | .call target sig es v _ _ why =>
     w.values (target :: es ++ [v]) ++ w.fits l.caps s!"call {sig.name}" sig.inputs es ++
       w.large l.caps "ether" "uint256" (some (2^256)) v ++ [w.row (.call sig target) why]
-  | .send target v why =>
+  | .send target v _ why =>
     w.values [target,v] ++ w.large l.caps "ether" "uint256" (some (2^256)) v ++ [w.row (.send target) why]
   | .create name slots es v why =>
     w.values (es ++ [v]) ++ w.fits l.caps s!"create {name}" slots es ++

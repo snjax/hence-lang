@@ -246,10 +246,10 @@ noncomputable def Step.run (p : Spec) (first : Bool) (c : Ctx) (f : Frame) (next
         | .fail => .fail .empty
         | .stuck => .stuck
     | _, _, _ => .fail .empty
-  | .send target value why => match f.eval c target, f.eval c value with
+  | .send target value gas why => match f.eval c target, f.eval c value with
     | some a, some v =>
       if 2^256 ≤ v then .fail .empty else
-      .call (.send a v) none fun _ r => match r with
+      .call (.send a v gas) none fun _ r => match r with
         | .returned _ => next f
         | .failed said => .fail (why.eval p f c said)
     | _, _ => .fail .empty

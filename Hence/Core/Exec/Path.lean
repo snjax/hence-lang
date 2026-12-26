@@ -1006,7 +1006,8 @@ inductive Turn (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase
         Stage c K (U + ((ticket p m).child.gas - b.gasLeft)) all σ t (finishCall (ticket p m) b) hot hs ∧
         σ.var x.id = (if b.exit.success then 1 else 0) ∧ σ.reply x.id = World.Calls.data b.exit ∧
         σ.var (x.id+1) = ((finishCall (ticket p m) b).journal.ledger.code m.target).length ∧
-        σ.world s.vars = (finishCall (ticket p m) b).journal) :
+        σ.world s.vars = (finishCall (ticket p m) b).journal)
+      (full : ∀ e, (Talk.mk p e).Capped none) :
       Turn P asked me φ flow c K U all ρ s p
   /-- A call of a library. Nothing changes that the specification or anybody else could see. If the answer is empty,
   then nobody was there. -/
@@ -1050,8 +1051,8 @@ theorem Turn.back {f : Fact} (h : Turn P asked me φ flow c K U all ρ (s.assume
   | go a b d g h => exact .go a b d ⟨g.sent,g.outer,g.epoch,g.brief,g.aids⟩ h
   | copy a b d e =>
     exact .copy a b d (e.imp id fun ⟨σ,t,hot,hs,x,g,y⟩ => ⟨σ,t,hot,hs,x,⟨g.sent,g.outer,g.epoch,g.brief,g.aids⟩,y⟩)
-  | call w a b z r d e f g i j k l m n o p' q =>
-    exact .call w a b z r d e f g i j k l m n o p' q
+  | call w a b z r d e f g i j k l m n o p' q q' =>
+    exact .call w a b z r d e f g i j k l m n o p' q q'
   | aid a b g m p' d e f => exact .aid a b ⟨g.sent,g.outer,g.epoch,g.brief,rfl⟩ m p' d e f
   | make w a b c z d e f g' g h i j k l m n => exact .make w a b c z d e f g' g h i j k l m n
 
@@ -1587,7 +1588,13 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
       have foreign (e : Event) : P.library ⟨p,e⟩ = none := by
         have : helps.find? (·.pc = p.cpu.pc) = none := by rw [h.at_.pc]; rw [← Option.some.inj out] at plain; exact plain
         exact Package.library_none (aided.others this)
-      refine .call (t := s.pay cost t) (x := pl.sent) (m := pl.message ρ) (hot := false) (hs := hs) foreign ?_ ?_
+      have full (e : Event) : (Talk.mk p e).Capped none := by
+        intro r named
+        unfold Talk.named at named; dsimp only at named
+        rw [(pl.asks h.at_ op here stack).1] at named
+        have same : (pl.message ρ).requested = r := Option.some.inj named
+        rw [← same]; exact rich
+      refine .call (t := s.pay cost t) (x := pl.sent) (m := pl.message ρ) (hot := false) (hs := hs) (full := full) foreign ?_ ?_
         (by change t.aids = _; rw [after]; rfl) rfl scope rfl vars ?_
         (by unfold Placed.message; cases o.static <;> nofun) rfl rfl ?_ ?_ ?_ ?_ ?_ ?_
       · by_cases no : p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < (pl.message ρ).transfer
@@ -1991,6 +1998,8 @@ structure Told (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase
     (∀ t b, v.result = .called t b → P.At asked (account me t.entry) (P.waiting ⟨u,x.during⟩)) ∧
     P.Moves me (blockTime σ.base) (P.doors x.during) u (σ.state x.id) ∧ ((∀ t b, v.result ≠ .called t b) → σ.state x.id = u) ∧
     P.At asked (account me v.after) (P.waiting ⟨σ.state x.id,x.during⟩)
+  /-- The executor makes only calls that pass on all gas. -/
+  full : x.made = none → v.Capped none
 
 inductive Tells (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase) (flow : Spec.Flow) (σ : Val) :
     List Sent → List Sent → List Talk → Prop
@@ -2007,7 +2016,7 @@ theorem Agree.told {n : Nat} (a : Agree n ρ σ) {pre : List Sent} {x : Sent} {v
     (h : Told P asked me φ flow ρ pre x v) : Told P asked me φ flow σ pre x v := by
   simp only [Sent.within,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨⟨⟨lt,target⟩,value⟩,data⟩,_⟩ := ok
-  refine ⟨?_,?_,h.shut,?_⟩
+  refine ⟨?_,?_,h.shut,?_,h.full⟩
   · unfold Sent.asks; rw [a.den target,a.den value,a.mem data]; exact h.asks
   · rw [a.var _ (Nat.lt_of_succ_lt lt),a.var _ lt,a.reply _ (Nat.lt_of_succ_lt lt)]; exact h.answer
   · rw [a.heard_all before,a.base,a.state _ (Nat.lt_of_succ_lt lt)]; exact h.window
@@ -2082,7 +2091,7 @@ structure Arrives (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Ph
     Stage c K (U + ((P.foreign vs).map Talk.used).sum) all σ t r hot hs ∧ t.sent = new.reverse ++ s.sent ∧
     Tells P asked me φ flow σ s.sent.reverse new (P.foreign vs) ∧ Past P σ flow t.sent ∧ Unmet P vs σ s t ∧
     ∀ own k, Alone me (σ.world t.outer) k own → Threads me (ρ.world s.outer) (P.foreign vs) (logged σ new ++ own) k
-  fed : Fed (ρ.frame.gas - U) K (P.foreign vs)
+  fed : Fed (ρ.frame.gas - U) K P.spec.caps (P.foreign vs)
 
 omit H in
 theorem Sym.told.both {m n : Nat} (a : s.told m) (b : s.told n) : s.told (min m n) := by
@@ -2140,6 +2149,9 @@ theorem Arrives.talk {x : Sent} {v : Talk} {vs : List Talk} {r : Process} (forei
     .cons (ag.told (fun y m => Sent.within_more (known.2.1 y (List.mem_reverse.mp m)) more) scope told)
       (by rw [sent,List.reverse_cons] at tells; exact tells),past,
     fun i m => (unmet i m).imp (fun old => aids ▸ old) (fun gone a b => (gone a b).imp fun _ x => ⟨List.mem_cons_of_mem _ x.1,x.2⟩),?_⟩
+  rotate_left 3
+  · refine ⟨?_,by rw [Nat.sub_sub,← agree.frame]; exact fed⟩
+    revert share; cases v.result <;> first | exact fun s => s | exact fun s => .inl s
   · rw [List.map_cons,List.sum_cons,← Nat.add_assoc]; exact stage
   · rw [sent',sent,List.reverse_cons,List.append_assoc]; rfl
   · intro own k a
@@ -2278,7 +2290,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
           (fun some_ => absurd alone some_) fun some_ => absurd alone some_
       have arr := ih (U := U + (Talk.mk p (.created q)).used) stage at' (shown.agree ag) past'
         (fun v mem => fair v (List.mem_cons_of_mem _ mem)) (Package.Served.right (vs := [_]) served)
-      refine .talk (foreign _) ⟨?_,?_,nofun,fun some_ => absurd alone some_⟩ sent aids ag h.told outer (by rw [keep.2.2]; exact logs) ?_ share arr
+      refine .talk (foreign _) ⟨?_,?_,nofun,fun some_ => absurd alone some_,fun e => by rw [made] at e; cases e⟩ sent aids ag h.told outer (by rw [keep.2.2]; exact logs) ?_ share arr
       · rw [made]; dsimp only; rw [keep.1,keep.2.1]; exact makes
       · obtain ⟨rest,top⟩ := word
         rw [made]; exact ⟨q,rest,rfl,top⟩
@@ -2333,7 +2345,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
           (fun v mem => fair v (List.mem_cons_of_mem _ mem)) (Package.Served.right (vs := [_]) served))
       have no := (x a b).1
       rw [eb] at no; contradiction
-    | @call t x m _ _ foreign e sent aids made scope id vars outer plain owner target asks' keep phase share logs after =>
+    | @call t x m _ _ foreign e sent aids made scope id vars outer plain owner target asks' keep phase share logs after full =>
       obtain ⟨b,e,came⟩ : ∃ b, step p = .next (finishCall (ticket p m) b) ∧
           (b = ⟨(ticket p m).suspended.journal,.refused,(ticket p m).child.gas,[]⟩ ∧ beginCall p = .refused (finishCall (ticket p m) b) ∨
             beginCall p = .answered (ticket p m) b) := by
@@ -2381,7 +2393,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
       have arr := ih (U := U + ((ticket p m).child.gas - b.gasLeft)) stage at' (shown.agree ag) past'
         (fun v mem => fair v (List.mem_cons_of_mem _ mem)) (Package.Served.right (vs := [_]) served)
       refine .talk (foreign _) ⟨by rw [made,(keep σ ag stage.wf).1]; exact asks' _,by rw [made]; exact quiet.says ok reply (by rw [size,target]),
-        fun _ t b e => (by rcases quiet.idle with x | ⟨_,_,x⟩ <;> rw [show event = _ from x] at e <;> cases e),fun some_ => ?_⟩ sent aids ag h.told outer
+        fun _ t b e => (by rcases quiet.idle with x | ⟨_,_,x⟩ <;> rw [show event = _ from x] at e <;> cases e),fun some_ => ?_,fun _ => full _⟩ sent aids ag h.told outer
         (by rw [(keep σ ag stage.wf).2]; exact logs) ?_ ?_ ?_
       · obtain ⟨q,k,follows,sends,here⟩ := back some_
         refine ⟨names some_,q,u,k,?_,fun t b e => ?_,by rw [state]; exact .refl _ _,fun _ => state,by
@@ -2435,7 +2447,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
       exact Arrives.helped known_ ag h.told same grow (fun i m => (gone i m).imp id fun x a b => (x a b).2)
         (ih stage (at_.agree ag) (shown.agree ag) (by rw [sent_]; exact ag.past h.sents past)
           (fun v mem => fair v (List.mem_cons_of_mem _ mem)) (Package.Served.right (vs := [_]) served))
-    | @call t x m _ _ foreign e' sent aids made scope id vars outer plain owner target asks' keep phase share logs after =>
+    | @call t x m _ _ foreign e' sent aids made scope id vars outer plain owner target asks' keep phase share logs after full =>
       have e' : Action.enter T = .enter (ticket p m) := by
         rcases e' with e' | ⟨b,_,e',_⟩ | ⟨b,e',_⟩
         · exact e.symm.trans e'
@@ -2478,7 +2490,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
           rw [id,world,at'.body]; exact this
       have arr := ih (U := U + ((ticket p m).child.gas - b.gasLeft)) stage at' (shown.agree ag) past'
         (fun v mem => fair v (List.mem_cons_of_mem _ mem)) (Package.Served.right (vs := [_]) served)
-      refine .talk (foreign _) ⟨by rw [made,(keep σ ag stage.wf).1]; exact asks' _,by rw [made]; exact .inr ⟨_,_,.inl rfl,ok,reply,by rw [size,target]; rfl⟩,?_,fun some_ => ?_⟩ sent aids ag
+      refine .talk (foreign _) ⟨by rw [made,(keep σ ag stage.wf).1]; exact asks' _,by rw [made]; exact .inr ⟨_,_,.inl rfl,ok,reply,by rw [size,target]; rfl⟩,?_,fun some_ => ?_,fun _ => full _⟩ sent aids ag
         h.told outer (by rw [(keep σ ag stage.wf).2]; exact logs) ?_ share arr
       · intro none_ t b e
         cases e

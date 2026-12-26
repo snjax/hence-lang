@@ -154,5 +154,14 @@ example : input (setter {short := true, wide := true}) (called [2^200+5]) = .met
 /-- Calls without the selector of a method stay as they are. -/
 example : input (setter {short := true}) (write 4 (methodID "set(address,bool)")).dropLast = .invalid := by native_decide
 example : input (setter {short := true}) [] = .plain := by native_decide
+/-! A send can name the gas that the code passes, as `transfer` of Solidity does. Only such amounts are exceptions of `Fed`. -/
+def payout (tail : String) : String :=
+  "contract P {\n  constructor() payable {}\n  external pay(to: address) {\n    send(to, 1)" ++ tail ++ "\n  }\n}"
+
+example : (Core.Spec.parse (payout " with 2300 gas")).toOption.map (·.caps) = some [2300] := by native_decide
+example : (Core.Spec.parse (payout "")).toOption.map (·.caps) = some [] := by native_decide
+example : (Core.Spec.parse (payout " with gas")).toOption.map (·.caps) = none := by native_decide
+example : (Core.Spec.parse (payout " with 2300")).toOption.map (·.caps) = none := by native_decide
+example : (Core.Spec.parse (payout " with 2300 gas with 0 gas")).toOption.map (·.caps) = none := by native_decide
 
 end Hence.Core.Abi.Tests

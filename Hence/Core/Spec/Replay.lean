@@ -1050,11 +1050,11 @@ def Step.play (p : Spec) (first : Bool) (c : Ctx) (g : Seat) (next : Seat → Op
         | some none => g.failed .empty
         | none => none
     | _, _, _ => g.failed .empty
-  | .send target value why => match g.frame.eval c target, g.frame.eval c value with
+  | .send target value gas why => match g.frame.eval c target, g.frame.eval c value with
     | some a, some v =>
       if 2^256 ≤ v then g.failed .empty else match g.calls with
         | x :: rest =>
-          if x.request = .send a v ∧ x.window.isNone then match x.reply with
+          if x.request = .send a v gas ∧ x.window.isNone then match x.reply with
             | .returned _ => next {g with calls := rest}
             | .failed said => {g with calls := rest}.failed (why.eval p g.frame c said)
           else none

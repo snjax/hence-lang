@@ -256,8 +256,8 @@ def statement(rng, size=2, kind=None):
         xs = [tree(rng, 2) for _ in range(rng.randint(0, 2))]
         return ["emit", "Paid", "(", *row(xs), ")"], ["emit", "Paid", xs]
     if kind == "send":
-        a, b, (w, why) = tree(rng, 2), tree(rng, 2), reason(rng, True)
-        return ["send", "(", *write(a), ",", *write(b), ")", *w], ["send", a, b, why]
+        a, b, gas, (w, why) = tree(rng, 2), tree(rng, 2), rng.choice([None, None, 0, 2300]), reason(rng, True)
+        return ["send", "(", *write(a), ",", *write(b), ")", *([] if gas is None else ["with", str(gas), "gas"]), *w], ["send", a, b, gas, why]
     if kind == "perform":
         if rng.random() < .3:
             w, t = given(rng)

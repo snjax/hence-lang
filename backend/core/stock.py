@@ -622,6 +622,9 @@ class Stock:
             elif op == "call":
                 self.call(p, st, s, self.scan(rest) | later)
             elif op == "send":
+                if "gas" in s:
+                    raise IRError(f"line {p.line}: a payment with a limit of gas describes code that exists already. The compiler "
+                                  "always passes all gas")
                 self.send(p, st, s, self.scan(rest) | later)
             elif op == "create":
                 self.create(p, st, s, self.scan(rest) | later)

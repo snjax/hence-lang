@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 FILE = ROOT / "docs/reference/hence.ebnf"
 # What stands in the file after // is for readers, also the two rules where a part ends. This is the second one.
-FREE, NAMED = {"value", "from", "to", "of", "pay"}, {"[", ".", "=", "+=", "-="}
+FREE, NAMED = {"value", "from", "to", "of", "pay", "with", "gas"}, {"[", ".", "=", "+=", "-="}
 sys.setrecursionlimit(20000)
 
 # ### Reading the file. A rule becomes a nested tuple:

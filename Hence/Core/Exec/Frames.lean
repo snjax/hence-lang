@@ -183,9 +183,15 @@ theorem Told.sends {flow : Spec.Flow} {pre : List Sent} {x : Sent} {v : Talk} (h
     (q : Spec.Request) (sends : (x.heard σ).Meets q) : P.Sends v q := by
   have asks := h.asks
   cases q with
-  | call | send =>
+  | call =>
     rw [show x.made = none from sends.1] at asks
     exact asks.trans sends.2.symm
+  | send target value gas =>
+    have made : x.made = none := sends.1
+    rw [made] at asks
+    cases gas with
+    | none => exact ⟨asks.trans sends.2.symm,h.full made⟩
+    | some g => exact absurd sends.2 (by simp [Abi.sent])
   | create name inputs args value =>
     rw [show x.made = some name from sends.1] at asks
     obtain ⟨init,known,makes⟩ := asks
@@ -474,7 +480,7 @@ structure Reaches (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Ph
     (∀ i ∈ t.aids, σ.var i ≠ 0 → σ.reply i = [] → ∃ v ∈ vs, P.Deserted v) ∧
     (∀ own k, Alone me (σ.world t.outer) k own →
       Threads me j (P.foreign vs) (logged σ new ++ own) k) ∧ ∀ l ∈ all, l.Settled P (w.doors P)
-  fed : Fed f.gas (P.claim f.data) (P.foreign vs)
+  fed : Fed f.gas (P.claim f.data) P.spec.caps (P.foreign vs)
 
 theorem reaches (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : Open.Entry P asked me j f φ) (path : Open.Path asked (start j f) vs p)
     (fair : Open.Fairly me (P.rules asked me) vs) (served : P.Served vs) : Reaches P asked me φ j f vs p := by

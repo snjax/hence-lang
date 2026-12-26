@@ -48,7 +48,9 @@ structure Outcome where
 
 inductive Request where
   | call (target value : Nat) (method : Signature) (args : List Nat) (trust : Trust)
-  | send (target value : Nat)
+  /-- Ether without calldata. With `gas`, the code names at most this much gas for the other contract, which gets the
+      stipend besides. Without it, the other contract gets all gas that the machine lets go. -/
+  | send (target value : Nat) (gas : Option Nat)
   | create (contract : String) (inputs : List Slot) (args : List Nat) (value : Nat)
   deriving Repr, DecidableEq
 

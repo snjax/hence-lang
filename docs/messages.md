@@ -684,6 +684,34 @@ Here a number has to stand, and this value is a condition, an address or a text.
   }
 ```
 
+### `expected gas`
+
+After `with`, a payment names the gas that existing code passes on, and the word `gas` ends the form. Code of this compiler always
+passes all gas, so there the payment has no `with`.
+
+```diff
+  contract A {
+    external pay(to: address) {
+-     send(to, 1) with 2300
++     send(to, 1)
+    }
+  }
+```
+
+### `a payment with a limit of gas describes code that exists already. The compiler always passes all gas`
+
+`send(to, n) with 2300 gas` describes `transfer` and `send` of Solidity in a contract that someone else compiled. The compiler gives a
+receiver all the gas that is left, so it builds only the payment without `with`.
+
+```diff
+  contract A {
+    external pay(to: address) {
+-     send(to, 1) with 2300 gas
++     send(to, 1)
+    }
+  }
+```
+
 ### `expected a condition`
 
 `require`, `if` and `where` take a comparison or a `bool`. A number does not count as true.

@@ -68,7 +68,7 @@ Function    = "function" name Variables "=" Expression .
 Curve       = "curve" name Variables "=" name "{" { "let" name "=" Expression } Expression "}" .
 Variables   = "(" [ name [ ":" Type ] { "," name [ ":" Type ] } [ "," ] ] ")" .
 Transition  = "transition" TransitionName Parameters Block .
-TransitionName = name - ( "value" | "from" | "to" | "of" ) .
+TransitionName = name - ( "value" | "from" | "to" | "of" | "with" ) .
 Event       = "event" name Inputs .
 Error       = "error" name Inputs .
 
@@ -114,7 +114,7 @@ Use         = TransitionName Arguments .
 Call        = "call" Place "." name Arguments [ "value" Expression ] [ "during" Names ] [ Reason ] .
 Create      = "create" name Arguments [ "value" Expression ] [ Reason ] .
 Reason      = "else" ( string | "its" "reason" | "invalid" | name Arguments ) .
-Payment     = "send" "(" Expression "," Expression ")" [ Reason ]
+Payment     = "send" "(" Expression "," Expression ")" [ "with" number "gas" ] [ Reason ]
             | "receive" Expression "of" Place [ "from" Expression ]
             | "pay" Expression "of" Place [ "to" Expression ] .
 Emit        = "emit" name Arguments .

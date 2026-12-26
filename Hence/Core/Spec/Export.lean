@@ -88,7 +88,8 @@ private def Step.fields : Step → List (String × Json)
   | .emit e args => [("op","emit"),("event",e),("args",list Expr.json args)]
   | .call target m args v trust during why => why.behind [("op","call"),("target",target.json),("method",m.json),
       ("args",list Expr.json args),("value",v.json),("trust",trust.json),("during",list Json.str during)]
-  | .send target v why => why.behind [("op","send"),("target",target.json),("value",v.json)]
+  | .send target v gas why => why.behind (([("op","send"),("target",target.json),("value",v.json)] : List (String × Json)) ++
+      gas.toList.map fun g => ("gas",Lean.toJson g))
   | .create c inputs args v why => why.behind [("op","create"),("contract",c),("inputs",list Slot.json inputs),
       ("args",list Expr.json args),("value",v.json)]
 

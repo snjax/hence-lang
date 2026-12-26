@@ -1,0 +1,8 @@
+// It pays one wei with the gas that `transfer` of Solidity names, so the receiver can do little more than log.
+contract Payout {
+  constructor() payable {}
+
+  external pay(to: address) {
+    send(to, 1) with 2300 gas
+  }
+}

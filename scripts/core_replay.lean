@@ -53,7 +53,8 @@ def request (p : Source) (j : Json) : Read Request := do match ← items j with
   | [.str "call",a,v,sig,trust,args] =>
     let some (sig,trust) := p.calls.lookup (Json.arr #[sig,trust]).compress | throw "no such call in the source"
     return .call (← a.getNat?) (← v.getNat?) sig (← nats args) trust
-  | [.str "send",a,v] => return .send (← a.getNat?) (← v.getNat?)
+  | [.str "send",a,v] => return .send (← a.getNat?) (← v.getNat?) none
+  | [.str "send",a,v,g] => return .send (← a.getNat?) (← v.getNat?) (some (← g.getNat?))
   | [.str "create",name,args,v] =>
     let some inputs := p.creates.lookup (← name.getStr?) | throw "no such creation in the source"
     return .create (← name.getStr?) inputs (← nats args) (← v.getNat?)
