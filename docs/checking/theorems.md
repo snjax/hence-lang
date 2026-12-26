@@ -321,19 +321,57 @@ refute rounding_pays : NoArbitrage PoolRoundedUp first second
 
 ## Read the result
 
-| Result | Meaning |
+The first line about a theorem says what is known. Only `proved`, without anything behind it, has no open question.
+
+| The report says | Meaning |
 | --- | --- |
-| proved | Lean has checked the proof. The report counts what it rests on besides the kernel of Lean, such as results of compiled code. It also shows a history that meets all premises |
-| proved only under the conditions below | Lean has checked the proof, but the theorem may say less than it seems to. The lines with `ONLY IF` say when it does not |
+| proved | Every [check](#what-stands-behind-proved) has confirmed the theorem |
+| proved only under the conditions below | Lean has checked the proof, and at least one other check has not confirmed. Each line with `ONLY IF` names a [condition](#conditions). As long as you do not know that it holds, the theorem may say less than it seems to |
 | false | There are calls that break the statement. Lean has replayed them, so this is certain for the specification |
-| nobody can create the contract, or no history meets its premises, so it says nothing | The proof is right, and the theorem [is about nothing](#theorems-that-say-nothing). Repair the premises or the constructor |
-| its statement has an error | Nothing was checked. Lean cannot read the statement, or it compares an amount with `true`. If you used a word that does not exist, the report lists those that do |
-| a call breaks an invariant | The source has a mistake, so nothing is proved about it. The calls stand at the end of the report |
 | open | Neither a proof nor a counterexample. **That says nothing about whether the statement is true** |
+| rests on an axiom, so it is not proved | Something was assumed without a proof. The report names the axiom and what it says |
+| nobody can create the contract, or no history meets its premises, so it says nothing | The proof is right, and the theorem [is about nothing](#theorems-that-say-nothing). Repair the premises or the constructor |
+| its statement has an error, so nothing was checked | Lean cannot read the statement, or it does not mean what it seems to. If you used a word that does not exist, the report lists those that do |
+| a call breaks an invariant, so nothing is proved | The source has a mistake. The calls stand at the end of the report |
 
-The exit code is 0 if every theorem is proved, 4 if some are proved only under conditions, and 3 if there is anything worse.
+**"This was not shown"** stands in some conditions. The engine could not confirm the point and has not refuted it either, often because the time was over. So it may be true, but do not rely on it.
 
-"Proved" is never the answer because nothing was found. The command has a list of checks, for example that every word of the statement is known, that the source is the one that you see, and that the histories contain every call. Each check that a theorem needs has to confirm. If one gives no answer, the report says `not shown` with the name of the check, the exit code is 4, and `--accept` does not take it.
+The exit code is 0 if every theorem is proved, 4 if some are proved only under conditions, and 3 if there is anything worse. If you know that the conditions of a theorem hold, `--accept NAME` takes them. The report then says `ACCEPTED` in place of `ONLY IF`, and the conditions stay in it. A line with [`not shown`](#what-stands-behind-proved) is not a condition of this kind, and `--accept` leaves it as it is.
+
+### What stands behind "proved"
+
+"Proved" is never the answer because nothing was found. The kernel of Lean has checked the proof, and then each of these checks has to confirm:
+
+| The check | If it finds something |
+| --- | --- |
+| the proof is complete and rests on no axiom | The theorem is open, or it rests on an axiom |
+| the statement has no error | Error |
+| every word of the statement is known | Error. A name in `Hence.` is a definition of yours, or a word such as `h.now.a` is not the one that `hence_import` makes |
+| it speaks about a source of the project, or about none | Error. The specification was written in Lean, and no source stands behind it |
+| a history meets its premises | Condition, or an error if there certainly is no such history |
+| each method or field that it names is in the source | Condition |
+| the report names what it takes for granted | It always answers |
+| h.gain misses nothing here | Condition. This check is only for statements with `h.gain` |
+
+And for each contract that the theorem speaks about, here `Vault`:
+
+| The check | If it finds something |
+| --- | --- |
+| the source of Vault is the text that was read | Error |
+| the constructor of Vault asks nobody | Error, see [refused sources](#sources-that-are-refused) |
+| nobody replaces the code of Vault | Condition |
+| the histories of Vault contain every call | Condition, or an error if a call breaks an invariant |
+
+**`not shown`** with the name of a check means that this check gave no answer at all. The theorem does not count as proved, and `--accept` does not take it. This says nothing about the theorem. It normally is a fault of the command or of a file, so please report it.
+
+A theorem can be proved without naming a source, for example a lemma about numbers. The report then says `speaks about no specification of the project`.
+
+Two more lines belong to a theorem that is proved:
+
+- **`takes for granted`** names what nobody can check here, for example that a token moves exactly the amount of a transfer. If it is wrong for your token, the theorem says nothing about it.
+- **`rests on`** counts the answers of Z3 and cvc5 and the results of compiled code. The kernel of Lean does not check these.
+
+All of this is about the specification. It holds for a contract on the chain only if the report also says [`proved for the bytecode in`](#from-the-specification-to-the-bytecode).
 
 A statement can use definitions of your own. The report names each of them with its file and line, because the theorem says only what they say. Names that begin with `Hence.` belong to the engine and are refused.
 
