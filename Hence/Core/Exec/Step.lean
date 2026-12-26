@@ -1,5 +1,5 @@
 import Hence.Core.Exec.Code
-import Hence.Core.Exec.Range
+import Hence.Core.Exec.Space
 import Hence.Core.Exec.Signed
 
 /-! One symbolic instruction. `symStep` is total: whatever it cannot model
@@ -86,7 +86,7 @@ def nullary (s : Sym) : Nat → Option (W × Nat)
   | 0x42 => some (.time,2)
   | 0x47 => some (.bal s.outer,5)
   | 0x58 => if s.pc < modulus then some (.lit s.pc,2) else none
-  | 0x59 => if 32*words s.mem.size < modulus then some (.lit (32*words s.mem.size),2) else none
+  | 0x59 => if s.flat ∧ 32*words s.mem.size < modulus then some (.lit (32*words s.mem.size),2) else none
   | 0x5f => some (.lit 0,2)
   | _ => none
 
@@ -107,46 +107,74 @@ def Sym.step (s : Sym) (stack : List W) : Sym := {s with pc := s.pc+1, stack}
 
 /-- Here the code needs a number. If the word has few possible values, each of them is followed. -/
 def Sym.pin (s : Sym) (w : W) (why : String) : Move :=
-  match w.split s.path 32 with
+  match w.split s.path variety 32 with
   | some q => .ask (.test q)
   | none => .stuck why
 
-/-- Copy from a read-only buffer. -/
+/-- Few questions that turn an address or a length into a number: which case of an `if` it is, or which of two numbers. -/
+def Sym.near (s : Sym) (w : W) : Option W :=
+  match w.count s.path with
+  | some _ => none
+  | none => w.split s.path 2 32
+
+/-- `k` bytes of a buffer from a known place. Behind its end there are only zeros. -/
+def copied (path : List Fact) (b : Buf) (src : W) (k : Nat) : Option Mem :=
+  match src.count path with
+  | some o => some (Mem.slice [⟨.buf b,o,k⟩] 0 k)
+  | none => match src.seat path with
+    | some (some r,_) => if r = .size b then some (Mem.zeros k) else none
+    | _ => none
+
+/-- Write `d` for the price `cost` and what the memory costs. -/
+def Sym.lay (s : Sym) (cost : Nat) (dst : W) (d : Mem) (rest : List W) : Move :=
+  match s.fill dst d with
+  | some (t,g) => .go (cost+g) 0 ((s.step rest).laid t)
+  | none => s.pin dst "symbolic memory offset"
+
+/-- Copy from a read-only buffer. The length may be unknown. Then the path tells whether it is zero. -/
 def symCopy (s : Sym) (b : Buf) (dst src n : W) (rest : List W) : Move :=
-  match dst.known s.path, src.known s.path, n.known s.path with
-  | some d, some o, some k =>
-    .go (3+3*words k+grow s d k) 0
-      {s.step rest with mem := s.mem.put d (Mem.slice [⟨.buf b,o,k⟩] 0 k)}
-  | some d, none, some k =>
-    -- behind the end there are only zeros
-    if src = .size b then .go (3+3*words k+grow s d k) 0 {s.step rest with mem := s.mem.put d (Mem.zeros k)} else
-    match if k = 32 ∧ b ≠ .code then none else src.split s.path 32 with
+  match (s.near dst).or (s.near n) with
+  | some q => .ask (.test q)
+  | none =>
+  match n.count s.path with
+  | some k =>
+    if k = 0 then .go 3 0 (s.step rest) else
+    match copied s.path b src k with
+    | some d => s.lay (3+3*words k) dst d rest
+    | none =>
+    match if k = 32 ∧ b ≠ .code then none else src.split s.path variety 32 with
     | some q => .ask (.test q)
     | none =>
       -- one word from a place that the input names
-      if k = 32 then .go (3+3*words 32+grow s d 32) 0 {s.step rest with mem := s.mem.put d [⟨.word (.fetch b src),0,32⟩]}
-      else .stuck "symbolic copy range"
-  | none, _, _ => s.pin dst "symbolic copy range"
-  | _, _, none => s.pin n "symbolic copy range"
+      if k = 32 then s.lay (3+3*words k) dst [⟨.word (.fetch b src),0,32⟩] rest else .stuck "symbolic copy range"
+  | none =>
+    if foot s.path (some n) = 0 then .ask (.test n) else
+    match dst.seat s.path with
+    | some x => match s.space.pour s.path x b src n with
+      | some t => .go (3+3*words (peak s.path (some n))+s.space.rise s.path x (peak s.path (some n))) 0 ((s.step rest).laid t)
+      | none => s.pin n "symbolic copy range"
+    | none => s.pin dst "symbolic copy range"
 
 /-- CODECOPY. The bytes of a table are constants, like those of PUSH. -/
 def symCode (c : Code) (s : Sym) (dst src n : W) (rest : List W) : Move :=
-  match dst.known s.path, src.known s.path, n.known s.path with
-  | some d, some o, some k =>
-    if 0 < k ∧ k ≤ 32 ∧ o+k ≤ c.bytes.size then
-      .go (3+3*words k+grow s d k) 0 {s.step rest with mem := s.mem.put d [⟨.word (.lit (c.fetch o k)),32-k,k⟩]}
+  match src.count s.path, n.count s.path with
+  | some o, some k =>
+    if 0 < k ∧ k ≤ 32 ∧ o+k ≤ c.bytes.size then s.lay (3+3*words k) dst [⟨.word (.lit (c.fetch o k)),32-k,k⟩] rest
     else symCopy s .code dst src n rest
-  | _, _, _ => symCopy s .code dst src n rest
+  | _, _ => symCopy s .code dst src n rest
 
 /-- MCOPY. The memory grows over the source as well as over the destination. -/
 def symMove (s : Sym) (dst src n : W) (rest : List W) : Move :=
-  match dst.known s.path, src.known s.path, n.known s.path with
-  | some d, some o, some k =>
-    .go (3+3*words k+grow s (max d o) k) 0
-      {s.step rest with mem := (s.mem.extend o k).put d (s.mem.slice o k)}
-  | none, _, _ => s.pin dst "symbolic copy range"
-  | _, none, _ => s.pin src "symbolic copy range"
-  | _, _, none => s.pin n "symbolic copy range"
+  match ((s.near dst).or (s.near src)).or (s.near n) with
+  | some q => .ask (.test q)
+  | none =>
+  match n.count s.path with
+  | some k => match s.view src k with
+    | some (d,t,g) => match (s.laid t).fill dst d with
+      | some (u,g') => .go (3+3*words k+(g+g')) 0 ((s.step rest).laid u)
+      | none => s.pin dst "symbolic copy range"
+    | none => s.pin src "symbolic copy range"
+  | none => s.pin n "symbolic copy range"
 
 /-- EXP. A power of two is a shift if the exponent is not too large for that. -/
 def symPower (s : Sym) (x y : W) (rest : List W) : Move :=
@@ -163,13 +191,13 @@ def symLog (s : Sym) (count : Nat) (off n : W) (rest : List W) : Move :=
   if rest.length < count then .stuck "log underflow" else
   if .readOnly true ∈ s.path then .stop 0 .fault [] else
   if .readOnly false ∈ s.path then
-    match off.num?, n.num? with
-    | some o, some k =>
-      .go (375+375*count+8*k+grow s o k) 0
-        {s.step (rest.drop count) with
-          mem := s.mem.extend o k
-          logs := ⟨rest.take count,s.mem.slice o k⟩ :: s.logs}
-    | _, _ => .stuck "symbolic log range"
+    match n.count s.path with
+    | some k => match s.view off k with
+      | some (d,t,g) =>
+        .go (375+375*count+8*k+g) 0
+          {(s.step (rest.drop count)).laid t with logs := ⟨rest.take count,d⟩ :: s.logs}
+      | none => .stuck "symbolic log range"
+    | none => .stuck "symbolic log range"
   else .ask .readOnly
 
 def symStore (s : Sym) (k v : W) (rest : List W) : Move :=
@@ -180,9 +208,11 @@ def symStore (s : Sym) (k v : W) (rest : List W) : Move :=
   else .ask .readOnly
 
 def symHalt (s : Sym) (k : Kind) (off n : W) : Move :=
-  match off.num?, n.num? with
-  | some o, some m => if dearest < grow s o m then .stuck tooDear else .stop (grow s o m) k (s.mem.slice o m)
-  | _, _ => .stuck "symbolic return range"
+  match n.count s.path with
+  | some m => match s.view off m with
+    | some (d,_,g) => if dearest < g then .stuck tooDear else .stop g k d
+    | none => .stuck "symbolic return range"
+  | none => .stuck "symbolic return range"
 
 def symJump (c : Code) (s : Sym) (cost : Nat) (d : W) (rest : List W) : Move :=
   match d.known s.path with
@@ -277,6 +307,7 @@ def symAid (o : Outside) (h : Help) (s : Sym) (static : Bool) (gas target i n ou
 as the frame has changed nothing: only views can come back. If methods stay open,
 storage is unknown afterwards, and the writes so far belong to the time before. -/
 def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m : W) (rest : List W) : Move :=
+  if !s.flat then .stuck "a call with memory at computed places" else
   if let some h := o.help s.pc then symAid o h s static gas target i n out m rest else
   if s.fuel.map W.var ≠ some gas then .stuck "a call has to pass on all gas" else
   if !(o.shut s || (static && s.still) || !(o.open_ s).isEmpty) then .stuck (o.ajar s) else
@@ -321,6 +352,7 @@ def mistakes : List String := [strangeChild,strangeAddress,strangeMethod,strange
 calls nobody, so the lock does not matter. -/
 def symMake (c : Code) (o : Outside) (s : Sym) (value i n : W) (rest : List W) : Move :=
   if .readOnly true ∈ s.path then .stuck "a creation in a static call" else
+  if !s.flat then .stuck "a creation with memory at computed places" else
   if .readOnly false ∈ s.path then
     match i.num?, n.num? with
     | some i, some n =>
@@ -354,16 +386,16 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
   | 0x19, a :: r => .go 3 0 (s.step (.mkUn .not a :: r))
   | 0x1d, k :: a :: r => .go 3 0 (s.step (k.sar a :: r))
   | 0x20, off :: n :: r =>
-    match off.num?, n.num? with
-    | some o, some k =>
-      if dearest < 30+6*words k+grow s o k then .stuck tooDear else
-      if longest < k/32 then .stuck "a hash of more than 8192 bytes" else
-      match Mem.toArgs (k/32) (s.mem.slice o k) with
-      | some args =>
-        .go (30+6*words k+grow s o k) 0
-          {s.step (.hash args :: r) with mem := s.mem.extend o k, asks := args :: s.asks}
-      | none => .stuck "hash of partial words or of too many"
-    | _, _ => .stuck "symbolic hash range"
+    match n.count s.path with
+    | some k => match s.view off k with
+      | some (d,t,g) =>
+        if dearest < 30+6*words k+g then .stuck tooDear else
+        if longest < k/32 then .stuck "a hash of more than 8192 bytes" else
+        match Mem.toArgs (k/32) d with
+        | some args => .go (30+6*words k+g) 0 {(s.step (.hash args :: r)).laid t with asks := args :: s.asks}
+        | none => .stuck "hash of partial words or of too many"
+      | none => .stuck "symbolic hash range"
+    | none => .stuck "symbolic hash range"
   | 0x35, off :: r =>
     match off.num? with
     | some o => .go 3 0 (s.step (.word .data o :: r))
@@ -376,20 +408,22 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     | [] => .stuck "code of an unknown address"
   | 0x50, _ :: r => .go 2 0 (s.step r)
   | 0x51, off :: r =>
-    match off.num? with
-    | some o =>
-      match (s.mem.slice o 32).toWord with
-      | some w => .go (3+grow s o 32) 0 {s.step (w :: r) with mem := s.mem.extend o 32}
-      | none => .stuck "load of a partial word"
-    | none => .stuck "symbolic memory offset"
+    match s.near off with
+    | some q => .ask (.test q)
+    | none => match s.view off 32 with
+      | some (d,t,g) =>
+        match d.toWord with
+        | some w => .go (3+g) 0 ((s.step (w :: r)).laid t)
+        | none => .stuck "load of a partial word"
+      | none => s.pin off "symbolic memory offset"
   | 0x52, off :: v :: r =>
-    match off.num? with
-    | some o => .go (3+grow s o 32) 0 {s.step r with mem := s.mem.put o [⟨.word v,0,32⟩]}
-    | none => .stuck "symbolic memory offset"
+    match s.near off with
+    | some q => .ask (.test q)
+    | none => s.lay 3 off [⟨.word v,0,32⟩] r
   | 0x53, off :: v :: r =>
-    match off.known s.path with
-    | some o => .go (3+grow s o 1) 0 {s.step r with mem := s.mem.put o [⟨.word v,31,1⟩]}
-    | none => s.pin off "symbolic memory offset"
+    match s.near off with
+    | some q => .ask (.test q)
+    | none => s.lay 3 off [⟨.word v,31,1⟩] r
   | 0x54, k :: r =>
     .go (if k ∈ s.warm then 100 else 2100) 0
       {s.step (s.writes.load s.path (.sel s.epoch) k :: r) with warm := k :: s.warm}

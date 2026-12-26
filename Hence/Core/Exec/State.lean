@@ -49,6 +49,10 @@ structure Sym where
   pc : Nat := 0
   stack : List W := []
   mem : Mem := []
+  /-- The parts of the memory behind `mem`, at places that are not literals. The newest comes first. -/
+  high : List Room := []
+  /-- Something unknown follows the memory. -/
+  loose : Bool := false
   writes : Writes := []
   twrites : Writes := []
   warm : List W := []
@@ -121,7 +125,7 @@ structure At (ρ : Val) (s : Sym) (p : Process) : Prop where
   env : p.env = {ρ.frame with gas := p.env.gas}
   pc : p.cpu.pc = s.pc
   stack : p.cpu.stack = s.stack.map (W.den ρ)
-  mem : p.cpu.memory = s.mem.den ρ
+  mem : Lay ρ s.mem s.high s.loose p.cpu.memory
   ret : p.returnData = s.returned ρ
   links : Links ρ s p.journal
 
@@ -141,6 +145,9 @@ def Src.within (n : Nat) : Src → Bool
 
 def Mem.within (n : Nat) (m : Mem) : Bool := m.all (·.src.within n)
 
+def Room.within (n : Nat) (r : Room) : Bool :=
+  r.root.all (W.within n) && r.buf.within n && r.off.within n && r.len.within n && r.mem.within n
+
 def Writes.within (n : Nat) (ws : Writes) : Bool :=
   ws.all fun (k,v) => k.within n && v.within n
 
@@ -156,7 +163,7 @@ def Fact.within (n : Nat) : Fact → Bool
   | .law _ args => args.all (W.within n)
 
 def Sym.within (n : Nat) (s : Sym) : Bool :=
-  s.aids.all (· < n) && s.stack.all (W.within n) && s.mem.within n && s.writes.within n && s.twrites.within n &&
+  (s.high.all (Room.within n) && s.aids.all (· < n)) && s.stack.all (W.within n) && s.mem.within n && s.writes.within n && s.twrites.within n &&
   s.warm.all (W.within n) && s.logs.all (SLog.within n) && s.path.all (Fact.within n) &&
   (match s.ret with | none => true | some i => i < n) && s.epoch < n && s.outer < n && s.asks.all (W.within n) &&
   s.sent.all (Sent.within n)
@@ -195,6 +202,35 @@ theorem Agree.mem (h : Agree n ρ σ) {m : Mem} (ok : m.within n = true) :
     | word w => rw [e] at ok; exact congrArg (write 32) (h.den ok.1)
     | buf b => rw [e] at ok; exact h.buf ok.1
     | zero => rfl
+
+theorem Agree.lay (h : Agree n ρ σ) {m : Mem} {hs : List Room} {loose : Bool} {b : EVM.Bytes}
+    (ok : m.within n = true) (all : hs.all (Room.within n) = true) (l : Lay ρ m hs loose b) : Lay σ m hs loose b := by
+  have root {r : Room} (ok : r.within n = true) (k : Nat) : placeDen σ (r.root,k) = placeDen ρ (r.root,k) := by
+    simp only [Room.within,Bool.and_eq_true] at ok
+    unfold placeDen rootDen
+    cases e : r.root with
+    | none => rfl
+    | some w => have := ok.1.1.1.1; rw [e] at this; dsimp only; rw [h.den this]
+  have last {hs : List Room} (all : hs.all (Room.within n) = true) :
+      placeDen σ (lastPos m hs) = placeDen ρ (lastPos m hs) := by
+    cases hs with
+    | nil => rfl
+    | cons r rs => exact root (List.all_eq_true.mp all r List.mem_cons_self) _
+  have rooms {hs : List Room} (all : hs.all (Room.within n) = true) (l : Rooms ρ m b hs) : Rooms σ m b hs := by
+    induction hs with
+    | nil => change BytesAt b 0 _; rw [h.mem ok]; exact l
+    | cons r rs ih =>
+      simp only [List.all_cons,Bool.and_eq_true] at all
+      have own := all.1
+      simp only [Room.within,Bool.and_eq_true] at own
+      obtain ⟨⟨⟨⟨_,b_⟩,o_⟩,l_⟩,m_⟩ := own
+      obtain ⟨a,b,c,d,e⟩ := l
+      refine ⟨ih all.2 a,?_,?_,?_,?_⟩
+      · rw [last all.2,root all.1,h.den l_]; exact b
+      · rw [last all.2,h.buf b_,h.den o_,h.den l_]; exact c
+      · rw [last all.2,root all.1,h.den l_]; exact d
+      · rw [root all.1,h.mem m_]; exact e
+  exact ⟨rooms all l.rooms,by rw [last all]; exact l.size,by rw [last all]; exact l.whole⟩
 
 theorem Agree.words (h : Agree n ρ σ) {ws : List W} (ok : ws.all (W.within n) = true) :
     ws.map (W.den σ) = ws.map (W.den ρ) :=
@@ -306,7 +342,7 @@ theorem Agree.at_ (h : Agree n ρ σ) (ok : s.within n = true) (r : At ρ s p) :
   · rw [h.frame]; exact r.env
   · exact r.pc
   · rw [h.words st.2]; exact r.stack
-  · rw [h.mem mm]; exact r.mem
+  · exact h.lay mm st.1.1 r.mem
   · rw [r.ret]
     unfold Sym.returned
     split

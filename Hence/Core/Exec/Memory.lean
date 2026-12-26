@@ -577,4 +577,73 @@ theorem Mem.toArgs_den {ρ : Val} (wf : ρ.WF) {n : Nat} {m : Mem} {w : W}
     obtain ⟨a,ha,b,hb,rfl⟩ := h
     rw [W.bytes,ih hb,← toWord_den wf ha,take_den,drop_den,List.take_append_drop]
 
+
+/-! ### Places that are not literals
+
+A compiled contract copies constructor arguments, answers and strings of any length, and what it writes next stands
+behind them. So the memory has a first part with literal offsets, and rooms behind it. -/
+
+/-- A part of the memory that begins at `root + lit`. Between the part before it and this one there are `len` bytes of
+a buffer from the offset `off` on, and then zeros, unless the room is not `clean`. -/
+structure Room where
+  root : Option W
+  lit : Nat
+  buf : Buf := .data
+  off : W := .lit 0
+  len : W := .lit 0
+  clean : Bool := true
+  mem : Mem := []
+  deriving DecidableEq, Repr, Hashable
+
+/-- A root and a literal distance from it. -/
+abbrev MemPos := Option W × Nat
+
+def rootDen (ρ : Val) : Option W → Nat
+  | none => 0
+  | some w => w.den ρ
+
+def placeDen (ρ : Val) (x : MemPos) : Nat := rootDen ρ x.1 + x.2
+
+/-- The place where the last part ends. The newest room comes first. -/
+def lastPos (m : Mem) : List Room → MemPos
+  | [] => (none,m.size)
+  | r :: _ => (r.root,r.lit+r.mem.size)
+
+omit H in
+/-- These bytes stand at `k`. -/
+def BytesAt (b : Bytes) (k : Nat) (xs : Bytes) : Prop := ∀ i, i < xs.length → b[k+i]? = xs[i]?
+
+def Rooms (ρ : Val) (m : Mem) (b : Bytes) : List Room → Prop
+  | [] => BytesAt b 0 (m.den ρ)
+  | r :: rs => Rooms ρ m b rs ∧ placeDen ρ (lastPos m rs) + r.len.den ρ ≤ placeDen ρ (r.root,r.lit) ∧
+      BytesAt b (placeDen ρ (lastPos m rs)) (slice (ρ.buf r.buf) (r.off.den ρ) (r.len.den ρ)) ∧
+      (r.clean = true → ∀ i, placeDen ρ (lastPos m rs) + r.len.den ρ ≤ i → i < placeDen ρ (r.root,r.lit) → b[i]? = some 0) ∧
+      BytesAt b (placeDen ρ (r.root,r.lit)) (r.mem.den ρ)
+
+/-- What the symbolic memory says about the bytes. If it is `loose`, then something unknown follows. -/
+structure Lay (ρ : Val) (m : Mem) (hs : List Room) (loose : Bool) (b : Bytes) : Prop where
+  rooms : Rooms ρ m b hs
+  size : placeDen ρ (lastPos m hs) ≤ b.length
+  whole : loose = false → b.length = placeDen ρ (lastPos m hs)
+
+omit H in
+theorem BytesAt.eq {b xs : Bytes} (h : BytesAt b 0 xs) (len : b.length = xs.length) : b = xs := by
+  apply List.ext_getElem?
+  intro i
+  by_cases lt : i < xs.length
+  · rw [← h i lt,Nat.zero_add]
+  · rw [List.getElem?_eq_none (by omega),List.getElem?_eq_none (by omega)]
+
+omit H in
+theorem BytesAt.self (b : Bytes) : BytesAt b 0 b := fun i _ => by rw [Nat.zero_add]
+
+/-- Without rooms the memory is known exactly. -/
+theorem Lay.flat {ρ : Val} {m : Mem} {b : Bytes} (h : Lay ρ m [] false b) : b = m.den ρ :=
+  BytesAt.eq h.rooms (by rw [h.whole rfl,Mem.den_length]; exact Nat.zero_add _)
+
+theorem Lay.of {ρ : Val} {m : Mem} {b : Bytes} (h : b = m.den ρ) : Lay ρ m [] false b := by
+  subst h
+  have len : placeDen ρ (lastPos m []) = (m.den ρ).length := by rw [Mem.den_length]; exact Nat.zero_add _
+  exact ⟨BytesAt.self _,Nat.le_of_eq len,fun _ => len.symm⟩
+
 end Hence.Core.Exec

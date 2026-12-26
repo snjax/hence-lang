@@ -183,8 +183,10 @@ theorem Crafted.returns (h : Crafted c o s i n) {v : W} {r : List W} (at_ : At �
       change w :: r.map (W.den ρ) = W.den σ (.var s.vars) :: r.map (W.den σ)
       rw [W.den,word,agree.words rest]
     · rw [done.cpu]
-      change EVM.Storage.extend p.cpu.memory h.off h.size = (s.mem.extend h.off h.size).den σ
-      rw [Mem.extend_den,agree.mem mem,← at_.mem]
+      change Lay σ (s.mem.extend h.off h.size) s.high s.loose (EVM.Storage.extend p.cpu.memory h.off h.size)
+      rw [(Sym.flat_eq h.flat).1,(Sym.flat_eq h.flat).2]
+      refine Lay.of ?_
+      rw [Mem.extend_den,agree.mem mem,← at_.flat_mem h.flat]
     · exact reply.symm
     · constructor
       · change _ = (σ.world s.vars).ledger.code; rw [world]

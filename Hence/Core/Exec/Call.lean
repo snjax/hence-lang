@@ -69,6 +69,7 @@ theorem symSpecial_dials {m : Move} (remote : m.dials) {n : Nat} {st : List W} (
     try unfold symCode at h
     try unfold symCopy at h
     try unfold symMove at h
+    try unfold Sym.lay at h
     try unfold symPower at h
     try unfold symStore at h
     try unfold symHalt at h
@@ -125,6 +126,7 @@ structure Placed (o : Operands) (s : Sym) (cost : Nat) (t : Sym) where
   fuel : ∃ x, s.fuel = some x ∧ o.gas = .var x
   closed : o.outside.shut s = true ∨ o.static = true ∧ s.still = true ∨ o.outside.open_ s ≠ []
   pays : o.static = true ∨ o.value.num? = some 0 ∨ .readOnly false ∈ s.path
+  flat : s.flat = true
 
 namespace Placed
 variable {o : Operands} (h : Placed o s cost t)
@@ -157,6 +159,10 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
     ∃ p : Placed o s cost t, cost = p.price ∧ t = p.after ∧ o.outside.help s.pc = none := by
   unfold Operands.run symCall at h
   split at h
+  · contradiction
+  next flat =>
+  have flat : s.flat = true := by simpa using flat
+  split at h
   · unfold symAid at h
     dsimp only at h
     repeat' first
@@ -185,7 +191,7 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
     rw [Nat.mul_div_cancel_left k (by decide)] at h
     simp only [Move.call.injEq] at h
     obtain ⟨rfl,rfl⟩ := h
-    refine ⟨⟨i,n,out,k,hi,hn,ho,hm,?_,?_,?_⟩,rfl,rfl,Option.eq_none_iff_forall_ne_some.mpr fun a e => here a e⟩
+    refine ⟨⟨i,n,out,k,hi,hn,ho,hm,?_,?_,?_,flat⟩,rfl,rfl,Option.eq_none_iff_forall_ne_some.mpr fun a e => here a e⟩
     · cases e : s.fuel with
       | none => rw [e] at fuel; exact absurd nofun fuel
       | some x => rw [e] at fuel; exact ⟨x,rfl,by simpa [eq_comm] using fuel⟩
@@ -234,6 +240,10 @@ theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
     (h : o.run s = .aid cost guard law args t) : Nonempty (Helped o s cost guard law args t) := by
   unfold Operands.run symCall at h
   split at h
+  · contradiction
+  next flat =>
+  have flat : s.flat = true := by simpa using flat
+  split at h
   case h_2 =>
     repeat' first
       | contradiction
@@ -277,7 +287,7 @@ theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
       | false => rw [x] at closed; exact .inr (by simpa using closed)
     have own {k : Nat} : k + 2600 + (if o.static || o.value.num? = some 0 then 0 else 34000) = k + 2600 := by
       rw [static]; rfl
-    refine ⟨a,⟨i,_,out,a.outputs,hi,hn,ho,hm,?_,closed.imp id fun x => .inl ⟨static,x⟩,.inl static⟩,here,static,some_,
+    refine ⟨a,⟨i,_,out,a.outputs,hi,hn,ho,hm,?_,closed.imp id fun x => .inl ⟨static,x⟩,.inl static,flat⟩,here,static,some_,
       Decidable.not_not.mp target,closed,rfl,short,rfl,found,rfl,?_,?_,rfl⟩
     · cases e : s.fuel with
       | none => rw [e] at fuel; exact absurd nofun fuel
@@ -373,9 +383,16 @@ theorem parsed {b : UInt8} (op : b.toNat = o.opcode) :
   rw [op]
   cases x : o.static <;> simp only [Bool.false_eq_true,↓reduceIte,List.map_cons,a,c,d,e] <;> rfl
 
+include h in
+omit H in
+theorem after_flat [Hash] {u : Sym} {σ : Val} (b : EVM.Bytes) (high : u.high = s.high) (loose : u.loose = s.loose) :
+    Lay σ u.mem u.high u.loose b ↔ b = u.mem.den σ := by
+  rw [high,loose,(Sym.flat_eq h.flat).1,(Sym.flat_eq h.flat).2]
+  exact ⟨Lay.flat,Lay.of⟩
+
 theorem memory_eq (at_ : At ρ s p) : (h.message ρ).memorySize p.cpu.memory = h.memory := by
   unfold Message.memorySize memory
-  rw [at_.mem,Mem.den_length]
+  rw [at_.flat_mem h.flat,Mem.den_length]
   rfl
 
 theorem transfer_eq : (h.message ρ).transfer = if o.static then 0 else o.value.den ρ := by
@@ -384,7 +401,7 @@ theorem transfer_eq : (h.message ρ).transfer = if o.static then 0 else o.value.
 
 theorem overhead_le (at_ : At ρ s p) : overhead p (h.message ρ) ≤ h.least := by
   unfold overhead least
-  rw [h.memory_eq at_,at_.mem,Mem.den_length,h.transfer_eq]
+  rw [h.memory_eq at_,at_.flat_mem h.flat,Mem.den_length,h.transfer_eq]
   dsimp only
   have free : (o.static || decide (o.value.num? = some 0)) = true →
       (if o.static = true then 0 else o.value.den ρ) = 0 := by
@@ -445,7 +462,7 @@ theorem asks (at_ : At ρ s p) {b : UInt8} (op : b.toNat = o.opcode)
   · rw [here,at_.stack,st,Option.getD_some,h.parsed op]
   · rw [h.memory_eq at_]
     change _ = ((s.mem.slice 0 h.memory).slice h.i h.n).den ρ
-    rw [Mem.slice_den,Mem.slice_den,at_.mem]
+    rw [Mem.slice_den,Mem.slice_den,at_.flat_mem h.flat]
 
 end Placed
 
@@ -731,8 +748,9 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
     · rw [done]
       change (if b.exit.success then 1 else 0) :: o.rest.map (W.den ρ) = W.den σ (.var s.vars) :: o.rest.map (W.den σ)
       rw [W.den,ok,agree.words rest]
-    · change _ = ((s.mem.slice 0 h.memory).put h.out (heard s.vars h.words)).den σ
-      rw [Mem.put_den,Mem.slice_den,agree.mem mem,← at_.mem]
+    · refine (h.after_flat (u := h.after) _ rfl rfl).mpr ?_
+      change _ = ((s.mem.slice 0 h.memory).put h.out (heard s.vars h.words)).den σ
+      rw [Mem.put_den,Mem.slice_den,agree.mem mem,← at_.flat_mem h.flat]
       by_cases none_ : h.words = 0
       · rw [none_,memory_,none_]; rfl
       · have fit := h.fits none_
@@ -903,8 +921,9 @@ theorem quiet_returns {a : Help} {args : List W} (at_ : At ρ s p) (wf : ρ.WF) 
     · rw [done]
       change (if b.exit.success then 1 else 0) :: o.rest.map (W.den ρ) = W.den σ (.var s.vars) :: o.rest.map (W.den σ)
       rw [W.den,ok,agree.words rest]
-    · change _ = ((s.mem.slice 0 h.memory).put h.out (heard s.vars h.words)).den σ
-      rw [Mem.put_den,Mem.slice_den,agree.mem mem,← at_.mem]
+    · refine (h.after_flat (u := h.quiet a args) _ rfl rfl).mpr ?_
+      change _ = ((s.mem.slice 0 h.memory).put h.out (heard s.vars h.words)).den σ
+      rw [Mem.put_den,Mem.slice_den,agree.mem mem,← at_.flat_mem h.flat]
       by_cases none_ : h.words = 0
       · rw [none_,memory_,none_]; rfl
       · have fit := h.fits none_

@@ -40,6 +40,7 @@ structure Same (s t : Sym) : Prop where
   brief : ∃ more, t.twrites = more ++ s.twrites
   aids : t.aids = s.aids
 
+set_option maxHeartbeats 800000 in
 private theorem special_go {cost guard n : Nat} {st : List W} (h : symSpecial c s n st = .go cost guard t) :
     (Same s t ∧ t.fuel = s.fuel) ∧ n ≠ 0xf1 ∧ n ≠ 0xf4 ∧ n ≠ 0xfa := by
   unfold symSpecial at h
@@ -48,6 +49,7 @@ private theorem special_go {cost guard n : Nat} {st : List W} (h : symSpecial c 
     try unfold symCode at h
     try unfold symCopy at h
     try unfold symMove at h
+    try unfold Sym.lay at h
     try unfold symPower at h
     try unfold symStore at h
     try unfold symHalt at h
@@ -83,6 +85,21 @@ theorem symStep_byte (h : ∀ why, symStep c s ≠ .stuck why) : ∃ b, c.bytes[
   · exact absurd rfl (h _)
   · next b e => exact ⟨b,e⟩
 
+theorem symCall_dials {o : Outside} {static : Bool} {g a v i n out m : W} {r : List W} :
+    (∃ why, symCall o s static g a v i n out m r = .stuck why) ∨
+      ∃ k : Move, k.dials ∧ symCall o s static g a v i n out m r = k := by
+  by_cases flat : s.flat = true
+  · unfold symCall
+    rw [flat]
+    simp only [Bool.not_true,Bool.false_eq_true,↓reduceIte]
+    repeat' first
+      | exact .inl ⟨_,rfl⟩
+      | exact .inr ⟨.call _ _,trivial,rfl⟩
+      | exact .inr ⟨.aid _ _ _ _ _,trivial,rfl⟩
+      | (unfold symAid; dsimp only)
+      | split
+  · exact .inl ⟨_,by unfold symCall; rw [show s.flat = false by simpa using flat]; rfl⟩
+
 set_option maxHeartbeats 800000 in
 /-- A call instruction is never executed as anything else. -/
 theorem symStep_remote {b : UInt8} (at_ : c.bytes[s.pc]? = some b)
@@ -96,14 +113,10 @@ theorem symStep_remote {b : UInt8} (at_ : c.bytes[s.pc]? = some b)
   rcases op with op | op | op <;> rw [op] <;> unfold symSpecial <;>
     (split
      all_goals
-      try unfold symCall
-      try dsimp only
       repeat' first
         | exact .inl ⟨_,rfl⟩
-        | exact .inr ⟨.call _ _,trivial,rfl⟩
-        | exact .inr ⟨.aid _ _ _ _ _,trivial,rfl⟩
+        | exact symCall_dials
         | contradiction
-        | (unfold symAid; dsimp only)
         | split)
 
 theorem symStep_hash {b : UInt8} (at_ : c.bytes[s.pc]? = some b) (op : b.toNat = 0x20) {cost : Nat}
@@ -120,6 +133,7 @@ theorem symStep_hash {b : UInt8} (at_ : c.bytes[s.pc]? = some b) (op : b.toNat =
     try unfold symCode at h
     try unfold symCopy at h
     try unfold symMove at h
+    try unfold Sym.lay at h
     try unfold symPower at h
     try unfold symStore at h
     try unfold symHalt at h
@@ -134,8 +148,8 @@ theorem symStep_hash {b : UInt8} (at_ : c.bytes[s.pc]? = some b) (op : b.toNat =
       | split at h
 
 theorem symStep_sha3 {b : UInt8} (at_ : c.bytes[s.pc]? = some b) (op : b.toNat = 0x20) :
-    (∃ why, symStep c s = .stuck why) ∨ ∃ off n r o k args t, s.stack = off :: n :: r ∧ off.num? = some o ∧
-      n.num? = some k ∧ symStep c s = .go (30+6*words k+grow s o k) 0 t ∧ t.stack = .hash args :: r := by
+    (∃ why, symStep c s = .stuck why) ∨ ∃ off n r k d sp g args t, s.stack = off :: n :: r ∧ n.count s.path = some k ∧
+      s.view off k = some (d,sp,g) ∧ symStep c s = .go (30+6*words k+g) 0 t ∧ t.stack = .hash args :: r := by
   have to : symStep c s = symSpecial c s b.toNat s.stack := by
     unfold symStep
     rw [at_]
@@ -144,24 +158,27 @@ theorem symStep_sha3 {b : UInt8} (at_ : c.bytes[s.pc]? = some b) (op : b.toNat =
   match s.stack with
   | [] | [_] => exact .inl ⟨_,rfl⟩
   | off :: n :: r =>
-    rw [show symSpecial c s 0x20 (off :: n :: r) = match off.num?, n.num? with
-      | some o, some k =>
-        if dearest < 30+6*words k+grow s o k then .stuck tooDear else
-        if longest < k/32 then .stuck "a hash of more than 8192 bytes" else
-        match Mem.toArgs (k/32) (s.mem.slice o k) with
-        | some args =>
-          .go (30+6*words k+grow s o k) 0
-            {s.step (.hash args :: r) with mem := s.mem.extend o k, asks := args :: s.asks}
-        | none => .stuck "hash of partial words or of too many"
-      | _, _ => .stuck "symbolic hash range" from rfl]
+    rw [show symSpecial c s 0x20 (off :: n :: r) = match n.count s.path with
+      | some k => match s.view off k with
+        | some (d,t,g) =>
+          if dearest < 30+6*words k+g then .stuck tooDear else
+          if longest < k/32 then .stuck "a hash of more than 8192 bytes" else
+          match Mem.toArgs (k/32) d with
+          | some args => .go (30+6*words k+g) 0 {(s.step (.hash args :: r)).laid t with asks := args :: s.asks}
+          | none => .stuck "hash of partial words or of too many"
+        | none => .stuck "symbolic hash range"
+      | none => .stuck "symbolic hash range" from rfl]
     split
-    · next o k ho hk =>
+    · next k hk =>
       split
-      · exact .inl ⟨_,rfl⟩
-      split
-      · exact .inl ⟨_,rfl⟩
-      split
-      · next args _ => exact .inr ⟨off,n,r,o,k,args,_,rfl,ho,hk,rfl,rfl⟩
+      · next d sp g e =>
+        split
+        · exact .inl ⟨_,rfl⟩
+        split
+        · exact .inl ⟨_,rfl⟩
+        split
+        · next args _ => exact .inr ⟨off,n,r,k,d,sp,g,args,_,rfl,hk,e,rfl,rfl⟩
+        · exact .inl ⟨_,rfl⟩
       · exact .inl ⟨_,rfl⟩
     · exact .inl ⟨_,rfl⟩
 
@@ -631,11 +648,11 @@ theorem Stage.land {K U : Nat} {all : List Leaf} {hot : Bool} {hs : List Loop}
     have kept' : Kept ρ g.from_ := h.kept.grow ep.symm ⟨[],ts.symm⟩
     have kept' : Kept (ρ.land g.from_.vars g.cut.vars p) g.from_ := ag.kept made.before kept'
     refine ⟨g.from_.vars,_,g.head,true,g :: outer,ag,⟨by rw [out]; exact inOuter,
-      fun x m => List.all_eq_true.mp inSent x (sent ▸ m),fun i m => of_decide_eq_true (List.all_eq_true.mp inAids i (aids ▸ m))⟩,
+      fun x m => List.all_eq_true.mp inSent x (sent ▸ m),fun i m => of_decide_eq_true (List.all_eq_true.mp inAids.2 i (aids ▸ m))⟩,
       ⟨sent'.trans sent.symm,outer'.trans out.symm,epoch'.trans ep.symm,⟨[],brief'⟩,aids'⟩,rfl,
       ⟨again,wf',path',Nat.lt_of_lt_of_le pos more,here,?_,h.most,made.cost,by rw [fuel']; nofun,
         by rw [outer']; exact Nat.lt_of_lt_of_le inOuter more,kept'.grow epoch' ⟨[],brief'.trans ts⟩,?_,?_,?_,h.bound,?_,?_,h.pays.agree ag,
-        h.excused.agree ag (fun i m => of_decide_eq_true (List.all_eq_true.mp inAids i (aids ▸ m))) aids' more (Nat.le_refl _)⟩⟩
+        h.excused.agree ag (fun i m => of_decide_eq_true (List.all_eq_true.mp inAids.2 i (aids ▸ m))) aids' more (Nat.le_refl _)⟩⟩
     · have ⟨_,same⟩ := rest.agree ag
       rw [slack_runs runs,rank,same]; exact gas
     · rw [outer',ag.world _ inOuter,← out]; exact h.sized
@@ -1425,7 +1442,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
       have fee : LocalCreate.cost p.cpu.memory k.off k.size = cost := by
         rw [price]
         change 32000 + EVM.expand p.cpu.memory k.off k.size + _ = 32000 + grow s k.off k.size + _
-        rw [h.at_.grow]
+        rw [h.at_.grow k.flat]
       have cap : max s.need (s.cost+cost) ≤ K + slack ρ hs := by
         obtain ⟨σ,ag,wf',path',le⟩ := make_some act ok.1 wf path pos
         have ⟨loops,same⟩ := loops_ (u := s.pay cost t) ag le
@@ -1587,22 +1604,23 @@ theorem Stage.hashes (img : c.For (image p)) {b : EVM.Bytes} (q : Storage.questi
     obtain ⟨b,byte⟩ := symStep_byte (c := c) (s := s) (by intro w e; rw [e] at run; contradiction)
     have here : (image p)[p.cpu.pc]? = some b := by rw [h.at_.pc]; exact img.at_ byte
     rw [here] at tag
-    rcases symStep_sha3 byte tag with ⟨_,e⟩ | ⟨off,k,r,o,w,args,t,st,ho,hk,e,top⟩ <;> rw [e] at run
+    rcases symStep_sha3 byte tag with ⟨_,e⟩ | ⟨off,k,r,w,d,sp,g,args,t,st,hk,seen,e,top⟩ <;> rw [e] at run
     · contradiction
     dsimp only at run
     split at run <;> try contradiction
     next wide =>
     have stk : p.cpu.stack = off.den ρ :: k.den ρ :: r.map (W.den ρ) := by rw [h.at_.stack,st]; rfl
     have act := step_sha3 (by unfold opcode; rw [here]; exact tag) stk
-    rw [num_den (ρ := ρ) ho,num_den (ρ := ρ) hk,h.at_.grow,advance] at act
+    have price := (Sym.view_den wf path (s := s) h.at_.mem seen).2.2
+    rw [W.count_den wf path hk,advance] at act
     split at act
     · next low =>
       refine .inl ⟨act,?_⟩
       obtain ⟨σ,ag,wf',path',pos',mono,_,need_,_⟩ :=
-        tidy_step (s := s.charge (30+6*words w+grow s o w) 0 t) wf path pos
+        tidy_step (s := s.charge (30+6*words w+g) 0 t) wf path pos
       have ⟨loops,equal⟩ := h.loops.agree ag
       have cap := equal ▸ reach run sub wf' path' pos' h.bound (loops.more mono) (h.pays.agree ag)
-      have need_ : (s.charge (30+6*words w+grow s o w) 0 t).tidy.need = max s.need (s.cost+max _ 0) := need_
+      have need_ : (s.charge (30+6*words w+g) 0 t).tidy.need = max s.need (s.cost+max _ 0) := need_
       have wide := wide.1
       rw [top,List.length_cons] at wide
       simp only [List.length_cons,List.length_map] at low

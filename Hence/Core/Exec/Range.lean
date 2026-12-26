@@ -663,23 +663,23 @@ def variety : Nat := 256
 /-- A question that brings `w` nearer to a number, if it has few possible values: which one of two words it is, or
 whether it is the least number that the path still allows. Every answer makes the interval smaller, so the last number
 needs no question. Nothing depends on the choice, since both answers are followed. -/
-def W.split (path : List Fact) : Nat → W → Option W
+def W.split (path : List Fact) (many : Nat := variety) : Nat → W → Option W
   | 0, _ => none
   | n+1, w =>
     let r := w.range path 8
     if r.1 = r.2 then none else
     let part := match w with
-      | .bin _ a b => match split path n a with
+      | .bin _ a b => match split path many n a with
         | some q => some q
-        | none => split path n b
-      | .un _ a => split path n a
+        | none => split path many n b
+      | .un _ a => split path many n a
       | .ite c .. => some c
       | .var i => match named path i with
-        | some x => split path n x
+        | some x => split path many n x
         | none => none
       | _ => none
     match part with
     | some q => some q
-    | none => if r.2-r.1 < variety then some (.bin .eq (.lit r.1) w) else none
+    | none => if r.2-r.1 < many then some (.bin .eq (.lit r.1) w) else none
 
 end Hence.Core.Exec

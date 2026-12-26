@@ -134,7 +134,7 @@ def memoryPart : Nat → List Site → List (Nat × Nat)
 /-- Stack and memory with the variables from `b` on at the places of a head.
 The memory must have its full size before. -/
 def Sym.clear (vars : List Site) (b : Nat) (s : Sym) : Option (List W × Mem) :=
-  if (stackPart b vars).all (·.1 < s.stack.length) && (memoryPart b vars).all (·.1+32 ≤ s.mem.size) then
+  if s.flat && (stackPart b vars).all (·.1 < s.stack.length) && (memoryPart b vars).all (·.1+32 ≤ s.mem.size) then
     some (over s.stack ((stackPart b vars).map fun (i,v) => (i,[.var v])),
       (memoryPart b vars).foldl (fun m (o,v) => m.put o [⟨.word (.var v),0,32⟩]) s.mem)
   else none
@@ -223,12 +223,12 @@ theorem Val.land_var {j : Nat} {x : Site} (h : vars[j]? = some x) : (ρ.land b v
 theorem clear_some {x : List W × Mem} (h : s.clear vars b = some x) :
     (∀ i v, (i,v) ∈ stackPart b vars → i < s.stack.length) ∧ (∀ o v, (o,v) ∈ memoryPart b vars → o+32 ≤ s.mem.size) ∧
     x.1 = over s.stack ((stackPart b vars).map fun (i,v) => (i,[.var v])) ∧
-    x.2 = (memoryPart b vars).foldl (fun m (o,v) => m.put o [⟨.word (.var v),0,32⟩]) s.mem := by
+    x.2 = (memoryPart b vars).foldl (fun m (o,v) => m.put o [⟨.word (.var v),0,32⟩]) s.mem ∧ s.flat = true := by
   unfold Sym.clear at h
   split at h <;> cases h
   next ok =>
   simp only [Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at ok
-  exact ⟨fun i v m => ok.1 _ m,fun o v m => ok.2 _ m,rfl,rfl⟩
+  exact ⟨fun i v m => ok.1.2 _ m,fun o v m => ok.2 _ m,rfl,rfl,ok.1.1⟩
 
 theorem puts_den (m : Mem) (ms : List (Nat × Nat)) (fits : ∀ o v, (o,v) ∈ ms → o+32 ≤ m.size) :
     (ms.foldl (fun m (o,v) => m.put o [⟨.word (.var v),0,32⟩]) m).den ρ =
@@ -296,9 +296,9 @@ theorem clear_stack {x : List W × Mem} (at_ : At ρ t p) (scope : s.stack.all (
 theorem clear_memory {x : List W × Mem} (at_ : At ρ t p) (scope : s.mem.within b = true) (pos : 0 < b)
     (ct : t.clear vars b = some x) (cs : s.clear vars b = some x) :
     x.2.den (ρ.land b vars p) = p.cpu.memory := by
-  obtain ⟨_,ft,_,et⟩ := clear_some ct
-  obtain ⟨_,fs,_,es⟩ := clear_some cs
-  have len : p.cpu.memory.length = t.mem.size := by rw [at_.mem,Mem.den_length]
+  obtain ⟨_,ft,_,et,flat⟩ := clear_some ct
+  obtain ⟨_,fs,_,es,_⟩ := clear_some cs
+  have len : p.cpu.memory.length = t.mem.size := by rw [at_.flat_mem flat,Mem.den_length]
   rw [es,puts_den _ _ fs,(ρ.land_agree pos vars p).mem scope]
   refine over_back (m := p.cpu.memory) (a := (memoryPart b vars).map fun (i,v) => (i,write 32 (ρ.var v))) ?_ ?_ ?_ ?_ ?_
   · intro y hy
@@ -320,7 +320,7 @@ theorem clear_memory {x : List W × Mem} (at_ : At ρ t p) (scope : s.mem.within
     rw [write_read _ _ (slice_length _ _ _),slice_pad,show 32 - (p.cpu.memory.length - i) = 0 by omega,
       List.replicate_zero,List.append_nil]
   · have a := congrArg (Mem.den ρ) (et.symm.trans es)
-    rw [puts_den _ _ ft,puts_den _ _ fs,← at_.mem] at a
+    rw [puts_den _ _ ft,puts_den _ _ fs,← at_.flat_mem flat] at a
     exact a
 
 /-- The word that a look finds. -/
@@ -385,7 +385,10 @@ theorem At.land {x : List W × Mem} {u : Sym} (at_ : At ρ t p) (scope : s.withi
   have memory := clear_memory at_ mm pos ct cs
   have links := (ag.links scope links).same (t := u) (by rw [hu]) (by rw [hu]) (by rw [hu]) (by rw [hu]) (by rw [hu])
     (by rw [hu]) (by rw [hu]) (by rw [hu])
-  refine ⟨at_.env,by rw [hu]; exact at_.pc.trans pc,by rw [hu]; exact stack.symm,by rw [hu]; exact memory.symm,?_,links⟩
+  refine ⟨at_.env,by rw [hu]; exact at_.pc.trans pc,by rw [hu]; exact stack.symm,?_,?_,links⟩
+  · rw [hu]
+    have ⟨a,b⟩ := Sym.flat_eq (clear_some cs).2.2.2.2
+    dsimp only; rw [a,b]; exact Lay.of memory.symm
   rw [at_.ret]
   have : u.ret = s.ret := by rw [hu]
   unfold Sym.returned
@@ -660,8 +663,11 @@ theorem Loop.Made.land (m : h.Made l) (wf : ρ.WF) (at_ : At ρ t p) (pos : 0 < 
     have := m.head
     generalize h.head = u at this ⊢
     rw [this]; rfl)
+  have flat : h.head.flat = true := by
+    have := (clear_some m.clear).2.2.2.2
+    rw [m.head]; exact this
   have e := looks_same wf wf' ag (a := t.stack) (c := h.head.stack) (m := t.mem) (n := h.head.mem)
-    (at_.stack.symm.trans here.stack) (at_.mem.symm.trans here.mem) words m.args
+    (at_.stack.symm.trans here.stack) ((at_.flat_mem (clear_some cl).2.2.2.2).symm.trans (here.flat_mem flat)) words m.args
   refine ⟨here,wf',?_,by unfold Loop.rank; rw [e]⟩
   intro f mem
   rw [m.head] at mem

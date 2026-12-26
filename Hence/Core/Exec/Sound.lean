@@ -65,7 +65,7 @@ theorem width_other {n : Nat} (hi : 0x7f < n) : width n = 0 := by
 theorem goes_pure (h : At ρ s p) {g : Nat} {b : EVM.Frame} {t : Sym}
     (act : EVM.step (Execution.image p) (Pure.input p.env) p.cpu = .next g b) (pos : 0 < g)
     (pc : b.pc = t.pc) (stack : b.stack = t.stack.map (W.den ρ))
-    (mem : b.memory = t.mem.den ρ)
+    (mem : Lay ρ t.mem t.high t.loose b.memory)
     (ret : t.ret = s.ret) (links : Links ρ s p.journal → Links ρ t p.journal)
     {cost : Nat} (le : g ≤ cost) : Goes ρ p cost 0 t :=
   ⟨g,0,b,p.journal,step_pure act,pos,le,Nat.le_refl _,
@@ -80,13 +80,26 @@ theorem Links.same {t : Sym} {j : Journal} (h : Links ρ s j) (a : t.writes = s.
     by rw [a,f]; exact h8,by rw [b,f]; exact h9,by rw [e,g]; exact h10,by rw [d]; exact h11,by rw [k]; exact h12,
     by rw [l]; exact h13⟩
 
-theorem At.step_ (h : At ρ s p) {g : Nat} {stack : List W} {mem : Mem} {m : EVM.Bytes}
+theorem At.step_ (h : At ρ s p) {g : Nat} {stack : List W} {m : EVM.Bytes}
     {vals : List Nat} (act : EVM.step (Execution.image p) (Pure.input p.env) p.cpu =
       .next g ⟨p.cpu.pc+1,vals,m⟩) (pos : 0 < g) (same : vals = stack.map (W.den ρ))
-    (bytes : m = mem.den ρ) {cost : Nat} (le : g ≤ cost) :
-    Goes ρ p cost 0 {s.step stack with mem} :=
-  goes_pure (s := s) (t := {s.step stack with mem}) h act pos (congrArg (·+1) h.pc) same bytes rfl
+    (bytes : m = p.cpu.memory) {cost : Nat} (le : g ≤ cost) : Goes ρ p cost 0 (s.step stack) :=
+  goes_pure (s := s) (t := s.step stack) h act pos (congrArg (·+1) h.pc) same (bytes ▸ h.mem) rfl
     (fun l => l.same rfl rfl rfl rfl rfl rfl) le
+
+/-- The same for an instruction that reads or writes memory. -/
+theorem At.laid (h : At ρ s p) {g : Nat} {stack : List W} {m : EVM.Bytes} {sp : Space}
+    {vals : List Nat} (act : EVM.step (Execution.image p) (Pure.input p.env) p.cpu =
+      .next g ⟨p.cpu.pc+1,vals,m⟩) (pos : 0 < g) (same : vals = stack.map (W.den ρ))
+    (bytes : sp.Is ρ m) {cost : Nat} (le : g ≤ cost) : Goes ρ p cost 0 ((s.step stack).laid sp) :=
+  goes_pure (s := s) (t := (s.step stack).laid sp) h act pos (congrArg (·+1) h.pc) same bytes rfl
+    (fun l => l.same rfl rfl rfl rfl rfl rfl) le
+
+theorem At.flat_mem (h : At ρ s p) (flat : s.flat = true) : p.cpu.memory = s.mem.den ρ := by
+  have ⟨a,b⟩ := Sym.flat_eq flat
+  have := h.mem
+  rw [a,b] at this
+  exact this.flat
 
 /-! ### Concrete instructions -/
 
@@ -311,15 +324,15 @@ theorem At.op (h : At ρ s p) (img : c.For (Execution.image p)) {b : UInt8}
   rw [h.pc,img.at_ at_]
   rfl
 
-theorem At.grow (h : At ρ s p) (off n : Nat) : expand p.cpu.memory off n = grow s off n := by
+theorem At.grow (h : At ρ s p) (flat : s.flat = true) (off n : Nat) : expand p.cpu.memory off n = grow s off n := by
   unfold expand Exec.grow
-  rw [h.mem,Mem.den_length]
+  rw [h.flat_mem flat,Mem.den_length]
 
 theorem bin_sound (h : At ρ s p) {b : Bin} {g : Nat} {x y : W} {r : List W}
     (op : binOp (opcode p) = some (b,g)) (st : s.stack = x :: y :: r) :
     Goes ρ p g 0 (s.step (.mkBin b x y :: r)) := by
   have stk : p.cpu.stack = x.den ρ :: y.den ρ :: r.map (W.den ρ) := by rw [h.stack,st]; rfl
-  refine h.step_ (mem := s.mem) (pure_bin op stk) ?_ ?_ h.mem (Nat.le_refl _)
+  refine h.step_ (pure_bin op stk) ?_ ?_ rfl (Nat.le_refl _)
   · unfold binOp at op
     split at op <;> cases op <;> decide
   · simp only [List.map_cons,W.mkBin_den]
@@ -367,9 +380,10 @@ theorem nullary_sound (h : At ρ s p) {w : W} {g : Nat}
     · rw [W.den,Nat.mod_eq_of_lt small,h.pc]
   · split at op <;> cases op
     next small =>
+    obtain ⟨flat,small⟩ := small
     refine made (pure e (v := 32*words p.cpu.memory.length) fun code i f o _ _ hf => ?_) (by decide) ?_
     · subst hf; unfold EVM.step; dsimp only; rw [o] <;> rfl
-    · rw [W.den,Nat.mod_eq_of_lt small,h.mem,Mem.den_length]
+    · rw [W.den,Nat.mod_eq_of_lt small,h.flat_mem flat,Mem.den_length]
   · refine made (pure e (v := 0) fun code i f o _ _ _ => ?_) (by decide) rfl
     unfold EVM.step; dsimp only; rw [o] <;> rfl
 
@@ -491,7 +505,7 @@ theorem store_sound (h : At ρ s p) (path : s.holds ρ) (op : opcode p = 0x55) {
         · exact h.links.warm a m
   · trivial
 
-theorem log_sound (h : At ρ s p) (path : s.holds ρ) {n : Nat} (op : opcode p = n)
+theorem log_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {n : Nat} (op : opcode p = n)
     (lo : 0xa0 ≤ n) (hi : n ≤ 0xa4) {off k : W} {r : List W} (st : s.stack = off :: k :: r) :
     (symLog s (n-0xa0) off k r).Sound ρ p := by
   have stk : p.cpu.stack = off.den ρ :: k.den ρ :: r.map (W.den ρ) := by rw [h.stack,st]; rfl
@@ -508,13 +522,14 @@ theorem log_sound (h : At ρ s p) (path : s.holds ρ) {n : Nat} (op : opcode p =
   · next m =>
     rw [readOnly_of h path m] at act
     split
-    · next o l ho hl =>
-      rw [num_den (ρ := ρ) ho,num_den (ρ := ρ) hl,h.grow] at act
-      refine ⟨_,_,_,_,act,by omega,Nat.le_refl _,Nat.le_refl _,regas h.env _,
-        congrArg (·+1) h.pc,List.map_drop.symm,?_,h.ret,?_⟩
-      · change Storage.extend p.cpu.memory o l = _
-        rw [h.mem]; exact (Mem.extend_den _ _ _ _).symm
-      · change Links ρ _ (Execution.patch p.journal p.env.owner _)
+    · next l hl =>
+      split
+      · next d t g e =>
+        obtain ⟨data,memory,price⟩ := Sym.view_den wf path (s := s) h.mem e
+        rw [W.count_den wf path hl] at act
+        refine ⟨_,_,_,_,act,by omega,by omega,Nat.le_refl _,regas h.env _,
+          congrArg (·+1) h.pc,List.map_drop.symm,memory,h.ret,?_⟩
+        change Links ρ _ (Execution.patch p.journal p.env.owner _)
         rw [h.owner]
         refine h.links.patch _ h.links.store ?_ h.links.warm rfl rfl rfl
         change p.journal.ledger.state.logs ++ _ = _
@@ -522,7 +537,8 @@ theorem log_sound (h : At ρ s p) (path : s.holds ρ) {n : Nat} (op : opcode p =
         congr 1
         simp only [List.reverse_cons,List.map_append,List.map_cons,List.map_nil]
         congr 2
-        simp only [SLog.den,Mem.slice_den,h.mem,List.map_take]
+        simp only [SLog.den,data,List.map_take]
+      · trivial
     · trivial
   · trivial
 
@@ -540,6 +556,59 @@ theorem slice_slice (xs : EVM.Bytes) (o k : Nat) : slice (slice xs o k) 0 k = sl
 theorem pin_sound {w : W} {why : String} : (s.pin w why).Sound ρ p := by
   unfold Sym.pin; split <;> trivial
 
+theorem copied_den (wf : ρ.WF) (path : s.holds ρ) {b : Buf} {src : W} {k : Nat} {m : Mem}
+    (h : copied s.path b src k = some m) : m.den ρ = slice (ρ.buf b) (src.den ρ) k := by
+  unfold copied at h
+  split at h
+  · next o e => cases h; rw [Mem.slice_den,mem_one,slice_slice,W.count_den wf path e]
+  split at h
+  · next r x e =>
+    split at h <;> cases h
+    next size =>
+    rw [W.seat_den wf path e,size]
+    simp only [placeDen,rootDen,W.den]
+    rw [Mem.zeros_den,slice_pad,List.drop_eq_nil_of_le (Nat.le_add_right _ _)]
+    simp
+  · contradiction
+
+/-- An instruction that writes `d` to memory and does nothing else. -/
+theorem lay_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {cost : Nat} {dst : W} {d : Mem} {rest : List W}
+    {xs : EVM.Bytes} (pos : 0 < cost)
+    (act : step p = advance p (cost+expand p.cpu.memory (dst.den ρ) d.size) 0
+      ⟨p.cpu.pc+1,rest.map (W.den ρ),put p.cpu.memory (dst.den ρ) xs⟩ p.journal)
+    (same : xs = d.den ρ) : (s.lay cost dst d rest).Sound ρ p := by
+  unfold Sym.lay
+  split
+  · next t g e =>
+    obtain ⟨memory,price⟩ := Sym.fill_den wf path (s := s) h.mem e
+    rw [← same] at memory
+    exact ⟨_,_,_,_,act,by omega,by omega,Nat.le_refl _,regas h.env _,
+      congrArg (·+1) h.pc,rfl,memory,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
+  · exact pin_sound
+
+omit H in
+theorem memCost_max (a b : Nat) : memCost (max a b) ≤ max (memCost a) (memCost b) := by
+  rcases Nat.le_total a b with le | le
+  · rw [Nat.max_eq_right le]; exact Nat.le_max_right _ _
+  · rw [Nat.max_eq_left le]; exact Nat.le_max_left _ _
+
+omit H in
+/-- To make memory longer in two steps costs at least as much as at once. -/
+theorem expand_max (m : EVM.Bytes) (a b n : Nat) :
+    expand m (max a b) n ≤ expand m b n + expand (Storage.extend m b n) a n := by
+  by_cases zero : n = 0
+  · unfold expand; rw [ite_eq_left zero]; exact Nat.zero_le _
+  have grown : memCost (Storage.extend m b n).length ≤ max (memCost m.length) (memCost (b+n)) := by
+    rw [extend_eq zero,List.length_append,List.length_replicate,
+      show m.length + (b+n-m.length) = max m.length (b+n) by omega]
+    exact memCost_max _ _
+  unfold expand
+  rw [ite_eq_right zero,ite_eq_right zero,ite_eq_right zero]
+  have := memCost_mono (show max a b + n ≤ max (a+n) (b+n) by omega)
+  have := memCost_max (a+n) (b+n)
+  omega
+
+
 theorem copy_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {b : Buf} {src : EVM.Bytes} (same : src = ρ.buf b)
     {d o k : W} {r : List W} (st : s.stack = d :: o :: k :: r)
     (act : ∀ {a b c : Nat} {r : List Nat}, p.cpu.stack = a :: b :: c :: r →
@@ -548,42 +617,50 @@ theorem copy_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {b : Buf} {s
     (symCopy s b d o k r).Sound ρ p := by
   have stk : p.cpu.stack = d.den ρ :: o.den ρ :: k.den ρ :: r.map (W.den ρ) := by
     rw [h.stack,st]; rfl
+  have act := act stk
   unfold symCopy
   split
-  · next x y z hx hy hz =>
-    have act := act stk
-    rw [W.known_den wf path hx,W.known_den wf path hy,W.known_den wf path hz,h.grow] at act
-    refine ⟨_,_,_,_,act,by omega,Nat.le_refl _,Nat.le_refl _,regas h.env _,
-      congrArg (·+1) h.pc,rfl,?_,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
-    change put p.cpu.memory x (slice src y z) = _
-    rw [Mem.put_den,Mem.slice_den,mem_one,slice_slice,h.mem,same]
-  · next x z hx _ hz =>
+  · trivial
+  split
+  · next z hz =>
+    have hz := W.count_den wf path hz
+    have lay {m : Mem} (what : m.den ρ = slice src (o.den ρ) z) : (s.lay (3+3*words z) d m r).Sound ρ p :=
+      lay_sound h wf path (by omega) (by rw [Mem.size_den ρ,what,slice_length,← hz]; exact act) (by rw [what,hz])
     split
-    · next e =>
-      subst e
-      have act := act stk
-      rw [W.known_den wf path hx,W.known_den wf path hz,h.grow] at act
-      refine ⟨_,_,_,_,act,by omega,Nat.le_refl _,Nat.le_refl _,regas h.env _,
-        congrArg (·+1) h.pc,rfl,?_,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
-      change put p.cpu.memory x (slice src ((W.size b).den ρ) z) = _
-      rw [Mem.put_den,h.mem,same,Mem.zeros_den,W.den,slice_pad]
-      simp
+    · next zero =>
+      rw [hz,zero] at act
+      refine ⟨_,_,_,_,act,by omega,?_,Nat.le_refl _,regas h.env _,congrArg (·+1) h.pc,rfl,?_,h.ret,
+        h.links.same rfl rfl rfl rfl rfl rfl⟩
+      · unfold expand; rw [ite_eq_left rfl]; decide
+      · have : slice src (o.den ρ) 0 = [] := by simp [slice]
+        rw [this]; exact h.mem
+    split
+    · next m data => exact lay (by rw [copied_den wf path data,same])
     split
     · trivial
     split
-    · next e =>
-      subst e
-      have act := act stk
-      rw [W.known_den wf path hx,W.known_den wf path hz,h.grow] at act
-      refine ⟨_,_,_,_,act,by omega,Nat.le_refl _,Nat.le_refl _,regas h.env _,
-        congrArg (·+1) h.pc,rfl,?_,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
-      change put p.cpu.memory x (slice src (o.den ρ) 32) = _
-      rw [Mem.put_den,h.mem,same]
-      congr 1
-      rw [Mem.toWord_den wf (w := .fetch b o) rfl,W.den,← read_slice,write_read _ _ (slice_length _ _ _)]
+    · next z' =>
+      refine lay ?_
+      subst z'
+      rw [Mem.toWord_den wf (w := .fetch b o) rfl,W.den,← read_slice,write_read _ _ (slice_length _ _ _),same]
     · trivial
-  · exact pin_sound
-  · exact pin_sound
+  · split
+    · trivial
+    split
+    · next x seat =>
+      split
+      · next t e =>
+        have memory := Space.pour_den wf path (sp := s.space) h.mem e
+        rw [← same,← W.seat_den wf path seat] at memory
+        have top := peak_le wf path (some k)
+        simp only [rootDen] at top
+        have price := Space.rise_le wf path (sp := s.space) h.mem x top
+        rw [← W.seat_den wf path seat] at price
+        have := words_le top
+        exact ⟨_,_,_,_,act,by omega,by omega,Nat.le_refl _,regas h.env _,
+          congrArg (·+1) h.pc,rfl,memory,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
+      · exact pin_sound
+    · exact pin_sound
 
 theorem code_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (img : c.For (Execution.image p))
     {d o k : W} {r : List W} (st : s.stack = d :: o :: k :: r)
@@ -595,22 +672,19 @@ theorem code_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (img : c.For
     rw [h.stack,st]; rfl
   unfold symCode
   split
-  · next x y z hx hy hz =>
+  · next y z hy hz =>
     split
     · next fit =>
       obtain ⟨pos,small,fit⟩ := fit
       have act := act stk
-      rw [W.known_den wf path hx,W.known_den wf path hy,W.known_den wf path hz,h.grow] at act
-      refine ⟨_,_,_,_,act,by omega,Nat.le_refl _,Nat.le_refl _,regas h.env _,
-        congrArg (·+1) h.pc,rfl,?_,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
-      change put p.cpu.memory x (slice (Execution.image p) y z) = _
-      rw [Mem.put_den,h.mem]
-      congr 1
-      simp only [Mem.den,List.flatMap_cons,List.flatMap_nil,List.append_nil,Chunk.den,Src.den,W.den]
-      rw [write_part _ (by omega),show 32-(32-z)-z = 0 by omega,Nat.pow_zero,Nat.div_one,← img.push fit]
-      have lt : read z ((Execution.image p).drop y) < modulus := Nat.lt_of_lt_of_le (read_lt _ _)
-        (Nat.pow_le_pow_right (by decide) small : 256^z ≤ 256^32)
-      rw [Nat.mod_eq_of_lt lt,← read_slice,write_read _ _ (slice_length _ _ _)]
+      rw [W.count_den wf path hy,W.count_den wf path hz] at act
+      have what : Mem.den ρ [⟨.word (.lit (c.fetch y z)),32-z,z⟩] = slice (Execution.image p) y z := by
+        simp only [Mem.den,List.flatMap_cons,List.flatMap_nil,List.append_nil,Chunk.den,Src.den,W.den]
+        rw [write_part _ (by omega),show 32-(32-z)-z = 0 by omega,Nat.pow_zero,Nat.div_one,← img.push fit]
+        have lt : read z ((Execution.image p).drop y) < modulus := Nat.lt_of_lt_of_le (read_lt _ _)
+          (Nat.pow_le_pow_right (by decide) small : 256^z ≤ 256^32)
+        rw [Nat.mod_eq_of_lt lt,← read_slice,write_read _ _ (slice_length _ _ _)]
+      exact lay_sound h wf path (by omega) (by rw [Mem.size_den ρ,what,slice_length]; exact act) (by rw [what])
     · exact copy_sound h wf path h.image st act
   · exact copy_sound h wf path h.image st act
 
@@ -620,15 +694,24 @@ theorem move_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (op : opcode
     rw [h.stack,st]; rfl
   unfold symMove
   split
-  · next x y z hx hy hz =>
+  · trivial
+  split
+  · next z hz =>
     have act := step_mcopy op stk
-    rw [W.known_den wf path hx,W.known_den wf path hy,W.known_den wf path hz,h.grow] at act
-    refine ⟨_,_,_,_,act,by omega,Nat.le_refl _,Nat.le_refl _,regas h.env _,
-      congrArg (·+1) h.pc,rfl,?_,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
-    change put (Storage.extend p.cpu.memory y z) x (slice p.cpu.memory y z) = _
-    rw [Mem.put_den,Mem.extend_den,Mem.slice_den,h.mem]
-  · exact pin_sound
-  · exact pin_sound
+    rw [W.count_den wf path hz] at act
+    split
+    · next m t g e =>
+      obtain ⟨data,memory,price⟩ := Sym.view_den wf path (s := s) h.mem e
+      split
+      · next u g' e' =>
+        obtain ⟨memory',price'⟩ := Sym.fill_den wf path (s := s.laid t) memory e'
+        rw [data] at memory'
+        rw [Mem.size_den ρ,data,slice_length] at price'
+        have := expand_max p.cpu.memory (d.den ρ) (o.den ρ) z
+        exact ⟨_,_,_,_,act,by omega,by omega,Nat.le_refl _,regas h.env _,
+          congrArg (·+1) h.pc,rfl,memory',h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
+      · exact pin_sound
+    · exact pin_sound
   · exact pin_sound
 
 omit H in
@@ -652,7 +735,7 @@ theorem power_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (op : opcod
   split
   · next b hb =>
     have hb := W.known_den wf path hb
-    refine h.step_ (mem := s.mem) act (by omega) ?_ h.mem (by rw [hb]; exact Nat.le_refl _)
+    refine h.step_ act (by omega) ?_ rfl (by rw [hb]; exact Nat.le_refl _)
     rw [List.map_cons,W.den,ha,hb]
     exact congrArg (· :: _) (Nat.mod_eq_of_lt (Nat.mod_lt _ (by decide))).symm
   · split
@@ -664,7 +747,7 @@ theorem power_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (op : opcod
         refine (Nat.pow_lt_pow_iff_right (by decide : 1 < 2)).mp ?_
         rw [two]; exact lt
       have fit : a.log2 * y.den ρ < modulus := Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ top) small
-      refine h.step_ (mem := s.mem) act (by omega) ?_ h.mem
+      refine h.step_ act (by omega) ?_ rfl
         (Nat.add_le_add_left (Nat.mul_le_mul_left _ (byteLength_mono top)) _)
       simp only [List.map_cons,W.mkBin_den,W.den,Bin.eval]
       rw [Nat.mod_eq_of_lt (Nat.lt_trans log (by decide)),Nat.mod_eq_of_lt fit,show 1 % modulus = 1 by decide,
@@ -678,7 +761,7 @@ theorem power_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (op : opcod
         exact Nat.mod_eq_zero_of_dvd (Nat.pow_dvd_pow 2 (by omega))
     · exact pin_sound
 
-theorem halt_sound (h : At ρ s p) {k : Kind} {rev : Bool} {off n : W}
+theorem halt_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {k : Kind} {rev : Bool} {off n : W}
     (ne : k ≠ .fault) (exit : ∀ d, k.exit d = if rev then .reverted d else .returned d)
     (act : EVM.step (Execution.image p) (Pure.input p.env) p.cpu =
       .halt (expand p.cpu.memory (off.den ρ) (n.den ρ)) rev
@@ -686,20 +769,24 @@ theorem halt_sound (h : At ρ s p) {k : Kind} {rev : Bool} {off n : W}
     (symHalt s k off n).Sound ρ p := by
   unfold symHalt
   split
-  · next o m ho hm =>
+  · next m hm =>
     split
+    · next d t g e =>
+      split
+      · trivial
+      obtain ⟨data,_,price⟩ := Sym.view_den wf path (s := s) h.mem e
+      rw [W.count_den wf path hm] at act
+      have goal : ∃ c, c ≤ g ∧ step p =
+          if p.env.gas < c then .halt .exception 0
+          else .halt (k.exit (d.den ρ)) (p.env.gas-c) := by
+        refine ⟨_,price,?_⟩
+        rw [Execution.step,EVM.Storage.step_halt act]
+        simp only [exit,data]
+      cases k
+      · exact goal
+      · exact goal
+      · exact absurd rfl ne
     · trivial
-    rw [num_den (ρ := ρ) ho,num_den (ρ := ρ) hm,h.grow] at act
-    have goal : ∃ c, c ≤ grow s o m ∧ step p =
-        if p.env.gas < c then .halt .exception 0
-        else .halt (k.exit ((s.mem.slice o m).den ρ)) (p.env.gas-c) := by
-      refine ⟨_,Nat.le_refl _,?_⟩
-      rw [Execution.step,EVM.Storage.step_halt act]
-      simp only [exit,Mem.slice_den,h.mem]
-    cases k
-    · exact goal
-    · exact goal
-    · exact absurd rfl ne
   · trivial
 
 theorem jump_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (img : c.For (Execution.image p)) {g : Nat}
@@ -791,7 +878,7 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
       (act : EVM.step (Execution.image p) (Pure.input p.env) p.cpu =
         .next g ⟨p.cpu.pc+1,v :: r.map (W.den ρ),p.cpu.memory⟩) :
       Goes ρ p g 0 (s.step (w :: r)) :=
-    h.step_ (mem := s.mem) act pos (by rw [same]; rfl) h.mem (Nat.le_refl _)
+    h.step_ act pos (by rw [same]; rfl) rfl (Nat.le_refl _)
   generalize op : opcode p = n
   generalize st : s.stack = ws at stk ⊢
   have op' := op
@@ -822,33 +909,34 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
   · exact word (by decide) (W.sar_den (W.den_lt wf _)).symm (pure_further op' (by rw [stk]; rfl))
   · -- KECCAK256
     split
-    · next o k ho hk =>
+    · next k hk =>
       split
-      · trivial
-      split
-      · trivial
-      split
-      · next args ha =>
-        have act := step_sha3 op stk
-        rw [num_den (ρ := ρ) ho,num_den (ρ := ρ) hk,h.grow] at act
-        refine ⟨_,_,_,_,act,by omega,Nat.le_refl _,Nat.le_refl _,regas h.env _,
-          congrArg (·+1) h.pc,?_,?_,h.ret,?_⟩
-        rotate_left 2
-        · have l := h.links
-          refine ⟨l.code,l.body,l.time,l.depth,l.balance,l.nonce,l.others,l.store,l.tstore,
-            l.logs,l.warm,?_,l.peer⟩
-          intro a mem
-          rcases List.mem_cons.mp mem with rfl | m
-          · refine ask _ ?_
-            rw [Mem.toArgs_den wf ha,Mem.slice_den,← h.mem,← num_den (ρ := ρ) ho,← num_den (ρ := ρ) hk]
-            simp only [Storage.question]
-            rw [show ((Execution.image p)[p.cpu.pc]?.getD 0).toNat = 0x20 from op',stk]
-            rfl
-          · exact l.asks a m
-        · change _ :: _ = _ :: _
-          rw [W.den,Mem.toArgs_den wf ha,Mem.slice_den,h.mem]
-        · change Storage.extend p.cpu.memory o k = _
-          rw [h.mem]; exact (Mem.extend_den _ _ _ _).symm
+      · next d t g e =>
+        split
+        · trivial
+        split
+        · trivial
+        split
+        · next args ha =>
+          have act := step_sha3 op stk
+          obtain ⟨data,memory,price⟩ := Sym.view_den wf path (s := s) h.mem e
+          rw [W.count_den wf path hk] at act
+          refine ⟨_,_,_,_,act,by omega,by omega,Nat.le_refl _,regas h.env _,
+            congrArg (·+1) h.pc,?_,memory,h.ret,?_⟩
+          · change _ :: _ = _ :: _
+            rw [W.den,Mem.toArgs_den wf ha,data]
+          · have l := h.links
+            refine ⟨l.code,l.body,l.time,l.depth,l.balance,l.nonce,l.others,l.store,l.tstore,
+              l.logs,l.warm,?_,l.peer⟩
+            intro a mem
+            rcases List.mem_cons.mp mem with rfl | m
+            · refine ask _ ?_
+              rw [Mem.toArgs_den wf ha,data,← W.count_den wf path hk]
+              simp only [Storage.question]
+              rw [show ((Execution.image p)[p.cpu.pc]?.getD 0).toNat = 0x20 from op',stk]
+              rfl
+            · exact l.asks a m
+        · trivial
       · trivial
     · trivial
   · -- CALLDATALOAD
@@ -874,57 +962,41 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
       · next same => exact size_sound h op st (by rw [e]; rfl) same.1 same.2
       · trivial
     · trivial
-  · refine h.step_ (mem := s.mem) (vals := List.map _ _) ?_ (by decide) rfl h.mem (Nat.le_refl _)
+  · refine h.step_ (vals := List.map _ _) ?_ (by decide) rfl rfl (Nat.le_refl _)
     unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
   · -- MLOAD
     rename_i off r
     split
-    · next o ho =>
+    · trivial
+    split
+    · next d t g e =>
       split
       · next w hw =>
+        obtain ⟨data,memory,price⟩ := Sym.view_den wf path (s := s) h.mem e
         have act : EVM.step (Execution.image p) (Pure.input p.env) p.cpu =
-            .next (3+expand p.cpu.memory o 32) ⟨p.cpu.pc+1,
-              read 32 (p.cpu.memory.drop o) :: r.map (W.den ρ),
-              put p.cpu.memory o (slice p.cpu.memory o 32)⟩ := by
-          rw [← num_den (ρ := ρ) ho]
+            .next (3+expand p.cpu.memory (off.den ρ) 32) ⟨p.cpu.pc+1,
+              read 32 (p.cpu.memory.drop (off.den ρ)) :: r.map (W.den ρ),
+              put p.cpu.memory (off.den ρ) (slice p.cpu.memory (off.den ρ) 32)⟩ := by
           unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
-        refine h.step_ act (by omega) ?_ ?_ (by rw [h.grow]; exact Nat.le_refl _)
+        refine h.laid act (by omega) ?_ ?_ (by omega)
         · change _ :: _ = _ :: _
-          rw [← read_slice,h.mem,← Mem.slice_den,Mem.toWord_read wf hw]
-        · rw [put_same _ _ _ (by decide),h.mem]
-          exact (Mem.extend_den _ _ _ _).symm
+          rw [← read_slice,← data,Mem.toWord_read wf hw]
+        · rw [put_same _ _ _ (by decide)]; exact memory
       · trivial
-    · trivial
+    · exact pin_sound
   · -- MSTORE
-    rename_i off v r
     split
-    · next o ho =>
-      have act : EVM.step (Execution.image p) (Pure.input p.env) p.cpu =
-          .next (3+expand p.cpu.memory o 32) ⟨p.cpu.pc+1,r.map (W.den ρ),
-            put p.cpu.memory o (write 32 (v.den ρ))⟩ := by
-        rw [← num_den (ρ := ρ) ho]
-        unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
-      refine h.step_ act (by omega) rfl ?_ (by rw [h.grow]; exact Nat.le_refl _)
-      rw [Mem.put_den,h.mem]
-      simp only [Mem.den,List.flatMap_cons,List.flatMap_nil,List.append_nil,Chunk.den,Src.den]
-      have := slice_all (write 32 (v.den ρ))
-      rw [write_length] at this
-      rw [this]
     · trivial
+    refine lay_sound h wf path (xs := write 32 _) (by decide) (step_pure ?_) (Mem.toWord_den wf (w := _) rfl).symm
+    unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
   · -- MSTORE8
     rename_i off v r
     split
-    · next o ho =>
-      have act : EVM.step (Execution.image p) (Pure.input p.env) p.cpu =
-          .next (3+expand p.cpu.memory o 1) ⟨p.cpu.pc+1,r.map (W.den ρ),
-            put p.cpu.memory o (write 1 (v.den ρ))⟩ := by
-        rw [← W.known_den wf path ho]
-        unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
-      refine h.step_ act (by omega) rfl ?_ (by rw [h.grow]; exact Nat.le_refl _)
-      rw [Mem.put_den,h.mem]
-      simp only [Mem.den,List.flatMap_cons,List.flatMap_nil,List.append_nil,Chunk.den,Src.den]
+    · trivial
+    refine lay_sound h wf path (xs := write 1 (v.den ρ)) (by decide) (step_pure ?_) ?_
+    · unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
+    · simp only [Mem.den,List.flatMap_cons,List.flatMap_nil,List.append_nil,Chunk.den,Src.den]
       rw [write_part _ (by decide),show 32-31-1 = 0 by decide,Nat.pow_zero,Nat.div_one]
-    · exact pin_sound
   · exact sload_sound h wf path op st
   · exact store_sound h path op st
   · -- JUMP
@@ -940,7 +1012,7 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
       unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
     have no (z : w.den ρ = 0) : Goes ρ p 10 0 (s.step r) := by
       rw [ite_eq_left z] at act
-      exact h.step_ (mem := s.mem) act (by decide) rfl h.mem (Nat.le_refl _)
+      exact h.step_ act (by decide) rfl rfl (Nat.le_refl _)
     have yes (z : w.den ρ ≠ 0) : (symJump c s 10 d r).Sound ρ p := by
       rw [ite_eq_right z] at act
       exact jump_sound h wf path img (by decide) fun mem => act.trans (ite_eq_left mem)
@@ -962,7 +1034,7 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
           first | exact absurd rfl differ | exact fact z | exact z fact
     · trivial
   · exact step_gas op
-  · refine h.step_ (mem := s.mem) (vals := List.map _ _) ?_ (by decide) rfl h.mem (Nat.le_refl _)
+  · refine h.step_ (vals := List.map _ _) ?_ (by decide) rfl rfl (Nat.le_refl _)
     unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
   · -- TLOAD
     refine ⟨_,_,_,_,step_tload op stk,by decide,Nat.le_refl _,Nat.le_refl _,regas h.env _,
@@ -986,9 +1058,9 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
   · split
     · exact call_trivial ..
     · trivial
-  · refine halt_sound h (rev := false) (by decide) (fun _ => rfl) ?_
+  · refine halt_sound h wf path (rev := false) (by decide) (fun _ => rfl) ?_
     unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
-  · refine halt_sound h (rev := true) (by decide) (fun _ => rfl) ?_
+  · refine halt_sound h wf path (rev := true) (by decide) (fun _ => rfl) ?_
     unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
   · -- INVALID
     have act : EVM.step (Execution.image p) (Pure.input p.env) p.cpu = .exception := by
@@ -1041,8 +1113,8 @@ theorem step_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
   · next r =>
     split
     · next x e =>
-      refine h.step_ (mem := s.mem) (stack := x :: s.stack)
-        (pure_dup (x := x.den ρ) op' r.1 r.2 ?_) (by decide) ?_ h.mem (Nat.le_refl _)
+      refine h.step_ (stack := x :: s.stack)
+        (pure_dup (x := x.den ρ) op' r.1 r.2 ?_) (by decide) ?_ rfl (Nat.le_refl _)
       · rw [h.stack,List.getElem?_map,e]; rfl
       · rw [h.stack]; rfl
     · trivial
@@ -1051,15 +1123,15 @@ theorem step_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     split
     · next x tl y st e =>
       have stk : p.cpu.stack = x.den ρ :: tl.map (W.den ρ) := by rw [h.stack,st]; rfl
-      refine h.step_ (mem := s.mem) (stack := (s.stack.set 0 y).set (b.toNat-0x8f) x)
-        (pure_swap (y := y.den ρ) op' r.1 r.2 stk ?_) (by decide) ?_ h.mem (Nat.le_refl _)
+      refine h.step_ (stack := (s.stack.set 0 y).set (b.toNat-0x8f) x)
+        (pure_swap (y := y.den ρ) op' r.1 r.2 stk ?_) (by decide) ?_ rfl (Nat.le_refl _)
       · rw [← List.map_cons,← st,List.getElem?_map,e]; rfl
       · rw [List.map_set,List.map_set,st]; rfl
     · trivial
   split
   · next r =>
     split
-    · next st => exact log_sound h path op r.1 r.2 st
+    · next st => exact log_sound h wf path op r.1 r.2 st
     · trivial
   · rw [← op]; exact special_sound h wf path ask img
 

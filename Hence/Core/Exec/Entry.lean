@@ -105,7 +105,7 @@ theorem entry_wf [H : Hash] (ready : P.Ready asked a j s left) (phys : Physical 
 
 omit H in
 theorem entry_rep [H : Hash] (r : Route) : Rep (entryVal asked j f left) r.start (start j f) :=
-  ⟨⟨rfl,rfl,rfl,rfl,rfl,⟨rfl,rfl,rfl,rfl,rfl,rfl,fun _ _ => ⟨rfl,rfl⟩,rfl,rfl,
+  ⟨⟨rfl,rfl,rfl,Lay.of rfl,rfl,⟨rfl,rfl,rfl,rfl,rfl,rfl,fun _ _ => ⟨rfl,rfl⟩,rfl,rfl,
     (List.append_nil _).symm,fun _ m => absurd m List.not_mem_nil,
     fun _ m => absurd m List.not_mem_nil,fun _ m => by cases m⟩⟩,
     Nat.le_refl _,Nat.le_refl _,Nat.le_refl _⟩

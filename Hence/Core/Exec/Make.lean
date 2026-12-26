@@ -34,6 +34,7 @@ theorem symSpecial_make {n : Nat} {st : List W} (h : symSpecial c s n st = .make
     try unfold symCode at h
     try unfold symCopy at h
     try unfold symMove at h
+    try unfold Sym.lay at h
     try unfold symPower at h
     try unfold symStore at h
     try unfold symHalt at h
@@ -101,6 +102,7 @@ structure Crafted (c : Code) (o : Outside) (s : Sym) (i n : W) where
   starts : (s.mem.slice off size).slice 0 init.length = [⟨.buf .code,at_,init.length⟩]
   fits : init.length ≤ (s.mem.slice off size).size
   copy : (c.bytes.extract at_ (at_+init.length)).toList = init
+  flat : s.flat = true
 
 namespace Crafted
 variable {o : Outside} {v i n : W} {r : List W} (h : Crafted c o s i n)
@@ -123,6 +125,9 @@ theorem symMake_crafted {o : Outside} {v i n : W} {r : List W} (h : symMake c o 
   split at h
   · contradiction
   split at h
+  · contradiction
+  next flat =>
+  split at h
   · next writes =>
     split at h
     · next off size hi hn =>
@@ -134,7 +139,7 @@ theorem symMake_crafted {o : Outside} {v i n : W} {r : List W} (h : symMake c o 
         obtain ⟨init,known,rfl,starts,fits,copy⟩ := Code.kid_some kid
         simp only [Move.make.injEq] at h
         obtain ⟨rfl,rfl⟩ := h
-        exact ⟨⟨off,size,name,init,at_,hi,hn,Nat.le_of_not_lt small,writes,known,starts,fits,copy⟩,rfl,rfl⟩
+        exact ⟨⟨off,size,name,init,at_,hi,hn,Nat.le_of_not_lt small,writes,known,starts,fits,copy,by simpa using flat⟩,rfl,rfl⟩
       · contradiction
     · contradiction
   · contradiction
@@ -168,7 +173,7 @@ theorem Crafted.initcode (h : Crafted c o s i n) (img : c.For (image p)) (at_ : 
     rw [front]
     change EVM.slice (ρ.buf .code) h.at_ h.init.length ++ [] = _
     rw [List.append_nil,← at_.image]; exact copied
-  rw [at_.mem,← Mem.slice_den]
+  rw [at_.flat_mem h.flat,← Mem.slice_den]
   change _ = _ ++ ((s.mem.slice h.off h.size).drop h.init.length).den ρ
   rw [Mem.drop_den]
   conv => lhs; rw [← List.take_append_drop h.init.length ((s.mem.slice h.off h.size).den ρ),front]

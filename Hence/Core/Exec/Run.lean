@@ -393,8 +393,8 @@ theorem At.keep (h : At ρ s p) (pc : t.pc = s.pc) (stack : t.stack = s.stack)
     (mem : t.mem = s.mem) (ret : t.ret = s.ret) (a : t.writes = s.writes)
     (b : t.twrites = s.twrites) (d : t.warm = s.warm) (e : t.logs = s.logs)
     (f : t.epoch = s.epoch) (g : t.outer = s.outer) (k : t.asks = s.asks := by rfl)
-    (l : t.sent = s.sent := by rfl) : At ρ t p :=
-  ⟨h.env,by rw [pc]; exact h.pc,by rw [stack]; exact h.stack,by rw [mem]; exact h.mem,
+    (l : t.sent = s.sent := by rfl) (m : t.high = s.high := by rfl) (n : t.loose = s.loose := by rfl) : At ρ t p :=
+  ⟨h.env,by rw [pc]; exact h.pc,by rw [stack]; exact h.stack,by rw [mem,m,n]; exact h.mem,
     by simp only [Sym.returned,ret]; exact h.ret,h.links.same a b d e f g k l⟩
 
 theorem Leaf.Ends.back {σ : Val} {j : Journal} {l : Leaf} (act : step p = .next q) (h : l.Ends σ j q) :
