@@ -528,10 +528,10 @@ theorem Leaf.graves_fixed (wf : σ.WF) (holds : l.state.holds σ) (agrees : l.ag
   simp only [Leaf.agrees,List.all_eq_true,Bool.and_eq_true,Bool.or_eq_true,bne_iff_ne,beq_iff_eq] at agrees
   simp only [Package.codeOnly,List.all_eq_true,Bool.and_eq_true,bne_iff_ne,decide_eq_true_eq] at apart
   intro h mh
-  obtain ⟨⟨⟨_,le,small⟩,_⟩,_⟩ := apart h mh
+  obtain ⟨⟨⟨_,le,small⟩,_⟩,short⟩ := apart h mh
   obtain ⟨some_,same⟩ := agrees h mh
   obtain ⟨w,fill⟩ := Option.isSome_iff_exists.mp some_
-  rw [Leaf.fills_den wf holds le fill]
+  rw [Leaf.fills_den wf holds le fill,← spread_of t h.field short h.keys]
   refine Eq.symm ((wrote _ (P.parts_hole mh) h.keys (.inr ⟨_,mh,rfl,rfl⟩)).trans ?_)
   rw [written_append,written_else (T := h.field) fun r m e => ?_]
   · refine written_graves h _ (fun r m a b c => ?_)
@@ -572,7 +572,7 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
     exact sane.1.1
   have clear : P.holes.all (0 < ·.start) = true := by
     simp only [Package.codeOnly,List.all_eq_true,Bool.and_eq_true] at apart ⊢
-    exact fun h m => (apart h m).1.1
+    exact fun h m => (apart h m).1.1.1
   refine ⟨complete,formed,size,deposit,clear,fun c args ok => Abi.create_encoded fits wire (by omega) ok c,?_⟩
   split at run
   · next ls eq =>
