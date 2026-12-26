@@ -80,7 +80,7 @@ def main():
         hence("build", "Counter.hence", "package", code=1)
         hence("build", "Missing.hence", "other", code=2)
         hence("build", "Counter.hence", "other", "--speed", code=2)
-        same("exit codes", table(page, "Exit codes", "Code"), ["0", "1", "2", "3", "130"])
+        same("exit codes", table(page, "Exit codes", "Code"), ["0", "1", "2", "3", "4", "130"])
     for fault in faults:
         print(fault)
     print(f"docs/cli.md: {len(faults)} faults")

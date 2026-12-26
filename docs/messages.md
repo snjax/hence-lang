@@ -3741,7 +3741,7 @@ The source is accepted, and the proof about the bytecode has an open condition. 
 
 | Message | Cause and repair |
 | --- | --- |
-| `…, so its package is needed. Add --callee SOURCE PACKAGE` | The contract calls, creates or replaces another one. Build that one first |
+| `…, so its package is needed. Add …` | The contract calls, creates or replaces another one. Build that one first and name its package as the message says |
 | `the package given for … was built from another … than the one in the source of …` | Two different contracts have the same name. Build the package from the source that this one imports |
 | `two packages are named …` | Give each contract one `--callee` |
 | `the package of … in created was built from a different source` | The folder `created` was changed after the build |
