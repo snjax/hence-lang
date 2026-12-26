@@ -295,7 +295,7 @@ private def aboutEther (g : Globals) : Nat → Term → Bool
     | .num _ | .address _ | .text _ | .hex .. | .name _ => false
 
 private def _root_.Hence.Core.Spec.Surface.Law.aboutEther (g : Globals) : Law → Bool
-  | .holds t | .every _ _ t => Resolve.aboutEther g fuel t
+  | .holds t | .every _ t => Resolve.aboutEther g fuel t
   | .grows x y => Resolve.aboutEther g fuel x || Resolve.aboutEther g fuel y
 
 /-- The amount `E` of a line `E <= self.balance`. An invariant that does not speak about ether has none. -/
