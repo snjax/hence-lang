@@ -78,11 +78,12 @@ partial def broken (story : Lean.Expr) (e : Lean.Expr) (met : Bool := false) : M
       if b.hasLooseBVars then throwError "the premise {t} is used in the statement behind it"
       let rest ← broken story b met
       return ← mkAppM ``premise #[← broken story t,.lam `u (.const ``Unit []) rest .default]
-    if let (.forallE _ mem rest _,false) := (b,met) then
+    if let .forallE _ mem rest _ := b then
       if let (some ``Membership.mem, #[_,c,_,xs,.bvar 0]) := (mem.getAppFn.constName?,mem.getAppArgs) then
         if (← whnfR c).isAppOf ``List && !xs.hasLooseBVars && !rest.hasLooseBVar 0 then
           return ← withLocalDecl n bi t fun x => do
-            mkAppM ``each #[xs,← mkLambdaFVars #[x] (← broken story ((rest.lowerLooseBVars 1 1).instantiate1 x))]
+            -- Premises about the members are met if they hold for one of them.
+            mkAppM (if met then ``over else ``each) #[xs,← mkLambdaFVars #[x] (← broken story ((rest.lowerLooseBVars 1 1).instantiate1 x) met)]
     withLocalDecl n bi t fun x => do
       let f ← mkLambdaFVars #[x] (← broken story (b.instantiate1 x) met)
       let tries ← mkAppOptM ``Tried.tries #[t,none,story]
@@ -341,7 +342,7 @@ def Asked.guess (a : Asked) (k : Lean.Expr → Lean.Expr → MetaM Lean.Expr) : 
 def Asked.contract (a : Asked) : MetaM Core.Spec := unsafe evalExpr Core.Spec (.const ``Core.Spec []) a.spec
 
 /-- A history for which the score is positive. `none` if nothing was found. -/
-def Asked.search (a : Asked) (p : Core.Spec) (score : Story → Int) (ways : Option (Story → Ways) := none) : MetaM (Except MessageData (Option (Line × Course) × Effort)) := do
+def Asked.search (_ : Asked) (p : Core.Spec) (score : Story → Int) (ways : Option (Story → Ways) := none) : MetaM (Except MessageData (Option (Line × Course) × Effort)) := do
   let o ← getOptions
   let jobs ← match hence.refute.jobs.get o with | 0 => processors | n => pure n
   let begun ← IO.monoMsNow

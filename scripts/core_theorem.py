@@ -255,7 +255,7 @@ def messages_of(out):
 
 
 def told(project, x, found, contract):
-    """The text of a counterexample. Lean counts the lines of a source with everything that it imports as one text."""
+    """The text of a history. Lean counts the lines of a source with everything that it imports as one text."""
     rows = [json.loads(m["data"].removeprefix("hence-lines ")) for y in [x, *project.order] for m in y.messages if m["data"].startswith("hence-lines ")]
     parts = next((r["parts"] for r in rows if r["contract"] == contract), [])
 
@@ -466,8 +466,9 @@ def audit(project, certificate=None, against=()):
 def check(project, packages, limit, clock, jobs, seconds):
     """A row for each theorem, and the errors that belong to none."""
     with alone(project):
-        compile_all(project, jobs)
-        against, tried_ = search(project, seconds, jobs)
+        # Each file takes the memory of one Lean. All searches run in the same one.
+        compile_all(project, jobs or max(1, min(4, (os.cpu_count() or 1) // 4)))
+        against, tried_ = search(project, seconds, jobs or len(os.sched_getaffinity(0)))
         found = [None] if not packages else []
         if packages:
             files = {(x.name, row["name"]): x.path.parent / row["file"] for x in project.order for row in read(x.messages)}
@@ -493,14 +494,15 @@ def check(project, packages, limit, clock, jobs, seconds):
             raise RuntimeError(f"{r['name']} is proved and refuted. This is a contradiction, and nothing here can be believed. Please report it")
         status = "false" if r["refuted"] else "open" if r["open"] else "assumed" if r["axioms"] else "proved"
         tried = tried_.get((r["module"], r["name"]), {"why": "its statement has an error"} if r["unclear"] else {})
+        if "text" in tried:
+            tried = tried | {"text": told(project, module, tried["text"], tried["contract"])}
         row = dict(name=r["name"], file=shown(module.path), line=r["line"], status=status, doc=r["doc"] and r["doc"].strip(), statement=r["statement"],
                    about=r["about"], errors=[public(p) for p in errors if inside(p, r)],
                    waits=[dict(name=w["name"], file=shown(project.modules[w["module"]].path), line=places[w["module"], w["name"]]["line"])
                           for w in r["waits"] if (w["module"], w["name"]) in places],
                    ready=r["ready"], granted=r["granted"], axioms=r["axioms"], native=r["native"], solvers=r["solvers"], packages=[])
         if status == "false":
-            broken = tried.get("counterexample", {})
-            row["counterexample"] = broken | {"text": told(project, module, tried.get("text", ""), broken.get("contract")), "needs": tried.get("needs", "")}
+            row["counterexample"] = tried.get("counterexample", {}) | {"text": tried.get("text", ""), "needs": tried.get("needs", "")}
         if status == "proved":
             row["premises"] = {k: v for k, v in tried.items() if k in ("met", "text", "why")}
         else:
@@ -545,6 +547,9 @@ def show(rows, loose):
             yield f"  no search for a counterexample: {tried['why']}"
         if r["status"] == "proved" and r["premises"].get("met") is False:
             yield "  no history with a call was found that meets its premises. If there is none, the theorem says nothing about calls"
+        elif r["status"] == "proved" and r["premises"].get("met"):
+            yield "  It holds, for example, in this history:"
+            yield from (f"  {x}" for x in r["premises"]["text"].splitlines())
         for x in r["axioms"]:
             yield f"  {x['name']} is {x['why']}: {x['statement']}"
         if not r["about"]:
@@ -588,13 +593,13 @@ def main(argv=None, command=None):
     parser.add_argument("--block-gas-limit", type=int, default=core.BLOCK, metavar="N", help="default: %(default)s")
     parser.add_argument("--clock", type=int, metavar="N", help="assume block times below 2^N, as the package was built")
     parser.add_argument("--search", type=int, metavar="SECONDS", default=20, help="how long to look for a counterexample to each theorem without a proof, 0 for not at all (default: %(default)s)")
-    parser.add_argument("--jobs", type=int, metavar="N", default=max(1, min(4, (os.cpu_count() or 1) // 4)), help="how many files to compile, and how many searches to run, at the same time (default: %(default)s)")
+    parser.add_argument("--jobs", type=int, metavar="N", help="how many files to compile, and how many searches to run, at the same time (default: a file for each 4 processors, up to 4, and a search on each processor)")
     parser.add_argument("--memory", type=float, metavar="GB", help="how much memory each run of Lean may use (default: what is free, but at least three quarters of the whole)")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="compiled", help="default: %(default)s")
     args = parser.parse_args(argv)
     if args.clock is not None and not args.package:
         parser.error("--clock belongs to a --package")
-    if args.jobs < 1:
+    if args.jobs is not None and args.jobs < 1:
         parser.error("--jobs is a positive number")
     if args.search < 0:
         parser.error("--search is a number of seconds, or 0")

@@ -2,13 +2,14 @@
 
     python3 -B scripts/test_core_theorem.py [PART]...
 
-The parts are honest, complete, unclear, joined, apart, ready, functions, forged, unreadable and packages. They do not depend
-on each other.
+The parts are honest, complete, library, unclear, joined, apart, ready, functions, forged, unreadable and packages. They do
+not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
 false statement as proved: with an axiom, without the kernel, with replaced machine code, and with a forged report.
 """
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -122,13 +123,7 @@ FORGED = {
         "assumed", "import Lean\nopen Lean\ndef one (_ : Nat) : Nat := 1\n@[noinline] opaque zero (_ : Nat) : Nat := 0\n@[implemented_by one] opaque hidden (_ : Nat) : Nat := 0\n"
                    "theorem forged : hidden 0 = 1 := by native_decide\n"),
     "code of the engine that is not that of the definition": (
-        "assumed", "import Hence.Core.Refute.Command\nopen Hence.Core Refute\n"
-                   "def nothing : Hence.Core.Spec := {name := \"\", creation := {name := \"\", body := .stop}}\n"
-                   "def wrong : Story := {creator := {self := 2^200, sender := 1}, args := [], first := [], entries := []}\n"
-                   "def one : Nat := wrong.guess (p := nothing) 0 fun _ => 1\n"
-                   "theorem bad : wrong.good nothing = false := by native_decide\n"
-                   "theorem by_code : one = 1 := by native_decide\n"
-                   "theorem forged : 0 = 1 := by have := by_code; simp_all [one,Story.guess,bad]\n"),
+        "assumed", "import Hence.Theory\ndef zero : Nat := (fun _ => 0) Hence.Core.Refute.seek\ntheorem forged : zero = 0 := by native_decide\n"),
     "a name that the compiler prefers": (
         "refused", "def zero._unsafe_rec (_ : Nat) : Nat := 1\ndef zero (_ : Nat) : Nat := 0\ntheorem forged : zero 0 = 1 := by native_decide\n"),
     "a name of a function of the compiler": (
@@ -221,6 +216,22 @@ def complete(root):
     need(code == 0 and [r["name"] for r in found["theorems"]] == ["two"], f"one file of a project: {code}, {said}")
 
 
+def library(root):
+    """The library in a Lean project of somebody else, without this command, a package or a solver."""
+    write(root, {"lakefile.toml": f'name = "mine"\ndefaultTargets = ["Mine"]\n[[require]]\nname = "hence"\npath = {json.dumps(str(ROOT))}\n[[lean_lib]]\nname = "Mine"\n',
+                 "lean-toolchain": (ROOT / "lean-toolchain").read_text(), "Pool.hence": (ROOT / "tests/core/theorems/ProductPool.hence").read_text(),
+                 "RoundedUp.hence": (ROOT / "tests/core/theorems/ProductPoolRoundedUp.hence").read_text(),
+                 "Mine.lean": 'import Hence.Theory\nopen Hence.Core\nhence_import Pool from "Pool.hence"\nhence_import RoundedUp from "RoundedUp.hence"\n'
+                              "theorem no_arbitrage : NoArbitrage Pool first second := by auto_hence\n"
+                              "set_option hence.refute.jobs 1\nset_option hence.refute.seconds 60\nrefute rounding_pays : NoArbitrage RoundedUp first second\n"
+                              "example : ¬ NoArbitrage RoundedUp first second := rounding_pays\n"})
+    env = {k: v for k, v in os.environ.items() if k not in ("HENCE_SOLVER_PYTHON", "LEAN_PATH")}
+    done = subprocess.run(["lake", "build"], cwd=root, env=env, text=True, capture_output=True)
+    said = done.stdout + done.stderr
+    need(done.returncode == 0 and "Alice calls back" in said, f"a Lean project that requires the library: {said}")
+    need("warning" not in said, f"warnings from the library: {said}")
+
+
 def unclear(root):
     """A statement with an error is not searched, and the report shows the names that a statement can use."""
     write(root, {"theorems/Wrong.lean": 'import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from "../Count.hence"\n'
@@ -281,6 +292,7 @@ def ready(root):
     need("invariant first != second" in rows["Bare"]["errors"][0]["message"], f"a proposal: {rows['Bare']}")
     need(any(c["method"] == "back" for c in rows["RoundedUp"]["counterexample"]["calls"]), f"the trade that breaks it: {rows['RoundedUp']}")
     human = "\n".join(core_theorem.show(found["theorems"], []))
+    need("It holds, for example, in this history:" in human and "creates ProductPool" in human, f"a history for a proved theorem: {human}")
     need(human.count("NoArbitrage means: ") == 1 and human.count("takes for granted: ") == 3, f"the report for people: {human}")
 
 
@@ -358,7 +370,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.
