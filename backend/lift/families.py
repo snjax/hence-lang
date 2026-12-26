@@ -135,7 +135,7 @@ def aliases(build):
 
 def solidity(layout, named=None):
     """The tables of a storage layout of solc. NAMED has the types that a source defines."""
-    types, out = {k: dict(t) for k, t in layout["types"].items()}, []
+    types, out = {k: dict(t) for k, t in (layout["types"] or {}).items()}, []       # a contract without storage has null here
     for k, t in types.items():
         if k.startswith("t_userDefinedValueType"):
             t["label"] = (named or {}).get(t["label"], "bytes32" if t["numberOfBytes"] == "32" else f"uint{8*int(t['numberOfBytes'])}")
