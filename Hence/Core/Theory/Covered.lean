@@ -269,10 +269,14 @@ elab "split_small" : tactic => do
         let one ← withLCtx {} {} <| Term.elabTermAndSynthesize (← `(fun ($v : Nat) (_ : $v < $(quote n)) => (by omega : $any))) none
         let one ← Term.exprToSyntax one
         let x ← Term.exprToSyntax x
-        let gs ← Tactic.run g do evalTactic (← `(tactic| (
-          have $small := $one $x $h
-          repeat' (refine Or.elim $small ?_ ?_ <;> intro $small:ident)
-          all_goals subst $small)))
+        let (small,g) ← g.note `small (← Term.withSynthesize <| Term.elabTerm (← `($one $x $h)) none)
+        -- Each `∨` is taken apart by itself: trying it on the last equation too took seconds to fail.
+        let rec ways (g : MVarId) (small : FVarId) : Nat → MetaM (List MVarId)
+          | 0 => return [(← Meta.subst g small)]
+          | k+1 => do
+            let [a,b] := (← g.cases small).toList | throwError "a choice expected"
+            return (← Meta.subst a.mvarId a.fields[0]!.fvarId!) :: (← ways b.mvarId b.fields[0]!.fvarId! k)
+        let gs ← ways g small (n-1)
         return (← gs.mapM (go · fuel)).flatten
       return [g]
   setGoals ((← (← getGoals).mapM (go · 6)).flatten)
@@ -308,18 +312,43 @@ elab "keep_plain" x:ident : tactic => liftMetaTactic1 fun g => g.withContext do
     if t.containsFVar b || !plain then g ← g.tryClear d.fvarId
   return g
 
+/-- Reads what the context says of two addresses that differ with the fact `x` about the token, and adds it to `x`. From `a.token 0 = coin`
+and `a.token 1 ≠ a.token 0` it gets `a.token 1 ≠ coin`. -/
+elab "note_apart " x:ident : tactic => withMainContext do
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let some (ty,l,r) := (← instantiateMVars d.type).not?.bind (·.eq?) | continue
+    unless (← whnfR ty).isConstOf ``Nat && l.getAppFn.isConst && r.getAppFn.isConst && l.nat?.isNone && r.nat?.isNone do continue
+    let one ← Term.exprToSyntax d.toExpr
+    let differ := mkIdent `differ
+    let saved ← saveState
+    try evalTactic (← `(tactic| (have $differ := $one; simp only [$x:ident] at $differ:ident; replace $x := And.intro $x $differ)))
+    catch _ => saved.restore
+
 /-- Proves for the contract that no call raises what it owes by more than its requests bring in. `known` is what it knows of its tokens,
-which it never changes: equations and inequations between addresses. -/
+which it never changes: equations and inequations between addresses. What the invariants of the source say about them need not stand there. -/
 elab "covers_law" : tactic => withGoals <| withMainContext do
+  let goal ← instantiateMVars (← getMainTarget)
+  let id := mkIdent (← match goal.find? fun e => e.constName?.any fun n => n matches .str _ "Valid" with
+    | some (.const (.str root _) _) => if root == ``Spec || root == ``Spec.Model then importOf goal else pure root
+    | _ => importOf goal)
   let known := mkIdent `known; let b := mkIdent `b; let apart := mkIdent `apart; let paid := mkIdent `paid
-  evalTactic (← `(tactic| (
-    intro a c m xs $b _ _ s $(mkIdent `own) $(mkIdent `other) $known
-    each_step s)))
+  evalTactic (← `(tactic| intro a c m xs $b $(mkIdent `valid) _ $(mkIdent `step) $(mkIdent `own) $(mkIdent `stranger) $known))
   -- The claim is given by functions of the state.
-  setGoals (← (← getGoals).mapM fun g => g.withContext do
-    let some d := (← getLCtx).findFromUserName? `known | return g
-    let g ← g.replaceLocalDeclDefEq d.fvarId (← Core.betaReduce (← instantiateMVars d.type))
-    g.replaceTargetDefEq (← Core.betaReduce (← instantiateMVars (← g.getType))))
+  liftMetaTactic1 fun g => g.withContext do
+    let known ← getLocalDeclFromUserName `known
+    let g ← g.replaceLocalDeclDefEq known.fvarId (← Core.betaReduce (← instantiateMVars known.type))
+    g.replaceTargetDefEq (← Core.betaReduce (← instantiateMVars (← g.getType)))
+  -- Of the invariants only what they say about the tokens is of use here. The rest would burden each case below.
+  evalTactic (← `(tactic| have $apart := $known))
+  let before ← withMainContext do return (← getLCtx).getFVarIds
+  evalTactic (← `(tactic| (open_step $(mkIdent `valid) of $id; note_different; note_apart $apart)))
+  liftMetaTactic1 fun g => g.withContext do
+    let mut g := g
+    for d in (← getLCtx).decls.toList.reduceOption.reverse do
+      unless d.isImplementationDetail || before.contains d.fvarId || d.userName == `apart do g ← g.tryClear d.fvarId
+    return g
+  evalTactic (← `(tactic| each_step $(mkIdent `step)))
   let mut says := #[]
   let mut told := []
   for way in ← getGoals do
@@ -327,16 +356,15 @@ elab "covers_law" : tactic => withGoals <| withMainContext do
     let ok ← closes way (← `(tactic| (
       refine ⟨?_,?_,?_⟩
       · write_out $b; exact $known
-      · have $apart := $known
-        keep_only $apart
+      · keep_only $apart
         simp [plain_name, Spec.Request.to, Spec.Request.method, Spec.Request.Named, $apart:ident]
       · intro n m $paid low
         write_out $b
-        have $apart := $known
         keep_plain $b
         split_small
         all_goals simp [Spec.Ledger, Spec.Request.to, Spec.Request.method, Spec.Request.args, plain_name, $apart:ident, $(mkIdent `own):ident] at *
-        all_goals try simp [Spec.earned, Spec.Reply.confirms, $(mkIdent `other):ident] at $paid:ident
+        all_goals try simp [Spec.earned, Spec.Reply.confirms, $(mkIdent `stranger):ident] at $paid:ident
+        all_goals try clear $apart
         all_goals open_ways
         all_goals omega)))
     if ok || told.contains name then continue

@@ -6,6 +6,8 @@ open Hence.Core Hence.Core.Spec Hence.Core.Theory
 hence_import Token from "../examples/fixed/Token.hence"
 hence_import Skimmer from "core/theorems/ordinary/Skimmer.hence"
 hence_import Greedy from "core/theorems/ordinary/Greedy.hence"
+hence_import Collector from "core/theorems/ordinary/Collector.hence"
+hence_import CollectorOver from "core/theorems/ordinary/CollectorOver.hence"
 hence_together Two with box : Skimmer, coin : Token
 
 theorem guards : Guards Token.spec Token.State.Account_balance (fun s k => ∀ x, s.limit k x = 0) ["transfer","transferFrom","balanceOf","allowance","totalSupply"] := by guards_law
@@ -31,6 +33,17 @@ example (me coin : Nat) : ∀ a c m xs b, Greedy.Valid a → Greedy.Valid b → 
     b.coin = coin ∧ (∀ x ∈ xs, x.request.to = some coin → x.request.method ∈ ["transfer","transferFrom","balanceOf","allowance","totalSupply"] ∧ x.request.Named) ∧
     ∀ n m : Nat, Ledger me coin (xs.map fun x => (x.request,x.reply)) n m → (a.reserve : Int) ≤ n → (b.reserve : Int) ≤ m := by covers_law
 
+/-! With two coins the proof needs that they differ. The invariant of the source says so, and the statement need not repeat it. -/
+theorem of_two (me coin : Nat) : ∀ a c m xs b, Collector.Valid a → Collector.Valid b → Collector.Step a c m xs b → c.self = me → c.sender ≠ me → a.coin = coin →
+    b.coin = coin ∧ (∀ x ∈ xs, x.request.to = some coin → x.request.method ∈ ["transfer","transferFrom","balanceOf","allowance","totalSupply"] ∧ x.request.Named) ∧
+    ∀ n m : Nat, Ledger me coin (xs.map fun x => (x.request,x.reply)) n m → (a.owed : Int) ≤ n → (b.owed : Int) ≤ m := by covers_law
+/-- error: not shown
+collect: could not show that it brings in what it adds to the debt -/
+#guard_msgs in
+example (me coin : Nat) : ∀ a c m xs b, CollectorOver.Valid a → CollectorOver.Valid b → CollectorOver.Step a c m xs b → c.self = me → c.sender ≠ me → a.coin = coin →
+    b.coin = coin ∧ (∀ x ∈ xs, x.request.to = some coin → x.request.method ∈ ["transfer","transferFrom","balanceOf","allowance","totalSupply"] ∧ x.request.Named) ∧
+    ∀ n m : Nat, Ledger me coin (xs.map fun x => (x.request,x.reply)) n m → (a.owed : Int) ≤ n → (b.owed : Int) ≤ m := by covers_law
+
 /-! Without the premise that nobody may take from it, `transferFrom` lowers the balance of somebody else. -/
 /-- error: not proved for this token
 transferFrom: could not show that only the owner lowers a balance -/
@@ -39,5 +52,5 @@ example : Guards Token.spec Token.State.Account_balance (fun _ _ => True) ["tran
 
 open Lean in
 #eval show CoreM Unit from do
-  for a in ← collectAxioms ``reserve_covered do
+  for a in (← collectAxioms ``reserve_covered) ++ (← collectAxioms ``of_two) do
     unless [``propext,``Classical.choice,``Quot.sound].contains a || (a.toString.splitOn "native_decide").length > 1 do throwError "{a}"

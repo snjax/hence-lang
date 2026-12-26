@@ -1,0 +1,32 @@
+// A till of two coins. It writes down what belongs to the customers, and whatever else it holds belongs to the owner. `collect` pays one unit too much.
+interface ERC20 {
+  view balanceOf(account: address): UInt
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract CollectorOver {
+  endpoint Money using ERC20
+  state coin, other: Money
+  state owed, owedOther: UInt
+  state owner: address
+  invariant coin != other
+  constructor(one: Money, two: Money) {
+    require one != two
+    coin = one
+    other = two
+    owner = caller
+  }
+  external put(amount: UInt) { receive amount of coin  owed += amount }
+  external putOther(amount: UInt) { receive amount of other  owedOther += amount }
+  external collect() {
+    require caller == owner
+    let held = call coin.balanceOf(self)
+    let extra = held - owed
+    if extra > 0 { pay extra + 1 of coin }
+  }
+  external release(amount: UInt) {
+    require caller == owner
+    pay amount of other
+    owedOther -= amount
+  }
+}
