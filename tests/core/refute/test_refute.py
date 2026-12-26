@@ -204,17 +204,25 @@ refute r : ∀ h : Life C.spec, busy h.calls.length < 1000003
 ''')
     return "2 of the 2 threads did not end in time" in out and time.time()-start < 60, out
 
-def reached():
-    """The random search never sees coins that nobody has sent with a call. The step after it finds such a history, and it is proved like any other."""
-    code, out = lean(f'''hence_import C from "{HERE.parent/"theorems/words/Sweep.hence"}"
-theorem gains (h : Life C.spec) (G : Group) : h.gain G h.now.coin ≤ 0 := sorry
+def proved(contract, statement, *parts):
+    """The search finds a history with these parts in the text, and Lean checks it."""
+    code, out = lean(f'''hence_import C from "{HERE.parent/f"theorems/words/{contract}.hence"}"
+theorem gains {statement} := sorry
 set_option hence.refute.jobs 1
 set_option hence.refute.seconds 3
 hence_refute "gains"
 #print axioms _root_._refuted.gains
 ''')
     row = next((json.loads(x.split("hence-searched ",1)[1]) for x in out.splitlines() if "hence-searched " in x),{})
-    return "calls sweep()" in row.get("text","") and "counterexample" in row and "sorryAx" not in out.split("depends on axioms")[-1], out
+    return all(x in row.get("text","") for x in parts) and "counterexample" in row and "sorryAx" not in out.split("depends on axioms")[-1], out
+
+def reached():
+    """The random search never sees coins that nobody has sent with a call. The step after it finds such a history, and it is proved like any other."""
+    return proved("Sweep","(h : Life C.spec) (G : Group) : h.gain G h.now.coin ≤ 0","calls sweep()")
+
+def nested():
+    """The ether goes into a contract that is created for the caller, so the gain is seen only with that contract in the group."""
+    return proved("Nest","(h : Life C.spec) (G : Group) : h.gain G ether ≤ 0","calls leave(","the new Purse")
 
 def premises():
     code, out = lean(f'hence_import C from "{ROOT/SOURCES["OneVirtualShare"]}"\nset_option hence.refute.seconds 5\n'
@@ -241,7 +249,7 @@ p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDesc
 p.add_argument("names",nargs="*"); p.add_argument("--jobs",type=int,default=2)
 p.add_argument("--seeds",type=int,default=0,help="measure: each false statement with so many seeds")
 a = p.parse_args()
-tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless),("reached",reached)]
+tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless),("reached",reached),("nested",nested)]
 tests += [(f"invariants of {s.split('/')[-1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
 tests += [(f"together {x[0]}{'' if x[2] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
 tests += [(f"step {x[0]}",lambda x=x: step(*x)) for x in STEPS]

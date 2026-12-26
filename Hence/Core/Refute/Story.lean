@@ -132,6 +132,12 @@ end Entry
 /-- Everybody who calls in this transaction. -/
 def Entry.senders (e : Entry) : List Nat := e.ctx.sender :: e.inside.flatten.map (·.ctx.sender)
 
+/-- The contracts that this transaction has created, with their names in the source. -/
+def Entry.children (e : Entry) : List (Nat × String) := (e.calls ++ e.inside.flatten.flatMap (·.calls)).filterMap fun x =>
+  match x.request, x.reply with
+  | .create name .., .returned [a] => some (a,name)
+  | _, _ => none
+
 structure Story where
   creator : Ctx
   args : List Nat

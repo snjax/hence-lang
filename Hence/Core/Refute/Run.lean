@@ -94,6 +94,8 @@ structure World where
   told : List Nat := []
   /-- Who comes in when the next contract waits. -/
   inside : List Visit := []
+  /-- So many contracts were created by others. -/
+  children : Nat := 0
 
 namespace World
 def host (w : World) (a : Nat) : Option Hosted := w.hosts.lookup a
@@ -204,6 +206,9 @@ def compact (l : Store) : Store := Id.run do
     if v != 0 then out := out.push (k,v)
   return out.toList
 
+/-- The addresses of contracts that others create, from here on. Nobody else in the search has one of these. -/
+def firstChild : Nat := 2^100
+
 private def fail {α} (why : String) : StateT Seen Run α := throw (.fail why)
 
 private def value {α} (why : String) : Option α → StateT Seen Run α
@@ -313,7 +318,18 @@ partial def step (p : Core.Spec) (first : Bool) (c : Ctx) (f : Seat) (s : Spec.S
         | some q => modify ({· with world := {w with purse := q}}); return []
         | none => throw (.fail "too little ether")
     return f
-  | .create .. => throw (.stuck "a contract that creates others")
+  | .create name slots es v =>
+    let vs ← evs es
+    let v ← ev v
+    if !(accepts slots vs && v < 2^256) then fail "an argument too large"
+    -- What the new contract does later is not followed. It has an address, and the ether is there.
+    let (_,rs) ← ask (.create name slots vs v) none f.store do
+      let w := (← get).world
+      let a := firstChild + w.children
+      let some q := w.purse.move 0 c.self a v | throw (.fail "too little ether")
+      modify ({· with world := {w with purse := q, children := w.children+1}})
+      return [a]
+    return {f with env := f.env ++ rs}
 
 /-- The values that a method has returned, or the variables at the end of the block. -/
 partial def body (p : Core.Spec) (first : Bool) (c : Ctx) (f : Seat) : Body → StateT Seen Run (Seat × Option (List Nat))

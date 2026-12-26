@@ -48,19 +48,21 @@ def namesFor (contracts : Names) (senders : List Nat) (fields stands : Names) : 
   return out
 
 def Story.names (p : Core.Spec) (t : Story) (stands : Names) : Names :=
-  namesFor [(t.creator.self,p.name)] (t.entries.flatMap (·.senders) ++ [t.creator.sender]).eraseDups (fieldNames p t) stands
+  let made := t.entries.flatMap (·.children)
+  let made := made.zipIdx.map fun ((a,x),i) => (a,if (made.filter (·.2 == x)).length ≤ 1 then s!"the new {x}" else s!"{x} number {((made.take (i+1)).filter (·.2 == x)).length}")
+  namesFor ((t.creator.self,p.name) :: made) (t.entries.flatMap (·.senders) ++ [t.creator.sender]).eraseDups (fieldNames p t) stands
 
 /-- Amounts that move in one entry, in their order: asset, from, to, amount. Ether is the asset zero. -/
 def Entry.moves (e : Entry) : List (Nat × Nat × Nat × Nat) :=
   let ether (a b v : Nat) := if v = 0 then [] else [(0,a,b,v)]
   let one (self : Nat) (x : Heard) : List (Nat × Nat × Nat × Nat) := match x.request with
     | .send a v => ether self a v
+    | .create _ _ _ v => match x.reply with | .returned [a] => ether self a v | _ => []
     -- A token that answers `false` has moved nothing.
     | .call a v sig args _ => ether self a v ++ if !x.reply.confirms then [] else match sig.name, args with
       | "transfer", [b,n] => [(a,self,b,n)]
       | "transferFrom", [b,c,n] => [(a,b,c,n)]
       | _, _ => []
-    | _ => []
   ether e.ctx.sender e.ctx.self e.ctx.value ++ e.calls.zipIdx.flatMap fun (x,i) => one e.ctx.self x ++
     (e.inside[i]?.getD []).flatMap fun d => ether d.ctx.sender d.ctx.self d.ctx.value ++ d.calls.flatMap (one d.ctx.self)
 
@@ -95,7 +97,7 @@ def Story.balances (p : Core.Spec) (t : Story) (ns : Names) (since : Nat := 0) :
   let first := last t.first (t.entries.take since)
   let people := (t.entries.flatMap (·.senders) ++ [t.creator.sender]).eraseDups
   let mut out := []
-  for who in (people ++ [t.creator.self]).eraseDups do
+  for who in (people ++ [t.creator.self] ++ t.entries.flatMap (·.children.map (·.1))).eraseDups do
     for a in assets do
       let (x,y) := t.wealth a who since
       if x ≠ 0 || y ≠ 0 then out := out ++ [⟨ns.of who,(ethers ++ ns).of a,x,y⟩]
@@ -226,7 +228,8 @@ def Story.moments (t : Story) : List Nat :=
   (((kinds.zip kinds.tail).zipIdx 1).filterMap fun ((a,b),i) => if i ≤ 5 || a != b then some i else none) |> fun out => 0 :: out ++ [n]
 
 def Data.cast : Data → Cast
-  | .story t => ⟨(t.entries.flatMap (·.senders)).eraseDups,t.entries.length,t.moments⟩
+  -- Whoever creates a contract can own it, so what it holds can be theirs.
+  | .story t => ⟨(t.entries.flatMap (·.senders) ++ t.entries.flatMap (·.children.map (·.1))).eraseDups,t.entries.length,t.moments⟩
   | .saga t _ => ⟨t.scene.outer.map (·.ctx.sender) |>.eraseDups,t.scene.length,List.range (t.scene.length+1)⟩
 
 def Data.quote : Data → Lean.Expr
