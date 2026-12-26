@@ -1,0 +1,8 @@
+// One call breaks the invariant. The proof that every call keeps it must fail.
+contract Birth {
+  state a: UInt
+  state c: UInt
+  invariant 1 <= a
+  constructor() { c = 1 }
+  external f() { c = 2 }
+}

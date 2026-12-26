@@ -1,0 +1,7 @@
+// One call breaks the invariant. The proof that every call keeps it must fail.
+contract SumOnly {
+  entity Row(id: UInt) { n: UInt }
+  state total: UInt
+  invariant sum(Row.n) == total
+  external f(id: UInt) { Row(id).n += 1 }
+}

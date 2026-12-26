@@ -24,6 +24,17 @@ MEET = {"Swapped": ["swap(address,address)","blind(address,address)"]}
 # Here a `?` in the state gets its value from the rule, so leaving the rules out says nothing about it.
 CASES["Filled"] = {("step(uint256)","x + y <= 100")}
 UNCLEAR = {"Filled": ["step(uint256)"]}
+# One call breaks a rule, each time in another way: a sum without its total, one field of a record, a write before, after and inside a
+# window, a loop, a transition, a number found with `?`, the creation. The proof must stop at exactly this entry.
+BROKEN = {"After": ("f(address)","a <= b"), "Before": ("f(address,uint256)","a <= b"), "Inside": ("g(uint256)","a <= b"),
+          "Later": ("f(address)","a == b"), "Two": ("f(address)","a <= b"), "Window": ("g(uint256)","a <= b"),
+          "Birth": ("constructor","1 <= a"), "Branch": ("f(uint256)","a <= b"), "Field": ("f(uint256,uint256)","r.n <= r.most"),
+          "Hole": ("f(uint256)","a <= 5"), "Loop": ("f(uint256)","n[k] <= most"), "Move": ("f(uint256)","sum(Holder.units) == total"),
+          "SumOnly": ("f(uint256)","sum(Row.n) == total"), "TotalOnly": ("f()","sum(Row.n) == total")}
+CASES |= {f"broken/{x}": {row} for x,row in BROKEN.items()}
+# Here only g breaks a rule. f writes a `?`, and without the rules nothing is known about its value.
+CASES["broken/Solved"] = {("g(uint256)","total <= cap"),("f(uint256)","total <= cap"),("f(uint256)","sum(Row.n) == total")}
+UNCLEAR["broken/Solved"] = ["f(uint256)"]
 STANDARD = {"propext","Classical.choice","Quot.sound"}
 TWINS = """contract Twins {
   state a, b: uint256
@@ -38,7 +49,7 @@ TWINS = """contract Twins {
 """
 
 def case(name, folder):
-    folder = Path(folder)/name; folder.mkdir()
+    folder = Path(folder)/name.replace("/","_"); folder.mkdir()
     source = HERE/f"{name}.hence" if name != "Twins" else folder/"Twins.hence"
     if name == "Twins": source.write_text(TWINS)
     lines = source.read_text().splitlines()

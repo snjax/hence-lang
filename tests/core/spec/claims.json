@@ -1853,11 +1853,26 @@
   "23 proved",
   "24 proved"
  ],
+ "tests/core/theorems/broken/After.hence": [
+  "8 open"
+ ],
+ "tests/core/theorems/broken/Before.hence": [
+  "8 refuted"
+ ],
+ "tests/core/theorems/broken/Birth.hence": [
+  "5 refuted"
+ ],
  "tests/core/theorems/broken/Branch.hence": [
   "5 refuted"
  ],
+ "tests/core/theorems/broken/Field.hence": [
+  "4 refuted"
+ ],
  "tests/core/theorems/broken/Hole.hence": [
   "5 refuted"
+ ],
+ "tests/core/theorems/broken/Inside.hence": [
+  "8 refuted"
  ],
  "tests/core/theorems/broken/Later.hence": [
   "7 open"
@@ -1868,6 +1883,16 @@
   "6 proved"
  ],
  "tests/core/theorems/broken/Move.hence": [
+  "5 refuted"
+ ],
+ "tests/core/theorems/broken/Solved.hence": [
+  "7 refuted",
+  "8 refuted"
+ ],
+ "tests/core/theorems/broken/SumOnly.hence": [
+  "5 refuted"
+ ],
+ "tests/core/theorems/broken/TotalOnly.hence": [
   "5 refuted"
  ],
  "tests/core/theorems/broken/Two.hence": [

@@ -1,0 +1,6 @@
+// One call breaks the invariant. The proof that every call keeps it must fail.
+contract Field {
+  entity Row(id: UInt) { n: UInt  most: UInt }
+  invariant each r: Row, r.n <= r.most
+  external f(id: UInt, x: UInt) { Row(id).n = x }
+}

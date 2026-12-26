@@ -1,0 +1,11 @@
+// One call breaks the invariant. The proof that every call keeps it must fail.
+contract Solved {
+  entity Row(id: UInt) { n: UInt }
+  state total: UInt
+  state cap: UInt
+  state c: UInt
+  invariant sum(Row.n) == total
+  invariant total <= cap
+  external f(id: UInt) { cap += 1  Row(id).n += 1  total = ? }
+  external g(x: UInt) { cap = x  c = 1 }
+}
