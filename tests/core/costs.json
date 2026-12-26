@@ -1,6 +1,15 @@
 {
  "examples/core/Lender.hence": {
   "paths": {
+   "3.11/12 withdraw(uint256), success": 21715,
+   "3.9/12 withdraw(uint256), revert": 6664,
+   "2.4/5 deposit(), success": 22013,
+   "5.3/6 repay(), success": 13351
+  },
+  "code": "5ea71c14a119cd92"
+ },
+ "tests/core/theorems/OneVirtualUnit.hence": {
+  "paths": {
    "3.6/7 withdraw(uint256), success": 23482,
    "2.4/5 deposit(), success": 20624,
    "3.4/7 withdraw(uint256), revert": 19229,

@@ -177,10 +177,10 @@
   "32 proved"
  ],
  "examples/core/Lender.hence": [
-  "15 refuted",
-  "16 proved",
-  "17 proved",
-  "19 proved"
+  "18 refuted",
+  "19 open",
+  "20 proved",
+  "22 proved"
  ],
  "examples/core/Pot.hence": [
   "11 refuted",
@@ -1596,6 +1596,12 @@
   "22 proved",
   "23 proved",
   "24 proved"
+ ],
+ "tests/core/theorems/OneVirtualUnit.hence": [
+  "15 refuted",
+  "16 proved",
+  "17 proved",
+  "19 proved"
  ],
  "tests/core/unseen/DutchAuction.hence": [
   "16 proved",

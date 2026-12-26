@@ -1,5 +1,5 @@
 // The vault of examples/core/Vault.hence with one virtual share only. It does what it says, but the inflation attack pays:
-// deposit 1, gain 4, four others deposit 5, 7, 8 and 10 for one share each, redeem 1 share for 6.
+// deposit 6, gain 1, two others deposit 2 for one share each, redeem 6 shares for 8.
 import "../../../examples/core/tokens/ERC20.hence"
 
 contract OneVirtualShare {

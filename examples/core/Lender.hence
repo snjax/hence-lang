@@ -7,23 +7,26 @@ contract Lender {
 
   // The contract accepts at most 10^9 ether.
   const limit = 10^27
+  // Units that belong to nobody. They take most of a toll that an almost empty pool gets, so raising the price of a
+  // unit with loans to oneself costs more than it brings.
+  const virtual = 10^6
 
   entity Owner(account: address) { units: UInt }
   state total, assets: UInt
   state lent, toll: UInt
 
   invariant sum(Owner.units) == total
-  invariant total <= assets && assets <= limit
+  invariant total <= virtual * assets && assets <= limit
   invariant lent <= limit && toll <= lent
   // The value of a unit never falls.
-  invariant nondecreasing((assets + 1) / (total + 1))
+  invariant nondecreasing((assets + 1) / (total + virtual))
 
   event Lent(address, UInt, UInt)
 
   external payable deposit() {
     require assets + paid <= limit
     let me = Owner(caller)
-    let minted = max ? { minted * (assets + 1) <= paid * (total + 1) }
+    let minted = max ? { minted * (assets + 1) <= paid * (total + virtual) }
     me.units += minted
     total = ?
     assets += paid
@@ -32,7 +35,7 @@ contract Lender {
 
   external withdraw(units: UInt) {
     let me = Owner(caller)
-    let payout = max ? { payout * (total + 1) <= units * (assets + 1) }
+    let payout = max ? { payout * (total + virtual) <= units * (assets + 1) }
     me.units -= units
     total = ?
     assets -= payout

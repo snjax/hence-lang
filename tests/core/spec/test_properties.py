@@ -169,7 +169,7 @@ CLAIMS = [
     (CELLAR, "Cellar", "nondecreasing((held + 1) / (issued + 1)) except (spoil)", set()),
     (CELLAR, "Cellar", "nondecreasing((held + 1) / (issued + 1))", {"spoil(uint256)"}),
     (CELLAR, "Cellar", "keeper != zero", set()),
-    (LENDER, "Lender", "nondecreasing((assets + 1) / (total + 1)) each o: Owner, o.units <= total", set()),
+    (LENDER, "Lender", "nondecreasing((assets + 1) / (total + 10^6)) each o: Owner, o.units <= total", set()),
     (TICKETS.replace("TRUST", "assumed PositivePrice"), "Tickets", "sold <= income", set()),
     (TICKETS.replace("TRUST", ""), "Tickets", "sold <= income", {"buy(uint256)"}),
     (WINDOW.replace("STEP", "2").replace("DOWN", "1"), "Window", "n == m", set()),

@@ -42,8 +42,8 @@
   "admin_balances(uint256)": 2374
  },
  "examples/core/Lender.hence": {
-  "deposit()": 66716,
-  "withdraw(uint256)": 104073,
+  "deposit()": 67284,
+  "withdraw(uint256)": 108180,
   "borrow(address,uint256)": 85479,
   "repay()": 66662,
   "owed()": 4507,

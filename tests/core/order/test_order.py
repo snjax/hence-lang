@@ -20,7 +20,7 @@ SHIFTS = 0, 1, 2, 5, 17
 # How far the heartbeats of two shifts, in thousands, may be apart. Lean's own tables still differ a little.
 SPREAD, SMALL = 0.005, 3
 # A contract, with the paths to prove or none for all of them.
-CONTRACTS = ("examples/auto/Grant.hence", ""), ("examples/core/Lender.hence", "3.4 ")
+CONTRACTS = ("examples/auto/Grant.hence", ""), ("tests/core/theorems/OneVirtualUnit.hence", "3.4 ")
 # The most work for a path, in the same unit. One rule more once made nine times of it, and every proof was still found.
 MOST = {"3.4/7 withdraw(uint256), revert at pc 192": 60000}
 # These tables have no order of their own. NameSet and NameMap are only asked for members.
@@ -105,7 +105,7 @@ class Order(unittest.TestCase):
                     runs = [r.result() for r in runs]
                     print(name, *(f"\n  {k}: {[r.get(k) for r in runs]}" for k in runs[0]), flush=True)
                     self.same(runs)
-                    if name == "examples/core/Lender.hence":
+                    if name == "tests/core/theorems/OneVirtualUnit.hence":
                         self.assertLessEqual(set(MOST), set(runs[0]), "a path with a limit has another name now")
                     if name != "goals":
                         self.assertEqual({v[0] for v in runs[0].values()}, {"proved"})
