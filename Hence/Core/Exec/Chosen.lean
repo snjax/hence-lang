@@ -85,10 +85,12 @@ def fulfilling (P : Expr) (greatest : Bool) : MetaM (Array Expr) := do
   return out
 
 /-- The words in what the path has to show, such as the data that it returns and what it has stored, as they are written
-there. The number of a choice mostly ends up there. -/
+there. The number of a choice mostly ends up there. The rest of the specification is the last part of the goal. Its words are
+no guess, and a path that fails shows nothing. -/
 def shown (g : MVarId) (P : Expr) : MetaM (Array Expr) := do
   let own := (collectFVars {} P).fvarSet
-  let goal := (← instantiateMVars (← g.getType)).replace fun e => if e == P then some (mkNatLit 0) else none
+  let .app shows _ ← instantiateMVars (← g.getType) | return #[]
+  let goal := shows.replace fun e => if e == P then some (mkNatLit 0) else none
   let out ← IO.mkRef (#[] : Array Expr)
   goal.forEach' fun e => do
     if e.hasLooseBVars || !(e.isApp || e.isFVar) || !e.hasFVar then return true
