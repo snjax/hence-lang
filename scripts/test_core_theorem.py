@@ -1620,8 +1620,14 @@ def itself(root):
     ether as for a token, and if the method has another name outside. A contract that cannot call itself needs no condition."""
     folder = ROOT / "tests/core/theorems/words"
     names = ("EtherOwn", "Renamed", "OwnDoor")
-    write(root, {f"{x}.hence": (folder / f"{x}.hence").read_text() for x in names} | {"theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
-        + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in names)
+    texts = {f"{x}.hence": (folder / f"{x}.hence").read_text() for x in names}
+    # The contract asks for a method that it doesn't have, and its method with the same selector answers.
+    alike = texts["EtherOwn.hence"].replace("EtherOwn", "Alike").replace("give(to: address, amount: UInt) }", f"{ALIKE[0]}(amount: UInt) }}").replace(
+        "me.give(to, amount) during (give)", f"me.{ALIKE[0]}(amount) during ({ALIKE[1]})").replace("external give(to: address, amount: UInt)", f"external {ALIKE[1]}(amount: UInt)").replace(
+        "    send(to, amount)\n", "")
+    write(root, texts | {"Alike.hence": alike, "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
+        + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in (*names, "Alike"))
+        + "theorem alike (h : Life Alike.spec) (_ : h.calls.length = 1) : h.now.given = h.now.given := rfl\n"
         + "theorem never_given (h : Life EtherOwn.spec) (G : Group) (_ : h.others G = []) : h.now.given = 0 := by sorry\n"
         + "theorem keeps_coins : NoArbitrage Renamed coin := by sorry\n"
         + "theorem by_methods : NoArbitrage Renamed coin using take, save := by sorry\n"
@@ -1644,7 +1650,8 @@ def itself(root):
     need([c["method"] for c in rows["never_given"]["counterexample"]["calls"]] == ["constructor", "take", "give"], f"the call to itself: {rows['never_given']}")
     says = {n: [(c["says"].partition(", because ")[0], *c["places"]) for c in r["conditions"] + r.get("afterwards", []) if "call itself" in c["says"]] for n, r in rows.items()}
     ether = [("EtherOwn does not call itself here", "take calls give, line 8")]
-    need({n for n, x in says.items() if x} == {"outside", "by_hand", "sender", "count", "by_methods"} and all(x in ([], ether) for n, x in says.items() if n != "by_methods"), f"which statements a call to itself can escape: {says}")
+    need(says["alike"] == [("Alike does not call itself here", f"take calls {ALIKE[0]}, line 8")], f"another name with the same selector: {says['alike']}")
+    need({n for n, x in says.items() if x} == {"outside", "by_hand", "sender", "count", "by_methods", "alike"} and all(x in ([], ether) for n, x in says.items() if n not in ("by_methods", "alike")), f"which statements a call to itself can escape: {says}")
 
 
 def stops(root):
