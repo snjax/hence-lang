@@ -66,6 +66,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "untrusted")]
 import core
 import core_explain
 import core_quick
+import core_theorem
 
 MARKS = {
     "hence": {"verified", "refused", "unproved", "part"},
@@ -265,6 +266,15 @@ def compared(b, refusal, final=True):
     return None
 
 
+def unlisted(page, text):
+    """The page about theorems has the checks behind "proved" in its tables, in the words and the order of the report."""
+    if "\n| The check |" not in text:
+        return []
+    said = [row.split("|")[1].strip() for table in text.split("\n| The check |")[1:] for row in table.split("\n\n")[0].splitlines()[2:]]
+    real = [name.format("Vault") for name, *_ in [*core_theorem.CHECKS, *core_theorem.EACH]]
+    return [] if said == real else [f"{page}: the checks are {sorted({*said} - {*real})} here and {sorted({*real} - {*said})} in core_theorem.py, or their order differs"]
+
+
 def quick(pages, jobs):
     """Read and compile all examples. What is wrong, and how many there are."""
     faults, examples = [], [b for found in pages.values() for b in found if b.path]
@@ -357,11 +367,11 @@ def main():
         for i, page in enumerate(args.pages or documentation()):
             path = Path(page) if args.pages else ROOT / page
             try:
-                pages[page], more = prepared(page, path.read_text())
+                pages[page], more = prepared(page, text := path.read_text())
             except Fault as exc:
                 faults.append(str(exc))
                 continue
-            faults += more + written(pages[page], Path(tmp).resolve() / f"{i}")
+            faults += more + unlisted(page, text) + written(pages[page], Path(tmp).resolve() / f"{i}")
         found = [b for bs in pages.values() for b in bs]
         for b in found:
             if "from" in b.options and (fault := excerpt(b)):
