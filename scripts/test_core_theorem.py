@@ -1590,9 +1590,12 @@ SLOT = """contract %s {
 def answers(root):
     """A contract reads an answer by its own declaration, as the bytecode does. So what the other one declares decides whether a call succeeds, and
     a common history has every call that succeeds on the chain."""
-    pairs = [(a, b) for a in ("Silent", "Asking") for b in ("Money", "Mute")]
-    write(root, {"Silent.hence": PAYER % ("", "Silent", ""), "Asking.hence": PAYER % (": bool", "Asking", "require "), "Money.hence": MONEY % ("Money", "\n    return true"), "Mute.hence": MONEY % ("Mute", ""),
-        "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in ("Silent", "Asking", "Money", "Mute"))
+    pairs = [(a, b) for a in ("Silent", "Asking", "Patient") for b in ("Money", "Mute")]
+    write(root, {"Silent.hence": PAYER % ("", "Silent", ""), "Asking.hence": PAYER % (": bool", "Asking", "require "),
+        # An empty answer counts as `true` here, so it can pay with a token that returns nothing.
+        "Patient.hence": (PAYER % (": bool", "Patient", "require ")).removesuffix("}\n") + "  abi { Coin.transfer(address, uint256): bool? }\n}\n",
+        "Money.hence": MONEY % ("Money", "\n    return true"), "Mute.hence": MONEY % ("Mute", ""),
+        "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in ("Silent", "Asking", "Patient", "Money", "Mute"))
         + "".join(f"hence_together {a}{b} with payer : {a}, coin : {b}\ntheorem of{a}{b} (h : {a}{b}) : h.payer.me = h.payer.me := rfl\n"
                   f"theorem never{a}{b} (h : {a}{b}) (_ : h.payer.now.coin = h.coin.me) : h.payer.now.paid = h.payer.start.paid := by sorry\n" for a, b in pairs)
         + "theorem elsewhere (h : AskingMute) : h.payer.now.paid = h.payer.start.paid := by sorry\n"})

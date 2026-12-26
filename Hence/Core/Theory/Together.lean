@@ -81,7 +81,7 @@ def hearsAll (p q : Core.Spec) : Bool :=
     q.receive.all fun m => m.outputs.isEmpty
 
 /-- `hearsAll` for two sources, computed. -/
-macro "hears" : tactic => `(tactic| first | assumption | native_decide | fail "One of the two contracts calls a method of the other one and declares other results than this one has. Then it does not read what was returned, and this theorem does not apply.")
+macro "hears" : tactic => `(tactic| first | assumption | native_decide | fail "One of the two contracts calls a method of the other one, and what it reads is not simply what was returned: it declares other results than this method has, or the method returns a string or bytes. This theorem does not apply then.")
 
 theorem declares_typed {q : Core.Spec} {me : Nat} {s : State} {c : Call} (h : c.Fits q me s) (ends : q.receive.all (fun m => m.outputs.isEmpty) = true) :
     accepts (declares q c.input) c.result.values = true := by
