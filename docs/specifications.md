@@ -132,7 +132,7 @@ We did this with each such line in the [patterns](patterns.md). A bit more than 
 - when something began: `last = now`,
 - how much of a gain is a fee.
 
-Two of them showed mistakes that would have cost money, an auction that hands over its lot twice and a sale that sells more than it has. Both contracts got books for their tokens.
+This showed us three mistakes that would have cost money. An auction could hand over its lot twice, and a sale could sell more than it had: both got books for their tokens. And in the loan the line `owner = caller` was guarded by nothing because nothing used it. The lender had no way to take the ether out again.
 
 ## Write for the reader
 

@@ -253,19 +253,20 @@ contract Loan {
     units: UInt
     pledge: uint256
   }
-  state owner: address
-  state cash, pledged: uint256
+  state lender: address
+  // `cash` can be lent, `drawn` is what the lender has taken out.
+  state cash, drawn, pledged: uint256
   state total, index: UInt
   state last: uint256
   invariant sum(Debtor.units) = total
   invariant sum(Debtor.pledge) = pledged
-  // What the lender has, in cash and in debts, never falls.
-  invariant nondecreasing(cash * ONE + total * index)
+  // What the lender has, in cash, in debts and in hand, never falls.
+  invariant nondecreasing((cash + drawn) * ONE + total * index)
   invariant ONE <= index && index <= 2^96
   invariant total <= 2^112
 
   constructor() {
-    owner = caller
+    lender = caller
     index = ONE
     last = now
   }
@@ -284,6 +285,14 @@ contract Loan {
   }
 
   external payable fund() { cash += paid }
+
+  external draw(amount: UInt) {
+    require caller == lender else "not the lender"
+    require amount <= cash else "lent to others"
+    cash -= amount
+    drawn += amount
+    send(lender, amount)
+  }
 
   external payable pledge() {
     Debtor(caller).pledge += paid
@@ -323,12 +332,12 @@ contract Loan {
     send(caller, amount)
   }
 
-  abi { view cash, index, unitsOf = Debtor.units, pledgeOf = Debtor.pledge }
+  abi { view cash, drawn, index, unitsOf = Debtor.units, pledgeOf = Debtor.pledge }
 }
 ```
 
 - **`units` stay the same while `index` grows.** The debt is `units * index / ONE`, and so it grows for all debtors at once.
-- **The lender never loses by rounding.** `nondecreasing(cash * ONE + total * index)` says that cash and debts together never fall. `borrow` rounds the units up, and `repay` rounds them down. Hence refuses each of them the other way round.
+- **The lender never loses by rounding.** `nondecreasing((cash + drawn) * ONE + total * index)` says that everything the lender has, in the contract, in debts and in hand, never falls. `borrow` rounds the units up, and `repay` rounds them down. Hence refuses each of them the other way round.
 - **`accrue()` stands in the first line** of every method that uses the debt. In all of them `current()` is the index of this moment.
 - **`RATE` is the interest for a second,** and `index * RATE * time` adds interest on interest at each call.
 

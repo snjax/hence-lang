@@ -9,19 +9,20 @@ contract Loan {
     units: UInt
     pledge: uint256
   }
-  state owner: address
-  state cash, pledged: uint256
+  state lender: address
+  // `cash` can be lent, `drawn` is what the lender has taken out.
+  state cash, drawn, pledged: uint256
   state total, index: UInt
   state last: uint256
   invariant sum(Debtor.units) = total
   invariant sum(Debtor.pledge) = pledged
-  // What the lender has, in cash and in debts, never falls.
-  invariant nondecreasing(cash * ONE + total * index)
+  // What the lender has, in cash, in debts and in hand, never falls.
+  invariant nondecreasing((cash + drawn) * ONE + total * index)
   invariant ONE <= index && index <= 2^96
   invariant total <= 2^112
 
   constructor() {
-    owner = caller
+    lender = caller
     index = ONE
     last = now
   }
@@ -40,6 +41,14 @@ contract Loan {
   }
 
   external payable fund() { cash += paid }
+
+  external draw(amount: UInt) {
+    require caller == lender else "not the lender"
+    require amount <= cash else "lent to others"
+    cash -= amount
+    drawn += amount
+    send(lender, amount)
+  }
 
   external payable pledge() {
     Debtor(caller).pledge += paid
@@ -79,5 +88,5 @@ contract Loan {
     send(caller, amount)
   }
 
-  abi { view cash, index, unitsOf = Debtor.units, pledgeOf = Debtor.pledge }
+  abi { view cash, drawn, index, unitsOf = Debtor.units, pledgeOf = Debtor.pledge }
 }

@@ -53,4 +53,4 @@ A token that does not exist yet has the owner `zero`, like every record that nob
 
 `invariant sum(Owner.balance) == count` says that the balances of all people together are the number of tokens. It does not say that the balance of **one** person is the number of tokens with this owner. An invariant can add up a field over all records, but not over a part of them. The two lines in `transferFrom` that change `token.owner` and the balances stand side by side for this reason, and you have to read them together.
 
-`safeTransferFrom`, which asks the receiver whether it can handle such a token, is not in this contract: its answer carries `bytes`, which Hence does not have. Wallets call `transferFrom` as well.
+**This is not the whole standard.** `safeTransferFrom` asks the receiver whether it can handle such a token, and one of its forms carries `bytes`, which Hence does not have. `supportsInterface(bytes4)` is missing for a similar reason. Programs that insist on one of the two cannot use this contract.

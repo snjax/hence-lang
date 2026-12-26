@@ -109,7 +109,7 @@ contract Roles {
     minted += amount
   }
 
-  abi { view hasRole = Account.has }
+  abi { view minted, hasRole = Account.has }
 }
 ```
 

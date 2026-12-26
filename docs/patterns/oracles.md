@@ -49,7 +49,7 @@ contract FreshPrice {
 ```
 
 - **`updated <= now` stands before the difference.** `now - updated` has no value if `updated` is later than now. The call would fail anyway, but without a reason that the caller understands.
-- **The `abi` section gives the exact types of the feed.** `answer` is an `int256` there. A negative price is no natural number, so the call reverts, which is what you want.
+- **The `abi` section gives the exact types of the feed.** The second value, the price, is an `int256` there. A negative price is no natural number, so the call reverts, which is what you want.
 - **Look at the decimals.** `UNIT` belongs to this feed. The proof uses the number that you write and cannot know whether it is the right one.
 
 ## The middle one of three
