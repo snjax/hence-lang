@@ -39,6 +39,10 @@ theorem fits_a_word (h : Life Count.spec) : h.now.total < 2^256 := by
   have := h.valid
   simp_all [Count.Valid]
 
+/-- No history with a call meets the premise. -/
+theorem about_no_call (h : Life Count.spec) (none : h.calls.length < 1) : h.calls = [] := by
+  cases hc : h.calls <;> simp_all
+
 /-- The contract has an address. -/
 @[simp] theorem has_an_address (h : Life Count.spec) : h.me < 2^160 ∧ (List.range 100).sum = 4950 :=
   ⟨at_an_address h,sum_to_99⟩
@@ -171,9 +175,11 @@ def honest(root):
     need(code == 3 and found and found["status"] == "false", f"a project with false and open theorems: {code}, {said}")
     rows = {r["name"]: r for r in found["theorems"]}
     need({n: r["status"] for n, r in rows.items()} == {"fits_a_word": "proved", "has_an_address": "proved", "unfinished": "false", "uses_a_guess": "false",
-                                                       "unproved": "open", "wrong": "false", "not_about_a_life": "proved", "about_nothing": "proved"}, f"the status of each theorem: {said}")
+                                                       "unproved": "open", "wrong": "false", "about_no_call": "proved", "not_about_a_life": "proved", "about_nothing": "proved"}, f"the status of each theorem: {said}")
     broken = rows["unfinished"]["counterexample"]
     need([c["method"] for c in broken["calls"]] == ["constructor", "increase"] and broken["sides"][1] == "5" and "Alice calls increase" in broken["text"], f"a counterexample: {broken}")
+    need(rows["about_no_call"]["premises"] == {"met": False} and rows["fits_a_word"]["premises"]["met"] is True and "calls" in rows["fits_a_word"]["premises"]["text"]
+         and "life" in rows["about_nothing"]["premises"]["why"], f"whether the premises can be met: {[r.get('premises') for r in rows.values()]}")
     need(rows["unproved"]["search"]["attempts"] > 0, f"the search that finds nothing: {rows['unproved']}")
     need(rows["fits_a_word"]["statement"] == "∀ (h : Count.spec.Life), h.now.total < 2 ^ 256", f"a statement: {rows['fits_a_word']['statement']}")
     good = rows["has_an_address"]

@@ -370,14 +370,18 @@ def package(project, path, limit, clock, known):
 
 
 def search(project, seconds, jobs):
-    """Look for a counterexample to each theorem that has no proof. The module with those that were found, and what was said."""
+    """Look for a counterexample to each theorem that has no proof, and for a history that meets the premises of each that has one.
+    The module with the refutations, and what was said."""
     texts = {x.name: x.text for x in project.results}
-    todo = [(m["module"], r["name"]) for m in placed(project) for r in m["rows"] if r["open"] and m["module"] in texts and written(texts[m["module"]], r["line"], r["column"])]
+    rows = [(r["open"], (m["module"], r["name"])) for m in placed(project) for r in m["rows"]
+            if m["module"] in texts and written(texts[m["module"]], r["line"], r["column"])]
+    open_, closed = ([at for is_open, at in rows if is_open is wanted] for wanted in (True, False))
+    todo = open_ + closed
     if not todo or not seconds:
         return [], {}
     names = sorted({module for module, _ in todo})
     about = "\n".join([*[f"import {x}" for x in names], f"import {SEARCH}", f"set_option hence.refute.seconds {seconds}", f"set_option hence.refute.jobs {jobs}",
-                       "hence_refute " + ", ".join(core.quote(name) for _, name in todo), ""])
+                       *[f"{command} " + ", ".join(core.quote(name) for _, name in part) for command, part in (("hence_refute", open_), ("hence_meets", closed)) if part], ""])
     key = core.digest(json.dumps([engine([SEARCH]), about, [project.modules[x].key for x in names]]).encode())
     module = f"hence_refuted_{key[:16]}"
     object_, record, copy = (project.keep / folder / f"{module}{end}" for folder, end in (("lean", ".olean"), ("said", ".json"), ("text", ".lean")))
@@ -390,10 +394,11 @@ def search(project, seconds, jobs):
         for y in (object_, record, copy):
             y.parent.mkdir(parents=True, exist_ok=True)
         copy.write_text(about)
-        print(f"looking for counterexamples to {len(todo)} theorem{'s'[:len(todo) > 1]} without a proof, up to {seconds} seconds each", file=sys.stderr, flush=True)
+        if open_:
+            print(f"looking for counterexamples to {len(open_)} theorem{'s'[:len(open_) > 1]} without a proof, up to {seconds} seconds each", file=sys.stderr, flush=True)
         out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", "-o", object_, copy, folders=[project.keep / "lean"])
         # The files of the user are loaded here with all their code, which can disturb the search. Then there was none, and that is all.
-        said = [json.loads(m["data"].removeprefix("hence-refuted ")) for m in messages_of(out) if m["data"].startswith("hence-refuted ")]
+        said = [json.loads(m["data"].removeprefix("hence-searched ")) for m in messages_of(out) if m["data"].startswith("hence-searched ")]
         if code or short or [x["theorem"] for x in said] != [name for _, name in todo] or not object_.is_file():
             why = short or core.plain("\n".join(m["data"] for m in messages_of(out) if m["severity"] == "error") or err or "it did not reach its end").strip()[-500:]
             return [], {at: {"why": f"it failed. {why}"} for at in todo}
@@ -462,9 +467,11 @@ def check(project, packages, limit, clock, jobs, seconds):
                           for w in r["waits"] if (w["module"], w["name"]) in places],
                    axioms=r["axioms"], native=r["native"], solvers=r["solvers"], packages=[])
         if status == "false":
-            row["counterexample"] = tried.get("counterexample", {}) | {"text": tried.get("text", "")}
-        elif status == "open":
-            row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "why")}
+            row["counterexample"] = tried.get("counterexample", {}) | {"text": tried.get("text", ""), "needs": tried.get("needs", "")}
+        if status == "proved":
+            row["premises"] = {k: v for k, v in tried.items() if k in ("met", "text", "why")}
+        else:
+            row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "effort", "why")}
         for x, a in audits if packages else ():
             path, _, spec, report = x
             same = next(y for y in a["theorems"] if (y["name"], y["module"]) == (r["name"], r["module"]))
@@ -494,12 +501,16 @@ def show(rows, loose):
         if r["status"] == "false":
             yield "  This history breaks it:"
             yield from (f"  {x}" for x in r["counterexample"]["text"].splitlines())
+            if any(c["answers"] for c in r["counterexample"].get("calls", ())):
+                yield f"    {r['counterexample']['needs']}"
         if r["status"] == "open" and not r["errors"] and not r["waits"]:
             yield "  the proof has a sorry"
-        if (tried := r.get("search", {})).get("attempts"):
-            yield f"  no counterexample in {tried['attempts']} attempts, which does not show that it is true"
-        elif "why" in tried:
+        if r["status"] in ("open", "assumed") and "effort" in (tried := r["search"]):
+            yield f"  no counterexample among {tried['effort']}, which does not show that it is true"
+        elif r["status"] in ("open", "assumed") and "why" in tried:
             yield f"  no search for a counterexample: {tried['why']}"
+        if r["status"] == "proved" and r["premises"].get("met") is False:
+            yield "  no history with a call was found that meets its premises. If there is none, the theorem says nothing about calls"
         for x in r["axioms"]:
             yield f"  {x['name']} is {x['why']}: {x['statement']}"
         if not r["about"]:
