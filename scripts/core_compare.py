@@ -1415,7 +1415,7 @@ def run(work, a):
     lifted, file = json.loads((work/"lift.json").read_text()), work/f"{build['contract']}.hence"
     source = file.read_text()
     spec, wrong, undone, made, lines = described(build["contract"], source)
-    report = {"contract": build["contract"], "build": build.get("build", "")}
+    report = {"contract": build["contract"], "build": build.get("build", "")} | ({"absent": build["absent"]} if build.get("absent") else {})
     if wrong:
         return finish(work, report | {"verdict": "unread", "error": wrong}, a)
     places, unlinked = placed(work, spec)
@@ -1486,8 +1486,14 @@ def run(work, a):
         bad = {d["method"] for d in report["differences"] if d["kind"] != "calldata"}
         rest = [m for m in spec["methods"] if m["signature"] not in bad]
         waits = waiting(source, rest, [*bad, *(u["method"] for u in undone)]) if bad or undone else {}
-        if good := [m["signature"] for m in rest if m["signature"] not in waits]:
-            report["proof"] = core_prove.proof(work, file, lines, good, made and not todo and not unlinked and not bad, shown, c, a)
+        whole, rules = made and not todo and not unlinked and not bad, [x["line"] for x in report.get("proposals", [])]
+        # Equations that held in every state seen say more than the draft and often carry its proof. So a new draft gets them at
+        # once if they are proved. A draft that somebody works on is only tried with them if an open goal asks for a bound.
+        added = whole and a.fresh and rules and core_prove.instead(work, file, ruled(source, rules), shown, c, a)
+        if added and added["status"] == "verified":
+            report["proof"] = added | {"added": rules}
+        elif good := [m["signature"] for m in rest if m["signature"] not in waits]:
+            report["proof"] = core_prove.proof(work, file, lines, good, whole, shown, c, a)
         else:
             report["proof"] = {"status": "waits", "why": "no method of the draft agrees with the bytes yet"}
         waits = waiting(source, rest, [*bad, *(u["method"] for u in undone)], True) if waits else {}
@@ -1499,12 +1505,11 @@ def run(work, a):
         known = {x["line"] for x in report.get("proposals", [])}
         if more := [x for x in invariants(c, build["contract"], source, unbounded) if x["line"] not in known]:
             report["proposals"] = [*report.get("proposals", []), *more]
-        # The equations are ready to use, so nobody has to try them by hand. Those that the open goals ask for come second, alone.
-        rules = [[x["line"] for x in xs] for xs in (report.get("proposals", []), more)]
-        for xs in rules[:1+(rules[0] != rules[1])]*(report["proof"]["status"] == "rejected"):
-            if xs and (better := core_prove.instead(work, file, ruled(source, xs), shown, c, a))["status"] == "verified":
-                report["proof"] = better | {"added": xs} if a.fresh else report["proof"] | {"with": xs}
-                break
+        needed = [x["line"] for x in report.get("proposals", []) if any(f"sum({t})" in x["line"] for t in unbounded)]
+        if needed and report["proof"]["status"] == "rejected" and not (added and set(needed) == set(rules)):
+            better = core_prove.instead(work, file, ruled(source, needed), shown, c, a)
+            if better["status"] == "verified":
+                report["proof"] = better | {"added": needed} if a.fresh else report["proof"] | {"with": needed}
         if report["proof"]["status"] == "verified":     # The proof covers every statement, also those that no call has reached.
             report = {k: x for k, x in report.items() if k not in ("untried", "unreached", "proposals")} | {"verdict": "verified"}
     return finish(work, report, a)
@@ -1512,12 +1517,14 @@ def run(work, a):
 
 def finish(work, report, a):
     (work/"report.json").write_text(json.dumps(report, indent=1)+"\n")
-    code = 0 if report["verdict"] in ("same", "partly", "verified") else 1
+    code = 0 if report["verdict"] == "verified" or not a.prove and report["verdict"] in ("same", "partly") else 1
     if a.json:
         print(json.dumps(report))
         return code
     print(f"{report['contract']}: {report['verdict']}"+(f", {report['calls']} calls in {report['seconds']} s, branches of the code: {report['branches']['both ways']} went both ways, "
           f"{report['branches']['one way']} one way" if "calls" in report else f": {report['error']}"))
+    if "absent" in report:
+        print(f"NOT IN THE CODE {', '.join(report['absent'])}. Is this the ABI of another contract, or of the code behind a proxy?")
     for n, x in report.get("methods", {}).items():
         print(f"  {n}: {x}")
     for d in report.get("differences", []):
@@ -1535,7 +1542,7 @@ def finish(work, report, a):
     if proof := report.get("proof"):
         print(f"PROOF {proof['status']}"+(f", proved{proof.get('if', '')}: {', '.join(proof['proved']) or 'nothing'}" if "proved" in proof else "")+(f" in {proof['seconds']} s" if "seconds" in proof else "")+(f": {proof['why']}" if "why" in proof else f": {proof['uncalled']}" if "uncalled" in proof else ""))
         if "added" in proof:
-            print("  The draft has these lines now, since the proof needs them: "+", ".join(proof["added"]))
+            print("  The draft has these lines now, and they are proved as well: "+", ".join(proof["added"]))
         if "with" in proof:
             print("  With these lines in the draft everything is proved: "+", ".join(proof["with"]))
         for x in proof.get("open", []):

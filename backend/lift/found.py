@@ -1,5 +1,6 @@
 """What an ABI and the two codes of a contract say when nobody has the output of its compiler."""
 import json
+import urllib.parse
 import urllib.request
 
 from ..core.evm import selector
@@ -82,8 +83,12 @@ def fetched(url, transaction):
     def ask(method, *params):
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
         head = {"Content-Type": "application/json", "User-Agent": "curl/8"}
-        with urllib.request.urlopen(urllib.request.Request(url, body, head), timeout=30) as answer:
-            out = json.loads(answer.read())
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, body, head), timeout=30) as answer:
+                out = json.loads(answer.read())
+        except (OSError, ValueError) as e:      # the rest of the address can have a key in it
+            at = urllib.parse.urlsplit(url)
+            raise ValueError(f"the node at {at.hostname}{f':{at.port}' if at.port else ''} does not answer {method}: {getattr(e, 'reason', None) or e}") from None
         if "error" in out or out.get("result") is None:
             raise ValueError(f"the node does not answer {method}: {out.get('error', {}).get('message', 'it knows nothing about this transaction')}")
         return out["result"]

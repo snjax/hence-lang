@@ -44,7 +44,7 @@ If the constructor refuses every guess, name its arguments, as in `--args '["ali
 3. Read `untried`. No call has reached these statements, so nothing says that they are right. Try more calls with `--calls 5000` or another `--seed`. If they stay untried, look for the reason in the code.
 4. Read `unreached`. No call of these methods has succeeded, and the reasons say what the calls lacked.
 5. Read `proof`. Methods without a difference are proved while others are still open, and only again after a change. If the draft has an invariant, such a proof is worth something only once every method keeps it, the constructor included.
-6. Stop when `proof.status` is `verified`. `WORK/package` then holds the package, and `hence verify WORK/NAME.hence WORK/package` checks it without you.
+6. Stop when `proof.status` is `verified`. Only then does the command with `--prove` end with exit code 0. `WORK/package` then holds the package, and `hence verify WORK/NAME.hence WORK/package` checks it without you.
 
 The comparison finds mistakes and proves nothing. `verdict: same` is no reason to stop.
 
@@ -93,8 +93,8 @@ A proxy is a contract of its own, and the certificate of the code behind it says
 | `kind: reentry` | The bytes let other methods in during a call. `try` has the clause `during (...)`. `locked` are the methods that a lock keeps out |
 | `kind: calldata` | The bytes accept calldata that the draft refuses. `try` has the line `decodes ...` that says so. It does not look at the answers of other contracts, see `wide answers` below |
 | `proposals` | An equation that held in every state seen. It is a guess until the proof is done |
-| `proof.added` | `--prove` tries the proposals by itself. These lines were needed, everything is proved with them, and they stand in the new draft. Read them: they are part of what is claimed now |
-| `proof.with` | The same for a draft that was there before. Nobody changes your file, so add the lines yourself |
+| `proof.added` | `--prove` tries the proposals by itself. The new draft has these lines now, and they are proved like everything else. Read them: they are part of what the certificate says |
+| `proof.with` | For a draft that was there before. An open goal needs a bound, and with these lines everything is proved. Nobody changes your file, so add them yourself |
 | `proof.open`, with `taken by` | A real call takes this path, and both sides agree on it. The proof lacks a fact |
 | `proof.open`, without a call | Nothing came there. Often an invariant is missing that rules it out |
 | `proof.open`, "it waits for" | Others can call an unfinished method while this one runs. Finish that method first |

@@ -111,6 +111,24 @@ def outside(folder, arguments):
     return bad
 
 
+def mistaken():
+    """The likely mistakes in the input get a sentence that says what to do, and no secret of the node's address is in it."""
+    bad, token = [], FOLDER/"Token/solc-0.8.36-legacy-200"
+    with TemporaryDirectory(prefix="hence-import-") as tmp:
+        tmp = Path(tmp)
+        for n in ("runtime.hex", "creation.hex"):
+            (tmp/n).write_text((token/n).read_text())
+        (tmp/"abi.json").write_text(json.dumps(json.loads((FOLDER/"Loops/solc-0.8.36-legacy-200/build.json").read_text())["abi"]))
+        for args, want in ((("0x"+"ab"*20,), "this is an address"), (("0x"+"cd"*32,), "a transaction also needs"),
+                           (("0x"+"cd"*32, "--rpc", "http://127.0.0.1:9/secret", "--abi", tmp/"abi.json"), "the node at 127.0.0.1:9 does not answer"),
+                           ((tmp,), "the code has none of the methods of this ABI")):
+            said = compare(args[0], tmp/"work", *args[1:])
+            if want not in said.get("error", "") or "secret" in str(said):
+                bad.append(f"{args[0]}: {said}")
+    print("mistakes in the input:", bad or "all named")
+    return bad
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("filter", nargs="?", default="", metavar="PATTERN")
@@ -146,7 +164,7 @@ def main():
                 STORED.write_text("{\n"+",\n".join(f" {json.dumps(n)}: {json.dumps(x)}" for n, x in rows.items())+"\n}\n")
         bad = [m for ms in pool.map(wrong, [f for f in folders if not a.all and re.search("(Counter|Token)/solc-0.8.36-legacy-off" if a.filter else "Counter/solc-0.8.36-legacy-off", str(f))]) for m in ms]
     if not a.filter:
-        bad += [x for row in OUTSIDE for x in outside(FOLDER/row[0], row[1:])]
+        bad += [x for row in OUTSIDE for x in outside(FOLDER/row[0], row[1:])]+mistaken()
     for contract, rows in sorted(((c, [x for n, x in found.items() if n.startswith(c+"/")]) for c in {n.partition("/")[0] for n in found})):
         why = collections.Counter(w for x in rows for w in x)
         print(f"{contract}: {sum(not x for x in rows)} of {len(rows)} drafts agree with the bytes", *(f"  {n} {w}" for w, n in why.most_common()), sep="\n")

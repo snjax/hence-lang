@@ -192,6 +192,7 @@ def instead(work, file, text, shown, c, a):
         other = Path(tmp)/"work"
         shutil.copytree(work, other)
         (other/file.name).write_text(text)
+        loops.look(other, c.spec, a.jobs)
         out = prove(other, other/file.name, shown, c, a)
         if out["status"] == "verified" and a.fresh:
             file.write_text(text)

@@ -153,6 +153,8 @@ def given(a):
             raise Unclear("a transaction also needs --rpc for the address of a node and --abi for a file with the ABI")
         runtime, creation, origin = found.fetched(a.rpc, str(a.input))
         texts, build = {"runtime.hex": runtime, "creation.hex": creation}, {"origin": origin}
+    elif re.fullmatch("0x[0-9a-fA-F]{40}", str(a.input)) and not a.input.exists():
+        raise Unclear("this is an address. Give the transaction that created the contract, explorers show it beside the address")
     elif a.input.is_dir():
         build = json.loads(p.read_text()) if (p := a.input/"build.json").exists() else {}
         texts = {n: p.read_text() for n in ("runtime.hex", "creation.hex") if (p := a.input/n).exists()}
@@ -179,7 +181,14 @@ def given(a):
     build.setdefault("contract", a.name or re.sub(r"\W", "", a.work.name).lstrip("0123456789_").capitalize() or "Contract")
     build.setdefault("methods", found.methods(build["abi"]))
     build.setdefault("declared", [])
-    return {n: clean(x) for n, x in texts.items()}, build
+    texts = {n: clean(x) for n, x in texts.items()}
+    # A selector stands in every dispatcher, in an instruction or in a table, but perhaps without its zeros in front.
+    code = bytes.fromhex(texts["runtime.hex"])
+    if absent := [n for n, x in build["methods"].items() if bytes.fromhex(x).lstrip(b"\0") not in code]:
+        build["absent"] = absent
+        if len(absent) == len(build["methods"]):
+            raise Unclear("the code has none of the methods of this ABI. Is it the ABI of another contract, or of the code behind a proxy?")
+    return texts, build
 
 
 def start(a):

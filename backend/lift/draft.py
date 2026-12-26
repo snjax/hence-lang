@@ -1253,10 +1253,10 @@ class Draft:
         if any(i["type"][:1] == "(" or i["type"].startswith("tuple") for i in m["inputs"]+m["outputs"]):
             raise Unsaid(f"{m['name']} has a record as an argument or an answer")
         # What has changed so far stands above the call. So its address and its arguments come after that, with the values from before.
-        views = [m["name"] for m in self.build.get("abi", []) if m.get("type") == "function" and (m.get("stateMutability") in ("view", "pure") or m.get("constant"))]
-        # As long as nothing has changed the language lets views in without a word, for they see what they saw before.
-        views = [x for x in self.open if x in views] if how == "staticcall" and not self.viewing and (p.stores or p.moved) else []
-        old = self.let_in(p, pad, out, how == "staticcall") if self.open and (how == "call" or views) else {}
+        # As long as nothing has changed the language lets views in without a word, for they see what they saw before. Behind a
+        # change the word is needed, and with all methods: the checker makes no difference between a call that only looks and others.
+        opens = self.open and (how == "call" or how == "staticcall" and not self.viewing and (p.stores or p.moved))
+        old = self.let_in(p, pad, out) if opens else {}
         name, self.asked[n] = self.endpoint(p, to, m if value == 0 else m | {"stateMutability": "payable"})
         args = ", ".join(p.say(a, kind(i["type"])) for a, i in zip(self.words(pieces, 4, len(m["inputs"])), m["inputs"]))
         k = sum(len(a) > 0 for a in p.answers.values())
@@ -1265,24 +1265,22 @@ class Draft:
         p.sizes["replysize", n] = 32*len(names), MOST
         left = f"let {names[0]} = " if len(names) == 1 else f"let ({', '.join(names)}) = " if names else ""
         line = f"{pad}{left}call {name}.{m['name']}({args})" + (f" value {p.say(value)}" if value != 0 else "")
-        if views:
-            line += f" during ({', '.join(views)})"
-        elif self.open and how == "call":
+        if opens:
             line += f" during ({', '.join(self.open)})"
         p.calls[n] = out, len(out)
         out.append(line)
         p.old = old | p.old
 
-    def let_in(self, p, pad, out, looks=False):
-        """What the path has changed so far is stored before a call without a lock, and others see it. If the other one only LOOKS,
-        nothing else changes meanwhile. In the call itself only what these changes touch is old. The answer has what is old after it."""
-        if self.open and not self.building and (p.stores or not looks):
+    def let_in(self, p, pad, out):
+        """What the path has changed so far is stored before a call without a lock, and others see it. In the call itself only what
+        these changes touch is old. The answer has what is old after it: everything, also if the other one could only look, for the
+        checker takes the state behind `during` as a new one."""
+        if self.open and not self.building:
             gate, changed, p.moved = Gate(), {slot for slot, _ in p.stores}, True
-            same = {x for x in p.loads if looks and all(isinstance(y, int) for y in (x[2], *changed)) and x[2] not in changed}
             out += [(gate, pad), *self.changes(p, pad)]
             touched = {id(t) for slot in changed for t in p.tables(slot)[0]}
             p.stores = []
-            old = {x: gate for x in p.loads if x not in same}
+            old = {x: gate for x in p.loads}
             p.old = {x: g for x, g in old.items() if any(id(t) in touched for t in p.tables(x[2])[0])} | p.old
             return old
         return {}

@@ -38,12 +38,10 @@ contract Sweep {
 
   external view due(to: uint256): uint256 {
     require to >= last else "too early"
-    if to == last {
-      return 0
-    } else {
+    if to != last {
       require (to - last) * 10 < 2^256 else "too long"
-      return (10 * to - 10 * last)
     }
+    return (10 * to - 10 * last)
   }
 
   external view last(): uint256 {
