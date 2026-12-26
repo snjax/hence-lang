@@ -477,6 +477,15 @@
   "24 proved",
   "24 proved"
  ],
+ "tests/core/ether/Auction.hence": [
+  "8 proved"
+ ],
+ "tests/core/ether/Flash.hence": [
+  "6 proved"
+ ],
+ "tests/core/ether/Splitter.hence": [
+  "6 refuted"
+ ],
  "tests/core/formulas/Clamp.hence": [
   "7 proved"
  ],
