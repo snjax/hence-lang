@@ -114,7 +114,7 @@ private def product (root x y : Name) (tokens : List Name) (quick : Bool) : Tact
       unless ← closes g (if isBooks then paid else kept) do
         out := {books := out.books && !isBooks, says := out.says.push (if isBooks
           then m!"{method}: {short x} and {short y} do not change by what it receives and pays"
-          else m!"{method}: may lower {short x} * {short y}")}
+          else m!"{method}: could not show that {short x} * {short y} never falls")}
         if quick && isBooks then return out
   return out
 

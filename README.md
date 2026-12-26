@@ -48,6 +48,7 @@ hence prove examples/core/properties/ShareLedger.hence
 * `build` compiles the contract and proves the theorem about the exact bytes. The package holds the bytecode, the ABI, the source and hints for the proof.
 * `verify` proves the theorem again for a package that you received, from the source that you approved. Even a changed space requires a new build.
 * `prove` proves properties of a contract from its source alone. With `--package DIR` they hold for the bytecode.
+* `theorem` checks [theorems about whole histories](docs/checking/theorems.md), for example that nobody can gain by trading with a pool. It is optional and shows the calls that break a false one.
 
 The first command that reads a contract compiles the engine, and the first `build` also its tactics. Together this took over 4 minutes here with 16 threads and about 8 with four. It happens once for each version. The command brings its own Python and both solvers.
 

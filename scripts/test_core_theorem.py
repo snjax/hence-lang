@@ -253,6 +253,7 @@ def empty(root):
     need(rows["real"]["premises"]["met"] and "calls increase" in rows["real"]["premises"]["text"] and "warning" not in rows["real"]["premises"], f"premises that hold: {rows['real']}")
     need("warning" not in rows["no_contract"]["premises"], f"a theorem about no contract: {rows['no_contract']}")
     lines = human.splitlines()
+    need(all(("proved, but see the warning" in x) == (x.partition(":")[0] in ("hidden", "never", "unknown")) for x in lines if ": proved" in x), f"the first lines: {human}")
     warned = [lines[i - 1].partition(":")[0] for i, x in enumerate(lines) if x.startswith("  WARNING: ")]
     need(sorted(warned) == ["hidden", "never", "unknown"], f"the warnings stand below the names: {human}")
     code, found, said = run(root, search=0)
@@ -262,11 +263,14 @@ def empty(root):
 def unclear(root):
     """A statement with an error is not searched, and the report shows the names that a statement can use."""
     write(root, {"theorems/Wrong.lean": 'import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from "../Count.hence"\n'
-                                        "theorem amount (h : Life Count.spec) : h.now.amount < 5 := by sorry\n"})
+                                        "theorem amount (h : Life Count.spec) : h.now.amount < 5 := by sorry\n"
+                                        "theorem from_nobody (h : Life Count.spec) : ∀ c ∈ h.calls, c.from ≠ 0 := by sorry\n"
+                                        "theorem no_method (h : Life Count.spec) (none : ∀ c ∈ h.calls, c.method ≠ \"raise\") : h.calls = h.calls := rfl\n"
+                                        "theorem a_field (h : Life Count.spec) (some : ∃ c ∈ h.calls, c.method = \"increase\") : h.state \"total\" [] = h.now.total := rfl\n"})
     shutil.copy(ROOT / "examples/auto/Count.hence", root)
     code, found, said = run(root)
     row = found["theorems"][0]
-    need(code == 3 and row["status"] == "open" and row["search"] == {"why": "its statement has an error"}, f"a statement with an error: {said}")
+    need(code == 3 and found["status"] == row["status"] == "error" and row["search"] == {"why": "its statement has an error"}, f"a statement with an error: {said}")
     # An import that has failed is tried again once its files are repaired, also if the file with the theorem is the same.
     whole = (root / "Count.hence").read_text()
     for broken in (None, whole.replace("total += n", "total += m"), 'import "Missing.hence"\n' + whole):
@@ -277,6 +281,19 @@ def unclear(root):
     code, again, said = run(root)
     need(again == found, f"the repaired import: {said}")
     need([x["line"] for x in row["errors"]] == [4] and row["errors"][0]["message"].endswith("Count.State has these fields: total"), f"the names of the state: {row['errors']}")
+    caller, wrong, right = found["theorems"][1:]
+    need(caller["status"] == "error" and "Call has these fields: caller, paid, time, method," in caller["errors"][0]["message"], f"the names of a call: {caller['errors']}")
+    need(wrong["status"] == "proved" and wrong["warnings"] == ['The statement names "raise", and no contract here has a method, field, event or error of this name. '
+                                                               "Count has the methods count, increase"] and right["status"] == "proved" and not right["warnings"], f"a method that does not exist: {found}")
+    human = "\n".join(core_theorem.show(found["theorems"], []))
+    # A truth value of the source is compared with `true`.
+    write(root, {"Door.hence": "contract Door {\n  state open: bool\n  external push() { open = true }\n  external shut() { open = false }\n}\n",
+                 "theorems/Wrong.lean": 'import Hence.Theory\nopen Hence.Core Spec\nhence_import Door from "../Door.hence"\n'
+                                        "theorem one (h : Life Door.spec) (yes : h.now.open = true) : h.now.open ≠ false := by omega\n"
+                                        "theorem never (h : Life Door.spec) : h.now.open = false := by sorry\n"})
+    code, found, said = run(root)
+    need([r["status"] for r in found["theorems"]] == ["proved", "false"] and found["theorems"][0]["premises"]["met"], f"a truth value: {said}")
+    need("no_method: proved, but see the warning, " in human and "a_field: proved, " + right["file"] in human, f"the first line does not hide a warning: {human}")
 
 
 def joined(root):

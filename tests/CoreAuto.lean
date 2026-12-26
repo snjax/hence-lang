@@ -16,7 +16,7 @@ theorem by_hand : NoArbitrage Pool second first := by constant_product y x
 
 /--
 error: not proved. Tried: a pool with the reserves x and y, whose product never falls
-back: may lower x * y
+back: could not show that x * y never falls
 -/
 #guard_msgs in
 example : NoArbitrage RoundedUp first second := by auto_hence

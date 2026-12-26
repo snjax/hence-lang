@@ -1,5 +1,6 @@
 import Lean
 import Hence.Core.Spec.Import
+import Hence.Core.Theory.Words
 
 /-!
 The files of a user. scripts/core_theorem.py compiles a copy of each and says
@@ -11,6 +12,20 @@ open Lean Elab Command
 register_option hence.folder : String := {
   defValue := ""
   descr := "The folder from which `hence_import` finds its sources. Without it that of the file." }
+
+/-- The methods that a body calls. -/
+private def calls : Spec.Body → List String
+  | .stop | .ret _ => []
+  | .step _ _ (.call _ sig ..) rest => sig.name :: sig.canonical :: calls rest
+  | .step _ _ _ rest => calls rest
+  | .branch _ _ x y rest => calls x ++ calls y ++ calls rest
+  | .inline _ _ _ _ x rest => calls x ++ calls rest
+
+/-- All that a statement can name with a text: methods, fields, events and errors of the contract, and the methods that it calls. -/
+def spoken (p : Core.Spec) : List String :=
+  let methods := p.creation :: p.methods ++ p.receive.toList
+  (["constructor","receive"] ++ p.methods.flatMap (fun m => [m.name,m.canonical]) ++ p.tables.map (·.name) ++ p.events.map (·.name) ++
+    p.errors.map (·.name) ++ methods.flatMap (calls ·.body)).eraseDups
 
 /-- A source with everything that it imports, as one text. The first message tells the program which files it has to compare
 before it uses the compiled file again, and the second in which file a line of this text stands. An editor shows neither. -/
@@ -30,10 +45,24 @@ def source (name : Ident) (file : TSyntax `str) : CommandElabM (String × Core.S
   match Spec.Import.parseFiles files with
   | .error (f,line,why) => throwErrorAt file "{away f}, line {line}: {why}"
   | .ok (spec,joined) =>
-    tell "source" row
+    tell "source" (row.setObjVal! "names" (toJson (spoken spec)) |>.setObjVal! "methods" (toJson (spec.methods.map (·.name))) |>.setObjVal! "contract" spec.name)
     let parts := joined.parts.map fun (f,lines) => Json.arr #[away f,lines]
     tell "lines" (.mkObj [("contract",spec.name),("parts",.arr parts.toArray)])
     return (joined.text,spec)
+
+/-- The texts in a statement. A text that no contract knows is probably a mistake: a condition on calls of such a method is
+always or never true. -/
+def texts (e : Lean.Expr) : MetaM (List String) := do
+  let (_,xs) ← (e.forEach fun e => do if let .lit (.strVal s) := e then modify (·.push s) : StateRefT (Array String) MetaM Unit).run #[]
+  return xs.toList.eraseDups
+
+/-- The words of a history and of its parts, for whoever misses one. -/
+def words : List (Name × List Name) :=
+  let call := [``Spec.Entered.caller,``Spec.Entered.paid,``Spec.Entered.time,``Spec.Entered.method,``Spec.Entered.input,``Spec.Entered.acts,``Spec.Entered.result]
+  [(``Spec.Life,[``Spec.Life.now,``Spec.Life.start,``Spec.Life.calls,``Spec.Life.others,``Spec.Life.gain,``Spec.Life.gainAfter,``Spec.Life.me,``Spec.Life.creator]),
+    (``Spec.Entered,call),(``Spec.Call,call ++ [``Spec.Call.inside]),
+    (``Spec.Ctx,[``Spec.Ctx.sender,``Spec.Ctx.self,``Spec.Ctx.value,``Spec.Ctx.balance,``Spec.Ctx.time]),
+    (``Spec.Act,[``Spec.Act.request,``Spec.Act.reply]),(``Spec.Outcome,[``Spec.Outcome.state,``Spec.Outcome.values,``Spec.Outcome.logs])]
 
 /-- The last command of every file that scripts/core_theorem.py compiles. It says where the theorems stand, and writes the module.
 `lean -o` writes nothing if there is an error in the file. Here the other theorems of the file can still be used and checked:
@@ -46,11 +75,13 @@ elab "hence_compiled " out:str : command => do
     let open_ := (← liftCoreM (collectAxioms n)).contains ``sorryAx
     let some r ← findDeclarationRanges? n | continue
     rows := rows.push <| Json.mkObj [("name",toString (privateToUserName n)),("line",r.range.pos.line),("column",r.range.pos.column),
-      ("last",r.range.endPos.line),("open",open_),("unclear",info.type.hasSorry),("doc",toJson (← findDocString? env n))]
+      ("last",r.range.endPos.line),("open",open_),("unclear",info.type.hasSorry),
+      ("texts",toJson (← liftTermElabM (texts info.type))),("doc",toJson (← findDocString? env n))]
   let states := env.constants.map₂.toList.filterMap fun (n,_) => match n with
     | .str spec "State" => if env.contains (spec ++ `spec) then some (toString n,toJson (getStructureFields env n)) else none
     | _ => none
-  logInfo m!"hence-names {(Json.mkObj states).compress}"
+  let words := words.map fun (n,xs) => (toString n,toJson (xs.map (·.getString!)))
+  logInfo m!"hence-names {(Json.mkObj (words ++ states)).compress}"
   logInfo m!"hence-theorems {(Json.arr rows).compress}"
   writeModule env out.getString
 

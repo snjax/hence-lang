@@ -393,6 +393,8 @@ structure Gained where
   group : List Nat
   token : Nat
   after : Nat := 0
+  /-- The variable of the statement that says after how many calls. -/
+  start : Option Name := none
 
 /-- The last claim behind all premises, with its two sides if it compares numbers. -/
 partial def Asked.claim (a : Asked) (t : Story) (e : Lean.Expr) (values : Array (Lean.Expr × Lean.Expr)) (h : Lean.Expr) :
@@ -438,8 +440,9 @@ where
     let of (g token n : Lean.Expr) : MetaM (Option Gained) := do
       let some g ← value (List Nat) (mkApp (.const ``List [0]) nat) g | return none
       let some token ← value Nat nat token | return none
-      let some n ← value Nat nat n | return none
-      return some ⟨g,token,n⟩
+      let some k ← value Nat nat n | return none
+      let start ← if n.isFVar then some <$> n.fvarId!.getUserName else pure none
+      return some ⟨g,token,k,start⟩
     match x.getAppFn.constName?, x.getAppArgs.toList.reverse with
     | some ``Life.gain, token :: g :: _ => of g token (toExpr (0 : Nat))
     | some ``Life.gainAfter, token :: g :: n :: _ => of g token n
@@ -568,7 +571,9 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
   -- A person is told once, by the name.
   let groups ← values.filterMapM fun (n,v,_) => return (← group? v).map fun g => (n.eraseMacroScopes.toString,", ".intercalate (g.map ns.of))
   let said := groups.toList ++ (numbers.toList.filter fun (n,_) => !groups.any (·.1 == n)).filterMap fun (n,v,s,person) =>
-    if person && v.any fun v => List.lookup v ns == some n then none else some (n,if person then (v.bind fun v => List.lookup v ns).getD s else s)
+    -- The sentence about the gain says since which call it counts.
+    if gained.any (fun g => g.start.any (·.eraseMacroScopes.toString == n)) then none
+    else if person && v.any fun v => List.lookup v ns == some n then none else some (n,if person then (v.bind fun v => List.lookup v ns).getD s else s)
   let plain := match gained, sides with
     | some g, some (x,y) =>
       let who := " and ".intercalate (g.group.map ns.of)
@@ -577,7 +582,9 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
         (if g.after = 0 then "" else s!" since call {g.after + 1}") ++
         (if claim.contains '≤' then if y = 0 then ". The statement allows no gain" else s!". The statement allows at most {y}" else "")
     | _, _ => none
-  return .refuted name {contract := p.name, story := t, stands := said, calls := t.told p ns, balances := t.balances p ns, claim, sides, plain} effort
+  let since := (gained.map (·.after)).getD 0
+  let balances := t.balances p ns since
+  return .refuted name {contract := p.name, story := t, stands := said, calls := t.told p ns, balances, since, dated := t.dated p, claim, sides, plain} effort
 
 @[implemented_by seekUnsafe]
 opaque seek (name : Name) (statement : Lean.Expr) : MetaM Verdict
@@ -596,7 +603,7 @@ unsafe def meetsUnsafe (statement : Lean.Expr) : MetaM (Except MessageData (Opti
   | .ok (some (_,x),_) =>
     let t := x.story
     let ns := t.names p []
-    return .ok (some {contract := p.name, story := t, stands := [], calls := t.told p ns, balances := t.balances p ns, claim := "", sides := none})
+    return .ok (some {contract := p.name, story := t, stands := [], calls := t.told p ns, balances := t.balances p ns, dated := t.dated p, claim := "", sides := none})
 
 @[implemented_by meetsUnsafe]
 opaque meets (statement : Lean.Expr) : MetaM (Except MessageData (Option Counterexample))

@@ -44,9 +44,9 @@ theorem rounded_up : NoArbitrage PoolRoundedUp first second := by auto_hence
 rounded_up: false, theorems/Protocol.lean, line 12
   The same for the pool that rounds up.
   line 13: not proved. Tried: a pool with the reserves x and y, whose product never falls
-    back: may lower x * y
+    back: could not show that x * y never falls
   This history breaks it:
-    for G = Bob, n = 1
+    for G = Bob
     Bob creates ProductPoolRoundedUp(a = first, b = second)  (line 12)
     1. Alice calls seed(a = 2407, b = 1)  (line 17)
     2. Bob calls back(input = 49) and gets 2359  (line 35)
@@ -106,12 +106,16 @@ theorem no_inflation : ∀ h : Life Vault.spec, ∀ G : Group,
 | Word | Meaning |
 | --- | --- |
 | `h : Life Pool.spec` | A creation and any list of successful calls, by anybody and with any answers of other contracts |
-| `h.now.asset`, `h.now.Holder_shares a` | A field at the end, and a table of an entity |
-| `h.calls`, `c.method` | All calls, and the name of the method of one |
+| `h.now.asset`, `h.now.Holder_shares a` | A field at the end, and the field `shares` of the entity `Holder` for the address `a` |
+| `h.start.asset` | The same field right after the creation |
+| `h.calls` | All calls in their order |
+| `c.method`, `c.caller`, `c.paid`, `c.time` | The name of the method, who called, with how much ether and at what time |
 | `G : Group` | Some accounts that act together |
 | `h.others G` | The calls of everybody else |
 | `h.gain G token` | What the group has received of a token in calls of this contract, less what it has paid |
 | `h.gainAfter n G token` | The same for the calls after the first `n`. `NoArbitrage` uses it |
+
+An address is a number, and so is an amount. A `bool` is compared with `true` or `false` on the right, as in `h.now.closed = true`. In a report it is 1 or 0.
 
 `h.gain` counts what the contract asks a token to move. That is what people really get **if the token is honest**: it moves exactly this amount and takes no fee.
 
@@ -165,12 +169,15 @@ refute rounding_pays : NoArbitrage PoolRoundedUp first second
 | proved | Lean has checked the proof. The report counts what it rests on besides the kernel of Lean, such as results of compiled code. It also shows a history that meets all premises |
 | false | There are calls that break the statement. Lean has replayed them, so this is certain for the specification |
 | open | Neither a proof nor a counterexample. **That says nothing about whether the statement is true** |
+| its statement has an error | Lean cannot read the statement, so nothing was checked. If you used a word that does not exist, the report lists those that do |
 
-**Take a `WARNING` below a proved theorem seriously.** It says that no history was found that meets all premises. If they contradict each other, the theorem is true and says nothing about the contract:
+**Take a `WARNING` below a proved theorem seriously.** The first line then says `proved, but see the warning`. Most often no history was found that meets all premises. If they contradict each other, the theorem is true and says nothing about the contract:
 
 ```lean
 theorem never (h : Life Vault.spec) (low : h.now.assets < 3) (high : 5 < h.now.assets) : h.now.assets = 100 := by omega
 ```
+
+The same happens if nobody can create the contract, because its constructor always fails. Another warning tells you that the statement names a method that the contract does not have, such as `c.method = "burn"` for a token without `burn`.
 
 For an open theorem the report says how much was tried:
 

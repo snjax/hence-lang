@@ -52,7 +52,7 @@ ABOUT = """Check theorems in Lean about specifications.
 Each file imports Hence.Theory, and reads a source with a path from its own folder: hence_import Pool from "../Pool.hence"
 A theorem about every history of the contract begins with (h : Life Pool.spec).
 
-A theorem is proved, false with a history that breaks it, or open. With --package the package is verified too, and the theorems
+A theorem is proved, false with a history that breaks it, or open. A warning says that a proved theorem may say nothing. With --package the package is verified too, and the theorems
 about its specification are stated for the deployed contract. Exit code 0 means that all of them are proved, 3 that one is
 false or open or rests on an axiom, and anything else is an error.
 """
@@ -314,8 +314,8 @@ def problems(x):
               for name, fields in json.loads(m["data"].removeprefix("hence-names ")).items()}
 
     def said(text):
-        at = re.search(r"^Invalid field .*?does not contain `([\w.]+\.State)\.", text)
-        return text + (f"\n{at[1]} has these fields: {', '.join(states[at[1]])}" if at and at[1] in states else "")
+        at = re.search(r"^Invalid field .*?does not contain `([\w.]+)\.", text)
+        return text + (f"\n{at[1].removeprefix('Hence.Core.Spec.')} has these fields: {', '.join(states[at[1]])}" if at and at[1] in states else "")
     return [dict(line=min(m["pos"]["line"], last), message=said(core.plain(m["data"]))) for m in x.messages if m["severity"] == "error"]
 
 
@@ -422,6 +422,17 @@ def package(project, path, spec, family, limit, clock):
 UNCLEAR = "its statement has an error"
 NOT_MET = "No history with a call was found that meets its premises. If there is none, the theorem says nothing about the contract"
 NOT_KNOWN = "It is not known whether any history meets its premises. If there is none, the theorem says nothing about the contract"
+
+
+def unknown(project, module, texts):
+    """A warning if a statement names a method or a field that no contract of the file has. A condition on such calls is always true,
+    or never, and the theorem then says less than it seems to."""
+    rows = [row for name in reached(project, module) for row in read(project.modules[name].messages)]
+    names = {x for row in rows for x in row["names"]}
+    if not rows or not (missing := [x for x in texts if x not in names]):
+        return None
+    return (f"The statement names {', '.join(map(core.quote, missing))}, and no contract here has a method, field, event or error of this name. " +
+            ". ".join(dict.fromkeys(f"{row['contract']} has the methods {', '.join(row['methods'])}" for row in rows if row["methods"])))
 
 
 def search(project, seconds, jobs):
@@ -550,7 +561,7 @@ def check(project, packages, limit, clock, jobs, seconds):
             found = [(path, *package(project, path, spec, parts, limit, clock), spec) for path, spec, parts in received(packages, known)]
         audits = [(x, audit(project, x and x[1], against)) for x in found]
     rows, first, spoken = [], audits[0][1], set()
-    places = {(m["module"], r["name"]): {k: r[k] for k in ("line", "column", "last", "doc", "unclear")} for m in placed(project) for r in m["rows"]}
+    places = {(m["module"], r["name"]): {k: r[k] for k in ("line", "column", "last", "doc", "unclear", "texts")} for m in placed(project) for r in m["rows"]}
     theorems = [r | place for r in first if (place := places.get((r["module"], r["name"])))
                 and written(project.modules[r["module"]].text, place["line"], place["column"])]
     errors = [dict(module=x.name, file=shown(x.path), **p) for x in project.order for p in problems(x)]
@@ -566,7 +577,7 @@ def check(project, packages, limit, clock, jobs, seconds):
         module = project.modules[r["module"]]
         if r["refuted"] and not r["open"] and not r["axioms"]:
             raise RuntimeError(f"{r['name']} is proved and refuted. This is a contradiction, and nothing here can be believed. Please report it")
-        status = "false" if r["refuted"] else "open" if r["open"] else "assumed" if r["axioms"] else "proved"
+        status = "false" if r["refuted"] else "error" if r["unclear"] else "open" if r["open"] else "assumed" if r["axioms"] else "proved"
         tried = tried_.get((r["module"], r["name"]), {"why": UNCLEAR} if r["unclear"] else {})
         if "text" in tried:
             tried = tried | {"text": told(project, module, tried["text"], tried["contract"])}
@@ -574,7 +585,8 @@ def check(project, packages, limit, clock, jobs, seconds):
                    about=r["about"], errors=[public(p) for p in errors if inside(p, r)],
                    waits=[dict(name=w["name"], file=shown(project.modules[w["module"]].path), line=places[w["module"], w["name"]]["line"])
                           for w in r["waits"] if (w["module"], w["name"]) in places],
-                   ready=r["ready"], granted=r["granted"], axioms=r["axioms"], native=r["native"], solvers=r["solvers"], packages=[])
+                   ready=r["ready"], granted=r["granted"], axioms=r["axioms"], native=r["native"], solvers=r["solvers"], packages=[],
+                   warnings=[x for x in [unknown(project, r["module"], r["texts"])] if x and r["about"] and not r["unclear"]])
         if status == "false":
             row["counterexample"] = tried.get("counterexample", {}) | {"text": tried.get("text", ""), "needs": tried.get("needs", "")}
         if status == "proved":
@@ -608,12 +620,14 @@ def resting(r):
 
 def show(rows, loose):
     for r in rows:
-        yield f"{r['name']}: {'rests on an axiom, so it is not proved' if r['status'] == 'assumed' else r['status']}, {r['file']}, line {r['line']}"
-        if "warning" in r.get("premises", {}):
-            yield f"  WARNING: {r['premises']['warning']}"
+        warnings = [*[x for x in [r.get("premises", {}).get("warning")] if x], *r["warnings"]]
+        # Nobody should read only this line and believe more than is known.
+        says = {"assumed": "rests on an axiom, so it is not proved", "error": "its statement has an error, so nothing was checked"}.get(r["status"], r["status"])
+        yield f"{r['name']}: {says}{', but see the warning' if warnings and r['status'] == 'proved' else ''}, {r['file']}, line {r['line']}"
+        yield from (f"  WARNING: {x}" for x in warnings)
         yield from (f"  {x.strip()}" for x in (r["doc"] or "").splitlines())
         # What Lean has read of a statement with an error does not help.
-        clear = r.get("search", {}).get("why") != UNCLEAR
+        clear = r["status"] != "error"
         yield from (f"    {x}" for x in r["statement"].splitlines() if clear)
         yield from (f"  takes for granted: {x}" for x in r["granted"])
         for p in r["errors"]:
@@ -728,7 +742,7 @@ def main(argv=None, command=None):
         return 1
     good = bool(rows) and not loose and all(r["status"] == "proved" and all(x["holds"] for x in r["packages"]) for r in rows)
     if args.json:
-        print(json.dumps({"schema": "hence.core.theorems.v1", "status": "proved" if good else "false" if any(r["status"] == "false" for r in rows) else "open", "theorems": rows, "errors": loose,
+        print(json.dumps({"schema": "hence.core.theorems.v1", "status": "proved" if good else next((x for x in ("false", "error") if any(r["status"] == x for r in rows)), "open"), "theorems": rows, "errors": loose,
                           "tactics": "compiled" if core.compiled else "interpreted", "limits": " ".join(limits(rows))}, ensure_ascii=False, indent=1))
     else:
         print("\n".join(show(rows, loose)) or "there is no theorem in these files")

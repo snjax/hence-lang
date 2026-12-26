@@ -1,4 +1,5 @@
 import Hence.Core.Refute.Search
+import Hence.Core.Spec.Export
 import Lean.Data.Json
 
 /-!
@@ -55,17 +56,21 @@ def Entry.moves (e : Entry) : List (Nat × Nat × Nat × Nat) :=
       | _, _ => none
     | _ => none
 
-/-- What somebody needs of an asset at the start to make all payments, and what is there at the end. -/
-def Story.wealth (t : Story) (asset who : Nat) : Nat × Nat := Id.run do
+/-- What somebody has of an asset before the call `since + 1`, or before the creation if this is 0, and at the end. At the start
+everybody has exactly what all payments take. -/
+def Story.wealth (t : Story) (asset who : Nat) (since : Nat := 0) : Nat × Nat := Id.run do
   let start : Entry := ⟨t.creator,.plain,[],[],[],[],[],[]⟩
   let mut now : Int := 0
   let mut low : Int := 0
-  for (a,b,c,n) in (start :: t.entries).flatMap (·.moves) do
-    if a ≠ asset then continue
-    if b = who then now := now-n
-    low := min low now
-    if c = who then now := now+n
-  return ((-low).toNat,(now-low).toNat)
+  let mut before : Int := 0
+  for (e,i) in (start :: t.entries).zipIdx do
+    if since ≠ 0 && i = since + 1 then before := now
+    for (a,b,c,n) in e.moves do
+      if a ≠ asset then continue
+      if b = who then now := now-n
+      low := min low now
+      if c = who then now := now+n
+  return ((before-low).toNat,(now-low).toNat)
 
 /-- One line of the table of balances: whose, of what, before and after. -/
 structure Balance where
@@ -76,19 +81,20 @@ structure Balance where
 
 def ethers : Names := [(0,"ether")]
 
-def Story.balances (p : Core.Spec) (t : Story) (ns : Names) : List Balance := Id.run do
-  let moved := t.entries.flatMap (·.moves) |>.map (·.1) |>.eraseDups
-  let assets := (if t.creator.value ≠ 0 && !moved.contains 0 then [0] else []) ++ moved
+def Story.balances (p : Core.Spec) (t : Story) (ns : Names) (since : Nat := 0) : List Balance := Id.run do
+  let moved := (t.entries.drop since).flatMap (·.moves) |>.map (·.1) |>.eraseDups
+  let assets := (if since = 0 && t.creator.value ≠ 0 && !moved.contains 0 then [0] else []) ++ moved
+  let first := last t.first (t.entries.take since)
   let people := (t.entries.map (·.ctx.sender) ++ [t.creator.sender]).eraseDups
   let mut out := []
   for who in people ++ [t.creator.self] do
     for a in assets do
-      let (x,y) := t.wealth a who
+      let (x,y) := t.wealth a who since
       if x ≠ 0 || y ≠ 0 then out := out ++ [⟨ns.of who,(ethers ++ ns).of a,x,y⟩]
     -- What the contract itself keeps for somebody.
     for f in p.tables do
       if f.keys == [.address] && f.value != .address then
-        let (x,y) := (t.first.state f.name [who],t.last'.state f.name [who])
+        let (x,y) := (first.state f.name [who],t.last'.state f.name [who])
         if x ≠ 0 || y ≠ 0 then out := out ++ [⟨ns.of who,f.name,x,y⟩]
   return out
 
@@ -133,11 +139,19 @@ structure Counterexample where
   stands : List (String × String)
   calls : List Told
   balances : List Balance
+  /-- The balances count from the end of this call, like the claim. -/
+  since : Nat := 0
+  /-- The contract or the history depends on the block time. -/
+  dated : Bool := false
   /-- The part of the statement that is false, and what its two sides are here. -/
   claim : String
   sides : Option (Int × Int)
   /-- The same in words, if the claim has a form that is known. -/
   plain : Option String := none
+
+/-- Whether a reader has to know the block times. The text of the specification names the block time like this. -/
+def Story.dated (p : Core.Spec) (t : Story) : Bool :=
+  t.entries.any (·.ctx.time != t.creator.time) || (p.json.compress.splitOn "\"time\"").length > 1
 
 def Counterexample.broken (x : Counterexample) : String :=
   if let some w := x.plain then w else
@@ -158,14 +172,14 @@ def Counterexample.text (x : Counterexample) : String := Id.run do
   for c in x.calls do
     let args := ", ".intercalate (c.args.map fun (n,v) => if n.isEmpty then v else s!"{n} = {v}")
     out := out.push <| "  " ++ (if k = 0 then s!"{c.who} creates {x.contract}({args})" else s!"{k}. {c.who} calls {c.method}({args})") ++
-      (if c.value = 0 then "" else s!" with {c.value} wei") ++ (if c.time > time then s!", {c.time - time} seconds later" else "") ++
+      (if c.value = 0 then "" else s!" with {c.value} wei") ++ (if c.time > time then s!", {c.time - time} seconds later" else "") ++ (if x.dated then s!", at time {c.time}" else "") ++
       (if c.results.isEmpty then "" else s!" and gets {", ".intercalate (c.results.map toString)}") ++
       (if c.line = 0 then "" else s!"  (line {c.line})")
     for (a,m,vs) in c.answers.eraseDups do out := out.push s!"       {a}.{m} answers {", ".intercalate (vs.map toString)}"
     time := c.time
     k := k+1
   unless x.balances.isEmpty do
-    out := out.push "  before and after:"
+    out := out.push (if x.since = 0 then "  before and after:" else s!"  before call {x.since + 1} and at the end:")
     for b in x.balances do out := out.push s!"    {b.who}: {b.what} {b.before} → {b.after}"
   unless x.claim.isEmpty do out := out.push s!"  broken: {x.broken}"
   return "\n".intercalate out.toList
@@ -179,7 +193,7 @@ def Counterexample.json (x : Counterexample) (theorem_ : String) : Json :=
       ("args",.arr (c.args.map fun (n,v) => .arr #[.str n,.str v]).toArray),("value",num c.value),("time",num c.time),("line",.num c.line),
       ("results",.arr (c.results.map num).toArray),
       ("answers",.arr (c.answers.map fun (a,m,vs) => .arr #[.str a,.str m,.arr (vs.map num).toArray]).toArray)]).toArray),
-    ("balances",.arr (x.balances.map fun b => .arr #[.str b.who,.str b.what,num b.before,num b.after]).toArray),
+    ("balances",.arr (x.balances.map fun b => .arr #[.str b.who,.str b.what,num b.before,num b.after]).toArray),("balancesSince",.num x.since),
     ("claim",x.claim),("sides",match x.sides with | some (a,b) => .arr #[.str (toString a),.str (toString b)] | none => .null),
     ("broken",x.broken),("replayed",.bool true)]
 

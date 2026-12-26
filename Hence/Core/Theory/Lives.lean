@@ -15,6 +15,18 @@ variable {p : Core.Spec} [M : Model p]
 abbrev Entered.method (c : Entered) : String := c.input.name
 @[inherit_doc Entered.method] abbrev Call.method (c : Call) : String := c.toEntered.method
 
+/-- A field of type `bool` holds 1 or 0. So a statement can say `h.now.closed = true`, and a proof sees `h.now.closed = 1`. -/
+scoped instance : CoeDep Bool true Nat := ⟨1⟩
+@[inherit_doc instCoeDepBoolTrueNat] scoped instance : CoeDep Bool false Nat := ⟨0⟩
+
+/-- Who made the call, how much ether came with it, and the block time, as `caller`, `paid` and `now` in the source. -/
+abbrev Entered.caller (c : Entered) : Nat := c.ctx.sender
+@[inherit_doc Entered.caller] abbrev Entered.paid (c : Entered) : Nat := c.ctx.value
+@[inherit_doc Entered.caller] abbrev Entered.time (c : Entered) : Nat := c.ctx.time
+@[inherit_doc Entered.caller] abbrev Call.caller (c : Call) : Nat := c.toEntered.caller
+@[inherit_doc Entered.caller] abbrev Call.paid (c : Call) : Nat := c.toEntered.paid
+@[inherit_doc Entered.caller] abbrev Call.time (c : Call) : Nat := c.toEntered.time
+
 /-- The call as `Model.History` lists it. -/
 def Call.turn (c : Call) : M.Turn := ⟨c.ctx,c.method,c.acts.map (Act.seen M.view)⟩
 

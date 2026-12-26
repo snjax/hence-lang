@@ -122,3 +122,4 @@ The rule compares the fees before and after each change of the state. It says no
 * [A tour of Hence](tour.md): twelve small contracts, each with one new idea.
 * [Coming from Solidity](from-solidity.md): what becomes of the things that you use every day.
 * [Language reference](reference/index.md): every rule in one place.
+* [Theorems about a contract](checking/theorems.md): whether somebody can gain at the cost of others, over many calls by several people.
