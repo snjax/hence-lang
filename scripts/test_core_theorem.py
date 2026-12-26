@@ -231,6 +231,25 @@ def joined(root):
     need(code == 3 and "Alice calls add(n = 7)  (../Twice.hence, line 6)" in text, f"the line of a call: {said}")
 
 
+def ready(root):
+    """A ready property in one line is proved, broken by a history, or open with a proposal. The report says what it means and
+    what it takes for granted."""
+    pools = {"Pool": ("ProductPool", "proved"), "RoundedUp": ("ProductPoolRoundedUp", "false"), "Bare": ("ProductPoolBare", "open")}
+    write(root, {f"{x}.hence": (ROOT / f"tests/core/theorems/{file}.hence").read_text() for x, (file, _) in pools.items()} | {
+        "theorems/Protocol.lean": "import Hence.Theory\nopen Hence.Core\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in pools)
+                                  + "".join(f"theorem about{x} : NoArbitrage {x} first second := by auto_hence\n" for x in pools)})
+    code, found, said = run(root, search=30)
+    rows = {r["name"].removeprefix("about"): r for r in found["theorems"]}
+    need(code == 3 and {x: r["status"] for x, r in rows.items()} == {x: status for x, (_, status) in pools.items()}, f"three pools: {said}")
+    for x, r in rows.items():
+        need(r["statement"] == f"NoArbitrage {x} first second" and r["ready"]["name"] == "NoArbitrage" and "has won none of them" in r["ready"]["says"], f"what a ready property says: {r}")
+        need(["a token moves exactly" in x for x in r["granted"]] == [True], f"what a ready property takes for granted: {r}")
+    need("invariant first != second" in rows["Bare"]["errors"][0]["message"], f"a proposal: {rows['Bare']}")
+    need(any(c["method"] == "back" for c in rows["RoundedUp"]["counterexample"]["calls"]), f"the trade that breaks it: {rows['RoundedUp']}")
+    human = "\n".join(core_theorem.show(found["theorems"], []))
+    need(human.count("NoArbitrage means: ") == 1 and human.count("takes for granted: ") == 3, f"the report for people: {human}")
+
+
 def functions(root):
     write(root, {"theorems/Functions.lean": FUNCTIONS, "theorems/Again.lean": AGAIN, "theorems/Third.lean": AGAIN.replace("second", "third"),
                  "theorems/Both.lean": "import theorems.Again\nimport theorems.Third\ntheorem both : factorial 3 = 6 := by native_decide\n",
