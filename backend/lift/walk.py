@@ -158,6 +158,22 @@ def destinations(code):
     return out
 
 
+class Label(int):
+    """A jump target that the code has put on the stack for later, such as the place where a function goes back to. A place in the memory can be the
+    same number, but it is computed or written with another width."""
+
+
+def labels(code):
+    """The width with which a compiler writes its jump targets, or 0."""
+    dests, seen, pc = destinations(code), {}, 0
+    while pc < len(code):
+        size = code[pc]-0x5f if 0x60 <= code[pc] <= 0x7f else 0
+        if size and code[pc+1+size:pc+2+size] in (b"\x56", b"\x57") and int.from_bytes(code[pc+1:pc+1+size], "big") in dests:
+            seen[size] = seen.get(size, 0)+1
+        pc += 1+size
+    return max(seen, key=seen.get, default=0)
+
+
 def positive(c):
     """The condition without negations in front, and whether their number is odd."""
     odd = False
@@ -204,7 +220,7 @@ class Walk:
     def __init__(self, code, limit=STEPS, creation=False, fixed=None, still=None, texts=None, olds=None):
         """FIXED has the values that the constructor puts into the code, see `families.fixed`. With CREATION the code is that of a constructor. Its arguments stand behind it. They are named like those of a method,
         so the first one is the word of the calldata at 4."""
-        self.code, self.dests, self.limit, self.creation = code, destinations(code), limit, creation
+        self.code, self.dests, self.width, self.limit, self.creation = code, destinations(code), labels(code), limit, creation
         self.texts, self.olds = texts or {}, olds or {}     # words of the calldata and of the storage before the call that are given, see texts.py
         self.holes = {at: (n, k) for k, x in (fixed or {}).items() for at, n in x["places"]}
         self.behind = {x["behind"]: k for k, x in (fixed or {}).items() if x["behind"] is not None}
@@ -289,7 +305,7 @@ class Walk:
 
     def arrive(self, s, b):
         """At a jump target. Returns the end of the block if a loop begins or closes here."""
-        context = s.pc, len(s.stack), tuple((i, x) for i, x in enumerate(reversed(s.stack)) if isinstance(x, int) and x in self.dests and x > 32)
+        context = s.pc, len(s.stack), tuple((i, x) for i, x in enumerate(reversed(s.stack)) if isinstance(x, Label))
         if context in self.probes:
             self.probes[context].append(s.copy(s.pc))
             b.end = "again", None, ()
@@ -489,7 +505,8 @@ class Walk:
             if 0x5f <= o <= 0x7f:
                 n = o-0x5f
                 hole = self.holes.get(pc+1)
-                s.stack.insert(0, ("fixed", hole[1]) if hole and hole[0] == n else int.from_bytes(code[pc+1:pc+1+n].ljust(n, b"\0"), "big"))
+                x = int.from_bytes(code[pc+1:pc+1+n].ljust(n, b"\0"), "big")
+                s.stack.insert(0, ("fixed", hole[1]) if hole and hole[0] == n else Label(x) if x in self.dests and n == (self.width or n) else x)
                 b.gas += 3 if n else 2
                 s.pc += 1+n
                 continue
