@@ -9,6 +9,7 @@ import Hence.Core.Theory.Curves
 import Hence.Core.Theory.Step
 import Hence.Core.Theory.Duties
 import Hence.Core.Theory.Within
+import Hence.Core.Theory.Balances
 import Hence.Core.Theory.Together
 import Hence.Core.Theory.Shares
 import Hence.Core.Refute.Leap

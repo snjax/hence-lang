@@ -234,6 +234,10 @@ An address is a number, and so is an amount. A `bool` is compared with `true` or
 
 What people pay each other outside of the contract does not count.
 
+**If the token has a specification of its own, you need not believe it.** Put both contracts into one history with `hence_together`. Then `Together.gain_is_change` says that `h.gain` is exactly what the calls of the contract have done to the balances of the group. `token_law` proves for the token, and `asks_law` for the contract, what the theorem needs. `tests/CoreBalances.lean` shows it for a vault. What the group moves directly at the token is not in `h.gain`.
+
+**`h.gain` counts `transfer` and `transferFrom` only.** If the contract mints or burns tokens, as a pool does with its shares, `h.gain` counts 0 for them. So a theorem with `h.gain` for such a token does not say what it seems to say.
+
 The contract itself never counts as a member of the group, also if its address is in `G`.
 
 If a method has [`during`](../reference/calls.md), others can call the contract while it waits. `h.gain` and `h.others` count these calls too. `c.inside` lists them for one call, and `h.entries` has all calls in one list. `auto_hence` proves statements about such a contract too, for example that a lone group gets no more ether from a lender than it has paid. The statement can name one `h.gain`, the state now and the state at the start, and it can have the premise `h.others G = []`. `NoArbitrage` and `NoInflation` have no automatic proof for such a contract yet.
