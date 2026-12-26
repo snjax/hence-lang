@@ -65,6 +65,9 @@ private partial def unify (p e : Expr) : MetaM Bool := do
   -- the code can hold the sum of two constants
   if let some n := lit? e then
     if let some k := ground? p then return k == n
+    -- also when one of them is an input of the sequence, such as the high word of a number that has only one
+    if let some (a,b) := bin? p ``HAdd.hAdd then
+      if let some k := ground? b then return k ≤ n && (← unify a (mkNatLit (n-k)))
   if p.isAppOfArity ``EVM.flag 2 && e.isAppOfArity ``ite 5 then
     if lit? (e.getArg! 3) == some 1 && lit? (e.getArg! 4) == some 0 then
       -- the instances only for the same test: comparing those of two different ones can count down a large literal

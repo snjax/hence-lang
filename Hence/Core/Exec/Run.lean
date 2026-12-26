@@ -33,6 +33,17 @@ def W.unmask (path : List Fact) (t : W) : W :=
   | .bin .and (.lit m) a | .bin .and a (.lit m) => if a.idles path m then a else t
   | _ => t
 
+/-- `a` is a remainder of a division by `b`, which is not zero. -/
+def W.remains (path : List Fact) (a b : W) : Bool :=
+  match (match a with | .var i => (named path i).getD a | _ => a) with
+  | .bin .mod _ d => d = b && 0 < (b.range path 8).1
+  | _ => false
+
+def W.rest (path : List Fact) : W → W
+  | .bin .lt a b => if a.remains path b then .lit 1 else .bin .lt a b
+  | .bin .gt b a => if a.remains path b then .lit 1 else .bin .gt b a
+  | t => t
+
 /-- A computed value that the path condition fixes, such as a known selector. A signed comparison of two words with
 the same known sign becomes the usual one. -/
 def W.resolve (path : List Fact) (t : W) : W :=
@@ -41,7 +52,7 @@ def W.resolve (path : List Fact) (t : W) : W :=
     match (a.range path 8).sign, (b.range path 8).sign with
     | some p, some q => if p = q then .mkBin .lt a b else .lit (if p then 1 else 0)
     | _, _ => t
-  | .bin .. | .un .. => let t := t.cancel.unmask path; let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
+  | .bin .. | .un .. | .mulmod .. => let t := (t.cancel.unmask path).rest path; let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
   | _ => t
 
 def Sym.settle (s : Sym) : Sym :=
@@ -253,6 +264,36 @@ theorem W.unmask_den (wf : ρ.WF) (path : s.holds ρ) (t : W) : (t.unmask s.path
     · rfl
   · rfl
 
+theorem W.remains_lt (wf : ρ.WF) (path : s.holds ρ) {a b : W} (h : a.remains s.path b = true) : a.den ρ < b.den ρ := by
+  have same : (match a with | .var i => (named s.path i).getD a | _ => a).den ρ = a.den ρ := by
+    split
+    · next i =>
+      cases e : named s.path i with
+      | none => rfl
+      | some w => exact (named_den path e).symm
+    · rfl
+  unfold remains at h
+  rw [← same]
+  split at h
+  · next x d e =>
+    simp only [Bool.and_eq_true,decide_eq_true_eq] at h
+    obtain ⟨rfl,pos⟩ := h
+    have pos := Nat.lt_of_lt_of_le pos (d.range_has wf path 8).1
+    rw [e,W.den,Bin.eval,if_neg (Nat.ne_of_gt pos)]
+    exact Nat.mod_lt _ pos
+  · cases h
+
+theorem W.rest_den (wf : ρ.WF) (path : s.holds ρ) (t : W) : (t.rest s.path).den ρ = t.den ρ := by
+  unfold rest
+  split
+  · split
+    · next h => exact (if_pos (W.remains_lt wf path h)).symm
+    · rfl
+  · split
+    · next h => exact (if_pos (W.remains_lt wf path h)).symm
+    · rfl
+  · rfl
+
 theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
     (t.resolve s.path).den ρ = t.den ρ := by
   have fixed (u : W) : (let r := u.range s.path 8; if r.1 = r.2 then W.lit r.1 else u).den ρ = u.den ρ := by
@@ -293,8 +334,7 @@ theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
     split
     · next ha hb => rw [signed a b ha hb,W.den]; rfl
     · rfl
-  · exact (fixed _).trans ((W.unmask_den wf path _).trans (W.cancel_den wf _))
-  · exact (fixed _).trans ((W.unmask_den wf path _).trans (W.cancel_den wf _))
+  iterate 3 exact (fixed _).trans ((W.rest_den wf path _).trans ((W.unmask_den wf path _).trans (W.cancel_den wf _)))
   · rfl
 
 theorem At.settle (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) : At ρ s.settle p := by

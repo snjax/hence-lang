@@ -108,6 +108,7 @@ def W.shape (path : List Fact) (go : W → Range) : W → Range
   | .size b => b.range
   | .un op a => op.range (go a)
   | .bin op a b => op.range (go a) (go b)
+  | .mulmod a b m => if (go a).2 = 0 ∨ (go b).2 = 0 then (0,0) else (0,(go m).2-1)
   | .ite c a b => let r := go c; if r.2 = 0 then go b else if r.1 ≠ 0 then go a else (go a).join (go b)
   | .var i => match named path i with
     | some w => go w
@@ -503,6 +504,23 @@ theorem W.range_has (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.h
       | _ => exact all
     · rw [W.den]; exact Un.range_has _ (ih _)
     · rw [W.den]; exact Bin.range_has _ (ih _) (ih _) (W.den_lt wf _) (W.den_lt wf _)
+    · next a b m =>
+      rw [W.den]
+      have ha := (ih a).2
+      have hb := (ih b).2
+      have hm := (ih m).2
+      split
+      · next z =>
+        have zero : a.den ρ * b.den ρ = 0 := by
+          rcases z with z | z
+          · rw [Nat.eq_zero_of_le_zero (Nat.le_trans ha (Nat.le_of_eq z)),Nat.zero_mul]
+          · rw [Nat.eq_zero_of_le_zero (Nat.le_trans hb (Nat.le_of_eq z)),Nat.mul_zero]
+        rw [zero,Nat.zero_mod]
+        split <;> exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+      · refine ⟨Nat.zero_le _,?_⟩
+        split
+        · exact Nat.zero_le _
+        · next pos => exact Nat.le_trans (Nat.le_sub_one_of_lt (Nat.mod_lt _ (Nat.pos_of_ne_zero pos))) (Nat.sub_le_sub_right hm 1)
     · next c a b =>
       rw [W.den]
       have hc := ih c
