@@ -21,6 +21,8 @@ structure Read where
   /-- The call after which the tables are read, or zero for those at entry. -/
   epoch : Nat := 0
   part : Piece := .whole
+  /-- The value takes so many bits of its word. -/
+  bits : Nat := 256
   deriving Repr, DecidableEq
 
 structure Row where
@@ -189,7 +191,7 @@ def Leaf.read (es : List Nat) (t : W) : Except String (List Read) :=
   | .sel e k =>
     if e ≠ 0 ∧ e ∉ l.epochs then .error s!"pc {l.state.pc}: a loop or a library needs storage after a call that left methods open" else
     match l.spot P es k with
-    | some (c,xs) => .ok ((valuesOf P xs t).map fun (x,v) => ⟨v,x.1,c.keys,e,x.2.part⟩)
+    | some (c,xs) => .ok ((valuesOf P xs t).map fun (x,v) => ⟨v,x.1,c.keys,e,x.2.part,P.room x.1 x.2⟩)
     | none => .error s!"pc {l.state.pc}: read outside the layout"
   | _ => .ok []
 
@@ -710,10 +712,15 @@ theorem fields_den (h : l.Placed P σ s) {cells : W → Option Slices} (are : �
 theorem read_den (parted : P.Parted) (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {k : W} {c : Spot}
     {xs : List (String × Place)} {n : Nat} (here : Stored P σ s n) (sized : Sized P (σ.tables s n))
     (e : l.spot P es k = some (c,xs)) : ∀ y ∈ valuesOf P xs (.sel n k),
-      y.2.den σ = y.1.2.part.of (σ.tables s n y.1.1 (c.keys.map (W.den σ))) := by
+      y.2.den σ = y.1.2.part.of (σ.tables s n y.1.1 (c.keys.map (W.den σ))) ∧ y.2.den σ < 2^P.room y.1.1 y.1.2 := by
   have ⟨_,among⟩ := l.spot_is h known e
   subst among
-  exact fun y m => (valuesOf_den (c := c.cell σ) parted sized (c.small h.wf) (word_den h known here e) y m).2
+  intro y m
+  have same := (valuesOf_den (c := c.cell σ) parted sized (c.small h.wf) (word_den h known here e) y m).2
+  refine ⟨same,?_⟩
+  by_cases narrow : P.room y.1.1 y.1.2 < 256
+  · rw [same]; exact sized.fits _ _ narrow _ (c.small h.wf)
+  · exact Nat.lt_of_lt_of_le (y.2.den_lt h.wf) (Nat.pow_le_pow_right (by decide) (Nat.not_lt.mp narrow))
 
 theorem keysEqual_den (as bs : List W) :
     (keysEqual as bs).den σ = flag (as.map (W.den σ) = bs.map (W.den σ)) := by
@@ -993,6 +1000,8 @@ theorem rows_hold (sane : P.sane = true) (h : l.Placed P σ s) {es : List Nat} (
 /-- The facts a condition may use besides the path. -/
 structure Lowered.Holds (L : Lowered) (σ : Val) (s : Spec.State) : Prop where
   reads : ∀ r ∈ L.reads, r.term.den σ = r.part.of (σ.tables s r.epoch r.table (r.keys.map (W.den σ)))
+  /-- Only the whole word is limited by the machine. What a field can be comes from its place. -/
+  fits : ∀ r ∈ L.reads, r.term.den σ < 2^r.bits
   same : ∀ e ∈ L.same, e.1.den σ = e.2.den σ
   fields : ∀ e ∈ L.fields, e.1.den σ = e.2.den σ
   small : ∀ t ∈ L.words, s t [] < modulus
@@ -1000,6 +1009,9 @@ structure Lowered.Holds (L : Lowered) (σ : Val) (s : Spec.State) : Prop where
 
 theorem Lowered.Holds.read {L : Lowered} (h : L.Holds σ s) (i : Nat) (r : Read) (at_ : L.reads[i]? = some r) :
     r.term.den σ = r.part.of (σ.tables s r.epoch r.table (r.keys.map (W.den σ))) := h.reads r (List.mem_of_getElem? at_)
+
+theorem Lowered.Holds.fit {L : Lowered} (h : L.Holds σ s) (i : Nat) (r : Read) (at_ : L.reads[i]? = some r) :
+    r.term.den σ < 2^r.bits := h.fits r (List.mem_of_getElem? at_)
 
 theorem Lowered.Holds.field {L : Lowered} (h : L.Holds σ s) (i : Nat) (e : W × W) (at_ : L.fields[i]? = some e) :
     e.1.den σ = e.2.den σ := h.fields e (List.mem_of_getElem? at_)
@@ -1078,9 +1090,9 @@ theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
   next rows hw =>
   split at ok <;> cases ok
   next fine =>
-  refine ⟨⟨fun r m => ?_,fun e m => ?_,fun e m => fields_den h are m,fun t m => words_small (s := s) wf h.wf first m,
-    fun e he t m => words_small wf h.wf (known e he) m⟩,rfl,fun once _ wrote sized => rows_hold sane h all are ?_ hw wrote sized⟩
-  · obtain ⟨rs,ms,m⟩ := List.mem_flatten.mp m
+  have both : ∀ r ∈ reads.flatten,
+      r.term.den σ = r.part.of (σ.tables s r.epoch r.table (r.keys.map (W.den σ))) ∧ r.term.den σ < 2^r.bits := fun r m => by
+    obtain ⟨rs,ms,m⟩ := List.mem_flatten.mp m
     obtain ⟨t,_,ht⟩ := mapM_mem hr ms
     unfold Leaf.read at ht
     split at ht
@@ -1096,6 +1108,9 @@ theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
         · exact List.mem_cons_of_mem _ (Classical.not_not.mp fun no => fine ⟨z,no⟩))
       exact read_den parted h all here.1 here.2 e y my
     · cases ht; cases m
+  refine ⟨⟨fun r m => (both r m).1,fun r m => (both r m).2,fun e m => ?_,fun e m => fields_den h are m,
+    fun t m => words_small (s := s) wf h.wf first m,
+    fun e he t m => words_small wf h.wf (known e he) m⟩,rfl,fun once _ wrote sized => rows_hold sane h all are ?_ hw wrote sized⟩
   · obtain ⟨t,_,ht⟩ := List.mem_filterMap.mp m
     exact compare_den sane h all ht
   · by_cases z : l.state.epoch = 0
@@ -1119,9 +1134,9 @@ theorem glimpse_holds (sane : P.sane = true) (h : l.Placed P σ s) (typed : Size
   have parted := P.housed_parted (show P.housed = true by
     simp only [Package.sane,Bool.and_eq_true] at sane
     exact sane.1.2)
-  refine ⟨fun r m => ?_,fun e m => ?_,fun e m => fields_den h (l.known_are parted h all _) m,
-    fun t m => words_small (s := s) wf h.wf first m,nofun⟩
-  · obtain ⟨t,_,ht⟩ := List.mem_flatMap.mp m
+  have both : ∀ r ∈ (l.glimpse P).reads,
+      r.term.den σ = r.part.of (σ.tables s r.epoch r.table (r.keys.map (W.den σ))) ∧ r.term.den σ < 2^r.bits := fun r m => by
+    obtain ⟨t,_,ht⟩ := List.mem_flatMap.mp m
     split at ht
     · next rs e =>
       have ⟨m,z⟩ := List.mem_filter.mp ht
@@ -1138,6 +1153,8 @@ theorem glimpse_holds (sane : P.sane = true) (h : l.Placed P σ s) (typed : Size
         exact read_den parted h all first typed at_ y my
       · cases e; cases m
     · cases ht
+  refine ⟨fun r m => (both r m).1,fun r m => (both r m).2,fun e m => ?_,fun e m => fields_den h (l.known_are parted h all _) m,
+    fun t m => words_small (s := s) wf h.wf first m,nofun⟩
   · obtain ⟨t,_,ht⟩ := List.mem_filterMap.mp m
     exact compare_den sane h all ht
 

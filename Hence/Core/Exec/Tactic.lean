@@ -3986,6 +3986,8 @@ private theorem same_flags (p q : Prop) [Decidable p] [Decidable q] :
     ((if p then 1 else 0) = if q then 1 else 0) ↔ (p ↔ q) := by
   by_cases p <;> by_cases q <;> simp [*]
 
+private theorem value_below {a v n : Nat} (h : a = v) (lt : a < n) : v < n := h ▸ lt
+
 /-- What the bit fields of loaded words are, if some word holds several values. Each fact is an equation whose left side is
 kept as it is in the code: so it rewrites the whole term, before the rules about single operations take it apart. -/
 private def fieldFacts (k : Known) (g : MVarId) (eqs : FVarId) (base : List Name) : MetaM (Bool × MVarId) := do
@@ -3994,7 +3996,7 @@ private def fieldFacts (k : Known) (g : MVarId) (eqs : FVarId) (base : List Name
   unless value.isAppOfArity ``Exec.Lowered.mk 6 do return (false,g)
   let some reads ← listLit? (value.getArg! 0) | return (false,g)
   let some fields ← listLit? (value.getArg! 2) | return (false,g)
-  let plain := reads.all fun r => r.isAppOfArity ``Exec.Read.mk 5 && (r.getArg! 0).isAppOfArity ``Exec.W.sel 2
+  let plain := reads.all fun r => r.isAppOfArity ``Exec.Read.mk 6 && (r.getArg! 0).isAppOfArity ``Exec.W.sel 2
   if plain && fields.isEmpty then return (false,g)
   let mut goal := g
   let mut known : Array Expr := #[]
@@ -4009,6 +4011,17 @@ private def fieldFacts (k : Known) (g : MVarId) (eqs : FVarId) (base : List Name
         note goal (← mkExpectedTypeHint (← mkEqTrans fact proof) (← mkEq a v)) `read
       goal := g'
       known := known.push (.fvar h)
+      if rule == ``Exec.Lowered.Holds.read then
+        -- a word is limited by the machine, and a field by its place in the word
+        let some bits ← (lit? <$> whnf (e.getArg! 5)) | continue
+        if bits < 256 then
+          let (_,g') ← goal.withContext do
+            let some (_,a,v) := (← inferType (.fvar h)).eq? | throwError "no equation"
+            let fact ← mkAppM ``Exec.Lowered.Holds.fit #[.fvar eqs,mkNatLit i,e,← mkEqRefl (← mkAppM ``Option.some #[e])]
+            let limit := mkNatLit (2^bits)
+            let fact ← mkExpectedTypeHint fact (← mkAppM ``LT.lt #[a,limit])
+            note goal (← mkExpectedTypeHint (← mkAppM ``value_below #[.fvar h,fact]) (← mkAppM ``LT.lt #[v,limit])) `bound
+          goal := g'
   return (true,goal)
 
 /-- Splits what is known at the end of a path into facts about tables and
