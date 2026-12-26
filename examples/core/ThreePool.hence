@@ -93,6 +93,12 @@ contract ThreePool {
     killDeadline = now + 60 * day
   }
 
+  // How much of coin k can leave so that the pool still reaches the level D.
+  transition released(x: UInt[Coin], k: Coin, A: UInt, D: UInt) {
+    let y = min ? { level(with(x, k, y), A) >= D }
+    return excess(x[k], y)
+  }
+
   // ---- Trading
 
   // The level is rounded up and so is the balance that stays, so no trade lowers it.
@@ -104,8 +110,7 @@ contract ThreePool {
     each k in Coin { require x[k] > 0 }
     require (reserve[i] + accrued[i] + amount) * unit[i] <= cap
     let D = min ? { level(x, A) <= D }
-    let y = min ? { level(with(with(x, i, x[i] + amount * unit[i]), j, y), A) >= D }
-    let gross = excess(x[j], y)
+    let gross = released(with(x, i, x[i] + amount * unit[i]), j, A, D)
     let charge = gross * feeRate / parts
     return ((gross - charge) / unit[j], charge * adminShare / parts / unit[j])
   }
@@ -203,14 +208,14 @@ contract ThreePool {
     let x = reserve * unit
     let before = min ? { level(x, A) <= before }
     let after = min ? { after * supply >= before * (supply - burned) }
-    let y = min ? { level(with(x, i, y), A) >= after }
-    let ideal = with(x, i, y)
+    let whole = released(x, i, A, after)
+    let ideal = with(x, i, x[i] - whole)
     let reduced = each k in Coin {
       x[k] - distance(x[k] * after / before, ideal[k]) * liquidityRate() / parts
     }
-    let z = min ? { level(with(reduced, i, z), A) >= after }
-    let paid = excess(reduced[i], z) / unit[i]
-    return (paid, excess(x[i], y) / unit[i] - paid)
+    let free = released(reduced, i, A, after)
+    let paid = free / unit[i]
+    return (paid, whole / unit[i] - paid)
   }
 
   external calc_withdraw_one_coin(burned: UInt, i: Coin) {

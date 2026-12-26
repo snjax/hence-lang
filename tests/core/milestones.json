@@ -220,6 +220,7 @@
             {"kind": "undefined", "methods": ["ramp_A"], "because": "now >= startTime + day is required first, so a running ramp has started and has a length"},
             {"kind": "result-width", "methods": ["remove_liquidity_imbalance"], "because": "The pool holds at most 10^30 of each coin, a level is at most three times as large and the burned shares are at most maximum"},
             {"kind": "result-width", "methods": ["get_virtual_price"], "because": "The level is at most 3 * 10^30, so the quotient is at most 3 * 10^48"},
+            {"kind": "result-width", "methods": ["get_dy", "exchange"], "because": "At most the balance leaves the pool, and that is at most 10^30"},
             {"kind": "result-width", "methods": ["A", "ramp_A", "stop_ramp_A"], "because": "The invariants limit the amplification and all rates"},
             {"kind": "result-width", "methods": ["commit_new_fee", "commit_transfer_ownership"], "because": "Block times are below 2^64"}
           ],
