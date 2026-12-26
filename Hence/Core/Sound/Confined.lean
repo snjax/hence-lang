@@ -10,11 +10,12 @@ namespace Hence.Core
 open EVM (Bytes Hash)
 open World.Calls Storage
 
-/-- The entry `T[ks]`, or a part of it, lies in the slot `x`. `T` is a table of the specification, and the keys have its types. -/
+/-- The entry `T[ks]`, or a part of it, lies in the slot `x`. `T` is a table of the specification, and the keys have its types.
+    The cell has the keys of the entry, and the words of a long string one more, see `Piece.keys`. -/
 def Package.Lies (P : Package) [Hash] (asked : List Bytes) (T : String) (ks : List Nat) (x : Nat) : Prop :=
   (∃ t ∈ P.spec.tables, t.name = T ∧ Spec.keysFit t.keys ks) ∧
-  ∃ p, (T,p) ∈ P.places ∧ P.layout.Valid ⟨p.entry,ks,p.field⟩ ∧ P.layout.Asked asked ⟨p.entry,ks,p.field⟩ ∧
-    P.layout.slot ⟨p.entry,ks,p.field⟩ = x
+  ∃ p, (T,p) ∈ P.places ∧ ∃ cs, p.part.keys cs = ks ∧ P.layout.Valid ⟨p.entry,cs,p.field⟩ ∧
+    P.layout.Asked asked ⟨p.entry,cs,p.field⟩ ∧ P.layout.slot ⟨p.entry,cs,p.field⟩ = x
 
 /-- Nothing is in the storage but the state of the specification. -/
 structure Package.Confined (P : Package) : Prop where
@@ -86,13 +87,14 @@ theorem Package.owns_words {T : String} {p : Place} {ks : List Nat} (owns : P.ow
 /-- Which entry a cell is part of, if some state has a value there. -/
 private theorem lies (ok : P.housed = true) (h : P.At asked x φ left) (is : φ.state? = some s) {c : Cell}
     (valid : P.layout.Valid c) (known : P.layout.Asked asked c) {T : String} {p : Place}
-    (found : (T,p) ∈ P.among c.entry c.field) (some_ : s T c.keys ≠ 0) :
-    P.Lies asked T c.keys (P.layout.slot c) := by
+    (found : (T,p) ∈ P.among c.entry c.field) (some_ : s T (p.part.keys c.keys) ≠ 0) :
+    P.Lies asked T (p.part.keys c.keys) (P.layout.slot c) := by
   obtain ⟨mem,here⟩ := Package.among_iff.mp found
   obtain ⟨entry,keys,field⟩ := c
   obtain ⟨rfl,rfl⟩ := here
-  obtain ⟨u,there,name,suits⟩ := h.keyed s is T keys some_
-  exact ⟨⟨u,there,name,suits.fits (P.owns_words (P.housed_owns ok mem) valid)⟩,p,mem,valid,known,rfl⟩
+  obtain ⟨u,there,name,suits⟩ := h.keyed s is T _ some_
+  exact ⟨⟨u,there,name,suits.fits fun k m => P.owns_words (P.housed_owns ok mem) valid k (p.part.keys_sub m)⟩,
+    p,mem,keys,rfl,valid,known,rfl⟩
 
 omit H in
 /-- A slot that is not a cell of the storage, or the cell that it is. -/
@@ -115,14 +117,15 @@ theorem Package.confined (ok : P.housed = true) : P.Confined where
     · exact absurd ((rb.rest k out).trans (ra.rest k out).symm) moved
     rw [ra.read valid known,rb.read valid known] at moved
     -- one of the values that live there differs
-    obtain ⟨⟨T,p⟩,found,changed⟩ : ∃ x ∈ P.among c.entry c.field, s x.1 c.keys ≠ t x.1 c.keys :=
+    obtain ⟨⟨T,p⟩,found,changed⟩ :
+        ∃ x ∈ P.among c.entry c.field, s x.1 (x.2.part.keys c.keys) ≠ t x.1 (x.2.part.keys c.keys) :=
       Classical.byContradiction fun none_ => moved <| or_congr fun x m => by
-        have same : s x.1 c.keys = t x.1 c.keys := Classical.not_not.mp fun ne => none_ ⟨x,m,ne⟩
-        change x.2.word (t x.1 c.keys) = x.2.word (s x.1 c.keys)
+        have same : s x.1 (x.2.part.keys c.keys) = t x.1 (x.2.part.keys c.keys) :=
+          Classical.not_not.mp fun ne => none_ ⟨x,m,ne⟩
         rw [same]
-    refine ⟨T,c.keys,?_,changed⟩
+    refine ⟨T,p.part.keys c.keys,?_,changed⟩
     -- a value that differs is not zero on one side
-    by_cases zero : s T c.keys = 0
+    by_cases zero : s T (p.part.keys c.keys) = 0
     · exact lies ok b ht valid known found fun e => changed (zero.trans e.symm)
     · exact lies ok a hs valid known found zero
   values := by
@@ -131,9 +134,9 @@ theorem Package.confined (ok : P.housed = true) : P.Confined where
     rcases cell_of P asked k with out | ⟨c,valid,known,rfl⟩
     · exact .inr (.inr ⟨out,rep.rest k out⟩)
     rw [rep.read valid known]
-    by_cases some_ : ∃ x ∈ P.among c.entry c.field, s x.1 c.keys ≠ 0
+    by_cases some_ : ∃ x ∈ P.among c.entry c.field, s x.1 (x.2.part.keys c.keys) ≠ 0
     · obtain ⟨⟨T,p⟩,found,value⟩ := some_
-      exact .inl ⟨T,c.keys,lies ok a hs valid known found value,value⟩
+      exact .inl ⟨T,p.part.keys c.keys,lies ok a hs valid known found value,value⟩
     · refine .inr (.inl (P.cells_zero fun x m => Classical.not_not.mp fun ne => some_ ⟨x,m,ne⟩))
 
 end Hence.Core

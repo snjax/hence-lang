@@ -59,10 +59,10 @@ theorem tidy_rest (h : C.tidy = true) {s : Spec.State} {before after : Nat → N
   obtain ⟨known,far⟩ := Classical.not_imp.mp far
   obtain rfl := Classical.not_not.mp far
   rw [then_.read valid known,first.read valid known]
-  refine or_congr (f := fun x : String × Place => x.2.word (C.upgrade.moved C.keep s x.1 c.keys))
-    (g := fun x => x.2.word (s x.1 c.keys)) fun (t,p) found => ?_
+  refine or_congr (f := fun x : String × Place => x.2.part.at c.keys (C.upgrade.moved C.keep s x.1 (x.2.part.keys c.keys)) <<< x.2.shift)
+    (g := fun x => x.2.part.at c.keys (s x.1 (x.2.part.keys c.keys)) <<< x.2.shift) fun (t,p) found => ?_
   have ⟨mem,place⟩ := Package.among_iff.mp found
-  refine congrArg p.word (Spec.update_other (Classical.byContradiction fun no => ?_) s)
+  refine congrArg (fun v => p.part.at c.keys v <<< p.shift) (Spec.update_other (Classical.byContradiction fun no => ?_) s)
   obtain ⟨flat,written⟩ := not_or.mp no
   have flat := Classical.not_not.mp flat
   have written := Classical.not_not.mp written

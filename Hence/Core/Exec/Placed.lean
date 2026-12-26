@@ -23,26 +23,31 @@ def _root_.Hence.Core.Storage.Entry.takes (keys : Nat) : Storage.Entry → Bool
   | .chain first rest => (first.dims.map (·.count) ++ Storage.limits rest).length == keys &&
       (first.dims.map (·.count) ++ Storage.limits rest).all (· ≤ modulus)
 
-/-- This place belongs to a table of the specification and has the keys of this table. -/
+/-- The key that a part has besides those of its table: the index of a word of a long string. -/
+def Piece.extra : Piece → Spec.Ty → List Spec.Ty
+  | .long, .text most => [.index ((most+31)/32)]
+  | _, _ => []
+
+/-- This place belongs to a table of the specification and has the keys of this table, and the words of a long string one
+    more. -/
 def Package.owns (P : Package) (name : String) (p : Place) : Bool :=
-  P.spec.tables.any fun t => t.name == name && (P.layout.entries[p.entry]?).any (·.takes t.keys.length)
+  P.spec.tables.any fun t => t.name == name &&
+    (P.layout.entries[p.entry]?).any (·.takes (t.keys.length + (p.part.extra t.value).length))
 
 /-- No place is for something that the specification does not know. -/
 def Package.tabled (P : Package) : Bool := P.places.all fun (name,p) => P.owns name p
 
-/-- Strings of at most 31 bytes. -/
-def Spec.Ty.short : Spec.Ty → Bool
-  | .text most => most < 32
-  | _ => false
-
-/-- The parts that may hold the values of a type together. A string of at most 31 bytes may also live in one slot as
-    Solidity keeps it. -/
+/-- The parts that may hold the values of a type together. A string may also live as Solidity keeps it: up to 31 bytes in
+    one slot, a longer one with its length there and its words behind the hash of the slot. -/
 def Spec.Ty.forms (t : Spec.Ty) : List (List Piece) :=
-  t.pieces :: if t.short then [[.head]] else []
+  t.pieces :: match t with
+    | .text most => [if most < 32 then [.head] else [.head,.long]]
+    | _ => []
 
-/-- This part of the table has a cell of its own for every key. -/
+/-- This part of the table has a cell of its own for every key, and the words of a long string for every index. -/
 def Package.hosts (P : Package) (t : Spec.Table) (part : Piece) : Bool :=
-  P.places.any fun (name,p) => name == t.name && p.part == part && (P.layout.entries[p.entry]?).any (·.hosts t.keys p.field)
+  P.places.any fun (name,p) => name == t.name && p.part == part &&
+    (P.layout.entries[p.entry]?).any (·.hosts (t.keys ++ part.extra t.value) p.field)
 
 /-- The table has a cell of its own, and one that holds strings has a cell of its own for the length and for each word,
     or one slot as Solidity keeps a short string. -/

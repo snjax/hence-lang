@@ -118,6 +118,15 @@ PUSHED = "0 SLOAD DUP1 1 ADD DUP1 {0} SHR @fail JUMPI 0 SSTORE 0 0 MSTORE 32 0 K
 TEXT = ("0 SLOAD DUP1 1 AND @fail JUMPI DUP1 255 AND 1 SHR 32 0 MSTORE DUP1 32 MSTORE SWAP1 255 NOT AND 64 MSTORE "
         "@some JUMPI 64 0 RETURN :some 96 0 RETURN")
 
+# A string of up to 64 bytes as Solidity keeps it: a longer one has twice its length plus one in its slot and its words behind
+# the hash of the slot. Each number of words has its own exit.
+LONG = ("0 SLOAD DUP1 1 AND @long JUMPI DUP1 255 AND 1 SHR 32 0 MSTORE DUP1 32 MSTORE SWAP1 255 NOT AND 64 MSTORE "
+        "@some JUMPI 64 0 RETURN :some 96 0 RETURN "
+        ":long 1 SHR 32 MSTORE 0 0 MSTORE 32 0 KECCAK DUP1 SLOAD 64 MSTORE 1 ADD SLOAD 96 MSTORE 32 0 MSTORE "
+        "32 MLOAD 32 LT @two JUMPI 96 0 RETURN :two 128 0 RETURN")
+WORDS = path(0, {"list": 1, "size": 2})
+LONG_PLACES = {"name": {"entry": 0, "field": 0, "part": "head"}, "name.words": {"entry": 1, "field": 0, "part": "long"}}
+
 
 class Same(list):
     """A change that is no fault: the contract has to verify with it as well."""
@@ -247,6 +256,13 @@ CASES = {
     # A string that may be longer than 31 bytes needs more than its slot.
     "string of 32 bytes in its slot": Case("state name: String[32]", "name()", "external view name() = name", TEXT, [{"scalar": [0]}],
                                            {"name": {"entry": 0, "field": 0, "part": "head"}}, {}),
+    "long string": Case("state name: String[64]", "name()", "external view name() = name", LONG, [{"scalar": [0]}, WORDS],
+                        LONG_PLACES, {
+        "the first word twice": ("1 ADD SLOAD 96", "0 ADD SLOAD 96"),
+        "the words behind the slot itself": ("0 0 MSTORE 32 0 KECCAK", "0"),
+        "the length of a long string halved twice": (":long 1 SHR", ":long 2 SHR"),
+        "a list of one word": entries({"scalar": [0]}, path(0, {"list": 1, "size": 1})),
+    }),
     # A list of Solidity: element i lies i words behind the hash of its slot.
     "list": Case("relation items(bool): uint256", PUT, "items(who) = n", f"{BIT} {PUT_AT(f'2 0 MSTORE 32 0 KECCAK {WHO} ADD')}",
                  [path(2, {"list": 1})], {"items": place(0)}, {

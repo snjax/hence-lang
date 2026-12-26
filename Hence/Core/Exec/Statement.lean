@@ -16,6 +16,9 @@ inductive Piece where
   /-- A string in its slot as Solidity keeps it: up to 31 bytes from the left and twice the length in the lowest byte. A
   longer string leaves twice its length plus one there. -/
   | head
+  /-- The words of a string longer than 31 bytes as Solidity keeps them behind the hash of the slot of its head. The cell
+  has one key more than the table: the last one says which word. A string that fits its slot leaves them zero. -/
+  | long
   deriving DecidableEq, Repr
 
 def Piece.of : Piece → Nat → Nat
@@ -24,6 +27,17 @@ def Piece.of : Piece → Nat → Nat
   | .word i, v => read 32 ((Abi.unpack v).drop (32*i))
   | .head, v => if (Abi.unpack v).length < 32 then read 32 (Abi.unpack v) + 2*(Abi.unpack v).length
     else 2*(Abi.unpack v).length + 1
+  | .long, _ => 0
+
+/-- The keys of the table at a cell with these keys. -/
+def Piece.keys : Piece → List Nat → List Nat
+  | .long, ks => ks.dropLast
+  | _, ks => ks
+
+/-- What this part holds in a cell with keys `ks` for the value `v`. -/
+def Piece.at (p : Piece) (ks : List Nat) (v : Nat) : Nat := match p with
+  | .long => if (Abi.unpack v).length < 32 then 0 else read 32 ((Abi.unpack v).drop (32 * ks.getLast?.getD 0))
+  | p => p.of v
 
 /-- The words that a value of this type needs. All of them together determine it, see `Package.placed_same`. -/
 def Spec.Ty.pieces : Spec.Ty → List Piece
@@ -39,8 +53,6 @@ structure Place where
   shift : Nat := 0
   deriving DecidableEq, Repr
 
-/-- What this place adds to its word for the value `v`. -/
-def Place.word (p : Place) (v : Nat) : Nat := p.part.of v <<< p.shift
 
 /-- Mathematics of this contract that stands in a contract of its own. `calls` are the places of the
 STATICCALL instructions that ask it. The code was built for this address. -/
@@ -110,7 +122,7 @@ def among (entry field : Nat) : List (String × Place) :=
 /-- The word a logical state prescribes for a storage cell: every value that lives there, at its bits. All other
 bits are zero. -/
 def cells (s : Spec.State) (c : Storage.Cell) : Nat :=
-  (P.among c.entry c.field).foldr (fun (t,p) w => p.word (s t c.keys) ||| w) 0
+  (P.among c.entry c.field).foldr (fun (t,p) w => p.part.at c.keys (s t (p.part.keys c.keys)) <<< p.shift ||| w) 0
 
 /-- `asked` lists every preimage hashed in the whole history. -/
 def Stands [Hash] (asked : List EVM.Bytes) (a : Address) (j : State) (s : Spec.State) (left : Nat → Nat := fun _ => 0) : Prop :=

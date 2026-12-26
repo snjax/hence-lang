@@ -35,8 +35,8 @@ theorem below_hosts {keys : List Spec.Ty} {ns ks : List Nat} (len : ks.length = 
 /-- For every table with places, each part of its values and all keys of the right types, the storage has a
 place of its own. -/
 theorem Package.housed_cell {P : Package} {t : Spec.Table} {part : Piece} (hosts : P.hosts t part = true) :
-    ∃ p, (t.name,p) ∈ P.places ∧ p.part = part ∧ ∀ ks, ks.length = t.keys.length →
-      (∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) → P.layout.Valid ⟨p.entry,ks,p.field⟩ := by
+    ∃ p, (t.name,p) ∈ P.places ∧ p.part = part ∧ ∀ ks, ks.length = (t.keys ++ part.extra t.value).length →
+      (∀ x ∈ ks.zip (t.keys ++ part.extra t.value), x.1 < x.2.bound.getD modulus) → P.layout.Valid ⟨p.entry,ks,p.field⟩ := by
   obtain ⟨⟨name,p⟩,member,here⟩ := List.any_eq_true.mp hosts
   simp only [Bool.and_eq_true,beq_iff_eq] at here
   obtain ⟨⟨rfl,rfl⟩,here⟩ := here
@@ -68,11 +68,11 @@ theorem Package.housed_cell {P : Package} {t : Spec.Table} {part : Piece} (hosts
 theorem Package.Parted.same {P : Package} (parted : P.Parted) {s u : Spec.State} (ts : Spec.Typed P.spec.tables s)
     (tu : Spec.Typed P.spec.tables u) {x : String × Place} (m : x ∈ P.places) {ks : List Nat}
     (equal : P.cells s ⟨x.2.entry,ks,x.2.field⟩ = P.cells u ⟨x.2.entry,ks,x.2.field⟩) :
-    x.2.part.of (s x.1 ks) = x.2.part.of (u x.1 ks) := by
+    Exec.spread s x.1 x.2.part ks = Exec.spread u x.1 x.2.part ks := by
   rw [← hold_spread,← hold_spread] at equal
   have m : x ∈ P.among x.2.entry x.2.field := Package.among_iff.mpr ⟨m,rfl,rfl⟩
   have alone {y : String × Place} (only : P.among x.2.entry x.2.field = [y]) (low : y.2.shift = 0) :
-      x.2.part.of (s x.1 ks) = x.2.part.of (u x.1 ks) := by
+      Exec.spread s x.1 x.2.part ks = Exec.spread u x.1 x.2.part ks := by
     rw [P.hold_alone (c := ⟨x.2.entry,ks,x.2.field⟩) only low,P.hold_alone (c := ⟨x.2.entry,ks,x.2.field⟩) only low] at equal
     rw [only,List.mem_singleton] at m
     rw [m]; exact equal
@@ -91,34 +91,50 @@ theorem Package.placed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
     (ts : Spec.Typed P.spec.tables s) (tu : Spec.Typed P.spec.tables u) (mem : t ∈ P.spec.tables) : s t.name ks = u t.name ks := by
   have hs := ts t mem ks
   have hu := tu t mem ks
-  have part : ∀ part, P.hosts t part = true → part.of (s t.name ks) = part.of (u t.name ks) := fun part one => by
-    obtain ⟨p,there,rfl,cell⟩ := P.housed_cell one
-    exact (P.housed_parted ok).same ts tu there (same _ (cell ks len small))
+  have part : ∀ part, part ≠ .long → P.hosts t part = true → part.of (s t.name ks) = part.of (u t.name ks) :=
+    fun part plain one => by
+      obtain ⟨p,there,rfl,cell⟩ := P.housed_cell one
+      have none_ : p.part.extra t.value = [] := by cases h : p.part <;> first | rfl | exact absurd h plain
+      rw [none_,List.append_nil] at cell
+      have := (P.housed_parted ok).same ts tu there (same _ (cell ks len small))
+      rwa [spread_of _ _ plain,spread_of _ _ plain] at this
   obtain ⟨parts,form,all⟩ := List.any_eq_true.mp placed
-  have each : ∀ x ∈ parts, x.of (s t.name ks) = x.of (u t.name ks) := fun x m => part x (List.all_eq_true.mp all x m)
+  have each : ∀ x ∈ parts, x ≠ .long → x.of (s t.name ks) = x.of (u t.name ks) :=
+    fun x m plain => part x plain (List.all_eq_true.mp all x m)
   unfold Spec.Ty.forms at form
   rcases List.mem_cons.mp form with rfl | form
-  rotate_left
-  · split at form
-    · next short =>
-      rw [List.mem_singleton] at form
-      rw [form] at each
-      generalize t.value = ty at short hs hu
-      cases ty with
-      | text most =>
-        simp only [Spec.Ty.short,decide_eq_true_eq] at short
-        rw [Piece.has_text,decide_eq_true_eq] at hs hu
-        exact Piece.head_inj (by omega) (by omega) (each .head List.mem_cons_self)
-      | _ => cases short
-    · cases form
-  generalize t.value = ty at each hs hu
-  cases ty with
-  | text most =>
-    rw [Piece.has_text,decide_eq_true_eq] at hs hu
-    have wide : most ≤ 32*((most+31)/32) := by omega
-    refine (Piece.text_eq (Nat.le_trans hs wide) (Nat.le_trans hu wide)).mpr ⟨each .length List.mem_cons_self,fun i lt => ?_⟩
-    exact each (.word i) (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨i,List.mem_range.mpr lt,rfl⟩))
-  | _ => exact each .whole List.mem_cons_self
+  · generalize t.value = ty at each hs hu
+    cases ty with
+    | text most =>
+      rw [Piece.has_text,decide_eq_true_eq] at hs hu
+      have wide : most ≤ 32*((most+31)/32) := by omega
+      refine (Piece.text_eq (Nat.le_trans hs wide) (Nat.le_trans hu wide)).mpr ⟨each .length List.mem_cons_self nofun,fun i lt => ?_⟩
+      exact each (.word i) (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨i,List.mem_range.mpr lt,rfl⟩)) nofun
+    | _ => exact each .whole List.mem_cons_self nofun
+  -- a string as Solidity keeps it
+  split at form
+  · next most is =>
+    rw [List.mem_singleton] at form
+    subst form
+    rw [is,Piece.has_text,decide_eq_true_eq] at hs hu
+    by_cases short : most < 32
+    · rw [if_pos short] at each
+      exact Piece.head_inj (by omega) (by omega) (each .head List.mem_cons_self nofun)
+    · rw [if_neg short] at each all
+      have head := each .head List.mem_cons_self nofun
+      have wide : most ≤ 32*((most+31)/32) := by omega
+      refine Piece.head_long_inj (Nat.le_trans hs wide) (Nat.le_trans hu wide) head fun j lt => ?_
+      obtain ⟨p,there,is_long,cell⟩ := P.housed_cell (List.all_eq_true.mp all .long (by simp))
+      rw [is] at cell
+      have fit := cell (ks ++ [j]) (by simp [Piece.extra,len]) (by
+        rw [List.zip_append (by rw [len]),List.forall_mem_append]
+        exact ⟨small,by simp [Piece.extra,Spec.Ty.bound,lt]⟩)
+      have := (P.housed_parted ok).same ts tu there (same _ fit)
+      unfold Exec.spread at this
+      rw [is_long,Piece.long_keys,Piece.long_at,Piece.long_at] at this
+      rw [← List.nil_append [j],Piece.long_at,Piece.long_at]
+      exact this
+  · cases form
 
 /-- What an invariant that caps a table says about a key from the cap on. -/
 theorem Spec.Expr.cap_le {tables : List Spec.Table} {e : Spec.Expr} {m : Nat} (h : e.cap tables = some m) {s : Spec.State}

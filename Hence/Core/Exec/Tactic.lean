@@ -372,14 +372,20 @@ omit H in
 theorem fills_of {u : State} {ps : List ((String × Piece) × List Nat × Nat)} (qs : List (String × List Nat × Nat))
     (xs : List (String × List Nat)) (ys : List (String × Place)) (places : P.places = ys)
     (cover : (∀ q ∈ qs, (q.1,q.2.1) ∈ xs) ∧ ∀ p ∈ ps, (p.1.1,p.2.1) ∈ xs)
+    (plain : ∀ y ∈ ys, y.2.part = .long → ∀ x ∈ xs, x.1 ≠ y.1)
     (each : ∀ x ∈ xs, ∀ y ∈ ys, y.1 = x.1 → y.2.part.of (u.puts qs x.1 x.2) = putWords (spread u) ps x.1 y.2.part x.2) :
     Fills P u ps (u.puts qs) := by
   subst places
   intro y m ks
+  have outside (mem : (y.1,ks) ∉ xs) (out : (y.1,y.2.part.keys ks) ∉ xs) :
+      spread (u.puts qs) y.1 y.2.part ks = putWords (spread u) ps y.1 y.2.part ks := by
+    unfold spread
+    rw [State.puts_outside cover.1 _ _ out,putWords_else fun p mp e => mem (by rw [e.1,e.2]; exact cover.2 p mp)]
+  by_cases long : y.2.part = .long
+  · exact outside (fun x => plain y m long _ x rfl) (fun x => plain y m long _ x rfl)
   by_cases mem : (y.1,ks) ∈ xs
-  · exact each _ mem y m rfl
-  · unfold spread
-    rw [State.puts_outside cover.1 _ _ mem,putWords_else fun p mp e => mem (by rw [e.1,e.2]; exact cover.2 p mp)]
+  · rw [spread_of _ _ long]; exact each _ mem y m rfl
+  · exact outside mem (by rwa [show y.2.part.keys ks = ks by cases h : y.2.part <;> first | rfl | exact absurd h long])
 
 theorem asks_written {data : Bytes} {logs : List Storage.Log} {ps : List ((String × Piece) × List Nat × Nat)}
     {os cs : List Heard} {u : State} (kind : l.kind = .returned)
@@ -564,7 +570,9 @@ def facts_ : List Name := [``List.forall_mem_cons,``List.not_mem_nil,``false_imp
   ``implies_true,``and_true,``List.map_cons,``List.map_nil,``Spec.bool_num,``Spec.both_num,
   ``Spec.num_both_not,``Spec.num_both_yes,``Spec.num_either_yes,``Spec.num_either_not,``ne_eq,
   ``Classical.not_not,``Nat.or_eq_zero_iff,``Exec.shr_zero,``Nat.not_lt,``Nat.not_le,
-  ``List.drop_zero]
+  ``List.drop_zero,``Piece.keys_whole,``Piece.keys_length,``Piece.keys_word,``Piece.keys_head,``Piece.at_whole,
+  ``Piece.at_length,``Piece.at_word,``Piece.at_head,``Piece.at_long,``Piece.keys_long,``List.getLast?_singleton,
+  ``List.getLast?_cons_cons,``List.dropLast_singleton,``List.dropLast_cons_cons,``Option.getD_some]
 
 /-- The invariant of a loop as a statement about numbers. -/
 def laws_ : List Name := [``Exec.Owed.holds,``Exec.Law.holds,``Exec.Rank.den,``Exec.Num.den,``Exec.NumOp.eval,
@@ -3301,9 +3309,11 @@ private def reached (k : Known) (g : MVarId) (us ps : Expr) (xs : Array (Expr ×
     unless (u.getArg! 2).isAppOfArity ``Spec.Delta.set 1 do throwError "a string is only assigned"
     mkAppM ``Prod.mk #[u.getArg! 0,← mkAppM ``Prod.mk #[u.getArg! 1,(u.getArg! 2).appArg!]]
   let qs ← mkListLit ty (psl.filter (fun p => !text (p.getArg! 2)) ++ strings)
-  let [home,cover,each] ← applyWith g ``Exec.fills_of [(`qs,qs),(`xs,← placeList xs),(`ys,toExpr places)] | throwError "the final tables"
+  let [home,cover,plain,each] ← applyWith g ``Exec.fills_of [(`qs,qs),(`xs,← placeList xs),(`ys,toExpr places)]
+    | throwError "the final tables"
   home.refl
   for g in ← compute cover do discharge g
+  for g in ← compute plain do discharge g
   let mut rules : Array (Expr × Expr) := #[]
   let mut known : Array Expr := #[]
   for (h,t) in ← factsOf do

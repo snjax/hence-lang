@@ -347,7 +347,7 @@ def Stored (P : Package) (σ : Val) (s : Spec.State) (e : Nat) : Prop :=
 /-- Every entry is below the bound that its type gives, and fits the bits of its place. -/
 structure Sized (P : Package) (s : Spec.State) : Prop where
   limit : ∀ t b, P.limit t = some b → ∀ ks, s t ks < b
-  fits : ∀ t p, P.room t p < 256 → ∀ ks, p.part.of (s t ks) < 2^P.room t p
+  fits : ∀ t p, P.room t p < 256 → ∀ ks, spread s t p.part ks < 2^P.room t p
 
 omit H in
 theorem Sized.of_typed (h : Spec.Typed P.spec.tables s) : Sized P s := by
@@ -367,7 +367,7 @@ theorem Sized.of_typed (h : Spec.Typed P.spec.tables s) : Sized P s := by
 omit H in
 theorem Sized.empty : Sized P Spec.State.empty := by
   refine ⟨fun t b e ks => ?_,fun t p _ ks => by
-    change p.part.of 0 < _; rw [Piece.of_zero]; exact Nat.two_pow_pos _⟩
+    change p.part.at ks 0 < _; rw [Piece.at_zero]; exact Nat.two_pow_pos _⟩
   simp only [Package.limit,Option.filter_eq_some_iff,decide_eq_true_eq] at e
   exact e.2.1
 
@@ -569,10 +569,10 @@ theorem Sized.fitting (h : Sized P s) {c : Storage.Cell} (narrow : ∀ x ∈ P.a
 /-- Each of these terms is the value of its place. -/
 theorem valuesOf_den (parted : P.Parted) (sized : Sized P s) {c : Storage.Cell} {w : W}
     (is : w.den σ = P.hold (spread s) c) : ∀ y ∈ valuesOf P (P.among c.entry c.field) w,
-      y.1 ∈ P.among c.entry c.field ∧ y.2.den σ = y.1.2.part.of (s y.1.1 c.keys) := by
+      y.1 ∈ P.among c.entry c.field ∧ y.2.den σ = spread s y.1.1 y.1.2.part c.keys := by
   have cut (x : String × Place) (m : x ∈ P.among c.entry c.field)
       (more : ¬ (P.among c.entry c.field = [x] ∧ x.2.shift = 0)) :
-      (w.field x.2.shift (P.room x.1 x.2)).den σ = x.2.part.of (s x.1 c.keys) := by
+      (w.field x.2.shift (P.room x.1 x.2)).den σ = spread s x.1 x.2.part c.keys := by
     have ends := parted.within x (Package.among_iff.mp m).1
     have pos := P.room_pos x.1 x.2
     rw [W.field_den w (by omega) (by omega),is]
@@ -588,7 +588,7 @@ theorem valuesOf_den (parted : P.Parted) (sized : Sized P s) {c : Storage.Cell} 
     split at my
     · next zero =>
       cases List.mem_singleton.mp my
-      exact ⟨by rw [one]; exact List.mem_singleton_self _,by dsimp only; rw [is,P.hold_alone one zero]; rfl⟩
+      exact ⟨by rw [one]; exact List.mem_singleton_self _,by dsimp only; rw [is,P.hold_alone one zero]⟩
     · next more =>
       cases List.mem_singleton.mp my
       have m : x ∈ P.among c.entry c.field := by rw [one]; exact List.mem_singleton_self _
@@ -616,7 +616,7 @@ theorem slicesOf_are (parted : P.Parted) (sized : Sized P s) {c : Storage.Cell} 
     unfold Package.hold
     conv => lhs; rw [← valuesOf_fst P (P.among c.entry c.field) w,List.foldr_map]
     exact or_congr (f := fun y : (String × Place) × W => spread s y.1.1 y.1.2.part c.keys <<< y.1.2.shift)
-      (g := fun y => y.2.den σ <<< y.1.2.shift) fun y m => by rw [(each y m).2]; rfl
+      (g := fun y => y.2.den σ <<< y.1.2.shift) fun y m => by rw [(each y m).2]
   · intro x m
     obtain ⟨y,my,rfl⟩ := List.mem_map.mp m
     dsimp only
@@ -665,7 +665,7 @@ theorem fields_den (h : l.Placed P σ s) {cells : W → Option Slices} (are : �
 theorem read_den (parted : P.Parted) (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {k : W} {c : Spot}
     {xs : List (String × Place)} {n : Nat} (here : Stored P σ s n) (sized : Sized P (σ.tables s n))
     (e : l.spot P es k = some (c,xs)) : ∀ y ∈ valuesOf P xs (.sel n k),
-      y.2.den σ = y.1.2.part.of (σ.tables s n y.1.1 (c.keys.map (W.den σ))) := by
+      y.2.den σ = spread (σ.tables s n) y.1.1 y.1.2.part (c.keys.map (W.den σ)) := by
   have ⟨_,among⟩ := l.spot_is h known e
   subst among
   exact fun y m => (valuesOf_den (c := c.cell σ) parted sized (word_den h known here e) y m).2
@@ -837,14 +837,15 @@ theorem rows_stand (sane : P.sane = true) (h : l.Placed P σ s) {es : List Nat} 
 
 /-- The facts a condition may use besides the path. -/
 structure Lowered.Holds (L : Lowered) (σ : Val) (s : Spec.State) : Prop where
-  reads : ∀ r ∈ L.reads, r.term.den σ = r.part.of (σ.tables s r.epoch r.table (r.keys.map (W.den σ)))
+  reads : ∀ r ∈ L.reads, r.term.den σ = r.part.at (r.keys.map (W.den σ)) (σ.tables s r.epoch r.table (r.part.keys (r.keys.map (W.den σ))))
   same : ∀ e ∈ L.same, e.1.den σ = e.2.den σ
   fields : ∀ e ∈ L.fields, e.1.den σ = e.2.den σ
   small : ∀ t ∈ L.words, s t [] < modulus
   later : ∀ e ∈ L.epochs, ∀ t ∈ L.words, σ.tables s e t [] < modulus
 
 theorem Lowered.Holds.read {L : Lowered} (h : L.Holds σ s) (i : Nat) (r : Read) (at_ : L.reads[i]? = some r) :
-    r.term.den σ = r.part.of (σ.tables s r.epoch r.table (r.keys.map (W.den σ))) := h.reads r (List.mem_of_getElem? at_)
+    r.term.den σ = r.part.at (r.keys.map (W.den σ)) (σ.tables s r.epoch r.table (r.part.keys (r.keys.map (W.den σ)))) :=
+  h.reads r (List.mem_of_getElem? at_)
 
 theorem Lowered.Holds.field {L : Lowered} (h : L.Holds σ s) (i : Nat) (e : W × W) (at_ : L.fields[i]? = some e) :
     e.1.den σ = e.2.den σ := h.fields e (List.mem_of_getElem? at_)
