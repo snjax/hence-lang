@@ -4,7 +4,7 @@ contract ProductPoolRoundedUp {
   entity Provider(owner: address) { units: uint256 }
   state first, second: Coin
   state x, y, shares: uint256
-  invariant sum(Provider.units) = shares
+  invariant sum(Provider.units) == shares
   invariant first != second
   invariant x == 0 || y > 0
   invariant y == 0 || x > 0

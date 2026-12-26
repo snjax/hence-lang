@@ -7,7 +7,7 @@ contract CurveProduct {
   invariant left != right
   invariant fee <= 1000
   invariant x <= 10^24 && y <= 10^24
-  curve worth(a: UInt, b: UInt) = D { D == a*b }
+  curve worth(a: UInt, b: UInt) = D { D >= a*b }
   constructor(a: Coin, b: Coin, rate: UInt) {
     require a != b && rate <= 1000
     left = a

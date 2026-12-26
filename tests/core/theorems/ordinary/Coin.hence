@@ -2,7 +2,7 @@ contract Coin {
   entity Person(who: address) { money: UInt }
   state boss: address
   state total: uint256
-  invariant sum(Person.money) = total
+  invariant sum(Person.money) == total
 
   error NotBoss(address)
 

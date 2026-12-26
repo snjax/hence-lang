@@ -7,6 +7,7 @@
 | [`hence build SOURCE PACKAGE`](#build-a-package) | Compiles the contract, proves the theorem about its bytecode, and stores both in a new folder |
 | [`hence verify SOURCE PACKAGE`](#verify-a-package) | Checks a package that you received against your own source |
 | [`hence prove PROPERTIES`](#prove) | Proves the [properties](checking/properties.md) in a file |
+| [`hence theorem PROJECT`](#theorems) | Checks [theorems about whole histories](checking/theorems.md) of a contract, such as "nobody can gain by trading" |
 | `hence --version` | Prints the version |
 | `hence COMMAND --help` | Prints the options of a command |
 
@@ -106,14 +107,29 @@ A proof about a new deployment does not say that live balances can move to the s
 | `--tactics interpreted` | As for `build` |
 | `--json` | Prints a list in [JSON](#reports-for-scripts) with one entry for each property |
 
+## Theorems
+
+`hence theorem PROJECT` takes a folder, or files of Lean, and checks each theorem about a specification in it. The report calls a theorem proved, proved only under conditions, false with the calls that break it, or open. It needs no package, and `build` and `verify` never ask for theorems. See [Theorems about a contract](checking/theorems.md).
+
+| Option | Effect |
+| --- | --- |
+| `--package PACKAGE` | States the theorems for this package too. You can give it several times |
+| `--accept NAME` | Takes the conditions under which this theorem is proved. The report repeats them |
+| `--search SECONDS` | How long to look for a counterexample to each theorem without a proof. The default is 20, and 0 turns the search off |
+| `--jobs N` | How many files to compile, and how many searches to run, at the same time |
+| `--clock N`, `--block-gas-limit N` | As the package was built |
+| `--memory GB`, `--tactics interpreted` | As for `build` |
+| `--json` | Prints the report for scripts |
+
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
-| 0 | The package is verified, or every property is proved. For `explain` and `examples`: done |
+| 0 | The package is verified, or every property or theorem is proved. For `explain` and `examples`: done |
 | 1 | An error that decides nothing, such as too little memory, or a package folder that exists already |
 | 2 | A mistake in the command, also a path that does not exist |
-| 3 | The source, the package or a property is refused. The report says why |
+| 3 | The source, the package or a property is refused, or a theorem is false or open. The report says why |
+| 4 | Only for `theorem`: some theorems are proved only under conditions, and nothing is worse |
 | 130 | You stopped the command |
 
 A signal other than Ctrl-C gives 128 and the number of the signal.
@@ -220,4 +236,4 @@ With `"undecided": true` the proof has not excluded the reason, so it may be imp
 | `LEAN_NUM_THREADS` | How many threads Lean uses. The default is all of them |
 | `HENCE_SOLVER_PYTHON` | Only in a checkout: the Python that has Z3 and cvc5. The installed command brings its own |
 
-Each version of the engine has a folder of its own in the cache. For this version it took 750 MB, the installed package 42 MB, and Lean 4.35.0 itself 3 GB. You can remove the folders of old versions while Hence is stopped.
+Each version of the engine has a folder of its own in the cache. For this version it took 750 MB, the installed package 42 MB, and Lean 4.35.0 itself 3 GB. What `hence theorem` has compiled of your files lies there too, in `theorems/`. You can remove the folders of old versions while Hence is stopped.

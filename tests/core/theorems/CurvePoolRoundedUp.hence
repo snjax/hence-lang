@@ -7,7 +7,7 @@ contract CurvePoolRoundedUp {
   invariant left != right
   invariant 0 < weight && weight <= 10^4 && fee <= 1000
   invariant x <= 10^24 && y <= 10^24
-  curve level(a: UInt, b: UInt, A: UInt) = D { D^3 + 4*A*D*a*b == 4*(A*(a + b) + D)*a*b }
+  curve level(a: UInt, b: UInt, A: UInt) = D { D^3 + 4*A*D*a*b >= 4*(A*(a + b) + D)*a*b }
   constructor(a: Coin, b: Coin, A: UInt, rate: UInt) {
     require a != b && 0 < A && A <= 10^4 && rate <= 1000
     left = a

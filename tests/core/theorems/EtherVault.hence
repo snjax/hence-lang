@@ -3,7 +3,7 @@
 contract EtherVault {
   entity Owner(account: address) { units: UInt }
   state total, assets: UInt
-  invariant sum(Owner.units) = total
+  invariant sum(Owner.units) == total
   invariant assets <= 10^27
   invariant total <= 10^6 * assets
   invariant nondecreasing((assets + 1) / (total + 10^6))

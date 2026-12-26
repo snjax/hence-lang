@@ -29,7 +29,7 @@ contract ExchangeEqualTokens {
   curve level(x: UInt[Coin], A: UInt) = D {
     let S = sum k in Coin { x[k] }
     let Q = 27 * product k in Coin { x[k] }
-    D^4 + 3*A*D*Q == (3*A*S + D) * Q
+    D^4 + 3*A*D*Q >= (3*A*S + D) * Q
   }
 
   event Exchanged(address, Coin, UInt, Coin, UInt)

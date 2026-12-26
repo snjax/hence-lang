@@ -10,7 +10,7 @@ contract TradedVault {
   relation allowed(Holder, Holder): uint256
   state asset: Asset
   state assets, supply: UInt
-  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.shares) == supply
   invariant assets <= limit && supply <= limit * virtual
 
   constructor(token: Asset) { asset = token }

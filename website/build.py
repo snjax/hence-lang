@@ -35,7 +35,7 @@ SECTIONS = {
         "docs/reference/abi.md": "ABI", "docs/reference/reverts.md": "When a call reverts",
         "docs/reference/upgrades.md": "Upgrades",
         "docs/limits.md": "Limits", "docs/words.md": "Index of words"},
-    "Checking a specification": {"docs/checking/index.md": "Overview", "docs/checking/properties.md": "Properties"},
+    "Checking a specification": {"docs/checking/index.md": "Overview", "docs/checking/properties.md": "Properties", "docs/checking/theorems.md": "Theorems"},
     "Tools": {"docs/cli.md": "Commands", "docs/messages.md": "Messages", "docs/troubleshooting.md": "Troubleshooting", "docs/gas.md": "Gas"},
     "Examples": {"docs/incidents.md": "DeFi incidents",
                  "docs/amm.md": "Balancer and Bunny"},

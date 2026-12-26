@@ -11,7 +11,7 @@ contract Box {
   state keeper: address
   state date: uint256
   state owed, jar: uint256
-  invariant sum(Saver.saved) = owed
+  invariant sum(Saver.saved) == owed
 
   constructor(token: Money, until: uint256) {
     coin = token

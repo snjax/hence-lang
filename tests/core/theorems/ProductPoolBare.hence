@@ -4,7 +4,7 @@ contract ProductPoolBare {
   entity Provider(owner: address) { units: uint256 }
   state first, second: Coin
   state x, y, shares: uint256
-  invariant sum(Provider.units) = shares
+  invariant sum(Provider.units) == shares
   constructor(a: Coin, b: Coin) {
     require a != b
     first = a
