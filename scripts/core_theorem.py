@@ -1186,8 +1186,8 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
 
 
 def contract_of(project, module, spec):
-    """The contract behind a specification that this module or one below it has imported."""
-    return next((row["contract"] for name in reached(project, module) for row in read(project.modules[name].messages) if f"{row['name']}.spec" == spec), None)
+    """The contract behind a specification that this module or one below it has imported, or the name of one that stands there without it."""
+    return next((row["contract"] for name in reached(project, module) for row in read(project.modules[name].messages) if f"{row['name']}.spec" == spec), spec.removesuffix(".spec"))
 
 
 def resting(r):

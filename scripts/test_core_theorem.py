@@ -702,6 +702,7 @@ def constructors(root):
         + "def Mine.spec : Hence.Core.Spec := match Spec.parse Mine.source with | .ok p => p | .error _ => {name := \"\", creation := {name := \"\", body := .stop}}\n"
         + "theorem Mine.parsed : Spec.parse Mine.source = .ok Mine.spec := by native_decide\ntheorem ofMine (h : Life Mine.spec) : h.me = h.me := rfl\n"})
     code, found, said = run(root)
+    need(found, said)
     rows = {r["name"]: r for r in found["theorems"]}
     need(code == 3 and {n: r["status"] for n, r in rows.items() if n != "Mine.parsed"} == {**{f"of{x}": "error" for x in (*ASKING, "Base", "Both")}, "ofPlain": "proved", "ofMine": "conditional"},
          f"no theorem about such a source: {said}")
