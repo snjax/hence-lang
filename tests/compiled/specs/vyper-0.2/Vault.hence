@@ -15,7 +15,7 @@ contract Vault {
   event Deposit(indexed address, uint256, uint256)
   event Redeem(indexed address, uint256, uint256)
 
-  constructor(token: Asset) { asset = token }
+  constructor(token: Asset) payable { asset = token }
 
   external deposit(amount: uint256) {
     let held = call asset.balanceOf(self)
