@@ -1,14 +1,16 @@
 import Hence.Theory
+import Hence.Core.Theory.Project
+import Hence.Core.Theory.Refuted
 
 /-! Theorems about specifications, without any code. Contracts that have nothing in common go through the same command
 and the same theorems about histories. -/
 open Hence.Core
 
-/-! The library knows specifications only. Bytecode, gas and the layout of the storage belong to other modules. -/
+/-! The library and the search for counterexamples know specifications only. Bytecode, gas and the layout of the storage belong to other modules. -/
 open Lean in
 #eval show CoreM Unit from do
   for m in (← getEnv).header.moduleNames do
-    if (`Hence).isPrefixOf m && !(`Hence.Core.Spec).isPrefixOf m && !(`Hence.Core.Theory).isPrefixOf m && m != `Hence.Theory then
+    if (`Hence).isPrefixOf m && !([`Hence.Theory,`Hence.Core.Spec,`Hence.Core.Theory,`Hence.Core.Refute].any (·.isPrefixOf m)) then
       throwError "the theory of specifications imports {m}"
 
 -- `names` is a method here and also something that the import defines
