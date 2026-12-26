@@ -32,7 +32,7 @@ def W.resolve (path : List Fact) (t : W) : W :=
     match (a.range path 8).sign, (b.range path 8).sign with
     | some p, some q => if p = q then .mkBin .lt a b else .lit (if p then 1 else 0)
     | _, _ => t
-  | .bin .. | .un .. => let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
+  | .bin .. | .un .. => let t := t.cancel; let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
   | _ => t
 
 def Sym.settle (s : Sym) : Sym :=
@@ -226,8 +226,15 @@ def Covers (ρ : Val) (vars : Nat) (j : Journal) (p : Process) (ls : List Leaf) 
 
 theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
     (t.resolve s.path).den ρ = t.den ρ := by
-  have r := t.range_has wf path 8
-  have small := W.den_lt wf t
+  have fixed (u : W) : (let r := u.range s.path 8; if r.1 = r.2 then W.lit r.1 else u).den ρ = u.den ρ := by
+    have r := u.range_has wf path 8
+    have small := W.den_lt wf u
+    dsimp only
+    split
+    · next e =>
+      have : (W.range s.path 8 u).1 = u.den ρ := Nat.le_antisymm r.1 (e ▸ r.2)
+      rw [this,W.den,Nat.mod_eq_of_lt small]
+    · rfl
   have signed (a b : W) {p q : Bool} (ha : (a.range s.path 8).sign = some p) (hb : (b.range s.path 8).sign = some q) :
       (if p = q then W.mkBin .lt a b else .lit (if p then 1 else 0)).den ρ = flag (signedWord (a.den ρ) < signedWord (b.den ρ)) := by
     have xa := a.range_has wf path 8
@@ -257,15 +264,9 @@ theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
     split
     · next ha hb => rw [signed a b ha hb,W.den]; rfl
     · rfl
-  rotate_left 2
+  · exact (fixed _).trans (W.cancel_den wf _)
+  · exact (fixed _).trans (W.cancel_den wf _)
   · rfl
-  all_goals
-    dsimp only
-    split
-    · next e =>
-      have : (W.range s.path 8 _).1 = _ := Nat.le_antisymm r.1 (e ▸ r.2)
-      rw [this,W.den,Nat.mod_eq_of_lt small]
-    · rfl
 
 theorem At.settle (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) : At ρ s.settle p := by
   unfold Sym.settle

@@ -56,10 +56,11 @@ theorem sumW_den (ρ : Val) (a b : Option W) (wf : ρ.WF) :
 /-- A word as a root and a distance from it, without regard to an overflow. -/
 def W.place : W → MemPos
   | .lit n => (none,n % modulus)
-  | .bin .add a b => (sumW a.place.1 b.place.1,(a.place.2+b.place.2) % modulus)
+  | .bin .add a b => let x := a.place; let y := b.place; (sumW x.1 y.1,(x.2+y.2) % modulus)
   | .bin .sub a b =>
-    if b.place.2 ≤ a.place.2 ∧ b.place.1 = none then (a.place.1,a.place.2-b.place.2) else
-    if b.place.2 ≤ a.place.2 ∧ b.place.1 = a.place.1 then (none,a.place.2-b.place.2) else (some (.bin .sub a b),0)
+    let x := a.place; let y := b.place
+    if y.2 ≤ x.2 ∧ y.1 = none then (x.1,x.2-y.2) else
+    if y.2 ≤ x.2 ∧ y.1 = x.1 then (none,x.2-y.2) else (some (.bin .sub a b),0)
   | w => (some w,0)
 
 theorem W.place_den (wf : ρ.WF) (w : W) : w.den ρ = placeDen ρ w.place % modulus ∧ w.place.2 < modulus := by
@@ -83,6 +84,7 @@ theorem W.place_den (wf : ρ.WF) (w : W) : w.den ρ = placeDen ρ w.place % modu
       have small := rootDen_lt wf a.place.1
       have lt := ha.2
       unfold W.place
+      dsimp only
       split
       · next c =>
         refine ⟨?_,by dsimp only; omega⟩
@@ -107,6 +109,32 @@ theorem W.place_den (wf : ρ.WF) (w : W) : w.den ρ = placeDen ρ w.place % modu
       · exact atom _
     | _ => exact atom _
   | _ => exact atom _
+
+/-- A difference in which everything cancels but one word or number. Compilers get a length back this way. -/
+def W.cancel (w : W) : W :=
+  match w with
+  | .bin .sub .. => match w.place with
+    | (none,n) => .lit n
+    | (some r,0) => r
+    | _ => w
+  | _ => w
+
+theorem W.cancel_den (wf : ρ.WF) (w : W) : w.cancel.den ρ = w.den ρ := by
+  unfold W.cancel
+  split
+  · next a b =>
+    have := W.place_den wf (.bin .sub a b)
+    split
+    · next n e =>
+      rw [e] at this
+      rw [this.1,W.den]
+      exact (congrArg (· % modulus) (Nat.zero_add _)).symm
+    · next r e =>
+      rw [e] at this
+      rw [this.1]
+      exact (Nat.mod_eq_of_lt (W.den_lt wf r)).symm
+    · rfl
+  · rfl
 
 /-- The place of an address that does not overflow. -/
 def W.seat (path : List Fact) (w : W) : Option MemPos :=
