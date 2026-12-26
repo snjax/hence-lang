@@ -244,13 +244,13 @@ private def byWithin (root : Name) (h : FVarId) (g : MVarId) : TacticM Unit := d
       open_step $(mkIdent `validA) of $id
       open_step $(mkIdent `validB) of $id
       note_members
-      simp [Spec.Through, Spec.paidIn, Spec.Request.gain, Spec.ether] at *
+      simp [Spec.Through, Spec.paidIn, Spec.Request.gain, Spec.Reply.confirms, Spec.ether] at *
       first | done | omega | (simp_all; done) | ((try simp_all); (repeat' split) <;> omega)))
     let full ← `(tactic| (
       open_step $(mkIdent `validA) of $id
       open_step $(mkIdent `validB) of $id
       note_members
-      simp [Spec.Through, Spec.paidIn, Spec.Request.gain, Spec.ether] at *
+      simp [Spec.Through, Spec.paidIn, Spec.Request.gain, Spec.Reply.confirms, Spec.ether] at *
       first | done | omega | (simp_all; done) | ((try simp_all); (repeat' split) <;> omega) | ((try simp_all); grind)))
     -- One of the two goals about the calls, with what was not shown.
     let calls (last : TSyntax `tactic) (g : MVarId) (open_ quick : Bool) : TacticM (Array MessageData) := do
