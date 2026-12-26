@@ -462,8 +462,10 @@ There are nine kinds of conditions.
 | declares `transferFrom` without a result | Its last argument is an amount and not the number of an NFT |
 | declares `transfer` or `transferFrom` in another way than ERC-20 | With an array as the amount, nothing is counted, and the group gets and loses nothing through it. With the usual number of arguments it is counted, and it moves what the method of ERC-20 moves. A view moves nothing, so there the amount has to be 0 |
 | writes the field that holds the token | It is the same token in the whole history |
-| writes something that decides which token the statement means, for example if a function picks one of two fields | The statement means the same token in the whole history. If you mean the token from the beginning, write `h.start.coin`, which never changes |
+| writes something that decides which token the statement means, or the gain or address of which contract. For example, a function picks one of two fields, or the choice depends on a call | The statement means the same token in the whole history. If you mean the token from the beginning, write `h.start.coin`, which never changes |
 | has a `transfer` of its own | The token is not the contract itself |
+
+The number of calls or their times can decide which token is meant, even if no contract writes a field. The condition about the same token then names no place in the source, and ends with `Nothing here says which token it is`.
 
 The report shows these conditions for an open theorem too, since a proof would not remove them.
 
@@ -473,7 +475,7 @@ So with a condition about `mint`, `h.gain G h.now.shares ≤ 0` does not say tha
 
 The report looks at each gain by itself. It knows which token you mean if you write `ether`, a field of the contract such as `h.now.coin` or `h.start.token 0`, or another contract of the same history such as `h.vault.me`. A definition of yours that says one of these is fine too. **Every other token can be any address**, and then the report names all places that matter for some token. This is also so for `h.now.token k` with a variable `k`. If the theorem names no source, the condition is `h.gain counts everything that the contract does`, since there is nothing to look at. For ether nothing is missing, as nobody has code at the address 0.
 
-**The contract can call itself,** with [`during`](../reference/calls.md). Such a call has the contract as its caller, and `h.others` counts it as one of the others. So a premise such as `h.others G = []` leaves out every history with such a call, also if the theorem is about ether or about no gain at all. The condition says that the contract does not call itself.
+**The contract can call itself,** with [`during`](../reference/calls.md). Such a call has the contract as its caller, and `h.others` counts it as one of the others. So a premise such as `h.others G = []` leaves out every history with such a call, and the condition says that the contract does not call itself. It stands at every theorem that speaks about more than the states of a history, for example about its calls, their callers or a gain in ether, whatever words the theorem uses. A theorem about states alone, such as `h.now` and `h.start`, does not have it.
 
 **Two contracts of one history declare different results.** Then a call between them [never succeeds in a history](#several-contracts), and on the chain it can.
 
@@ -519,4 +521,5 @@ The search tries calls at random and can miss a mistake. In a test with 20 diffe
 - At most ten different calls by three people. One of the calls can come up to 4,096 times in a row. So an attack that needs a million deposits is never found.
 - All tokens are honest. It does not look for a token that lies.
 - Nobody uses a contract of their own for the attack.
+- There is no search if an invariant of the contract has a [sum over a part of the records](../reference/invariants.md#the-sum-over-a-part-of-the-records). The report then says `the search cannot evaluate a sum over a part of the records`. A theorem can use such an invariant all the same.
 
