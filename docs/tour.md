@@ -75,9 +75,9 @@ contract Seats {
 
 An `invariant` is a promise: it holds after the constructor and after every call, whoever calls, in any order. It is no test at run time. Hence proves it before the contract exists, or refuses the contract.
 
-Without the line `free -= n` the rule is wrong, and Hence refuses the contract:
+Leave out the line `free -= n`, and Hence refuses the contract:
 
-```hence unproved
+<!-- hence unproved
 contract Seats {
   state free, sold: UInt
   invariant free + sold <= 500
@@ -89,7 +89,7 @@ contract Seats {
     sold += n
   }
 }
-```
+-->
 
 ```text
 sell(uint256), line 8, success 2.3
@@ -150,9 +150,13 @@ An `entity` gives every address a record of its own. `Member(caller)` is the rec
 
 `give` needs no test. The points of the caller cannot fall below zero, so `-= n` fails by itself if they do not suffice. The list of reasons says it like this: `Member(caller).points at entry does not cover all debits, here n`. Write a `require` if the caller should get an error with a name.
 
-A new method that forgets the total is refused:
+Now somebody adds a method and forgets the total:
 
-```hence unproved
+```diff
++  external spend(n: UInt) { Member(caller).points -= n }
+```
+
+<!-- hence unproved
 contract Points {
   entity Member(owner: address) { points: uint256 }
   state total: uint256
@@ -163,12 +167,19 @@ contract Points {
     total += n
   }
 
+  external give(to: address, n: UInt) {
+    Member(caller).points -= n
+    Member(to).points += n
+  }
+
   external spend(n: UInt) { Member(caller).points -= n }
+
+  abi { view pointsOf = Member.points }
 }
-```
+-->
 
 ```text
-spend(uint256), line 11, success 3.3
+spend(uint256), line 16, success 4.3
     The call can break the invariant in line 4: sum(Member.points) == total
     For example with
       n = 1, caller = 0
@@ -286,9 +297,14 @@ People pay ether and get shares. Every share is the same part of `assets`.
 
 `nondecreasing((assets + 1) / (supply + 1))` compares the state before and after each call: no call makes a share worth less. The fraction is exact, so there is no rounding in it. With the two `+ 1` an empty pool has a price as well.
 
-Rounding is where such contracts fail. Give the newcomer the share that is rounded **up**, and somebody else pays for it:
+Rounding is where such contracts fail. Round the shares of the newcomer **up**, and somebody else pays for it:
 
-```hence unproved
+```diff
+-    let minted = max ? { minted * (assets + 1) <= paid * (supply + 1) }
++    let minted = min ? { minted * (assets + 1) >= paid * (supply + 1) }
+```
+
+<!-- hence unproved
 contract Pool {
   const LIMIT = 10^30
 
@@ -316,7 +332,7 @@ contract Pool {
     return amount
   }
 }
-```
+-->
 
 ```text
 join(), line 12, success 2.4

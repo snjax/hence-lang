@@ -1,32 +1,26 @@
 # Balancer and PancakeBunny
 
-Two DeFi incidents illustrate how a locally correct calculation can measure the wrong quantity. In Balancer V2, an exact-output quote could understate a liability. In PancakeBunny, a receipt could include assets unrelated to the user's fee. The numbers below illustrate the accounting rules. They are independent of the historical transactions.
+In both incidents the contract calculated correctly, but the wrong thing. The numbers below are small examples and not the historical transactions.
 
 ## Balancer V2
 
-In an exact-input swap the pool chooses how much to pay out. Rounding that amount down can protect liquidity providers. In an **exact-output** swap the trader has already chosen the payout. The pool must price the entire obligation.
+A trader can choose how much the pool **pays out**, and the pool calculates the price. In the affected pools the payout was first multiplied by a rate, and this product was rounded down. So the pool could charge for less than it paid. [Balancer's report](https://medium.com/balancer-protocol/nov-3-exploit-post-mortem-51dcbeb6b020) describes the mistake, and the [analysis of OpenZeppelin](https://www.openzeppelin.com/news/understanding-the-balancer-v2-exploit) explains how low liquidity made the small difference large. In the [code](https://github.com/balancer/balancer-v2-monorepo/blob/master/pkg/pool-utils/contracts/BaseGeneralPool.sol) it is the call of `_upscale` in `_swapGivenOut`.
 
-[Balancer's November 2025 postmortem](https://medium.com/balancer-protocol/nov-3-exploit-post-mortem-51dcbeb6b020) describes how the affected pools rounded down the scaled output before passing it to StableMath. Rounding the required payment up at the end could leave part of the payout unpriced. The [OpenZeppelin analysis](https://www.openzeppelin.com/news/understanding-the-balancer-v2-exploit) explains how low liquidity and changing ratios made the discrepancy significant.
+Take a rate of 1.0375 and a pool with 800 units that pays out 40:
 
-In the [V2 swap code](https://github.com/balancer/balancer-v2-monorepo/blob/master/pkg/pool-utils/contracts/BaseGeneralPool.sol), `_swapGivenOut` calls `_upscale` before `_onSwapGivenOut` and `_downscaleUp` afterwards. The [scaling helper](https://github.com/balancer/balancer-v2-monorepo/blob/master/pkg/solidity-utils/contracts/helpers/ScalingHelpers.sol) uses `mulDown`. The example below omits fees to isolate the loss of precision in that first conversion.
-
-### Where one unit goes
-
-Consider an 18-decimal token with a fixed rate **r = 1.0375**. Let **B** be the token balance and **q** the requested output, both in the smallest raw units. Write **N(B) = ⌊B · r⌋** for the integer balance used for pricing. The pool has 800 units and pays out 40.
-
-| Calculation | Exact | Rounded down |
+| Amount times rate | Exact | Rounded down |
 | --- | ---: | ---: |
-| Balance before, N(800) | 830 | 830 |
-| Balance after, N(760) | 788.5 | 788 |
-| Payout alone, N(40) | 41.5 | 41 |
+| Balance before, 800 | 830 | 830 |
+| Balance after, 760 | 788.5 | 788 |
+| Payout, 40 | 41.5 | 41 |
 
-The normalized balance falls by **830 − 788 = 42**. Pricing only 41 units leaves a gap. Try a payout of 80 instead. The scaled payout is exactly 83 and the two calculations agree. The example uses small numbers to expose the discrepancy. Adding a full token to the payout preserves the same fractional remainder at this rate.
+The balance falls by 830 − 788 = **42**, but the trader pays for **41**. With a payout of 80 both numbers are 83, so a test with that amount does not find the mistake.
 
-For any balance `B ≥ q` and nonnegative rate `r`, let `a = (B - q) * r` and `b = q * r`. The debit is `floor(a + b) - floor(a)`. Since the fractional part of `a` lies in `[0, 1)`, this debit is either `floor(b)` or `ceil(b)`. The smallest integer that always covers it is `ceil(b)`. A balance for which `B * r` is integral attains that upper bound.
+The balance falls by the exact product, rounded either down or up. It depends on the balance which of the two it is. So only the product rounded **up** is always enough.
 
-### ExactOut in Hence
+### The same step in Hence
 
-[ExactOut.hence](../examples/core/ExactOut.hence) specifies the least normalized output that covers the requested transfer. `WAD = 10^18` is the fixed-point unit, so the rate 1.0375 is `1037500000000000000`.
+[ExactOut.hence](../examples/core/ExactOut.hence) asks for the least number that covers the payout. The rate has 18 decimals, so 1.0375 is `1037500000000000000`.
 
 ```hence from=examples/core/ExactOut.hence
 contract ExactOut {
@@ -39,11 +33,9 @@ contract ExactOut {
 }
 ```
 
-The condition loses no fraction, and `min ?` excludes every larger answer. For **T = amountOut × rate** and the result **z**, this means **T ≤ z · WAD < T + WAD**, or **z = ⌈T / WAD⌉**. For 40 units out the exact value is 41.5, and only 42 fits. For 80 it is 83.
+For 40 units the answer is 42, and for 80 it is 83. The product of the two arguments can be larger than 2^256, and the compiler calculates with it exactly. Only the result has to fit into 256 bits, and the report names this reason to revert.
 
-Both arguments may use all 256 bits, so the product can need two words. The compiler computes with it exactly. Only the result has to fit one word, and the report lists this as the one reason to revert that comes from the formula.
-
-After [installing the command and the examples](index.md#install-hence):
+Try it, after [installing the command and the examples](index.md#install-hence):
 
 <!-- sh: hence examples -->
 ```sh
@@ -52,45 +44,23 @@ hence build "$src" .work/ExactOut
 hence verify "$src" .work/ExactOut
 ```
 
-An implementation that rounds down returns 41 for the first payout. One that always adds a whole unit returns 84 for the second. Neither gets a certificate for this source.
+Code that rounds down returns 41 for the first payout, and gets no certificate for this source.
 
-### What a pool certificate would need
-
-The certificate covers this conversion alone. It does not cover the rate provider, StableMath, fees, settlement, or the full Balancer contracts. The balance argument above explains why this bound is useful.
-
-For a [Balancer stable pool](https://docs.balancer.fi/concepts/explore-available-balancer-pools/stable-pool/stable-math.html), let `D` denote the independently specified StableSwap invariant computed on actual reserves using a single consistent rate snapshot. With rates, curve parameters and share supply fixed, require each successful swap to satisfy
-
-```text
-D(reserves after settlement) ≥ D(reserves before settlement)
-```
-
-If every swap satisfies that inequality and a revert restores the reserves, induction gives the same bound for every finite sequence. A verifier must relate raw token transfers to those reserves and account for intermediate observations during callbacks. Using the implementation's rounded inputs on both sides could hide the same error twice. Joins, exits and rate changes need separate rules. A lower bound on the invariant alone cannot guarantee every future user's execution price.
+The certificate covers this step only, and not the rate, the fees or the formula of the pool. For a whole pool, state what must never fall, as the [pool among the patterns](patterns/pools.md) does. Its rule is about the reserves themselves. If a rule used the rounded numbers of the code, it would repeat the mistake.
 
 ## PancakeBunny
 
-A vault sends LP tokens to a router to redeem a performance fee. The router reports the assets recovered. Is that receipt sufficient evidence of the fee earned by the position?
+A vault sent LP tokens to a pair to redeem a fee, and minted rewards for what came back. The pair burns **all** LP tokens that it holds, also those that were there before. So the answer was true, but a part of it had nothing to do with the fee:
 
-In the [May 2021 incident](https://pancakebunny.medium.com/hello-bunny-fam-a7bf0c7a07ba), the reward calculation depended on the state of external pools. [Christoph Michel's analysis](https://cmichel.medium.com/bsc-pancakebunny-exploit-post-mortem-fc7466bda4f) describes both the LP balance already held by the pair and the influence of a live pool valuation. The pair could burn all LP tokens it held. The response could accurately describe the burn while attributing unrelated value to the current claim.
+| Case | Fee of the vault | LP tokens already at the pair | LP tokens burned |
+| --- | ---: | ---: | ---: |
+| A | 2 | 0 | 2 |
+| B | 2 | 30 | 32 |
 
-| History | Vault fee | LP already at the pair | LP burned | LP attributable to the position |
-| --- | ---: | ---: | ---: | ---: |
-| A | 2 | 0 | 2 | 2 |
-| B | 2 | 30 | 32 | 2 |
+The rewards also depended on the price in a pool at that moment. See the [report of the project](https://pancakebunny.medium.com/hello-bunny-fam-a7bf0c7a07ba) and the [analysis of Christoph Michel](https://cmichel.medium.com/bsc-pancakebunny-exploit-post-mortem-fc7466bda4f).
 
-Checking that the router succeeded, or even that a recipient's balance increased by exactly the reported amount, would accept both receipts. A proof that the AMM preserves its curve would also leave the reward calculation unconstrained.
+It would not have helped to check that the call succeeded, or that the balance grew by exactly the amount in the answer. Both are true in case B.
 
-### A rule for rewards
+**What to write down instead:** the contract records what each position has earned, from its own numbers, and mints at most that. What a call returns can limit the reward, but never raise it. The [staking contract](patterns/vaults.md#rewards-for-stakers) counts rewards in this way, from the stakes that it knows.
 
-For a position and accounting period, define `earned` from independently attributable fees and an approved valuation. Let `paid` include all previous claims against that entitlement. One possible policy for a full claim is
-
-```text
-paid ≤ earned
-minted = earned - paid
-paid after the claim = paid + minted
-```
-
-Now compare any two successful claims with the same entitlement, attributable fees, prior payments and independent valuation. Let unrelated LP balances and temporary spot prices differ. The two claims must mint the same amount. Also check rejected claims for rollback and prove that a legitimate claim can complete. Otherwise a contract that always reverts could pass the comparison.
-
-This is a proposed protocol property. Proving it requires independent definitions of income and valuation, verified accounting across all issuance paths, and explicit [assumptions about external contracts](reference/calls.md). There is no certificate for PancakeBunny.
-
-For runnable examples, compare [Euler, Hundred Finance, Beanstalk and Opyn](incidents.md). Each case has a small contract.
+There is no certificate for PancakeBunny or a copy of it. For incidents with a small contract that you can run, see [Euler, Hundred Finance, Beanstalk and Opyn](incidents.md).
