@@ -181,7 +181,7 @@ simulate.Run = Run
 BEYOND = {
     # Their numbers outgrow the one word that a field has. The compiler gives a call that does it.
     "examples/auto/WideBid.hence": "line 7: accepted can need more than one word",
-    "examples/auto/curves/ExactOut.hence": "line 9: scaledOut can need more than one word",
+    "examples/auto/curves/ExactOut.hence": "line 8: scaledOut can need more than one word",
     # This test has no other contract that they could create or that creates them, and no arguments fit them by chance.
     "tests/core/small/Maker.hence": "Maker creates Box",
     "tests/core/small/MakerOfClocked.hence": "MakerOfClocked creates Clocked",
