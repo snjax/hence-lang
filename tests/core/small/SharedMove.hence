@@ -1,0 +1,10 @@
+// VERIFIED
+// Two amounts share a word of the storage. The new word has a new value in one place and nothing in the other, so a mask
+// clears a place of the word that is about to be written.
+contract SharedMove {
+  enum Coin { a, b }
+  state reserve, accrued: UInt[Coin]
+  invariant each k in Coin { reserve[k] + accrued[k] <= 10^30 }
+  constructor() {}
+  external donate() { reserve += accrued accrued = each k in Coin { 0 } }
+}

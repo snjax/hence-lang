@@ -1,0 +1,29 @@
+// VERIFIED
+// Four numbers share a word of the storage. The level is read back from the word in three ways that meet again, so the
+// fact at the meeting point names the fields as ranges of the whole word.
+contract SharedRamp {
+  const maxA = 10^6
+  state startA, endA: UInt
+  state admin: address
+  state startTime, endTime: uint64
+  invariant 0 < startA && startA < maxA && 0 < endA && endA < maxA
+  constructor(a: UInt) { require 0 < a && a < maxA startA = a endA = a admin = caller }
+  function level() =
+    if now < endTime then
+      if startA < endA
+        then startA + (endA - startA) * (now - startTime) / (endTime - startTime)
+        else startA - (startA - endA) * (now - startTime) / (endTime - startTime)
+    else endA
+  external ramp(target: UInt, end: uint64) {
+    require caller == admin && now + 86400 <= end
+    require 0 < target && target < maxA
+    let current = level()
+    if target < current { require current <= target * 10 } else { require target <= current * 10 }
+    require 0 < current && current < maxA
+    startA = current
+    endA = target
+    startTime = now
+    endTime = end
+  }
+  abi { view A = level() }
+}

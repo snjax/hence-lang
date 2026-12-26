@@ -821,6 +821,10 @@
   "6 refuted",
   "7 proved"
  ],
+ "tests/core/small/EitherSide.hence": [
+  "9 proved",
+  "9 proved"
+ ],
  "tests/core/small/EmptiedBox.hence": [
   "7 refuted"
  ],
@@ -980,6 +984,9 @@
   "6 proved",
   "7 open",
   "8 refuted"
+ ],
+ "tests/core/small/HigherOffer.hence": [
+  "12 proved"
  ],
  "tests/core/small/InterestDue.hence": [
   "11 proved"
@@ -1513,6 +1520,13 @@
   "12 proved",
   "13 proved",
   "14 proved"
+ ],
+ "tests/core/small/SharedMove.hence": [
+  "7 proved",
+  "7 proved"
+ ],
+ "tests/core/small/SharedRamp.hence": [
+  "9 proved"
  ],
  "tests/core/small/SharedRoot.hence": [
   "12 proved"
