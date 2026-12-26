@@ -458,7 +458,8 @@ def shared_words(node):
     """Fields that share a word do what the specification says if several updates meet in one entry."""
     moves = [(a, a, n) for a in range(3) for n in (1, 500, 900)] + [(a, b, n) for a in range(3) for b in range(3) if a != b for n in (1, 100)]
     for stem, full, plans in (("MeetingUpdates", (900, 900), dict(join=MEETING)),
-                              ("MeetingMoves", (900, 900, 900), dict(move=moves, join=MEETING, all=moves))):
+                              ("MeetingMoves", (900, 900, 900), dict(move=moves, join=MEETING, all=moves)),
+                              ("MeetingLast", (900, 900), dict(join=MEETING))):
         f = ROOT/f"tests/core/small/{stem}.hence"
         for packing in (False, True):
             spec, options = export(f), codegen.Options(packing=packing)

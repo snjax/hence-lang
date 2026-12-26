@@ -1143,6 +1143,11 @@
   "7 proved",
   "8 proved"
  ],
+ "tests/core/small/MeetingLast.hence": [
+  "7 proved",
+  "7 proved",
+  "7 proved"
+ ],
  "tests/core/small/MeetingMoves.hence": [
   "7 proved",
   "7 proved",
