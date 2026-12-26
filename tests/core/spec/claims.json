@@ -2243,5 +2243,17 @@
   "23 proved",
   "24 proved",
   "25 refuted"
+ ],
+ "tests/core/refute/BadPool.hence": [
+  "7 proved"
+ ],
+ "tests/core/refute/FairPool.hence": [
+  "7 proved"
+ ],
+ "tests/core/refute/GrossPool.hence": [
+  "7 proved"
+ ],
+ "tests/core/refute/OpenVault.hence": [
+  "8 proved"
  ]
 }
