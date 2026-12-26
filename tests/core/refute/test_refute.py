@@ -17,9 +17,7 @@ SOURCES["OneVirtualShare"] = "tests/core/theorems/OneVirtualShare.hence"
 # What a developer would write about a contract C, in the words of Hence/Core/Theory/Words.lean.
 STATEMENTS = {
  "NoArbitrage": "NoArbitrage C first second",
- # Somebody never gets more than they paid if the others only deposit, and less than 10^6 times.
- "NoInflation": """∀ h : Life C.spec, ∀ G : Group, (∀ c ∈ h.others G, c.method = "deposit") → (h.others G).length < 10^6 →
-   h.gain G h.now.asset ≤ 0""",
+ "NoInflation": "NoInflation C asset deposit (10^6)",
  "OneVictim": """∀ h : Life C.spec, ∀ G : Group, (∀ c ∈ h.others G, c.method = "deposit") → (h.others G).length ≤ 1 →
    h.gain G h.now.asset ≤ 0""",
  # Nobody owes something without collateral.
