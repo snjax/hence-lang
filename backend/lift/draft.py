@@ -1230,7 +1230,9 @@ class Draft:
 
     def ask(self, p, x, pad, out):
         """A call. It needs an interface, and the place that the address comes from becomes an endpoint."""
-        _, pc, (how, n), to, value, pieces, _ = x
+        _, pc, (how, n), to, value, pieces, gas = x
+        if not any(y[0] == "gas" for y in term.parts(gas)):     # `transfer` and `send` of Solidity
+            out.append(f"{pad}// TODO pc {pc}: this call passes on only a part of the gas: {term.show(gas)}")
         if not pieces:
             if how != "call":
                 raise Unsaid("a view without a method is asked")
