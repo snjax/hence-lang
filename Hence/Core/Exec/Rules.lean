@@ -629,6 +629,15 @@ theorem ite_congr' {α : Type} {p q : Prop} [Decidable p] [Decidable q] (h : p �
   rw [write_append,slice_pad,List.drop_append_of_le_length (by simp),List.length_append]
   simp [List.drop_eq_nil_of_le,List.take_of_length_le]
 
+/-- The last word of a text: its bytes, and zeros behind them. A compiler writes the zeros over the end of what it has copied. -/
+@[core_word] theorem slice_padded {n m : Nat} (h : n + m = 32) (x : Nat) :
+    EVM.slice (EVM.write 32 x) 0 n ++ EVM.slice (EVM.write 32 0) 0 m = EVM.write 32 (x / 256^m * 256^m) := by
+  rw [Exec.write_part _ (by omega),Exec.write_part _ (by omega),Nat.zero_div,show 32-0-n = m by omega,← h,write_append,
+    Nat.mul_div_cancel _ (Nat.pow_pos (by decide)),← write_mod m (x/256^m*256^m),Nat.mul_mod_left]
+@[core_word] theorem slice_padded_on {n m : Nat} (h : n + m = 32) (x : Nat) (r : EVM.Bytes) :
+    EVM.slice (EVM.write 32 x) 0 n ++ (EVM.slice (EVM.write 32 0) 0 m ++ r) = EVM.write 32 (x / 256^m * 256^m) ++ r := by
+  rw [← List.append_assoc,slice_padded h]
+
 @[core_word] theorem lt_value : (W.bin .lt a b).den σ = if a.den σ < b.den σ then 1 else 0 :=
   ite_congr' Iff.rfl 1 0
 @[core_word] theorem gt_value : (W.bin .gt a b).den σ = if b.den σ < a.den σ then 1 else 0 :=
