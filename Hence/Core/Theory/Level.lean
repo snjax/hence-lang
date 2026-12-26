@@ -180,7 +180,7 @@ theorem no_arbitrage_of_level {p : Core.Spec} [OneCallAtATime p] [M : Model p] {
     (laws : ∀ a, M.Valid a → Laws n (le (A a)) (ge (A a)))
     (scaled : ∀ a b, (∀ i, R i b ≤ R i a) → ∀ k, B b k ≤ B a k) (back : ∀ a b, (∀ k, B a k ≤ B b k) → ∀ i, R i a ≤ R i b)
     (books : ∀ G a c m xs b, M.Step a c m xs b → m ∈ methods → M.Valid a → S a → c.self ∉ G → c.sender ∈ G → ∀ i : Fin tokens.length,
-      tokens[i] b = tokens[i] a ∧ moved G (tokens[i] a) c (xs.map (·.request)) ≤ R i a - R i b)
+      tokens[i] b = tokens[i] a ∧ moved G (tokens[i] a) c (xs.map (·.said)) ≤ R i a - R i b)
     (keeps : ∀ a c m xs b, M.Step a c m xs b → m ∈ methods → M.Valid a → S a →
       S b ∧ A b = A a ∧ Rises (le (A a)) (ge (A a)) (B a) (B b)) : NoArbitrageBy p tokens methods S := by
   intro h n G alone only begins kept

@@ -354,7 +354,7 @@ def autoCurve (root : Name) (tokens methods : Lean.Expr) : TacticM Unit := do
         subst_vars
         each_key <;> first
           | contradiction
-          | (simp [Fin.forall_fin_succ, moved, Request.gain, *] <;> first | omega | (simp at *; omega))))) "could not show that a caller gets at most what the reserves lose")
+          | (simp [Fin.forall_fin_succ, moved, Request.gain, Reply.confirms, *] <;> first | omega | (simp at *; omega))))) "could not show that a caller gets at most what the reserves lose")
     says := says ++ (← each keeps (← `(tactic| (
       intro a c xs b s v w
       have law : Laws $n ($(← curve `le) ($A a)) ($(← curve `ge) ($A a)) := by

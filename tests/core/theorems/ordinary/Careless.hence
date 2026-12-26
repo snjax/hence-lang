@@ -1,0 +1,27 @@
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+// Nobody looks at the answer of the token. With `false` nothing was paid, and the box owes it all the same.
+contract Careless {
+  endpoint Money using ERC20
+  entity Saver(who: address) { saved: uint256 }
+  state coin: Money
+  state total: uint256
+  invariant sum(Saver.saved) == total
+
+  constructor(token: Money) { coin = token }
+
+  external save(amount: UInt) {
+    let ok = call coin.transferFrom(caller, self, amount)
+    Saver(caller).saved += amount
+    total += amount
+  }
+
+  external saveWell(amount: UInt) {
+    let ok = call coin.transferFrom(caller, self, amount)
+    require ok
+    Saver(caller).saved += amount
+    total += amount
+  }
+}

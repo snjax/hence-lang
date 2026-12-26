@@ -20,6 +20,10 @@ structure Asked (σ : Type) where
   /-- If other methods were open meanwhile: the state that the others found and the one that they left. -/
   between : Option (σ × σ) := none
 
+/-- What was asked and what the answer was. -/
+abbrev Asked.said {σ : Type} (x : Asked σ) : Request × Reply := (x.request,x.reply)
+@[inherit_doc Asked.said] abbrev Act.said (x : Act) : Request × Reply := (x.request,x.reply)
+
 /-- The call with the states in the words of the source. -/
 def Act.seen {σ : Type} (view : State → σ) (x : Act) : Asked σ := ⟨x.request,x.reply,x.left.map fun t => (view t,view x.state)⟩
 

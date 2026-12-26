@@ -8,6 +8,7 @@ hence_import Box from "core/theorems/ordinary/Box.hence"
 hence_import LeakyBox from "core/theorems/ordinary/LeakyBox.hence"
 hence_import Auction from "core/theorems/ordinary/Auction.hence"
 hence_import Gift from "core/theorems/ordinary/Gift.hence"
+hence_import Careless from "core/theorems/ordinary/Careless.hence"
 hence_import Vault from "core/theorems/TokenVault.hence"
 hence_import Exchange from "../examples/core/Exchange.hence"
 
@@ -57,3 +58,13 @@ grab: could not show that this call keeps the statement
 -/
 #guard_msgs in
 theorem nobody_wins_ether : ∀ h : Life Gift.spec, ∀ G : Group, h.gain G ether ≤ 0 := by auto_hence
+/-- A token can answer `false`. Then nobody has paid, although the contract asked for it. Where the source looks at the answer, all is well. -/
+def Covered (few : String → Prop) : Prop :=
+  ∀ h : Life Careless.spec, ∀ G : Group, h.others G = [] → (∀ c ∈ h.calls, few c.method) → h.gain G h.now.coin + h.now.total ≤ 0
+/--
+error: not proved by induction over the calls
+save: could not show that this call keeps the statement
+-/
+#guard_msgs in
+theorem careless : Covered fun _ => True := by auto_hence
+theorem careful : Covered (· ≠ "save") := by auto_hence

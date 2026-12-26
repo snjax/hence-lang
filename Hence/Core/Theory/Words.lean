@@ -19,20 +19,27 @@ abbrev Call.by (c : Call) (G : Group) : Prop := c.ctx.sender ∈ G
 /-- This call and all that others called while it was waiting, in the order in which they ended. -/
 def Call.all (c : Call) : List Entered := c.inside ++ [c.toEntered]
 
-/-- What one call to a token moves to the group, less what it moves away from it. Ether can go along with any call. -/
-@[takes_for_granted "a token moves exactly the amount of each transfer that it confirms"]
-def Request.gain (G : Group) (token : Address) : Request → Int
-  | .call a v sig args _ => (if token = ether ∧ a ∈ G then (v : Int) else 0) + if a = token then match sig.name, args with
+/-- The other contract has done what it was asked for. A token can also answer `false` instead of a failure, and then nothing has moved. -/
+def Reply.confirms : Reply → Bool
+  | .failed => false
+  | .returned [] => true
+  | .returned (v :: _) => v != 0
+
+/-- What one call to a token moves to the group, less what it moves away from it, if the token has confirmed it. Ether can go along
+    with any call. -/
+@[takes_for_granted "a token moves exactly the amount of each transfer that it confirms, and nothing if it answers false"]
+def Request.gain (G : Group) (token : Address) : Request × Reply → Int
+  | (.call a v sig args _,r) => (if token = ether ∧ a ∈ G then (v : Int) else 0) + if a = token ∧ r.confirms then match sig.name, args with
     | "transfer", [to,n] => if to ∈ G then n else 0
     | "transferFrom", [a,b,n] => (if b ∈ G then (n : Int) else 0) - if a ∈ G then n else 0
     | _, _ => 0 else 0
-  | .send to n => if token = ether ∧ to ∈ G then n else 0
-  | .create .. => 0
-/-- What the group gets in a call by the caller in `c` with these calls to others, less what it pays. -/
-def moved (G : Group) (token : Address) (c : Ctx) (asked : List Request) : Int :=
+  | (.send to n,_) => if token = ether ∧ to ∈ G then n else 0
+  | (.create ..,_) => 0
+/-- What the group gets in a call by the caller in `c` with these calls to others and their answers, less what it pays. -/
+def moved (G : Group) (token : Address) (c : Ctx) (asked : List (Request × Reply)) : Int :=
   (asked.map (Request.gain G token)).sum - if token = ether ∧ c.sender ∈ G then c.value else 0
 /-- What the group gets in one entry, without what others did meanwhile. -/
-def Entered.gain (G : Group) (token : Address) (c : Entered) : Int := moved G token c.ctx (c.acts.map (·.request))
+def Entered.gain (G : Group) (token : Address) (c : Entered) : Int := moved G token c.ctx (c.acts.map (·.said))
 /-- What the group gets in a call and in all that others called while it was waiting, less what it pays there. -/
 def Call.gain (G : Group) (token : Address) (c : Call) : Int := (c.all.map (Entered.gain G token)).sum
 /-- What the group has received in these calls minus what it has paid. -/
@@ -94,7 +101,7 @@ theorem Call.Fits.step [M : Model p] {me : Nat} {s : State} {c : Call} (h : c.Fi
 theorem Call.Fits.answers [M : Model p] {me : Nat} {s : State} {c : Call} (h : c.Fits p me s) (valid : Valid p s) :
     M.Answers (M.view s) c.ctx c.method c.input.args (c.acts.map (Act.seen M.view)) (M.view c.result.state) c.result.values :=
   M.answered valid (fun x m t l v => (h.goes.others (M := M) x m t l v).1) h.goes.goes
-theorem Call.requests {M : Model p} (c : Call) : (c.acts.map (Act.seen M.view)).map (·.request) = c.acts.map (·.request) := by
+theorem Call.requests {M : Model p} (c : Call) : (c.acts.map (Act.seen M.view)).map (·.said) = c.acts.map (·.said) := by
   simp [Act.seen]
 
 theorem Life.not_member (h : Life p) (G : Group) : h.me ∉ h.outside G := by simp [Life.outside]

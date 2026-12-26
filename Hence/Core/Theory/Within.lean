@@ -139,8 +139,8 @@ end
 def Through {σ : Type} (K E : σ → Int → Prop) (G : Group) (token : Address) (b : σ) : Int → List (Asked σ) → Prop
   | g, [] => E b g
   | g, d :: ds => match d.between with
-    | none => Through K E G token b (g + d.request.gain G token) ds
-    | some q => K q.1 (g + d.request.gain G token) ∧ ∀ g', K q.2 g' → Through K E G token b g' ds
+    | none => Through K E G token b (g + Request.gain G token d.said) ds
+    | some q => K q.1 (g + Request.gain G token d.said) ∧ ∀ g', K q.2 g' → Through K E G token b g' ds
 
 /-- What the group has gained in these entries. -/
 def total (G : Group) (token : Address) (es : List Entered) : Int := (es.map (Entered.gain G token)).sum
@@ -178,20 +178,20 @@ private theorem pushed {xs ys : List Entered} (h : ∀ e ∈ xs ++ ys, P e.ctx) 
 
 /-- One entry, from what `each` says about it and what is known about the calls inside. -/
 private theorem one_entry (each : Carries p me G token P K E kind) {s : State} {c : Ctx} {i : Input} {acts : List Act} {es : List Entered} {r : Outcome} {g : Int}
-    (inner : ∀ g b, Through K E G token b g (acts.map (Act.seen M.view)) → E b (g + (acts.map (·.request.gain G token)).sum + total G token es))
+    (inner : ∀ g b, Through K E G token b g (acts.map (Act.seen M.view)) → E b (g + (acts.map fun x => Request.gain G token x.said).sum + total G token es))
     (valid : Valid p s) (real : c.Real) (self : c.self = me) (who : P c) (ok : kind i.name) (fair : Fair p acts)
     (goes : (p.enter s c i).Goes acts r) (start : E (M.view s) g) :
     E (M.view r.state) (g + total G token es + Entered.gain G token ⟨c,i,acts,r⟩) := by
   have far := enter_far M.closed valid fair goes
   have := inner _ _ (each _ _ _ _ _ g (M.valid valid) (M.valid far.1.2) real self who ok (M.stepped valid fair goes) start)
-  have e : g - paidIn G token c + (acts.map (·.request.gain G token)).sum + total G token es =
+  have e : g - paidIn G token c + (acts.map fun x => Request.gain G token x.said).sum + total G token es =
       g + total G token es + Entered.gain G token ⟨c,i,acts,r⟩ := by
     simp only [Entered.gain,moved,paidIn,List.map_map,Function.comp_def]; omega
   rwa [e] at this
 
 private theorem succeeds_within (inside : Carries p me G token P K K (· ∈ doors p)) {f : Flow} {acts : List Act} {es : List Entered} {r : Outcome} (h : Succeeds p me now f acts es r) :
     f.Opens (openings p) → (∀ e ∈ es, P e.ctx) → (∀ x ∈ acts, ∀ t, x.left = some t → Valid p t) →
-      ∀ (E : M.State → Int → Prop) g b, Through K E G token b g (acts.map (Act.seen M.view)) → E b (g + (acts.map (·.request.gain G token)).sum + total G token es) := by
+      ∀ (E : M.State → Int → Prop) g b, Through K E G token b g (acts.map (Act.seen M.view)) → E b (g + (acts.map fun x => Request.gain G token x.said).sum + total G token es) := by
   induction h using Succeeds.rec (motive_1 := fun d s es t _ => (∀ ms, d = some ms → ms ⊆ openings p) → d.isSome = true → (∀ e ∈ es, P e.ctx) →
       Valid p s → ∀ g, K (M.view s) g → K (M.view t) (g + total G token es)) with
   | none d s _ _ _ _ g j => simpa [total] using j
@@ -215,13 +215,13 @@ private theorem succeeds_within (inside : Carries p me G token P K K (· ∈ doo
   | @window q w k acts xs ys r s a _ _ during ih =>
     intro op who valid E g b t
     have ⟨w1,w2⟩ := pushed who
-    obtain ⟨found,left⟩ : K (M.view w.state) (g + q.gain G token) ∧ ∀ g', K (M.view s) g' → Through K E G token b g' _ := t
+    obtain ⟨found,left⟩ : K (M.view w.state) (g + Request.gain G token (q,a)) ∧ ∀ g', K (M.view s) g' → Through K E G token b g' _ := t
     have mid := during (fun ms e => by cases e; exact op.1 w rfl) rfl w1 (valid _ List.mem_cons_self _ rfl) _ found
     have := ih (op.2 _ _) w2 (fun x m => valid x (List.mem_cons_of_mem _ m)) E _ _ (left _ mid)
     rw [total_append]
     simp only [List.map_cons,List.sum_cons]
-    have e : g + q.gain G token + total G token xs + (acts.map (·.request.gain G token)).sum + total G token ys =
-      g + (q.gain G token + (acts.map (·.request.gain G token)).sum) + (total G token xs + total G token ys) := by omega
+    have e : g + Request.gain G token (q,a) + total G token xs + (acts.map fun x => Request.gain G token x.said).sum + total G token ys =
+      g + (Request.gain G token (q,a) + (acts.map fun x => Request.gain G token x.said).sum) + (total G token xs + total G token ys) := by omega
     rwa [e] at this
 
 theorem Run.within (inside : Carries p me G token P K K (· ∈ doors p)) (each : Carries p me G token P K J fun _ => True) {s t : State} {cs : List Call} (h : Run p me s cs t) (valid : Valid p s) (who : ∀ e ∈ cs.flatMap Call.all, P e.ctx) :

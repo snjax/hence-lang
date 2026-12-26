@@ -102,7 +102,7 @@ private def product (root x y : Name) (tokens : List Name) (quick : Bool) : Tact
       differ := some (← mkSorry claim true)
   unless missing.isEmpty do
     out := {out with says := #[m!"if it is always true, add to the contract:{String.join (missing.toList.map ("\n  invariant " ++ ·))}"]}
-  let paid ← `(tactic| (open_step $step of $id; open_step $inv of $id; forget_values; subst_vars; simp [moved, Request.gain, *] <;> omega))
+  let paid ← `(tactic| (open_step $step of $id; open_step $inv of $id; forget_values; subst_vars; simp [moved, Request.gain, Reply.confirms, *] <;> omega))
   let kept ← `(tactic| (open_step $step of $id; open_step $inv of $id; subst_vars; simp only [*]
                         first | exact product_kept (by grind) | exact product_kept' (by grind) | grind))
   for (g,isBooks) in [(books,true),(product,false)] do
@@ -157,7 +157,7 @@ private def vault (root assets supply shares : Name) (deposit : String) (V : Nat
   let (fs,g) ← each.introN 6 [`a,`c,`m,`xs,`b,`s]
   let (some b,some s) := (fs[4]?,fs[5]?) | throwError "a step expected"
   let g ← g.withContext do g.replaceLocalDeclDefEq s (← whnfR (← s.getType))
-  let money ← `(tactic| (intro G out; by_cases mem : ($(mkIdent `c)).sender ∈ G <;> simp [moved, Request.gain, Spec.ether, *] <;> omega))
+  let money ← `(tactic| (intro G out; by_cases mem : ($(mkIdent `c)).sender ∈ G <;> simp [moved, Request.gain, Reply.confirms, Spec.ether, *] <;> omega))
   let how ← `(tactic| (dsimp only; first
     | (apply trades_nothing <;> first | with_reducible assumption | with_reducible rfl | decide | $money:tactic)
     | (apply trades_deposit <;> first | with_reducible assumption | with_reducible rfl | $money:tactic)

@@ -13,7 +13,7 @@ variable {p : Core.Spec} [M : Model p]
 structure Turned (me : Nat) (a : M.State) (c : Call) (x : Ctx) (m : String) (xs : List (Asked M.State)) (b : M.State) : Prop where
   ctx : c.ctx = x
   method : c.method = m
-  asked : c.acts.map (·.request) = xs.map (·.request)
+  asked : c.acts.map (·.said) = xs.map (·.said)
   real : x.Real
   self : x.self = me
   before : M.Valid a
@@ -44,7 +44,7 @@ omit M in
 theorem gain_nil (G : Group) (t : Address) : gainAlone G t [] = 0 := rfl
 omit M in
 theorem gain_one_more (G : Group) (t : Address) (cs : List Call) (c : Call) :
-    gainAlone G t (cs ++ [c]) = gainAlone G t cs + moved G t c.ctx (c.acts.map (·.request)) := by simp [gainAlone, Entered.gain]
+    gainAlone G t (cs ++ [c]) = gainAlone G t cs + moved G t c.ctx (c.acts.map (·.said)) := by simp [gainAlone, Entered.gain]
 
 /-- One entry is at most the sum over all of them. -/
 theorem Adds.member {f : List Nat → Nat} {n : Nat} (h : Adds [Ty.address] f n) (k : Nat) (fits : k < 2^160) : f [k] ≤ n := by
@@ -233,8 +233,8 @@ def byCalls : TacticM Unit := do
         all_goals first
           | with_reducible assumption
           | omega
-          | (forget_products; simp_all [Spec.moved, Spec.Request.gain, List.forall_mem_append, or_imp, forall_and] <;> first | omega | grind)
-          | (simp_all [Spec.moved, Spec.Request.gain, List.forall_mem_append, or_imp, forall_and] <;> first | omega | grind)))) do
+          | (forget_products; simp_all [Spec.moved, Spec.Request.gain, Spec.Reply.confirms, List.forall_mem_append, or_imp, forall_and] <;> first | omega | grind)
+          | (simp_all [Spec.moved, Spec.Request.gain, Spec.Reply.confirms, List.forall_mem_append, or_imp, forall_and] <;> first | omega | grind)))) do
       says := says.push m!"{name}: could not show that this call keeps the statement"
   unless says.isEmpty do throwError "not proved by induction over the calls\n{failed says}"
   setGoals []

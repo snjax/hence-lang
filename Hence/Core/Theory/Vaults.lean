@@ -224,17 +224,17 @@ theorem Told.no_gain {V : Nat} {G : List Nat} (nd : G.Nodup) {n out a} (h : Told
 /-! ### From the calls of a contract -/
 
 /-- What one call by `who` does to the vault, with the tokens that it moves for a group. -/
-structure Trades (V : Nat) (c : Ctx) (token token' : Address) (asked : List Request) (a b : Books) : Prop where
+structure Trades (V : Nat) (c : Ctx) (token token' : Address) (asked : List (Request × Reply)) (a b : Books) : Prop where
   same : token' = token
   trade : ∃ x y : Nat, (∀ G, c.self ∉ G → moved G token c asked = if c.sender ∈ G then (y:Int) - x else 0) ∧ Trade V c.sender a x y b
-structure Deposits (V : Nat) (c : Ctx) (token token' : Address) (asked : List Request) (a b : Books) : Prop where
+structure Deposits (V : Nat) (c : Ctx) (token token' : Address) (asked : List (Request × Reply)) (a b : Books) : Prop where
   same : token' = token
   trade : ∃ x m : Nat, (∀ G, c.self ∉ G → moved G token c asked = if c.sender ∈ G then -(x:Int) else 0) ∧
     m * (a.assets + 1) ≤ x * (a.supply + V) ∧ x * (a.supply + V) ≤ (m+1) * (a.assets + 1) ∧
     b.assets = a.assets + x ∧ b.supply = a.supply + m ∧ ∀ k, b.shares k = a.shares k + if k = c.sender then m else 0
 
 section
-variable {V x y m u : Nat} {c : Ctx} {t t' : Address} {asked : List Request} {a b : Books} {name deposit : String}
+variable {V x y m u : Nat} {c : Ctx} {t t' : Address} {asked : List (Request × Reply)} {a b : Books} {name deposit : String}
 
 /-- Shares for a deposit, rounded down. -/
 theorem trades_deposit (hA : b.assets = a.assets + x) (hS : b.supply = a.supply + m)
@@ -268,8 +268,8 @@ end
 theorem no_inflation_of_shares {p : Core.Spec} [OneCallAtATime p] [M : Model p] {A : M.State → Address} {B : M.State → Books}
     {deposit : String} {few V : Nat} (enough : few ≤ V)
     (born : ∀ c b, M.Created c [] b → (B b).assets = 0 ∧ (B b).supply = 0 ∧ ∀ k, (B b).shares k = 0)
-    (each : ∀ a c m xs b, M.Step a c m xs b → Trades V c (A a) (A b) (xs.map (·.request)) (B a) (B b) ∧
-      (m = deposit → Deposits V c (A a) (A b) (xs.map (·.request)) (B a) (B b))) :
+    (each : ∀ a c m xs b, M.Step a c m xs b → Trades V c (A a) (A b) (xs.map (·.said)) (B a) (B b) ∧
+      (m = deposit → Deposits V c (A a) (A b) (xs.map (·.said)) (B a) (B b))) :
     Spec.NoInflation p A deposit few := by
   intro h G only less
   have out := h.not_member G

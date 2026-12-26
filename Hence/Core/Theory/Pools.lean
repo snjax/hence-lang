@@ -34,7 +34,7 @@ theorem no_arbitrage_of [OneCallAtATime p] [M : Model p] {ι : Type} {T : ι →
     (always : ∀ a c m xs b, M.Step a c m xs b → M.Valid b → I a → I b)
     (stays : ∀ a c m xs b, M.Step a c m xs b → kind m → I a → S a → S b)
     (books : ∀ G a c m xs b, M.Step a c m xs b → kind m → I a → S a → c.self ∉ G → c.sender ∈ G → ∀ i,
-      T i b = T i a ∧ moved G (T i a) c (xs.map (·.request)) ≤ R i a - R i b)
+      T i b = T i a ∧ moved G (T i a) c (xs.map (·.said)) ≤ R i a - R i b)
     (refl : ∀ a, K a a) (trans : ∀ a b d, I a → S a → K a b → K b d → K a d)
     (keeps : ∀ a c m xs b, M.Step a c m xs b → kind m → I a → S a → K a b)
     (strict : ∀ a b, I a → I b → S a → K a b → (∀ i, R i b ≤ R i a) → ∀ i, R i a ≤ R i b)
@@ -85,7 +85,7 @@ theorem no_arbitrage_of_product [OneCallAtATime p] [M : Model p] {A B : M.State 
     (born : ∀ c b, M.Created c [] b → M.Valid b → I b)
     (always : ∀ a c m xs b, M.Step a c m xs b → M.Valid b → I a → I b)
     (books : ∀ G a c m xs b, M.Step a c m xs b → I a → c.self ∉ G → c.sender ∈ G → A b = A a ∧ B b = B a ∧
-      moved G (A a) c (xs.map (·.request)) = X a - X b ∧ moved G (B a) c (xs.map (·.request)) = Y a - Y b)
+      moved G (A a) c (xs.map (·.said)) = X a - X b ∧ moved G (B a) c (xs.map (·.said)) = Y a - Y b)
     (product : ∀ a c m xs b, M.Step a c m xs b → I a → X a * Y a ≤ X b * Y b)
     (both : ∀ a, I a → (X a = 0 ↔ Y a = 0)) : Spec.NoArbitrage p [A,B] := by
   intro h n G alone kept
