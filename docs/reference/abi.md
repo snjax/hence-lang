@@ -209,7 +209,7 @@ contract Sale {
 }
 ```
 
-This contract has the methods `state()`, `create(uint256)` and `end()`. Every word can stand there. The source keeps the name of the declaration, for example in `during (buy)`.
+This contract has the methods `state()`, `create(uint256)` and `end()`. Every word can stand there except `constructor`, and `receive()` without arguments is refused, because the report uses this name for ether without calldata. The source keeps the name of the declaration, for example in `during (buy)`.
 
 A method of an [interface](calls.md#interfaces-and-endpoints) can have another name in the same way, as in `Feed.phase as state(): uint8`.
 

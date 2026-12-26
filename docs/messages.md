@@ -1728,6 +1728,21 @@ A contract has one `receive()`.
   }
 ```
 
+### `receive() is the name for ether without calldata, so this method needs another name`
+
+The report and the gas bounds use `receive()` for a plain payment. A method with arguments can have this name.
+
+```diff
+  contract A {
+    state x: UInt
+    external look(): UInt { return x }
+    abi {
+-     look as receive()
++     look as received()
+    }
+  }
+```
+
 ### `method f(uint256) is declared twice`
 
 Two methods have the same name and the same types. With other types they could share the name.
@@ -2583,6 +2598,21 @@ Its one argument is the address of the new code.
     upgradeable by manager
 -   abi { replace(address, uint256) = upgrade }
 +   abi { replace(address) = upgrade }
+  }
+```
+
+### `the method that upgrades has no name in the source, so write install(address) = upgrade`
+
+Its line in the `abi` section is all that the source says about this method. So there is nothing that `as` could rename.
+
+```diff
+  contract A {
+    state boss: address
+    upgradeable by boss
+    abi {
+-     setCode as install(address) = upgrade
++     install(address) = upgrade
+    }
   }
 ```
 
