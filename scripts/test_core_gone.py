@@ -4,7 +4,7 @@
 
 solc up to 0.8.9 and every Vyper ask for this before each call, and the call of the specification has to fail then for the
 reason that the source states. The pool from tests/compiled asks its token twice in `buy` and has written nothing before the
-second call. It gets an invariant here, because the state before the call must keep the invariants too.
+second call, which lets others in. So the state at this call is the one at entry, without a change.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -16,12 +16,12 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPILED = ROOT / "tests/compiled"
-METHOD, LAW = "buy(uint256)", ("  event Bought", "  invariant token != zero\n  event Bought")
+METHOD = "buy(uint256)"
 SAID = ("(price, buy, token) else its reason", '(price, buy, token) else "gone"')
 CASES = {       # the build, the folder of the specification, changes of the text, and why it is refused
-    "a state without changes": ("solc-0.8.4-legacy-200", "solidity-0.8", (LAW,), None),
-    "the same in Vyper": ("vyper-0.4.3-legacy-gas", "vyper-0.4", (LAW, ("contract Pool {", "contract Pool {\n  decodes short constructor")), None),
-    "the source states another reason": ("solc-0.8.4-legacy-200", "solidity-0.8", (LAW, SAID), "condition"),
+    "a state without changes": ("solc-0.8.4-legacy-200", "solidity-0.8", (), None),
+    "the same in Vyper": ("vyper-0.4.3-legacy-gas", "vyper-0.4", (("contract Pool {", "contract Pool {\n  decodes short constructor"),), None),
+    "the source states another reason": ("solc-0.8.4-legacy-200", "solidity-0.8", (SAID,), "condition"),
 }
 
 
