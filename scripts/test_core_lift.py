@@ -318,6 +318,35 @@ def lengths():
     return wrong
 
 
+def rounds():
+    """A loop that copies a constant text of 40 bytes. It writes to the place 160, and the code also has a function that goes back to 160. That is no
+    other loop, so `link` names it as one with a known number of rounds."""
+    folder = FOLDER/"Named/solc-0.8.36-legacy-200"
+    build = json.loads((folder/"build.json").read_text())
+    first = files.constructor(files.image(folder/"creation.hex"), build)
+    lifted, *_ = files.lift(files.image(folder/"runtime.hex"), build, first=first)
+    return [] if lifted["counted"] == [250] and not lifted["heads"] else [f"rounds of a constant text: {lifted['counted']} and {lifted['heads']}"]
+
+
+def housed():
+    """The places of texts of Solidity: up to 31 bytes one slot, and for longer ones also the words behind the hash of the slot."""
+    def table(name, offset, steps=()):
+        return {"name": name, "type": "string", "root": 3, "offset": offset, "shift": 0, "bits": 256, "steps": list(steps), "keys": ["address"]*len(steps), "shown": []}
+    of = {"map": "key-slot"}
+    lifted = {"tables": [table("short", 0), table("long", 1), table("Item.note", 2, [of])]}
+    spec = {"methods": [], "tables": [{"name": n, "keys": k, "value": ["text", most]} for n, k, most in (
+        ("short", [], 31), ("long", [], 40), ("Item.note", [["word", 160]], 32))]}
+    layout, places = files.entries(lifted, spec, {})
+    want = [{"scalar": [3, 4]}, {"root": 3, "steps": [of], "fields": 3},
+            {"root": 4, "steps": [{"list": 1, "size": 2}], "fields": 1}, {"root": 3, "steps": [of, {"field": 2}, {"list": 1, "size": 1}], "fields": 1}]
+    parts = {n: (p["entry"], p["field"], p["part"]) for n, p in places.items()}
+    if layout["entries"] != want or parts != {"short": (0, 0, "head"), "long": (0, 1, "head"), "long.words": (2, 0, "long"),
+                                              "Item.note": (1, 2, "head"), "Item.note.words": (3, 0, "long")}:
+        return [f"places of texts: {layout['entries']} and {parts}"]
+    core.ways(layout, places)       # and the checker can read them
+    return []
+
+
 def exchange():
     """The Uniswap V1 exchange, from Vyper of 2018. The price has both reserves in its divisor, and contracts that are called with
     ether accept it."""
@@ -360,7 +389,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt() + apart() + closed() + lengths() + asked() + ordered() + exchange()
+    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt() + apart() + closed() + lengths() + rounds() + housed() + asked() + ordered() + exchange()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing
