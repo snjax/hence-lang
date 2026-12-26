@@ -25,6 +25,15 @@ instance : Tried (List Nat) := ⟨fun t => t.people.map ([·])⟩
 /-- `b` counts only where the premise holds. Otherwise it is better to be nearer to the premise. -/
 def premise (a : Int) (b : Unit → Int) : Int := if 0 < a then -a - 2^300 else b ()
 
+/-- `a - b` where `a ≤ b` is broken. Otherwise how near it is, as a part of `a`, so that small and large amounts compare.
+`0 ≤ b` holds for things that do not exist, such as a loan that nobody took. It must not hide one that is nearly broken. -/
+def gap (a b : Nat) : Int :=
+  if b < a then a - b
+  else if a = 0 then -2^290
+  else max (-2^290) (-(((b - a) * 10^30 + (a - 1)) / a : Nat))
+
+def gapLess (a b : Nat) : Int := if b ≤ a then a - b + 1 else gap a b - 1
+
 def far (a b : Int) : Int := if a ≤ b then b - a else a - b
 
 /-- The largest value, and where it stands. -/
@@ -49,12 +58,13 @@ With `met` only the premises count, and it is positive exactly if all of them ho
 partial def broken (story : Lean.Expr) (e : Lean.Expr) (met : Bool := false) : MetaM Lean.Expr := do
   let int (x : Lean.Expr) : MetaM Lean.Expr := do
     if (← whnfR (← inferType x)).isConstOf ``Nat then mkAppM ``Int.ofNat #[x] else return x
+  let natural (x : Lean.Expr) : MetaM Bool := return (← whnfR (← inferType x)).isConstOf ``Nat
   let number (x : Lean.Expr) : MetaM Bool := do
     let t ← whnfR (← inferType x); return t.isConstOf ``Nat || t.isConstOf ``Int
   let e := (← instantiateMVars e).headBeta
   match e with
-  | .mdata _ e => broken story e
-  | .letE _ _ v b _ => broken story (b.instantiate1 v)
+  | .mdata _ e => broken story e met
+  | .letE _ _ v b _ => broken story (b.instantiate1 v) met
   | .forallE n t b bi =>
     if ← isProp t then
       if b.hasLooseBVars then throwError "the premise {t} is used in the statement behind it"
@@ -77,9 +87,11 @@ partial def broken (story : Lean.Expr) (e : Lean.Expr) (met : Bool := false) : M
   match e.getAppFn.constName?, e.getAppArgs with
   | some ``And, #[a,b] => mkAppM ``max #[← broken story a,← broken story b]
   | some ``Or, #[a,b] => mkAppM ``min #[← broken story a,← broken story b]
-  | some ``LE.le, #[_,_,a,b] | some ``GE.ge, #[_,_,b,a] => if ← number a then mkAppM ``HSub.hSub #[← int a,← int b] else decided e
+  | some ``LE.le, #[_,_,a,b] | some ``GE.ge, #[_,_,b,a] =>
+    if ← natural a then mkAppM ``gap #[a,b] else if ← number a then mkAppM ``HSub.hSub #[a,b] else decided e
   | some ``LT.lt, #[_,_,a,b] | some ``GT.gt, #[_,_,b,a] =>
-    if ← number a then mkAppM ``HAdd.hAdd #[← mkAppM ``HSub.hSub #[← int a,← int b],toExpr (1 : Int)] else decided e
+    if ← natural a then mkAppM ``gapLess #[a,b]
+    else if ← number a then mkAppM ``HAdd.hAdd #[← mkAppM ``HSub.hSub #[a,b],toExpr (1 : Int)] else decided e
   | some ``Eq, #[_,a,b] => if ← number a then mkAppM ``far #[← int a,← int b] else decided e
   | _, _ =>
     -- The name of a statement stands for its text.
