@@ -6,6 +6,13 @@ contract RestOfEther {
   invariant ethers <= 2^112 && tokens <= 2^112
   invariant fee <= 30
 
+  constructor(ether: UInt, amount: UInt, part: UInt) {
+    require ether <= 2^112 && amount <= 2^112 && part <= 30
+    ethers = ether
+    tokens = amount
+    fee = part
+  }
+
   external payable buy(out: UInt) {
     require out > 0 && out < tokens
     let cost = min ? { cost * (1000 - fee) * (tokens - out) >= out * ethers * 1000 }

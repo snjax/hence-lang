@@ -3,6 +3,13 @@
 // are zero. Such a check says nothing about where the lowest word comes from: that is still the equation for all three.
 contract PriceInWords {
   state stock, capacity, recent, slope, floor: uint256
+  constructor(a: UInt, b: UInt, c: UInt, d: UInt, e: UInt) {
+    stock = a
+    capacity = b
+    recent = c
+    slope = d
+    floor = e
+  }
   function up(a: UInt, b: UInt) = (a + b - 1) / b
   external view buy(amount: UInt, mostPrice: UInt) {
     require floor > 0 && stock > 0

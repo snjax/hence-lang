@@ -1171,6 +1171,10 @@
   "8 proved",
   "9 proved"
  ],
+ "tests/core/small/RestOfEther.hence": [
+  "6 proved",
+  "7 proved"
+ ],
  "tests/core/small/Ringing.hence": [
   "0 proved"
  ],
