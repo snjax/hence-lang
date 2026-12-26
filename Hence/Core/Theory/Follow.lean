@@ -546,7 +546,8 @@ private theorem visited (one_ : C.package.Determined) (traced : C.package.spec.t
     obtain ⟨_,at_,words⟩ := here
     obtain ⟨ψ,act,after⟩ := acts _ at_
     cases act with
-    | short _ exit | static _ _ exit | unhelped _ _ exit | failed _ _ _ _ _ exit => rw [show o.exit = _ from exit] at worked; cases worked
+    | short _ exit | static _ _ exit | unhelped _ _ exit => rw [show o.exit = _ from exit] at worked; cases worked
+    | failed _ _ _ _ _ exit => rw [show o.exit = _ from exit,Abi.exit_fails] at worked; cases worked
     | done q walk exit threads =>
       obtain ⟨acts,xs,goes,heard,inside,small⟩ := walk.succeeds one_ rfl rfl (split_ one) (Package.flow_traced traced at_.valid words real.real _)
       have ends (ψ : Phase) (e : φ.put q.state = ψ) (state : ψ.state? = some q.state) :
