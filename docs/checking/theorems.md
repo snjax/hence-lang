@@ -9,7 +9,7 @@ This checks the specification. No bytecode takes part, and `hence build` never a
 A project is a folder with the contracts and a file of theorems:
 
 ```text
-Pool.hence   PoolRoundedUp.hence   Vault.hence
+Pool.hence   PoolRoundedUp.hence   Vault.hence   RepairedVault.hence
 theorems/Protocol.lean
 ```
 
@@ -29,6 +29,7 @@ open Hence.Core Hence.Core.Spec
 hence_import Pool from "../Pool.hence"
 hence_import PoolRoundedUp from "../PoolRoundedUp.hence"
 hence_import Vault from "../Vault.hence"
+hence_import RepairedVault from "../RepairedVault.hence"
 
 /-- Whoever trades alone cannot win one token without losing the other. -/
 theorem fair : NoArbitrage Pool first second := by auto_hence
@@ -40,49 +41,65 @@ theorem rounded_up : NoArbitrage PoolRoundedUp first second := by auto_hence
 `first` and `second` are the fields of the contract that hold the two tokens. `auto_hence` looks for the proof. Run `hence theorem` in the folder. `fair` is **proved**, for every number of calls and all amounts. `rounded_up` is **false**, and the report shows why (shortened here, as below):
 
 ```text
-rounded_up: false, theorems/Protocol.lean, line 11
+rounded_up: false, theorems/Protocol.lean, line 12
   The same for the pool that rounds up.
-  line 12: not proved. Tried: a pool with the reserves x and y, whose product never falls
+  line 13: not proved. Tried: a pool with the reserves x and y, whose product never falls
     back: may lower x * y
   This history breaks it:
-    for G = Alice, n = 2
-    Alice creates ProductPoolRoundedUp(a = first, b = second)  (line 12)
-    1. Alice calls seed(a = 8, b = 1)  (line 17)
-    2. Alice calls back(input = 1) and gets 4  (line 35)
-    3. Alice calls back(input = 1) and gets 2  (line 35)
-    4. Alice calls swap(input = 1) and gets 1  (line 26)
-    broken: Alice has gained 1 of first since call 3. The statement allows no gain
+    for G = Bob, n = 1
+    Bob creates ProductPoolRoundedUp(a = first, b = second)  (line 12)
+    1. Alice calls seed(a = 2407, b = 1)  (line 17)
+    2. Bob calls back(input = 49) and gets 2359  (line 35)
+    3. Bob calls swap(input = 2357) and gets 49  (line 26)
+    broken: Bob has gained 2 of first since call 2. The statement allows no gain
 ```
 
-In calls 3 and 4 Alice pays 1 of `second` and gets it back, and she keeps 1 of `first`. One unit is little. But the report names the method, and a token with few decimals or a pool with small reserves makes one unit worth more.
+Bob pays 49 of `second` and gets them back, and keeps 2 of `first`. Two units are little. But the report names the method, and in a token with few decimals two units are worth more.
 
 ## A vault that does what it says
 
-[This vault](../../tests/core/theorems/OneVirtualShare.hence) can be built and verified. Its shares never lose value. Is it safe to deposit? Suppose that all others only deposit:
+[This vault](../../tests/core/theorems/OneVirtualShare.hence) can be built and verified. Its shares never lose value. Is it safe to deposit?
 
 ```lean
 /-- If all others only deposit, nobody takes out more than they have paid. -/
-theorem no_inflation : ∀ h : Life Vault.spec, ∀ G : Group,
-    (∀ c ∈ h.others G, c.method = "deposit") → h.gain G h.now.asset ≤ 0 := by sorry
+theorem no_inflation : NoInflation Vault asset deposit (10^6) := by auto_hence
 ```
 
-`sorry` says that you have no proof. The search still looks for a counterexample:
+`asset` is the field with the token, and `deposit` the method that the others may call, fewer than 10^6 times. The answer is **false**:
 
 ```text
 This history breaks it:
   for G = Alice
   Alice creates OneVirtualShare(token = asset)  (line 48)
-  1. Alice calls deposit(amount = 7) and gets 7  (line 16)
+  1. Alice calls deposit(amount = 9) and gets 9  (line 16)
   2. Alice calls gain(amount = 1)  (line 39)
   3. Bob calls deposit(amount = 2) and gets 1  (line 16)
   4. Bob calls deposit(amount = 2) and gets 1  (line 16)
-  5. Alice calls redeem(units = 7) and gets 9  (line 28)
+  5. Alice calls redeem(units = 9) and gets 11  (line 28)
   broken: Alice has gained 1 of asset. The statement allows no gain
 ```
 
-This is the inflation attack. After call 2 a share costs more than 1, so each deposit of 2 buys one share only, and the rest of it goes to all shares. Alice paid 8 and took out 9. Bob paid 4, and his two shares would pay 2.
+This is the inflation attack. After call 2 a share costs more than 1, so each deposit of 2 buys one share only, and the rest of it goes to all shares. Alice paid 10 and took out 11. Bob paid 4, and his two shares would pay 2.
 
-The certificate of this vault is correct all the same: the bytecode does what the source says. The mistake is in the source. More virtual shares make the attack a loss for the attacker.
+The certificate of this vault is correct all the same: the bytecode does what the source says. The mistake is in the source.
+
+[RepairedVault](../../tests/core/theorems/TokenVault.hence) counts 10^6 shares that belong to nobody. They take most of what the attacker pays in. The same theorem about it is **proved**:
+
+```lean
+/-- The same with 10^6 virtual shares. -/
+theorem repaired : NoInflation RepairedVault asset deposit (10^6) := by auto_hence
+```
+
+## A statement of your own
+
+`NoArbitrage` and `NoInflation` are short forms. Written out, `no_inflation` says:
+
+```lean
+theorem no_inflation : ∀ h : Life Vault.spec, ∀ G : Group,
+    (∀ c ∈ h.others G, c.method = "deposit") → (h.others G).length < 10^6 → h.gain G h.now.asset ≤ 0 := by sorry
+```
+
+`sorry` says that you have no proof. The search still looks for calls that break the statement.
 
 ## The words
 
@@ -94,8 +111,13 @@ The certificate of this vault is correct all the same: the bytecode does what th
 | `G : Group` | Some accounts that act together |
 | `h.others G` | The calls of everybody else |
 | `h.gain G token` | What the group has received of a token in calls of this contract, less what it has paid |
+| `h.gainAfter n G token` | The same for the calls after the first `n`. `NoArbitrage` uses it |
 
 `h.gain` counts what the contract asks a token to move. That is what people really get **if the token is honest**: it moves exactly this amount and takes no fee.
+
+The contract itself never counts as a member of the group, also if its address is in `G`.
+
+A contract with a method that has [`during`](../reference/calls.md) has no `h.gain` yet, because it would have to count the calls that arrive while it waits. `c.inside` lists them. Lean then says that it cannot find an instance of `OneCallAtATime`.
 
 ## From the specification to the bytecode
 
@@ -153,10 +175,10 @@ theorem never (h : Life Vault.spec) (low : h.now.assets < 3) (high : 5 < h.now.a
 For an open theorem the report says how much was tried:
 
 ```text
-no counterexample among 2896 histories with up to 10 calls by 3 callers, 129068 calls tried, 20 s on 2 threads, which does not show that it is true
+no counterexample among 2824 histories with up to 10 calls by 3 callers, 125123 calls tried, 20 s on 2 threads, which does not show that it is true
 ```
 
-This line is from the vault above, which is broken. Two searches for 20 seconds missed the attack, and four found it. The command starts one on each processor. So give an open theorem more time, as in `hence theorem --search 120`. Calls that were found once stay in the report until you change the file or the contract.
+The search tries calls at random and can miss a mistake. In a test with 20 different random numbers and a single search of 20 seconds each, it found the attack on the vault 18 times. Statements about loans with interest need much longer. The command starts one search on each processor. So give an open theorem more time, as in `hence theorem --search 120`. Calls that were found once stay in the report until you change the file or the contract.
 
 The search uses tokens that are honest, at most ten calls and three people. It does not look for attacks with a token that lies, or that go through a second contract.
 
