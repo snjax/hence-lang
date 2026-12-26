@@ -1,9 +1,9 @@
 interface ERC20 { transfer(to: address, amount: UInt): bool transferFrom(from: address, to: address, amount: UInt): bool }
 contract ProductPool {
   endpoint Coin using ERC20
-  entity Provider(owner: address) { units: UInt }
+  entity Provider(owner: address) { units: uint256 }
   state first, second: Coin
-  state x, y, shares: UInt
+  state x, y, shares: uint256
   invariant sum(Provider.units) = shares
   invariant first != second
   invariant x == 0 || y > 0
