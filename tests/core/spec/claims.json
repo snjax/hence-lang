@@ -1768,6 +1768,10 @@
   "6 proved",
   "7 proved"
  ],
+ "tests/core/small/TwoTables.hence": [
+  "7 refuted",
+  "8 proved"
+ ],
  "tests/core/small/Uneven.hence": [
   "10 proved",
   "11 proved",
