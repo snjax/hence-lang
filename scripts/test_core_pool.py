@@ -398,10 +398,12 @@ def lend(node, vault, client, thief, pool, calls):
         assert w.call(people[0], t, "plan", mode)
         assert w.call(people[1], v, "borrow", t, 10**15) == fine, f"a borrower in mode {mode}"
         assert w.call(people[1], v, "unitsOf", people[0]), "the lock stays closed"
-    # The pool declares no window, so even its views are closed during a transfer.
-    a = w.deploy(people[0], *pool, t, t, t, 100, 4*10**6, 5*10**9)
+    # The pool declares no window, so even its views are closed during a transfer. It wants three different tokens.
+    coins = [t, *(w.deploy(people[0], *thief) for _ in range(2))]
+    a = w.deploy(people[0], *pool, *coins, 100, 4*10**6, 5*10**9)
     for mode, funds, trades in ((0, True, True), (1, False, False), (2, False, False), (3, True, False), (0, True, True)):
-        w.call(people[0], t, "plan", mode)
+        for coin in coins:
+            w.call(people[0], coin, "plan", mode)
         assert w.call(people[1], a, "fund", 10**20, 10**8, 10**8) == funds, f"funding with mode {mode}"
         assert w.call(people[1], a, "exchange", 0, 1, 10**18, 0) == trades, f"a trade with mode {mode}"
         assert w.call(people[1], a, "balances", 0)
