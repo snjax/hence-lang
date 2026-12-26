@@ -32,6 +32,17 @@ def reasons(rows):
             yield f"  {place(r)}: {r['condition']}" if r["line"] else f"  {r['condition']}"
 
 
+def slots(found):
+    """Which fields share a storage slot, or why none does although the compiler can do that."""
+    storage = found["storage"]
+    if storage.get("shared"):
+        yield f"Fields that share a slot: {'; '.join(map(', '.join, storage['shared']))}."
+    if found["upgradeable"] or found["upgrade"]:
+        yield "Each field has a slot of its own, since an upgrade cannot take over shared slots yet."
+    elif "apart" in storage:
+        yield f"Each field has a slot of its own. Where fields share a slot, a proof stays open: {', '.join(storage['apart']) or 'not in a method'}."
+
+
 def report(found, package):
     """The lines about a verified package."""
     yield f"Verified  {package}"
@@ -109,9 +120,7 @@ def report(found, package):
                     f"that is at most {found['storage']['bound']}.",
                     "hashes counts what others ever compute. gas adds up what all calls of the contracts of this certificate use, and the gas",
                     "limits of their creations.",
-                    *([f"Fields that share a slot: {'; '.join(map(', '.join, found['storage']['shared']))}."] if found["storage"].get("shared") else []),
-                    *([f"Each field has a slot of its own. Where fields share a slot, a proof stays open: {', '.join(found['storage']['apart']) or 'not in a method'}."]
-                      if "apart" in found["storage"] else []))
+                    *slots(found))
     yield from item("Accepted without a proof in the kernel of Lean",
                     f"{len(found['solvers'])} answers of Z3 or cvc5 and {len(found['native'])} results of compiled Lean code. --json names them.",
                     *["The engine ran as machine code, made by the C compiler that ships with Lean. --tactics interpreted does without it."] * (found["tactics"] == "compiled"))

@@ -18,6 +18,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT)]
 import core
+import core_explain
 import core_solvers
 
 SHARED = """contract Shared {
@@ -41,6 +42,19 @@ VERSIONED = """contract Versioned {
   state open: bool
   constructor() { keeper = caller }
   external turn() { open = !open }
+}
+"""
+NEXT = """import "Versioned.hence"
+contract Next {
+  upgrade from Versioned {
+    count = 0
+    keeper = old.keeper
+    open = old.open
+  }
+  state open: bool
+  state count: uint64
+  state keeper: address
+  external turn() { open = !open count += 1 }
 }
 """
 GROUPS = """
@@ -111,6 +125,43 @@ class Apart(unittest.TestCase):
         """The next version finds each field where the old one had it, whatever the compiler does with other contracts."""
         self.assertEqual(self.build(VERSIONED, None), ("apart", [False], ""))
 
+    def test_the_next_version_reads_the_places_out_of_the_old_package(self):
+        """It follows them where they are, and does not build on a package whose fields share a slot."""
+        def slots(package):
+            return {f["fields"][0]["name"]: f["slot"] for f in json.loads((package / "hints.json").read_text())["families"]}
+
+        def following(change):
+            with TemporaryDirectory() as tmp:
+                old, new, one, two = (Path(tmp) / x for x in ("Versioned.hence", "Next.hence", "one", "two"))
+                old.write_text(VERSIONED)
+                new.write_text(NEXT)
+                core.build(old, one, core.BLOCK)
+                hints = json.loads((one / "hints.json").read_text())
+                change({f["name"]: f for f in hints["families"]})
+                (one / "hints.json").write_text(json.dumps(hints))
+                core.build(new, two, core.BLOCK, [(old, one)])
+                return slots(one), slots(two)
+
+        def exchanged(old):
+            old["keeper"]["slot"], old["open"]["slot"] = old["open"]["slot"], old["keeper"]["slot"]
+
+        def shared(old):
+            old["keeper"].update(slot=old["open"]["slot"], fields=[old["keeper"]["fields"][0] | {"shift": 1, "bits": 160}])
+
+        real, core.verify = core.verify, lambda *_, **__: {"methods": [], "example": None, "storage": {}}
+        try:
+            places = []
+            for change in (lambda old: None), exchanged:
+                before, after = following(change)
+                places.append(before)
+                self.assertEqual({x: after[x] for x in before}, before)
+                self.assertNotIn(after["count"], before.values())
+            self.assertNotEqual(*places)
+            with self.assertRaisesRegex(core.Rejected, "an upgrade of packed storage is not supported yet"):
+                following(shared)
+        finally:
+            core.verify = real
+
     def test_the_fields_of_a_slot_are_the_same_in_every_run(self):
         """Python goes through a set in another order in each process."""
         runs = {subprocess.run([sys.executable, "-B", "-c", GROUPS], cwd=ROOT, env=os.environ | {"PYTHONHASHSEED": str(seed)}, text=True,
@@ -120,6 +171,14 @@ class Apart(unittest.TestCase):
     def test_the_report_names_the_fields_of_a_slot(self):
         at = lambda entry, field, shift: dict(entry=entry, field=field, shift=shift)
         self.assertEqual(core.together({"high": at(0, 0, 128), "alone": at(0, 1, 0), "low": at(0, 0, 0)}), [["low", "high"]])
+
+    def test_the_report_says_why_no_slot_is_shared(self):
+        said = lambda storage, **more: " ".join(core_explain.slots({"storage": storage, "upgradeable": None, "upgrade": None} | more))
+        self.assertEqual(said({"shared": [["low", "high"]]}), "Fields that share a slot: low, high.")
+        self.assertIn("a proof stays open: put(uint128)", said({"shared": [], "apart": ["put(uint128)"]}))
+        for key in ("upgradeable", "upgrade"):
+            self.assertIn("an upgrade cannot take over shared slots yet", said({"shared": []}, **{key: {"method": "next()"}}))
+        self.assertEqual(said({"shared": []}), "")
 
     def test_without_shared_words_there_is_one_proof(self):
         self.assertEqual(self.build(ALONE, [{"goal": "first"}]), ("first", [False], ""))

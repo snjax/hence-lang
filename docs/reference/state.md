@@ -223,7 +223,7 @@ Meaning: none, the reader joins the declarations. See [`inherited`](../../Hence/
 
 ## Where the values are stored
 
-The source never names a slot. The compiler can put several small fields into one slot. If a proof stays open that way, it gives each field a slot of its own, and the report says so. If an invariant determines a field from others, as in `free + used == 10000`, the compiler may store no value for it and compute it wherever it is read. Neither changes what the contract does.
+The source never names a slot. The compiler can put several small fields into one slot. If a proof stays open that way, it gives each field a slot of its own, and the report says so. The same holds for a contract that can be [upgraded](upgrades.md) and for its next version: an upgrade cannot take over shared slots yet. If an invariant determines a field from others, as in `free + used == 10000`, the compiler may store no value for it and compute it wherever it is read. Neither changes what the contract does.
 
 A program that reads the storage directly finds the places in `hints.json` of the package: `places` names the entry of each field, and `layout` the slots of the entries. Where fields share a slot, `shift` is the lowest bit of a field. Its value reaches up to the next field in this slot, and the bits above the last field are zero. The certificate says that the fields have these places, and that no call changes any other storage of the contract. The report lists the fields without a place under `computed`.
 
