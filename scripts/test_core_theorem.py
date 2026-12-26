@@ -120,6 +120,14 @@ FORGED = {
     "a compiled function of another definition": (
         "assumed", "import Lean\nopen Lean\ndef one (_ : Nat) : Nat := 1\n@[noinline] opaque zero (_ : Nat) : Nat := 0\n@[implemented_by one] opaque hidden (_ : Nat) : Nat := 0\n"
                    "theorem forged : hidden 0 = 1 := by native_decide\n"),
+    "code of the engine that is not that of the definition": (
+        "assumed", "import Hence.Core.Refute.Command\nopen Hence.Core Refute\n"
+                   "def nothing : Hence.Core.Spec := {name := \"\", creation := {name := \"\", body := .stop}}\n"
+                   "def wrong : Story := {creator := {self := 2^200, sender := 1}, args := [], first := [], entries := []}\n"
+                   "def one : Nat := wrong.guess (p := nothing) 0 fun _ => 1\n"
+                   "theorem bad : wrong.good nothing = false := by native_decide\n"
+                   "theorem by_code : one = 1 := by native_decide\n"
+                   "theorem forged : 0 = 1 := by have := by_code; simp_all [one,Story.guess,bad]\n"),
     "a name that the compiler prefers": (
         "refused", "def zero._unsafe_rec (_ : Nat) : Nat := 1\ndef zero (_ : Nat) : Nat := 0\ntheorem forged : zero 0 = 1 := by native_decide\n"),
     "a name of a function of the compiler": (

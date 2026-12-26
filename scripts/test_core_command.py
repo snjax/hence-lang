@@ -372,10 +372,10 @@ class Command(unittest.TestCase):
         real = core.lean
 
         def failed(kind, *answer, progress=""):
-            def lean(*args):
+            def lean(*args, folders=()):
                 file = next((str(x).partition("=")[2] for x in args if "core.progress=" in str(x)), None)
                 if not file:    # not the certificate
-                    return real(*args)
+                    return real(*args, folders=folders)
                 Path(file).write_text(progress)
                 return answer
             with patch.object(core, "lean", lean), patch.object(core, "memory", 8), self.assertRaises(kind) as caught, \

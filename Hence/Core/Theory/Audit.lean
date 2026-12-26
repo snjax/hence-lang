@@ -184,13 +184,37 @@ partial def uncompiled (env : Environment) (isMine : Name → Bool) (n : Name) :
     modify fun (seen,out) => (seen,out.push n)
   | none => return
 
-/-- The value of `e` with functions that are compiled now. `done` are those that have been. -/
-def evaluate (isMine : Name → Bool) (done : IO.Ref NameSet) (e : Expr) : MetaM (Except String Bool) := do
-  let (_,(_,todo)) := (e.getUsedConstants.forM (uncompiled (← getEnv) isMine)).run (← done.get,#[])
+/-- A function of the engine behind these names whose code was not compiled from its definition. The searches have such ones,
+since they are fast and prove nothing. A result that needs one says nothing about the definition, and with both a user could
+prove everything. The replacements in the library of Lean belong to its compiler. `clean` are names without one. -/
+partial def replaced (env : Environment) (isMine : Name → Bool) (clean : NameSet) (names : Array Name) : Except Name NameSet :=
+  names.foldlM go clean
+where
+  go (seen : NameSet) (n : Name) : Except Name NameSet := do
+    if seen.contains n then return seen
+    let engine := (env.getModuleIdxFor? n).any fun i => env.header.moduleNames[i.toNat]!.getRoot == `Hence
+    unless isMine n || engine do return seen
+    if engine && ((Compiler.getImplementedBy? env n).isSome || isExtern env n) then throw n
+    let some c := env.find? n | return seen
+    if c.isTheorem then return seen
+    let used := ((c.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]
+    used.foldlM go (seen.insert n)
+
+/-- What the check has done already: the functions that it has compiled, and those whose code is that of their definition. -/
+structure Done where
+  compiled : NameSet := {}
+  clean : NameSet := {}
+
+/-- The value of `e` with functions that are compiled now. -/
+def evaluate (isMine : Name → Bool) (done : IO.Ref Done) (e : Expr) : MetaM (Except String Bool) := do
+  match replaced (← getEnv) isMine (← done.get).clean e.getUsedConstants with
+  | .error n => return .error s!"the code of {n} is not that of its definition"
+  | .ok clean => done.modify ({· with clean})
+  let (_,(_,todo)) := (e.getUsedConstants.forM (uncompiled (← getEnv) isMine)).run ((← done.get).compiled,#[])
   try
     for n in todo do
       compile n
-      done.modify (·.insert n)
+      done.modify fun d => {d with compiled := d.compiled.insert n}
   catch x => return .error (← x.toMessageData.toString)
   Tactic.Trust.again e
 
@@ -200,7 +224,7 @@ inductive Ground where
   | other (why : String)
 
 /-- What an axiom is, checked now. -/
-def ground (isMine : Name → Bool) (done : IO.Ref NameSet) (a : Name) : MetaM Ground := do
+def ground (isMine : Name → Bool) (done : IO.Ref Done) (a : Name) : MetaM Ground := do
   if logic.contains a then return .logic
   if a == ``sorryAx then return .sorry
   let type := (← getConstInfo a).type
@@ -279,7 +303,7 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
   let mine := files.constants.toList.map (·.1) |>.filter env.contains
   let home : Std.HashMap Name Name := files.modules.foldl (fun s (m,ns) => ns.foldl (·.insert · m) s) {}
   let sources := sources env mine
-  let (known,done) := (← IO.mkRef ({} : Std.HashMap Name Ground),← IO.mkRef {})
+  let (known,done) := (← IO.mkRef ({} : Std.HashMap Name Ground),← IO.mkRef ({} : Done))
   let mut rows := #[]
   let direct := mine.filter fun n => match env.find? n with
     | some info => info.getUsedConstantsAsSet.contains ``sorryAx
