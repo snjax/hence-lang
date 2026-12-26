@@ -230,7 +230,7 @@ After `except` stand methods of the contract that is extended.
 + contract A extends B except (f) { state x: UInt }
 ```
 
-### `end of file: expected a word`
+### `end of file: expected a declaration`
 
 A brace is not closed. The line is the last one of the file, and the open brace can be far above it.
 
@@ -336,7 +336,7 @@ The word belongs to the language. [All words](reference/index.md) has the list.
   }
 ```
 
-### `expected a word`
+### `expected a name`
 
 A type is one word, if needed with a list in brackets behind it. No parentheses stand around it.
 
@@ -1257,20 +1257,6 @@ In `external f(to) = move(caller)` the names are the last parameters of the tran
   }
 ```
 
-### `name the chosen number with let first`
-
-`min ?` and `max ?` give a value a name first. The next statement uses it.
-
-```diff
-  contract A {
-    external view root(n: UInt): UInt {
--     return max ? { 1 >= 0 }
-+     let r = max ? { r * r <= n }
-+     return r
-    }
-  }
-```
-
 ### `name the unknown with let first`
 
 A search ends in a `let`, and the field gets the value from there.
@@ -1288,7 +1274,7 @@ A search ends in a `let`, and the field gets the value from there.
 
 ### `a search with ? cannot stand inside of an expression. It is a statement of its own in the body of a method or transition, such as let x = max ? { … }, and the expression then uses x`
 
-The search is a statement of its own, and the formula uses its name.
+The search is a statement of its own, and the formula or the `return` uses its name.
 
 ```diff
   contract A {

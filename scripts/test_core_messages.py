@@ -125,7 +125,8 @@ UNSEEN = {text: reason for reason, texts in {
         "too many files", "expression is too long", "transitions are nested too deeply", "an expression that is nested too deeply",
         "the versions of … have no first one"],
     "the reader has read these forms already, so its next part cannot meet them": [
-        "unknown operator …", "expected a return", "misplaced return", "one type for several values"],
+        "unknown operator …", "expected a return", "misplaced return", "one type for several values",
+        "name the chosen number with let first"],
     "the compiler gets only what the reader accepts, and the reader refuses this": [
         "strings are supported in state, arguments and results of methods only", "ABI type … is not supported by the stock lowering",
         "unknown step …", "line …: … never returns", "line …: one arm of a branch ends inside an inlined transition",
