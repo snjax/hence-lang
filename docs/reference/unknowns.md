@@ -121,7 +121,7 @@ contract Loan {
 }
 ```
 
-The invariants take no part in the choice. If the number can break one, the build refuses the contract. A line `invariant c` inside of the method is another way to write the same condition for a field with a bare `?`.
+The invariants take no part in the choice. If the number can break one, the build refuses the contract.
 
 For a field of a record use a `let`: `let n = max ? { … }` and then `me.units = n`.
 

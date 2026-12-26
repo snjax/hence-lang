@@ -37,7 +37,7 @@ You did not write this limit. It follows from the type of the field, and the lis
 contract Counter {
   state count: uint256
 
-  event Added(indexed address, UInt)
+  event Added(address, UInt)
   error TooMuch(UInt)
 
   external add(n: UInt) {
@@ -128,7 +128,7 @@ The rule is an equation now, so it leaves only one possible value for `free` onc
 contract Points {
   entity Member(owner: address) { points: uint256 }
   state total: uint256
-  invariant sum(Member.points) = total
+  invariant sum(Member.points) == total
 
   external earn(n: UInt) {
     Member(caller).points += n
@@ -156,7 +156,7 @@ A new method that forgets the total is refused:
 contract Points {
   entity Member(owner: address) { points: uint256 }
   state total: uint256
-  invariant sum(Member.points) = total
+  invariant sum(Member.points) == total
 
   external earn(n: UInt) {
     Member(caller).points += n
@@ -181,7 +181,7 @@ spend(uint256), line 11, success 3.3
 contract Jar {
   entity Saver(owner: address) { balance: uint256 }
   state held: uint256
-  invariant sum(Saver.balance) = held
+  invariant sum(Saver.balance) == held
 
   external payable put() {
     Saver(caller).balance += paid
@@ -258,7 +258,7 @@ contract Pool {
 
   entity Member(owner: address) { shares: UInt }
   state assets, supply: UInt
-  invariant sum(Member.shares) = supply
+  invariant sum(Member.shares) == supply
   invariant assets <= LIMIT && supply <= LIMIT
   invariant nondecreasing((assets + 1) / (supply + 1))
 
@@ -294,7 +294,7 @@ contract Pool {
 
   entity Member(owner: address) { shares: UInt }
   state assets, supply: UInt
-  invariant sum(Member.shares) = supply
+  invariant sum(Member.shares) == supply
   invariant assets <= LIMIT && supply <= LIMIT
   invariant nondecreasing((assets + 1) / (supply + 1))
 
@@ -379,7 +379,7 @@ contract Deposit {
   entity Saver(owner: address) { balance: uint256 }
   state asset: Asset
   state held: uint256
-  invariant sum(Saver.balance) = held
+  invariant sum(Saver.balance) == held
 
   constructor(token: Asset) { asset = token }
 

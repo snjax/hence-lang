@@ -211,19 +211,32 @@ Inputs      = "(" [ Input { "," Input } [ "," ] ] ")" .
 Input       = [ name ":" ] [ "indexed" ] Type .
 ```
 
-An event lists the types of its values. Names are allowed and appear in `abi.json`. `indexed` marks the values that a program can search for, at most three:
+An event lists the types of its values. Names are allowed and appear in `abi.json`:
 
 <!-- around: contract A {
 HERE
   external f(to: address, n: UInt) { emit Paid(caller, to, n) }
 } -->
 ```hence part
-event Paid(from: indexed address, to: indexed address, amount: UInt)
+event Paid(from: address, to: address, amount: UInt)
 ```
 
-* **If nothing is marked, the first three addresses are indexed.** `event Paid(address, address, UInt)` has the same encoding as the line above.
-* **If the `abi` section lists the event, only that line counts.** Without `indexed` in it, nothing is indexed.
-* **An indexed value has to fit into one word.** Of a longer one the log would keep only a hash.
+**The first three addresses are indexed.** Programs can search the logs of the chain for an indexed value, such as all payments to one address.
+
+To index other values, write the event with its ABI types into the `abi` section, and `indexed` in front of up to three of them. Then only this line counts, and an address without the word is not indexed either:
+
+<!-- around: contract Market {
+  event Listed(UInt, address, UInt)
+HERE
+  external list(id: UInt, price: UInt) { emit Listed(id, caller, price) }
+} -->
+```hence part
+abi {
+  event Listed(indexed uint256, indexed address, uint256)
+}
+```
+
+An indexed value has to fit into one word. Of a longer one the log would keep only a hash.
 
 [Methods](methods.md#events) describes `emit`.
 

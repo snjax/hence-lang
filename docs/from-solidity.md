@@ -49,7 +49,7 @@ contract Bank {
   entity Client(who: address) { balance: uint256 }
   state owner: address
   state held, fees: uint256
-  invariant sum(Client.balance) = held
+  invariant sum(Client.balance) == held
 
   error NotOwner()
 

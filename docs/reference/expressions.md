@@ -176,8 +176,6 @@ They have the same value everywhere in a method, also behind a call to another c
 
 `caller` can be a contract. The language has no word for the account that signed the transaction, for the number of the block, or for the ether and the code of another account.
 
-`msg.sender`, `msg.value` and `block.timestamp` are other words for the first three.
-
 `caller`, `paid` and `now` are free as names. If you call a value of your own `paid`, the word means your value there.
 
 Meaning: [`Ctx`](../../Hence/Core/Spec/Flow.lean) has the five values.

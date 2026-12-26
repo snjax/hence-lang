@@ -8,7 +8,7 @@ contract Tickets {
   entity Guest(owner: address) { tickets: UInt }
   state sold, left: UInt
   invariant sold + left == 1000
-  invariant sum(Guest.tickets) = sold
+  invariant sum(Guest.tickets) == sold
 
   event Bought(address, UInt)
   error SoldOut(UInt)
@@ -105,7 +105,7 @@ Credits and debits of one field add up, also if two names mean the same record. 
 contract Token {
   entity Holder(owner: address) { balance: UInt }
   state supply: UInt
-  invariant sum(Holder.balance) = supply
+  invariant sum(Holder.balance) == supply
   invariant supply <= 10^30
 
   constructor() {
@@ -316,7 +316,7 @@ A `transition` gives a name to statements that several methods share. Its parame
 contract Members {
   entity Member(owner: address) { units: UInt }
   state issued: UInt
-  invariant sum(Member.units) = issued
+  invariant sum(Member.units) == issued
   invariant issued <= 10^12
 
   transition move(from: Member, to: Member, units: UInt) {
@@ -364,7 +364,7 @@ Receive     = "receive" "(" ")" Block .
 contract Jar {
   entity Giver(owner: address) { given: uint256 }
   state total: uint256
-  invariant sum(Giver.given) = total
+  invariant sum(Giver.given) == total
 
   receive() {
     Giver(caller).given += paid
@@ -383,7 +383,7 @@ Meaning: [`Spec.enter`](../../Hence/Core/Spec/Meaning.lean) chooses the method f
 
 | Statement | Page |
 | --- | --- |
-| `let n = max ? { … }`, `x = ?`, `invariant c` inside a method | [Unknown values](unknowns.md) |
+| `let n = max ? { … }`, `x = ?` | [Unknown values](unknowns.md) |
 | `call a.f(x)`, `receive n of token`, `pay n of token`, `send(to, n)`, `create Name(x)` | [Calls to other contracts](calls.md) |
 
 Meaning: none, each of these pages names its own.

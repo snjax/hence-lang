@@ -17,7 +17,7 @@ contract Counter {
   }
   state asset: Asset
   state held: uint256
-  invariant sum(Seller.stock) = held
+  invariant sum(Seller.stock) == held
 
   constructor(token: Asset) { asset = token }
 
@@ -55,7 +55,7 @@ Peer        = name [ ( "assumed" | "certified" ) name ] .
 | `state asset: Asset` | A field with such an address |
 | `external f(token: Asset)` | The caller chooses the contract. In the ABI this is an `address` |
 | `Asset(who)` | The same address, seen as an `Asset` |
-| `entity Market(id: address) using Feed { … }` | A record for each contract of this kind. `call m.price()` works for a record `m` |
+| `Asset(m)` | The same for a record `m` whose key is the address. So `entity Market(token: address)` can hold values for each token, and `Market(token)` finds the record of an `Asset` |
 
 An interface needs only the methods that you call. Mark those with `view` that change nothing. The EVM then forbids every change during the call. Mark those with `payable` that accept ether.
 

@@ -13,7 +13,7 @@ contract Registry {
   }
   relation allowed(Owner, Owner): bool
   state fee, total: uint256
-  invariant sum(Owner.names) = total
+  invariant sum(Owner.names) == total
 
   constructor(first: uint256) { fee = first }
 
