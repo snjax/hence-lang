@@ -881,13 +881,13 @@ private def attempt (x : Commit) (g : MVarId) (run := condition) : M Unit := do
     note x g none s!"the search stopped: {text}"
 
 /-- A rule still holds if it held before and depends only on tables without an update. -/
-theorem rests {us : List Update} {s t : Spec.State} {r : Rule} (ts : List String) (change : Changes us s t) (held : r.Holds s)
+theorem holds_untouched {us : List Update} {s t : Spec.State} {r : Rule} (ts : List String) (change : Changes us s t) (held : r.Holds s)
     (apart : (r.within ts && ts.all fun T => us.all (·.table != T)) = true) : r.Holds t := by
   simp only [Bool.and_eq_true,List.all_eq_true,bne_iff_ne] at apart
   exact Rule.holds_within (fun T m => funext fun ks =>
     (change.still (xs := []) (fun u mu e => absurd e (apart.2 T m u mu)) ks List.not_mem_nil).symm) apart.1 held
 
-/-- Proves a claim by `rests`, without a look at any number. Most commits change one table, and most invariants are about others. -/
+/-- Proves a claim by `holds_untouched`, without a look at any number. Most commits change one table, and most invariants are about others. -/
 private def untouched (x : Commit) (k : Nat) (us : List Expr) (g : MVarId) : MetaM Bool := g.withContext do
   if x.job.first then return false
   let mut written := []
@@ -901,7 +901,7 @@ private def untouched (x : Commit) (k : Nat) (us : List Expr) (g : MVarId) : Met
   let list := (← inferType claimed).getArg! 0
   let one ← mkAppM ``Option.some #[toExpr x.claim]
   let hit ← mkExpectedTypeHint (← mkEqRefl one) (← mkEq (← mkAppM ``GetElem?.getElem? #[list,mkNatLit k]) one)
-  let part ← mkAppM ``rests #[toExpr ts,change,← mkAppM ``claim_at #[claimed,mkNatLit k,toExpr x.claim,hit]]
+  let part ← mkAppM ``holds_untouched #[toExpr ts,change,← mkAppM ``claim_at #[claimed,mkNatLit k,toExpr x.claim,hit]]
   let apart ← mkExpectedTypeHint (← mkEqRefl (.const ``Bool.true [])) (← inferType part).bindingDomain!
   g.assign (← mkExpectedTypeHint (.app part apart) (← g.getType))
   return true
@@ -1243,7 +1243,7 @@ def restful (name : Name) (spec : Core.Spec) (p : Expr) (r : Rule) (line : Nat) 
     mkForallFVars #[s] (← mkArrow (← mkAppM ``Valid #[p,s]) (← mkAppM ``Rule.Holds #[s,toExpr r]))
   let goal ← mkFreshExprSyntheticOpaqueMVar type
   let run : TacticM Found := do
-    let [g] ← (← getMainGoal).applyConst ``rests | throwError "rests"
+    let [g] ← (← getMainGoal).applyConst ``Spec.rests | throwError "rests"
     let (s,g) ← g.intro `s
     let (_,g) ← g.introN 3 [`cover,`change,`valid]
     let found := (← (attempt {job := k, line, claim := {line,rule := r}, s := .fvar s, t := .fvar s} g : M Unit).run {}).2
