@@ -179,8 +179,10 @@ def unknown(rng, condition):
 
 
 def opened(rng):
-    """The methods that stay open during a call or a payment."""
-    names = rng.sample(["repay", "to", "pay"], rng.randint(1, 2)) if rng.random() < .3 else []
+    """The methods that stay open during a call or a payment, None for all."""
+    if rng.random() < .1:
+        return ["during", "any"], None
+    names = rng.sample(["repay", "to", "pay", "any", "receive"], rng.randint(1, 2)) if rng.random() < .3 else []
     return ["during", "(", *", ".join(names).replace(",", " ,").split(), ")"] if names else [], names
 
 

@@ -1455,10 +1455,9 @@ def Record.play (p : Core.Spec) (x : Record) : Option Result :=
   | .enter i => x.enter p i
   | .reenter w i =>
     let no := Seat.failed {store := x.store, choices := x.choices, calls := x.calls} .empty
-    match w, i with
-    | some (_,ms), .method sig _ =>
-      if (p.methods.find? (·.canonical == sig)).any (ms.contains ·.name) then x.enter p i else no
-    | _, _ => no
+    match w with
+    | some (_,ms) => if (p.found i).any (ms.contains ·.name) then x.enter p i else no
+    | none => no
 
 def Result.same : Result → Result → Bool
   | .done l vs logs, .done l' vs' logs' => l.same l' && vs = vs' && logs = logs'
@@ -1514,17 +1513,10 @@ theorem replays_sound {p : Core.Spec} {x : Record} (h : x.replays p = true) : (x
     dsimp only at e ⊢
     unfold Spec.reenter
     split at e
-    · next l ms sig args =>
-      dsimp only [Option.map_some]
+    · dsimp only [Option.map_some]
       split at e
       · next ok => rw [ite_eq_left ok]; exact enter_play e
       · next ok => rw [ite_eq_right ok]; exact Seat.failed_sound e
-    · next other =>
-      split
-      · next w' sig args hw _ =>
-        cases w with
-        | none => cases hw
-        | some w => obtain ⟨l,ms⟩ := w; exact absurd rfl (other l ms sig args rfl)
-      · exact Seat.failed_sound e
+    · exact Seat.failed_sound e
 
 end Hence.Core.Spec

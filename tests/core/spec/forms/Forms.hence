@@ -35,7 +35,11 @@ contract Forms extends Base {
     allowed(caller, b,) = true
   }
   external view both() { return (list[left], list[right],) }
-  external payable open(n: UInt) { create Small(n) value paid }
+  external payable open(n: UInt) { create Small(n) value paid else "no child" }
+  external leave(b: Counted) {
+    let n = call b.size() else Lost(1)
+    send(caller, n) during (visit,) else "refused"
+  }
   external look(b: Counted): UInt { return call b.size() }
 
   abi {

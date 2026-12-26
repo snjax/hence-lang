@@ -10,7 +10,7 @@ variable {P : Package} {T : String} {me : Address}
 
 /-- The methods `r` do not write the table, and their calls open no others. -/
 private def Shuts (P : Package) (r : List String) (T : String) : Prop :=
-  ∀ m ∈ P.spec.methods, m.name ∈ r → (∀ n ∈ m.body.during, n ∈ r) ∧ m.body.spares T = true
+  ∀ m ∈ P.spec.methods ++ P.spec.receive.toList, m.name ∈ r → (∀ n ∈ m.body.during, n ∈ r) ∧ m.body.spares T = true
 
 private theorem turn_shut {r : List String} (h : Shuts P r T) {ms : List String} (inside : ∀ n ∈ ms, n ∈ r)
     (s : Spec.State) (c : Spec.Ctx) (i : Spec.Input) :
@@ -18,16 +18,23 @@ private theorem turn_shut {r : List String} (h : Shuts P r T) {ms : List String}
   unfold Package.turn Spec.reenter
   dsimp only
   split
-  · next w sig args e =>
-    cases e
-    split
-    · next named =>
-      unfold Spec.enter; dsimp only
+  · next named =>
+    unfold Spec.found at named
+    unfold Spec.enter
+    split at named
+    · dsimp only
       split
       · next m e =>
         rw [e] at named
-        have ⟨open_,spares⟩ := h m (List.mem_of_find?_eq_some e) (inside _ (by simpa using named))
-        exact ⟨Spec.Method.same spares s args,Spec.Method.within open_ s args⟩
+        have ⟨open_,spares⟩ := h m (List.mem_append_left _ (List.mem_of_find?_eq_some e)) (inside _ (by simpa using named))
+        exact ⟨Spec.Method.same spares s _,Spec.Method.within open_ s _⟩
+      · exact ⟨trivial,trivial⟩
+    · dsimp only
+      split
+      · next m e =>
+        rw [e] at named
+        have ⟨open_,spares⟩ := h m (List.mem_append_right _ (by simp [e])) (inside _ (by simpa using named))
+        exact ⟨Spec.Method.same spares s _,Spec.Method.within open_ s _⟩
       · exact ⟨trivial,trivial⟩
     · exact ⟨trivial,trivial⟩
   · exact ⟨trivial,trivial⟩

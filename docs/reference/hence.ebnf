@@ -109,10 +109,12 @@ Let         = "let" ( name [ ":" Type ] "=" Value
 Change      = Place ( ( "=" | "+=" | "-=" ) Value | "=" Unknown [ "{" Expression "}" ] ) .
 Unknown     = [ "min" | "max" ] "?" .
 
-Require     = "require" ( Expression | Call ) [ "else" ( string | "invalid" | name Arguments ) ] .  // The else of a call here is the require's
+Require     = "require" ( Expression | Asked ) [ "else" ( string | "invalid" | name Arguments ) ] .
 Use         = TransitionName Arguments .
-Call        = "call" Place "." name Arguments [ "value" Expression ] [ During ] [ Reason ] .
-During      = "during" Names .
+Asked       = "call" Place "." name Arguments [ "value" Expression ] [ During ] .
+During      = "during" ( "any" | "(" [ Open { "," Open } [ "," ] ] ")" ) .
+Open        = name | "receive" .
+Call        = Asked [ Reason ] .
 Create      = "create" name Arguments [ "value" Expression ] [ Reason ] .
 Reason      = "else" ( string | "its" "reason" | "invalid" | name Arguments ) .
 Payment     = ( "send" "(" Expression "," Expression ")" [ "with" number "gas" ]

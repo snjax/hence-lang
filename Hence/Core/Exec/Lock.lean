@@ -16,9 +16,8 @@ namespace Exec
 
 /-- The values of the lock at which this way into the code is open. -/
 def Way.doors (P : Package) (w : Way) : List Nat :=
-  0 :: match w.method? with
-  | some m => (P.windows.map (·.1)).filter fun v =>
-      (P.windows.lookup v).any fun ms => (P.spec.methods.find? (·.canonical == m.canonical)).any (ms.contains ·.name)
+  0 :: match w.runs P.spec with
+  | some m => (P.windows.map (·.1)).filter fun v => (P.windows.lookup v).any (·.contains m.name)
   | none => []
 
 def lockAt (g : Nat) : W := .tsel 0 (.lit g)

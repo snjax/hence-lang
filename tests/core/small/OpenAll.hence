@@ -1,0 +1,33 @@
+// VERIFIED
+// With `during any` a payment closes nothing, and `during (receive)` opens the method for plain ether. So whoever is paid
+// can send the ether straight back.
+contract OpenAll {
+  interface Ring { ring() }
+  endpoint Bell using Ring
+  relation owed(address): UInt
+  state total: UInt
+  invariant sum(owed) == total
+  invariant total <= 1000
+
+  receive() {
+    require total + paid <= 1000
+    owed(caller) += paid
+    total += paid
+  }
+  external take(n: UInt) {
+    owed(caller) -= n
+    total -= n
+    send(caller, n) during any
+  }
+  external back(n: UInt) {
+    owed(caller) -= n
+    total -= n
+    send(caller, n) during (receive)
+    require owed(caller) == n else "The ether did not come back"
+  }
+  external ring(bell: Bell) {
+    call bell.ring() during (receive, take)
+    return total
+  }
+  external view look(who: address): UInt = owed(who)
+}

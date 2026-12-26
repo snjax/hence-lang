@@ -156,7 +156,7 @@ class World:
         if target.running is not False:
             window = target.running and [rows(target.running[0]), target.running[1]]
             door = ["reenter", window, entry]
-            if not (window and method and method["name"] in window[1] and name != "receive"):
+            if not (window and method and method["name"] in window[1]):
                 method = None
         return self.enter(sender, address, method, args, value, door=door)
 

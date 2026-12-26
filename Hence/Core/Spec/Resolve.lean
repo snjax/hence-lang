@@ -86,6 +86,8 @@ structure Globals where
   abi : List External := []
   /-- Whether the contract accepts ether. -/
   ether : Bool := false
+  /-- The names of the methods that others can call. -/
+  entries : List String := []
 
 structure Scope where
   names : List (String × Val) := []
@@ -93,6 +95,13 @@ structure Scope where
   depth : Nat := 0
   /-- Names that ended with their block. They only serve a message. -/
   ended : List String := []
+
+/-- The methods that a call leaves open. -/
+def Globals.opened (g : Globals) : Option (List String) → M (List String)
+  | none => return g.entries
+  | some xs => do
+    for x in xs do unless g.entries.contains x do throw s!"there is no external method {x} that could stay open during the call"
+    return xs
 
 def fuel : Nat := 512
 
@@ -659,6 +668,7 @@ def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) (names 
       let some p := methods.find? fun p => p.name == f && p.inputs.length == args.length
         | throw s!"{type} has no method {f} with {counted args.length "argument"}"
       if m.view && !p.sig.view then throw s!"a view cannot call {f}"
+      let during ← g.opened during
       if m.view && !during.isEmpty then throw "a view needs no during, because the other views stay open anyway"
       if payment.isSome && !p.sig.payable then throw s!"{f} does not accept ether"
       let es ← g.arguments sc f p.inputs args
@@ -784,6 +794,7 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       let some shapes := g.events.lookup name | throw s!"unknown event {name}"
       return (.step line [] (.emit name (← g.arguments sc name shapes args)),sc,none)
     | .send line to amount gas during why =>
+      let during ← g.opened during
       writable
       let to ← g.cast ⟨.address,none⟩ (← g.expr sc to)
       return (.step line [] (.send (← to.one) (← (← g.expr sc amount).nat) gas during (← g.reason sc why)),sc,none)

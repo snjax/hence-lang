@@ -279,7 +279,7 @@ omit H in
 /-- During a call with a window an entry that finds its way open is an entry
 like any other. All others fail and return nothing. -/
 theorem doors_flow [Hash] {w : Way} {W : Spec.Window} {c : Spec.Ctx} {g : Nat}
-    (target : Abi.target P.spec σ.frame.data = w.method?) (guard : P.guard = some g) (taken : σ.tstore 0 g ≠ 0)
+    (target : w.Meets P.spec σ.frame.data) (guard : P.guard = some g) (taken : σ.tstore 0 g ≠ 0)
     (found : P.windows.lookup (σ.tstore 0 g) = some W.methods) :
     P.Opens (w.doors P) σ ∧ P.flow c (Abi.input P.spec σ.frame.data) (.busy (some W)) =
         P.spec.enter W.state c (Abi.input P.spec σ.frame.data) ∨
@@ -289,36 +289,40 @@ theorem doors_flow [Hash] {w : Way} {W : Spec.Window} {c : Spec.Ctx} {g : Nat}
   have listed : σ.tstore 0 g ∈ P.windows.map (·.1) := by
     obtain ⟨l,r,e,_⟩ := List.lookup_eq_some_iff.mp found
     rw [e]; simp
+  have named : σ.tstore 0 g ∈ w.doors P ↔ (w.runs P.spec).any (W.methods.contains ·.name) = true := by
+    unfold Way.doors
+    cases w.runs P.spec with
+    | none => simp [taken]
+    | some m => simp only [List.mem_cons,taken,false_or,List.mem_filter,listed,true_and,found,Option.any_some]
+  have input : P.spec.found (Abi.input P.spec σ.frame.data) = w.runs P.spec ∨ Abi.input P.spec σ.frame.data = .invalid := by
+    cases e : Abi.input P.spec σ.frame.data with
+    | invalid => exact .inr rfl
+    | plain => exact .inl (target.2 e).symm
+    | method sig args =>
+      unfold Abi.input at e
+      rw [target.1] at e
+      cases w with
+      | method m =>
+        dsimp only [Way.method?] at e
+        repeat' split at e
+        all_goals cases e
+        exact .inl rfl
+      | _ =>
+        dsimp only [Way.method?] at e
+        repeat' split at e
+        all_goals cases e
   rw [opens]
-  unfold Way.doors Package.flow Package.turn
+  unfold Package.flow Package.turn Spec.reenter
   dsimp only
-  cases method : w.method? with
-  | none =>
-    refine .inr ⟨by simpa using taken,?_⟩
-    unfold Abi.input
-    split
-    · rfl
-    · rw [target,method]; dsimp only; split <;> rfl
-  | some m =>
-    simp only [List.mem_cons,taken,false_or,List.mem_filter,listed,true_and,found,Option.any_some]
-    unfold Abi.input
-    split
-    · next e =>
-      exfalso
-      unfold Abi.target at target
-      rw [e,ite_eq_left (by decide),method] at target
-      contradiction
-    rw [target,method]
-    dsimp only
-    split
-    · by_cases h : (P.spec.methods.find? (·.canonical == m.canonical)).any (W.methods.contains ·.name) = true
-      · exact .inl ⟨h,rfl⟩
-      · exact .inr ⟨h,rfl⟩
-    · unfold Spec.reenter
-      dsimp only
-      split
-      · next h => exact .inl ⟨h,rfl⟩
-      · next h => exact .inr ⟨h,rfl⟩
+  rcases input with same | bad
+  · rw [same]
+    by_cases h : (w.runs P.spec).any (W.methods.contains ·.name) = true
+    · exact .inl ⟨named.mpr h,ite_eq_left h⟩
+    · exact .inr ⟨fun o => h (named.mp o),ite_eq_right h⟩
+  · rw [bad]
+    by_cases h : σ.tstore 0 g ∈ w.doors P
+    · exact .inl ⟨h,rfl⟩
+    · exact .inr ⟨h,rfl⟩
 
 end Exec
 
@@ -385,7 +389,7 @@ theorem lock_eq {σ : Val} (frame : σ.frame = f) (base : σ.base = j) (own : f.
 /-- An entry either finds its way open and does what the specification says of
 its tables, or it fails without a reason. -/
 theorem entry_doors (cert : P.CheckedFor N helps) {w : Way} (e : Open.Entry P asked me j f φ) {σ : Val} (frame : σ.frame = f) (base : σ.base = j)
-    (target : Abi.target P.spec f.data = w.method?) :
+    (target : w.Meets P.spec f.data) :
     (φ ≠ .busy none ∧ ∃ s, P.Free (w.doors P) σ s ∧ P.flow (ctx j f) (Abi.input P.spec f.data) φ = P.entered σ s ∧
       Storage.Represents P.layout asked (σ.store 0) (P.cells s) ∧ P.Right (σ.buf .code) s) ∨
     (¬ P.Opens (w.doors P) σ ∧ P.flow (ctx j f) (Abi.input P.spec f.data) φ = .fail .empty) := by
@@ -447,9 +451,7 @@ theorem kept_flow (ok : P.housed = true) (e : Open.Entry P asked me j f φ) :
     unfold Package.flow Package.turn Spec.reenter
     dsimp only
     split
-    · split
-      · exact Package.right_enter ok real good _
-      · trivial
+    · exact Package.right_enter ok real good _
     · trivial
 
 /-- What a leaf needs to know when its way is open. -/
@@ -461,7 +463,7 @@ theorem assumes (e : Open.Entry P asked me j f φ) {σ : Val} {l : Leaf} {s : Sp
   ⟨⟨wf,holds,asks,by rw [same]; exact e.safe,by unfold Package.Stands; rw [same,bare]; exact stands,by rw [base]; exact e.tick⟩,good.1.1,good.1.2,by rw [base,frame]; exact entry_real e,good.2⟩
 
 /-- In every phase, a path that found its way closed owes nothing. -/
-theorem owes (cert : P.CheckedFor N helps) {w : Way} (e : Open.Entry P asked me j f φ) (target : Abi.target P.spec f.data = w.method?)
+theorem owes (cert : P.CheckedFor N helps) {w : Way} (e : Open.Entry P asked me j f φ) (target : w.Meets P.spec f.data)
     {ls : List Leaf} (settled : ∀ l ∈ ls, l.Settled P (w.doors P)) :
     Pays ls (entryVal asked j f) ∧
       Shown P (P.flow (ctx j f) (Abi.input P.spec f.data) φ) ls (entryVal asked j f) := by
@@ -492,7 +494,7 @@ theorem owes (cert : P.CheckedFor N helps) {w : Way} (e : Open.Entry P asked me 
 /-- What is known at the end of any path. -/
 structure Reaches (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase) (j : State) (f : World.Frame)
     (vs : List Talk) (p : Process) : Prop where
-  now : (LocalCreate.step p = .halt .exception 0 ∧ f.gas < P.claim f.data + ((P.foreign vs).map Talk.used).sum) ∨ ∃ w c σ t all hot hs new, Abi.target P.spec f.data = Way.method? w ∧ σ.frame = f ∧ σ.base = j ∧
+  now : (LocalCreate.step p = .halt .exception 0 ∧ f.gas < P.claim f.data + ((P.foreign vs).map Talk.used).sum) ∨ ∃ w c σ t all hot hs new, Way.Meets P.spec f.data w ∧ σ.frame = f ∧ σ.base = j ∧
     Setting P asked me φ c σ ∧
     Stage c (P.claim f.data) ((P.foreign vs).map Talk.used).sum all σ t p hot hs ∧
     (if hot then none else c.headAt t) = none ∧ t.sent = new.reverse ∧
@@ -519,7 +521,7 @@ theorem reaches (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e 
   obtain ⟨pays,shown⟩ := owes cert e target settled
   have stage : Stage ((P.code helps).cutting cuts) (P.claim f.data) 0 ls (entryVal asked j f) (Route.start (w.begin P N)) (start j f)
       false [] :=
-    ⟨⟨n,ls,ok,fun _ m => m⟩,open_wf e,fun x m => (List.mem_append.mp m).elim (fun m => (List.mem_append.mp m).elim (Needs.given needs target x) (known x)) (facts x),Nat.succ_pos 0,start_.toAt,Nat.le_refl _,Nat.le_refl _,Nat.le_refl _,nofun,
+    ⟨⟨n,ls,ok,fun _ m => m⟩,open_wf e,fun x m => (List.mem_append.mp m).elim (fun m => (List.mem_append.mp m).elim (Needs.given needs target.1 x) (known x)) (facts x),Nat.succ_pos 0,start_.toAt,Nat.le_refl _,Nat.le_refl _,Nat.le_refl _,nofun,
       Nat.succ_pos 0,rfl,.inl rfl,e.sized,fun _ c => c,e.sane.ether,rfl,rfl,fun l m => claim ▸ bound l m,.nil,nofun,pays,nofun⟩
   obtain ⟨⟨dead,low⟩ | ⟨_,σ,t,hot,hs,new,ag,_,stage,sent,tells,past,unmet,threads,coded⟩,fed⟩ := follow path stage set shown trivial fair served
   · exact ⟨.inl ⟨dead,by rw [Nat.zero_add] at low; exact low⟩,fed⟩
@@ -541,7 +543,7 @@ theorem ends (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
     (fair : Open.Fairly me (P.rules asked me) vs) (served : P.Served vs) {x : Exit} {left : Nat}
     (act : LocalCreate.step p = .halt x left) :
     (x = .exception ∧ f.gas < P.claim f.data + ((P.foreign vs).map Talk.used).sum) ∨
-    ∃ (w : Way) (σ : Val) (l : Leaf), Abi.target P.spec f.data = w.method? ∧ σ.frame = f ∧ σ.base = j ∧ σ.asked = asked ∧ σ.left = (fun _ => 0) ∧
+    ∃ (w : Way) (σ : Val) (l : Leaf), w.Meets P.spec f.data ∧ σ.frame = f ∧ σ.base = j ∧ σ.asked = asked ∧ σ.left = (fun _ => 0) ∧
       σ.WF ∧ l.state.holds σ ∧
       At σ l.state p ∧ Kept σ l.state ∧ x = l.kind.exit (l.data.den σ) ∧
       Tells P asked me φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) σ [] l.calls (P.foreign vs) ∧

@@ -532,19 +532,16 @@ private def built (all : List Contract) (c : Contract) : M (List (Nat × Decl) �
     | (_,.method h _ _) | (_,.creation h _) => h.payable
     | (_,.receive ..) => true
     | _ => false
-  let mut b : Built := {g := {← types rows with creations := ← creations all c.name, ether}}
+  let entries := rows.flatMap fun
+    | (_,.method h _ _) => [h.name]
+    | (_,.abi _ views) => views.map (·.2.1)
+    | (_,.receive _) => ["receive"]
+    | _ => []
+  let mut b : Built := {g := {← types rows with creations := ← creations all c.name, ether, entries := entries.eraseDups}}
   for (l,x) in names do locate l (b.g.free x)
   -- Constants and state are visible in every definition, wherever they are declared.
   for (line,d) in rows do b ← locate line (declare b d)
   return (rows,{b with g := ← assume rows b.g})
-
-/-- The methods that calls leave open, with the lines of the calls. -/
-def _root_.Hence.Core.Spec.Body.opened : Body → List (Nat × String)
-  | .stop | .ret _ => []
-  | .step n _ (.call _ _ _ _ _ during _) rest | .step n _ (.send _ _ _ during _) rest => during.map ((n,·)) ++ rest.opened
-  | .step _ _ _ rest => rest.opened
-  | .branch _ _ yes no rest => yes.opened ++ no.opened ++ rest.opened
-  | .inline _ _ _ _ body rest => body.opened ++ rest.opened
 
 def contract (all : List Contract) (c : Contract) : M Spec := do
   let (rows,b) ← built all c
@@ -591,8 +588,6 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
   if let some m := methods.find? (·.canonical == "receive()") then
     let line := ((b.g.abi.find? fun x => x.said == some "receive" && x.inputs.isEmpty).map (·.line)).getD m.line
     throw s!"line {line}: receive() is the name for ether without calldata, so this method needs another name"
-  for m in creation :: methods ++ receive.toList do for (line,x) in m.body.opened do
-    unless methods.any (·.name == x) do throw s!"line {line}: there is no external method {x} that could stay open during the call"
   -- Every line of the `abi` section belongs to a declaration.
   let key (event : Bool) (name : String) (count : Nat) := (if event then "event " else "") ++ s!"{name} with {count} values"
   let known := (creation :: methods).map (fun m => key false m.name m.inputs.length) ++

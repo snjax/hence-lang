@@ -87,7 +87,8 @@ Meaning: [`Signature`](../../Hence/Core/Spec/Syntax.lean) is a method of an inte
 ## Call a method
 
 ```ebnf
-Call        = "call" Place "." name Arguments [ "value" Expression ] [ "during" Names ] .
+Asked       = "call" Place "." name Arguments [ "value" Expression ] [ During ] .
+Call        = Asked [ Reason ] .
 ```
 
 `call feed.price()` calls the method and gives its results. `value n` sends `n` wei along.
@@ -139,9 +140,9 @@ Meaning: `Step.call` in [`Step.run`](../../Hence/Core/Spec/Meaning.lean). [`Abi.
 For tokens there is a short form. The interface has to contain the method that it uses.
 
 ```ebnf
-Payment     = "send" "(" Expression "," Expression ")" [ "with" number "gas" ]
+Payment     = ( "send" "(" Expression "," Expression ")" [ "with" number "gas" ]
             | "receive" Expression "of" Place [ "from" Expression ]
-            | "pay" Expression "of" Place [ "to" Expression ] .
+            | "pay" Expression "of" Place [ "to" Expression ] ) [ During ] [ Reason ] .
 ```
 
 | Statement | Same as |
@@ -217,6 +218,44 @@ While a method waits for another contract, every entry to yours is closed, views
 2. **Below the call every expression reads the state that the call has left.** Here `lent == 0` shows that somebody has repaid. A `let` from above keeps its value.
 
 The proof knows two things about the state behind the call: the invariants hold, and a field has its old value if no open method writes it. It follows all calls that the open methods make in turn. So a condition on a field that `repay` writes has to be tested again below the call.
+
+Three forms say what stays open:
+
+```ebnf
+During      = "during" ( "any" | "(" [ Open { "," Open } [ "," ] ] ")" ) .
+Open        = name | "receive" .
+```
+
+| Form | Open meanwhile |
+| --- | --- |
+| `during (repay, owed)` | the methods with these names |
+| `during (receive)` | the method for [plain ether](methods.md#plain-ether) |
+| `during any` | every method, views and `receive()` included |
+
+`during` also stands behind `send`, `pay` and `receive`, because the code of a receiver or of a token can call you back as well:
+
+```hence verified
+contract Tab {
+  relation owed(address): UInt
+  state total: UInt
+  invariant sum(owed) == total
+  invariant total <= 10^27
+
+  receive() {
+    require total + paid <= 10^27
+    owed(caller) += paid
+    total += paid
+  }
+
+  external withdraw(n: UInt) {
+    owed(caller) -= n
+    total -= n
+    send(caller, n) during (receive)
+  }
+}
+```
+
+Here a contract that gets its ether can pay a part of it straight back. Without `during` this payment would fail, and `withdraw` with it.
 
 * **An open method can call others itself.** While several calls are open, the latest one decides which methods can be entered.
 * **A `view` cannot use `during`.**

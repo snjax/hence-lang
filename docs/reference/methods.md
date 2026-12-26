@@ -78,7 +78,7 @@ contract Pair {
 
 **This holds for a `require` too.** Below `spent += n`, the line `require spent <= 100` tests the old value, and not the sum. Give the sum a name, test the name and store it: `let after = spent + n`.
 
-Only a call with [`during`](calls.md) divides a method into two steps. The changes above it are stored first, and expressions below it read the state that the call has left.
+Only a call or a payment with [`during`](calls.md#while-a-call-is-running) divides a method into two steps. The changes above it are stored first, and expressions below it read the state that the call has left.
 
 If a call fails, nothing has happened: no field changes, no event is logged, and no ether moves.
 

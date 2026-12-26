@@ -99,7 +99,7 @@ If several reasons hold, the first one decides what the caller gets:
 2. The statements in the order of the text, with calls to other contracts in their places.
 3. The changes of the fields. They come last, because [all of them happen at once](methods.md#all-changes-happen-at-once).
 
-So `left -= count` with too large a `count` loses against a `require` further down. Only a call with [`during`](calls.md) checks the changes above it at once, since they are stored before it.
+So `left -= count` with too large a `count` loses against a `require` further down. Only `during` behind a [call](calls.md) or a payment checks the changes above it at once, since they are stored before it.
 
 An expression without a value counts where it stands. This method never gives its error, because `price - cost` has no value first:
 

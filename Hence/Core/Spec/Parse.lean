@@ -52,7 +52,7 @@ structure Why where
 inductive Source where
   | term (t : Term)
   | choose (how : String) (test : Option Term)
-  | call (t : Term) (value : Option Term) (during : List String) (why : Option Why)
+  | call (t : Term) (value : Option Term) (during : Option (List String)) (why : Option Why)
   | create (contract : String) (args : List Term) (value : Option Term) (why : Option Why)
   deriving Repr, Inhabited
 
@@ -64,7 +64,7 @@ inductive Stmt where
   | assign (line : Nat) (place : Term) (op : String) (rhs : Source)
   | emit (line : Nat) (event : String) (args : List Term)
   /-- `send(to, amount)`, and `send(to, amount) with 2300 gas` for code that names the gas. -/
-  | send (line : Nat) (to amount : Term) (gas : Option Nat) (during : List String) (why : Option Why)
+  | send (line : Nat) (to amount : Term) (gas : Option Nat) (during : Option (List String)) (why : Option Why)
   /-- A call or a transition used for its effect only. -/
   | perform (line : Nat) (what : Source)
   | branch (line : Nat) (test : Term) (yes no : List Stmt)
@@ -510,8 +510,12 @@ private def why (called : Bool := false) : P (Option Why) := do
   if name == "invalid" && !(← sees "(") then return some {invalid := true}
   return some {name, args := ← arguments}
 
-/-- The methods that stay open meanwhile. -/
-private def open_ : P (List String) := do if ← accept "during" then names else return []
+/-- The methods that stay open meanwhile, `none` if all do. -/
+private def open_ : P (Option (List String)) := do
+  unless ← accept "during" do return some []
+  if ← acceptWord "any" then return none
+  expect "("
+  items ")" do if ← accept "receive" then return "receive" else ident
 
 /-- Without `own` an `else` behind a call belongs to the statement around it. -/
 def source (own : Bool := true) : P Source := do

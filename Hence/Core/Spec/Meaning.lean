@@ -346,14 +346,18 @@ noncomputable def Spec.enter (p : Spec) (s : Spec.State) (c : Spec.Ctx) : Spec.I
 noncomputable def Spec.create (p : Spec) (c : Spec.Ctx) (args : List Nat) : Spec.Flow :=
   p.creation.flow p true Spec.State.empty c args
 
+/-- The method that the calldata names. -/
+def Spec.found (p : Spec) : Spec.Input → Option Spec.Method
+  | .method sig _ => p.methods.find? (·.canonical == sig)
+  | .plain => p.receive
+  | .invalid => none
+
 /-- An entry while a call of this contract is running. Only the methods of an
-    open window are available. -/
+    open window are available. The method for plain ether is called `receive`. -/
 noncomputable def Spec.reenter (p : Spec) (window : Option Spec.Window) (s : Spec.State) (c : Spec.Ctx)
     (i : Spec.Input) : Spec.Flow :=
-  match window, i with
-  | some w, .method sig _ =>
-    if (p.methods.find? (·.canonical == sig)).any (w.methods.contains ·.name) then p.enter s c i
-    else .fail .empty
-  | _, _ => .fail .empty
+  match window with
+  | some w => if (p.found i).any (w.methods.contains ·.name) then p.enter s c i else .fail .empty
+  | none => .fail .empty
 
 end Hence.Core
