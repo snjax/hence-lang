@@ -334,7 +334,10 @@ def joined(root):
 def apart(root):
     """Files that do not import each other can use one name for two things. Lean does not hold two private names that look the same."""
     count = (ROOT / "examples/auto/Count.hence").read_text()
-    lemma = "import Hence.Core.Theory.Project\nprivate def step (n : Nat) : Nat := n + {0}\nprivate theorem helper : step 1 = 1 + {0} := by native_decide\ntheorem use{0} : {0} < 9 := by have := helper; decide\n"
+    # The last proof needs a private theorem of the engine, which keeps its name although both files have a private one that begins with Hence too.
+    lemma = ("import Hence.Core.Theory.Project\nimport Hence.Core.Tactic.Distinct\nprivate def step (n : Nat) : Nat := n + {0}\nprivate theorem helper : step 1 = 1 + {0} := by native_decide\n"
+             "private theorem Hence.own (n : Nat) : (10^18 * (n+1) = 0) = False := by simp only [Hence.Core.Tactic.distinct]\n"
+             "theorem use{0} : {0} < 9 := by have := helper; have := Hence.own 1; decide\n")
     file = ('import Hence.Theory\nopen Hence.Core Spec\nhence_import Token from "../{0}.hence"\nprivate theorem helper (h : Life Token.spec) : h.me < 2^160 := h.born.self ▸ h.born.real.self\n'
             "theorem address (h : Life Token.spec) : h.me < 2^160 := helper h\ntheorem small (h : Life Token.spec) : h.now.total < {1} := by {2}\n")
     word = "have := h.valid; simp_all [Token.Valid]"

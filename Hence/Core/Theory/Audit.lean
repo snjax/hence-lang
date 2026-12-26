@@ -91,7 +91,8 @@ def distinct (files : List File) : Files :=
   let root (n : Name) := (privateToUserName n).getRoot
   let twice := names.fold (fun s n => if isPrivateName n && 1 < seen.getD (privateToUserName n) 0 then s.insert (root n) else s) ({} : Std.HashSet Name)
   let new (n : Name) : Name := match privatePrefix? n with
-    | some file => if twice.contains (root n) then file ++ file.getPrefix.replacePrefix `_private .anonymous ++ privateToUserName n else n
+    -- The private names of the engine keep their names, also if they begin like one that both files have made.
+    | some file => if names.contains n && twice.contains (root n) then file ++ file.getPrefix.replacePrefix `_private .anonymous ++ privateToUserName n else n
     | none => n
   let files := if twice.isEmpty then files else files.map fun f => {f with constants := f.constants.map fun (n,c) => (new n,renamedInfo new c)}
   { modules := files.map fun f => (f.name,f.constants.map (·.1))
