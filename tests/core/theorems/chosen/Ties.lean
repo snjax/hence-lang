@@ -47,11 +47,11 @@ structure Early where
   life : Life Switch.spec
   none : life.calls = []
 open Classical in
-theorem by_type (h : Twins) (G : Group) : Le h.one G (if ∃ y : Early, h.one = y.life then h.one.start.first else h.one.start.second) := Int.le_refl _
+theorem by_early (h : Twins) (G : Group) : Le h.one G (if ∃ y : Early, h.one = y.life then h.one.start.first else h.one.start.second) := Int.le_refl _
 open Classical in
-theorem by_type_whose (h : Twins) (G : Group) : Le (if ∃ y : Early, h.one = y.life then h.one else h.two) G ether := Int.le_refl _
+theorem by_early_whose (h : Twins) (G : Group) : Le (if ∃ y : Early, h.one = y.life then h.one else h.two) G ether := Int.le_refl _
 open Classical in
-theorem by_type_premise (h : Twins) (G : Group) (t : Address) (_ : t = if ∃ y : Early, h.one = y.life then h.one.me else h.two.me) : Le h.one G t := Int.le_refl _
+theorem by_early_premise (h : Twins) (G : Group) (t : Address) (_ : t = if ∃ y : Early, h.one = y.life then h.one.me else h.two.me) : Le h.one G t := Int.le_refl _
 open Classical in
 theorem by_point (h : Twins) (G : Group) : Le h.one G (if h.one = Classical.choice ⟨h.one⟩ then h.one.me else h.two.me) := Int.le_refl _
 theorem fix_const (h : Life Switch.spec) (G : Group) : h.now.later = 0 → Le h G 5 := fun _ => Int.le_refl _
