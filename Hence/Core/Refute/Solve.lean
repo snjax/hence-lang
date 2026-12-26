@@ -310,22 +310,32 @@ def script (p : Core.Spec) (t : Story) (more : Option (Entry × List Nat) := non
 /-- Ways to break the statement. In each of them all numbers have to be positive. -/
 abbrev Ways := List (List Int)
 
+/-- What the ways say if one number of the history is larger by one, and two of them or one by two. Every value is computed once,
+when a question needs it. -/
+structure Reaction where
+  base : Ways
+  ones : Array Ways
+  twos : Array (Array (Thunk Ways))
+
+def Script.reaction (s : Script) (t : Story) (ways : Story → Ways) : Reaction where
+  base := ways t
+  ones := s.seen.map fun x => ways (x.put (x.x.v+1) t)
+  twos := s.seen.mapIdx fun i x => s.seen.mapIdx fun j y => Thunk.mk fun _ =>
+    if i = j then ways (x.put (x.x.v+2) t) else ways (y.put (y.x.v+1) (x.put (x.x.v+1) t))
+
 /-- The question for the solver: amounts that break the statement in way `w`. The dependence on the numbers is taken as a
 polynomial of the second degree. Where that is wrong, the amounts will not work and are thrown away. -/
-def Script.question (s : Script) (t : Story) (ways : Story → Ways) (w : Nat) : Option String := do
-  let at_ (f : Story → Story) : Array Int := (((ways (f t))[w]?).getD []).toArray
-  let base := at_ id
+def Script.question (s : Script) (f : Reaction) (w : Nat) : Option String := do
+  let at_ (x : Ways) : Array Int := ((x[w]?).getD []).toArray
+  let base := at_ f.base
   guard (!base.isEmpty)
-  let ones := s.seen.map fun x => at_ (x.put (x.x.v+1))
+  let ones := f.ones.map at_
   -- Only numbers that matter.
   let used := (Array.range s.seen.size).filter fun i => ones[i]? != some base
   guard (!used.isEmpty && used.size ≤ 40)
   let get (xs : Array Int) (k : Nat) : Int := xs[k]?.getD 0
   let twos := used.map fun i => used.map fun j =>
-    if j < i then #[] else
-    match s.seen[i]?, s.seen[j]? with
-    | some x, some y => if i = j then at_ (x.put (x.x.v+2)) else at_ (y.put (y.x.v+1) ∘ x.put (x.x.v+1))
-    | _, _ => #[]
+    if j < i then #[] else (((f.twos[i]?.bind (·[j]?)).map fun x => at_ x.get).getD #[])
   let int (n : Int) : String := if n < 0 then s!"(- {-n})" else toString n
   let mut asserts := ""
   for k in [0:base.size] do
@@ -431,10 +441,11 @@ def solved (z : Z3) (a : Arena) (p : Core.Spec) (ways : Story → Ways) (l : Lin
   -- One entry for each move, or the numbers would go to the wrong call.
   if t.entries.length != l.moves.size then return none
   let .ok s := script p t | return none
+  let f := s.reaction t ways
   let mut asked := 0
-  for w in [0:(ways t).length] do
+  for w in [0:f.base.length] do
     if asked ≥ 8 then break
-    let some q := s.question t ways w | continue
+    let some q := s.question f w | continue
     asked := asked+1
     let some ns ← z.ask steps (s.amounts.toList.map (·.2.2.text)) q | continue
     let (l',_) := replay a {l with moves := s.fill l.moves ns}
