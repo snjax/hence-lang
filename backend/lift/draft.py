@@ -13,7 +13,7 @@ from .files import fails, paid, reason
 from .loops import EXACT
 from .memory import Memory, word
 from .term import WORD, mask, op, signed
-from .walk import Block, nodes, related
+from .walk import PLAIN, Block, nodes, related
 
 ONE = ("callvalue",)
 LOOKS = "extcodesize", "extcodehash"        # whether a contract is there
@@ -43,10 +43,10 @@ def passes(end):
 def same(a, b):
     """Whether the code does the same from A on as from B on, apart from the memory and the gas that it uses."""
     def next_(x):
-        steps = [y[:1]+y[2:] for y in x.steps]      # without the pc
+        steps = [y[:1]+y[2:] for y in x.steps if y != ("meet",)]      # without the pc
         while x.end[0] == "join":
             x = x.end[1]
-            steps += [y[:1]+y[2:] for y in x.steps]
+            steps += [y[:1]+y[2:] for y in x.steps if y != ("meet",)]
         return steps, x.end
     todo, seen = [(a, b)], set()
     while todo:
@@ -163,7 +163,7 @@ def sizes(x):
         return frozenset([x])
     if x[0] == "sum":
         parts = [sizes(t) for t, _ in x[2]]
-    elif x[0] in ("load", "tload", "phi", "calldataload", "replyword", "unknown", "hashbytes", "hash", "ok", "created", "fixed", *LOOKS) or len(x) == 1:
+    elif x[0] not in PLAIN or len(x) == 1:
         return None
     else:
         parts = [sizes(y) for y in x[1:]]
@@ -779,9 +779,9 @@ class Draft:
             given, x, y, z = {("replysize", n): size, ("replyword", n, 0): value, ("ok", n): ok}, c, yes, no
             while (leaves := term.leaves(x)) and all(t in given or t[0] in LOOKS for t in leaves):     # the token is there
                 b = y if at(x, given | {t: 1 for t in leaves if t[0] in LOOKS}) else z
-                while b.end[0] == "join" and not b.steps and b is not until:
+                while b.end[0] == "join" and b.steps in ([], [("meet",)]) and b is not until:
                     b = b.end[1]
-                if b is until or b.end[0] != "if" or any(x[0] != "read" or x[2][0] not in LOOKS for x in b.steps):
+                if b is until or b.end[0] != "if" or any(x != ("meet",) and (x[0] != "read" or x[2][0] not in LOOKS) for x in b.steps):
                     return b
                 x, y, z = b.end[1:4]
             return b if x is not c else None
@@ -1021,7 +1021,8 @@ class Draft:
         ways = p.sides[1:] if p.sides and p.sides[0] == c else (None, None)
         for q in ways:
             if q:
-                q.said, q.kinds = q.said | p.said, q.kinds | p.kinds
+                # A call may stand between the two ways and here. Its answer has a name, and what it could change has one too.
+                q.said, q.kinds, q.answers, q.sizes, q.old = q.said | p.said, q.kinds | p.kinds, q.answers | p.answers, p.sizes | q.sizes, q.old | p.old
         one, two = (q.number(y) if isinstance(y, tuple) and y[0] in EXACT else q.say(y, p.kinds[new]) for y, q in ((a, ways[0] or p), (b, ways[1] or p)))
         if one == two:
             p.said[new] = one

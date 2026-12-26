@@ -83,6 +83,35 @@ def structs():
     return [] if got == want else [f"structs: {got}"]
 
 
+def shared():
+    """`x = a != 0 ? b : 7; require(x < 10)`. With 7 the end of the test is known, so the code of that way has no test. The common
+    test has to be about x, since b can be anything there."""
+    code = bytes.fromhex("600435" "600d57" "6007" "601456" "0000" "5b" "602435" "601456" "5b" "600a8110" "602057" "5f5ffd" "00" "5b" "5f5500")
+    tree = walk.Walk(code).run(0x12345678)
+    inputs = [{"name": n, "type": "uint256"} for n in ("a", "b")]
+    build = {"contract": "Choice", "abi": [{"type": "function", "name": "f", "inputs": inputs, "outputs": [], "stateMutability": "payable"}]}
+    tables = [{"name": "first", "type": "uint256", "offset": 0, "shift": 0, "bits": 256, "root": 0, "steps": (), "keys": ()}]
+    text = draft.draft(build, {"f(uint256,uint256)": tree}, tables, None)
+    got = [line.strip() for line in text.partition("external payable f(")[2].splitlines()[1:-2]]
+    want = ["let x1 = if a != 0 then b else 7", "require x1 < 10", "first = x1"]
+    return [] if got == want else [f"a test that only one way makes: {got} instead of {want}"]
+
+
+def behind():
+    """`x = a != 0 ? b : 0; r = t.g(); require(x != r+1)`. Without x the test is about r alone, so it is a choice between two tests, and
+    both need the answer. Its line has to stand behind the call."""
+    code = bytes.fromhex("600435600a575f6011565b6024356011565b63e2179b8e5f5260205f6004601c6044355afa602b575f5ffd5b60203d106040575f5160010181146040575f55005b5f5ffd")
+    tree = walk.Walk(code).run(0x12345678)
+    inputs = [{"name": n, "type": t} for n, t in (("a", "uint256"), ("b", "uint256"), ("t", "address"))]
+    view = {"type": "function", "name": "g", "inputs": [], "outputs": [{"name": "", "type": "uint256"}], "stateMutability": "view"}
+    build = {"contract": "Late", "abi": [{"type": "function", "name": "f", "inputs": inputs, "outputs": [], "stateMutability": "payable"}, view]}
+    tables = [{"name": "first", "type": "uint256", "offset": 0, "shift": 0, "bits": 256, "root": 0, "steps": (), "keys": ()}]
+    text = draft.draft(build, {"f(uint256,uint256,address)": tree}, tables, None)
+    got = [line.strip() for line in text.partition("external payable f(")[2].splitlines()[1:-2]]
+    call = next((i for i, x in enumerate(got) if x.startswith("let answer1 = call t.g()")), len(got))
+    return [] if call < len(got) and all("answer1" not in x for x in got[:call]) and "TODO" not in text else [f"a choice that needs an answer: {got}"]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("filter", nargs="?", default="")
@@ -96,7 +125,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), rest() + structs()
+    now, texts, wrong = {}, collections.defaultdict(set), rest() + structs() + shared() + behind()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing

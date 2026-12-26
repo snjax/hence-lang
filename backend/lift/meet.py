@@ -21,7 +21,7 @@ import itertools
 from . import term
 from .ends import Several, inside, mentions, ways
 from .loops import EXACT
-from .walk import PLAIN, Block, related
+from .walk import PLAIN, Block, nodes, related
 
 FIRST = 1_000_000   # the numbers of new names
 MOST = 1500         # so many pairs of blocks are compared for one place
@@ -195,6 +195,15 @@ def swap(x, new):
         out = x if all(a is b for a, b in zip(ys, x)) else tuple(ys) if x[0] not in PLAIN else term.op(ys[0], *ys[1:])
     new.seen[id(x)] = x, out        # X stays alive, so its id stays its own
     return out
+
+
+def asks(x):
+    """The numbers of the calls whose answers or outcome X mentions."""
+    if not isinstance(x, (tuple, list)):
+        return set()
+    if x[:1] and x[0] in ("replyword", "replysize", "reply", "ok", "created"):
+        return {x[1]}
+    return set().union(*map(asks, x))
 
 
 def common(a, b):
@@ -447,7 +456,7 @@ class Pair:
         if len(self.lets) > NAMES:
             raise Several
         first = self.needed(rest)
-        self.block = Block(rest.pc, [("meet",), *self.placed(first, [x for x in rest.steps if x not in first])], rest.end, rest.gas, rest.size, rest.last, rest.asked)
+        self.block = Block(rest.pc, [("meet",), *self.placed(first, rest)], rest.end, rest.gas, rest.size, rest.last, rest.asked)
 
     def belong(self, a, b):
         """A is in one way what B is in the other one."""
@@ -459,17 +468,30 @@ class Pair:
             elif isinstance(x, tuple) and (i, x) not in self.unclear and x != y:
                 self.across[i][x] = y
 
-    def placed(self, first, steps):
-        """The steps with the values that the ways leave. One that needs what this block reads behind a write stands behind that read."""
-        late, out = {*self.behind.values(), *(x[2] for x in steps if x[0] == "read")}, [*first]
-        todo = [(x, {r for r in late if mentions(x[2], {r})}) for x in self.lets]
+    def placed(self, first, rest):
+        """The steps of REST with the values that the ways leave. One that needs what this block reads behind a write, or what a
+        call of this block answers, stands behind that."""
+        steps = [x for x in rest.steps if x not in first]
+        if not self.lets:
+            return [*first, *steps]
+        late, here = {*self.behind.values(), *(x[2] for x in steps if x[0] == "read")}, {x[2][1] for x in steps if x[0] == "call"}
+        further = {x[2][1] for b in nodes(rest) if b is not rest for x in b.steps if x[0] == "call"} - here
+        todo = [(x, {r for r in late if mentions(x[2], {r})}, asks(x[2])) for x in self.lets]
+        out, answered = [*first], set()
+        if any(ns & further for _, _, ns in todo):
+            raise Several
         for x in [None, *steps]:
             if x is not None:
+                if any(mentions(x[2:], {("left", y[1])}) for y, _, _ in todo):       # it is used before it can be known
+                    raise Several
                 out.append(x)
-            if x is None or x[0] == "read":
+                if x[0] == "call":
+                    answered.add(x[2][1])
+            if x is None or x[0] in ("read", "call"):
                 seen = {y[2] for y in out if y[0] == "read"}
-                out += [y for y, rs in todo if rs <= seen]
-                todo = [(y, rs) for y, rs in todo if not rs <= seen]
+                while ready := [z for z in todo if z[1] <= seen and z[2] & here <= answered and not any(mentions(z[0][2], {("left", y[0][1])}) for y in todo if y is not z)]:
+                    out += [y for y, _, _ in ready]
+                    todo = [z for z in todo if z not in ready]
         if todo:
             raise Several
         return out
@@ -524,9 +546,11 @@ class Pair:
             c, d = (self.old(z[1], k) if z[0] == "if" else None for k, z in enumerate((e, f)))
             if c == d or (c, d)[i] is None:
                 return None
-            if isinstance(n := swap((e, f)[i][1], self.across[i]), int):       # constants decide it there
-                return bool(n)
-            return next((bool(z[2]) for z in asked[1-i] if z[0] == "fact" and self.old(z[1], 1-i) == (c, d)[i]), None)
+            if (known := next((bool(z[2]) for z in asked[1-i] if z[0] == "fact" and self.old(z[1], 1-i) == (c, d)[i]), None)) is not None:
+                return known, False
+            if isinstance(n := swap((e, f)[i][1], self.across[i]), int):       # other values decide it there
+                return bool(n), True
+            return None
         out = self.blocks[key] = Block(x.pc, [], (), x.gas, x.size, last[0].last, asked[0]+asked[1])
         for i, line in enumerate(lines):
             for z in line:
@@ -546,10 +570,12 @@ class Pair:
         self.keep += rest       # their ids stay their own
         for i in range(2):
             if at[i] == len(steps[i]) and (known := extra(i)) is not None:
+                known, differs = known
                 yes, no = last[i].end[2:4]
                 go = yes if known else no
                 both = self.together(*((go, rest[1]) if i == 0 else (rest[0], go)), state, call)
-                out.end = "if", self.old(last[i].end[1], i), both if known else self.alone(yes, i), self.alone(no, i) if known else both, *last[i].end[4:]
+                test = self.shared(last[i].end[1], i) if differs else self.old(last[i].end[1], i)
+                out.end = "if", test, both if known else self.alone(yes, i), self.alone(no, i) if known else both, *last[i].end[4:]
                 out.end = ended(out.end)
                 return out
         if at != [len(z) for z in steps] or e[0] != f[0] or len(e) != len(f):
@@ -569,6 +595,24 @@ class Pair:
             raise Several
         else:
             out.end = e[0], *(self.any(a, b) for a, b in zip(e[1:], f[1:]))
+        return out
+
+    def shared(self, x, side):
+        """The test X of one way for both: where the other way has another value, the common name stands for both. So the other way
+        gets the answer that its own value gives."""
+        there, used = self.across[side], {}
+
+        class Used(Names):
+            def __getitem__(self, k):
+                return used.setdefault(k, there[k])
+        swap(x, Used(there))
+        if not self.writing:
+            for a, b in used.items():
+                self.term(*((a, b) if side == 0 else (b, a)))
+            return self.old(x, side)
+        out = self.old(swap(x, Names({a: self.term(*((a, b) if side == 0 else (b, a))) for a, b in used.items()})), side)
+        if isinstance(out, int):
+            raise Several
         return out
 
     def tests(self, a, b):
