@@ -72,7 +72,7 @@ Meaning: [`Step.choose`](../../Hence/Core/Spec/Syntax.lean), and [`Choice.Picks`
 
 If they allow no value, the call reverts without data. So `sell(1001)` reverts, although the method has no `require`: with 1,001 sold units no `stock` would satisfy the invariant.
 
-If several values are possible and the source does not say which one, there is no answer, and the build refuses the contract:
+If several values are possible and the source does not say which one, the build refuses the contract:
 
 ```hence unproved
 contract Loose {
@@ -87,10 +87,13 @@ contract Loose {
 ```
 
 ```text
-the condition is false for
+Rejected  condition
+  take(uint256), line 7, success 2.2
+    The invariants allow more than one value for free, such as 0 and 1
+    `= ?` stands for the only value. Write `= min ?` or `= max ?`, or add an equation that determines it
 ```
 
-With `free = max ?` the source is complete.
+With `free = max ?` there is one answer.
 
 * The left side is a field, or a field of a record such as `Member(caller).units`. `?` with nothing else only makes sense if an invariant mentions this field.
 * An invariant that the method can break does not become a reason to revert because of a `?` for another field. If a call can break it, the build refuses the contract and shows such a call.

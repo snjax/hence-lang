@@ -143,11 +143,19 @@ contract Never {
 ```
 
 ```text
-no creation of Never that succeeds was found. None of the arguments, payments and senders that were tried creates it.
+Rejected  example
+  constructor, line 3, creation
+    no creation of Never that succeeds was found. None of the arguments, payments and senders that were tried creates it. …
 ```
 
 The search can also miss values that are hard to guess. Then name them yourself:
 
+<!-- hence file=Contract.hence
+contract Contract {
+  state a, b: uint256
+  constructor(x: uint256, y: uint256) { a = x b = y }
+}
+-->
 ```sh
 hence build Contract.hence package --example '{"arguments": [1000, 7], "value": 0, "sender": 3735928559}'
 ```
