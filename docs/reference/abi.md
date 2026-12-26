@@ -78,7 +78,7 @@ Meaning: [`Abi.input`](../../Hence/Core/Exec/Abi.lean) reads a call, [`Abi.creat
 
 ```ebnf
 ABI         = "abi" "{" { "view" Shown { "," Shown } | Signature } "}" .
-Shown       = name | Outside "=" Expression .
+Shown       = name [ "=" Expression ] .
 ```
 
 Nobody can read a field by calling the contract, unless you say so. `view x` makes a method `x()`, and `view name = value` gives it another name or computes something.
@@ -121,10 +121,9 @@ Meaning: a `view` becomes a [`Method`](../../Hence/Core/Spec/Syntax.lean) with o
 ## Signatures of your choice
 
 ```ebnf
-Signature   = ( "event" name | name [ "." name ] [ "as" Outside ] | "constructor" )
+Signature   = ( [ "event" ] name [ "." name ] | "constructor" )
               "(" [ [ "indexed" ] ABIType { "," [ "indexed" ] ABIType } [ "," ] ] ")"
               [ ":" ( Word | "(" [ ABIType { "," ABIType } [ "," ] ] ")" ) ] [ "=" "upgrade" ] .
-Outside     = name | reserved .                                    // Other contracts can use every word as a name
 Word        = name [ "[" number "]" ] [ "?" ] .
 ABIType     = Word | "(" name "," name ")" .
 ```
@@ -135,7 +134,6 @@ A line with a signature lists the ABI types of one method. The results can be le
 | --- | --- |
 | `trade(int128, uint256)` | The arguments of `trade` |
 | `feeRate(): uint8` | The result of a method or of a `view` |
-| `open as create(uint256)` | The name of the method `open` outside of the contract |
 | `product(uint256, uint256): ((uint256, uint256))` | One result of two words. The outer parentheses are the list of results |
 | `name(): bytes32` | A written text as a `bytes32` |
 | `constructor(uint64)` | The arguments of the constructor |
@@ -166,30 +164,6 @@ contract Relay {
   }
 }
 ```
-
-Behind `as` stands the name that others use. It can also be a word that Hence keeps for itself, as `state` and `create`. A `view` gives such a name directly:
-
-```hence verified
-contract Sale {
-  enum Phase { open, closed }
-  state phase: Phase
-  state sold: uint256
-  invariant sold <= 1000
-
-  external buy(n: UInt) {
-    require phase == open && sold + n <= 1000
-    sold += n
-  }
-  external end() { phase = closed }
-
-  abi {
-    view state = phase
-    buy as create(uint256)
-  }
-}
-```
-
-This contract has the methods `state()`, `create(uint256)` and `end()`. Inside of the source the old names go on, as in `during (buy)`. In front of `as` can also stand a method of an interface, `Feed.phase as state(): uint8`.
 
 The type has to carry the same kind of value:
 

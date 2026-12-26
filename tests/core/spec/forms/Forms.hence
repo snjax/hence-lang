@@ -20,7 +20,6 @@ contract Forms extends Base {
   const LIMIT[Side] = [3, 4,]
   entity Branch(at: address) { visits: uint256 }
   relation allowed(address, address,): bool
-  endpoint Counted using Child
   state list: UInt[Side]
   invariant list[left] <= 10^18 && list[right] <= 10^18
 
@@ -36,14 +35,10 @@ contract Forms extends Base {
   }
   external view both() { return (list[left], list[right],) }
   external payable open(n: UInt) { create Small(n) value paid }
-  external look(b: Counted): UInt { return call b.size() }
 
   abi {
     constructor()
     visit(address, uint256[2],)
     both(): (uint256, uint128,)
-    view state = count
-    open as create(uint256)
-    Child.size as size(): uint64
   }
 }

@@ -442,10 +442,6 @@ ABI = [
      ["constructor(uint8)", "trade(int128,uint256[2],address)", "name():bytes32", "places():uint8",
       "Paid(address,+uint8,address,address,+address)", "pay(address,uint256):bool?", "quote(int128):uint8"]),
     ("trade(uint256, uint256[2], address) event Paid(indexed address, uint256, indexed address, indexed address, address)", USUAL),
-    ("trade as create(int128, uint256[2], address) name as state(): bytes32 Pool.quote as emit(int128): uint8",
-     ["create(int128,uint256[2],address)", "state():bytes32", "emit(int128):uint8", USUAL[0], *USUAL[3:6]]),
-    ("places as name(): uint8", "name() is declared twice"), ("trade as 5(int128, uint256[2], address)", "expected a name, found 5"),
-    ("event Paid as state(address, uint256, address, address, address)", "expected ("), ("sell as state(uint256)", "there is no sell with 1 values"),
     ("trade(int128)", "there is no trade with 1 values"),
     ("Pool.sell(uint256)", "there is no Pool.sell with 1 values"),
     ("event Sold(uint256)", "there is no event Sold with 1 values"),
@@ -492,7 +488,7 @@ def signatures(spec):
     def row(name, inputs, outputs=()):
         show = lambda s: "+" * s.get("indexed", False) + s["abi"] + "?" * s.get("optional", False)
         return f"{name}({','.join(map(show, inputs))})" + ":" * bool(outputs) + ",".join(map(show, outputs))
-    out = {row(x.get("signature", x["name"]).partition("(")[0], x["inputs"], x.get("outputs", ())) for x in [spec["constructor"], *spec["methods"], *spec["events"]]}
+    out = {row(x["name"], x["inputs"], x.get("outputs", ())) for x in [spec["constructor"], *spec["methods"], *spec["events"]]}
 
     def calls(x):
         if isinstance(x, dict):

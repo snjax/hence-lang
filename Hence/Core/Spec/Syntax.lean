@@ -248,11 +248,9 @@ structure Method where
   payable : Bool := false
   body : Body
   line : Nat := 0
-  /-- The name in the ABI, if it is another one. -/
-  abi : Option String := none
   deriving Repr, DecidableEq
 
-def Method.canonical (m : Method) : String := Spec.canonical (m.abi.getD m.name) m.inputs
+def Method.canonical (m : Method) : String := Spec.canonical m.name m.inputs
 
 /-- A function from keys to numbers, zero at first. Without keys it is a scalar.
     Tables of one `group` are the fields of one record. -/

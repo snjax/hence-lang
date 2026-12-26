@@ -1313,7 +1313,7 @@ class Stock:
         st = State(env)
         self.facts(p, st)
         self.run(p, st, m["body"], Later(), True)
-        return ir.Method(m["signature"].partition("(")[0], tuple(params), tuple(abi_type(s) for s in m["outputs"]),
+        return ir.Method(m["name"], tuple(params), tuple(abi_type(s) for s in m["outputs"]),
                          "payable" if m["payable"] else "view" if m["view"] else "nonpayable", p.out, m["line"])
 
     def program(self):

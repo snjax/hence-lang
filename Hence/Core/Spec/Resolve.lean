@@ -49,8 +49,6 @@ def Resolved.word (r : Resolved) : Ty := match r.ty with
   | t => t
 
 structure PeerMethod where
-  /-- The name in the source. `sig` has the one of the ABI. -/
-  name : String
   sig : Signature
   inputs : List Shape
   outputs : List Shape
@@ -636,7 +634,7 @@ def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) (names 
       let target ← g.expr sc target
       let .named type := target.kind | throw "expected an endpoint"
       let some (methods,trust) := (g.types.lookup type).bind (·.peer) | throw s!"{type} has no interface"
-      let some p := methods.find? fun p => p.name == f && p.inputs.length == args.length
+      let some p := methods.find? fun p => p.sig.name == f && p.inputs.length == args.length
         | throw s!"{type} has no method {f} with {counted args.length "argument"}"
       if m.view && !p.sig.view then throw s!"a view cannot call {f}"
       if m.view && !during.isEmpty then throw "a view needs no during, because the other views stay open anyway"
