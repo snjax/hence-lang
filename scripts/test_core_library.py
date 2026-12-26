@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build every module under Hence/Core and check which axioms its theorems use.
+"""Build every module under Hence/Core, check which axioms its theorems use, and that no function runs as another one than it is.
 
 `lake build` alone skips modules that Hence.lean does not import and accepts `sorry`.
 """
@@ -23,6 +23,12 @@ run_cmd do
       unless [ALLOWED].contains a do
         bad := bad + 1
         if bad ≤ 20 then logError m!"{n} depends on {a}"
+  -- With its definition and other code behind it a file could prove everything by `native_decide`. Nobody knows a definition of
+  -- an opaque function, so it contradicts nothing.
+  for n in names do
+    if (Compiler.getImplementedBy? env n).isSome && !(env.find? n matches some (.opaqueInfo _)) then
+      bad := bad + 1
+      logError m!"the compiled code of {n} is not that of its definition"
   logInfo m!"Checked {names.size} declarations of {own.size} modules, axioms {used.toList}"
 """
 
