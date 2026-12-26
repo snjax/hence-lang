@@ -231,6 +231,28 @@ def joined(root):
     need(code == 3 and "Alice calls add(n = 7)  (../Twice.hence, line 6)" in text, f"the line of a call: {said}")
 
 
+def apart(root):
+    """Files that do not import each other can use one name for two things. Lean does not hold two private names that look the same."""
+    count = (ROOT / "examples/auto/Count.hence").read_text()
+    lemma = "import Hence.Core.Theory.Project\nprivate def step (n : Nat) : Nat := n + {0}\nprivate theorem helper : step 1 = 1 + {0} := by native_decide\ntheorem use{0} : {0} < 9 := by have := helper; decide\n"
+    file = ('import Hence.Theory\nopen Hence.Core Spec\nhence_import Token from "../{0}.hence"\nprivate theorem helper (h : Life Token.spec) : h.me < 2^160 := h.born.self ▸ h.born.real.self\n'
+            "theorem address (h : Life Token.spec) : h.me < 2^160 := helper h\ntheorem small (h : Life Token.spec) : h.now.total < {1} := by {2}\n")
+    word = "have := h.valid; simp_all [Token.Valid]"
+    write(root, {"Count.hence": count, "Other.hence": count.replace("increase", "raise"), "lemmas/One.lean": lemma.format(1), "lemmas/Two.lean": lemma.format(2),
+                 "theorems/First.lean": file.format("Count", 5, "sorry"), "theorems/Second.lean": file.format("Other", 7, "sorry"), "theorems/Third.lean": file.format("Count", "2^256", word),
+                 "theorems/Both.lean": "import lemmas.One\nimport lemmas.Two\ntheorem both : 1 < 9 ∧ 2 < 9 := ⟨use1,use2⟩\n"})
+    code, found, said = run(root, search=20)
+    need(code == 3 and found, f"files that use the same names: {code}, {said}")
+    rows = {(Path(r["file"]).stem, r["name"]): r for r in found["theorems"]}
+    need({at: r["status"] for at, r in rows.items()} == {("Both", "both"): "proved"} | {(x, n): "proved" for x in ("First", "Second", "Third") for n in ("helper", "address")}
+         | {("First", "small"): "false", ("Second", "small"): "false", ("Third", "small"): "proved"}, f"the status of theorems with one name: {said}")
+    for x, method in ("First", "increase"), ("Second", "raise"):
+        need(rows[x, "small"]["counterexample"]["calls"][-1]["method"] == method, f"the history of {x}: {rows[x, 'small']}")
+    need(len(rows["Both", "both"]["native"]) == 2, f"two private results of compiled code: {rows['Both', 'both']}")
+    texts = {x: rows[x, "small"]["about"][0]["sourceSha256"] for x in ("First", "Second", "Third")}
+    need(texts["First"] == texts["Third"] != texts["Second"], f"the text behind each: {texts}")
+
+
 def ready(root):
     """A ready property in one line is proved, broken by a history, or open with a proposal. The report says what it means and
     what it takes for granted."""

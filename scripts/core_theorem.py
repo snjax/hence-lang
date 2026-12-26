@@ -335,7 +335,7 @@ def package(project, path, limit, clock, known):
         text = (path / "source.hence").read_text()
         spec = json.loads(core.specification(path.resolve() / "source.hence"))
         if spec not in known.values():
-            names = [n for n, x in known.items() if x["name"] == spec["name"]]
+            names = [at for at, x in known.items() if x["name"] == spec["name"]]
             if not names:
                 raise core.Rejected("source", f"it is a package of {spec['name']}, and no theorem speaks about {spec['name']}")
             other = "another text" if core.bare(known[names[0]]) != core.bare(spec) else "a text with other line numbers"
@@ -386,40 +386,48 @@ def package(project, path, limit, clock, known):
 
 def search(project, seconds, jobs):
     """Look for a counterexample to each theorem that has no proof, and for a history that meets the premises of each that has one.
-    The module with the refutations, and what was said."""
+    The modules with the refutations, and what was said. Each file is searched alone, since two of them can use one name for two things."""
     texts = {x.name: x.text for x in project.results}
-    rows = [(r["open"], (m["module"], r["name"])) for m in placed(project) for r in m["rows"]
-            if m["module"] in texts and written(texts[m["module"]], r["line"], r["column"])]
-    open_, closed = ([at for is_open, at in rows if is_open is wanted] for wanted in (True, False))
-    todo = open_ + closed
-    if not todo or not seconds:
-        return [], {}
-    names = sorted({module for module, _ in todo})
-    about = "\n".join([*[f"import {x}" for x in names], f"import {SEARCH}", f"set_option hence.refute.seconds {seconds}", f"set_option hence.refute.jobs {jobs}",
-                       *[f"{command} " + ", ".join(core.quote(name) for _, name in part) for command, part in (("hence_refute", open_), ("hence_meets", closed)) if part], ""])
-    key = core.digest(json.dumps([engine([SEARCH]), about, [project.modules[x].key for x in names]]).encode())
-    module = f"hence_refuted_{key[:16]}"
-    object_, record, copy = (project.keep / folder / f"{module}{end}" for folder, end in (("lean", ".olean"), ("said", ".json"), ("text", ".lean")))
-    try:
-        old = json.loads(record.read_text())
-        fresh = old["olean"] == core.digest(object_.read_bytes())
-    except (OSError, ValueError, KeyError):
-        fresh = False
-    if not fresh:
-        for y in (object_, record, copy):
-            y.parent.mkdir(parents=True, exist_ok=True)
-        copy.write_text(about)
-        if open_:
-            print(f"looking for counterexamples to {len(open_)} theorem{'s'[:len(open_) > 1]} without a proof, up to {seconds} seconds each", file=sys.stderr, flush=True)
-        out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", "-o", object_, copy, folders=[project.keep / "lean"])
-        # The files of the user are loaded here with all their code, which can disturb the search. Then there was none, and that is all.
-        said = [json.loads(m["data"].removeprefix("hence-searched ")) for m in messages_of(out) if m["data"].startswith("hence-searched ")]
-        if code or short or [x["theorem"] for x in said] != [name for _, name in todo] or not object_.is_file():
-            why = short or core.plain("\n".join(m["data"] for m in messages_of(out) if m["severity"] == "error") or err or "it did not reach its end").strip()[-500:]
-            return [], {at: {"why": f"it failed. {why}"} for at in todo}
-        old = {"said": said, "olean": core.digest(object_.read_bytes())}
-        record.write_text(json.dumps(old))
-    return [module], {at: said for at, said in zip(todo, old["said"], strict=True)}
+    todo = []
+    for m in placed(project):
+        rows = [(r["open"], r["name"]) for r in m["rows"] if m["module"] in texts and written(texts[m["module"]], r["line"], r["column"])]
+        parts = [("hence_refute", [n for is_open, n in rows if is_open]), ("hence_meets", [n for is_open, n in rows if not is_open])]
+        if rows and seconds:
+            todo.append((m["module"], [x for x in parts if x[1]]))
+    # A search has threads of its own, so one runs after the other.
+    found, against = {}, []
+    for module, parts in todo:
+        about = "\n".join([f"import {module}", f"import {SEARCH}", f"set_option hence.refute.seconds {seconds}", f"set_option hence.refute.jobs {jobs}",
+                           *[f"{command} " + ", ".join(map(core.quote, names)) for command, names in parts], ""])
+        wanted = [name for _, names in parts for name in names]
+        key = core.digest(json.dumps([engine([SEARCH]), about, project.modules[module].key]).encode())
+        own = f"hence_refuted_{key[:16]}"
+        object_, record, copy = (project.keep / folder / f"{own}{end}" for folder, end in (("lean", ".olean"), ("said", ".json"), ("text", ".lean")))
+        try:
+            old = json.loads(record.read_text())
+            fresh = old["olean"] == core.digest(object_.read_bytes())
+        except (OSError, ValueError, KeyError):
+            fresh = False
+        if not fresh:
+            for y in (object_, record, copy):
+                y.parent.mkdir(parents=True, exist_ok=True)
+            copy.write_text(about)
+            if parts[0][0] == "hence_refute":
+                many = len(parts[0][1])
+                print(f"{shown(project.modules[module].path)}: looking for counterexamples to {many} theorem{'s'[:many > 1]} without a proof, up to {seconds} seconds each",
+                      file=sys.stderr, flush=True)
+            out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", "-o", object_, copy, folders=[project.keep / "lean"])
+            # The files of the user are loaded here with all their code, which can disturb the search. Then there was none, and that is all.
+            said = [json.loads(m["data"].removeprefix("hence-searched ")) for m in messages_of(out) if m["data"].startswith("hence-searched ")]
+            if code or short or [x["theorem"] for x in said] != wanted or not object_.is_file():
+                why = short or core.plain("\n".join(m["data"] for m in messages_of(out) if m["severity"] == "error") or err or "it did not reach its end").strip()[-500:]
+                found |= {(module, name): {"why": f"it failed. {why}"} for name in wanted}
+                continue
+            old = {"said": said, "olean": core.digest(object_.read_bytes())}
+            record.write_text(json.dumps(old))
+        against.append(own)
+        found |= {(module, name): said for name, said in zip(wanted, old["said"], strict=True)}
+    return against, found
 
 
 def placed(project):
@@ -442,7 +450,11 @@ def audit(project, certificate=None, against=()):
         out, err, code, short = core.bounded("--run", core.ROOT / "scripts/core_theorem.lean", *args, folders=folders)
     if code or short or not out.strip():
         raise RuntimeError(short or f"the compiled theorems could not be checked: {(err or out).strip()[-2000:] or f'exit code {code}'}")
-    return json.loads(out.splitlines()[-1])
+    rows = []
+    for part in json.loads(out.splitlines()[-1]):
+        texts = {r["spec"]: core.digest(r["text"].encode()) for r in part["sources"]}
+        rows += [r | {"about": [dict(spec=n, sourceSha256=texts[n]) for n in r["about"]]} for r in part["theorems"]]
+    return rows
 
 
 def check(project, packages, limit, clock, jobs, seconds):
@@ -452,14 +464,13 @@ def check(project, packages, limit, clock, jobs, seconds):
         against, tried_ = search(project, seconds, jobs)
         found = [None] if not packages else []
         if packages:
-            files = {row["name"]: x.path.parent / row["file"] for x in project.order for row in read(x.messages)}
+            files = {(x.name, row["name"]): x.path.parent / row["file"] for x in project.order for row in read(x.messages)}
             known = {name: json.loads(core.specification(file.resolve())) for name, file in files.items()}
             found = [(path, *package(project, path, limit, clock, known)) for path in packages]
         audits = [(x, audit(project, x and x[1], against)) for x in found]
     rows, first = [], audits[0][1]
-    texts = {r["spec"]: core.digest(r["text"].encode()) for r in first["sources"]}
     places = {(m["module"], r["name"]): {k: r[k] for k in ("line", "column", "last", "doc")} for m in placed(project) for r in m["rows"]}
-    theorems = [r | place for r in first["theorems"] if (place := places.get((r["module"], r["name"])))
+    theorems = [r | place for r in first if (place := places.get((r["module"], r["name"])))
                 and written(project.modules[r["module"]].text, place["line"], place["column"])]
     errors = [dict(module=x.name, file=shown(x.path), **p) for x in project.order for p in problems(x)]
 
@@ -477,7 +488,7 @@ def check(project, packages, limit, clock, jobs, seconds):
         status = "false" if r["refuted"] else "open" if r["open"] else "assumed" if r["axioms"] else "proved"
         tried = tried_.get((r["module"], r["name"]), {})
         row = dict(name=r["name"], file=shown(module.path), line=r["line"], status=status, doc=r["doc"] and r["doc"].strip(), statement=r["statement"],
-                   about=[dict(spec=n, sourceSha256=texts[n]) for n in r["about"]], errors=[public(p) for p in errors if inside(p, r)],
+                   about=r["about"], errors=[public(p) for p in errors if inside(p, r)],
                    waits=[dict(name=w["name"], file=shown(project.modules[w["module"]].path), line=places[w["module"], w["name"]]["line"])
                           for w in r["waits"] if (w["module"], w["name"]) in places],
                    ready=r["ready"], granted=r["granted"], axioms=r["axioms"], native=r["native"], solvers=r["solvers"], packages=[])
@@ -490,7 +501,7 @@ def check(project, packages, limit, clock, jobs, seconds):
             row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "effort", "why")}
         for x, a in audits if packages else ():
             path, _, spec, report = x
-            same = next(y for y in a["theorems"] if (y["name"], y["module"]) == (r["name"], r["module"]))
+            same = next(y for y in a if (y["name"], y["module"]) == (r["name"], r["module"]))
             if status == "proved":
                 row["packages"].append(dict(package=str(path), contract=spec["name"], holds=same["deployed"], why=same.get("why")) | report)
         rows.append(row)

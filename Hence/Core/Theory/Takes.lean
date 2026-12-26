@@ -32,6 +32,8 @@ where
 /-- The ready property that a statement is, such as `NoArbitrage Pool first second`, with what its documentation says. -/
 def ready (env : Environment) (statement : Expr) : CoreM (Option (Name × String)) := do
   let .const n _ := statement.getForallBody.consumeMData.getAppFn | return none
+  -- Every statement has a definition of Lean in front, such as `<`. Only words of the library are explained.
+  unless (env.getModuleIdxFor? n).any fun i => env.header.moduleNames[i.toNat]!.getRoot == `Hence do return none
   unless (env.find? n matches some (.defnInfo _)) do return none
   return (← findDocString? env n).map fun d => (n,d.trimAscii.toString)
 

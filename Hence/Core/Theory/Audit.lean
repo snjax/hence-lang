@@ -18,10 +18,22 @@ def logic : List Name := [``propext,``Classical.choice,``Quot.sound]
 
 /-! ### The declarations -/
 
+/-- A file of the user as Lean has compiled it. -/
+structure File where
+  name : Name
+  imports : Array Import
+  constants : Array (Name × ConstantInfo)
+
+/-- Files that are looked at together. -/
 structure Files where
   /-- The modules with the names of their declarations. -/
   modules : List (Name × Array Name)
   constants : Std.HashMap Name ConstantInfo
+  /-- The name in the file for each one that `distinct` has changed. -/
+  given_ : Std.HashMap Name Name := {}
+
+/-- The name as the user has written it. -/
+def Files.user (files : Files) (n : Name) : Name := privateToUserName (files.given_.getD n n)
 
 /-- Every constant after those that it uses. The constructors of a type count as a part of it. -/
 partial def sorted (files : Files) : Array Name :=
@@ -47,6 +59,65 @@ def same (a b : ConstantInfo) : Bool :=
     | .recInfo x,.recInfo y => x == y
     | .inductInfo x,.inductInfo y => x.ctors == y.ctors
     | _,_ => false
+
+/-! ### Files that do not know each other -/
+
+partial def renamed (new : Name → Name) (e : Expr) : Expr := e.replace fun
+  | .const n us => if new n == n then none else some (.const (new n) us)
+  | .proj t i b => if new t == t then none else some (.proj (new t) i (renamed new b))
+  | _ => none
+
+def renamedInfo (new : Name → Name) (c : ConstantInfo) : ConstantInfo :=
+  let val (v : ConstantVal) : ConstantVal := {v with name := new v.name, type := renamed new v.type}
+  let (go,all) := (renamed new,List.map new)
+  match c with
+  | .axiomInfo i => .axiomInfo {i with toConstantVal := val i.toConstantVal}
+  | .defnInfo i => .defnInfo {i with toConstantVal := val i.toConstantVal, value := go i.value, all := all i.all}
+  | .thmInfo i => .thmInfo {i with toConstantVal := val i.toConstantVal, value := go i.value, all := all i.all}
+  | .opaqueInfo i => .opaqueInfo {i with toConstantVal := val i.toConstantVal, value := go i.value, all := all i.all}
+  | .quotInfo i => .quotInfo {i with toConstantVal := val i.toConstantVal}
+  | .inductInfo i => .inductInfo {i with toConstantVal := val i.toConstantVal, all := all i.all, ctors := all i.ctors}
+  | .ctorInfo i => .ctorInfo {i with toConstantVal := val i.toConstantVal, induct := new i.induct}
+  | .recInfo i => .recInfo {i with
+      toConstantVal := val i.toConstantVal, all := all i.all, rules := i.rules.map fun r => {r with ctor := new r.ctor, rhs := go r.rhs}}
+
+/-- Lean holds no two private names of one environment that look the same, although they come from two files. Here the file
+becomes a part of such names. -/
+def distinct (files : List File) : Files :=
+  let names := files.foldl (fun s f => f.constants.foldl (fun s (n,_) => s.insert n) s) ({} : Std.HashSet Name)
+  let seen := names.fold (fun s n => s.alter (privateToUserName n) fun k => some (k.getD 0 + 1)) ({} : Std.HashMap Name Nat)
+  -- By the first part of the name, so that all that belongs to a definition or a type goes along.
+  let root (n : Name) := (privateToUserName n).getRoot
+  let twice := names.fold (fun s n => if isPrivateName n && 1 < seen.getD (privateToUserName n) 0 then s.insert (root n) else s) ({} : Std.HashSet Name)
+  let new (n : Name) : Name := match privatePrefix? n with
+    | some file => if twice.contains (root n) then file ++ file.getPrefix.replacePrefix `_private .anonymous ++ privateToUserName n else n
+    | none => n
+  let files := if twice.isEmpty then files else files.map fun f => {f with constants := f.constants.map fun (n,c) => (new n,renamedInfo new c)}
+  { modules := files.map fun f => (f.name,f.constants.map (·.1))
+    constants := files.foldl (fun s f => f.constants.foldl (fun s (n,c) => s.insert n c) s) {}
+    given_ := if twice.isEmpty then {} else names.fold (fun s n => if new n == n then s else s.insert (new n) n) {} }
+
+/-- The result files in groups, each with all that it needs. Two files that do not import each other may use one name for two
+things, and then they are looked at one after the other. -/
+partial def groups (files : List File) (results : List Name) : List (List Name × List File) :=
+  let find (n : Name) := files.find? (·.name == n)
+  let rec below (seen : List Name) (n : Name) : List Name :=
+    if seen.contains n then seen else match find n with
+      | some f => f.imports.foldl (fun seen i => below seen i.module) (n :: seen)
+      | none => seen
+  -- What no result imports are the refutations that the search has written. Each belongs to its file.
+  let needed := results.foldl below []
+  let extra := files.filter (!needed.contains ·.name)
+  let all := fun r => extra.foldl (fun seen f => if f.imports.any (·.module == r) then below seen f.name else seen) (below [] r)
+  let join (known : Std.HashMap Name ConstantInfo) (fs : List File) :=
+    fs.foldl (fun s f => f.constants.foldl (fun s (n,c) => s.insert n c) s) known
+  let rec place (r : Name) (fs : List File) : List (List Name × List File × Std.HashMap Name ConstantInfo) → _
+    | [] => [([r],fs,join {} fs)]
+    | (rs,old,known) :: rest =>
+      let new := fs.filter fun f => !old.any (·.name == f.name)
+      if new.all fun f => f.constants.all fun (n,c) => known[n]?.all (same · c) then (rs ++ [r],old ++ new,join known new) :: rest
+      else (rs,old,known) :: place r fs rest
+  (results.foldl (fun gs r => place r ((all r).filterMap find) gs) []).map fun (rs,fs,_) => (rs,fs)
 
 /-- The printer shows statements as they were written, `h.now.total`, if it knows abbreviations and structures. Both can be seen
 in the definitions. -/
@@ -328,10 +399,10 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
     let used := closure env [n] isMine
     let about := (sources.filter fun (spec,_) => used.contains spec).map (·.1)
     let waits := if !open_ then [] else (direct.filter fun m => m != n && used.contains m).map fun m =>
-      Json.mkObj [("name",toString (privateToUserName m)),("module",toString (home.getD m .anonymous))]
+      Json.mkObj [("name",toString (files.user m)),("module",toString (home.getD m .anonymous))]
     -- The search adds a theorem that says the opposite. It has to be about the same statement and to rest on nothing else.
     let mut refuted := false
-    if let some no := env.find? (`_refuted ++ privateToUserName n) then
+    if let some no := env.find? (`_refuted ++ files.user n) then
       if no.isTheorem && no.type == mkApp (mkConst ``Not) info.type then
         refuted := true
         for a in ← collectAxioms no.name do
@@ -346,7 +417,7 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
     let ready ← match ← ready env info.type with
       | some (n,says) => pure (Json.mkObj [("name",n.componentsRev.head!.toString (escape := false)),("says",says)])
       | none => pure .null
-    let row : List (String × Json) := [("name",toString (privateToUserName n)),("module",toString module),
+    let row : List (String × Json) := [("name",toString (files.user n)),("module",toString module),
       ("ready",ready),("granted",toJson (granted env info.type)),
       ("statement",statement.pretty 110),("open",open_),("refuted",refuted),("waits",.arr waits.toArray),("about",toJson (about.map toString)),
       ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
@@ -361,11 +432,10 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
 module that scripts/core.py wrote and checked, with `Certificate.verified`. -/
 unsafe def main (modules results : List Name) (certificate : Option Name) : IO Json := do
   initSearchPath (← findSysroot)
-  let datas ← modules.mapM fun m => return (m,(← readModuleData (← findOLean m)).1)
-  let files : Files := {
-    modules := datas.map fun (m,d) => (m,d.constNames)
-    constants := datas.foldl (fun s (_,d) => (d.constNames.zip d.constants).foldl (fun s (n,c) => s.insert n c) s) {}}
-  let engine := (datas.flatMap (·.2.imports.toList)).filter (!modules.contains ·.module)
+  let files ← modules.mapM fun m => do
+    let (d,_) ← readModuleData (← findOLean m)
+    return {name := m, imports := d.imports, constants := d.constNames.zip d.constants : File}
+  let engine := (files.flatMap (·.imports.toList)).filter (!modules.contains ·.module)
   -- For the notations of the engine. No module of the user is imported.
   enableInitializersExecution
   let more : List Import := ([`Hence.Core.Theory.Deployed] ++ certificate.toList).map ({module := ·})
@@ -373,7 +443,10 @@ unsafe def main (modules results : List Name) (certificate : Option Name) : IO J
   let opened : List OpenDecl := [`Hence,`Hence.Core,`Hence.Core.Spec,`Hence.Core.Theory].map fun n => .simple n []
   let deep := Lean.maxRecDepth.set {} 100000
   let context : Core.Context := {fileName := "", fileMap := default, maxHeartbeats := 0, options := deep, openDecls := opened}
-  let check : MetaM Json := do addAll files; report files results (certificate.map fun _ => `Certificate.verified)
-  return (← check.run'.toIO context {env}).1
+  let rows ← (groups files results).mapM fun (results,files) => do
+    let files := distinct files
+    let check : MetaM Json := do addAll files; report files results (certificate.map fun _ => `Certificate.verified)
+    return (← check.run'.toIO context {env}).1
+  return .arr rows.toArray
 
 end Hence.Core.Theory.Audit
