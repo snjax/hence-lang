@@ -1,0 +1,6 @@
+// Owes more than it holds as soon as somebody borrows.
+contract Box {
+  state held: UInt
+  state owed: UInt
+  external borrow(n: UInt) { owed += n }
+}

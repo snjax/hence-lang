@@ -1,0 +1,27 @@
+// As words/OwnCall, but the method has another name outside, and an invariant says that the coin is not the contract.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract Renamed {
+  interface Door { give(to: address, amount: UInt) }
+  endpoint Me using Door
+  endpoint Money using ERC20
+  state me: Me
+  state coin: Money
+  invariant me != coin
+  constructor(token: Money, own: Me) {
+    require own != token
+    coin = token
+    me = own
+  }
+  external save(amount: UInt) { receive amount of coin }
+  external take(amount: UInt) { call me.give(caller, amount) during (hand) }
+  external hand(to: address, amount: UInt) {
+    require caller == self
+    require call coin.transfer(to, amount)
+  }
+  abi {
+    hand as give(address, uint256)
+  }
+}

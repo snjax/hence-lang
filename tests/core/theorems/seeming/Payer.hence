@@ -1,0 +1,12 @@
+// Pays anybody. The interface declares `transfer` without a result, as for USDT.
+interface Coin { transfer(to: address, amount: UInt) }
+contract Payer {
+  endpoint Money using Coin
+  state coin: Money
+  state paid: UInt
+  constructor(at: Money) { coin = at }
+  external pay(amount: UInt) {
+    paid += amount
+    call coin.transfer(caller, amount)
+  }
+}

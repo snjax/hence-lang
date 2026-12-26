@@ -1,0 +1,15 @@
+// An ordinary token: `transfer` answers true.
+contract Money {
+  entity Account(who: address) { balance: UInt }
+  state supply: UInt
+  invariant sum(Account.balance) == supply
+  constructor(first: address, amount: UInt) {
+    Account(first).balance += amount
+    supply += amount
+  }
+  external transfer(to: address, amount: UInt) {
+    Account(caller).balance -= amount
+    Account(to).balance += amount
+    return true
+  }
+}

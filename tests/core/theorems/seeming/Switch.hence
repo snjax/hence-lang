@@ -1,0 +1,21 @@
+// Everybody can take the coins of `first` once, and then the contract goes on with `second`.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+}
+contract Switch {
+  endpoint Money using ERC20
+  state first: Money
+  state second: Money
+  state later: UInt
+  constructor(a: Money, b: Money) {
+    require a != b
+    first = a
+    second = b
+  }
+  invariant first != second
+  external take(amount: UInt) {
+    require later == 0
+    later = 1
+    require call first.transfer(caller, amount)
+  }
+}

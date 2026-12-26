@@ -1492,6 +1492,24 @@ def pair(root):
     return write(root, {"Count.hence": count, "More.hence": count.replace("contract Count", "contract More"), "theorems/Pair.lean": PAIR})
 
 
+def seeming(root):
+    """Statements with a full proof that are false on the chain, or that say less than they seem to. None of them may be proved without a word."""
+    folder = ROOT / "tests/core/theorems/seeming"
+    write(root, {str(x.relative_to(folder)): x.read_text() for x in folder.rglob("*.*")})
+    code, found, said = run(root, search=2)
+    need(found, f"seeming: {code}, {said}")
+    status = {x["name"]: x["status"] for x in found["theorems"]}
+    why = {"never_pays": "the token answers more than the caller has declared, and the common histories lack such a call",
+           "hidden": "the statement brings its own meaning of ≤, and the report shows an ordinary one",
+           "of_a_word": "the token of this gain is another one after `take`",
+           "ether_safe": "the contract calls itself, and h.others counts this call",
+           "never_given": "the same in a statement without a gain",
+           "renamed": "the contract calls itself by the name that the method has outside"}
+    wrong = [f"{n} is {status.get(n, 'missing')}: {y}" for n, y in why.items() if status.get(n, "proved") == "proved"]
+    need(not wrong, "no word about what is missing:\n  " + "\n  ".join(wrong))
+    need(status["two"] == "proved", f"the twin whose token stays the same: {said}")
+
+
 def together(root):
     """Theorems about several contracts are about the specifications only, and each of them says so."""
     code, found, said = run(pair(root))
@@ -1595,7 +1613,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, disguised=disguised, unreadable=unreadable, missing=missing, together=together, answers=answers, itself=itself, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, disguised=disguised, unreadable=unreadable, missing=missing, together=together, answers=answers, itself=itself, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed, seeming=seeming)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.
