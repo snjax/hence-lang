@@ -72,6 +72,7 @@
    "a slot of no entry that the hints give to a constant table",
    "a slot of no entry that the hints give to a table of their own",
    "a table for few keys",
+   "a table that begins behind its word",
    "a table without a place",
    "a tag of another length",
    "a tag without bytes",
@@ -82,7 +83,8 @@
    "records that are wider than needed",
    "the creation writes to a slot of no entry",
    "the creation writes to a slot of no entry, for one sender",
-   "two tables in one place"
+   "two tables in one place",
+   "two tables with some bits in common"
   ],
   "unsupported": [
    "a call before a revert",

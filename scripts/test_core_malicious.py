@@ -325,6 +325,8 @@ COIN = [
     Attack("a table without a place", hints=lambda h: h["places"].pop("paused"), why="Package.Determined"),
     Attack("a table for few keys", hints=lambda h: h["layout"]["entries"][0].update(bits=8), why="Package.Determined"),
     Attack("two tables in one place", hints=lambda h: h["places"].update(paused=h["places"]["owner"]), why="Package.Determined"),
+    Attack("two tables with some bits in common", hints=lambda h: h["places"].update(paused=h["places"]["owner"] | {"shift": 159}), why="Package.Determined"),
+    Attack("a table that begins behind its word", hints=lambda h: h["places"]["paused"].update(shift=256), why="Package.Determined"),
 ]
 
 # Club has a bank of members at 0, its total and the address of its friend. The lock is the transient word 0: 1 closes all
