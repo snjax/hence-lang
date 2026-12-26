@@ -333,6 +333,21 @@ For an open theorem the report says how much was tried:
 no counterexample among 1943 histories with up to 10 calls by 3 callers, one of them repeated up to 4096 times, 80520 calls tried, 20 s on 2 threads, which does not show that it is true
 ```
 
+If `auto_hence` fails at one method, the report also shows where. Take a contract in which `plan` checks that the new fee is at most 100, and `apply` puts it into force. The statement `h.now.fee ≤ 100` is true, and still open:
+
+```text
+an induction over the calls stops at apply:
+  Bob creates Fee()
+  1. Alice calls apply()
+  suppose that the state is now another one, which keeps all invariants and the statement:
+    planned = 200, and not 0
+  2. Alice calls apply()
+  then this is false: h.now.fee ≤ 100, the left side is 200 and the right side 100
+  If calls can lead to such a state, the statement is false. If not, an invariant is missing that excludes it.
+```
+
+No call can lead to `planned = 200`, but nothing in the source says so. With `invariant planned <= 100` the theorem is proved. In an editor, `why_not` in front of a statement shows the same. If it finds nothing within 5 seconds, that does not mean that the step holds.
+
 The search tries calls at random and can miss a mistake. In a test with 20 different random numbers and a single search of 20 seconds each, it found the attack on the vault 19 times. Statements about loans with interest need much longer. The command starts one search on each processor, and `hence theorem --search 120` gives them more time. Calls that were found once stay in the report until you change the file or the contract.
 
 **More time helps only within the limits of the search:**

@@ -293,7 +293,7 @@ def messages_of(out):
     return found
 
 
-def places(project, x):
+def line_places(project, x):
     """Where a line of the source of a contract stands, in words. Lean counts the lines of a source with everything that it imports as one text."""
     rows = [json.loads(m["data"].removeprefix("hence-lines ")) for y in [x, *project.order] for m in y.messages if m["data"].startswith("hence-lines ")]
     parts = {}
@@ -312,7 +312,7 @@ def places(project, x):
 
 def lines(project, x, contract):
     """The same for one contract."""
-    place = places(project, x)
+    place = line_places(project, x)
     return lambda line: place(contract, line)
 
 
@@ -735,7 +735,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
         status = "error" if mistaken else "false" if r["refuted"] else "error" if broken else "open" if r["open"] else "assumed" if r["axioms"] else "proved"
         tried = {"why": UNCLEAR} if mistaken else tried_.get((r["module"], r["name"]), {})
         if "text" in tried:
-            tried = tried | {"text": told(places(project, module), tried["text"], tried["contract"])}
+            tried = tried | {"text": told(line_places(project, module), tried["text"], tried["contract"])}
         row = dict(name=r["name"], file=shown(module.path), line=r["line"], status=status, together=r["together"], doc=r["doc"] and r["doc"].strip(), statement=r["statement"],
                    about=r["about"], errors=[public(p) for p in faults], uses=uses,
                    waits=[dict(name=w["name"], file=shown(project.modules[w["module"]].path), line=places[w["module"], w["name"]]["line"])
@@ -756,7 +756,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
             if row["conditions"]:
                 row |= {"status": "conditional", "accepted": r["name"] in accepted}
         else:
-            row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "effort", "why")}
+            row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "effort", "why", "step")}
         for x, a, _ in audits if packages else ():
             path, _, report, spec = x
             # Two files can use the same name for different sources.
@@ -773,7 +773,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
     for x in kept_.values():
         if x["invariants"] == "broken":
             y = x["counterexample"]
-            x["counterexample"] = y | {"text": told(places(project, project.order[-1]), y["text"], y["contract"])}
+            x["counterexample"] = y | {"text": told(line_places(project, project.order[-1]), y["text"], y["contract"])}
     return sorted(rows, key=lambda r: (r["file"], r["line"])), loose, list(kept_.values())
 
 
@@ -816,6 +816,9 @@ def show(rows, loose, contracts=()):
             yield "  the proof has a sorry"
         if r["status"] in ("open", "assumed") and "effort" in (tried := r["search"]):
             yield f"  no counterexample among {tried['effort']}, which does not show that it is true"
+            if "step" in tried:
+                yield f"  an induction over the calls stops at {tried['step']['method']}:"
+                yield from (f"  {x}" for x in tried["step"]["text"].splitlines())
         elif r["status"] in ("open", "assumed") and "why" in tried:
             yield f"  no search for a counterexample: {tried['why']}"
         if r["status"] in ("proved", "conditional") and r["premises"].get("met"):

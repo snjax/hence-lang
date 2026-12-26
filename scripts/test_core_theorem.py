@@ -3,7 +3,7 @@
     python3 -B scripts/test_core_theorem.py [PART]...
 
 The parts are honest, complete, library, empty, unclear, joined, apart, ready, functions, forged, unreadable, together,
-brought, conditions, families, window and packages. They do not depend on each other.
+brought, conditions, stops, families, window and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
 false statement as proved: with an axiom, without the kernel, with replaced machine code, with a forged report, and with a
@@ -693,6 +693,25 @@ def together(root):
     need(core_theorem.TOGETHER in shown and core_theorem.ALONE not in shown, f"what the reader is told: {shown}")
 
 
+def stops(root):
+    """A true statement without a proof: the report shows a state that the invariants allow, and the call that breaks the statement from there."""
+    source = "contract Fee {\n  state fee, planned: uint256\n\n  external plan(percent: UInt) {\n    require percent <= 100\n    planned = percent\n  }\n\n  external apply() { fee = planned }\n}\n"
+    write(root, {"Fee.hence": source,
+                 "theorems/Fee.lean": 'import Hence.Theory\nopen Hence.Core Spec\nhence_import Fee from "../Fee.hence"\n'
+                                      "theorem at_most_100 : ∀ h : Life Fee.spec, h.now.fee ≤ 100 := by auto_hence\n"})
+    code, found, said = run(root)
+    row = found["theorems"][0]
+    need(code == 3 and row["status"] == "open", f"a true statement is not refuted: {said}")
+    step = row["search"].get("step", {})
+    need(step.get("method") == "apply" and not step["reached"] and "planned = " in step["text"], f"the state that breaks the step: {said}")
+    human = "\n".join(core_theorem.show([row], []))
+    need("an induction over the calls stops at apply:" in human and "an invariant is missing that excludes it" in human, f"what the reader sees: {human}")
+    # With the invariant the statement is proved.
+    write(root, {"Fee.hence": source.replace("uint256\n", "uint256\n  invariant planned <= 100\n", 1)})
+    code, found, said = run(root)
+    need(code == 0 and found["theorems"][0]["status"] in ("proved", "conditional"), f"the statement with its invariant: {said}")
+
+
 def deployed(root):
     """What `packages` says needs a project with proved, false and open theorems."""
     honest(root)
@@ -700,7 +719,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, together=together, brought=brought, conditions=conditions, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, together=together, brought=brought, conditions=conditions, stops=stops, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.

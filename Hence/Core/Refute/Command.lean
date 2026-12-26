@@ -81,6 +81,8 @@ partial def broken (story : Lean.Expr) (e : Lean.Expr) (met : Bool := false) : M
   | .forallE n t b bi =>
     if ← isProp t then
       if b.hasLooseBVars then throwError "the premise {t} is used in the statement behind it"
+      -- `p → False` says that `p` never happens, as `¬ p` does. This is the claim and no premise.
+      if met && b.isConstOf ``False then return ← broken story (mkNot t) met
       let rest ← broken story b met
       return ← mkAppM ``premise #[← broken story t,.lam `u (.const ``Unit []) rest .default]
     if let .forallE _ mem rest _ := b then
