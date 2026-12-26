@@ -100,7 +100,7 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (
   -- precompiled contracts, and more will come, so all their numbers are left out, as in `hence build --library`.
   unless P.libraries.all (fun L => 0xFFFF < L.address && L.address < 2^160) do
     return ← fault "callee" "a library has an address of its own, above those that are kept for precompiled contracts"
-  let rows := ("constructor",need,P.creationPrice init) :: P.spec.methods.map fun m =>
+  let rows := ("constructor",need,P.creationPrice init) :: (P.spec.methods.filter (!P.unbounded.contains ·.canonical)).map fun m =>
     (m.canonical,(P.gas.lookup m.canonical).getD 0,Package.callPrice m)
   let rows := rows ++ P.spec.receive.toList.map fun _ => ("receive()",P.bare,21000)
   let rows := (rows.toArray.qsort (·.2.1 > ·.2.1)).filter fun (_,gas,price) => P.block < gas + price
@@ -393,6 +393,11 @@ private def renewed (root record init : Name) (need : Nat) : TermElabM Json := d
   return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("creator",x.sender),
     ("sender",who.val)]
 
+deriving instance ToExpr for Sample
+deriving instance ToExpr for Partner
+deriving instance ToExpr for Attempt
+deriving instance ToExpr for Shown
+
 syntax librariesFrom := " using " ident+
 
 /-- The calls that the package shows, as text in JSON. Without them the report searches some. -/
@@ -458,7 +463,6 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
   -- The examples and the place of the libraries have theorems of their own, and the report speaks about them too.
   -- This evaluates again what any of them rests on.
   let sides := [root ++ `onTime,root ++ `elsewhere,root ++ `example,root ++ `example ++ `asked,root ++ `renewed]
-  let (logic,native,solved) ← Tactic.Trust.shared (root :: (← sides.filterM fun n => return (← getEnv).contains n)) (again := true)
   let gate := base.map (·.gate)
   -- the method that upgrades calls the next code, which can refuse
   let gives := fun (title : String) => gate.any (·.signature == title)
@@ -519,6 +523,27 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
       let (code,some x) := (← bytes init,example_) | pure []
       check code (x.origin P code need true) (P.starts code need x)
   let tried := fun (i : Nat) (row : Json) => row.setObjVal! "example" ((shown[i]?.join.map Shown.json).getD .null)
+  -- the report of a caller has no place for what is not known about the gas of its callees
+  for (_,C) in others do
+    if let n :: _ := C.package.unbounded then
+      Debt.say {reason := "unsupported", method := some n, path := "", pc := 0, contract := some C.name, goal := s!"every method of {C.name} has a gas bound, since {P.spec.name} is verified together with it"} name
+        m!"{C.name} has no gas bound for {n}"
+      return
+  let mut uses := []
+  let code ← bytes init
+  for (m,i) in P.spec.methods.zipIdx do
+    if P.unbounded.contains m.canonical then
+      let x? := shown[i]?.join.map fun (x : Shown) => {x with creation := x.creation <|> example_}
+      let some x := x?.filter fun x => x.holds P code need none none
+        | do Debt.say {reason := "example", method := some m.canonical, path := "", pc := 0, goal := s!"a call of {m.canonical} that succeeds. It has no gas bound, so without such a call the theorem would hold for code that never ends as well. None was found, and `examples` in hints.json can name one"} name
+              m!"{m.canonical} has no gas bound, and no call of it that succeeds was found"
+             return
+      let call ← define (root ++ .mkSimple s!"call_{i}") (.const ``Shown []) (toExpr x)
+      let use := root ++ .mkSimple s!"usable_{i}"
+      prove use (← mkAppM ``Package.Usable #[pkgE,initE,needE,toExpr m.canonical,call]) (← `(Package.Usable.of_check (by native_decide)))
+      uses := use :: uses
+  let (logic,native,solved) ← Tactic.Trust.shared (root :: uses ++ (← sides.filterM fun n => return (← getEnv).contains n)) (again := true)
+  let priced := fun (name : String) (row : Json) => if P.unbounded.contains name then row.setObjVal! "gas" .null else row
   let first ← match says,args with
     | ``VerifiedSuccession,#[_,_,b,_,_,_,_,_,c,d] =>
       let (some record,some init) := (b.constName?,c.constName?) | throwError "{info.type}"
@@ -533,7 +558,7 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
       -- after an upgrade the call goes through the first version
       let later := fun (gas : Nat) (row : Json) => if pair.isSome then row.setObjVal! "gasAfterUpgrade" (toJson gas) else row
       if bare then later P.passedBare (entry "receive()" P.bare m.body rs late)
-      else later (P.passed m) (entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs late)).toArray),
+      else later (P.passed m) (priced m.canonical (entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs late))).toArray),
     ("premises",.arr (((source,P) :: others.map fun (text,C) => (text,C.package)).flatMap fun (text,Q) => premises text Q).toArray),
     ("libraries",.arr (← (P :: others.map (·.2.package)).flatMapM fun P => librariesJson known P).toArray),
     ("storage",.mkObj [("queries",q),("bound",bound)]),

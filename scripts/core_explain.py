@@ -47,7 +47,10 @@ def report(found, package):
         elif m.get("gasAfterUpgrade"):
             more += f". After an upgrade {m['gasAfterUpgrade']:,} gas is enough"
         yield ""
-        yield f"{m['signature']}  at most {m['gas']:,} gas{more}"
+        if m["gas"] is None:
+            yield f"{m['signature']}  NO GAS BOUND: no amount of gas is proved to be enough. A call can run out of gas whatever its limit, and then nothing has changed"
+        else:
+            yield f"{m['signature']}  at most {m['gas']:,} gas{more}"
         # The list of the constructor is for arguments that it accepts. The example shows whether it has any.
         why = ["it gets less gas"] + ["the bytes behind the creation code are no arguments that it accepts"] * (
             m["signature"] == "constructor" and bool(found["example"]["arguments"]))

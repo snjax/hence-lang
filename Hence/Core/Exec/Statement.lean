@@ -57,7 +57,7 @@ structure Package where
   gas : List (String × Nat)
   /-- Gas bound of every other input. -/
   idle : Nat
-  /-- The gas one transaction may use (EIP-7825). Every bound has to fit it, see
+  /-- The gas one transaction may use (EIP-7825). Every bound has to fit it, except for the methods in `unbounded`, see
       `Affordable`. -/
   block : Nat := 16777216
   /-- The transient word that is nonzero while the contract waits for another
@@ -82,6 +82,10 @@ structure Package where
   /-- The libraries that the code asks. That their bytes are there is a premise of the guarantee, see
   `Package.Served`. What they compute is not. The gas bounds include their gas. -/
   libraries : List LibraryAt := []
+  /-- Methods whose bound in `gas` does not have to fit a transaction, for code of others whose loops can be long. So no amount of
+  gas that anybody has is known to be enough for them. The report shows no bound, and each of them has a proof that some call
+  succeeds, see `Affordable` and `Package.Usable`. -/
+  unbounded : List String := []
 
 namespace Package
 variable (P : Package)

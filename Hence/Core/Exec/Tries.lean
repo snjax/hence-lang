@@ -99,11 +99,13 @@ a little the failed one that came furthest, since this one has passed the most c
 step of another method, and half of these steps begin in its state: a payment may need three approvals. A method that works is
 called a few times more, to reach other states. After `idle` rounds that have found nothing new it is called more often, since
 the others may need a state that nobody has reached so far. More states from the beginning would hide the few in which a rare
-call succeeds. The search ends after as many further rounds with at least `20*idle` calls, or after `most` calls. It counts calls
+call succeeds. The search ends after as many further rounds with at least `20*idle` calls, after `most` calls, or after `work`
+thousand heartbeats, since one call of code without a gas bound can take a second. All of this counts work
 and no time, so the result is the same on every machine. Another `seed` gives other calls. Whoever changes these rules should
 compare how often several seeds find the rare calls, since a single one says little. -/
 def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (idle : Nat := 800) (most : Nat := 100000)
-    (seed : Nat := 0) : IO (List (Option Shown) × List Stop × Nat) := do
+    (seed : Nat := 0) (work : Nat := 2000000) : IO (List (Option Shown) × List Stop × Nat) := do
+  let began ← IO.getNumHeartbeats
   let methods := (P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).toArray
   let find (name : String) := P.spec.methods.find? (·.canonical == name)
   let title (m : Spec.Method) (bare : Bool) := if bare then "receive()" else m.canonical
@@ -132,7 +134,8 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (i
   let mut news := 0
   let mut fresh := 0
   for k in [0:tries] do
-    if found.all (·.isSome) || (k > news + 2*idle && runs > fresh + 20*idle) || runs > most then break
+    if found.all (·.isSome) || (k > news + 2*idle && runs > fresh + 20*idle) || runs > most ||
+        (← IO.getNumHeartbeats) - began > work*1000 then break
     for i in [0:methods.size] do
       let some (m,bare) := methods[i]? | continue
       -- a method that works already is only there to reach more states

@@ -73,6 +73,7 @@ FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json"
 LIBRARY_FILES = ("source.hence", "creation.hex", "runtime.hex", "hints.json")
 BLOCK = 2**24
 LONGEST = 2**64     # elements of a list in the storage, see Storage/Chain.lean. The bound for collisions grows with it
+ENDLESS = 2**1024   # stands for a missing gas bound. Rounds are counted by words, so four loops inside of each other stay below it
 sys.set_int_max_str_digits(0)    # a source can have a number with thousands of digits
 # What `hence build --help` says instead of the text above.
 ABOUT = """Compile a contract from its specification, and prove one theorem about the bytecode.
@@ -504,12 +505,13 @@ def data(part, limit, clock, initcode, specs, other={}):
     """The definitions of one contract and the names of its loops. Everything specific to the package
     is data. `initcode` and `specs` say by name what the others of the family are. `other` replaces fields."""
     creation, runtime, hints = part.creation, part.runtime, part.hints
+    loose = [m["signature"] for m in hints["methods"] if m["gas"]["max"] is None]
     fields = {
         "spec": "spec", "runtime": "runtime", **storage(hints),
-        "gas": rows(f"({quote(name)}, {number(m['gas']['max'])})" for name, m in
+        "gas": rows(f"({quote(name)}, {number(ENDLESS if m['gas']['max'] is None and name in loose else m['gas']['max'])})" for name, m in
                     [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
         "idle": "idle", "block": str(limit), "clock": f"some {clock}" if clock else "none",
-              "laws": "core_laws spec", "limits": "limits"} | other
+              "laws": "core_laws spec", "limits": "limits", **({"unbounded": rows(map(quote, loose))} if loose else {})} | other
     limits = "core_limits limits for spec\n"
     if part.version or part.replaces:
         # Only the certificates of other contracts speak about whole histories inside of a call.
@@ -1475,6 +1477,11 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
                             f"({type(exc).__name__}: {exc}). This is a mistake in Hence and not in the source. Please report it with the source")
         placed(rejected.open, version["files"])
         raise rejected from exc
+    if endless := [m for m in out.hints["methods"] if m["gas"]["max"] is None]:
+        # `verify` accepts this for code that exists already. New code has no reason to need it.
+        rejected = Rejected("gas", "")
+        rejected.open = [dict(method=m["signature"], goal=f"the compiler finds no gas bound: {m['gas'].get('why')}") for m in endless]
+        raise rejected
     (folder / "source.hence").write_bytes(joined(source).encode())
     (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
     (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")

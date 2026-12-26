@@ -133,6 +133,7 @@ SUITES = {
         (*PY, "scripts/test_core_joins.py"),
         (*PY, "scripts/test_core_kept.py"),
         (*PY, "scripts/test_core_invalid.py"),
+        (*PY, "scripts/test_core_endless.py"),
         (*PY, "scripts/test_core_malicious.py"),
         (*PY, "scripts/test_core_keys.py"),
         (*PY, "scripts/test_core_layouts.py"),

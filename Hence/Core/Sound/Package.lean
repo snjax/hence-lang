@@ -155,11 +155,12 @@ example : ceiling = Exec.dearest := rfl
 
 /-- Every operation fits a block. Without this a contract could be certified
     that nobody can ever use. The first prices are those of Cancun, and `data`
-    is the other one that a transaction can have to pay since Prague. -/
+    is the other one that a transaction can have to pay since Prague.
+    The package can name methods in `unbounded` whose bound does not fit. They need a call that succeeds instead, see `Package.Usable`. -/
 structure Affordable (need : Nat) : Prop where
   block : P.block ≤ ceiling
   creation : P.creationPrice init + need ≤ P.block
-  methods : ∀ m ∈ P.spec.methods, callPrice m + (P.gas.lookup m.canonical).getD 0 ≤ P.block
+  methods : ∀ m ∈ P.spec.methods, callPrice m + (P.gas.lookup m.canonical).getD 0 ≤ P.block ∨ m.canonical ∈ P.unbounded
   idle : 21000 + P.idle ≤ P.block
   bare : 21000 + P.bare ≤ P.block
   data : floorPrice (init.length + Abi.size P.spec.creation.inputs) ≤ P.block ∧
@@ -167,7 +168,7 @@ structure Affordable (need : Nat) : Prop where
 
 instance (need : Nat) : Decidable (P.Affordable init need) :=
   decidable_of_iff (P.block ≤ ceiling ∧ P.creationPrice init + need ≤ P.block ∧
-    (∀ m ∈ P.spec.methods, callPrice m + (P.gas.lookup m.canonical).getD 0 ≤ P.block) ∧
+    (∀ m ∈ P.spec.methods, callPrice m + (P.gas.lookup m.canonical).getD 0 ≤ P.block ∨ m.canonical ∈ P.unbounded) ∧
     21000 + P.idle ≤ P.block ∧ 21000 + P.bare ≤ P.block ∧ floorPrice (init.length + Abi.size P.spec.creation.inputs) ≤ P.block ∧
     ∀ m ∈ P.spec.methods, floorPrice (4 + Abi.size m.inputs) ≤ P.block)
     ⟨fun ⟨a,b,c,d,e,f⟩ => ⟨a,b,c,d,e,f⟩,fun ⟨a,b,c,d,e,f⟩ => ⟨a,b,c,d,e,f⟩⟩
@@ -421,15 +422,17 @@ end
 
 /-! ### Gas -/
 
-/-- The bound of every input fits a block. -/
+/-- The bound of every input fits a block, except for the methods that the package names as `unbounded`. -/
 theorem Package.Affordable.claim {init : Bytes} {need : Nat} (h : P.Affordable init need)
-    (data : Bytes) : 21000 + P.claim data ≤ P.block := by
-  unfold Package.claim Abi.target
+    (data : Bytes) (bounded : ∀ m, Abi.target P.spec data = some m → m.canonical ∉ P.unbounded) : 21000 + P.claim data ≤ P.block := by
+  unfold Package.claim
+  unfold Abi.target at bounded ⊢
   split
   next m eq =>
+    have fits := bounded m eq
     split at eq
     · contradiction
-    · have := h.methods m (List.mem_of_find?_eq_some eq)
+    · have := (h.methods m (List.mem_of_find?_eq_some eq)).resolve_right fits
       unfold Package.callPrice at this
       omega
   next =>

@@ -204,6 +204,17 @@ def Shown.holds (x : Shown) (P : Package) (init : Bytes) (need : Nat) (first : O
     else discard <| x.call.again P j now
     return ()).isSome
 
+/-- Some call of this method succeeds with the gas of one block, after a creation and the calls that `x` names. The machine of
+the certificate has run them with the real Keccak function. A method in `Package.unbounded` needs such a call, because its bound can
+be more gas than anybody has. Then `Package.Acts` allows every call to run out of gas, and code that never ends would meet it. -/
+structure Package.Usable (P : Package) (init : Bytes) (need : Nat) (name : String) (x : Shown) : Prop where
+  method : x.call.method = name
+  succeeds : x.holds P init need none none = true
+
+theorem Package.Usable.of_check {P : Package} {init : Bytes} {need : Nat} {name : String} {x : Shown}
+    (ok : (x.call.method == name && x.holds P init need none none) = true) : P.Usable init need name x := by
+  rw [Bool.and_eq_true,beq_iff_eq] at ok; exact ⟨ok.1,ok.2⟩
+
 /-! ### The form in a report and in hints.json -/
 
 def Sample.json (x : Sample) : Json :=
