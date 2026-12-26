@@ -274,6 +274,7 @@ def foundings (p : Core.Spec) (count : Nat) : Rand (Array Course × Array Founde
   let mut out := #[]
   let mut lost := #[]
   let mut seen : List (List Nat) := []
+  let mut last : Option Founder := none
   for tries in [0:count*600] do
     -- Without any beginning there is no search, so for the first one it tries longer.
     if out.size ≥ count || (tries ≥ count*60 && !out.isEmpty) then break
@@ -306,6 +307,7 @@ def foundings (p : Core.Spec) (count : Nat) : Rand (Array Course × Array Founde
     | some c =>
       seen := args.toList :: seen
       out := out.push c
+      last := some x
     | none =>
       if lost.size < 8 then lost := lost.push x
       -- While nothing has succeeded, the constructor can ask for exactly its own address. This is one attempt more and takes no random number,
@@ -315,6 +317,12 @@ def foundings (p : Core.Spec) (count : Nat) : Rand (Array Course × Array Founde
         if let some c := {x with args := asked}.course p place then
           seen := asked :: seen
           out := out.push c
+          last := some {x with args := asked}
+  -- With few arguments there are too few different beginnings for the sixth one above, so its own address comes here, once at each place.
+  if let some x := last then
+    for i in slots.zipIdx.filterMap fun (s,i) => if s.ty == .address then some i else none do
+      if out.size < count && !seen.any (·[i]? == some place) then
+        if let some c := {x with args := x.args.set i place}.course p place then out := out.push c
   return (out,lost)
 
 def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := (·.1) <$> foundings p count
