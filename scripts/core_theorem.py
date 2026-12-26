@@ -1398,7 +1398,9 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
                 # Nobody can take what no check has said.
                 row |= {"status": "conditional", "accepted": r["name"] in accepted and all(c["about"] != "check" for c in conditions)}
         else:
-            row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "effort", "why", "step")} | {"tactics": "compiled" if core.compiled else "interpreted"}
+            row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "effort", "why", "step")}
+            if "effort" in tried:
+                row["search"]["tactics"] = "compiled" if core.compiled else "interpreted"
         if status in ("open", "assumed"):
             # Nobody should work on a proof of a statement that does not mean what it seems to.
             row["afterwards"] = [c for c in conditions if c["about"] in ("code", "creation", "gain")]
