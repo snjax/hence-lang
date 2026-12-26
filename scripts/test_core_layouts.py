@@ -1,0 +1,212 @@
+"""Storage as Solidity and Vyper lay it out: small contracts written by hand, and the same with a fault.
+
+    python3 -B scripts/test_core_layouts.py [NAME] [--jobs N]
+
+Each contract stands for one rule about slots. It has to verify as it is, and each change of its code or of its hints has to be
+refused for the reason that stands beside it. None of this code comes from a compiler, so nothing here depends on a version.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+
+import core
+from backend.core.evm import keccak, push
+from test_core_malicious import CODES
+
+ERC7201 = 0x183a6125c38840424c4a85fa12bab2ab606c4b6d0e7cc73c0c06ba5300eab500
+KEY, SLOT = {"map": "key-slot"}, {"map": "slot-key"}
+FAR = 2**100
+
+
+def assembled(text):
+    """`:x` is a label, `@x` pushes its place, a number is pushed, the rest are instructions."""
+    words, at, pc = text.split(), {}, 0
+    for w in words:
+        if w[0] == ":":
+            at[w[1:]] = pc
+        pc += 3 if w[0] == "@" else 1 if w[0] == ":" or w in CODES else len(push(int(w, 0)))
+    return b"".join(b"\x5b" if w[0] == ":" else b"\x61" + at[w[1:]].to_bytes(2) if w[0] == "@" else bytes([CODES[w]]) if w in CODES else push(int(w, 0))
+                    for w in words)
+
+
+def method(signature, body):
+    """One method, and nothing else is answered. BODY ends with an empty stack or with the sum and its slot on it."""
+    words = signature.count(",") + 1 if "()" not in signature else 0
+    selector = int.from_bytes(keccak(signature.encode())[:4])
+    return (f"CALLVALUE @fail JUMPI {4 + 32 * words} CALLDATASIZE LT @fail JUMPI 0 CALLDATALOAD 224 SHR {selector} EQ @run JUMPI "
+            f":fail 0 0 REVERT :run {body} STOP")
+
+
+def add(slot, n="36 CALLDATALOAD"):
+    """Adds N to the word at SLOT, and fails if the sum does not fit."""
+    return f"{slot} DUP1 SLOAD {n} ADD DUP1 {n} GT @fail JUMPI SWAP1 SSTORE"
+
+
+def hashed(first, second):
+    return f"{first} 0 MSTORE {second} 32 MSTORE 64 0 KECCAK"
+
+
+WHO = "4 CALLDATALOAD"
+SMALL = f"{WHO} 160 SHR @fail JUMPI"
+CREDIT = "credit(address,uint256)"
+
+
+class Case:
+    """A contract, where its tables lie, and what must not pass. A fault is a pair of texts, the second one takes the place of the first in
+    the body, or it changes the hints."""
+    def __init__(self, tables, signature, says, body, entries, places, faults):
+        name, _, types = signature.partition("(")
+        inputs = ", ".join(f"{'who' if i == 0 else 'n' if t == 'uint256' else 'to'}: {t}" for i, t in enumerate(types[:-1].split(",")))
+        self.source = f"contract Store {{\n  {tables}\n\n  constructor() payable {{}}\n\n  external {name}({inputs}) {{\n    {says}\n  }}\n}}\n"
+        self.signature, self.body, self.entries, self.places, self.faults = signature, body, entries, places, faults
+
+
+def path(root, *steps, fields=1):
+    return {"root": root, "steps": list(steps), "fields": fields}
+
+
+def place(entry, field=0, shift=0):
+    return {"entry": entry, "field": field, "shift": shift}
+
+
+def moved(name, **change):
+    return lambda h: h["places"][name].update(change)
+
+
+def entries(*new, **places):
+    def change(h):
+        h["layout"]["entries"] = list(new)
+        h["places"].update(places)
+    return change
+
+
+UNITS = "relation units(address): uint256\n  state last: address"
+CREDITS = "require units(who) + n < 2^256\n    units(who) += n\n    last = who"
+LAST = f"{WHO} 0 SSTORE"
+ONE = path(1, KEY)
+
+CASES = {
+    # A mapping of Solidity beside a word at a small slot.
+    "mapping": Case(UNITS, CREDIT, CREDITS, f"{SMALL} {add(hashed(WHO, 1))} {LAST}", [ONE, {"scalar": [0]}],
+                    {"units": place(0), "last": place(1)}, {
+        "the slot is hashed before the key": (hashed(WHO, 1), hashed(1, WHO)),
+        "only the key is hashed": ("64 0 KECCAK", "32 0 KECCAK"),
+        "the root of no table": (hashed(WHO, 1), hashed(WHO, 2)),
+        "the word behind the entry": ("64 0 KECCAK", "64 0 KECCAK 1 ADD"),
+        "one more word is written behind the entry": (LAST, f"{LAST} 1 {hashed(WHO, 1)} 1 ADD SSTORE"),
+        "one more word is written at a small slot": (LAST, f"{LAST} 1 7 SSTORE"),
+        "the entry of another account": (hashed(WHO, 1), hashed("CALLER", 1)),
+        "a key with bits that an address does not have": (SMALL, ""),
+        "the layout of Vyper": entries(path(1, SLOT), {"scalar": [0]}),
+        "both orders in one layout": entries(ONE, {"scalar": [0]}, path(5, SLOT)),
+        "a table of ours beside it": entries(ONE, {"scalar": [0]}, {"hashed": 3, "widths": [32], "fields": 1}),
+        "the small word where the mapping has its root": entries(ONE, {"scalar": [1]}),
+        "keys of one byte": entries(path(1, {"map": "key-slot", "key": 1}), {"scalar": [0]})}),
+    "mapping of Vyper": Case(UNITS, CREDIT, CREDITS, f"{SMALL} {add(hashed(1, WHO))} {LAST}", [path(1, SLOT), {"scalar": [0]}],
+                             {"units": place(0), "last": place(1)}, {
+        "the key is hashed before the slot": (hashed(1, WHO), hashed(WHO, 1)),
+        "the layout of Solidity": entries(ONE, {"scalar": [0]})}),
+    # A mapping in a mapping: the first hash stands inside the second one.
+    "nested mapping": Case("relation given(address, address): uint256", "give(address,address,uint256)",
+                           "require given(who, to) + n < 2^256\n    given(who, to) += n",
+                           f"{SMALL} 36 CALLDATALOAD 160 SHR @fail JUMPI {add(hashed(WHO, 1) + ' 32 MSTORE 36 CALLDATALOAD 0 MSTORE 64 0 KECCAK', '68 CALLDATALOAD')}",
+                           [path(1, KEY, KEY)], {"given": place(0)}, {
+        "the second key twice": (f"{WHO} 0 MSTORE 1 32", "36 CALLDATALOAD 0 MSTORE 1 32"),
+        "one mapping only": entries(path(1, KEY)),
+        "a word added to the first hash": ("64 0 KECCAK 32 MSTORE", "64 0 KECCAK 1 ADD 32 MSTORE")}),
+    # A record behind a mapping, at the root that ERC-7201 names.
+    "record": Case("relation units(address): uint256\n  relation times(address): uint256", CREDIT,
+                   "require units(who) + n < 2^256\n    units(who) += n\n    times(who) = now",
+                   f"{SMALL} {add(hashed(WHO, ERC7201))} TIMESTAMP {hashed(WHO, ERC7201)} 1 ADD SSTORE", [path(ERC7201, KEY, fields=2)],
+                   {"units": place(0), "times": place(0, 1)}, {
+        "the wrong field": ("1 ADD SSTORE", "2 ADD SSTORE"),
+        "the fields change places": lambda h: h["places"].update(units=place(0, 1), times=place(0, 0)),
+        "two ways to one word": entries(path(ERC7201, KEY), path(ERC7201, KEY), units=place(0), times=place(1))}),
+    # Two values in one word behind a mapping.
+    "packed record": Case("relation units(address): uint128\n  relation times(address): uint64", "mark(address,uint256)",
+                          "require n < 2^64\n    times(who) = n",
+                          f"{SMALL} 36 CALLDATALOAD 64 SHR @fail JUMPI {hashed(WHO, 1)} DUP1 SLOAD {(2**64 - 1) << 128} NOT AND "
+                          "36 CALLDATALOAD 128 SHL OR SWAP1 SSTORE", [ONE],
+                          {"units": place(0), "times": place(0, 0, 128)}, {
+        "the other value is lost": (f"SLOAD {(2**64 - 1) << 128} NOT AND", "POP 0"),
+        "the value moves by one bit": ("128 SHL", "129 SHL"),
+        "bits that no table has": ("128 SHL OR", f"128 SHL OR {1 << 255} OR"),
+        "values that overlap": moved("times", shift=100),
+        "a value that begins too late": moved("times", shift=200),
+        "both values at bit zero": moved("times", shift=0)}),
+}
+
+
+def package(case, folder, fault=None):
+    """Writes the package of a case, with its fault if there is one."""
+    body, change = case.body, None
+    if isinstance(fault, tuple):
+        assert fault[0] in body, f"the body has no {fault[0]}"
+        body = body.replace(*fault)
+    elif fault:
+        change = fault
+    runtime = assembled(method(case.signature, body))
+    start = b"\x61" + len(runtime).to_bytes(2) + b"\x80\x60\x0a\x3d\x39\x3d\xf3"     # PUSH2 n DUP1 PUSH1 10 RETURNDATASIZE CODECOPY RETURNDATASIZE RETURN
+    assert len(start) == 10
+    creation = start + runtime
+    folder.mkdir(parents=True)
+    source = folder / "Store.hence"
+    source.write_text(case.source)
+
+    def about(b):
+        return {"size": len(b), "sha256": hashlib.sha256(b).hexdigest()}
+    hints = {"format": "hence-core-hints/1", "name": "Store", "runtime": about(runtime),
+             "creation": about(creation) | {"runtimeOffset": len(start), "argsOffset": len(creation)},
+             "layout": {"entries": json.loads(json.dumps(case.entries)), "tagBytes": 32, "fieldBits": 0}, "places": json.loads(json.dumps(case.places)),
+             "methods": [{"name": case.signature.partition("(")[0], "signature": case.signature, "gas": {"max": 90_000}}],
+             "idle": 1000, "cuts": [], "loops": [], "functions": [], "calls": [], "lines": []}
+    if change:
+        change(hints)
+    out = folder / "package"
+    out.mkdir()
+    (out / "source.hence").write_text(core.joined(source))
+    (out / "abi.json").write_text(core.interface(source))
+    (out / "creation.hex").write_text(f"0x{creation.hex()}\n")
+    (out / "runtime.hex").write_text(f"0x{runtime.hex()}\n")
+    (out / "hints.json").write_text(json.dumps(hints))
+    return source, out
+
+
+def said(source, out):
+    try:
+        core.verify(source, out, core.BLOCK)
+    except core.Rejected as exc:
+        row = (exc.open or [{}])[0]
+        return exc.reason, f"{row.get('path')}: {' '.join(str(row.get('goal')).split())}"
+    except ValueError as exc:
+        return "hints", str(exc)
+    return None, ""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("name", nargs="?", default="")
+    parser.add_argument("--jobs", type=int, default=2)
+    args = parser.parse_args()
+    core.tactics("compiled")
+    if not core.compiled:
+        sys.exit("no compiled tactics for this build: python3 -B scripts/core_native.py")
+    todo = [(name, fault, how) for name, case in CASES.items() if args.name in name for fault, how in [("as it is", None), *case.faults.items()]]
+    with TemporaryDirectory(prefix="hence-layouts-") as tmp, ThreadPoolExecutor(args.jobs) as pool:
+        def one(k):
+            name, fault, how = todo[k]
+            reason, row = said(*package(CASES[name], Path(tmp) / str(k), how))
+            right = reason is None if how is None else reason in ("condition", "layout", "gas", "hints")
+            print(f"{'ok   ' if right else 'WRONG'} {name}, {fault}: {reason or 'verified'} {row[:170]}", flush=True)
+            return right
+        rows = list(pool.map(one, range(len(todo))))
+    print(f"{len(rows)} packages, {rows.count(False)} wrong")
+    return rows.count(False) > 0 or not rows
+
+
+if __name__ == "__main__":
+    sys.exit(main())
