@@ -498,8 +498,13 @@ def trying(part):
 
 def showing(part, search):
     """The calls that the package shows, one for each method. Lean runs them and leaves out those that do not do what they
-    say. Only with SEARCH it looks for calls itself."""
-    return "" if search else f" showing {quote(json.dumps(part.hints.get('examples')))}"
+    say. Only with SEARCH it looks for calls itself, or if the package has none for a method without a gas bound: such a method
+    needs one, and the package would be refused."""
+    shown = part.hints.get("examples")
+    needed = [m["signature"] for m in part.hints["methods"] if m["gas"]["max"] is None]
+    if search or any(x not in (shown if isinstance(shown, dict) else {}) for x in needed):
+        return ""
+    return f" showing {quote(json.dumps(shown))}"
 
 
 def approved(source):
