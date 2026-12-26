@@ -570,6 +570,25 @@ def facts_ : List Name := [``List.forall_mem_cons,``List.not_mem_nil,``false_imp
 def laws_ : List Name := [``Exec.Owed.holds,``Exec.Law.holds,``Exec.Rank.den,``Exec.Num.den,``Exec.NumOp.eval,
   ``Exec.Rel.holds,``Exec.curve,``List.getElem?_cons_zero,``List.getElem?_cons_succ,``Option.getD_some,``true_and]
 
+private theorem num_known {v : List Nat} {n : Nat} {o : Exec.NumOp} {a b c : Nat} (h : Nat.beq (o.eval a b) c = true) :
+    Exec.Num.den v n (.op o (.lit a) (.lit b)) = c := Nat.eq_of_beq_eq_true h
+
+/-- A number that a hint writes as `2^100`, computed before the term around it is unfolded. In `w / 2^100` the kernel would
+otherwise have to see both at once, and it counts then. This cannot be a rule about every power: the type of an address
+contains one, and in a type only a step without a proof can compute it. -/
+simproc_decl numKnown (Exec.Num.den _ _ (Exec.Num.op _ (Exec.Num.lit _) (Exec.Num.lit _))) := fun e => do
+  let_expr Exec.Num.den _ _ t ← e | return .continue
+  let_expr Exec.Num.op o x y ← t | return .continue
+  let (some a,some b) := (x.appArg!.nat? <|> x.appArg!.rawNatLit?,y.appArg!.nat? <|> y.appArg!.rawNatLit?) | return .continue
+  let .const name _ := o | return .continue
+  if name == ``Exec.NumOp.pow && (a > 2 || b > 512) then return .continue
+  let some c := (match name with
+    | ``Exec.NumOp.add => some (a+b) | ``Exec.NumOp.sub => some (a-b) | ``Exec.NumOp.mul => some (a*b)
+    | ``Exec.NumOp.div => some (a/b) | ``Exec.NumOp.mod => some (a%b) | ``Exec.NumOp.pow => some (a^b) | _ => none) | return .continue
+  -- the kernel computes both sides of the comparison
+  let proof := mkAppN (.const ``num_known []) #[e.getArg! 0,e.getArg! 1,o,x.appArg!,y.appArg!,mkNatLit c,← mkEqRefl (.const ``true [])]
+  return .done {expr := mkNatLit c, proof? := some proof}
+
 /-- A simplifier over the rules of this library, the given names and proofs. -/
 def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
     MetaM (Simp.Context × Simp.SimprocsArray) := do
@@ -594,6 +613,7 @@ def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
   own ← own.add ``Spec.piece_known true
   for d in [``Spec.text_known,``Spec.line_choice,``Spec.line_picks,``Spec.avoids_first,``Spec.spread_first] do
     own ← own.add d false
+  own ← own.add ``numKnown false
   return (ctx,#[← Core.Tactic.simprocs,own])
 
 /-- Simplifies the goal. `none` when it is closed. -/
