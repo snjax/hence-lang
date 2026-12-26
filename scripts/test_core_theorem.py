@@ -697,14 +697,20 @@ def unseen(root):
         + "".join(f"theorem {n} (h : Life {c}.spec) (G : Group) : h.gain G {t} ≤ 0 := by auto_hence\n" for n, c, t in (
             ("shares", "Minter", "h.now.share"), ("coins", "Minter", "h.now.coin"), ("wei", "Minter", "ether"),
             ("others", "Apart", "h.now.coin"), ("its_own", "Apart", "h.now.share"), ("later", "Later", "h.now.coin"), ("loose", "Loose", "h.now.coin")))
-        + "theorem any (h : Life Minter.spec) (G : Group) (t : Address) (_ : t ≠ ether) : h.gain G t ≤ 0 := by auto_hence\n"})
+        + "theorem any (h : Life Minter.spec) (G : Group) (t : Address) (_ : t ≠ ether) : h.gain G t ≤ 0 := by auto_hence\n"
+        + "theorem unproved (h : Life Minter.spec) (G : Group) : h.gain G h.now.share ≤ 0 ∧ h.now.issued = h.now.issued := by sorry\n"})
     code, found, said = run(root, search=10)
     rows = {x["name"]: x for x in found["theorems"]}
     need(code == 3 and {n: (r["status"], [x["about"] for x in r["conditions"]]) for n, r in rows.items()} ==
-         {n: ("conditional", ["gain"]) for n in ("shares", "coins", "its_own", "later", "any")} | {n: ("proved", []) for n in ("wei", "others")} | {"loose": ("error", [])}, f"a gain that does not see minted shares: {said}")
-    need(rows["shares"]["conditions"][0]["says"].startswith("none of the share that ShareMinter.buy mints in line 21 goes to the group. h.gain does not count that. "), f"the call that counts as 0: {rows['shares']}")
-    need(rows["coins"]["conditions"][0]["says"].startswith("coin and share are different contracts. ShareMinter.buy calls share.mint in line 21"), f"a field that can hold the same token: {rows['coins']}")
-    write(root, {"Loose.hence": apart_.replace("ShareMinter", "Loose")})
+         {n: ("conditional", ["gain"]) for n in ("shares", "coins", "its_own", "later", "any")} | {n: ("proved", []) for n in ("wei", "others")} | {"loose": ("error", []), "unproved": ("open", [])}, f"a gain that does not see minted shares: {said}")
+    [minted], [other] = rows["shares"]["conditions"], rows["coins"]["conditions"]
+    need(minted["says"] == "none of the units of share that are minted here goes to the group, because h.gain does not count that" and minted["places"] == ["buy calls share.mint, line 21"]
+         and "h.balanceChange" in minted["helps"], f"the call that counts as 0: {minted}")
+    need(other["says"].startswith("coin and share are different contracts, because ") and other["places"] == minted["places"] and "an invariant coin != share" in other["helps"], f"a field that can hold the same token: {other}")
+    need(rows["unproved"]["status"] == "open" and rows["unproved"]["conditions"] == [] and rows["unproved"]["afterwards"] == [minted], f"what a proof would not change: {rows['unproved']}")
+    human = "\n".join(core_theorem.show([rows["shares"], rows["unproved"]], []))
+    need(f"  ONLY IF {minted['says']}:\n    buy calls share.mint, line 21\n    {minted['helps']}\n" in human and f"  Even with a proof it holds ONLY IF {minted['says']}:\n" in human, f"what the reader sees: {human}")
+    write(root, {"Loose.hence": apart_.replace("ShareMinter", "Loose"), "theorems/Gain.lean": (root / "theorems/Gain.lean").read_text().partition("theorem unproved")[0]})
     need(run(root, *(y for x in ("shares", "coins", "its_own", "later", "any") for y in ("--accept", x)))[0] == 0, "taken conditions, and the repaired source")
 
 
@@ -722,17 +728,17 @@ def words(root):
     [own] = [x for x in found["theorems"] if x["name"] == "ofShares"]
     need(own["status"] == "error" and "says nothing about the units of Shares itself. They stand in its own fields: h.now." in own["errors"][0]["message"], f"a gain at the contract itself: {own}")
     need(len(found["theorems"]) == len(tokens) + 2 and all(x["status"] in ("proved", "conditional") for x in found["theorems"] if x != own), f"every theorem of words is checked: {said}")
-    rows = {x["name"][2:]: [y["says"] for y in x["conditions"] if y["about"] == "gain"] for x in found["theorems"]}
-    for name, parts in {"Printer": ["none of the coin that Printer.print mints in line 8 goes to the group. h.gain does not count that. "],
-                        "Allowance": ["the group gets and loses nothing through coin.approve. Allowance.grant calls it in line 13, "],
-                        "Gallery": ["the last argument of pictures.transferFrom is an amount and not the number of an NFT. Gallery.trade calls it in line 10, line 11 and line 12, "],
-                        "Swapper": ["coin is the same token in the whole history. Swapper.leave writes it in line 16"],
-                        "OwnCall": ["coin and me are different contracts. OwnCall.take calls me.give in line 15, ", "OwnCall.take does not call give of OwnCall itself in line 15. "],
-                        "MovingShare": ["coin and share are different contracts. MovingShare.buy calls share.mint in line 22, "],
-                        "OwnToken": ["coin is not OwnToken itself. OwnToken has a method transfer in line 10, "],
-                        "Any": ["the token is not Shares itself. Shares has a method transfer in line 8, "]}.items():
-        need(all(any(p in x for x in rows[name]) for p in parts), f"what the report says about {name}: {rows[name]}")
-    need(rows["OtherShare"] == [] and rows["Till"] == [], f"nothing is missing here: {rows}")
+    rows = {x["name"][2:]: [(y["says"].partition(", because ")[0], *y["places"]) for y in x["conditions"] if y["about"] == "gain"] for x in found["theorems"]}
+    need(rows == {
+        "Printer": [("none of the units of coin that are minted here goes to the group", "print calls coin.mint, line 8")],
+        "Allowance": [("the group gets and loses nothing through coin.approve", "grant calls it, line 13")],
+        "Gallery": [("the last argument of pictures.transferFrom is an amount and not the number of an NFT", "trade calls it, line 10", "trade calls it, line 11", "trade calls it, line 12")],
+        "Swapper": [("coin is the same token in the whole history", "leave writes it, line 16")],
+        "OwnCall": [("coin and me are different contracts", "take calls me.give, line 15"), ("OwnCall does not call itself here", "take calls give, line 15")],
+        "MovingShare": [("coin and share are different contracts", "buy calls share.mint, line 22")],
+        "OwnToken": [("coin is not OwnToken itself", "transfer, line 10")],
+        "Any": [("the token is not Shares itself", "transfer, line 8")],
+        "OtherShare": [], "Till": [], "Shares": []}, f"what the report says about each contract: {rows}")
 
 
 TICKETS = """contract Tickets {

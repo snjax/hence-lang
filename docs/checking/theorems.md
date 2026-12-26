@@ -371,6 +371,8 @@ The same happens if nobody can create the contract, because its constructor alwa
 | can call itself, with `during` | It does not, because `h.others` counts such a call as one of the others |
 | has a `transfer` of its own | The token is not the contract itself |
 
+The report shows these conditions for an open theorem too, since a proof would not remove them.
+
 So with a condition about `mint`, `h.gain G h.now.shares ≤ 0` does not say that nobody gets shares. If you have the source of the token, `h.balanceChange` counts every change of a balance.
 
 `h.gain G h.me` is an error for the same reason: a contract moves its own units in its own fields and asks nobody for it. Use the fields, such as `h.now.units`.

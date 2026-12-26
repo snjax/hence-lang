@@ -633,19 +633,19 @@ def package(folder, path, spec, family, limit, clock):
 UNCLEAR = "its statement has an error"
 NOT_MET = "some history with a call meets its premises. None was found, and if there is none the theorem says nothing about the contract"
 NOT_KNOWN = "some history meets its premises. If there is none, the theorem says nothing about the contract. This is not known"
-# What `h.gain` can miss: the condition, and why it is needed. A new kind of `Gap` in Hence/Core/Theory/Counted.lean needs its line here.
-# `what` is a method with its token, and `within` the method of the contract that has the place.
+# What `h.gain` can miss: the condition, why it is needed, how each place in the source reads, and what helps. A new kind of `Gap` in
+# Hence/Core/Theory/Counted.lean needs its line here. `what` is a method with its token, and `within` the method of the contract with the place.
 COUNTS = "If the source of the token is known, use h.balanceChange, which counts every change of a balance"
 GAPS = {
-    "mint": ("none of the {units} that {within} mints in {line} goes to the group", "h.gain does not count that. {counts}"),
-    "burn": ("none of the {units} that {within} burns in {line} is taken from the group", "h.gain does not count that. {counts}"),
-    "call": ("the group gets and loses nothing through {what}", "{within} calls it in {line}, and h.gain counts transfer and transferFrom only"),
-    "other token": ("{token} and {field} are different contracts", "{within} calls {what} in {line}, and h.gain does not count that. "
+    "mint": ("none of the {units} that are minted here goes to the group", "h.gain does not count that", "{within} calls {what}", COUNTS),
+    "burn": ("none of the {units} that are burned here is taken from the group", "h.gain does not count that", "{within} calls {what}", COUNTS),
+    "call": ("the group gets and loses nothing through {what}", "h.gain counts transfer and transferFrom only", "{within} calls it", None),
+    "other token": ("{token} and {field} are different contracts", "h.gain does not count these calls", "{within} calls {what}",
                     "The source shows it with an invariant {token} != {field}, if only the constructor sets the two"),
-    "other form": ("the last argument of {what} is an amount and not the number of an NFT", "{within} calls it in {line}, and its declaration is not that of ERC-20"),
-    "changes": ("{token} is the same token in the whole history", "{within} writes it in {line}"),
-    "itself": ("{within} does not call {method} of {contract} itself in {line}", "h.others counts such a call as one of the others"),
-    "offers": ("{token} is not {contract} itself", "{contract} has a method {method} in {line}, and h.gain does not count what it moves"),
+    "other form": ("the last argument of {what} is an amount and not the number of an NFT", "its declaration is not that of ERC-20", "{within} calls it", None),
+    "changes": ("{token} is the same token in the whole history", "h.gain looks at one token", "{within} writes it", None),
+    "itself": ("{contract} does not call itself here", "h.others counts such a call as one of the others", "{within} calls {method}", None),
+    "offers": ("{token} is not {contract} itself", "h.gain does not count what its own methods move", "{method}", None),
 }
 NOT_KEPT = "A theorem about histories says nothing about a call that breaks an invariant"
 
@@ -662,21 +662,22 @@ def unknown(project, module, texts):
 
 
 def unseen(project, r):
-    """What `h.gain` can miss at the tokens of the statement, as conditions. The rows are those of `gaps` in Counted.lean."""
-    lines_, place = {}, line_places(project, project.modules[r["module"]])
+    """What `h.gain` can miss at the tokens of the statement, as conditions with their places. The rows are those of `gaps` in Counted.lean."""
+    found, place, many = {}, line_places(project, project.modules[r["module"]]), len(r["about"]) > 1
     for x in r["gaps"]:
-        lines_.setdefault(tuple(x[k] for k in ("spec", "token", "kind", "within", "method", "field")), []).append(x["line"])
-    found = {}
-    for (spec, token, kind, within, method, field), at in lines_.items():
-        contract = contract_of(project, r["module"], spec)
+        kind, token, field, method = (x[k] for k in ("kind", "token", "field", "method"))
+        if kind == "me":
+            continue
+        contract = contract_of(project, r["module"], x["spec"])
         if kind == "call":
             named = re.match(r"(?:safe)?(mint|burn)", method, re.I)
             kind = "other token" if token and field and field != token else "other form" if method == "transferFrom" else named[1].lower() if named else kind
-        says, why = GAPS.get(kind) or ("h.gain misses nothing at {within} in {line}", f"the engine found something of the kind {kind!r} there")
-        words = dict(contract=contract, token=token or "the token", field=field, units=field or "units", counts=COUNTS, method=method, within=f"{contract}.{within}", line=listed(list(dict.fromkeys(place(contract, x) for x in at))),
+        *says, where, helps = GAPS.get(kind) or ("h.gain misses nothing here", f"the engine has found something of the kind {kind!r}", "{within}", None)
+        words = dict(contract=contract, token=token or "the token", field=field, method=method, units=f"units of {field}" if field else "units", within=f"{contract}.{x['within']}" if many else x["within"],
                      what=f"{field}.{method}" if field else f"{method} at an address that no field names")
-        found.setdefault(says.format(**words), {})[why.format(**words)] = None
-    return [". ".join([says, *whys]) for says, whys in found.items()]
+        key = ", because ".join(says).format(**words), helps and helps.format(**words)
+        found.setdefault(key, {})[f"{where.format(**words)}, {place(contract, x['line'])}"] = None
+    return [dict(about="gain", says=says, places=list(places), helps=helps) for (says, helps), places in found.items()]
 
 
 def own_units(project, r):
@@ -722,7 +723,7 @@ def sure(project, name, text, prove, seconds, jobs):
     change more often than sources. A file of the user could have written there too, so the theorem counts only after the same audit as
     those of the user. The other records can only make the report say less."""
     digest = core.digest(text.encode())
-    folder = project.keep / "sure" / core.digest(json.dumps([engine([KEPT, SEARCH]), digest]).encode())[:16]
+    folder = project.keep / "sure" / core.digest(json.dumps([engine([KEPT, SEARCH]), digest, "sizes"]).encode())[:16]
     folder.mkdir(parents=True, exist_ok=True)
     try:
         old = json.loads((folder / "record.json").read_text())
@@ -752,10 +753,10 @@ def sure(project, name, text, prove, seconds, jobs):
         # The proofs need the specification that `hence_import` writes out. Of one that is still to be parsed the kernel would run the parser.
         with step(f"reading {name}"):
             found, why = ran("Source", f"import {KEPT}", 'hence_import C from "Source.hence"',
-                             'run_cmd Lean.logInfo m!"hence-entries {(Lean.toJson ((Hence.Core.Spec.allEntries C.spec).map (·.1))).compress}"')
+                             'run_cmd Lean.logInfo m!"hence-entries {(Lean.toJson ((Hence.Core.Spec.allEntries C.spec).map fun (x,_,m) => (x,(toString (repr m.body)).length))).compress}"')
         if why:
             return row | {"invariants": "open", "open": [], "unclear": [], "late": [], "why": [f"{the_limit()} was reached" if why is LATE else why]}
-        old["entries"] = said(found, "entries")[0]
+        old["entries"], old["sizes"] = map(list, zip(*said(found, "entries")[0]))
         save()
     entries = old["entries"]
     def unanswered():
@@ -786,8 +787,8 @@ def sure(project, name, text, prove, seconds, jobs):
                 f", busy with {', '.join(entries[i] for i in now[:3])}" + f" and {len(now) - 3} more" * (len(now) > 3) if now else "")
         with step(f"{name}: showing that every call keeps the invariants", shown_so_far):
             for at_once in dict.fromkeys((many, 1)):
-                # More time comes with another run. The methods that have had none yet are first in it.
-                todo = sorted((i for i in unanswered() if i not in tried_now or "late" not in old["rows"][str(i)]), key=lambda i: old["rows"].get(str(i), {}).get("late", 0))
+                # More time comes with another run. The methods that have had none yet are first in it, and of those the short ones.
+                todo = sorted((i for i in unanswered() if i not in tried_now or "late" not in old["rows"][str(i)]), key=lambda i: (round(old["rows"].get(str(i), {}).get("late", 0)), old["sizes"][i]))
                 waits[:] = todo
                 with ThreadPoolExecutor(at_once) as pool:
                     runs = {pool.submit(keeps, i, max(1, min(at_once, len(todo)))): i for i in todo}
@@ -1100,12 +1101,15 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
                 row["conditions"].append(dict(about="history", says=NOT_MET if "met" in tried else f"{NOT_KNOWN}: {why}"))
             if r["about"] and (names := unknown(project, r["module"], r["texts"])):
                 row["conditions"].append(dict(about="names", says=names))
-            row["conditions"] += [dict(about="gain", says=x) for x in unseen(project, r)]
+            row["conditions"] += unseen(project, r)
             row["conditions"] += [dict(about="invariants", says=not_kept(x, place)) for x, place in behind if x["invariants"] == "open"]
             if row["conditions"]:
                 row |= {"status": "conditional", "accepted": r["name"] in accepted}
         else:
             row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "effort", "why", "step")}
+        if status in ("open", "assumed"):
+            # Nobody should work on a proof of a statement that does not mean what it seems to.
+            row["afterwards"] = unseen(project, r)
         for x, a, _ in audits if found else ():
             path, _, report, spec = x
             # Two files can use the same name for different sources.
@@ -1142,6 +1146,13 @@ def resting(r):
     return f"rests on {' and '.join(many)}, which the kernel of Lean does not check. --json names them" if many else "is checked by the kernel of Lean alone"
 
 
+def condition(begins, x):
+    yield f"  {begins} {x['says']}{':' * bool(x.get('places'))}"
+    yield from (f"    {y}" for y in x.get("places", ()))
+    if x.get("helps"):
+        yield f"    {x['helps']}"
+
+
 def show(rows, loose, contracts=()):
     # An import that has failed is the reason for much of what follows.
     for p in loose:
@@ -1151,7 +1162,8 @@ def show(rows, loose, contracts=()):
         says = {"assumed": "rests on an axiom, so it is not proved", "conditional": f"proved only under the conditions below{', which --accept takes' if r['accepted'] else ''}",
                 "error": f"a call breaks an invariant of {' and '.join(r['broken'])}, so nothing is proved" if r["broken"] else "its statement has an error, so nothing was checked"}.get(r["status"], r["status"])
         yield f"{r['name']}: {says}, {r['file']}, line {r['line']}"
-        yield from (f"  {'ACCEPTED' if r['accepted'] else 'ONLY IF'} {x['says']}" for x in r["conditions"])
+        for x in r["conditions"]:
+            yield from condition("ACCEPTED" if r["accepted"] else "ONLY IF", x)
         yield from (f"  {x.strip()}" for x in (r["doc"] or "").splitlines())
         # What Lean has read of a statement with an error does not help.
         clear = (r["status"] != "error" or r["broken"]) and "late" not in r
@@ -1169,6 +1181,8 @@ def show(rows, loose, contracts=()):
             yield from (f"  {x}" for x in r["counterexample"]["text"].splitlines())
             if any(c["answers"] for c in r["counterexample"].get("calls", ())):
                 yield f"    {r['counterexample']['needs']}"
+        for x in r.get("afterwards", ()):
+            yield from condition("Even with a proof it holds ONLY IF", x)
         if "late" in r:
             yield f"  {r['late']}"
         elif r["status"] == "open" and not r["errors"] and not r["waits"]:
