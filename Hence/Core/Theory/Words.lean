@@ -63,7 +63,7 @@ theorem Life.not_member (h : Life p) (G : Group) : h.me ∉ h.outside G := by si
 def Life.after [M : Model p] (h : Life p) (n : Nat) : M.State := M.view (((h.calls.take n).getLast?.map (·.result.state)).getD h.first.state)
 
 /-- The same if the group uses only these methods, and `begins` is true of the state in which it starts. -/
-def NoArbitrageBy (p : Core.Spec) [OneCallAtATime p] [M : Model p] (tokens : List (M.State → Address)) (methods : List String)
+@[pp_nodot] def NoArbitrageBy (p : Core.Spec) [OneCallAtATime p] [M : Model p] (tokens : List (M.State → Address)) (methods : List String)
     (begins : M.State → Prop) : Prop :=
   ∀ h : Life p, ∀ n : Nat, ∀ G : Group, h.others G n = [] → (∀ c ∈ h.calls.drop n, c.method ∈ methods) → begins (h.after n) →
     (∀ t ∈ tokens, 0 ≤ h.gainAfter n G (t h.now)) → ∀ t ∈ tokens, h.gainAfter n G (t h.now) ≤ 0
@@ -100,7 +100,21 @@ def field? (p t : Lean.Ident) : Option Lean.Ident := do
 @[app_unexpander Hence.Core.Spec.NoArbitrage] def NoArbitrage.short : Lean.PrettyPrinter.Unexpander
   | `($_ $p:ident [$ts:ident,*]) => do
     let some fields := ts.getElems.mapM (field? p) | throw ()
+    let fields ← fields.mapM fun t => `(tokenOf| $t:ident)
     `(NoArbitrage $(Lean.mkIdent p.getId.getPrefix) $fields*)
+  | _ => throw ()
+@[app_unexpander Hence.Core.Spec.NoArbitrageBy] def NoArbitrageBy.short : Lean.PrettyPrinter.Unexpander
+  | `($_ $p:ident [$ts,*] [$ms:str,*] $b) => do
+    let fields ← ts.getElems.mapM fun t => match t with
+      | `($t:ident) => match field? p t with | some t => `(tokenOf| $t:ident) | none => throw ()
+      | `(fun $_ => $s:ident $n:num) => `(tokenOf| ($(Lean.mkIdent (.mkSimple s.getId.getString!)) $n))
+      | `(fun $_ => $f:ident $_ $n:num) => match field? p f with | some t => `(tokenOf| ($t $n)) | none => throw ()
+      | _ => throw ()
+    let names := ms.getElems.map fun m => Lean.mkIdent (.mkSimple m.getString)
+    let c := Lean.mkIdent p.getId.getPrefix
+    match b with
+    | `(fun $_ => True) => `(NoArbitrage $c $fields* using $names,*)
+    | _ => `(NoArbitrage $c $fields* using $names,* if $b)
   | _ => throw ()
 
 /-- If all others only call `deposit`, fewer than `few` times, a group never has more of the token than before. So nobody can

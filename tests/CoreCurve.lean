@@ -23,10 +23,14 @@ theorem product : NoArbitrage Product left right using sell, buy := by auto_henc
 
 /--
 error: not proved. Tried: trades along the curve level
-sell: may lower level
+sell: could not show that level never falls
 -/
 #guard_msgs in
 example : NoArbitrage StableUp left right using sell, buy := by auto_hence
+
+/-- info: product : NoArbitrage Product left right using sell, buy -/
+#guard_msgs in
+#check (product)
 
 /-- error: Exchange has no method swap -/
 #guard_msgs in

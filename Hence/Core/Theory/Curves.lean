@@ -353,7 +353,7 @@ def autoCurve (root : Name) (tokens methods : Lean.Expr) : TacticM Unit := do
         subst_vars
         each_key <;> first
           | contradiction
-          | (simp [Fin.forall_fin_succ, moved, Request.gain, *] <;> first | omega | (simp at *; omega))))) "a caller can get more than the reserves lose")
+          | (simp [Fin.forall_fin_succ, moved, Request.gain, *] <;> first | omega | (simp at *; omega))))) "could not show that a caller gets at most what the reserves lose")
     says := says ++ (← each keeps (← `(tactic| (
       intro a c xs b s v w
       have law : Laws $n ($(← curve `le) ($A a)) ($(← curve `ge) ($A a)) := by
@@ -365,7 +365,7 @@ def autoCurve (root : Name) (tokens methods : Lean.Expr) : TacticM Unit := do
       all_goals
         refine ⟨by simp [*], by first | assumption | simp [*], ?_⟩
         replace v : $valid a := v
-        rises_along $rootId law ($A a) $n))) s!"may lower {k.curve.getString!}")
+        rises_along $rootId law ($A a) $n))) s!"could not show that {k.curve.getString!} never falls")
     if says.isEmpty then setGoals []; return
     break
   start.restore
