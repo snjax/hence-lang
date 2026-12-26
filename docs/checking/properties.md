@@ -69,7 +69,7 @@ Without such calls the claim can be true or false. The proof looks at one call a
 
 ```text
 Held of Deals: open
-  sum(Deal.amount) = held
+  sum(Deal.amount) == held
     is not proved in open(uint256), Deals.hence, line 8. One call would break it from this state, but no calls from the constructor on were found that do
       caller = 0, n = 0
       held 1, Deal.amount[count] 1 → 0, count 0 → 1

@@ -217,7 +217,7 @@ contract Deals {
 ```
 
 ```text
-    The call can break the invariant in line 4: sum(Deal.amount) = held
+    The call can break the invariant in line 4: sum(Deal.amount) == held
     For example with
       caller = 0
       Deal.amount[0] 1 → 0, …

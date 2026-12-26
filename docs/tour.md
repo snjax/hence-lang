@@ -169,7 +169,7 @@ contract Points {
 
 ```text
 spend(uint256), line 11, success 3.3
-    The call can break the invariant in line 4: sum(Member.points) = total
+    The call can break the invariant in line 4: sum(Member.points) == total
     For example with
       n = 1, caller = 0
       Member.points[caller] 1 → 0, total 1

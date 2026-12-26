@@ -45,7 +45,7 @@ contract Purse {
 
 ```text
 take(), line 14, success 3.3
-    The call can break the invariant in line 5: sum(Saver.balance) = held
+    The call can break the invariant in line 5: sum(Saver.balance) == held
     For example with
       caller = 0
       held 1 → 0, Saver.balance[caller] 1
