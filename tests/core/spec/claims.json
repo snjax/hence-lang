@@ -1877,6 +1877,9 @@
  "tests/core/theorems/words/OtherShare.hence": [
   "10 proved"
  ],
+ "tests/core/theorems/words/Shares.hence": [
+  "6 proved"
+ ],
  "tests/core/unseen/DutchAuction.hence": [
   "16 proved",
   "17 proved"
