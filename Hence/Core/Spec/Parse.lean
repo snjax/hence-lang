@@ -85,6 +85,8 @@ structure External where
   line : Nat
   event : Bool
   name : String
+  /-- The name in the ABI, if it is another one. -/
+  said : Option String := none
   /-- Every ABI type, and whether an event indexes the value. -/
   inputs : List (Bool × String)
   outputs : Option (List String)
@@ -238,6 +240,15 @@ def ident : P String := do
   match ← ahead with
   | some (.word x) =>
     if (x.toList.head?.any Char.isDigit) || reserved.contains x then error s!"expected a name, found {x}"
+    skip
+    return x
+  | _ => error "expected a name"
+
+/-- A name of the ABI. It can be a word that the language needs itself, such as `state`. -/
+def outside : P String := do
+  match ← ahead with
+  | some (.word x) =>
+    if x.toList.head?.any Char.isDigit then error s!"expected a name, found {x}"
     skip
     return x
   | _ => error "expected a name"
@@ -643,7 +654,7 @@ private def abiType : P String := do
 
 /-- `x = value`, or `x` for `x = x`. -/
 private def shown (line : Nat) : P (Nat × String × Term) := do
-  let x ← ident
+  let x ← if ← sees "=" 1 then outside else ident
   return (line,x,← if ← accept "=" then expression else pure (.name x))
 
 private def shownRow (line : Nat) : Nat → P (List (Nat × String × Term))
@@ -656,8 +667,10 @@ private def shownRow (line : Nat) : Nat → P (List (Nat × String × Term))
 private def external : P External := do
   let line ← here
   let event ← accept "event"
-  let name ← if ← accept "constructor" then pure "constructor" else ident
-  let name ← if ← accept "." then (fun m => s!"{name}.{m}") <$> ident else pure name
+  let (name,said) ← if event then pure (← ident,none) else if ← accept "constructor" then pure ("constructor",none) else do
+    let name ← ident
+    let name ← if ← accept "." then (fun m => s!"{name}.{m}") <$> ident else pure name
+    pure (name,← if ← accept "as" then some <$> outside else pure none)
   expect "("
   let inputs ← items ")" do return (← accept "indexed",← abiType)
   let outputs ← if ← accept ":" then
@@ -665,7 +678,7 @@ private def external : P External := do
     else pure none
   let upgrade ← accept "="
   if upgrade then expect "upgrade"
-  return {line, event, name, inputs, outputs, upgrade}
+  return {line, event, name, said, inputs, outputs, upgrade}
 
 /-- `item` repeated up to the closing brace. -/
 private def many {α} (item : P α) : Nat → P (List α)

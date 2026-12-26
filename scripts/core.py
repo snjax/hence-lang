@@ -1066,7 +1066,7 @@ def abi(spec):
 
     first = spec["constructor"]
     out = [dict(type="constructor", inputs=slots(first["inputs"]), stateMutability=state(first))]
-    out += [dict(type="function", name=m["name"], inputs=slots(m["inputs"]), outputs=slots(m["outputs"]),
+    out += [dict(type="function", name=m["signature"].partition("(")[0], inputs=slots(m["inputs"]), outputs=slots(m["outputs"]),
                  stateMutability=state(m)) for m in spec["methods"]]
     out += [dict(type="event", name=e["name"], anonymous=False,
                  inputs=[slot(s, i, indexed=s["indexed"]) for i, s in enumerate(e["inputs"])]) for e in spec["events"]]
