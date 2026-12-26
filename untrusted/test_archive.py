@@ -41,14 +41,14 @@ def engine():
     """The files of the checkout that belong into the archive."""
     tracked = set(subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT, text=True).split("\0")[:-1])
     found = {x for x in tracked if x.startswith(FOLDERS) and not x.endswith(".md")} | SINGLE | {*TOOLS}
-    scripts = {Path(x).stem: x for x in tracked if re.fullmatch(r"scripts/\w+\.(py|lean)", x)}
+    scripts = {Path(x).name: x for x in tracked if re.fullmatch(r"scripts/\w+\.(py|lean)", x)}
     todo = [x for x in found if x.startswith(("Hence/", "scripts/"))]
     while todo:
         text = (ROOT / todo.pop()).read_text()
         uses = {x.replace(".", "/") + ".lean" for x in re.findall(r"^(?:public )?import (?:all )?(Hence[\w.]*)", text, re.M)}
         # Modules, and programs that another one starts by the name of their file.
-        names = re.findall(r"^\s*(?:from (\w+) import|import ([\w, ]+))", text, re.M) + re.findall(r"()\b(\w+)\.(?:py|lean)\b\"", text)
-        uses |= {scripts[x] for row in names for x in re.split(r"[, ]+", " ".join(row)) if x in scripts}
+        names = [f"{x}.py" for row in re.findall(r"^\s*(?:from (\w+) import|import ([\w, ]+))", text, re.M) for x in re.split(r"[, ]+", " ".join(row))]
+        uses |= {scripts[x] for x in names + re.findall(r"\b(\w+\.(?:py|lean))\b\"", text) if x in scripts}
         todo += uses - found
         found |= uses
     return {name: (ROOT / name).read_bytes() for name in found}
