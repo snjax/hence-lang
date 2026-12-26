@@ -38,7 +38,7 @@ method draw(address grantor, uint256 amount) returns (bool) {
 
 `function f(a, b) -> n { … return x… }` declares a pure IR function and `(x…) = invoke f(a, b)` calls it. Functions are expanded in place. With `shared function` the code is emitted once if it is called more than once, see [functions](#functions). `receive { … }` handles empty calldata.
 
-`addmod`, `exp`, `sar` and `signextend` are absent because `Hence.EVM` gives them no semantics. The backend emits only opcodes the execution semantics supports.
+The IR has no `addmod`, `exp`, `sar` and `signextend`, because the compiler does not need them. The checker follows them in the code of others.
 
 ### From a specification
 

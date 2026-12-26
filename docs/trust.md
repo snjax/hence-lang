@@ -72,7 +72,7 @@ It does not say:
 
 ### Instructions outside of the model
 
-The model has the instructions that the compiler uses, and refuses the others: `SDIV`, `SMOD`, `ADDMOD`, `EXP`, `SIGNEXTEND`, `SAR`, `MSTORE8`, `ORIGIN`, `GASPRICE`, `EXTCODECOPY`, `EXTCODEHASH`, `BLOCKHASH`, `COINBASE`, `NUMBER`, `PREVRANDAO`, `GASLIMIT`, `CHAINID`, `BASEFEE`, `BLOBHASH`, `BLOBBASEFEE`, `CALLCODE`, `CREATE2`, `SELFDESTRUCT` and every byte that Cancun does not define, except for `INVALID`.
+The model has the instructions that contracts usually need, and refuses the others: `ORIGIN`, `GASPRICE`, `EXTCODECOPY`, `EXTCODEHASH`, `BLOCKHASH`, `COINBASE`, `NUMBER`, `PREVRANDAO`, `GASLIMIT`, `CHAINID`, `BASEFEE`, `BLOBHASH`, `BLOBBASEFEE`, `CALLCODE`, `CREATE2`, `SELFDESTRUCT` and every byte that Cancun does not define, except for `INVALID`.
 
 If the code of a package can come to one of them, `verify` rejects it with the reason `unsupported`, so [no such contract gets a certificate](../scripts/test_core_mutants.py). As a part of a constant the same bytes do no harm. The code of others may use all of them.
 
