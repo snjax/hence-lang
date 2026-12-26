@@ -169,6 +169,20 @@ where
     | _ => return acc
     return (acc.1,acc.2.push e)
 
+theorem undivided {s l d : Nat} (h : s = l%d) (none : l/d = 0) : s = l := by
+  have := Nat.div_add_mod l d
+  rw [none,Nat.mul_zero,Nat.zero_add] at this
+  exact h.trans this
+
+/-- What a division leaves of a number below the divisor is the number itself. The code divides the upper word of a number
+first, also where it is known to be smaller. With a remainder in its place the two words would no longer be read as one
+number. -/
+def undivided? (value pf : Expr) : M (Expr × Expr) := do
+  let some (l,d) := bin? value ``HMod.hMod | return (value,pf)
+  let r ← normalize (mkNatDiv l d)
+  unless lit? r.expr == some 0 do return (value,pf)
+  return (l,← mkAppM ``undivided #[pf,← r.getProof])
+
 /-- Proves the conditions of a match and records its value. -/
 def accept (f : Found) : M Bool := do
   let types ← f.sides.toArray.mapM fun g => do instantiateMVars (← g.getType)
@@ -196,8 +210,8 @@ def accept (f : Found) : M Bool := do
     return true
   trace[core.arith] "the value of {f.term} is {if ok then "proved" else "not proved"}"
   if ok then
-    let pf ← instantiateMVars f.proof
-    modify fun s => {s with known := s.known.insert f.term (f.value,pf), touched := (s.touched.push (true,f.term)).push (false,f.term)}
+    let (value,pf) ← undivided? f.value (← instantiateMVars f.proof)
+    modify fun s => {s with known := s.known.insert f.term (value,pf), touched := (s.touched.push (true,f.term)).push (false,f.term)}
     reread
   else if let some d ← divisor.get then modify fun s => {s with divisors := s.divisors.insert d}
   return ok
