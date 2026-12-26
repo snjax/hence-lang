@@ -1,5 +1,6 @@
 // The creator puts ether in and takes the same ether out again.
-// `∀ h : Life Founded.spec, ∀ G : Group, h.gain G ether ≤ 0` is false by the word and true in the real world: what the creator pays is missing.
+// `∀ h : Life Founded.spec, ∀ G : Group, h.gain G ether ≤ 0` is true: what the creator has paid in counts, and nobody else gets anything.
+// `auto_hence` proves it from the stronger one that also counts what is still held for a creator in the group, see test_refute.py.
 contract Founded {
   state owner: address
   state held: UInt

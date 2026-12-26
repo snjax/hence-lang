@@ -224,6 +224,21 @@ def nested():
     """The ether goes into a contract that is created for the caller, so the gain is seen only with that contract in the group."""
     return proved("Nest","(h : Life C.spec) (G : Group) : h.gain G ether ≤ 0","calls leave(","the new Purse")
 
+def founded():
+    """What the creator pays in counts: whoever takes it out again has gained nothing, and if it stays here they have lost it."""
+    ok, out = proved("Keep","(h : Life C.spec) (G : Group) : 0 ≤ h.gain G ether","creates Keep() with","has lost ")
+    code, more = lean(f'''hence_import C from "{HERE.parent/"theorems/words/Founded.hence"}"
+theorem more (h : Life C.spec) (G : Group) : h.gain G ether + (if h.now.owner ∈ G ∧ h.now.owner ≠ h.me then (h.now.held : Int) else 0) ≤ 0 := by auto_hence
+theorem gains (h : Life C.spec) (G : Group) : h.gain G ether ≤ 0 := by have := more h G; split at this <;> omega
+theorem same (h : Life C.spec) (G : Group) : h.gain G ether ≤ 0 := sorry
+set_option hence.refute.jobs 1
+set_option hence.refute.seconds 5
+hence_refute "same"
+#print axioms gains
+''')
+    row = next((json.loads(x.split("hence-searched ",1)[1]) for x in more.splitlines() if "hence-searched " in x),{})
+    return ok and code == 0 and row.get("attempts",0) > 50 and "counterexample" not in row and "sorryAx" not in more.split("depends on axioms")[-1], out+more
+
 def premises():
     code, out = lean(f'hence_import C from "{ROOT/SOURCES["OneVirtualShare"]}"\nset_option hence.refute.seconds 5\n'
                      f'meets {STATEMENTS["NoInflation"]}\nmeets {STATEMENTS["Never"]}\n')
@@ -249,7 +264,7 @@ p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDesc
 p.add_argument("names",nargs="*"); p.add_argument("--jobs",type=int,default=2)
 p.add_argument("--seeds",type=int,default=0,help="measure: each false statement with so many seeds")
 a = p.parse_args()
-tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless),("reached",reached),("nested",nested)]
+tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless),("reached",reached),("nested",nested),("founded",founded)]
 tests += [(f"invariants of {s.split('/')[-1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
 tests += [(f"together {x[0]}{'' if x[2] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
 tests += [(f"step {x[0]}",lambda x=x: step(*x)) for x in STEPS]

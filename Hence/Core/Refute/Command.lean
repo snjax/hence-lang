@@ -42,6 +42,11 @@ def gapLess (a b : Nat) : Int := if b ≤ a then a - b + 1 else gap a b - 1
 
 /-- What the group has paid and received in these calls, all added up. -/
 def turnover (G : Group) (token : Nat) (cs : List Call) : Nat := (cs.map fun c => (c.gain G token).natAbs).sum
+/-- The same for a whole life, with what the creator has paid in. -/
+def lifeTurnover {p : Core.Spec} (h : Life p) (G : Group) (token : Nat) : Nat :=
+  turnover (h.outside G) token h.calls + (paidIn (h.outside G) token h.creator).natAbs
+def togetherTurnover {ι : Type} {p : ι → Core.Spec} [DecidableEq ι] [Family p] (h : Together p) (G : Group) (token : Nat) : Nat :=
+  turnover (h.outside G) token (h.calls.map (·.2)) + ((Family.members p).map fun i => (paidIn (h.outside G) token (h.life i).creator).natAbs).sum
 
 /-- `a - b` for a gain `a`. Who does nothing neither wins nor loses, and that is far from a gain. Who has paid and got back
 exactly as much is near, and nearer than who has lost one part in a million: often only a rounding is missing. -/
@@ -126,14 +131,12 @@ where
   moved? (a : Lean.Expr) : MetaM (Option Lean.Expr) := do
     match a.getAppFn.constName?, a.getAppArgs.toList.reverse with
     | some ``Together.gain, token :: g :: h :: _ =>
-      let calls ← mkAppM ``List.map #[← withLocalDeclD `d (← listOf (← inferType (← mkAppM ``Together.calls #[h]))) fun d => do mkLambdaFVars #[d] (← mkAppM ``Prod.snd #[d]),← mkAppM ``Together.calls #[h]]
-      return some (← mkAppM ``turnover #[← mkAppM ``Together.outside #[h,g],token,calls])
+      return some (← mkAppM ``togetherTurnover #[h,g,token])
     | some ``Life.gain, token :: g :: h :: _ =>
-      return some (← mkAppM ``turnover #[← mkAppM ``Life.outside #[h,g],token,← mkAppM ``Life.calls #[h]])
+      return some (← mkAppM ``lifeTurnover #[h,g,token])
     | some ``Life.gainAfter, token :: g :: n :: h :: _ =>
       return some (← mkAppM ``turnover #[← mkAppM ``Life.outside #[h,g],token,← mkAppM ``List.drop #[n,← mkAppM ``Life.calls #[h]]])
     | _, _ => return none
-  listOf (t : Lean.Expr) : MetaM Lean.Expr := return (← whnf t).appArg!
   delta? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
     let some c := e.getAppFn.constName? | return none
     if [``Not,``Iff,``Exists,``Ne,``List.Mem,``Membership.mem].contains c then return none
@@ -600,6 +603,10 @@ structure Gained where
   group : List Nat
   token : Nat
   after : Nat := 0
+  /-- The creation counts too. -/
+  whole : Bool := true
+  /-- It stands on the right side, as in `0 ≤ h.gain G ether`. -/
+  right : Bool := false
   /-- The variable of the statement that says after how many calls. -/
   start : Option Name := none
 
@@ -621,7 +628,10 @@ partial def Asked.claim (a : Asked) (t : Data) (e : Lean.Expr) (values : Array (
     if let (some c,args) := (e.getAppFn.constName?,e.getAppArgs) then
       if [``LE.le,``LT.lt,``Eq,``GE.ge,``GT.gt].contains c && args.size ≥ 3 then
         if let (some x,some y) := (← side args[args.size-2]!,← side args[args.size-1]!) then
-          return (← text e,some (x,y),← gained args[args.size-2]!)
+          let who ← match ← gained args[args.size-2]! with
+            | some g => pure (some g)
+            | none => return (← text e,some (x,y),(← gained args[args.size-1]!).map ({· with right := true}))
+          return (← text e,some (x,y),who)
     plain e
 where
   text (e : Lean.Expr) : MetaM String := do
@@ -650,15 +660,15 @@ where
     return some ((← unsafe evalData α f ty) t)
   gained (x : Lean.Expr) : MetaM (Option Gained) := do
     let nat := .const ``Nat []
-    let of (g token n : Lean.Expr) : MetaM (Option Gained) := do
+    let of (g token n : Lean.Expr) (whole : Bool) : MetaM (Option Gained) := do
       let some g ← value (List Nat) (mkApp (.const ``List [0]) nat) g | return none
       let some token ← value Nat nat token | return none
       let some k ← value Nat nat n | return none
       let start ← if n.isFVar then some <$> n.fvarId!.getUserName else pure none
-      return some ⟨g,token,k,start⟩
+      return some {group := g, token, after := k, whole, start}
     match x.getAppFn.constName?, x.getAppArgs.toList.reverse with
-    | some ``Life.gain, token :: g :: _ | some ``Together.gain, token :: g :: _ => of g token (toExpr (0 : Nat))
-    | some ``Life.gainAfter, token :: g :: n :: _ => of g token n
+    | some ``Life.gain, token :: g :: _ | some ``Together.gain, token :: g :: _ => of g token (toExpr (0 : Nat)) true
+    | some ``Life.gainAfter, token :: g :: n :: _ => of g token n false
     | _, _ => return none
   side (x : Lean.Expr) : MetaM (Option Int) := do
     let x := x.replaceFVars (values.map (·.1)) (values.map (·.2))
@@ -790,11 +800,12 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) (known : Option (Dat
     else if person && v.any fun v => List.lookup v ns == some n then none else some (n,if person then (v.bind fun v => List.lookup v ns).getD s else s)
   let plain := match gained, sides with
     | some g, some (x,y) =>
+      let (x,y) := if g.right then (y,x) else (x,y)
       let who := " and ".intercalate (g.group.map ns.of)
       let what := List.lookup g.token (ethers ++ ns) |>.getD (toString g.token)
       some <| s!"{who} {if g.group.length = 1 then "has" else "have"} {if x < 0 then "lost" else "gained"} {x.natAbs} of {what}" ++
-        (if g.after = 0 then "" else if g.after + 1 = d.cast.calls then s!" in call {g.after + 1}" else s!" in calls {g.after + 1} to {d.cast.calls}") ++
-        (if claim.contains '≤' then if y = 0 then ". The statement allows no gain" else s!". The statement allows at most {y}" else "")
+        (if g.whole then "" else if g.after + 1 = d.cast.calls then s!" in call {g.after + 1}" else s!" in calls {g.after + 1} to {d.cast.calls}") ++
+        (if claim.contains '≤' && !g.right then if y = 0 then ". The statement allows no gain" else s!". The statement allows at most {y}" else "")
     | _, _ => none
   let since := (gained.map (·.after)).getD 0
   return .refuted name {d.report ps ns a.vars since with stands := (d.report ps ns a.vars).stands ++ said, claim, sides, plain} effort
