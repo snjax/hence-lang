@@ -3,7 +3,7 @@
     python3 -B scripts/test_core_theorem.py [PART]...
 
 The parts are honest, complete, library, empty, unclear, joined, apart, ready, small, late, functions, forged, silent, disguised, unreadable, missing, together,
-answers, brought, conditions, stops, unseen, words, forms, families, window and packages. They do not depend on each other.
+answers, itself, brought, conditions, stops, unseen, words, forms, families, window and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
 false statement as proved: with an axiom, without the kernel, with replaced machine code, with a forged report, and with a
@@ -289,7 +289,7 @@ def silent(root):
         not_proved("--accept", lambda rows, read_: None, None, ("kept", "gained"), "--accept", "kept", "--accept", "gained")
         core_theorem.CHECKS[0] = checks[0]
         # An answer that is missing is no empty answer. These fields decide, and the others only describe.
-        for field in "open", "refuted", "axioms", "rests", "same", "specs", "full", "words", "uses", "foreign", "contract", "handmade", "strings", "unclear", "granted", "met", "gaps", "spoken", "gains", "named", "about", "common", "unheard":
+        for field in "open", "refuted", "axioms", "rests", "same", "specs", "full", "words", "uses", "foreign", "contract", "handmade", "strings", "unclear", "granted", "met", "gaps", "spoken", "gains", "named", "about", "common", "unheard", "others", "own":
             # A theorem without a gain needs no answer about gains, and one that names its source needs none about the others.
             not_proved(f"no answer for {field}", lambda rows, read_: [r.pop(field) for r in rows], None, ("gained",))
         for field in "compared", "text", "sha", "asks", "version", "assumes":
@@ -1532,6 +1532,28 @@ def answers(root):
         need(asked in row["says"] and given in row["says"] and [x.endswith("line 9") for x in row["places"]] == [True], f"what the condition says: {row}")
 
 
+def itself(root):
+    """`h.others` counts a call of the contract to itself as one of the others. So a premise that they do nothing leaves it out, for ether as for
+    a token, without any gain, and if the method has another name outside. The sources let everybody take everything."""
+    folder = ROOT / "tests/core/theorems/words"
+    names = ("EtherOwn", "Renamed", "OwnDoor")
+    write(root, {f"{x}.hence": (folder / f"{x}.hence").read_text() for x in names} | {"theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
+        + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in names)
+        + "theorem wei (h : Life EtherOwn.spec) (G : Group) : h.gain G ether = h.gain G ether := rfl\n"
+        + "theorem never (h : Life EtherOwn.spec) (G : Group) (_ : h.others G = []) : h.now.given = h.now.given := rfl\n"
+        + "def Alone (h : Life EtherOwn.spec) (G : Group) : Prop := h.others G = []\n"
+        + "theorem behind (h : Life EtherOwn.spec) (G : Group) (_ : Alone h G) : h.now.given = h.now.given := rfl\n"
+        + "theorem renamed (h : Life Renamed.spec) (G : Group) (_ : h.others G = []) : h.now.coin = h.now.coin := rfl\n"
+        + "theorem word : NoArbitrage Renamed coin := by sorry\n"
+        + "theorem silent (h : Life EtherOwn.spec) : h.now.given = h.now.given := rfl\n"
+        + "theorem twin (h : Life OwnDoor.spec) (G : Group) (_ : h.others G = []) : h.now.coin = h.now.coin := rfl\n"})
+    code, found, said = run(root, search=0)
+    need(found, said)
+    rows = {r["name"]: [(c["says"].partition(", because ")[0], *c["places"]) for c in r["conditions"] + r.get("afterwards", []) if "call itself" in c["says"]] for r in found["theorems"]}
+    ether, coin = [("EtherOwn does not call itself here", "take calls give, line 8")], [("Renamed does not call itself here", "take calls give, line 19")]
+    need(rows == {"wei": ether, "never": ether, "behind": ether, "renamed": coin, "word": coin, "silent": [], "twin": []}, f"who can call itself: {said}")
+
+
 def stops(root):
     """A true statement without a proof: the report shows a state that the invariants allow, and the call that breaks the statement from there."""
     source = "contract Fee {\n  state fee, planned: uint256\n\n  external plan(percent: UInt) {\n    require percent <= 100\n    planned = percent\n  }\n\n  external apply() { fee = planned }\n}\n"
@@ -1558,7 +1580,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, disguised=disguised, unreadable=unreadable, missing=missing, together=together, answers=answers, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, disguised=disguised, unreadable=unreadable, missing=missing, together=together, answers=answers, itself=itself, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.

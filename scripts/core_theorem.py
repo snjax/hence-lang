@@ -685,7 +685,6 @@ GAPS = {
              "A view moves nothing, so this holds only for an amount of 0. If the method pays, declare it without view"),
     "number": ("the last argument of {what} is an amount and not the number of an NFT", "h.gain counts it as an amount. " + FORM, "{within} calls {declared}", None),
     "changes": ("{token} is the same token in the whole history", "h.gain looks at one token", "{within} writes it", None),
-    "itself": ("{contract} does not call itself here", "h.others counts such a call as one of the others", "{within} calls {method}", None),
     "offers": ("{token} is not {contract} itself", "h.gain does not count what its own methods move", "{method}", None),
 }
 NOT_KEPT = "A theorem about histories says nothing about a call that breaks an invariant"
@@ -713,7 +712,8 @@ def unseen(project, r):
     found, place, many = {}, line_places(project, project.modules[r["module"]]), len(r["about"]) > 1
     for x in r["gaps"]:
         kind, token, field, method = (x[k] for k in ("kind", "token", "field", "method"))
-        if kind == "me":
+        # `its_own_calls` speaks of the calls to itself, whichever token it is.
+        if kind in ("me", "itself"):
             continue
         if kind in ("unread", "form"):
             why = "The form of this gain is not known" if kind == "form" else "This theorem names no source"
@@ -1154,7 +1154,9 @@ def its_history(x):
 
 def its_gains(x):
     if x.r["gaps"]:
-        return [*own_units(x.project, x.r), *unseen(x.project, x.r)]
+        found = [*own_units(x.project, x.r), *unseen(x.project, x.r)]
+        # The next check has these, with a condition for each.
+        return found or (CONFIRMED if all(y["kind"] == "itself" for y in x.r["gaps"]) and x.r["own"] else None)
     return CONFIRMED if x.r["gaps"] == [] and x.r["gains"] > 0 else None
 
 
@@ -1168,6 +1170,19 @@ def its_answers(x):
         says = f"no call of {y['asked']} by {one} succeeds at {other}, because {other} has {y['given']}. A history has no such call, since the results differ, and on the chain it can succeed"
         found.setdefault(says, {})[x.at(y["spec"])(y["line"])] = None
     return [dict(about="answers", says=says, places=list(at), helps="The search for a history that breaks a theorem plays no such call either") for says, at in found.items()] or (CONFIRMED if x.r["common"] is True and x.r["unheard"] == [] else None)
+
+
+def its_own_calls(x):
+    """A call of a contract to itself has the contract as its caller, which is no member of any group. So a premise that the others do nothing
+    leaves it out, whether the statement speaks of a gain or not."""
+    if x.r["own"] == []:
+        return CONFIRMED if x.r["others"] in (True, False) else None
+    found = {}
+    for y in x.r["own"]:
+        contract = x.contract(y["spec"])
+        within = f"{contract}.{y['within']}" if len(x.r["about"]) > 1 else y["within"]
+        found.setdefault(contract, {})[f"{within} calls {y['method']}, {x.at(y['spec'])(y['line'])}"] = None
+    return [dict(about="gain", says=f"{name} does not call itself here, because h.others counts such a call as one of the others", places=list(at)) for name, at in found.items()] or None
 
 
 def its_source(x, name):
@@ -1218,6 +1233,7 @@ CHECKS = [
     ("the report names what it takes for granted", always, its_assumptions),
     ("contracts that call each other declare the same results", always, its_answers),
     ("h.gain misses nothing here", lambda x: x.r["spoken"] != 0 or x.r["gains"] != 0 or x.r["gaps"] != [], its_gains),
+    ("the others in the statement are others than the contract itself", always, its_own_calls),
 ]
 EACH = [
     ("the source of {} is the text that was read", its_source),

@@ -600,6 +600,12 @@ def unheard (p q : Core.Spec) : List (Nat × String × String) := ((Spec.asks p)
     some (a.line,declaration a.sig,declaration {name := m.abi.getD m.name, inputs := m.inputs, outputs := m.outputs, view := m.view})
   else none).eraseDups
 
+/-- The calls of `p` that can go to `p` itself, as `Spec.reenter` lets them in: the method is open meanwhile, and it has this name and these
+arguments outside. Its name in the source can be another one. `Life.others` counts such a call as one of the others. -/
+def ownCalls (p : Core.Spec) : List (String × Nat × String) := ((p.methods ++ p.receive.toList).flatMap fun m =>
+  m.body.requests.filterMap fun a =>
+    if p.methods.any fun n => a.during.contains n.name && n.canonical == a.sig.canonical then some (m.name,a.line,a.sig.name) else none).eraseDups
+
 /-- `gain` reads a call by its name and the number of its arguments. With any other number it counts 0. -/
 def readAsTransfer (sig : Spec.Signature) : Bool := (Spec.flat sig.inputs).length == if sig.name == "transfer" then 2 else 3
 
@@ -712,6 +718,13 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
       let source ← sources.lookup spec
       let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | none
       (Spec.parse text).toOption)
+    -- Whether it speaks about the others, also inside a word of the engine such as `NoArbitrage`.
+    let inEngine := fun m => ((env.getModuleIdxFor? m).bind (env.header.moduleNames[·.toNat]?)).any (`Hence.Core.Theory).isPrefixOf
+    let others := (closure env info.type.getUsedConstants.toList (fun m => isMine m || inEngine m) (proofs := false)).contains ``Spec.Life.others
+    let toItself : Option Json := if !others && gains.isEmpty then some (.arr #[]) else do
+      let known ← parsed.mapM fun (spec,p) => return (spec,← p)
+      return .arr (known.flatMap fun (spec,p) => (ownCalls p).map fun (inside,line,method) =>
+        Json.mkObj [("spec",toString spec),("within",inside),("line",line),("method",method)]).toArray
     -- A source that cannot be read gives no answer here.
     let answers : Option Json := if !common then some (.arr #[]) else do
       let known ← parsed.mapM fun (spec,p) => return (spec,← p)
@@ -751,7 +764,7 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
       ("rests",Json.mkObj [("all",axioms.size),("logic",logics),("native",native.size),("solvers",solved.size)]),("about",toJson (about.map toString)),
       ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
       ("axioms",.arr (other.map fun (a,why,type) => .mkObj [("name",toString a),("why",why),("statement",type)]))]
-    let heard : List (String × Json) := [("common",common),("unheard",answers.getD .null)]
+    let heard : List (String × Json) := [("common",common),("unheard",answers.getD .null),("others",others),("own",toItself.getD .null)]
     rows := rows.push (.mkObj (row ++ heard ++ deployed))
   let texts ← sources.mapM fun (spec,source) => do
     let words := (read.find? (·.spec == spec)).getD {spec}

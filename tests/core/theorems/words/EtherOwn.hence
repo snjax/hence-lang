@@ -1,0 +1,14 @@
+// Everybody takes the ether of the creator through a call of the contract to itself.
+contract EtherOwn {
+  interface Door { give(to: address, amount: UInt) }
+  endpoint Me using Door
+  state me: Me
+  state given: UInt
+  constructor(own: Me) payable { me = own }
+  external take(to: address, amount: UInt) { call me.give(to, amount) during (give) }
+  external give(to: address, amount: UInt) {
+    require caller == self
+    given = 1
+    send(to, amount)
+  }
+}
