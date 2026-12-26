@@ -30,14 +30,15 @@ def Spec.Body.asks : Spec.Body → List Spec.Signature
   | .branch _ _ yes no rest => yes.asks ++ no.asks ++ rest.asks
   | .inline _ _ _ _ body rest => body.asks ++ rest.asks
 
-/-- What the constructor has written into the code. -/
-def Package.fixed (P : Package) (j : State) : List Nat :=
+/-- What the constructor has written into the code: each entry once, with its keys. -/
+def Package.fixed (P : Package) (j : State) : List (List Nat × Nat) :=
   let code := j.ledger.code Sample.place
-  P.holes.map fun h => EVM.read h.bytes (code.drop h.start)
+  let first := P.holes.foldl (init := []) fun hs h => if hs.any fun g => g.field == h.field && g.keys == h.keys then hs else hs ++ [h]
+  first.map fun h => (h.keys,EVM.read h.bytes (code.drop h.start))
 
 /-- Addresses that the storage names, perhaps next to other fields in the same word. -/
 def Package.named (P : Package) (j : State) : List Nat :=
-  let words := P.fields.map (j.ledger.state.current Sample.place) ++ P.fixed j
+  let words := P.fields.map (j.ledger.state.current Sample.place) ++ (P.fixed j).map (·.2)
   let all := words.flatMap fun w => if w = 0 then [] else (List.range 13).map fun k => (w >>> (8*k)) % 2^160
   (all.filter (2^16 ≤ ·)).eraseDups
 
@@ -57,7 +58,7 @@ in which somebody has a debt is another one than the many before it, whatever th
 def Package.kind (P : Package) (people : List Nat) (j : State) : List Nat :=
   letI := Quick.hash
   let rough (n : Nat) := if n < 8 then n else 8
-  P.fields.map (fun slot => rough (j.ledger.state.current Sample.place slot)) ++ (P.fixed j).map rough ++
+  P.fields.map (fun slot => rough (j.ledger.state.current Sample.place slot)) ++ (P.fixed j).map (rough ·.2) ++
     P.spec.tables.flatMap fun t => (P.places.filter fun (name,p) => name == t.name && p.part == .whole).flatMap fun (_,p) =>
       match t.keys with
       | [key] => (((if key == .address then people else List.range 4).filter key.has).map fun k =>
@@ -128,7 +129,9 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (i
     let (more,amounts) := P.held people x.state
     -- a record is found again only by the key that an earlier call has used
     let keys := (x.before.flatMap (·.args)).filter (!people.contains ·)
-    (x,(near ++ more.filter (2^16 ≤ ·)).eraseDups,(amounts ++ (P.fixed x.state).filter (· ≠ 0) ++ keys).eraseDups)
+    -- a field is no such number, wherever it is, but an entry of a table is
+    let entries := (P.fixed x.state).filterMap fun (ks,v) => if ks.isEmpty || v = 0 then none else some v
+    (x,(near ++ more.filter (2^16 ≤ ·)).eraseDups,(amounts ++ entries ++ keys).eraseDups)
   let mut states := (starts.map known).toArray
   -- the last state of each kind, with those at the beginning
   let mut kinds := (states.map fun (x,_,_) => P.kind users x.state).zipIdx
