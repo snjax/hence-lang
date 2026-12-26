@@ -363,12 +363,15 @@ The same happens if nobody can create the contract, because its constructor alwa
 
 | The source | The condition |
 | --- | --- |
-| calls another method of the token, such as `shares.mint` | The group gets and loses nothing through it |
+| calls `mint` or `burn` of the token | None of the units goes to the group, or is taken from it |
+| calls another method of the token, such as `approve` | The group gets and loses nothing through it |
 | calls such a method at another field, which could hold the same token | The two fields are different contracts. This falls away with an invariant such as `coin != shares`, if only the constructor sets the two |
 | declares `transferFrom` without a result | Its last argument is an amount and not the number of an NFT |
 | writes the field that holds the token | It is the same token in the whole history |
 | can call itself, with `during` | It does not, because `h.others` counts such a call as one of the others |
 | has a `transfer` of its own | The token is not the contract itself |
+
+So with a condition about `mint`, `h.gain G h.now.shares ≤ 0` does not say that nobody gets shares. If you have the source of the token, `h.balanceChange` counts every change of a balance.
 
 `h.gain G h.me` is an error for the same reason: a contract moves its own units in its own fields and asks nobody for it. Use the fields, such as `h.now.units`.
 

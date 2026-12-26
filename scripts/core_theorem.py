@@ -458,8 +458,42 @@ def problems(x):
     def said(text):
         at = re.search(r"^Invalid field .*?does not contain `([\w.]+)\.", text)
         return text + (f"\n{at[1].removeprefix('Hence.Core.Spec.')} has these fields: {', '.join(states[at[1]])}" if at and at[1] in states else "")
-    return [dict(line=min(m["pos"]["line"], last), message=said(core.plain(m["data"]))) | ({"mistaken": True} if m.get("kind") == "hence.truth" else {})
-            for m in x.messages if m["severity"] == "error"]
+    found = [dict(line=min(m["pos"]["line"], last), message=said(core.plain(m["data"]))) | ({"mistaken": True} if m.get("kind") == "hence.truth" else {})
+             for m in x.messages if m["severity"] == "error"]
+    return [p for i, p in enumerate(found) if p not in found[:i]]
+
+
+DECLARES = re.compile(r"(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|public|noncomputable|partial|unsafe|nonrec)\s+)*(?:def|abbrev|structure|inductive|class|theorem|lemma|hence_together)\s+([^\s:({\[]+)")
+
+
+def command(text, line):
+    """The command around a line of a file, as its first and its last line. Whatever begins at the margin is a new one."""
+    begins = [i for i, x in enumerate(text, 1) if re.match(r"[^\W\d]|[@#/]", x)]
+    return max((i for i in begins if i <= line), default=1), next((i - 1 for i in begins if i > line), len(text))
+
+
+def all_problems(project):
+    """The errors of all files. If a source could not be read, its names are missing, and so are those of all that is defined with them.
+    What is wrong with a command that uses one of them has `follows`: what could not be read, and where. The user can only repair that."""
+    found, missing = [], {}
+    for x in project.order:
+        lost = {name: at for n in x.imports if (y := project.module(n)) for name, at in missing[y.name].items()}
+        wrong, text = problems(x), x.text.splitlines()
+        failed = {m["pos"]["line"]: m["pos"]["column"] for m in x.messages if m["data"].startswith("hence-import ")}
+        for p in wrong:
+            if p["line"] in failed:
+                name = re.compile(r"[\w.]+").match(text[p["line"] - 1], failed[p["line"]])
+                lost |= {name[0]: (name[0], x, p["line"])} if name else {}
+            else:
+                first, last = command(text, p["line"])
+                about = "\n".join(text[first - 1:last])
+                if cause := next((at for name, at in lost.items() if re.search(rf"(?<![\w.]){re.escape(name)}(?!\w)", about)), None):
+                    p["follows"] = cause
+                    if name := DECLARES.match(about):
+                        lost.setdefault(name[1], cause)
+            found.append(dict(module=x.name, file=shown(x.path), **p))
+        missing[x.name] = lost
+    return found
 
 
 def declared(text):
@@ -477,13 +511,18 @@ def declared(text):
     return found
 
 
+def bare(x, name, line, **more):
+    """The row of a theorem that Lean does not know."""
+    return dict(name=name, file=shown(x.path), line=line, status="open", together=False, doc=None, statement="", about=[], errors=[], uses=[], waits=[], ready=None, granted=[],
+                axioms=[], native=[], solvers=[], packages=[], broken=[], conditions=[], accepted=False, search={}) | more
+
+
 def undecided(x):
     """A row for each theorem in a file that Lean has not finished. Nothing is known about them, also of those that stand in front."""
     working, _, part = x.at.partition(": ")
     for name, line in declared(x.text):
         why = f"auto_hence was working on {part}" if name == working and part != "done" else x.late
-        yield dict(name=name, file=shown(x.path), line=line, status="open", together=False, doc=None, statement="", about=[], errors=[], uses=[], waits=[], ready=None, granted=[],
-                   axioms=[], native=[], solvers=[], packages=[], broken=[], conditions=[], accepted=False, search={}, late=f"not decided within {the_limit()}: {why}")
+        yield bare(x, name, line, late=f"not decided within {the_limit()}: {why}")
 
 
 def compile_all(project, jobs):
@@ -596,7 +635,10 @@ NOT_MET = "some history with a call meets its premises. None was found, and if t
 NOT_KNOWN = "some history meets its premises. If there is none, the theorem says nothing about the contract. This is not known"
 # What `h.gain` can miss: the condition, and why it is needed. A new kind of `Gap` in Hence/Core/Theory/Counted.lean needs its line here.
 # `what` is a method with its token, and `within` the method of the contract that has the place.
+COUNTS = "If the source of the token is known, use h.balanceChange, which counts every change of a balance"
 GAPS = {
+    "mint": ("none of the {units} that {within} mints in {line} goes to the group", "h.gain does not count that. {counts}"),
+    "burn": ("none of the {units} that {within} burns in {line} is taken from the group", "h.gain does not count that. {counts}"),
     "call": ("the group gets and loses nothing through {what}", "{within} calls it in {line}, and h.gain counts transfer and transferFrom only"),
     "other token": ("{token} and {field} are different contracts", "{within} calls {what} in {line}, and h.gain does not count that. "
                     "The source shows it with an invariant {token} != {field}, if only the constructor sets the two"),
@@ -628,9 +670,10 @@ def unseen(project, r):
     for (spec, token, kind, within, method, field), at in lines_.items():
         contract = contract_of(project, r["module"], spec)
         if kind == "call":
-            kind = "other token" if token and field and field != token else "other form" if method == "transferFrom" else kind
+            named = re.match(r"(?:safe)?(mint|burn)", method, re.I)
+            kind = "other token" if token and field and field != token else "other form" if method == "transferFrom" else named[1].lower() if named else kind
         says, why = GAPS.get(kind) or ("h.gain misses nothing at {within} in {line}", f"the engine found something of the kind {kind!r} there")
-        words = dict(contract=contract, token=token or "the token", field=field, method=method, within=f"{contract}.{within}", line=listed(list(dict.fromkeys(place(contract, x) for x in at))),
+        words = dict(contract=contract, token=token or "the token", field=field, units=field or "units", counts=COUNTS, method=method, within=f"{contract}.{within}", line=listed(list(dict.fromkeys(place(contract, x) for x in at))),
                      what=f"{field}.{method}" if field else f"{method} at an address that no field names")
         found.setdefault(says.format(**words), {})[why.format(**words)] = None
     return [". ".join([says, *whys]) for says, whys in found.items()]
@@ -1000,7 +1043,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
                         needs[x["sourceSha256"]] = name, prove or not r["open"]
             kept_ = {digest: x for digest, (name, prove) in needs.items() if (x := sure(project, name, texts[digest][0], prove, seconds, jobs))}
     rows, spoken = [], set()
-    errors, own_ = [dict(module=x.name, file=shown(x.path), **p) for x in project.order for p in problems(x)], definitions(project)
+    errors, own_ = all_problems(project), definitions(project)
 
     def inside(p, r):
         return p["module"] == r["module"] and r["line"] <= p["line"] <= r["last"]
@@ -1008,7 +1051,21 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
     def public(p):
         return {k: v for k, v in p.items() if k not in ("module", "mistaken")}
     # An error in what the theorems import, or outside of every theorem.
-    loose = [public(p) for p in errors if not any(inside(p, r) for r in theorems)]
+    # Lean forgets a theorem if it cannot read its statement.
+    lost = [dict(module=x.name, name=name, line=line, last=command(x.text.splitlines(), line)[1]) for x in project.results if not x.late for name, line in declared(x.text)
+            if (x.name, name) not in places]
+    lost = [r for r in lost if any(inside(p, r) for p in errors)]
+    loose = [public(p) for p in errors if "follows" not in p and not any(inside(p, r) for r in [*theorems, *lost])]
+
+    def faults_in(r):
+        faults = [p for p in errors if inside(p, r)]
+        if cause := next((p["follows"] for p in faults if "follows" in p), None):
+            name, x, line = cause
+            place = f"{'' if x.name == r['module'] else shown(x.path) + ', '}line {line}"
+            return [dict(line=r["line"], message=f"{name} could not be read, see {place}", mistaken=any(p.get("mistaken") for p in faults))]
+        return faults
+    for r in lost:
+        rows.append(bare(project.modules[r["module"]], r["name"], r["line"], status="error", errors=[public(p) for p in faults_in(r)], search={"why": UNCLEAR}))
     for r in theorems:
         module = project.modules[r["module"]]
         if r["refuted"] and not r["open"] and not r["axioms"]:
@@ -1016,7 +1073,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
         behind = [(kept_[x["sourceSha256"]], lines(project, module, contract_of(project, r["module"], x["spec"]))) for x in r["about"]
                   if (r["name"], r["module"]) not in carried and x["sourceSha256"] in kept_]
         broken = [x for x, _ in behind if x["invariants"] == "broken"]
-        faults = [p for p in errors if inside(p, r)]
+        faults = faults_in(r)
         uses = [dict(name=u["name"], file=shown(project.modules[u["module"]].path), line=own_.get((u["module"], u["name"]))) for u in r["uses"]]
         faults += [dict(line=r["line"], message=f"{u['name']} is a definition of this project. Names in Hence belong to the engine, so give it another one", mistaken=True)
                    for u in r["uses"] if u["engine"]]
@@ -1086,6 +1143,9 @@ def resting(r):
 
 
 def show(rows, loose, contracts=()):
+    # An import that has failed is the reason for much of what follows.
+    for p in loose:
+        yield f"{p['file']}, line {p['line']}: {p['message']}"
     for r in rows:
         # Nobody should read only this line and believe more than is known.
         says = {"assumed": "rests on an axiom, so it is not proved", "conditional": f"proved only under the conditions below{', which --accept takes' if r['accepted'] else ''}",
@@ -1143,8 +1203,6 @@ def show(rows, loose, contracts=()):
                 yield f"  is not stated for {x['package']}: {x['why']}"
         if r["status"] in ("proved", "conditional"):
             yield f"  the theorem {resting(r)}"
-    for p in loose:
-        yield f"{p['file']}, line {p['line']}: {p['message']}"
     for x in contracts:
         if x["invariants"] == "broken":
             yield ""

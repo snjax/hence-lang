@@ -2,7 +2,7 @@
 
     python3 -B scripts/test_core_theorem.py [PART]...
 
-The parts are honest, complete, library, empty, unclear, joined, apart, ready, small, late, functions, forged, unreadable, together,
+The parts are honest, complete, library, empty, unclear, joined, apart, ready, small, late, functions, forged, unreadable, missing, together,
 brought, conditions, stops, unseen, words, families, window and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
@@ -12,6 +12,7 @@ certificate that the project brings along.
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -514,6 +515,35 @@ def unreadable(root):
         print(f"refused: {name}")
 
 
+def missing(root):
+    """A source that cannot be read has one error, at its place. What only follows from that is left out, and no theorem counts."""
+    coin = "contract Coin {\n  state total: uint256\n  external add() { total += 1 }\n}\n"
+    files = {"theorems/One.lean": """import Hence.Theory
+open Hence.Core Spec
+hence_import Shop from "../Shop.hence"
+hence_import Coin from "../Coin.hence"
+hence_together Both with shop : Shop, coin : Coin
+
+def NoUnits (s : Shop.State) : Prop := s.total = 0
+theorem uses_it (h : Life Shop.spec) (a b : Shop.State) : h.now.total = a.total + b.total := by auto_hence
+theorem through_a_definition (h : Life Shop.spec) : NoUnits h.now := by sorry
+theorem in_one_history (h : Both) : h.shop.me ≠ h.coin.me := by sorry
+theorem without_it (h : Life Coin.spec) : h.me = h.me := rfl
+theorem mistyped (h : Life Coin.spec) : h.now.total = Count.zero := by sorry
+""", "theorems/Two.lean": "import theorems.One\nopen Hence.Core Spec\ntheorem above (h : Life Shop.spec) : NoUnits h.now := by sorry\n", "Coin.hence": coin}
+    shop = coin.replace("Coin", "Shop")
+    for case, source, says in (("import", 'import "tokens/ERC20.hence"\n' + shop, "../Shop.hence, line 1: no file tokens/ERC20.hence"),
+                               ("mistake", shop.replace("+= 1", "+= one"), "../Shop.hence, line 3: ")):
+        code, found, said = run(write(root / case, files | {"Shop.hence": source}))
+        rows = {r["name"]: r for r in found["theorems"]}
+        need(code == 3 and [(Path(x["file"]).name, x["line"]) for x in found["errors"]] == [("One.lean", 3)] and says in found["errors"][0]["message"], f"{case}: one error at its place: {found['errors']}")
+        need({n: r["status"] for n, r in rows.items()} == dict(uses_it="error", through_a_definition="error", in_one_history="error", without_it="proved", mistyped="error", above="error"), f"{case}: {said}")
+        for name in ("uses_it", "through_a_definition", "in_one_history"):
+            need([x["message"] for x in rows[name]["errors"]] == ["Shop could not be read, see line 3"], f"{case}: {rows[name]}")
+        need(len(rows["above"]["errors"]) == 1 and re.fullmatch(r"Shop could not be read, see \S*One.lean, line 3", rows["above"]["errors"][0]["message"]), f"{case}: a file above: {rows['above']}")
+        need("Count.zero" in rows["mistyped"]["errors"][0]["message"], f"{case}: a mistake of its own: {rows['mistyped']}")
+
+
 def families(root):
     """Down to the bytecode of contracts with others: one that is created, one that is relied on, and one about which something is assumed."""
     small, external = ROOT / "tests/core/small", ROOT / "examples/core/external"
@@ -672,7 +702,7 @@ def unseen(root):
     rows = {x["name"]: x for x in found["theorems"]}
     need(code == 3 and {n: (r["status"], [x["about"] for x in r["conditions"]]) for n, r in rows.items()} ==
          {n: ("conditional", ["gain"]) for n in ("shares", "coins", "its_own", "later", "any")} | {n: ("proved", []) for n in ("wei", "others")} | {"loose": ("error", [])}, f"a gain that does not see minted shares: {said}")
-    need(rows["shares"]["conditions"][0]["says"].startswith("the group gets and loses nothing through share.mint. ShareMinter.buy calls it in line 21"), f"the call that counts as 0: {rows['shares']}")
+    need(rows["shares"]["conditions"][0]["says"].startswith("none of the share that ShareMinter.buy mints in line 21 goes to the group. h.gain does not count that. "), f"the call that counts as 0: {rows['shares']}")
     need(rows["coins"]["conditions"][0]["says"].startswith("coin and share are different contracts. ShareMinter.buy calls share.mint in line 21"), f"a field that can hold the same token: {rows['coins']}")
     write(root, {"Loose.hence": apart_.replace("ShareMinter", "Loose")})
     need(run(root, *(y for x in ("shares", "coins", "its_own", "later", "any") for y in ("--accept", x)))[0] == 0, "taken conditions, and the repaired source")
@@ -693,7 +723,7 @@ def words(root):
     need(own["status"] == "error" and "says nothing about the units of Shares itself. They stand in its own fields: h.now." in own["errors"][0]["message"], f"a gain at the contract itself: {own}")
     need(len(found["theorems"]) == len(tokens) + 2 and all(x["status"] in ("proved", "conditional") for x in found["theorems"] if x != own), f"every theorem of words is checked: {said}")
     rows = {x["name"][2:]: [y["says"] for y in x["conditions"] if y["about"] == "gain"] for x in found["theorems"]}
-    for name, parts in {"Printer": ["the group gets and loses nothing through coin.mint. Printer.print calls it in line 8, "],
+    for name, parts in {"Printer": ["none of the coin that Printer.print mints in line 8 goes to the group. h.gain does not count that. "],
                         "Allowance": ["the group gets and loses nothing through coin.approve. Allowance.grant calls it in line 13, "],
                         "Gallery": ["the last argument of pictures.transferFrom is an amount and not the number of an NFT. Gallery.trade calls it in line 10, line 11 and line 12, "],
                         "Swapper": ["coin is the same token in the whole history. Swapper.leave writes it in line 16"],
@@ -921,7 +951,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, unreadable=unreadable, together=together, brought=brought, conditions=conditions, stops=stops, unseen=unseen, words=words, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, unreadable=unreadable, missing=missing, together=together, brought=brought, conditions=conditions, stops=stops, unseen=unseen, words=words, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.
