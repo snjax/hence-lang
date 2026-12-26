@@ -17,17 +17,20 @@ import core_simulate as simulate
 from core_simulate import spelled, words_of
 from backend.core import chain, interp
 from backend.core.evm import assemble, keccak, selector, topic
-from backend.lift import files
+from backend.lift import families, files, found
 
 MAX = 2**256-1
 # Contracts that answer as they are told. The words of an answer stand at selector + i * 2^32, for i < 4, and at 4 * 2^32 what
-# happens: 0 answers the words, 1 reverts, 2 answers nothing, 3 first calls its caller with the data at 6 * 2^32, whose length is at 5 * 2^32.
+# happens: 0 answers the words, 1 reverts, 2 answers nothing, 4 reverts with 100 bytes of the words, and 3 first calls its caller with the
+# data at 6 * 2^32, whose length is at 5 * 2^32.
 # That call gets an eighth of the gas, and with so little nobody calls back again.
 OTHERS = {0x70CE1: "token", 0x70CE2: "other"}
 HOW, SIZE, BACK = (i << 32 for i in (4, 5, 6))
+TELLS = [b"\x64"+bytes([i, 0, 0, 0, 0])+b"\x81\x01\x54\x60"+bytes([32*i])+b"\x52" for i in range(4)]
 RESPONDER = assemble([b"\x5f\x35\x60\xe0\x1c", b"\x64\4\0\0\0\0\x81\x01\x54", b"\x80\x60\1\x14", ("ref", "fail"), b"\x57", b"\x80\x60\2\x14", ("ref", "empty"), b"\x57",
+                      b"\x80\x60\4\x14", ("ref", "scold"), b"\x57",
                       b"\x60\3\x14\x5a\x62\x5b\x8d\x80\x10\x16", ("ref", "back"), b"\x57", ("label", "answer"),
-                      *(b"\x64"+bytes([i, 0, 0, 0, 0])+b"\x81\x01\x54\x60"+bytes([32*i])+b"\x52" for i in range(4)), b"\x60\x80\x5f\xf3",
+                      *TELLS, b"\x60\x80\x5f\xf3", ("label", "scold"), b"\x50", *TELLS, b"\x60\x64\x5f\xfd",
                       ("label", "back"), *(b"\x64\6\0\0\0"+bytes([i])+b"\x54\x60"+bytes([32*i])+b"\x52" for i in range(4)),
                       b"\x5f\x5f\x64\5\0\0\0\0\x54\x5f\x5f\x33\x60\x08\x5a\x04\xf1\x50", ("ref", "answer"), b"\x56",
                       ("label", "fail"), b"\x5f\x5f\xfd", ("label", "empty"), b"\0"])[0]
@@ -46,6 +49,7 @@ else if((o>=0x30&&o<=0x33)||(o>=0x3a&&o<=0x4a&&o!==0x3d&&o!==0x3e&&o!==0x39&&o!=
 def options(ap):
     ap.add_argument("--calls", type=int, default=600, help="random calls for the comparison, 600 without this")
     ap.add_argument("--seed", type=int, default=1)
+    ap.set_defaults(fresh=False)
     ap.add_argument("--args", metavar="JSON", help="the arguments of the constructor, as a list")
     ap.add_argument("--prove", action="store_true", help="let `hence verify` check a complete draft without differences, and explain what it leaves open")
     ap.add_argument("--seconds", type=int, default=300, help="time for the proof, 300 without this")
@@ -122,18 +126,18 @@ def blank(t):
     return [blank(c) for c in t["components"]] if t["type"] == "tuple" else b"" if dynamic(t) else 0
 
 
-def split(build, code):
-    """Code from the chain ends with the arguments that it was created with. Gives the code without them, and them."""
+def split(build, code, end=0):
+    """Code from the chain ends with the arguments that it was created with. Gives the code without them, and them. The code of
+    the contract ends at END in it."""
     if "arguments" in build:
         given = bytes.fromhex(build["arguments"].removeprefix("0x"))
         return code.removesuffix(given), given
     inputs = next((e["inputs"] for e in build["abi"] if e["type"] == "constructor"), [])
-    least = len(encode(inputs, [blank(t) for t in inputs]))
-    for size in range(least, min(len(code), 2**15 if any(map(dynamic, inputs)) else least)+1, 32):
-        data = code[len(code)-size:]
+    for at in found.ends(code, end) if inputs else ():
+        data = code[at:]
         try:
-            if size and encode(inputs, found := decode(inputs, data)[0]) == data and all(map(fits, inputs, found)):
-                return code[:len(code)-size], data
+            if not data or encode(inputs, values := decode(inputs, data)[0]) == data and all(map(fits, inputs, values)):
+                return code[:at], data
         except (ValueError, OverflowError, MemoryError):
             pass
     return code, b""
@@ -144,6 +148,33 @@ def fits(t, v):
     if p := parts(t):
         return all(fits(p[0], x) for x in v)
     return all(map(fits, t["components"], v)) if t["type"] == "tuple" else not isinstance(v, int) or v < limit(t["type"])
+
+
+def cut(t, v):
+    """What code that does not check the bits above a value makes of it."""
+    if p := parts(t):
+        return [cut(p[0], x) for x in v]
+    if t["type"] == "tuple":
+        return [cut(c, x) for c, x in zip(t["components"], v)]
+    return v if not isinstance(v, int) else min(v, 1) if t["type"] == "bool" else v % limit(t["type"])
+
+
+def soiled(raw, dirty):
+    """Arguments with the last byte missing, for -1, or with a bit above the value number DIRTY."""
+    if dirty == -1:
+        return raw[:-1]
+    return raw if dirty is None or len(raw) < 32+32*dirty else raw[:32*dirty]+b"\1"+raw[1+32*dirty:]
+
+
+def accepted(spec, inputs, raw, short="short"):
+    """These arguments as the line `decodes` of the draft reads them, or None if it refuses them."""
+    if any(map(dynamic, inputs)):
+        raise Unjudged("odd calldata with a text or a list")
+    decoding, size = spec.get("decoding", {}), len(encode(inputs, [blank(t) for t in inputs]))
+    if len(raw) < size and not decoding.get(short):
+        return None
+    values = decode(inputs, raw.ljust(size, b"\0"))[0]
+    return values if all(map(fits, inputs, values)) else [cut(t, v) for t, v in zip(inputs, values)] if decoding.get("wide") else None
 
 
 def limit(kind):
@@ -272,6 +303,7 @@ class Store:
 # The bytes on Anvil
 
 SHORT, BITS = "calldata that is too short", "bits above an address or a small number"
+REFUSED = "no such method or reentry"        # what the interpreter of the draft says
 INVALID = "INVALID"     # instead of the data of a call that ends with this instruction
 
 
@@ -305,13 +337,15 @@ def shown_log(x):
 class Bytes:
     """A call is only traced, which changes nothing. `keep` books what it did."""
 
-    def __init__(self, node, build, creation, places):
+    def __init__(self, node, build, runtime, creation, places):
         self.node, self.build, self.creation, self.places = node, build, creation, places
         self.at, self.store, self.balance = None, None, 0
         node.rpc("anvil_autoImpersonateAccount", True)
         self.rich = set(PEOPLE)
         node.many([("anvil_setBalance", chain.address(p), hex(10**24)) for p in PEOPLE]+[("anvil_setCode", chain.address(p), "0x"+RESPONDER.hex()) for p in OTHERS])
         self.told, self.asked, self.born = {}, set(), (1, node.now)
+        # The hashes of a fixed key that an optimiser has computed, so that no trace shows them.
+        self.computed = [b"".join(map(interp.encode, families.KNOWN[h][1:])) for code in (runtime, creation) for h in families.study(code, build)]
 
     def height(self):
         """The number of the block. One comes every 12 seconds after the creation."""
@@ -386,6 +420,7 @@ class Bytes:
         self.node.now += 1
         self.born = int(self.node.rpc("eth_blockNumber"), 16)+1, self.node.now
         self.store = Store(self.places, self.build.get("language"))
+        self.store.learn(self.computed)
         data = self.creation+args
         me = interp.create_address(sender, int(self.node.rpc("eth_getTransactionCount", chain.address(sender), "latest"), 16))
         seen = self.trace(sender, None, data, value, me)
@@ -453,15 +488,18 @@ def without(line, name):
     return re.sub(r"\bduring \(([^()]*)\)", lambda m: f"during ({', '.join(x for x in re.split(r'[\s,]+', m[1]) if x and x != name)})", line)
 
 
-def waiting(source, methods, unfinished):
+def waiting(source, methods, unfinished, brief=False):
     """Those of METHODS that let others in, if one of the others is not finished yet. A proof of them needs all of these."""
     out, source = {}, source.split("\n")
     texts = {m["signature"]: source[a:b] for a, b in blocks(source) for m in methods if a < m["line"] <= b}
-    unfinished = {re.split(r"\(", n)[0].split()[-1] for n in unfinished}
+    unfinished = {re.split(r"\(", n)[0].split()[-1] for n in unfinished if n[0] != "("}
     while True:
         new = {n: names for n, text in texts.items() if n not in out and (names := sorted(x for x in unfinished if any(without(y, x) != y for y in text)))}
         if not new:
-            return {n: f"it waits for {', '.join(names)}, which others can call meanwhile" for n, names in out.items()}
+            groups = defaultdict(list)
+            for n, names in out.items():
+                groups[", ".join(names[:3])+f" and {len(names)-3} others"*(len(names) > 3)].append(n)
+            return {", ".join(some): f"it waits for {names}, which can be called meanwhile" for names, some in groups.items()} if brief else out
         out |= new
         unfinished |= {n.split("(")[0] for n in new}
 
@@ -514,13 +552,19 @@ class Unjudged(Exception):
 class Another(Exception):
     """The draft makes another call than the bytes."""
     def __init__(self, wanted, real):
-        self.wanted, self.real = wanted, real
+        self.wanted, self.real, self.inner = wanted, real, None     # the method that has entered during a call and makes it
 
 
 class Entered(Exception):
     """Somebody entered during a call, and the draft and the bytes do not agree whether that is allowed."""
     def __init__(self, during, name, real):
         self.during, self.name, self.real = during, name, real
+
+
+class Inside(Exception):
+    """A method that may enter during a call succeeds on one side only."""
+    def __init__(self, during, name, why):
+        self.during, self.name, self.said, self.real = during, name, f"{name} reverts: {why}", f"{name} succeeds"
 
 
 class Early(Exception):
@@ -531,7 +575,7 @@ class Early(Exception):
 
 class Traced(simulate.Run):
     """Also notes which statements had an effect, so that a comparison without them does not count for them."""
-    tried, requests = None, []
+    tried, requests, opened = None, [], False
 
     def body(self, steps, env, path=()):
         env = list(env)
@@ -571,8 +615,10 @@ class Traced(simulate.Run):
             raise Another((target, data, value), real)
         named_ = f"{s['method']['name']}" if named else "send"
         before, me = self.c.running, self.ctx["self"]
-        # A view changes nothing, so it closes nothing.
-        if not self.view:
+        # A view changes nothing, so it closes nothing. The same holds for a static call as long as no other call has let anybody in:
+        # what the draft has changed so far waits for the end, and only views can enter, with the state from before.
+        opened, self.opened = self.opened, self.opened or bool(s.get("during"))
+        if not self.view and (s.get("during") or opened or real.kind != "STATICCALL"):
             self.c.running = (dict(self.c.state), s["during"]) if s.get("during") else None
         try:
             for x in [real] if target == me else [x for x in real.calls if x.to == me]:
@@ -609,9 +655,14 @@ class Traced(simulate.Run):
         kept, logs = dict(self.c.state), len(self.w.logs)
         try:
             result = self.w.message(sender, self.ctx["self"], m["signature"] if m else "receive", args or [], x.value)
+        except Another as e:
+            e.inner = e.inner or name
+            raise
         except simulate.Revert as e:
             if x.ok and str(e) == "malformed answer":       # this is found where nobody enters
                 raise Unjudged("the code takes an answer that does not fit its type") from e
+            if x.ok and str(e) != REFUSED:
+                raise Inside(during, name, e) from e
             ok, self.c.state = False, kept
             del self.w.logs[logs:]
         finally:
@@ -750,12 +801,7 @@ class Call:
     def data(self):
         if self.entry["type"] != "function":
             return self.entry["data"]
-        raw = selector(self.entry["signature"]).to_bytes(4, "big")+encode(self.entry["inputs"], self.args)
-        if self.dirty == -1:
-            return raw[:-1]
-        if self.dirty is not None and len(raw) >= 36+32*self.dirty:
-            raw = raw[:4+32*self.dirty]+b"\1"+raw[5+32*self.dirty:]
-        return raw
+        return selector(self.entry["signature"]).to_bytes(4, "big")+soiled(encode(self.entry["inputs"], self.args), self.dirty)
 
 
 class Comparison:
@@ -768,13 +814,16 @@ class Comparison:
                          for s, d in (("(no calldata)", b""), ("(unknown method)", b"\xde\xad\xbe\xef"+bytes(64)))]
         self.done, self.edges, self.corpus, self.next = defaultdict(Counter), set(), [], []
         self.stated = sorted(literals([m["body"] for m in spec["methods"]]))
+        # Long numbers of the draft, such as the hash of the name of a role. Nobody guesses them.
+        self.names = [n for n in self.stated if n > 2**64 and {n-1, n+1} <= {*self.stated}]
         self.numbers, self.found, self.lost, self.samples = [], {}, {}, defaultdict(list)
         self.good, self.visits, self.locked = {}, Counter(), defaultdict(set)
-        self.saved, self.quiet, self.loose = [], 0, defaultdict(set)
+        self.odd, self.saved, self.quiet, self.loose, self.why = False, [], 0, defaultdict(set), defaultdict(Counter)
+        self.far = {}       # for each method the longest way of a call that failed, while none has succeeded
         # The calls that led to the present state, for each method the shortest way to a success, and for each end of a path a call.
         self.origin, self.path, self.ways, self.ends = None, [], {}, {}
         self.states, self.calls_out, self.entered = [{}], False, defaultdict(set)
-        self.theme, self.tried, self.passed = [], set(), defaultdict(set)
+        self.theme, self.tried, self.passed, self.creating = [], set(), defaultdict(set), False
         self.wanted = {n: set(statements(m["body"])) for n, m in self.methods.items()}
 
     def judged(self, call):
@@ -797,9 +846,10 @@ class Comparison:
             return seen, before, after, None
         differ = lambda kind, draft, real, **more: (seen, before, after, {"kind": kind, **more, "draft": draft, "bytes": real})
         try:
-            args = [int.from_bytes(v, "big")+sum(256**k for k in range(len(v))) if isinstance(v, bytes) else v for v in call.args]
-            if call.dirty is not None:
+            args = accepted(self.spec, call.entry["inputs"], call.data()[4:]) if call.sloppy() else call.args
+            if args is None:
                 raise simulate.Revert("bad call")
+            args = told(args)
             result = world.call(call.sender, b.at, "receive" if call.entry["signature"] == "(no calldata)" else call.entry["signature"], *args, value=call.value)
         except simulate.Stuck as e:
             return differ("invariant", str(e), "succeeds" if seen.ok else "reverts")
@@ -808,21 +858,24 @@ class Comparison:
         except Entered as e:
             self.entered[call.entry["signature"], e.during, e.real].add(e.name)
             return seen, before, after, None
+        except Inside as e:
+            return differ("inside", e.said, e.real, field=f"a call back during {e.during}", inner=e.name)
         except Early as e:
             show = lambda x: f"{e.method['name']} answers {names.flat([{'type': o['abi']} for o in e.method['outputs']], x)}"
             return differ("order", show(e.said), show(e.real), field=f"changes before the call of {e.during}", was="-")
         except Another as e:
-            return differ("call", names.request(*e.wanted), names.request(e.real.to, e.real.data, e.real.value) if e.real else "no call")
+            return differ("call", names.request(*e.wanted), names.request(e.real.to, e.real.data, e.real.value) if e.real else "no call", **({"inner": e.inner} if e.inner else {}))
         except simulate.Revert as e:
             want = refusal(self.spec, e.why)
             if not seen.ok and want == seen.data:
                 return seen, before, after, None
-            if sloppy := call.sloppy() or ("answers of other contracts that do not fit their types" if str(e) == "malformed answer" else None):
+            if sloppy := str(e) == "bad call" and call.sloppy() or ("answers of other contracts that do not fit their types" if str(e) == "malformed answer" else None):
                 self.loose[sloppy].add(call.entry["signature"])
                 return seen, before, after, None
             if seen.ok:
                 return differ("status", f"reverts: {e}", "succeeds")
-            return differ("reason", names.reason(want), names.reason(seen.data), why=str(e))
+            passed = seen.data and any(not x.ok and x.answer == seen.data for x in seen.calls)
+            return differ("reason", names.reason(want), names.reason(seen.data), why=str(e), **({"try": "call ... else its reason"} if passed else {}))
         if not seen.ok:
             return differ("status", "succeeds", f"reverts: {names.reason(seen.data)}")
         want = words_of(m["outputs"], result if isinstance(result, tuple) else (result,) if m["outputs"] else ()) if m else b""
@@ -873,7 +926,7 @@ class Comparison:
         """The next answers of the other contracts, for the methods that somebody has asked."""
         r, out = self.rng, {}
         for who, head in sorted(self.b.asked):
-            out[who, head | HOW] = r.choice([0]*20+[1, 2, 3, 3, 3])
+            out[who, head | HOW] = r.choice([0]*20+[1, 2, 3, 3, 3, 4])
             if out[who, head | HOW] == 3:
                 e = r.choice([e for e in self.entries if not any(map(dynamic, e["inputs"])) and len(e["inputs"]) < 4])
                 out |= self.entering(who, Call(e, [self.value(t) for t in e["inputs"]], 0, 0, 0))
@@ -888,26 +941,38 @@ class Comparison:
         return {(who, SIZE): len(data)} | {(who, BACK+i): int.from_bytes(data[32*i:32*i+32].ljust(32, b"\0"), "big") for i in range(4)}
 
     def visit(self, call, seen, start):
-        """Let every other contract that this call asks call back, once with each method. Its last call that succeeded is a good try."""
+        """Let every other contract that this call asks fail in each way, and then call back once with each method. The last call of
+        that method that succeeded is a good try."""
         name = call.entry["signature"]
+
+        def attempt(who, head, how, more=()):
+            def run(c):
+                self.b.node.now = start+c.after
+                return self.judged(c)
+            trial = call.but(answers=call.answers | {(who, head | HOW): how} | dict(more))
+            inside, old, _, wrong = run(trial)
+            self.note(trial, inside, old, wrong, run)
+            return inside
         for x in seen.calls:
             key = name, x.to, x.data[:4]
             if x.to not in OTHERS or self.visits[key] == 3:
                 continue
             self.visits[key] += 1
+            head = int.from_bytes(x.data[:4], "big")
+            for how in (1, 2, 4):
+                self.edges |= {tuple(j) for j in attempt(x.to, head, how).trace["j"]}
             for e in self.entries:
                 back = self.good.get(e["signature"]) or Call(e, [self.value(t) for t in e["inputs"]], 0, 0, 0)
                 if len(back.data()) > 128 or e["signature"] == "(unknown method)":
                     continue
-                self.b.node.now = start+call.after
-                inside, *_ = self.judged(call.but(answers=call.answers | {(x.to, int.from_bytes(x.data[:4], "big") | HOW): 3} | self.entering(x.to, back)))
+                inside = attempt(x.to, head, 3, self.entering(x.to, back))
                 entry = next((z for y in inside.calls for z in y.calls if z.to == self.b.at and z.data == back.data()), None)
                 if entry and not entry.ok and self.b.call(x.to, back.data(), 0).ok:
                     self.locked[name, x.data[:4]].add(e.get("name", "receive"))
 
     def person(self):
         known = [x for x in self.theme if x in PEOPLE or x in OTHERS or x == self.b.at]
-        if known and self.rng.random() < (.6 if self.b.at else .9):
+        if known and self.rng.random() < (.9 if self.creating else .6):
             return self.rng.choice(known)
         return self.rng.choice([*PEOPLE, *PEOPLE, *PEOPLE, 0, self.b.at or 0, *OTHERS, *(OTHERS if self.calls_out else ())])
 
@@ -929,6 +994,8 @@ class Comparison:
             return r.randrange(2)
         if re.fullmatch(r"bytes\d+", t["type"]):
             n = int(t["type"][5:])
+            if (names := [x for x in self.names if not x % 2**(256-8*n)]) and r.random() < .4:
+                return r.choice(names)
             return self.number(2**(8*n)) << 256-8*n
         if t["type"].startswith("int"):
             top = 2**(int(t["type"][3:] or 256)-1)
@@ -952,6 +1019,12 @@ class Comparison:
         return Call(e, [self.value(t) for t in e["inputs"]], self.sender(), value, r.choice([1, 1, 1, 60, 3600, 86400, 40*86400]),
                     r.choice(dirty) if dirty and r.random() < .03 else None, self.answers())
 
+    def decodes(self):
+        """The line with which the draft reads calldata as the bytes do."""
+        short, wide, known = self.loose.get(SHORT, set()), self.loose.get(BITS), self.spec.get("decoding", {})
+        word = ["short"]*bool(known.get("short") or short-{"constructor"}) or ["short constructor"]*bool(known.get("created") or short)
+        return "decodes "+" ".join(word+["wide"]*bool(known.get("wide") or wide))+", as the first line of the contract"
+
     def half(self):
         """The branches that went only one way so far."""
         seen = Counter(pc for pc, _ in self.edges)
@@ -961,6 +1034,8 @@ class Comparison:
         r = self.rng
         if self.next and r.random() < .5:
             return self.next.pop(0)
+        if r.random() < .35 and (call := self.nearer()):
+            return call
         if not self.corpus or r.random() < .55:
             return self.fresh()
         call = r.choice(self.corpus)
@@ -970,6 +1045,33 @@ class Comparison:
         if k < len(call.args):
             return call.but(args=[self.value(call.entry["inputs"][i]) if i == k else x for i, x in enumerate(call.args)])
         return call.but(sender=self.sender()) if k == len(call.args) else call.but(after=r.choice([1, 3600, 86400]))
+
+    def nearer(self):
+        """The call that got furthest in a method where none has succeeded, with one change, and mostly in the state of that time."""
+        r, names = self.rng, [n for n in self.far if not self.done[n]["ok"]]
+        if not names:
+            return None
+        _, call, seen, origin, state = self.far[r.choice(names)]
+        if origin is self.origin and r.random() < .7:
+            *old, self.path = state
+            self.b.back(*old)
+        # An entry of a table often belongs to the one who calls, and its value is the most that an argument may be.
+        own = [(k, v) for (_, keys), v in self.b.store.read(self.kinds)[0].items() for k in keys if k in PEOPLE and v]
+        if own and r.random() < .3:
+            who, v = r.choice(sorted(own))
+            numbers = [i for i, x in enumerate(call.entry["inputs"]) if re.fullmatch(r"uint\d+", x["type"])]
+            k = r.choice(numbers) if numbers else None
+            return call.but(sender=who, args=[min(r.choice([v, v, v//2, 1]), limit(call.entry["inputs"][i]["type"])-1) if i == k else x for i, x in enumerate(call.args)])
+        asked_ = [(x.to, int.from_bytes(x.data[:4], "big")) for x in seen.calls if x.to in OTHERS and x.data]
+        if asked_ and r.random() < .6:
+            who, head = r.choice(asked_)
+            if call.answers.get((who, head | HOW)):
+                return call.but(answers=call.answers | {(who, head | HOW): 0})
+            return call.but(answers=call.answers | {(who, head | r.choice([0, 0, 0, 1]) << 32): min(MAX, r.choice([0, 1, 1, self.b.node.now, self.number(MAX+1), self.number(MAX+1)]))})
+        if call.args and r.random() < .7:
+            k = r.randrange(len(call.args))
+            return call.but(args=[self.value(call.entry["inputs"][i]) if i == k else x for i, x in enumerate(call.args)])
+        return call.but(sender=self.sender(), after=r.choice([call.after, 1, 86400]))
 
     def learn(self, call, seen):
         """New branches make a call worth changing. A comparison tells what a value should have been."""
@@ -1028,20 +1130,9 @@ class Comparison:
         if call.after > 1:
             yield call.but(after=1)
 
-    def step(self, call):
-        b, start = self.b, self.b.node.now
-        # Where something new happened, more may follow. Without news for a while the test goes back to such a state.
-        known, here = (len(self.edges), len(self.tried)), (b.store.words, b.balance, self.path)
-
-        def run(c):
-            b.node.now = start+c.after
-            return self.judged(c)
-        seen, before, after, wrong = run(call)
-        name = call.entry["signature"]
-        self.done[name]["ok" if seen.ok else "reverted"] += 1
-        self.done[name]["different"] += wrong is not None
-        self.samples[name].append((call, start+call.after, before, after, seen))
-        self.learn(call, seen)
+    def note(self, call, seen, before, wrong, run):
+        """Keep a difference with the smallest call that shows it."""
+        b, name = self.b, call.entry["signature"]
         same = lambda w: w and (w["kind"], re.sub(r"\(.*?\)", "", str(w.get("field", w.get("why", ""))))) == key[1:]
         key = wrong and (name, wrong["kind"], re.sub(r"\(.*?\)", "", str(wrong.get("field", wrong.get("why", "")))))
         if wrong and key not in self.found and sum(k[0] == name for k in self.found) < 4:
@@ -1059,14 +1150,35 @@ class Comparison:
             self.found[key] = {"method": name, **w, "call": self.shown(names, c, s), "state": self.around(names, old, s)}
             if not b.confirmed(c.sender, c.data(), c.value, s):
                 self.found[key]["unsure"] = "a mined transaction does something else"
+
+    def step(self, call):
+        b, start = self.b, self.b.node.now
+        # Where something new happened, more may follow. Without news for a while the test goes back to such a state.
+        known, here = (len(self.edges), len(self.tried)), (b.store.words, b.balance, self.path)
+
+        def run(c):
+            b.node.now = start+c.after
+            return self.judged(c)
+        seen, before, after, wrong = run(call)
+        name = call.entry["signature"]
+        self.done[name]["ok" if seen.ok else "reverted"] += 1
+        if not seen.ok:
+            self.why[name][seen.data] += 1
+            if not self.done[name]["ok"] and not call.sloppy() and (way := len({pc for pc, _ in seen.trace["j"]})) >= self.far.get(name, (0,))[0]:
+                self.far[name] = way, call, seen, self.origin, here
+        self.done[name]["different"] += wrong is not None
+        self.samples[name].append((call, start+call.after, before, after, seen))
+        self.learn(call, seen)
+        self.note(call, seen, before, wrong, run)
         if (old := self.ends.get((name, seen.trace["p"]))) is None or old[0].sloppy() and not call.sloppy():
             self.ends[name, seen.trace["p"]] = call, seen, before, wrong
         if seen.ok and name in self.methods and name not in self.good:
             # Once for each method: the same call with calldata that a strict reader refuses.
             for d in [-1]*bool(call.args)+[i for i, t in enumerate(call.entry["inputs"]) if limit(t["type"]) < 2**256 and not parts(t)]:
                 b.node.now = start+call.after
-                if (strict := call.but(dirty=d)).sloppy():
-                    self.judged(strict)
+                if (odd := call.but(dirty=d)).sloppy():
+                    seen_, before_, _, wrong_ = self.judged(odd)
+                    self.note(odd, seen_, before_, wrong_, lambda c: self.judged(c))
         if seen.ok:
             self.good[name] = call
             if call.sloppy() is None and (name not in self.ways or len(self.path) < len(self.ways[name][1])):
@@ -1096,7 +1208,7 @@ class Comparison:
             many = len(names.calls[head]["outputs"]) if head in names.calls else 1
             words = [names.value(None, c.answers.get((who, head | i << 32), 0)) for i in range(many)]
             out.setdefault("answers", {})[f"{OTHERS[who]}.{names.calls[head]['name'] if head in names.calls else hex(head)}"] = \
-                "reverts" if how == 1 else "nothing" if how == 2 else "calls back" if how == 3 else words[0] if many == 1 else words
+                "reverts" if how == 1 else {"reverts with": words} if how == 4 else "nothing" if how == 2 else "calls back" if how == 3 else words[0] if many == 1 else words
         return out | ({"value": c.value} if c.value else {}) | ({"calldata": "one byte too short" if c.dirty < 0 else f"bits above {c.entry['inputs'][c.dirty].get('name') or f'a{c.dirty}'}"} if c.dirty is not None else {})
 
     def around(self, names, state, seen):
@@ -1111,8 +1223,10 @@ def creation(build, given, comparison):
     e = next((e for e in build["abi"] if e["type"] == "constructor"), {"inputs": []})
     if given is None:
         # The address of another contract is more useful than one of a person, if the code calls any.
-        comparison.theme = [*OTHERS] if comparison.calls_out and comparison.rng.random() < .8 else []
-        return e, [comparison.value(t) for t in e["inputs"]]
+        comparison.theme, comparison.creating = [*OTHERS] if comparison.calls_out and comparison.rng.random() < .9 else [], True
+        args = [comparison.value(t) for t in e["inputs"]]
+        comparison.creating = False
+        return e, args
 
     def read(t, x):
         if p := parts(t):
@@ -1127,21 +1241,32 @@ def creation(build, given, comparison):
     return e, [read(t, x) for t, x in zip(e["inputs"], json.loads(given), strict=True)]
 
 
-def created(c, args, value=0):
+def told(args):
+    """The arguments as the specification takes them: a text as a number, a list as its elements."""
+    return [y for v in args for y in (told(v) if isinstance(v, (list, tuple)) else [int.from_bytes(v, "big")+sum(256**k for k in range(len(v))) if isinstance(v, bytes) else v])]
+
+
+def created(c, args, value=0, dirty=None):
     """Compare the constructor. The first difference, as for a call."""
     b, spec = c.b, c.spec
     e = next((e for e in c.build["abi"] if e["type"] == "constructor"), {"inputs": [], "type": "constructor"})
-    seen = b.deploy(next(iter(PEOPLE)), encode(e["inputs"], args), value)
+    raw = soiled(encode(e["inputs"], args), dirty)
+    seen = b.deploy(next(iter(PEOPLE)), raw, value)
     if not c.made:
+        return seen, None
+    call = Call(e, args, next(iter(PEOPLE)), value, 1, dirty)
+    if dirty is not None and (args := accepted(spec, e["inputs"], raw, "created")) is None:
+        if seen.ok:
+            c.loose[SHORT if dirty == -1 else BITS].add("constructor")
         return seen, None
     names, world = Names(c.build, spec, b.at), b.world()
     Traced.tried, Traced.requests = c.tried, [x for x in seen.calls if not 0 < x.to < 0x20]
     world.next, world.ether = (b.at or 1)-1, {next(iter(PEOPLE)): 10**24}
-    given = [int.from_bytes(v, "big")+sum(256**k for k in range(len(v))) if isinstance(v, bytes) else v for v in args]
+    given = told(args)
     draft = bytes_ = None
     try:
         at = world.deploy(spec, next(iter(PEOPLE)), *given, value=value)
-    except (Unjudged, Another, Entered, Early) as x:
+    except (Unjudged, Another, Entered, Inside, Early) as x:
         draft, bytes_, kind = (names.request(*x.wanted) if isinstance(x, Another) else str(x)), "another call", "call"
     except simulate.Stuck as x:
         draft, bytes_, kind = f"breaks a rule: {x}", "succeeds" if seen.ok else "reverts", "invariant"
@@ -1165,7 +1290,6 @@ def created(c, args, value=0):
     if draft is None:
         return seen, None
     c.done["constructor"]["different"] += 1
-    call = Call(e, args, next(iter(PEOPLE)), value, 1)
     return seen, {"method": "constructor", "kind": kind, "draft": draft, "bytes": bytes_, "call": c.shown(names, call), "state": {}}
 
 
@@ -1173,6 +1297,12 @@ def installed(c, a, real=None):
     """A new contract with other arguments each time, unless they are given. An attempt that fails is changed in one place,
     as long as it gets no less far."""
     b, best, far = c.b, c.good.get("constructor"), -1
+    if best and not c.odd:      # once: arguments that a strict reader refuses
+        c.odd, inputs = True, next((e["inputs"] for e in c.build["abi"] if e["type"] == "constructor"), [])
+        b.tell(best[1])
+        for d in [-1, *(i for i, t in enumerate(inputs) if limit(t["type"]) < 2**256)] if inputs and not any(map(dynamic, inputs)) else ():
+            if wrong := created(c, best[0], dirty=d)[1]:
+                c.found.setdefault(("constructor", "calldata", d), wrong)
     for left in reversed(range(200 if c.calls_out else 1 if a.args or real else 80)):
         e, args = creation(c.build, None if real else a.args, c)
         args, answers = real or args, {}
@@ -1204,8 +1334,16 @@ def installed(c, a, real=None):
     raise ValueError("the constructor reverts with "+Names(c.build, None, 0).reason(seen.data)+". Give its arguments, for example --args '[\"alice\", 1000]'")
 
 
-def invariants(c, name, source):
-    """Sums that were equal to a field in every state seen, if the draft does not say so and its reader accepts them."""
+def ruled(source, rules):
+    """The draft with these lines behind its fields."""
+    lines = source.split("\n")
+    behind = next(i for i, x in enumerate(lines) if re.match(r"\s*(event|error|constructor|external|receive|abi)\b", x))
+    return "\n".join([*lines[:behind], *("  "+x for x in rules), *lines[behind:]])
+
+
+def invariants(c, name, source, wanted=()):
+    """Sums that were equal to a field in every state seen, if the draft does not say so and its reader accepts them. For the
+    tables WANTED a few states are enough, because a proof is open that needs a bound."""
     kinds = {t["name"]: (t["value"], t["keys"]) for t in c.spec["tables"]}
     number = lambda x: isinstance(x, list) and x[0] == "word" or x in ("uint", "bool")
     known, out = {tuple(map(str, i["rule"][1:])) for i in c.spec["invariants"] if i["rule"][0] == "sum"}, []
@@ -1213,16 +1351,16 @@ def invariants(c, name, source):
         for total in (t for t, (v, k) in kinds.items() if not k and number(v) and v != "bool"):
             sums = [(sum(v for (n, _), v in s.items() if n == table), sum(n == table for n, _ in s), s.get((total, ()), 0)) for s in c.states]
             # Several entries at once, and more than one total, or the equation says little.
-            if any(a != b for a, _, b in sums) or len({b for *_, b in sums}) < 4 or max(n for _, n, _ in sums) < 2:
+            totals = {b for *_, b in sums}
+            if any(a != b for a, _, b in sums) or table not in wanted and (len(totals) < 4 or max(n for _, n, _ in sums) < 2):
                 continue
-            rule = f"invariant sum({table}) = {total}"
+            rule = f"invariant sum({table}) == {total}"
             if (table, str(["read", total, []])) in known:
                 continue
-            lines = source.split("\n")
-            behind = next(i for i, x in enumerate(lines) if re.match(r"\s*(event|error|constructor|external|receive|abi)\b", x))
-            _, said, *_ = described(name, "\n".join([*lines[:behind], "  "+rule, *lines[behind:]]))
+            _, said, *_ = described(name, ruled(source, [rule]))
             if not said:
-                out.append({"line": rule, "why": f"held in all {len(sums)} states seen"})
+                out.append({"line": rule, "why": f"held in all {len(sums)} states seen" +
+                            f", with {len(totals)} different totals. An open proof needs a bound for this sum"*(table in wanted)})
     return out
 
 
@@ -1233,13 +1371,14 @@ def reentry(c):
         row = {"method": method, "kind": "reentry", "field": f"calls during {during}", "was": "-", "draft": "refuses" if real else "lets in "+", ".join(sorted(names)),
                "bytes": "lets in "+", ".join(sorted(names)) if real else "refuses", "call": {}, "state": {}}
         if real and during != "send" and "receive" not in names:
-            # A static call lets only views in. A method that succeeds alone and fails here is behind a lock.
+            # A method that succeeds alone and fails here is behind a lock.
             locked = c.locked.get((method, selector(asked_[during]["signature"]).to_bytes(4, "big")), set())
-            row["try"] = "call ... during ("+", ".join(sorted({m["name"] for m in c.spec["methods"] if m["view"] or not asked_[during].get("view")}-locked | names))+")"
+            row["try"] = "call ... during ("+", ".join(sorted({m["name"] for m in c.spec["methods"]}-locked | names))+")"
             if locked-names:
                 row["locked"] = sorted(locked-names)
         out.append(row)
-    return out+[{"method": ", ".join(sorted(names)), "kind": "calldata", "draft": "refuses "+what, "bytes": "accept it", "call": {}, "state": {}} for what, names in sorted(c.loose.items())]
+    return out+[{"method": ", ".join(sorted(names)), "kind": "calldata", "draft": "refuses "+what, "bytes": "accept it", "call": {}, "state": {},
+                 **({"try": c.decodes()} if what in (SHORT, BITS) else {})} for what, names in sorted(c.loose.items())]
 
 
 def placed(work, spec):
@@ -1291,19 +1430,23 @@ def run(work, a):
     creation, c, real = files.image(work/"creation.hex"), None, None
     if "arguments" in build:
         real = decode(next((e["inputs"] for e in build["abi"] if e["type"] == "constructor"), []), bytes.fromhex(build["arguments"]))[0]
+    # The draft has a value from the code as a constant, if it is no word. That holds for the arguments of this one contract only.
+    bound = real if any(x["name"] in unlinked for x in lifted.get("fixed", [])) else None
     rounds = 1 if a.args else 4
+    if not Path(chain.ANVIL).exists():
+        raise ValueError(f"the comparison runs on Anvil, a part of Foundry, and {chain.ANVIL} does not exist. See https://getfoundry.sh")
     with chain.anvil() as node:
         for i in range(rounds):
-            before, c = c, Comparison(Bytes(node, build, creation, places), spec, made, a.seed*1000+i)
+            before, c = c, Comparison(Bytes(node, build, files.image(work/"runtime.hex"), creation, places), spec, made, a.seed*1000+i)
             c.calls_out = calls_out
             if before:
                 c.edges, c.found, c.done, c.tried, c.lost, c.numbers, c.passed, c.states = before.edges, before.found, before.done, before.tried, before.lost, before.numbers, before.passed, before.states
                 c.entered, c.loose, c.good, c.visits, c.locked, c.ways, c.ends = before.entered, before.loose, before.good, before.visits, before.locked, before.ways, before.ends
-                c.b.asked = before.b.asked
+                c.b.asked, c.why, c.far = before.b.asked, before.why, before.far
             # The constructor with several arguments. The last contract lives longer.
-            for _ in range(1 if a.args else 8):
-                installed(c, a)
-            if real and i == 0 and not c.calls_out:
+            for _ in range(1 if a.args or bound else 8):
+                installed(c, a, bound)
+            if real and i == 0 and not c.calls_out and not bound:
                 installed(c, a, real)
             for _ in range(a.calls//rounds):
                 c.step(c.pick())
@@ -1311,17 +1454,30 @@ def run(work, a):
     todo = [n for n in c.done if n not in c.methods and n[0] != "(" and n != "constructor"]+([] if made else ["constructor"])
     # Methods that the draft does not even mention.
     undone += [{"line": 0, "method": n, "why": "the draft does not have this method"} for n in todo if not any(u["method"].split("(")[0].split()[-1] == n.split("(")[0] for u in undone)]
+    # What a method does wrong when it is called alone, it does during another call too.
+    alone = {x["method"].split("(")[0] for x in c.found.values() if "inner" not in x}
+    c.found = {k: x for k, x in c.found.items() if x.pop("inner", None) not in alone}
+    for x in c.found.values():
+        if m := re.fullmatch(r".*reverts: (\w+) leaves its type", str(x["draft"])):
+            x["try"] = f"the code does not check this sum and wraps around: {m[1]} = (...) % 2^256. If no state can get there, an invariant has to say so"
     untried, half = {}, c.half()
     for line, what in sorted({x for m in [*spec["methods"], *([spec["constructor"]] if made else [])] for x in statements(m["body"])}-c.tried):
         untried.setdefault(line, [source.split("\n")[line-1].strip()]).append(what)
+    # Where no call of a method succeeds, the reasons say more than a list of all its statements.
+    unreached, names = [], Names(c.build, spec, c.b.at)
+    for m in spec["methods"]:
+        lines_ = {x for x, _ in statements(m["body"]) if x in untried}
+        if c.done[m["signature"]]["ok"] == 0 and len(lines_) > 1:
+            unreached.append({"method": m["signature"], "statements": len(lines_), "reverts": {names.reason(d): k for d, k in c.why[m["signature"]].most_common(4)}})
+            untried = {k: v for k, v in untried.items() if k not in lines_}
     rows = {n: ("open" if n in todo else "different" if x["different"] else "same" if x["ok"] or n[0] == "(" else "never succeeded")
             + f", {x['ok']} succeed, {x['reverted']} revert"+(f", {x['different']} differ" if x["different"] else "")
             for n, x in sorted(c.done.items()) if x["ok"]+x["reverted"]}
-    report |= {"verdict": "different" if c.found or c.entered or c.loose else "open" if todo or unlinked or lifted["problems"] else "partly" if untried else "same",
+    report |= {"verdict": "different" if c.found or c.entered or c.loose else "open" if todo or unlinked or lifted["problems"] else "partly" if untried or unreached else "same",
                "calls": sum(x["ok"]+x["reverted"] for x in c.done.values()), "seconds": round(time.time()-began, 1),
                "branches": {"both ways": len({pc for pc, _ in c.edges})-len(half), "one way": len(half)}, "methods": rows,
                "differences": sorted([*c.found.values(), *reentry(c)], key=lambda x: (x["kind"] == "reason", x["method"]))}
-    for name, rest in (("open", undone), ("proposals", invariants(c, build["contract"], source)), ("untried", [{"line": n, "text": text, "never": what} for n, (text, *what) in untried.items()]), ("unlinked", unlinked),
+    for name, rest in (("open", undone), ("proposals", invariants(c, build["contract"], source)), ("untried", [{"line": n, "text": text, "never": what} for n, (text, *what) in untried.items()]), ("unreached", unreached), ("unlinked", unlinked),
                        ("problems", [p for p in lifted["problems"] if p["method"] not in todo]), ("slots without a field", {hex(s): m for s, m in list(c.lost.items())[:10]})):
         if rest:
             report[name] = rest
@@ -1334,13 +1490,29 @@ def run(work, a):
             report["proof"] = core_prove.proof(work, file, lines, good, made and not todo and not unlinked and not bad, shown, c, a)
         else:
             report["proof"] = {"status": "waits", "why": "no method of the draft agrees with the bytes yet"}
+        waits = waiting(source, rest, [*bad, *(u["method"] for u in undone)], True) if waits else {}
+        if c.spec["invariants"] and "proved" in report["proof"]:
+            report["proof"]["if"] = ", if all other methods keep the invariants"
         report["proof"].setdefault("open", []).extend({"method": n, "path": "", "goal": why} for n, why in waits.items())
+        # A sum without a check of its own is only right if something bounds the table.
+        unbounded = {m[1] for x in report["proof"]["open"] if (m := re.search(r'% 2\^256 = .*?s "([\w.]+)"', x["goal"]))}
+        known = {x["line"] for x in report.get("proposals", [])}
+        if more := [x for x in invariants(c, build["contract"], source, unbounded) if x["line"] not in known]:
+            report["proposals"] = [*report.get("proposals", []), *more]
+        # The equations are ready to use, so nobody has to try them by hand. Those that the open goals ask for come second, alone.
+        rules = [[x["line"] for x in xs] for xs in (report.get("proposals", []), more)]
+        for xs in rules[:1+(rules[0] != rules[1])]*(report["proof"]["status"] == "rejected"):
+            if xs and (better := core_prove.instead(work, file, ruled(source, xs), shown, c, a))["status"] == "verified":
+                report["proof"] = better | {"added": xs} if a.fresh else report["proof"] | {"with": xs}
+                break
+        if report["proof"]["status"] == "verified":     # The proof covers every statement, also those that no call has reached.
+            report = {k: x for k, x in report.items() if k not in ("untried", "unreached", "proposals")} | {"verdict": "verified"}
     return finish(work, report, a)
 
 
 def finish(work, report, a):
     (work/"report.json").write_text(json.dumps(report, indent=1)+"\n")
-    code = 0 if report["verdict"] in ("same", "partly") else 1
+    code = 0 if report["verdict"] in ("same", "partly", "verified") else 1
     if a.json:
         print(json.dumps(report))
         return code
@@ -1352,14 +1524,20 @@ def finish(work, report, a):
         if d["kind"] in ("reentry", "calldata"):
             print(f"DIFFERENT {d['method']}, {d.get('field', 'calldata')}\n  draft: {d['draft']}\n  bytes: {d['bytes']}"+(f"\n  try:   {d['try']}" if "try" in d else ""))
             continue
-        print(f"DIFFERENT {d['method']}, {d['kind']}"+(f" of {d['field']}, before {d['was']}" if "field" in d else ""))
+        print(f"DIFFERENT {d['method']}, {d['kind']}"+(f" {d['field']}" if d["kind"] == "inside" else f" of {d['field']}, before {d['was']}" if "field" in d else ""))
         print(f"  draft: {d['draft']}\n  bytes: {d['bytes']}\n  call:  {json.dumps(d['call'])}\n  state: {json.dumps(d['state'])}"+(f"\n  try:   {d['try']}" if "try" in d else ""))
     for u in report.get("open", []):
         print(f"OPEN line {u['line']}, {u['method']}: {u['why']}")
+    for u in report.get("unreached", []):
+        print(f"UNREACHED {u['method']}, {u['statements']} statements, no call has succeeded: "+", ".join(f"{k} times {why}" for why, k in u["reverts"].items()))
     for u in report.get("untried", []):
         print(f"UNTRIED line {u['line']} never {' and never '.join(u['never'])}: {u['text']}")
     if proof := report.get("proof"):
-        print(f"PROOF {proof['status']}"+(f", proved: {', '.join(proof['proved']) or 'nothing'}" if "proved" in proof else "")+(f" in {proof['seconds']} s" if "seconds" in proof else "")+(f": {proof['why']}" if "why" in proof else f": {proof['uncalled']}" if "uncalled" in proof else ""))
+        print(f"PROOF {proof['status']}"+(f", proved{proof.get('if', '')}: {', '.join(proof['proved']) or 'nothing'}" if "proved" in proof else "")+(f" in {proof['seconds']} s" if "seconds" in proof else "")+(f": {proof['why']}" if "why" in proof else f": {proof['uncalled']}" if "uncalled" in proof else ""))
+        if "added" in proof:
+            print("  The draft has these lines now, since the proof needs them: "+", ".join(proof["added"]))
+        if "with" in proof:
+            print("  With these lines in the draft everything is proved: "+", ".join(proof["with"]))
         for x in proof.get("open", []):
             print(f"  {x['method']}, {x['path']}: {x['goal']}"+"".join(f"\n    {k}: {json.dumps(x[k]) if not isinstance(x[k], str) else x[k]}" for k in ("so", "taken by", "example", "hint") if k in x))
     for p in report.get("proposals", []):

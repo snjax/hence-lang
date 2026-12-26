@@ -913,24 +913,40 @@ class Draft:
         if None in good or any(b is None or b.end[0] != "revert" for b in bad) or fails(good[2]) or not all(same(good[2], b) for b in good):
             return None
         self.lenient.add(self.asked[n])
-        lines = [f"require {answer[0][0]}{self.otherwise(bad[0].end[1], p)}"]
-        lost, said = way(0, 0, 0), way(64, 1, 0)
-        if said is not None and passes(said.end) and lost is not None and (passes(lost.end) or lost.end == ("revert", ())):
-            self.blamed(n, said.end, p, "", lines)
-        elif lost is not None and lost.end[0] == "revert" and (why := self.otherwise(lost.end[1], p)):
-            lines.insert(0, f"// TODO if this call fails without data, the reason is {why[6:]}")
-        return lines, good[2]
+        return [*self.refused(n, way(0, 0, 0), way(100, 0, 0), p), f"require {answer[0][0]}{self.otherwise(bad[0].end[1], p)}"], good[2]
 
-    def blamed(self, n, end, p, pad, out):
-        """What the method says if the call number N fails goes behind the line of the call. An answer that is too short counts as
-        a failure too, and compilers have no reason for it. So behind a method only `its reason` fits, which is empty then."""
-        text, place = p.calls.get(n, ([""], 0))      # the draft has no line for a call that it can't write down
-        why = " else its reason" if passes(end) else self.otherwise(end[1], p) if end[0] == "revert" else " else another one"
-        seen, _ = self.judged.setdefault((id(text), place), (why, text))        # another way may have come here before
-        if n in p.calls and seen == why and "//" not in why and end[0] == "revert" and (why == "" or passes(end) or text[place].lstrip().startswith("send(")):
-            text[place] += why*(not text[place].endswith(why))
-        else:
-            out.append(f"{pad}// TODO if this call fails, the reason is {why.partition('else ')[2] or why.strip(' /') or 'empty'}")
+    def refused(self, n, silent, loud, p):
+        """Put the reason behind the call N. SILENT is where the code gets to if the call fails without data, LOUD with some.
+        Gives a line for what one `else` cannot say."""
+        def why(b):
+            if b is None or b.end[0] not in ("revert", "invalid"):
+                return None
+            if b.end[0] == "invalid":
+                return " else invalid"
+            return " else its reason" if passes(b.end) else self.otherwise(b.end[1], p)
+        one, two = why(silent), why(loud)
+        if two == " else its reason" and one == "":     # nothing passed on is nothing
+            one = two
+        text = lambda x: "another one" if x is None or "TODO" in x else x[6:] or "empty"
+        if one != two or one is None or "TODO" in one:
+            return [f"// TODO if this call fails without data, the reason is {text(one)}, and with data {text(two)}"]
+        lines, i = p.calls.get(n, ([""], 0))    # the draft has no line for a call that it can't write down
+        if self.judged.setdefault((id(lines), i), (one, lines))[0] != one or n not in p.calls:    # another way may have come here before
+            return [f"// TODO if this call fails, the reason is {text(one)} here"]
+        lines[i] += one*(not lines[i].endswith(one))
+        return []
+
+    @staticmethod
+    def after(b, given):
+        """Where the code gets to if these words decide it, or None."""
+        while b.end[0] in ("if", "join") and not b.steps:
+            if b.end[0] == "join":
+                b = b.end[1]
+            elif (leaves := term.leaves(b.end[1])) and all(x in given for x in leaves):
+                b = b.end[2] if at(b.end[1], given) else b.end[3]
+            else:
+                return None
+        return b
 
     def otherwise(self, pieces, p):
         """The reason behind `else`."""
@@ -987,12 +1003,13 @@ class Draft:
         self.current, self.outputs = "Receive", []
         return ["  receive() {", *self.whole(tree, {}), "  }"]
 
-    def constructor(self, tree):
+    def constructor(self, tree, why=None):
+        """The constructor, or its head if nobody could follow it, with the reason WHY."""
         m = next((m for m in self.build.get("abi", []) if m.get("type") == "constructor"), {"inputs": []})
         self.outputs, self.building, self.current = [], True, "Constructor"
-        body = self.whole(tree, self.arguments(m)[0])
+        body = [f"    // TODO {why}"] if why else self.whole(tree, self.arguments(m)[0])
         self.building = False
-        head = f"  constructor({', '.join(self.arguments(m)[1])}){' payable' if paid(tree) else ''}"
+        head = f"  constructor({', '.join(self.arguments(m)[1])}){' payable' if (m.get('stateMutability') == 'payable' if why else paid(tree)) else ''}"
         return [f"{head} {{", *body, "  }"] if body else [f"{head} {{}}"]
 
     @staticmethod
@@ -1030,7 +1047,7 @@ class Draft:
     def whole(self, tree, inputs):
         """The body of a method."""
         out, self.behind, self.blocks, self.lets, self.parted, self.lone = [], {}, 20_000, 0, set(), {}
-        tree = meet.shorter(ends.straight(meet.once(tree)))
+        tree = self.short(tree)
         self.homes = homes(tree)
         self.sums = {x for x in families.terms(tree) if x[0] == "sum" and 0 < x[1] < 2**32}
         for x in self.block(tree, Path(self, inputs), "    "):
@@ -1090,7 +1107,7 @@ class Draft:
                 if c[0] == "ok":
                     if not fails(no):
                         raise Unsaid("the code goes on after a call that has failed")
-                    self.blamed(c[1], no.end, p, pad, out)
+                    out += [pad+x for x in self.refused(c[1], *(self.after(no, {c: 0, ("replysize", c[1]): size}) for size in (0, 100)), p)]
                     b = yes
                     continue
                 for bad, good, truth in ((no, yes, True), (yes, no, False)):
@@ -1246,7 +1263,7 @@ class Draft:
         line = f"{pad}{left}call {name}.{m['name']}({args})" + (f" value {p.say(value)}" if value != 0 else "")
         if views:
             line += f" during ({', '.join(views)})"
-        if how == "call" and self.open:
+        elif self.open and how == "call":
             line += f" during ({', '.join(self.open)})"
         p.calls[n] = out, len(out)
         out.append(line)
@@ -1268,7 +1285,7 @@ class Draft:
 
     def endpoint(self, p, to, m):
         """The name of the callee. Its field or argument gets a type of its own."""
-        x = to[2] if to[0] == "and" and term.low(to[1]) == 160 else to
+        x = to[2] if not isinstance(to, int) and to[0] == "and" and term.low(to[1]) == 160 else to
         if isinstance(x, int):
             raise Unsaid(f"a call to the fixed address 0x{x:040x}")
         if x[0] == "fixed" and x[1] in self.fixed:
@@ -1454,19 +1471,20 @@ COMMON = signatures("""
 """)
 
 
-def draft(build, trees, tables, way, constructor=None, lifted=None):
-    """LIFTED is what lift.json has. It names the values that the constructor puts into the code."""
+def draft(build, trees, tables, way, constructor=None, lifted=None, short=lambda tree: meet.shorter(ends.straight(meet.once(tree)))):
+    """LIFTED is what lift.json has. It names the values that the constructor puts into the code. SHORT gives the tree of a
+    method the form in which it is written, with loops as one value and each choice at one place."""
     d = Draft(build, tables, way, lifted)
+    d.short = short
     abi = {families.spelt(m): m for m in build.get("abi", []) if m.get("type") == "function"}
+    # What was not followed keeps its head, so that a person can fill it in.
+    lost = {x["method"]: f"the lifter stops at pc {x['pc']}: {x['why']}" for x in (lifted or {}).get("problems", ())}
     for _ in range(2):
-        first, bodies = d.constructor(constructor) if constructor else ["  constructor() {}"], []
+        why = None if constructor else lost.get("constructor")
+        first, bodies = d.constructor(constructor, why) if constructor or why else ["  constructor() {}"], []
         for signature, tree in trees.items():
             m = abi.get(signature)
             bodies += ["", *(d.receive(tree) if signature == "receive()" else d.method(m, tree) if m else [f"  // TODO the method {signature} is not in the ABI"])]
-    # A method that was not followed keeps its head, so that a person can fill it in.
-    lost = {x["method"]: f"the lifter stops at pc {x['pc']}: {x['why']}" for x in (lifted or {}).get("problems", ())}
-    if not constructor and "constructor" in lost:       # the draft may not say that it does nothing
-        first = [f"  constructor() {{}}  // TODO {lost['constructor']}"]
     for signature, m in abi.items():
         if signature not in trees and signature in lost:
             try:
@@ -1517,14 +1535,15 @@ def draft(build, trees, tables, way, constructor=None, lifted=None):
     out += [f"  state {safe(x['name'])}: {d.typed_at(d.place(x), x['type'])}  // in the code, not in storage" for x in d.fixed.values()]
     out += laws
     for e in d.events.values():
-        out.append(f"  event {e['name']}({', '.join(('indexed ' if i['indexed'] else '') + d.typed(i['type']) for i in e['inputs'])})")
+        out.append(f"  event {e['name']}({', '.join(d.typed(i['type']) for i in e['inputs'])})")
     out += ["  error Panic(uint256)"]*d.panics
     for e in d.errors.values():
         out.append(f"  error {e['name']}({', '.join(d.typed(i['type']) for i in e['inputs'])})")
     lines = {f"    {d.typed_at(place, '')}Methods.{signature.replace(',', ', ')}: bool?" for place, signature in d.lenient}
-    # Without a mark the language indexes the first three addresses.
-    lines |= {f"    event {e['name']}({', '.join(i['type'] for i in e['inputs'])})" for e in d.events.values()
-              if not any(i["indexed"] for i in e["inputs"]) and any(i["type"] == "address" for i in e["inputs"])}
+    for e in d.events.values():     # The language indexes the first three addresses, unless this section says something else.
+        usual = [k for k, i in enumerate(e["inputs"]) if i["type"] == "address"][:3]
+        if [k for k, i in enumerate(e["inputs"]) if i["indexed"]] != usual:
+            lines.add(f"    event {e['name']}({', '.join('indexed '*i['indexed'] + i['type'] for i in e['inputs'])})")
     if lines:
         out += ["", "  abi {", *sorted(lines), "  }"]
     out += ["", *first, *bodies, "}"]

@@ -1,0 +1,248 @@
+{
+ "contract": "Held",
+ "build": "",
+ "language": "Solidity",
+ "compiler": {
+  "name": "solc",
+  "version": "0.8.26+commit.8a97fa7a"
+ },
+ "settings": {
+  "evmVersion": "cancun",
+  "optimizer": {
+   "enabled": true,
+   "runs": 200
+  }
+ },
+ "sources": {
+  "0": "Held.sol"
+ },
+ "abi": [
+  {
+   "inputs": [
+    {
+     "internalType": "contract Coin",
+     "name": "coin_",
+     "type": "address"
+    }
+   ],
+   "stateMutability": "nonpayable",
+   "type": "constructor"
+  },
+  {
+   "inputs": [],
+   "name": "coin",
+   "outputs": [
+    {
+     "internalType": "contract Coin",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "who",
+     "type": "address"
+    }
+   ],
+   "name": "held",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "who",
+     "type": "address"
+    }
+   ],
+   "name": "seen",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  }
+ ],
+ "declared": [
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "name": "balanceOf",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "coin",
+   "outputs": [
+    {
+     "internalType": "contract Coin",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "who",
+     "type": "address"
+    }
+   ],
+   "name": "held",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "who",
+     "type": "address"
+    }
+   ],
+   "name": "seen",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  }
+ ],
+ "methods": {
+  "coin()": "11df9995",
+  "held(address)": "32f750ff",
+  "seen(address)": "72b91e61"
+ },
+ "storageLayout": {
+  "storage": [],
+  "types": null
+ },
+ "runtime": {
+  "sourceMap": "265:319:0:-:0;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;285:26;;;;;;;;-1:-1:-1;;;;;188:32:1;;;170:51;;158:2;143:18;285:26:0;;;;;;;;377:102;;;;;;:::i;:::-;;:::i;:::-;;;669:25:1;;;657:2;642:18;377:102:0;523:177:1;377:102:0;453:19;;-1:-1:-1;;;453:19:0;;-1:-1:-1;;;;;188:32:1;;;453:19:0;;;170:51:1;427:7:0;;453:4;:14;;;;;;143:18:1;;453:19:0;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;:::i;:::-;446:26;377:102;-1:-1:-1;;377:102:0:o;232:286:1:-;291:6;344:2;332:9;323:7;319:23;315:32;312:52;;;360:1;357;350:12;312:52;386:23;;-1:-1:-1;;;;;438:31:1;;428:42;;418:70;;484:1;481;474:12;418:70;507:5;232:286;-1:-1:-1;;;232:286:1:o;913:184::-;983:6;1036:2;1024:9;1015:7;1011:23;1007:32;1004:52;;;1052:1;1049;1042:12;1004:52;-1:-1:-1;1075:16:1;;913:184;-1:-1:-1;913:184:1:o",
+  "functions": {
+   "@coin_12": {
+    "entryPoint": null,
+    "id": 12,
+    "parameterSlots": 0,
+    "returnSlots": 0
+   },
+   "@held_36": {
+    "entryPoint": 168,
+    "id": 36,
+    "parameterSlots": 1,
+    "returnSlots": 1
+   },
+   "@seen_49": {
+    "entryPoint": null,
+    "id": 49,
+    "parameterSlots": 1,
+    "returnSlots": 1
+   },
+   "abi_decode_tuple_t_address": {
+    "entryPoint": 314,
+    "id": null,
+    "parameterSlots": 2,
+    "returnSlots": 1
+   },
+   "abi_decode_tuple_t_uint256_fromMemory": {
+    "entryPoint": 359,
+    "id": null,
+    "parameterSlots": 2,
+    "returnSlots": 1
+   },
+   "abi_encode_tuple_t_address__to_t_address__fromStack_reversed": {
+    "entryPoint": null,
+    "id": null,
+    "parameterSlots": 2,
+    "returnSlots": 1
+   },
+   "abi_encode_tuple_t_contract$_Coin_$9__to_t_address__fromStack_reversed": {
+    "entryPoint": null,
+    "id": null,
+    "parameterSlots": 2,
+    "returnSlots": 1
+   },
+   "abi_encode_tuple_t_uint256__to_t_uint256__fromStack_reversed": {
+    "entryPoint": null,
+    "id": null,
+    "parameterSlots": 2,
+    "returnSlots": 1
+   }
+  },
+  "linkReferences": {},
+  "immutables": {
+   "12": [
+    {
+     "length": 32,
+     "start": 72
+    },
+    {
+     "length": 32,
+     "start": 201
+    }
+   ]
+  }
+ },
+ "creation": {
+  "sourceMap": "265:319:0:-:0;;;318:53;;;;;;;;;;;;;;;;;;;;;;;;;;;;:::i;:::-;-1:-1:-1;;;;;352:12:0;;;265:319;;14:300:1;94:6;147:2;135:9;126:7;122:23;118:32;115:52;;;163:1;160;153:12;115:52;189:16;;-1:-1:-1;;;;;234:31:1;;224:42;;214:70;;280:1;277;270:12;214:70;303:5;14:300;-1:-1:-1;;;14:300:1:o;:::-;265:319:0;;;;;;;;;;;;;;;;;",
+  "functions": {
+   "@_23": {
+    "entryPoint": null,
+    "id": 23,
+    "parameterSlots": 1,
+    "returnSlots": 0
+   },
+   "abi_decode_tuple_t_contract$_Coin_$9_fromMemory": {
+    "entryPoint": 59,
+    "id": null,
+    "parameterSlots": 2,
+    "returnSlots": 1
+   }
+  },
+  "linkReferences": {}
+ }
+}

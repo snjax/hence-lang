@@ -4,7 +4,8 @@
   hence import WORK            compare again, after a change of WORK/NAME.hence or WORK/link.json
 
 INPUT is one of these:
-  a folder with runtime.hex, creation.hex and build.json, as in tests/compiled
+  the hash of the transaction that created the contract, with --rpc for a node and --abi for the ABI
+  a folder with runtime.hex (what eth_getCode answers), creation.hex (the input of that transaction) and abi.json
   a .sol or .vy file, with --compiler for the program that compiles it
   the JSON output of solc or Vyper, or an artifact of Foundry
 
@@ -15,13 +16,14 @@ The exit code is 0 if no difference is left and every method is described, 1 if 
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from backend.lift import draft, files, walk
+from backend.lift import draft, ends, families, files, found, meet, walk
 from backend.lift.declared import constants, declared, sources, vyper  # noqa: E402
 import core_prove
 
@@ -40,6 +42,25 @@ class Patient(walk.Walk):
                 return super().run(*what, **how)
         except core_prove.Late as e:
             raise walk.Lost(0, f"its paths take longer than {self.SECONDS} s") from e
+
+
+class Short:
+    """The trees as the draft shows them. A step that takes too long is left out, which makes the draft longer. The draft is
+    written more than once, and this is done only once."""
+    def __init__(self):
+        self.done = {}
+
+    def __call__(self, tree):
+        if id(tree) not in self.done:
+            out = tree
+            try:
+                for step in (meet.once, ends.straight, meet.shorter):
+                    with core_prove.within(Patient.SECONDS):
+                        out = step(out)
+            except core_prove.Late:
+                pass
+            self.done[id(tree)] = out, tree
+        return self.done[id(tree)][0]
 
 
 def compiled(source, a):
@@ -115,16 +136,31 @@ def code(x):
     return x.removeprefix("0x")
 
 
-def start(a):
-    """Fill the new folder. Gives the name of the contract."""
-    work = a.work
-    if work.exists() and any(work.iterdir()):
-        raise Unclear(f"{work} is not empty. Without INPUT, `import {work}` compares what is there")
-    if a.input.is_dir():
-        build = json.loads(p.read_text()) if (p := a.input/"build.json").exists() else {"contract": a.name or a.input.name, "abi": []}
-        build.setdefault("declared", declared(files_ := sources(a.input, build)))
-        build.setdefault("constants", sorted(constants(files_)))
+def unfilled(code, creation, build):
+    """The code as the compiler has made it. On a chain it has the values of `immutable`, where the creation code has zeros."""
+    plain = bytearray(code)
+    for x in families.fixed(build).values():
+        for at, n in x["places"]:
+            plain[at:at+n] = bytes(n)
+    return bytes(plain) if code not in creation and plain in creation else code
+
+
+def given(a):
+    """The two codes and what the input says about them."""
+    clean = lambda x: "".join(x.split()).removeprefix("0x")
+    if re.fullmatch("0x[0-9a-fA-F]{64}", str(a.input)):
+        if not (a.rpc and a.abi):
+            raise Unclear("a transaction also needs --rpc for the address of a node and --abi for a file with the ABI")
+        runtime, creation, origin = found.fetched(a.rpc, str(a.input))
+        texts, build = {"runtime.hex": runtime, "creation.hex": creation}, {"origin": origin}
+    elif a.input.is_dir():
+        build = json.loads(p.read_text()) if (p := a.input/"build.json").exists() else {}
         texts = {n: p.read_text() for n in ("runtime.hex", "creation.hex") if (p := a.input/n).exists()}
+        if "runtime.hex" not in texts:
+            raise Unclear(f"{a.input} has no runtime.hex. This file has the code of the contract, as eth_getCode answers it")
+        written = sources(a.input, build)
+        build.setdefault("declared", declared(written))
+        build.setdefault("constants", sorted(constants(written)))
     else:
         if a.input.suffix in (".sol", ".vy") and not a.compiler:
             raise Unclear("say with --compiler which program compiles this file")
@@ -133,19 +169,50 @@ def start(a):
             build["constants"] = sorted(constants([a.input]))
         if a.input.suffix == ".vy":
             build["declared"] += vyper([a.input.read_text()])
-        texts = {"runtime.hex": runtime+"\n", "creation.hex": creation+"\n"}
-    if "origin" in build and "creation.hex" in texts:
-        import core_compare
-        creation, arguments = core_compare.split(build, bytes.fromhex(texts["creation.hex"].strip().removeprefix("0x")))
+        texts = {"runtime.hex": runtime, "creation.hex": creation}
+    file = a.abi or a.input/"abi.json"
+    if a.abi or "abi" not in build:
+        if not file.exists():
+            raise Unclear(f"no ABI: give it with --abi, or as {a.input}/abi.json")
+        build["abi"] = found.abi(file.read_text())
+        build.pop("methods", None)
+    build.setdefault("contract", a.name or re.sub(r"\W", "", a.work.name).lstrip("0123456789_").capitalize() or "Contract")
+    build.setdefault("methods", found.methods(build["abi"]))
+    build.setdefault("declared", [])
+    return {n: clean(x) for n, x in texts.items()}, build
+
+
+def start(a):
+    """Fill the new folder. Gives the name of the contract."""
+    import core_compare
+    work = a.work
+    if work.exists() and any(work.iterdir()):
+        raise Unclear(f"{work} is not empty. Without INPUT, `import {work}` compares what is there")
+    texts, build = given(a)
+    if "creation.hex" in texts:
+        code, creation = (bytes.fromhex(texts[n]) for n in ("runtime.hex", "creation.hex"))
+        plain, end = unfilled(code, creation, build), 0
+        if "runtime" not in build:
+            if not (x := found.compiled(code, creation)):
+                raise Unclear("the creation code does not contain the code of the contract. Both have to be from one contract, and creation.hex is "
+                              "the input of the transaction that created it")
+            plain, at, holes, words = x
+            end, build["runtime"] = at+len(plain), {"immutables": holes}
+            if words:
+                build["storageLayout"] = {"code_layout": {f"fixed_{i+1}": {"type": "uint256", "offset": 32*i, "length": 32} for i in range(words)}}
+        creation, arguments = core_compare.split(build, creation, end)
         if arguments:
-            build["arguments"], texts["creation.hex"] = arguments.hex(), creation.hex()+"\n"
+            build["arguments"], texts["creation.hex"] = arguments.hex(), creation.hex()
+        if plain != code:
+            texts |= {"chain.hex": texts["runtime.hex"], "runtime.hex": plain.hex()}
     broken, first, stopped = (RecursionError, LookupError, TypeError, AttributeError, ValueError, ArithmeticError), None, None
     if "creation.hex" in texts:
         try:
-            first = Patient(bytes.fromhex(texts["creation.hex"].strip().removeprefix("0x")), creation=True).run(None)
+            first = files.constructor(bytes.fromhex(texts["creation.hex"]), build, Patient)
         except (walk.Lost, *broken) as e:
             stopped = e
-    lifted, trees, tables, way = files.lift(bytes.fromhex(texts["runtime.hex"].strip().removeprefix("0x")), build, Patient, first)
+    short = Short()
+    lifted, trees, tables, way = files.lift(bytes.fromhex(texts["runtime.hex"]), build, Patient, first)
 
     def lost(method, e):
         lifted["problems"].append({"method": method, "pc": getattr(e, "pc", 0), "why": getattr(e, "why", f"no draft: {type(e).__name__}")})
@@ -153,22 +220,22 @@ def start(a):
         lost("constructor", stopped)
     elif first:
         try:
-            draft.draft(build, {}, tables, way, first, lifted)
+            draft.draft(build, {}, tables, way, first, lifted, short)
         except broken as e:
             first = lost("constructor", e)
     try:
-        text = draft.draft(build, trees, tables, way, first, lifted)
+        text = draft.draft(build, trees, tables, way, first, lifted, short)
     except broken:      # One method that has no draft leaves the others theirs.
         good = {}
         for signature, tree in trees.items():
             try:
-                draft.draft(build, {signature: tree}, tables, way, None, lifted)
+                draft.draft(build, {signature: tree}, tables, way, None, lifted, short)
                 good[signature] = tree
             except broken as e:
                 lost(signature, e)
-        text = draft.draft(build, good, tables, way, first, lifted)
+        text = draft.draft(build, good, tables, way, first, lifted, short)
     work.mkdir(parents=True, exist_ok=True)
-    for n, x in {**texts, "build.json": json.dumps(build, indent=1)+"\n", "lift.json": json.dumps(lifted, indent=1)+"\n",
+    for n, x in {**{n: x+"\n" for n, x in texts.items()}, "build.json": json.dumps(build, indent=1)+"\n", "lift.json": json.dumps(lifted, indent=1)+"\n",
                  "link.json": "{}\n", f"{build['contract']}.hence": text}.items():
         (work/n).write_text(x)
 
@@ -179,6 +246,8 @@ def main(argv, prog="hence"):
     ap.add_argument("input", type=Path, metavar="INPUT")
     ap.add_argument("work", type=Path, nargs="?", metavar="WORK")
     ap.add_argument("--name", help="the contract, if there are several")
+    ap.add_argument("--abi", type=Path, metavar="FILE", help="the ABI, as a list, an artifact or the answer of an explorer")
+    ap.add_argument("--rpc", metavar="URL", help="a node of the chain, if INPUT is a transaction. Nothing else is ever fetched")
     ap.add_argument("--compiler", metavar="PROGRAM", help="solc or vyper, for a source file")
     ap.add_argument("--runs", type=int, help="turn the optimiser of solc on, for this many runs")
     ap.add_argument("--via-ir", action="store_true")
@@ -188,6 +257,11 @@ def main(argv, prog="hence"):
     try:
         if a.work:
             start(a)
+            a.fresh = True
+        work = a.work or a.input
+        if not (work/"creation.hex").exists():
+            raise Unclear(f"the comparison and the proof also need {work}/creation.hex, the input of the transaction that created the contract"
+                          +(f". The draft stands in {work}" if a.work else ""))
         return core_compare.run(a.work or a.input, a)
     except (Unclear, OSError, ValueError) as e:
         print(f"{prog} import: {e}", file=sys.stderr)

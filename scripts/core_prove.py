@@ -8,13 +8,16 @@ from contextlib import contextmanager
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 
-from core_compare import HOW, OTHERS, PEOPLE, FIELD, Names, asked, blocks, encode, limit, parts, BITS, SHORT
+from core_compare import HOW, OTHERS, PEOPLE, FIELD, Names, accepted, asked, blocks, dynamic, encode, limit, parts, BITS, SHORT
 from core_simulate import ROOT
 from backend.core.evm import selector
 from backend.lift import loops
@@ -47,6 +50,15 @@ def partner(c, call, seen):
          "at": sorted({x.to for x in called}), "later": None, "callsBack": None}
 
 
+def strict(c, call):
+    """The same call with calldata that fits: the values that the draft reads from the odd one. None if it refuses them."""
+    if not call.sloppy():
+        return call
+    inputs = call.entry["inputs"]
+    values = None if any(map(dynamic, inputs)) else accepted(c.spec, inputs, call.data()[4:])
+    return None if values is None else call.but(args=values, dirty=None)
+
+
 def follow(c, origin, calls):
     """Repeat calls on a new contract. Gives them in the form of `examples` in hints.json, or None if one fails or cannot be said."""
     b, (args, answers, began) = c.b, origin
@@ -61,8 +73,7 @@ def follow(c, origin, calls):
         for call, now in calls:
             b.node.now = start+now-began
             b.tell(call.answers)
-            told = flat(call.entry["inputs"], call.args)
-            if call.sloppy() or told is None or not (found := partner(c, call, b.call(call.sender, call.data(), call.value))):
+            if (call := strict(c, call)) is None or (told := flat(call.entry["inputs"], call.args)) is None or not (found := partner(c, call, b.call(call.sender, call.data(), call.value))):
                 return None
             call, others = found
             b.tell(call.answers)
@@ -175,6 +186,19 @@ def prove(work, file, shown, c, a):
     return out | ({"reason": said["reason"], "open": explained(said["open"], c)} if "open" in said else {})
 
 
+def instead(work, file, text, shown, c, a):
+    """What the checker says about TEXT in place of the draft. If it is proved and the draft is new, it takes its place."""
+    with TemporaryDirectory(prefix="hence-import-") as tmp:
+        other = Path(tmp)/"work"
+        shutil.copytree(work, other)
+        (other/file.name).write_text(text)
+        out = prove(other, other/file.name, shown, c, a)
+        if out["status"] == "verified" and a.fresh:
+            file.write_text(text)
+            shutil.copytree(other/"package", work/"package", dirs_exist_ok=True)
+    return out
+
+
 def prove_some(work, lines, good, c, a):
     """The proofs of the methods GOOD while others are still open. A method that is proved is proved again only after a change.
     The certificate needs all of them and the constructor, so none is written."""
@@ -218,7 +242,8 @@ def brief(goal):
     """The goal without the facts behind it."""
     lines = goal.splitlines()
     end = next((i for i, x in enumerate(lines) if i and re.match(r"\(a quantified|\S+( \S+)* : ", x)), len(lines))
-    return " ".join(x.strip() for x in lines[:end])[:300]
+    text = " ".join(x.strip() for x in lines[:end])
+    return re.sub(r"\d{20,}", lambda m: next((f"2^{k.bit_length()-1}"+s for k, s in ((int(m[0]), ""), (int(m[0])+1, "-1")) if k & (k-1) == 0), m[0]), text)[:300]
 
 
 def oversized(goal, spec, method):
@@ -230,8 +255,8 @@ def oversized(goal, spec, method):
 
 
 def explained(rows, c):
-    """One entry for each method and goal, with a call that takes this path if the comparison made one. What the language cannot say
-    is one entry for all methods, since nobody can do anything about it in the draft."""
+    """One entry for each method and goal, with a call that takes this path if the comparison made one. Calldata that only the bytes
+    accept is one entry for all methods, since one line of the draft says it for all."""
     groups, out, beyond_words = defaultdict(list), [], defaultdict(dict)
     for r in rows:
         groups[r.get("method"), r["goal"]].append(r)
@@ -240,11 +265,11 @@ def explained(rows, c):
         entry = {"method": method, "path": ", ".join(dict.fromkeys(x["path"] for x in same if x.get("path"))), "goal": brief(goal)}
         entry |= {k: r[k] for k in ("line", "hint", "example", "invariants") if r.get(k)}
         ends = [c.ends[method, x["pc"]] for x in same if (method, x.get("pc")) in c.ends]
-        # Old compilers accept more than the language can describe. Such a request goes on in the code, where the specification reverts without
-        # a reason: it succeeds, or it reverts later with a reason of its own.
+        # Old compilers accept more than a draft without the line `decodes`. Such a request goes on in the code, where the specification
+        # reverts without a reason: it succeeds, or it reverts later with a reason of its own.
         beyond = not ends and re.search(r"EVM\.(slice|write).*= \[\]\s*$", brief(goal))
-        sloppy = (SHORT if re.search(r"^\d+ ≤ size", goal) else
-                  BITS if oversized(goal, c.spec, method) or beyond and method in c.loose.get(BITS, ()) else None)
+        sloppy = next((what for what, is_ in ((SHORT, re.search(r"^\d+ ≤ size", goal)), (BITS, beyond or oversized(goal, c.spec, method)))
+                       if is_ and method in c.loose.get(what, ())), None)
         if sloppy:
             beyond_words[sloppy][method] = True
             continue
@@ -254,11 +279,11 @@ def explained(rows, c):
         elif ends:
             call, seen, before, wrong = ends[0]
             entry["taken by"] = {"call": c.shown(names, call, seen), "state": c.around(names, before, seen)}
-            entry["so"] = (f"the bytes accept {call.sloppy()}, and no specification can say that yet" if call.sloppy() else
+            entry["so"] = (f"the bytes accept {call.sloppy()}. Write {c.decodes()}" if method in c.loose.get(call.sloppy(), ()) else
                            "the draft and the bytes differ on this path, see differences" if wrong else
                            "the draft and the bytes agree on this call, so a fact is missing in the proof, or an invariant in the draft")
         elif method in c.done and r.get("pc"):
             entry["so"] = f"none of {sum(c.done[method].values())} calls ended there. If it is impossible, an invariant may be missing in the draft"
         out.append(entry)
     return out+[{"method": ", ".join(names_), "path": "", "goal": f"the bytes accept {what}",
-                 "so": "no specification can say that yet. Another cause may be hidden behind this one"} for what, names_ in beyond_words.items()]
+                 "so": f"write {c.decodes()}. Another cause may be hidden behind this one"} for what, names_ in beyond_words.items()]

@@ -1,0 +1,32 @@
+interface CoinMethods {
+  pull(address, uint256)
+}
+
+contract Wrap {
+  endpoint Coin using CoinMethods
+  state total: uint256
+  relation shares(address): uint256
+  state coin: Coin  // in the code, not in storage
+
+  constructor(coin_: Coin) {
+    coin = coin_
+  }
+
+  external view coin(): address {
+    return coin
+  }
+
+  external join(value: uint256) {
+    call coin.pull(caller, value) during (coin, join, shares, total) else its reason
+    shares(caller) += value
+    total += value
+  }
+
+  external view shares(a0: address): uint256 {
+    return shares(a0)
+  }
+
+  external view total(): uint256 {
+    return total
+  }
+}

@@ -42,7 +42,7 @@ def gaps(folder):
     build |= {"declared": declared(texts), "constants": constants(texts)}
     try:
         try:
-            first = walk.Walk(files.image(folder/"creation.hex"), creation=True).run(None)
+            first = files.constructor(files.image(folder/"creation.hex"), build)
         except walk.Lost as e:
             out.add(f"constructor: {short(e.why)}")
         lifted, trees, tables, way = files.lift(files.image(folder/"runtime.hex"), build, first=first)

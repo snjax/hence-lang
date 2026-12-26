@@ -419,6 +419,9 @@ def tables(build, trees, way):
                 at = (p[0], p[1], p[3]) if p[1] else (p[0], (), 0)
                 found[at] = near[0]["name"] if near else None, len(p[2])
                 people |= {(at, i) for i, k in enumerate(p[2]) if isinstance(k, tuple) and (k[0] in ("caller", "self") or term.bits(k) == 160)}
+    # A slot that the caller names, as in `extSloads`, belongs to no table: from slot 0 on it reaches all others.
+    taken = {t["root"]+t.get("offset", 0) for t in out if not t["steps"]}
+    found = {at: x for at, x in found.items() if not (len(at[1]) == 1 and at[1][0][0] == "row" and at[1][0][2] is None and at[0]+at[2] in taken)}
     if found:
         whole = set()
         for tree in trees.values():
@@ -508,6 +511,6 @@ def fixed(build):
 def christen(rows, build, trees):
     """The names and types that getters give to immutables."""
     for x, _, _, name, type, kinds, _ in getters(build, trees):
-        if x[0] == "fixed" and not kinds and rows[x[1]]["name"] in (name, f"fixed_{x[1]}"):
+        if x[0] == "fixed" and not kinds and rows[x[1]]["name"] in (name, x[1], f"fixed_{x[1]}"):
             rows[x[1]].update(name=name, type=type)
     return rows

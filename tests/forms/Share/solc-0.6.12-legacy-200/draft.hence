@@ -1,43 +1,40 @@
 contract Share {
   state pot: uint256
+  invariant pot == 1000
 
   constructor() {
     pot = 1000
   }
 
   external view between(a: uint256, b: uint256): uint256 {
-    if a < b {
-      return (pot / (b - a))
-    } else {
-      return 0
-    }
+    let x1 = if a < b then (1000 / (b - a)) else 0
+    return x1
   }
 
   external view either(a: uint256, b: uint256): uint256 {
     if a != 0 {
       require a + b < 2^256 else "too much"
-      return (pot / (a + b))
+      return (1000 / (a + b))
     } else {
       if b != 0 {
         require a + b < 2^256 else "too much"
-        return (pot / (a + b))
-      } else {
-        return pot
       }
+      let x1 = if b != 0 then (1000 / (a + b)) else 1000
+      return x1
     }
   }
 
   external view part(n: uint256): uint256 {
     require n != 0 else invalid
-    return (pot / n)
+    return (1000 / n)
   }
 
   external view pot(): uint256 {
-    return pot
+    return 1000
   }
 
   external view some(n: uint256): uint256 {
     require n != 0 else "nobody is here"
-    return (pot / n)
+    return (1000 / n)
   }
 }

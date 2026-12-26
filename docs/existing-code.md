@@ -11,21 +11,72 @@ hence import INPUT WORK            # reads the bytes, writes a draft, compares b
 hence import WORK --prove --json   # after each change of the draft
 ```
 
-`INPUT` is a `.sol` or `.vy` file with `--compiler PROGRAM`, the JSON output of a compiler, an artifact of Foundry, or a folder with `runtime.hex`, `creation.hex` and `build.json`. Give `--runs`, `--via-ir` and `--evm` as in the original build. If the constructor refuses every guess, name its arguments, as in `--args '["alice", 1000]'`.
+The comparison runs on Anvil, a part of [Foundry](https://getfoundry.sh). For a token it takes about 5 seconds and the proof about a minute.
 
 `WORK/NAME.hence` is the draft. It and `WORK/link.json` are yours, and no later run changes them. Everything else in `WORK` is written again.
+
+## What it needs
+
+**A contract on a chain:** its ABI, a node, and the transaction that created it. An explorer shows the ABI and the transaction.
+
+```sh
+hence import 0xTRANSACTION WORK --name Token --abi abi.json --rpc http://localhost:8545
+```
+
+Nothing is fetched except from this node. Without one, put three files into a folder and give the folder as `INPUT`:
+
+| File | What it has |
+| --- | --- |
+| `runtime.hex` | The code of the contract, as `eth_getCode` answers it |
+| `creation.hex` | The input of the transaction that created it, with the arguments at its end |
+| `abi.json` | The ABI, as an explorer or a compiler writes it |
+
+The arguments of the constructor are found and cut off, and the values that it wrote into the code are found as well. If another contract has created yours, its creation code stands in no transaction. Take it from a trace, or from an explorer that shows it.
+
+**A project:** a `.sol` or `.vy` file with `--compiler PROGRAM`, the JSON output of a compiler, or an artifact of Foundry. Give `--runs`, `--via-ir` and `--evm` as in the original build. This way the draft also gets the names of events, errors and fields that the ABI does not have.
+
+If the constructor refuses every guess, name its arguments, as in `--args '["alice", 1000]'`.
 
 ## The loop
 
 1. Read `differences`. Each one has a call, the state before it, and what the draft and the bytes do. **The bytes are right.** Change the draft until none is left.
 2. Read `open`. These methods have a line `// TODO` or the reader refuses them. Write what the bytes do, and compare.
 3. Read `untried`. No call has reached these statements, so nothing says that they are right. Try more calls with `--calls 5000` or another `--seed`. If they stay untried, look for the reason in the code.
-4. Read `proof`. Methods without a difference are proved while others are still open, and only again after a change.
-5. Stop when `proof.status` is `verified`. `WORK/package` then holds the package, and `hence verify WORK/NAME.hence WORK/package` checks it without you.
+4. Read `unreached`. No call of these methods has succeeded, and the reasons say what the calls lacked.
+5. Read `proof`. Methods without a difference are proved while others are still open, and only again after a change. If the draft has an invariant, such a proof is worth something only once every method keeps it, the constructor included.
+6. Stop when `proof.status` is `verified`. `WORK/package` then holds the package, and `hence verify WORK/NAME.hence WORK/package` checks it without you.
 
 The comparison finds mistakes and proves nothing. `verdict: same` is no reason to stop.
 
-Never change the bytes, and never make the specification say less so that the proof passes. If a method has no words yet, leave its `// TODO`.
+A report that still has work in it, here for a vault whose draft lacks a line:
+
+```text
+Vault: different, 636 calls in 6.2 s, branches of the code: 31 went both ways, 12 one way
+DIFFERENT redeem(uint256), call
+  draft: token: balanceOf(this)
+  bytes: no call
+  call:  {"from": "bob", "args": {"shares": 1}}
+  state: {"asset": "token"}
+DIFFERENT redeem(uint256), reason
+  draft: no data
+  bytes: "shares"
+  call:  {"from": "alice", "args": {"shares": 1}}
+  state: {"asset": "alice"}
+UNTRIED line 33 never refuses: require sharesOf(caller) + x1 < 2^256 else Panic(17)
+```
+
+Bob has no shares, and the bytes stop before they call the token. The draft goes on, so a `require` is missing above that call. The second entry says with which reason: `require sharesOf(caller) >= shares else "shares"`.
+
+`UNTRIED` is no mistake. No call has made this sum overflow, perhaps because none can. The proof covers such a line whether a call has reached it or not. So it may stay, and a report with `verified` does not list it any more.
+
+## What you have at the end
+
+`hence verify` prints for each method when it fails, with which reason, and how much gas it uses at most. The certificate covers every contract that was created with exactly this creation code, whatever its arguments. For a contract on a chain, two things remain to be compared. With a transaction as `INPUT` both come from the chain:
+
+1. The input of the creating transaction begins with `WORK/creation.hex`. The rest are the arguments, `arguments` in `WORK/build.json`.
+2. The contract that you mean is the one that this transaction created. `origin` in `build.json` has its address.
+
+A proxy is a contract of its own, and the certificate of the code behind it says nothing about the proxy.
 
 ## What the report means
 
@@ -37,9 +88,13 @@ Never change the bytes, and never make the specification say less so that the pr
 | `kind: call` | Another contract gets another request, or none |
 | `kind: invariant` | The bytes break an invariant of the draft, so it is too strong |
 | `kind: order` | A method that enters during a call sees another state. Move the change above or below the call |
+| `kind: inside` | A method that enters during a call reverts in the draft and succeeds in the bytes |
+| "leaves its type" | The code does not check a sum, and it wraps around. Write `total = (total + n) % 2^256`. A `require` would be wrong. If a rule of the contract keeps the sum small, write that rule as an invariant |
 | `kind: reentry` | The bytes let other methods in during a call. `try` has the clause `during (...)`. `locked` are the methods that a lock keeps out |
-| `kind: calldata` | An old compiler accepts calldata that Hence refuses. No draft can say this yet |
-| `proposals` | An equation that held in every state seen. It is a guess. Add it if the proof needs it |
+| `kind: calldata` | The bytes accept calldata that the draft refuses. `try` has the line `decodes ...` that says so. For answers of other contracts there is no such word yet |
+| `proposals` | An equation that held in every state seen. It is a guess until the proof is done |
+| `proof.added` | `--prove` tries the proposals by itself. These lines were needed, everything is proved with them, and they stand in the new draft. Read them: they are part of what is claimed now |
+| `proof.with` | The same for a draft that was there before. Nobody changes your file, so add the lines yourself |
 | `proof.open`, with `taken by` | A real call takes this path, and both sides agree on it. The proof lacks a fact |
 | `proof.open`, without a call | Nothing came there. Often an invariant is missing that rules it out |
 | `proof.open`, "it waits for" | Others can call an unfinished method while this one runs. Finish that method first |
@@ -57,16 +112,23 @@ Never change the bytes, and never make the specification say less so that the pr
 | A failed `assert` or index before Solidity 0.8, which takes all gas | `require x else invalid` |
 | A square root in a loop | `let z = max ? { z * z <= x }`. The invariant of the loop is searched for |
 | An internal function | Its statements at the place of the call |
+| A call that passes on the reason of the other contract, as Solidity does it by itself | `call token.transfer(to, n) else its reason` |
+| A call of a `view` before the first change | No `during`: only views can enter meanwhile, and they answer as before the call. The proof does not take a `during` there |
+| Any other call of a contract without a lock | `during (...)` with **all** methods, views included. A lock in the storage changes nothing about that: the methods enter and revert |
+| `require(ok, "refused")` behind a low-level call | `send(to, n) else "refused"`, and the same behind `call` |
 | A token that may answer nothing | `Token.transfer(address, uint256): bool?` in the `abi` section, and `require answer else "text"` |
-| An event without `indexed` | Its signature in the `abi` section, as in `event Moved(address, uint256)`. Otherwise the first three addresses are indexed |
+| solc 0.4 and Vyper 0.2 read missing calldata as zeros. Every Vyper does it for the arguments of the constructor | `decodes short`, or `decodes short constructor`, as the first line of the contract |
+| solc 0.4 to 0.7 cut off what stands above an address or a small number | `decodes wide`, or `decodes short wide` for both |
+| `indexed` | Without a word the first three addresses are indexed. Everything else stands in the `abi` section, as in `event Staked(address, indexed uint256)` |
 | An address that another contract answers and that is called next | The interface answers with an endpoint, as in `move(address): Token` |
+| `unchecked { total += n; }`, and every sum before Solidity 0.8 without a library | `total = (total + n) % 2^256`, or `total += n` with an invariant that bounds it |
+| `immutable`, on a chain | The folder has the code of the chain in `chain.hex`. `runtime.hex` has zeros at these places, as the compiler made it, and the certificate covers every value |
 | Changes before a call | The same order. The proof compares what a reentrant call sees |
 
 ## What has no words yet
 
-- calldata that is too short, which Solidity 0.4 and Vyper 0.2 accept
-- surplus bits above an address or a small number, which Solidity before 0.8 cuts off
-- a reason of its own for a call that fails, or for an address without a contract, as in SafeERC20 of OpenZeppelin
+- answers of other contracts that are too short or too large for their type, which solc 0.4 and Vyper 0.2 accept
+- two reasons for one call: its own text if the other contract is silent, and the reason of the other one if it gave any, as in SafeERC20 of OpenZeppelin. The same holds for a text of its own if there is no contract at the address
 - the number of the block and the id of the chain
 - a fallback that answers unknown selectors, such as the one of WETH9
 - `delegatecall`, signed integers and arguments of type `bytes4`

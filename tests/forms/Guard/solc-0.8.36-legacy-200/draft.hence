@@ -1,0 +1,16 @@
+contract Guard {
+  relation has(bytes32, address): bool
+
+  constructor() {
+    has(0x539440820030c4994db4e31b6b800deafd503688728f932addfe7a410515c14c, caller) = true
+  }
+
+  external give(role: bytes32, who: address) {
+    require has(role, caller) else "role"
+    has(role, who) = true
+  }
+
+  external view has(a0: bytes32, a1: address): bool {
+    return has(a0, a1)
+  }
+}

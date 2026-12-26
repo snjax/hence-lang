@@ -4,11 +4,12 @@
     test_core_import.py [PATTERN]       three builds of each contract, about a minute
     test_core_import.py --all           every build, --jobs 14 for a large machine
     test_core_import.py --all --write   stores the list again
-    test_core_import.py --prove ...     lets the checker prove each complete draft, and only prints what comes out
+    test_core_import.py --prove ...     lets the checker prove each complete draft, a quarter to one minute for each build
 
 tests/compiled/compared.json has what is left for each build: the methods without a draft and the differences. A build
 without any is missing there. tests/forms has small sources with forms that real projects use, one build of each, and the
-draft that it gives."""
+draft that it gives. tests/compiled/proved.json names the builds whose draft is proved as it comes out, without anybody's help.
+--prove fails if one of these is not proved any more, and with --write it adds new ones."""
 import argparse
 import collections
 from concurrent.futures import ThreadPoolExecutor
@@ -20,8 +21,11 @@ import sys
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from backend.core import chain  # noqa: E402
 FOLDER, FORMS = ROOT/"tests/compiled", ROOT/"tests/forms"
-STORED = FOLDER/"compared.json"
+STORED, PROVED = FOLDER/"compared.json", FOLDER/"proved.json"
+OUTSIDE = (("Token/solc-0.8.36-legacy-off", 1000), ("Vault/solc-0.8.13-ir-200", 0xC0C0), ("Vault/vyper-0.4.3-venom-gas", 0xC0C0))
 SOME = ("solc-0.8.13-ir-200", "solc-0.8.36-legacy-off", "vyper-0.4.3-venom-gas")
 
 
@@ -78,6 +82,35 @@ def wrong(folder):
     return missed
 
 
+def outside(folder, arguments):
+    """A contract on a chain, of which only the creating transaction and the ABI are known. Its draft has to be the one that the
+    output of the compiler gives, and the bytes have to agree with it. The same from a folder with the two codes and the ABI."""
+    bad, name = [], f"{folder.parent.name}/{folder.name}"
+    build = json.loads((folder/"build.json").read_text())
+    creation = "0x"+(folder/"creation.hex").read_text().strip().removeprefix("0x")+"".join(f"{x:064x}" for x in arguments)
+    with TemporaryDirectory(prefix="hence-import-") as tmp, chain.anvil() as node:
+        tmp = Path(tmp)
+        node.rpc("anvil_impersonateAccount", chain.address(0xCAFE))
+        made = node.rpc("eth_sendTransaction", {"from": chain.address(0xCAFE), "data": creation, "gas": hex(10**7), "gasPrice": "0x0"})
+        code = node.rpc("eth_getCode", node.receipt(made)["contractAddress"], "latest")
+        (tmp/"codes").mkdir()
+        (tmp/"abi.json").write_text(json.dumps({"status": "1", "message": "OK", "result": json.dumps(build["abi"])}))
+        for n, x in (("runtime.hex", code), ("creation.hex", creation), ("abi.json", json.dumps(build["abi"]))):
+            (tmp/"codes"/n).write_text(x)
+        compare(folder, tmp/"whole", "--calls", 1)
+        want = (tmp/"whole"/f"{build['contract']}.hence").read_text()
+        for way, given in (("transaction", (made, "--rpc", f"http://127.0.0.1:{node.conn.port}", "--abi", tmp/"abi.json")), ("codes", (tmp/"codes",))):
+            work = tmp/f"by {way}"
+            if x := left(compare(given[0], work, *given[1:], "--name", build["contract"])):
+                bad.append(f"{name} by {way}: {x}")
+            elif (work/f"{build['contract']}.hence").read_text() != want:
+                bad.append(f"{name} by {way}: another draft")
+            elif int(json.loads((work/"build.json").read_text()).get("arguments", "0"), 16) != int("0"+"".join(f"{x:064x}" for x in arguments), 16):
+                bad.append(f"{name} by {way}: other arguments")
+    print(name, "from outside:", bad or "the same draft")
+    return bad
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("filter", nargs="?", default="", metavar="PATTERN")
@@ -92,20 +125,33 @@ def main():
         sys.exit("no build has this name")
     if a.prove:
         with ThreadPoolExecutor(a.jobs) as pool:
-            print(dict(collections.Counter(x for [x] in pool.map(lambda f: build(f, True), folders))))
-        return
+            known, count, lost = json.loads(PROVED.read_text()) if PROVED.is_file() else [], collections.Counter(), []
+            for f, [x] in zip(folders, pool.map(lambda f: build(f, True), folders)):
+                name, _ = f"{f.parent.name}/{f.name}", count.update([x])
+                if x != "verified" and name in known:
+                    lost.append(name)
+                elif x == "verified" and name not in known and a.write:
+                    known = sorted([*known, name])
+                    PROVED.write_text(json.dumps(known, indent=1)+"\n")
+        print(dict(count))
+        for x in lost:
+            print("FAIL", x, "was proved before")
+        sys.exit(bool(lost))
+    stored, found = json.loads(STORED.read_text()) if STORED.is_file() else {}, {}
     with ThreadPoolExecutor(a.jobs) as pool:
-        found = {f"{f.parent.name}/{f.name}": x for f, x in zip(folders, pool.map(build, folders))}
+        for f, x in zip(folders, pool.map(build, folders)):
+            found[f"{f.parent.name}/{f.name}"] = x
+            if a.write:     # after each build, so that a run that is cut off is not lost
+                rows = {n: x for n, x in sorted((stored | found).items()) if x}
+                STORED.write_text("{\n"+",\n".join(f" {json.dumps(n)}: {json.dumps(x)}" for n, x in rows.items())+"\n}\n")
         bad = [m for ms in pool.map(wrong, [f for f in folders if not a.all and re.search("(Counter|Token)/solc-0.8.36-legacy-off" if a.filter else "Counter/solc-0.8.36-legacy-off", str(f))]) for m in ms]
-    stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
+    if not a.filter:
+        bad += [x for row in OUTSIDE for x in outside(FOLDER/row[0], row[1:])]
     for contract, rows in sorted(((c, [x for n, x in found.items() if n.startswith(c+"/")]) for c in {n.partition("/")[0] for n in found})):
         why = collections.Counter(w for x in rows for w in x)
         print(f"{contract}: {sum(not x for x in rows)} of {len(rows)} drafts agree with the bytes", *(f"  {n} {w}" for w, n in why.most_common()), sep="\n")
     print(f"{sum(not x for x in found.values())} of {len(found)}")
-    if a.write:
-        rows = {n: x for n, x in sorted((stored | found).items()) if x}
-        STORED.write_text("{\n"+",\n".join(f" {json.dumps(n)}: {json.dumps(x)}" for n, x in rows.items())+"\n}\n")
-    else:
+    if not a.write:
         bad += [f"{n}: now {x}, stored {stored.get(n, [])}" for n, x in found.items() if x != stored.get(n, [])]
     for x in bad:
         print("FAIL", x)

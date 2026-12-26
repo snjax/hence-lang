@@ -624,7 +624,7 @@ class Walk:
                 b.steps.append(("read", pc, x))
                 return x
             case "returndatasize":
-                return 0 if s.reply is None else ("replysize", s.reply[1])
+                return 0 if s.reply is None else s.reply[1] if s.reply[0] == "copied" else ("replysize", s.reply[1])
         if name.startswith("log"):
             self.touch(b, *a[:2])
             b.gas += 8*a[1] if isinstance(a[1], int) else 0
@@ -635,6 +635,12 @@ class Walk:
             value = a.pop(2) if CALLS[name] else 0
             self.touch(b, a[2], a[3])
             self.touch(b, a[4], a[5])
+            if a[1] == 4 and value == 0 and name != "callcode" and a[3] == a[5]:     # account 4 gives back what it gets
+                b.gas += 3*((a[3]+31)//32)-2485 if isinstance(a[3], int) else -2485
+                b.free |= not isinstance(a[3], int)
+                s.memory.write(a[4], s.memory.read(a[2], a[3]) if a[3] != 0 else ())
+                s.reply = "copied", a[3]
+                return 1
             x = self.fresh(s, b, name)
             b.gas += 34000 if value != 0 else 2600      # the account can delegate, and the price with ether has this already
             b.steps.append(("call", pc, x, a[1], value, s.memory.read(a[2], a[3]) if a[3] != 0 else (), a[0]))
@@ -680,6 +686,8 @@ class Walk:
             if self.behind and at >= len(self.code) and n % 32 == 0:
                 return s.memory.write(to, [("word", ("fixed", self.behind.get(at+i-len(self.code), f"behind {at+i-len(self.code)}")), 0, 32) for i in range(0, n, 32)])
             return s.memory.write(to, [self.code[at:at+n].ljust(n, b"\0")])
+        if name == "returndatacopy" and s.reply and s.reply[0] == "copied":
+            raise Lost(pc, "the answer of account 4 is copied once more")
         if name == "returndatacopy":
             return s.memory.write(to, [("reply", s.reply[1], at, n)] if s.reply else [])
         if (not self.data or self.creation or at == ("calldatasize",)) and isinstance(n, int):    # behind the end there are zeros

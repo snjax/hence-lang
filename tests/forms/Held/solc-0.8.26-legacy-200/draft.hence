@@ -1,0 +1,26 @@
+interface CoinMethods {
+  view balanceOf(address): uint256
+}
+
+contract Held {
+  endpoint Coin using CoinMethods
+  state coin: Coin  // in the code, not in storage
+
+  constructor(coin_: Coin) {
+    coin = coin_
+  }
+
+  external view coin(): address {
+    return coin
+  }
+
+  external view held(who: address): uint256 {
+    let answer1 = call coin.balanceOf(who) else its reason
+    return answer1
+  }
+
+  external seen(who: address): uint256 {
+    let answer1 = call coin.balanceOf(who) else its reason
+    return answer1
+  }
+}

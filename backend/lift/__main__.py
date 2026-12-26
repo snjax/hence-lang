@@ -83,7 +83,7 @@ def main():
     first, unread = None, None
     if (a.folder/"creation.hex").is_file() and not a.behind:
         try:
-            first = walk.Walk(files.image(a.folder/"creation.hex"), creation=True).run(None)
+            first = files.constructor(files.image(a.folder/"creation.hex"), build)
         except walk.Lost as e:
             unread = {"method": "constructor", "pc": e.pc, "why": e.why}
     lifted, trees, tables, way = files.lift(runtime, build, first=first)

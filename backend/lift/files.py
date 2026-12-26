@@ -113,6 +113,12 @@ def paid(tree):
     return False
 
 
+def constructor(creation, build, walker=walk.Walk):
+    """The tree of the constructor. It may use a fixed key that no method has, whose hash the compiler has computed as well."""
+    families.study(creation, build)
+    return walker(creation, creation=True).run(None)
+
+
 def lift(runtime, build, walker=walk.Walk, first=None):
     """What is in lift.json, the tree of each method, the tables and the order of the hashes. FIRST is the tree of the constructor."""
     rows = families.fixed(build)
