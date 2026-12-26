@@ -50,6 +50,9 @@ example : (summing []).formed = false := by decide +kernel
 
 /-- A key is a word. -/
 example : (summing [.uint]).formed = false := by decide +kernel
+/-- core-audit: a sum over a whole table names a table of the source, with exactly its keys. -/
+example : (ruled (.whole "debts" [.address] (.lit 0))).formed = false := by decide +kernel
+example : (summing [.address, .address]).formed = false := by decide +kernel
 example : ({summing [.address] with tables := [{name := "units", keys := [.uint], value := .word 256}], invariants := []} : Core.Spec).formed = false := by
   decide +kernel
 
