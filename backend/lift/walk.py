@@ -153,10 +153,12 @@ def common(states, times):
 
 
 class Walk:
-    def __init__(self, code, limit=STEPS, creation=False):
-        """With CREATION the code is that of a constructor. Its arguments stand behind it. They are named like those of a method,
+    def __init__(self, code, limit=STEPS, creation=False, fixed=None):
+        """FIXED has the values that the constructor puts into the code, see `families.fixed`. With CREATION the code is that of a constructor. Its arguments stand behind it. They are named like those of a method,
         so the first one is the word of the calldata at 4."""
         self.code, self.dests, self.limit, self.creation = code, destinations(code), limit, creation
+        self.holes = {at: (n, k) for k, x in (fixed or {}).items() for at, n in x["places"]}
+        self.behind = {x["behind"]: k for k, x in (fixed or {}).items() if x["behind"] is not None}
         self.reached = set()
         self.probes, self.literal, self.passes = {}, {}, {}
 
@@ -326,7 +328,8 @@ class Walk:
             o = code[pc] if pc < len(code) else 0
             if 0x5f <= o <= 0x7f:
                 n = o-0x5f
-                s.stack.insert(0, int.from_bytes(code[pc+1:pc+1+n].ljust(n, b"\0"), "big"))
+                hole = self.holes.get(pc+1)
+                s.stack.insert(0, ("fixed", hole[1]) if hole and hole[0] == n else int.from_bytes(code[pc+1:pc+1+n].ljust(n, b"\0"), "big"))
                 b.gas += 3 if n else 2
                 s.pc += 1+n
                 continue
@@ -513,6 +516,8 @@ class Walk:
                 return s.memory.write(to, [head, ("calldata", 4, n-len(head))])
             if not isinstance(at, int) or not isinstance(n, int):
                 raise Lost(pc, "a part of the code is copied from a place that only the input knows")
+            if self.behind and at >= len(self.code) and n % 32 == 0:
+                return s.memory.write(to, [("word", ("fixed", self.behind.get(at+i-len(self.code), f"behind {at+i-len(self.code)}")), 0, 32) for i in range(0, n, 32)])
             return s.memory.write(to, [self.code[at:at+n].ljust(n, b"\0")])
         if name == "returndatacopy":
             return s.memory.write(to, [("reply", s.reply[1], at, n)] if s.reply else [])

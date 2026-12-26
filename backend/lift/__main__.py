@@ -61,7 +61,7 @@ def main():
                 first = walk.Walk(files.image(a.folder/"creation.hex"), creation=True).run(None)
             except walk.Lost as e:
                 print(f"  the constructor: {e}", file=sys.stderr)
-        print(draft.draft(build, trees, families.tables(build, trees.values(), way), way, first), end="")
+        print(draft.draft(build, trees, families.tables(build, trees, way), way, first, lifted), end="")
     else:
         a.output.mkdir(parents=True, exist_ok=True)
         (a.output/"lift.json").write_text(json.dumps(lifted, indent=1)+"\n")

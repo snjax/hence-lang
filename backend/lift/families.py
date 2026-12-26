@@ -8,26 +8,26 @@ from . import term
 
 
 def path(slot, order="key-slot"):
-    """The root, the steps, the keys and the distance of a slot, or None. ORDER decides where a hash of two words has its
-    table if both could be it."""
+    """The root, the steps, the keys and the distance of a slot that no known table has, or None. ORDER decides where a hash of
+    two words has its table if both could be it."""
     c, parts = term.linear(slot)
     if not parts:
         return slot, (), (), 0
-    hashed = [(t, k) for t, k in parts.items() if t[0] == "hash" and k == 1]
-    if len(hashed) != 1:
+    hashed = [t for t, k in parts.items() if t[0] == "hash" and k == 1]
+    if len(hashed) > 1:
         return None
-    (h, _), rest = hashed[0], {t: k for t, k in parts.items() if t is not hashed[0][0]}
+    rest = {t: k for t, k in parts.items() if t not in hashed}
+    stride = abs(term.signed(next(iter(rest.values())))) if len(rest) == 1 else 1
+    if not hashed:          # an array of fixed length. A slot that a loop counts up is none
+        return None if stride == 1 and not c and all(t[0] == "phi" for t in rest) else (c, (("row", stride, None),), (index(rest, stride),), 0)
+    h = hashed[0]
     if len(h) == 2:         # the elements of a list
         inner = path(h[1], order)
         if inner is None:
             return None
         root, steps, keys, off = inner
-        steps += ((("field", off),) if off else ())
-        stride = next(iter(rest.values())) if len(rest) == 1 else 1
         # A constant index cannot be told from a field, so it counts as one.
-        return root, steps + (("list", stride),), keys + (term.total(0, {t: 1 for t in rest}),), term.signed(c)
-    if rest:
-        return None
+        return root, steps + field(off) + (("list", stride),), keys + (index(rest, stride),), term.signed(c)
     if len(h) != 3:
         return None
     ways = [("key-slot", h[2], h[1]), ("slot-key", h[1], h[2])]
@@ -40,8 +40,66 @@ def path(slot, order="key-slot"):
     if inner is None:
         return None
     root, steps, keys, off = inner
-    steps += ((("field", off),) if off else ()) + (("map", way[0]),)
-    return root, steps, keys + (way[2],), term.signed(c)
+    steps, keys = steps + field(off) + (("map", way[0]),), keys + (way[2],)
+    if rest:
+        return root, steps + field(term.signed(c)) + (("row", stride, None),), keys + (index(rest, stride),), 0
+    return root, steps, keys, term.signed(c)
+
+
+def field(n):
+    return (("field", n),) if n else ()
+
+
+def index(parts, stride, c=0):
+    return term.total(c // stride, {t: term.signed(k) // stride for t, k in parts.items()})
+
+
+def keys(slot, t):
+    """The keys with which SLOT is in the table T, or None."""
+    return back(term.add(slot, t["offset"], -1), t["root"], t["steps"])
+
+
+def back(x, root, steps):
+    last = max((i for i, s in enumerate(steps) if s[0] in ("map", "list")), default=None)
+    rows = [s for s in steps[0 if last is None else last+1:] if s[0] == "row"]
+    x = term.add(x, sum(s[1] for s in steps[0 if last is None else last+1:] if s[0] == "field"), -1)
+    if last is None:
+        return spread(term.add(x, root, -1), rows)
+    kind, how = steps[last][:2]
+    if kind == "list":
+        rows = [("row", how, None), *rows]
+    for h, k in term.linear(x)[1].items():
+        if k != 1 or h[0] != "hash" or len(h) != (3 if kind == "map" else 2):
+            continue
+        if kind == "map":
+            key, inner = h[1:] if how == "key-slot" else h[:0:-1]
+        else:
+            key, inner = None, h[1]
+        first = back(inner, root, steps[:last])
+        then = None if first is None else spread(term.add(x, h, -1), rows)
+        if then is not None:
+            return first + ((key,) if kind == "map" else ()) + then
+    return None
+
+
+def spread(x, rows):
+    """The indices i, j, ... with X = i * stride + j * stride' + ..., the longest stride first."""
+    c, parts = term.linear(x)
+    c, given = term.signed(c), [{} for _ in rows]
+    for t, k in parts.items():
+        i = next((i for i, r in enumerate(rows) if term.signed(k) % r[1] == 0), None)
+        if i is None:
+            return None
+        given[i][t] = k
+    out = []
+    for i, r in enumerate(rows):
+        n = c // r[1] if c >= 0 or i == len(rows)-1 else 0
+        c -= n*r[1]
+        j = index(given[i], r[1], n*r[1])
+        if isinstance(j, int) and r[2] is not None and j >= r[2]:
+            return None
+        out.append(j)
+    return tuple(out) if c == 0 else None
 
 
 def order(slots):
@@ -64,26 +122,26 @@ def solidity(layout):
     def walk(name, slot, offset, kind, root, steps, keys):
         t = types[kind]
         n = int(t["numberOfBytes"])
+        base = (root, steps + field(slot)) if steps else (root+slot, steps)
         if t["encoding"] == "mapping":
-            key = types[t["key"]]
-            here = steps + ((("field", slot),) if slot else ()) if steps else steps
-            walk(name, 0, 0, t["value"], root if steps else root+slot, here + (("map", "key-slot"),), keys + (key["label"],))
+            walk(name, 0, 0, t["value"], base[0], base[1] + (("map", "key-slot"),), keys + (types[t["key"]]["label"],))
         elif t["encoding"] == "dynamic_array":
-            out.append(dict(name=f"{name}.length", type="uint256", offset=slot, shift=0, bits=256, root=root, steps=steps, keys=keys))
-            here = steps + ((("field", slot),) if slot else ()) if steps else steps
-            stride = -(-int(types[t["base"]]["numberOfBytes"]) // 32)
-            walk(name, 0, 0, t["base"], root if steps else root+slot, here + (("list", stride),), keys + ("uint256",))
+            out.append(dict(name=f"{name}_length", type="uint256", offset=slot, shift=0, bits=256, root=root, steps=steps, keys=keys))
+            size = int(types[t["base"]]["numberOfBytes"])
+            if size > 16:       # elements that share a slot have no table yet
+                walk(name, 0, 0, t["base"], base[0], base[1] + (("list", -(-size//32)),), keys + ("uint256",))
         elif t["encoding"] == "bytes":
             out.append(dict(name=name, type=t["label"], offset=slot, shift=0, bits=256, root=root, steps=steps, keys=keys))
         elif "members" in t:
             for m in t["members"]:
                 walk(f"{name}.{m['label']}", slot+int(m["slot"]), m["offset"], m["type"], root, steps, keys)
         elif "base" in t:       # an array of fixed length
-            size = int(types[t["base"]]["numberOfBytes"])
-            count = int(t["label"].rpartition("[")[2].rstrip("]"))
-            for i in range(count):
-                walk(f"{name}[{i}]", slot + (i*size//32 if size >= 32 else i//(32//size)), 0 if size >= 32 else i % (32//size)*size, t["base"],
-                     root, steps, keys)
+            size, count = int(types[t["base"]]["numberOfBytes"]), int(t["label"].rpartition("[")[2].rstrip("]"))
+            if size > 16:
+                walk(name, 0, 0, t["base"], base[0], base[1] + (("row", -(-size//32), count),), keys + ("uint256",))
+            else:
+                for i in range(min(count, 256)):
+                    walk(f"{name}.{i}", slot + i//(32//size), i % (32//size)*size, t["base"], root, steps, keys)
         else:
             out.append(dict(name=name, type=t["label"], offset=slot, shift=8*offset, bits=8*n, root=root, steps=steps, keys=keys))
     for s in layout["storage"]:
@@ -102,22 +160,44 @@ def comma(text):
     return [*out, text[start:].strip()]
 
 
+def slots(kind):
+    """How many slots a type of Vyper takes, or None for a struct."""
+    if kind.startswith("HashMap["):
+        return 1
+    if kind.startswith(("String[", "Bytes[")):
+        return 1 - (-int(kind.partition("[")[2][:-1])//32)
+    if kind.startswith("DynArray["):
+        base, count = comma(kind[len("DynArray["):-1])
+        return None if slots(base) is None else 1 + slots(base)*int(count)
+    if kind.endswith("]"):
+        base, _, count = kind[:-1].rpartition("[")
+        return None if slots(base) is None else slots(base)*int(count)
+    return 1 if kind[0].islower() else None
+
+
 def vyper(layout):
     """The tables of a storage layout of Vyper. It names a struct without its fields, and each field has a slot of its own."""
     out = []
 
     def walk(name, slot, kind, root, steps, keys, n):
+        base = (root, steps + field(slot)) if steps else (root+slot, steps)
         if kind.startswith("HashMap["):
             key, value = comma(kind[len("HashMap["):-1])
-            walk(name, 0, value, root if steps else root+slot, steps + (("map", "slot-key"),), keys + (key,), None)
-        elif n is None and not kind[0].islower() or n is not None and n > 1:
-            out.append(dict(name=name, type=kind, offset=slot, shift=0, bits=256, root=root, steps=steps, keys=keys, slots=n))
-        else:
-            out.append(dict(name=name, type=kind, offset=slot, shift=0, bits=256, root=root, steps=steps, keys=keys))
-    for area in ("storage_layout", "transient_storage_layout"):
-        for name, x in layout.get(area, {}).items():
-            if isinstance(x, dict) and "slot" in x and area == "storage_layout":
-                walk(name, x["slot"], x["type"], 0, (), (), x.get("n_slots", 1))
+            walk(name, 0, value, base[0], base[1] + (("map", "slot-key"),), keys + (key,), None)
+        elif kind.startswith("DynArray[") and slots(kind):
+            of, count = comma(kind[len("DynArray["):-1])
+            out.append(dict(name=f"{name}_length", type="uint256", offset=slot, shift=0, bits=256, root=root, steps=steps, keys=keys))
+            root, steps = (root, steps + field(slot+1)) if steps else (root+slot+1, steps)
+            walk(name, 0, of, root, steps + (("row", slots(of), int(count)),), keys + ("uint256",), None)
+        elif kind.endswith("]") and not kind.startswith(("String[", "Bytes[", "DynArray[")) and slots(kind):
+            of, _, count = kind[:-1].rpartition("[")
+            walk(name, 0, of, base[0], base[1] + (("row", slots(of), int(count)),), keys + ("uint256",), None)
+        else:       # a name with a capital letter is a struct if it takes several slots, and a contract otherwise
+            out.append(dict(name=name, type="address" if n == 1 and kind.isidentifier() and kind[0].isupper() else kind, offset=slot, shift=0, bits=256,
+                            root=root, steps=steps, keys=keys, slots=n))
+    for name, x in layout.get("storage_layout", {}).items():
+        if isinstance(x, dict) and "slot" in x:
+            walk(name, x["slot"], x["type"], 0, (), (), x.get("n_slots"))
     return out
 
 
@@ -139,42 +219,150 @@ def accesses(tree):
         todo += [y for y in b.end if hasattr(y, "steps")]
 
 
-def match(tables, slot, way):
+def match(tables, slot, way=None):
     """The tables that share this slot, and its keys."""
-    p = path(slot, way)
-    if p is None:
-        return None, ()
-    root, steps, keys, off = p
-    if not steps:
-        return [t for t in tables if not t["steps"] and t["root"]+t["offset"] == root], ()
-    return [t for t in tables if (t["root"], t["steps"], t["offset"]) == (root, steps, off)], keys
+    found, with_ = [], ()
+    for t in tables:
+        k = keys(slot, t)
+        if k is not None and (not found or k == with_):
+            found.append(t)
+            with_ = k
+    return found, with_
+
+
+def terms(tree):
+    """All words that a tree has something to do with, each with its parts."""
+    todo, seen, trees = [], set(), [tree]
+    while trees:
+        b = trees.pop()
+        for x in (*b.steps, b.end):
+            todo += [y for y in x if isinstance(y, tuple)]
+        trees += [y for y in b.end if hasattr(y, "steps")]
+    while todo:
+        x = todo.pop()
+        if id(x) not in seen:
+            seen.add(id(x))
+            if x and isinstance(x[0], str):
+                yield x
+            todo += [y for y in x if isinstance(y, tuple)]
+
+
+def cut(x):
+    """The word that a mask or a shift takes some bits out of, the first bit and their number, or None."""
+    if x[0] == "and" and isinstance(x[1], int):
+        m, y = x[1], x[2]
+        z = (m & -m).bit_length()-1
+        n = term.low(m >> z)
+        if n is None or z and m >> 255:     # what a write keeps of the old word
+            m ^= term.MAX
+            z = (m & -m).bit_length()-1
+            n = term.low(m >> z)
+        if n and y[0] == "shr" and isinstance(y[1], int) and not z:
+            return y[2], y[1], min(n, 256-y[1])
+        return (y, z, n) if n else None
+    if x[0] == "shr" and isinstance(x[1], int):
+        return x[2], x[1], 256-x[1]
+    return None
+
+
+def getters(build, trees):
+    """What the views of the ABI show: slot, first bit, number of bits, name, type and the types of the keys."""
+    from .memory import Memory, word
+    for m in build.get("abi", []):
+        if m.get("type") != "function" or m.get("stateMutability") not in ("view", "pure"):
+            continue
+        tree = trees.get(f"{m['name']}({','.join(i['type'] for i in m['inputs'])})")
+        ends, todo, wrote = [], [tree] if tree else [], False
+        while todo:
+            b = todo.pop()
+            wrote |= any(x[0] != "read" for x in b.steps)
+            ends += [b.end[1]] if b.end[0] == "return" else []
+            todo += [y for y in b.end if hasattr(y, "steps")]
+        outs = m["outputs"]
+        if len(outs) == 1:
+            outs = [{**o, "name": o["name"] or str(i)} for i, o in enumerate(outs[0]["components"])] if "components" in outs[0] else [{**outs[0], "name": ""}]
+        if len(ends) != 1 or wrote:
+            continue
+        said = Memory()
+        said.write(0, ends[0])
+        for i, o in enumerate(outs):
+            x = word(said.read(32*i, 32))
+            if isinstance(x, tuple):
+                y, z, n = (cut(x) or (x, 0, 256)) if x[0] != "load" else (x, 0, 256)
+                yield y, z, n, m["name"] + (f".{o['name'] or i}" if o["name"] or len(outs) > 1 else ""), o["type"], tuple(k["type"] for k in m["inputs"])
 
 
 def tables(build, trees, way):
-    """The declared tables and those that only the code shows. A field without a name gets the one that a getter gives it."""
-    out = declared(build)
-    getters = {m["name"]: m["outputs"] for m in build.get("abi", []) if m.get("type") == "function"}
-    found = {}
-    for tree in trees:
+    """The declared tables and those that only the code shows. What the compiler does not name gets the name of its getter.
+    TREES has the tree of each signature."""
+    trees = trees if isinstance(trees, dict) else dict(enumerate(trees))
+    out, found, parts, people = declared(build), {}, {}, set()
+    structs = [t for t in out if t["type"].isidentifier() and not t["type"][0].islower() and t.get("slots", 1) != 1]
+    out = [t for t in out if t not in structs]
+    for tree in trees.values():
         for kind, _, slot, _ in accesses(tree):
-            if kind[0] == "t" or match(out, slot, way)[0]:
+            if kind[0] == "t" or match(out, slot)[0]:
                 continue
-            p = path(slot, way)
+            near = next(((s, k, d) for s in structs for d in range(s.get("slots") or 64) if (k := keys(term.add(slot, d, -1), s)) is not None), None)
+            p = (near[0]["root"], near[0]["steps"], near[1], near[0]["offset"]+near[2]) if near else path(slot, way)
             if p:
-                found[p[0], p[1], p[3] if p[1] else 0] = p
-    for (root, steps, off), p in sorted(found.items(), key=repr):
-        near = next((t for t in out if t["steps"] == steps and t["root"] == root and t["offset"] == 0), None) if steps else None
-        name = f"{near['name']}.{off}" if near else f"slot_{root}" if not steps else f"table_{root}" + (f".{off}" if off else "")
-        out.append(dict(name=name, type="uint256", offset=off, shift=0, bits=256, root=root, steps=steps, keys=near["keys"] if near else
-                        ("uint256",)*len(p[2]), found=True))
-    for t in out:
-        base, _, last = t["name"].rpartition(".")
-        whole = last if not base else base
-        fields = [x for x in out if x["name"] == whole or x["name"].startswith(whole+".")]
-        given = getters.get(whole, [])
-        if len(given) == 1:
-            given = given[0].get("components", given)
-        if len(given) == len(fields) > 1 and any(x.get("found") for x in fields):
-            for x, o in zip(sorted(fields, key=lambda x: x["offset"]), given):
-                x["name"], x["type"] = f"{whole}.{o['name'] or x['offset']}", o["type"]
+                at = (p[0], p[1], p[3]) if p[1] else (p[0], (), 0)
+                found[at] = near[0]["name"] if near else None, len(p[2])
+                people |= {(at, i) for i, k in enumerate(p[2]) if isinstance(k, tuple) and (k[0] in ("caller", "self") or term.bits(k) == 160)}
+    if found:
+        whole = set()
+        for tree in trees.values():
+            for x in terms(tree):
+                c = cut(x)
+                if c and c[0][0] == "load":
+                    parts.setdefault(c[0][2], set()).add(c[1:])
+                whole |= {y[2] for y in x[1:] if isinstance(y, tuple) and y and y[0] == "load" and not c}
+    for (root, steps, off), (name, n) in sorted(found.items(), key=repr):
+        t = dict(root=root, steps=steps, offset=off, found=True)
+        cuts = set()
+        for slot, some in parts.items():
+            if keys(slot, t) is not None:
+                cuts |= {(0, 256)} if slot in whole else some
+        name = f"{name}.{off}" if name else f"slot_{root}" if not steps else f"table_{root}" + (f".{off}" if off else "")
+        kinds, used = tuple("address" if ((root, steps, off), i) in people else "uint256" for i in range(n)), []
+        for z, bits in sorted(cuts, key=lambda c: (c[1], c[0])) or [(0, 256)]:
+            if all(z+bits <= a or a+b <= z for a, b in used):
+                used.append((z, bits))
+        for z, bits in sorted(used):
+            out.append(t | dict(name=name + (f"_{z}" if len(used) > 1 else ""), type="address" if bits == 160 else "bool" if bits == 1 else f"uint{-(-bits//8)*8}",
+                                shift=z, bits=bits, keys=kinds))
+    named = set()
+    for x, z, bits, name, type, kinds in getters(build, trees):
+        if x[0] != "load":
+            continue
+        some, with_ = match(out, x[2])
+        plain = tuple(k[2] if isinstance(k, tuple) and k[0] == "and" and isinstance(k[1], int) else k for k in with_)
+        if plain != tuple(("calldataload", 4+32*i) for i in range(len(kinds))):
+            continue
+        for t in some:
+            if t.get("found") and t["shift"] == z and id(t) not in named and not any(u["name"] == name for u in out):
+                named.add(id(t))
+                t.update(name=name, type=type, keys=kinds)
     return out
+
+
+# Values that the constructor puts into the code
+
+def fixed(build):
+    """The immutables: key -> name, type, places in the code or the distance behind it."""
+    out = {}
+    names = {str(f["id"]): name[1:].rpartition("_")[0] for name, f in ((build.get("runtime") or {}).get("functions") or {}).items()
+             if isinstance(f, dict) and f.get("id") is not None and name.startswith("@")}
+    for k, places in ((build.get("runtime") or {}).get("immutables") or {}).items():
+        out[k] = {"name": names.get(k, f"fixed_{k}"), "type": "uint256", "places": [[p["start"], p["length"]] for p in places], "behind": None}
+    for name, x in ((build.get("storageLayout") or {}).get("code_layout") or {}).items():
+        out[name] = {"name": name, "type": "address" if x["type"][0].isupper() else x["type"], "places": [], "behind": x["offset"], "size": x["length"]}
+    return out
+
+
+def christen(rows, build, trees):
+    """The names and types that getters give to immutables."""
+    for x, _, _, name, type, kinds in getters(build, trees):
+        if x[0] == "fixed" and not kinds and rows[x[1]]["name"] in (name, f"fixed_{x[1]}"):
+            rows[x[1]].update(name=name, type=type)
+    return rows

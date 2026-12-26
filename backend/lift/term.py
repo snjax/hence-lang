@@ -121,6 +121,8 @@ def op(name, *a):
             if isinstance(y, int):
                 return scale(x, y)
             return "mul", *sorted(a, key=repr)
+        case "not":
+            return add(MAX, x, -1)
         case "gt":
             return op("lt", y, x)
         case "sgt":
@@ -130,7 +132,7 @@ def op(name, *a):
         case "exp":
             if known:
                 return pow(x, y, WORD)
-            if isinstance(x, int) and x and x & (x-1) == 0:     # a power of two: this is how old code shifts
+            if isinstance(x, int) and x and x & (x-1) == 0 and bits(y) < 240:   # a power of two: this is how old code shifts
                 return op("shl", scale(y, x.bit_length()-1), 1)
             return "exp", x, y
         case "addmod":
@@ -218,6 +220,8 @@ def op(name, *a):
                 return negate(x)
             if isinstance(y, int) and y > mask(bits(x)):
                 return 1
+            if isinstance(x, tuple) and x[0] == "sum" and x[1] == MAX and len(x[2]) == 1 and x[2][0][1] == MAX:     # y > 2^256 - 1 - z
+                return op("lt", add(y, x[2][0][0]), y) if isinstance(y, tuple) else op("lt", MAX-y, x[2][0][0])
             if isinstance(x, int):      # a constant stands on the right
                 return 0 if x >= mask(bits(y)) else negate(op("lt", y, x+1))
         case "slt":

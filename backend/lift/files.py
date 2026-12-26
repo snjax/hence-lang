@@ -77,7 +77,8 @@ def idle(w, known):
 
 def lift(runtime, build):
     """What is in lift.json, and the tree of each method."""
-    w, methods, trees, problems = walk.Walk(runtime), [], {}, []
+    rows = families.fixed(build)
+    w, methods, trees, problems = walk.Walk(runtime, fixed=rows), [], {}, []
     known = {s: int(x, 16) for s, x in build.get("methods", {}).items()}
     if not known:
         known = {f"0x{x:08x}": x for x in sorted(walk.constants(runtime))}
@@ -88,7 +89,8 @@ def lift(runtime, build):
         except walk.Lost as e:
             problems.append({"method": signature, "pc": e.pc, "why": e.why})
     way = families.order([a[2] for t in trees.values() for a in families.accesses(t)])
-    tables = families.tables(build, trees.values(), way)
+    tables = families.tables(build, trees, way)
+    families.christen(rows, build, trees)
     reverts, calls, heads = {}, {}, []
     for signature, t in trees.items():
         all_ = list(nodes(t))
@@ -119,13 +121,13 @@ def lift(runtime, build):
     out = {"format": FORMAT, "runtime": about(runtime), "methods": methods, "idle": idle(w, set(known.values())),
            "tables": [{**{k: t[k] for k in ("name", "type", "root", "offset", "shift", "bits")}, "steps": [step(x) for x in t["steps"]],
                        "keys": list(t["keys"]), "reads": sorted(t.get("reads", ())), "writes": sorted(t.get("writes", ()))} for t in tables],
-           "heads": heads, "reverts": sorted(reverts.values(), key=lambda r: (r["pc"], r["method"])), "calls": sorted(calls.values(), key=lambda c: c["pc"]),
+           "fixed": [{"key": k, **x} for k, x in rows.items()], "heads": heads, "reverts": sorted(reverts.values(), key=lambda r: (r["pc"], r["method"])), "calls": sorted(calls.values(), key=lambda c: c["pc"]),
            "problems": problems}
     return out, trees
 
 
 def step(s):
-    return {"map": s[1]} if s[0] == "map" else {"list": s[1]} if s[0] == "list" else {"field": s[1]}
+    return {"map": s[1]} if s[0] == "map" else {"list": s[1]} if s[0] == "list" else {"row": s[1], "size": s[2]} if s[0] == "row" else {"field": s[1]}
 
 
 # Hints
@@ -139,7 +141,7 @@ def entries(lifted, spec, link):
     given, rows, places, seen = link.get("tables", {}), [], {}, {}
     for t in spec["tables"]:
         name = t["name"]
-        wanted = given.get(name, name)
+        wanted = given.get(name, name.replace("_.", ".").rstrip("_"))     # a draft adds _ to a name that the language keeps
         found = [x for x in lifted["tables"] if x["name"] == wanted]
         if not found and name not in given:     # Account.count stands in the table count, and Position.amount in positions.amount
             last = name.rpartition(".")[2]
