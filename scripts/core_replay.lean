@@ -67,6 +67,7 @@ def heard (p : Source) (j : Json) : Read Heard := do
 def failure : Json → Read Failure
   | .null => return .empty
   | j => do match ← items j with
+    | [.str "invalid"] => return .invalid
     | [.str "text",m] => return .text (← m.getStr?)
     | [.str "error",name,args] => return .error (← name.getStr?) (← nats args)
     | _ => throw "unknown failure"

@@ -299,7 +299,7 @@ class Run:
                 env.append(self.choose(s["choice"], s["test"], env))
             elif op == "require":
                 if not ev(s["test"]):
-                    raise Revert(f"line {s['line']}: {s['why'][1] if s['why'] else 'require'}", self.why(s["why"], ev))
+                    raise Revert(f"line {s['line']}: {s['why'][-1 if s['why'][0] == 'invalid' else 1] if s['why'] else 'require'}", self.why(s["why"], ev))
             elif op == "write":
                 how, x = s["change"]
                 self.updates.append((s["table"], tuple(map(ev, s["keys"])), how, x if how == "solve" else ev(x)))
@@ -325,7 +325,7 @@ class Run:
         return False, [], env
 
     def why(self, why, ev):
-        if why is None or why[0] == "text":
+        if why is None or why[0] in ("invalid", "text"):
             return why
         try:
             values = list(map(ev, why[2]))
