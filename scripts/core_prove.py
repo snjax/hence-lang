@@ -16,11 +16,10 @@ import time
 
 from core_compare import HOW, OTHERS, PEOPLE, FIELD, Names, asked, blocks, encode, limit, parts, BITS, SHORT
 from core_simulate import ROOT
-import core_solvers
 from backend.core.evm import selector
+from backend.lift import loops
 
 STEPS = 40
-SEARCH = 40     # seconds for the loops of one method
 
 
 def flat(types, args):
@@ -127,37 +126,6 @@ def within(seconds):
         signal.signal(signal.SIGALRM, before)
 
 
-def rounds(work, spec, jobs):
-    """What the loops of these methods keep, and the loops for which nothing was found. A loop that link.json describes is left
-    alone. The answer stays in WORK/loops.json until the code or the method changes."""
-    lifted, link = (json.loads((work/n).read_text()) for n in ("lift.json", "link.json"))
-    given = {x["pc"] for x in link.get("cuts", [])}
-    methods = {m["signature"]: m for m in spec["methods"]}
-    wanted = sorted({h["method"] for h in lifted["heads"] if h["pc"] not in given and h["method"] in methods})
-    store = work/"loops.json"
-    known = json.loads(store.read_text()) if store.exists() else {}
-    key = {n: hashlib.sha256(json.dumps([lifted["runtime"]["sha256"], methods[n]["inputs"], bare(methods[n]["body"])]).encode()).hexdigest() for n in wanted}
-
-    def search(n):
-        done = finished("scripts/core_rounds.py", work.resolve(), seconds=SEARCH, python=core_solvers.find(), given=json.dumps(methods[n]))
-        if done and not done[0]:
-            return json.loads(done[1])
-        return {"cuts": [], "loops": [], "missing": [[None, (done[2].strip().splitlines() or ["no answer"])[-1] if done else f"no answer after {SEARCH} s"]]}
-    if left := [n for n in wanted if known.get(n, {}).get("key") != key[n]]:
-        with ThreadPoolExecutor(jobs) as pool:
-            known |= {n: {"key": key[n]} | x for n, x in zip(left, pool.map(search, left))}
-        store.write_text(json.dumps(known, indent=1)+"\n")
-    return ({k: [x for n in wanted for x in known[n][k]] for k in ("cuts", "loops")},
-            [{"method": n, "pc": pc, "why": why} for n in wanted for pc, why in known[n]["missing"]])
-
-
-def bare(x):
-    """A body without the numbers of its lines."""
-    if isinstance(x, dict):
-        return {k: bare(v) for k, v in x.items() if k != "line"}
-    return [bare(v) for v in x] if isinstance(x, list) else x
-
-
 def linked(work, file, shown):
     """Write WORK/package. Gives what is wrong, if anything is."""
     package = work/"package"
@@ -165,9 +133,6 @@ def linked(work, file, shown):
     if code:
         return err.strip().splitlines()[-1]
     hints = json.loads((package/"hints.json").read_text())
-    if new := shown.get("cuts"):
-        lifted = json.loads((work/"lift.json").read_text())
-        hints["followed"] = not lifted["problems"] and {h["pc"] for h in lifted["heads"]} <= {x["pc"] for x in hints["cuts"]+new}
     (package/"hints.json").write_text(json.dumps(hints | {k: hints[k]+v if isinstance(v, list) else v for k, v in shown.items() if v}, indent=1)+"\n")
 
 
@@ -186,16 +151,16 @@ def proof(work, file, lines, good, complete, shown, c, a):
     """What the checker says. A COMPLETE draft is proved as a whole, otherwise the methods GOOD one by one. LINES are the draft without
     the methods that nobody can read."""
     lifted, link = (json.loads((work/n).read_text()) for n in ("lift.json", "link.json"))
-    found, missing = rounds(work, c.spec | {"methods": [m for m in c.spec["methods"] if m["signature"] in good]}, a.jobs)
+    found = loops.look(work, c.spec | {"methods": [m for m in c.spec["methods"] if m["signature"] in good]}, a.jobs)
     known = {x["pc"] for x in found["cuts"]+link.get("cuts", [])}
     stuck = {x["method"]: f"the lifter stops at pc {x['pc']}: {x['why']}" for x in lifted["problems"]}
     stuck |= {h["method"]: f"nobody has said what the loop at pc {h['pc']} keeps" for h in lifted["heads"] if h["pc"] not in known}
     if complete and not stuck:
-        out = prove(work, file, shown | found, c, a)
+        out = prove(work, file, shown, c, a)
     else:
-        out = prove_some(work, lines, [n for n in good if n not in stuck], found, c, a)
+        out = prove_some(work, lines, [n for n in good if n not in stuck], c, a)
         out["open"] = out.get("open", [])+[{"method": n, "path": "", "goal": stuck[n]} for n in good if n in stuck]
-    return out | ({"loops": missing} if missing else {})
+    return out | ({"loops": found["missing"]} if found["missing"] else {})
 
 
 def prove(work, file, shown, c, a):
@@ -210,15 +175,16 @@ def prove(work, file, shown, c, a):
     return out | ({"reason": said["reason"], "open": explained(said["open"], c)} if "open" in said else {})
 
 
-def prove_some(work, lines, good, found, c, a):
+def prove_some(work, lines, good, c, a):
     """The proofs of the methods GOOD while others are still open. A method that is proved is proved again only after a change.
     The certificate needs all of them and the constructor, so none is written."""
     began, folder = time.time(), work/"partial"
     folder.mkdir(exist_ok=True)
     lifted = json.loads((work/"lift.json").read_text())
     (folder/"lift.json").write_text(json.dumps(lifted | {"methods": [m for m in lifted["methods"] if m["signature"] in good]}))
-    for name in ("runtime.hex", "creation.hex", "link.json"):
-        (folder/name).write_text((work/name).read_text())
+    for name in ("runtime.hex", "creation.hex", "link.json", "loops.json"):
+        if (work/name).exists():
+            (folder/name).write_text((work/name).read_text())
     spec, lines = c.spec | {"methods": [m for m in c.spec["methods"] if m["signature"] in good]}, list(lines)
     for first, last in list(blocks(lines)):
         if any(first < m["line"] <= last for m in c.spec["methods"] if m["signature"] not in good) or re.match(r"\s*receive\b", lines[first]):
@@ -231,8 +197,7 @@ def prove_some(work, lines, good, found, c, a):
             lines[first:last] = [""]*(last-first)
     file = folder/f"{spec['name']}.hence"
     file.write_text("\n".join(lines))
-    # Each check walks through one method. What nobody knows about the loops of the others does not matter.
-    if why := linked(folder, file, found | {"followed": True}):
+    if why := linked(folder, file, {}):
         return {"status": "not linked", "why": why}
     methods = list(blocks(lines))
     rest = [x for i, x in enumerate(lines) if x.strip() and not any(a <= i < b for a, b in methods)]

@@ -721,11 +721,7 @@ def endless(part):
     """A place in a loop that has no annotated head, or None. It looks at jumps to fixed targets only. The hints name the loops
     that constants end under `counted`: the engine follows these round by round.
     The engine would follow such a loop round by round and give no answer. The creation code of a child
-    is data here, whatever its bytes look like: a number that is a place in it is no return address.
-    `followed` in the hints says that somebody has gone along every path: all loops without a head end after a number of
-    rounds that the code itself gives, as when it copies a constant text. If that is wrong, the engine stops at its limit."""
-    if part.hints.get("followed") is True:
-        return None
+    is data here, whatever its bytes look like: a number that is a place in it is no return address."""
     code = part.runtime
     known = [l["cut"] for l in loops] if isinstance(loops := part.hints.get("loops", []), list) else []
     heads = {c["pc"] for c in part.hints.get("cuts", []) if c.get("law") or c.get("id") in known}
@@ -780,7 +776,8 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
     try:
         text = certificate(main, others, limit, first, clock, alone, scope, search)
         high = expensive(main, limit) if others else []
-        loops = [(part.name, pc) for part in (main, *others) if (pc := endless(part)) is not None]
+        # A look at one method does not go through the loops of the others.
+        loops = [(part.name, pc) for part in (main, *others) if not scope and (pc := endless(part)) is not None]
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Rejected("hints", f"hints.json does not describe a package: {type(exc).__name__}: {exc}") from exc
     if loops:

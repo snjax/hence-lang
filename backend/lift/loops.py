@@ -13,12 +13,14 @@ wrong guess leaves a condition open.
 Two kinds of expressions occur. A term of term.py is a word of the machine, modulo 2^256. An exact expression is a number:
 an integer, a term, or a tuple with one of + - * / % ^ in front. A law compares exact expressions.
 """
+import collections
+import hashlib
 import itertools
 import json
-import os
 import random
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -34,6 +36,7 @@ ROUNDS = 400            # of one run
 DEGREE = 3
 WORDS = 7               # in one equation
 SECONDS = 0.4           # for one question to Z3
+SEARCH = 60             # seconds for all loops of one method
 SMALL = 4096            # a loop with a bound up to this is no reason to look for a better measure
 
 
@@ -1014,14 +1017,15 @@ def hints(signature, guess):
                 kept.append(said(g))
             except Unplaced:
                 pass
-        cuts.append({"id": key, "pc": head.pc, "kind": "loop", "method": signature, "vars": [{"name": names[v], "at": own[v]} for v in l.vars],
-                     "depth": head.depth, "clobbers": []})
+        cut = {"id": key, "pc": head.pc, "kind": "loop", "method": signature, "vars": [{"name": names[v], "at": own[v]} for v in l.vars],
+               "depth": head.depth, "clobbers": []}
         if l.rank is None:
             missing.append((key, head.pc, l.said))
             continue
         e, n, halves = l.rank
         try:
             rows.append({"cut": key, "invariant": kept, "measure": ["clog", said(e)] if halves else said(e), "bound": n})
+            cuts.append(cut)
         except Unplaced as x:
             missing.append((key, head.pc, f"its measure needs {x}"))
     return cuts, rows, missing
@@ -1041,15 +1045,22 @@ def annotate(trees, spec):
 
 def gas(tree, bounds):
     """The most gas of a method, if BOUNDS has the most rounds of each loop by its number. None if one is missing."""
+    known = {}      # paths join, so a block can stand behind many of them
+
     def go(b, size):
         """The most gas from here to an end, under None, and to the next round of each loop that is open."""
         size = max(size, b.size)
+        if (id(b), size) not in known:
+            known[id(b), size] = at(b, size)
+        return known[id(b), size]
+
+    def at(b, size):
         match b.end:
-            case ("if", _, *ways):
-                ends = [go(x, size) for x in ways if isinstance(x, walk.Block)]
+            case ("if", *_) | ("join", *_):
+                ends = [go(x, size) for x in b.end if isinstance(x, walk.Block)]
                 out = {k: max(e[k] for e in ends if k in e) for k in {k for e in ends for k in e}}
             case ("loop", head, inner, *_):
-                out = go(inner, size)
+                out = dict(go(inner, size))
                 # if the first round writes a word of the loop for the first time, the engine follows it on its own
                 rounds = (bounds[head.number]+any(p[0] == "memory" for p in head.places))*out.pop(head.number, 0)
                 # the engine pays all rounds at the start, also inside of a round of another loop that is paid for already
@@ -1067,32 +1078,66 @@ def gas(tree, bounds):
 
 # --- The program. Z3 stands in the Python of the solvers only.
 
-def look(runtime, lifted, spec):
-    """What `annotate` finds, by a process that has Z3."""
+def look(work, spec, jobs=1):
+    """What the loops of these methods keep: `cuts` and `loops`, the `gas` of the methods, and what is `missing`. A loop that WORK/link.json
+    describes is left alone. Each method has a process of its own. The answer stays in WORK/loops.json until something changes."""
     import core_solvers
-    core_solvers.find()
-    run = subprocess.run([os.environ["HENCE_SOLVER_PYTHON"], "-B", "-m", "backend.lift.loops", runtime.resolve()], input=json.dumps({"lifted": lifted, "spec": spec}),
-                         capture_output=True, text=True, cwd=Path(__file__).resolve().parents[2])
-    if run.returncode:
-        raise RuntimeError(f"the search for invariants failed: {run.stderr.strip()[-600:]}")
-    return json.loads(run.stdout)
+    lifted, spec = json.loads((work/"lift.json").read_text()), spec.get("host", spec)
+    link = json.loads(p.read_text()) if (p := work/"link.json").is_file() else {}
+    bounds = {x["cut"]: x["bound"] for x in link.get("loops", [])}
+    given = {c["pc"]: bounds.get(c["id"]) for c in link.get("cuts", [])}
+    methods, heads = {m["signature"]: m for m in spec["methods"]}, collections.defaultdict(dict)
+    for h in lifted["heads"]:
+        if h["method"] in methods:
+            heads[h["method"]][str(h["pc"])] = given.get(h["pc"])
+    wanted = sorted(n for n, x in heads.items() if n not in link.get("gas", {}) or any(int(pc) not in given for pc in x))
+    if not wanted:
+        return {"cuts": [], "loops": [], "gas": {}, "missing": []}
+    known = json.loads(store.read_text()) if (store := work/"loops.json").exists() else {}
+    own = [hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest() for m in (sys.modules[__name__], walk, term)]
+    ask = {n: json.dumps({"method": {**methods[n], "body": bare(methods[n]["body"])}, "given": heads[n]}) for n in wanted}
+    key = {n: hashlib.sha256(json.dumps([lifted["runtime"]["sha256"], own, ask[n]]).encode()).hexdigest() for n in wanted}
+    python = core_solvers.find()
+
+    def search(n):
+        try:
+            run = subprocess.run([python, "-B", "-m", "backend.lift.loops", work.resolve()], input=ask[n], capture_output=True, text=True,
+                                 cwd=Path(__file__).resolve().parents[2], timeout=SEARCH)
+        except subprocess.TimeoutExpired:
+            why = f"no answer after {SEARCH} s"
+        else:
+            if not run.returncode:
+                return json.loads(run.stdout)
+            why = (run.stderr.strip().splitlines() or ["no answer"])[-1]
+        return {"cuts": [], "loops": [], "gas": None, "missing": [{"pc": int(pc), "why": why} for pc in heads[n]]}
+    if left := [n for n in wanted if known.get(n, {}).get("key") != key[n]]:
+        with ThreadPoolExecutor(jobs) as pool:
+            known |= {n: {"key": key[n]} | x for n, x in zip(left, pool.map(search, left))}
+        store.write_text(json.dumps(known, indent=1)+"\n")
+    new = {f"{n}/loop@{pc}" for n in wanted for pc in heads[n] if int(pc) not in given}
+    return {"cuts": [x for n in wanted for x in known[n]["cuts"] if x["id"] in new], "loops": [x for n in wanted for x in known[n]["loops"] if x["cut"] in new],
+            "gas": {n: known[n]["gas"] for n in wanted}, "missing": [{"method": n} | x for n in wanted for x in known[n]["missing"] if x["pc"] not in given]}
+
+
+def bare(x):
+    """A body without the numbers of its lines."""
+    if isinstance(x, dict):
+        return {k: bare(v) for k, v in x.items() if k != "line"}
+    return [bare(v) for v in x] if isinstance(x, list) else x
 
 
 def main():
-    given = json.load(sys.stdin)
-    lifted, spec = given["lifted"], given["spec"].get("host", given["spec"])
-    w = walk.Walk(files.image(sys.argv[1]), fixed={x["key"]: x for x in lifted["fixed"]})
-    looping, trees = {h["method"] for h in lifted["heads"]}, {}
-    for m in lifted["methods"]:
-        if m["signature"] in looping:
-            trees[m["signature"]] = w.run(int(m["selector"], 16)) if m["selector"] else w.run(None, data=False)
-    cuts, rows, missing = annotate(trees, spec)
-    bounds = {r["cut"]: r["bound"] for r in rows}
-    prices = {}
-    for signature, tree in trees.items():
-        heads = {b.end[1].number: b.end[1].pc for b in nodes(tree) if b.end[0] == "loop"}
-        prices[signature] = gas(tree, {n: bounds[k] for n, pc in heads.items() if (k := f"{signature}/loop@{pc}") in bounds})
-    json.dump({"cuts": cuts, "loops": rows, "gas": prices, "missing": [{"method": k.rsplit("/", 1)[0], "pc": pc, "why": why} for k, pc, why in missing]}, sys.stdout)
+    """The loops of one method. It stands in the input, with the bounds of the loops that somebody has given."""
+    work, ask = Path(sys.argv[1]), json.load(sys.stdin)
+    lifted, name = json.loads((work/"lift.json").read_text()), ask["method"]["signature"]
+    w = walk.Walk(files.image(work/"runtime.hex"), fixed={x["key"]: x for x in lifted["fixed"]})
+    m = next(m for m in lifted["methods"] if m["signature"] == name)
+    tree = w.run(int(m["selector"], 16)) if m["selector"] else w.run(None, data=False)
+    cuts, rows, missing = annotate({name: tree}, {"methods": [ask["method"]]})
+    bounds = {int(pc): n for pc, n in ask["given"].items()} | {int(r["cut"].rpartition("@")[2]): r["bound"] for r in rows}
+    heads = {b.end[1].number: bounds.get(b.end[1].pc) for b in nodes(tree) if b.end[0] == "loop"}
+    json.dump({"cuts": cuts, "loops": rows, "gas": gas(tree, {k: n for k, n in heads.items() if n is not None}),
+               "missing": [{"pc": pc, "why": why} for _, pc, why in missing]}, sys.stdout)
 
 
 if __name__ == "__main__":

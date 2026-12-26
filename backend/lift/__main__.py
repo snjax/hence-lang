@@ -37,12 +37,15 @@ def main():
         link = json.loads(p.read_text()) if (p := a.folder/"link.json").is_file() else {}
         runtime, creation = files.image(a.folder/"runtime.hex"), files.image(a.folder/"creation.hex")
         spec = json.loads(core.specification(a.source.resolve()))
-        if lifted["heads"] and "loops" not in link:
-            found = loops.look(a.folder/"runtime.hex", lifted, spec)
-            link |= {k: found[k] for k in ("cuts", "loops")}
-            link["gas"] = {k: v for k, v in found["gas"].items() if v is not None} | link.get("gas", {})
-            for x in found["missing"]:
-                print(f"  {x['method']}, the loop at pc {x['pc']}: {x['why']}", file=sys.stderr)
+        found = loops.look(a.folder, spec)
+        link |= {k: link.get(k, [])+found[k] for k in ("cuts", "loops")} | {"gas": found["gas"] | link.get("gas", {})}
+        # an outer loop stands before the ones inside, as in the heads of the lifter
+        place = {pc: i for i, pc in reversed(list(enumerate(h["pc"] for h in lifted["heads"])))}
+        place = {c["id"]: place.get(c["pc"], len(place)) for c in link["cuts"]}
+        link["cuts"].sort(key=lambda c: place[c["id"]])
+        link["loops"].sort(key=lambda x: place.get(x["cut"], len(place)))
+        for x in found["missing"]:
+            print(f"  {x['method']}, the loop at pc {x['pc']}: {x['why']}", file=sys.stderr)
         try:
             hints = files.hints(lifted, spec, link, runtime, creation)
         except files.Unlinked as e:
