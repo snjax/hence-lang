@@ -3,7 +3,7 @@
     python3 -B scripts/test_core_theorem.py [PART]...
 
 The parts are honest, complete, library, empty, unclear, joined, apart, ready, functions, forged, unreadable, together,
-brought, conditions, stops, families, window and packages. They do not depend on each other.
+brought, conditions, stops, unseen, families, window and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
 false statement as proved: with an axiom, without the kernel, with replaced machine code, with a forged report, and with a
@@ -213,7 +213,7 @@ def complete(root):
                  "theorems/deep/Two.lean": "import theorems.One\ntheorem two : 2 = 2 := rfl\n"})
     shutil.copy(ROOT / "examples/auto/Count.hence", root)
     code, found, said = run(root, "--accept", "about_no_call")
-    need(code == 0 and found["status"] == "proved" and len(found["theorems"]) == 4, f"a finished project: {code}, {said}")
+    need(code == 0 and found["status"] == "accepted" and len(found["theorems"]) == 4, f"a finished project: {code}, {said}")
     code, found, said = run(root / "theorems/deep/Two.lean")
     need(code == 0 and [r["name"] for r in found["theorems"]] == ["two"], f"one file of a project: {code}, {said}")
 
@@ -264,7 +264,7 @@ def empty(root):
     need(code == 4 and [r["name"] for r in found["theorems"] if r["accepted"]] == ["never", "hidden"], f"two of three: {said}")
     code, found, said = run(root, *(y for x in empty_ for y in ("--accept", x)))
     human = "\n".join(core_theorem.show(found["theorems"], []))
-    need(code == 0 and found["status"] == "proved" and human.count("  ACCEPTED ") == human.count("proved, and --accept takes its conditions") == 3, f"all of them: {human}")
+    need(code == 0 and found["status"] == "accepted" and human.count("  ACCEPTED ") == human.count("proved only under the conditions below, which --accept takes") == 3, f"all of them: {human}")
     code, _, said = run(root, "--accept", "nobody")
     need(code == 1 and "there is no theorem of this name" in said, f"a name that no theorem has: {said}")
     code, found, said = run(root, search=0)
@@ -368,7 +368,7 @@ def ready(root):
     need(code == 3 and {x: r["status"] for x, r in rows.items()} == {x: status for x, (_, status) in pools.items()}, f"three pools: {said}")
     for x, r in rows.items():
         need(r["statement"] == f"NoArbitrage {x} first second" and r["ready"]["name"] == "NoArbitrage" and "has won none of them" in r["ready"]["says"], f"what a ready property says: {r}")
-        need(["a token moves exactly" in x for x in r["granted"]] == [True], f"what a ready property takes for granted: {r}")
+        need(["tokens are honest" in x for x in r["granted"]] == [True], f"what a ready property takes for granted: {r}")
     need("invariant first != second" in rows["Bare"]["errors"][0]["message"], f"a proposal: {rows['Bare']}")
     need(any(c["method"] == "back" for c in rows["RoundedUp"]["counterexample"]["calls"]), f"the trade that breaks it: {rows['RoundedUp']}")
     human = "\n".join(core_theorem.show(found["theorems"], []))
@@ -466,46 +466,127 @@ def families(root):
     print("theorems hold for contracts with others")
 
 
+# True by Fermat's theorem for the exponent 3. So no search finds a call that breaks it, and no solver proves it.
 UNCLEAR = """contract Unclear {
-  state a, b: uint256
-  invariant a * a * a + b * b * b + 7 != 33 * a * b + 5
-  external put(x: UInt, y: UInt) {
-    require x < 2^60 && y < 2^60 && x % 2 == 0 && y % 2 == 0
+  state a, b, c: uint256
+  invariant a == 0 || b == 0 || a * a * a + b * b * b != c * c * c
+  external put(x: UInt, y: UInt, z: UInt) {
+    require x < 2^60 && y < 2^60 && z < 2^62
     a = x
     b = y
+    c = z
+  }
+}
+"""
+
+
+# Its invariants look harmless. `back` rounds up, so somebody can take all of x while y stays, and the third line of them excludes that call.
+GUIDE = """interface ERC20 { transfer(to: address, amount: UInt): bool transferFrom(from: address, to: address, amount: UInt): bool }
+contract Rounded {
+  endpoint Coin using ERC20
+  state first, second: Coin
+  state x, y: uint256
+  invariant x == 0 || y > 0
+  invariant y == 0 || x > 0
+  invariant first != second
+  constructor(a: Coin, b: Coin) { require a != b first = a second = b }
+  external seed(a: UInt, b: UInt) {
+    require x == 0 && y == 0 && a > 0 && b > 0
+    receive a of first
+    receive b of second
+    x += a
+    y += b
+  }
+  external back(input: UInt) {
+    require y > 0
+    let out = (input * x + y + input - 1) / (y + input)
+    receive input of second
+    pay out of first
+    y += input
+    x -= out
+    return out
   }
 }
 """
 
 
 def conditions(root):
-    """A history has no call that would break an invariant of the source, so a theorem counts only if there is none: the engine shows
-    that, or a package does. Otherwise the report says so, or shows the call."""
-    write(root, {"Hidden.hence": (ROOT / "tests/core/theorems/HiddenLoss.hence").read_text(), "Unclear.hence": UNCLEAR, "Count.hence": (ROOT / "examples/auto/Count.hence").read_text(),
-                 "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in ("Hidden", "Unclear", "Count"))
-                 + "".join(f"theorem of{x} (h : Life {x}.spec) : h.me < 2^160 := h.born.self ▸ h.born.real.self\n" for x in ("Hidden", "Unclear", "Count"))
-                 + "theorem of_a_step {a b c m xs} (h : Hidden.Step a c m xs b) : a.apples = a.apples := rfl\n"})
-    code, found, said = run(root)
-    rows, sources = {r["name"]: r for r in found["theorems"]}, {x["contract"]: x for x in found["contracts"]}
-    need(code == 3 and {n: r["status"] for n, r in rows.items()} == {"ofHidden": "error", "ofUnclear": "conditional", "ofCount": "proved", "of_a_step": "error"}, f"three sources: {said}")
-    need({n: x["invariants"] for n, x in sources.items()} == {"Hidden": "broken", "Unclear": "open", "Count": "shown"}, f"what is known about the invariants: {said}")
-    need("calls buyApples" in sources["Hidden"]["counterexample"]["text"] and "line 12" in sources["Hidden"]["counterexample"]["text"], f"the call that breaks one: {sources['Hidden']}")
-    need(sources["Hidden"]["sourceSha256"] == core.digest((root / "Hidden.hence").read_bytes()), f"the source that was read: {sources['Hidden']}")
-    [only] = rows["ofUnclear"]["conditions"]
-    need(only["about"] == "invariants" and "put(uint256,uint256) in line 7 for the invariant in line 3" in only["says"], f"the invariant that nobody has shown: {only}")
-    human = "\n".join(core_theorem.show(found["theorems"], [], found["contracts"]))
-    need("ofHidden: a call breaks an invariant of Hidden, so nothing is proved, " in human and "Hidden: these calls break an invariant of the source" in human and
-         "Count: the engine has shown that every call keeps its invariants" in human, f"the report for people: {human}")
-    again = run(root)
-    # Only what nobody could decide is tried again.
-    need(again[:2] == (code, found) and [x.split()[5] for x in again[2].splitlines() if x.startswith("showing that every call of")] == ["Unclear"], f"the second run reads what is stored: {again[2]}")
-    # Another text is another source, although the theorems are the same.
-    hidden = (root / "Hidden.hence").read_text()
+    """A history has no call that breaks an invariant of the source, and none at a place without a clear meaning. So a theorem counts
+    only if there is no such call: the engine proves that, or a package does. Otherwise the report says so, or shows the call."""
+    samples = ROOT / "tests/core/theorems"
+    hidden = (samples / "HiddenLoss.hence").read_text()
     repaired = hidden.replace("(pay_ * 99 * appleStock + pearStock * 100 + pay_ * 99 - 1) / ", "pay_ * 99 * appleStock / ")
     need(repaired != hidden, "the payout that rounds up")
-    (root / "Hidden.hence").write_text(repaired)
-    code, found, said = run(root, "--accept", "ofUnclear", "--accept", "of_a_step")
-    need(code == 0 and {x["contract"]: x["invariants"] for x in found["contracts"]} == {"Hidden": "shown", "Unclear": "open", "Count": "shown"}, f"the repaired source: {said}")
+    sources = {"Hidden": hidden, "Unclear": UNCLEAR, "Count": (ROOT / "examples/auto/Count.hence").read_text(), "Rounded": GUIDE,
+               "Ghost": repaired.replace("contract HiddenLoss", "contract Ghost").replace("require a != p", "require a != p && a == p"),
+               **{x: (samples / f"{x}.hence").read_text() for x in ("Filled", "Swapped", "Apart")}}
+    write(root, {f"{x}.hence": text for x, text in sources.items()} | {
+        "Shop.hence": (ROOT / "examples/core/external/Shop.hence").read_text(), "Trusting.hence": (ROOT / "examples/core/external/TrustingShop.hence").read_text(),
+        "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in (*sources, "Trusting"))
+        + "".join(f"theorem of{x} (h : Life {x}.spec) : h.me < 2^160 := h.born.self ▸ h.born.real.self\n" for x in (*sources, "Trusting"))
+        + "theorem of_a_step {a b c m xs} (h : Hidden.Step a c m xs b) : a.apples = a.apples := rfl\n"})
+    code, found, said = run(root, search=20)
+    rows, known = {r["name"]: r for r in found["theorems"]}, {x["contract"]: x for x in found["contracts"]}
+    need(code == 3 and {n: r["status"] for n, r in rows.items()} == {
+        "ofHidden": "error", "of_a_step": "error", "ofRounded": "error", "ofCount": "proved", "ofApart": "proved", "ofTrusting": "proved",
+        **{f"of{x}": "conditional" for x in ("Unclear", "Ghost", "Filled", "Swapped")}}, f"the results: {said}")
+    need({n: x["invariants"] for n, x in known.items()} == {"Hidden": "broken", "Rounded": "broken", "Unclear": "open", "Filled": "open", "Swapped": "open",
+                                                          **{x: "shown" for x in ("Count", "Apart", "Ghost", "Trusting")}}, f"what is known about the sources: {said}")
+    for x, call, line in ("Hidden", "calls buyApples", 12), ("Rounded", "calls back", 7):
+        need(call in known[x]["counterexample"]["text"] and f"line {line}" in known[x]["counterexample"]["text"], f"the call that breaks an invariant: {known[x]}")
+    need(known["Hidden"]["sourceSha256"] == core.digest((root / "Hidden.hence").read_bytes()), f"the source that was read: {known['Hidden']}")
+    says = {n: {x["about"]: x["says"] for x in r["conditions"]} for n, r in rows.items() if r["conditions"]}
+    need({n: list(x) for n, x in says.items()} == {"ofUnclear": ["invariants"], "ofFilled": ["invariants"], "ofSwapped": ["invariants"], "ofGhost": ["history"]}, f"the conditions: {says}")
+    need("put(uint256,uint256,uint256) in line 8 may break the invariant in line 3" in says["ofUnclear"]["invariants"], f"the invariant that nobody has shown: {says}")
+    # Without the invariant this `?` could be anything. So the numbers against it say nothing, and the reader does not see them.
+    need("step(uint256) in line 8: a ? in the state" in says["ofFilled"]["invariants"] and "may break" not in says["ofFilled"]["invariants"] and not known["Filled"]["open"], f"a ? without a value: {says}")
+    need("blind(address,address) in line 17: two updates" in says["ofSwapped"]["invariants"] and "swap(" not in says["ofSwapped"]["invariants"], f"two updates that may meet: {says}")
+    need(says["ofGhost"]["history"] == f"{core_theorem.NOT_KNOWN}: no call of the constructor of Ghost succeeded, so there is nothing to start from", f"a contract that nobody can create: {says}")
+    need(rows["ofTrusting"]["granted"] == ["every answer to price() fulfils PositivePrice: 0 < price()"] and not rows["ofCount"]["granted"], f"an assumption: {rows['ofTrusting']}")
+    human = "\n".join(core_theorem.show(found["theorems"], [], found["contracts"]))
+    need("ofHidden: a call breaks an invariant of Hidden, so nothing is proved, " in human and "Hidden: these calls break an invariant of the source" in human and
+         "Count: the engine has shown that every call keeps the invariants" in human and "takes for granted: every answer to price()" in human, f"the report for people: {human}")
+    need(known["Apart"]["native"] and known["Apart"]["solvers"] and "Apart: the engine has shown that every call keeps the invariants, so the histories leave none out. This rests on" in human,
+         f"what the theorem about a source rests on: {known}")
+    again = run(root, search=20)
+    need(again[:2] == (code, found) and "leave no call out" not in again[2], f"the second run reads what is stored: {again[2]}")
+    # Files of the user can write into the same folder. What lies there counts only after the audit, and only for the source that it is about.
+    [cache] = [x for x in core_theorem.kept(root.resolve()).glob("sure/*") if (x / "Source.hence").read_text() == UNCLEAR]
+    [other] = [x for x in core_theorem.kept(root.resolve()).glob("sure/*") if (x / "Source.hence").read_text() == sources["Count"]]
+    for forge in (lambda: None), (lambda: [shutil.copy(x, cache) for x in other.glob("HenceSure_*.olean")]):
+        record = json.loads((cache / "record.json").read_text())
+        (cache / "record.json").write_text(json.dumps(record | {"joined": {"sure": True}}))
+        forge()
+        code, found, said = run(root, search=20)
+        row = next(r for r in found["theorems"] if r["name"] == "ofUnclear")
+        need(code == 3 and row["status"] == "conditional" and "the check of it failed" in row["conditions"][0]["says"], f"a forged record: {row}")
+    shutil.rmtree(cache)
+    # Another text is another source, although the theorems are the same.
+    write(root, {"Hidden.hence": repaired, "Rounded.hence": GUIDE.replace("input * x + y + input - 1", "input * x")})
+    code, found, said = run(root, *(y for x in ("ofUnclear", "ofFilled", "ofSwapped", "ofGhost", "of_a_step") for y in ("--accept", x)), search=20)
+    need(code == 0 and found["status"] == "accepted" and {x["contract"] for x in found["contracts"] if x["invariants"] == "open"} == {"Unclear", "Filled", "Swapped"}, f"the repaired sources: {said}")
+
+
+def unseen(root):
+    """`h.gain` counts 0 for tokens that the contract mints. So a statement that is proved and false about people is no result by itself.
+    A token in another field can be the same one, as long as the source does not exclude it for the whole history."""
+    minter = (ROOT / "tests/core/theorems/ordinary/ShareMinter.hence").read_text()
+    apart_ = minter.replace("  invariant issued", "  invariant share != coin\n  invariant issued").replace("    share = token", "    require token != money\n    share = token")
+    later = apart_.replace("  external buy", "  external change(next: Share) {\n    require next != coin\n    share = next\n  }\n\n  external buy")
+    sources = {"Minter": minter, "Apart": apart_.replace("ShareMinter", "Apart"), "Later": later.replace("ShareMinter", "Later")}
+    write(root, {f"{x}.hence": text for x, text in sources.items()} | {
+        "theorems/Gain.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in sources)
+        + "".join(f"theorem {n} (h : Life {c}.spec) (G : Group) : h.gain G {t} ≤ 0 := by auto_hence\n" for n, c, t in (
+            ("shares", "Minter", "h.now.share"), ("coins", "Minter", "h.now.coin"), ("wei", "Minter", "ether"),
+            ("others", "Apart", "h.now.coin"), ("its_own", "Apart", "h.now.share"), ("later", "Later", "h.now.coin")))
+        + "theorem any (h : Life Minter.spec) (G : Group) (t : Address) (_ : t ≠ ether) : h.gain G t ≤ 0 := by auto_hence\n"})
+    code, found, said = run(root)
+    rows = {x["name"]: x for x in found["theorems"]}
+    need(code == 4 and {n: (r["status"], [x["about"] for x in r["conditions"]]) for n, r in rows.items()} ==
+         {n: ("conditional", ["gain"]) for n in ("shares", "coins", "its_own", "later", "any")} | {n: ("proved", []) for n in ("wei", "others")}, f"a gain that does not see minted shares: {said}")
+    need("ShareMinter.buy calls share.mint in line 21" in rows["shares"]["conditions"][0]["says"], f"the call that counts as 0: {rows['shares']}")
+    need(rows["coins"]["conditions"][0]["says"].startswith("coin and share are different tokens. ShareMinter.buy calls share.mint in line 21"), f"a field that can hold the same token: {rows['coins']}")
+    need(run(root, *(y for x in ("shares", "coins", "its_own", "later", "any") for y in ("--accept", x)))[0] == 0, "taken conditions")
 
 
 TICKETS = """contract Tickets {
@@ -722,7 +803,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, together=together, brought=brought, conditions=conditions, stops=stops, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, together=together, brought=brought, conditions=conditions, stops=stops, unseen=unseen, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.

@@ -1,7 +1,10 @@
 import Hence.Core.Tactic.Trust
+import Hence.Core.Spec.Export
 import Hence.Core.Theory.Deployed
+import Hence.Core.Theory.Stuck
 import Hence.Core.Theory.Takes
 import Hence.Core.Theory.Together
+import Hence.Core.Theory.Uncounted
 
 /-!
 Looks at the compiled theorems of a user. Lean has run code of the user's files
@@ -412,6 +415,27 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
     -- What the proof uses does not matter here, only what the theorem says.
     let says := closure env info.type.getUsedConstants.toList isMine
     let together := says.contains ``Spec.Together
+    -- What `gain` does not see of the tokens that the statement speaks of.
+    let words := says.toList.filter fun m => !isMine m && (granted env (mkConst m)).any (·.startsWith "tokens are honest")
+    let texts := info.type :: says.toList.filterMap fun m => if isMine m then (env.find? m).bind (·.value? (allowOpaque := true)) else none
+    let (tokens,anyToken) := gainTokens words.contains isMine texts
+    let mut unseen := #[]
+    if anyToken || !tokens.isEmpty then
+      for (spec,source) in sources do
+        unless about.contains spec do continue
+        let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | throwError "{source} is not a text"
+        let .ok p := Spec.parse text | throwError "{source} cannot be read"
+        for u in uncounted p do
+          let named := fun f => spec.getPrefix ++ `State ++ fieldName f
+          let same := anyToken || match u.field with
+            | none => true
+            | some f => tokens.contains (named f)
+          -- Another field can hold the same token, unless the source excludes it.
+          let others := if same then [] else tokens.filter fun t =>
+            !(p.tables.any fun g => named g.name == t && u.field.any (apart p · g.name))
+          if same || !others.isEmpty then
+            unseen := unseen.push <| Json.mkObj [("spec",toString spec),("within",u.within),("line",u.line),("method",u.method),("field",toJson u.field),
+              ("others",toJson (others.map (·.getString!)))]
     -- A definition of the user can have a name that looks like one of the engine, and it can say anything.
     let own := says.toArray.filter fun m => isMine m && !m.isInternalDetail && !(sources.any fun (spec,_) => belongs spec m) && match env.find? m with
       | some (.defnInfo _) | some (.inductInfo _) | some (.opaqueInfo _) | some (.axiomInfo _) => true
@@ -436,15 +460,20 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
     let ready ← match ← ready env info.type with
       | some (n,says) => pure (Json.mkObj [("name",n.componentsRev.head!.toString (escape := false)),("says",says)])
       | none => pure .null
-    let row : List (String × Json) := [("name",toString (files.user n)),("module",toString module),
-      ("ready",ready),("granted",toJson (granted env info.type)),
+    -- That the histories of a source leave no call out, see `hence_sure`.
+    let sure := match info.type with
+      | .app (.const ``Spec.Sure _) (.const spec _) => if sources.any (·.1 == spec) then toJson (toString spec) else .null
+      | _ => .null
+    let row : List (String × Json) := [("sure",sure),("name",toString (files.user n)),("module",toString module),
+      ("ready",ready),("granted",toJson (granted env info.type)),("unseen",.arr unseen),
       ("statement",statement.pretty 110),("open",open_),("refuted",refuted),("together",together),("waits",.arr waits.toArray),("uses",.arr own.toArray),("about",toJson (about.map toString)),
       ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
       ("axioms",.arr (other.map fun (a,why,type) => .mkObj [("name",toString a),("why",why),("statement",type)]))]
     rows := rows.push (.mkObj (row ++ deployed))
   let read ← sources.mapM fun (spec,source) => do
     let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | throwError "{source} is not a text"
-    return Json.mkObj [("spec",toString spec),("text",text)]
+    let assumes := match Spec.parse text with | .ok p => p.assumesJson | .error _ => .null
+    return Json.mkObj [("spec",toString spec),("text",text),("assumes",assumes)]
   return .mkObj [("theorems",.arr rows),("sources",.arr read.toArray)]
 
 /-- What the theorems say and rest on. `results` are those of the user's modules whose theorems are listed, and `certificate` is a

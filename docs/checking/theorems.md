@@ -309,7 +309,7 @@ A statement can use definitions of your own. The report names each of them with 
 
 ### Conditions
 
-There are three kinds of conditions.
+There are four kinds of conditions.
 
 **No history is known that meets all premises.** If the premises contradict each other, the theorem is true and says nothing about the contract:
 
@@ -321,9 +321,13 @@ The same happens if nobody can create the contract, because its constructor alwa
 
 **The statement names something that the contract does not have**, such as `c.method = "burn"` for a token without `burn`.
 
-**An invariant of the source was not shown.** A history contains only calls that keep all invariants. If a method can break one, no theorem says anything about that call. So Hence shows for each method that it keeps the invariants, and stores the result until you change the contract. If this does not succeed, the report names the method and the invariant. The package of the contract shows it too, so the condition falls away with `--package`.
+**The contract calls a method of a token that `h.gain` does not count.** `h.gain` counts `transfer` and `transferFrom`. If the contract mints shares for somebody, `h.gain G h.now.shares` does not see it, so the report names each such call. The same condition appears if another field of the contract could hold the same token. It falls away if an invariant says that the two fields differ, such as `coin != shares`, and only the constructor sets them.
 
-If you know why a condition holds, take it with `--accept` and the name of the theorem. The report repeats it, and the exit code no longer counts it:
+**Calls may be missing in the histories.** A history contains only calls that keep all invariants. If a method can break one, no theorem says anything about that call. The same holds for a call that writes one entry of a table twice, and for a `?` that gets its value from the invariants. So Hence proves for each contract that no call is missing, and stores the result until you change the source. If this does not succeed, the report names the method, the line and the reason. The package of the contract shows it too, so the condition falls away with `--package`.
+
+A contract with an `assumption` is different. The report repeats it under `takes for granted`, and every theorem holds only as long as no answer of the other contract breaks it.
+
+If you know why a condition holds, take it with `--accept` and the name of the theorem. The report repeats it and still does not call the theorem proved, but the exit code no longer counts it:
 
 ```sh unrun
 hence theorem --accept never

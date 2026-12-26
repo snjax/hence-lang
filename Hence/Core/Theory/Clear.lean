@@ -94,6 +94,28 @@ def unclear (p : Core.Spec) : List (String × String) :=
     else if (m.body.scan []).isSome then none
     else some (entry,if m.body.only then "a ? asks for the only solution" else "two updates may meet in one entry")
 
+/-- The line of the first `?` that gets its value from the invariants. -/
+def Body.blank : Body → Option Nat
+  | .stop | .ret _ => none
+  | .step n _ s rest => if s.known then rest.blank else some n
+  | .branch _ _ yes no rest => yes.blank <|> no.blank <|> rest.blank
+  | .inline _ _ _ _ body rest => body.blank <|> rest.blank
+
+/-- `scan` with the line of the step where it stops. -/
+def Body.halt (seen : Seen) : Body → Except Nat (Seen × Seen)
+  | .stop => .ok (seen,[])
+  | .ret _ => .ok ([],seen)
+  | .step n _ s rest => match s.scan seen with | some x => rest.halt x | none => .error n
+  | .branch _ _ yes no rest => do
+    let (a,b) := (← yes.halt seen,← no.halt seen)
+    let d ← rest.halt (a.1 ++ b.1)
+    return (d.1,a.2 ++ b.2 ++ d.2)
+  | .inline _ _ _ _ body rest => do let a ← body.halt seen; rest.halt (a.1 ++ a.2)
+
+/-- Where a method is not clear. Only for a report. -/
+def Method.unclearAt (m : Method) : Option Nat :=
+  m.body.blank <|> match m.body.halt [] with | .error n => some n | .ok _ => none
+
 /-- The updates are among those noted, and none of them clash. -/
 structure Frame.Noted (seen : Seen) (f : Frame) : Prop where
   plain : Plain f.updates = true

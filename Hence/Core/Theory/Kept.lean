@@ -55,7 +55,11 @@ elab "hence_sure " s:term : command => do
   let env ← getEnv
   let missing := entries.zipIdx.filter fun (_,i) => !env.contains (kept i)
   let open_ := [("missing",toJson (missing.map (·.1))),
-    ("unclear",.arr ((Spec.unclear p).map fun (x,why) => .mkObj [("entry",.str x),("why",.str why)]).toArray),("even",.bool (Spec.even p))]
+    -- `free` marks an entry whose `?` can have any value as long as the invariants do not say more. Without them nothing against it counts.
+    ("unclear",.arr ((Spec.unclear p).map fun (x,why) =>
+      let m := (Spec.allEntries p).lookup x |>.map (·.2)
+      .mkObj [("entry",.str x),("why",.str why),("line",toJson (m.bind (·.unclearAt))),("free",.bool (m.any (!·.body.known)))]).toArray),
+    ("even",.bool (Spec.even p))]
   let name := root e ++ `sure
   let row ← if !missing.isEmpty || !Spec.known p || !Spec.even p then pure (("sure",Json.bool false) :: open_)
     else try

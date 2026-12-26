@@ -1,0 +1,25 @@
+// The group pays nothing and gets shares, but `h.gain` counts 0 for tokens that the contract mints.
+contract ShareMinter {
+  interface Shares {
+    mint(to: address, amount: UInt): bool
+    transfer(to: address, amount: UInt): bool
+  }
+  endpoint Share using Shares
+  state share: Share
+  state coin: Share
+  state issued: UInt
+  invariant issued <= 2^200
+
+  constructor(token: Share, money: Share) {
+    share = token
+    coin = money
+  }
+
+  external buy(amount: UInt) {
+    require issued + amount <= 2^200
+    issued += amount
+    require call share.mint(caller, amount)
+  }
+
+  abi { view totalIssued = issued }
+}

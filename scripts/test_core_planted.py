@@ -120,8 +120,9 @@ def main():
             need(code == 1 and "exists" in said, f"a build does not take a package that is there: {code}, {said}")
             code, _, said = run(where, "prove", f"{up}Properties.hence", "--package", f"{up}Taking", "--json")
             need(code == 3 and "increase(uint256)" in said, f"a property of a wrong package in {where.name}: {code}, {said}")
-            for package, wanted in ("Taking", 3), ("Count", 0):
-                code, _, said = run(where, "theorem", up or ".", "--search", "0", "--package", f"{up}{package}", "--json")
+            # Without a package the engine shows that the histories of the source are complete, in files of its own.
+            for package, wanted in ("Taking", 3), ("Count", 0), (None, 0):
+                code, _, said = run(where, "theorem", up or ".", "--search", "10", *(["--package", f"{up}{package}"] if package else []), "--json")
                 need(code == wanted and (code == 0 or "increase(uint256)" in said), f"a theorem for {package} in {where.name}: {code}, {said}")
             need(not trace.exists(), f"a planted file has run in {where.name}: {trace.exists() and trace.read_text()}")
             print(f"nothing planted counts: {where.name}", flush=True)
