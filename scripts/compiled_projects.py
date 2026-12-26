@@ -2,13 +2,15 @@
 """Contracts of real projects: the bytes that stand on the chain, with what their compiler said about them.
 
     compiled_projects.py fetch [NAME ...]       gets them into ~/.cache/hence/projects (HENCE_PROJECTS names another folder)
+    compiled_projects.py fetch --again [NAME ...]   the same, also for those that are there already
     compiled_projects.py list                   what is there, with compiler, size and licence
     compiled_projects.py add NAME ADDRESS       gets one more contract of Ethereum and writes it into the list
 
 tests/compiled/projects.json has for each one the address, the licence that its source names, and the digest of its runtime.
 The repository has neither the sources nor the bytes, since most of them are under other licences than Hence. They come from
 sourcify.dev, which compiled the sources again and found the same code. A folder has the form of tests/compiled:
-runtime.hex, creation.hex, build.json, and the sources. All of it is data of strangers: nothing in it is run."""
+runtime.hex, creation.hex, build.json, and the sources. creation.hex is the code alone. `arguments` in build.json is what
+the creation on the chain had behind it, in hexadecimal digits: the arguments of the constructor. All of it is data of strangers: nothing in it is run."""
 import argparse
 import hashlib
 import json
@@ -46,6 +48,11 @@ def stored(name, said):
     """Writes the folder of a contract and returns its line for the list."""
     c, code, made = said["compilation"], said["runtimeBytecode"], said["creationBytecode"] or {}
     runtime, creation = (x.removeprefix("0x") for x in (code["onchainBytecode"], made.get("onchainBytecode") or ""))
+    # The transaction of the creation carries the arguments of the constructor behind the code.
+    arguments = ((made.get("transformationValues") or {}).get("constructorArguments") or "0x").removeprefix("0x")
+    if not creation.endswith(arguments):
+        raise RuntimeError(f"{name}: the arguments do not stand behind the creation code")
+    creation = creation[:len(creation) - len(arguments)]
     out = said.get("stdJsonOutput") or {}
     path, contract = c["fullyQualifiedName"].rsplit(":", 1)
     of = (out.get("contracts") or {}).get(path, {}).get(contract, {}).get("evm", {})
@@ -68,7 +75,7 @@ def stored(name, said):
         "contract": name, "build": f"{c['compiler']}-{c['compilerVersion']}", "language": c["language"],
         "compiler": {"name": c["compiler"], "version": c["compilerVersion"]}, "settings": c["compilerSettings"],
         "sources": {str(v["id"]): k for k, v in order} or {"0": path}, "abi": said["abi"], "methods": methods,
-        "storageLayout": said.get("storageLayout"), "runtime": part(code), "creation": part(made),
+        **({"arguments": arguments} if creation else {}), "storageLayout": said.get("storageLayout"), "runtime": part(code), "creation": part(made),
         "origin": {"chain": 1, "address": said["address"], "match": old}}, separators=(",", ":")) + "\n")
     for i, (path, text) in enumerate(sorted(said["sources"].items())):
         # The path comes from strangers. Only its last part is used, behind a number.
@@ -83,6 +90,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=("fetch", "list", "add"))
     parser.add_argument("names", nargs="*")
+    parser.add_argument("--again", action="store_true")
     a = parser.parse_args()
     known = json.loads(LIST.read_text())["contracts"] if LIST.exists() else {}
     if a.action == "add":
@@ -98,7 +106,7 @@ def main():
     bad = 0
     for name in a.names or known:
         line, there = known[name], PLACE / name / "runtime.hex"
-        if a.action == "fetch" and not there.exists():
+        if a.action == "fetch" and (a.again or not there.exists()):
             stored(name, answer(line["address"]))
             time.sleep(1)
         fits = there.exists() and hashlib.sha256(bytes.fromhex(there.read_text())).hexdigest() == line["runtimeSha256"]

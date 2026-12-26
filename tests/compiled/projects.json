@@ -9,6 +9,14 @@
    "runtimeBytes": 7608,
    "runtimeSha256": "484d716b4aea55e49084146144ceafccc92f747dfcb2f49f74b698f42fe9c23c"
   },
+  "CompoundEther": {
+   "address": "0x4Ddc2D193948926D02f9B1fE9e1daa0718270ED5",
+   "contract": "CEther",
+   "compiler": "solc 0.5.8+commit.23d335f2",
+   "licence": "not named",
+   "runtimeBytes": 19629,
+   "runtimeSha256": "5b883cd2234f79475a140807df82e9e3faee02b4bb35d032b0810705152ad78b"
+  },
   "CrvUSD": {
    "address": "0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E",
    "contract": "crvUSDStablecoin",
@@ -24,6 +32,14 @@
    "licence": "AGPL-3.0",
    "runtimeBytes": 7904,
    "runtimeSha256": "5ce810033426a017721777f241665c27bdd4663ca8a1c27558b4b372a1731f4e"
+  },
+  "MasterChef": {
+   "address": "0xc2EdaD668740f1aA35E4D8f227fB8E17dcA888Cd",
+   "contract": "MasterChef",
+   "compiler": "solc 0.6.12+commit.27d51765",
+   "licence": "not named",
+   "runtimeBytes": 7269,
+   "runtimeSha256": "0a859c09ebc1c505ae79d39be385e3a8a0be2b4c3dbcdac74ab5ddd0c648008c"
   },
   "Morpho": {
    "address": "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",

@@ -1,0 +1,72 @@
+// Wrapped ether, 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 on Ethereum: one token for each wei that somebody has paid in.
+contract WETH9 {
+  entity Holder(who: address) { balance: uint256 }
+  relation allowance(address, address): uint256
+  state name: String[32]
+  state symbol: String[32]
+  state decimals: uint8
+
+  event Approval(indexed address, indexed address, uint256)
+  event Transfer(indexed address, indexed address, uint256)
+  event Deposit(indexed address, uint256)
+  event Withdrawal(indexed address, uint256)
+
+  constructor() {
+    name = "Wrapped Ether"
+    symbol = "WETH"
+    decimals = 18
+  }
+
+  external payable deposit() {
+    Holder(caller).balance += msg.value
+    emit Deposit(caller, msg.value)
+  }
+
+  // The code does the same for every selector that it does not know. The language cannot say that yet.
+  receive() {
+    Holder(caller).balance += msg.value
+    emit Deposit(caller, msg.value)
+  }
+
+  external withdraw(amount: uint256) {
+    require Holder(caller).balance >= amount
+    Holder(caller).balance -= amount
+    send(caller, amount)
+    emit Withdrawal(caller, amount)
+  }
+
+  external approve(spender: address, amount: uint256): bool {
+    allowance(caller, spender) = amount
+    emit Approval(caller, spender, amount)
+    return true
+  }
+
+  transition move(giver: Holder, taker: Holder, amount: UInt) {
+    require giver.balance >= amount
+    // An allowance of 2^256 - 1 has no end, and nobody needs one for his own tokens.
+    if giver != caller && allowance(giver, caller) != 2^256 - 1 {
+      require allowance(giver, caller) >= amount
+      allowance(giver, caller) -= amount
+    }
+    giver.balance -= amount
+    taker.balance += amount
+    emit Transfer(giver, taker, amount)
+  }
+
+  external transfer(to: Holder, amount: uint256): bool {
+    move(Holder(caller), to, amount)
+    return true
+  }
+
+  external transferFrom(from: Holder, to: Holder, amount: uint256): bool {
+    move(from, to, amount)
+    return true
+  }
+
+  external view totalSupply(): uint256 = self.balance
+  external view name() = name
+  external view symbol() = symbol
+  external view decimals() = decimals
+  external view balanceOf(who: Holder) = who.balance
+  external view allowance(owner: address, spender: address) = allowance(owner, spender)
+}

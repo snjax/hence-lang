@@ -3515,6 +3515,36 @@ private def keyOf (rest : Expr) : MetaM Bool := lambdaBoundedTelescope rest 1 fu
   return (body.find? fun e => e.getAppNumArgs == 2 && (e.getAppFn.isFVar || e.isAppOf ``Spec.Update.mk) &&
     ((e.appArg!.listLit?).any fun (_,ks) => ks.contains x)).isSome
 
+/-- The places of the state `s` that the facts and the goal mention, and those
+that the method is about to change. -/
+def mentioned (g : MVarId) (s : FVarId) : MetaM (Array (Expr × List Expr)) := g.withContext do
+  let hits ← IO.mkRef (#[] : Array (Expr × List Expr))
+  let place := fun (table keys : Expr) => do
+    if let some ks ← listLit? keys then
+      unless (← hits.get).contains (table,ks) do hits.modify (·.push (table,ks))
+  let visit := fun (e : Expr) => e.forEach fun e => do
+    if e.hasLooseBVars then return
+    if e.getAppNumArgs == 2 && e.getAppFn == .fvar s then place (e.getArg! 0) (e.getArg! 1)
+    else if e.isAppOfArity ``Spec.Update.mk 3 then place (e.getArg! 0) (e.getArg! 1)
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do visit (← instantiateMVars d.type)
+  visit (← instantiateMVars (← g.getType))
+  hits.get
+
+/-- No call comes here, and the invariants say so once it is known which of the places in the context are one. The code of
+others tests sums that an invariant bounds, and it can do so before it looks for a reason of the specification. -/
+private partial def unreached (k : Known) (g : MVarId) (valid s : FVarId) (splits : Nat := 3) : TacticM Unit := do
+  let xs ← mentioned g s
+  let some (a,b) ← undecided g xs
+    | let some (g,_) ← invariants k g (.fvar valid) (.fvar s) xs | return
+      arith (← lastly g true)
+  if splits == 0 then throwError "too many keys that may be one"
+  let (yes,no) ← g.byCases (← g.withContext <| mkEq a b)
+  unless ← dead? no.mvarId do unreached k no.mvarId valid s (splits-1)
+  unless ← dead? yes.mvarId do
+    let some (σ,y) ← identified yes.mvarId yes.fvarId | throwError "cannot identify the keys {a} and {b}"
+    unreached k y (σ.get valid).fvarId! (σ.get s).fvarId! (splits-1)
+
 /-- Follows the flow of the specification along one path of the code. -/
 partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0) (tested := false) :
     TacticM Unit := do
@@ -3641,6 +3671,8 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
           let next ← saveState
           saved.restore
           if (← observing? do arith (← lastly (← g.exfalso) true)).isSome then return
+          saved.restore
+          if (← observing? do unreached k (← g.exfalso) valid s).isSome then return
           next.restore
         for g in gs do same g
         return ← follow k (← unanswered all) valid s seen
@@ -3661,6 +3693,8 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
       let saved ← saveState
       before.restore
       if (← observing? do arith (← lastly (← g.exfalso) false)).isSome then return
+      before.restore
+      if (← observing? do unreached k (← g.exfalso) valid s).isSome then return
       saved.restore
     for g in gs do same g
   else if f.isAppOfArity ``Spec.choice 3 then
@@ -4260,22 +4294,6 @@ private def later_ (k : Known) (g : MVarId) (σ later valid s : FVarId) : MetaM 
   let (sub,xs,g) ← g.withContext <| g.generalizeHyp #[{expr := state, xName? := `s}] hyps
   let #[s] := xs | throwError "later"
   return (g,(sub.get h).fvarId!,s)
-
-/-- The places of the state `s` that the facts and the goal mention, and those
-that the method is about to change. -/
-def mentioned (g : MVarId) (s : FVarId) : MetaM (Array (Expr × List Expr)) := g.withContext do
-  let hits ← IO.mkRef (#[] : Array (Expr × List Expr))
-  let place := fun (table keys : Expr) => do
-    if let some ks ← listLit? keys then
-      unless (← hits.get).contains (table,ks) do hits.modify (·.push (table,ks))
-  let visit := fun (e : Expr) => e.forEach fun e => do
-    if e.hasLooseBVars then return
-    if e.getAppNumArgs == 2 && e.getAppFn == .fvar s then place (e.getArg! 0) (e.getArg! 1)
-    else if e.isAppOfArity ``Spec.Update.mk 3 then place (e.getArg! 0) (e.getArg! 1)
-  for d in ← getLCtx do
-    unless d.isImplementationDetail do visit (← instantiateMVars d.type)
-  visit (← instantiateMVars (← g.getType))
-  hits.get
 
 /-- What is known about these numbers alone excludes every value. -/
 private def nowhere (g : MVarId) (these : Array Expr) : MetaM Bool := do

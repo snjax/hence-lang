@@ -1,0 +1,16 @@
+// Two texts that the constructor writes.
+contract Named {
+  state name: String[32]
+  state motto: String[64]
+  state maker: address
+
+  constructor() {
+    name = "Wrapped Ether"
+    motto = "One ether in, one token out, at any time"
+    maker = caller
+  }
+
+  external view name() = name
+  external view motto() = motto
+  external view maker() = maker
+}
