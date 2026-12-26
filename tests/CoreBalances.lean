@@ -130,3 +130,9 @@ open Lean in
 #eval show CoreM Unit from do
   for a in (← collectAxioms ``gain_true) ++ (← collectAxioms ``gain_all) ++ (← collectAxioms ``gain_listed) ++ (← collectAxioms ``gain_balances) ++ (← collectAxioms ``sale) do
     unless [``propext,``Classical.choice,``Quot.sound].contains a || (a.toString.splitOn "native_decide").length > 1 do throwError "{a}"
+
+/-! An empty list of `gaps` is what the law of conservation asks for, also for a contract that lets others in while it waits. -/
+/-- info: 'Hence.Core.Spec.Life.clear' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Life.clear
+/-- info: 'Hence.Core.Spec.Life.clear_any' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Life.clear_any
