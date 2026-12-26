@@ -104,6 +104,9 @@ CASES = {
         "the constructor leaves a place empty": ("start", "0 MLOAD", "0"),
         "the specification changes the field": CHANGED,
         "the code reads the other field": ("code", "?rate 0 SSTORE", "?rate POP ?token 0 SSTORE"),
+        # The runtime has zeros where the field stands. A copy of the code that covers the field must not read them: here the
+        # method reverts unless the rate is zero, which the specification does not say.
+        "a copy of the code that covers a field": ("code", "?rate 0 SSTORE STOP", ":r ?rate 0 SSTORE 32 @r 2 ADD 0 CODECOPY 0 MLOAD @fail JUMPI STOP"),
         "the code before the metadata goes on": ("code", "0 SSTORE STOP", "0 SSTORE"),
         "the code goes on where another contract runs": ("code", "0 SSTORE STOP", "0 SSTORE @more JUMP :more 0 0 0 0 CALLER GAS DELEGATECALL POP STOP")}),
     "behind": Case(BEHIND, b"", {
