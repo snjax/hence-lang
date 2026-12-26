@@ -20,6 +20,17 @@ class Unsaid(Exception):
     """The language or this program has no words for it."""
 
 
+def constant(head, words, apart):
+    """The text that these words of the storage hold, or None. Vyper keeps the length APART from the first bytes."""
+    if not isinstance(head, int) or not all(isinstance(w, int) for w in words):
+        return None
+    data = b"".join(w.to_bytes(32, "big") for w in words)
+    if not apart:
+        data, head = (data, head >> 1) if head & 1 else (head.to_bytes(32, "big")[:31], (head & 255) >> 1)
+    text = data[:head]
+    return text.decode() if len(text) == head and text.isascii() and text.decode().isprintable() and not set(text) & set(b'"\\\\') else None
+
+
 def plain(n):
     """A number as people write it."""
     if n >= 1 << 16:
@@ -308,6 +319,8 @@ class Path:
             case "timestamp":
                 return "now"
             case "selfbalance":
+                return "self.balance"
+            case "balance" if x[2] == ("self",):
                 return "self.balance"
             case "replyword" if (w := self.answer(x)):
                 return w[0]
@@ -600,11 +613,31 @@ class Draft:
     def method(self, m, tree):
         self.current = m["name"][:1].upper()+m["name"][1:]
         self.outputs = [x for o in m["outputs"] for x in self.flat(o)]
-        body = self.whole(tree, self.arguments(m)[0])
+        body = self.text(m, tree) or self.whole(tree, self.arguments(m)[0])
         view = "view " if m.get("stateMutability") in ("view", "pure") else "payable " if m.get("stateMutability") == "payable" else ""
         outs = [self.typed(o["type"]) for o in self.outputs]
         head = f"  external {view}{m['name']}({', '.join(self.arguments(m)[1])})" + (f": {outs[0]}" if len(outs) == 1 else f": ({', '.join(outs)})" if outs else "")
         return [f"{head} {{", *body, "  }"]
+
+    def text(self, m, tree):
+        """The body of a view that reads one string of the storage and nothing else. Its loops are not read, so the comparison
+        with the code has to tell whether it shows the string as it is."""
+        if m.get("stateMutability") != "view" or [o["type"] for o in m["outputs"]] not in (["string"], ["bytes"]):
+            return None
+        todo, slots, p = [tree], [], Path(self, self.arguments(m)[0])
+        while todo:
+            b = todo.pop()
+            if any(x[0] != "read" or x[2][0] != "load" for x in b.steps):
+                return None
+            todo += [y for y in b.end if isinstance(y, Block)]
+        for _, _, slot, _ in families.accesses(tree):
+            slots.append(families.match(self.tables, slot, self.way))
+        whole = {(t["name"], keys) for found, keys in slots for t in found if "of" not in t}
+        parts = {(t["of"], keys[:-1]) for found, keys in slots for t in found if "of" in t}
+        if len(whole) != 1 or not parts <= whole:
+            return None
+        (name, keys), = whole
+        return [f"    return {p.name(next(t for t in self.tables if t['name'] == name), keys)}  // the loops are not read, compare with the code"]
 
     def receive(self, tree):
         self.current, self.outputs = "Receive", []
@@ -714,7 +747,7 @@ class Draft:
                 data = self.words(pieces, 0, len(plainly))
                 args = [p.say(rest.pop(0) if i["indexed"] else data.pop(0), kind(i["type"])) for i in e["inputs"]]
                 out.append(f"{pad}emit {e['name']}({', '.join(args)})")
-            elif x[0] == "read" and x[2][0] == "extcodesize" or x[0] == "read" and x[2][0] == "selfbalance" and not p.answers:
+            elif x[0] == "read" and x[2][0] == "extcodesize" or x[0] == "read" and (x[2][0] == "selfbalance" or x[2][0] == "balance" and x[2][2] == ("self",)) and not p.answers:
                 pass        # a condition shows it
             elif x[0] == "call" and x[2][0] in ("call", "staticcall"):
                 self.ask(p, x, pad, out)
@@ -827,8 +860,20 @@ class Draft:
         out, last = [], {}
         for slot, value in p.stores:
             last[slot] = value
+        texts, parts = {}, {}
         for slot, value in last.items():
             found, keys = p.tables(slot)
+            for t in found:
+                if "of" in t:
+                    parts.setdefault(t["of"], []).append(value)
+                elif t["type"].startswith(("string", "bytes", "String", "Bytes")) and t["type"][5:6] in ("", "g", "["):
+                    texts[t["name"]] = value
+        said = {k: constant(v, parts.get(k, ()), bool(self.build.get("compiler", {}).get("name") == "vyper")) for k, v in texts.items()}
+        for slot, value in last.items():
+            found, keys = p.tables(slot)
+            if said.get(name := found[0].get("of", found[0]["name"])) is not None:
+                out += [f'{pad}{p.name(found[0], keys)} = "{said[name]}"']*("of" not in found[0])
+                continue
             for t in found:
                 out += self.update(p, t, keys, slot, value, pad)
                 self.meet(p, t, value)
@@ -917,7 +962,7 @@ def draft(build, trees, tables, way, constructor=None, lifted=None):
         out += ["}", ""]
     out.append(f"contract {build.get('contract') or 'Lifted'} {{")
     out += [f"  endpoint {name} using {name}Methods" for name in faces]
-    done = set()
+    done, tables = set(), [t for t in tables if "of" not in t]       # the words of a string belong to it
     for t in tables:
         base, _, last = t["name"].partition(".")
         if (base, t["keys"]) in done:

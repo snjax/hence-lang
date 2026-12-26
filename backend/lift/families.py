@@ -136,7 +136,7 @@ def solidity(layout):
                 walk(name, 0, 0, t["base"], base[0], base[1] + (("list", -(-size//32)),), keys + ("uint256",))
         elif t["encoding"] == "bytes":      # up to 31 bytes stand beside the length, more of them behind the hash
             out.append(dict(name=name, type=t["label"], offset=slot, shift=0, bits=256, root=root, steps=steps, keys=keys))
-            out.append(dict(name=f"{name}_words", type="bytes32", offset=0, shift=0, bits=256, root=base[0], steps=base[1] + (("list", 1),), keys=keys + ("uint256",)))
+            out.append(dict(name=f"{name}_words", type="bytes32", offset=0, shift=0, bits=256, root=base[0], steps=base[1] + (("list", 1),), keys=keys + ("uint256",), of=name))
         elif "members" in t:
             for m in t["members"]:
                 walk(f"{name}.{m['label']}", slot+int(m["slot"]), m["offset"], m["type"], root, steps, keys)
@@ -201,7 +201,7 @@ def vyper(layout):
         elif kind.startswith(("String[", "Bytes[")):        # the length and then the bytes
             out.append(dict(name=name, type=kind, offset=slot, shift=0, bits=256, root=root, steps=steps, keys=keys))
             root, steps = (root, steps + field(slot+1)) if steps else (root+slot+1, steps)
-            out.append(dict(name=f"{name}_words", type="bytes32", offset=0, shift=0, bits=256, root=root, steps=steps + (("row", 1, slots(kind)-1),), keys=keys + ("uint256",)))
+            out.append(dict(name=f"{name}_words", type="bytes32", offset=0, shift=0, bits=256, root=root, steps=steps + (("row", 1, slots(kind)-1),), keys=keys + ("uint256",), of=name))
         else:       # a name with a capital letter is a struct if it takes several slots, and a contract otherwise
             out.append(dict(name=name, type="address" if n == 1 and kind.isidentifier() and kind[0].isupper() else kind, offset=slot, shift=0, bits=256,
                             root=root, steps=steps, keys=keys, slots=n))
@@ -366,6 +366,7 @@ def tables(build, trees, way):
     for t in out:       # a struct with a single word that nobody splits is a contract
         if t.get("near") and t["name"] == t["near"]+".0" and sum(u.get("near") == t["near"] for u in out) == 1:
             t.update(name=t["near"], type="address")
+    strings(out, build, trees)
     named = set()
     for x, z, bits, name, type, kinds, by in getters(build, trees):
         if x[0] != "load":
@@ -383,6 +384,32 @@ def tables(build, trees, way):
                 base, _, last = name.partition(".")
                 t.update(name=(t.get("near") or base) + (f".{last}" if last else ""), type=type, keys=kinds)
     return out
+
+
+def strings(tables, build, trees):
+    """A view that returns one string shows which of the tables that only the code knows are its length and its words."""
+    for m in build.get("abi", []):
+        signature = f"{m.get('name')}({','.join(i['type'] for i in m.get('inputs', ()))})"
+        if m.get("type") != "function" or [o["type"] for o in m["outputs"]] not in (["string"], ["bytes"]) or signature not in trees:
+            continue
+        slots = [slot for kind, _, slot, _ in accesses(trees[signature]) if kind == "load"]
+        head = match(tables, slots[0])[0] if slots else []
+        if len(head) != 1 or not head[0].get("found") or (head[0]["shift"], head[0]["bits"]) != (0, 256) and any(t is not head[0] and place(t) == place(head[0]) for t in tables):
+            continue
+        head, rest = head[0], [t for slot in slots for t in match(tables, slot)[0]]
+        rest = list({id(t): t for t in rest if t is not head}.values())
+        behind = head["steps"] + field(head["offset"]) if head["steps"] else (), head["root"] + (0 if head["steps"] else head["offset"])
+        if any(not t.get("found") or t["type"] == "address" or not (
+                (t["steps"], t["root"], t["offset"]) == (behind[0] + (("list", 1),), behind[1], 0) or t["steps"] == head["steps"] and
+                0 < t["root"] + t["offset"] - head["root"] - head["offset"] <= len(rest)) for t in rest):
+            continue
+        head.update(name=m["name"], type=m["outputs"][0]["type"], shift=0, bits=256, keys=tuple(i["type"] for i in m["inputs"]))
+        for t in rest:
+            t.update(name=f"{m['name']}_words" + (f"_{t['root'] + t['offset'] - head['root'] - head['offset']}" if t["steps"] == head["steps"] else ""), type="bytes32", of=m["name"])
+
+
+def place(t):
+    return t["root"], t["steps"], t["offset"]
 
 
 # Values that the constructor puts into the code
