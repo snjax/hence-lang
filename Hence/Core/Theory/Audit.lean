@@ -181,6 +181,98 @@ def addAll (files : Files) : MetaM Unit := do
   for n in first do
     if let some c := files.constants[n]? then describe n c
 
+/-! ### What the reader sees
+
+Lean prints neither instances nor many types, so a text can look like one statement and mean another. The text is read again here, where no
+instance, notation or macro of the files exists, and compared with the statement. -/
+
+/-- The instances that cannot make a text mean something else: the view of a source and the contracts of a common history, which the words are
+checked for, and those with at most one value, such as a proof or `Decidable`. -/
+def instances (files : Files) : MetaM Unit := do
+  for (n,c) in files.constants.toList do
+    if !c.isAxiom && (← getEnv).contains n then
+      -- Lean's functions do not know every recursor, see `look`. Such a type belongs to no instance.
+      let harmless ← try forallTelescopeReducing c.type fun _ t => do
+          let some k := t.getAppFn.constName? | return false
+          return [``Spec.Model,``Spec.Family,``Decidable].contains k || isClass (← getEnv) k && (← isProp t)
+        catch _ => pure false
+      if harmless then addInstance n .global (eval_prio default)
+
+/-- The ways to print a statement, each with more than the one before. The last ones have every instance and every type. -/
+def ways : List (Options → Options) :=
+  let whole := fun (o : Options) => (pp.deepTerms.set o true) |> (pp.maxSteps.set · 10000000)
+  let types := fun o => (((whole o).setBool `pp.coercions.types true).setBool `pp.funBinderTypes true).setBool `pp.letVarTypes true
+  let numbers := fun o => (types o).setBool `pp.numericTypes true
+  let analyzed := fun o => (numbers o).setBool `pp.analyze true
+  -- Without `x.f`, because a file can define a word under the name that this notation prints.
+  let explicit := fun o => (((types o).setBool `pp.explicit true).setBool `pp.proofs true).setBool `pp.fieldNotation false
+  [whole,types,numbers,analyzed,explicit,fun o => (explicit o).setBool `pp.notation false]
+
+/-- A statement as the reader sees it. -/
+structure Shown where
+  text : String
+  /-- With every instance and every type, if the text alone would be read as something else. -/
+  full : Option String := none
+  /-- One of the two is the statement, as this program has found it. -/
+  same : Bool
+  deriving Inhabited
+
+/-- A text cannot contain names that belong to one file only, or that Lean has made for a variable. Here a private name is a variable with the
+name that the user has given to it. It is no instance that Lean could find by itself, so a text that hides one does not come back. -/
+def readable (files : Files) (statement : Expr) (k : Expr → MetaM Shown) : MetaM Shown := do
+  let hidden := statement.getUsedConstants.filter fun n => files.constants.contains n && isPrivateName n
+  let hidden ← hidden.filterMapM fun n => do
+    let some info := (← getEnv).find? n | return none
+    -- With the levels of a universe it stays as it is.
+    return if info.levelParams.isEmpty then some (n,(files.user n).eraseMacroScopes,info.type) else none
+  let rec clean (known : List (Name × Expr)) (e : Expr) : Expr := match e with
+    | .const n _ => (known.lookup n).getD e
+    | .app f a => .app (clean known f) (clean known a)
+    | .lam x d b i => .lam x.eraseMacroScopes (clean known d) (clean known b) i
+    | .forallE x d b i => .forallE x.eraseMacroScopes (clean known d) (clean known b) i
+    | .letE x t v b n => .letE x.eraseMacroScopes (clean known t) (clean known v) (clean known b) n
+    | .mdata _ b => clean known b
+    | .proj t i b => .proj t i (clean known b)
+    | e => e
+  withLocalDeclsDND (hidden.map fun (_,x,t) => (x,t)) fun xs => do withLCtx (← getLCtx) #[] do
+    k (clean (hidden.toList.map (·.1) |>.zip xs.toList) statement)
+
+/-- Whether this text, read again, is the statement. Two terms that Lean unfolds into one another say the same. -/
+def comesBack (levels : List Name) (text : String) (statement : Expr) : MetaM Bool := do
+  let .ok stx := Parser.runParserCategory (← getEnv) `term text | return false
+  let go : Elab.TermElabM Bool := Elab.Term.withLevelNames levels <| Elab.Term.withoutErrToSorry do
+    let e ← Elab.Term.elabTermEnsuringType stx (mkSort 0)
+    Elab.Term.synthesizeSyntheticMVarsNoPostponing
+    let e ← instantiateMVars e
+    if e.hasExprMVar || e.hasSyntheticSorry then return false
+    withTransparency .instances <| isDefEq e statement
+  -- It costs the same everywhere, and a text that takes longer counts as one that did not come back.
+  withTheReader Core.Context (fun c => {c with maxHeartbeats := 400000000}) <| withOptions (synthInstance.maxHeartbeats.set · 200000) <|
+    withCurrHeartbeats <| tryCatchRuntimeEx (withoutModifyingState go.run') fun _ => return false
+
+def shownAs (files : Files) (levels : List Name) (statement : Expr) : MetaM Shown := readable files statement fun statement => do
+  let mut texts := #[]
+  for (way,i) in ways.zipIdx do
+    let text := (← withOptions way (ppExpr statement)).pretty 110
+    texts := texts.push text
+    if ← comesBack levels text statement then
+      return if i < 4 then {text, same := true} else {text := texts[1]!, full := some text, same := true}
+  return {text := texts[1]!, full := texts[4]?, same := false}
+
+/-- Whether each specification in `e` is one that `known` accepts, or stands for any, as a variable. `none` of these is one that a theorem
+says to exist, for example, and nobody can look into its source. -/
+def knownSpecs (known : Name → Bool) (e : Expr) : MetaM Bool := do
+  let good ← IO.mkRef true
+  Meta.forEachExpr e fun x => do
+    if x.isSort || x.isForall || x.isLit then return
+    unless (← try isProof x catch _ => pure true) do
+      if (← try inferType x catch _ => pure x).consumeMData.isConstOf ``Core.Spec then
+        match x.consumeMData.getAppFn with
+        | .fvar _ | .lam .. => pure ()
+        | .const n _ => unless known n do good.set false
+        | _ => good.set false
+  good.get
+
 /-! ### Their grounds -/
 
 /-- The recursors that the compiler does not know. It handles those of propositions, which leave nothing to compute.
@@ -324,7 +416,7 @@ def ground (isMine : Name → Bool) (done : IO.Ref Done) (a : Name) : MetaM Grou
 def look (env : Environment) (n : Name) : Option ConstantInfo := env.find? n <|> env.constants.find? n
 
 /-- Everything that the types and values of these constants mention. -/
-partial def closure (env : Environment) (roots : List Name) (isMine : Name → Bool) : Std.HashSet Name := go {} roots
+partial def closure (env : Environment) (roots : List Name) (isMine : Name → Bool) (proofs : Bool := true) : Std.HashSet Name := go {} roots
 where
   go (seen : Std.HashSet Name) : List Name → Std.HashSet Name
     | [] => seen
@@ -335,7 +427,8 @@ where
       match look env n with
       | none => go seen rest
       | some info =>
-        let used := info.type.getUsedConstants ++ ((info.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]
+        let value := if info.isTheorem && !proofs then none else info.value? (allowOpaque := true)
+        let used := info.type.getUsedConstants ++ (value.map (·.getUsedConstants)).getD #[]
         -- What a structure says stands in its constructor.
         let parts := match info with | .inductInfo i => i.ctors | _ => []
         go seen (used.toList ++ parts ++ rest)
@@ -552,13 +645,12 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
       | .solver => solved := solved.push a
       | .sorry => open_ := true
       | .other why => other := other.push (a,why,toString (← ppExpr (← getConstInfo a).type))
-    let statement ← ppExpr info.type
     let used := closure env [n] isMine
     -- Whatever an import has made stands in the namespace of the source, such as the relation of one method.
     let belongs := fun (spec : Name) (m : Name) => m != n && spec.getPrefix.isPrefixOf m
     let about := (sources.filter fun (spec,_) => used.toList.any (belongs spec)).map (·.1)
     -- What the proof uses does not matter here, only what the theorem says.
-    let says := closure env info.type.getUsedConstants.toList isMine
+    let says := closure env info.type.getUsedConstants.toList isMine (proofs := false)
     let together := says.contains ``Spec.Together
     -- What `gain` does not see of the tokens that the statement speaks of.
     let words := says.toList.filter fun m => !isMine m && (granted env (mkConst m)).any (·.startsWith "tokens are honest")
@@ -576,15 +668,20 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
     let ours := says.toArray.filter isMine
     let own := ours.filter fun m => !made m && match look env m with
       | some (.defnInfo _) | some (.inductInfo _) | some (.opaqueInfo _) => true
+      -- What a theorem says can decide what a word means, for example the word that it says to exist.
+      | some (.thmInfo _) => true
       | some (.axiomInfo _) => !axioms.contains m
       | _ => false
-    -- What is neither made by an import nor listed: proofs, the axioms that `rests` counts, and parts of a type, whose type is listed with them.
+    -- What is neither made by an import nor listed: the axioms that `rests` counts, and parts of a type, whose type is listed with them.
     let parts := ours.filter fun m => !made m && match look env m with
-      | some (.thmInfo _) | some (.ctorInfo _) | some (.recInfo _) => true
+      | some (.ctorInfo _) | some (.recInfo _) => true
       | some (.axiomInfo _) => axioms.contains m
       | _ => false
     let accounted := Json.mkObj [("all",ours.size),("made",(ours.filter made).size),("listed",own.size),("parts",parts.size)]
-    let own := own.toList.map fun m => Json.mkObj [("name",toString (files.user m)),("module",toString (home.getD m .anonymous)),("engine",(files.user m).getRoot == `Hence)]
+    let own ← own.toList.mapM fun m => return Json.mkObj [
+      ("says",toJson (← (match look env m with | some (.thmInfo i) => return some (← ppExpr i.type).pretty | _ => pure none : MetaM (Option String)))),
+      ("name",toString (files.user m)),("module",toString (home.getD m .anonymous)),("engine",(files.user m).getRoot == `Hence),
+      ("like",toJson (([`Hence.Core.Spec,`Hence.Core.Theory,`Hence.Core].map (· ++ .mkSimple (files.user m).getString!)).find? env.contains |>.map toString))]
     -- A view that the files have made can show every field under the name of another one.
     let given := info.type :: (says.toList.filter fun m => isMine m && !made m).flatMap content
     let foreign := (read.flatMap (·.others.filter says.contains)).map files.user ++
@@ -594,6 +691,9 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
     let named := (sources.filter fun (spec,_) => says.contains spec).map (·.1)
     let handmade := given.any fun e => e.getUsedConstants.any fun m => !isMine m && givesSpec env m
     let anyone := anySpec info.type
+    let specs ← try given.allM (knownSpecs fun m => isMine m || givesSpec env m) catch _ => pure false
+    -- What an import has made has no row, and nobody reads it.
+    let statement : Shown ← if made n then pure {text := "", same := false} else shownAs files info.levelParams info.type
     let strings := (given.flatMap strings).eraseDups
     let waits := if !open_ then [] else (direct.filter fun m => m != n && used.contains m).map fun m =>
       Json.mkObj [("name",toString (files.user m)),("module",toString (home.getD m .anonymous))]
@@ -619,8 +719,8 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
       | _ => .null
     let row : List (String × Json) := [("sure",sure),("name",toString (files.user n)),("module",toString module),
       ("ready",ready),("granted",toJson (granted env info.type)),("gaps",.arr missed),
-      ("statement",statement.pretty 110),("open",open_),("refuted",refuted),("together",together),("waits",.arr waits.toArray),("uses",.arr own.toArray),("foreign",toJson (foreign.map toString)),
-      ("words",accounted),("contract",contract),("named",toJson (named.map toString)),("handmade",handmade),("anyone",anyone),("strings",toJson strings),
+      ("statement",statement.text),("full",toJson statement.full),("same",statement.same),("made",made n),("open",open_),("refuted",refuted),("together",together),("waits",.arr waits.toArray),("uses",.arr own.toArray),("foreign",toJson (foreign.map toString)),
+      ("words",accounted),("contract",contract),("named",toJson (named.map toString)),("handmade",handmade),("specs",specs),("anyone",anyone),("strings",toJson strings),
       ("unclear",given.any (·.hasSorry)),("met",met),("gains",gains.length),("spoken",words.length),
       ("rests",Json.mkObj [("all",axioms.size),("logic",logics),("native",native.size),("solvers",solved.size)]),("about",toJson (about.map toString)),
       ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
@@ -657,6 +757,7 @@ unsafe def main (modules results : List Name) (certificate : Option Name) : IO J
     let words ← (sources files.constants.get? (files.constants.toList.map (·.1))).mapM fun (spec,source) => IO.asTask (compare files env spec source)
     let check : MetaM Json := do
       addAll files
+      instances files
       report files results (certificate.map fun _ => `Certificate.verified) (← words.mapM fun t => IO.ofExcept t.get)
     return (← check.run'.toIO context {env}).1
   return .arr rows.toArray

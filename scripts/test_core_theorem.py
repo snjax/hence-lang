@@ -2,7 +2,7 @@
 
     python3 -B scripts/test_core_theorem.py [PART]...
 
-The parts are honest, complete, library, empty, unclear, joined, apart, ready, small, late, functions, forged, silent, unreadable, missing, together,
+The parts are honest, complete, library, empty, unclear, joined, apart, ready, small, late, functions, forged, silent, disguised, unreadable, missing, together,
 brought, conditions, stops, unseen, words, forms, families, window and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
@@ -288,7 +288,7 @@ def silent(root):
         not_proved("--accept", lambda rows, read_: None, None, ("kept", "gained"), "--accept", "kept", "--accept", "gained")
         core_theorem.CHECKS[0] = checks[0]
         # An answer that is missing is no empty answer. These fields decide, and the others only describe.
-        for field in "open", "refuted", "axioms", "rests", "words", "uses", "foreign", "contract", "handmade", "strings", "unclear", "granted", "met", "gaps", "spoken", "gains", "named", "about":
+        for field in "open", "refuted", "axioms", "rests", "same", "specs", "full", "words", "uses", "foreign", "contract", "handmade", "strings", "unclear", "granted", "met", "gaps", "spoken", "gains", "named", "about":
             # A theorem without a gain needs no answer about gains, and one that names its source needs none about the others.
             not_proved(f"no answer for {field}", lambda rows, read_: [r.pop(field) for r in rows], None, ("gained",))
         for field in "compared", "text", "sha", "asks", "version", "assumes":
@@ -303,6 +303,24 @@ def silent(root):
             not_proved("no place", lambda rows, read_: None)
         finally:
             core_theorem.placed = placed
+        # What a condition is made of. Without a part of it the condition stays, or the report says that the check gave no answer.
+        gap = write(root / "gap", {"Look.hence": (ROOT / "tests/core/theorems/words/Look.hence").read_text(), "theorems/Look.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
+                    "hence_import Look from \"../Look.hence\"\ntheorem looks (h : Life Look.spec) (G : Group) : h.gain G h.now.coin = h.gain G h.now.coin := rfl\n"})
+        audits.clear()
+        code, whole = said(gap)
+        whole = [c for c in whole["looks"]["conditions"] if c["about"] == "gain"]
+        need(code == 4 and whole, f"a transfer that is a view: {whole}")
+        for field in next(r["gaps"][0] for r in audits["theorems"][0] if r["name"] == "looks"):
+            def less(folders, *args):
+                rows, read_, why = once(folders, *args)
+                for x in (x for r in rows for x in r["gaps"]) if "HenceSure_All" not in args else ():
+                    del x[field]
+                return rows, read_, why
+            core_theorem.audited = less
+            code, rows = said(gap)
+            left = [c for c in rows["looks"]["conditions"] if c["about"] in ("gain", "check")]
+            need(code == 4 and (left == whole or any(c["says"].startswith(core_theorem.NOT_SHOWN) for c in left)), f"a condition without {field}: {code}, {rows}")
+        core_theorem.audited = once
         # The search can say what it wants. An example counts if Lean has accepted it.
         write(root / "forged", {"Count.hence": (root / "Count.hence").read_text(), "theorems/Impossible.lean": IMPOSSIBLE})
         audits.clear()
@@ -315,12 +333,52 @@ def silent(root):
     print("not proved: every theorem for which one check has no answer")
 
 
+def disguised(root):
+    """Words that mean something else than they seem to. The report names each of them, whatever its own name is, and prints a statement whole."""
+    folder, deep = ROOT / "tests/core/theorems/disguised", 80
+    write(root, {f"theorems/{x.name}": x.read_text() for x in folder.iterdir()} | {"words/Pair.hence": (folder.parent / "words/Pair.hence").read_text(),
+        "theorems/Deep.lean": "import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from \"Count.hence\"\ntheorem deep (h : Life Count.spec) : "
+        + "".join(f"(h.now.n = {i} ∨ " for i in range(1000, 1000 + deep)) + "h.me = h.me" + ")" * deep + " := by repeat (first | exact rfl | apply Or.inr)\n",
+        # The specification is one that a theorem says to exist.
+        "theorems/Own.lean": "import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from \"Count.hence\"\ntheorem some_ : ∃ p : Hence.Core.Spec, p = p := ⟨Count.spec, rfl⟩\ntheorem nobody (h : Life (Classical.choose some_)) : h.me = h.me := rfl\n"
+        # It is printed like the life of the engine.
+        "abbrev Count.spec.Life : Prop := True\ntheorem own : Count.spec.Life := trivial\ntheorem real (h : Life Count.spec) : h.me = h.me := rfl\n"})
+    code, found, said = run(root, search=0)
+    need(found and not found["errors"], f"disguises: {code}, {said}")
+    rows = {(Path(r["file"]).stem, r["name"]): r for r in found["theorems"]}
+    named = {k: [u["name"] for u in r["uses"]] for k, r in rows.items()}
+    need(named["Underscore", "forged"] == ["_le"] and named["Private", "forged"] == ["mine"] and "zero" in named["OwnZero", "forged"], f"the words of a file: {named}")
+    need(all(named[k] for k in rows if k[0] == "Named"), f"every instance is named: {named}")
+    gain = {k: [c["says"] for c in r["conditions"] if c["about"] == "gain"] for k, r in rows.items()}
+    need(gain["OwnZero", "forged"] and all(any("coin.transfer" in x for x in gain[k]) for k in (("OwnZero", "fixed"), ("OwnZero", "forged"), ("Spelled", "normal"))), f"a token that looks like ether: {gain}")
+    need(all(gain["Spelled", x] and not any("names no source" in y for y in gain["Spelled", x]) for x in ("unfolded", "alone", "summed", "law", "through")), f"other forms of a gain: {gain}")
+    text = " ".join(rows["Deep", "deep"]["statement"].split())
+    need("⋯" not in text and all(f"h.now.n = {i} ∨" in text for i in range(1000, 1000 + deep)), f"a long statement: {text}")
+    [life] = rows["Own", "own"]["uses"]
+    need(life["like"] == "Hence.Core.Spec.Life" and "Count.spec.Life, a definition of this project and not Hence.Core.Spec.Life, " in "\n".join(core_theorem.show([rows["Own", "own"]], [])), f"a life that is none: {life}")
+    real = rows["Own", "real"]
+    need(real["statement"].startswith("∀ (h : Count.spec.Life)") and "Life Count.spec)" in real["full"], f"a life that is printed like another word: {real}")
+    # What Lean does not print. The full form is the statement, and it stands in the report.
+    full = {name: rows["Inline", name]["full"] for name in ("letLe", "atLe", "atPlus", "minus", "chosen", "inFin")}
+    parts = {"letLe": "=> True", "atLe": "=> True", "atPlus": "HAdd.mk", "minus": "Nat.sub", "chosen": "Classical.choose", "inFin": "Fin "}
+    need(all(full[n] and part in full[n] for n, part in parts.items()), f"what is not printed: {full}")
+    need(": Fin 6)" in rows["Inline", "inFin"]["statement"], f"the type of a number: {rows['Inline', 'inFin']}")
+    need(all(rows[k]["full"] for k in rows if k[0] in ("Named", "Private", "Underscore")), f"an instance of the file: {rows}")
+    need(all(not rows[k]["full"] for k in (("Spelled", "normal"), ("Deep", "deep"), ("Macro", "fine"))), f"an honest statement: {rows}")
+    need(not any(c["about"] == "text" for r in rows.values() for c in r["conditions"]), f"each statement comes back in one of its forms: {rows}")
+    [limit] = rows["Behind", "small"]["uses"]
+    need(limit["name"] == "limit" and "q" in limit["says"], f"a theorem behind a word: {limit}")
+    need(code == 3 and rows["Macro", "made"]["status"] == "open" and rows["Macro", "made"]["line"] == 7, f"a theorem that a macro has made: {code}, {rows['Macro', 'made']}")
+    need(any("speaks about a source" in c["says"] for c in rows["Own", "nobody"]["conditions"]), f"a specification that only exists: {rows['Own', 'nobody']}")
+    print("named: every word that is not the one of the engine")
+
+
 def reading():
     """The small reader of Lean's text finds imports and theorems where Lean finds them."""
     need(core_theorem.imports(FIRST) == ["Hence.Theory", "lemmas.Words"], "imports of a file with comments")
     need(core_theorem.imports("module\npublic import A.B\nimport all C -- import D\n/- import E -/\nimport «F»\ndef x := 1\nimport G") == ["A.B", "C", "F"], "all forms of an import")
     text = "/-- a\nb -/\n@[simp, foo [x]]\nprivate theorem t : 1 = 1 := rfl\nhence_import X\nopen A in theorem u : 2 = 2 := rfl\n"
-    need([core_theorem.written(text, *at) for at in ((1, 0), (4, 0), (5, 0), (6, 10))] == [True, True, False, True], "a theorem behind comments and attributes")
+    need([core_theorem.written(text, *at) for at in ((1, 0), (4, 0), (5, 0), (6, 10))] == ["theorem", "theorem", "part", "theorem"], "a theorem behind comments and attributes")
     text = "import A\nnamespace B.C\n/-- theorem no : -/\n@[simp, foo]\nprivate theorem t (x : Nat) : 1 = 1 := rfl\nsection\nlemma u: 2=2 := rfl\nend\nend B.C\n/- theorem\n theorem z -/\ntheorem v{n} : 1=1\nopen A in theorem w : 1=1 := rfl\nset_option a 1 in\ntheorem x : 1=1 := rfl"
     need(core_theorem.declared(text) == [("B.C.t", 5), ("B.C.u", 7), ("v", 12), ("w", 13), ("x", 15)], f"the theorems of a text: {core_theorem.declared(text)}")
 
@@ -1276,6 +1334,14 @@ def packages(root):
     [row] = found["theorems"]
     [left] = [c["says"] for c in row["conditions"] if c["about"] == "invariants"]
     need(code == 4 and row["packages"][0]["holds"] and left.startswith("the histories contain every call that Other allows"), f"a package for one of two contracts: {said}")
+    # The same with a contract whose code can be replaced. The condition about it stays.
+    replaced = write(root / "replaced", {"TotalBelow.hence": (below / "TotalBelow.hence").read_text(), "Replaced.hence": (ROOT / "tests/core/theorems/words/Replaced.hence").read_text(), "theorems/Two.lean":
+                     'import Hence.Theory\nopen Hence.Core Spec\nhence_import TotalBelow from "../TotalBelow.hence"\nhence_import Replaced from "../Replaced.hence"\n'
+                     "theorem two (h : Life TotalBelow.spec) (g : Life Replaced.spec) : h.me = h.me ∧ g.me = g.me := ⟨rfl, rfl⟩\n"})
+    code, found, said = run(replaced, "--package", root / "Below")
+    [row] = found["theorems"]
+    need(code == 4 and row["packages"][0]["holds"] and [c["says"] for c in row["conditions"] if c["about"] in ("code", "invariants")] == ["nobody replaces the code of Replaced, because other code can do anything"],
+         f"a package beside a contract whose code can be replaced: {said}")
     # Somebody can replace the code of this one, so its history does not end with this package.
     sign = write(root / "later", {"Sign.hence": (ROOT / "tests/core/small/Sign.hence").read_text(), "theorems/Sign.lean":
                  'import Hence.Theory\nopen Hence.Core Spec\nhence_import Sign from "../Sign.hence"\ntheorem same (h : Life Sign.spec) : h.me = h.me := rfl\n'})
@@ -1425,7 +1491,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, unreadable=unreadable, missing=missing, together=together, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, disguised=disguised, unreadable=unreadable, missing=missing, together=together, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.

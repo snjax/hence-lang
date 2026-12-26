@@ -152,8 +152,14 @@ def ending(text, object_):
     return f"{text[:at]}import {PROJECT} {text[at:]}\nhence_compiled {core.quote(str(object_))}\n"
 
 
+# The commands of the engine that make theorems. A command of the user can have a similar name.
+ENGINE = ["compiled", "duties", "empty", "import", "invariants", "keeps", "meets", "refute", "sure", "together"]
+PART = r"(?:def|abbrev|structure|inductive|class|instance|mutual|refute|hence_(?:" + "|".join(ENGINE) + r"))\b"
+
+
 def written(text, line, column):
-    """The declaration that begins here stands in the file as a theorem. Commands of the engine make theorems too."""
+    """What stands in the file where Lean has made a theorem: "theorem", "part" for a definition or a command of the engine, which make theorems
+    of their own, or "command" for anything else, such as a macro of the user."""
     at = blank(text, sum(len(x) + 1 for x in text.split("\n")[:line-1]) + column)
     while text.startswith("@[", at):
         depth = 0
@@ -163,8 +169,14 @@ def written(text, line, column):
                 at = blank(text, m.end())
                 break
         else:
-            return False
-    return re.compile(r"(?:(?:private|protected|public|noncomputable|unsafe|nonrec)\s+)*(?:theorem|lemma)\b").match(text, at) is not None
+            return "command"
+    begins = re.compile(r"(?:(?:private|protected|public|local|scoped|noncomputable|partial|unsafe|nonrec)\s+)*(?:(theorem|lemma)\b|" + PART + ")").match(text, at)
+    if begins:
+        return "theorem" if begins[1] else "part"
+    # A field of a structure that is a statement is a theorem for Lean. It stands inside of the command.
+    lines = text.splitlines()
+    first = lines[command(lines, line)[0] - 1] if line <= len(lines) else ""
+    return "part" if re.match(r"(?:@\[[^\]]*\]\s*)*(?:\w+\s+)*?" + PART, first) else "command"
 
 
 class Module:
@@ -870,8 +882,7 @@ def sure(project, name, text, version, prove, seconds, jobs):
 
 
 def other_code(x, version, place):
-    """The conditions of a theorem about a contract with versions. What happens after an upgrade is in no history, also not in that of a
-    package: it is the package of this code."""
+    """The conditions of a theorem about a contract with versions. What happens after an upgrade is in no history."""
     if y := version["replaced"]:
         yield dict(about="code", says=f"nobody replaces the code of {x}, because other code can do anything", places=[f"{y['method']} replaces it, {place(y['line'])}"], helps=None)
     if y := version["from"]:
@@ -900,7 +911,7 @@ def search(project, seconds, jobs):
     found, against = {}, []
     for m in placed(project) if seconds else []:
         module = m["module"]
-        rows = [(r["open"], r["name"]) for r in m["rows"] if not r["unclear"] and module in texts and written(texts[module], r["line"], r["column"])]
+        rows = [(r["open"], r["name"]) for r in m["rows"] if not r["unclear"] and module in texts and written(texts[module], r["line"], r["column"]) != "part"]
         if not rows:
             continue
         # A history that breaks a theorem stays true, also if the next search is shorter.
@@ -1079,6 +1090,13 @@ def its_statement(x):
     return CONFIRMED if x.r["unclear"] is False and x.place["unclear"] is False else [fault(x.r, UNCLEAR)] if x.r["unclear"] is True or x.place["unclear"] is True else None
 
 
+def its_text(x):
+    """The text of the statement, read by Lean without the files, is the statement. Lean prints neither instances nor many types, and what looks like
+    `n ≤ 5` can say something else. Then the report has the full form too, and that one is the statement."""
+    same = x.r["same"]
+    return CONFIRMED if same is True else [dict(about="text", says="it says what its text says. Read again, the text is another statement or none, so compare it with the full form")] if same is False else None
+
+
 def its_words(x):
     """Every definition behind the statement is that of the engine, or what an import has made of a source, or it is listed."""
     r, words = x.r, x.r["words"]
@@ -1091,7 +1109,8 @@ def what_it_is_about(x):
     """It names a source, or speaks about no contract, or about every contract without a name."""
     if x.r["handmade"] is not False:
         return [] if x.r["handmade"] is not True or x.r["foreign"] else [fault(x.r, "it speaks about a specification that hence_import has not made, so no source stands behind it")]
-    return CONFIRMED if x.sources or x.r["contract"] is False or x.r["anyone"] is True else None
+    # A specification that a theorem only says to exist has no source that anybody could look into.
+    return CONFIRMED if x.r["specs"] is True and (x.sources or x.r["contract"] is False or x.r["anyone"] is True) else None
 
 
 def its_names(x):
@@ -1127,19 +1146,29 @@ def its_source(x, name):
     return CONFIRMED if source["compared"] is True and source["sha"] == core.digest(source["text"].encode()) else None
 
 
+def carried(x, name):
+    """The package of this contract has shown what the last three checks ask: its runtime code is the same at the end of every history, and every
+    successful call stands in it. The package says nothing about another contract of the theorem."""
+    return (x.r["name"], x.r["module"], name) in x.carried
+
+
 def its_constructor(x, name):
+    if carried(x, name):
+        return CONFIRMED
     asks = x.r["read"][name]["asks"]
     return [fault(x.r, f"{x.at(name)(y['line'])}: {y['why']}") for y in asks] or (CONFIRMED if asks == [] else None)
 
 
 def its_invariants(x, name):
-    if (x.r["name"], x.r["module"], name) in x.carried:
-        return CONFIRMED    # every successful call of the bytecode is in the life of this contract
+    if carried(x, name):
+        return CONFIRMED
     kept = x.kept[x.r["read"][name]["sha"]]
     return {"shown": CONFIRMED, "open": [dict(about="invariants", says=not_kept(kept, x.at(name)))] if kept["invariants"] == "open" else None}.get(kept["invariants"])
 
 
 def its_code(x, name):
+    if carried(x, name):
+        return CONFIRMED
     version = x.r["read"][name]["version"]
     found = list(other_code(x.contract(name), version, x.at(name)))
     return found or (CONFIRMED if version["replaced"] is None and version["from"] is None else None)
@@ -1150,6 +1179,7 @@ always, on_contracts = lambda x: True, lambda x: x.sources != []
 CHECKS = [
     ("the proof is complete and rests on no axiom", always, its_proof),
     ("the statement has no error", always, its_statement),
+    ("the text shown is the statement", always, its_text),
     ("every word of the statement is known", always, its_words),
     ("it speaks about a source of the project, or about none", always, what_it_is_about),
     ("a history meets its premises", on_contracts, its_history),
@@ -1215,14 +1245,25 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
                     x.late = x.late or "the check of what it rests on did not end"
             _, first, texts = audits[0]
             places = {(m["module"], r["name"]): {k: r[k] for k in ("line", "column", "last", "doc", "unclear", "texts")} for m in placed(project) for r in m["rows"]}
-            theorems = [r | {k: v for k, v in place.items() if k != "unclear"} | {"place": place} for r in first if (place := places.get((r["module"], r["name"])))
-                        and written(project.modules[r["module"]].text, place["line"], place["column"])]
+            theorems, more = [], []
+            for r in first:
+                place = places.get((r["module"], r["name"])) or dict(line=1, column=0, last=0, doc=None, unclear=False, texts=[])
+                by = written(project.modules[r["module"]].text, place["line"], place["column"]) if place["last"] else "part"
+                row = r | {k: v for k, v in place.items() if k != "unclear"} | {"place": place, "by": by}
+                if by != "part":
+                    # An import can stand behind a macro too.
+                    theorems += [row] if r.get("made") is not True else []
+                elif r.get("made") is not True and (r.get("open") is not False or r.get("axioms") != []):
+                    more.append(row)
+            # Lean and the engine make theorems too, and nobody reads them. One without a proof is said, except as a part of a theorem that says it.
+            theorems += [r for r in more if not any(r["module"] == t["module"] and r["name"].startswith(t["name"] + ".") and (t.get("open") is not False or t.get("axioms") != [])
+                                                    for t in theorems)]
             # Every successful call of the bytecode is in the life of the contract, so no call can hide behind an invariant there. A theorem can
             # speak about other contracts too, and the package says nothing about them.
             carried = {(y["name"], y["module"], y.get("carries")) for _, a, _ in audits for y in a if y.get("deployed") is True}
 
             def unread(r):
-                return r["place"]["unclear"] or r.get("unclear") or any(x["kind"] == "me" for x in r.get("gaps", ()))
+                return r["place"]["unclear"] or r.get("unclear") or any(x.get("kind") == "me" for x in r.get("gaps", ()))
 
             def named(r):
                 """The sources that a theorem names, or that its proof uses."""
@@ -1272,7 +1313,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
         conditions, wrong = judged(x)
         broken = [kept_[sha] for spec in x.sources if (r["name"], r["module"], spec) not in carried and (sha := r["read"][spec].get("sha")) in kept_ and kept_[sha]["invariants"] == "broken"]
         faults = faults_in(r)
-        uses = [dict(name=u["name"], file=shown(project.modules[u["module"]].path), line=own_.get((u["module"], u["name"]))) for u in r["uses"]]
+        uses = [dict(name=u["name"], file=shown(project.modules[u["module"]].path), line=own_.get((u["module"], u["name"])) or places.get((u["module"], u["name"]), {}).get("line"), like=u["like"], says=u["says"]) for u in r["uses"]]
         # A statement with an error has said it already.
         faults += [p for p in wrong if p["message"] != UNCLEAR or not faults]
         mistaken = bool(wrong) or any(p.get("mistaken") for p in faults)
@@ -1284,7 +1325,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
         if "text" in tried:
             tried = tried | {"text": told(line_places(project, module), tried["text"], tried["contract"])}
         granted = r["granted"] + [f"every answer to {a['method']} fulfils {a['name']}: {a['condition']}" for y in x.sources for a in r["read"][y].get("assumes") or ()]
-        row = dict(name=r["name"], file=shown(module.path), line=r["line"], status=status, together=r["together"], doc=r["doc"] and r["doc"].strip(), statement=r["statement"],
+        row = dict(name=r["name"], file=shown(module.path), line=r["line"], status=status, together=r["together"], doc=r["doc"] and r["doc"].strip(), statement=r["statement"], full=r["full"], by=r["by"],
                    about=r["about"], errors=[public(p) for p in faults], uses=uses,
                    waits=[dict(name=w["name"], file=shown(project.modules[w["module"]].path), line=places[w["module"], w["name"]]["line"])
                           for w in r["waits"] if (w["module"], w["name"]) in places],
@@ -1376,7 +1417,12 @@ def show(rows, loose, contracts=()):
         # What Lean has read of a statement with an error does not help.
         clear = (r["status"] != "error" or r["broken"] or "empty" in r) and "late" not in r
         yield from (f"    {x}" for x in r["statement"].splitlines() if clear)
-        yield from (f"  its words include {x['name']}, a definition of this project, {x['file']}" + (f", line {x['line']}" if x["line"] else "") for x in r["uses"])
+        if clear and r.get("full"):
+            yield "  With every instance and type it says:"
+            yield from (f"    {x}" for x in r["full"].splitlines())
+        if r.get("by", "theorem") != "theorem":
+            yield "  A command has made this theorem. It does not stand in the text"
+        yield from (f"  its words include {x['name']}, a {'theorem' if x['says'] else 'definition'} of this project{' and not ' * bool(x['like'])}{x['like'] or ''}, {x['file']}" + (f", line {x['line']}" if x["line"] else "") + (f". It says: {' '.join(x['says'].split())}" if x["says"] else "") for x in r["uses"])
         yield from (f"  takes for granted: {x}" for x in r["granted"])
         for p in r["errors"]:
             first, *more = p["message"].splitlines()
