@@ -116,6 +116,7 @@ A proof about a new deployment does not say that live balances can move to the s
 | `--package PACKAGE` | States the theorems for this package too. You can give it several times |
 | `--accept NAME` | Takes the conditions under which this theorem is proved. The report repeats them |
 | `--search SECONDS` | How long to look for a counterexample to each theorem without a proof. The default is 20, and 0 turns the search off |
+| `--minutes N` | How long the whole run may take. The default is 10. The report names what was not done by then, and the next run goes on from there |
 | `--jobs N` | How many files to compile, and how many searches to run, at the same time |
 | `--clock N`, `--block-gas-limit N` | As the package was built |
 | `--memory GB`, `--tactics interpreted` | As for `build` |

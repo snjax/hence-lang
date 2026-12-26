@@ -43,6 +43,9 @@ A theorem has one of these results:
   open          neither, also if it rests on an axiom ("assumed")
   error         the statement has an error, or a call breaks an invariant of the source
 
+The whole run has a limit in time, --minutes. What is not done by then is open, or a condition of a theorem that is proved, and what is
+done is kept for the next run. A file of Lean leaves a third of the time for the others, and an entry of a contract half of it.
+
 The exit code is 0 if every theorem is proved, 4 if some are only proved under conditions, 3 if there is anything worse or one
 does not hold for a package, and 1 for any other failure. --accept NAME takes the conditions of one theorem. Then the
 exit code is 0 if nothing else is wrong, and the status of the whole report is "accepted" instead of "proved".
@@ -53,13 +56,14 @@ from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 from contextlib import contextmanager
 import fcntl
 import json
+import math
 import os
 from pathlib import Path
 import re
 import sys
 from tempfile import TemporaryDirectory
 import threading
-from time import monotonic
+from time import monotonic, sleep
 
 import core
 import core_property
@@ -169,6 +173,8 @@ class Module:
             raise Unusable(f"{shown(path)} is not a text in UTF-8") from exc
         self.imports = imports(self.text)
         self.key = self.messages = None
+        self.late = None    # why nothing is known about this file, if the limit in time came before its end
+        self.at = ""        # what Lean was working on then
 
     def place(self, folder, ending):
         return self.project.keep / folder / (self.name.replace(".", "/") + ending)
@@ -247,6 +253,67 @@ def find(given):
     return [Project(root, files) for root, files in found.items()]
 
 
+minutes = 10        # what --minutes says
+GRACE = 60          # seconds after the limit for the check of what is done
+running = {}        # what the command is doing: since when, and a function that says how far it is
+
+
+def the_limit():
+    return f"the limit of {minutes:g} minute{'s'[:minutes != 1]}"
+
+
+@contextmanager
+def grace():
+    """For short steps, which can begin after the limit. Without them the report could not say what is done."""
+    core.deadline += GRACE
+    try:
+        yield
+    finally:
+        core.deadline -= GRACE
+
+
+@contextmanager
+def step(what, at=lambda: ""):
+    """A part of the work. The screen shows it while it runs, and at its end how long it took, unless it was short."""
+    key, began = object(), monotonic()
+    running[key] = what, began, at
+    how = ""
+    try:
+        yield
+    except core.core_stop.Late:
+        how = ", stopped at the limit"
+        raise
+    finally:
+        del running[key]
+        if how or monotonic() - began >= 10:
+            print(f"{what}: {monotonic() - began:.0f} s{how}", file=sys.stderr, flush=True)
+
+
+@contextmanager
+def watched(every=30):
+    """Says once in EVERY seconds what the command is doing."""
+    stop, began = threading.Event(), monotonic()
+
+    def watch():
+        while not stop.wait(every):
+            now = monotonic()
+            for what, since, at in sorted(running.copy().values(), key=lambda x: x[1])[:4]:
+                print(f"{int(now - began) // 60}:{int(now - began) % 60:02} {what}, {now - since:.0f} s so far{': ' * bool(x := at())}{x}", file=sys.stderr, flush=True)
+    thread = threading.Thread(target=watch, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
+
+
+def last_line(file):
+    """What a run of Lean is working on: the last line that it has written there."""
+    lines_ = file.read_text(errors="replace").splitlines() if file.exists() else []
+    return lines_[-1] if lines_ else ""
+
+
 @contextmanager
 def alone(project):
     """Two runs at the same time would write the same files."""
@@ -256,7 +323,14 @@ def alone(project):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             print(f"another run checks {shown(project.root)}, waiting for it", file=sys.stderr, flush=True)
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if monotonic() >= core.deadline:
+                        raise RuntimeError(f"another run still checks {shown(project.root)}") from None
+                    sleep(0.2)
         yield
 
 
@@ -335,7 +409,7 @@ def told(place, found, contract):
     return "\n".join(one(x) for x in found.split("\n"))
 
 
-def compiled(project, x, among=1):
+def compiled(project, x, among=1, until=None):
     """Compile a file, or take what is there if nothing has changed."""
     below = [project.module(n) for n in x.imports]
     key = core.digest(json.dumps([engine(n for n, y in zip(x.imports, below) if y is None), x.text, [y.key for y in below if y]]).encode())
@@ -351,7 +425,11 @@ def compiled(project, x, among=1):
         record.unlink(missing_ok=True)
         object_.unlink(missing_ok=True)
         copy.write_text(ending(x.text, object_))
-        out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", f"-Dweak.hence.folder={x.path.parent}", copy, folders=[project.keep / "lean"], among=among)
+        progress = x.place("said", ".progress")
+        progress.unlink(missing_ok=True)
+        with step(shown(x.path), lambda: last_line(progress)):
+            out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", f"-Dweak.hence.folder={x.path.parent}",
+                                                 f"-Dweak.hence.auto.progress={progress}", copy, folders=[project.keep / "lean"], among=among, until=until)
         messages = messages_of(out)
         if short:
             raise RuntimeError(f"{shown(x.path)}: {short}")
@@ -380,9 +458,35 @@ def problems(x):
             for m in x.messages if m["severity"] == "error"]
 
 
+def declared(text):
+    """The theorems in a file that Lean has not finished, each with its name and its line."""
+    found, inside, at = [], [], 0
+    while (at := blank(text, at)) < len(text):
+        if m := re.compile(r"(namespace|(?:noncomputable\s+)?section|mutual|end)\b[ \t]*(\S*)").match(text, at):
+            if m[1] == "end":
+                del inside[-1:]
+            else:
+                inside.append(m[2] if m[1] == "namespace" else "")
+        elif m := re.compile(r"(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|public|noncomputable|unsafe|nonrec)\s+)*(?:theorem|lemma)\s+([^\s:({\[]+)").match(text, at):
+            found.append((".".join(filter(None, [*inside, m[1]])), text.count("\n", 0, m.start(1)) + 1))
+        at = text.find("\n", m.end() if m else at) + 1 or len(text)
+    return found
+
+
+def undecided(x):
+    """A row for each theorem in a file that Lean has not finished. Nothing is known about them, also of those that stand in front."""
+    working, _, part = x.at.partition(": ")
+    for name, line in declared(x.text):
+        why = f"auto_hence was last at {part}" if name == working else x.late
+        yield dict(name=name, file=shown(x.path), line=line, status="open", together=False, doc=None, statement="", about=[], errors=[], uses=[], waits=[], ready=None, granted=[],
+                   axioms=[], native=[], solvers=[], packages=[], broken=[], conditions=[], accepted=False, search={}, late=f"not decided within {the_limit()}: {why}")
+
+
 def compile_all(project, jobs):
-    """The files in their order, and those that do not need each other at the same time."""
+    """The files in their order, and those that do not need each other at the same time. One that takes long leaves a third of the time for
+    what the report says about the others."""
     done, failed = {}, []
+    end = core.deadline - 20 * minutes * (len(project.order) > 1)
 
     slots = threading.Semaphore(jobs)
 
@@ -391,7 +495,12 @@ def compile_all(project, jobs):
         with slots:
             if not failed:
                 try:
-                    compiled(project, x, min(jobs, abreast(project)))
+                    if below := next((y for n in x.imports if (y := project.module(n)) and y.late), None):
+                        x.late, x.messages = f"{shown(below.path)}, which it imports, was not finished", []
+                    else:
+                        compiled(project, x, min(jobs, abreast(project)), end)
+                except core.core_stop.Late:
+                    x.late, x.at, x.messages = "Lean did not reach the end of its file", last_line(x.place("said", ".progress")), []
                 except BaseException as exc:
                     failed.append(exc)
     with ThreadPoolExecutor(len(project.order)) as pool:
@@ -448,7 +557,17 @@ def package(folder, path, spec, family, limit, clock):
     object_, copy = folder / f"{module}.olean", folder / f"{module}.lean"
     copy.write_text(about)
     print(f"verifying the package {shown(path)}", file=sys.stderr, flush=True)
-    out, err, code, short = core.bounded("--json", f"--root={folder}", "-o", object_, copy)
+    progress = folder / f"{module}.progress"
+
+    def busy():
+        parts, ended = core.pending(progress.read_text(errors="replace") if progress.exists() else "")
+        return f"{ended} parts ended" + (f", busy with {core.TASK.match(next(iter(parts)))[1]}" if parts else "")
+    try:
+        with step(f"verifying the package {shown(path)}", busy):
+            out, err, code, short = core.bounded("--json", f"--root={folder}", "-o", object_, f"-Dweak.hence.core.progress={progress}", copy)
+    except core.core_stop.Late:
+        # A theorem can only be stated for a package that is verified completely.
+        return None, {"late": f"its certificate was not checked within {the_limit()}"}
     if short:
         raise RuntimeError(short)
     messages = [json.loads(line) for line in out.splitlines()]
@@ -539,6 +658,7 @@ def abreast(project):
     return max(Counter(depth.values()).values(), default=1)
 
 
+LATE = "the limit in time"      # what `ran` says then
 PARTS = "HenceSure"     # the modules about one source, which no file of a user imports
 
 
@@ -562,11 +682,14 @@ def sure(project, name, text, prove, seconds, jobs):
     def save():
         (folder / "record.json").write_text(json.dumps(old))
 
-    def ran(module, *about, among=1):
+    def ran(module, *about, among=1, until=None):
         """What Lean prints about this module, and what to say if it did not reach its end. It shares the memory with those AMONG which it runs."""
         copy, object_ = folder / f"{PARTS}_{module}.lean", folder / f"{PARTS}_{module}.olean"
         copy.write_text("\n".join([*about, ""]))
-        out, err, code, short = core.bounded("--json", f"--root={folder}", "-o", object_, copy, folders=[folder], among=among)
+        try:
+            out, err, code, short = core.bounded("--json", f"--root={folder}", "-o", object_, copy, folders=[folder], among=among, until=until)
+        except core.core_stop.Late:
+            return [], LATE
         found = messages_of(out)
         faults = [core.plain(m["data"]) for m in found if m["severity"] == "error"]
         return found, short or (code or faults) and ("\n".join(faults) or err or f"exit code {code}").strip()[-500:]
@@ -576,10 +699,11 @@ def sure(project, name, text, prove, seconds, jobs):
     if old["entries"] is None:
         (folder / "Source.hence").write_text(text)
         # The proofs need the specification that `hence_import` writes out. Of one that is still to be parsed the kernel would run the parser.
-        found, why = ran("Source", f"import {KEPT}", 'hence_import C from "Source.hence"',
-                         'run_cmd Lean.logInfo m!"hence-entries {(Lean.toJson ((Hence.Core.Spec.allEntries C.spec).map (·.1))).compress}"')
+        with step(f"reading {name}"):
+            found, why = ran("Source", f"import {KEPT}", 'hence_import C from "Source.hence"',
+                             'run_cmd Lean.logInfo m!"hence-entries {(Lean.toJson ((Hence.Core.Spec.allEntries C.spec).map (·.1))).compress}"')
         if why:
-            return row | {"invariants": "open", "open": [], "unclear": [], "why": [why]}
+            return row | {"invariants": "open", "open": [], "unclear": [], "late": [], "why": [f"{the_limit()} was reached" if why is LATE else why]}
         old["entries"] = said(found, "entries")[0]
         save()
     entries = old["entries"]
@@ -592,33 +716,56 @@ def sure(project, name, text, prove, seconds, jobs):
         many = jobs or max(1, min(8, room, core.processors() // 3))
         print(f"showing that the histories of {name} leave no call out: {len(entries)} entries, {min(many, len(entries))} at once. What is shown is kept for this source",
               file=sys.stderr, flush=True)
-        old["joined"], last = None, monotonic()
-        for at_once in dict.fromkeys((many, 1)):
-            todo = unanswered()
-            with ThreadPoolExecutor(at_once) as pool:
-                runs = {pool.submit(ran, f"Entry{i}", f"import {PARTS}_Source", f"import {KEPT}", f"hence_keeps {i + 1} of {len(entries)} C.spec",
-                                    among=max(1, min(at_once, len(todo)))): i for i in todo}
-                for done, run in enumerate(as_completed(runs), 1):
-                    (found, why), i = run.result(), runs[run]
-                    answer = next(iter(said(found, "kept")), {})
-                    # Without memory Lean can still say something, but it does not know its limit.
-                    old["rows"][str(i)] = answer if "kept" in answer else {"entry": entries[i], "why": why or answer.get("why") or "Lean said nothing"}
-                    save()
-                    if done < len(todo) and monotonic() - last > 30:
-                        last = monotonic()
-                        print(f"{name}: {done} of {len(todo)} entries done", file=sys.stderr, flush=True)
+        old["joined"] = None
+        # The end of the time is for what follows. One long method leaves the others half of it.
+        end, busy, waits, tried_now = core.deadline - 6 * minutes, {}, [], set()
+
+        def keeps(i, among):
+            waits.remove(i)
+            busy[i] = monotonic()
+            try:
+                return ran(f"Entry{i}", f"import {PARTS}_Source", f"import {KEPT}", f"hence_keeps {i + 1} of {len(entries)} C.spec", among=among,
+                           until=min(end, monotonic() + 30 * minutes) if waits else end), monotonic() - busy[i]
+            finally:
+                del busy[i]
+
+        def shown_so_far():
+            now = sorted(busy.copy(), key=busy.get)
+            return f"{sum('kept' in x for x in old['rows'].copy().values())} of {len(entries)} done" + (
+                f", busy with {', '.join(entries[i] for i in now[:3])}" + f" and {len(now) - 3} more" * (len(now) > 3) if now else "")
+        with step(f"{name}: showing that every call keeps the invariants", shown_so_far):
+            for at_once in dict.fromkeys((many, 1)):
+                # More time comes with another run. The methods that have had none yet are first in it.
+                todo = sorted((i for i in unanswered() if i not in tried_now or "late" not in old["rows"][str(i)]), key=lambda i: old["rows"].get(str(i), {}).get("late", 0))
+                waits[:] = todo
+                with ThreadPoolExecutor(at_once) as pool:
+                    runs = {pool.submit(keeps, i, max(1, min(at_once, len(todo)))): i for i in todo}
+                    for run in as_completed(runs):
+                        ((found, why), took), i = run.result(), runs[run]
+                        answer = next(iter(said(found, "kept")), {})
+                        tried_now.add(i)
+                        # Without memory Lean can still say something, but it does not know its limit.
+                        old["rows"][str(i)] = answer if "kept" in answer else {"entry": entries[i]} | (
+                            {"late": max(took, old["rows"].get(str(i), {}).get("late", 0))} if why is LATE else {"why": why or answer.get("why") or "Lean said nothing"})
+                        save()
     rows = [old["rows"][str(i)] for i in range(len(entries)) if str(i) in old["rows"]]
-    if prove and not old["broken"] and old["joined"] is None:
+    late = [x["entry"] for x in rows if "late" in x]
+    if prove and not old["broken"] and old["joined"] is None and not late:
         there = [i for i in range(len(entries)) if old["rows"].get(str(i), {}).get("kept")]
-        found, why = ran("All", f"import {PARTS}_Source", *[f"import {PARTS}_Entry{i}" for i in there], f"import {KEPT}", "hence_sure C.spec")
-        joined = next(iter(said(found, "sure")), {"sure": False, "unclear": []}) | ({"why": why} if why else {})
+        with step(f"{name}: joining the proofs of its {len(entries)} entries"):
+            found, why = ran("All", f"import {PARTS}_Source", *[f"import {PARTS}_Entry{i}" for i in there], f"import {KEPT}", "hence_sure C.spec")
+        joined = next(iter(said(found, "sure")), {"sure": False, "unclear": []}) | ({"why": f"{the_limit()} was reached before the proofs of the methods were joined" if why is LATE else why} if why else {})
         if not why:
             old["joined"] = joined
             save()
     else:
         joined = old["joined"] or {"sure": False, "unclear": []}
     if joined["sure"]:
-        theorems, texts, why = audited([folder], "--results", f"{PARTS}_All", "--help", f"{PARTS}_Source", *[f"{PARTS}_Entry{i}" for i in range(len(entries))])
+        try:
+            with grace():
+                theorems, texts, why = audited([folder], "--results", f"{PARTS}_All", "--help", f"{PARTS}_Source", *[f"{PARTS}_Entry{i}" for i in range(len(entries))])
+        except core.core_stop.Late:
+            theorems, texts, why = None, None, f"{the_limit()} was reached"
         for x in theorems or ():
             behind = next((y["sourceSha256"] for y in x["about"] if y["spec"] == x["sure"]), None)
             if behind == digest and not x["open"] and not x["axioms"]:
@@ -626,8 +773,9 @@ def sure(project, name, text, prove, seconds, jobs):
         joined = joined | {"why": f"the theorem was there, and the check of it failed. {why or 'It rests on something else'}"}
     # If all are kept there is no such call, and something else is missing.
     if not old["broken"] and seconds > old["seconds"] and not (len(rows) == len(entries) and all(r.get("kept") for r in rows)):
-        found, why = ran("Search", f"import {PARTS}_Source", f"import {SEARCH}", f"set_option hence.refute.seconds {seconds}",
-                         f"set_option hence.refute.jobs {hunters(jobs)}", "hence_invariants C.spec")
+        with step(f"{name}: looking for calls that break an invariant"):
+            found, why = ran("Search", f"import {PARTS}_Source", f"import {SEARCH}", f"set_option hence.refute.seconds {seconds}",
+                             f"set_option hence.refute.jobs {hunters(jobs)}", "hence_invariants C.spec")
         if not why and (x := next(iter(said(found, "searched")), None)) and "why" not in x:
             old |= {"seconds": seconds, "broken": x["invariant"] | {"text": x["text"]} if "invariant" in x else None}
             save()
@@ -640,7 +788,7 @@ def sure(project, name, text, prove, seconds, jobs):
     # Which updates meet is only asked once all entries are shown. Then the answer names the method.
     meets = re.fullmatch(r"C\.(.+)\.clear is not shown", joined.get("why", "").strip())
     unclear = [x for x in joined.get("unclear", []) if x["entry"] in free or not joined.get("missing") and (not meets or x["entry"].partition("(")[0] == meets[1])]
-    return row | {"invariants": "open", "open": [x for y in rows if y["entry"] not in free for x in y.get("open", [])], "unclear": unclear,
+    return row | {"invariants": "open", "open": [x for y in rows if y["entry"] not in free for x in y.get("open", [])], "unclear": unclear, "late": late,
                   "why": [f"{y['entry']}: {y['why']}" for y in rows if "why" in y] + ([joined["why"]] if "why" in joined and not unclear else []) +
                          ["an invariant with nondecreasing can have no value"] * (joined.get("even") is False)}
 
@@ -653,6 +801,9 @@ def not_kept(source, place):
     said = [f"{entry} in {place(line)} may break the invariant{'s'[:len(set(claims)) > 1]} in {' and '.join(place(x) for x in sorted(set(claims)))}, and the histories have no such call"
             for (entry, line), claims in found.items()]
     said += [f"{x['entry']}{x['line'] and ' in ' + place(x['line']) or ''}: {x['why']}" for x in source["unclear"]] + [x.strip().splitlines()[0] for x in source["why"]]
+    if late := source["late"]:
+        few = late if len(late) < 7 else [*late[:5], f"{len(late) - 5} more"]
+        said.append(f"Not shown within {the_limit()}: every call of {', '.join(few[:-1])}{' and ' * (len(few) > 1)}{few[-1]} keeps the invariants")
     return (f"the histories contain every call that {source['contract']} allows. This was not shown. {'. '.join(said)}. "
             "The package of the contract shows it too, with --package")
 
@@ -670,8 +821,14 @@ def search(project, seconds, jobs):
             continue
         # A history that breaks a theorem stays true, also if the next search is shorter.
         broken = project.keep / "said" / f"hence_broken_{core.digest(json.dumps([engine([SEARCH]), module, project.modules[module].key]).encode())[:16]}.json"
-        own, said = searched(project, module, rows, seconds, jobs, refuted(project, broken))
-        against += own
+        # A history that meets the premises is found at once. A search without a result takes all of its seconds, so one run of Lean has
+        # only as many theorems as fit into two minutes. What it has found is kept.
+        rows.sort(key=lambda x: x[0])
+        said, many = {}, max(1, 120 // seconds)
+        for i in range(0, len(rows), many):
+            own, some = searched(project, module, rows[i:i + many], seconds, jobs, refuted(project, broken))
+            against += own
+            said |= some
         found |= {(module, name): x for name, x in said.items()}
         broken.write_text(json.dumps({name: x for name, x in said.items() if "counterexample" in x}))
     return against, found
@@ -721,7 +878,11 @@ def searched(project, module, rows, seconds, jobs, known):
             many = len(parts[0][1])
             print(f"{shown(project.modules[module].path)}: looking for counterexamples to {many} theorem{'s'[:many > 1]} without a proof, up to {seconds} seconds each",
                   file=sys.stderr, flush=True)
-        out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", "-o", object_, copy, folders=[project.keep / "lean"])
+        try:
+            with step(f"{shown(project.modules[module].path)}: searching histories for {', '.join(wanted[:3])}{f' and {len(wanted) - 3} more' * (len(wanted) > 3)}"):
+                out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", "-o", object_, copy, folders=[project.keep / "lean"])
+        except core.core_stop.Late:
+            return modules, known | {name: {"why": f"{the_limit()} was reached"} for name in wanted}
         # The files of the user are loaded here with all their code, which can disturb the search. Then there was none, and that is all.
         said = [json.loads(m["data"].removeprefix("hence-searched ")) for m in messages_of(out) if m["data"].startswith("hence-searched ")]
         if code or short or [x["theorem"] for x in said] != wanted or not object_.is_file():
@@ -750,7 +911,7 @@ def audited(folders, *args):
     of its own if there is a C compiler."""
     path = core.compiled and core.core_native.program("core_theorem")
     if path:
-        run = core.core_stop.output([*core.BOUND, str(path), *args], cwd=core.ROOT, env=core.environment(folders))
+        run = core.core_stop.output([*core.BOUND, str(path), *args], until=core.deadline, cwd=core.ROOT, env=core.environment(folders))
         out, err, code, short = run.stdout, run.stderr, run.returncode, None
     else:
         out, err, code, short = core.bounded("--run", core.ROOT / "scripts/core_theorem.lean", *args, folders=folders)
@@ -766,9 +927,12 @@ def audited(folders, *args):
 
 def audit(project, own, certificate=None, against=()):
     """What the theorems of the project rest on. The certificate is in the folder `own`, which comes before that of the project."""
-    results = [x.name for x in project.results]
-    rows, read, why = audited([own, project.keep / "lean"], *(["--package", certificate] if certificate else []), "--results", *results,
-                              "--help", *[x.name for x in project.order if x.name not in results], *against)
+    results = [x.name for x in project.results if not x.late]
+    if not results:
+        return [], {}
+    with grace(), step("checking what the theorems rest on"):
+        rows, read, why = audited([own, project.keep / "lean"], *(["--package", certificate] if certificate else []), "--results", *results,
+                                  "--help", *[x.name for x in project.order if x.name not in results and not x.late], *against)
     if why:
         raise RuntimeError(f"the compiled theorems could not be checked: {why}")
     return rows, read
@@ -792,15 +956,29 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
         # All searches run in one Lean.
         compile_all(project, shares(jobs))
         against, tried_ = search(project, seconds, hunters(jobs))
-        found = [None] if not packages else []
+        found, late = [], any(x.late for x in project.order)
         if packages:
             files = {(x.name, row["name"]): x.path.parent / row["file"] for x in project.order for row in read(x.messages)}
-            known = {name: json.loads(core.specification(file.resolve())) for name, file in files.items()}
+            with grace():
+                known = {name: json.loads(core.specification(file.resolve())) for name, file in files.items()}
         # Only now, when no file of the user runs any more.
         with TemporaryDirectory(prefix="hence-theorem-") as own:
             if packages:
-                found = [(path, *package(Path(own), path, spec, parts, limit, clock), spec) for path, spec, parts in received(packages, known)]
-            audits = [(x, *audit(project, Path(own), x and x[1], against)) for x in found]
+                try:
+                    with grace():
+                        given = received(packages, known)
+                except core.Rejected:
+                    # The theorems about a package can stand in a file that was not finished.
+                    if not late:
+                        raise
+                    given = []
+                found = [(path, *package(Path(own), path, spec, parts, limit, clock), spec) for path, spec, parts in given]
+            try:
+                audits = [(x, *audit(project, Path(own), x and x[1], against)) for x in found or [None]]
+            except core.core_stop.Late:
+                audits = [(None, [], {})]
+                for x in project.results:
+                    x.late = x.late or "the check of what it rests on did not end"
             _, first, texts = audits[0]
             places = {(m["module"], r["name"]): {k: r[k] for k in ("line", "column", "last", "doc", "unclear", "texts")} for m in placed(project) for r in m["rows"]}
             theorems = [r | place for r in first if (place := places.get((r["module"], r["name"])))
@@ -863,7 +1041,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
                 row |= {"status": "conditional", "accepted": r["name"] in accepted}
         else:
             row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "effort", "why", "step")}
-        for x, a, _ in audits if packages else ():
+        for x, a, _ in audits if found else ():
             path, _, report, spec = x
             # Two files can use the same name for different sources.
             same = next(y for y in a if (y["name"], y["module"]) == (r["name"], r["module"]))
@@ -871,10 +1049,15 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
                 continue
             spoken.add(path)
             if row["status"] in ("proved", "conditional"):
-                row["packages"].append(dict(package=str(path), contract=spec["name"], holds=same["deployed"], why=same.get("why")) | report)
+                row["packages"].append(dict(package=str(path), contract=spec["name"], holds=bool(same.get("deployed")), why=report.get("late") or same.get("why")) | report)
         rows.append(row)
-    for path, _, _, spec in found if packages else ():
-        if path not in spoken:
+    for x in project.results:
+        if x.late and not (more := list(undecided(x))):
+            loose.append(dict(file=shown(x.path), line=1, message=f"not checked within {the_limit()}"))
+        elif x.late:
+            rows += more
+    for path, _, _, spec in found:
+        if path not in spoken and not late:
             raise core_property.of(core.Rejected("source", f"it is a package of {spec['name']}, and no theorem speaks about {spec['name']}"), path)
     for x in kept_.values():
         if x["invariants"] == "broken":
@@ -903,7 +1086,7 @@ def show(rows, loose, contracts=()):
         yield from (f"  {'ACCEPTED' if r['accepted'] else 'ONLY IF'} {x['says']}" for x in r["conditions"])
         yield from (f"  {x.strip()}" for x in (r["doc"] or "").splitlines())
         # What Lean has read of a statement with an error does not help.
-        clear = r["status"] != "error" or r["broken"]
+        clear = (r["status"] != "error" or r["broken"]) and "late" not in r
         yield from (f"    {x}" for x in r["statement"].splitlines() if clear)
         yield from (f"  its words include {x['name']}, a definition of this project, {x['file']}" + (f", line {x['line']}" if x["line"] else "") for x in r["uses"])
         yield from (f"  takes for granted: {x}" for x in r["granted"])
@@ -918,7 +1101,9 @@ def show(rows, loose, contracts=()):
             yield from (f"  {x}" for x in r["counterexample"]["text"].splitlines())
             if any(c["answers"] for c in r["counterexample"].get("calls", ())):
                 yield f"    {r['counterexample']['needs']}"
-        if r["status"] == "open" and not r["errors"] and not r["waits"]:
+        if "late" in r:
+            yield f"  {r['late']}"
+        elif r["status"] == "open" and not r["errors"] and not r["waits"]:
             yield "  the proof has a sorry"
         if r["status"] in ("open", "assumed") and "effort" in (tried := r["search"]):
             yield f"  no counterexample among {tried['effort']}, which does not show that it is true"
@@ -990,6 +1175,8 @@ def main(argv=None, command=None):
     parser.add_argument("--clock", type=int, metavar="N", help="assume block times below 2^N, as the package was built")
     parser.add_argument("--search", type=int, metavar="SECONDS", default=20, help="how long to look for a counterexample to each theorem without a proof, 0 for not at all (default: %(default)s)")
     parser.add_argument("--jobs", type=int, metavar="N", help="how many files to compile, and how many searches to run, at the same time (default: a file for each 4 processors and 4 GB of memory, up to 4, and a search on each processor. Only those count that this process may use)")
+    parser.add_argument("--minutes", type=float, metavar="N", default=10, help="how long the whole run may take. The report says what was not done by then, and what was done is kept for the next run. "
+                        "The first build of the engine does not count (default: %(default)s)")
     parser.add_argument("--accept", action="append", default=[], metavar="NAME", help="take the conditions under which this theorem is proved. The report repeats them. Can be given several times")
     parser.add_argument("--memory", type=float, metavar="GB", help="how much memory each run of Lean may use (default: what is free, but at least three quarters of the whole, shared by those that run at the same time)")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="compiled", help="default: %(default)s")
@@ -1000,6 +1187,8 @@ def main(argv=None, command=None):
         parser.error("--jobs is a positive number")
     if args.search < 0:
         parser.error("--search is a number of seconds, or 0")
+    if not 0 < args.minutes < math.inf:
+        parser.error("--minutes is a positive number")
     core.limits(parser, args)
     core.present(parser, packages=args.package)
     for path in args.project:
@@ -1014,11 +1203,17 @@ def main(argv=None, command=None):
     core.memory = args.memory
     core.built(name, *(core.core_native.ROOTS if make else ROOTS), make=make)
     core.tactics(args.tactics, name, make)
+    if core.compiled:
+        core.core_native.program("core_theorem")    # a part of the engine too
+    global minutes
+    minutes = args.minutes
+    core.deadline = monotonic() + 60 * minutes
     rows, loose, contracts = [], [], []
     try:
-        for x in projects:
-            more = check(x, args.package, args.block_gas_limit, args.clock, args.jobs, args.search, args.accept)
-            rows, loose, contracts = rows + more[0], loose + more[1], contracts + more[2]
+        with watched():
+            for x in projects:
+                more = check(x, args.package, args.block_gas_limit, args.clock, args.jobs, args.search, args.accept)
+                rows, loose, contracts = rows + more[0], loose + more[1], contracts + more[2]
         if absent := [x for x in args.accept if all(r["name"] != x for r in rows)]:
             raise RuntimeError(f"--accept {absent[0]}: there is no theorem of this name")
     except core.Rejected as exc:
@@ -1030,8 +1225,8 @@ def main(argv=None, command=None):
         else:
             print("\n".join([*core.text().rejection(exc), f"Nothing is stated about the bytecode in {path}"]))
         return 3
-    except (OSError, RuntimeError, ValueError) as exc:
-        print(f"{name}: {exc}", file=sys.stderr)
+    except (OSError, RuntimeError, ValueError, core.core_stop.Late) as exc:
+        print(f"{name}: {exc or f'{the_limit()} was reached before anything could be said'}", file=sys.stderr)
         return 1
     reached = bool(rows) and not loose and all(x["holds"] for r in rows for x in r["packages"])
     statuses = {"accepted" if r["status"] == "conditional" and r["accepted"] else r["status"] for r in rows}
@@ -1039,9 +1234,12 @@ def main(argv=None, command=None):
     status = "open" if worst == "assumed" or not reached and worst in ("conditional", "accepted") else worst
     if args.json:
         print(json.dumps({"schema": "hence.core.theorems.v1", "status": status, "theorems": rows, "errors": loose, "contracts": contracts,
-                          "tactics": "compiled" if core.compiled else "interpreted", "limits": " ".join(limits(rows))}, ensure_ascii=False, indent=1))
+                          "tactics": "compiled" if core.compiled else "interpreted", "time": {"minutes": minutes, "over": core.core_stop.late}, "limits": " ".join(limits(rows))}, ensure_ascii=False, indent=1))
     else:
         print("\n".join(show(rows, loose, contracts)) or "there is no theorem in these files")
+        if core.core_stop.late:
+            print(f"\nT{the_limit()[1:]} was reached. What was finished is kept, and the same command goes on from there. --minutes N gives it more time" +
+                  ". A file of Lean that was not finished starts again from its beginning, so more time is what it needs, or its theorems in several files" * any("late" in r for r in rows))
     return {"proved": 0, "accepted": 0, "conditional": 4}.get(status, 3)
 
 

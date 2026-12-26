@@ -236,6 +236,7 @@ def at_once():
 
 
 memory = None  # what --memory says, in gigabytes
+deadline = None  # when each run of Lean has to end, as time.monotonic() counts, or None
 
 
 def allowed(among=1):
@@ -269,16 +270,16 @@ def running():
     return [f"-Dweak.hence.core.jobs={at_once()}", *([f"--load-dynlib={compiled}"] if compiled else [f"-Dweak.hence.core.effort={PATIENCE}"])]
 
 
-def lean(*args, folders=()):
-    """Run Lean on the compiled engine. Returns its output and the exit code."""
-    run = core_stop.output([*BOUND, "lean", *running(), *map(str, args)], cwd=ROOT, env=environment(folders))
+def lean(*args, folders=(), until=None):
+    """Run Lean on the compiled engine. Returns its output and the exit code. After the time UNTIL it raises core_stop.Late."""
+    run = core_stop.output([*BOUND, "lean", *running(), *map(str, args)], until=until or deadline, cwd=ROOT, env=environment(folders))
     return run.stdout, run.stderr, run.returncode
 
 
-def bounded(*args, folders=(), among=1):
+def bounded(*args, folders=(), among=1, until=None):
     """Lean with a limit of memory, which it shares with the others AMONG which it runs. Also returns what to say if that was not enough, or None."""
     most = allowed(among)
-    out, err, code = lean(*(["-M", most] if most else []), *args, folders=folders)
+    out, err, code = lean(*(["-M", most] if most else []), *args, folders=folders, until=until)
     why = None
     if code == -signal.SIGKILL:
         why = "Lean was killed from outside, most likely because the memory ran out. What it had not finished is undecided"

@@ -319,6 +319,17 @@ The exit code is 0 if every theorem is proved, 4 if some are proved only under c
 
 A statement can use definitions of your own. The report names each of them with its file and line, because the theorem says only what they say. Names that begin with `Hence.` belong to the engine and are refused.
 
+### Time
+
+The command ends after about ten minutes, even if it is not done, and `--minutes 30` gives it more time. Every 30 seconds it says what it is working on and at which method. For each longer step it also says how long it took.
+
+The report then names what is missing:
+
+- **A theorem is open** if Lean did not finish its file. Lean starts such a file again from its beginning, so give it more time or put its theorems into several files.
+- **A theorem has a condition** if its proof is done, but not the proof that [no call is missing in the histories](#conditions). The condition names the methods.
+
+Everything that was finished is stored, and the same command goes on from there.
+
 ### Conditions
 
 There are four kinds of conditions.

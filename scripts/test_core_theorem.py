@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -174,6 +175,8 @@ def reading():
     need(core_theorem.imports("module\npublic import A.B\nimport all C -- import D\n/- import E -/\nimport «F»\ndef x := 1\nimport G") == ["A.B", "C", "F"], "all forms of an import")
     text = "/-- a\nb -/\n@[simp, foo [x]]\nprivate theorem t : 1 = 1 := rfl\nhence_import X\nopen A in theorem u : 2 = 2 := rfl\n"
     need([core_theorem.written(text, *at) for at in ((1, 0), (4, 0), (5, 0), (6, 10))] == [True, True, False, True], "a theorem behind comments and attributes")
+    text = "import A\nnamespace B.C\n/-- theorem no : -/\n@[simp, foo]\nprivate theorem t (x : Nat) : 1 = 1 := rfl\nsection\nlemma u: 2=2 := rfl\nend\nend B.C\n/- theorem\n theorem z -/\ntheorem v{n} : 1=1"
+    need(core_theorem.declared(text) == [("B.C.t", 5), ("B.C.u", 7), ("v", 12)], f"the theorems of a text: {core_theorem.declared(text)}")
 
 
 def honest(root):
@@ -397,15 +400,77 @@ def small(root):
     # Here one method gets too little. That is a condition and no failure of the command, and the next run tries this method again.
     write(root / "one", {"Count.hence": (ROOT / "examples/auto/Count.hence").read_text(), "theorems/One.lean":
         'import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from "../Count.hence"\ntheorem same (h : Life Count.spec) : h.me = h.me := rfl\n'})
-    little = ("import sys\nsys.path.insert(0, sys.argv[1])\nimport core, core_theorem\nreal = core.bounded\n"
-              "def bounded(*args, **more):\n    core.memory = 0.5 if '_Entry1' in str(args[-1]) else None\n    return real(*args, **more)\n"
-              "core.bounded = bounded\nraise SystemExit(core_theorem.main(sys.argv[2:]))\n")
-    done = subprocess.run([sys.executable, "-B", "-c", little, ROOT / "scripts", "--json", "--jobs", "1", "--search", "2", root / "one"], text=True, capture_output=True)
-    need(done.returncode == 4, f"one method without memory: {done.returncode}, {done.stdout}{done.stderr}")
-    [row] = json.loads(done.stdout)["theorems"]
+    code, found, said = changed("core.memory = 0.5 if '_Entry1' in str(args[-1]) else None", root / "one")
+    need(code == 4, f"one method without memory: {code}, {said}")
+    [row] = found["theorems"]
     need([x["about"] for x in row["conditions"]] == ["invariants"] and "count(): Lean reached its limit of 0.5 GB of memory" in row["conditions"][0]["says"], f"the reason: {row}")
     code, found, said = run(root / "one")
     need(code == 0 and found["theorems"][0]["status"] == "proved", f"the method has memory again: {said}")
+
+
+# Runs the command, and `change` can say more about one run of Lean than the options do.
+CHANGED = """import sys
+sys.path.insert(0, sys.argv[1])
+import core, core_theorem
+real = core.bounded
+def bounded(*args, **more):
+    {}
+    return real(*args, **more)
+core.bounded = bounded
+raise SystemExit(core_theorem.main(sys.argv[2:]))
+"""
+
+
+def changed(change, *args):
+    done = subprocess.run([sys.executable, "-B", "-c", CHANGED.format(change), ROOT / "scripts", "--json", "--jobs", "1", "--search", "2", *map(str, args)], text=True, capture_output=True)
+    need(done.stdout.startswith("{"), f"no report: {done.returncode}, {done.stdout}{done.stderr}")
+    return done.returncode, json.loads(done.stdout), done.stdout + done.stderr
+
+
+def late(root):
+    """At its limit in time the command says what is not done, and no program goes on. The next run begins with that."""
+    head = 'import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from "../Count.hence"\n'
+    same = "theorem same (h : Life Count.spec) : h.me = h.me := rfl\n"
+    write(root, {"Count.hence": (ROOT / "examples/auto/Count.hence").read_text(), "theorems/One.lean": head + same})
+    code, found, said = changed("if '_Entry1' in str(args[-1]): more |= dict(until=1)", root)
+    [row] = found["theorems"]
+    need(code == 4 and [x["about"] for x in row["conditions"]] == ["invariants"] and found["time"] == {"minutes": 10, "over": True}, f"one method took too long: {code}, {said}")
+    need("Not shown within the limit of 10 minutes: every call of count() keeps the invariants" in row["conditions"][0]["says"], f"which method: {row}")
+    kept = {x: x.stat().st_mtime_ns for x in Path(os.environ["XDG_CACHE_HOME"]).rglob("*.olean")}
+    need(len(kept) > 3, f"what is kept: {kept}")
+    code, found, said = run(root)
+    need(code == 0 and found["theorems"][0]["status"] == "proved" and not found["time"]["over"], f"the next run: {code}, {said}")
+    need(all(x.stat().st_mtime_ns == at for x, at in kept.items()), "the next run did something again")
+    # A file without an end.
+    write(root, {"theorems/Slow.lean": f"import Lean\n{head}namespace Slow\n/-- theorem no : -/\ntheorem before : 1 = 1 := rfl\n\n"
+                                       "theorem endless (h : Life Count.spec) : h.me = h.me := by\n  run_tac IO.sleep 3600000\n  rfl\nend Slow\n",
+                 "theorems/Above.lean": "import theorems.Slow\ntheorem above : 1 = 1 := Slow.before\n"})
+    begun = time.monotonic()
+    code, found, said = run(root, "--minutes", "0.5")
+    took = time.monotonic() - begun
+    rows = {r["name"]: r for r in found["theorems"]}
+    need(code == 3 and {n: r["status"] for n, r in rows.items()} == {"same": "proved", "Slow.before": "open", "Slow.endless": "open", "above": "open"}, f"files without an end: {code}, {said}")
+    need(rows["Slow.endless"]["line"] == 9 and rows["Slow.endless"]["late"] == "not decided within the limit of 0.5 minutes: Lean did not reach the end of its file" and
+         "Slow.lean, which it imports, was not finished" in rows["above"]["late"], f"what they say: {rows}")
+    need(took < 90 and not (left := left_over(root.name)), f"the run took {took:.0f} s, and these go on: {took < 90 and left}")
+    # What is done is known after the limit too.
+    (root / "theorems/Slow.lean").unlink()
+    (root / "theorems/Above.lean").unlink()
+    code, found, said = run(root, "--minutes", "0.0001")
+    need(code == 0 and found["theorems"][0]["status"] == "proved", f"a run that has nothing to do: {code}, {said}")
+
+
+def left_over(name):
+    """The programs that work on this part of the test. The cache has the same name."""
+    found = []
+    for x in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            words = x.read_bytes().decode(errors="replace").split("\0")
+        except OSError:
+            continue    # it has just ended
+        if any(f"/cache/{name}/" in y for y in words):
+            found.append(words)
+    return found
 
 
 def functions(root):
@@ -690,6 +755,8 @@ def packages(root):
     need(rows["fits_a_word"][0]["solvers"] and rows["fits_a_word"][0]["native"], f"what the certificate rests on: {said}")
     need("what has happened to a contract" in found["limits"] and "Keccak" in found["limits"], f"what it means for the bytecode: {said}")
     need(rows["unfinished"] == [] and rows["not_about_a_life"][0]["holds"] is False and "life" in rows["not_about_a_life"][0]["why"], f"theorems that do not reach it: {said}")
+    code, found, said = changed("if 'hence_certificate' in str(args[-1]): more |= dict(until=1)", root, "--package", package)
+    need(code == 3 and {r["name"]: r["packages"] for r in found["theorems"]}["fits_a_word"][0]["why"] == "its certificate was not checked within the limit of 10 minutes", f"a package that takes too long: {said}")
     other = write(root, {"Other.hence": (root / "Count.hence").read_text().replace("total += n", "total += n + 1")}) / "Other.hence"
     code, found, said = run(root, "--package", built(other, root / "Other"))
     need(code == 3 and found["reason"] == "source" and "another text" in said, f"the package of another source: {said}")
@@ -851,7 +918,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, functions=functions, forged=forged, unreadable=unreadable, together=together, brought=brought, conditions=conditions, stops=stops, unseen=unseen, words=words, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, unreadable=unreadable, together=together, brought=brought, conditions=conditions, stops=stops, unseen=unseen, words=words, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.
