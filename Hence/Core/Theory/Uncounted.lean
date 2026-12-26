@@ -1,13 +1,12 @@
 import Hence.Core.Theory.Counted
+import Hence.Core.Theory.Together
+import Hence.Core.Theory.Lives
 import Lean
 
 /-! Which tokens a statement about a gain speaks of. `gaps` in Counted.lean says what `h.gain` can miss there, and the report of
 `hence theorem` names it. -/
 namespace Hence.Core.Theory
 open Lean
-
-/-- Where the words of the library have the token, or the tokens, among their arguments. -/
-private def tokenAt : List (Name × Nat) := [(``Spec.Life.gain,3),(``Spec.Life.gainAfter,4),(``Spec.NoArbitrage,2),(``Spec.NoArbitrageBy,2),(``Spec.NoInflation,2)]
 
 /-- Every place in `e` where one of `words` stands, with its arguments. A proof can hold one part many times, and each part is read once. -/
 private partial def places (words : Name → Bool) (e : Expr) : Array (Name × Array Expr) := ((go e).run ({},#[])).2.2
@@ -28,49 +27,110 @@ where
     | .mdata _ b | .proj _ _ b => go b
     | _ => return
 
-/-- The fields of a state that `e` reads, with their keys. `field` says which names are such fields. -/
-private partial def fieldsIn (field : Name → Bool) (e : Expr) : List (Name × Option (List Nat)) :=
-  match e with
-  | .const n _ => if field n then [(n,none)] else []
-  | .app .. =>
-    let args := e.getAppArgs
-    let own := match e.getAppFn with
-      -- the first argument is the state
-      | .const n _ => if field n then [(n,(args.toList.drop 1).mapM fun a => a.consumeMData.nat? <|> a.consumeMData.rawNatLit?)] else []
-      | f => fieldsIn field f
-    own ++ args.toList.flatMap (fieldsIn field)
-  | .lam _ d b _ | .forallE _ d b _ => fieldsIn field d ++ fieldsIn field b
-  | .letE _ t v b _ => fieldsIn field t ++ fieldsIn field v ++ fieldsIn field b
-  | .mdata _ b | .proj _ _ b => fieldsIn field b
-  | _ => []
+/-- What a statement gives as the token of a gain. Only these exact forms are known, and everything else is `any`: a form that nobody has
+thought of gets every condition, and none is left out. -/
+inductive Held where
+  /-- `gain` counts all ether, see `Life.conserved`. -/
+  | ether
+  /-- A field of the contract itself, `h.now.coin` or `h.start.token 0`. The keys of a table have to be constants: a variable could also
+      stand for a key that the table does not have. -/
+  | field (name : Name) (keys : List Nat)
+  /-- Another contract of the same history, `h.vault.gain G h.coin.me`. It has another address, see `Together.me_inj`. -/
+  | other
+  /-- The contract itself, `h.gain G h.me`. -/
+  | own
+  | any
+  deriving BEq, Repr
 
-/-- The tokens that some statements about a gain speak of. Ether is not among them, since `gain` counts all of it. -/
-structure GainTokens where
-  /-- Fields of the state that hold a token. For a table also the keys, if the statement names them by constants. -/
-  fields : List (Name × Option (List Nat)) := []
-  /-- Another contract of the same history, `h.vault.gain G h.coin.me`. -/
-  known : Bool := false
-  /-- A token that nothing says more about. -/
-  any : Bool := false
-  /-- The specifications of contracts whose gain is asked at their own address, `h.gain G h.me`. -/
-  own : List Name := []
+/-- A gain that a statement speaks of: at which contract, and in which token. Without a name for the specification nobody can look into
+its source. -/
+structure Sought where
+  spec : Option Name
+  token : Held
+  deriving BEq, Repr
 
-/-- `word` says which names of the engine speak of a gain, `mine` which names are not the engine's. -/
-def gainTokens (word mine : Name → Bool) (es : List Expr) : GainTokens := Id.run do
-  let mut found : GainTokens := {}
+/-- Unfolds the definitions of the user at the head, also the abbreviations that `hence_together` makes. The fields of a state are none. -/
+private def open_ (env : Environment) (mine : Name → Bool) (e : Expr) : Expr := go 100 e
+where
+  go : Nat → Expr → Expr
+    | 0, e => e
+    | k+1, e =>
+      let e := e.consumeMData.headBeta
+      match e.getAppFn with
+      | .const n us =>
+        let field := match n.getPrefix with | .str _ s => s == "State" | _ => false
+        match if mine n && !field then env.find? n else none with
+        | some (.defnInfo d) => go k ((d.value.instantiateLevelParams d.levelParams us).beta e.getAppArgs)
+        | _ => e
+      | _ => e
+
+/-- The history and the place in it of a contract that is one of several, for `Together.life h i`. -/
+private def place? (life : Expr) : Option (Expr × Expr) :=
+  let args := life.getAppArgs
+  if life.getAppFn.isConstOf ``Spec.Together.life && 2 ≤ args.size then some (args[args.size-2]!,args[args.size-1]!) else none
+
+/-- Whether two lives are one contract of one history, or two of one history. `none` if nothing is known. -/
+private def sameContract (env : Environment) (mine : Name → Bool) (a b : Expr) : Option Bool :=
+  if a == b then some true else match place? (open_ env mine a), place? (open_ env mine b) with
+    | some (h,i), some (g,j) =>
+      -- Two constructors differ. Another expression could have the value of the other one.
+      let made := fun (e : Expr) => (e.constName?.bind env.find?).any (·.isCtor)
+      if h != g then none else if i == j then some true else if made i && made j then some false else none
+    | _, _ => none
+
+private def number? (e : Expr) : Option Nat := e.consumeMData.nat? <|> e.consumeMData.rawNatLit?
+
+/-- Reads the token `t` of a gain at the contract `spec`. `here` says of an expression that it is a state of this contract, and `whose` of
+the life of a contract whether it is this one. -/
+private def held (env : Environment) (mine : Name → Bool) (spec : Name) (here : Expr → Bool) (whose : Expr → Option Bool) (t : Expr) : Held :=
+  let t := open_ env mine t
+  let args := t.getAppArgs
+  if number? t == some 0 || t.isConstOf ``Spec.ether then .ether else match t.getAppFn with
+    | .const n _ =>
+      if n.getPrefix == spec.getPrefix ++ `State && (args[0]?.any here) then
+        match (args.toList.drop 1).mapM number? with | some ks => .field n ks | none => .any
+      else if n == ``Spec.Life.me && args.size == 2 then match whose args[1]! with
+        | some true => .own
+        | some false => .other
+        | none => .any
+      else .any
+    | _ => .any
+
+/-- The elements of a list that is written out. -/
+private partial def elements? (e : Expr) : Option (List Expr) :=
+  match e.consumeMData.getAppFnArgs with
+  | (``List.nil,_) => some []
+  | (``List.cons,#[_,a,rest]) => (elements? rest).map (a :: ·)
+  | _ => none
+
+/-- The name that `hence_import` gives to the view of a specification. -/
+private def model (spec : Name) : Name := spec.getPrefix ++ `model
+
+/-- The gains that some statements speak of. `word` says which names of the engine do so, and `mine` which names are
+not the engine's. -/
+def sought (env : Environment) (word mine : Name → Bool) (es : List Expr) : List Sought := Id.run do
+  let mut found := []
   for e in es do
     for (n,args) in places word e do
-      let some t := (tokenAt.lookup n).bind (args[·]?) | found := {found with any := true}; continue
-      let t := t.consumeMData
-      let named := fieldsIn (e := t) fun c => mine c && match c.getPrefix with | .str _ s => s == "State" | _ => false
-      if named.isEmpty then
-        if t.nat? == some 0 || t.rawNatLit? == some 0 || !t.hasLooseBVars && t.getUsedConstants.contains ``Spec.ether then continue
-        if t.isAppOfArity ``Spec.Life.me 2 then
-          -- `Life.gain p h G token` and `Life.me p h`
-          if args[1]? == some t.appArg! then found := {found with own := (args[0]!.constName?.getD .anonymous) :: found.own}
-          else found := {found with known := true}
-        else found := {found with any := true}
-      else found := {found with fields := named ++ found.fields}
-  return {found with fields := found.fields.eraseDups, own := found.own.eraseDups}
+      let spec := args[0]?.bind (·.consumeMData.constName?)
+      -- `h.gain G t` and `h.gainAfter n G t`
+      let one := if n == ``Spec.Life.gain && args.size == 4 then some (args[1]!,args[3]!) else
+        if n == ``Spec.Life.gainAfter && args.size == 5 then some (args[1]!,args[4]!) else none
+      -- The definitions of these speak of the fields of the state at the end.
+      let fields := if [``Spec.NoArbitrage,``Spec.NoArbitrageBy].contains n then args[2]?.bind elements? else
+        if n == ``Spec.NoInflation then args[2]?.map ([·]) else none
+      let tokens := match spec, one, fields with
+        | some spec, some (life,t), _ =>
+          let whose := sameContract env mine life
+          -- The fields of another view than that of the import can have any values.
+          let here := fun (s : Expr) => let s := open_ env mine s; (s.isAppOfArity ``Spec.Life.now 3 || s.isAppOfArity ``Spec.Life.start 3) &&
+            s.getAppArgs[1]!.isConstOf (model spec) && whose s.appArg! == some true
+          [held env mine spec here whose t]
+        | some spec, none, some fs => if !args[1]!.isConstOf (model spec) then [.any] else fs.map fun (f : Expr) => match f.consumeMData with
+          | .lam _ _ b _ => held env mine spec (· == Expr.bvar 0) (fun _ => none) b
+          | f => held env mine spec (· == Expr.bvar 0) (fun _ => none) (.app f (.bvar 0))
+        | _, _, _ => [.any]
+      found := tokens.map (⟨spec,·⟩) ++ found
+  return found.eraseDups
 
 end Hence.Core.Theory

@@ -58,7 +58,6 @@ hence_import TriShare from "core/theorems/words/TriShare.hence"
 hence_import TwoOfThree from "core/theorems/words/TwoOfThree.hence"
 hence_import InnerShare from "core/theorems/words/InnerShare.hence"
 def foundAt (p : Hence.Core.Spec) (token : String) (ats : List (List Nat)) := (gaps p token ats).map fun x => (x.gap)
-example : everyKey [.index 3] = [[0],[1],[2]] ∧ everyKey [.index 2,.index 2] = [[0,0],[0,1],[1,0],[1,1]] ∧ everyKey [.address] = [] := by native_decide
 example : foundAt TriShare.spec "token" [[0],[1],[2]] = [] := by native_decide
 -- Without a list of the keys, or with one that the enumeration does not have, nothing is known.
 example : foundAt TriShare.spec "token" [] = [.call "mint" (some "shares")] ∧ foundAt TriShare.spec "token" [[3]] = [.call "mint" (some "shares")] := by native_decide

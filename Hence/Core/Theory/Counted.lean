@@ -297,12 +297,6 @@ def entriesDiffer (p : Core.Spec) (f g : String × List Nat) : Bool :=
   (p.invariants.any fun i => match i.rule with | .holds e => e.differs f g | _ => false) &&
     (p.methods ++ p.receive.toList).all fun m => m.body.spares f.1 && m.body.spares g.1
 
-/-- All keys of a table over enumerations. For other keys there is no such list, and the empty one stands for that. -/
-def everyKey : List Ty → List (List Nat)
-  | [] => [[]]
-  | .index n :: ts => (List.range n).flatMap fun k => (everyKey ts).map (k :: ·)
-  | _ => []
-
 /-- The target of a call never is the token, whichever of the entries `ats` of the field `token` it stands in. The proof needs the keys of
     the target, so they have to be constants. -/
 def farFrom (p : Core.Spec) (token : String) (ats : List (List Nat)) (target : Expr) : Bool :=

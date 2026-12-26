@@ -381,6 +381,47 @@ def deploy (name certificate : Name) : MetaM (Except String Name) := do
     unless known.contains a do return .error s!"the last step needs {a}"
   return .ok full
 
+/-- One thing that a gain in a statement can miss. -/
+structure Missed where
+  /-- `none` if the statement does not say whose gain it is by the name of a source. -/
+  spec : Option Name
+  /-- The field with the token, if it stands in one of the contract's own. -/
+  token : Option String := none
+  /-- The constructor of `Gap`, `me` for the gain at the address of the contract itself, and `unread` without a source. -/
+  kind : String
+  place : Option Spec.Gap.Place := none
+  deriving BEq
+
+def Missed.of (spec : Name) (token : Option String) (x : Spec.Gap.Place) : Missed :=
+  {spec, token, place := x, kind := match x.gap with | .call .. => "call" | .changes => "changes" | .itself _ => "itself" | .offers _ => "offers"}
+
+def Missed.json (x : Missed) : Json :=
+  let (method,field) := match x.place.map (·.gap) with
+    | some (.call m f) => (some m,f)
+    | some (.itself m) | some (.offers m) => (some m,none)
+    | some .changes | none => (none,none)
+  Json.mkObj [("spec",toJson (x.spec.map toString)),("token",toJson x.token),("kind",x.kind),("within",toJson (x.place.map (·.within))),
+    ("line",toJson (x.place.map (·.line))),("method",toJson method),("field",toJson field)]
+
+/-- **All that this gain can miss.** Every condition of the report about a gain comes from here. -/
+def missing (env : Environment) (sources : List (Name × Name)) (x : Sought) : MetaM (List Missed) := do
+  let source := x.spec.bind fun s => sources.find? (·.1 == s)
+  match x.token, source with
+  | .ether, _ => return []
+  | _, none => return [{spec := none, kind := "unread"}]
+  | token, some (spec,source) =>
+    let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | throwError "{source} is not a text"
+    let .ok p := Spec.parse text | throwError "{source} cannot be read"
+    let any := (Spec.gaps p "" ++ Spec.offered p).map (Missed.of spec none)
+    match token with
+    | .ether => return []
+    | .own => return [{spec, kind := "me"}]
+    | .other => return (Spec.gaps p "").map (Missed.of spec none)
+    | .any => return any
+    | .field f ks => match p.tables.find? fun t => spec.getPrefix ++ `State ++ fieldName t.name == f with
+      | some t => return (Spec.gaps p t.name [ks]).map (Missed.of spec t.name)
+      | none => return any
+
 def report (files : Files) (results : List Name) (certificate : Option Name) : MetaM Json := do
   let isMine := files.constants.contains
   let env ← getEnv
@@ -418,32 +459,7 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
     -- What `gain` does not see of the tokens that the statement speaks of.
     let words := says.toList.filter fun m => !isMine m && (granted env (mkConst m)).any (·.startsWith "tokens are honest")
     let texts := info.type :: says.toList.filterMap fun m => if isMine m then (env.find? m).bind (·.value? (allowOpaque := true)) else none
-    let tokens := gainTokens words.contains isMine texts
-    -- `kind` is the constructor of `Gap`, or `me` for a gain at the address of the contract itself. `token` is null if no field gives it.
-    let mut missed := tokens.own.toArray.map fun spec =>
-      Json.mkObj [("spec",toString spec),("token",.null),("kind","me"),("within",.null),("line",.null),("method",.null),("field",.null)]
-    if tokens.any || tokens.known || !tokens.fields.isEmpty then
-      for (spec,source) in sources do
-        unless about.contains spec do continue
-        let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | throwError "{source} is not a text"
-        let .ok p := Spec.parse text | throwError "{source} cannot be read"
-        let mine := p.tables.filterMap fun t =>
-          let read := (tokens.fields.filter fun (f,_) => f == spec.getPrefix ++ `State ++ fieldName t.name).map (·.2)
-          -- A key that is no constant can be any of them.
-          let known := read.filterMap fun ks => ks.filter (·.length == t.keys.length)
-          if read.isEmpty then none else some (t.name,if known.length == read.length then known.eraseDups else Spec.everyKey t.keys)
-        -- A token that no field of this contract names can be any of those that it calls. If nothing is known of it, it can be the contract itself.
-        let found := mine.flatMap (fun (t,ats) => (Spec.gaps p t ats).map (t,·)) ++
-          (if tokens.any || tokens.known || mine.isEmpty then (Spec.gaps p "").map ("",·) else []) ++
-          (if tokens.any then (Spec.offered p).map ("",·) else [])
-        for (token,x) in found.eraseDups do
-          let (kind,method,field) := match x.gap with
-            | .call m f => ("call",some m,f)
-            | .changes => ("changes",none,none)
-            | .itself m => ("itself",some m,none)
-            | .offers m => ("offers",some m,none)
-          missed := missed.push <| Json.mkObj [("spec",toString spec),("token",if token.isEmpty then .null else toJson token),("kind",kind),
-            ("within",x.within),("line",x.line),("method",toJson method),("field",toJson field)]
+    let missed := (← (sought env words.contains isMine texts).mapM (missing env sources)).flatten.eraseDups.toArray.map Missed.json
     -- A definition of the user can have a name that looks like one of the engine, and it can say anything.
     let own := says.toArray.filter fun m => isMine m && !m.isInternalDetail && !(sources.any fun (spec,_) => belongs spec m) && match env.find? m with
       | some (.defnInfo _) | some (.inductInfo _) | some (.opaqueInfo _) | some (.axiomInfo _) => true

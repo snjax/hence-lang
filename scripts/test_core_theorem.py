@@ -3,7 +3,7 @@
     python3 -B scripts/test_core_theorem.py [PART]...
 
 The parts are honest, complete, library, empty, unclear, joined, apart, ready, small, late, functions, forged, unreadable, missing, together,
-brought, conditions, stops, unseen, words, families, window and packages. They do not depend on each other.
+brought, conditions, stops, unseen, words, forms, families, window and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
 false statement as proved: with an axiom, without the kernel, with replaced machine code, with a forged report, and with a
@@ -926,7 +926,7 @@ def words(root):
     folder = ROOT / "tests/core/theorems/words"
     tokens = {"Printer": "coin", "Allowance": "coin", "Gallery": "pictures", "Swapper": "coin", "OwnCall": "coin", "OtherShare": "coin", "MovingShare": "coin", "Till": "coin", "OwnToken": "coin", "Pair": "coin", "Look": "coin"}
     # Tokens in a table, by a constant key and by any key.
-    entries = {"First": ("TriShare", "0"), "Each": ("TriShare", "k"), "Second": ("TwoOfThree", "1"), "Third": ("TwoOfThree", "2"), "Every": ("TwoOfThree", "k"), "Inner": ("InnerShare", "0")}
+    entries = {"First": ("TriShare", "0"), "Each": ("TriShare", "k"), "Second": ("TwoOfThree", "1"), "Third": ("TwoOfThree", "2"), "Inner": ("InnerShare", "0")}
     tables = dict.fromkeys(x for x, _ in entries.values())
     write(root, {f"{x}.hence": (folder / f"{x}.hence").read_text() for x in (*tokens, *tables, "Shares")} | {"theorems/Words.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
         + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in (*tokens, *tables))
@@ -952,9 +952,51 @@ def words(root):
         # A transfer of an array counts as 0, and a view with the name of a transfer would count as a payment.
         "Pair": [("the group gets and loses nothing through coin.transfer", "reward calls it, line 9")],
         "Look": [("the last argument of coin.transferFrom is an amount and not the number of an NFT", "reward calls it, line 12")],
-        **{x: [("token and shares are different contracts", "join calls shares.mint, line 19")] for x in ("Third", "Every")},
-        **{x: [] for x in ("First", "Each", "Second", "Inner")},
+        "Third": [("token and shares are different contracts", "join calls shares.mint, line 19")],
+        # A variable can be a key that the table does not have, and nothing is known of the token there.
+        "Each": [("none of the units of shares that are minted here goes to the group", "join calls shares.mint, line 20")],
+        **{x: [] for x in ("First", "Second", "Inner")},
         "OtherShare": [], "Till": [], "Shares": []}, f"what the report says about each contract: {rows}")
+
+
+FORMS = """import Hence.Theory
+open Hence.Core Spec
+hence_import OtherShare from "../OtherShare.hence"
+hence_import Till from "../Till.hence"
+hence_import Shares from "../Shares.hence"
+hence_together Pair with vault : OtherShare, till : Till
+def pick (_ b : Address) : Address := b
+def myCoin (h : Life OtherShare.spec) : Address := h.now.coin
+def myOther (h : Life OtherShare.spec) (t : Address) : Address := if h.now.coin = 0 then h.now.coin else t
+theorem ok_field (h : Life OtherShare.spec) (G : Group) : h.gain G h.now.coin ≤ h.gain G h.start.coin + h.gain G h.now.coin - h.gain G h.start.coin := by omega
+theorem ok_defined (h : Life OtherShare.spec) (G : Group) : h.gain G (myCoin h) ≤ h.gain G (myCoin h) := Int.le_refl _
+theorem ok_history (h : Pair) (G : Group) : h.till.gain G h.vault.me ≤ h.till.gain G h.vault.me := Int.le_refl _
+theorem any_address (h : Life OtherShare.spec) (G : Group) (t : Address) : h.gain G t ≤ h.gain G t := Int.le_refl _
+theorem any_defined (h : Life OtherShare.spec) (G : Group) (t : Address) : h.gain G (myOther h t) ≤ h.gain G (myOther h t) := Int.le_refl _
+theorem any_foreign (h : Pair) (G : Group) :
+    h.vault.gain G h.vault.now.coin + h.vault.gain G h.till.now.coin ≤ h.vault.gain G h.vault.now.coin + h.vault.gain G h.till.now.coin := Int.le_refl _
+theorem any_of_two (h : Life OtherShare.spec) (G : Group) (t : Address) (b : Bool) : h.gain G (if b then h.now.coin else t) ≤ h.gain G (if b then h.now.coin else t) := Int.le_refl _
+theorem any_picked (h : Life OtherShare.spec) (G : Group) (t : Address) : h.gain G (pick h.now.coin t) ≤ h.gain G (pick h.now.coin t) := Int.le_refl _
+theorem any_state (h : Life OtherShare.spec) (G : Group) (s : OtherShare.State) : h.gain G s.coin ≤ h.gain G s.coin := Int.le_refl _
+theorem any_number (h : Life OtherShare.spec) (G : Group) : h.gain G (pick ether 77) ≤ h.gain G (pick ether 77) := Int.le_refl _
+theorem own_address (h : Life Shares.spec) (g : Life Till.spec) (G : Group) : h.gain G g.me ≤ h.gain G g.me := Int.le_refl _
+theorem no_source (p : Hence.Core.Spec) (h : Life p) (G : Group) (t : Address) : h.gain G t ≤ h.gain G t := Int.le_refl _
+"""
+
+
+def forms(root):
+    """The token of a gain is known in a few exact forms only. In any other form it can be every address, and nothing is passed over in silence."""
+    folder = ROOT / "tests/core/theorems/words"
+    write(root, {f"{x}.hence": (folder / f"{x}.hence").read_text() for x in ("OtherShare", "Till", "Shares")} | {"theorems/Forms.lean": FORMS})
+    code, found, said = run(root, search=0)
+    need(found and not found["errors"], f"forms: {code}, {said}")
+    rows = {x["name"]: [z for y in x["conditions"] if y["about"] == "gain" for z in (y["says"], *y["places"])] for x in found["theorems"]}
+    need(set(rows) == set(re.findall(r"(?m)^theorem (\w+)", FORMS)), f"every theorem of forms is checked: {rows}")
+    for name, says in rows.items():
+        part = {"ok": None, "any": "buy calls ", "own": "the token is not Shares itself", "no": "h.gain counts everything that the contract does, because this theorem does not name the source"}[name.split("_")[0]]
+        need(any(part in x for x in says) if part else not says, f"what the report says about {name}: {says}")
+    [none] = [x for x in found["theorems"] if x["name"] == "no_source"]
+    need(none["status"] == "conditional", f"a theorem without a source is not simply proved: {none}")
 
 
 TICKETS = """contract Tickets {
@@ -1173,7 +1215,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, unreadable=unreadable, missing=missing, together=together, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, unreadable=unreadable, missing=missing, together=together, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.
