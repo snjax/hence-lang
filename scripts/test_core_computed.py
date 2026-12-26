@@ -259,6 +259,50 @@ class Computed(unittest.TestCase):
             with self.assertRaisesRegex(ir.IRError, "total can need more than one word.*Without a slot it could have any size, but in line 34 both\\(\\) needs its value"):
                 lowered(near)
 
+    def test_a_forged_package_that_hides_the_slot_of_a_total(self):
+        """The source needs the value of `total`, for a view or for the limit of its type. The attacker wants a certificate without
+        its slot. The rule gives the value, so the layout alone is no reason to refuse, and the code has to be one."""
+        text = (SMALL / "Coffer.hence").read_text()
+        view = "  external view all() = {}\n  external view allGiven"
+        limited = text.replace("state total, bought: UInt", "state bought: UInt\n  state total: uint256")
+        seen = text.replace("  external view allGiven", view.format("total"))
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            near = Path(tmp) / "Coffer.hence"
+
+            def made(source):
+                near.write_text(source)
+                return codegen.compile(lowered(near), OPTIONS)
+            small, wrong = made(text), made(text.replace("  external view allGiven", view.format("given")))
+            out = made(limited.replace("  external view allGiven", view.format("total")))
+            places, layout = out.hints["places"], out.hints["layout"]
+            self.assertEqual(set(places), {"Owner.coins", "Owner.tips", "total", "given"})
+            self.assertEqual(judge(near, out)[0], "verified")
+            # The code uses the slot, and the hints say that the total is computed.
+            rest, at = {k: v for k, v in places.items() if k != "total"}, places["total"]["entry"]
+            self.assertTrue(all(p["entry"] != at for p in rest.values()))
+            fewer = {k: v | {"entry": v["entry"] - (v["entry"] > at)} for k, v in rest.items()}
+            entries = [e for i, e in enumerate(layout["entries"]) if i != at]
+            for name, hints in ("an entry of no field", {"places": rest}), ("no entry", {"places": fewer, "layout": layout | {"entries": entries}}):
+                with self.subTest(name):
+                    reason, goal = judge(near, out, **hints)
+                    self.assertEqual(reason, "layout")
+                    self.assertRegex(goal, "^pc [0-9]+: (read|write) outside the layout$")
+            # The slot goes to another field, whose value is the sum of others as well.
+            self.assertEqual(judge(near, out, places=rest | {"bought": places["total"]})[0], "condition")
+            # The code has no slot for the total either. It does not refuse what exceeds the type, or its view answers something else.
+            for source, forged, goal in (limited, small, rf's "total" \[\] .* < {2**256}$'), (seen, wrong, r'= s "total" \[\]$'):
+                near.write_text(source)
+                self.assertNotIn("total", forged.hints["places"])
+                with self.subTest(goal=goal):
+                    reason, said = judge(near, forged)
+                    self.assertEqual(reason, "condition")
+                    self.assertRegex(" ".join(said.split()), goal)
+            # Slots for half of all owners. The entries of the others would be missing in the sum.
+            near.write_text(text)
+            entries = [e | {"bits": e["bits"] - 1} if "direct" in e else e for e in small.hints["layout"]["entries"]]
+            self.assertNotEqual(entries, small.hints["layout"]["entries"])
+            self.assertEqual(judge(near, small, layout=small.hints["layout"] | {"entries": entries}), ("layout", UNPLACED))
+
     def test_a_total_that_limits_its_entries(self):
         """That a `UInt` entry fits one word can follow from the stored total alone. Then the total has a slot, unless an invariant limits it."""
         source = ROOT / "examples/ledgers/Rewards.hence"
