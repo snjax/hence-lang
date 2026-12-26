@@ -626,6 +626,13 @@
  "tests/core/small/CoinsLeft.hence": [
   "7 refuted"
  ],
+ "tests/core/small/CommonIndex.hence": [
+  "10 proved",
+  "11 proved",
+  "12 proved",
+  "13 proved",
+  "14 proved"
+ ],
  "tests/core/small/ConstantBonus.hence": [
   "5 proved"
  ],

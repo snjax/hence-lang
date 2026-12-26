@@ -3102,4 +3102,25 @@ example (S u x : Nat) (_ : x ≤ 1000000000000000000000000000000000) :
 #guard_msgs (error, substring := true) in
 example (i S u x y : Nat) (_ : x ≤ y) : (i+u*x+1)*(2*(u*(y-x))*(S+1)/(i+u*y+1)+S+1) ≤ (i+u*y+1)*(S+1) := by core_arith
 
+/-! ### A common index
+
+Each person's part stays below what the index gives. The index grows, and that has to be shown from what is there to share.
+-/
+
+example (c k p T N : Nat) (_ : 0 < T) (_ : T*p ≤ N) (_ : c ≤ k*p) : c ≤ k*(N/T) := by core_arith
+-- the greatest index, as a search says it
+example (c k p q T N : Nat) (_ : 0 < T) (_ : T*p ≤ N) (_ : c ≤ k*p) (_ : q*T ≤ N) (_ : N < (q+1)*T) : c ≤ k*q := by core_arith
+-- the index has a limit
+example (c k p l T N : Nat) (_ : 0 < T) (_ : T*p ≤ N) (_ : p ≤ l) (_ : c ≤ k*p) : c ≤ k*(if l < N/T then l else N/T) := by core_arith
+-- the part is an amount in smaller units
+example (c k p T N : Nat) (_ : 0 < T) (_ : T*p ≤ N) (_ : c*1000 < p*k) : c*1000 < k*(N/T) := by core_arith
+-- one unit too few to share
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (c k p T N : Nat) (_ : 0 < T) (_ : T*p ≤ N+1) (_ : c ≤ k*p) : c ≤ k*(N/T) := by core_arith
+-- the known bound has another factor
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (c k l p T N : Nat) (_ : 0 < T) (_ : T*p ≤ N) (_ : c ≤ l*p) : c ≤ k*(N/T) := by core_arith
+
 end Hence.Core.Tactic.Tests

@@ -1,0 +1,45 @@
+// VERIFIED
+// Income belongs to all units together, and one index says what a unit has earned. Each person's `counted` stays below
+// what the index gives for their units, also when the index grows. The report still says that the pot might not cover a claim: that
+// would need the same for the sum of all others.
+contract CommonIndex {
+  const ONE = 10^18
+  entity Member(who: address) { units, counted: UInt }
+  state total, pot, index: UInt
+  state counted: uint256
+  invariant sum(Member.units) == total
+  invariant sum(Member.counted) == counted
+  invariant each m: Member, m.counted <= m.units * index
+  invariant total * index <= counted + pot * ONE
+  invariant total <= 2^112 && index <= 2^140 && pot <= 2^112
+
+  function least(a: UInt, b: UInt) = if a <= b then a else b
+  function current() = if total == 0 then index else least(2^140, (counted + pot * ONE) / total)
+
+  external payable earn() {
+    require pot + paid <= 2^112
+    pot += paid
+  }
+
+  external join(units: UInt) {
+    let me = Member(caller)
+    require me.units == 0 && total + units <= 2^112
+    let next = current()
+    index = next
+    me.units = units
+    counted = counted + units * next - me.counted
+    me.counted = units * next
+    total += units
+  }
+
+  external claim() {
+    let me = Member(caller)
+    let next = current()
+    let gain = (me.units * next - me.counted) / ONE
+    index = next
+    counted = counted + me.units * next - me.counted
+    me.counted = me.units * next
+    pot -= gain
+    send(caller, gain)
+  }
+}

@@ -238,6 +238,25 @@ def byShare (a b : Expr) : M (Option Expr) := do
   let some p ← proveLe w b | return none
   return some (mkAppN (mkConst ``Nat.le_trans) #[a,w,b,h,p])
 
+theorem within_bound {a b v c x y : Nat} (h : a ≤ v) (ea : v = c*x) (eb : b = c*y) (le : x ≤ y) : a ≤ b :=
+  Nat.le_trans h (without_common ea eb le)
+
+/-- `a ≤ c*y` from a known `a ≤ c*x`, where `x ≤ y` is left to show. So each person's part stays below what a common index
+gives, `counted ≤ staked*index`, when the index grows. The solver takes this step itself if `x ≤ y` is known, but nothing says that
+somebody has to ask for it. -/
+private def byBound (a b : Expr) (attempt : MVarId → M Bool) : M (Option Expr) := do
+  for (v,h) in (← get).above.getD a #[] do
+    if (lit? v).isSome || v == b then continue
+    let some (c,x,y) ← commonFactor? v b | continue
+    if x == y || (lit? y).isSome then continue
+    if ← falsified (mkNatLE x y) then continue
+    let m ← mkFreshExprSyntheticOpaqueMVar (mkNatLE x y)
+    unless ← attempt m.mvarId! do continue
+    let some ea ← Mono.equal? v (mkNatMul c x) | continue
+    let some eb ← Mono.equal? b (mkNatMul c y) | continue
+    return some (mkAppN (mkConst ``within_bound) #[a,b,v,c,x,y,h,ea,eb,← instantiateMVars m])
+  return none
+
 /-- What a search for a root says about the number after its result: it is no solution any more. -/
 theorem root_reaches {a c w : Nat} {ps : List Nat} (h : Math.Top (Math.Convex.Below ⟨a :: ps,0,c⟩) w) (le : a ≤ 1) :
     c ≤ (w+1) * Math.Poly.eval ps (w+1) := by
@@ -286,6 +305,16 @@ def paidOut (t : Expr) : M (Expr × Option Expr) := do
 
 /-- Closes `a ≤ b` for two products by questions with fewer factors. -/
 partial def stocks (g : MVarId) (t : Expr) (attempt : MVarId → M Bool) : M Bool := g.withContext do
+  let within (a b : Expr) : M Bool := do
+    if (← get).apart then return false
+    let s ← get
+    set {s with apart := true}
+    let r ← Verify.stage "within a known bound" (byBound a b attempt)
+    modify ({· with apart := s.apart})
+    let some p := r | return false
+    g.assign (← mkExpectedTypeHint p t)
+    return true
+  if let some (a,b) := rel? t ``LT.lt then return ← within (mkNatAdd a (L 1)) b
   let some (a,b) := rel? t ``LE.le | return false
   if (lit? a).isSome || (lit? b).isSome then return false
   if let (t',some eq) ← paidOut t then
@@ -316,6 +345,7 @@ partial def stocks (g : MVarId) (t : Expr) (attempt : MVarId → M Bool) : M Boo
     let some h ← whole h | return false
     g.assign h
     return true
+  if ← within a b then return true
   let s ← get
   set {s with apart := true}
   let mut r ← if bs.size < 3 then pure none else Verify.stage "one ratio" (byRatio x y as bs attempt)
