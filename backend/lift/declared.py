@@ -1,4 +1,4 @@
-"""Events, errors and methods that the sources of a contract declare.
+"""Events, errors, methods and names of types that the sources of a contract declare.
 
 A compiler leaves some of them out of the ABI: the methods of other contracts, and in older versions the events and errors of a library.
 The result has the form of an ABI, with a record written as "(uint256,address)". It is only a proposal for names. The code holds the hash
@@ -79,7 +79,7 @@ def value(text, names, scope):
 
 
 def solidity(texts):
-    files, names = [], Names()
+    files, names, out = [], Names(), []
     for text in texts:
         text = SKIP.sub(lambda m: '""' if m[0][0] in "\"'" else " ", text)
         scopes = [(m.end()-1, closing(text, m.end()-1), m[1]) for m in SCOPE.finditer(text)]
@@ -93,12 +93,12 @@ def solidity(texts):
             names.put(scope(m.start()), m[1], ("same", "uint8", ""))
         for m in re.finditer(rf"\btype\s+({WORD})\s+is\s+(\w+)\s*;", text):
             names.put(scope(m.start()), m[1], ("same", m[2], ""))
+            out.append({"type": "type", "name": ".".join(filter(None, (scope(m.start()), m[1]))), "is": names.type(m[2], ""), "inputs": []})
         for m in re.finditer(rf"\bstruct\s+({WORD})\s*\{{([^{{}}]*)\}}", text):
             fields = [re.sub(rf"\s+{WORD}\s*$", "", x.strip()) for x in m[2].split(";") if x.strip()]
             names.put(scope(m.start()), m[1], ("record", fields, scope(m.start())))
         for m in re.finditer(rf"\bconstant\b[^=;]*?({WORD})\s*=\s*(\d+)\s*;", text):
             names.numbers.setdefault(m[1], m[2])
-    out = []
     for text, scope in files:
         for m in re.finditer(rf"\b(event|error|function)\s+({WORD})\s*\(", text):
             end, here = closing(text, m.end()-1), scope(m.start())

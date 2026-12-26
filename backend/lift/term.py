@@ -100,6 +100,29 @@ def low(x):
     return x.bit_length() if isinstance(x, int) and x and x & (x+1) == 0 else None
 
 
+def parts(x):
+    """X and all words that it is made of."""
+    todo = [x]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, tuple):
+            if x and isinstance(x[0], str):
+                yield x
+            todo += [y for y in x if isinstance(y, tuple)]
+
+
+ATOMS = {"calldataload", "calldatasize", "replysize", "replyword", "load", "tload", "phi", "unknown", "hashbytes", "hash", "ok", "created", "fixed", "extcodesize"}
+
+
+def leaves(x):
+    """The words that X is computed from."""
+    if isinstance(x, int):
+        return set()
+    if x[0] in ATOMS or len(x) == 1:
+        return {x}
+    return set().union(*(leaves(t) for t, _ in x[2])) if x[0] == "sum" else set().union(*(leaves(y) for y in x[1:]))
+
+
 def negate(x):
     if isinstance(x, int):
         return int(x == 0)

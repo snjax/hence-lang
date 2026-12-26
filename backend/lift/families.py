@@ -120,9 +120,23 @@ def order(slots):
     return max(votes, key=votes.get)
 
 
-def solidity(layout):
-    """The tables of a storage layout of solc."""
-    types, out = layout["types"], []
+def aliases(build):
+    """What the types stand for that a source defines with `type Name is uint8`, as far as the ABI or a source says it."""
+    out, todo = {}, [e for e in build.get("abi", []) if isinstance(e, dict)]
+    while todo:
+        e = todo.pop()
+        todo += [x for k in ("inputs", "outputs", "components") for x in e.get(k) or ()]
+        if (name := e.get("internalType")) and e.get("type") != "tuple" and " " not in name:
+            out.setdefault(name, e["type"])
+    return {**{e["name"]: e["is"] for e in build.get("declared", []) if e["type"] == "type"}, **out}
+
+
+def solidity(layout, named=None):
+    """The tables of a storage layout of solc. NAMED has the types that a source defines."""
+    types, out = {k: dict(t) for k, t in layout["types"].items()}, []
+    for k, t in types.items():
+        if k.startswith("t_userDefinedValueType"):
+            t["label"] = (named or {}).get(t["label"], "bytes32" if t["numberOfBytes"] == "32" else f"uint{8*int(t['numberOfBytes'])}")
 
     def walk(name, slot, offset, kind, root, steps, keys):
         t = types[kind]
@@ -214,7 +228,7 @@ def vyper(layout):
 
 def declared(build):
     layout = build.get("storageLayout") or {}
-    return solidity(layout) if "storage" in layout else vyper(layout) if layout else []
+    return solidity(layout, aliases(build)) if "storage" in layout else vyper(layout) if layout else []
 
 
 KNOWN = {hash_words(n): ("hash", n) for n in range(256)}

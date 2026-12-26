@@ -32,6 +32,27 @@ def constant(head, words, apart):
     return text.decode() if len(text) == head and text.isascii() and text.decode().isprintable() and not set(text) & set(b'"\\\\') else None
 
 
+def same(a, b):
+    """Whether the code does the same from A on as from B on, apart from the memory and the gas that it uses."""
+    def next_(x):
+        steps = [y[:1]+y[2:] for y in x.steps]      # without the pc
+        while x.end[0] == "join":
+            x = x.end[1]
+            steps += [y[:1]+y[2:] for y in x.steps]
+        return steps, x.end
+    todo, seen = [(a, b)], set()
+    while todo:
+        a, b = todo.pop()
+        if a is b or (id(a), id(b)) in seen:
+            continue
+        seen.add((id(a), id(b)))
+        (left, e), (right, f) = next_(a), next_(b)
+        if left != right or len(e) != len(f) or any(x != y for x, y in zip(e, f) if not isinstance(x, Block)):
+            return False
+        todo += [(x, y) for x, y in zip(e, f) if isinstance(x, Block)]
+    return True
+
+
 def statements(lines, pad):
     """The lines as whole statements, each one a list."""
     out = []
@@ -609,6 +630,7 @@ class Draft:
         self.open = [] if (lifted or {}).get("transient") else list(dict.fromkeys(m["signature"].partition("(")[0] for m in (lifted or {}).get("methods", ()) if m["selector"]))
         # Who is called: (method, argument) or ("", field) -> signature -> method. The first round of a draft finds them, the second one writes their types.
         self.endpoints, self.alias, self.current = {}, {}, ""
+        self.asked, self.lenient = {}, set()    # call -> (endpoint, signature), and those of them whose answer can be empty
         self.known = {}
         for m in [*COMMON, *(m for x in build.get("interfaces", {}).values() for m in x), *build.get("abi", []), *build.get("declared", [])]:
             if m.get("type", "function") == "function":
@@ -651,6 +673,31 @@ class Draft:
                 if at(c, given) == (0 if True in found else 1) and not self.refuses(bad, given):
                     raise Unsaid("the code goes on with less data than the types need")
         return good
+
+    def either(self, c, yes, no, p, until):
+        """Many contracts take an empty answer of a token for `true`. Gives the condition and the way on if the code from here on does this."""
+        n = next((x[1] for x in term.parts(c) if x[0] == "replysize"), None)
+        answer = p.answers.get(n, ())
+        if len(answer) != 1 or answer[0][1] != "bool":
+            return None
+
+        def way(size, value, ok=1):
+            """Where the code gets to with this answer, as far as only the answer decides."""
+            given, x, y, z = {("replysize", n): size, ("replyword", n, 0): value, ("ok", n): ok}, c, yes, no
+            while term.leaves(x) <= given.keys():
+                b = y if at(x, given) else z
+                while b.end[0] == "join" and not b.steps and b is not until:
+                    b = b.end[1]
+                if b is until or b.end[0] != "if" or any(x[0] != "read" or x[2][0] != "extcodesize" for x in b.steps):
+                    return b
+                x, y, z = b.end[1:4]
+            return b if x is not c else None
+        good = [way(0, 0), way(0, 1), *(way(k, 1) for k in (32, 33, 64, 1000))]
+        bad = [way(32, 0), way(1, 1), way(31, 1)]
+        if None in good or any(b is None or b.end[0] != "revert" for b in bad) or fails(good[2]) or not all(same(good[2], b) for b in good):
+            return None
+        self.lenient.add(self.asked[n])
+        return f"require {answer[0][0]}{self.otherwise(bad[0].end[1], p)}", good[2]
 
     def refuses(self, b, given):
         """Whether every way from here on fails for these lengths."""
@@ -797,6 +844,10 @@ class Draft:
                 c, other = p.tidy(c)
                 if other:
                     yes, no = no, yes
+                if (found := self.either(c, yes, no, p, until)) is not None:
+                    text, b = found
+                    out.append(pad+text)
+                    continue
                 if (good := self.settled(c, yes, no, p)) is not None:
                     b = good
                     continue
@@ -876,7 +927,7 @@ class Draft:
             raise Unsaid(f"{m['name']} has an argument or an answer without a fixed length")
         if any(i["type"][:1] == "(" or i["type"].startswith("tuple") for i in m["inputs"]+m["outputs"]):
             raise Unsaid(f"{m['name']} has a record as an argument or an answer")
-        name = self.endpoint(p, to, m)
+        name, self.asked[n] = self.endpoint(p, to, m)
         args = ", ".join(p.say(a, kind(i["type"])) for a, i in zip(self.words(pieces, 4, len(m["inputs"])), m["inputs"]))
         k = sum(len(a) > 0 for a in p.answers.values())
         names = [f"answer{k+1}" + (f"_{i+1}" if len(m["outputs"]) > 1 else "") for i in range(len(m["outputs"]))]
@@ -913,8 +964,9 @@ class Draft:
         else:
             raise Unsaid(f"a call to {term.show(x)}")
         name = p.value(to)
-        self.endpoints.setdefault(self.place(row), {})[f"{m['name']}({','.join(i['type'] for i in m['inputs'])})"] = m
-        return name
+        signature = f"{m['name']}({','.join(i['type'] for i in m['inputs'])})"
+        self.endpoints.setdefault(self.place(row), {})[signature] = m
+        return name, (self.place(row), signature)
 
     @staticmethod
     def single(name):
@@ -1090,5 +1142,8 @@ def draft(build, trees, tables, way, constructor=None, lifted=None):
     out += ["  error Panic(uint256)"]*d.panics
     for e in d.errors.values():
         out.append(f"  error {e['name']}({', '.join(d.typed(i['type']) for i in e['inputs'])})")
+    if d.lenient:
+        lines = {f"    {d.typed_at(place, '')}Methods.{signature.replace(',', ', ')}: bool?" for place, signature in d.lenient}
+        out += ["", "  abi {", *sorted(lines), "  }"]
     out += ["", *first, *bodies, "}"]
     return "\n".join(out) + "\n"
