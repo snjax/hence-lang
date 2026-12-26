@@ -12,7 +12,8 @@ namespace Hence.Core.Spec
 variable {p : Core.Spec} [M : Model p]
 
 /-- The name of the method, or `receive` for a plain payment. -/
-abbrev Call.method (c : Call) : String := c.input.name
+abbrev Entered.method (c : Entered) : String := c.input.name
+@[inherit_doc Entered.method] abbrev Call.method (c : Call) : String := c.toEntered.method
 
 /-- The call as `Model.History` lists it. -/
 def Call.turn (c : Call) : M.Turn := ⟨c.ctx,c.method,c.acts.map (Act.seen M.view)⟩
@@ -32,10 +33,10 @@ theorem entry_goes {d : Doors} {s : State} {c : Ctx} {i : Input} {xs : List Act}
     · exact (goes_fail.mp h).elim
 
 /-- What others did while a call was waiting is a history too. So nothing has to be assumed about these calls. -/
-theorem Succeeds.others {me now : Nat} {f : Flow} {acts : List Act} {r : Outcome} (h : Succeeds p me now f acts r) :
+theorem Succeeds.others {me now : Nat} {f : Flow} {acts : List Act} {ys : List Entered} {r : Outcome} (h : Succeeds p me now f acts ys r) :
     ∀ x ∈ acts, ∀ t, x.left = some t → Valid p t →
       (Beyond p.tables t x.state ∧ Valid p x.state) ∧ ∃ us, M.History (M.view t) us (M.view x.state) := by
-  induction h using Succeeds.rec (motive_1 := fun _ s t _ => Valid p s →
+  induction h using Succeeds.rec (motive_1 := fun _ s _ t _ => Valid p s →
       (Beyond p.tables s t ∧ Valid p t) ∧ ∃ us, M.History (M.view s) us (M.view t)) with
   | none d s v => exact ⟨⟨.refl _ _,v⟩,[],.nil (M.valid v)⟩
   | call c i real self time goes rest ih more v =>

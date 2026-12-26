@@ -9,8 +9,8 @@ lives. `Deployed.lean` proves that the deployed bytecode has no others.
 -/
 namespace Hence.Core.Spec
 
-/-- One successful call, as the contract sees it. -/
-structure Call where
+/-- One successful call, as the contract sees it, without what others did while it was waiting. -/
+structure Entered where
   /-- Caller, contract, ether of the call and of the contract, and the block time. -/
   ctx : Ctx
   /-- The method and its arguments, or a plain payment. -/
@@ -19,6 +19,14 @@ structure Call where
   acts : List Act := []
   /-- The state afterwards, the results and the events. -/
   result : Outcome
+
+/-- One successful call from outside, with the calls that came in while it was waiting. -/
+structure Call extends Entered where
+  /-- What others called while this call was waiting for them (`during`), in the order in which these calls ended. A call inside
+      one of them stands in the same list, before it. So each entry has the state at the moment when it ended, but it can have
+      begun before the entry in front of it, and the list is no run. Views that answer during a static call are not in it, since
+      they change nothing and pay nobody. -/
+  inside : List Entered := []
 
 /-- The methods that can be entered. Outside of a call these are all. -/
 abbrev Doors := Option (List String)
@@ -31,21 +39,22 @@ noncomputable def entry (p : Core.Spec) (d : Doors) (s : State) (c : Ctx) (i : I
 
 mutual
 
-/-- What others did to the state while a call was waiting for them: any successful calls of the open methods. -/
-inductive Meanwhile (p : Core.Spec) (me now : Nat) : Doors → State → State → Prop
-  | none (d : Doors) (s : State) : Meanwhile p me now d s s
-  | call {d : Doors} {s t : State} {acts : List Act} {r : Outcome} (c : Ctx) (i : Input) (real : c.Real)
-      (self : c.self = me) (time : c.time = now) (goes : Succeeds p me now (entry p d s c i) acts r)
-      (rest : Meanwhile p me now d r.state t) : Meanwhile p me now d s t
+/-- What others did to the state while a call was waiting for them: any successful calls of the open methods, listed as in
+    `Call.inside`. -/
+inductive Meanwhile (p : Core.Spec) (me now : Nat) : Doors → State → List Entered → State → Prop
+  | none (d : Doors) (s : State) : Meanwhile p me now d s [] s
+  | call {d : Doors} {s t : State} {acts : List Act} {r : Outcome} {xs ys : List Entered} (c : Ctx) (i : Input) (real : c.Real)
+      (self : c.self = me) (time : c.time = now) (goes : Succeeds p me now (entry p d s c i) acts xs r)
+      (rest : Meanwhile p me now d r.state ys t) : Meanwhile p me now d s (xs ++ ⟨c,i,acts,r⟩ :: ys) t
 
-/-- `Flow.Goes`, where the state after a call to others is one that they can have left behind. -/
-inductive Succeeds (p : Core.Spec) (me now : Nat) : Flow → List Act → Outcome → Prop
-  | done (r : Outcome) : Succeeds p me now (.done r) [] r
-  | shut {q : Request} {k : State → Reply → Flow} {acts : List Act} {r : Outcome} (s : State) (a : Reply)
-      (rest : Succeeds p me now (k s a) acts r) : Succeeds p me now (.call q none k) (⟨q,a,none,s⟩ :: acts) r
-  | window {q : Request} {w : Window} {k : State → Reply → Flow} {acts : List Act} {r : Outcome} {s : State} (a : Reply)
-      (during : Meanwhile p me now (some w.methods) w.state s) (rest : Succeeds p me now (k s a) acts r) :
-      Succeeds p me now (.call q (some w) k) (⟨q,a,some w.state,s⟩ :: acts) r
+/-- `Flow.Goes`, where the state after a call to others is one that they can have left behind, by the calls in the second list. -/
+inductive Succeeds (p : Core.Spec) (me now : Nat) : Flow → List Act → List Entered → Outcome → Prop
+  | done (r : Outcome) : Succeeds p me now (.done r) [] [] r
+  | shut {q : Request} {k : State → Reply → Flow} {acts : List Act} {xs : List Entered} {r : Outcome} (s : State) (a : Reply)
+      (rest : Succeeds p me now (k s a) acts xs r) : Succeeds p me now (.call q none k) (⟨q,a,none,s⟩ :: acts) xs r
+  | window {q : Request} {w : Window} {k : State → Reply → Flow} {acts : List Act} {xs ys : List Entered} {r : Outcome} {s : State}
+      (a : Reply) (during : Meanwhile p me now (some w.methods) w.state xs s) (rest : Succeeds p me now (k s a) acts ys r) :
+      Succeeds p me now (.call q (some w) k) (⟨q,a,some w.state,s⟩ :: acts) (xs ++ ys) r
 
 end
 
@@ -53,7 +62,7 @@ end
 structure Call.Fits (p : Core.Spec) (me : Nat) (s : State) (c : Call) : Prop where
   real : c.ctx.Real
   self : c.ctx.self = me
-  goes : Succeeds p me c.ctx.time (p.enter s c.ctx c.input) c.acts c.result
+  goes : Succeeds p me c.ctx.time (p.enter s c.ctx c.input) c.acts c.inside c.result
 
 /-- The calls lead from the first state to the last one. `me` is the address of the contract. -/
 inductive Run (p : Core.Spec) (me : Nat) : State → List Call → State → Prop
@@ -87,8 +96,8 @@ def Life.Ordered {p : Core.Spec} (h : Life p) : Prop :=
 
 variable {p : Core.Spec} {me now : Nat}
 
-theorem Succeeds.goes {f : Flow} {acts : List Act} {r : Outcome} (h : Succeeds p me now f acts r) : f.Goes acts r := by
-  induction h using Succeeds.rec (motive_1 := fun _ _ _ _ => True) with
+theorem Succeeds.goes {f : Flow} {acts : List Act} {xs : List Entered} {r : Outcome} (h : Succeeds p me now f acts xs r) : f.Goes acts r := by
+  induction h using Succeeds.rec (motive_1 := fun _ _ _ _ _ => True) with
   | none | call => trivial
   | done r => exact rfl
   | shut s a _ ih => exact ⟨⟨rfl,rfl⟩,ih⟩

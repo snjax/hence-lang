@@ -1,3 +1,4 @@
+import Hence.Core.Theory.Alone
 import Hence.Core.Theory.Lives
 import Hence.Core.Theory.Takes
 
@@ -31,20 +32,6 @@ def moved (G : Group) (token : Address) (c : Ctx) (asked : List Request) : Int :
 def Call.gain (G : Group) (token : Address) (c : Call) : Int := moved G token c.ctx (c.acts.map (·.request))
 /-- What the group has received in these calls minus what it has paid. -/
 def gain (G : Group) (token : Address) (cs : List Call) : Int := (cs.map (Call.gain G token)).sum
-
-def Step.shut : Step → Bool
-  | .call _ _ _ _ _ during => during.isEmpty
-  | _ => true
-def Body.shut : Body → Bool
-  | .stop | .ret _ => true
-  | .step _ _ s rest => s.shut && rest.shut
-  | .branch _ _ yes no rest => yes.shut && no.shut && rest.shut
-  | .inline _ _ _ _ body rest => body.shut && rest.shut
-def shut (p : Core.Spec) : Bool := (p.creation :: p.methods ++ p.receive.toList).all (·.body.shut)
-/-- No method lets others in while it waits (`during`). A life does not tell what they pay and get in the middle of a call, so a
-    count of tokens would be wrong. `hence_import` gives this for each contract where it is true. -/
-class OneCallAtATime (p : Core.Spec) : Prop where
-  shut : Spec.shut p = true
 
 variable {p : Core.Spec}
 /-- The group as seen by a contract, which is never a member itself. So no statement has to exclude it. -/

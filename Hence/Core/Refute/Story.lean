@@ -25,7 +25,7 @@ theorem follows_nil {f : Flow} {r : Result} (h : f.Follows [] r) : f = r.flow :=
 
 theorem follows_succeeds {p : Core.Spec} {me now : Nat} {l : Store} {vs : List Nat} {logs : List Log} :
     ∀ {xs : List Heard} {f : Flow}, f.Follows xs (.done l vs logs) → xs.all quiet = true →
-      Succeeds p me now f (xs.map act) ⟨l.state,vs,logs⟩
+      Succeeds p me now f (xs.map act) [] ⟨l.state,vs,logs⟩
   | [], f, h, _ => by
     rw [follows_nil h]; exact .done _
   | x :: xs, .call q w k, ⟨a,b,h⟩, still => by
@@ -38,7 +38,7 @@ theorem follows_succeeds {p : Core.Spec} {me now : Nat} {l : Store} {vs : List N
     | some seen =>
       cases b
       have same : seen.1.state = store.state := Store.same_sound still.1
-      refine .window _ ?_ rest
+      refine .window (xs := []) _ ?_ rest
       rw [← same]; exact .none _ _
   | _ :: _, .done _, h, _ | _ :: _, .fail _, h, _ | _ :: _, .stuck, h, _ => by cases h
 
@@ -56,7 +56,7 @@ structure Entry where
 namespace Entry
 def record (e : Entry) : Record := ⟨.enter e.input,e.ctx,e.store,e.choices,e.calls,.done e.after e.values e.logs⟩
 def outcome (e : Entry) : Outcome := ⟨e.after.state,e.values,e.logs⟩
-def call (e : Entry) : Call := ⟨e.ctx,e.input,e.calls.map act,e.outcome⟩
+def call (e : Entry) : Call := {ctx := e.ctx, input := e.input, acts := e.calls.map act, result := e.outcome}
 
 /-- The entry starts from this state and is a run of the specification. -/
 def good (p : Core.Spec) (me : Nat) (before : Store) (e : Entry) : Bool :=

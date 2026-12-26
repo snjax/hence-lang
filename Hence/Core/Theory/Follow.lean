@@ -62,25 +62,29 @@ variable {P : Package} {me : Address} {now : Nat}
 
 /-- What happens during a call, without the machine. -/
 theorem Package.Moves.meanwhile {d : Doors} {s t : Spec.State} (h : P.Moves me now d s t) :
-    Spec.Meanwhile P.spec me.val now d s t := by
-  induction h using Package.Moves.rec (motive_2 := fun f r _ => ∃ acts, Spec.Succeeds P.spec me.val now f acts r) with
-  | refl d s => exact .none d s
+    ∃ xs, Spec.Meanwhile P.spec me.val now d s xs t := by
+  induction h using Package.Moves.rec (motive_2 := fun f r _ => ∃ acts xs, Spec.Succeeds P.spec me.val now f acts xs r) with
+  | refl d s => exact ⟨_,.none d s⟩
   | @step d s t r c i real flow rest ihf ihr =>
-    obtain ⟨acts,goes⟩ := ihf
-    exact .call c i real.real real.self real.time (by cases d <;> exact goes) ihr
-  | done r => exact ⟨[],.done r⟩
-  | shut s a _ ih => obtain ⟨acts,goes⟩ := ih; exact ⟨_,.shut s a goes⟩
-  | window _ a _ ihm ihr => obtain ⟨acts,goes⟩ := ihr; exact ⟨_,.window a ihm goes⟩
+    obtain ⟨acts,_,goes⟩ := ihf
+    obtain ⟨_,more⟩ := ihr
+    exact ⟨_,.call c i real.real real.self real.time (by cases d <;> exact goes) more⟩
+  | done r => exact ⟨[],[],.done r⟩
+  | shut s a _ ih => obtain ⟨_,_,goes⟩ := ih; exact ⟨_,_,.shut s a goes⟩
+  | window _ a _ ihm ihr => obtain ⟨_,during⟩ := ihm; obtain ⟨_,_,goes⟩ := ihr; exact ⟨_,_,.window a during goes⟩
 
 variable [H : Hash] {asked : List Bytes}
 
 theorem Package.Walk.succeeds {φ : Phase} {f g : Spec.Flow} {vs : List Talk} {r : Spec.Outcome} (walk : P.Walk asked me now φ f vs g)
-    (ends : g = .done r) : ∃ acts, Spec.Succeeds P.spec me.val now f acts r ∧ P.Heard acts vs := by
+    (ends : g = .done r) : ∃ acts xs, Spec.Succeeds P.spec me.val now f acts xs r ∧ P.Heard acts vs := by
   induction walk with
-  | nil g => subst ends; exact ⟨[],.done r,.nil⟩
-  | skip refused _ ih => obtain ⟨acts,goes,heard⟩ := ih ends; exact ⟨acts,goes,.skip refused heard⟩
-  | shut s sends _ _ ih => obtain ⟨acts,goes,heard⟩ := ih ends; exact ⟨_,.shut s _ goes,.next sends rfl heard⟩
-  | window sends _ moves _ _ ih => obtain ⟨acts,goes,heard⟩ := ih ends; exact ⟨_,.window _ moves.meanwhile goes,.next sends rfl heard⟩
+  | nil g => subst ends; exact ⟨[],[],.done r,.nil⟩
+  | skip refused _ ih => obtain ⟨acts,_,goes,heard⟩ := ih ends; exact ⟨acts,_,goes,.skip refused heard⟩
+  | shut s sends _ _ ih => obtain ⟨acts,_,goes,heard⟩ := ih ends; exact ⟨_,_,.shut s _ goes,.next sends rfl heard⟩
+  | window sends _ moves _ _ ih =>
+    obtain ⟨_,during⟩ := moves.meanwhile
+    obtain ⟨acts,_,goes,heard⟩ := ih ends
+    exact ⟨_,_,.window _ during goes,.next sends rfl heard⟩
 
 omit H in
 theorem Spec.Born.of {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome} (real : Genuine me now c)
@@ -239,9 +243,9 @@ private theorem visited {f : Frame} {l : List Deed} {vs : List Talk} {o : Outcom
     cases act with
     | short _ exit | static _ _ exit | unhelped _ _ exit | failed _ _ _ _ _ exit => rw [show o.exit = _ from exit] at worked; cases worked
     | done q walk exit threads =>
-      obtain ⟨xs,goes,heard⟩ := walk.succeeds rfl
+      obtain ⟨xs,_,goes,heard⟩ := walk.succeeds rfl
       have real : Genuine f.owner (blockTime j) (ctx j f) := real
-      exact ⟨some q.state,.call (c := ⟨ctx j f,Abi.input C.package.spec f.data,xs,q⟩) ⟨real.real,real.self,goes⟩ ⟨rfl,rfl,heard,exit,threads⟩ (.nil _),
+      exact ⟨some q.state,.call (c := ⟨⟨ctx j f,Abi.input C.package.spec f.data,xs,q⟩,_⟩) ⟨real.real,real.self,goes⟩ ⟨rfl,rfl,heard,exit,threads⟩ (.nil _),
         kept _ mem,after⟩
 
 private theorem owner_next {p q : Process} (h : LocalCreate.step p = .next q) (ne : p.env.owner ≠ a) : q.env.owner ≠ a := by
