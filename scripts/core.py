@@ -718,7 +718,8 @@ def expensive(main, limit):
 
 
 def endless(part):
-    """A place in a loop that has no annotated head, or None. It looks at jumps to fixed targets only.
+    """A place in a loop that has no annotated head, or None. It looks at jumps to fixed targets only. The hints name the loops
+    that constants end under `counted`: the engine follows these round by round.
     The engine would follow such a loop round by round and give no answer. The creation code of a child
     is data here, whatever its bytes look like: a number that is a place in it is no return address.
     `followed` in the hints says that somebody has gone along every path: all loops without a head end after a number of
@@ -728,6 +729,7 @@ def endless(part):
     code = part.runtime
     known = [l["cut"] for l in loops] if isinstance(loops := part.hints.get("loops", []), list) else []
     heads = {c["pc"] for c in part.hints.get("cuts", []) if c.get("law") or c.get("id") in known}
+    heads |= set(part.hints.get("counted", []))
     children = [range(c["offset"], c["offset"] + c["size"]) for c in part.hints.get("library", {}).values()]
     after, todo = {}, [(0, None)]
     while todo:

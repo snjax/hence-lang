@@ -1569,7 +1569,7 @@ def arith (goal : MVarId) (behind := false) (sizes := false) (once := false) (br
     IO.setNumHeartbeats spent
 
 /-- Keeps the facts whose unknowns, all or all but one, occur in the goal, in the condition
-of the loop that found `x`, or in the definitions behind them. The one that is left comes with its own bounds. -/
+of the loop that found `x`, or in the definitions behind them. Without a solver behind `x` the one that is left comes with its own bounds. -/
 private partial def near (g : MVarId) (x : Expr) : MetaM MVarId := g.withContext do
   let facts ← factsOf
   let defs := (namesOf facts).map fun (a,t,_) => (a,t)
@@ -1583,16 +1583,23 @@ private partial def near (g : MVarId) (x : Expr) : MetaM MVarId := g.withContext
   let mut start := unknowns (← instantiateMVars (← g.getType))
   -- the least number is one above the number of which the loop speaks
   let found := (collectFVars {} x).fvarIds
+  let mut solved := false
   for (_,t) in facts do
     if (t.isAppOfArity ``Math.Top 2 || t.isAppOfArity ``Math.Halving.Inv 4) && found.any t.containsFVar then
       start := unknowns t start
+      solved := true
   let known := behind start
   let mut g := g
   -- one more unknown may come in, such as the other part of a bounded sum
+  -- a counter that has reached its end is a number and no unknown
+  let ended := if solved then #[] else facts.foldl (init := #[]) fun out (_,t) =>
+    let own := behind (unknowns t)
+    if own.size = 1 && t.isAppOfArity ``Eq 3 then out ++ own else out
+  let known := known ++ ended
   let outside := facts.map fun (h,t) =>
     let own := behind (unknowns t)
     (h,own.size,own.filter (!known.contains ·))
-  let guests := outside.foldl (init := #[]) fun out (_,all,far) => if far.size = 1 && 1 < all then out ++ far else out
+  let guests := if solved then #[] else outside.foldl (init := #[]) fun out (_,all,far) => if far.size = 1 && 1 < all then out ++ far else out
   for (h,_,far) in outside.reverse do
     unless far.isEmpty || far.size = 1 && far.all guests.contains do g ← g.tryClear h
   return g

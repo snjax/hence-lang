@@ -139,7 +139,7 @@ def Exec.spare (c : Code) : Nat → Nat → Bool → List Loop → Sym → Nat
   | _, 0, _, _, _ => 0
   | 0, left, _, _, _ => left
   | n+1, left+1, hot, hs, s =>
-    match if hot then none else c.cutAt s.pc with
+    match if hot then none else c.headAt s with
     | some k =>
       if (returns s hs).isSome then left else
       if k.passed then spare c n (left+1) true hs (s.named k.names) else

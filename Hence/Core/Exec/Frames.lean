@@ -458,7 +458,7 @@ structure Reaches (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Ph
   now : ∃ w c σ t all hot hs new, Abi.target P.spec f.data = Way.method? w ∧ σ.frame = f ∧ σ.base = j ∧
     Setting P asked me φ c σ ∧
     Stage c (P.claim f.data) ((P.foreign vs).map Talk.used).sum all σ t p hot hs ∧
-    (if hot then none else c.cutAt t.pc) = none ∧ t.sent = new.reverse ∧
+    (if hot then none else c.headAt t) = none ∧ t.sent = new.reverse ∧
     Tells P asked me φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) σ [] new (P.foreign vs) ∧
     Shown P (P.flow (ctx j f) (Abi.input P.spec f.data) φ) all σ ∧
     Past P σ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) t.sent ∧

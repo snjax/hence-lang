@@ -84,6 +84,22 @@ def fulfilling (P : Expr) (greatest : Bool) : MetaM (Array Expr) := do
         if let some x := x? then unless out.contains x || (lit? x).isSome do out := out.push x
   return out
 
+/-- The words in what the path has to show, such as the data that it returns and what it has stored, as they are written
+there. The number of a choice mostly ends up there. -/
+def shown (g : MVarId) (P : Expr) : MetaM (Array Expr) := do
+  let own := (collectFVars {} P).fvarSet
+  let goal := (← instantiateMVars (← g.getType)).replace fun e => if e == P then some (mkNatLit 0) else none
+  let out ← IO.mkRef (#[] : Array Expr)
+  goal.forEach' fun e => do
+    if e.hasLooseBVars || !(e.isApp || e.isFVar) || !e.hasFVar then return true
+    unless (← inferType e).isConstOf ``Nat do return true
+    if e.isFVar && own.contains e.fvarId! then return false
+    unless (← out.get).contains e do out.modify (·.push e)
+    return false
+  let out ← out.get
+  -- many words of a long path are no guess any more
+  return if out.size ≤ 8 then out else #[]
+
 /-- The numbers that the loops of a path have found, in the order in which the code computes them. The second part
 are those that hardly answer this choice: the numbers that have answered another one, because the second of two
 equations of the same form would be tried with the root of the first, and then what the condition `P` itself is
@@ -99,7 +115,9 @@ def solutions (g : MVarId) (P : Expr) (greatest : Bool) (picked : Array Expr := 
     | (``Math.Top,#[_,x]) => out := out.push (if greatest then x else mkNatAdd x (mkNatLit 1))
     | (``Math.Halving.Inv,#[_,_,lo,hi]) => out := out.push (if greatest then lo else hi)
     | _ => pure ()
-  if out.isEmpty then out ← fulfilling P greatest
+  if out.isEmpty then
+    out ← fulfilling P greatest
+    for x in ← shown g P do unless out.contains x do out := out.push x
   let variables (e : Expr) := (collectFVars {} e).fvarIds
   let mut behind : VarSet := {}
   -- what comes after the choice may mention every number of the path

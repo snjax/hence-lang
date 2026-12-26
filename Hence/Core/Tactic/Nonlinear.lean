@@ -2,6 +2,7 @@ import Hence.Core.Tactic.Derived
 import Hence.Core.Tactic.Shares
 import Hence.Core.Tactic.Digit
 import Hence.Core.Tactic.Rates
+import Hence.Core.Tactic.Powers
 
 /-!
 Nonlinear facts for the linear solver. Every product is expanded over a common set of monomials,
@@ -260,7 +261,7 @@ def consequences (level : Nat) : M (Array Expr) := do
             unless stated.contains (mkNatLT (L 0) v) do out := out.push h
         if 4 < n && (lit? x).isNone && (lit? y).isNone then
           out := out.push (C ``sum_of_product #[x,y,L n,L (root (4*n-1)),f,yes])
-  out := out ++ (← roots)
+  out := out ++ (← roots) ++ (← neighbours facts types)
   let table ← if level < 2 then get else withFactors types
   let mut atoms := (← get).atoms
   let mut pairs : Array (Expr × Expr) := #[]

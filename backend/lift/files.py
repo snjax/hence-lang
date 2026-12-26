@@ -146,7 +146,7 @@ def lift(runtime, build, walker=walk.Walk):
     out = {"format": FORMAT, "transient": brief, "runtime": about(runtime), "methods": methods, "idle": idle(w, set(known.values())),
            "tables": [{**{k: t[k] for k in ("name", "type", "root", "offset", "shift", "bits")}, "steps": [step(x) for x in t["steps"]],
                        "keys": list(t["keys"]), "reads": sorted(t.get("reads", ())), "writes": sorted(t.get("writes", ())), "shown": [list(x) for x in t.get("shown", ())]} for t in tables],
-           "fixed": [{"key": k, **x} for k, x in rows.items()], "heads": heads, "reverts": sorted(reverts.values(), key=lambda r: (r["pc"], r["method"])), "calls": sorted(calls.values(), key=lambda c: c["pc"]),
+           "fixed": [{"key": k, **x} for k, x in rows.items()], "heads": heads, "counted": sorted(w.counted), "reverts": sorted(reverts.values(), key=lambda r: (r["pc"], r["method"])), "calls": sorted(calls.values(), key=lambda c: c["pc"]),
            "problems": problems}
     return out, trees
 
@@ -229,8 +229,6 @@ def hints(lifted, spec, link, runtime, creation):
     where = creation.find(runtime)
     return {"format": "hence-core-hints/1", "name": spec["name"], "runtime": about(runtime),
             "creation": about(creation) | {"runtimeOffset": where, "argsOffset": len(creation)}, "layout": layout, "places": places,
-            "methods": methods, "idle": link.get("idle", lifted["idle"]), "cuts": link.get("cuts", []), "loops": link.get("loops", []), "functions": [],
-            # every loop without a head ends by constants, and the engine goes through its rounds
-            "followed": not lifted["problems"] and {h["pc"] for h in lifted["heads"]} <= {c["pc"] for c in link.get("cuts", [])},
+            "methods": methods, "idle": link.get("idle", lifted["idle"]), "cuts": link.get("cuts", []), "loops": link.get("loops", []), "counted": lifted.get("counted", []), "functions": [],
             "lock": link.get("lock", {"slot": lifted["transient"][0], "windows": []} if lifted["transient"] else None),
             "calls": lifted["calls"], "lines": [], **({"receive": {"gas": {"max": gas["receive()"]}}} if "receive()" in gas else {}), **({"example": link["example"]} if "example" in link else {})}

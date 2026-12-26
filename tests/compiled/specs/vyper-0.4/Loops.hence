@@ -1,0 +1,46 @@
+// Loops without a hint: counted ones, one inside of another, and some that halve or take away.
+contract Loops {
+  constructor() payable {}
+
+  external view times(a: uint256, n: uint256): uint256 {
+    require a <= 10^18 && n <= 100
+    return a * n
+  }
+
+  external view gauss(n: uint256): uint256 {
+    require n <= 1000
+    return n * (n + 1) / 2
+  }
+
+  external view nested(a: uint256, n: uint256, m: uint256): uint256 {
+    require a <= 10^18 && n <= 50 && m <= 20
+    return a * n * m
+  }
+
+  external view grow(a: uint256, n: uint256): uint256 {
+    require a <= 10^18 && n <= 60
+    return a * 2^n
+  }
+
+  external view quotient(a: uint256, b: uint256): uint256 {
+    require a <= 5000 && b > 0
+    return a / b
+  }
+
+  external view root(y: uint256): uint256 {
+    require y <= 2^100
+    let z = max ? { z * z <= y }
+    return z
+  }
+
+  external view bits(x: uint256): uint256 {
+    require x > 0
+    let r = max ? { 2^r <= x }
+    return r
+  }
+
+  external view three(a: uint256, b: uint256, c: uint256): uint256 {
+    require a <= 10^18 && b <= 10^18 && c <= 10^18
+    return a + b + c
+  }
+}

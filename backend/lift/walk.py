@@ -43,9 +43,9 @@ FACTS = {"caller", "callvalue", "self", "timestamp", "origin", "gasprice", "coin
 CALLS = {"call": True, "callcode": True, "delegatecall": False, "staticcall": False}    # whether it has a value
 STEPS = 1_000_000
 ROUNDS = 300    # a loop with more rounds is a head, also if constants end it
-PASSES = 400    # and so is one that all paths together pass more often, unless it ends after a FEW rounds
-FEW = 8
-PROBE = 20_000  # and one whose end is not in sight after so many steps, such as 255 rounds with choices in them
+CHOICES = 8     # and one with more rounds, if each has a choice: every round would double the paths or add one that leaves
+PASSES = 400    # and one with more rounds that all paths together pass more often
+PROBE = 20_000  # and one whose end is not in sight after so many steps
 
 
 class Lost(Exception):
@@ -197,6 +197,7 @@ class Walk:
         self.behind = {x["behind"]: k for k, x in (fixed or {}).items() if x["behind"] is not None}
         self.reached = set()
         self.probes, self.literal, self.passes, self.marks = {}, {}, {}, {}
+        self.counted = set()    # where the loops begin that constants end, over all runs
 
     def run(self, selector=None, data=True, brief=False):
         """The tree for a selector, for empty calldata without DATA, or for one to three bytes with BRIEF."""
@@ -308,9 +309,11 @@ class Walk:
             forks, inside = s.seen[context]
             s.open = dict(list(s.open.items())[:inside])    # the path has left the loops that it has entered since
             self.passes[context] = self.passes.get(context, 0) + 1
-            if forks < s.forks and (not (n := self.ends(s, context)) or n > FEW and self.passes[context] > PASSES):
+            if forks < s.forks and (not (n := self.ends(s, context)) or n > CHOICES and self.passes[context] > PASSES):
                 self.heads[context] = Head(s.pc, context, len(self.heads))
                 raise Restart
+            if forks == s.forks:
+                self.counted.add(s.pc)      # nothing but constants led back here
         s.seen[context] = s.forks, inside
         return False
 
@@ -411,8 +414,9 @@ class Walk:
                 del self.probes[context]
                 if not back:
                     self.literal[context] = times+1
+                    self.counted.add(s.pc)
                     break
-                if len(back) > PASSES or self.steps > start+PROBE:
+                if len(back) > PASSES or self.steps > start+PROBE or times >= CHOICES and any(x.forks > t.forks for x in back):
                     break
         return self.literal[context]
 

@@ -27,6 +27,16 @@ example (x w v u : Nat) (_ : x < modulus) (_ : w ≤ 255) (_ : 1 < v) (_ : v*2^w
 example (x w v u : Nat) (_ : x < modulus) (_ : w ≤ 255) (_ : 1 < v) (_ : x < (v+1)*2^w) (_ : u = v/2) :
   x < (u+1)*2^((1+w)%modulus) := by core_arith
 example (a n i s : Nat) (_ : a ≤ 10^18) (_ : n ≤ 60) (_ : i < n) (_ : a*2^i = s) : a*2^((1+i)%modulus) = s*2 := by core_arith
+example (x w v : Nat) (_ : x < modulus) (_ : w < 256) (_ : 1 < v) (_ : v*2^w ≤ x) : v/2*2^((w+1)%modulus) ≤ x := by core_arith
+example : IsMax (fun n => 2^n ≤ 1) 0 := by core_arith
+example (x w v : Nat) (_ : w < 256) (_ : 2^w ≤ x) (_ : v*2^w ≤ x) : (1+w)%modulus ≤ x+1 := by core_arith
+
+/-! The same bisection in a loop with a fixed number of rounds. The way between the ends stays a whole number. -/
+
+example (lo hi i : Nat) (_ : i < 51) (_ : hi ≤ 2^51) (_ : hi = lo + 2^(51-i)) :
+  hi = (lo+hi)/2 + 2^(51-(1+i)) := by core_arith
+example (lo hi i : Nat) (_ : i < 51) (_ : hi ≤ 2^51) (_ : hi = lo + 2^(51-i)) :
+  ((lo+hi)%modulus)>>>1 = lo + 2^(51-(1+i)%modulus) := by core_arith
 
 /-! The code chooses between two words without a jump, more often than the search may split. -/
 

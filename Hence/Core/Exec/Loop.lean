@@ -513,9 +513,19 @@ def Loop.meet (h : Loop) (t : Sym) : Except String Leaf :=
     else .error s!"pc {t.pc}: paths that shall go on as one differ, {h.parts t x}"
   | _, _ => .error s!"pc {t.pc}: a word is missing where paths meet"
 
-def returns (t : Sym) : List Loop → Option (Except String Leaf)
+def closes (t : Sym) : List Loop → Option (Except String Leaf)
   | [] => none
-  | h :: hs => if h.similar t then some (if h.waits then h.meet t else h.close t) else returns t hs
+  | h :: hs => if h.similar t then some (if h.waits then h.meet t else h.close t) else closes t hs
+
+/-- Whether `t` stands before a loop that this path has been through already, and not at the end of a round of it. The first
+round of an outer loop can run through the inner one before the outer one begins, see `Code.headAt`. -/
+def afresh (t : Sym) (hs : List Loop) : Bool :=
+  (hs.filter (·.cut.pc = t.pc)).length = 1 && (hs.takeWhile (·.cut.pc ≠ t.pc)).any (0 < ·.cut.bound)
+
+def returns (t : Sym) (hs : List Loop) : Option (Except String Leaf) :=
+  match closes t hs with
+  | some (.error e) => if afresh t hs then none else some (.error e)
+  | r => r
 
 /-- What a first arrival has checked. -/
 structure Loop.Made (h : Loop) (l : Leaf) : Prop where
@@ -577,12 +587,12 @@ theorem meet_met {h : Loop} {t : Sym} {l : Leaf} (e : h.meet t = .ok l) : h.Met 
     exact ⟨cl,⟨now,lo,rfl⟩,al,co,ne⟩
   · contradiction
 
-theorem returns_some {t : Sym} {hs : List Loop} {l : Leaf} (e : returns t hs = some (.ok l)) :
+theorem closes_some {t : Sym} {hs : List Loop} {l : Leaf} (e : closes t hs = some (.ok l)) :
     ∃ pre h outer, hs = pre ++ h :: outer ∧ (h.waits = false ∧ h.Closed t l ∨ h.waits = true ∧ h.Met t l) := by
   induction hs with
   | nil => contradiction
   | cons h hs ih =>
-    unfold returns at e
+    unfold closes at e
     split at e
     · refine ⟨[],h,hs,rfl,?_⟩
       have e := Option.some.inj e
@@ -591,6 +601,13 @@ theorem returns_some {t : Sym} {hs : List Loop} {l : Leaf} (e : returns t hs = s
       · next w => exact .inl ⟨Bool.eq_false_iff.mpr w,close_closed e⟩
     · obtain ⟨pre,g,outer,rfl,ok⟩ := ih e
       exact ⟨h :: pre,g,outer,rfl,ok⟩
+
+theorem returns_some {t : Sym} {hs : List Loop} {l : Leaf} (e : returns t hs = some (.ok l)) :
+    ∃ pre h outer, hs = pre ++ h :: outer ∧ (h.waits = false ∧ h.Closed t l ∨ h.waits = true ∧ h.Met t l) := by
+  unfold returns at e
+  split at e
+  · split at e <;> cases e
+  · exact closes_some e
 
 section
 variable [H : Hash] {ρ σ : Val} {p : Process} {s t : Sym} {h : Loop} {l : Leaf} {hs : List Loop}

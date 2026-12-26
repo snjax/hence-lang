@@ -670,10 +670,10 @@ theorem Stage.told (h : Stage c K U all ρ s p hot hs) : s.told s.vars := ⟨h.o
 state of the head. The machine does nothing meanwhile. -/
 theorem Stage.land {K U : Nat} {all : List Leaf} {hot : Bool} {hs : List Loop}
     (h : Stage c K U all ρ s p hot hs) :
-    ∃ m σ t hot' hs', Agree m ρ σ ∧ s.told m ∧ Same s t ∧ (if hot' then none else c.cutAt t.pc) = none ∧
+    ∃ m σ t hot' hs', Agree m ρ σ ∧ s.told m ∧ Same s t ∧ (if hot' then none else c.headAt t) = none ∧
       Stage c K U all σ t p hot' hs' := by
   obtain ⟨n,ls,run,sub⟩ := h.run
-  cases none_ : (if hot then none else c.cutAt s.pc) with
+  cases none_ : (if hot then none else c.headAt s) with
   | none => exact ⟨_,ρ,s,hot,hs,.refl h.pos ρ,h.told,.refl _,none_,h⟩
   | some k =>
   cases n with
@@ -690,7 +690,7 @@ theorem Stage.land {K U : Nat} {all : List Leaf} {hot : Bool} {hs : List Loop}
       (law : g.cut.law.holds (now.map (W.den ρ)) 0)
       (gas : ρ.frame.gas + (g.cut.rank.den (now.map (W.den ρ)) * g.cut.price + slack ρ outer) ≤
         p.env.gas + g.head.cost + U) :
-      ∃ m σ t hot' hs', Agree m ρ σ ∧ s.told m ∧ Same s t ∧ (if hot' then none else c.cutAt t.pc) = none ∧
+      ∃ m σ t hot' hs', Agree m ρ σ ∧ s.told m ∧ Same s t ∧ (if hot' then none else c.headAt t) = none ∧
         Stage c K U all σ t p hot' hs' := by
     obtain ⟨here,wf',path',rank⟩ := made.land h.wf h.at_ pos cl alike words path asks law
     have ag := ρ.land_agree pos g.cut.vars p
@@ -1164,7 +1164,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
     (img : c.For (image p))
     (asks : ∀ b, Storage.question p = some b → b ∈ ρ.asked) (h : Stage c K U all ρ s p hot hs)
     (same_ : ρ.asked = asked) (shown : Shown P flow all ρ) (past : Past P ρ flow s.sent)
-    (none_ : (if hot then none else c.cutAt s.pc) = none) :
+    (none_ : (if hot then none else c.headAt s) = none) :
     Turn P asked me φ flow c K U all ρ s p := by
   obtain ⟨n,ls,run,sub⟩ := h.run
   induction n generalizing s ls hot hs with
@@ -1643,7 +1643,7 @@ theorem hash_byte {b : EVM.Bytes} (h : Storage.question p = some b) :
 
 /-- A hash that the frame cannot pay for need not be known. -/
 theorem Stage.hashes (img : c.For (image p)) {b : EVM.Bytes} (q : Storage.question p = some b)
-    (h : Stage c K U all ρ s p hot hs) (none_ : (if hot then none else c.cutAt s.pc) = none) :
+    (h : Stage c K U all ρ s p hot hs) (none_ : (if hot then none else c.headAt s) = none) :
     (step p = .halt .exception 0 ∧ ρ.frame.gas < K + U) ∨ ∃ r, step p = .next r := by
   obtain ⟨n,ls,run,sub⟩ := h.run
   have tag := hash_byte q

@@ -6,7 +6,7 @@
     python3 -m backend.lift link WORK SOURCE -o PACKAGE
 
 `link` writes the five files that `hence verify SOURCE PACKAGE` reads. WORK/link.json says what it cannot find itself: which
-table of the code a table of the specification is, and what loops keep.
+table of the code a table of the specification is, and what loops keep if that is not found (`loops.py`).
 """
 import argparse
 import json
@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from . import draft, families, files, walk
+from . import draft, families, files, loops, walk
 from .declared import declared
 
 
@@ -36,8 +36,15 @@ def main():
         lifted = json.loads((a.folder/"lift.json").read_text())
         link = json.loads(p.read_text()) if (p := a.folder/"link.json").is_file() else {}
         runtime, creation = files.image(a.folder/"runtime.hex"), files.image(a.folder/"creation.hex")
+        spec = json.loads(core.specification(a.source.resolve()))
+        if lifted["heads"] and "loops" not in link:
+            found = loops.look(a.folder/"runtime.hex", lifted, spec)
+            link |= {k: found[k] for k in ("cuts", "loops")}
+            link["gas"] = {k: v for k, v in found["gas"].items() if v is not None} | link.get("gas", {})
+            for x in found["missing"]:
+                print(f"  {x['method']}, the loop at pc {x['pc']}: {x['why']}", file=sys.stderr)
         try:
-            hints = files.hints(lifted, json.loads(core.specification(a.source.resolve())), link, runtime, creation)
+            hints = files.hints(lifted, spec, link, runtime, creation)
         except files.Unlinked as e:
             sys.exit(str(e))
         a.output.mkdir(parents=True, exist_ok=True)

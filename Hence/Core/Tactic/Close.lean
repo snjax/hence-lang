@@ -1274,6 +1274,14 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     return ← alternatives g r.expr (← r.mkCast f) splits
   if let some (a,b) := rel? t ``LE.le then
     if ← quickly (exponents g a b) then return none
+  if let some (a,b) := eq? t then
+    if lit? b == some 0 then
+      let ok ← quickly do
+        let m ← mkFreshExprSyntheticOpaqueMVar (mkNatLE a b)
+        unless ← exponents m.mvarId! a b do return false
+        g.assign (mkApp2 (mkConst ``Nat.eq_zero_of_le_zero) a (← instantiateMVars m))
+        return true
+      if ok then return none
   if splits > 0 || 0 < (← get).decisions then
     if let some p ← Verify.stage "nearest" (match condition? t with | some p => pure (some p) | none => nearest t) then
       if Verify.hence.core.steps.get (← getOptions) then Verify.say m!"  cases of {← Verify.brief p}"

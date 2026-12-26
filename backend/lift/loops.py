@@ -14,10 +14,15 @@ Two kinds of expressions occur. A term of term.py is a word of the machine, modu
 an integer, a term, or a tuple with one of + - * / % ^ in front. A law compares exact expressions.
 """
 import itertools
+import json
+import os
 import random
+import subprocess
+import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 
-from . import term, walk
+from . import files, term, walk
 from .files import nodes
 
 EXACT = "+", "-", "*", "/", "%", "^"
@@ -115,6 +120,15 @@ def times(*xs):
     return xs[0] if len(xs) == 1 else ("*", *xs)
 
 
+def parts(t):
+    """The term and all terms in it."""
+    if isinstance(t, tuple):
+        if t and isinstance(t[0], str):
+            yield t
+        for x in t:
+            yield from parts(x)
+
+
 class Big(Exception):
     pass
 
@@ -182,6 +196,7 @@ class Way:
 @dataclass
 class Loop:
     head: walk.Head
+    body: walk.Block
     starts: list = field(default_factory=list)      # (Way, Arrival)
     rounds: list = field(default_factory=list)      # Way
     inside: list = field(default_factory=list)      # the conditions of each round alone
@@ -190,6 +205,7 @@ class Loop:
     most: int = 0                                   # rounds in one run
     laws: list = field(default_factory=list)
     said: str = ""                                  # why something is missing
+    idle: set = field(default_factory=set)          # words that change but that nobody reads
 
     @property
     def vars(self):
@@ -206,7 +222,7 @@ def loops(tree):
             go(e[2], (*conditions, (e[1], True)), around)
             go(e[3], (*conditions, (e[1], False)), around)
         elif e[0] == "loop":
-            l = out.setdefault(e[1].number, Loop(e[1]))
+            l = out.setdefault(e[1].number, Loop(e[1], e[2]))
             l.starts.append((Way(conditions, e[3].values), e[3]))
             l.outer = tuple(n for n, _ in around)
             go(e[2], conditions, (*around, (e[1].number, len(conditions))))
@@ -561,6 +577,9 @@ class Guess:
     def __init__(self, tree, tests=(), seed=0):
         self.tree, self.tests, self.loops = tree, tests, loops(tree)
         self.rng = random.Random(seed)
+        idle = self.dead() if self.loops else set()
+        for l in self.loops.values():
+            l.idle = idle & set(l.vars)
 
     def find(self):
         if not self.loops:
@@ -590,7 +609,9 @@ class Guess:
             used.update({w: True for w in self.words(self.loops[n]) if w[0] != "^"})
         own = l.vars
         gone = {v for n in l.outer for v in self.loops[n].vars if not self.placed(l, v)}
-        rest = [t for t in used if t not in own and t not in gone and (t[0] != "phi" or self.placed(l, t)) and t != ("calldatasize",)]
+        own = [v for v in own if v not in l.idle]
+        gone |= {v for m in self.loops.values() for v in m.idle}
+        rest = [t for t in used if t not in l.vars and t not in gone and (t[0] != "phi" or self.placed(l, t)) and t != ("calldatasize",)]
         inner = {v for m in self.loops.values() if m is not l and l.head.number in m.outer for v in m.vars}
         rest = [t for t in rest if t not in inner]
         # A counter first: then an equation gives the other words by it.
@@ -624,7 +645,43 @@ class Guess:
                 for n, x in ((n, x) for n in own if n != v for x in self.step(l, n)):
                     if x in (1, term.MAX):
                         out.append(("^", factor, n))
+        # Something is divided by a number in each round, such as the way between two ends, and a counter says how often.
+        by = {1 << t[1] if t[0] == "shr" else t[2] for w in l.rounds for v in w.values for t in parts(v)
+              if t[0] == "shr" and isinstance(t[1], int) or t[0] == "div" and isinstance(t[2], int) and t[2] > 1}
+        for i, n in enumerate(own):
+            if set(self.step(l, n)) == {1} and all(s.values[i] == 0 for s, _ in l.starts):
+                for b in sorted(b for b in by if b < 1 << 32):
+                    # `b^(k-n)` for a start that is `b^k`: a share of it is then a whole number as long as `n < k`
+                    whole = [k for s, _ in l.starts for x in s.values if isinstance(x, int) and x > 1 for k in range(1, 256) if b**k == x]
+                    out += [("^", b, ("-", k, n)) for k in dict.fromkeys(whole)] or [("^", b, n)]
         return list(dict.fromkeys(out))
+
+    def dead(self):
+        """The words of the loops that change and that nobody reads. Some compilers keep the last value of every variable of the
+        body, and what a loop begins with counts only if it reads that."""
+        own = {v for l in self.loops.values() for v in l.vars}
+        read, given = set(), []
+
+        def seen(x):
+            if isinstance(x, tuple) and x in own:
+                read.add(x)
+            elif isinstance(x, (list, dict, tuple)):
+                for y in x:
+                    seen(y)
+        for b in nodes(self.tree):
+            if b.end[0] in ("loop", "again"):
+                head, values = b.end[1], b.end[3].values if b.end[0] == "loop" else b.end[2]
+                given += zip(map(head.name, head.places), values)
+                seen(b.steps)
+            else:
+                seen([x for x in (*b.steps, *b.end) if not isinstance(x, walk.Block)])
+        before = -1
+        while before < len(read):
+            before = len(read)
+            for v, x in given:
+                if v in read:
+                    seen(x)
+        return own - read
 
     @staticmethod
     def placed(l, t):
@@ -646,7 +703,7 @@ class Guess:
         changing = set(l.vars)
         out = [e for e in found if changing & atoms(e, {}).keys()]
         out += self.bounds(l, words, good) + self.solutions(l) + self.parts(l)
-        out = [g for g in out if self.fits(g, points)]
+        out = [g for g in out if not l.idle & atoms(g, {}).keys() and self.fits(g, points)]
         return [g for g in out if g not in self.weaker(l, out)]
 
     def weaker(self, l, laws):
@@ -684,7 +741,7 @@ class Guess:
                 out += [("<=", v, x), ("<=", x, v)]
                 for d in {d+1 for d in steps if d}:
                     out.append(("<=", v, ("+", x, d-1) if not isinstance(x, int) else x+d-1))
-                if own & atoms(x, {}).keys():
+                if own & atoms(x, {}).keys() or x in sides:
                     out.append(("<", v, x))
         return list(dict.fromkeys(out))
 
@@ -980,3 +1037,63 @@ def annotate(trees, spec):
         a, b, c = hints(signature, g)
         cuts, rows, missing = cuts+a, rows+b, missing+c
     return cuts, rows, missing
+
+
+def gas(tree, bounds):
+    """The most gas of a method, if BOUNDS has the most rounds of each loop by its number. None if one is missing."""
+    def go(b, size):
+        """The most gas from here to an end, under None, and to the next round of each loop that is open."""
+        size = max(size, b.size)
+        match b.end:
+            case ("if", _, *ways):
+                ends = [go(x, size) for x in ways if isinstance(x, walk.Block)]
+                out = {k: max(e[k] for e in ends if k in e) for k in {k for e in ends for k in e}}
+            case ("loop", head, inner, *_):
+                out = go(inner, size)
+                # if the first round writes a word of the loop for the first time, the engine follows it on its own
+                rounds = (bounds[head.number]+any(p[0] == "memory" for p in head.places))*out.pop(head.number, 0)
+                # the engine pays all rounds at the start, also inside of a round of another loop that is paid for already
+                out = {k: rounds+n for k, n in ({None: files.memory(size)} | out).items()}
+            case ("again", head, *_):
+                out = {head.number: 0}
+            case _:
+                out = {None: files.memory(size)}
+        return {k: b.gas+n for k, n in out.items()}
+    try:
+        return go(tree, 0)[None]
+    except KeyError:
+        return None
+
+
+# --- The program. Z3 stands in the Python of the solvers only.
+
+def look(runtime, lifted, spec):
+    """What `annotate` finds, by a process that has Z3."""
+    import core_solvers
+    core_solvers.find()
+    run = subprocess.run([os.environ["HENCE_SOLVER_PYTHON"], "-B", "-m", "backend.lift.loops", runtime.resolve()], input=json.dumps({"lifted": lifted, "spec": spec}),
+                         capture_output=True, text=True, cwd=Path(__file__).resolve().parents[2])
+    if run.returncode:
+        raise RuntimeError(f"the search for invariants failed: {run.stderr.strip()[-600:]}")
+    return json.loads(run.stdout)
+
+
+def main():
+    given = json.load(sys.stdin)
+    lifted, spec = given["lifted"], given["spec"].get("host", given["spec"])
+    w = walk.Walk(files.image(sys.argv[1]), fixed={x["key"]: x for x in lifted["fixed"]})
+    looping, trees = {h["method"] for h in lifted["heads"]}, {}
+    for m in lifted["methods"]:
+        if m["signature"] in looping:
+            trees[m["signature"]] = w.run(int(m["selector"], 16)) if m["selector"] else w.run(None, data=False)
+    cuts, rows, missing = annotate(trees, spec)
+    bounds = {r["cut"]: r["bound"] for r in rows}
+    prices = {}
+    for signature, tree in trees.items():
+        heads = {b.end[1].number: b.end[1].pc for b in nodes(tree) if b.end[0] == "loop"}
+        prices[signature] = gas(tree, {n: bounds[k] for n, pc in heads.items() if (k := f"{signature}/loop@{pc}") in bounds})
+    json.dump({"cuts": cuts, "loops": rows, "gas": prices, "missing": [{"method": k.rsplit("/", 1)[0], "pc": pc, "why": why} for k, pc, why in missing]}, sys.stdout)
+
+
+if __name__ == "__main__":
+    main()

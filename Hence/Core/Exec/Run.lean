@@ -120,12 +120,21 @@ def Sym.offers (s : Sym) (cost : Nat) (t : Sym) : Leaf :=
 /-- The path up to the call of a library. -/
 def Sym.begs (s : Sym) (law : Law) (args : List W) : Leaf := ⟨s,.fault,[],some (.bounds s.pc law args)⟩
 
+/-- Whether all places that a loop changes are there. Memory is longer once it has been written. -/
+def Sym.reaches (s : Sym) (vars : List Site) : Bool := vars.all fun
+  | .memory o => o+32 ≤ s.mem.size
+  | _ => true
+
+/-- The annotated place at which the path stands. A loop whose variables are not in memory yet, because its first round
+writes them, begins at a later arrival. Until then its code is like any other. -/
+def Code.headAt (c : Code) (s : Sym) : Option Cut := (c.cutAt s.pc).filter fun k => k.passed || s.reaches k.vars
+
 /-- Some path that comes to `pc`. This is a search: nothing depends on what it finds, see `Sym.meeting`. -/
 def seek (c : Code) (pc : Nat) : Nat → Bool → List Loop → Sym → Option Sym
   | 0, _, _, _ => none
   | n+1, hot, hs, s =>
     if s.pc = pc then some s else
-    match if hot then none else c.cutAt s.pc with
+    match if hot then none else c.headAt s with
     | some k =>
       if (returns s hs).isSome then none else
       if k.passed then seek c pc n true hs (s.named k.names) else
@@ -166,7 +175,7 @@ that is `hot` has just arrived at one and goes on from there. -/
 def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List Leaf)
   | 0, _, _, s => .error s!"pc {s.pc}: step limit"
   | n+1, hot, hs, s =>
-    match if hot then none else c.cutAt s.pc with
+    match if hot then none else c.headAt s with
     | some k =>
       match returns s hs with
       | some (.ok l) => .ok [l]
@@ -713,8 +722,8 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
   | succ n ih =>
     have sound := step_sound h.toAt wf path (fun b e => asked b (Storage.hashed_here e)) img
     have h' := h
-    have none_ : (if hot then none else c.cutAt s.pc) = none := by
-      unfold Code.cutAt; rw [plain]; cases hot <;> rfl
+    have none_ : (if hot then none else c.headAt s) = none := by
+      unfold Code.headAt Code.cutAt; rw [plain]; cases hot <;> rfl
     rw [walk,none_] at run
     dsimp only at run
     split at run <;> rename_i act <;> rw [act] at sound
