@@ -70,6 +70,7 @@ MODULES = ENGINE, "Hence.Core.Spec.Import"
 FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json")
 LIBRARY_FILES = ("source.hence", "creation.hex", "runtime.hex", "hints.json")
 BLOCK = 2**24
+LONGEST = 2**64     # elements of a list in the storage, see Storage/Chain.lean. The bound for collisions grows with it
 sys.set_int_max_str_digits(0)    # a source can have a number with thousands of digits
 # What `hence build --help` says instead of the text above.
 ABOUT = """Compile a contract from its specification, and prove one theorem about the bytecode.
@@ -333,6 +334,55 @@ def entry(e):
     return f".hashed {number(e['hashed'])} {rows(map(number, e['widths']))} {number(e['fields'])}"
 
 
+def way(e, far):
+    """The slot FAR words behind the end of a path, as Solidity and Vyper make it: from a literal slot through mappings, lists and
+    arrays of a fixed size. What is added behind an index belongs to that index, everything else to the slot of its row."""
+    path, keys = [[int(number(e["root"])), []]], []
+
+    def add(n):
+        start, dims = path[-1]
+        if dims:
+            dims[-1][2] += n
+        else:
+            path[-1][0] = start + n
+    for s in e["steps"]:
+        if "map" in s:
+            keys.append(f"some {number(s.get('key', 32))}")
+            path.append([0, []])
+        elif "list" in s:
+            keys.append("none")
+            path.append([0, [[LONGEST, int(number(s["list"])), 0]]])
+        elif "row" in s:
+            path[-1][1].append([int(number(s["size"])), int(number(s["row"])), 0])
+        else:
+            add(int(number(s["field"])))
+    add(far)
+    first, *rest = (f"{{start := {start}, dims := {rows(f'⟨{n}, {size}, {k}⟩' for n, size, k in dims)}}}" for start, dims in path)
+    return f".chain {first} {rows(f'({k}, {r})' for k, r in zip(keys, rest))}"
+
+
+def ways(layout, places):
+    """The entries for Lean and the places in them. A path stands there once for each word behind it that a table uses."""
+    out, at, moved = [], {}, {}
+    for i, e in enumerate(layout["entries"]):
+        if "steps" not in e:
+            at[i] = len(out)
+            out.append(entry(e))
+    for name, p in places.items():
+        i, far = int(number(p["entry"])), int(number(p["field"]))
+        if i in range(len(layout["entries"])) and "steps" in layout["entries"][i]:
+            if (i, far) not in at:
+                at[i, far] = len(out)
+                out.append(way(layout["entries"][i], far))
+            moved[name] = p | {"entry": at[i, far], "field": 0}
+        else:
+            moved[name] = p | {"entry": at.get(i, i)}
+    orders = {s["map"] for e in layout["entries"] for s in e.get("steps", ()) if "map" in s}
+    if not orders <= {"key-slot", "slot-key"} or len(orders) > 1:
+        raise ValueError("all mappings of a contract hash the key and the slot in the same order, key-slot or slot-key")
+    return out, moved, orders == {"slot-key"}
+
+
 def opcodes(code):
     pc = 0
     while pc < len(code):
@@ -401,9 +451,10 @@ def approved(source):
 def storage(hints):
     """Where the tables of a specification stand."""
     layout = hints["layout"]
-    return {"layout": f"{{entries := {rows(map(entry, layout['entries']))}, "
-                      f"tagBytes := {number(layout['tagBytes'])}, fieldBits := {number(layout['fieldBits'])}}}",
-            "places": rows(place(name, p, hints["places"]) for name, p in hints["places"].items())}
+    entries, places, first = ways(layout, hints["places"])
+    return {"layout": f"{{entries := {rows(entries)}, tagBytes := {number(layout['tagBytes'])}, "
+                      f"fieldBits := {number(layout['fieldBits'])}{', slotFirst := true' if first else ''}}}",
+            "places": rows(place(name, p, places) for name, p in places.items())}
 
 
 def place(name, p, places):
