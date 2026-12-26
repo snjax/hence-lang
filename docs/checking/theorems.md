@@ -116,7 +116,9 @@ Run `hence theorem` in the folder.
 
 ```text
 rounded_up: false, theorems/Protocol.lean, line 12
-  The same for the pool that rounds up.
+  | The same for the pool that rounds up.
+    NoArbitrage PoolRoundedUp first second
+  speaks about PoolRoundedUp, PoolRoundedUp.hence
   line 13: not proved. Tried: a pool with the reserves x and y, whose product never falls
     back: could not show that x * y never falls
   This history breaks it:
@@ -238,7 +240,8 @@ theorem same_tokens (h : Life Pool.spec) : h.now.first = h.start.first ∧ h.now
 | `h : Life Pool.spec` | A creation and any list of successful calls, by anybody and with any answers of other contracts |
 | `h.now.asset`, `h.now.Holder_shares a` | A field at the end, and the field `shares` of the entity `Holder` for the address `a` |
 | `h.start.asset` | The same field right after the creation |
-| `h.calls` | All calls in their order |
+| `h.calls` | The calls from outside in their order. What came in while one of them was waiting is in `c.inside` |
+| `h.entries` | All calls, also those that came in while another one was waiting |
 | `c.method`, `c.caller`, `c.paid`, `c.time` | The name of the method, who called, with how much ether and at what time |
 | `h.creator.sender`, `h.me` | Who created the contract, and its own address |
 | `G : Group` | Some accounts that act together, a list of addresses such as `[a, b]` |
@@ -271,7 +274,7 @@ The two words agree where nobody but the contract calls the token (`Together.gai
 
 The contract itself never counts as a member of the group, also if its address is in `G`.
 
-If a method has [`during`](../reference/calls.md), others can call the contract while it waits. `h.gain` and `h.others` count these calls too. `c.inside` lists them for one call, and `h.entries` has all calls in one list. `auto_hence` proves statements about such a contract too, for example that a lone group gets no more ether from a lender than it has paid. The statement can name one `h.gain`, the state now and the state at the start, and it can have the premise `h.others G = []`. `NoArbitrage` and `NoInflation` have no automatic proof for such a contract yet.
+If a method has [`during`](../reference/calls.md), others can call the contract while it waits. `h.gain`, `h.others` and `h.entries` count these calls too, `h.calls` does not. `c.inside` lists them for one call. `auto_hence` proves statements about such a contract too, for example that a lone group gets no more ether from a lender than it has paid. The statement can name one `h.gain`, the state now and the state at the start, and it can have the premise `h.others G = []`. `NoArbitrage` and `NoInflation` have no automatic proof for such a contract yet.
 
 ## Several contracts
 
@@ -296,6 +299,8 @@ for h = after call 3, g = at the end
    pool calls vault.transfer(to = Alice, amount = 1) and gets 1
 ```
 
+**Declare in an `interface` the same results as the other contract has.** Take a token whose `transfer` returns `true`, and an interface that declares no result for it, as for USDT. No history then has a successful call of `transfer`, although the chain has them, and the search plays none either. The report names each such call as a [condition](#conditions).
+
 Such theorems are about the specifications only. `--package` does not carry them over to bytecode.
 
 ## From the specification to the bytecode
@@ -307,7 +312,7 @@ hence build Pool.hence Built
 hence theorem --package Built
 ```
 
-The command verifies the package again. Then the report names the creation code and the runtime code for which the theorem holds, and counts what this rests on. If the contract relies on another certified one, give the package of that one with a second `--package`. What the contract assumes about the answers of others stands in the report, since nobody has proved it. The code of a contract with `upgradeable` can be replaced, so `--package` refuses it so far.
+The command verifies the package again. If the package was built from another source of the same contract, the report says so, and the package adds nothing to the theorem. Otherwise the report names the creation code and the runtime code for which the theorem holds, and counts what this rests on. If the contract relies on another certified one, give the package of that one with a second `--package`. What the contract assumes about the answers of others stands in the report, since nobody has proved it. The code of a contract with `upgradeable` can be replaced, so `--package` refuses it so far.
 
 For a contract with [`during`](../reference/calls.md), the calls in `c.inside` are the real ones too. This needs a source in which every key of a table is certainly below 2^256. `count + 1` may be larger, so declare `count` as `uint256` and store the number before you use it: `let id = count + 1`, then `count = id`. The report tells you if this is missing.
 
@@ -356,12 +361,15 @@ The exit code is 0 if every theorem is proved, 4 if some are proved only under c
 | --- | --- |
 | the proof is complete and rests on no axiom | The theorem is open, or it rests on an axiom |
 | the statement has no error | Error |
+| the text shown is the statement | Condition. The report prints the full form below the text |
 | every word of the statement is known | Error. A name in `Hence.` is a definition of yours, or a word such as `h.now.a` is not the one that `hence_import` makes |
-| it speaks about a source of the project, or about none | Error. The specification was written in Lean, and no source stands behind it |
+| it speaks about a source of the project, or about none | Error. The specification was written in Lean, so no source stands behind it. Or a term picks it, and nobody knows which source it comes from. Write `Vault.spec`, or a variable for every specification |
 | a history meets its premises | Condition, or an error if there certainly is no such history |
 | each method or field that it names is in the source | Condition |
 | the report names what it takes for granted | It always answers |
+| contracts that call each other declare the same results | Condition. This check is only for [several contracts](#several-contracts) in one history |
 | h.gain misses nothing here | Condition. This check is only for statements with `h.gain` |
+| the others in the statement are others than the contract itself | Condition. This check is only for statements with `h.others` or `h.gain`, also inside of a word such as `NoArbitrage` |
 
 And for each contract that the theorem speaks about, here `Vault`:
 
@@ -374,9 +382,17 @@ And for each contract that the theorem speaks about, here `Vault`:
 
 **`not shown`** with the name of a check means that this check gave no answer at all. The theorem does not count as proved, and `--accept` does not take it. This says nothing about the theorem. It normally is a fault of the command or of a file, so please report it.
 
-A theorem can be proved without naming a source, for example a lemma about numbers. The report then says `speaks about no specification of the project`.
+**Each theorem names its contracts and their files,** as in `speaks about Vault, Vault.hence`. Two files of a project can have a contract of the same name, for example an old copy, and this line says which one is meant. It begins with `its proof uses` if only the proof needs the contract. A theorem without any, for example a lemma about numbers, `speaks about no specification of the project`.
 
-**If somebody else wrote the file**, nothing that it says about its own theorems counts, because the command checks each of them again. But a statement means what its definitions say, and only you can judge that: read each definition that the report lists after `its words include`. And read the project before you run the command, because Lean [runs code from it](#a-pool-with-a-mistake) with your rights, and such code could change Hence itself.
+**The text of a statement can say less than the statement,** because Lean leaves out some of it. `h.now.n ≤ 5` could use a `≤` that somebody has defined anew. So the command reads the printed text again, without the definitions of the project:
+
+- If this gives the same statement, there is nothing to say.
+- If only a longer text gives it, the report adds this one: `In full, because the short text can be read in another way`. The long text is the one that counts.
+- If no text gives it, the theorem has a condition. Compare the full form with what you meant.
+
+A comment on a theorem stands behind `|`, so that nobody takes it for a line of the report.
+
+**If somebody else wrote the file**, nothing that it says about its own theorems counts, because the command checks each of them again. But a statement means what its definitions say, and only you can judge that: read each definition and each theorem that the report lists after `its words include`. If one has the name of a word of Hence, the line says so: `a definition of this project and not Hence.Core.Spec.Life`. And read the project before you run the command, because Lean [runs code from it](#a-pool-with-a-mistake) with your rights, and such code could change Hence itself.
 
 Two more lines belong to a theorem that is proved:
 
@@ -386,6 +402,8 @@ Two more lines belong to a theorem that is proved:
 All of this is about the specification. It holds for a contract on the chain only if the report also says [`proved for the bytecode in`](#from-the-specification-to-the-bytecode).
 
 A statement can use definitions of your own. The report names each of them with its file and line, because the theorem says only what they say. Names that begin with `Hence.` belong to the engine and are refused.
+
+**A theorem that a command or a macro has made** has its place in the report too, with the line `A command has made this theorem. It does not stand in the text`.
 
 ### Time
 
@@ -424,7 +442,7 @@ In a history the creation has no such call, so a theorem would say nothing about
 
 ### Conditions
 
-There are six kinds of conditions.
+There are nine kinds of conditions.
 
 **No history is known that meets all premises.** The search has found none, and nobody has shown that there is none. Then the theorem may [say nothing](#theorems-that-say-nothing). The report says whether a creation was found. With `--search 0` every theorem has this condition, because nobody has looked.
 
@@ -444,7 +462,7 @@ There are six kinds of conditions.
 | declares `transferFrom` without a result | Its last argument is an amount and not the number of an NFT |
 | declares `transfer` or `transferFrom` in another way than ERC-20 | With an array as the amount, nothing is counted, and the group gets and loses nothing through it. With the usual number of arguments it is counted, and it moves what the method of ERC-20 moves. A view moves nothing, so there the amount has to be 0 |
 | writes the field that holds the token | It is the same token in the whole history |
-| can call itself, with `during` | It does not, because `h.others` counts such a call as one of the others |
+| writes something that decides which token the statement means, for example if a function picks one of two fields | The statement means the same token in the whole history. If you mean the token from the beginning, write `h.start.coin`, which never changes |
 | has a `transfer` of its own | The token is not the contract itself |
 
 The report shows these conditions for an open theorem too, since a proof would not remove them.
@@ -454,6 +472,12 @@ So with a condition about `mint`, `h.gain G h.now.shares ≤ 0` does not say tha
 `h.gain G h.me` is an error for the same reason: a contract moves its own units in its own fields and asks nobody for it. Use the fields, such as `h.now.units`.
 
 The report looks at each gain by itself. It knows which token you mean if you write `ether`, a field of the contract such as `h.now.coin` or `h.start.token 0`, or another contract of the same history such as `h.vault.me`. A definition of yours that says one of these is fine too. **Every other token can be any address**, and then the report names all places that matter for some token. This is also so for `h.now.token k` with a variable `k`. If the theorem names no source, the condition is `h.gain counts everything that the contract does`, since there is nothing to look at. For ether nothing is missing, as nobody has code at the address 0.
+
+**The contract can call itself,** with [`during`](../reference/calls.md). Such a call has the contract as its caller, and `h.others` counts it as one of the others. So a premise such as `h.others G = []` leaves out every history with such a call, also if the theorem is about ether or about no gain at all. The condition says that the contract does not call itself.
+
+**Two contracts of one history declare different results.** Then a call between them [never succeeds in a history](#several-contracts), and on the chain it can.
+
+**The text shown is not the statement.** See [above](#what-stands-behind-proved) what the report compares.
 
 **The words of a source have to be those that `hence_import` makes.** The report imports each source once more and compares. If a file brings its own `State`, `view` or `Spec.Model`, `h.now.a` could show another field, so a theorem about it is an error.
 
