@@ -121,6 +121,16 @@ class Submission(unittest.TestCase):
         with self.assertRaisesRegex(Failure, "public record"):
             core_round.submission(PAIR, "0" * 64)
 
+    def test_every_list_of_digests(self):
+        """A source that is rewritten needs a new digest wherever one is stored."""
+        lists = sorted((ROOT / "tests").rglob("SHA256SUMS"))
+        self.assertGreaterEqual(len(lists), 4)
+        for sums in lists:
+            for line in sums.read_text().splitlines():
+                digest, name = line.split(maxsplit=1)
+                with self.subTest(file=str((sums.parent / name).relative_to(ROOT))):
+                    self.assertEqual(core_round.sha((sums.parent / name).read_bytes()), digest)
+
     def test_an_archive_of_another_state(self):
         """The rehearsal takes the archive in dist. One that was packed before a change of the engine says nothing about it."""
         def packed(files):

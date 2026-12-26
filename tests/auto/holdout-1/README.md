@@ -66,3 +66,5 @@ Totals are `pledged(), cashBalance(), totalDebt()`. Each borrower column gives `
 | B borrow(40,39) | 39 | 800,460,40 | 0,0 | 800,40 |
 | A repayFor(B,40) | - | 800,500,0 | 0,0 | 800,0 |
 | B unlock(800) | - | 0,500,0 | 0,0 | 0,0 |
+
+The two specifications have been rewritten since then, when the language became shorter. Their meaning is the same. `SHA256SUMS` belongs to the files that stand here. Commit 96c7211e0 has the files as the author froze them.

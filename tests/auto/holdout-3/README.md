@@ -55,3 +55,5 @@ hence prove "$s" --constant 'floatCash + principal' --out "$out/Capital.lean" --
 ```
 
 Run each project independently when recording failures. The CLI checks the supplied paths during qualification. The scenario files are separate receipt expectations for an EVM runner.
+
+The two specifications have been rewritten since then, when the language became shorter. Their meaning is the same. `SHA256SUMS` belongs to the files that stand here. Commit a2329131a has the files as the author froze them.

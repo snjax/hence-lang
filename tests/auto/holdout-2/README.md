@@ -112,3 +112,5 @@ The pool tuple is `freeCash(), reservedCash(), totalDebt(), totalLines(), totalP
 | A.expand(1,1) | ok | 94,6,0,6,10 | 10,6,0 | — |
 | A.trim(0,0) | revert | — | — | — |
 | A.draw(0) | revert | — | — | — |
+
+The two specifications have been rewritten since then, when the language became shorter. Their meaning is the same. `SHA256SUMS` belongs to the files that stand here. Commit 96c7211e0 has the files as the author froze them.
