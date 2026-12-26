@@ -420,9 +420,9 @@ def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Ex
   for (n,type,value) in ← onceForAll k name do theorem_ n type value
   return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[], needs, helps, aided}
 
-/-- The parts of the tables, if the contract stores strings or this method receives some. -/
-private def Session.texts (s : Session) (inputs : List Spec.Slot) : Option (List (String × Piece)) :=
-  if s.P.parts.any (·.2 != .whole) || inputs.any (·.wire == .string) then some s.P.parts else none
+/-- The places of the tables, if the contract stores strings or this method receives some. -/
+private def Session.texts (s : Session) (inputs : List Spec.Slot) : Option (List (String × Place)) :=
+  if s.P.parts.any (·.2 != .whole) || inputs.any (·.wire == .string) then some s.P.places else none
 
 /-- The places of long strings with the number of words behind the hash of each. -/
 private def Session.behind (s : Session) : List (String × Place × Nat) :=
@@ -858,7 +858,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
               package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch
-              texts := s.texts m.inputs, behind := s.behind}
+              texts := s.texts m.inputs, behind := s.behind, parts := s.P.parts}
           | some g, _ => some <| arrival (bounds := g matches .bounds ..) {
               package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, words := s.P.words, computed := s.P.recipes, limits := if w.doors s.P = [0] then s.P.limits else []
@@ -869,7 +869,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch, quits := l.quits s.P
               limits := if w.doors s.P = [0] then s.P.limits else []
-              texts := s.texts m.inputs, behind := s.behind}
+              texts := s.texts m.inputs, behind := s.behind, parts := s.P.parts}
             some <| path {k with learn := learn known k}
           | none, _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
         (match w with
@@ -951,7 +951,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
         founding {
           package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
           flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true, computed := s.P.recipes
-          start := code.length, texts := s.texts s.P.spec.creation.inputs, behind := s.behind} g)
+          start := code.length, texts := s.texts s.P.spec.creation.inputs, behind := s.behind, parts := s.P.parts} g)
       (before := if (hence.core.since.get (← getOptions)).isEmpty then [] else leaves)
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part

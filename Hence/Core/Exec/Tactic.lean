@@ -244,9 +244,9 @@ theorem asks_returned {data : Bytes} {logs : List Storage.Log} {ps : List (Strin
 
 /-- The state also has values for tables without a place. The storage shows nothing of them. -/
 theorem wrote_computed {gs : List (String × List Nat × Nat)} (single : plain P rows = true)
-    (apart : (P.places.all fun x => gs.all fun g => x.1 != g.1) = true) : Wrote P σ rows s ((post σ rows s).puts gs) := by
-  intro x m ks valid
-  rw [← wrote_plain single x m ks valid]
+    (apart : (P.parts.all fun x => gs.all fun g => x.1 != g.1) = true) : Wrote P σ rows s ((post σ rows s).puts gs) := by
+  intro x m ks shows
+  rw [← wrote_plain single x m ks shows]
   unfold spread
   rw [State.puts_else fun g m' e => by simpa [e.1] using List.all_eq_true.mp (List.all_eq_true.mp apart x m) g m']
 
@@ -369,7 +369,7 @@ theorem putWords_else {ps : List ((String × Piece) × List Nat × Nat)} {w : Wo
 
 /-- The tables `t` are those that these words, written to the storage of `u`, stand for. -/
 def Fills (P : Package) (u : State) (ps : List ((String × Piece) × List Nat × Nat)) (t : State) : Prop :=
-  ∀ x ∈ P.places, ∀ ks, P.layout.Valid ⟨x.2.entry,ks,x.2.field⟩ → spread t x.1 x.2.part ks = putWords (spread u) ps x.1 x.2.part ks
+  ∀ x ∈ P.parts, ∀ ks, P.Sees x ks → spread t x.1 x.2 ks = putWords (spread u) ps x.1 x.2 ks
 
 omit H in
 theorem putWords_part {ps : List ((String × Piece) × List Nat × Nat)} {w : Words} {t : String} {p : Piece} {ks : List Nat}
@@ -382,37 +382,52 @@ theorem putWords_part {ps : List ((String × Piece) × List Nat × Nat)} {w : Wo
     exact ih fun x m => h x (List.mem_cons_of_mem _ m)
 
 omit H in
-/-- It suffices to compare the touched places. `ys` are the places of the package. The words of a long string are compared
-in the cells `ls`: for every string that the specification assigns, one cell for each word that its place has room for. -/
+/-- It suffices to compare the touched places. `ys` are the parts that storage and code hold, `zs` the places of the package.
+The words of a long string are compared in the cells `ls`: for every string that the specification assigns, one cell for
+each word that its place has room for. No field of the code is a long string. -/
 theorem fills_of {u : State} {ps : List ((String × Piece) × List Nat × Nat)} (qs : List (String × List Nat × Nat))
-    (xs ls : List (String × List Nat)) (ys : List (String × Place)) (places : P.places = ys)
+    (xs ls : List (String × List Nat)) (ys : List (String × Piece)) (parts : P.parts = ys)
+    (zs : List (String × Place)) (places : P.places = zs)
     (cover : (∀ q ∈ qs, (q.1,q.2.1) ∈ xs) ∧ (∀ p ∈ ps, p.1.2 ≠ .long → (p.1.1,p.2.1) ∈ xs) ∧
       ∀ p ∈ ps, p.1.2 = .long → (p.1.1,p.2.1) ∈ ls)
-    (longs : P.longs = true)
-    (words : ∀ y ∈ ys, y.2.part = .long → ∀ q ∈ qs, q.1 = y.1 → ∀ j, j < P.behind y.2 → (y.1,q.2.1 ++ [j]) ∈ ls)
-    (each : ∀ x ∈ xs, ∀ y ∈ ys, y.1 = x.1 → y.2.part ≠ .long →
-      y.2.part.of (u.puts qs x.1 x.2) = putWords (spread u) ps x.1 y.2.part x.2)
-    (each_long : ∀ x ∈ ls, ∀ y ∈ ys, y.1 = x.1 → y.2.part = .long →
+    (longs : P.longs = true) (short : (P.holes.all fun h => h.part != .long) = true)
+    (words : ∀ z ∈ zs, z.2.part = .long → ∀ q ∈ qs, q.1 = z.1 → ∀ j, j < P.behind z.2 → (z.1,q.2.1 ++ [j]) ∈ ls)
+    (each : ∀ x ∈ xs, ∀ y ∈ ys, y.1 = x.1 → y.2 ≠ .long →
+      y.2.of (u.puts qs x.1 x.2) = putWords (spread u) ps x.1 y.2 x.2)
+    (each_long : ∀ x ∈ ls, ∀ y ∈ ys, y.1 = x.1 → y.2 = .long →
       Piece.long.at x.2 (u.puts qs x.1 x.2.dropLast) = putWords (spread u) ps x.1 .long x.2) :
     Fills P u ps (u.puts qs) := by
-  intro y m ks valid
-  have m' := m
-  rw [places] at m'
+  have plain : ∀ y ∈ ys, y.2 ≠ .long → ∀ ks, spread (u.puts qs) y.1 y.2 ks = putWords (spread u) ps y.1 y.2 ks := by
+    intro y m long ks
+    by_cases mem : (y.1,ks) ∈ xs
+    · rw [spread_of _ _ long]; exact each _ mem y m rfl long
+    · have same : y.2.keys ks = ks := by cases h : y.2 <;> first | rfl | exact absurd h long
+      unfold spread
+      rw [putWords_part fun p mp e => mem (by rw [e.1.1,e.2]; exact cover.2.1 p mp (fun l => long (e.1.2.trans l)))]
+      rw [same,State.puts_outside cover.1 _ _ mem]
+  intro x m ks shows
+  rw [parts] at m
+  rcases shows with ⟨y,my,e1,e2,valid⟩ | ⟨h,mh,e1,e2⟩
+  rotate_left
+  · have long : x.2 ≠ .long := by
+      have := List.all_eq_true.mp short h mh
+      rw [← e2]; simpa using this
+    exact plain x m long ks
+  obtain ⟨t,p⟩ := x
+  dsimp only at e1 e2 m ⊢
+  subst e1 e2
   by_cases long : y.2.part = .long
-  · by_cases mem : (y.1,ks) ∈ ls
-    · unfold spread; rw [long]; exact each_long _ mem y m' rfl long
-    obtain ⟨split,lt⟩ := P.long_cell longs m long valid
-    have unwritten : ∀ q ∈ qs, ¬ (y.1 = q.1 ∧ ks.dropLast = q.2.1) := fun q mq e =>
-      mem (by rw [split,e.2]; exact words y m' long q mq e.1.symm _ lt)
-    unfold spread
-    rw [putWords_part fun p mp e => mem (by rw [e.1.1,e.2]; exact cover.2.2 p mp (e.1.2.symm.trans long))]
-    rw [long,Piece.keys_long,State.puts_else unwritten]
-  by_cases mem : (y.1,ks) ∈ xs
-  · rw [spread_of _ _ long]; exact each _ mem y m' rfl long
-  · have same : y.2.part.keys ks = ks := by cases h : y.2.part <;> first | rfl | exact absurd h long
-    unfold spread
-    rw [putWords_part fun p mp e => mem (by rw [e.1.1,e.2]; exact cover.2.1 p mp (fun l => long (e.1.2.trans l)))]
-    rw [same,State.puts_outside cover.1 _ _ mem]
+  rotate_left
+  · exact plain _ m long ks
+  have mz : y ∈ zs := places ▸ my
+  by_cases mem : (y.1,ks) ∈ ls
+  · unfold spread; rw [long]; exact each_long _ mem _ m rfl long
+  obtain ⟨split,lt⟩ := P.long_cell longs my long valid
+  have unwritten : ∀ q ∈ qs, ¬ (y.1 = q.1 ∧ ks.dropLast = q.2.1) := fun q mq e =>
+    mem (by rw [split,e.2]; exact words y mz long q mq e.1.symm _ lt)
+  unfold spread
+  rw [putWords_part fun p mp e => mem (by rw [e.1.1,e.2]; exact cover.2.2 p mp (e.1.2.symm.trans long))]
+  rw [long,Piece.keys_long,State.puts_else unwritten]
 
 theorem asks_written {data : Bytes} {logs : List Storage.Log} {ps : List ((String × Piece) × List Nat × Nat)}
     {os cs : List Heard} {u : State} (kind : l.kind = .returned)
@@ -548,6 +563,8 @@ structure Known where
   computed : List (String × Spec.Expr) := []
   /-- The places of the tables, if strings are stored or received. -/
   texts : Option (List (String × Place)) := none
+  /-- The parts of the tables that storage and code hold. -/
+  parts : List (String × Piece) := []
   /-- The places of long strings with the number of words behind the hash of each. -/
   behind : List (String × Place × Nat) := []
   /-- Bounds of tables that every history keeps. -/
@@ -3377,11 +3394,11 @@ private def tablesOf_ (k : Known) (claim : Expr) : MetaM Expr := do
 /-- The final tables are those that the code wrote. A string is one value of the specification and several
 words of the code, so it is taken from the updates and compared word by word. -/
 private def reached (k : Known) (g : MVarId) (us ps : Expr) (xs : Array (Expr × List Expr)) : TacticM Unit := g.withContext do
-  let some parts := k.texts | g.refl
+  let some places := k.texts | g.refl
   let some usl ← listLit? us | throwError "the updates are not a finite list"
   let some psl ← listLit? ps | throwError "the writes are not a finite list"
   let text := fun (t : Expr) => match t with
-    | .lit (.strVal t) => parts.any fun (u,p) => u == t && p != .whole
+    | .lit (.strVal t) => k.parts.any fun (u,p) => u == t && p != .whole
     | _ => false
   let ty ← mkAppM ``Prod #[.const ``String [],← mkAppM ``Prod #[← mkAppM ``List #[.const ``Nat []],.const ``Nat []]]
   let strings ← (usl.filter fun u => text (u.getArg! 0)).mapM fun u => do
@@ -3415,12 +3432,14 @@ private def reached (k : Known) (g : MVarId) (us ps : Expr) (xs : Array (Expr ×
         if n > 1024 then throwError "the long string {t} has room for {n} words behind the hash; its place needs a size"
         let some keys ← listLit? (u.getArg! 1) | throwError "the keys of a string are not a finite list"
         for j in [0:n] do ls := ls.push (u.getArg! 0,keys ++ [mkNatLit j])
-  let [home,cover,longs,words,each,each_long] ← applyWith g ``Exec.fills_of
-      [(`qs,qs),(`xs,← placeList xs),(`ls,← placeList ls),(`ys,toExpr places)]
+  let [home,homes,cover,longs,short,words,each,each_long] ← applyWith g ``Exec.fills_of
+      [(`qs,qs),(`xs,← placeList xs),(`ls,← placeList ls),(`ys,toExpr k.parts),(`zs,toExpr places)]
     | throwError "the final tables"
   home.refl
+  homes.refl
   for g in ← compute cover do discharge g
   longs.refl
+  short.refl
   let counted ← k.behind.mapM fun (_,p,n) => g.withContext do
     mkExpectedTypeHint (← mkEqRefl (mkNatLit n)) (← mkEq (← mkAppM ``Package.behind #[k.package,toExpr p]) (mkNatLit n))
   for g in ← compute words [``Nat.forall_lt_succ_right,``Nat.not_lt_zero] counted.toArray do discharge g
@@ -3474,11 +3493,11 @@ private partial def bounded (g : MVarId) (depth : Nat := 8) : MetaM Bool := do
 /-- An equation between strings becomes one between their lengths and words. The words that the code computes
 from the input get the form that the string has. `none` if the goal has no such equation. -/
 private def compared (k : Known) (g : MVarId) (f : Expr) : TacticM (Option (Option MVarId)) := g.withContext do
-  let some parts := k.texts | return none
+  let some _ := k.texts | return none
   let facts ← factsOf
   let known := fun (e : Expr) => facts.any fun (_,t) => (t.find? fun x => x.isAppOfArity ``Piece.of 2 && x.appArg! == e).isSome
   let stored := fun (e : Expr) => e.getAppNumArgs == 2 && e.getAppFn.isFVar && match e.getArg! 0 with
-    | .lit (.strVal t) => parts.any fun (u,p) => u == t && p != .whole
+    | .lit (.strVal t) => k.parts.any fun (u,p) => u == t && p != .whole
     | _ => false
   let hits ← IO.mkRef (#[] : Array (Expr × Expr))
   f.forEach fun e => do
@@ -3487,7 +3506,7 @@ private def compared (k : Known) (g : MVarId) (f : Expr) : TacticM (Option (Opti
       if known a || known b || stored a || stored b then
         unless (← hits.get).contains (a,b) do hits.modify (·.push (a,b))
   if (← hits.get).isEmpty then return none
-  let most := (parts.map fun (_,p) => match p with | .word i => i+1 | _ => 0) ++
+  let most := (k.parts.map fun (_,p) => match p with | .word i => i+1 | _ => 0) ++
     k.inputs.map fun a => match a.ty with | .text n => (n+31)/32 | _ => 0
   let most := most.foldl max 1
   let mut proofs := #[]

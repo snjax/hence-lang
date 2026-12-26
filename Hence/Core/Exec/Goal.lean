@@ -296,10 +296,12 @@ def Leaf.fields (cells : W → Option Slices) : List (W × W) :=
     let v := w.slice cells led l.state.path 64 0 256
     if v = w then none else some (w,v)
 
-/-- The words of the code that hold a field. The field has the same value after every call. -/
+/-- The words of the code that hold a field. The field has the same value after every call. The words of a long string
+are no field of the code. -/
 def _root_.Hence.Core.Package.etched (es : List Nat) (parts : List W) : List Read :=
   parts.flatMap fun
-    | .word .code o => (P.holes.filter (·.start = o)).flatMap fun h => es.map fun e => ⟨.word .code o,h.field,[],e,h.part⟩
+    | .word .code o => (P.holes.filter fun h => h.start = o ∧ h.part ≠ .long).flatMap fun h =>
+        es.map fun e => ⟨.word .code o,h.field,[],e,h.part⟩
     | _ => []
 
 /-- With `first` the code is an initcode. Its words say nothing about the fields. -/
@@ -324,10 +326,24 @@ def post (σ : Val) (rows : List Row) (s : Spec.State) : Spec.State :=
 def written (σ : Val) (rows : List Row) (w : Words) : Words :=
   rows.foldr (fun r w t p ks => if (t = r.table ∧ p = r.part) ∧ ks = r.keys.map (W.den σ) then r.value.den σ else w t p ks) w
 
-/-- The writes of a leaf turn the tables `s` into `t`, as far as storage shows them: in every cell of the layout. -/
+/-- The parts of the tables that the storage or the code shows. -/
+def _root_.Hence.Core.Package.parts (P : Package) : List (String × Piece) :=
+  P.places.map (fun x => (x.1,x.2.part)) ++ P.holes.map fun h => (h.field,h.part)
+
+theorem _root_.Hence.Core.Package.parts_place {P : Package} {x : String × Place} (m : x ∈ P.places) : (x.1,x.2.part) ∈ P.parts :=
+  List.mem_append_left _ (List.mem_map_of_mem m)
+
+theorem _root_.Hence.Core.Package.parts_hole {P : Package} {h : Hole} (m : h ∈ P.holes) : (h.field,h.part) ∈ P.parts :=
+  List.mem_append_right _ (List.mem_map_of_mem m)
+
+/-- This part of a table with these keys is a cell of the layout, or it stands in the code. -/
+def _root_.Hence.Core.Package.Sees (P : Package) (x : String × Piece) (ks : List Nat) : Prop :=
+  (∃ y ∈ P.places, y.1 = x.1 ∧ y.2.part = x.2 ∧ P.layout.Valid ⟨y.2.entry,ks,y.2.field⟩) ∨
+    ∃ h ∈ P.holes, h.field = x.1 ∧ h.part = x.2
+
+/-- The writes of a leaf turn the tables `s` into `t`, as far as storage and code show them. -/
 def Wrote (P : Package) (σ : Val) (rows : List Row) (s t : Spec.State) : Prop :=
-  ∀ x ∈ P.places, ∀ ks, P.layout.Valid ⟨x.2.entry,ks,x.2.field⟩ →
-    spread t x.1 x.2.part ks = written σ rows (spread s) x.1 x.2.part ks
+  ∀ x ∈ P.parts, ∀ ks, P.Sees x ks → spread t x.1 x.2 ks = written σ rows (spread s) x.1 x.2 ks
 
 theorem Wrote.holds {rows : List Row} {t : Spec.State} (h : Wrote P σ rows s t) {c : Storage.Cell}
     (valid : P.layout.Valid c) : P.hold (written σ rows (spread s)) c = P.cells t c := by
@@ -336,7 +352,7 @@ theorem Wrote.holds {rows : List Row} {t : Spec.State} (h : Wrote P σ rows s t)
   obtain ⟨mem,e,f⟩ := Package.among_iff.mp m
   obtain ⟨entry,keys,field⟩ := c
   dsimp only at e f
-  exact congrArg (· <<< x.2.shift) (h x mem _ (by rw [e,f]; exact valid)).symm
+  exact congrArg (· <<< x.2.shift) (h _ (P.parts_place mem) _ (.inl ⟨x,mem,rfl,rfl,by rw [e,f]; exact valid⟩)).symm
 
 /-- Storage that holds one state of the cells holds every other that agrees in the cells of the layout. -/
 theorem _root_.Hence.Core.Storage.Represents.congr {L : Storage.Layout} {asked : List EVM.Bytes} {phys : Nat → Nat}
@@ -964,14 +980,18 @@ theorem Leaf.lower_places {L : Lowered} {first : Bool} (ok : l.lower P first = .
 def Leaf.tables (l : Leaf) (σ : Val) (s : Spec.State) : Spec.State := σ.tables s l.state.epoch
 
 theorem etched_reads {es : List Nat} {parts : List W} (fixed : ∀ e ∈ es, P.Fixed (σ.buf .code) (σ.tables s e)) {r : Read}
-    (m : r ∈ P.etched es parts) : r.term.den σ = r.part.of (σ.tables s r.epoch r.table (r.keys.map (W.den σ))) := by
+    (m : r ∈ P.etched es parts) :
+    r.term.den σ = r.part.at (r.keys.map (W.den σ)) (σ.tables s r.epoch r.table (r.part.keys (r.keys.map (W.den σ)))) := by
   obtain ⟨t,_,m⟩ := List.mem_flatMap.mp m
   split at m
   · next o =>
     obtain ⟨h,mh,m⟩ := List.mem_flatMap.mp m
     obtain ⟨e,me,rfl⟩ := List.mem_map.mp m
     have ⟨mh,at_⟩ := List.mem_filter.mp mh
-    rw [← of_decide_eq_true at_]
+    obtain ⟨start,plain⟩ := of_decide_eq_true at_
+    obtain ⟨keys,at_⟩ := Piece.at_plain plain [] (σ.tables s e h.field [])
+    dsimp only
+    rw [List.map_nil,keys,at_,← start]
     exact fixed e me h mh
   · cases m
 

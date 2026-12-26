@@ -278,9 +278,9 @@ def Leaf.laid (P : Package) (l : Leaf) : Except String Lowered :=
 def Leaf.lays (P : Package) (l : Leaf) (L : Lowered) : Bool :=
   match l.laid P with | .ok K => decide (K = L) | .error _ => false
 
-/-- A field in the code has no place in the storage. -/
+/-- A field in the code has no place in the storage, and it is no word of a long string. -/
 def _root_.Hence.Core.Package.codeOnly (P : Package) : Bool :=
-  P.holes.all fun h => decide (0 < h.start) && P.places.all fun x => x.1 != h.field
+  P.holes.all fun h => decide (0 < h.start) && (P.places.all fun x => x.1 != h.field) && h.part != .long
 
 end Exec
 
@@ -487,7 +487,7 @@ theorem hold_graves (apart : P.codeOnly = true) (rows : List Row) (w : Words) :
   have there := (Package.among_iff.mp mx).1
   have none_ : ∀ r ∈ l.graves P, r.table ≠ x.1 := fun r m => by
     obtain ⟨h,mh,_,_,rfl⟩ := l.graves_mem m
-    exact fun e => (apart h mh).2 _ there e.symm
+    exact fun e => (apart h mh).1.2 _ there e.symm
   rw [written_append]
   generalize x.2.part = q
   induction rows with
@@ -512,8 +512,8 @@ theorem Leaf.graves_fixed (wf : σ.WF) (agrees : l.agrees P = true) (apart : P.c
     have := Mem.toWord_den wf fill
     rw [Mem.slice_den] at this
     rw [data,← read_slice,show Out.den σ (.parts m) = m.den σ from rfl,this,EVM.read_write,show (256:Nat)^32 = modulus by decide,Nat.mod_eq_of_lt (W.den_lt wf w)]
-  rw [word]
-  refine Eq.symm ((wrote _ (P.parts_hole mh) []).trans ?_)
+  rw [word,← spread_of t h.field (apart h mh).2 []]
+  refine Eq.symm ((wrote _ (P.parts_hole mh) [] (.inr ⟨_,mh,rfl,rfl⟩)).trans ?_)
   rw [written_append,written_else (T := h.field) fun r m e => ?_]
   · refine written_graves h _ (fun r m a b => ?_) ⟨⟨h.field,[],w,h.part⟩,List.mem_filterMap.mpr ⟨h,mh,by rw [fill]; rfl⟩,rfl,rfl⟩ _
     obtain ⟨g,mg,v,fg,rfl⟩ := l.graves_mem m
@@ -522,7 +522,7 @@ theorem Leaf.graves_fixed (wf : σ.WF) (agrees : l.agrees P = true) (apart : P.c
     rw [fill,fg] at this
     cases this; rfl
   · obtain ⟨x,mx,ex⟩ := places r m
-    exact (apart h mh).2 x mx (ex.trans e)
+    exact (apart h mh).1.2 x mx (ex.trans e)
 
 omit H in
 theorem Leaf.lays_is {L : Lowered} (h : l.lays P L = true) :
@@ -549,7 +549,10 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
   have formed : P.layout.WellFormed := by
     simp only [Package.sane,Bool.and_eq_true] at sane
     exact sane.1.1
-  refine ⟨complete,formed,size,deposit,fun c args ok => Abi.create_encoded fits wire (by omega) ok c,?_⟩
+  have clear : P.holes.all (0 < ·.start) = true := by
+    simp only [Package.codeOnly,List.all_eq_true,Bool.and_eq_true] at apart ⊢
+    exact fun h m => (apart h m).1.1
+  refine ⟨complete,formed,size,deposit,clear,fun c args ok => Abi.create_encoded fits wire (by omega) ok c,?_⟩
   split at run
   · next ls eq =>
     simp only [decide_eq_true_eq] at run
@@ -588,9 +591,11 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
       rw [k] at ask
       obtain ⟨full,r,flow,logs,state⟩ := ask
       rw [ite_eq_right full]
-      have data := h.returns (by simpa [k] using out)
-      refine ⟨data,r,flow,Spec.create_valid flow,logs,?_⟩
+      have out : l.carries P init = true ∧ l.agrees P = true := by simpa [k] using out
+      refine ⟨h.returns out.1,r,flow,Spec.create_valid flow,l.graves_fixed h.wf out.2 apart (l.lower_places lk) state,logs,?_⟩
       refine Storage.Represents.congr ?_ fun c v => state.holds v
+      change Represents _ _ _ (P.hold (written σ (K.writes ++ l.graves P) _)) _
+      rw [hold_graves apart]
       have epoch : l.state.epoch = 0 := by
         unfold Leaf.plain at plain
         simp only [Bool.and_eq_true,decide_eq_true_eq] at plain
