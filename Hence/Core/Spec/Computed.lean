@@ -79,34 +79,59 @@ theorem slope_eval {t : String} {ok : String → Bool} {s u : State} (c : Ctx) (
   | .op .pow _ _, _, _, _, h, x, y | .op .eq _ _, _, _, _, h, x, y | .op .lt _ _, _, _, _, h, x, y
   | .op .le _ _, _, _, _, h, x, y => slope_flat c env same h x y
 
-/-- An equation of the tables in `ok` and the value of `t`, in which that value does not cancel. -/
-def Rule.fixes (t : String) (ok : String → Bool) : Rule → Bool
-  | .holds (.op .eq x y) => match x.slope t ok, y.slope t ok with
+/-- An equation of the tables in `ok` and the value of `t`, in which that value does not cancel. A conjunction has one if
+a part of it is one. -/
+def Expr.fixes (t : String) (ok : String → Bool) : Expr → Bool
+  | .op .eq x y => match x.slope t ok, y.slope t ok with
     | some a, some b => a ≠ b
     | _, _ => false
+  | .ite x y (.lit 0) => x.fixes t ok || y.fixes t ok
   | _ => false
+
+def Rule.fixes (t : String) (ok : String → Bool) : Rule → Bool
+  | .holds e => e.fixes t ok
+  | _ => false
+
+/-- A conjunction is written as a choice whose other case is zero. Its first part is known not to be zero. -/
+def Expr.Nonzero (s : State) (e : Expr) : Prop := ∃ n, e.eval s nobody [] = some n ∧ n ≠ 0
+
+theorem both_nonzero {s : State} {x y : Expr} (h : (Expr.ite x y (.lit 0)).Nonzero s) : x.Nonzero s ∧ y.Nonzero s := by
+  obtain ⟨m,h,some_⟩ := h
+  simp only [Expr.eval,Option.bind_eq_bind,Option.bind_eq_some_iff] at h
+  obtain ⟨n,hn,h⟩ := h
+  split at h
+  · cases h; exact absurd rfl some_
+  · next no => exact ⟨⟨n,hn,no⟩,m,h,some_⟩
+
+theorem nonzero_fixes_same {t : String} {ok : String → Bool} {s u : State} (same : ∀ T, ok T = true → s T [] = u T []) (e : Expr)
+    (fixes : e.fixes t ok = true) (hs : e.Nonzero s) (hu : e.Nonzero u) : s t [] = u t [] := by
+  fun_induction Expr.fixes t ok e with
+  | case1 x y a b hb ha =>
+    have ne : a ≠ b := by simpa using fixes
+    simp only [Expr.Nonzero,Expr.eval,Op.apply,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.some.injEq] at hs hu
+    obtain ⟨_,⟨p,hp,q,hq,rfl⟩,e⟩ := hs
+    obtain ⟨_,⟨p',hp',q',hq',rfl⟩,e'⟩ := hu
+    have e : p = q := by split at e <;> simp_all
+    have e' : p' = q' := by split at e' <;> simp_all
+    subst e e'
+    have one := slope_eval nobody [] same x ha hp hp'
+    have two := slope_eval nobody [] same y hb hq hq'
+    have : (a - b) * ((s t [] : Int) - u t []) = 0 := by
+      rw [Int.sub_mul,Int.mul_sub,Int.mul_sub]; omega
+    rcases Int.mul_eq_zero.mp this with h | h <;> omega
+  | case2 => cases fixes
+  | case3 x y left right =>
+    rcases (Bool.or_eq_true _ _).mp fixes with h | h
+    · exact left h (both_nonzero hs).1 (both_nonzero hu).1
+    · exact right h (both_nonzero hs).2 (both_nonzero hu).2
+  | case4 => cases fixes
 
 /-- Two states that keep the rule and agree in the other tables agree in this one. -/
 theorem fixes_same {t : String} {ok : String → Bool} {s u : State} (same : ∀ T, ok T = true → s T [] = u T []) {r : Rule}
     (fixes : r.fixes t ok = true) (hs : r.Holds s) (hu : r.Holds u) : s t [] = u t [] := by
   unfold Rule.fixes at fixes
   split at fixes
-  · next x y =>
-    split at fixes
-    · next a b ha hb =>
-      have ne : a ≠ b := by simpa using fixes
-      simp only [Rule.Holds,Expr.True,Expr.eval,Op.apply,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.some.injEq] at hs hu
-      obtain ⟨p,hp,q,hq,e⟩ := hs
-      obtain ⟨p',hp',q',hq',e'⟩ := hu
-      have e : p = q := by split at e <;> simp_all
-      have e' : p' = q' := by split at e' <;> simp_all
-      subst e e'
-      have one := slope_eval nobody [] same x ha hp hp'
-      have two := slope_eval nobody [] same y hb hq hq'
-      have : (a - b) * ((s t [] : Int) - u t []) = 0 := by
-        rw [Int.sub_mul,Int.mul_sub,Int.mul_sub]; omega
-      rcases Int.mul_eq_zero.mp this with h | h <;> omega
-    · cases fixes
+  · next e => exact nonzero_fixes_same same e fixes ⟨1,hs,by decide⟩ ⟨1,hu,by decide⟩
   · cases fixes
 
 /-! The value itself, from the same equation. Nothing relies on it: a proof that uses a wrong one fails. -/
@@ -121,15 +146,20 @@ def Expr.total : List Expr → Expr
   | [] => .lit 0
   | e :: es => es.foldl (.op .add) e
 
-/-- What `t` has to be, if it is one part of the equation. -/
-def Rule.solve (t : String) : Rule → Option Expr
-  | .holds (.op .eq x y) =>
+/-- What `t` has to be, if it is one part of the equation or of one in a conjunction. -/
+def Expr.solve (t : String) : Expr → Option Expr
+  | .op .eq x y =>
     let parts := x.signed true ++ y.signed false
     match parts.filter fun p => p.2.same (.read t []) with
     | [(sign,_)] =>
       let side := fun b => Expr.total ((parts.filter fun p => p.1 == b && !p.2.same (.read t [])).map (·.2))
       some (if parts.any fun p => p.1 == sign && !p.2.same (.read t []) then .op .sub (side !sign) (side sign) else side !sign)
     | _ => none
+  | .ite x y (.lit 0) => x.solve t <|> y.solve t
+  | _ => none
+
+def Rule.solve (t : String) : Rule → Option Expr
+  | .holds e => e.solve t
   | _ => none
 
 end Hence.Core.Spec

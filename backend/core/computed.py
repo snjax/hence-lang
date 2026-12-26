@@ -42,12 +42,13 @@ def most(e, bounds):
 
 
 def equations(spec):
-    """Both sides of every equation that is an invariant, each as a list of parts, without any difference."""
+    """Both sides of every equation that is an invariant or a part of one, each as a list of parts, without any difference."""
+    from .stock import Stock
     for i in spec["invariants"]:
-        rule = i["rule"]
-        if rule[0] == "holds" and isinstance(rule[1], list) and rule[1][0] == "eq":
-            parts = signed(rule[1][2], False, signed(rule[1][1], True, []))
-            yield [e for s, e in parts if s], [e for s, e in parts if not s]
+        for c in Stock.conjuncts(i["rule"][1]) if i["rule"][0] == "holds" else ():
+            if isinstance(c, list) and c[0] == "eq":
+                parts = signed(c[2], False, signed(c[1], True, []))
+                yield [e for s, e in parts if s], [e for s, e in parts if not s]
 
 
 def limits(spec, gone):

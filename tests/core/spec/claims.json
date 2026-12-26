@@ -1022,6 +1022,9 @@
   "10 proved",
   "11 refuted"
  ],
+ "tests/core/small/Lot.hence": [
+  "5 proved"
+ ],
  "tests/core/small/LowerTotal.hence": [
   "6 proved",
   "7 proved"

@@ -1,0 +1,18 @@
+// VERIFIED
+// The equation is one part of an invariant. `lot` follows from it, and nobody asks for `lot`.
+contract Lot {
+  state lot, sold, left: UInt
+  invariant sold + left == lot && lot <= 2^96
+  external start(amount: UInt) {
+    require left == 0 && amount <= 2^96
+    lot = amount
+    sold = 0
+    left = amount
+  }
+  external sell(amount: UInt) {
+    require amount <= left
+    left -= amount
+    sold += amount
+  }
+  abi { view sold, left }
+}

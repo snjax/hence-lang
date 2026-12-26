@@ -108,6 +108,25 @@ class Computed(unittest.TestCase):
                     self.assertEqual(judge(source, out), ("verified", [
                         {"contract": name, "table": field, "line": fields[field], "condition": equation}]))
 
+    def test_an_equation_inside_a_conjunction(self):
+        source = SMALL / "Lot.hence"
+        for field in "lot", "sold", "left":
+            with self.subTest(field=field):
+                self.assertEqual(judge(source, without(source, field)), ("verified", [
+                    {"contract": "Lot", "table": field, "line": 5, "condition": "sold + left == lot && lot <= 2^96"}]))
+        self.assertNotIn("lot", codegen.compile(lowered(source), OPTIONS).hints["places"])
+        # Only one side of the first two has to hold, so the equation says nothing about a state in which the other one does.
+        # The third is a conjunction that only limits the field.
+        for rule in "sold + left == lot || lot <= 2^96", "(sold + left == lot || left == 0) && lot <= 2^96", "sold <= lot && lot <= 2^96":
+            with self.subTest(rule=rule), TemporaryDirectory(prefix="hence-computed-") as tmp:
+                loose = Path(tmp) / "Lot.hence"
+                loose.write_text(source.read_text().replace("sold + left == lot && lot <= 2^96", rule))
+                program = lowered(loose)
+                self.assertFalse(program.others)
+                out = codegen.compile(program, OPTIONS)
+                places = {k: v for k, v in out.hints["places"].items() if k != "lot"}
+                self.assertEqual(judge(loose, out, places=places), ("layout", UNPLACED))
+
     def test_slots_that_must_not_be_left_out(self):
         """The first contract has a slot for every field, and only the hints say something else."""
         source = SMALL / "Float.hence"
