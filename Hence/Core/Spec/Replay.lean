@@ -421,6 +421,19 @@ def Expr.hidden (env : List (Option Nat)) : Expr → Bool
   | _ => false
 
 mutual
+/-- The expression has a value, whatever the keys are that occur nowhere. -/
+def Expr.defined (env : List (Option Nat)) : Expr → Bool
+  | .lit _ | .ctx _ => true
+  | .var i => env[i]?.isSome
+  | .read _ keys => allDefined env keys
+  | .op o x y => (match o with | .sub | .div | .mod => false | _ => true) && x.defined env && y.defined env
+  | .ite p x y => p.defined env && x.defined env && y.defined env
+def allDefined (env : List (Option Nat)) : List Expr → Bool
+  | [] => true
+  | e :: es => e.defined env && allDefined env es
+end
+
+mutual
 /-- The value if some keys are only known to occur nowhere in the state. They are `none` in `env`. -/
 def Expr.blind (l : Store) (c : Ctx) (env : List (Option Nat)) : Expr → Option Nat
   | .lit n => some n
@@ -431,7 +444,15 @@ def Expr.blind (l : Store) (c : Ctx) (env : List (Option Nat)) : Expr → Option
     | some none => some 0
     | none => none
   | .op o x y => do o.apply (← x.blind l c env) (← y.blind l c env)
-  | .ite p x y => do if (← p.blind l c env) = 0 then y.blind l c env else x.blind l c env
+  | .ite p x y => match p.blind l c env with
+    | some b => if b = 0 then y.blind l c env else x.blind l c env
+    | none =>
+      -- An unknown condition does not matter if both sides are the same, as in `count > i || amount(i) == 0`.
+      if p.defined env then
+        match x.blind l c env, y.blind l c env with
+        | some a, some b => if a = b then some a else none
+        | _, _ => none
+      else none
 /-- `some none` if one of the keys occurs nowhere. -/
 def blindKeys (l : Store) (c : Ctx) (env : List (Option Nat)) : List Expr → Option (Option (List Nat))
   | [] => some (some [])
@@ -445,6 +466,48 @@ end
 structure Hides (l : Store) (env : List (Option Nat)) (ks : List Nat) : Prop where
   known : ∀ (i n : Nat), env[i]? = some (some n) → ks[i]? = some n
   new : ∀ (i : Nat), env[i]? = some none → ∃ n, ks[i]? = some n ∧ n ∉ l.marks
+
+mutual
+theorem defined_eval {l : Store} {c : Ctx} {env : List (Option Nat)} {vs : List Nat} (h : Hides l env vs) :
+    ∀ (e : Expr), e.defined env = true → ∃ v, e.eval l.state c vs = some v
+  | .lit n, _ => ⟨n,by simp [Expr.eval]⟩
+  | .ctx a, _ => ⟨c.get a,by simp [Expr.eval]⟩
+  | .var i, e => by
+    rw [Expr.defined] at e
+    rw [Expr.eval]
+    cases x : env[i]? with
+    | none => simp [x] at e
+    | some o =>
+      cases o with
+      | none => obtain ⟨n,hn,_⟩ := h.new i x; exact ⟨n,hn⟩
+      | some n => exact ⟨n,h.known i n x⟩
+  | .read t keys, e => by
+    rw [Expr.defined] at e
+    obtain ⟨ks,ek⟩ := allDefined_eval (c := c) h keys e
+    exact ⟨l.state t ks,by simp [Expr.eval,ek]⟩
+  | .op o x y, e => by
+    simp only [Expr.defined,Bool.and_eq_true] at e
+    obtain ⟨a,ea⟩ := defined_eval (c := c) h x e.1.2
+    obtain ⟨b,eb⟩ := defined_eval (c := c) h y e.2
+    have k := e.1.1
+    cases o <;> simp [Expr.eval,ea,eb,Op.apply] at k ⊢
+  | .ite p x y, e => by
+    simp only [Expr.defined,Bool.and_eq_true] at e
+    obtain ⟨a,ea⟩ := defined_eval (c := c) h p e.1.1
+    obtain ⟨b,eb⟩ := defined_eval (c := c) h x e.1.2
+    obtain ⟨d,ed⟩ := defined_eval (c := c) h y e.2
+    by_cases z : a = 0
+    · exact ⟨d,by simp [Expr.eval,ea,ed,z]⟩
+    · exact ⟨b,by simp [Expr.eval,ea,eb,z]⟩
+theorem allDefined_eval {l : Store} {c : Ctx} {env : List (Option Nat)} {vs : List Nat} (h : Hides l env vs) :
+    ∀ (es : List Expr), allDefined env es = true → ∃ ks, evalAll l.state c vs es = some ks
+  | [], _ => ⟨[],by simp [evalAll]⟩
+  | x :: es, e => by
+    simp only [allDefined,Bool.and_eq_true] at e
+    obtain ⟨n,hn⟩ := defined_eval (c := c) h x e.1
+    obtain ⟨ks,ek⟩ := allDefined_eval (c := c) h es e.2
+    exact ⟨n :: ks,by simp [evalAll,hn,ek]⟩
+end
 
 mutual
 theorem blind_eval {l : Store} {c : Ctx} {env : List (Option Nat)} {vs : List Nat} (h : Hides l env vs) :
@@ -472,12 +535,27 @@ theorem blind_eval {l : Store} {c : Ctx} {env : List (Option Nat)} {vs : List Na
     obtain ⟨a,ea,b,eb,e⟩ := e
     simp [Expr.eval,blind_eval h x a ea,blind_eval h y b eb,e]
   | .ite p x y, v, e => by
-    simp only [Expr.blind,Option.bind_eq_bind,Option.bind_eq_some_iff] at e
-    obtain ⟨a,ea,e⟩ := e
-    simp only [Expr.eval,blind_eval h p a ea,Option.bind_eq_bind,Option.bind_some]
+    rw [Expr.blind] at e
     split at e
-    · next z => rw [ite_eq_left z]; exact blind_eval h y v e
-    · next z => rw [ite_eq_right z]; exact blind_eval h x v e
+    · next a ea =>
+      simp only [Expr.eval,blind_eval h p a ea,Option.bind_eq_bind,Option.bind_some]
+      split at e
+      · next z => rw [ite_eq_left z]; exact blind_eval h y v e
+      · next z => rw [ite_eq_right z]; exact blind_eval h x v e
+    · split at e
+      · next d =>
+        obtain ⟨a,ea⟩ := defined_eval (c := c) h p d
+        split at e
+        · next hx hy =>
+          split at e
+          · next same =>
+            cases e
+            have ex := blind_eval h x _ hx
+            have ey := blind_eval h y _ hy
+            simp only [Expr.eval,ea,ex,ey,Option.bind_eq_bind,Option.bind_some,same,ite_self]
+          · cases e
+        · cases e
+      · cases e
 theorem blindKeys_known {l : Store} {c : Ctx} {env : List (Option Nat)} {vs : List Nat} (h : Hides l env vs) :
     ∀ (es : List Expr) (ks : List Nat), blindKeys l c env es = some (some ks) → evalAll l.state c vs es = some ks
   | [], ks, e => by simpa [blindKeys,evalAll] using e

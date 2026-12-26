@@ -311,10 +311,12 @@ def improve (s : Setup) (l : Line) (tries : Nat) : Rand Line := do
       continue
     let i ← below l.moves.size
     let some m := l.moves[i]? | break
-    let count := m.args.size + 1
-    let k ← below count
-    let n ← tuned (if k < m.args.size then m.args[k]! else m.value)
-    let m' := if k < m.args.size then {m with args := m.args.set! k n} else {m with value := n}
+    let count := m.args.size
+    let k ← below (count + 2 + m.told.size)
+    let m' ← if k < count then pure {m with args := m.args.set! k (← tuned m.args[k]!)}
+      else if k = count then pure {m with value := ← tuned m.value}
+      else if k = count+1 then pure {m with wait := ← among #[0,m.wait*2,m.wait/2,m.wait+86400,31536000] 0}
+      else pure {m with told := m.told.set! (k-count-2) (← tuned (m.told[k-count-2]?.getD (.lit 1)))}
     if m' == m then continue
     let (l',_) := replay s.arena {l with moves := l.moves.set! i m'}
     if l'.score ≥ l.score then l := l'
