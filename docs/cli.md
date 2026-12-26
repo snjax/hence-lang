@@ -46,7 +46,7 @@ The report lists the most gas that each method needs, the reasons to revert that
 
 | Option | Effect |
 | --- | --- |
-| `--runs N` | The number of calls that you expect for each deployment. A small number gives short code, and a large one cheap calls |
+| `--runs N` | The number of calls that you expect for each deployment. A small number gives short code, and a large one cheap calls. A contract of more than 1,000 instructions can get shorter code by it if fields stand in the code, and the report says when this is worth a try. |
 | `--apart` | Gives each field a storage slot of its own. By default small fields can share a slot, and if a proof stays open that way, `build` starts again with a slot for each field. For a long contract of which you know this already, the option saves the first attempt. It holds for this contract and not for those that it creates |
 | `--library ADDRESS` | Moves shared mathematics to a second contract at this address. The folder `library` in the package holds its code |
 | `--example JSON` | A creation that succeeds, if the search finds none, such as `{"arguments": [1, 2], "value": 0, "sender": 5, "time": 1800000000}`. See [State](reference/state.md#a-contract-that-can-exist) |
@@ -141,13 +141,19 @@ A signal other than Ctrl-C gives 128 and the number of the signal.
 | File | Holds |
 | --- | --- |
 | `creation.hex` | The creation code. Send it with the arguments of the constructor behind it |
-| `runtime.hex` | The code that then stands at the address |
+| `runtime.hex` | The code that then stands at the address, except for [fields in the code](#fields-in-the-code) |
 | `abi.json` | The interface for wallets and libraries |
 | `source.hence` | A copy of the source, with all imported files in one text |
 | `hints.json` | What `verify` needs to find the proof again. Nothing in it is trusted |
 | `ir.json` | For work on the compiler. `verify` does not read it |
 | `created/` | The packages of the contracts that this one creates, if there are any |
 | `library/` | The package of the library, if you built with `--library` |
+
+### Fields in the code
+
+A field that only the constructor sets can stand in the code, see [State](reference/state.md#constructor). In these places `runtime.hex` has zeros, or it ends before them, because the values are known only when the contract is created.
+
+**So the code at the address is not `runtime.hex`, and its hash is not `runtimeSha256`.** The report of `build` and `verify` lists each place under "Fields that the constructor writes into the code", and with `--json` under `engraved`. To compare a deployed contract with its package, read the values from these places and compare all other bytes with the file. This does not replace the check of the creation: [equal runtime code is not enough](trust.md).
 
 ## Reports for scripts
 

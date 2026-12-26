@@ -139,6 +139,33 @@ Constructor = "constructor" Parameters [ "payable" ] Block .
 
 `payable` stands behind the parameters, as in `constructor(owner: address) payable { … }`. Without it a creation with ether fails.
 
+**A field that only the constructor sets needs no slot of the storage.** The compiler writes its value into the code, so a call reads it without an access to the storage. You do not mark such a field, and there is no keyword for it. It keeps its slot in a contract with [upgrades](upgrades.md), because the next version may change it, and in one that is built with [`--library`](../cli.md#build-a-package). A table can stand in the code too if it has at most eight entries, such as one for each member of a small `enum`.
+
+```hence verified
+contract Toll {
+  state owner: address
+
+  constructor(who: address) { owner = who }
+
+  external payable pass() { }
+
+  external collect(amount: UInt) {
+    require caller == owner
+    send(owner, amount)
+  }
+}
+```
+
+The report of the build names each such field, the number of its bytes and their places:
+
+```text build
+Fields that the constructor writes into the code
+…
+  owner of Toll: 20 bytes at …
+```
+
+The code of the deployed contract then differs from the file in the package. The [command line page](../cli.md#fields-in-the-code) says how to compare them.
+
 A constructor returns nothing. It cannot yet call another contract, send ether or create a contract:
 
 ```hence refused

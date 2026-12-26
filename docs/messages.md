@@ -289,8 +289,8 @@ A contract has at most 1,023 declarations.
 
 <!-- case:
   contract A {
--   «1024|state x%: UInt|\n»
-+   «1023|state x%: UInt|\n»
+-   «1024|event E%()|\n»
++   «1023|event E%()|\n»
   }
 -->
 
@@ -3692,6 +3692,7 @@ These messages come from large or unusual sources, so they have no small one her
 | `upgrades do not support … yet: in this storage the first key of every table is an address or shorter, and … is longer` | The tables of the old version all begin with an address or a small key. Give the new one such a key too |
 | `the compiler itself fails` | This is a mistake in Hence and not in your source. [Report it](troubleshooting.md#report-a-problem) with the source |
 | `internal error, the specification is not well formed` | The same |
+| `the length of the creation code does not settle` | The same |
 
 ## The report of a proof
 
@@ -3738,6 +3739,7 @@ The source is accepted, and the proof about the bytecode has an open condition. 
 | `the code is shorter than its prologue` | `runtime.hex` was changed after the build |
 | `this package was made by Hence 0.1.0-alpha.3 or an older version. Build it again from its source` | The form of the packages has changed since |
 | `the theorem is about a different package` | The certificate has other hashes than the files. This is a fault of Hence, so [report it](troubleshooting.md#report-a-problem) |
+| `the theorem has other fields in the code than the package` | The same for the [fields that stand in the code](cli.md#fields-in-the-code) |
 
 ### Several contracts
 
