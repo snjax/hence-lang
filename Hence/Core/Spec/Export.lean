@@ -128,7 +128,7 @@ def Spec.Assumption.print (p : Spec) (a : Spec.Assumption) : String :=
     | some n => (List.range n).map fun i => s!"{x}[{i}]"
   let inputs := a.method.inputs.zipIdx.map fun (s,i) => (if s.name.isEmpty then s!"x{i+1}" else s.name,s)
   let call := s!"{a.method.name}({String.intercalate "," (inputs.map (·.1))})"
-  a.law.print p ((inputs.flatMap (fun (x,s) => members x s) ++ a.method.outputs.flatMap (members call)).map (·,none)) 0
+  a.law.print p ((inputs ++ a.method.outputs.map (call,·)).flatMap fun (x,s) => (members x s).map (·,s.ty.bound)) 0
 
 /-- What a certificate has to say about the assumptions it uses. For a method without arguments the answer is a
     witness: it proves that the assumption can be met. With arguments it is only a sample, because nobody
@@ -145,14 +145,15 @@ def Spec.Claim.print (p : Spec) (c : Spec.Claim) : String :=
     | .holds e => e.print p [] 0
     | .every tys e =>
       let keys := (List.range tys.length).map fun i => s!"k{i+1}"
-      s!"for every {String.intercalate ", " keys}: {e.print p (keys.map (·,none)) 0}"
+      s!"for every {String.intercalate ", " keys}: {e.print p (keys.zip (tys.map (·.bound))) 0}"
     | r@(.sum outer tys part total) => match r.whole? with
       | some (t,_,e) => s!"sum({t}) == {e.print p [] 0}"
       | none =>
         let keys := (List.range outer.length).map fun i => s!"k{i+1}"
         let each := (List.range tys.length).map fun i => s!"x{i+1}"
         let start := if keys.isEmpty then "" else s!"for every {String.intercalate ", " keys}: "
-        s!"{start}sum over {String.intercalate ", " each} \{ {part.print p ((keys ++ each).map (·,none)) 0} } == {total.print p (keys.map (·,none)) 0}"
+        let known := (keys ++ each).zip ((outer ++ tys).map (·.bound))
+        s!"{start}sum over {String.intercalate ", " each} \{ {part.print p known 0} } == {total.print p (known.take keys.length) 0}"
     | .grows a (.lit 1) => s!"nondecreasing({a.print p [] 0})"
     | .grows a b => s!"nondecreasing({(Spec.Expr.op .div a b).print p [] 0})"
   if c.except.isEmpty then text else s!"{text} except ({String.intercalate ", " c.except})"

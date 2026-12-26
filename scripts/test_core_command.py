@@ -37,6 +37,19 @@ COUNT = """contract Count {
 NAME = Path("examples/auto/Limits.hence")
 
 
+TEXTS = '''contract Texts {
+  state t: String[32]  state n: UInt  relation seen(String[8]): uint256
+  error Wrong(String[32])
+  transition ask(what: String[32]) { require t == what else Wrong(what) }
+  external f() { require t == "yes"  ask("no")  t = "" }
+  external g(a: String[32]) { require a != ""  t = a }
+  external h(a: String[32], k: uint8) { require (if k == 1 then "one" else "two") == a  t = a }
+  external i() { require seen("key") == 0  seen("key") = 1 }
+  external j() { require n == 8021620  n = 0 }
+}
+'''
+
+
 class Command(unittest.TestCase):
     def hence(self, *args, code=0):
         run = subprocess.run([sys.executable, "-B", ROOT / "scripts/hence.py", *map(str, args)], cwd=self.folder, text=True, capture_output=True)
@@ -431,6 +444,14 @@ class Command(unittest.TestCase):
         (self.folder / NAME).write_text(COUNT.replace("100", "101"))
         text = self.hence("verify", NAME, "out/Count", code=3)
         self.assertEqual(text, "Rejected  source\n    the package was built from a different source\n")
+
+    def test_a_text_stands_in_quotes(self):
+        """A text is a number for the engine. Whoever reads a condition sees the text of the source, wherever it stands."""
+        (self.folder / "Texts.hence").write_text(TEXTS)
+        text = self.hence("explain", "Texts.hence")
+        for line in ('line 5: t != "yes"', 'line 4: t != "no" [Wrong("no")]', 'line 6: a == ""', 'line 7: (if k == 1 then "one" else "two") != a',
+                     'line 8: seen("key") != 0', 'line 9: n != 8021620'):
+            self.assertIn(f"    {line}\n", text)
 
     def test_a_report_does_not_depend_on_the_temporary_folder(self):
         package = self.folder / "Count"

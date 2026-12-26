@@ -161,11 +161,14 @@ private def Scene.describe (x : Scene) (lctx : LocalContext) (values : Array (Ex
   let (s,t) := (state (if x.first then [] else before),state (written ++ before))
   -- numbers in the form of `hence prove`, as text, since many readers of JSON round large ones
   let text := fun (n : Option Nat) => match n with | some n => Json.str (toString n) | none => .null
+  let call := values.toList.filterMap fun (e,n) => do
+    let name ← x.called lctx e
+    -- nothing mentions the rest
+    if n == 0 && ambient.any (·.2 == name) && name != "caller" then none else some (name,n)
+  -- who calls always belongs to a call, also if any caller does
+  let call := if call.any (·.1 == "caller") then call else call ++ [("caller",0)]
   let numbers := fun (ok : Bool) (rules : List Spec.Invariant) => if !found || !ok || !(x.first || x.possible s s) then Json.null else Json.mkObj [
-    ("call",.arr (values.toList.filterMap fun (e,n) => do
-      let name ← x.called lctx e
-      -- only the caller matters if nothing mentions the rest
-      if n == 0 && ambient.any (·.2 == name) && name != "caller" then none else some (.arr #[.str name,text (some n)])).toArray),
+    ("call",.arr (call.map fun (name,n) => .arr #[.str name,text (some n)]).toArray),
     -- a field that stays the same matters only if the rules read it
     ("state",.arr (rows.filterMap fun (T,name,a,b) =>
       if a == b && a.isSome && !rules.any (fun i => i.rule.reads T || i.rule.sums? T) then none

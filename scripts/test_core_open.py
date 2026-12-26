@@ -134,6 +134,7 @@ def rejected(source, **others):
 def numbers(row):
     """The call and the state before and after it."""
     example = row["example"]
+    assert "caller" in dict(example["call"]), f"nobody makes the call: {example['call']}"
     return ({k: int(v) for k, v in example["call"]}, {k: int(a) for k, a, _ in example["state"]},
             {k: int(b) for k, _, b in example["state"]})
 

@@ -1255,6 +1255,8 @@ private def Open.json (o : Open) : Json := .mkObj [("entry",o.entry),("claim",o.
   ("example",match o.example? with
     | some (xs,ys) =>
       let number := fun (n : Option Nat) => match n with | some n => Json.str (toString n) | none => .null
+      -- who calls always belongs to a call, also if any caller does
+      let xs := if xs.any (·.1 == "caller") then xs else xs ++ [("caller",0)]
       .mkObj [("call",.arr (xs.map fun (a,n) => .arr #[a,number n]).toArray),
         ("state",.arr (ys.map fun (a,n,m) => .arr #[a,number n,number m]).toArray)]
     | none => .null),("goal",o.text)]

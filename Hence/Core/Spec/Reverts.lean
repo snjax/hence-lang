@@ -354,16 +354,41 @@ private def number (level n : Nat) : String :=
   else if n.log2 / 10 == 15 then s!"0x{String.ofList ((Nat.toDigits 16 (2^160 + n)).drop 1)}"
   else toString n
 
+/-- A text of the source in its quotes. Any other number stays a number. -/
+private def quoted (n : Nat) : Option String := do
+  let rec bytes : Nat → Nat → List Nat → Option (List Nat)
+    | _, 0, out => some out
+    | 0, _, _ => none
+    | fuel+1, n, out => bytes fuel ((n-1)/256) ((n-1)%256 :: out)
+  let bs ← bytes (n.log2/8+1) n []
+  guard (bs.all fun b => 32 ≤ b && b ≤ 126)
+  return s!"\"{String.ofList (bs.map Char.ofNat)}\""
+
+/-- Whether an expression is a text. The strict upper bound of a variable tells it: that of a text with at most `n` bytes
+is `(256^(n+1) - 1) / 255`. A finite type with 257 members would have the same one as `String[1]`, so that stays a number. -/
+private def Expr.isText (p : Spec) (k : Known) : Expr → Bool
+  | .read t _ => (p.tables.find? (·.name == t)).any fun t => (t.value matches .text _)
+  | .var i => match k[i]? with
+    | some (_,some b) => 257 < b && b*255+1 == 2^(8*(b.log2/8+1))
+    | _ => false
+  | .ite _ x y => x.isText p k || y.isText p k
+  | _ => false
+
 mutual
-def Expr.print (p : Spec) (k : Known) (level : Nat) : Expr → String
-  | .lit n => number level n
-  | .var i => match k[i]? with | some (x,_) => paren level (if x.contains ' ' then 0 else 9) x | none => s!"?{i}"
+/-- `text`: the value is a text. A literal does not show it, so the place where it stands has to. -/
+private def Expr.write (p : Spec) (k : Known) (text : Bool) (level : Nat) : Expr → String
+  | .lit n => (if text then quoted n else none).getD (number level n)
+  | .var i => match k[i]? with
+    -- The parameter of a transition can stand for a literal.
+    | some (x,_) => (if text then x.toNat?.bind quoted else none).getD (paren level (if x.contains ' ' then 0 else 9) x)
+    | none => s!"?{i}"
   | .ctx a => match a with
     | .sender => "caller" | .self => "self" | .value => "paid"
     | .balance => "self.balance" | .time => "now"
   | .read t keys =>
-    let args := printAll p k keys
-    match (p.tables.find? (·.name == t)), t.splitOn "." with
+    let table := p.tables.find? (·.name == t)
+    let args := writeAll p k ((table.map (·.keys)).getD []) keys
+    match table, t.splitOn "." with
     | _, [e,f] => s!"{e}({String.intercalate ", " args}).{f}"
     | some {keys := [.index _], ..}, _ => s!"{t}[{String.intercalate ", " args}]"
     | _, _ => if args.isEmpty then t else s!"{t}({String.intercalate ", " args})"
@@ -371,18 +396,24 @@ def Expr.print (p : Spec) (k : Known) (level : Nat) : Expr → String
     let (s,n) := match o with
       | .eq => ("==",3) | .lt => ("<",3) | .le => ("<=",3) | .add => ("+",4) | .sub => ("-",4)
       | .mul => ("*",5) | .div => ("/",5) | .mod => ("%",5) | .pow => ("^",6)
+    let text := o == .eq && (x.isText p k || y.isText p k)
     -- Only sums and products chain to the left.
-    paren level n s!"{x.print p k (if n == 4 || n == 5 then n else n+1)} {s} {y.print p k (n+1)}"
-  | .ite (.op .eq x y) (.lit 0) (.lit 1) => paren level 3 s!"{x.print p k 4} != {y.print p k 4}"
-  | .ite c (.lit 0) (.lit 1) => s!"!{c.print p k 9}"
+    paren level n s!"{x.write p k text (if n == 4 || n == 5 then n else n+1)} {s} {y.write p k text (n+1)}"
+  | .ite (.op .eq x y) (.lit 0) (.lit 1) =>
+    let text := x.isText p k || y.isText p k
+    paren level 3 s!"{x.write p k text 4} != {y.write p k text 4}"
+  | .ite c (.lit 0) (.lit 1) => s!"!{c.write p k false 9}"
   | .ite c x y =>
-    if x.isCondition p && y == .lit 0 then paren level 2 s!"{c.print p k 2} && {x.print p k 3}"
-    else if x == .lit 1 && y.isCondition p then paren level 1 s!"{c.print p k 1} || {y.print p k 2}"
-    else paren level 0 s!"if {c.print p k 1} then {x.print p k 1} else {y.print p k 1}"
-def printAll (p : Spec) (k : Known) : List Expr → List String
+    if x.isCondition p && y == .lit 0 then paren level 2 s!"{c.write p k false 2} && {x.write p k false 3}"
+    else if x == .lit 1 && y.isCondition p then paren level 1 s!"{c.write p k false 1} || {y.write p k false 2}"
+    else paren level 0 s!"if {c.write p k false 1} then {x.write p k text 1} else {y.write p k text 1}"
+/-- The types say which of the expressions are texts. -/
+private def writeAll (p : Spec) (k : Known) (types : List Ty) : List Expr → List String
   | [] => []
-  | e :: es => e.print p k 1 :: printAll p k es
+  | e :: es => e.write p k (types.head?.any (· matches .text _)) 1 :: writeAll p k types.tail es
 end
+
+def Expr.print (p : Spec) (k : Known) (level : Nat) (e : Expr) : String := e.write p k false level
 
 private def Expr.negation : Expr → Expr
   | .op .lt x y => .op .le y x
@@ -440,7 +471,9 @@ def Revert.condition (p : Spec) (r : Revert) (at_ : Nat → String := fun n => s
   let data := match r.data with
     | .empty => ""
     | .text m => s!" [\"{m}\"]"
-    | .error x es => s!" [{x}({String.intercalate ", " (es.map e)})]"
+    | .error x es =>
+      let types := ((p.errors.find? (·.name == x)).map (·.inputs.map (·.ty))).getD []
+      s!" [{x}({String.intercalate ", " (writeAll p r.known types es)})]"
   text ++ (if path.isEmpty then "" else s!" when {String.intercalate " and " path}") ++ data
 
 /-- `place` names a line of the source. -/
