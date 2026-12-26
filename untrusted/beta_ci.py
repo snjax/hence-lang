@@ -111,6 +111,7 @@ SUITES = {
         (*PY, "untrusted/core_small.py", "--folder", "tests/core/formulas", "--seconds", "1200", "--jobs", "3"),
         (*PY, "scripts/test_core_trust.py"),
         (*PY, "scripts/test_core_computed.py"),
+        (*PY, "scripts/test_core_unobserved.py"),
         (*PY, "scripts/test_core_hidden.py"),
         (*PY, "scripts/test_core_confined.py"),
         (*PY, "scripts/test_core_shown.py"),

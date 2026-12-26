@@ -57,6 +57,7 @@ The last line of stdout is a JSON object. A verified package reports
    "idle": N, "idleAfterUpgrade": N or null,
    "storage": {"queries": Q, "bound": B},
    "computed": [{"contract": NAME, "table": FIELD, "line": N, "file": PATH, "condition": TEXT}, ...],
+   "unobserved": [{"contract": NAME, "table": FIELD, "rules": [{"line": N, "file": PATH}, ...]}, ...],
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
    "libraries": [{"contract": NAME, "name": NAME, "address": A, "sourceSha256": H, "creationSha256": H,

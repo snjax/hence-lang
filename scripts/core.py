@@ -59,6 +59,7 @@ from types import SimpleNamespace
 
 import core_native
 import core_solvers
+import core_unobserved
 import core_stop
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -443,6 +444,7 @@ class Part:
     readings: list = field(default_factory=list)  # what is read with more parentheses than written
     files: list = field(default_factory=list)     # the imported files and the source, with their numbers of lines in `source`
     library: "Part" = None      # its shared mathematics in a contract of its own, see backend/core/placement.py
+    spec: dict = None           # what core_spec.lean says about the source
 
     def said(self):
         return self.source, self.creation.hex(), self.runtime.hex()
@@ -1182,7 +1184,7 @@ def member(source, package):
         raise Rejected("bytes", "the code is shorter than its prologue")
     replaces = version["upgrade"]["from"] if version["upgrade"] else ""
     return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces, version["readings"], version["files"],
-                asked(package, spec["name"], hints))
+                asked(package, spec["name"], hints), spec)
 
 
 def asked(package, name, hints):
@@ -1289,6 +1291,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
     if said != (*main.said(), limit, clock) or also != [part.said() for part in others] or served != [
             (part.name, *part.library.said()) for part in family.values() if part.library]:
         raise RuntimeError("the theorem is about a different package")
+    hidden = unobserved(main, found)
     settled(found, main, others)
     bound = [dict(contract=m["name"], sourceSha256=digest(m["source"].encode()), creationSha256=digest(bytes.fromhex(m["creation"])),
                   runtimeSha256=digest(bytes.fromhex(m["runtime"]))) for m in found["members"]]
@@ -1310,7 +1313,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
             "blockGasLimit": limit, "clock": clock, "moments": found["moments"], "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
-            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "computed": found["computed"], "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
+            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "computed": found["computed"], "unobserved": hidden, "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
             "readings": main.readings,
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
@@ -1503,6 +1506,17 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
     calls = {m["signature"]: m["example"] for m in report["methods"] if m["example"]}
     (folder / "hints.json").write_text(json.dumps(hints | {"example": report["example"], "examples": calls}, indent=1) + "\n")
     return report
+
+
+def unobserved(main, found):
+    """The fields whose writes only cost gas, see core_unobserved.py. The next version of a contract may read what this one stores."""
+    if main.version or main.replaces or not main.spec:
+        return []
+    open_ = {(m["signature"], r["line"]) for m in found["methods"] for r in m["reverts"] if r["kind"] in ("debit", "undefined", "no-solution")}
+    rows = core_unobserved.unobserved(main.spec, open_, {x["table"] for x in found["computed"] if x["contract"] == main.name})
+    for row in rows:
+        placed(row["rules"], main.files)
+    return rows
 
 
 def uncalled(report):

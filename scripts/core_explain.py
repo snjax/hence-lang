@@ -15,6 +15,7 @@ from pathlib import Path
 import sys
 
 import core
+import core_unobserved
 
 # So many facts of an open condition are shown. The JSON has all of them.
 KNOWN = 12
@@ -91,6 +92,8 @@ def report(found, package):
     if found["computed"]:
         yield from item("Fields without a storage slot, each computed from an invariant",
                         *(f"{c['table']} of {c['contract']}, {place(c)}: {c['condition']}" for c in found["computed"]))
+    for row in found.get("unobserved", []):
+        yield from item(f"Stored {'only for an invariant' if row['rules'] else 'without a use'}: {row['table']}", *core_unobserved.sentences(row))
     if found["deployment"]:
         yield from item("To check before you rely on it", *(d["condition"] for d in found["deployment"]))
     yield from item("Creation", found["creations"], f"One that succeeds: {json.dumps(found['example'])}")
