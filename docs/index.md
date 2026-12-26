@@ -4,7 +4,7 @@
 
 Reserve 250 units from a budget of 10,000 and charge a fee of 3. What does the fee balance have to be afterwards? You do not have to write it down. The invariant leaves **one** answer, and Hence finds it.
 
-```hence
+```hence from=examples/auto/Allocation.hence
 contract Allocation {
   state free, reserved, fees: UInt
   constructor() { free = 10000 }
@@ -31,7 +31,7 @@ There is no package for macOS or Windows. Use Linux x86-64 with glibc 2.27 or la
 <!-- npm-install -->
 From a Git checkout, run `npm install --global .`. This also needs Git, Bash, curl, unzip and sha256sum, and it downloads Python and both solvers. The prebuilt package is on the [release page](https://github.com/snjax/hence-lang/releases), with its SHA-256. Run the command below in the download directory.
 
-```sh
+```sh unrun
 npm install --global ./hence-lang-cli-0.1.0-beta.1.tgz
 ```
 <!-- /npm-install -->
@@ -59,7 +59,7 @@ hence verify "$src" "$out"
 
 `build` and `verify` print `Verified` with the hashes of the bytecode, and then what the certificate says about each method:
 
-```text
+```text output
 allocate(uint256,uint256)  at most 44,340 gas
   reverts only if it gets less gas or if
     the calldata does not match the signature
@@ -88,7 +88,7 @@ The second request fits the amount check. Its fee would put the budget one unit 
 
 Can a later call reduce the fees? State what you expect in a [file of its own](../examples/core/properties/Allocation.hence).
 
-```hence
+```hence from=examples/core/properties/Allocation.hence
 import "../../auto/Allocation.hence"
 
 property FeesStay of Allocation {

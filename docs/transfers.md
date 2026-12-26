@@ -6,7 +6,7 @@ Alice has 40 units and sends 7 to Bob. Her balance must fall by 7. What if Bob's
 
 [FixedUnits.hence](../examples/auto/FixedUnits.hence) assigns the entire supply to the deployer. Each address identifies one wallet. The total supply determines the missing credit in `transfer`.
 
-```hence
+```hence from=examples/auto/FixedUnits.hence
 contract FixedUnits {
   entity Wallet(owner: address) { units: UInt }
   invariant sum(Wallet.units) = 1000000000000000000000000
@@ -39,6 +39,7 @@ The ABI exposes `transfer(address,uint256)`. The sender comes from this call's e
 
 Each row starts from the same balances. Removing the explicit guard loses the typed error. The debit still requires sufficient funds. This sample implements transfers and a balance getter.
 
+<!-- sh: hence examples -->
 ```sh
 src=examples/auto/FixedUnits.hence
 hence build "$src" .work/Units
@@ -49,7 +50,7 @@ hence verify "$src" .work/Units
 
 [SplitPay](../examples/auto/SplitPay.hence) charges a fee to a second wallet. Try `amount = 7` and `fee = 2`.
 
-```hence
+```hence from=examples/auto/SplitPay.hence
 contract SplitPay {
   entity Wallet(owner: address) { balance: UInt }
   invariant sum(Wallet.balance) = 1000000
@@ -79,7 +80,7 @@ hence verify "$src" .work/SplitPay
 
 [Token.hence](../examples/fixed/Token.hence) adds allowances. Each belongs to an owner and a spender, and any number of spenders can have one:
 
-```hence
+```hence from=examples/fixed/Token.hence
 relation limit(Account, Account): UInt
 ```
 

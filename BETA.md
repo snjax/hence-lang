@@ -104,7 +104,7 @@ After a change to a tactic, `python3 -B untrusted/core_costs.py --jobs 4` compar
 
 A [workflow run](.github/workflows/beta.yml) on a push covers `core-first` with its three parts, `core-library`, `core-small-1`, `core-small-2`, `core-formulas`, `core-faults`, `core-shared`, `core-backend`, `core-chain`, `core-corpus`, `spec-properties`, `spec-upgrades`, `archive` and the ready Core milestones, of a divided one only its packages and one part. A nightly run covers every suite but those of the milestones that are not ready, and of `three-pool`: its complete proof is one process and needs a machine with many threads, so only the check of a release has it. Starting the workflow by hand runs every suite and then reconciles the reports.
 
-```sh
+```sh unrun
 python3 -B untrusted/beta_ci.py summary
 ```
 

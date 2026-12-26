@@ -44,7 +44,7 @@ SMALL = "core-small-1", "core-small-2"
 PUSH = (*(job for job, (name, *_) in {**MADE, **CORE}.items()
           if READY[name] and name not in RELEASE and (name not in PARTS or job.endswith(("-packages", "-2")))),
         "core-first", *FIRST, "core-library", *SMALL, "core-formulas", "core-faults",
-        "core-shared", "core-backend", "core-chain", "core-corpus", "spec-properties", "spec-upgrades")
+        "core-shared", "core-docs", "core-backend", "core-chain", "core-corpus", "spec-properties", "spec-upgrades")
 
 
 # scripts/core.py and scripts/core_property.py start only with a compiled engine. Without the library of its tactics they
@@ -137,6 +137,8 @@ SUITES = {
         (*PY, "scripts/test_core_division.py"),
     ],
     "core-shared": [ENGINE, (*PY, "scripts/test_core_shared.py")],
+    # Every example in the documentation, also with its proof.
+    "core-docs": [ENGINE, (*PY, "scripts/test_core_docs.py", "--prove", "--proofs", "2")],
     # The example calls of every contract, on Anvil with the promised gas and in the interpreter of specifications.
     "core-chain": [ENGINE, ANVIL, (*PY, "untrusted/test_core_altered.py"), (*PY, "scripts/test_core_examples.py", "--jobs", "4"),
                    (*PY, "scripts/test_core_forks.py")],

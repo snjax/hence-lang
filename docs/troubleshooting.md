@@ -50,7 +50,19 @@ The last lines are the condition as the proof has it. `s "assets" []` is the fie
 
 If the report shows no numbers, it says `It is not proved that the call keeps the invariant`. Then the invariant can be false or too hard for the proof. To find out, copy the source, take this invariant out of the copy, and state it as a [property](core-language.md#properties) of the copy:
 
-```hence
+<!-- hence file=Copy.hence
+contract Vault {
+  state assets, supply: UInt
+  invariant assets <= 2^112 && supply <= 2^112
+  external deposit(amount: UInt) {
+    let minted = max ? { minted * (assets + 1) <= amount * (supply + 1) }
+    require assets + amount <= 2^112 && supply + minted <= 2^112
+    assets += amount
+    supply += minted
+  }
+}
+-->
+```hence verified
 import "Copy.hence"
 
 property Price of Vault {
@@ -102,7 +114,7 @@ Not every contract with a form on the left is refused. Build yours first, and lo
 
 ## A number can outgrow its storage
 
-```hence
+```hence refused
 contract Counter {
   state total: UInt
   external add(n: UInt) { total += n }
@@ -118,7 +130,7 @@ The same cause can come as `Rejected  condition`, with `the new value of total h
 
 A `UInt` has no greatest value, but a storage word has one. The specification has to say what happens at the limit. If the protocol has one, declare it and require it where the number grows:
 
-```hence
+```hence verified
 contract Counter {
   state total: UInt
   invariant total <= 10^30

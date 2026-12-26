@@ -29,7 +29,7 @@ contract Allocation {
 
 You need Linux x86-64 with glibc 2.27 or later, Node.js 18+ with npm, tar, gzip and [Elan](https://lean-lang.org/install/). To build the command from a checkout of this repository, you also need Git, Bash, curl, unzip and sha256sum. The build downloads Python and both solvers:
 
-```sh
+```sh unrun
 npm install --global .
 hence --version
 ```

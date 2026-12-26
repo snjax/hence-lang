@@ -37,7 +37,7 @@ The certificate cannot see how another contract was created. Its report lists th
 
 ## Commands
 
-```
+```sh unrun
 hence explain examples/core/Exchange.hence  # every reason to revert
 python3 tests/core/spec/compare_stable.py   # exact curve against the old integer arithmetic
 python3 tests/core/spec/test_pools.py       # random scenarios of the pool, its token and Uniswap

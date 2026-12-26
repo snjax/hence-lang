@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 from html import escape
 from pathlib import Path
-from textwrap import dedent, indent
+from textwrap import dedent
 from urllib.parse import quote, unquote, urlsplit
 
 from markdown_it import MarkdownIt
@@ -76,23 +76,6 @@ def tracked():
             and (ROOT/f).resolve() == ROOT/f and (ROOT/f).is_file()}
 
 
-def check_examples(docs):
-    """The contracts and excerpts in a guide come from sources that are tested."""
-    examples = {
-        "index": ["auto/Allocation.hence", "core/properties/Allocation.hence"],
-        "transfers": ["auto/FixedUnits.hence", "auto/SplitPay.hence", "fixed/Token.hence"],
-        "amm": ["core/ExactOut.hence"],
-        "core-language": ["core/Vault.hence"],
-        "incidents": ["auto/incidents/" + name + ".hence" for name in ("Solvency", "ShareBurn", "Ballot", "Exercise")],
-    }
-    for name, sources in examples.items():
-        blocks = [t.content.strip() for t in docs[f"docs/{name}.md"].tokens if t.type == "fence" and t.info == "hence"]
-        for src in sources:
-            code = (ROOT/"examples"/src).read_text()
-            if not any(indent(block, " " * depth) in code for block in blocks for depth in (0, 2, 4)):
-                raise ValueError(f"Update the example from {src} in docs/{name}.md")
-
-
 def gas_table(docs):
     """The rows of the token, as the guide shows them, without the last column."""
     lines = (ROOT/"docs/gas.md").read_text().splitlines()
@@ -104,7 +87,7 @@ def gas_table(docs):
 def share_burn_example(docs):
     source = (ROOT/"examples/auto/incidents/ShareBurn.hence").read_text()
     snippet = dedent(source[source.index("  external quote"):source.index("  external view")]).strip()
-    if not any(t.type == "fence" and t.info == "hence" and t.content.strip() == snippet
+    if not any(t.type == "fence" and language(t) == "hence" and t.content.strip() == snippet
                for t in docs["docs/incidents.md"].tokens):
         raise ValueError("Update the example in docs/incidents.md to match ShareBurn.hence")
     # Show the two rules verbatim. The linked guide retains arguments and guards.
@@ -116,6 +99,11 @@ def share_burn_example(docs):
         marks = " ".join(f"<mark>{highlight(part)}</mark>" for part in parts)
         lines.append(f"<span>{marks}</span>")
     return "\n".join(lines)
+
+
+def language(fence):
+    """The first word behind the marks. The others tell scripts/test_core_docs.py how to check the example."""
+    return fence.info.partition(" ")[0]
 
 
 def highlight(snippet):
@@ -139,6 +127,8 @@ class Document:
             source = before + install + after
         # The marks between which bench/core_packages.py writes. HTML in the text would be shown as it is.
         source = re.sub(r"<!-- /?gas-table -->\n", "", source)
+        # What an example needs for its check, see scripts/test_core_docs.py.
+        source = re.sub(r"^[ \t]*<!-- (?:around:|sh:|hence ).*?-->\n", "", source, flags=re.M | re.S)
         self.tokens = MD.parse(source)
         self.ids, self.toc, self.links, self.parts = set(), [], [], []
         self.title = self.description = ""
@@ -256,7 +246,10 @@ def render(doc, docs, files, out, repo, revision, prefix):
                 fragment = ""
         c.attrSet("href", href + ("#" + quote(fragment) if fragment else ""))
     for t in doc.tokens:
-        if t.type != "fence" or t.info not in {"hence", "lean"}:
+        if t.type != "fence":
+            continue
+        t.info = language(t)
+        if t.info not in {"hence", "lean"}:
             continue
         t.type = "html_block"
         t.content = f'<pre><code class="language-{t.info}">{highlight(t.content.rstrip())}</code></pre>\n'
@@ -284,7 +277,6 @@ def build(out, base, repo, revision, with_cli=False):
         dest.with_suffix(".tgz.sha256").write_text(f"{digest}  {name}\n")
         cli_url = base + dest.relative_to(out).as_posix()
     docs = load_docs(files, cli_url)
-    check_examples(docs)
     order = list(docs)
     licence = "".join(f' <a href="{repo}/blob/{revision}/{f}">{text}</a>.' if repo else f" {text}." for f, text in (
         ("LICENSE", "MIT licence"), ("design/third-party.md", "Files of Curve, Uniswap and others keep their own terms")))

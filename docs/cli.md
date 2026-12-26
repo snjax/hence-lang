@@ -2,6 +2,7 @@
 
 After [installing Hence](index.md#install-hence), run `hence examples` once in an empty directory. It creates `examples/` and refuses to overwrite an existing directory. All paths are relative to your working directory. Use a new package directory for each build.
 
+<!-- sh: hence examples -->
 ```sh
 src=examples/core/Lender.hence
 hence explain "$src"
@@ -42,6 +43,7 @@ Supply the source that you reviewed yourself. The verifier reads the expected be
 
 A script that has to be sure should ask for both: exit code 0, and `"status": "verified"` in the output of `--json`.
 
+<!-- sh: cp examples/auto/Allocation.hence contract.hence && hence build contract.hence package -->
 ```sh
 report=$(hence verify contract.hence package --json) &&
   printf '%s\n' "$report" | grep -q '"status": "verified"'
@@ -51,7 +53,7 @@ report=$(hence verify contract.hence package --json) &&
 
 Try changing the initial budget to 9,000. Both the constructor and the invariant must change. Keep the original package.
 
-```sh
+```sh exit=3
 src=examples/auto/Allocation.hence
 hence build "$src" .work/Budget
 mkdir -p .work/revision

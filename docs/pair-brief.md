@@ -99,7 +99,7 @@ The operator checks the format when you send the files. You may correct mistakes
 3. Do not run `build`, `verify` or `prove`, not even on a part of the project.
 4. Create the checksums and send them to the operator before you send the files:
 
-```sh
+```sh unrun
 sha256sum */* > SHA256SUMS
 ```
 

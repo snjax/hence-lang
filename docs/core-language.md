@@ -139,7 +139,7 @@ A `let` or a parameter of a method cannot repeat a name that is in use there: th
 
 A contract that nobody can create would satisfy every specification. The build therefore looks for arguments, a payment and a sender with which the constructor succeeds, runs this creation on the created bytes and shows it in the report as `example`. If it finds none, it refuses the contract with the reason `example`. Either the conditions of the constructor or the invariants contradict each other, or the values are hard to guess. In the second case, name them yourself:
 
-```sh
+```sh unrun
 hence build Contract.hence package --example '{"arguments": [1000, 7], "value": 0, "sender": 3735928559}'
 ```
 
@@ -217,7 +217,7 @@ An assignment and another change of the same field cannot both happen in one cal
 
 A `function` shares a formula, a `transition` statements:
 
-```hence
+```hence from=tests/core/small/Club.hence
 contract Club {
   const NOTICE = 10 * 86400
 
@@ -355,7 +355,7 @@ The certificate lists every assumption it uses. For a method without arguments i
 
 For a certified endpoint, give the driver the package of the other contract:
 
-```sh
+```sh unrun
 hence build BoundShop.hence package --callee PriceFeed.hence feed-package
 ```
 
@@ -371,7 +371,7 @@ While a method is waiting for a call, every entry to your contract reverts, view
 
 Most of this page meets in a vault. People deposit a token and get shares, and every share is the same part of the assets:
 
-```hence
+```hence from=examples/core/Vault.hence
   entity Holder(owner: address) { shares: UInt }
   state asset: Asset
   state assets, supply: UInt
@@ -439,7 +439,7 @@ contract Market {
 
 An invariant is a part of the protocol: it can determine unknown values, and it limits which code is acceptable. A `property` only states what you expect to follow. It stands in a file of its own that imports the contract:
 
-```hence
+```hence verified file=examples/auto/Rules.hence
 import "ShareLedger.hence"
 
 property FairPrice of ShareLedger {
@@ -497,7 +497,7 @@ A contract can let one address replace its code. The next version states how the
 
 `upgradeable by manager` in the first version `Savings` says that the address in its field `manager` may replace the code. The second version says what every state of the first one becomes. `old.x` is the field `x` of the first version:
 
-```hence
+```hence from=examples/core/upgrade/SavingsV2.hence
 import "Savings.hence"
 
 contract SavingsV2 {
@@ -526,6 +526,7 @@ The engine proves this from the two sources, without looking at the bytecode. If
 
 Build the versions one after the other. The second build needs the package of the first one:
 
+<!-- sh: hence examples && cp examples/core/upgrade/Savings*.hence . -->
 ```sh
 hence build Savings.hence out/v1
 hence build SavingsV2.hence out/v2 --callee Savings.hence out/v1
@@ -552,7 +553,13 @@ The manager can also name an address with other code. The method checks only tha
 
 Every contract with `upgradeable by` has the method `upgradeTo(address)`. The `abi` section can give it another name:
 
-```hence
+<!-- around: contract Named {
+  state manager: address
+  constructor() { manager = caller }
+  upgradeable by manager
+HERE
+} -->
+```hence part
 abi {
   setImplementation(address) = upgrade
 }

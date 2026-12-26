@@ -3,9 +3,8 @@
 
 Each row has a sentence of the page and a source that shows it: the parser accepts it, refuses it with a message, or
 the interpreter plays a call with the expected result or data of a revert. A changed sentence is not found any more, so
-its row has to be checked again. The complete example of the page is also proved, as tests/core/small/Club.hence.
-
-scripts/test_core_docs.py compiles the examples of all pages."""
+its row has to be checked again. The examples on the pages have a test of their own, scripts/test_core_docs.py, and the
+messages scripts/test_core_messages.py."""
 import json, re, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -152,13 +151,6 @@ PLAYED = [
     ("Write `require a > b else TooSmall()` first.", "external f(a: UInt, b: UInt) { require a > b else B() let left = a - b return left }", [2, 7], {}, 0, [["error", "B", []]]),
     ("Write `require a > b else TooSmall()` first.", "external f(a: UInt, b: UInt) { require a > b else B() let left = a - b return left }", [7, 2], {}, 0, 5),
 ]
-# A message of docs/troubleshooting.md, and a body that gets it.
-MESSAGES = [
-    ("unknown function or transition worth, a transition is declared before it is used", WORTH + "external f(units: UInt) { require worth(units) > 0 }"),
-    ("name the chosen number with let first", "external f(n: UInt) { return max ? { 2 * m <= n } }"),
-    ("name the unknown with let first", "external f(n: UInt) { Member(caller).units = max ? { 2 * m <= n } }"),
-    ("price is already defined", "state price: UInt external f(price: UInt) { }"),
-]
 # A sentence about the list of reasons, a body, and a part of the list.
 LISTED = [
     ("The list of reasons to revert then says that a new amount may not fit.", "external f(n: UInt) { Member(caller).units += n }", "the new Member(msg.sender).units is not below 2^256"),
@@ -259,22 +251,18 @@ REFUSALS = ({0: [20, 1600, 18], 1: [[None], [None], [["error", "NotPaid", [18]]]
 def main():
     page = (ROOT / "docs/core-language.md").read_text()
     flat, failures = " ".join(page.split()), []
-    help_ = (ROOT / "docs/troubleshooting.md").read_text()
     failures += [f"the page does not say: {text}" for text in {row[0]: 0 for row in (*READ, *PLAYED, *LISTED)} if text not in flat]
-    failures += [f"docs/troubleshooting.md has no message {text}" for text, _ in MESSAGES if f"`{text}`" not in help_]
     # The page names exactly the words that the parser keeps for itself.
     listed = re.findall(r"`(\w+)`", re.search(r"These words cannot be names: (.*?)\.\n", page)[1])
     kept = re.findall(r'"(\w+)"', re.search(r"def reserved : List String :=\s*\[(.*?)\]", (ROOT / "Hence/Core/Spec/Parse.lean").read_text(), re.S)[1])
     if sorted(listed) != sorted(kept):
         failures.append(f"reserved words that only the page or only the parser has: {sorted(set(listed) ^ set(kept))}")
-    example = re.search(r"```hence\n(contract Club .*?)```", page, re.S)[1]
-    mark, small = (ROOT / "tests/core/small/Club.hence").read_text().split("\n", 1)
-    if mark != "// VERIFIED" or small != example:
-        failures.append("tests/core/small/Club.hence is not the example of the page")
+    # The page shows this source.
+    example = (ROOT / "tests/core/small/Club.hence").read_text()
     body = lambda text: OUTSIDE + "contract C { " + BASE + text + " }"
-    found = specs([*(body(row[1]) for row in (*READ, *MESSAGES)), *(body(f"external f({w}: UInt) {{ }}") for w in listed), *(body(row[1]) for row in PLAYED),
+    found = specs([*(body(row[1]) for row in READ), *(body(f"external f({w}: UInt) {{ }}") for w in listed), *(body(row[1]) for row in PLAYED),
                    example, (ROOT / "tests/core/small/Refusals.hence").read_text(), TOKEN])
-    refused = [*READ, *((text, source, text) for text, source in MESSAGES)] + [("These words cannot be names", w, f"expected a name, found {w}") for w in listed]
+    refused = READ + [("These words cannot be names", w, f"expected a name, found {w}") for w in listed]
     for (text, source, expected), got in zip(refused, found):
         if isinstance(got, dict) != (expected is True) or expected is not True and expected not in got:
             failures.append(f"{text}\n    {source}\n    expected: {expected}\n    got: {'a specification' if isinstance(got, dict) else got}")
@@ -299,7 +287,7 @@ def main():
             failures.append(f"{name}\n    expected: {expected}\n    got: {got}")
     for f in failures:
         print("FAIL", f)
-    print(f"{len(READ) + len(MESSAGES) + len(LISTED)} sentences and {len(listed)} words against the parser, {len(PLAYED)} sentences and 2 contracts against the interpreter, {len(failures)} failures")
+    print(f"{len(READ) + len(LISTED)} sentences and {len(listed)} words against the parser, {len(PLAYED)} sentences and 2 contracts against the interpreter, {len(failures)} failures")
     return bool(failures)
 
 

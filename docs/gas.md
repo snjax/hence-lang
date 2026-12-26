@@ -55,7 +55,7 @@ The lowest number of each row is in bold. For every number of a compiler we take
 
 Run it in a checkout. The second command compiles the engine:
 
-```sh
+```sh unrun
 python3 -B bench/toolchain.py
 python3 -B scripts/core_native.py
 python3 -B bench/core_packages.py --build token allocation --table

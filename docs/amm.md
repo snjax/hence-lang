@@ -28,7 +28,7 @@ For any balance `B ≥ q` and nonnegative rate `r`, let `a = (B - q) * r` and `b
 
 [ExactOut.hence](../examples/core/ExactOut.hence) specifies the least normalized output that covers the requested transfer. `WAD = 10^18` is the fixed-point unit, so the rate 1.0375 is `1037500000000000000`.
 
-```hence
+```hence from=examples/core/ExactOut.hence
 contract ExactOut {
   const WAD = 10^18
 
@@ -45,6 +45,7 @@ Both arguments may use all 256 bits, so the product can need two words. The comp
 
 After [installing the command and the examples](index.md#install-hence):
 
+<!-- sh: hence examples -->
 ```sh
 src=examples/core/ExactOut.hence
 hence build "$src" .work/ExactOut

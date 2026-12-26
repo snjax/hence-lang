@@ -28,7 +28,7 @@ The [beta plan](../BETA.md#unseen-projects) asks a separate author for a share v
 
 The runner needs [Elan](https://lean-lang.org/install/), Node.js and the pinned Anvil. `check` reads the files and starts nothing.
 
-```sh
+```sh unrun
 python3 -B bench/toolchain.py --only anvil
 python3 -B untrusted/core_round.py check SUBMISSION
 python3 -B untrusted/core_round.py run SUBMISSION --sums-sha256 HASH \
@@ -98,7 +98,7 @@ Both builds ended with five open conditions, the vault's after 463 seconds and t
 
 After the round we took the four lines of these two kinds out of copies. The copies verified on the same commit, all 453 calls agreed, and `hence prove` proved the four lines on their own. That was a check, not a passed round:
 
-```
+```text
 // The vault
 invariant each s: Saver, s.shares <= supply
 invariant assets > supply || started == 0
