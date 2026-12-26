@@ -496,14 +496,45 @@ A method takes a fixed number of words, or a text of limited length.
   }
 ```
 
-### `expected String[maximum length]`
+### `a text has a greatest length, such as String[64]`
 
-A text has a limit in its type. `String[32]` holds at most 32 characters.
+The limit is a part of the type. `String[32]` holds at most 32 bytes, and in the ABI it is `string`.
 
 ```diff
   contract A {
 -   state name: String
 +   state name: String[32]
+  }
+```
+
+### `no number has a sign, so there is no type int256. Declare UInt, and write int256 in the abi section if the value travels as this type`
+
+If another contract answers with an `int256`, its method has the result `UInt` in the `interface`, and the [`abi` section](reference/abi.md) names the type of the answer. A negative answer then makes the call revert.
+
+```diff
+  interface Feed {
+-   view latest(): int256
++   view latest(): UInt
+  }
+  contract A {
+    endpoint Source using Feed
+    state feed: Source
+    state x: uint256
+    external f() { x = call feed.latest() }
++   abi { Feed.latest(): int256 }
+  }
+```
+
+### `a type has one pair of brackets, so there are no lists of lists and no lists of texts`
+
+A [`relation`](reference/state.md#tables-with-several-keys) has a value for each pair of keys.
+
+```diff
+  contract A {
+    enum Seat { first, second }
+    enum Side { left, right }
+-   state x: UInt[Seat][Side]
++   relation x(Seat, Side): UInt
   }
 ```
 
@@ -722,7 +753,7 @@ Both values of an `if` have the same type.
   }
 ```
 
-### `5 is outside 3`
+### `the index 5 is too large, the last one is 2`
 
 The members of a list of three are 0, 1 and 2.
 
@@ -731,6 +762,31 @@ The members of a list of three are 0, 1 and 2.
     state x: UInt[3]
 -   external f() { x[5] = 1 }
 +   external f() { x[2] = 1 }
+  }
+```
+
+### `the index of a list has to be written out, such as x[0]. To choose with a value, use an enum in place of the length`
+
+A list only has members that the source names. An `enum` has the same way in the ABI, and the caller can choose its member.
+
+```diff
+  contract A {
++   enum Seat { first, second, third }
+-   external view f(owners: address[3], i: UInt) = owners[i]
++   external view f(owners: address[Seat], i: Seat) = owners[i]
+  }
+```
+
+### `expected a member of Side, found a number. Declare the value with the type Side`
+
+Only a written number such as `1` can stand for a member. In the ABI a member is a number anyway, and a number without a member makes the call revert.
+
+```diff
+  contract A {
+    enum Side { left, right }
+    state side: Side
+-   external f(n: UInt) { side = n }
++   external f(n: Side) { side = n }
   }
 ```
 
@@ -759,7 +815,7 @@ An `enum` has at least one member.
   }
 ```
 
-### `only a family can be indexed`
+### `only a list or a value with an enum in its type has an index`
 
 Brackets stand behind a list or a field with a value for each member, not behind a single number.
 
@@ -773,7 +829,7 @@ Brackets stand behind a list or a field with a value for each member, not behind
   }
 ```
 
-### `a family over one enumeration is used where another shape is expected`
+### `expected a list of 3 values, found a single value`
 
 The field has a value for each member, so it gets a list of as many values. Or name one member, as in `x[0] = 0`.
 
@@ -787,7 +843,7 @@ The field has a value for each member, so it gets a list of as many values. Or n
   }
 ```
 
-### `families over different enumerations`
+### `+ cannot join one value for each member of Coin and one value for each member of Side`
 
 Two lists are added member by member, so both belong to the same `enum` or have the same length.
 
@@ -826,6 +882,18 @@ All members of a list have the same type.
     state x: UInt[2]
 -   external f() { x = [1, true] }
 +   external f() { x = [1, 1] }
+  }
+```
+
+### `bytes32(…) takes a text in quotes`
+
+A number does not become a `bytes32`. Declare the value as a `bytes32` where it comes from.
+
+```diff
+  contract A {
+    state id: bytes32
+-   external f(n: UInt) { id = bytes32(n) }
++   external f(n: bytes32) { id = n }
   }
 ```
 
