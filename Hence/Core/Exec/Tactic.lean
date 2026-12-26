@@ -903,12 +903,14 @@ private def foreign (t : Expr) : Bool :=
   t.isAppOf ``Exec.W.den || (t.find? (·.isConstOf ``Exec.W.den)).isSome ||
     heads.any t.isAppOf || (t.find? (·.isConstOf ``Spec.Expr.True)).isSome
 
-/-- Drops what arithmetic cannot use. -/
+/-- Drops what arithmetic cannot use. A fact called `rewrites` has rewritten the other ones and says no more than they do now.
+A case distinction can have unfolded its left side, and there a word still has the name of the code: next to the other facts
+the arithmetic would take it for another number. -/
 def tidy (g : MVarId) : MetaM MVarId := do
   let mut far := #[]
   for d in (← g.getDecl).lctx do
     unless d.isImplementationDetail do
-      if foreign (← instantiateMVars d.type) then far := far.push d.fvarId
+      if d.userName.eraseMacroScopes == `rewrites || foreign (← instantiateMVars d.type) then far := far.push d.fvarId
   Core.Tactic.clearAll g far
 
 /-- Keeps the facts of at most `limit` leaves that are connected with the goal.
@@ -4008,7 +4010,7 @@ private def fieldFacts (k : Known) (g : MVarId) (eqs : FVarId) (base : List Name
         -- the term as the code has it, and not as a component of the listed fact
         let a := mkApp a.appFn! (e.getArg! (if rule == ``Exec.Lowered.Holds.read then 0 else 2))
         let (v,proof) ← simpTerm b false base known
-        note goal (← mkExpectedTypeHint (← mkEqTrans fact proof) (← mkEq a v)) `read
+        note goal (← mkExpectedTypeHint (← mkEqTrans fact proof) (← mkEq a v)) `rewrites
       goal := g'
       known := known.push (.fvar h)
       if rule == ``Exec.Lowered.Holds.read then
