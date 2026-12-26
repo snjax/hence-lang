@@ -924,7 +924,7 @@ def unseen(root):
 def words(root):
     """Contracts whose gain is not what it seems, one for each kind of condition, and the twins for which there is none."""
     folder = ROOT / "tests/core/theorems/words"
-    tokens = {"Printer": "coin", "Allowance": "coin", "Gallery": "pictures", "Swapper": "coin", "OwnCall": "coin", "OtherShare": "coin", "MovingShare": "coin", "Till": "coin", "OwnToken": "coin"}
+    tokens = {"Printer": "coin", "Allowance": "coin", "Gallery": "pictures", "Swapper": "coin", "OwnCall": "coin", "OtherShare": "coin", "MovingShare": "coin", "Till": "coin", "OwnToken": "coin", "Pair": "coin", "Look": "coin"}
     write(root, {f"{x}.hence": (folder / f"{x}.hence").read_text() for x in (*tokens, "Shares")} | {"theorems/Words.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
         + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in tokens)
         + "".join(f"theorem of{x} (h : Life {x}.spec) (G : Group) : h.gain G h.now.{t} ≤ h.gain G h.now.{t} := Int.le_refl _\n" for x, t in tokens.items())
@@ -945,6 +945,9 @@ def words(root):
         "MovingShare": [("coin and share are different contracts", "buy calls share.mint, line 22")],
         "OwnToken": [("coin is not OwnToken itself", "transfer, line 10")],
         "Any": [("the token is not Shares itself", "transfer, line 8")],
+        # A transfer of an array counts as 0, and a view with the name of a transfer would count as a payment.
+        "Pair": [("the group gets and loses nothing through coin.transfer", "reward calls it, line 9")],
+        "Look": [("the last argument of coin.transferFrom is an amount and not the number of an NFT", "reward calls it, line 12")],
         "OtherShare": [], "Till": [], "Shares": []}, f"what the report says about each contract: {rows}")
 
 
