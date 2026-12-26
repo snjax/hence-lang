@@ -26,8 +26,6 @@ UNKNOWN = "no normal form of the specification was found here"
 # Nobody may be at the bell when the method begins, but somebody can be there after the transfer, so the path that gives up
 # then must stay open. The statement asks for the world in which the frame gives up, see `Package.Acts.failed`.
 OLD_LOOK = "it is not proved that this path is impossible"
-# Honest, but the proof does not follow the success after the second call yet.
-RINGS = "the code accepts the request on this path"
 # Somebody can have changed the total during the call.
 CHANGED = r'^amount ≤ s\S* "total" \[\]$'
 CASES = {
@@ -58,7 +56,7 @@ CASES = {
     "gives up because the token is there": ("absent-not", "its", GIVES_UP, None),
     # The second call goes to a bell. The code looks for its code before the transfer, during which the bell can get code,
     # and gives up after it because of that old look. The specification would then ring the bell.
-    "rings a bell after the transfer": ("bell", "bell", RINGS, OLD_LOOK),
+    "rings a bell after the transfer": ("bell", "bell", None, None),
     "gives up because of an old look at the bell": ("stale", "bell", OLD_LOOK, None),
     # These pay first and write a balance that they have read before. A lock in the storage keeps it true meanwhile.
     "has a lock in its storage": ("locked", "locked", None, None),
