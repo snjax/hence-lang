@@ -1,4 +1,4 @@
-"""Random expressions against the table "Order of operators" in docs/core-language.md.
+"""Random expressions against the table "Order of operators" in docs/reference/expressions.md.
 
 The printer below follows that table and does not look at the parser. It writes a random expression with the
 fewest parentheses, and the parser has to read the same expression. Without any one pair of them it has to read

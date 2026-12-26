@@ -137,8 +137,10 @@ SUITES = {
         (*PY, "scripts/test_core_division.py"),
     ],
     "core-shared": [ENGINE, (*PY, "scripts/test_core_shared.py")],
-    # Every example in the documentation, also with its proof, and every message that the documentation explains.
-    "core-docs": [ENGINE, (*PY, "scripts/test_core_docs.py", "--prove", "--proofs", "2"), (*PY, "scripts/test_core_messages.py"), (*PY, "scripts/test_core_cli.py")],
+    # Every example in the documentation, read and compiled, and every message and command that it explains. The proofs and the
+    # commands on the pages take eleven minutes, so a push does not wait for them.
+    "core-docs": [ENGINE, (*PY, "scripts/test_core_docs.py"), (*PY, "scripts/test_core_messages.py"), (*PY, "scripts/test_core_cli.py")],
+    "core-docs-proofs": [ENGINE, (*PY, "scripts/test_core_docs.py", "--prove", "--proofs", "2")],
     # The example calls of every contract, on Anvil with the promised gas and in the interpreter of specifications.
     "core-chain": [ENGINE, ANVIL, (*PY, "untrusted/test_core_altered.py"), (*PY, "scripts/test_core_examples.py", "--jobs", "4"),
                    (*PY, "scripts/test_core_forks.py")],

@@ -1,6 +1,6 @@
 // VERIFIED
 // What stands inside of branches, and which error a caller sees if the token refuses. See "The data of a revert" in
-// docs/core-language.md and tests/core/spec/test_guide.py, which plays these calls.
+// docs/reference/reverts.md and tests/core/spec/test_guide.py, which plays these calls.
 interface ERC20 {
   transfer(to: address, amount: UInt): bool
   transferFrom(from: address, to: address, amount: UInt): bool
