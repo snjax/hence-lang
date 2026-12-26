@@ -1,0 +1,25 @@
+// The shares stand in a table, and the coin in a field of its own. The invariant says that the coin is none of them.
+contract TableShare {
+  enum Class { early, late }
+  interface Token {
+    mint(to: address, amount: UInt): bool
+    transferFrom(from: address, to: address, amount: UInt): bool
+  }
+  endpoint Money using Token
+  state coin: Money
+  state share: Money[Class]
+  invariant coin != share[Class.early] && coin != share[Class.late]
+  constructor(money: Money, shares: Money[Class]) {
+    require money != shares[Class.early] && money != shares[Class.late]
+    coin = money
+    share = shares
+  }
+  external buy(amount: UInt) {
+    require call coin.transferFrom(caller, self, amount)
+    require call share[Class.early].mint(caller, amount)
+  }
+  external follow(amount: UInt) {
+    require call coin.transferFrom(caller, self, amount)
+    require call share[Class.late].mint(caller, amount)
+  }
+}

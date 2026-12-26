@@ -65,6 +65,10 @@ example : foundAt TriShare.spec "shares" [[]] = [.call "mint" (some "shares")] :
 example : foundAt TwoOfThree.spec "token" [[0],[1]] = [] ∧ foundAt TwoOfThree.spec "token" [[2]] = [.call "mint" (some "shares")] ∧
   foundAt TwoOfThree.spec "token" [[0],[1],[2]] = [.call "mint" (some "shares")] := by native_decide
 example : foundAt InnerShare.spec "token" [[0]] = [] ∧ foundAt InnerShare.spec "token" [[1]] = [.call "mint" (some "token")] := by native_decide
+-- The other way round: the table asks for `mint`, and the token stands in a field of its own.
+hence_import TableShare from "core/theorems/words/TableShare.hence"
+hence_import TableHalf from "core/theorems/words/TableHalf.hence"
+example : found TableShare.spec "coin" = [] ∧ found TableHalf.spec "coin" = [("follow",23,.call "mint" (some "share")),("any",27,.call "mint" (some "share"))] := by native_decide
 -- The name alone is not enough, a view may have any name, and what is not on the list is not counted.
 example : ({name := "transfer", inputs := [{name := "to", ty := .address, wire := .address},{name := "amount", ty := .uint, wire := .uint 256}], outputs := [], view := false} : Signature).counted = true := by native_decide
 example : ({name := "transfer", inputs := [{name := "to", ty := .address, wire := .address},{name := "other", ty := .address, wire := .address}], outputs := [], view := false} : Signature).counted = false := by native_decide
@@ -136,3 +140,5 @@ open Lean in
 #guard_msgs in #print axioms Life.clear
 /-- info: 'Hence.Core.Spec.Life.clear_any' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Life.clear_any
+example (h : Life TableShare.spec) (none_ : ∀ e ∈ h.entries, ∀ x ∈ e.acts, x.request.to ≠ some ether) : ∀ e ∈ h.entries, ∀ x ∈ e.acts, x.request.Clear h.now.coin :=
+  h.clear (token := "coin") (ats := [[]]) (by native_decide) (List.mem_singleton.mpr rfl) (.inl rfl) none_

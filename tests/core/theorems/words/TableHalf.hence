@@ -1,0 +1,29 @@
+// The same with two gaps. The invariant does not name the late shares, and `any` mints at an entry that the caller chooses.
+contract TableHalf {
+  enum Class { early, late }
+  interface Token {
+    mint(to: address, amount: UInt): bool
+    transferFrom(from: address, to: address, amount: UInt): bool
+  }
+  endpoint Money using Token
+  state coin: Money
+  state share: Money[Class]
+  invariant coin != share[Class.early]
+  constructor(money: Money, shares: Money[Class]) {
+    require money != shares[Class.early]
+    coin = money
+    share = shares
+  }
+  external buy(amount: UInt) {
+    require call coin.transferFrom(caller, self, amount)
+    require call share[Class.early].mint(caller, amount)
+  }
+  external follow(amount: UInt) {
+    require call coin.transferFrom(caller, self, amount)
+    require call share[Class.late].mint(caller, amount)
+  }
+  external any(class: Class, amount: UInt) {
+    require call coin.transferFrom(caller, self, amount)
+    require call share[class].mint(caller, amount)
+  }
+}

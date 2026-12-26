@@ -1946,6 +1946,12 @@
  "tests/core/theorems/words/Shares.hence": [
   "6 proved"
  ],
+ "tests/core/theorems/words/TableHalf.hence": [
+  "11 proved"
+ ],
+ "tests/core/theorems/words/TableShare.hence": [
+  "11 proved"
+ ],
  "tests/core/theorems/words/TriShare.hence": [
   "12 proved"
  ],
