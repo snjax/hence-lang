@@ -176,10 +176,17 @@ def symMove (s : Sym) (dst src n : W) (rest : List W) : Move :=
     | none => s.pin src "symbolic copy range"
   | none => s.pin n "symbolic copy range"
 
-/-- EXP. A power of two is a shift if the exponent is not too large for that. -/
+/-- `x*x*…*x` with `n+1` factors. -/
+def W.times (x : W) : Nat → W
+  | 0 => x
+  | n+1 => .mkBin .mul (x.times n) x
+
+/-- EXP. A small power is a product, and a power of two is a shift if the exponent is not too large for that. -/
 def symPower (s : Sym) (x y : W) (rest : List W) : Move :=
   match x.known s.path with
-  | none => s.pin x "power of an unknown number"
+  | none => match y.known s.path with
+    | some (b+1) => if b < 16 then .go (10+50*byteLength (b+1)) 0 (s.step (x.times b :: rest)) else s.pin x "power of an unknown number"
+    | _ => s.pin x "power of an unknown number"
   | some a => match y.known s.path with
     | some b => .go (10+50*byteLength b) 0 (s.step (.lit (power a b) :: rest))
     | none =>

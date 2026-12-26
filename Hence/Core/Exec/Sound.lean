@@ -723,13 +723,25 @@ theorem byteLength_mono {x y : Nat} (h : x ≤ y) : byteLength x ≤ byteLength 
   rw [ite_eq_right (by omega)]
   exact Nat.succ_le_succ (Nat.div_le_div_right ((Nat.le_log2 (by omega)).mpr (Nat.le_trans (Nat.log2_self_le nz) h)))
 
+theorem times_den {x : W} (small : x.den ρ < modulus) (n : Nat) : (x.times n).den ρ = power (x.den ρ) (n+1) := by
+  induction n with
+  | zero => rw [W.times,power,Nat.pow_one,Nat.mod_eq_of_lt small]
+  | succ n ih => rw [W.times,W.mkBin_den,ih,Bin.eval,power,power,Nat.mod_mul_mod,← Nat.pow_succ]
+
 theorem power_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (op : opcode p = 0x0a)
     {x y : W} {r : List W} (st : s.stack = x :: y :: r) : (symPower s x y r).Sound ρ p := by
   have stk : p.cpu.stack = x.den ρ :: y.den ρ :: r.map (W.den ρ) := by rw [h.stack,st]; rfl
   have act := pure_further (i := Pure.input p.env) op (show further 0x0a p.cpu.stack = _ by rw [stk]; rfl)
   unfold symPower
   split
-  · exact pin_sound
+  · split
+    · next b hb =>
+      have hb := W.known_den wf path hb
+      split
+      · refine h.step_ (mem := s.mem) act (by omega) ?_ h.mem (by rw [hb]; exact Nat.le_refl _)
+        rw [List.map_cons,times_den (W.den_lt wf x),hb]
+      · exact pin_sound
+    · exact pin_sound
   next a ha =>
   have ha := W.known_den wf path ha
   split
