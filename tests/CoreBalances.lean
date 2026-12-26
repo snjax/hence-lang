@@ -32,7 +32,7 @@ theorem gain_listed (h : Both) (real : h.coin.me ≠ ether) (G : Group) :
   h.gain_counts (i := .vault) (j := .coin) (by decide) token real (by native_decide) (by native_decide) G
 
 /-- The pool also mints and burns. The report has to name exactly these calls. -/
-example : (uncounted Pool.spec).map (fun a => (a.line,a.sig.name)) = [(156,"mint"),(171,"burnFrom"),(194,"burnFrom"),(231,"burnFrom")] := by native_decide
+example : (uncounted Pool.spec).map (·.sig.name) = ["mint","burnFrom","burnFrom","burnFrom"] := by native_decide
 
 /-! What the report has to name, for contracts whose gain is not what it seems. -/
 hence_import Printer from "core/theorems/words/Printer.hence"

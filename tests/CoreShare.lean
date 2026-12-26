@@ -130,12 +130,19 @@ theorem swap_keeps {a b : Pool.State} {c xs} (steady : a.startA = a.endA) (hA : 
   have low := ‹Pool.level.le _ _ _ _ D›
   have high := ‹Pool.level.ge _ _ _ _ D›
   have new := ‹∀ k, b.reserve k = _›
-  have hc := ‹charge ≤ gross›
+  have hc := ‹charge ≤ _›
   have pos := level_pos low (eA ▸ hA) ‹0 < «x[0]»› ‹0 < «x[1]»› ‹0 < «x[2]»›
   have e0 := ‹«x[0]» = _›; have e1 := ‹«x[1]» = _›; have e2 := ‹«x[2]» = _›; have ec := ‹charge = _›
-  have hg := ‹gross = _›; have hi := ‹i < 3›; have hj := ‹j < 3›; have ne := ‹¬ i = j›
+  have hi := ‹i < 3›; have hj := ‹j < 3›; have ne := ‹¬ i = j›
   subst eA; subst e0; subst e1; subst e2; subst ec
-  exact (numbers pos share hi hj ne high hg hc new).imp id fun h => ⟨D,pos,low,h⟩
+  -- `released` computes what leaves from the balances after `dx` has come in. For the other coin they are those before.
+  refine (numbers pos share hi hj ne high ?_ hc new).imp id fun h => ⟨D,pos,low,h⟩
+  clear high new hc low
+  have i3 : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+  have j3 : j = 0 ∨ j = 1 ∨ j = 2 := by omega
+  rcases i3 with rfl | rfl | rfl <;> rcases j3 with rfl | rfl | rfl <;> first
+    | exact absurd rfl ne
+    | simp only [reduceIte, Nat.reduceEqDiff, Nat.zero_ne_one, Nat.one_ne_zero]
 /-- Balances with a level above zero reach the level 1. -/
 theorem level_one {A : Nat} {x : Fin 3 → Nat} (_ : 0 < A) (some : ¬ le A x 0) : ge A x 1 := by
   simp only [le,ge,Pool.level.le,Pool.level.ge] at *
@@ -294,9 +301,11 @@ theorem one_coin_worth {lp A₀ : Nat} (a : Pool.State) (c xs) (b : Pool.State) 
   have eA := amp_rests j1 j2 ‹_ = if c.time < a.endTime then _ else _›
   subst eA
   have low := ‹Pool.level.le _ _ _ _ before›
-  have high := ‹Pool.level.ge (if 0 = i then y else _) _ _ _ after›
-  have p := ‹paid ≤ _ / _›
-  have k := ‹kept = _›
+  -- The source computes two balances with the name `y`. This is the first one, without the fees.
+  obtain ⟨y,high,p,k⟩ : ∃ y, Pool.level.ge (if 0 = i then y else «x[0]») (if 1 = i then y else «x[1]») (if 2 = i then y else «x[2]») _ after ∧
+      paid ≤ ((if y < if i = 0 then «x[0]» else if i = 1 then «x[1]» else «x[2]» then (if i = 0 then «x[0]» else if i = 1 then «x[1]» else «x[2]») - y else 0) / if i = 0 then 1 else 1000000000000) ∧
+      kept = (((if y < if i = 0 then «x[0]» else if i = 1 then «x[1]» else «x[2]» then (if i = 0 then «x[0]» else if i = 1 then «x[1]» else «x[2]») - y else 0) / if i = 0 then 1 else 1000000000000) - paid) * a.adminShare / 10000000000 :=
+    ⟨_,‹Pool.level.ge (if 0 = i then _ else «x[0]») _ _ _ after›,‹paid ≤ _ / _›,‹kept = _›⟩
   have q := ‹_ = n ∧ _›
   have sup := q.1
   have enough := ‹before * _ ≤ after * _›
