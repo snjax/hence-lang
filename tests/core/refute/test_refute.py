@@ -58,6 +58,19 @@ RULES = [("refute/FairPool",GROWS,None),("refute/BadPool",GROWS,"in line 8 says 
          ("theorems/OneVirtualShare",None,None),("theorems/OneVirtualShare",VAULT,"says that a value never decreases"),
          ("theorems/EtherVault",None,None),("theorems/EtherVault",("paid <= 10^27","paid <= 10^28"),"in line 7 does not hold"),
          ("refute/HarborLimits",None,None)]
+# Several contracts in one history: their sources, the statement, the seed and a part of the report. Without this part it is true.
+PAIRS = {"Two":(("front","theorems/Front"),("store","theorems/Counter")),"Market":(("vault","theorems/TradedVault"),("pool","theorems/ProductPool")),
+         "Curve":(("pool","../../examples/core/ThreePool"),("lp","../../examples/core/CurveLP"))}
+JOINT = [("Two","∀ h : Two, h.front.now.seen ≤ h.store.now.count ∧ (h.front.now.seen = h.store.now.count ∨ h.front.now.seen = 0)",1,"     front calls store.add("),
+         ("Two","∀ h : Two, h.front.now.store = h.store.me → h.front.now.seen ≤ h.store.now.count",1,None),
+         ("Two","∀ h g : Two, h ≤ g → 3 ≤ h.store.now.count → g.store.now.count ≤ h.store.now.count",1,"  for h = after call "),
+         # Only the pool calls the vault, and still somebody has more shares afterwards.
+         ("Market","""∀ h g : Market, h ≤ g → 0 < h.vault.now.supply → (∀ d ∈ g.since h, d.1 = .vault → d.2.ctx.sender = h.pool.me) →
+            ∀ a : Address, g.vault.now.Holder_shares a ≤ h.vault.now.Holder_shares a""",0,"     pool calls vault.transfer"),
+         ("Curve","∀ h g : Curve, h ≤ g → h.lp.now.issuer = h.pool.me → h.pool.now.shares = h.lp.me → g.lp.now.shares ≤ h.lp.now.shares",2,"     pool calls lp.mint("),
+         # Whoever looks at the pool while it waits for the new shares sees none of its reserves.
+         ("Curve","""∀ h : Curve, h.pool.now.shares = h.lp.me → ∀ c ∈ h.pool.calls, ∀ x ∈ c.acts, x.request.method = "mint" → 0 < (Pool.view x.state).reserve 0""",
+          2,"     pool calls lp.mint(")]
 AXIOMS = {"propext","Classical.choice","Quot.sound"}
 
 def lean(text):
@@ -82,6 +95,20 @@ def case(statement, contract, false):
     many = statement != "ManyVictims" or re.search(r"Bob calls putIn\(amount = \d+\), \d{4} times",out)
     many = many and (statement != "Toll" or "while it waits, " in out)
     return code == 0 and all("native_decide" in x or x == "Lean.ofReduceBool" for x in extra) and bool(altered and many) and "broken:" in out, out
+
+def joint(family, statement, seed, says):
+    names = PAIRS[family]
+    title = {"pool":"Pool","lp":"LP"} if family == "Curve" else {n:n.capitalize() for n,_ in names}
+    text = "".join(f'hence_import {title[n]} from "{(HERE.parent/f"{s}.hence").resolve()}"\n' for n,s in names)
+    text += f"hence_together {family} with "+", ".join(f"{n} : {title[n]}" for n,_ in names)+"\n"
+    text += f"set_option hence.refute.jobs 1\nset_option hence.refute.seed {seed}\nset_option hence.refute.seconds {90 if says else 8}\nrefute refutation : {statement}\n"
+    if says: text += f"""#print axioms refutation\n#check (refutation : ¬ ({statement}))
+#eval s!"accepted {{refutation.story.good {family}.specs}}, altered {{(refutation.story.altered.filter (·.good {family}.specs)).length}} of {{refutation.story.altered.length}}"\n"""
+    code, out = lean(text)
+    if not says: return code == 0 and "No counterexample was found" in out, out
+    axioms = re.search(r"depends on axioms: \[(.*?)\]",out,re.S)
+    extra = {x.strip() for x in axioms[1].split(",")}-AXIOMS if axioms else {"none printed"}
+    return code == 0 and says in out and all("native_decide" in x for x in extra) and bool(re.search(r"accepted true, altered 0 of ([1-9]\d*)",out)), out
 
 def premises():
     code, out = lean(f'hence_import C from "{ROOT/SOURCES["OneVirtualShare"]}"\nset_option hence.refute.seconds 5\n'
@@ -109,6 +136,7 @@ p.add_argument("names",nargs="*"); p.add_argument("--jobs",type=int,default=2)
 a = p.parse_args()
 tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises)]
 tests += [(f"invariants of {s.split('/')[1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
+tests += [(f"together {x[0]}{'' if x[3] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
 tests = [t for t in tests if not a.names or any(n in t[0] for n in a.names)]
 def run(t):
     start = time.time(); ok, out = t[1](); return t[0], ok, time.time()-start, out

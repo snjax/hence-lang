@@ -240,7 +240,7 @@ def Saga.balances (ps : List (String × Core.Spec)) (t : Saga) (ns : Names) (sin
   let births : List Entry := t.births.tail.map fun b => {ctx := b.creator, input := .plain, store := [], after := []}
   let early := births ++ flat (t.scene.take since)
   let money : Story := {first with entries := early ++ flat (t.scene.drop since)}
-  let moved := (money.entries.drop early.length).flatMap (·.moves) |>.map (·.1) |>.eraseDups
+  let moved := (money.entries.drop early.length).flatMap (·.moves) |>.map (·.1) |>.eraseDups |>.filter (!members.contains ·)
   let people := (t.scene.outer.map (·.ctx.sender) ++ t.births.map (·.creator.sender)).eraseDups
   let keep (c : Scene) (k : Nat) (l : Store) : Store := (c.all.filter (·.2.1 = k)).foldl (fun _ x => x.2.2.after) l
   let mut out := []

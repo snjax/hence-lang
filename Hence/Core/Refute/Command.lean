@@ -284,6 +284,8 @@ def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
 has is mostly that one. All have the same creator. -/
 def families (ps : List Core.Spec) (count : Nat) : Rand (Array Course) := do
   let fresh (known : Array Nat) (slots : List Slot) : Rand (Array Nat) := slots.toArray.mapM fun s => do
+    -- Without an amount from the start, a fee or a limit.
+    if ← chance 30 then return 0
     match ← number {arena := ⟨#[],#[],fun _ _ _ => true,fun _ => 0,#[],0⟩, ways := #[], known := known, addresses := #[], asked := 0} (#[],#[]) with
       | .lit n => return match s.ty.bound with | some b => n % max b 1 | none => n
       | .part .time _ _ more _ => return ({} : World).time + more
@@ -321,7 +323,11 @@ def families (ps : List Core.Spec) (count : Nat) : Rand (Array Course) := do
         for (s,j) in slots.zipIdx do
           if s.ty != .address then continue
           let used := uses[j]?.getD []
-          let kin := ps.zipIdx.filterMap fun (q,l) => if l != i && !used.isEmpty && used.all (fun m => q.methods.any (·.name == m)) then some (place+l) else none
+          let fits (q : Core.Spec) (used : List String) := !used.isEmpty && used.all fun m => q.methods.any (·.name == m)
+          -- A token of shares can also be traded, but it belongs where it is minted: where most of its methods are used.
+          let loose ← chance 10
+          let kin := ps.zipIdx.filterMap fun (q,l) =>
+            if l != i && fits q used && (loose || uses.all fun u => !fits q u || u.length ≤ used.length) then some (place+l) else none
           let role := (roles.bind (·[j]?)).getD .other
           let free := kin.filter (!linked.contains ·)
           -- One of two arguments of the same kind, such as the tokens of a pool, can be anything else.

@@ -195,6 +195,8 @@ structure Setup where
   addresses : Array Nat
   /-- How many numbers other contracts can be asked for. -/
   asked : Nat := 0
+  /-- The contracts themselves. -/
+  hosts : Array Nat := #[]
   /-- Keep a line for each order of magnitude. -/
   sized : Bool := true
 
@@ -212,7 +214,8 @@ def Arena.setup (a : Arena) : Setup :=
   let known := (start.hosts.flatMap fun (_,h) => constants h.spec).foldl (fun s n => if s.contains n then s else s.push n) #[]
   let tokens := (start.purse.map (·.1.1)).foldl (fun s n => if n = 0 || s.contains n then s else s.push n) #[]
   ⟨a,start.ways,known,a.callers ++ a.others ++ tokens ++ (start.hosts.map (·.1)).toArray,
-    (start.hosts.map fun (_,h) => ((h.spec.methods.map fun m => asks m.body).foldl max 0)).foldl max 0,true⟩
+    (start.hosts.map fun (_,h) => ((h.spec.methods.map fun m => asks m.body).foldl max 0)).foldl max 0,
+    (start.hosts.map (·.1)).toArray,true⟩
 
 /-- Everything that stands in the world. What belongs to the caller comes first. -/
 def places (w : World) (who : Nat) : Array Place × Array Place := Id.run do
@@ -252,7 +255,10 @@ def number (s : Setup) (near : Array Place × Array Place) : Rand Amount := do
 
 def argument (s : Setup) (near : Array Place × Array Place) (who : Nat) (slot : Slot) : Rand Amount := do
   match slot.ty with
-  | .address => if ← chance 60 then return .lit who else return .lit (← among s.addresses who)
+  | .address =>
+    -- Several contracts work together only if somebody names one to the other, as in an approval.
+    if s.hosts.size > 1 && (← chance 35) then return .lit (← among s.hosts who)
+    if ← chance 60 then return .lit who else return .lit (← among s.addresses who)
   | .bool => return .lit (← below 2)
   | .index n => return .lit (← below n)
   | _ => number s near

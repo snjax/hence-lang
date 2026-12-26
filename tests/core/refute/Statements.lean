@@ -33,3 +33,19 @@ def Hence.Core.Refute.Story.altered (t : Story) : List Story := t.entries.zipIdx
     put {e with inside := e.inside.map (·.map fun d => {d with ctx := {d.ctx with value := d.ctx.value + 1}})},
     put {e with inside := e.inside.map (·.map fun d => {d with after := d.after.map fun (k,n) => (k,n+1)})}]) ++
   (List.range e.after.length).map fun k => put {e with after := e.after.set k (((e.after[k]?.map (·.1)).getD ("",[])),(e.after[k]?.map (·.2)).getD 0 + 1)}
+
+/-- The scene with one thing changed: a result or a state with another number, a call that happens at another time, or one of the
+calls between the contracts left out. -/
+def Hence.Core.Refute.Scene.altered : Scene → List Scene
+  | .nil => []
+  | .step k e inner rest =>
+    ((List.range e.values.length).map fun i => .step k {e with values := e.values.set i (e.values[i]?.getD 0 + 1)} inner rest) ++
+    ((List.range e.after.length).map fun i => .step k {e with after := e.after.set i (((e.after[i]?.map (·.1)).getD ("",[])),(e.after[i]?.map (·.2)).getD 0 + 1)} inner rest) ++
+    (match inner with
+      | .nil => []
+      | .step j d a b => [.step k e (Scene.nil) rest,.step k e b rest,.step k e (.step j {d with ctx := {d.ctx with time := d.ctx.time + 1}} a b) rest,
+          .step k e (.step j {d with ctx := {d.ctx with sender := d.ctx.sender + 1}} a b) rest,
+          -- As if somebody had made this call before.
+          .step j d a (.step k e b rest)]) ++
+    inner.altered.map (fun c => .step k e c rest) ++ rest.altered.map fun c => .step k e inner c
+def Hence.Core.Refute.Saga.altered (t : Saga) : List Saga := t.scene.altered.map fun c => {t with scene := c}
