@@ -24,11 +24,7 @@ The [release notes](../BETA.1.md#where-the-numbers-come-from) list all runs behi
 
 **Hence can refuse a right contract.** For the [independent round](../BETA.1.md#independent-round) AI models that have not worked on the engine wrote three pairs of a vault and a lending market from this guide. All six specifications are right, and Hence refused all six on the first run. After each pair we repaired causes of the refusals in general. `533e1899a` verified the first two pairs, unchanged. **`108c356be` refused both contracts of the last pair again.** After more repairs we have not tried this pair on the release.
 
-[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. On `533e1899a`, with at most 400 seconds for each, it proved 113 of 115. [Pool](../examples/pools/Pool.hence) took longest, 204 seconds in this run and up to 308 in others, so with less time the count is 112. The other two:
-
-| Not proved | Reason |
-| --- | --- |
-| [WideBid](../examples/auto/WideBid.hence), [ExactOut](../examples/auto/curves/ExactOut.hence) | The compiler refuses them, because a number can outgrow a storage word |
+[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. On `533e1899a`, with at most 400 seconds for each, it proved 113 of 115. [Pool](../examples/pools/Pool.hence) took longest, 204 seconds in this run and up to 308 in others, so with less time the count is 112. The compiler refused the other two, [WideBid](../examples/auto/WideBid.hence) and [ExactOut](../examples/auto/curves/ExactOut.hence), and rightly: they stored a number without any limit in a field of type `UInt`. With the type `uint256` a call with a larger number fails, and both are proved.
 
 Six of the specifications were written [from the guide of the version before this one, without running Hence](../tests/auto). All six are proved. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate. The expected result of each source is [stored](../tests/core/corpus.json), and the program fails if a proof is lost.
 

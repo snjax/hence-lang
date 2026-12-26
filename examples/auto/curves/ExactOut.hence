@@ -1,6 +1,6 @@
 contract ExactOut {
   const WAD = 10^18
-  state scaledOut: UInt
+  state scaledOut: uint256
 
   external quote(amountOut: UInt, rate: UInt)
     where rate > 0

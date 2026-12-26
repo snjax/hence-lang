@@ -417,12 +417,14 @@ def encoded(inputs, values, rng=None):
         behind += gap + size.to_bytes(32, "big") + text + fill(-len(text) % 32)
     if wild and rng.random() < 0.3:
         behind = behind[:max(0, len(behind) - rng.randrange(40))]
+    # A `UInt` can come in two words.
+    width = [64 if kind in ("tuple", "(uint256,uint256)") else 32 for kind, _ in row]
     head = b""
     for i, (kind, value) in enumerate(row):
-        at = 32 * len(row) + tails.get(i, 0)
+        at = sum(width) + tails.get(i, 0)
         if wild and kind == "string" and rng.random() < 0.1:
             at = rng.choice([0, at + 1, 2**64 - 1, 2**64, 2**64 + at, WORD - 4, WORD - 32])
-        head += (at if kind == "string" else value % WORD).to_bytes(32, "big")
+        head += (at if kind == "string" else value % 2**(8 * width[i])).to_bytes(width[i], "big")
     return head + behind
 
 

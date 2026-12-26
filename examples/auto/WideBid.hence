@@ -1,5 +1,5 @@
 contract WideBid {
-  state accepted: UInt
+  state accepted: uint256
 
   external quote(amountOut: UInt, rate: UInt)
     where rate > 0 && amountOut <= rate
