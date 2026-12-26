@@ -27,7 +27,7 @@ Before the call the price of a share is 3/1000000, and after it 4/1333334, which
 
 The last lines are the condition as the proof has it. `s "assets" []` is the field `assets` before the call, and `s "Holder.shares" [sender]` the entry of the caller. A `word_5` is a word that the bytecode has read or computed, and the facts below the condition say which one. The long number, here shortened, is 2^256.
 
-If the report shows no numbers, it says `It is not proved that the call keeps the invariant`. Then the invariant can be false or too hard for the proof. To find out, copy the source, take this invariant out of the copy, and state it as a [property](core-language.md#properties) of the copy:
+If the report shows no numbers, it says `It is not proved that the call keeps the invariant`. Then the invariant can be false or too hard for the proof. To find out, copy the source, take this invariant out of the copy, and state it as a [property](checking/properties.md) of the copy:
 
 <!-- hence file=Copy.hence
 contract Vault {
@@ -132,7 +132,7 @@ A field written with `= ?` has to be determined by the invariants. If several va
     `= ?` stands for the only value. Write `= min ?` or `= max ?`, or add an equation that determines it
 ```
 
-Add the missing equation as an `invariant`, or use `min ?` or `max ?` if you want the least or the greatest value. See [unknown values](core-language.md#unknown-values).
+Add the missing equation as an `invariant`, or use `min ?` or `max ?` if you want the least or the greatest value. See [unknown values](reference/unknowns.md).
 
 ## A call reverts without data
 

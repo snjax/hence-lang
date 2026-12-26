@@ -3326,7 +3326,7 @@ The fields of a record share its place. Keep the field and stop using it.
 
 ### The parts of "no solver for this choice"
 
-The message has two halves. The first one says why no formula gives the number, and the second one why halving an interval does not find it.
+The message has two halves. The first one says why no formula gives the number, and the second one why halving an interval does not find it. [What the compiler can find](reference/unknowns.md#what-the-compiler-can-find) has the rule behind both.
 
 | Message | Cause and repair |
 | --- | --- |
@@ -3364,7 +3364,7 @@ The source is accepted, and the proof about the bytecode has an open condition. 
 | Message | Cause and repair |
 | --- | --- |
 | `The call can break` | The report shows a call and the numbers before and after it. Try them by hand. If they are possible, the method or the invariant is wrong |
-| `It is not proved that the call keeps` | No call that breaks the invariant was found, and no proof. The invariant can be false or too hard for the proof. State it as a [property](cli.md#prove) to find out |
+| `It is not proved that the call keeps` | No call that breaks the invariant was found, and no proof. The invariant can be false or too hard for the proof. State it as a [property](checking/properties.md) to find out |
 | `The invariants allow more than one value for …, such as … and …` | `= ?` stands for the only value. Write `= min ?` or `= max ?`, or add an equation |
 | `It is not proved that the invariants allow only one value for …` | If an equation determines the value, the source can be right. Otherwise add one |
 | `the new value of … has to fit one word of the storage` | Nothing limits the field. Declare it as `uint256`, or state a limit as an invariant and require it where the field grows |

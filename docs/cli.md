@@ -6,7 +6,7 @@
 | [`hence explain SOURCE`](#explain) | Lists every method and what can make it revert, before anything is compiled |
 | [`hence build SOURCE PACKAGE`](#build-a-package) | Compiles the contract, proves the theorem about its bytecode, and stores both in a new folder |
 | [`hence verify SOURCE PACKAGE`](#verify-a-package) | Checks a package that you received against your own source |
-| [`hence prove PROPERTIES`](#prove) | Proves the [properties](core-language.md#properties) in a file |
+| [`hence prove PROPERTIES`](#prove) | Proves the [properties](checking/properties.md) in a file |
 | `hence --version` | Prints the version |
 | `hence COMMAND --help` | Prints the options of a command |
 
@@ -47,7 +47,7 @@ The report lists the most gas that each method needs, the reasons to revert that
 | --- | --- |
 | `--runs N` | The number of calls that you expect for each deployment. A small number gives short code, and a large one cheap calls |
 | `--library ADDRESS` | Moves shared mathematics to a second contract at this address. The folder `library` in the package holds its code |
-| `--example JSON` | A creation that succeeds, if the search finds none, such as `{"arguments": [1, 2], "value": 0, "sender": 5, "time": 1800000000}`. See [State](core-language.md#state) |
+| `--example JSON` | A creation that succeeds, if the search finds none, such as `{"arguments": [1, 2], "value": 0, "sender": 5, "time": 1800000000}`. See [State](reference/state.md#a-contract-that-can-exist) |
 | `--callee SOURCE PACKAGE` | The package of another contract. You need it once for each contract that the source calls as `certified` or replaces, and for those that these need in turn. For a contract that the source creates it is optional, because `build` makes that package itself |
 | `--clock N` | Assumes block times below 2^N seconds, with N from 32 to 256. The report says so. It helps where a method computes with the time |
 | `--block-gas-limit N` | The gas limit of one transaction, from 21,000 to 2^32. The default is 16,777,216. Every method has to fit, together with 40 gas for each byte of its longest arguments |
@@ -91,11 +91,11 @@ hence build "$next" .work/Budget9000
 hence verify "$next" .work/Budget9000
 ```
 
-A proof about a new deployment does not say that live balances can move to the smaller budget. For that, see [upgrades](core-language.md#upgrades).
+A proof about a new deployment does not say that live balances can move to the smaller budget. For that, see [upgrades](reference/upgrades.md).
 
 ## Prove
 
-`hence prove PROPERTIES` takes a file that imports a contract and states [properties](core-language.md#properties) of it. Without options the proof is about the source. With `--package` it is also about the bytecode: the command verifies the package again and joins both results in one theorem.
+`hence prove PROPERTIES` takes a file that imports a contract and states [properties](checking/properties.md) of it. Without options the proof is about the source. With `--package` it is also about the bytecode: the command verifies the package again and joins both results in one theorem.
 
 | Option | Effect |
 | --- | --- |
