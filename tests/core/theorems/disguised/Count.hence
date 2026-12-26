@@ -1,0 +1,4 @@
+contract Count {
+  state n: UInt
+  external set(x: UInt) { n = x }
+}
