@@ -21,6 +21,7 @@ Words of Hence, and words that you may know from Solidity or Go, in the order of
 | allowance | A [`relation`](reference/state.md#tables-with-several-keys), as in the [token](patterns/tokens.md) |
 | argument, parameter | [Methods](reference/methods.md#declaration) |
 | array | A list of fixed length, or [one value for each member of an `enum`](reference/types.md#one-value-for-each-member) |
+| `as` | [Another name outside](reference/abi.md#another-name-outside) |
 | assembly | [Not in the language](limits.md#what-you-cannot-write) |
 | `assert` | An [`invariant`](reference/invariants.md), which is proved and not tested |
 | `assumed`, `assumption` | [Assume something](reference/calls.md#assume-something) about another contract |

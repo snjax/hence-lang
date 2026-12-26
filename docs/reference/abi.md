@@ -124,7 +124,7 @@ Meaning: a `view` becomes a [`Method`](../../Hence/Core/Spec/Syntax.lean) with o
 Signature   = ( "event" name | name [ "." name ] [ "as" Outside ] | "constructor" )
               "(" [ [ "indexed" ] ABIType { "," [ "indexed" ] ABIType } [ "," ] ] ")"
               [ ":" ( Word | "(" [ ABIType { "," ABIType } [ "," ] ] ")" ) ] [ "=" "upgrade" ] .
-Outside     = name | reserved .                                    // Other contracts can use every word as a name
+Outside     = name | reserved .                                    // Every word except constructor
 Word        = name [ "[" number "]" ] [ "?" ] .
 ABIType     = Word | "(" name "," name ")" .
 ```

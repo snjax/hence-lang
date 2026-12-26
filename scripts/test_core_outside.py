@@ -93,7 +93,12 @@ def main():
         shutil.copytree(reader.parent, lost, ignore=shutil.ignore_patterns("package"))
         (lost / "Reader.hence").write_text(READER.replace("ABI", ""))
         reject(DRIVER, "a callee without the method", "build", lost / "Reader.hence", lost / "package", *pairs, reasons={"callee"})
-    print("outside: three false packages with other names refused, and a callee that has no method of the name")
+        # The hashes of both names begin with the same four bytes.
+        clash = tmp / "clash"
+        clash.mkdir()
+        (clash / "Swap.hence").write_text(SWAP.replace("ABI", "look as f130736(): uint256 step as f8491()"))
+        reject(DRIVER, "two names with the same four bytes", "build", clash / "Swap.hence", clash / "package", reasons={"unrepresentable"})
+    print("outside: three false packages with other names refused, a callee that has no method of the name, and two names for one selector")
 
 
 if __name__ == "__main__":
