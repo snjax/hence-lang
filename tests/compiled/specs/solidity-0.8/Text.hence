@@ -1,7 +1,7 @@
 // One text of up to 64 bytes.
 contract Text {
   state text: String[64]
-  event Said(indexed address, String[64])
+  event Said(address, String[64])
 
   constructor() {}
 

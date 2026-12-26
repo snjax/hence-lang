@@ -6,8 +6,8 @@ contract Tiers {
   state members: uint256
   state last: uint256
   state age: uint256
-  invariant sum(Member.shares) = total
-  event Joined(indexed address, uint256, uint256)
+  invariant sum(Member.shares) == total
+  event Joined(address, uint256, uint256)
 
   constructor() {}
 

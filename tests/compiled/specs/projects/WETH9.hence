@@ -6,10 +6,10 @@ contract WETH9 {
   state symbol: String[32]
   state decimals: uint8
 
-  event Approval(indexed address, indexed address, uint256)
-  event Transfer(indexed address, indexed address, uint256)
-  event Deposit(indexed address, uint256)
-  event Withdrawal(indexed address, uint256)
+  event Approval(address, address, uint256)
+  event Transfer(address, address, uint256)
+  event Deposit(address, uint256)
+  event Withdrawal(address, uint256)
 
   constructor() {
     name = "Wrapped Ether"
@@ -18,14 +18,14 @@ contract WETH9 {
   }
 
   external payable deposit() {
-    Holder(caller).balance += msg.value
-    emit Deposit(caller, msg.value)
+    Holder(caller).balance += paid
+    emit Deposit(caller, paid)
   }
 
   // The code does the same for every selector that it does not know. The language cannot say that yet.
   receive() {
-    Holder(caller).balance += msg.value
-    emit Deposit(caller, msg.value)
+    Holder(caller).balance += paid
+    emit Deposit(caller, paid)
   }
 
   external withdraw(amount: uint256) {

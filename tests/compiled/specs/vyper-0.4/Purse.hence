@@ -1,30 +1,30 @@
 // Everybody pays ether in and takes his own out again.
 contract Purse {
-  entity Payer(who: address) { paid: uint256 }
+  entity Payer(who: address) { paidIn: uint256 }
 
-  event Paid(indexed address, uint256)
-  event Taken(indexed address, uint256)
+  event Paid(address, uint256)
+  event Taken(address, uint256)
 
   constructor() payable {}
 
   external payable pay() {
-    require Payer(caller).paid + msg.value < 2^256
-    emit Paid(caller, msg.value)
-    Payer(caller).paid += msg.value
+    require Payer(caller).paidIn + paid < 2^256
+    emit Paid(caller, paid)
+    Payer(caller).paidIn += paid
   }
 
   external take(amount: uint256) {
-    require Payer(caller).paid >= amount else "too much"
-    Payer(caller).paid -= amount
+    require Payer(caller).paidIn >= amount else "too much"
+    Payer(caller).paidIn -= amount
     send(caller, amount) else "refused"
     emit Taken(caller, amount)
   }
 
-  external view paid(who: Payer) = who.paid
+  external view paid(who: Payer) = who.paidIn
 
   receive() {
-    require Payer(caller).paid + msg.value < 2^256
-    emit Paid(caller, msg.value)
-    Payer(caller).paid += msg.value
+    require Payer(caller).paidIn + paid < 2^256
+    emit Paid(caller, paid)
+    Payer(caller).paidIn += paid
   }
 }

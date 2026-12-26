@@ -3,7 +3,7 @@ contract Late {
   entity Holder(who: address) { balance: uint256 }
   relation allowance(address, address): uint256
   state totalSupply: uint256
-  invariant sum(Holder.balance) = totalSupply
+  invariant sum(Holder.balance) == totalSupply
 
   constructor() {
     totalSupply = 10^24

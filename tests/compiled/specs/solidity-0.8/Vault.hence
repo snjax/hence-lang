@@ -11,9 +11,9 @@ contract Vault {
   entity Holder(who: address) { shares: uint256 }
   state asset: Asset
   state totalShares: uint256
-  invariant sum(Holder.shares) = totalShares
-  event Deposit(indexed address, uint256, uint256)
-  event Redeem(indexed address, uint256, uint256)
+  invariant sum(Holder.shares) == totalShares
+  event Deposit(address, uint256, uint256)
+  event Redeem(address, uint256, uint256)
   error Panic(uint256)
 
   constructor(token: Asset) { asset = token }

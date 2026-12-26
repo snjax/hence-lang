@@ -7,7 +7,7 @@ interface Token {
 contract Pool {
   endpoint Asset using Token
   state token: Asset
-  event Bought(indexed address, uint256, uint256)
+  event Bought(address, uint256, uint256)
 
   constructor(token_: Asset) { token = token_ }
 

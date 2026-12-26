@@ -3,10 +3,10 @@ contract Token {
   entity Holder(owner: address) { balance: uint256 }
   relation allowance(address, address): uint256
   state totalSupply: uint256
-  invariant sum(Holder.balance) = totalSupply
+  invariant sum(Holder.balance) == totalSupply
 
-  event Transfer(indexed address, indexed address, uint256)
-  event Approval(indexed address, indexed address, uint256)
+  event Transfer(address, address, uint256)
+  event Approval(address, address, uint256)
 
   constructor(supply: uint256) {
     emit Transfer(zero, caller, supply)

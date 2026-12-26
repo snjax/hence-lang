@@ -2,9 +2,9 @@
 contract Counter {
   entity Person(who: address) { count: uint256 }
   state total: uint256
-  invariant sum(Person.count) = total
+  invariant sum(Person.count) == total
 
-  event Bumped(indexed address, uint256)
+  event Bumped(address, uint256)
 
   constructor() {}
 

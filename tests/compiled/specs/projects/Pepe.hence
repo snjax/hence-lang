@@ -14,11 +14,11 @@ contract Pepe {
   state minHoldingAmount: uint256
   state tokenName: String[32]
   state tokenSymbol: String[32]
-  invariant sum(Holder.balance) = totalSupply
+  invariant sum(Holder.balance) == totalSupply
 
-  event Transfer(indexed address, indexed address, uint256)
-  event Approval(indexed address, indexed address, uint256)
-  event OwnershipTransferred(indexed address, indexed address)
+  event Transfer(address, address, uint256)
+  event Approval(address, address, uint256)
+  event OwnershipTransferred(address, address)
   error Panic(uint256)
 
   constructor(supply: uint256) {

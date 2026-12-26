@@ -6,13 +6,13 @@ contract Token {
   state name_: String[11]
   state symbol_: String[5]
   state decimals_: uint256
-  invariant sum(Holder.balance) = totalSupply
+  invariant sum(Holder.balance) == totalSupply
   invariant name_ == "Small Token"
   invariant symbol_ == "SMALL"
   invariant decimals_ == 18
 
-  event Transfer(indexed address, indexed address, uint256)
-  event Approval(indexed address, indexed address, uint256)
+  event Transfer(address, address, uint256)
+  event Approval(address, address, uint256)
 
   constructor(supply: uint256) payable {
     emit Transfer(zero, caller, supply)
