@@ -231,6 +231,10 @@ def Leaf.Shows (P : Package) [Hash] (l : Leaf) (σ : Val) (f : Spec.Flow) : Prop
       Abi.sent q = some (x.asks σ) ∧ Spec.Valid P.spec t ∧
       Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells t) σ.left
 
+/-- The code has looked, and nobody is at the address that the specification calls next. -/
+def Leaf.Deserts [Hash] (l : Leaf) (σ : Val) (why : Spec.Failure) (f : Spec.Flow) : Prop :=
+  l.looks = true ∧ f.Deserts (fun t => σ.codeSize l.state.outer t = 0) why
+
 /-- `Fulfills` for a path with calls. -/
 def Leaf.Obeys (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop :=
   let i := Abi.input P.spec σ.frame.data
@@ -238,8 +242,8 @@ def Leaf.Obeys (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Pro
   match l.kind with
   | .fault => (σ.frame.readOnly = true ∧ writes P.spec i = true) ∨
       ∃ n g, Follows flow ((l.heard σ).take n) g ∧ g.Fails .invalid
-  -- The failure may be certain already after some of the calls.
-  | .reverted => ∃ why n g, Follows flow ((l.heard σ).take n) g ∧ g.Fails why ∧
+  -- The failure may be certain already after some of the calls, or because nobody is at the next address.
+  | .reverted => ∃ why n g, Follows flow ((l.heard σ).take n) g ∧ (g.Fails why ∨ l.Deserts σ why g) ∧
       .reverted (l.data.den σ) = Abi.exit P.spec why
   | .returned => ∃ r, Follows flow (l.heard σ) (.done r) ∧
       l.data.den σ = Abi.encode (Abi.outputs P.spec i) r.values ∧
@@ -301,7 +305,7 @@ theorem Leaf.answered_none (none_ : P.libraries = []) : l.Answered P σ := by
   unfold Leaf.Answered Leaf.quits; rw [none_]; nofun
 
 theorem Leaf.Fine.good (fine : l.Fine P doors) (none_ : P.guard = none) (own : P.libraries = []) (any : P.limits = []) (alone : l.state.sent = [])
-    (first : l.state.epoch = 0) : l.Good P := by
+    (first : l.state.epoch = 0) (blind : l.looks = false) : l.Good P := by
   intro H σ s h
   have quiet : l.heard σ = [] := by unfold Leaf.heard Leaf.calls; rw [alone]; rfl
   have := fine σ s h ⟨fun g e => by rw [none_] at e; contradiction,fun _ l m => (by rw [any] at m; cases m),h.tick⟩ (l.answered_none own) (by rw [alone]; exact trivial)
@@ -322,7 +326,7 @@ theorem Leaf.Fine.good (fine : l.Fine P doors) (none_ : P.guard = none) (own : P
   · obtain ⟨why,n,g,follows,fails,data⟩ := this
     rw [quiet,List.take_nil] at follows
     generalize P.spec.enter s _ _ = f at follows ⊢
-    cases follows; exact ⟨why,fails,data⟩
+    cases follows; exact ⟨why,fails.resolve_right fun h => by rw [h.1] at blind; contradiction,data⟩
   · refine this.imp_right fun ⟨n,g,follows,fails⟩ => ?_
     rw [quiet,List.take_nil] at follows
     generalize P.spec.enter s _ _ = f at follows ⊢

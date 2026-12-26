@@ -157,9 +157,10 @@ example (a b : Nat) (ha : a < modulus) (hb : b < modulus)
 -- the same with the factor on the left, as the legacy code generator of solc compares, and with names for the words
 example (a b p q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : p = a*b%modulus) (_ : q = p/b) (_ : ¬(¬a = q ∧ ¬b = 0)) :
   b*a < modulus := by core_arith
+-- with another number the product can be too large, as for a = 2 and b = 2^255
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
-example (a b p q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : p = a*b%modulus) (_ : q = p/b) (_ : ¬(¬a = q+1 ∧ ¬b = 0)) :
+example (a b p q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : p = a*b%modulus) (_ : q = p/b) (_ : ¬(¬a = q+2 ∧ ¬b = 0)) :
   b*a < modulus := by core_arith
 -- the same through the largest factor that fits, as solc compares before 0.8.19
 example (a b q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : q = (modulus-1)/a) (_ : ¬(¬a = 0 ∧ q < b)) : a*b < modulus := by core_arith

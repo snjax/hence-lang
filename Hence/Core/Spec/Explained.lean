@@ -1742,6 +1742,13 @@ theorem Flow.Fails.canFail {G : State → Prop} {why : Failure} {s : State} (goo
   | now => exact .now
   | later _ ih => exact .later s (.failed []) (fun _ => good) (ih _ _)
 
+theorem Flow.Deserts.canFail {G : State → Prop} {gone : Nat → Prop} {why : Failure} {s : State} (good : G s) {f : Flow}
+    (h : f.Deserts gone why) : f.CanFailIn G why := by
+  unfold Flow.Deserts at h
+  split at h
+  · exact .later s (.failed []) (fun _ => good) ((h.2 s).canFail good)
+  · exact h.elim
+
 /-- Every failure that `Permits` accepts can happen in this sense. -/
 theorem Flow.Permits.canFail {G : State → Prop} {why : Failure} {s : State} (good : G s) :
     ∀ {calls : List Exchange} {f : Flow}, f.Permits calls (.failure why) →

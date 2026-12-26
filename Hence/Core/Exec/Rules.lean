@@ -667,6 +667,12 @@ omit H in
 @[core_word] theorem value_value : W.value.den σ = σ.frame.value := by rw [W.den]
 @[core_word] theorem time_value : W.time.den σ = σ.base.ledger.state.timestamp.val := by rw [W.den]
 @[core_word] theorem bal_value (e : Nat) : (W.bal e).den σ = σ.balance e := by rw [W.den]
+@[core_word] theorem codeSize_value (e : Nat) : (W.codeSize e a).den σ = σ.codeSize e (a.den σ) := by rw [W.den]
+omit H in
+/-- There is no code at the address `a`. -/
+def Val.Nobody (σ : Val) (e a : Nat) : Prop := σ.codeSize e a = 0
+omit H in
+theorem codeSize_lt (e n : Nat) : σ.codeSize e n < modulus := Nat.mod_lt _ (by decide)
 /-- The balance that the specification means is the one at entry. -/
 theorem ctx_entry : ctx σ.base σ.frame = ⟨σ.frame.sender.val,σ.frame.owner.val,σ.frame.value,σ.balance 0,
     σ.base.ledger.state.timestamp.val⟩ := rfl

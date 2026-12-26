@@ -133,39 +133,59 @@ def Exec.crowd : Nat := 8192
 /-- What a refusal says about more paths than that. -/
 def Exec.crowding : String := s!"there are more than {crowd} paths through it, and the engine proves each of them on its own"
 
+/-- What the steps of one path may cost together. Each of them looks at all facts that the path has collected, so a step costs
+as much as there are facts. A loop without an end can collect new ones in every round, and then its steps are few but dear. The
+dearest path so far, one of ThreePool, costs 336145. -/
+def Exec.patience : Nat := 2000000
+
 /-- How many of `left` paths remain without those that `Exec.walk` lists from `s`, and 0 if there are more than that. It stops
-there, so it also ends for code with 2^100 paths. -/
-def Exec.spare (c : Code) : Nat → Nat → Bool → List Loop → Sym → Nat
-  | _, 0, _, _, _ => 0
-  | 0, left, _, _, _ => left
-  | n+1, left+1, hot, hs, s =>
+there, so it also ends for code with 2^100 paths. It also stops at the first path that `walk` cannot follow, with the same
+reason. `walk` has no answer then, but tries both sides of every branch before it says so. A path also ends here when it has
+spent `coins`, see `Exec.patience`. -/
+def Exec.spare (c : Code) : Nat → Nat → Nat → Bool → List Loop → Sym → Except String Nat
+  | _, _, 0, _, _, _ => .ok 0
+  | 0, _, _, _, _, s => .error s!"pc {s.pc}: step limit"
+  | n+1, coins, left+1, hot, hs, s =>
+    let price := 1 + s.path.length
+    if coins < price then .error s!"pc {s.pc}: step limit" else
+    let coins := coins - price
     match if hot then none else c.headAt s with
     | some k =>
-      if (returns s hs).isSome then left else
-      if k.passed then spare c n (left+1) true hs (s.named k.names) else
+      match returns s hs with
+      | some (.ok _) => .ok left
+      | some (.error e) => .error e
+      | none =>
+      if k.passed then spare c n coins (left+1) true hs (s.named k.names) else
       match s.arrive k with
-      | .ok (h,_) => spare c n left true (h :: hs) h.head
-      | .error _ => left+1
+      | .ok (h,_) => spare c n coins left true (h :: hs) h.head
+      | .error e => .error e
     | none =>
     match symStep c s with
-    | .stuck _ => left+1
-    | .stop .. => left
+    | .stuck why => .error s!"pc {s.pc}: {why}"
+    | .stop .. => .ok left
     | .ask q =>
       let both (hs : List Loop) :=
-        spare c n (spare c n (left+1) true hs (s.assume (q.fact true))) true hs (s.assume (q.fact false))
+        match spare c n coins (left+1) true hs (s.assume (q.fact true)) with
+        | .ok l => spare c n coins l true hs (s.assume (q.fact false))
+        | .error e => .error e
       match s.parting c n hs with
-      | some h => spare c n (both (h :: hs)) true (h.begin :: hs) h.head
+      | some h => match both (h :: hs) with
+        | .ok l => spare c n coins l true (h.begin :: hs) h.head
+        | .error e => .error e
       | none => both hs
-    | .gas => spare c n (left+1) false hs s.reading
-    | .call cost t => spare c n (if t.opens then left else left+1) false hs (s.pay cost t)
-    | .make cost t => spare c n (left+1) false hs (s.pay cost t)
-    | .aid cost guard _ _ t => spare c n left false hs (s.lend cost guard t)
-    | .go cost guard t => spare c n (left+1) false hs (s.charge cost guard t).tidy
+    | .gas => spare c n coins (left+1) false hs s.reading
+    | .call cost t => spare c n coins (if t.opens then left else left+1) false hs (s.pay cost t)
+    | .make cost t => spare c n coins (left+1) false hs (s.pay cost t)
+    | .aid cost guard _ _ t => spare c n coins left false hs (s.lend cost guard t)
+    | .go cost guard t => spare c n coins (left+1) false hs (s.charge cost guard t).tidy
 
-/-- `Exec.exec`, but not for code with too many paths. A path that cannot be followed is not counted, and `exec` says why. -/
+/-- `Exec.exec`, but not for code with too many paths. If a path cannot be followed, the answer comes at once. It takes at most
+`fuel` steps. -/
 def Exec.listed (c : Code) (fuel : Nat) (s : Sym) : Except String (List Leaf) :=
-  if spare c fuel (crowd+1) false [] s = 0 then
-    .error crowding
-  else exec c fuel s
+  match spare c fuel patience (crowd+1) false [] s with
+  | .error why => .error <| if why.endsWith "step limit" then
+      s!"{why}, a path takes more than {fuel} steps or too much work. A loop is followed round by round here, and it may have no end" else why
+  | .ok 0 => .error crowding
+  | .ok _ => exec c fuel s
 
 end Hence.Core

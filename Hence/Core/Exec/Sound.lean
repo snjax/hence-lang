@@ -332,6 +332,19 @@ theorem step_extcodesize {a : Nat} {r : List Nat} (op : opcode p = 0x3b) (st : p
   dsimp only
   rw [op,st] <;> rfl
 
+theorem step_balance {a : Nat} {r : List Nat} (op : opcode p = 0x31) (st : p.cpu.stack = a :: r) :
+    step p = advance p (if p.journal.warm (Fin.ofNat _ a) then 100 else 2600) 0
+      ⟨p.cpu.pc+1,p.journal.ledger.balance (Fin.ofNat _ a) :: r,p.cpu.memory⟩
+      (p.journal.touch (Fin.ofNat _ a)) := by
+  unfold opcode at op
+  rw [Execution.step,EVM.Storage.step,EVM.step]
+  dsimp only
+  rw [op]
+  change extra p = _
+  rw [extra]
+  dsimp only
+  rw [op,st] <;> rfl
+
 /-! ### Symbolic instructions -/
 
 theorem At.op (h : At ρ s p) (img : c.For (Execution.image p)) {b : UInt8}
@@ -353,8 +366,12 @@ theorem bin_sound (h : At ρ s p) {b : Bin} {g : Nat} {x y : W} {r : List W}
     split at op <;> cases op <;> decide
   · simp only [List.map_cons,W.mkBin_den]
 
-theorem nullary_sound (h : At ρ s p) {w : W} {g : Nat}
-    (op : nullary s (opcode p) = some (w,g)) : Goes ρ p g 0 (s.step (w :: s.stack)) := by
+/-- Code without calls reads the ether that it had at the start. -/
+theorem At.purse (h : At ρ s p) (closed : c.outside = none) : p.journal.ledger.balance p.env.owner = ρ.balance (c.purse s) := by
+  rw [Code.purse,ite_eq_left closed,h.links.balance,h.owner]; rfl
+
+theorem nullary_sound (h : At ρ s p) {w : W} {g e : Nat} (ether : p.journal.ledger.balance p.env.owner = ρ.balance e)
+    (op : nullary s e (opcode p) = some (w,g)) : Goes ρ p g 0 (s.step (w :: s.stack)) := by
   have made {g v : Nat} {w : W} (act : step p = advance p g 0
         ⟨p.cpu.pc+1,v :: p.cpu.stack,p.cpu.memory⟩ p.journal) (pos : 0 < g)
         (same : v = w.den ρ) : Goes ρ p g 0 (s.step (w :: s.stack)) :=
@@ -388,7 +405,7 @@ theorem nullary_sound (h : At ρ s p) {w : W} {g : Nat}
   · refine made (step_timestamp e) (by decide) ?_
     rw [h.links.time]; rfl
   · refine made (step_selfbalance e) (by decide) ?_
-    rw [h.links.balance,h.owner]; rfl
+    rw [ether,W.den]
   · split at op <;> cases op
     next small =>
     refine made (pure e (v := p.cpu.pc) fun code i f o _ _ hf => ?_) (by decide) ?_
@@ -983,6 +1000,36 @@ theorem size_sound (h : At ρ s p) (op : opcode p = 0x3b) {a : W} {r : List W} (
   · obtain ⟨warm,size⟩ := l.peer y m p
     exact ⟨(Bool.or_eq_true ..).mpr (.inr warm),size⟩
 
+/-- `ADDRESS BALANCE` is what SELFBALANCE gives. Code from before SELFBALANCE has it. -/
+theorem purse_sound (h : At ρ s p) (op : opcode p = 0x31) {r : List W} (st : s.stack = .self :: r) {e : Nat}
+    (ether : p.journal.ledger.balance p.env.owner = ρ.balance e) : Goes ρ p 2600 0 (s.step (.bal e :: r)) := by
+  have stk : p.cpu.stack = p.env.owner.val :: r.map (W.den ρ) := by rw [h.stack,st,h.owner]; rfl
+  have l := h.links
+  have act := step_balance op stk
+  rw [show (Fin.ofNat _ p.env.owner.val : Address) = p.env.owner from Fin.ext (Nat.mod_eq_of_lt p.env.owner.isLt)] at act
+  refine ⟨if p.journal.warm p.env.owner then 100 else 2600,0,_,_,act,by split <;> decide,by split <;> decide,Nat.zero_le _,
+    regas h.env _,congrArg (·+1) h.pc,?_,h.mem,h.ret,
+    ⟨l.code,l.body,l.time,l.depth,l.balance,l.nonce,l.others,l.store,l.tstore,l.logs,l.warm,l.asks,fun y m p => ?_⟩⟩
+  · change _ :: _ = _ :: _
+    rw [ether,W.den]
+  · obtain ⟨warm,size⟩ := l.peer y m p
+    exact ⟨(Bool.or_eq_true ..).mpr (.inr warm),size⟩
+
+/-- The length of the code of any account. -/
+theorem other_size_sound (h : At ρ s p) (op : opcode p = 0x3b) {a : W} {r : List W} (st : s.stack = a :: r)
+    (sized : ∀ a, (p.journal.ledger.code a).length < modulus) :
+    Goes ρ p 2600 0 (s.step (.codeSize s.outer a :: r)) := by
+  have stk : p.cpu.stack = a.den ρ :: r.map (W.den ρ) := by rw [h.stack,st]; rfl
+  have l := h.links
+  have act := step_extcodesize op stk
+  refine ⟨if p.journal.warm (Fin.ofNat _ (a.den ρ)) then 100 else 2600,0,_,_,act,by split <;> decide,by split <;> decide,Nat.zero_le _,
+    regas h.env _,congrArg (·+1) h.pc,?_,h.mem,h.ret,
+    ⟨l.code,l.body,l.time,l.depth,l.balance,l.nonce,l.others,l.store,l.tstore,l.logs,l.warm,l.asks,fun y m p => ?_⟩⟩
+  · change _ :: _ = _ :: _
+    rw [W.den,Val.codeSize,← l.code,Nat.mod_eq_of_lt (sized _)]
+  · obtain ⟨warm,size⟩ := l.peer y m p
+    exact ⟨(Bool.or_eq_true ..).mpr (.inr warm),size⟩
+
 theorem call_trivial (o : Outside) (static : Bool) (g a v i n out m : W) (r : List W) :
     (symCall o s static g a v i n out m r).Sound ρ p := by
   unfold symCall
@@ -1060,6 +1107,8 @@ theorem make_trivial (o : Outside) (v i n : W) (r : List W) : (symMake c o s v i
     | split
 
 theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
+    (sized : c.outside ≠ none → ∀ a, (p.journal.ledger.code a).length < modulus)
+    (ether : p.journal.ledger.balance p.env.owner = ρ.balance (c.purse s))
     (ask : ∀ b, Storage.question p = some b → b ∈ ρ.asked)
     (img : c.For (Execution.image p)) : (symSpecial c s (opcode p) s.stack).Sound ρ p := by
   have stk := h.stack
@@ -1147,11 +1196,17 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     unfold EVM.step; dsimp only; rw [op',st] <;> rfl
   · -- EXTCODESIZE
     split
-    · next x xs e =>
-      split
-      · next same => exact size_sound h op st (by rw [e]; rfl) same.1 same.2
+    · next e =>
+      unfold Sym.answerer at e
+      split at e
+      · next x xs e' =>
+        split at e
+        · next same => cases e; exact size_sound h op st (by rw [e']; rfl) same.1 same.2
+        · cases e
+      · cases e
+    · split
+      · next e => exact other_size_sound h op st (sized (by rw [e]; nofun))
       · trivial
-    · trivial
   · refine h.step_ (vals := List.map _ _) ?_ (by decide) rfl rfl (Nat.le_refl _)
     unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
   · -- MLOAD
@@ -1259,10 +1314,15 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     rw [Execution.step,EVM.Storage.step_exception act]
   · unfold symRare
     split
+    · split
+      · next same => subst same; exact purse_sound h op st ether
+      · trivial
     · exact answer_sound h wf path op st
     · trivial
 
 theorem step_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
+    (sized : c.outside ≠ none → ∀ a, (p.journal.ledger.code a).length < modulus)
+    (ether : p.journal.ledger.balance p.env.owner = ρ.balance (c.purse s))
     (ask : ∀ b, Storage.question p = some b → b ∈ ρ.asked)
     (img : c.For (Execution.image p)) : (symStep c s).Sound ρ p := by
   unfold symStep
@@ -1281,13 +1341,13 @@ theorem step_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
   split
   · next e =>
     obtain ⟨code,whole,small⟩ := e
-    obtain ⟨paid,floor,cpu,k,act,pos,le,leg,at'⟩ := nullary_sound h (w := .size .code) (g := 2) (by rw [op,code]; rfl)
+    obtain ⟨paid,floor,cpu,k,act,pos,le,leg,at'⟩ := nullary_sound h ether (w := .size .code) (g := 2) (by rw [op,code]; rfl)
     refine ⟨paid,floor,cpu,k,act,pos,le,leg,at'.env,at'.pc,at'.stack.trans ?_,at'.mem,at'.ret,
       at'.links.same rfl rfl rfl rfl rfl rfl⟩
     change W.den ρ (.size .code) :: _ = W.den ρ (.lit c.bytes.size) :: _
     rw [W.den,W.den,Nat.mod_eq_of_lt small,← img.size whole,h.image]
   split
-  · next w g e => exact nullary_sound h (by rw [op]; exact e)
+  · next w g e => exact nullary_sound h ether (by rw [op]; exact e)
   split
   · next r =>
     split
@@ -1331,7 +1391,7 @@ theorem step_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     split
     · next st => exact log_sound h wf path op r.1 r.2 st
     · trivial
-  · rw [← op]; exact special_sound h wf path ask img
+  · rw [← op]; exact special_sound h wf path sized ether ask img
 
 theorem Query.total (ρ : Val) (q : Query) : (q.fact true).holds ρ ∨ (q.fact false).holds ρ := by
   cases q with

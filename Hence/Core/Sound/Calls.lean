@@ -538,10 +538,14 @@ inductive Package.Acts (P : Package) [Hash] (asked : List Bytes) (j : State) (f 
       (exit : a.exit = .reverted []) (back : a.pending = j)
       (paid : f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum) : Acts P asked j f φ vs a φ
   /-- The specification fails, for this reason. As in `Flow.Permits` the
-      failure may be noticed early or late. Only with the reason `invalid` all gas is gone, see `Abi.exit`. -/
+      failure may be noticed early or late. Only with the reason `invalid` all gas is gone, see `Abi.exit`.
+
+      Code may also look whether there is code at an address before it calls it, as solc did before 0.8.10. If there is
+      none, it can fail without the call, and it fails as if the call had failed without data. The contracts that are built
+      into the machine have no code either, so such code never calls them. -/
   | failed (why : Spec.Failure) (n : Nat) (g : Spec.Flow)
       (walk : P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) ((P.foreign vs).take n) g)
-      (fails : g.Fails why) (exit : a.exit = Abi.exit P.spec why)
+      (fails : g.Fails why ∨ g.Deserts (fun t => j.ledger.code (Fin.ofNat _ t) = []) why) (exit : a.exit = Abi.exit P.spec why)
       (back : a.pending = j) (paid : why ≠ .invalid → f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum) :
       Acts P asked j f φ vs a φ
   | done (r : Spec.Outcome)
@@ -562,7 +566,7 @@ theorem Package.Acts.spent {P : Package} [Hash] {asked : List Bytes} {j : State}
     (may : f.readOnly = false ∨ writes P.spec (Abi.input P.spec f.data) = false) :
     f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum ∨
       ∃ n g, P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) ((P.foreign vs).take n) g ∧
-        g.Fails .invalid := by
+        (g.Fails .invalid ∨ g.Deserts (fun t => j.ledger.code (Fin.ofNat _ t) = []) .invalid) := by
   cases h with
   | short low => exact .inl (by omega)
   | static ro writes => rcases may with no | no <;> simp_all

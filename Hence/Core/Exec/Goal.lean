@@ -63,7 +63,7 @@ def W.parts : W → List W
   | .mulmod a b m | .ite a b m => a.parts ++ b.parts ++ m.parts
   | .fetch _ a => a.parts
   | .sel e k => .sel e k :: k.parts
-  | .tsel _ k | .hash k => k.parts
+  | .tsel _ k | .hash k | .codeSize _ k => k.parts
   | .word .code o => [.word .code o]
   | _ => []
 
@@ -278,7 +278,7 @@ def W.masking (cells : W → Option Slices) (led : List Nat) : W → List W
   | .cons a b => a.masking cells led ++ b.masking cells led
   | .mulmod a b m => a.masking cells led ++ b.masking cells led ++ m.masking cells led
   | .ite c a b => (if (W.ite c a b).masks cells led then [.ite c a b] else []) ++ c.masking cells led ++ a.masking cells led ++ b.masking cells led
-  | .fetch _ a | .tsel _ a | .hash a => a.masking cells led
+  | .fetch _ a | .tsel _ a | .hash a | .codeSize _ a => a.masking cells led
   | .sel e k => (if (W.sel e k).masks cells led then [.sel e k] else []) ++ k.masking cells led
   | _ => []
 
@@ -1114,7 +1114,7 @@ def Leaf.Asks (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : Lis
   | .fault => ¬ lacks m low σ ∧ ((σ.frame.readOnly = true ∧ m.view = false) ∨
       Passed P.spec old (fun f => ∃ n g, Follows f (new.take n) g ∧ g.Fails .invalid) flow)
   | .reverted => (lacks m low σ ∧ l.data.den σ = []) ∨
-      (¬ lacks m low σ ∧ Passed P.spec old (fun f => ∃ why n g, Follows f (new.take n) g ∧ g.Fails why ∧
+      (¬ lacks m low σ ∧ Passed P.spec old (fun f => ∃ why n g, Follows f (new.take n) g ∧ (g.Fails why ∨ l.Deserts σ why g) ∧
         .reverted (l.data.den σ) = Abi.exit P.spec why) flow)
   | .returned => ¬ lacks m low σ ∧ Passed P.spec old (fun f => ∃ r, Follows f new (.done r) ∧
       l.data.den σ = Abi.encode m.outputs r.values ∧
@@ -1216,7 +1216,7 @@ theorem Leaf.obeys (owed : l.owed = none) {m : Spec.Method} {low : Nat} {rows : 
     (past : Past P σ f l.state.sent) (ask : l.Asks P m low rows σ s) :
     match l.kind with
     | .fault => (σ.frame.readOnly = true ∧ m.view = false) ∨ ∃ n g, Follows f ((l.heard σ).take n) g ∧ g.Fails .invalid
-    | .reverted => ∃ why n g, Follows f ((l.heard σ).take n) g ∧ g.Fails why ∧
+    | .reverted => ∃ why n g, Follows f ((l.heard σ).take n) g ∧ (g.Fails why ∨ l.Deserts σ why g) ∧
         .reverted (l.data.den σ) = Abi.exit P.spec why
     | .returned => ∃ r, Follows f (l.heard σ) (.done r) ∧ l.data.den σ = Abi.encode m.outputs r.values ∧
         logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
@@ -1264,7 +1264,7 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     rw [inp,ite_eq_left short]
     cases k : l.kind <;> rw [k] at ask <;> dsimp only at ask ⊢
     · exact absurd short ask.1
-    · exact ⟨.empty,0,_,.nil _,.now,congrArg _ (ask.resolve_right fun x => x.1 short).2⟩
+    · exact ⟨.empty,0,_,.nil _,.inl .now,congrArg _ (ask.resolve_right fun x => x.1 short).2⟩
     · exact absurd short ask.1
   have enter : P.entered σ s = m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ) := by
     unfold Package.entered
@@ -1430,7 +1430,7 @@ theorem Leaf.fine_other {w : Way}
     unfold Leaf.Obeys Package.entered
     dsimp only
     rw [kind,data]
-    exact ⟨.empty,0,_,.nil _,by rw [fails]; exact .now,rfl⟩
+    exact ⟨.empty,0,_,.nil _,.inl (by rw [fails]; exact .now),rfl⟩
 
 omit H in
 theorem Leaf.owes_of (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok L) {doors : List Nat} {g : Owed}

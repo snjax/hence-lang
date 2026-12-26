@@ -21,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"scripts")]
 import core  # noqa: E402
+from backend.core.evm import selector  # noqa: E402
 from backend.lift import draft, families, files, term, walk  # noqa: E402
 from backend.lift.declared import constants, declared, sources  # noqa: E402
 
@@ -205,6 +206,44 @@ def spelt():
     return wrong
 
 
+def apart():
+    """`if (x == y) {}  return x-y == 0 ? 2 : 1`. Behind the first test both ways are in the same state, but what they know decides the
+    second one. So they must not go on in the same block."""
+    code = bytes.fromhex("600435602435818114600c575b0315601b5760015f5260205ff3005b60025f5260205ff3")
+    one, other = (b for b in walk.Walk(code).run(0x12345678).end if isinstance(b, walk.Block))
+    got = [sorted({b.end[1][0][-1] for b in walk.nodes(x) if b.end[0] == "return"}) for x in (one, other)]
+    return [] if got == [[2], [1]] else [f"a fact that decides a test behind a common place: {got} instead of [[2], [1]]"]
+
+
+def exchange():
+    """The Uniswap V1 exchange, from Vyper of 2018. The price has both reserves in its divisor, and contracts that are called with
+    ether accept it."""
+    here = ROOT/"experiment/uniswap/upstream"
+    code = lambda path: bytes.fromhex(path.read_text().strip().removeprefix("0x"))
+    abi = [m | {"stateMutability": "view" if m.get("constant") else "payable" if m.get("payable") else "nonpayable"} for m in
+           json.loads((here/"uniswap_exchange.json").read_text()) if m["name"] != "__default__"]
+    names = [f"{m['name']}({','.join(i['type'] for i in m['inputs'])})" for m in abi if m["type"] == "function"]
+    find = {"name": "getExchange", "type": "function", "inputs": [{"name": "token", "type": "address"}], "outputs": [{"name": "", "type": "address"}], "stateMutability": "view"}
+    build = {"contract": "Exchange", "compiler": {"name": "vyper", "version": "0.1.0b4"}, "abi": abi, "methods": {s: f"{selector(s):08x}" for s in names},
+             "interfaces": {"Factory": [find]}}
+    first = walk.Walk(code(here/"exchange.txt"), creation=True).run(None)
+    lifted, trees, tables, way = files.lift(code(here.parent/"original.hex"), build, first=first)
+    text = draft.draft(build, trees, tables, way, first, lifted)
+    wrong = [f"exchange: {x}" for x in lifted["problems"]]
+    price = "(3 * 2^256 + 1000 * self.balance - 3 * paid) % 2^256"
+    method = text.partition("external payable ethToTokenSwapInput(")[2].partition("\n  }\n")[0]
+    if f" / ({price}))" not in method:
+        wrong.append("exchange: the price is not divided by both reserves")
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d)/"Exchange.hence"
+        path.write_text(text)
+        try:
+            core.specification(path)
+        except core.Rejected as e:
+            wrong.append(f"exchange: the draft is refused, {e.open[0]['goal']}")
+    return wrong
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("filter", nargs="?", default="")
@@ -218,7 +257,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt()
+    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt() + apart() + exchange()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing

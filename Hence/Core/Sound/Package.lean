@@ -256,7 +256,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
       obtain ⟨_,g,eq,fails⟩ := flow
       rw [List.take_nil,Exec.after_nil] at eq
       cases eq
-      exact .failed why 0 _ (.nil _) fails exit back fun real => Nat.le_trans (paid real) (Nat.le_add_right _ _)
+      exact .failed why 0 _ (.nil _) (.inl fails) exit back fun real => Nat.le_trans (paid real) (Nat.le_add_right _ _)
     | done r flow exit logs stands kept seen paid =>
       obtain ⟨g,eq,flow⟩ := flow
       rw [Exec.after_nil] at eq

@@ -107,6 +107,24 @@ inductive Flow.Fails (why : Failure) : Flow → Prop
   | now : Fails why (.fail why)
   | later {q w k} (all : ∀ s r, Fails why (k s r)) : Fails why (.call q w k)
 
+/-- Nobody is at the address that the flow calls next, as far as `gone` knows, and the flow fails with this reason if this
+    call fails without data. That is the answer of an address without code, see `Reply`. -/
+def Flow.Deserts (gone : Nat → Prop) (why : Failure) : Flow → Prop
+  | .call (.call target _ _ _ _) _ k => gone target ∧ ∀ s, (k s (.failed [])).Fails why
+  | _ => False
+
+theorem Flow.Deserts.nowhere {why : Failure} {f : Flow} : ¬ f.Deserts (fun _ => False) why := by
+  unfold Flow.Deserts; split
+  · exact fun h => h.1
+  · exact id
+
+theorem Flow.Deserts.mono {gone gone' : Nat → Prop} (more : ∀ t, gone t → gone' t) {why : Failure} {f : Flow}
+    (h : f.Deserts gone why) : f.Deserts gone' why := by
+  unfold Flow.Deserts at h ⊢
+  split at h
+  · exact ⟨more _ h.1,h.2⟩
+  · exact h.elim
+
 inductive Ending where
   | success (result : Outcome)
   | failure (why : Failure)

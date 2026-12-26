@@ -33,14 +33,14 @@ theorem Straight.next [Hash] {n : Nat} {p q : Process} (h : step p = .next q) (r
 namespace Exec
 variable [H : Hash]
 
-theorem alone_sound {c : Code} {n : Nat} {ρ : Val} {s : Sym} {p : Process} (j : State)
+theorem alone_sound {c : Code} {n : Nat} {ρ : Val} {s : Sym} {p : Process} (j : State) (closed : c.outside = none)
     (ok : alone c n s = true) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars)
     (img : c.For (Execution.image p)) (h : At ρ s p) (asked : ∀ b ∈ Storage.hashed j p, b ∈ ρ.asked) (m : Nat) :
     Straight m p := by
   induction n generalizing s ρ p m with
   | zero => contradiction
   | succ n ih =>
-    have sound := step_sound h wf path (fun b e => asked b (Storage.hashed_here e)) img
+    have sound := step_sound h wf path (fun ne => absurd closed ne) (h.purse closed) (fun b e => asked b (Storage.hashed_here e)) img
     rw [alone] at ok
     cases m with
     | zero => trivial
@@ -97,7 +97,7 @@ theorem Package.Alone.of_check {P : Package} {init : Bytes} {n : Nat}
   have image_ : Execution.image (start j f) = c := ite_eq_left rfl
   have accounts : j.ledger.state = o.world.ledger.state := o.entry_state c
   have blank : ∀ k, j.ledger.state.current o.me k = 0 := fun k => by rw [accounts,lawful.storage]
-  exact Exec.alone_sound j ok
+  exact Exec.alone_sound j rfl ok
     (lawful.wf (asked := hashed j (start j f)) (Nat.lt_of_le_of_lt small (by decide)))
     (Exec.birthRoute_holds blank image_ small) (Nat.succ_pos 0)
     (by rw [image_]; exact Exec.Code.ofBytes_for init _) (Exec.entry_rep _).toAt (fun _ m => m) m

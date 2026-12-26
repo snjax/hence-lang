@@ -35,7 +35,7 @@ theorem Quiet.of_check {init : EVM.Bytes} {n : Nat} (ok : isolated (Code.ofBytes
       | data | reply => exact Nat.two_pow_pos 256
     · change s.current k < _
       rw [fresh]; exact Nat.two_pow_pos 256
-  exact isolated_sound (p := start j f) j ok wf (initRoute_holds (init := init) (tail := tail) rfl size) (Nat.succ_pos 0) (Code.ofBytes_for init tail)
+  exact isolated_sound (p := start j f) j rfl ok wf (initRoute_holds (init := init) (tail := tail) rfl size) (Nat.succ_pos 0) (Code.ofBytes_for init tail)
     (entry_rep _).toAt (fun _ m => m) _ _ (Nat.lt_succ_self _)
 
 /-! ### The creator -/

@@ -75,6 +75,17 @@ def Leaf.Good (P : Package) (l : Leaf) : Prop :=
 /-- No call ever takes this path. -/
 def Leaf.Void (l : Leaf) : Prop := ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → False
 
+/-- Whether a word depends on the length of the code of an account. -/
+def W.looks : W → Bool
+  | .codeSize .. => true
+  | .un _ a | .hash a | .fetch _ a | .sel _ a | .tsel _ a => a.looks
+  | .bin _ a b | .cons a b => a.looks || b.looks
+  | .mulmod a b c | .ite a b c => a.looks || b.looks || c.looks
+  | _ => false
+
+/-- The path knows something about the length of the code of an account. -/
+def Leaf.looks (l : Leaf) : Bool := l.state.path.any fun | .test w _ => w.looks | _ => false
+
 /-- Nothing but the leaf's writes and logs happened. -/
 def Leaf.plain (l : Leaf) : Bool := l.state.epoch = 0 && l.state.outer = 0 && l.state.twrites.isEmpty
 

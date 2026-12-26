@@ -46,6 +46,10 @@ PAID = {
     "a test of the balance at entry": ("34821017", True),
     # JUMPDEST, JUMPDEST, SELFBALANCE, POP: the later balance is read, but decides nothing.
     "a balance after the call that is not used": ("5b5b4750", True),
+    # JUMPDEST, ADDRESS, BALANCE, POP: older code reads its own balance in this way.
+    "the own balance by its address": ("5b303150", True),
+    # JUMPDEST, CALLER, BALANCE, POP: a specification has no word for the ether of others.
+    "the balance of the caller": ("5b333150", False),
     # CALLVALUE, SELFBALANCE, LT, OR: also a payment above the balance after the call. The call can
     # have spent the payment, so this can happen.
     "a test of the balance after the call": ("34471017", False),
@@ -94,7 +98,7 @@ def main():
         need(not undefined(report) and not report["premises"], "the payment is part of the balance at entry")
         hints = json.loads((built / "hints.json").read_text())
         for row in hints["methods"]:
-            row["gas"]["max"] += 100       # the images may be a little dearer than the output of the compiler
+            row["gas"]["max"] += 2700      # the images may be dearer than the output of the compiler, BALANCE counts 2,600
         (built / "hints.json").write_text(json.dumps(hints))
         for k, (name, (test, right)) in enumerate(PAID.items()):
             image = Path(tmp) / f"tip{k}"

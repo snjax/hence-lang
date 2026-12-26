@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Check
+import Hence.Core.Exec.Crowded
 
 /-! Conditions of a function that several methods call.
 
@@ -45,6 +46,7 @@ def W.put (ws : List W) : W → W
   | .mulmod a b m => .mulmod (a.put ws) (b.put ws) (m.put ws)
   | .ite c a b => .ite (c.put ws) (a.put ws) (b.put ws)
   | .bal e => .bal (purse ws e)
+  | .codeSize e k => .codeSize (purse ws e) (k.put ws)
   | .size b => .size (b.put ws)
   | .word b off => .word (b.put ws) off
   | .sel e k => .sel (turn ws e) (k.put ws)
@@ -89,12 +91,12 @@ def Leaf.Always (l : Leaf) : Prop :=
 section
 variable [H : Hash] {σ : Val} {ws : List W}
 
-/-- What the function sees in its epoch `e`. Time and code are read in the first epoch, whatever happens later. -/
+/-- What the function sees in its epoch `e`. The time is read in the first epoch, whatever happens later. -/
 def Val.epoch (ws : List W) (σ : Val) (e : Nat) : Journal :=
   let j := σ.world (turn ws e)
   {j with ledger := {j.ledger with
     balance := (σ.world (purse ws e)).ledger.balance
-    code := σ.base.ledger.code
+    code := (σ.world (purse ws e)).ledger.code
     state := {j.ledger.state with timestamp := σ.base.ledger.state.timestamp}}}
 
 /-- The variables take the values of the words, and each call the reply and the epoch of its counterpart. -/
@@ -107,6 +109,7 @@ theorem Val.put_time : (σ.put ws).base.ledger.state.timestamp = σ.base.ledger.
 theorem Val.put_store (e : Nat) : (σ.put ws).store e = σ.store (turn ws e) := rfl
 theorem Val.put_tstore (e : Nat) : (σ.put ws).tstore e = σ.tstore (turn ws e) := rfl
 theorem Val.put_balance (e : Nat) : (σ.put ws).balance e = σ.balance (purse ws e) := rfl
+theorem Val.put_codeSize (e a : Nat) : (σ.put ws).codeSize e a = σ.codeSize (purse ws e) a := rfl
 
 theorem Val.put_frame : (σ.put ws).frame = σ.frame := rfl
 theorem Val.put_var (i : Nat) : (σ.put ws).var i = (pick ws i).den σ := rfl
@@ -125,8 +128,8 @@ theorem W.put_both (t : W) : (t.put ws).den σ = t.den (σ.put ws) ∧ (t.put ws
   | lit | nil | caller | self | value | time | bal =>
     constructor <;> simp only [W.put,W.den,W.bytes,Val.put_frame,Val.put_time,Val.put_balance]
   | size b | word b => constructor <;> simp only [W.put,W.den,W.bytes,b.put_buf]
-  | un _ _ ih | sel _ _ ih | tsel _ _ ih | hash _ ih =>
-    constructor <;> simp only [W.put,W.den,W.bytes,ih.1,ih.2,Val.put_store,Val.put_tstore]
+  | un _ _ ih | sel _ _ ih | tsel _ _ ih | hash _ ih | codeSize _ _ ih =>
+    constructor <;> simp only [W.put,W.den,W.bytes,ih.1,ih.2,Val.put_store,Val.put_tstore,Val.put_codeSize]
   | bin _ _ _ ha hb => constructor <;> simp only [W.put,W.den,W.bytes,ha.1,hb.1]
   | mulmod _ _ _ ha hb hm | ite _ _ _ ha hb hm => constructor <;> simp only [W.put,W.den,W.bytes,ha.1,hb.1,hm.1]
   | fetch b _ ih =>
@@ -217,6 +220,8 @@ def W.guess : W → W → Guess
   | .mulmod a b m, .mulmod c d n | .ite a b m, .ite c d n => do a.guess c; b.guess d; m.guess n
   | .sel e k, .sel f l | .tsel e k, .tsel f l => do number e f; k.guess l
   | .bal 0, .bal 0 => pure ()
+  | .codeSize 0 k, .codeSize 0 l => k.guess l
+  | .codeSize (e+1) k, .codeSize f l => do number e f; k.guess l
   | .bal (e+1), .bal f | .size (.reply e), .size (.reply f) => number e f
   | .word (.reply e) m, .word (.reply f) n => do guard (m = n); number e f
   | .hash a, .hash b => a.guess b
@@ -258,7 +263,7 @@ structure Routine where
 
 /-- What the function owes whatever its arguments are. The return address is the place `back`. -/
 def Routine.owes (r : Routine) (c : Code) (back fuel : Nat) : List Leaf :=
-  match exec c fuel {pc := r.entry, stack := .lit back :: (List.range r.arity).map (.var <| · + 1), vars := r.arity+1} with
+  match listed c fuel {pc := r.entry, stack := .lit back :: (List.range r.arity).map (.var <| · + 1), vars := r.arity+1} with
   | .ok ls => ls.filter fun l => l.loops && r.cuts.contains l.state.pc
   | .error _ => []
 

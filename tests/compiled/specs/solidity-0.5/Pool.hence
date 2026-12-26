@@ -1,0 +1,35 @@
+// Sells its tokens for ether. The price comes from what it holds of both, and the payment counts as held already.
+interface Token {
+  transfer(to: address, value: uint256): bool
+  view balanceOf(who: address): uint256
+}
+
+contract Pool {
+  endpoint Asset using Token
+  state token: Asset
+  event Bought(indexed address, uint256, uint256)
+
+  constructor(token_: Asset) { token = token_ }
+
+  external view price(amount: uint256) {
+    let held = call token.balanceOf(self) else its reason
+    require self.balance + amount < 2^256 else "overflow"
+    require amount * held < 2^256 else "overflow"
+    require self.balance + amount > 0 else invalid
+    return amount * held / (self.balance + amount)
+  }
+
+  external payable buy(least: uint256) {
+    let held = call token.balanceOf(self) else its reason
+    require paid > 0 else "zero"
+    require paid * held < 2^256 else "overflow"
+    let tokens = paid * held / self.balance
+    require tokens >= least else "least"
+    let done = call token.transfer(caller, tokens) during (price, buy, token) else its reason
+    require done else "out"
+    emit Bought(caller, paid, tokens)
+    return tokens
+  }
+
+  external view token(): address = token
+}

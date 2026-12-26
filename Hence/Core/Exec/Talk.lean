@@ -265,8 +265,9 @@ theorem play_done {f : Flow} {r : Outcome} (told : Sincere says f xs) (h : play 
     · contradiction
     · contradiction
 
-theorem play_fails {f : Flow} {why : Failure} (told : Sincere says f xs) (h : (play says w xs f).Fails why) :
-    ∃ n g, Follows f (xs.take n) g ∧ g.Fails why := by
+/-- What holds of the flow at the end holds of the flow after some of the answers. -/
+theorem play_to {Q : Flow → Prop} (stuck : ¬ Q .stuck) {f : Flow} (told : Sincere says f xs) (h : Q (play says w xs f)) :
+    ∃ n g, Follows f (xs.take n) g ∧ Q g := by
   induction xs generalizing f with
   | nil => rw [play_nil] at h; exact ⟨0,f,.nil _,h⟩
   | cons x xs ih =>
@@ -281,9 +282,12 @@ theorem play_fails {f : Flow} {why : Failure} (told : Sincere says f xs) (h : (p
         rw [heeding_yes (heeds_of here)] at h
         obtain ⟨n,g,to,fails⟩ := ih rest h
         exact ⟨n+1,g,.call sends.1 sends.2 to,fails⟩
-      · cases h
+      · exact absurd h stuck
     · exact ⟨0,_,.nil _,h⟩
-    · cases h
+    · exact absurd h stuck
+
+theorem play_fails {f : Flow} {why : Failure} (told : Sincere says f xs) (h : (play says w xs f).Fails why) :
+    ∃ n g, Follows f (xs.take n) g ∧ g.Fails why := play_to (Q := (·.Fails why)) nofun told h
 
 theorem play_asks {f : Flow} {q : Request} {u : Window} {k : State → Reply → Flow}
     (h : play nothing w xs f = .call q (some u) k) : Follows f xs (.call q (some u) k) := by

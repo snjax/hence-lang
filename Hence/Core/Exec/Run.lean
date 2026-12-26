@@ -13,7 +13,7 @@ def W.weight : W → Nat
   | .un _ a | .hash a => a.weight+1
   | .bin _ a b | .cons a b => a.weight+b.weight+1
   | .mulmod a b c | .ite a b c => a.weight+b.weight+c.weight+1
-  | .sel _ k | .tsel _ k | .fetch _ k => k.weight+1
+  | .sel _ k | .tsel _ k | .fetch _ k | .codeSize _ k => k.weight+1
   | _ => 0
 
 /-- Results that later code tends to use several times get a name. This keeps
@@ -761,7 +761,7 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
   induction n generalizing s ls ρ p hot with
   | zero => contradiction
   | succ n ih =>
-    have sound := step_sound h.toAt wf path (fun b e => asked b (Storage.hashed_here e)) img
+    have sound := step_sound h.toAt wf path (fun ne => absurd closed ne) (h.toAt.purse closed) (fun b e => asked b (Storage.hashed_here e)) img
     have h' := h
     have none_ : (if hot then none else c.headAt s) = none := by
       unfold Code.headAt Code.cutAt; rw [plain]; cases hot <;> rfl

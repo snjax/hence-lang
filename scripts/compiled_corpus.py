@@ -28,7 +28,7 @@ RELEASES = "https://binaries.soliditylang.org/linux-amd64/"
 
 # The contracts, with the constructor's arguments for `run`. "Token" there is the address of a token made before.
 CONTRACTS = {"Counter": [], "Packed": [], "Token": [10**24], "Purse": [], "Owned": [30], "Lists": [], "Text": [],
-             "Figures": [], "Vault": ["Token"], "Grid": [], "Plain": [], "Named": [], "Late": [], "Loops": [], "Tiers": [], "Echo": [],
+             "Figures": [], "Vault": ["Token"], "Pool": ["Token"], "Grid": [], "Plain": [], "Named": [], "Late": [], "Loops": [], "Tiers": [], "Echo": [],
              "Roles": []}
 RUNS = (None, 200, 10**6)
 # Version, folder of the sources, EVM (the compiler's own default or the last one that it knew well), via IR, optimiser runs.
@@ -309,6 +309,10 @@ CALLS = {
               (None, "sharesOf(address)", [None]), (None, "gift", []), (None, "deposit(uint256)", [100]), (None, "totalShares()", []),
               (None, "redeem(uint256)", [2000]), (None, "redeem(uint256)", [500]), (None, "totalShares()", []),
               (None, "redeem(uint256)", [0]), (None, "asset()", [])],
+    "Pool": [(ALICE, "price(uint256)", [0]), (ALICE, "price(uint256)", [5]), (ALICE, "buy(uint256)", [0], 7), (None, "gift", []),
+             (ALICE, "price(uint256)", [0]), (ALICE, "price(uint256)", [1000]), (ALICE, "buy(uint256)", [501], 1000), (ALICE, "buy(uint256)", [0]),
+             (ALICE, "buy(uint256)", [100], 1000), (None, "gift", []), (BOB, "price(uint256)", [1000]), (BOB, "buy(uint256)", [251], 1000),
+             (BOB, "buy(uint256)", [250], 1000), (BOB, "price(uint256)", [2**256 - 1]), (BOB, "price(uint256)", [2**255]), (BOB, "token()", [])],
     "Grid": [(ALICE, "put(uint256,uint256,uint256)", [1, 2, 50]), (BOB, "put(uint256,uint256,uint256)", [1, 3, 7]),
              (BOB, "put(uint256,uint256,uint256)", [1, 2, 20]), (ALICE, "put(uint256,uint256,uint256)", [4, 0, 1]),
              (ALICE, "read(uint256,uint256)", [1, 2]), (ALICE, "read(uint256,uint256)", [9, 9]), (ALICE, "row(uint256)", [1]),

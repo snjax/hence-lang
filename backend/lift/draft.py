@@ -290,13 +290,14 @@ class Path:
         self.sizes, self.answers = {("calldatasize",): (4 + 32*len(inputs), MOST)}, {}     # lengths, and the calls: number -> (names, types)
         self.calls = {}     # the lines of the calls: number -> (text, place)
         self.moved = False  # whether the storage can be another one than at the start, because of a change that a call has seen or made
+        self.spent = False  # whether a call could have moved ether, a static one cannot
 
     def copy(self):
         p = Path(self.draft, self.inputs)
         p.sizes, p.answers, p.old, p.said, p.kinds = dict(self.sizes), dict(self.answers), dict(self.old), dict(self.said), dict(self.kinds)
         p.loads, p.stores, p.exact, p.positive, p.small = dict(self.loads), list(self.stores), set(self.exact), set(self.positive), dict(self.small)
         p.zero = set(self.zero)
-        p.calls, p.moved = dict(self.calls), self.moved
+        p.calls, p.moved, p.spent = dict(self.calls), self.moved, self.spent
         return p
 
     def merged(self, paths, place=None):
@@ -1221,7 +1222,7 @@ class Draft:
                 p.said["left", x[1]] = name
             elif x[0] == "fails":
                 out.append(f"{pad}// TODO the loop can fail{self.otherwise(x[1].end[1], p) if x[1].end[0] == 'revert' else ' and take all gas'}, as in {x[2]} of {x[3]} runs")
-            elif x[0] == "read" and x[2][0] in LOOKS or x[0] == "read" and (x[2][0] == "selfbalance" or x[2][0] == "balance" and x[2][2] == ("self",)) and not p.answers:
+            elif x[0] == "read" and x[2][0] in LOOKS or x[0] == "read" and (x[2][0] == "selfbalance" or x[2][0] == "balance" and x[2][2] == ("self",)) and not p.spent:
                 pass        # a condition shows it
             elif x[0] == "call" and x[2][0] in ("call", "staticcall"):
                 self.ask(p, x, pad, out)
@@ -1233,6 +1234,7 @@ class Draft:
         _, pc, (how, n), to, value, pieces, gas = x
         if not any(y[0] == "gas" for y in term.parts(gas)):     # `transfer` and `send` of Solidity
             out.append(f"{pad}// TODO pc {pc}: this call passes on only a part of the gas: {term.show(gas)}")
+        p.spent |= how == "call"
         if not pieces:
             if how != "call":
                 raise Unsaid("a view without a method is asked")
@@ -1255,7 +1257,7 @@ class Draft:
         # As long as nothing has changed the language lets views in without a word, for they see what they saw before.
         views = [x for x in self.open if x in views] if how == "staticcall" and not self.viewing and (p.stores or p.moved) else []
         old = self.let_in(p, pad, out, how == "staticcall") if self.open and (how == "call" or views) else {}
-        name, self.asked[n] = self.endpoint(p, to, m)
+        name, self.asked[n] = self.endpoint(p, to, m if value == 0 else m | {"stateMutability": "payable"})
         args = ", ".join(p.say(a, kind(i["type"])) for a, i in zip(self.words(pieces, 4, len(m["inputs"])), m["inputs"]))
         k = sum(len(a) > 0 for a in p.answers.values())
         names = [f"answer{k+1}" + (f"_{i+1}" if len(m["outputs"]) > 1 else "") for i in range(len(m["outputs"]))]
@@ -1304,7 +1306,9 @@ class Draft:
             raise Unsaid(f"a call to {term.show(x)}")
         name = p.value(to)
         signature = families.spelt(m)
-        self.endpoints.setdefault(self.place(row), {})[signature] = m
+        there = self.endpoints.setdefault(self.place(row), {})
+        if there.get(signature, {}).get("stateMutability") != "payable":
+            there[signature] = m
         return name, (self.place(row), signature)
 
     def apart(self, t):
@@ -1505,7 +1509,7 @@ def draft(build, trees, tables, way, constructor=None, lifted=None, short=lambda
         for signature, m in methods.items():
             kinds = [{d.typed_at(d.place(((home, signature), i)), o["type"]) for home in homes[name]} - {"address"} for i, o in enumerate(m["outputs"])]
             outs = ", ".join(min(k, default="address") for k in kinds)
-            out.append("  " + "view "*(m.get("stateMutability") in ("view", "pure")) + f"{m['name']}({', '.join(d.typed(i['type']) for i in m['inputs'])})"
+            out.append("  " + {"view": "view ", "pure": "view ", "payable": "payable "}.get(m.get("stateMutability"), "") + f"{m['name']}({', '.join(d.typed(i['type']) for i in m['inputs'])})"
                        + (f": {outs}" if len(m["outputs"]) == 1 else f": ({outs})" if outs else ""))
         out += ["}", ""]
     out.append(f"contract {build.get('contract') or 'Lifted'} {{")

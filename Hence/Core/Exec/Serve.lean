@@ -274,7 +274,9 @@ theorem Library.right {source : String} {Q : Package} {N : Needs} (lib : Library
   | failed why n g walk fails =>
     rw [flow,show Q.foreign [] = [] from rfl,List.take_nil] at walk
     cases walk
-    cases fails
+    rcases fails with fails | fails
+    · cases fails
+    · exact fails.elim
   | done r walk exit =>
     rw [flow] at walk
     cases walk

@@ -570,7 +570,7 @@ class Walk:
                 b.gas += 50*32
             elif name == "exp":
                 b.gas += 50*((a[1].bit_length()+7)//8)
-            if isinstance(x, tuple) and x[0] in term.TRUTH and (k := self.decide(s, x)) is not None:
+            if isinstance(x, tuple) and x[0] in term.TRUTH and (k := self.decide(s, x, b)) is not None:
                 return k
             return x
         if name in FACTS:

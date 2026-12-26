@@ -194,7 +194,9 @@ def budget {α : Type} (x : TermElabM α) (part : Nat := 1) : TermElabM α := do
 def unhurried {α : Type} (x : TermElabM α) : TermElabM α :=
   withTheReader Core.Context (fun c => {c with maxHeartbeats := 0, maxRecDepth := Nat.max c.maxRecDepth depth}) x
 
-def fuel : Nat := 1000000
+/-- So many steps a path of the code may take, as in a constructor. The time grows with the square of the steps, so a loop without an end
+would otherwise get no answer. The longest path so far, one of ThreePool, takes 2313 steps. -/
+def fuel : Nat := Exec.startFuel
 
 /-- Something that the certificate still owes. -/
 structure Debt where
@@ -934,7 +936,6 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
   s.cases "constructor" flow method (.app (.const ``Spec.creation []) s.spec) true fun σ => mkApp3 (.const ``Exec.supplied []) s.package (mkNatLit code.length) σ
   match Exec.listed (Exec.Code.ofBytes code) Exec.startFuel (Exec.birthRoute code.length).start with
   | .error e =>
-    let e := if e.endsWith "step limit" then s!"{e}, a path takes more than {Exec.startFuel} steps. The loops of a constructor are followed round by round" else e
     s.owe {reason := refusal e, method := "constructor", path := "", pc := 0, goal := e} m!"constructor: the code cannot be followed, {e}"
     s.settle
   | .ok leaves =>

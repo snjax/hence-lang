@@ -75,8 +75,14 @@ def Sym.sizeOf (s : Sym) : W :=
   | none => .lit 0
   | some i => .size (.reply i)
 
-/-- Instructions that push a word and read no operand. -/
-def nullary (s : Sym) : Nat → Option (W × Nat)
+/-- The last call that could move ether, or 0. A static call leaves the contract what it had before. -/
+def Sym.purse (s : Sym) : Nat := (s.sent.find? (!·.static)).elim 0 Sent.id
+
+/-- The journal with the ether of the contract. Code without calls keeps the name that it has. -/
+def Code.purse (c : Code) (s : Sym) : Nat := if c.outside = none then s.outer else s.purse
+
+/-- Instructions that push a word and read no operand. `e` is the journal with the ether of the contract. -/
+def nullary (s : Sym) (e : Nat) : Nat → Option (W × Nat)
   | 0x30 => some (.self,2)
   | 0x33 => some (.caller,2)
   | 0x34 => some (.value,2)
@@ -84,7 +90,7 @@ def nullary (s : Sym) : Nat → Option (W × Nat)
   | 0x38 => some (.size .code,2)
   | 0x3d => some (s.sizeOf,2)
   | 0x42 => some (.time,2)
-  | 0x47 => some (.bal s.outer,5)
+  | 0x47 => some (.bal e,5)
   | 0x58 => if s.pc < modulus then some (.lit s.pc,2) else none
   | 0x59 => if s.flat ∧ 32*words s.mem.size < modulus then some (.lit (32*words s.mem.size),2) else none
   | 0x5f => some (.lit 0,2)
@@ -476,8 +482,15 @@ def symMake (c : Code) (o : Outside) (s : Sym) (value i n : W) (rest : List W) :
     | _, _ => .stuck "symbolic range of initcode"
   else .ask .readOnly
 
+/-- The length of the code that answered last, if it is that of `a`. -/
+def Sym.answerer (s : Sym) (a : W) : Option Nat :=
+  match s.sent with
+  | x :: _ => if x.target = a ∧ x.made = none then some (x.id+1) else none
+  | [] => none
+
 /-- Lean cannot split a match with many more cases than `symSpecial` has. -/
-def symRare (s : Sym) : Nat → List W → Move
+def symRare (c : Code) (s : Sym) : Nat → List W → Move
+  | 0x31, a :: r => if a = .self then .go 2600 0 (s.step (.bal (c.purse s) :: r)) else .stuck "the ether of another account"
   | 0x3e, dst :: src :: n :: r => symAnswer s dst src n r
   | _, _ => .stuck "unsupported instruction or short stack"
 
@@ -513,10 +526,11 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     | none => .go 3 0 (s.step (.fetch .data off :: r))
   | 0x37, dst :: src :: n :: r => symCopy s .data dst src n r
   | 0x39, dst :: src :: n :: r => symCode c s dst src n r
-  | 0x3b, a :: r =>
-    match s.sent with
-    | x :: _ => if x.target = a ∧ x.made = none then .go 100 0 (s.step (.var (x.id+1) :: r)) else .stuck "code of an unknown address"
-    | [] => .stuck "code of an unknown address"
+  | 0x3b, a :: r => match s.answerer a with
+    | some i => .go 100 0 (s.step (.var i :: r))
+    | none => match c.outside with
+      | some _ => .go 2600 0 (s.step (.codeSize s.outer a :: r))
+      | none => .stuck "code of an unknown address"
   | 0x50, _ :: r => .go 2 0 (s.step r)
   | 0x51, off :: r =>
     match s.near off with
@@ -572,7 +586,7 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
   | 0xf3, off :: n :: _ => symHalt s .returned off n
   | 0xfd, off :: n :: _ => symHalt s .reverted off n
   | 0xfe, _ => .stop 0 .fault (.parts [])
-  | n, st => symRare s n st
+  | n, st => symRare c s n st
 
 /-- What a PUSH of `w` bytes puts on the stack. A word that the constructor filled in stays a word of the code. -/
 def Code.pushed (c : Code) (k w : Nat) : W := if c.clear k w then .lit (c.fetch k w) else .word .code k
@@ -587,7 +601,7 @@ def symStep (c : Code) (s : Sym) : Move :=
       | x :: y :: r => .go g 0 (s.step (.mkBin o x y :: r))
       | _ => .stuck "short stack"
     else if op = 0x38 ∧ c.whole = true ∧ c.bytes.size < modulus then .go 2 0 (s.step (.lit c.bytes.size :: s.stack))
-    else if let some (w,g) := nullary s op then .go g 0 (s.step (w :: s.stack))
+    else if let some (w,g) := nullary s (c.purse s) op then .go g 0 (s.step (w :: s.stack))
     else if 0x60 ≤ op ∧ op ≤ 0x7f then
       let w := op-0x5f
       if s.pc+1+w ≤ c.bytes.size ∧ (c.clear (s.pc+1) w = true ∨ w = 32) then

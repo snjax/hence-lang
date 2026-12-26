@@ -32,6 +32,8 @@ inductive W where
   /-- The ether of the owner. Every call and creation begins a new epoch, so an
   old value says nothing about it later. -/
   | bal (epoch : Nat)
+  /-- The length of the code of any account. -/
+  | codeSize (epoch : Nat) (a : W)
   | size (b : Buf)
   | word (b : Buf) (off : Nat)
   /-- 32 bytes at a place that the input itself names. -/
@@ -74,6 +76,9 @@ def Val.tstore (ρ : Val) (e : Nat) : Nat → Nat :=
 
 def Val.balance (ρ : Val) (e : Nat) : Nat := (ρ.world e).ledger.balance ρ.frame.owner
 
+/-- The length of the code of an account. All codes are shorter than a machine word can tell, see `Sound.Sized`. -/
+def Val.codeSize (ρ : Val) (e a : Nat) : Nat := ((ρ.world e).ledger.code (Fin.ofNat _ a)).length % modulus
+
 def Val.buf (ρ : Val) : Buf → EVM.Bytes
   | .data => ρ.frame.data
   | .code => ρ.base.ledger.code ρ.frame.codeAt
@@ -112,6 +117,7 @@ def W.den (ρ : Val) : W → Nat
   | .value => ρ.frame.value
   | .time => ρ.base.ledger.state.timestamp.val
   | .bal e => ρ.balance e
+  | .codeSize e a => ρ.codeSize e (a.den ρ)
   | .size b => (ρ.buf b).length
   | .word b off => read 32 ((ρ.buf b).drop off)
   | .fetch b k => read 32 ((ρ.buf b).drop (k.den ρ))
@@ -196,6 +202,7 @@ theorem W.den_lt {ρ : Val} (h : ρ.WF) (t : W) : t.den ρ < modulus := by
   | value => rw [den]; exact h.value
   | time => rw [den]; exact ρ.base.ledger.state.timestamp.isLt
   | bal => rw [den]; exact h.rich _
+  | codeSize => rw [den]; exact Nat.mod_lt _ (by decide)
   | size => rw [den]; exact h.size _
   | word | fetch => rw [den]; exact read_lt 32 _
   | un => rw [den]; exact Un.eval_lt _ _
@@ -305,7 +312,7 @@ def W.within (n : Nat) : W → Bool
   | .bin _ a b => a.within n && b.within n
   | .mulmod a b m => a.within n && b.within n && m.within n
   | .ite c a b => c.within n && a.within n && b.within n
-  | .sel e k | .tsel e k => e < n && k.within n
+  | .sel e k | .tsel e k | .codeSize e k => e < n && k.within n
   | .hash a => a.within n
   | .cons a b => a.within n && b.within n
   | _ => true
@@ -370,9 +377,9 @@ theorem Agree.both {n : Nat} {ρ σ : Val} (h : Agree n ρ σ) (t : W) (ok : t.w
   | mulmod _ _ _ ha hb hm | ite _ _ _ ha hb hm =>
     simp only [W.within,Bool.and_eq_true] at ok
     simp only [W.den,W.bytes,(ha ok.1.1).1,(hb ok.1.2).1,(hm ok.2).1,and_self]
-  | sel e _ ih | tsel e _ ih =>
+  | sel e _ ih | tsel e _ ih | codeSize e _ ih =>
     simp only [W.within,Bool.and_eq_true,decide_eq_true_eq] at ok
-    simp only [W.den,W.bytes,Val.store,Val.tstore,h.world e ok.1,h.frame,(ih ok.2).1,and_self]
+    simp only [W.den,W.bytes,Val.store,Val.tstore,Val.codeSize,h.world e ok.1,h.frame,(ih ok.2).1,and_self]
   | hash _ ih => simp only [W.den,W.bytes,(ih ok).2,and_self]
   | cons _ _ ha hb =>
     simp only [W.within,Bool.and_eq_true] at ok

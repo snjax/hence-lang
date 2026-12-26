@@ -1,4 +1,4 @@
-import Hence.Core.Spec.Sealed
+import Hence.Core.Spec.Latched
 import Hence.Core.Sound.Calls
 
 /-! What other contracts do while some methods are open leaves the sealed tables alone. -/
@@ -69,9 +69,40 @@ theorem Package.Moves.fixed (h : P.spec.fixed T = true) {now : Nat} {d : Doors} 
   | shut s' a _ ih => rename_i s leaves; exact ih s (leaves s' a)
   | window _ a _ ihm ihr => rename_i s leaves; exact leaves.1.trans (ihm.trans (ihr _ (leaves.2 _ a)))
 
+/-- Behind a closed lock in the storage nothing changes, by calls at any depth, whichever methods are open. -/
+theorem Package.Moves.latched {es : List Spec.Expr} (h : P.spec.latched es T = true) {now : Nat} {d : Doors} {s t : Spec.State}
+    (moves : P.Moves me now d s t) (shut : Spec.Shut es s) : ∀ X ∈ Spec.behind es T, Spec.Same X s t := by
+  have flat : ∀ e ∈ es, e.flat = true := by
+    simp only [Spec.latched,Bool.and_eq_true,List.all_eq_true] at h; exact h.1.1
+  induction moves using Package.Moves.rec
+    (motive_2 := fun f r _ => ∀ s, Spec.Shut es s → (∀ X ∈ Spec.behind es T, f.Leaves X s) →
+      ∀ X ∈ Spec.behind es T, Spec.Same X s r.state) with
+  | refl => exact fun _ _ _ => rfl
+  | @step d s t r c i _ _ _ ihf ihr =>
+    have one := ihf s shut fun X m => by
+      have enter := Spec.latched_leaves h shut c i X m
+      unfold Package.turn
+      split
+      · exact enter
+      · unfold Spec.reenter
+        split
+        · split
+          · exact enter
+          · trivial
+        · trivial
+    exact fun X m => (one X m).trans (ihr (shut.same flat one) X m)
+  | done => rename_i s _ leaves X m; exact leaves X m
+  | shut s' a _ ih => rename_i s shut leaves X m; exact ih s shut (fun X m => leaves X m s' a) X m
+  | window _ a _ ihm ihr =>
+    rename_i s shut leaves X m
+    have here := shut.same flat fun X m => (leaves X m).1
+    have during := ihm here
+    exact (leaves X m).1.trans ((during X m).trans (ihr _ (here.same flat during) (fun X m => (leaves X m).2 _ a) X m))
+
 /-- Sealed tables keep their entries, by calls at any depth. Without a lock everything is open, `receive` included. -/
 theorem Package.Moves.kept {ms : List String} (names : P.Names ms) {now : Nat}
     {s t : Spec.State} (moves : P.Moves me now (P.doors ms) s t) : P.spec.Stills ms s t := by
+  refine ⟨?_,fun es T ok shut => moves.latched ok shut⟩
   intro T ok
   simp only [Spec.sealed,Bool.and_eq_true,List.all_eq_true,Bool.or_eq_true,Bool.not_eq_true'] at ok
   obtain ⟨⟨inside,each⟩,ether⟩ := ok

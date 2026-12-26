@@ -112,7 +112,9 @@ theorem must {P : Package} {init : EVM.Bytes} {need : Nat} (cert : P.Certificate
   | failed why n g walk fails =>
     rw [flow,show P.foreign [] = [] from rfl,List.take_nil] at walk
     cases walk
-    cases fails
+    rcases fails with fails | fails
+    · cases fails
+    · exact fails.elim
   | done r walk exit =>
     rw [flow] at walk
     cases walk

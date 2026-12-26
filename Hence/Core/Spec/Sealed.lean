@@ -105,7 +105,4 @@ def Spec.sealed (p : Spec) (ms : List String) (T : String) : Bool :=
   ms.all r.contains && (p.methods.all fun m => !r.contains m.name || (m.body.during.all r.contains && m.body.spares T)) &&
     (!(p.methods.all (r.contains ·.name)) || p.receive.all (·.body.spares T))
 
-/-- What stays the same between two states while the methods `ms` are open. -/
-def Spec.Stills (p : Spec) (ms : List String) (s t : Spec.State) : Prop := ∀ T, p.sealed ms T = true → Spec.Same T s t
-
 end Hence.Core
