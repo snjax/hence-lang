@@ -341,7 +341,9 @@ def disguised(root):
         + "".join(f"(h.now.n = {i} ∨ " for i in range(1000, 1000 + deep)) + "h.me = h.me" + ")" * deep + " := by repeat (first | exact rfl | apply Or.inr)\n",
         "theorems/Own.lean": "import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from \"Count.hence\"\n"
         # It is printed like the life of the engine.
-        "abbrev Count.spec.Life : Prop := True\ntheorem own : Count.spec.Life := trivial\ntheorem real (h : Life Count.spec) : h.me = h.me := rfl\n"})
+        "abbrev Count.spec.Life : Prop := True\ntheorem own : Count.spec.Life := trivial\ntheorem real (h : Life Count.spec) : h.me = h.me := rfl\n"
+        # This one is honest, and the report cannot know it.
+        "structure Two where\n  p : Hence.Core.Spec\ndef two : Two := ⟨Count.spec⟩\ntheorem field (h : Life two.p) : h.me = h.me := rfl\n"})
     code, found, said = run(root, search=0)
     need(found and not found["errors"], f"disguises: {code}, {said}")
     rows = {(Path(r["file"]).stem, r["name"]): r for r in found["theorems"]}
@@ -369,8 +371,9 @@ def disguised(root):
     need(limit["name"] == "limit" and "q" in limit["says"], f"a theorem behind a word: {limit}")
     need(code == 3 and rows["Macro", "made"]["status"] == "open" and rows["Macro", "made"]["line"] == 7, f"a theorem that a macro has made: {code}, {rows['Macro', 'made']}")
     # A specification without a source, however it is picked. The statement beside it can speak about a real source.
-    need(all(rows["Spec", x]["status"] == "error" and any("no source stands behind it" in e["message"] for e in rows["Spec", x]["errors"])
-             for x in ("written", "chosen", "byChoice", "byEpsilon", "alone")), f"a specification without a source: {[r for k, r in rows.items() if k[0] == 'Spec']}")
+    need(all(rows["Spec", x]["status"] == "error" and any(part in e["message"] for e in rows["Spec", x]["errors"])
+             for x, part in {"written": "no source stands behind it"}.items() | dict.fromkeys(("chosen", "byChoice", "byEpsilon", "alone"), "cannot say which source").items()), f"a specification without a source: {[r for k, r in rows.items() if k[0] == 'Spec']}")
+    need([e["message"] for e in rows["Own", "field"]["errors"]] == [e["message"] for e in rows["Spec", "chosen"]["errors"]], f"the field of a structure: {rows['Own', 'field']}")
     # What the report shows already.
     need(all(named["Visible", x] for x in ("letter", "sign")) and all(gain["Visible", x] for x in ("boundEther", "inFun")), f"what a reader can see: {named}, {gain}")
     print("named: every word that is not the one of the engine")
