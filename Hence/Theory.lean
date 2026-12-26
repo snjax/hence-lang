@@ -11,6 +11,7 @@ import Hence.Core.Theory.Duties
 import Hence.Core.Theory.Within
 import Hence.Core.Theory.Balances
 import Hence.Core.Theory.Counted
+import Hence.Core.Theory.Conserved
 import Hence.Core.Theory.Holdings
 import Hence.Core.Theory.Covered
 import Hence.Core.Theory.Together

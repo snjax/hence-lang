@@ -228,12 +228,15 @@ end Hence.Core.Spec
 namespace Hence.Core.Spec
 
 /-- `gain` sees everything that a call of this method can move: it is a view, or a transfer of an amount as the standard declares it. This is
-    a list of what is allowed. Whatever is not on it, such as `mint`, `approve` or a method that nobody has heard of, is not counted. -/
+    a list of what is allowed. Whatever is not on it, such as `mint`, `approve` or a method that nobody has heard of, is not counted.
+    `Request.conserved` shows that nothing on it is missed. So a view with the name of a transfer is not on it, since it moves nothing, and
+    neither is a transfer of anything but one `uint256`. -/
 def Signature.counted (sig : Signature) : Bool :=
-  sig.plain == sig.name && (sig.view ||
-    sig.name == "transfer" && sig.inputs.map (·.ty == .address) == [true,false] ||
+  let shape := sig.inputs.map fun s => (s.wire,s.count)
+  sig.plain == sig.name && if sig.name == "transfer" then !sig.view && shape == [(.address,none),(.uint 256,none)]
     -- without a result it can be a token whose third argument is a name and no amount
-    sig.name == "transferFrom" && sig.inputs.map (·.ty == .address) == [true,true,false] && !sig.outputs.isEmpty)
+    else if sig.name == "transferFrom" then !sig.view && shape == [(.address,none),(.address,none),(.uint 256,none)] && !sig.outputs.isEmpty
+    else sig.view
 
 /-- The calls in the source that `gain` does not count. For each of them the report has a condition: it does not go to the token. -/
 def uncounted (p : Core.Spec) : List Ask := (asks p).filter (!·.sig.counted)

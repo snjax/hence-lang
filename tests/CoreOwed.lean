@@ -41,3 +41,15 @@ example (s : Nat → Nat) (v : s 0 < 5 ∧ ¬ s 1 = s 2) : (if s 2 = s 1 then 1 
   note_different
   guard_hyp different : ¬ s 2 = s 1
   simp [different]
+
+/-! Ether that goes into a new contract is a gain for a group with this contract. The caller of `leave` owns the purse and can empty it. -/
+hence_import Nest from "core/theorems/ordinary/Nest.hence"
+/--
+error: not proved by induction over the calls
+leave: could not show that this call keeps the statement
+-/
+#guard_msgs in
+theorem nest_pays (h : Life Nest.spec) (G : Group) : h.gain G ether ≤ 0 := by auto_hence
+example (G : Group) (a n : Nat) (m : a ∈ G) : Request.gain G ether (.create "Purse" [] [] n,.returned [a]) = n := by simp [Request.gain,m]
+example (G : Group) (a n : Nat) (m : a ∉ G) : Request.gain G ether (.create "Purse" [] [] n,.returned [a]) = 0 := by simp [Request.gain,m]
+example (G : Group) (n : Nat) : Request.gain G ether (.create "Purse" [] [] n,.failed) = 0 := rfl

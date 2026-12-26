@@ -94,7 +94,7 @@ theorem Request.gain_credit {G : Group} (once : G.Nodup) {token : Address} (some
 theorem Request.gain_other {G : Group} {token : Address} (some_ : token ≠ Spec.ether) {q : Request} (to : q.to ≠ some token) (r : Reply) :
     Request.gain G token (q,r) = 0 := by
   cases q with
-  | create => rfl
+  | create => unfold Request.gain; split <;> simp_all
   | send => simp [Request.gain,some_]
   | call a => have : a ≠ token := fun e => to (congrArg some e); simp [Request.gain,some_,this]
 
@@ -102,7 +102,9 @@ theorem Request.gain_other {G : Group} {token : Address} (some_ : token ≠ Spec
 theorem gainAlone_once {G : Group} {token : Address} {cs : List Call} : gainAlone G.eraseDups token cs = gainAlone G token cs := by
   have each (x : Request × Reply) : Request.gain G.eraseDups token x = Request.gain G token x := by
     obtain ⟨q,r⟩ := x
-    cases q <;> simp only [Request.gain,List.mem_eraseDups]
+    cases q with
+    | create => rcases r with _ | _ | ⟨a,_ | _⟩ <;> simp only [Request.gain,List.mem_eraseDups]
+    | _ => simp only [Request.gain,List.mem_eraseDups]
   simp only [gainAlone,Entered.gain,moved,List.mem_eraseDups,funext each]
 
 /-! ### The token -/

@@ -37,6 +37,8 @@ def Request.gain (G : Group) (token : Address) : Request × Reply → Int
     | "transferFrom", [a,b,n] => (if b ∈ G then (n : Int) else 0) - if a ∈ G then n else 0
     | _, _ => 0 else 0
   | (.send to n,_) => if token = ether ∧ to ∈ G then n else 0
+  -- The new contract gets the ether, and only the reply says where it is. Whoever counts it in the group has gained.
+  | (.create _ _ _ n,.returned [a]) => if token = ether ∧ a ∈ G then n else 0
   | (.create ..,_) => 0
 /-- What the group gets in a call by the caller in `c` with these calls to others and their answers, less what it pays. -/
 def moved (G : Group) (token : Address) (c : Ctx) (asked : List (Request × Reply)) : Int :=
