@@ -291,10 +291,24 @@ def tuned : Amount → Rand Amount
       | 0 => .part p (2*n) d a b | 1 => .part p n (2*d) a b | 2 => .part p n d (a+1) b | 3 => .part p n d a (b+1)
       | 4 => .part p (n + n/10) d a b | 5 => .part p (n - n/10) d a b | 6 => .part p (10*n) d a b | _ => .part p n (10*d) a b
 
+/-- One more move somewhere in the middle, or one that is there already once more. -/
+def longer (s : Setup) (l : Line) : Rand (Array Move) := do
+  let i ← below l.moves.size
+  if ← chance 40 then
+    let some m := l.moves[i]? | return l.moves
+    return l.moves.insertIdx! (min (i + (← below 2)) l.moves.size) m
+  let (_,x) := replay s.arena {l with moves := l.moves.extract 0 i}
+  let some (m,_) ← next s x | return l.moves
+  return l.moves.insertIdx! i m
+
 /-- Changes amounts and keeps what does not lower the score. -/
 def improve (s : Setup) (l : Line) (tries : Nat) : Rand Line := do
   let mut l := l
   for _ in [0:tries] do
+    if l.moves.size < s.arena.longest && (← chance 30) then
+      let (l',_) := replay s.arena {l with moves := ← longer s l}
+      if l'.score > l.score || l'.score = l.score && l'.moves.size ≤ l.moves.size then l := l'
+      continue
     let i ← below l.moves.size
     let some m := l.moves[i]? | break
     let count := m.args.size + 1
