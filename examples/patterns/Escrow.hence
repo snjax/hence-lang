@@ -7,7 +7,8 @@ contract Escrow {
     amount: uint256
     deadline: uint256
   }
-  state count, held: uint256
+  state count: uint256
+  state held: UInt
   invariant sum(Deal.amount) == held
   // Nobody has written into the deals that do not exist yet.
   invariant each d: Deal, count > d || d.amount == 0
