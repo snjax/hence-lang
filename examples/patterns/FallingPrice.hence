@@ -8,9 +8,9 @@ contract FallingPrice {
   // Wei for a whole token of 10^18 units.
   state high, low: UInt
   state begin, length: UInt
-  state left: UInt
+  state lot, sold, left: UInt
   invariant low <= high && high <= 2^96
-  invariant left <= 2^96
+  invariant sold + left == lot && lot <= 2^96
   invariant 0 < length
 
   event Bought(indexed address, UInt, UInt)
@@ -27,6 +27,8 @@ contract FallingPrice {
   external start(amount: UInt) {
     require caller == seller && left == 0 && amount <= 2^96 else "not now"
     receive amount of asset
+    lot = amount
+    sold = 0
     left = amount
     begin = now
   }
@@ -40,11 +42,12 @@ contract FallingPrice {
     let cost = min ? { cost * 10^18 >= amount * price() }
     require cost <= paid else "the price is higher"
     left -= amount
+    sold += amount
     pay amount of asset
     send(seller, cost)
     if paid > cost { send(caller, paid - cost) }
     emit Bought(caller, amount, cost)
   }
 
-  abi { view left, begin }
+  abi { view left, sold, begin }
 }

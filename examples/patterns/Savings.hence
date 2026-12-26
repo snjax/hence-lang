@@ -4,14 +4,16 @@ import "../core/tokens/ERC20.hence"
 contract Savings {
   endpoint Asset using ERC20
   const LIMIT = 10^30
+  // Shares that belong to nobody. They keep the first holder from raising the price against the next one.
+  const VIRTUAL = 10^6
 
   entity Holder(who: address) { shares: UInt }
   state asset: Asset
   state manager: address
   state assets, supply: UInt
   invariant sum(Holder.shares) = supply
-  invariant assets <= LIMIT && supply <= LIMIT
-  invariant nondecreasing((assets + 1) / (supply + 1))
+  invariant assets <= LIMIT && supply <= LIMIT * VIRTUAL
+  invariant nondecreasing((assets + 1) / (supply + VIRTUAL))
 
   event Deposit(indexed address, UInt, UInt)
   event Withdraw(indexed address, UInt, UInt)
@@ -23,9 +25,9 @@ contract Savings {
   }
 
   external deposit(amount: UInt) {
-    let minted = max ? { minted * (assets + 1) <= amount * (supply + 1) }
+    let minted = max ? { minted * (assets + 1) <= amount * (supply + VIRTUAL) }
     require minted > 0 else "too little"
-    require assets + amount <= LIMIT && supply + minted <= LIMIT else "full"
+    require assets + amount <= LIMIT && supply + minted <= LIMIT * VIRTUAL else "full"
     receive amount of asset
     assets += amount
     supply += minted
@@ -35,7 +37,7 @@ contract Savings {
   }
 
   external redeem(units: UInt) {
-    let amount = max ? { amount * (supply + 1) <= units * (assets + 1) }
+    let amount = max ? { amount * (supply + VIRTUAL) <= units * (assets + 1) }
     Holder(caller).shares -= units
     supply -= units
     assets -= amount
@@ -47,8 +49,8 @@ contract Savings {
   // The fee is worth a tenth of the gain at the price after it.
   external gain(amount: UInt) {
     require assets + amount <= LIMIT else "full"
-    let fee = max ? { 10 * fee * (assets + amount + 1) <= amount * (supply + fee + 1) }
-    require supply + fee <= LIMIT else "full"
+    let fee = max ? { 10 * fee * (assets + amount + 1) <= amount * (supply + fee + VIRTUAL) }
+    require supply + fee <= LIMIT * VIRTUAL else "full"
     receive amount of asset
     assets += amount
     supply += fee

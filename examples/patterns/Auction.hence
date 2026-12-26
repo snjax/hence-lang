@@ -12,11 +12,14 @@ contract Auction {
   state lot, reserve, best: UInt
   // The ether that belongs to those who were outbid, and all ether that belongs to somebody.
   state refunds, held: UInt
+  // The tokens that the contract holds.
+  state stock: UInt
   state end: uint256
   state open: bool
   invariant sum(Bidder.refund) = refunds
   invariant refunds + best == held
   invariant held <= 2^128
+  invariant stock == (if open then lot else 0)
 
   event Bid(indexed address, UInt)
   event Sold(indexed address, UInt)
@@ -30,9 +33,10 @@ contract Auction {
   }
 
   external start(length: UInt) {
-    require caller == seller && end == 0 else "already started"
+    require caller == seller && !open && end == 0 else "already started"
     receive lot of asset
     open = true
+    stock += lot
     end = now + length
   }
 
@@ -59,15 +63,15 @@ contract Auction {
     send(caller, me.refund)
   }
 
+  // The seller takes the price like everybody else. So a seller who refuses ether cannot hold back the lot.
   external settle() {
     require open && now >= end else "not over"
     open = false
+    stock -= lot
     best = 0
-    if best == 0 { pay lot of asset to seller } else {
-      pay lot of asset to leader
-      held -= best
-      send(seller, best)
-    }
+    Bidder(seller).refund += best
+    refunds += best
+    pay lot of asset to (if best == 0 then seller else leader)
     emit Sold(leader, best)
   }
 
