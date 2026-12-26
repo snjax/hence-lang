@@ -15,7 +15,7 @@ contract Counter {
 
 ## The grammar
 
-[hence.ebnf](hence.ebnf) is the whole grammar of the language, in the notation that the specification of Go uses. A test compares it with the parser in both directions, so it leaves nothing out. The other pages quote it where the form of a construct needs it.
+[hence.ebnf](hence.ebnf) is the whole grammar of the language, in the notation that the specification of Go uses. A test compares it with the parser in both directions, on all sources of the repository and on thousands of random texts. The other pages quote it where the form of a construct needs it.
 
 A rule gives a name to a form. Quotes surround what stands in the source, `[ ]` can be left out, `{ }` can be repeated or left out, and `|` separates choices:
 
