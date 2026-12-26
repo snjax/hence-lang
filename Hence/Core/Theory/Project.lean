@@ -12,8 +12,8 @@ register_option hence.folder : String := {
   defValue := ""
   descr := "The folder from which `hence_import` finds its sources. Without it that of the file." }
 
-/-- A source with everything that it imports, as one text. The message tells the program which files it has to compare
-before it uses the compiled file again. -/
+/-- A source with everything that it imports, as one text. The first message tells the program which files it has to compare
+before it uses the compiled file again, and the second in which file a line of this text stands. -/
 def source (name : Ident) (file : TSyntax `str) : CommandElabM (String × Core.Spec) := do
   let given := hence.folder.get (← getOptions)
   let own := (System.FilePath.mk (← getFileName)).parent.getD "."
@@ -28,6 +28,8 @@ def source (name : Ident) (file : TSyntax `str) : CommandElabM (String × Core.S
   | .error (f,line,why) => throwErrorAt file "{away f}, line {line}: {why}"
   | .ok (spec,joined) =>
     logInfoAt name m!"hence-source {row.compress}"
+    let parts := joined.parts.map fun (f,lines) => Json.arr #[away f,lines]
+    logInfoAt name m!"hence-lines {(Json.mkObj [("contract",spec.name),("parts",.arr parts.toArray)]).compress}"
     return (joined.text,spec)
 
 /-- The last command of every file that scripts/core_theorem.py compiles. It says where the theorems stand, and writes the module.

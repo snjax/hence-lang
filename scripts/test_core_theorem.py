@@ -205,9 +205,20 @@ def complete(root):
                  "theorems/deep/Two.lean": "import theorems.One\ntheorem two : 2 = 2 := rfl\n"})
     shutil.copy(ROOT / "examples/auto/Count.hence", root)
     code, found, said = run(root)
-    need(code == 0 and found["status"] == "proved" and len(found["theorems"]) == 3, f"a finished project: {code}, {said}")
+    need(code == 0 and found["status"] == "proved" and len(found["theorems"]) == 4, f"a finished project: {code}, {said}")
     code, found, said = run(root / "theorems/deep/Two.lean")
     need(code == 0 and [r["name"] for r in found["theorems"]] == ["two"], f"one file of a project: {code}, {said}")
+
+
+def joined(root):
+    """A counterexample names the file and the line, also if the source imports another one."""
+    write(root, {"Twice.hence": 'import "parts/Count.hence"\n\ncontract Twice {\n  state total: uint256\n\n  external add(n: uint256) { total += n }\n}\n',
+                 "parts/Count.hence": (ROOT / "examples/auto/Count.hence").read_text(),
+                 "theorems/Small.lean": 'import Hence.Theory\nopen Hence.Core Spec\nhence_import Twice from "../Twice.hence"\n'
+                                        "theorem small (h : Life Twice.spec) : h.now.total < 7 := by sorry\n"})
+    code, found, said = run(root, search=20)
+    text = found["theorems"][0]["counterexample"]["text"]
+    need(code == 3 and "Alice calls add(n = 7)  (../Twice.hence, line 6)" in text, f"the line of a call: {said}")
 
 
 def functions(root):
@@ -282,7 +293,7 @@ def main():
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="theorem-") as tmp:
         tmp = Path(tmp)
-        for name, test in dict(honest=honest, complete=complete, functions=functions, forged=forged, unreadable=unreadable).items():
+        for name, test in dict(honest=honest, complete=complete, joined=joined, functions=functions, forged=forged, unreadable=unreadable).items():
             test(tmp / name)
             print(f"{name}: passed", flush=True)
         packages(tmp / "honest")

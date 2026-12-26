@@ -254,6 +254,21 @@ def messages_of(out):
     return found
 
 
+def told(project, x, found, contract):
+    """The text of a counterexample. Lean counts the lines of a source with everything that it imports as one text."""
+    rows = [json.loads(m["data"].removeprefix("hence-lines ")) for y in [x, *project.order] for m in y.messages if m["data"].startswith("hence-lines ")]
+    parts = next((r["parts"] for r in rows if r["contract"] == contract), [])
+
+    def place(m):
+        line = int(m[1])
+        for file, count in parts:
+            if line <= count:
+                return f"({file}, line {line})"
+            line -= count
+        return m[0]
+    return re.sub(r"\(line (\d+)\)$", place, found, flags=re.M) if len(parts) > 1 else found
+
+
 def compiled(project, x):
     """Compile a file, or take what is there if nothing has changed."""
     below = [project.module(n) for n in x.imports]
@@ -467,7 +482,8 @@ def check(project, packages, limit, clock, jobs, seconds):
                           for w in r["waits"] if (w["module"], w["name"]) in places],
                    axioms=r["axioms"], native=r["native"], solvers=r["solvers"], packages=[])
         if status == "false":
-            row["counterexample"] = tried.get("counterexample", {}) | {"text": tried.get("text", ""), "needs": tried.get("needs", "")}
+            broken = tried.get("counterexample", {})
+            row["counterexample"] = broken | {"text": told(project, module, tried.get("text", ""), broken.get("contract")), "needs": tried.get("needs", "")}
         if status == "proved":
             row["premises"] = {k: v for k, v in tried.items() if k in ("met", "text", "why")}
         else:
