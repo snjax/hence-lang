@@ -822,7 +822,7 @@ theorem Forward.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.pack
 
 /-- Every contract of a closed group has a life that tells what has happened to it. -/
 theorem Certificate.tells (cert : Certificate cs) (traced : C.package.spec.traced = true) {j : State} {l : List Deed} {w : Chain}
-    (past : Forward cs asked ⟨j,[]⟩ l w) (safe : ¬ Collides H (width cs) asked) {G : Group} (closed : Closed asked l G) (mem : (a,C) ∈ w.ours)
+    (past : Forward cs asked ⟨j,[]⟩ l w) (safe : ¬ Collides H (risk cs) asked) {G : Group} (closed : Closed asked l G) (mem : (a,C) ∈ w.ours)
     (inside : G a C) {g : List Lasted} (kept : past.Keeps a g) :
     ∃ h : Spec.Life C.package.spec, h.me = a.val ∧ C.package.At asked (account a w.state) (.idle h.state) ∧ C.package.Tells asked h g := by
   -- The history begins with no contract.

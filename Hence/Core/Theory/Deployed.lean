@@ -26,7 +26,7 @@ def Package.Obeys (P : Package) (init : Bytes) (need : Nat) (others : List (Stri
     (Φ : Spec.Life P.spec → Prop) : Prop :=
   ∀ [H : Hash] (asked : List Bytes) (j : State) (log : List Open.Deed) (w : Open.Chain),
     let family := P.alone init need ++ others.map Prod.snd
-    ∀ past : Open.Forward family asked ⟨j,[]⟩ log w, ¬ Collides H (Open.width family) asked →
+    ∀ past : Open.Forward family asked ⟨j,[]⟩ log w, ¬ Collides H (Open.risk family) asked →
     ∀ G, Open.Closed asked log G → ∀ a C, (a,C) ∈ w.ours → G a C → C.package = P → ∀ kept, past.Keeps a kept →
       ∃ l : Spec.Life P.spec, l.me = a.val ∧ P.At asked (account a w.state) (.idle l.state) ∧ P.Tells asked l kept ∧ Φ l
 
