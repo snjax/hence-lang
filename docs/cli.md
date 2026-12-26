@@ -47,6 +47,7 @@ The report lists the most gas that each method needs, the reasons to revert that
 | Option | Effect |
 | --- | --- |
 | `--runs N` | The number of calls that you expect for each deployment. A small number gives short code, and a large one cheap calls |
+| `--apart` | Gives each field a storage slot of its own. By default small fields can share a slot, and if a proof stays open that way, `build` starts again with a slot for each field. For a long contract of which you know this already, the option saves the first attempt. It holds for this contract and not for those that it creates |
 | `--library ADDRESS` | Moves shared mathematics to a second contract at this address. The folder `library` in the package holds its code |
 | `--example JSON` | A creation that succeeds, if the search finds none, such as `{"arguments": [1, 2], "value": 0, "sender": 5, "time": 1800000000}`. See [State](reference/state.md#a-contract-that-can-exist) |
 | `--callee SOURCE PACKAGE` | The package of another contract. You need it once for each contract that the source calls as `certified` or replaces, and for those that these need in turn. For a contract that the source creates it is optional, because `build` makes that package itself |
@@ -62,7 +63,7 @@ The report lists the most gas that each method needs, the reasons to revert that
 
 `hence verify SOURCE PACKAGE` proves everything again and trusts nothing in the package. Supply the source that you reviewed yourself, since the command reads the expected behavior from that file alone. The copy in the package could describe another contract. Even a changed space makes `verify` refuse the package.
 
-It takes the options of `build`, except `--runs`, `--library` and `--example`, which the package keeps. `--callee`, `--clock` and `--block-gas-limit` are a part of what is proved. Give the same callees as for `build`. The code can rely on `--clock`, so give a package that was built with it the same number or a lower one. Choose the limits that you rely on.
+It takes the options of `build`, except `--runs`, `--apart`, `--library` and `--example`, which the package keeps. `--callee`, `--clock` and `--block-gas-limit` are a part of what is proved. Give the same callees as for `build`. The code can rely on `--clock`, so give a package that was built with it the same number or a lower one. Choose the limits that you rely on.
 
 A script that has to be sure asks for both, exit code 0 and `"status": "verified"` in the output of `--json`:
 
@@ -167,7 +168,7 @@ With `--json` a report goes to the standard output, and the progress to the stan
 | `uncalled` | A sentence about the methods for which no successful call was found, or null |
 | `example`, `creations` | A creation that succeeds, and which creations the theorem covers |
 | `idle`, `idleAfterUpgrade` | The most gas of a call that no method answers |
-| `storage` | The bound for the probability that two entries of the storage share a slot. `shared` lists the fields that the compiler has put into one slot. `apart` is there only if a proof stays open where fields share a slot: it lists these methods, and each field has a slot of its own |
+| `storage` | The bound for the probability that two entries of the storage share a slot. `shared` lists the fields that the compiler has put into one slot. `apart` is there only if a proof stays open where fields share a slot: it lists these methods, and each field has a slot of its own. `asked` is there only after a build with `--apart`. The report of `verify` has neither of the two |
 | `computed` | Fields without a slot, whose value an invariant gives: an equation, or a `sum` whose total nothing else reads |
 | `unobserved` | Fields that the contract stores although no result, event, condition or call depends on them, each with the lines of the invariants that mention it. Only a hint: such a field costs gas, but it can be there for its invariant, as a total that guards a sum. The build doesn't see the statements of a project, so a field that only a statement mentions is listed too. If it is the total of a `sum` and has its slot only because of the limit of its type, `limit` is the line of a write that has to revert there, and otherwise `null`: as a `UInt` it would need no slot. That a method refuses at the limit of the type does not count, and neither does reading the storage from outside. A contract with upgrades has none, because its next version may read the field |
 | `callees`, `libraries` | The other contracts of the proof with their hashes |

@@ -29,10 +29,11 @@ contract that SOURCE calls as `certified` or creates, directly or through anothe
 callee. The driver verifies each PACKAGE against its SOURCE with the same limits.
 verify also accepts --first to stop at the first open condition. Both accept
 --tactics interpreted, which is several times slower. By default Lean loads a
-library of the engine's tactics. build takes two
+library of the engine's tactics. build takes three
 options that change the code but not the claim. --runs N sets how many calls are
 expected per deployment. --library ADDRESS moves shared mathematics to a second
-contract, whose files are in PACKAGE/library.
+contract, whose files are in PACKAGE/library. --apart gives each field a storage slot
+of its own.
 
 If SOURCE imports other files, the package holds one text: every file behind the
 files it imports, as `core_spec.lean --source` prints it. All hashes of a source
@@ -169,6 +170,9 @@ alone cannot exclude. untrusted/core_cases.py compares both with the source.
 
 "variants" lists further options of build, each for another package of the same
 source. It must meet the same expectations with other bytes.
+
+"apart": true builds every package of the case with --apart, for a contract whose proof
+stays open where fields share a slot.
 
 "upgradeable" and "upgrade" repeat what the report has to say there, without the
 gas and the text. An edit with the expectation "upgrade" leaves both versions correct and only
@@ -310,7 +314,8 @@ def load(path=MANIFEST):
                  f"{case['source']}: state the least gas of some methods")
             for expect in ("stale", "undeclared"):
                 need(any(e["expect"] == expect for e in case["edits"]), f"{case['source']}: no {expect} control")
-            need(type(case.get("long", False)) is bool, f"{case['source']}: long must be true or false")
+            for name in "long", "apart":
+                need(type(case.get(name, False)) is bool, f"{case['source']}: {name} must be true or false")
             need(not case.get("long") or not case.keys() & {"upgradeable", "upgrade"}, f"{case['source']}: a contract with upgrades is always checked as a whole")
             for item in case["edits"]:
                 need(item["expect"] in ("stale", "undeclared", "refused", "upgrade"), f"{item['name']}: unknown expectation")
@@ -408,10 +413,12 @@ def consent(driver, *args):
 def same(said, report):
     """Two runs must prove the same theorem. The paths of a method are proved in parallel, so the proofs
     can use other answers of the solver. Lean numbers native evaluations as it declares them, also in
-    parallel. So their names count without the numbers at the end, each as often as it occurs."""
+    parallel. So their names count without the numbers at the end, each as often as it occurs.
+    Only build knows why no fields share a slot."""
     def fixed(data):
         native = sorted(re.sub(r"(_\d+)+$", "", name) for name in data["native"])
-        return data | {"tactics": None, "solvers": None, "native": native}
+        storage = {k: v for k, v in data["storage"].items() if k not in ("apart", "asked")}
+        return data | {"tactics": None, "solvers": None, "native": native, "storage": storage}
     return fixed(said) == fixed(report)
 
 
@@ -914,7 +921,7 @@ class Packages:
                 # Verification must not depend on the directory that produced the package.
                 with TemporaryDirectory(dir=self.folder, prefix="built-") as tmp:
                     built = Path(tmp) / "package"
-                    said = self.accept(source, built, *limits, *linked)
+                    said = self.accept(source, built, *limits, *linked, *layout(self.cases[source]))
                     built.rename(self.folder / folder)
                 self.rows[key] = dict(source=source, clock=clock, folder=folder, files=content(self.folder / folder), report=said)
             return self.rows[key]
@@ -939,6 +946,11 @@ class Packages:
         told = self.list.read_bytes() if self.stored else json.dumps(
             {key: digests(self.folder / row["folder"]) for key, row in self.rows.items()}, sort_keys=True).encode()
         return sha256(told).hexdigest()[:16]
+
+
+def layout(case):
+    """The option of build that a case names for its storage."""
+    return ("--apart",) if case.get("apart") else ()
 
 
 class Drafts(Packages):
@@ -998,7 +1010,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
         linked = (*option, *flags(others))
 
         if first and part:
-            consent(driver, "build", source, root / "built", *linked, "--part", "{}/{}".format(*part))
+            consent(driver, "build", source, root / "built", *linked, *layout(case), "--part", "{}/{}".format(*part))
             return ["the paths"], 1
         package = root / "package"
         said = packages.copy(case["source"], case.get("clock"), package)
@@ -1043,14 +1055,14 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
         def undeclared(item, changed, folder):
             # A correct package with correct hints for a contract that reverts more often.
             only = ("--only", item["method"]) if long else ()
-            (consent if long else accept)(driver, "build", changed, folder, *linked, *only)
+            (consent if long else accept)(driver, "build", changed, folder, *linked, *layout(case), *only)
             need(read_hex(folder / "runtime.hex") != runtime, f"'{item['name']}' did not change the code")
             (folder / "source.hence").write_text(joined(source))
             reject(driver, item["name"], "verify", source, folder, *linked, "--first", *FAST, *only,
                    reasons={"condition"}, methods=[item["method"]], short=item["method"] if long else "")
 
         def refused(item, changed, folder):
-            reject(driver, item["name"], "build", changed, folder, *linked,
+            reject(driver, item["name"], "build", changed, folder, *linked, *layout(case),
                    reasons=REASONS - {"unsupported", "callee"})
             need(not folder.exists(), f"'{item['name']}' left a package behind")
 
@@ -1175,7 +1187,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
             @once
             def made():
                 # Only build knows the option. The package has to say the rest.
-                said = accept(driver, "build", source, folder, *linked, *(x for k, v in row.items() for x in (f"--{k}", v)))
+                said = accept(driver, "build", source, folder, *linked, *layout(case), *(x for k, v in row.items() for x in (f"--{k}", v)))
                 need((folder / "library").exists() == ("library" in row), f"{name} has the wrong files")
                 return said, read_hex(folder / "runtime.hex")
 

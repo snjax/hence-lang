@@ -39,6 +39,8 @@ def slots(found):
         yield f"Fields that share a slot: {'; '.join(map(', '.join, storage['shared']))}."
     if found["upgradeable"] or found["upgrade"]:
         yield "Each field has a slot of its own, since an upgrade cannot take over shared slots yet."
+    elif storage.get("asked"):
+        yield "Each field has a slot of its own, because the build was told so with --apart."
     elif "apart" in storage:
         yield f"Each field has a slot of its own. Where fields share a slot, a proof stays open: {', '.join(storage['apart']) or 'not in a method'}."
 

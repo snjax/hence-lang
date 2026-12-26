@@ -3,9 +3,10 @@
     python3 -B scripts/test_core_apart.py
 
 If a proof stays open and there is no example against the source, the driver gives each field a slot of its own and proves that
-code. Here the proofs are replaced by answers, so the test does not depend on what the prover can do today.
+code. With --apart it does so at once. Here the proofs are replaced by answers, so the tests do not depend on what the prover can
+do today, except the one that proves both codes of a contract.
 """
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 import os
@@ -14,12 +15,14 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT)]
 import core
 import core_explain
 import core_solvers
+from backend.core import codegen
 
 SHARED = """contract Shared {
   state total: uint128
@@ -28,6 +31,22 @@ SHARED = """contract Shared {
     require total + n < 2^128
     total += n
     last = now
+  }
+}
+"""
+CHOICES = """contract Choices {
+  state free: uint64
+  state used: uint64
+  state last: uint64
+  state who: address
+  invariant free + used == 100
+  constructor() { free = 100 }
+  external take(n: uint64) {
+    require n <= free
+    free -= n
+    used += n
+    last = now
+    who = caller
   }
 }
 """
@@ -70,7 +89,7 @@ OPEN = dict(line=None, path="", assumptions=[], goal="open")
 
 
 class Apart(unittest.TestCase):
-    def build(self, source, *answers):
+    def build(self, source, *answers, **options):
         """What comes out, the storage of each code that was to be proved, and what the user was told."""
         tried, answers = [], list(answers)
 
@@ -90,7 +109,7 @@ class Apart(unittest.TestCase):
                 path, package = Path(tmp) / "C.hence", Path(tmp) / "package"
                 path.write_text(source)
                 try:
-                    self.report = core.build(path, package, core.BLOCK)
+                    self.report = core.build(path, package, core.BLOCK, **options)
                     places = json.loads((package / "hints.json").read_text())["places"]
                     out = "shared" if any(p.get("shift") for p in places.values()) else "apart"
                 except core.Rejected as exc:
@@ -110,6 +129,47 @@ class Apart(unittest.TestCase):
         self.assertEqual((out, tried), ("apart", [True, False]))
         self.assertIn("a slot of its own", said)
         self.assertEqual(self.report["storage"], {"apart": ["put(uint128)"]})
+
+    def test_the_option_gives_each_field_a_slot_at_once(self):
+        self.assertEqual(self.build(SHARED, None, apart=True), ("apart", [False], ""))
+        self.assertEqual(self.report["storage"], {"asked": True})
+        self.assertEqual(self.build(SHARED, [{"goal": "first"}], apart=True), ("first", [False], ""))
+
+    def test_the_option_holds_for_every_code_that_the_compiler_tries(self):
+        tried, real = [], codegen.Build.__init__
+
+        def started(build, *args, **more):
+            real(build, *args, **more)
+            tried.append(any(f.shift for p in build.places.values() for f in p.fields))
+        with patch.object(codegen.Build, "__init__", started):
+            for runs in None, 1, 10**6:
+                for apart in False, True:
+                    tried.clear()
+                    self.assertEqual(self.build(CHOICES, None, runs=runs, apart=apart)[:2], ("apart", [False]) if apart else ("shared", [True]))
+                    self.assertGreater(len(tried), 1)
+                    self.assertEqual(any(tried), not apart)
+
+    def test_both_codes_are_proved(self):
+        """This one asks Lean. The package keeps the choice, and `verify` finds the places in it."""
+        def run(action, package, *options):
+            said = StringIO()
+            with redirect_stdout(said):
+                self.assertEqual(core.main([action, str(source), str(package), *options]), 0, said.getvalue())
+            report = json.loads(said.getvalue())
+            self.assertEqual(report["status"], "verified")
+            return report, " ".join(core_explain.slots(report))
+        with TemporaryDirectory() as tmp:
+            source, one, two = (Path(tmp) / x for x in ("Shared.hence", "one", "two"))
+            source.write_text(SHARED)
+            together, apart = "Fields that share a slot: total, last.", "Each field has a slot of its own, because the build was told so with --apart."
+            self.assertEqual(run("build", one)[1], together)
+            self.assertEqual(run("build", two, "--apart")[1], apart)
+            self.assertNotEqual(*((x / "runtime.hex").read_text() for x in (one, two)))
+            report, said = run("verify", two)
+            self.assertEqual((report["storage"]["shared"], said), ([], ""))
+            with redirect_stderr(StringIO()) as said, self.assertRaises(SystemExit):
+                core.main(["verify", str(source), str(two), "--apart"])
+            self.assertIn("--apart is for build, the package keeps it", said.getvalue())
 
     def test_an_example_against_the_source_ends_the_build(self):
         out, tried, said = self.build(SHARED, [{}, {"goal": "wrong", "example": {"call": []}}])
@@ -176,6 +236,7 @@ class Apart(unittest.TestCase):
         said = lambda storage, **more: " ".join(core_explain.slots({"storage": storage, "upgradeable": None, "upgrade": None} | more))
         self.assertEqual(said({"shared": [["low", "high"]]}), "Fields that share a slot: low, high.")
         self.assertIn("a proof stays open: put(uint128)", said({"shared": [], "apart": ["put(uint128)"]}))
+        self.assertIn("told so with --apart", said({"shared": [], "asked": True}))
         for key in ("upgradeable", "upgrade"):
             self.assertIn("an upgrade cannot take over shared slots yet", said({"shared": []}, **{key: {"method": "next()"}}))
         self.assertEqual(said({"shared": []}), "")

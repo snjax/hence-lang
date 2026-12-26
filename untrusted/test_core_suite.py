@@ -49,6 +49,7 @@ parser.add_argument("--callee", type=Path, nargs=2, action="append", default=[])
 parser.add_argument("--first", action="store_true")
 parser.add_argument("--tactics")
 parser.add_argument("--runs", type=int)
+parser.add_argument("--apart", action="store_true")
 parser.add_argument("--library", type=lambda x: int(x, 16))
 parser.add_argument("--since", type=Path)
 parser.add_argument("--only")
@@ -139,6 +140,8 @@ choice = b"" if runs is None else bytes([0x5b] * runs)
 if place is not None:
     choice += bytes.fromhex("73") + place.to_bytes(20) + bytes.fromhex("fa600057")
 creation, runtime = compile(source, [known[c][0] for c in values(source, "creates") if c in known], choice)
+if FAULT == "crowded" and args.action == "build" and not args.apart:
+    raise SystemExit("this contract is only proved with a slot for each field")
 if args.action == "build":
     package.mkdir()
     if place is not None:
@@ -237,9 +240,12 @@ if FAULT == "unbound":
 asks = dict(asks=dict(signature="spend(uint256)", arguments=[1]) if FAULT != "silent-library" else None) if libraries else {{}}
 changed = dict({{"narrow": dict(histories="transactions"), "empty": dict(example=None), "any-creation": dict(creations=""),
                  "no-clock": dict(clock=None), "axiom": dict(axioms=["sorryAx"]), "unexplained": dict(uncalled=None)}}.get(FAULT, dict(example=dict(arguments=[], value=0, time=0, sender=1) | asks)))
-finish(0, **(report(source.encode(), creation, runtime, limit, rows[0], rows[1:], clock=args.clock, callees=bound, premises=premises,
-                    libraries=libraries, deployment=deployment, solvers=["an answer for " + args.action],
-                    tactics=None if FAULT == "unnamed-tactics" and args.action == "verify" else args.tactics or "compiled") | changed))
+said = report(source.encode(), creation, runtime, limit, rows[0], rows[1:], clock=args.clock, callees=bound, premises=premises,
+              libraries=libraries, deployment=deployment, solvers=["an answer for " + args.action],
+              tactics=None if FAULT == "unnamed-tactics" and args.action == "verify" else args.tactics or "compiled") | changed
+if args.apart:
+    said["storage"]["asked"] = True
+finish(0, **said)
 '''
 # Proves a claim if the source credits `give` and the claim says so.
 PROVER = '''
@@ -807,6 +813,17 @@ class Gate(unittest.TestCase):
         self.run_suite()
         self.case["gasBelow"]["spend(uint256)"] = 50_000
         with self.assertRaisesRegex(core_suite.Failure, "the target is below 50000"):
+            self.run_suite()
+
+    def test_a_slot_for_each_field(self):
+        """The option goes to every build of the case. Only build says that it was used, and that is no difference."""
+        self.case["apart"] = True
+        self.run_suite("crowded")
+        del self.case["apart"]
+        with self.assertRaisesRegex(core_suite.Failure, "build ended with an error"):
+            self.run_suite("crowded")
+        self.case["apart"] = "yes"
+        with self.assertRaisesRegex(core_suite.Failure, "apart must be true or false"):
             self.run_suite()
 
     def test_clock(self):

@@ -1429,7 +1429,7 @@ def limits(parser, args):
         parser.error("--block-gas-limit is a number from 21000, which is the least that a transaction costs, to 2^32")
 
 
-def build(source, package, limit, callees=(), first=False, clock=None, runs=None, address=None, example=None, scope=None):
+def build(source, package, limit, callees=(), first=False, clock=None, runs=None, address=None, example=None, scope=None, apart=False):
     if os.path.lexists(package):    # also a link that leads nowhere
         raise FileExistsError(f"{package} exists")
     package.parent.mkdir(parents=True, exist_ok=True)
@@ -1437,7 +1437,7 @@ def build(source, package, limit, callees=(), first=False, clock=None, runs=None
         folder = Path(tmp) / "package"
         folder.mkdir()
         try:
-            report = made(source, folder, limit, callees, first, clock, runs, address, example, scope)
+            report = made(source, folder, limit, callees, first, clock, runs, address, example, scope, apart)
         except Partial:
             stored(folder, package)
             raise
@@ -1518,8 +1518,8 @@ def crowded(out, exc):
     return shares and not exc.short and not any(row.get("example") for row in exc.open)
 
 
-def made(source, folder, limit, callees, first, clock, runs, address, example, scope):
-    """Fills the empty FOLDER with the package of SOURCE and verifies it."""
+def made(source, folder, limit, callees, first, clock, runs, address, example, scope, apart=False):
+    """Fills the empty FOLDER with the package of SOURCE and verifies it. With APART no fields share a storage slot."""
     from backend.core import codegen, ir, placement
     version = json.loads(specification(source.resolve(), "--version"))
     spec = version["host"]
@@ -1553,7 +1553,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
                 rejected.open = [dict(method=m["signature"], goal=f"the compiler finds no gas bound: {m['gas'].get('why')}") for m in endless]
                 raise rejected
             return made
-        out, second, text = compiled(True)
+        out, second, text = compiled(not apart)
     except ir.IRError as exc:
         rejected = Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc))
         placed(rejected.open, version["files"])
@@ -1579,10 +1579,13 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
                 plain = compiled(False)
             except (ir.IRError, Rejected):
                 raise exc from None
-            print(f"{spec['name']}: a proof stays open where fields share a slot. Each field gets a slot of its own now", file=sys.stderr, flush=True)
+            print(f"{spec['name']}: a proof stays open where fields share a slot. Each field gets a slot of its own now, "
+                  "which --apart does at once", file=sys.stderr, flush=True)
             hints = written(folder, *plain, example)
             report = verify(source, folder, limit, callees, first, clock, scope, search=True)
             report["storage"]["apart"] = sorted({row["method"] for row in exc.open if row.get("method")})
+        if apart:
+            report["storage"]["asked"] = True
     except Rejected as exc:
         file, line = home(version["files"], spec["constructor"]["line"])
         for row in exc.open:
@@ -1653,6 +1656,8 @@ def main(argv=None, command=None):
                         help="how much memory Lean may use for a proof (default: what is free, but at least three quarters of the whole)")
     parser.add_argument("--runs", type=int, metavar="N",
                         help="build: calls expected per deployment, few for short code and many for cheap calls")
+    parser.add_argument("--apart", action="store_true",
+                        help="build: a storage slot for each field, for a long contract whose proof stays open where fields share a slot")
     parser.add_argument("--library", type=address, metavar="ADDRESS",
                         help="build: place shared mathematics in a library at this address")
     parser.add_argument("--example", type=sample, metavar="JSON",
@@ -1673,6 +1678,8 @@ def main(argv=None, command=None):
         parser.error("--example is for build, the package keeps it")
     if args.runs is not None and (args.action != "build" or args.runs < 1):
         parser.error("--runs is a positive number for build")
+    if args.apart and args.action != "build":
+        parser.error("--apart is for build, the package keeps it")
     if args.jobs is not None and not 1 <= args.jobs <= 64:
         parser.error("--jobs is a number from 1 to 64")
     if args.memory is not None and not 3 <= args.memory <= 4096:
@@ -1695,7 +1702,7 @@ def main(argv=None, command=None):
         tactics(args.tactics or "compiled", name, make)
         scope = Scope(earlier(since, args.package) if since else b"", only or "", part or ()) if since or only or part else None
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first, args.clock
-        report = build(*shared, args.runs, args.library, args.example, scope) if args.action == "build" else verify(*shared, scope)
+        report = build(*shared, args.runs, args.library, args.example, scope, args.apart) if args.action == "build" else verify(*shared, scope)
     except KeyboardInterrupt as exc:
         print(f"{name}: {str(exc) or 'stopped'}", file=sys.stderr)
         return 130

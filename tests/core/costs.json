@@ -42,6 +42,7 @@
    "examples/core/CurveLP.hence"
   ],
   "clock": 64,
+  "apart": true,
   "paths": {
    "2.12/33 get_dy(int128,int128,uint256), revert": 46781,
    "3.3/48 exchange(int128,int128,uint256,uint256), revert": 29667,
