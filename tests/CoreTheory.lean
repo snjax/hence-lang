@@ -40,6 +40,12 @@ theorem mint_takes_assets {a b : Ledger.State} {c : Spec.Ctx} {name : String} {d
   | mint h => simp only [Ledger.mint] at h; omega
   | _ => simp at called
 
+/-- A step with the name of its method written out is a step of this method only. -/
+theorem mint_takes_assets' {a b : Ledger.State} {c : Spec.Ctx} {did : List (Spec.Asked Ledger.State)}
+    (step : Ledger.Step a c "mint" did b) : a.assets ≤ b.assets := by
+  each_step step
+  omega
+
 /-- No sequence of calls raises the reserve. The claim is about one call, the theorem about all sequences. -/
 theorem reserve_never_rises {a b : Claim.State} {ts : List Claim.model.Turn} (h : Claim.model.History a ts b) :
     b.reserve ≤ a.reserve := by
@@ -65,7 +71,7 @@ theorem same_asset (h : Spec.Life Flash.spec) : h.now.asset = h.start.asset := b
 
 open Lean in
 #eval show CoreM Unit from do
-  for t in [``no_units_no_assets,``mint_takes_assets,``reserve_never_rises,``deposits_raise_the_level,``same_asset] do
+  for t in [``no_units_no_assets,``mint_takes_assets,``mint_takes_assets',``reserve_never_rises,``deposits_raise_the_level,``same_asset] do
     for a in ← collectAxioms t do
       unless [``propext,``Classical.choice,``Quot.sound].contains a || (a.toString.splitOn "native_decide").length > 1 do
         throwError "{t} rests on {a}"

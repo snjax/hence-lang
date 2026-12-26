@@ -102,8 +102,24 @@ elab "each_step " h:ident : tactic => withMainContext do
   let some (.inductInfo info) := env.find? step | throwError "each_step: {t} is no step of an imported contract"
   let names ← info.ctors.toArray.mapM fun n => do
     forallTelescope (← getConstInfo n).type fun xs _ => return {explicit := true,varNames := ← (xs.toList.drop info.numParams).mapM fun x => x.fvarId!.getUserName : AltVarNames}
+  -- A name that is written out, as in `Step a c "deposit" did b`, leaves one method.
+  let written := args.filter (·.isStringLit)
+  let (moved,_,g) ← g.generalizeHyp (written.map fun e => {expr := e,hName? := some `called}) #[h]
+  let h := (moved.get h).fvarId!
   let mut goals := []
   for s in ← g.cases h names do
+    let (other,g) ← s.mvarId.withContext do
+      let mut g := s.mvarId
+      for d in ← getLCtx do
+        if let some (_,.lit (.strVal x),.lit (.strVal y)) := (← instantiateMVars d.type).eq? then
+          if written.any (fun e => e == .lit (.strVal x) || e == .lit (.strVal y)) && d.userName.eraseMacroScopes == `called then
+            if x == y then g ← g.tryClear d.fvarId
+            else
+              g.assign (← mkAbsurd (← g.getType) d.toExpr (← mkDecideProof (← mkAppM ``Not #[← inferType d.toExpr])))
+              return (true,g)
+      return (false,g)
+    if other then continue
+    let s := {s with mvarId := g}
     let some rel := s.fields.back? | throwError "each_step: unexpected form of {t}"
     let last := s.subst.apply args.back!
     goals := goals ++ (← openStep s.mvarId rel.fvarId! last)
