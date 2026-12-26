@@ -33,7 +33,7 @@ CODE = ROOT / ".lake/build/ir"
 FOLDER = ROOT / ".lake/build/native"
 # Everything that scripts/core.py, scripts/core_property.py and scripts/core_theorem.py import, and the commands of a file with theorems.
 ROOTS = ("Hence.Core.Certify", "Hence.Core.Spec.Import", "Hence.Core.Spec.Prove", "Hence.Core.Spec.Carry",
-         "Hence.Core.Theory.Import", "Hence.Core.Theory.Project", "Hence.Core.Theory.Audit", "Hence.Core.Refute.Command")
+         "Hence.Theory", "Hence.Core.Theory.Audit", "Hence.Core.Theory.Refuted")
 OPTIONS = "-O3", "-DNDEBUG", "-DLEAN_EXPORTING", "-fPIC"
 # Set it to "interpreted" and no library takes part.
 SWITCH = "HENCE_CORE_TACTICS"

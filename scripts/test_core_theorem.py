@@ -17,17 +17,6 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import core_theorem
 
 DRIVER = ROOT / "scripts/core.py"
-# Reads a source without the readable names of `hence_import`.
-READS = """import Hence.Core.Theory.Project
-import Hence.Core.Theory.Run
-import Hence.Core.Exec.Verify
-open Lean Elab Command
-elab "test_import " name:ident " from " file:str : command => do
-  let (text,_) ← Hence.Core.Theory.source name file
-  let (source,spec) := (mkIdent (name.getId ++ `source),mkIdent (name.getId ++ `spec))
-  elabCommand (← `(def $source : String := $(quote text)))
-  elabCommand (← `(core_spec $spec := $source))
-"""
 WORDS = """import Hence.Core.Theory.Run
 open Hence.Core Spec
 
@@ -39,20 +28,29 @@ theorem guess (n : Nat) : n < 5 := by
   sorry
 """
 FIRST = """/- The header /- can have nested comments. -/ -/
-import lemmas.Reads
+import Hence.Theory
 import lemmas.Words   -- and others
 open Hence.Core Spec
 
-test_import Count from "Count.hence"
+hence_import Count from "../Count.hence"
+
+/-- The counter never goes beyond a word. -/
+theorem fits_a_word (h : Life Count.spec) : h.now.total < 2^256 := by
+  have := h.valid
+  simp_all [Count.Valid]
 
 /-- The contract has an address. -/
 @[simp] theorem has_an_address (h : Life Count.spec) : h.me < 2^160 ∧ (List.range 100).sum = 4950 :=
   ⟨at_an_address h,sum_to_99⟩
 
-theorem unfinished (h : Life Count.spec) : h.state "total" [] < 5 := by
+/-- Four calls that add 1 keep it, but one call can add any number. -/
+theorem unfinished (h : Life Count.spec) : h.now.total < 5 := by
   sorry
 
 theorem uses_a_guess (h : Life Count.spec) : h.state "total" [] < 5 := guess _
+
+/-- True, but nobody has proved it. -/
+theorem unproved (h : Life Count.spec) (none : h.calls = []) : h.now.total = 0 := by sorry
 
 theorem wrong (h : Life Count.spec) : h.state "total" [] < 5 := by
   omega
@@ -141,9 +139,9 @@ def need(condition, said):
         raise SystemExit(f"test_core_theorem: {said}")
 
 
-def run(*args):
+def run(*args, search=2):
     """The exit code, the answer as JSON if there is one, and everything that was said."""
-    done = subprocess.run([sys.executable, "-B", ROOT / "scripts/core_theorem.py", "--json", *map(str, args)], text=True, capture_output=True)
+    done = subprocess.run([sys.executable, "-B", ROOT / "scripts/core_theorem.py", "--json", "--jobs", "1", "--search", str(search), *map(str, args)], text=True, capture_output=True)
     try:
         found = json.loads(done.stdout)
     except ValueError:
@@ -160,20 +158,24 @@ def write(root, files):
 
 def reading():
     """The small reader of Lean's text finds imports and theorems where Lean finds them."""
-    need(core_theorem.imports(FIRST) == ["lemmas.Reads", "lemmas.Words"], "imports of a file with comments")
+    need(core_theorem.imports(FIRST) == ["Hence.Theory", "lemmas.Words"], "imports of a file with comments")
     need(core_theorem.imports("module\npublic import A.B\nimport all C -- import D\n/- import E -/\nimport «F»\ndef x := 1\nimport G") == ["A.B", "C", "F"], "all forms of an import")
     text = "/-- a\nb -/\n@[simp, foo [x]]\nprivate theorem t : 1 = 1 := rfl\nhence_import X\nopen A in theorem u : 2 = 2 := rfl\n"
     need([core_theorem.written(text, *at) for at in ((1, 0), (4, 0), (5, 0), (6, 10))] == [True, True, False, True], "a theorem behind comments and attributes")
 
 
 def honest(root):
-    write(root, {"lemmas/Reads.lean": READS, "lemmas/Words.lean": WORDS, "theorems/First.lean": FIRST})
+    write(root, {"lemmas/Words.lean": WORDS, "theorems/First.lean": FIRST})
     shutil.copy(ROOT / "examples/auto/Count.hence", root)
     code, found, said = run(root)
-    need(code == 3 and found and found["status"] == "open", f"a project with open theorems: {code}, {said}")
+    need(code == 3 and found and found["status"] == "false", f"a project with false and open theorems: {code}, {said}")
     rows = {r["name"]: r for r in found["theorems"]}
-    need({n: r["status"] for n, r in rows.items()} == {"has_an_address": "proved", "unfinished": "open", "uses_a_guess": "open", "wrong": "open",
-                                                       "not_about_a_life": "proved", "about_nothing": "proved"}, f"the status of each theorem: {said}")
+    need({n: r["status"] for n, r in rows.items()} == {"fits_a_word": "proved", "has_an_address": "proved", "unfinished": "false", "uses_a_guess": "false",
+                                                       "unproved": "open", "wrong": "false", "not_about_a_life": "proved", "about_nothing": "proved"}, f"the status of each theorem: {said}")
+    broken = rows["unfinished"]["counterexample"]
+    need([c["method"] for c in broken["calls"]] == ["constructor", "increase"] and broken["sides"][1] == "5" and "Alice calls increase" in broken["text"], f"a counterexample: {broken}")
+    need(rows["unproved"]["search"]["attempts"] > 0, f"the search that finds nothing: {rows['unproved']}")
+    need(rows["fits_a_word"]["statement"] == "∀ (h : Count.spec.Life), h.now.total < 2 ^ 256", f"a statement: {rows['fits_a_word']['statement']}")
     good = rows["has_an_address"]
     need(good["doc"] == "The contract has an address." and "Count.spec.Life" in good["statement"] and len(good["native"]) == 1, f"a proved theorem: {good}")
     need([x["spec"] for x in good["about"]] == ["Count.spec"] and rows["about_nothing"]["about"] == [], "what the theorems are about")
@@ -193,11 +195,11 @@ def honest(root):
 
 def complete(root):
     """Files without a fault: exit code 0, one file alone, and several at the same time."""
-    write(root, {"lemmas/Reads.lean": READS, "lemmas/Words.lean": WORDS.split("theorem guess")[0], "theorems/One.lean": FIRST.split("theorem unfinished")[0],
+    write(root, {"lemmas/Words.lean": WORDS.split("theorem guess")[0], "theorems/One.lean": FIRST.split("/-- Four calls")[0],
                  "theorems/deep/Two.lean": "import theorems.One\ntheorem two : 2 = 2 := rfl\n"})
     shutil.copy(ROOT / "examples/auto/Count.hence", root)
     code, found, said = run(root)
-    need(code == 0 and found["status"] == "proved" and len(found["theorems"]) == 2, f"a finished project: {code}, {said}")
+    need(code == 0 and found["status"] == "proved" and len(found["theorems"]) == 3, f"a finished project: {code}, {said}")
     code, found, said = run(root / "theorems/deep/Two.lean")
     need(code == 0 and [r["name"] for r in found["theorems"]] == ["two"], f"one file of a project: {code}, {said}")
 
@@ -252,6 +254,7 @@ def packages(root):
     package = build(root / "Count.hence", root / "Count")
     code, found, said = run(root, "--package", package)
     rows = {r["name"]: r["packages"] for r in found["theorems"]}
+    need(rows["fits_a_word"][0]["holds"] is True, f"a theorem about the readable state: {said}")
     need(code == 3 and rows["has_an_address"][0]["holds"] is True and rows["has_an_address"][0]["contract"] == "Count", f"a theorem about the package: {said}")
     need(rows["unfinished"] == [] and rows["not_about_a_life"][0]["holds"] is False and "life" in rows["not_about_a_life"][0]["why"], f"theorems that do not reach it: {said}")
     other = write(root, {"Other.hence": (root / "Count.hence").read_text().replace("total += n", "total += n + 1")}) / "Other.hence"

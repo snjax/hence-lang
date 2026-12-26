@@ -10,3 +10,6 @@ import Hence.Core.Sound.Examples.Closed
 import Hence.Core.Sound.Examples.Stamp
 import Hence.Core.Storage
 import Hence.Core.Storage.Examples.Adversary
+import Hence.Core.Theory.Audit
+import Hence.Core.Theory.Refuted
+import Hence.Theory

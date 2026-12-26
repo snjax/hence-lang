@@ -47,6 +47,21 @@ def same (a b : ConstantInfo) : Bool :=
     | .inductInfo x,.inductInfo y => x.ctors == y.ctors
     | _,_ => false
 
+/-- The printer shows statements as they were written, `h.now.total`, if it knows abbreviations and structures. Both can be seen
+in the definitions. -/
+def describe (n : Name) : ConstantInfo → MetaM Unit
+  | .defnInfo d => do if (d.hints matches .abbrev) then setReducibleAttribute n
+  | .inductInfo {ctors := [k],numParams,..} => do
+    forallTelescope (← getConstInfo k).type fun xs _ => do
+      let mut fields := #[]
+      for (x,i) in (xs.extract numParams xs.size).zipIdx do
+        let field ← x.fvarId!.getUserName
+        let some (.defnInfo d) := (← getEnv).find? (n ++ field) | return
+        unless d.value.getLambdaBody == .proj n i (.bvar 0) do return
+        fields := fields.push {fieldName := field, projFn := n ++ field, subobject? := none, binderInfo := ← x.fvarId!.getBinderInfo}
+      unless fields.isEmpty do modifyEnv (registerStructure · {structName := n,fields})
+  | _ => return
+
 /-- The kernel adds one constant. The case analysis of a type is made here, as the compiler knows its meaning by its name. -/
 def add (files : Files) (n : Name) (c : ConstantInfo) : MetaM Unit := do
   if c.isUnsafe || c.isPartial then return   -- no proof can use them
@@ -82,6 +97,8 @@ def addAll (files : Files) : MetaM Unit := do
     | _ => false
   for n in first ++ late do
     if let some c := files.constants[n]? then add files n c
+  for n in first do
+    if let some c := files.constants[n]? then describe n c
 
 /-! ### Their grounds -/
 
@@ -139,7 +156,7 @@ where
 /-- The parts with an underscore in front that Lean itself gives to a definition. The compiler finds its own functions by such
 names too, for example `f._boxed` for `f`, so a definition with another one could stand for a function that it is not. -/
 def usual (n : Name) : Bool := n.components.all fun
-  | .str _ s => !s.startsWith "_" || ["_private","_f","_unary","_mutual","_native"].contains s
+  | .str _ s => !s.startsWith "_" || ["_private","_f","_unary","_mutual","_native","_refuted"].contains s
   | _ => true
 
 /-- Compiles one constant of the user, or the recursion that Lean has written for a type. -/
@@ -287,13 +304,22 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
     let about := (sources.filter fun (spec,_) => used.contains spec).map (·.1)
     let waits := if !open_ then [] else (direct.filter fun m => m != n && used.contains m).map fun m =>
       Json.mkObj [("name",toString (privateToUserName m)),("module",toString (home.getD m .anonymous))]
+    -- The search adds a theorem that says the opposite. It has to be about the same statement and to rest on nothing else.
+    let mut refuted := false
+    if let some no := env.find? (`_refuted ++ privateToUserName n) then
+      if no.isTheorem && no.type == mkApp (mkConst ``Not) info.type then
+        refuted := true
+        for a in ← collectAxioms no.name do
+          match ← ground isMine done a with
+          | .sorry | .other _ => refuted := false
+          | _ => pure ()
     let mut deployed : List (String × Json) := []
     if let some c := certificate then unless open_ || !other.isEmpty do
       deployed := match ← deploy n c with
         | .ok _ => [("deployed",true)]
         | .error why => [("deployed",false),("why",why)]
     let row : List (String × Json) := [("name",toString (privateToUserName n)),("module",toString module),
-      ("statement",statement.pretty 110),("open",open_),("waits",.arr waits.toArray),("about",toJson (about.map toString)),
+      ("statement",statement.pretty 110),("open",open_),("refuted",refuted),("waits",.arr waits.toArray),("about",toJson (about.map toString)),
       ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
       ("axioms",.arr (other.map fun (a,why,type) => .mkObj [("name",toString a),("why",why),("statement",type)]))]
     rows := rows.push (.mkObj (row ++ deployed))

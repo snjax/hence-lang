@@ -9,21 +9,25 @@ A project is a folder:
   theorems/*.lean         each theorem in these files is a result and has a row in the report
   lemmas/*.lean           what the theorems import
 
-A file names another one by its place, `import lemmas.Rounding`, and a source by its path from the folder of the
-project. A single file works too. Then the project is its folder, or the one above if that is `theorems`.
+Each file imports Hence.Theory, and others by their place, as in `import lemmas.Rounding`. A source is named by its path from
+the folder of the file: `hence_import Pool from "../Pool.hence"`. A theorem about every history of the contract begins with
+`(h : Life Pool.spec)`. A single file works too. Then the project is its folder, or the one above `theorems`.
 
 Two programs take part. Lean compiles the files, each one again only if it, something that it imports or the engine
 has changed. Then scripts/core_theorem.lean checks the result, which is not the run that made it. It takes only the
 declarations from the files: the kernel checks all of them again, functions are compiled and evaluated again, and the
 solvers answer again. So nothing that a file says about itself makes a theorem count.
 
+For a theorem without a proof a third one runs the specification and looks for a history that breaks the statement. It counts
+only as a theorem that says the opposite, which is checked like all others. If nothing is found the theorem stays open.
+
 Lean runs code of the files while it compiles them, with the rights of the user. So a project of somebody else is a
 program: read it first, or check it on a machine with nothing to lose.
 
 With --package the package is verified too, and each theorem that begins with a life of its specification is
 stated for the deployed contract. What Lean compiles stays in .hence/ in the project.
-The exit code is 0 if every theorem is proved, 3 if one is open, rests on an axiom or does not hold for a package,
-and 1 for any other failure.
+The exit code is 0 if every theorem is proved, 3 if one is false or open, rests on an axiom or does not hold for a
+package, and 1 for any other failure.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -45,10 +49,16 @@ ABOUT = """Check theorems in Lean about specifications.
   PROJECT/theorems/*.lean   each theorem in these files is a result
   PROJECT/lemmas/*.lean     what the theorems import
 
-With --package the package is verified too, and the theorems about its specification are stated for the deployed contract.
-Exit code 0 means that all of them are proved, 3 that one is open or rests on an axiom, and anything else is an error.
+Each file imports Hence.Theory, and reads a source with a path from its own folder: hence_import Pool from "../Pool.hence"
+A theorem about every history of the contract begins with (h : Life Pool.spec).
+
+A theorem is proved, false with a history that breaks it, or open. With --package the package is verified too, and the theorems
+about its specification are stated for the deployed contract. Exit code 0 means that all of them are proved, 3 that one is
+false or open or rests on an axiom, and anything else is an error.
 """
-ROOTS = "Hence.Core.Theory.Project", "Hence.Core.Theory.Run", "Hence.Core.Theory.Audit"
+PROJECT = "Hence.Core.Theory.Project"
+SEARCH = "Hence.Core.Theory.Refuted"
+ROOTS = "Hence.Theory", PROJECT, SEARCH, "Hence.Core.Theory.Audit"
 RESULTS = "theorems"
 KEEP = ".hence"
 TAKEN = "Hence", "Lean", "Init", "Std", "Lake"   # a file of the project never stands for one of these
@@ -97,7 +107,7 @@ def ending(text, object_):
     at = blank(text)
     if m := re.compile(r"(?:module|prelude)\b").match(text, at):
         at = blank(text, m.end())
-    return f"{text[:at]}import {ROOTS[0]} {text[at:]}\nhence_compiled {core.quote(str(object_))}\n"
+    return f"{text[:at]}import {PROJECT} {text[at:]}\nhence_compiled {core.quote(str(object_))}\n"
 
 
 def written(text, line, column):
@@ -221,10 +231,24 @@ def read(messages):
     return [json.loads(m["data"].removeprefix("hence-source ")) for m in messages if m["data"].startswith("hence-source ")]
 
 
-def sources(project, messages):
-    """The files behind the specifications, with what is in them now."""
-    names = {x for row in read(messages) for x in row["files"]}
-    return {x: core.digest((project.root / x).read_bytes()) if (project.root / x).is_file() else None for x in sorted(names)}
+def sources(x, messages):
+    """The files behind the specifications of this file, with what is in them now. Their paths count from its folder."""
+    folder = x.path.parent
+    names = {name for row in read(messages) for name in row["files"]}
+    return {name: core.digest((folder / name).read_bytes()) if (folder / name).is_file() else None for name in sorted(names)}
+
+
+def messages_of(out):
+    """The messages of Lean. A file can print other lines, and a killed Lean stops in the middle of one."""
+    found = []
+    for line in out.splitlines():
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(m, dict) and {"data", "severity", "pos"} <= m.keys():
+            found.append(m)
+    return found
 
 
 def compiled(project, x):
@@ -234,7 +258,7 @@ def compiled(project, x):
     object_, record, copy = x.place("lean", ".olean"), x.place("said", ".json"), x.place("text", ".lean")
     try:
         old = json.loads(record.read_text())
-        fresh = old["key"] == key and object_.is_file() and core.digest(object_.read_bytes()) == old["olean"] and sources(project, old["messages"]) == old["sources"]
+        fresh = old["key"] == key and object_.is_file() and core.digest(object_.read_bytes()) == old["olean"] and sources(x, old["messages"]) == old["sources"]
     except (OSError, ValueError, KeyError):
         fresh = False
     if not fresh:
@@ -243,18 +267,13 @@ def compiled(project, x):
         record.unlink(missing_ok=True)
         object_.unlink(missing_ok=True)
         copy.write_text(ending(x.text, object_))
-        out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", f"-Dweak.hence.root={project.root}", copy, folders=[project.keep / "lean"])
-        messages = []
-        for line in out.splitlines():
-            try:
-                messages.append(json.loads(line))
-            except ValueError:
-                pass    # a killed Lean stops in the middle of a line
+        out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", f"-Dweak.hence.folder={x.path.parent}", copy, folders=[project.keep / "lean"])
+        messages = messages_of(out)
         if short:
             raise RuntimeError(f"{shown(x.path)}: {short}")
         if code not in (0, 1):
             raise RuntimeError(f"{shown(x.path)}: Lean ended with exit code {code}. {err.strip()[-1000:]}")
-        old = {"key": key, "messages": messages, "sources": sources(project, messages), "olean": core.digest(object_.read_bytes()) if object_.is_file() else None}
+        old = {"key": key, "messages": messages, "sources": sources(x, messages), "olean": core.digest(object_.read_bytes()) if object_.is_file() else None}
         record.write_text(json.dumps(old))
     x.messages = old["messages"]
     # A file that imports this one depends on what it proves, and that on the sources that it has read.
@@ -347,10 +366,51 @@ def package(project, path, limit, clock, known):
     return module, spec, report
 
 
-def audit(project, certificate=None):
+def search(project, seconds, jobs):
+    """Look for a counterexample to each theorem that has no proof. The module with those that were found, and what was said."""
+    texts = {x.name: x.text for x in project.results}
+    todo = [(m["module"], r["name"]) for m in placed(project) for r in m["rows"] if r["open"] and m["module"] in texts and written(texts[m["module"]], r["line"], r["column"])]
+    if not todo or not seconds:
+        return [], {}
+    names = sorted({module for module, _ in todo})
+    about = "\n".join([*[f"import {x}" for x in names], f"import {SEARCH}", f"set_option hence.refute.seconds {seconds}", f"set_option hence.refute.jobs {jobs}",
+                       "hence_refute " + ", ".join(core.quote(name) for _, name in todo), ""])
+    key = core.digest(json.dumps([engine([SEARCH]), about, [project.modules[x].key for x in names]]).encode())
+    module = f"hence_refuted_{key[:16]}"
+    object_, record, copy = (project.keep / folder / f"{module}{end}" for folder, end in (("lean", ".olean"), ("said", ".json"), ("text", ".lean")))
+    try:
+        old = json.loads(record.read_text())
+        fresh = old["olean"] == core.digest(object_.read_bytes())
+    except (OSError, ValueError, KeyError):
+        fresh = False
+    if not fresh:
+        for y in (object_, record, copy):
+            y.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_text(about)
+        print(f"looking for counterexamples to {len(todo)} theorem{'s'[:len(todo) > 1]} without a proof, up to {seconds} seconds each", file=sys.stderr, flush=True)
+        out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", "-o", object_, copy, folders=[project.keep / "lean"])
+        # The files of the user are loaded here with all their code, which can disturb the search. Then there was none, and that is all.
+        said = [json.loads(m["data"].removeprefix("hence-refuted ")) for m in messages_of(out) if m["data"].startswith("hence-refuted ")]
+        if code or short or [x["theorem"] for x in said] != [name for _, name in todo] or not object_.is_file():
+            why = short or core.plain("\n".join(m["data"] for m in messages_of(out) if m["severity"] == "error") or err or "it did not reach its end").strip()[-500:]
+            return [], {at: {"why": f"it failed. {why}"} for at in todo}
+        old = {"said": said, "olean": core.digest(object_.read_bytes())}
+        record.write_text(json.dumps(old))
+    return [module], {at: said for at, said in zip(todo, old["said"], strict=True)}
+
+
+def placed(project):
+    """What each compiled file says about its theorems: where they stand, and which have no proof. This only helps the reader and
+    the search. The status of a theorem comes from `audit`."""
+    # The command that says it stands behind the text of the user. Whatever has this form elsewhere is a line of the user.
+    return [dict(module=x.name, rows=json.loads(m["data"].removeprefix("hence-theorems "))) for x in project.order for m in x.messages
+            if m["data"].startswith("hence-theorems ") and m["pos"]["line"] > x.text.count("\n") + 1]
+
+
+def audit(project, certificate=None, against=()):
     """What the theorems rest on. This is what decides. scripts/core_theorem.lean runs as a program of its own if there is a C compiler."""
     results = [x.name for x in project.results]
-    args = [*(["--package", certificate] if certificate else []), "--results", *results, "--help", *[x.name for x in project.order if x.name not in results]]
+    args = [*(["--package", certificate] if certificate else []), "--results", *results, "--help", *[x.name for x in project.order if x.name not in results], *against]
     folders, path = [project.keep / "lean"], core.compiled and core.core_native.program("core_theorem")
     if path:
         run = core.core_stop.output([*core.BOUND, str(path), *args], cwd=core.ROOT, env=core.environment(folders))
@@ -362,21 +422,20 @@ def audit(project, certificate=None):
     return json.loads(out.splitlines()[-1])
 
 
-def check(project, packages, limit, clock, jobs):
+def check(project, packages, limit, clock, jobs, seconds):
     """A row for each theorem, and the errors that belong to none."""
     with alone(project):
         compile_all(project, jobs)
+        against, tried_ = search(project, seconds, jobs)
         found = [None] if not packages else []
         if packages:
-            files = {row["name"]: row["file"] for x in project.order for row in read(x.messages)}
-            known = {name: json.loads(core.specification((project.root / file).resolve())) for name, file in files.items()}
+            files = {row["name"]: x.path.parent / row["file"] for x in project.order for row in read(x.messages)}
+            known = {name: json.loads(core.specification(file.resolve())) for name, file in files.items()}
             found = [(path, *package(project, path, limit, clock, known)) for path in packages]
-        audits = [(x, audit(project, x and x[1])) for x in found]
+        audits = [(x, audit(project, x and x[1], against)) for x in found]
     rows, first = [], audits[0][1]
     texts = {r["spec"]: core.digest(r["text"].encode()) for r in first["sources"]}
-    # The compiled file says where its theorems stand. This is for the reader only, and nothing else depends on it.
-    places = {(x.name, r["name"]): r for x in project.order for m in x.messages if m["data"].startswith("hence-theorems ")
-              for r in json.loads(m["data"].removeprefix("hence-theorems "))}
+    places = {(m["module"], r["name"]): {k: r[k] for k in ("line", "column", "last", "doc")} for m in placed(project) for r in m["rows"]}
     theorems = [r | place for r in first["theorems"] if (place := places.get((r["module"], r["name"])))
                 and written(project.modules[r["module"]].text, place["line"], place["column"])]
     errors = [dict(module=x.name, file=shown(x.path), **p) for x in project.order for p in problems(x)]
@@ -390,12 +449,19 @@ def check(project, packages, limit, clock, jobs):
     loose = [public(p) for p in errors if not any(inside(p, r) for r in theorems)]
     for r in theorems:
         module = project.modules[r["module"]]
-        status = "open" if r["open"] else "assumed" if r["axioms"] else "proved"
+        if r["refuted"] and not r["open"] and not r["axioms"]:
+            raise RuntimeError(f"{r['name']} is proved and refuted. This is a contradiction, and nothing here can be believed. Please report it")
+        status = "false" if r["refuted"] else "open" if r["open"] else "assumed" if r["axioms"] else "proved"
+        tried = tried_.get((r["module"], r["name"]), {})
         row = dict(name=r["name"], file=shown(module.path), line=r["line"], status=status, doc=r["doc"] and r["doc"].strip(), statement=r["statement"],
                    about=[dict(spec=n, sourceSha256=texts[n]) for n in r["about"]], errors=[public(p) for p in errors if inside(p, r)],
                    waits=[dict(name=w["name"], file=shown(project.modules[w["module"]].path), line=places[w["module"], w["name"]]["line"])
                           for w in r["waits"] if (w["module"], w["name"]) in places],
                    axioms=r["axioms"], native=r["native"], solvers=r["solvers"], packages=[])
+        if status == "false":
+            row["counterexample"] = tried.get("counterexample", {}) | {"text": tried.get("text", "")}
+        elif status == "open":
+            row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "why")}
         for x, a in audits if packages else ():
             path, _, spec, report = x
             same = next(y for y in a["theorems"] if (y["name"], y["module"]) == (r["name"], r["module"]))
@@ -416,22 +482,30 @@ def show(rows, loose, packages):
             yield from (f"    {x}" for x in more)
         for x in r["waits"]:
             yield f"  uses {x['name']}, which is open, {x['file']}, line {x['line']}"
+        if r["status"] == "false":
+            yield "  This history breaks it:"
+            yield from (f"  {x}" for x in r["counterexample"]["text"].splitlines())
         if r["status"] == "open" and not r["errors"] and not r["waits"]:
             yield "  the proof has a sorry"
+        if (tried := r.get("search", {})).get("attempts"):
+            yield f"  no counterexample in {tried['attempts']} attempts, which does not show that it is true"
+        elif "why" in tried:
+            yield f"  no search for a counterexample: {tried['why']}"
         for x in r["axioms"]:
             yield f"  {x['name']} is {x['why']}: {x['statement']}"
         if not r["about"]:
             yield "  speaks about no specification of the project"
         for x in r["packages"]:
             if x["holds"]:
-                yield f"  holds for every contract that was created with the creation code of {x['package']}"
+                yield f"  proved for the bytecode in {x['package']}: at every moment the storage of a contract with this"
+                yield "  creation code is that at the end of such a history. The history itself can differ from what has happened"
                 yield f"    creation code SHA-256 {x['creationSha256']}"
                 yield f"    runtime code  SHA-256 {x['runtimeSha256']}"
             else:
                 yield f"  is not stated for {x['package']}: {x['why']}"
         if r["status"] == "proved":
-            yield (f"  rests on {len(r['solvers'])} answers of Z3 or cvc5 and {len(r['native'])} results of compiled Lean code, "
-                   "which its kernel does not check. --json names them")
+            many = [f"{len(x)} {one}{'s'[:len(x) > 1]} of {whose}" for x, one, whose in ((r["solvers"], "answer", "Z3 or cvc5"), (r["native"], "result", "compiled code")) if x]
+            yield f"  rests on {' and '.join(many)}, which the kernel of Lean does not check. --json names them" if many else "  checked by the kernel of Lean alone"
     for p in loose:
         yield f"{p['file']}, line {p['line']}: {p['message']}"
     if rows and not packages:
@@ -449,7 +523,8 @@ def main(argv=None, command=None):
     parser.add_argument("--package", type=Path, action="append", default=[], help="state the theorems for this package too. Can be given for several contracts")
     parser.add_argument("--block-gas-limit", type=int, default=core.BLOCK, metavar="N", help="default: %(default)s")
     parser.add_argument("--clock", type=int, metavar="N", help="assume block times below 2^N, as the package was built")
-    parser.add_argument("--jobs", type=int, metavar="N", default=max(1, min(4, (os.cpu_count() or 1) // 4)), help="files to compile at the same time (default: %(default)s)")
+    parser.add_argument("--search", type=int, metavar="SECONDS", default=20, help="how long to look for a counterexample to each theorem without a proof, 0 for not at all (default: %(default)s)")
+    parser.add_argument("--jobs", type=int, metavar="N", default=max(1, min(4, (os.cpu_count() or 1) // 4)), help="how many files to compile, and how many searches to run, at the same time (default: %(default)s)")
     parser.add_argument("--memory", type=float, metavar="GB", help="how much memory each run of Lean may use (default: what is free, but at least three quarters of the whole)")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="compiled", help="default: %(default)s")
     args = parser.parse_args(argv)
@@ -457,6 +532,8 @@ def main(argv=None, command=None):
         parser.error("--clock belongs to a --package")
     if args.jobs < 1:
         parser.error("--jobs is a positive number")
+    if args.search < 0:
+        parser.error("--search is a number of seconds, or 0")
     core.limits(parser, args)
     core.present(parser, packages=args.package)
     for path in args.project:
@@ -474,7 +551,7 @@ def main(argv=None, command=None):
     rows, loose = [], []
     try:
         for x in projects:
-            more = check(x, args.package, args.block_gas_limit, args.clock, args.jobs)
+            more = check(x, args.package, args.block_gas_limit, args.clock, args.jobs, args.search)
             rows, loose = rows + more[0], loose + more[1]
     except core.Rejected as exc:
         path = getattr(exc, "package", None)
@@ -490,7 +567,7 @@ def main(argv=None, command=None):
         return 1
     good = bool(rows) and not loose and all(r["status"] == "proved" and all(x["holds"] for x in r["packages"]) for r in rows)
     if args.json:
-        print(json.dumps({"schema": "hence.core.theorems.v1", "status": "proved" if good else "open", "theorems": rows, "errors": loose,
+        print(json.dumps({"schema": "hence.core.theorems.v1", "status": "proved" if good else "false" if any(r["status"] == "false" for r in rows) else "open", "theorems": rows, "errors": loose,
                           "tactics": "compiled" if core.compiled else "interpreted", "limits": None if args.package else ALONE}, ensure_ascii=False, indent=1))
     else:
         print("\n".join(show(rows, loose, args.package)) or "there is no theorem in these files")
