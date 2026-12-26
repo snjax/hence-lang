@@ -30,6 +30,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from backend.core.evm import topic
 FOLDER = ROOT / "tests/compiled"
 # Sources whose contracts answer as those of another folder do, unless they have a specification of their own.
 ALIKE = {"solidity-0.4": "solidity-0.5", "vyper-0.3": "vyper-0.4", "vyper-0.2": "vyper-0.4"}
@@ -46,13 +48,14 @@ def specification(build):
 
 
 def spoiled(runtime, creation, build):
-    """Both codes with one changed byte that matters: in the first topic of an event if there is one, else in a selector."""
-    i, wanted = 0, {bytes.fromhex(x).lstrip(b"\0") for x in build["methods"].values()}
-    events = any(e["type"] == "event" for e in build["abi"])
+    """Both codes with one changed byte that matters: in the topic of an event if the code has one, else in a selector. Other
+    numbers will not do. A mask of a length, for example, has bytes that change nothing, and then the proof rightly goes through."""
+    topics = {topic(f"{e['name']}({','.join(x['type'] for x in e['inputs'])})").to_bytes(32, "big") for e in build["abi"] if e["type"] == "event"}
+    i, wanted = 0, {x for x in topics if x in runtime} or {bytes.fromhex(x).lstrip(b"\0") for x in build["methods"].values()}
     while i < len(runtime):
         n = runtime[i] - 0x5F if 0x60 <= runtime[i] <= 0x7F else 0
         said = runtime[i + 1:i + 1 + n]
-        if n == 32 and events and said.count(0) < 4 and said[:4] != b"\x4e\x48\x7b\x71" or not events and said in wanted:
+        if said in wanted:
             at = creation.find(runtime[:i + 33])
             if at < 0:
                 return None
