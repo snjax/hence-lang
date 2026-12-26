@@ -302,11 +302,11 @@
   "24 proved"
  ],
  "examples/patterns/Loan.hence": [
-  "17 proved",
   "18 proved",
-  "20 proved",
+  "19 proved",
   "21 proved",
-  "22 proved"
+  "22 proved",
+  "23 proved"
  ],
  "examples/patterns/ManyTokens.hence": [
   "20 proved"
