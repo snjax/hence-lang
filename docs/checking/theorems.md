@@ -196,6 +196,16 @@ Read it from the left. **For every** history `h` of the vault and **for every** 
 
 `sorry` says that you have no proof. The search still looks for calls that break the statement.
 
+**A difference never gets below 0 in Lean, and a division by 0 gives 0.** Nothing reverts there, as it would in Solidity. So the first of these theorems is proved and says nothing, although `gain` adds assets without shares:
+
+```lean
+theorem says_nothing : ∀ h : Life Vault.spec, h.now.supply - h.now.assets ≥ 0 := by auto_hence        -- proved
+theorem compared : ∀ h : Life Vault.spec, h.now.assets ≤ h.now.supply := by auto_hence                -- false
+theorem with_int : ∀ h : Life Vault.spec, (h.now.supply : Int) - h.now.assets ≥ 0 := by auto_hence    -- false
+```
+
+Compare the two sides, or sums of them, as in `compared`. If you need the difference itself, write `Int`, which has negative numbers.
+
 ## Ordinary statements
 
 Many statements are simpler, and `auto_hence` proves them by going over the calls:

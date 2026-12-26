@@ -268,7 +268,7 @@ def compared(b, refusal, final=True):
 
 def unlisted(page, text):
     """The page about theorems has the checks behind "proved" in its tables, in the words and the order of the report."""
-    if "\n| The check |" not in text:
+    if Path(page).name != "theorems.md":
         return []
     said = [row.split("|")[1].strip() for table in text.split("\n| The check |")[1:] for row in table.split("\n\n")[0].splitlines()[2:]]
     real = [name.format("Vault") for name, *_ in [*core_theorem.CHECKS, *core_theorem.EACH]]
