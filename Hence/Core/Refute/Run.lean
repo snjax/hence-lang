@@ -75,12 +75,29 @@ structure Move where
 
 /- ## The world -/
 
+/-- The signatures that a body calls. -/
+def signatures : Body → List String
+  | .stop | .ret _ => []
+  | .step _ _ (.call _ sig ..) rest => sig.canonical :: signatures rest
+  | .step _ _ _ rest => signatures rest
+  | .branch _ _ x y rest => signatures x ++ signatures y ++ signatures rest
+  | .inline _ _ _ _ x rest => signatures x ++ signatures rest
+
+/-- The selectors of the methods that a contract has or calls. A hash takes longer than a whole call, so each is computed once. -/
+def selectors (p : Core.Spec) : List (String × Nat) :=
+  let every := p.creation :: p.methods ++ p.receive.toList
+  (p.methods.map (·.canonical) ++ every.flatMap (signatures ·.body)).eraseDups.map fun x => (x,EVM.methodID x)
+
 /-- A contract in the world. While it calls others only the methods of an open window can be entered. -/
 structure Hosted where
   spec : Core.Spec
   store : Store := []
   busy : Bool := false
   window : Option (Store × List String) := none
+  /-- All histories from one beginning share this. -/
+  selectors : Thunk (List (String × Nat)) := Thunk.mk fun _ => Refute.selectors spec
+
+def Hosted.selector (h : Hosted) (x : String) : Nat := (h.selectors.get.lookup x).getD (EVM.methodID x)
 
 structure World where
   time : Nat := 1000000000
@@ -299,9 +316,12 @@ partial def step (p : Core.Spec) (first : Bool) (c : Ctx) (f : Seat) (s : Spec.S
     let (l,rs) ← ask (.call a v sig vs trust) window l do
       if let some other := (← get).world.host a then
         -- The caller reads the answer by its own declaration.
-        -- It finds its method by the selector. Hashing takes time, and the same name has the same selector.
+        -- It finds its method by the selector. The same name has the same selector, and without any such method nobody reads the bytes.
         let q : Request := .call a v sig vs trust
-        let input := if other.spec.methods.any (·.canonical == sig.canonical) then .method sig.canonical vs else q.seen other.spec
+        let me := (← get).world.host c.self
+        let input := if other.spec.methods.any (·.canonical == sig.canonical) then .method sig.canonical vs else
+          let wanted := (me.map (·.selector sig.canonical)).getD (EVM.methodID sig.canonical)
+          if other.spec.methods.any (other.selector ·.canonical == wanted) then q.seen other.spec else .invalid
         let given ← enter ⟨c.self,a,v,input⟩
         match Request.hears (declares other.spec input) given q with
         | .returned rs => return rs
