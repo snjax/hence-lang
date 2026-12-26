@@ -3602,9 +3602,22 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
       for g in ← compute events ([``Abi.log,``Abi.entries] ++ wire) do same g
       commits k state (.fvar valid) (.fvar s) us xs
     else
+      let before ← saveState
       let [state,empty] ← g.applyConst (head ++ if f.isAppOf ``Spec.settle then `settle else `opened)
         | throwError "settle"
-      if fated then empty.refl else discharge empty
+      if fated then empty.refl else
+        let gs ← compute empty
+        if ← clash gs then
+          -- A commit that fails has no data. The code has some, so no call comes here, such as one that makes a balance
+          -- overflow. By now it is known which of the touched places are one, so the sums say something about all of them.
+          let saved ← saveState
+          before.restore
+          let never := do
+            let some (g,_) ← invariants k (← g.exfalso) (.fvar valid) (.fvar s) xs | return
+            arith (← lastly g true)
+          if (← observing? never).isSome then return
+          saved.restore
+        for g in gs do for g in ← pieces g do arith g
       let open_ := ((← state.withContext <| listLit? us).getD []).any fun u => (u.getArg! 2).isAppOf ``Spec.Delta.solve
       let gs ← applyWith state (if open_ then ``Spec.commit_unsolved else ``Spec.commit_fails)
         [(`xs,← state.withContext <| placeList xs)]
