@@ -1931,6 +1931,15 @@
  "tests/core/theorems/ordinary/Skimmer.hence": [
   "18 proved"
  ],
+ "tests/core/theorems/seeming/Money.hence": [
+  "5 proved"
+ ],
+ "tests/core/theorems/seeming/Renamed.hence": [
+  "12 proved"
+ ],
+ "tests/core/theorems/seeming/Switch.hence": [
+  "15 proved"
+ ],
  "tests/core/theorems/words/Coins.hence": [
   "6 proved"
  ],
