@@ -126,7 +126,7 @@ An owner who refuses the ether keeps the deed from the buyer, and the ether stay
 
 Take a line out that changes a field, and build again. If the contract is still verified, no rule depends on this line. That is often right: `next = to` in a contract with an owner is a decision, and the line itself is the specification. But then you know that you have to read it yourself.
 
-We did this with each such line in the [patterns](patterns.md). A bit more than half of them are guarded by a rule. Among the others are typically:
+We did this with each such line in the [patterns](patterns.md). About half of them are guarded by a rule, 101 of 198. Among the others are typically:
 
 - who may do something: `owner = caller`,
 - when something began: `last = now`,

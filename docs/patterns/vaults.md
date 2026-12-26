@@ -163,6 +163,7 @@ contract Staking {
 - **`settle` stands before every change of a stake.** Until now the person has earned with the old stake, and from now on with the new one.
 - **`perUnit` only grows,** and `s.seen` keeps what it was when this person was last here. The difference, times the stake, is what has been earned since.
 - **`claim` does what `settle` does and sets `earned` to zero.** It cannot call `settle`, because both would set `me.earned`, and a method can set a field only once.
+- **No rule guards the rewards of a single person.** Without `me.earned = 0` the same reward could be claimed again and again, and the contract would still verify. Read `settle` and `claim` line by line.
 - **The contract does not promise that there are enough rewards.** If the sponsor has paid in too little, `claim` fails, and `unstake` works nevertheless. The two do not depend on each other. That is worth more than a common method for both.
 
 ## Earned over time
