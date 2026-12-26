@@ -290,6 +290,11 @@ CASES = {
         "the word behind the last one": ("1 ADD SLOAD 96", "2 ADD SLOAD 96"),
         # A list without a size has 2^64 elements: the bound for collisions counts them all.
         "a list of 2^64 words": also({"scalar": [0]}, path(0, {"list": 1})),
+        # core-audit: the words of a long string have one key more than their table, the index of the word, and nothing else.
+        "the words in the slot of the head": moved("name.words", entry=0),
+        "the words a byte higher in their slots": moved("name.words", shift=8),
+        "the words twice and no head": moved("name", part="long"),
+        "a mapping behind the words": entries({"scalar": [0]}, path(0, {"list": 1, "size": 2}, KEY)),
     }),
     "long string written": Case("state name: String[64]", "put(string)", "external put(text: String[64]) {\n    name = text\n  }",
                                 WRITE, [{"scalar": [0]}, WORDS], LONG_PLACES, {
