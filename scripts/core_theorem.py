@@ -38,10 +38,12 @@ that came with it need not belong to its text.
 A theorem has one of these results:
 
   proved
-  conditional   proved, but it says what it seems to say only under the listed conditions
+  conditional   proved, but it says what it seems to say only under the listed conditions. One of them is that some history meets the
+                premises, if the search has found none
   false         a history breaks it
   open          neither, also if it rests on an axiom ("assumed")
-  error         the statement has an error, or a call breaks an invariant of the source
+  error         the statement has an error, a call breaks an invariant of the source, or it is shown that the theorem says nothing:
+                nobody can create the contract, or no history meets the premises
 
 The whole run has a limit in time, --minutes. What is not done by then is open, or a condition of a theorem that is proved, and what is
 done is kept for the next run. A file of Lean leaves a third of the time for the others, and an entry of a contract half of it.
@@ -633,6 +635,9 @@ def package(folder, path, spec, family, limit, clock):
 UNCLEAR = "its statement has an error"
 NOT_MET = "some history with a call meets its premises. None was found, and if there is none the theorem says nothing about the contract"
 NOT_KNOWN = "some history meets its premises. If there is none, the theorem says nothing about the contract. This is not known"
+NOT_CREATED = "somebody can create {}. No creation was found, and if there is none the theorem says nothing about any contract"
+# What was shown about a theorem without an example. It is true and useless.
+EMPTY = {"contracts": "nobody can create {}, so it says nothing", "premises": "no history meets its premises, so it says nothing"}
 # What `h.gain` can miss: the condition, why it is needed, how each place in the source reads, and what helps. A new kind of `Gap` in
 # Hence/Core/Theory/Counted.lean needs its line here. `what` is a method with its token, and `within` the method of the contract with the place.
 COUNTS = "If the source of the token is known, use h.balanceChange, which counts every change of a balance"
@@ -892,6 +897,8 @@ def search(project, seconds, jobs):
             own, some = searched(project, module, rows[i:i + many], seconds, jobs, refuted(project, broken))
             against += own
             said |= some
+        if blank := [name for is_open, name in rows if not is_open and not said[name].get("met")]:
+            said = {name: x | shown_.get(name, {}) for shown_ in [emptied(project, module, blank)] for name, x in said.items()}
         found |= {(module, name): x for name, x in said.items()}
         broken.write_text(json.dumps({name: x for name, x in said.items() if "counterexample" in x}))
     return against, found
@@ -914,6 +921,34 @@ def refuted(project, broken):
         return {}
 
 
+def answers(project, own, about, wanted, until=None):
+    """Runs Lean on this text as the module `own`, which says something about each of the theorems, and keeps that. Or why there is nothing."""
+    object_, record, copy = (project.keep / folder / f"{own}{end}" for folder, end in (("lean", ".olean"), ("said", ".json"), ("text", ".lean")))
+    for y in (object_, record, copy):
+        y.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_text(about)
+    out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", "-o", object_, copy, folders=[project.keep / "lean"], until=until)
+    # The files of the user are loaded here with all their code, which can disturb the search. Then there was none, and that is all.
+    said = [json.loads(m["data"].removeprefix("hence-searched ")) for m in messages_of(out) if m["data"].startswith("hence-searched ")]
+    if code or short or [x["theorem"] for x in said] != wanted or not object_.is_file():
+        return None, short or core.plain("\n".join(m["data"] for m in messages_of(out) if m["severity"] == "error") or err or "it did not reach its end").strip()[-500:]
+    record.write_text(json.dumps({"said": said, "olean": core.digest(object_.read_bytes())}))
+    return said, None
+
+
+def emptied(project, module, names):
+    """For proved theorems without an example: whether it can be shown that there is none. It takes a minute at most, and mostly seconds."""
+    about = "\n".join([f"import {module}", f"import {SEARCH}", "hence_empty " + ", ".join(map(core.quote, names)), ""])
+    own = f"hence_empty_{core.digest(json.dumps([engine([SEARCH]), about, project.modules[module].key]).encode())[:16]}"
+    if (said := result(project, own)) is None:
+        try:
+            with step(f"{shown(project.modules[module].path)}: whether {', '.join(names[:3])}{f' and {len(names) - 3} more' * (len(names) > 3)} can have an example"):
+                said, _ = answers(project, own, about, names, min(core.deadline, monotonic() + 60))
+        except core.core_stop.Late:
+            said = None
+    return {name: {"empty": x["empty"]} for name, x in zip(names, said or ()) if x.get("empty")}
+
+
 def searched(project, module, rows, seconds, jobs, known):
     """The modules with the refutations for one file, and what was said about each theorem."""
     def asked(rows):
@@ -933,25 +968,17 @@ def searched(project, module, rows, seconds, jobs, known):
             return modules, known
         said = result(project, own)
     if said is None:
-        object_, record, copy = (project.keep / folder / f"{own}{end}" for folder, end in (("lean", ".olean"), ("said", ".json"), ("text", ".lean")))
-        for y in (object_, record, copy):
-            y.parent.mkdir(parents=True, exist_ok=True)
-        copy.write_text(about)
         if parts[0][0] == "hence_refute":
             many = len(parts[0][1])
             print(f"{shown(project.modules[module].path)}: looking for counterexamples to {many} theorem{'s'[:many > 1]} without a proof, up to {seconds} seconds each",
                   file=sys.stderr, flush=True)
         try:
             with step(f"{shown(project.modules[module].path)}: searching histories for {', '.join(wanted[:3])}{f' and {len(wanted) - 3} more' * (len(wanted) > 3)}"):
-                out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", "-o", object_, copy, folders=[project.keep / "lean"])
+                said, why = answers(project, own, about, wanted)
         except core.core_stop.Late:
             return modules, known | {name: {"why": f"{the_limit()} was reached"} for name in wanted}
-        # The files of the user are loaded here with all their code, which can disturb the search. Then there was none, and that is all.
-        said = [json.loads(m["data"].removeprefix("hence-searched ")) for m in messages_of(out) if m["data"].startswith("hence-searched ")]
-        if code or short or [x["theorem"] for x in said] != wanted or not object_.is_file():
-            why = short or core.plain("\n".join(m["data"] for m in messages_of(out) if m["severity"] == "error") or err or "it did not reach its end").strip()[-500:]
+        if why:
             return modules, known | {name: {"why": f"it failed. {why}"} for name in wanted}
-        record.write_text(json.dumps({"said": said, "olean": core.digest(object_.read_bytes())}))
     return sorted({*modules, own}), {name: x | {"module": own} for name, x in zip(wanted, said, strict=True)} | known
 
 
@@ -1094,6 +1121,9 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
         faults += own_units(project, r)
         mistaken = r["unclear"] or any(p.get("mistaken") for p in faults)
         status = "error" if mistaken else "false" if r["refuted"] else "error" if broken else "open" if r["open"] else "assumed" if r["axioms"] else "proved"
+        # A theorem whose premises never hold together is proved and says nothing.
+        empty = status == "proved" and tried_.get((r["module"], r["name"]), {}).get("empty") or None
+        status = "error" if empty else status
         tried = {"why": UNCLEAR} if mistaken else tried_.get((r["module"], r["name"]), {})
         if "text" in tried:
             tried = tried | {"text": told(line_places(project, module), tried["text"], tried["contract"])}
@@ -1104,14 +1134,16 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
                           for w in r["waits"] if (w["module"], w["name"]) in places],
                    ready=r["ready"], granted=granted, axioms=r["axioms"], native=r["native"], solvers=r["solvers"], packages=[],
                    broken=[] if mistaken else [x["contract"] for x in broken], conditions=[], accepted=False)
+        names = " and ".join(dict.fromkeys(contract_of(project, r["module"], x["spec"]) for x in r["about"]))
+        if empty:
+            row["empty"] = EMPTY[empty].format(names)
         if status == "false":
             row["counterexample"] = tried.get("counterexample", {}) | {"text": tried.get("text", ""), "needs": tried.get("needs", "")}
         if status == "proved":
-            # A theorem whose premises never hold together is proved and says nothing.
             row["premises"] = {k: v for k, v in tried.items() if k in ("met", "text", "why")} or {"why": "there was no search"}
             if r["about"] and not row["premises"].get("met"):
                 why = " ".join(row["premises"].get("why", "").partition("\n\nHint:")[0].split())
-                row["conditions"].append(dict(about="history", says=NOT_MET if "met" in tried else f"{NOT_KNOWN}: {why}"))
+                row["conditions"].append(dict(about="history", says=NOT_MET if "met" in tried else NOT_CREATED.format(names) if tried.get("created") is False else f"{NOT_KNOWN}: {why}"))
             if r["about"] and (names := unknown(project, r["module"], r["texts"])):
                 row["conditions"].append(dict(about="names", says=names))
             row["conditions"] += versions + unseen(project, r)
@@ -1173,13 +1205,13 @@ def show(rows, loose, contracts=()):
     for r in rows:
         # Nobody should read only this line and believe more than is known.
         says = {"assumed": "rests on an axiom, so it is not proved", "conditional": f"proved only under the conditions below{', which --accept takes' if r['accepted'] else ''}",
-                "error": f"a call breaks an invariant of {' and '.join(r['broken'])}, so nothing is proved" if r["broken"] else "its statement has an error, so nothing was checked"}.get(r["status"], r["status"])
+                "error": f"a call breaks an invariant of {' and '.join(r['broken'])}, so nothing is proved" if r["broken"] else r.get("empty") or "its statement has an error, so nothing was checked"}.get(r["status"], r["status"])
         yield f"{r['name']}: {says}, {r['file']}, line {r['line']}"
         for x in r["conditions"]:
             yield from condition("ACCEPTED" if r["accepted"] else "ONLY IF", x)
         yield from (f"  {x.strip()}" for x in (r["doc"] or "").splitlines())
         # What Lean has read of a statement with an error does not help.
-        clear = (r["status"] != "error" or r["broken"]) and "late" not in r
+        clear = (r["status"] != "error" or r["broken"] or "empty" in r) and "late" not in r
         yield from (f"    {x}" for x in r["statement"].splitlines() if clear)
         yield from (f"  its words include {x['name']}, a definition of this project, {x['file']}" + (f", line {x['line']}" if x["line"] else "") for x in r["uses"])
         yield from (f"  takes for granted: {x}" for x in r["granted"])
@@ -1230,12 +1262,14 @@ def show(rows, loose, contracts=()):
                 yield f"  is not stated for {x['package']}: {x['why']}"
         if r["status"] in ("proved", "conditional"):
             yield f"  the theorem {resting(r)}"
+    # Whether histories leave something out means nothing where nobody has seen one.
+    seen = {y["sourceSha256"] for r in rows if r["status"] == "false" or r.get("premises", {}).get("met") for y in r["about"]}
     for x in contracts:
         if x["invariants"] == "broken":
             yield ""
             yield f"{x['contract']}: these calls break an invariant of the source, so repair the source first. {NOT_KEPT}"
             yield from (f"  {y}" for y in x["counterexample"]["text"].splitlines())
-        elif x["invariants"] == "shown":
+        elif x["invariants"] == "shown" and x["sourceSha256"] in seen:
             yield f"{x['contract']}: the engine has shown that every call keeps the invariants, so the histories leave none out{f' before {x["replaced"]["method"]} replaces the code' if x.get('replaced') else ''}. This {resting(x)}"
     if rows and (last := limits(rows)):
         yield ""

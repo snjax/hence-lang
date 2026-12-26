@@ -238,9 +238,25 @@ def library(root):
     need("warning" not in said, f"warnings from the library: {said}")
 
 
+BIRTH = """contract {} {{
+  state n: UInt
+  invariant n <= 2^200
+  constructor(a: UInt, b: UInt) {{
+    require a <= 2^64 && b <= 2^64 && {}
+    n = a + b
+  }}
+  external more() {{ if n < 2^64 {{ n += 1 }} }}
+}}
+"""
+# What the constructor demands, and what a theorem about the contract is then.
+BORN = {"Nobody": ("a < b && b < a", "error"), "Particular": ("a == 1234567", "proved"),
+        # The product of two primes. The search does not find them, and nothing shows that there are none.
+        "Primes": ("1 < a && a < b && a * b == 1000000016000000063", "conditional")}
+
+
 def empty(root):
-    """A theorem whose premises contradict each other is proved and says nothing. It counts only once somebody accepts that, and so does
-    one about which nobody knows."""
+    """Before a theorem counts, there is a history that it speaks about. If it is shown that there is none, the theorem is an error. If
+    nobody has found one, it counts only once somebody accepts that."""
     write(root, {"theorems/Empty.lean": 'import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from "../Count.hence"\n'
         "theorem never (h : Life Count.spec) (low : h.now.total < 3) (high : 5 < h.now.total) : h.now.total = 100 := by omega\n"
         "theorem hidden (h : Life Count.spec) (none : ∀ c ∈ h.calls, c.ctx.self ≠ h.me) (some : h.calls ≠ []) : h.now.total = 100 := by\n"
@@ -248,24 +264,36 @@ def empty(root):
         "  have run := h.run; rw [e] at run; cases run with | cons fits _ => exact absurd fits.self (none c (by simp [e]))\n"
         "theorem unknown (h : Life Count.spec) (f : Nat → Nat) (odd : ∀ n, f n = n + 1) : f h.now.total = h.now.total + 1 := odd _\n"
         "theorem real (h : Life Count.spec) (low : 3 < h.now.total) : 2 < h.now.total := by omega\n"
-        "theorem no_contract : 1 + 1 = 2 := rfl\n"})
+        "theorem no_contract : 1 + 1 = 2 := rfl\n"
+        # A claim can be written as a premise that never holds.
+        "theorem negated (h : Life Count.spec) : ∀ c ∈ h.calls, c.method = \"increase\" → c.method = \"count\" → False := by intro c _ a b; simp [a] at b\n"
+        "theorem primes (h : Life Count.spec) (a b : Nat) (_ : 1 < a) (_ : a < b) (_ : a * b = 1000000016000000063) : h.me = h.me := rfl\n"
+        + "".join(f'hence_import {x} from "../{x}.hence"\ntheorem of{x} (h : Life {x}.spec) : h.me = h.me := rfl\n' for x in BORN)} | {f"{x}.hence": BIRTH.format(x, test) for x, (test, _) in BORN.items()})
     shutil.copy(ROOT / "examples/auto/Count.hence", root)
-    code, found, said = run(root)
+    code, found, said = run(root, search=5)
     rows = {r["name"]: r for r in found["theorems"]}
-    human = "\n".join(core_theorem.show(found["theorems"], []))
-    empty_ = ["hidden", "never", "unknown"]
-    need(code == 4 and found["status"] == "conditional", f"proved theorems about nothing: {said}")
-    need({n: r["status"] for n, r in rows.items()} == {n: "conditional" for n in empty_} | {"real": "proved", "no_contract": "proved"}, f"which count: {said}")
-    for name in "never", "hidden":
-        need(rows[name]["conditions"] == [{"about": "history", "says": core_theorem.NOT_MET}], f"premises that contradict each other: {rows[name]}")
+    human = "\n".join(core_theorem.show(found["theorems"], [], found["contracts"]))
+    need(code == 3 and found["status"] == "error", f"proved theorems about nothing: {said}")
+    need({n: r["status"] for n, r in rows.items()} == {"never": "error", "hidden": "error", "primes": "conditional", "unknown": "conditional", "negated": "proved", "real": "proved", "no_contract": "proved"}
+         | {f"of{x}": status for x, (_, status) in BORN.items()}, f"which count: { {n: r['status'] for n, r in rows.items()} }")
+    need(rows["never"]["empty"] == "no history meets its premises, so it says nothing" and "never: no history meets its premises, so it says nothing, " in human, f"premises that contradict each other: {human}")
+    need(rows["ofNobody"]["empty"] == "nobody can create Nobody, so it says nothing" and "ofNobody: nobody can create Nobody, so it says nothing, " in human, f"a constructor that always fails: {human}")
+    need(rows["ofPrimes"]["conditions"] == [{"about": "history", "says": core_theorem.NOT_CREATED.format("Primes")}], f"a constructor that nobody could satisfy: {rows['ofPrimes']}")
+    need("creates Particular(" in rows["ofParticular"]["premises"]["text"], f"a constructor that needs particular arguments: {rows['ofParticular']}")
+    need([x for x in ("Count", "Particular", "Nobody", "Primes") if f"{x}: the engine has shown" in human] == ["Count", "Particular"], f"what is said about histories that nobody has seen: {human}")
+    need(rows["primes"]["conditions"] == [{"about": "history", "says": core_theorem.NOT_MET}], f"premises that nobody could meet: {rows['primes']}")
     need(rows["unknown"]["conditions"][0]["says"].startswith(core_theorem.NOT_KNOWN), f"premises that the search does not understand: {rows['unknown']}")
     need(rows["real"]["premises"]["met"] and "calls increase" in rows["real"]["premises"]["text"] and not rows["real"]["conditions"], f"premises that hold: {rows['real']}")
-    lines = human.splitlines()
+    lines, empty_ = human.splitlines(), ["ofPrimes", "primes", "unknown"]
     need(all(("proved only under the conditions below" in x) == (x.partition(":")[0] in empty_) for x in lines if ": proved" in x), f"the first lines: {human}")
     need(sorted(lines[i - 1].partition(":")[0] for i, x in enumerate(lines) if x.startswith("  ONLY IF ")) == empty_, f"the conditions stand below the names: {human}")
-    # Whoever has a reason can take them, one theorem at a time, and the report says so.
-    code, found, said = run(root, "--accept", "never", "--accept", "hidden")
-    need(code == 4 and [r["name"] for r in found["theorems"] if r["accepted"]] == ["never", "hidden"], f"two of three: {said}")
+    # Whoever has a reason can take a condition, one theorem at a time, and the report says so. That a theorem says nothing is no condition.
+    code, found, said = run(root, "--accept", "never", "--accept", "primes")
+    need(code == 3 and [r["name"] for r in found["theorems"] if r["accepted"]] == ["primes"], f"one that says nothing: {said}")
+    whole = (root / "theorems/Empty.lean").read_text()
+    write(root, {"theorems/Empty.lean": whole.replace(whole[whole.index("theorem never"):whole.index("theorem unknown")], "").replace("theorem ofNobody (h : Life Nobody.spec) : h.me = h.me := rfl\n", "")})
+    code, found, said = run(root, "--accept", "unknown", "--accept", "primes")
+    need(code == 4 and [r["name"] for r in found["theorems"] if r["accepted"]] == ["unknown", "primes"], f"two of three: {said}")
     code, found, said = run(root, *(y for x in empty_ for y in ("--accept", x)))
     human = "\n".join(core_theorem.show(found["theorems"], []))
     need(code == 0 and found["status"] == "accepted" and human.count("  ACCEPTED ") == human.count("proved only under the conditions below, which --accept takes") == 3, f"all of them: {human}")
@@ -823,19 +851,19 @@ def conditions(root):
     rows, known = {r["name"]: r for r in found["theorems"]}, {x["contract"]: x for x in found["contracts"]}
     need(code == 3 and {n: r["status"] for n, r in rows.items()} == {
         "ofHidden": "error", "of_a_step": "error", "ofRounded": "error", "ofCount": "proved", "ofApart": "proved", "ofTrusting": "proved",
-        **{f"of{x}": "conditional" for x in ("Unclear", "Ghost", "Filled", "Swapped")}}, f"the results: {said}")
+        "ofGhost": "error", **{f"of{x}": "conditional" for x in ("Unclear", "Filled", "Swapped")}}, f"the results: {said}")
     need({n: x["invariants"] for n, x in known.items()} == {"Hidden": "broken", "Rounded": "broken", "Unclear": "open", "Filled": "open", "Swapped": "open",
                                                           **{x: "shown" for x in ("Count", "Apart", "Ghost", "Trusting")}}, f"what is known about the sources: {said}")
     for x, call, line in ("Hidden", "calls buyApples", 12), ("Rounded", "calls back", 7):
         need(call in known[x]["counterexample"]["text"] and f"line {line}" in known[x]["counterexample"]["text"], f"the call that breaks an invariant: {known[x]}")
     need(known["Hidden"]["sourceSha256"] == core.digest((root / "Hidden.hence").read_bytes()), f"the source that was read: {known['Hidden']}")
     says = {n: {x["about"]: x["says"] for x in r["conditions"]} for n, r in rows.items() if r["conditions"]}
-    need({n: list(x) for n, x in says.items()} == {"ofUnclear": ["invariants"], "ofFilled": ["invariants"], "ofSwapped": ["invariants"], "ofGhost": ["history"]}, f"the conditions: {says}")
+    need({n: list(x) for n, x in says.items()} == {"ofUnclear": ["invariants"], "ofFilled": ["invariants"], "ofSwapped": ["invariants"]}, f"the conditions: {says}")
     need("put(uint256,uint256,uint256) in line 8 may break the invariant in line 3" in says["ofUnclear"]["invariants"], f"the invariant that nobody has shown: {says}")
     # Without the invariant this `?` could be anything. So the numbers against it say nothing, and the reader does not see them.
     need("step(uint256) in line 8: a ? in the state" in says["ofFilled"]["invariants"] and "may break" not in says["ofFilled"]["invariants"] and not known["Filled"]["open"], f"a ? without a value: {says}")
     need("blind(address,address) in line 17: two updates" in says["ofSwapped"]["invariants"] and "swap(" not in says["ofSwapped"]["invariants"], f"two updates that may meet: {says}")
-    need(says["ofGhost"]["history"] == f"{core_theorem.NOT_KNOWN}: no call of the constructor of Ghost succeeded, so there is nothing to start from", f"a contract that nobody can create: {says}")
+    need(rows["ofGhost"]["empty"] == "nobody can create Ghost, so it says nothing", f"a contract that nobody can create: {rows['ofGhost']}")
     need(rows["ofTrusting"]["granted"] == ["block times never decrease", "every answer to price() fulfils PositivePrice: 0 < price()"] and
          rows["ofCount"]["granted"] == ["block times never decrease"], f"an assumption: {rows['ofTrusting']}")
     human = "\n".join(core_theorem.show(found["theorems"], [], found["contracts"]))

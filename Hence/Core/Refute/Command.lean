@@ -556,6 +556,9 @@ partial def mentioned (e : Lean.Expr) : MetaM (List String) := do
     return (names,out)
   return (← go e ({},[])).2.eraseDups
 
+/-- Ends the message if nobody could create the contracts. -/
+def noStart : String := "so there is nothing to start from"
+
 /-- A history for which the score is positive. `none` if nothing was found. -/
 def Asked.search (a : Asked) (ps : List Core.Spec) (score : Data → Int) (good : Data → Bool) (ways : Option (Story → Ways) := none) :
     MetaM (Except MessageData (Option (Line × Course × Data) × Effort)) := do
@@ -570,8 +573,8 @@ def Asked.search (a : Asked) (ps : List Core.Spec) (score : Data → Int) (good 
     (ways.map fun _ a z l m => unlocked z a p l m (hence.refute.steps.get o)) (hence.refute.seconds.get o) (hence.refute.attempts.get o) jobs (1001 * (hence.refute.seed.get o).toUInt64)
   let effort : Effort := ⟨(← IO.monoMsNow) - begun,(rs.map (·.attempts)).sum,(rs.map (·.calls)).sum,people.size,({starts := #[], callers := people, score := fun _ => 0} : Arena).longest,jobs,false,alone,(rs.filter (·.late)).size⟩
   if starts.all (·.isEmpty) then
-    return .error (if a.scope == .life then m!"no call of the constructor of {p.name} succeeded, so there is nothing to start from"
-      else m!"{", ".intercalate (ps.map (·.name))} could not be created together, so there is nothing to start from")
+    return .error (if a.scope == .life then m!"no call of the constructor of {p.name} succeeded, {noStart}"
+      else m!"{", ".intercalate (ps.map (·.name))} could not be created together, {noStart}")
   let mut first : Option Nat := none
   for i in [0:rs.size] do
     let some r := rs[i]? | continue
@@ -802,6 +805,19 @@ partial def bare (e : Lean.Expr) : MetaM Bool := do
   match ← whnf e with
   | .forallE n ty b _ => if ← isProp ty then return false else withLocalDeclD n ty fun x => bare (b.instantiate1 x)
   | _ => return true
+
+/-- The statement with `False` in the place of its claim. It says that no history meets the premises. What is a premise is decided as in `broken`. -/
+partial def emptied (e : Lean.Expr) : MetaM Lean.Expr := do
+  match (← instantiateMVars e).headBeta with
+  | .mdata _ e => emptied e
+  | .letE _ _ v b _ => emptied (b.instantiate1 v)
+  | .forallE n t b bi =>
+    -- `p → False` says that `p` never happens. This is the claim and no premise.
+    if b.isConstOf ``False && (← isProp t) then return .const ``False []
+    withLocalDecl n bi t fun x => do mkForallFVars #[x] (← emptied (b.instantiate1 x))
+  | e =>
+    if let some e' ← Meta.unfoldDefinition? e then if (← whnfCore e').isForall then return ← emptied (← whnfCore e')
+    return .const ``False []
 
 /-- Searches a history that meets all premises of the statement, with at least one call, and in which nobody replaces the code. A theorem
 without such a history says nothing. `none` if nothing was found. A statement without premises says something as soon as somebody can create the contract. The

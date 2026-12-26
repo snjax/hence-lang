@@ -345,6 +345,20 @@ The report then names what is missing:
 
 Everything that was finished is stored, and the same command goes on from there.
 
+### Theorems that say nothing
+
+If the premises of a theorem contradict each other, it is true and says nothing about the contract:
+
+```lean
+theorem never (h : Life Vault.spec) (low : h.now.assets < 3) (high : 5 < h.now.assets) : h.now.assets = 100 := by omega
+```
+
+```text
+never: no history meets its premises, so it says nothing, theorems/Vault.lean, line 9
+```
+
+The same happens if nobody can create the contract, because its constructor always fails. So `hence theorem` looks for a history that each proved theorem speaks about, and shows it in the report. If there is none and the engine can show that, the theorem counts as an error.
+
 ### Sources that are refused
 
 `hence theorem` refuses a source whose constructor calls another contract, sends ether or creates a contract, as [`hence build` does](../reference/state.md#constructor):
@@ -359,13 +373,7 @@ In a history the creation has no such call, so a theorem would say nothing about
 
 There are six kinds of conditions.
 
-**No history is known that meets all premises.** If the premises contradict each other, the theorem is true and says nothing about the contract:
-
-```lean
-theorem never (h : Life Vault.spec) (low : h.now.assets < 3) (high : 5 < h.now.assets) : h.now.assets = 100 := by omega
-```
-
-The same happens if nobody can create the contract, because its constructor always fails, and with `--search 0`, because then nobody has looked.
+**No history is known that meets all premises.** The search has found none, and nobody has shown that there is none. Then the theorem may [say nothing](#theorems-that-say-nothing). The report says whether a creation was found. With `--search 0` every theorem has this condition, because nobody has looked.
 
 **The code can be replaced**, with [`upgradeable by`](../reference/upgrades.md). Whoever may do that can put any code in the place of this one, and no history shows what it does.
 

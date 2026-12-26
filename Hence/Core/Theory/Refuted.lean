@@ -1,5 +1,6 @@
 import Hence.Core.Refute.Unkept
 import Hence.Core.Refute.Leap
+import Hence.Core.Theory.Curves
 
 /-! The searches that scripts/core_theorem.py starts for the theorems of a user. An open theorem may be false, and the
 premises of a proved one may contradict each other. -/
@@ -34,7 +35,21 @@ elab "hence_refute " names:str,+ : command => each names.getElems fun n statemen
 elab "hence_meets " names:str,+ : command => each names.getElems fun _ statement => do
   match ← Refute.meets statement with
   | .ok x => return ("met",x.isSome) :: (x.map fun x => [("contract",Json.str x.contract),("text",Json.str x.text)]).getD []
-  | .error why => return [("why",← why.toString)]
+  | .error why => let why ← why.toString; return [("why",Json.str why),("created",!why.endsWith Refute.noStart)]
+
+/-- Tries to show that these theorems say nothing: that nobody can create the contract, or that no history meets the premises. For those of
+which `hence_meets` has found no history. Without an answer nothing is known. -/
+elab "hence_empty " names:str,+ : command => each names.getElems fun _ statement => do
+  let some a ← Refute.asked? statement | return []
+  let shown (e : Expr) : MetaM Bool := do
+    try
+      let g ← Meta.mkFreshExprSyntheticOpaqueMVar e
+      let rest ← Term.TermElabM.run' <| Tactic.run g.mvarId! <| Tactic.evalTactic (← `(tactic| first | (intros; omega) | auto_hence))
+      return rest.isEmpty && !(← instantiateMVars g).hasSorry
+    catch _ => return false
+  if ← shown (.forallE `h a.life (.const ``False []) .default) then return [("empty",Json.str "contracts")]
+  if ← shown (← Refute.emptied statement) then return [("empty",Json.str "premises")]
+  return []
 
 /-- Looks for calls that break an invariant of these contracts, given as their imported specifications. Theorems about histories are
 silent about such calls. A find adds a theorem `Unkept`, and finding nothing does not show that the invariants hold. -/
