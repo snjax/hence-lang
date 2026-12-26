@@ -344,6 +344,7 @@ def byCalls : TacticM Unit := do
   unless fields.isEmpty do
     let same ← g.withContext do return mkAndN (← agree root fields (← part "now") (← part "start"))
     let proof ← g.withContext do mkFreshExprSyntheticOpaqueMVar same
+    working "what never changes"
     let (starts,each) ← induct proof.mvarId! h (← proof.mvarId!.withContext do statement h same) 0
     let simple ← `(tactic| (intros; simp_all))
     let steps ← `(tactic| (intro cs a c x m xs b turn before; have step := turn.step; clear turn; each_step step <;> first
@@ -388,6 +389,7 @@ def byCalls : TacticM Unit := do
     mkLambdaFVars xs e
   let (starts,each) ← induct g h all (fields.length + tables.length)
   let mut says := #[]
+  working "the creation"
   unless ← closes starts (← `(tactic| (
       intro c s isCreator isStart real self valid made
       cases made
@@ -401,6 +403,7 @@ def byCalls : TacticM Unit := do
   replaceMainGoal [turned]
   let validA := mkIdent `validA; let validB := mkIdent `validB; let asked := mkIdent `asked; let step := mkIdent `step
   evalTactic (← `(tactic| obtain ⟨isCtx,$(mkIdent `isMethod),$asked,real,self,$validA,$validB,$step⟩ := $(mkIdent `turn)))
+  working "the ways through the methods"
   evalTactic (← `(tactic| each_step $step))
   for way in ← getGoals do
     let name ← way.withContext do
@@ -408,6 +411,7 @@ def byCalls : TacticM Unit := do
       for d in ← getLCtx do
         if d.userName == `isMethod then if let some (_,_,.lit (.strVal m)) := (← instantiateMVars d.type).eq? then name := m
       return name
+    working name
     unless ← closes way (← `(tactic| (
         open_step $validA of $(mkIdent root)
         open_step $validB of $(mkIdent root)

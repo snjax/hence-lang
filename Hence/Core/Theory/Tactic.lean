@@ -58,6 +58,17 @@ structure Tried where
 
 initialize registerTraceClass `hence.auto
 
+register_option hence.auto.progress : String := {
+  defValue := ""
+  descr := "a file to which `auto_hence` adds a line for each part that it begins, for the command `hence theorem`"
+}
+
+/-- Adds `THEOREM: PART` to the file. A run that is stopped from outside has no other way to say where it was, as Lean keeps back what
+    a tactic prints until the tactic has ended. -/
+def working (part : String) : TacticM Unit := do
+  let file := hence.auto.progress.get (← getOptions)
+  unless file.isEmpty do IO.FS.withFile file .append (·.putStrLn s!"{(← Term.getDeclName?).getD .anonymous}: {part}")
+
 /-- For a tactic that proves many goals with `closes`. Each of them has the usual limit, and all together a hundred times as much. -/
 def withGoals (x : TacticM α) : TacticM α := do
   let limit := Core.getMaxHeartbeats (← getOptions)
