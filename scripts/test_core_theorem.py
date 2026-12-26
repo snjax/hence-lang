@@ -365,9 +365,9 @@ def disguised(root):
     files = {k: [Path(x["file"]).parts[-2:] for x in r["sources"]] for k, r in rows.items() if k[0] in ("Older", "Inline")}
     need(files["Older", "small"] == [("older", "Count.hence")] and files["Inline", "letLe"] == [("theorems", "Count.hence")], f"the file of a source: {files}")
     need(re.search(r"^  speaks about Count, \S*theorems/older/Count\.hence$", human, re.M), f"the old copy in the report: {human}")
-    # What a terminal would obey. A name cannot make a row, and a comment cannot look like a line of the report.
+    # What a terminal would obey. The command reads a carriage return as a line break, and Lean compiles that text. A name cannot make a row, and a comment cannot look like a line of the report.
     need(all(unicodedata.category(x) not in ("Cc", "Cf") for x in human if x != "\n"), f"signs for the terminal: {human!r}")
-    need(not re.search(r"^safe: proved", human, re.M) and "q\\u{1b}[2K\\u{d}hidden" in human and "  | fine \\u{1b}[2K" in human and "a\\u{202e}" in human, f"names with signs: {human}")
+    need(not re.search(r"^safe: proved", human, re.M) and "q\\u{1b}[2K\\u{a}hidden" in human and "  | fine \\u{1b}[2K" in human and "a\\u{202e}" in human, f"names with signs: {human}")
     need("\x1b" not in said and "\u202e" not in said and any("\x1b" in r["name"] for r in found["theorems"]), "the same names in JSON")
     # What Lean does not print. The full form is the statement, and it stands in the report.
     full = {name: rows["Inline", name]["full"] for name in ("letLe", "atLe", "atPlus", "minus", "chosen", "inFin")}
