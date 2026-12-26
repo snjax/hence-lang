@@ -190,19 +190,19 @@ theorem whole (h : Adds tys f n) (xs : List (List Nat)) (nd : xs.Nodup) (real : 
 
 /-- Two sums differ by the places where the functions differ. -/
 theorem diff (a : Adds tys f n) (b : Adds tys g m) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
-    (same : ∀ k, k ∉ xs → g k = f k) : n + (xs.map g).sum = m + (xs.map f).sum := by
+    (same : ∀ k, keysFit tys k → k ∉ xs → g k = f k) : n + (xs.map g).sum = m + (xs.map f).sum := by
   obtain ⟨ks,others,rfl,rfl⟩ := a.split b xs nd real
-  rw [List.map_congr_left fun k m => same k (others k m).2]
+  rw [List.map_congr_left fun k m => same k (others k m).1 (others k m).2]
   omega
 
 /-- The new sum, given the change at the touched places. -/
 theorem move (a : Adds tys f n) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
-    (same : ∀ k, k ∉ xs → g k = f k) (eq : n + (xs.map g).sum = m + (xs.map f).sum) : Adds tys g m := by
+    (same : ∀ k, keysFit tys k → k ∉ xs → g k = f k) (eq : n + (xs.map g).sum = m + (xs.map f).sum) : Adds tys g m := by
   obtain ⟨ks,nk,sub,all,cover,e,_⟩ := a.common a xs real
   have b : Adds tys g (ks.map g).sum := .of ks nk all fun k o nz => by
     by_cases mem : k ∈ xs
     · exact sub mem
-    · exact cover k o (.inl (by rwa [← same k mem]))
+    · exact cover k o (.inl (by rwa [← same k o mem]))
   have := a.diff b xs nd real same
   rwa [show m = (ks.map g).sum by omega]
 
@@ -252,11 +252,11 @@ theorem whole (h : Total s T tys n) (xs : List (List Nat)) (nd : xs.Nodup) (real
     (many : howMany tys = some xs.length) : (xs.map (s T)).sum = n := h.adds.whole xs nd real many
 
 theorem diff (a : Total s T tys n) (b : Total t T tys m) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
-    (same : ∀ k, k ∉ xs → t T k = s T k) : n + (xs.map (t T)).sum = m + (xs.map (s T)).sum := a.adds.diff b.adds xs nd real same
+    (same : ∀ k, k ∉ xs → t T k = s T k) : n + (xs.map (t T)).sum = m + (xs.map (s T)).sum := a.adds.diff b.adds xs nd real fun k _ => same k
 
 theorem move (a : Total s T tys n) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
     (same : ∀ k, k ∉ xs → t T k = s T k) (eq : n + (xs.map (t T)).sum = m + (xs.map (s T)).sum) : Total t T tys m :=
-  a.adds.move xs nd real same eq
+  a.adds.move xs nd real (fun k _ => same k) eq
 
 theorem empty (T : String) (tys : List Ty) : Total State.empty T tys 0 := Adds.zero tys
 
