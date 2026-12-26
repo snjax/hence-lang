@@ -5,6 +5,12 @@ contract Backed {
 
   external payable deposit() { Holder(caller).balance += paid }
 
+  // Two records change here, and each of them is bounded only together with the other one.
+  external transfer(to: Holder, amount: UInt) {
+    Holder(caller).balance -= amount
+    to.balance += amount
+  }
+
   external withdraw(amount: UInt) {
     Holder(caller).balance -= amount
     send(caller, amount)

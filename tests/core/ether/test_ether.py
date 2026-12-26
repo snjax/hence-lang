@@ -42,6 +42,7 @@ WRONG = {
     "PaysMore": ("Backed", [("send(caller, amount)", "send(caller, amount + 1)")], {"withdraw(uint256)"}),
     "PaysAnybody": ("Backed", [("  external withdraw", "  external drain(n: UInt) { send(caller, n) }\n\n  external withdraw")], {"drain(uint256)"}),
     "MintsFree": ("Backed", [("  external withdraw", "  external gift(to: Holder) { to.balance += 1 }\n\n  external withdraw")], {"gift(address)"}),
+    "MovesMore": ("Backed", [("to.balance += amount", "to.balance += amount + 1")], {"transfer(address,uint256)"}),
     "BookedTwice": ("DeadlineEscrow", [("held += paid", "held += 2 * paid")], {"open(address,uint256)"}),
     "SettlesAgain": ("Auction", [("    settled = true\n", "")], {"settle()"}),
     "KeepsRefund": ("Auction", [("    me.refund = 0\n    refunds -= amount\n", "")], {"withdraw()"}),
