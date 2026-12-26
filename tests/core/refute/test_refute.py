@@ -79,7 +79,9 @@ JOINT = [("Two","∀ h : Two, h.front.now.seen ≤ h.store.now.count ∧ (h.fron
          ("Curve","""∀ h : Curve, h.pool.now.shares = h.lp.me → ∀ c ∈ h.pool.calls, ∀ x ∈ c.acts, x.request.method = "mint" → 0 < (Pool.view x.state).reserve 0""",
           2,"     pool calls lp.mint(")]
 # One step of an induction: the contract, the statement, the method that breaks it, and a part of the text. None if nothing may be found.
-STEPS = [("Auction","∀ h : Life C.spec, h.now.closed = true → h.gain [h.now.seller] h.now.coin = h.now.best","takeBack","suppose that the state is now another one"),
+STEPS = [("../../../../examples/theorems/Vault","∀ h : Life C.spec, h.now.supply ≤ h.now.assets + 1","deposit","suppose that the state is now another one"),
+         # Somebody can still bid in the second in which the auction closes.
+         ("Auction","∀ h : Life C.spec, h.now.closed = true → h.gain [h.now.seller] h.now.coin = h.now.best","bid","These calls are a history"),
          ("LeakyBox","∀ h : Life C.spec, ∀ G : Group, h.others G = [] → h.gain G h.now.coin + h.now.owed + h.now.jar ≤ 0","leave","These calls are a history"),
          ("Gift","∀ h : Life C.spec, ∀ G : Group, h.gain G ether ≤ 0","grab","then this is false: h.gain G ether ≤ 0"),
          ("Box","∀ h : Life C.spec, ∀ G : Group, h.others G = [] → h.gain G h.now.coin + h.now.owed + h.now.jar ≤ 0",None,"no state was found")]

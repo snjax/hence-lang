@@ -136,6 +136,12 @@ def leapOnce : Rand (Option Leap) := do
   return none
 end
 
+/-- How much there is to read. A history without a chosen state comes first. -/
+def Leap.size (y : Leap) : Nat :=
+  let digits (n : Nat) := (toString n).length
+  let move (m : Move) := 4 + (m.args.push m.value |>.map fun | .lit n => digits n | _ => 9).sum
+  (y.cells.map fun (_,n) => 40 + digits n).sum + (y.line.moves.map move).sum + move y.last
+
 /-- Less that differs from the real state, fewer calls and smaller numbers. -/
 def Leap.short (a : Arena) (p : Core.Spec) (y : Leap) : Leap := Id.run do
   let mut y := y
@@ -152,6 +158,16 @@ def Leap.short (a : Arena) (p : Core.Spec) (y : Leap) : Leap := Id.run do
     for i in [0:y.line.moves.size] do
       let z := {y with line := {y.line with moves := y.line.moves.eraseIdxIfInBounds (y.line.moves.size-1-i)}}
       if ok z then y := z
+    -- All amounts in the calls together. The chosen fields keep their difference from the real ones.
+    for g in together do
+      let less (m : Move) : Move := {m with value := (match m.value with | .lit n => .lit (g n) | v => v), args := m.args.map fun | .lit n => if n < 1000 then .lit n else .lit (g n) | v => v}
+      let line := {y.line with moves := y.line.moves.map less}
+      let real (l : Line) (c : String × List Nat) : Nat := match (replay a l).2.world.host place with | some h => h.store.state c.1 c.2 | none => 0
+      let cells := y.cells.map fun (c,v) =>
+        let (was,now) := (real y.line c,real line c)
+        (c,if was ≤ v then now + (v - was) else now - (was - v))
+      let z : Leap := {line, cells, last := less y.last}
+      if z.size < y.size && ok z then y := z
     -- Each number alone, then all that are equal, then all cells by the same difference.
     for i in [0:y.cells.length] do
       let some (c,n) := y.cells[i]? | continue
@@ -201,13 +217,18 @@ unsafe def leapUnsafe (statement : Lean.Expr) (seconds : Nat) : MetaM (Option St
   if arena.starts.isEmpty then return none
   let s := arena.setup
   let begun ← IO.monoMsNow
-  let mut found := none
+  let mut found : Option (Nat × Leap) := none
   let mut dice : Dice := {bits := 12345}
-  while found.isNone && (← IO.monoMsNow) < begun + 1000*seconds do
+  let mut stop := begun + 1000*seconds
+  -- After the first find it goes on for a moment and keeps the simplest one.
+  while (← IO.monoMsNow) < stop do
     let (r,d) := (leapOnce s p).run dice
-    dice := d; found := r
-  let some y := found | return none
-  let y := y.short arena p
+    dice := d
+    if let some y := r then
+      let y := y.short arena p
+      if found.isNone then stop := min stop ((← IO.monoMsNow) + 1500)
+      if found.all (y.size < ·.1) then found := some (y.size,y)
+  let some (_,y) := found | return none
   let some x := y.play arena p | return none
   let some (before,l) := y.state arena | return none
   let some real := before.world.host before.me | return none
