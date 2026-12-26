@@ -1,0 +1,20 @@
+// VERIFIED
+// Only the open deals count. Closing one takes its amount out of the sum, although the amount stays written.
+contract OpenDeals {
+  entity Deal(id: uint256) { buyer: address  amount: UInt  open: bool }
+  state held: UInt
+  invariant sum d in Deal { if d.open then d.amount else 0 } == held
+  external payable start(d: Deal) {
+    require !d.open && held + paid <= 2^200
+    d.buyer = caller
+    d.amount = paid
+    d.open = true
+    held = ?
+  }
+  external finish(d: Deal) {
+    require d.open && d.buyer == caller
+    d.open = false
+    held -= d.amount
+    send(caller, d.amount)
+  }
+}

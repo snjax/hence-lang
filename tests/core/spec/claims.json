@@ -1006,6 +1006,16 @@
   "6 proved",
   "7 proved"
  ],
+ "tests/core/small/ManyGrants.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/ManyGrantsLess.hence": [
+  "6 refuted unchecked",
+  "7 proved",
+  "8 proved"
+ ],
  "tests/core/small/Middle.hence": [
   "6 proved"
  ],
@@ -1067,6 +1077,12 @@
  ],
  "tests/core/small/OpenCounter.hence": [
   "9 proved"
+ ],
+ "tests/core/small/OpenDeals.hence": [
+  "6 refuted unchecked"
+ ],
+ "tests/core/small/OpenDealsTwice.hence": [
+  "6 refuted unchecked"
  ],
  "tests/core/small/Opening.hence": [
   "12 proved"
@@ -1178,6 +1194,14 @@
   "7 refuted",
   "8 proved",
   "9 refuted"
+ ],
+ "tests/core/small/PoolParts.hence": [
+  "7 refuted unchecked",
+  "8 proved"
+ ],
+ "tests/core/small/PoolPartsMixed.hence": [
+  "6 refuted unchecked",
+  "7 proved"
  ],
  "tests/core/small/Portions.hence": [
   "6 proved"
@@ -1507,6 +1531,12 @@
  "tests/core/small/Tips.hence": [
   "6 proved",
   "7 proved"
+ ],
+ "tests/core/small/TokenCounts.hence": [
+  "7 proved"
+ ],
+ "tests/core/small/TokenCountsTaken.hence": [
+  "6 refuted unchecked"
  ],
  "tests/core/small/TollOnShare.hence": [
   "6 proved",

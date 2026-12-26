@@ -1,0 +1,24 @@
+// VERIFIED
+// The count of each owner is a sum over all tokens. A transfer names two owners, although the sum has the token as its key.
+// Nobody can burn a token without an owner: the count of the owner zero is 0, because no token counts for it.
+contract TokenCounts {
+  entity Owner(who: address) { count: uint256 }
+  entity Token(id: uint256) { owner: address }
+  invariant each o: Owner, sum t in Token { if t.owner == o && t.owner != zero then 1 else 0 } == o.count
+  external mint(t: Token, to: address) {
+    require t.owner == zero && to != zero
+    t.owner = to
+    Owner(to).count += 1
+  }
+  external give(t: Token, to: address) {
+    require t.owner == caller && to != zero
+    t.owner = to
+    Owner(caller).count -= 1
+    Owner(to).count += 1
+  }
+  external burn(t: Token) {
+    require t.owner == caller
+    t.owner = zero
+    Owner(caller).count -= 1
+  }
+}

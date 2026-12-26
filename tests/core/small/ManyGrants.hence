@@ -1,0 +1,24 @@
+// VERIFIED
+// A person can have many grants. What they have left is a difference, which has a value only because of the second rule.
+contract ManyGrants {
+  entity Person(who: address) { open: UInt }
+  entity Grant(id: uint256) { to: address  size, paidOut: UInt  begin, end: uint256 }
+  invariant each p: Person, sum g in Grant { if g.to == p && g.to != zero then g.size - g.paidOut else 0 } == p.open
+  invariant each g: Grant, g.paidOut <= g.size && g.size <= 2^128
+  invariant each p: Person, p.open <= 2^200
+  external payable grant(g: Grant, to: address, seconds: UInt) {
+    require g.to == zero && to != zero && paid <= 2^128 && Person(to).open + paid <= 2^200 && seconds > 0 && seconds <= 2^40
+    g.to = to
+    g.size = paid
+    g.paidOut = 0
+    g.begin = now
+    g.end = now + seconds
+    Person(to).open += paid
+  }
+  external draw(g: Grant, amount: UInt) {
+    require g.to == caller && now >= g.end && amount <= g.size - g.paidOut
+    g.paidOut += amount
+    Person(caller).open -= amount
+    send(caller, amount)
+  }
+}

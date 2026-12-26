@@ -1,0 +1,20 @@
+// REFUSED condition
+// A deal can be closed twice, and the second time its amount is not in the sum.
+contract OpenDealsTwice {
+  entity Deal(id: uint256) { buyer: address  amount: UInt  open: bool }
+  state held: UInt
+  invariant sum d in Deal { if d.open then d.amount else 0 } == held
+  external payable start(d: Deal) {
+    require !d.open && held + paid <= 2^200
+    d.buyer = caller
+    d.amount = paid
+    d.open = true
+    held += paid
+  }
+  external finish(d: Deal) {
+    require d.buyer == caller
+    d.open = false
+    held -= d.amount
+    send(caller, d.amount)
+  }
+}
