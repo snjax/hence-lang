@@ -97,7 +97,7 @@ def along (root method : Name) (tokens : Nat) : TacticM Along := do
   let found ← withLocalDeclsD #[(`a,fun _ => return state),(`b,fun _ => return state),(`c,fun _ => return Lean.Expr.const ``Spec.Ctx []),
       (`xs,fun _ => mkAppM ``List #[mkApp (.const ``Spec.Asked []) state])] fun xs => do
     let step := mkAppN (.const (root ++ `Step) []) #[xs[0]!,xs[2]!,.lit (.strVal method.getString!),xs[3]!,xs[1]!]
-    withLocalDeclD `s step fun s => do
+    withLocalDeclD `s step fun _ => do
       let g := (← mkFreshExprMVar (Lean.Expr.const ``False [])).mvarId!
       for g in ← Tactic.run g (do evalTactic (← `(tactic| each_step $(mkIdent `s))); evalTactic (← `(tactic| open_names))) do
         let r ← g.withContext do
@@ -315,7 +315,7 @@ def autoCurve (root : Name) (tokens methods : Lean.Expr) : TacticM Unit := do
   -- The parameter is a field of the state that stays positive.
   let fields ← if k.params = 0 then pure #[(← `(fun _ => 1),"")] else
     (← amounts root 0 []).mapM fun f => return ((mkIdent (root ++ `State ++ f) : Term),f.getString!)
-  for (A,param) in fields do
+  for (A,_) in fields do
     start.restore
     says := #[]
     evalTactic (← `(tactic| refine no_arbitrage_of_level (n := $n) (R := fun i s => pick $(← entries own (← `(ident| s))) i) (A := $A)

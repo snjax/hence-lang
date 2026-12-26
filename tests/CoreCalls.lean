@@ -28,6 +28,10 @@ theorem solvent : Solvent Box.spec Box.State.coin Box.State.owed Box.State.jar :
 theorem who_does_nothing : ∀ h : Life Box.spec, ∀ a : Address,
     (∀ c ∈ h.calls, c.caller ≠ a) → h.start.Saver_saved a ≤ h.now.Saver_saved a := by auto_hence
 
+/-- The group is named by a field. It is the same one all the time, because no method changes that field. -/
+theorem keeper_pays_nothing : ∀ h : Life Box.spec, (∀ c ∈ h.calls, c.caller = h.now.keeper → c.method = "emptyJar") →
+    0 ≤ h.gain [h.now.keeper] h.now.coin := by auto_hence
+
 theorem bids_grow : ∀ h : Life Auction.spec, h.start.best ≤ h.now.best := by auto_hence
 theorem shares_of_all : ∀ h : Life Vault.spec, ∀ a : Address, h.now.Holder_shares a ≤ h.now.supply := by auto_hence
 theorem tokens_stay : ∀ h : Life Exchange.spec, h.now.token = h.start.token := by auto_hence

@@ -360,6 +360,7 @@ theorem Upgrade.move_valid {u : Upgrade} {keep : List String} (O : u.Orderly kee
   · have m := (List.mem_filter.mp m).1
     exact Rule.holds_within same (O.rules i m) (valid.2 i m)
 
+set_option exponentiation.threshold 600 in
 /-- One call of the method that changes the storage. It asks only that the version before has given up its place. -/
 theorem Upgrade.move_flow {u : Upgrade} {keep : List String} (O : u.Orderly keep) {s : State} {c : Ctx} {x : Nat}
     (address : x < 2^160) (free : c.value = 0) (turn : s seat [] / 2^160 = u.number) (typed : Typed (u.move keep).tables s)

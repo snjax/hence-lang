@@ -20,23 +20,24 @@ structure Turned (me : Nat) (a : M.State) (c : Call) (x : Ctx) (m : String) (xs 
   after : M.Valid b
   step : M.Step a x m xs b
 
-theorem Life.by_calls (h : Life p) {J : Ctx → M.State → List Call → M.State → Prop}
-    (starts : ∀ c s, c.Real → c.self = h.me → M.Valid s → M.Created c [] s → J c s [] s)
-    (each : ∀ o s cs a c x m xs b, Turned h.me a c x m xs b → J o s cs a → J o s (cs ++ [c]) b) :
-    J h.creator h.start h.calls h.now := by
+theorem Life.by_calls (h : Life p) {J : List Call → M.State → Prop}
+    (starts : ∀ c s, h.creator = c → h.start = s → c.Real → c.self = h.me → M.Valid s → M.Created c [] s → J [] s)
+    (each : ∀ cs a c x m xs b, Turned h.me a c x m xs b → J cs a → J (cs ++ [c]) b) :
+    J h.calls h.now := by
   have go : ∀ {s t : State} {cs : List Call}, Run p h.me s cs t → Valid p s → ∀ pre,
-      J h.creator h.start pre (M.view s) → J h.creator h.start (pre ++ cs) (M.view t) := by
+      J pre (M.view s) → J (pre ++ cs) (M.view t) := by
     intro s t cs r
     induction r with
     | nil => intro _ pre j; simpa using j
     | @cons s t c cs fits _ ih =>
       intro v pre j
       have ⟨w,step⟩ := fits.step (M := M) v
-      have := ih w (pre ++ [c]) (each _ _ _ _ c c.ctx c.method _ _
+      have := ih w (pre ++ [c]) (each _ _ c c.ctx c.method _ _
         ⟨rfl,rfl,(Call.requests (M := M) c).symm,fits.real,fits.self,M.valid v,M.valid w,step⟩ j)
       simpa using this
-  simpa using go h.run h.birth.1 [] (starts _ _ h.born.real h.born.self (M.valid h.birth.1) h.created)
+  simpa using go h.run h.birth.1 [] (starts _ _ rfl rfl h.born.real h.born.self (M.valid h.birth.1) h.created)
 
+omit M in
 theorem Life.mem_outside (h : Life p) (G : Group) (x : Nat) : x ∈ h.outside G ↔ x ∈ G ∧ x ≠ h.me := by simp [Life.outside]
 
 omit M in
@@ -102,18 +103,34 @@ private def constants (root : Name) : TacticM (List Name) := do
 /-- The goal as a statement `J` about the parts of the life `h`. -/
 private def statement (h : FVarId) (goal : Lean.Expr) : TacticM (Lean.Expr) := do
   let life := mkFVar h
-  let parts ← ["creator","start","calls","now"].mapM fun n => do
+  let parts ← ["calls","now"].mapM fun n => do
     let e ← Term.elabTermAndSynthesize (← `($(mkIdent (← h.getUserName)).$(mkIdent (.mkSimple n)))) none
     instantiateMVars e
   let rec go : List (Lean.Expr) → Array Lean.Expr → Lean.Expr → TacticM Lean.Expr
     | [], xs, e => do
-      -- The address of the contract is the same all the time.
-      if (← kabstract e (← mkAppM ``Spec.Life.me #[life])).containsFVar h then throwError "by_calls: the statement uses {life} in a way that the induction does not follow:\n{e}"
+      -- The creation, the state after it and the address of the contract stay the same all the time.
+      let mut rest := e
+      for n in ["me","creator","start"] do
+        rest := (← kabstract rest (← instantiateMVars (← Term.elabTermAndSynthesize (← `($(mkIdent (← h.getUserName)).$(mkIdent (.mkSimple n)))) none))).instantiate1 (mkConst ``True)
+      if rest.containsFVar h then throwError "by_calls: the statement uses {life} in a way that the induction does not follow:\n{e}"
       mkLambdaFVars xs e
     | t :: ts, xs, e => do
       let e ← kabstract e t
-      withLocalDeclD (.mkSimple ["c","s","cs","n"][xs.size]!) (← inferType t) fun x => go ts (xs.push x) (e.instantiate1 x)
+      withLocalDeclD (.mkSimple ["cs","n"][xs.size]!) (← inferType t) fun x => go ts (xs.push x) (e.instantiate1 x)
   go parts #[] goal
+
+/-- `now` and `start` agree in these fields. -/
+private def agree (root : Name) (fields : List Name) (now start : Lean.Expr) : MetaM (List Lean.Expr) :=
+  fields.mapM fun f => do mkEq (← mkAppM (root ++ `State ++ f) #[now]) (← mkAppM (root ++ `State ++ f) #[start])
+
+/-- The two goals of the induction for `J`. The goal is `J` without its last `extra` parts. -/
+private def induct (g : MVarId) (h : FVarId) (J : Lean.Expr) (extra : Nat) : MetaM (MVarId × MVarId) := g.withContext do
+  let t ← mkAppOptM ``Spec.Life.by_calls #[none,none,mkFVar h,J]
+  let (xs,_,_) ← forallMetaBoundedTelescope (← inferType t) 2
+  let mut proof := mkAppN t xs
+  for _ in List.range extra do proof ← mkAppM ``And.left #[proof]
+  g.assign (← mkExpectedTypeHint proof (← g.getType))
+  return (xs[0]!.mvarId!,xs[1]!.mvarId!)
 
 /-- Tries to prove the goal by induction over the calls of a life. -/
 def byCalls : TacticM Unit := do
@@ -131,10 +148,29 @@ def byCalls : TacticM Unit := do
     | throwError "by_calls: the statement is not about a life"
   g ← g.rename h `life
   let root := (← g.withContext do instantiateMVars (← h.getType)).appArg!.constName!.getPrefix
+  let fields ← constants root
+  let part (n : String) : TacticM Lean.Expr := do
+    instantiateMVars (← Term.elabTermAndSynthesize (← `($(mkIdent `life).$(mkIdent (.mkSimple n)))) none)
   let premises ← g.withContext do
     (← getLCtx).foldlM (init := #[]) fun xs d => do
       if d.fvarId != h && (← localDeclDependsOn d h) then return xs.push d.fvarId else return xs
   g := (← g.revert premises).2
+  -- What never changes is written as it was at the start. So a group like `[h.now.seller]` is the same all the time.
+  unless fields.isEmpty do
+    let same ← g.withContext do return mkAndN (← agree root fields (← part "now") (← part "start"))
+    let proof ← g.withContext do mkFreshExprSyntheticOpaqueMVar same
+    let (starts,each) ← induct proof.mvarId! h (← proof.mvarId!.withContext do statement h same) 0
+    let simple ← `(tactic| (intros; simp_all))
+    let steps ← `(tactic| (intro cs a c x m xs b turn before; have step := turn.step; each_step step <;> simp_all))
+    unless ← closes starts simple do throwError "by_calls: the first state is not read"
+    unless ← closes each steps do throwError "by_calls: the constant fields are not read"
+    let (_,g') ← g.withContext do g.note `same (← instantiateMVars proof)
+    g := g'
+    replaceMainGoal [g]
+    evalTactic (← `(tactic| (try simp only [$(mkIdent `same):ident])))
+    g ← getMainGoal
+    let some d := (← g.getDecl).lctx.findFromUserName? `same | throwError "by_calls"
+    g ← g.clear d.fvarId
   replaceMainGoal [g]
   evalTactic (← `(tactic| try simp only [Spec.Life.gain, Spec.Life.gainAfter, Spec.Life.others, List.drop_zero, List.filter_eq_nil_iff]))
   -- Of the group only its members count, and the contract is none of them.
@@ -151,33 +187,21 @@ def byCalls : TacticM Unit := do
     let G ← g.withContext <| Term.exprToSyntax G
     evalTactic (← `(tactic| (have member := Spec.Life.mem_outside $hId $G; generalize Spec.Life.outside $hId $G = O at member ⊢)))
   g ← getMainGoal
-  let fields ← constants root
-  g ← getMainGoal
   let J ← g.withContext do statement h (← instantiateMVars (← g.getType))
   let tables := (← accounts root).filter fun f => (J.find? (·.isConstOf (root ++ `State ++ f))).isSome
   let all ← g.withContext do lambdaTelescope J fun xs e => do
     let mut e := e
-    for f in fields do
-      let same ← mkEq (← mkAppM (root ++ `State ++ f) #[xs[3]!]) (← mkAppM (root ++ `State ++ f) #[xs[1]!])
-      e := mkAnd e same
+    for same in ← agree root fields xs[1]! (← part "start") do e := mkAnd e same
     for f in tables do
-      let now := mkApp (mkConst (root ++ `State ++ f)) xs[3]!
+      let now := mkApp (mkConst (root ++ `State ++ f)) xs[1]!
       let none ← withLocalDeclD `k (mkConst ``Nat) fun k => do
         mkForallFVars #[k] (← mkArrow (← mkAppM ``LE.le #[← mkAppM ``HPow.hPow #[mkNatLit 2,mkNatLit 160],k]) (← mkEq (mkApp now k) (mkNatLit 0)))
       e := mkAnd e none
     mkLambdaFVars xs e
-  let gs ← g.withContext do
-    let t ← mkAppOptM ``Spec.Life.by_calls #[none,none,mkFVar h,all]
-    let [a,b] ← forallMetaBoundedTelescope (← inferType t) 2 >>= fun (xs,_,_) => pure (xs.toList) | throwError "two goals expected"
-    let mut proof := mkAppN t #[a,b]
-    for _ in fields ++ tables do proof ← mkAppM ``And.left #[proof]
-    g.assign (← mkExpectedTypeHint proof (← g.getType))
-    return [a.mvarId!,b.mvarId!]
-  let [starts,each] := gs | throwError "two goals expected"
+  let (starts,each) ← induct g h all (fields.length + tables.length)
   let mut says := #[]
-  
   unless ← closes starts (← `(tactic| (
-      intro c s real self valid made
+      intro c s isCreator isStart real self valid made
       cases made
       rename_i made
       open_step made of $(mkIdent root)
@@ -185,7 +209,7 @@ def byCalls : TacticM Unit := do
       note_members
       simp_all [Spec.gain_nil] <;> first | omega | grind))) do
     says := says.push m!"the creation: could not show the statement"
-  let (_,turned) ← each.introN 11 [`o,`s,`cs,`a,`c,`x,`m,`xs,`b,`turn,`before]
+  let (_,turned) ← each.introN 9 [`cs,`a,`c,`x,`m,`xs,`b,`turn,`before]
   replaceMainGoal [turned]
   let validA := mkIdent `validA; let validB := mkIdent `validB; let asked := mkIdent `asked; let step := mkIdent `step
   evalTactic (← `(tactic| obtain ⟨isCtx,$(mkIdent `isMethod),$asked,real,self,$validA,$validB,$step⟩ := $(mkIdent `turn)))
