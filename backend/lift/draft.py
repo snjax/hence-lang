@@ -364,6 +364,10 @@ class Path:
         k = x[0]
         if (f := self.part(x)) and k in ("and", "shr"):
             return self.read(f[1], f[0])
+        if k in ("and", "shr") and isinstance(x[1], int):       # some bits of a word that the code has put together itself
+            y = bitfield(x[2], 0, n, self.width) if k == "and" and (n := term.low(x[1])) else bitfield(x[2], x[1], 256-x[1], self.width) if k == "shr" else x
+            if y != x:
+                return self.value(y)
         match k:
             case "caller" | "self":
                 return k
@@ -825,7 +829,8 @@ class Draft:
                         q, r = p.copy(), p.copy()
                         q.learn(c, True)
                         r.learn(c, False)
-                    left, right = self.block(yes, q, pad+"  "), self.block(no, r, pad+"  ")
+                    # Whoever asks for a common place gets both ways up to there, also if they cannot go on as one.
+                    left, right = self.block(yes, q, pad+"  ", until, reached), self.block(no, r, pad+"  ", until, reached)
                     return out + choice(p, c, left, right, pad)
             except Unsaid as x:
                 return [*out, f"{pad}// TODO pc {b.last}: {x}"]

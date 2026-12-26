@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 
 from ..core.evm import OPS
 from . import term
-from .memory import Memory, size, tidy, without, word
+from .memory import Memory, apart, size, tidy, without, word
 from .term import MAX, WORD, op
 
 sys.setrecursionlimit(40000)
@@ -559,7 +559,8 @@ class Walk:
                 return self.calldata(x[1]) if isinstance(x, tuple) and x[0] == "calldataload" else x
             case "mstore":
                 self.touch(b, a[0], 32)
-                return s.memory.write(a[0], [("word", a[1], 0, 32)])
+                # Only a word made of several ones is taken apart, everything else stays as the code has it.
+                return s.memory.write(a[0], apart(a[1]) if isinstance(a[1], tuple) and a[1][0] == "or" else [("word", a[1], 0, 32)])
             case "mstore8":
                 self.touch(b, a[0], 1)
                 return s.memory.write(a[0], [("word", a[1], 31, 32)])

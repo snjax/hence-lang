@@ -59,6 +59,21 @@ def gaps(folder):
     return sorted(out), text
 
 
+def rest():
+    """What several ways have in common stands once behind them, and each way gets to it exactly once, also if they left different things behind."""
+    Block, x, y = walk.Block, ("calldataload", 4), ("calldataload", 36)
+    end = Block(9, [("store", 9, 1, 7)], ("stop",))
+    inner = Block(3, [], ("if", y, Block(4, [("store", 4, 0, 5)], ("join", end)), Block(5, [], ("join", end))))
+    tree = Block(1, [], ("if", x, inner, Block(6, [], ("join", end))))
+    inputs = [{"name": n, "type": "uint256"} for n in ("a", "b")]
+    build = {"contract": "Ways", "abi": [{"type": "function", "name": "f", "inputs": inputs, "outputs": [], "stateMutability": "nonpayable"}]}
+    tables = [{"name": n, "type": "uint256", "offset": i, "shift": 0, "bits": 256, "root": 0, "steps": (), "keys": ()} for i, n in enumerate(("first", "second"))]
+    text = draft.draft(build, {"f(uint256,uint256)": tree}, tables, None)
+    got = [line.strip() for line in text.partition("external f(")[2].splitlines()[1:-2]]
+    want = ["if a != 0 {", "if b != 0 {", "first = 5", "}", "}", "second = 7"]
+    return [] if got == want else [f"ways with a common rest: {got} instead of {want}"]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("filter", nargs="?", default="")
@@ -72,7 +87,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), []
+    now, texts, wrong = {}, collections.defaultdict(set), rest()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing

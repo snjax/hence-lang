@@ -9,6 +9,8 @@ its memory from a free memory pointer. The content is a list of pieces, one afte
     ("reply", i, at, n)         the same of the reply of call i
     ("other", what, n)          n bytes nobody knows
 """
+from functools import lru_cache
+
 from . import term
 
 
@@ -27,10 +29,24 @@ def part(p, a, n):
     return *p[:-2], term.add(p[-2], a), n
 
 
-def tidy(pieces):
-    """The same content with constants together."""
-    out = []
+def cut(pieces, a, n):
+    """N bytes from byte A of pieces with known lengths."""
+    out, at = [], 0
     for p in pieces:
+        lo, hi = max(a, at), min(a+n, at+size(p))
+        if lo < hi:
+            out.append(part(p, lo-at, hi-lo))
+        at += size(p)
+    return out
+
+
+def tidy(pieces):
+    """The same content with constants together, and a part of a word named after the word that its bytes come from."""
+    out, names = [], []
+    for p in pieces:
+        part_of = not isinstance(p, bytes) and p[0] == "word" and p[3]-p[2] < 32 and isinstance(p[1], tuple) and p[1][0] in ("or", "and", "shl", "shr", "sum")
+        names += cut(apart(p[1]), p[2], p[3]-p[2]) if part_of else [p]
+    for p in names:
         if size(p) == 0:
             continue
         if not isinstance(p, bytes) and p[0] == "word" and isinstance(p[1], int):
@@ -45,6 +61,45 @@ def tidy(pieces):
         else:
             out.append(p)
     return tuple(out)
+
+
+@lru_cache(maxsize=1 << 14)
+def apart(t):
+    """The 32 bytes of the word T as pieces. Code that copies memory word by word at an odd place puts them together from two words."""
+    if isinstance(t, int):
+        return (t.to_bytes(32, "big"),)
+    whole = (("word", t, 0, 32),)
+    if t[0] == "or":
+        out, left, right = [], *(list(apart(x)) for x in t[1:])
+        while left:         # one of the two has to be zero at every byte
+            n = min(size(left[0]), size(right[0]))
+            a, b = part(left[0], 0, n), part(right[0], 0, n)
+            if isinstance(a, bytes) and isinstance(b, bytes):
+                out.append(bytes(x | y for x, y in zip(a, b)))
+            elif isinstance(a, bytes) and not any(a):
+                out.append(b)
+            elif isinstance(b, bytes) and not any(b):
+                out.append(a)
+            else:
+                return whole
+            for x in (left, right):
+                p = x.pop(0)
+                if size(p) > n:
+                    x.insert(0, part(p, n, size(p)-n))
+        return tidy(out)
+    if t[0] == "and" and isinstance(t[1], int):
+        kept = t[1].to_bytes(32, "big")
+        if all(x in (0, 255) for x in kept):
+            out, at = [], 0
+            for p in apart(t[2]):
+                out += [part(p, i, 1) if kept[at+i] else b"\0" for i in range(size(p))]       # `tidy` puts the bytes together again
+                at += size(p)
+            return tidy(out)
+    s = (t[2], -t[1]) if t[0] == "shr" and isinstance(t[1], int) else term.shifted(t)
+    if s and s[1] % 8 == 0 and 0 < abs(s[1]) < 256:
+        n, inner = abs(s[1])//8, apart(s[0])
+        return tidy([*cut(inner, n, 32-n), bytes(n)] if s[1] > 0 else [bytes(n), *cut(inner, 0, 32-n)])
+    return whole
 
 
 def word(pieces):
