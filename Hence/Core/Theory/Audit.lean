@@ -723,6 +723,8 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
     let named := (sources.filter fun (spec,_) => says.contains spec).map (·.1)
     let handmade := given.any fun e => e.getUsedConstants.any fun m => !isMine m && givesSpec env m
     let anyone := anySpec info.type
+    -- Whether it speaks about a common history. Such a history lets nobody call a contract back while it waits, and the report says so.
+    let common := says.toList.any fun m => ((env.getModuleIdxFor? m).bind (env.header.moduleNames[·.toNat]?)) == some `Hence.Core.Theory.Together
     let parsed := ((about ++ named).eraseDups).map fun spec => (spec,do
       let source ← sources.lookup spec
       let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | none
@@ -771,7 +773,7 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
       ("rests",Json.mkObj [("all",axioms.size),("logic",logics),("native",native.size),("solvers",solved.size)]),("about",toJson (about.map toString)),
       ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
       ("axioms",.arr (other.map fun (a,why,type) => .mkObj [("name",toString a),("why",why),("statement",type)]))]
-    let heard : List (String × Json) := [("others",others),("own",toItself.getD .null)]
+    let heard : List (String × Json) := [("common",common),("others",others),("own",toItself.getD .null)]
     rows := rows.push (.mkObj (row ++ heard ++ deployed))
   let texts ← sources.mapM fun (spec,source) => do
     let words := (read.find? (·.spec == spec)).getD {spec}

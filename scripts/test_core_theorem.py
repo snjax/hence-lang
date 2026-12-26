@@ -291,7 +291,7 @@ def silent(root):
         not_proved("--accept", lambda rows, read_: None, None, ("kept", "gained"), "--accept", "kept", "--accept", "gained")
         core_theorem.CHECKS[0] = checks[0]
         # An answer that is missing is no empty answer. These fields decide, and the others only describe.
-        for field in "open", "refuted", "axioms", "rests", "same", "specs", "full", "words", "uses", "foreign", "contract", "handmade", "strings", "unclear", "granted", "met", "gaps", "spoken", "gains", "named", "about", "others", "own":
+        for field in "open", "refuted", "axioms", "rests", "same", "specs", "full", "words", "uses", "foreign", "contract", "handmade", "strings", "unclear", "granted", "met", "gaps", "spoken", "gains", "named", "about", "common", "others", "own":
             # A theorem without a gain needs no answer about gains, and one that names its source needs none about the others.
             not_proved(f"no answer for {field}", lambda rows, read_: [r.pop(field) for r in rows], None, ("gained",))
         for field in "compared", "text", "sha", "asks", "version", "assumes":
