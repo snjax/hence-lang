@@ -11,7 +11,7 @@ from . import families, term
 from .files import fails, paid, reason
 from .memory import Memory, word
 from .term import WORD, mask, op, signed
-from .walk import Block
+from .walk import Block, nodes
 
 ONE = ("callvalue",)
 
@@ -29,6 +29,14 @@ def constant(head, words, apart):
         data, head = (data, head >> 1) if head & 1 else (head.to_bytes(32, "big")[:31], (head & 255) >> 1)
     text = data[:head]
     return text.decode() if len(text) == head and text.isascii() and text.decode().isprintable() and not set(text) & set(b'"\\\\') else None
+
+
+def ahead(b):
+    """The failure that this block only leads to, or the block itself."""
+    x = b
+    while x.end[0] == "join" and not x.steps:
+        x = x.end[1]
+    return x if x.end[0] in ("revert", "invalid") and not x.steps else b
 
 
 def plain(n):
@@ -134,6 +142,20 @@ class Path:
         p = Path(self.draft, self.inputs)
         p.sizes, p.answers, p.old = dict(self.sizes), dict(self.answers), dict(self.old)
         p.loads, p.stores, p.exact, p.positive, p.small = dict(self.loads), list(self.stores), set(self.exact), set(self.positive), dict(self.small)
+        return p
+
+    def merged(self, paths):
+        """What is known where these ways out of this path come together, or None if they have left different things behind."""
+        first, p = paths[0], self.copy()
+        for q in paths:
+            if (dict(q.stores) != dict(first.stores) or q.old.keys() != self.old.keys() or any(q.old[x] is not self.old[x] for x in q.old)
+                    or q.answers != self.answers or any(q.loads.get(x, v) != v for x, v in first.loads.items())):
+                return None
+            p.loads |= q.loads
+        p.stores = list(first.stores)
+        p.exact, p.positive = (set.intersection(*(getattr(q, k) for q in paths)) for k in ("exact", "positive"))
+        p.small = {x: max(q.small[x] for q in paths) for x in first.small if all(x in q.small for q in paths)}
+        p.sizes = {x: (min(q.sizes[x][0] for q in paths), max(q.sizes[x][1] for q in paths)) for x in first.sizes if all(x in q.sizes for q in paths)}
         return p
 
     def possible(self, c):
@@ -581,7 +603,10 @@ class Draft:
 
     def refuses(self, b, given):
         """Whether every way from here on fails for these lengths."""
-        while b.end[0] == "if":
+        while b.end[0] in ("if", "join"):
+            if b.end[0] == "join":
+                b = b.end[1]
+                continue
             about = sizes(b.end[1])
             if not about or not about <= given.keys():
                 return all(self.refuses(x, given) for x in b.end[2:4])
@@ -624,12 +649,9 @@ class Draft:
         with the code has to tell whether it shows the string as it is."""
         if m.get("stateMutability") != "view" or [o["type"] for o in m["outputs"]] not in (["string"], ["bytes"]):
             return None
-        todo, slots, p = [tree], [], Path(self, self.arguments(m)[0])
-        while todo:
-            b = todo.pop()
-            if any(x[0] != "read" or x[2][0] != "load" for x in b.steps):
-                return None
-            todo += [y for y in b.end if isinstance(y, Block)]
+        slots, p = [], Path(self, self.arguments(m)[0])
+        if any(x[0] != "read" or x[2][0] != "load" for b in nodes(tree) for x in b.steps):
+            return None
         for _, _, slot, _ in families.accesses(tree):
             slots.append(families.match(self.tables, slot, self.way))
         whole = {(t["name"], keys) for found, keys in slots for t in found if "of" not in t}
@@ -680,21 +702,48 @@ class Draft:
 
     def whole(self, tree, inputs):
         """The body of a method."""
-        out = []
+        out, self.behind, self.blocks = [], {}, 20_000
         for x in self.block(tree, Path(self, inputs), "    "):
             out += [x] if isinstance(x, str) else [f"{x[1]}let {name} = {text}" for text, name in x[0].items()]
         return out
 
-    def block(self, b, p, pad):
-        """The statements from here to the end of the call."""
+    def meeting(self, *ways):
+        """The first block to which all of these ways lead, unless they fail, or None."""
+        def after(b):
+            """The blocks through which every way from here goes that does not fail. None stands for all."""
+            if id(b) not in self.behind:
+                e = b.end
+                if e[0] == "join":
+                    x = None if after(e[1]) is None else [e[1], *after(e[1])]
+                elif e[0] == "if":
+                    yes, no = after(e[2]), after(e[3])
+                    x = yes if no is None else no if yes is None else [y for y in yes if any(y is z for z in no)]
+                else:
+                    x = None if e[0] in ("revert", "invalid") else []
+                self.behind[id(b)] = x
+            return self.behind[id(b)]
+        first, *rest = (after(b) for b in ways)
+        return next((x for x in first or () if all(any(x is y for y in r or ()) for r in rest)), None)
+
+    def block(self, b, p, pad, until=None, reached=None):
+        """The statements from here to the end of the call, or to the block UNTIL. The path that arrives there goes into REACHED."""
         out = []
         while True:
+            if b is until:
+                reached.append(p)
+                return out
             try:
+                self.blocks -= 1
+                if self.blocks < 0:
+                    raise Unsaid("too many ways to write down")
                 self.steps(b, p, pad, out)
                 e = b.end
+                if e[0] == "join":
+                    b = e[1]
+                    continue
                 if e[0] != "if":
                     return out + self.leave(e, p, pad)
-                c, yes, no = e[1:4]
+                c, yes, no = e[1], ahead(e[2]), ahead(e[3])
                 c, other = p.tidy(c)
                 if other:
                     yes, no = no, yes
@@ -720,6 +769,17 @@ class Draft:
                     q, r = p.copy(), p.copy()
                     q.learn(c, True)
                     r.learn(c, False)
+                    if (place := self.meeting(yes, no)) is not None:
+                        there = []
+                        left, right = self.block(yes, q, pad+"  ", place, there), self.block(no, r, pad+"  ", place, there)
+                        if there and (both := p.merged(there)):
+                            if left or right:
+                                out += [f"{pad}if {p.test(c, bool(left))} {{", *(left or right), *([f"{pad}}} else {{", *right] if left and right else []), f"{pad}}}"]
+                            b, p = place, both
+                            continue
+                        q, r = p.copy(), p.copy()
+                        q.learn(c, True)
+                        r.learn(c, False)
                     left, right = self.block(yes, q, pad+"  "), self.block(no, r, pad+"  ")
                     if left == right:       # they differ only in the memory that they use
                         return out + [x[2:] if isinstance(x, str) else (x[0], x[1][2:]) for x in left]

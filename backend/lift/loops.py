@@ -210,6 +210,8 @@ def loops(tree):
             l.starts.append((Way(conditions, e[3].values), e[3]))
             l.outer = tuple(n for n, _ in around)
             go(e[2], conditions, (*around, (e[1].number, len(conditions))))
+        elif e[0] == "join":
+            go(e[1], conditions, around)
         elif e[0] == "again":
             begun = dict(around)[e[1].number]
             l = out[e[1].number]
@@ -244,6 +246,8 @@ def run(tree, env, found):
         e = b.end
         if e[0] == "if":
             b = e[2] if value(e[1], env) else e[3]
+        elif e[0] == "join":
+            b = e[1]
         elif e[0] in ("loop", "again"):
             head = e[1]
             new = [value(x, env) for x in (e[3].values if e[0] == "loop" else e[2])]

@@ -6,6 +6,7 @@ keccak(here . key), as in Vyper, {"list": n} is keccak(here) + n*i, {"row": n, "
 """
 from ..core.evm import hash_words
 from . import term
+from .walk import nodes
 
 
 def path(slot, order="key-slot"):
@@ -232,9 +233,8 @@ def opened(slot, starts):
 
 def accesses(tree):
     """All reads and writes of a tree: (kind, pc, slot, value)."""
-    todo, starts = [tree], {}
-    while todo:
-        b = todo.pop()
+    starts = {}
+    for b in nodes(tree):
         if b.end[0] == "loop":
             for i, x in enumerate(b.end[1].start.values()):
                 starts["phi", b.end[1].number, i] = opened(x, starts)
@@ -243,7 +243,6 @@ def accesses(tree):
                 yield x[2][0], x[1], opened(x[2][2], starts), x[2]
             elif x[0] in ("store", "tstore"):
                 yield x[0], x[1], opened(x[2], starts), x[3]
-        todo += [y for y in b.end if hasattr(y, "steps")]
 
 
 def match(tables, slot, way=None):
@@ -259,12 +258,7 @@ def match(tables, slot, way=None):
 
 def terms(tree):
     """All words that a tree has something to do with, each with its parts."""
-    todo, seen, trees = [], set(), [tree]
-    while trees:
-        b = trees.pop()
-        for x in (*b.steps, b.end):
-            todo += [y for y in x if isinstance(y, tuple)]
-        trees += [y for y in b.end if hasattr(y, "steps")]
+    todo, seen = [y for b in nodes(tree) for x in (*b.steps, b.end) for y in x if isinstance(y, tuple)], set()
     while todo:
         x = todo.pop()
         if id(x) not in seen:
@@ -301,12 +295,10 @@ def getters(build, trees):
             continue
         signature = f"{m['name']}({','.join(i['type'] for i in m['inputs'])})"
         tree = trees.get(signature)
-        ends, todo, wrote = [], [tree] if tree else [], False
-        while todo:
-            b = todo.pop()
+        ends, wrote = [], False
+        for b in nodes(tree) if tree else ():
             wrote |= any(x[0] != "read" for x in b.steps)
             ends += [b.end[1]] if b.end[0] == "return" else []
-            todo += [y for y in b.end if hasattr(y, "steps")]
         outs = m["outputs"]
         if len(outs) == 1:
             outs = [{**o, "name": o["name"] or str(i)} for i, o in enumerate(outs[0]["components"])] if "components" in outs[0] else [{**outs[0], "name": ""}]

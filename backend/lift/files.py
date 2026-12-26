@@ -26,28 +26,21 @@ def memory(size):
     return 3*words + words*words//512
 
 
-def price(b, size=0):
+def price(b, size=0, known=None):
     """The most gas from here on, or None if a loop has no bound. SIZE is the memory so far."""
-    size = max(size, b.size)
-    e = b.end
-    if e[0] == "if":
-        ends = [price(x, size) for x in e[2:4]]
-        return None if None in ends else b.gas + max(ends)
-    if e[0] in ("loop", "again"):
-        return None
-    return b.gas + memory(size)
+    known, size, e = {} if known is None else known, max(size, b.size), b.end
+    if (id(b), size) not in known:
+        ends = [price(x, size, known) for x in e if isinstance(x, walk.Block)] or [memory(size)]
+        known[id(b), size] = None if None in ends or e[0] in ("loop", "again") else b.gas + max(ends)
+    return known[id(b), size]
 
 
-def nodes(b):
-    yield b
-    for x in b.end:
-        if isinstance(x, walk.Block):
-            yield from nodes(x)
+nodes = walk.nodes
 
 
 def fails(b):
     """Whether every way from here on fails."""
-    return all(x.end[0] in ("revert", "invalid", "if") for x in nodes(b))
+    return all(x.end[0] in ("revert", "invalid", "if", "join") for x in nodes(b))
 
 
 def reason(pieces):
@@ -111,7 +104,7 @@ def lift(runtime, build, walker=walk.Walk):
     for signature, t in trees.items():
         all_ = list(nodes(t))
         methods.append({"signature": signature, "selector": f"0x{known[signature]:08x}" if signature in known else None, "gas": price(t),
-                        "paths": sum(b.end[0] not in ("if", "loop") for b in all_),
+                        "paths": sum(b.end[0] not in ("if", "loop", "join") for b in all_),
                         "payable": paid(t),
                         **({"view": abi[signature].get("stateMutability") in ("view", "pure")} if signature in abi else {})})
         for b in all_:

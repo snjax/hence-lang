@@ -82,6 +82,7 @@ def word(pieces):
 class Memory:
     def __init__(self, areas=None):
         self.areas = areas or {}     # base -> {distance: piece}
+        self.notes = None       # a list for what is read and written, if somebody wants to know
 
     def copy(self):
         return Memory({b: dict(a) for b, a in self.areas.items()})
@@ -104,7 +105,7 @@ class Memory:
 
     def write(self, place, pieces):
         base, at = term.split(place)
-        area = self.areas.setdefault(base, {})
+        area, first = self.areas.setdefault(base, {}), at
         for p in pieces:
             n = size(p)
             if n == 0:
@@ -114,11 +115,15 @@ class Memory:
             if not isinstance(n, int):
                 break       # what follows a piece of unknown length has a base of its own
             at += n
+        if self.notes is not None and at > first:
+            self.notes.append(("wrote", (base, first), at))
 
     def read(self, place, n):
         """N bytes from PLACE as pieces."""
         base, at = term.split(place)
         area = self.areas.get(base, {})
+        if self.notes is not None:
+            self.notes.append(("read", (base, at), at+n if isinstance(n, int) else None))
         if not isinstance(n, int):
             p = area.get(at)
             if p is not None and size(p) == n:
@@ -150,3 +155,29 @@ class Memory:
                 out.append(bytes(k) if base == 0 else ("other", ("memory", term.add(base, at)), k))
             at += k
         return tidy(out)
+
+    def differences(self, other):
+        """Where the two hold something else: (base, from, to), without an end if it is unknown."""
+        out = set()
+        for base in {*self.areas, *other.areas}:
+            a, b = self.areas.get(base, {}), other.areas.get(base, {})
+            for at in {*a, *b}:
+                if a.get(at) != b.get(at):
+                    ends = [at+size(x[at]) if isinstance(size(x[at]), int) else None for x in (a, b) if at in x]
+                    out.add((base, at, None if None in ends else max(ends)))
+        return frozenset(out)
+
+
+def without(places, base, a, b):
+    """PLACES as in `differences`, without the bytes from A to B."""
+    out = set()
+    for p in places:
+        q, x, y = p
+        if q != base or y is not None and y <= a or x >= b:
+            out.add(p)
+            continue
+        if x < a:
+            out.add((q, x, a))
+        if y is None or y > b:
+            out.add((q, b, y))
+    return frozenset(out)

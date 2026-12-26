@@ -7,6 +7,10 @@ of blocks. A block has steps with an effect or an unknown result, and one end:
     ("return", pieces) ("revert", pieces) ("stop",) ("invalid",)
     ("loop", Head, Block, Arrival)      an arrival at a loop from outside, and its body with everything behind it
     ("again", Head, values)             back to the head, with the new values of what varies
+    ("join", Block)                     goes on in a block that other paths reach too
+
+Two paths join where they arrive with the same stack, the same memory and the same storage, and where no condition behind this
+place comes out differently because of what only one of them knows.
 
 A loop is a place that a path reaches twice in the same context, with a branch in between that could have gone both ways. If
 constants alone end it, such as three rounds over three coins, the path goes through its rounds one by one and it is no head.
@@ -18,7 +22,7 @@ from dataclasses import dataclass, field
 
 from ..core.evm import OPS
 from . import term
-from .memory import Memory, size, tidy, word
+from .memory import Memory, size, tidy, without, word
 from .term import MAX, WORD, op
 
 sys.setrecursionlimit(40000)
@@ -37,7 +41,7 @@ PLAIN = {"add", "sub", "mul", "div", "sdiv", "mod", "smod", "addmod", "mulmod", 
 FACTS = {"caller", "callvalue", "self", "timestamp", "origin", "gasprice", "coinbase", "number", "prevrandao", "gaslimit", "chainid", "basefee",
          "blobbasefee"}
 CALLS = {"call": True, "callcode": True, "delegatecall": False, "staticcall": False}    # whether it has a value
-STEPS = 300_000
+STEPS = 1_000_000
 ROUNDS = 300    # a loop with more rounds is a head, also if constants end it
 PASSES = 400    # and so is one that all paths together pass more often
 
@@ -92,6 +96,19 @@ class Block:
     gas: int = 0
     size: int = 0       # the memory that the block needs, if it is known
     last: int = 0       # the pc of the instruction at its end
+    asked: list = field(default_factory=list, repr=False)       # what was known here and made a difference: conditions, values of slots, what was warm
+    marks: list = field(default_factory=list, repr=False)       # the jump targets inside, where another path may join
+    done: bool = False
+
+
+@dataclass
+class Mark:
+    """A jump target inside of a block: what the path had there, and how much of the block came before."""
+    state: object
+    block: Block
+    steps: int
+    asked: int
+    gas: int
 
 
 @dataclass
@@ -108,10 +125,22 @@ class State:
     forks: int = 0
     reply: tuple = None     # the last call, or None
     narrow: dict = field(default_factory=dict)      # word -> its number of bits, where the code has tested it
+    times: dict = field(default_factory=dict)       # pc -> how many words the path has got there from the chain
 
     def copy(self, pc):
         return State(pc, list(self.stack), self.memory.copy(), dict(self.facts), self.least, list(self.stored), self.warm, dict(self.seen),
-                     dict(self.open), self.forks, self.reply, dict(self.narrow))
+                     dict(self.open), self.forks, self.reply, dict(self.narrow), dict(self.times))
+
+
+def nodes(b):
+    """All blocks from here on, each one once, the ways of a condition in their order."""
+    todo, seen = [b], set()
+    while todo:
+        b = todo.pop()
+        if id(b) not in seen:
+            seen.add(id(b))
+            yield b
+            todo += [x for x in reversed(b.end) if isinstance(x, Block)]
 
 
 def destinations(code):
@@ -164,22 +193,25 @@ class Walk:
         self.holes = {at: (n, k) for k, x in (fixed or {}).items() for at, n in x["places"]}
         self.behind = {x["behind"]: k for k, x in (fixed or {}).items() if x["behind"] is not None}
         self.reached = set()
-        self.probes, self.literal, self.passes = {}, {}, {}
+        self.probes, self.literal, self.passes, self.marks = {}, {}, {}, {}
 
     def run(self, selector=None, data=True, brief=False):
         """The tree for a selector, for empty calldata without DATA, or for one to three bytes with BRIEF."""
         self.selector, self.data, self.heads, self.literal, self.passes = selector, data, {}, {}, {}
         known = {op("lt", ("calldatasize",), n): True for n in range(4, 1025)} if brief else {}
         while True:
-            self.steps, self.count, self.probes = 0, 0, {}
+            self.steps, self.names, self.probes, self.marks = 0, {}, {}, {}
             try:
                 return self.follow(State(0, [], Memory(), dict(known), int(brief) if brief or selector is None else 4))
             except Restart:
                 continue
 
-    def fresh(self, kind, *more):
-        self.count += 1
-        return kind, self.count, *more
+    def fresh(self, s, b, kind, *more):
+        """A word that only the chain knows. Its number belongs to the instruction and to how often the path has been there, so two
+        paths that ask the same afterwards give it the same name."""
+        n = s.times[s.pc] = s.times.get(s.pc, 0) + 1
+        b.asked.append(("fresh", s.pc, n))
+        return kind, self.names.setdefault((s.pc, n), len(self.names)+1), *more
 
     # Values
 
@@ -202,10 +234,12 @@ class Walk:
             return x[1] & (self.selector >> (x[2][1]-224))
         return x
 
-    def decide(self, s, c):
-        """The condition C on this path: a number if it is known."""
+    def decide(self, s, c, b=None):
+        """The condition C on this path: a number if it is known. The block B remembers that it was asked."""
         if isinstance(c, int):
             return int(c != 0)
+        if b is not None and (c in s.facts or c[0] == "iszero" and c[1] in s.facts):
+            b.asked.append(("fact", c, s.facts[c]) if c in s.facts else ("fact", c[1], s.facts[c[1]]))
         if c in s.facts:
             return int(s.facts[c])
         if c[0] == "iszero" and c[1] in s.facts:
@@ -239,6 +273,8 @@ class Walk:
             self.probes[context].append(s.copy(s.pc))
             b.end = "again", None, ()
             return True
+        if context not in s.open and not self.probes and self.join(s, b, context):
+            return True
         if context in s.open:
             head = self.heads[context]
             self.compare(head, s.open[context], s)
@@ -269,6 +305,75 @@ class Walk:
                 raise Restart
         s.seen[context] = s.forks, inside
         return False
+
+    def join(self, s, b, context):
+        """Goes on in a block that is there already, if another path came here in the same state."""
+        key = context, tuple(s.stack)
+        for m in self.marks.get(key, ()):
+            o = m.state
+            if m.block.done and o.reply == s.reply and o.least == s.least and o.narrow == s.narrow and self.alike(m, s):
+                b.end = "join", self.split(m)
+                return True
+        m = Mark(s.copy(s.pc), b, len(b.steps), len(b.asked), b.gas)
+        self.marks.setdefault(key, []).append(m)
+        b.marks.append(m)
+        return False
+
+    @staticmethod
+    def alike(m, s):
+        """Whether what the two paths know makes no difference behind this place."""
+        old, dirty = m.state, m.state.memory.differences(s.memory)
+        todo, seen = [(m.block, m.asked, dirty)], set()
+
+        def differs(kind, x, v):
+            if kind == "fact":
+                return x in old.facts and s.facts.get(x) != v
+            if kind == "fresh":     # another word of this path would have the same name
+                return s.times.get(x, 0) >= v
+            if kind == "warm":
+                return x in old.warm and x not in s.warm
+            here = Walk.cached(s, *x)
+            if v is None:       # the block loads the slot, which says less than what this path has written there
+                return here is not None and not (isinstance(here, tuple) and (here[0], here[-1]) == ("tload" if x[0] else "load", x[1]))
+            return Walk.cached(old, *x) == v and here != v
+        while todo:
+            b, first, dirty = todo.pop()
+            for kind, x, v in b.asked[first:]:
+                if kind == "wrote":
+                    dirty = without(dirty, *x, v)
+                elif kind == "read":
+                    if any(q == x[0] and (y is None or y > x[1]) and (v is None or a < v) for q, a, y in dirty):
+                        return False
+                elif differs(kind, x, v):
+                    return False
+            if b.end[0] == "if" and b.end[1] in s.facts or b.end[0] == "loop" and b.end[1].context in s.open:
+                return False
+            if b.end[0] == "again" and (k := b.end[1].context) in old.open and old.open[k] is not s.open.get(k):
+                return False
+            for x in b.end:
+                if isinstance(x, Block) and (id(x), dirty) not in seen:
+                    seen.add((id(x), dirty))
+                    todo.append((x, 0, dirty))
+        return True
+
+    @staticmethod
+    def split(m):
+        """The part of the block from this place on, as a block of its own."""
+        b = m.block
+        if b.end[0] == "join" and not b.steps[m.steps:] and b.gas == m.gas:
+            return b.end[1]
+        if not m.steps and not m.gas and not m.asked:
+            return b
+        c = Block(m.state.pc, b.steps[m.steps:], b.end, b.gas-m.gas, b.size, b.last, b.asked[m.asked:], done=True)
+        b.steps, b.asked, b.gas, b.end = b.steps[:m.steps], b.asked[:m.asked], m.gas, ("join", c)
+        later = [x for x in b.marks if (x.steps, x.asked, x.gas) >= (m.steps, m.asked, m.gas) and x is not m]
+        first = (m.steps, m.asked, m.gas)
+        moved = {id(x) for x in (m, *later)}
+        b.marks = [x for x in b.marks if id(x) not in moved]
+        for x in [m, *later]:
+            x.block, x.steps, x.asked, x.gas = c, x.steps-first[0], x.asked-first[1], x.gas-first[2]
+            c.marks.append(x)
+        return c
 
     def ends(self, s, context):
         """Whether constants alone end the loop. After each round only the constants are kept on which all ways back agree, so
@@ -317,7 +422,12 @@ class Walk:
     # Instructions
 
     def follow(self, s, skip=False):
-        b = Block(s.pc)
+        b = self.trace(s, Block(s.pc), skip)
+        b.done = True
+        return b
+
+    def trace(self, s, b, skip):
+        s.memory.notes = b.asked
         code = self.code
         while True:
             self.steps += 1
@@ -373,7 +483,7 @@ class Walk:
                 s.pc = self.target(pc, a[0])
                 continue
             if name == "jumpi":
-                c, known = a[1], self.decide(s, a[1])
+                c, known = a[1], self.decide(s, a[1], b)
                 if known is not None:
                     s.pc = self.target(pc, a[0]) if known else pc+1
                     continue
@@ -418,7 +528,7 @@ class Walk:
     def step(self, s, b, pc, name, a):
         """The result of one instruction. What has an effect or an unknown result becomes a step of the block."""
         if name in PLAIN:
-            if name == "iszero" and (k := self.decide(s, a[0])) is not None:
+            if name == "iszero" and (k := self.decide(s, a[0], b)) is not None:
                 return 1-k
             x = op(name, *a)
             if name == "exp" and not isinstance(a[1], int):
@@ -442,7 +552,7 @@ class Walk:
             case "jumpdest" | "pop":
                 return
             case "gas" | "msize":
-                return self.fresh(name)
+                return self.fresh(s, b, name)
             case "mload":
                 self.touch(b, a[0], 32)
                 x = word(s.memory.read(a[0], 32))
@@ -470,11 +580,11 @@ class Walk:
                 return
             case "balance" | "extcodesize" | "extcodehash":
                 self.warm(s, b, ("account", a[0]), 2500)
-                x = self.fresh(name, a[0])
+                x = self.fresh(s, b, name, a[0])
                 b.steps.append(("read", pc, x))
                 return x
             case "selfbalance" | "blockhash" | "blobhash":
-                x = self.fresh(name, *a)
+                x = self.fresh(s, b, name, *a)
                 b.steps.append(("read", pc, x))
                 return x
             case "returndatasize":
@@ -489,7 +599,7 @@ class Walk:
             self.touch(b, a[2], a[3])
             self.touch(b, a[4], a[5])
             self.warm(s, b, ("account", a[1]), 2500)
-            x = self.fresh(name)
+            x = self.fresh(s, b, name)
             b.gas += 34000*(value != 0)
             b.steps.append(("call", pc, x, a[1], value, s.memory.read(a[2], a[3]) if a[3] != 0 else (), a[0]))
             s.reply = x
@@ -499,7 +609,7 @@ class Walk:
             return "ok", x[1]
         if name in ("create", "create2"):
             self.touch(b, a[1], a[2])
-            x = self.fresh(name)
+            x = self.fresh(s, b, name)
             b.steps.append(("create", pc, x, a[0], s.memory.read(a[1], a[2]), a[3] if name == "create2" else None))
             s.reply, s.stored = x, []
             return "created", x[1]
@@ -509,6 +619,7 @@ class Walk:
     def warm(s, b, key, less):
         if key in s.warm:
             b.gas -= less
+            b.asked.append(("warm", key, True))
         s.warm |= {key}
 
     def copy(self, s, b, pc, name, a):
@@ -548,17 +659,23 @@ class Walk:
             return "hash", *words
         return "hashbytes", pieces
 
+    @staticmethod
+    def cached(s, transient, slot):
+        """What the path knows about this slot."""
+        for t, k, v in s.stored:
+            if t == transient and k == slot:
+                return v
+            if t == transient and related(k, slot):
+                return None
+
     def load(self, s, b, pc, transient, slot):
         if not transient:
             self.warm(s, b, ("store", slot), 2000)
-        for t, k, v in s.stored:
-            if t != transient:
-                continue
-            if k == slot:
-                return v
-            if related(k, slot):
-                break
-        x = self.fresh("tload" if transient else "load", slot)
+        known = self.cached(s, transient, slot)
+        b.asked.append(("cell", (transient, slot), known))
+        if known is not None:
+            return known
+        x = self.fresh(s, b, "tload" if transient else "load", slot)
         b.steps.append(("read", pc, x))
         s.stored.insert(0, (transient, slot, x))
         return x
@@ -596,6 +713,8 @@ def outline(b, depth=0, most=12):
     elif e[0] == "loop":
         out.append(f"{pad}loop {e[1].number} at {e[1].pc} with " + ", ".join(f"{p} = {term.show(v)}" for p, v in e[1].start.items()))
         out.append(outline(e[2], depth+1))
+    elif e[0] == "join":
+        out.append(f"{pad}join at {e[1].pc}")
     elif e[0] == "again":
         out.append(f"{pad}again {e[1].number} with {[term.show(v) for v in e[2]]}")
     else:
