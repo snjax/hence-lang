@@ -105,12 +105,12 @@ def share_burn_example(docs):
     if not any(t.type == "fence" and language(t) == "hence" and t.content.strip() == snippet
                for t in docs["docs/incidents.md"].tokens):
         raise ValueError("Update the example in docs/incidents.md to match ShareBurn.hence")
-    # Show the two rules verbatim. The linked guide retains arguments and guards.
+    # Show the rule verbatim. The linked guide retains arguments and guards.
     rules = dedent(snippet.split("{", 1)[1].rsplit("}", 1)[0]).strip()
-    # Allow line breaks after the keyword and before the comparison, never inside a product.
+    # Allow line breaks behind the ? and before the comparison, never inside a product.
     lines = []
     for rule in rules.splitlines():
-        parts = re.split(r"(?<=invariant) | (?=>= )", rule)
+        parts = re.split(r"(?<=\?) | (?=>= )", rule)
         marks = " ".join(f"<mark>{highlight(part)}</mark>" for part in parts)
         lines.append(f"<span>{marks}</span>")
     return "\n".join(lines)

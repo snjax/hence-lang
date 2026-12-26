@@ -33,8 +33,7 @@ Take a market with 1,000 units of assets and just two share units. Withdrawing 9
 external quote(amount: UInt, assets: UInt, shares: UInt)
   where assets > 0 && shares > 0 && amount <= assets
 {
-  invariant burned * assets >= amount * shares
-  burned = min ?
+  burned = min ? { burned * assets >= amount * shares }
 }
 ```
 
@@ -110,8 +109,7 @@ HERE
   }
 } -->
 ```hence part
-invariant burned * assets <= amount * shares
-burned = max ?
+burned = max ? { burned * assets <= amount * shares }
 ```
 
 Then replace `source.hence` in the new package by the approved source and verify the package against it. `hence` answers with `Rejected  condition` and names `quote` and the line of the choice.
