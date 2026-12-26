@@ -406,6 +406,30 @@ theorem sure_entries (h : (clear p && even p) = true) (start : p.creation.Starts
     (each : ∀ m ∈ p.methods, m.Safe (loose p) (ruled p) m.canonical) (pay : ∀ m ∈ p.receive, m.Safe (loose p) (ruled p) "receive()") : Sure p :=
   sure_kept h (fulfils (p := loose p) start each pay)
 
+/-- The entry `i` keeps the invariants, whatever the requires allow. Each entry can be proved in a file of its own. -/
+def KeptAt (p : Core.Spec) (i : Nat) : Prop := match (allEntries p)[i]? with
+  | some (_,true,m) => m.Starts (loose p) (ruled p)
+  | some (name,false,m) => m.Safe (loose p) (ruled p) name
+  | none => True
+
+theorem kept_none {P : Nat → Prop} : ∀ i, i < 0 → P i := fun _ h => absurd h (Nat.not_lt_zero _)
+theorem kept_more {P : Nat → Prop} {n : Nat} (h : ∀ i, i < n → P i) (one : P n) (i : Nat) (lt : i < n + 1) : P i :=
+  if e : i = n then e ▸ one else h i (by omega)
+
+/-- All of them together. -/
+theorem sure_at (h : (clear p && even p) = true) (all : ∀ i, i < (allEntries p).length → KeptAt p i) : Sure p := by
+  have at_ : ∀ e ∈ allEntries p, if e.2.1 then e.2.2.Starts (loose p) (ruled p) else e.2.2.Safe (loose p) (ruled p) e.1 := by
+    intro e m
+    obtain ⟨i,lt,rfl⟩ := List.mem_iff_getElem.mp m
+    have := all i lt
+    unfold KeptAt at this
+    rw [List.getElem?_eq_getElem lt] at this
+    generalize (allEntries p)[i] = e at this ⊢
+    obtain ⟨name,_ | _,m⟩ := e <;> simpa using this
+  exact sure_entries h (by simpa using at_ ("constructor",true,p.creation) (by simp [allEntries]))
+    (fun m k => by simpa using at_ (m.canonical,false,m) (by simp [allEntries,k]))
+    (fun m k => by simpa using at_ ("receive()",false,m) (by simp [allEntries,Option.mem_def.mp k]))
+
 /-- The same with the freedom of each method apart, for those that are not clear. -/
 theorem sure_each (h : (known p && even p) = true) (creation : p.creation.Free p true) (methods : ∀ m ∈ p.methods, m.Free p false)
     (receive : ∀ m ∈ p.receive, m.Free p false) (start : p.creation.Starts (loose p) (ruled p))

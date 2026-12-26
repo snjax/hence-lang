@@ -575,6 +575,10 @@ theorem firm_next {s t : State} {us : List Update} (firm : Firm p first us s t) 
 
 /-! ### All entries -/
 
+/-- The entries of a specification: the constructor, the methods in their order, and `receive()`. The second part marks the constructor. -/
+def allEntries (p : Core.Spec) : List (String × Bool × Method) :=
+  ("constructor",true,p.creation) :: p.methods.map (fun m => (m.canonical,false,m)) ++ p.receive.toList.map (("receive()",false,·))
+
 /-- The claim about one method. The engine proves it for each of them. -/
 def Method.Safe (p : Core.Spec) (cs : List Claim) (entry : String) (m : Method) : Prop :=
   ∀ s c args, c.Real → Valid p s → Claimed cs s → accepts m.inputs args = true →

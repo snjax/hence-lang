@@ -1243,14 +1243,10 @@ def prove (root : Name) (x : Spec.Property) : TermElabM (Except (Array Open) Exp
       if r.isOk then return (r,false)
   return (← conclude root x type ``fulfils ws,assumes)
 
-/-- The entries of a specification: the constructor, the methods in their order, and `receive()`. -/
-def entries (p : Core.Spec) : List (String × Bool × Method) :=
-  ("constructor",true,p.creation) :: p.methods.map (fun m => (m.canonical,false,m)) ++ p.receive.toList.map (("receive()",false,·))
-
 /-- Does the entry `i` keep every invariant? They are claims here about the source without any of them, so none can hide a call
     that breaks another one. Each entry is a proof of its own, so entries can be proved at the same time. -/
 def keeps (root : Name) (p : Core.Spec) (i : Nat) : TermElabM (Option (String × Except (Array Open) Expr)) := do
-  let some (entry,first,m) := (entries p)[i]? | return none
+  let some (entry,first,m) := (Spec.allEntries p)[i]? | return none
   let spec := {p with invariants := []}
   let claims : List Claim := p.invariants.map fun i => {line := i.line, rule := i.rule}
   let q ← define (root ++ `spec) (.const ``Core.Spec []) (toExpr spec)

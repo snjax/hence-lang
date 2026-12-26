@@ -35,7 +35,7 @@ example : ¬ Swapped.blind.clear := by
 def proofs (p : Hence.Core.Spec) (root : Name) : TermElabM (Array LExpr × List String) := do
   let mut proofs := #[]
   let mut opens := []
-  for i in List.range (Prove.entries p).length do
+  for i in List.range (Spec.allEntries p).length do
     match ← Prove.keeps (root ++ .mkSimple s!"{i}") p i with
     | some (_,.ok h) => proofs := proofs.push h
     | some (entry,.error _) => opens := opens ++ [entry]

@@ -40,13 +40,13 @@ private def free (x : Name) (p : Core.Spec) (e : Lean.Expr) (first : Bool) (name
   let rule := if first then ``free_creation else ``free_method
   mkAppOptM rule ((#[some e,none,none] : Array (Option Lean.Expr)) ++ (if first then #[] else #[some (toExpr m)]) ++ #[some closed,some same,← mkEqRefl (toExpr true),some proof])
 
-/-- Adds `name : Sure e` for the definition `e` with the value `p`. `proofs` has one proof for each of `Prove.entries p`, in their order.
+/-- Adds `name : Sure e` for the definition `e` with the value `p`. `proofs` has one proof for each of `Spec.entries p`, in their order.
     For methods in which two updates may meet, `duty` proves the duty `clear` of `hence_duties` for the import `x`, by itself if it can. -/
 def sure (name : Name) (p : Core.Spec) (e : Lean.Expr) (proofs : Array Lean.Expr) (x : Name := .anonymous)
     (duty : Name → TermElabM Lean.Expr := clearDuty) : TermElabM Lean.Expr := do
   unless known p do throwError "{", ".intercalate ((unclear p).map fun (entry,why) => s!"{entry}: {why}")}"
   unless even p do throwError "an invariant with nondecreasing may have no value"
-  unless proofs.size == (Prove.entries p).length do throwError "{proofs.size} proofs for {(Prove.entries p).length} entries"
+  unless proofs.size == (Spec.entries p).length do throwError "{proofs.size} proofs for {(Spec.entries p).length} entries"
   let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Sure #[e])
   let [a,creation,methods,receive,b,c,d] ← goal.mvarId!.applyConst ``sure_each | throwError "sure_each"
   let put (g : MVarId) (h : Lean.Expr) : MetaM Unit := do

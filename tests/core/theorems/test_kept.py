@@ -17,6 +17,11 @@ CASES = {"TokenVault": set(), "ProductPool": set(), "CurvePool": set(),
          "ProductPoolRoundedUp": {("back(uint256)","y == 0 || x > 0")},
          # Two rules that are false together. Each one follows from the other, so trying them one by one shows nothing.
          "Twins": {("raise(uint256)","a <= 5"),("raise(uint256)","b <= 5")}}
+SURE = {"TokenVault","ProductPool","CurvePool"}
+# Here a `?` in the state gets its value from the rule, so leaving the rules out says nothing about it.
+CASES["Filled"] = {("step(uint256)","x + y <= 100")}
+UNCLEAR = {"Filled": ["step(uint256)"]}
+STANDARD = {"propext","Classical.choice","Quot.sound"}
 TWINS = """contract Twins {
   state a, b: uint256
   invariant a == b
@@ -30,24 +35,39 @@ TWINS = """contract Twins {
 """
 
 def case(name, folder):
-    source = HERE/f"{name}.hence"
-    if name == "Twins": source = Path(folder)/"Twins.hence"; source.write_text(TWINS)
+    folder = Path(folder)/name; folder.mkdir()
+    source = HERE/f"{name}.hence" if name != "Twins" else folder/"Twins.hence"
+    if name == "Twins": source.write_text(TWINS)
     lines = source.read_text().splitlines()
     native = sorted((ROOT/".lake/build/native").glob("core-*.so"),key=lambda p: p.stat().st_mtime)
-    def share(k):
-        file = Path(folder)/f"{name}{k}.lean"
-        file.write_text(f'import Hence.Core.Theory.Kept\nimport Hence.Core.Theory.Import\nhence_import C from "{source}"\nhence_keeps {k} of 2 C.spec\n')
-        run = subprocess.run(["lake","env","lean",*(f"--load-dynlib={x}" for x in native[-1:]),file],cwd=ROOT,capture_output=True,text=True,timeout=200)
+    # The shares are files of their own, compiled at the same time. The last file joins them to one theorem.
+    def lean(module, text):
+        (folder/f"{module}.lean").write_text(text)
+        run = subprocess.run(["lake","env","sh","-c",'LEAN_PATH="$LEAN_PATH:$1" && export LEAN_PATH && shift && exec lean "$@"',"sh",folder,
+            *(f"--load-dynlib={x}" for x in native[-1:]),"-R",folder,"-o",folder/f"{module}.olean",folder/f"{module}.lean"],
+            cwd=ROOT,capture_output=True,text=True,timeout=200)
         return run.stdout+run.stderr
-    with ThreadPoolExecutor(2) as pool: out = "".join(pool.map(share,(1,2)))
-    rows = [json.loads(x[x.index("hence-kept ")+11:]) for x in out.splitlines() if "hence-kept " in x]
+    out = lean("Source",f'import Hence.Core.Theory.Import\nhence_import C from "{source}"\n')
+    share = lambda k: lean(f"Share{k}",f"import Source\nimport Hence.Core.Theory.Kept\nhence_keeps {k} of 2 C.spec\n")
+    with ThreadPoolExecutor(2) as pool: out += "".join(pool.map(share,(1,2)))
+    out += lean("All","import Share1\nimport Share2\nimport Hence.Core.Theory.Kept\nhence_sure C.spec\n")
+    if name in SURE: out += lean("Use","import All\nopen Hence.Core.Spec\nexample : Sure C.spec := C.sure\n#print axioms C.sure\n")
+    read = lambda word: [json.loads(x[x.index(word)+len(word):]) for x in out.splitlines() if word in x]
+    rows, joined = read("hence-kept "), read("hence-sure ")
     found = {(r["entry"],lines[o["claim"]-1].strip()) for r in rows for o in r.get("open",[])}
     fits = len(found) == len(CASES[name]) and all(any(e == f and rule in text for f,text in found) for e,rule in CASES[name])
     entries = [r["entry"] for r in rows]
     # Each entry has one answer, and one without a proof names an open rule.
     whole = bool(rows) and len(set(entries)) == len(entries) == rows[0]["entries"]
     clear = all("why" not in r and r["kept"] == (not r.get("open")) for r in rows)
-    return fits and whole and clear, out
+    # The theorem is there exactly if every entry is kept and the source is clear. Otherwise the reason is named.
+    axioms = "".join(out.split("depends on axioms: [")[1:]).split("]")[0].split(",") if name in SURE else []
+    known = all(a.strip() in STANDARD or a.strip().startswith("Hence.Core._z3.") for a in axioms)
+    if len(joined) != 1: one = False
+    elif name in SURE: one = joined[0]["sure"] and joined[0]["theorem"] == "C.sure" and bool(axioms) and known
+    else: one = not joined[0]["sure"] and set(joined[0]["missing"]) == {e for e,_ in found} and "error" not in out and \
+        [x["entry"] for x in joined[0]["unclear"]] == UNCLEAR.get(name,[])
+    return fits and whole and clear and one, out
 
 def main():
     p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
