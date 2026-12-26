@@ -287,6 +287,8 @@ class Path:
         base, _, last = t["name"].partition(".")
         base = safe(base)
         args = ", ".join(self.say(k, kind(y)) for k, y in zip(keys, t["keys"]))
+        if last and self.draft.apart(t):
+            return f"{self.draft.single(t['name'])}({args})"
         return base + (f"({args})" if keys else "") + (f"{'.' if keys else '_'}{member(last)}" if last else "")
 
     def part(self, x):
@@ -458,6 +460,8 @@ class Path:
         k = c[0]
         if k == "iszero":
             return self.test(c[1], not truth)
+        if k == "sum" and wide.high(c) is None and signed(c[1]) <= 0 and all(signed(n) < 0 for _, n in c[2]):
+            return self.test(op("sub", 0, c), truth)
         if k == "or" and self.type(c) == "bool" or k == "and" and self.type(c) == "bool" and not isinstance(c[1], int):
             word_ = "||" if (k == "or") == truth else "&&"
             if (m := self.product(c)) is not None:
@@ -1006,6 +1010,11 @@ class Draft:
         self.endpoints.setdefault(self.place(row), {})[signature] = m
         return name, (self.place(row), signature)
 
+    def apart(self, t):
+        """Whether another field of this record has other keys. Then each of them is a table of its own."""
+        base = t["name"].partition(".")[0]
+        return bool(t["keys"]) and any(x["keys"] != t["keys"] for x in self.tables if x["name"].partition(".")[0] == base)
+
     @staticmethod
     def single(name):
         base, _, last = name.partition(".")
@@ -1176,6 +1185,8 @@ def draft(build, trees, tables, way, constructor=None, lifted=None):
         keys = ", ".join("address" if kind(k) == "address" else k for k in t["keys"])
         if not t["keys"]:
             out += [f"  state {d.single(x['name'])}: {d.typed_at(d.place(x), x['type'])}" for x in fields]
+        elif last and d.apart(t):
+            out += [f"  relation {d.single(x['name'])}({keys}): {d.typed_at(d.place(x), x['type'])}" for x in fields]
         elif len(fields) == 1 and not last:
             out.append(f"  relation {safe(base)}({keys}): {d.typed_at(d.place(t), t['type'])}")
         else:

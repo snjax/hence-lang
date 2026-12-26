@@ -128,6 +128,8 @@ def negate(x):
         return int(x == 0)
     if x[0] == "iszero" and (isinstance(x[1], tuple) and x[1][0] in TRUTH):
         return x[1]
+    if x[0] == "sum" and signed(x[1]) <= 0 and all(signed(k) < 0 for _, k in x[2]):
+        return negate(scale(x, MAX))         # -a is zero exactly if a is
     if x[0] == "sum" and len(x[2]) <= 2:     # a difference is zero exactly if both sides are equal
         (t, k), rest = x[2][0], x[2][1:]
         if k in (1, MAX) and all(j in (1, MAX) for _, j in rest):
@@ -208,6 +210,8 @@ def op(name, *a):
                 return 0 if name == "and" else y
             if isinstance(y, tuple) and y[0] == name and isinstance(x, int) and isinstance(y[1], int):
                 return op(name, arithmetic(name, (x, y[1])), y[2])
+            if name == "or" and isinstance(x, int) and x & mask(bits(y)) == mask(bits(y)):
+                return x
             if name == "and":
                 if isinstance(x, int):      # only the ones where Y can have some count
                     x &= mask(bits(y))

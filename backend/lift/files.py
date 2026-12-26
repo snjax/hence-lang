@@ -99,6 +99,7 @@ def paid(tree):
 def lift(runtime, build, walker=walk.Walk):
     """What is in lift.json, and the tree of each method."""
     rows = families.fixed(build)
+    families.study(runtime)
     w, methods, trees, problems = walker(runtime, fixed=rows), [], {}, []
     known = {s: int(x, 16) for s, x in build.get("methods", {}).items()}
     if not known:

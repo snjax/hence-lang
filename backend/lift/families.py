@@ -4,7 +4,9 @@ A table is a path from a literal slot. {"map": "key-slot"} is keccak(key . here)
 keccak(here . key), as in Vyper, {"list": n} is keccak(here) + n*i, {"row": n, "size": m} is here + n*i for i < m, and
 {"field": k} is here + k. The fields stand behind each other from the end of the path on.
 """
-from ..core.evm import hash_words
+import itertools
+
+from ..core.evm import disassemble, hash_words
 from . import term
 from .walk import nodes
 
@@ -234,6 +236,17 @@ def declared(build):
 KNOWN = {hash_words(n): ("hash", n) for n in range(256)}
 
 
+def study(code):
+    """Finds the hashes among the constants of the code whose content stands there too: the slot of a mapping for a fixed key, such as
+    the role of an administrator. What it adds to KNOWN is true for every code."""
+    big = {x for _, name, x in disassemble(code) if name == "push32"} - KNOWN.keys()
+    if len(big) > 1:
+        for key, root in itertools.product(sorted(big | {0}), range(32)):
+            for words in ((key, root), (root, key)):
+                if (h := hash_words(*words)) in big:
+                    KNOWN[h] = ("hash", *words)
+
+
 def opened(slot, starts):
     """The slot with what the compiler has computed before: the hash of a small slot as a hash, and a loop variable that does
     not begin at zero as its first value and the distance from there."""
@@ -242,7 +255,12 @@ def opened(slot, starts):
         slot = term.add(slot, term.scale(starts[t], parts[t]))
     c = term.linear(slot)[0]
     near = next((h for h in KNOWN if 0 <= c-h < 2**64), None) if c >= 2**64 else None
-    return slot if near is None else term.add(term.add(slot, near, -1), KNOWN[near])
+    if near is not None:
+        slot = term.add(term.add(slot, near, -1), KNOWN[near])
+    for t, k in term.linear(slot)[1].items():       # the same inside of a hash
+        if t[0] == "hash" and (new := ("hash", *(opened(x, {}) for x in t[1:]))) != t:
+            slot = term.add(term.add(slot, term.scale(t, k), -1), term.scale(new, k))
+    return slot
 
 
 def accesses(tree):
