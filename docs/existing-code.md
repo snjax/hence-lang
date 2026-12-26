@@ -92,7 +92,7 @@ A proxy is a contract of its own, and the certificate of the code behind it alon
 | `kind: order` | A method that enters during a call sees another state. Move the change above or below the call |
 | `kind: inside` | A method that enters during a call reverts in the draft and succeeds in the bytes |
 | "leaves its type" | The code does not check a sum, and it wraps around. Write `total = (total + n) % 2^256`. A `require` would be wrong. If a rule of the contract keeps the sum small, write that rule as an invariant |
-| `kind: reentry` | The bytes let other methods in during a call. `try` has the clause `during (...)`. `locked` are the methods that a lock keeps out |
+| `kind: reentry` | The bytes let other methods in during a call. `try` has the clause `during any`, or `during (...)` with the methods that can come in. `locked` are the methods that a lock keeps out |
 | `kind: calldata` | The bytes accept calldata that the draft refuses. `try` has the line `decodes ...` that says so. It does not look at the answers of other contracts, see `wide answers` below |
 | `proposals` | An equation that held in every state seen. It is a guess until the proof is done |
 | `proof.added` | `--prove` tries the proposals by itself. The new draft has these lines now, and they are proved like everything else. Read them: they are part of what the certificate says |
@@ -116,7 +116,7 @@ A proxy is a contract of its own, and the certificate of the code behind it alon
 | An internal function | Its statements at the place of the call |
 | A call that passes on the reason of the other contract, as Solidity does it by itself | `call token.transfer(to, n) else its reason` |
 | A call of a `view` before the first change | No `during`: only views can enter meanwhile, and they answer as before the call. The proof does not take a `during` there |
-| Any other call of a contract without a lock | `during (...)` with **all** methods, views included. A lock in the storage changes nothing about that: the methods enter and revert |
+| Any other call of a contract without a lock | `during any`. The list form has to name **all** methods, views and `receive` included. A lock in the storage changes nothing about that: the methods enter and revert |
 | `require(ok, "refused")` behind a low-level call | `send(to, n) else "refused"`, and the same behind `call` |
 | A token that may answer nothing | `Token.transfer(address, uint256): bool?` in the `abi` section, and `require answer else "text"` |
 | solc 0.4 and Vyper 0.2 read missing calldata as zeros. Every Vyper does it for the arguments of the constructor | `decodes short`, or `decodes short constructor`, as the first line of the contract |

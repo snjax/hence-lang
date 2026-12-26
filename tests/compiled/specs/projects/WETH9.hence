@@ -38,7 +38,7 @@ contract WETH9 {
   external withdraw(amount: uint256) {
     require Holder(caller).balance >= amount
     Holder(caller).balance -= amount
-    send(caller, amount) with 2300 gas during (deposit, withdraw, approve, transfer, transferFrom, totalSupply, name, symbol, decimals, balanceOf, allowance)
+    send(caller, amount) with 2300 gas during any
     emit Withdrawal(caller, amount)
   }
 

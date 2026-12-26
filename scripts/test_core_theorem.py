@@ -1341,14 +1341,13 @@ def lifted(code, root):
 
 
 def unlocked(root):
-    """Two contracts without a lock that let others in. The second takes plain ether also at that time, and no history has that."""
-    for code, holds in (("till", True), ("pass", False)):
+    """Two contracts without a lock that let others in. The second takes plain ether also at that time."""
+    for code in ("till", "pass"):
         package = lifted(code, root / code)
         done, found, said = run(root / code, "--package", package)
         need(found and "theorems" in found, f"{code}: {done}, {said}")
         [row] = found["theorems"][0]["packages"]
-        need(row["holds"] is holds, f"{code}: {done}, {said}")
-        need(holds or "it takes ether by `receive`" in row["why"], f"the reason: {row}")
+        need(row["holds"], f"{code}: {done}, {said}, {row}")
 
 
 def packages(root):

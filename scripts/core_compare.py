@@ -1381,7 +1381,7 @@ def reentry(c):
         if real and during != "send" and "receive" not in names:
             # A method that succeeds alone and fails here is behind a lock.
             locked = c.locked.get((method, selector(asked_[during]["signature"]).to_bytes(4, "big")), set())
-            row["try"] = "call ... during ("+", ".join(sorted({m["name"] for m in c.spec["methods"]}-locked | names))+")"
+            row["try"] = f"call ... during ({', '.join(sorted({m['name'] for m in c.spec['methods']}-locked | names))})" if locked-names else "call ... during any"
             if locked-names:
                 row["locked"] = sorted(locked-names)
         out.append(row)

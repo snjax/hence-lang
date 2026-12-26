@@ -14,7 +14,7 @@ contract Till {
   external view sent(): uint256 { return sent }
 
   external pass(amount: uint256) {
-    let done = call sink.deposit() value amount during (sink, sent, pass)
+    let done = call sink.deposit() value amount during any
     require done else "refused"
   }
 

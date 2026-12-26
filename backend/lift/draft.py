@@ -1354,7 +1354,7 @@ class Draft:
             p.sizes["replysize", n], p.answers[n] = (0, MOST), ()
             old = self.let_in(p, pad, out)
             p.calls[n] = out, len(out)
-            out.append(f"{pad}send({p.say(to, 'address')}, {p.say(value)}){little}")
+            out.append(f"{pad}send({p.say(to, 'address')}, {p.say(value)}){little}{' during any' if self.open and not self.building else ''}")
             p.old = old | p.old
             return
         first = pieces[0] if isinstance(pieces[0], bytes) else b""
@@ -1384,7 +1384,7 @@ class Draft:
         left = f"let {names[0]} = " if len(names) == 1 else f"let ({', '.join(names)}) = " if names else ""
         line = f"{pad}{left}call {name}.{m['name']}({args})" + (f" value {p.say(value)}" if value != 0 else "")
         if opens:
-            line += f" during ({', '.join(self.open)})"
+            line += " during any"
         p.calls[n] = out, len(out)
         out.append(line)
         p.old = old | p.old
