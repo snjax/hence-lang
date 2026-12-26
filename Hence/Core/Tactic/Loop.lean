@@ -278,6 +278,11 @@ partial def loop? (g : MVarId) (splits : Nat) (round : Option Round := none) : M
       (``Power.Capped,``Power.capped_start'),(``Division.Inv,``Division.start')]
     let some name := starts.lookup t.getAppFn.constName! | return none
     return some (← solveAll (← g.apply (mkConst name)) splits)
+  -- the halvings that are left, in a loop without a solver
+  if let some (x,y) := rel? t ``LT.lt then if x.isAppOfArity ``clog 1 && y.isAppOfArity ``clog 1 then
+    return some (← solveAll (← g.apply (mkApp2 (mkConst ``clog_half) x.appArg! y.appArg!)) splits)
+  if let some (x,n) := rel? t ``LE.le then if x.isAppOfArity ``clog 1 then
+    return some (← solveAll (← g.apply (mkApp2 (mkConst ``clog_of) x.appArg! n)) splits)
   let_expr And a b := t | return none
   -- The step of a Newton round also bounds the other parts of the invariant.
   if round.isNone then

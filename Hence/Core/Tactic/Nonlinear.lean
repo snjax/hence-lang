@@ -44,6 +44,8 @@ where
     | _, _, _ => false
 
 theorem quotient_low (a b : Nat) : a/b*b ≤ a := Nat.div_mul_le_self a b
+/-- What a division by a number cuts off is less than the number. -/
+theorem part_above (x k : Nat) (pos : 0 < k) : x+1 ≤ k*(x/k)+k := Nat.lt_mul_div_succ x pos
 theorem quotient_high (a b : Nat) (pos : 0 < b) : a+1 ≤ a/b*b+b := div_above a b pos
 /-- Two ordered pairs: `(K-x)*(b-a)` is not negative. -/
 theorem rearranged {x K a b : Nat} (h : x ≤ K) (k : a ≤ b) : x*b + K*a ≤ x*a + K*b := by
@@ -418,6 +420,9 @@ def consequences (level : Nat) : M (Array Expr) := do
               occurs := whole.norm.all fun (_,l) => l.isEmpty || monos.contains (Mono.monomial as l)
             if occurs then
               rel := rel.push (mkNatMul k t,x,x,mkApp2 (mkConst ``Nat.mul_div_le) x k)
+              -- the other side is needed less often: a loop that halves `x` keeps `y < (x+1)*c`
+              if level ≥ 2 && (lit? k).any (0 < ·) then
+                rel := rel.push (mkNatAdd x (L 1),mkNatAdd (mkNatMul k t) k,x,C ``part_above #[x,k,C ``lit_lt #[L 0,k,yes]])
               gain := some x
         for (u,h) in table.below.getD t #[] do
           let base := match bin? u ``HAdd.hAdd with

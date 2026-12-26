@@ -16,6 +16,14 @@ theorem clog_le {w n : Nat} : clog w ≤ n ↔ w ≤ 2^n := by
 
 theorem clog_of (w n : Nat) (h : w ≤ 2^n) : clog w ≤ n := clog_le.mpr h
 
+/-- Whatever a round halves, rounded up, needs one round less. -/
+theorem clog_half (v w : Nat) (half : 2*v ≤ w+1) (more : 2 ≤ w) : clog v < clog w := by
+  have top := (clog_le (w := w)).mp (Nat.le_refl _)
+  have pos : clog w ≠ 0 := fun z => by rw [z] at top; omega
+  obtain ⟨n,e⟩ := Nat.exists_eq_succ_of_ne_zero pos
+  rw [e] at top ⊢
+  exact Nat.lt_succ_of_le (clog_le.mpr (by rw [Nat.pow_succ] at top; omega))
+
 namespace Bisect
 variable {P : Nat → Prop} [DecidablePred P]
 

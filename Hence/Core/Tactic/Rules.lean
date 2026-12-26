@@ -17,6 +17,8 @@ attribute [word_simp] EVM.modulus Nat.shiftLeft_eq Nat.lt_add_one_iff Nat.add_on
   Nat.zero_or Nat.or_zero Nat.or_eq_zero_iff Nat.zero_and Nat.and_zero
   Nat.min_self Nat.max_self dite_true dite_false dite_eq_ite
 
+/-- A round of a loop that counts an exponent up. -/
+@[word_simp] theorem pow_next (b n : Nat) : b^(1+n) = b*b^n := by rw [Nat.add_comm,Nat.pow_succ,Nat.mul_comm]
 @[word_simp] theorem flag_ne (p : Prop) [Decidable p] : (1 = flag p) = p := by
   rw [show (1 = flag p) = (flag p = 1) from propext eq_comm,flag_eq_one]
 @[word_simp] theorem flag_pos (p : Prop) [Decidable p] : (0 < flag p) = p := by

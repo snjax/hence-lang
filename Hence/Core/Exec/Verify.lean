@@ -354,10 +354,12 @@ def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := 
   d.say s.ref (← if d.reason == "condition" then Tactic.Solver.noting report else pure report)
 
 /-- The gas of one round of every loop whose hints do not name it. A round is explored with a price
-that exceeds everything else. A loop inside of another one is priced first. -/
+that exceeds everything else. A loop inside of another one is priced first. The hints name the outer one before it, and
+its unknown price is above all rounds of the inner one. -/
 def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) (needs : Exec.Needs := []) : List Exec.Cut :=
   let starts := (Exec.ways p).map fun w => Exec.Route.start (w.given needs ++ w.route p)
   let huge := 2^64
+  let above := fun (i : Nat) => 2^(64+320*(cuts.length-1-i))
   let step (cuts : List Exec.Cut) : List Exec.Cut :=
     let rounds := starts.flatMap fun s => match Exec.listed (code.cutting cuts) fuel s with
       | .ok ls => ls.filterMap fun l => match l.owed with
@@ -366,9 +368,11 @@ def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) (needs : Ex
       | .error _ => []
     cuts.map fun c =>
       let most := rounds.foldl (fun m (pc,spent) => if pc = c.pc then max m spent else m) 0
-      if c.price = huge && most < huge then {c with price := most} else c
-  (List.range (cuts.length+1)).foldl (fun cs _ => if cs.any (·.price = huge) then step cs else cs)
-    (cuts.map fun c => if c.bound > 0 && c.price = 0 then {c with price := huge} else c)
+      if huge ≤ c.price && 0 < most && most < huge then {c with price := most} else c
+  let out := (List.range (cuts.length+1)).foldl (fun cs _ => if cs.any (huge ≤ ·.price) then step cs else cs)
+    (cuts.zipIdx.map fun (c,i) => if c.bound > 0 && c.price = 0 then {c with price := above i} else c)
+  -- a loop without a round in these paths
+  out.map fun c => if huge ≤ c.price then {c with price := 0} else c
 
 /-- The parts of a specification that conditions mention. -/
 private def exposed (name : Name) (spec : Expr) (p : Core.Spec) : MetaM Unit := do

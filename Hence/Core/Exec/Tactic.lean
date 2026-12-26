@@ -1569,7 +1569,7 @@ def arith (goal : MVarId) (behind := false) (sizes := false) (once := false) (br
     IO.setNumHeartbeats spent
 
 /-- Keeps the facts whose unknowns, all or all but one, occur in the goal, in the condition
-of the loop that found `x`, or in the definitions behind them. -/
+of the loop that found `x`, or in the definitions behind them. The one that is left comes with its own bounds. -/
 private partial def near (g : MVarId) (x : Expr) : MetaM MVarId := g.withContext do
   let facts ← factsOf
   let defs := (namesOf facts).map fun (a,t,_) => (a,t)
@@ -1588,11 +1588,13 @@ private partial def near (g : MVarId) (x : Expr) : MetaM MVarId := g.withContext
       start := unknowns t start
   let known := behind start
   let mut g := g
-  for (h,t) in facts.reverse do
-    -- one more unknown may come in, such as the other part of a bounded sum
+  -- one more unknown may come in, such as the other part of a bounded sum
+  let outside := facts.map fun (h,t) =>
     let own := behind (unknowns t)
-    let far := (own.filter (!known.contains ·)).size
-    unless far = 0 || far = 1 && 1 < own.size do g ← g.tryClear h
+    (h,own.size,own.filter (!known.contains ·))
+  let guests := outside.foldl (init := #[]) fun out (_,all,far) => if far.size = 1 && 1 < all then out ++ far else out
+  for (h,_,far) in outside.reverse do
+    unless far.isEmpty || far.size = 1 && far.all guests.contains do g ← g.tryClear h
   return g
 
 /-- Whether `rules`, which replace the first term of a pair by the second, lead from `r` to a term that contains `l`.

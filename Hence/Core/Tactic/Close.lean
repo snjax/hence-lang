@@ -1209,7 +1209,8 @@ partial def exponents (g : MVarId) (a b : Expr) : M Bool := do
   for (k,n) in powers do
     unless n == a do continue
     let small ← mkDecideProof (mkNatLT (mkNatLit 1) (mkNatLit k))
-    for e in #[mkNatAdd b (mkNatLit 1)] ++ (powers.filter fun (k',n') => k' == k && n' != a).map (·.2) do
+    -- `1+b` in this order: the normal form of the power is then `k * k^b`
+    for e in #[mkNatAdd (mkNatLit 1) b] ++ (powers.filter fun (k',n') => k' == k && n' != a).map (·.2) do
       let le ← mkFreshExprSyntheticOpaqueMVar (mkNatLE e (mkNatAdd b (mkNatLit 1)))
       let lt ← mkFreshExprSyntheticOpaqueMVar
         (.forallE `h (mkNatLT b a)

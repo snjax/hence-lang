@@ -15,6 +15,19 @@ example (l r : Nat) (h : l+r ≤ 101) : r*l ≤ 2550 := by core_arith
 example (l r w : Nat) (hl : l < modulus) (hr : r < modulus) (h : ¬100 < l+r) (hw : w = r*l % modulus) :
   w ≤ 2500 := by core_arith
 
+/-! Loops of other compilers, which have no solver of their own: a bisection that ends with two neighbours, and a search
+for the highest bit that halves one word and counts in another. -/
+
+example (y a b : Nat) (_ : y ≤ 2^100) (_ : a < modulus) (_ : y < a*a) (_ : b*b ≤ y) (_ : b < a)
+  (_ : (a+modulus-b)%modulus ≤ 1) : IsMax (fun n => n*n ≤ y) b := by core_arith
+example (x w : Nat) (_ : 0 < x) (_ : x < modulus) (_ : 2^w ≤ x) (_ : x < (1+1)*2^w) :
+  IsMax (fun n => 2^n ≤ x) w := by core_arith
+example (x w v u : Nat) (_ : x < modulus) (_ : w ≤ 255) (_ : 1 < v) (_ : v*2^w ≤ x) (_ : u = v/2) :
+  u*2^((1+w)%modulus) ≤ x := by core_arith
+example (x w v u : Nat) (_ : x < modulus) (_ : w ≤ 255) (_ : 1 < v) (_ : x < (v+1)*2^w) (_ : u = v/2) :
+  x < (u+1)*2^((1+w)%modulus) := by core_arith
+example (a n i s : Nat) (_ : a ≤ 10^18) (_ : n ≤ 60) (_ : i < n) (_ : a*2^i = s) : a*2^((1+i)%modulus) = s*2 := by core_arith
+
 /-! The code chooses between two words without a jump, more often than the search may split. -/
 
 example (c0 c1 c2 c3 c4 c5 b p q v : Nat) (_ : b < 2^200) (_ : p < 2^200)
