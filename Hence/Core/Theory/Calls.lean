@@ -1,5 +1,6 @@
 import Hence.Core.Theory.Tactic
 import Hence.Core.Theory.Group
+import Hence.Core.Theory.Sums
 
 /-!
 Any statement about a life, by induction over its calls. `Life.by_calls` takes the statement as one about the creation, the state
@@ -147,7 +148,9 @@ def byCalls : TacticM Unit := do
       return if (← instantiateMVars d.type).isAppOf ``Spec.Life then some d.fvarId else none
     | throwError "by_calls: the statement is not about a life"
   g ← g.rename h `life
-  let root := (← g.withContext do instantiateMVars (← h.getType)).appArg!.constName!.getPrefix
+  let some spec := (← g.withContext do instantiateMVars (← h.getType)).appArg!.constName?
+    | throwError "by_calls: the statement must name the contract, as in `Life Pool.spec`"
+  let root := spec.getPrefix
   let fields ← constants root
   let part (n : String) : TacticM Lean.Expr := do
     instantiateMVars (← Term.elabTermAndSynthesize (← `($(mkIdent `life).$(mkIdent (.mkSimple n)))) none)
@@ -161,7 +164,9 @@ def byCalls : TacticM Unit := do
     let proof ← g.withContext do mkFreshExprSyntheticOpaqueMVar same
     let (starts,each) ← induct proof.mvarId! h (← proof.mvarId!.withContext do statement h same) 0
     let simple ← `(tactic| (intros; simp_all))
-    let steps ← `(tactic| (intro cs a c x m xs b turn before; have step := turn.step; each_step step <;> simp_all))
+    let steps ← `(tactic| (intro cs a c x m xs b turn before; have step := turn.step; clear turn; each_step step <;> first
+      | (repeat' apply And.intro) <;> first | with_reducible assumption | omega
+      | simp_all))
     unless ← closes starts simple do throwError "by_calls: the first state is not read"
     unless ← closes each steps do throwError "by_calls: the constant fields are not read"
     let (_,g') ← g.withContext do g.note `same (← instantiateMVars proof)
@@ -226,6 +231,7 @@ def byCalls : TacticM Unit := do
         open_step $validB of $(mkIdent root)
         note_members
         subst_vars
+        note_sums
         simp only [List.map_cons, List.map_nil] at $asked:ident
         try simp only [Spec.gain_one_more, Spec.moved, $asked:ident]
         clear $asked
@@ -239,6 +245,6 @@ def byCalls : TacticM Unit := do
   unless says.isEmpty do throwError "not proved by induction over the calls\n{failed says}"
   setGoals []
 
-@[inherit_doc byCalls] elab "by_calls" : tactic => withMainContext byCalls
+@[inherit_doc byCalls] elab "by_calls" : tactic => withGoals <| withMainContext byCalls
 
 end Hence.Core.Theory

@@ -58,6 +58,13 @@ structure Tried where
 
 initialize registerTraceClass `hence.auto
 
+/-- For a tactic that proves many goals with `closes`. Each of them has the usual limit, and all together a hundred times as much. -/
+def withGoals (x : TacticM α) : TacticM α := do
+  let limit := Core.getMaxHeartbeats (← getOptions)
+  let begun ← IO.getNumHeartbeats
+  -- Afterwards the work does not count for what stands around the tactic. It could not even show an error otherwise.
+  try withTheReader Core.Context (fun c => {c with maxHeartbeats := 100*limit}) x finally IO.setNumHeartbeats begun
+
 /-- Whether the tactic proves the goal, with the limits of a theorem of its own. `set_option trace.hence.auto true` shows what stopped it. -/
 def closes (g : MVarId) (t : TSyntax `tactic) : TacticM Bool := do
   let s ← saveState
@@ -66,13 +73,14 @@ def closes (g : MVarId) (t : TSyntax `tactic) : TacticM Bool := do
     s.restore
     trace[hence.auto] m
     return false
-  try
-    let rest ← Core.withCurrHeartbeats <| Tactic.run g (withoutRecover (evalTactic t))
+  -- An ordinary `catch` lets the end of the limits through, and one hard goal would stop all the others.
+  tryCatchRuntimeEx (do
+    let limit := Core.getMaxHeartbeats (← getOptions)
+    let rest ← withTheReader Core.Context (fun c => {c with maxHeartbeats := limit}) <| Core.withCurrHeartbeats <| Tactic.run g (withoutRecover (evalTactic t))
     if let some r := rest.head? then return ← fail (.ofGoal r)
     -- Some tactics go on after an error and leave a `sorry`.
     if (← instantiateMVars (.mvar g)).hasSorry then return ← fail "an error inside of a tactic"
-    return true
-  catch e => fail e.toMessageData
+    return true) fun e => fail e.toMessageData
 
 /-- The fields of the state that a claim about tokens names. -/
 partial def fieldsOf (e : Lean.Expr) : List Name := match e.getAppFnArgs with

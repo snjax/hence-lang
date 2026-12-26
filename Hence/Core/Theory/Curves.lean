@@ -373,7 +373,7 @@ def autoCurve (root : Name) (tokens methods : Lean.Expr) : TacticM Unit := do
   throwError "not proved. Tried: trades along the curve {k.curve.getString!}\n{failed says}"
 
 /-- Tries the ready theorems, and for any other statement an induction over the calls. The message says what was tried and what is missing. -/
-elab "auto_hence" : tactic => withMainContext do
+elab "auto_hence" : tactic => withGoals <| withMainContext do
   let goal ← instantiateMVars (← getMainTarget)
   if [``Spec.NoArbitrage,``Spec.NoArbitrageBy,``Spec.NoInflation].any goal.isAppOf then
     let spec := goal.getAppArgs[0]!
