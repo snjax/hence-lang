@@ -4,8 +4,9 @@ import Hence.Core.Theory.Uncounted
 tokens that it would have meant before. So the report asks here what can decide it. The answer is never "this form is not known": where the
 reading does not get to the end, anything can. The same holds for the contract whose gain it is.
 
-Only this decides nothing: a constant, a field at the start, the address of a contract that the statement names, and a variable of the
-statement that no part of it ties to anything else. -/
+Only this decides nothing: a constant, a field at the start, a field that no method writes, the address of a contract that the statement names, and
+a variable of the statement that no part of it ties to anything else. Whatever else reads a history can tell all of it, also a word that
+does not exist yet. -/
 namespace Hence.Core.Theory
 open Lean Meta
 
@@ -57,8 +58,9 @@ private def unfolded (e : Expr) : WalkM Expr := do
   Core.betaReduce (← zetaReduce e)
 
 /-- The type of a variable that knows nothing about a history: numbers, addresses, groups, and enumerations such as the names of the contracts of a
-common history. -/
+common history. In `Fin n` a variable `n` can be tied to the state, so such a type is not one of them. -/
 private def plainType (d : Expr) : WalkM Bool := do
+  if d.hasFVar then return false
   let env ← getEnv
   return d.getUsedConstants.all fun n =>
     [``Nat,``Spec.Address,``Spec.Group,``List,``Bool,``Int,``Fin,``OfNat.ofNat,``instOfNatNat].contains n || match env.find? n with
@@ -105,7 +107,10 @@ where
       else unless bound.contains x do
         if ← whole e then var x
         add .anything
-    | .mdata _ b | .proj _ _ b => go bound b
+    | .mdata _ b => go bound b
+    | .proj _ _ b =>
+      if ← isHistory (← inferType b) then add .anything
+      go bound b
     | .lam x d b _ | .forallE x d b _ =>
       go bound d
       withLocalDeclD x d fun v => go (bound.insert v.fvarId!) (b.instantiate1 v)
@@ -134,7 +139,10 @@ where
           if (← isHistory (← inferType e)) && (n == ``Spec.Together.life || known.made n) then return ← whose bound e
           -- What the engine reads of a history, such as its calls, can be anything, and doesn't say which history it is.
           let ours := known.made n || [``Spec.Life,``Spec.Together].any (·.isPrefixOf n)
-          for a in args do if ours && (← whole a) then add .anything else go bound a
+          for a in args do
+            -- Whoever compares two histories asks only which ones they are. Everybody else can read all of them.
+            unless [``Eq,``Ne,``HEq,``ite,``dite].contains n do if ← isHistory (← inferType a) then add .anything
+            unless ours && (← whole a) do go bound a
       | f => go bound f; args.forM (go bound)
   field? (known : Known) (n : Name) : Option Decides := match n with
     | .str (.str x "State") f =>
@@ -152,7 +160,9 @@ private partial def walk (outer front first : Bool) (e : Expr) : StateT (Std.Has
   let bind := fun (front first : Bool) (x : Name) (d b : Expr) => withLocalDeclD x d fun v => do
     let history ← isHistory d
     if outer then
-      if history && first then modifyThe Walk fun w => {w with whole := w.whole.insert v.fvarId!}
+      -- The contract can depend on another variable too, as in `Life (p i)`.
+      if history && d.hasFVar then pure ()
+      else if history && first then modifyThe Walk fun w => {w with whole := w.whole.insert v.fvarId!}
       else if history || (← plainType d) then modifyThe Walk fun w => {w with plain := w.plain.insert v.fvarId!}
     walk outer front (first && !history) (b.instantiate1 v)
   match e with

@@ -657,7 +657,10 @@ def deciding (env : Environment) (sources : List (Name × Name)) (specs : List N
     | _ => []
   (found.flatMap fun (_,d) => match d with
     | .field spec f => writes spec fun t => spec.getPrefix ++ `State ++ fieldName t.name == f
-    | .anything => specs.flatMap fun spec => writes spec fun _ => true).eraseDups
+    -- Where no contract writes a field, the number of the calls or their times can still decide.
+    | .anything => match specs.flatMap fun spec => writes spec fun _ => true with
+      | [] => [{spec := none, kind := "chosen"}]
+      | places => places).eraseDups
 
 def report (files : Files) (results : List Name) (certificate : Option Name) (read : List Words) : MetaM Json := do
   let isMine := files.constants.contains

@@ -1,0 +1,15 @@
+// It pays with two tokens and writes no field after its creation. So no field can tell which token a statement means, but its calls can.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+}
+contract Still {
+  endpoint Money using ERC20
+  state first: Money
+  state second: Money
+  constructor(a: Money, b: Money) {
+    first = a
+    second = b
+  }
+  external pay(amount: UInt) { require call first.transfer(caller, amount) }
+  external give(amount: UInt) { require call second.transfer(caller, amount) }
+}

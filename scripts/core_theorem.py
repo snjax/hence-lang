@@ -720,6 +720,9 @@ def unseen(project, r):
             why = "The form of this gain is not known" if kind == "form" else "This theorem names no source"
             found[f"h.gain counts everything that the contract does, because nothing was looked at. {why}", None] = {}
             continue
+        if kind == "chosen" and not x["spec"]:
+            found["the statement means the same token in the whole history, because h.gain looks at one token. Nothing here says which token it is", None] = {}
+            continue
         contract = contract_of(project, r["module"], x["spec"])
         if kind == "call":
             named = re.match(r"(?:safe)?(mint|burn)", method, re.I)

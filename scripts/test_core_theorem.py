@@ -1275,13 +1275,13 @@ def forms(root):
     need(none["status"] == "conditional", f"a theorem without a source is not simply proved: {none}")
     # Which token a statement means can depend on the state, in any form. Then it says nothing about the tokens that it meant before.
     folder = ROOT / "tests/core/theorems/chosen"
-    write(root / "chosen", {x.name: x.read_text() for x in folder.glob("*.hence")} | {"theorems/Chosen.lean": (folder / "Chosen.lean").read_text()})
+    write(root / "chosen", {x.name: x.read_text() for x in folder.glob("*.hence")} | {f"theorems/{x.name}": x.read_text() for x in folder.glob("*.lean")})
     code, found, said = run(root / "chosen", search=0)
     need(found and not found["errors"], f"chosen: {code}, {said}")
-    by = {x["name"]: [y["places"] for y in [*x["conditions"], *x.get("afterwards", ())] if y["says"].startswith("the statement means the same token in the whole history, also if ")] for x in found["theorems"]}
-    need(len(by) == len(re.findall(r"(?m)^theorem ", (folder / "Chosen.lean").read_text())) and not any(x["errors"] for x in found["theorems"]), f"every theorem of chosen is checked: {said}")
+    by = {x["name"]: [y["places"] for y in [*x["conditions"], *x.get("afterwards", ())] if y["says"].startswith("the statement means the same token in the whole history")] for x in found["theorems"]}
+    need(len(by) == sum(len(re.findall(r"(?m)^theorem ", x.read_text())) for x in folder.glob("*.lean")) and not any(x["errors"] for x in found["theorems"]), f"every theorem of chosen is checked: {said}")
     for name, places in by.items():
-        need(len(places) == name.startswith("by_") and all("take writes it, line " in y for x in places for y in x), f"whether the state chooses the token in {name}: {places}")
+        need(len(places) == name.startswith("by_") and all("take writes it, line " in y for x in places for y in x) and (name == "by_nothing_written" or all(places)), f"whether the state chooses the token in {name}: {places}")
     changes = {x["name"]: any("is the same token in the whole history" in y["says"] for y in x["conditions"]) for x in found["theorems"]}
     need(not any(changes.values()), f"no field with a token changes here: {changes}")
 
