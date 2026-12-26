@@ -47,6 +47,7 @@ inductive Source where
 
 structure Why where
   text : Option String := none
+  invalid : Bool := false
   name : String := ""
   args : List Term := []
   deriving Repr, Inhabited
@@ -505,7 +506,10 @@ private def why : P (Option Why) := do
   if let some (.text s) ← ahead then
     skip
     return some {text := some s}
-  return some {name := ← ident, args := ← arguments}
+  let name ← ident
+  -- `invalid` without parentheses: the code ends with INVALID. `sees` only looks, so it may stand in the condition.
+  if name == "invalid" && !(← sees "(") then return some {invalid := true}
+  return some {name, args := ← arguments}
 
 /-- Try `first`. If it fails, start again with `second`. -/
 private def orElse {α} (first second : P α) : P α := fun ts =>

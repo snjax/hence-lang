@@ -507,6 +507,8 @@ class Stock:
         if value(c) or c.op == "le" and p.leq(*c.args):
             return
         reason = None
+        if why and why[0] == "invalid":
+            raise IRError("`else invalid` describes code that exists already. The compiler never writes INVALID")
         if why and why[0] == "text":
             reason = {"reason": why[1]}, (), []
         elif why:

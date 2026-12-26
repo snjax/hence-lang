@@ -727,6 +727,7 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       let reason ← match why with
         | none => pure Reason.empty
         | some {text := some s, ..} => pure (.text s)
+        | some {invalid := true, ..} => pure .invalid
         | some w => do
           let some shapes := g.errors.lookup w.name | throw s!"unknown error {w.name}"
           pure (.error w.name (← g.arguments sc w.name shapes w.args))

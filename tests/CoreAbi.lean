@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Abi
+import Hence.Core.Spec.Source
 
 /-! The encoding of the model against `abi.encode` of solc 0.8.36. Each list has the words that the
 compiler returned for the same values. The letters of a text run through the alphabet again and again. -/
@@ -70,5 +71,20 @@ example : taken [named 2] (words [0x20,3,abc]) = some [pack (letters 3)] ∧ Spe
 /-- An array of texts would have positions of its own. -/
 example : Slot.static (named 3) = false ∧ Slot.taken (named 3) = true ∧ Slot.sent (named 3) = true ∧
     Slot.taken {named 3 with count := some 2} = false ∧ Slot.sent {named 3 with count := some 2} = false := by decide
+
+/-! The reason of a failure: an error with arguments, the word `invalid`, and an error that the source names `invalid`. -/
+def failing (reason : String) : String :=
+  "contract T {\n  error Bad(n: UInt)\n  error invalid()\n  external f(n: UInt) {\n    require n > 0 else " ++ reason ++ "\n  }\n}"
+def reasonOf (reason : String) : Option String :=
+  (Core.Spec.parse (failing reason)).toOption.bind fun p => p.methods.head?.bind fun m => match m.body with
+    | .step _ _ (.require _ (.error name args)) _ => some s!"{name} with {args.length}"
+    | .step _ _ (.require _ .invalid) _ => some "INVALID"
+    | .step _ _ (.require _ (.text t)) _ => some t
+    | _ => none
+
+example : reasonOf "Bad(n)" = some "Bad with 1" := by native_decide
+example : reasonOf "invalid" = some "INVALID" := by native_decide
+example : reasonOf "invalid()" = some "invalid with 0" := by native_decide
+example : reasonOf "\"too small\"" = some "too small" := by native_decide
 
 end Hence.Core.Abi.Tests
