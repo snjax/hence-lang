@@ -3761,6 +3761,8 @@ The source is accepted, and the proof about the bytecode has an open condition. 
 | `the loop at pc … of … has no annotation` | The same |
 | `` … hashes the key before its slot, as Solidity does, and … the slot before its key, as Vyper does. One contract can have only one of the two orders here. Correct `map` of the wrong one in the layout of hints.json `` | Only hints from another tool than `hence build` can say this. A compiler uses one order for the whole contract, so one of the two is wrong. Code that really has both, which inline assembly can do, cannot be proved yet |
 | `the mapping of … has the order …. There are key-slot, as in Solidity, and slot-key, as in Vyper` | The same: correct `map` in the layout of `hints.json` |
+| `a named input has words, a text or bytes: …` | `named` in the layout of `hints.json` lists the inputs whose keccak the code holds as a constant, each as `{"words": [...]}`, `{"text": "..."}` or `{"bytes": "0x..."}`. `hence import` writes them so; correct the entry |
+| `a named input has a word of more than 32 bytes: …` | The same: each of its `words` is a number below 2^256 |
 | `the creation code does not install runtime.hex` | The two files belong to different builds |
 | `abi.json is not the interface of the source` | The file was changed after the build |
 | `the code is shorter than its prologue` | `runtime.hex` was changed after the build |
