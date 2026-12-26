@@ -1278,7 +1278,7 @@ class Stock:
 
     # Methods and the program
     def method(self, m, kind):
-        self.where = m["name"] or kind
+        self.where, self.entry = m["name"] or kind, m["signature"]
         self.payable, self.outputs, self.view = m["payable"], m["outputs"], m["view"]
         self.first = kind == "constructor"
         params, env = [], []

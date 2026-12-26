@@ -37,6 +37,9 @@ UNLIMITED = [
     ("state count, most: UInt\n  invariant most <= 10^30 && count <= most\n  external raise(n: UInt) { require n <= 10^30 && n >= most most = n }\n"
      "  external add(n: UInt) { count += n }", 3, "count <= most", "add(3)", "count"),
     ("state count: UInt\n  invariant count <= 100\n  constructor(n: UInt) { count = n * n }", 3, "count <= 100", "constructor(50)", "count"),
+    # The example is a call of the method itself, whatever its name is outside, and not of another one with the same name.
+    ("state x, y, z: uint256\n  invariant z == x\n  invariant y <= 5\n  external f() { }\n  external f(n: uint256, m: uint256) { x = n y = m z = ? }\n"
+     "  abi { f as state(uint256, uint256) }", 4, "y <= 5", None, "f(0, 6) succeeds and leaves y = 6"),
     # Nothing limits this field.
     ("state count, other: UInt\n  invariant other <= 100\n  external add(n: UInt) { count += n }", None, None, "add(2), then add(2^256-1)", "count"),
 ]
@@ -76,6 +79,9 @@ def main():
         print(one(fault), flush=True)
     for body, line, rule, calls, field in UNLIMITED:
         _, error = lower(f"contract C {{\n  {body}\n}}\n")
+        if calls is None:
+            assert error and f"can break the invariant `{rule}`" in error and field in error and f"line {line}: " in error, error
+            continue
         said = (f"a call can break the invariant `{rule}` in line {line}, for example {calls}. Write a `require` for it where {field} changes" if rule
                 else f"{field} can need more than one word, for example after {calls}")
         assert error and error.partition(": ")[2] == said, f"expected: {said}\n     got: {error}"

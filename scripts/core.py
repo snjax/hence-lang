@@ -950,10 +950,12 @@ def needed(part, what, name, given=()):
                     + (f". The packages given are for {', '.join(given)}" if given else ""))
 
 
-def unlimited(rows, notes, clock):
-    """Adds a hint to each open condition about 2^256 in a method that lets a field without a limit grow."""
+def unlimited(rows, notes, clock, names={}):
+    """Adds a hint to each open condition about 2^256 in a method that lets a field without a limit grow. NAMES has the name
+    in the source for each signature."""
     for row in rows:
-        found = [n.partition(", ")[2] for n in notes if n.startswith(f"{(row['method'] or '').partition('(')[0]}, ")
+        method = names.get(row["method"], (row["method"] or "").partition("(")[0])
+        found = [n.partition(", ")[2] for n in notes if n.startswith(f"{method}, ")
                  and "proved unique" not in n]      # the row says itself what is not unique
         if found and row.get("reason") == "condition" and str(2**256) in row.get("goal", "") and not row.get("contract"):
             row["hint"] = "\n".join([*found, "If nothing limits such a field yet, declare it as uint256, or state an invariant and require it where the field grows",
@@ -1490,7 +1492,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
         for row in exc.open:
             if line and row["method"] == "constructor" and not row.get("line") and not row.get("contract"):
                 row |= {"line": line} | ({"file": file} if file else {})
-        unlimited(exc.open, program.notes, clock)
+        unlimited(exc.open, program.notes, clock, {m["signature"]: m["name"] for m in spec["methods"]})
         timeless(exc.open, spec, clock)
         wordy(exc.open, spec)
         unproved(exc.open)

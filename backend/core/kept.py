@@ -98,7 +98,7 @@ def duties(gen, p, st, names):
                 goals.append((i["line"], spoken(c), g))
     for line, text, g in goals:
         (easy, _), (full, atoms) = Question(q, True).ask(g), Question(q).ask(g)
-        gen.duties.append((gen.where, p.line, line, text, sorted(names), (easy, full), atoms))
+        gen.duties.append((gen.where, gen.entry, p.line, line, text, sorted(names), (easy, full), atoms))
 
 
 def objects(gen, table):
@@ -256,11 +256,11 @@ def answer(question):
 
 class Trial:
     """Runs the compiled program on numbers for the unknowns of a question."""
-    def __init__(self, gen, program, where):
+    def __init__(self, gen, program, where, entry=None):
         self.gen, self.spec, self.program = gen, gen.spec, program
         first = where == "constructor"
         self.m = program.constructor if first else program.receive if where == "receive" else next(
-            m for m in program.methods if m.name == where)
+            m for m in program.methods if m.signature == entry)
         self.first, self.where = first, where
 
     def value(self, t, known):
@@ -415,11 +415,11 @@ def guesses(atoms, seed=0):
 def check(gen, program):
     """Raise an error for a rule that a call can break, and note what stays open."""
     done = {}
-    for where, line, rule, text, unknown, question, atoms in gen.duties:
+    for where, entry, line, rule, text, unknown, question, atoms in gen.duties:
         said = answer(question)
         if said == "unsat":
             continue
-        trial = Trial(gen, program, where)
+        trial = Trial(gen, program, where, entry)
         first = [{t: said.get(n, lo) for n, t, lo, _ in atoms}] if said else []
         found = None
         for known in [*first, *guesses(atoms)]:

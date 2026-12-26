@@ -439,6 +439,10 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
       receive := some {← method b.g defs .external line {name := "receive", payable := true} none body with outputs := []}
     | _ => pure ()
   unique "method" (methods.map fun m => (m.line,m.canonical))
+  -- The report and the gas bounds call ether without calldata `receive()`.
+  if let some m := methods.find? (·.canonical == "receive()") then
+    let line := ((b.g.abi.find? fun x => x.said == some "receive" && x.inputs.isEmpty).map (·.line)).getD m.line
+    throw s!"line {line}: receive() is the name for ether without calldata, so this method needs another name"
   for m in creation :: methods ++ receive.toList do for (line,x) in m.body.opened do
     unless methods.any (·.name == x) do throw s!"line {line}: there is no external method {x} that could stay open during the call"
   -- Every line of the `abi` section belongs to a declaration.

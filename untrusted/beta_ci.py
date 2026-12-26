@@ -121,6 +121,7 @@ SUITES = {
         ENGINE,
         ANVIL,
         (*PY, "scripts/test_core_clock.py"),
+        (*PY, "scripts/test_core_outside.py"),
         (*PY, "scripts/test_core_lengths.py"),
         (*PY, "scripts/test_core_takeover.py"),
         (*PY, "scripts/test_core_creation.py"),

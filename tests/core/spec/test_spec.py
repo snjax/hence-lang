@@ -446,6 +446,11 @@ ABI = [
      ["create(int128,uint256[2],address)", "state():bytes32", "emit(int128):uint8", USUAL[0], *USUAL[3:6]]),
     ("places as name(): uint8", "name() is declared twice"), ("trade as 5(int128, uint256[2], address)", "expected a name, found 5"),
     ("event Paid as state(address, uint256, address, address, address)", "expected ("), ("sell as state(uint256)", "there is no sell with 1 values"),
+    # The report calls ether without calldata receive(), and the upgrade has no method in the source.
+    ("trade as receive(int128, uint256[2], address)", ["receive(int128,uint256[2],address)", *USUAL[:1], *USUAL[2:]]),
+    ("places as receive()", "line 10: receive() is the name for ether without calldata, so this method needs another name"),
+    ("view receive = 5", "receive() is the name for ether without calldata"), ("places as constructor()", "expected a name, found constructor"),
+    ("setCode as install(address) = upgrade", "the method that upgrades has no name in the source, so write install(address) = upgrade"),
     ("trade(int128)", "there is no trade with 1 values"),
     ("Pool.sell(uint256)", "there is no Pool.sell with 1 values"),
     ("event Sold(uint256)", "there is no event Sold with 1 values"),

@@ -244,11 +244,12 @@ def ident : P String := do
     return x
   | _ => error "expected a name"
 
-/-- A name of the ABI. It can be a word that the language needs itself, such as `state`. -/
+/-- A name of the ABI. It can be a word that the language needs itself, such as `state`. Only `constructor` is no method in
+    any language. -/
 def outside : P String := do
   match ← ahead with
   | some (.word x) =>
-    if x.toList.head?.any Char.isDigit then error s!"expected a name, found {x}"
+    if x.toList.head?.any Char.isDigit || x == "constructor" then error s!"expected a name, found {x}"
     skip
     return x
   | _ => error "expected a name"
@@ -677,7 +678,10 @@ private def external : P External := do
       if ← accept "(" then some <$> items ")" abiType else some <$> List.singleton <$> abiType
     else pure none
   let upgrade ← accept "="
-  if upgrade then expect "upgrade"
+  if upgrade then
+    expect "upgrade"
+    if let some x := said then
+      error s!"the method that upgrades has no name in the source, so write {x}(address) = upgrade"
   return {line, event, name, said, inputs, outputs, upgrade}
 
 /-- `item` repeated up to the closing brace. -/

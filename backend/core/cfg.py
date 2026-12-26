@@ -403,7 +403,7 @@ def build(program, method, nodes, names, guard_value=False, constructor=False, f
     b = Builder(program, names, method, constructor, frames)
     if isinstance(method, ir.Function):
         b.function = method
-    elif not constructor and method.name != "receive":
+    elif not constructor and method.signature != "receive()":  # the reader gives no method this signature
         b.entry(guard_value)
     b.body(nodes)
     f = Graph(b)
