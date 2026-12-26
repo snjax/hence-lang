@@ -578,41 +578,4 @@ macro_rules
            intro $h:ident)
       unfold Spec.Moved at $h:ident))
 
-syntax togetherRow := ident " : " ident
-/-- `hence_together Both with pool : Pool, lp : LP` for two imports. For `h : Both` then `h.pool` is a life of `Pool` and `h.lp` one of
-    `LP`, and `.pool` and `.lp` are their names in `h.calls`. -/
-syntax (name := togetherCommand) "hence_together " ident " with " togetherRow,+ : command
-
-@[command_elab togetherCommand] def elabTogether : CommandElab := fun stx => do
-  let `(hence_together $name:ident with $rows,*) := stx | throwUnsupportedSyntax
-  let rows ← rows.getElems.mapM fun
-    | `(togetherRow| $n:ident : $x:ident) => pure (n,x)
-    | _ => throwUnsupportedSyntax
-  let part (x : Ident) (n : Name) := mkIdentFrom x (x.getId ++ n)
-  for (n,x) in rows do
-    if (← getEnv).contains (``Spec.Together ++ n.getId) then
-      throwErrorAt n "{n.getId} is a word for the whole history. Choose another name"
-    discard <| liftCoreM <| realizeGlobalConstNoOverloadWithInfo (part x `spec)
-    let shut ← liftCoreM <| try discard <| realizeGlobalConstNoOverload (part x `shut); pure true catch _ => pure false
-    unless shut do
-      throwErrorAt x "{x.getId} lets others in while it waits (`during`). Such a contract cannot be part of a common history yet"
-  let who := part name `Who
-  let specs := part name `specs
-  let names := rows.map (·.1)
-  let keys := names.map fun n => mkIdentFrom n (who.getId ++ n.getId)
-  let field (n : Name) := rows.map fun (_,x) => part x n
-  let (spec,shut,model) := (field `spec,field `shut,field `model)
-  elabCommand (← `(inductive $who where $[| $names:ident]* deriving DecidableEq))
-  elabCommand (← `(abbrev $specs : $who → Hence.Core.Spec := fun i => match i with $[| $keys => $spec]*))
-  elabCommand (← `(instance : Spec.Family $specs where
-    members := [$keys,*]
-    complete := by intro i; cases i <;> simp
-    once := by decide
-    shut := fun i => match i with $[| $keys => $shut]*))
-  elabCommand (← `(instance : ∀ i, Spec.Model ($specs i) := fun i => match i with $[| $keys => $model]*))
-  elabCommand (← `(abbrev $name := Spec.Together $specs))
-  let h := mkIdent `h
-  for ((n,x),k) in rows.zip keys do
-    elabCommand (← `(abbrev $(part name n.getId) ($h : $name) : Spec.Life $(part x `spec) := Spec.Together.life $h $k))
-
 end Hence.Core.Theory

@@ -1,0 +1,10 @@
+// Pays out what somebody has sent to it with a direct `transfer` of Coins.
+// With `hence_together Shop with coins : Coins, till : Till`, the group that sends 5 there and takes 5 out has won nothing, and
+// `h.gain G h.coins.me` counts 5: the `transfer` is a call of a person to the token, and only what the contracts ask for counts.
+interface ERC20 { transfer(to: address, amount: UInt): bool }
+contract Till {
+  endpoint Money using ERC20
+  state coin: Money
+  constructor(token: Money) { coin = token }
+  external take(amount: UInt) { pay amount of coin }
+}

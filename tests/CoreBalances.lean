@@ -8,6 +8,7 @@ hence_import LP from "../examples/core/CurveLP.hence"
 hence_import Vault from "core/theorems/TokenVault.hence"
 hence_import Pool from "../examples/core/ThreePool.hence"
 hence_together Both with vault : Vault, coin : Token
+hence_together Shares with pool : Pool, lp : LP
 
 theorem token : Transfers Token.spec Token.State.Account_balance ["transfer","transferFrom","balanceOf","allowance","approve","totalSupply"] := by token_law
 theorem lp : Transfers LP.spec LP.State.Provider_units ["transfer","transferFrom","balanceOf","allowance","approve","totalSupply"] := by token_law
@@ -75,6 +76,36 @@ remove_liquidity_one_coin: calls a method that is not in the list -/
 example (t : Nat) : ∀ a c m xs b, Pool.Valid a → Pool.Valid b → Pool.Step a c m xs b → ∀ x ∈ xs, x.request.to = some t →
     x.request.method ∈ ["transfer","transferFrom","balanceOf","allowance","approve","totalSupply"] ∧ x.request.Named := by asks_law
 
+/-! ### The change of real balances -/
+
+/-- The engine finds the field that `balanceOf` answers with. A contract without `balanceOf` has none. -/
+example (s : Token.State) : HasBalances.balance (p := Token.spec) s = s.Account_balance := rfl
+example (s : LP.State) : HasBalances.balance (p := LP.spec) s = s.Provider_units := rfl
+/-- error: failed to synthesize instance of type class
+  Vault.spec.HasBalances
+
+Hint: Type class instance resolution failures can be inspected with the `set_option trace.Meta.synthInstance true` command. -/
+#guard_msgs in
+example : HasBalances Vault.spec := inferInstance
+
+/-- A `transfer` that a stranger calls at the token, to the vault or to anybody, is an act of the others. -/
+theorem strangers_count (h : Both) (G : Group) (c : Call) (there : (.coin,c) ∈ h.calls) (stranger : c.ctx.sender ∉ G) (person : c.ctx.sender ∉ h.family) :
+    (.coin,c) ∈ h.others G := by simp_all [Together.others,Together.outside]
+
+-- Alice sends a coin to the till and takes it out again. She has gained nothing: `gain` counts 1 and `balanceChange` counts 0.
+hence_import Till from "core/theorems/words/Till.hence"
+hence_together Shop with coins : Token, till : Till
+example (h : Shop) (G : Group) : Int := h.balanceChange G .coins
+
+/-- If only the vault calls the token, what a group gains there is the change of its balances. -/
+theorem gain_balances (h : Both) (real : h.coin.me ≠ ether) (G : Group) (only_ : ∀ c ∈ h.coin.calls, c.ctx.sender = h.vault.me) :
+    h.vault.gain (h.outside G) h.coin.me = h.balanceChange G .coin :=
+  h.gain_is_balanceChange (i := .vault) (j := .coin) (by decide) token real (by asks_law) G only_
+
+/-- And for two moments of one history. -/
+example {h g : Both} (le : h ≤ g) (G : Group) : g.balanceChangeSince h G .coin = g.balanceChange G .coin - h.balanceChange G .coin :=
+  Together.balanceChange_since le G .coin
+
 hence_together Sale with shop : OtherShare, coin : Token
 /-- Nothing is assumed about the contract but what its source says: `gaps` is empty, and the coin was this token at the start. It mints
     another token, and its invariant says that this is another one. -/
@@ -85,5 +116,5 @@ theorem sale (h : Sale) (coin : h.shop.start.coin = h.coin.me) (real : h.coin.me
 
 open Lean in
 #eval show CoreM Unit from do
-  for a in (← collectAxioms ``gain_true) ++ (← collectAxioms ``gain_all) ++ (← collectAxioms ``gain_listed) ++ (← collectAxioms ``sale) do
+  for a in (← collectAxioms ``gain_true) ++ (← collectAxioms ``gain_all) ++ (← collectAxioms ``gain_listed) ++ (← collectAxioms ``gain_balances) ++ (← collectAxioms ``sale) do
     unless [``propext,``Classical.choice,``Quot.sound].contains a || (a.toString.splitOn "native_decide").length > 1 do throwError "{a}"
