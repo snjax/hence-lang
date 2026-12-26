@@ -222,14 +222,25 @@ def refuses(b, given):
     return b.end[0] in ("revert", "invalid")
 
 
+def foreign(build):
+    """The methods that other contracts can have, by their selectors."""
+    known = {}
+    for m in [*COMMON, *(m for x in build.get("interfaces", {}).values() for m in x), *build.get("abi", []), *build.get("declared", [])]:
+        if m.get("type", "function") == "function":
+            known.setdefault(f"{selector(families.spelt(m)):08x}", m)
+    return known
+
+
 def reading(build, trees, first=None):
     """What the code does with arguments that are not properly encoded, as the words behind `decodes` in a specification, and what
-    does not fit into them. `short`: missing bytes count as zeros. `wide`: a value that does not fit its type is cut.
+    does not fit into them. `short`: missing bytes count as zeros. `wide`: a value that does not fit its type is cut, also in the
+    answers of other contracts. `wide answers`: only there.
 
     Nothing here knows a compiler. A method that fails for every calldata with one byte less than its types need asks for the
     length, and one that fails for an address with a bit too much asks for that. Methods that fail with proper input too say nothing."""
     size, plain = ("calldatasize",), re.compile(r"(uint|int|bytes)[0-9]+|address|bool")
-    found = {"short": {}, "constructor": {}, "wide": {}}
+    found = {"short": {}, "constructor": {}, "wide": {}, "answers": {}}
+    cut = lambda kind: kind in ("address", "bool") or kind.startswith("uint") and width(kind) < 256
     def ask(what, who, tree, good, bad):
         if not refuses(tree, good):
             found[what].setdefault(not refuses(tree, bad), []).append(who)
@@ -242,15 +253,26 @@ def reading(build, trees, first=None):
         n = 4 + 32*len(m["inputs"])
         ask("short" if m["type"] == "function" else "constructor", signature, tree, {size: n}, {size: n-1})
         for k, i in enumerate(m["inputs"]):
-            if i["type"] == "address" or i["type"] == "bool" or i["type"].startswith("uint") and width(i["type"]) < 256:
+            if cut(i["type"]):
                 x = "calldataload", 4+32*k
                 ask("wide", signature, tree, {size: n, x: 1}, {size: n, x: 2**width(i["type"])+1})
+    known = foreign(build)
+    for who, tree in [*trees.items(), *([("constructor", first)] if first else [])]:
+        for b, x in ((b, x) for b in nodes(tree) for x in b.steps if x[0] == "call" and x[5]):
+            m = known.get(x[5][0][:4].hex()) if isinstance(x[5][0], bytes) else None
+            for k, o in enumerate(m["outputs"] if m else ()):
+                if cut(o["type"]):
+                    size_, word_, n = ("replysize", x[2][1]), ("replyword", x[2][1], 32*k), 32*len(m["outputs"])
+                    ask("answers", who, b, {size_: n, word_: 1}, {size_: n, word_: 2**width(o["type"])+1})
     word = {what: True in x for what, x in found.items()}
-    mixed = [f"{'cuts too large values' if what == 'wide' else 'reads missing bytes as zeros'}: {', '.join(dict.fromkeys(x[True]))}, but not {', '.join(dict.fromkeys(x[False]))}"
+    mixed = [f"{'cuts too large values' if what in ('wide', 'answers') else 'reads missing bytes as zeros'}: {', '.join(dict.fromkeys(x[True]))}, but not {', '.join(dict.fromkeys(x[False]))}"
              for what, x in found.items() if len(x) == 2]
     if word["short"] and found["constructor"].keys() == {False}:
         mixed.append("reads missing bytes as zeros in calls, but not for the constructor")
-    return " ".join(["short"]*word["short"] + ["short constructor"]*(word["constructor"] and not word["short"]) + ["wide"]*word["wide"]), mixed
+    if word["wide"] and found["answers"].keys() == {False}:
+        mixed.append("cuts too large arguments, but not the answers of other contracts")
+    return " ".join(["short"]*word["short"] + ["short constructor"]*(word["constructor"] and not word["short"])
+                    + ["wide"]*word["wide"] + ["wide answers"]*(word["answers"] and not word["wide"])), mixed
 
 
 MOST = 2**24        # nobody can pay for a longer calldata or reply
@@ -848,10 +870,7 @@ class Draft:
         self.endpoints, self.alias, self.current, self.viewing = {}, {}, "", False
         self.judged = {}    # the line of a call -> what stands behind its `else`
         self.asked, self.lenient = {}, set()    # call -> (endpoint, signature), and those of them whose answer can be empty
-        self.known = {}
-        for m in [*COMMON, *(m for x in build.get("interfaces", {}).values() for m in x), *build.get("abi", []), *build.get("declared", [])]:
-            if m.get("type", "function") == "function":
-                self.known.setdefault(f"{selector(families.spelt(m)):08x}", m)
+        self.known = foreign(build)
 
     def listed(self, names, hashed):
         """The event or error with this hash. If only a source declares it, the draft does so from now on."""

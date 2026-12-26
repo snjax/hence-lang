@@ -98,6 +98,14 @@ def mixed():
         word, more = draft.reading(build, trees)
         if word != want or bool(more) != (len(trees) == 2):
             wrong.append(f"reading {sorted(trees)}: {word!r} and {more}")
+    # `require token.transfer(a, b)`: one kind of code takes every answer but 0 for true, the other one refuses all but 0 and 1
+    answer, args = ("replyword", 1, 0), (selector("transfer(address,uint256)").to_bytes(4, "big"), ("caller",), 1)
+    call = ("call", 1, ("call", 1), 77, 0, args, ("gas", 1))
+    loose = Block(4, [call], ("if", answer, good, bad))
+    strict = Block(4, [call], ("if", ("lt", 1, answer), bad, Block(5, [], ("if", answer, good, bad))))
+    for tree, want in ((loose, "wide answers"), (strict, "")):
+        if (got := draft.reading({"abi": []}, {"f()": tree})[0]) != want:
+            wrong.append(f"reading an answer: {got!r} instead of {want!r}")
     return wrong
 
 
