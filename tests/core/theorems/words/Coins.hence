@@ -3,7 +3,7 @@ contract Coins {
   entity Holder(account: address) { units: UInt }
   relation limit(Holder, Holder): UInt
   const all = 1000
-  invariant sum(Holder.units) = all
+  invariant sum(Holder.units) == all
   constructor() { Holder(caller).units = all }
   external transfer(to: Holder, amount: UInt): bool { Holder(caller).units -= amount  to.units += amount  return true }
   external approve(spender: Holder, amount: UInt): bool { limit(Holder(caller), spender) = amount  return true }
