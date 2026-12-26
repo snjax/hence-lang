@@ -223,6 +223,17 @@ def apart():
     return [] if got == [[2], [1]] else [f"a fact that decides a test behind a common place: {got} instead of [[2], [1]]"]
 
 
+def closed():
+    """A creation code with its arguments at the end, as it stands on the chain. The code copies everything from there on, however long
+    that is, and the first word is 7 all the same."""
+    code = bytes.fromhex("6010380380" "60105f39" "5f515f55" "5f5ff3" f"{7:064x}")
+    try:
+        got = [x[2:] for b in walk.nodes(walk.Walk(code, creation=True).run(None)) for x in b.steps if x[0] == "store"]
+    except walk.Lost as e:
+        got = e.why
+    return [] if got == [(0, 7)] else [f"arguments that belong to the creation code: {got} instead of [(0, 7)]"]
+
+
 def exchange():
     """The Uniswap V1 exchange, from Vyper of 2018. The price has both reserves in its divisor, and contracts that are called with
     ether accept it."""
@@ -265,7 +276,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt() + apart() + exchange()
+    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt() + apart() + closed() + exchange()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing

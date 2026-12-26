@@ -678,9 +678,10 @@ class Walk:
         if name == "codecopy":
             if self.creation and isinstance(at, int) and at >= len(self.code):
                 return s.memory.write(to, [("calldata", at-len(self.code)+4, n)])
-            if self.creation and isinstance(at, int) and isinstance(n, int) and at+n > len(self.code):
-                head = self.code[at:]
-                return s.memory.write(to, [head, ("calldata", 4, n-len(head))])
+            # The end of the code and what stands behind it. All of that is copied if the arguments of a creation belong to its code.
+            head = self.code[at:] if self.creation and isinstance(at, int) else b""
+            if head and ((rest := op("sub", n, len(head))) == op("sub", ("calldatasize",), 4) or isinstance(n, int) and n > len(head)):
+                return s.memory.write(to, [head, ("calldata", 4, rest)])
             if not isinstance(at, int) or not isinstance(n, int):
                 raise Lost(pc, "a part of the code is copied from a place that only the input knows")
             if self.behind and at >= len(self.code) and n % 32 == 0:
