@@ -20,13 +20,19 @@ ROOT = HERE.parent
 OUTPUT = ROOT / "dist/site"
 MD = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
 SECTIONS = {
-    "Start here": {"docs/index.md": "First contract", "docs/core-language.md": "Language",
-                   "docs/cli.md": "Commands", "docs/troubleshooting.md": "Troubleshooting"},
+    "Start here": {"docs/index.md": "First contract", "docs/tour.md": "A tour", "docs/from-solidity.md": "From Solidity"},
+    "Language reference": {
+        "docs/reference/index.md": "Overview and words", "docs/reference/source.md": "Source files", "docs/reference/state.md": "Contracts and state",
+        "docs/reference/methods.md": "Methods", "docs/reference/unknowns.md": "Unknown values", "docs/reference/upgrades.md": "Upgrades"},
+    "Checking a specification": {"docs/checking/index.md": "Overview", "docs/checking/properties.md": "Properties"},
+    "Tools": {"docs/cli.md": "Commands", "docs/troubleshooting.md": "Troubleshooting", "docs/gas.md": "Gas"},
     "Examples": {"docs/transfers.md": "Token transfers", "docs/incidents.md": "DeFi incidents",
                  "docs/amm.md": "Balancer and Bunny"},
     "The beta": {"docs/beta.md": "State of the beta", "BETA.1.md": "Release notes and limits", "docs/trust.md": "What you have to trust",
-                 "docs/gas.md": "Gas", "docs/pair-brief.md": "Brief for independent authors"},
+                 "docs/pair-brief.md": "Brief for independent authors", "docs/core-language.md": "Language of beta.1"},
 }
+# Pages for those who work on Hence itself.
+UNLISTED = {"docs/pair-round.md"}
 # The release notes stand in the root of the repository and at a short address on the site.
 NOTES = {"BETA.1.md": "docs/release-notes/"}
 # Short pages at addresses that the guide of alpha.3 had: website/moved/NAME.md stands at docs/NAME/.
@@ -184,6 +190,8 @@ def load_docs(files, cli_url=None):
             if f not in files or f in docs:
                 raise ValueError(f"Missing or duplicate Markdown page {f}")
             docs[f] = Document(f, cli_url)
+    if lost := sorted(f for f in files if f.startswith("docs/") and f.endswith(".md") and f not in docs and f not in UNLISTED):
+        raise ValueError(f"No section of the site has {', '.join(lost)}")
     if len({doc.path for doc in docs.values()}) != len(docs):
         raise ValueError("Conflicting output routes")
     return docs
