@@ -45,6 +45,17 @@ def slots(found):
         yield f"Each field has a slot of its own. Where fields share a slot, a proof stays open: {', '.join(storage['apart']) or 'not in a method'}."
 
 
+def closer(row):
+    """Fields that a limit such as `x <= 2^128` keeps apart, because 2^128 itself needs one more bit."""
+    both = lambda xs: " and ".join([", ".join(xs[:-1])] * (len(xs) > 1) + xs[-1:])
+    powers = {}
+    for x in row["limits"]:
+        powers.setdefault(x["power"], []).append(place(x))
+    limits = [f"2^{n} in {both(list(dict.fromkeys(at)))} takes {n+1} bits" for n, at in powers.items()]
+    yield f"The limit {both(limits)}. With < in place of <=, {', and '.join(map(both, row['slots']))} would fit one slot{' each' * (len(row['slots']) > 1)}."
+    yield "That is only a hint, because the contract would refuse this one value more. A `require` that keeps the limit has to change too."
+
+
 def report(found, package):
     """The lines about a verified package."""
     yield f"Verified  {package}"
@@ -122,7 +133,8 @@ def report(found, package):
                     f"that is at most {found['storage']['bound']}.",
                     "hashes counts what others ever compute. gas adds up what all calls of the contracts of this certificate use, and the gas",
                     "limits of their creations.",
-                    *slots(found))
+                    *slots(found),
+                    *(line for row in found["storage"].get("closer", ()) for line in closer(row)))
     yield from item("Accepted without a proof in the kernel of Lean",
                     f"{len(found['solvers'])} answers of Z3 or cvc5 and {len(found['native'])} results of compiled Lean code. --json names them.",
                     *["The engine ran as machine code, made by the C compiler that ships with Lean. --tactics interpreted does without it."] * (found["tactics"] == "compiled"))

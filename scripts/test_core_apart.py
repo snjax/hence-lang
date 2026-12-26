@@ -76,6 +76,18 @@ contract Next {
   external turn() { open = !open count += 1 }
 }
 """
+LIMITS = """contract Limits {{
+  state high, low: {0}
+  invariant high {1}
+  invariant low {2}
+  constructor() {{ low = 1 }}
+  external put(n: UInt) {{
+    require n <= low
+    high = n
+    low = n
+  }}
+}}
+"""
 GROUPS = """
 import random
 from backend.core.share import groups
@@ -251,6 +263,56 @@ class Apart(unittest.TestCase):
         for key in ("upgradeable", "upgrade"):
             self.assertIn("an upgrade cannot take over shared slots yet", said({"shared": []}, **{key: {"method": "next()"}}))
         self.assertEqual(said({"shared": []}), "")
+
+    def test_a_limit_with_one_bit_too_many(self):
+        self.assertEqual(self.build(LIMITS.format("UInt", "<= 2^128", "<= 2^128"), None), ("apart", [False], ""))
+        [row] = self.report["storage"]["closer"]
+        self.assertEqual(row, {"limits": [{"line": 3, "power": 128}, {"line": 4, "power": 128}], "slots": [["high", "low"]]})
+        first, second = core_explain.closer(row)
+        self.assertEqual(first, "The limit 2^128 in line 3 and line 4 takes 129 bits. With < in place of <=, high and low would fit one slot.")
+        self.assertIn("refuse this one value more", second)
+
+    def test_only_as_many_limits_as_needed_are_named(self):
+        """129 and 128 bits are one too many, so one of the two limits is enough. The limit of `other` has nothing to do with it."""
+        source = LIMITS.format("UInt", "<= 2^128", "<= 2^127").replace("  constructor", "  state other: UInt\n  invariant other <= 2^255\n  constructor")
+        self.assertEqual(self.build(source, None), ("apart", [False], ""))
+        self.assertEqual(self.report["storage"]["closer"], [{"limits": [{"line": 4, "power": 127}], "slots": [["high", "low"]]}])
+
+    def test_no_hint_where_it_would_change_nothing(self):
+        for limits, out in ((("< 2^128", "< 2^128"), "shared"), (("<= 2^100", "<= 2^100"), "shared"), (("<= 2^200", "<= 2^200"), "apart")):
+            self.assertEqual(self.build(LIMITS.format("UInt", *limits), None)[0], out, limits)
+            self.assertNotIn("closer", self.report["storage"], limits)
+
+    def test_no_hint_if_a_field_would_only_change_its_neighbour(self):
+        """`rate` shares a slot with `total` already. With 64 and 192 bits it could join `grown` instead, and there would be as many slots as before."""
+        source = """contract Moves {
+  state grown, rate, total: UInt
+  invariant grown <= 2^192 && rate <= 2^64
+  invariant total < 2^112
+  external put(n: UInt) {
+    require n < 2^64
+    grown = n
+    rate = n
+    total = n
+  }
+}
+"""
+        self.assertEqual(self.build(source, None)[0], "shared")
+        self.assertEqual(self.report["storage"], {})
+        # Without `total` the same limits do keep the other two apart.
+        alone = source.replace(", total", "").replace("  invariant total < 2^112\n", "").replace("    total = n\n", "")
+        self.assertEqual(self.build(alone, None)[0], "apart")
+        self.assertEqual([r["slots"] for r in self.report["storage"]["closer"]], [[["grown", "rate"]]])
+
+    def test_no_hint_if_no_field_is_to_share_a_slot(self):
+        self.assertEqual(self.build(LIMITS.format("UInt", "<= 2^128", "<= 2^128"), None, apart=True)[0], "apart")
+        self.assertEqual(self.report["storage"], {"asked": True})
+
+    def test_no_hint_beside_an_open_proof(self):
+        """The proof did not manage shared words, so one more pair of fields helps nobody."""
+        source = LIMITS.format("UInt", "<= 2^128", "<= 2^128").replace("  state high", "  state a, b: uint8\n  state high").replace("    high = n", "    a += 1\n    b += 1\n    high = n")
+        self.assertEqual(self.build(source, [{}], None)[:2], ("apart", [True, False]))
+        self.assertNotIn("closer", self.report["storage"])
 
     def test_without_shared_words_there_is_one_proof(self):
         self.assertEqual(self.build(ALONE, [{"goal": "first"}]), ("first", [False], ""))

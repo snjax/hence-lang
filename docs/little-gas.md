@@ -58,6 +58,8 @@ deposit(uint256)  at most 72,995 gas
 
 **Limits also let fields share a slot.** The compiler can put fields with the same keys into one slot if they take at most 256 bits together, and it does so where it expects cheaper calls. What limits a field is its type, such as `uint128`, or an invariant. Without a limit a `UInt` and a `uint256` take a slot each.
 
+**So write `< 2^128`, not `<= 2^128`.** The number 2^128 itself takes 129 bits. Two fields with this limit need two slots, and a call that uses both pays for both. The type `uint128` has the smaller limit by itself. The report of a build names a limit that keeps fields apart only by its last value. It is a hint, and the build changes nothing: a contract that refuses one more value is another contract, and the choice is yours. If you change the limit, change the `require` that keeps it, too.
+
 **An exact answer for every amount up to 2^256 is a promise, and it has a price.** Our [Uniswap market](../examples/core/uniswap/Exchange.hence) makes it. The contract of 2018 does not: it refuses a trade if one of its products reaches 2^256. You can decide the same with one `require`:
 
 ```hence verified

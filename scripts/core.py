@@ -1566,7 +1566,7 @@ def crowded(out, exc):
 
 def made(source, folder, limit, callees, first, clock, runs, address, example, scope, apart=False):
     """Fills the empty FOLDER with the package of SOURCE and verifies it. With APART no fields share a storage slot."""
-    from backend.core import codegen, ir, placement
+    from backend.core import codegen, ir, placement, share
     version = json.loads(specification(source.resolve(), "--version"))
     spec = version["host"]
     try:
@@ -1618,6 +1618,9 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
     try:
         try:
             report = verify(source, folder, limit, callees, first, clock, scope, search=True)
+            if not apart and (closer := share.closer(out.program, codegen.Options(packing=True), spec)):
+                placed([at for row in closer for at in row["limits"]], version["files"])
+                report["storage"]["closer"] = closer
         except Rejected as exc:
             if not crowded(out, exc):
                 raise

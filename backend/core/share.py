@@ -181,28 +181,43 @@ def groups(fields, profile):
 
 # The change of the program
 
-def share(program, options):
-    """The program with fields that share words."""
-    if program.version or program.follows:      # the next version has to find each field where it is
-        return program
+def engraved(program, options):
+    """The fields that stand in the code. They need no slot."""
+    return codegen.engraved(program, opt.Names()) if options.fixed else {}
+
+
+def accesses(program, options):
+    """What each method and the constructor read and write, with their weights."""
     names = opt.Names()
-    code = codegen.engraved(program, names) if options.fixed else {}
     methods = [*program.methods, *([program.receive] if program.receive else [])]
     weight = lambda m: options.weights.get(m.signature, 1)
     profile = [(weight(m), False, *uses(program, m, names)) for m in methods]
     if program.constructor:
         profile.append((1/options.runs, True, *uses(program, program.constructor, names)))
-    kinds, homes = {}, {}
+    return profile
+
+
+def sizes(program, tops, code):
+    """The bits of every field if `tops` has the largest values. Only fields of one entry of this answer can share a word, except for those in `code`."""
+    kinds = {}
     for f in program.families.values():
         for x, bits in f.fields:
-            homes[f.name, x] = f
-            if (f.name, x) in code:             # it needs no slot, and its place in the code is as wide as its type
+            if (f.name, x) in code:             # its place in the code is as wide as its type
                 kinds.setdefault((f.keys, f.transient), {})[f.name, x] = bits
                 continue
-            top = program.tops.get(x)
-            if program.logical and x not in program.tops:
+            top = tops.get(x)
+            if program.logical and x not in tops:
                 bits = 256
             kinds.setdefault((f.keys, f.transient), {})[f.name, x] = min(bits, 256 if top is None else max(1, top.bit_length()))
+    return kinds
+
+
+def share(program, options):
+    """The program with fields that share words."""
+    if program.version or program.follows:      # the next version has to find each field where it is
+        return program
+    code, profile = engraved(program, options), accesses(program, options)
+    kinds, homes = sizes(program, program.tops, code), {(f.name, x): f for f in program.families.values() for x, _ in f.fields}
     rename, families = {}, {n: [] for n in program.families}
     for (_, transient), fields in kinds.items():
         # What a contract holds only during a call stays as it is.
@@ -237,3 +252,66 @@ def share(program, options):
                     for n, ws in families.items() if ws}
     ir.validate(out)
     return out
+
+
+# Limits that need one bit too many
+
+def spared(e, pick, found):
+    """The condition e with `x < 2^n` for `x <= 2^n` where `pick` says so. `found` gets the n of all such limits, also of the others."""
+    if isinstance(e, list) and e[0] == "ite" and e[3] == 0:
+        return ["ite", spared(e[1], pick, found), spared(e[2], pick, found), 0]
+    if isinstance(e, list) and e[0] == "le" and isinstance(e[1], list) and isinstance(e[2], int) and e[2] > 1 and e[2] & (e[2]-1) == 0:
+        found.append(e[2].bit_length()-1)
+        return ["le", e[1], e[2]-1] if pick(len(found)-1) else e
+    return e
+
+
+def closer(program, options, source):
+    """Fields that would share a word if limits such as `x <= 2^128` did not allow 2^128 itself, which needs one more bit.
+
+    Rows of these limits, each with its line and its power of two, and the fields of each such slot. PROGRAM is what the
+    compiler has made of SOURCE. A row is there only if the calls get cheaper, by the estimate that chooses the slots. A field
+    that would just move from one shared slot into another saves nothing. Only a hint for the author: a contract that allows one
+    value less is another contract."""
+    from . import texts
+    if program.version or program.follows:
+        return []
+    spec, strings = texts.rewrite(source), [t["name"] for t in source["tables"] if texts.is_text(t["value"])]
+
+    def tops(pick):
+        """The largest values if the limits in `pick` allow one value less, and all limits of this kind."""
+        rules, limits = [], []
+        for n, i in enumerate(spec["invariants"]):
+            if i["rule"][0] in ("holds", "every"):
+                found = []
+                i = i | {"rule": [*i["rule"][:-1], spared(i["rule"][-1], lambda k: pick is None or (n, k) in pick, found)]}
+                limits += [((n, k), i["line"], bits) for k, bits in enumerate(found)]
+            rules.append(i)
+        return widths(spec | {"invariants": rules}, strings), limits
+    code = engraved(program, options)
+
+    def slots(tops):
+        """The fields that need a slot."""
+        return {kind: {f: n for f, n in fields.items() if f not in code} for kind, fields in sizes(program, tops, code).items()}
+    lower, limits = tops(None)
+    now, then = slots(program.tops), slots(lower)
+    if now == then:
+        return []
+    profile, rows = accesses(program, options), {}
+    words = [frozenset((f.name, x) for x in w) for f in program.families.values() if not f.transient for w in f.words or [(x,) for x, _ in f.fields] if (f.name, w[0]) not in code]
+    fits = lambda w, kind, fields: sum(fields[kind][f] for f in w) <= 256
+    for kind, fields in then.items():
+        for w in () if kind[1] or fields == now[kind] else groups(fields, profile):
+            if fits(w, kind, now):
+                continue
+            need = {at for at, _, _ in limits}
+            for at, _, _ in limits:     # leave out every limit that these fields can do without
+                if fits(w, kind, slots(tops(need-{at})[0])):
+                    need.remove(at)
+            rows[frozenset(need)] = None
+    for need in rows:
+        after = {kind: groups(fields, profile) for kind, fields in slots(tops(need)[0]).items() if not kind[1]}
+        saved = sum(price(w, profile) for w in words)-sum(price(w, profile) for ws in after.values() for w in ws)
+        rows[need] = [[x for f, x in now[kind] if (f, x) in w] for kind, ws in after.items() for w in ws if not fits(w, kind, now)] \
+            if saved > COLD/2 else []
+    return [dict(limits=[dict(line=line, power=bits) for at, line, bits in limits if at in need], slots=found) for need, found in rows.items() if found]
