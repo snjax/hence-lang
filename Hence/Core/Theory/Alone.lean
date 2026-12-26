@@ -7,7 +7,7 @@ another, and `Call.inside` is empty.
 namespace Hence.Core.Spec
 
 def Step.shut : Step → Bool
-  | .call _ _ _ _ _ during => during.isEmpty
+  | .call _ _ _ _ _ during _ => during.isEmpty
   | _ => true
 def Body.shut : Body → Bool
   | .stop | .ret _ => true
@@ -36,7 +36,7 @@ private theorem finish_shut {outs : List Slot} {vs : List Nat} {f : Frame} : (fi
 private theorem step_shut {f : Frame} {next : Frame → Flow} (st : Step) (closed : st.shut = true) (ok : ∀ g, (next g).Shut) :
     (st.run p first c f next).Shut := by
   cases st with
-  | call _ _ _ _ _ during =>
+  | call _ _ _ _ _ during _ =>
     have none_ : during = [] := List.isEmpty_iff.mp closed
     subst none_
     unfold Step.run

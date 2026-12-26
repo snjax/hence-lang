@@ -703,7 +703,7 @@ theorem Package.Walk.shown {g h : Spec.Flow} {vs : List Talk} {t : Spec.State}
   | nil => exact rest
   | skip _ _ ih => exact ih rest
   | shut s _ _ _ ih => exact .shut s _ (ih rest)
-  | window _ _ _ moves _ _ ih => exact .window moves _ (ih rest)
+  | window _ _ _ moves _ _ _ ih => exact .window moves _ (ih rest)
 
 theorem Package.Walk.skips (g : Spec.Flow) : ∀ vs : List Talk, (∀ v ∈ vs, v.Idle) →
     P.Walk asked me now φ g vs g
@@ -721,7 +721,7 @@ theorem Package.Walk.after {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk ask
   | @shut q k v _ _ s _ _ _ ih =>
     obtain ⟨xs,e⟩ := ih
     exact ⟨⟨q,v.reply q,s⟩ :: xs,by rw [Spec.Flow.after,ite_eq_left rfl]; exact e⟩
-  | @window q w k v _ _ s _ _ _ _ _ _ ih =>
+  | @window q w k v _ _ s _ _ _ _ _ _ _ ih =>
     obtain ⟨xs,e⟩ := ih
     exact ⟨⟨q,v.reply q,s⟩ :: xs,by rw [Spec.Flow.after,ite_eq_left rfl]; exact e⟩
 

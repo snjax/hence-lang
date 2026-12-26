@@ -223,7 +223,7 @@ partial def reel (p : Core.Spec) (first : Bool) (c : Ctx) (paid : Sym) (f : Seat
         let u ← match change with
           | .set e => pure (Turn.set (← ev e)) | .add e => pure (Turn.add (← ev e)) | .sub e => pure (Turn.sub (← ev e)) | .solve _ => pure .solve
         pure {f with updates := f.updates ++ [((t,ks),u)]}
-      | .call target sig es v _ during =>
+      | .call target sig es v _ during _ =>
         discard <| (pin (← ev target) : Follow Nat)
         let vs ← es.mapM ev
         for (s,x) in (flat sig.inputs).zip vs do (bounded (some (s.ty.bound.getD (2^256))) x : Follow Unit)
@@ -243,7 +243,7 @@ partial def reel (p : Core.Spec) (first : Bool) (c : Ctx) (paid : Sym) (f : Seat
           answers := answers ++ [x]
         modify fun t => {t with calls := t.calls.tail, sent := t.sent.push vs.toArray}
         pure {f with store := l, updates := if during.isEmpty then f.updates else [], env := f.env ++ answers}
-      | .send target v =>
+      | .send target v _ _ =>
         discard <| (pin (← ev target) : Follow Nat)
         let v ← ev v
         modify fun t => {t with calls := t.calls.tail, sent := t.sent.push #[v]}
@@ -294,7 +294,7 @@ def script (p : Core.Spec) (t : Story) (more : Option (Entry × List Nat) := non
       let l' ← if tape.stopped then pure g.store else settle p false e.after g.store g.updates
       for (xs,j) in tape.sent.zipIdx do for (x,k) in xs.zipIdx do
         seen := seen.push ⟨x,fun n => edit fun e => {e with calls := e.calls.modify j fun h => {h with request := match h.request with
-          | .call a v sig vs trust => .call a v sig (vs.set k n) trust | .send a _ => .send a n | q => q}}⟩
+          | .call a v sig vs trust => .call a v sig (vs.set k n) trust | .send a _ g => .send a n g | q => q}}⟩
       for ((j,k,x),n) in tape.told.zipIdx do
         -- Behind the arguments and the ether.
         amounts := amounts.push (i,args.length+1+n,x)

@@ -27,7 +27,7 @@ class Family (p : ι → Core.Spec) where
 
 /-- The address that a request goes to. The address of a new contract is not known before. -/
 def Request.to : Request → Option Nat
-  | .call a .. | .send a _ => some a
+  | .call a .. | .send a .. => some a
   | .create .. => none
 
 /-- How the one that is asked sees the request. -/
@@ -45,7 +45,7 @@ def Request.method : Request → String
 theorem Request.input_name (q : Request) : q.input.name = q.method := by cases q <;> rfl
 
 def Request.ether : Request → Nat
-  | .call _ v .. | .send _ v | .create _ _ _ v => v
+  | .call _ v .. | .send _ v _ | .create _ _ _ v => v
 
 /-- `d` is the call that `x` asks for, seen by the one that is asked, and `x` has its results. -/
 structure Act.IsCall (x : Act) (d : Call) : Prop where

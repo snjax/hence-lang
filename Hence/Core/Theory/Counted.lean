@@ -16,7 +16,7 @@ structure Ask where
 
 def Step.requests (line : Nat) : Step → List Ask
   | .bind _ => [] | .choose .. => [] | .require .. => [] | .write .. => [] | .emit .. => []
-  | .call target sig _ _ _ during => [⟨line,target,sig,during⟩]
+  | .call target sig _ _ _ during _ => [⟨line,target,sig,during⟩]
   | .send .. => [] | .create .. => []
 
 def Body.requests : Body → List Ask
@@ -97,7 +97,7 @@ private theorem step_every {st : Step} {line : Nat} (all : ∀ q : Request, q.Fr
       · exact go _ here
       · trivial
     · trivial
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     dsimp only [Step.run]; split
     next to _ _ tos _ _ =>
       have there : ∀ g ks, target = .read g (ks.map .lit) → to = f.state g ks := fun g ks e => by
@@ -120,7 +120,7 @@ private theorem step_every {st : Step} {line : Nat} (all : ∀ q : Request, q.Fr
           · trivial
           · trivial
     · trivial
-  | send target value =>
+  | send target value gas why =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -129,7 +129,7 @@ private theorem step_every {st : Step} {line : Nat} (all : ∀ q : Request, q.Fr
         | failed => trivial
         | returned _ => exact go _ here
     · trivial
-  | create name inputs es value =>
+  | create name inputs es value why =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -293,7 +293,7 @@ def farFrom (p : Core.Spec) (token : String) (ats : List (List Nat)) (target : E
 def Step.gaps (token : String) (far : Expr → Bool) : Step → List Gap
   | .bind _ => [] | .choose .. => [] | .require .. => [] | .emit .. => []
   | .write table _ _ => if table == token then [.changes] else []
-  | .call target sig _ _ _ during =>
+  | .call target sig _ _ _ during _ =>
     let field := match target with | .read f _ => some f | _ => none
     (if sig.counted || far target then [] else [.call sig.name field]) ++
       if during.contains sig.name then [.itself sig.name] else []
@@ -329,7 +329,7 @@ theorem Body.gaps_asks {token : String} {far : Expr → Bool} : ∀ {b : Body}, 
     simp only [Body.gaps,List.append_eq_nil_iff,List.map_eq_nil_iff] at h
     rcases List.mem_append.mp m with m | m
     · cases s with
-      | call target sig es value trust during =>
+      | call target sig es value trust during why =>
         cases List.mem_singleton.mp m
         have := (List.append_eq_nil_iff.mp h.1).1
         by_cases k : (sig.counted || (Ask.elsewhere far ⟨line,target,sig,during⟩)) = true
@@ -513,7 +513,7 @@ theorem gain_counts_where (h : Together p) {i j : ι} (ne : i ≠ j) {balance : 
   revert from_ to good
   cases x.request with
   | create => exact nofun
-  | send a v => exact fun _ pay _ => ⟨list.1.resolve_left fun no => Bool.noConfusion (no.symm.trans pay),trivial⟩
+  | send a v _ => exact fun _ pay _ => ⟨list.1.resolve_left fun no => Bool.noConfusion (no.symm.trans pay),trivial⟩
   | call a v sig args trust =>
     intro _ ⟨a,m,e,_⟩ (ok : sig.counted = true)
     subst e

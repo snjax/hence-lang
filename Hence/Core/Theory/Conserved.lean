@@ -21,9 +21,9 @@ def Request.Typed : Request → Prop
 /-- Everybody who can get or lose something by the request, besides the contract. -/
 def Request.parties : Request → Reply → List Address
   | .call a _ _ args _, _ => a :: args
-  | .send a _, _ => [a]
+  | .send a .., _ => [a]
   | .create .., .returned as => as
-  | .create .., .failed => []
+  | .create .., .failed _ => []
 
 /-- What a token has done if it confirms the call: from whom, to whom and how much. `none` if nobody can say it from the name. -/
 def Signature.moves (me : Address) (sig : Signature) (args : List Nat) : Option (Address × Address × Nat) :=
@@ -45,9 +45,9 @@ where
   /-- Who gets the ether. -/
   payee : Request → Reply → List Address
   | .call a .., _ => [a]
-  | .send a _, _ => [a]
+  | .send a .., _ => [a]
   | .create .., .returned as => as
-  | .create .., .failed => []
+  | .create .., .failed _ => []
 
 private theorem accepts_length {xs : List Slot} {vs : List Nat} (h : accepts xs vs = true) (one : ∀ x ∈ xs, x.count = none) : vs.length = xs.length := by
   have e : flat xs = xs := by
@@ -75,7 +75,7 @@ theorem Request.conserved {me token : Address} {A : Group} (out : me ∉ A) {q :
     · have : a ≠ me := fun e => out (e ▸ m)
       simp [m,this]
   cases q with
-  | send a v =>
+  | send a v _ =>
     have := who (a := a) (by simp [Request.parties]) v
     rcases known with ⟨rfl,_⟩ | ⟨no,_⟩
     · refine ⟨_,by rw [Request.own,ite_eq_left rfl],?_⟩
@@ -152,7 +152,7 @@ theorem Request.conserved {me token : Address} {A : Group} (out : me ∉ A) {q :
 /-- A flow that goes on after a request has an answer that the method takes. -/
 def Flow.Heeds : Flow → Prop
   | .done _ | .fail _ | .stuck => True
-  | .call q _ k => ∀ s r, k s r = .fail .empty ∨ (q.Typed ∧ q.Taken r) ∧ (k s r).Heeds
+  | .call q _ k => ∀ s r, (∃ why, k s r = .fail why) ∨ (q.Typed ∧ q.Taken r) ∧ (k s r).Heeds
 
 theorem Flow.Heeds.goes : ∀ {f : Flow} {xs : List Act} {o : Outcome}, f.Heeds → f.Goes xs o → ∀ x ∈ xs, x.request.Typed ∧ x.request.Taken x.reply
   | .done _, [], _, _, _ => nofun
@@ -160,7 +160,7 @@ theorem Flow.Heeds.goes : ∀ {f : Flow} {xs : List Act} {o : Outcome}, f.Heeds 
     intro y m
     have ⟨⟨same,_⟩,rest⟩ := g
     subst same
-    rcases e x.state x.reply with no | ⟨here,e⟩
+    rcases e x.state x.reply with ⟨_,no⟩ | ⟨here,e⟩
     · rw [no] at rest; cases xs <;> exact rest.elim
     · rcases List.mem_cons.mp m with rfl | m
       · exact here
@@ -189,7 +189,7 @@ private theorem step_heeds {st : Step} {next : Frame → Flow} (go : ∀ g : Fra
       · exact go _
       · trivial
     · trivial
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -198,32 +198,32 @@ private theorem step_heeds {st : Step} {next : Frame → Flow} (go : ∀ g : Fra
         split
         · intro t r
           cases r with
-          | failed => exact .inl rfl
+          | failed => exact .inl ⟨_,rfl⟩
           | returned rs =>
             dsimp only; split
             · next yes => exact .inr ⟨⟨ok,_,rfl,yes⟩,go _⟩
-            · exact .inl rfl
+            · exact .inl ⟨_,rfl⟩
         · split
           · intro t r
             cases r with
-            | failed => exact .inl rfl
+            | failed => exact .inl ⟨_,rfl⟩
             | returned rs =>
               dsimp only; split
               · next yes => exact .inr ⟨⟨ok,_,rfl,yes⟩,go _⟩
-              · exact .inl rfl
+              · exact .inl ⟨_,rfl⟩
           · trivial
           · trivial
     · trivial
-  | send target value =>
+  | send target value gas why =>
     dsimp only [Step.run]; split
     · split
       · trivial
       · intro t r
         cases r with
-        | failed => exact .inl rfl
+        | failed => exact .inl ⟨_,rfl⟩
         | returned vs => exact .inr ⟨⟨trivial,vs,rfl⟩,go _⟩
     · trivial
-  | create name inputs es value =>
+  | create name inputs es value why =>
     dsimp only [Step.run]; split
     · split
       · trivial
@@ -232,8 +232,8 @@ private theorem step_heeds {st : Step} {next : Frame → Flow} (go : ∀ g : Fra
         split
         · split
           · next yes => exact .inr ⟨⟨trivial,_,rfl,yes⟩,go _⟩
-          · exact .inl rfl
-        · exact .inl rfl
+          · exact .inl ⟨_,rfl⟩
+        · exact .inl ⟨_,rfl⟩
     · trivial
 
 private theorem body_heeds (b : Body) : ∀ {back : List Nat → Frame → Flow} {next : Frame → Flow}, (∀ vs g, (back vs g).Heeds) → (∀ g, (next g).Heeds) →
@@ -367,7 +367,7 @@ theorem Entered.gain_split {token : Address} {A G H : Group} (parts : ∀ a, a �
   have each (x : Request × Reply) : Request.gain A token x = Request.gain G token x + Request.gain H token x := by
     obtain ⟨q,r⟩ := x
     cases q with
-    | send a v => by_cases t : token = Spec.ether <;> simp [Request.gain,t,one a v]
+    | send a v _ => by_cases t : token = Spec.ether <;> simp [Request.gain,t,one a v]
     | create c xs vs v => rcases r with _ | _ | ⟨a,_ | _⟩
                           · rfl
                           · rfl

@@ -13,7 +13,7 @@ namespace Hence.Core.Spec
 /-- The names in all `during` lists of a body. -/
 def Body.lets : Body → List String
   | .stop | .ret _ => []
-  | .step _ _ s rest => (match s with | .call _ _ _ _ _ during => during | _ => []) ++ rest.lets
+  | .step _ _ s rest => (match s with | .call _ _ _ _ _ during _ => during | _ => []) ++ rest.lets
   | .branch _ _ yes no rest => yes.lets ++ no.lets ++ rest.lets
   | .inline _ _ _ _ body rest => body.lets ++ rest.lets
 def openings (p : Core.Spec) : List String := (p.creation :: p.methods ++ p.receive.toList).flatMap (·.body.lets)
@@ -35,10 +35,10 @@ private theorem finish_opens {outs : List Slot} {vs : List Nat} {f : Frame} : (f
   · split <;> trivial
 
 private theorem step_opens {f : Frame} {next : Frame → Flow} (st : Step)
-    (sub : (match st with | .call _ _ _ _ _ during => during | _ => []) ⊆ ms) (ok : ∀ g, (next g).Opens ms) :
+    (sub : (match st with | .call _ _ _ _ _ during _ => during | _ => []) ⊆ ms) (ok : ∀ g, (next g).Opens ms) :
     (st.run p first c f next).Opens ms := by
   cases st with
-  | call _ _ _ _ _ during =>
+  | call _ _ _ _ _ during why =>
     unfold Step.run
     dsimp only
     repeat' first

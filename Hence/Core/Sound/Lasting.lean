@@ -17,7 +17,7 @@ open World.Calls World.Execution Storage Sound
 def Deed.Creates (a : Address) : Deed → Prop
   | .visit _ => False
   | .birth _ o b => o.me = a ∧ ∃ k, b = some (.created k)
-  | .child _ _ _ v => v.fresh = a ∧ v.reply (.create "" [] [] 0) ≠ .failed
+  | .child _ _ _ v => v.fresh = a ∧ ¬ (v.reply (.create "" [] [] 0)).Fails
 
 /-- One event of a contract that lasted. -/
 inductive Lasted where
@@ -55,7 +55,7 @@ inductive Own.Keeps : ∀ {i : State} {r : Ours} {p : Process} {l : List Deed} {
   | next {i r s p q l vs x b g} (act asks) (rest : Own cs asked i r q l vs x b s) (after : Own.Keeps rest g) :
       Own.Keeps (.next (p := p) act asks rest) g
   | adopt {i r s p q l vs x b C data value g} (ours : Adopts cs p q C data value) (act asks)
-      (rest : Own cs asked i (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,C) :: r) q l vs x b s)
+      (rest : Own cs asked i (if (raised p q).Fails then r else ((Talk.mk p (.created q)).fresh,C) :: r) q l vs x b s)
       (after : Own.Keeps rest g) : Own.Keeps (.adopt ours act asks rest) (Deed.created a (.child C data value ⟨p,.created q⟩) ++ g)
   | call {i r r' s p t b o l l' vs x g g'} (act) (child : Called cs asked r t.entry t.child l b r')
       (rest : Own cs asked i (settle ⟨t.entry,r⟩ r' b).ours (resume t b) l' vs x o s)

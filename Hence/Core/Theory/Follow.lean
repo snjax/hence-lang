@@ -653,7 +653,7 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
       · exact m
       · exact List.mem_cons_of_mem _ m
     refine ⟨fun x m => kept x (old x m),fun ne => .trans ?_ kept (goes (owner_next act ne)),fun own one mem => ?_⟩
-    · by_cases failed : raised p q = .failed
+    · by_cases failed : (raised p q).Fails
       · rw [ite_eq_left failed]
         have none_ : (Deed.child D data value ⟨p,.created q⟩).created a = [] := ite_eq_right fun x => x.2 failed
         rw [none_]

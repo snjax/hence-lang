@@ -40,16 +40,16 @@ def Step.Does (p : Spec) (first : Bool) (c : Ctx) (f : Frame) (xs : List Act) (n
       next {f with updates := f.updates ++ [⟨table,ks,d⟩]} xs
   | .emit event es => ∃ vs, f.evalAll c es = some vs ∧ ∃ d, p.events.find? (·.name == event) = some d ∧
       accepts (d.inputs.map Prod.fst) vs = true ∧ next {f with logs := f.logs ++ [⟨event,vs⟩]} xs
-  | .call target sig es value trust during => ∃ a, f.eval c target = some a ∧ ∃ vs, f.evalAll c es = some vs ∧
+  | .call target sig es value trust during _ => ∃ a, f.eval c target = some a ∧ ∃ vs, f.evalAll c es = some vs ∧
       ∃ v, f.eval c value = some v ∧ (accepts sig.inputs vs = true ∧ v < 2^256) ∧
       ((during = [] ∧ Answered (.call a v sig vs trust) none xs fun r _ ys => ∃ rs, r = .returned rs ∧
           accepts sig.outputs rs = true ∧ next (f.bind rs) ys) ∨
        (during ≠ [] ∧ ∃ t, commit p first f.state f.updates = .ok t ∧
           Answered (.call a v sig vs trust) (some t) xs fun r s ys => ∃ rs, r = .returned rs ∧
             accepts sig.outputs rs = true ∧ next ({f with state := s, updates := []}.bind rs) ys))
-  | .send target value => ∃ a, f.eval c target = some a ∧ ∃ v, f.eval c value = some v ∧ v < 2^256 ∧
-      Answered (.send a v) none xs fun r _ ys => (∃ rs, r = .returned rs) ∧ next f ys
-  | .create name inputs es value => ∃ vs, f.evalAll c es = some vs ∧ ∃ v, f.eval c value = some v ∧
+  | .send target value gas _ => ∃ a, f.eval c target = some a ∧ ∃ v, f.eval c value = some v ∧ v < 2^256 ∧
+      Answered (.send a v gas) none xs fun r _ ys => (∃ rs, r = .returned rs) ∧ next f ys
+  | .create name inputs es value _ => ∃ vs, f.evalAll c es = some vs ∧ ∃ v, f.eval c value = some v ∧
       (accepts inputs vs = true ∧ v < 2^256) ∧
       Answered (.create name inputs vs v) none xs fun r _ ys => ∃ a, r = .returned [a] ∧ (a ≠ 0 ∧ a < 2^160) ∧
         next (f.bind [a]) ys
@@ -130,10 +130,10 @@ theorem step_does {step : Step} {f : Frame} {xs : List Act} {next : Frame → Fl
     · next no =>
       refine ⟨fun g => (goes_fail.mp g).elim,?_⟩
       rintro ⟨ks,a,d,b,_⟩; exact (no _ _ a b).elim
-  | call target sig es value trust during =>
+  | call target sig es value trust during why =>
     have answer (g : Frame) (r : Reply) (ys : List Act) : (match r with
-          | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail .empty
-          | .failed => .fail .empty : Flow).Goes ys o ↔
+          | .returned rs => if accepts sig.outputs rs then next (g.bind rs) else .fail (why.eval p f c [])
+          | .failed said => .fail (why.eval p f c said) : Flow).Goes ys o ↔
         ∃ rs, r = .returned rs ∧ accepts sig.outputs rs = true ∧ (next (g.bind rs)).Goes ys o := by
       cases r with
       | failed => simp [goes_fail]
@@ -163,7 +163,7 @@ theorem step_does {step : Step} {f : Frame} {xs : List Act} {next : Frame → Fl
     · next no =>
       refine ⟨fun g => (goes_fail.mp g).elim,?_⟩
       rintro ⟨a,ha,vs,hvs,v,hv,_⟩; exact (no _ _ _ ha hvs hv).elim
-  | send target value =>
+  | send target value gas why =>
     unfold Step.run Step.Does; dsimp only
     split
     · next a b =>
@@ -178,7 +178,7 @@ theorem step_does {step : Step} {f : Frame} {xs : List Act} {next : Frame → Fl
     · next no =>
       refine ⟨fun g => (goes_fail.mp g).elim,?_⟩
       rintro ⟨a,ha,v,hv,_⟩; exact (no _ _ ha hv).elim
-  | create name inputs es value =>
+  | create name inputs es value why =>
     unfold Step.run Step.Does; dsimp only
     split
     · next a b =>

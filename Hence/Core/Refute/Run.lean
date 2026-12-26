@@ -285,7 +285,7 @@ partial def step (p : Core.Spec) (first : Bool) (c : Ctx) (f : Seat) (s : Spec.S
     let vs ← evs es
     let some d := p.events.find? (·.name == event) | fail "no such event"
     if accepts (d.inputs.map Prod.fst) vs then return {f with logs := f.logs ++ [⟨event,vs⟩]} else fail "an event value too large"
-  | .call target sig es v trust during =>
+  | .call target sig es v trust during _ =>
     let a ← ev target
     let vs ← evs es
     let v ← ev v
@@ -307,18 +307,18 @@ partial def step (p : Core.Spec) (first : Bool) (c : Ctx) (f : Seat) (s : Spec.S
         token c.self a sig vs
     if !accepts sig.outputs rs then fail "a malformed answer"
     return {f with store := if during.isEmpty then f.store else l, updates := us, env := f.env ++ rs}
-  | .send target v =>
+  | .send target v gas _ =>
     let a ← ev target
     let v ← ev v
     if 2^256 ≤ v then fail "an amount too large"
-    discard <| ask (.send a v) none f.store do
+    discard <| ask (.send a v gas) none f.store do
       if ((← get).world.host a).isSome then enter ⟨c.self,a,v,.plain⟩ else
         let w := (← get).world
         match w.purse.move 0 c.self a v with
         | some q => modify ({· with world := {w with purse := q}}); return []
         | none => throw (.fail "too little ether")
     return f
-  | .create name slots es v =>
+  | .create name slots es v _ =>
     let vs ← evs es
     let v ← ev v
     if !(accepts slots vs && v < 2^256) then fail "an argument too large"

@@ -56,7 +56,7 @@ def Story.names (p : Core.Spec) (t : Story) (stands : Names) : Names :=
 def Entry.moves (e : Entry) : List (Nat × Nat × Nat × Nat) :=
   let ether (a b v : Nat) := if v = 0 then [] else [(0,a,b,v)]
   let one (self : Nat) (x : Heard) : List (Nat × Nat × Nat × Nat) := match x.request with
-    | .send a v => ether self a v
+    | .send a v _ => ether self a v
     | .create _ _ _ v => match x.reply with | .returned [a] => ether self a v | _ => []
     -- A token that answers `false` has moved nothing.
     | .call a v sig args _ => ether self a v ++ if !x.reply.confirms then [] else match sig.name, args with

@@ -139,7 +139,7 @@ def Deed.Placed [Hash] (K : Lore) : Deed → Prop
 def Deed.Real [Hash] : Deed → Prop
   | .visit v => Genuine v.frame.owner (blockTime v.world) (ctx v.world v.frame)
   | .birth C o _ => Genuine o.me (blockTime o.world) (ctx (o.entry (C.package.initcode C.init o)) (o.frame (C.package.initcode C.init o)))
-  | .child _ _ value v => v.reply (.create "" [] [] 0) ≠ .failed → v.parent.env.owner ≠ v.fresh →
+  | .child _ _ value v => ¬ (v.reply (.create "" [] [] 0)).Fails → v.parent.env.owner ≠ v.fresh →
       Genuine v.fresh (blockTime v.parent.journal) (v.birth value)
 
 structure Deed.Fits [Hash] (K : Lore) (asked : List Bytes) (d : Deed) : Prop where

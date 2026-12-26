@@ -153,7 +153,7 @@ def Arena.touched (a : Arena) (old new : World) : Bool :=
 /-- The methods that a contract lets others call while it waits. -/
 def opened : Body → List String
   | .stop | .ret _ => []
-  | .step _ _ s rest => (match s with | .call _ _ _ _ _ during => during | _ => []) ++ opened rest
+  | .step _ _ s rest => (match s with | .call _ _ _ _ _ during _ => during | _ => []) ++ opened rest
   | .branch _ _ x y rest => opened x ++ opened y ++ opened rest
   | .inline _ _ _ _ x rest => opened x ++ opened rest
 
