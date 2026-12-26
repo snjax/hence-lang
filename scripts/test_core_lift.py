@@ -243,6 +243,26 @@ def asked():
     return out
 
 
+def ordered():
+    """Two names of one place, where the first one needs the second: y = a != 0 ? of[q] + 1 : of[q], and of[q] was read behind
+    `of[p] -= x` with x = a < b ? a : b."""
+    word = lambda i: ("calldataload", 4+32*i)
+    cell = lambda i: ("hash", term.op("and", word(i), (1 << 160)-1), 1)
+    a, b, x, y = word(0), word(1), ("left", 9), ("left", 8)
+    one, two = ("load", 1, cell(2)), ("load", 2, cell(3))
+    tree = walk.Block(0)
+    tree.steps = [("read", 1, one), ("store", 2, cell(2), term.op("sub", one, x)), ("read", 3, two), ("meet",),
+                  ("let", 8, ("either", a, term.op("add", two, 1), two), ""), ("let", 9, ("either", term.op("lt", a, b), a, b), ""), ("store", 4, 0, y)]
+    tree.end = ("stop",)
+    inputs = [{"name": n, "type": t} for n, t in (("a", "uint256"), ("b", "uint256"), ("p", "address"), ("q", "address"))]
+    build = {"contract": "Fee", "abi": [{"type": "function", "name": "f", "inputs": inputs, "outputs": [], "stateMutability": "payable"}]}
+    tables = [{"name": "last", "type": "uint256", "offset": 0, "shift": 0, "bits": 256, "root": 0, "steps": (), "keys": ()},
+              {"name": "of", "type": "uint256", "offset": 0, "shift": 0, "bits": 256, "root": 1, "steps": (("map", "key-slot"),), "keys": ("address",)}]
+    text = draft.draft(build, {"f(uint256,uint256,address,address)": tree}, tables, None)
+    got = [line.strip() for line in text.partition("external payable f(")[2].splitlines()[1:-2]]
+    return [] if "TODO" not in text and got[0].endswith("= if a < b then a else b") and "last = " in got[-1]+got[-2] else [f"a name that needs a later one: {got}"]
+
+
 def closed():
     """A creation code with its arguments at the end, as it stands on the chain. The code copies everything from there on, however long
     that is, and the first word is 7 all the same."""
@@ -296,7 +316,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt() + apart() + closed() + asked() + exchange()
+    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + spelt() + apart() + closed() + asked() + ordered() + exchange()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing

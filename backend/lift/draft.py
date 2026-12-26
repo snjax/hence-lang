@@ -1226,8 +1226,28 @@ class Draft:
             self.lets += 1
         return name
 
+    def names(self, run, p, pad, out):
+        """The names of a common place, one behind the other. A word from the storage can stand behind a change that needs another one of
+        them, and the block does not know this order. So a name that cannot be said yet waits for the others."""
+        while run:
+            waiting, why = [], None
+            for x in run:
+                lines = []
+                try:
+                    self.pick(p, x, pad, lines)
+                    out += lines
+                except Unsaid as e:
+                    waiting.append(x)
+                    why = why or e
+            if len(waiting) == len(run):
+                raise why
+            run = waiting
+
     def steps(self, b, p, pad, out):
-        for x in b.steps:
+        behind = 0
+        for i, x in enumerate(b.steps):
+            if i < behind:
+                continue
             if x[0] == "read" and x[2][0] == "load":
                 p.loads[x[2]] = tuple(y for y in p.stores if related(x[2][2], y[0]))
             elif x[0] == "store":
@@ -1247,7 +1267,9 @@ class Draft:
             elif x[0] == "let" and ("left", x[1]) in p.said:
                 pass
             elif x[0] == "let" and x[2] and x[2][0] == "either":
-                self.pick(p, x, pad, out)
+                run = list(itertools.takewhile(lambda y: y[0] == "let" and y[2] and y[2][0] == "either", b.steps[i:]))
+                behind = i+len(run)
+                self.names([y for y in run if ("left", y[1]) not in p.said], p, pad, out)
             elif x[0] == "let":
                 name = self.fresh(p)
                 out.append(f"{pad}let {name} = {p.number(x[2], name)}" if x[2] else f"{pad}let {name} = 0  // TODO {x[3]}")
