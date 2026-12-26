@@ -2,7 +2,7 @@
 
     python3 -B scripts/test_core_theorem.py [PART]...
 
-The parts are honest, complete, library, unclear, joined, apart, ready, functions, forged, unreadable and packages. They do
+The parts are honest, complete, library, empty, unclear, joined, apart, ready, functions, forged, unreadable and packages. They do
 not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
@@ -232,6 +232,33 @@ def library(root):
     need("warning" not in said, f"warnings from the library: {said}")
 
 
+def empty(root):
+    """A theorem whose premises contradict each other is proved and says nothing. The report has to warn, and also if nobody knows."""
+    write(root, {"theorems/Empty.lean": 'import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from "../Count.hence"\n'
+        "theorem never (h : Life Count.spec) (low : h.now.total < 3) (high : 5 < h.now.total) : h.now.total = 100 := by omega\n"
+        "theorem hidden (h : Life Count.spec) (none : ∀ c ∈ h.calls, c.ctx.self ≠ h.me) (some : h.calls ≠ []) : h.now.total = 100 := by\n"
+        "  obtain ⟨c,cs,e⟩ := List.exists_cons_of_ne_nil some\n"
+        "  have run := h.run; rw [e] at run; cases run with | cons fits _ => exact absurd fits.self (none c (by simp [e]))\n"
+        "theorem unknown (h : Life Count.spec) (f : Nat → Nat) (odd : ∀ n, f n = n + 1) : f h.now.total = h.now.total + 1 := odd _\n"
+        "theorem real (h : Life Count.spec) (low : 3 < h.now.total) : 2 < h.now.total := by omega\n"
+        "theorem no_contract : 1 + 1 = 2 := rfl\n"})
+    shutil.copy(ROOT / "examples/auto/Count.hence", root)
+    code, found, said = run(root)
+    rows = {r["name"]: r for r in found["theorems"]}
+    human = "\n".join(core_theorem.show(found["theorems"], []))
+    need(code == 0 and found["status"] == "proved", f"proved theorems about nothing: {said}")
+    for name in "never", "hidden":
+        need(rows[name]["premises"] == {"met": False, "warning": core_theorem.NOT_MET}, f"premises that contradict each other: {rows[name]}")
+    need(rows["unknown"]["premises"]["warning"].startswith(core_theorem.NOT_KNOWN), f"premises that the search does not understand: {rows['unknown']}")
+    need(rows["real"]["premises"]["met"] and "calls increase" in rows["real"]["premises"]["text"] and "warning" not in rows["real"]["premises"], f"premises that hold: {rows['real']}")
+    need("warning" not in rows["no_contract"]["premises"], f"a theorem about no contract: {rows['no_contract']}")
+    lines = human.splitlines()
+    warned = [lines[i - 1].partition(":")[0] for i, x in enumerate(lines) if x.startswith("  WARNING: ")]
+    need(sorted(warned) == ["hidden", "never", "unknown"], f"the warnings stand below the names: {human}")
+    code, found, said = run(root, search=0)
+    need(code == 0 and all("warning" in r["premises"] for r in found["theorems"] if r["about"]), f"without a search nobody knows: {said}")
+
+
 def unclear(root):
     """A statement with an error is not searched, and the report shows the names that a statement can use."""
     write(root, {"theorems/Wrong.lean": 'import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from "../Count.hence"\n'
@@ -391,7 +418,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, functions=functions, forged=forged, unreadable=unreadable, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.

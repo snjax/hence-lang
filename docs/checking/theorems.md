@@ -130,9 +130,15 @@ refute rounding_pays : NoArbitrage PoolRoundedUp first second
 
 | Result | Meaning |
 | --- | --- |
-| proved | Lean has checked the proof. The report counts what it rests on besides the kernel of Lean, such as results of compiled code. It also shows a history that meets the premises, if it finds one. Without such a history the theorem may say nothing |
+| proved | Lean has checked the proof. The report counts what it rests on besides the kernel of Lean, such as results of compiled code. It also shows a history that meets all premises |
 | false | There are calls that break the statement. Lean has replayed them, so this is certain for the specification |
 | open | Neither a proof nor a counterexample. **That says nothing about whether the statement is true** |
+
+**Take a `WARNING` below a proved theorem seriously.** It says that no history was found that meets all premises. If they contradict each other, the theorem is true and says nothing about the contract:
+
+```lean
+theorem never (h : Life Vault.spec) (low : h.now.assets < 3) (high : 5 < h.now.assets) : h.now.assets = 100 := by omega
+```
 
 For an open theorem the report says how much was tried:
 

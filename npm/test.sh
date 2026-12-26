@@ -97,7 +97,7 @@ theorem within_the_cap (h : Life Shares.spec) : h.now.issued <= 10^18 := by
 theorem never_empty (h : Life Shares.spec) : 0 < h.now.assets := by
   sorry
 LEAN
-if hence theorem mine --package "sent package" > theorem.log; then exit 1; fi
+if hence theorem mine --package "sent package" --jobs "$LEAN_NUM_THREADS" > theorem.log; then exit 1; fi
 grep -q '^within_the_cap: proved' theorem.log
 grep -q 'proved for the bytecode in sent package' theorem.log
 grep -q '^never_empty: false' theorem.log

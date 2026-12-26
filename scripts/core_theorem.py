@@ -394,6 +394,8 @@ def package(project, path, limit, clock, known):
 
 
 UNCLEAR = "its statement has an error"
+NOT_MET = "No history with a call was found that meets its premises. If there is none, the theorem says nothing about the contract"
+NOT_KNOWN = "It is not known whether any history meets its premises. If there is none, the theorem says nothing about the contract"
 
 
 def search(project, seconds, jobs):
@@ -538,7 +540,10 @@ def check(project, packages, limit, clock, jobs, seconds):
         if status == "false":
             row["counterexample"] = tried.get("counterexample", {}) | {"text": tried.get("text", ""), "needs": tried.get("needs", "")}
         if status == "proved":
-            row["premises"] = {k: v for k, v in tried.items() if k in ("met", "text", "why")}
+            # A theorem whose premises never hold together is proved and says nothing.
+            row["premises"] = {k: v for k, v in tried.items() if k in ("met", "text", "why")} or {"why": "there was no search"}
+            if r["about"] and not row["premises"].get("met"):
+                row["premises"]["warning"] = NOT_MET if "met" in tried else f"{NOT_KNOWN}: {row['premises']['why']}"
         else:
             row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "effort", "why")}
         for x, a in audits if packages else ():
@@ -559,6 +564,8 @@ def resting(r):
 def show(rows, loose):
     for r in rows:
         yield f"{r['name']}: {'rests on an axiom, so it is not proved' if r['status'] == 'assumed' else r['status']}, {r['file']}, line {r['line']}"
+        if "warning" in r.get("premises", {}):
+            yield f"  WARNING: {r['premises']['warning']}"
         yield from (f"  {x.strip()}" for x in (r["doc"] or "").splitlines())
         # What Lean has read of a statement with an error does not help.
         clear = r.get("search", {}).get("why") != UNCLEAR
@@ -581,9 +588,7 @@ def show(rows, loose):
             yield f"  no counterexample among {tried['effort']}, which does not show that it is true"
         elif r["status"] in ("open", "assumed") and "why" in tried:
             yield f"  no search for a counterexample: {tried['why']}"
-        if r["status"] == "proved" and r["premises"].get("met") is False:
-            yield "  no history with a call was found that meets its premises. If there is none, the theorem says nothing about calls"
-        elif r["status"] == "proved" and r["premises"].get("met"):
+        if r["status"] == "proved" and r["premises"].get("met"):
             yield "  It holds, for example, in this history:"
             yield from (f"  {x}" for x in r["premises"]["text"].splitlines())
         for x in r["axioms"]:
