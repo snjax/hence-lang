@@ -282,8 +282,7 @@ def foundings (p : Core.Spec) (count : Nat) : Rand (Array Course × Array Founde
     let mut purse := purses
     let mut k := 0
     let places := (slots.zipIdx.filter (·.1.ty == .address)).toArray.map (·.2)
-    -- Also while nothing has succeeded: the constructor can ask for exactly this address.
-    let own ← if out.size % 6 = 5 || (out.isEmpty && tries % 6 = 5) then pure places[← below places.size]? else pure none
+    let own ← if out.size % 6 = 5 then pure places[← below places.size]? else pure none
     for (s,i) in slots.zipIdx do
       if s.ty == .address then
         let role := (roles.bind (·[i]?)).getD .other
@@ -307,7 +306,15 @@ def foundings (p : Core.Spec) (count : Nat) : Rand (Array Course × Array Founde
     | some c =>
       seen := args.toList :: seen
       out := out.push c
-    | none => if lost.size < 8 then lost := lost.push x
+    | none =>
+      if lost.size < 8 then lost := lost.push x
+      -- While nothing has succeeded, the constructor can ask for exactly its own address. This is one attempt more and takes no random number,
+      -- so that all other attempts stay what they are.
+      if out.isEmpty && tries % 6 = 5 then if let some i := places[tries / 6 % places.size]? then
+        let asked := (args.set! i place).toList
+        if let some c := {x with args := asked}.course p place then
+          seen := asked :: seen
+          out := out.push c
   return (out,lost)
 
 def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := (·.1) <$> foundings p count
