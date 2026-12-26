@@ -66,8 +66,8 @@ READ = [
     ("These words have a meaning in one place, and are free as names everywhere else", "state value, to: UInt external f(from: UInt, paid: UInt) { let of = from + paid value = of to = value }", True),
     ("no declaration can have the name `sum` or `nondecreasing`", "state sum: UInt", "sum has its own meaning"),
     ("no declaration can have the name `sum` or `nondecreasing`", "function nondecreasing() = 1", "nondecreasing has its own meaning"),
-    *[("no `transition` the name `value`, `from`, `to` or `of`", f"transition {word}(n: UInt) {{ x = n }}", f"{word} cannot name a transition")
-      for word in ("value", "from", "to", "of")],
+    *[("no `transition` the name `value`, `from`, `to`, `of` or `with`", f"transition {word}(n: UInt) {{ x = n }}", f"{word} cannot name a transition")
+      for word in ("value", "from", "to", "of", "with")],
     *[("A name cannot be used twice: not for another `let`, and not if a parameter, a constant, a member of an `enum`, a field or a `relation` has it already.",
        f"const c = 1 relation r(address): UInt external f(n: UInt) {{ let m = n let {word} = 1 }}", f"{word} is already defined") for word in ("m", "n", "c", "buy", "x", "r")],
     ("another `if` can follow `else` directly", "external f(n: UInt) { if n > 5 { x = 1 } else if n > 2 { x = 2 } else { x = 3 } }", True),
