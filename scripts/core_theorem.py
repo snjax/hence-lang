@@ -474,7 +474,7 @@ def unknown(project, module, texts):
     """A condition if a statement names a method or a field that no contract of the file has. A premise about such calls is always
     true, or never, and the theorem then says less than it seems to."""
     rows = [row for name in reached(project, module) for row in read(project.modules[name].messages)]
-    names = {x for row in rows for x in row["names"]}
+    names = {x for row in rows for x in (row["contract"], *row["names"])}
     if not rows or not (missing := [x for x in texts if x not in names]):
         return None
     return (f"the statement means what it says. It names {', '.join(map(core.quote, missing))}, and no contract here has a method, field, event or error of this name. " +

@@ -753,15 +753,26 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
 @[implemented_by seekUnsafe]
 opaque seek (name : Name) (statement : Lean.Expr) : MetaM Verdict
 
+/-- Whether a statement about a history has no premises, also after its definitions are written out. -/
+partial def bare (e : Lean.Expr) : MetaM Bool := do
+  match ← whnf e with
+  | .forallE n ty b _ => if ← isProp ty then return false else withLocalDeclD n ty fun x => bare (b.instantiate1 x)
+  | _ => return true
+
 /-- Searches a history that meets all premises of the statement, with at least one call. A theorem without such a history says
-nothing. `none` if nothing was found. -/
+nothing. `none` if nothing was found. A statement without premises says something as soon as somebody can create the contract. The
+search does not follow every call, such as one that creates another contract, so there the creation is enough if no call is found. -/
 unsafe def meetsUnsafe (statement : Lean.Expr) : MetaM (Except MessageData (Option Counterexample)) := do
   let some a ← asked? statement | return .error noHistory
   let ps ← a.contracts
   let int := .const ``Int []
   let score ← try evalData Int (← a.guess fun t h => broken t (a.body.instantiate1 h) (met := true)) int
     catch e => return .error e.toMessageData
-  match ← a.search (ps.map (·.2)) (fun d => if d.cast.calls = 0 then min 0 (score d) else score d) (← a.check) with
+  let search (alone : Bool) := do a.search (ps.map (·.2)) (fun d => if d.cast.calls = 0 && !alone then min 0 (score d) else score d) (← a.check)
+  let found ← match ← search false with
+    | .ok (none,_) => if ← withLocalDeclD `h a.life fun h => bare (a.body.instantiate1 h) then search true else return .ok none
+    | r => pure r
+  match found with
   | .error why => return .error why
   | .ok (none,_) => return .ok none
   | .ok (some (_,_,d),_) => return .ok (some (d.report ps (d.names ps []) a.vars))

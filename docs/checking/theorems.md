@@ -305,6 +305,8 @@ refute rounding_pays : NoArbitrage PoolRoundedUp first second
 
 The exit code is 0 if every theorem is proved, 4 if some are proved only under conditions, and 3 if there is anything worse.
 
+A statement can use definitions of your own. The report names each of them with its file and line, because the theorem says only what they say. Names that begin with `Hence.` belong to the engine and are refused.
+
 ### Conditions
 
 There are three kinds of conditions.

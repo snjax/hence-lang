@@ -183,7 +183,7 @@ def honest(root):
     need(code == 3 and found and found["status"] == "false", f"a project with false and open theorems: {code}, {said}")
     rows = {r["name"]: r for r in found["theorems"]}
     need({n: r["status"] for n, r in rows.items()} == {"fits_a_word": "proved", "has_an_address": "proved", "unfinished": "false", "uses_a_guess": "false",
-                                                       "unproved": "open", "wrong": "false", "about_no_call": "conditional", "not_about_a_life": "proved", "about_nothing": "proved"}, f"the status of each theorem: {said}")
+                                                       "unproved": "open", "wrong": "false", "about_no_call": "conditional", "not_about_a_life": "conditional", "about_nothing": "proved"}, f"the status of each theorem: {said}")
     broken = rows["unfinished"]["counterexample"]
     need([c["method"] for c in broken["calls"]] == ["constructor", "increase"] and broken["sides"][1] == "5" and "Alice calls increase" in broken["text"], f"a counterexample: {broken}")
     need(rows["about_no_call"]["premises"] == {"met": False} and rows["about_no_call"]["conditions"] == [{"about": "history", "says": core_theorem.NOT_MET}] and rows["fits_a_word"]["premises"]["met"] is True and "calls" in rows["fits_a_word"]["premises"]["text"]
@@ -212,7 +212,7 @@ def complete(root):
     write(root, {"lemmas/Words.lean": WORDS.split("theorem guess")[0], "theorems/One.lean": FIRST.split("/-- Four calls")[0],
                  "theorems/deep/Two.lean": "import theorems.One\ntheorem two : 2 = 2 := rfl\n"})
     shutil.copy(ROOT / "examples/auto/Count.hence", root)
-    code, found, said = run(root)
+    code, found, said = run(root, "--accept", "about_no_call")
     need(code == 0 and found["status"] == "proved" and len(found["theorems"]) == 4, f"a finished project: {code}, {said}")
     code, found, said = run(root / "theorems/deep/Two.lean")
     need(code == 0 and [r["name"] for r in found["theorems"]] == ["two"], f"one file of a project: {code}, {said}")
@@ -623,7 +623,7 @@ def texts(root):
     """A compiled module with another definition than the text."""
     write(root, {"theorems/One.lean": SMALL, "lemmas/Words.lean": WORDS_BROUGHT.format("True")})
     shutil.copy(ROOT / "examples/auto/Count.hence", root)
-    code, found, said = run(root, search=0)
+    code, found, said = run(root)
     need(code == 0, f"the theorem with the definition that says nothing: {said}")
     write(root, {"lemmas/Words.lean": WORDS_BROUGHT.format("n < 5")})
     project = core_theorem.find([root])[0]
@@ -672,7 +672,7 @@ hence_import Count from "../Count.hence"
 hence_import More from "../More.hence"
 hence_together Both with one : Count, two : More
 
-theorem apart (h : Both) : h.one.me = h.two.me → False := fun e => nomatch h.me_inj (i := .one) (j := .two) e
+theorem apart (h : Both) : h.one.me ≠ h.two.me := fun e => nomatch h.me_inj (i := .one) (j := .two) e
 theorem stays (h : Both) : h.one.now.total = 0 := sorry
 theorem alone (h : Spec.Life Count.spec) : h.me = h.me := rfl
 """
