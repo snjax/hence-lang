@@ -28,7 +28,8 @@ RELEASES = "https://binaries.soliditylang.org/linux-amd64/"
 
 # The contracts, with the constructor's arguments for `run`. "Token" there is the address of a token made before.
 CONTRACTS = {"Counter": [], "Packed": [], "Token": [10**24], "Purse": [], "Owned": [30], "Lists": [], "Text": [],
-             "Figures": [], "Vault": ["Token"], "Grid": [], "Plain": [], "Named": [], "Late": [], "Loops": [], "Tiers": [], "Echo": []}
+             "Figures": [], "Vault": ["Token"], "Grid": [], "Plain": [], "Named": [], "Late": [], "Loops": [], "Tiers": [], "Echo": [],
+             "Roles": []}
 RUNS = (None, 200, 10**6)
 # Version, folder of the sources, EVM (the compiler's own default or the last one that it knew well), via IR, optimiser runs.
 SOLIDITY = [(version, folder, evm, ir, runs) for version, folder, evm, irs in (
@@ -247,10 +248,16 @@ def fetch():
 KNOWN = {("Purse", f"vyper-0.3.7-legacy-{x}"): "CVE-2023-30629: raw_call without output gives the wrong success value, so that "
          "`take` reverts although the ether could be sent" for x in ("none", "gas")}
 ALICE, BOB = "0x" + "a1" * 20, "0x" + "b0" * 20
+MINTER = "0xf0887ba65ee2024ea881d91b74c2450ef19e1557f03bed3ea9f16b037cbe2dc9"     # the hash of this word
 LONG = "A text of more than thirty-two bytes has slots of its own."
 # Who calls, the method, its arguments, and the ether sent along. All builds of a contract get the same calls in the same
 # order. None is the maker of the contract, "Self" the address of the contract.
 CALLS = {
+    "Roles": [(BOB, "grant(bytes32,address)", [MINTER, BOB]), (None, "grant(bytes32,address)", [MINTER, BOB]), (None, "grant(bytes32,address)", [MINTER, BOB]),
+              (BOB, "mint(address,uint256)", [ALICE, 1000]), (ALICE, "mint(address,uint256)", [ALICE, 1]), (BOB, "mint(address,uint256)", [BOB, 2**256 - 1]),
+              (BOB, "isMinter(address)", [BOB]), (BOB, "isMinter(address)", [ALICE]), (BOB, "has(bytes32,address)", ["0x" + "0" * 64, ALICE]),
+              (None, "revoke(bytes32,address)", [MINTER, BOB]), (BOB, "mint(address,uint256)", [BOB, 1]), (BOB, "has(bytes32,address)", [MINTER, BOB]),
+              (BOB, "held(address)", [ALICE]), (BOB, "supply()", [])],
     "Counter": [(ALICE, "bump(uint256)", [5]), (BOB, "bump(uint256)", [7]), (ALICE, "bump(uint256)", [0]),
                 (ALICE, "bump(uint256)", [2**256 - 1]), (ALICE, "total()", []), (ALICE, "count(address)", [ALICE]),
                 (ALICE, "clear()", []), (ALICE, "total()", []), (ALICE, "count(address)", [ALICE]), (BOB, "clear()", []),

@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from backend.lift import draft, files, walk
-from backend.lift.declared import declared, vyper  # noqa: E402
+from backend.lift.declared import constants, declared, sources, vyper  # noqa: E402
 import core_prove
 
 
@@ -122,12 +122,15 @@ def start(a):
         raise Unclear(f"{work} is not empty. Without INPUT, `import {work}` compares what is there")
     if a.input.is_dir():
         build = json.loads(p.read_text()) if (p := a.input/"build.json").exists() else {"contract": a.name or a.input.name, "abi": []}
-        build.setdefault("declared", declared(a.input))
+        build.setdefault("declared", declared(files_ := sources(a.input, build)))
+        build.setdefault("constants", sorted(constants(files_)))
         texts = {n: p.read_text() for n in ("runtime.hex", "creation.hex") if (p := a.input/n).exists()}
     else:
         if a.input.suffix in (".sol", ".vy") and not a.compiler:
             raise Unclear("say with --compiler which program compiles this file")
         runtime, creation, build = collect(compiled(a.input, a) if a.compiler else json.loads(a.input.read_text()), a.name)
+        if a.input.suffix in (".sol", ".vy"):
+            build["constants"] = sorted(constants([a.input]))
         if a.input.suffix == ".vy":
             build["declared"] += vyper([a.input.read_text()])
         texts = {"runtime.hex": runtime+"\n", "creation.hex": creation+"\n"}

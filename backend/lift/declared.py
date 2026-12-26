@@ -7,6 +7,8 @@ about that, the draft is wrong too, and the comparison with the code finds it.
 """
 import re
 
+from ..core.evm import keccak
+
 SKIP = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//[^\n]*|/\*.*?\*/', re.S)
 WORD = r"[A-Za-z_$][\w$]*"
 SCOPE = re.compile(rf"\b(?:contract|interface|library)\s+({WORD})[^{{;]*\{{")
@@ -146,9 +148,25 @@ def vyper(texts):
     return out
 
 
-def declared(folder):
-    """The declarations in the sources of a folder with build.json, each one once."""
-    files = sorted(p for p in (folder/"sources").rglob("*") if p.is_file()) if (folder/"sources").is_dir() else []
+def sources(folder, build):
+    """The files of a contract. The samples in tests/compiled share theirs."""
+    if (folder/"sources").is_dir():
+        return sorted(p for p in (folder/"sources").rglob("*") if p.is_file())
+    here = folder.resolve().parent.parent/"sources"
+    return [p for x in (build.get("sources") or {}).values() if ".." not in x and (p := here/x).is_file()]
+
+
+def constants(files):
+    """Words that a constant of the sources can be: the hash of a text, or a long number."""
+    out = set()
+    for text in (p.read_text(errors="replace") for p in files):
+        out |= {int.from_bytes(keccak(x.encode()), "big") for x in re.findall(r'\bkeccak256\(\s*(?:b|bytes\s*\(\s*)?"([^"\\\n]*)"', text)}
+        out |= {int(x, 16) for x in re.findall(r"\b0x[0-9a-fA-F]{9,64}\b", text)}
+    return out
+
+
+def declared(files):
+    """The declarations in the sources of a contract, each one once."""
     texts = {k: [p.read_text(errors="replace") for p in files if p.suffix == k] for k in (".sol", ".vy", ".vyi")}
     seen = {}
     for e in solidity(texts[".sol"])+vyper(texts[".vy"]+texts[".vyi"]):

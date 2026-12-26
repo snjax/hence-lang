@@ -20,7 +20,7 @@ walked twice. What differs between the rounds is found by walking again until no
 import sys
 from dataclasses import dataclass, field
 
-from ..core.evm import OPS
+from ..core.evm import OPS, keccak
 from . import term
 from .memory import Memory, apart, size, tidy, without, word
 from .term import MAX, WORD, op
@@ -694,6 +694,8 @@ class Walk:
             for i in range(0, n, 32):
                 words.append(word(s.memory.read(term.add(base, i), 32)))
             return "hash", *words
+        if all(isinstance(x, bytes) for x in pieces):
+            return int.from_bytes(keccak(b"".join(pieces)), "big")
         return "hashbytes", pieces
 
     @staticmethod

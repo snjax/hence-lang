@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from . import draft, files, loops, walk
-from .declared import declared
+from .declared import constants, declared, sources
 
 
 def main():
@@ -73,7 +73,9 @@ def main():
         (a.output/"hints.json").write_text(json.dumps(hints, indent=1)+"\n")
         return
     build = json.loads(p.read_text()) if (p := a.folder/"build.json").is_file() else {}
-    build.setdefault("declared", declared(a.folder))
+    texts = sources(a.folder, build)
+    build.setdefault("declared", declared(texts))
+    build.setdefault("constants", constants(texts))
     runtime = files.image(a.folder/"runtime.hex")
     if (a.folder/"creation.hex").is_file():
         runtime = files.compiled(runtime, files.image(a.folder/"creation.hex"), build)

@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"scripts")]
 import core  # noqa: E402
 from backend.lift import draft, families, files, walk  # noqa: E402
+from backend.lift.declared import constants, declared, sources  # noqa: E402
 
 FOLDER = ROOT/"tests/compiled"
 STORED = FOLDER/"drafts.json"
@@ -37,6 +38,8 @@ def short(text):
 def gaps(folder):
     """What is missing in the draft of a build, and the draft."""
     build, out, first = json.loads((folder/"build.json").read_text()), set(), None
+    texts = sources(folder, build)
+    build |= {"declared": declared(texts), "constants": constants(texts)}
     try:
         try:
             first = walk.Walk(files.image(folder/"creation.hex"), creation=True).run(None)

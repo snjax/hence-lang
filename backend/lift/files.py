@@ -116,7 +116,7 @@ def paid(tree):
 def lift(runtime, build, walker=walk.Walk, first=None):
     """What is in lift.json, the tree of each method, the tables and the order of the hashes. FIRST is the tree of the constructor."""
     rows = families.fixed(build)
-    families.study(runtime)
+    folded = families.study(runtime, build)
     methods = []
     known = {s: int(x, 16) for s, x in build.get("methods", {}).items()}
     if not known:
@@ -183,7 +183,7 @@ def lift(runtime, build, walker=walk.Walk, first=None):
                        "keys": list(t["keys"]), "reads": sorted(t.get("reads", ())), "writes": sorted(t.get("writes", ())), "shown": [list(x) for x in t.get("shown", ())]} for t in tables],
            "fixed": [{"key": k, **x} for k, x in rows.items()], "still": [[hex(s), hex(v)] for s, v in sorted(still.items())],
            "heads": heads, "counted": sorted(w.counted), "reverts": sorted(reverts.values(), key=lambda r: (r["pc"], r["method"])), "calls": sorted(calls.values(), key=lambda c: c["pc"]),
-           "problems": problems}
+           "folded": [[hex(h), *map(hex, families.KNOWN[h][1:])] for h in folded], "problems": problems}
     return out, trees, tables, way
 
 

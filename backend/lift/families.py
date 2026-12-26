@@ -275,15 +275,21 @@ def declared(build):
 KNOWN = {hash_words(n): ("hash", n) for n in range(256)}
 
 
-def study(code):
-    """Finds the hashes among the constants of the code whose content stands there too: the slot of a mapping for a fixed key, such as
-    the role of an administrator. What it adds to KNOWN is true for every code."""
-    big = {x for _, name, x in disassemble(code) if name == "push32"} - KNOWN.keys()
-    if len(big) > 1:
-        for key, root in itertools.product(sorted(big | {0}), range(32)):
-            for words in ((key, root), (root, key)):
+def study(code, build):
+    """The hashes among the constants of the code that the compiler has computed: the slot of a mapping for a fixed key, such as the
+    role of an administrator. The key stands in the code or in the sources, or it is small. What this adds to KNOWN is true for
+    every code."""
+    pushed = {x for _, name, x in disassemble(code) if name.startswith("push") and isinstance(x, int) and x >= 2**32}
+    big, vyper = {x for x in pushed if x >= 2**192}, build.get("compiler", {}).get("name")
+    roots = sorted({t["root"] for t in declared(build) if any(s[0] == "map" for s in t["steps"])} or range(32))
+    found = {h for h in big if len(KNOWN.get(h, ())) == 3}
+    if len(big) > len(found):
+        for key, root in itertools.product(sorted(pushed | {*range(32)} | {*build.get("constants", ())}), roots):
+            for words in ((root, key),) if vyper == "vyper" else ((key, root),) if vyper else ((key, root), (root, key)):
                 if (h := hash_words(*words)) in big:
                     KNOWN[h] = ("hash", *words)
+                    found.add(h)
+    return sorted(found)
 
 
 def opened(slot, starts):
