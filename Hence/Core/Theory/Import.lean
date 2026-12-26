@@ -52,7 +52,7 @@ def readers : List Name := [``Spec.Method.Reads,``Spec.Body.Reads,``Spec.Step.Re
   ``Spec.Clears,``Spec.Clears.ClearOf,``Spec.Update.Clear,``Spec.Update.sets,``Spec.Funded,``Spec.minus,``Spec.Plain,
   ``Spec.inside,``Spec.Entries,``Spec.Each,``Spec.after,``Spec.after.go,``Spec.plus,``Spec.Delta.plus,``Spec.Delta.minus,
   ``Spec.Delta.known,``Spec.Rule.Reads,``Spec.Rule.Compares,``Spec.Types,``Spec.Rules,``Spec.Steps,``Spec.Every,``Spec.pad,
-  ``Spec.nobody,``Spec.Finds,``Spec.Possible,``Spec.Solves,``Spec.Asked,``Spec.Better,``Spec.Strictly,``Spec.State.empty,``List.flatMap,``List.replicate,``Option.getD]
+  ``Spec.nobody,``Spec.Finds,``Spec.Step.sums,``Spec.Body.sums,``Spec.Body.splits,``Spec.Body.gives,``Spec.Body.shared,``Spec.Names,``Spec.Possible,``Spec.Solves,``Spec.Asked,``Spec.Better,``Spec.Strictly,``Spec.State.empty,``List.flatMap,``List.replicate,``Option.getD]
 
 /-- Laws of logic and of lists of known length. -/
 def cleaners : List Name := [``true_and,``and_true,``false_and,``and_false,``true_or,``or_true,``false_or,``or_false,
@@ -73,19 +73,21 @@ private def context (more : Array LExpr) : MetaM (Simp.Context × Simprocs) := d
     thms ← thms.addConst n
   for (e,i) in more.zipIdx do thms ← thms.add (.other (.num `more i)) #[] e
   let procs := (← Simp.getSimprocs).erase ``Nat.reducePow
-  return (← Simp.mkContext {maxSteps := 2000000} (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems),procs)
+  -- Without `ite_congr`: to apply it, Lean evaluates each branch as it was before, with all variables of the method.
+  return (← Simp.mkContext {maxSteps := 2000000} (simpTheorems := #[thms]),procs)
 
-theorem ite_instance {α : Type} {c : Prop} (h h' : Decidable c) (a b : α) : @ite α c h a b = @ite α c h' a b := by
+theorem ite_instance (α : Type) (c : Prop) (h h' : Decidable c) (a b : α) : @ite α c h a b = @ite α c h' a b := by
   rw [Subsingleton.elim h h']
 
 /-- `simp` rewrites the condition of a choice and keeps the way to decide the old one. This takes the usual one for the
     new condition, so that nothing remains of the old. -/
 def usualChoice (e : LExpr) : MetaM (Option (LExpr × LExpr)) := do
   let (``ite,#[α,c,h,a,b]) := e.getAppFnArgs | return none
+  unless e.getAppFn.constLevels! == [1] do return none
   let some h' ← synthInstance? (mkApp (.const ``Decidable []) c) | return none
   if h == h' then return none
   let e' := mkAppN e.getAppFn #[α,c,h',a,b]
-  try return some (e',← mkAppM ``ite_instance #[h,h',a,b]) catch _ => return none
+  return some (e',mkAppN (.const ``ite_instance []) #[α,c,h,h',a,b])
 
 /-- A simpler proposition and a proof that it is equivalent. `last` is tried on what is simple already. -/
 def unfold (e : LExpr) (more : Array LExpr) (last : LExpr → MetaM (Option (LExpr × LExpr)) := fun _ => pure none) :
@@ -417,12 +419,21 @@ def complete (x : Shape) (methods : List (Name × Method)) (pay : Option Method)
       let params := #[s,c,i,xs,o,valid,h]
       prove (x.root ++ `stepped) (← mkForallFVars params goal) (← mkLambdaFVars params (← mkExpectedTypeHint whole goal))
 
-/-- Different names for the methods, also if some of them differ only in their arguments. -/
+/-- What the import itself defines. -/
+private def taken : List String := ["source","spec","parsed","State","view","raw","tables","invariants","events","same_view","any_state",
+  "names","Valid","holds_iff","valid_iff","create","Created","created","closed","Step","stepped","model","receive"]
+
+/-- Different names for the methods. One that differs from an earlier one only in its arguments gets a number, and one that is
+    called like something else in the import gets a prime. -/
 def methodNames (ms : List Method) : List (Name × Method) := Id.run do
+  let all (n : String) := [n,n ++ "_says",n ++ "_iff"]
+  let mut used := taken ++ all "create" ++ all "receive"
   let mut out := #[]
   for m in ms do
-    let same := out.filter (fun (y : Name × Method) => y.2.name == m.name)
-    let n := if same.isEmpty then m.name else s!"{m.name}_{same.size+1}"
+    let same := out.filter fun (y : Name × Method) => y.2.name == m.name
+    let mut n := if same.isEmpty then m.name else s!"{m.name}_{same.size+1}"
+    while (all n).any used.contains do n := n ++ "'"
+    used := all n ++ used
     out := out.push (Name.mkSimple n,m)
   return out.toList
 
@@ -478,9 +489,10 @@ elab "hence_import " name:ident " from " path:str : command => do
     liftTermElabM do
       let base := #[`tables,`invariants,`events].map fun n => Lean.mkConst (root ++ n)
       validity x base
-      relation x `create spec.creation .creation base
-      for (n,m) in methods do relation x n m .method base
-      if let some m := spec.receive then relation x `receive m .payment base
+      -- every method has the time limit for itself
+      withCurrHeartbeats <| relation x `create spec.creation .creation base
+      for (n,m) in methods do withCurrHeartbeats <| relation x n m .method base
+      if let some m := spec.receive then withCurrHeartbeats <| relation x `receive m .payment base
     -- a successful creation, and one successful call of anybody
     let act := mkIdent ``Spec.Act
     let case (n : Name) (m : Method) (type : Name) : CommandElabM (TSyntax ``Lean.Parser.Command.ctor) := do

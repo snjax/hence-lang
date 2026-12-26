@@ -302,6 +302,41 @@ def Step.Reads (p : Core.Spec) (first : Bool) (c : Ctx) (names : List String) (f
       Answered (.create name inputs (vals f.state c f.env es) (value.val f.state c f.env)) none xs fun r _ ys =>
         Named (label names) fun a => r = .returned [a] ∧ a ≠ 0 ∧ a < 2^160 ∧ next (f.bind [a]) ys
 
+/-- The step only computes and checks. -/
+def Step.sums : Step → Bool
+  | .bind _ | .choose .. | .require .. => true
+  | .write .. | .emit .. | .call .. | .send .. | .create .. => false
+
+def Body.sums : Body → Bool
+  | .stop | .ret _ => true
+  | .step _ _ s rest => s.sums && rest.sums
+  | .branch _ _ yes no rest => yes.sums && no.sums && rest.sums
+  | .inline _ _ _ _ body rest => body.sums && rest.sums
+
+/-- The body can continue in more than one way. -/
+def Body.splits : Body → Bool
+  | .stop | .ret _ => false
+  | .step _ _ _ rest => rest.splits
+  | .branch .. => true
+  | .inline _ _ _ _ body rest => body.splits || rest.splits
+
+/-- Every way through the body returns `n` numbers. `last` is false in a block that something follows. -/
+def Body.gives (n : Nat) (last : Bool) : Body → Bool
+  | .stop => !last || n == 0
+  | .ret es => es.length == n
+  | .step _ _ _ rest => rest.gives n last
+  | .branch _ _ yes no rest => yes.gives n false && no.gives n false && rest.gives n last
+  | .inline _ _ _ _ _ rest => rest.gives n last
+
+/-- Some numbers with these names. -/
+def Names : List String → (List Nat → Prop) → Prop
+  | [], q => q []
+  | n :: ns, q => Named n fun v => Names ns fun vs => q (v :: vs)
+
+/-- The rest of a method would be written out once for each way through a function. So its results get names if the
+    function only computes. -/
+def Body.shared (names : List String) (body : Body) : Bool := body.splits && body.sums && body.gives names.length true
+
 def Body.Reads (p : Core.Spec) (first : Bool) (c : Ctx) : Body → Frame → List Act → (List Nat → Rest) → Rest → Prop
   | .stop, f, xs, _, next => next f xs
   | .ret es, f, xs, back, _ => Defs f.state c f.env es ∧ back (vals f.state c f.env es) f xs
@@ -311,9 +346,12 @@ def Body.Reads (p : Core.Spec) (first : Bool) (c : Ctx) : Body → Frame → Lis
     let join : Rest := fun g ys => rest.Reads p first c {g with env := f.env} ys back next
     test.Def f.state c f.env ∧ (test.Cond f.state c f.env ∧ yes.Reads p first c f xs back join ∨
       ¬ test.Cond f.state c f.env ∧ no.Reads p first c f xs back join)
-  | .inline _ _ _ args body rest, f, xs, back, next =>
+  | .inline _ _ names args body rest, f, xs, back, next =>
     let after : List Nat → Rest := fun vs g ys => rest.Reads p first c {g with env := f.env ++ vs} ys back next
-    Defs f.state c f.env args ∧ body.Reads p first c {f with env := vals f.state c f.env args} xs after (after [])
+    Defs f.state c f.env args ∧ (match body.shared names with
+      | true => Names names fun rs => body.Reads p first c {f with env := vals f.state c f.env args} xs
+          (fun vs _ _ => rs = vs) (fun _ _ => rs = []) ∧ rest.Reads p first c {f with env := f.env ++ rs} xs back next
+      | false => body.Reads p first c {f with env := vals f.state c f.env args} xs after (after []))
 
 def Closes (p : Core.Spec) (first : Bool) (outputs : List Slot) (o : Outcome) (vs : List Nat) : Rest := fun f xs =>
   Sized (flat outputs) vs ∧ xs = [] ∧ Results p first f.updates f.state o.state ∧ o.values = vs ∧ o.logs = f.logs
@@ -376,6 +414,172 @@ theorem step_reads {step : Step} {names : List String} {f : Frame} {xs : List Ac
 
 theorem Rest.ext {a b : Rest} (h : ∀ g ys, a g ys ↔ b g ys) : a = b := funext fun g => funext fun ys => propext (h g ys)
 
+/-! A body that only computes ends in one way, whatever comes after it. -/
+
+/-- What such a body does, `none` if it comes to its end without returning. -/
+def Body.Out (p : Core.Spec) (first : Bool) (c : Ctx) (body : Body) (f : Frame) (xs : List Act) (r : Option (List Nat)) : Prop :=
+  body.Does p first c f xs (fun vs _ _ => r = some vs) (fun _ _ => r = none)
+
+/-- What follows does not see the names of the body. -/
+def Blind (n : Rest) : Prop := ∀ (g : Frame) (env : List Nat) ys, n {g with env} ys ↔ n g ys
+
+private def go (r : Option (List Nat)) (f : Frame) (xs : List Act) (b : List Nat → Rest) (n : Rest) : Prop :=
+  match r with | some vs => b vs f xs | none => n f xs
+
+private theorem go_env {r : Option (List Nat)} {f : Frame} {env : List Nat} {xs : List Act} {b : List Nat → Rest} {n : Rest}
+    (hb : ∀ vs, Blind (b vs)) (hn : Blind n) : go r {f with env} xs b n ↔ go r f xs b n := by
+  cases r with
+  | none => exact hn f env xs
+  | some vs => exact hb vs f env xs
+
+theorem sums_out {body : Body} (q : body.sums = true) {f : Frame} {xs : List Act} {b : List Nat → Rest} {n : Rest}
+    (hb : ∀ vs, Blind (b vs)) (hn : Blind n) :
+    body.Does p first c f xs b n ↔ ∃ r, body.Out p first c f xs r ∧ go r f xs b n := by
+  induction body generalizing f xs b n with
+  | stop => simp [Body.Out,Body.Does,go]
+  | ret es =>
+    simp only [Body.Out,Body.Does]
+    constructor
+    · rintro ⟨vs,e,h⟩; exact ⟨some vs,⟨vs,e,rfl⟩,h⟩
+    · rintro ⟨r,⟨vs,e,rfl⟩,h⟩; exact ⟨vs,e,h⟩
+  | step line names s rest ih =>
+    simp only [Body.sums,Bool.and_eq_true] at q
+    have ih (env : List Nat) := (ih q.2 (f := {f with env}) (xs := xs) hb hn).trans
+      (exists_congr fun r => and_congr_right fun _ => go_env hb hn)
+    cases s with
+    | bind e =>
+      simp only [Body.Out,Body.Does,Step.Does]
+      constructor
+      · rintro ⟨v,e,h⟩; obtain ⟨r,a,g⟩ := (ih _).mp h; exact ⟨r,⟨v,e,a⟩,g⟩
+      · rintro ⟨r,⟨v,e,a⟩,g⟩; exact ⟨v,e,(ih _).mpr ⟨r,a,g⟩⟩
+    | choose k test =>
+      simp only [Body.Out,Body.Does,Step.Does]
+      constructor
+      · rintro ⟨v,e,h⟩; obtain ⟨r,a,g⟩ := (ih _).mp h; exact ⟨r,⟨v,e,a⟩,g⟩
+      · rintro ⟨r,⟨v,e,a⟩,g⟩; exact ⟨v,e,(ih _).mpr ⟨r,a,g⟩⟩
+    | require test why =>
+      simp only [Body.Out,Body.Does,Step.Does]
+      constructor
+      · rintro ⟨e,h⟩; obtain ⟨r,a,g⟩ := (ih f.env).mp h; exact ⟨r,⟨e,a⟩,g⟩
+      · rintro ⟨r,⟨e,a⟩,g⟩; exact ⟨e,(ih f.env).mpr ⟨r,a,g⟩⟩
+    | _ => simp [Step.sums] at q
+  | branch line test yes no rest iy inn ir =>
+    simp only [Body.sums,Bool.and_eq_true] at q
+    have join {b : List Nat → Rest} {n : Rest} : Blind fun g ys => rest.Does p first c {g with env := f.env} ys b n :=
+      fun g env ys => Iff.rfl
+    have part {side : Body} (is : ∀ {f : Frame} {xs b n}, (∀ vs, Blind (b vs)) → Blind n →
+          (side.Does p first c f xs b n ↔ ∃ r, side.Out p first c f xs r ∧ go r f xs b n))
+        : side.Does p first c f xs b (fun g ys => rest.Does p first c {g with env := f.env} ys b n) ↔
+          ∃ r, side.Does p first c f xs (fun vs _ _ => r = some vs) (fun g ys => rest.Does p first c {g with env := f.env} ys
+            (fun vs _ _ => r = some vs) (fun _ _ => r = none)) ∧ go r f xs b n := by
+      rw [is hb join]
+      have is' (r : Option (List Nat)) := is (f := f) (xs := xs) (b := fun vs _ _ => r = some vs) (n := fun g ys =>
+        rest.Does p first c {g with env := f.env} ys (fun vs _ _ => r = some vs) (fun _ _ => r = none)) (fun _ _ _ _ => Iff.rfl) join
+      simp only [is']
+      constructor
+      · rintro ⟨r,o,g⟩
+        cases r with
+        | some vs => exact ⟨some vs,⟨some vs,o,rfl⟩,g⟩
+        | none => obtain ⟨r,a,g⟩ := (ir q.2 hb hn).mp g; exact ⟨r,⟨none,o,a⟩,g⟩
+      · rintro ⟨r,⟨r',o,a⟩,g⟩
+        cases r' with
+        | some vs => cases a; exact ⟨some vs,o,g⟩
+        | none => exact ⟨none,o,(ir q.2 hb hn).mpr ⟨r,a,g⟩⟩
+    simp only [Body.Out,Body.Does,part (iy q.1.1),part (inn q.1.2)]
+    constructor
+    · rintro ⟨v,e,⟨z,r,a,g⟩ | ⟨z,r,a,g⟩⟩
+      · exact ⟨r,⟨v,e,.inl ⟨z,a⟩⟩,g⟩
+      · exact ⟨r,⟨v,e,.inr ⟨z,a⟩⟩,g⟩
+    · rintro ⟨r,⟨v,e,⟨z,a⟩ | ⟨z,a⟩⟩,g⟩
+      · exact ⟨v,e,.inl ⟨z,r,a,g⟩⟩
+      · exact ⟨v,e,.inr ⟨z,r,a,g⟩⟩
+  | inline line name names args body rest ib ir =>
+    simp only [Body.sums,Bool.and_eq_true] at q
+    have join {vs} {b : List Nat → Rest} {n : Rest} : Blind fun g ys => rest.Does p first c {g with env := f.env ++ vs} ys b n :=
+      fun g env ys => Iff.rfl
+    have ir (env : List Nat) := (ir q.2 (f := {f with env}) (xs := xs) hb hn).trans
+      (exists_congr fun r => and_congr_right fun _ => go_env hb hn)
+    simp only [Body.Out,Body.Does]
+    simp only [ib q.1 (fun _ => join) join]
+    constructor
+    · rintro ⟨vs,e,r,o,g⟩
+      cases r with
+      | some ws => obtain ⟨r,a,g⟩ := (ir _).mp g; exact ⟨r,⟨vs,e,some ws,o,a⟩,g⟩
+      | none => obtain ⟨r,a,g⟩ := (ir _).mp g; exact ⟨r,⟨vs,e,none,o,a⟩,g⟩
+    · rintro ⟨r,⟨vs,e,r',o,a⟩,g⟩
+      cases r' with
+      | some ws => exact ⟨vs,e,some ws,o,(ir _).mpr ⟨r,a,g⟩⟩
+      | none => exact ⟨vs,e,none,o,(ir _).mpr ⟨r,a,g⟩⟩
+
+theorem names_iff : ∀ {ns : List String} {q : List Nat → Prop}, Names ns q ↔ ∃ vs, vs.length = ns.length ∧ q vs
+  | [], q => by simp [Names]
+  | n :: ns, q => by
+    simp only [Names,Named,names_iff]
+    constructor
+    · rintro ⟨v,vs,l,h⟩; exact ⟨v :: vs,by simp [l],h⟩
+    · rintro ⟨vs,l,h⟩
+      cases vs with
+      | nil => cases l
+      | cons v vs => exact ⟨v,vs,by simpa using l,h⟩
+
+/-- The length of what a body returns. -/
+theorem gives_length {k : Nat} {body : Body} {last : Bool} (g : body.gives k last = true) (q : body.sums = true) {f : Frame}
+    {xs : List Act} {b : List Nat → Rest} {n : Rest} {P : Prop} (hb : ∀ vs g ys, vs.length = k → b vs g ys → P)
+    (hn : (last = true → k = 0) → ∀ g ys, n g ys → P) (h : body.Does p first c f xs b n) : P := by
+  induction body generalizing f xs b n last with
+  | stop =>
+    refine hn (fun l => ?_) _ _ h
+    simpa [Body.gives,l] using g
+  | ret es =>
+    obtain ⟨vs,e,h⟩ := h
+    refine hb vs _ _ ?_ h
+    rw [Frame.evalAll,evalAll_vals] at e
+    have len : ∀ es : List Expr, (vals f.state c f.env es).length = es.length := by
+      intro es; induction es with
+      | nil => rfl
+      | cons e es ih => simp [vals,ih]
+    rw [e.2,len]; simpa [Body.gives] using g
+  | step line names s rest ih =>
+    simp only [Body.sums,Bool.and_eq_true] at q
+    cases s with
+    | bind e => obtain ⟨v,_,h⟩ := h; exact ih g q.2 hb hn h
+    | choose k test => obtain ⟨v,_,h⟩ := h; exact ih g q.2 hb hn h
+    | require test why => exact ih g q.2 hb hn h.2
+    | _ => simp [Step.sums] at q
+  | branch line test yes no rest iy inn ir =>
+    simp only [Body.sums,Body.gives,Bool.and_eq_true] at q g
+    obtain ⟨v,_,⟨_,h⟩ | ⟨_,h⟩⟩ := h
+    · exact iy g.1.1 q.1.1 hb (fun _ _ _ h => ir g.2 q.2 hb hn h) h
+    · exact inn g.1.2 q.1.2 hb (fun _ _ _ h => ir g.2 q.2 hb hn h) h
+  | inline line name names args body rest ib ir =>
+    simp only [Body.sums,Body.gives,Bool.and_eq_true] at q g
+    obtain ⟨vs,_,h⟩ := h
+    obtain ⟨r,_,h⟩ := (sums_out q.1 (fun _ _ _ _ => Iff.rfl) (fun _ _ _ => Iff.rfl)).mp h
+    cases r <;> exact ir g q.2 hb hn h
+
+/-- The results of a function that only computes, once and for all that follows. -/
+theorem shared_iff {names : List String} {body : Body} (h : body.shared names = true) {f : Frame} {xs : List Act}
+    {b : List Nat → Rest} (hb : ∀ vs, Blind (b vs)) (env : List Nat) :
+    body.Does p first c {f with env} xs b (b []) ↔ Names names fun rs =>
+      body.Does p first c {f with env} xs (fun vs _ _ => rs = vs) (fun _ _ => rs = []) ∧ b rs f xs := by
+  simp only [Body.shared,Bool.and_eq_true] at h
+  have ⟨⟨_,q⟩,g⟩ := h
+  rw [names_iff,sums_out q hb (hb [])]
+  simp only [sums_out q (b := fun vs _ _ => _ = vs) (n := fun _ _ => _ = []) (fun _ _ _ _ => Iff.rfl) (fun _ _ _ => Iff.rfl)]
+  constructor
+  · rintro ⟨r,o,a⟩
+    have a := (go_env hb (hb [])).mp a
+    have len : (r.getD []).length = names.length := by
+      refine gives_length g q ?_ ?_ o
+      · rintro vs _ _ l e; simp [e,l]
+      · rintro l _ _ e; simp [e,l rfl]
+    refine ⟨r.getD [],len,⟨r,o,?_⟩,?_⟩ <;> cases r <;> first | exact rfl | exact a
+  · rintro ⟨rs,_,⟨r,o,e⟩,a⟩
+    refine ⟨r,o,(go_env hb (hb [])).mpr ?_⟩
+    cases r with
+    | none => cases (show rs = [] from e); exact a
+    | some vs => cases (show rs = vs from e); exact a
+
 theorem body_reads {body : Body} {f : Frame} {xs : List Act} {back : List Nat → Rest} {next : Rest} :
     body.Does p first c f xs back next ↔ body.Reads p first c f xs back next := by
   induction body generalizing f xs back next with
@@ -389,11 +593,21 @@ theorem body_reads {body : Body} {f : Frame} {xs : List Act} {back : List Nat �
   | inline line name names args body rest ib ir =>
     rw [Body.Does,Body.Reads]
     dsimp only
-    rw [many,ib]
-    have same : (fun vs g ys => rest.Does p first c {g with env := f.env ++ vs} ys back next) =
-      (fun vs g ys => rest.Reads p first c {g with env := f.env ++ vs} ys back next : List Nat → Rest) :=
-      funext fun vs => Rest.ext fun g ys => ir
-    rw [same,Rest.ext fun g ys => ir]
+    rw [many]
+    refine and_congr_right fun _ => ?_
+    cases h : body.shared names with
+    | false =>
+      dsimp only
+      rw [ib]
+      have same : (fun vs g ys => rest.Does p first c {g with env := f.env ++ vs} ys back next) =
+        (fun vs g ys => rest.Reads p first c {g with env := f.env ++ vs} ys back next : List Nat → Rest) :=
+        funext fun vs => Rest.ext fun g ys => ir
+      rw [same,Rest.ext fun g ys => ir]
+    | true =>
+      dsimp only
+      refine (shared_iff (b := fun vs g ys => rest.Does p first c {g with env := f.env ++ vs} ys back next) h
+        (fun _ _ _ _ => Iff.rfl) _).trans ?_
+      simp only [ib,ir]
 
 theorem method_reads {m : Method} {s : State} {args : List Nat} {xs : List Act} {o : Outcome} :
     (m.flow p first s c args).Goes xs o ↔ m.Reads p first s c args xs o := by

@@ -91,8 +91,16 @@ theorem body_ends {body : Body} {f : Frame} {xs : List Act} {back : List Nat →
     simp only [Body.closed,Bool.and_eq_true] at shut
     have after : ∀ vs (g : Frame) ys, g.Kept p.tables s → rest.Reads p first c {g with env := f.env ++ vs} ys back next → P :=
       fun vs g ys k h => by refine ir shut.2 ?_ h b n; exact ⟨k.state,k.updates⟩
-    refine ib shut.1 ?_ h.2 after (after [])
-    exact ⟨kept.state,kept.updates⟩
+    have h := h.2
+    cases e : body.shared names with
+    | false =>
+      simp only [e] at h
+      refine ib shut.1 ?_ h after (after [])
+      exact ⟨kept.state,kept.updates⟩
+    | true =>
+      simp only [e] at h
+      obtain ⟨rs,_,_,h⟩ := names_iff.mp h
+      exact after rs f _ kept h
 
 /-- What a method leaves: results that fit, and a state that follows from updates of the tables. -/
 theorem method_ends {m : Method} {args : List Nat} {xs : List Act} {o : Outcome} (shut : m.body.closed p.tables = true)
