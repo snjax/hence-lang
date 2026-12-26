@@ -1667,6 +1667,11 @@ def stops(root):
     need(step.get("method") == "apply" and not step["reached"] and "planned = " in step["text"], f"the state that breaks the step: {said}")
     human = "\n".join(core_theorem.show([row], []))
     need("an induction over the calls stops at apply:" in human and "an invariant is missing that excludes it" in human, f"what the reader sees: {human}")
+    # An interpreted search tries less, and its row says so.
+    need(step and row["search"]["tactics"] == "compiled" and core_theorem.SLOW not in human, f"a compiled search: {human}")
+    code, found, said = run(root, "--tactics", "interpreted")
+    [slow] = found["theorems"]
+    need(code == 3 and slow["search"]["tactics"] == "interpreted" and core_theorem.SLOW in "\n".join(core_theorem.show([slow], [])), f"an interpreted search: {said}")
     # With the invariant the statement is proved.
     write(root, {"Fee.hence": source.replace("uint256\n", "uint256\n  invariant planned <= 100\n", 1)})
     code, found, said = run(root)

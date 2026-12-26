@@ -500,6 +500,8 @@ For an open theorem the report says how much was tried:
 no counterexample among 1943 histories with up to 10 calls by 3 callers, one of them repeated up to 4096 times, 80520 calls tried, 20 s on 2 threads, which does not show that it is true
 ```
 
+With `--tactics interpreted`, or if the compiled tactics could not be made, the search tries fewer histories in the same time. Then a false statement can stay `open`, and the report says so below this line.
+
 If `auto_hence` fails at one method, the report also shows where. Take a contract in which `plan` checks that the new fee is at most 100, and `apply` puts it into force. The statement `h.now.fee ≤ 100` is true, and still open:
 
 ```text

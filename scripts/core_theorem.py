@@ -767,6 +767,8 @@ def abreast(project):
 
 
 LATE = "the limit in time"      # what `ran` says then
+# Beside each search that found nothing, since the reader takes "open" for more than it is there.
+SLOW = "this search ran interpreted and tried fewer histories than compiled tactics try in the same time, so it can have missed a counterexample that they find"
 PARTS = "HenceSure"     # the modules about one source, which no file of a user imports
 
 
@@ -1396,7 +1398,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
                 # Nobody can take what no check has said.
                 row |= {"status": "conditional", "accepted": r["name"] in accepted and all(c["about"] != "check" for c in conditions)}
         else:
-            row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "effort", "why", "step")}
+            row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "effort", "why", "step")} | {"tactics": "compiled" if core.compiled else "interpreted"}
         if status in ("open", "assumed"):
             # Nobody should work on a proof of a statement that does not mean what it seems to.
             row["afterwards"] = [c for c in conditions if c["about"] in ("code", "creation", "gain")]
@@ -1506,6 +1508,8 @@ def report_lines(rows, loose, contracts):
             yield "  the proof has a sorry"
         if r["status"] in ("open", "assumed") and "effort" in (tried := r["search"]):
             yield f"  no counterexample among {tried['effort']}, which does not show that it is true"
+            if tried.get("tactics") == "interpreted":
+                yield f"  {SLOW}"
             if "step" in tried:
                 yield f"  an induction over the calls stops at {tried['step']['method']}:"
                 yield from (f"  {x}" for x in tried["step"]["text"].splitlines())
