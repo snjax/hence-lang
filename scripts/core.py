@@ -441,10 +441,18 @@ def ways(layout, places):
     return out, moved, "slot-key" in orders, list(names)
 
 
+def trailer(code):
+    """The length of the CBOR data that solc and older Vyper put behind the code, with its two bytes of length; 0 if there is
+    none. Nothing there runs, although a byte of its hash can look like a JUMPDEST."""
+    n = int.from_bytes(code[-2:], "big") + 2
+    return n if n < len(code) and code[-n] >> 4 == 0xA and re.search(rb"solc|bzzr|ipfs|vyper", code[-n:]) else 0
+
+
 def opcodes(code):
-    """What the code can run. Behind a jump or an end nothing runs before the next JUMPDEST, there compilers keep data."""
-    pc, runs = 0, True
-    while pc < len(code):
+    """What the code can run. Behind a jump or an end nothing runs before the next JUMPDEST, there compilers keep data,
+    and nothing runs in the `trailer`."""
+    pc, runs, end = 0, True, len(code) - trailer(code)
+    while pc < end:
         op = code[pc]
         runs = runs or op == 0x5b
         if runs:

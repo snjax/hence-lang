@@ -19,6 +19,12 @@ class CompiledCorpusTest(unittest.TestCase):
         for place in corpus.FOLDER.glob("*/*/runtime.hex"):
             self.assertFalse({0x5C, 0x5D} & set(core.opcodes(bytes.fromhex(place.read_text()))), place.parent)
 
+    def test_nothing_runs_in_the_metadata(self):
+        # STOP, then the CBOR of solc 0.4 whose hash has a JUMPDEST and a TSTORE in it.
+        data = "a1" + "65" + b"bzzr0".hex() + "5820" + "5b5d" * 16 + "0029"
+        self.assertEqual(set(core.opcodes(bytes.fromhex("00" + data))), {0x00})
+        self.assertIn(0x5D, set(core.opcodes(bytes.fromhex("00" + data[:-4] + "0000"))))
+
     def test_a_push_hides_its_bytes(self):
         self.assertEqual(corpus.opcodes(bytes.fromhex("61085b00")), "0061")
 
