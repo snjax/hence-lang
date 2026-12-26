@@ -670,14 +670,16 @@ theorem of_same {Q : State → Prop} {P : Prop} {s u : State} (is : P) (same : P
 /-- No answer breaks an assumption (`assume`). For a contract without assumptions this is always so. -/
 def Faithful (xs : List Act) : Prop := ∀ x ∈ xs, x.request.keeps x.reply = true
 
-/-- **No creation and no call that the requires allow gets stuck**, whatever others answer. Then the histories over the source leave
-nothing out that the code can do. -/
+/-- **No creation and no call that the requires allow gets stuck**, whatever others answer, and no creation asks others, as `Born` has
+none that does. Then the histories over the source leave nothing out that the code can do. -/
 def Sure (p : Core.Spec) : Prop :=
   (∀ c args xs, c.Real → Fair p xs → Faithful xs → ¬ (p.create c args).Sticks xs) ∧
-    ∀ s c i xs, Valid p s → c.Real → Fair p xs → Faithful xs → ¬ (p.enter s c i).Sticks xs
+    (∀ s c i xs, Valid p s → c.Real → Fair p xs → Faithful xs → ¬ (p.enter s c i).Sticks xs) ∧
+    ∀ c args xs r, (p.create c args).Goes xs r → xs = []
 
 theorem sure_all (first : ∀ c args xs, c.Real → Fair p xs → ¬ (p.create c args).Sticks xs)
-    (later : ∀ s c i xs, Valid p s → c.Real → Fair p xs → ¬ (p.enter s c i).Sticks xs) : Sure p :=
-  ⟨fun c args xs real fair _ => first c args xs real fair,fun s c i xs valid real fair _ => later s c i xs valid real fair⟩
+    (later : ∀ s c i xs, Valid p s → c.Real → Fair p xs → ¬ (p.enter s c i).Sticks xs)
+    (silent : ∀ c args xs r, (p.create c args).Goes xs r → xs = []) : Sure p :=
+  ⟨fun c args xs real fair _ => first c args xs real fair,fun s c i xs valid real fair _ => later s c i xs valid real fair,silent⟩
 
 end Hence.Core.Spec

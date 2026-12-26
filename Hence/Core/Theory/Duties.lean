@@ -281,7 +281,9 @@ elab "hence_duties " name:ident : command => do
       | some m => mkAppOptM ``Spec.each_some #[safe,toExpr m,← mkExpectedTypeHint (← find `receive) (safe.beta #[toExpr m])]
     let enter ← mkAppOptM ``Spec.enter_safe #[x.term,Lean.mkConst (root ++ `closed),each,pay]
     let goal ← mkAppM ``Spec.Sure #[x.term]
-    let proof ← mkAppM ``Spec.sure_all #[← find `create,enter]
+    if let some (line,why) := x.spec.creation.body.refused.head? then throwError "line {line}: {why}"
+    let silent ← mkAppOptM ``Spec.silent_all #[x.term,← mkEqRefl (toExpr true)]
+    let proof ← mkAppM ``Spec.sure_all #[← find `create,enter,silent]
     prove (root ++ `sure_if) (← mkArrow (.const (root ++ `Duties) []) goal) (← mkLambdaFVars #[d] (← mkExpectedTypeHint proof goal))
 
 end Hence.Core.Theory

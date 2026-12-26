@@ -1,5 +1,6 @@
 import Lean
 import Hence.Core.Spec.Import
+import Hence.Core.Theory.Silent
 import Hence.Core.Theory.Words
 
 /-!
@@ -45,6 +46,10 @@ def source (name : Ident) (file : TSyntax `str) : CommandElabM (String × Core.S
   match Spec.Import.parseFiles files with
   | .error (f,line,why) => throwErrorAt file "{away f}, line {line}: {why}"
   | .ok (spec,joined) =>
+    -- `hence build` refuses it too. The histories have no creation that asks others, so a theorem about this source would be silent about each one.
+    if let some (line,why) := spec.creation.body.refused.head? then
+      let (f,line) := joined.locate line
+      throwErrorAt file "{away f}, line {line}: {why}"
     tell "source" (row.setObjVal! "names" (toJson (spoken spec)) |>.setObjVal! "methods" (toJson (spec.methods.map (·.name))) |>.setObjVal! "contract" spec.name)
     let parts := joined.parts.map fun (f,lines) => Json.arr #[away f,lines]
     tell "lines" (.mkObj [("contract",spec.name),("parts",.arr parts.toArray)])

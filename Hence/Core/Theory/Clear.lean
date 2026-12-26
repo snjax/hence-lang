@@ -79,7 +79,8 @@ def Body.scan (seen : Seen) : Body → Option (Seen × Seen)
   | .branch _ _ yes no rest => (yes.scan seen).bind fun a => (no.scan seen).bind fun b => (rest.scan (a.1 ++ b.1)).map fun d =>
     (d.1,a.2 ++ b.2 ++ d.2)
   | .inline _ _ _ _ body rest => (body.scan seen).bind fun a => rest.scan (a.1 ++ a.2)
-def clear (p : Core.Spec) : Bool := (p.creation :: p.methods ++ p.receive.toList).all fun m => m.body.known && (m.body.scan []).isSome
+def clear (p : Core.Spec) : Bool :=
+  ((p.creation :: p.methods ++ p.receive.toList).all fun m => m.body.known && (m.body.scan []).isSome) && p.creation.body.refused.isEmpty
 
 def Body.only : Body → Bool
   | .stop | .ret _ => false
@@ -91,6 +92,7 @@ def Body.only : Body → Bool
 def unclear (p : Core.Spec) : List (String × String) :=
   (("constructor",p.creation) :: p.methods.map (fun m => (m.canonical,m)) ++ p.receive.toList.map (("receive()",·))).filterMap fun (entry,m) =>
     if !m.body.known then some (entry,"a ? in the state gets its value from the invariants")
+    else if let some (_,why) := if entry == "constructor" then m.body.refused.head? else none then some (entry,why)
     else if (m.body.scan []).isSome then none
     else some (entry,if m.body.only then "a ? asks for the only solution" else "two updates may meet in one entry")
 
@@ -340,7 +342,7 @@ theorem free_clear {m : Method} (h : (m.body.known && (m.body.scan []).isSome) =
 
 /-- Without the invariants nothing gets stuck in a source that is clear. -/
 theorem free_all (h : clear p = true) : Free p :=
-  have each (m : Method) (mem : m ∈ p.creation :: p.methods ++ p.receive.toList) {first} : m.Free p first := free_clear (List.all_eq_true.mp h m mem)
+  have each (m : Method) (mem : m ∈ p.creation :: p.methods ++ p.receive.toList) {first} : m.Free p first := free_clear (List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).1 m mem)
   ⟨each _ (by simp),fun m mem => each m (by simp [mem]),fun m (mem : p.receive = some m) => each m (by simp [mem])⟩
 
 /-! ### Fractions that always have a value -/
@@ -420,8 +422,9 @@ theorem steady_even (h : even p = true) : Steady p := by
 /-- **What the engine has to prove for a source that is clear and even**: its invariants as claims over the source without them. -/
 theorem sure_kept (h : (clear p && even p) = true) (kept : Fulfils (loose p) (ruled p)) : Sure p := by
   simp only [Bool.and_eq_true] at h
-  refine sure_of (List.all_eq_true.mpr fun m mem => ?_) (steady_even h.2) kept (free_all h.1)
-  exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp h.1 m mem)).1
+  have ⟨each,silent⟩ := Bool.and_eq_true_iff.mp h.1
+  refine sure_of (Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr fun m mem => ?_,silent⟩) (steady_even h.2) kept (free_all h.1)
+  exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each m mem)).1
 
 /-- The same with a proof for each entry, as `hence_keeps` finds them. -/
 theorem sure_entries (h : (clear p && even p) = true) (start : p.creation.Starts (loose p) (ruled p))

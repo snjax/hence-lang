@@ -544,6 +544,130 @@ theorem mistyped (h : Life Coin.spec) : h.now.total = Count.zero := by sorry
         need("Count.zero" in rows["mistyped"]["errors"][0]["message"], f"{case}: a mistake of its own: {rows['mistyped']}")
 
 
+TOKEN = """interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+  approve(spender: address, amount: UInt): bool
+}
+"""
+# A constructor that asks others: the source, the line of the step, and what the compiler calls it.
+ASKING = {
+    # The creator can take all coins at the token itself, and no method shows it.
+    "Grant": (TOKEN + """contract Grant {
+  endpoint Money using ERC20
+  state coin: Money
+  constructor(token: Money) {
+    coin = token
+    require call token.approve(caller, 1000000)
+  }
+  external save(amount: UInt) { receive amount of coin }
+}
+""", 11, "a call of another contract"),
+    "Sometimes": (TOKEN + """contract Sometimes {
+  endpoint Money using ERC20
+  state coin: Money
+  state open: bool
+  constructor(token: Money, trusted: bool) {
+    coin = token
+    if trusted {
+      open = true
+      require call token.approve(caller, 1000000)
+    }
+  }
+  external save(amount: UInt) { receive amount of coin }
+}
+""", 14, "a call of another contract"),
+    "Through": (TOKEN + """contract Through {
+  endpoint Money using ERC20
+  state coin: Money
+  transition allow(token: Money, who: address) {
+    require call token.approve(who, 1000000)
+  }
+  constructor(token: Money) {
+    coin = token
+    allow(token, caller)
+  }
+}
+""", 10, "a call of another contract"),
+    "Reading": ("""interface Meta { view decimals(): UInt }
+contract Reading {
+  endpoint Money using Meta
+  state unit: UInt
+  constructor(token: Money) { unit = call token.decimals() }
+}
+""", 5, "a call of another contract"),
+    "Paying": ("""contract Paying {
+  state first: address
+  constructor(to: address) payable {
+    first = to
+    send(to, paid)
+  }
+}
+""", 5, "a payment of ether"),
+    "Making": ("""contract Box { state content: UInt constructor(first: UInt) { content = first } abi { view content } }
+contract Making {
+  state box: address
+  constructor(first: UInt) {
+    box = create Box(first)
+  }
+}
+""", 5, "the creation of another contract"),
+}
+
+
+def constructors(root):
+    """A history has no creation that asks others. The compiler has none either, so such a source is refused in the same words."""
+    write(root, {f"{x}.hence": text for x, (text, *_) in ASKING.items()} | {
+        "Base.hence": "import \"Grant.hence\"\n\ncontract Base extends Grant { }\n", "Plain.hence": "contract Plain {\n  state n: UInt\n  external put(m: UInt) { n = m }\n}\n",
+        "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in (*ASKING, "Base", "Plain"))
+        + "hence_together Both with grant : Grant, plain : Plain\n"
+        + "".join(f"theorem of{x} (h : Life {x}.spec) : h.me = h.me := rfl\n" for x in (*ASKING, "Base", "Plain")) + "theorem ofBoth (h : Both) : h.plain.me = h.plain.me := rfl\n",
+        # A source that comes without the command. Lean accepts it, and the engine does not say that its histories are complete.
+        "theorems/Own.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + f"def Mine.source : String := {json.dumps(ASKING['Paying'][0])}\n"
+        + "def Mine.spec : Hence.Core.Spec := match Spec.parse Mine.source with | .ok p => p | .error _ => {name := \"\", creation := {name := \"\", body := .stop}}\n"
+        + "theorem Mine.parsed : Spec.parse Mine.source = .ok Mine.spec := by native_decide\ntheorem ofMine (h : Life Mine.spec) : h.me = h.me := rfl\n"})
+    code, found, said = run(root)
+    rows = {r["name"]: r for r in found["theorems"]}
+    need(code == 3 and {n: r["status"] for n, r in rows.items() if n != "Mine.parsed"} == {**{f"of{x}": "error" for x in (*ASKING, "Base", "Both")}, "ofPlain": "proved", "ofMine": "conditional"},
+         f"no theorem about such a source: {said}")
+    errors = {x["line"]: x["message"] for x in found["errors"]}
+    for i, (name, (_, line, what)) in enumerate(ASKING.items()):
+        advice = "Create Box in a method" if name == "Making" else "Write it into a method that works only once"
+        why = f"line {line}: a constructor does not support {what} yet. {advice}"
+        need(errors[3 + i] == f"../{name}.hence, {why}", f"{name}: {errors}")
+        done = subprocess.run([sys.executable, "-B", DRIVER, "build", root / f"{name}.hence", root / "out" / name], text=True, capture_output=True)
+        need(done.returncode == 3 and json.loads(done.stdout.splitlines()[-1])["open"][0]["goal"] == why, f"what hence build says about {name}: {done.stdout}{done.stderr}")
+    need(errors[3 + len(ASKING)].startswith("../Grant.hence, line 11: a constructor does not support a call"), f"the file with the constructor: {errors}")
+    need(not any("leave none out" in x for x in core_theorem.show(found["theorems"], [], [x for x in found["contracts"] if x["contract"] != "Plain"])), f"no word that the histories are complete: {said}")
+    own = rows["ofMine"]["conditions"]
+    need(any(x["about"] == "invariants" and "a constructor does not support a payment of ether yet" in x["says"] for x in own), f"a source without the command: {own}")
+
+
+# A `?` without a value that keeps the invariants lets the call revert, so `grant` breaks nothing. `slip` has none and does.
+CAPPED = """contract Capped {
+  entity Member(owner: address) { points: UInt }
+  state total: UInt
+  invariant sum(Member.points) == total
+  invariant total <= 1000
+  external grant(to: Member, points: UInt) {
+    to.points += points
+    total = ?
+  }
+}
+"""
+
+
+def blanks(root):
+    leaky = CAPPED.replace("Capped", "Leaky").removesuffix("}\n") + "  external slip(points: UInt) {\n    Member(caller).points += points\n    total += points\n  }\n}\n"
+    write(root, {"Capped.hence": CAPPED, "Leaky.hence": leaky, "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
+                 + "".join(f'hence_import {x} from "../{x}.hence"\ntheorem of{x} (h : Life {x}.spec) : h.me = h.me := rfl\n' for x in ("Capped", "Leaky"))})
+    code, found, said = run(root, search=10)
+    known = {x["contract"]: x for x in found["contracts"]}
+    need(code == 3 and {r["name"]: r["status"] for r in found["theorems"]} == {"ofCapped": "conditional", "ofLeaky": "error"}, f"the results: {said}")
+    need(known["Capped"]["invariants"] == "open" and "counterexample" not in known["Capped"], f"a call that reverts: {known['Capped']}")
+    need("calls slip" in known["Leaky"]["counterexample"]["text"] and "line 5" in known["Leaky"]["counterexample"]["text"], f"a call that does not: {known['Leaky']}")
+
+
 def families(root):
     """Down to the bytecode of contracts with others: one that is created, one that is relied on, and one about which something is assumed."""
     small, external = ROOT / "tests/core/small", ROOT / "examples/core/external"
@@ -957,7 +1081,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, unreadable=unreadable, missing=missing, together=together, brought=brought, conditions=conditions, stops=stops, unseen=unseen, words=words, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, unreadable=unreadable, missing=missing, together=together, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, stops=stops, unseen=unseen, words=words, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.

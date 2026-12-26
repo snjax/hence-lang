@@ -345,6 +345,16 @@ The report then names what is missing:
 
 Everything that was finished is stored, and the same command goes on from there.
 
+### Sources that are refused
+
+`hence theorem` refuses a source whose constructor calls another contract, sends ether or creates a contract, as [`hence build` does](../reference/state.md#constructor):
+
+```text
+theorems/All.lean, line 3: ../Grant.hence, line 11: a constructor does not support a call of another contract yet. Write it into a method that works only once
+```
+
+In a history the creation has no such call, so a theorem would say nothing about a contract that makes one. No theorem about such a source counts.
+
 ### Conditions
 
 There are four kinds of conditions.

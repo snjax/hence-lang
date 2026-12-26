@@ -1,4 +1,4 @@
-import Hence.Core.Theory.Stuck
+import Hence.Core.Theory.Silent
 import Hence.Core.Spec.Property
 
 /-!
@@ -24,7 +24,8 @@ def Body.known : Body → Bool
   | .step _ _ s rest => s.known && rest.known
   | .branch _ _ yes no rest => yes.known && no.known && rest.known
   | .inline _ _ _ _ body rest => body.known && rest.known
-def known (p : Core.Spec) : Bool := (p.creation :: p.methods ++ p.receive.toList).all (·.body.known)
+/-- Neither such a `?` nor a constructor that asks others. -/
+def known (p : Core.Spec) : Bool := (p.creation :: p.methods ++ p.receive.toList).all (·.body.known) && p.creation.body.refused.isEmpty
 
 /-- Each `nondecreasing` has a value in every valid state. If a call writes only the old values, `Fulfils` says nothing about it. -/
 def Steady (p : Core.Spec) : Prop := ∀ s, Valid p s → ∀ i ∈ p.invariants, i.rule.Keeps s s
@@ -261,8 +262,9 @@ structure Free (p : Core.Spec) : Prop where
 /-- **The bridge.** If the source without its invariants keeps them as claims, and no call gets stuck there for another reason, no
 allowed call of the source itself gets stuck. -/
 theorem sure_of (k : known p = true) (steady : Steady p) (kept : Fulfils (loose p) (ruled p)) (rest : Free p) : Sure p := by
-  have knows (m : Method) (mem : m ∈ p.creation :: p.methods ++ p.receive.toList) : m.body.known = true := List.all_eq_true.mp k m mem
-  refine ⟨fun c args xs real fair ok h => ?_,fun s c i xs valid real fair ok h => ?_⟩
+  have k := Bool.and_eq_true_iff.mp k
+  have knows (m : Method) (mem : m ∈ p.creation :: p.methods ++ p.receive.toList) : m.body.known = true := List.all_eq_true.mp k.1 m mem
+  refine ⟨fun c args xs real fair ok h => ?_,fun s c i xs valid real fair ok h => ?_,silent_all k.2⟩
   · exact rest.creation _ c args xs rfl real fair
       (method_follows (entry := "") (knows p.creation (by simp)) steady (.inl rfl) fair ok h (kept.starts c args real))
   · have valid' := claimed_valid.mpr valid
