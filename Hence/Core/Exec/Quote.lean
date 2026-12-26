@@ -1,3 +1,4 @@
+import Hence.Core.Spec.Quote
 import Lean
 import Hence.Core.Exec.Goal
 import Hence.Core.Spec.Source
@@ -33,27 +34,7 @@ deriving instance Lean.ToExpr for Piece
 deriving instance Lean.ToExpr for Exec.Read
 deriving instance Lean.ToExpr for Exec.Row
 deriving instance Lean.ToExpr for Exec.Lowered
-deriving instance Lean.ToExpr for Spec.Ty
 deriving instance Lean.ToExpr for Spec.Limit
-deriving instance Lean.ToExpr for Spec.Wire
-deriving instance Lean.ToExpr for Spec.Slot
-deriving instance Lean.ToExpr for Spec.Ambient
-deriving instance Lean.ToExpr for Spec.Op
-deriving instance Lean.ToExpr for Spec.Expr
-deriving instance Lean.ToExpr for Spec.Choice
-deriving instance Lean.ToExpr for Spec.Change
-deriving instance Lean.ToExpr for Spec.Reason
-deriving instance Lean.ToExpr for Spec.Trust
-deriving instance Lean.ToExpr for Spec.Signature
-deriving instance Lean.ToExpr for Spec.Step
-deriving instance Lean.ToExpr for Spec.Body
-deriving instance Lean.ToExpr for Spec.Method
-deriving instance Lean.ToExpr for Spec.Table
-deriving instance Lean.ToExpr for Spec.Rule
-deriving instance Lean.ToExpr for Spec.Invariant
-deriving instance Lean.ToExpr for Spec.Event
-deriving instance Lean.ToExpr for Spec.ErrorDecl
-deriving instance Lean.ToExpr for Spec
 deriving instance Lean.ToExpr for Spec.Cause
 deriving instance Lean.ToExpr for Spec.Branch
 deriving instance Lean.ToExpr for Spec.Revert

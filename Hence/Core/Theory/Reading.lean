@@ -415,6 +415,10 @@ theorem enter_named {m : Method} {sig : String} (h : names p sig m = true) (s : 
     (xs : List Act) (o : Outcome) : (p.enter s c (.method sig args)).Goes xs o ↔ m.Reads p false s c args xs o :=
   enter_reads (of_decide_eq_true h)
 
+theorem pay_reads {m : Method} (h : p.receive = some m) (s : State) (c : Ctx) (xs : List Act) (o : Outcome) :
+    (p.enter s c .plain).Goes xs o ↔ m.Reads p false s c [] xs o := by
+  rw [← method_reads]; unfold Spec.enter; dsimp only; rw [h]
+
 theorem create_reads {args : List Nat} {xs : List Act} {o : Outcome} :
     (p.create c args).Goes xs o ↔ p.creation.Reads p true .empty c args xs o := method_reads
 

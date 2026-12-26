@@ -1,6 +1,6 @@
-import Hence.Core.Theory.Unknown
+import Hence.Core.Theory.Model
 import Hence.Core.Spec.Import
-import Hence.Core.Exec.Verify
+import Hence.Core.Spec.Quote
 
 /-!
 `hence_import Pool from "Pool.hence"` makes a specification available to
@@ -11,6 +11,8 @@ theorems. It defines in the namespace `Pool`
 * `State`, a structure with one field for each table, and `view`, the part of a
   state of the specification that the methods can see;
 * `Valid`, what the invariants and types say about a state;
+* `model`, all of this as one record. It says that every successful call is a
+  `Step`, so a theorem about steps is one about everything that can happen;
 * for each method a relation between the state before, the call, its arguments,
   the calls to other contracts with their answers, the state after and the
   results, and a theorem `…_iff` that this is the meaning of the method.
@@ -30,6 +32,16 @@ private def nats : LExpr := mkApp (.const ``List [0]) nat
 
 /-- A name of a source as a part of a Lean name. -/
 def fieldName (t : String) : Name := .mkSimple ("_".intercalate (t.splitOn "."))
+
+def parses (source : String) (p : Core.Spec) : Bool := match Spec.parse source with
+  | .ok q => decide (q = p)
+  | .error _ => false
+
+theorem parses_ok {source : String} {p : Core.Spec} (h : parses source p = true) : Spec.parse source = .ok p := by
+  unfold parses at h
+  split at h
+  · next e => rw [e,of_decide_eq_true h]
+  · cases h
 
 /-- Definitions that disappear. -/
 def readers : List Name := [``Spec.Method.Reads,``Spec.Body.Reads,``Spec.Step.Reads,``Spec.Expr.atom,``Spec.Expr.Def,
@@ -218,8 +230,12 @@ def validity (x : Shape) (base : Array LExpr) : TermElabM Unit := do
 where
   unfolded (n : Name) : MetaM LExpr := do return .const ((← getUnfoldEqnFor? n (nonRec := true)).get!) []
 
+inductive Kind where
+  | creation | method | payment
+
 /-- The relation of a method with the proof that it is its meaning. -/
-def relation (x : Shape) (name : Name) (m : Method) (first : Bool) (base : Array LExpr) : TermElabM Unit := do
+def relation (x : Shape) (name : Name) (m : Method) (kind : Kind) (base : Array LExpr) : TermElabM Unit := do
+  let first := kind matches .creation
   let stateT := Lean.mkConst ``Spec.State
   let (args,outs) := callNames m
   withLocalDeclD `s stateT fun s => withLocalDeclD `t stateT fun t => withLocalDeclD `c (.const ``Spec.Ctx []) fun c =>
@@ -257,19 +273,124 @@ def relation (x : Shape) (name : Name) (m : Method) (first : Bool) (base : Array
         let before := if first then #[] else #[a]
         let params := before ++ #[c] ++ args ++ #[xs,b] ++ outs ++ #[logs]
         define (x.root ++ name) (← mkForallFVars params (.sort 0)) (← mkLambdaFVars params said)
-      let left ← if first then mkAppM ``Spec.create #[x.term,c,input]
-        else mkAppM ``Spec.enter #[x.term,s,c,← mkAppM ``Spec.Input.method #[toExpr m.canonical,input]]
+      let left ← match kind with
+        | .creation => mkAppM ``Spec.create #[x.term,c,input]
+        | .method => mkAppM ``Spec.enter #[x.term,s,c,← mkAppM ``Spec.Input.method #[toExpr m.canonical,input]]
+        | .payment => mkAppM ``Spec.enter #[x.term,s,c,.const ``Spec.Input.plain []]
       let left ← mkAppM ``Spec.Flow.Goes #[left,xs,o]
       let right := mkAppN (.const (x.root ++ name) [])
         ((if first then #[] else #[x.view s]) ++ #[c] ++ args ++ #[xs,x.view t] ++ outs ++ #[logs])
-      let meaning ← if first then mkAppOptM ``Spec.create_reads #[x.term,c,input,xs,o] else do
-        let found ← computed (← mkAppM ``Spec.names #[x.term,toExpr m.canonical,method])
-        mkAppM ``Spec.enter_named #[found,s,c,input,xs,o]
+      let params := (if first then #[] else #[s]) ++ #[t,c] ++ args ++ #[xs] ++ outs ++ #[logs,tidy,far]
+      let says := mkApp2 (.const ``Iff []) reads right
+      prove (x.root ++ name.appendAfter "_says") (← mkForallFVars params says)
+        (← mkLambdaFVars params (← mkExpectedTypeHint proof says))
+      let proof := mkAppN (.const (x.root ++ name.appendAfter "_says") []) params
+      let meaning ← match kind with
+        | .creation => mkAppOptM ``Spec.create_reads #[x.term,c,input,xs,o]
+        | .method => do
+          let found ← computed (← mkAppM ``Spec.names #[x.term,toExpr m.canonical,method])
+          mkAppM ``Spec.enter_named #[found,s,c,input,xs,o]
+        | .payment => do
+          let some_ ← mkAppM ``Option.some #[method]
+          let found ← mkExpectedTypeHint (← mkEqRefl some_) (← mkEq (mkApp (.const ``Spec.receive []) x.term) some_)
+          mkAppM ``Spec.pay_reads #[found,s,c,xs,o]
       let proof ← mkAppM ``Iff.trans #[meaning,proof]
       let type := mkApp2 (.const ``Iff []) left right
-      let params := (if first then #[] else #[s]) ++ #[t,c] ++ args ++ #[xs] ++ outs ++ #[logs,tidy,far]
       prove (x.root ++ name.appendAfter "_iff") (← mkForallFVars params type)
         (← mkLambdaFVars params (← mkExpectedTypeHint proof type))
+
+/-- From the readings of a method with any lists of arguments and results to its case in `Step` or `Created`. `goal` is what
+    follows from the state afterwards. -/
+def dispatch (x : Shape) (name : Name) (m : Method) (kind : Kind) (type : Name) (s c xs o tidy far : LExpr) : MetaM LExpr := do
+  let first := kind matches .creation
+  let method := toExpr m
+  let get (f : Name) := mkApp (.const f []) o
+  let after := x.view (get ``Spec.Outcome.state)
+  let goal := mkAppN (.const (x.root ++ type) []) ((if first then #[] else #[x.view s]) ++ #[c,xs,after])
+  let slots (f : Name) : MetaM LExpr := mkAppM ``Spec.flat #[mkApp (.const f []) method]
+  let ins ← slots ``Spec.Method.inputs
+  let outs ← slots ``Spec.Method.outputs
+  let reads (args results : LExpr) : MetaM LExpr := do
+    mkAppM ``Spec.Method.Reads #[x.term,toExpr first,method,s,c,args,xs,
+      ← mkAppM ``Spec.Outcome.mk #[get ``Spec.Outcome.state,results,get ``Spec.Outcome.logs]]
+  let (argNames,outNames) := callNames m
+  let numbers (ns : Array Name) := ns.map fun n => (n,fun (_ : Array LExpr) => (pure nat : MetaM LExpr))
+  withLocalDeclD `args nats fun args => do
+  withLocalDeclD `r (← mkAppM ``Spec.Method.Reads #[x.term,toExpr first,method,s,c,args,xs,o]) fun r => do
+  withLocalDeclD `i (← mkAppM ``Spec.Sized #[ins,args]) fun i => do
+  withLocalDeclD `j (← mkAppM ``Spec.Sized #[outs,get ``Spec.Outcome.values]) fun j => do
+    let inner ← withLocalDeclsD (numbers argNames) fun as => do
+      let given ← mkListLit nat as.toList
+      let q ← withLocalDeclD `vs nats fun vs => do mkLambdaFVars #[vs] (← mkArrow (← reads given vs) goal)
+      let last ← withLocalDeclsD (numbers outNames) fun rs => do
+        withLocalDeclD `h (← reads given (← mkListLit nat rs.toList)) fun h => do
+          let params := (if first then #[] else #[s]) ++ #[get ``Spec.Outcome.state,c] ++ as ++ #[xs] ++ rs ++
+            #[get ``Spec.Outcome.logs,tidy,far]
+          let said ← mkAppM ``Iff.mp #[mkAppN (.const (x.root ++ name.appendAfter "_says") []) params,h]
+          let ctor := x.root ++ type ++ name
+          let known := (if first then #[] else #[x.view s]) ++ #[after,c,xs] ++ as ++ rs ++ #[get ``Spec.Outcome.logs,said]
+          mkLambdaFVars (rs.push h) (mkAppN (.const ctor []) known)
+      let last ← mkExpectedTypeHint last (← mkAppM ``Spec.Spread #[outs,q])
+      mkLambdaFVars as (← mkAppOptM ``Spec.sized_spread #[outs,get ``Spec.Outcome.values,q,j,last])
+    let q ← withLocalDeclD `vs nats fun vs => do mkLambdaFVars #[vs] (← mkArrow (← reads vs (get ``Spec.Outcome.values)) goal)
+    let inner ← mkExpectedTypeHint inner (← mkAppM ``Spec.Spread #[ins,q])
+    let all ← mkAppOptM ``Spec.sized_spread #[ins,args,q,i,inner]
+    mkLambdaFVars #[args,r,i,j] (mkApp all r)
+
+/-- `created` and `stepped`: every successful creation and every successful call is a case of these types. -/
+def complete (x : Shape) (methods : List (Name × Method)) (pay : Option Method) : TermElabM Unit := do
+  let closed ← computed (mkApp (.const ``Spec.closed []) x.term)
+  prove (x.root ++ `closed) (← inferType closed) closed
+  let closed := Lean.mkConst (x.root ++ `closed)
+  let actsT := mkApp (.const ``List [0]) (.const ``Spec.Act [])
+  let empty := Lean.mkConst ``Spec.State.empty
+  let state (o : LExpr) := mkApp (.const ``Spec.Outcome.state []) o
+  withLocalDeclD `c (.const ``Spec.Ctx []) fun c => withLocalDeclD `xs actsT fun xs =>
+  withLocalDeclD `o (.const ``Spec.Outcome []) fun o => do
+    withLocalDeclD `args nats fun args => do
+      withLocalDeclD `h (← mkAppM ``Spec.Flow.Goes #[← mkAppM ``Spec.create #[x.term,c,args],xs,o]) fun h => do
+        let all ← mkAppM ``Spec.create_far #[h,closed]
+        let far ← mkAppM ``And.left #[← mkAppM ``And.left #[all]]
+        let sizes ← mkAppM ``And.right #[all]
+        let case ← dispatch x `create x.spec.creation .creation `Created empty c xs o (← mkAppM ``Spec.closed_tidy #[closed]) far
+        let reads ← mkAppM ``Iff.mp #[← mkAppOptM ``Spec.create_reads #[x.term,c,args,xs,o],h]
+        let proof := mkAppN case #[args,reads,← mkAppM ``And.left #[sizes],← mkAppM ``And.right #[sizes]]
+        let type := mkAppN (.const (x.root ++ `Created) []) #[c,xs,x.view (state o)]
+        prove (x.root ++ `created) (← mkForallFVars #[c,args,xs,o,h] type) (← mkLambdaFVars #[c,args,xs,o,h] (← mkExpectedTypeHint proof type))
+    withLocalDeclD `s (.const ``Spec.State []) fun s => withLocalDeclD `i (.const ``Spec.Input []) fun i => do
+    withLocalDeclD `valid (← mkAppM ``Spec.Valid #[x.term,s]) fun valid => do
+    withLocalDeclD `h (← mkAppM ``Spec.Flow.Goes #[← mkAppM ``Spec.enter #[x.term,s,c,i],xs,o]) fun h => do
+      let far ← mkAppM ``And.left #[← mkAppM ``Spec.enter_far #[h,closed]]
+      let tidy ← mkAppM ``Spec.Valid.tidy #[valid]
+      let goal := mkAppN (.const (x.root ++ `Step) []) #[x.view s,c,xs,x.view (state o)]
+      let sized (f : Name) (m l : LExpr) : MetaM LExpr := do mkAppM ``Spec.Sized #[← mkAppM ``Spec.flat #[mkApp (.const f []) m],l]
+      let values := mkApp (.const ``Spec.Outcome.values []) o
+      let methodT := Lean.mkConst ``Spec.Method
+      let each ← withLocalDeclD `m methodT fun m => withLocalDeclD `args nats fun args => do
+        let hyps ← mkArrow (← mkAppM ``Spec.Method.Reads #[x.term,toExpr false,m,s,c,args,xs,o])
+          (← mkArrow (← sized ``Spec.Method.inputs m args) (← mkArrow (← sized ``Spec.Method.outputs m values) goal))
+        mkLambdaFVars #[m] (← mkForallFVars #[args] hyps)
+      let mut proof ← mkAppOptM ``Spec.each_nil #[each]
+      for (n,m) in methods.reverse do
+        let case ← dispatch x n m .method `Step s c xs o tidy far
+        proof ← mkAppOptM ``Spec.each_cons #[each,toExpr m,none,← mkExpectedTypeHint case (each.beta #[toExpr m]),proof]
+      let paid ← withLocalDeclD `m methodT fun m => do
+        mkLambdaFVars #[m] (← mkArrow (← mkAppM ``Spec.Method.Reads #[x.term,toExpr false,m,s,c,← mkListLit nat [],xs,o])
+          (← mkArrow (← sized ``Spec.Method.outputs m values) goal))
+      let payment ← match pay with
+        | none => mkAppOptM ``Spec.each_none #[paid]
+        | some m => do
+          let case ← dispatch x `receive m .payment `Step s c xs o tidy far
+          let none_ ← mkListLit nat []
+          let reads ← mkAppM ``Spec.Method.Reads #[x.term,toExpr false,toExpr m,s,c,none_,xs,o]
+          let case ← withLocalDeclD `r reads fun r => do
+            withLocalDeclD `j (← sized ``Spec.Method.outputs (toExpr m) values) fun j => do
+              let fits ← mkExpectedTypeHint (.const ``True.intro []) (← sized ``Spec.Method.inputs (toExpr m) none_)
+              mkLambdaFVars #[r,j] (case.beta #[none_,r,fits,j])
+          mkAppOptM ``Spec.each_some #[paid,toExpr m,← mkExpectedTypeHint case (paid.beta #[toExpr m])]
+      let whole ← mkAppOptM ``Spec.enter_cases #[x.term,c,s,goal,i,xs,o,h,closed,proof,payment]
+      let params := #[s,c,i,xs,o,valid,h]
+      prove (x.root ++ `stepped) (← mkForallFVars params goal) (← mkLambdaFVars params (← mkExpectedTypeHint whole goal))
 
 /-- Different names for the methods, also if some of them differ only in their arguments. -/
 def methodNames (ms : List Method) : List (Name × Method) := Id.run do
@@ -290,11 +411,22 @@ elab "hence_import " name:ident " from " path:str : command => do
   let (spec,joined) ← match Spec.Import.parseFiles files with
     | .ok r => pure r
     | .error (f,line,text) => throwErrorAt path "{f}:{line}: {text}"
+  let every := spec.creation :: spec.methods ++ spec.receive.toList
+  if let some m := every.find? fun m => !m.body.closed spec.tables then
+    throwErrorAt path "line {m.line}: other methods can be called while {m.name} waits for another contract (`during`). \
+      Theorems about such a contract are not supported yet"
   elabCommand (← `(namespace $name))
   let root := (← getCurrNamespace)
   try
     elabCommand (← `(def $(mkIdent `source) : String := $(quote joined.text)))
-    elabCommand (← `(core_spec $(mkIdent `spec) := $(mkIdent `source)))
+    liftTermElabM do
+      let name := root ++ `spec
+      let type := Lean.mkConst ``Core.Spec
+      let value := toExpr spec
+      addAndCompile (.defnDecl {name,levelParams := [],type,value,hints := .regular 0,safety := .safe})
+      enableRealizationsForConst (root ++ `spec)
+    elabCommand (← `(theorem $(mkIdent `parsed) : Spec.parse $(mkIdent `source) = .ok $(mkIdent `spec) :=
+      parses_ok (by native_decide)))
     let fields := spec.tables.toArray.map fun t => (fieldName t.name,t)
     let ids := fields.map fun (n,_) => mkIdent n
     let types ← fields.mapM fun (_,t) => do arrow t.keys.length (← `(Nat))
@@ -325,19 +457,39 @@ elab "hence_import " name:ident " from " path:str : command => do
     liftTermElabM do
       let base := #[`tables,`invariants,`events].map fun n => Lean.mkConst (root ++ n)
       validity x base
-      relation x `create spec.creation true base
-      for (n,m) in methods do relation x n m false base
-    -- one successful call of anybody
+      relation x `create spec.creation .creation base
+      for (n,m) in methods do relation x n m .method base
+      if let some m := spec.receive then relation x `receive m .payment base
+    -- a successful creation, and one successful call of anybody
     let act := mkIdent ``Spec.Act
-    let ctors ← methods.toArray.mapM fun (n,m) => do
+    let case (n : Name) (m : Method) (type : Name) : CommandElabM (TSyntax ``Lean.Parser.Command.ctor) := do
       let (ins,outs) := callNames m
       let (ins,outs) := (ins.map mkIdent,outs.map mkIdent)
       let binders ← (ins ++ outs).mapM fun i => `(bracketedBinder| {$i : Nat})
       let [a,b,c,did,logs] := [`a,`b,`c,`did,`logs].map (mkIdent ·) | unreachable!
-      `(Lean.Parser.Command.ctor| | $(mkIdent n):ident {$a $b : $state} {$c : Spec.Ctx} {$did : List $act} $binders*
-          {$logs : List Spec.Log} ($(mkIdent `h) : $(mkIdent (`_root_ ++ root ++ n)) $a $c $ins* $did $b $outs* $logs) :
-          $(mkIdent `Step) $a $c $did $b)
+      let rel := mkIdent (`_root_ ++ root ++ n)
+      if type == `Created then
+        `(Lean.Parser.Command.ctor| | $(mkIdent n):ident {$b : $state} {$c : Spec.Ctx} {$did : List $act} $binders*
+          {$logs : List Spec.Log} ($(mkIdent `h) : $rel $c $ins* $did $b $outs* $logs) : $(mkIdent type) $c $did $b)
+      else
+        `(Lean.Parser.Command.ctor| | $(mkIdent n):ident {$a $b : $state} {$c : Spec.Ctx} {$did : List $act} $binders*
+          {$logs : List Spec.Log} ($(mkIdent `h) : $rel $a $c $ins* $did $b $outs* $logs) : $(mkIdent type) $a $c $did $b)
+    let ctors ← (methods.toArray ++ (spec.receive.map (`receive,·)).toArray).mapM fun (n,m) => case n m `Step
+    let first ← case `create spec.creation `Created
+    elabCommand (← `(inductive $(mkIdent `Created) : Spec.Ctx → List $act → $state → Prop where $first:ctor))
     elabCommand (← `(inductive $(mkIdent `Step) : $state → Spec.Ctx → List $act → $state → Prop where $ctors*))
+    liftTermElabM <| complete x methods spec.receive
+    let own (n : Name) := mkIdent (`_root_ ++ root ++ n)
+    elabCommand (← `(def $(mkIdent `model) : Spec.Model $(mkIdent `spec) where
+      State := $(own `State)
+      view := $(own `view)
+      Valid := $(own `Valid)
+      Created := $(own `Created)
+      Step := $(own `Step)
+      closed := $(own `closed)
+      valid_iff := $(own `holds_iff)
+      created := $(own `created) _ _ _ _
+      stepped := $(own `stepped) _ _ _ _ _))
   finally
     elabCommand (← `(end $name))
 
