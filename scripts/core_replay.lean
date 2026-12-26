@@ -85,7 +85,6 @@ def failure : Json → Read Failure
     | [.str "invalid"] => return .invalid
     | [.str "text",m] => return .text (← m.getStr?)
     | [.str "error",name,args] => return .error (← name.getStr?) (← nats args)
-    | [.str "invalid"] => return .invalid
     | [.str "passed",s] => return .passed (← data (← s.getStr?))
     | _ => throw "unknown failure"
 
