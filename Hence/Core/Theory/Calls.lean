@@ -405,6 +405,7 @@ def byCalls : TacticM Unit := do
   evalTactic (← `(tactic| obtain ⟨isCtx,$(mkIdent `isMethod),$asked,real,self,$validA,$validB,$step⟩ := $(mkIdent `turn)))
   working "the ways through the methods"
   evalTactic (← `(tactic| each_step $step))
+  let mut told := []
   for way in ← getGoals do
     let name ← way.withContext do
       let mut name := "a call"
@@ -427,7 +428,10 @@ def byCalls : TacticM Unit := do
           | omega
           | (forget_products; simp_all [Spec.moved, Spec.Request.gain, Spec.Reply.confirms, List.forall_mem_append, or_imp, forall_and] <;> first | omega | grind)
           | (simp_all [Spec.moved, Spec.Request.gain, Spec.Reply.confirms, List.forall_mem_append, or_imp, forall_and] <;> first | omega | grind)))) do
-      says := says.push m!"{name}: could not show that this call keeps the statement"
+      -- A method with a choice has several ways, and one line for it is enough.
+      unless told.contains name do
+        told := name :: told
+        says := says.push m!"{name}: could not show that this call keeps the statement"
   unless says.isEmpty do throwError "not proved by induction over the calls\n{failed says}"
   setGoals []
 
