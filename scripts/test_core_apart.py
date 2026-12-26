@@ -85,7 +85,7 @@ for seed in range(1500):
     use = lambda: {(f, ()): r.choice((1, 1, 2)) for f in fields if r.random() < .5}
     print(sorted(map(sorted, groups(fields, [(1, False, use(), use()) for _ in range(3)]))))
 """
-OPEN = dict(line=None, path="", assumptions=[], goal="open")
+OPEN = dict(line=None, path="", assumptions=[], goal="open", reason="condition")
 
 
 class Apart(unittest.TestCase):
@@ -174,6 +174,15 @@ class Apart(unittest.TestCase):
     def test_an_example_against_the_source_ends_the_build(self):
         out, tried, said = self.build(SHARED, [{}, {"goal": "wrong", "example": {"call": []}}])
         self.assertEqual((tried, said), ([True], ""))
+
+    def test_other_places_help_only_a_proof(self):
+        """A missing package, too much gas and a contract that is called need something else, so nothing is proved twice. A row
+        without a reason of its own does not come from Lean."""
+        for row in {"reason": None}, {"reason": "gas"}, {"reason": "unsupported"}, {"reason": "callee"}, {"contract": "Token"}:
+            with self.subTest(row):
+                self.assertEqual(self.build(SHARED, [{"goal": "first"} | row]), ("first", [True], ""))
+        self.assertEqual(self.build(SHARED, [{"goal": "first", "reason": "layout"}], None)[1], [True, False])
+        self.assertEqual(self.build(SHARED, [{"goal": "first", "reason": "gas"}, {}], None)[1], [True, False])
 
     def test_the_layout_does_not_depend_on_the_machine(self):
         self.assertEqual(self.build(SHARED, [{"goal": "first", "short": True}]), ("first", [True], ""))

@@ -1556,10 +1556,12 @@ def written(folder, out, second, text, example):
 
 
 def crowded(out, exc):
-    """Whether a slot for each field can help a proof that stayed open. With an example that breaks a rule the source is wrong,
-    whatever the layout. After a run that lacked time or memory this stays open: the layout must not depend on the machine."""
+    """Whether a slot for each field can help a proof that stayed open. Only Lean leaves a proof open. A package that is missing
+    or too much gas needs something else. With an example that breaks a rule the source is wrong, whatever the layout. After a
+    run that lacked time or memory this stays open: the layout must not depend on the machine."""
     shares = any(len(word) > 1 for family in out.program.families.values() for word in family.words)
-    return shares and not exc.short and not any(row.get("example") for row in exc.open)
+    proofs = any(row.get("reason") in ("condition", "layout") and not row.get("contract") for row in exc.open)
+    return shares and proofs and not exc.short and not any(row.get("example") for row in exc.open)
 
 
 def made(source, folder, limit, callees, first, clock, runs, address, example, scope, apart=False):
