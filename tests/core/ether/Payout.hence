@@ -1,0 +1,16 @@
+// A payment that lets others in. They can pay, take their own share and look, all while the receiver has the ether but the
+// method has not ended.
+contract Payout {
+  entity Member(who: address) { balance: UInt }
+  invariant sum(Member.balance) <= self.balance
+
+  external payable put() { Member(caller).balance += paid }
+  receive() { Member(caller).balance += paid }
+
+  external take(amount: UInt) {
+    Member(caller).balance -= amount
+    send(caller, amount) during any
+  }
+
+  external view share(who: Member) = who.balance
+}

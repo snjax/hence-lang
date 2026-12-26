@@ -31,6 +31,8 @@ RIGHT = {
     "Gifts": (HERE, "budget <= self.balance"),
     # others are inside while a payment is under way
     "Lender": (HERE, "held <= self.balance"),
+    # pays ether and lets others in meanwhile
+    "Payout": (HERE, "sum(Member.balance) <= self.balance"),
     # lends ether during a call and lets the borrower in to repay it
     "Flash": (HERE, "assets - lent <= self.balance"),
 }
@@ -61,6 +63,10 @@ WRONG = {
     "PaysItself": ("Lender", [(LINE, "  external give(to: address, n: UInt) { send(to, n) }\n" + LINE)], {"give(address,uint256)"}),
     # The others see the total before the payment has been booked.
     "BooksLate": ("Lender", [(TAKE, "    require amount <= held\n    call client.got(amount) value amount during (put, owed)\n    held -= amount\n")], {"take(address,uint256)"}),
+    # The receiver comes back before his share is smaller.
+    "PaysFirst": ("Payout", [("    Member(caller).balance -= amount\n    send(caller, amount) during any\n",
+                              "    require amount <= Member(caller).balance\n    send(caller, amount) during any\n    Member(caller).balance -= amount\n")],
+                  {"take(uint256)"}),
     # What was no debt before the call can be gone after it.
     "SurplusLate": ("Lender", [(TAKE, "    let more = self.balance - held\n    call client.got(amount) during (put, owed)\n    send(caller, more)\n")], {"take(address,uint256)"}),
     "PaysAgain": ("Lender", [(TAKE, TAKE + "    call client.got(amount) value amount during (put, owed)\n")], {"take(address,uint256)"}),
