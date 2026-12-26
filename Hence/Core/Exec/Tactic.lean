@@ -4959,6 +4959,21 @@ private def capsLast (find : TacticM Unit) : TacticM Unit := do
     tryCatchRuntimeEx (withTheReader Core.Context (fun c => {c with options := hence.core.caps.set c.options true}) <|
         withCurrHeartbeats find) fun e' => throw (if vain e' then e' else e)
 
+/-- Runs `find`, and once more with words that keep their names while their values are choices if it ends without a
+counterexample, as `cases_` does for a path. At the start of a solver a bound can depend on a word that the code has
+capped or chosen: with the choice written out everywhere, the search for the bound can use up the effort of the path.
+The report is about what the first run left open. -/
+private def namesLast (find : TacticM Unit) : TacticM Unit := do
+  if hence.core.names.get (← getOptions) then return ← find
+  let saved ← saveState
+  let vain (e : Exception) := e.isInterrupt || !e.isRuntime && Blame.hasExample e.toMessageData
+  tryCatchRuntimeEx find fun e => do
+    if vain e then throw e
+    if hence.core.steps.get (← getOptions) then say m!"    ended without names for choices: {e.toMessageData}"
+    saved.restore
+    tryCatchRuntimeEx (withTheReader Core.Context (fun c => {c with options := hence.core.names.set c.options true}) <|
+        withCurrHeartbeats find) fun e' => throw (if vain e' then e' else e)
+
 /-- The same with names for quotients at the end. A round has its own names for what its solver works with. -/
 private def owing (g : MVarId) (shared := false) : TacticM Unit := do
   if Core.Tactic.aboutLoop (← instantiateMVars (← g.getType)) then return ← owes g shared
@@ -4987,7 +5002,7 @@ def arrival (k : Known) (bounds := false) (g : MVarId) : TacticM Unit := do
   let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let some g ← limited k g (rests free) s | return
   let some g ← entries k g (.fvar valid) | return
-  numbersLast g valid s fun g => capsLast <| if bounds then arith g else owing g
+  namesLast <| numbersLast g valid s fun g => capsLast <| if bounds then arith g else owing g
 
 /-- What a function owes at a loop or a join, whatever its arguments are. -/
 def always (k : Known) (g : MVarId) : TacticM Unit := do
