@@ -242,7 +242,7 @@ def graft(tree, new):
     def go(b):
         if id(b) not in done:
             xs = [go(x) if isinstance(x, Block) and b.end[0] != "loop" else x for x in b.end]
-            done[id(b)] = b if all(x is y for x, y in zip(xs, b.end)) else Block(b.pc, b.steps, tuple(xs), b.gas, b.size, b.last, b.asked)
+            done[id(b)] = b if all(x is y for x, y in zip(xs, b.end)) else Block(b.pc, b.steps, tuple(xs), b.gas, b.size, b.last, b.asked, b.marks)
         return done[id(b)]
     return go(tree)
 
@@ -315,7 +315,7 @@ class Rest:
             self.kept = all_
         rest = self.together(tuple(self.targets))
         b, of = self.loop, len(self.points) + sum(n for _, n in self.failed.values())
-        return Block(b.pc, [*b.steps, *(("fails", x, n, of) for x, n in self.failed.values()), *self.lets], ("join", rest), b.gas, b.size, b.last, b.asked)
+        return Block(b.pc, [*b.steps, *(("fails", x, n, of) for x, n in self.failed.values()), *self.lets], ("join", rest), b.gas, b.size, b.last, b.asked, b.marks)
 
     def together(self, bs):
         """One block for what is behind all ends."""

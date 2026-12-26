@@ -13,7 +13,7 @@ from .files import fails, paid, reason
 from .loops import EXACT
 from .memory import Memory, word
 from .term import WORD, mask, op, signed
-from .walk import Block, nodes
+from .walk import Block, nodes, related
 
 ONE = ("callvalue",)
 LOOKS = "extcodesize", "extcodehash"        # whether a contract is there
@@ -198,6 +198,7 @@ class Path:
     def __init__(self, draft, inputs):
         self.draft, self.inputs = draft, inputs     # the head of the arguments: byte -> (name, type)
         self.loads, self.stores, self.exact, self.lines = {}, [], set(), []
+        self.sides = None   # where two ways have met: the condition, and what is known behind each of them
         self.old = {}       # what was read before a call that let others in -> the Gate of this call
         self.said, self.kinds = {}, {}      # a word that a loop or a choice leaves -> its name, its type
         self.positive, self.small = set(), {}       # what is not zero, and how many bits a word has at most
@@ -209,16 +210,24 @@ class Path:
         p.loads, p.stores, p.exact, p.positive, p.small = dict(self.loads), list(self.stores), set(self.exact), set(self.positive), dict(self.small)
         return p
 
-    def merged(self, paths, anew=False):
-        """What is known where these ways out of this path come together, or None if they have left different things behind. ANEW if the
-        block there says again what they have written."""
+    def merged(self, paths, place=None):
+        """What is known where these ways out of this path come together at the block PLACE, or None if they have left different things
+        behind. That is no hindrance for a slot that this block writes itself before it looks at it, as in meet.py."""
         first, p = paths[0], self.copy()
         for q in paths:
-            if (not anew and dict(q.stores) != dict(first.stores) or q.old.keys() != self.old.keys() or any(q.old[x] is not self.old[x] for x in q.old)
+            if (q.old.keys() != self.old.keys() or any(q.old[x] is not self.old[x] for x in q.old)
                     or q.answers != self.answers or any(q.loads.get(x, v) != v for x, v in first.loads.items())):
                 return None
             p.loads |= q.loads
-        p.stores = list(self.stores if anew else first.stores)
+        contents, anew = [dict(q.stores) for q in paths], set()
+        for x in place.steps if place else ():
+            if x[0] == "store":
+                anew.add(x[2])
+            elif x[0] == "call" or x[0] == "read" and x[2][0] == "load" and not x[3:] and any(related(x[2][2], s) for c in contents for s in c if s not in anew and any(d.get(s) != c[s] for d in contents)):
+                break
+        if any(c.get(s) != d.get(s) for c in contents for d in contents for s in {*c, *d} - anew):
+            return None
+        p.stores = [(s, v) for s, v in first.stores if s not in anew or all(c.get(s) == contents[0][s] for c in contents)]
         p.exact, p.positive = (set.intersection(*(getattr(q, k) for q in paths)) for k in ("exact", "positive"))
         p.small = {x: max(q.small[x] for q in paths) for x in first.small if all(x in q.small for q in paths)}
         p.sizes = {x: (min(q.sizes[x][0] for q in paths), max(q.sizes[x][1] for q in paths)) for x in first.sizes if all(x in q.sizes for q in paths)}
@@ -443,9 +452,11 @@ class Path:
                 parts = [("" if signed(n) > 0 else "-", self.say(t), abs(signed(n))) for t, n in x[2]]
                 up = [f"{s}" if n == 1 else f"{plain(n)} * {s}" for g, s, n in parts if not g] + ([plain(signed(x[1]))] if signed(x[1]) > 0 else [])
                 down = [f"{s}" if n == 1 else f"{plain(n)} * {s}" for g, s, n in parts if g] + ([plain(-signed(x[1]))] if signed(x[1]) < 0 else [])
-                if len(down) > 1 or any("*" in d for d in down):
+                most = sum(-signed(n) for _, n in x[2] if signed(n) < 0) + (signed(x[1]) < 0)
+                if most > 9:
                     raise Unsaid(f"the word {term.show(x)}")
-                return "((" + " - ".join([" + ".join([*(["2^256"] if down else []), *up]), *down]) + ") % 2^256)"
+                more = ["2^256" if most == 1 else f"{most} * 2^256"] if down else []
+                return "((" + " - ".join([" + ".join([*more, *up]), *down]) + ") % 2^256)"
             case "addmod" | "mulmod":
                 a, b, m = (self.say(y) for y in x[1:])
                 text = f"({a} {'+' if k == 'addmod' else '*'} {b}) % {m}"
@@ -516,7 +527,10 @@ class Path:
             less = f"(if {half[0]} then ({b} < 2^255 || {a} < {b}) else ({b} < 2^255 && {a} < {b}))"
             return less if truth else f"!{less}"
         if k == "lt":
-            if (w := self.wraps(c)) is not None:
+            w = self.wraps(c)
+            if w is None and isinstance(x := c[1], tuple) and x[0] == "sum" and signed(x[1]) < 0 and any(signed(n) < 0 for _, n in x[2]):
+                w = self.wraps(meet.forms(c)[-1])
+            if w is not None:
                 up, a, b = w
                 return f"{self.say(a)} {'+' if up else '<'} {self.say(b)}" + (f" {'>=' if truth else '<'} 2^256" if up else "") if up or truth else \
                     f"{self.say(a)} >= {self.say(b)}"
@@ -896,7 +910,7 @@ class Draft:
                     x = None if e[0] in ("revert", "invalid") else []
                 self.behind[id(b)] = x
             return self.behind[id(b)]
-        first, *rest = (after(b) for b in ways)
+        first, *rest = (None if after(b) is None else [b, *after(b)] for b in ways)
         return next((x for x in first or () if all(any(x is y for y in r or ()) for r in rest)), None)
 
     def block(self, b, p, pad, until=None, reached=None):
@@ -953,10 +967,12 @@ class Draft:
                     q.learn(c, True)
                     r.learn(c, False)
                     if id(b) not in self.parted and (place := self.meeting(yes, no)) is not None:
-                        there = []
-                        left, right = self.block(yes, q, pad+"  ", place, there), self.block(no, r, pad+"  ", place, there)
-                        if there and (both := p.merged(there, place.steps[:1] and place.steps[0][0] == "meet")):
+                        there = [], []
+                        left, right = self.block(yes, q, pad+"  ", place, there[0]), self.block(no, r, pad+"  ", place, there[1])
+                        if (all_ := there[0]+there[1]) and (both := p.merged(all_, place)):
                             out += choice(p, c, left, right, pad)
+                            # What each way knows makes its values shorter.
+                            both.sides = c, *(p.merged(x, place) if x else None for x in there)
                             b, p = place, both
                             continue
                         self.parted.add(id(b))      # not again, or the work would double with every condition around this one
@@ -975,7 +991,11 @@ class Draft:
         new, kinds = ("left", x[1]), {p.type(y) for y in (a, b) if y}
         p.kinds[new] = kinds.pop() if len(kinds) == 1 else "number"
         p.small[new] = max(p.width(a), p.width(b))
-        one, two = (p.number(y) if isinstance(y, tuple) and y[0] in EXACT else p.say(y, p.kinds[new]) for y in (a, b))
+        ways = p.sides[1:] if p.sides and p.sides[0] == c else (None, None)
+        for q in ways:
+            if q:
+                q.said, q.kinds = q.said | p.said, q.kinds | p.kinds
+        one, two = (q.number(y) if isinstance(y, tuple) and y[0] in EXACT else q.say(y, p.kinds[new]) for y, q in ((a, ways[0] or p), (b, ways[1] or p)))
         if one == two:
             p.said[new] = one
             return
@@ -992,7 +1012,7 @@ class Draft:
     def steps(self, b, p, pad, out):
         for x in b.steps:
             if x[0] == "read" and x[2][0] == "load":
-                p.loads[x[2]] = tuple(p.stores)
+                p.loads[x[2]] = tuple(y for y in p.stores if related(x[2][2], y[0]))
             elif x[0] == "store":
                 p.stores.append((x[2], x[3]))
             elif x[0] == "log":
@@ -1196,6 +1216,12 @@ class Draft:
                 continue
             up = term.total(c if signed(c) > 0 else 0, {y: k for y, k in parts.items() if signed(k) > 0})
             down = term.total(-signed(c) if signed(c) < 0 else 0, {y: -signed(k) for y, k in parts.items() if signed(k) < 0})
+            if up and down:         # each line has to hold by itself, so this is one line
+                if isinstance(d, tuple) and d[0] == "sum" and (text := p.sum(d)):
+                    return [f"{pad}{name} += {text}"]
+                if isinstance(e := op("sub", 0, d), tuple) and e[0] == "sum" and (text := p.sum(e)):
+                    return [f"{pad}{name} -= {text}"]
+                return [f"{pad}{name} = {p.sum(new) or f'{name} + {p.say(up)} - {p.say(down)}'}"]
             return [f"{pad}{name} += {p.say(up)}"]*(up != 0) + [f"{pad}{name} -= {p.say(down)}"]*(down != 0)
         return [f"{pad}{name} = {p.say(new, kind(t['type']))}"]
 

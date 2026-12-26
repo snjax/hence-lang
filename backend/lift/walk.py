@@ -101,6 +101,7 @@ class Block:
     asked: list = field(default_factory=list, repr=False)       # what was known here and made a difference: conditions, values of slots, what was warm
     marks: list = field(default_factory=list, repr=False)       # the jump targets inside, where another path may join
     done: bool = False
+    begin: tuple = ()   # for meet.py: ((place in the stack or the memory, its word), ...) at the beginning
 
 
 @dataclass

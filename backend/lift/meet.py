@@ -6,6 +6,7 @@ of each condition for the first place of the code that they share, and compares 
 ways lead to one block, which begins with
 
     ("meet",)                               the block has all that was written since the condition
+    ("read", pc, word, "before")            the word is what the slot had before the condition, or before what this block wrote so far
     ("let", n, ("either", c, a, b), "")     ("left", n) is A if C holds and B otherwise
 
 These are no differences:
@@ -14,6 +15,7 @@ These are no differences:
 - One way has written a slot that the other one has not. Then both write it, the other one with the value that was there.
 - One way makes a test whose end the other one knows. Then both make it, and only one of them can go wrong there.
 """
+import collections
 import itertools
 
 from . import term
@@ -31,11 +33,38 @@ WRITES = "store", "tstore"
 
 def shorter(tree):
     """The same tree, where ways meet again that only differ in values."""
-    count = itertools.count(FIRST)
+    count, tree = itertools.count(FIRST), cut(tree)
     for _ in range(2):      # a slot can depend on what stands in another one
         tree = again(tree, count)
     names = {}
     return Meet(valued(tree, names), count, names).tree
+
+
+def cut(tree):
+    """The tree with a block of its own for each place of the code that several blocks run through."""
+    order = forward(tree)
+    often, done = collections.Counter(m.state.pc for b in order for m in b.marks), {}
+    for b in reversed(order):
+        end = tuple(done[id(x)] if isinstance(x, Block) else x for x in b.end)
+        marks = sorted((m for m in b.marks if often[m.state.pc] > 1), key=lambda m: (m.steps, m.asked, m.gas))
+        to, asked, gas = len(b.steps), len(b.asked), b.gas
+        for m in reversed(marks):
+            end = "join", Block(m.state.pc, b.steps[m.steps:to], end, gas-m.gas, b.size, b.last, b.asked[m.asked:asked], begin=begin(m.state))
+            to, asked, gas = m.steps, m.asked, m.gas
+        done[id(b)] = Block(b.pc, b.steps[:to], end, gas, b.size, b.last, b.asked[:asked])
+    return done[id(tree)]
+
+
+def begin(s):
+    """The words of the stack and of the memory."""
+    out = [(i, x) for i, x in enumerate(s.stack)]
+    for base, area in s.memory.areas.items():
+        for at, p in area.items():
+            if isinstance(p, bytes):
+                out += [((base, at+i), int.from_bytes(p[i:i+32], "big")) for i in range(0, len(p)-31, 32)]
+            elif p[0] == "word" and p[2:] == (0, 32):
+                out.append(((base, at), p[1]))
+    return tuple(out)
 
 
 # --- Names -------------------------------------------------------------------------
@@ -62,7 +91,7 @@ def changes(x):
 def again(tree, count):
     """The tree with one name for a word that is read again and has not changed since, as after a loop, and with different names for
     different contents. The same instruction can read a slot before a change on one path and behind it on another one."""
-    begin = {id(tree): (frozenset(), None, {})}     # what was written since the last call, this call, and word -> the group of its reads
+    at = {id(tree): (frozenset(), None, {})}     # what was written since the last call, this call, and word -> the group of its reads
     above, keys, reads, order = [], [], {}, forward(tree)
 
     def top(g):
@@ -70,7 +99,7 @@ def again(tree, count):
             above[g] = g = above[above[g]]
         return g
     for b in order:
-        written, call, now = begin[id(b)]
+        written, call, now = at[id(b)]
         now = dict(now)
         for i, x in enumerate(b.steps):
             if x[0] in WRITES:
@@ -83,28 +112,30 @@ def again(tree, count):
                 above.append(len(above))
                 keys.append({(r, written, call) if any(related(r[2], s) for s in written) else (r[0], r[2], call)})
         for x in ways(b):
-            if id(x) not in begin:
-                begin[id(x)] = written, call, dict(now)
+            if id(x) not in at:
+                at[id(x)] = written, call, dict(now)
                 continue
-            old, _, there = begin[id(x)]
+            old, _, there = at[id(x)]
             for r, g in now.items():
                 if (m := there.setdefault(r, g)) != g and (g := top(g)) != (m := top(m)):
                     above[g] = m
                     keys[m] = keys[m] | keys[g]
-            begin[id(x)] = old | written, call, there
+            at[id(x)] = old | written, call, there
     names, done = {}, {}
 
     def name(r, g):
         g = top(g)
         return r[0], names.setdefault(next(iter(keys[g])) if len(keys[g]) == 1 else g, next(count)), r[2]
     for b in reversed(order):
-        now, steps = Names({r: name(r, g) for r, g in begin[id(b)][2].items()}), []
+        now, steps = Names({r: name(r, g) for r, g in at[id(b)][2].items()}), []
+        start = swap(b.begin, now)
         for i, x in enumerate(b.steps):
             if (id(b), i) in reads:
                 now[x[2]] = name(x[2], reads[id(b), i])
             steps.append(swap(x, now))
         asked = [("fact", swap(x[1], now), x[2]) for x in b.asked if x[0] == "fact"]
-        done[id(b)] = Block(b.pc, steps, ended(tuple(done[id(x)] if isinstance(x, Block) else swap(x, now) for x in b.end)), b.gas, b.size, b.last, asked)
+        done[id(b)] = Block(b.pc, steps, ended(tuple(done[id(x)] if isinstance(x, Block) else swap(x, now) for x in b.end)), b.gas, b.size, b.last, asked,
+                             begin=start)
     return done[id(tree)]
 
 
@@ -118,7 +149,8 @@ def valued(tree, names):
     for b in reversed(order):
         steps = [("let", new["left", x[1]][1], value(x[2], new), x[3]) if x[0] == "let" and x[2] is not None else swap(x, new) for x in b.steps]
         asked = [("fact", swap(x[1], new), x[2]) for x in b.asked if x[0] == "fact"]
-        done[id(b)] = Block(b.pc, steps, ended(tuple(done[id(x)] if isinstance(x, Block) else swap(x, new) for x in b.end)), b.gas, b.size, b.last, asked)
+        done[id(b)] = Block(b.pc, steps, ended(tuple(done[id(x)] if isinstance(x, Block) else swap(x, new) for x in b.end)), b.gas, b.size, b.last, asked,
+                             begin=swap(b.begin, new))
     return done[id(tree)]
 
 
@@ -184,12 +216,47 @@ def ended(e):
 def copy(b, change):
     """The block with other ones behind it, or itself."""
     xs = [change(x) if isinstance(x, Block) else x for x in b.end]
-    return b if all(x is y for x, y in zip(xs, b.end)) else Block(b.pc, b.steps, tuple(xs), b.gas, b.size, b.last, b.asked)
+    return b if all(x is y for x, y in zip(xs, b.end)) else Block(b.pc, b.steps, tuple(xs), b.gas, b.size, b.last, b.asked, begin=b.begin)
+
+
+def holds(tree):
+    """For each block what is known about the storage at its end: (load or tload, slot) -> a word that was read there or written, the last
+    call, and what was written since. And the words for slots without a change since a call: (load or tload, slot, call) -> word."""
+    at, words = {id(tree): ({}, None, frozenset())}, {}
+    for b in forward(tree):
+        now, call, written = at[id(b)]
+        now = dict(now)
+        for x in b.steps:
+            if x[0] in WRITES:
+                k = "load" if x[0] == "store" else "tload"
+                now = {s: v for s, v in now.items() if s[0] != k or not related(s[1], x[2])} | {(k, x[2]): x[3]}
+                written |= {(k, x[2])}
+            elif changes(x):
+                now, call, written = {}, x[2], frozenset()
+            elif x[0] == "read" and x[2][0] in LOADS:
+                now.setdefault((x[2][0], x[2][2]), x[2])
+                if untouched(x[2][0], x[2][2], written):
+                    words.setdefault((x[2][0], x[2][2], call), x[2])
+        at[id(b)] = now, call, written
+        for x in ways(b):
+            old = at.get(id(x))
+            at[id(x)] = ({k: v for k, v in old[0].items() if now.get(k) == v}, call, old[2] | written) if old else at[id(b)]
+    return at, words
+
+
+def untouched(kind, slot, written):
+    return not any(k == kind and related(slot, s) for k, s in written)
+
+
+def depth(b):
+    """The number of words on the stack at the beginning."""
+    return sum(isinstance(k, int) for k, _ in b.begin)
 
 
 class Meet:
     def __init__(self, tree, count, names):
         self.count, self.names, self.done, self.chains, self.failing = count, names, {}, {}, {}
+        self.holds, self.words = holds(tree)
         self.simple = {}        # id -> (a block whose ways meet, the block before that)
         self.tree = self.settled(self.go(tree))
 
@@ -197,7 +264,7 @@ class Meet:
         """The block with everything behind it."""
         if id(b) not in self.done:
             out = copy(b, self.go)
-            self.done[id(b)] = b, self.meeting(out) if out.end[0] == "if" else out     # B stays alive, so its id stays its own
+            self.done[id(b)] = b, self.meeting(out, self.holds[id(b)]) if out.end[0] == "if" else out     # B stays alive, so its id stays its own
         return self.done[id(b)][1]
 
     def fails(self, b):
@@ -217,7 +284,8 @@ class Meet:
             self.chains[id(b)] = b, [b, *(x or ())]
         return self.chains[id(b)][1]
 
-    def meeting(self, b):
+    def meeting(self, b, holds):
+        """B, whose ways meet if they can. HOLDS is what the storage is known to have at its end."""
         c, yes, no = b.end[1:4]
         if self.fails(yes) or self.fails(no):
             return b
@@ -228,16 +296,18 @@ class Meet:
             return xs[:next((i+1 for i, x in enumerate(xs) if x is there), len(xs))]
         for x in until(left):
             for y in until(right):
-                if x.pc == y.pc and (one := self.prefix(yes, x)) and (two := self.prefix(no, y)):
+                if x.pc == y.pc and depth(x) == depth(y) and (one := self.prefix(yes, x)) and (two := self.prefix(no, y)):
                     if x is y and [z[2:] for z in one[0]] == [z[2:] for z in two[0]]:
                         return b        # they meet already
                     try:
-                        new = Pair(self, c, x, y, one, two)
+                        new = Pair(self, c, x, y, one, two, holds)
                     except Several:
+                        continue
+                    if new.lets and lengths(c):
                         continue
                     simple = not new.used and self.plain(x) and self.plain(y)
                     new = new.block
-                    out = Block(b.pc, b.steps, ("if", c, self.until(yes, x, new), self.until(no, y, new), *b.end[4:]), b.gas, b.size, b.last, b.asked)
+                    out = Block(b.pc, b.steps, ("if", c, self.until(yes, x, new), self.until(no, y, new), *b.end[4:]), b.gas, b.size, b.last, b.asked, begin=b.begin)
                     if simple:
                         self.simple[id(out)] = out, b
                     return out
@@ -304,31 +374,73 @@ def kind(x):
     return x and ("read" if x[0] == "read" and x[2][0] in LOOKS else "write" if x[0] in WRITES else "name" if x[0] in ("let", "meet") else "other")
 
 
-class Pair:
-    """One block for two that only differ in values. ONE and TWO are what `prefix` says about the ways to them."""
+def forms(c):
+    """The ways to write a test. That X + Z leaves the words is `X + Z < X` as well as `2^256 - 1 - Z < X`."""
+    if c[0] != "lt" or not isinstance(c[2], tuple):
+        return [c]
+    return [c, ("lt", term.add(c[2], term.add(term.MAX, c[1], -1)), c[2])]
 
-    def __init__(self, owner, c, x, y, one, two):
-        self.owner, self.c, self.new = owner, c, {}
+
+def lengths(c):
+    """Whether a condition is about something that no specification speaks of."""
+    return isinstance(c, tuple) and (c[0] in ("replysize", "calldatasize", "returndatasize", "gas", "codesize") or any(map(lengths, c[1:])))
+
+
+def alike(c, a, b):
+    """The value that is A if C holds and B otherwise, if one of them is right for both: `x*y` for `y != 0` and 0 otherwise."""
+    if c[0] == "eq":
+        for x, y in ((c[1], c[2]), (c[2], c[1])):
+            if isinstance(x, tuple) and swap(b, new := Names({x: y})) == swap(a, new):
+                return b
+    if isinstance(a, tuple) and swap(a, Names({c: 0})) == b:
+        return a
+    return None
+
+
+class Pair:
+    """One block for two that only differ in values. ONE and TWO are what `prefix` says about the ways to them, and HOLDS is what the
+    storage has where these ways begin."""
+
+    def __init__(self, owner, c, x, y, one, two, holds):
+        self.owner, self.c, self.new, self.holds = owner, c, {}, holds
         self.before = {z[1]: z for z in (*one[2], *two[2])}
         self.named = dict(self.before)
+        # The same places of the stack and the memory have the values that belong to each other.
+        there = dict(y.begin)
+        pairs = [(a, there[k]) for k, a in x.begin if there.get(k, a) != a]
         x, y = (Block(b.pc, [*w, *b.steps], b.end, b.gas, b.size, b.last, b.asked) if w else b for b, (w, _, _) in ((x, one), (y, two)))
         self.different, self.lets, self.rank, self.keep = {}, [], {}, [x, y]
         self.used = False       # whether a value that is different matters for more than the content of its slot
         for self.writing in (False, True):      # the first time only collects what is different
-            self.read = [{(r[0], r[2], None): r for r in reversed(reads)} for _, reads, _ in (one, two)]
+            self.read = [{(r[0], r[2], None): r for r in reversed(reads)} | {(*k, None): v for k, v in holds[0].items()} for _, reads, _ in (one, two)]
             self.alias = Names(), Names({r: self.read[0][k] for k, r in self.read[1].items() if self.read[0].get(k, r) != r})
-            self.behind, self.same, self.blocks = {}, {}, {}
+            self.joined = {}        # (side, id of a block that begins with "meet") -> the block for both
+            self.behind, self.same, self.blocks, self.across, self.unclear, self.twins = {}, {}, {}, (Names(), Names()), set(), set()
+            for p in pairs:
+                self.belong(*p)
             rest = self.together(x, y, ({}, {}), None)
             if not self.writing:
-                self.rank = {k: i for i, k in enumerate(sorted(self.different, key=lambda k: (len(repr(k)), repr(k))))}
+                self.rank = {k: i for i, k in enumerate(sorted(dict.fromkeys((*self.different, *pairs)), key=lambda k: (len(repr(k)), repr(k))))}
                 if sum(self.split(k) is None for k in self.different) > NAMES:
                     raise Several
+        if len(self.lets) > NAMES:
+            raise Several
         first = self.needed(rest)
         self.block = Block(rest.pc, [("meet",), *self.placed(first, [x for x in rest.steps if x not in first])], rest.end, rest.gas, rest.size, rest.last, rest.asked)
 
+    def belong(self, a, b):
+        """A is in one way what B is in the other one."""
+        self.twins.add((a, b))
+        for i, (x, y) in enumerate(((a, b), (b, a))):
+            if isinstance(x, tuple) and (i, x) not in self.unclear and self.across[i].get(x, y) != y:
+                self.unclear.add((i, x))
+                self.across[i][x] = x       # it is two things there
+            elif isinstance(x, tuple) and (i, x) not in self.unclear and x != y:
+                self.across[i][x] = y
+
     def placed(self, first, steps):
         """The steps with the values that the ways leave. One that needs what this block reads behind a write stands behind that read."""
-        late, out = set(self.behind.values()), [*first]
+        late, out = {*self.behind.values(), *(x[2] for x in steps if x[0] == "read")}, [*first]
         todo = [(x, {r for r in late if mentions(x[2], {r})}) for x in self.lets]
         for x in [None, *steps]:
             if x is not None:
@@ -390,26 +502,43 @@ class Pair:
             c, d = (self.old(z[1], k) if z[0] == "if" else None for k, z in enumerate((e, f)))
             if c == d or (c, d)[i] is None:
                 return None
+            if isinstance(n := swap((e, f)[i][1], self.across[i]), int):       # constants decide it there
+                return bool(n)
             return next((bool(z[2]) for z in asked[1-i] if z[0] == "fact" and self.old(z[1], 1-i) == (c, d)[i]), None)
         out = self.blocks[key] = Block(x.pc, [], (), x.gas, x.size, last[0].last, asked[0]+asked[1])
+        for i, line in enumerate(lines):
+            for z in line:
+                if z.steps[:1] == [("meet",)]:
+                    self.joined.setdefault((i, id(z)), out)
+                if any(kind(s) not in ("read", "name") for s in z.steps):
+                    break
         out.steps, at, state, call = self.steps(*steps, state, call, extra)
-        rest = [Block(z.pc, zs[i:], z.end, 0, z.size, z.last, q) for z, zs, i, q in zip(last, steps, at, asked)]
+        rest = []
+        for line, i in zip(lines, at):      # it keeps its joins, and what was known in front of it
+            known = []
+            while line[1:] and i > len(line[0].steps):
+                i -= len(line[0].steps)
+                known += line.pop(0).asked
+            z = line[0]
+            rest.append(Block(z.pc, z.steps[i:], z.end, 0, z.size, z.last, known+z.asked))
         self.keep += rest       # their ids stay their own
         for i in range(2):
-            if not rest[i].steps and (known := extra(i)) is not None:
+            if at[i] == len(steps[i]) and (known := extra(i)) is not None:
                 yes, no = last[i].end[2:4]
                 go = yes if known else no
                 both = self.together(*((go, rest[1]) if i == 0 else (rest[0], go)), state, call)
                 out.end = "if", self.old(last[i].end[1], i), both if known else self.alone(yes, i), self.alone(no, i) if known else both, *last[i].end[4:]
                 out.end = ended(out.end)
                 return out
-        if rest[0].steps or rest[1].steps or e[0] != f[0] or len(e) != len(f):
+        if at != [len(z) for z in steps] or e[0] != f[0] or len(e) != len(f):
             raise Several
         if e[0] == "if":
-            c = self.term(e[1], f[1])
+            a, b, *turned = self.tests(e[1], f[1])
+            c = self.term(a, b)
             if isinstance(c, int):
                 raise Several
-            out.end = "if", c, self.together(e[2], f[2], state, call), self.together(e[3], f[3], state, call), *e[4:]
+            ones, others = (z[3:1:-1] if t else z[2:4] for z, t in zip((e, f), turned))
+            out.end = "if", c, *(self.together(x, y, state, call) for x, y in zip(ones, others)), *e[4:]
         elif e[0] == "join":
             out.end = "join", self.together(e[1], f[1], state, call)
         elif e[0] in ("return", "revert"):
@@ -420,16 +549,39 @@ class Pair:
             out.end = e[0], *(self.any(a, b) for a, b in zip(e[1:], f[1:]))
         return out
 
+    def tests(self, a, b):
+        """Two tests in one form, and for each one whether it had to be turned around for that. With a number in it a test can look
+        different: `9 < x` is `not x < 10`."""
+        if a[0] == b[0] == "lt" and all(isinstance(z[2], int) and z[2] for z in (a, b)) and a[2] != b[2]:
+            x, y = a[2], b[2]
+            if (x, y) not in self.twins and (x-1, y-1) in self.twins:
+                return ("lt", x-1, a[1]), ("lt", y-1, b[1]), True, True
+        for i, (x, y) in enumerate(((a, b), (b, a))):
+            if y[0] not in PLAIN:
+                continue
+            z = (y[0], *(swap(t, self.across[1-i]) for t in y[1:]))        # Y with the values of the other way
+            n = term.op(*z)
+            if n == x:
+                break
+            if n == term.op("iszero", x):
+                return (z, y, True, False) if i == 0 else (y, z, False, True)
+            if isinstance(n, tuple) and x[0] == n[0] == "lt" and any(x[1] == m[2] and x[2] == term.add(m[1], 1) for m in forms(n)):
+                w = "lt", term.add(x[2], 1, -1), x[1]
+                return (w, y, True, False) if i == 0 else (y, w, False, True)
+        return a, b, False, False
+
     def alone(self, b, side):
-        """What only one way can reach."""
+        """What only one way can reach. A place where its own ways meet can be there for both already."""
         done = {}
 
         def go(b):
+            if (side, id(b)) in self.joined:
+                return self.joined[side, id(b)]
             if id(b) not in done:
                 done[id(b)] = Block(b.pc, [self.old(x, side) for x in b.steps], ended(tuple(go(x) if isinstance(x, Block) else self.old(x, side) for x in b.end)),
                                     b.gas, b.size, b.last, b.asked)
             return done[id(b)]
-        return go(b) if self.alias[side] else b
+        return go(b)
 
     def steps(self, xs, ys, state, call, extra):
         """Both lists of steps as one, how far each one went, and the state then. A read is no difference, and what only one way writes,
@@ -442,6 +594,9 @@ class Pair:
         def read(x, side):
             """The read X, with the name that the word has already if it was read or written before."""
             r = x[2]
+            if x[3:]:       # a value from before the condition, under its name
+                out.append(self.old(x, side))
+                return
             if r[0] not in LOADS:
                 if r not in [z[2] for z in out if z[0] == "read"]:
                     out.append(x)
@@ -457,6 +612,8 @@ class Pair:
                 self.read[side][k] = known
             if new or touched and known not in [z[2] for z in out if z[0] == "read"]:
                 out.append((*x[:2], known))
+            if (z := ("store" if r[0] == "load" else "tstore", k[1])) in state[side]:
+                self.belong(*((r, state[1][z]) if side == 0 else (state[0][z], r)))
             if known != r:
                 self.alias[side][r] = known
 
@@ -470,9 +627,11 @@ class Pair:
                 other = None if touched else self.read[1-side].get(r) or self.read[side].get(r)
                 if other is None:
                     if k not in self.new:
-                        self.new[k] = r[0], next(self.owner.count), k[1]
+                        self.new[k] = word = r[0], next(self.owner.count), k[1]
+                        if not touched and (call or untouched(*r[:2], self.holds[2])):
+                            self.new[k] = self.owner.words.setdefault((*r[:2], call or self.holds[1]), word)
                     other = self.new[k]
-                    out.append(("read", x[1], other))
+                    out.append(("read", x[1], other, "before"))
             state[side][k], state[1-side][k] = mine, other
             out.append((x[0], x[1], k[1], self.content(mine, other) if side == 0 else self.content(other, mine)))
 
@@ -490,13 +649,18 @@ class Pair:
             return False
         while True:
             x, y = head(0), head(1)
-            if kind(x) == kind(y) == "name" and x[0] == y[0]:
+            if ("meet",) in (x, y) and not out:     # what the other one has written is in STATE
+                out.append(("meet",))
+            if kind(x) == kind(y) == "name" and x[0] == y[0] == "let":
                 try:
                     out.append(self.step(x, y))
                     at[0], at[1] = at[0]+1, at[1]+1
                     continue
                 except Several:
                     pass
+            if x == y == ("meet",):
+                at[0], at[1] = at[0]+1, at[1]+1
+                continue
             if "name" in (kind(x), kind(y)):        # a name is no difference
                 side = 0 if kind(x) == "name" else 1
                 if (z := head(side))[0] == "let":
@@ -550,8 +714,9 @@ class Pair:
             e = None if x[2] is None else self.expression(x[2], y[2])
             n = 0 if not self.writing else next(self.owner.count) if e is None else self.name(e)[1]
             self.same[("left", x[1]), ("left", y[1])] = "left", n
+            self.belong(("left", x[1]), ("left", y[1]))
             return "let", n, e, x[3]
-        if x[0] in ("fails", "meet"):
+        if x[0] == "fails":
             return x
         if x[0] == "log":
             if len(x[2]) != len(y[2]):
@@ -643,10 +808,10 @@ class Pair:
     def split(self, pair, below=None):
         """The term made of shorter ones, if each difference in it is a value of its own elsewhere, and BELOW a rank. Otherwise None."""
         a, b = pair
-        if pair in self.same and self.writing:
+        if pair in self.same:
             return self.same[pair]
-        if not isinstance(a, tuple) or not isinstance(b, tuple):
-            return None
+        if (z := alike(self.c, a, b)) is not None:
+            return z
         rank = min(self.rank.get(pair, len(self.rank)), len(self.rank) if below is None else below)
 
         def known(x, y):
@@ -657,19 +822,22 @@ class Pair:
                 return x
             if known(x, y):
                 return self.term(x, y) if self.writing else x
-            return self.split((x, y), rank) if isinstance(x, tuple) and isinstance(y, tuple) and (x, y) != pair and (x, y) not in self.rank else None
-        if "sum" in (a[0], b[0]):
+            return self.split((x, y), rank) if (x, y) != pair and (x, y) not in self.rank else None
+        if any(isinstance(z, tuple) and z[0] == "sum" for z in pair) or isinstance(a, int) and isinstance(b, int):
             shared, x, y = common(a, b)
             if (x, y) != pair and (new := part(x, y)) is not None:
                 return term.add(shared, new)
-            for k, m in self.rank:         # the sum of two values that are there
-                if known(k, m) and all(isinstance(z, int) or z[0] not in term.TRUTH for z in (x, y, k, m)):
-                    rest = term.add(x, k, -1), term.add(y, m, -1)
-                    if rest[0] == rest[1] or known(*rest):
-                        return term.add(shared, term.add(self.term(k, m), self.term(*rest)) if self.writing else x)
+            numbers = [z for z in self.rank if known(*z) and all(isinstance(w, int) or w[0] not in term.TRUTH for w in z)]
+            for sign, (k, m) in itertools.product((1, -1), numbers):        # as far apart as two values that are there
+                if term.add(a, b, -1) == term.scale(term.add(k, m, -1), sign):
+                    return term.add(a, term.add(self.term(k, m), k, -1), sign) if self.writing else a
+            for sign, (k, m) in itertools.product((1, -1), numbers):        # the sum of two values that are there, or their difference
+                if known(*(rest := (term.add(x, k, -sign), term.add(y, m, -sign)))):
+                    return term.add(shared, term.add(self.term(*rest), self.term(k, m), sign)) if self.writing else a
             return None
-        if a[0] == b[0] and len(a) == len(b) and a[0] in (*term.TRUTH, "mul", "div", "mod", "and", "or", "shr", "shl"):
-            new = [part(x, y) for x, y in zip(a[1:], b[1:])]
-            if None not in new:
-                return term.op(a[0], *new)
+        if isinstance(a, tuple) and isinstance(b, tuple) and a[0] == b[0] and len(a) == len(b) and a[0] in (*term.TRUTH, "mul", "div", "mod", "and", "or", "shr", "shl"):
+            for x, y in itertools.product(forms(a), forms(b)):
+                new = [part(z, w) for z, w in zip(x[1:], y[1:])]
+                if None not in new:
+                    return term.op(a[0], *new)
         return None
