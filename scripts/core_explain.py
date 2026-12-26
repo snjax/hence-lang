@@ -56,6 +56,19 @@ def closer(row):
     yield "That is only a hint, because the contract would refuse this one value more. A `require` that keeps the limit has to change too."
 
 
+def engraved(found):
+    """The fields that the constructor writes into the code, and where the code on the chain differs from the file."""
+    at = {}
+    for x in found["places"]:
+        at.setdefault((x["field"], x["contract"], x["length"]), []).append(str(x["start"]))
+    yield "The code on the chain has their values where runtime.hex has zeros or ends, so it is not that file and has another hash."
+    for (field, contract, n), starts in at.items():
+        yield f"{field} of {contract}: {n} byte{'s' * (n > 1)} at {', '.join(starts[:8])}{f' and {len(starts)-8} more places' * (len(starts) > 8)}"
+    if names := found.get("untried"):
+        yield (f"The code may get shorter if it reads {', '.join(names)} from one place. Trying this takes long for a contract of this size, "
+               "so only hence build --runs N does it.")
+
+
 def report(found, package):
     """The lines about a verified package."""
     yield f"Verified  {package}"
@@ -119,6 +132,8 @@ def report(found, package):
     if found["computed"]:
         yield from item("Fields without a storage slot, because an invariant gives their value",
                         *(f"{c['table']} of {c['contract']}, {place(c)}: {c['condition']}" for c in found["computed"]))
+    if found.get("engraved"):
+        yield from item("Fields that the constructor writes into the code", *engraved(found["engraved"]))
     for row in found.get("unobserved", []):
         yield from item(f"Stored {'only for an invariant' if row['rules'] else 'without a use'}: {row['table']}", *core_unobserved.sentences(row))
     if found["deployment"]:

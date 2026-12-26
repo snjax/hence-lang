@@ -25,6 +25,7 @@ BYTE = 216              # gas for the creation of one byte of code, with its cal
 PRICES = 54, 200, 1000, 4320            # expected calls that set the price of a byte for the scheduler
 RUNGS = 50, 200, 1000, 5000, 20000, 100000, 1000000
 COPY, PULL = 9, 16      # bytes of a read of the code from one place, and the gas that it costs more than a PUSH
+SMALL = 1000            # up to so many instructions a contract always tries such a place. Of 874 sources the longest that wins has 780
 COLD = 2000             # a claim that grows by this much may stand for one more cold slot
 
 
@@ -67,20 +68,39 @@ def reduce(program, options, library):
     return replace(best.program, others=(), kept=kept)
 
 
+def length(program):
+    """How many instructions the contract has before it is compiled. The time to compile it grows with them."""
+    count = lambda nodes: sum(1+sum(map(count, n.blocks)) for n in nodes)
+    return sum(count(x.body) for x in [*program.methods, *program.functions.values(), *([program.receive] if program.receive else [])])
+
+
+def copied(out, runs):
+    """The bytes that one place for all reads would save, for each fixed field for which it can pay."""
+    saved = {}
+    for _, width, (family, name, _) in out.holes:
+        saved[family, name] = saved.get((family, name), -codegen.fixed.STEP)+width+1-COPY
+    return {f: n for f, n in saved.items() if n*BYTE > PULL*runs}
+
+
+def untried(out, options):
+    """The fixed fields for which `gather` might have found something, but the contract is too long to try it by default."""
+    return [] if options.search or length(out.program) <= SMALL else sorted({name for _, name in copied(out, codegen.Options.runs)})
+
+
 def gather(program, options, library):
     """The program whose code has one place for all reads of a fixed field, where this pays for itself.
 
     A copy from there takes 9 bytes and 19 gas, a PUSH 3 gas and the width of the field. Which one is cheaper depends on how
     often the compiler really writes the value, so both forms are measured. Like the computed fields, the choice does not
-    depend on the expected calls."""
+    depend on the expected calls. Each trial compiles the contract again, so a long one is left as it is unless the author
+    asks for the search. The limit counts instructions and no seconds, since the code must not depend on the machine."""
+    if not options.search and length(program) > SMALL:
+        return program
     options = replace(options, runs=codegen.Options.runs, search=False)
     best, tried = None, set()
     while True:
         best = best or codegen.compiled(program, options, None, library)
-        saved = {}
-        for _, width, (family, name, _) in best.holes:
-            saved[family, name] = saved.get((family, name), -codegen.fixed.STEP)+width+1-COPY
-        saved = {f: n for f, n in saved.items() if f not in tried and n*BYTE > PULL*options.runs}
+        saved = {f: n for f, n in copied(best, options.runs).items() if f not in tried}
         if not saved:
             return best.program
         tried.add(field := max(saved, key=lambda f: (saved[f], f)))

@@ -736,7 +736,7 @@ def compile(program, options=None, places=None, library=None):
     if program.others and places is None:
         from .choose import reduce
         program = reduce(program, options, library)
-    if options.fixed and options.search and places is None:     # it compiles the contract again for each field
+    if options.fixed and places is None:
         from .choose import gather
         program = gather(program, options, library)
     if options.packing and places is None:

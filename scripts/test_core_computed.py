@@ -18,6 +18,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT)]
 import core
+import core_explain
 from backend.core import choose, codegen, computed, ir, stock, upgrade
 from backend.core.evm import OPS, disassemble
 
@@ -469,6 +470,36 @@ class Computed(unittest.TestCase):
                 text = lambda *args: write(*args).removesuffix(end) + f"\nexample : {said} := verified.guarantee.determined{end}"
                 with self.subTest(said=said), patch.object(core, "certificate", text):
                     self.assertEqual(outcome(new, *others), ("verified", []))
+
+
+class Copied(unittest.TestCase):
+    """Fields in the code that all their reads take from one place."""
+    SOURCE = ROOT / "tests/core/small/Shares.hence"
+
+    def test_a_long_contract_tries_it_only_if_told_so(self):
+        program = lowered(self.SOURCE)
+        short = codegen.compile(program, OPTIONS)
+        self.assertTrue(short.program.rows)
+        self.assertEqual(choose.untried(short, OPTIONS), [])
+        with patch.object(choose, "SMALL", choose.length(program)):
+            self.assertEqual(codegen.compile(program, OPTIONS).creation, short.creation)
+        with patch.object(choose, "SMALL", choose.length(program)-1):
+            long = codegen.compile(program, OPTIONS)
+            self.assertFalse(long.program.rows)
+            self.assertLess(len(short.creation), len(long.creation))
+            fields = sorted({name for _, name in short.program.rows})
+            self.assertEqual(choose.untried(long, OPTIONS), fields)
+            told = replace(OPTIONS, runs=200, search=True)
+            self.assertTrue(codegen.compile(program, told).program.rows)
+            self.assertEqual(choose.untried(long, told), [])
+
+    def test_the_explanation_names_the_places(self):
+        place = lambda field, start: dict(contract="Shares", field=field, start=start, length=32)
+        found = dict(places=[place("part", 40), place("part", 90), place("rate", 140)])
+        first, *fields = core_explain.engraved(found)
+        self.assertIn("another hash", first)
+        self.assertEqual(fields, ["part of Shares: 32 bytes at 40, 90", "rate of Shares: 32 bytes at 140"])
+        self.assertIn("reads part, rate from one place", list(core_explain.engraved(found | {"untried": ["part", "rate"]}))[-1])
 
 
 if __name__ == "__main__":
