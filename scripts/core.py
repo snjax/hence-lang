@@ -134,10 +134,10 @@ NEEDS = 800     # megabytes for the compiled engine with its tactics
 BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
 
 
-def environment():
-    """What Lean and the solver that it starts see."""
+def environment(folders=()):
+    """What Lean and the solver that it starts see. FOLDERS have compiled modules besides those of the engine."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LEAN_", "PYTHON"))}
-    env["LEAN_PATH"] = str(LIBRARY)
+    env["LEAN_PATH"] = os.pathsep.join(map(str, [LIBRARY, *folders]))
     env["HENCE_SOLVER_PYTHON"] = core_solvers.find()
     if "LEAN_NUM_THREADS" in os.environ:
         env["LEAN_NUM_THREADS"] = os.environ["LEAN_NUM_THREADS"]
@@ -251,16 +251,16 @@ def running():
     return [f"-Dweak.hence.core.jobs={at_once()}", *([f"--load-dynlib={compiled}"] if compiled else [f"-Dweak.hence.core.effort={PATIENCE}"])]
 
 
-def lean(*args):
+def lean(*args, folders=()):
     """Run Lean on the compiled engine. Returns its output and the exit code."""
-    run = core_stop.output([*BOUND, "lean", *running(), *map(str, args)], cwd=ROOT, env=environment())
+    run = core_stop.output([*BOUND, "lean", *running(), *map(str, args)], cwd=ROOT, env=environment(folders))
     return run.stdout, run.stderr, run.returncode
 
 
-def bounded(*args):
+def bounded(*args, folders=()):
     """Lean with a limit of memory. Also returns what to say if that was not enough, or None."""
     most = allowed()
-    out, err, code = lean(*(["-M", most] if most else []), *args)
+    out, err, code = lean(*(["-M", most] if most else []), *args, folders=folders)
     why = None
     if code == -signal.SIGKILL:
         why = "Lean was killed from outside, most likely because the memory ran out. What it had not finished is undecided"

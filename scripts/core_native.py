@@ -31,8 +31,9 @@ import core_stop
 ROOT = Path(__file__).resolve().parents[1]
 CODE = ROOT / ".lake/build/ir"
 FOLDER = ROOT / ".lake/build/native"
-# Everything that scripts/core.py and scripts/core_property.py import.
-ROOTS = "Hence.Core.Certify", "Hence.Core.Spec.Import", "Hence.Core.Spec.Prove", "Hence.Core.Spec.Carry"
+# Everything that scripts/core.py, scripts/core_property.py and scripts/core_theorem.py import.
+ROOTS = ("Hence.Core.Certify", "Hence.Core.Spec.Import", "Hence.Core.Spec.Prove", "Hence.Core.Spec.Carry",
+         "Hence.Core.Theory.Project", "Hence.Core.Theory.Audit")
 OPTIONS = "-O3", "-DNDEBUG", "-DLEAN_EXPORTING", "-fPIC"
 # Set it to "interpreted" and no library takes part.
 SWITCH = "HENCE_CORE_TACTICS"
@@ -135,6 +136,33 @@ def build(jobs):
         if time.time() - old.stat().st_ctime > 86400:
             shutil.rmtree(old, ignore_errors=True)
     return library, len(missing)
+
+
+def program(script):
+    """The program of a Lean file in scripts/, linked with the library, or None. `lean --run` does the same, but it maps all of Lean twice,
+    which takes several seconds. The names say where everything stands, so a copy of this folder links its own."""
+    library = current()
+    if library is None:
+        return None
+    root = Path(subprocess.run(["lean", "--print-prefix"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip())
+    source = ROOT / f"scripts/{script}.lean"
+    path = FOLDER / f"{script}-{digest(source.read_bytes(), str(library).encode(), str(root).encode())}"
+    if path.is_file():
+        return path
+    try:
+        with TemporaryDirectory(dir=FOLDER, prefix="tmp-") as tmp:
+            code, target = Path(tmp) / "main.c", Path(tmp) / "program"
+            env = {k: v for k, v in os.environ.items() if not k.startswith("LEAN_")} | {"LEAN_PATH": str(ROOT / ".lake/build/lib/lean")}
+            run = core_stop.output(["lean", "-c", str(code), str(source)], cwd=ROOT, env=env)
+            if run.returncode:
+                raise RuntimeError(run.stdout + run.stderr)
+            compiler("-O2", "-o", target, code, library, f"-L{root}/lib/lean", "-lleanshared", f"-Wl,-rpath,{root}/lib/lean", "-rdynamic")
+            target.replace(path)
+    except (OSError, RuntimeError):
+        return None
+    for old in set(FOLDER.glob(f"{script}-*")) - {path}:
+        old.unlink(missing_ok=True)
+    return path
 
 
 def main():

@@ -1,0 +1,501 @@
+#!/usr/bin/env python3
+"""Check theorems in Lean about specifications. No bytecode takes part, unless a package is given.
+
+Usage: scripts/core_theorem.py [--json] [--package PACKAGE]... [PROJECT | FILE.lean]...
+
+A project is a folder:
+
+  Pool.hence              the specification, or several
+  theorems/*.lean         each theorem in these files is a result and has a row in the report
+  lemmas/*.lean           what the theorems import
+
+A file names another one by its place, `import lemmas.Rounding`, and a source by its path from the folder of the
+project. A single file works too. Then the project is its folder, or the one above if that is `theorems`.
+
+Two programs take part. Lean compiles the files, each one again only if it, something that it imports or the engine
+has changed. Then scripts/core_theorem.lean checks the result, which is not the run that made it. It takes only the
+declarations from the files: the kernel checks all of them again, functions are compiled and evaluated again, and the
+solvers answer again. So nothing that a file says about itself makes a theorem count.
+
+Lean runs code of the files while it compiles them, with the rights of the user. So a project of somebody else is a
+program: read it first, or check it on a machine with nothing to lose.
+
+With --package the package is verified too, and each theorem that begins with a life of its specification is
+stated for the deployed contract. What Lean compiles stays in .hence/ in the project.
+The exit code is 0 if every theorem is proved, 3 if one is open, rests on an axiom or does not hold for a package,
+and 1 for any other failure.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import threading
+
+import core
+import core_property
+
+ABOUT = """Check theorems in Lean about specifications.
+
+  PROJECT/Pool.hence        the specification, or several
+  PROJECT/theorems/*.lean   each theorem in these files is a result
+  PROJECT/lemmas/*.lean     what the theorems import
+
+With --package the package is verified too, and the theorems about its specification are stated for the deployed contract.
+Exit code 0 means that all of them are proved, 3 that one is open or rests on an axiom, and anything else is an error.
+"""
+ROOTS = "Hence.Core.Theory.Project", "Hence.Core.Theory.Run", "Hence.Core.Theory.Audit"
+RESULTS = "theorems"
+KEEP = ".hence"
+TAKEN = "Hence", "Lean", "Init", "Std", "Lake"   # a file of the project never stands for one of these
+CERTIFICATE = "hence_certificate"   # the module of a package, which no file of a user can import
+ALONE = ("This is about the specification only. It says something about a contract once its package is verified too, so give the package with "
+         "--package.")
+
+
+class Unusable(Exception):
+    """The project cannot be read as asked. Nothing is said about a theorem."""
+
+
+def comment(text, at):
+    """The end of the block comment that begins here. Lean nests them."""
+    depth = 0
+    for m in re.compile(r"/-|-/").finditer(text, at):
+        depth += 1 if m[0] == "/-" else -1
+        if depth == 0:
+            return m.end()
+    return len(text)
+
+
+def blank(text, at=0):
+    """The first place from here on that is neither space nor comment."""
+    while True:
+        at = re.compile(r"\s*").match(text, at).end()
+        if text.startswith("--", at):
+            at = (text.find("\n", at) + 1) or len(text)
+        elif text.startswith("/-", at):
+            at = comment(text, at)
+        else:
+            return at
+
+
+def imports(text):
+    found, at = [], 0
+    while m := re.compile(r"(?:module|prelude)\b|(?:public\s+)?(?:meta\s+)?import\s+(?:all\s+)?(\S+)").match(text, at := blank(text, at)):
+        found += [m[1].replace("«", "").replace("»", "")] if m[1] else []
+        at = m.end()
+    return found
+
+
+def ending(text, object_):
+    """The file with the command that writes the result. It needs an import, which goes into a line that is there, so that each
+    line keeps its number."""
+    at = blank(text)
+    if m := re.compile(r"(?:module|prelude)\b").match(text, at):
+        at = blank(text, m.end())
+    return f"{text[:at]}import {ROOTS[0]} {text[at:]}\nhence_compiled {core.quote(str(object_))}\n"
+
+
+def written(text, line, column):
+    """The declaration that begins here stands in the file as a theorem. Commands of the engine make theorems too."""
+    at = blank(text, sum(len(x) + 1 for x in text.split("\n")[:line-1]) + column)
+    while text.startswith("@[", at):
+        depth = 0
+        for m in re.compile(r"[\[\]]").finditer(text, at):
+            depth += 1 if m[0] == "[" else -1
+            if depth == 0:
+                at = blank(text, m.end())
+                break
+        else:
+            return False
+    return re.compile(r"(?:(?:private|protected|public|noncomputable|unsafe|nonrec)\s+)*(?:theorem|lemma)\b").match(text, at) is not None
+
+
+class Module:
+    def __init__(self, project, name, path):
+        self.project, self.name, self.path = project, name, path
+        try:
+            self.text = path.read_text()
+        except UnicodeDecodeError as exc:
+            raise Unusable(f"{shown(path)} is not a text in UTF-8") from exc
+        self.imports = imports(self.text)
+        self.key = self.messages = None
+
+    def place(self, folder, ending):
+        return self.project.keep / folder / (self.name.replace(".", "/") + ending)
+
+
+def shown(path):
+    """As seen from the folder where the user is, unless that is longer."""
+    return min(os.path.relpath(path), str(path), key=len)
+
+
+class Project:
+    def __init__(self, root, files):
+        self.root, self.keep = root, root / KEEP
+        self.modules = {}
+        self.results = [self.module(self.name(x)) for x in files]
+        self.order = []
+        for x in self.results:
+            self.visit(x, [])
+
+    def name(self, path):
+        parts = path.relative_to(self.root).with_suffix("").parts
+        for x in parts:
+            if not re.fullmatch(r"[^\W\d]\w*", x):
+                raise Unusable(f"{shown(path)}: rename it. {x} is no name in Lean, which has letters, digits and _, and no digit in front")
+        if parts[0] in TAKEN:
+            raise Unusable(f"{shown(path)}: rename it. {parts[0]} is a name of the engine or of Lean")
+        return ".".join(parts)
+
+    def module(self, name):
+        """The file of the user with this name, or None if there is none."""
+        if name not in self.modules:
+            path = self.root / (name.replace(".", "/") + ".lean")
+            usable = re.fullmatch(r"\w+(\.\w+)*", name) and name.split(".")[0] not in TAKEN
+            self.modules[name] = Module(self, name, path) if usable and path.is_file() else None
+        return self.modules[name]
+
+    def visit(self, x, above):
+        """Everything that a file imports comes before it."""
+        if x in above:
+            raise Unusable(f"{shown(x.path)} imports itself" + "".join(f", by {shown(y.path)}" for y in above[above.index(x)+1:]))
+        if x in self.order:
+            return
+        for name in x.imports:
+            if y := self.module(name):
+                self.visit(y, [*above, x])
+            elif not (core.ROOT / (name.replace(".", "/") + ".lean")).is_file() and name.split(".")[0] not in ("Lean", "Init", "Std"):
+                raise Unusable(f"{shown(x.path)} imports {name}, and there is no {name.replace('.', '/')}.lean in {shown(self.root)}. "
+                               "Otherwise only the engine and the library of Lean can be imported")
+        self.order.append(x)
+
+
+def find(given):
+    """One project for each place that the user names."""
+    found = {}
+    for path in given:
+        path = path.resolve()
+        if path.is_dir():
+            root, files = path, sorted((path / RESULTS).rglob("*.lean")) if (path / RESULTS).is_dir() else []
+            if not files:
+                raise Unusable(f"there is no file {RESULTS}/*.lean in {shown(path)}")
+        elif path.suffix != ".lean":
+            raise Unusable(f"{shown(path)} is not a file of Lean. The theorems stand in {RESULTS}/*.lean, and they name the specification")
+        else:
+            above = next((x for x in path.parents if x.name == RESULTS), None)
+            root, files = above.parent if above else path.parent, [path]
+        found.setdefault(root, []).extend(x for x in files if x not in found.get(root, []))
+    return [Project(root, files) for root, files in found.items()]
+
+
+@contextmanager
+def alone(project):
+    """Two runs at the same time would write the same files."""
+    project.keep.mkdir(exist_ok=True)
+    (project.keep / ".gitignore").write_text("*\n")
+    with open(project.keep / "lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"another run checks {shown(project.root)}, waiting for it", file=sys.stderr, flush=True)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def engine(names):
+    """What these modules of the engine are, with everything below them. Lake has written it down."""
+    found = []
+    for name in sorted({*ROOTS, *names}):
+        trace = core.LIBRARY / (name.replace(".", "/") + ".trace")
+        found.append(json.loads(trace.read_text())["depHash"] if trace.is_file() else name)
+    return core.digest(" ".join(map(str, found)).encode())
+
+
+def read(messages):
+    """What `Theory.source` in Hence/Core/Theory/Project.lean says about each source."""
+    return [json.loads(m["data"].removeprefix("hence-source ")) for m in messages if m["data"].startswith("hence-source ")]
+
+
+def sources(project, messages):
+    """The files behind the specifications, with what is in them now."""
+    names = {x for row in read(messages) for x in row["files"]}
+    return {x: core.digest((project.root / x).read_bytes()) if (project.root / x).is_file() else None for x in sorted(names)}
+
+
+def compiled(project, x):
+    """Compile a file, or take what is there if nothing has changed."""
+    below = [project.module(n) for n in x.imports]
+    key = core.digest(json.dumps([engine(n for n, y in zip(x.imports, below) if y is None), x.text, [y.key for y in below if y]]).encode())
+    object_, record, copy = x.place("lean", ".olean"), x.place("said", ".json"), x.place("text", ".lean")
+    try:
+        old = json.loads(record.read_text())
+        fresh = old["key"] == key and object_.is_file() and core.digest(object_.read_bytes()) == old["olean"] and sources(project, old["messages"]) == old["sources"]
+    except (OSError, ValueError, KeyError):
+        fresh = False
+    if not fresh:
+        for y in (object_, record, copy):
+            y.parent.mkdir(parents=True, exist_ok=True)
+        record.unlink(missing_ok=True)
+        object_.unlink(missing_ok=True)
+        copy.write_text(ending(x.text, object_))
+        out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", f"-Dweak.hence.root={project.root}", copy, folders=[project.keep / "lean"])
+        messages = []
+        for line in out.splitlines():
+            try:
+                messages.append(json.loads(line))
+            except ValueError:
+                pass    # a killed Lean stops in the middle of a line
+        if short:
+            raise RuntimeError(f"{shown(x.path)}: {short}")
+        if code not in (0, 1):
+            raise RuntimeError(f"{shown(x.path)}: Lean ended with exit code {code}. {err.strip()[-1000:]}")
+        old = {"key": key, "messages": messages, "sources": sources(project, messages), "olean": core.digest(object_.read_bytes()) if object_.is_file() else None}
+        record.write_text(json.dumps(old))
+    x.messages = old["messages"]
+    # A file that imports this one depends on what it proves, and that on the sources that it has read.
+    x.key = core.digest(json.dumps([key, old["sources"]]).encode())
+    if old["olean"] is None:
+        faults = problems(x) or [dict(line=None, message="Lean has not reached the end of the file")]
+        raise core.Rejected("source", "\n".join(f"{shown(x.path)}{', line ' + str(p['line']) if p['line'] else ''}: {p['message']}" for p in faults))
+
+
+def problems(x):
+    """The errors of a file, each with its line."""
+    last = x.text.count("\n") + 1
+    return [dict(line=min(m["pos"]["line"], last), message=core.plain(m["data"])) for m in x.messages if m["severity"] == "error"]
+
+
+def compile_all(project, jobs):
+    """The files in their order, and those that do not need each other at the same time."""
+    done, failed = {}, []
+
+    slots = threading.Semaphore(jobs)
+
+    def one(x):
+        wait([done[y] for n in x.imports if (y := project.module(n))])
+        with slots:
+            if not failed:
+                try:
+                    compiled(project, x)
+                except BaseException as exc:
+                    failed.append(exc)
+    with ThreadPoolExecutor(len(project.order)) as pool:
+        for x in project.order:
+            done[x] = pool.submit(one, x)
+    if failed:
+        raise failed[0]
+
+
+def package(project, path, limit, clock, known):
+    """Verify a package and leave its certificate as a module. No file of the user takes part in this."""
+    try:
+        creation, runtime, hints = core.read(path)
+        text = (path / "source.hence").read_text()
+        spec = json.loads(core.specification(path.resolve() / "source.hence"))
+        if spec not in known.values():
+            names = [n for n, x in known.items() if x["name"] == spec["name"]]
+            if not names:
+                raise core.Rejected("source", f"it is a package of {spec['name']}, and no theorem speaks about {spec['name']}")
+            other = "another text" if core.bare(known[names[0]]) != core.bare(spec) else "a text with other line numbers"
+            raise core.Rejected("source", f"the package was built from {other} of {spec['name']} than the one that the theorems import. "
+                                "Import the source of the package, or build the package again from yours")
+        more = ([f"creates {x}" for x in core.created(spec)] + [f"relies on {x}" for x in core.relied(spec)] + [f"assumes {x['name']}" for x in spec["assumptions"]])
+        if more:
+            raise core.Rejected("unsupported", f"{spec['name']} {' and '.join(more)}. A theorem cannot be stated yet for the package of such a contract")
+        part = core.Part("", text, creation, runtime, hints, library=core.asked(path, path.name, hints))
+        about = core.certificate(part, [], limit, False, clock)
+    except core.Rejected as exc:
+        raise core_property.of(exc, path) from exc
+    key = core.digest(json.dumps([engine([core.ENGINE]), about]).encode())
+    module = f"{CERTIFICATE}_{key[:16]}"
+    folder = project.keep / "lean"
+    object_, record = folder / f"{module}.olean", project.keep / "said" / f"{module}.json"
+    try:
+        old = json.loads(record.read_text())
+        if old["olean"] == core.digest(object_.read_bytes()):
+            return module, spec, old["report"]
+    except (OSError, ValueError, KeyError):
+        pass
+    copy = project.keep / "text" / f"{module}.lean"
+    for y in (object_, record, copy):
+        y.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_text(about)
+    print(f"verifying the package {shown(path)}", file=sys.stderr, flush=True)
+    out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", "-o", object_, copy)
+    if short:
+        raise RuntimeError(short)
+    messages = [json.loads(line) for line in out.splitlines()]
+    found = [json.loads(m["data"].removeprefix("hence-open ")) for m in messages if m["data"].startswith("hence-open ")]
+    if found:
+        rejected = core.opened(found, hints, part.source)
+        core.undated(rejected.open, spec, clock)
+        raise core_property.of(rejected, path)
+    report = next((json.loads(m["data"].removeprefix("hence-report ")) for m in messages if m["data"].startswith("hence-report ")), None)
+    failures = [core.plain(m["data"]) for m in messages if m["severity"] == "error"]
+    if code or failures or report is None or not object_.is_file():
+        raise RuntimeError("the certificate failed for no stated reason\n" + "\n".join(failures or [out, err]))
+    if [report[x] for x in ("creation", "runtime", "blockGasLimit", "clock")] != [creation.hex(), runtime.hex(), limit, clock]:
+        raise RuntimeError("the theorem is about a different package")
+    report = {"creationSha256": core.digest(creation), "runtimeSha256": core.digest(runtime), "blockGasLimit": limit, "clock": clock,
+              "libraries": [dict(contract=x["contract"], address=x["address"]) for x in report["libraries"]]}
+    record.write_text(json.dumps({"olean": core.digest(object_.read_bytes()), "report": report}))
+    return module, spec, report
+
+
+def audit(project, certificate=None):
+    """What the theorems rest on. This is what decides. scripts/core_theorem.lean runs as a program of its own if there is a C compiler."""
+    results = [x.name for x in project.results]
+    args = [*(["--package", certificate] if certificate else []), "--results", *results, "--help", *[x.name for x in project.order if x.name not in results]]
+    folders, path = [project.keep / "lean"], core.compiled and core.core_native.program("core_theorem")
+    if path:
+        run = core.core_stop.output([*core.BOUND, str(path), *args], cwd=core.ROOT, env=core.environment(folders))
+        out, err, code, short = run.stdout, run.stderr, run.returncode, None
+    else:
+        out, err, code, short = core.bounded("--run", core.ROOT / "scripts/core_theorem.lean", *args, folders=folders)
+    if code or short or not out.strip():
+        raise RuntimeError(short or f"the compiled theorems could not be checked: {(err or out).strip()[-2000:] or f'exit code {code}'}")
+    return json.loads(out.splitlines()[-1])
+
+
+def check(project, packages, limit, clock, jobs):
+    """A row for each theorem, and the errors that belong to none."""
+    with alone(project):
+        compile_all(project, jobs)
+        found = [None] if not packages else []
+        if packages:
+            files = {row["name"]: row["file"] for x in project.order for row in read(x.messages)}
+            known = {name: json.loads(core.specification((project.root / file).resolve())) for name, file in files.items()}
+            found = [(path, *package(project, path, limit, clock, known)) for path in packages]
+        audits = [(x, audit(project, x and x[1])) for x in found]
+    rows, first = [], audits[0][1]
+    texts = {r["spec"]: core.digest(r["text"].encode()) for r in first["sources"]}
+    # The compiled file says where its theorems stand. This is for the reader only, and nothing else depends on it.
+    places = {(x.name, r["name"]): r for x in project.order for m in x.messages if m["data"].startswith("hence-theorems ")
+              for r in json.loads(m["data"].removeprefix("hence-theorems "))}
+    theorems = [r | place for r in first["theorems"] if (place := places.get((r["module"], r["name"])))
+                and written(project.modules[r["module"]].text, place["line"], place["column"])]
+    errors = [dict(module=x.name, file=shown(x.path), **p) for x in project.order for p in problems(x)]
+
+    def inside(p, r):
+        return p["module"] == r["module"] and r["line"] <= p["line"] <= r["last"]
+
+    def public(p):
+        return {k: v for k, v in p.items() if k != "module"}
+    # An error in what the theorems import, or outside of every theorem.
+    loose = [public(p) for p in errors if not any(inside(p, r) for r in theorems)]
+    for r in theorems:
+        module = project.modules[r["module"]]
+        status = "open" if r["open"] else "assumed" if r["axioms"] else "proved"
+        row = dict(name=r["name"], file=shown(module.path), line=r["line"], status=status, doc=r["doc"] and r["doc"].strip(), statement=r["statement"],
+                   about=[dict(spec=n, sourceSha256=texts[n]) for n in r["about"]], errors=[public(p) for p in errors if inside(p, r)],
+                   waits=[dict(name=w["name"], file=shown(project.modules[w["module"]].path), line=places[w["module"], w["name"]]["line"])
+                          for w in r["waits"] if (w["module"], w["name"]) in places],
+                   axioms=r["axioms"], native=r["native"], solvers=r["solvers"], packages=[])
+        for x, a in audits if packages else ():
+            path, _, spec, report = x
+            same = next(y for y in a["theorems"] if (y["name"], y["module"]) == (r["name"], r["module"]))
+            if status == "proved":
+                row["packages"].append(dict(package=str(path), contract=spec["name"], holds=same["deployed"], why=same.get("why")) | report)
+        rows.append(row)
+    return sorted(rows, key=lambda r: (r["file"], r["line"])), loose
+
+
+def show(rows, loose, packages):
+    for r in rows:
+        yield f"{r['name']}: {'rests on an axiom, so it is not proved' if r['status'] == 'assumed' else r['status']}, {r['file']}, line {r['line']}"
+        yield from (f"  {x.strip()}" for x in (r["doc"] or "").splitlines())
+        yield from (f"    {x}" for x in r["statement"].splitlines())
+        for p in r["errors"]:
+            first, *more = p["message"].splitlines()
+            yield f"  line {p['line']}: {first}"
+            yield from (f"    {x}" for x in more)
+        for x in r["waits"]:
+            yield f"  uses {x['name']}, which is open, {x['file']}, line {x['line']}"
+        if r["status"] == "open" and not r["errors"] and not r["waits"]:
+            yield "  the proof has a sorry"
+        for x in r["axioms"]:
+            yield f"  {x['name']} is {x['why']}: {x['statement']}"
+        if not r["about"]:
+            yield "  speaks about no specification of the project"
+        for x in r["packages"]:
+            if x["holds"]:
+                yield f"  holds for every contract that was created with the creation code of {x['package']}"
+                yield f"    creation code SHA-256 {x['creationSha256']}"
+                yield f"    runtime code  SHA-256 {x['runtimeSha256']}"
+            else:
+                yield f"  is not stated for {x['package']}: {x['why']}"
+        if r["status"] == "proved":
+            yield (f"  rests on {len(r['solvers'])} answers of Z3 or cvc5 and {len(r['native'])} results of compiled Lean code, "
+                   "which its kernel does not check. --json names them")
+    for p in loose:
+        yield f"{p['file']}, line {p['line']}: {p['message']}"
+    if rows and not packages:
+        yield ""
+        yield ALONE
+
+
+def main(argv=None, command=None):
+    """`command` is the name of the installed command that runs this program for a user."""
+    name = command or "core_theorem"
+    parser = argparse.ArgumentParser(prog=command and f"{command} theorem", description=__doc__ if command is None else ABOUT,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("project", type=Path, nargs="*", default=[Path(".")], help="a folder, or files of Lean (default: this folder)")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--package", type=Path, action="append", default=[], help="state the theorems for this package too. Can be given for several contracts")
+    parser.add_argument("--block-gas-limit", type=int, default=core.BLOCK, metavar="N", help="default: %(default)s")
+    parser.add_argument("--clock", type=int, metavar="N", help="assume block times below 2^N, as the package was built")
+    parser.add_argument("--jobs", type=int, metavar="N", default=max(1, min(4, (os.cpu_count() or 1) // 4)), help="files to compile at the same time (default: %(default)s)")
+    parser.add_argument("--memory", type=float, metavar="GB", help="how much memory each run of Lean may use (default: what is free, but at least three quarters of the whole)")
+    parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="compiled", help="default: %(default)s")
+    args = parser.parse_args(argv)
+    if args.clock is not None and not args.package:
+        parser.error("--clock belongs to a --package")
+    if args.jobs < 1:
+        parser.error("--jobs is a positive number")
+    core.limits(parser, args)
+    core.present(parser, packages=args.package)
+    for path in args.project:
+        if not path.exists():
+            parser.error(f"no such file or folder: {path}")
+    try:
+        projects = find(args.project)
+    except Unusable as exc:
+        parser.error(str(exc))
+    core.core_solvers.find()
+    make = command is not None
+    core.memory = args.memory
+    core.built(name, *(core.core_native.ROOTS if make else ROOTS), make=make)
+    core.tactics(args.tactics, name, make)
+    rows, loose = [], []
+    try:
+        for x in projects:
+            more = check(x, args.package, args.block_gas_limit, args.clock, args.jobs)
+            rows, loose = rows + more[0], loose + more[1]
+    except core.Rejected as exc:
+        path = getattr(exc, "package", None)
+        if args.json:
+            print(json.dumps(core.refusal(exc) | ({"package": str(path)} if path else {}), ensure_ascii=False))
+        elif path is None:
+            print(exc)
+        else:
+            print("\n".join([*core.text().rejection(exc), f"Nothing is stated about the bytecode in {path}"]))
+        return 3
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"{name}: {exc}", file=sys.stderr)
+        return 1
+    good = bool(rows) and not loose and all(r["status"] == "proved" and all(x["holds"] for x in r["packages"]) for r in rows)
+    if args.json:
+        print(json.dumps({"schema": "hence.core.theorems.v1", "status": "proved" if good else "open", "theorems": rows, "errors": loose,
+                          "tactics": "compiled" if core.compiled else "interpreted", "limits": None if args.package else ALONE}, ensure_ascii=False, indent=1))
+    else:
+        print("\n".join(show(rows, loose, args.package)) or "there is no theorem in these files")
+    return 0 if good else 3
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

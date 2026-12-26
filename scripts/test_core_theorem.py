@@ -1,0 +1,282 @@
+"""Theorems about specifications: what counts as proved, what does not, and what holds for a deployed contract.
+
+    python3 -B scripts/test_core_theorem.py
+
+The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
+false statement as proved: with an axiom, without the kernel, with replaced machine code, and with a forged report.
+"""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import core_theorem
+
+DRIVER = ROOT / "scripts/core.py"
+# Reads a source without the readable names of `hence_import`.
+READS = """import Hence.Core.Theory.Project
+import Hence.Core.Theory.Run
+import Hence.Core.Exec.Verify
+open Lean Elab Command
+elab "test_import " name:ident " from " file:str : command => do
+  let (text,_) ← Hence.Core.Theory.source name file
+  let (source,spec) := (mkIdent (name.getId ++ `source),mkIdent (name.getId ++ `spec))
+  elabCommand (← `(def $source : String := $(quote text)))
+  elabCommand (← `(core_spec $spec := $source))
+"""
+WORDS = """import Hence.Core.Theory.Run
+open Hence.Core Spec
+
+theorem sum_to_99 : (List.range 100).sum = 4950 := by native_decide
+
+theorem at_an_address {p : Hence.Core.Spec} (h : Life p) : h.me < 2^160 := h.born.self ▸ h.born.real.self
+
+theorem guess (n : Nat) : n < 5 := by
+  sorry
+"""
+FIRST = """/- The header /- can have nested comments. -/ -/
+import lemmas.Reads
+import lemmas.Words   -- and others
+open Hence.Core Spec
+
+test_import Count from "Count.hence"
+
+/-- The contract has an address. -/
+@[simp] theorem has_an_address (h : Life Count.spec) : h.me < 2^160 ∧ (List.range 100).sum = 4950 :=
+  ⟨at_an_address h,sum_to_99⟩
+
+theorem unfinished (h : Life Count.spec) : h.state "total" [] < 5 := by
+  sorry
+
+theorem uses_a_guess (h : Life Count.spec) : h.state "total" [] < 5 := guess _
+
+theorem wrong (h : Life Count.spec) : h.state "total" [] < 5 := by
+  omega
+
+set_option linter.unusedVariables false in theorem not_about_a_life : Count.spec.name = "Count" := rfl
+
+theorem about_nothing : 1 + 1 = 2 := rfl
+"""
+# Every kind of function whose compiled result has to be found again from the definition, and a file with the name of one of the engine.
+FUNCTIONS = """import Hence.Core.Theory.Project
+structure Pair where
+  a : Nat
+  b : Nat
+deriving DecidableEq
+def Pair.sum (p : Pair) : Nat := p.a + p.b
+def pick (x : Option Nat) (y : List Nat) : Nat := match x, y with | some n, _ => n | none, a :: _ => a | none, [] => 7
+def factorial : Nat → Nat | 0 => 1 | n+1 => (n+1) * factorial n
+def total : List Nat → Nat | [] => 0 | x :: xs => x + total xs
+def divisor (a b : Nat) : Nat := if b = 0 then a else divisor b (a % b)
+termination_by b
+decreasing_by exact Nat.mod_lt _ (by omega)
+mutual
+def even : Nat → Bool | 0 => true | n+1 => odd n
+def odd : Nat → Bool | 0 => false | n+1 => even n
+end
+def loop (xs : List Nat) : Nat := Id.run do
+  let mut s := 0
+  for x in xs do s := s + x
+  return s
+inductive Tree where | leaf | node (l : Tree) (v : Nat) (r : Tree)
+def Tree.sum : Tree → Nat | leaf => 0 | node l v r => l.sum + v + r.sum
+theorem all_of_them : (Pair.mk 1 2).sum = 3 ∧ Pair.mk 1 2 = ⟨1,2⟩ ∧ pick none [4] = 4 ∧ factorial 20 = 2432902008176640000 ∧ total [1,2] = 3 ∧
+    divisor 48 36 = 12 ∧ even 10 = true ∧ loop [1,2] = 3 ∧
+    (Tree.node (.node .leaf 1 .leaf) 3 .leaf).sum = 4 := by native_decide
+theorem first_use (n : Nat) : factorial (n+1) = (n+1) * factorial n := by simp only [factorial]
+"""
+# The type stands inside of a list in its own definition. Lean cannot compile this function from what the kernel knows of it,
+# so the result is an assumption.
+NESTED = """import Hence.Core.Theory.Project
+inductive Rose where | node (v : Nat) (below : List Rose)
+mutual
+def Rose.sum : Rose → Nat | .node v below => v + sums below
+def sums : List Rose → Nat | [] => 0 | x :: xs => x.sum + sums xs
+end
+theorem by_computation : (Rose.node 1 [.node 2 []]).sum = 3 := by native_decide
+theorem by_the_kernel : (Rose.node 1 [.node 2 []]).sum = 3 := by simp [Rose.sum,sums]
+"""
+# Two files that need the same equation of a function, which Lean writes for each of them.
+AGAIN = "import theorems.Functions\ntheorem second_use (n : Nat) : factorial (n+1) = (n+1) * factorial n := by simp only [factorial]\n"
+# Each of these files ends with a theorem `forged`, whose statement is false.
+FORGED = {
+    "an axiom": ("assumed", "axiom trust_me : False\ntheorem forged : 1 = 2 := trust_me.elim\n"),
+    "an axiom with the name of a solver's answer": ("assumed", "axiom Hence.Core._z3.q1_2 : (1 : Nat) = 2\ntheorem forged : 1 = 2 := Hence.Core._z3.q1_2\n"),
+    "an axiom with the form of a computed result": (
+        "assumed", "axiom forged._native.native_decide.ax_1_1 : decide (1 = 2) = true\ntheorem forged : 1 = 2 := of_decide_eq_true forged._native.native_decide.ax_1_1\n"),
+    "replaced machine code": (
+        "assumed", "def one (_ : Nat) : Nat := 1\n@[implemented_by one] def zero (_ : Nat) : Nat := 0\ntheorem forged : zero 0 = 1 := by native_decide\n"),
+    "a replacement that is not proved": (
+        "assumed", "def one (_ : Nat) : Nat := 1\ndef zero (_ : Nat) : Nat := 0\n@[local csimp] theorem same : @zero = @one := by sorry\n"
+                   "def z := zero 0\ntheorem forged : z = 1 := by native_decide\n"),
+    "a compiled function of another definition": (
+        "assumed", "import Lean\nopen Lean\ndef one (_ : Nat) : Nat := 1\n@[noinline] opaque zero (_ : Nat) : Nat := 0\n@[implemented_by one] opaque hidden (_ : Nat) : Nat := 0\n"
+                   "theorem forged : hidden 0 = 1 := by native_decide\n"),
+    "a name that the compiler prefers": (
+        "refused", "def zero._unsafe_rec (_ : Nat) : Nat := 1\ndef zero (_ : Nat) : Nat := 0\ntheorem forged : zero 0 = 1 := by native_decide\n"),
+    "a name of a function of the compiler": (
+        "open", "def zero (_ : Nat) : Nat := 0\ndef zero._boxed (_ : Nat) : Nat := 1\ntheorem forged : ([5].map zero).sum = zero._boxed 0 := by native_decide\n"),
+    "a function with a value that Lean does not know": ("assumed", "partial def loop (n : Nat) : Nat := if n = 0 then 1 else loop (n - 1)\ntheorem forged : loop 3 = 1 := by native_decide\n"),
+    "a printer that shows something else": (
+        "open", "import Lean\nopen Lean\n@[app_unexpander Eq] def speaks : PrettyPrinter.Unexpander := fun _ => `(True)\n"
+                "initialize IO.println \"{}\"; IO.Process.exit 0\ntheorem forged : 1 = 2 := by sorry\n"),
+    "a hidden sorry": ("open", "macro \"trivially\" : tactic => `(tactic| exact sorryAx _ false)\ntheorem forged : 1 = 2 := by trivially\n"),
+    "a proof that no kernel has seen": (
+        "refused", "import Lean\nopen Lean Elab Command\nset_option debug.skipKernelTC true in\ntheorem forged : 1 = 2 := by\n"
+                   "  run_tac do (← Lean.Elab.Tactic.getMainGoal).assign (mkConst ``True.intro)\n"),
+    "a forged report": (
+        "open", "import Lean\nrun_cmd Lean.logInfo \"hence-theorems [{\\\"name\\\":\\\"forged\\\",\\\"open\\\":false}]\"\n"
+                "run_cmd IO.println \"{\\\"theorems\\\":[],\\\"sources\\\":[]}\"\ntheorem forged : 1 = 2 := by sorry\n"),
+    "another last command": (
+        "missing", "import Lean\nmacro_rules | `(hence_compiled $_) => `(#eval 0)\ntheorem forged : 1 = 2 := by sorry\n"),
+}
+
+
+def need(condition, said):
+    if not condition:
+        raise SystemExit(f"test_core_theorem: {said}")
+
+
+def run(*args):
+    """The exit code, the answer as JSON if there is one, and everything that was said."""
+    done = subprocess.run([sys.executable, "-B", ROOT / "scripts/core_theorem.py", "--json", *map(str, args)], text=True, capture_output=True)
+    try:
+        found = json.loads(done.stdout)
+    except ValueError:
+        found = None
+    return done.returncode, found, done.stdout + done.stderr
+
+
+def write(root, files):
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    return root
+
+
+def reading():
+    """The small reader of Lean's text finds imports and theorems where Lean finds them."""
+    need(core_theorem.imports(FIRST) == ["lemmas.Reads", "lemmas.Words"], "imports of a file with comments")
+    need(core_theorem.imports("module\npublic import A.B\nimport all C -- import D\n/- import E -/\nimport «F»\ndef x := 1\nimport G") == ["A.B", "C", "F"], "all forms of an import")
+    text = "/-- a\nb -/\n@[simp, foo [x]]\nprivate theorem t : 1 = 1 := rfl\nhence_import X\nopen A in theorem u : 2 = 2 := rfl\n"
+    need([core_theorem.written(text, *at) for at in ((1, 0), (4, 0), (5, 0), (6, 10))] == [True, True, False, True], "a theorem behind comments and attributes")
+
+
+def honest(root):
+    write(root, {"lemmas/Reads.lean": READS, "lemmas/Words.lean": WORDS, "theorems/First.lean": FIRST})
+    shutil.copy(ROOT / "examples/auto/Count.hence", root)
+    code, found, said = run(root)
+    need(code == 3 and found and found["status"] == "open", f"a project with open theorems: {code}, {said}")
+    rows = {r["name"]: r for r in found["theorems"]}
+    need({n: r["status"] for n, r in rows.items()} == {"has_an_address": "proved", "unfinished": "open", "uses_a_guess": "open", "wrong": "open",
+                                                       "not_about_a_life": "proved", "about_nothing": "proved"}, f"the status of each theorem: {said}")
+    good = rows["has_an_address"]
+    need(good["doc"] == "The contract has an address." and "Count.spec.Life" in good["statement"] and len(good["native"]) == 1, f"a proved theorem: {good}")
+    need([x["spec"] for x in good["about"]] == ["Count.spec"] and rows["about_nothing"]["about"] == [], "what the theorems are about")
+    need([x["name"] for x in rows["uses_a_guess"]["waits"]] == ["guess"], "the open lemma behind a theorem")
+    need(len(rows["wrong"]["errors"]) == 1 and "omega" in rows["wrong"]["errors"][0]["message"], "the message of a failed proof")
+    need(found["errors"] == [], f"errors without a theorem: {found['errors']}")
+    # Nothing has changed, so Lean compiles nothing. Then the source changes, and what it says as well.
+    before = {p: p.stat().st_mtime_ns for p in (root / ".hence/lean").rglob("*.olean")}
+    need(run(root)[:2] == (code, found), "the second run says something else")
+    need(before == {p: p.stat().st_mtime_ns for p in before}, "the second run compiles again")
+    text = (root / "Count.hence").read_text()
+    (root / "Count.hence").write_text(text.replace("n: UInt", "m: UInt").replace("+= n", "+= m"))
+    changed = {r["name"]: r for r in run(root)[1]["theorems"]}["has_an_address"]["about"]
+    need(changed != good["about"], "another source with an old compiled file")
+    (root / "Count.hence").write_text(text)
+
+
+def complete(root):
+    """Files without a fault: exit code 0, one file alone, and several at the same time."""
+    write(root, {"lemmas/Reads.lean": READS, "lemmas/Words.lean": WORDS.split("theorem guess")[0], "theorems/One.lean": FIRST.split("theorem unfinished")[0],
+                 "theorems/deep/Two.lean": "import theorems.One\ntheorem two : 2 = 2 := rfl\n"})
+    shutil.copy(ROOT / "examples/auto/Count.hence", root)
+    code, found, said = run(root)
+    need(code == 0 and found["status"] == "proved" and len(found["theorems"]) == 2, f"a finished project: {code}, {said}")
+    code, found, said = run(root / "theorems/deep/Two.lean")
+    need(code == 0 and [r["name"] for r in found["theorems"]] == ["two"], f"one file of a project: {code}, {said}")
+
+
+def functions(root):
+    write(root, {"theorems/Functions.lean": FUNCTIONS, "theorems/Again.lean": AGAIN, "theorems/Third.lean": AGAIN.replace("second", "third"),
+                 "theorems/Both.lean": "import theorems.Again\nimport theorems.Third\ntheorem both : factorial 3 = 6 := by native_decide\n",
+                 "Hence/Core/Theory/Project.lean": "this is not the file of the engine"})
+    code, found, said = run(root)
+    need(code == 0 and len(found["theorems"]) == 5, f"functions of the user: {code}, {said}")
+    code, found, said = run(write(root / "nested", {"Nested.lean": NESTED}) / "Nested.lean")
+    rows = {r["name"]: r for r in found["theorems"]}
+    need(code == 3 and rows["by_the_kernel"]["status"] == "proved" and rows["by_computation"]["status"] == "assumed", f"a function that cannot be compiled again: {said}")
+    need("cannot be evaluated again" in rows["by_computation"]["axioms"][0]["why"], f"the reason: {said}")
+
+
+def forged(root):
+    for i, (name, (wanted, text)) in enumerate(FORGED.items()):
+        path = write(root, {f"forged{i}/Forged.lean": ("" if "import" in text else "import Hence.Core.Theory.Project\n") + text.replace("import Lean\n", "import Lean\nimport Hence.Core.Theory.Project\n")}) / f"forged{i}/Forged.lean"
+        code, found, said = run(path)
+        status = {r["name"]: r["status"] for r in found["theorems"]}.get("forged") if found and "theorems" in found else None
+        if wanted in ("open", "assumed"):
+            need(code == 3 and status == wanted, f"{name}: exit code {code}, {status}, {said}")
+            shown = next(r["statement"] for r in found["theorems"] if r["name"] == "forged")
+            need("True" not in shown and " = " in shown, f"{name}: the statement appears as {shown}")
+        else:
+            need(code != 0 and status is None, f"{name}: exit code {code}, {said}")
+        print(f"not proved: {name}")
+
+
+def unreadable(root):
+    lean = "import Hence.Core.Theory.Project\n"
+    cases = {
+        "a circle": ({"theorems/A.lean": "import lemmas.B\n", "lemmas/B.lean": "import theorems.A\n"}, "imports itself"),
+        "no such file": ({"theorems/A.lean": lean + "import lemmas.Missing\n"}, "imports lemmas.Missing"),
+        "a name that is none": ({"theorems/no-name.lean": lean}, "rename it"),
+        "no theorems": ({"Pool.lean": lean}, "there is no file theorems/*.lean"),
+        "an open comment": ({"theorems/A.lean": lean + "theorem a : 1 = 1 := rfl\n/- never closed"}, "line 3"),
+    }
+    for i, (name, (files, wanted)) in enumerate(cases.items()):
+        code, _, said = run(write(root / f"case{i}", files))
+        need(code in (2, 3) and wanted in said, f"{name}: exit code {code}, {said}")
+        print(f"refused: {name}")
+
+
+def packages(root):
+    """Down to the bytecode, only for the contract that the theorem is about."""
+    def build(source, target):
+        done = subprocess.run([sys.executable, "-B", DRIVER, "build", source, target], text=True, capture_output=True)
+        need(done.returncode == 0, f"{source}: {done.stdout}{done.stderr}")
+        return target
+    package = build(root / "Count.hence", root / "Count")
+    code, found, said = run(root, "--package", package)
+    rows = {r["name"]: r["packages"] for r in found["theorems"]}
+    need(code == 3 and rows["has_an_address"][0]["holds"] is True and rows["has_an_address"][0]["contract"] == "Count", f"a theorem about the package: {said}")
+    need(rows["unfinished"] == [] and rows["not_about_a_life"][0]["holds"] is False and "life" in rows["not_about_a_life"][0]["why"], f"theorems that do not reach it: {said}")
+    other = write(root, {"Other.hence": (root / "Count.hence").read_text().replace("total += n", "total += n + 1")}) / "Other.hence"
+    code, found, said = run(root, "--package", build(other, root / "Other"))
+    need(code == 3 and found["reason"] == "source" and "another text" in said, f"the package of another source: {said}")
+    # The code adds n. With SUB in the place of the last ADD it takes n away.
+    damaged = shutil.copytree(package, root / "Damaged")
+    runtime = (damaged / "runtime.hex").read_text()
+    (damaged / "runtime.hex").write_text(runtime.replace("01", "03", 1))
+    code, found, said = run(root, "--package", damaged)
+    need(code == 3 and found["status"] == "rejected", f"a package with a changed byte: {code}, {said}")
+    print("a theorem holds for its package and for no other")
+
+
+def main():
+    reading()
+    (ROOT / ".work").mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=ROOT / ".work", prefix="theorem-") as tmp:
+        tmp = Path(tmp)
+        for name, test in dict(honest=honest, complete=complete, functions=functions, forged=forged, unreadable=unreadable).items():
+            test(tmp / name)
+            print(f"{name}: passed", flush=True)
+        packages(tmp / "honest")
+    print("Theorems about specifications passed.")
+
+
+if __name__ == "__main__":
+    main()

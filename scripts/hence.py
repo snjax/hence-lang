@@ -5,6 +5,7 @@
   hence build SOURCE PACKAGE        compile the contract and prove the theorem about its bytecode
   hence verify SOURCE PACKAGE       check a package that you received against your own source
   hence prove PROPERTIES            prove the properties in a file, with --package DIR for the bytecode
+  hence theorem [PROJECT]           check the theorems in Lean in PROJECT/theorems, with --package DIR for the bytecode
 
 hence COMMAND --help lists the options of a command.
 The guide is at https://hence-lang.org/docs/."""
@@ -57,6 +58,9 @@ def main(argv):
     if command == "prove":
         import core_property
         return core_property.main(rest, "hence")
+    if command == "theorem":
+        import core_theorem
+        return core_theorem.main(rest, "hence")
     if command == "examples":
         return examples(rest)
     if command in (None, "help", "-h", "--help"):
