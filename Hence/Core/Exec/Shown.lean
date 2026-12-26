@@ -14,6 +14,8 @@ open Lean (Json)
 structure Partner where
   /-- Every word of the answer. -/
   word : Nat
+  /-- How many words it has. An answer that is longer than expected is fine, and one that is shorter makes the call fail. -/
+  width : Nat := 4
   /-- The methods that answer with another word. -/
   replies : List (String × Nat) := []
   /-- After a call of the first method in the same transaction, the second one answers this word. A contract that compares its
@@ -60,9 +62,10 @@ def calldata (m : Option Spec.Method) (args : List Nat) (id : String → Nat := 
   | none => []
 
 /-- The code of a partner. When it is called for the first time in a transaction, it calls back, and it reverts if this
-fails. Then it returns its word four times. For each method with a word of its own it compares the selector and puts this
+fails. Then it returns its word `width` times. For each method with a word of its own it compares the selector and puts this
 word in the place of the other one. Slot 1 of its transient storage says that the first method of `later` was called. -/
 private def Partner.code (x : Partner) (method : String → Option Spec.Method) (id : String → Nat := EVM.methodID) : Bytes :=
+  let size (n : Nat) : Bytes := if n = 0 then [0x5f] else if n < 256 then [0x60] ++ EVM.write 1 n else [0x61] ++ EVM.write 2 n
   let differs (m : String) := [0x5f,0x35,0x60,0xe0,0x1c,0x63] ++ EVM.write 4 (id m) ++ [0x18]
   let answer (start : Nat) := [0x7f] ++ EVM.write 32 x.word ++ (x.replies.zipIdx.flatMap fun ((m,w),i) =>
     differs m ++ [0x61] ++ EVM.write 2 (start+33+50*i+49) ++ [0x57,0x50,0x7f] ++ EVM.write 32 w ++ [0x5b]) ++
@@ -71,7 +74,8 @@ private def Partner.code (x : Partner) (method : String → Option Spec.Method) 
       | some (first,m,w) =>
         let at_ := start+33+50*x.replies.length
         differs first ++ [0x61] ++ EVM.write 2 (at_+20) ++ [0x57,0x60,0x01,0x60,0x01,0x5d,0x5b] ++
-          differs m ++ [0x60,0x01,0x5c,0x15,0x17,0x61] ++ EVM.write 2 (at_+75) ++ [0x57,0x50,0x7f] ++ EVM.write 32 w ++ [0x5b]) ++ [0x80,0x5f,0x52,0x80,0x60,0x20,0x52,0x80,0x60,0x40,0x52,0x60,0x60,0x52,0x60,0x80,0x5f,0xf3]
+          differs m ++ [0x60,0x01,0x5c,0x15,0x17,0x61] ++ EVM.write 2 (at_+75) ++ [0x57,0x50,0x7f] ++ EVM.write 32 w ++ [0x5b]) ++
+      ((List.range x.width).flatMap fun i => (if i+1 < x.width then [0x80] else []) ++ size (32*i) ++ [0x52]) ++ size (32*x.width) ++ [0x5f,0xf3]
   match x.back with
   | none => answer 0
   | some (name,args,pays) =>
@@ -136,7 +140,7 @@ def Attempt.sane (a : Attempt) (P : Package) (now : Nat) : Bool :=
   P.takes a.method a.args && now ≤ a.time && a.time < 2^64 && P.clock.all (a.time < 2^·) && a.value ≤ ether &&
   a.sender < 2^160 && a.sender ≠ Sample.place.val &&
   a.others.all fun o =>
-    o.word < modulus && o.replies.all (·.2 < modulus) && o.later.all (·.2.2 < modulus) && !o.places.isEmpty && o.places.all (fun x => 2^16 ≤ x && x < 2^160) &&
+    o.word < modulus && 0 < o.width && o.width ≤ 1024 && o.replies.all (·.2 < modulus) && o.later.all (·.2.2 < modulus) && !o.places.isEmpty && o.places.all (fun x => 2^16 ≤ x && x < 2^160) &&
     o.back.all (fun (m,args,pays) => P.takes m args && pays.all (· < 2^8)) &&
     (o.code fun name => P.spec.methods.find? (·.canonical == name)).length ≤ 24576
 
@@ -210,7 +214,7 @@ private def optional {α : Type} (f : α → Json) : Option α → Json
   | some x => f x
 
 private def Partner.json (o : Partner) : Json :=
-  .mkObj [("answer",o.word),("replies",.arr (o.replies.map fun (m,w) => .mkObj [("method",.str m),("answer",w)]).toArray),
+  .mkObj [("answer",o.word),("width",o.width),("replies",.arr (o.replies.map fun (m,w) => .mkObj [("method",.str m),("answer",w)]).toArray),
     ("later",optional (fun (first,m,w) => .mkObj [("after",.str first),("method",.str m),("answer",w)]) o.later),
     ("at",.arr (o.places.map Lean.toJson).toArray),
     ("callsBack",optional (fun (m,args,pays) => .mkObj [("method",.str m),("arguments",.arr (args.map Lean.toJson).toArray),("pays",optional Lean.toJson pays)]) o.back)]
@@ -236,6 +240,7 @@ private def Sample.read (j : Json) : Except String Sample := do
 private def Partner.read (j : Json) : Except String Partner := do
   return {
     word := ← (← j.getObjVal? "answer").getNat?
+    width := ← match j.getObjVal? "width" with | .ok n => n.getNat? | .error _ => pure 4
     replies := ← list (fun r => do return (← (← r.getObjVal? "method").getStr?,← (← r.getObjVal? "answer").getNat?)) (← j.getObjVal? "replies")
     later := ← option (fun r => do
       return (← (← r.getObjVal? "after").getStr?,← (← r.getObjVal? "method").getStr?,← (← r.getObjVal? "answer").getNat?)) (← j.getObjVal? "later")

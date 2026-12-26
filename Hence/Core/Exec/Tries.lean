@@ -75,6 +75,7 @@ private def vary (a b : Attempt) (draw : Nat → Nat) : Attempt :=
     others := match a.others,b.others with
       | some p,some q => some {
           word := other 5 p.word q.word
+          width := p.width
           back := other 6 p.back q.back
           replies := if p.replies.length = q.replies.length then (p.replies.zip q.replies).zipIdx.map fun ((x,y),i) => other (i+40) x y
             else other 7 p.replies q.replies
@@ -109,6 +110,8 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (i
   let mut found : Array (Option Shown) := methods.map fun _ => none
   let constants := pushed ⟨P.runtime.toArray⟩
   let clock := P.runtime.contains 0x42
+  -- a partner can call back, so its answer has to be long enough for every method
+  let width := methods.foldl (fun n (m,_) => m.body.asks.foldl (fun n q => max n (Spec.flat q.outputs).length) n) 4
   let numbers := ([1,2,3,10,100,1000,10^6,10^12,10^18,10^24] ++ constants.flatMap fun n => [n,n+1,n-1]).eraseDups.toArray
   let users := [0xa11ce001,0xa11ce002]
   let known (x : Stop) : Stop × List Nat × List Nat :=
@@ -196,6 +199,9 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (i
       let word := if questions.any fun q => (Spec.flat q.outputs).any (·.wire == .address) then [sender,Sample.place.val,1,people[mixed s 9 % people.size]!][k / 2 % 4]! else [1,10^18,0,10^6][mixed s 5 % 4]!
       -- or with a number that is stored, such as the hash of a secret
       let word := if stored.length > 0 && mixed s 740 % 4 = 0 then stored[mixed s 741 % stored.length]! else word
+      -- or it is the time at which another contract has noted something, which no transfer answers
+      let numeral := questions.any fun q => (Spec.flat q.outputs).any fun slot => slot.wire != .address && slot.ty.bound != some 2
+      let word := if clock && numeral && mixed s 745 % 4 = 0 then time else word
       -- a method that asks for a number and for a success needs two words
       let replies := if questions.length < 2 || mixed s 400 % 4 = 0 then [] else questions.zipIdx.map fun (q,i) =>
         let slot := (Spec.flat q.outputs).head?
@@ -216,7 +222,7 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (i
       let call : Attempt := {
         method := title m bare, args, time, sender
         value := if m.payable && k % 4 ≠ 3 then paid % (ether+1) else 0
-        others := if asks then some {word, replies, later, back} else none}
+        others := if asks then some {word, width, replies, later, back} else none}
       let call := match again,hold with
         | some (_,best),_ => {best with time := max best.time now}
         | none,some (_,_,best) => best.vary call fun i => mixed s (610+i)

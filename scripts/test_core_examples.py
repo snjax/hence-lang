@@ -58,14 +58,7 @@ LEFT_OUT = {f"{x}.hence" for x in (
 UNCALLED = {}
 # Calls written by hand, for methods that can succeed although the search of Lean finds no call. They run and are compared like
 # its own ones, and an entry has to go as soon as the search finds a call. A report does not show them.
-# FreshPrice: the feed has five answers, and a contract that the search plays gives four words at most. All five are the same
-# word here, so the time of the block is the price as well.
-FEED = 0xa11ce000
-NAMED = {
-    "examples/patterns/FreshPrice.hence": {"buy()": {
-        "creation": {"arguments": [FEED], "sender": 0xde9107e5, "time": 1_800_000_000, "value": 0}, "after": [], "inside": False,
-        "arguments": [], "sender": 0xb0b0b0b0, "time": 1_800_000_000, "value": 10**18,
-        "others": {"at": [FEED], "width": 5, "answer": 1_800_000_000, "callsBack": None, "replies": [], "later": None}}}}
+NAMED = {}
 # Changes of a specification that the comparison has to notice, each with what differs then from the unchanged bytecode.
 # Without an earlier version, these contracts also have to fail with half of the promised gas.
 CHANGES = {
@@ -101,7 +94,7 @@ def push(data):
 def partner(answer, back, replies=(), later=None, width=4):
     """The code of a called contract. `back` is the input of its call back and the ether that it adds, or None.
     `replies` are selectors with an answer of their own. `later` are two selectors and what the second one answers after the
-    first one was called. It answers with WIDTH equal words, four in the search of Lean."""
+    first one was called. It answers with WIDTH equal words: in the search of Lean as many as the longest answer that the contract expects, and at least four."""
     differs = lambda selector: b"\x5f\x35\x60\xe0\x1c" + push(selector) + b"\x18"
 
     def reply(start):
@@ -117,8 +110,8 @@ def partner(answer, back, replies=(), later=None, width=4):
             there = push((start + len(code) + 54).to_bytes(2, "big"))
             code += differs(selector) + b"\x60\x01\x5c\x15\x17" + there + b"\x57\x50" + push(words([word])) + b"\x5b"
         # The word goes to memory WIDTH times: DUP1, PUSH offset, MSTORE.
-        stores = [(b"\x5f" if i == 0 else push(bytes([32 * i]))) + b"\x52" for i in range(width)]
-        return code + b"\x80" + b"\x80".join(stores[:-1]) + stores[-1] + push(bytes([32 * width])) + b"\x5f\xf3"
+        stores = [(b"\x5f" if i == 0 else push((32 * i).to_bytes(1 if i < 8 else 2, "big"))) + b"\x52" for i in range(width)]
+        return code + b"\x80" + b"\x80".join(stores[:-1]) + stores[-1] + push((32 * width).to_bytes(1 if width < 8 else 2, "big")) + b"\x5f\xf3"
     if back is None:
         return reply(0)
     data, more = back
