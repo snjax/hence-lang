@@ -24,10 +24,15 @@ SOURCE = ROOT / "examples/auto/Allocation.hence"
 CALLEES = ROOT / "tests/core/callees"
 # Cancun instructions outside of the model by the number of their arguments, and instructions of the source in whose
 # place they stand. ORIGIN, GASPRICE, COINBASE, NUMBER, PREVRANDAO, GASLIMIT, CHAINID, BASEFEE, BLOBBASEFEE. EXTCODEHASH,
-# BLOCKHASH, BLOBHASH. SDIV, SMOD, EXP, SIGNEXTEND, SAR. ADDMOD. MSTORE8, SELFDESTRUCT. EXTCODECOPY, CREATE2, CALLCODE.
-REFUSED = {0: (0x32, 0x3a, 0x41, 0x43, 0x44, 0x45, 0x46, 0x48, 0x4a), 1: (0x3f, 0x40, 0x49), 2: (0x05, 0x07, 0x0a, 0x0b, 0x1d), 3: (0x08,),
-           "end": (0x53, 0xff, 0x3c, 0xf5, 0xf2)}
-PLACES = {0: ("caller", "callvalue", "calldatasize"), 1: ("calldataload", "iszero"), 2: ("shr", "lt", "or"), 3: ("dup3",), "end": ("sstore", "mstore")}
+# BLOCKHASH, BLOBHASH. SELFDESTRUCT, EXTCODECOPY, CREATE2, CALLCODE.
+REFUSED = {0: (0x32, 0x3a, 0x41, 0x43, 0x44, 0x45, 0x46, 0x48, 0x4a), 1: (0x3f, 0x40, 0x49),
+           "end": (0xff, 0x3c, 0xf5, 0xf2)}
+PLACES = {0: ("caller", "callvalue", "calldatasize"), 1: ("calldataload", "iszero"), "end": ("sstore", "mstore")}
+# Instructions of the model that no source of ours compiles to, each in a place where it changes what the code does, with the
+# reason of the refusal. SDIV, SMOD, SIGNEXTEND, SAR, EXP, MSTORE8. ADDMOD costs more than the instruction in its place, and
+# that is found first. Its wrong results are in test_core_instructions.py.
+CHANGED = {0x05: ("shr", "condition"), 0x07: ("shr", "condition"), 0x0b: ("shr", "condition"), 0x1d: ("lt", "condition"),
+           0x0a: ("eq", "condition"), 0x53: ("mstore", "condition"), 0x08: ("lt", "gas")}
 
 
 def every(old, new):
@@ -234,8 +239,8 @@ class Mutants(unittest.TestCase):
         with patch.object(core_mutants.Calls, "__init__", spoiled), self.assertRaisesRegex(SystemExit, "its own history"):
             self.run_with(every("or", "add"))
 
-    def test_instructions_that_the_model_refuses(self):
-        """docs/trust.md lists them. Where the code can come to one, the package is rejected. In a constant such a byte is only data."""
+    def judge(self):
+        """The code of the source and a function that says what the checker finds in other code with the same proof."""
         with TemporaryDirectory(prefix="hence-refused-") as tmp:
             package = Path(tmp) / "package"
             core.build(SOURCE, package, core.BLOCK)
@@ -248,15 +253,27 @@ class Mutants(unittest.TestCase):
             except core.Rejected as exc:
                 return exc.reason
             return "verified"
-        old = whole.runtime
+        return whole.runtime, judge
+
+    def test_instructions_that_the_model_refuses(self):
+        """docs/trust.md lists them. Where the code can come to one, the package is rejected. In a constant such a byte is only data."""
+        old, judge = self.judge()
         constants = b"".join(old[pc + 1:pc + 1 + int(name[4:])] for pc, name, _ in disassemble(old) if name.startswith("push"))
         self.assertTrue(set(constants) & {code for codes in REFUSED.values() for code in codes}, "this source does not show it")
         for count, codes in REFUSED.items():
-            # The first instruction with as many arguments and one result, or none for MSTORE8, CALLCODE and SELFDESTRUCT.
+            # The first instruction with as many arguments and one result, or none for SELFDESTRUCT and CALLCODE.
             pc = next(pc for pc, name, _ in disassemble(old) if name in PLACES[count])
             for code in codes:
                 with self.subTest(code=hex(code)):
                     self.assertEqual(judge(old[:pc] + bytes([code]) + old[pc + 1:]), "unsupported")
+
+    def test_instructions_that_change_the_code(self):
+        """The model has these, so the package is rejected for what they do and not for the instruction."""
+        old, judge = self.judge()
+        for code, (place, reason) in CHANGED.items():
+            pc = next(pc for pc, name, _ in disassemble(old) if name == place)
+            with self.subTest(code=hex(code), place=place):
+                self.assertEqual(judge(old[:pc] + bytes([code]) + old[pc + 1:]), reason)
 
 
 if __name__ == "__main__":
