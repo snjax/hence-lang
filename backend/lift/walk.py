@@ -5,10 +5,11 @@ of blocks. A block has steps with an effect or an unknown result, and one end:
 
     ("if", condition, Block, Block)     the first one if the condition is not zero
     ("return", pieces) ("revert", pieces) ("stop",) ("invalid",)
-    ("loop", Head, Block)               the first arrival at a loop, and its body with everything behind it
+    ("loop", Head, Block, Arrival)      an arrival at a loop from outside, and its body with everything behind it
     ("again", Head, values)             back to the head, with the new values of what varies
 
-A loop is a place that a path reaches twice in the same context, with a branch in between that could have gone both ways.
+A loop is a place that a path reaches twice in the same context, with a branch in between that could have gone both ways. If
+constants alone end it, such as three rounds over three coins, the path goes through its rounds one by one and it is no head.
 The context is the list of all numbers on the stack that are jump targets, so a function that is called from two places is
 walked twice. What differs between the rounds is found by walking again until nothing new differs.
 """
@@ -37,6 +38,8 @@ FACTS = {"caller", "callvalue", "self", "timestamp", "origin", "gasprice", "coin
          "blobbasefee"}
 CALLS = {"call": True, "callcode": True, "delegatecall": False, "staticcall": False}    # whether it has a value
 STEPS = 300_000
+ROUNDS = 300    # a loop with more rounds is a head, also if constants end it
+PASSES = 400    # and so is one that all paths together pass more often
 
 
 class Lost(Exception):
@@ -70,6 +73,14 @@ class Head:
 
 
 @dataclass
+class Arrival:
+    """What a path brings to a loop: the values of the varying places, and all words of the stack and the memory."""
+    values: tuple
+    stack: tuple
+    memory: Memory
+
+
+@dataclass
 class Block:
     pc: int
     steps: list = field(default_factory=list)
@@ -88,7 +99,7 @@ class State:
     least: int = 0          # bytes of calldata, at least
     stored: list = field(default_factory=list)      # (transient, slot, value) written on this path, the last one first
     warm: frozenset = frozenset()
-    seen: dict = field(default_factory=dict)        # context -> forks so far
+    seen: dict = field(default_factory=dict)        # context -> forks so far, and the number of loops that the path was in
     open: dict = field(default_factory=dict)        # context -> the state at a head
     forks: int = 0
     reply: tuple = None     # the last call, or None
@@ -128,19 +139,33 @@ def related(a, b):
     return a == b or not (k == m == "number" or {k, m} == {"number", "hash"})
 
 
+def common(states, times):
+    """What STATES at the same place have in common: their constants. Every other word is a new one."""
+    s = states[0].copy(states[0].pc)
+    s.facts, s.stored, s.seen, s.open, s.narrow = {}, [], {}, {}, {}
+    s.stack = [x if isinstance(x, int) and all(o.stack[i] == x for o in states) else ("some", times, i) for i, x in enumerate(s.stack)]
+    for base, area in s.memory.areas.items():
+        for at, x in area.items():
+            same = all(o.memory.areas.get(base, {}).get(at) == x for o in states)
+            if not (same and (isinstance(x, bytes) or x[0] == "word" and isinstance(x[1], int))):
+                area[at] = "other", ("some", times, base, at), size(x)
+    return s
+
+
 class Walk:
     def __init__(self, code, limit=STEPS, creation=False):
         """With CREATION the code is that of a constructor. Its arguments stand behind it. They are named like those of a method,
         so the first one is the word of the calldata at 4."""
         self.code, self.dests, self.limit, self.creation = code, destinations(code), limit, creation
         self.reached = set()
+        self.probes, self.literal, self.passes = {}, {}, {}
 
     def run(self, selector=None, data=True, brief=False):
         """The tree for a selector, for empty calldata without DATA, or for one to three bytes with BRIEF."""
-        self.selector, self.data, self.heads = selector, data, {}
+        self.selector, self.data, self.heads, self.literal, self.passes = selector, data, {}, {}, {}
         known = {op("lt", ("calldatasize",), n): True for n in range(4, 1025)} if brief else {}
         while True:
-            self.steps, self.count = 0, 0
+            self.steps, self.count, self.probes = 0, 0, {}
             try:
                 return self.follow(State(0, [], Memory(), dict(known), int(brief) if brief or selector is None else 4))
             except Restart:
@@ -204,6 +229,10 @@ class Walk:
     def arrive(self, s, b):
         """At a jump target. Returns the end of the block if a loop begins or closes here."""
         context = s.pc, len(s.stack), tuple((i, x) for i, x in enumerate(reversed(s.stack)) if isinstance(x, int) and x in self.dests and x > 32)
+        if context in self.probes:
+            self.probes[context].append(s.copy(s.pc))
+            b.end = "again", None, ()
+            return True
         if context in s.open:
             head = self.heads[context]
             self.compare(head, s.open[context], s)
@@ -217,18 +246,45 @@ class Walk:
                 t.stack[i] = head.name(("stack", i))
             for m in head.memory:
                 t.memory.write(term.add(*m), [("word", head.name(("memory", *m)), 0, 32)])
-            t.stored, t.seen = [], {}
+            t.stored = []
             t.facts = {c: v for c, v in t.facts.items()}
             t.open[context] = t.copy(s.pc)
             head.depth = len(s.stack)
-            b.end = "loop", head, self.follow(t, skip=True)
+            here = Arrival(tuple(head.start.values()), tuple(s.stack), s.memory.copy())
+            b.end = "loop", head, self.follow(t, skip=True), here
             return True
-        before = s.seen.get(context)
-        if before is not None and before < s.forks:
-            self.heads[context] = Head(s.pc, context, len(self.heads))
-            raise Restart
-        s.seen[context] = s.forks
+        inside = len(s.open)
+        if context in s.seen:
+            forks, inside = s.seen[context]
+            s.open = dict(list(s.open.items())[:inside])    # the path has left the loops that it has entered since
+            self.passes[context] = self.passes.get(context, 0) + 1
+            if forks < s.forks and (self.passes[context] > PASSES or not self.ends(s, context)):
+                self.heads[context] = Head(s.pc, context, len(self.heads))
+                raise Restart
+        s.seen[context] = s.forks, inside
         return False
+
+    def ends(self, s, context):
+        """Whether constants alone end the loop. After each round only the constants are kept on which all ways back agree, so
+        neither a word that doubles in each round nor a choice in each round makes this long."""
+        if context not in self.literal:
+            back, last, self.literal[context] = [s], None, False
+            for times in range(ROUNDS):
+                t = common(back, times)
+                kept = [x if isinstance(x, int) else None for x in t.stack], {
+                    (b, at): x for b, area in t.memory.areas.items() for at, x in area.items() if x[0] != "other"}
+                if kept == last:
+                    break       # nothing that is known changes any more
+                last = kept
+                self.probes[context] = back = []
+                self.follow(t, skip=True)
+                del self.probes[context]
+                if not back:
+                    self.literal[context] = True
+                    break
+                if len(back) > PASSES:
+                    break
+        return self.literal[context]
 
     @staticmethod
     def at(s, place):
