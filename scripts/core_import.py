@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from backend.lift import draft, families, files, walk
-from backend.lift.declared import declared  # noqa: E402
+from backend.lift.declared import declared, vyper  # noqa: E402
 import core_prove
 
 
@@ -63,6 +63,18 @@ def compiled(source, a):
     return out
 
 
+def others(data):
+    """What all contracts and interfaces of a compilation declare, in the form of `declared`: a record is written as "(uint256,address)"."""
+    def spelled(x):
+        inner = "("+",".join(spelled(y)["type"] for y in x.get("components", []))+")"
+        return {k: v for k, v in x.items() if k != "components"} | {"type": x["type"].replace("tuple", inner, 1) if "components" in x else x["type"]}
+    seen = {}
+    for e in (e for cs in data.get("contracts", {}).values() for c in cs.values() for e in c.get("abi") or () if e["type"] in ("function", "event", "error")):
+        e = e | {k: [spelled(x) for x in e[k]] for k in ("inputs", "outputs") if k in e}
+        seen.setdefault((e["type"], e["name"], tuple(x["type"] for x in e["inputs"])), e)
+    return list(seen.values())
+
+
 def collect(data, name):
     """The two codes and build.json, in the format of tests/compiled."""
     if "contracts" in data:
@@ -89,7 +101,7 @@ def collect(data, name):
     settings = {k: v for k, v in meta.get("settings", {}).items() if k in ("evmVersion", "viaIR", "optimizer")}
     build = {"contract": name, "build": "", "language": "Vyper" if vyper else "Solidity",
              "compiler": {"name": "vyper" if vyper else "solc", "version": meta.get("compiler", {}).get("version") or data.get("compiler", "")},
-             "settings": settings, "sources": {"0": source}, "abi": c["abi"],
+             "settings": settings, "sources": {"0": source}, "abi": c["abi"], "declared": others(data),
              "methods": {k: v.removeprefix("0x").zfill(8) for k, v in evm["methodIdentifiers"].items()},
              "storageLayout": c.get("storageLayout") or c.get("layout"),
              "runtime": {**part(deployed), "immutables": deployed.get("immutableReferences", {})}, "creation": part(made)}
@@ -116,6 +128,8 @@ def start(a):
         if a.input.suffix in (".sol", ".vy") and not a.compiler:
             raise Unclear("say with --compiler which program compiles this file")
         runtime, creation, build = collect(compiled(a.input, a) if a.compiler else json.loads(a.input.read_text()), a.name)
+        if a.input.suffix == ".vy":
+            build["declared"] += vyper([a.input.read_text()])
         texts = {"runtime.hex": runtime+"\n", "creation.hex": creation+"\n"}
     if "origin" in build and "creation.hex" in texts:
         import core_compare

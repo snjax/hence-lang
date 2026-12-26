@@ -14,7 +14,7 @@ import subprocess
 import sys
 import time
 
-from core_compare import HOW, OTHERS, PEOPLE, FIELD, Names, asked, blocks, encode, parts
+from core_compare import HOW, OTHERS, PEOPLE, FIELD, Names, asked, blocks, encode, limit, parts, BITS, SHORT
 from core_simulate import ROOT
 import core_solvers
 from backend.core.evm import selector
@@ -182,47 +182,61 @@ def checked(work, file, a, *more):
         return {"status": "failed", "why": (done[2] or done[1]).strip()[-300:]}
 
 
+def proof(work, file, lines, good, complete, shown, c, a):
+    """What the checker says. A COMPLETE draft is proved as a whole, otherwise the methods GOOD one by one. LINES are the draft without
+    the methods that nobody can read."""
+    lifted, link = (json.loads((work/n).read_text()) for n in ("lift.json", "link.json"))
+    found, missing = rounds(work, c.spec | {"methods": [m for m in c.spec["methods"] if m["signature"] in good]}, a.jobs)
+    known = {x["pc"] for x in found["cuts"]+link.get("cuts", [])}
+    stuck = {x["method"]: f"the lifter stops at pc {x['pc']}: {x['why']}" for x in lifted["problems"]}
+    stuck |= {h["method"]: f"nobody has said what the loop at pc {h['pc']} keeps" for h in lifted["heads"] if h["pc"] not in known}
+    if complete and not stuck:
+        out = prove(work, file, shown | found, c, a)
+    else:
+        out = prove_some(work, lines, [n for n in good if n not in stuck], found, c, a)
+        out["open"] = out.get("open", [])+[{"method": n, "path": "", "goal": stuck[n]} for n in good if n in stuck]
+    return out | ({"loops": missing} if missing else {})
+
+
 def prove(work, file, shown, c, a):
     """What the checker says about a complete draft."""
     began = time.time()
-    found, missing = rounds(work, c.spec, a.jobs)
-    if why := linked(work, file, shown | found):
+    if why := linked(work, file, shown):
         return {"status": "not linked", "why": why}
     said = checked(work, file, a, "--jobs", a.jobs)
-    out = {"status": said["status"], "seconds": round(time.time()-began, 1)} | ({"why": said["why"]} if "why" in said else {}) | ({"loops": missing} if missing else {})
+    out = {"status": said["status"], "seconds": round(time.time()-began, 1)} | ({"why": said["why"]} if "why" in said else {})
     if said["status"] == "verified":
         return out | ({"uncalled": said["uncalled"]} if said.get("uncalled") else {})
     return out | ({"reason": said["reason"], "open": explained(said["open"], c)} if "open" in said else {})
 
 
-def prove_some(work, text, good, c, a):
-    """The proofs of the methods GOOD while others are still open. TEXT has only these. A method that is proved is proved again
-    only after a change. The certificate needs all of them and the constructor, so none is written."""
+def prove_some(work, lines, good, found, c, a):
+    """The proofs of the methods GOOD while others are still open. A method that is proved is proved again only after a change.
+    The certificate needs all of them and the constructor, so none is written."""
     began, folder = time.time(), work/"partial"
     folder.mkdir(exist_ok=True)
     lifted = json.loads((work/"lift.json").read_text())
     (folder/"lift.json").write_text(json.dumps(lifted | {"methods": [m for m in lifted["methods"] if m["signature"] in good]}))
     for name in ("runtime.hex", "creation.hex", "link.json"):
         (folder/name).write_text((work/name).read_text())
+    spec, lines = c.spec | {"methods": [m for m in c.spec["methods"] if m["signature"] in good]}, list(lines)
+    for first, last in list(blocks(lines)):
+        if any(first < m["line"] <= last for m in c.spec["methods"] if m["signature"] not in good) or re.match(r"\s*receive\b", lines[first]):
+            lines[first:last] = [""]*(last-first)
     # Fields that only the open methods use may have no place yet.
-    lines = text.split("\n")
-    used = json.dumps([m["body"] for m in c.spec["methods"] if m["signature"] in good]+[c.spec["constructor"], c.spec["invariants"]])
+    used = json.dumps([m["body"] for m in spec["methods"]]+[spec["constructor"], spec["invariants"]])
     for first, last in list(blocks(lines, FIELD)):
         name = re.match(r"\s*(state|relation|entity)\s+(\w+)", lines[first])
         if name and "," not in lines[first].partition(":")[0].partition("(")[0] and f'"{name[2]}"' not in used and f'"{name[2]}.' not in used:
             lines[first:last] = [""]*(last-first)
-    text = "\n".join(lines)
-    file = folder/f"{c.spec['name']}.hence"
-    file.write_text(text)
-    found, missing = rounds(work, c.spec | {"methods": [m for m in c.spec["methods"] if m["signature"] in good]}, a.jobs)
-    # Each check walks through one method. What the lifter has not followed in the others does not matter.
-    pcs = {x["pc"] for x in found["cuts"]+json.loads((work/"link.json").read_text()).get("cuts", [])}
-    whole = not any(x["method"] in good for x in lifted["problems"]) and all(h["pc"] in pcs for h in lifted["heads"] if h["method"] in good)
-    if why := linked(folder, file, found | {"followed": whole}):
+    file = folder/f"{spec['name']}.hence"
+    file.write_text("\n".join(lines))
+    # Each check walks through one method. What nobody knows about the loops of the others does not matter.
+    if why := linked(folder, file, found | {"followed": True}):
         return {"status": "not linked", "why": why}
     methods = list(blocks(lines))
     rest = [x for i, x in enumerate(lines) if x.strip() and not any(a <= i < b for a, b in methods)]
-    own = {m["signature"]: "\n".join(next(lines[a:b] for a, b in methods if a < m["line"] <= b)) for m in c.spec["methods"]}
+    own = {m["signature"]: "\n".join(next(lines[a:b] for a, b in methods if a < m["line"] <= b)) for m in spec["methods"]}
     key = lambda n: hashlib.sha256("\n".join([lifted["runtime"]["sha256"], (work/"link.json").read_text(), *rest, own[n]]).encode()).hexdigest()
     store = work/"proved.json"
     known = json.loads(store.read_text()) if store.exists() else {}
@@ -232,8 +246,7 @@ def prove_some(work, text, good, c, a):
     known |= {n: key(n) for n, x in said.items() if x["status"] == "partial"}
     store.write_text(json.dumps(known, indent=1)+"\n")
     rows = [r for n, x in said.items() for r in x.get("open", [{"method": n, "goal": x["why"]}] if "why" in x else [])]
-    return {"status": "partial", "seconds": round(time.time()-began, 1), "proved": [n for n in good if known.get(n) == key(n)], "open": explained(rows, c)} | (
-        {"loops": missing} if missing else {})
+    return {"status": "partial", "seconds": round(time.time()-began, 1), "proved": [n for n in good if known.get(n) == key(n)], "open": explained(rows, c)}
 
 
 def brief(goal):
@@ -243,9 +256,18 @@ def brief(goal):
     return " ".join(x.strip() for x in lines[:end])[:300]
 
 
+def oversized(goal, spec, method):
+    """Whether the counterexample in the text has an argument that is too large for its type."""
+    m = next((m for m in spec["methods"] if m["signature"] == method), {"inputs": []})
+    given = dict(re.findall(r"«?([\w.]+)»? = (\d+(?:\^\d+)?(?:-1)?)(?=[,\s]|$)", goal.partition("is false for ")[2]))
+    number = lambda x: (lambda a, b, less: int(a)**int(b or 1)-bool(less))(*re.fullmatch(r"(\d+)(?:\^(\d+))?(-1)?", x).groups())
+    return any(s["name"] in given and number(given[s["name"]]) >= limit(s["abi"]) for s in m["inputs"])
+
+
 def explained(rows, c):
-    """One entry for each method and goal, with a call that takes this path if the comparison made one."""
-    groups, out = defaultdict(list), []
+    """One entry for each method and goal, with a call that takes this path if the comparison made one. What the language cannot say
+    is one entry for all methods, since nobody can do anything about it in the draft."""
+    groups, out, beyond_words = defaultdict(list), [], defaultdict(dict)
     for r in rows:
         groups[r.get("method"), r["goal"]].append(r)
     for (method, goal), same in groups.items():
@@ -256,12 +278,12 @@ def explained(rows, c):
         # Old compilers accept more than the language can describe. Such a request goes on in the code, where the specification reverts without
         # a reason: it succeeds, or it reverts later with a reason of its own.
         beyond = not ends and re.search(r"EVM\.(slice|write).*= \[\]\s*$", brief(goal))
-        sloppy = [what for what, names_ in c.loose.items() if method in names_ and
-                  (re.search(r"\d+ ≤ size", goal) if "short" in what else
-                   beyond or "accepts the request" in goal or "size" not in goal and re.search(r"2\^(8|16|32|48|64|96|128|160)\b", goal))]
+        sloppy = (SHORT if re.search(r"^\d+ ≤ size", goal) else
+                  BITS if oversized(goal, c.spec, method) or beyond and method in c.loose.get(BITS, ()) else None)
         if sloppy:
-            entry["so"] = f"{'probably because ' if beyond else ''}the bytes accept {sloppy[0]}, and no specification can say that yet"
-        elif "of the loop" in entry["path"]:
+            beyond_words[sloppy][method] = True
+            continue
+        if "of the loop" in entry["path"]:
             entry["so"] = (f"Lean does not prove this about the loop at pc {r.get('pc')}. The search found it by running the code, see loops.json. "
                            "Copy the entry of this loop from there into cuts and loops of link.json, and change what it keeps")
         elif ends:
@@ -273,4 +295,5 @@ def explained(rows, c):
         elif method in c.done and r.get("pc"):
             entry["so"] = f"none of {sum(c.done[method].values())} calls ended there. If it is impossible, an invariant may be missing in the draft"
         out.append(entry)
-    return out
+    return out+[{"method": ", ".join(names_), "path": "", "goal": f"the bytes accept {what}",
+                 "so": "no specification can say that yet. Another cause may be hidden behind this one"} for what, names_ in beyond_words.items()]

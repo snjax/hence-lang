@@ -77,9 +77,23 @@ def idle(w, known):
 
 
 def paid(tree):
-    """Whether the code takes ether. If it does not, that is the first thing it looks at."""
-    c = tree.end[1] if tree.end[0] == "if" else ()
-    return c != ("callvalue",) and not (c and c[0] == "or" and ("callvalue",) in c)
+    """Whether a call with ether can come to an end that is no failure. A constructor of Vyper looks at its arguments first."""
+    todo, seen = [tree], set()
+    while todo:
+        b = todo.pop()
+        if id(b) in seen:
+            continue
+        seen.add(id(b))
+        c, ways = b.end[1] if b.end[0] == "if" else (), [x for x in b.end if isinstance(x, walk.Block)]
+        if c == ("callvalue",) or c and c[0] == "or" and ("callvalue",) in c:
+            todo.append(b.end[2])
+        elif c == ("iszero", ("callvalue",)):
+            todo.append(b.end[3])
+        elif ways:
+            todo += ways
+        elif b.end[0] in ("return", "stop"):
+            return True
+    return False
 
 
 def lift(runtime, build, walker=walk.Walk):

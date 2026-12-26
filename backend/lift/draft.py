@@ -490,8 +490,7 @@ class Path:
             return text if truth else f"!{text}"
         return f"{self.say(c, have)} {'!=' if truth else '=='} {self.say(0, have)}"
 
-    @staticmethod
-    def wraps(c):
+    def wraps(self, c):
         """The test of an addition or a subtraction for leaving the words: (True, a, b) for a + b, (False, a, b) for a - b.
         For all words, y + d is less than y after the cut if and only if y + d leaves the words, and x - d is greater than x if
         and only if d is greater than x. So only the shape decides which of both people want to read."""
@@ -499,6 +498,8 @@ class Path:
         d = op("sub", x, y)
 
         def up(z):
+            if z in self.exact:     # a difference that is known not to leave the words
+                return True
             return signed(z) > 0 if isinstance(z, int) else z[0] != "sum" or signed(z[1]) >= 0 and all(signed(k) > 0 for _, k in z[2])
 
         def long(z):
@@ -531,11 +532,20 @@ class Path:
             return None
         return up, down
 
+    def whole(self, x):
+        """Whether a word is the number that its term says, without a cut at 2^256."""
+        if isinstance(x, int) or x in self.exact or x[0] not in ("sum", "mul", "exp", "shl"):
+            return True
+        parts = [(t, signed(k)) for t, k in x[2]] if x[0] == "sum" else []
+        return bool(parts) and signed(x[1]) >= 0 and all(k > 0 for _, k in parts) and signed(x[1])+sum(k*mask(self.width(t)) for t, k in parts) < WORD
+
     def decided(self, c, truth):
         """Whether the path already says that C is TRUTH."""
+        if c[0] == "eq" and not truth:
+            return op("sub", c[1], c[2]) in self.positive
         if c[0] == "lt" and not truth:
             w = self.wraps(c)
-            return op("sub", c[1], c[2]) in self.exact or w is not None and op("add" if w[0] else "sub", *w[1:]) in self.exact
+            return op("sub", c[1], c[2]) in self.exact and self.whole(c[1]) and self.whole(c[2]) or w is not None and op("add" if w[0] else "sub", *w[1:]) in self.exact
         return False
 
     def product(self, c):
@@ -576,11 +586,12 @@ class Path:
             if (w := self.wraps(c)):
                 up, a, b = w
                 self.exact.add(op("add" if up else "sub", a, b))
-            else:
+            elif self.whole(c[1]) and self.whole(c[2]):
                 self.exact.add(op("sub", c[1], c[2]))
         if c[0] == "lt" and truth:
-            self.exact.add(op("sub", c[2], c[1]))
-            self.positive.add(c[2])
+            if self.whole(c[1]) and self.whole(c[2]):
+                self.exact.add(op("sub", c[2], c[1]))
+            self.positive |= {c[2], op("sub", c[2], c[1])}
             if self.below(c):
                 self.exact.add(c[1])
             if isinstance(c[2], int) and (n := term.low(c[2]-1)):
@@ -590,8 +601,8 @@ class Path:
         if c[0] not in term.TRUTH and truth:
             self.positive.add(c)
             self.exact.add(op("sub", c, 1))
-        if c[0] == "eq" and c[1] == 0 and not truth:
-            self.positive.add(c[2])
+        if c[0] == "eq" and not truth:      # two words that differ have a difference
+            self.positive |= {op("sub", c[1], c[2]), op("sub", c[2], c[1])}
 
 
 def member(name):
@@ -735,7 +746,10 @@ class Draft:
     def method(self, m, tree):
         self.current, self.viewing = m["name"][:1].upper()+m["name"][1:], m.get("stateMutability") in ("view", "pure") or bool(m.get("constant"))
         self.outputs = [x for o in m["outputs"] for x in self.flat(o)]
-        body = self.text(m, tree) or self.whole(tree, self.arguments(m)[0])
+        return self.around(m, self.text(m, tree) or self.whole(tree, self.arguments(m)[0]))
+
+    def around(self, m, body):
+        self.outputs = [x for o in m["outputs"] for x in self.flat(o)]
         view = "view " if m.get("stateMutability") in ("view", "pure") else "payable " if m.get("stateMutability") == "payable" else ""
         outs = [self.typed(o["type"]) for o in self.outputs]
         head = f"  external {view}{m['name']}({', '.join(self.arguments(m)[1])})" + (f": {outs[0]}" if len(outs) == 1 else f": ({', '.join(outs)})" if outs else "")
@@ -1113,6 +1127,14 @@ def draft(build, trees, tables, way, constructor=None, lifted=None):
         for signature, tree in trees.items():
             m = abi.get(signature)
             bodies += ["", *(d.receive(tree) if signature == "receive()" else d.method(m, tree) if m else [f"  // TODO the method {signature} is not in the ABI"])]
+    # A method that was not followed keeps its head, so that a person can fill it in.
+    lost = {x["method"]: f"the lifter stops at pc {x['pc']}: {x['why']}" for x in (lifted or {}).get("problems", ())}
+    for signature, m in abi.items():
+        if signature not in trees and signature in lost:
+            try:
+                bodies += ["", *d.around(m, [f"    // TODO {lost[signature]}"])]
+            except (Unsaid, LookupError, TypeError, ValueError):
+                bodies += ["", f"  // TODO {signature}: {lost[signature]}"]
     faces = {}
     for place, methods in d.endpoints.items():
         faces.setdefault(d.typed_at(place, ""), {}).update(methods)

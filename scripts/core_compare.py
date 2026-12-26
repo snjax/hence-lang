@@ -123,16 +123,26 @@ def blank(t):
 
 def split(build, code):
     """Code from the chain ends with the arguments that it was created with. Gives the code without them, and them."""
+    if "arguments" in build:
+        given = bytes.fromhex(build["arguments"].removeprefix("0x"))
+        return code.removesuffix(given), given
     inputs = next((e["inputs"] for e in build["abi"] if e["type"] == "constructor"), [])
     least = len(encode(inputs, [blank(t) for t in inputs]))
     for size in range(least, min(len(code), 2**15 if any(map(dynamic, inputs)) else least)+1, 32):
         data = code[len(code)-size:]
         try:
-            if size and encode(inputs, decode(inputs, data)[0]) == data:
+            if size and encode(inputs, found := decode(inputs, data)[0]) == data and all(map(fits, inputs, found)):
                 return code[:len(code)-size], data
         except (ValueError, OverflowError, MemoryError):
             pass
     return code, b""
+
+
+def fits(t, v):
+    """Whether a value is not too large for its type."""
+    if p := parts(t):
+        return all(fits(p[0], x) for x in v)
+    return all(map(fits, t["components"], v)) if t["type"] == "tuple" else not isinstance(v, int) or v < limit(t["type"])
 
 
 def limit(kind):
@@ -260,6 +270,7 @@ class Store:
 
 # The bytes on Anvil
 
+SHORT, BITS = "calldata that is too short", "bits above an address or a small number"
 INVALID = "INVALID"     # instead of the data of a call that ends with this instruction
 
 
@@ -451,6 +462,15 @@ def words_of(slots, values):
     """The answer of the draft in the encoding of the interface."""
     types = [{"type": s["abi"].split("[")[0]} for s in slots for _ in range(s.get("count", 1))]
     return encode(types, [spelled(v) if t["type"] == "string" else v for t, v in zip(types, values, strict=True)])
+
+
+def literals(x):
+    """The numbers in the tests of a draft and their neighbours. A wrong one is only noticed close to it."""
+    if isinstance(x, dict):
+        return {n for k, v in x.items() if k != "line" for n in literals(v)}
+    if isinstance(x, list):
+        return {n for v in x for n in literals(v)}
+    return {n for n in (x-1, x, x+1) if 2 < n < 2**256} if isinstance(x, int) and not isinstance(x, bool) else set()
 
 
 def refusal(spec, why):
@@ -697,9 +717,9 @@ class Call:
     def sloppy(self):
         """What a strict reader of the calldata would refuse."""
         if self.dirty == -1:
-            return "calldata that is too short"
+            return SHORT
         if self.dirty is not None or any(isinstance(v, int) and v >= limit(t["type"]) for v, t in zip(self.args, self.entry["inputs"])):
-            return "bits above an address or a small number"
+            return BITS
 
     def data(self):
         if self.entry["type"] != "function":
@@ -721,6 +741,7 @@ class Comparison:
         self.entries += [{"type": "raw", "signature": s, "inputs": [], "data": d, "stateMutability": "payable"}
                          for s, d in (("(no calldata)", b""), ("(unknown method)", b"\xde\xad\xbe\xef"+bytes(64)))]
         self.done, self.edges, self.corpus, self.next = defaultdict(Counter), set(), [], []
+        self.stated = sorted(literals([m["body"] for m in spec["methods"]]))
         self.numbers, self.found, self.lost, self.samples = [], {}, {}, defaultdict(list)
         self.good, self.visits, self.locked = {}, Counter(), defaultdict(set)
         self.saved, self.quiet, self.loose = [], 0, defaultdict(set)
@@ -812,14 +833,15 @@ class Comparison:
         if k < .3 and self.theme:
             x = r.choice(self.theme)
             x = max(0, r.choice([x, x, x//2, x-1, x+1, 1]))
-        elif k < .5 and self.numbers:
-            x = r.choice(self.numbers)
+        elif k < .5 and (known := self.stated if self.stated and r.random() < .3 else self.numbers):
+            x = r.choice(known)
             x = max(0, r.choice([x, x, x+1, x-1, x//2, 2*x]))
         elif k < .85:
             x = r.randrange(r.choice([2, 5, 100, 10**4, 10**9, 10**19]))
         else:
             x = r.choice([0, 1, top-1, top//2, r.randrange(top)])
-        return x if x < top or r.random() < .02 else x % top
+        # A few are too large for a small type. Above 2^256 there is no such calldata.
+        return x if x < top or x < 2**256 and r.random() < .02 else x % top
 
     def answers(self):
         """The next answers of the other contracts, for the methods that somebody has asked."""
@@ -1273,19 +1295,14 @@ def run(work, a):
                "branches": {"both ways": len({pc for pc, _ in c.edges})-len(half), "one way": len(half)}, "methods": rows,
                "differences": sorted([*c.found.values(), *reentry(c)], key=lambda x: (x["kind"] == "reason", x["method"]))}
     for name, rest in (("open", undone), ("proposals", invariants(c, build["contract"], source)), ("untried", [{"line": n, "text": text, "never": what} for n, (text, *what) in untried.items()]), ("unlinked", unlinked),
-                       ("problems", lifted["problems"]), ("slots without a field", {hex(s): m for s, m in list(c.lost.items())[:10]})):
+                       ("problems", [p for p in lifted["problems"] if p["method"] not in todo]), ("slots without a field", {hex(s): m for s, m in list(c.lost.items())[:10]})):
         if rest:
             report[name] = rest
     if a.prove:
         # Differences that no draft can remove yet, such as calldata that is too short, do not stop a proof.
         bad = {d["method"] for d in report["differences"] if d["kind"] != "calldata"}
-        if made and not todo and not unlinked and not bad:
-            report["proof"] = core_prove.prove(work, file, shown, c, a)
-        elif good := [m["signature"] for m in spec["methods"] if m["signature"] not in bad]:
-            for first, last in list(blocks(lines)):
-                if any(first < m["line"] <= last for m in spec["methods"] if m["signature"] in bad) or re.match(r"\s*receive\b", lines[first]):
-                    lines[first:last] = [""]*(last-first)
-            report["proof"] = core_prove.prove_some(work, "\n".join(lines), good, c, a)
+        if good := [m["signature"] for m in spec["methods"] if m["signature"] not in bad]:
+            report["proof"] = core_prove.proof(work, file, lines, good, made and not todo and not unlinked and not bad, shown, c, a)
         else:
             report["proof"] = {"status": "waits", "why": "no method of the draft agrees with the bytes yet"}
     return finish(work, report, a)
