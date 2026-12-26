@@ -210,7 +210,15 @@ def start(a):
             if words:
                 build["storageLayout"] = {"code_layout": {f"fixed_{i+1}": {"type": "uint256", "offset": 32*i, "length": 32} for i in range(words)}}
         creation, arguments = core_compare.split(build, creation, end)
-        if arguments:
+        if a.this_creation:
+            entry = next((e for e in build["abi"] if e["type"] == "constructor"), {"inputs": []})
+            arguments = core_compare.encode(entry["inputs"], json.loads(a.args)) if a.args else arguments
+            if not arguments:
+                raise Unclear("--this-creation needs the arguments of the constructor: behind creation.hex, as `arguments` in build.json, or with --args")
+            # From here on they are a part of the code, so this is a constructor without arguments.
+            a.args, entry["inputs"], texts["creation.hex"] = None, [], (creation+arguments).hex()
+            build.pop("arguments", None)
+        elif arguments:
             build["arguments"], texts["creation.hex"] = arguments.hex(), creation.hex()
         if plain != code:
             texts |= {"chain.hex": texts["runtime.hex"], "runtime.hex": plain.hex()}
@@ -261,6 +269,8 @@ def main(argv, prog="hence"):
     ap.add_argument("--runs", type=int, help="turn the optimiser of solc on, for this many runs")
     ap.add_argument("--via-ir", action="store_true")
     ap.add_argument("--evm", metavar="VERSION", help="the EVM version for the compiler")
+    ap.add_argument("--this-creation", action="store_true", help="count the arguments of the constructor as a part of its code. "
+                    "The specification is then about this one creation, and what these arguments fix are constants")
     core_compare.options(ap)
     a = ap.parse_args(argv)
     try:

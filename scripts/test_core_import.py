@@ -111,6 +111,20 @@ def outside(folder, arguments):
     return bad
 
 
+def once():
+    """One creation with its arguments as a part of the code, for solc, which copies all bytes up to the end, and for Vyper. The
+    supply is a constant then, and the constructor takes nothing."""
+    bad = []
+    for name in ("Token/solc-0.8.36-legacy-200", "Token/vyper-0.4.3-venom-gas"):
+        with TemporaryDirectory(prefix="hence-import-") as tmp:
+            x = left(compare(FOLDER/name, Path(tmp)/"work", "--this-creation", "--args", "[1000003]"))
+            text = "" if x else (Path(tmp)/"work"/"Token.hence").read_text()
+            if x or "  constructor() {" not in text or "totalSupply = 1000003" not in text:
+                bad.append(f"{name} as one creation: {x or text[:600]}")
+    print("one creation:", bad or "its arguments are constants")
+    return bad
+
+
 def mistaken():
     """The likely mistakes in the input get a sentence that says what to do, and no secret of the node's address is in it."""
     bad, token = [], FOLDER/"Token/solc-0.8.36-legacy-200"
@@ -121,7 +135,8 @@ def mistaken():
         (tmp/"abi.json").write_text(json.dumps(json.loads((FOLDER/"Loops/solc-0.8.36-legacy-200/build.json").read_text())["abi"]))
         for args, want in ((("0x"+"ab"*20,), "this is an address"), (("0x"+"cd"*32,), "a transaction also needs"),
                            (("0x"+"cd"*32, "--rpc", "http://127.0.0.1:9/secret", "--abi", tmp/"abi.json"), "the node at 127.0.0.1:9 does not answer"),
-                           ((tmp,), "the code has none of the methods of this ABI")):
+                           ((tmp,), "the code has none of the methods of this ABI"),
+                           ((token, "--this-creation"), "--this-creation needs the arguments")):
             said = compare(args[0], tmp/"work", *args[1:])
             if want not in said.get("error", "") or "secret" in str(said):
                 bad.append(f"{args[0]}: {said}")
@@ -164,7 +179,7 @@ def main():
                 STORED.write_text("{\n"+",\n".join(f" {json.dumps(n)}: {json.dumps(x)}" for n, x in rows.items())+"\n}\n")
         bad = [m for ms in pool.map(wrong, [f for f in folders if not a.all and re.search("(Counter|Token)/solc-0.8.36-legacy-off" if a.filter else "Counter/solc-0.8.36-legacy-off", str(f))]) for m in ms]
     if not a.filter:
-        bad += [x for row in OUTSIDE for x in outside(FOLDER/row[0], row[1:])]+mistaken()
+        bad += [x for row in OUTSIDE for x in outside(FOLDER/row[0], row[1:])]+once()+mistaken()
     for contract, rows in sorted(((c, [x for n, x in found.items() if n.startswith(c+"/")]) for c in {n.partition("/")[0] for n in found})):
         why = collections.Counter(w for x in rows for w in x)
         print(f"{contract}: {sum(not x for x in rows)} of {len(rows)} drafts agree with the bytes", *(f"  {n} {w}" for w, n in why.most_common()), sep="\n")

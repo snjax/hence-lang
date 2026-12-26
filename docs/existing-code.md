@@ -37,6 +37,8 @@ The arguments of the constructor are found and cut off, and the values that it w
 
 If the constructor refuses every guess, name its arguments, as in `--args '["alice", 1000]'`.
 
+**One contract, not every contract with this code:** with `--this-creation` the arguments of the constructor become a part of its code. What they fix is a constant in the draft, for example `invariant name == "ApeCoin"`. The certificate then covers this one creation, not a creation with other arguments. The arguments come from the end of `creation.hex` or from `--args`.
+
 ## The loop
 
 1. Read `differences`. Each one has a call, the state before it, and what the draft and the bytes do. **The bytes are right.** Change the draft until none is left.
