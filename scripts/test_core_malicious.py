@@ -139,10 +139,12 @@ def compiled(source, place, attack, callees):
 
     def bounds(walk, program, tops):
         try:
-            return BOUNDS(walk, program, tops)
+            found, idle = BOUNDS(walk, program, tops)
         except RecursionError:
             # The attacker has a loop of his own. He takes the bounds of the honest package, see `raised`.
             return {k: {"max": 0} for k in [*(m.signature for m in program.methods), "receive"]}, 0
+        # The same where the compiler finds no bound and would refuse the code, see `core.made`.
+        return {k: v if v["max"] is not None else {"max": 0} for k, v in found.items()}, idle
     with BUSY, patch.object(codegen, "link", link), patch.object(core, "verify", stop), patch.object(gas, "bounds", bounds):
         place.mkdir()
         try:
