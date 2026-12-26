@@ -316,17 +316,21 @@ def searched(rpc, init, abi, seed=1, size=40):
 # ---- Images
 
 INSIDE = r"""
-import json, sys
+import dataclasses, functools, inspect, json, sys
 from pathlib import Path
 sys.path[:0] = ["scripts", "."]
 import core
-from types import SimpleNamespace
-from backend.core import codegen, upgrade
+from backend.core import codegen, stock, upgrade
 if hasattr(core, "tactics"): core.tactics("compiled")
 source = Path(sys.argv[1]); out = Path(sys.argv[2])
 version = json.loads(core.specification(source.resolve(), "--version"))
-program, places = upgrade.lower(version, None)
-x = codegen.compile(program, codegen.Options(**{"packing": False, **json.loads(sys.argv[3])}), places=places, library={})
+given = {"packing": False, **json.loads(sys.argv[3])}
+known = {f.name for f in dataclasses.fields(codegen.Options)}
+early = {k: v for k, v in given.items() if k not in known}      # what the lowering of the specification takes
+above = {k: v for k, v in early.items() if k in inspect.signature(upgrade.lower).parameters}
+stock.lower = functools.partial(stock.lower, **{k: v for k, v in early.items() if k not in above})
+program, places = upgrade.lower(version, None, **above)
+x = codegen.compile(program, codegen.Options(**{k: v for k, v in given.items() if k in known}), places=places, library={})
 (out / "creation.hex").write_text("0x" + x.creation.hex() + "\n")
 (out / "runtime.hex").write_text("0x" + x.runtime.hex() + "\n")
 (out / "hints.json").write_text(json.dumps(x.hints) + "\n")
@@ -340,7 +344,7 @@ class Failed(Exception):
 
 def compiled(tree, source):
     """The package of SOURCE that the compiler in TREE makes, without a proof, from the store if nothing has changed.
-    Options of the compiler may follow the folder, as in `../other,packing=true,runs=200`."""
+    Options of the compiler or of the lowering may follow the folder, as in `../other,packing=true,wide_roots=true`."""
     tree, *options = str(tree).split(",")
     tree, options = Path(tree).resolve(), json.dumps({k: json.loads(v) for k, v in (x.split("=", 1) for x in options)}, sort_keys=True)
     path = Path(source) if Path(source).is_absolute() else tree / source
