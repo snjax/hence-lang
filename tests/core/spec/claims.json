@@ -2255,5 +2255,20 @@
  ],
  "tests/core/refute/OpenVault.hence": [
   "8 proved"
+ ],
+ "tests/core/theorems/CurvePool.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved"
+ ],
+ "tests/core/theorems/CurvePoolRoundedUp.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved"
+ ],
+ "tests/core/theorems/CurveProduct.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved"
  ]
 }

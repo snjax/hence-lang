@@ -1,0 +1,49 @@
+// A pool of two dollar tokens on the curve of StableSwap. Each direction has its own method, and the fee stays in the pool.
+interface ERC20 { transfer(to: address, amount: UInt): bool transferFrom(from: address, to: address, amount: UInt): bool }
+contract CurvePool {
+  endpoint Coin using ERC20
+  state left, right: Coin
+  state x, y, weight, fee: UInt
+  invariant left != right
+  invariant 0 < weight && weight <= 10^4 && fee <= 1000
+  invariant x <= 10^24 && y <= 10^24
+  curve level(a: UInt, b: UInt, A: UInt) = D { D^3 + 4*A*D*a*b == 4*(A*(a + b) + D)*a*b }
+  constructor(a: Coin, b: Coin, A: UInt, rate: UInt) {
+    require a != b && 0 < A && A <= 10^4 && rate <= 1000
+    left = a
+    right = b
+    weight = A
+    fee = rate
+  }
+  external add(a: UInt, b: UInt) {
+    require x + a <= 10^24 && y + b <= 10^24
+    receive a of left
+    receive b of right
+    x += a
+    y += b
+  }
+  external sell(input: UInt) {
+    require x > 0 && y > 0 && x + input <= 10^24
+    let D = min ? { level(x, y, weight) <= D }
+    let rest = min ? { level(x + input, rest, weight) >= D }
+    require rest < y
+    let out = (y - rest) - (y - rest) * fee / 10000
+    receive input of left
+    pay out of right
+    x += input
+    y -= out
+    return out
+  }
+  external buy(input: UInt) {
+    require x > 0 && y > 0 && y + input <= 10^24
+    let D = min ? { level(x, y, weight) <= D }
+    let rest = min ? { level(rest, y + input, weight) >= D }
+    require rest < x
+    let out = (x - rest) - (x - rest) * fee / 10000
+    receive input of right
+    pay out of left
+    y += input
+    x -= out
+    return out
+  }
+}

@@ -31,7 +31,7 @@ partial def openAll (root : Name) (g : MVarId) (h : FVarId) : MetaM MVarId := g.
     return (← g.note `other (← mkAppM ``Ne.symm #[.fvar h])).2
 
 /-- The import that a specification comes from: `Pool` for `Pool.spec`. -/
-private def importOf (e : Lean.Expr) : TacticM Name := do
+def importOf (e : Lean.Expr) : TacticM Name := do
   match e.find? fun e => e.constName?.any fun n => n matches .str _ "spec" with
   | some (.const (.str root _) _) => return root
   | _ => throwError "the statement names no specification of `hence_import`"
@@ -56,20 +56,30 @@ structure Tried where
   books : Bool := true
   says : Array MessageData := #[]
 
-private def closes (g : MVarId) (t : TSyntax `tactic) : TacticM Bool := do
+initialize registerTraceClass `hence.auto
+
+/-- Whether the tactic proves the goal, with the limits of a theorem of its own. `set_option trace.hence.auto true` shows what stopped it. -/
+def closes (g : MVarId) (t : TSyntax `tactic) : TacticM Bool := do
   let s ← saveState
+  let fail (m : MessageData) : TacticM Bool := do
+    let m ← addMessageContext m
+    s.restore
+    trace[hence.auto] m
+    return false
   try
-    let rest ← Tactic.run g (withoutRecover (evalTactic t))
-    if rest.isEmpty then return true
-    s.restore; return false
-  catch _ => s.restore; return false
+    let rest ← Core.withCurrHeartbeats <| Tactic.run g (withoutRecover (evalTactic t))
+    if let some r := rest.head? then return ← fail (.ofGoal r)
+    -- Some tactics go on after an error and leave a `sorry`.
+    if (← instantiateMVars (.mvar g)).hasSorry then return ← fail "an error inside of a tactic"
+    return true
+  catch e => fail e.toMessageData
 
 /-- The fields of the state that a claim about tokens names. -/
-private partial def fieldsOf (e : Lean.Expr) : List Name := match e.getAppFnArgs with
+partial def fieldsOf (e : Lean.Expr) : List Name := match e.getAppFnArgs with
   | (``List.cons,#[_,x,xs]) => (match x.eta.getAppFn.constName? with | some n => [n] | _ => []) ++ fieldsOf xs
   | _ => []
 
-private def short (n : Name) : String := n.getString!
+def short (n : Name) : String := n.getString!
 
 /-- Tries the reserves `x` and `y`. With `quick` it stops at the first method whose books are wrong. -/
 private def product (root x y : Name) (tokens : List Name) (quick : Bool) : TacticM Tried := do
@@ -125,7 +135,7 @@ private def asked : TacticM (Name × List Name) := do
   | (``Spec.NoArbitrage,#[_,_,_,ts]) => return (root,fieldsOf ts)
   | _ => throwError "no ready theorem fits this statement"
 
-private def failed (says : Array MessageData) : MessageData := MessageData.joinSep says.toList "\n"
+def failed (says : Array MessageData) : MessageData := MessageData.joinSep says.toList "\n"
 
 /-- Proves `NoArbitrage` for two tokens, where `x` and `y` are the reserves by their names in the source. -/
 elab "constant_product " x:ident y:ident : tactic => withMainContext do
@@ -178,7 +188,7 @@ private def added (rel : Name) : MetaM (Array Nat) := do
   found.get
 
 /-- The fields of the state with so many keys, without the tokens. -/
-private def amounts (root : Name) (keys : Nat) (tokens : List Name) : MetaM (Array Name) := do
+def amounts (root : Name) (keys : Nat) (tokens : List Name) : MetaM (Array Name) := do
   let env ← getEnv
   let type := (List.replicate keys ()).foldl (fun t _ => mkForall `k .default (.const ``Nat []) t) (.const ``Nat [])
   (getStructureFields env (root ++ `State)).filterMapM fun f => do
@@ -186,7 +196,7 @@ private def amounts (root : Name) (keys : Nat) (tokens : List Name) : MetaM (Arr
     let .forallE _ _ b _ := c.type | return none
     return if b == type && !tokens.contains (root ++ `State ++ f) then some f else none
 
-private def autoPool : TacticM Unit := do
+def autoPool : TacticM Unit := do
   let (root,tokens) ← asked
   let fields ← amounts root 0 tokens
   let start ← saveState
@@ -204,7 +214,7 @@ private def autoPool : TacticM Unit := do
   | some (x,y,says) => throwError "not proved. Tried: a pool with the reserves {x} and {y}, whose product never falls\n{failed says}"
   | none => throwError "not proved. Tried: a pool of two reserves, but no two of {fields.toList} change by what the methods receive and pay"
 
-private def autoVault (root : Name) (asset : Lean.Expr) (deposit : String) (few : Nat) : TacticM Unit := do
+def autoVault (root : Name) (asset : Lean.Expr) (deposit : String) (few : Nat) : TacticM Unit := do
   let token := (asset.eta.getAppFn.constName?).toList
   let numbers ← amounts root 0 token
   let tables ← amounts root 1 []
@@ -229,16 +239,5 @@ private def autoVault (root : Name) (asset : Lean.Expr) (deposit : String) (few 
   match near with
   | some (a,s,V,says) => throwError "not proved. Tried: a vault with the assets {a}, the shares {s} and {V} virtual shares\n{failed says}"
   | none => throwError "not proved. Tried: a vault with virtual shares, but there are no amounts for its assets and shares"
-
-/-- Tries the ready theorems. When none fits, the message says what was tried and what is missing. -/
-elab "auto_hence" : tactic => withMainContext do
-  let goal ← instantiateMVars (← getMainTarget)
-  match goal.getAppFnArgs with
-  | (``Spec.NoArbitrage,_) => autoPool
-  | (``Spec.NoInflation,#[_,_,_,asset,deposit,few]) =>
-    let .lit (.strVal deposit) := deposit | throwError "the name of a method expected"
-    let some few ← (Meta.evalNat few).run | throwError "a number of deposits expected"
-    autoVault (← importOf goal) asset deposit few
-  | _ => throwError "no ready theorem fits this statement"
 
 end Hence.Core.Theory

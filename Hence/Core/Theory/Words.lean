@@ -59,13 +59,36 @@ theorem Life.not_member (h : Life p) (G : Group) : h.me ∉ h.outside G := by si
   ∀ h : Life p, ∀ n : Nat, ∀ G : Group, h.others G n = [] →
     (∀ t ∈ tokens, 0 ≤ h.gainAfter n G (t h.now)) → ∀ t ∈ tokens, h.gainAfter n G (t h.now) ≤ 0
 
-/-- `NoArbitrage Pool first second`, with the names of the source. -/
-syntax (name := noArbitrage) "NoArbitrage " ident (ppSpace colGt ident)+ : term
+/-- The state after the first `n` calls. -/
+def Life.after [M : Model p] (h : Life p) (n : Nat) : M.State := M.view (((h.calls.take n).getLast?.map (·.result.state)).getD h.first.state)
+
+/-- The same if the group uses only these methods, and `begins` is true of the state in which it starts. -/
+def NoArbitrageBy (p : Core.Spec) [OneCallAtATime p] [M : Model p] (tokens : List (M.State → Address)) (methods : List String)
+    (begins : M.State → Prop) : Prop :=
+  ∀ h : Life p, ∀ n : Nat, ∀ G : Group, h.others G n = [] → (∀ c ∈ h.calls.drop n, c.method ∈ methods) → begins (h.after n) →
+    (∀ t ∈ tokens, 0 ≤ h.gainAfter n G (t h.now)) → ∀ t ∈ tokens, h.gainAfter n G (t h.now) ≤ 0
+
+syntax tokenOf := ident <|> ("(" ident num ")")
+/-- `NoArbitrage Pool first second`, with the names of the source, and `(token 0)` for an entry of a table.
+    `NoArbitrage Pool first second using swap, back if fun s => s.fee = 0` is about these methods only, and about groups that begin
+    in such a state. -/
+syntax (name := noArbitrage) "NoArbitrage " ident (ppSpace colGt tokenOf)+ (" using " ident,+ (" if " term)?)? : term
 macro_rules (kind := noArbitrage)
-  | `(NoArbitrage $c $ts*) => do
+  | `(NoArbitrage $c $ts* $[using $ms,* $[if $b]?]?) => do
     let field (t : Lean.Ident) := Lean.mkIdentFrom t (c.getId ++ `State ++ t.getId)
-    let fs := ts.map field
-    `(Hence.Core.Spec.NoArbitrage $(Lean.mkIdentFrom c (c.getId ++ `spec)) [$fs,*])
+    let fs ← ts.mapM fun t => match t with
+      | `(tokenOf| $t:ident) => `($(field t))
+      | `(tokenOf| ($t:ident $n:num)) => `(fun s => $(field t) s $n)
+      | _ => Lean.Macro.throwUnsupported
+    let spec := Lean.mkIdentFrom c (c.getId ++ `spec)
+    match ms with
+    | none => `(Hence.Core.Spec.NoArbitrage $spec [$fs,*])
+    | some ms =>
+      let names := ms.getElems.map fun m => (Lean.quote m.getId.toString : Lean.Term)
+      let b ← match b with
+        | some (some b) => `(($b : $(Lean.mkIdentFrom c (c.getId ++ `State)) → Prop))
+        | _ => `(fun _ => True)
+      `(Hence.Core.Spec.NoArbitrageBy $spec [$fs,*] [$names,*] $b)
 
 /-- The name of a field as a statement writes it, if it is one of this contract. -/
 def field? (p t : Lean.Ident) : Option Lean.Ident := do

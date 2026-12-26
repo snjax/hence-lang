@@ -1,0 +1,48 @@
+// A pool of two tokens on the curve of the constant product, written as a curve. Each direction has its own method, and the fee stays in the pool.
+interface ERC20 { transfer(to: address, amount: UInt): bool transferFrom(from: address, to: address, amount: UInt): bool }
+contract CurveProduct {
+  endpoint Coin using ERC20
+  state left, right: Coin
+  state x, y, fee: UInt
+  invariant left != right
+  invariant fee <= 1000
+  invariant x <= 10^24 && y <= 10^24
+  curve worth(a: UInt, b: UInt) = D { D == a*b }
+  constructor(a: Coin, b: Coin, rate: UInt) {
+    require a != b && rate <= 1000
+    left = a
+    right = b
+    fee = rate
+  }
+  external add(a: UInt, b: UInt) {
+    require x + a <= 10^24 && y + b <= 10^24
+    receive a of left
+    receive b of right
+    x += a
+    y += b
+  }
+  external sell(input: UInt) {
+    require x > 0 && y > 0 && x + input <= 10^24
+    let D = min ? { worth(x, y) <= D }
+    let rest = min ? { worth(x + input, rest) >= D }
+    require rest < y
+    let out = (y - rest) - (y - rest) * fee / 10000
+    receive input of left
+    pay out of right
+    x += input
+    y -= out
+    return out
+  }
+  external buy(input: UInt) {
+    require x > 0 && y > 0 && y + input <= 10^24
+    let D = min ? { worth(x, y) <= D }
+    let rest = min ? { worth(rest, y + input) >= D }
+    require rest < x
+    let out = (x - rest) - (x - rest) * fee / 10000
+    receive input of right
+    pay out of left
+    y += input
+    x -= out
+    return out
+  }
+}

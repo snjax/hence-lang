@@ -3,6 +3,7 @@ import Hence.Core.Theory.Lives
 import Hence.Core.Theory.Tactic
 import Hence.Core.Theory.Vaults
 import Hence.Core.Theory.Level
+import Hence.Core.Theory.Curves
 import Hence.Core.Theory.Step
 import Hence.Core.Refute.Command
 
