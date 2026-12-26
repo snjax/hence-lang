@@ -326,6 +326,7 @@ refute rounding_pays : NoArbitrage PoolRoundedUp first second
 | proved | Lean has checked the proof. The report counts what it rests on besides the kernel of Lean, such as results of compiled code. It also shows a history that meets all premises |
 | proved only under the conditions below | Lean has checked the proof, but the theorem may say less than it seems to. The lines with `ONLY IF` say when it does not |
 | false | There are calls that break the statement. Lean has replayed them, so this is certain for the specification |
+| nobody can create the contract, or no history meets its premises, so it says nothing | The proof is right, and the theorem [is about nothing](#theorems-that-say-nothing). Repair the premises or the constructor |
 | its statement has an error | Nothing was checked. Lean cannot read the statement, or it compares an amount with `true`. If you used a word that does not exist, the report lists those that do |
 | a call breaks an invariant | The source has a mistake, so nothing is proved about it. The calls stand at the end of the report |
 | open | Neither a proof nor a counterexample. **That says nothing about whether the statement is true** |
