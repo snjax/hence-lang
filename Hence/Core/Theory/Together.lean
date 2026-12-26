@@ -562,7 +562,7 @@ open Lean Elab Command
 /-- The name of a method that a contract asks for, where the request is written out. -/
 simproc_decl plain_name (Spec.Signature.plain _) := fun e => do
   let sig ← Meta.whnfR (← instantiateMVars e.appArg!)
-  if sig.hasFVar || sig.hasMVar || !sig.isAppOfArity ``Spec.Signature.mk 5 then return .continue
+  if sig.hasFVar || sig.hasMVar || !sig.isAppOfArity ``Spec.Signature.mk 6 then return .continue
   let name ← Meta.whnfR (sig.getArg! 0)
   let some word := (match name with | .lit (.strVal w) => some w | _ => none) | return .continue
   let same ← (computed (← Meta.mkDecide (← Meta.mkEq e (toExpr word)))).run'

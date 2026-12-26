@@ -1007,7 +1007,7 @@ private partial def walk (k : Job) (line : Nat) (names : List String) (g : MVarI
       go line [] (← intros g names)
     | (``Step.send,_) => one g ``safe_send
     | (``Step.create,_) => one g ``safe_create
-    | (``Step.call,#[_,_,_,_,_,during]) =>
+    | (``Step.call,#[_,_,_,_,_,during,_]) =>
       if (← whnf during).isAppOf ``List.nil then
         for g in ← rule g ``safe_call do answered g 3 names
       else
