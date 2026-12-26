@@ -250,7 +250,7 @@ contract Prices {
 }
 ```
 
-A constant uses numbers, texts, addresses, `true`, `false`, members of an `enum` and the constants that are declared above it. It cannot depend on a field or on the call.
+A constant uses numbers, texts, addresses, `true`, `false`, members of an `enum` and the constants that are declared above it. Its number can be computed with `+`, `-`, `*`, `/` and `^`, but not with `%`. It cannot depend on a field or on the call.
 
 Meaning: none, the reader puts the value in the place of the name.
 
