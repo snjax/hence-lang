@@ -140,7 +140,7 @@ For an open theorem the report says how much was tried:
 no counterexample among 2896 histories with up to 10 calls by 3 callers, 129068 calls tried, 20 s on 2 threads, which does not show that it is true
 ```
 
-This line is from the vault above, which is broken. Two searches for 20 seconds missed the attack, and four found it. So give an open theorem more time and more searches, as in `hence theorem --search 120 --jobs 8`.
+This line is from the vault above, which is broken. Two searches for 20 seconds missed the attack, and four found it. The command starts one on each processor. So give an open theorem more time, as in `hence theorem --search 120`. Calls that were found once stay in the report until you change the file or the contract.
 
 The search uses tokens that are honest, at most ten calls and three people. It does not look for attacks with a token that lies, or that go through a second contract.
 

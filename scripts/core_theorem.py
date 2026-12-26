@@ -400,46 +400,74 @@ def search(project, seconds, jobs):
     """Look for a counterexample to each theorem that has no proof, and for a history that meets the premises of each that has one.
     The modules with the refutations, and what was said. Each file is searched alone, since two of them can use one name for two things."""
     texts = {x.name: x.text for x in project.results}
-    todo = []
-    for m in placed(project):
-        rows = [(r["open"], r["name"]) for r in m["rows"] if not r["unclear"] and m["module"] in texts and written(texts[m["module"]], r["line"], r["column"])]
-        parts = [("hence_refute", [n for is_open, n in rows if is_open]), ("hence_meets", [n for is_open, n in rows if not is_open])]
-        if rows and seconds:
-            todo.append((m["module"], [x for x in parts if x[1]]))
     # A search has threads of its own, so one runs after the other.
     found, against = {}, []
-    for module, parts in todo:
+    for m in placed(project) if seconds else []:
+        module = m["module"]
+        rows = [(r["open"], r["name"]) for r in m["rows"] if not r["unclear"] and module in texts and written(texts[module], r["line"], r["column"])]
+        if not rows:
+            continue
+        # A history that breaks a theorem stays true, also if the next search is shorter.
+        broken = project.keep / "said" / f"hence_broken_{core.digest(json.dumps([engine([SEARCH]), module, project.modules[module].key]).encode())[:16]}.json"
+        own, said = searched(project, module, rows, seconds, jobs, kept(project, broken))
+        against += own
+        found |= {(module, name): x for name, x in said.items()}
+        broken.write_text(json.dumps({name: x for name, x in said.items() if "counterexample" in x}))
+    return against, found
+
+
+def result(project, module):
+    """What a search has said that left this module, or None if the module is not the one that it has left."""
+    try:
+        old = json.loads((project.keep / "said" / f"{module}.json").read_text())
+        return old["said"] if old["olean"] == core.digest((project.keep / "lean" / f"{module}.olean").read_bytes()) else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def kept(project, broken):
+    """The theorems of a file that an earlier search has refuted, each with the module where the refutation stands."""
+    try:
+        return {name: x for name, x in json.loads(broken.read_text()).items() if result(project, x["module"]) is not None}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def searched(project, module, rows, seconds, jobs, known):
+    """The modules with the refutations for one file, and what was said about each theorem."""
+    def asked(rows):
+        """The text of a search for these theorems, the name of its module, and the theorems in their order."""
+        parts = [(command, names) for command, wanted in (("hence_refute", True), ("hence_meets", False)) if (names := [name for is_open, name in rows if is_open is wanted])]
         about = "\n".join([f"import {module}", f"import {SEARCH}", f"set_option hence.refute.seconds {seconds}", f"set_option hence.refute.jobs {jobs}",
                            *[f"{command} " + ", ".join(map(core.quote, names)) for command, names in parts], ""])
-        wanted = [name for _, names in parts for name in names]
-        key = core.digest(json.dumps([engine([SEARCH]), about, project.modules[module].key]).encode())
-        own = f"hence_refuted_{key[:16]}"
+        own = f"hence_refuted_{core.digest(json.dumps([engine([SEARCH]), about, project.modules[module].key]).encode())[:16]}"
+        return about, own, parts, [name for _, names in parts for name in names]
+    known = {name: x for name, x in known.items() if (True, name) in rows}
+    modules = sorted({x["module"] for x in known.values()})
+    about, own, parts, wanted = asked(rows)
+    # Either the same search has run before, or what is known need not be searched.
+    if (said := result(project, own)) is None and known:
+        about, own, parts, wanted = asked([(is_open, name) for is_open, name in rows if name not in known])
+        if not wanted:
+            return modules, known
+        said = result(project, own)
+    if said is None:
         object_, record, copy = (project.keep / folder / f"{own}{end}" for folder, end in (("lean", ".olean"), ("said", ".json"), ("text", ".lean")))
-        try:
-            old = json.loads(record.read_text())
-            fresh = old["olean"] == core.digest(object_.read_bytes())
-        except (OSError, ValueError, KeyError):
-            fresh = False
-        if not fresh:
-            for y in (object_, record, copy):
-                y.parent.mkdir(parents=True, exist_ok=True)
-            copy.write_text(about)
-            if parts[0][0] == "hence_refute":
-                many = len(parts[0][1])
-                print(f"{shown(project.modules[module].path)}: looking for counterexamples to {many} theorem{'s'[:many > 1]} without a proof, up to {seconds} seconds each",
-                      file=sys.stderr, flush=True)
-            out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", "-o", object_, copy, folders=[project.keep / "lean"])
-            # The files of the user are loaded here with all their code, which can disturb the search. Then there was none, and that is all.
-            said = [json.loads(m["data"].removeprefix("hence-searched ")) for m in messages_of(out) if m["data"].startswith("hence-searched ")]
-            if code or short or [x["theorem"] for x in said] != wanted or not object_.is_file():
-                why = short or core.plain("\n".join(m["data"] for m in messages_of(out) if m["severity"] == "error") or err or "it did not reach its end").strip()[-500:]
-                found |= {(module, name): {"why": f"it failed. {why}"} for name in wanted}
-                continue
-            old = {"said": said, "olean": core.digest(object_.read_bytes())}
-            record.write_text(json.dumps(old))
-        against.append(own)
-        found |= {(module, name): said for name, said in zip(wanted, old["said"], strict=True)}
-    return against, found
+        for y in (object_, record, copy):
+            y.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_text(about)
+        if parts[0][0] == "hence_refute":
+            many = len(parts[0][1])
+            print(f"{shown(project.modules[module].path)}: looking for counterexamples to {many} theorem{'s'[:many > 1]} without a proof, up to {seconds} seconds each",
+                  file=sys.stderr, flush=True)
+        out, err, code, short = core.bounded("--json", f"--root={project.keep / 'text'}", "-o", object_, copy, folders=[project.keep / "lean"])
+        # The files of the user are loaded here with all their code, which can disturb the search. Then there was none, and that is all.
+        said = [json.loads(m["data"].removeprefix("hence-searched ")) for m in messages_of(out) if m["data"].startswith("hence-searched ")]
+        if code or short or [x["theorem"] for x in said] != wanted or not object_.is_file():
+            why = short or core.plain("\n".join(m["data"] for m in messages_of(out) if m["severity"] == "error") or err or "it did not reach its end").strip()[-500:]
+            return modules, known | {name: {"why": f"it failed. {why}"} for name in wanted}
+        record.write_text(json.dumps({"said": said, "olean": core.digest(object_.read_bytes())}))
+    return sorted({*modules, own}), {name: x | {"module": own} for name, x in zip(wanted, said, strict=True)} | known
 
 
 def placed(project):

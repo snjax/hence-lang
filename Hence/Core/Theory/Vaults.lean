@@ -293,7 +293,7 @@ theorem no_inflation_of_shares {p : Core.Spec} [OneCallAtATime p] [M : Model p] 
       · have := Told.ours told ((same _).mpr mem) trade
         have ⟨t1,t2⟩ := ih after only' _ _ this
         have g := money G self
-        rw [Call.requests,if_pos mem] at g
+        rw [Call.requests,ite_eq_left mem] at g
         rw [token] at t1 t2
         refine ⟨t1,?_⟩
         change Call.gain G _ c = _ at g
@@ -303,7 +303,7 @@ theorem no_inflation_of_shares {p : Core.Spec} [OneCallAtATime p] [M : Model p] 
         have := Told.theirs told (fun h => mem ((same _).mp h)) lo hi hA hS hs
         have ⟨t1,t2⟩ := ih after only' _ _ this
         have g := money G self
-        rw [Call.requests,if_neg mem] at g
+        rw [Call.requests,ite_eq_right mem] at g
         rw [token] at t1 t2
         refine ⟨t1,?_⟩
         change Call.gain G _ c = _ at g
