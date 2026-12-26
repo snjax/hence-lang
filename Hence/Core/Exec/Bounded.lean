@@ -86,6 +86,8 @@ theorem Open.Onward.limits (free : P.spec.assumes = []) {s t : Spec.State} (vali
   induction h with
   | refl => exact ⟨valid,now⟩
   | later _ moves ih => exact counts.moves free moves ih
+  | @during _ u _ c i _ _ real shown ih =>
+    exact counts.shown free shown (Spec.enter_free free u c i) ih.2 (counts.lasts u c i real.real ih.1)
 end
 
 /-! ### In the storage -/

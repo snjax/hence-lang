@@ -252,6 +252,9 @@ inductive Reached (P : Package) (me : Address) : Spec.State → Prop
 inductive Onward (P : Package) (me : Address) (s : Spec.State) : Spec.State → Prop
   | refl : Onward P me s s
   | later {now : Nat} {t u : Spec.State} (past : Onward P me s t) (moves : P.Moves me now none t u) : Onward P me s u
+  /-- A contract without a lock can be entered during its own calls, as in `Reached.during`. -/
+  | during {now : Nat} {t u : Spec.State} {c : Spec.Ctx} {i : Spec.Input} (past : Onward P me s t) (free : P.guard = none)
+      (real : Genuine me now c) (shown : P.AtCall me now (P.turn none t c i) u) : Onward P me s u
 
 /-- Where a contract comes from. Either the history creates it, or it is there when the history begins, in one of these
 states. -/

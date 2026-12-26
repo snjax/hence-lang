@@ -102,6 +102,12 @@ theorem Since.later {P : Package} {me : Address} {now : Nat} {s t : Spec.State} 
   | none, h, moves => Reached.later h moves
   | some _, ⟨u,here,h⟩, moves => ⟨u,here,.later h moves⟩
 
+theorem Since.during {P : Package} {me : Address} {now : Nat} {s t : Spec.State} {c : Spec.Ctx} {i : Spec.Input} :
+    ∀ {o : Origin}, Since P me o s → P.guard = none → Genuine me now c → P.AtCall me now (P.turn none s c i) t →
+      Since P me o t
+  | none, h, free, real, shown => Reached.during h free real shown
+  | some _, ⟨u,here,h⟩, free, real, shown => ⟨u,here,.during h free real shown⟩
+
 /-- What `Guarantee` says. -/
 def Lore.plain (cs : List Child) (G : Group) (F : Origins)
     (fair : ∀ a C S, F a C = some S → ∀ s, S s → ∀ t, Onward C.package a s t → ∀ l ∈ C.package.limits, l.Holds t) : Lore where
@@ -1289,12 +1295,14 @@ theorem Onward.trans {P : Package} {me : Address} {s t u : Spec.State} (x : Onwa
   induction y with
   | refl => exact x
   | later _ moves ih => exact .later ih moves
+  | during _ free real shown ih => exact .during ih free real shown
 
 theorem Since.onward {P : Package} {me : Address} {o : Origin} {s t : Spec.State} (h : Since P me o s) (on : Onward P me s t) :
     Since P me o t := by
   induction on with
   | refl => exact h
   | later _ moves ih => exact ih.later moves
+  | during _ free real shown ih => exact ih.during free real shown
 
 open Classical in
 /-- What is known about the contracts of `w` if each of them came from `F`. -/
