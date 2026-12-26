@@ -84,7 +84,10 @@ def report(found, package):
         elif m.get("gasAfterUpgrade"):
             more += f". After an upgrade {m['gasAfterUpgrade']:,} gas is enough"
         yield ""
-        if m["gas"] is None:
+        if m.get("enough") is not None:
+            # behind a proxy, see `passing` in Certify.lean
+            yield f"{m['signature']}  {m['enough']:,} gas is enough. The theorem has no upper bound for a call through the proxy"
+        elif m["gas"] is None:
             yield f"{m['signature']}  NO GAS BOUND: no amount of gas is proved to be enough. A call can run out of gas whatever its limit, and then nothing has changed"
         else:
             yield f"{m['signature']}  at most {m['gas']:,} gas{more}"
@@ -144,10 +147,11 @@ def report(found, package):
     if found["readings"]:
         yield from item("How the source was read, with all parentheses",
                         *(f"{r['file']}, line {r['line']}: {r['reading']}" for r in found["readings"]))
-    yield from item("Storage", "The theorem says nothing once two table entries share a slot. If Keccak-256 behaves like a random function, the probability of",
-                    f"that is at most {found['storage']['bound']}.",
-                    "hashes counts what others ever compute. gas adds up what all calls of the contracts of this certificate use, and the gas",
-                    "limits of their creations.",
+    bound = found["storage"]["bound"]
+    yield from item("Storage", "The theorem says nothing once two table entries share a slot.",
+                    *([f"If Keccak-256 behaves like a random function, the probability of that is at most {bound}.",
+                       "hashes counts what others ever compute. gas adds up what all calls of the contracts of this certificate use, and the gas",
+                       "limits of their creations."] if bound is not None else [found["storage"]["unbounded"]]),
                     *slots(found),
                     *(line for row in found["storage"].get("closer", ()) for line in closer(row)))
     yield from item("Accepted without a proof in the kernel of Lean",

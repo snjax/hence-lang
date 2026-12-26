@@ -104,11 +104,18 @@ def forgets(h):
     del h["implementation"]
 
 
+def names(h):
+    """A slot of a mapping at a fixed key, which the code never uses: the layout names its input."""
+    h["layout"].setdefault("named", []).append({"words": ["0x07", "0x01"]})
+
+
 # The proxy, the code behind it, the source, a change of the package, and the reason why it is refused.
 CASES = {
     "counter behind a clone": ("clone", COUNTER, "Clone", None, None),
     "counter behind a slot": ("slot", COUNTER, "Counter", None, None),
     "meter behind a slot": ("slot", "Meter", "Meter", None, None),
+    # `Package.Pledge` bounds the chance of a collision only for a layout without named inputs, so the report states no number.
+    "meter behind a slot with a named input": ("slot", "Meter", "Meter", hints(names), None),
     # The code has a mapping in slot 0. It never uses the word itself, so the address can stand there.
     "counter behind the first slot": ("state", COUNTER, "Counter", None, None),
     # A known refusal: Vyper 0.4 reads its table of selectors with CODECOPY, and `Package.solitary` counts that as a look at
@@ -173,6 +180,11 @@ def said(source, out, wanted):
         return "report", "the report names other codes"
     if missing := [m["signature"] for m in report["methods"] if not m["example"]]:
         return "report", f"no successful call of {', '.join(missing)}"
+    if bounded := [m["signature"] for m in report["methods"] if m["gas"] is not None or not m.get("enough")]:
+        return "report", f"a bound for the gas of {', '.join(bounded)}, which no theorem gives behind a proxy"
+    named = bool(json.loads((out / "hints.json").read_text())["layout"].get("named"))
+    if (report["storage"]["bound"] is None) != named or named != bool(report["storage"].get("unbounded")):
+        return "report", f"the bound for collisions is {report['storage']['bound']}, although the layout names {'an input' if named else 'nothing'}"
     return None, f"{len(report['methods'])} methods, each with a call"
 
 

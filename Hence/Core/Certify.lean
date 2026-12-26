@@ -39,6 +39,34 @@ def Package.remaining (P : Package) (skip : List (List Nat)) : List (List Spec.R
       -- `receive` takes no arguments, so its calldata always matches
       else i ≤ P.spec.methods.length || !r.cause.isArguments
 
+section
+open EVM (Bytes Hash)
+open World hiding Bytes
+open World.Execution Storage Sound
+
+/-- The risk whose cost bounds the chance that `Package.Pledge` fails, where that statement has a bound: `likely` speaks only
+about a layout without named inputs. The report of a proxy, of code that can be replaced and of a succession states a bound
+only through this. -/
+def Package.pledged (P : Package) : Option Risk := if P.layout.named = [] then some P.layout.risk else none
+
+/-- What `Package.pledged` gives is the bound that `Package.Pledge.likely` proves. If that statement gets another premise, this
+proof fails, and the report has to follow it. -/
+theorem Package.Pledge.bounded {P : Package} {init : Bytes} {need : Nat} {Stage : Type}
+    {K : Hash → List Bytes → Address → Course Stage} {first : Spec.State → Stage} {Begins : Address → State → Prop}
+    {Link : Address → State → State → Prop} {Time : Nat → Prop} (h : P.Pledge init need K first Begins Link Time)
+    {R : Risk} (e : P.pledged = some R) (A : Adversary) (queries gas : Nat) (alone : ∀ H, A.alone P init H ≤ queries)
+    (burnt : ∀ H, A.burnt P init H ≤ gas) {domain : List Bytes} (nodup : domain.Nodup)
+    (inside : ∀ H, ∀ p ∈ (A.among P init).asked H, p ∈ domain) (H : Hash) :
+    Pr domain H (fun G =>
+        ¬ P.Unfolds init K first Begins Link Time (H := G) need (A.order.eval G) ((A.among P init).eval G).1) ≤
+      ((R.cost (queries + gas/30) : Nat) : Rat) / (2^256 : Nat) := by
+  unfold Package.pledged at e
+  split at e
+  · next plain => cases e; exact h.likely A queries gas alone burnt plain nodup inside H
+  · cases e
+
+end
+
 namespace Verify
 open Lean Meta Elab Command Term
 
@@ -534,6 +562,10 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
   let build' :: rows' := late | throwError "no entries"
   let q := "(hashes + gas/30)"
   let risk := others.foldl (fun r x => r.join x.2.package.layout.risk) P.layout.risk
+  -- The line about collisions states what the theorem proves: `Open.Guarantee` has a bound for every layout, `Package.Pledge`
+  -- only where `Package.pledged` gives one (see `Package.Pledge.bounded`).
+  let pledges := (front.map (·.whole)).toList ++ (base.map (·.whole)).toList ++ (pair.map (·.base.whole)).toList
+  let unbounded := pledges.any (·.pledged.isNone)
   let load := (risk.fixed.map fun s => s.2 + risk.reach).sum
   -- each named input counts as two more questions for each question
   let pairs := if risk.named.isEmpty then s!"({q} - 1)" else s!"({q} - 1 + {2 * risk.named.length})"
@@ -590,6 +622,9 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
       uses := use :: uses
   let (logic,native,solved) ← Tactic.Trust.shared (root :: uses ++ (← sides.filterM fun n => return (← getEnv).contains n)) (again := true)
   let priced := fun (name : String) (row : Json) => if P.unbounded.contains name then row.setObjVal! "gas" .null else row
+  -- Behind a proxy every call is a `Package.Passes`: it says which gas is enough and bounds nothing that a call uses, unlike
+  -- `Package.Acts.spent`. So such a row has no `gas` but `enough`.
+  let passing := fun (row : Json) => if front.isSome then (row.setObjVal! "enough" (row.getObjValD "gas")).setObjVal! "gas" .null else row
   let first ← match says,args with
     | ``VerifiedSuccession,#[_,_,b,_,_,_,_,_,c,d] =>
       let (some record,some init) := (b.constName?,c.constName?) | throwError "{info.type}"
@@ -604,12 +639,16 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip (rows.zip rows')).zipIdx.map fun (((m,bare),(rs,late)),i) => tried i <|
       -- after an upgrade the call goes through the first version
       let later := fun (gas : Nat) (row : Json) => if pair.isSome then row.setObjVal! "gasAfterUpgrade" (toJson gas) else row
-      if bare then later (P.passedBare .own) (entry "receive()" ((front.map fun B => P.passedBare B.front.toToll).getD P.bare) m.body rs late)
+      passing <| if bare then later (P.passedBare .own) (entry "receive()" ((front.map fun B => P.passedBare B.front.toToll).getD P.bare) m.body rs late)
       else later (P.passed .own m) (priced m.canonical (entry m.canonical
         ((front.map fun B => P.passed B.front.toToll m).getD ((P.gas.lookup m.canonical).getD 0)) m.body rs late))).toArray),
     ("premises",.arr (((source,P) :: others.map fun (text,C) => (text,C.package)).flatMap fun (text,Q) => premises text Q).toArray),
     ("libraries",.arr (← (P :: others.map (·.2.package)).flatMapM fun P => librariesJson known P).toArray),
-    ("storage",.mkObj ([("queries",toJson q),("bound",toJson bound)] ++
+    ("storage",.mkObj ([("queries",toJson q),("bound",if unbounded then .null else toJson bound)] ++
+      (if unbounded then [("unbounded",toJson ("The theorem gives no number for this chance here. The layout names inputs whose " ++
+        "hashes the code holds as constants, such as the slot of a mapping at a fixed key, and for code behind a proxy or code " ++
+        "that can be replaced the bound is proved only without them. Every history in which no two table entries share a slot " ++
+        "is still covered."))] else []) ++
       if risk.named.isEmpty then [] else [("named",Json.arr (risk.named.map fun b => toJson (hex b)).toArray)])),
     ("computed",.arr ((P :: others.map (·.2.package)).flatMap computed).toArray),
     -- what `runtime` has in these places does not count
