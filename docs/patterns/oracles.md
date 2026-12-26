@@ -51,7 +51,6 @@ contract FreshPrice {
 - **`updated <= now` stands before the difference.** `now - updated` has no value if `updated` is later than now. The call would fail anyway, but without a reason that the caller understands.
 - **The `abi` section gives the exact types of the feed.** The second value, the price, is an `int256` there. A negative price is no natural number, so the call reverts, which is what you want.
 - **Look at the decimals.** `UNIT` belongs to this feed. The proof uses the number that you write and cannot know whether it is the right one.
-- **The report shows no successful call of `buy()`.** `hence build` tries calls until one succeeds, but the contracts that it plays answer with at most four words, and this feed gives five. The method works: if one ether costs 3,000 dollars, `buy()` with one ether gives 3,000 credits.
 
 ## The middle one of three
 
