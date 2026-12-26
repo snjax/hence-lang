@@ -84,7 +84,7 @@ def pack(fields, enabled):
     alone = [sum(f.offset == i for f in out) == 1 for i in range(len(used))]
     out = [Field(f.name, f.offset, 0, 256) if alone[f.offset] else f for f in out]
     if len(used) > WINDOW:
-        raise IRError("record has too many fields")
+        raise IRError(f"a record of {fields[0][0].split('.')[0]} needs {len(used)} words, and it can have at most {WINDOW}")
     return tuple(out), len(used)
 
 

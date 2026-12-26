@@ -887,19 +887,19 @@ def choose(gen, p, st, choice, test, ceiling=None):
     inner.env.append(n)
     t, obls = gen.expr(p, inner, test)
     p.refine(t)
-    return solve(gen, p, choice, [*needs(obls, n), *conjuncts(p.simplify(t))], n, ceiling)
+    return solve(gen, p, choice, [*needs(p, obls, n), *conjuncts(p.simplify(t))], n, ceiling)
 
 
-def needs(obls, n):
+def needs(p, obls, n):
     out = []
     for o in obls:
         if o[0] == "need":
             out.append(o[1])
         elif contains(o[1], n):
-            raise IRError("the definedness of the test depends on the unknown")
+            raise IRError(f"line {p.line}: whether the condition has a value depends on the unknown")
         else:
             for c, os in ((True, o[2]), (False, o[3])):
-                out += [ite(o[1], x, ONE) if c else ite(o[1], ONE, x) for x in needs(os, n)]
+                out += [ite(o[1], x, ONE) if c else ite(o[1], ONE, x) for x in needs(p, os, n)]
     return out
 
 
@@ -1112,7 +1112,7 @@ class After:
             return out, flat
         if op in ("add", "mul"):
             return {"add": add, "mul": mul}[op](a, b), flat
-        raise IRError(f"{op} in an invariant about an unknown value")
+        raise IRError(f"line {self.p.line}: {op} in an invariant about an unknown value")
 
 
 def complete(gen, p, st):
@@ -1315,7 +1315,7 @@ def settle(gen, p, unknown, symbols, constraints, known):
             constraints = [c for c in constraints if c not in own]
             cs = []
             for obls, c, ms in own:
-                cs += needs(obls, n)
+                cs += needs(p, obls, n)
                 if c is None:
                     pos, neg = difference(ms)
                     c = compare("eq", pos, neg)
