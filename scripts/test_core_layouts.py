@@ -189,6 +189,20 @@ CASES = {
         "the indices in the other order": Same([(f"{WHO} 2 MUL 36 CALLDATALOAD ADD", f"36 CALLDATALOAD {WHO} 2 MUL ADD")]),
         "the indices exchanged": (f"{WHO} 2 MUL 36 CALLDATALOAD ADD", f"{WHO} 36 CALLDATALOAD 2 MUL ADD"),
         "one dimension": entries(path(1, {"row": 2, "size": 4}))}),
+    # An array of a fixed size for a table whose key is any number: an invariant makes it zero from the length on.
+    "array with an invariant": Case("entity Item(i: uint256) { value: uint256 }\n  invariant each r: Item, r < 2 || r.value == 0",
+                                    "put(uint256,uint256)", "require who < 2\n    Item(who).value = n",
+                                    f"2 {WHO} LT ISZERO @fail JUMPI {PUT_AT(f'{WHO} 1 ADD')}", [path(1, ROW(2))], {"Item.value": place(0)}, {
+        "the code accepts one key more": (f"2 {WHO} LT", f"3 {WHO} LT"),
+        "no test of the index": (f"2 {WHO} LT ISZERO @fail JUMPI", ""),
+        "an array shorter than the invariant": entries(path(1, ROW(1))),
+        "a longer array": Same([entries(path(1, ROW(3)))]),
+    }),
+    # The same, but no invariant says that the table is zero behind the array.
+    "array without an invariant": Case("entity Item(i: uint256) { value: uint256 }", "put(uint256,uint256)",
+                                       "require who < 2\n    Item(who).value = n",
+                                       f"2 {WHO} LT ISZERO @fail JUMPI {PUT_AT(f'{WHO} 1 ADD')}", [path(1, ROW(2))],
+                                       {"Item.value": place(0)}, {}),
     # A list of Solidity: element i lies i words behind the hash of its slot.
     "list": Case("relation items(bool): uint256", PUT, "items(who) = n", f"{BIT} {PUT_AT(f'2 0 MSTORE 32 0 KECCAK {WHO} ADD')}",
                  [path(2, {"list": 1})], {"items": place(0)}, {
@@ -223,6 +237,10 @@ CASES = {
         "a value that begins too late": moved("times", shift=200),
         "both values at bit zero": moved("times", shift=0)}),
 }
+
+
+# Contracts that have to be refused as they are.
+REFUSED = {"array without an invariant"}
 
 
 def package(case, folder, fault=None):
@@ -285,7 +303,8 @@ def main():
         def one(k):
             name, fault, how = todo[k]
             reason, row = said(*package(CASES[name], Path(tmp) / str(k), how))
-            right = reason is None if how is None or getattr(how, "harmless", False) else reason in ("condition", "layout", "gas", "hints")
+            refused = name in REFUSED and how is None
+            right = (reason is None if how is None or getattr(how, "harmless", False) else reason in ("condition", "layout", "gas", "hints")) != refused
             print(f"{'ok   ' if right else 'WRONG'} {name}, {fault}: {reason or 'verified'} {row[:170]}", flush=True)
             return right
         rows = list(pool.map(one, range(len(todo))))

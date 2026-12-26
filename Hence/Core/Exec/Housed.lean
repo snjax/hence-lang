@@ -104,6 +104,23 @@ theorem Package.placed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
     exact each (.word i) (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨i,List.mem_range.mpr lt,rfl⟩))
   | _ => exact each .whole List.mem_cons_self
 
+/-- What an invariant that caps a table says about a key from the cap on. -/
+theorem Spec.Rule.zeroFrom_zero {r : Spec.Rule} {t : String} {keys : List Spec.Ty} {m : Nat} (h : r.zeroFrom t keys = some m)
+    {s : Spec.State} (holds : r.Holds s) {k : Nat} (fit : Spec.keysFit keys [k]) (big : m ≤ k) : s t [k] = 0 := by
+  unfold Spec.Rule.zeroFrom at h
+  split at h
+  · next tys m' t' =>
+    split at h
+    · next ok =>
+      cases h
+      obtain ⟨rfl,rfl,_⟩ := ok
+      have := holds [k] fit
+      simp only [Spec.Expr.True,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,bind,Option.bind,pure,
+        List.getElem?_cons_zero,if_neg (Nat.not_lt.mpr big)] at this
+      split at this <;> simp_all
+    · cases h
+  · cases h
+
 /-- Two valid states with the same storage have the same tables. So no table and no part of a string is missing in
 what `Stands` and `Valid` say. -/
 theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table} (mem : t ∈ P.spec.tables)
@@ -112,8 +129,48 @@ theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
     (small : ∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) : s t.name ks = u t.name ks := by
   have all := ok
   simp only [Package.housed,Bool.and_eq_true,List.all_eq_true,Bool.or_eq_true] at all
-  rcases all.2.2 t mem with placed | computed
+  rcases all.2.2 t mem with (placed | computed) | capped
   · exact P.placed_same ok placed same len small hs.1 hu.1 mem
+  rotate_left
+  · simp only [Package.capped,Bool.and_eq_true,decide_eq_true_eq] at capped
+    obtain ⟨whole,capped⟩ := capped
+    obtain ⟨i,rule,capped⟩ := List.any_eq_true.mp capped
+    rw [Option.any_eq_true] at capped
+    obtain ⟨m,caps,capped⟩ := capped
+    obtain ⟨⟨name,p⟩,there,here⟩ := List.any_eq_true.mp capped
+    simp only [Bool.and_eq_true,beq_iff_eq] at here
+    obtain ⟨⟨rfl,part⟩,here⟩ := here
+    rw [Option.any_eq_true] at here
+    obtain ⟨e,at_,room⟩ := here
+    have one : t.keys.length = 1 := by
+      unfold Spec.Rule.zeroFrom at caps
+      split at caps
+      · split at caps
+        · next ok => exact ok.2.1 ▸ ok.2.2
+        · cases caps
+      · cases caps
+    obtain ⟨k,rfl⟩ := List.length_eq_one_iff.mp (len.trans one)
+    obtain ⟨ty,tys⟩ := List.length_eq_one_iff.mp one
+    have fit : Spec.keysFit t.keys [k] := by
+      rw [tys]
+      refine ⟨?_,trivial⟩
+      have := small (k,ty) (by rw [tys]; exact List.mem_cons_self)
+      unfold Spec.Ty.has
+      cases b : ty.bound with
+      | none => rfl
+      | some n => rw [b] at this; simpa using this
+    by_cases low : k < m
+    · cases e with
+      | chain first rest =>
+        obtain ⟨n,counts,big,field⟩ := roomIn_one room
+        have cell : P.layout.Valid ⟨p.entry,[k],p.field⟩ :=
+          ⟨_,at_,by rw [Storage.Entry.Admits,counts]; exact ⟨⟨Nat.lt_of_lt_of_le low big,trivial⟩,field⟩⟩
+        have := (P.housed_parted ok).same hs.1 hu.1 there (same _ cell)
+        rw [part] at this
+        exact this
+      | _ => cases room
+    · rw [Spec.Rule.zeroFrom_zero caps (hs.2 i rule) fit (Nat.not_lt.mp low),
+        Spec.Rule.zeroFrom_zero caps (hu.2 i rule) fit (Nat.not_lt.mp low)]
   simp only [Package.computed,Bool.and_eq_true,List.isEmpty_iff] at computed
   obtain ⟨none_,computed⟩ := computed
   obtain ⟨i,rule,fixes⟩ := List.any_eq_true.mp computed
