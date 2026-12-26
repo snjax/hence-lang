@@ -21,6 +21,10 @@ structure Dice where
   odds : Std.HashMap UInt64 (Nat × Nat) := {}
   /-- How many new calls were tried, those that failed included. -/
   calls : Nat := 0
+  /-- The methods that went through after each beginning and changed something that the statement speaks about. -/
+  reach : Std.HashMap Nat (List UInt64) := {}
+  /-- For each method: how often it went through, and how often it changed such a thing. -/
+  touches : Std.HashMap UInt64 (Nat × Nat) := {}
 
 abbrev Rand := StateM Dice
 
@@ -84,9 +88,11 @@ structure Course where
   played : Array Played := #[]
   /-- The creations of all contracts, if there are several. They stand at the addresses from `me` on. -/
   family : List Record := []
+  /-- Which of the beginnings it comes from. -/
+  start : Nat := 0
 
 instance : Inhabited World := ⟨{time := 0}⟩
-instance : Inhabited Course := ⟨⟨0,⟨.enter .plain,⟨0,0,0,0,0⟩,[],[],[],.fail .empty⟩,default,#[],[]⟩⟩
+instance : Inhabited Course := ⟨⟨0,⟨.enter .plain,⟨0,0,0,0,0⟩,[],[],[],.fail .empty⟩,default,#[],[],0⟩⟩
 
 def _root_.Hence.Core.Spec.Record.asStep (r : Record) (i : Input) : Step := match r.result with
   | .done l vs logs => ⟨r.ctx,i,r.store,r.choices,r.calls,l,vs,logs⟩
@@ -137,6 +143,14 @@ structure Arena where
   /-- Other addresses that can be an argument. -/
   others : Array Nat := #[]
   longest : Nat := 10
+  /-- The fields that the statement speaks about, and the empty name for what people have. Without any, everything counts. -/
+  watched : List String := []
+
+/-- Whether something has changed that the statement speaks about. -/
+def Arena.touched (a : Arena) (old new : World) : Bool :=
+  let fields (w : World) : List (List ((String × List Nat) × Nat)) := w.hosts.map fun (_,h) =>
+    List.filter (fun (x : (String × List Nat) × Nat) => x.2 != 0 && a.watched.contains x.1.1) h.store
+  a.watched.isEmpty || (a.watched.contains "" && old.purse != new.purse) || fields old != fields new
 
 /-- The methods that a contract lets others call while it waits. -/
 def opened : Body → List String
@@ -328,6 +342,9 @@ def choose (s : Setup) : Rand (Option (Nat × Way × UInt64)) := do
     let who ← among s.arena.callers 1
     let some y := s.ways[← below s.ways.size]? | return none
     unless s.arena.may who y.target y.method do continue
+    -- A method that never changes what the statement speaks about can still open the way for another one.
+    let (went,touched) := (← get).touches.getD (hash (y.target,y.method)) (0,0)
+    if went ≥ 5 && touched = 0 && (← chance 70) then continue
     let key := hash (who,y.target,y.method)
     let (tried,good) := (← get).odds.getD key (0,0)
     last := some (who,y,key)
@@ -373,6 +390,13 @@ def next (s : Setup) (x : Course) : Rand (Option (Move × Course)) := do
       let v := s.arena.score x'
       let good := v > ruledOut || v ≥ s.arena.score x
       note good
+      let what := hash (m.target,m.method)
+      let touched := s.arena.touched x.world w
+      modify fun d =>
+        let (n,k) := d.touches.getD what (0,0)
+        let d := {d with touches := d.touches.insert what (n+1,if touched then k+1 else k)}
+        let seen := d.reach.getD x.start []
+        if !touched || seen.contains what then d else {d with reach := d.reach.insert x.start (what :: seen)}
       -- Some premises can hold again later, so not every such call is dropped.
       if !good && (← chance 70) then return none
       return some (m,x')
@@ -477,7 +501,7 @@ def improve (s : Setup) (pool : Pool) (l : Line) (tries : Nat) : Rand (Line × P
   for _ in [0:tries] do
     if l.moves.size < s.arena.longest && (← chance 30) then
       let (l',x') := replay s.arena {l with moves := ← longer s l}
-      if l'.score > ruledOut then pool := pool.keep (x'.kind s.sized) l'
+      if l'.score > ruledOut || l'.score ≥ l.score then pool := pool.keep (x'.kind s.sized) l'
       if l'.score > l.score || l'.score = l.score && l'.moves.size ≤ l.moves.size then l := l'
       continue
     let i ← below l.moves.size
@@ -583,9 +607,25 @@ def round (a : Arena) (l : Line) : Line := Id.run do
 /-- One attempt: a random beginning or one that was kept, some more moves, completed and improved. -/
 def attempt (s : Setup) (pool : Pool) (kept best : Array Line) : Rand (Line × Pool) := do
   let mut pool := pool
-  let mut (l,x) := replay s.arena {start := ← below s.arena.starts.size}
-  if !kept.isEmpty && (← chance 75) then
-    let old ← if ← chance 50 then among best {} else among kept {}
+  -- A creation can leave a contract useless, such as a pool whose shares belong to nobody. A beginning is worth more if methods
+  -- went through after it that hardly ever go through after others.
+  let reach := (← get).reach
+  let starts := s.arena.starts.size
+  let worth (i : Nat) : Nat := ((reach.getD i []).map fun m => 1000 / (reach.fold (fun n _ ms => if ms.contains m then n+1 else n) 1)).sum
+  let better (one other : Nat) : Nat := if worth one < worth other then other else one
+  let mut (l,x) := replay s.arena {start := better (← below starts) (← below starts)}
+  let way ← below 100
+  if !kept.isEmpty && way < 80 then
+    let mut old ← if way < 30 then among best {} else among kept {}
+    if way ≥ 50 && starts > 1 then
+      let mut good := l.start
+      for _ in [0:4] do good := better good (← below starts)
+      let own := kept.filter (·.start = good)
+      -- The nearest of a few, so that long lines without a use do not win.
+      old ← among own old
+      for _ in [0:← below 4] do
+        let other ← among own old
+        if other.score > old.score then old := other
     (l,x) := replay s.arena old
     if ← chance 20 then (l,x) := replay s.arena {l with moves := l.moves.extract 0 (← below (l.moves.size + 1))}
   for _ in [0:← below (min 4 (s.arena.longest - l.moves.size) + 1)] do
@@ -626,7 +666,11 @@ def listed (best : Array Line) (l : Line) : Array Line :=
   if l.moves.isEmpty then best else
   match best.findIdx? (·.parts = l.parts) with
   | some i => if (best[i]?.map (better l)).getD false then (best.set! i l).qsort better else best
-  | none => ((best.push l).qsort better).extract 0 24
+  | none =>
+    -- Four from each beginning come first. Otherwise one that looks good and leads nowhere fills the list.
+    let all := (best.push l).qsort better
+    let (first,rest) := all.zipIdx.partition fun (x,i) => ((all.extract 0 i).filter (·.start = x.start)).size < 4
+    (((first ++ rest).extract 0 24).map (·.1)).qsort better
 
 /-- A line of the pool, where every way to share the methods is equally likely. Most lines are variants of a few harmless
 ones. Half of the time it is one of its best four, and half of the time one of the ways that came nearest. -/
@@ -732,6 +776,7 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fu
   if a.starts.isEmpty then return {}
   -- No way of searching is the best one for every statement, so searches side by side differ. Sorting by size helps less
   -- often, and a search that is not careful was never better in a measurement with 24 seeds.
+  let a := {a with starts := a.starts.mapIdx fun i x => {x with start := i}}
   let s := {a.setup with sized := seed % 2 = 1}
   let mut g : Dice := {bits := 0x9E3779B97F4A7C15 * (seed + 1)}
   let mut pool : Pool := {}

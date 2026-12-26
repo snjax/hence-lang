@@ -24,8 +24,12 @@ instance : Tried (List Nat) := ⟨fun t =>
   let ps := t.people
   ps.map ([·]) ++ ps.zipIdx.flatMap fun (a,i) => (ps.drop (i+1)).map ([a,·])⟩
 
-/-- `b` counts only where the premise holds. Otherwise it is better to be nearer to the premise. -/
-def premise (a : Int) (b : Unit → Int) : Int := if 0 < a then -a - 2^300 else b ()
+/-- `b` counts only where the premise holds. Otherwise it is better to be nearer to the premise, and the more premises hold one
+after the other, the better: whoever breaks a later one is only half as far below `ruledOut`. -/
+def premise (a : Int) (b : Unit → Int) : Int :=
+  if 0 < a then ruledOut - (2^301 + 2^10 * min a (2^290)) else
+  let v := b ()
+  if v ≤ ruledOut then ruledOut - (ruledOut - v) / 2 else v
 
 /-- `a - b` where `a ≤ b` is broken. Otherwise how near it is, as a part of `a`, so that small and large amounts compare.
 `0 ≤ b` holds for things that do not exist, such as a loan that nobody took. It must not hide one that is nearly broken. -/
@@ -241,13 +245,16 @@ def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
   let dated := usesTime p
   let numbers : Rand (Array Nat) := do
     let mut out := #[]
+    -- Without a fee, a limit or an amount from the start.
+    let zeros ← among #[0,0,50] 0
     let dated := dated && (← chance 33)
     for s in slots do
+      if ← chance zeros then out := out.push 0; continue
       -- A deadline that is still to come.
       if dated && (s.ty matches .uint | .word _) && s.ty.bound.all (· > 2^31) && (← chance 40) then
         out := out.push (({} : World).time + (← among (#[1,3600,86400,31536000] ++ known.filter (· < 10^9)) 1))
         continue
-      match ← number {arena := ⟨#[],#[],fun _ _ _ => true,fun _ => 0,#[],0⟩, ways := #[], known := known, addresses := #[], asked := 0} (#[],#[]) with
+      match ← number {arena := ⟨#[],#[],fun _ _ _ => true,fun _ => 0,#[],0,[]⟩, ways := #[], known := known, addresses := #[], asked := 0} (#[],#[]) with
       | .lit n => out := out.push (match s.ty.bound with | some b => n % max b 1 | none => n)
       -- A deadline that is still to come.
       | .part .time _ _ more _ => out := out.push (({} : World).time + more)
@@ -287,10 +294,10 @@ def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
 /-- Several contracts at the addresses from `place` on. An address in a constructor on which it calls methods that one of the others
 has is mostly that one. All have the same creator. -/
 def families (ps : List Core.Spec) (count : Nat) : Rand (Array Course) := do
-  let fresh (known : Array Nat) (slots : List Slot) : Rand (Array Nat) := slots.toArray.mapM fun s => do
+  let fresh (known : Array Nat) (slots : List Slot) (zeros : Nat := 30) : Rand (Array Nat) := slots.toArray.mapM fun s => do
     -- Without an amount from the start, a fee or a limit.
-    if ← chance 30 then return 0
-    match ← number {arena := ⟨#[],#[],fun _ _ _ => true,fun _ => 0,#[],0⟩, ways := #[], known := known, addresses := #[], asked := 0} (#[],#[]) with
+    if ← chance zeros then return 0
+    match ← number {arena := ⟨#[],#[],fun _ _ _ => true,fun _ => 0,#[],0,[]⟩, ways := #[], known := known, addresses := #[], asked := 0} (#[],#[]) with
       | .lit n => return match s.ty.bound with | some b => n % max b 1 | none => n
       | .part .time _ _ more _ => return ({} : World).time + more
       | _ => return 1
@@ -370,14 +377,14 @@ unsafe def evalData (α : Type) (e type : Lean.Expr) : MetaM (Data → α) := do
 /-- Searches with several seeds at once. The find with the fewest attempts wins, and not the one that is ready first: the
 others go on until they have made as many. So the same file has the same answer for the same number of searches, unless the
 time runs out before. -/
-def hunt (starts : UInt64 → Array Course) (score : Course → Int) (help : Option (Arena → Z3 → Line → IO (Option Line)))
+def hunt (starts : UInt64 → Array Course) (watched : List String) (score : Course → Int) (help : Option (Arena → Z3 → Line → IO (Option Line)))
     (unlock : Option (Arena → Z3 → Line → Move → IO (Option Line)))
     (seconds attempts jobs : Nat) (seed : UInt64) : IO (Array Report × Array (Array Course) × Bool) := do
   let alone ← IO.mkRef false
   let fewest ← IO.mkRef (if attempts = 0 then 2^62 else attempts)
   let begins := (Array.range jobs).map fun k => starts (seed + k.toUInt64)
   let tasks ← (Array.range jobs).mapM fun k => IO.asTask (prio := .dedicated) do
-    let a : Arena := {starts := begins[k]!, callers := people, score := score}
+    let a : Arena := {starts := begins[k]!, callers := people, score := score, watched := watched}
     let z ← if help.isSome then Z3.start else pure none
     if help.isSome && z.isNone then alone.set true
     let help := do let f ← help; let z ← z; return f a z
@@ -513,6 +520,25 @@ def Asked.datas (a : Asked) (x : Course) : List Data := match a.scope with
   | .together => [.saga x.saga 0]
   | .moments => let t := x.saga; (List.range (t.scene.length+1)).map (Data.saga t)
 
+/-- The fields that a statement speaks about, also in definitions of its own. The empty name stands for what people have. -/
+partial def mentioned (e : Lean.Expr) : MetaM (List String) := do
+  let env ← getEnv
+  let rec go (e : Lean.Expr) (seen : NameSet × List String) : MetaM (NameSet × List String) := do
+    let mut (names,out) := seen
+    for c in e.getUsedConstants do
+      if names.contains c then continue
+      names := names.insert c
+      if ([``Life.gain,``Life.gainAfter,``Together.gain].contains c || c matches .str _ "ether") then out := "" :: out
+      else if let .str (.str _ "State") field := c then
+        -- The field `shares` of the entity `Holder` is `Holder_shares` there and `Holder.shares` in the storage.
+        let parts := field.splitOn "_"
+        out := field :: (List.range (parts.length-1)).map (fun i => "_".intercalate (parts.take (i+1)) ++ "." ++ "_".intercalate (parts.drop (i+1))) ++ out
+      else if c.getRoot == `Init || c.getRoot == `Std || c.getRoot == `Lean || (c matches .str _ "spec" | .str _ "view" | .str _ "model") then continue
+      else if (env.getModuleIdxFor? c).any (fun i => !(`Hence).isPrefixOf (env.header.moduleNames[i.toNat]!) && [`Init,`Std,`Lean].contains (env.header.moduleNames[i.toNat]!).getRoot) then continue
+      else if let some (.defnInfo d) := env.find? c then (names,out) ← go d.value (names,out)
+    return (names,out)
+  return (← go e ({},[])).2.eraseDups
+
 /-- A history for which the score is positive. `none` if nothing was found. -/
 def Asked.search (a : Asked) (ps : List Core.Spec) (score : Data → Int) (good : Data → Bool) (ways : Option (Story → Ways) := none) :
     MetaM (Except MessageData (Option (Line × Course × Data) × Effort)) := do
@@ -521,7 +547,7 @@ def Asked.search (a : Asked) (ps : List Core.Spec) (score : Data → Int) (good 
   let o ← getOptions
   let jobs ← match hence.refute.jobs.get o with | 0 => processors | n => pure n
   let begun ← IO.monoMsNow
-  let (rs,starts,alone) ← hunt (fun k => (if a.scope == .life then beginnings p 10 else families ps 10).from (0x9E3779B97F4A7C15 * (k+7))) measure
+  let (rs,starts,alone) ← hunt (fun k => (if a.scope == .life then beginnings p 20 else families ps 40).from (0x9E3779B97F4A7C15 * (k+7))) (← mentioned a.body) measure
     (ways.map fun f a z l => solved z a p f l (hence.refute.steps.get o))
     (ways.map fun _ a z l m => unlocked z a p l m (hence.refute.steps.get o)) (hence.refute.seconds.get o) (hence.refute.attempts.get o) jobs (1001 * (hence.refute.seed.get o).toUInt64)
   let effort : Effort := ⟨(← IO.monoMsNow) - begun,(rs.map (·.attempts)).sum,(rs.map (·.calls)).sum,people.size,({starts := #[], callers := people, score := fun _ => 0} : Arena).longest,jobs,false,alone⟩
