@@ -101,6 +101,7 @@ SUITES = {
         (*PY, "scripts/test_core_native.py"),
         (*PY, "scripts/test_core_solver.py"),
         (*PY, "scripts/test_core_names.py"),
+        (*PY, "scripts/test_core_lift.py"),
         (*PY, "scripts/test_core_command.py"),
         (*PY, "scripts/test_core_theorem.py"),
         (*PY, "tests/core/refute/test_refute.py"),
