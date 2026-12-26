@@ -77,9 +77,21 @@ private theorem covered_ {xs : List (String × List Nat)} (cover : ∀ x ∈ tou
     us.all (fun u => funded (deltas us u.table u.keys) (s u.table u.keys)) = true :=
   List.all_eq_true.mpr fun u m => decide_eq_true (each _ (cover _ (List.mem_map.mpr ⟨u,m,rfl⟩))).2
 
+/-- What is not a credit. A credit beside an unknown value only says how large the value has to be. -/
+def besides (ds : List Delta) : List Delta := ds.filterMap fun | .add _ => none | d => some d
+
+private theorem besides_mem {ds : List Delta} {d : Delta} (h : d ∈ besides ds) : d ∈ ds := by
+  obtain ⟨a,m,e⟩ := List.mem_filterMap.mp h
+  cases a <;> simp at e <;> exact e ▸ m
+
+private theorem besides_or {ds : List Delta} {d : Delta} (h : d ∈ ds) : d ∈ besides ds ∨ ∃ n, d = .add n := by
+  cases d with
+  | add n => exact .inr ⟨n,rfl⟩
+  | _ => exact .inl (List.mem_filterMap.mpr ⟨_,h,rfl⟩)
+
 /-- No other solution `t'` has a better value at this place. A place without a choice has the same value in both. -/
 def Settles (us : List Update) (t t' : State) (x : String × List Nat) : Prop :=
-  match deltas us x.1 x.2 with
+  match besides (deltas us x.1 x.2) with
   | [.solve .least] => t x.1 x.2 ≤ t' x.1 x.2
   | [.solve .greatest] => t' x.1 x.2 ≤ t x.1 x.2
   | _ => t' x.1 x.2 = t x.1 x.2
@@ -88,12 +100,14 @@ theorem Settles.prefers {t t' : State} {u : Update} (mem : u ∈ us) (h : Settle
     u.Prefers t t' false := by
   have own : u.delta ∈ deltas us u.table u.keys :=
     List.mem_map.mpr ⟨u,List.mem_filter.mpr ⟨mem,by simp⟩,rfl⟩
+  have only {d : Delta} (e : besides (deltas us u.table u.keys) = [d]) : u.delta = d ∨ ∃ n, u.delta = .add n :=
+    (besides_or own).imp_left fun m => List.mem_singleton.mp (e ▸ m)
   unfold Settles at h
   unfold Update.Prefers
   dsimp only at h ⊢
   split at h
-  · next e => rw [e] at own; rw [List.mem_singleton.mp own]; simpa using h
-  · next e => rw [e] at own; rw [List.mem_singleton.mp own]; simpa using h
+  · next e => rcases only e with e | ⟨n,e⟩ <;> rw [e] <;> simp [h]
+  · next e => rcases only e with e | ⟨n,e⟩ <;> rw [e] <;> simp [h]
   · split
     · simp [h]
     · simp [h]
@@ -101,8 +115,8 @@ theorem Settles.prefers {t t' : State} {u : Update} (mem : u ∈ us) (h : Settle
 
 theorem Settles.strict {t t' : State} {x : String × List Nat} (h : Settles us t t' x)
     (ne : t' x.1 x.2 ≠ t x.1 x.2) : ∃ u ∈ us, u.Prefers t t' true := by
-  have find {d : Delta} (e : deltas us x.1 x.2 = [d]) : ∃ u ∈ us, u.delta = d ∧ u.table = x.1 ∧ u.keys = x.2 := by
-    have m : d ∈ deltas us x.1 x.2 := by rw [e]; exact List.mem_singleton.mpr rfl
+  have find {d : Delta} (e : besides (deltas us x.1 x.2) = [d]) : ∃ u ∈ us, u.delta = d ∧ u.table = x.1 ∧ u.keys = x.2 := by
+    have m : d ∈ deltas us x.1 x.2 := besides_mem (e ▸ List.mem_singleton.mpr rfl)
     obtain ⟨u,m,e⟩ := List.mem_map.mp m
     have := List.mem_filter.mp m
     simp only [Bool.and_eq_true,beq_iff_eq] at this

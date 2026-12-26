@@ -656,6 +656,14 @@
   "7 refuted",
   "8 refuted"
  ],
+ "tests/core/small/CreditBesideLeast.hence": [
+  "5 refuted",
+  "6 refuted"
+ ],
+ "tests/core/small/CreditBesideUnknown.hence": [
+  "7 refuted",
+  "8 proved"
+ ],
  "tests/core/small/DebtAbovePledge.hence": [
   "6 proved",
   "7 proved",

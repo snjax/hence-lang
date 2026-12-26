@@ -1199,6 +1199,12 @@ def complete(gen, p, st):
     unknown = [u for u in st.updates if u.kind == "solve"]
     if any(u.cond is not None for u in unknown):
         raise IRError(f"{line}: an unknown value inside a branch")
+    # `x += n` beside `x = ?` changes nothing by itself. The new value only has to be n at least.
+    credits, places = {}, {(u.table, u.keys): u for u in unknown}
+    for v in st.updates:
+        if v.kind == "add" and (u := places.get((v.table, v.keys))):
+            credits[id(u)] = add(credits.get(id(u), ZERO), v.amount if v.cond is None else ite(v.cond, v.amount, ZERO))
+    st.updates = [v for v in st.updates if v.kind != "add" or (v.table, v.keys) not in places]
     symbols = {id(u): term("word", (f"?{gen.version()}",), INF) for u in unknown}
     after = After(gen, p, st, symbols)
     rules = [i["rule"] for i in gen.spec["invariants"]]
@@ -1285,6 +1291,7 @@ def complete(gen, p, st):
             if any(v.table == u.table and v is not u and not gen.apart(p, u.keys, v.keys) for v in st.updates):
                 raise IRError(f"{line}: a rule limits a balancing value that other updates may change")
             known[symbols[id(u)]] = sub(add(gen.current(p, st, u.table, u.keys), pos), neg)
+    constraints += [([], compare("le", credits[id(u)], symbols[id(u)]), None) for u in unknown if id(u) in credits and id(u) not in changes]
     values = settle(gen, p, [u for u in unknown if id(u) not in changes], symbols, constraints, known)
     out = []
     for u in st.updates:
@@ -1307,6 +1314,10 @@ def complete(gen, p, st):
             if any(v.table == u.table and v is not u and not gen.apart(p, u.keys, v.keys) for v in st.updates):
                 raise IRError(f"{line}: an unknown value at a place with other updates")
             out.append(Update(u.table, u.keys, "set", values[symbols[id(u)]]))
+    for u, new in zip(st.updates, out):
+        if id(u) in credits and id(u) in changes:
+            x = gen.changed(p, gen.current(p, st, u.table, u.keys), new)
+            gen.oblige(p, [("need", compare("le", credits[id(u)], x))])
     st.updates = out
     kept.duties(gen, p, st, names)
 

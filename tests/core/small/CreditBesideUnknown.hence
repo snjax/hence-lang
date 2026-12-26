@@ -1,0 +1,30 @@
+// VERIFIED
+// A field with an unknown new value also receives credits. They only say how large the new value has to be, and the
+// sum determines it: the whole for `total`, and what the others leave for a member.
+contract CreditBesideUnknown {
+  entity Member(who: address) { points: uint256 }
+  state total: uint256
+  invariant sum(Member.points) == total
+  invariant total <= 2^200
+
+  external give(m: Member, n: uint256) {
+    require total + n <= 2^200
+    m.points += n
+    total += n
+    total = ?
+  }
+
+  external move(to: Member, n: uint256) {
+    Member(caller).points -= n
+    to.points += n
+    to.points = ?
+  }
+
+  // The member gets n. The call fails if she then has less than `least`.
+  external expect(to: Member, n: uint256, least: uint256) {
+    require total + n <= 2^200
+    total += n
+    to.points += least
+    to.points = ?
+  }
+}

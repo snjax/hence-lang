@@ -1,0 +1,21 @@
+// VERIFIED
+// A credit beside the least or the greatest new value: of the values that the rules allow, only those from the credit on count.
+contract CreditBesideLeast {
+  state high, low, rest: uint256
+  invariant high >= low && high <= 100 && low <= 100
+  invariant high + rest <= 200
+
+  external least(n: uint256, m: uint256) {
+    require n <= 100
+    low = n
+    high += m
+    high = min ?
+  }
+
+  external greatest(n: uint256, m: uint256) {
+    require low <= n
+    rest = n
+    high += m
+    high = max ?
+  }
+}
