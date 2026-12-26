@@ -272,7 +272,9 @@ def entries(lifted, spec, link, slot=None):
                 row["offsets"].append(offset)
             return {"entry": seen[key], "field": row["offsets"].index(offset), **more}
         if isinstance(t["value"], list) and t["value"][0] == "text":
-            if x["type"] in ("string", "bytes"):
+            # Only Vyper has the first word of a text in the slot behind its length. An ABI calls both `string`.
+            apart = any(y["name"].startswith(f"{x['name']}_words_") for y in lifted["tables"])
+            if x["type"] in ("string", "bytes") and not apart:
                 if t["value"][1] > 31:
                     raise Unlinked(f"{name}: a text of up to {t['value'][1]} bytes. The checker knows the form of Solidity for up to 31 bytes, String[31]")
                 places[name] = put(x["offset"], part="head")

@@ -380,7 +380,8 @@ private def exposed (name : Name) (spec : Expr) (p : Core.Spec) : MetaM Unit := 
       (`errors,Expr.const ``Spec.errors [],toExpr p.errors),
       (`tables,Expr.const ``Spec.tables [],toExpr p.tables),
       (`invariants,Expr.const ``Spec.invariants [],toExpr p.invariants),
-      (`creation,Expr.const ``Spec.creation [],toExpr p.creation)] do
+      (`creation,Expr.const ``Spec.creation [],toExpr p.creation),
+      (`decoding,Expr.const ``Spec.decoding [],toExpr p.decoding)] do
     theorem_ (name ++ n) (← mkEq (mkApp proj spec) lit) (← mkEqRefl lit)
     let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
     addSimpTheorem ext (name ++ n) true false .local 1000
@@ -838,7 +839,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
               s.debts.modify (·.push {reason := "condition", method := some title, path := "", pc := 0, goal := "skipped"})
               continue
         let E ← define method (.const ``Spec.Method []) (toExpr m)
-        try s.cases title flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
+        try s.cases title flow method E false fun σ => mkApp3 (.const ``Exec.called []) s.package E σ
         catch e =>
           s.owe {reason := "condition", method := some title, path := "", pc := 0, goal := "the normal form of the specification"}
             m!"{title}: no normal form of the specification{indentD e.toMessageData}"

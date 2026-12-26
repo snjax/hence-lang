@@ -250,6 +250,8 @@ class Stock:
     def __init__(self, spec, plan=None, probe=False, gone=None, clock=None):
         if spec.get("format") != "hence-core-spec/1":
             raise IRError("expected hence-core-spec/1")
+        if spec.get("decoding"):
+            raise IRError("`decodes` describes code that exists already. The compiler always checks the length and the types of calldata")
         self.spec = spec
         self.tables = {t["name"]: t for t in spec["tables"]}
         self.homes = self.families(spec["tables"])

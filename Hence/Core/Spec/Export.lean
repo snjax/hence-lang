@@ -176,7 +176,8 @@ def Spec.json (p : Spec) : Lean.Json := .mkObj
    ("invariants",Spec.list (fun i => .mkObj [("line",Spec.nat i.line),("rule",i.rule.json)]) p.invariants),
    ("events",Spec.list Spec.Event.json p.events),("errors",Spec.list Spec.ErrorDecl.json p.errors),
    ("constructor",p.creation.json),("methods",Spec.list Spec.Method.json p.methods),
-   ("receive",match p.receive with | some m => m.json | none => .null)]
+   ("receive",match p.receive with | some m => m.json | none => .null)] |> fun j =>
+  if p.decoding == {} then j else j.setObjVal! "decoding" (.mkObj [("short",p.decoding.short),("created",p.decoding.created),("wide",p.decoding.wide)])
 
 /-- The old specification comes whole, because the lines of the upgrade speak about its state. -/
 def Spec.Upgrade.json (u : Spec.Upgrade) : Lean.Json := .mkObj

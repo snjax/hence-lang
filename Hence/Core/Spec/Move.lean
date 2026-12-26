@@ -59,7 +59,8 @@ def Upgrade.move (u : Upgrade) (keep : List String) : Spec := {u.old with
   tables := u.old.tables ++ (u.fresh keep).map fun t => {name := t, value := .uint}
   invariants := u.old.invariants.filter (· != seatRule u.number)
   methods := [u.mover keep]
-  receive := none}
+  receive := none
+  decoding := {}}
 
 mutual
 /-- The value depends on these tables only. -/

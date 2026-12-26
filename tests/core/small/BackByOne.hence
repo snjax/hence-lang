@@ -1,0 +1,11 @@
+// VERIFIED
+// A count that goes back by one and wraps around. The number that the source adds is about 2^96.
+contract BackByOne {
+  state opened: uint96
+
+  constructor() { opened = 5 }
+
+  external close() { opened = (opened + 2^96 - 1) % 2^96 }
+
+  external view get() = opened
+}

@@ -222,7 +222,7 @@ theorem Library.right {source : String} {Q : Package} {N : Needs} (lib : Library
       fun x => decide (EVM.methodID m.canonical = EVM.methodID x.canonical) := by funext x; simp [eq_comm]
     first | exact select | (rw [← this]; exact select)
   have input : Abi.input Q.spec f.data = .method m.canonical (Abi.head f.data m.inputs.length) := by
-    unfold Abi.input
+    rw [Abi.input_strict (Package.computes_strict lib.computes)]
     rw [ite_eq_right (fun e => by rw [e] at len; simp at len; omega),target]
     dsimp only
     have static := Abi.static_plain inputs

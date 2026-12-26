@@ -196,8 +196,8 @@ theorem create_encoded {p : Core.Spec} (fit : (flat p.creation.inputs).all Slot.
     rw [length]; exact Nat.le_add_right _ _
   unfold create
   dsimp only
-  rw [inside,back]
-  exact ite_eq_right fun h => h.elim (Nat.not_lt_of_le enough) nofun
+  rw [inside,back,trim_accepts typed]
+  exact ite_eq_right fun h => h.elim (fun h => Nat.not_lt_of_le enough h.1) nofun
 
 end Abi
 
@@ -209,11 +209,14 @@ def behind (P : Package) (n : Nat) (σ : Val) : List Nat :=
 
 /-- These arguments. -/
 def supplied (P : Package) (n : Nat) (σ : Val) : List Nat :=
-  Abi.received P.spec.creation.inputs ((σ.buf .code).drop n) (behind P n σ)
+  Abi.trim P.spec.decoding P.spec.creation.inputs (Abi.received P.spec.creation.inputs ((σ.buf .code).drop n) (behind P n σ))
+
+/-- The least bytes behind the initcode, see `least`. -/
+def ample (P : Package) : Nat := if P.spec.decoding.created then 0 else 32*Abi.words P.spec.creation.inputs
 
 /-- The bytes behind the initcode are too few for the arguments, or a string does not lie inside of them. -/
 def Scant (P : Package) (n : Nat) (σ : Val) : Prop :=
-  (σ.buf .code).length < n + 32*Abi.words P.spec.creation.inputs ∨
+  (σ.buf .code).length < n + ample P ∨
     Abi.lies P.spec.creation.inputs ((σ.buf .code).drop n) (behind P n σ) = false
 
 instance (P : Package) (n : Nat) (σ : Val) : Decidable (Scant P n σ) := inferInstanceAs (Decidable (_ ∨ _))
@@ -310,10 +313,14 @@ theorem Leaf.Presumes.flow (h : l.Presumes P init σ o) (c : Spec.Ctx) : Abi.cre
     unfold behind Abi.split
     refine List.map_congr_left fun i _ => ?_
     rw [h.code,Package.initcode,← List.drop_drop,List.drop_left]
-  have size : (σ.buf .code).length < init.length + 32*Abi.words P.spec.creation.inputs ↔
-      o.data.length < 32*Abi.words P.spec.creation.inputs := by
-    rw [h.code,Package.initcode,List.length_append]; omega
-  have scant : Scant P init.length σ ↔ o.data.length < 32*Abi.words P.spec.creation.inputs ∨
+  have size : (σ.buf .code).length < init.length + ample P ↔
+      o.data.length < 32*Abi.words P.spec.creation.inputs ∧ P.spec.decoding.created = false := by
+    rw [h.code,Package.initcode,List.length_append]
+    unfold ample
+    cases P.spec.decoding.created
+    · simp only [and_true]; rw [if_neg Bool.false_ne_true]; omega
+    · simp only [if_true,Bool.true_eq_false,and_false,iff_false]; omega
+  have scant : Scant P init.length σ ↔ (o.data.length < 32*Abi.words P.spec.creation.inputs ∧ P.spec.decoding.created = false) ∨
       Abi.lies P.spec.creation.inputs o.data (Abi.split 32 (Abi.words P.spec.creation.inputs) o.data) = false := by
     unfold Scant
     rw [size,words,h.code,Package.initcode,List.drop_left]

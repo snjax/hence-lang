@@ -87,4 +87,52 @@ example : reasonOf "invalid" = some "INVALID" := by native_decide
 example : reasonOf "invalid()" = some "invalid with 0" := by native_decide
 example : reasonOf "\"too small\"" = some "too small" := by native_decide
 
+/-! ### Calldata of old code
+
+A source for code that exists already can say `decodes short`, `decodes wide` or both, see `Spec.Decoding`. -/
+
+def setter (d : Spec.Decoding) : Core.Spec :=
+  {name := "T", creation := {name := "constructor", body := .stop}, decoding := d,
+   methods := [{name := "set", inputs := [⟨"to",.address,.address,none⟩,⟨"on",.bool,.bool,none⟩], body := .stop}]}
+def called (ws : List Nat) : Bytes := write 4 (methodID "set(address,bool)") ++ words ws
+
+example : (Core.Spec.parse "contract T {\n  decodes short wide\n  external set(to: address) { }\n}").toOption.map (·.decoding) =
+    some {short := true, created := true, wide := true} := by native_decide
+example : (Core.Spec.parse "contract T {\n  decodes wide\n  external set(to: address) { }\n}").toOption.map (·.decoding) =
+    some {wide := true} := by native_decide
+example : (Core.Spec.parse "contract T {\n  external set(to: address) { }\n}").toOption.map (·.decoding) = some {} := by native_decide
+example : (Core.Spec.parse "contract T {\n  decodes\n  external set(to: address) { }\n}").toOption = none := by native_decide
+example : (Core.Spec.parse "contract T {\n  decodes short\n  decodes wide\n  external set(to: address) { }\n}").toOption = none := by
+  native_decide
+example : (Core.Spec.parse "contract T {\n  decodes short short\n  external set(to: address) { }\n}").toOption = none := by
+  native_decide
+example : (Core.Spec.parse "contract T {\n  decodes wide short\n  external set(to: address) { }\n}").toOption.map (·.decoding) =
+    some {short := true, created := true, wide := true} := by native_decide
+
+/-- Only the constructor, as in newer versions of Vyper. A constructor in the next line does not belong to the word. -/
+example : (Core.Spec.parse "contract T {\n  decodes short constructor\n  constructor(n: uint256) { }\n}").toOption.map (·.decoding) =
+    some {created := true} := by native_decide
+example : (Core.Spec.parse "contract T {\n  decodes short constructor wide\n  constructor(n: uint256) { }\n}").toOption.map (·.decoding) =
+    some {created := true, wide := true} := by native_decide
+example : (Core.Spec.parse "contract T {\n  decodes short\n  constructor(n: uint256) { }\n}").toOption.map (·.decoding) =
+    some {short := true, created := true} := by native_decide
+example : (Core.Spec.parse "contract T {\n  decodes short constructor short\n  constructor(n: uint256) { }\n}").toOption = none := by
+  native_decide
+example : input (setter {created := true}) (called [5]) = .invalid := by native_decide
+
+/-- Without a word a call is refused if a byte of its arguments is missing, and a value goes on as it is. -/
+example : input (setter {}) (called [5]) = .invalid := by native_decide
+example : input (setter {}) (called [2^200+5,7]) = .method "set(address,bool)" [2^200+5,7] := by native_decide
+/-- Missing bytes count as zeros. -/
+example : input (setter {short := true}) (called [5]) = .method "set(address,bool)" [5,0] := by native_decide
+example : input (setter {short := true}) (called [5,1]).dropLast = .method "set(address,bool)" [5,0] := by native_decide
+example : input (setter {short := true}) (called [2^200+5,7]) = .method "set(address,bool)" [2^200+5,7] := by native_decide
+/-- A value is cut to its wire: an address to 160 bits, and a flag that is not 0 is true. -/
+example : input (setter {wide := true}) (called [2^200+5,7]) = .method "set(address,bool)" [5,1] := by native_decide
+example : input (setter {wide := true}) (called [5]) = .invalid := by native_decide
+example : input (setter {short := true, wide := true}) (called [2^200+5]) = .method "set(address,bool)" [5,0] := by native_decide
+/-- Calls without the selector of a method stay as they are. -/
+example : input (setter {short := true}) (write 4 (methodID "set(address,bool)")).dropLast = .invalid := by native_decide
+example : input (setter {short := true}) [] = .plain := by native_decide
+
 end Hence.Core.Abi.Tests

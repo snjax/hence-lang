@@ -77,6 +77,14 @@ def Wire.carries : Wire → Nat → Bool
   | .pair, n => n < 2^512
   | .string, _ => true
 
+/-- What old code makes of a word that does not fit this wire. It keeps the low bits, and a bool is true for every word but 0.
+    A signed word keeps its low bits as well, and if they are negative it still carries no natural number. -/
+def Wire.cut : Wire → Nat → Nat
+  | .uint bits, n | .int bits, n => n % 2^bits
+  | .address, n => n % 2^160
+  | .bool, n | .ack, n => if n = 0 then 0 else 1
+  | _, n => n
+
 /-- One position of an ABI signature. With `count` it is a static array and
     stands for that many consecutive values. -/
 structure Slot where
@@ -329,6 +337,18 @@ structure ErrorDecl where
 
 def ErrorDecl.canonical (e : ErrorDecl) : String := Spec.canonical e.name e.inputs
 
+/-- How a contract that exists already reads its arguments. Newer compilers refuse calldata that is too short, and a value
+    that does not fit its type. A source says otherwise only for code of others. -/
+structure Decoding where
+  /-- Missing bytes of the arguments of a call count as zeros, as in solc up to 0.4 and Vyper up to 0.2. Strings still have
+      to lie inside of the calldata. -/
+  short : Bool := false
+  /-- The same for the arguments of the constructor, as in solc up to 0.4 and in every Vyper. -/
+  created : Bool := false
+  /-- A value outside of its type is cut to it, see `Wire.cut`, as in solc 0.5 to 0.7. -/
+  wide : Bool := false
+  deriving Repr, DecidableEq
+
 end Hence.Core.Spec
 
 /-- One contract. -/
@@ -342,4 +362,5 @@ structure Hence.Core.Spec where
   methods : List Spec.Method := []
   /-- Plain ether transfers, with empty calldata. -/
   receive : Option Spec.Method := none
+  decoding : Spec.Decoding := {}
   deriving Repr, DecidableEq

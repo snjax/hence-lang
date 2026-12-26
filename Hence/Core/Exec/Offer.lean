@@ -48,7 +48,7 @@ theorem offers_open {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Bytes}
     (old : l.before.map (·.heard σ) = os) (hs : l.since.map (·.heard σ) = cs) (tables : l.tables σ s = u)
     (rs : ∀ t, W t → Wrote P σ rows u t) (long : ¬ lacks m low σ)
     (agree : passed P.spec (fun f => Offered P a ms W (play nothing .stuck cs f)) os
-      (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
+      (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Offers P m low rows σ s := by
   subst is open_ old hs tables
   unfold Leaf.Offers

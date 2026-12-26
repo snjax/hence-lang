@@ -513,8 +513,12 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
   let mut methods := []
   let mut creation : Method := {name := "constructor", body := .stop}
   let mut receive := none
+  let mut decoding : Spec.Decoding := {}
   for (line,d) in rows do
     match d with
+    | .decodes short created wide =>
+      if decoding != {} then throw s!"line {line}: second line about decoding"
+      decoding := {short,created,wide}
     | .transition name ps body =>
       locate line (b.g.checkNames ps)
       -- Check it even if nobody uses it.
@@ -553,7 +557,7 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
   unique "abi line" lines
   for (line,x) in lines do
     unless known.contains x do throw s!"line {line}: there is no {x}"
-  return ⟨c.name,b.tables,invariants,b.events,b.errors,creation,methods,receive⟩
+  return ⟨c.name,b.tables,invariants,b.events,b.errors,creation,methods,receive,decoding⟩
 
 /- ## Upgrades -/
 

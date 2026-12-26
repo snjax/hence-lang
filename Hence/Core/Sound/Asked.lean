@@ -255,7 +255,7 @@ theorem Package.Asked.history {C : Child} {cs : List Child} {x : Sample} {data :
     blank sane.start sized (fun b m => List.mem_append_right _ (by unfold factoryGame; rw [ite_eq_right native]; exact m))
   let v : Open.Visit := ⟨C,k,[(Sample.place,C)],f,talks (C.package.claim data+1) (start k f),true,a⟩
   have first : Open.Steps cs asked false ⟨x.world,[]⟩ [.birth C o (birth o (C.package.initcode C.init o))] ⟨j,[(Sample.place,C)]⟩ :=
-    .create ⟨mem,rfl,⟨nofun,rfl,Nat.le_refl _,⟨fun _ h => h,fun _ _ h => h⟩,fun _ h => h,fun _ => by change (0 : Nat) < _; decide⟩,h.founded.lawful⟩
+    .create ⟨mem,rfl,⟨Open.unowned,rfl,Nat.le_refl _,⟨fun _ h => h,fun _ _ h => h⟩,fun _ h => h,fun _ => by change (0 : Nat) < _; decide⟩,h.founded.lawful⟩
       (fun _ m => List.mem_append_left _ m)
       (by rw [show Open.founded o C [] (birth o (C.package.initcode C.init o)) = ⟨j,[(Sample.place,C)]⟩ by rw [made]; rfl]; exact .done _)
   have second : Open.Steps cs asked false ⟨k,[(Sample.place,C)]⟩ ([.visit v] ++ []) (Open.settle ⟨k,[(Sample.place,C)]⟩ [(Sample.place,C)] a) :=
@@ -273,7 +273,7 @@ theorem Package.Asked.history {C : Child} {cs : List Child} {x : Sample} {data :
       funext y
       change (if (C.package.libraries.find? (fun (L : LibraryAt) => L.place = Sample.place)).isSome then _ else _) = _
       rw [none_]; rfl
-  refine ⟨asked,_,_,.next ⟨nofun,nofun,nofun,h.founded.lawful.ether,fun _ => by change (0 : Nat) < _; decide,ticks⟩ first
+  refine ⟨asked,_,_,.next ⟨Open.unowned,Open.unowned,Open.unowned,h.founded.lawful.ether,fun _ => by change (0 : Nat) < _; decide,ticks⟩ first
     (.next opens second (.done _)),?_,v,by simp,rfl,rfl,success,?_⟩
   · intro u m _
     have : u = v := by simpa using m

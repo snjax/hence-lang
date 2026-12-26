@@ -11,7 +11,7 @@ namespace Sound
 /-- The next code reads the same address in the call that it gets. -/
 theorem handed_input {p : Core.Spec} {m : Spec.Method} {sig : String} {data : Bytes} (only : p.methods = [m])
     (name : m.canonical = sig) (inputs : m.inputs = [{name := "next", ty := .address, wire := .address}])
-    (chosen : Selects data sig) (long : 36 ≤ data.length) :
+    (chosen : Selects data sig) (long : 36 ≤ data.length) (strict : p.decoding = {}) :
     Selects (handed data) sig ∧ Abi.input p (handed data) = .method sig [nextWord data] ∧ Abi.target p (handed data) = some m := by
   have size : (handed data).length = 36 := Exec.slice_length ..
   have cut : handed data = data.take 36 := Exec.slice_front long
@@ -27,7 +27,7 @@ theorem handed_input {p : Core.Spec} {m : Spec.Method} {sig : String} {data : By
     unfold Abi.target
     rw [ite_eq_right sel.1,only,List.find?_cons_of_pos (by simpa [name] using sel.2)]
   refine ⟨?_,target⟩
-  unfold Abi.input
+  rw [Abi.input_strict strict]
   rw [ite_eq_right (by rintro e; rw [e] at size; cases size),target]
   dsimp only
   have words : Abi.words m.inputs = 1 := by rw [inputs]; rfl

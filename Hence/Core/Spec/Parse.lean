@@ -120,6 +120,8 @@ inductive Decl where
   /-- Signatures, and the values that everybody can read under a name. -/
   | abi (lines : List External) (views : List (Nat × String × Term))
   | error (name : String) (inputs : List Param)
+  /-- How the code of others reads calldata, see `Spec.Decoding`. -/
+  | decodes (short created wide : Bool)
   /-- The address that may replace the code. -/
   | upgradeable (who : Term)
   /-- The old version, the views that may change, and the lines `field = value`. -/
@@ -808,6 +810,25 @@ def declaration : P Decl := do
       let line ← here
       if ← accept "view" then return (none,← shownRow line 64) else return (some (← external),[])
     return .abi (rows.filterMap (·.1)) (rows.flatMap (·.2))
+  | "decodes" =>
+    -- `short` means calls and the constructor, `short constructor` only the constructor.
+    let mut short := false
+    let mut created := false
+    let mut wide := false
+    repeat
+      if ← acceptWord "short" then
+        if created then error "short twice"
+        -- `constructor (` is the declaration in the next line.
+        let only := (← sees "constructor") && !(← sees "(" 1)
+        if only then skip
+        created := true
+        short := !only
+      else if ← acceptWord "wide" then
+        if wide then error "wide twice"
+        wide := true
+      else break
+    unless created || wide do error "expected short or wide"
+    return .decodes short created wide
   | "upgradeable" =>
     expect "by"
     return .upgradeable (← expression)

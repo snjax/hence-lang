@@ -23,6 +23,7 @@ import collections
 import concurrent.futures
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -37,6 +38,9 @@ FOLDER = ROOT / "tests/compiled"
 ALIKE = {"solidity-0.4": "solidity-0.5", "vyper-0.3": "vyper-0.4", "vyper-0.2": "vyper-0.4"}
 # Builds with a fault of their compiler. Their specification is that of the source, so they must not verify.
 WRONG = {"Purse/vyper-0.3.7-legacy-none", "Purse/vyper-0.3.7-legacy-gas"}
+# How old compilers read calldata that is too short or has dirty bits. It is the same source otherwise, so the line is added here.
+DECODES = {"solc-0.4": "short wide", "solc-0.5": "wide", "solc-0.6": "wide", "solc-0.7": "wide", "vyper-0.2": "short",
+           "vyper-0.3": "short constructor", "vyper-0.4": "short constructor"}
 ORDER = ("verified", "open", "refused", "time", "not linked", "not lifted", "no specification", "not changed")
 
 
@@ -45,6 +49,17 @@ def specification(build):
     name = name.rsplit(".", 1)[0]
     places = [FOLDER / "specs" / f / f"{name}.hence" for f in (folder, ALIKE.get(folder)) if f]
     return next((p for p in places if p.exists()), None)
+
+
+def decoded(text, build):
+    """The specification with the line `decodes ...` of the compiler, unless it has one."""
+    word = next((w for version, w in DECODES.items() if build.startswith(version+".")), None)
+    if not word or re.search(r"^\s*decodes\b", text, re.M):
+        return text
+    out, n = re.subn(r"^contract \w+ \{\n", lambda m: f"{m[0]}  decodes {word}\n", text, count=1, flags=re.M)
+    if not n:
+        raise RuntimeError(f"{build}: no contract in the specification")
+    return out
 
 
 def spoiled(runtime, creation, build):
@@ -77,6 +92,9 @@ def tried(place, seconds, spoil):
         return result("no specification")
     with tempfile.TemporaryDirectory(prefix="hence-score-") as folder:
         folder = Path(folder)
+        link = source.with_suffix(".link.json")
+        text, source = source.read_text(), folder / source.name
+        source.write_text(decoded(text, place.name))
         if spoil:
             codes = spoiled(*(bytes.fromhex((place / f"{x}.hex").read_text()) for x in ("runtime", "creation")), build)
             if not codes:
@@ -94,7 +112,7 @@ def tried(place, seconds, spoil):
             said = run("-m", "backend.lift", "lift", folder / "input" if spoil else place, "-o", folder / "work")
             if said.returncode:
                 return result("not lifted", said.stderr.strip().splitlines()[-1:])
-            if (link := source.with_suffix(".link.json")).exists():
+            if link.exists():
                 (folder / "work/link.json").write_text(link.read_text())
             said = run("-m", "backend.lift", "link", folder / "work", source, "-o", folder / "package")
             if said.returncode:

@@ -1079,11 +1079,11 @@ theorem glimpse_holds (sane : P.sane = true) (h : l.Placed P σ s) (fixed : P.Fi
 /-! ### Conditions of one method -/
 
 /-- The call as the specification sees it. -/
-def called (m : Spec.Method) (σ : Val) : List Nat :=
-  Abi.received m.inputs (σ.frame.data.drop 4) (Abi.head σ.frame.data (Abi.words m.inputs))
+def called (P : Package) (m : Spec.Method) (σ : Val) : List Nat :=
+  Abi.trim P.spec.decoding m.inputs (Abi.received m.inputs (σ.frame.data.drop 4) (Abi.head σ.frame.data (Abi.words m.inputs)))
 
-/-- The least calldata of a method that has a selector. -/
-def least (m : Spec.Method) : Nat := 4+32*Abi.words m.inputs
+/-- The least calldata of a method that has a selector. Old code reads missing bytes as zeros. -/
+def least (P : Package) (m : Spec.Method) : Nat := if P.spec.decoding.short then 0 else 4+32*Abi.words m.inputs
 
 /-- The calldata has fewer than `n` bytes, or a string that does not lie inside of it. -/
 def lacks (m : Spec.Method) (n : Nat) (σ : Val) : Prop :=
@@ -1095,7 +1095,7 @@ instance (m : Spec.Method) (n : Nat) (σ : Val) : Decidable (lacks m n σ) :=
 
 /-- What is known about the answers on a path of this method. Shorter calldata fails before any call. -/
 def Leaf.Heeds (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (σ : Val) (s : Spec.State) : Prop :=
-  ¬ lacks m low σ → Sincere P.says (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))
+  ¬ lacks m low σ → Sincere P.says (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))
     (l.before.map (·.heard σ) ++ l.since.map (·.heard σ))
 
 /-- Once the specification has come through these calls, the claim holds of what
@@ -1106,7 +1106,7 @@ def Passed (p : Core.Spec) (cs : List Heard) (Q : Spec.Flow → Prop) (f : Spec.
 /-- The condition of one leaf of one method that needs `low` bytes of calldata. -/
 def Leaf.Asks (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : List Row) (σ : Val)
     (s : Spec.State) : Prop :=
-  let flow := m.flow P.spec false s (ctx σ.base σ.frame) (called m σ)
+  let flow := m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ)
   let old := l.before.map (·.heard σ)
   let new := l.since.map (·.heard σ)
   match l.kind with
@@ -1130,7 +1130,7 @@ def Leaf.Offers (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : L
   | x :: _ => Passed P.spec (l.before.map (·.heard σ)) (fun f => ∃ q t k,
       Follows f (l.since.map (·.heard σ)) (.call q (some ⟨t,x.during⟩) k) ∧
       Abi.sent q = some (x.asks σ) ∧ Spec.Valid P.spec t ∧ Wrote P σ rows (l.tables σ s) t)
-      (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))
+      (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))
 
 /-- What the calls that are over leave for a condition. -/
 theorem past_known {f : Spec.Flow} (past : Past P σ f l.past) :
@@ -1163,7 +1163,7 @@ theorem method_input (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P.spe
     (sel : (Fact.test (isSelector (methodID m.canonical)) true).holds σ)
     (big : (Fact.test brief false).holds σ) :
     (Abi.input P.spec σ.frame.data =
-      if lacks m (least m) σ then .invalid else .method m.canonical (called m σ)) ∧
+      if lacks m (least P m) σ then .invalid else .method m.canonical (called P m σ)) ∧
     P.spec.methods.find? (·.canonical == m.canonical) = some m := by
   simp only [Package.sane,Abi.static,Bool.and_eq_true,decide_eq_true_eq] at sane
   have sel := of_decide_eq_true ((selector_test (methodID_lt _) true).mp sel)
@@ -1173,7 +1173,10 @@ theorem method_input (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P.spe
   refine ⟨?_,find_unique (·.canonical) sane.2.2 mem _ (by simp)⟩
   unfold Abi.input Abi.target
   rw [ite_eq_right (by intro e; rw [e] at big; exact big (by decide)),ite_eq_right big,find]
-  rfl
+  unfold lacks least called
+  cases P.spec.decoding.short
+  · simp only [and_true]; rfl
+  · simp only [Bool.true_eq_false,and_false,false_or,if_true,Nat.not_lt_zero]
 
 /-- Everything that a condition may use. -/
 theorem lowered (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok L) (h : l.Assumes P σ s) {f : Spec.Flow}
@@ -1209,7 +1212,7 @@ theorem Leaf.heard_split (owed : l.owed = none) :
 
 /-- The two ways to end, for a method that the call has reached. -/
 theorem Leaf.obeys (owed : l.owed = none) {m : Spec.Method} {low : Nat} {rows : List Row} {f : Spec.Flow}
-    (flow : m.flow P.spec false s (ctx σ.base σ.frame) (called m σ) = f) (long : ¬ lacks m low σ)
+    (flow : m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ) = f) (long : ¬ lacks m low σ)
     (past : Past P σ f l.state.sent) (ask : l.Asks P m low rows σ s) :
     match l.kind with
     | .fault => (σ.frame.readOnly = true ∧ m.view = false) ∨ ∃ n g, Follows f ((l.heard σ).take n) g ∧ g.Fails .invalid
@@ -1242,7 +1245,7 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     {L : Lowered} (ok : l.lower P = .ok L) {doors : List Nat} (owed : l.owed = none)
     (route : ∀ x ∈ (Way.method m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Answered P σ → l.Heeds P m (least m) σ s → l.Asks P m (least m) L.writes σ s) :
+      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Answered P σ → l.Heeds P m (least P m) σ s → l.Asks P m (least P m) L.writes σ s) :
     l.Fine P doors := by
   intro H σ s h free answered past told
   have old : l.past = l.state.sent := by unfold Leaf.past; rw [owed]
@@ -1254,7 +1257,7 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     unfold Package.entered at told
     rw [inp,ite_eq_right long,l.heard_split owed] at told
     simpa only [Spec.enter,find] using told
-  by_cases short : lacks m (least m) σ
+  by_cases short : lacks m (least P m) σ
   · unfold Leaf.Asks at ask
     unfold Leaf.Obeys Package.entered
     dsimp only at ask ⊢
@@ -1263,7 +1266,7 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     · exact absurd short ask.1
     · exact ⟨.empty,0,_,.nil _,.now,congrArg _ (ask.resolve_right fun x => x.1 short).2⟩
     · exact absurd short ask.1
-  have enter : P.entered σ s = m.flow P.spec false s (ctx σ.base σ.frame) (called m σ) := by
+  have enter : P.entered σ s = m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ) := by
     unfold Package.entered
     rw [inp,ite_eq_right short]
     simp only [Spec.enter,find]
@@ -1289,10 +1292,12 @@ theorem lacks_none {m : Spec.Method} (inputs : m.inputs = []) : ¬ lacks m 0 σ 
 /-- Empty calldata selects `receive`. -/
 theorem receive_input {m : Spec.Method} (mem : P.spec.receive = some m) (inputs : m.inputs = [])
     (none_ : (Fact.test empty true).holds σ) : Abi.input P.spec σ.frame.data = .plain ∧
-      P.entered σ s = m.flow P.spec false s (ctx σ.base σ.frame) (called m σ) := by
+      P.entered σ s = m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ) := by
   have none_ := of_decide_eq_true ((empty_test true).mp none_)
   have inp : Abi.input P.spec σ.frame.data = .plain := by unfold Abi.input; rw [ite_eq_left none_]
-  have args : called m σ = [] := by unfold called; rw [inputs]; unfold Abi.received; rfl
+  have args : called P m σ = [] := by
+    unfold called Abi.trim; rw [inputs]; unfold Abi.received
+    split <;> rfl
   refine ⟨inp,?_⟩
   unfold Package.entered
   rw [inp,args]
@@ -1324,7 +1329,7 @@ theorem Leaf.fine_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spec
 
 /-- A call that leaves methods open, made by a method that the call has reached. -/
 theorem Leaf.shows (owed : l.owed = some .window) {m : Spec.Method} {low : Nat} {rows : List Row} {f : Spec.Flow}
-    (flow : m.flow P.spec false s (ctx σ.base σ.frame) (called m σ) = f)
+    (flow : m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ) = f)
     (stand : Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch))
       (P.hold (written σ rows (spread (l.tables σ s)))) σ.left)
     (past : Past P σ f l.state.sent.tail) (ask : l.Offers P m low rows σ s) : l.Shows P σ f := by
@@ -1348,7 +1353,7 @@ theorem Leaf.shows_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ 
     {L : Lowered} (ok : l.lower P = .ok L) {doors : List Nat} (owed : l.owed = some .window)
     (route : ∀ x ∈ (Way.method m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Offers P m (least m) L.writes σ s) :
+      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Offers P m (least P m) L.writes σ s) :
     l.Owes P doors .window := by
   intro H σ s h free
   dsimp only

@@ -99,7 +99,7 @@ theorem build : package.Built init 617 where
     unfold Leaf.Begins
     rw [shape.2.2.2.1,shape.2.2.2.2.1,shape.2.2.2.2.2.1,shape.2.2.2.2.2.2]
     have done : Abi.create package.spec (ctx σ.base σ.frame) o.data = .done ⟨.empty,[],[]⟩ := by
-      unfold Abi.create
+      rw [Abi.create_strict rfl]
       dsimp only
       rw [ite_eq_right (fun h => h.elim (Nat.not_lt_zero _) nofun)]
       exact creates _

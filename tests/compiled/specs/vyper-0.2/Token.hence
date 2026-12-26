@@ -1,15 +1,24 @@
-// A small ERC-20 with a fixed supply.
+// A small ERC-20 with a fixed supply. Vyper 0.2 has no immutable strings, so the name stands in the storage.
 contract Token {
   entity Holder(owner: address) { balance: uint256 }
   relation allowance(address, address): uint256
   state totalSupply: uint256
+  state name_: String[11]
+  state symbol_: String[5]
+  state decimals_: uint256
   invariant sum(Holder.balance) = totalSupply
+  invariant name_ == "Small Token"
+  invariant symbol_ == "SMALL"
+  invariant decimals_ == 18
 
   event Transfer(indexed address, indexed address, uint256)
   event Approval(indexed address, indexed address, uint256)
 
   constructor(supply: uint256) payable {
     emit Transfer(zero, caller, supply)
+    name_ = "Small Token"
+    symbol_ = "SMALL"
+    decimals_ = 18
     totalSupply = supply
     Holder(caller).balance = supply
   }
@@ -40,9 +49,9 @@ contract Token {
     return true
   }
 
-  external view name() = "Small Token"
-  external view symbol() = "SMALL"
-  external view decimals(): uint8 = 18
+  external view name() = name_
+  external view symbol() = symbol_
+  external view decimals() = decimals_
   external view totalSupply() = totalSupply
   external view balanceOf(owner: Holder) = owner.balance
   external view allowance(owner: address, spender: address) = allowance(owner, spender)

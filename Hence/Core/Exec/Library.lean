@@ -21,10 +21,16 @@ def mute (op : Nat) : Bool := Coverage.localOpcode op && op != 0x20 && !Sound.st
 /-- Computed: the package is a library. It has no state, no assumption and no instruction that calls,
 not even one that is never reached. -/
 def Package.computes (P : Package) : Bool :=
-  Coverage.scan mute 0 P.runtime && P.spec.tables.isEmpty && P.spec.invariants.isEmpty && P.layout.entries.isEmpty &&
+  P.spec.decoding == {} && Coverage.scan mute 0 P.runtime && P.spec.tables.isEmpty && P.spec.invariants.isEmpty && P.layout.entries.isEmpty &&
   P.guard.isNone && P.clock.isNone && P.peers.isEmpty && P.laws.isEmpty && P.libraries.isEmpty && P.holes.isEmpty && P.spec.methods.all (·.view) &&
   P.spec.receive.isNone && P.spec.creation.inputs.isEmpty && P.spec.creation.outputs.isEmpty &&
   match P.spec.creation.body with | .stop => true | _ => false
+
+theorem Package.computes_strict {P : Package} (h : P.computes = true) : P.spec.decoding = {} := by
+  unfold Package.computes at h
+  cases e : (P.spec.decoding == {}) with
+  | false => rw [e] at h; simp at h
+  | true => exact beq_iff_eq.mp e
 
 /-- The certificate of a library. The source says what its methods compute, and `N` for which arguments. -/
 structure Library (source : String) (P : Package) (N : Exec.Needs) : Prop where
@@ -142,7 +148,7 @@ theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime)
   have ok := lib.computes
   unfold Package.computes at ok
   simp only [Bool.and_eq_true,List.isEmpty_iff,Option.isNone_iff_eq_none] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨silent,tables⟩,rules⟩,entries⟩,guard⟩,clock⟩,peers⟩,laws⟩,own_⟩,filled⟩,views⟩,receive⟩,inputs⟩,outputs⟩,body⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_,silent⟩,tables⟩,rules⟩,entries⟩,guard⟩,clock⟩,peers⟩,laws⟩,own_⟩,filled⟩,views⟩,receive⟩,inputs⟩,outputs⟩,body⟩ := ok
   have body : P.spec.creation.body = .stop := by
     generalize P.spec.creation.body = b at body
     cases b <;> first | rfl | contradiction

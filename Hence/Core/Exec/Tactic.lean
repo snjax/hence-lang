@@ -193,7 +193,7 @@ theorem asks_reverted {data : Bytes} {os cs : List Heard} (kind : l.kind = .reve
     (old : l.before.map (·.heard σ) = os) (hs : l.since.map (·.heard σ) = cs)
     (short : lacks m low σ → data = [])
     (fails : ¬ lacks m low σ → ∀ w, passed P.spec (fun f => Failed w P (.reverted data) (play P.says w cs f)) os
-      (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
+      (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Heeds P m low σ s → l.Asks P m low rows σ s := by
   intro told
   subst is old hs
@@ -210,7 +210,7 @@ theorem asks_reverted {data : Bytes} {os cs : List Heard} (kind : l.kind = .reve
 theorem asks_invalid {os cs : List Heard} (kind : l.kind = .fault)
     (old : l.before.map (·.heard σ) = os) (hs : l.since.map (·.heard σ) = cs) (size : ¬ lacks m low σ)
     (fails : ¬ lacks m low σ → ∀ w, passed P.spec (fun f => Failed w P .exception (play P.says w cs f)) os
-      (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
+      (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Heeds P m low σ s → l.Asks P m low rows σ s := by
   intro told
   subst old hs
@@ -229,7 +229,7 @@ theorem asks_returned {data : Bytes} {logs : List Storage.Log} {ps : List (Strin
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
     (long : ¬ lacks m low σ)
     (agree : ∀ w, passed P.spec (fun f => Ended w P m.outputs σ.frame.owner.val data logs (· = u.puts ps) (play P.says w cs f)) os
-      (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
+      (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Heeds P m low σ s → l.Asks P m low rows σ s := by
   intro told
   subst is old hs tables ls rs
@@ -262,7 +262,7 @@ theorem asks_computed {data : Bytes} {logs : List Storage.Log} {ps gs : List (St
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
     (apart : (P.parts.all fun x => gs.all fun g => x.1 != g.1) = true) (long : ¬ lacks m low σ)
     (agree : ∀ w, passed P.spec (fun f => Ended w P m.outputs σ.frame.owner.val data logs (· = u.puts (gs ++ ps)) (play P.says w cs f)) os
-      (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
+      (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Heeds P m low σ s → l.Asks P m low rows σ s := by
   intro told
   subst is old hs tables ls rs
@@ -280,7 +280,7 @@ theorem asks_offered {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Bytes
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
     (long : ¬ lacks m low σ)
     (agree : passed P.spec (fun f => Offered P a ms (· = u.puts ps) (play nothing .stuck cs f)) os
-      (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
+      (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Offers P m low rows σ s :=
   offers_open sent is open_ old hs tables (fun t h => by
     rw [show t = post σ rows u from Eq.trans h (by rw [← post_puts,rs])]; exact wrote_plain single) long agree
@@ -292,7 +292,7 @@ theorem offered_computed {x : Sent} {xs : List Sent} {a : World.Kind × Nat × B
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
     (apart : (P.parts.all fun x => gs.all fun g => x.1 != g.1) = true) (long : ¬ lacks m low σ)
     (agree : passed P.spec (fun f => Offered P a ms (· = u.puts (gs ++ ps)) (play nothing .stuck cs f)) os
-      (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
+      (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Offers P m low rows σ s :=
   offers_open sent is open_ old hs tables (fun t h => by
     rw [show t = (post σ rows u).puts gs from Eq.trans h (by rw [puts_append,← post_puts,rs])]
@@ -418,7 +418,7 @@ theorem asks_written {data : Bytes} {logs : List Storage.Log} {ps : List ((Strin
     (rs : (rows.map fun r => ((r.table,r.part),r.keys.map (W.den σ),r.value.den σ)) = ps)
     (long : ¬ lacks m low σ)
     (agree : ¬ lacks m low σ → ∀ w, passed P.spec (fun f => Ended w P m.outputs σ.frame.owner.val data logs (Fills P u ps) (play P.says w cs f)) os
-      (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
+      (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Heeds P m low σ s → l.Asks P m low rows σ s := by
   intro told
   subst is old hs tables ls rs
@@ -436,7 +436,7 @@ theorem offers_written {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Byt
     (rs : (rows.map fun r => ((r.table,r.part),r.keys.map (W.den σ),r.value.den σ)) = ps)
     (long : ¬ lacks m low σ)
     (agree : ¬ lacks m low σ → passed P.spec (fun f => Offered P a ms (Fills P u ps) (play nothing .stuck cs f)) os
-      (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
+      (m.flow P.spec false s (ctx σ.base σ.frame) (called P m σ))) :
     l.Offers P m low rows σ s :=
   offers_open sent is open_ old hs tables (fun t h => by
     unfold Fills at h; rw [← rs,written_put] at h; exact h) long (agree long)
@@ -580,7 +580,7 @@ implicit steps the kernel expands numbers of 256 bits. -/
 
 /-- Definitions that turn lists of updates, values and wire data into numbers. -/
 def lists : List Name := [``Spec.touched,``Spec.deltas,``Spec.clash,``Spec.assigned,``Spec.debits,
-  ``Spec.credits,``Spec.solved,``Spec.result,``Spec.Sound,``Spec.Reaches,``Spec.Settles,``Spec.besides,``Spec.State.puts,
+  ``Spec.credits,``Spec.solved,``Spec.result_assigned,``Spec.Sound,``Spec.Reaches,``Spec.Settles,``Spec.besides,``Spec.State.puts,
   ``Spec.Ty.has,``Spec.Ty.bound,``Spec.Rule.Keeps,``Spec.Expr.True,``Spec.Expr.eval,``Spec.evalAll,
   ``Spec.Op.apply,``Spec.nobody,``Spec.Ctx.get]
 
@@ -831,9 +831,26 @@ private def omega (g : MVarId) (about : Option Expr := none) : MetaM Bool := do
     s.restore
   return false
 
+theorem masked_right {a m b : Nat} (h : m < b) : a &&& m < b := Nat.lt_of_le_of_lt Nat.and_le_right h
+theorem masked_left {a m b : Nat} (h : m < b) : m &&& a < b := Nat.lt_of_le_of_lt Nat.and_le_left h
+
+/-- A masked word is at most its mask. Linear arithmetic does not see this. -/
+private def masked? (g : MVarId) : MetaM Bool := g.withContext do
+  let (``LT.lt,#[_,_,e,b]) := (← instantiateMVars (← g.getType)).getAppFnArgs | return false
+  let (``HAnd.hAnd,#[_,_,_,_,x,y]) := e.getAppFnArgs | return false
+  let some most := b.nat? | return false
+  for (m,rule) in [(y,``masked_right),(x,``masked_left)] do
+    if let some n := m.nat? then
+      if n < most then
+        let [h] ← g.applyConst rule | return false
+        h.assign (← mkDecideProof (← h.getType))
+        return true
+  return false
+
 /-- Linear arithmetic over the local facts, with `near` over those around the goal. The goal stays open on failure. -/
 partial def linear (g : MVarId) (near := false) : MetaM Bool := do
   let s ← saveState
+  if ← masked? g then return true
   if let some (ty,_,_) := (← instantiateMVars (← g.getType)).eq? then
     if ty.isConstOf ``Nat then
       for g in ← g.applyConst ``Nat.le_antisymm do
@@ -5177,7 +5194,7 @@ def founding (k : Known) (g : MVarId) : TacticM Unit := do
   let g ← clocked k g (pure (.fvar tick))
   let g ← g.tryClear tick
   let some (g,reads) ← prepare k g path eqs #[.fvar ro,.fvar size] | return
-  let short := [``Exec.Scant,``Exec.supplied,``Exec.behind,``Spec.flat,``Abi.words,``Abi.Wire.words] ++ inputs_
+  let short := [``Exec.Scant,``Exec.ample,``Exec.supplied,``Exec.behind,``Spec.flat,``Abi.words,``Abi.Wire.words] ++ inputs_
   let lie := ``Abi.inside :: short
   let long := fun (g : MVarId) => do
     if let some g ← simpGoal g true lie then for g in ← pieces g do arith (← nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome (passes := ← k.passes))

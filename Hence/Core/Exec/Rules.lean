@@ -46,6 +46,32 @@ variable {p : Core.Spec} {first : Bool} {c : Ctx} {f : Frame} {next : Frame → 
 @[core_flow] theorem values_nil (ws : List Nat) : Abi.values [] ws = [] := by
   unfold Abi.values; rfl
 
+/-- The value of an assignment, or the number `n` if there is none. These equations stand for the `match` in `result`. If the
+simplifier reduced that `match` itself, the kernel would compute both sides, and it adds a constant like 2^96 in steps of one. -/
+def assignedOr (n : Nat) : List Nat → Nat
+  | v :: _ => v
+  | [] => n
+@[core_flow] theorem assignedOr_cons (n v : Nat) (vs : List Nat) : assignedOr n (v :: vs) = v := rfl
+@[core_flow] theorem assignedOr_nil (n : Nat) : assignedOr n [] = n := rfl
+theorem result_assigned (ds : List Delta) (start : Nat) :
+    result ds start = assignedOr (start - debits ds + credits ds) (assigned ds) := by
+  unfold result assignedOr; rfl
+
+/-! What the source says about calldata that is not properly encoded. The word `short` changes no value, and only `wide` cuts one. -/
+@[core_flow] theorem trim_whole (short created : Bool) (slots : List Slot) (vs : List Nat) : Abi.trim ⟨short,created,false⟩ slots vs = vs := rfl
+@[core_flow] theorem trim_wide (short created : Bool) (slots : List Slot) (vs : List Nat) :
+    Abi.trim ⟨short,created,true⟩ slots vs = ((flat slots).zip vs).map fun (s,v) => s.wire.cut v := rfl
+-- As the code does it, so that both name the same place of a table. The mask is on the right, see `mask_value`.
+@[core_flow] theorem cut_uint (bits n : Nat) : Wire.cut (.uint bits) n = n &&& (2^bits-1) := (Nat.and_two_pow_sub_one_eq_mod n bits).symm
+@[core_flow] theorem cut_int (bits n : Nat) : Wire.cut (.int bits) n = n &&& (2^bits-1) := (Nat.and_two_pow_sub_one_eq_mod n bits).symm
+@[core_flow] theorem cut_address (n : Nat) : Wire.cut .address n = n &&& (2^160-1) := (Nat.and_two_pow_sub_one_eq_mod n 160).symm
+@[core_flow high] theorem cut_full (d : Bytes) : Wire.cut (.uint 256) (read 32 d) = read 32 d := Nat.mod_eq_of_lt (read_lt 32 d)
+@[core_flow] theorem cut_bool (n : Nat) : Wire.cut .bool n = if n = 0 then 0 else 1 := rfl
+@[core_flow] theorem cut_ack (n : Nat) : Wire.cut .ack n = if n = 0 then 0 else 1 := rfl
+@[core_flow] theorem cut_word (n : Nat) : Wire.cut .bytes32 n = n := rfl
+@[core_flow] theorem cut_string (n : Nat) : Wire.cut .string n = n := rfl
+@[core_flow] theorem cut_pair (n : Nat) : Wire.cut .pair n = n := rfl
+
 @[core_flow] theorem pick_none {α : Type} (n z m : α) : pick none n z m = n := rfl
 @[core_flow] theorem pick_some {α : Type} (v : Nat) (n z m : α) :
     pick (some v) n z m = if v = 0 then z else m := by cases v <;> rfl
@@ -617,6 +643,9 @@ theorem ite_congr' {α : Type} {p q : Prop} [Decidable p] [Decidable q] (h : p �
 @[core_word] theorem mod_value :
     (W.bin .mod a b).den σ = if b.den σ = 0 then 0 else a.den σ % b.den σ := rfl
 @[core_word] theorem and_value : (W.bin .and a b).den σ = a.den σ &&& b.den σ := rfl
+/-- Compilers put a mask on either side. -/
+@[core_word high] theorem mask_value (m : Nat) : (W.bin .and (.lit m) b).den σ = b.den σ &&& (m % modulus) := by
+  rw [W.den,W.den]; exact Nat.and_comm _ _
 @[core_word] theorem or_value : (W.bin .or a b).den σ = a.den σ ||| b.den σ := rfl
 @[core_word] theorem xor_value : (W.bin .xor a b).den σ = a.den σ ^^^ b.den σ := rfl
 @[core_word] theorem shr_value : (W.bin .shr a b).den σ = b.den σ >>> a.den σ := rfl
@@ -643,6 +672,12 @@ theorem ctx_entry : ctx σ.base σ.frame = ⟨σ.frame.sender.val,σ.frame.owner
     σ.base.ledger.state.timestamp.val⟩ := rfl
 @[core_word] theorem size_value : (W.size .data).den σ = σ.frame.data.length := by rw [W.den]; rfl
 @[core_word] theorem code_size : (W.size .code).den σ = (σ.buf .code).length := by rw [W.den]
+/-- A word that is copied is the one that a load would give, also behind the end, where both read zeros. The length of what
+stands there need not be known. -/
+@[core_word] theorem code_copied (b : Buf) (off : Nat) : EVM.slice (σ.buf b) off 32 = write 32 (read 32 ((σ.buf b).drop off)) :=
+  (slice_read _ _).symm
+@[core_word] theorem data_copied (off : Nat) : EVM.slice σ.frame.data off 32 = write 32 (read 32 (σ.frame.data.drop off)) :=
+  (slice_read _ _).symm
 @[core_word] theorem code_value (off : Nat) :
     (W.word .code off).den σ = read 32 ((σ.buf .code).drop off) := by rw [W.den]
 @[core_word high] theorem arg_fetch : (W.fetch .data a).den σ = read 32 (σ.frame.data.drop (a.den σ)) := by rw [W.den]; rfl

@@ -221,7 +221,7 @@ def Session.single (s : Session) (name : Name) : TermElabM Unit := do
   let flow := s.root ++ `flow
   let E ← define method (.const ``Spec.Method []) (toExpr m)
   let title := s!"{m.canonical}, change of the storage"
-  s.cases title flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
+  s.cases title flow method E false fun σ => mkApp3 (.const ``Exec.called []) s.package E σ
   match Exec.exec s.P.text fuel (w.route s.P.spec).start with
   | .error e => s.owe {reason := refusal e, method := some m.canonical, path := "", pc := 0, goal := e} m!"{title}: the code cannot be followed, {e}"
   | .ok leaves =>

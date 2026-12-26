@@ -32,22 +32,22 @@ def callPrice (m : Spec.Method) : Nat := 21000 + 16 * (4 + 32 * Abi.words m.inpu
 
 end Before
 
-/-- No argument is a string, and every word of the storage is one whole value. -/
+/-- No argument is a string, every call is properly encoded, and every word of the storage is one whole value. -/
 def Package.numbers (P : Package) : Bool :=
   P.spec.methods.all (·.inputs.all Abi.Slot.static) && P.spec.creation.inputs.all Abi.Slot.static &&
     (P.places.all (fun x => x.2.part == .whole && x.2.shift == 0) &&
-      decide (P.places.map fun p => (p.2.entry,p.2.field)).Nodup)
+      decide (P.places.map fun p => (p.2.entry,p.2.field)).Nodup) && P.spec.decoding == {}
 
 theorem Package.unchanged {P : Package} (h : P.numbers = true) :
     Abi.input P.spec = Before.input P.spec ∧ P.cells = Before.cells P ∧
     P.creationPrice = Before.creationPrice P ∧ ∀ m ∈ P.spec.methods, Package.callPrice m = Before.callPrice m := by
   unfold numbers at h
-  rw [Bool.and_eq_true,Bool.and_eq_true] at h
-  obtain ⟨⟨methods,creation⟩,places⟩ := h
+  rw [Bool.and_eq_true,Bool.and_eq_true,Bool.and_eq_true,beq_iff_eq] at h
+  obtain ⟨⟨⟨methods,creation⟩,places⟩,strict⟩ := h
   have methods := List.all_eq_true.mp methods
   rw [Bool.and_eq_true,decide_eq_true_eq] at places
   obtain ⟨places,own⟩ := places
-  refine ⟨funext fun data => Abi.input_static methods,funext fun s => funext fun c => ?_,funext fun init => ?_,fun m mem => ?_⟩
+  refine ⟨funext fun data => Abi.input_static strict methods,funext fun s => funext fun c => ?_,funext fun init => ?_,fun m mem => ?_⟩
   · unfold Before.cells
     cases e : P.places.find? (fun p => p.2.entry = c.entry ∧ p.2.field = c.field) with
     | none =>

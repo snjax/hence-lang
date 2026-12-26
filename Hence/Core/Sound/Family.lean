@@ -210,8 +210,9 @@ theorem input_encode {p : Core.Spec} {m : Spec.Method} {args : List Nat} (mem : 
   dsimp only
   have static : m.inputs.all Slot.static = true := by
     unfold plain at ok; rw [Bool.and_eq_true] at ok; exact ok.1
-  rw [lies_static static,received_static static,ite_eq_right (by rw [List.length_append,four,size]; rintro (h | h); omega; cases h)]
-  refine congrArg (Spec.Input.method m.canonical) (Eq.trans (congrArg (values _) ?_) back)
+  rw [lies_static static,received_static static,ite_eq_right (by rw [List.length_append,four,size]; rintro (⟨h,_⟩ | h); omega; cases h)]
+  refine congrArg (Spec.Input.method m.canonical)
+    ((congrArg (trim p.decoding m.inputs) (Eq.trans (congrArg (values _) ?_) back)).trans (trim_accepts typed))
   unfold head split
   refine List.map_congr_left fun i _ => ?_
   rw [← List.drop_drop,show (EVM.write 4 (EVM.methodID m.canonical) ++ encode m.inputs args).drop 4 = encode m.inputs args from

@@ -135,7 +135,7 @@ private theorem taken (h : C.Checked) (own : Own me f) (native : precompile me =
   have codeK : q.journal.ledger.code = j.ledger.code := go.code
   have clock : blockTime (lentWorld q.journal x) = blockTime j := congrArg Fin.val kept.time
   have inputs : (C.upgrade.mover C.keep).inputs = [{name := "next", ty := .address, wire := .address}] := rfl
-  have ⟨sel,read_,target⟩ := handed_input (p := C.mover.spec) (by rw [h.move]; rfl) h.name inputs chosen long
+  have ⟨sel,read_,target⟩ := handed_input (p := C.mover.spec) (by rw [h.move]; rfl) h.name inputs chosen long (by rw [h.move]; rfl)
   rw [word] at read_
   have price : C.mover.claim (handed f.data) = (C.mover.gas.lookup C.sig).getD 0 := by
     unfold Package.claim; rw [target]; dsimp only; rw [h.name]
