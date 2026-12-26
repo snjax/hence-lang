@@ -1,29 +1,8 @@
 # Troubleshooting
 
-Start with the first error, since later ones often follow from it. The exit code is 3 if a source or a package was rejected, 2 for a mistake in the command, 130 if you stopped it and 1 for any other error.
+**You have a message:** look it up in [Messages](messages.md). Every message stands there with its cause and a repair. If there are several, start with the first, since later ones often follow from it.
 
-## The source or the package is rejected
-
-```text
-Rejected  source
-    line 2: expected :
-```
-
-| Message | Meaning |
-| --- | --- |
-| `Rejected  source` | The source has an error, or the package was built from a different source. Even a space counts |
-| `Rejected  condition` | A condition of the proof is open. The report shows it with the method, the line and the facts that were known. See [below](#a-condition-of-the-proof-is-open) |
-| `Rejected  gas` | No bound was proved, or a method needs more gas than a transaction can have |
-| `Rejected  unrepresentable` | A number can outgrow the storage or the word that holds it. The report shows calls that lead there |
-| `Rejected  unsupported` | The engine cannot compile this yet. The message says what, and the [language page](core-language.md) has the reasons |
-| `Rejected  callee` | The package of another contract is missing or was refused. Pass `--callee SOURCE PACKAGE`. If it was built from another contract of the same name, build it again from the one in your source |
-| `Rejected  bytes` or `hints` | The files in the package do not belong together. Do not deploy it |
-| `Rejected  layout` | It was not proved that the storage layout keeps all values apart |
-| `Rejected  example` | No creation of the contract is known to succeed. Name one with `--example` |
-| `the certificate failed for no stated reason` | Lean ended without a result and without a reason that Hence knows. Nothing is decided about the contract. This is a fault of Hence |
-| `Lean reached its limit of N GB of memory` or `Lean was killed from outside, most likely because the memory ran out` | What Lean had not finished is undecided. Give it more with `--memory GB`, or try again on a machine with more memory |
-
-`a search with ? cannot stand inside of an expression` means that `min ?` or `max ?` is a part of something larger, as in `1 + max ? { ... }`. It needs [a name of its own](core-language.md#unknown-values), and the expression then uses the name.
+This page helps where one line is not enough: how to read an open condition, what to do if a correct contract is refused, and what the build does while you wait.
 
 ## A condition of the proof is open
 
@@ -163,31 +142,9 @@ Only `require` with `else` gives a reason. A failed call to another contract, a 
 
 The list has every reason that can occur, and also those that the engine could not prove impossible. So first ask whether a call can get there. If one can and should not revert, change the statement in that line. If you are sure that none can, the source often lacks the fact that you have in mind. Write it as an `invariant`: every method has to keep it, and the engine then uses it to leave the reason out. If the reason stays, the package is still correct. The list is only longer than necessary.
 
-## The reader refuses a statement
-
-| Message | What to do |
-| --- | --- |
-| `unknown function or transition worth, a transition is declared before it is used` | Move the transition above its first use. If it is there already, it stands inside a formula or a `require`: write `let n = worth(units)` first |
-| `name the chosen number with let first` | Write `let n = max ? { ... }`, then `return n` |
-| `name the unknown with let first` | Choose the number with `let`, then assign it to the field of the record |
-| `expected an expression`, at `require paid > 0, "text"` | Write `require paid > 0 else "text"` |
-| `unknown declaration mapping` | A table is an entity with a key: `entity Giver(who: address) { given: uint256 }` |
-| `expected (`, at `send n to owner` | Write `send(owner, n)` |
-| `price is already defined` | A field, a constant, a member of an `enum` or another value has this name. [Names](core-language.md#names) has the rule and the reserved words |
-
 ## A property is not proved
 
 The report names the method, with the line and the values. If it says `fails`, it also lists calls that break the property, so the property is false. If it says `is not proved`, the property can be true or false. Values below that line are only a hint: one call would break the property from that state, but the state may be impossible. Check first whether your contract can get there. Often an invariant is missing that makes it true, and `hence prove` can prove that one as well.
-
-## Commands and files
-
-| Message | What to do |
-| --- | --- |
-| `Install Elan (https://lean-lang.org/install/) and add lake to PATH.` | The command needs Lean, which Elan installs |
-| `compiling the engine. This happens once and takes several minutes` | Wait. Each version of Hence does this at its first use. It took about 3 minutes here with 16 threads, and 6 with four |
-| `the engine needs Z3 and cvc5` | Only in a checkout, since the installed command brings both. The message names the command that installs them |
-| `PACKAGE exists` | `build` never overwrites. Choose a new path |
-| `no such file` | The path is relative to the folder in which you run the command |
 
 ## Report a problem
 

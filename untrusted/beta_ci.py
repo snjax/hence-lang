@@ -137,8 +137,8 @@ SUITES = {
         (*PY, "scripts/test_core_division.py"),
     ],
     "core-shared": [ENGINE, (*PY, "scripts/test_core_shared.py")],
-    # Every example in the documentation, also with its proof.
-    "core-docs": [ENGINE, (*PY, "scripts/test_core_docs.py", "--prove", "--proofs", "2")],
+    # Every example in the documentation, also with its proof, and every message that the documentation explains.
+    "core-docs": [ENGINE, (*PY, "scripts/test_core_docs.py", "--prove", "--proofs", "2"), (*PY, "scripts/test_core_messages.py")],
     # The example calls of every contract, on Anvil with the promised gas and in the interpreter of specifications.
     "core-chain": [ENGINE, ANVIL, (*PY, "untrusted/test_core_altered.py"), (*PY, "scripts/test_core_examples.py", "--jobs", "4"),
                    (*PY, "scripts/test_core_forks.py")],

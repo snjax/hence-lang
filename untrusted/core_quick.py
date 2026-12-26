@@ -34,23 +34,26 @@ def refused(path, row):
     return core.Rejected("source", f"{file}line {row['line']}: {row['message']}", line=row["line"])
 
 
-def compile_only(path, version, options=()):
-    """The lines of the refusal, or None if there is bytecode. `version` is what `read` found."""
-    real = core.specification
+def compile_only(path, versions, old=None):
+    """The lines of the refusal, or None if there is bytecode. `versions` has what `read` found for this source and for `old`, the
+    source of the version that it replaces, which gets a package first."""
+    real, checked = core.specification, core.verify
 
     def known(p, *how):
-        if Path(p) != path or how not in ((), ("--version",)):
+        if Path(p) not in versions or how not in ((), ("--version",)):
             return real(p, *how)
-        return json.dumps(version if how else version["host"])
+        return json.dumps(versions[Path(p)] if how else versions[Path(p)]["host"])
 
     core.specification, core.verify = known, lambda *_, **__: {"methods": [], "example": None}
     try:
         with TemporaryDirectory(prefix="hence-quick-") as tmp:
-            core.build(path, Path(tmp) / "package", core.BLOCK, **dict(options))
+            if old:
+                core.build(old, Path(tmp) / "old", core.BLOCK)
+            core.build(path, Path(tmp) / "package", core.BLOCK, callees=[(old, Path(tmp) / "old")] if old else ())
     except core.Rejected as exc:
         return said(exc)
     finally:
-        core.specification = real
+        core.specification, core.verify = real, checked
     return None
 
 
@@ -63,9 +66,9 @@ def states(path):
     return re.search(r"^\s*property\b", Path(path).read_text(), re.M) is not None
 
 
-def outcomes(paths, jobs=4, about=None):
+def outcomes(paths, jobs=4, about=None, alone=()):
     """For each source the lines of its refusal, or None if it compiles. A file of properties is only read: those that have one,
-    or those in `about`."""
+    or those in `about`. A contract that replaces another version is compiled with a package of it, except those in `alone`."""
     paths = [Path(p).resolve() for p in paths]
     about = [p for p in paths if (states(p) if about is None else p in about)]
     found = read([p for p in paths if p not in about])
@@ -73,6 +76,13 @@ def outcomes(paths, jobs=4, about=None):
     out |= {path: said(row) for path, row in found.items() if isinstance(row, core.Rejected)}
     rest = [path for path in found if path not in out]
     if rest:
-        with ProcessPoolExecutor(min(jobs, len(rest))) as pool:
-            out |= zip(rest, pool.map(compile_only, rest, [found[p] for p in rest], chunksize=1))
+        with TemporaryDirectory(prefix="hence-quick-") as tmp, ProcessPoolExecutor(min(jobs, len(rest))) as pool:
+            olds = {}
+            for k, path in enumerate(rest):
+                if (upgrade := found[path]["upgrade"]) and path not in alone:
+                    olds[path] = Path(tmp).resolve() / f"{k}.hence"
+                    olds[path].write_text(core.ending(core.joined(path), upgrade["from"]))
+            earlier = read(olds.values())
+            tasks = [({p: v for p, v in ((path, found[path]), (olds.get(path), earlier.get(olds.get(path)))) if p}, olds.get(path)) for path in rest]
+            out |= zip(rest, pool.map(compile_only, rest, *zip(*tasks), chunksize=1))
     return out

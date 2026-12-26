@@ -25,7 +25,7 @@ SECTIONS = {
         "docs/reference/index.md": "Overview and words", "docs/reference/source.md": "Source files", "docs/reference/state.md": "Contracts and state",
         "docs/reference/methods.md": "Methods", "docs/reference/unknowns.md": "Unknown values", "docs/reference/upgrades.md": "Upgrades"},
     "Checking a specification": {"docs/checking/index.md": "Overview", "docs/checking/properties.md": "Properties"},
-    "Tools": {"docs/cli.md": "Commands", "docs/troubleshooting.md": "Troubleshooting", "docs/gas.md": "Gas"},
+    "Tools": {"docs/cli.md": "Commands", "docs/messages.md": "Messages", "docs/troubleshooting.md": "Troubleshooting", "docs/gas.md": "Gas"},
     "Examples": {"docs/transfers.md": "Token transfers", "docs/incidents.md": "DeFi incidents",
                  "docs/amm.md": "Balancer and Bunny"},
     "The beta": {"docs/beta.md": "State of the beta", "BETA.1.md": "Release notes and limits", "docs/trust.md": "What you have to trust",
@@ -134,7 +134,7 @@ class Document:
         # The marks between which bench/core_packages.py writes. HTML in the text would be shown as it is.
         source = re.sub(r"<!-- /?gas-table -->\n", "", source)
         # What an example needs for its check, see scripts/test_core_docs.py.
-        source = re.sub(r"^[ \t]*<!-- (?:around:|sh:|hence ).*?-->\n", "", source, flags=re.M | re.S)
+        source = re.sub(r"^[ \t]*<!-- (?:around:|sh:|case:|hence ).*?-->\n", "", source, flags=re.M | re.S)
         self.tokens = MD.parse(source)
         self.ids, self.toc, self.links, self.parts = set(), [], [], []
         self.title = self.description = ""
@@ -178,6 +178,8 @@ class Document:
                     self.links.append((c, target, unquote(u.fragment)))
             if t.type == "fence" and self.parts:
                 self.parts[-1][2].append(t.content)
+        if len(self.toc) > 80:      # a list as long as that of the messages shows nobody the way
+            self.toc = [row for row in self.toc if row[2] == "h2"]
         self.title = self.title or file
         self.description = self.description or self.title
 
