@@ -166,6 +166,8 @@ SUITES = {
         (*PY, "scripts/test_core_division.py"),
     ],
     "core-shared": [ENGINE, (*PY, "scripts/test_core_shared.py")],
+    # Two builds of a source give the same bytes. All sources take more than four processor hours, so a push does not wait for it.
+    "core-repeat": [ENGINE, (*PY, "scripts/test_core_repeat.py")],
     # Every example in the documentation, read and compiled, and every message and command that it explains. The proofs and the
     # commands on the pages take eleven minutes, so a push does not wait for them.
     "core-docs": [ENGINE, (*PY, "scripts/test_core_docs.py"), (*PY, "scripts/test_core_gas_page.py"), (*PY, "scripts/test_core_messages.py"),
