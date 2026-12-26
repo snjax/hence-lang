@@ -73,6 +73,16 @@ def rest():
     return [] if got == want else [f"ways with a common rest: {got} instead of {want}"]
 
 
+def structs():
+    """The ABI has a struct as `tuple` with its fields apart. A signature needs the fields, and they lie one behind the other."""
+    pair = {"name": "p", "type": "tuple", "components": [{"name": "who", "type": "address"}, {"name": "n", "type": "uint256"}]}
+    deep = {"name": "q", "type": "tuple[]", "components": [{"name": "x", "type": "bool"}, pair]}
+    m = {"type": "function", "name": "f", "inputs": [pair, {"name": "z", "type": "uint256"}], "outputs": []}
+    got = families.spelt(m), families.spelt({"name": "g", "inputs": [deep]}), draft.Draft({"abi": []}, [], None).arguments(m)[0]
+    want = "f((address,uint256),uint256)", "g((bool,(address,uint256))[])", {4: ("p_who", "address"), 36: ("p_n", "uint256"), 68: ("z", "uint256")}
+    return [] if got == want else [f"structs: {got}"]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("filter", nargs="?", default="")
@@ -86,7 +96,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), rest()
+    now, texts, wrong = {}, collections.defaultdict(set), rest() + structs()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing

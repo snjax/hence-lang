@@ -25,6 +25,7 @@ from .walk import PLAIN, Block, related
 
 FIRST = 1_000_000   # the numbers of new names
 MOST = 1500         # so many pairs of blocks are compared for one place
+ALL = 150_000       # and so many for a whole method. After that its ways stay apart, which is longer to read but not wrong
 NAMES = 5           # and a place with more different values is left alone
 LOADS = "load", "tload"
 LOOKS = *LOADS, "extcodesize", "extcodehash"
@@ -275,7 +276,7 @@ def depth(b):
 
 class Meet:
     def __init__(self, tree, count, names):
-        self.count, self.names, self.done, self.chains, self.failing = count, names, {}, {}, {}
+        self.count, self.names, self.done, self.chains, self.failing, self.spent = count, names, {}, {}, {}, 0
         self.holds, self.words = holds(tree)
         self.simple = {}        # id -> (a block whose ways meet, the block before that)
         self.tree = self.settled(self.go(tree))
@@ -505,8 +506,9 @@ class Pair:
         said = x.steps[:1] == y.steps[:1] == [("meet",)]
         if (key := (id(x), id(y), None if said else frozenset((k, v, state[1][k]) for k, v in state[0].items()), call)) in self.blocks:
             return self.blocks[key]
-        if len(self.blocks) > MOST:
+        if len(self.blocks) > MOST or self.owner.spent > ALL:
             raise Several
+        self.owner.spent += 1
         # A join that both have stays one, since other ways can lead there too. Others do not matter.
         lines = [[z] for z in (x, y)]
         for line in lines:

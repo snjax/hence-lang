@@ -700,7 +700,7 @@ def named_by_hash(entries):
     events, errors = {}, {}
     for e in entries:
         if e.get("type") in ("event", "error") and not e.get("anonymous") and not any(i["type"].startswith(("(", "tuple")) for i in e["inputs"]):
-            hashed = topic(f"{e['name']}({','.join(i['type'] for i in e['inputs'])})")
+            hashed = topic(families.spelt(e))
             if e["type"] == "event":
                 events.setdefault(hashed, e)
             else:
@@ -727,7 +727,7 @@ class Draft:
         self.known = {}
         for m in [*COMMON, *(m for x in build.get("interfaces", {}).values() for m in x), *build.get("abi", []), *build.get("declared", [])]:
             if m.get("type", "function") == "function":
-                self.known.setdefault(f"{selector(m['name']+'('+','.join(i['type'] for i in m['inputs'])+')'):08x}", m)
+                self.known.setdefault(f"{selector(families.spelt(m)):08x}", m)
 
     def listed(self, names, hashed):
         """The event or error with this hash. If only a source declares it, the draft does so from now on."""
@@ -852,6 +852,7 @@ class Draft:
         view = "view " if m.get("stateMutability") in ("view", "pure") else "payable " if m.get("stateMutability") == "payable" else ""
         outs = [self.typed(o["type"]) for o in self.outputs]
         head = f"  external {view}{m['name']}({', '.join(self.arguments(m)[1])})" + (f": {outs[0]}" if len(outs) == 1 else f": ({', '.join(outs)})" if outs else "")
+        body = [f"    // TODO the ABI has {x['name']} as one struct, and the language has no words for that" for x in m["inputs"] if x["type"].startswith("tuple")] + body
         return [f"{head} {{", *body, "  }"]
 
     def text(self, m, tree):
@@ -886,7 +887,7 @@ class Draft:
     @staticmethod
     def flat(o):
         """A struct of values without tails travels as its members."""
-        if o["type"] == "tuple":
+        if o["type"] == "tuple" and not re.search(r"\bbytes\b|string|\[\]", families.travels(o)):
             return [y for x in o["components"] for y in Draft.flat(x)]
         base, _, n = o["type"].rstrip("]").rpartition("[")
         return Draft.flat({**o, "type": base})*int(n) if n.isdigit() and int(n) <= 16 and base and base != "String" and base != "Bytes" else [o]
@@ -897,10 +898,15 @@ class Draft:
             name = (x["name"] or f"a{i}").lstrip("_") or f"a{i}"
             if name in RESERVED or name in {t["name"].partition(".")[0] for t in self.tables}:
                 name += "_"
-            names.append(f"{name}: {self.typed_at((self.current, name), x['type'])}")
             parts = self.flat(x)
-            for i, y in enumerate(parts):
-                inputs[at] = f"{name}[{i}]" if len(parts) > 1 else name, y["type"]
+            if x["type"] == "tuple" and "tuple" not in {y["type"] for y in parts}:      # its fields travel one behind the other
+                many = [f"{name}_{y['name'] or i}" for i, y in enumerate(parts)]
+                names += [f"{n}: {self.typed_at((self.current, n), y['type'])}" for n, y in zip(many, parts)]
+            else:
+                many = [f"{name}[{i}]" for i in range(len(parts))] if len(parts) > 1 else [name]
+                names.append(f"{name}: {self.typed_at((self.current, name), x['type'])}")
+            for n, y in zip(many, parts):
+                inputs[at] = n, y["type"]
                 at += 32
         return inputs, names
 
@@ -1137,7 +1143,7 @@ class Draft:
         else:
             raise Unsaid(f"a call to {term.show(x)}")
         name = p.value(to)
-        signature = f"{m['name']}({','.join(i['type'] for i in m['inputs'])})"
+        signature = families.spelt(m)
         self.endpoints.setdefault(self.place(row), {})[signature] = m
         return name, (self.place(row), signature)
 
@@ -1310,7 +1316,7 @@ COMMON = signatures("""
 def draft(build, trees, tables, way, constructor=None, lifted=None):
     """LIFTED is what lift.json has. It names the values that the constructor puts into the code."""
     d = Draft(build, tables, way, lifted)
-    abi = {f"{m['name']}({','.join(i['type'] for i in m['inputs'])})": m for m in build.get("abi", []) if m.get("type") == "function"}
+    abi = {families.spelt(m): m for m in build.get("abi", []) if m.get("type") == "function"}
     for _ in range(2):
         first, bodies = d.constructor(constructor) if constructor else ["  constructor() {}"], []
         for signature, tree in trees.items():

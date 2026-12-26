@@ -110,7 +110,7 @@ def lift(runtime, build, walker=walk.Walk, first=None):
     known = {s: int(x, 16) for s, x in build.get("methods", {}).items()}
     if not known:
         known = {f"0x{x:08x}": x for x in sorted(walk.constants(runtime))}
-    abi = {f"{m['name']}({','.join(i['type'] for i in m['inputs'])})": m for m in build.get("abi", []) if m.get("type") == "function"}
+    abi = {families.spelt(m): m for m in build.get("abi", []) if m.get("type") == "function"}
 
     def follow(still):
         """The trees, and those that read none of the numbers from the constructor, for the names: getters are known by what they load."""

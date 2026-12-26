@@ -357,6 +357,16 @@ def cut(x):
     return None
 
 
+def travels(i):
+    """The type of an argument as signatures write it. The ABI calls a struct `tuple` and has its fields apart."""
+    return f"({','.join(map(travels, i['components']))}){i['type'][5:]}" if i["type"].startswith("tuple") else i["type"]
+
+
+def spelt(m):
+    """The signature of a method, an event or an error of the ABI."""
+    return f"{m.get('name')}({','.join(map(travels, m.get('inputs', ())))})"
+
+
 def getters(build, trees):
     """What the views of the ABI show: slot, first bit, number of bits, name, type, the types of the keys, and the method with the
     number of the result."""
@@ -364,7 +374,7 @@ def getters(build, trees):
     for m in build.get("abi", []):
         if m.get("type") != "function" or m.get("stateMutability") not in ("view", "pure"):
             continue
-        signature = f"{m['name']}({','.join(i['type'] for i in m['inputs'])})"
+        signature = spelt(m)
         tree = trees.get(signature)
         ends, wrote = [], False
         for b in nodes(tree) if tree else ():
@@ -452,7 +462,7 @@ def tables(build, trees, way):
 def strings(tables, build, trees):
     """A view that returns one string shows which of the tables that only the code knows are its length and its words."""
     for m in build.get("abi", []):
-        signature = f"{m.get('name')}({','.join(i['type'] for i in m.get('inputs', ()))})"
+        signature = spelt(m)
         if m.get("type") != "function" or [o["type"] for o in m["outputs"]] not in (["string"], ["bytes"]) or signature not in trees:
             continue
         slots = [slot for kind, _, slot, _ in accesses(trees[signature]) if kind == "load"]
