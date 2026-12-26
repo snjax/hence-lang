@@ -3762,9 +3762,9 @@ private def measured (e : Expr) : Bool :=
   (e.find? fun e => [``HAdd.hAdd,``HSub.hSub,``HMul.hMul,``HDiv.hDiv,``HMod.hMod,``HAnd.hAnd].any fun op =>
     (bin? e op).any fun (a,b) => (a.find? size).isSome || (b.find? size).isSome).isSome
 
-/-- Gives the arguments and the environment names of their own, with bounds, and the entries of the tables `graves` in the code. -/
+/-- Gives the arguments and the environment names of their own, with bounds. -/
 def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVarId) (funds := false) (texts := false)
-    (shared := false) (graves : List Spec.Table := []) : MetaM MVarId := do
+    (shared := false) : MetaM MVarId := do
   let mut g ← if texts then offsets (← joined g) else pure g
   let found ← g.withContext do
     let hits ← IO.mkRef (#[] : Array Expr)
@@ -3867,25 +3867,6 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
       return out
     let (_,_,g') ← g.withContext <| g.generalizeHyp #[{expr := e, xName? := name}] hyps
     g := g'
-  -- the path names a word from the storage and says which entry it is, but a word from the code is the entry itself
-  if !graves.isEmpty then
-    let entries ← g.withContext do
-      let hits ← IO.mkRef (#[] : Array Expr)
-      let visit := fun (e : Expr) => e.forEach fun e => do
-        let .lit (.strVal t) := if e.isApp && e.appFn!.isApp then e.appFn!.appArg! else e | return
-        if e.hasLooseBVars || !graves.any (·.name == t) then return
-        if ← entry e then unless (← hits.get).contains e do hits.modify (·.push e)
-      visit (← instantiateMVars (← g.getType))
-      for (_,t) in ← factsOf do visit t
-      hits.get
-    for e in entries do
-      let .lit (.strVal t) := e.appFn!.appArg! | continue
-      let hyps ← g.withContext do return (← factsOf).filterMap fun (h,t) => if e.occurs t then some h else none
-      let (_,news,g') ← g.withContext <|
-        g.generalizeHyp #[{expr := e, xName? := Name.mkSimple s!"word_{t}", hName? := `entry}] hyps
-      let some same := news.back? | continue
-      let (_,g') ← note g' (← g'.withContext <| mkEqSymm (.fvar same)) `read
-      g ← g'.tryClear same
   -- a word that only repeats another number, such as one from the storage, needs no name of its own
   repeat
     let some (h,symm) ← g.withContext do
@@ -4569,7 +4550,7 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
   -- what the statement says about locks and later tables is used up, the arithmetic does not need it
   let g ← match later with | some h => g.tryClear h | none => pure g
   let g ← strings k g
-  let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome (graves := k.graves)
+  let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome
   let g ← stage "pinned" <| pinned g
   after k g fun g => do
   let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
@@ -4685,7 +4666,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
   let short := [``Exec.least,k.method,``Abi.words,``Spec.flat,``Abi.Wire.words] ++ inputs_
   let lie := ``Abi.inside :: short
   let long := fun (g : MVarId) => do
-    if let some g ← simpGoal g true lie then for g in ← pieces g do arith (← nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome (graves := k.graves))
+    if let some g ← simpGoal g true lie then for g in ← pieces g do arith (← nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome)
   -- the strings among the arguments lie inside of the calldata
   let given := fun (g : MVarId) => do
     let (h,g) ← g.intro `long
@@ -4737,7 +4718,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     -- without data nothing is owed, with data the calldata is long enough
     if let [empty] ← compute empty then
       if let some (_,g) ← simpFact empty h true lie then
-        arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds) k.texts.isSome (graves := k.graves))
+        arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds) k.texts.isSome)
     let (h,fails) ← fails.intro `long
     let some (h,fails) ← simpFact fails h true short | return
     let some fails ← if k.texts.isSome then scatter fails h else pure (some fails) | return
@@ -4768,7 +4749,7 @@ def barred (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
   let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
   let some (g,_) ← prepare k (← g.tryClear free) path eqs | return
-  let g ← nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome (graves := k.graves)
+  let g ← nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome
   let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let some g ← entries k g (.fvar valid) | return
   arith g
@@ -5092,7 +5073,7 @@ def arrival (k : Known) (bounds := false) (g : MVarId) : TacticM Unit := do
   let g ← clocked k g (mkAppM ``Package.Free.tick #[.fvar free])
   let some (g,reads) ← stage "prepare" <| prepare k g path eqs | return
   let some g ← simpGoal g false ([k.leaf] ++ facts_ ++ laws_) reads | return
-  let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome (graves := k.graves)
+  let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome
   let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let some g ← limited k g (rests free) s | return
   let some g ← entries k g (.fvar valid) | return
@@ -5116,14 +5097,14 @@ def founding (k : Known) (g : MVarId) : TacticM Unit := do
   let short := [``Exec.Scant,``Exec.supplied,``Exec.behind,``Spec.flat,``Abi.words,``Abi.Wire.words] ++ inputs_
   let lie := ``Abi.inside :: short
   let long := fun (g : MVarId) => do
-    if let some g ← simpGoal g true lie then for g in ← pieces g do arith (← nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome (graves := k.graves))
+    if let some g ← simpGoal g true lie then for g in ← pieces g do arith (← nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome)
   -- the bytes behind the initcode are long enough, and the strings lie inside of them
   let given := fun (g : MVarId) => do
     let (h,g) ← g.intro `long
     let some (h,g) ← simpFact g h true short | return none
     scatter g h
   match k.kind with
-  | .fault => arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds) k.texts.isSome (graves := k.graves))
+  | .fault => arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds) k.texts.isSome)
   | .reverted =>
     let (kind :: is :: rest) ← g.applyConst ``Exec.founds_reverted | throwError "reverted"
     kind.refl; normal k reads is
@@ -5133,7 +5114,7 @@ def founding (k : Known) (g : MVarId) : TacticM Unit := do
     -- without data nothing is owed, with data the arguments are complete
     if let [empty] ← compute empty then
       if let some (_,g) ← simpFact empty h true lie then
-        arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds) k.texts.isSome (graves := k.graves))
+        arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds) k.texts.isSome)
     let some fails ← given fails | return
     start fails wf σ
   | .returned =>

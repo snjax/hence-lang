@@ -30,7 +30,7 @@ def alone (c : Code) : Nat → Sym → Bool
   | n+1, s => match symStep c s with
     | .stop .. => true
     | .ask q => alone c n (s.assume (q.fact true)) && alone c n (s.assume (q.fact false))
-    | .go cost guard t => alone c n (s.charge cost guard t).tidy
+    | .go cost guard t => alone c n ((s.charge cost guard t).tidy c)
     | _ => false
 
 /-- Every path of the code stays on the small interpreter. -/
@@ -39,7 +39,7 @@ def isolated (c : Code) : Nat → Sym → Bool
   | n+1, s => !outward (((c.byte s.pc).getD 0).toNat) && match symStep c s with
     | .stop .. => true
     | .ask q => isolated c n (s.assume (q.fact true)) && isolated c n (s.assume (q.fact false))
-    | .go cost guard t => isolated c n (s.charge cost guard t).tidy
+    | .go cost guard t => isolated c n ((s.charge cost guard t).tidy c)
     | _ => false
 
 variable [H : Hash]

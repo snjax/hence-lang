@@ -188,10 +188,10 @@ theorem Same.trans {u : Sym} (a : Same s t) (b : Same t u) : Same s u :=
 
 theorem Same.refl (s : Sym) : Same s s := ⟨rfl,rfl,rfl,⟨[],rfl⟩,rfl⟩
 
-theorem tidy_same : Same s s.tidy ∧ s.tidy.fuel = s.fuel := by
+theorem tidy_same {c : Code} : Same s (s.tidy c) ∧ (s.tidy c).fuel = s.fuel := by
   have a : Same s s.settle ∧ s.settle.fuel = s.fuel := by
     unfold Sym.settle; split <;> exact ⟨⟨rfl,rfl,rfl,⟨[],rfl⟩,rfl⟩,rfl⟩
-  have b (s : Sym) : Same s s.label ∧ s.label.fuel = s.fuel := by
+  have b (s : Sym) : Same s (s.label c) ∧ (s.label c).fuel = s.fuel := by
     unfold Sym.label
     split
     · split <;> exact ⟨⟨rfl,rfl,rfl,⟨[],rfl⟩,rfl⟩,rfl⟩
@@ -1536,13 +1536,13 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
         tidy_step (s := s.charge cost guard t) wf path pos
       have more := (symStep_go act).1
       have kept := kept (h.kept.grow (t := s.charge cost guard t) more.epoch more.brief)
-      have keeps := tidy_same (s := s.charge cost guard t)
+      have keeps := tidy_same (c := c) (s := s.charge cost guard t)
       have ⟨first,fuel⟩ := symStep_go act
-      have first : Same s (s.charge cost guard t).tidy :=
+      have first : Same s ((s.charge cost guard t).tidy c) :=
         Same.trans (t := s.charge cost guard t) ⟨first.sent,first.outer,first.epoch,first.brief,first.aids⟩ keeps.1
       have aids := first.aids
-      have fuel : (s.charge cost guard t).tidy.fuel = s.fuel := keeps.2.trans fuel
-      generalize (s.charge cost guard t).tidy = u at run path' pos'' mono cost_ need_ same first fuel aids kept
+      have fuel : ((s.charge cost guard t).tidy c).fuel = s.fuel := keeps.2.trans fuel
+      generalize ((s.charge cost guard t).tidy c) = u at run path' pos'' mono cost_ need_ same first fuel aids kept
       have cost_ : u.cost = s.cost+cost := cost_
       have need_ : u.need = max s.need (s.cost+max cost guard) := need_
       have ⟨loops,equal⟩ := loops_ (u := u) ag mono
@@ -1629,7 +1629,7 @@ theorem Stage.hashes (img : c.For (image p)) {b : EVM.Bytes} (q : Storage.questi
         tidy_step (s := s.charge (30+6*words w+g) 0 t) wf path pos
       have ⟨loops,equal⟩ := h.loops.agree ag
       have cap := equal ▸ reach run sub wf' path' pos' h.bound (loops.more mono) (h.pays.agree ag)
-      have need_ : (s.charge (30+6*words w+g) 0 t).tidy.need = max s.need (s.cost+max _ 0) := need_
+      have need_ : ((s.charge (30+6*words w+g) 0 t).tidy c).need = max s.need (s.cost+max _ 0) := need_
       have wide := wide.1
       rw [top,List.length_cons] at wide
       simp only [List.length_cons,List.length_map] at low
