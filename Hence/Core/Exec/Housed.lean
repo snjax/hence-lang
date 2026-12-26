@@ -176,11 +176,24 @@ theorem Spec.Rule.zeroFrom_zero {r : Spec.Rule} {t : String} {keys : List Spec.T
     · cases h
   · cases h
 
-/-- Two valid states with the same storage have the same tables. So no table and no part of a string is missing in
+/-- Two states with the same code have the same value in every field that stands there. -/
+theorem Package.graven_same {P : Package} {t : Spec.Table} (graven : P.graven t = true) {s u : Spec.State}
+    {code : EVM.Bytes} (fs : P.Fixed code s) (fu : P.Fixed code u) {ks : List Nat} (len : ks.length = t.keys.length) :
+    s t.name ks = u t.name ks := by
+  simp only [Package.graven,Bool.and_eq_true,List.isEmpty_iff] at graven
+  obtain ⟨⟨none_,_⟩,there⟩ := graven
+  obtain ⟨h,mem,is⟩ := List.any_eq_true.mp there
+  simp only [Bool.and_eq_true,beq_iff_eq] at is
+  rw [none_] at len
+  rw [List.eq_nil_of_length_eq_zero len]
+  have := (fs h mem).symm.trans (fu h mem)
+  rwa [is.1,is.2] at this
+
+/-- Two valid states with the same storage and the same code have the same tables. So no table and no part of a string is missing in
 what `Stands` and `Valid` say. -/
 theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table} (mem : t ∈ P.spec.tables)
-    {s u : Spec.State} (same : ∀ c, P.layout.Valid c → P.cells s c = P.cells u c) (hs : Spec.Valid P.spec s)
-    (hu : Spec.Valid P.spec u) {ks : List Nat} (len : ks.length = t.keys.length)
+    {s u : Spec.State} (same : ∀ c, P.layout.Valid c → P.cells s c = P.cells u c)
+    {code : EVM.Bytes} (fs : P.Fixed code s) (fu : P.Fixed code u) (hs : Spec.Valid P.spec s) (hu : Spec.Valid P.spec u) {ks : List Nat} (len : ks.length = t.keys.length)
     (small : ∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) : s t.name ks = u t.name ks := by
   have all := ok
   simp only [Package.housed,Bool.and_eq_true,List.all_eq_true,Bool.or_eq_true] at all
@@ -236,6 +249,8 @@ theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
   obtain ⟨v,there,h⟩ := List.any_eq_true.mp h.2
   simp only [Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at h
   obtain ⟨⟨rfl,flat⟩,placed⟩ := h
-  exact P.placed_same ok placed same (by rw [flat]; rfl) (by simp) hs.1 hu.1 there
+  rcases (Bool.or_eq_true _ _).mp placed with placed | graven
+  · exact P.placed_same ok placed same (by rw [flat]; rfl) (by simp) hs.1 hu.1 there
+  · exact Package.graven_same graven fs fu (by rw [flat]; rfl)
 
 end Hence.Core

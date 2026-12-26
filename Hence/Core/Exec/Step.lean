@@ -100,6 +100,9 @@ def dearest : Nat := 2^32
 A literal length can have 256 bits, so this is tested before anything goes through the words behind it. -/
 def tooDear : String := "an instruction that costs more gas than a transaction can have"
 
+/-- What a memory costs that ends behind these bytes, at least. Somebody has paid for all of it, whatever this instruction adds. -/
+def W.strain (off : W) (n : Nat) : Nat := if n = 0 then 0 else memCost (off.num?.getD 0 + n)
+
 /-- The most words that a hash or the answer of a call may list. -/
 def longest : Nat := 256
 
@@ -155,11 +158,16 @@ def symCopy (s : Sym) (b : Buf) (dst src n : W) (rest : List W) : Move :=
       | none => s.pin n "symbolic copy range"
     | none => s.pin dst "symbolic copy range"
 
-/-- CODECOPY. The bytes of a table are constants, like those of PUSH. -/
+/-- `k` bytes of the code from `o` on, where every hole inside is a word of its own. -/
+def Code.etch (c : Code) (o k : Nat) : Mem :=
+  (c.holes.filter fun h => o ≤ h ∧ h+32 ≤ o+k).foldr (fun h m => m.put (h-o) [⟨.word (.word .code h),0,32⟩]) [⟨.buf .code,o,k⟩]
+
+/-- CODECOPY. The bytes of a table are constants, like those of PUSH, and a hole is a word, also if other bytes stand around it. -/
 def symCode (c : Code) (s : Sym) (dst src n : W) (rest : List W) : Move :=
   match src.count s.path, n.count s.path with
   | some o, some k =>
     if 0 < k ∧ k ≤ 32 ∧ o+k ≤ c.bytes.size ∧ c.clear o k then s.lay (3+3*words k) dst [⟨.word (.lit (c.fetch o k)),32-k,k⟩] rest
+    else if c.holes.any fun h => o ≤ h ∧ h+32 ≤ o+k then s.lay (3+3*words k) dst (c.etch o k) rest
     else symCopy s .code dst src n rest
   | _, _ => symCopy s .code dst src n rest
 
@@ -217,7 +225,7 @@ def symStore (s : Sym) (k v : W) (rest : List W) : Move :=
 def symHalt (s : Sym) (k : Kind) (off n : W) : Move :=
   match n.count s.path with
   | some m => match s.view off m with
-    | some (d,_,g) => if dearest < g then .stuck tooDear else .stop g k d
+    | some (d,_,g) => if dearest < off.strain m then .stuck tooDear else .stop g k d
     | none => .stuck "symbolic return range"
   | none => .stuck "symbolic return range"
 
@@ -271,6 +279,18 @@ def heard (id words : Nat) : Mem :=
   (List.range words).map fun i => ⟨.word (.ite (.mkBin .lt (.size (.reply id)) (.lit (32*(i+1))))
     (.word (.reply (id+1)) (32*i)) (.word (.reply id) (32*i))),0,32⟩
 
+/-- The memory of a call that sends `n` bytes from `i` and writes `d` at `out`: what it sends, what stands there afterwards, and what
+this adds to its price. After a call the memory ends with a whole word. At computed places nobody knows with which one. -/
+def Sym.span (s : Sym) (i : W) (n : Nat) (out : W) (d : Mem) : Option (Mem × Space × Nat) :=
+  match s.flat, i.num?, out.num? with
+  | true, some i, some o =>
+    let size := 32 * words (max s.mem.size (max (endOf i n) (endOf o d.size)))
+    let mem := s.mem.slice 0 size
+    some (mem.slice i n,{mem := mem.put o d},memCost size - memCost s.mem.size)
+  | _, _, _ => match s.view i n with
+    | some (sent,t,g) => ((s.laid {t with loose := true}).fill out d).map fun (u,g') => (sent,u,g+g')
+    | none => none
+
 /-- The arguments of the method, if this is its input. -/
 def Help.args (h : Help) (m : Mem) : Option (List W) :=
   match m.slice 0 4 with
@@ -294,23 +314,23 @@ def symAid (o : Outside) (h : Help) (s : Sym) (static : Bool) (gas target i n ou
   if h.outputs = 0 then .stuck "a library is asked for nothing" else
   if target.num? ≠ some h.address then .stuck strangeAddress else
   if !(o.shut s || s.still) then .stuck "a library is asked while other methods are open" else
-  match i.num?, n.num?, out.num?, m.num? with
-  | some i, some n, some out, some m =>
+  match n.count s.path, m.count s.path with
+  | some n, some m =>
     if n ≠ 4+32*h.inputs ∨ m ≠ 32*h.outputs ∨ 2^64 ≤ n ∨ longest < h.outputs then .stuck strangeLength else
-    if dearest < memCost (32 * words (max s.mem.size (max (endOf i n) (endOf out m)))) - memCost s.mem.size then .stuck tooDear else
-    let size := 32 * words (max s.mem.size (max (endOf i n) (endOf out m)))
-    let mem := s.mem.slice 0 size
-    let id := s.vars
-    match h.args (mem.slice i n) with
+    if dearest < max (i.strain n) (out.strain m) then .stuck tooDear else
+    match s.span i n out (heard s.vars h.outputs) with
+    | none => .stuck "symbolic range of a call"
+    | some (sent,t,g) =>
+    match h.args sent with
     | none => .stuck strangeMethod
     | some args =>
-      let own := memCost size - memCost s.mem.size + 2600
+      let id := s.vars
+      let own := g + 2600
       .aid (own+h.gas) (own+h.gas+h.gas/63+1) h.law args
-        {s.step (.var id :: rest) with
-          mem := mem.put out (heard id h.outputs)
+        {(s.step (.var id :: rest)).laid t with
           ret := some id, vars := id+2, fuel := none, aids := id :: s.aids
           path := .law h.fact (h.words id args) :: .test (.bin .lt (.var id) (.lit 2)) true :: s.path}
-  | _, _, _, _ => .stuck "symbolic range of a call"
+  | _, _ => .stuck "symbolic range of a call"
 
 /-- The value of a call is shown to be zero on this path. -/
 def W.vanishes (path : List Fact) (value : W) : Bool := value.cond.1.decided path = some !value.cond.2
@@ -327,30 +347,29 @@ def symEther (s : Sym) (value : W) (call : Move) : Move :=
 as the frame has changed nothing: only views can come back. If methods stay open,
 storage is unknown afterwards, and the writes so far belong to the time before. -/
 def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m : W) (rest : List W) : Move :=
-  if !s.flat then .stuck "a call with memory at computed places" else
   if let some h := o.help s.pc then symAid o h s static gas target i n out m rest else
   if s.fuel.map W.var ≠ some gas then .stuck "a call has to pass on all gas" else
   if !(o.shut s || (static && s.still) || !(o.open_ static s).isEmpty) then .stuck (o.ajar s) else
   if !(static || value.num? = some 0 || .readOnly false ∈ s.path || value.vanishes s.path) then .stuck "ether from a static call" else
-  match i.num?, n.num?, out.num?, m.num? with
-  | some i, some n, some out, some m =>
+  match n.count s.path, m.count s.path with
+  | some n, some m =>
     if m % 32 ≠ 0 then .stuck "part of a word as the output of a call" else
-    if dearest < memCost (32 * words (max s.mem.size (max (endOf i n) (endOf out m)))) - memCost s.mem.size then .stuck tooDear else
+    if dearest < max (i.strain n) (out.strain m) then .stuck tooDear else
     if longest < m/32 then .stuck "a call with an output of more than 8192 bytes" else
-    let size := 32 * words (max s.mem.size (max (endOf i n) (endOf out m)))
-    let mem := s.mem.slice 0 size
+    match s.span i n out (heard s.vars (m/32)) with
+    | none => .stuck "symbolic range of a call"
+    | some (data,t,g) =>
     let id := s.vars
     -- with 2600 more for an account that delegates, see `Placed.price`
-    .call (memCost size - memCost s.mem.size + 2600 + (if static || value.num? = some 0 then 0 else 34000) +
+    .call (g + 2600 + (if static || value.num? = some 0 then 0 else 34000) +
         if static || value.num? = some 0 then 2600 else 0)
-      {s.step (.var id :: rest) with
-        mem := mem.put out (heard id (m/32))
+      {(s.step (.var id :: rest)).laid t with
         ret := some id, outer := id, vars := id+2, logs := [], fuel := none
         epoch := if (o.open_ static s).isEmpty then s.epoch else id
         writes := if (o.open_ static s).isEmpty then s.writes else []
-        sent := ⟨id,static,target,if static then .lit 0 else value,mem.slice i n,s.logs,o.open_ static s,none⟩ :: s.sent
+        sent := ⟨id,static,target,if static then .lit 0 else value,data,s.logs,o.open_ static s,none⟩ :: s.sent
         path := .test (.bin .lt (.var id) (.lit 2)) true :: s.path}
-  | _, _, _, _ => .stuck "symbolic range of a call"
+  | _, _ => .stuck "symbolic range of a call"
 
 /-- The bytes, if the input has no say in them: numbers and pieces of the code without holes. -/
 def Chunk.spell (code : Code) (c : Chunk) : Option EVM.Bytes :=
@@ -452,7 +471,7 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     match n.count s.path with
     | some k => match s.view off k with
       | some (d,t,g) =>
-        if dearest < 30+6*words k+g then .stuck tooDear else
+        if dearest < off.strain k then .stuck tooDear else
         if longest < k/32 then .stuck "a hash of more than 8192 bytes" else
         match Mem.toArgs (k/32) d with
         | some args => .go (30+6*words k+g) 0 {(s.step (.hash args :: r)).laid t with asks := args :: s.asks}

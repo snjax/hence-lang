@@ -1,4 +1,4 @@
-import Hence.World.CodeProgress
+import Hence.World.CodeLive
 import Hence.Core.Sound.Warm
 
 /-! Code that stays inside the modelled instructions in every state.
@@ -16,20 +16,20 @@ open World.Calls World.Execution Storage Sound
 
 namespace Open
 
-/-- The code of the frame is `code`, and it stands at one of its instructions. -/
-structure Within (code : Bytes) (p : Process) : Prop where
-  runs : image p = code
-  at_ : Coverage.Covered ownOpcode code p.cpu.pc
+/-- The code of the frame passed the scan, and it stands at one of its instructions. -/
+structure Within (p : Process) : Prop where
+  scanned : Coverage.alive ownOpcode 0 true (image p) = true
+  at_ : Coverage.Live ownOpcode (image p) p.cpu.pc
 
 section
-variable [H : Hash] {code : Bytes} {p q : Process} {t : Call} {b : Outcome}
+variable [H : Hash] {p q : Process} {t : Call} {b : Outcome}
 
 omit H in
-theorem Within.allowed (h : Within code p) : ownOpcode ((image p)[p.cpu.pc]?.getD 0).toNat = true := by
-  rw [h.runs]; exact Coverage.current h.at_ (by decide)
+theorem Within.allowed (h : Within p) : ownOpcode ((image p)[p.cpu.pc]?.getD 0).toNat = true := by
+  exact h.at_.current (by decide)
 
 omit H in
-theorem Within.ordinary (h : Within code p) : ¬ Creates p := by
+theorem Within.ordinary (h : Within p) : ¬ Creates p := by
   intro c
   unfold Creates at c
   have := h.allowed
@@ -37,31 +37,43 @@ theorem Within.ordinary (h : Within code p) : ¬ Creates p := by
   revert this; decide
 
 omit H in
-theorem Within.jumps (h : Within code p) (checked : Coverage.scan ownOpcode 0 code = true)
-    (same : image q = image p)
-    (pc : q.cpu.pc = p.cpu.pc + 1 + EVM.width ((image p)[p.cpu.pc]?.getD 0).toNat ∨
-      q.cpu.pc ∈ EVM.jumpdests (image p)) : Within code q := by
-  refine ⟨same.trans h.runs,?_⟩
-  rw [h.runs] at pc
-  rcases pc with e | m
-  · rw [e]; exact Coverage.advancePC h.at_
-  · exact Coverage.jump checked m
+theorem Within.jumps (h : Within p) (same : image q = image p)
+    (pc : (q.cpu.pc = p.cpu.pc + 1 + EVM.width ((image p)[p.cpu.pc]?.getD 0).toNat ∧
+        Coverage.ends ((image p)[p.cpu.pc]?.getD 0).toNat = false) ∨
+      q.cpu.pc ∈ EVM.jumpdests (image p)) : Within q := by
+  refine ⟨by rw [same]; exact h.scanned,?_⟩
+  rw [same]
+  rcases pc with ⟨e,on⟩ | m
+  · rw [e]; exact h.at_.advance on
+  · exact .jump h.scanned m
 
-theorem Within.next (h : Within code p) (checked : Coverage.scan ownOpcode 0 code = true)
-    (act : LocalCreate.step p = .next q) : Within code q := by
+theorem Within.next (h : Within p) (act : LocalCreate.step p = .next q) : Within q := by
   rw [step_plain h.ordinary] at act
-  exact h.jumps checked (next_image act) (Coverage.successor act)
+  refine h.jumps (next_image act) ?_
+  cases stop : Coverage.ends ((image p)[p.cpu.pc]?.getD 0).toNat with
+  | false => exact (Coverage.successor act).imp_left (⟨·,rfl⟩)
+  | true => exact .inr (Coverage.jumps_on act stop)
 
-theorem Within.resume (h : Within code p) (checked : Coverage.scan ownOpcode 0 code = true)
-    (act : LocalCreate.step p = .enter t) (same : image (resume t b) = image p) : Within code (resume t b) :=
-  h.jumps checked same (.inl (call_destination (top_enter act) b))
+theorem Within.resume (h : Within p) (act : LocalCreate.step p = .enter t) (same : image (resume t b) = image p) :
+    Within (resume t b) := by
+  refine h.jumps same (.inl ⟨call_destination (top_enter act) b,?_⟩)
+  have go := entered_step (top_enter act)
+  unfold beginCall at go
+  dsimp only at go
+  split at go <;> try contradiction
+  next msg parsed =>
+  unfold parse at parsed
+  change Coverage.ends ((p.journal.ledger.code p.env.codeAt)[p.cpu.pc]?.getD 0).toNat = false
+  split at parsed <;> first
+    | contradiction
+    | (rename_i op _; rw [op]; rfl)
 
-theorem Within.known (h : Within code p) : LocalCreate.step p ≠ .unsupported := by
+theorem Within.known (h : Within p) : LocalCreate.step p ≠ .unsupported := by
   rw [step_plain h.ordinary]
   exact Coverage.supported (Bool.and_eq_true_iff.mp h.allowed).1
 
 /-- There are no delegate calls. -/
-theorem Within.plain (h : Within code p) (act : LocalCreate.step p = .enter t) : t.msg.kind ≠ .delegateCall := by
+theorem Within.plain (h : Within p) (act : LocalCreate.step p = .enter t) : t.msg.kind ≠ .delegateCall := by
   have go := entered_step (top_enter act)
   have ok := h.allowed
   unfold beginCall at go
@@ -85,7 +97,7 @@ theorem Within.plain (h : Within code p) (act : LocalCreate.step p = .enter t) :
   all_goals cases parsed
 
 /-- A call never runs other code for our account. -/
-theorem Within.routed (h : Within code p) (act : LocalCreate.step p = .enter t) : t.child.codeAt = t.child.owner := by
+theorem Within.routed (h : Within p) (act : LocalCreate.step p = .enter t) : t.child.codeAt = t.child.owner := by
   have route := (entered (entered_step (top_enter act))).dispatch
   have plain := h.plain act
   unfold Frame.child at route

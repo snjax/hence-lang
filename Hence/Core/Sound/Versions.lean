@@ -195,6 +195,8 @@ structure Checked : Prop where
   orderly : C.upgrade.orderly C.keep = true
   move : C.mover.spec = C.upgrade.move C.keep
   same : C.mover.runtime = C.new.runtime
+  /-- No constructor of the second version runs, so nobody would write fields into its code. -/
+  filled : C.mover.holes = [] ∧ C.new.holes = []
   single : C.mover.Single (C.upgrade.mover C.keep)
   name : (C.upgrade.mover C.keep).canonical = C.sig
   unlocked : C.mover.guard = none

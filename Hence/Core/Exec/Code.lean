@@ -244,6 +244,13 @@ private theorem lands_mem (hs : List Nat) (bs image : Bytes) (pc skip : Nat) (ds
         omega
       · have := inside h x (by omega) (by omega); omega
 
+theorem ofHoles_size (bs : Bytes) (hs : List Nat) : (ofHoles bs hs).bytes.size = bs.length := by
+  unfold ofHoles; split <;> simp [ofBytes]
+
+/-- The same code with the knowledge that nothing follows it. -/
+theorem For.entire {c : Code} {image : Bytes} (h : c.For image) (size : image.length = c.bytes.size) :
+    {c with whole := true}.For image := ⟨h.at_,h.push,h.dest,fun _ => size⟩
+
 theorem ofHoles_for {bs image : Bytes} {hs : List Nat} (h : Alike hs bs image) : (ofHoles bs hs).For image := by
   unfold ofHoles
   split

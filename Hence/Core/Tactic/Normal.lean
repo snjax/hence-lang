@@ -1411,16 +1411,18 @@ def step (e : Expr) : M (Option Simp.Result) := do
           let (l,p) ← lo d
           if 0 < l then return ← done (mkNatLT x d) (C ``div_eq_zero #[d,x,C ``pos_of_lo #[d,L l,p,yes]])
           if let some p ← proveLe (L 1) d then return ← done (mkNatLT x d) (C ``div_eq_zero #[d,x,p])
-    if let some (x,d) := bin? a ``HDiv.hDiv then
-      if let some (z,m) := bin? x ``HMod.hMod then
-        if let some (u,v) := bin? z ``HMul.hMul then
-          if (lit? m).isSome then
-            for (n,f,g) in [(``test_mul,u,v),(``test_mul',v,u)] do
-              if d == g && b == f then
-                if let some lt ← under f m then
-                  let pf := C n #[m,u,v,lt]
-                  let some (_,_,r) := (← inferType pf).eq? | return none
-                  return ← done r pf
+    for (q,o,turned) in [(a,b,false),(b,a,true)] do
+      let some (x,d) := bin? q ``HDiv.hDiv | continue
+      let some (z,m) := bin? x ``HMod.hMod | continue
+      let some (u,v) := bin? z ``HMul.hMul | continue
+      if (lit? m).isNone then continue
+      for (n,f,g) in [(``test_mul,u,v),(``test_mul',v,u)] do
+        if d == g && o == f then
+          if let some lt ← under f m then
+            let pf := C n #[m,u,v,lt]
+            let some (_,_,r) := (← inferType pf).eq? | return none
+            return ← done r (← if turned then mkEqTrans (mkApp3 (mkConst ``propext) e (mkNatEq b a)
+              (mkApp3 (mkConst ``eq_comm [1]) (mkConst ``Nat) a b)) pf else pure pf)
     return none
   return none
 where

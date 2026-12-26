@@ -260,7 +260,7 @@ theorem asks_computed {data : Bytes} {logs : List Storage.Log} {ps gs : List (St
     (tables : l.tables σ s = u)
     (ls : logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
-    (apart : (P.places.all fun x => gs.all fun g => x.1 != g.1) = true) (long : ¬ lacks m low σ)
+    (apart : (P.parts.all fun x => gs.all fun g => x.1 != g.1) = true) (long : ¬ lacks m low σ)
     (agree : ∀ w, passed P.spec (fun f => Ended w P m.outputs σ.frame.owner.val data logs (· = u.puts (gs ++ ps)) (play P.says w cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
     l.Heeds P m low σ s → l.Asks P m low rows σ s := by
@@ -290,7 +290,7 @@ theorem offered_computed {x : Sent} {xs : List Sent} {a : World.Kind × Nat × B
     (is : x.asks σ = a) (open_ : x.during = ms) (old : l.before.map (·.heard σ) = os)
     (hs : l.since.map (·.heard σ) = cs) (tables : l.tables σ s = u)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
-    (apart : (P.places.all fun x => gs.all fun g => x.1 != g.1) = true) (long : ¬ lacks m low σ)
+    (apart : (P.parts.all fun x => gs.all fun g => x.1 != g.1) = true) (long : ¬ lacks m low σ)
     (agree : passed P.spec (fun f => Offered P a ms (· = u.puts (gs ++ ps)) (play nothing .stuck cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
     l.Offers P m low rows σ s :=
@@ -326,7 +326,7 @@ theorem founds_computed {logs : List Storage.Log} {ps gs : List (String × List 
     {n : Nat} (kind : l.kind = .returned)
     (ls : l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
-    (apart : (P.places.all fun x => gs.all fun g => x.1 != g.1) = true) (long : ¬ Scant P n σ)
+    (apart : (P.parts.all fun x => gs.all fun g => x.1 != g.1) = true) (long : ¬ Scant P n σ)
     (agree : ∀ (w : Flow) (s : State), s.Blank → Ended w P [] σ.frame.owner.val [] logs (· = s.puts (gs ++ ps))
       (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) (supplied P n σ))) :
     l.Founds P n rows σ := by
@@ -3347,11 +3347,11 @@ private def tablesOf_ (k : Known) (claim : Expr) : MetaM Expr := do
 /-- The final tables are those that the code wrote. A string is one value of the specification and several
 words of the code, so it is taken from the updates and compared word by word. -/
 private def reached (k : Known) (g : MVarId) (us ps : Expr) (xs : Array (Expr × List Expr)) : TacticM Unit := g.withContext do
-  let some places := k.texts | g.refl
+  let some parts := k.texts | g.refl
   let some usl ← listLit? us | throwError "the updates are not a finite list"
   let some psl ← listLit? ps | throwError "the writes are not a finite list"
   let text := fun (t : Expr) => match t with
-    | .lit (.strVal t) => places.any fun (u,p) => u == t && p.part != .whole
+    | .lit (.strVal t) => parts.any fun (u,p) => u == t && p != .whole
     | _ => false
   let ty ← mkAppM ``Prod #[.const ``String [],← mkAppM ``Prod #[← mkAppM ``List #[.const ``Nat []],.const ``Nat []]]
   let strings ← (usl.filter fun u => text (u.getArg! 0)).mapM fun u => do
@@ -3444,11 +3444,11 @@ private partial def bounded (g : MVarId) (depth : Nat := 8) : MetaM Bool := do
 /-- An equation between strings becomes one between their lengths and words. The words that the code computes
 from the input get the form that the string has. `none` if the goal has no such equation. -/
 private def compared (k : Known) (g : MVarId) (f : Expr) : TacticM (Option (Option MVarId)) := g.withContext do
-  let some places := k.texts | return none
+  let some parts := k.texts | return none
   let facts ← factsOf
   let known := fun (e : Expr) => facts.any fun (_,t) => (t.find? fun x => x.isAppOfArity ``Piece.of 2 && x.appArg! == e).isSome
   let stored := fun (e : Expr) => e.getAppNumArgs == 2 && e.getAppFn.isFVar && match e.getArg! 0 with
-    | .lit (.strVal t) => places.any fun (u,p) => u == t && p.part != .whole
+    | .lit (.strVal t) => parts.any fun (u,p) => u == t && p != .whole
     | _ => false
   let hits ← IO.mkRef (#[] : Array (Expr × Expr))
   f.forEach fun e => do
@@ -3457,7 +3457,7 @@ private def compared (k : Known) (g : MVarId) (f : Expr) : TacticM (Option (Opti
       if known a || known b || stored a || stored b then
         unless (← hits.get).contains (a,b) do hits.modify (·.push (a,b))
   if (← hits.get).isEmpty then return none
-  let most := (places.map fun (_,p) => match p.part with | .word i => i+1 | _ => 0) ++
+  let most := (parts.map fun (_,p) => match p with | .word i => i+1 | _ => 0) ++
     k.inputs.map fun a => match a.ty with | .text n => (n+31)/32 | _ => 0
   let most := most.foldl max 1
   let mut proofs := #[]

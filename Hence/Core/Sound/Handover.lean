@@ -26,7 +26,7 @@ def isWay (sig : String) : Exec.Way → Bool
 def arrives (P : Package) (sig : String) (at_ cost steps : Nat) : Bool :=
   P.spec.methods.any (·.canonical == sig) &&
   P.spec.methods.all (fun m => m.canonical == sig || EVM.methodID m.canonical != EVM.methodID sig) &&
-  (Exec.ways P.spec).all fun w => match Exec.exec (.ofBytes P.runtime) steps (w.route P.spec).start with
+  (Exec.ways P.spec).all fun w => match Exec.exec P.text steps (w.route P.spec).start with
     | .error _ => false
     | .ok ls => ls.all fun l => l.kind != .returned ||
       if isWay sig w then l.state.pc == at_ && decide (l.state.stack.length ≤ 1000) && decide (l.state.cost ≤ cost)
@@ -85,10 +85,10 @@ theorem arrives_sound {sig : String} {at_ cost steps : Nat} (ok : arrives P sig 
   split at here
   · contradiction
   next ls run_ =>
-  have img : (Exec.Code.ofBytes P.runtime).For (Execution.image (start j f)) := by
-    rw [show Execution.image (start j f) = P.runtime by change j.ledger.code f.codeAt = _; rw [phys.code,ready.code]]
-    exact Exec.Code.ofBytes_self _
-  obtain ⟨σ,ag,wf',l,ml,holds,ends⟩ := Exec.exec_sound rfl rfl run_ wf facts (Nat.succ_pos 0) img (Exec.entry_rep _) j hashes
+  have img : P.text.For (Execution.image (start j f)) := by
+    rw [show Execution.image (start j f) = j.ledger.code me by change j.ledger.code f.codeAt = _; rw [phys.code]]
+    exact P.text_for ready.code
+  obtain ⟨σ,ag,wf',l,ml,holds,ends⟩ := Exec.exec_sound P.text_plain.1 P.text_plain.2 run_ wf facts (Nat.succ_pos 0) img (Exec.entry_rep _) j hashes
   have frame : σ.frame = f := ag.frame
   have mine := (go.eval j).trans (halt stop j)
   cases ends with

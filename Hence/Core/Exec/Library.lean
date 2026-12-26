@@ -22,7 +22,7 @@ def mute (op : Nat) : Bool := Coverage.localOpcode op && op != 0x20 && !Sound.st
 not even one that is never reached. -/
 def Package.computes (P : Package) : Bool :=
   Coverage.scan mute 0 P.runtime && P.spec.tables.isEmpty && P.spec.invariants.isEmpty && P.layout.entries.isEmpty &&
-  P.guard.isNone && P.clock.isNone && P.peers.isEmpty && P.laws.isEmpty && P.libraries.isEmpty && P.spec.methods.all (·.view) &&
+  P.guard.isNone && P.clock.isNone && P.peers.isEmpty && P.laws.isEmpty && P.libraries.isEmpty && P.holes.isEmpty && P.spec.methods.all (·.view) &&
   P.spec.receive.isNone && P.spec.creation.inputs.isEmpty && P.spec.creation.outputs.isEmpty &&
   match P.spec.creation.body with | .stop => true | _ => false
 
@@ -142,14 +142,14 @@ theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime)
   have ok := lib.computes
   unfold Package.computes at ok
   simp only [Bool.and_eq_true,List.isEmpty_iff,Option.isNone_iff_eq_none] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨silent,tables⟩,rules⟩,entries⟩,guard⟩,clock⟩,peers⟩,laws⟩,own_⟩,views⟩,receive⟩,inputs⟩,outputs⟩,body⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨silent,tables⟩,rules⟩,entries⟩,guard⟩,clock⟩,peers⟩,laws⟩,own_⟩,filled⟩,views⟩,receive⟩,inputs⟩,outputs⟩,body⟩ := ok
   have body : P.spec.creation.body = .stop := by
     generalize P.spec.creation.body = b at body
     cases b <;> first | rfl | contradiction
   have at_ : P.At asked (Sound.account me (blank me j)) (.idle (Spec.State.empty.update [])) := by
     have empty : (Sound.account me (blank me j)).storage = fun _ => 0 := ite_eq_left rfl
     have clear : (Sound.account me (blank me j)).transient = fun _ => 0 := ite_eq_left rfl
-    refine ⟨code,fun k _ => ?_,fun k _ => ?_,fun k _ => congrFun clear k,fun s e => ?_,?_,⟨fun v => ?_,fun v => ?_,fun k _ => congrFun empty k⟩,?_,?_⟩
+    refine ⟨by change P.Image (j.ledger.code me); rw [code]; exact P.image_self,fun _ _ => Package.fixed_none filled _ _,fun k _ => ?_,fun k _ => ?_,fun k _ => congrFun clear k,fun s e => ?_,?_,⟨fun v => ?_,fun v => ?_,fun k _ => congrFun empty k⟩,?_,?_⟩
     · rw [empty]; exact Nat.two_pow_pos 256
     · rw [clear]; exact Nat.two_pow_pos 256
     · cases e; exact fun _ _ some_ => absurd rfl some_
@@ -179,12 +179,12 @@ theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime)
       refine .failed why n g ?_ fails exit (undone ((congrArg Exit.success exit).trans Abi.exit_fails)) paid
       rw [show P.foreign [] = [] from rfl,List.take_nil] at walk ⊢
       rw [← walk_nil walk]; exact .nil _
-    | done r walk exit threads _ paid =>
+    | done r walk exit threads _ code_ paid =>
       have good : e.success = true := congrArg Exit.success exit
       have here : (close j q e left).pending = q.journal := by unfold close; rw [good]; rfl
       have there : (close (blank me j) (blanked me q) e left).pending = blank me q.journal := by unfold close; rw [good]; rfl
-      rw [there] at threads
-      refine .done r ?_ exit ?_ (by rw [here,kept]; rfl) paid
+      rw [there] at threads code_
+      refine .done r ?_ exit ?_ (by rw [here,kept]; rfl) (by rw [here]; exact code_) paid
       · rw [show P.foreign [] = [] from rfl] at walk ⊢
         rw [← walk_nil walk]; exact .nil _
       · rw [show P.foreign [] = [] from rfl] at threads ⊢

@@ -226,7 +226,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
     have rest := e.at_.phase
     match φ, rest with
     | .idle s, ⟨_,stands,valid⟩ =>
-      exact ⟨s,rfl,cert.call ⟨e.at_.code,stands,valid,e.at_.keyed _ rfl,e.at_.words,e.at_.brief,e.at_.quiet,e.tick⟩
+      exact ⟨s,rfl,cert.call ⟨e.at_.code,e.at_.fixed _ rfl,stands,valid,e.at_.keyed _ rfl,e.at_.words,e.at_.brief,e.at_.quiet,e.tick⟩
         ⟨e.own.1,e.own.2,e.native,e.sane.gas,e.sane.value,e.sane.data⟩ e.funds e.sane.ether
         (fun b m => e.known b (hashed_within b m (by rw [e.own.2]; exact e.native))) e.safe⟩
     | .busy none, ⟨off,_⟩ => exact absurd (still _) off
@@ -247,7 +247,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
     obtain ⟨s,rfl,o,t,done,meets,ready⟩ := enter e
     rw [ran] at done
     cases done
-    refine ⟨.idle t,?_,⟨ready.code,ready.words,ready.brief,ready.quiet,fun _ e => by cases e; exact ready.keyed,still _,ready.stands,ready.valid⟩⟩
+    refine ⟨.idle t,?_,⟨ready.code,fun _ e => by cases e; exact ready.fixed,ready.words,ready.brief,ready.quiet,fun _ e => by cases e; exact ready.keyed,still _,ready.stands,ready.valid⟩⟩
     have idle := none_ meets ran
     cases meets with
     | short low out => exact .short (Nat.lt_of_lt_of_le low (Nat.le_add_right _ _)) (by rw [out]) (by rw [out])
@@ -262,7 +262,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
       rw [Exec.after_nil] at eq
       cases eq
       have idle := fun v (m : v ∈ P.foreign _) => idle v (Package.foreign_mem m)
-      refine .done r ?_ exit ?_ kept.transient (Nat.le_trans paid (Nat.le_add_right _ _))
+      refine .done r ?_ exit ?_ kept.transient (congrFun kept.code _) (Nat.le_trans paid (Nat.le_add_right _ _))
       · have := Package.Walk.skips (P := P) (asked := asked) (me := f.owner) (now := blockTime j)
           (φ := .idle s) (P.flow (ctx j f) (Abi.input P.spec f.data) (.idle s)) _ idle
         change P.Walk asked f.owner _ (.idle s) _ _ (P.spec.enter s _ _) at this
@@ -336,15 +336,15 @@ theorem Package.Frames.answer (cert : P.Frames) (native : World.Calls.precompile
       refine ⟨_,fun _ => acts,below fun v m t b e => ?_,fun h => absurd own h,moves,after⟩
       have ⟨routed,phase⟩ := (cert.calls entry ran).2 v m t b e
       exact ⟨routed,by rw [show (account me t.entry).time = _ from (talks_time v m).2 t b e]; exact tick,phase⟩
-  · have ⟨head,rest⟩ := top_walk D (fun _ ⟨_,_,h⟩ => by rw [h.code]; exact solid) sane.start own
+  · have ⟨head,rest⟩ := top_walk D (fun _ ⟨_,_,h⟩ => h.code.solid solid) sane.start own
       ⟨tick,_,ready⟩ ⟨tick,_,ready⟩ (D.refl _) asks
-    obtain ⟨ψ,after,later,_⟩ := (rest a runs.2).2.2.2 _ ready
+    obtain ⟨ψ,after,later,_⟩ := (rest a runs.2).2.2.2.2 _ ready
     cases later with
     | idle moves =>
       refine ⟨_,fun h => absurd h.1 own,below fun v m t b e => ?_,fun _ v m t b e => ?_,moves,after⟩
       · have ⟨routed,inv,_⟩ := head v m t b e
         exact ⟨routed,inv⟩
-      · obtain ⟨χ,at_,later,_⟩ := (head v m t b e).2.2.2.2 _ ready
+      · obtain ⟨χ,at_,later,_⟩ := (head v m t b e).2.2.2.2.2 _ ready
         cases later with
         | idle moves => exact ⟨_,moves,at_⟩
 

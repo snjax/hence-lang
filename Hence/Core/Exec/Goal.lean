@@ -54,7 +54,7 @@ def W.tagged : W → Bool
   | .bin .or (.lit b) _ | .bin .or _ (.lit b) | .bin .add (.lit b) _ | .bin .add _ (.lit b) => 2^160 ≤ b % modulus
   | _ => false
 
-/-- Storage reads and slot comparisons inside a term. -/
+/-- Storage reads, words that the constructor filled in and slot comparisons inside a term. -/
 def W.parts : W → List W
   | .un _ a => a.parts
   | .bin .eq a b =>
@@ -64,6 +64,7 @@ def W.parts : W → List W
   | .fetch _ a => a.parts
   | .sel e k => .sel e k :: k.parts
   | .tsel _ k | .hash k => k.parts
+  | .word .code o => [.word .code o]
   | _ => []
 
 def Mem.terms (m : Mem) : List W := m.filterMap fun c => match c.src with | .word w => some w | _ => none
@@ -286,7 +287,14 @@ def Leaf.fields (cells : W → Option Slices) : List (W × W) :=
     let v := w.slice cells led l.state.path 64 0 256
     if v = w then none else some (w,v)
 
-def Leaf.lower : Except String Lowered := do
+/-- The words of the code that hold a field. The field has the same value after every call. -/
+def _root_.Hence.Core.Package.etched (es : List Nat) (parts : List W) : List Read :=
+  parts.flatMap fun
+    | .word .code o => (P.holes.filter (·.start = o)).flatMap fun h => es.map fun e => ⟨.word .code o,h.field,[],e,h.part⟩
+    | _ => []
+
+/-- With `first` the code is an initcode. Its words say nothing about the fields. -/
+def Leaf.lower (first : Bool := false) : Except String Lowered := do
   let parts := (l.terms.flatMap W.parts).eraseDups
   let es := 0 :: l.epochs
   let cells := l.known P es parts
@@ -294,7 +302,7 @@ def Leaf.lower : Except String Lowered := do
   let writes ← l.state.writes.mapM (l.row P es cells)
   if l.state.epoch ≠ 0 ∧ l.state.epoch ∉ l.epochs ∧ l.loops = false then
     throw s!"pc {l.state.pc}: the tables at the end are unknown"
-  return ⟨reads.flatten,parts.filterMap (l.compare P es),l.fields cells,writes.flatten,P.words,l.epochs⟩
+  return ⟨reads.flatten ++ if first then [] else P.etched es parts,parts.filterMap (l.compare P es),l.fields cells,writes.flatten,P.words,l.epochs⟩
 end
 
 variable [H : Hash] {σ : Val} {P : Package} {l : Leaf} {s : Spec.State}
@@ -329,7 +337,7 @@ theorem _root_.Hence.Core.Storage.Represents.congr {L : Storage.Layout} {asked :
 
 /-- No table holds strings. -/
 def plain (P : Package) (rows : List Row) : Bool :=
-  rows.all (·.part = .whole) && P.places.all (·.2.part = .whole)
+  rows.all (·.part = .whole) && P.parts.all (·.2 = .whole)
 
 /-- Without strings the final tables are known as a whole. -/
 theorem wrote_plain {rows : List Row} (h : plain P rows = true) : Wrote P σ rows s (post σ rows s) := by
@@ -904,11 +912,63 @@ theorem words_small (wf : P.layout.WellFormed) (small : σ.WF) {n : Nat} (here :
     · cases e
   · cases e
 
+omit H in
+/-- Every write is to a place of the package. -/
+theorem Leaf.lower_places {L : Lowered} {first : Bool} (ok : l.lower P first = .ok L) : ∀ r ∈ L.writes, ∃ x ∈ P.places, x.1 = r.table := by
+  unfold Leaf.lower at ok
+  simp only [bind,Except.bind,pure,Except.pure] at ok
+  split at ok
+  · contradiction
+  split at ok
+  · contradiction
+  next rows hw =>
+  split at ok <;> cases ok
+  intro r m
+  obtain ⟨rs,ms,m⟩ := List.mem_flatten.mp m
+  obtain ⟨⟨k,v⟩,_,e⟩ := mapM_mem hw ms
+  have among {c : Spot} {xs : List (String × Place)} (spot : l.spot P (0 :: l.epochs) k = some (c,xs)) : ∀ x ∈ xs, x ∈ P.places := by
+    unfold Leaf.spot at spot
+    simp only [bind,Option.bind_eq_some_iff] at spot
+    obtain ⟨_,_,spot⟩ := spot
+    split at spot <;> cases spot
+    exact fun x m => (Package.among_iff.mp m).1
+  have divided {c : Spot} {xs : List (String × Place)} (ms : l.divide P (l.known P (0 :: l.epochs) (l.terms.flatMap W.parts).eraseDups) v c xs = .ok rs)
+      (known : ∀ x ∈ xs, x ∈ P.places) : ∃ x ∈ P.places, x.1 = r.table := by
+    unfold Leaf.divide at ms
+    dsimp only at ms
+    split at ms <;> cases ms
+    obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
+    exact ⟨x,known x mx,rfl⟩
+  unfold Leaf.row at e
+  dsimp only at e
+  split at e
+  · next c x spot =>
+    split at e
+    · cases e
+      cases List.mem_singleton.mp m
+      exact ⟨x,among spot x List.mem_cons_self,rfl⟩
+    · exact divided e (among spot)
+  · next spot => exact divided e (among spot)
+  · cases e
+
 /-- The tables that the path wrote to last. -/
 def Leaf.tables (l : Leaf) (σ : Val) (s : Spec.State) : Spec.State := σ.tables s l.state.epoch
 
-theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
-    (typed : Sized P s) (after : ∀ e ∈ l.epochs, Stored P σ s e ∧ Sized P (σ.tables s e)) (ok : l.lower P = .ok L) : L.Holds σ s ∧ L.epochs = l.epochs ∧
+theorem etched_reads {es : List Nat} {parts : List W} (fixed : ∀ e ∈ es, P.Fixed (σ.buf .code) (σ.tables s e)) {r : Read}
+    (m : r ∈ P.etched es parts) : r.term.den σ = r.part.of (σ.tables s r.epoch r.table (r.keys.map (W.den σ))) := by
+  obtain ⟨t,_,m⟩ := List.mem_flatMap.mp m
+  split at m
+  · next o =>
+    obtain ⟨h,mh,m⟩ := List.mem_flatMap.mp m
+    obtain ⟨e,me,rfl⟩ := List.mem_map.mp m
+    have ⟨mh,at_⟩ := List.mem_filter.mp mh
+    rw [← of_decide_eq_true at_]
+    exact fixed e me h mh
+  · cases m
+
+theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered} {first_ : Bool}
+    (fixed : first_ = false → ∀ e ∈ 0 :: l.epochs, P.Fixed (σ.buf .code) (σ.tables s e))
+    (typed : Sized P s) (after : ∀ e ∈ l.epochs, Stored P σ s e ∧ Sized P (σ.tables s e)) (ok : l.lower P first_ = .ok L) : L.Holds σ s ∧ L.epochs = l.epochs ∧
       (l.loops = false → Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch))
         (P.hold (written σ L.writes (spread (l.tables σ s)))) σ.left) := by
   have first : Stored P σ s 0 := h.stands
@@ -936,7 +996,13 @@ theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
   next fine =>
   refine ⟨⟨fun r m => ?_,fun e m => ?_,fun e m => fields_den h are m,fun t m => words_small (s := s) wf h.wf first m,
     fun e he t m => words_small wf h.wf (known e he) m⟩,rfl,fun once => rows_stand sane h all are ?_ hw⟩
-  · obtain ⟨rs,ms,m⟩ := List.mem_flatten.mp m
+  · replace m := List.mem_append.mp m
+    rcases m with m | m
+    rotate_left
+    · split at m
+      · cases m
+      · next old => exact etched_reads (fixed (by simpa using old)) m
+    obtain ⟨rs,ms,m⟩ := List.mem_flatten.mp m
     obtain ⟨t,_,ht⟩ := mapM_mem hr ms
     unfold Leaf.read at ht
     split at ht
@@ -964,9 +1030,9 @@ def Leaf.glimpse (P : Package) (l : Leaf) : Lowered :=
   let known (t : W) : List Read := match l.read P [0] t with
     | .ok rs => rs.filter (·.epoch = 0)
     | _ => []
-  ⟨parts.flatMap known,parts.filterMap (l.compare P [0]),l.fields (l.known P [0] parts),[],P.words,[]⟩
+  ⟨parts.flatMap known ++ P.etched [0] parts,parts.filterMap (l.compare P [0]),l.fields (l.known P [0] parts),[],P.words,[]⟩
 
-theorem glimpse_holds (sane : P.sane = true) (h : l.Placed P σ s) (typed : Sized P s) : (l.glimpse P).Holds σ s := by
+theorem glimpse_holds (sane : P.sane = true) (h : l.Placed P σ s) (fixed : P.Fixed (σ.buf .code) s) (typed : Sized P s) : (l.glimpse P).Holds σ s := by
   have first : Stored P σ s 0 := h.stands
   have all : Grounded P σ s [0] := fun e m => by cases List.mem_singleton.mp m; exact ⟨first,typed⟩
   have wf : P.layout.WellFormed := by
@@ -977,7 +1043,11 @@ theorem glimpse_holds (sane : P.sane = true) (h : l.Placed P σ s) (typed : Size
     exact sane.1.2)
   refine ⟨fun r m => ?_,fun e m => ?_,fun e m => fields_den h (l.known_are parted h all _) m,
     fun t m => words_small (s := s) wf h.wf first m,nofun⟩
-  · obtain ⟨t,_,ht⟩ := List.mem_flatMap.mp m
+  · replace m := List.mem_append.mp m
+    rcases m with m | m
+    rotate_left
+    · exact etched_reads (fun e me => by cases List.mem_singleton.mp me; exact fixed) m
+    obtain ⟨t,_,ht⟩ := List.mem_flatMap.mp m
     split at ht
     · next rs e =>
       have ⟨m,z⟩ := List.mem_filter.mp ht
@@ -1055,7 +1125,7 @@ def Leaf.Offers (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : L
 
 /-- What the calls that are over leave for a condition. -/
 theorem past_known {f : Spec.Flow} (past : Past P σ f l.past) :
-    ∀ e ∈ l.epochs, e ≠ 0 → Stored P σ s e ∧ Spec.Valid P.spec (σ.tables s e) := by
+    ∀ e ∈ l.epochs, e ≠ 0 → Stored P σ s e ∧ Spec.Valid P.spec (σ.tables s e) ∧ P.Fixed (σ.buf .code) (σ.tables s e) := by
   intro e m nz
   unfold Leaf.epochs at m
   split at m
@@ -1103,14 +1173,17 @@ theorem lowered (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok L) (h
         (P.hold (written σ L.writes (spread (l.tables σ s)))) σ.left) := by
   have first : Stored P σ s 0 := h.stands
   have known := past_known (s := s) past
-  have ⟨eqs,same,stand⟩ := lower_holds sane h.toPlaced (.of_typed h.valid.1) (fun e m => by
+  have ⟨eqs,same,stand⟩ := lower_holds sane h.toPlaced (fun _ e m => by
+    by_cases z : e = 0
+    · rw [z]; exact h.fixed
+    · exact (known e ((List.mem_cons.mp m).resolve_left z) z).2.2) (.of_typed h.valid.1) (fun e m => by
     by_cases z : e = 0
     · rw [z]; exact ⟨first,.of_typed h.valid.1⟩
-    · exact ⟨(known e m z).1,.of_typed (known e m z).2.1⟩) ok
+    · exact ⟨(known e m z).1,.of_typed (known e m z).2.1.1⟩) ok
   refine ⟨eqs,fun e m => ?_,stand⟩
   by_cases z : e = 0
   · rw [z]; exact h.valid
-  · exact (known e (same ▸ m) z).2
+  · exact (known e (same ▸ m) z).2.1
 
 /-- What is claimed of the rest of the specification, after the calls that it has answered. -/
 theorem Passed.whole {Q : Spec.Flow → Prop} {f : Spec.Flow} (past : Past P σ f l.past)
@@ -1352,7 +1425,7 @@ theorem Leaf.owes_of (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok 
       L.Holds σ s → P.Free doors σ s → g.holds σ) : l.Owes P doors g := by
   intro H σ s h free
   have none_ : l.epochs = [] := by unfold Leaf.epochs; rw [ite_eq_left loops]
-  have ⟨eqs,_⟩ := lower_holds sane h.toPlaced (.of_typed h.valid.1) (fun e m => by rw [none_] at m; contradiction) ok
+  have ⟨eqs,_⟩ := lower_holds sane h.toPlaced (fun _ e m => by rw [none_] at m; cases List.mem_singleton.mp m; exact h.fixed) (.of_typed h.valid.1) (fun e m => by rw [none_] at m; contradiction) ok
   have := vc σ s h.wf h.valid h.path eqs free
   cases g with
   | window => unfold Leaf.loops at loops; rw [owed] at loops; contradiction

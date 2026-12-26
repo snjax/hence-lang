@@ -1,6 +1,6 @@
 import Hence.Core.Exec.Run
 import Hence.Core.Exec.Statement
-import Hence.Core.Spec.Keyed
+import Hence.Core.Exec.Holes
 import Hence.Core.Sound.Machine
 
 /-! From verified leaves to the statement about one entry. -/
@@ -10,7 +10,8 @@ open EVM World World.Execution
 /-- The invariant between calls. Every stored word is a machine word. -/
 structure Package.Ready (P : Package) [Hash] (asked : List EVM.Bytes) (a : Address) (j : State)
     (s : Spec.State) (left : Nat → Nat := fun _ => 0) : Prop where
-  code : j.ledger.code a = P.runtime
+  code : P.Image (j.ledger.code a)
+  fixed : P.Fixed (j.ledger.code a) s
   stands : P.Stands asked a j s left
   valid : Spec.Valid P.spec s
   keyed : Spec.Keyed P.spec s
@@ -66,6 +67,7 @@ structure Leaf.Placed (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.S
 structure Leaf.Assumes (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop extends
     l.Placed P σ s where
   valid : Spec.Valid P.spec s
+  fixed : P.Fixed (σ.buf .code) s
 
 def Leaf.Good (P : Package) (l : Leaf) : Prop :=
   ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → l.Fulfills P σ s
@@ -101,7 +103,7 @@ theorem entry_wf [H : Hash] (ready : P.Ready asked a j s left) (phys : Physical 
     | data => exact Nat.lt_trans phys.data (by decide)
     | code =>
       change (j.ledger.code f.codeAt).length < modulus
-      rw [phys.code,ready.code]; exact size
+      rw [phys.code,ready.code.1]; exact size
     | reply => exact Nat.two_pow_pos 256
   · change j.ledger.state.current f.owner k < _
     rw [phys.owner]; exact ready.words k h
@@ -134,7 +136,7 @@ theorem after_nil (g : Spec.Flow) : g.after [] = some g := by cases g <;> rfl
 /-- One entry through one route. -/
 theorem entry_sound (ready : P.Ready asked a j s left) (phys : Physical a f) (funds : f.value ≤ j.ledger.balance a)
     (ether : Sound.supply j.ledger.balance < modulus)
-    (size : P.runtime.length < modulus) (typed : P.spec.keyed = true) {c : Code} (closed : c.outside = none) (uncut : c.cuts = []) (img : c.For P.runtime)
+    (size : P.runtime.length < modulus) (housed : P.housed = true) {c : Code} (closed : c.outside = none) (uncut : c.cuts = []) (img : c.For (j.ledger.code a))
     (hashes : ∀ b ∈ Storage.hashed j (start j f), b ∈ asked)
     (safe : ¬ Storage.Collides H P.layout.risk asked)
     {r : Route} {n : Nat} {ls : List Leaf} (run_ : exec c n r.start = .ok ls)
@@ -146,8 +148,8 @@ theorem entry_sound (ready : P.Ready asked a j s left) (phys : Physical a f) (fu
   have native : World.Calls.precompile f.codeAt = false := by rw [phys.code]; exact phys.native
   have open_ : run j f = eval j (start j f) := by
     unfold Execution.run; rw [ite_eq_right (by rw [native]; decide)]; rfl
-  have image_ : Execution.image (start j f) = P.runtime := by
-    change j.ledger.code f.codeAt = _; rw [phys.code,ready.code]
+  have image_ : Execution.image (start j f) = j.ledger.code a := by
+    change j.ledger.code f.codeAt = _; rw [phys.code]
   obtain ⟨σ,ag,wf',l,mem,holds,ends⟩ := exec_sound closed uncut run_ wf route (Nat.succ_pos 0)
     (by rw [image_]; exact img) (entry_rep r) j hashes
   have frame : σ.frame = f := ag.frame
@@ -159,7 +161,8 @@ theorem entry_sound (ready : P.Ready asked a j s left) (phys : Physical a f) (fu
   obtain ⟨⟨ep,out⟩,tw⟩ := shape
   have assume (x : ∀ b ∈ l.state.asks, b.bytes σ ∈ σ.asked) : l.Assumes P σ s :=
     ⟨⟨wf',holds,x,by rw [asks]; exact safe,
-     by rw [asks,frame,base,phys.owner,rests]; exact ready.stands,by rw [base]; exact ready.tick⟩,ready.valid⟩
+     by rw [asks,frame,base,phys.owner,rests]; exact ready.stands,by rw [base]; exact ready.tick⟩,ready.valid,
+     by change P.Fixed (σ.base.ledger.code σ.frame.codeAt) s; rw [base,frame,phys.code]; exact ready.fixed⟩
   cases ends with
   | short o low =>
     exact ⟨_,s,open_.trans o,.short (Nat.lt_of_lt_of_le (frame ▸ low)
@@ -210,12 +213,14 @@ theorem entry_sound (ready : P.Ready asked a j s left) (phys : Physical a f) (fu
       · intro l h
         change Storage.Represents _ _ (q.journal.ledger.state.current f.owner) _ _
         rw [cur]; exact store.trade (by have := ready.stands; rwa [← phys.owner] at this) h
-      · have good : Spec.Proper P.spec r.state := by
-          have := Spec.enter_holds typed (phys.real funds ether) ⟨ready.valid,ready.keyed⟩ (Abi.input P.spec f.data)
+      · have good : P.Right (j.ledger.code a) r.state := by
+          have := P.right_enter housed (phys.real funds ether) ⟨⟨ready.valid,ready.keyed⟩,ready.fixed⟩ (Abi.input P.spec f.data)
           rw [flow] at this; exact this
-        refine ⟨?_,?_,good.1,good.2,?_,?_,fun x other => ?_,?_⟩
-        · change q.journal.ledger.code a = _
+        refine ⟨?_,?_,?_,good.1.1,good.1.2,?_,?_,fun x other => ?_,?_⟩
+        · change P.Image (q.journal.ledger.code a)
           rw [code]; exact ready.code
+        · change P.Fixed (q.journal.ledger.code a) r.state
+          rw [code]; exact good.2
         · change Storage.Represents _ _ (q.journal.ledger.state.current a) _ _
           rw [← phys.owner,cur]; exact store
         · intro x small

@@ -237,29 +237,43 @@ theorem W.floor_den (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) {w : W} {x
     rw [mask,Nat.and_comm]; exact and_floor (W.den_lt wf _)
   · contradiction
 
+/-- `a + p ≤ b + q` for the pair `(p,q)`, where the intervals or the rounding of a length show it. -/
+def nearStart (path : List Fact) (a : Option W) (b : W) : Nat × Nat :=
+  let far := (foot path (some b),peak path a)
+  match b.floor path with
+  | some (r,c) => if r = a ∧ foot path (some b) + 31 ≤ peak path a + c then (c,31) else far
+  | none => far
+
+/-- The pair that says more. -/
+def ahead (x y : Nat × Nat) : Nat × Nat := if x.1 + y.2 < y.1 + x.2 then y else x
+
+/-- The same for a sum: if one summand is far enough, then so is the sum. Room after room, compilers add up the lengths this way. -/
+def sumStart (path : List Fact) (a : Option W) : W → Nat × Nat
+  | .bin .add u v =>
+    if some (.bin .add u v) = a then (0,0) else
+    let near := nearStart path a (.bin .add u v)
+    if peak path (some u) + peak path (some v) < modulus then
+      let x := sumStart path a u
+      let y := sumStart path a v
+      ahead near (ahead (x.1 + foot path (some v),x.2) (y.1 + foot path (some u),y.2))
+    else near
+  | w => if some w = a then (0,0) else nearStart path a w
+
 /-- `a + p ≤ b + q` for the pair `(p,q)`. -/
 def headStart (path : List Fact) (a b : Option W) : Nat × Nat :=
-  if a = b then (0,0) else
-  let far := (foot path b,peak path a)
-  match b with
-  | none => far
-  | some w => match w.floor path with
-    | some (r,c) => if r = a ∧ foot path b + 31 ≤ peak path a + c then (c,31) else far
-    | none => far
+  match a, b with
+  | none, _ => (foot path b,0)
+  | some _, none => (0,peak path a)
+  | some _, some w => sumStart path a w
 
-theorem headStart_le (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (a b : Option W) :
-    rootDen ρ a + (headStart path a b).1 ≤ rootDen ρ b + (headStart path a b).2 := by
-  have far : rootDen ρ a + foot path b ≤ rootDen ρ b + peak path a := by
-    have := foot_le wf holds b
+theorem nearStart_le (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (a : Option W) (b : W) :
+    rootDen ρ a + (nearStart path a b).1 ≤ b.den ρ + (nearStart path a b).2 := by
+  have far : rootDen ρ a + foot path (some b) ≤ b.den ρ + peak path a := by
+    have : foot path (some b) ≤ b.den ρ := foot_le wf holds (some b)
     have := peak_le wf holds a
     omega
-  unfold headStart
-  split
-  · next e => subst e; exact Nat.le_refl _
+  unfold nearStart
   dsimp only
-  split
-  · exact far
-  next w _ =>
   split
   · next r c e =>
     split
@@ -269,6 +283,40 @@ theorem headStart_le (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (a b : Op
       rw [← same.1]; dsimp only at this ⊢; exact this
     · exact far
   · exact far
+
+theorem ahead_le {k n : Nat} {x y : Nat × Nat} (h : k + x.1 ≤ n + x.2) (h' : k + y.1 ≤ n + y.2) :
+    k + (ahead x y).1 ≤ n + (ahead x y).2 := by
+  unfold ahead; split <;> assumption
+
+theorem sumStart_le (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (a : Option W) (b : W) :
+    rootDen ρ a + (sumStart path a b).1 ≤ b.den ρ + (sumStart path a b).2 := by
+  fun_induction sumStart path a b with
+  | case1 u v e => subst e; exact Nat.le_refl _
+  | case2 u v _ near small x y hu hv =>
+    have eq : (W.bin .add u v).den ρ = u.den ρ + v.den ρ := by
+      have hu : u.den ρ ≤ _ := peak_le wf holds (some u)
+      have hv : v.den ρ ≤ _ := peak_le wf holds (some v)
+      simp only [W.den,Bin.eval]
+      exact Nat.mod_eq_of_lt (by omega)
+    have fu : foot path (some u) ≤ u.den ρ := foot_le wf holds (some u)
+    have fv : foot path (some v) ≤ v.den ρ := foot_le wf holds (some v)
+    refine ahead_le (nearStart_le wf holds a _) ?_
+    rw [eq]
+    refine ahead_le ?_ ?_
+    · change _ + ((sumStart path a u).1 + _) ≤ _ + (sumStart path a u).2; omega
+    · change _ + ((sumStart path a v).1 + _) ≤ _ + (sumStart path a v).2; omega
+  | case3 u v => exact nearStart_le wf holds a _
+  | case4 w _ e => subst e; exact Nat.le_refl _
+  | case5 w => exact nearStart_le wf holds a _
+
+theorem headStart_le (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (a b : Option W) :
+    rootDen ρ a + (headStart path a b).1 ≤ rootDen ρ b + (headStart path a b).2 := by
+  cases a with
+  | none => have := foot_le wf holds b; simp only [headStart,rootDen] at this ⊢; omega
+  | some a =>
+    cases b with
+    | none => have := peak_le wf holds (some a); simp only [headStart,rootDen] at this ⊢; omega
+    | some b => exact sumStart_le wf holds _ b
 
 /-! ### Reading and writing -/
 
@@ -283,9 +331,14 @@ def Space.end_ (sp : Space) : MemPos := lastPos sp.mem sp.high
 
 def Space.Is (ρ : Val) (sp : Space) (b : Bytes) : Prop := Lay ρ sp.mem sp.high sp.loose b
 
+/-- These bytes stand before the end of one of the parts. -/
+def covered (m : Mem) (x : MemPos) (n : Nat) : List Room → Bool
+  | [] => x.1 = none ∧ x.2 + n ≤ m.size
+  | r :: rs => (x.1 = r.root ∧ x.2 + n ≤ r.lit + r.mem.size) || covered m x n rs
+
 /-- What an access to `n` bytes adds to the price of the memory, at most. -/
 def Space.rise (path : List Fact) (sp : Space) (x : MemPos) (n : Nat) : Nat :=
-  if n = 0 then 0 else memCost (peak path x.1 + x.2 + n) - memCost (foot path sp.end_.1 + sp.end_.2)
+  if n = 0 ∨ covered sp.mem x n sp.high then 0 else memCost (peak path x.1 + x.2 + n) - memCost (foot path sp.end_.1 + sp.end_.2)
 
 /-- Bytes of a copied buffer. -/
 def Room.copied (path : List Fact) (r : Room) (g n : Nat) : Option Mem :=
@@ -1000,12 +1053,28 @@ theorem memCost_mono {a b : Nat} (h : a ≤ b) : memCost a ≤ memCost b := by
   have := Nat.div_le_div_right (c := 512) (Nat.pow_le_pow_left w 2)
   omega
 
+theorem covered_le {m : Mem} {b : Bytes} {hs : List Room} (h : Rooms ρ m b hs) {x : MemPos} {n : Nat}
+    (e : covered m x n hs = true) : placeDen ρ x + n ≤ placeDen ρ (lastPos m hs) := by
+  induction hs with
+  | nil =>
+    simp only [covered,decide_eq_true_eq] at e
+    unfold placeDen; rw [e.1]; simp only [lastPos]; omega
+  | cons r rs ih =>
+    simp only [covered,Bool.or_eq_true,decide_eq_true_eq] at e
+    rcases e with e | e
+    · unfold placeDen; rw [e.1]; simp only [lastPos]; omega
+    · have := ending_le h; have := ih h.1 e; omega
+
 theorem Space.rise_le (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) {sp : Space} {b : Bytes} (h : sp.Is ρ b)
     (x : MemPos) {n k : Nat} (le : n ≤ k) : expand b (placeDen ρ x) n ≤ sp.rise path x k := by
   unfold expand Space.rise
   split
   · exact Nat.zero_le _
-  rw [ite_eq_right (by omega)]
+  split
+  · next none_ some_ =>
+    have inside := covered_le h.rooms (some_.resolve_left (by omega))
+    have := memCost_mono (show placeDen ρ x + n ≤ b.length from Nat.le_trans (by omega) h.size)
+    omega
   have a := peak_le wf holds x.1
   have b_ := foot_le wf holds sp.end_.1
   have size := h.size

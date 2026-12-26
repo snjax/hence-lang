@@ -397,7 +397,7 @@ theorem Adopts.made (cert : Certificate cs) (safe : ¬ Collides H (risk cs) aske
   | barred | short | failed => exact absurd rfl made
   | done r flow ready =>
     change (account _ (Talk.mk p (.created q)).after).code ≠ []
-    rw [ready.code]; exact cert.code D adopts.known
+    exact ready.code.solid (cert.code D adopts.known)
 
 /-- Whoever executes an instruction has code. -/
 theorem Proper.living (h : Proper r p) (act : LocalCreate.step p = .next q) : p.journal.ledger.code p.env.owner ≠ [] :=
@@ -957,7 +957,7 @@ theorem Mined.history {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collid
         change k.ledger.code c ≠ []
         rcases List.mem_cons.mp m with e | m
         · cases e
-          rw [show k.ledger.code o.me = C.package.runtime from ready.code]; exact cert.code C known
+          exact ready.code.solid (cert.code C known)
         · have ⟨others,_⟩ := birth_world (cert.alone C known) lawful made
           rw [(others c fun e => old c D m (e ▸ lawful.code)).1]; exact old c D m
     have ⟨l,u,more,full,kept,born⟩ := ih s solid'

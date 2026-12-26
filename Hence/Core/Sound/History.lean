@@ -28,14 +28,14 @@ theorem Package.At.like {x y : Account} {φ : Phase} (h : P.At asked x φ) (code
   cases code
   cases storage
   cases transient
-  exact ⟨h.code,h.words,h.brief,h.quiet,h.keyed,h.phase⟩
+  exact ⟨h.code,h.fixed,h.words,h.brief,h.quiet,h.keyed,h.phase⟩
 
 theorem Package.like_rel {x y : Account} (code : y.code = x.code) (storage : y.storage = x.storage)
     (transient : y.transient = x.transient) (time : y.time = x.time) : (P.rules asked me).Rel x y :=
-  ⟨transient,time,fun φ h => ⟨φ,h.like code storage transient,.refl φ,fun _ => storage⟩⟩
+  ⟨transient,time,code,fun φ h => ⟨φ,h.like code storage transient,.refl φ,fun _ => storage⟩⟩
 
 theorem Package.rel_trans {x y z : Account} : (P.rules asked me).Rel x y → (P.rules asked me).Rel y z →
-    (P.rules asked me).Rel x z := fun ⟨e,t,one⟩ ⟨g,u,two⟩ => ⟨g.trans e,u.trans t,fun φ h => by
+    (P.rules asked me).Rel x z := fun ⟨e,t,c,one⟩ ⟨g,u,d,two⟩ => ⟨g.trans e,u.trans t,d.trans c,fun φ h => by
   obtain ⟨ψ,hψ,a,x⟩ := one φ h
   obtain ⟨χ,hχ,b,y⟩ := two ψ hψ
   refine ⟨χ,hχ,a.trans (t ▸ b),fun z => ?_⟩
@@ -126,7 +126,7 @@ def Deed.Held [Hash] (K : Lore) (asked : List Bytes) : Deed → Prop
 /-- While a contract of ours runs, every contract of the family has its code whenever it calls somebody. -/
 def Deed.Placed [Hash] (K : Lore) : Deed → Prop
   | .visit v => (v.frame.owner,v.contract) ∈ v.ours ∧ (∀ x ∈ v.ours, x.2 ∈ K.cs) ∧
-      ∀ x ∈ v.talks, ∀ t b, x.result = .called t b → ∀ a D, (a,D) ∈ v.ours → t.entry.ledger.code a = D.package.runtime
+      ∀ x ∈ v.talks, ∀ t b, x.result = .called t b → ∀ a D, (a,D) ∈ v.ours → D.package.Image (t.entry.ledger.code a)
   | _ => True
 
 /-- What a contract of ours can learn about its caller or creator is possible in the machine. -/
@@ -163,7 +163,7 @@ structure Fine (K : Lore) (asked : List Bytes) (a : Address) (C : Child) (j : St
 structure Settled (K : Lore) (a : Address) (C : Child) (j : State) : Prop where
   known : C ∈ K.cs
   native : precompile a = false
-  code : j.ledger.code a = C.package.runtime
+  code : C.package.Image (j.ledger.code a)
 
 /-- What holds in every world of a history. While our code runs, its own
     account `but` is left out. -/
@@ -198,7 +198,7 @@ variable {K : Lore} {but : Address → Prop} {r s u : Ours} {i j k : State} {a :
 theorem Rests.rel (h : Rests K asked a C j) (known : C ∈ K.cs) (rel : (C.package.rules asked a).Rel (account a j) (account a k)) :
     Rests K asked a C k := by
   obtain ⟨s,past,at_⟩ := h
-  obtain ⟨ψ,after,later,_⟩ := rel.2.2 _ at_
+  obtain ⟨ψ,after,later,_⟩ := rel.2.2.2 _ at_
   cases later with
   | idle moves =>
     have same : blockTime k = blockTime j := rel.2.1
@@ -207,7 +207,7 @@ theorem Rests.rel (h : Rests K asked a C j) (known : C ∈ K.cs) (rel : (C.packa
 theorem Fine.rel (h : Fine K asked a C j) (rel : (C.package.rules asked a).Rel (account a j) (account a k)) :
     Fine K asked a C k := by
   obtain ⟨φ,at_,past⟩ := h.phase
-  obtain ⟨ψ,after,later,_⟩ := rel.2.2 _ at_
+  obtain ⟨ψ,after,later,_⟩ := rel.2.2.2 _ at_
   refine ⟨h.known,h.native,ψ,after,fun t e => ?_⟩
   subst e
   cases later with
@@ -219,7 +219,7 @@ theorem Rests.fine (h : Rests K asked a C j) (known : C ∈ K.cs) (native : prec
   obtain ⟨s,past,at_⟩ := h
   exact ⟨known,native,_,at_,fun t e => by cases e; exact past⟩
 
-theorem Fine.code (h : Fine K asked a C j) : j.ledger.code a = C.package.runtime := by
+theorem Fine.code (h : Fine K asked a C j) : C.package.Image (j.ledger.code a) := by
   obtain ⟨φ,at_,_⟩ := h.phase
   exact at_.code
 
@@ -228,7 +228,7 @@ theorem Evolves.refl (r : Ours) (j : State) : Evolves K asked but r j r j :=
 
 omit H in
 theorem Settled.keep (h : Settled K a C j) (same : k.ledger.code a = j.ledger.code a) : Settled K a C k :=
-  ⟨h.known,h.native,same.trans h.code⟩
+  ⟨h.known,h.native,by rw [same]; exact h.code⟩
 
 theorem Evolves.trans (a : Evolves K asked but r i s j) (b : Evolves K asked but s j u k) :
     Evolves K asked but r i u k := by
@@ -529,7 +529,7 @@ structure Stands (K : Lore) (asked : List Bytes) (C : Child) (j : State) (f : Fr
   fair : K.In f.owner C → Fairly f.owner (C.package.rules asked f.owner) ws
   served : K.In f.owner C → C.package.Served ws
   /-- Outside of the group only this is known about the path. -/
-  within : ¬ K.In f.owner C → Within C.package.runtime p
+  within : ¬ K.In f.owner C → Within p
   fit : Fit p
   owner : p.env.owner = f.owner
   code : p.env.codeAt = f.owner
@@ -633,7 +633,7 @@ theorem Passed.create {o : Order} (cert : Certificate K.cs) (safe : ¬ Collides 
       intro e
       subst e
       have fine := went.good.solid _ D h
-      exact cert.code D fine.known (fine.code.symm.trans step.lawful.code)
+      exact fine.code.solid (cert.code D fine.known) step.lawful.code
     have ⟨_,⟨_,_,_,args⟩,flow⟩ := Abi.create_done flow
     have new : K.From o.me C = none := Classical.byContradiction fun h => apart _ C (went.good.there _ C h) rfl
     have rests : Rests K asked o.me C k :=
@@ -734,7 +734,7 @@ theorem Seen.lost (cert : Certificate K.cs) (act : Lost r p) : Seen K asked j r 
 /-- What the scan of the bytes is needed for. -/
 def Loose (K : Lore) : Prop := ∀ a, ∀ C ∈ K.cs, ¬ K.In a C → C.package.contained = true
 
-theorem Stands.image (here : Stands K asked C j f φ ws r p) : image p = C.package.runtime := by
+theorem Stands.image (here : Stands K asked C j f φ ws r p) : C.package.Image (image p) := by
   unfold World.Execution.image
   rw [here.code]; exact (here.good.solid _ C here.mem).code
 
@@ -745,7 +745,7 @@ theorem Stands.step (cert : Certificate K.cs) (loose : Loose K) (here : Stands K
       Evolves K asked (· = f.owner) r p.journal r q.journal ∧ Quiet f.readOnly r p.journal q.journal := by
   have solid (a D) (h : (a,D) ∈ r) : p.journal.ledger.code a ≠ [] := by
     have fine := here.good.solid a D h
-    rw [fine.code]; exact cert.code D fine.known
+    exact fine.code.solid (cert.code D fine.known)
   have ev : Evolves K asked (· = f.owner) r p.journal r q.journal :=
     .same (fun a D h ne => same_alike (top_foreign (here.apart ne) (solid a D h) act).1)
       (fun a D h => top_code act (solid a D h)) (top_warm act) (fun _ h => by rw [top_code act h]; exact h)
@@ -755,7 +755,7 @@ theorem Stands.step (cert : Certificate K.cs) (loose : Loose K) (here : Stands K
     have := Path.next act asks (.here q)
     rwa [List.append_nil] at this
   refine ⟨⟨fun g => (here.path g).trans path,fun g v m t b e => ?_,served,
-    fun g => (here.within g).next (loose _ C (here.good.solid _ C here.mem).known g) act,top_fit here.fit act,stays.1.trans here.owner,
+    fun g => (here.within g).next act,top_fit here.fit act,stays.1.trans here.owner,
     stays.2.trans here.code,fun ro => (still_next (here.static ro) act).1,here.mem,(top_time act).trans here.time,
     here.good.evolve ev here.good.one (top_sized act here.good.sized)⟩,?_,ev,fun ro a D _ => ?_⟩
   · rcases List.mem_append.mp m with m | m
@@ -805,7 +805,7 @@ theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collid
     have fresh (a E) (h : (a,E) ∈ r) : a ≠ (Talk.mk p (.created q)).fresh := by
       intro e
       have fine := here.good.solid a E h
-      exact cert.code E fine.known (fine.code.symm.trans (e ▸ empty))
+      exact fine.code.solid (cert.code E fine.known) (e ▸ empty)
     have native : precompile (Talk.mk p (.created q)).fresh = false :=
       Bool.eq_false_iff.mpr fun h => ours.odd (.inr h)
     have rests : Rests K asked (Talk.mk p (.created q)).fresh D q.journal := by
@@ -948,7 +948,7 @@ theorem Seen.call (loose : Loose K) (runtime : ∀ C ∈ K.cs, Frames C.package)
       · exact here.fair g v m t' b' e
       · rw [List.mem_singleton.mp m] at e
         cases e; exact fair g
-    · refine (here.within g).resume (loose _ C known g) act ?_
+    · refine (here.within g).resume act ?_
       unfold World.Execution.image
       rw [code]
       have := ev.codes _ C here.mem
@@ -1002,10 +1002,12 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
         obtain ⟨x,past⟩ := start_ g
         have ⟨t,e⟩ := x.rests rests
         exact ⟨t,K.reached (past t e),e ▸ x⟩⟩
-  have within (g : ¬ K.In f.owner C) : Within C.package.runtime (start j f) := by
-    refine ⟨?_,Coverage.first (loose _ C solid.known g)⟩
-    change j.ledger.code f.codeAt = _
-    rw [code]; exact solid.code
+  have within (g : ¬ K.In f.owner C) : Within (start j f) := by
+    have : Coverage.alive ownOpcode 0 true (image (start j f)) = true := by
+      refine C.package.contained_image (loose _ C solid.known g) ?_
+      change C.package.Image (j.ledger.code f.codeAt)
+      rw [code]; exact solid.code
+    exact ⟨this,this⟩
   have bound (g : K.In f.owner C) := honors _ (List.mem_append_right _ (List.mem_singleton.mpr rfl)) g
   obtain ⟨met,spoken,rfl,q,e,left,fin,stop,rfl,cheap,ev,quiet⟩ := run solid.known
     (fun g => ⟨entry g φ (start_ g).1,(start_ g).2⟩)
@@ -1038,7 +1040,7 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
   have rel (g : K.In f.owner C) :
       (C.package.rules asked f.owner).Rel (account f.owner j) (account f.owner (close j q e left).pending) := by
     obtain ⟨_,first,_⟩ := acts g φ (start_ g).1
-    refine ⟨(first.later rfl (funds C mem) sane).2.2,?_,fun φ at_ => ?_⟩
+    refine ⟨(first.later rfl (funds C mem) sane).2.2.1,?_,(first.later rfl (funds C mem) sane).2.2.2,fun φ at_ => ?_⟩
     · change blockTime (if e.success then q.journal else j) = blockTime j
       split
       · exact ev.time
@@ -1332,7 +1334,7 @@ theorem Certificate.nested (cert : Certificate cs) {before : List Bytes} {F : Or
   | rests s at_ => exact .inl ⟨s,at_⟩
   | within v there contract owner p t b made inside =>
     refine .inr ⟨v,p,t,b,there,contract,owner,made,fun φ at_ => ?_⟩
-    have ⟨ψ,after,later,_⟩ := inside.2.2 φ at_
+    have ⟨ψ,after,later,_⟩ := inside.2.2.2 φ at_
     exact ⟨ψ,after,later⟩
 
 end

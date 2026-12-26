@@ -1,6 +1,7 @@
 import Hence.Core.Exec.Statement
 import Hence.Core.Spec.Computed
 import Hence.Core.Spec.Keys
+import Hence.Core.Spec.Leaves
 
 /-! Where the fields of a specification are in the storage, as computed from the package. -/
 namespace Hence.Core
@@ -97,9 +98,16 @@ def Package.apart (P : Package) (x y : String × Place) : Bool :=
   x.2.entry != y.2.entry || x.2.field != y.2.field ||
     x.2.shift + P.room x.1 x.2 ≤ y.2.shift || y.2.shift + P.room y.1 y.2 ≤ x.2.shift
 
-/-- The invariant determines a table without keys from others that have cells and no keys. -/
+/-- The table is a single value, and a word of the code holds it. -/
+def Package.graven (P : Package) (t : Spec.Table) : Bool :=
+  t.keys.isEmpty && t.value.pieces == [.whole] && P.holes.any fun h => h.field == t.name && h.part == .whole
+
+/-- No method writes a field that stands in the code. -/
+def Package.engraved (P : Package) : Bool := P.holes.all fun h => P.spec.fixed h.field
+
+/-- The invariant determines a table without keys from others that have cells and no keys, or stand in the code. -/
 def Package.fixes (P : Package) (t : Spec.Table) (i : Spec.Invariant) : Bool :=
-  i.rule.fixes t.name fun T => T != t.name && P.spec.tables.any fun u => u.name == T && u.keys.isEmpty && P.placed u
+  i.rule.fixes t.name fun T => T != t.name && P.spec.tables.any fun u => u.name == T && u.keys.isEmpty && (P.placed u || P.graven u)
 
 /-- A table without keys that some invariant determines from others. -/
 def Package.computed (P : Package) (t : Spec.Table) : Bool :=
@@ -149,16 +157,21 @@ def Package.housed (P : Package) : Bool :=
 
 theorem Package.housed_keyed {P : Package} (ok : P.housed = true) : P.spec.keyed = true := by
   simp only [Package.housed,Bool.and_eq_true] at ok
-  exact ok.2.1.1
+  exact ok.2.1.1.1
 
 theorem Package.housed_owns {P : Package} (ok : P.housed = true) {T : String} {p : Place} (here : (T,p) ∈ P.places) :
     P.owns T p = true := by
+  simp only [Package.housed,Bool.and_eq_true] at ok
+  exact List.all_eq_true.mp ok.2.1.1.2 _ here
+
+theorem Package.housed_engraved {P : Package} (ok : P.housed = true) {h : Hole} (here : h ∈ P.holes) :
+    P.spec.fixed h.field = true := by
   simp only [Package.housed,Bool.and_eq_true] at ok
   exact List.all_eq_true.mp ok.2.1.2 _ here
 
 /-- The tables without cells, with the invariant that determines each. -/
 def Package.unplaced (P : Package) : List (String × Spec.Invariant) :=
-  (P.spec.tables.filter fun t => !P.placed t).filterMap fun t => (P.spec.invariants.find? (P.fixes t)).map (t.name,·)
+  (P.spec.tables.filter fun t => !P.placed t && !P.graven t).filterMap fun t => (P.spec.invariants.find? (P.fixes t)).map (t.name,·)
 
 /-- The tables without cells, with the value that the invariant gives them. -/
 def Package.recipes (P : Package) : List (String × Spec.Expr) :=

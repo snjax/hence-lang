@@ -214,8 +214,9 @@ def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List
         | .ok ls => .ok (s.begs law args :: ls)
       else .error s!"pc {s.pc}: scope of a call"
     | .go cost guard t =>
-      if t.stack.length ≤ 1024 ∧ cost ≤ dearest then walk c n false hs (s.charge cost guard t).tidy
-      else .error s!"pc {s.pc}: {if dearest < cost then tooDear else "stack limit"}"
+      -- the price at a computed place holds for the longest answer that somebody can give, and most are short
+      if t.stack.length ≤ 1024 ∧ (cost ≤ dearest ∨ t.flat = false) then walk c n false hs (s.charge cost guard t).tidy
+      else .error s!"pc {s.pc}: {if t.stack.length ≤ 1024 then tooDear else "stack limit"}"
 
 def exec (c : Code) (n : Nat) (s : Sym) : Except String (List Leaf) := walk c n false [] s
 

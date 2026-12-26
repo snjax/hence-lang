@@ -417,9 +417,9 @@ def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Ex
   for (n,type,value) in ← onceForAll k name do theorem_ n type value
   return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[], needs, helps, aided}
 
-/-- The places of the tables, if the contract stores strings or this method receives some. -/
-private def Session.texts (s : Session) (inputs : List Spec.Slot) : Option (List (String × Place)) :=
-  if s.P.places.any (·.2.part != .whole) || inputs.any (·.wire == .string) then some s.P.places else none
+/-- The parts of the tables, if the contract stores strings or this method receives some. -/
+private def Session.texts (s : Session) (inputs : List Spec.Slot) : Option (List (String × Piece)) :=
+  if s.P.parts.any (·.2 != .whole) || inputs.any (·.wire == .string) then some s.P.parts else none
 
 /-- The places of long strings with the number of words behind the hash of each. -/
 private def Session.behind (s : Session) : List (String × Place × Nat) :=
@@ -540,8 +540,8 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     (leaves : List Exec.Leaf) (doors : List Nat) (claim : Nat) (extra : Nat)
     (bad : Exec.Leaf → Option String) (condition : Expr → Expr → MetaM Expr)
     (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit))
-    (known : Option (Name → Name → Exec.Leaf → Known) := none) (common : Array Common := #[]) (before : List Exec.Leaf := []) :
-    TermElabM (Expr × Expr) := do
+    (known : Option (Name → Name → Exec.Leaf → Known) := none) (common : Array Common := #[]) (before : List Exec.Leaf := [])
+    (tables : Exec.Leaf → Except String Exec.Lowered := fun l => l.lower s.P) : TermElabM (Expr × Expr) := do
   let filter := hence.core.only.get (← getOptions)
   let basis := fun t => mkApp (.const ``Exec.Basis.table []) t
   let excluded := fun t => mkApp (.const ``Exec.Basis.barred []) t
@@ -570,7 +570,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     let mut table : Option Expr := none
     let mut seen : Option Expr := none
     unless locked && debts.isEmpty do
-      match l.lower s.P with
+      match tables l with
       | .error e =>
         if debts.isEmpty && known.isSome then
           seen := some (← define (tag "glimpse") (.const ``Exec.Lowered []) (toExpr (l.glimpse s.P)))
@@ -780,7 +780,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
     unless s.P.houses l do
       s.owe {reason := "layout", method := none, path := "", pc := 0, goal := s!"every value of {l.table} has a place in the storage"}
         m!"the layout has no place for some keys of {l.table}"
-  let code := if calls then s.code.cutting s.cuts else Exec.Code.ofBytes s.P.runtime
+  let code := if calls then s.code.cutting s.cuts else s.P.text
   let bad := fun (doors : List Nat) (l : Exec.Leaf) =>
     if calls then
       if l.minds s.P doors then none
@@ -811,7 +811,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
   let before ← if since.isEmpty then pure #[] else do
     unless hexOk since do throwError "hence.core.since is no hexadecimal number"
     let old := Core.hex since
-    let old := if calls then {s.P with runtime := old}.code.cutting s.cuts else Exec.Code.ofBytes old
+    let old := if calls then {s.P with runtime := old}.code.cutting s.cuts else {s.P with runtime := old}.text
     pure (ways.map fun (w,_) => match Exec.listed old fuel (s.start w) with | .ok ls => ls | .error _ => []).toArray
   let common ← s.common code ways walked before
   -- Methods first. Other calldata can run into a faulty method, which should be named.
@@ -944,6 +944,8 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
       (fun leaf low l => some fun g => do
         if l.kind == .returned && !l.carries s.P code then
           throwError "on this path the constructor does not return the runtime. Whether a deployment can take it was not examined"
+        if l.kind == .returned && !l.agrees s.P then
+          throwError "on this path the constructor returns code in which one field has different values, or part of a word"
         founding {
           package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
           flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true, computed := s.P.recipes

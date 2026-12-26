@@ -36,7 +36,7 @@ theorem missing : ¬ (package []).Determined := fun h => by
     rcases List.mem_cons.mp m with rfl | m
     · rfl
     · rw [List.mem_singleton.mp m]; rfl
-  have same := @h Hash.keccak _ _ _ _ _ (stands 0) (valid 0) (stands 1) (valid 1) _ (List.mem_cons_of_mem _ List.mem_cons_self) [] trivial
+  have same := @h Hash.keccak _ _ _ [] _ _ (stands 0) (Package.fixed_none rfl _ _) (valid 0) (stands 1) (Package.fixed_none rfl _ _) (valid 1) _ (List.mem_cons_of_mem _ List.mem_cons_self) [] trivial
   exact absurd same (by decide)
 
 def equation (b : Expr) : Expr := .op .eq (.op .add (.read "a" []) b) (.lit 100)

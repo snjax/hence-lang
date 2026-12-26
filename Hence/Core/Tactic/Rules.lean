@@ -110,6 +110,15 @@ theorem test_mul' {m a b : Nat} (hb : b < m) : (a*b%m/a = b) = ((a = 0 → b = 0
     · exact .inl z
     · exact .inr ⟨fun e => absurd e z,h.resolve_left z⟩⟩
 
+/-- The other overflow test of a product compares a factor with a quotient. A divisor that is zero needs no case of its own. -/
+@[word_simp] theorem test_quotient {n a b : Nat} : (a = 0 ∨ b ≤ n/a) = (b*a ≤ n) := by
+  rcases Nat.eq_zero_or_pos a with z | pos
+  · simp [z]
+  · rw [Nat.le_div_iff_mul_le pos]; exact propext ⟨fun h => h.resolve_left (by omega),.inr⟩
+@[word_simp] theorem test_quotient' {n a b : Nat} : (¬a = 0 ∧ n/a < b) = (n < b*a) := by
+  have e := congrArg Not (test_quotient (n := n) (a := a) (b := b))
+  rwa [not_or,Nat.not_le,Nat.not_le] at e
+
 /-! ### Limbs. A number `N` is held as `N%m`, `N/m%m`, `N/m/m%m` and so on. -/
 
 @[word_simp] theorem lex_lt {m a b : Nat} (pos : 0 < m) :

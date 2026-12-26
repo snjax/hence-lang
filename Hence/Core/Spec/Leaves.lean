@@ -179,4 +179,23 @@ theorem Method.same {m : Method} (omits : m.body.spares T = true) (s : State) (a
         (fun _ m => absurd m List.not_mem_nil)
 
 end Spec
+/-- No method writes the table, and neither does `receive`. The constructor may write it. -/
+def Spec.fixed (p : Spec) (T : String) : Bool :=
+  p.methods.all (·.body.spares T) && p.receive.all (·.body.spares T)
+
+/-- An entry never changes a fixed table, neither before a call with a window nor at its end. -/
+theorem Spec.fixed_leaves {p : Spec} {T : String} (h : p.fixed T = true) (s : Spec.State) (c : Spec.Ctx) (i : Spec.Input) :
+    (p.enter s c i).Leaves T s := by
+  simp only [Spec.fixed,Bool.and_eq_true,List.all_eq_true] at h
+  cases i with
+  | invalid => trivial
+  | plain =>
+    unfold Spec.enter; dsimp only; split
+    · next m e => exact Spec.Method.same (by have := h.2; rw [e] at this; exact this) s []
+    · trivial
+  | method sig args =>
+    unfold Spec.enter; dsimp only; split
+    · next m e => exact Spec.Method.same (h.1 m (List.mem_of_find?_eq_some e)) s args
+    · trivial
+
 end Hence.Core

@@ -662,6 +662,26 @@ theorem copy_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) {b : Buf} {s
       · exact pin_sound
     · exact pin_sound
 
+theorem etch_den (c : Code) (o k : Nat) : (c.etch o k).den ρ = slice (ρ.buf .code) o k := by
+  have inside : ∀ h ∈ c.holes.filter fun h => o ≤ h ∧ h+32 ≤ o+k, o ≤ h ∧ h+32 ≤ o+k := fun h m => of_decide_eq_true (List.mem_filter.mp m).2
+  unfold Code.etch
+  generalize (c.holes.filter fun h => o ≤ h ∧ h+32 ≤ o+k) = hs at inside
+  induction hs with
+  | nil => exact mem_one _ _ _ _
+  | cons h hs ih =>
+    have ⟨low,high⟩ := inside h List.mem_cons_self
+    have there : Mem.den ρ [⟨.word (.word .code h),0,32⟩] = slice (slice (ρ.buf .code) o k) (h-o) 32 := by
+      have whole : Mem.den ρ [⟨.word (.word .code h),0,32⟩] = write 32 (W.den ρ (.word .code h)) := by
+        simp only [Mem.den,List.flatMap_cons,List.flatMap_nil,List.append_nil,Chunk.den,Src.den]
+        rw [write_part _ (by decide)]; simp
+      rw [whole,W.den,← read_slice,write_read _ _ (slice_length _ _ _)]
+      refine slice_ext (slice_length _ _ _) (slice_length _ _ _) fun i lt => ?_
+      rw [slice_get,slice_get,slice_get,ite_eq_left lt,ite_eq_left lt,ite_eq_left (by omega),show o+(h-o+i) = h+i by omega]
+      cases (ρ.buf .code)[h+i]? <;> rfl
+    rw [List.foldr_cons,Mem.put_den,ih fun h m => inside h (List.mem_cons_of_mem _ m),there,put_same _ _ _ (by decide),
+      extend_eq (by decide),slice_length,show h-o+32-k = 0 by omega]
+    simp
+
 theorem code_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (img : c.For (Execution.image p))
     {d o k : W} {r : List W} (st : s.stack = d :: o :: k :: r)
     (act : ∀ {a b c : Nat} {r : List Nat}, p.cpu.stack = a :: b :: c :: r →
@@ -684,6 +704,11 @@ theorem code_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (img : c.For
         have lt : read z ((Execution.image p).drop y) < modulus := Nat.lt_of_lt_of_le (read_lt _ _)
           (Nat.pow_le_pow_right (by decide) small : 256^z ≤ 256^32)
         rw [Nat.mod_eq_of_lt lt,← read_slice,write_read _ _ (slice_length _ _ _)]
+      exact lay_sound h wf path (by omega) (by rw [Mem.size_den ρ,what,slice_length]; exact act) (by rw [what])
+    split
+    · have act := act stk
+      rw [W.count_den wf path hy,W.count_den wf path hz] at act
+      have what := (etch_den (ρ := ρ) c y z).trans (congrArg (slice · y z) h.image.symm)
       exact lay_sound h wf path (by omega) (by rw [Mem.size_den ρ,what,slice_length]; exact act) (by rw [what])
     · exact copy_sound h wf path h.image st act
   · exact copy_sound h wf path h.image st act
