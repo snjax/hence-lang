@@ -161,10 +161,11 @@ private theorem one_by_one {j : ι} {i₀ : Nat} {balance : (M j).State → Addr
       simp only [caused,e,decide_false,Bool.false_eq_true,ite_false,Int.zero_add]
       exact ih after xs asks len calls to
 
-theorem Turns.gain {i j : ι} (ne : i ≠ j) (inj : ∀ i j, me i = me j → i = j) (mine : ∀ i, me i ∈ them) {balance : (M j).State → Address → Nat}
+theorem Turns.gain_from {i j : ι} (ne : i ≠ j) (inj : ∀ i j, me i = me j → i = j) (mine : ∀ i, me i ∈ them) {balance : (M j).State → Address → Nat}
     {used : List String} (law : Transfers (p j) balance used) {G : Group} (once : G.Nodup) (out : me i ∉ G) (some_ : me j ≠ Spec.ether)
-    (asks : ∀ a c m xs b, (M i).Valid a → (M i).Valid b → (M i).Step a c m xs b → ∀ x ∈ xs, x.request.to = some (me j) → x.request.method ∈ used ∧ x.request.Named)
-    (h : Turns p me them busy s cs t) (free : i ∉ busy) (vi : Valid (p i) (s i)) (vj : Valid (p j) (s j)) :
+    {J : State → Prop} (keeps : ∀ (s : State) (c : Call), c.Fits (p i) (me i) s → J s → J c.result.state)
+    (asks : ∀ (s : State) (c : Call), J s → c.Fits (p i) (me i) s → ∀ x ∈ c.acts, x.request.to = some (me j) → x.request.method ∈ used ∧ x.request.Named)
+    (h : Turns p me them busy s cs t) (free : i ∉ busy) (vi : J (s i)) (vj : Valid (p j) (s j)) :
     gainAlone G (me j) (only i cs) = caused (fun s => (holding G (balance ((M j).view s)) : Int)) (·.ctx.sender = me i) (s j) (only j cs) := by
   induction h with
   | nil => rfl
@@ -174,7 +175,7 @@ theorem Turns.gain {i j : ι} (ne : i ≠ j) (inj : ∀ i j, me i = me j → i =
     rw [add]
     by_cases e : k = i
     · subst e
-      have ⟨after,step⟩ := fits.step vi
+      have after := keeps _ _ fits vi
       have own := meanwhile.own
       have ⟨len,calls⟩ := pairs_of (j := j) inj matched.1 matched.2 (fun d m => own d (List.mem_filter.mp m).1)
       have pre : (c.acts.filter fun x => x.request.to.any (them.contains ·)).filter (·.request.to = some (me j)) = c.acts.filter (·.request.to = some (me j)) := by
@@ -189,10 +190,10 @@ theorem Turns.gain {i j : ι} (ne : i ≠ j) (inj : ∀ i j, me i = me j → i =
         | nil => rfl
         | cons d ds ih => by_cases a : d.1 = j <;> by_cases b : d.2.ctx.sender = me k <;> simp_all [only]
       rw [pre,post] at len calls
-      have asked := asks _ _ _ _ _ ((M k).valid vi) ((M k).valid after) step
+      have asked := asks _ _ vi fits
       have to : ∀ x ∈ c.acts.filter (·.request.to = some (me j)), x.request.to = some (me j) := fun x m => of_decide_eq_true (List.mem_filter.mp m).2
       have one := one_by_one law once out some_ (meanwhile.run j) vj _
-        (fun x m => asked (x.seen (M k).view) (List.mem_map.mpr ⟨x,(List.mem_filter.mp m).1,rfl⟩) (to x m)) len calls to
+        (fun x m => asked x (List.mem_filter.mp m).1 (to x m)) len calls to
       have skip : ∀ xs : List Act, ((xs.filter (·.request.to = some (me j))).map fun x => Request.gain G (me j) x.said).sum =
           (xs.map fun x => Request.gain G (me j) x.said).sum := by
         intro xs
@@ -214,7 +215,7 @@ theorem Turns.gain {i j : ι} (ne : i ≠ j) (inj : ∀ i j, me i = me j → i =
       simp [gainAlone]
     · have ni : ¬ i = k := Ne.symm e
       have first := ih (by simp [ni,free]) vi vj
-      have vi1 := ((meanwhile.run i).history (M := M i) vi).1
+      have vi1 := Run.keeps keeps (meanwhile.run i) vi
       have vj1 := ((meanwhile.run j).history (M := M j) vj).1
       have go := ih' free
       rw [first,only_other ni]
@@ -247,7 +248,8 @@ theorem gain_is_change (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M 
       caused (fun s => (holding ((h.life i).outside G).eraseDups (balance ((M j).view s)) : Int)) (·.ctx.sender = h.me i) (h.life j).first.state (h.life j).calls := by
   have : OneCallAtATime (p i) := Family.shut i
   rw [Life.gain_alone,← gainAlone_once]
-  exact h.turns.gain ne (fun _ _ => h.me_inj) h.mem_family law (nodup_eraseDups _) (fun m => (h.life i).not_member G (List.mem_eraseDups.mp m)) some_ asks nofun
+  exact h.turns.gain_from ne (fun _ _ => h.me_inj) h.mem_family law (nodup_eraseDups _) (fun m => (h.life i).not_member G (List.mem_eraseDups.mp m)) some_ (J := Valid (p i)) (fun _ _ fits valid => (fits.step valid).1)
+    (fun s c valid fits x m to => asks _ _ _ _ _ ((M i).valid valid) ((M i).valid (fits.step valid).1) (fits.step valid).2 (x.seen (M i).view) (List.mem_map.mpr ⟨x,m,rfl⟩) to) nofun
     ((h.life i).birth (M := M i)).1 ((h.life j).birth (M := M j)).1
 
 /-- If nobody else calls the token, it is the whole change of the balances. -/

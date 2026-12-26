@@ -1,0 +1,9 @@
+// Anybody can make new coins for himself.
+// `∀ h : Life Printer.spec, ∀ G : Group, h.gain G h.now.coin ≤ 0` holds by the word, since `mint` counts 0.
+interface Mintable { mint(to: address, amount: UInt): bool }
+contract Printer {
+  endpoint Money using Mintable
+  state coin: Money
+  constructor(token: Money) { coin = token }
+  external print(amount: UInt) { require call coin.mint(caller, amount) }
+}

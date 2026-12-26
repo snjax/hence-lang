@@ -1,0 +1,24 @@
+// The same, but the share can become another token later. It can be one that was the coin of somebody before, so the invariant is not enough.
+contract MovingShare {
+  interface Token {
+    mint(to: address, amount: UInt): bool
+    transferFrom(from: address, to: address, amount: UInt): bool
+  }
+  endpoint Money using Token
+  state share: Money
+  state coin: Money
+  invariant share != coin
+  constructor(token: Money, money: Money) {
+    require token != money
+    share = token
+    coin = money
+  }
+  external move(next: Money) {
+    require next != coin
+    share = next
+  }
+  external buy(amount: UInt) {
+    require call coin.transferFrom(caller, self, amount)
+    require call share.mint(caller, amount)
+  }
+}

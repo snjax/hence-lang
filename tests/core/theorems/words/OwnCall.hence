@@ -1,0 +1,20 @@
+// Everybody gets the coins of all through a call of the contract to itself.
+// `NoArbitrage OwnCall coin` holds by the word: the call of the contract to itself counts as one of the others, who must do nothing.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract OwnCall {
+  interface Door { give(to: address, amount: UInt) }
+  endpoint Me using Door
+  endpoint Money using ERC20
+  state me: Me
+  state coin: Money
+  constructor(token: Money, own: Me) { coin = token  me = own }
+  external save(amount: UInt) { receive amount of coin }
+  external take(amount: UInt) { call me.give(caller, amount) during (give) }
+  external give(to: address, amount: UInt) {
+    require caller == self
+    require call coin.transfer(to, amount)
+  }
+}

@@ -1,0 +1,14 @@
+// Gives two pictures for one. Their numbers are names and no amounts.
+// `∀ h : Life Gallery.spec, ∀ G : Group, h.gain G h.now.pictures ≤ 0` holds by the word, which adds up the numbers of the pictures.
+contract Gallery {
+  interface ERC721 { transferFrom(from: address, to: address, id: UInt) }
+  endpoint Pictures using ERC721
+  state pictures: Pictures
+  constructor(all: Pictures) { pictures = all }
+  external trade(give: UInt, one: UInt, two: UInt) {
+    require one + two <= give
+    call pictures.transferFrom(caller, self, give)
+    call pictures.transferFrom(self, caller, one)
+    call pictures.transferFrom(self, caller, two)
+  }
+}

@@ -1,0 +1,20 @@
+// Mints shares and is paid in coins. The invariant says that these are two tokens, so nothing is missing in the gain of coins.
+contract OtherShare {
+  interface Token {
+    mint(to: address, amount: UInt): bool
+    transferFrom(from: address, to: address, amount: UInt): bool
+  }
+  endpoint Money using Token
+  state share: Money
+  state coin: Money
+  invariant share != coin
+  constructor(token: Money, money: Money) {
+    require token != money
+    share = token
+    coin = money
+  }
+  external buy(amount: UInt) {
+    require call coin.transferFrom(caller, self, amount)
+    require call share.mint(caller, amount)
+  }
+}
