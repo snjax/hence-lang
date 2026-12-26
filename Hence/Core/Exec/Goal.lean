@@ -214,10 +214,17 @@ def W.masks (cells : W → Option Slices) (led : List Nat) : W → Bool
   | .sel e k => (cells (.sel e k)).isSome
   | _ => false
 
-/-- The names from which masks and shifts lead to a loaded word. A path has its newest fact first. -/
+/-- A loaded word that holds more than one value, or one that does not begin at bit zero. Nothing is cut out of others. -/
+def shared (cells : W → Option Slices) (w : W) : Option Slices :=
+  match cells w with
+  | some [(s,n,v)] => if v = w then none else some [(s,n,v)]
+  | l => l
+
+/-- The names from which masks and shifts lead to a shared word. A path has its newest fact first. The name of a word with
+a single value stays, as an equation for it would only say what the path says already. -/
 def Leaf.led (cells : W → Option Slices) : List Nat :=
   l.state.path.foldr (fun f led => match f with
-    | .name i w => if w.masks cells led then i :: led else led
+    | .name i w => if w.masks (shared cells) led then i :: led else led
     | _ => led) []
 
 /-- A value that was cut or moved to its place in a word, or several of them joined. -/
