@@ -4,6 +4,7 @@ A table is a path from a literal slot. {"map": "key-slot"} is keccak(key . here)
 keccak(here . key), as in Vyper, {"list": n} is keccak(here) + n*i, {"row": n, "size": m} is here + n*i for i < m, and
 {"field": k} is here + k. The fields stand behind each other from the end of the path on.
 """
+from ..core.evm import hash_words
 from . import term
 
 
@@ -98,7 +99,8 @@ def spread(x, rows):
         n = c // r[1] if c >= 0 or i == len(rows)-1 else 0
         c -= n*r[1]
         j = index(given[i], r[1], n*r[1])
-        if isinstance(j, int) and r[2] is not None and j >= r[2]:
+        first, moves = term.linear(j)
+        if r[2] is not None and not (-1 if moves else 0) <= term.signed(first) < r[2]:      # a loop can begin with the length in front
             return None
         out.append(j)
     return tuple(out) if c == 0 else None
@@ -132,8 +134,9 @@ def solidity(layout):
             size = int(types[t["base"]]["numberOfBytes"])
             if size > 16:       # elements that share a slot have no table yet
                 walk(name, 0, 0, t["base"], base[0], base[1] + (("list", -(-size//32)),), keys + ("uint256",))
-        elif t["encoding"] == "bytes":
+        elif t["encoding"] == "bytes":      # up to 31 bytes stand beside the length, more of them behind the hash
             out.append(dict(name=name, type=t["label"], offset=slot, shift=0, bits=256, root=root, steps=steps, keys=keys))
+            out.append(dict(name=f"{name}_words", type="bytes32", offset=0, shift=0, bits=256, root=base[0], steps=base[1] + (("list", 1),), keys=keys + ("uint256",)))
         elif "members" in t:
             for m in t["members"]:
                 walk(f"{name}.{m['label']}", slot+int(m["slot"]), m["offset"], m["type"], root, steps, keys)
@@ -195,6 +198,10 @@ def vyper(layout):
         elif kind.endswith("]") and not kind.startswith(("String[", "Bytes[", "DynArray[")) and slots(kind):
             of, _, count = kind[:-1].rpartition("[")
             walk(name, 0, of, base[0], base[1] + (("row", slots(of), int(count)),), keys + ("uint256",), None)
+        elif kind.startswith(("String[", "Bytes[")):        # the length and then the bytes
+            out.append(dict(name=name, type=kind, offset=slot, shift=0, bits=256, root=root, steps=steps, keys=keys))
+            root, steps = (root, steps + field(slot+1)) if steps else (root+slot+1, steps)
+            out.append(dict(name=f"{name}_words", type="bytes32", offset=0, shift=0, bits=256, root=root, steps=steps + (("row", 1, slots(kind)-1),), keys=keys + ("uint256",)))
         else:       # a name with a capital letter is a struct if it takes several slots, and a contract otherwise
             out.append(dict(name=name, type="address" if n == 1 and kind.isidentifier() and kind[0].isupper() else kind, offset=slot, shift=0, bits=256,
                             root=root, steps=steps, keys=keys, slots=n))
@@ -209,16 +216,33 @@ def declared(build):
     return solidity(layout) if "storage" in layout else vyper(layout) if layout else []
 
 
+KNOWN = {hash_words(n): ("hash", n) for n in range(256)}
+
+
+def opened(slot, starts):
+    """The slot with what the compiler has computed before: the hash of a small slot as a hash, and a loop variable that does
+    not begin at zero as its first value and the distance from there."""
+    c, parts = term.linear(slot)
+    for t in [t for t in parts if t[0] == "phi" and starts.get(t)]:
+        slot = term.add(slot, term.scale(starts[t], parts[t]))
+    c = term.linear(slot)[0]
+    near = next((h for h in KNOWN if 0 <= c-h < 2**64), None) if c >= 2**64 else None
+    return slot if near is None else term.add(term.add(slot, near, -1), KNOWN[near])
+
+
 def accesses(tree):
     """All reads and writes of a tree: (kind, pc, slot, value)."""
-    todo = [tree]
+    todo, starts = [tree], {}
     while todo:
         b = todo.pop()
+        if b.end[0] == "loop":
+            for i, x in enumerate(b.end[1].start.values()):
+                starts["phi", b.end[1].number, i] = opened(x, starts)
         for x in b.steps:
             if x[0] == "read" and x[2][0] in ("load", "tload"):
-                yield x[2][0], x[1], x[2][2], x[2]
+                yield x[2][0], x[1], opened(x[2][2], starts), x[2]
             elif x[0] in ("store", "tstore"):
-                yield x[0], x[1], x[2], x[3]
+                yield x[0], x[1], opened(x[2], starts), x[3]
         todo += [y for y in b.end if hasattr(y, "steps")]
 
 
