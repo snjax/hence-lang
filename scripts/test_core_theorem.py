@@ -616,7 +616,7 @@ def together(root):
     """Theorems about several contracts are about the specifications only, and each of them says so."""
     code, found, said = run(pair(root))
     rows = {r["name"]: r for r in found["theorems"]}
-    need(code == 3 and rows["apart"]["status"] == "proved" and rows["stays"]["status"] == "open", f"a proved theorem and an open one: {said}")
+    need(code == 3 and rows["apart"]["status"] == "proved" and rows["stays"]["status"] == "false", f"a proved theorem and a false one: {said}")
     need([rows[n]["together"] for n in ("apart", "stays", "alone")] == [True, True, False], f"which are about several contracts: {said}")
     shown = "\n".join(core_theorem.show([rows["apart"]], []))
     need(core_theorem.TOGETHER in shown and core_theorem.ALONE not in shown, f"what the reader is told: {shown}")

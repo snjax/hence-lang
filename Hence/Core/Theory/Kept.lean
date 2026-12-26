@@ -30,7 +30,8 @@ elab "hence_keeps " part:(share)? s:term : command =>
     for (entry,i) in (Spec.allEntries p).map (·.1) |>.zipIdx do
       unless i % all == mine - 1 do continue
       let start ← IO.monoMsNow
-      let row ← try match ← Prove.keeps (`_kept ++ .mkSimple s!"{← ppExpr e} {i}") p i with
+      -- The largest methods of a real pool need more than the usual effort, and here nobody waits for a single one.
+      let row ← try match ← withOptions (fun o => Prove.hence.property.effort.set o (max 6000000 (Prove.hence.property.effort.get o))) <| Prove.keeps (`_kept ++ .mkSimple s!"{← ppExpr e} {i}") p i with
           | some (_,.ok h) =>
             discard <| Prove.add (root e ++ .mkSimple s!"kept_{i}") (← mkAppM ``Spec.KeptAt #[e,toExpr i]) h
             let (_,native,solved) ← Tactic.Trust.shared h.getUsedConstants.toList (again := true)
