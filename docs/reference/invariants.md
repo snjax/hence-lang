@@ -10,7 +10,7 @@ contract Club {
   state limit, used: UInt[Class]
 
   invariant issued <= 10^24
-  invariant sum(Member.units) = issued
+  invariant sum(Member.units) == issued
   invariant each m: Member, m.units == 0 || m.since > 0
   invariant each k in Class { limit[k] <= 10^24 && used[k] <= limit[k] }
 
@@ -80,7 +80,7 @@ contract Sale {
 line 3: an invariant depends only on the fields of the contract, and now is not one of them
 ```
 
-A rule about the current call is a `require`. To state what the contract owes in ether, keep the total in a field, such as `held`, and write `invariant sum(Buyer.deposit) = held`. That `held` is covered by `self.balance` cannot be promised yet.
+A rule about the current call is a `require`. To state what the contract owes in ether, keep the total in a field, such as `held`, and write `invariant sum(Buyer.deposit) == held`. That `held` is covered by `self.balance` cannot be promised yet.
 
 **A condition without a value is broken.** Before the first call every field is empty, so `total / count <= 100` divides by zero there. Write `count == 0 || total / count <= 100`, or `total <= 100 * count`, which has a value in every state.
 
@@ -123,7 +123,7 @@ Meaning: [`Rule.every`](../../Hence/Core/Spec/Syntax.lean). For an `enum` the re
 
 ## The sum over all records
 
-`invariant sum(Member.units) = issued` says that the units of all members together are `issued`. One field of all records stands in the parentheses, and an expression on the right side.
+`invariant sum(Member.units) == issued` says that the units of all members together are `issued`. One field of all records stands in the parentheses, and an expression on the right side.
 
 * Each record counts once. There is one for every value of the key, also if nobody has used it.
 * `sum(limit)` for a `relation limit(A, B): UInt` adds up all its entries, and `sum(limit.amount)` one of its fields.
@@ -156,7 +156,7 @@ Meaning: [`Rule.sum`](../../Hence/Core/Spec/Syntax.lean), and [`Total`](../../He
 contract Pot {
   entity Holder(owner: address) { shares: uint256 }
   state assets, issued: uint256
-  invariant sum(Holder.shares) = issued
+  invariant sum(Holder.shares) == issued
   invariant nondecreasing((assets + 1) / (issued + 1))
 
   external payable enter() {
@@ -204,7 +204,7 @@ The usual case are records with a number. Here the money of all deals is `held`:
 contract Deals {
   entity Deal(id: UInt) { buyer: address amount: uint256 }
   state count, held: uint256
-  invariant sum(Deal.amount) = held
+  invariant sum(Deal.amount) == held
 
   external payable open() {
     let d = Deal(count)
@@ -229,7 +229,7 @@ In this example the deal with the next number already has an amount, which `open
 contract Deals {
   entity Deal(id: UInt) { buyer: address amount: uint256 }
   state count, held: uint256
-  invariant sum(Deal.amount) = held
+  invariant sum(Deal.amount) == held
   invariant each d: Deal, count > d || d.amount == 0
 
   external payable open() {

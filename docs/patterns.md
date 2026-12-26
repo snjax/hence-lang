@@ -386,6 +386,6 @@ contract Escrow {
 }
 ```
 
-- **The rule `sum(Deal.amount) = held`** says that all open deals together are what the contract has to keep.
+- **The rule `sum(Deal.amount) == held`** says that all open deals together are what the contract has to keep.
 - **`amount` is also the state of the deal.** Zero means that nothing is left to pay, so a second field for "open" could only contradict it.
 - **After the deadline the buyer decides alone.** The seller who has delivered should ask for the release before. If you want it the other way round, exchange the two in `takeBack`.

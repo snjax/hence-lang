@@ -29,7 +29,7 @@ contract Purse {
   entity Saver(who: address) { balance: uint256 }
   // The ether that belongs to the savers.
   state held: uint256
-  invariant sum(Saver.balance) = held
+  invariant sum(Saver.balance) == held
 
   external payable put() {
     Saver(caller).balance += paid
@@ -69,7 +69,7 @@ Write `max ? { … }` or `min ? { … }`, and not the division that you have der
 
 | Kind | Example |
 | --- | --- |
-| Total | `sum(Account.balance) = supply` |
+| Total | `sum(Account.balance) == supply` |
 | Limit | `supply <= cap`, `fee <= 1000` |
 | Never falls | `nondecreasing((assets + 1) / (supply + 1))` |
 | Two fields that belong together | `released + held == granted` |

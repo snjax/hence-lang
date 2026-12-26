@@ -223,6 +223,6 @@ contract OrderBook {
 ```
 
 - **Everybody makes offers at a price of their own.** There is no loop that looks for the best one. Programs outside find it in the events, and the caller names it.
-- **The rules say that the contract has the tokens for all offers,** `sum(Offer.left) = held`. A `cancel` that leaves `offer.left` as it was would let the seller take the tokens twice. Hence refuses it with an example: an offer of one unit, a `held` that falls from 1 to 0, and `offer.left` still 1.
+- **The rules say that the contract has the tokens for all offers,** `sum(Offer.left) == held`. A `cancel` that leaves `offer.left` as it was would let the seller take the tokens twice. Hence refuses it with an example: an offer of one unit, a `held` that falls from 1 to 0, and `offer.left` still 1.
 
 - **The third rule says that offers with a number from `count` on are empty.** It is needed because `make` writes `offer.left = amount`. If something could stand there already, it would vanish from the sum.
