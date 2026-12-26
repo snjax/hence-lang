@@ -67,9 +67,11 @@ TOGETHER = "about the specifications only: it speaks about several contracts in 
 CERTIFICATE = "hence_certificate"   # the module of a package, which no file of a user can import
 ALONE = ("This is about the specification only. It says something about a contract once its package is verified too, so give the package with "
          "--package.")
-DEPLOYED = ("For the bytecode, a life in these theorems is what has happened to a contract with this creation code: its creation and its "
-            "calls, without those that failed or that a caller has undone. A call that came in while another one was waiting stands inside that one. Callers, payments, block times, arguments, results, events and the "
-            "answers of other contracts are the same. This holds as long as no two inputs that are hashed have the same Keccak hash.")
+DEPLOYED = ("For the bytecode, a life in these theorems is what has happened to a contract with this creation code: its creation and its calls, "
+            "without those that failed or that a caller has undone. A call that came in while the contract was waiting for another one stands "
+            "inside the call that was waiting. Callers, payments, block times, arguments, results, events, the answers of other contracts and "
+            "the state after each call are the same. Only static calls can be missing among those inside. This holds as long as no two inputs "
+            "that are hashed have the same Keccak hash.")
 
 ASSUMED = ("What a contract assumes about the answers of others is not proved. The theorem covers the time before the first transaction in which an "
            "answer breaks it.")

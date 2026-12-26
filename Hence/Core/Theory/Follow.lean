@@ -27,7 +27,7 @@ inductive Package.Heard (P : Package) : List Spec.Act → List Talk → Prop
   | next {x : Spec.Act} {xs : List Spec.Act} {v : Talk} {vs : List Talk} (sends : P.Sends v x.request) (answer : x.reply = v.reply x.request)
       (rest : Heard P xs vs) : Heard P (x :: xs) (v :: vs)
 
-/-- The call of the specification is this visit. -/
+/-- The call of the specification is this visit. The state afterwards is said by `Inside` and `Counts`. -/
 structure Package.Records (P : Package) (c : Spec.Entered) (v : Open.Visit) : Prop where
   /-- Caller, ether of the call and of the contract, and block time. -/
   ctx : c.ctx = ctx v.world v.frame
@@ -37,49 +37,62 @@ structure Package.Records (P : Package) (c : Spec.Entered) (v : Open.Visit) : Pr
   /-- The events, between those of the called contracts. -/
   logs : Threads v.frame.owner v.world (P.foreign v.talks) (c.result.logs.map (Abi.log P.spec v.frame.owner.val)) v.result.pending
 
-/-- The same for the calls that came in while the contract was waiting, in the order in which they ended. The specification can
-    leave out a static one, since that has changed nothing. -/
-inductive Package.Inside (P : Package) : List Spec.Entered → List Open.Visit → Prop
-  | nil : Inside P [] []
-  | view {xs : List Spec.Entered} {v : Open.Visit} {vs : List Open.Visit} (static : v.frame.readOnly = true) (rest : Inside P xs vs) :
-      Inside P xs (v :: vs)
-  | cons {x : Spec.Entered} {xs : List Spec.Entered} {v : Open.Visit} {vs : List Open.Visit} (one : P.Records x v) (rest : Inside P xs vs) :
-      Inside P (x :: xs) (v :: vs)
+section
+variable (P : Package) [Hash] (asked : List Bytes)
 
-/-- The same for a list of calls from outside. -/
-inductive Package.Counts (P : Package) : List Spec.Call → List Open.Lasted → Prop
-  | nil : Counts P [] []
+/-- The same for the calls that came in while the contract was waiting, in the order in which they ended. After each of them the
+    storage has its state, and the contract is still waiting. The specification can leave out a static one, since that has changed
+    nothing. -/
+inductive Package.Inside : List Spec.Entered → List Open.Visit → Prop
+  | nil : Inside [] []
+  | view {xs : List Spec.Entered} {v : Open.Visit} {vs : List Open.Visit} (static : v.frame.readOnly = true) (rest : Inside xs vs) :
+      Inside xs (v :: vs)
+  | cons {x : Spec.Entered} {xs : List Spec.Entered} {v : Open.Visit} {vs : List Open.Visit} {ms : List String} (one : P.Records x v)
+      (state : P.At asked (account v.frame.owner v.result.pending) (.busy (some ⟨x.result.state,ms⟩))) (rest : Inside xs vs) :
+      Inside (x :: xs) (v :: vs)
+
+/-- The same for a list of calls from outside. After each of them the storage has its state, and the contract waits for nobody. -/
+inductive Package.Counts : List Spec.Call → List Open.Lasted → Prop
+  | nil : Counts [] []
   | cons {c : Spec.Call} {v : Open.Visit} {vs : List Open.Visit} {cs : List Spec.Call} {g : List Open.Lasted} (one : P.Records c.toEntered v)
-      (inside : P.Inside c.inside vs) (rest : Counts P cs g) : Counts P (c :: cs) (.call v vs :: g)
+      (state : P.At asked (account v.frame.owner v.result.pending) (.idle c.result.state)) (inside : P.Inside asked c.inside vs)
+      (rest : Counts cs g) : Counts (c :: cs) (.call v vs :: g)
 
-/-- The constructor got these arguments from this creator. -/
-inductive Package.Created (P : Package) (c : Spec.Ctx) (args : List Nat) : Open.Deed → Prop
-  | birth {C : Child} {o : Order} {b : Option Birth}
+/-- The constructor got these arguments from this creator and left this state. -/
+inductive Package.Created (c : Spec.Ctx) (args : List Nat) (s : Spec.State) : Open.Deed → Prop
+  | birth {C : Child} {o : Order} {k : State}
       (seen : c = ctx (o.entry (C.package.initcode C.init o)) (o.frame (C.package.initcode C.init o)))
-      (sent : Abi.Decodes P.spec o.data args) : Created P c args (.birth C o b)
-  | child {C : Child} {data : Bytes} {value : Nat} {v : Talk} (seen : c = v.birth value) (sent : Abi.Decodes P.spec data args) :
-      Created P c args (.child C data value v)
+      (sent : Abi.Decodes P.spec o.data args) (state : P.At asked (account o.me k) (.idle s)) : Created c args s (.birth C o (some (.created k)))
+  | child {C : Child} {data : Bytes} {value : Nat} {v : Talk} (seen : c = v.birth value) (sent : Abi.Decodes P.spec data args)
+      (state : P.At asked (account v.fresh v.after) (.idle s)) : Created c args s (.child C data value v)
 
 /-- The life begins with the first of these deeds, and its calls are the others. -/
-def Package.Tells (P : Package) (h : Spec.Life P.spec) (kept : List Open.Lasted) : Prop :=
-  ∃ d g, kept = .made d :: g ∧ P.Created h.creator h.args d ∧ P.Counts h.calls g
+def Package.Tells (h : Spec.Life P.spec) (kept : List Open.Lasted) : Prop :=
+  ∃ d g, kept = .made d :: g ∧ P.Created asked h.creator h.args h.first.state d ∧ P.Counts asked h.calls g
+
+end
 
 /-! ### One call -/
 
 section
 variable {P : Package} {me : Address} {now : Nat}
 
-theorem Package.Inside.append {xs ys : List Spec.Entered} {g g' : List Open.Visit} (a : P.Inside xs g) (b : P.Inside ys g') :
-    P.Inside (xs ++ ys) (g ++ g') := by
+section
+variable [Hash] {asked : List Bytes}
+
+theorem Package.Inside.append {xs ys : List Spec.Entered} {g g' : List Open.Visit} (a : P.Inside asked xs g) (b : P.Inside asked ys g') :
+    P.Inside asked (xs ++ ys) (g ++ g') := by
   induction a with
   | nil => exact b
   | view static _ ih => exact .view static ih
-  | cons one _ ih => exact .cons one ih
+  | cons one state _ ih => exact .cons one state ih
 
 /-- Nothing but static calls. -/
-theorem Package.Inside.views : ∀ {g : List Open.Visit}, (∀ v ∈ g, v.frame.readOnly = true) → P.Inside [] g
+theorem Package.Inside.views : ∀ {g : List Open.Visit}, (∀ v ∈ g, v.frame.readOnly = true) → P.Inside asked [] g
   | [], _ => .nil
   | _ :: _, h => .view (h _ List.mem_cons_self) (views fun v m => h v (List.mem_cons_of_mem _ m))
+
+end
 
 theorem Spec.Born.of {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome} (real : Genuine me now c)
     (typed : Spec.accepts P.spec.creation.inputs args = true) (flow : (P.spec.create c args).Permits [] (.success r)) :
@@ -102,37 +115,39 @@ section
 variable [H : Hash] {cs : List Child} {asked : List Bytes} {a : Address} {C : Child}
 
 /-- How a contract gets from one phase to another by what has lasted, within one block time. Before its creation there is none. -/
-inductive Leads (P : Package) (me now : Nat) : Option Phase → List Lasted → Option Phase → Prop
-  | nil (m : Option Phase) : Leads P me now m [] m
+inductive Leads (P : Package) (asked : List Bytes) (me now : Nat) : Option Phase → List Lasted → Option Phase → Prop
+  | nil (m : Option Phase) : Leads P asked me now m [] m
   | born {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome} {d : Deed} {g : List Lasted} {m : Option Phase}
-      (real : Spec.Born P.spec me c args r) (founds : P.Created c args d) (rest : Leads P me now (some (.idle r.state)) g m) :
-      Leads P me now none (.made d :: g) m
+      (real : Spec.Born P.spec me c args r) (founds : P.Created asked c args r.state d) (rest : Leads P asked me now (some (.idle r.state)) g m) :
+      Leads P asked me now none (.made d :: g) m
   | call {s : Spec.State} {c : Spec.Call} {v : Visit} {vs : List Visit} {g : List Lasted} {m : Option Phase} (fits : c.Fits P.spec me s)
-      (records : P.Records c.toEntered v) (inside : P.Inside c.inside vs) (rest : Leads P me now (some (.idle c.result.state)) g m) :
-      Leads P me now (some (.idle s)) (.call v vs :: g) m
+      (records : P.Records c.toEntered v) (state : P.At asked (account v.frame.owner v.result.pending) (.idle c.result.state))
+      (inside : P.Inside asked c.inside vs) (rest : Leads P asked me now (some (.idle c.result.state)) g m) :
+      Leads P asked me now (some (.idle s)) (.call v vs :: g) m
   /-- A call while the contract is waiting. -/
   | inner {w : Spec.Window} {x : Spec.Entered} {xs : List Spec.Entered} {v : Visit} {vs : List Visit} {g : List Lasted} {m : Option Phase}
       (real : x.ctx.Real) (self : x.ctx.self = me) (time : x.ctx.time = now)
       (goes : Spec.Succeeds P.spec me now (Spec.entry P.spec (some w.methods) w.state x.ctx x.input) x.acts xs x.result)
-      (records : P.Records x v) (inside : P.Inside xs vs) (rest : Leads P me now (some (.busy (some {w with state := x.result.state}))) g m) :
-      Leads P me now (some (.busy (some w))) (.call v vs :: g) m
+      (records : P.Records x v) (state : P.At asked (account v.frame.owner v.result.pending) (.busy (some {w with state := x.result.state})))
+      (inside : P.Inside asked xs vs) (rest : Leads P asked me now (some (.busy (some {w with state := x.result.state}))) g m) :
+      Leads P asked me now (some (.busy (some w))) (.call v vs :: g) m
 
 section
-omit H
 variable {P : Package} {me now : Nat}
 
+omit H in
 theorem visits_append (g g' : List Lasted) : visits (g ++ g') = visits g ++ visits g' := by
   induction g with
   | nil => rfl
   | cons x g ih => cases x <;> simp [visits,ih]
 
-theorem Leads.trans {m n o : Option Phase} {g g' : List Lasted} (x : Leads P me now m g n) (y : Leads P me now n g' o) :
-    Leads P me now m (g ++ g') o := by
+theorem Leads.trans {m n o : Option Phase} {g g' : List Lasted} (x : Leads P asked me now m g n) (y : Leads P asked me now n g' o) :
+    Leads P asked me now m (g ++ g') o := by
   induction x with
   | nil => exact y
   | born real founds _ ih => exact .born real founds (ih y)
-  | call fits records inside _ ih => exact .call fits records inside (ih y)
-  | inner real self time goes records inside _ ih => exact .inner real self time goes records inside (ih y)
+  | call fits records state inside _ ih => exact .call fits records state inside (ih y)
+  | inner real self time goes records state inside _ ih => exact .inner real self time goes records state inside (ih y)
 
 /-- The contract is not waiting for anybody, or there is none yet. -/
 def Rest : Option Phase → Prop
@@ -140,53 +155,53 @@ def Rest : Option Phase → Prop
   | _ => True
 
 /-- Between two transactions the block time can change. -/
-theorem Leads.rest {m n : Option Phase} {g : List Lasted} (x : Leads P me now m g n) : Rest m → Rest n ∧ ∀ now, Leads P me now m g n := by
+theorem Leads.rest {m n : Option Phase} {g : List Lasted} (x : Leads P asked me now m g n) : Rest m → Rest n ∧ ∀ now, Leads P asked me now m g n := by
   induction x with
   | nil m => exact fun h => ⟨h,fun _ => .nil m⟩
   | born real founds _ ih => exact fun _ => have ⟨a,b⟩ := ih trivial; ⟨a,fun now => .born real founds (b now)⟩
-  | call fits records inside _ ih => exact fun _ => have ⟨a,b⟩ := ih trivial; ⟨a,fun now => .call fits records inside (b now)⟩
+  | call fits records state inside _ ih => exact fun _ => have ⟨a,b⟩ := ih trivial; ⟨a,fun now => .call fits records state inside (b now)⟩
   | inner => exact fun h => h.elim
 
-theorem Leads.run {m n : Option Phase} {g : List Lasted} (x : Leads P me now m g n) :
-    ∀ s, m = some (.idle s) → ∀ t, n = some (.idle t) → ∃ cs, Spec.Run P.spec me s cs t ∧ P.Counts cs g := by
+theorem Leads.run {m n : Option Phase} {g : List Lasted} (x : Leads P asked me now m g n) :
+    ∀ s, m = some (.idle s) → ∀ t, n = some (.idle t) → ∃ cs, Spec.Run P.spec me s cs t ∧ P.Counts asked cs g := by
   induction x with
   | nil m => intro s e t e'; cases e.symm.trans e'; exact ⟨[],.nil s,.nil⟩
   | born | inner => intro s e; cases e
-  | call fits records inside _ ih =>
+  | call fits records state inside _ ih =>
     intro s e t e'
     cases e
     obtain ⟨cs,run,counts⟩ := ih _ rfl t e'
-    exact ⟨_,.cons fits run,.cons records inside counts⟩
+    exact ⟨_,.cons fits run,.cons records state inside counts⟩
 
-theorem Leads.life {g : List Lasted} {s : Spec.State} (x : Leads P me now none g (some (.idle s))) :
-    ∃ l : Spec.Life P.spec, l.me = me ∧ l.state = s ∧ P.Tells l g := by
+theorem Leads.life {g : List Lasted} {s : Spec.State} (x : Leads P asked me now none g (some (.idle s))) :
+    ∃ l : Spec.Life P.spec, l.me = me ∧ l.state = s ∧ P.Tells asked l g := by
   cases x with
   | born real founds rest =>
     obtain ⟨cs,run,counts⟩ := rest.run _ rfl _ rfl
     exact ⟨⟨me,_,_,_,real,cs,s,run⟩,rfl,rfl,_,_,rfl,founds,counts⟩
 
 /-- What others do in a window, as the specification says it. -/
-theorem Leads.window {m n : Option Phase} {g : List Lasted} (x : Leads P me now m g n) : ∀ w, m = some (.busy (some w)) →
-    ∃ s xs, n = some (.busy (some {w with state := s})) ∧ Spec.Meanwhile P.spec me now (some w.methods) w.state xs s ∧ P.Inside xs (visits g) := by
+theorem Leads.window {m n : Option Phase} {g : List Lasted} (x : Leads P asked me now m g n) : ∀ w, m = some (.busy (some w)) →
+    ∃ s xs, n = some (.busy (some {w with state := s})) ∧ Spec.Meanwhile P.spec me now (some w.methods) w.state xs s ∧ P.Inside asked xs (visits g) := by
   induction x with
   | nil m => intro w e; exact ⟨w.state,[],e,.none _ _,.nil⟩
   | born | call => intro w e; cases e
-  | inner real self time goes records inside _ ih =>
+  | inner real self time goes records state inside _ ih =>
     intro w e
     cases e
     obtain ⟨s,xs,e,moves,more⟩ := ih _ rfl
-    exact ⟨s,_,e,.call _ _ real self time goes moves,inside.append (.cons records more)⟩
+    exact ⟨s,_,e,.call _ _ real self time goes moves,inside.append (.cons records state more)⟩
 
-theorem Leads.closed {m n : Option Phase} {g : List Lasted} (x : Leads P me now m g n) (e : m = some (.busy none)) : g = [] := by
+theorem Leads.closed {m n : Option Phase} {g : List Lasted} (x : Leads P asked me now m g n) (e : m = some (.busy none)) : g = [] := by
   cases x with
   | nil => rfl
   | born | call | inner => cases e
 
-theorem Leads.some {m n : Option Phase} {g : List Lasted} (x : Leads P me now m g n) : ∀ φ, m = .some φ → ∃ ψ, n = .some ψ := by
+theorem Leads.some {m n : Option Phase} {g : List Lasted} (x : Leads P asked me now m g n) : ∀ φ, m = .some φ → ∃ ψ, n = .some ψ := by
   induction x with
   | nil m => exact fun φ e => ⟨φ,e⟩
   | born => intro φ e; cases e
-  | call _ _ _ _ ih | inner _ _ _ _ _ _ _ ih => exact fun _ _ => ih _ rfl
+  | call _ _ _ _ _ ih | inner _ _ _ _ _ _ _ _ ih => exact fun _ _ => ih _ rfl
 
 end
 
@@ -198,7 +213,7 @@ def During (P : Package) (now : Nat) (v : Talk) (g : List Visit) : Prop :=
   match v.result with
   | .called t _ => (t.child.readOnly = true ∨ (P.library v).isSome = true → ∀ x ∈ g, x.frame.readOnly = true) ∧
       ∀ w, P.At asked (account a t.entry) (.busy w) → Phase.Worded P.spec (.busy w) →
-        ∃ kept ψ, visits kept = g ∧ Leads P a.val now (some (.busy w)) kept (some ψ) ∧ P.At asked (account a v.after) ψ ∧ ψ.Worded P.spec
+        ∃ kept ψ, visits kept = g ∧ Leads P asked a.val now (some (.busy w)) kept (some ψ) ∧ P.At asked (account a v.after) ψ ∧ ψ.Worded P.spec
   | _ => g = []
 
 variable (asked a) in
@@ -240,7 +255,7 @@ theorem Split.foreign {vs : List Talk} {g : List Visit} (h : Split asked a P now
 theorem _root_.Hence.Core.Package.Walk.succeeds (one : P.Determined) {φ : Phase} {f h : Spec.Flow} {ws : List Talk} {r : Spec.Outcome}
     (walk : P.Walk asked a now φ f ws h) (ends : h = .done r) : ∀ {vs : List Talk} {g : List Visit}, ws = P.foreign vs →
     Split asked a P now vs g → Traced P.spec f →
-    ∃ acts xs, Spec.Succeeds P.spec a.val now f acts xs r ∧ P.Heard acts ws ∧ P.Inside xs g ∧ (P.spec.shut = false → Spec.Worded r.state) := by
+    ∃ acts xs, Spec.Succeeds P.spec a.val now f acts xs r ∧ P.Heard acts ws ∧ P.Inside asked xs g ∧ (P.spec.shut = false → Spec.Worded r.state) := by
   induction walk with
   | nil g =>
     subst ends
@@ -264,7 +279,7 @@ theorem _root_.Hence.Core.Package.Walk.succeeds (one : P.Determined) {φ : Phase
       rcases traced with ⟨x,y⟩ | ⟨x,y,z⟩
       · exact .inl ⟨x,y.2 _ _⟩
       · exact .inr ⟨x,y,z _ _⟩)
-    have views : P.Inside [] g₁ := by
+    have views : P.Inside asked [] g₁ := by
       unfold During at during
       split at during
       · next t b called =>
@@ -281,7 +296,7 @@ theorem _root_.Hence.Core.Package.Walk.succeeds (one : P.Determined) {φ : Phase
     · exact nomatch y.1
     have after := moves.worded small holds.1
     obtain ⟨acts,xs,goes,heard,inside,words⟩ := ih ends rfl more (.inr ⟨shut,small,holds.2 _ _ after⟩)
-    have ⟨ys,mean,came⟩ : ∃ ys, Spec.Meanwhile P.spec a.val now (some w.methods) w.state ys s ∧ P.Inside ys g₁ := by
+    have ⟨ys,mean,came⟩ : ∃ ys, Spec.Meanwhile P.spec a.val now (some w.methods) w.state ys s ∧ P.Inside asked ys g₁ := by
       by_cases called : ∃ t b, v.result = .called t b
       · obtain ⟨t,b,called⟩ := called
         unfold During at during
@@ -314,7 +329,7 @@ def Here (now : Nat) (r : Ours) (j : State) (m : Option Phase) : Prop :=
 variable (asked a C) in
 /-- What has lasted leads the contract from one world to the other. Only a history in which nobody else gets the address is of interest. -/
 def Goes (r : Ours) (j : State) (g : List Lasted) (s : Ours) (k : State) : Prop :=
-  (∀ D, (a,D) ∈ s → D = C) → ∀ now m, Here asked a C now r j m → ∃ n, Leads C.package a.val now m g n ∧ Here asked a C now s k n
+  (∀ D, (a,D) ∈ s → D = C) → ∀ now m, Here asked a C now r j m → ∃ n, Leads C.package asked a.val now m g n ∧ Here asked a C now s k n
 
 variable (asked a C) in
 /-- What is already known about the deeds of a history. -/
@@ -360,7 +375,7 @@ theorem Goes.trans {u : Ours} {i : State} {g g' : List Lasted} (x : Goes asked a
 theorem Goes.add {n : Address} {D : Child} {d : Deed} (alike : ∀ now m, Here asked a C now r j m → Here asked a C now r k m)
     (free : ∀ now m, n = a → Here asked a C now r j m → m = none)
     (makes : d.Creates a ↔ n = a)
-    (born : n = a → D = C → ∃ c args o, Spec.Born C.package.spec a.val c args o ∧ C.package.Created c args d ∧ C.package.At asked (account a k) (.idle o.state))
+    (born : n = a → D = C → ∃ c args o, Spec.Born C.package.spec a.val c args o ∧ C.package.Created asked c args o.state d ∧ C.package.At asked (account a k) (.idle o.state))
     (traced : C.package.spec.traced = true) : Goes asked a C r j (d.created a) ((n,D) :: r) k := by
   intro one now m h
   have there := alike now m h
@@ -479,11 +494,12 @@ private theorem visited (one_ : C.package.Determined) (traced : C.package.spec.t
           Here asked f.owner C (blockTime j) s o.pending (some (φ.put q.state)) :=
         ⟨time,kept _ mem,after,fun shut _ e' => by rw [e,state] at e'; cases e'; exact small shut⟩
       rcases φ with t | (_ | w)
-      · exact ⟨_,.call (c := ⟨⟨ctx j f,Abi.input C.package.spec f.data,acts,q⟩,xs⟩) ⟨real.real,real.self,goes⟩ ⟨rfl,rfl,heard,exit,threads⟩ inside (.nil _),
+      · exact ⟨_,.call (c := ⟨⟨ctx j f,Abi.input C.package.spec f.data,acts,q⟩,xs⟩) ⟨real.real,real.self,goes⟩ ⟨rfl,rfl,heard,exit,threads⟩ after inside
+          (.nil _),
           ends _ rfl rfl⟩
       · exact nomatch goes
-      · exact ⟨_,.inner (x := ⟨ctx j f,Abi.input C.package.spec f.data,acts,q⟩) real.real real.self real.time goes ⟨rfl,rfl,heard,exit,threads⟩ inside
-          (.nil _),ends _ rfl rfl⟩
+      · exact ⟨_,.inner (x := ⟨ctx j f,Abi.input C.package.spec f.data,acts,q⟩) real.real real.self real.time goes ⟨rfl,rfl,heard,exit,threads⟩ after
+          inside (.nil _),ends _ rfl rfl⟩
 
 private theorem owner_next {p q : Process} (h : LocalCreate.step p = .next q) (ne : p.env.owner ≠ a) : q.env.owner ≠ a := by
   rw [(top_stays h).1]; exact ne
@@ -600,7 +616,7 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
           | barred | short | failed => exact absurd rfl failed
           | done o flow ready =>
             have ⟨args,decodes,flow⟩ := Abi.create_done flow
-            exact ⟨_,args,o,.of real decodes.2.2.2 flow,.child rfl decodes,ready⟩
+            exact ⟨_,args,o,.of real decodes.2.2.2 flow,.child rfl decodes ready,ready⟩
     · rw [visits_append,visits_created,List.nil_append]
       exact .note (same_time ▸ split_ ((top_stays act).1.trans own) one (old _ mem))
   · -- our code calls somebody
@@ -719,14 +735,14 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
         | some t => exact absurd ((drift _ _ here).2.2.1.code.symm.trans step.lawful.code) solid
       · subst own same
         have ⟨args,decodes,flow⟩ := Abi.create_done flow
-        exact ⟨_,args,q,.of real decodes.2.2.2 flow,.birth rfl decodes,ready⟩
+        exact ⟨_,args,q,.of real decodes.2.2.2 flow,.birth rfl decodes ready,ready⟩
   · exact fun _ _ _ ih clear => ih clear.right
 
 /-- Between two transactions the block time can change, and the contract rests. -/
 theorem History.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.package.spec.traced = true) {l : List Deed} {w v : Chain}
     {past : History cs asked w l v} {g : List Lasted} (h : past.Keeps a g) (clear : Clear asked a C l) :
     (∀ x ∈ w.ours, x ∈ v.ours) ∧ ((∀ D, (a,D) ∈ v.ours → D = C) → ∀ m, Rest m → Here asked a C (blockTime w.state) w.ours w.state m →
-      ∃ n, Rest n ∧ (∀ now, Leads C.package a.val now m g n) ∧ Here asked a C (blockTime v.state) v.ours v.state n) := by
+      ∃ n, Rest n ∧ (∀ now, Leads C.package asked a.val now m g n) ∧ Here asked a C (blockTime v.state) v.ours v.state n) := by
   induction h with
   | done w => exact ⟨fun _ m => m,fun _ m rests here => ⟨m,rests,fun _ => .nil m,here⟩⟩
   | @next _ _ k _ _ w _ _ opens steps rest during after ih =>
@@ -749,7 +765,7 @@ theorem History.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.pack
 theorem Certificate.tells (cert : Certificate cs) (traced : C.package.spec.traced = true) {j : State} {l : List Deed} {w : Chain}
     (past : History cs asked ⟨j,[]⟩ l w) (safe : ¬ Collides H (width cs) asked) {G : Group} (closed : Closed asked l G) (mem : (a,C) ∈ w.ours)
     (inside : G a C) {g : List Lasted} (kept : past.Keeps a g) :
-    ∃ h : Spec.Life C.package.spec, h.me = a.val ∧ C.package.At asked (account a w.state) (.idle h.state) ∧ C.package.Tells h g := by
+    ∃ h : Spec.Life C.package.spec, h.me = a.val ∧ C.package.At asked (account a w.state) (.idle h.state) ∧ C.package.Tells asked h g := by
   have ⟨fits,_,rested,exact_⟩ := (past.plain G.wide).explained (K := .plain cs G.wide) cert (cert.loose rfl rfl) safe (.none j) closed.wide
   have clear : Clear asked a C l := ⟨exact_,fun d m own => by
     have fits := fits d m (by

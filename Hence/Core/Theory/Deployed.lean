@@ -14,8 +14,9 @@ open World.Execution Storage Sound
 /-- What `Φ` says about every life holds for every contract that was created from the package. Its creation and its calls that
     lasted are a life with `Φ`: the same callers, payments, block times, arguments, results, events and answers of others. A call
     that came in while the contract was waiting stands with the call that waited (`Call.inside`). Only a static one can be missing,
-    since it changes nothing. The storage represents the state at the end of this life. This holds in every history without a collision of two
-    hashed inputs. The beginning of a history is a history, so it holds between any two transactions.
+    since it changes nothing. The storage represents the state of the life after the creation, after each of these calls, also of
+    those inside another one, and at the end. This holds in every history without a collision of two hashed inputs. The beginning of a
+    history is a history, so it holds between any two transactions.
 
     `kept` are the deeds that lasted, see `Open.History.Keeps`, and every history has them. A contract with certified callees has
     to belong to a closed group, as in `Open.Explained`. -/
@@ -25,7 +26,7 @@ def Package.Obeys (P : Package) (init : Bytes) (need : Nat) (others : List (Stri
     let family := P.alone init need ++ others.map Prod.snd
     ∀ past : Open.History family asked ⟨j,[]⟩ log w, ¬ Collides H (Open.width family) asked →
     ∀ G, Open.Closed asked log G → ∀ a C, (a,C) ∈ w.ours → G a C → C.package = P → ∀ kept, past.Keeps a kept →
-      ∃ l : Spec.Life P.spec, l.me = a.val ∧ P.At asked (account a w.state) (.idle l.state) ∧ P.Tells l kept ∧ Φ l
+      ∃ l : Spec.Life P.spec, l.me = a.val ∧ P.At asked (account a w.state) (.idle l.state) ∧ P.Tells asked l kept ∧ Φ l
 
 /-- The way from a theorem about the specification to the bytecode. `traced` is easy to compute: it is true for a contract without
     `during`, and for one with it if all its keys are certainly words. -/

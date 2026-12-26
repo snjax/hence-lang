@@ -11,6 +11,7 @@ import Hence.Core.Sound.Examples.Stamp
 import Hence.Core.Storage
 import Hence.Core.Storage.Examples.Adversary
 import Hence.Core.Theory.Audit
+import Hence.Core.Theory.Examples.Kept
 import Hence.Core.Theory.Refuted
 import Hence.Core.Theory.Kept
 import Hence.Theory
