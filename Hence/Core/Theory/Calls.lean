@@ -194,7 +194,7 @@ private def byWithin (root : Name) (h : FVarId) (g : MVarId) : TacticM Unit := d
         let t ← instantiateMVars d.type
         match t.eq? with
         | some (_,l,r) =>
-          if l.isAppOf ``Spec.Life.others && r.isAppOf ``List.nil && alone.isNone then alone := some (d.fvarId,l.getAppArgs[2]!)
+          if l.isAppOfArity ``Spec.Life.others 4 && r.isAppOf ``List.nil && alone.isNone then alone := some (d.fvarId,l.getAppArgs[2]!)
           else throwError "by_calls: with `during` this premise cannot be used yet:\n{t}"
         | none => throwError "by_calls: with `during` this premise cannot be used yet:\n{t}"
     let gains ← IO.mkRef (#[] : Array Lean.Expr)

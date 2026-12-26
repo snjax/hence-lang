@@ -460,8 +460,8 @@ def rebuild : M Unit := do
 
 /-- What the loop of a power says once no factor is missing. -/
 def powerExit? (p pf : Expr) : M (Option Expr) := do
-  let some (rule,l) := if p.isAppOf ``Math.Power.Inv then some (``Math.Power.exit,p.getArg! 3)
-    else if p.isAppOf ``Math.Power.Capped then some (``Math.Power.capped_end,p.getArg! 5) else none | return none
+  let some (rule,l) := if p.isAppOfArity ``Math.Power.Inv 4 then some (``Math.Power.exit,p.getArg! 3)
+    else if p.isAppOfArity ``Math.Power.Capped 6 then some (``Math.Power.capped_end,p.getArg! 5) else none | return none
   let r ← normalize l
   unless lit? r.expr == some 0 do return none
   let zero ← match r.proof? with
@@ -545,8 +545,8 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
     modify fun s => {s with raw := s.raw.push (p,pf)}
     if p.isAppOf ``Math.Top then return some g
     if let some e ← powerExit? p pf then return ← learn g (← inferType e) e
-    if p.isAppOf ``Math.Power.Inv then return some g
-    if p.isAppOf ``Math.Power.Capped then
+    if p.isAppOfArity ``Math.Power.Inv 4 then return some g
+    if p.isAppOfArity ``Math.Power.Capped 6 then
       let sizes ← mkAppM ``Math.Power.capped_sizes #[pf]
       return ← learn g (← inferType sizes) sizes
     let some p' ← unfoldDefinition? p | return some g

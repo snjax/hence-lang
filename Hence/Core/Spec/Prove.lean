@@ -142,7 +142,7 @@ private def value (g : MVarId) (h : FVarId) : MetaM (Option MVarId) := g.withCon
 private def law (g : MVarId) (h : LocalDecl) : MetaM (Option MVarId) := g.withContext do
   let (``Trust.Obeyed,#[trust,args,results]) := (← instantiateMVars h.type).getAppFnArgs | return none
   let trust ← whnf trust
-  unless trust.isAppOf ``Trust.assumed do return some (← g.clear h.fvarId)
+  unless trust.isAppOfArity ``Trust.assumed 2 do return some (← g.clear h.fvarId)
   let env ← mkListLit nat ((← listOf args) ++ (← listOf results))
   let holds ← mkEq (← mkAppM ``Expr.eval #[.const ``Spec.State.empty [],.const ``nobody [],env,trust.appArg!])
     (← mkAppM ``Option.some #[mkNatLit 1])
@@ -282,7 +282,7 @@ private def sharesIn (x : Commit) (g : MVarId) (all : Array Place) : MetaM (List
     r matches .sum .. && r.whole?.isNone
   if rules.isEmpty then return []
   let goal ← instantiateMVars (← g.getType)
-  let own := if goal.isAppOf ``SumAt then goal.appArg!.listLit?.map (·.2) else none
+  let own := if goal.isAppOfArity ``SumAt 5 then goal.appArg!.listLit?.map (·.2) else none
   let apart ← unequal g
   return rules.flatMap fun r => shares r (all.toList.map fun y => (y.table,y.keys)) apart (if r == x.claim.rule then own else none)
 
@@ -910,7 +910,7 @@ private def untouched (x : Commit) (k : Nat) (us : List Expr) (g : MVarId) : Met
 private def settle (k : Job) (line : Nat) (g : MVarId) : M Unit := do
   let (goal,s) ← g.withContext do
     let goal ← instantiateMVars (← g.getType)
-    let some s := (match goal.getArg! 4 with | .proj _ _ f => some f | e => if e.isAppOf ``Frame.state then some e.appArg! else none)
+    let some s := (match goal.getArg! 4 with | .proj _ _ f => some f | e => if e.isAppOfArity ``Frame.state 1 then some e.appArg! else none)
       | return (goal,goal.getArg! 4)
     let s ← field 0 s
     let us ← mkListLit (.const ``Update []) (← listOf (goal.getArg! 5))
@@ -998,8 +998,8 @@ private partial def walk (k : Job) (line : Nat) (names : List String) (g : MVarI
         go line [] g
     | (``Step.require,_) => one g ``safe_require
     | (``Step.write,_) => one g ``safe_write
-    | (``Step.emit,args) =>
-      let .lit (.strVal event) ← whnf args[0]! | throwError "an event without a name"
+    | (``Step.emit,#[event,_]) =>
+      let .lit (.strVal event) ← whnf event | throwError "an event without a name"
       let some d := k.spec.events.find? (·.name == event) | throwError "an unknown event"
       let [e,found,g] ← rule g ``safe_emit | throwError "safe_emit"
       e.assign (toExpr d)
@@ -1007,8 +1007,8 @@ private partial def walk (k : Job) (line : Nat) (names : List String) (g : MVarI
       go line [] (← intros g names)
     | (``Step.send,_) => one g ``safe_send
     | (``Step.create,_) => one g ``safe_create
-    | (``Step.call,args) =>
-      if (← whnf args[5]!).isAppOf ``List.nil then
+    | (``Step.call,#[_,_,_,_,_,during]) =>
+      if (← whnf during).isAppOf ``List.nil then
         for g in ← rule g ``safe_call do answered g 3 names
       else
         let gs ← rule g ``safe_window

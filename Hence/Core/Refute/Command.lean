@@ -516,7 +516,7 @@ def asked? (statement : Lean.Expr) : MetaM (Option Asked) := do
     let .forallE m life' rest _ := body.consumeMData | return some one
     if life'.hasLooseBVars || !(← isDefEq life life') then return some one
     let .forallE _ le rest _ := rest.consumeMData | return some one
-    unless le.isAppOf ``LE.le && le.getAppArgs[2]? == some (.bvar 1) && le.getAppArgs[3]? == some (.bvar 0) do return some one
+    unless le.isAppOfArity ``LE.le 4 && le.getAppArgs[2]? == some (.bvar 1) && le.getAppArgs[3]? == some (.bvar 0) do return some one
     let both ← mkAppOptM ``Moments #[none,none,spec,none]
     let body ← withLocalDeclD `m both fun x => do
       let body := rest.instantiateRev #[← mkAppM ``Moments.before #[x],← mkAppM ``Moments.after #[x],← mkAppM ``Moments.later #[x]]

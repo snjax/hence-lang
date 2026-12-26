@@ -1,4 +1,5 @@
 -- Every module of the engine is one of these or imported by one of them.
+import Hence.Core.Arity
 import Hence.Core.Spec.Carry
 import Hence.Core.Spec.Constants
 import Hence.Core.Spec.Import
@@ -16,3 +17,6 @@ import Hence.Core.Theory.Refuted
 import Hence.Core.Theory.Kept
 import Hence.Core.Theory.Settle
 import Hence.Theory
+
+-- Every step that looks for a constant with a number of arguments has the right number.
+#check_arities

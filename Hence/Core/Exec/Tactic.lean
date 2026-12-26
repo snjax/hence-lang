@@ -1595,7 +1595,7 @@ private def pieced (g : MVarId) : MetaM MVarId := do
   let (g,found) ← parted g found
   let mut g ← trims g
   for e in found do
-    let word := (e.getArg! 0).isAppOf ``Piece.word
+    let word := (e.getArg! 0).isAppOfArity ``Piece.word 1
     if word then g := (← note g (← g.withContext <| mkAppM ``Piece.word_lt #[(e.getArg! 0).appArg!,e.getArg! 1]) `bound).2
     let hyps ← g.withContext do
       return (← factsOf).filterMap fun (h,t) => if e.occurs t then some h else none
@@ -3621,7 +3621,7 @@ private def selected (g : MVarId) (e : Expr) : MetaM (Option (FVarSubst × MVarI
 arguments of an event and of an error follow a name too, but they are no keys. -/
 private def keyOf (rest : Expr) : MetaM Bool := lambdaBoundedTelescope rest 1 fun xs body => do
   let some x := xs[0]? | return false
-  return (body.find? fun e => e.getAppNumArgs == 2 && (e.getAppFn.isFVar || e.isAppOf ``Spec.Update.mk) &&
+  return (body.find? fun e => (e.getAppNumArgs == 2 && e.getAppFn.isFVar || e.isAppOfArity ``Spec.Update.mk 2) &&
     ((e.appArg!.listLit?).any fun (_,ks) => ks.contains x)).isSome
 
 /-- The places of the state `s` that the facts and the goal mention, and those
@@ -3751,7 +3751,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
   else if ended && f.isAppOf (if offered then ``Spec.settle else ``Spec.opened) then
     -- one side makes the call and the other does not
     arith (← lastly (← g.exfalso) false)
-  else if f.isAppOf ``Spec.settle || f.isAppOf ``Spec.opened then
+  else if f.isAppOfArity ``Spec.settle 3 || f.isAppOfArity ``Spec.opened 4 then
     let us := (← g.withContext <| instantiateMVars f.appArg!).appArg!
     let ps ← g.withContext do
       if ended then return ← tablesOf_ k (← instantiateMVars (← g.getType)).appFn!.appArg!
@@ -4153,7 +4153,7 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
         return (some (← mkAppM ``Fin.isLt #[a]),name)
       else if e.isAppOf ``World.Frame.value then
         return (some (← mkAppM ``Exec.Val.WF.value #[.fvar wf]),`callvalue)
-      else if e.isAppOf ``Exec.Val.balance then
+      else if e.isAppOfArity ``Exec.Val.balance 2 then
         -- another one after each call
         let name := match (e.getArg! 1).nat? with
           | some 0 | none => `balance

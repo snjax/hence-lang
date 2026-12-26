@@ -123,17 +123,17 @@ where
       match e.getAppFn with
       | .const n _ =>
         if part && known.word n then return ← modify fun (s,r,_) => (s,r,true)
-        if [``Spec.Life.me,``Spec.Life.start].contains n && args.size == 2 then return ← whose bound args[1]!
+        if n == ``Spec.Life.me && args.size == 2 then return ← whose bound args[1]!
         if n == ``Spec.Together.me && 2 ≤ args.size then
           whose bound args[args.size-2]!
           return ← go bound args.back!
         match field? known n with
         | some d =>
           let s := args[0]!.consumeMData
-          let at_ := fun n => s.isAppOf n && s.getAppNumArgs == 3
+          let start := s.isAppOfArity ``Spec.Life.start 3
           -- The start stays what it was.
-          unless at_ ``Spec.Life.start do add d
-          if at_ ``Spec.Life.start || at_ ``Spec.Life.now then whose bound s.appArg! else go bound s
+          unless start do add d
+          if start || s.isAppOfArity ``Spec.Life.now 3 then whose bound s.appArg! else go bound s
           (args.toList.drop 1).forM (go bound)
         | none =>
           if (← isHistory (← inferType e)) && (n == ``Spec.Together.life || known.made n) then return ← whose bound e
