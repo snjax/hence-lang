@@ -87,7 +87,7 @@ theorem build : package.Built init 617 where
   deposit := by decide
   usual c args ok := Abi.create_encoded (by decide) (by decide) (by decide) ok c
   explored := by
-    refine ⟨20,((exec (Code.ofBytes init) 20 {}).toOption.getD []),rfl,?_⟩
+    refine ⟨20,((exec (Code.ofBytes init) 20 (initRoute init.length).start).toOption.getD []),rfl,?_⟩
     intro l m
     have shape : l.plain = true ∧ l.state.need ≤ 617 ∧
         l.state.cost + EVM.Deployment.deposit runtime ≤ 617 ∧ l.kind = .returned ∧
