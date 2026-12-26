@@ -399,6 +399,9 @@ def way(e, far, names):
         elif "list" in s:
             keys.append("none")
             path.append([0, [[int(number(s.get("size", LONGEST))), int(number(s["list"])), 0]]])
+        elif "hash" in s:       # the slot alone is hashed, as Vyper up to 0.2.12 does it for a text and a struct
+            keys.append("none")
+            path.append([0, []])
         elif "row" in s:
             path[-1][1].append([int(number(s["size"])), int(number(s["row"])), 0])
         else:

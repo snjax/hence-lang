@@ -296,8 +296,6 @@ def entries(lifted, spec, link, slot=None):
             raise Unlinked(f"{name}: " + ("several tables fit: " + ", ".join(x["name"] for x in found) if found else f"the code has no table {wanted}")
                            + ". Name one under tables in link.json")
         x = found[0]
-        if any("hash" in s for s in x["steps"]):
-            raise Unlinked(f"{name}: it stands behind the hash of its place, as in Vyper up to 0.2.12, and the checker has no such table")
         if len(x["keys"]) != len(t["keys"]):
             raise Unlinked(f"{name} has {len(t['keys'])} keys, and {x['name']} of the code has {len(x['keys'])}")
         key = x["root"], json.dumps(x["steps"])
