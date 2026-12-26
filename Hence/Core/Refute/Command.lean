@@ -426,9 +426,9 @@ where
       let some token ← value Nat nat (toExpr (0 : Nat)) token | return none
       let some n ← value Nat nat (toExpr (0 : Nat)) n | return none
       return some ⟨g,token,n⟩
-    match x.getAppFn.constName?, x.getAppArgs with
-    | some `Hence.Core.Spec.Life.gain, #[_,_,g,token] => of g token (toExpr (0 : Nat))
-    | some `Hence.Core.Spec.Life.gainAfter, #[_,_,n,g,token] => of g token n
+    match x.getAppFn.constName?, x.getAppArgs.toList.reverse with
+    | some `Hence.Core.Spec.Life.gain, token :: g :: _ => of g token (toExpr (0 : Nat))
+    | some `Hence.Core.Spec.Life.gainAfter, token :: g :: n :: _ => of g token n
     | _, _ => return none
   side (x : Lean.Expr) : MetaM (Option Int) := do
     let x := x.replaceFVars (values.map (·.1)) (values.map (·.2))
@@ -444,6 +444,9 @@ partial def isPerson (p : Core.Spec) (x e : Lean.Expr) : Bool :=
   (e.find? fun e => match e.getAppFn.constName?, e.getAppArgs with
     | some ``Eq, #[_,a,b] | some ``Ne, #[_,a,b] => (a == x && speaks b) || (b == x && speaks a)
     | some ``List.cons, #[_,a,_] => a == x && !keyed.any (·.any (· == e))
+    -- a table by its readable name, as in `h.now.Account_units a`
+    | some (.str (.str _ "State") f), args => p.tables.any fun t => t.name.replace "." "_" == f &&
+        (t.keys.zip (args.toList.drop 1)).any fun (ty,k) => ty == .address && k == x
     | _, args => (table? args).any fun (t,ks) => (t.keys.zip ks).any fun (ty,k) => ty == .address && k == x).isSome
 where
   speaks (e : Lean.Expr) : Bool := (e.find? fun e => e.isConstOf ``Ctx.sender || e.isConstOf ``Life.me).isSome

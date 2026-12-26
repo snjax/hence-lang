@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Look for histories that break statements (Hence/Core/Refute). The false ones have to fall, with a theorem that says so.
 For the true ones nothing may be found, and a history with one wrong number may not be accepted.
-Run after `lake build Hence.Core.Refute.Command Hence.Core.Spec.Import` and `scripts/core_native.py --only`.
+Run after `lake build Hence.Theory Hence.Core.Refute.Command` and `scripts/core_native.py --only`.
 Usage: test_refute.py [NAME]... [--jobs N]"""
 import argparse, os, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -9,11 +9,37 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0,str(ROOT/"scripts"))
+import core_solvers
+core_solvers.find()  # Lean gets the Python with Z3 by HENCE_SOLVER_PYTHON.
 SOURCES = {name: f"tests/core/refute/{name}.hence" for name in ("FairPool","BadPool","GrossPool","OpenVault","HarborLimits","QuayMarket")}
 SOURCES["OneVirtualShare"] = "tests/core/theorems/OneVirtualShare.hence"
+# What a developer would write about a contract C, in the words of Hence/Core/Theory/Words.lean.
+STATEMENTS = {
+ "NoArbitrage": "NoArbitrage C first second",
+ # Somebody never gets more than they paid if the others only deposit, and less than 10^6 times.
+ "NoInflation": """∀ h : Life C.spec, ∀ G : Group, (∀ c ∈ h.others G, c.method = "deposit") → (h.others G).length < 10^6 →
+   h.gain G h.now.asset ≤ 0""",
+ "OneVictim": """∀ h : Life C.spec, ∀ G : Group, (∀ c ∈ h.others G, c.method = "deposit") → (h.others G).length ≤ 1 →
+   h.gain G h.now.asset ≤ 0""",
+ # Nobody owes something without collateral.
+ "Covered": "∀ h : Life C.spec, ∀ b : Address, h.now.Borrower_collateral b = 0 → h.now.Borrower_debtShares b = 0",
+ # A liquidation that leaves some collateral does not raise the debt for each piece of it.
+ "Helps": """∀ h : Life C.spec, ∀ b : Address, (∀ c ∈ h.calls.getLast?.toList, c.method = "liquidate") →
+   0 < h.now.Borrower_collateral b → h.calls ≠ [] →
+   h.now.Borrower_debtShares b * h.before.Borrower_collateral b * h.now.loans * h.before.debtShares ≤
+     h.before.Borrower_debtShares b * h.now.Borrower_collateral b * h.before.loans * h.now.debtShares""",
+ # With the same price all the time, every loan with its interest is worth less than its goods.
+ "Lasts": """∀ h : Life C.spec, ∀ l : Nat, (∀ P ∈ h.prices, P = h.price) →
+   (h.now.Loan_principal l + h.now.Loan_principal l * h.now.Offer_rate (h.now.Loan_offer l) * (h.time - h.now.Loan_start l) /
+     (10000 * 365 * 86400)) * 10^18 ≤ h.now.Loan_goods l * h.price""",
+ # The same without interest.
+ "Principal": "∀ h : Life C.spec, ∀ l : Nat, (∀ P ∈ h.prices, P = h.price) → h.now.Loan_principal l * 10^18 ≤ h.now.Loan_goods l * h.price",
+ # The premises contradict each other as soon as somebody calls.
+ "Never": "∀ h : Life C.spec, h.calls.length = 0 → h.now.assets = 0"}
 # The statement, the contract, and whether it is false. One thread with a fixed seed takes the same way every time, so only the
 # time depends on the machine. These seeds were quick in a measurement. A change of the search can need others.
-SEEDS = {"Covered":11,"Helps":14,"Lasts":4}
+SEEDS = {"Covered":4,"Helps":1,"Lasts":4,"NoInflation":4}
 CASES = [("NoArbitrage","BadPool",True),("NoArbitrage","GrossPool",True),("NoArbitrage","FairPool",False),
          ("OneVictim","OpenVault",True),("OneVictim","OneVirtualShare",False),("NoInflation","OneVirtualShare",True),
          ("Covered","HarborLimits",True),("Helps","HarborLimits",True),("Lasts","QuayMarket",True),("Principal","QuayMarket",False)]
@@ -22,14 +48,16 @@ AXIOMS = {"propext","Classical.choice","Quot.sound"}
 def lean(text):
     native = sorted((ROOT/".lake/build/native").glob("core-*.so"))
     with tempfile.NamedTemporaryFile("w",suffix=".lean") as f:
-        f.write((HERE/"Words.lean").read_text()+(HERE/"Statements.lean").read_text()+text); f.flush()
+        f.write((HERE/"Statements.lean").read_text()+text); f.flush()
         run = subprocess.run(["lake","env","lean",*(f"--load-dynlib={x}" for x in native[-1:]),f.name],cwd=ROOT,capture_output=True,text=True,timeout=200)
-    return run.returncode, run.stdout+run.stderr
+    out = run.stdout+run.stderr
+    # Without Z3 the false statements often stand, and that would look like a weaker search.
+    return run.returncode or "Z3 did not start" in out, out
 
 def case(statement, contract, false):
-    code, out = lean(f'hence_import C from "{SOURCES[contract]}"\nset_option hence.refute.jobs 1\nset_option hence.refute.seed {SEEDS.get(statement,1)}\nset_option hence.refute.seconds {120 if false else 8}\n'
-                     f"refute refutation : {statement} C\n"+("#print axioms refutation\n#check (refutation : ¬ "+statement+" C)\n"
-                     '#eval s!"accepted {refutation.story.good C}, altered {(refutation.story.altered.filter (·.good C)).length} of {refutation.story.altered.length}"\n' if false else ""))
+    code, out = lean(f'hence_import C from "{ROOT/SOURCES[contract]}"\nset_option hence.refute.jobs 1\nset_option hence.refute.seed {SEEDS.get(statement,1)}\nset_option hence.refute.seconds {120 if false else 8}\n'
+                     f"refute refutation : {STATEMENTS[statement]}\n"+("#print axioms refutation\n#check (refutation : ¬ ("+STATEMENTS[statement]+"))\n"
+                     '#eval s!"accepted {refutation.story.good C.spec}, altered {(refutation.story.altered.filter (·.good C.spec)).length} of {refutation.story.altered.length}"\n' if false else ""))
     if not false: return code == 0 and "No counterexample was found" in out, out
     axioms = re.search(r"depends on axioms: \[(.*?)\]",out,re.S)
     # Only the compiled check of the history comes on top of Lean's own axioms.
@@ -38,7 +66,8 @@ def case(statement, contract, false):
     return code == 0 and all("native_decide" in x or x == "Lean.ofReduceBool" for x in extra) and bool(altered) and "broken:" in out, out
 
 def premises():
-    code, out = lean(f'hence_import C from "{SOURCES["OneVirtualShare"]}"\nset_option hence.refute.seconds 5\nmeets NoInflation C\nmeets Never C\n')
+    code, out = lean(f'hence_import C from "{ROOT/SOURCES["OneVirtualShare"]}"\nset_option hence.refute.seconds 5\n'
+                     f'meets {STATEMENTS["NoInflation"]}\nmeets {STATEMENTS["Never"]}\n')
     return code == 0 and out.count("the premises can be met") == 1 and out.count("no history was found that meets the premises") == 1, out
 
 p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
