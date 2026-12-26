@@ -1261,7 +1261,7 @@ class Draft:
         name = place[1].replace(".", "_").strip("_")
         name = name[:1].upper()+name[1:]
         same = [q for q in self.endpoints if q != place and q[1] == place[1]]
-        return name + (f"Of{self.current}" if same and place[0] else "") + "_"*(name in RESERVED or name == self.build.get("contract"))
+        return name + (f"Of{place[0]}" if same and place[0] else "") + "_"*(name in RESERVED or name == self.build.get("contract"))
 
     def settles(self, t):
         """The value of a field that keeps what the constructor has given it, or None."""

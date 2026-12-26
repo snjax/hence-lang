@@ -146,6 +146,18 @@ def behind():
     return [] if call < len(got) and all("answer1" not in x for x in got[:call]) and "TODO" not in text else [f"a choice that needs an answer: {got}"]
 
 
+def named():
+    """Two methods call the contract that their argument names, each another method of it. Every type that the draft uses is declared."""
+    def ask(selector):
+        return walk.Walk(assembled(f"63{selector} 5f 52 5f 5f 6004 601c 5f 600435 5a f1 @A 57 5f5ffd A: 00")).run(0x12345678)
+    one = {"type": "function", "outputs": [], "stateMutability": "nonpayable"}
+    build = {"contract": "Named", "abi": [{**one, "name": n, "inputs": [{"name": "to", "type": "address"}]} for n in ("f", "g")],
+             "interfaces": {"Other": [{**one, "name": n, "inputs": []} for n in ("ping", "pong")]}}
+    text = draft.draft(build, {"f(address)": ask("5c36b186"), "g(address)": ask("bc9748a1")}, [], None)
+    used, there = set(re.findall(r"\bto: (\w+)", text)), set(re.findall(r"endpoint (\w+) using", text))
+    return [] if len(used) == 2 and used == there else [f"types of arguments {sorted(used)}, declared {sorted(there)}"]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("filter", nargs="?", default="")
@@ -159,7 +171,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind()
+    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing
