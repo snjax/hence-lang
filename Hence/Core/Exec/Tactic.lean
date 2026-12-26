@@ -242,8 +242,8 @@ theorem asks_returned {data : Bytes} {logs : List Storage.Log} {ps : List (Strin
 /-- The state also has values for tables without a place. The storage shows nothing of them. -/
 theorem wrote_computed {gs : List (String × List Nat × Nat)} (single : plain P rows = true)
     (apart : (P.places.all fun x => gs.all fun g => x.1 != g.1) = true) : Wrote P σ rows s ((post σ rows s).puts gs) := by
-  intro x m ks
-  rw [← wrote_plain single x m ks]
+  intro x m ks valid
+  rw [← wrote_plain single x m ks valid]
   unfold spread
   rw [State.puts_else fun g m' e => by simpa [e.1] using List.all_eq_true.mp (List.all_eq_true.mp apart x m) g m']
 
@@ -365,27 +365,50 @@ theorem putWords_else {ps : List ((String × Piece) × List Nat × Nat)} {w : Wo
 
 /-- The tables `t` are those that these words, written to the storage of `u`, stand for. -/
 def Fills (P : Package) (u : State) (ps : List ((String × Piece) × List Nat × Nat)) (t : State) : Prop :=
-  ∀ x ∈ P.places, ∀ ks, spread t x.1 x.2.part ks = putWords (spread u) ps x.1 x.2.part ks
+  ∀ x ∈ P.places, ∀ ks, P.layout.Valid ⟨x.2.entry,ks,x.2.field⟩ → spread t x.1 x.2.part ks = putWords (spread u) ps x.1 x.2.part ks
 
 omit H in
-/-- It suffices to compare the touched places. `ys` are the places of the package. -/
+theorem putWords_part {ps : List ((String × Piece) × List Nat × Nat)} {w : Words} {t : String} {p : Piece} {ks : List Nat}
+    (h : ∀ q ∈ ps, ¬ ((t = q.1.1 ∧ p = q.1.2) ∧ ks = q.2.1)) : putWords w ps t p ks = w t p ks := by
+  induction ps with
+  | nil => rfl
+  | cons q ps ih =>
+    change (if (t = q.1.1 ∧ p = q.1.2) ∧ ks = q.2.1 then _ else putWords w ps t p ks) = _
+    rw [ite_eq_right fun e => h q List.mem_cons_self e]
+    exact ih fun x m => h x (List.mem_cons_of_mem _ m)
+
+omit H in
+/-- It suffices to compare the touched places. `ys` are the places of the package. The words of a long string are compared
+in the cells `ls`: for every string that the specification assigns, one cell for each word that its place has room for. -/
 theorem fills_of {u : State} {ps : List ((String × Piece) × List Nat × Nat)} (qs : List (String × List Nat × Nat))
-    (xs : List (String × List Nat)) (ys : List (String × Place)) (places : P.places = ys)
-    (cover : (∀ q ∈ qs, (q.1,q.2.1) ∈ xs) ∧ ∀ p ∈ ps, (p.1.1,p.2.1) ∈ xs)
-    (plain : ∀ y ∈ ys, y.2.part = .long → ∀ x ∈ xs, x.1 ≠ y.1)
-    (each : ∀ x ∈ xs, ∀ y ∈ ys, y.1 = x.1 → y.2.part.of (u.puts qs x.1 x.2) = putWords (spread u) ps x.1 y.2.part x.2) :
+    (xs ls : List (String × List Nat)) (ys : List (String × Place)) (places : P.places = ys)
+    (cover : (∀ q ∈ qs, (q.1,q.2.1) ∈ xs) ∧ (∀ p ∈ ps, p.1.2 ≠ .long → (p.1.1,p.2.1) ∈ xs) ∧
+      ∀ p ∈ ps, p.1.2 = .long → (p.1.1,p.2.1) ∈ ls)
+    (longs : P.longs = true)
+    (words : ∀ y ∈ ys, y.2.part = .long → ∀ q ∈ qs, q.1 = y.1 → ∀ j, j < P.behind y.2 → (y.1,q.2.1 ++ [j]) ∈ ls)
+    (each : ∀ x ∈ xs, ∀ y ∈ ys, y.1 = x.1 → y.2.part ≠ .long →
+      y.2.part.of (u.puts qs x.1 x.2) = putWords (spread u) ps x.1 y.2.part x.2)
+    (each_long : ∀ x ∈ ls, ∀ y ∈ ys, y.1 = x.1 → y.2.part = .long →
+      Piece.long.at x.2 (u.puts qs x.1 x.2.dropLast) = putWords (spread u) ps x.1 .long x.2) :
     Fills P u ps (u.puts qs) := by
-  subst places
-  intro y m ks
-  have outside (mem : (y.1,ks) ∉ xs) (out : (y.1,y.2.part.keys ks) ∉ xs) :
-      spread (u.puts qs) y.1 y.2.part ks = putWords (spread u) ps y.1 y.2.part ks := by
-    unfold spread
-    rw [State.puts_outside cover.1 _ _ out,putWords_else fun p mp e => mem (by rw [e.1,e.2]; exact cover.2 p mp)]
+  intro y m ks valid
+  have m' := m
+  rw [places] at m'
   by_cases long : y.2.part = .long
-  · exact outside (fun x => plain y m long _ x rfl) (fun x => plain y m long _ x rfl)
+  · by_cases mem : (y.1,ks) ∈ ls
+    · unfold spread; rw [long]; exact each_long _ mem y m' rfl long
+    obtain ⟨split,lt⟩ := P.long_cell longs m long valid
+    have unwritten : ∀ q ∈ qs, ¬ (y.1 = q.1 ∧ ks.dropLast = q.2.1) := fun q mq e =>
+      mem (by rw [split,e.2]; exact words y m' long q mq e.1.symm _ lt)
+    unfold spread
+    rw [putWords_part fun p mp e => mem (by rw [e.1.1,e.2]; exact cover.2.2 p mp (e.1.2.symm.trans long))]
+    rw [long,Piece.keys_long,State.puts_else unwritten]
   by_cases mem : (y.1,ks) ∈ xs
-  · rw [spread_of _ _ long]; exact each _ mem y m rfl
-  · exact outside mem (by rwa [show y.2.part.keys ks = ks by cases h : y.2.part <;> first | rfl | exact absurd h long])
+  · rw [spread_of _ _ long]; exact each _ mem y m' rfl long
+  · have same : y.2.part.keys ks = ks := by cases h : y.2.part <;> first | rfl | exact absurd h long
+    unfold spread
+    rw [putWords_part fun p mp e => mem (by rw [e.1.1,e.2]; exact cover.2.1 p mp (fun l => long (e.1.2.trans l)))]
+    rw [same,State.puts_outside cover.1 _ _ mem]
 
 theorem asks_written {data : Bytes} {logs : List Storage.Log} {ps : List ((String × Piece) × List Nat × Nat)}
     {os cs : List Heard} {u : State} (kind : l.kind = .returned)
@@ -521,6 +544,8 @@ structure Known where
   computed : List (String × Spec.Expr) := []
   /-- The places of the tables, if strings are stored or received. -/
   texts : Option (List (String × Place)) := none
+  /-- The places of long strings with the number of words behind the hash of each. -/
+  behind : List (String × Place × Nat) := []
   /-- Bounds of tables that every history keeps. -/
   limits : List Spec.Limit := []
   /-- Where the theorems about every valid state are, see `onceForAll`. -/
@@ -1741,6 +1766,16 @@ partial def same (g : MVarId) : TacticM Unit := g.withContext do
   if a.isAppOfArity ``Piece.trimmed 2 && b.isAppOfArity ``Piece.trimmed 2 then
     for g in ← g.applyConst ``Piece.trimmed_eq do same g
     return
+  -- a word that is trimmed by no bits, as the first word of a long string
+  let flip := a.isAppOfArity ``Piece.trimmed 2 && !b.isAppOfArity ``Piece.trimmed 2
+  let (x,y) := if flip then (b,a) else (a,b)
+  if y.isAppOfArity ``Piece.trimmed 2 && !x.isAppOfArity ``Piece.trimmed 2 then
+    let zero ← mkFreshExprSyntheticOpaqueMVar (← mkEq (y.getArg! 0) (mkNatLit 0))
+    if ← linear zero.mvarId! then
+      let g ← if flip then g.applySymm else pure g
+      let eq ← mkFreshExprSyntheticOpaqueMVar (← mkEq x (y.getArg! 1))
+      g.assign (← mkAppM ``Piece.eq_trimmed #[eq,← instantiateMVars zero])
+      return ← same eq.mvarId!
   -- a string of the specification against the words that the code sends
   if let some v := (b.find? fun e => e.isAppOfArity ``Abi.text 1 && e.appArg!.isAppOfArity ``Abi.unpack 1).map (·.appArg!.appArg!) then
     let rec parts (e : Expr) : Array Expr := if e.isAppOfArity ``HAppend.hAppend 6 then parts e.appFn!.appArg! ++ parts e.appArg! else #[e]
@@ -3309,11 +3344,42 @@ private def reached (k : Known) (g : MVarId) (us ps : Expr) (xs : Array (Expr ×
     unless (u.getArg! 2).isAppOfArity ``Spec.Delta.set 1 do throwError "a string is only assigned"
     mkAppM ``Prod.mk #[u.getArg! 0,← mkAppM ``Prod.mk #[u.getArg! 1,(u.getArg! 2).appArg!]]
   let qs ← mkListLit ty (psl.filter (fun p => !text (p.getArg! 2)) ++ strings)
-  let [home,cover,plain,each] ← applyWith g ``Exec.fills_of [(`qs,qs),(`xs,← placeList xs),(`ys,toExpr places)]
+  -- the words of long strings: those that the code writes, and all of each string that the specification assigns
+  let mut ls : Array (Expr × List Expr) := #[]
+  let mut others : Array (Expr × List Expr) := #[]
+  let goal ← whnfR (← instantiateMVars (← g.getType))
+  unless goal.isAppOfArity ``Exec.Fills 4 do throwError "the final tables{indentExpr goal}"
+  let some full ← listLit? (← instantiateMVars (goal.getArg! 2)) | throwError "the writes of the code are not a finite list"
+  for p in full do
+    unless p.isAppOfArity ``Prod.mk 4 && (p.getArg! 2).isAppOfArity ``Prod.mk 4 && (p.getArg! 3).isAppOfArity ``Prod.mk 4 do
+      throwError "a write of the code{indentExpr p}"
+    let at_ := p.getArg! 2
+    let some keys ← listLit? ((p.getArg! 3).getArg! 2) | throwError "the keys of a write are not a finite list"
+    if (at_.getArg! 3).isConstOf ``Piece.long then ls := ls.push (at_.getArg! 2,keys)
+    else others := others.push (at_.getArg! 2,keys)
+  -- a word of a long string is no cell of its table
+  for u in usl do
+    let some keys ← listLit? (u.getArg! 1) | throwError "the keys of an update are not a finite list"
+    others := others.push (u.getArg! 0,keys)
+  let words := ls
+  let xs := xs.filter fun (t,ks) => !(words.any fun (t',ks') => t == t' && ks == ks') ||
+    others.any fun (t',ks') => t == t' && ks == ks'
+  for u in usl do
+    let .lit (.strVal t) := u.getArg! 0 | continue
+    for (name,_,n) in k.behind do
+      if name == t then
+        if n > 1024 then throwError "the long string {t} has room for {n} words behind the hash; its place needs a size"
+        let some keys ← listLit? (u.getArg! 1) | throwError "the keys of a string are not a finite list"
+        for j in [0:n] do ls := ls.push (u.getArg! 0,keys ++ [mkNatLit j])
+  let [home,cover,longs,words,each,each_long] ← applyWith g ``Exec.fills_of
+      [(`qs,qs),(`xs,← placeList xs),(`ls,← placeList ls),(`ys,toExpr places)]
     | throwError "the final tables"
   home.refl
   for g in ← compute cover do discharge g
-  for g in ← compute plain do discharge g
+  longs.refl
+  let counted ← k.behind.mapM fun (_,p,n) => g.withContext do
+    mkExpectedTypeHint (← mkEqRefl (mkNatLit n)) (← mkEq (← mkAppM ``Package.behind #[k.package,toExpr p]) (mkNatLit n))
+  for g in ← compute words [``Nat.forall_lt_succ_right,``Nat.not_lt_zero] counted.toArray do discharge g
   let mut rules : Array (Expr × Expr) := #[]
   let mut known : Array Expr := #[]
   for (h,t) in ← factsOf do
@@ -3321,6 +3387,12 @@ private def reached (k : Known) (g : MVarId) (us ps : Expr) (xs : Array (Expr ×
       rules := rules.push (t.getArg! 1,t.getArg! 2)
       known := known.push (.fvar h)
   for g in ← compute each [``Exec.putWords,``Exec.spread] known do for g in ← pieces g do same g
+  for g in ← compute each_long [``Exec.putWords,``Exec.spread,``Piece.at_long,``Piece.keys_long,``List.dropLast_singleton,
+      ``List.dropLast_cons_cons,``List.getLast?_singleton,``List.getLast?_cons_cons,``Option.getD_some] known do
+    -- the specification has the choice between a short and a long string on the left
+    for g in ← pieces g do
+      let some (_,a,b) := (← instantiateMVars (← g.getType)).eq? | same g
+      if a.isAppOfArity ``ite 5 && !b.isAppOfArity ``ite 5 then same (← g.applySymm) else same g
 
 /-- Replaces what these equations have on their left everywhere. -/
 private def rewriting (g : MVarId) (proofs : Array Expr) (more : List Name := []) (procs : List Name := []) :

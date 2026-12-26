@@ -372,7 +372,7 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
       rw [ite_eq_right full]
       have data := h.returns (by simpa [k] using out)
       refine ⟨data,r,flow,Spec.create_valid flow,logs,?_⟩
-      rw [← state.holds]
+      refine Storage.Represents.congr ?_ fun c v => state.holds v
       have epoch : l.state.epoch = 0 := by
         unfold Leaf.plain at plain
         simp only [Bool.and_eq_true,decide_eq_true_eq] at plain

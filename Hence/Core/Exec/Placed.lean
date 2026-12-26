@@ -28,6 +28,19 @@ def Piece.extra : Piece → Spec.Ty → List Spec.Ty
   | .long, .text most => [.index ((most+31)/32)]
   | _, _ => []
 
+/-- The bounds of the keys of an entry that is a chain. -/
+def _root_.Hence.Core.Storage.Entry.bounds : Storage.Entry → Option (List Nat)
+  | .chain first rest => some (first.dims.map (·.count) ++ Storage.limits rest)
+  | _ => none
+
+/-- How many words behind the hash the place of a long string has: the bound of the last key of its chain. -/
+def Package.behind (P : Package) (p : Place) : Nat :=
+  (((P.layout.entries[p.entry]?).bind (·.bounds)).bind (·.getLast?)).getD 0
+
+/-- Every place of a long string lies in a chain with at least one key. -/
+def Package.longs (P : Package) : Bool :=
+  P.places.all fun (_,p) => p.part != .long || ((P.layout.entries[p.entry]?).bind (·.bounds)).any (!·.isEmpty)
+
 /-- This place belongs to a table of the specification and has the keys of this table, and the words of a long string one
     more. -/
 def Package.owns (P : Package) (name : String) (p : Place) : Bool :=
@@ -135,5 +148,39 @@ def Package.unplaced (P : Package) : List (String × Spec.Invariant) :=
 /-- The tables without cells, with the value that the invariant gives them. -/
 def Package.recipes (P : Package) : List (String × Spec.Expr) :=
   P.unplaced.filterMap fun (t,i) => (i.rule.solve t).map (t,·)
+
+/-- The last of the keys of a cell is below the last bound. -/
+theorem below_last : ∀ {ks ns : List Nat}, Storage.Below ks ns → ns ≠ [] →
+    ks = ks.dropLast ++ [ks.getLast?.getD 0] ∧ ks.getLast?.getD 0 < ns.getLast?.getD 0
+  | [], [], _, h => absurd rfl h
+  | [_], [_], h, _ => ⟨rfl,by simpa [Storage.Below] using h⟩
+  | k :: k' :: ks, n :: n' :: ns, h, _ => by
+    obtain ⟨_,rest⟩ := h
+    obtain ⟨e,lt⟩ := below_last (ks := k' :: ks) (ns := n' :: ns) rest (List.cons_ne_nil _ _)
+    refine ⟨?_,by simpa only [List.getLast?_cons_cons] using lt⟩
+    rw [List.dropLast_cons_cons,List.getLast?_cons_cons,List.cons_append,← e]
+  | [_], _ :: _ :: _, h, _ => by simp [Storage.Below] at h
+  | _ :: _ :: _, [_], h, _ => by simp [Storage.Below] at h
+  | [], _ :: _, h, _ => h.elim
+  | _ :: _, [], h, _ => h.elim
+
+/-- A cell of the place of a long string has the keys of the entry and the index of a word below the bound of the place. -/
+theorem Package.long_cell {P : Package} (longs : P.longs = true) {y : String × Place} (m : y ∈ P.places)
+    (long : y.2.part = .long) {ks : List Nat} (valid : P.layout.Valid ⟨y.2.entry,ks,y.2.field⟩) :
+    ks = ks.dropLast ++ [ks.getLast?.getD 0] ∧ ks.getLast?.getD 0 < P.behind y.2 := by
+  have one := List.all_eq_true.mp longs y m
+  obtain ⟨name,p⟩ := y
+  dsimp only at one long valid ⊢
+  rw [long] at one
+  obtain ⟨e,at_,admits⟩ := valid
+  dsimp only at at_ admits
+  unfold Package.behind
+  rw [at_] at one ⊢
+  cases e with
+  | chain first rest =>
+    simp only [Option.bind_some,Storage.Entry.bounds,Option.any_some,bne_self_eq_false,Bool.false_or,Bool.not_eq_true',
+      List.isEmpty_eq_false_iff] at one
+    exact below_last admits.1 one
+  | _ => simp [Storage.Entry.bounds] at one
 
 end Hence.Core

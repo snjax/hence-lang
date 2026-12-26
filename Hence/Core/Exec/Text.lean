@@ -337,6 +337,10 @@ def trimmed (n x : Nat) : Nat := x / 2^n * 2^n
 theorem trimmed_lt (n : Nat) {x : Nat} (h : x < 2^256) : trimmed n x < 2^256 :=
   Nat.lt_of_le_of_lt (Nat.div_mul_le_self _ _) h
 
+/-- No bits trimmed. -/
+theorem eq_trimmed {n x y : Nat} (same : x = y) (zero : n = 0) : x = trimmed n y := by
+  subst same zero; unfold trimmed; simp
+
 theorem trimmed_eq {n m x y : Nat} (same : x = y) (small : x < 2^256) (bits : n = m ∨ 256 ≤ n ∧ 256 ≤ m) :
     trimmed n x = trimmed m y := by
   subst same

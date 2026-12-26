@@ -307,15 +307,25 @@ def post (σ : Val) (rows : List Row) (s : Spec.State) : Spec.State :=
 def written (σ : Val) (rows : List Row) (w : Words) : Words :=
   rows.foldr (fun r w t p ks => if (t = r.table ∧ p = r.part) ∧ ks = r.keys.map (W.den σ) then r.value.den σ else w t p ks) w
 
-/-- The writes of a leaf turn the tables `s` into `t`, as far as storage shows them. -/
+/-- The writes of a leaf turn the tables `s` into `t`, as far as storage shows them: in every cell of the layout. -/
 def Wrote (P : Package) (σ : Val) (rows : List Row) (s t : Spec.State) : Prop :=
-  ∀ x ∈ P.places, ∀ ks, spread t x.1 x.2.part ks = written σ rows (spread s) x.1 x.2.part ks
+  ∀ x ∈ P.places, ∀ ks, P.layout.Valid ⟨x.2.entry,ks,x.2.field⟩ →
+    spread t x.1 x.2.part ks = written σ rows (spread s) x.1 x.2.part ks
 
-theorem Wrote.holds {rows : List Row} {t : Spec.State} (h : Wrote P σ rows s t) :
-    P.hold (written σ rows (spread s)) = P.cells t := by
+theorem Wrote.holds {rows : List Row} {t : Spec.State} (h : Wrote P σ rows s t) {c : Storage.Cell}
+    (valid : P.layout.Valid c) : P.hold (written σ rows (spread s)) c = P.cells t c := by
   rw [← hold_spread]
-  funext c
-  exact or_congr fun x m => congrArg (· <<< x.2.shift) (h x (Package.among_iff.mp m).1 _).symm
+  refine or_congr fun x m => ?_
+  obtain ⟨mem,e,f⟩ := Package.among_iff.mp m
+  obtain ⟨entry,keys,field⟩ := c
+  dsimp only at e f
+  exact congrArg (· <<< x.2.shift) (h x mem _ (by rw [e,f]; exact valid)).symm
+
+/-- Storage that holds one state of the cells holds every other that agrees in the cells of the layout. -/
+theorem _root_.Hence.Core.Storage.Represents.congr {L : Storage.Layout} {asked : List EVM.Bytes} {phys : Nat → Nat}
+    {a b : Storage.Cell → Nat} {left : Nat → Nat} (rep : Storage.Represents L asked phys a left)
+    (h : ∀ c, L.Valid c → a c = b c) : Storage.Represents L asked phys b left :=
+  ⟨fun v k => (rep.read v k).trans (h _ v),fun v k => (h _ v).symm.trans (rep.fresh v k),rep.rest⟩
 
 /-- No table holds strings. -/
 def plain (P : Package) (rows : List Row) : Bool :=
@@ -325,7 +335,7 @@ def plain (P : Package) (rows : List Row) : Bool :=
 theorem wrote_plain {rows : List Row} (h : plain P rows = true) : Wrote P σ rows s (post σ rows s) := by
   simp only [plain,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at h
   obtain ⟨whole,single⟩ := h
-  intro x m ks
+  intro x m ks _
   rw [single x m]
   change post σ rows s x.1 ks = _
   clear m
@@ -1180,7 +1190,7 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
   dsimp only
   cases k : l.kind <;> rw [k] at obeys <;> dsimp only at obeys ⊢
   · obtain ⟨r,flow,data,logs,state⟩ := obeys
-    refine ⟨r,flow,?_,logs,by rw [← state.holds]; exact stand⟩
+    refine ⟨r,flow,?_,logs,stand.congr fun c v => state.holds v⟩
     rw [inp,ite_eq_right short]
     simp only [Abi.outputs,find,Option.map_some,Option.getD_some]; exact data
   · exact obeys
@@ -1225,7 +1235,7 @@ theorem Leaf.fine_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spec
   dsimp only
   cases k : l.kind <;> rw [k] at obeys <;> dsimp only at obeys ⊢
   · obtain ⟨r,flow,data,logs,state⟩ := obeys
-    exact ⟨r,flow,by rw [data,outputs,inp]; rfl,logs,by rw [← state.holds]; exact stand⟩
+    exact ⟨r,flow,by rw [data,outputs,inp]; rfl,logs,stand.congr fun c v => state.holds v⟩
   · exact obeys
   · rw [inp]
     exact obeys.imp_left fun obeys => ⟨obeys.1,by simp only [writes,mem,Option.isSome_some]⟩
@@ -1246,7 +1256,7 @@ theorem Leaf.shows (owed : l.owed = some .window) {m : Spec.Method} {low : Nat} 
     rw [sent] at ask past old
     dsimp only at ask ⊢
     obtain ⟨g,⟨q,t,k,follows,sends,valid,state⟩,whole⟩ := ask.whole (old ▸ past)
-    refine ⟨q,_,k,?_,sends,valid,state.holds ▸ stand⟩
+    refine ⟨q,_,k,?_,sends,valid,stand.congr fun c v => state.holds v⟩
     have := whole _ _ follows
     rw [← List.map_append,← l.past_split,old] at this
     exact this

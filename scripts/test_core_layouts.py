@@ -109,6 +109,14 @@ ONE = path(1, KEY)
 SAY = ("4 CALLDATALOAD DUP1 64 SHR @fail JUMPI DUP1 4 ADD CALLDATALOAD DUP1 31 LT @fail JUMPI "
        "DUP2 DUP2 ADD 36 ADD CALLDATASIZE LT @fail JUMPI SWAP1 36 ADD CALLDATALOAD 0 NOT DUP3 3 SHL SHR NOT AND "
        "SWAP1 1 SHL ADD 0 SSTORE")
+# A string of up to 64 bytes written as Solidity keeps it. A long one: twice its length plus one in the slot, its words behind the
+# hash of the slot, the bytes behind its end cleared. A short one: in the slot, and both words behind the hash cleared.
+WRITE = ("4 CALLDATALOAD DUP1 64 SHR @fail JUMPI DUP1 4 ADD CALLDATALOAD DUP1 64 LT @fail JUMPI "
+         "DUP2 DUP2 ADD 36 ADD CALLDATASIZE LT @fail JUMPI DUP1 32 GT @short JUMPI "
+         "DUP1 1 SHL 1 ADD 0 SSTORE 0 0 MSTORE 32 0 KECCAK DUP3 36 ADD CALLDATALOAD DUP2 SSTORE 1 ADD "
+         "SWAP2 68 ADD CALLDATALOAD 0 NOT 32 DUP4 SUB 3 SHL SHR NOT AND SWAP1 POP SWAP1 SSTORE STOP "
+         ":short SWAP1 36 ADD CALLDATALOAD 0 NOT DUP3 3 SHL SHR NOT AND SWAP1 1 SHL ADD 0 SSTORE "
+         "0 0 MSTORE 32 0 KECCAK 0 DUP2 SSTORE 0 SWAP1 1 ADD SSTORE")
 # A list that grows by one element.
 ITEM = "entity Item(i: uint256) { value: uint256 }\n  invariant each r: Item, r < length || r.value == 0"
 PUSH = "require length + 1 < 2^{0}\n    Item(length).value = who\n    length = length + 1"
@@ -262,6 +270,13 @@ CASES = {
         "the words behind the slot itself": ("0 0 MSTORE 32 0 KECCAK", "0"),
         "the length of a long string halved twice": (":long 1 SHR", ":long 2 SHR"),
         "a list of one word": entries({"scalar": [0]}, path(0, {"list": 1, "size": 1})),
+    }),
+    "long string written": Case("state name: String[64]", "put(string)", "external put(text: String[64]) {\n    name = text\n  }",
+                                WRITE, [{"scalar": [0]}, WORDS], LONG_PLACES, {
+        "the second word of a short string kept": ("0 SWAP1 1 ADD SSTORE", "POP"),
+        "the bytes behind the end of a long string kept": ("0 NOT 32 DUP4 SUB 3 SHL SHR NOT AND SWAP1 POP", "SWAP1 POP"),
+        "a long string with an even head": ("DUP1 1 SHL 1 ADD 0 SSTORE", "DUP1 1 SHL 0 SSTORE"),
+        "a string of 32 bytes kept in its slot": ("DUP1 32 GT", "DUP1 33 GT"),
     }),
     # A list of Solidity: element i lies i words behind the hash of its slot.
     "list": Case("relation items(bool): uint256", PUT, "items(who) = n", f"{BIT} {PUT_AT(f'2 0 MSTORE 32 0 KECCAK {WHO} ADD')}",
