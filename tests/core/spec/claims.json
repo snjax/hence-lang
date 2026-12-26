@@ -2270,5 +2270,12 @@
   "7 proved",
   "8 proved",
   "9 proved"
+ ],
+ "tests/core/theorems/Counter.hence": [
+  "4 proved"
+ ],
+ "tests/core/theorems/TradedVault.hence": [
+  "23 proved",
+  "24 proved"
  ]
 }
