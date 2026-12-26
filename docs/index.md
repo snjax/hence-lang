@@ -26,7 +26,13 @@ contract Allocation {
 
 ## Install Hence
 
-There is no package for macOS or Windows. Use Linux x86-64 with glibc 2.27 or later, Node.js 18+ with npm, tar, gzip and [Elan](https://lean-lang.org/install/). The package includes the compiler, verifier and both solvers. No system Python installation is required. Plan with 16 GB of memory. Contracts of 100 to 200 lines took 2 to 6 GB here. 3pool, our largest, took 8.2 GB on four processors, and a method near the [limit of cases](../BETA.1.md#limits) about 13 GB.
+| You need | |
+| --- | --- |
+| System | Linux x86-64 with glibc 2.27 or later. There is no package for macOS or Windows |
+| Programs | Node.js 18 or later with npm, tar, gzip and [Elan](https://lean-lang.org/install/) |
+| Memory | 16 GB. Contracts of 100 to 200 lines took 2 to 6 GB here |
+
+The package brings the compiler, the verifier and both solvers.
 
 <!-- npm-install -->
 From a Git checkout, run `npm install --global .`. This also needs Git, Bash, curl, unzip and sha256sum, and it downloads Python and both solvers. The prebuilt package is on the [release page](https://github.com/snjax/hence-lang/releases), with its SHA-256. Run the command below in the download directory.
@@ -45,7 +51,7 @@ hence examples
 
 ## Build and verify
 
-Elan downloads the [pinned Lean toolchain](../lean-toolchain) on first use. The first command compiles the engine, and the first `build` also its tactics. Here it took 3 minutes for the first command and over one more for the first `build`, with 16 threads. On a bare Ubuntu 24.04 with four processors both together took about 8 minutes, including the download of Lean. This happens once for each version of Hence. No wallet or RPC endpoint is needed.
+On first use Elan downloads the [right version of Lean](../lean-toolchain), and Hence compiles its engine. Here this took 4 to 8 minutes, once for each version of Hence. You need no wallet and no RPC endpoint.
 
 The code above is already in [Allocation.hence](../examples/auto/Allocation.hence). Ask what can make a call fail, build the contract into a new directory and verify the result.
 
@@ -109,4 +115,10 @@ Once you have a build, state the rule for its bytecode.
 hence prove "$rule" --package "$out"
 ```
 
-The rule compares the fees before and after each change of the state. It says nothing about who can spend the budget: in this contract, anyone can. Next, read the [language](reference/index.md) or the [commands](cli.md), or look at the [examples](../examples/core/README.md).
+The rule compares the fees before and after each change of the state. It says nothing about who can spend the budget: in this contract, anyone can.
+
+## Go on
+
+* [A tour of Hence](tour.md): twelve small contracts, each with one new idea.
+* [Coming from Solidity](from-solidity.md): what becomes of the things that you use every day.
+* [Language reference](reference/index.md): every rule in one place.

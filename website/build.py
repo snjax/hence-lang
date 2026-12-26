@@ -35,7 +35,7 @@ SECTIONS = {
         "docs/reference/upgrades.md": "Upgrades"},
     "Checking a specification": {"docs/checking/index.md": "Overview", "docs/checking/properties.md": "Properties"},
     "Tools": {"docs/cli.md": "Commands", "docs/messages.md": "Messages", "docs/troubleshooting.md": "Troubleshooting", "docs/gas.md": "Gas"},
-    "Examples": {"docs/transfers.md": "Token transfers", "docs/incidents.md": "DeFi incidents",
+    "Examples": {"docs/incidents.md": "DeFi incidents",
                  "docs/amm.md": "Balancer and Bunny"},
     "The beta": {"docs/beta.md": "State of the beta", "BETA.1.md": "Release notes and limits", "docs/trust.md": "What you have to trust",
                  "docs/pair-brief.md": "Brief for independent authors", "docs/core-language.md": "Language of beta.1"},
@@ -44,7 +44,7 @@ SECTIONS = {
 UNLISTED = {"docs/pair-round.md"}
 # The release notes stand in the root of the repository and at a short address on the site.
 NOTES = {"BETA.1.md": "docs/release-notes/"}
-# Short pages at addresses that the guide of alpha.3 had: website/moved/NAME.md stands at docs/NAME/.
+# Short pages at addresses that an earlier guide had: website/moved/NAME.md stands at docs/NAME/.
 MOVED = "website/moved/"
 ALPHA = "https://github.com/snjax/hence-lang/releases/tag/v0.1.0-alpha.3"
 ANCHOR = re.compile(r'<a (?:id|name)="([\w-]+)"></a>')
