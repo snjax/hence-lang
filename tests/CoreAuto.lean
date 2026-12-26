@@ -54,14 +54,28 @@ example : NoInflation VaultUp asset deposit (10^6) := by auto_hence
 #guard_msgs in
 example : NoInflation Vault asset deposit (10^7) := by auto_hence
 
-/-! A life does not tell what others pay in the middle of a call, so tokens are not counted for a contract that lets them in. -/
+/-! A contract that lets others in while it waits. What they do there counts like any other call. -/
 hence_import Lender from "../examples/core/Lender.hence"
-/--
-error: failed to synthesize instance of type class
-  Lender.spec.OneCallAtATime
--/
-#guard_msgs (substring := true) in
-example (h : Spec.Life Lender.spec) (G : Spec.Group) : h.gain G Spec.ether ≤ 0 := by intros
+section
+open Spec
+/-- Alice, 1, borrows 1000 for the client 2, and Bob, 3, repays it with the toll of 1 while her call is waiting. -/
+def repaid : Call where
+  ctx := {sender := 1, self := 9}
+  input := .method "borrow(address,uint256)" [2,1000]
+  acts := [⟨.call 2 1000 {name := "onLoan", inputs := [], outputs := [], view := false} [1000] .abi,.returned [],none,.empty⟩]
+  result := {state := .empty, values := [], logs := []}
+  inside := [{ctx := {sender := 3, self := 9, value := 1001}, input := .method "repay()" [], result := {state := .empty, values := [], logs := []}}]
+example : (repaid.gain [1] ether,repaid.gain [2] ether,repaid.gain [3] ether,repaid.gain [1,2,3] ether) = (0,1000,-1001,-1) := by decide
+example : (repaid.all.map (·.caller)) = [3,1] := by decide
+/-- If the group is alone, nobody else came in meanwhile either. -/
+example (h : Life Lender.spec) (G : Group) (alone : h.others G = []) (c : Call) (m : c ∈ h.calls) (e : Entered) (i : e ∈ c.inside) :
+    e.caller ∈ h.outside G := by
+  simp only [Life.others,Life.entries,List.drop_zero,List.filter_eq_nil_iff,List.mem_flatMap,Call.all] at alone
+  simpa using alone e ⟨c,m,List.mem_append_left _ i⟩
+end
+/-- error: Lender lets others in while it waits (`during`). The ready theorems do not cover such a contract yet -/
+#guard_msgs in
+example : NoInflation Lender ether deposit (10^6) := by auto_hence
 
 open Lean in
 #eval show CoreM Unit from do

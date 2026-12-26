@@ -38,11 +38,13 @@ theorem no_arbitrage_of [OneCallAtATime p] [M : Model p] {ι : Type} {T : ι →
     (refl : ∀ a, K a a) (trans : ∀ a b d, I a → S a → K a b → K b d → K a d)
     (keeps : ∀ a c m xs b, M.Step a c m xs b → kind m → I a → S a → K a b)
     (strict : ∀ a b, I a → I b → S a → K a b → (∀ i, R i b ≤ R i a) → ∀ i, R i a ≤ R i b)
-    (h : Life p) (n : Nat) (G : Group) (alone : h.others G n = []) (only : ∀ c ∈ h.calls.drop n, kind c.method) (while_ : S (h.after n))
+    (h : Life p) (n : Nat) (G : Group) (alone : h.others G n = []) (only : ∀ c ∈ h.entries n, kind c.method) (while_ : S (h.after n))
     (kept : ∀ i, 0 ≤ h.gainAfter n G (T i h.now)) : ∀ i, h.gainAfter n G (T i h.now) ≤ 0 := by
   have out := h.not_member G
-  simp only [Life.gainAfter] at kept ⊢
-  replace alone : ∀ c ∈ h.calls.drop n, c.by (h.outside G) := by simpa [Life.others] using alone
+  simp only [Life.gainAfter_alone] at kept ⊢
+  replace alone : ∀ c ∈ h.calls.drop n, c.by (h.outside G) := by simpa [Life.others_alone] using alone
+  replace only : ∀ c ∈ h.calls.drop n, kind c.method := by
+    intro c m; exact only c.toEntered (h.entries_alone n ▸ List.mem_map_of_mem m)
   generalize h.outside G = G at *
   obtain ⟨u,one,two⟩ := h.run.split n
   simp only [Life.after, one.last] at while_
@@ -51,10 +53,10 @@ theorem no_arbitrage_of [OneCallAtATime p] [M : Model p] {ι : Type} {T : ι →
   have iu : I (M.view u) := first.2.keeps (fun a c m xs b _ vb _ s => always a c m xs b s vb) (born _ _ start.2 first.2.first)
   have all : ∀ {cs : List Call} {s t : State}, Run p h.me s cs t → Valid p s → I (M.view s) → S (M.view s) → (∀ c ∈ cs, c.by G) →
       (∀ c ∈ cs, kind c.method) → I (M.view t) ∧ K (M.view s) (M.view t) ∧ ∀ i, T i (M.view t) = T i (M.view s) ∧
-        gain G (T i (M.view s)) cs ≤ R i (M.view s) - R i (M.view t) := by
+        gainAlone G (T i (M.view s)) cs ≤ R i (M.view s) - R i (M.view t) := by
     intro cs s t run
     induction run with
-    | nil => intro _ i _ _ _; exact ⟨i,refl _,fun i => ⟨rfl,by simp [gain]⟩⟩
+    | nil => intro _ i _ _ _; exact ⟨i,refl _,fun i => ⟨rfl,by simp [gainAlone]⟩⟩
     | @cons s t c cs fits rest ih =>
       intro valid i w by_ only
       have ⟨after,step⟩ := fits.step valid
@@ -67,7 +69,7 @@ theorem no_arbitrage_of [OneCallAtATime p] [M : Model p] {ι : Type} {T : ι →
       have ⟨a,g⟩ := b x
       have ⟨a',g'⟩ := b' x
       rw [a] at g' a'
-      simp only [gain,List.map_cons,List.sum_cons,Call.gain] at *
+      simp only [gainAlone,List.map_cons,List.sum_cons,Entered.gain] at *
       exact ⟨a',by omega⟩
   have ⟨j,l,b⟩ := all two first.1 iu while_ alone only
   have less : ∀ i, R i h.now ≤ R i (M.view u) := fun i => by

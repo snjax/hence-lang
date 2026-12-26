@@ -41,10 +41,10 @@ omit M in
 theorem Life.mem_outside (h : Life p) (G : Group) (x : Nat) : x ∈ h.outside G ↔ x ∈ G ∧ x ≠ h.me := by simp [Life.outside]
 
 omit M in
-theorem gain_nil (G : Group) (t : Address) : gain G t [] = 0 := rfl
+theorem gain_nil (G : Group) (t : Address) : gainAlone G t [] = 0 := rfl
 omit M in
 theorem gain_one_more (G : Group) (t : Address) (cs : List Call) (c : Call) :
-    gain G t (cs ++ [c]) = gain G t cs + moved G t c.ctx (c.acts.map (·.request)) := by simp [gain, Call.gain]
+    gainAlone G t (cs ++ [c]) = gainAlone G t cs + moved G t c.ctx (c.acts.map (·.request)) := by simp [gainAlone, Entered.gain]
 
 /-- One entry is at most the sum over all of them. -/
 theorem Adds.member {f : List Nat → Nat} {n : Nat} (h : Adds [Ty.address] f n) (k : Nat) (fits : k < 2^160) : f [k] ≤ n := by
@@ -172,7 +172,8 @@ def byCalls : TacticM Unit := do
     let some d := (← g.getDecl).lctx.findFromUserName? `same | throwError "by_calls"
     g ← g.clear d.fvarId
   replaceMainGoal [g]
-  evalTactic (← `(tactic| try simp only [Spec.Life.gain, Spec.Life.gainAfter, Spec.Life.others, List.drop_zero, List.filter_eq_nil_iff]))
+  evalTactic (← `(tactic| try simp only [Spec.Life.gain_alone, Spec.Life.gainAfter_alone, Spec.Life.others_alone, Spec.Life.entries_alone,
+    List.drop_zero, List.map_eq_nil_iff, List.filter_eq_nil_iff, List.length_map, List.forall_mem_map]))
   -- Of the group only its members count, and the contract is none of them.
   g ← getMainGoal
   let outs ← g.withContext do

@@ -59,7 +59,7 @@ def texts (e : Lean.Expr) : MetaM (List String) := do
 /-- The words of a history and of its parts, for whoever misses one. -/
 def words : List (Name × List Name) :=
   let call := [``Spec.Entered.caller,``Spec.Entered.paid,``Spec.Entered.time,``Spec.Entered.method,``Spec.Entered.input,``Spec.Entered.acts,``Spec.Entered.result]
-  [(``Spec.Life,[``Spec.Life.now,``Spec.Life.start,``Spec.Life.calls,``Spec.Life.others,``Spec.Life.gain,``Spec.Life.gainAfter,``Spec.Life.me,``Spec.Life.creator]),
+  [(``Spec.Life,[``Spec.Life.now,``Spec.Life.start,``Spec.Life.calls,``Spec.Life.entries,``Spec.Life.others,``Spec.Life.gain,``Spec.Life.gainAfter,``Spec.Life.me,``Spec.Life.creator]),
     (``Spec.Entered,call),(``Spec.Call,call ++ [``Spec.Call.inside]),
     (``Spec.Ctx,[``Spec.Ctx.sender,``Spec.Ctx.self,``Spec.Ctx.value,``Spec.Ctx.balance,``Spec.Ctx.time]),
     (``Spec.Act,[``Spec.Act.request,``Spec.Act.reply]),(``Spec.Outcome,[``Spec.Outcome.state,``Spec.Outcome.values,``Spec.Outcome.logs])]

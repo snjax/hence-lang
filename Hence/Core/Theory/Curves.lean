@@ -375,13 +375,17 @@ def autoCurve (root : Name) (tokens methods : Lean.Expr) : TacticM Unit := do
 /-- Tries the ready theorems, and for any other statement an induction over the calls. The message says what was tried and what is missing. -/
 elab "auto_hence" : tactic => withMainContext do
   let goal ← instantiateMVars (← getMainTarget)
+  if [``Spec.NoArbitrage,``Spec.NoArbitrageBy,``Spec.NoInflation].any goal.isAppOf then
+    let spec := goal.getAppArgs[0]!
+    if (← synthInstance? (← mkAppM ``Spec.OneCallAtATime #[spec])).isNone then
+      throwError "{← importOf goal} lets others in while it waits (`during`). The ready theorems do not cover such a contract yet"
   match goal.getAppFnArgs with
   | (``Spec.NoArbitrage,_) => autoPool
-  | (``Spec.NoInflation,#[_,_,_,asset,deposit,few]) =>
+  | (``Spec.NoInflation,#[_,_,asset,deposit,few]) =>
     let .lit (.strVal deposit) := deposit | throwError "the name of a method expected"
     let some few ← (Meta.evalNat few).run | throwError "a number of deposits expected"
     autoVault (← importOf goal) asset deposit few
-  | (``Spec.NoArbitrageBy,#[_,_,_,tokens,methods,_]) => autoCurve (← importOf goal) tokens methods
+  | (``Spec.NoArbitrageBy,#[_,_,tokens,methods,_]) => autoCurve (← importOf goal) tokens methods
   -- Any other statement about a life: induction over its calls.
   | _ => byCalls
 

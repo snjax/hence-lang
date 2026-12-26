@@ -273,16 +273,16 @@ theorem no_inflation_of_shares {p : Core.Spec} [OneCallAtATime p] [M : Model p] 
     Spec.NoInflation p A deposit few := by
   intro h G only less
   have out := h.not_member G
-  simp only [Life.gain]
-  simp only [Life.others,List.drop_zero] at only less
+  simp only [Life.gain_alone]
+  simp only [Life.others_alone,List.drop_zero,List.length_map,List.forall_mem_map] at only less
   generalize h.outside G = G at *
   have same : ∀ k, k ∈ G.eraseDups ↔ k ∈ G := fun k => List.mem_eraseDups
   have all : ∀ {cs : List Call} {s t : State}, Run p h.me s cs t → Valid p s → (∀ c ∈ cs, c.ctx.sender ∉ G → c.method = deposit) →
       ∀ n o, Told V G.eraseDups n o (B (M.view s)) → A (M.view t) = A (M.view s) ∧
-        Told V G.eraseDups (n + (cs.filter fun c => c.ctx.sender ∉ G).length) (o + gain G (A (M.view s)) cs) (B (M.view t)) := by
+        Told V G.eraseDups (n + (cs.filter fun c => c.ctx.sender ∉ G).length) (o + gainAlone G (A (M.view s)) cs) (B (M.view t)) := by
     intro cs s t run
     induction run with
-    | nil => intro _ _ n o told; simpa [gain] using told
+    | nil => intro _ _ n o told; simpa [gainAlone] using told
     | @cons s t c cs fits rest ih =>
       intro valid only n o told
       have ⟨after,step⟩ := fits.step valid
@@ -296,9 +296,9 @@ theorem no_inflation_of_shares {p : Core.Spec} [OneCallAtATime p] [M : Model p] 
         rw [Call.requests,ite_eq_left mem] at g
         rw [token] at t1 t2
         refine ⟨t1,?_⟩
-        change Call.gain G _ c = _ at g
-        simp only [gain,List.map_cons,List.sum_cons,g]
-        simpa [mem,gain,Int.add_assoc] using t2
+        change c.toEntered.gain G _ = _ at g
+        simp only [gainAlone,List.map_cons,List.sum_cons,g]
+        simpa [mem,gainAlone,Int.add_assoc] using t2
       · have ⟨_,x,m,money,lo,hi,hA,hS,hs⟩ := dep (only c List.mem_cons_self mem)
         have := Told.theirs told (fun h => mem ((same _).mp h)) lo hi hA hS hs
         have ⟨t1,t2⟩ := ih after only' _ _ this
@@ -306,9 +306,9 @@ theorem no_inflation_of_shares {p : Core.Spec} [OneCallAtATime p] [M : Model p] 
         rw [Call.requests,ite_eq_right mem] at g
         rw [token] at t1 t2
         refine ⟨t1,?_⟩
-        change Call.gain G _ c = _ at g
-        simp only [gain,List.map_cons,List.sum_cons,g]
-        simpa [mem,gain,Nat.add_assoc,Nat.add_comm 1] using t2
+        change c.toEntered.gain G _ = _ at g
+        simp only [gainAlone,List.map_cons,List.sum_cons,g]
+        simpa [mem,gainAlone,Nat.add_assoc,Nat.add_comm 1] using t2
   have start := h.birth
   have ⟨h1,h2,h3⟩ := born _ _ start.2
   have ⟨token,told⟩ := all h.run start.1 (fun c m no => only c (by simp [m,no])) 0 0 (.start h1 h2 h3)

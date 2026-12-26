@@ -215,7 +215,7 @@ No invariant says this, so the proof goes over the calls. `R` says what is true 
 | `c.method`, `c.caller`, `c.paid`, `c.time` | The name of the method, who called, with how much ether and at what time |
 | `h.creator.sender`, `h.me` | Who created the contract, and its own address |
 | `G : Group` | Some accounts that act together, a list of addresses such as `[a, b]` |
-| `h.others G` | The calls of everybody else. `∀ c ∈ h.others G, …` says something about each of them |
+| `h.others G` | The calls of everybody else, also those that came in while another call was waiting. `∀ c ∈ h.others G, …` says something about each of them |
 | `h.gain G token` | What the group has received of a token in calls of this contract, less what it has paid |
 | `h.gain G ether` | The same for ether. What is sent along with a call counts as paid |
 | `h.gainAfter n G token` | The same for the calls after the first `n`. `NoArbitrage` uses it |
@@ -226,7 +226,7 @@ An address is a number, and so is an amount. A `bool` is compared with `true` or
 
 The contract itself never counts as a member of the group, also if its address is in `G`.
 
-A contract with a method that has [`during`](../reference/calls.md) has no `h.gain` yet, because the calls that arrive while it waits are not in the history. Lean then says that it cannot find an instance of `OneCallAtATime`.
+If a method has [`during`](../reference/calls.md), others can call the contract while it waits. `h.gain` and `h.others` count these calls too. `c.inside` lists them for one call, and `h.entries` has all calls in one list. `NoArbitrage` and `NoInflation` have no automatic proof for such a contract yet.
 
 ## From the specification to the bytecode
 

@@ -16,6 +16,8 @@ abbrev ether : Address := 0
 
 /-- The call was made by one of these accounts. -/
 abbrev Call.by (c : Call) (G : Group) : Prop := c.ctx.sender ∈ G
+/-- This call and all that others called while it was waiting, in the order in which they ended. -/
+def Call.all (c : Call) : List Entered := c.inside ++ [c.toEntered]
 
 /-- What one call to a token moves to the group, less what it moves away from it. Ether can go along with any call. -/
 @[takes_for_granted "a token moves exactly the amount of each transfer that it confirms"]
@@ -29,19 +31,59 @@ def Request.gain (G : Group) (token : Address) : Request → Int
 /-- What the group gets in a call by the caller in `c` with these calls to others, less what it pays. -/
 def moved (G : Group) (token : Address) (c : Ctx) (asked : List Request) : Int :=
   (asked.map (Request.gain G token)).sum - if token = ether ∧ c.sender ∈ G then c.value else 0
-def Call.gain (G : Group) (token : Address) (c : Call) : Int := moved G token c.ctx (c.acts.map (·.request))
+/-- What the group gets in one entry, without what others did meanwhile. -/
+def Entered.gain (G : Group) (token : Address) (c : Entered) : Int := moved G token c.ctx (c.acts.map (·.request))
+/-- What the group gets in a call and in all that others called while it was waiting, less what it pays there. -/
+def Call.gain (G : Group) (token : Address) (c : Call) : Int := (c.all.map (Entered.gain G token)).sum
 /-- What the group has received in these calls minus what it has paid. -/
 def gain (G : Group) (token : Address) (cs : List Call) : Int := (cs.map (Call.gain G token)).sum
 
 variable {p : Core.Spec}
 /-- The group as seen by a contract, which is never a member itself. So no statement has to exclude it. -/
 def Life.outside (h : Life p) (G : Group) : Group := G.filter (· ≠ h.me)
-/-- What the group has gained since the creation. -/
-def Life.gain [OneCallAtATime p] (h : Life p) (G : Group) (token : Address) : Int := Spec.gain (h.outside G) token h.calls
+/-- What the group has gained since the creation, also in calls inside another one. -/
+def Life.gain (h : Life p) (G : Group) (token : Address) : Int := Spec.gain (h.outside G) token h.calls
 /-- What the group has gained in the calls after the first `n`. -/
-def Life.gainAfter [OneCallAtATime p] (h : Life p) (n : Nat) (G : Group) (token : Address) : Int := Spec.gain (h.outside G) token (h.calls.drop n)
-/-- The calls of everybody else, and those after the first `n`. -/
-def Life.others (h : Life p) (G : Group) (n : Nat := 0) : List Call := (h.calls.drop n).filter fun c => c.ctx.sender ∉ h.outside G
+def Life.gainAfter (h : Life p) (n : Nat) (G : Group) (token : Address) : Int := Spec.gain (h.outside G) token (h.calls.drop n)
+/-- All entries, those after the first `n` calls. A call that came in while another one was waiting is an entry too. -/
+def Life.entries (h : Life p) (n : Nat := 0) : List Entered := (h.calls.drop n).flatMap Call.all
+/-- The entries of everybody else, and those after the first `n` calls. -/
+def Life.others (h : Life p) (G : Group) (n : Nat := 0) : List Entered := (h.entries n).filter fun c => c.ctx.sender ∉ h.outside G
+
+/-! ### Contracts that let nobody in while they wait
+
+There nothing stands inside a call. The proofs about such contracts use the words in this shorter form. -/
+
+/-- `gain` without the calls inside. -/
+def gainAlone (G : Group) (token : Address) (cs : List Call) : Int := (cs.map fun c => c.toEntered.gain G token).sum
+
+theorem Life.nobody_inside [OneCallAtATime p] (h : Life p) : ∀ c ∈ h.calls, c.all = [c.toEntered] := fun c m => by
+  simp [Call.all,h.run.inside_nil c m]
+
+theorem gain_of_alone {G : Group} {token : Address} : ∀ {cs : List Call}, (∀ c ∈ cs, c.all = [c.toEntered]) → gain G token cs = gainAlone G token cs
+  | [], _ => rfl
+  | c :: cs, h => by
+    have ih := gain_of_alone (G := G) (token := token) fun d m => h d (List.mem_cons_of_mem c m)
+    simp only [gain,gainAlone] at ih ⊢
+    simp [Call.gain,h c List.mem_cons_self,ih]
+
+theorem Life.gain_alone [OneCallAtATime p] (h : Life p) (G : Group) (token : Address) : h.gain G token = gainAlone (h.outside G) token h.calls :=
+  gain_of_alone h.nobody_inside
+theorem Life.gainAfter_alone [OneCallAtATime p] (h : Life p) (n : Nat) (G : Group) (token : Address) :
+    h.gainAfter n G token = gainAlone (h.outside G) token (h.calls.drop n) :=
+  gain_of_alone fun c m => h.nobody_inside c (List.mem_of_mem_drop m)
+
+theorem Life.entries_alone [OneCallAtATime p] (h : Life p) (n : Nat) : h.entries n = (h.calls.drop n).map (·.toEntered) := by
+  have : ∀ cs : List Call, (∀ c ∈ cs, c.all = [c.toEntered]) → cs.flatMap Call.all = cs.map (·.toEntered) := by
+    intro cs
+    induction cs with
+    | nil => intro _; rfl
+    | cons c cs ih => intro a; simp [a c List.mem_cons_self,ih fun d m => a d (List.mem_cons_of_mem c m)]
+  exact this _ fun c m => h.nobody_inside c (List.mem_of_mem_drop m)
+
+theorem Life.others_alone [OneCallAtATime p] (h : Life p) (G : Group) (n : Nat) :
+    h.others G n = ((h.calls.drop n).filter fun c => c.ctx.sender ∉ h.outside G).map (·.toEntered) := by
+  simp only [Life.others,h.entries_alone,List.filter_map]; rfl
 
 /-- One call as a step of the import. -/
 theorem Call.Fits.step [M : Model p] {me : Nat} {s : State} {c : Call} (h : c.Fits p me s) (valid : Valid p s) :
@@ -59,7 +101,7 @@ theorem Life.not_member (h : Life p) (G : Group) : h.me ∉ h.outside G := by si
 
 /-- If a group acts alone from some moment on and has lost none of these tokens since then, it has won none of them.
     `tokens` are the fields that hold their addresses. -/
-@[pp_nodot] def NoArbitrage (p : Core.Spec) [OneCallAtATime p] [M : Model p] (tokens : List (M.State → Address)) : Prop :=
+@[pp_nodot] def NoArbitrage (p : Core.Spec) [M : Model p] (tokens : List (M.State → Address)) : Prop :=
   ∀ h : Life p, ∀ n : Nat, ∀ G : Group, h.others G n = [] →
     (∀ t ∈ tokens, 0 ≤ h.gainAfter n G (t h.now)) → ∀ t ∈ tokens, h.gainAfter n G (t h.now) ≤ 0
 
@@ -67,9 +109,9 @@ theorem Life.not_member (h : Life p) (G : Group) : h.me ∉ h.outside G := by si
 def Life.after [M : Model p] (h : Life p) (n : Nat) : M.State := M.view (((h.calls.take n).getLast?.map (·.result.state)).getD h.first.state)
 
 /-- The same if the group uses only these methods, and `begins` is true of the state in which it starts. -/
-@[pp_nodot] def NoArbitrageBy (p : Core.Spec) [OneCallAtATime p] [M : Model p] (tokens : List (M.State → Address)) (methods : List String)
+@[pp_nodot] def NoArbitrageBy (p : Core.Spec) [M : Model p] (tokens : List (M.State → Address)) (methods : List String)
     (begins : M.State → Prop) : Prop :=
-  ∀ h : Life p, ∀ n : Nat, ∀ G : Group, h.others G n = [] → (∀ c ∈ h.calls.drop n, c.method ∈ methods) → begins (h.after n) →
+  ∀ h : Life p, ∀ n : Nat, ∀ G : Group, h.others G n = [] → (∀ c ∈ h.entries n, c.method ∈ methods) → begins (h.after n) →
     (∀ t ∈ tokens, 0 ≤ h.gainAfter n G (t h.now)) → ∀ t ∈ tokens, h.gainAfter n G (t h.now) ≤ 0
 
 syntax tokenOf := ident <|> ("(" ident num ")")
@@ -123,7 +165,7 @@ def field? (p t : Lean.Ident) : Option Lean.Ident := do
 
 /-- If all others only call `deposit`, fewer than `few` times, a group never has more of the token than before. So nobody can
     make a deposit of somebody else worth less and keep the difference. -/
-@[pp_nodot] def NoInflation (p : Core.Spec) [OneCallAtATime p] [M : Model p] (asset : M.State → Address) (deposit : String) (few : Nat) : Prop :=
+@[pp_nodot] def NoInflation (p : Core.Spec) [M : Model p] (asset : M.State → Address) (deposit : String) (few : Nat) : Prop :=
   ∀ h : Life p, ∀ G : Group, (∀ c ∈ h.others G, c.method = deposit) → (h.others G).length < few → h.gain G (asset h.now) ≤ 0
 
 /-- `NoInflation Vault asset deposit (10^6)`: the token, or `ether`, the method for deposits, and how many of them the others make. -/

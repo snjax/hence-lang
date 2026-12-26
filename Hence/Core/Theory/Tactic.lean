@@ -132,7 +132,7 @@ private def asked : TacticM (Name × List Name) := do
   let goal ← instantiateMVars (← getMainTarget)
   let root ← importOf goal
   match goal.getAppFnArgs with
-  | (``Spec.NoArbitrage,#[_,_,_,ts]) => return (root,fieldsOf ts)
+  | (``Spec.NoArbitrage,#[_,_,ts]) => return (root,fieldsOf ts)
   | _ => throwError "no ready theorem fits this statement"
 
 def failed (says : Array MessageData) : MessageData := MessageData.joinSep says.toList "\n"
@@ -157,7 +157,7 @@ private def vault (root assets supply shares : Name) (deposit : String) (V : Nat
   let (fs,g) ← each.introN 6 [`a,`c,`m,`xs,`b,`s]
   let (some b,some s) := (fs[4]?,fs[5]?) | throwError "a step expected"
   let g ← g.withContext do g.replaceLocalDeclDefEq s (← whnfR (← s.getType))
-  let money ← `(tactic| (intro G out; by_cases mem : ($(mkIdent `c)).sender ∈ G <;> simp [moved, Request.gain, Spec.ether, *]))
+  let money ← `(tactic| (intro G out; by_cases mem : ($(mkIdent `c)).sender ∈ G <;> simp [moved, Request.gain, Spec.ether, *] <;> omega))
   let how ← `(tactic| (dsimp only; first
     | (apply trades_nothing <;> first | with_reducible assumption | with_reducible rfl | decide | $money:tactic)
     | (apply trades_deposit <;> first | with_reducible assumption | with_reducible rfl | $money:tactic)
