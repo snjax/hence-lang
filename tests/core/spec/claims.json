@@ -179,7 +179,7 @@
  ],
  "examples/core/Lender.hence": [
   "18 refuted",
-  "19 open",
+  "19 proved",
   "20 proved",
   "22 proved"
  ],
@@ -381,7 +381,7 @@
   "14 proved",
   "15 proved",
   "16 proved",
-  "17 refuted",
+  "17 proved",
   "18 proved"
  ],
  "examples/theorems/RepairedVault.hence": [
@@ -772,7 +772,7 @@
  "tests/core/small/DebtParts.hence": [
   "6 proved",
   "7 proved",
-  "8 open"
+  "8 proved"
  ],
  "tests/core/small/DebtPartsUp.hence": [
   "6 proved",
@@ -1286,7 +1286,7 @@
  "tests/core/small/PartsOfPayout.hence": [
   "8 proved",
   "9 proved",
-  "10 open"
+  "10 proved"
  ],
  "tests/core/small/PartsOfPayoutUp.hence": [
   "7 proved",
@@ -1482,10 +1482,10 @@
   "5 refuted"
  ],
  "tests/core/small/RoundTripMost.hence": [
-  "5 open"
+  "5 proved"
  ],
  "tests/core/small/RoundTripUp.hence": [
-  "5 open"
+  "5 proved"
  ],
  "tests/core/small/RoundedPart.hence": [
   "10 proved",
@@ -1549,7 +1549,7 @@
   "10 proved",
   "11 proved",
   "12 proved",
-  "13 open"
+  "13 proved"
  ],
  "tests/core/small/Stages.hence": [
   "5 proved",
@@ -1578,7 +1578,7 @@
   "10 proved",
   "11 proved",
   "12 proved",
-  "13 open"
+  "13 proved"
  ],
  "tests/core/small/StocksPerShare.hence": [
   "10 proved",
@@ -1721,7 +1721,7 @@
  "tests/core/small/UnitsWithVirtual.hence": [
   "7 proved",
   "8 proved",
-  "9 open",
+  "9 proved",
   "10 proved"
  ],
  "tests/core/small/Vat.hence": [
@@ -1786,7 +1786,7 @@
  "tests/core/theorems/EtherVault.hence": [
   "6 proved",
   "7 proved",
-  "8 open",
+  "8 proved",
   "9 proved"
  ],
  "tests/core/theorems/Filled.hence": [
