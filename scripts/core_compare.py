@@ -198,7 +198,7 @@ class Store:
         # What the constructor wrote into the code: the field and its value.
         self.fixed = {}
         # An optimiser can put the hash of a literal slot into the code.
-        self.learn([interp.encode(p["root"]) for p in places if p.get("steps") and "list" in p["steps"][0]])
+        self.learn([interp.encode(p["root"]) for p in places if p.get("steps") and p["steps"][0].keys() & {"list", "hash"}])
 
     def learn(self, preimages):
         for raw in preimages:
@@ -228,6 +228,9 @@ class Store:
                 if before is not None:
                     return (*before, i)
             return None
+        if "hash" in step:
+            raw = self.hashes.get(at, b"")
+            return self.keys(int.from_bytes(raw, "big"), rest, root) if len(raw) == 32 else None
         for start, raw in self.hashes.items():
             if len(raw) == 32 and 0 <= at-start < 2**64 and (at-start) % step["list"] == 0:
                 before = self.keys(int.from_bytes(raw, "big"), rest, root)
@@ -246,7 +249,7 @@ class Store:
             else:
                 raw = b"".join(map(interp.encode, {"key-slot": (keys[0], at), "slot-key": (at, keys[0])}[step["map"]] if "map" in step else (at,)))
                 self.learn([raw])
-                at = digest(raw)+step.get("list", 0)*keys.pop(0)
+                at = digest(raw)+(0 if "hash" in step else step.get("list", 0)*keys.pop(0))
         return at+p["offset"]
 
     def words_for(self, state):
@@ -283,9 +286,14 @@ class Store:
                 if v:
                     state[p["field"], keys] = v
         for slot, word in words.items():
-            if word and slot not in tails and not self.locate(slot):
+            if word and slot not in tails and not self.locate(slot) and not self.rest(kinds, slot):
                 lost.append(slot)
         return state, lost
+
+    def rest(self, kinds, slot):
+        """Whether a text of Vyper can reach this slot. A shorter text leaves the end of a longer one there, and nobody reads it."""
+        texts = {f: (k[1]+31)//32 for f, k in kinds.items() if isinstance(k, list) and k[0] == "text"} if self.flavour == "Vyper" else {}
+        return any(i <= texts.get(p["field"], 0) for i in range(1, min(max(texts.values(), default=0), 128)+1) for p, _ in self.locate(slot-i))
 
     def text(self, slot, words):
         word = words[slot]

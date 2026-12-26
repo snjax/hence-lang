@@ -21,8 +21,9 @@ import sys
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT/"scripts")]
 from backend.core import chain  # noqa: E402
+import core_compare  # noqa: E402
 FOLDER, FORMS = ROOT/"tests/compiled", ROOT/"tests/forms"
 STORED, PROVED = FOLDER/"compared.json", FOLDER/"proved.json"
 OUTSIDE = (("Token/solc-0.8.36-legacy-off", 1000), ("Vault/solc-0.8.13-ir-200", 0xC0C0), ("Vault/vyper-0.4.3-venom-gas", 0xC0C0))
@@ -125,6 +126,21 @@ def once():
     return bad
 
 
+def leftover():
+    """The words behind a text of Vyper that has become shorter belong to its field. The one behind the longest text does not."""
+    place = {"field": "text", "root": 5, "steps": [], "offset": 0, "shift": 0, "bits": 256}
+    bad = []
+    for flavour, want in (("Vyper", [8]), ("Solidity", [6, 7, 8])):
+        got = core_compare.Store([place], flavour).read({"text": ["text", 64]}, {5: 0, 6: 1, 7: 2, 8: 3})[1]
+        bad += [f"{flavour}: {got} are left over, not {want}"] if got != want else []
+    store = core_compare.Store([place | {"root": 6, "steps": [{"hash": 1}]}], "Vyper")
+    head = store.slot(store.places[0], ())
+    if (got := store.read({"text": ["text", 64]}, {head: 3, head+1: int.from_bytes(b"abc".ljust(32, b"\0"), "big"), 6: 1}))[1] != [6] or [*got[0]] != [("text", ())]:
+        bad.append(f"a text behind a hash: {got}")
+    print("the end of an old text:", bad or "belongs to its field")
+    return bad
+
+
 def mistaken():
     """The likely mistakes in the input get a sentence that says what to do, and no secret of the node's address is in it."""
     bad, token = [], FOLDER/"Token/solc-0.8.36-legacy-200"
@@ -179,7 +195,7 @@ def main():
                 STORED.write_text("{\n"+",\n".join(f" {json.dumps(n)}: {json.dumps(x)}" for n, x in rows.items())+"\n}\n")
         bad = [m for ms in pool.map(wrong, [f for f in folders if not a.all and re.search("(Counter|Token)/solc-0.8.36-legacy-off" if a.filter else "Counter/solc-0.8.36-legacy-off", str(f))]) for m in ms]
     if not a.filter:
-        bad += [x for row in OUTSIDE for x in outside(FOLDER/row[0], row[1:])]+once()+mistaken()
+        bad += [x for row in OUTSIDE for x in outside(FOLDER/row[0], row[1:])]+once()+leftover()+mistaken()
     for contract, rows in sorted(((c, [x for n, x in found.items() if n.startswith(c+"/")]) for c in {n.partition("/")[0] for n in found})):
         why = collections.Counter(w for x in rows for w in x)
         print(f"{contract}: {sum(not x for x in rows)} of {len(rows)} drafts agree with the bytes", *(f"  {n} {w}" for w, n in why.most_common()), sep="\n")
