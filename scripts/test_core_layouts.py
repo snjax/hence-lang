@@ -18,6 +18,8 @@ from backend.core.evm import keccak, push
 from test_core_malicious import CODES
 
 ERC7201 = 0x183a6125c38840424c4a85fa12bab2ab606c4b6d0e7cc73c0c06ba5300eab500
+NAMED = {"erc7201": "example.main"}        # the example of the standard, with the slot above
+KNOWN = int.from_bytes(keccak((0xbad).to_bytes(32) + (1).to_bytes(32)))     # where account 0xbad has its entry in a mapping at slot 1
 KEY, SLOT = {"map": "key-slot"}, {"map": "slot-key"}
 FAR = 2**100
 
@@ -57,7 +59,7 @@ CREDIT = "credit(address,uint256)"
 
 class Case:
     """A contract, where its tables lie, and what must not pass. A fault is a pair of texts, the second one takes the place of the first in
-    the body, or it changes the hints."""
+    the body, or it changes the hints, or it is a list of both."""
     def __init__(self, tables, signature, says, body, entries, places, faults):
         name, _, types = signature.partition("(")
         inputs = ", ".join(f"{'who' if i == 0 else 'n' if t == 'uint256' else 'to'}: {t}" for i, t in enumerate(types[:-1].split(",")))
@@ -89,6 +91,13 @@ CREDITS = "require units(who) + n < 2^256\n    units(who) += n\n    last = who"
 LAST = f"{WHO} 0 SSTORE"
 ONE = path(1, KEY)
 
+def also(*new):
+    """A fault that is none: the same contract has to verify with these entries as well."""
+    change = entries(*new)
+    change.harmless = True
+    return change
+
+
 CASES = {
     # A mapping of Solidity beside a word at a small slot.
     "mapping": Case(UNITS, CREDIT, CREDITS, f"{SMALL} {add(hashed(WHO, 1))} {LAST}", [ONE, {"scalar": [0]}],
@@ -100,6 +109,8 @@ CASES = {
         "one more word is written behind the entry": (LAST, f"{LAST} 1 {hashed(WHO, 1)} 1 ADD SSTORE"),
         "one more word is written at a small slot": (LAST, f"{LAST} 1 7 SSTORE"),
         "the entry of another account": (hashed(WHO, 1), hashed("CALLER", 1)),
+        "a number at the slot of a known entry": [(LAST, f"{WHO} {KNOWN} SSTORE"), entries(ONE, {"scalar": [KNOWN]})],
+        "a mapping at the slot of a known entry": [(hashed(WHO, 1), hashed(WHO, KNOWN)), entries(path(KNOWN, KEY), {"scalar": [0]})],
         "a key with bits that an address does not have": (SMALL, ""),
         "the layout of Vyper": entries(path(1, SLOT), {"scalar": [0]}),
         "both orders in one layout": entries(ONE, {"scalar": [0]}, path(5, SLOT)),
@@ -121,11 +132,20 @@ CASES = {
     # A record behind a mapping, at the root that ERC-7201 names.
     "record": Case("relation units(address): uint256\n  relation times(address): uint256", CREDIT,
                    "require units(who) + n < 2^256\n    units(who) += n\n    times(who) = now",
-                   f"{SMALL} {add(hashed(WHO, ERC7201))} TIMESTAMP {hashed(WHO, ERC7201)} 1 ADD SSTORE", [path(ERC7201, KEY, fields=2)],
+                   f"{SMALL} {add(hashed(WHO, ERC7201))} TIMESTAMP {hashed(WHO, ERC7201)} 1 ADD SSTORE", [path(NAMED, KEY, fields=2)],
                    {"units": place(0), "times": place(0, 1)}, {
         "the wrong field": ("1 ADD SSTORE", "2 ADD SSTORE"),
         "the fields change places": lambda h: h["places"].update(units=place(0, 1), times=place(0, 0)),
-        "two ways to one word": entries(path(ERC7201, KEY), path(ERC7201, KEY), units=place(0), times=place(1))}),
+        "the root without its name": entries(path(ERC7201, KEY, fields=2)),
+        "the root of another name": entries(path({"erc7201": "example.other"}, KEY, fields=2)),
+        "the same name in another form": entries(path({"erc1967": "example.main"}, KEY, fields=2)),
+        "another name beside it": also(path(NAMED, KEY, fields=2), {"scalar": [{"keccak": "example.near", "plus": 7}]}),
+        "a long name of small letters": also(path(NAMED, KEY, fields=2), {"scalar": [{"keccak": "example." * 7 + "of.names"}]}),
+        "one name twice": entries(path(NAMED, KEY, fields=2), {"scalar": [{"erc1967": "example.main"}]}),
+        "a name with a sign that nobody can print": entries(path(NAMED, KEY, fields=2), {"scalar": [{"keccak": "example\n"}]}),
+        "a name that could be a key and a hash": entries(path(NAMED, KEY, fields=2), {"scalar": [{"keccak": "Example!" * 8}]}),
+        "a number far behind a name": entries(path(NAMED, KEY, fields=2), {"scalar": [{"keccak": "example.far", "plus": 2**33}]}),
+        "two ways to one word": entries(path(NAMED, KEY), path(NAMED, KEY), units=place(0), times=place(1))}),
     # Two values in one word behind a mapping.
     "packed record": Case("relation units(address): uint128\n  relation times(address): uint64", "mark(address,uint256)",
                           "require n < 2^64\n    times(who) = n",
@@ -143,12 +163,13 @@ CASES = {
 
 def package(case, folder, fault=None):
     """Writes the package of a case, with its fault if there is one."""
-    body, change = case.body, None
-    if isinstance(fault, tuple):
-        assert fault[0] in body, f"the body has no {fault[0]}"
-        body = body.replace(*fault)
-    elif fault:
-        change = fault
+    body, changes = case.body, []
+    for x in fault if isinstance(fault, list) else [fault] if fault else []:
+        if isinstance(x, tuple):
+            assert x[0] in body, f"the body has no {x[0]}"
+            body = body.replace(*x)
+        else:
+            changes.append(x)
     runtime = assembled(method(case.signature, body))
     start = b"\x61" + len(runtime).to_bytes(2) + b"\x80\x60\x0a\x3d\x39\x3d\xf3"     # PUSH2 n DUP1 PUSH1 10 RETURNDATASIZE CODECOPY RETURNDATASIZE RETURN
     assert len(start) == 10
@@ -164,7 +185,7 @@ def package(case, folder, fault=None):
              "layout": {"entries": json.loads(json.dumps(case.entries)), "tagBytes": 32, "fieldBits": 0}, "places": json.loads(json.dumps(case.places)),
              "methods": [{"name": case.signature.partition("(")[0], "signature": case.signature, "gas": {"max": 90_000}}],
              "idle": 1000, "cuts": [], "loops": [], "functions": [], "calls": [], "lines": []}
-    if change:
+    for change in changes:
         change(hints)
     out = folder / "package"
     out.mkdir()
@@ -200,7 +221,7 @@ def main():
         def one(k):
             name, fault, how = todo[k]
             reason, row = said(*package(CASES[name], Path(tmp) / str(k), how))
-            right = reason is None if how is None else reason in ("condition", "layout", "gas", "hints")
+            right = reason is None if how is None or getattr(how, "harmless", False) else reason in ("condition", "layout", "gas", "hints")
             print(f"{'ok   ' if right else 'WRONG'} {name}, {fault}: {reason or 'verified'} {row[:170]}", flush=True)
             return right
         rows = list(pool.map(one, range(len(todo))))

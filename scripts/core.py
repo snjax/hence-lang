@@ -64,6 +64,7 @@ import core_stop
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from backend.core import upgrade
+from backend.core.evm import keccak
 LIBRARY = ROOT / ".lake/build/lib/lean"
 ENGINE = "Hence.Core.Certify"
 MODULES = ENGINE, "Hence.Core.Spec.Import"
@@ -334,10 +335,30 @@ def entry(e):
     return f".hashed {number(e['hashed'])} {rows(map(number, e['widths']))} {number(e['fields'])}"
 
 
-def way(e, far):
+NAMINGS = {"keccak": ".text", "erc1967": ".erc1967", "erc7201": ".erc7201"}
+
+
+def named(x, names):
+    """A slot of the layout: a number, or the name that it is computed from. The checker computes it once more, for a package could
+    also choose the known hash of an entry as the place of a number."""
+    if not isinstance(x, dict):
+        return int(number(x))
+    kind = next(iter(set(x) & set(NAMINGS)), None)
+    if kind is None or not isinstance(x[kind], str) or not set(x) <= {kind, "plus"}:
+        raise ValueError(f"{x!r} is not a slot. Large slots need the text that they come from, under keccak, erc1967 or erc7201")
+    names[f"{{text := {quote(x[kind])}, how := {NAMINGS[kind]}}}"] = None
+    slot = int.from_bytes(keccak(x[kind].encode()))
+    if kind != "keccak":
+        slot = (slot - 1) % 2**256
+    if kind == "erc7201":
+        slot = int.from_bytes(keccak(slot.to_bytes(32))) >> 8 << 8
+    return slot + int(number(x.get("plus", 0)))
+
+
+def way(e, far, names):
     """The slot FAR words behind the end of a path, as Solidity and Vyper make it: from a literal slot through mappings, lists and
     arrays of a fixed size. What is added behind an index belongs to that index, everything else to the slot of its row."""
-    path, keys = [[int(number(e["root"])), []]], []
+    path, keys = [[named(e["root"], names), []]], []
 
     def add(n):
         start, dims = path[-1]
@@ -363,24 +384,24 @@ def way(e, far):
 
 def ways(layout, places):
     """The entries for Lean and the places in them. A path stands there once for each word behind it that a table uses."""
-    out, at, moved = [], {}, {}
+    out, at, moved, names = [], {}, {}, {}
     for i, e in enumerate(layout["entries"]):
         if "steps" not in e:
             at[i] = len(out)
-            out.append(entry(e))
+            out.append(entry({"scalar": [named(s, names) for s in e["scalar"]]} if "scalar" in e else e))
     for name, p in places.items():
         i, far = int(number(p["entry"])), int(number(p["field"]))
         if i in range(len(layout["entries"])) and "steps" in layout["entries"][i]:
             if (i, far) not in at:
                 at[i, far] = len(out)
-                out.append(way(layout["entries"][i], far))
+                out.append(way(layout["entries"][i], far, names))
             moved[name] = p | {"entry": at[i, far], "field": 0}
         else:
             moved[name] = p | {"entry": at.get(i, i)}
     orders = {s["map"] for e in layout["entries"] for s in e.get("steps", ()) if "map" in s}
     if not orders <= {"key-slot", "slot-key"} or len(orders) > 1:
         raise ValueError("all mappings of a contract hash the key and the slot in the same order, key-slot or slot-key")
-    return out, moved, orders == {"slot-key"}
+    return out, moved, orders == {"slot-key"}, list(names)
 
 
 def opcodes(code):
@@ -456,9 +477,9 @@ def approved(source):
 def storage(hints):
     """Where the tables of a specification stand."""
     layout = hints["layout"]
-    entries, places, first = ways(layout, hints["places"])
+    entries, places, first, names = ways(layout, hints["places"])
     return {"layout": f"{{entries := {rows(entries)}, tagBytes := {number(layout['tagBytes'])}, "
-                      f"fieldBits := {number(layout['fieldBits'])}{', slotFirst := true' if first else ''}}}",
+                      f"fieldBits := {number(layout['fieldBits'])}{', slotFirst := true' if first else ''}{f', names := {rows(names)}' if names else ''}}}",
             "places": rows(place(name, p, places) for name, p in places.items())}
 
 
