@@ -119,6 +119,25 @@ theorem Collides.keccak {H : Hash} {R : Risk} {asked : List Bytes} (safe : ¬ Co
     (named : b ∈ R.named) : H.word b = EVM.keccak b :=
   Classical.byContradiction fun ne => safe (.inr ⟨b,named,ne⟩)
 
+/-- Without collisions, every slot behind the hash of a way that begins in a fixed range lies below `2^256`, if slot 0 is in a
+    fixed range: otherwise the record would wrap around to slot 0. Solidity's loops over the words of a long string count up
+    from the hash and stop at its end, so this is what a path needs to leave them. -/
+theorem Collides.low {H : Hash} {R : Risk} {asked : List Bytes} (safe : ¬ Collides H R asked) {p : Bytes} {x : Nat}
+    (m : p ∈ asked) (names : Names p x) (within : R.Within x) (zero : R.Within 0) {k : Nat} (lt : k < R.reach) :
+    H.word p + k < modulus := by
+  refine Nat.lt_of_not_le fun le => safe (.inl (.inr ⟨p,.first (List.mem_append_right _ m) names within,?_⟩))
+  have := H.lt p
+  refine ⟨modulus - H.word p,by omega,?_⟩
+  rw [show H.word p + (modulus - H.word p) = modulus by omega,Nat.mod_self]
+  exact zero
+
+/-- The same for the hash of a fixed slot itself, as Solidity takes it for the words of a long string or the elements of
+    a list. -/
+theorem Collides.low_slot {H : Hash} {R : Risk} {asked : List Bytes} (safe : ¬ Collides H R asked) {x : Nat}
+    (m : write 32 x ∈ asked) (within : R.Within x) (zero : R.Within 0) {k : Nat} (lt : k < R.reach) :
+    H.word (write 32 x) + k < modulus :=
+  Collides.low safe m ⟨[],.inl (List.nil_append _).symm⟩ within zero lt
+
 /-- The named inputs are apart under keccak: no two of their records meet, and none reaches a fixed range. A family checks
     this by computation, see `Risk.clean`. -/
 def Risk.Clean (R : Risk) : Prop :=
