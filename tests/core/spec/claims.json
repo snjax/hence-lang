@@ -2227,5 +2227,21 @@
   "9 proved",
   "10 proved",
   "11 proved"
+ ],
+ "tests/core/theorems/EtherVault.hence": [
+  "6 proved",
+  "7 proved",
+  "8 open",
+  "9 proved"
+ ],
+ "tests/core/theorems/TokenVault.hence": [
+  "23 proved",
+  "24 proved",
+  "25 proved"
+ ],
+ "tests/core/theorems/TokenVaultRoundedUp.hence": [
+  "23 proved",
+  "24 proved",
+  "25 refuted"
  ]
 }

@@ -1,4 +1,6 @@
 import Hence.Core.Theory.Pools
+import Hence.Core.Theory.Vaults
+import Hence.Core.Theory.Step
 import Lean
 
 /-! Proofs in one line for common properties. When one does not go through, the message names the method. -/
@@ -132,15 +134,61 @@ elab "constant_product " x:ident y:ident : tactic => withMainContext do
   unless t.says.isEmpty do throwError "constant_product: not proved\n{failed t.says}"
   setGoals []
 
-/-- Tries the ready theorems. When none fits, the message says what was tried and what is missing. -/
-elab "auto_hence" : tactic => withMainContext do
-  let (root,tokens) ← asked
+/-! ### Vaults -/
+
+/-- Tries the fields as the books of a vault with `V` virtual shares. The answer names the methods that do not fit. With `quick`
+it stops at the first one, and starts with the deposits. -/
+private def vault (root assets supply shares : Name) (deposit : String) (V : Nat) (quick : Bool) : TacticM (Array MessageData) := do
+  let id (n : Name) := mkIdent (root ++ `State ++ n)
+  evalTactic (← `(tactic| refine Spec.no_inflation_of_shares (V := $(Lean.quote V))
+    (B := fun s => ⟨$(id assets) s,$(id supply) s,$(id shares) s⟩) (by omega) ?born ?each))
+  let [born,each] ← getGoals | throwError "two goals expected"
+  let mut out := #[]
+  let (fs,g) ← each.introN 6 [`a,`c,`m,`xs,`b,`s]
+  let (some b,some s) := (fs[4]?,fs[5]?) | throwError "a step expected"
+  let g ← g.withContext do g.replaceLocalDeclDefEq s (← whnfR (← s.getType))
+  let money ← `(tactic| (intro G out; by_cases mem : ($(mkIdent `c)).sender ∈ G <;> simp [moved, Request.gain, Spec.ether, *]))
+  let how ← `(tactic| (dsimp only; first
+    | (apply trades_nothing <;> first | with_reducible assumption | with_reducible rfl | decide | $money:tactic)
+    | (apply trades_deposit <;> first | with_reducible assumption | with_reducible rfl | $money:tactic)
+    | (apply trades_redeem <;> first | with_reducible assumption | with_reducible rfl | decide | $money:tactic)
+    | (apply trades_gift <;> first | with_reducible assumption | with_reducible rfl | decide | $money:tactic)))
+  let name (c : CasesSubgoal) := (c.ctorName.map short).getD "a call"
+  let cases := (← g.cases s).toList
+  for c in cases.filter (name · == deposit) ++ cases.filter (name · != deposit) do
+    let some f := c.fields.back? | throwError "a step expected"
+    let ways ← openStep c.mvarId f.fvarId! (c.subst.apply (.fvar b))
+    unless ← ways.allM fun g => closes g how do
+      out := out.push m!"{name c}: fits no deposit, redemption or gift that rounds against the caller"
+      if quick then return out
+  let rel := mkIdent (root ++ `create)
+  unless ← closes born (← `(tactic| (rintro _ _ ⟨h⟩; simp only [$rel:ident] at h; simp [h]))) do
+    out := out.push m!"the constructor: does not start with an empty vault"
+  return out
+
+/-- The numbers that the relation of a method adds to something. The virtual shares are one of them. -/
+private def added (rel : Name) : MetaM (Array Nat) := do
+  let some (.defnInfo d) := (← getEnv).find? rel | return #[]
+  let found ← IO.mkRef #[]
+  d.value.forEach fun e => do
+    if let (``HAdd.hAdd,#[_,_,_,_,_,n]) := e.getAppFnArgs then
+      if n.hasLooseBVars then return
+      if let some n ← (Meta.evalNat n).run then
+        unless (← found.get).contains n do found.modify (·.push n)
+  found.get
+
+/-- The fields of the state with so many keys, without the tokens. -/
+private def amounts (root : Name) (keys : Nat) (tokens : List Name) : MetaM (Array Name) := do
   let env ← getEnv
-  -- Amounts of the state that are no tokens can be the reserves.
-  let fields ← (getStructureFields env (root ++ `State)).filterMapM fun f => do
+  let type := (List.replicate keys ()).foldl (fun t _ => mkForall `k .default (.const ``Nat []) t) (.const ``Nat [])
+  (getStructureFields env (root ++ `State)).filterMapM fun f => do
     let some c := env.find? (root ++ `State ++ f) | return none
     let .forallE _ _ b _ := c.type | return none
-    return if b.isConstOf ``Nat && !tokens.contains (root ++ `State ++ f) then some f else none
+    return if b == type && !tokens.contains (root ++ `State ++ f) then some f else none
+
+private def autoPool : TacticM Unit := do
+  let (root,tokens) ← asked
+  let fields ← amounts root 0 tokens
   let start ← saveState
   let mut near : Option (Name × Name × Array MessageData) := none
   for x in fields do
@@ -155,5 +203,42 @@ elab "auto_hence" : tactic => withMainContext do
   match near with
   | some (x,y,says) => throwError "not proved. Tried: a pool with the reserves {x} and {y}, whose product never falls\n{failed says}"
   | none => throwError "not proved. Tried: a pool of two reserves, but no two of {fields.toList} change by what the methods receive and pay"
+
+private def autoVault (root : Name) (asset : Lean.Expr) (deposit : String) (few : Nat) : TacticM Unit := do
+  let token := (asset.eta.getAppFn.constName?).toList
+  let numbers ← amounts root 0 token
+  let tables ← amounts root 1 []
+  let some rel := (← getEnv).find? (root ++ .mkSimple deposit) | throwError "{root} has no method {deposit}"
+  let virtual := (← added rel.name).filter (few ≤ ·)
+  if virtual.isEmpty then
+    throwError "not proved. Tried: a vault with virtual shares, but {deposit} adds no number of at least {few} to the shares"
+  let start ← saveState
+  let mut near : Option (Name × Name × Nat × Array MessageData) := none
+  for V in virtual do
+    for assets in numbers do
+      for supply in numbers do
+        for shares in tables do
+          if assets == supply then continue
+          start.restore
+          let says ← vault root assets supply shares deposit V true
+          if says.isEmpty then setGoals []; return
+          start.restore
+          let says ← vault root assets supply shares deposit V false
+          if near.all fun (_,_,_,s) => says.size < s.size then near := some (assets,supply,V,says)
+  start.restore
+  match near with
+  | some (a,s,V,says) => throwError "not proved. Tried: a vault with the assets {a}, the shares {s} and {V} virtual shares\n{failed says}"
+  | none => throwError "not proved. Tried: a vault with virtual shares, but there are no amounts for its assets and shares"
+
+/-- Tries the ready theorems. When none fits, the message says what was tried and what is missing. -/
+elab "auto_hence" : tactic => withMainContext do
+  let goal ← instantiateMVars (← getMainTarget)
+  match goal.getAppFnArgs with
+  | (``Spec.NoArbitrage,_) => autoPool
+  | (``Spec.NoInflation,#[_,_,_,asset,deposit,few]) =>
+    let .lit (.strVal deposit) := deposit | throwError "the name of a method expected"
+    let some few ← (Meta.evalNat few).run | throwError "a number of deposits expected"
+    autoVault (← importOf goal) asset deposit few
+  | _ => throwError "no ready theorem fits this statement"
 
 end Hence.Core.Theory

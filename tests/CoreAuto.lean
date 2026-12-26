@@ -34,6 +34,26 @@ example : NoArbitrage Bare first second := by auto_hence
 /-- The contract itself is no member of a group, even if the statement names it. -/
 example (h : Spec.Life Pool.spec) (token : Nat) : h.gain [h.me] token = h.gain [] token := by simp [Spec.Life.gain, Spec.Life.outside]
 
+/-! ### Vaults with virtual shares -/
+hence_import Vault from "core/theorems/TokenVault.hence"
+hence_import VaultUp from "core/theorems/TokenVaultRoundedUp.hence"
+hence_import Units from "core/theorems/EtherVault.hence"
+
+/-- If all others only deposit, fewer than a million times, nobody takes out more than they have paid. -/
+theorem no_inflation : NoInflation Vault asset deposit (10^6) := by auto_hence
+theorem no_inflation_of_ether : NoInflation Units ether deposit (10^6) := by auto_hence
+
+/--
+error: not proved. Tried: a vault with the assets assets, the shares supply and 1000000 virtual shares
+redeem: fits no deposit, redemption or gift that rounds against the caller
+-/
+#guard_msgs in
+example : NoInflation VaultUp asset deposit (10^6) := by auto_hence
+
+/-- error: not proved. Tried: a vault with virtual shares, but deposit adds no number of at least 10000000 to the shares -/
+#guard_msgs in
+example : NoInflation Vault asset deposit (10^7) := by auto_hence
+
 /-! A life does not tell what others pay in the middle of a call, so tokens are not counted for a contract that lets them in. -/
 hence_import Lender from "../examples/core/Lender.hence"
 /--
@@ -45,7 +65,7 @@ example (h : Spec.Life Lender.spec) (G : Spec.Group) : h.gain G Spec.ether ≤ 0
 
 open Lean in
 #eval show CoreM Unit from do
-  for t in [``no_arbitrage,``no_arbitrage_with_fee,``by_hand] do
+  for t in [``no_arbitrage,``no_arbitrage_with_fee,``by_hand,``no_inflation,``no_inflation_of_ether] do
     for a in ← collectAxioms t do
       unless [``propext,``Classical.choice,``Quot.sound].contains a || (a.toString.splitOn "native_decide").length > 1 do
         throwError "{t} rests on {a}"

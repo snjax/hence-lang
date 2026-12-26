@@ -78,4 +78,16 @@ macro_rules (kind := noArbitrage)
     let fs := ts.map field
     `(Hence.Core.Spec.NoArbitrage $(Lean.mkIdentFrom c (c.getId ++ `spec)) [$fs,*])
 
+/-- If all others only call `deposit`, fewer than `few` times, a group never has more of the token than before. So nobody can
+    make a deposit of somebody else worth less and keep the difference. -/
+def NoInflation (p : Core.Spec) [OneCallAtATime p] [M : Model p] (asset : M.State → Address) (deposit : String) (few : Nat) : Prop :=
+  ∀ h : Life p, ∀ G : Group, (∀ c ∈ h.others G, c.method = deposit) → (h.others G).length < few → h.gain G (asset h.now) ≤ 0
+
+/-- `NoInflation Vault asset deposit (10^6)`: the token, or `ether`, the method for deposits, and how many of them the others make. -/
+syntax (name := noInflation) "NoInflation " ident ppSpace colGt ident ppSpace colGt ident ppSpace colGt term:max : term
+macro_rules (kind := noInflation)
+  | `(NoInflation $c $t $d $n) => do
+    let token ← if t.getId == `ether then `(fun _ => Hence.Core.Spec.ether) else `($(Lean.mkIdentFrom t (c.getId ++ `State ++ t.getId)))
+    `(Hence.Core.Spec.NoInflation $(Lean.mkIdentFrom c (c.getId ++ `spec)) $token $(Lean.quote (d.getId.toString)) $n)
+
 end Hence.Core.Spec

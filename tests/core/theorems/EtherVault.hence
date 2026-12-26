@@ -1,0 +1,28 @@
+// A million units belong to nobody, so there are at most 10^6 units for each part of the assets. A deposit keeps that:
+// minted * (assets + 1) <= paid * (total + 10^6) <= paid * 10^6 * (assets + 1).
+contract EtherVault {
+  entity Owner(account: address) { units: UInt }
+  state total, assets: UInt
+  invariant sum(Owner.units) = total
+  invariant assets <= 10^27
+  invariant total <= 10^6 * assets
+  invariant nondecreasing((assets + 1) / (total + 10^6))
+  external payable deposit() {
+    require assets + paid <= 10^27
+    let minted = max ? { minted * (assets + 1) <= paid * (total + 10^6) }
+    Owner(caller).units += minted
+    total += minted
+    assets += paid
+    return minted
+  }
+
+  // An owner gets at most as much as keeps total <= 10^6 * assets for the others.
+  external withdraw(units: UInt) {
+    let payout = max ? { payout * (total + 10^6) <= units * (assets + 1) }
+    Owner(caller).units -= units
+    total -= units
+    assets -= payout
+    send(caller, payout)
+    return payout
+  }
+}

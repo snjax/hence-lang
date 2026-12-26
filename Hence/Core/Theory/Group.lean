@@ -40,4 +40,12 @@ theorem holding_le {G : List Nat} {f : Nat → Nat} {n : Nat} (nd : G.Nodup) (re
     exact keysFit_cons (has_below rfl (real k mk)) keysFit_nil)
   simpa [holding, Function.comp_def] using this
 
+theorem nodup_eraseDups : ∀ G : List Nat, G.eraseDups.Nodup
+  | [] => by simp
+  | a :: G => by
+    rw [List.eraseDups_cons, List.nodup_cons]
+    exact ⟨by simp [List.mem_eraseDups], nodup_eraseDups _⟩
+termination_by G => G.length
+decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le _ _)
+
 end Hence.Core.Spec

@@ -221,4 +221,98 @@ theorem Told.no_gain {V : Nat} {G : List Nat} (nd : G.Nodup) {n out a} (h : Told
   have : out < 1 := by exact_mod_cast lt
   omega
 
+/-! ### From the calls of a contract -/
+
+/-- What one call by `who` does to the vault, with the tokens that it moves for a group. -/
+structure Trades (V : Nat) (c : Ctx) (token token' : Address) (asked : List Request) (a b : Books) : Prop where
+  same : token' = token
+  trade : ∃ x y : Nat, (∀ G, c.self ∉ G → moved G token c asked = if c.sender ∈ G then (y:Int) - x else 0) ∧ Trade V c.sender a x y b
+structure Deposits (V : Nat) (c : Ctx) (token token' : Address) (asked : List Request) (a b : Books) : Prop where
+  same : token' = token
+  trade : ∃ x m : Nat, (∀ G, c.self ∉ G → moved G token c asked = if c.sender ∈ G then -(x:Int) else 0) ∧
+    m * (a.assets + 1) ≤ x * (a.supply + V) ∧ x * (a.supply + V) ≤ (m+1) * (a.assets + 1) ∧
+    b.assets = a.assets + x ∧ b.supply = a.supply + m ∧ ∀ k, b.shares k = a.shares k + if k = c.sender then m else 0
+
+section
+variable {V x y m u : Nat} {c : Ctx} {t t' : Address} {asked : List Request} {a b : Books} {name deposit : String}
+
+/-- Shares for a deposit, rounded down. -/
+theorem trades_deposit (hA : b.assets = a.assets + x) (hS : b.supply = a.supply + m)
+    (hs : ∀ k, b.shares k = a.shares k + if k = c.sender then m else 0) (lo : m * (a.assets + 1) ≤ x * (a.supply + V))
+    (hi : ∀ n, n * (a.assets + 1) ≤ x * (a.supply + V) → n ≤ m) (token : t' = t)
+    (money : ∀ G, c.self ∉ G → moved G t c asked = if c.sender ∈ G then -(x:Int) else 0) :
+    Trades V c t t' asked a b ∧ (name = deposit → Deposits V c t t' asked a b) := by
+  have hi : x * (a.supply + V) ≤ (m+1) * (a.assets + 1) := by
+    refine Nat.le_of_not_le fun h => ?_
+    have := hi _ h; omega
+  exact ⟨⟨token,x,0,fun G o => by rw [money G o]; simp,.deposit lo hi hA hS hs⟩,fun _ => ⟨token,x,m,money,lo,hi,hA,hS,hs⟩⟩
+/-- Tokens for shares, rounded down. -/
+theorem trades_redeem (hA : b.assets = a.assets - y) (hS : b.supply = a.supply - u)
+    (hs : ∀ k, b.shares k = a.shares k - if k = c.sender then u else 0) (lo : y * (a.supply + V) ≤ u * (a.assets + 1))
+    (h1 : y ≤ a.assets) (h2 : u ≤ a.shares c.sender) (h3 : u ≤ a.supply) (token : t' = t)
+    (money : ∀ G, c.self ∉ G → moved G t c asked = if c.sender ∈ G then (y:Int) else 0) (other : name ≠ deposit) :
+    Trades V c t t' asked a b ∧ (name = deposit → Deposits V c t t' asked a b) :=
+  ⟨⟨token,0,y,fun G o => by rw [money G o]; simp,.redeem lo h1 h2 h3 hA hS hs⟩,fun e => (other e).elim⟩
+/-- Tokens for nothing. -/
+theorem trades_gift (hA : b.assets = a.assets + x) (hS : b.supply = a.supply) (hs : ∀ k, b.shares k = a.shares k) (token : t' = t)
+    (money : ∀ G, c.self ∉ G → moved G t c asked = if c.sender ∈ G then -(x:Int) else 0) (other : name ≠ deposit) :
+    Trades V c t t' asked a b ∧ (name = deposit → Deposits V c t t' asked a b) :=
+  ⟨⟨token,x,0,fun G o => by rw [money G o]; simp,.gift hA hS hs⟩,fun e => (other e).elim⟩
+/-- Nothing changes and no token moves. -/
+theorem trades_nothing (hA : b.assets = a.assets) (hS : b.supply = a.supply) (hs : ∀ k, b.shares k = a.shares k) (token : t' = t)
+    (money : ∀ G, c.self ∉ G → moved G t c asked = 0) (other : name ≠ deposit) :
+    Trades V c t t' asked a b ∧ (name = deposit → Deposits V c t t' asked a b) :=
+  trades_gift (x := 0) hA hS hs token (fun G o => by rw [money G o]; simp) other
+end
+
+theorem no_inflation_of_shares {p : Core.Spec} [OneCallAtATime p] [M : Model p] {A : M.State → Address} {B : M.State → Books}
+    {deposit : String} {few V : Nat} (enough : few ≤ V)
+    (born : ∀ c b, M.Created c [] b → (B b).assets = 0 ∧ (B b).supply = 0 ∧ ∀ k, (B b).shares k = 0)
+    (each : ∀ a c m xs b, M.Step a c m xs b → Trades V c (A a) (A b) (xs.map (·.request)) (B a) (B b) ∧
+      (m = deposit → Deposits V c (A a) (A b) (xs.map (·.request)) (B a) (B b))) :
+    Spec.NoInflation p A deposit few := by
+  intro h G only less
+  have out := h.not_member G
+  simp only [Life.gain]
+  simp only [Life.others,List.drop_zero] at only less
+  generalize h.outside G = G at *
+  have same : ∀ k, k ∈ G.eraseDups ↔ k ∈ G := fun k => List.mem_eraseDups
+  have all : ∀ {cs : List Call} {s t : State}, Run p h.me s cs t → Valid p s → (∀ c ∈ cs, c.ctx.sender ∉ G → c.method = deposit) →
+      ∀ n o, Told V G.eraseDups n o (B (M.view s)) → A (M.view t) = A (M.view s) ∧
+        Told V G.eraseDups (n + (cs.filter fun c => c.ctx.sender ∉ G).length) (o + gain G (A (M.view s)) cs) (B (M.view t)) := by
+    intro cs s t run
+    induction run with
+    | nil => intro _ _ n o told; simpa [gain] using told
+    | @cons s t c cs fits rest ih =>
+      intro valid only n o told
+      have ⟨after,step⟩ := fits.step valid
+      have ⟨⟨token,x,y,money,trade⟩,dep⟩ := each _ _ _ _ _ step
+      have self : c.ctx.self ∉ G := fits.self ▸ out
+      have only' := fun d m => only d (List.mem_cons_of_mem _ m)
+      by_cases mem : c.ctx.sender ∈ G
+      · have := Told.ours told ((same _).mpr mem) trade
+        have ⟨t1,t2⟩ := ih after only' _ _ this
+        have g := money G self
+        rw [Call.requests,if_pos mem] at g
+        rw [token] at t1 t2
+        refine ⟨t1,?_⟩
+        change Call.gain G _ c = _ at g
+        simp only [gain,List.map_cons,List.sum_cons,g]
+        simpa [mem,gain,Int.add_assoc] using t2
+      · have ⟨_,x,m,money,lo,hi,hA,hS,hs⟩ := dep (only c List.mem_cons_self mem)
+        have := Told.theirs told (fun h => mem ((same _).mp h)) lo hi hA hS hs
+        have ⟨t1,t2⟩ := ih after only' _ _ this
+        have g := money G self
+        rw [Call.requests,if_neg mem] at g
+        rw [token] at t1 t2
+        refine ⟨t1,?_⟩
+        change Call.gain G _ c = _ at g
+        simp only [gain,List.map_cons,List.sum_cons,g]
+        simpa [mem,gain,Nat.add_assoc,Nat.add_comm 1] using t2
+  have start := h.birth
+  have ⟨h1,h2,h3⟩ := born _ _ start.2
+  have ⟨token,told⟩ := all h.run start.1 (fun c m no => only c (by simp [m,no])) 0 0 (.start h1 h2 h3)
+  have := told.no_gain (nodup_eraseDups G) (by omega)
+  simpa [Life.now,token] using this
+
 end Hence.Core.Spec
