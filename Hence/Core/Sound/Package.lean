@@ -537,7 +537,7 @@ theorem hashes (H : Hash) :
 
 /-- A deterministic statement about hashes without a collision fails rarely
     against an adversary. -/
-theorem sound (R : Risk) (Good : Hash → Order → List Transaction → Prop)
+theorem sound (R : Risk) (plain : R.named = []) (Good : Hash → Order → List Transaction → Prop)
     (conforms : ∀ (H : Hash) (asked : List Bytes) (o : Order) (txs : List Transaction),
       (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
       (∀ j, birth (H := H) o (P.initcode init o) = some (.created j) →
@@ -548,7 +548,7 @@ theorem sound (R : Risk) (Good : Hash → Order → List Transaction → Prop)
     (cover : ∀ H, ∀ p ∈ (A.game P init).asked H, p ∈ domain) (H : Hash) :
     Pr domain H (fun K => ¬ Good K (A.order.eval K) ((A.game P init).eval K).1) ≤
       ((R.cost (offline + gas/30) : Nat) : Rat) / (2^256 : Nat) := by
-  have := launch_sound R Transaction.turn (A.launch P init) after
+  have := launch_sound R plain Transaction.turn (A.launch P init) after
     (fun K b txs _ => Good K b.1 txs)
     (by
       intro K txs safe
@@ -585,7 +585,7 @@ structure Package.Guarantee (P : Package) (init : Bytes) (need : Nat) : Prop whe
   /-- For a random hash, an adversary that computes at most `offline` hashes
       and pays for at most `gas` gas almost never sees anything else. -/
   likely : ∀ (A : Adversary) (offline gas : Nat),
-    (∀ H, A.offline P init H ≤ offline) → (∀ H, A.gas P init H ≤ gas) →
+    (∀ H, A.offline P init H ≤ offline) → (∀ H, A.gas P init H ≤ gas) → P.layout.named = [] →
     ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.game P init).asked H, p ∈ domain) →
     ∀ H, Pr domain H (fun K =>
         ¬ P.Conforms (H := K) init need (A.order.eval K) ((A.game P init).eval K).1) ≤
@@ -599,8 +599,8 @@ theorem Package.Certificate.guarantee {init : Bytes} {need : Nat} (cert : P.Cert
   wire := cert.wire
   usual := cert.creation.usual
   exact _ o txs made called safe := cert.conforms o txs made called safe
-  likely A offline gas less cheap _ nodup cover H :=
-    A.sound P init P.layout.risk (fun K o txs => P.Conforms (H := K) init need o txs)
+  likely A offline gas less cheap plain _ nodup cover H :=
+    A.sound P init P.layout.risk plain (fun K o txs => P.Conforms (H := K) init need o txs)
       (fun K _ o txs made called safe => cert.conforms (H := K) o txs made called safe)
       offline gas less cheap nodup cover H
 

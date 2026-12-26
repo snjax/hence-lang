@@ -36,24 +36,25 @@ def _root_.Hence.Core.Child.backed (C : Child) (cs : List Child) : Bool :=
 deployed with a wrong callee or got an answer that breaks an assumption. -/
 def _root_.Hence.Core.Child.confined (C : Child) : Bool := decide C.package.Unaided || C.package.contained
 
-/-- Computed: names differ, whatever a member creates or relies on is a member too, and every
-operation has room for the constructors of the children. -/
+/-- Computed: names differ, whatever a member creates or relies on is a member too, every
+operation has room for the constructors of the children, and the named inputs of all members are apart. -/
 def _root_.Hence.Core.Child.related (cs : List Child) : Bool :=
   decide (cs.map (·.name)).Nodup &&
-  cs.all fun C => decide (C.package.Endowed C.init C.need cs) && C.raised cs && C.backed cs && C.confined
+  cs.all (fun C => decide (C.package.Endowed C.init C.need cs) && C.raised cs && C.backed cs && C.confined) &&
+  (Open.risk cs).clean
 
 theorem _root_.Hence.Core.Child.certified {cs : List Child} (each : ∀ C ∈ cs, C.Holds)
     (related : Child.related cs = true) : Open.Certificate cs := by
   simp only [Child.related,Child.raised,Child.backed,Child.confined,Bool.and_eq_true,Bool.or_eq_true,
     List.all_eq_true,List.any_eq_true,decide_eq_true_eq] at related
-  obtain ⟨names,related⟩ := related
+  obtain ⟨⟨names,related⟩,clean⟩ := related
   exact ⟨names,fun C m => (each C m).runtime.frames,fun C m => (each C m).built.constructor,
     fun C m => (each C m).alone,fun C m => (each C m).affordable,fun C m => (related C m).1.1.1,
     fun C m => (each C m).wire,fun C m => (each C m).code,fun C m => (each C m).built.formed,
     fun C m => (related C m).1.1.2,
     fun C m => (related C m).1.2,fun C m => (related C m).2,
     fun C m => let ⟨_,h⟩ := (each C m).runtime; Package.determined h.complete,
-    fun C m => let ⟨_,h⟩ := (each C m).runtime; Package.confined h.complete⟩
+    fun C m => let ⟨_,h⟩ := (each C m).runtime; Package.confined h.complete,Storage.Risk.clean_sound clean⟩
 
 /-- Every history of these contracts follows their specifications, whatever other code runs in
 between and between whose calls. The contracts may create each other. From its birth on a child

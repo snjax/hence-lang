@@ -24,7 +24,12 @@ def Package.computes (P : Package) : Bool :=
   P.spec.decoding == {} && Coverage.scan mute 0 P.runtime && P.spec.tables.isEmpty && P.spec.invariants.isEmpty && P.layout.entries.isEmpty &&
   P.guard.isNone && P.clock.isNone && P.peers.isEmpty && P.laws.isEmpty && P.libraries.isEmpty && P.holes.isEmpty && P.spec.methods.all (·.view) &&
   P.spec.receive.isNone && P.spec.creation.inputs.isEmpty && P.spec.creation.outputs.isEmpty &&
-  match P.spec.creation.body with | .stop => true | _ => false
+  P.layout.named.isEmpty && match P.spec.creation.body with | .stop => true | _ => false
+
+theorem Package.computes_plain {P : Package} (h : P.computes = true) : P.layout.named = [] := by
+  unfold Package.computes at h
+  simp only [Bool.and_eq_true,List.isEmpty_iff] at h
+  exact h.1.2
 
 theorem Package.computes_strict {P : Package} (h : P.computes = true) : P.spec.decoding = {} := by
   unfold Package.computes at h
@@ -149,7 +154,7 @@ theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime)
   have ok := lib.computes
   unfold Package.computes at ok
   simp only [Bool.and_eq_true,List.isEmpty_iff,Option.isNone_iff_eq_none] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_,silent⟩,tables⟩,rules⟩,entries⟩,guard⟩,clock⟩,peers⟩,laws⟩,own_⟩,filled⟩,views⟩,receive⟩,inputs⟩,outputs⟩,body⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_,silent⟩,tables⟩,rules⟩,entries⟩,guard⟩,clock⟩,peers⟩,laws⟩,own_⟩,filled⟩,views⟩,receive⟩,inputs⟩,outputs⟩,_⟩,body⟩ := ok
   have body : P.spec.creation.body = .stop := by
     generalize P.spec.creation.body = b at body
     cases b <;> first | rfl | contradiction

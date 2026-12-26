@@ -177,6 +177,10 @@ def _root_.Hence.Core.Package.slotOf (P : Package) (x : String) : Nat :=
   | some p => P.layout.slot ⟨p.entry,[],p.field⟩
   | none => 0
 
+theorem placed_named (ok : placed P Q carry single free = true) : P.layout.named = Q.layout.named := by
+  simp only [placed,Bool.and_eq_true,beq_iff_eq] at ok
+  exact congrArg Storage.Risk.named ok.1.2
+
 theorem placed_sound (ok : placed P Q carry single free = true) (rep : Represents Q.layout asked phys (Q.cells s) left)
     (same : ∀ x x' ks, x ∉ free → carry.lookup x = some x' → (x ∈ single → ks = []) → t x ks = s x' ks)
     (own : ∀ x ∈ free, t x [] = phys (P.slotOf x)) (rest : ∀ x, P.layout.Outside asked x → phys x = l x) :
@@ -187,11 +191,11 @@ theorem placed_sound (ok : placed P Q carry single free = true) (rep : Represent
     · rw [readP,keys,own x f]
       unfold Package.slotOf
       rw [at_,← keys]
-    · rw [← slot,rep.read vd (fun b e => ac b (pre ▸ e)),word s t same]
+    · rw [← slot,rep.read vd (fun b e => placed_named ok ▸ ac b (pre ▸ e)),word s t same]
   · intro c vc ac
     rcases placed_cell ok vc with ⟨x,f,keys,at_,pre,readP⟩ | ⟨d,vd,slot,pre,word⟩
     · exact absurd (fun b e => by rw [pre] at e; cases e) ac
     · rw [word s t same]
-      exact rep.fresh vd fun a => ac fun b e => a b (pre.symm ▸ e)
+      exact rep.fresh vd fun a => ac fun b e => (placed_named ok).symm ▸ a b (pre.symm ▸ e)
 
 end Hence.Core.Sound

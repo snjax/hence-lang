@@ -95,7 +95,7 @@ structure Package.Assurance (P : Package) (init : Bytes) (need : Nat) (kids : Li
       ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked) →
     ¬ Collides H (P.risk kids) asked → P.Together init need kids o txs
   likely : ∀ (A : Adversary) (offline gas : Nat),
-    (∀ H, A.offline P init H ≤ offline) → (∀ H, A.gas P init H ≤ gas) →
+    (∀ H, A.offline P init H ≤ offline) → (∀ H, A.gas P init H ≤ gas) → (P.risk kids).named = [] →
     ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.game P init).asked H, p ∈ domain) →
     ∀ H, Pr domain H (fun K =>
         ¬ P.Together (H := K) init need kids (A.order.eval K) ((A.game P init).eval K).1) ≤
@@ -122,8 +122,8 @@ theorem Package.System.assurance {P : Package} {init : Bytes} {need : Nat} {kids
         (fun h => safe (h.wider (wide.2 k m) fun _ m => m)) txs j (called j done)⟩⟩
   exact ⟨system.main.guarantee,system.endowed,system.names,fun k m => (system.each k m).guarantee,
     fun asked o txs => exact_ _ asked o txs,
-    fun A offline gas less cheap domain nodup cover H =>
-      A.sound P init (P.risk kids) (fun K o txs => P.Together (H := K) init need kids o txs)
+    fun A offline gas less cheap plain domain nodup cover H =>
+      A.sound P init (P.risk kids) plain (fun K o txs => P.Together (H := K) init need kids o txs)
         (fun K => exact_ K) offline gas less cheap nodup cover H⟩
 
 end Hence.Core

@@ -186,14 +186,14 @@ theorem lawful : order.Lawful where
 /-- A certified creation succeeds here. -/
 theorem must {P : Package} {code : EVM.Bytes} {need : Nat} (cert : P.Certificate code need)
     (same : P.spec = spec) (block : P.block = 16777216) (any : P.clock = none)
-    (quiet : (birthGame order code).asked Hash.keccak = []) (small : code.length ≤ 49152) :
+    (quiet : (birthGame order code).asked Hash.keccak = []) (small : code.length ≤ 49152) (plain : P.layout.named = []) :
     ∃ j, birth order code = some (.created j) := by
   have args : Spec.accepts P.spec.creation.inputs [] = true := by rw [same]; decide
   have usual : order.data = Abi.encode P.spec.creation.inputs [] := by rw [same]; rfl
   have whole : P.initcode code order = code := List.append_nil _
   obtain ⟨b,done,begins⟩ := cert.creation.creates (asked := []) lawful
     (fun _ e => nomatch any.symm.trans e)
-    (by rw [whole,quiet]; exact fun _ m => m) Storage.Collides.none
+    (by rw [whole,quiet]; exact fun _ m => m) (Storage.Collides.none_plain plain)
   have ends := begins.decided (by rw [whole]; exact small) (cert.affordable.enough (by rw [same]; decide) args usual rfl (by rw [block]; decide))
   unfold Package.Settles at ends
   dsimp only at ends
@@ -203,14 +203,14 @@ theorem must {P : Package} {code : EVM.Bytes} {need : Nat} (cert : P.Certificate
 
 /-- PUSH0 PUSH0 REVERT as initcode. -/
 theorem no_revert (need : Nat) : ¬ package.Certificate [0x5f,0x5f,0xfd] need := fun cert => by
-  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl (by decide)
+  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl (by decide) rfl
   have : birth order [0x5f,0x5f,0xfd] = some (.failed []) := rfl
   rw [this] at h
   cases h
 
 /-- INVALID as initcode. -/
 theorem no_invalid (need : Nat) : ¬ package.Certificate [0xfe] need := fun cert => by
-  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl (by decide)
+  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl (by decide) rfl
   have : birth order [0xfe] = some .exhausted := rfl
   rw [this] at h
   cases h

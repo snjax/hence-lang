@@ -10,11 +10,13 @@ open EVM (Bytes Hash modulus write)
 
 /-- What the storage of a contract has to fear. Records of our own layout have `2^fieldBits` fields. Records behind a hash,
     as Solidity and Vyper have them, take `reach` slots. The `fixed` ranges hold what needs no hash, and the slots where
-    mappings and arrays begin. -/
+    mappings and arrays begin. The code holds the keccak of the `named` inputs as constants, so these inputs count as hashed
+    from the start, and with the real keccak. -/
 structure Risk where
   fieldBits : Nat := 0
   reach : Nat := 0
   fixed : List (Nat × Nat) := []
+  named : List Bytes := []
   deriving DecidableEq, Repr
 
 /-- The slot is in one of the fixed ranges. -/
@@ -40,29 +42,37 @@ inductive Leads (H : Hash) (R : Risk) (asked : List Bytes) : Bytes → Prop
   | behind {p q : Bytes} {i : Nat} : p ∈ asked → Leads H R asked q → i < R.reach → Names p ((H.word q + i) % modulus) →
       Leads H R asked p
 
-/-- Two different queried preimages whose records meet, or a record that reaches a fixed range. -/
-def Collides (H : Hash) (R : Risk) (asked : List Bytes) : Prop :=
-  (∃ p ∈ asked, ∃ q ∈ asked, p ≠ q ∧ R.Meet (H.word p) (H.word q)) ∨ ∃ p, Leads H R asked p ∧ R.Strikes (H.word p)
+/-- Two different preimages among these whose records meet, or a record that reaches a fixed range. -/
+def Meets (H : Hash) (R : Risk) (ps : List Bytes) : Prop :=
+  (∃ p ∈ ps, ∃ q ∈ ps, p ≠ q ∧ R.Meet (H.word p) (H.word q)) ∨ ∃ p, Leads H R ps p ∧ R.Strikes (H.word p)
 
-/-- How many of `2^256` hashes collide at `q` questions. -/
+/-- The queried preimages and the named ones meet as above, or the hash of a named input is not its keccak. -/
+def Collides (H : Hash) (R : Risk) (asked : List Bytes) : Prop :=
+  Meets H R (R.named ++ asked) ∨ ∃ b ∈ R.named, H.word b ≠ EVM.keccak b
+
+/-- How many of `2^256` hashes collide at `q` questions. Each named input adds what one more question would add to each
+    question. -/
 def Risk.cost (R : Risk) (q : Nat) : Nat :=
-  q * (q-1) * (2^R.fieldBits + R.reach) + q * (R.fixed.map fun s => s.2 + R.reach).sum
+  q * (q-1) * (2^R.fieldBits + R.reach) + 2 * q * R.named.length * (2^R.fieldBits + R.reach) +
+    q * (R.fixed.map fun s => s.2 + R.reach).sum
 
 /-- The risk of two contracts together. -/
-def Risk.join (R S : Risk) : Risk := ⟨max R.fieldBits S.fieldBits,max R.reach S.reach,R.fixed ++ S.fixed⟩
+def Risk.join (R S : Risk) : Risk :=
+  ⟨max R.fieldBits S.fieldBits,max R.reach S.reach,R.fixed ++ S.fixed,R.named ++ S.named⟩
 
 structure Risk.Le (R S : Risk) : Prop where
   bits : R.fieldBits ≤ S.fieldBits
   reach : R.reach ≤ S.reach
   fixed : ∀ s ∈ R.fixed, s ∈ S.fixed
+  named : ∀ b ∈ R.named, b ∈ S.named
 
-theorem Risk.Le.refl (R : Risk) : R.Le R := ⟨Nat.le_refl _,Nat.le_refl _,fun _ m => m⟩
+theorem Risk.Le.refl (R : Risk) : R.Le R := ⟨Nat.le_refl _,Nat.le_refl _,fun _ m => m,fun _ m => m⟩
 theorem Risk.Le.trans {R S T : Risk} (a : R.Le S) (b : S.Le T) : R.Le T :=
-  ⟨Nat.le_trans a.bits b.bits,Nat.le_trans a.reach b.reach,fun s m => b.fixed s (a.fixed s m)⟩
+  ⟨Nat.le_trans a.bits b.bits,Nat.le_trans a.reach b.reach,fun s m => b.fixed s (a.fixed s m),fun s m => b.named s (a.named s m)⟩
 theorem Risk.le_left (R S : Risk) : R.Le (R.join S) :=
-  ⟨Nat.le_max_left _ _,Nat.le_max_left _ _,fun _ m => List.mem_append_left _ m⟩
+  ⟨Nat.le_max_left _ _,Nat.le_max_left _ _,fun _ m => List.mem_append_left _ m,fun _ m => List.mem_append_left _ m⟩
 theorem Risk.le_right (R S : Risk) : S.Le (R.join S) :=
-  ⟨Nat.le_max_right _ _,Nat.le_max_right _ _,fun _ m => List.mem_append_right _ m⟩
+  ⟨Nat.le_max_right _ _,Nat.le_max_right _ _,fun _ m => List.mem_append_right _ m,fun _ m => List.mem_append_right _ m⟩
 
 theorem Risk.Within.wider {R S : Risk} (le : R.Le S) {x : Nat} : R.Within x → S.Within x
   | ⟨s,m,h⟩ => ⟨s,le.fixed s m,h⟩
@@ -85,20 +95,97 @@ theorem Leads.wider {H : Hash} {R S : Risk} (le : R.Le S) {a b : List Bytes} (su
 theorem Leads.asked {H : Hash} {R : Risk} {a : List Bytes} {p : Bytes} : Leads H R a p → p ∈ a
   | .first m .. | .behind m .. => m
 
-/-- More room and more questions only add collisions. -/
-theorem Collides.wider {H : Hash} {R S : Risk} (le : R.Le S) {a b : List Bytes} (sub : ∀ p ∈ a, p ∈ b)
-    (h : Collides H R a) : Collides H S b := by
+theorem Meets.wider {H : Hash} {R S : Risk} (le : R.Le S) {a b : List Bytes} (sub : ∀ p ∈ a, p ∈ b)
+    (h : Meets H R a) : Meets H S b := by
   rcases h with ⟨p,hp,q,hq,ne,meet⟩ | ⟨p,leads,strikes⟩
   · exact .inl ⟨p,sub p hp,q,sub q hq,ne,meet.wider le⟩
   · exact .inr ⟨p,leads.wider le sub,strikes.wider le⟩
 
+/-- More room and more questions only add collisions. -/
+theorem Collides.wider {H : Hash} {R S : Risk} (le : R.Le S) {a b : List Bytes} (sub : ∀ p ∈ a, p ∈ b)
+    (h : Collides H R a) : Collides H S b := by
+  rcases h with meets | ⟨p,named,ne⟩
+  · refine .inl (meets.wider le fun p m => ?_)
+    rcases List.mem_append.mp m with m | m
+    · exact List.mem_append_left _ (le.named p m)
+    · exact List.mem_append_right _ (sub p m)
+  · exact .inr ⟨p,le.named p named,ne⟩
+
 theorem Collides.mono {H : Hash} {R : Risk} {a b : List Bytes} (sub : ∀ p ∈ a, p ∈ b) (h : Collides H R a) : Collides H R b :=
   h.wider (.refl R) sub
 
-theorem Collides.none {H : Hash} {R : Risk} : ¬ Collides H R [] := by
-  rintro (⟨_,m,_⟩ | ⟨_,leads,_⟩)
-  · cases m
-  · cases leads.asked
+/-- Without collisions, the hash of a named input is its keccak. -/
+theorem Collides.keccak {H : Hash} {R : Risk} {asked : List Bytes} (safe : ¬ Collides H R asked) {b : Bytes}
+    (named : b ∈ R.named) : H.word b = EVM.keccak b :=
+  Classical.byContradiction fun ne => safe (.inr ⟨b,named,ne⟩)
+
+/-- The named inputs are apart under keccak: no two of their records meet, and none reaches a fixed range. A family checks
+    this by computation, see `Risk.clean`. -/
+def Risk.Clean (R : Risk) : Prop :=
+  (∀ p ∈ R.named, ∀ q ∈ R.named, p ≠ q → ¬ R.Meet (EVM.keccak p) (EVM.keccak q)) ∧
+    ∀ p ∈ R.named, ¬ R.Strikes (EVM.keccak p)
+
+/-- Records behind `v` and `w` may meet: their roots agree, or they lie less than `reach` apart around the circle. -/
+def Risk.near (R : Risk) (v w : Nat) : Bool :=
+  root R.fieldBits v == root R.fieldBits w || decide ((w + modulus - v) % modulus < R.reach) ||
+    decide ((v + modulus - w) % modulus < R.reach)
+
+/-- A record behind `v` may reach a fixed range: it begins in one, or one begins less than `reach` behind it. -/
+def Risk.hits (R : Risk) (v : Nat) : Bool :=
+  R.fixed.any fun s => decide (s.1 ≤ v ∧ v < s.1 + s.2) || decide ((s.1 + modulus - v) % modulus < R.reach)
+
+/-- Computed: the named inputs are apart under keccak. Two members of a family may name the same input. -/
+def Risk.clean (R : Risk) : Bool :=
+  let hs := R.named.map fun p => (p,EVM.keccak p)
+  hs.all fun a => !R.hits a.2 && hs.all fun b => decide (a.1 = b.1) || !R.near a.2 b.2
+
+theorem Risk.near_of_meet {R : Risk} {v w : Nat} (hv : v < modulus) (hw : w < modulus) (h : R.Meet v w) :
+    R.near v w = true := by
+  unfold Risk.near
+  rcases h with same | ⟨i,hi,j,hj,e⟩
+  · simp [same]
+  · have : (w + modulus - v) % modulus < R.reach ∨ (v + modulus - w) % modulus < R.reach := by
+      unfold modulus at *
+      omega
+    rcases this with h | h <;> simp [h]
+
+theorem Risk.hits_of_strikes {R : Risk} {v : Nat} (hv : v < modulus) (h : R.Strikes v) : R.hits v = true := by
+  obtain ⟨i,hi,s,m,lo,up⟩ := h
+  refine List.any_eq_true.mpr ⟨s,m,?_⟩
+  have : (s.1 ≤ v ∧ v < s.1 + s.2) ∨ (s.1 + modulus - v) % modulus < R.reach := by
+    unfold modulus at *
+    omega
+  rcases this with h | h <;> simp [h]
+
+theorem Risk.clean_sound {R : Risk} (h : R.clean = true) : R.Clean := by
+  simp only [Risk.clean,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true,List.mem_map,Bool.not_eq_true',
+    Bool.or_eq_true] at h
+  have each := h
+  refine ⟨fun p mp q mq ne meet => ?_,fun p mp strikes => ?_⟩
+  · have := ((each (p,_) ⟨p,mp,rfl⟩).2 (q,_) ⟨q,mq,rfl⟩).resolve_left ne
+    rw [Risk.near_of_meet (EVM.keccak_lt p) (EVM.keccak_lt q) meet] at this
+    contradiction
+  · have := (each (p,_) ⟨p,mp,rfl⟩).1
+    rw [Risk.hits_of_strikes (EVM.keccak_lt p) strikes] at this
+    contradiction
+
+/-- With the real keccak, nothing collides before anything is hashed, if the named inputs are apart. -/
+theorem Collides.none {R : Risk} (clean : R.Clean) : ¬ Collides Hash.keccak R [] := by
+  rintro ((⟨p,mp,q,mq,ne,meet⟩ | ⟨p,leads,strikes⟩) | ⟨b,_,ne⟩)
+  · rw [List.append_nil] at mp mq
+    exact clean.1 p mp q mq ne meet
+  · have := leads.asked
+    rw [List.append_nil] at this
+    exact clean.2 p this strikes
+  · exact ne rfl
+
+/-- Nothing collides before anything is hashed, for any hash, if nothing is named. -/
+theorem Collides.none_plain {H : Hash} {R : Risk} (plain : R.named = []) : ¬ Collides H R [] := by
+  rintro ((⟨_,m,_⟩ | ⟨_,leads,_⟩) | ⟨_,m,_⟩)
+  · rw [plain] at m; cases m
+  · have := leads.asked
+    rw [plain] at this; cases this
+  · rw [plain] at m; cases m
 
 /-! ### A way with its hashes -/
 
@@ -172,7 +259,7 @@ theorem hashes_lead {ls : List (Bytes × Nat)} : ∀ {n : Nat}, (R.Within n ∨ 
         (fun q mq => all q (List.mem_cons_of_mem _ mq)) p m
 
 /-- Two ways to one slot are the same way, if nothing collides. -/
-theorem arrive_inj (safe : ¬ Collides H R asked) (big : R.reach ≤ modulus) {n m : Nat} (hn : R.Within n) (hm : R.Within m)
+theorem arrive_inj (safe : ¬ Meets H R asked) (big : R.reach ≤ modulus) {n m : Nat} (hn : R.Within n) (hm : R.Within m)
     (ln : n < modulus) (lm : m < modulus) (k : Nat) : ∀ {ls ms : List (Bytes × Nat)}, ls.length ≤ k →
     (∀ x ∈ ls, x.2 < R.reach) → (∀ x ∈ ms, x.2 < R.reach) →
     (∀ p ∈ hashes f n ls, p ∈ asked) → (∀ p ∈ hashes f m ms, p ∈ asked) →

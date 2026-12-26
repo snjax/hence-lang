@@ -68,6 +68,8 @@ structure Layout where
   fieldBits : Nat := 0
   slotFirst : Bool := false
   names : List Name := []
+  /-- Inputs whose keccak the code holds as constants. See `Risk.named`. -/
+  named : List Bytes := []
   deriving DecidableEq, Repr
 
 /-- A logical storage word: a family by its index, its keys and a field. -/
@@ -118,7 +120,7 @@ def Layout.chained (L : Layout) : Bool := L.entries.any Entry.isChain
 def Layout.risk (L : Layout) : Risk :=
   let ways := L.entries.flatMap Entry.ways
   let far := reach (ways.flatMap (·.2))
-  ⟨L.fieldBits,far,if far = 0 then [] else ways.map begins⟩
+  ⟨L.fieldBits,far,if far = 0 then [] else ways.map begins,L.named⟩
 
 /-- These two ways never lead to one slot, or they lead there behind different hashes. -/
 def waysApart (v w : Row × List Link) : Bool := v.1.apart w.1 || linksApart v.2 w.2
@@ -153,7 +155,7 @@ def Layout.plain (L : Layout) : Bool :=
     decide (L.entries.filterMap Entry.tag?).Nodup &&
     L.entries.all (Entry.bounded L.tagBytes L.fieldBits)
 
-def Layout.check (L : Layout) : Bool := if L.chained then L.chains else L.plain
+def Layout.check (L : Layout) : Bool := decide L.named.Nodup && if L.chained then L.chains else L.plain
 
 /-- The only obligation on a layout. Discharge it with `by decide`. -/
 def Layout.WellFormed (L : Layout) : Prop := L.check = true
@@ -197,16 +199,19 @@ def Layout.slot [H : Hash] (L : Layout) (c : Cell) : Nat :=
   | some (.chain first rest) => arrive L.slotFirst (first.far c.keys) (links rest (c.keys.drop first.dims.length))
   | none => 0
 
-/-- The hashes on the way to this cell, if any, have been queried. -/
+/-- The hashes on the way to this cell, if any, have been queried or are named. -/
 def Layout.Asked [Hash] (L : Layout) (asked : List Bytes) (c : Cell) : Prop :=
-  ∀ p ∈ L.preimages c, p ∈ asked
+  ∀ p ∈ L.preimages c, p ∈ L.named ++ asked
 
 /-- No cell of the layout has this slot. A cell counts if its preimage was hashed in this history. -/
 def Layout.Outside [Hash] (L : Layout) (asked : List Bytes) (x : Nat) : Prop :=
   ∀ c, L.Valid c → L.Asked asked c → L.slot c ≠ x
 
 theorem Layout.Asked.mono [Hash] {L : Layout} {a b : List Bytes} {c : Cell} (sub : ∀ p ∈ a, p ∈ b)
-    (h : L.Asked a c) : L.Asked b c := fun p hp => sub p (h p hp)
+    (h : L.Asked a c) : L.Asked b c := fun p hp => by
+  rcases List.mem_append.mp (h p hp) with m | m
+  · exact List.mem_append_left _ m
+  · exact List.mem_append_right _ (sub p m)
 
 theorem encode_inj {ws ks js : List Nat} (hk : Fits ks ws) (hj : Fits js ws)
     (h : encode ks ws = encode js ws) : ks = js := by
@@ -362,7 +367,7 @@ private theorem plain_lt (f : L.Facts) (no : L.chained = false) {c : Cell} (v : 
     exact hashedSlot_lt (H.lt _) f.bits (field_lt f he adm)
 
 private theorem plain_inj (f : L.Facts) (no : L.chained = false) {asked : List Bytes}
-    (safe : ¬ Collides H L.risk asked) {c d : Cell} (vc : L.Valid c) (vd : L.Valid d)
+    (safe : ¬ Meets H L.risk (L.named ++ asked)) {c d : Cell} (vc : L.Valid c) (vd : L.Valid d)
     (ac : L.Asked asked c) (ad : L.Asked asked d) (eq : L.slot c = L.slot d) : c = d := by
   have ⟨e,he,ae⟩ := vc
   have ⟨g,hg,ag⟩ := vd
@@ -483,7 +488,7 @@ private theorem reach_mem {ls ms : List Link} (sub : ∀ l ∈ ls, l ∈ ms) : r
   | nil => exact Nat.zero_le _
   | cons l ls ih => exact Nat.max_le.mpr ⟨one (sub l List.mem_cons_self),ih fun k m => sub k (List.mem_cons_of_mem _ m)⟩
 
-private theorem chain_inj (f : L.Ways) {asked : List Bytes} (safe : ¬ Collides H L.risk asked) {c d : Cell} (vc : L.Valid c)
+private theorem chain_inj (f : L.Ways) {asked : List Bytes} (safe : ¬ Meets H L.risk (L.named ++ asked)) {c d : Cell} (vc : L.Valid c)
     (vd : L.Valid d) (ac : L.Asked asked c) (ad : L.Asked asked d) (eq : L.slot c = L.slot d) : c = d := by
   obtain ⟨e,v,he,hv,low,is⟩ := way f.none_ vc
   obtain ⟨g,w,hg,hw,low',is'⟩ := way f.none_ vd
@@ -549,6 +554,8 @@ private theorem chain_inj (f : L.Ways) {asked : List Bytes} (safe : ¬ Collides 
 omit H in
 private theorem schemes (wf : L.WellFormed) : L.Ways ∨ L.Facts ∧ L.chained = false := by
   unfold Layout.WellFormed Layout.check at wf
+  rw [Bool.and_eq_true] at wf
+  replace wf := wf.2
   split at wf
   · exact .inl (chain_facts wf)
   · next no => exact .inr ⟨facts wf,Bool.eq_false_iff.mpr no⟩
@@ -560,7 +567,8 @@ theorem Layout.slot_lt (wf : L.WellFormed) {c : Cell} (v : L.Valid c) : L.slot c
 theorem Layout.slot_inj (wf : L.WellFormed) {asked : List Bytes}
     (safe : ¬ Collides H L.risk asked) {c d : Cell} (vc : L.Valid c) (vd : L.Valid d)
     (ac : L.Asked asked c) (ad : L.Asked asked d) (eq : L.slot c = L.slot d) : c = d :=
-  (schemes wf).elim (chain_inj · safe vc vd ac ad eq) fun ⟨f,no⟩ => plain_inj f no safe vc vd ac ad eq
+  have meets : ¬ Meets H L.risk (L.named ++ asked) := fun h => safe (.inl h)
+  (schemes wf).elim (chain_inj · meets vc vd ac ad eq) fun ⟨f,no⟩ => plain_inj f no meets vc vd ac ad eq
 
 theorem Layout.slot_eq_iff (wf : L.WellFormed) {asked : List Bytes}
     (safe : ¬ Collides H L.risk asked) {c d : Cell} (vc : L.Valid c) (vd : L.Valid d)

@@ -535,8 +535,11 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
   let q := "(hashes + gas/30)"
   let risk := others.foldl (fun r x => r.join x.2.package.layout.risk) P.layout.risk
   let load := (risk.fixed.map fun s => s.2 + risk.reach).sum
-  let bound := if risk.reach == 0 && load == 0 then s!"{q} * ({q} - 1) * 2^{risk.fieldBits} / 2^256"
-    else s!"({q} * ({q} - 1) * {2^risk.fieldBits + risk.reach} + {q} * {load}) / 2^256"
+  -- each named input counts as two more questions for each question
+  let pairs := if risk.named.isEmpty then s!"({q} - 1)" else s!"({q} - 1 + {2 * risk.named.length})"
+  let bound := if risk.reach == 0 && load == 0 then s!"{q} * {pairs} * 2^{risk.fieldBits} / 2^256"
+    else s!"({q} * {pairs} * {2^risk.fieldBits + risk.reach} + {q} * {load}) / 2^256"
+  let hex := fun (b : EVM.Bytes) => "0x" ++ String.join (b.map fun x => (Nat.toDigits 16 (x.toNat + 256)).drop 1 |>.asString)
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
   if let some e := othersE then
     if says == ``VerifiedOpen then
@@ -606,7 +609,8 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
         ((front.map fun B => P.passed B.front.toToll m).getD ((P.gas.lookup m.canonical).getD 0)) m.body rs late))).toArray),
     ("premises",.arr (((source,P) :: others.map fun (text,C) => (text,C.package)).flatMap fun (text,Q) => premises text Q).toArray),
     ("libraries",.arr (← (P :: others.map (·.2.package)).flatMapM fun P => librariesJson known P).toArray),
-    ("storage",.mkObj [("queries",q),("bound",bound)]),
+    ("storage",.mkObj ([("queries",toJson q),("bound",toJson bound)] ++
+      if risk.named.isEmpty then [] else [("named",Json.arr (risk.named.map fun b => toJson (hex b)).toArray)])),
     ("computed",.arr ((P :: others.map (·.2.package)).flatMap computed).toArray),
     -- what `runtime` has in these places does not count
     ("engraved",.arr ((P :: others.map (·.2.package)).flatMap fun Q => Q.holes.map fun h =>

@@ -60,7 +60,7 @@ private theorem writes_asked (H : Hash) (L : Layout) (A) (n : Nat) (past : List 
       simp only [Game.eval_bind,Game.asked_bind,way_asked]
       have := ih (w::past) (known ++ (A past).asked H ++ @Layout.preimages H L w.1.1) fun x hx => by
         rcases List.mem_cons.mp hx with rfl | hx
-        · exact fun p hp => List.mem_append_right _ hp
+        · exact fun p hp => List.mem_append_right _ (List.mem_append_right _ hp)
         · exact (grown x hx).mono fun r hr => List.mem_append_left _ hr
       simpa only [List.append_assoc] using this
 
@@ -75,19 +75,19 @@ def Bounded (L : Layout) : Prop :=
         (logical (((writes L A n []).eval K).map (·.1)))) ≤
       ((L.risk.cost q : Nat) : Rat) / (2^256 : Nat)
 
-theorem bounded {L : Layout} (wf : L.WellFormed) : Bounded L := by
+theorem bounded {L : Layout} (wf : L.WellFormed) (plain : L.named = []) : Bounded L := by
   intro A n q budget domain nodup cover H
-  refine storage_sound L.risk (writes L A n []) q budget (fun K => Represents (H := K) L _ _ _)
+  refine storage_sound L.risk plain (writes L A n []) q budget (fun K => Represents (H := K) L _ _ _)
     ?_ nodup cover H
   intro K safe
   refine Represents.empty.writes wf safe _ fun x hx => ?_
   obtain ⟨w,hw,rfl⟩ := List.mem_map.mp hx
   exact ⟨w.2,by simpa using writes_asked K L A n [] [] (by simp) w hw⟩
 
-theorem token_bound : Bounded token := bounded (by decide)
-theorem orders_bound : Bounded orders := bounded (by decide)
-theorem solidity_bound : Bounded solidity := bounded (by decide)
-theorem vyper_bound : Bounded vyper := bounded (by decide)
+theorem token_bound : Bounded token := bounded (by decide) rfl
+theorem orders_bound : Bounded orders := bounded (by decide) rfl
+theorem solidity_bound : Bounded solidity := bounded (by decide) rfl
+theorem vyper_bound : Bounded vyper := bounded (by decide) rfl
 
 /-- At `2^64` hashes the numbers are below `2^-128` and `2^-126` for our layouts and below `2^-126` for the one of Vyper. The
     list in the one of Solidity may have `2^64` records, which gives only `2^-62`. -/

@@ -236,7 +236,7 @@ theorem Library.right {source : String} {Q : Package} {N : Needs} (lib : Library
     rw [e] at law; exact law
   have claim : Q.claim f.data = (Way.method m).claim Q := by unfold Package.claim; rw [target]; rfl
   obtain ⟨a,ψ,done,acts,cheap⟩ := lib.answers (asked := []) (me := f.owner) (by rw [code,same]) ⟨rfl,codeAt⟩ native sane
-    (by rw [value]; exact Nat.zero_le _) sized Storage.Collides.none needs
+    (by rw [value]; exact Nat.zero_le _) sized (Storage.Collides.none_plain (Package.computes_plain lib.computes)) needs
   rw [ran] at done
   cases done
   refine ⟨(readOnly ran ro).1,?_⟩
@@ -263,14 +263,14 @@ theorem Library.right {source : String} {Q : Package} {N : Needs} (lib : Library
     have ok := lib.computes
     unfold Package.computes at ok
     simp only [Bool.and_eq_true] at ok
-    have views := ok.1.1.1.1.2
+    have views := ok.1.1.1.1.1.2
     have := List.all_eq_true.mp views m (List.mem_of_find?_eq_some named)
     rw [Option.any_some,this] at writes; cases writes
   | unhelped asks =>
     have ok := lib.computes
     unfold Package.computes at ok
     simp only [Bool.and_eq_true,List.isEmpty_iff] at ok
-    exact absurd ok.1.1.1.1.1.1.2 asks
+    exact absurd ok.1.1.1.1.1.1.1.2 asks
   | failed why n g walk fails =>
     rw [flow,show Q.foreign [] = [] from rfl,List.take_nil] at walk
     cases walk

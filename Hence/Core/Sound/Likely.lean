@@ -520,10 +520,10 @@ theorem Certificate.guarantee {cs : List Child} (cert : Certificate cs) : Guaran
   confined := cert.confined
   peers := cert.peers
   exact _ _ _ _ _ _ standing sub past safe := cert.exact standing sub past safe
-  likely A moves turns queries gas F start stands few cheap domain nodup cover H := by
+  likely A moves turns queries gas F start stands few cheap domain nodup cover away H agree := by
     refine Pr_le (by decide) (Nat.le_trans (Nat.mul_le_mul_right _ (count_mono (Y := fun K =>
       Collides K (risk cs) ((A.game moves turns start).asked K)) ?_)) (collision_count (risk cs) (queries + gas/30)
-        (A.game moves turns start) nodup cover (fun K => ?_) H))
+        (A.game moves turns start) nodup away cover (fun K => ?_) H agree cert.clean))
     · intro K _ bad
       refine Classical.byContradiction fun safe => bad ?_
       have ⟨past,sub⟩ := Adversary.game_past (H := K) (A := A) moves turns start

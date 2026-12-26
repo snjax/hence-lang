@@ -65,10 +65,10 @@ theorem sane (code : EVM.Bytes) : Sane (world code) frame where
 theorem must {P : Package} {init : EVM.Bytes} {need : Nat} (cert : P.Certificate init need)
     (same : P.spec = spec) (none_ : P.holes = []) {a : Outcome} (ran : LocalCreate.run (world P.runtime) frame = some a)
     (quiet : (factoryGame (world P.runtime) frame).asked Hash.keccak = [])
-    (alone : talks (frame.gas+1) (start (world P.runtime) frame) = []) :
+    (alone : talks (frame.gas+1) (start (world P.runtime) frame) = []) (plain : P.layout.named = []) :
     a.exit = .returned [] := by
   have native : World.Calls.precompile me = false := by decide
-  have safe : ¬ Collides Hash.keccak P.layout.risk [] := Collides.none
+  have safe : ¬ Collides Hash.keccak P.layout.risk [] := Collides.none_plain plain
   have input : Abi.input P.spec frame.data = .plain := rfl
   have entry : P.Entry [] me (world P.runtime) frame (.idle .empty) :=
     ⟨⟨rfl,rfl⟩,Nat.zero_le _,native,sane _,fun _ _ => Nat.two_pow_pos _,
@@ -123,16 +123,16 @@ theorem must {P : Package} {init : EVM.Bytes} {need : Nat} (cert : P.Certificate
 
 /-- PUSH0 PUSH0 REVERT as runtime. -/
 theorem no_revert {P : Package} (same : P.spec = spec) (none_ : P.holes = []) (code : P.runtime = [0x5f,0x5f,0xfd])
-    (init : EVM.Bytes) (need : Nat) : ¬ P.Certificate init need := fun cert => by
+    (plain : P.layout.named = []) (init : EVM.Bytes) (need : Nat) : ¬ P.Certificate init need := fun cert => by
   have := must cert same none_ (a := ⟨world P.runtime,.reverted [],2^32-4,[]⟩) (by rw [code]; rfl)
-    (by rw [code]; rfl) (by rw [code]; rfl)
+    (by rw [code]; rfl) (by rw [code]; rfl) plain
   cases this
 
 /-- INVALID as runtime. -/
 theorem no_invalid {P : Package} (same : P.spec = spec) (none_ : P.holes = []) (code : P.runtime = [0xfe])
-    (init : EVM.Bytes) (need : Nat) : ¬ P.Certificate init need := fun cert => by
+    (plain : P.layout.named = []) (init : EVM.Bytes) (need : Nat) : ¬ P.Certificate init need := fun cert => by
   have := must cert same none_ (a := ⟨world P.runtime,.exception,0,[]⟩) (by rw [code]; rfl)
-    (by rw [code]; rfl) (by rw [code]; rfl)
+    (by rw [code]; rfl) (by rw [code]; rfl) plain
   cases this
 
 /-! ### The block time -/

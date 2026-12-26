@@ -278,7 +278,7 @@ theorem pairs_closed (t r : Nat) : 2 * pairs t r + r = 2 * (r * t) + r * r := by
 private def Bad (H : Hash) (R : Risk) (asked : List Bytes) : Prop :=
   (∃ p ∈ asked, ∃ q ∈ asked, p ≠ q ∧ R.Meet (H.word p) (H.word q)) ∨ ∃ p ∈ asked, R.Strikes (H.word p)
 
-private theorem Collides.bad {H : Hash} {R : Risk} {asked : List Bytes} (h : Collides H R asked) : Bad H R asked :=
+private theorem Meets.bad {H : Hash} {R : Risk} {asked : List Bytes} (h : Meets H R asked) : Bad H R asked :=
   h.imp id fun ⟨p,leads,strikes⟩ => ⟨p,leads.asked,strikes⟩
 
 private theorem bad_congr {H K : Hash} {R : Risk} {a b : List Bytes}
@@ -313,14 +313,14 @@ private def Risk.load (R : Risk) : Nat := (R.fixed.map fun s => s.2 + R.reach).s
 
 open Classical in
 private theorem strikes_count (R : Risk) : sum modulus (fun v => if R.Strikes v then 1 else 0) ≤ R.load := by
-  obtain ⟨b,r,l⟩ := R
+  obtain ⟨b,r,l,n⟩ := R
   induction l with
   | nil =>
     rw [sum_congr (g := fun _ => 0) fun v _ => ite_eq_right (by rintro ⟨_,_,_,m,_⟩; cases m),sum_const]
     exact Nat.zero_le _
   | cons s l ih =>
     refine Nat.le_trans (sum_mono (g := fun v =>
-      (if Touch r s.1 s.2 v then 1 else 0) + (if Risk.Strikes ⟨b,r,l⟩ v then 1 else 0)) ?_)
+      (if Touch r s.1 s.2 v then 1 else 0) + (if Risk.Strikes ⟨b,r,l,n⟩ v then 1 else 0)) ?_)
       (by rw [sum_add]; exact Nat.add_le_add (touch_count _ _ _) ih)
     intro v _
     split
@@ -329,7 +329,7 @@ private theorem strikes_count (R : Risk) : sum modulus (fun v => if R.Strikes v 
       rcases List.mem_cons.mp m with rfl | m
       · rw [ite_eq_left (show Touch r t.1 t.2 v from ⟨i,hi,_,(Nat.mod_mod _ _).symm,le,lt⟩)]
         omega
-      · rw [ite_eq_left (show Risk.Strikes ⟨b,r,l⟩ v from ⟨i,hi,t,m,le,lt⟩)]
+      · rw [ite_eq_left (show Risk.Strikes ⟨b,r,l,n⟩ v from ⟨i,hi,t,m,le,lt⟩)]
         omega
     · omega
 
@@ -479,24 +479,31 @@ private theorem birthday {α : Type u} (R : Risk) (g : Game α) :
       simp only [Nat.mul_add,Nat.add_mul,Nat.one_mul]
       ac_rfl
 
-/-- The birthday bound, as a count of hash functions. -/
+/-- The birthday bound, as a count of hash functions. The named inputs lie outside of the random part, and there the hash
+    is keccak. -/
 theorem collision_count {α : Type u} (R : Risk) (q : Nat) (g : Game α) {domain : List Bytes}
-    (nodup : domain.Nodup) (cover : ∀ H, ∀ p ∈ g.asked H, p ∈ domain)
-    (budget : ∀ H, (g.asked H).length ≤ q) (H : Hash) :
+    (nodup : domain.Nodup) (away : ∀ p ∈ R.named, p ∉ domain) (cover : ∀ H, ∀ p ∈ g.asked H, p ∈ R.named ∨ p ∈ domain)
+    (budget : ∀ H, (g.asked H).length ≤ q) (H : Hash) (agree : ∀ p ∈ R.named, H.word p = EVM.keccak p) (clean : R.Clean) :
     count (fun K => Collides K R (g.asked K)) domain H * 2^256 ≤ R.cost q * modulus ^ domain.length := by
-  have h := birthday R g [] domain H q nodup (by simp) (fun K _ p hp => .inr (cover K p hp))
-    (fun K _ => budget K) (by rintro (⟨_,h,_⟩ | ⟨_,h,_⟩) <;> cases h)
-  have closed : 2 * pairs 0 q = q * (q-1) := by
-    have := pairs_closed 0 q
+  have h := birthday R g R.named domain H q nodup away (fun K _ p hp => cover K p hp) (fun K _ => budget K) (by
+    rintro (⟨p,mp,r,mr,ne,meet⟩ | ⟨p,mp,strikes⟩)
+    · rw [agree p mp,agree r mr] at meet; exact clean.1 p mp r mr ne meet
+    · rw [agree p mp] at strikes; exact clean.2 p mp strikes)
+  have closed : 2 * pairs R.named.length q = q * (q-1) + 2 * (q * R.named.length) := by
+    have := pairs_closed R.named.length q
+    have := Nat.le_mul_self q
     rw [Nat.mul_sub_one]
     omega
-  have cost : 2 * (2^R.fieldBits + R.reach) * pairs 0 q + q * R.load = R.cost q := by
+  have cost : 2 * (2^R.fieldBits + R.reach) * pairs R.named.length q + q * R.load = R.cost q := by
     unfold Risk.cost Risk.load
-    rw [←closed]
+    rw [Nat.mul_comm 2,Nat.mul_assoc,closed,Nat.mul_add]
     ac_rfl
-  simp only [List.nil_append,List.length_nil,cost] at h
+  rw [cost] at h
   rw [Nat.mul_comm]
-  exact Nat.le_trans (Nat.mul_le_mul_left _ (count_mono fun K _ bad => Collides.bad bad)) h
+  refine Nat.le_trans (Nat.mul_le_mul_left _ (count_mono fun K off bad => ?_)) h
+  rcases bad with meets | ⟨b,mb,ne⟩
+  · exact meets.bad
+  · exact absurd (by rw [off b (away b mb)]; exact agree b mb) ne
 
 /-- Two natural counts over the same total, as a probability. -/
 theorem Pr_le {X : Hash → Prop} {domain : List Bytes} {H : Hash} {a b : Nat} (pos : 0 < b)
@@ -518,7 +525,7 @@ theorem Pr_le {X : Hash → Prop} {domain : List Bytes} {H : Hash} {a b : Nat} (
 
 /-- Sound storage for a whole game. `Good` is any property of the outcome
     that the package proves for every hash without collisions. -/
-theorem storage_sound {α : Type u} (R : Risk) (g : Game α) (q : Nat)
+theorem storage_sound {α : Type u} (R : Risk) (plain : R.named = []) (g : Game α) (q : Nat)
     (budget : ∀ H, (g.asked H).length ≤ q) (Good : Hash → Prop)
     (conforms : ∀ H, ¬ Collides H R (g.asked H) → Good H)
     {domain : List Bytes} (nodup : domain.Nodup)
@@ -526,7 +533,8 @@ theorem storage_sound {α : Type u} (R : Risk) (g : Game α) (q : Nat)
     Pr domain H (fun K => ¬ Good K) ≤ ((R.cost q : Nat) : Rat) / (2^256 : Nat) := by
   apply Pr_le (by decide)
   refine Nat.le_trans (Nat.mul_le_mul_right _ (count_mono ?_))
-    (collision_count R q g nodup cover budget H)
+    (collision_count R q g nodup (by simp [plain]) (fun H p m => .inr (cover H p m)) budget H (by simp [plain])
+      ⟨by simp [plain],by simp [plain]⟩)
   exact fun K _ bad => Classical.byContradiction fun safe => bad (conforms K safe)
 
 private theorem exists_nodup (l : List Bytes) : ∃ d : List Bytes, d.Nodup ∧ ∀ p ∈ l, p ∈ d := by

@@ -607,6 +607,9 @@ theorem _root_.Hence.Core.Package.Determined.sum {P : Package} (d : P.Determined
     {T : Spec.Table} (mem : T ∈ P.spec.tables) {n : Nat} (h : Spec.Total s T.name T.keys n) : Spec.Total t T.name T.keys n :=
   h.adds.congr fun k fit => d b ft ht a fs hs T mem k (by rwa [Spec.keys_words (Spec.formed_keys formed mem)])
 
+/-- The storage of every member of the family decides what counts as a collision. -/
+def risk (cs : List Child) : Risk := cs.foldr (fun C r => C.package.layout.risk.join r) {}
+
 /-- Everything that is computed for a family of contracts. A single contract is
     a family of one. -/
 structure Certificate (cs : List Child) : Prop where
@@ -629,9 +632,8 @@ structure Certificate (cs : List Child) : Prop where
   contained : ∀ C ∈ cs, C.package.Unaided ∨ C.package.contained = true
   determined : ∀ C ∈ cs, C.package.Determined
   confined : ∀ C ∈ cs, C.package.Confined
-
-/-- The storage of every member of the family decides what counts as a collision. -/
-def risk (cs : List Child) : Risk := cs.foldr (fun C r => C.package.layout.risk.join r) {}
+  /-- The inputs whose keccak the code holds are apart under keccak. -/
+  clean : (risk cs).Clean
 
 /-- The meaning of a certificate. -/
 structure Guarantee (cs : List Child) : Prop where
@@ -654,13 +656,15 @@ structure Guarantee (cs : List Child) : Prop where
   /-- For a random hash, an adversary with `queries` hashes that makes our
       contracts burn `gas` gas almost never sees anything else. The hashes that `start` needs count among the `queries`.
       Two entries whose hashes collide cannot both be stored, so for such a hash `start` may be anything. Whoever prepared
-      the start has seen the hash, so the states `F` that it may hold depend on it too. -/
+      the start has seen the hash, so the states `F` that it may hold depend on it too. The code holds the keccak of the
+      named inputs, so these lie outside of the random part, and there the hash is keccak. -/
   likely : ∀ (A : Adversary cs) (moves turns queries gas : Nat) (F : Hash → Origins) (start : Game Chain),
     (∀ H : Hash, ¬ Collides H (risk cs) (start.asked H) → Standing cs (F H) (start.asked H) (start.eval H)) →
     (∀ H, ((A.game moves turns start).eval H).queries ≤ queries) →
     (∀ H, (((A.game moves turns start).eval H).log.map Deed.gas).sum ≤ gas) →
-    ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.game moves turns start).asked H, p ∈ domain) →
-    ∀ H, Pr domain H (fun K =>
+    ∀ {domain : List Bytes}, domain.Nodup →
+    (∀ H, ∀ p ∈ (A.game moves turns start).asked H, p ∈ (risk cs).named ∨ p ∈ domain) → (∀ p ∈ (risk cs).named, p ∉ domain) →
+    ∀ H, (∀ p ∈ (risk cs).named, H.word p = EVM.keccak p) → Pr domain H (fun K =>
         let end_ := (A.game moves turns start).eval K
         ¬ @Explained K ((A.game moves turns start).asked K) end_.log ⟨end_.state,end_.ours⟩ (F K)) ≤
       (((risk cs).cost (queries + gas/30) : Nat) : Rat) / (2^256 : Nat)

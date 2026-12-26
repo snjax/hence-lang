@@ -230,7 +230,7 @@ theorem among_hashes (H : Hash) : ((A.among P init).asked H).length ≤ A.alone 
 
 omit H in
 /-- `Adversary.sound` for entries. -/
-theorem among_sound (R : Risk) (Good : Hash → Order → List Entrance → Prop)
+theorem among_sound (R : Risk) (plain : R.named = []) (Good : Hash → Order → List Entrance → Prop)
     (conforms : ∀ (H : Hash) (asked : List Bytes) (o : Order) (l : List Entrance),
       (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
       (∀ j, birth (H := H) o (P.initcode init o) = some (.created j) →
@@ -240,7 +240,7 @@ theorem among_sound (R : Risk) (Good : Hash → Order → List Entrance → Prop
     {domain : List Bytes} (nodup : domain.Nodup) (cover : ∀ H, ∀ p ∈ (A.among P init).asked H, p ∈ domain) (H : Hash) :
     Pr domain H (fun K => ¬ Good K (A.order.eval K) ((A.among P init).eval K).1) ≤
       ((R.cost (queries + gas/30) : Nat) : Rat) / (2^256 : Nat) := by
-  have := launch_sound R Entrance.turn (A.launch P init) after
+  have := launch_sound R plain Entrance.turn (A.launch P init) after
     (fun K b l _ => Good K b.1 l)
     (by
       intro K l safe
@@ -321,7 +321,7 @@ structure Package.Pledge (P : Package) (init : Bytes) (need : Nat) {Stage : Type
   /-- For a random hash, an adversary that computes at most `queries` hashes and makes the contract burn at most
       `gas` gas almost never sees anything else. -/
   likely : ∀ (A : Adversary) (queries gas : Nat),
-    (∀ H, A.alone P init H ≤ queries) → (∀ H, A.burnt P init H ≤ gas) →
+    (∀ H, A.alone P init H ≤ queries) → (∀ H, A.burnt P init H ≤ gas) → P.layout.named = [] →
     ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.among P init).asked H, p ∈ domain) →
     ∀ H, Pr domain H (fun G =>
         ¬ P.Unfolds init K first Begins Link Time (H := G) need (A.order.eval G) ((A.among P init).eval G).1) ≤
@@ -357,8 +357,8 @@ theorem Package.pledge {P : Package} {init : Bytes} {need : Nat} {K : Hash → L
     have own := among.owned i m
     exact all i m x (by rw [runGame_asked H (by rw [own.2]; exact ok.native)]; exact mx)
   exact ⟨affordable,wire,creation.usual,fun asked o l made called safe => lives _ asked o l made called safe,
-    fun A queries gas less cheap _ nodup cover H =>
-      A.among_sound P init P.layout.risk (fun G o l => P.Unfolds init K first Begins Link Time (H := G) need o l)
+    fun A queries gas less cheap plain _ nodup cover H =>
+      A.among_sound P init P.layout.risk plain (fun G o l => P.Unfolds init K first Begins Link Time (H := G) need o l)
         lives queries gas less cheap nodup cover H⟩
 
 end Hence.Core

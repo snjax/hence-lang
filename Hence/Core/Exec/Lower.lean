@@ -280,7 +280,7 @@ theorem hashSpot_is (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) {args : W}
       · intro p hp
         simp only [Storage.Layout.preimages,Spot.cell] at hp
         rw [at_] at hp
-        rw [List.mem_singleton.mp hp,← b]; exact ask
+        rw [List.mem_singleton.mp hp,← b]; exact List.mem_append_right _ ask
     · contradiction
   · contradiction
 
@@ -611,7 +611,7 @@ theorem chainSpot_is (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) (asked : 
       rw [at_]; exact b
     · intro p hp
       simp only [Storage.Layout.preimages,Spot.cell] at hp
-      rw [at_] at hp; exact c p hp
+      rw [at_] at hp; exact List.mem_append_right _ (c p hp)
   · contradiction
 
 theorem spotOf_is (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ)
