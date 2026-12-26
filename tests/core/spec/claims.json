@@ -1833,6 +1833,9 @@
   "10 proved",
   "11 proved"
  ],
+ "tests/core/theorems/Quiet.hence": [
+  "5 proved"
+ ],
  "tests/core/theorems/Swapped.hence": [
   "7 proved"
  ],
@@ -1870,6 +1873,9 @@
  ],
  "tests/core/theorems/ordinary/Skimmer.hence": [
   "18 proved"
+ ],
+ "tests/core/theorems/words/Coins.hence": [
+  "6 proved"
  ],
  "tests/core/theorems/words/MovingShare.hence": [
   "10 proved"
@@ -2402,8 +2408,5 @@
   "19 proved",
   "20 proved",
   "21 proved"
- ],
- "tests/core/theorems/words/Coins.hence": [
-  "6 proved"
  ]
 }
