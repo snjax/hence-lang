@@ -130,7 +130,7 @@ register_option hence.auto.progress : String := {
 }
 
 /-- Adds `THEOREM: PART` to the file. A run that is stopped from outside has no other way to say where it was, as Lean keeps back what
-    a tactic prints until the tactic has ended. -/
+    a tactic prints until the tactic has ended. The part `done` means that the tactic has ended, with a proof or without. -/
 def working (part : String) : TacticM Unit := do
   let file := hence.auto.progress.get (← getOptions)
   unless file.isEmpty do IO.FS.withFile file .append (·.putStrLn s!"{(← Term.getDeclName?).getD .anonymous}: {part}")
