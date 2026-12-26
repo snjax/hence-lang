@@ -43,7 +43,9 @@ FACTS = {"caller", "callvalue", "self", "timestamp", "origin", "gasprice", "coin
 CALLS = {"call": True, "callcode": True, "delegatecall": False, "staticcall": False}    # whether it has a value
 STEPS = 1_000_000
 ROUNDS = 300    # a loop with more rounds is a head, also if constants end it
-PASSES = 400    # and so is one that all paths together pass more often
+PASSES = 400    # and so is one that all paths together pass more often, unless it ends after a FEW rounds
+FEW = 8
+PROBE = 20_000  # and one whose end is not in sight after so many steps, such as 255 rounds with choices in them
 
 
 class Lost(Exception):
@@ -109,6 +111,7 @@ class Mark:
     steps: int
     asked: int
     gas: int
+    apart: object = None    # where in the memory the last path differed that did not join here
 
 
 @dataclass
@@ -275,6 +278,9 @@ class Walk:
             self.probes[context].append(s.copy(s.pc))
             b.end = "again", None, ()
             return True
+        if self.probes and len(s.stack) < next(reversed(self.probes))[1]:   # what the loop keeps on the stack is gone, so this is behind it
+            b.end = "again", None, ()
+            return True
         if context not in s.open and not self.probes and self.join(s, b, context):
             return True
         if context in s.open:
@@ -302,7 +308,7 @@ class Walk:
             forks, inside = s.seen[context]
             s.open = dict(list(s.open.items())[:inside])    # the path has left the loops that it has entered since
             self.passes[context] = self.passes.get(context, 0) + 1
-            if forks < s.forks and (self.passes[context] > PASSES or not self.ends(s, context)):
+            if forks < s.forks and (not (n := self.ends(s, context)) or n > FEW and self.passes[context] > PASSES):
                 self.heads[context] = Head(s.pc, context, len(self.heads))
                 raise Restart
         s.seen[context] = s.forks, inside
@@ -324,7 +330,12 @@ class Walk:
     @staticmethod
     def alike(m, s):
         """Whether what the two paths know makes no difference behind this place."""
+        if m.apart:         # nearly always the same word as the last time, and there can be a hundred such marks
+            base, at = m.apart
+            if m.state.memory.areas.get(base, {}).get(at) != s.memory.areas.get(base, {}).get(at):
+                return False
         old, dirty = m.state, m.state.memory.differences(s.memory)
+        entries = dirty
         todo, seen = [(m.block, m.asked, dirty)], set()
 
         def differs(kind, x, v):
@@ -344,8 +355,10 @@ class Walk:
                 if kind == "wrote":
                     dirty = without(dirty, *x, v)
                 elif kind == "read":
-                    if any(q == x[0] and (y is None or y > x[1]) and (v is None or a < v) for q, a, y in dirty):
-                        return False
+                    for q, a, y in dirty:
+                        if q == x[0] and (y is None or y > x[1]) and (v is None or a < v):
+                            m.apart = next(((o, b) for o, b, c in entries if o == q and b <= a and (c is None or a < c)), None)
+                            return False
                 elif differs(kind, x, v):
                     return False
             if b.end[0] == "if" and b.end[1] in s.facts or b.end[0] == "loop" and b.end[1].context in s.open:
@@ -378,10 +391,10 @@ class Walk:
         return c
 
     def ends(self, s, context):
-        """Whether constants alone end the loop. After each round only the constants are kept on which all ways back agree, so
+        """After how many rounds constants alone end the loop, or 0. After each round only the constants are kept on which all ways back agree, so
         neither a word that doubles in each round nor a choice in each round makes this long."""
         if context not in self.literal:
-            back, last, self.literal[context] = [s], None, False
+            back, last, self.literal[context], start = [s], None, 0, self.steps
             for times in range(ROUNDS):
                 t = common(back, times)
                 kept = [x if isinstance(x, int) else None for x in t.stack], {
@@ -390,12 +403,16 @@ class Walk:
                     break       # nothing that is known changes any more
                 last = kept
                 self.probes[context] = back = []
-                self.follow(t, skip=True)
+                try:
+                    self.follow(t, skip=True)
+                except Restart:
+                    del self.literal[context]       # the probe has found out something else, and nothing about this loop
+                    raise
                 del self.probes[context]
                 if not back:
-                    self.literal[context] = True
+                    self.literal[context] = times+1
                     break
-                if len(back) > PASSES:
+                if len(back) > PASSES or self.steps > start+PROBE:
                     break
         return self.literal[context]
 
