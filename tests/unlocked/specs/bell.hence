@@ -1,0 +1,42 @@
+// Pays out a token and then rings a bell. If either call fails, it gives the reason of that contract.
+interface Token {
+  transfer(address, uint256): bool
+}
+
+interface Hook {
+  ping(uint256)
+}
+
+contract Till {
+  endpoint Asset using Token
+  endpoint Bell using Hook
+  state token: Asset
+  state bell: Bell
+  relation owed(address): uint256
+  error Panic(uint256)
+
+  constructor(token_: Asset, bell_: Bell, amount: uint256) {
+    token = token_
+    bell = bell_
+    owed(caller) = amount
+  }
+
+  external view token(): address { return token }
+  external view bell(): address { return bell }
+  external view owed(who: address): uint256 { return owed(who) }
+
+  external move(to: address, amount: uint256) {
+    require owed(caller) >= amount else "owed"
+    require to == caller || owed(to) + amount < 2^256 else Panic(17)
+    owed(caller) -= amount
+    owed(to) += amount
+  }
+
+  external take(amount: uint256) {
+    require owed(caller) >= amount else "owed"
+    owed(caller) -= amount
+    let done = call token.transfer(caller, amount) during (token, bell, owed, move, take) else its reason
+    require done else "refused"
+    call bell.ping(amount) during (token, bell, owed, move, take) else its reason
+  }
+}

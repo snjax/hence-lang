@@ -18,10 +18,15 @@ FOLDER = ROOT/"tests/unlocked"
 # What an open row has to say. MOST is the balance that no specification reaches.
 MOST = 2**256 - 1
 # The answer that they copy can have any length, so `take` has no gas bound.
-ENDLESS = {"its", "its-drops", "plain", "absent", "absent-other", "absent-not", "locked", "locked-hole", "locked-early"}
+ENDLESS = {"its", "its-drops", "plain", "absent", "absent-other", "absent-not", "locked", "locked-hole", "locked-early", "bell", "stale"}
 # The code fails without data after the debit and before the call. No commit fails there, so the source would have to.
 GIVES_UP = r'"owed" \[sender\] < amount ∨'
 UNKNOWN = "no normal form of the specification was found here"
+# Nobody may be at the bell when the method begins, but somebody can be there after the transfer, so the path that gives up
+# then must stay open. Today the statement would allow it, see `Flow.Deserts`.
+OLD_LOOK = "it is not proved that this path is impossible"
+# Honest, but the proof does not follow the success after the second call yet.
+RINGS = "the code accepts the request on this path"
 # Somebody can have changed the total during the call.
 CHANGED = r'^amount ≤ s\S* "total" \[\]$'
 CASES = {
@@ -50,6 +55,10 @@ CASES = {
     "gives up without the reason that the source has for this": ("absent", "says", GIVES_UP, None),
     "gives up because nobody is at another address": ("absent-other", "its", GIVES_UP, None),
     "gives up because the token is there": ("absent-not", "its", GIVES_UP, None),
+    # The second call goes to a bell. The code looks for its code before the transfer, during which the bell can get code,
+    # and gives up after it because of that old look. The specification would then ring the bell.
+    "rings a bell after the transfer": ("bell", "bell", RINGS, OLD_LOOK),
+    "gives up because of an old look at the bell": ("stale", "bell", OLD_LOOK, None),
     # These pay first and write a balance that they have read before. A lock in the storage keeps it true meanwhile.
     "has a lock in its storage": ("locked", "locked", None, None),
     "has a lock that one method does not ask for": ("locked-hole", "locked-hole", CHANGED, None),
