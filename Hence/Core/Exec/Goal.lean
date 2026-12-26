@@ -206,9 +206,13 @@ def Leaf.slices (es : List Nat) : W → Option Slices
   | .sel e k => if e ∈ es then (l.spot P es k).bind fun (_,xs) => slicesOf P xs (.sel e k) else none
   | _ => none
 
-/-- Masks and shifts lead from here to a loaded word whose values are known, or to one of the names `led` that do. -/
+/-- Masks and shifts lead from here to a loaded word whose values are known, or to one of the names `led` that do. These
+are the operations that `W.slice` takes apart. Any other one computes with a value, such as `total / t * 3` in a long
+division: its names have to stay, since the rules for such sequences follow them. -/
 def W.masks (cells : W → Option Slices) (led : List Nat) : W → Bool
-  | .bin o a b => (o matches .and | .or | .shl | .shr | .mul | .div) && (a.masks cells led || b.masks cells led)
+  | .bin .or a b => a.masks cells led || b.masks cells led
+  | .bin .and a (.lit _) | .bin .and (.lit _) a | .bin .shl (.lit _) a | .bin .shr (.lit _) a => a.masks cells led
+  | .bin .mul (.lit m) a | .bin .mul a (.lit m) | .bin .div a (.lit m) => (power? (m % modulus)).isSome && a.masks cells led
   | .ite _ a b => a.masks cells led || b.masks cells led
   | .var i => led.contains i
   | .sel e k => (cells (.sel e k)).isSome
