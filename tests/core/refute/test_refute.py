@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Look for histories that break statements (Hence/Core/Refute). The false ones have to fall, with a theorem that says so.
 For the true ones nothing may be found, and a history with one wrong number may not be accepted.
-Run after `lake build Hence.Theory Hence.Core.Refute.Command` and `scripts/core_native.py --only`.
+Run after `lake build Hence.Theory Hence.Core.Theory.Refuted` and `scripts/core_native.py --only`.
 Usage: test_refute.py [NAME]... [--jobs N]"""
-import argparse, os, re, subprocess, sys, tempfile, time
+import argparse, json, os, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -41,6 +41,15 @@ SEEDS = {"Covered":1,"Helps":8,"Lasts":3,"NoInflation":1}
 CASES = [("NoArbitrage","BadPool",True),("NoArbitrage","GrossPool",True),("NoArbitrage","FairPool",False),
          ("OneVictim","OpenVault",True),("OneVictim","OneVirtualShare",False),("NoInflation","OneVirtualShare",True),
          ("Covered","HarborLimits",True),("Helps","HarborLimits",True),("Lasts","QuayMarket",True),("Principal","QuayMarket",False)]
+# An invariant that does not hold would hide the calls that break it from every theorem. A source, a change of it, and a part of the
+# report. Without a change nothing may be found.
+GROWS = "  invariant sum(Provider.units) == shares\n", "  invariant sum(Provider.units) == shares\n  invariant nondecreasing(x * y)\n"
+VAULT = "minted = max ? { minted * (assets + 1) <=", "minted = min ? { minted * (assets + 1) >="
+RULES = [("refute/FairPool",GROWS,None),("refute/BadPool",GROWS,"in line 8 says that a value never decreases"),
+         ("refute/FairPool",("    shares = a\n","    shares = a + b\n"),"in line 7 does not hold after call 1"),
+         ("theorems/OneVirtualShare",None,None),("theorems/OneVirtualShare",VAULT,"says that a value never decreases"),
+         ("theorems/EtherVault",None,None),("theorems/EtherVault",("paid <= 10^27","paid <= 10^28"),"in line 7 does not hold"),
+         ("refute/HarborLimits",None,None)]
 AXIOMS = {"propext","Classical.choice","Quot.sound"}
 
 def lean(text):
@@ -68,10 +77,27 @@ def premises():
                      f'meets {STATEMENTS["NoInflation"]}\nmeets {STATEMENTS["Never"]}\n')
     return code == 0 and out.count("the premises can be met") == 1 and out.count("no history was found that meets the premises") == 1, out
 
+def rules(source, change, says):
+    path = HERE.parent/f"{source}.hence"; text = path.read_text()
+    if change:
+        if text.count(change[0]) != 1: return False, f"{source} does not contain {change[0]!r} once"
+        text = text.replace(*change)
+    # Next to the original, because of its imports.
+    with tempfile.NamedTemporaryFile("w",suffix=".hence",dir=path.parent,prefix="changed-") as f:
+        f.write(text); f.flush()
+        code, out = lean(f'hence_import C from "{f.name}"\nset_option hence.refute.jobs 1\nset_option hence.refute.seconds {60 if says else 8}\n'
+                         "hence_invariants C.spec\n"+(f"#print axioms _root_._unkept.C.spec\n" if says else ""))
+    row = next((json.loads(x.split("hence-searched ",1)[1]) for x in out.splitlines() if "hence-searched " in x),{})
+    if not says: return code == 0 and row.get("attempts",0) > 50 and "invariant" not in row, out
+    axioms = re.search(r"depends on axioms: \[(.*?)\]",out,re.S)
+    extra = {x.strip() for x in axioms[1].split(",")}-AXIOMS if axioms else {"none printed"}
+    return code == 0 and says in row.get("text","") and all("native_decide" in x for x in extra), out
+
 p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
 p.add_argument("names",nargs="*"); p.add_argument("--jobs",type=int,default=2)
 a = p.parse_args()
 tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises)]
+tests += [(f"invariants of {s.split('/')[1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
 tests = [t for t in tests if not a.names or any(n in t[0] for n in a.names)]
 def run(t):
     start = time.time(); ok, out = t[1](); return t[0], ok, time.time()-start, out

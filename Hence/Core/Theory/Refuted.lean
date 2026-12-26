@@ -1,4 +1,4 @@
-import Hence.Core.Refute.Command
+import Hence.Core.Refute.Unkept
 
 /-! The searches that scripts/core_theorem.py starts for the theorems of a user. An open theorem may be false, and the
 premises of a proved one may contradict each other. -/
@@ -30,5 +30,20 @@ elab "hence_meets " names:str,+ : command => each names.getElems fun _ statement
   match ← Refute.meets statement with
   | .ok x => return ("met",x.isSome) :: (x.map fun x => [("contract",Json.str x.contract),("text",Json.str x.text)]).getD []
   | .error why => return [("why",← why.toString)]
+
+/-- Looks for calls that break an invariant of these contracts, given as their imported specifications. Theorems about histories are
+silent about such calls. A find adds a theorem `Unkept`, and finding nothing does not show that the invariants hold. -/
+elab "hence_invariants " specs:term,+ : command =>
+  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+    for s in specs.getElems do
+      let e ← instantiateMVars (← Term.elabTermEnsuringType s (Lean.Expr.const ``Core.Spec []))
+      let name := `_unkept ++ (e.getAppFn.constName?.getD `contract)
+      let done (e : Refute.Effort) : List (String × Json) := [("milliseconds",e.ms),("attempts",e.attempts),("effort",e.text)]
+      let row ← try match ← Refute.unkept name e with
+          | .refuted _ x e => pure <| done e ++ [("invariant",x.json (toString name)),("text",Json.str x.text)]
+          | .nothing e => pure (done e)
+          | .cannot why => pure [("why",Json.str (← why.toString))]
+        catch e => pure [("why",Json.str (← e.toMessageData.toString))]
+      logInfoAt s m!"hence-searched {(Json.mkObj (("contract",Json.str (toString (← Meta.ppExpr e))) :: row)).compress}"
 
 end Hence.Core.Theory

@@ -148,6 +148,8 @@ structure Counterexample where
   sides : Option (Int × Int)
   /-- The same in words, if the claim has a form that is known. -/
   plain : Option String := none
+  /-- The line of the source that these calls break, if it is an invariant. -/
+  rule : Option Nat := none
 
 /-- Whether a reader has to know the block times. The text of the specification names the block time like this. -/
 def Story.dated (p : Core.Spec) (t : Story) : Bool :=
@@ -195,6 +197,6 @@ def Counterexample.json (x : Counterexample) (theorem_ : String) : Json :=
       ("answers",.arr (c.answers.map fun (a,m,vs) => .arr #[.str a,.str m,.arr (vs.map num).toArray]).toArray)]).toArray),
     ("balances",.arr (x.balances.map fun b => .arr #[.str b.who,.str b.what,num b.before,num b.after]).toArray),("balancesSince",.num x.since),
     ("claim",x.claim),("sides",match x.sides with | some (a,b) => .arr #[.str (toString a),.str (toString b)] | none => .null),
-    ("broken",x.broken),("replayed",.bool true)]
+    ("rule",match x.rule with | some n => .num n | none => .null),("broken",x.broken),("replayed",.bool true)]
 
 end Hence.Core.Refute

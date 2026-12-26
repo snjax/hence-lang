@@ -1,5 +1,5 @@
 import Hence.Theory
-import Hence.Core.Refute.Command
+import Hence.Core.Theory.Refuted
 open Hence.Core Hence.Core.Spec Hence.Core.Refute
 
 /-! Words that only some statements of test_refute.py need. -/
