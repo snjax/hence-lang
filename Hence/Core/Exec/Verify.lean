@@ -31,7 +31,7 @@ def idleGas (p : Core.Spec) (runtime : EVM.Bytes) (cuts : List Cut) (fuel : Nat)
 /-- The gas of a constructor with the deposit of the code. -/
 def startGas (runtime init : EVM.Bytes) (fuel : Nat) : Nat :=
   most (fun l => max l.state.need (l.state.cost + EVM.Deployment.deposit runtime))
-    (listed (Code.ofBytes init) fuel {})
+    (listed (Code.ofBytes init) fuel (initRoute init.length).start)
 
 end Exec
 
@@ -864,7 +864,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
     (← mkListLit (.const ``Exec.Part []) parts.toList)
   if calls then
     for (child,code) in s.P.children do
-      unless Exec.isolated (Exec.Code.ofBytes code) Exec.startFuel {} do
+      unless Exec.isolated (Exec.Code.ofBytes code) Exec.startFuel (Exec.initRoute code.length).start do
         let maker := s.P.spec.methods.findSome? fun m => (creates child m.body).map ((m.canonical,·))
         s.owe {reason := "unsupported", method := maker.map (·.1), path := "", pc := 0, line := maker.map (·.2)
                goal := s!"the constructor of {child} reads the block time or makes a call, which a contract that another one creates cannot do yet, or it takes more than {Exec.startFuel} steps"}
@@ -911,7 +911,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
   let flow := s.root ++ `constructor_flow
   discard <| define method (.const ``Spec.Method []) (toExpr s.P.spec.creation)
   s.cases "constructor" flow method (.app (.const ``Spec.creation []) s.spec) true fun σ => mkApp3 (.const ``Exec.supplied []) s.package (mkNatLit code.length) σ
-  match Exec.listed (Exec.Code.ofBytes code) Exec.startFuel {} with
+  match Exec.listed (Exec.Code.ofBytes code) Exec.startFuel (Exec.initRoute code.length).start with
   | .error e =>
     let e := if e.endsWith "step limit" then s!"{e}, a path takes more than {Exec.startFuel} steps. The loops of a constructor are followed round by round" else e
     s.owe {reason := refusal e, method := "constructor", path := "", pc := 0, goal := e} m!"constructor: the code cannot be followed, {e}"
@@ -1166,7 +1166,7 @@ private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need :
   prove (root ++ `affordable) (← mkAppM ``Package.Affordable #[s.package,.const init [],mkNatLit need])
     (← `(by native_decide))
   s.computed (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true [])) "every argument and result has a form that the encoding knows"
-  let steps := mkAppN (.const ``Exec.alone []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit Exec.startFuel,toExpr ({} : Exec.Sym)]
+  let steps := mkAppN (.const ``Exec.alone []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit Exec.startFuel,← mkAppM ``Exec.Route.start #[← mkAppM ``Exec.initRoute #[← mkAppM ``List.length #[.const init []]]]]
   s.computed (root ++ `alone) (← mkEq steps (.const ``Bool.true [])) "the constructor calls nobody"
 
 /-- The parts as one fact about a member of a family. -/

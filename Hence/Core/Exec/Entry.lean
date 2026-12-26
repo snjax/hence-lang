@@ -81,6 +81,11 @@ abbrev Route := List Fact
 
 def Route.start (r : Route) : Sym := {path := r}
 
+/-- What an initcode of `n` bytes knows before it runs: its arguments stand behind it, and both together are not longer
+than EIP-3860 allows. So a copy of the arguments has a price. -/
+def initRoute (n : Nat) : Route :=
+  [.test (.bin .lt (.size .code) (.lit n)) false,.test (.bin .gt (.size .code) (.lit 49152)) false]
+
 def entryVal (asked : List EVM.Bytes) (j : State) (f : World.Frame) (left : Nat → Nat := fun _ => 0) : Val :=
   {frame := f, asked, world := fun _ => j, var := fun _ => 0, reply := fun _ => [], left}
 
@@ -102,6 +107,19 @@ theorem entry_wf [H : Hash] (ready : P.Ready asked a j s left) (phys : Physical 
     rw [phys.owner]; exact ready.words k h
   · change j.ledger.state.transient f.owner k < _
     rw [phys.owner]; exact ready.brief k h
+
+omit H in
+theorem initRoute_holds [H : Hash] {ρ : Val} {init tail : EVM.Bytes} (code : ρ.buf .code = init ++ tail)
+    (small : (init ++ tail).length ≤ 49152) : (initRoute init.length).start.holds ρ := by
+  have front : init.length ≤ (init ++ tail).length := by rw [List.length_append]; exact Nat.le_add_right _ _
+  have a : init.length % modulus = init.length :=
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_trans front small) (by decide))
+  have b : 49152 % modulus = 49152 := by decide
+  intro f mem
+  simp only [Route.start,initRoute,List.mem_cons,List.not_mem_nil,or_false] at mem
+  rcases mem with rfl | rfl <;> simp only [Fact.holds,W.den,Bin.eval,code,a,b]
+  · exact ite_eq_right (by omega)
+  · exact ite_eq_right (by omega)
 
 omit H in
 theorem entry_rep [H : Hash] (r : Route) : Rep (entryVal asked j f left) r.start (start j f) :=

@@ -91,7 +91,7 @@ structure Package.Built (P : Package) (init : Bytes) (need : Nat) : Prop where
   size : init.length + Abi.size P.spec.creation.inputs ≤ 49152
   deposit : EVM.Deployment.validCode P.runtime = true
   usual : P.Usual
-  explored : ∃ n ls, Exec.exec (Exec.Code.ofBytes init) n {} = .ok ls ∧
+  explored : ∃ n ls, Exec.exec (Exec.Code.ofBytes init) n (Exec.initRoute init.length).start = .ok ls ∧
     ∀ l ∈ ls, l.plain = true ∧ l.state.need ≤ need ∧
       l.state.cost + EVM.Deployment.deposit P.runtime ≤ need ∧ l.Builds P init
 
@@ -121,8 +121,8 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
     have blank : j.ledger.state.current o.me = fun _ => 0 := by rw [accounts]; exact ok.storage
     have clear : j.ledger.state.transient o.me = fun _ => 0 := by rw [accounts]; exact ok.transient
     have wf : (Exec.entryVal asked j f).WF := ok.wf (Nat.lt_of_le_of_lt small (by decide))
-    obtain ⟨σ,ag,wf',l,mem,holds,ends⟩ := Exec.exec_sound rfl rfl run_ wf (fun _ m => absurd m List.not_mem_nil)
-      (Nat.succ_pos 0) (by rw [image_]; exact Exec.Code.ofBytes_for init _) (Exec.entry_rep []) j known
+    obtain ⟨σ,ag,wf',l,mem,holds,ends⟩ := Exec.exec_sound rfl rfl run_ wf (Exec.initRoute_holds image_ small)
+      (Nat.succ_pos 0) (by rw [image_]; exact Exec.Code.ofBytes_for init _) (Exec.entry_rep _) j known
     have frame : σ.frame = f := ag.frame
     have base : σ.base = j := ag.base
     have asks : σ.asked = asked := ag.asked

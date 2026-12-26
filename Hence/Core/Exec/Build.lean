@@ -252,7 +252,7 @@ def Package.checkInit (P : Package) (init : Bytes) (n need fuel : Nat) (part : P
   decide (init.length = n) && P.sane && (Spec.flat P.spec.creation.inputs).all Abi.Slot.fits &&
   decide (init.length + Abi.size P.spec.creation.inputs ≤ 49152) &&
   EVM.Deployment.validCode P.runtime &&
-  (match exec (Code.ofBytes init) fuel {} with
+  (match exec (Code.ofBytes init) fuel (initRoute n).start with
     | .ok ls => decide (ls = part.map (·.1))
     | .error _ => false) &&
   part.all fun (l,b) => l.plain && (l.owed.isNone && l.state.sent.isEmpty) && decide (l.state.need ≤ need) &&

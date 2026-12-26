@@ -18,11 +18,11 @@ set_option maxRecDepth 4000
 and in whatever world. -/
 def Quiet (init : EVM.Bytes) : Prop :=
   ∀ [Hash] (tail : EVM.Bytes) (value gas : Nat) (caller self : Address) (s : EVM.Storage.State),
-    (init ++ tail).length < modulus → value < modulus → gas < modulus → s.current = (fun _ => 0) →
+    (init ++ tail).length ≤ 49152 → value < modulus → gas < modulus → s.current = (fun _ => 0) →
     (EVM.Storage.run (init ++ tail) ⟨[],value⟩ {caller := caller.val, self := self.val} gas s).1 ≠ .unsupported
 
 /-- Checked by computation, once for each created package. -/
-theorem Quiet.of_check {init : EVM.Bytes} {n : Nat} (ok : isolated (Code.ofBytes init) n {} = true) : Quiet init := by
+theorem Quiet.of_check {init : EVM.Bytes} {n : Nat} (ok : isolated (Code.ofBytes init) n (initRoute init.length).start = true) : Quiet init := by
   intro H tail value gas caller self s size paid small fresh
   let a : Accounts := {current := fun _ => s.current, logs := s.logs, refund := s.refund}
   let j : State := {ledger := {state := a, code := fun _ => init ++ tail, balance := fun _ => value}, warmSlot := fun _ => s.warm}
@@ -31,12 +31,12 @@ theorem Quiet.of_check {init : EVM.Bytes} {n : Nat} (ok : isolated (Code.ofBytes
     refine ⟨small,paid,Nat.le_refl _,fun b => ?_,Nat.two_pow_pos 255,fun _ => Nat.two_pow_pos 256,fun _ k _ => ?_,fun _ k _ => Nat.two_pow_pos 256,
       fun _ => paid⟩
     · cases b with
-      | code => exact size
+      | code => exact Nat.lt_of_le_of_lt size (by decide)
       | data | reply => exact Nat.two_pow_pos 256
     · change s.current k < _
       rw [fresh]; exact Nat.two_pow_pos 256
-  exact isolated_sound (p := start j f) j ok wf (fun _ m => absurd m List.not_mem_nil) (Nat.succ_pos 0) (Code.ofBytes_for init tail)
-    (entry_rep []).toAt (fun _ m => m) _ _ (Nat.lt_succ_self _)
+  exact isolated_sound (p := start j f) j ok wf (initRoute_holds (init := init) (tail := tail) rfl size) (Nat.succ_pos 0) (Code.ofBytes_for init tail)
+    (entry_rep _).toAt (fun _ m => m) _ _ (Nat.lt_succ_self _)
 
 /-! ### The creator -/
 
@@ -110,7 +110,7 @@ theorem create_crafts {init tail : EVM.Bytes} {value off size : Nat} {rest : Lis
     (Create.address p.env.owner (p.journal.ledger.nonce p.env.owner))
     {warm := p.journal.warmSlot (Create.address p.env.owner (p.journal.ledger.nonce p.env.owner)),
       logs := p.journal.ledger.state.logs, refund := p.journal.ledger.state.refund}
-    (by rw [← code,slice_length]; exact Nat.lt_of_le_of_lt small (by decide)) paid (by omega) rfl
+    (by rw [← code,slice_length]; exact small) paid (by omega) rfl
   generalize ran : EVM.Storage.run (init ++ tail) _ _ _ _ = out at runs ⊢
   have metered : remaining out ≤ left - left/64 := ran ▸ Open.run_metered
   obtain ⟨result,post⟩ := out

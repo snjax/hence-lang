@@ -20,7 +20,7 @@ structure _root_.Hence.Core.Child.Holds (C : Child) : Prop where
   code : C.package.runtime ≠ []
 
 theorem _root_.Hence.Core.Child.Holds.of {name : String} {P : Package} {init : Bytes} {need n : Nat} (runtime : P.Checked)
-    (built : P.Built init need) (alone : alone (Code.ofBytes init) n {} = true) (affordable : P.Affordable init need)
+    (built : P.Built init need) (alone : alone (Code.ofBytes init) n (initRoute init.length).start = true) (affordable : P.Affordable init need)
     (wire : Abi.static P.spec = true) (code : P.runtime.isEmpty = false) : Child.Holds ⟨name,P,init,need⟩ :=
   ⟨runtime,built,Package.Alone.of_check alone,affordable,wire,fun e : P.runtime = [] => by simp [e] at code⟩
 
