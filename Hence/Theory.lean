@@ -4,10 +4,13 @@ import Hence.Core.Theory.Tactic
 import Hence.Core.Theory.Vaults
 import Hence.Core.Theory.Level
 import Hence.Core.Theory.Step
+import Hence.Core.Refute.Command
 
 /-!
 All that a file with theorems about specifications imports. `hence theorem`
-checks such files. `hence_import Pool from "../Pool.hence"` reads a source, and a
+checks such files, and they also work in a Lean project of its own that requires
+this package. `hence_import Pool from "../Pool.hence"` reads a source, and a
 theorem about `h : Life Pool.spec` is one about every contract with this
-specification, from its creation to any later moment.
+specification, from its creation to any later moment. `refute name : …` looks for
+a history that breaks a statement.
 -/

@@ -97,11 +97,40 @@ The certificate of this vault is correct all the same: the bytecode does what th
 
 `h.gain` counts what the contract asks a token to move. That is what people really get **if the token is honest**: it moves exactly this amount and takes no fee.
 
+## From the specification to the bytecode
+
+Everything so far is about the source. If you have built a package from the same source, `--package` carries each proved theorem over to its bytecode:
+
+```sh
+hence build Pool.hence Built
+hence theorem --package Built
+```
+
+The command verifies the package again. Then the report names the creation code and the runtime code for which the theorem holds, and counts what this rests on. Packages of contracts that create other contracts, call certified ones or assume something about others cannot be used here yet.
+
+## In a Lean project of your own
+
+You need no Lean project for `hence theorem`. If you have one, require this package in its `lakefile.toml`, and take the version of Lean from the `lean-toolchain` of Hence:
+
+```toml
+[[require]]
+name = "hence"
+path = "../hence"
+```
+
+`import Hence.Theory` is the same library: `hence_import`, the words above, `auto_hence` and the search. It contains nothing about bytecode. The path in `hence_import` counts from the folder of the file. The search is a command there, and its result is a theorem that says `¬ …`:
+
+```lean
+refute rounding_pays : NoArbitrage PoolRoundedUp first second
+```
+
+`lake build` accepts a proof that uses axioms. Only `hence theorem` checks what each theorem rests on.
+
 ## Read the result
 
 | Result | Meaning |
 | --- | --- |
-| proved | Lean has checked the proof. The report counts what it rests on besides the kernel of Lean, such as results of compiled code |
+| proved | Lean has checked the proof. The report counts what it rests on besides the kernel of Lean, such as results of compiled code. It also shows a history that meets the premises, if it finds one. Without such a history the theorem may say nothing |
 | false | There are calls that break the statement. Lean has replayed them, so this is certain for the specification |
 | open | Neither a proof nor a counterexample. **That says nothing about whether the statement is true** |
 

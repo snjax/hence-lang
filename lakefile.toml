@@ -3,3 +3,8 @@ defaultTargets = ["Hence"]
 
 [[lean_lib]]
 name = "Hence"
+
+# Theorems about specifications, without anything about bytecode. A Lean project of its own can require this package and import Hence.Theory.
+[[lean_lib]]
+name = "HenceTheory"
+roots = ["Hence.Theory"]

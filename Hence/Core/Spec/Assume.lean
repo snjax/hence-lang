@@ -36,7 +36,7 @@ theorem trusted_all {xs : List Exchange} (h : ∀ x ∈ xs, x.keeps = true) : tr
   induction xs with
   | nil => rfl
   | cons x xs ih =>
-    rw [trusted,if_pos (h x List.mem_cons_self),ih fun y m => h y (List.mem_cons_of_mem _ m)]
+    rw [trusted,ite_eq_left (h x List.mem_cons_self),ih fun y m => h y (List.mem_cons_of_mem _ m)]
 
 /- ## Examples -/
 

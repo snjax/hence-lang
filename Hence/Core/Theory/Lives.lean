@@ -17,6 +17,7 @@ abbrev Call.method (c : Call) : String := c.input.name
 /-- The call as `Model.History` lists it. -/
 def Call.turn (c : Call) : M.Turn := ⟨c.ctx,c.method,c.acts.map (Act.seen M.view)⟩
 
+omit M in
 theorem entry_goes {d : Doors} {s : State} {c : Ctx} {i : Input} {xs : List Act} {o : Outcome} (h : (entry p d s c i).Goes xs o) :
     (p.enter s c i).Goes xs o := by
   cases d with
