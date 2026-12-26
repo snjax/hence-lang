@@ -78,7 +78,7 @@ Bob has no shares, and the bytes stop before they call the token. The draft goes
 1. The input of the creating transaction begins with `WORK/creation.hex`. The rest are the arguments, `arguments` in `WORK/build.json`.
 2. The contract that you mean is the one that this transaction created. `origin` in `build.json` has its address.
 
-A proxy is a contract of its own, and the certificate of the code behind it says nothing about the proxy.
+A proxy is a contract of its own, and the certificate of the code behind it alone says nothing about the proxy. `python3 -m backend.lift link WORK SOURCE --proxy FOLDER -o PACKAGE` joins the code behind it, WORK, with the proxy in FOLDER (its runtime.hex and creation.hex). The certificate then speaks about the account of the proxy, as long as the account that the proxy names has the code behind it; the report names this condition. For such a contract the report states for each method only how much gas is enough, `enough`, and no upper bound, since the theorem proves no more. It states no bound on a collision of hashes if the layout names inputs whose hashes the code holds, such as the slot of a mapping at a fixed key: the proof of that bound behind a proxy does not cover them yet.
 
 ## What the report means
 
