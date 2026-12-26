@@ -1,0 +1,116 @@
+import Hence.Core.Theory.Relation
+import Hence.Core.Spec.Explained
+
+/-!
+Everything that can happen to a contract, as its specification says it. A run is
+a list of successful calls by anybody, one after another. A life is the creation
+followed by a run. A theorem about a protocol speaks about all runs or all
+lives. `Deployed.lean` proves that the deployed bytecode has no others.
+-/
+namespace Hence.Core.Spec
+
+/-- One successful call, as the contract sees it. -/
+structure Call where
+  /-- Caller, contract, ether of the call and of the contract, and the block time. -/
+  ctx : Ctx
+  /-- The method and its arguments, or a plain payment. -/
+  input : Input
+  /-- The calls to other contracts, with their answers. -/
+  acts : List Act := []
+  /-- The state afterwards, the results and the events. -/
+  result : Outcome
+
+/-- The methods that can be entered. Outside of a call these are all. -/
+abbrev Doors := Option (List String)
+
+/-- An entry, given the open methods. -/
+noncomputable def entry (p : Core.Spec) (d : Doors) (s : State) (c : Ctx) (i : Input) : Flow :=
+  match d with
+  | none => p.enter s c i
+  | some ms => p.reenter (some ⟨s,ms⟩) s c i
+
+mutual
+
+/-- What others did to the state while a call was waiting for them: any successful calls of the open methods. -/
+inductive Meanwhile (p : Core.Spec) (me now : Nat) : Doors → State → State → Prop
+  | none (d : Doors) (s : State) : Meanwhile p me now d s s
+  | call {d : Doors} {s t : State} {acts : List Act} {r : Outcome} (c : Ctx) (i : Input) (real : c.Real)
+      (self : c.self = me) (time : c.time = now) (goes : Succeeds p me now (entry p d s c i) acts r)
+      (rest : Meanwhile p me now d r.state t) : Meanwhile p me now d s t
+
+/-- `Flow.Goes`, where the state after a call to others is one that they can have left behind. -/
+inductive Succeeds (p : Core.Spec) (me now : Nat) : Flow → List Act → Outcome → Prop
+  | done (r : Outcome) : Succeeds p me now (.done r) [] r
+  | shut {q : Request} {k : State → Reply → Flow} {acts : List Act} {r : Outcome} (s : State) (a : Reply)
+      (rest : Succeeds p me now (k s a) acts r) : Succeeds p me now (.call q none k) (⟨q,a,none,s⟩ :: acts) r
+  | window {q : Request} {w : Window} {k : State → Reply → Flow} {acts : List Act} {r : Outcome} {s : State} (a : Reply)
+      (during : Meanwhile p me now (some w.methods) w.state s) (rest : Succeeds p me now (k s a) acts r) :
+      Succeeds p me now (.call q (some w) k) (⟨q,a,some w.state,s⟩ :: acts) r
+
+end
+
+/-- The specification permits this call in the state `s`. -/
+structure Call.Fits (p : Core.Spec) (me : Nat) (s : State) (c : Call) : Prop where
+  real : c.ctx.Real
+  self : c.ctx.self = me
+  goes : Succeeds p me c.ctx.time (p.enter s c.ctx c.input) c.acts c.result
+
+/-- The calls lead from the first state to the last one. `me` is the address of the contract. -/
+inductive Run (p : Core.Spec) (me : Nat) : State → List Call → State → Prop
+  | nil (s : State) : Run p me s [] s
+  | cons {s t : State} {c : Call} {cs : List Call} (fits : c.Fits p me s) (rest : Run p me c.result.state cs t) :
+      Run p me s (c :: cs) t
+
+/-- The constructor with these arguments creates the contract. It cannot call others. -/
+structure Born (p : Core.Spec) (me : Nat) (c : Ctx) (args : List Nat) (r : Outcome) : Prop where
+  real : c.Real
+  self : c.self = me
+  typed : accepts p.creation.inputs args = true
+  goes : (p.create c args).Goes [] r
+
+/-- A contract from its creation to some moment. -/
+structure Life (p : Core.Spec) where
+  me : Nat
+  /-- Who created it, when, and with how much ether. -/
+  creator : Ctx
+  args : List Nat
+  first : Outcome
+  born : Born p me creator args first
+  calls : List Call
+  state : State
+  run : Run p me first.state calls state
+
+/-- Block times never decrease from one call to the next. `Life` does not demand it, because the deployed contract keeps to
+    its specification without it too. A theorem that needs it has this as a hypothesis. -/
+def Life.Ordered {p : Core.Spec} (h : Life p) : Prop :=
+  (h.creator.time :: h.calls.map (·.ctx.time)).Pairwise (· ≤ ·)
+
+variable {p : Core.Spec} {me now : Nat}
+
+theorem Succeeds.goes {f : Flow} {acts : List Act} {r : Outcome} (h : Succeeds p me now f acts r) : f.Goes acts r := by
+  induction h using Succeeds.rec (motive_1 := fun _ _ _ _ => True) with
+  | none | call => trivial
+  | done r => exact rfl
+  | shut s a _ ih => exact ⟨⟨rfl,rfl⟩,ih⟩
+  | window a _ _ _ ih => exact ⟨⟨rfl,rfl⟩,ih⟩
+
+theorem Run.append {s t u : State} {cs ds : List Call} (a : Run p me s cs t) (b : Run p me t ds u) : Run p me s (cs ++ ds) u := by
+  induction a with
+  | nil => exact b
+  | cons fits _ ih => exact .cons fits (ih b)
+
+theorem Run.one {s : State} {c : Call} (fits : c.Fits p me s) : Run p me s [c] c.result.state := .cons fits (.nil _)
+
+/-- What each call keeps, every run keeps. -/
+theorem Run.keeps {I : State → Prop} (each : ∀ (s : State) (c : Call), c.Fits p me s → I s → I c.result.state) {s t : State} {cs : List Call}
+    (h : Run p me s cs t) (start : I s) : I t := by
+  induction h with
+  | nil => exact start
+  | cons fits _ ih => exact ih (each _ _ fits start)
+
+/-- What the constructor establishes and each call keeps holds at every moment. -/
+theorem Life.keeps {I : State → Prop} (h : Life p) (starts : ∀ c args r, Born p h.me c args r → I r.state)
+    (each : ∀ (s : State) (c : Call), c.Fits p h.me s → I s → I c.result.state) : I h.state :=
+  Run.keeps each h.run (starts _ _ _ h.born)
+
+end Hence.Core.Spec
