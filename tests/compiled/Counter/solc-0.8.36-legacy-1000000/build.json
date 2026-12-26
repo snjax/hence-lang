@@ -1,0 +1,229 @@
+{
+ "contract": "Counter",
+ "build": "solc-0.8.36-legacy-1000000",
+ "language": "Solidity",
+ "compiler": {
+  "name": "solc",
+  "version": "0.8.36+commit.8a079791"
+ },
+ "settings": {
+  "evmVersion": "cancun",
+  "viaIR": false,
+  "optimizer": {
+   "enabled": true,
+   "runs": 1000000
+  }
+ },
+ "sources": {
+  "0": "solidity-0.8/Counter.sol"
+ },
+ "abi": [
+  {
+   "anonymous": false,
+   "inputs": [
+    {
+     "indexed": true,
+     "internalType": "address",
+     "name": "who",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "internalType": "uint256",
+     "name": "by",
+     "type": "uint256"
+    }
+   ],
+   "name": "Bumped",
+   "type": "event"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "by",
+     "type": "uint256"
+    }
+   ],
+   "name": "bump",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "clear",
+   "outputs": [],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "name": "count",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "total",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  }
+ ],
+ "methods": {
+  "bump(uint256)": "b20eb4c4",
+  "clear()": "52efea6e",
+  "count(address)": "05d85eda",
+  "total()": "2ddbd13a"
+ },
+ "storageLayout": {
+  "storage": [
+   {
+    "astId": 6,
+    "contract": "solidity-0.8/Counter.sol:Counter",
+    "label": "count",
+    "offset": 0,
+    "slot": "0",
+    "type": "t_mapping(t_address,t_uint256)"
+   },
+   {
+    "astId": 8,
+    "contract": "solidity-0.8/Counter.sol:Counter",
+    "label": "total",
+    "offset": 0,
+    "slot": "1",
+    "type": "t_uint256"
+   }
+  ],
+  "types": {
+   "t_address": {
+    "encoding": "inplace",
+    "label": "address",
+    "numberOfBytes": "20"
+   },
+   "t_mapping(t_address,t_uint256)": {
+    "encoding": "mapping",
+    "key": "t_address",
+    "label": "mapping(address => uint256)",
+    "numberOfBytes": "32",
+    "value": "t_uint256"
+   },
+   "t_uint256": {
+    "encoding": "inplace",
+    "label": "uint256",
+    "numberOfBytes": "32"
+   }
+  }
+ },
+ "runtime": {
+  "sourceMap": "132:474:0:-:0;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;155:40;;;;;;:::i;:::-;;;;;;;;;;;;;;;;;;474:25:1;;;462:2;447:18;155:40:0;;;;;;;201:20;;;;;;504:100;;;:::i;:::-;;280:218;;;;;;:::i;:::-;;:::i;504:100::-;555:10;549:5;:17;;;;;;;;;;;540:5;:26;;549:17;;540:5;;:26;;549:17;;540:26;:::i;:::-;;;;-1:-1:-1;;582:10:0;596:1;576:17;;;;;;;;;;:21;504:100::o;280:218::-;324:7;356:1;351:2;:6;343:23;;;;;;;;;;;1219:2:1;1201:21;;;1258:1;1238:18;;;1231:29;1296:6;1291:2;1276:18;;1269:34;1335:2;1320:18;;1017:327;343:23:0;;;;;;;;;385:2;376:5;;:11;;;;;;;:::i;:::-;;;;-1:-1:-1;;403:10:0;397:5;:17;;;;;;;;;;:23;;418:2;;397:5;:23;;418:2;;397:23;:::i;:::-;;;;-1:-1:-1;;435:22:0;;474:25:1;;;442:10:0;;435:22;;462:2:1;447:18;435:22:0;;;;;;;-1:-1:-1;;480:10:0;474:5;:17;;;;;;;;;;;;280:218::o;14:309:1:-;73:6;126:2;114:9;105:7;101:23;97:32;94:52;;;142:1;139;132:12;94:52;181:9;168:23;231:42;224:5;220:54;213:5;210:65;200:93;;289:1;286;279:12;200:93;312:5;14:309;-1:-1:-1;;;14:309:1:o;510:180::-;569:6;622:2;610:9;601:7;597:23;593:32;590:52;;;638:1;635;628:12;590:52;-1:-1:-1;661:23:1;;510:180;-1:-1:-1;510:180:1:o;695:184::-;747:77;744:1;737:88;844:4;841:1;834:15;868:4;865:1;858:15;884:128;951:9;;;972:11;;;969:37;;;986:18;;:::i;:::-;884:128;;;;:::o;1349:125::-;1414:9;;;1435:10;;;1432:36;;;1448:18;;:::i",
+  "functions": {
+   "@bump_51": {
+    "entryPoint": 221,
+    "id": 51,
+    "parameterSlots": 1,
+    "returnSlots": 1
+   },
+   "@clear_69": {
+    "entryPoint": 165,
+    "id": 69,
+    "parameterSlots": 0,
+    "returnSlots": 0
+   },
+   "@count_6": {
+    "entryPoint": null,
+    "id": 6,
+    "parameterSlots": 0,
+    "returnSlots": 0
+   },
+   "@total_8": {
+    "entryPoint": null,
+    "id": 8,
+    "parameterSlots": 0,
+    "returnSlots": 0
+   },
+   "abi_decode_tuple_t_address": {
+    "entryPoint": 468,
+    "id": null,
+    "parameterSlots": 2,
+    "returnSlots": 1
+   },
+   "abi_decode_tuple_t_uint256": {
+    "entryPoint": 526,
+    "id": null,
+    "parameterSlots": 2,
+    "returnSlots": 1
+   },
+   "abi_encode_tuple_t_stringliteral_29319238daf40223d6021718c846ac2a0c0ef028ecc765972e999a8ac79662a8__to_t_string_memory_ptr__fromStack_reversed": {
+    "entryPoint": null,
+    "id": null,
+    "parameterSlots": 1,
+    "returnSlots": 1
+   },
+   "abi_encode_tuple_t_uint256__to_t_uint256__fromStack_reversed": {
+    "entryPoint": null,
+    "id": null,
+    "parameterSlots": 2,
+    "returnSlots": 1
+   },
+   "checked_add_t_uint256": {
+    "entryPoint": 619,
+    "id": null,
+    "parameterSlots": 2,
+    "returnSlots": 1
+   },
+   "checked_sub_t_uint256": {
+    "entryPoint": 594,
+    "id": null,
+    "parameterSlots": 2,
+    "returnSlots": 1
+   },
+   "panic_error_0x11": {
+    "entryPoint": 549,
+    "id": null,
+    "parameterSlots": 0,
+    "returnSlots": 0
+   }
+  },
+  "linkReferences": {},
+  "generated": [
+   {
+    "id": 1,
+    "name": "#utility.yul"
+   }
+  ],
+  "immutables": {}
+ },
+ "creation": {
+  "sourceMap": "132:474:0:-:0;;;;;;;;;;;;;;;;;;;",
+  "functions": {},
+  "linkReferences": {},
+  "generated": []
+ }
+}

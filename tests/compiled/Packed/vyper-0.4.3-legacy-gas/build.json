@@ -1,0 +1,2886 @@
+{
+ "contract": "Packed",
+ "build": "vyper-0.4.3-legacy-gas",
+ "language": "Vyper",
+ "compiler": {
+  "name": "vyper",
+  "version": "0.4.3"
+ },
+ "settings": {
+  "evmVersion": "cancun",
+  "optimize": "gas",
+  "experimentalCodegen": false
+ },
+ "sources": {
+  "0": "vyper-0.4/Packed.vy"
+ },
+ "abi": [
+  {
+   "stateMutability": "nonpayable",
+   "type": "function",
+   "name": "open",
+   "inputs": [
+    {
+     "name": "amount",
+     "type": "uint128"
+    },
+    {
+     "name": "rate",
+     "type": "uint32"
+    }
+   ],
+   "outputs": []
+  },
+  {
+   "stateMutability": "nonpayable",
+   "type": "function",
+   "name": "add",
+   "inputs": [
+    {
+     "name": "amount",
+     "type": "uint128"
+    }
+   ],
+   "outputs": []
+  },
+  {
+   "stateMutability": "nonpayable",
+   "type": "function",
+   "name": "setRate",
+   "inputs": [
+    {
+     "name": "who",
+     "type": "address"
+    },
+    {
+     "name": "rate",
+     "type": "uint32"
+    }
+   ],
+   "outputs": []
+  },
+  {
+   "stateMutability": "nonpayable",
+   "type": "function",
+   "name": "close",
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": "uint128"
+    }
+   ]
+  },
+  {
+   "stateMutability": "view",
+   "type": "function",
+   "name": "owner",
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": "address"
+    }
+   ]
+  },
+  {
+   "stateMutability": "view",
+   "type": "function",
+   "name": "opened",
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": "uint96"
+    }
+   ]
+  },
+  {
+   "stateMutability": "view",
+   "type": "function",
+   "name": "positions",
+   "inputs": [
+    {
+     "name": "arg0",
+     "type": "address"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "",
+     "type": "tuple",
+     "components": [
+      {
+       "name": "amount",
+       "type": "uint128"
+      },
+      {
+       "name": "since",
+       "type": "uint64"
+      },
+      {
+       "name": "rate",
+       "type": "uint32"
+      },
+      {
+       "name": "open",
+       "type": "bool"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "stateMutability": "nonpayable",
+   "type": "constructor",
+   "inputs": [],
+   "outputs": []
+  }
+ ],
+ "methods": {
+  "open(uint128,uint32)": "f47c43be",
+  "add(uint128)": "43114db8",
+  "setRate(address,uint32)": "87cb325f",
+  "close()": "43d726d6",
+  "owner()": "8da5cb5b",
+  "opened()": "5f88eade",
+  "positions(address)": "55f57510"
+ },
+ "storageLayout": {
+  "storage_layout": {
+   "owner": {
+    "type": "address",
+    "n_slots": 1,
+    "slot": 0
+   },
+   "opened": {
+    "type": "uint96",
+    "n_slots": 1,
+    "slot": 1
+   },
+   "positions": {
+    "type": "HashMap[address, Position]",
+    "n_slots": 1,
+    "slot": 2
+   }
+  }
+ },
+ "runtime": {
+  "pc_pos_map": {
+   "57": [
+    23,
+    9,
+    23,
+    24
+   ],
+   "59": [
+    23,
+    9,
+    23,
+    24
+   ],
+   "71": [
+    23,
+    26,
+    23,
+    38
+   ],
+   "73": [
+    23,
+    26,
+    23,
+    38
+   ],
+   "74": [
+    24,
+    15,
+    24,
+    29
+   ],
+   "76": [
+    24,
+    30,
+    24,
+    40
+   ],
+   "77": [
+    24,
+    15,
+    24,
+    41
+   ],
+   "79": [
+    24,
+    15,
+    24,
+    41
+   ],
+   "80": [
+    24,
+    15,
+    24,
+    41
+   ],
+   "81": [
+    24,
+    15,
+    24,
+    41
+   ],
+   "82": [
+    24,
+    15,
+    24,
+    41
+   ],
+   "84": [
+    24,
+    15,
+    24,
+    41
+   ],
+   "85": [
+    24,
+    15,
+    24,
+    41
+   ],
+   "90": [
+    24,
+    15,
+    24,
+    46
+   ],
+   "91": [
+    24,
+    15,
+    24,
+    46
+   ],
+   "93": [
+    24,
+    11,
+    24,
+    46
+   ],
+   "94": [
+    24,
+    4,
+    24,
+    54
+   ],
+   "97": [
+    24,
+    4,
+    24,
+    54
+   ],
+   "106": [
+    24,
+    48,
+    24,
+    54
+   ],
+   "108": [
+    24,
+    48,
+    24,
+    54
+   ],
+   "144": [
+    24,
+    48,
+    24,
+    54
+   ],
+   "145": [
+    24,
+    48,
+    24,
+    54
+   ],
+   "210": [
+    24,
+    4,
+    24,
+    54
+   ],
+   "211": [
+    25,
+    11,
+    25,
+    21
+   ],
+   "213": [
+    25,
+    11,
+    25,
+    17
+   ],
+   "215": [
+    25,
+    11,
+    25,
+    21
+   ],
+   "217": [
+    25,
+    4,
+    25,
+    29
+   ],
+   "218": [
+    25,
+    4,
+    25,
+    29
+   ],
+   "221": [
+    25,
+    4,
+    25,
+    29
+   ],
+   "230": [
+    25,
+    23,
+    25,
+    29
+   ],
+   "232": [
+    25,
+    23,
+    25,
+    29
+   ],
+   "268": [
+    25,
+    23,
+    25,
+    29
+   ],
+   "269": [
+    25,
+    23,
+    25,
+    29
+   ],
+   "334": [
+    25,
+    4,
+    25,
+    29
+   ],
+   "335": [
+    26,
+    4,
+    26,
+    18
+   ],
+   "337": [
+    26,
+    19,
+    26,
+    29
+   ],
+   "338": [
+    26,
+    4,
+    26,
+    30
+   ],
+   "340": [
+    26,
+    4,
+    26,
+    30
+   ],
+   "341": [
+    26,
+    4,
+    26,
+    30
+   ],
+   "342": [
+    26,
+    4,
+    26,
+    30
+   ],
+   "343": [
+    26,
+    4,
+    26,
+    30
+   ],
+   "345": [
+    26,
+    4,
+    26,
+    30
+   ],
+   "346": [
+    26,
+    4,
+    26,
+    30
+   ],
+   "347": [
+    26,
+    49,
+    26,
+    55
+   ],
+   "352": [
+    26,
+    71,
+    26,
+    86
+   ],
+   "366": [
+    26,
+    102,
+    26,
+    106
+   ],
+   "374": [
+    26,
+    113,
+    26,
+    117
+   ],
+   "381": [
+    23,
+    0,
+    27,
+    20
+   ],
+   "382": [
+    27,
+    4,
+    27,
+    15
+   ],
+   "385": [
+    27,
+    19,
+    27,
+    20
+   ],
+   "399": [
+    27,
+    4,
+    27,
+    15
+   ],
+   "402": [
+    23,
+    0,
+    27,
+    20
+   ],
+   "436": [
+    31,
+    8,
+    31,
+    23
+   ],
+   "438": [
+    31,
+    8,
+    31,
+    23
+   ],
+   "439": [
+    32,
+    11,
+    32,
+    25
+   ],
+   "441": [
+    32,
+    26,
+    32,
+    36
+   ],
+   "442": [
+    32,
+    11,
+    32,
+    37
+   ],
+   "444": [
+    32,
+    11,
+    32,
+    37
+   ],
+   "445": [
+    32,
+    11,
+    32,
+    37
+   ],
+   "446": [
+    32,
+    11,
+    32,
+    37
+   ],
+   "447": [
+    32,
+    11,
+    32,
+    37
+   ],
+   "449": [
+    32,
+    11,
+    32,
+    37
+   ],
+   "450": [
+    32,
+    11,
+    32,
+    37
+   ],
+   "455": [
+    32,
+    11,
+    32,
+    42
+   ],
+   "456": [
+    32,
+    11,
+    32,
+    42
+   ],
+   "458": [
+    32,
+    4,
+    32,
+    52
+   ],
+   "461": [
+    32,
+    4,
+    32,
+    52
+   ],
+   "470": [
+    32,
+    44,
+    32,
+    52
+   ],
+   "472": [
+    32,
+    44,
+    32,
+    52
+   ],
+   "508": [
+    32,
+    44,
+    32,
+    52
+   ],
+   "509": [
+    32,
+    44,
+    32,
+    52
+   ],
+   "574": [
+    32,
+    4,
+    32,
+    52
+   ],
+   "575": [
+    33,
+    4,
+    33,
+    18
+   ],
+   "577": [
+    33,
+    19,
+    33,
+    29
+   ],
+   "578": [
+    33,
+    4,
+    33,
+    30
+   ],
+   "580": [
+    33,
+    4,
+    33,
+    30
+   ],
+   "581": [
+    33,
+    4,
+    33,
+    30
+   ],
+   "582": [
+    33,
+    4,
+    33,
+    30
+   ],
+   "583": [
+    33,
+    4,
+    33,
+    30
+   ],
+   "585": [
+    33,
+    4,
+    33,
+    30
+   ],
+   "586": [
+    33,
+    4,
+    33,
+    30
+   ],
+   "587": [
+    33,
+    4,
+    33,
+    47
+   ],
+   "589": [
+    33,
+    41,
+    33,
+    47
+   ],
+   "607": [
+    33,
+    4,
+    33,
+    47
+   ],
+   "609": [
+    33,
+    4,
+    33,
+    47
+   ],
+   "610": [
+    31,
+    0,
+    33,
+    47
+   ],
+   "635": [
+    12,
+    0,
+    12,
+    22
+   ],
+   "637": [
+    12,
+    0,
+    12,
+    22
+   ],
+   "671": [
+    37,
+    12,
+    37,
+    24
+   ],
+   "673": [
+    37,
+    12,
+    37,
+    24
+   ],
+   "685": [
+    37,
+    26,
+    37,
+    38
+   ],
+   "687": [
+    37,
+    26,
+    37,
+    38
+   ],
+   "688": [
+    38,
+    25,
+    38,
+    35
+   ],
+   "689": [
+    38,
+    11,
+    38,
+    35
+   ],
+   "690": [
+    38,
+    11,
+    38,
+    21
+   ],
+   "691": [
+    38,
+    11,
+    38,
+    35
+   ],
+   "692": [
+    38,
+    11,
+    38,
+    35
+   ],
+   "693": [
+    38,
+    4,
+    38,
+    44
+   ],
+   "696": [
+    38,
+    4,
+    38,
+    44
+   ],
+   "705": [
+    38,
+    37,
+    38,
+    44
+   ],
+   "707": [
+    38,
+    37,
+    38,
+    44
+   ],
+   "743": [
+    38,
+    37,
+    38,
+    44
+   ],
+   "744": [
+    38,
+    37,
+    38,
+    44
+   ],
+   "809": [
+    38,
+    4,
+    38,
+    44
+   ],
+   "810": [
+    39,
+    11,
+    39,
+    25
+   ],
+   "812": [
+    39,
+    26,
+    39,
+    29
+   ],
+   "815": [
+    39,
+    11,
+    39,
+    30
+   ],
+   "817": [
+    39,
+    11,
+    39,
+    30
+   ],
+   "818": [
+    39,
+    11,
+    39,
+    30
+   ],
+   "819": [
+    39,
+    11,
+    39,
+    30
+   ],
+   "820": [
+    39,
+    11,
+    39,
+    30
+   ],
+   "822": [
+    39,
+    11,
+    39,
+    30
+   ],
+   "823": [
+    39,
+    11,
+    39,
+    30
+   ],
+   "828": [
+    39,
+    11,
+    39,
+    35
+   ],
+   "829": [
+    39,
+    11,
+    39,
+    35
+   ],
+   "831": [
+    39,
+    4,
+    39,
+    45
+   ],
+   "834": [
+    39,
+    4,
+    39,
+    45
+   ],
+   "843": [
+    39,
+    37,
+    39,
+    45
+   ],
+   "845": [
+    39,
+    37,
+    39,
+    45
+   ],
+   "881": [
+    39,
+    37,
+    39,
+    45
+   ],
+   "882": [
+    39,
+    37,
+    39,
+    45
+   ],
+   "947": [
+    39,
+    4,
+    39,
+    45
+   ],
+   "948": [
+    40,
+    31,
+    40,
+    35
+   ],
+   "951": [
+    40,
+    4,
+    40,
+    18
+   ],
+   "953": [
+    40,
+    19,
+    40,
+    22
+   ],
+   "956": [
+    40,
+    4,
+    40,
+    23
+   ],
+   "958": [
+    40,
+    4,
+    40,
+    23
+   ],
+   "959": [
+    40,
+    4,
+    40,
+    23
+   ],
+   "960": [
+    40,
+    4,
+    40,
+    23
+   ],
+   "961": [
+    40,
+    4,
+    40,
+    23
+   ],
+   "963": [
+    40,
+    4,
+    40,
+    23
+   ],
+   "964": [
+    40,
+    4,
+    40,
+    23
+   ],
+   "969": [
+    40,
+    4,
+    40,
+    28
+   ],
+   "970": [
+    40,
+    4,
+    40,
+    28
+   ],
+   "972": [
+    37,
+    0,
+    40,
+    35
+   ],
+   "1055": [
+    14,
+    0,
+    14,
+    45
+   ],
+   "1057": [
+    14,
+    0,
+    14,
+    45
+   ],
+   "1075": [
+    45,
+    11,
+    45,
+    25
+   ],
+   "1077": [
+    45,
+    26,
+    45,
+    36
+   ],
+   "1078": [
+    45,
+    11,
+    45,
+    37
+   ],
+   "1080": [
+    45,
+    11,
+    45,
+    37
+   ],
+   "1081": [
+    45,
+    11,
+    45,
+    37
+   ],
+   "1082": [
+    45,
+    11,
+    45,
+    37
+   ],
+   "1083": [
+    45,
+    11,
+    45,
+    37
+   ],
+   "1085": [
+    45,
+    11,
+    45,
+    37
+   ],
+   "1086": [
+    45,
+    11,
+    45,
+    37
+   ],
+   "1091": [
+    45,
+    11,
+    45,
+    42
+   ],
+   "1092": [
+    45,
+    11,
+    45,
+    42
+   ],
+   "1094": [
+    45,
+    4,
+    45,
+    52
+   ],
+   "1097": [
+    45,
+    4,
+    45,
+    52
+   ],
+   "1106": [
+    45,
+    44,
+    45,
+    52
+   ],
+   "1108": [
+    45,
+    44,
+    45,
+    52
+   ],
+   "1144": [
+    45,
+    44,
+    45,
+    52
+   ],
+   "1145": [
+    45,
+    44,
+    45,
+    52
+   ],
+   "1210": [
+    45,
+    4,
+    45,
+    52
+   ],
+   "1211": [
+    46,
+    22,
+    46,
+    36
+   ],
+   "1213": [
+    46,
+    37,
+    46,
+    47
+   ],
+   "1214": [
+    46,
+    22,
+    46,
+    48
+   ],
+   "1216": [
+    46,
+    22,
+    46,
+    48
+   ],
+   "1217": [
+    46,
+    22,
+    46,
+    48
+   ],
+   "1218": [
+    46,
+    22,
+    46,
+    48
+   ],
+   "1219": [
+    46,
+    22,
+    46,
+    48
+   ],
+   "1221": [
+    46,
+    22,
+    46,
+    48
+   ],
+   "1222": [
+    46,
+    22,
+    46,
+    48
+   ],
+   "1223": [
+    46,
+    4,
+    46,
+    55
+   ],
+   "1224": [
+    46,
+    4,
+    46,
+    55
+   ],
+   "1226": [
+    46,
+    4,
+    46,
+    55
+   ],
+   "1227": [
+    47,
+    4,
+    47,
+    18
+   ],
+   "1229": [
+    47,
+    19,
+    47,
+    29
+   ],
+   "1230": [
+    47,
+    4,
+    47,
+    30
+   ],
+   "1232": [
+    47,
+    4,
+    47,
+    30
+   ],
+   "1233": [
+    47,
+    4,
+    47,
+    30
+   ],
+   "1234": [
+    47,
+    4,
+    47,
+    30
+   ],
+   "1235": [
+    47,
+    4,
+    47,
+    30
+   ],
+   "1237": [
+    47,
+    4,
+    47,
+    30
+   ],
+   "1238": [
+    47,
+    4,
+    47,
+    30
+   ],
+   "1260": [
+    44,
+    0,
+    49,
+    17
+   ],
+   "1261": [
+    48,
+    4,
+    48,
+    15
+   ],
+   "1264": [
+    48,
+    19,
+    48,
+    20
+   ],
+   "1278": [
+    48,
+    4,
+    48,
+    15
+   ],
+   "1281": [
+    44,
+    0,
+    49,
+    17
+   ],
+   "1283": [
+    49,
+    11,
+    49,
+    17
+   ],
+   "1285": [
+    44,
+    0,
+    49,
+    17
+   ],
+   "1311": [
+    13,
+    0,
+    13,
+    22
+   ],
+   "1313": [
+    13,
+    0,
+    13,
+    22
+   ],
+   "0": [
+    1,
+    0,
+    49,
+    18
+   ]
+  },
+  "pc_jump_map": {
+   "0": "-",
+   "23": "-",
+   "24": "-",
+   "35": "-",
+   "45": "-",
+   "56": "-",
+   "70": "-",
+   "97": "-",
+   "210": "-",
+   "221": "-",
+   "334": "-",
+   "360": "-",
+   "396": "-",
+   "403": "-",
+   "414": "-",
+   "424": "-",
+   "435": "-",
+   "461": "-",
+   "574": "-",
+   "602": "-",
+   "611": "-",
+   "622": "-",
+   "627": "-",
+   "638": "-",
+   "649": "-",
+   "659": "-",
+   "670": "-",
+   "684": "-",
+   "696": "-",
+   "809": "-",
+   "834": "-",
+   "947": "-",
+   "973": "-",
+   "984": "-",
+   "994": "-",
+   "1005": "-",
+   "1058": "-",
+   "1069": "-",
+   "1074": "-",
+   "1097": "-",
+   "1210": "-",
+   "1275": "-",
+   "1286": "-",
+   "1297": "-",
+   "1302": "-",
+   "1314": "-",
+   "1318": "-"
+  },
+  "error_map": {
+   "36": "bad calldatasize or callvalue",
+   "38": "bad calldatasize or callvalue",
+   "39": "bad calldatasize or callvalue",
+   "40": "bad calldatasize or callvalue",
+   "41": "bad calldatasize or callvalue",
+   "42": "bad calldatasize or callvalue",
+   "45": "bad calldatasize or callvalue",
+   "48": "validate uint128",
+   "49": "uint128 bounds check",
+   "50": "uint128 bounds check",
+   "52": "uint128 bounds check",
+   "53": "uint128 bounds check",
+   "56": "uint128 bounds check",
+   "62": "validate uint32",
+   "63": "uint32 bounds check",
+   "64": "uint32 bounds check",
+   "66": "uint32 bounds check",
+   "67": "uint32 bounds check",
+   "70": "uint32 bounds check",
+   "93": "user revert with reason",
+   "94": "user revert with reason",
+   "97": "user revert with reason",
+   "98": "user revert with reason",
+   "195": "user revert with reason",
+   "200": "user revert with reason",
+   "202": "user revert with reason",
+   "203": "user revert with reason",
+   "204": "user revert with reason",
+   "206": "user revert with reason",
+   "207": "user revert with reason",
+   "209": "user revert with reason",
+   "210": "user revert with reason",
+   "211": "user revert with reason",
+   "215": "user revert with reason",
+   "217": "user revert with reason",
+   "218": "user revert with reason",
+   "221": "user revert with reason",
+   "222": "user revert with reason",
+   "319": "user revert with reason",
+   "324": "user revert with reason",
+   "326": "user revert with reason",
+   "327": "user revert with reason",
+   "328": "user revert with reason",
+   "330": "user revert with reason",
+   "331": "user revert with reason",
+   "333": "user revert with reason",
+   "334": "user revert with reason",
+   "353": "uint64 bounds check",
+   "354": "uint64 bounds check",
+   "356": "uint64 bounds check",
+   "357": "uint64 bounds check",
+   "360": "uint64 bounds check",
+   "389": "uint96 bounds check",
+   "390": "uint96 bounds check",
+   "392": "uint96 bounds check",
+   "393": "uint96 bounds check",
+   "396": "uint96 bounds check",
+   "415": "bad calldatasize or callvalue",
+   "417": "bad calldatasize or callvalue",
+   "418": "bad calldatasize or callvalue",
+   "419": "bad calldatasize or callvalue",
+   "420": "bad calldatasize or callvalue",
+   "421": "bad calldatasize or callvalue",
+   "424": "bad calldatasize or callvalue",
+   "427": "validate uint128",
+   "428": "uint128 bounds check",
+   "429": "uint128 bounds check",
+   "431": "uint128 bounds check",
+   "432": "uint128 bounds check",
+   "435": "uint128 bounds check",
+   "457": "user revert with reason",
+   "458": "user revert with reason",
+   "461": "user revert with reason",
+   "462": "user revert with reason",
+   "559": "user revert with reason",
+   "564": "user revert with reason",
+   "566": "user revert with reason",
+   "567": "user revert with reason",
+   "568": "user revert with reason",
+   "570": "user revert with reason",
+   "571": "user revert with reason",
+   "573": "user revert with reason",
+   "574": "user revert with reason",
+   "595": "uint128 bounds check",
+   "596": "uint128 bounds check",
+   "598": "uint128 bounds check",
+   "599": "uint128 bounds check",
+   "602": "uint128 bounds check",
+   "623": "bad calldatasize or callvalue",
+   "624": "bad calldatasize or callvalue",
+   "627": "bad calldatasize or callvalue",
+   "650": "bad calldatasize or callvalue",
+   "652": "bad calldatasize or callvalue",
+   "653": "bad calldatasize or callvalue",
+   "654": "bad calldatasize or callvalue",
+   "655": "bad calldatasize or callvalue",
+   "656": "bad calldatasize or callvalue",
+   "659": "bad calldatasize or callvalue",
+   "662": "validate address",
+   "663": "uint160 bounds check",
+   "664": "uint160 bounds check",
+   "666": "uint160 bounds check",
+   "667": "uint160 bounds check",
+   "670": "uint160 bounds check",
+   "676": "validate uint32",
+   "677": "uint32 bounds check",
+   "678": "uint32 bounds check",
+   "680": "uint32 bounds check",
+   "681": "uint32 bounds check",
+   "684": "uint32 bounds check",
+   "689": "user revert with reason",
+   "690": "user revert with reason",
+   "691": "user revert with reason",
+   "692": "user revert with reason",
+   "693": "user revert with reason",
+   "696": "user revert with reason",
+   "697": "user revert with reason",
+   "794": "user revert with reason",
+   "799": "user revert with reason",
+   "801": "user revert with reason",
+   "802": "user revert with reason",
+   "803": "user revert with reason",
+   "805": "user revert with reason",
+   "806": "user revert with reason",
+   "808": "user revert with reason",
+   "809": "user revert with reason",
+   "830": "user revert with reason",
+   "831": "user revert with reason",
+   "834": "user revert with reason",
+   "835": "user revert with reason",
+   "932": "user revert with reason",
+   "937": "user revert with reason",
+   "939": "user revert with reason",
+   "940": "user revert with reason",
+   "941": "user revert with reason",
+   "943": "user revert with reason",
+   "944": "user revert with reason",
+   "946": "user revert with reason",
+   "947": "user revert with reason",
+   "985": "bad calldatasize or callvalue",
+   "987": "bad calldatasize or callvalue",
+   "988": "bad calldatasize or callvalue",
+   "989": "bad calldatasize or callvalue",
+   "990": "bad calldatasize or callvalue",
+   "991": "bad calldatasize or callvalue",
+   "994": "bad calldatasize or callvalue",
+   "997": "validate address",
+   "998": "uint160 bounds check",
+   "999": "uint160 bounds check",
+   "1001": "uint160 bounds check",
+   "1002": "uint160 bounds check",
+   "1005": "uint160 bounds check",
+   "1070": "bad calldatasize or callvalue",
+   "1071": "bad calldatasize or callvalue",
+   "1074": "bad calldatasize or callvalue",
+   "1093": "user revert with reason",
+   "1094": "user revert with reason",
+   "1097": "user revert with reason",
+   "1098": "user revert with reason",
+   "1195": "user revert with reason",
+   "1200": "user revert with reason",
+   "1202": "user revert with reason",
+   "1203": "user revert with reason",
+   "1204": "user revert with reason",
+   "1206": "user revert with reason",
+   "1207": "user revert with reason",
+   "1209": "user revert with reason",
+   "1210": "user revert with reason",
+   "1268": "uint96 bounds check",
+   "1269": "uint96 bounds check",
+   "1271": "uint96 bounds check",
+   "1272": "uint96 bounds check",
+   "1275": "uint96 bounds check",
+   "1298": "bad calldatasize or callvalue",
+   "1299": "bad calldatasize or callvalue",
+   "1302": "bad calldatasize or callvalue",
+   "1315": "fallback function",
+   "1316": "fallback function",
+   "1317": "fallback function"
+  }
+ },
+ "creation": {
+  "pc_pos_map": {
+   "5": [
+    19,
+    17,
+    19,
+    27
+   ],
+   "6": [
+    19,
+    4,
+    19,
+    14
+   ],
+   "86": [
+    23,
+    9,
+    23,
+    24
+   ],
+   "88": [
+    23,
+    9,
+    23,
+    24
+   ],
+   "100": [
+    23,
+    26,
+    23,
+    38
+   ],
+   "102": [
+    23,
+    26,
+    23,
+    38
+   ],
+   "103": [
+    24,
+    15,
+    24,
+    29
+   ],
+   "105": [
+    24,
+    30,
+    24,
+    40
+   ],
+   "106": [
+    24,
+    15,
+    24,
+    41
+   ],
+   "108": [
+    24,
+    15,
+    24,
+    41
+   ],
+   "109": [
+    24,
+    15,
+    24,
+    41
+   ],
+   "110": [
+    24,
+    15,
+    24,
+    41
+   ],
+   "111": [
+    24,
+    15,
+    24,
+    41
+   ],
+   "113": [
+    24,
+    15,
+    24,
+    41
+   ],
+   "114": [
+    24,
+    15,
+    24,
+    41
+   ],
+   "119": [
+    24,
+    15,
+    24,
+    46
+   ],
+   "120": [
+    24,
+    15,
+    24,
+    46
+   ],
+   "122": [
+    24,
+    11,
+    24,
+    46
+   ],
+   "123": [
+    24,
+    4,
+    24,
+    54
+   ],
+   "126": [
+    24,
+    4,
+    24,
+    54
+   ],
+   "135": [
+    24,
+    48,
+    24,
+    54
+   ],
+   "137": [
+    24,
+    48,
+    24,
+    54
+   ],
+   "173": [
+    24,
+    48,
+    24,
+    54
+   ],
+   "174": [
+    24,
+    48,
+    24,
+    54
+   ],
+   "239": [
+    24,
+    4,
+    24,
+    54
+   ],
+   "240": [
+    25,
+    11,
+    25,
+    21
+   ],
+   "242": [
+    25,
+    11,
+    25,
+    17
+   ],
+   "244": [
+    25,
+    11,
+    25,
+    21
+   ],
+   "246": [
+    25,
+    4,
+    25,
+    29
+   ],
+   "247": [
+    25,
+    4,
+    25,
+    29
+   ],
+   "250": [
+    25,
+    4,
+    25,
+    29
+   ],
+   "259": [
+    25,
+    23,
+    25,
+    29
+   ],
+   "261": [
+    25,
+    23,
+    25,
+    29
+   ],
+   "297": [
+    25,
+    23,
+    25,
+    29
+   ],
+   "298": [
+    25,
+    23,
+    25,
+    29
+   ],
+   "363": [
+    25,
+    4,
+    25,
+    29
+   ],
+   "364": [
+    26,
+    4,
+    26,
+    18
+   ],
+   "366": [
+    26,
+    19,
+    26,
+    29
+   ],
+   "367": [
+    26,
+    4,
+    26,
+    30
+   ],
+   "369": [
+    26,
+    4,
+    26,
+    30
+   ],
+   "370": [
+    26,
+    4,
+    26,
+    30
+   ],
+   "371": [
+    26,
+    4,
+    26,
+    30
+   ],
+   "372": [
+    26,
+    4,
+    26,
+    30
+   ],
+   "374": [
+    26,
+    4,
+    26,
+    30
+   ],
+   "375": [
+    26,
+    4,
+    26,
+    30
+   ],
+   "376": [
+    26,
+    49,
+    26,
+    55
+   ],
+   "381": [
+    26,
+    71,
+    26,
+    86
+   ],
+   "395": [
+    26,
+    102,
+    26,
+    106
+   ],
+   "403": [
+    26,
+    113,
+    26,
+    117
+   ],
+   "410": [
+    23,
+    0,
+    27,
+    20
+   ],
+   "411": [
+    27,
+    4,
+    27,
+    15
+   ],
+   "414": [
+    27,
+    19,
+    27,
+    20
+   ],
+   "428": [
+    27,
+    4,
+    27,
+    15
+   ],
+   "431": [
+    23,
+    0,
+    27,
+    20
+   ],
+   "465": [
+    31,
+    8,
+    31,
+    23
+   ],
+   "467": [
+    31,
+    8,
+    31,
+    23
+   ],
+   "468": [
+    32,
+    11,
+    32,
+    25
+   ],
+   "470": [
+    32,
+    26,
+    32,
+    36
+   ],
+   "471": [
+    32,
+    11,
+    32,
+    37
+   ],
+   "473": [
+    32,
+    11,
+    32,
+    37
+   ],
+   "474": [
+    32,
+    11,
+    32,
+    37
+   ],
+   "475": [
+    32,
+    11,
+    32,
+    37
+   ],
+   "476": [
+    32,
+    11,
+    32,
+    37
+   ],
+   "478": [
+    32,
+    11,
+    32,
+    37
+   ],
+   "479": [
+    32,
+    11,
+    32,
+    37
+   ],
+   "484": [
+    32,
+    11,
+    32,
+    42
+   ],
+   "485": [
+    32,
+    11,
+    32,
+    42
+   ],
+   "487": [
+    32,
+    4,
+    32,
+    52
+   ],
+   "490": [
+    32,
+    4,
+    32,
+    52
+   ],
+   "499": [
+    32,
+    44,
+    32,
+    52
+   ],
+   "501": [
+    32,
+    44,
+    32,
+    52
+   ],
+   "537": [
+    32,
+    44,
+    32,
+    52
+   ],
+   "538": [
+    32,
+    44,
+    32,
+    52
+   ],
+   "603": [
+    32,
+    4,
+    32,
+    52
+   ],
+   "604": [
+    33,
+    4,
+    33,
+    18
+   ],
+   "606": [
+    33,
+    19,
+    33,
+    29
+   ],
+   "607": [
+    33,
+    4,
+    33,
+    30
+   ],
+   "609": [
+    33,
+    4,
+    33,
+    30
+   ],
+   "610": [
+    33,
+    4,
+    33,
+    30
+   ],
+   "611": [
+    33,
+    4,
+    33,
+    30
+   ],
+   "612": [
+    33,
+    4,
+    33,
+    30
+   ],
+   "614": [
+    33,
+    4,
+    33,
+    30
+   ],
+   "615": [
+    33,
+    4,
+    33,
+    30
+   ],
+   "616": [
+    33,
+    4,
+    33,
+    47
+   ],
+   "618": [
+    33,
+    41,
+    33,
+    47
+   ],
+   "636": [
+    33,
+    4,
+    33,
+    47
+   ],
+   "638": [
+    33,
+    4,
+    33,
+    47
+   ],
+   "639": [
+    31,
+    0,
+    33,
+    47
+   ],
+   "664": [
+    12,
+    0,
+    12,
+    22
+   ],
+   "666": [
+    12,
+    0,
+    12,
+    22
+   ],
+   "700": [
+    37,
+    12,
+    37,
+    24
+   ],
+   "702": [
+    37,
+    12,
+    37,
+    24
+   ],
+   "714": [
+    37,
+    26,
+    37,
+    38
+   ],
+   "716": [
+    37,
+    26,
+    37,
+    38
+   ],
+   "717": [
+    38,
+    25,
+    38,
+    35
+   ],
+   "718": [
+    38,
+    11,
+    38,
+    35
+   ],
+   "719": [
+    38,
+    11,
+    38,
+    21
+   ],
+   "720": [
+    38,
+    11,
+    38,
+    35
+   ],
+   "721": [
+    38,
+    11,
+    38,
+    35
+   ],
+   "722": [
+    38,
+    4,
+    38,
+    44
+   ],
+   "725": [
+    38,
+    4,
+    38,
+    44
+   ],
+   "734": [
+    38,
+    37,
+    38,
+    44
+   ],
+   "736": [
+    38,
+    37,
+    38,
+    44
+   ],
+   "772": [
+    38,
+    37,
+    38,
+    44
+   ],
+   "773": [
+    38,
+    37,
+    38,
+    44
+   ],
+   "838": [
+    38,
+    4,
+    38,
+    44
+   ],
+   "839": [
+    39,
+    11,
+    39,
+    25
+   ],
+   "841": [
+    39,
+    26,
+    39,
+    29
+   ],
+   "844": [
+    39,
+    11,
+    39,
+    30
+   ],
+   "846": [
+    39,
+    11,
+    39,
+    30
+   ],
+   "847": [
+    39,
+    11,
+    39,
+    30
+   ],
+   "848": [
+    39,
+    11,
+    39,
+    30
+   ],
+   "849": [
+    39,
+    11,
+    39,
+    30
+   ],
+   "851": [
+    39,
+    11,
+    39,
+    30
+   ],
+   "852": [
+    39,
+    11,
+    39,
+    30
+   ],
+   "857": [
+    39,
+    11,
+    39,
+    35
+   ],
+   "858": [
+    39,
+    11,
+    39,
+    35
+   ],
+   "860": [
+    39,
+    4,
+    39,
+    45
+   ],
+   "863": [
+    39,
+    4,
+    39,
+    45
+   ],
+   "872": [
+    39,
+    37,
+    39,
+    45
+   ],
+   "874": [
+    39,
+    37,
+    39,
+    45
+   ],
+   "910": [
+    39,
+    37,
+    39,
+    45
+   ],
+   "911": [
+    39,
+    37,
+    39,
+    45
+   ],
+   "976": [
+    39,
+    4,
+    39,
+    45
+   ],
+   "977": [
+    40,
+    31,
+    40,
+    35
+   ],
+   "980": [
+    40,
+    4,
+    40,
+    18
+   ],
+   "982": [
+    40,
+    19,
+    40,
+    22
+   ],
+   "985": [
+    40,
+    4,
+    40,
+    23
+   ],
+   "987": [
+    40,
+    4,
+    40,
+    23
+   ],
+   "988": [
+    40,
+    4,
+    40,
+    23
+   ],
+   "989": [
+    40,
+    4,
+    40,
+    23
+   ],
+   "990": [
+    40,
+    4,
+    40,
+    23
+   ],
+   "992": [
+    40,
+    4,
+    40,
+    23
+   ],
+   "993": [
+    40,
+    4,
+    40,
+    23
+   ],
+   "998": [
+    40,
+    4,
+    40,
+    28
+   ],
+   "999": [
+    40,
+    4,
+    40,
+    28
+   ],
+   "1001": [
+    37,
+    0,
+    40,
+    35
+   ],
+   "1084": [
+    14,
+    0,
+    14,
+    45
+   ],
+   "1086": [
+    14,
+    0,
+    14,
+    45
+   ],
+   "1104": [
+    45,
+    11,
+    45,
+    25
+   ],
+   "1106": [
+    45,
+    26,
+    45,
+    36
+   ],
+   "1107": [
+    45,
+    11,
+    45,
+    37
+   ],
+   "1109": [
+    45,
+    11,
+    45,
+    37
+   ],
+   "1110": [
+    45,
+    11,
+    45,
+    37
+   ],
+   "1111": [
+    45,
+    11,
+    45,
+    37
+   ],
+   "1112": [
+    45,
+    11,
+    45,
+    37
+   ],
+   "1114": [
+    45,
+    11,
+    45,
+    37
+   ],
+   "1115": [
+    45,
+    11,
+    45,
+    37
+   ],
+   "1120": [
+    45,
+    11,
+    45,
+    42
+   ],
+   "1121": [
+    45,
+    11,
+    45,
+    42
+   ],
+   "1123": [
+    45,
+    4,
+    45,
+    52
+   ],
+   "1126": [
+    45,
+    4,
+    45,
+    52
+   ],
+   "1135": [
+    45,
+    44,
+    45,
+    52
+   ],
+   "1137": [
+    45,
+    44,
+    45,
+    52
+   ],
+   "1173": [
+    45,
+    44,
+    45,
+    52
+   ],
+   "1174": [
+    45,
+    44,
+    45,
+    52
+   ],
+   "1239": [
+    45,
+    4,
+    45,
+    52
+   ],
+   "1240": [
+    46,
+    22,
+    46,
+    36
+   ],
+   "1242": [
+    46,
+    37,
+    46,
+    47
+   ],
+   "1243": [
+    46,
+    22,
+    46,
+    48
+   ],
+   "1245": [
+    46,
+    22,
+    46,
+    48
+   ],
+   "1246": [
+    46,
+    22,
+    46,
+    48
+   ],
+   "1247": [
+    46,
+    22,
+    46,
+    48
+   ],
+   "1248": [
+    46,
+    22,
+    46,
+    48
+   ],
+   "1250": [
+    46,
+    22,
+    46,
+    48
+   ],
+   "1251": [
+    46,
+    22,
+    46,
+    48
+   ],
+   "1252": [
+    46,
+    4,
+    46,
+    55
+   ],
+   "1253": [
+    46,
+    4,
+    46,
+    55
+   ],
+   "1255": [
+    46,
+    4,
+    46,
+    55
+   ],
+   "1256": [
+    47,
+    4,
+    47,
+    18
+   ],
+   "1258": [
+    47,
+    19,
+    47,
+    29
+   ],
+   "1259": [
+    47,
+    4,
+    47,
+    30
+   ],
+   "1261": [
+    47,
+    4,
+    47,
+    30
+   ],
+   "1262": [
+    47,
+    4,
+    47,
+    30
+   ],
+   "1263": [
+    47,
+    4,
+    47,
+    30
+   ],
+   "1264": [
+    47,
+    4,
+    47,
+    30
+   ],
+   "1266": [
+    47,
+    4,
+    47,
+    30
+   ],
+   "1267": [
+    47,
+    4,
+    47,
+    30
+   ],
+   "1289": [
+    44,
+    0,
+    49,
+    17
+   ],
+   "1290": [
+    48,
+    4,
+    48,
+    15
+   ],
+   "1293": [
+    48,
+    19,
+    48,
+    20
+   ],
+   "1307": [
+    48,
+    4,
+    48,
+    15
+   ],
+   "1310": [
+    44,
+    0,
+    49,
+    17
+   ],
+   "1312": [
+    49,
+    11,
+    49,
+    17
+   ],
+   "1314": [
+    44,
+    0,
+    49,
+    17
+   ],
+   "1340": [
+    13,
+    0,
+    13,
+    22
+   ],
+   "1342": [
+    13,
+    0,
+    13,
+    22
+   ],
+   "0": [
+    1,
+    0,
+    49,
+    18
+   ]
+  },
+  "pc_jump_map": {
+   "0": "-",
+   "4": "-",
+   "25": "-",
+   "29": "-",
+   "52": "-",
+   "53": "-",
+   "64": "-",
+   "74": "-",
+   "85": "-",
+   "99": "-",
+   "126": "-",
+   "239": "-",
+   "250": "-",
+   "363": "-",
+   "389": "-",
+   "425": "-",
+   "432": "-",
+   "443": "-",
+   "453": "-",
+   "464": "-",
+   "490": "-",
+   "603": "-",
+   "631": "-",
+   "640": "-",
+   "651": "-",
+   "656": "-",
+   "667": "-",
+   "678": "-",
+   "688": "-",
+   "699": "-",
+   "713": "-",
+   "725": "-",
+   "838": "-",
+   "863": "-",
+   "976": "-",
+   "1002": "-",
+   "1013": "-",
+   "1023": "-",
+   "1034": "-",
+   "1087": "-",
+   "1098": "-",
+   "1103": "-",
+   "1126": "-",
+   "1239": "-",
+   "1304": "-",
+   "1315": "-",
+   "1326": "-",
+   "1331": "-",
+   "1343": "-",
+   "1347": "-"
+  },
+  "error_map": {
+   "0": "nonpayable check",
+   "1": "nonpayable check",
+   "4": "nonpayable check",
+   "65": "bad calldatasize or callvalue",
+   "67": "bad calldatasize or callvalue",
+   "68": "bad calldatasize or callvalue",
+   "69": "bad calldatasize or callvalue",
+   "70": "bad calldatasize or callvalue",
+   "71": "bad calldatasize or callvalue",
+   "74": "bad calldatasize or callvalue",
+   "77": "validate uint128",
+   "78": "uint128 bounds check",
+   "79": "uint128 bounds check",
+   "81": "uint128 bounds check",
+   "82": "uint128 bounds check",
+   "85": "uint128 bounds check",
+   "91": "validate uint32",
+   "92": "uint32 bounds check",
+   "93": "uint32 bounds check",
+   "95": "uint32 bounds check",
+   "96": "uint32 bounds check",
+   "99": "uint32 bounds check",
+   "122": "user revert with reason",
+   "123": "user revert with reason",
+   "126": "user revert with reason",
+   "127": "user revert with reason",
+   "224": "user revert with reason",
+   "229": "user revert with reason",
+   "231": "user revert with reason",
+   "232": "user revert with reason",
+   "233": "user revert with reason",
+   "235": "user revert with reason",
+   "236": "user revert with reason",
+   "238": "user revert with reason",
+   "239": "user revert with reason",
+   "240": "user revert with reason",
+   "244": "user revert with reason",
+   "246": "user revert with reason",
+   "247": "user revert with reason",
+   "250": "user revert with reason",
+   "251": "user revert with reason",
+   "348": "user revert with reason",
+   "353": "user revert with reason",
+   "355": "user revert with reason",
+   "356": "user revert with reason",
+   "357": "user revert with reason",
+   "359": "user revert with reason",
+   "360": "user revert with reason",
+   "362": "user revert with reason",
+   "363": "user revert with reason",
+   "382": "uint64 bounds check",
+   "383": "uint64 bounds check",
+   "385": "uint64 bounds check",
+   "386": "uint64 bounds check",
+   "389": "uint64 bounds check",
+   "418": "uint96 bounds check",
+   "419": "uint96 bounds check",
+   "421": "uint96 bounds check",
+   "422": "uint96 bounds check",
+   "425": "uint96 bounds check",
+   "444": "bad calldatasize or callvalue",
+   "446": "bad calldatasize or callvalue",
+   "447": "bad calldatasize or callvalue",
+   "448": "bad calldatasize or callvalue",
+   "449": "bad calldatasize or callvalue",
+   "450": "bad calldatasize or callvalue",
+   "453": "bad calldatasize or callvalue",
+   "456": "validate uint128",
+   "457": "uint128 bounds check",
+   "458": "uint128 bounds check",
+   "460": "uint128 bounds check",
+   "461": "uint128 bounds check",
+   "464": "uint128 bounds check",
+   "486": "user revert with reason",
+   "487": "user revert with reason",
+   "490": "user revert with reason",
+   "491": "user revert with reason",
+   "588": "user revert with reason",
+   "593": "user revert with reason",
+   "595": "user revert with reason",
+   "596": "user revert with reason",
+   "597": "user revert with reason",
+   "599": "user revert with reason",
+   "600": "user revert with reason",
+   "602": "user revert with reason",
+   "603": "user revert with reason",
+   "624": "uint128 bounds check",
+   "625": "uint128 bounds check",
+   "627": "uint128 bounds check",
+   "628": "uint128 bounds check",
+   "631": "uint128 bounds check",
+   "652": "bad calldatasize or callvalue",
+   "653": "bad calldatasize or callvalue",
+   "656": "bad calldatasize or callvalue",
+   "679": "bad calldatasize or callvalue",
+   "681": "bad calldatasize or callvalue",
+   "682": "bad calldatasize or callvalue",
+   "683": "bad calldatasize or callvalue",
+   "684": "bad calldatasize or callvalue",
+   "685": "bad calldatasize or callvalue",
+   "688": "bad calldatasize or callvalue",
+   "691": "validate address",
+   "692": "uint160 bounds check",
+   "693": "uint160 bounds check",
+   "695": "uint160 bounds check",
+   "696": "uint160 bounds check",
+   "699": "uint160 bounds check",
+   "705": "validate uint32",
+   "706": "uint32 bounds check",
+   "707": "uint32 bounds check",
+   "709": "uint32 bounds check",
+   "710": "uint32 bounds check",
+   "713": "uint32 bounds check",
+   "718": "user revert with reason",
+   "719": "user revert with reason",
+   "720": "user revert with reason",
+   "721": "user revert with reason",
+   "722": "user revert with reason",
+   "725": "user revert with reason",
+   "726": "user revert with reason",
+   "823": "user revert with reason",
+   "828": "user revert with reason",
+   "830": "user revert with reason",
+   "831": "user revert with reason",
+   "832": "user revert with reason",
+   "834": "user revert with reason",
+   "835": "user revert with reason",
+   "837": "user revert with reason",
+   "838": "user revert with reason",
+   "859": "user revert with reason",
+   "860": "user revert with reason",
+   "863": "user revert with reason",
+   "864": "user revert with reason",
+   "961": "user revert with reason",
+   "966": "user revert with reason",
+   "968": "user revert with reason",
+   "969": "user revert with reason",
+   "970": "user revert with reason",
+   "972": "user revert with reason",
+   "973": "user revert with reason",
+   "975": "user revert with reason",
+   "976": "user revert with reason",
+   "1014": "bad calldatasize or callvalue",
+   "1016": "bad calldatasize or callvalue",
+   "1017": "bad calldatasize or callvalue",
+   "1018": "bad calldatasize or callvalue",
+   "1019": "bad calldatasize or callvalue",
+   "1020": "bad calldatasize or callvalue",
+   "1023": "bad calldatasize or callvalue",
+   "1026": "validate address",
+   "1027": "uint160 bounds check",
+   "1028": "uint160 bounds check",
+   "1030": "uint160 bounds check",
+   "1031": "uint160 bounds check",
+   "1034": "uint160 bounds check",
+   "1099": "bad calldatasize or callvalue",
+   "1100": "bad calldatasize or callvalue",
+   "1103": "bad calldatasize or callvalue",
+   "1122": "user revert with reason",
+   "1123": "user revert with reason",
+   "1126": "user revert with reason",
+   "1127": "user revert with reason",
+   "1224": "user revert with reason",
+   "1229": "user revert with reason",
+   "1231": "user revert with reason",
+   "1232": "user revert with reason",
+   "1233": "user revert with reason",
+   "1235": "user revert with reason",
+   "1236": "user revert with reason",
+   "1238": "user revert with reason",
+   "1239": "user revert with reason",
+   "1297": "uint96 bounds check",
+   "1298": "uint96 bounds check",
+   "1300": "uint96 bounds check",
+   "1301": "uint96 bounds check",
+   "1304": "uint96 bounds check",
+   "1327": "bad calldatasize or callvalue",
+   "1328": "bad calldatasize or callvalue",
+   "1331": "bad calldatasize or callvalue",
+   "1344": "fallback function",
+   "1345": "fallback function",
+   "1346": "fallback function"
+  }
+ }
+}

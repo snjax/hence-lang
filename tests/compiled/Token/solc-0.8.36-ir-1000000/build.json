@@ -1,0 +1,364 @@
+{
+ "contract": "Token",
+ "build": "solc-0.8.36-ir-1000000",
+ "language": "Solidity",
+ "compiler": {
+  "name": "solc",
+  "version": "0.8.36+commit.8a079791"
+ },
+ "settings": {
+  "evmVersion": "cancun",
+  "viaIR": true,
+  "optimizer": {
+   "enabled": true,
+   "runs": 1000000
+  }
+ },
+ "sources": {
+  "0": "solidity-0.8/Token.sol"
+ },
+ "abi": [
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "supply",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "nonpayable",
+   "type": "constructor"
+  },
+  {
+   "anonymous": false,
+   "inputs": [
+    {
+     "indexed": true,
+     "internalType": "address",
+     "name": "owner",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "internalType": "address",
+     "name": "spender",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "internalType": "uint256",
+     "name": "value",
+     "type": "uint256"
+    }
+   ],
+   "name": "Approval",
+   "type": "event"
+  },
+  {
+   "anonymous": false,
+   "inputs": [
+    {
+     "indexed": true,
+     "internalType": "address",
+     "name": "from",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "internalType": "address",
+     "name": "to",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "internalType": "uint256",
+     "name": "value",
+     "type": "uint256"
+    }
+   ],
+   "name": "Transfer",
+   "type": "event"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "",
+     "type": "address"
+    },
+    {
+     "internalType": "address",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "name": "allowance",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "spender",
+     "type": "address"
+    },
+    {
+     "internalType": "uint256",
+     "name": "value",
+     "type": "uint256"
+    }
+   ],
+   "name": "approve",
+   "outputs": [
+    {
+     "internalType": "bool",
+     "name": "",
+     "type": "bool"
+    }
+   ],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "name": "balanceOf",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "decimals",
+   "outputs": [
+    {
+     "internalType": "uint8",
+     "name": "",
+     "type": "uint8"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "name",
+   "outputs": [
+    {
+     "internalType": "string",
+     "name": "",
+     "type": "string"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "symbol",
+   "outputs": [
+    {
+     "internalType": "string",
+     "name": "",
+     "type": "string"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "totalSupply",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "to",
+     "type": "address"
+    },
+    {
+     "internalType": "uint256",
+     "name": "value",
+     "type": "uint256"
+    }
+   ],
+   "name": "transfer",
+   "outputs": [
+    {
+     "internalType": "bool",
+     "name": "",
+     "type": "bool"
+    }
+   ],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "address",
+     "name": "from",
+     "type": "address"
+    },
+    {
+     "internalType": "address",
+     "name": "to",
+     "type": "address"
+    },
+    {
+     "internalType": "uint256",
+     "name": "value",
+     "type": "uint256"
+    }
+   ],
+   "name": "transferFrom",
+   "outputs": [
+    {
+     "internalType": "bool",
+     "name": "",
+     "type": "bool"
+    }
+   ],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  }
+ ],
+ "methods": {
+  "allowance(address,address)": "dd62ed3e",
+  "approve(address,uint256)": "095ea7b3",
+  "balanceOf(address)": "70a08231",
+  "decimals()": "313ce567",
+  "name()": "06fdde03",
+  "symbol()": "95d89b41",
+  "totalSupply()": "18160ddd",
+  "transfer(address,uint256)": "a9059cbb",
+  "transferFrom(address,address,uint256)": "23b872dd"
+ },
+ "storageLayout": {
+  "storage": [
+   {
+    "astId": 13,
+    "contract": "solidity-0.8/Token.sol:Token",
+    "label": "totalSupply",
+    "offset": 0,
+    "slot": "0",
+    "type": "t_uint256"
+   },
+   {
+    "astId": 17,
+    "contract": "solidity-0.8/Token.sol:Token",
+    "label": "balanceOf",
+    "offset": 0,
+    "slot": "1",
+    "type": "t_mapping(t_address,t_uint256)"
+   },
+   {
+    "astId": 23,
+    "contract": "solidity-0.8/Token.sol:Token",
+    "label": "allowance",
+    "offset": 0,
+    "slot": "2",
+    "type": "t_mapping(t_address,t_mapping(t_address,t_uint256))"
+   }
+  ],
+  "types": {
+   "t_address": {
+    "encoding": "inplace",
+    "label": "address",
+    "numberOfBytes": "20"
+   },
+   "t_mapping(t_address,t_mapping(t_address,t_uint256))": {
+    "encoding": "mapping",
+    "key": "t_address",
+    "label": "mapping(address => mapping(address => uint256))",
+    "numberOfBytes": "32",
+    "value": "t_mapping(t_address,t_uint256)"
+   },
+   "t_mapping(t_address,t_uint256)": {
+    "encoding": "mapping",
+    "key": "t_address",
+    "label": "mapping(address => uint256)",
+    "numberOfBytes": "32",
+    "value": "t_uint256"
+   },
+   "t_uint256": {
+    "encoding": "inplace",
+    "label": "uint256",
+    "numberOfBytes": "32"
+   }
+  }
+ },
+ "runtime": {
+  "sourceMap": "97:1571:0:-:0;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;:::i;:::-;;;;:::i;:::-;;;;;335:64;97:1571;;;;;;335:64;97:1571;-1:-1:-1;97:1571:0;;;;;-1:-1:-1;97:1571:0;;;;;;;;;;;;;;;;;;;;;;;833:5;97:1571;;:::i;:::-;;;817:10;;833:5;:::i;:::-;97:1571;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;:::i;:::-;;;;;;;;;;;;;;;;;;;;;;;;;;;;:::i;:::-;;;;285:44;97:1571;;;;;;;;;;;;;;;;;;;;;;;;;;;245:2;97:1571;;;;;;;;;;;;;;;;:::i;:::-;;;:::i;:::-;;;;;;;;;;;1194:9;97:1571;;;;;;1210:10;97:1571;-1:-1:-1;97:1571:0;;;;-1:-1:-1;97:1571:0;;1239:16;;;;97:1571;;1309:15;;1349:5;1309:15;;:::i;:::-;97:1571;;;1194:9;97:1571;;;;;;1210:10;97:1571;-1:-1:-1;97:1571:0;;;;-1:-1:-1;97:1571:0;;1349:5;:::i;97:1571::-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;:::i;:::-;;;;966:10;;97:1571;;956:9;97:1571;;;;;;;;-1:-1:-1;97:1571:0;;;;;-1:-1:-1;97:1571:0;;;;;;;;966:10;1009:36;97:1571;966:10;1009:36;;97:1571;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;:::o;:::-;;;;;;;;;;;:::o;:::-;;;;;;;;;;;:::o;:::-;;;;;;;;;;:::o;:::-;;;;;;;;;;1389:277;;;97:1571;;1471:16;;;97:1571;;;;;;1485:1;97:1571;1517:9;97:1571;;;;1485:1;97:1571;;1517:24;97:1571;;;1485:1;97:1571;1517:9;97:1571;;;1485:1;97:1571;1563:24;97:1571;;;1563:24;:::i;:::-;97:1571;;;1485:1;97:1571;1517:9;97:1571;;;1485:1;97:1571;;;;;;;;;;;;1634:25;97:1571;;;;;;;;;1634:25;1389:277::o;97:1571::-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;",
+  "functions": {
+   "abi_decode_address": {
+    "entryPoint": 1445,
+    "id": null,
+    "parameterSlots": 0,
+    "returnSlots": 1
+   },
+   "abi_decode_t_address": {
+    "entryPoint": 1410,
+    "id": null,
+    "parameterSlots": 0,
+    "returnSlots": 1
+   },
+   "abi_encode_string": {
+    "entryPoint": 1338,
+    "id": null,
+    "parameterSlots": 2,
+    "returnSlots": 1
+   },
+   "checked_sub_uint256": {
+    "entryPoint": 1480,
+    "id": null,
+    "parameterSlots": 2,
+    "returnSlots": 1
+   },
+   "fun_move": {
+    "entryPoint": 1538,
+    "id": 207,
+    "parameterSlots": 3,
+    "returnSlots": 0
+   }
+  },
+  "linkReferences": {},
+  "generated": [],
+  "immutables": {}
+ },
+ "creation": {
+  "sourceMap": "97:1571:0:-:0;;;;;;;;;;;;;-1:-1:-1;;97:1571:0;;;;-1:-1:-1;;;;;97:1571:0;;;;;;;;;;;;;;;;;;;;;;;;;-1:-1:-1;97:1571:0;645:10;-1:-1:-1;97:1571:0;;;;;;-1:-1:-1;97:1571:0;;;;;;;-1:-1:-1;680:40:0;97:1571;645:10;680:40;;97:1571;;;;;;;;;;-1:-1:-1;97:1571:0;;;;;;-1:-1:-1;97:1571:0;;;;;-1:-1:-1;97:1571:0",
+  "functions": {},
+  "linkReferences": {},
+  "generated": []
+ }
+}
