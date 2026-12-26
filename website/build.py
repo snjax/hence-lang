@@ -27,6 +27,7 @@ SECTIONS = {
         "docs/patterns/pools.md": "A pool", "docs/patterns/oracles.md": "Prices"},
     "Language reference": {
         "docs/reference/index.md": "Overview and words", "docs/reference/source.md": "Source files", "docs/reference/state.md": "Contracts and state",
+        "docs/reference/types.md": "Types",
         "docs/reference/methods.md": "Methods", "docs/reference/expressions.md": "Expressions",
         "docs/reference/invariants.md": "Invariants",
         "docs/reference/unknowns.md": "Unknown values", "docs/reference/calls.md": "Calls to other contracts",
