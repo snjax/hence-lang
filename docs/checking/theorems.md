@@ -6,7 +6,7 @@ This checks the specification. No bytecode takes part, and `hence build` never a
 
 ## A pool with a mistake
 
-A project is a folder with the contracts and a file of theorems:
+A project is a folder with the contracts and a file of theorems. This one is in `examples/theorems` of the repository, so you can run everything on this page:
 
 ```text
 Pool.hence   PoolRoundedUp.hence
@@ -108,7 +108,11 @@ The first lines are the same in every such file, with a `hence_import` for each 
 | `NoArbitrage Pool first second` | The statement: if a group acts alone from some moment on and loses neither token, it wins neither of them. `first` and `second` are the fields of the contract that hold the two tokens |
 | `:= by auto_hence` | Hence shall look for the proof |
 
-Run `hence theorem` in the folder. `fair` is **proved**, for every number of calls and all amounts. `rounded_up` is **false**, and the report shows why (shortened here, as below):
+Run `hence theorem` in the folder.
+
+> **Do this only with a project that you trust.** Lean runs code from the files of theorems while it compiles them, with your rights on this computer. This is different from `hence build` and `hence verify`. Read the project of somebody else first, or use a machine with nothing to lose.
+
+`fair` is **proved**, for every number of calls and all amounts. `rounded_up` is **false**, and the report shows why (shortened here, as below):
 
 ```text
 rounded_up: false, theorems/Protocol.lean, line 12
@@ -130,7 +134,18 @@ In call 2 Alice pays 1 of `first` and gets 2 of `second`. In call 3 Alice pays 1
 
 ## A vault that does what it says
 
-`Vault` takes a token and gives shares for it, by this rule:
+`Vault` takes a token and gives shares for it. It holds at most 10^30 of each:
+
+```text
+endpoint Asset using ERC20
+const limit = 10^30
+
+entity Holder(owner: address) { shares: UInt }
+state asset: Asset
+state assets, supply: UInt
+```
+
+`redeem` pays out a part of `assets` for shares. **`gain` takes tokens and gives no shares for them**, so it raises the value of all shares. Anybody can call it. `deposit` gives shares by this rule:
 
 ```text
 let minted = max ? { minted * (assets + 1) <= amount * (supply + 1) }

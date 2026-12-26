@@ -42,6 +42,10 @@ LIBRARY = [f"--load-dynlib={core.compiled}"] if core.compiled else []
 ORDER = ["fault", "open", "refuted unchecked"]  # Then proved or refuted, between which no change is fine.
 
 
+# Their rules have no answer in 400 seconds, so a run would cost much time and notice nothing. They are tried if somebody names them.
+ON_REQUEST = {"tests/core/refute/QuayMarket.hence"}
+
+
 def lean(folder, name, head, text, seconds):
     """The messages of a Lean file. Without a time limit it reads those of an earlier run."""
     file = Path(folder) / f"{name}.lean"
@@ -143,6 +147,10 @@ def main():
         if args.stored:
             print("\n".join([*worse, f"{len(sources)} sources, {total} rules, {len(worse)} sources have changed"]))
             return bool(worse)
+        # An open rule that nobody has tried must not look like a checked one.
+        late = [s for s in specs if s in ON_REQUEST and s not in args.sources]
+        for s in late:
+            print(f"{s}: {len(specs.pop(s)['invariants'])} rules NOT CHECKED. They are only tried if you name this source")
         tasks = [(s, i) for s in specs for i in range(len(specs[s]["invariants"]))][k-1::n]
         for (s, i), (result, notes, spent) in zip(tasks, pool.map(lambda t: attempt(t[0], specs[t[0]], t[1], folder, seconds), tasks)):
             row = f"{specs[s]['invariants'][i]['line']} {result}"
@@ -159,12 +167,12 @@ def main():
                 (moved if same else better if expected and rank(row) > rank(expected) else worse).append(
                     f"{s}: line {expected or 'without a stored result'} became {row}")
     if args.write:
-        others = {s: x for s, x in stored.items() if args.sources and s not in sources}
+        others = {s: x for s, x in stored.items() if (args.sources and s not in sources) or (s in ON_REQUEST and s not in rows)}
         args.store.write_text(json.dumps(dict(sorted({**others, **rows}.items())), indent=1) + "\n")
     for title, found in ("moved, please store it with --write", moved), ("better, please store it with --write", better), ("WORSE", worse):
         for x in found:
             print(f"{title}: {x}")
-    print(f"{len(sources)} sources, {sum(counts.values())} rules: {dict(counts)}, {len(worse)} worse, {len(better)} better")
+    print(f"{len(sources) - len(late)} sources, {sum(counts.values())} rules: {dict(counts)}, {len(worse)} worse, {len(better)} better")
     return bool(worse)
 
 
