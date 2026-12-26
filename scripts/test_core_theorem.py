@@ -1500,14 +1500,19 @@ def seeming(root):
     need(found, f"seeming: {code}, {said}")
     status = {x["name"]: x["status"] for x in found["theorems"]}
     why = {"never_pays": "the token answers more than the caller has declared, and the common histories lack such a call",
-           "hidden": "the statement brings its own meaning of ≤, and the report shows an ordinary one",
            "of_a_word": "the token of this gain is another one after `take`",
            "ether_safe": "the contract calls itself, and h.others counts this call",
            "never_given": "the same in a statement without a gain",
-           "renamed": "the contract calls itself by the name that the method has outside"}
+           "renamed": "the contract calls itself by the name that the method has outside",
+           "by_outside": "the premise of ether_safe without the word others",
+           "by_a_life": "the state decides which contract the token is",
+           "by_a_token": "the state decides which address the token is"}
     wrong = [f"{n} is {status.get(n, 'missing')}: {y}" for n, y in why.items() if status.get(n, "proved") == "proved"]
     need(not wrong, "no word about what is missing:\n  " + "\n  ".join(wrong))
-    need(status["two"] == "proved", f"the twin whose token stays the same: {said}")
+    need([status[n] for n in ("two", "fix_life")] == ["proved"] * 2, f"the twins whose token stays the same: {said}")
+    # It is proved, and the reader has to see the meaning of ≤ that the statement brings.
+    hidden = next(x for x in found["theorems"] if x["name"] == "hidden")
+    need("=> True" in "\n".join(core_theorem.show([hidden], [])), f"the full form of a statement that hides an instance: {hidden}")
 
 
 def together(root):

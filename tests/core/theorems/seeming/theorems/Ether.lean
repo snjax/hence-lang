@@ -16,3 +16,10 @@ theorem both (h : Life EtherOwn.spec) (G : Group) (alone : h.others G = []) : h.
     all_goals split <;> omega
 theorem ether_safe (h : Life EtherOwn.spec) (G : Group) (alone : h.others G = []) : h.gain G ether ≤ 0 := (both h G alone).2
 theorem never_given (h : Life EtherOwn.spec) (G : Group) (alone : h.others G = []) : h.now.given = 0 := (both h G alone).1
+theorem same_as_others (h : Life EtherOwn.spec) (G : Group) (quiet : ∀ c ∈ h.entries, c.ctx.sender ∈ h.outside G) : h.others G = [] := by
+  simp only [Life.others,List.filter_eq_nil_iff]
+  intro c m
+  simpa using quiet c m
+/-- Anybody calls `take`, and then `given` is 1. The premise leaves out the call of the contract to itself. -/
+theorem by_outside (h : Life EtherOwn.spec) (G : Group) (quiet : ∀ c ∈ h.entries, c.ctx.sender ∈ h.outside G) : h.now.given = 0 :=
+  (both h G (same_as_others h G quiet)).1
