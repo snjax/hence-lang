@@ -221,5 +221,7 @@ def hints(lifted, spec, link, runtime, creation):
     return {"format": "hence-core-hints/1", "name": spec["name"], "runtime": about(runtime),
             "creation": about(creation) | {"runtimeOffset": where, "argsOffset": len(creation)}, "layout": layout, "places": places,
             "methods": methods, "idle": link.get("idle", lifted["idle"]), "cuts": link.get("cuts", []), "loops": link.get("loops", []), "functions": [],
+            # every loop without a head ends by constants, and the engine goes through its rounds
+            "followed": not lifted["problems"] and {h["pc"] for h in lifted["heads"]} <= {c["pc"] for c in link.get("cuts", [])},
             "lock": link.get("lock", {"slot": lifted["transient"][0], "windows": []} if lifted["transient"] else None),
             "calls": lifted["calls"], "lines": [], **({"receive": {"gas": {"max": gas["receive()"]}}} if "receive()" in gas else {}), **({"example": link["example"]} if "example" in link else {})}
