@@ -94,6 +94,8 @@ RESULTS = "theorems"
 KEEP = "theorems"   # in the cache of the user
 TAKEN = "Hence", "Lean", "Init", "Std", "Lake"   # a file of the project never stands for one of these
 TOGETHER = "about the specifications only: it speaks about several contracts in one history, and that deployed contracts have such a history is not proved"
+UNDISTURBED = ("nobody calls one of these contracts while it waits for an answer, neither another one of them nor itself. A common history has no such "
+               "call, and on the chain the views of the contract can answer then")
 CERTIFICATE = "hence_certificate"   # the module of a package, which no file of a user can import
 ALONE = ("This is about the specification only. It says something about a contract once its package is verified too, so give the package with "
          "--package.")
@@ -1388,7 +1390,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
         tried = {"why": UNCLEAR} if mistaken else tried
         if "text" in tried:
             tried = tried | {"text": told(line_places(project, module), tried["text"], tried["contract"])}
-        granted = r["granted"] + [f"every answer to {a['method']} fulfils {a['name']}: {a['condition']}" for y in x.sources for a in r["read"][y].get("assumes") or ()]
+        granted = r["granted"] + [UNDISTURBED] * bool(r["common"]) + [f"every answer to {a['method']} fulfils {a['name']}: {a['condition']}" for y in x.sources for a in r["read"][y].get("assumes") or ()]
         row = dict(name=r["name"], file=shown(module.path), line=r["line"], status=status, together=r["together"], doc=r["doc"] and r["doc"].strip(), statement=r["statement"], full=r["full"], by=r["by"],
                    about=r["about"], errors=[public(p) for p in faults], uses=uses,
                    waits=[dict(name=w["name"], file=shown(project.modules[w["module"]].path), line=places[w["module"], w["name"]]["line"])

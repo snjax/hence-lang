@@ -301,6 +301,8 @@ for h = after call 3, g = at the end
 
 **Declare in an `interface` the same results as the other contract has.** Take a token whose `transfer` returns `true`, and an interface that declares no result for it, as for USDT. No history then has a successful call of `transfer`, although the chain has them, and the search plays none either. The report names each such call as a [condition](#conditions).
 
+**Nobody calls a contract back while it waits.** If `a` asks `b`, and `b` asks a view of `a` before it answers, no history has this, although the views of `a` can answer on the chain. The report says so under `takes for granted` for each theorem about several contracts. A statement such as "this view never answers" can be proved for that reason alone, so look whether your contracts ask each other in a circle.
+
 Such theorems are about the specifications only. `--package` does not carry them over to bytecode.
 
 ## From the specification to the bytecode
