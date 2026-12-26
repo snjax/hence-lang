@@ -2614,6 +2614,19 @@ A sum over records is one side of an equation. The code keeps the other side up 
   }
 ```
 
+The sum also stands alone before `<= self.balance`. If the contract owes something else as well, keep the sum in a field and add to that field:
+
+```diff
+  contract A {
+    entity Member(who: address) { deposit: UInt }
+    state held: UInt
+    state fees: UInt
+-   invariant sum(Member.deposit) + fees <= self.balance
++   invariant sum(Member.deposit) == held
++   invariant held + fees <= self.balance
+  }
+```
+
 ### `every t that nobody has written to would count in this sum. Multiply by one of its fields, or count only where one of them is not zero`
 
 There is a record for every value of the key, also for keys that nobody has used. Their fields are zero, so here all unused tokens would belong to the owner zero.
