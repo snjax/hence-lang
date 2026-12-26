@@ -85,6 +85,8 @@ structure Arena where
   start : World
   /-- Who sends the transactions. -/
   callers : Array Nat
+  /-- Which methods somebody calls, by contract and signature. Without this everybody calls everything. -/
+  may : Nat → Nat → Option String → Bool := fun _ _ _ => true
   /-- How far the statement is broken. It is refuted where this is positive. -/
   score : World → Int
   /-- Other addresses that can be an argument. -/
@@ -191,8 +193,10 @@ def Move.changed (s : Setup) (w : World) (m : Move) : Rand Move := do
 
 /-- A move that succeeds, after a few tries. -/
 def next (s : Setup) (w : World) : Rand (Option (Move × World × Played)) := do
-  let some y := s.ways[← below s.ways.size]? | return none
-  let mut m ← y.move s w (← among s.arena.callers 1)
+  let who ← among s.arena.callers 1
+  let ways := s.ways.filter fun y => s.arena.may who y.target y.method
+  let some y := ways[← below ways.size]? | return none
+  let mut m ← y.move s w who
   for _ in [0:6] do
     match m.play w with
     | .ok (w',p) => return some (m,w',p)
