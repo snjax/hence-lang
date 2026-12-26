@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Contracts of solc without a lock: whoever enters during a call finds the state that the source has there.
+"""Contracts of solc and Vyper without a lock of ours: whoever enters during a call finds the state that the source has there.
 
     test_core_unlocked.py [FILTER]      about ten seconds for each case
 
 tests/unlocked/code has a small contract that pays out a token, versions of it that are wrong, call twice or give a reason if
-the token fails, their own or that of the token, and one that sends ether on before it writes anything, each with the bytes of
-solc 0.8.36. tests/unlocked/specs has the sources. A wrong pair has to be rejected at the call and for the expected reason."""
+the token fails, their own or that of the token, one that sends ether on before it writes anything, and some with a lock in
+their own storage. Most have the bytes of solc 0.8.36, and build.json names the compiler. tests/unlocked/specs has the sources.
+A wrong pair has to be rejected at the call and for the expected reason."""
 import json
 import re
 import subprocess
@@ -64,6 +65,10 @@ CASES = {
     "has a lock that one method does not ask for": ("locked-hole", "locked-hole", CHANGED, None),
     "opens its lock before the call": ("locked-early", "locked-early", CHANGED, None),
     "has a lock with a hole that its source does not have": ("locked-hole", "locked", "the code accepts the request on this path", None),
+    # Between the first call and the last one the path never reads the reserve, and it is the same all the same.
+    "has a lock around four calls": ("pair", "pair", None, None),
+    "has a lock around four calls, and one method does not ask for it": ("pair-hole", "pair-hole", r"^EVM\.slice .* = \[\]$", None),
+    "has the lock of Vyper": ("vyper", "vyper", None, None),
     "passes on a reason that its source replaces": ("its", "says", r'σ\.reply 5 = Abi\.message "no transfer"', None),
     "passes on a reason that its source does not name": ("its", "till", r"σ\.long 5 = 0", None),
     "keeps the reason of the token to itself": ("till", "its", r"σ\.long 5 = 0", None),
@@ -79,7 +84,8 @@ def run(code, source):
         lift = [sys.executable, "-B", "-m", "backend.lift"]
         subprocess.run([*lift, "lift", FOLDER/f"code/{code}", "-o", work], cwd=ROOT, check=True, capture_output=True, text=True)
         method = "pass" if code.startswith("pass") else "take"
-        (work/"link.json").write_text(json.dumps({"gas": {f"{method}(uint256)": None if code in ENDLESS else 200000}}))
+        if not code.startswith(("pair", "vyper")):      # for these the link finds out itself that there is no bound
+            (work/"link.json").write_text(json.dumps({"gas": {f"{method}(uint256)": None if code in ENDLESS else 200000}}))
         subprocess.run([*lift, "link", work, spec, "-o", package], cwd=ROOT, check=True, capture_output=True, text=True)
         said = subprocess.run([sys.executable, "-B", ROOT/"scripts/core.py", "verify", spec, package, "--json", "--jobs", "1"],
                               cwd=ROOT, capture_output=True, text=True, timeout=300)
@@ -89,12 +95,12 @@ def run(code, source):
             raise RuntimeError(said.stderr[-600:]) from None
 
 
-def wrong(report, wanted, never):
+def wrong(report, source, wanted, never):
     """What is not as expected, or None."""
     if wanted is None:
         if report["status"] != "verified":
             return f"not verified: {report.get('open')}"
-        return None if [x["contract"] for x in report.get("unlocked", [])] == ["Till"] else "the report does not say that there is no lock"
+        return None if [x["contract"] for x in report.get("unlocked", [])] == re.findall(r"^contract (\w+)", (FOLDER/f"specs/{source}.hence").read_text(), re.M) else "the report does not say that there is no lock"
     if report["status"] != "rejected":
         return "verified"
     goals = [str(x["goal"]) for x in report["open"]]
@@ -107,7 +113,7 @@ def main():
     only, bad = "".join(sys.argv[1:2]), 0
     for name, (code, source, wanted, never) in CASES.items():
         if only in name:
-            fault = wrong(run(code, source), wanted, never)
+            fault = wrong(run(code, source), source, wanted, never)
             bad += fault is not None
             print(f"{'FAULT' if fault else 'ok':5} {name}{': ' + fault[:700] if fault else ''}", flush=True)
     sys.exit(bad > 0)

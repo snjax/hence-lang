@@ -4424,7 +4424,9 @@ private def closedLocks (k : Known) (ok : FVarId) : MetaM (Option (List Spec.Exp
   return some (es,known,is,no)
 
 /-- What a commit before a call with open methods says about the tables after it. `h` proves `Spec.Stills` for the
-tables that this commit left. Only the tables count that the open methods cannot write, or not while a lock is closed. -/
+tables that this commit left. Only the tables count that the open methods cannot write, or not while a lock is closed.
+Of these it takes the entries that the path or the rest of the specification mentions now or behind a later call, since
+such an entry comes to the start of the path only through all calls between them. -/
 private def opened (k : Known) (g : MVarId) (h : FVarId) : TacticM (Option MVarId) := do
   let mut commit := none
   for (f,t) in ← g.withContext factsOf do
@@ -4438,11 +4440,17 @@ private def opened (k : Known) (g : MVarId) (h : FVarId) : TacticM (Option MVarI
     let st := still.getArg! 3
     let some ms := (← listLit? (still.getArg! 1)).bind (·.mapM fun | .lit (.strVal n) => some n | _ => none) | return #[]
     let hits ← IO.mkRef (#[] : Array (Expr × Expr))
+    let number := fun (x : Expr) => if x.isAppOfArity ``Exec.Val.state 2 then x.appArg!.nat? else none
+    let before := (← instantiateMVars (← ok.getType)).eq?.map (·.2.1.getArg! 2)
+    -- the last state of the path has a name and no number, and in the rest of the specification later states are bound
+    let since := fun (x : Expr) => x == st || (number st).any fun n => match number x with
+      | some m => n < m
+      | none => x.isBVar || x.isFVar && some x != before
     let visit := fun (e : Expr) => e.forEach fun e => do
-      if e.hasLooseBVars then return
-      let place := if e.isApp && e.appFn!.isApp && e.appFn!.appFn! == st then some (e.appFn!.appArg!,e.appArg!)
+      let place := if e.isApp && e.appFn!.isApp && since e.appFn!.appFn! then some (e.appFn!.appArg!,e.appArg!)
         else if e.isAppOfArity ``Spec.Update.mk 3 then some (e.getArg! 0,e.getArg! 1) else none
       let some (T,ks) := place | return
+      if ks.hasLooseBVars then return
       let .lit (.strVal n) := T | return
       if (k.spec.sealed ms n || locks.any (k.spec.latched ·.1 n)) && !(← hits.get).contains (T,ks) then hits.modify (·.push (T,ks))
     for d in ← getLCtx do
