@@ -145,7 +145,7 @@ def leave(tree, env, wanted, body, points, failed, way, uses, rng):
             if rounds > ROUNDS or loop is None and b is not wanted:
                 return passed
             new = [value(x, env) for x in (e[3].values if e[0] == "loop" else e[2])]
-            env.update(zip([e[1].name(p) for p in e[1].places], new))
+            env.update((("phi", e[1].number, i), x) for i, x in enumerate(new))
             if e[0] == "loop":
                 begun[e[1].number] = e[2]
                 loop = loop or b
@@ -180,10 +180,10 @@ def straight(tree, seed=0):
         if not loops:
             break
         bodies, points, failed = {id(b): inside(b) for b in loops}, {id(b): [] for b in loops}, {id(b): {} for b in loops}
-        names, conditions = {}, set()
+        names, conditions = {}, {}      # in the order in which they stand, so that every run draws the same numbers
         for b in nodes(tree):
             if b.end[0] == "if":
-                conditions.add(b.end[1])
+                conditions[b.end[1]] = True
             for t in asked(b):
                 atoms(t, names)
         names, near = [n for n in names if n[0] != "phi" and n != Z], interesting(conditions)
@@ -242,7 +242,7 @@ def graft(tree, new):
     def go(b):
         if id(b) not in done:
             xs = [go(x) if isinstance(x, Block) and b.end[0] != "loop" else x for x in b.end]
-            done[id(b)] = b if all(x is y for x, y in zip(xs, b.end)) else Block(b.pc, b.steps, tuple(xs), b.gas, b.size, b.last)
+            done[id(b)] = b if all(x is y for x, y in zip(xs, b.end)) else Block(b.pc, b.steps, tuple(xs), b.gas, b.size, b.last, b.asked)
         return done[id(b)]
     return go(tree)
 
@@ -315,7 +315,7 @@ class Rest:
             self.kept = all_
         rest = self.together(tuple(self.targets))
         b, of = self.loop, len(self.points) + sum(n for _, n in self.failed.values())
-        return Block(b.pc, [*b.steps, *(("fails", x, n, of) for x, n in self.failed.values()), *self.lets], ("join", rest), b.gas, b.size, b.last)
+        return Block(b.pc, [*b.steps, *(("fails", x, n, of) for x, n in self.failed.values()), *self.lets], ("join", rest), b.gas, b.size, b.last, b.asked)
 
     def together(self, bs):
         """One block for what is behind all ends."""
@@ -328,11 +328,11 @@ class Rest:
             if len(self.done) > SAME:
                 raise Several
             while any(b.end[0] == "join" for b in bs) and any(b.end[0] != "join" for b in bs):
-                bs = tuple(Block(b.pc, b.steps+b.end[1].steps, b.end[1].end, b.gas, b.size, b.end[1].last) if b.end[0] == "join" else b for b in bs)
+                bs = tuple(Block(b.pc, b.steps+b.end[1].steps, b.end[1].end, b.gas, b.size, b.end[1].last, b.asked+b.end[1].asked) if b.end[0] == "join" else b for b in bs)
         b, ends = bs[0], [x.end for x in bs]
         if len({(len(x.steps), x.end[0], len(x.end)) for x in bs}) > 1:
             raise Several
-        out = self.done[key] = Block(b.pc, [self.step(xs) for xs in zip(*(x.steps for x in bs))], (), b.gas, b.size, b.last)
+        out = self.done[key] = Block(b.pc, [self.step(xs) for xs in zip(*(x.steps for x in bs))], (), b.gas, b.size, b.last, [x for y in bs for x in y.asked])
         kind = b.end[0]
         if kind == "if":
             c = self.term(tuple(e[1] for e in ends))

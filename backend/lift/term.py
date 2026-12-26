@@ -28,13 +28,25 @@ def linear(x):
     return 0, {x: 1}
 
 
+TEXTS = {}      # id -> (term, how it is written), for the order of sums
+
+
+def written(part):
+    t, k = part
+    if (old := TEXTS.get(id(t))) is None:
+        if len(TEXTS) > 1 << 14:
+            TEXTS.clear()
+        old = TEXTS[id(t)] = t, repr(t)     # T stays alive, so its id stays its own
+    return f"({old[1]}, {k})"
+
+
 def total(c, parts):
     c, parts = c % WORD, {t: k % WORD for t, k in parts.items() if k % WORD}
     if not parts:
         return c
     if not c and len(parts) == 1 and (t := next(iter(parts))) and parts[t] == 1:
         return t
-    return "sum", c, tuple(sorted(parts.items(), key=repr))
+    return "sum", c, tuple(sorted(parts.items(), key=written)) if len(parts) > 1 else tuple(parts.items())
 
 
 def add(a, b, sign=1):

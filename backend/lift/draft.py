@@ -8,7 +8,7 @@ import itertools
 import re
 
 from ..core.evm import selector, topic
-from . import ends, families, term, wide
+from . import ends, families, meet, term, wide
 from .files import fails, paid, reason
 from .loops import EXACT
 from .memory import Memory, word
@@ -199,25 +199,26 @@ class Path:
         self.draft, self.inputs = draft, inputs     # the head of the arguments: byte -> (name, type)
         self.loads, self.stores, self.exact, self.lines = {}, [], set(), []
         self.old = {}       # what was read before a call that let others in -> the Gate of this call
-        self.said = {}      # a word that a loop leaves -> its name
+        self.said, self.kinds = {}, {}      # a word that a loop or a choice leaves -> its name, its type
         self.positive, self.small = set(), {}       # what is not zero, and how many bits a word has at most
         self.sizes, self.answers = {("calldatasize",): (4 + 32*len(inputs), MOST)}, {}     # lengths, and the calls: number -> (names, types)
 
     def copy(self):
         p = Path(self.draft, self.inputs)
-        p.sizes, p.answers, p.old, p.said = dict(self.sizes), dict(self.answers), dict(self.old), dict(self.said)
+        p.sizes, p.answers, p.old, p.said, p.kinds = dict(self.sizes), dict(self.answers), dict(self.old), dict(self.said), dict(self.kinds)
         p.loads, p.stores, p.exact, p.positive, p.small = dict(self.loads), list(self.stores), set(self.exact), set(self.positive), dict(self.small)
         return p
 
-    def merged(self, paths):
-        """What is known where these ways out of this path come together, or None if they have left different things behind."""
+    def merged(self, paths, anew=False):
+        """What is known where these ways out of this path come together, or None if they have left different things behind. ANEW if the
+        block there says again what they have written."""
         first, p = paths[0], self.copy()
         for q in paths:
-            if (dict(q.stores) != dict(first.stores) or q.old.keys() != self.old.keys() or any(q.old[x] is not self.old[x] for x in q.old)
-                    or q.answers != self.answers or q.said != self.said or any(q.loads.get(x, v) != v for x, v in first.loads.items())):
+            if (not anew and dict(q.stores) != dict(first.stores) or q.old.keys() != self.old.keys() or any(q.old[x] is not self.old[x] for x in q.old)
+                    or q.answers != self.answers or any(q.loads.get(x, v) != v for x, v in first.loads.items())):
                 return None
             p.loads |= q.loads
-        p.stores = list(first.stores)
+        p.stores = list(self.stores if anew else first.stores)
         p.exact, p.positive = (set.intersection(*(getattr(q, k) for q in paths)) for k in ("exact", "positive"))
         p.small = {x: max(q.small[x] for q in paths) for x in first.small if all(x in q.small for q in paths)}
         p.sizes = {x: (min(q.sizes[x][0] for q in paths), max(q.sizes[x][1] for q in paths)) for x in first.sizes if all(x in q.sizes for q in paths)}
@@ -243,6 +244,8 @@ class Path:
             return "address"
         if x[0] in term.TRUTH:
             return "bool"
+        if x[0] == "left":
+            return self.kinds.get(x, "number")
         if x[0] == "calldataload" and x[1] in self.inputs:
             return kind(self.inputs[x[1]][1])
         if x[0] == "fixed" and x[1] in self.draft.fixed:
@@ -873,8 +876,8 @@ class Draft:
 
     def whole(self, tree, inputs):
         """The body of a method."""
-        out, self.behind, self.blocks, self.lets = [], {}, 20_000, 0
-        for x in self.block(ends.straight(tree), Path(self, inputs), "    "):
+        out, self.behind, self.blocks, self.lets, self.parted = [], {}, 20_000, 0, set()
+        for x in self.block(meet.shorter(ends.straight(tree)), Path(self, inputs), "    "):
             out += [x] if isinstance(x, str) else [f"{x[1]}let {name} = {text}" for text, name in x[0].items()]
         return out
 
@@ -949,13 +952,14 @@ class Draft:
                     q, r = p.copy(), p.copy()
                     q.learn(c, True)
                     r.learn(c, False)
-                    if (place := self.meeting(yes, no)) is not None:
+                    if id(b) not in self.parted and (place := self.meeting(yes, no)) is not None:
                         there = []
                         left, right = self.block(yes, q, pad+"  ", place, there), self.block(no, r, pad+"  ", place, there)
-                        if there and (both := p.merged(there)):
+                        if there and (both := p.merged(there, place.steps[:1] and place.steps[0][0] == "meet")):
                             out += choice(p, c, left, right, pad)
                             b, p = place, both
                             continue
+                        self.parted.add(id(b))      # not again, or the work would double with every condition around this one
                         q, r = p.copy(), p.copy()
                         q.learn(c, True)
                         r.learn(c, False)
@@ -964,6 +968,26 @@ class Draft:
                     return out + choice(p, c, left, right, pad)
             except Unsaid as x:
                 return [*out, f"{pad}// TODO pc {b.last}: {x}"]
+
+    def pick(self, p, x, pad, out):
+        """A value that the two ways of a condition have left."""
+        _, c, a, b = x[2]
+        new, kinds = ("left", x[1]), {p.type(y) for y in (a, b) if y}
+        p.kinds[new] = kinds.pop() if len(kinds) == 1 else "number"
+        p.small[new] = max(p.width(a), p.width(b))
+        one, two = (p.number(y) if isinstance(y, tuple) and y[0] in EXACT else p.say(y, p.kinds[new]) for y in (a, b))
+        if one == two:
+            p.said[new] = one
+            return
+        p.said[new] = name = self.fresh(p)
+        out.append(f"{pad}let {name} = if {p.test(c)} then {one} else {two}")
+
+    def fresh(self, p):
+        """A name that nothing has here."""
+        self.lets += 1
+        while (name := f"x{self.lets}") in {n for n, _ in p.inputs.values()} | {t["name"] for t in self.tables}:
+            self.lets += 1
+        return name
 
     def steps(self, b, p, pad, out):
         for x in b.steps:
@@ -981,10 +1005,14 @@ class Draft:
                 data = self.words(pieces, 0, len(plainly))
                 args = [p.say(rest.pop(0) if i["indexed"] else data.pop(0), kind(i["type"])) for i in e["inputs"]]
                 out.append(f"{pad}emit {e['name']}({', '.join(args)})")
+            elif x[0] == "meet":
+                pass
+            elif x[0] == "let" and ("left", x[1]) in p.said:
+                pass
+            elif x[0] == "let" and x[2] and x[2][0] == "either":
+                self.pick(p, x, pad, out)
             elif x[0] == "let":
-                self.lets += 1
-                while (name := f"x{self.lets}") in {n for n, _ in p.inputs.values()} | {t["name"] for t in self.tables}:
-                    self.lets += 1
+                name = self.fresh(p)
                 out.append(f"{pad}let {name} = {p.number(x[2], name)}" if x[2] else f"{pad}let {name} = 0  // TODO {x[3]}")
                 p.said["left", x[1]] = name
             elif x[0] == "fails":
