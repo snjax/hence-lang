@@ -480,7 +480,7 @@ def check(project, packages, limit, clock, jobs, seconds):
                    about=[dict(spec=n, sourceSha256=texts[n]) for n in r["about"]], errors=[public(p) for p in errors if inside(p, r)],
                    waits=[dict(name=w["name"], file=shown(project.modules[w["module"]].path), line=places[w["module"], w["name"]]["line"])
                           for w in r["waits"] if (w["module"], w["name"]) in places],
-                   axioms=r["axioms"], native=r["native"], solvers=r["solvers"], packages=[])
+                   ready=r["ready"], granted=r["granted"], axioms=r["axioms"], native=r["native"], solvers=r["solvers"], packages=[])
         if status == "false":
             broken = tried.get("counterexample", {})
             row["counterexample"] = broken | {"text": told(project, module, tried.get("text", ""), broken.get("contract")), "needs": tried.get("needs", "")}
@@ -508,6 +508,7 @@ def show(rows, loose):
         yield f"{r['name']}: {'rests on an axiom, so it is not proved' if r['status'] == 'assumed' else r['status']}, {r['file']}, line {r['line']}"
         yield from (f"  {x.strip()}" for x in (r["doc"] or "").splitlines())
         yield from (f"    {x}" for x in r["statement"].splitlines())
+        yield from (f"  takes for granted: {x}" for x in r["granted"])
         for p in r["errors"]:
             first, *more = p["message"].splitlines()
             yield f"  line {p['line']}: {first}"
@@ -545,6 +546,8 @@ def show(rows, loose):
         yield f"{p['file']}, line {p['line']}: {p['message']}"
     if rows:
         yield ""
+        for x, says in {r["ready"]["name"]: r["ready"]["says"] for r in rows if r["ready"]}.items():
+            yield f"{x} means: {' '.join(says.split())}"
         yield from limits(rows)
 
 

@@ -1,5 +1,6 @@
 import Hence.Core.Tactic.Trust
 import Hence.Core.Theory.Deployed
+import Hence.Core.Theory.Takes
 
 /-!
 Looks at the compiled theorems of a user. Lean has run code of the user's files
@@ -342,7 +343,11 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
       deployed := match ← deploy n c with
         | .ok _ => [("deployed",true)]
         | .error why => [("deployed",false),("why",why)]
+    let ready ← match ← ready env info.type with
+      | some (n,says) => pure (Json.mkObj [("name",n.componentsRev.head!.toString (escape := false)),("says",says)])
+      | none => pure .null
     let row : List (String × Json) := [("name",toString (privateToUserName n)),("module",toString module),
+      ("ready",ready),("granted",toJson (granted env info.type)),
       ("statement",statement.pretty 110),("open",open_),("refuted",refuted),("waits",.arr waits.toArray),("about",toJson (about.map toString)),
       ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
       ("axioms",.arr (other.map fun (a,why,type) => .mkObj [("name",toString a),("why",why),("statement",type)]))]

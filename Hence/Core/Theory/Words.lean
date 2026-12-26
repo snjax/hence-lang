@@ -1,4 +1,5 @@
 import Hence.Core.Theory.Lives
+import Hence.Core.Theory.Takes
 
 /-!
 The words of a theorem about a protocol: who is in a group, what the group has got, and what all others did. They are
@@ -16,6 +17,7 @@ def ether : Address := 0
 abbrev Call.by (c : Call) (G : Group) : Prop := c.ctx.sender ∈ G
 
 /-- What one call to a token moves to the group, less what it moves away from it. -/
+@[takes_for_granted "a token moves exactly the amount of each transfer that it confirms"]
 def Request.gain (G : Group) (token : Address) : Request → Int
   | .call a _ sig args _ => if a = token then match sig.name, args with
     | "transfer", [to,n] => if to ∈ G then n else 0
@@ -66,7 +68,7 @@ theorem Life.not_member (h : Life p) (G : Group) : h.me ∉ h.outside G := by si
 
 /-- If a group acts alone from some moment on and has lost none of these tokens since then, it has won none of them.
     `tokens` are the fields that hold their addresses. -/
-def NoArbitrage (p : Core.Spec) [OneCallAtATime p] [M : Model p] (tokens : List (M.State → Address)) : Prop :=
+@[pp_nodot] def NoArbitrage (p : Core.Spec) [OneCallAtATime p] [M : Model p] (tokens : List (M.State → Address)) : Prop :=
   ∀ h : Life p, ∀ n : Nat, ∀ G : Group, h.others G n = [] →
     (∀ t ∈ tokens, 0 ≤ h.gainAfter n G (t h.now)) → ∀ t ∈ tokens, h.gainAfter n G (t h.now) ≤ 0
 
@@ -78,9 +80,22 @@ macro_rules (kind := noArbitrage)
     let fs := ts.map field
     `(Hence.Core.Spec.NoArbitrage $(Lean.mkIdentFrom c (c.getId ++ `spec)) [$fs,*])
 
+/-- The name of a field as a statement writes it, if it is one of this contract. -/
+def field? (p t : Lean.Ident) : Option Lean.Ident := do
+  let c := p.getId.getPrefix
+  guard (p.getId == c ++ `spec && t.getId.getPrefix == c ++ `State)
+  return Lean.mkIdent (t.getId.replacePrefix (c ++ `State) .anonymous)
+
+/-- Reports show the statement in the form in which it was written. -/
+@[app_unexpander Hence.Core.Spec.NoArbitrage] def NoArbitrage.short : Lean.PrettyPrinter.Unexpander
+  | `($_ $p:ident [$ts:ident,*]) => do
+    let some fields := ts.getElems.mapM (field? p) | throw ()
+    `(NoArbitrage $(Lean.mkIdent p.getId.getPrefix) $fields*)
+  | _ => throw ()
+
 /-- If all others only call `deposit`, fewer than `few` times, a group never has more of the token than before. So nobody can
     make a deposit of somebody else worth less and keep the difference. -/
-def NoInflation (p : Core.Spec) [OneCallAtATime p] [M : Model p] (asset : M.State → Address) (deposit : String) (few : Nat) : Prop :=
+@[pp_nodot] def NoInflation (p : Core.Spec) [OneCallAtATime p] [M : Model p] (asset : M.State → Address) (deposit : String) (few : Nat) : Prop :=
   ∀ h : Life p, ∀ G : Group, (∀ c ∈ h.others G, c.method = deposit) → (h.others G).length < few → h.gain G (asset h.now) ≤ 0
 
 /-- `NoInflation Vault asset deposit (10^6)`: the token, or `ether`, the method for deposits, and how many of them the others make. -/
@@ -89,5 +104,18 @@ macro_rules (kind := noInflation)
   | `(NoInflation $c $t $d $n) => do
     let token ← if t.getId == `ether then `(fun _ => Hence.Core.Spec.ether) else `($(Lean.mkIdentFrom t (c.getId ++ `State ++ t.getId)))
     `(Hence.Core.Spec.NoInflation $(Lean.mkIdentFrom c (c.getId ++ `spec)) $token $(Lean.quote (d.getId.toString)) $n)
+
+@[app_unexpander Hence.Core.Spec.NoInflation] def NoInflation.short : Lean.PrettyPrinter.Unexpander
+  | `($_ $p:ident $a $d:str $n) => do
+    let token ← match a with
+      | `($t:ident) => match field? p t with | some t => pure t | none => throw ()
+      | `(fun $_ => $e:ident) => if e.getId.getString! == "ether" then pure (Lean.mkIdent `ether) else throw ()
+      | _ => throw ()
+    let n ← match n with
+      | `($k:num) => `($k)
+      | `(($k)) => `(($k))
+      | _ => `(($n))
+    `(NoInflation $(Lean.mkIdent p.getId.getPrefix) $token $(Lean.mkIdent (.mkSimple d.getString)) $n)
+  | _ => throw ()
 
 end Hence.Core.Spec
