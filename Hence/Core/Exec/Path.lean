@@ -1721,7 +1721,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
       · intro b u ans
         have ownd : ρ.frame.codeAt = ρ.frame.owner := sc.body.trans sc.owner.symm
         obtain ⟨ag,wf',path',at'⟩ := pl.returns h.at_ wf path pos stack ok.1 ownd rfl
-          (by rw [sc.owner]; exact ans.calm) u ans.peer (ans.sized _) ans.size (h.rich ans.ether)
+          (by rw [sc.owner]; exact ans.calm) u (ans.stays _) ans.peer (ans.sized _) ans.size (h.rich ans.ether)
         rw [← after] at path' at'
         have outer : t.outer = s.vars := by rw [after]; rfl
         have world : (pl.answer ρ (finishCall (ticket p (pl.message ρ)) b) b.exit.success u).world s.vars =

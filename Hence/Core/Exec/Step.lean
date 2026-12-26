@@ -410,6 +410,23 @@ def Outside.named (o : Outside) (s : Sym) (static : Bool) (gas n : W) : Option (
   let c := (gas.range s.path 8).2
   if n.num? = some 0 ∧ static = false ∧ (o.open_ static s).isEmpty ∧ o.caps.any (c ≤ ·) then some (some c) else none
 
+/-- The length of the code that answered last, if it is that of `a`. -/
+def Sym.answerer (s : Sym) (a : W) : Option Nat :=
+  match s.sent with
+  | x :: _ => if x.target = a ∧ x.made = none then some (x.id+1) else none
+  | [] => none
+
+/-- The path knows that there is code at the address. -/
+def Sym.manned (s : Sym) (a : W) : Bool :=
+  (W.codeSize s.outer a).decided s.path = some true ||
+    match s.answerer a with
+    | some i => (W.var i).decided s.path = some true
+    | none => false
+
+/-- Code never goes away, so the target of the call `id` still has some afterwards. Old compilers look for the code only
+before the call. -/
+def Sym.manning (s : Sym) (a : W) (id : Nat) : List Fact := if s.manned a then [.test (.var (id+1)) true] else []
+
 /-- CALL, or STATICCALL with the value zero. A static call is harmless as long
 as the frame has changed nothing: only views can come back. If methods stay open,
 storage is unknown afterwards, and the writes so far belong to the time before. -/
@@ -438,7 +455,7 @@ def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m 
         epoch := if (o.open_ static s).isEmpty then s.epoch else id
         writes := if (o.open_ static s).isEmpty then s.writes else []
         sent := ⟨id,static,target,if static then .lit 0 else value,data,s.logs,o.open_ static s,none,named⟩ :: s.sent
-        path := .test (.bin .lt (.var id) (.lit 2)) true :: s.path}
+        path := .test (.bin .lt (.var id) (.lit 2)) true :: (s.manning target id ++ s.path)}
   | _, _ => .stuck "symbolic range of a call"
 
 /-- The bytes, if the input has no say in them: numbers and pieces of the code without holes. -/
@@ -521,12 +538,6 @@ def symMake (c : Code) (o : Outside) (s : Sym) (value i n : W) (rest : List W) :
       | none => .stuck strangeChild
     | _, _ => .stuck "symbolic range of initcode"
   else .ask .readOnly
-
-/-- The length of the code that answered last, if it is that of `a`. -/
-def Sym.answerer (s : Sym) (a : W) : Option Nat :=
-  match s.sent with
-  | x :: _ => if x.target = a ∧ x.made = none then some (x.id+1) else none
-  | [] => none
 
 /-- Lean cannot split a match with many more cases than `symSpecial` has. -/
 def symRare (c : Code) (s : Sym) : Nat → List W → Move

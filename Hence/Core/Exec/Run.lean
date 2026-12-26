@@ -517,16 +517,24 @@ theorem answer_some {cost : Nat} (act : symStep c s = .call cost t) (scope : s.w
   obtain ⟨o,_,_,_,_,_,run⟩ := symStep_call act
   obtain ⟨p,_,after,_⟩ := Operands.placed run
   have vars : s.vars ≤ t.vars := by rw [after]; exact Nat.le_add_right _ 2
-  have path_ : t.path = .test (.bin .lt (.var s.vars) (.lit 2)) true :: s.path := by rw [after]; rfl
-  have agree : Agree s.vars ρ (ρ.hears s.vars ρ.base 0 0 [] []) := Val.hears_agree pos
+  have path_ : t.path = .test (.bin .lt (.var s.vars) (.lit 2)) true :: (s.manning o.target s.vars ++ s.path) := by rw [after]; rfl
+  have agree : Agree s.vars ρ (ρ.hears s.vars ρ.base 0 1 [] []) := Val.hears_agree pos
   refine ⟨_,agree,wf.hears pos (by decide) (by decide) (by decide) (by decide) (wf.store 0) (wf.tstore 0) (wf.rich 0),?_,vars⟩
   intro f m
   change f ∈ t.path at m
   rw [path_] at m
   rcases List.mem_cons.mp m with rfl | m
   · change Bin.eval .lt (W.den _ (.var s.vars)) (W.den _ (.lit 2)) ≠ 0
-    rw [W.den,W.den,show (ρ.hears s.vars ρ.base 0 0 [] []).var s.vars = 0 from ite_eq_left rfl]
+    rw [W.den,W.den,show (ρ.hears s.vars ρ.base 0 1 [] []).var s.vars = 0 from ite_eq_left rfl]
     decide
+  rcases List.mem_append.mp m with m | m
+  · unfold Sym.manning at m
+    split at m
+    · cases List.mem_singleton.mp m
+      change W.den _ (.var (s.vars+1)) ≠ 0
+      rw [W.den,show (ρ.hears s.vars ρ.base 0 1 [] []).var (s.vars+1) = 1 from (ite_eq_right (by omega)).trans (ite_eq_left rfl)]
+      decide
+    · cases m
   · exact agree.holds scope path f m
 
 theorem copy_some {cost : Nat} (act : symStep c s = .copy cost t) : t.path = s.path ∧ s.vars ≤ t.vars := by

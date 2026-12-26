@@ -197,7 +197,7 @@ def after : Sym := {(s.step (.var s.vars :: o.rest)).laid h.space with
   epoch := if (o.outside.open_ o.static s).isEmpty then s.epoch else s.vars
   writes := if (o.outside.open_ o.static s).isEmpty then s.writes else []
   sent := h.sent :: s.sent
-  path := .test (.bin .lt (.var s.vars) (.lit 2)) true :: s.path}
+  path := .test (.bin .lt (.var s.vars) (.lit 2)) true :: (s.manning o.target s.vars ++ s.path)}
 end Placed
 
 theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
@@ -885,10 +885,34 @@ theorem remains (at_ : At ρ s p) (path : s.holds ρ) (scope : s.within s.vars =
         (by rw [whole]; exact fit) h.words_lt reply (by rw [range,after_]),
       put_back (by rw [whole]; exact fit) (by rw [List.length_take]; omega),← after_] at is_
 
+theorem _root_.Hence.Core.Exec.Sym.manned_den {j : Journal} (l : Links ρ s j) (wf : ρ.WF) (path : s.holds ρ) {a : W} (h : s.manned a = true) :
+    j.ledger.code (a.address ρ) ≠ [] := by
+  unfold Sym.manned at h
+  rcases (Bool.or_eq_true ..).mp h with h | h
+  · have yes : (W.codeSize s.outer a).den ρ ≠ 0 := W.decided_den wf path (of_decide_eq_true h)
+    rw [W.den,Val.codeSize,← l.code] at yes
+    exact fun none_ => yes (by rw [show j.ledger.code (Fin.ofNat _ (a.den ρ)) = [] from none_]; rfl)
+  · split at h
+    · next i e =>
+      have yes : (W.var i).den ρ ≠ 0 := W.decided_den wf path (of_decide_eq_true h)
+      unfold Sym.answerer at e
+      split at e
+      · next x xs sent =>
+        split at e
+        · next same =>
+          cases e
+          have size := (l.peer x (by rw [sent]; rfl) same.2).2
+          rw [W.den,size,same.1] at yes
+          exact fun none_ => yes (by rw [none_]; rfl)
+        · cases e
+      · cases e
+    · cases h
+
 theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) (st : s.stack = o.stack)
     (scope : s.within s.vars = true) (own : ρ.frame.codeAt = ρ.frame.owner) {b : Outcome} {q : Process}
     (done : q = finishCall (ticket p (h.message ρ)) b)
     (calm : Calm ρ.frame.owner (o.outside.open_ o.static s) p.journal q.journal) (u : String → List Nat → Nat)
+    (stays : p.journal.ledger.code (o.target.address ρ) ≠ [] → q.journal.ledger.code (o.target.address ρ) ≠ [])
     (peer : q.journal.warm (o.target.address ρ) = true)
     (sized : (q.journal.ledger.code (o.target.address ρ)).length < modulus)
     (size : (World.Calls.data b.exit).length < 2^64) (rich : q.journal.ledger.balance ρ.frame.owner < modulus) :
@@ -935,6 +959,15 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
     · change Bin.eval .lt (W.den σ (.var s.vars)) (W.den σ (.lit 2)) ≠ 0
       rw [W.den,W.den,ok]
       split <;> decide
+    rcases List.mem_append.mp m with m | m
+    · unfold Sym.manning at m
+      split at m
+      · next yes =>
+        cases List.mem_singleton.mp m
+        change W.den σ (.var (s.vars+1)) ≠ 0
+        rw [W.den,code]
+        exact fun none_ => stays (Sym.manned_den at_.links wf path yes) (List.length_eq_zero_iff.mp none_)
+      · cases m
     · exact agree.holds scope path f m
   · refine ⟨?_,?_,?_,?_,?_,?_⟩
     · rw [frame,done]
