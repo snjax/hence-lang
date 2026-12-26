@@ -39,10 +39,12 @@ variable {I : Property} {cs : List Child}
 def Property.lore (I : Property) (cs : List Child) (lasts : I.Lasts cs) (G : Group) : Lore where
   cs := cs
   In := G
+  From := .none
+  fair _ _ _ h := nomatch h
   Holds C a now s := C ∈ cs ∧ Reached C.package a s ∧ I C s now
   Ages now next := now ≤ next
   reached h := h.2.1
-  born known real args flow := ⟨known,.born real args flow,lasts.starts _ known real args flow⟩
+  born known real args flow _ := ⟨known,.born real args flow,lasts.starts _ known real args flow⟩
   later known h moves := ⟨known,.later h.2.1 moves,(lasts.lasts _ known).moves moves h.2.2⟩
   ages h more := ⟨h.1,h.2.1,(lasts.lasts _ h.1).ages h.2.2 more⟩
 
@@ -68,7 +70,7 @@ theorem Certificate.lasting (cert : Certificate cs) (lasts : I.Lasts cs)
     ∀ a C, (a,C) ∈ w.ours → G a C → ∃ s, Reached C.package a s ∧ I C s (blockTime w.state) ∧
       C.package.At asked (account a w.state) (.idle s) := by
   have ⟨met,_,rested⟩ := (past.chronicle lasts G.wide).explained (K := I.lore cs lasts G.wide) cert
-    (cert.loose rfl rfl) safe (.none j) closed.wide
+    (cert.loose rfl rfl) safe (.none j fun _ _ => rfl) closed.wide
   refine ⟨fun v m g => ?_,fun a C m g => ?_⟩
   · obtain ⟨φ,at_,holds⟩ := (met _ m (.inl g)).held
     exact ⟨φ,at_,fun s e => (holds s e).2⟩

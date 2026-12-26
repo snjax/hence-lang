@@ -1,0 +1,37 @@
+import Hence.Core.Sound.History
+
+/-! A history may begin in a world in which a contract is there already. These worlds are no beginning: other code at the
+address, a value in a slot that no field explains, a lock that is still closed, a state that breaks an invariant. -/
+namespace Hence.Core.Sound.Begin
+open Hence.Core.Open
+open World.Execution (State)
+open EVM (Bytes Hash)
+
+variable [Hash] {cs : List Child} {F : Origins} {before : List Bytes} {w : Chain} {a : World.Address} {C : Child}
+
+theorem code (there : (a,C) ∈ w.ours) (other : w.state.ledger.code a ≠ C.package.runtime) : ¬ Standing cs F before w :=
+  fun h => have ⟨_,_,_,_,at_⟩ := h.rests a C there; other at_.code
+
+theorem hidden (there : (a,C) ∈ w.ours) {k : Nat} (nobody : C.package.layout.Outside before k)
+    (some_ : (account a w.state).storage k ≠ 0) : ¬ Standing cs F before w :=
+  fun h => have ⟨_,_,_,_,at_⟩ := h.rests a C there; some_ (at_.phase.2.1.rest k nobody)
+
+theorem locked (there : (a,C) ∈ w.ours) (closed : C.package.lock (account a w.state) ≠ 0) : ¬ Standing cs F before w :=
+  fun h => have ⟨_,_,_,_,at_⟩ := h.rests a C there; closed at_.phase.1
+
+theorem broken (there : (a,C) ∈ w.ours) {S : Spec.State → Prop} (from_ : F a C = some S)
+    (bad : ∀ s, S s → ¬ Spec.Valid C.package.spec s) : ¬ Standing cs F before w := fun h => by
+  obtain ⟨T,s,e,here,at_⟩ := h.rests a C there
+  rw [from_] at e; cases e
+  exact bad s here at_.phase.2.2
+
+/-- A contract that was there does not count as created in the history: its state comes from the one it had. -/
+theorem kept {S : Spec.State → Prop} {asked : List Bytes} {log : List Deed} {v : Chain} (h : Explained asked log v F)
+    (all : Closed asked log fun _ _ => True) (from_ : F a C = some S) (there : (a,C) ∈ v.ours) :
+    ∃ s t, S s ∧ Onward C.package a s t ∧ C.package.At asked (account a v.state) (.idle t) := by
+  obtain ⟨t,since,at_⟩ := h.now _ all a C there trivial
+  rw [from_] at since
+  obtain ⟨s,here,on⟩ := since
+  exact ⟨s,t,here,on,at_⟩
+
+end Hence.Core.Sound.Begin

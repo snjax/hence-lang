@@ -82,6 +82,7 @@ theorem creates (c : Spec.Ctx) : spec.create c [] = .done ⟨.empty,[],[]⟩ := 
 /-- Any sender, any value and any world. -/
 theorem build : package.Built init 617 where
   complete := by decide
+  formed := by decide
   size := by decide
   deposit := by decide
   usual c args ok := Abi.create_encoded (by decide) (by decide) (by decide) ok c

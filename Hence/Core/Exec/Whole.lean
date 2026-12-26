@@ -49,7 +49,8 @@ theorem _root_.Hence.Core.Child.certified {cs : List Child} (each : ∀ C ∈ cs
   obtain ⟨names,related⟩ := related
   exact ⟨names,fun C m => (each C m).runtime.frames,fun C m => (each C m).built.constructor,
     fun C m => (each C m).alone,fun C m => (each C m).affordable,fun C m => (related C m).1.1.1,
-    fun C m => (each C m).wire,fun C m => (each C m).code,fun C m => (related C m).1.1.2,
+    fun C m => (each C m).wire,fun C m => (each C m).code,fun C m => (each C m).built.formed,
+    fun C m => (related C m).1.1.2,
     fun C m => (related C m).1.2,fun C m => (related C m).2,
     fun C m => let ⟨_,h⟩ := (each C m).runtime; Package.determined h.complete,
     fun C m => let ⟨_,h⟩ := (each C m).runtime; Package.confined h.complete⟩

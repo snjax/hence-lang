@@ -960,17 +960,21 @@ theorem Mined.history {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collid
       fun c D m => kept c D (old_ c D m),born⟩
     cases List.mem_singleton.mp m
 
-/-- What a certificate says about the machine itself: from any world without our contracts, for
+/-- What a certificate says about the machine itself: from any world in which our contracts `r` rest, or none is there, for
     transactions that call any contract or create one of ours. The called contracts can create
     others, if the constructors call and create nothing themselves. The contracts `s` include every
     one that any code created from the initcode of a package, except in calls that failed. This is
     not proved for a foreign constructor that makes calls, nor for a transaction that creates a
     contract of somebody else. -/
-theorem Certificate.mined {ms : List Talk} (cert : Certificate cs)
+theorem Certificate.mined {ms : List Talk} (cert : Certificate cs) {before : List Bytes} {F : Origins} {r : Ours}
+    (standing : Standing cs F before ⟨j,r⟩) (sub : ∀ b ∈ before, b ∈ asked)
     (safe : ¬ Collides H (width cs) asked) (run : Mined cs asked j k ms) :
-    ∃ l s, Explained asked l ⟨k,s⟩ ∧ Complete cs l ∧ Born cs ms s :=
-  have ⟨l,s,past,full,_,born⟩ := run.history cert safe [] fun _ _ m => absurd m List.not_mem_nil
-  ⟨l,s,cert.exact past safe,full,born⟩
+    ∃ l s, Explained asked l ⟨k,s⟩ F ∧ Complete cs l ∧ Born cs ms s ∧ ∀ c C, (c,C) ∈ r → (c,C) ∈ s :=
+  have ⟨l,s,past,full,kept,born⟩ := run.history cert safe r fun a C m => by
+    obtain ⟨_,_,_,_,at_⟩ := standing.rests a C m
+    rw [show j.ledger.code a = C.package.runtime from at_.code]
+    exact cert.code C (standing.known a C m)
+  ⟨l,s,cert.exact standing sub past safe,full,born,kept⟩
 
 end
 end Hence.Core.Open

@@ -462,6 +462,22 @@ theorem play_past (moves : Nat) : ∀ (n : Nat) (m : A.Memory) (w : Chain), Past
       change _ ≤ 30 * b.queries + burned b.log at one
       omega
 
+/-- The whole game is a history of the world that `start` returns, and knows what was hashed for that world. -/
+theorem game_past (moves turns : Nat) (start : Game Chain) :
+    Past (A.game moves turns start) (start.eval H) ∧ ∀ b ∈ start.asked H, b ∈ (A.game moves turns start).asked H := by
+  have ⟨value,same⟩ := Game.counted_run H start
+  have rest := play_past (H := H) moves turns A.first (start.eval H)
+  have asks : (A.game moves turns start).asked H = start.asked H ++ (A.play moves turns A.first (start.eval H)).asked H := by
+    rw [Adversary.game,Game.asked_bind,value,same]; dsimp only
+    rw [Game.asked_bind]; exact congrArg (_ ++ ·) (List.append_nil _)
+  refine ⟨.of (y := ((A.play moves turns A.first (start.eval H)).eval H).after [] (start.asked H).length)
+    (by rw [Adversary.game,Game.eval_bind,value]; dsimp only; rw [Game.eval_bind]; rfl) asks
+    (fun asked sub => rest.history asked fun b m => sub b (List.mem_append_right _ m)) ?_,
+    fun b m => by rw [asks]; exact List.mem_append_left _ m⟩
+  have count := rest.count
+  simp only [turn_after,List.length_append,List.nil_append]
+  omega
+
 end Adversary
 
 theorem Path.more [H : Hash] {asked asked' : List Bytes} {p q : Process} {vs : List Talk} (path : Path asked p vs q)
@@ -502,20 +518,19 @@ theorem Certificate.guarantee {cs : List Child} (cert : Certificate cs) : Guaran
   determined := cert.determined
   confined := cert.confined
   peers := cert.peers
-  exact asked _ _ _ past safe := cert.exact past safe
-  likely A moves turns queries gas few cheap domain nodup cover H := by
+  exact _ _ _ _ _ _ standing sub past safe := cert.exact standing sub past safe
+  likely A moves turns queries gas F start stands few cheap domain nodup cover H := by
     refine Pr_le (by decide) (Nat.le_trans (Nat.mul_le_mul_right _ (count_mono (Y := fun K =>
-      Collides K (width cs) ((A.game moves turns).asked K)) ?_)) (collision_count (width cs) (queries + gas/30)
-        (A.game moves turns) nodup cover (fun K => ?_) H))
+      Collides K (width cs) ((A.game moves turns start).asked K)) ?_)) (collision_count (width cs) (queries + gas/30)
+        (A.game moves turns start) nodup cover (fun K => ?_) H))
     · intro K _ bad
       refine Classical.byContradiction fun safe => bad ?_
-      exact cert.exact (H := K) ((Adversary.play_past (H := K) moves turns A.first _).history _ fun _ m => m) safe
-    · have count := (Adversary.play_past (H := K) moves turns A.first ⟨{ledger := {state := {}}},[]⟩).count
+      have ⟨past,sub⟩ := Adversary.game_past (H := K) (A := A) moves turns start
+      exact cert.exact (H := K) (stands K fun h => safe (h.mono sub)) sub (past.history _ fun _ m => m) safe
+    · have count := (Adversary.game_past (H := K) (A := A) moves turns start).1.count
       have q := few K
       have g := cheap K
       unfold Adversary.burned at count
-      change 30 * ((A.game moves turns).asked K).length ≤ 30 * ((A.game moves turns).eval K).queries +
-        (((A.game moves turns).eval K).log.map Deed.gas).sum at count
       omega
 
 theorem whole : Theorem := fun _ cert => cert.guarantee

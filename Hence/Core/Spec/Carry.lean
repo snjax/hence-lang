@@ -75,10 +75,10 @@ theorem carry {source text : String} {P : Package} {init : Bytes} {need : Nat} {
   have fulfils (x) (m : x ∈ xs) : P.spec.Fulfils x.claims := test.2 x m ▸ proved.holds x m
   refine ⟨verified,proved,test.2,fun x m _ asked j log w past safe G closed a C mem inside same => ?_,
     fun x m _ asked j log w past safe G closed v mem inside same => ?_⟩
-  · obtain ⟨s,reached,at_⟩ := (verified.guarantee.exact asked j log w past safe).now G closed a C mem inside
+  · obtain ⟨s,reached,at_⟩ := (verified.guarantee.created asked j log w past safe).now G closed a C mem inside
     subst same
     exact ⟨s,at_,(fulfils x m).reached test.1 reached⟩
-  · obtain ⟨φ,at_,reached⟩ := ((verified.guarantee.exact asked j log w past safe).visits G closed v mem inside).phase
+  · obtain ⟨φ,at_,reached⟩ := ((verified.guarantee.created asked j log w past safe).visits G closed v mem inside).phase
     subst same
     exact ⟨φ,at_,fun s e => (fulfils x m).reached test.1 (reached s e)⟩
 

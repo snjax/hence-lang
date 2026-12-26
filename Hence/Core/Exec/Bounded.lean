@@ -38,7 +38,6 @@ theorem Spec.Counts.moves (h : P.spec.Counts x) (free : P.spec.assumes = []) {no
     have meanwhile := ihm ⟨safe.1.1,safe.2.1.holds now⟩
     exact ihr _ (free.2 _ a) meanwhile.2 (safe.2.2 _ a ⟨meanwhile.1,Spec.claimed_nil⟩ (free.1 a))
 
-/-- Every state that a history reaches is within the limits. -/
 theorem Open.Reached.limits (limited : P.spec.Limited P.limits) {s : Spec.State} (h : Open.Reached P me s) :
     ∀ l ∈ P.limits, l.Holds s := by
   intro l mem
@@ -53,6 +52,26 @@ theorem Open.Reached.limits (limited : P.spec.Limited P.limits) {s : Spec.State}
     rw [show (P.spec.create c args).after [] = some (P.spec.create c args) by cases P.spec.create c args <;> rfl] at e
     rw [Option.some.inj e] at safe
     exact ⟨safe.1.1,safe.2.holds (.empty x)⟩
+  | later _ moves ih => exact counts.moves free moves ih
+
+/-- Every state that a history reaches is within the limits. -/
+theorem Open.Since.limits (limited : P.spec.Limited P.limits) {o : Open.Origin}
+    (fair : ∀ S, o = some S → ∀ s, S s → ∀ t, Open.Onward P me s t → ∀ l ∈ P.limits, l.Holds t) {s : Spec.State}
+    (h : Open.Since P me o s) : ∀ l ∈ P.limits, l.Holds s := by
+  cases o with
+  | none => exact Open.Reached.limits limited h
+  | some S => obtain ⟨t,here,on⟩ := h; exact fair S rfl t here s on
+
+/-- What a state needs so that the limits hold in it and ever after: the invariants, and for each limit the count that
+    shows it. A real contract has both if it has followed its specification since its creation. -/
+theorem Open.Onward.limits (free : P.spec.assumes = []) {s t : Spec.State} (valid : Spec.Valid P.spec s)
+    (each : ∀ l ∈ P.limits, ∃ x : Spec.Tally, P.spec.Counts x ∧ x.limit = some l ∧ x.Holds s) (h : Open.Onward P me s t) :
+    ∀ l ∈ P.limits, l.Holds t := by
+  intro l mem
+  obtain ⟨x,counts,most,now⟩ := each l mem
+  suffices Spec.Valid P.spec t ∧ x.Holds t from this.2.limit most
+  induction h with
+  | refl => exact ⟨valid,now⟩
   | later _ moves ih => exact counts.moves free moves ih
 end
 
@@ -166,8 +185,9 @@ theorem Open.Past.limits {P : Package} [Hash] {asked : List EVM.Bytes} {me : Wor
     (housed : ∀ l ∈ P.limits, P.houses l = true) (past : Open.Past P asked me j)
     (here : P.At asked (account me j) (.idle s)) : ∀ l ∈ P.limits, l.Holds s := by
   intro l mem ks fit
+  obtain ⟨_,fair,past⟩ := past
   obtain ⟨t,reached,there⟩ := past s here
   rw [Package.houses_same (housed l mem) here.phase.2.1 there.phase.2.1 here.phase.2.2 there.phase.2.2 fit]
-  exact reached.limits limited l mem ks fit
+  exact reached.limits limited fair l mem ks fit
 
 end Hence.Core

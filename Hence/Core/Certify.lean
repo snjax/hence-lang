@@ -23,7 +23,8 @@ structure VerifiedOpen (source : String) (P : Package) (init : EVM.Bytes) (need 
   source : Spec.parse source = .ok P.spec
   guarantee : Open.Guarantee (P.alone init need ++ others.map Prod.snd)
   reasons : P.Reasons skip
-  limits : ∀ me s, Open.Reached P me s → ∀ l ∈ P.limits, l.Holds s
+  limits : ∀ me o, (∀ S, o = some S → ∀ s, S s → ∀ t, Open.Onward P me s t → ∀ l ∈ P.limits, l.Holds t) →
+    ∀ s, Open.Since P me o s → ∀ l ∈ P.limits, l.Holds s
   members : ∀ x ∈ others, Spec.parse x.1 = .ok x.2.package.spec
 
 /-- The reasons to revert that a verified package leaves, for the constructor
@@ -230,7 +231,7 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   let parsed := mkIdent (spec.getId ++ `parsed)
   let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($m).source,$rest⟩)
   elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
-      $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),fun _ _ h => h.limits $(mkIdent (part.getId ++ `runtime ++ `limited)),$each⟩))
+      $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),fun _ _ fair _ h => h.limits $(mkIdent (part.getId ++ `runtime ++ `limited)) fair,$each⟩))
   liftTermElabM (audit full)
   timely name full reasons pkg
   if family.any (!·.package.libraries.isEmpty) then

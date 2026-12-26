@@ -22,16 +22,17 @@ instance (cs : List Child) : Decidable (Separate cs) := inferInstanceAs (Decidab
 `v.ours` are all of them that existed when the visit began. The contract itself is one, and by `Package.bound` its
 certified callees are others. -/
 def Elsewhere (cs : List Child) : Prop :=
-  ∀ [H : Hash] (asked : List Bytes) (j : State) (log : List Deed) (w : Chain),
-    History cs asked ⟨j,[]⟩ log w → ¬ Collides H (width cs) asked → ∀ G, Closed asked log G →
+  ∀ [H : Hash] (asked before : List Bytes) (F : Origins) (u : Chain) (log : List Deed) (w : Chain),
+    Standing cs F before u → (∀ b ∈ before, b ∈ asked) →
+    History cs asked u log w → ¬ Collides H (width cs) asked → ∀ G, Closed asked log G →
     ∀ v, .visit v ∈ log → G v.frame.owner v.contract → (v.frame.owner,v.contract) ∈ v.ours ∧
       ∀ x ∈ v.talks, ∀ t b, x.result = .called t b → ∀ L, v.contract.package.library x = some L →
         ∀ a D, (a,D) ∈ v.ours → a ≠ L.place
 
 theorem Certificate.elsewhere {cs : List Child} (cert : Certificate cs) (separate : Separate cs) : Elsewhere cs := by
-  intro H asked j log w past safe G closed v mem inside
-  have ⟨fits,_,_⟩ := (past.plain G.wide).explained (K := .plain cs G.wide) cert (cert.loose rfl rfl) safe
-    (.none j) closed.wide
+  intro H asked before F u log w standing sub past safe G closed v mem inside
+  have ⟨fits,_,_⟩ := (past.plain G.wide F standing.limits).explained (K := .plain cs G.wide F standing.limits) cert
+    (cert.loose rfl rfl) safe (standing.rested (K := .plain cs G.wide F standing.limits) cert sub safe Standing.since) closed.wide
   have ⟨mine,known,codes⟩ := (fits _ mem (.inl inside)).placed
   refine ⟨mine,fun x m t b e L look a D there same => ?_⟩
   have member : D ∈ cs := known _ there

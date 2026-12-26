@@ -85,6 +85,8 @@ end Exec
 structure Package.Built (P : Package) (init : Bytes) (need : Nat) : Prop where
   /-- Every table has a place in the storage, or an invariant determines it. -/
   complete : P.housed = true
+  /-- No two entries of the storage have the same slot, if their hashes do not collide. -/
+  formed : P.layout.WellFormed
   /-- A longer initcode is never valid. The arguments count as well. -/
   size : init.length + Abi.size P.spec.creation.inputs ≤ 49152
   deposit : EVM.Deployment.validCode P.runtime = true

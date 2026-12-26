@@ -160,7 +160,7 @@ theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime)
     · intro x m; rw [rules] at m; contradiction
   have entry : Open.Entry P asked me (blank me j) f (.idle (Spec.State.empty.update [])) :=
     ⟨own,funds,native,⟨sane.ether,sane.gas,sane.value,sane.data⟩,sized,fun n h => (by rw [clock] at h; contradiction),at_,safe,
-      fun s _ => ⟨_,born tables rules inputs outputs body me,at_⟩⟩
+      none,nofun,fun s _ => ⟨_,born tables rules inputs outputs body me,at_⟩⟩
   have installed : j.ledger.code f.codeAt = P.runtime := by rw [own.2]; exact code
   obtain ⟨q,e,left,walk,ends,ran,kept⟩ := path (asked := asked) (j := j) silent (f.gas+1) (start j f) installed own.1
     (Coverage.first silent) (Nat.lt_succ_self _)

@@ -237,12 +237,54 @@ inductive Reached (P : Package) (me : Address) : Spec.State → Prop
   | later {now : Nat} {s t : Spec.State} (past : Reached P me s) (moves : P.Moves me now none s t) :
       Reached P me t
 
+/-- Any number of transactions lead from `s` to `t`. -/
+inductive Onward (P : Package) (me : Address) (s : Spec.State) : Spec.State → Prop
+  | refl : Onward P me s s
+  | later {now : Nat} {t u : Spec.State} (past : Onward P me s t) (moves : P.Moves me now none t u) : Onward P me s u
+
+/-- Where a contract comes from. Either the history creates it, or it is there when the history begins, in one of these
+states. -/
+abbrev Origin := Option (Spec.State → Prop)
+
+/-- The states that the specification alone allows for a contract of this origin. -/
+def Since (P : Package) (me : Address) : Origin → Spec.State → Prop
+  | none, s => Reached P me s
+  | some S, s => ∃ t, S t ∧ Onward P me t s
+
+abbrev Origins := Address → Child → Origin
+
+/-- Every contract is created in the history. -/
+def Origins.none : Origins := fun _ _ => Option.none
+
+/-- A world in which a history may begin. Each contract of ours that is there rests, in a state that `F` names. If this is
+false for the real contract, then the guarantee says nothing about it. So a report has to say of each part how it is known.
+
+`before` has everything that was hashed for the entries of these states. No other hash of the past matters, see
+`Package.At.wider`. -/
+structure Standing [Hash] (cs : List Child) (F : Origins) (before : List Bytes) (w : Chain) : Prop where
+  known : ∀ a C, (a,C) ∈ w.ours → C ∈ cs
+  one : ∀ a C D, (a,C) ∈ w.ours → (a,D) ∈ w.ours → C = D
+  native : ∀ a C, (a,C) ∈ w.ours → precompile a = false
+  /-- The account has the code of the package, its storage holds this state and nothing else, the state is valid, and
+      nobody is inside the contract. -/
+  rests : ∀ a C, (a,C) ∈ w.ours → ∃ S s, F a C = some S ∧ S s ∧ C.package.At before (account a w.state) (.idle s)
+  /-- `F` names no contract that is not there. -/
+  there : ∀ a C, F a C ≠ none → (a,C) ∈ w.ours
+  /-- A package can have limits that every history keeps from the creation on, although no invariant states them. Here
+      they have to hold from this state on. `Onward.limits` says what is enough for that. -/
+  limits : ∀ a C S, F a C = some S → ∀ s, S s → ∀ t, Onward C.package a s t → ∀ l ∈ C.package.limits, l.Holds t
+
+/-- A world without a contract of ours is a beginning for every family. -/
+theorem Standing.empty [Hash] {cs : List Child} {before : List Bytes} (j : State) : Standing cs .none before ⟨j,[]⟩ :=
+  ⟨fun _ _ m => absurd m List.not_mem_nil,fun _ _ _ m => absurd m List.not_mem_nil,fun _ _ m => absurd m List.not_mem_nil,
+    fun _ _ m => absurd m List.not_mem_nil,fun _ _ h => absurd rfl h,fun _ _ _ h => nomatch h⟩
+
 /-- The contract was in a phase it can be in, and did what the specification
     says for this phase. -/
-structure Visit.Meets [Hash] (asked : List Bytes) (v : Visit) : Prop where
+structure Visit.Meets [Hash] (asked : List Bytes) (v : Visit) (F : Origins := .none) : Prop where
   exact : v.exact = true
   phase : ∃ φ, v.contract.package.At asked (account v.frame.owner v.world) φ ∧
-    ∀ s, φ = .idle s → Reached v.contract.package v.frame.owner s
+    ∀ s, φ = .idle s → Since v.contract.package v.frame.owner (F v.frame.owner v.contract) s
   acts : ∀ φ, v.contract.package.At asked (account v.frame.owner v.world) φ →
     ∃ ψ, v.contract.package.Acts asked v.world v.frame φ v.talks v.result ψ ∧
       v.contract.package.At asked (account v.frame.owner v.result.pending) ψ
@@ -250,8 +292,9 @@ structure Visit.Meets [Hash] (asked : List Bytes) (v : Visit) : Prop where
       and then give that as its reason. `acts` says the same about its libraries. -/
   fed : Fed v.frame.gas (v.contract.package.claim v.frame.data) (v.contract.package.foreign v.talks)
 
-def Deed.Meets [Hash] (asked : List Bytes) : Deed → Prop
-  | .visit v => v.Meets asked
+def Deed.Meets [Hash] (asked : List Bytes) (d : Deed) (F : Origins := .none) : Prop :=
+  match d with
+  | .visit v => v.Meets asked F
   | .birth C o r => ∃ b, r = some b ∧ C.package.Begins C.init asked C.need o b ∧
       ((C.package.initcode C.init o).length ≤ 49152 → o.intrinsic (C.package.initcode C.init o) + C.need ≤ o.gas → C.package.Settles C.init asked o b)
   | .child C data value v => C.package.Raised asked C.need data value v (v.reply (.create "" [] [] 0)) ∧
@@ -289,11 +332,12 @@ def Closed [Hash] (asked : List Bytes) (log : List Deed) (G : Group) : Prop :=
   ∀ v, .visit v ∈ log → G v.frame.owner v.contract → v.Bound asked G
 
 /-- The specifications explain all creations. For every closed group they explain what its contracts
-    did and in which state they are now, whatever happened to contracts outside of the group. -/
-structure Explained [Hash] (asked : List Bytes) (log : List Deed) (w : Chain) : Prop where
-  births : ∀ d ∈ log, (∀ v, d ≠ .visit v) → d.Meets asked
-  visits : ∀ G, Closed asked log G → ∀ v, .visit v ∈ log → G v.frame.owner v.contract → v.Meets asked
-  now : ∀ G, Closed asked log G → ∀ a C, (a,C) ∈ w.ours → G a C → ∃ s, Reached C.package a s ∧
+    did and in which state they are now, whatever happened to contracts outside of the group. `F` says which
+    of them were there when the history began, and in which states. -/
+structure Explained [Hash] (asked : List Bytes) (log : List Deed) (w : Chain) (F : Origins := .none) : Prop where
+  births : ∀ d ∈ log, (∀ v, d ≠ .visit v) → d.Meets asked F
+  visits : ∀ G, Closed asked log G → ∀ v, .visit v ∈ log → G v.frame.owner v.contract → v.Meets asked F
+  now : ∀ G, Closed asked log G → ∀ a C, (a,C) ∈ w.ours → G a C → ∃ s, Since C.package a (F a C) s ∧
     C.package.At asked (account a w.state) (.idle s)
 
 /-! ### The adversary
@@ -432,9 +476,11 @@ noncomputable def play (moves : Nat) : Nat → A.Memory → Chain → Game A.Tur
     | some k => (A.others moves m false ⟨k,w.ours⟩).bind fun b =>
       (play moves n b.memory ⟨b.state,b.ours⟩).bind fun y => .done (y.after b.log (q + b.queries))
 
-/-- At first none of our contracts exists. The first transaction starts in
-    any world. -/
-noncomputable def game (moves turns : Nat) : Game A.Turn := A.play moves turns A.first ⟨{ledger := {state := {}}},[]⟩
+/-- The beginning is the first move. It may ask for hashes, since the storage of a contract that is there already was
+    written with them, and these questions count like all others. In the usual beginning none of our contracts exists. The
+    first transaction starts in any world. -/
+noncomputable def game (moves turns : Nat) (start : Game Chain := .done ⟨{ledger := {state := {}}},[]⟩) : Game A.Turn :=
+  start.counted.bind fun (w,q) => (A.play moves turns A.first w).bind fun y => .done (y.after [] q)
 
 end Adversary
 
@@ -479,9 +525,11 @@ structure Fair (me : Address) (R : Rules) (t : Call) (b : Outcome) : Prop where
 def Fairly (me : Address) (R : Rules) (vs : List Talk) : Prop :=
   ∀ v ∈ vs, ∀ t b, v.result = .called t b → Fair me R t b
 
-/-- If the contract rests, its storage holds a state that the specification reaches. -/
+/-- If the contract rests, its storage holds a state that the specification reaches, from the creation or from a state
+    after which the limits hold. -/
 def Past (P : Package) [Hash] (asked : List Bytes) (me : Address) (j : State) : Prop :=
-  ∀ s, P.At asked (account me j) (.idle s) → ∃ t, Reached P me t ∧ P.At asked (account me j) (.idle t)
+  ∃ o : Origin, (∀ S, o = some S → ∀ s, S s → ∀ t, Onward P me s t → ∀ l ∈ P.limits, l.Holds t) ∧
+    ∀ s, P.At asked (account me j) (.idle s) → ∃ t, Since P me o t ∧ P.At asked (account me j) (.idle t)
 
 /-- One entry of an own frame. -/
 structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j : State) (f : Frame)
@@ -552,6 +600,8 @@ structure Certificate (cs : List Child) : Prop where
   endowed : ∀ C ∈ cs, C.package.Endowed C.init C.need cs
   wire : ∀ C ∈ cs, Abi.static C.package.spec = true
   code : ∀ C ∈ cs, C.package.runtime ≠ []
+  /-- No two entries of a storage have the same slot, if their hashes do not collide. -/
+  formed : ∀ C ∈ cs, C.package.layout.WellFormed
   /-- Whatever they create belongs to the family. -/
   children : ∀ C ∈ cs, ∀ x ∈ C.package.children, ∃ D ∈ cs, (D.name,D.init) = x
   /-- Every callee that a proof relies on belongs to the family, with this specification. -/
@@ -577,20 +627,29 @@ structure Guarantee (cs : List Child) : Prop where
   determined : ∀ C ∈ cs, C.package.Determined
   /-- No storage changes but that of the entries that the specification changes. See `Visit.Spares` for one call. -/
   confined : ∀ C ∈ cs, C.package.Confined
-  /-- Every history is explained, if no two of the hashed inputs collide. This holds at the end of
-      each transaction. A callee that is replaced later changes nothing about the time before. -/
-  exact : ∀ [H : Hash] (asked : List Bytes) (j : State) (log : List Deed) (w : Chain),
-    History cs asked ⟨j,[]⟩ log w → ¬ Collides H (width cs) asked → Explained asked log w
+  /-- Every history is explained, if no two of the hashed inputs collide. It may begin in any world `v` in which each of our
+      contracts that is there rests in a state of `F`. If none is there, this is no condition, see `Standing.empty`.
+      The claim holds at the end of each transaction. A callee that is replaced later changes nothing about the time before. -/
+  exact : ∀ [H : Hash] (asked before : List Bytes) (F : Origins) (v : Chain) (log : List Deed) (w : Chain),
+    Standing cs F before v → (∀ b ∈ before, b ∈ asked) →
+    History cs asked v log w → ¬ Collides H (width cs) asked → Explained asked log w F
   /-- For a random hash, an adversary with `queries` hashes that makes our
-      contracts burn `gas` gas almost never sees anything else. -/
-  likely : ∀ (A : Adversary cs) (moves turns queries gas : Nat),
-    (∀ H, ((A.game moves turns).eval H).queries ≤ queries) →
-    (∀ H, (((A.game moves turns).eval H).log.map Deed.gas).sum ≤ gas) →
-    ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.game moves turns).asked H, p ∈ domain) →
+      contracts burn `gas` gas almost never sees anything else. The hashes that `start` needs count among the `queries`.
+      Two entries whose hashes collide cannot both be stored, so for such a hash `start` may be anything. -/
+  likely : ∀ (A : Adversary cs) (moves turns queries gas : Nat) (F : Origins) (start : Game Chain),
+    (∀ H : Hash, ¬ Collides H (width cs) (start.asked H) → Standing cs F (start.asked H) (start.eval H)) →
+    (∀ H, ((A.game moves turns start).eval H).queries ≤ queries) →
+    (∀ H, (((A.game moves turns start).eval H).log.map Deed.gas).sum ≤ gas) →
+    ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.game moves turns start).asked H, p ∈ domain) →
     ∀ H, Pr domain H (fun K =>
-        let end_ := (A.game moves turns).eval K
-        ¬ @Explained K ((A.game moves turns).asked K) end_.log ⟨end_.state,end_.ours⟩) ≤
+        let end_ := (A.game moves turns start).eval K
+        ¬ @Explained K ((A.game moves turns start).asked K) end_.log ⟨end_.state,end_.ours⟩ F) ≤
       (((queries + gas/30) * (queries + gas/30 - 1) * 2^width cs : Nat) : Rat) / (2^256 : Nat)
+
+/-- The history of contracts that are all created in it. -/
+theorem Guarantee.created {cs : List Child} (h : Guarantee cs) [H : Hash] (asked : List Bytes) (j : State) (log : List Deed)
+    (w : Chain) (past : History cs asked ⟨j,[]⟩ log w) (safe : ¬ Collides H (width cs) asked) : Explained asked log w :=
+  h.exact asked [] .none _ log w (.empty j) (fun _ m => absurd m List.not_mem_nil) past safe
 
 /-- `whole` in `Likely.lean` proves it. -/
 def Theorem : Prop := ∀ cs, Certificate cs → Guarantee cs
