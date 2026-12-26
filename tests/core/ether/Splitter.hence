@@ -24,15 +24,17 @@ contract Splitter {
 
   external withdraw() {
     let me = Partner(caller)
-    require me.due > 0
+    let due = me.due
+    require due > 0
     me.due = 0
     dues = ?
-    send(caller, me.due)
+    send(caller, due)
   }
 
   external collect() {
     require caller == owner
+    let amount = fees
     fees = 0
-    send(owner, fees)
+    send(owner, amount)
   }
 }

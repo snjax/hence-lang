@@ -51,7 +51,7 @@ from core_mutants import encoded
 LEFT_OUT = {f"{x}.hence" for x in (
     "examples/core/properties/ShareLedger", "examples/core/properties/Allocation", "examples/core/tokens/FixedToken", "examples/core/tokens/TokenABI",
     "tests/core/unseen/DeadlineEscrow",
-    "tests/core/unseen/MultiSig", "tests/core/unseen/earlier/NextD", "tests/core/unseen/Raffle", "tests/core/unseen/WrappedEther",
+    "tests/core/unseen/MultiSig", "tests/core/unseen/earlier/NextD", "tests/core/unseen/Raffle",
     "tests/core/unseen/third/Council", "tests/core/unseen/third/Safes", "tests/core/unseen/causes/CreatedAtOnce",
     "tests/core/unseen/causes/FeeOnQuotient")}
 # Methods without an example in sources that cannot say so in their first line.

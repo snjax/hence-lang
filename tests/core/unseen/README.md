@@ -45,7 +45,7 @@ Written later on the same day from the guide alone, where the engine had needed 
 
 What the language could not say:
 
-- `invariant supply <= self.balance` in WrappedEther and DeadlineEscrow: an invariant cannot speak about the ether of the contract.
+- `invariant supply <= self.balance` in WrappedEther and DeadlineEscrow: an invariant cannot speak about the ether of the contract. Now it can, and `WrappedEther.hence` is verified as it was first written.
 - `hash(secret)` in Raffle: there is no hash function.
 - `view payments = Payment` in MultiSig: a view cannot return a whole record.
 

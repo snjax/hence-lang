@@ -45,8 +45,7 @@
   "result": "verified"
  },
  "WrappedEther.hence": {
-  "result": "refused",
-  "reason": "source"
+  "result": "verified"
  },
  "YieldVault.hence": {
   "result": "verified"

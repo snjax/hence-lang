@@ -20,10 +20,12 @@ import core_solvers
 UNSEEN = HERE.parent / "unseen"
 BACKED = "sum(Holder.balance) <= self.balance"
 LINE = "  external payable put() { held += paid }\n"
-# The contract, and what its ether covers.
+# The source as it was first written numbers its deals with a line that the reader refuses. See unseen/adapted.
+NUMBERED = [("    count += 1\n", "    let before = count\n    count += 1\n"), ("Opened(count,", "Opened(before,"), ("return count\n", "return before\n")]
+# The contract, what its ether covers, and replacements.
 RIGHT = {
     "WrappedEther": (UNSEEN, "supply <= self.balance"),
-    "DeadlineEscrow": (UNSEEN, "held <= self.balance"),
+    "DeadlineEscrow": (UNSEEN, "held <= self.balance", NUMBERED),
     "Backed": (HERE, BACKED),
     "Auction": (HERE, "refunds + (if settled then 0 else highest) <= self.balance"),
     "Splitter": (HERE, "dues + fees <= self.balance"),
@@ -75,8 +77,9 @@ WRONG = {
 
 def source(name):
     contract, changes = (name, []) if name in RIGHT else WRONG[name][:2]
-    text = (RIGHT[contract][0] / f"{contract}.hence").read_text()
-    for old, new in changes:
+    folder, _, *more = RIGHT[contract]
+    text = (folder / f"{contract}.hence").read_text()
+    for old, new in [*sum(more, []), *changes]:
         assert text.count(old) == 1, (name, old)
         text = text.replace(old, new)
     return contract, text
