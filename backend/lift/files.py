@@ -265,7 +265,7 @@ def seat(proxy):
 
 def entries(lifted, spec, link, slot=None):
     """The layout and the place of each table of the specification. SLOT is where a proxy in front of the code has the address."""
-    given, rows, places, seen = link.get("tables", {}), [], {}, {}
+    given, rows, places, seen, behind = link.get("tables", {}), [], {}, {}, []
     # A view of the specification that shows a table shows the same one in the code.
     views = {}
     for m in spec["methods"]:
@@ -314,9 +314,9 @@ def entries(lifted, spec, link, slot=None):
             # Only Vyper has the first word of a text in the slot behind its length. An ABI calls both `string`.
             apart = any(y["name"] == f"{x['name']}_words" and "row" in y["steps"][-1] for y in lifted["tables"])
             if x["type"] in ("string", "bytes") and not apart:
-                if t["value"][1] > 31:
-                    raise Unlinked(f"{name}: a text of up to {t['value'][1]} bytes. The checker knows the form of Solidity for up to 31 bytes, String[31]")
                 places[name] = put(x["offset"], part="head")
+                if t["value"][1] > 31:      # the words of a longer one stand behind the hash of its slot
+                    behind.append((name, x, (t["value"][1]+31)//32))
             else:       # Vyper keeps the length and then the words
                 places[f"{name}.length"] = put(x["offset"])
                 places |= {f"{name}.{i}": put(x["offset"]+1+i) for i in range((t["value"][1]+31)//32)}
@@ -332,6 +332,11 @@ def entries(lifted, spec, link, slot=None):
                 if "entry" in p and rows[p["entry"]] is r:
                     p["field"] = r["offsets"][p["field"]]
             out.append({"root": named(r["root"]), "steps": r["steps"], "fields": fields})
+    for name, x, size in behind:
+        at = x["steps"] + [{"field": x["offset"]}] if x["steps"] and x["offset"] else x["steps"]
+        root = x["root"] if x["steps"] else x["root"]+x["offset"]
+        places[f"{name}.words"] = {"entry": len(out), "field": 0, "part": "long"}
+        out.append({"root": named(root), "steps": at + [{"list": 1, "size": size}], "fields": 1})
     return {"entries": out, "tagBytes": 32, "fieldBits": 0}, places
 
 
