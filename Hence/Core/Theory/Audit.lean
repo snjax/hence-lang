@@ -418,24 +418,28 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
     -- What `gain` does not see of the tokens that the statement speaks of.
     let words := says.toList.filter fun m => !isMine m && (granted env (mkConst m)).any (·.startsWith "tokens are honest")
     let texts := info.type :: says.toList.filterMap fun m => if isMine m then (env.find? m).bind (·.value? (allowOpaque := true)) else none
-    let (tokens,anyToken) := gainTokens words.contains isMine texts
-    let mut unseen := #[]
-    if anyToken || !tokens.isEmpty then
+    let tokens := gainTokens words.contains isMine texts
+    -- `kind` is the constructor of `Gap`, or `me` for a gain at the address of the contract itself. `token` is null if no field gives it.
+    let mut missed := tokens.own.toArray.map fun spec =>
+      Json.mkObj [("spec",toString spec),("token",.null),("kind","me"),("within",.null),("line",.null),("method",.null),("field",.null)]
+    if tokens.any || tokens.known || !tokens.fields.isEmpty then
       for (spec,source) in sources do
         unless about.contains spec do continue
         let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | throwError "{source} is not a text"
         let .ok p := Spec.parse text | throwError "{source} cannot be read"
-        for u in uncounted p do
-          let named := fun f => spec.getPrefix ++ `State ++ fieldName f
-          let same := anyToken || match u.field with
-            | none => true
-            | some f => tokens.contains (named f)
-          -- Another field can hold the same token, unless the source excludes it.
-          let others := if same then [] else tokens.filter fun t =>
-            !(p.tables.any fun g => named g.name == t && u.field.any (apart p · g.name))
-          if same || !others.isEmpty then
-            unseen := unseen.push <| Json.mkObj [("spec",toString spec),("within",u.within),("line",u.line),("method",u.method),("field",toJson u.field),
-              ("others",toJson (others.map (·.getString!)))]
+        let mine := (p.tables.map (·.name)).filter fun f => tokens.fields.contains (spec.getPrefix ++ `State ++ fieldName f)
+        -- A token that no field of this contract names can be any of those that it calls. If nothing is known of it, it can be the contract itself.
+        let found := mine.flatMap (fun t => (Spec.gaps p t).map (t,·)) ++
+          (if tokens.any || tokens.known || mine.isEmpty then (Spec.gaps p "").map ("",·) else []) ++
+          (if tokens.any then (Spec.offered p).map ("",·) else [])
+        for (token,x) in found.eraseDups do
+          let (kind,method,field) := match x.gap with
+            | .call m f => ("call",some m,f)
+            | .changes => ("changes",none,none)
+            | .itself m => ("itself",some m,none)
+            | .offers m => ("offers",some m,none)
+          missed := missed.push <| Json.mkObj [("spec",toString spec),("token",if token.isEmpty then .null else toJson token),("kind",kind),
+            ("within",x.within),("line",x.line),("method",toJson method),("field",toJson field)]
     -- A definition of the user can have a name that looks like one of the engine, and it can say anything.
     let own := says.toArray.filter fun m => isMine m && !m.isInternalDetail && !(sources.any fun (spec,_) => belongs spec m) && match env.find? m with
       | some (.defnInfo _) | some (.inductInfo _) | some (.opaqueInfo _) | some (.axiomInfo _) => true
@@ -465,7 +469,7 @@ def report (files : Files) (results : List Name) (certificate : Option Name) : M
       | .app (.const ``Spec.Sure _) (.const spec _) => if sources.any (·.1 == spec) then toJson (toString spec) else .null
       | _ => .null
     let row : List (String × Json) := [("sure",sure),("name",toString (files.user n)),("module",toString module),
-      ("ready",ready),("granted",toJson (granted env info.type)),("unseen",.arr unseen),
+      ("ready",ready),("granted",toJson (granted env info.type)),("gaps",.arr missed),
       ("statement",statement.pretty 110),("open",open_),("refuted",refuted),("together",together),("waits",.arr waits.toArray),("uses",.arr own.toArray),("about",toJson (about.map toString)),
       ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
       ("axioms",.arr (other.map fun (a,why,type) => .mkObj [("name",toString a),("why",why),("statement",type)]))]

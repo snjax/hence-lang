@@ -1,0 +1,9 @@
+// Anybody can write units into his own account.
+// `∀ h : Life Shares.spec, ∀ G : Group, h.gain G h.me ≤ 0` holds by the word: its own units are no request to another contract.
+contract Shares {
+  entity Holder(account: address) { units: UInt }
+  state total: UInt
+  invariant sum(Holder.units) == total
+  external mint(amount: UInt) { Holder(caller).units += amount  total += amount }
+  external transfer(to: Holder, amount: UInt) { Holder(caller).units -= amount  to.units += amount }
+}

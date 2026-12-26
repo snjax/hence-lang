@@ -254,7 +254,7 @@ inductive Gap where
   | changes
   /-- The contract can call itself here, and this call counts as one of the others. -/
   | itself (method : String)
-  /-- The contract offers this method of a token itself, so it can be its own token. -/
+  /-- The contract offers this method of a token itself, so it can be the token in its own field. -/
   | offers (method : String)
   deriving Repr, DecidableEq
 
@@ -297,9 +297,14 @@ def Body.gaps (token : String) (far : String → Bool) : Body → List (Nat × G
 /-- The transfers of a token. -/
 def transfers : List String := ["transfer(address,uint256)","transferFrom(address,address,uint256)"]
 
-/-- **All that `gain` can miss at the token in this field.** The report has a condition for each place, and none means that nothing is missed. -/
+/-- The transfers that the contract offers. What people move there is no request, so `gain` does not count it. -/
+def offered (p : Core.Spec) : List Gap.Place := (p.methods.filter fun m => transfers.contains m.canonical).map fun m => ⟨m.name,m.line,.offers m.name⟩
+
+/-- **All that `gain` can miss at the token in this field.** The report has a condition for each place, and none means that nothing is missed.
+    A contract that offers transfers can be the token in its own field, even if it never calls it: then everybody gains by a direct
+    `transfer`, and `gain` is 0. Without a field, `""`, nothing says that the contract knows the token, and this does not count. -/
 def gaps (p : Core.Spec) (token : String) : List Gap.Place :=
-  (p.methods.filter fun m => transfers.contains m.canonical).map (fun m => ⟨m.name,m.line,.offers m.name⟩) ++
+  (if token.isEmpty then [] else offered p) ++
   ((p.methods ++ p.receive.toList).flatMap fun m => (m.body.gaps token (fieldsDiffer p token)).map fun (n,g) => ⟨m.name,n,g⟩).eraseDups
 
 /-- A call at a field that never holds the token. -/
@@ -502,7 +507,9 @@ theorem gain_counts (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).
       rw [none_] at there
       exact absurd there List.not_mem_nil
 
-/-- **Where the report has no condition, nothing is missed.** `token` is the field with the token, and it still holds this address. -/
+/-- **Where the report has no condition, nothing is missed.** `token` is the field with the token, and it still holds this address.
+    `ne` says that the contract is not its own token. This is exactly the condition `Gap.offers`, which the report has if the contract
+    offers transfers. If it offers none, it cannot be such a token. -/
 theorem gain_without_gaps (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).State → Address → Nat} {used : List String} (law : Transfers (p j) balance used)
     (some_ : h.me j ≠ Spec.ether) (list : countsAll (p i) used = true) {token : String} (none_ : gaps (p i) token = [])
     (now : (h.life i).first.state token [] = h.me j) (G : Group) :

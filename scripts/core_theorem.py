@@ -487,20 +487,37 @@ def unknown(project, module, texts):
 
 
 def unseen(project, r):
-    """The calls at a token that `h.gain` counts as 0, as conditions: those at the token of the statement, and those at another field that
-    can hold the same token."""
-    same, others = {}, {}
-    for x in r["unseen"]:
-        contract = contract_of(project, r["module"], x["spec"])
-        call = f"{contract}.{x['within']} calls {x['field'] or 'a token'}.{x['method']} in {line_places(project, project.modules[r['module']])(contract, x['line'])}"
-        if x["others"]:
-            for y in x["others"]:
-                others.setdefault((y, x["field"]), {})[call] = None
+    """What `h.gain` can miss at the tokens of the statement, as conditions. The kinds are those of `Gap` in Counted.lean, and an unknown
+    one is an error."""
+    found = {}
+    for x in r["gaps"]:
+        contract, token, field, method = contract_of(project, r["module"], x["spec"]), x["token"], x["field"], x["method"]
+        if x["kind"] == "me":
+            found.setdefault(f"h.gain counts the units of {contract} itself", {})["It counts calls to other contracts only, so it is always 0 at h.me. "
+                f"Use the fields of {contract}, such as h.now and h.start"] = None
+            continue
+        line = line_places(project, project.modules[r["module"]])(contract, x["line"])
+        at = f"{field}.{method}" if field else f"{method} at an address that no field names"
+        here = f"{contract}.{x['within']}"
+        if x["kind"] == "call" and token and field and field != token:
+            says, why = f"{token} and {field} are different tokens", (f"{here} calls {at} in {line}, and h.gain does not count that. The source excludes "
+                f"that they are the same if an invariant says {token} != {field} and only the constructor sets them")
+        elif x["kind"] == "call" and method == "transferFrom":
+            says, why = "the last argument of transferFrom is an amount", (f"{here} calls {at} in {line}. The interface declares no result there, so it "
+                "can also be a token such as an NFT, where this is a number and no amount")
+        elif x["kind"] == "call":
+            says, why = UNSEEN, f"{here} calls {at} in {line}"
+        elif x["kind"] == "changes":
+            says, why = f"{token} holds the same token in the whole history", f"{here} writes it in {line}, and h.gain counts one token only"
+        elif x["kind"] == "itself":
+            says, why = "a call of the contract to itself does not count as one of the others", (f"{here} can call {method} of the contract itself in {line}, "
+                "and h.others counts this call")
+        elif x["kind"] == "offers":
+            says, why = f"{token or 'the token'} is not {contract} itself", f"{contract} offers {method} in {line}, and h.gain does not count what moves there without a call to another contract"
         else:
-            same[call] = None
-    found = [f"{UNSEEN}: {'; '.join(same)}"] if same else []
-    return found + [f"{y} and {field} are different tokens. {'; '.join(calls)}, and h.gain counts 0 for that. The source excludes that they are the same "
-                    f"if an invariant says {y} != {field} and only the constructor sets them" for (y, field), calls in others.items()]
+            raise RuntimeError(f"no sentence for {x}")
+        found.setdefault(says, {})[why] = None
+    return [f"{says}{': ' if says == UNSEEN else '. '}{'; '.join(whys) if says == UNSEEN else '. '.join(whys)}" for says, whys in found.items()]
 
 
 def shares(jobs):

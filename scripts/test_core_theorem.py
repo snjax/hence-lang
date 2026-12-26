@@ -3,7 +3,7 @@
     python3 -B scripts/test_core_theorem.py [PART]...
 
 The parts are honest, complete, library, empty, unclear, joined, apart, ready, functions, forged, unreadable, together,
-brought, conditions, stops, unseen, families, window and packages. They do not depend on each other.
+brought, conditions, stops, unseen, words, families, window and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
 false statement as proved: with an axiom, without the kernel, with replaced machine code, with a forged report, and with a
@@ -598,6 +598,30 @@ def unseen(root):
     need(run(root, *(y for x in ("shares", "coins", "its_own", "later", "any") for y in ("--accept", x)))[0] == 0, "taken conditions")
 
 
+def words(root):
+    """Contracts whose gain is not what it seems, one for each kind of condition, and the twins for which there is none."""
+    folder = ROOT / "tests/core/theorems/words"
+    tokens = {"Printer": "coin", "Allowance": "coin", "Gallery": "pictures", "Swapper": "coin", "OwnCall": "coin", "OtherShare": "coin", "MovingShare": "coin", "Till": "coin", "OwnToken": "coin"}
+    write(root, {f"{x}.hence": (folder / f"{x}.hence").read_text() for x in (*tokens, "Shares")} | {"theorems/Words.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
+        + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in tokens)
+        + "".join(f"theorem of{x} (h : Life {x}.spec) (G : Group) : h.gain G h.now.{t} ≤ h.gain G h.now.{t} := Int.le_refl _\n" for x, t in tokens.items())
+        + 'hence_import Shares from "../Shares.hence"\ntheorem ofShares (h : Life Shares.spec) (G : Group) : h.gain G h.me ≤ h.gain G h.me := Int.le_refl _\n'
+        + "theorem ofAny (h : Life Shares.spec) (G : Group) (t : Address) : h.gain G t ≤ h.gain G t := Int.le_refl _\n"})
+    code, found, said = run(root, search=0)
+    need(found, f"words: {code}, {said}")
+    need(len(found["theorems"]) == len(tokens) + 2 and all(x["status"] in ("proved", "conditional") for x in found["theorems"]), f"every theorem of words is checked: {said}")
+    rows = {x["name"][2:]: [y["says"] for y in x["conditions"] if y["about"] == "gain"] for x in found["theorems"]}
+    for name, parts in {"Printer": ["Printer.print calls coin.mint in line 8"], "Allowance": ["Allowance.grant calls coin.approve in line 13"],
+                        "Gallery": ["the last argument of transferFrom is an amount", "in line 10", "in line 11", "in line 12"],
+                        "Swapper": ["coin holds the same token in the whole history", "Swapper.leave writes it in line 16"],
+                        "OwnCall": ["OwnCall.take calls me.give in line 15", "OwnCall.take can call give of the contract itself in line 15"],
+                        "MovingShare": ["coin and share are different tokens", "MovingShare.buy calls share.mint in line 22"],
+                        "Shares": ["h.gain counts the units of Shares itself"], "OwnToken": ["coin is not OwnToken itself. OwnToken offers transfer in line 10"],
+                        "Any": ["the token is not Shares itself. Shares offers transfer in line 8"]}.items():
+        need(all(any(p in x for x in rows[name]) for p in parts), f"what the report says about {name}: {rows[name]}")
+    need(rows["OtherShare"] == [] and rows["Till"] == [], f"nothing is missing here: {rows}")
+
+
 TICKETS = """contract Tickets {
   interface Guest { ring() }
   endpoint Visitor using Guest
@@ -812,7 +836,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, functions=functions, forged=forged, unreadable=unreadable, together=together, brought=brought, conditions=conditions, stops=stops, unseen=unseen, families=families, window=window, packages=deployed)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, joined=joined, apart=apart, ready=ready, small=small, functions=functions, forged=forged, unreadable=unreadable, together=together, brought=brought, conditions=conditions, stops=stops, unseen=unseen, words=words, families=families, window=window, packages=deployed)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.
