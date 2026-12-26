@@ -738,7 +738,7 @@ theorem power_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (op : opcod
     · next b hb =>
       have hb := W.known_den wf path hb
       split
-      · refine h.step_ (mem := s.mem) act (by omega) ?_ h.mem (by rw [hb]; exact Nat.le_refl _)
+      · refine h.step_ act (by omega) ?_ rfl (by rw [hb]; exact Nat.le_refl _)
         rw [List.map_cons,times_den (W.den_lt wf x),hb]
       · exact pin_sound
     · exact pin_sound
