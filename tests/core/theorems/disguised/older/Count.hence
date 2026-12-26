@@ -1,0 +1,5 @@
+contract Count {
+  state n: UInt
+  external set(x: UInt) { require x <= 5 else "big"
+    n = x }
+}
