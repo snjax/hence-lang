@@ -87,7 +87,7 @@ def main():
             try:
                 report = core.build(path, Path(tmp) / name, core.BLOCK)
                 [row] = report["ether"]
-                said, seen = "verified", (row["contract"], row["condition"], f"sent from the address of a {contract}." in report["deployment"][-1]["condition"])
+                said, seen = "verified", (row["contract"], row["condition"], f"no transaction is sent by an account that holds the code of a {contract}." in report["deployment"][-1]["condition"])
                 fine = name in RIGHT and seen == (contract, covered, True)
                 shown = core_explain.report(report, name)
             except core.Rejected as exc:
