@@ -78,8 +78,32 @@ contract Savings {
 
 - **`nondecreasing(…)` is the promise to the holders:** no call, by anybody, makes a share worth less. The manager's fee is paid in new shares, and it takes from the gain only.
 - **Everything is rounded against the one who calls.** `minted` and `amount` are rounded down. If one of them were rounded up, the others would pay for it, and Hence would refuse the contract.
-- **`VIRTUAL`** is there for the first deposit. Without it the first holder could raise the price of a share by a gift, so that the next depositor loses a part by rounding. More about this attack stands in [the language](../core-language.md#a-vault).
+- **An empty vault has a price as well.** `(assets + 1) / (supply + VIRTUAL)` always has a value, as if one unit of the token and `VIRTUAL` shares were there from the beginning. They belong to nobody. The same formula stands in `deposit`, in `redeem`, in the fee and in the rule. `supply` can become `VIRTUAL` times as large as `assets`, and so its limit is larger too.
+- **A share is only a millionth of a unit at the start.** So show six more decimals than the token has.
 - **The rule does not limit the fee to a tenth.** A fee that takes all of the gain keeps the price as well. The tenth stands only in the line that computes `fee`, so read this line yourself.
+
+### Why a million shares that nobody owns
+
+Whoever holds the first shares can raise their price with a gift. A deposit is rounded down to whole shares, so the next depositor loses up to almost the price of one share, and a part of that goes to the one who gave. This is the inflation attack.
+
+With `VIRTUAL = 1` it pays. All amounts are in the smallest unit of the token:
+
+| Step | Shares |
+| --- | --- |
+| The attacker deposits 6 | 6 |
+| The attacker calls `gain(1)` | the fee is rounded to 0 |
+| Two others deposit 2 each | 1 each, worth 1.33 |
+| The attacker redeems 6 shares | gets 8 and has paid 7 |
+
+With `VIRTUAL = 10^6` the attacker gets 6 back in the same steps. The shares are so small that there is hardly anything to round away.
+
+**No certificate excludes this attack.** The vault with one virtual share verifies too, because it does what its file says, and no call makes a share worth less. What helps is to know the attack.
+
+A least number of shares as an argument of `deposit` protects against a price that changes while the transaction waits. It does not help somebody who asks the vault for the number only after the gift.
+
+### What the vault believes
+
+The vault counts `amount` after the token has answered `true`, and does not ask for its own balance. A token that keeps a fee, or changes balances by itself, can leave it with less than `assets`. The certificate promises nothing about the token, unless the endpoint is [`certified`](../reference/calls.md).
 
 ## Rewards for stakers
 
