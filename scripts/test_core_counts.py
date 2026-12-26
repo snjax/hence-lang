@@ -45,7 +45,7 @@ class Model(unittest.TestCase):
 
     def test_one_opcode(self):
         ends = ["returned"] * 9 + ["unsupported"]
-        for accepted, count in (test_model.INSIDE, 0), (test_model.INSIDE - {0x09}, 1), (test_model.INSIDE | {0x0a}, 1):
+        for accepted, count in (test_model.INSIDE, 0), (test_model.INSIDE - {0x09}, 1), (test_model.INSIDE | {0xff}, 1):       # MULMOD, SELFDESTRUCT
             self.assertEqual(len(printed(test_model.little, ends, accepted)[0]), count)
 
 
