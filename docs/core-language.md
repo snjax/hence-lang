@@ -124,7 +124,7 @@ The JSON report has the list under `readings`, and `hence prove` prints the read
 
 ### Names
 
-These words cannot be names: `let`, `require`, `if`, `then`, `else`, `return`, `emit`, `send`, `call`, `create`, `each`, `in`, `where`, `external`, `view`, `payable`, `constructor`, `transition`, `function`, `curve`, `state`, `entity`, `relation`, `endpoint`, `interface`, `enum`, `const`, `event`, `error`, `invariant`, `receive`, `contract`, `abi`, `during`, `true`, `false`, `zero`, `self`, `msg`, `block`.
+These words cannot be names: `let`, `require`, `if`, `then`, `else`, `return`, `emit`, `send`, `call`, `create`, `each`, `in`, `where`, `external`, `view`, `payable`, `constructor`, `transition`, `function`, `curve`, `state`, `entity`, `relation`, `endpoint`, `interface`, `enum`, `const`, `event`, `error`, `invariant`, `receive`, `contract`, `abi`, `during`, `except`, `indexed`, `true`, `false`, `zero`, `self`, `msg`, `block`.
 
 Every other word is free, also `value`, `from`, `to` and `paid`, with two exceptions: a declaration cannot be called `sum` or `nondecreasing`, and a transition cannot be called `value`, `from`, `to` or `of`, because these words can continue the statement before it.
 

@@ -53,10 +53,11 @@ These words belong to the language and cannot be names:
 | `call`, `create`, `during`, `endpoint`, `interface`, `send` | [Calls to other contracts](calls.md) |
 | `const`, `curve`, `function`, `if`, `then`, `else`, `in`, `self`, `true`, `false`, `zero` | [Expressions](expressions.md) |
 | `constructor`, `contract`, `entity`, `relation`, `state` | [Contracts and state](state.md) |
+| `except` | [Contracts and state](state.md#take-over-another-contract) and [Upgrades](upgrades.md) |
 | `each` | [Methods](methods.md#repeat-for-a-finite-set) and [Invariants](invariants.md) |
 | `emit`, `external`, `let`, `payable`, `receive`, `require`, `return`, `transition`, `view`, `where` | [Methods](methods.md) |
 | `enum` | [Types](types.md) |
-| `error`, `event` | [ABI](abi.md) |
+| `error`, `event`, `indexed` | [ABI](abi.md) |
 | `invariant` | [Invariants](invariants.md) |
 
 These words have a meaning in one place, and are free as names everywhere else:
@@ -64,13 +65,12 @@ These words have a meaning in one place, and are free as names everywhere else:
 | Word | Where it has a meaning |
 | --- | --- |
 | `import` | At the top of a [file](source.md) |
-| `extends`, `except` | Behind the name of a [contract](state.md#take-over-another-contract). `except` also in [upgrades](upgrades.md) and [properties](../checking/properties.md) |
+| `extends` | Behind the name of a [contract](state.md#take-over-another-contract) |
 | `min`, `max` | In front of a `?`, for [unknown values](unknowns.md) |
 | `sum`, `product` | In front of a name and `in`, in [expressions](expressions.md). `sum(` also in [invariants](invariants.md) |
 | `nondecreasing` | In [invariants](invariants.md) |
 | `pay`, `of`, `from`, `to`, `value` | In [calls and payments](calls.md) |
 | `using`, `assumed`, `certified`, `assumption` | In front of or behind the name of an [`endpoint`](calls.md) |
-| `indexed` | In an [event](abi.md) |
 | `property` | In a file of [properties](../checking/properties.md) |
 | `upgradeable`, `by`, `upgrade` | In a contract with [upgrades](upgrades.md) |
 

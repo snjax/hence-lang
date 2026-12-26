@@ -33,6 +33,13 @@ contract Tickets {
 
 `external NAME(PARAMETERS) { STATEMENTS }` declares a method that anybody can call. `external NAME(PARAMETERS) = VALUE` is short for a body with one `return`.
 
+```ebnf
+Method      = "external" [ "view" ] [ "payable" ] name Parameters [ Results ] [ "where" Expression ]
+              ( "=" Value | Block ) .
+Parameters  = "(" [ name [ ":" Type ] { "," name [ ":" Type ] } [ "," ] ] ")" .
+Results     = ":" ( Type | "(" [ Type { "," Type } [ "," ] ] ")" ) .
+```
+
 | Part | Meaning |
 | --- | --- |
 | `external buy(count: UInt)` | Every parameter has a [type](types.md). It is a name for the argument and never changes |
@@ -76,6 +83,12 @@ If a call fails, nothing has happened: no field changes, no event is logged, and
 Meaning: [`Frame`](../../Hence/Core/Spec/Meaning.lean) holds the state from before the call beside the list of changes, and [`commit`](../../Hence/Core/Spec/Meaning.lean) applies them all together.
 
 ## Change a field
+
+```ebnf
+Change      = Place ( ( "=" | "+=" | "-=" ) Value | "=" Unknown [ "{" Expression "}" ] ) .
+Place       = name [ Arguments ] { "[" Expression "]" | "." name } .
+Value       = Expression | Call | Create .
+```
 
 | Statement | The new value |
 | --- | --- |
@@ -135,6 +148,10 @@ Meaning: [`Change`](../../Hence/Core/Spec/Syntax.lean) is one change, [`result`]
 
 ## Conditions
 
+```ebnf
+Require     = "require" ( Expression | Call ) [ "else" ( string | name Arguments ) ] .
+```
+
 `require c` makes the call revert unless `c` is true. `else` says what the caller learns:
 
 <!-- around: contract Checks {
@@ -158,6 +175,13 @@ If several conditions are false, the first one in the text decides about the dat
 Meaning: [`Step.require`](../../Hence/Core/Spec/Syntax.lean), and [`Reason.eval`](../../Hence/Core/Spec/Meaning.lean) for the data.
 
 ## Names for values
+
+```ebnf
+Let         = "let" ( name [ ":" Type ] "=" Value
+                    | Names "=" Value
+                    | name "=" Unknown "{" Expression "}"
+                    | name "=" "each" name "in" name Block ) .
+```
 
 `let x = v` names a value until the end of its block. The name never changes, and there are no variables beside the fields.
 
@@ -185,6 +209,10 @@ Meaning: [`Step.bind`](../../Hence/Core/Spec/Syntax.lean) for an expression and 
 
 ## Branches
 
+```ebnf
+If          = "if" Expression Block [ "else" ( If | Block ) ] .
+```
+
 `if c { … } else { … }` chooses statements. The part with `else` can be left out, and another `if` can follow `else` directly.
 
 ```hence verified
@@ -209,6 +237,10 @@ Every statement can stand in a branch, except `x = ?` for a [field](unknowns.md)
 Meaning: [`Body.branch`](../../Hence/Core/Spec/Syntax.lean), with its rule in [`Body.run`](../../Hence/Core/Spec/Meaning.lean).
 
 ## Repeat for a finite set
+
+```ebnf
+Each        = "each" name "in" name Block .
+```
 
 `each k in SET { … }` repeats its statements for each member of an [`enum`](types.md). There is no loop over accounts or up to a number that the caller chooses.
 
@@ -237,6 +269,10 @@ Meaning: The reader writes the block once for each member, so it has no rule of 
 
 ## Results
 
+```ebnf
+Return      = "return" Value .
+```
+
 `return v` ends the block and gives the result, and `return (a, b)` gives several. It is the last statement of its block and needs a value, so a method without a result cannot end early. If one way through the method returns values, every way has to, with the same types:
 
 ```hence refused
@@ -257,6 +293,10 @@ Meaning: [`Body.ret`](../../Hence/Core/Spec/Syntax.lean), and [`finish`](../../H
 
 ## Events
 
+```ebnf
+Emit        = "emit" name Arguments .
+```
+
 `emit Bought(caller, count)` logs an event that the contract declares with `event Bought(address, UInt)`. Its values are read like every other expression, from the state before the call. The events of a call are logged in the order of the text. If a value does not fit its type in the ABI, the call reverts.
 
 [ABI](abi.md) says how an event names its values and which of them are indexed.
@@ -264,6 +304,11 @@ Meaning: [`Body.ret`](../../Hence/Core/Spec/Syntax.lean), and [`finish`](../../H
 Meaning: [`Step.emit`](../../Hence/Core/Spec/Syntax.lean) and [`Event`](../../Hence/Core/Spec/Syntax.lean).
 
 ## Transitions
+
+```ebnf
+Transition  = "transition" TransitionName Parameters Block .
+Use         = TransitionName Arguments .
+```
 
 A `transition` gives a name to statements that several methods share. Its parameters need types. It stands above the methods and transitions that use it, and it cannot use itself.
 
@@ -308,6 +353,10 @@ For a formula without statements, a [`function`](expressions.md) is enough.
 Meaning: [`Body.inline`](../../Hence/Core/Spec/Syntax.lean), with its rule in [`Body.run`](../../Hence/Core/Spec/Meaning.lean).
 
 ## Plain ether
+
+```ebnf
+Receive     = "receive" "(" ")" Block .
+```
 
 `receive() { … }` is the method for a call without any data. It has no parameters and no result, and it accepts ether:
 

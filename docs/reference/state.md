@@ -34,6 +34,10 @@ contract Registry {
 
 ## Contracts in a file
 
+```ebnf
+Contract    = "contract" name [ "extends" name [ "except" Names ] ] "{" { Declaration } "}" .
+```
+
 A file holds one or more contracts. **The last one is the contract that is built.** The others can be created by it, called by it as [`certified`](calls.md), extended or [upgraded](upgrades.md).
 
 The declarations of a contract can stand in any order, with one exception: a [`transition`](methods.md#transitions) stands above the methods and transitions that use it. No name is declared twice.
@@ -43,6 +47,11 @@ An `interface` and an `assumption` can also stand outside of the contracts. Then
 Meaning: [`Hence.Core.Spec`](../../Hence/Core/Spec/Syntax.lean) is one contract.
 
 ## Fields
+
+```ebnf
+State       = "state" Fields .
+Fields      = name { "," name } ":" Type .
+```
 
 `state fee, total: uint256` declares two fields of one type. Before the constructor runs, every field is empty:
 
@@ -79,6 +88,10 @@ Meaning: Every field of an entity is a [`Table`](../../Hence/Core/Spec/Syntax.le
 
 ## Tables with several keys
 
+```ebnf
+Relation    = "relation" name "(" [ Type { "," Type } [ "," ] ] ")" ( ":" Type | "{" { Fields } "}" ) .
+```
+
 `relation allowed(Owner, Owner): bool` holds one value for each pair. A key is a type, an `entity` or an `enum`, and there can be more than two of them. With braces a relation has several fields:
 
 ```hence verified
@@ -105,6 +118,10 @@ If a key is an `entity`, the argument has to be a record: `Holder(caller)` and n
 Meaning: A relation is a [`Table`](../../Hence/Core/Spec/Syntax.lean) with several keys.
 
 ## Constructor
+
+```ebnf
+Constructor = "constructor" Parameters [ "payable" ] Block .
+```
 
 `constructor(PARAMETERS) { STATEMENTS }` runs once, when the contract is created. It starts with empty fields and follows the same rules as a [method](methods.md): all changes happen together, and the invariants hold afterwards. A contract without it starts with empty fields, so its invariants have to hold for them.
 

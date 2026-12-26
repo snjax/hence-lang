@@ -23,6 +23,10 @@ contract Shop {
 
 `units` returns the greatest number that the budget pays for, and `stock = ?` is the only value for which the invariant holds. There are two kinds of unknowns: a number that a condition determines, and a field that the invariants determine.
 
+```ebnf
+Unknown     = [ "min" | "max" ] "?" .
+```
+
 ## The greatest or the least number
 
 `let n = max ? { c }` names the greatest number for which `c` is true, and `let n = min ? { c }` the least. The condition can use the name `n` and everything that is known at this line.
@@ -124,6 +128,10 @@ For a field of a record use a `let`: `let n = max ? { … }` and then `me.units 
 Meaning: the same as for the greatest or the least number, with [`Step.choose`](../../Hence/Core/Spec/Syntax.lean) and then [`Step.write`](../../Hence/Core/Spec/Syntax.lean).
 
 ## Curves
+
+```ebnf
+Curve       = "curve" name Parameters "=" name "{" { "let" name "=" Expression } Expression "}" .
+```
 
 A `curve` names a number by an equation, for a formula that no operator computes:
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The reference in docs/reference against the meaning in Lean and the words of the parser.
+"""The reference in docs/reference against the meaning in Lean and the words of the grammar.
 
 Every section that begins with ## ends with a line such as
 
@@ -7,7 +7,7 @@ Every section that begins with ## ends with a line such as
 
 and each of these names has to be declared in the file, on every page of the documentation. A section of the reference
 without such a place gives the reason instead, with the words "Meaning: none". The tables of words in
-docs/reference/index.md are those of the parser. scripts/test_core_docs.py runs the examples.
+docs/reference/index.md are those of the grammar. scripts/test_core_docs.py runs the examples.
 
     test_reference.py"""
 import re, sys
@@ -37,15 +37,10 @@ def meanings(page):
 
 
 def words(page):
-    """The two tables of words in docs/reference/index.md against the parser."""
-    code = (ROOT / "Hence/Core/Spec/Parse.lean").read_text()
-    kept = set(re.findall(r'"(\w+)"', re.search(r"def reserved : List String :=\s*\[(.*?)\]", code, re.S)[1]))
-    # Words that the parser asks for, that begin a declaration, or that stand in a list of its own.
-    known = set(re.findall(r'(?:accept|expect|sees|acceptWord) "([a-z]\w*)"', code)) | set(re.findall(r'^  \| "([a-z]\w*)" =>', code, re.M))
-    for row in re.findall(r'\[((?:"[a-z]\w*",?\s*)+)\]', code):
-        known |= set(re.findall(r'"([a-z]\w*)"', row))
-    # Not a word of the language. The parser says so to those who write it.
-    known -= {"guard"}
+    """The two tables of words in docs/reference/index.md against the grammar, which test_language.py compares with the parser."""
+    grammar = re.sub(r"//[^\n]*", "", (ROOT / "docs/reference/hence.ebnf").read_text())
+    kept = set(re.findall(r'"(\w+)"', re.search(r"^reserved .*?\.$", grammar, re.S | re.M)[0]))
+    known = set(re.findall(r'"([a-z]\w+)"', grammar))
     said = [set(re.findall(r"`(\w+)\(?`", " ".join(row.split("|")[1] for row in table.splitlines()[2:])))
             for table in re.findall(r"^\| Word \|.*?(?=\n\n)", page.read_text(), re.S | re.M)]
     if len(said) != 2:
@@ -53,7 +48,7 @@ def words(page):
     else:
         for name, have, want in (("reserved", said[0], kept), ("other", said[1], known - kept)):
             if have != want:
-                yield f"{page.relative_to(ROOT)}: the {name} words that only the page or only the parser has: {sorted(have ^ want)}"
+                yield f"{page.relative_to(ROOT)}: the {name} words that only the page or only the grammar has: {sorted(have ^ want)}"
 
 
 def declared(name, text):

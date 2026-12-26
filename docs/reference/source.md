@@ -17,6 +17,15 @@ contract Counter {
 
 [hence.ebnf](hence.ebnf) is the whole grammar of the language, in the notation that the specification of Go uses. A test compares it with the parser in both directions, so it leaves nothing out. The other pages quote it where the form of a construct needs it.
 
+A rule gives a name to a form. Quotes surround what stands in the source, `[ ]` can be left out, `{ }` can be repeated or left out, and `|` separates choices:
+
+```ebnf
+Import      = "import" string .
+Contract    = "contract" name [ "extends" name [ "except" Names ] ] "{" { Declaration } "}" .
+Transition  = "transition" TransitionName Parameters Block .
+Block       = "{" { Statement } "}" .
+```
+
 The grammar says which texts can be read. Whether a name is known and a type fits is described on the page of each construct.
 
 Meaning: none of its own. [`Surface.read`](../../Hence/Core/Spec/Parse.lean) turns a text into a tree, and [`Resolve.contract`](../../Hence/Core/Spec/Source.lean) turns the tree into a specification.
@@ -24,6 +33,8 @@ Meaning: none of its own. [`Surface.read`](../../Hence/Core/Spec/Parse.lean) tur
 ## Lines, spaces and comments
 
 Line breaks and spaces separate words and have no other meaning. A statement needs no mark at its end, and the order of operators does not depend on spaces.
+
+So the next line can continue a statement that looks complete. A `(` after a name and a `[` after a value always belong to what stands before them.
 
 A comment starts with `//` and ends with the line. There are no comments over several lines. A comment can hold every letter of every language, but no character that could hide where it ends, such as the ones that change the direction of writing:
 
@@ -38,6 +49,12 @@ Meaning: none, the reader drops them. See [`Surface.tokens`](../../Hence/Core/Sp
 ## Names
 
 A name consists of the letters `A` to `Z` and `a` to `z`, digits and `_`, and does not begin with a digit. Capital and small letters are different.
+
+```ebnf
+letter      = "A" … "Z" | "a" … "z" | "_" .
+digit       = "0" … "9" .
+name        = letter { letter | digit } - reserved .
+```
 
 Each declaration has a name of its own in the contract. A field, a constant, an `enum`, its members, an `entity`, a `relation`, an `endpoint`, a `function`, a `curve` and a `transition` share one space of names:
 
@@ -68,6 +85,11 @@ Meaning: none, a name that you choose is not part of the meaning. In the [ABI](a
 | `0x` with 40 hexadecimal digits | An `address`, and not a number. The checksum in the letters is not checked |
 | `"too late"` | A text. It holds printable ASCII and no `"` |
 | `true`, `false`, `zero` | The two values of `bool`, and the empty address |
+
+```ebnf
+number      = digit { digit } | "0x" hex { hex } .
+string      = `"` { printable - `"` } `"` .
+```
 
 There is no sign, no fraction, no exponent and no `_` between digits:
 

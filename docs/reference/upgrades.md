@@ -4,6 +4,10 @@ A contract can let one address replace its code. The next version states how the
 
 ## Who may upgrade
 
+```ebnf
+Upgradeable = "upgradeable" "by" Expression .
+```
+
 `upgradeable by WHO` in a contract says which address may replace its code. `WHO` is an expression over the fields:
 
 ```hence from=examples/core/upgrade/Savings.hence
@@ -36,6 +40,10 @@ abi {
 Meaning: [`Upgradeable.Allows`](../../Hence/Core/Spec/Upgrade.lean).
 
 ## The next version
+
+```ebnf
+Upgrade     = "upgrade" "from" name [ "except" Names ] "{" { Place "=" Expression } "}" .
+```
 
 `upgrade from NAME { … }` in the next version has one line for every field of this version. `old.x` is the field `x` of the version before:
 
