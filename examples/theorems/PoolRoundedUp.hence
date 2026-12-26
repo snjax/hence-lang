@@ -1,4 +1,4 @@
-// The same as Pool, but back rounds up.
+// The same as Pool, but back rounds up, and leaves at least one unit in the pool.
 interface ERC20 {
   transfer(to: address, amount: UInt): bool
   transferFrom(from: address, to: address, amount: UInt): bool
@@ -46,6 +46,7 @@ contract PoolRoundedUp {
   external back(input: UInt) {
     require y > 0
     let out = (input * x + y + input - 1) / (y + input)
+    require out < x
     receive input of second
     pay out of first
     y += input

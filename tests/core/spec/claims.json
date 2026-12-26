@@ -2343,5 +2343,17 @@
  ],
  "tests/core/theorems/Swapped.hence": [
   "7 proved"
+ ],
+ "tests/core/refute/QuayMarket.hence": [
+  "42 open",
+  "43 open",
+  "44 open",
+  "45 open",
+  "46 open",
+  "47 open",
+  "48 open",
+  "49 open",
+  "50 open",
+  "51 open"
  ]
 }

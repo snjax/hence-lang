@@ -11,7 +11,7 @@ import Hence.Core.Theory.Duties
 import Hence.Core.Theory.Within
 import Hence.Core.Theory.Together
 import Hence.Core.Theory.Shares
-import Hence.Core.Refute.Command
+import Hence.Core.Refute.Leap
 
 /-!
 All that a file with theorems about specifications imports. `hence theorem`

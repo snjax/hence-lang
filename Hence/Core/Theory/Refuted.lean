@@ -1,4 +1,5 @@
 import Hence.Core.Refute.Unkept
+import Hence.Core.Refute.Leap
 
 /-! The searches that scripts/core_theorem.py starts for the theorems of a user. An open theorem may be false, and the
 premises of a proved one may contradict each other. -/
@@ -17,12 +18,16 @@ private def each (names : Array (TSyntax `str)) (search : Name → Expr → Meta
       let row ← try search n (← getConstInfo n).type catch e => pure [("why",Json.str (← e.toMessageData.toString))]
       logInfoAt s m!"hence-searched {(Json.mkObj (("theorem",Json.str s.getString) :: row)).compress}"
 
-/-- Looks for a history that breaks what these theorems say, and adds a refutation for each one that is false. -/
+/-- Looks for a history that breaks what these theorems say, and adds a refutation for each one that is false. If there is none,
+`step` shows a state that keeps the invariants and the statement, and one call after which the statement is false. This tells why an
+induction over the calls fails, and does not show that the statement is false. -/
 elab "hence_refute " names:str,+ : command => each names.getElems fun n statement => do
   let done (e : Refute.Effort) : List (String × Json) := [("milliseconds",e.ms),("attempts",e.attempts),("effort",e.text)]
   match ← Refute.seek (refutedName n) statement with
   | .refuted _ x e => return done e ++ [("counterexample",x.json (toString (privateToUserName n))),("needs",x.needs),("contract",x.contract),("text",x.text)]
-  | .nothing e => return done e
+  | .nothing e =>
+    let step ← try Refute.leap statement 5 catch _ => pure none
+    return done e ++ (step.map fun x => [("step",Json.mkObj [("method",x.method),("reached",x.reached),("text",x.text)])]).getD []
   | .cannot why => return [("why",← why.toString)]
 
 /-- Looks for a history with at least one call that meets the premises of these theorems. -/

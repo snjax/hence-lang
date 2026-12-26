@@ -19,10 +19,11 @@ theorem no_inflation : NoInflation Vault asset deposit (10^6) := by auto_hence
 theorem repaired : NoInflation RepairedVault asset deposit (10^6) := by auto_hence
 
 /-- The vault never holds more than its limit. -/
-theorem limited (h : Life Vault.spec) : h.now.assets ≤ 10^30 := by
-  have now := h.valid
-  simp only [Vault.Valid] at now
-  omega
+theorem limited : ∀ h : Life Vault.spec, h.now.assets ≤ 10^30 := by auto_hence
+
+/-- What a group that is alone has taken out, and what the vault still holds, is together no more than the group has paid. -/
+theorem covered : ∀ h : Life Vault.spec, ∀ G : Group, h.others G = [] →
+    h.gain G h.now.asset + h.now.assets ≤ 0 := by auto_hence
 
 /-- The pool never changes its tokens. -/
 theorem same_tokens (h : Life Pool.spec) : h.now.first = h.start.first ∧ h.now.second = h.start.second := by

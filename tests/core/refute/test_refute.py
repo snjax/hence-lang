@@ -13,7 +13,8 @@ sys.path.insert(0,str(ROOT/"scripts"))
 import core_solvers
 core_solvers.find()  # Lean gets the Python with Z3 by HENCE_SOLVER_PYTHON.
 SOURCES = {name: f"tests/core/refute/{name}.hence" for name in ("FairPool","BadPool","GrossPool","OpenVault","HarborLimits","QuayMarket","Chest","Auction")}
-for name in ("OneVirtualShare","OneVirtualUnit"): SOURCES[name] = f"tests/core/theorems/{name}.hence"
+for name in ("OneVirtualShare","OneVirtualUnit","CurvePoolRoundedUp","ordinary/Gift"): SOURCES[name.split("/")[-1]] = f"tests/core/theorems/{name}.hence"
+SOURCES["Exchange"] = "examples/core/Exchange.hence"
 # What a developer would write about a contract C, in the words of Hence/Core/Theory/Words.lean.
 STATEMENTS = {
  "NoArbitrage": "NoArbitrage C first second",
@@ -37,6 +38,12 @@ STATEMENTS = {
  "Principal": "∀ h : Life C.spec, ∀ l : Nat, (∀ P ∈ h.prices, P = h.price) → h.now.Loan_principal l * 10^18 ≤ h.now.Loan_goods l * h.price",
  # The last bid comes at the very second in which the auction ends.
  "InTime": """∀ h : Life C.spec, ∀ c ∈ h.calls, c.method = "bid" → c.time < h.now.end""",
+ # The ether goes along with a call, not as a plain payment.
+ "Ether": "∀ h : Life C.spec, ∀ G : Group, h.gain G ether ≤ 0",
+ # Only trades after the first calls, and only in a pool without a fee.
+ "Trades": "NoArbitrage C left right using sell, buy if fun s => s.fee = 0",
+ # The constructor accepts the same token for two of the coins.
+ "SameToken": "NoArbitrage C (token 0) (token 1) (token 2) using exchange",
  # Others only deposit. The toll of a loan to oneself, paid back while the lender waits, raises the price before their deposits.
  "Toll": """∀ h : Life C.spec, ∀ G : Group, h.me ∉ G → (∀ c ∈ h.others G, c.method = "deposit") →
    (∀ c ∈ h.calls, ∀ d ∈ c.inside, d.ctx.sender ∈ G) → h.ether G ≤ 0""",
@@ -47,7 +54,7 @@ STATEMENTS = {
 SEEDS = {"Covered":2,"Helps":2,"ManyVictims":3,"Lasts":6,"NoInflation":1,"Toll":2}
 CASES = [("NoArbitrage","BadPool",True),("NoArbitrage","GrossPool",True),("NoArbitrage","FairPool",False),
          ("OneVictim","OpenVault",True),("OneVictim","OneVirtualShare",False),("NoInflation","OneVirtualShare",True),
-         ("ManyVictims","Chest",True),("InTime","Auction",True),("Toll","OneVirtualUnit",True),
+         ("ManyVictims","Chest",True),("InTime","Auction",True),("Toll","OneVirtualUnit",True),("Ether","Gift",True),("Trades","CurvePoolRoundedUp",True),("SameToken","Exchange",True),
          ("Covered","HarborLimits",True),("Helps","HarborLimits",True),("Lasts","QuayMarket",True),("Principal","QuayMarket",False)]
 # An invariant that does not hold would hide the calls that break it from every theorem. A source, a change of it, and a part of the
 # report. Without a change nothing may be found.
@@ -71,6 +78,11 @@ JOINT = [("Two","∀ h : Two, h.front.now.seen ≤ h.store.now.count ∧ (h.fron
          # Whoever looks at the pool while it waits for the new shares sees none of its reserves.
          ("Curve","""∀ h : Curve, h.pool.now.shares = h.lp.me → ∀ c ∈ h.pool.calls, ∀ x ∈ c.acts, x.request.method = "mint" → 0 < (Pool.view x.state).reserve 0""",
           2,"     pool calls lp.mint(")]
+# One step of an induction: the contract, the statement, the method that breaks it, and a part of the text. None if nothing may be found.
+STEPS = [("Auction","∀ h : Life C.spec, h.now.closed = true → h.gain [h.now.seller] h.now.coin = h.now.best","takeBack","suppose that the state is now another one"),
+         ("LeakyBox","∀ h : Life C.spec, ∀ G : Group, h.others G = [] → h.gain G h.now.coin + h.now.owed + h.now.jar ≤ 0","leave","These calls are a history"),
+         ("Gift","∀ h : Life C.spec, ∀ G : Group, h.gain G ether ≤ 0","grab","then this is false: h.gain G ether ≤ 0"),
+         ("Box","∀ h : Life C.spec, ∀ G : Group, h.others G = [] → h.gain G h.now.coin + h.now.owed + h.now.jar ≤ 0",None,"no state was found")]
 AXIOMS = {"propext","Classical.choice","Quot.sound"}
 
 def lean(text):
@@ -110,6 +122,10 @@ def joint(family, statement, seed, says):
     extra = {x.strip() for x in axioms[1].split(",")}-AXIOMS if axioms else {"none printed"}
     return code == 0 and says in out and all("native_decide" in x for x in extra) and bool(re.search(r"accepted true, altered 0 of ([1-9]\d*)",out)), out
 
+def step(contract, statement, method, says):
+    code, out = lean(f'hence_import C from "{HERE.parent/f"theorems/ordinary/{contract}.hence"}"\nwhy_not {statement}\n')
+    return code == 0 and says in out and (method is None or f"{method} breaks the step" in out), out
+
 def premises():
     code, out = lean(f'hence_import C from "{ROOT/SOURCES["OneVirtualShare"]}"\nset_option hence.refute.seconds 5\n'
                      f'meets {STATEMENTS["NoInflation"]}\nmeets {STATEMENTS["Never"]}\n')
@@ -137,6 +153,7 @@ a = p.parse_args()
 tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises)]
 tests += [(f"invariants of {s.split('/')[1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
 tests += [(f"together {x[0]}{'' if x[3] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
+tests += [(f"step {x[0]}",lambda x=x: step(*x)) for x in STEPS]
 tests = [t for t in tests if not a.names or any(n in t[0] for n in a.names)]
 def run(t):
     start = time.time(); ok, out = t[1](); return t[0], ok, time.time()-start, out

@@ -74,11 +74,12 @@ contract Pool {
 }
 ```
 
-`PoolRoundedUp` differs in one line. `back` rounds up:
+`PoolRoundedUp` differs in `back`, which rounds up. The new `require` keeps the last unit in the pool, so that all invariants of the source still hold:
 
 ```diff
 -    let out = input * x / (y + input)
 +    let out = (input * x + y + input - 1) / (y + input)
++    require out < x
 ```
 
 The file of theorems says the same about both:
@@ -116,16 +117,16 @@ rounded_up: false, theorems/Protocol.lean, line 12
     back: could not show that x * y never falls
   This history breaks it:
     for G = Alice
-    Alice creates PoolRoundedUp(a = first, b = second)  (line 20)
-    1. Alice calls seed(a = 3, b = 1)  (line 26)
-    2. Alice calls back(input = 1) and gets 2  (line 46)
-    3. Alice calls swap(input = 1) and gets 1  (line 36)
-    broken: Alice has gained 1 of first since call 2. The statement allows no gain
+    Bob creates PoolRoundedUp(a = first, b = second)  (line 20)
+    1. Alice calls seed(a = 1, b = 4)  (line 26)
+    2. Alice calls swap(input = 1) and gets 2  (line 36)
+    3. Alice calls back(input = 1) and gets 1  (line 46)
+    broken: Alice has gained 1 of second since call 2. The statement allows no gain
 ```
 
-In call 2 Alice pays 1 of `second` and gets 2 of `first`. In call 3 Alice pays 1 of `first` and gets 1 of `second` back. So Alice keeps 1 of `first`, which the pool loses. Anybody else could do the same. One unit is little. But the report names the methods, and in a token with few decimals one unit is worth more. Your own run may show another history with the same mistake.
+In call 2 Alice pays 1 of `first` and gets 2 of `second`. In call 3 Alice pays 1 of `second` and gets the 1 of `first` back. So Alice keeps 1 of `second`, which the pool loses. Anybody else could do the same. One unit is little. But the report names the methods, and in a token with few decimals one unit is worth more. Your own run may show another history with the same mistake.
 
-**What `auto_hence` can prove today** is little: `NoArbitrage` for a pool that keeps `x * y` from falling, and `NoInflation` for a vault with virtual shares. For every other statement it says `no ready theorem fits this statement`. Then you write the proof in Lean yourself, as [below](#a-statement-with-its-proof), or put `sorry` in its place. The search works for both.
+**What `auto_hence` can prove today:** `NoArbitrage` for pools, `NoInflation` for vaults with virtual shares, and ordinary statements that every single call keeps, such as [these](#ordinary-statements). If it finds no proof, it names the method where it stopped. Then a missing invariant in the source can help, or a proof of your own. You can also put `sorry` in its place. The search for calls that break the statement works for all of them.
 
 ## A vault that does what it says
 
@@ -180,19 +181,20 @@ Read it from the left. **For every** history `h` of the vault and **for every** 
 
 `sorry` says that you have no proof. The search still looks for calls that break the statement.
 
-## A statement with its proof
+## Ordinary statements
 
-Many statements are simpler, and you can prove them yourself in a few lines. The project contains two:
+Many statements are simpler, and `auto_hence` proves them by going over the calls:
 
 ```lean
 /-- The vault never holds more than its limit. -/
-theorem limited (h : Life Vault.spec) : h.now.assets ≤ 10^30 := by
-  have now := h.valid
-  simp only [Vault.Valid] at now
-  omega
+theorem limited : ∀ h : Life Vault.spec, h.now.assets ≤ 10^30 := by auto_hence
+
+/-- What a group that is alone has taken out, and what the vault still holds, is together no more than the group has paid. -/
+theorem covered : ∀ h : Life Vault.spec, ∀ G : Group, h.others G = [] →
+    h.gain G h.now.asset + h.now.assets ≤ 0 := by auto_hence
 ```
 
-`h.valid` says that all invariants of the source hold at the end of the history. The next line writes them out, and `omega` does the arithmetic. Behind `(h : Life Vault.spec)` the statement is about every history, as with `∀ h`.
+A proof of your own can look like this:
 
 ```lean
 /-- The pool never changes its tokens. -/
@@ -202,7 +204,7 @@ theorem same_tokens (h : Life Pool.spec) : h.now.first = h.start.first ∧ h.now
   each_step step <;> grind
 ```
 
-No invariant says this, so the proof goes over the calls. `R` says what is true between an earlier state `a` and a later one `b`. `each_step` then makes one case for each method, and `grind` proves each of them.
+`R` says what is true between an earlier state `a` and a later one `b`. `each_step` then makes one case for each method, and `grind` proves each of them.
 
 ## The words
 
@@ -233,6 +235,31 @@ What people pay each other outside of the contract does not count.
 The contract itself never counts as a member of the group, also if its address is in `G`.
 
 If a method has [`during`](../reference/calls.md), others can call the contract while it waits. `h.gain` and `h.others` count these calls too. `c.inside` lists them for one call, and `h.entries` has all calls in one list. `NoArbitrage` and `NoInflation` have no automatic proof for such a contract yet.
+
+## Several contracts
+
+A pool that trades the shares of a vault, or one that mints its own shares, works with a second contract. `hence_together` puts several imported contracts into one history:
+
+```lean
+hence_import Vault from "../TradedVault.hence"
+hence_import Swap from "../ProductPool.hence"
+hence_together Market with vault : Vault, pool : Swap
+
+theorem shares_rest : ∀ h g : Market, h ≤ g → 0 < h.vault.now.supply →
+    (∀ d ∈ g.since h, d.1 = .vault → d.2.ctx.sender = h.pool.me) →
+    ∀ a : Address, g.vault.now.Holder_shares a ≤ h.vault.now.Holder_shares a := by sorry
+```
+
+For `h : Market`, `h.vault` and `h.pool` are the histories of the two contracts, with all the words above. `h ≤ g` says that `g` is the same history at a later moment, and `g.since h` has the calls between the two. The statement above says that nobody gets more shares while only the pool calls the vault, once there are shares at all. It is false, and the report shows the calls between the contracts too:
+
+```text
+for h = after call 3, g = at the end
+...
+4. Alice calls pool.back(input = 3) and gets 1
+   pool calls vault.transfer(to = Alice, amount = 1) and gets 1
+```
+
+Such theorems are about the specifications only. `--package` does not carry them over to bytecode.
 
 ## From the specification to the bytecode
 
@@ -312,5 +339,5 @@ The search tries calls at random and can miss a mistake. In a test with 20 diffe
 
 - At most ten different calls by three people. One of the calls can come up to 4,096 times in a row. So an attack that needs a million deposits is never found.
 - All tokens are honest. It does not look for a token that lies.
-- Nobody uses a second contract for the attack.
+- Nobody uses a contract of their own for the attack.
 

@@ -266,6 +266,8 @@ def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
         let role := (roles.bind (·[i]?)).getD .other
         let token := 100+k
         if role == .person || (← chance 10) then args := args.set! i (← if ← chance 60 then pure creator else among people 1)
+        -- Nothing but a `require` keeps somebody from giving the same token twice.
+        else if k > 0 && (← chance 10) then args := args.set! i (100 + (← below k))
         else
           args := args.set! i token
           k := k+1
