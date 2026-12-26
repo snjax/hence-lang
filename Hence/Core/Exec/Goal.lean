@@ -500,7 +500,7 @@ theorem Sized.of_proper (h : Spec.Proper P.spec s) : Sized P s := by
     obtain ⟨⟨m,found,rfl⟩,_⟩ := e
     obtain ⟨i,mem,is⟩ := List.exists_of_findSome?_eq_some found
     exact Nat.lt_succ_of_le (Spec.Rule.below_le is (h.1.2 i mem))
-  · rw [spread_of _ _ (by rw [P.room_whole' narrow]; decide)]
+  · rw [spread_of _ _ (by rw [(P.room_limit narrow).1]; decide)]
     exact P.room_proper h narrow small
   simp only [Package.limit,Option.filter_eq_some_iff,Option.bind_eq_some_iff] at e
   obtain ⟨⟨u,find,bound⟩,_⟩ := e
@@ -1113,11 +1113,12 @@ theorem rows_hold (sane : P.sane = true) (h : l.Placed P σ s) {es : List Nat} (
     {t : Spec.State} (wrote : Held P σ rows.flatten (σ.tables s n) t) (sized : Sized P t) :
     Storage.Represents P.layout σ.asked (ws.over σ (σ.store n)) (P.cells t) σ.left := by
   obtain ⟨words,stand,same⟩ := rows_stand sane h known are here ok
-  rw [wrote.holds] at stand
+  replace stand := stand.congr fun c v => wrote.holds v
   have : words = ws.over σ (σ.store n) := by
     funext k
-    refine (same k).resolve_right fun ⟨c,x,_,_,_,small,m,narrow,no⟩ => no ?_
-    rw [← wrote x (among_places x m)]
+    refine (same k).resolve_right fun ⟨c,x,valid,_,_,small,m,narrow,no⟩ => no ?_
+    obtain ⟨_,e,f⟩ := Package.among_iff.mp m
+    rw [← wrote x (among_places x m) c.keys (by rw [e,f]; exact valid)]
     exact sized.fits x.1 x.2 narrow _ small
   exact this ▸ stand
 
@@ -1140,7 +1141,8 @@ theorem Lowered.Holds.fit {L : Lowered} (h : L.Holds σ s) (i : Nat) (r : Read) 
 
 /-- What a word shows fits a word. -/
 theorem Lowered.Holds.read_small {L : Lowered} (h : L.Holds σ s) (wf : σ.WF) (i : Nat) (r : Read) (at_ : L.reads[i]? = some r) :
-    r.part.of (σ.tables s r.epoch r.table (r.keys.map (W.den σ))) < modulus := h.read i r at_ ▸ W.den_lt wf _
+    r.part.at (r.keys.map (W.den σ)) (σ.tables s r.epoch r.table (r.part.keys (r.keys.map (W.den σ)))) < modulus :=
+  h.read i r at_ ▸ W.den_lt wf _
 
 theorem Lowered.Holds.field {L : Lowered} (h : L.Holds σ s) (i : Nat) (e : W × W) (at_ : L.fields[i]? = some e) :
     e.1.den σ = e.2.den σ := h.fields e (List.mem_of_getElem? at_)
@@ -1268,8 +1270,9 @@ theorem series_den (wf : σ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.ho
       split at e
       · split at e <;> cases e
         next all =>
+        rw [Bool.and_eq_true] at all
         obtain ⟨k,mk,is⟩ := W.span_has wf holds span
-        have := List.all_eq_true.mp all k mk
+        have := List.all_eq_true.mp all.2 k mk
         simp only [Bool.and_eq_true,decide_eq_true_eq] at this
         obtain ⟨top,has⟩ := this
         obtain ⟨g,mg,here⟩ := List.any_eq_true.mp has
@@ -1285,13 +1288,21 @@ theorem series_den (wf : σ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.ho
 /-- No word of a long string is a field of the code. -/
 theorem series_plain {path : List Fact} {w x : W} {h : Hole} (e : P.series path w = some (h,x)) : h.part ≠ .long := by
   unfold Package.series at e
-  split at e <;> try cases e
-  split at e <;> try cases e
-  split at e <;> try cases e
-  split at e <;> cases e
-  next all =>
-  simp only [Bool.and_eq_true,bne_iff_ne] at all
-  exact all.1
+  split at e
+  · next a m y rowed =>
+    split at e
+    · next o ks span =>
+      split at e
+      · next g found =>
+        split at e
+        · next all =>
+          cases e
+          simp only [Bool.and_eq_true,bne_iff_ne] at all
+          exact all.1
+        · cases e
+      · cases e
+    · cases e
+  · cases e
 
 omit H in
 theorem Leaf.series_plain {es : List Nat} {w x : W} {g : Hole} (e : l.series P es w = some (g,x)) : g.part ≠ .long := by
