@@ -202,7 +202,9 @@ class Walk:
         while True:
             self.steps, self.names, self.probes, self.marks = 0, {}, {}, {}
             try:
-                return self.follow(State(0, [], Memory(), dict(known), int(brief) if brief or selector is None else 4))
+                # A new contract has an empty storage. A loop or a call may change that, so nothing is known after them.
+                empty = [(False, None, 0)] if self.creation else []
+                return self.follow(State(0, [], Memory(), dict(known), int(brief) if brief or selector is None else 4, empty))
             except Restart:
                 continue
 
@@ -664,7 +666,7 @@ class Walk:
     def cached(s, transient, slot):
         """What the path knows about this slot."""
         for t, k, v in s.stored:
-            if t == transient and k == slot:
+            if t == transient and (k == slot or k is None):     # None stands for every slot that nobody has written yet
                 return v
             if t == transient and related(k, slot):
                 return None
