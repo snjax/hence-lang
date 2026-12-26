@@ -381,6 +381,9 @@ register_option hence.refute.seed : Nat := {defValue := 0, descr := "another num
 
 unsafe def evalData (α : Type) (e type : Lean.Expr) : MetaM (Data → α) := do evalExpr (Data → α) (← mkArrow (.const ``Data []) type) e (safety := .unsafe)
 
+/-- How long after its end a search may still work, in milliseconds. A find is made smaller in this time. -/
+def grace : Nat := 10000
+
 /-- Searches with several seeds at once. The find with the fewest attempts wins, and not the one that is ready first: the
 others go on until they have made as many. So the same file has the same answer for the same number of searches, unless the
 time runs out before. -/
@@ -400,7 +403,11 @@ def hunt (starts : UInt64 → Array Course) (watched : List String) (score : Cou
     if let some z := z then z.stop
     if r.line.isSome then fewest.modify (min r.attempts)
     return r
-  let rs ← tasks.mapM fun t => do IO.ofExcept (← IO.wait t)
+  -- A thread looks at the clock between its steps. If one step takes very long, nobody waits for it.
+  let last := (← IO.monoMsNow) + 1000*seconds + grace
+  while (← tasks.anyM fun t => return !(← IO.hasFinished t)) && (← IO.monoMsNow) < last do IO.sleep 10
+  let rs ← tasks.mapM fun t => do
+    if ← IO.hasFinished t then IO.ofExcept (← IO.wait t) else return {late := true}
   return (rs,begins,← alone.get)
 
 /-- The processors that this process may use. -/
@@ -423,9 +430,12 @@ structure Effort where
   helped : Bool := false
   /-- The solver was wanted and did not start. -/
   alone : Bool := false
+  /-- So many threads did not end in time. -/
+  late : Nat := 0
 
 def Effort.text (e : Effort) : String :=
-  s!"{e.attempts} histories with up to {e.longest} calls by {e.callers} callers, one of them repeated up to {mostCalls} times, {e.calls} calls tried, {(e.ms + 500) / 1000} s on {e.searches} threads" ++ if e.helped then ", with amounts from Z3" else if e.alone then ". Z3 did not start, so amounts were only tried at random" else ""
+  s!"{e.attempts} histories with up to {e.longest} calls by {e.callers} callers, one of them repeated up to {mostCalls} times, {e.calls} calls tried, {(e.ms + 500) / 1000} s on {e.searches} threads" ++ (if e.helped then ", with amounts from Z3" else if e.alone then ". Z3 did not start, so amounts were only tried at random" else "") ++
+    if e.late = 0 then "" else s!". {e.late} of the {e.searches} threads did not end in time, and what they tried is not counted"
 
 /-- What a search has ended with. -/
 inductive Verdict where
@@ -557,7 +567,7 @@ def Asked.search (a : Asked) (ps : List Core.Spec) (score : Data → Int) (good 
   let (rs,starts,alone) ← hunt (fun k => (if a.scope == .life then beginnings p 20 else families ps 40).from (0x9E3779B97F4A7C15 * (k+7))) (← mentioned a.body) measure
     (ways.map fun f a z l => solved z a p f l (hence.refute.steps.get o))
     (ways.map fun _ a z l m => unlocked z a p l m (hence.refute.steps.get o)) (hence.refute.seconds.get o) (hence.refute.attempts.get o) jobs (1001 * (hence.refute.seed.get o).toUInt64)
-  let effort : Effort := ⟨(← IO.monoMsNow) - begun,(rs.map (·.attempts)).sum,(rs.map (·.calls)).sum,people.size,({starts := #[], callers := people, score := fun _ => 0} : Arena).longest,jobs,false,alone⟩
+  let effort : Effort := ⟨(← IO.monoMsNow) - begun,(rs.map (·.attempts)).sum,(rs.map (·.calls)).sum,people.size,({starts := #[], callers := people, score := fun _ => 0} : Arena).longest,jobs,false,alone,(rs.filter (·.late)).size⟩
   if starts.all (·.isEmpty) then
     return .error (if a.scope == .life then m!"no call of the constructor of {p.name} succeeded, so there is nothing to start from"
       else m!"{", ".intercalate (ps.map (·.name))} could not be created together, so there is nothing to start from")

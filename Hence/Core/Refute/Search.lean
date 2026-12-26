@@ -25,6 +25,8 @@ structure Dice where
   reach : Std.HashMap Nat (List UInt64) := {}
   /-- For each method: how often it went through, and how often it changed such a thing. -/
   touches : Std.HashMap UInt64 (Nat × Nat) := {}
+  /-- This attempt mostly leaves out methods that never changed such a thing. -/
+  narrow : Bool := false
 
 abbrev Rand := StateM Dice
 
@@ -348,7 +350,7 @@ def choose (s : Setup) : Rand (Option (Nat × Way × UInt64)) := do
     unless s.arena.may who y.target y.method do continue
     -- A method that never changes what the statement speaks about can still open the way for another one.
     let (went,touched) := (← get).touches.getD (hash (y.target,y.method)) (0,0)
-    if went ≥ 5 && touched = 0 && (← chance 70) then continue
+    if (← get).narrow && went ≥ 5 && touched = 0 && (← chance 70) then continue
     let key := hash (who,y.target,y.method)
     let (tried,good) := (← get).odds.getD key (0,0)
     last := some (who,y,key)
@@ -525,10 +527,11 @@ def improve (s : Setup) (pool : Pool) (l : Line) (tries : Nat) : Rand (Line × P
   return (l,pool)
 
 /-- Without the moves that are not needed for a positive score. -/
-def shorten (a : Arena) (l : Line) : Line := Id.run do
+def shorten (a : Arena) (late : IO Bool) (l : Line) : IO Line := do
   let mut l := l
   let mut i := l.moves.size
   while i > 0 do
+    if ← late then break
     i := i-1
     let (l',_) := replay a {l with moves := l.moves.eraseIdx! i}
     if l'.score > 0 then
@@ -567,7 +570,7 @@ def merged (a : Arena) (l : Line) : Line := Id.run do
   return l
 
 /-- Makes the numbers small, as long as every move still succeeds and the statement stays broken. -/
-def round (a : Arena) (l : Line) : Line := Id.run do
+def round (a : Arena) (late : IO Bool) (l : Line) : IO Line := do
   let mut l := merged a {l with moves := literal (replay a l).2}
   -- Each try plays all calls again.
   if (l.moves.map (·.times)).sum > 64 then return l
@@ -576,6 +579,7 @@ def round (a : Arena) (l : Line) : Line := Id.run do
     -- All amounts together, since they often belong together: first divided, then with a few digits only. Small numbers
     -- are often rates or times, so there are attempts that leave them alone.
     for f in together do
+      if ← late then break
       let less : Amount → Amount
         | .lit n => .lit (f n)
         | a => a
@@ -584,10 +588,12 @@ def round (a : Arena) (l : Line) : Line := Id.run do
     for i in [0:l.moves.size] do
       let some first := l.moves[i]? | continue
       for t in [0,1,3600,86400,30*86400,365*86400,first.wait/2,first.wait/(365*86400)*(365*86400),first.wait/86400*86400] do
+        if ← late then break
         if t < (l.moves[i]?.getD first).wait then
           let (l',_) := replay a {l with moves := l.moves.set! i {(l.moves[i]?.getD first) with wait := t}}
           if l'.score > 0 && l'.moves.size = l.moves.size then l := l'
       for k in [0:first.inside.size] do
+        if ← late then break
         let some m := l.moves[i]? | continue
         let (l',_) := replay a {l with moves := l.moves.set! i {m with inside := m.inside.eraseIdxIfInBounds (first.inside.size-1-k)}}
         if l'.score > 0 && l'.moves.size = l.moves.size then l := l'
@@ -600,6 +606,7 @@ def round (a : Arena) (l : Line) : Line := Id.run do
         let some m := l.moves[i]? | continue
         let .lit n := (if k < count then m.args[k]! else if k = count then m.value else m.told[k-count-1]?.getD (.lit 0)) | continue
         for c in simpler n do
+          if ← late then break
           let m' := if k < count then {m with args := m.args.set! k (.lit c)} else if k = count then {m with value := .lit c}
             else {m with told := m.told.set! (k-count-1) (.lit c)}
           let (l',_) := replay a {l with moves := l.moves.set! i m'}
@@ -768,6 +775,14 @@ structure Report where
   helped : Bool := false
   /-- How many kinds of situations it has seen. -/
   kinds : Nat := 0
+  /-- It did not end in time, and nobody knows what it has seen. -/
+  late : Bool := false
+
+/-- A find with fewer calls and smaller numbers. Each try plays the whole history again, so this too has a limit. -/
+def small (a : Arena) (l : Line) : IO Line := do
+  let begun ← IO.monoMsNow
+  let late : IO Bool := return (← IO.monoMsNow) > begun + 5000
+  shorten a late (← round a late (← shorten a late l))
 
 /-- Tries for some milliseconds. `stop` ends the search from outside, and is asked before each attempt with its number. -/
 def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fun _ => return false)
@@ -799,10 +814,12 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fu
       kept := pool.toArray.map (·.2)
       groups := grouped pool
     n := n+1
+    -- Methods that never change what the statement speaks about cost time in some searches and open the way in others.
+    g := {g with narrow := n % 2 = 0}
     let ((l,pool'),g') := (attempt s pool kept best).run g
     g := g'; pool := pool'
     if l.score > 0 then
-      return {line := some (shorten a (round a (shorten a l))), attempts := n, calls := g.calls, kinds := pool.size}
+      return {line := some (← small a l), attempts := n, calls := g.calls, kinds := pool.size}
     -- The order of some calls may be right and only the amounts wrong. Sometimes one call is missing too.
     if !groups.isEmpty then
       -- As many calls as this contract makes in about three seconds.
@@ -816,7 +833,7 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fu
         return (l,(replay s.arena l).2) : Rand (Line × Course)).run g
       g := g'
       if l.score > 0 then
-        return {line := some (shorten a (round a (shorten a l))), attempts := n, calls := g.calls, kinds := pool.size}
+        return {line := some (← small a l), attempts := n, calls := g.calls, kinds := pool.size}
       if l.score > ruledOut && !l.moves.isEmpty then
         pool := pool.keep (x.kind s.sized) l
         best := listed best l
@@ -825,7 +842,7 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fu
       let (pick,g') := (below (2^40)).run g
       g := g'
       if let some l ← asked (help (if n % 32 = 0 && !kept.isEmpty then kept else #[l]) pick) then
-        return {line := some (shorten a (round a (shorten a l))), attempts := n, calls := g.calls, kinds := pool.size, helped := true}
+        return {line := some (← small a l), attempts := n, calls := g.calls, kinds := pool.size, helped := true}
     -- A method that hardly ever went through, after one of the kept lines.
     if n % 6 = 5 && !kept.isEmpty then
       let locked := s.ways.filter fun y => (a.callers.map fun who => (g.odds.getD (hash (who,y.target,y.method)) (0,0)).1).sum < 5
@@ -844,7 +861,7 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fu
         if let some l ← asked (unlock l m) then
           let (l,x) := replay a l
           if l.score > 0 then
-            return {line := some (shorten a (round a (shorten a l))), attempts := n, calls := g.calls, kinds := pool.size, helped := true}
+            return {line := some (← small a l), attempts := n, calls := g.calls, kinds := pool.size, helped := true}
           pool := pool.keep (x.kind s.sized) l
           kept := kept.push l
           if l.score > ruledOut then best := listed best l

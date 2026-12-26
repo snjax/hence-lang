@@ -61,7 +61,8 @@ STATEMENTS = {
 # time is enough.
 # Lasts: 14 of 24 runs found it in 120 s, whatever the search was told. So six of them all fail about once in a hundred times.
 # SameTokenPool: 9 of 12 runs. Covered has the usual threshold with 10 of 12 runs, some of them without the last changes.
-HITS = {"Lasts":(1,6),"SameTokenPool":(1,4)}
+# The joint case Curve: 13 of 24 runs, 7 of 12 for one statement and 6 of 12 for the other.
+HITS = {"Lasts":(1,6),"SameTokenPool":(1,4),"Curve":(1,6)}
 CASES = [("NoArbitrage","BadPool",True),("NoArbitrage","GrossPool",True),("NoArbitrage","FairPool",False),
          ("OneVictim","OpenVault",True),("OneVictim","OneVirtualShare",False),("NoInflation","OneVirtualShare",True),
          ("ManyVictims","Chest",True),("InTime","Auction",True),("Toll","OneVirtualUnit",True),("Ether","Gift",True),("Trades","CurvePoolRoundedUp",True),("SameToken","Exchange",True),("SameTokenPool","ThreePoolEqualTokens",True),("Stakes","Farm",True),("Backed","Careless",True),
@@ -156,14 +157,15 @@ def case(statement, contract, false):
 def joint(family, statement, says):
     """The same for several contracts in one history."""
     if not says: return shared(family,statement,1,None)[::2]
+    need, tries = HITS.get(family,(2,3))
     hits, rows = 0, []
-    for seed in range(1,4):
+    for seed in range(1,tries+1):
         good, fault, out = shared(family,statement,seed,says)
         if fault: return False, out
         hits += good; rows.append(f"seed {seed}: {'found' if good else 'nothing'}")
-        if hits >= 2: return True, out
-        if hits + 3 - seed < 2: break
-    return False, f"{', '.join(rows)}. 2 finds are needed\n{out}"
+        if hits >= need: return True, out
+        if hits + tries - seed < need: break
+    return False, f"{', '.join(rows)}. {need} finds are needed\n{out}"
 
 def shared(family, statement, seed, says):
     names = PAIRS[family]
@@ -184,6 +186,20 @@ def shared(family, statement, seed, says):
 def step(contract, statement, method, says):
     code, out = lean(f'hence_import C from "{HERE.parent/f"theorems/ordinary/{contract}.hence"}"\nwhy_not {statement}\n')
     return code == 0 and says in out and (method is None or f"{method} breaks the step" in out), out
+
+def endless():
+    """The statement itself takes forever, so no thread gets to look at the clock. The search ends all the same."""
+    start = time.time()
+    code, out = lean(f'''hence_import C from "{ROOT/SOURCES["FairPool"]}"
+def busy (n : Nat) : Nat := Id.run do
+  let mut x := n
+  for i in [0:10^15] do x := (x*7+i) % 1000003
+  return x
+set_option hence.refute.jobs 2
+set_option hence.refute.seconds 3
+refute r : ∀ h : Life C.spec, busy h.calls.length < 1000003
+''')
+    return "2 of the 2 threads did not end in time" in out and time.time()-start < 60, out
 
 def premises():
     code, out = lean(f'hence_import C from "{ROOT/SOURCES["OneVirtualShare"]}"\nset_option hence.refute.seconds 5\n'
@@ -210,7 +226,7 @@ p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDesc
 p.add_argument("names",nargs="*"); p.add_argument("--jobs",type=int,default=2)
 p.add_argument("--seeds",type=int,default=0,help="measure: each false statement with so many seeds")
 a = p.parse_args()
-tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises)]
+tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless)]
 tests += [(f"invariants of {s.split('/')[1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
 tests += [(f"together {x[0]}{'' if x[2] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
 tests += [(f"step {x[0]}",lambda x=x: step(*x)) for x in STEPS]
