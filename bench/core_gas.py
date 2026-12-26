@@ -574,6 +574,10 @@ def causes(runs):
     rows = [[part, *(number(sums[x][part]) for x in names), *(f"{sums[names[0]][part] - sums[x][part]:+,}" for x in names[1:])] for part in PARTS
             if any(sums[x][part] for x in names)]
     rows.append(["**together**", *(number(total(r)) for r in runs.values()), *(f"{total(runs[names[0]]) - total(runs[x]):+,}" for x in names[1:])])
+    # Every image pays the 21,000 and the calldata, so a difference looks small beside the whole price.
+    own = {x: total(r) - sums[x]["base"] for x, r in runs.items()}
+    share = lambda x: f" ({100 * (own[names[0]] / own[x] - 1):+.1f} %)" if own[x] else ""
+    rows.append(["**without base**", *(number(own[x]) for x in names), *(f"{own[names[0]] - own[x]:+,}{share(x)}" for x in names[1:])])
     text = grid(["Cause", *names, *(f"{names[0]} − {x}" for x in names[1:])], rows)
     born = {x: r["birth"] for x, r in runs.items() if r.get("birth")}
     return text + "\n" + grid(["Deployment", *born], [[k, *(number(b[k]) for b in born.values())] for k in ("size", "code", "base", "rest")])
