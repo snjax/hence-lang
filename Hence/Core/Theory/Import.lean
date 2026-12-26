@@ -1,4 +1,4 @@
-import Hence.Core.Theory.View
+import Hence.Core.Theory.Unknown
 import Hence.Core.Spec.Import
 import Hence.Core.Exec.Verify
 
@@ -39,7 +39,7 @@ def readers : List Name := [``Spec.Method.Reads,``Spec.Body.Reads,``Spec.Step.Re
   ``Spec.Clears,``Spec.Clears.ClearOf,``Spec.Update.Clear,``Spec.Update.sets,``Spec.Funded,``Spec.minus,``Spec.Plain,
   ``Spec.inside,``Spec.Entries,``Spec.Each,``Spec.after,``Spec.after.go,``Spec.plus,``Spec.Delta.plus,``Spec.Delta.minus,
   ``Spec.Delta.known,``Spec.Rule.Reads,``Spec.Rule.Compares,``Spec.Types,``Spec.Rules,``Spec.Steps,``Spec.Every,``Spec.pad,
-  ``Spec.nobody,``Spec.State.empty,``List.flatMap,``List.replicate,``Option.getD]
+  ``Spec.nobody,``Spec.Finds,``Spec.Possible,``Spec.Solves,``Spec.Asked,``Spec.Better,``Spec.Strictly,``Spec.State.empty,``List.flatMap,``List.replicate,``Option.getD]
 
 /-- Laws of logic and of lists of known length. -/
 def cleaners : List Name := [``true_and,``and_true,``false_and,``and_false,``true_or,``or_true,``false_or,``or_false,
@@ -62,11 +62,16 @@ private def context (more : Array LExpr) : MetaM (Simp.Context × Simprocs) := d
   let procs := (← Simp.getSimprocs).erase ``Nat.reducePow
   return (← Simp.mkContext {maxSteps := 2000000} (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems),procs)
 
-/-- A simpler proposition and a proof that it is equivalent. -/
-def unfold (e : LExpr) (more : Array LExpr) : MetaM (LExpr × LExpr) := do
+/-- A simpler proposition and a proof that it is equivalent. `last` is tried on what is simple already. -/
+def unfold (e : LExpr) (more : Array LExpr) (last : LExpr → MetaM (Option (LExpr × LExpr)) := fun _ => pure none) :
+    MetaM (LExpr × LExpr) := do
   let (ctx,procs) ← context more
+  let usual := Simp.mkDefaultMethodsCore #[procs]
+  let methods := {usual with post := fun e => do
+    if let some (e',h) ← last e then return .visit {expr := e',proof? := some h}
+    usual.post e}
   let (r,_) ← withTheReader Lean.Core.Context (fun c => {c with maxRecDepth := max c.maxRecDepth 20000}) <|
-    simp e ctx #[procs]
+    Simp.main e ctx (methods := methods)
   let proof ← match r.proof? with | some h => mkAppM ``iff_of_eq #[h] | none => mkAppM ``Iff.refl #[r.expr]
   return (r.expr,← mkExpectedTypeHint proof (mkApp2 (.const ``Iff []) e r.expr))
 
@@ -108,6 +113,25 @@ def lift (s a e : LExpr) : LExpr :=
 partial def lifts (s a e : LExpr) : LExpr :=
   let e' := x.lift s a e
   if e' == e then e else lifts s a e'
+
+/-- `∀ t, Beyond … t → …` as `∀ b, …` for the structure `State`. -/
+def others (e : LExpr) : MetaM (Option (LExpr × LExpr)) := do
+  let .forallE n d b _ := e | return none
+  unless d.isConstOf ``Spec.State do return none
+  let .forallE _ far _ _ := b | return none
+  let (``Spec.Beyond,#[_,from_,.bvar 0]) := far.getAppFnArgs | return none
+  if from_.hasLooseBVars then return none
+  withLocalDeclD n d fun t => do
+    let .forallE _ far body _ := b.instantiate1 t | return none
+    if body.hasLooseBVars then return none
+    withLocalDeclD n x.state fun a => do
+      let said := (x.lifts t a body).replace fun e => if e == x.view t then some a else none
+      if said.containsFVar t.fvarId! then return none
+      let q ← mkLambdaFVars #[a] said
+      let e' ← mkForallFVars #[a] said
+      let proof := mkApp2 (.const (x.root ++ `any_state) []) from_ q
+      let left ← mkForallFVars #[t] (← mkArrow far body)
+      return some (e',← mkAppM ``propext #[← mkExpectedTypeHint proof (mkApp2 (.const ``Iff []) left e')])
 
 end Shape
 
@@ -171,15 +195,20 @@ def validity (x : Shape) (base : Array LExpr) : TermElabM Unit := do
   let stateT := Lean.mkConst ``Spec.State
   let tables := mkApp (.const ``Spec.tables []) x.term
   let distinct ← mkDecideProof (← mkAppM ``List.Nodup #[toExpr (x.spec.tables.map (·.name))])
-  let distinct ← mkExpectedTypeHint distinct
-    (← mkAppM ``List.Nodup #[← mkAppM ``List.map #[.const ``Spec.Table.name [],tables]])
+  let type ← mkAppM ``List.Nodup #[← mkAppM ``List.map #[.const ``Spec.Table.name [],tables]]
+  prove (x.root ++ `names) type (← mkExpectedTypeHint distinct type)
+  let distinct := .const (x.root ++ `names) []
   withLocalDeclD `s stateT fun s => withLocalDeclD `t stateT fun t => do
-    let (said,proof) ← unfold (← mkAppM ``Spec.Holds #[x.term,t]) (base ++ #[← unfolded ``Spec.Holds])
+    let holds ← mkAppM ``Spec.Holds #[x.term,t]
+    let (said,proof) ← unfold holds (base ++ #[← unfolded ``Spec.Holds])
     let said ← named said
     withLocalDeclD `a x.state fun a => do
       let said := (x.lifts t a said).replace fun e => if e == x.view t then some a else none
       if said.containsFVar t.fvarId! then throwError "a part of an invariant has no reading\n{said}"
       define (x.root ++ `Valid) (← mkArrow x.state (.sort 0)) (← mkLambdaFVars #[a] said)
+    let type := mkApp2 (.const ``Iff []) holds (mkApp (.const (x.root ++ `Valid) []) (x.view t))
+    prove (x.root ++ `holds_iff) (← mkForallFVars #[t] type) (← mkLambdaFVars #[t] (← mkExpectedTypeHint proof type))
+    let proof := mkApp (.const (x.root ++ `holds_iff) []) t
     withLocalDeclD `tidy (← mkAppM ``Spec.Tidy #[tables,s]) fun tidy => do
       withLocalDeclD `far (← mkAppM ``Spec.Beyond #[tables,s,t]) fun far => do
         let type := mkApp2 (.const ``Iff []) (← mkAppM ``Spec.Valid #[x.term,t]) (mkApp (.const (x.root ++ `Valid) []) (x.view t))
@@ -207,7 +236,16 @@ def relation (x : Shape) (name : Name) (m : Method) (first : Bool) (base : Array
       let reads ← mkAppM ``Spec.Method.Reads #[x.term,toExpr first,method,from_,c,input,xs,o]
       let here := mkAppN (.const (x.root ++ `valid_iff) []) #[from_,t,tidy,far]
       let far' ← mkExpectedTypeHint far (← mkAppM ``Spec.Beyond #[toExpr x.spec.tables,from_,t])
-      let (said,proof) ← unfold reads (base ++ #[far',here])
+      let best ← withLocalDeclD `us (mkApp (.const ``List [0]) (.const ``Spec.Update [])) fun us => do
+        let inT ← mkEq (← mkAppM ``Spec.inside #[tables,us]) (toExpr true)
+        withLocalDeclD `h inT fun h => do
+          mkLambdaFVars #[us,h] (← mkAppOptM ``Spec.best_here
+            #[x.term,toExpr first,us,from_,t,Lean.mkConst (x.root ++ `names),far,tidy,h])
+      let holds := Lean.mkConst (x.root ++ `holds_iff)
+      let same ← withLocalDeclD `t stateT fun t => withLocalDeclD `t' stateT fun t' => do
+        let type := mkApp2 (.const ``Iff []) (← mkAppM ``Spec.Agree #[t,t',toExpr x.spec.tables]) (← mkEq (x.view t') (x.view t))
+        mkLambdaFVars #[t,t'] (← mkExpectedTypeHint (mkApp2 (.const (x.root ++ `same_view) []) t t') type)
+      let (said,proof) ← unfold reads (base ++ #[far',here,best,holds,same]) x.others
       let said ← named said
       withLocalDeclD `a x.state fun a => withLocalDeclD `b x.state fun b => do
         let mut said := x.lifts t b said
@@ -267,10 +305,25 @@ elab "hence_import " name:ident " from " path:str : command => do
       if ks.isEmpty then `(s $(quote t.name) []) else `(fun $ks* => s $(quote t.name) [$ks,*])
     elabCommand (← `(def $(mkIdent `view) ($(mkIdent `s) : Spec.State) : $state :=
       let s := $(mkIdent `s); ⟨$values,*⟩))
+    let raws ← fields.foldrM (init := ← `(0)) fun (n,t) rest => do
+      let ks ← (Array.range t.keys.length).mapM fun i => `(ks[$(quote i)]?.getD 0)
+      `(if T = $(quote t.name) then $(mkIdent (`_root_ ++ root ++ `State ++ n)) b $ks* else $rest)
+    elabCommand (← `(def $(mkIdent `raw) ($(mkIdent `b) : $state) : Spec.State :=
+      let b := $(mkIdent `b); fun T ks => $raws))
     let x : Shape := {root,spec,fields}
     let methods := methodNames spec.methods
     liftTermElabM do
-      let base ← #[``Spec.tables,``Spec.invariants,``Spec.events].mapM fun f => equation x f
+      discard <| #[``Spec.tables,``Spec.invariants,``Spec.events].mapM fun f => equation x f
+    let tables := mkIdent `tables
+    elabCommand (← `(theorem $(mkIdent `same_view) (t t' : Spec.State) :
+        Spec.Agree t t' ($(mkIdent `spec)).tables ↔ $(mkIdent `view) t' = $(mkIdent `view) t := by
+      simp [$tables:ident,Spec.Agree,Spec.Each,$(mkIdent `view):ident,funext_iff]))
+    elabCommand (← `(theorem $(mkIdent `any_state) (s : Spec.State) (q : $state → Prop) :
+        (∀ t, Spec.Beyond ($(mkIdent `spec)).tables s t → q ($(mkIdent `view) t)) ↔ ∀ b, q b :=
+      Spec.any_state (raw := $(mkIdent `raw)) (fun s b => by
+        cases b; simp [$tables:ident,Spec.over,$(mkIdent `view):ident,$(mkIdent `raw):ident]) s q))
+    liftTermElabM do
+      let base := #[`tables,`invariants,`events].map fun n => Lean.mkConst (root ++ n)
       validity x base
       relation x `create spec.creation true base
       for (n,m) in methods do relation x n m false base
