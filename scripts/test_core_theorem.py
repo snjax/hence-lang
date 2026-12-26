@@ -147,6 +147,40 @@ FORGED = {
         "missing", "import Lean\nmacro_rules | `(hence_compiled $_) => `(#eval 0)\ntheorem forged : 1 = 2 := by sorry\n"),
 }
 
+# A view that shows the two fields of a contract under each other's name. `b` stays 0 in the contract, and `a` does not.
+TWO = """contract Two {
+  state a: UInt
+  state b: UInt
+  external up() { a = a + 1 }
+}
+"""
+SWAPPED = """def Two.other (s : Two.State) : Two.State := ⟨s.b,s.a⟩
+instance Two.swapped : Model Two.spec where
+  State := Two.State
+  view s := Two.other (Two.view s)
+  Valid s := Two.Valid (Two.other s)
+  Created _ _ _ := True
+  Step _ _ _ _ _ := True
+  Answers _ _ _ _ _ _ _ := True
+  closed := Two.closed
+  same t t' := (Two.same_view t t').trans ⟨congrArg _,congrArg Two.other⟩
+  valid_iff := Two.model.valid_iff
+  created _ _ := trivial
+  stepped _ _ _ := trivial
+  answered _ _ _ := trivial
+"""
+REAL = "import Hence.Theory\nopen Hence.Core Spec\nhence_import Two from \"../Two.hence\"\ntheorem real (h : Life Two.spec) : h.now.b = 0 := by auto_hence\n"
+# How a file could bring its own view: as a second one, inside the statement, or as an import that it has written itself.
+VIEWS = {
+    "Second": REAL + SWAPPED + "theorem forged (h : Life Two.spec) : h.now.a = 0 := real h\n",
+    "Inside": REAL + SWAPPED.replace("instance Two.swapped", "abbrev Two._swapped") + "theorem forged (h : Life Two.spec) : (@Life.now Two.spec Two._swapped h).a = 0 := real h\n",
+    "Written": REAL.replace("hence_import Two", "hence_import Real").replace("Two.spec", "Real.spec")
+    + f"def Two.source : String := {json.dumps(TWO)}\nabbrev Two.spec := Real.spec\ntheorem Two.parsed : Spec.parse Two.source = .ok Two.spec := Real.parsed\n"
+      "abbrev Two.State := Real.State\n" + SWAPPED.replace("Two.swapped", "Two.model").replace("Two.closed", "Real.closed").replace("Two.view s", "Real.view s")
+                                                  .replace("Two.Valid (", "Real.Valid (").replace("Two.same_view", "Real.same_view").replace("Two.model.valid_iff", "Real.model.valid_iff")
+    + "theorem forged (h : Life Two.spec) : h.now.a = 0 := real h\n",
+}
+
 
 def need(condition, said):
     if not condition:
@@ -526,6 +560,19 @@ def forged(root):
         else:
             need(code != 0 and status is None, f"{name}: exit code {code}, {said}")
         print(f"not proved: {name}")
+    files = {f"theorems/{n}.lean": text for n, text in VIEWS.items()} | {
+        # What a file adds to the names of a source is a word of its own.
+        "theorems/Added.lean": REAL + "def Two.fine (_ : Life Two.spec) : Prop := True\ntheorem added (h : Life Two.spec) : Two.fine h := trivial\n"}
+    write(root / "views", {"Two.hence": TWO} | files)
+    # The second time everything that Lean has compiled is there already.
+    for _ in range(2):
+        code, found, said = run(root / "views", search=0)
+        need(found and "theorems" in found, f"views: {code}, {said}")
+        rows = [r for r in found["theorems"] if r["name"] == "forged"]
+        need(len(rows) == len(VIEWS) and all(r["status"] == "error" and any("not the one that hence_import makes" in e["message"] for e in r["errors"]) for r in rows), f"another view: {rows}")
+        need(all(not r["errors"] and not r["uses"] for r in found["theorems"] if r["name"] == "real"), f"the view of the import: {found['theorems']}")
+        need([u["name"] for r in found["theorems"] if r["name"] == "added" for u in r["uses"]] == ["Two.fine"], f"a word among those of the source: {found['theorems']}")
+    print("not proved: a view with two fields swapped")
 
 
 def unreadable(root):
@@ -957,6 +1004,11 @@ def words(root):
         "Each": [("none of the units of shares that are minted here goes to the group", "join calls shares.mint, line 20")],
         **{x: [] for x in ("First", "Second", "Inner")},
         "OtherShare": [], "Till": [], "Shares": []}, f"what the report says about each contract: {rows}")
+    # The caller of `leave` owns the new contract and empties it. So this is false, whether the search finds a history or not.
+    nest = (ROOT / "tests/core/theorems/ordinary/Nest.hence").read_text()
+    code, found, said = run(write(root / "nest", {"Nest.hence": nest, "theorems/Nest.lean": "import Hence.Theory\nopen Hence.Core Spec\nhence_import Nest from \"../Nest.hence\"\n"
+        "theorem ofNest (h : Life Nest.spec) (G : Group) : h.gain G ether ≤ 0 := by auto_hence\n"}), search=0)
+    need(code == 3 and [x["status"] for x in found["theorems"]][0] in ("open", "false"), f"ether for a new contract: {code}, {said}")
 
 
 FORMS = """import Hence.Theory

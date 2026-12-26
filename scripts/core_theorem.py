@@ -1121,6 +1121,8 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
         uses = [dict(name=u["name"], file=shown(project.modules[u["module"]].path), line=own_.get((u["module"], u["name"]))) for u in r["uses"]]
         faults += [dict(line=r["line"], message=f"{u['name']} is a definition of this project. Names in Hence belong to the engine, so give it another one", mistaken=True)
                    for u in r["uses"] if u["engine"]]
+        faults += [dict(line=r["line"], message=f"{n} is not the one that hence_import makes, so the words of this theorem can mean something else than they seem to", mistaken=True)
+                   for n in r["foreign"]]
         faults += own_units(project, r)
         mistaken = r["unclear"] or any(p.get("mistaken") for p in faults)
         status = "error" if mistaken else "false" if r["refuted"] else "error" if broken else "open" if r["open"] else "assumed" if r["axioms"] else "proved"

@@ -624,9 +624,8 @@ def methodNames (ms : List Method) : List (Name × Method) := Id.run do
 private def arrow (n : Nat) (last : TSyntax `term) : CommandElabM (TSyntax `term) :=
   n.foldM (fun _ _ t => `(Nat → $t)) last
 
-/-- The path is seen from the file with the command. -/
-elab "hence_import " name:ident " from " path:str : command => do
-  let (text,spec) ← source name path
+/-- All that `hence_import` makes of a source. Errors stand at `path`. -/
+def importText (name : Ident) (text : String) (spec : Core.Spec) (path : Syntax) : CommandElabM Unit := do
   let every := spec.creation :: spec.methods ++ spec.receive.toList
   if let some m := every.find? fun m => !m.body.closed spec.tables then
     throwErrorAt path "line {m.line}: {m.name} writes to a place that the state does not declare"
@@ -737,5 +736,10 @@ elab "hence_import " name:ident " from " path:str : command => do
       elabCommand (← `(instance $(mkIdent `shut):ident : Spec.OneCallAtATime $(mkIdent `spec) := ⟨by native_decide⟩))
   finally
     elabCommand (← `(end $name))
+
+/-- The path is seen from the file with the command. -/
+elab "hence_import " name:ident " from " path:str : command => do
+  let (text,spec) ← source name path
+  importText name text spec path
 
 end Hence.Core.Theory
