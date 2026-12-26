@@ -1,0 +1,14 @@
+// Pays ether to anybody, also to itself, and everybody can come in meanwhile. The payment is booked before.
+contract Teller {
+  state held: UInt
+  invariant held <= self.balance
+
+  receive() { held += paid }
+
+  external take(to: address, amount: UInt) {
+    held -= amount
+    send(to, amount) during any
+  }
+
+  external view owed() = held
+}

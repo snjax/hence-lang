@@ -35,10 +35,13 @@ RIGHT = {
     "Lender": (HERE, "held <= self.balance"),
     # pays ether and lets others in meanwhile
     "Payout": (HERE, "sum(Member.balance) <= self.balance"),
+    # the same with a payment that calls no method, and with every method open
+    "Teller": (HERE, "held <= self.balance"),
     # lends ether during a call and lets the borrower in to repay it
     "Flash": (HERE, "assets - lent <= self.balance"),
 }
 SEND = "    send(caller, amount)\n"
+PAY = "    held -= amount\n    send(to, amount) during any\n"
 TAKE = "    held -= amount\n    call client.got(amount) value amount during (put, owed)\n"
 # The contract, the replacements, and the methods that have to be named.
 WRONG = {
@@ -72,6 +75,9 @@ WRONG = {
     # What was no debt before the call can be gone after it.
     "SurplusLate": ("Lender", [(TAKE, "    let more = self.balance - held\n    call client.got(amount) during (put, owed)\n    send(caller, more)\n")], {"take(address,uint256)"}),
     "PaysAgain": ("Lender", [(TAKE, TAKE + "    call client.got(amount) value amount during (put, owed)\n")], {"take(address,uint256)"}),
+    # The same two with a payment that calls no method.
+    "PaysLate": ("Teller", [(PAY, "    require amount <= held\n    send(to, amount) during any\n    held -= amount\n")], {"take(address,uint256)"}),
+    "PaysOnceMore": ("Teller", [(PAY, PAY + "    send(to, amount) during any\n")], {"take(address,uint256)"}),
 }
 
 
