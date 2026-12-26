@@ -1,4 +1,5 @@
 import Hence.Core.Refute.Search
+import Hence.Core.Refute.Solve
 import Hence.Core.Refute.Tell
 import Hence.Core.Refute.Quote
 
@@ -53,6 +54,11 @@ unsafe def Story.guessUnsafe {p : Core.Spec} {α : Type} (t : Story) (_ : α) (f
 def Story.guess {p : Core.Spec} {α : Type} (t : Story) (d : α) (f : Life p → α) : α :=
   if h : t.good p = true then f (t.life h) else d
 
+/-- All premises hold and the statement behind them is broken. -/
+def alsoIn (a : List Int) (b : List (List Int)) : List (List Int) := b.map (· ++ a)
+/-- Both parts are broken. -/
+def bothOf (a b : List (List Int)) : List (List Int) := a.flatMap fun x => b.map (x ++ ·)
+
 /-- A term for how far the statement is broken: positive exactly if it is false. `story` is the story of the life.
 With `met` only the premises count, and it is positive exactly if all of them hold. -/
 partial def broken (story : Lean.Expr) (e : Lean.Expr) (met : Bool := false) : MetaM Lean.Expr := do
@@ -106,6 +112,65 @@ where
     let inst ← try synthInstance (← mkAppM ``Decidable #[e]) catch _ =>
       throwError "this part of the statement cannot be evaluated on numbers: {e}"
     return mkApp5 (.const ``ite [1]) (.const ``Int []) e inst (toExpr (0 : Int)) (toExpr (1 : Int))
+
+/-- Numbers that are all positive where the premise holds, without a kink where that is possible. -/
+partial def holds (story e : Lean.Expr) : MetaM Lean.Expr := do
+  let int (x : Lean.Expr) : MetaM Lean.Expr := do
+    if (← whnfR (← inferType x)).isConstOf ``Nat then mkAppM ``Int.ofNat #[x] else return x
+  let number (x : Lean.Expr) : MetaM Bool := do
+    let t ← whnfR (← inferType x); return t.isConstOf ``Nat || t.isConstOf ``Int
+  let list (xs : List Lean.Expr) := mkListLit (.const ``Int []) xs
+  let less (a b : Lean.Expr) (k : Int) : MetaM Lean.Expr := do mkAppM ``HAdd.hAdd #[← mkAppM ``HSub.hSub #[← int b,← int a],toExpr k]
+  let e := (← instantiateMVars e).headBeta.consumeMData
+  match e.getAppFn.constName?, e.getAppArgs with
+  | some ``And, #[a,b] => return ← mkAppM ``List.append #[← holds story a,← holds story b]
+  | some ``LE.le, #[_,_,a,b] | some ``GE.ge, #[_,_,b,a] => if ← number a then return ← list [← less a b 1]
+  | some ``LT.lt, #[_,_,a,b] | some ``GT.gt, #[_,_,b,a] => if ← number a then return ← list [← less a b 0]
+  | some ``Eq, #[_,a,b] => if ← number a then return ← list [← less a b 1,← less b a 1]
+  | _, _ => pure ()
+  list [← mkAppM ``HSub.hSub #[toExpr (1 : Int),← broken story e]]
+
+/-- The ways in which the statement can be broken, each as numbers that have to be positive then. -/
+partial def ways (story e : Lean.Expr) : MetaM Lean.Expr := do
+  let int (x : Lean.Expr) : MetaM Lean.Expr := do
+    if (← whnfR (← inferType x)).isConstOf ``Nat then mkAppM ``Int.ofNat #[x] else return x
+  let number (x : Lean.Expr) : MetaM Bool := do
+    let t ← whnfR (← inferType x); return t.isConstOf ``Nat || t.isConstOf ``Int
+  let ints := mkApp (.const ``List [0]) (.const ``Int [])
+  let one (x : Lean.Expr) : MetaM Lean.Expr := do mkListLit ints [← mkListLit (.const ``Int []) [x]]
+  let above (a b : Lean.Expr) (k : Int) : MetaM Lean.Expr := do mkAppM ``HAdd.hAdd #[← mkAppM ``HSub.hSub #[← int a,← int b],toExpr k]
+  let e := (← instantiateMVars e).headBeta
+  match e with
+  | .mdata _ e => ways story e
+  | .letE _ _ v b _ => ways story (b.instantiate1 v)
+  | .forallE n t b bi =>
+    if ← isProp t then
+      if b.hasLooseBVars then throwError "the premise {t} is used in the statement behind it"
+      return ← mkAppM ``alsoIn #[← holds story t,← ways story b]
+    if let .forallE _ mem rest _ := b then
+      if let (some ``Membership.mem, #[_,c,_,xs,.bvar 0]) := (mem.getAppFn.constName?,mem.getAppArgs) then
+        if (← whnfR c).isAppOf ``List && !xs.hasLooseBVars && !rest.hasLooseBVar 0 then
+          return ← withLocalDecl n bi t fun x => do
+            mkAppM ``List.flatMap #[← mkLambdaFVars #[x] (← ways story ((rest.lowerLooseBVars 1 1).instantiate1 x)),xs]
+    withLocalDecl n bi t fun x => do
+      let f ← mkLambdaFVars #[x] (← ways story (b.instantiate1 x))
+      mkAppM ``List.flatMap #[f,← mkAppOptM ``Tried.tries #[t,none,story]]
+  | _ =>
+    match e.getAppFn.constName?, e.getAppArgs with
+    | some ``And, #[a,b] => return ← mkAppM ``List.append #[← ways story a,← ways story b]
+    | some ``Or, #[a,b] => return ← mkAppM ``bothOf #[← ways story a,← ways story b]
+    | some ``LE.le, #[_,_,a,b] | some ``GE.ge, #[_,_,b,a] => if ← number a then return ← one (← above a b 0)
+    | some ``LT.lt, #[_,_,a,b] | some ``GT.gt, #[_,_,b,a] => if ← number a then return ← one (← above a b 1)
+    | some ``Eq, #[_,a,b] => if ← number a then return ← mkAppM ``List.append #[← one (← above a b 0),← one (← above b a 0)]
+    | _, _ => pure ()
+    match ← unfold? e with
+    | some e' => ways story e'
+    | none => one (← broken story e)
+where
+  unfold? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
+    let some c := e.getAppFn.constName? | return none
+    if [``Not,``Iff,``Exists,``Ne,``List.Mem,``Membership.mem,``LE.le,``LT.lt,``GE.ge,``GT.gt,``Eq].contains c then return none
+    Meta.unfoldDefinition? e
 
 /- ## Beginnings -/
 
@@ -185,6 +250,7 @@ def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := do
 
 register_option hence.refute.seconds : Nat := {defValue := 20, descr := "how long `refute` searches"}
 register_option hence.refute.attempts : Nat := {defValue := 0, descr := "how many attempts each of the searches makes at most, 0 for no limit but the time"}
+register_option hence.refute.steps : Nat := {defValue := 300000, descr := "how many steps Z3 may take to find amounts for one order of calls, 0 for no solver"}
 register_option hence.refute.jobs : Nat := {defValue := 0, descr := "how many searches run at the same time, 0 for one on each processor"}
 register_option hence.refute.seed : Nat := {defValue := 0, descr := "another number gives another search"}
 
@@ -193,15 +259,24 @@ unsafe def evalStory (α : Type) (e type : Lean.Expr) : MetaM (Story → α) := 
 /-- Searches with several seeds at once. The find with the fewest attempts wins, and not the one that is ready first: the
 others go on until they have made as many. So the same file has the same answer for the same number of searches, unless the
 time runs out before. -/
-def hunt (starts : UInt64 → Array Course) (score : Course → Int) (seconds attempts jobs : Nat) (seed : UInt64) : IO (Array Report × Array (Array Course)) := do
+def hunt (starts : UInt64 → Array Course) (score : Course → Int) (help : Option (Arena → Z3 → Line → IO (Option Line)))
+    (unlock : Option (Arena → Z3 → Line → Move → IO (Option Line)))
+    (seconds attempts jobs : Nat) (seed : UInt64) : IO (Array Report × Array (Array Course) × Bool) := do
+  let alone ← IO.mkRef false
   let fewest ← IO.mkRef (if attempts = 0 then 2^62 else attempts)
   let begins := (Array.range jobs).map fun k => starts (seed + k.toUInt64)
   let tasks ← (Array.range jobs).mapM fun k => IO.asTask (prio := .dedicated) do
-    let r ← explore {starts := begins[k]!, callers := people, score := score} (seed + k.toUInt64) (1000*seconds) fun n => return n > (← fewest.get)
+    let a : Arena := {starts := begins[k]!, callers := people, score := score}
+    let z ← if help.isSome then Z3.start else pure none
+    if help.isSome && z.isNone then alone.set true
+    let help := do let f ← help; let z ← z; return f a z
+    let unlock := do let f ← unlock; let z ← z; return f a z
+    let r ← exploreWith a help unlock (seed + k.toUInt64) (1000*seconds) fun n => return n > (← fewest.get)
+    if let some z := z then try z.child.kill; discard <| z.child.wait catch _ => pure ()
     if r.line.isSome then fewest.modify (min r.attempts)
     return r
   let rs ← tasks.mapM fun t => do IO.ofExcept (← IO.wait t)
-  return (rs,begins)
+  return (rs,begins,← alone.get)
 
 /-- The processors that this process may use. -/
 def processors : IO Nat := do
@@ -219,9 +294,13 @@ structure Effort where
   callers : Nat
   longest : Nat
   searches : Nat
+  /-- The amounts of the find came from the solver. -/
+  helped : Bool := false
+  /-- The solver was wanted and did not start. -/
+  alone : Bool := false
 
 def Effort.text (e : Effort) : String :=
-  s!"{e.attempts} histories with up to {e.longest} calls by {e.callers} callers, {e.calls} calls tried, {(e.ms + 500) / 1000} s on {e.searches} threads"
+  s!"{e.attempts} histories with up to {e.longest} calls by {e.callers} callers, {e.calls} calls tried, {(e.ms + 500) / 1000} s on {e.searches} threads" ++ if e.helped then ", with amounts from Z3" else if e.alone then ". Z3 did not start, so amounts were only tried at random" else ""
 
 /-- What a search has ended with. -/
 inductive Verdict where
@@ -252,13 +331,14 @@ def Asked.guess (a : Asked) (α d : Lean.Expr) (k : Lean.Expr → Lean.Expr → 
 def Asked.contract (a : Asked) : MetaM Core.Spec := unsafe evalExpr Core.Spec (.const ``Core.Spec []) a.spec
 
 /-- A history for which the score is positive. `none` if nothing was found. -/
-def Asked.search (a : Asked) (p : Core.Spec) (score : Story → Int) : MetaM (Except MessageData (Option (Line × Course) × Effort)) := do
+def Asked.search (a : Asked) (p : Core.Spec) (score : Story → Int) (ways : Option (Story → Ways) := none) : MetaM (Except MessageData (Option (Line × Course) × Effort)) := do
   let o ← getOptions
   let jobs ← match hence.refute.jobs.get o with | 0 => processors | n => pure n
   let begun ← IO.monoMsNow
-  let (rs,starts) ← hunt (fun k => (beginnings p 10).from (0x9E3779B97F4A7C15 * (k+7))) (fun x => score x.story)
-    (hence.refute.seconds.get o) (hence.refute.attempts.get o) jobs (1001 * (hence.refute.seed.get o).toUInt64)
-  let effort : Effort := ⟨(← IO.monoMsNow) - begun,(rs.map (·.attempts)).sum,(rs.map (·.calls)).sum,people.size,({starts := #[], callers := people, score := fun _ => 0} : Arena).longest,jobs⟩
+  let (rs,starts,alone) ← hunt (fun k => (beginnings p 10).from (0x9E3779B97F4A7C15 * (k+7))) (fun x => score x.story)
+    (ways.map fun f a z l => solved z a p f l (hence.refute.steps.get o))
+    (ways.map fun _ a z l m => unlocked z a p l m (hence.refute.steps.get o)) (hence.refute.seconds.get o) (hence.refute.attempts.get o) jobs (1001 * (hence.refute.seed.get o).toUInt64)
+  let effort : Effort := ⟨(← IO.monoMsNow) - begun,(rs.map (·.attempts)).sum,(rs.map (·.calls)).sum,people.size,({starts := #[], callers := people, score := fun _ => 0} : Arena).longest,jobs,false,alone⟩
   if starts.all (·.isEmpty) then
     return .error m!"no call of the constructor of {p.name} succeeded, so there is nothing to start from"
   let mut first : Option Nat := none
@@ -270,7 +350,7 @@ def Asked.search (a : Asked) (p : Core.Spec) (score : Story → Int) : MetaM (Ex
   let (l,x) := replay {starts := starts[k]!, callers := people, score := fun x => score x.story} l
   unless x.story.good p do
     return .error m!"the search found calls that the meaning of the specification does not accept. This is an error of Hence"
-  return .ok (some (l,x),effort)
+  return .ok (some (l,x),{effort with helped := (rs[k]?.map (·.helped)).getD false})
 
 /-- The text of a statement whose parts have names. -/
 def unfolded (e : Lean.Expr) : MetaM Lean.Expr := do
@@ -345,7 +425,11 @@ unsafe def seekUnsafe (name : Name) (statement : Lean.Expr) : MetaM Verdict := d
   let int := .const ``Int []
   let score ← try evalStory Int (← a.guess int (toExpr (0 : Int)) fun t h => broken t (a.body.instantiate1 h)) int
     catch e => return .cannot e.toMessageData
-  let (found,effort) ← match ← a.search p score with
+  let ints := mkApp (.const ``List [0]) (mkApp (.const ``List [0]) int)
+  let ways : Option (Story → Ways) ← if hence.refute.steps.get (← getOptions) = 0 then pure none else
+    try some <$> evalStory Ways (← a.guess ints (← mkListLit (mkApp (.const ``List [0]) int) []) fun t h => ways t (a.body.instantiate1 h)) ints
+    catch _ => pure none
+  let (found,effort) ← match ← a.search p score ways with
     | .ok x => pure x
     | .error why => return .cannot why
   let some (_,x) := found | return .nothing effort

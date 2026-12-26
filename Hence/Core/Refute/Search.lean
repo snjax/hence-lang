@@ -518,11 +518,15 @@ structure Report where
   best : Option Line := none
   attempts : Nat := 0
   calls : Nat := 0
+  /-- The amounts came from the solver. -/
+  helped : Bool := false
   /-- How many kinds of situations it has seen. -/
   kinds : Nat := 0
 
 /-- Tries for some milliseconds. `stop` ends the search from outside, and is asked before each attempt with its number. -/
-def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fun _ => return false) : IO Report := do
+def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fun _ => return false)
+    (help : Array Line → Nat → IO (Option Line) := fun _ _ => return none)
+    (unlock : Line → Move → IO (Option Line) := fun _ _ => return none) : IO Report := do
   if a.starts.isEmpty then return {}
   -- No way of searching is the best one for every statement, so searches side by side differ. Sorting by size helps less
   -- often, and a search that is not careful was never better in a measurement with 24 seeds.
@@ -541,6 +545,34 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fu
     g := g'; pool := pool'
     if l.score > 0 then
       return {line := some (shorten a (round a (shorten a l))), attempts := n, calls := g.calls, kinds := pool.size}
+    -- Now and then somebody else looks for amounts, for the order of calls just made or for one that was kept.
+    if n % 8 = 0 then
+      let (pick,g') := (below (2^40)).run g
+      g := g'
+      if let some l ← help (if n % 16 = 0 && !kept.isEmpty then kept else #[l]) pick then
+        return {line := some (shorten a (round a (shorten a l))), attempts := n, calls := g.calls, kinds := pool.size, helped := true}
+    -- A method that hardly ever went through, after one of the kept lines.
+    if n % 6 = 5 && !kept.isEmpty then
+      let locked := s.ways.filter fun y => (a.callers.map fun who => (g.odds.getD (hash (who,y.target,y.method)) (0,0)).1).sum < 5
+      let (try_,g') := (do
+        let some y := locked[← below locked.size]? | return none
+        let l ← among kept {}
+        if l.moves.size ≥ a.longest then return none
+        let m ← y.move s (replay a l).2.world (← among a.callers 1)
+        -- Somebody who has done something is a likely argument.
+        let mut args := m.args
+        for (k,i) in y.slots.zipIdx do
+          if k.ty == .address then if let some m := l.moves[← below l.moves.size]? then args := args.set! i (.lit m.caller)
+        return some (l,{m with args}) : Rand (Option (Line × Move))).run g
+      g := g'
+      if let some (l,m) := try_ then
+        if let some l ← unlock l m then
+          let (l,x) := replay a l
+          if l.score > 0 then
+            return {line := some (shorten a (round a (shorten a l))), attempts := n, calls := g.calls, kinds := pool.size, helped := true}
+          pool := pool.keep (x.kind s.sized) l
+          kept := kept.push l
+          if l.score > ruledOut then best := (#[l] ++ best).extract 0 24
     -- One line for each score. Otherwise lines in which nothing happens fill the list.
     unless l.moves.isEmpty do
       best := match best.findIdx? (·.score = l.score) with
