@@ -225,12 +225,24 @@ CASES = {
         "the length byte as it is": ("255 AND 1 SHR", "255 AND"),
         "the length byte kept in the word": ("SWAP1 255 NOT AND", "SWAP1"),
         "the form of our own strings": moved("name", part=None),
+        # core-audit: a valid state never holds the odd mark of a long string, so the test for it may go.
+        "no test for the mark of a long string": Same([("DUP1 1 AND @fail JUMPI ", "")]),
+    }),
+    # core-audit: the slot of the string is whole; a value packed into its lowest or highest byte would share bits with it.
+    "short string beside a flag": Case("state name: String[31]\n  state flag: bool", "name()", "external view name() = name", TEXT,
+                                       [{"scalar": [0]}, {"scalar": [1]}],
+                                       {"name": {"entry": 0, "field": 0, "part": "head"}, "flag": place(1)}, {
+        "the flag in the byte of the length": moved("flag", entry=0, shift=0),
+        "the flag in the first byte of the string": moved("flag", entry=0, shift=248),
     }),
     "short string written": Case("state name: String[31]", "put(string)", "external put(text: String[31]) {\n    name = text\n  }",
                                  SAY, [{"scalar": [0]}], {"name": {"entry": 0, "field": 0, "part": "head"}}, {
         "the bytes behind the end kept": ("0 NOT DUP3 3 SHL SHR NOT AND", ""),
         "the length not doubled": ("1 SHL ADD", "ADD"),
         "a string of 32 bytes accepted": ("31 LT", "32 LT"),
+        # core-audit: the bytes of an older, longer string stay behind a shorter one.
+        "old bytes of a longer string kept": ("SWAP1 1 SHL ADD 0 SSTORE", "SWAP1 1 SHL ADD 0 SLOAD 255 NOT AND OR 0 SSTORE"),
+        "a short string marked as long": ("SWAP1 1 SHL ADD 0 SSTORE", "SWAP1 1 SHL ADD 1 OR 0 SSTORE"),
     }),
     # A string that may be longer than 31 bytes needs more than its slot.
     "string of 32 bytes in its slot": Case("state name: String[32]", "name()", "external view name() = name", TEXT, [{"scalar": [0]}],
