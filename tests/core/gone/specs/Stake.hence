@@ -1,0 +1,54 @@
+// Stakes of a token, each with its amount, time and mark in one storage slot, and the count of stakes beside the owner.
+// While the token is asked to move the stake, every method is open and sees the new stake.
+interface Token {
+  transfer(to: address, value: uint256): bool
+  transferFrom(from: address, to: address, value: uint256): bool
+}
+
+contract Stake {
+  endpoint Coin using Token
+  entity Staker(who: address) {
+    amount: uint128
+    since: uint64
+    open: bool
+  }
+  state token: Coin
+  state owner: address
+  state count: uint96
+  error Panic(uint256)
+
+  constructor(t: Coin) {
+    token = t
+    owner = caller
+  }
+
+  external stake(amount: uint128) {
+    require !Staker(caller).open else "open"
+    require amount > 0 else "zero"
+    require count + 1 < 2^96 else Panic(17)
+    Staker(caller).amount = amount
+    Staker(caller).since = now % 2^64
+    Staker(caller).open = true
+    count += 1
+    let done = call token.transferFrom(caller, self, amount) during (stake, unstake, token, owner, count, positions) else its reason
+    require done else "in"
+  }
+
+  external unstake(): uint128 {
+    require Staker(caller).open else "closed"
+    let amount = Staker(caller).amount
+    require count >= 1 else Panic(17)
+    Staker(caller).amount = 0
+    Staker(caller).since = 0
+    Staker(caller).open = false
+    count -= 1
+    let done = call token.transfer(caller, amount) during (stake, unstake, token, owner, count, positions) else its reason
+    require done else "out"
+    return amount
+  }
+
+  external view token(): address = token
+  external view owner() = owner
+  external view count() = count
+  external view positions(who: Staker): (uint128, uint64, bool) = (who.amount, who.since, who.open)
+}
