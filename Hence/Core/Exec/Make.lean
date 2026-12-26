@@ -31,10 +31,14 @@ theorem symSpecial_make {n : Nat} {st : List W} (h : symSpecial c s n st = .make
        · contradiction)
     | skip
   all_goals
+    try unfold symCode at h
     try unfold symCopy at h
+    try unfold symMove at h
+    try unfold symPower at h
     try unfold symStore at h
     try unfold symHalt at h
     try unfold symJump at h
+    try unfold Sym.pin at h
     repeat' first
       | contradiction
       | split at h

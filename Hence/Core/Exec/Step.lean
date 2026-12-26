@@ -1,5 +1,6 @@
 import Hence.Core.Exec.Code
 import Hence.Core.Exec.Range
+import Hence.Core.Exec.Signed
 
 /-! One symbolic instruction. `symStep` is total: whatever it cannot model
 exactly is `stuck`, which no certificate accepts. -/
@@ -104,17 +105,57 @@ def longest : Nat := 256
 
 def Sym.step (s : Sym) (stack : List W) : Sym := {s with pc := s.pc+1, stack}
 
+/-- Here the code needs a number. If the word has few possible values, each of them is followed. -/
+def Sym.pin (s : Sym) (w : W) (why : String) : Move :=
+  match w.split s.path 32 with
+  | some q => .ask (.test q)
+  | none => .stuck why
+
 /-- Copy from a read-only buffer. -/
 def symCopy (s : Sym) (b : Buf) (dst src n : W) (rest : List W) : Move :=
-  match dst.num?, src.num?, n.num? with
+  match dst.known s.path, src.known s.path, n.known s.path with
   | some d, some o, some k =>
     .go (3+3*words k+grow s d k) 0
       {s.step rest with mem := s.mem.put d (Mem.slice [⟨.buf b,o,k⟩] 0 k)}
   | some d, none, some k =>
-    -- one word from a place that the input names
-    if k = 32 then .go (3+3*words 32+grow s d 32) 0 {s.step rest with mem := s.mem.put d [⟨.word (.fetch b src),0,32⟩]}
-    else .stuck "symbolic copy range"
-  | _, _, _ => .stuck "symbolic copy range"
+    match if k = 32 ∧ b ≠ .code then none else src.split s.path 32 with
+    | some q => .ask (.test q)
+    | none =>
+      -- one word from a place that the input names
+      if k = 32 then .go (3+3*words 32+grow s d 32) 0 {s.step rest with mem := s.mem.put d [⟨.word (.fetch b src),0,32⟩]}
+      else .stuck "symbolic copy range"
+  | none, _, _ => s.pin dst "symbolic copy range"
+  | _, _, none => s.pin n "symbolic copy range"
+
+/-- CODECOPY. The bytes of a table are constants, like those of PUSH. -/
+def symCode (c : Code) (s : Sym) (dst src n : W) (rest : List W) : Move :=
+  match dst.known s.path, src.known s.path, n.known s.path with
+  | some d, some o, some k =>
+    if 0 < k ∧ k ≤ 32 ∧ o+k ≤ c.bytes.size then
+      .go (3+3*words k+grow s d k) 0 {s.step rest with mem := s.mem.put d [⟨.word (.lit (c.fetch o k)),32-k,k⟩]}
+    else symCopy s .code dst src n rest
+  | _, _, _ => symCopy s .code dst src n rest
+
+/-- MCOPY. The memory grows over the source as well as over the destination. -/
+def symMove (s : Sym) (dst src n : W) (rest : List W) : Move :=
+  match dst.known s.path, src.known s.path, n.known s.path with
+  | some d, some o, some k =>
+    .go (3+3*words k+grow s (max d o) k) 0
+      {s.step rest with mem := (s.mem.extend o k).put d (s.mem.slice o k)}
+  | none, _, _ => s.pin dst "symbolic copy range"
+  | _, none, _ => s.pin src "symbolic copy range"
+  | _, _, none => s.pin n "symbolic copy range"
+
+/-- EXP. A power of two is a shift if the exponent is not too large for that. -/
+def symPower (s : Sym) (x y : W) (rest : List W) : Move :=
+  match x.known s.path with
+  | none => s.pin x "power of an unknown number"
+  | some a => match y.known s.path with
+    | some b => .go (10+50*byteLength b) 0 (s.step (.lit (power a b) :: rest))
+    | none =>
+      if 2^a.log2 = a ∧ a.log2*(y.range s.path 8).2 < modulus then
+        .go (10+50*byteLength (y.range s.path 8).2) 0 (s.step (.mkBin .shl (.mkBin .mul (.lit a.log2) y) (.lit 1) :: rest))
+      else s.pin y "power with an unknown exponent"
 
 def symLog (s : Sym) (count : Nat) (off n : W) (rest : List W) : Move :=
   if rest.length < count then .stuck "log underflow" else
@@ -142,9 +183,9 @@ def symHalt (s : Sym) (k : Kind) (off n : W) : Move :=
   | _, _ => .stuck "symbolic return range"
 
 def symJump (c : Code) (s : Sym) (cost : Nat) (d : W) (rest : List W) : Move :=
-  match d.num? with
+  match d.known s.path with
   | some t => if c.jumps t then .go cost 0 {s with pc := t, stack := rest} else .stuck "jump outside the table"
-  | none => .stuck "symbolic jump target"
+  | none => s.pin d "symbolic jump target"
 
 /-- The literal in a transient slot, if it is known. -/
 def Writes.latest (k : Nat) : Writes → Option Nat
@@ -298,9 +339,18 @@ def symMake (c : Code) (o : Outside) (s : Sym) (value i n : W) (rest : List W) :
 /-- Instructions with a fixed operand shape other than the binary ones. -/
 def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
   | 0x00, _ => .stop 0 .returned []
+  | 0x05, a :: b :: r => .go 5 0 (s.step (a.sdiv b :: r))
+  | 0x07, a :: b :: r => .go 5 0 (s.step (a.smod b :: r))
+  | 0x08, a :: b :: m :: r => .go 8 0 (s.step (a.addmod b m :: r))
   | 0x09, a :: b :: m :: r => .go 8 0 (s.step (.mulmod a b m :: r))
+  | 0x0a, a :: b :: r => symPower s a b r
+  | 0x0b, k :: a :: r =>
+    match k.known s.path with
+    | some k => .go 5 0 (s.step (a.extend k :: r))
+    | none => s.pin k "sign extension of an unknown length"
   | 0x15, a :: r => .go 3 0 (s.step (.mkUn .iszero a :: r))
   | 0x19, a :: r => .go 3 0 (s.step (.mkUn .not a :: r))
+  | 0x1d, k :: a :: r => .go 3 0 (s.step (k.sar a :: r))
   | 0x20, off :: n :: r =>
     match off.num?, n.num? with
     | some o, some k =>
@@ -317,7 +367,7 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     | some o => .go 3 0 (s.step (.word .data o :: r))
     | none => .go 3 0 (s.step (.fetch .data off :: r))
   | 0x37, dst :: src :: n :: r => symCopy s .data dst src n r
-  | 0x39, dst :: src :: n :: r => symCopy s .code dst src n r
+  | 0x39, dst :: src :: n :: r => symCode c s dst src n r
   | 0x3b, a :: r =>
     match s.sent with
     | x :: _ => if x.target = a ∧ x.made = none then .go 100 0 (s.step (.var (x.id+1) :: r)) else .stuck "code of an unknown address"
@@ -334,6 +384,10 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     match off.num? with
     | some o => .go (3+grow s o 32) 0 {s.step r with mem := s.mem.put o [⟨.word v,0,32⟩]}
     | none => .stuck "symbolic memory offset"
+  | 0x53, off :: v :: r =>
+    match off.known s.path with
+    | some o => .go (3+grow s o 1) 0 {s.step r with mem := s.mem.put o [⟨.word v,31,1⟩]}
+    | none => s.pin off "symbolic memory offset"
   | 0x54, k :: r =>
     .go (if k ∈ s.warm then 100 else 2100) 0
       {s.step (s.writes.load s.path (.sel s.epoch) k :: r) with warm := k :: s.warm}
@@ -355,6 +409,7 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     if .readOnly false ∈ s.path then
       .go 100 0 {s.step r with twrites := (k,v) :: s.twrites}
     else .ask .readOnly
+  | 0x5e, dst :: src :: n :: r => symMove s dst src n r
   | 0xf0, v :: i :: n :: r =>
     match c.outside with
     | some o => symMake c o s v i n r

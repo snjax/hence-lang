@@ -66,10 +66,14 @@ theorem symSpecial_dials {m : Move} (remote : m.dials) {n : Nat} {st : List W} (
        · subst h; exact remote.elim)
     | skip
   all_goals
+    try unfold symCode at h
     try unfold symCopy at h
+    try unfold symMove at h
+    try unfold symPower at h
     try unfold symStore at h
     try unfold symHalt at h
     try unfold symJump at h
+    try unfold Sym.pin at h
     repeat' first
       | (subst h; exact remote.elim)
       | split at h

@@ -45,10 +45,14 @@ private theorem special_go {cost guard n : Nat} {st : List W} (h : symSpecial c 
   unfold symSpecial at h
   split at h
   all_goals
+    try unfold symCode at h
     try unfold symCopy at h
+    try unfold symMove at h
+    try unfold symPower at h
     try unfold symStore at h
     try unfold symHalt at h
     try unfold symJump at h
+    try unfold Sym.pin at h
     try unfold symCall at h
     try unfold symMake at h
     try dsimp only at h
@@ -113,10 +117,14 @@ theorem symStep_hash {b : UInt8} (at_ : c.bytes[s.pc]? = some b) (op : b.toNat =
   unfold symSpecial at h
   split at h
   all_goals
+    try unfold symCode at h
     try unfold symCopy at h
+    try unfold symMove at h
+    try unfold symPower at h
     try unfold symStore at h
     try unfold symHalt at h
     try unfold symJump at h
+    try unfold Sym.pin at h
     try unfold symCall at h
     try unfold symMake at h
     try dsimp only at h

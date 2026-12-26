@@ -20,8 +20,8 @@ private theorem positive (code : Bytes) (i : EVM.Input) (b : EVM.Frame) :
   unfold EVM.step
   dsimp only
   split <;> first | exact True.intro | apply Nat.zero_lt_succ | skip
-  all_goals repeat' first | split | exact True.intro | apply Nat.zero_lt_succ |
-    (change 0 < _; omega)
+  all_goals repeat' first | exact (EVM.further_some (by assumption)).1 | split | exact True.intro |
+    apply Nat.zero_lt_succ | (change 0 < _; omega)
 
 private def Charged : EVM.Storage.Action → Prop
   | .next n _ _ _ => 0 < n

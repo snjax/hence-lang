@@ -55,16 +55,82 @@ def byteAt (index word : Nat) : Nat :=
 def signedWord (x : Nat) : Int :=
   if x < 2^255 then x else (x : Int) - modulus
 
+/-- The word of a signed number, in two's complement. -/
+def ofSigned (x : Int) : Nat := (x % modulus).toNat
+
+/-- SDIV rounds towards zero. The only quotient that does not fit, `-2^255 / -1`, is `-2^255` again. -/
+def signedDiv (x y : Nat) : Nat := if y = 0 then 0 else ofSigned ((signedWord x).tdiv (signedWord y))
+
+/-- SMOD has the sign of the dividend. -/
+def signedMod (x y : Nat) : Nat := if y = 0 then 0 else ofSigned ((signedWord x).tmod (signedWord y))
+
+/-- SIGNEXTEND reads the last `k+1` bytes of `x` as a signed number. -/
+def extendSign (k x : Nat) : Nat :=
+  if k < 31 then
+    let low := x % 256^(k+1)
+    if 2*low < 256^(k+1) then low else low + (modulus - 256^(k+1))
+  else x
+
+/-- SAR divides a signed number by `2^k` and rounds down. From `k = 255` on only its sign is left. -/
+def signedShift (k x : Nat) : Nat := ofSigned (signedWord x / 2^(min k 255))
+
+/-- EXP. The compiled code squares and multiplies, see `power_fast`. -/
+def power (x y : Nat) : Nat := x^y % modulus
+
+/-- The number of bytes of a word without its leading zeros, for the price of EXP (EIP-160). -/
+def byteLength (x : Nat) : Nat := if x = 0 then 0 else x.log2/8+1
+
+private def powerFast (x y : Nat) : Nat :=
+  if h : y = 0 then 1 % modulus else
+    let half := powerFast (x*x % modulus) (y/2)
+    if y % 2 = 0 then half else half*x % modulus
+termination_by y
+decreasing_by omega
+
+private theorem powerFast_eq (x y : Nat) : powerFast x y = power x y := by
+  induction y using Nat.strongRecOn generalizing x with
+  | _ y ih =>
+    unfold powerFast
+    split
+    · next h => subst h; rfl
+    · next h =>
+      have half : powerFast (x*x % modulus) (y/2) = x^(2*(y/2)) % modulus := by
+        rw [ih _ (by omega),power,← Nat.pow_mod,Nat.pow_mul,Nat.pow_two]
+      dsimp only
+      rw [half,power]
+      split
+      · rw [show 2*(y/2) = y by omega]
+      · rw [Nat.mod_mul_mod,← Nat.pow_succ,show (2*(y/2)).succ = y by omega]
+
+@[csimp] theorem power_fast : @power = @powerFast := by
+  funext x y; exact (powerFast_eq x y).symm
+
 /-- Pure instructions outside PUSH1–32, DUP and SWAP. If their operand pattern
     did not match, the instruction is known but the stack is too short. -/
 def fixedOpcode : Nat → Bool
-  | 0x00 | 0x01 | 0x02 | 0x03 | 0x04 | 0x06 | 0x09
-  | 0x10 | 0x11 | 0x12 | 0x13 | 0x14 | 0x15 | 0x16 | 0x17 | 0x18 | 0x19 | 0x1a | 0x1b | 0x1c
+  | 0x00 | 0x01 | 0x02 | 0x03 | 0x04 | 0x05 | 0x06 | 0x07 | 0x08 | 0x09 | 0x0a | 0x0b
+  | 0x10 | 0x11 | 0x12 | 0x13 | 0x14 | 0x15 | 0x16 | 0x17 | 0x18 | 0x19 | 0x1a | 0x1b | 0x1c | 0x1d
   | 0x34 | 0x35 | 0x36 | 0x38 | 0x39
-  | 0x50 | 0x51 | 0x52 | 0x56 | 0x57 | 0x58 | 0x59 | 0x5b | 0x5f
+  | 0x50 | 0x51 | 0x52 | 0x53 | 0x56 | 0x57 | 0x58 | 0x59 | 0x5b | 0x5f
   -- EIP-141 INVALID always takes the exceptional fallback, at every stack depth.
   | 0xf3 | 0xfd | 0xfe => true
   | _ => false
+
+/-- The price and the new stack of arithmetic that the match in `step` leaves out. ADDMOD takes the remainder of the
+    untruncated sum, as MULMOD does. -/
+def further : Nat → List Nat → Option (Nat × List Nat)
+  | 0x05, x::y::s => some (5,signedDiv x y::s)
+  | 0x07, x::y::s => some (5,signedMod x y::s)
+  | 0x08, x::y::m::s => some (8,(if m = 0 then 0 else (x+y)%m)::s)
+  | 0x0a, x::y::s => some (10+50*byteLength y,power x y::s)
+  | 0x0b, k::x::s => some (5,extendSign k x::s)
+  | 0x1d, k::x::s => some (3,signedShift k x::s)
+  | _, _ => none
+
+theorem further_some {op g : Nat} {s t : List Nat} (h : further op s = some (g,t)) :
+    0 < g ∧ (op = 0x05 ∨ op = 0x07 ∨ op = 0x08 ∨ op = 0x0a ∨ op = 0x0b ∨ op = 0x1d) := by
+  unfold further at h
+  split at h <;> cases h <;> exact ⟨by omega,by decide⟩
 
 def step (code : Bytes) (i : Input) (f : Frame) : Action :=
   let go := fun (g : Nat) (s : List Nat) =>
@@ -108,6 +174,8 @@ def step (code : Bytes) (i : Input) (f : Frame) : Action :=
       ⟨f.pc+1,read 32 (f.memory.drop off)::s,put f.memory off (slice f.memory off 32)⟩
   | 0x52, off::x::s =>
     .next (3+expand f.memory off 32) ⟨f.pc+1,s,put f.memory off (write 32 x)⟩
+  | 0x53, off::x::s =>
+    .next (3+expand f.memory off 1) ⟨f.pc+1,s,put f.memory off (write 1 x)⟩
   | 0x56, dest::s => jump 8 dest s
   | 0x57, dest::cond::s => if cond = 0 then go 10 s else jump 10 dest s
   | 0x58, s => go 2 (f.pc::s)
@@ -127,8 +195,9 @@ def step (code : Bytes) (i : Input) (f : Frame) : Action :=
       match s, s[op-0x8f]? with
       | x::_, some y => go 3 ((s.set 0 y).set (op-0x8f) x)
       | _, _ => .exception
-    else if fixedOpcode op then .exception
-    else .unsupported
+    else match further op s with
+      | some (g,s) => go g s
+      | none => if fixedOpcode op then .exception else .unsupported
 
 /-- Each continuing instruction costs at least one gas. The evaluation bound
     derives from the actual budget and never provides a successful outcome. -/

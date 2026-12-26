@@ -259,13 +259,6 @@ theorem put_same (m : Bytes) (off n : Nat) (pos : 0 < n) :
 
 /-! ### Words -/
 
-/-- Recognize exactly one word. Anything else is rejected, never guessed. -/
-def Mem.toWord : Mem → Option W
-  | [⟨.word w,0,32⟩] => some w
-  | [⟨.buf b,off,32⟩] => some (.word b off)
-  | [⟨.zero,_,32⟩] => some (.lit 0)
-  | _ => none
-
 section Words
 omit H
 
@@ -348,21 +341,218 @@ theorem write_read (n : Nat) (bs : Bytes) (h : bs.length = n) : write n (read n 
 
 end Words
 
-theorem Mem.toWord_den {ρ : Val} {m : Mem} {w : W} (h : m.toWord = some w) :
+/-- `len` bytes of a word from the byte `off` on, as a number. -/
+def W.cut (w : W) (off len : Nat) : W :=
+  let x := if off+len = 32 then w else .mkBin .shr (.lit (8*(32-off-len))) w
+  if off = 0 then x else .mkBin .and x (.lit (256^len-1))
+
+def Chunk.part (c : Chunk) : Option W :=
+  match c.src with
+  | .word w => if c.off+c.len ≤ 32 then some (w.cut c.off c.len) else none
+  | .buf b => if c.len ≤ 32 then some (W.cut (.word b c.off) 0 c.len) else none
+  | .zero => some (.lit 0)
+
+/-- `a` in front of `n` bytes that hold `b`. -/
+def W.join (a : W) (n : Nat) (b : W) : W :=
+  if a = .lit 0 then b else
+  let high := if n = 0 then a else .mkBin .shl (.lit (8*n)) a
+  if b = .lit 0 then high else .mkBin .or high b
+
+/-- The number that several pieces make, for not more than 32 bytes. -/
+def Mem.glue : Mem → Option W
+  | [] => some (.lit 0)
+  | c :: m => do return W.join (← c.part) (Mem.size m) (← glue m)
+
+/-- Neighbours that continue each other become one piece again. -/
+def Mem.fuse : Mem → Mem
+  | [] => []
+  | c :: m => match fuse m with
+    | d :: r => if c.src = d.src ∧ d.off = c.off+c.len then ⟨c.src,c.off,c.len+d.len⟩ :: r else c :: d :: r
+    | [] => [c]
+
+/-- Exactly one word, whole or in pieces. Everything else is rejected, never guessed. -/
+def Mem.toWord (m : Mem) : Option W :=
+  match fuse m with
+  | [⟨.word w,0,32⟩] => some w
+  | [⟨.buf b,off,32⟩] => some (.word b off)
+  | [⟨.zero,_,32⟩] => some (.lit 0)
+  | m => if m.size = 32 then m.glue else none
+
+section Pieces
+omit H
+
+theorem slice_add (xs : Bytes) (off a b : Nat) : slice xs off (a+b) = slice xs off a ++ slice xs (off+a) b := by
+  apply List.ext_getElem?
+  intro i
+  rw [List.getElem?_append,slice_length,slice_get,slice_get,slice_get]
+  by_cases h : i < a
+  · rw [ite_eq_left h,ite_eq_left h,ite_eq_left (by omega)]
+  · rw [ite_eq_right h,show off+a+(i-a) = off+i by omega]
+    by_cases k : i < a+b
+    · rw [ite_eq_left k,ite_eq_left (by omega)]
+    · rw [ite_eq_right k,ite_eq_right (by omega)]
+
+theorem read_two (a b : Bytes) : read (a.length+b.length) (a ++ b) = read a.length a * 256^b.length + read b.length b := by
+  induction a with
+  | nil => simp [EVM.read]
+  | cons x a ih =>
+    simp only [List.length_cons,List.cons_append,Nat.succ_add,EVM.read,List.headD_cons,List.tail_cons]
+    rw [ih,Nat.add_mul,Nat.pow_add,Nat.mul_assoc,Nat.add_assoc]
+
+theorem write_part (x : Nat) {off len : Nat} (h : off+len ≤ 32) :
+    slice (write 32 x) off len = write len (x / 256^(32-off-len)) := by
+  have e : write 32 x = write off (x/256^(32-off)) ++ (write len (x/256^(32-off-len)) ++ write (32-off-len) x) := by
+    rw [← write_append len (32-off-len) x,show len+(32-off-len) = 32-off by omega,← write_append,
+      show off+(32-off) = 32 by omega]
+  rw [e,slice_pad,List.drop_append_of_le_length (by simp),List.drop_eq_nil_of_le (by simp),List.nil_append,
+    List.take_append_of_le_length (by simp),List.take_of_length_le (by simp)]
+  simp only [List.length_append,write_length]
+  rw [show len - (off+(len+(32-off-len))-off) = 0 by omega]
+  simp
+
+end Pieces
+
+theorem W.cut_den {ρ : Val} (w : W) {off len : Nat} (h : off+len ≤ 32) (small : w.den ρ < 256^32) :
+    (w.cut off len).den ρ = w.den ρ / 256^(32-off-len) % 256^len := by
+  have shift : (if off+len = 32 then w else .mkBin .shr (.lit (8*(32-off-len))) w).den ρ = w.den ρ / 256^(32-off-len) := by
+    split
+    · next e => rw [show 32-off-len = 0 by omega,Nat.pow_zero,Nat.div_one]
+    · rw [mkBin_den,den,Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (show _ ≤ 256 by omega) (by decide)),Bin.eval,
+        Nat.shiftRight_eq_div_pow,show (256:Nat) = 2^8 from rfl,← Nat.pow_mul]
+  unfold cut
+  dsimp only
+  split
+  · next e =>
+    subst e
+    rw [shift]
+    refine (Nat.mod_eq_of_lt (Nat.div_lt_of_lt_mul ?_)).symm
+    rw [← Nat.pow_add,show 32-0-len+len = 32 by omega]
+    exact small
+  · have mask : (256^len-1) % modulus = 256^len-1 := by
+      have : 256^len ≤ 256^32 := Nat.pow_le_pow_right (by decide) (by omega)
+      have : 0 < 256^len := Nat.pow_pos (by decide)
+      exact Nat.mod_eq_of_lt (by change _ < 256^32; omega)
+    rw [mkBin_den,shift,den,mask,Bin.eval,show (256:Nat)^len = 2^(8*len) by rw [show (256:Nat) = 2^8 from rfl,← Nat.pow_mul],
+      Nat.and_two_pow_sub_one_eq_mod]
+
+theorem Chunk.part_den {ρ : Val} (wf : ρ.WF) {c : Chunk} {w : W} (h : c.part = some w) :
+    w.den ρ = read c.len (c.den ρ) := by
+  obtain ⟨src,off,len⟩ := c
+  cases src with
+  | word x =>
+    simp only [part,Option.ite_none_right_eq_some,Option.some.injEq] at h
+    obtain ⟨fit,rfl⟩ := h
+    rw [W.cut_den x fit (W.den_lt wf x)]
+    simp only [den,Src.den]
+    rw [write_part _ fit,read_write]
+  | buf b =>
+    simp only [part,Option.ite_none_right_eq_some,Option.some.injEq] at h
+    obtain ⟨le,rfl⟩ := h
+    have small : (W.word b off).den ρ < 256^32 := W.den_lt wf _
+    rw [W.cut_den _ (by omega) small,Nat.mod_eq_of_lt (Nat.div_lt_of_lt_mul (by
+      rw [← Nat.pow_add,show 32-0-len+len = 32 by omega]; exact small))]
+    simp only [den,Src.den,W.den]
+    rw [← read_slice,show (32:Nat) = len+(32-len) by omega,slice_add]
+    have two := read_two (slice (ρ.buf b) off len) (slice (ρ.buf b) (off+len) (32-len))
+    simp only [slice_length] at two
+    rw [two,show len+(32-len)-0-len = 32-len by omega,Nat.mul_comm,
+      Nat.mul_add_div (Nat.pow_pos (by decide)),Nat.div_eq_of_lt (read_lt _ _),Nat.add_zero]
+  | zero =>
+    cases h
+    simp only [den,Src.den,slice_nil,read_zeros,W.den]
+    decide
+
+theorem W.join_den {ρ : Val} {a b : W} {n k : Nat} (fit : k+n ≤ 32) (ha : a.den ρ < 256^k) (hb : b.den ρ < 256^n) :
+    (a.join n b).den ρ = a.den ρ * 256^n + b.den ρ := by
+  have zero : (W.lit 0).den ρ = 0 := by rw [den]; decide
+  have power : (256:Nat)^n = 2^(8*n) := by rw [show (256:Nat) = 2^8 from rfl,← Nat.pow_mul]
+  have high : (if n = 0 then a else .mkBin .shl (.lit (8*n)) a).den ρ = a.den ρ * 256^n := by
+    split
+    · next e => rw [e,Nat.pow_zero,Nat.mul_one]
+    · next pos =>
+      by_cases all : n = 32
+      · have : a.den ρ = 0 := by rw [show k = 0 by omega] at ha; simpa using ha
+        rw [mkBin_den,this,Bin.eval]; simp
+      · rw [mkBin_den,den,Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (show _ ≤ 256 by omega) (by decide)),Bin.eval,
+          ite_eq_left (by omega),Nat.shiftLeft_eq,← power]
+        refine Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right ha (Nat.pow_pos (by decide))) ?_)
+        rw [← Nat.pow_add]
+        exact Nat.pow_le_pow_right (by decide) fit
+  unfold join
+  split
+  · next e => rw [e,zero,Nat.zero_mul,Nat.zero_add]
+  dsimp only
+  split
+  · next e => rw [high,e,zero,Nat.add_zero]
+  · rw [mkBin_den,high,Bin.eval,power,← Nat.shiftLeft_eq,Nat.shiftLeft_add_eq_or_of_lt (by rwa [← power])]
+
+theorem Mem.glue_den {ρ : Val} (wf : ρ.WF) {m : Mem} {w : W} (le : m.size ≤ 32) (h : m.glue = some w) :
+    w.den ρ = read m.size (m.den ρ) := by
+  induction m generalizing w with
+  | nil => cases h; rw [W.den]; rfl
+  | cons c m ih =>
+    simp only [glue,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,Option.some.injEq] at h
+    obtain ⟨a,ha,b,hb,rfl⟩ := h
+    have total : size (c :: m) = c.len + size m := by simp [size]
+    rw [total] at le ⊢
+    have pa := Chunk.part_den wf ha
+    have pb := ih (by omega) hb
+    rw [W.join_den le (by rw [pa]; exact read_lt _ _) (by rw [pb]; exact read_lt _ _),pa,pb]
+    have two := read_two (c.den ρ) (Mem.den ρ m)
+    simp only [Chunk.den_length,den_length] at two
+    exact two.symm
+
+theorem Mem.fuse_den (ρ : Val) (m : Mem) : (fuse m).den ρ = m.den ρ := by
+  induction m with
+  | nil => rfl
+  | cons c m ih =>
+    rw [fuse]
+    split
+    · next d r e =>
+      rw [e] at ih
+      split
+      · next both =>
+        simp only [den,List.flatMap_cons] at ih ⊢
+        rw [← ih,← List.append_assoc]
+        congr 1
+        simp only [Chunk.den]
+        rw [slice_add,both.1,both.2]
+      · simp only [den,List.flatMap_cons] at ih ⊢
+        rw [← ih]
+    · next e =>
+      rw [e] at ih
+      simp only [den,List.flatMap_cons] at ih ⊢
+      rw [← ih]
+
+theorem Mem.toWord_den {ρ : Val} (wf : ρ.WF) {m : Mem} {w : W} (h : m.toWord = some w) :
     m.den ρ = write 32 (W.den ρ w) := by
+  rw [← fuse_den]
   unfold toWord at h
-  split at h <;> cases h
-  · simp only [den,List.flatMap_cons,List.flatMap_nil,List.append_nil,Chunk.den,Src.den]
+  split at h
+  · next e =>
+    cases h
+    rw [e]
+    simp only [den,List.flatMap_cons,List.flatMap_nil,List.append_nil,Chunk.den,Src.den]
     have := slice_all (write 32 (W.den ρ w))
     rwa [write_length] at this
-  · simp only [den,List.flatMap_cons,List.flatMap_nil,List.append_nil,Chunk.den,Src.den,W.den]
+  · next e =>
+    cases h
+    rw [e]
+    simp only [den,List.flatMap_cons,List.flatMap_nil,List.append_nil,Chunk.den,Src.den,W.den]
     rw [← read_slice,write_read _ _ (slice_length _ _ _)]
-  · simp only [den,List.flatMap_cons,List.flatMap_nil,List.append_nil,Chunk.den,Src.den,W.den,slice_nil]
+  · next e =>
+    cases h
+    rw [e]
+    simp only [den,List.flatMap_cons,List.flatMap_nil,List.append_nil,Chunk.den,Src.den,W.den,slice_nil]
     decide
+  · split at h
+    · next all =>
+      rw [glue_den wf (Nat.le_of_eq all) h,all,write_read _ _ (by rw [den_length,all])]
+    · contradiction
 
 theorem Mem.toWord_read {ρ : Val} (wf : ρ.WF) {m : Mem} {w : W} (h : m.toWord = some w) :
     read 32 (m.den ρ) = W.den ρ w := by
-  rw [toWord_den h,read_write]
+  rw [toWord_den wf h,read_write]
   exact Nat.mod_eq_of_lt (W.den_lt wf w)
 
 /-- Split a hash preimage into whole words. -/
@@ -374,7 +564,7 @@ def Mem.toArgs : Nat → Mem → Option W
     let rest ← toArgs n (m.drop 32)
     return .cons w rest
 
-theorem Mem.toArgs_den {ρ : Val} {n : Nat} {m : Mem} {w : W}
+theorem Mem.toArgs_den {ρ : Val} (wf : ρ.WF) {n : Nat} {m : Mem} {w : W}
     (h : m.toArgs n = some w) : W.bytes ρ w = m.den ρ := by
   induction n generalizing m w with
   | zero =>
@@ -385,6 +575,6 @@ theorem Mem.toArgs_den {ρ : Val} {n : Nat} {m : Mem} {w : W}
     simp only [toArgs,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,
       Option.some.injEq] at h
     obtain ⟨a,ha,b,hb,rfl⟩ := h
-    rw [W.bytes,ih hb,← toWord_den ha,take_den,drop_den,List.take_append_drop]
+    rw [W.bytes,ih hb,← toWord_den wf ha,take_den,drop_den,List.take_append_drop]
 
 end Hence.Core.Exec

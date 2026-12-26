@@ -43,12 +43,12 @@ def Range.less (a b : Range) : Range :=
 def Range.same (a b : Range) : Range :=
   if a.2 < b.1 ∨ b.2 < a.1 then (0,0) else if a.1 = a.2 ∧ b = a then (1,1) else .bit
 
-def Bin.range : Bin → Range → Range → Range
+def Bin.wide : Bin → Range → Range → Range
   | .add, a, b => Range.fits (a.1+b.1,a.2+b.2)
   | .mul, a, b => Range.fits (a.1*b.1,a.2*b.2)
   | .sub, a, b => if b.2 ≤ a.1 then (a.1-b.2,a.2-b.1) else .full
   | .div, a, _ => (0,a.2)
-  | .mod, a, _ => (0,a.2)
+  | .mod, a, b => (0,min a.2 (b.2-1))
   | .lt, a, b => a.less b
   | .gt, a, b => b.less a
   | .eq, a, b => a.same b
@@ -57,8 +57,16 @@ def Bin.range : Bin → Range → Range → Range
   | .or, a, b => (max a.1 b.1,2^(max a.2 b.2).log2.succ-1)
   | .xor, a, b => (0,2^(max a.2 b.2).log2.succ-1)
   | .byte, _, _ => (0,255)
-  | .shl, _, _ => .full
+  | .shl, a, b => if a.1 = a.2 ∧ a.1 < 256 then Range.fits (b.1<<<a.1,b.2<<<a.1) else .full
   | .shr, a, b => if a.1 = a.2 then (b.1>>>a.1,b.2>>>a.1) else (0,b.2)
+
+/-- Two known numbers give a known number. -/
+def Bin.range (op : Bin) (a b : Range) : Range :=
+  if a.1 = a.2 ∧ b.1 = b.2 then (op.eval a.1 b.1,op.eval a.1 b.1) else op.wide a b
+
+def Un.range : Un → Range → Range
+  | .iszero, a => if a.2 = 0 then (1,1) else if a.1 ≠ 0 then (0,0) else .bit
+  | .not, a => (modulus-1-a.2,modulus-1-a.1)
 
 def named (path : List Fact) (i : Nat) : Option W :=
   path.findSome? fun | .name j w => if j = i then some w else none | _ => none
@@ -67,9 +75,9 @@ def named (path : List Fact) (i : Nat) : Option W :=
 def W.shape (path : List Fact) (go : W → Range) : W → Range
   | .lit k => (k%modulus,k%modulus)
   | .caller | .self => (0,2^160-1)
-  | .un .iszero _ => .bit
+  | .un op a => op.range (go a)
   | .bin op a b => op.range (go a) (go b)
-  | .ite _ a b => (go a).join (go b)
+  | .ite c a b => let r := go c; if r.2 = 0 then go b else if r.1 ≠ 0 then go a else (go a).join (go b)
   | .var i => match named path i with
     | some w => go w
     | none => .full
@@ -123,12 +131,12 @@ theorem Range.meet_has {a b : Range} {n : Nat} (ha : a.Has n) (hb : b.Has n) : (
 private theorem lt_pow_log (x m : Nat) (h : x ≤ m) : x < 2^m.log2.succ :=
   Nat.lt_of_le_of_lt h Nat.lt_log2_self
 
-theorem Bin.range_has (op : Bin) {a b : Range} {x y : Nat} (hx : a.Has x) (hy : b.Has y)
-    (lx : x < modulus) (ly : y < modulus) : (op.range a b).Has (op.eval x y) := by
+private theorem Bin.wide_has (op : Bin) {a b : Range} {x y : Nat} (hx : a.Has x) (hy : b.Has y)
+    (lx : x < modulus) (ly : y < modulus) : (op.wide a b).Has (op.eval x y) := by
   have w := op.eval_lt lx ly
   obtain ⟨a1,a2⟩ := hx
   obtain ⟨b1,b2⟩ := hy
-  cases op <;> simp only [Bin.range]
+  cases op <;> simp only [Bin.wide]
   case add =>
     unfold Range.fits; split
     · next h =>
@@ -161,7 +169,9 @@ theorem Bin.range_has (op : Bin) {a b : Range} {x y : Nat} (hx : a.Has x) (hy : 
     simp only [eval]
     split
     · exact Nat.zero_le _
-    · exact Nat.le_trans (Nat.mod_le _ _) a2
+    · next nz =>
+      have := Nat.mod_lt x (Nat.pos_of_ne_zero nz)
+      exact Nat.le_min.mpr ⟨Nat.le_trans (Nat.mod_le _ _) a2,by omega⟩
   case lt => exact Range.less_has ⟨a1,a2⟩ ⟨b1,b2⟩
   case gt => exact Range.less_has ⟨b1,b2⟩ ⟨a1,a2⟩
   case eq => exact Range.same_has ⟨a1,a2⟩ ⟨b1,b2⟩
@@ -184,7 +194,22 @@ theorem Bin.range_has (op : Bin) {a b : Range} {x y : Nat} (hx : a.Has x) (hy : 
     split
     · exact Nat.le_of_lt_succ (Nat.mod_lt _ (by decide))
     · exact Nat.zero_le _
-  case shl => exact Range.full_has w
+  case shl =>
+    split
+    · next e =>
+      have e' : x = a.1 := by omega
+      subst e'
+      unfold Range.fits
+      split
+      · next h =>
+        dsimp only at h
+        have lo : b.1<<<a.1 ≤ y<<<a.1 := by simp only [Nat.shiftLeft_eq]; exact Nat.mul_le_mul_right _ b1
+        have up : y<<<a.1 ≤ b.2<<<a.1 := by simp only [Nat.shiftLeft_eq]; exact Nat.mul_le_mul_right _ b2
+        simp only [eval]
+        rw [ite_eq_left e.2,Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt up h)]
+        exact ⟨lo,up⟩
+      · exact Range.full_has w
+    · exact Range.full_has w
   case shr =>
     split
     · next e =>
@@ -194,6 +219,29 @@ theorem Bin.range_has (op : Bin) {a b : Range} {x y : Nat} (hx : a.Has x) (hy : 
       constructor <;> dsimp only <;> simp only [Nat.shiftRight_eq_div_pow] <;>
         exact Nat.div_le_div_right (by assumption)
     · exact ⟨Nat.zero_le _,Nat.le_trans (Nat.shiftRight_le _ _) b2⟩
+
+theorem Bin.range_has (op : Bin) {a b : Range} {x y : Nat} (hx : a.Has x) (hy : b.Has y)
+    (lx : x < modulus) (ly : y < modulus) : (op.range a b).Has (op.eval x y) := by
+  unfold range
+  split
+  · next e =>
+    have hx := hx; have hy := hy
+    simp only [Range.Has] at hx hy
+    rw [show x = a.1 by omega,show y = b.1 by omega]
+    exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+  · exact wide_has op hx hy lx ly
+
+theorem Un.range_has (op : Un) {a : Range} {x : Nat} (hx : a.Has x) : (op.range a).Has (op.eval x) := by
+  have hx := hx
+  simp only [Range.Has] at hx
+  cases op
+  · simp only [Un.range,Un.eval,Range.Has]; omega
+  · simp only [Un.range,Un.eval]
+    split
+    · rw [flag,ite_eq_left (by omega)]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+    split
+    · rw [flag,ite_eq_right (by omega)]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+    · exact Range.bit_has _
 
 variable [H : Hash] {ρ : Val}
 
@@ -325,12 +373,19 @@ theorem W.range_has (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.h
     · rw [W.den]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
     · rw [W.den]; exact ⟨Nat.zero_le _,Nat.le_sub_one_of_lt ρ.frame.sender.isLt⟩
     · rw [W.den]; exact ⟨Nat.zero_le _,Nat.le_sub_one_of_lt ρ.frame.owner.isLt⟩
-    · rw [W.den]; exact Range.bit_has _
+    · rw [W.den]; exact Un.range_has _ (ih _)
     · rw [W.den]; exact Bin.range_has _ (ih _) (ih _) (W.den_lt wf _) (W.den_lt wf _)
-    · next a b =>
+    · next c a b =>
       rw [W.den]
+      have hc := ih c
       have ha := ih a
       have hb := ih b
+      dsimp only
+      simp only [Range.Has] at hc
+      split
+      · next z => rw [ite_eq_left (by omega)]; exact hb
+      split
+      · next z => rw [ite_eq_right (by omega)]; exact ha
       split
       · exact ⟨Nat.le_trans (Nat.min_le_right _ _) hb.1,Nat.le_trans hb.2 (Nat.le_max_right _ _)⟩
       · exact ⟨Nat.le_trans (Nat.min_le_left _ _) ha.1,Nat.le_trans ha.2 (Nat.le_max_left _ _)⟩
@@ -514,5 +569,48 @@ theorem Fact.parts_holds (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path
     cases b <;> cases s : w.cond.2 <;> simp only [s,Fact.holds,Bool.false_eq_true,↓reduceIte,v] at c h ⊢ <;> simp_all
   | case3 => intro g mem; cases mem
   | case4 => intro g mem; cases mem
+
+/-! ### Operands that have to be numbers -/
+
+/-- The number that the path condition leaves for a word. -/
+def W.known (path : List Fact) (w : W) : Option Nat :=
+  match w with
+  | .lit n => some (n % modulus)
+  | _ => let r := w.range path 8; if r.1 = r.2 then some r.1 else none
+
+theorem W.known_den (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) {w : W} {n : Nat}
+    (h : w.known path = some n) : w.den ρ = n := by
+  unfold known at h
+  split at h
+  · cases h; rw [den]
+  · have r := w.range_has wf holds 8
+    simp only [Option.ite_none_right_eq_some,Option.some.injEq] at h
+    simp only [Range.Has] at r
+    omega
+
+/-- A word with more possible values is not taken apart. -/
+def variety : Nat := 256
+
+/-- A question that brings `w` nearer to a number, if it has few possible values: which one of two words it is, or
+whether it is the least number that the path still allows. Every answer makes the interval smaller, so the last number
+needs no question. Nothing depends on the choice, since both answers are followed. -/
+def W.split (path : List Fact) : Nat → W → Option W
+  | 0, _ => none
+  | n+1, w =>
+    let r := w.range path 8
+    if r.1 = r.2 then none else
+    let part := match w with
+      | .bin _ a b => match split path n a with
+        | some q => some q
+        | none => split path n b
+      | .un _ a => split path n a
+      | .ite c .. => some c
+      | .var i => match named path i with
+        | some x => split path n x
+        | none => none
+      | _ => none
+    match part with
+    | some q => some q
+    | none => if r.2-r.1 < variety then some (.bin .eq (.lit r.1) w) else none
 
 end Hence.Core.Exec
