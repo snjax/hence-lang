@@ -370,6 +370,30 @@
  "examples/static/Limits.hence": [
   "3 proved"
  ],
+ "examples/theorems/Pool.hence": [
+  "14 proved",
+  "15 proved",
+  "16 proved",
+  "17 proved",
+  "18 proved"
+ ],
+ "examples/theorems/PoolRoundedUp.hence": [
+  "14 proved",
+  "15 proved",
+  "16 proved",
+  "17 refuted",
+  "18 proved"
+ ],
+ "examples/theorems/RepairedVault.hence": [
+  "23 proved",
+  "24 proved",
+  "25 proved"
+ ],
+ "examples/theorems/Vault.hence": [
+  "21 proved",
+  "22 proved",
+  "23 proved"
+ ],
  "examples/tokens/OpenToken.hence": [
   "21 refuted"
  ],
@@ -525,6 +549,63 @@
  "tests/core/malicious/Pawn.hence": [
   "13 proved",
   "14 refuted"
+ ],
+ "tests/core/refute/BadPool.hence": [
+  "7 proved"
+ ],
+ "tests/core/refute/Chest.hence": [
+  "12 proved",
+  "13 proved",
+  "14 proved"
+ ],
+ "tests/core/refute/ExchangeEqualTokens.hence": [
+  "31 proved",
+  "32 proved",
+  "33 proved",
+  "33 proved",
+  "33 proved"
+ ],
+ "tests/core/refute/FairPool.hence": [
+  "7 proved"
+ ],
+ "tests/core/refute/GrossPool.hence": [
+  "7 proved"
+ ],
+ "tests/core/refute/HarborLimits.hence": [
+  "31 proved",
+  "32 proved",
+  "33 proved",
+  "34 proved",
+  "35 proved",
+  "36 proved",
+  "37 proved",
+  "38 proved",
+  "39 proved",
+  "40 proved",
+  "41 proved"
+ ],
+ "tests/core/refute/OpenVault.hence": [
+  "8 proved"
+ ],
+ "tests/core/refute/QuayMarket.hence": [
+  "42 open",
+  "43 open",
+  "44 open",
+  "45 open",
+  "46 open",
+  "47 open",
+  "48 open",
+  "49 open",
+  "50 open",
+  "51 open"
+ ],
+ "tests/core/refute/ThreePoolEqualTokens.hence": [
+  "48 proved",
+  "49 proved",
+  "50 proved",
+  "51 proved",
+  "51 proved",
+  "51 proved"
  ],
  "tests/core/round/Cellar/Cellar.hence": [
   "14 refuted"
@@ -1629,6 +1710,14 @@
   "11 proved",
   "11 proved"
  ],
+ "tests/core/small/UnitsBound.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/small/UnitsBoundOver.hence": [
+  "5 proved",
+  "6 refuted"
+ ],
  "tests/core/small/UnitsWithVirtual.hence": [
   "7 proved",
   "8 proved",
@@ -1673,6 +1762,36 @@
  "tests/core/spec/forms/Forms.hence": [
   "24 proved"
  ],
+ "tests/core/theorems/Apart.hence": [
+  "7 proved"
+ ],
+ "tests/core/theorems/Counter.hence": [
+  "4 proved"
+ ],
+ "tests/core/theorems/CurvePool.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved"
+ ],
+ "tests/core/theorems/CurvePoolRoundedUp.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved"
+ ],
+ "tests/core/theorems/CurveProduct.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved"
+ ],
+ "tests/core/theorems/EtherVault.hence": [
+  "6 proved",
+  "7 proved",
+  "8 open",
+  "9 proved"
+ ],
+ "tests/core/theorems/Filled.hence": [
+  "4 refuted"
+ ],
  "tests/core/theorems/HiddenLoss.hence": [
   "11 proved",
   "12 refuted",
@@ -1690,14 +1809,73 @@
   "17 proved",
   "19 proved"
  ],
+ "tests/core/theorems/ProductPool.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 proved",
+  "11 proved"
+ ],
+ "tests/core/theorems/ProductPoolBare.hence": [
+  "7 proved"
+ ],
+ "tests/core/theorems/ProductPoolRoundedUp.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 refuted",
+  "11 proved"
+ ],
+ "tests/core/theorems/ProductPoolWithFee.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 proved",
+  "11 proved"
+ ],
+ "tests/core/theorems/Swapped.hence": [
+  "7 proved"
+ ],
+ "tests/core/theorems/TokenVault.hence": [
+  "23 proved",
+  "24 proved",
+  "25 proved"
+ ],
+ "tests/core/theorems/TokenVaultRoundedUp.hence": [
+  "23 proved",
+  "24 proved",
+  "25 refuted"
+ ],
+ "tests/core/theorems/TradedVault.hence": [
+  "23 proved",
+  "24 proved"
+ ],
  "tests/core/theorems/ordinary/Box.hence": [
   "14 proved"
+ ],
+ "tests/core/theorems/ordinary/Careless.hence": [
+  "11 proved"
  ],
  "tests/core/theorems/ordinary/Coin.hence": [
   "5 proved"
  ],
+ "tests/core/theorems/ordinary/Greedy.hence": [
+  "18 proved"
+ ],
  "tests/core/theorems/ordinary/LeakyBox.hence": [
   "14 proved"
+ ],
+ "tests/core/theorems/ordinary/ShareMinter.hence": [
+  "11 proved"
+ ],
+ "tests/core/theorems/ordinary/Skimmer.hence": [
+  "18 proved"
+ ],
+ "tests/core/theorems/words/MovingShare.hence": [
+  "10 proved"
+ ],
+ "tests/core/theorems/words/OtherShare.hence": [
+  "10 proved"
  ],
  "tests/core/unseen/DutchAuction.hence": [
   "16 proved",
@@ -2221,168 +2399,5 @@
   "19 proved",
   "20 proved",
   "21 proved"
- ],
- "tests/core/theorems/ProductPool.hence": [
-  "7 proved",
-  "8 proved",
-  "9 proved",
-  "10 proved",
-  "11 proved"
- ],
- "tests/core/theorems/ProductPoolBare.hence": [
-  "7 proved"
- ],
- "tests/core/theorems/ProductPoolRoundedUp.hence": [
-  "7 proved",
-  "8 proved",
-  "9 proved",
-  "10 refuted",
-  "11 proved"
- ],
- "tests/core/theorems/ProductPoolWithFee.hence": [
-  "7 proved",
-  "8 proved",
-  "9 proved",
-  "10 proved",
-  "11 proved"
- ],
- "tests/core/theorems/EtherVault.hence": [
-  "6 proved",
-  "7 proved",
-  "8 open",
-  "9 proved"
- ],
- "tests/core/theorems/TokenVault.hence": [
-  "23 proved",
-  "24 proved",
-  "25 proved"
- ],
- "tests/core/theorems/TokenVaultRoundedUp.hence": [
-  "23 proved",
-  "24 proved",
-  "25 refuted"
- ],
- "tests/core/refute/BadPool.hence": [
-  "7 proved"
- ],
- "tests/core/refute/FairPool.hence": [
-  "7 proved"
- ],
- "tests/core/refute/GrossPool.hence": [
-  "7 proved"
- ],
- "tests/core/refute/OpenVault.hence": [
-  "8 proved"
- ],
- "tests/core/theorems/CurvePool.hence": [
-  "7 proved",
-  "8 proved",
-  "9 proved"
- ],
- "tests/core/theorems/CurvePoolRoundedUp.hence": [
-  "7 proved",
-  "8 proved",
-  "9 proved"
- ],
- "tests/core/theorems/CurveProduct.hence": [
-  "7 proved",
-  "8 proved",
-  "9 proved"
- ],
- "tests/core/theorems/Counter.hence": [
-  "4 proved"
- ],
- "tests/core/theorems/TradedVault.hence": [
-  "23 proved",
-  "24 proved"
- ],
- "examples/theorems/Pool.hence": [
-  "14 proved",
-  "15 proved",
-  "16 proved",
-  "17 proved",
-  "18 proved"
- ],
- "examples/theorems/PoolRoundedUp.hence": [
-  "14 proved",
-  "15 proved",
-  "16 proved",
-  "17 refuted",
-  "18 proved"
- ],
- "examples/theorems/RepairedVault.hence": [
-  "23 proved",
-  "24 proved",
-  "25 proved"
- ],
- "examples/theorems/Vault.hence": [
-  "21 proved",
-  "22 proved",
-  "23 proved"
- ],
- "tests/core/refute/Chest.hence": [
-  "12 proved",
-  "13 proved",
-  "14 proved"
- ],
- "tests/core/refute/HarborLimits.hence": [
-  "31 proved",
-  "32 proved",
-  "33 proved",
-  "34 proved",
-  "35 proved",
-  "36 proved",
-  "37 proved",
-  "38 proved",
-  "39 proved",
-  "40 proved",
-  "41 proved"
- ],
- "tests/core/theorems/Apart.hence": [
-  "7 proved"
- ],
- "tests/core/theorems/Filled.hence": [
-  "4 refuted"
- ],
- "tests/core/theorems/Swapped.hence": [
-  "7 proved"
- ],
- "tests/core/refute/QuayMarket.hence": [
-  "42 open",
-  "43 open",
-  "44 open",
-  "45 open",
-  "46 open",
-  "47 open",
-  "48 open",
-  "49 open",
-  "50 open",
-  "51 open"
- ],
- "tests/core/small/UnitsBound.hence": [
-  "6 proved",
-  "7 proved"
- ],
- "tests/core/small/UnitsBoundOver.hence": [
-  "5 proved",
-  "6 refuted"
- ],
- "tests/core/refute/ExchangeEqualTokens.hence": [
-  "31 proved",
-  "32 proved",
-  "33 proved",
-  "33 proved",
-  "33 proved"
- ],
- "tests/core/theorems/ordinary/Careless.hence": [
-  "11 proved"
- ],
- "tests/core/refute/ThreePoolEqualTokens.hence": [
-  "48 proved",
-  "49 proved",
-  "50 proved",
-  "51 proved",
-  "51 proved",
-  "51 proved"
  ]
 }
