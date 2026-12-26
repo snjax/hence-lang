@@ -2,7 +2,7 @@
 
 A specification says what a contract does, and the compiler chooses the code. So most of what you know about cheap Solidity is not your task here. **What stays your decision is which values exist, how far they can grow, and what a caller learns from a refusal.** This page shows what these decisions cost.
 
-Unless the text says otherwise, the numbers are from reports of `hence build`: proved bounds for one call, without the price of the transaction itself. The bound of the constructor contains the price of the code, 200 gas for each byte. Build two versions and compare their reports, and you know the price of a line.
+The numbers below an example are from its report by `hence build`: proved bounds for one call, without the price of the transaction itself. Those about Lender and 3pool were measured on a test chain. The bound of the constructor contains the price of the code, 200 gas for each byte. Build two versions and compare their reports, and you know the price of a line.
 
 ## Limit the numbers
 
@@ -118,6 +118,8 @@ enter(uint256)  at most 46,452 gas
 rate()  at most 2,205 gas
 ```
 
+Our [Lender](../examples/core/Lender.hence) stores a toll, a thousandth of the loan. As a [`function`](reference/expressions.md#formulas) in place of a field it saves 17,862 gas for each loan, with the same answers.
+
 **You need not avoid sums and multiples.** If an invariant gives a field as a sum, a difference or a multiple of others, as in `sold + open == 500` or `fee == sold * 3`, the compiler can leave it out of the storage. We built a sale with all three fields and one with `sold` alone, and got the same bytes. Write the one that is easier to read.
 
 **Keep a total that guards money.** `sum(Saver.balance) == held` is the rule that [finds a forgotten debit](specifications.md#keep-books). In this version `held` costs a slot, up to 22,100 gas when it was 0 before and 5,000 otherwise, even if nothing but the rule reads it. That is the price of the check, and it is worth paying.
@@ -182,7 +184,17 @@ A call that succeeds costs almost the same with both. An error can also carry a 
 If two methods contain the same formula, the compiler can put it into the code once. In a small pool we wrote a price twice, and then once as a [`transition`](reference/methods.md#transitions): the bytes were the same.
 
 It does not see that two different formulas always have the same answer. If a deposit and a withdrawal need the same number, describe it with the same condition in both, best in one `transition` with a name. In a trial with [3pool](../examples/core/ThreePool.hence), one shared transition in place of three similar conditions saved 820,749 of 3,790,978 gas for the deployment, and all calls of the test gave the same answers. This is a measurement, and the variant has no certificate yet.
-<!-- perf-spec, 26 December, on 37517d5c6, next/perf.md: compiled, all paths of four methods proved. Not in an accepted source. Errors instead of texts saved 104,642 there. -->
+
+**Let the transition return the finished number,** such as the payout, and not a step on the way that each caller has to continue. In the same trial the second form made the calls dearer.
+<!-- perf-spec, 26 December, on 37517d5c6, next/perf.md: compiled, all paths of four methods proved. Not in an accepted source. Returning the raw solution made the 30 calls 40,009 dearer than the finished quantity did. Lender's toll and CurveLP's order: verified on perf/spec, not in the accepted sources either. -->
+
+## Ask first what usually decides
+
+If the answer to one question makes a second one needless, put the second one inside of the first `if`. The LP token of 3pool has to know whether a spender has an unlimited allowance and whether it is the pool itself. Usually the allowance decides. A transfer with an unlimited one costs 2,125 gas less if the token looks at it first, because it doesn't read the address of the pool then.
+
+This holds for an `if`. The order of the `require` lines [decides which error a caller gets](reference/reverts.md#the-first-reason-counts), so it is a part of your contract.
+
+**Keep simple facts, even if they look needless.** `require x > 0` costs a few gas, and it can spare the compiler more than that. Without such a line for the reserves the calls of 3pool became dearer.
 
 ## What the compiler does for you
 
@@ -192,7 +204,6 @@ It does not see that two different formulas always have the same answer. If a de
 | `constant` | A [`const`](reference/expressions.md#constants) stands in the code |
 | `immutable` | **A field that only the constructor sets is read from the storage in this version,** up to 2,100 gas in each call |
 | `unchecked` | A check is left out where a proof shows that it can never fail |
-| Put the cheap condition first | The first condition that fails [decides about the error](reference/reverts.md#the-first-reason-counts), so their order is a part of your contract |
 <!-- not accepted yet: shared slots (perf-slots) and constants in the code (perf-const). Then two rows change, and "Limit the numbers" gets a second reason: limits let fields share a slot. -->
 
 ## Measure it
