@@ -1,0 +1,27 @@
+import "std/uint";
+
+pure function add(const a : uint; const b : uint) : uint is Uint.wrappingAdd(a, b)
+pure function sub(const a : uint; const b : uint) : uint is Uint.wrappingSub(a, b)
+pure function mul(const a : uint; const b : uint) : uint is Uint.wrappingMul(a, b)
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const reason : bytes := 0x; forward reason; }
+}
+
+storage is record { x : uint; y : uint; s : uint; }
+deploy() is { storage.x := 100; storage.y := 150; storage.s := 100; }
+external view function reserveX() : uint is storage.x
+external view function reserveY() : uint is storage.y
+external view function totalShares() : uint is storage.s
+external function mint(const dx : uint; const m : uint) raises forwarded is {
+  const x : uint := storage.x;
+  const s : uint := storage.s;
+  const cap : uint := 0xfffffffffffffff;
+  check(dx <= sub(cap, x) and m <= sub(cap, s) and mul(dx, s) <= mul(x, m));
+  const ns : uint := add(s, m);
+  const top : uint := mul(mul(x, storage.y), mul(ns, ns));
+  const y : uint := add(sub(top, 1) / mul(add(x, dx), mul(s, s)), 1);
+  check(y <= cap);
+  storage.x := add(x, dx);
+  storage.y := y;
+  storage.s := ns;
+}

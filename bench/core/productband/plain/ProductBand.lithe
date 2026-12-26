@@ -1,0 +1,20 @@
+import "std/uint";
+
+pure function add(const a : uint; const b : uint) : uint is Uint.wrappingAdd(a, b)
+pure function sub(const a : uint; const b : uint) : uint is Uint.wrappingSub(a, b)
+pure function mul(const a : uint; const b : uint) : uint is Uint.wrappingMul(a, b)
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const reason : bytes := 0x; forward reason; }
+}
+
+storage is record { x : uint; y : uint; k : uint; }
+deploy() is { storage.x := 1000000; storage.y := 5000000; storage.k := 5000000000000; }
+external view function reserve() : uint is storage.y
+external function sell(const amount : uint) raises forwarded is {
+  const x : uint := storage.x;
+  check(amount <= sub(0xffffffffffffffffffffffffffff, x));
+  const k : uint := mul(x, storage.y);
+  storage.k := k;
+  storage.x := add(x, amount);
+  storage.y := add(sub(k, 1) / add(x, amount), 1);
+}
