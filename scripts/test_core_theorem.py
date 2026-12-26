@@ -337,7 +337,7 @@ def silent(root):
 def disguised(root):
     """Words that mean something else than they seem to. The report names each of them, whatever its own name is, and prints a statement whole."""
     folder, deep = ROOT / "tests/core/theorems/disguised", 80
-    write(root, {f"theorems/{x.relative_to(folder)}": x.read_text() for x in folder.rglob("*.*")} | {"words/Pair.hence": (folder.parent / "words/Pair.hence").read_text(),
+    write(root, {f"theorems/{x.relative_to(folder)}": x.read_bytes().decode() for x in folder.rglob("*.*")} | {"words/Pair.hence": (folder.parent / "words/Pair.hence").read_text(),
         "theorems/Deep.lean": "import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from \"Count.hence\"\ntheorem deep (h : Life Count.spec) : "
         + "".join(f"(h.now.n = {i} ∨ " for i in range(1000, 1000 + deep)) + "h.me = h.me" + ")" * deep + " := by repeat (first | exact rfl | apply Or.inr)\n",
         "theorems/Own.lean": "import Hence.Theory\nopen Hence.Core Spec\nhence_import Count from \"Count.hence\"\n"
