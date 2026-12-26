@@ -19,13 +19,14 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"tests/core/spec")]
 import simulate
 from core_corpus import CORPUS
 from simulate import Revert, Stuck
-from backend.core import chain, codegen, computed, interp, ir, stock
+from backend.core import chain, codegen, computed, interp, ir, solve, stock
 from backend.core.evm import MAX, selector
 
 PEOPLE = [0xa11ce000+i for i in range(4)]
@@ -483,6 +484,42 @@ def unused_result(options):
         codegen.compile(stock.lower(export(path))[0], options)
 
 
+def start_of_search():
+    """With a limit of block times, a stored time without one hardly ever fits the facts of a sample. The search still
+    gets its start from above, the sum of the balances, and not zero, which costs twice as many rounds."""
+    source = """contract RampedLevel {
+  state a, b, c, low, high, start, end: UInt
+  const cap = 10^30
+  invariant a <= cap && b <= cap && c <= cap
+  invariant 0 < low && low < 10^6 && 0 < high && high < 10^6
+  constructor() { low = 100 high = 100 }
+  function factor() =
+    if now < end then
+      if low < high then low + (high - low) * (now - start) / (end - start)
+      else low - (low - high) * (now - start) / (end - start)
+    else high
+  curve level(x, y, z, A) = D {
+    let Q = 27 * x * y * z
+    D^4 + 3*A*D*Q == (3*A*(x + y + z) + D) * Q
+  }
+  external total() {
+    let D = max ? { level(a, b, c, factor()) >= D }
+    return D
+  }
+}
+"""
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp)/"RampedLevel.hence"
+        path.write_text(source)
+        spec = export(path)
+    real = solve.candidate
+    for clock in (None, 64):
+        found = []
+        with mock.patch.object(solve, "candidate", lambda *a: found.append(real(*a)) or found[-1]):
+            stock.lower(spec, clock=clock)
+        assert found and None not in found, f"clock {clock}: a search without its start"
+
+
 def closed_arm(options):
     """An arm whose own last choice fails on both ways goes nowhere, although it does not end with a failure itself."""
     source = """contract Closed {
@@ -561,6 +598,7 @@ if __name__ == "__main__":
         same_before(options)
         one_formula(options)
         unused_result(options)
+        start_of_search()
         closed_arm(options)
         merged_arm(options)
     with chain.anvil() as node:

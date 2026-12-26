@@ -345,9 +345,9 @@ class Sample:
     """Random values of the leaves that satisfy the known facts, to judge candidate starts.
 
     With an odd seed all are equally far below their greatest values, whatever their units are.
-    That is the usual state of a table.
+    That is the usual state of a table. A `loose` sample excepts what has no limit of its own.
     """
-    def __init__(self, p, terms, seed):
+    def __init__(self, p, terms, seed, loose=False):
         self.p, self.r, self.known = p, random.Random(seed), {}
         self.typical, below = seed % 2 == 1, self.r.randint(0, 40)
         for t in terms:
@@ -355,7 +355,7 @@ class Sample:
                 if u.op in ("word", "read", "ctx") and u not in self.known:
                     lo, hi = p.lo(u), p.hi(u)
                     bits = self.r.randint(lo.bit_length(), hi.bit_length())
-                    if self.typical:
+                    if self.typical and not (loose and hi == MAX):
                         bits = max(lo.bit_length(), hi.bit_length()-below)
                     self.known[u] = min(hi, max(lo, self.r.getrandbits(bits) if bits else 0))
 
@@ -380,7 +380,16 @@ class Sample:
 
 
 def candidate(p, P, M, top):
-    """A subterm of the coefficients that seems to be a close start from above. Only a guess."""
+    """A subterm of the coefficients that seems to be a close start from above. Only a guess.
+
+    If hardly any typical state fits the facts, those without a limit of their own get any size. An example is a stored
+    time without a limit that must not lie behind a block time with one."""
+    found, enough = judged(p, P, M, top)
+    return found if enough else judged(p, P, M, top, True)[0]
+
+
+def judged(p, P, M, top, loose=False):
+    """The best start, if one is good enough, and whether there were enough typical states to judge it."""
     terms = [t for t in (*P, *M) if value(t) is None]
     options = {u for t in terms for u in subterms(t).values()
                if value(u) is None and u.op not in ("eq", "lt", "le") and p.width(u) <= (top.bit_length()+255)//256}
@@ -390,7 +399,7 @@ def candidate(p, P, M, top):
     for seed in range(400):
         if good >= 24 and typical >= 8 or not options:
             break
-        s = Sample(p, [*P, *M], seed)
+        s = Sample(p, [*P, *M], seed, loose)
         if not s.fits():
             continue
         good += 1
@@ -414,9 +423,9 @@ def candidate(p, P, M, top):
                 keep.append(u)
         options = keep
     if typical < 4 or not options:
-        return None
+        return None, typical >= 4 or not options
     best = min(options, key=lambda u: (scores[u], u.id))
-    return best if scores[best]/typical < 3 else None
+    return best if scores[best]/typical < 3 else None, True
 
 
 def newton(gen, p, P, M, ceiling=None):
