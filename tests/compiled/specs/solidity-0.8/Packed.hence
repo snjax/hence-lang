@@ -1,0 +1,52 @@
+// A position with an amount, a time, a rate and a mark, and a count of the open ones.
+contract Packed {
+  entity Person(who: address) {
+    amount: uint128
+    since: uint64
+    rate: uint32
+    open: bool
+  }
+  state owner: address
+  state opened: uint96
+  error Panic(uint256)
+
+  constructor() { owner = caller }
+
+  external open(amount: uint128, rate: uint32) {
+    require !Person(caller).open else "open"
+    require amount > 0 else "zero"
+    require opened + 1 < 2^96 else Panic(17)
+    Person(caller).amount = amount
+    Person(caller).since = now % 2^64
+    Person(caller).rate = rate
+    Person(caller).open = true
+    opened += 1
+  }
+
+  external add(amount: uint128) {
+    require Person(caller).open else "closed"
+    require Person(caller).amount + amount < 2^128 else Panic(17)
+    Person(caller).amount += amount
+  }
+
+  external setRate(who: Person, rate: uint32) {
+    require caller == owner else "owner"
+    require who.open else "closed"
+    who.rate = rate
+  }
+
+  external close(): uint128 {
+    require Person(caller).open else "closed"
+    require opened >= 1 else Panic(17)
+    Person(caller).amount = 0
+    Person(caller).since = 0
+    Person(caller).rate = 0
+    Person(caller).open = false
+    opened -= 1
+    return Person(caller).amount
+  }
+
+  external view owner() = owner
+  external view opened() = opened
+  external view positions(who: Person): (uint128, uint64, uint32, bool) = (who.amount, who.since, who.rate, who.open)
+}
