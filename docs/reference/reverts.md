@@ -51,7 +51,7 @@ buy(uint256,uint128) returns (uint256)
 
 The report of a package has the same list for the bytecode. It leaves out what a proof excludes, here line 22, because `count <= left` stands above it. The theorem says that a call with enough gas reverts for no reason outside of the list.
 
-A reason that you don't want is a hint. If no call can get there, the source often lacks a fact that you have in mind. State it as an [invariant](invariants.md), and the engine uses it.
+A reason that you don't want is a hint. If no call can get there, the source often lacks a fact that you have in mind. State it as an [invariant](invariants.md), and the engine uses it. If the reason stays, the package is still correct, and the list is only longer than necessary.
 
 Meaning: [`Cause`](../../Hence/Core/Spec/Reverts.lean) has every reason, [`Method.rows`](../../Hence/Core/Spec/Reverts.lean) collects those of a method, and [`Explained`](../../Hence/Core/Spec/Explained.lean) says that none is missing.
 

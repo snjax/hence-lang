@@ -2,11 +2,11 @@
 
 **You have a message:** look it up in [Messages](messages.md). Every message stands there with its cause and a repair. If there are several, start with the first, since later ones often follow from it.
 
-This page helps where one line is not enough: how to read an open condition, what to do if a correct contract is refused, and what the build does while you wait.
+This page helps where one line is not enough: how to read an open condition, what the build does while you wait, and what to do if a correct contract is refused.
 
 ## A condition of the proof is open
 
-An open condition does not show that the contract is wrong. If the search found numbers that break the condition, the report shows them. Take the [vault](core-language.md#a-vault) and let `deposit` round in the wrong direction, with `min ?` and `>=`:
+An open condition does not show that the contract is wrong. If the search found numbers that break the condition, the report shows them. Take the [vault](../examples/core/Vault.hence) and let `deposit` round in the wrong direction, with `min ?` and `>=`:
 
 ```text
 Rejected  condition
@@ -92,59 +92,15 @@ Not every contract with a form on the left is refused. Build yours first, and lo
 | An invariant that compares a stored time with another field, such as `until <= from + 100`, if a method writes `from = now` | `require from <= now` in this method |
 | A method with much calculation, such as a loan with an index that grows with the time, a price and several quotients. The build says that the search ran out of its budget, or gives no answer | If the contract uses the block time, build with `--clock 64`. The theorem then holds for block times below 2^64 seconds. If the build gives no answer, more time can help. For some of these methods we know no way yet |
 
-## A number can outgrow its storage
+## Other questions
 
-```hence refused
-contract Counter {
-  state total: UInt
-  external add(n: UInt) { total += n }
-}
-```
-
-```text
-Rejected  unrepresentable
-    line 3: total can need more than one word, for example after add(2), then add(2^256-1)
-```
-
-The same cause can come as `Rejected  condition`, with `the new value of total has to fit one word of the storage`. The way out is the same.
-
-A `UInt` has no greatest value, but a storage word has one. The specification has to say what happens at the limit. If the protocol has one, declare it and require it where the number grows:
-
-```hence verified
-contract Counter {
-  state total: UInt
-  invariant total <= 10^30
-  external add(n: UInt) {
-    require total + n <= 10^30
-    total += n
-  }
-}
-```
-
-If the limit is the word itself, write `state total: uint256`. A change above the limit then reverts, and the report lists this reason.
-
-## The specification allows several answers
-
-A field written with `= ?` has to be determined by the invariants. If several values are possible, the build fails with `Rejected  condition` and shows two of them:
-
-```text
-    The invariants allow more than one value for reserve, such as 0 and 1
-    `= ?` stands for the only value. Write `= min ?` or `= max ?`, or add an equation that determines it
-```
-
-Add the missing equation as an `invariant`, or use `min ?` or `max ?` if you want the least or the greatest value. See [unknown values](reference/unknowns.md).
-
-## A call reverts without data
-
-Only `require` with `else` gives a reason. A failed call to another contract, a subtraction below zero and a number that does not fit give none, and what the other contract said is lost. See [the data of a revert](reference/reverts.md#the-data-of-a-revert). `hence explain` lists every reason with its line.
-
-## The report lists a reason that you did not expect
-
-The list has every reason that can occur, and also those that the engine could not prove impossible. So first ask whether a call can get there. If one can and should not revert, change the statement in that line. If you are sure that none can, the source often lacks the fact that you have in mind. Write it as an `invariant`: every method has to keep it, and the engine then uses it to leave the reason out. If the reason stays, the package is still correct. The list is only longer than necessary.
-
-## A property is not proved
-
-The report names the method, with the line and the values. If it says `fails`, it also lists calls that break the property, so the property is false. If it says `is not proved`, the property can be true or false. Values below that line are only a hint: one call would break the property from that state, but the state may be impossible. Check first whether your contract can get there. Often an invariant is missing that makes it true, and `hence prove` can prove that one as well.
+| You see | Read |
+| --- | --- |
+| A number `can need more than one word` | [`uint256` or `UInt`](reference/state.md#fields) |
+| `The invariants allow more than one value` | [A field that the invariants determine](reference/unknowns.md#a-field-that-the-invariants-determine) |
+| A call reverts without data | [The data of a revert](reference/reverts.md#the-data-of-a-revert) |
+| The report lists a reason that you did not expect | [When a call reverts](reference/reverts.md) |
+| A property is not proved | [If the proof fails](checking/properties.md#if-the-proof-fails) |
 
 ## Report a problem
 

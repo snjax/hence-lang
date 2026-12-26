@@ -145,7 +145,7 @@ With `--json` a report goes to the standard output, and the progress to the stan
 | `status` | `verified` |
 | `theorem` | The name of the theorem in Lean |
 | `sourceSha256`, `creationSha256`, `runtimeSha256` | The hashes of the source with its imports, and of both codes |
-| `blockGasLimit`, `clock` | The limits of the theorem. `clock` is null without `--clock` |
+| `blockGasLimit`, `clock` | The limits of the theorem. `clock` is null without `--clock`. With callees or two versions it is the lowest one |
 | `constructor`, `methods` | For each method `signature`, `gas`, `calls`, `reverts` and `example`. `gas` covers the code of the contract itself. What its `calls` to others use comes on top, and so does the price of the transaction |
 | `uncalled` | A sentence about the methods for which no successful call was found, or null |
 | `example`, `creations` | A creation that succeeds, and which creations the theorem covers |
@@ -158,7 +158,7 @@ With `--json` a report goes to the standard output, and the progress to the stan
 | `histories` | Which behavior of other contracts the theorem covers |
 | `moments` | Fields that never hold a time later than the block |
 | `upgradeable`, `upgrade` | Who can replace the code, and what an upgrade changes |
-| `readings` | Lines that could be read in two ways, with all parentheses |
+| `readings` | How conditions with fewer parentheses than their meaning [were read](reference/expressions.md#order-of-operators). It is a help for you, and no proof depends on it |
 | `axioms`, `native`, `solvers` | What the theorem rests on beyond the kernel of Lean. See [Trust](trust.md) |
 | `tactics` | `compiled` or `interpreted` |
 

@@ -142,7 +142,7 @@ line 6: f changes x twice on one way, here and in line 5. All changes happen tog
 
 Write `if n > 5 { x = n } else { x = 0 }`. If it depends on the values whether two changes meet, as for `Holder(a).balance = 1` and `Holder(b).balance = 2`, the build has to prove that they do not, for example from `require a != b`.
 
-A new value that does not fit the type of its field makes the call revert. A `UInt` has no such limit. If one can outgrow a word of the storage, the [build refuses the source](../troubleshooting.md#a-number-can-outgrow-its-storage).
+A new value that does not fit the type of its field makes the call revert. A `UInt` has no such limit. If one can outgrow a word of the storage, the [build refuses the source](state.md#fields).
 
 Meaning: [`Change`](../../Hence/Core/Spec/Syntax.lean) is one change, [`result`](../../Hence/Core/Spec/Meaning.lean) the new value of a field, [`funded`](../../Hence/Core/Spec/Meaning.lean) the rule for debits and [`clash`](../../Hence/Core/Spec/Meaning.lean) the one for assignments.
 

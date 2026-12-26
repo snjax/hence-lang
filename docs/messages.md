@@ -2813,7 +2813,7 @@ A view cannot lower anything, so it is no exception.
 
 ### `total can need more than one word, for example after add(2), then add(2^256-1)`
 
-A `UInt` has no upper limit, but a word of the storage has one. The report shows calls that go beyond it. [Two ways out](troubleshooting.md#a-number-can-outgrow-its-storage): the type `uint256`, or a limit as an invariant.
+A `UInt` has no upper limit, but a word of the storage has one. The report shows calls that go beyond it. With the type `uint256` a change above the limit reverts. If the protocol has a limit of its own, declare it as an invariant and require it where the field grows, as in the next message. See [`uint256` or `UInt`](reference/state.md#fields).
 
 ```diff
   contract A {

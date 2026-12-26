@@ -320,7 +320,7 @@ hence build PriceFeed.hence feed-package
 hence build BoundShop.hence package --callee PriceFeed.hence feed-package
 ```
 
-Repeat `--callee` for every certified contract, also for those that your callees rely on.
+Repeat `--callee` for every certified contract, also for those that your callees rely on. All packages are proved together in one run.
 
 * **The certificate then has a condition,** which the report lists under `deployment`: the contract behind the endpoint was created with the creation code of its package. The certificate cannot see this. Check the transaction that created the contract. The same runtime code is not enough, because other creation code can install it with a state that the specification never reaches. If somebody deploys your contract with a wrong address, only that deployment loses the guarantee.
 * **Only the constructor can set such an endpoint.** A caller could pass any address.
@@ -384,8 +384,9 @@ contract Maker {
 }
 ```
 
-`build` proves `Box` as well and stores its package beside that of `Maker`.
+`build` proves `Box` as well and stores its package in the folder `created` of the package of `Maker`. If you have a package already, give it with `--callee`. It then stays as it is, and it has to say the same as the contract in your source.
 
+* **Only a method can create, call or pay,** and no [constructor](state.md#constructor) yet.
 * **The new contract stands above yours or in an import.** So a contract cannot create itself, also not through another one.
 * **Ether goes along with `value n`** if the constructor is `payable`.
 * **If the constructor reverts, your call reverts.**
