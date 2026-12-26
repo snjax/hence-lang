@@ -2,6 +2,7 @@
 
     python3 -m backend.lift lift INPUT -o WORK          INPUT has runtime.hex, creation.hex and build.json, see tests/compiled
     python3 -m backend.lift show INPUT [METHOD]         the paths of each method, for people
+    python3 -m backend.lift draft INPUT                 a first specification
     python3 -m backend.lift link WORK SOURCE -o PACKAGE
 
 `link` writes the five files that `hence verify SOURCE PACKAGE` reads. WORK/link.json says what it cannot find itself: which
@@ -13,18 +14,18 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from . import files, walk
+from . import draft, families, files, walk
 
 
 def main():
     ap = argparse.ArgumentParser(prog="python3 -m backend.lift", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="what", required=True)
-    for name in ("lift", "show", "link"):
+    for name in ("lift", "show", "draft", "link"):
         p = sub.add_parser(name)
         p.add_argument("folder", type=Path)
         if name == "show":
             p.add_argument("method", nargs="?", default="")
-        else:
+        elif name != "draft":
             if name == "link":
                 p.add_argument("source", type=Path)
             p.add_argument("-o", "--output", type=Path, required=True)
@@ -52,6 +53,9 @@ def main():
         for signature, tree in trees.items():
             if signature.startswith(a.method):
                 print(f"{signature}\n{walk.outline(tree, 1)}\n")
+    elif a.what == "draft":
+        way = families.order([x[2] for t in trees.values() for x in families.accesses(t)])
+        print(draft.draft(build, trees, families.tables(build, trees.values(), way), way), end="")
     else:
         a.output.mkdir(parents=True, exist_ok=True)
         (a.output/"lift.json").write_text(json.dumps(lifted, indent=1)+"\n")
