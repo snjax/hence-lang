@@ -1126,8 +1126,9 @@ def what_it_is_about(x):
     """It names a source, or speaks about no contract, or about every contract without a name."""
     # `specs` looks at each term that is a specification, also at one that a theorem says to exist and a general function of Lean picks.
     if x.r["handmade"] is True or x.r["specs"] is False:
-        # What a term picks can be the specification of a source all the same, for example the field of a structure.
-        return [] if x.r["foreign"] else [fault(x.r, "it speaks about a specification that hence_import has not made, so no source stands behind it" if x.r["handmade"] is True else
+        # What a term picks can be the specification of a source all the same, for example the field of a structure. A statement that Lean could
+        # not read has an error already, and what stands in the gap says nothing.
+        return [] if x.r["foreign"] or x.r["unclear"] is True or x.place["unclear"] is True else [fault(x.r, "it speaks about a specification that hence_import has not made, so no source stands behind it" if x.r["handmade"] is True else
                                                 "it speaks about a specification without its name, so the report cannot say which source stands behind it. Write the name that hence_import has made, "
                                                 "such as Vault.spec, or a variable for every specification")]
     return CONFIRMED if x.r["handmade"] is False and x.r["specs"] is True and (x.sources or x.r["contract"] is False or x.r["anyone"] is True) else None

@@ -1901,6 +1901,9 @@
  "tests/core/theorems/broken/Window.hence": [
   "7 refuted"
  ],
+ "tests/core/theorems/chosen/Switch.hence": [
+  "15 proved"
+ ],
  "tests/core/theorems/ordinary/Box.hence": [
   "14 proved"
  ],
@@ -1939,6 +1942,9 @@
  ],
  "tests/core/theorems/words/OtherShare.hence": [
   "10 proved"
+ ],
+ "tests/core/theorems/words/Renamed.hence": [
+  "12 proved"
  ],
  "tests/core/theorems/words/Replaced.hence": [
   "0 proved"
