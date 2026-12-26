@@ -23,7 +23,8 @@ SECTIONS = {
     "Start here": {"docs/index.md": "First contract", "docs/tour.md": "A tour", "docs/from-solidity.md": "From Solidity"},
     "Language reference": {
         "docs/reference/index.md": "Overview and words", "docs/reference/source.md": "Source files", "docs/reference/state.md": "Contracts and state",
-        "docs/reference/methods.md": "Methods", "docs/reference/unknowns.md": "Unknown values", "docs/reference/upgrades.md": "Upgrades"},
+        "docs/reference/methods.md": "Methods", "docs/reference/expressions.md": "Expressions",
+        "docs/reference/unknowns.md": "Unknown values", "docs/reference/upgrades.md": "Upgrades"},
     "Checking a specification": {"docs/checking/index.md": "Overview", "docs/checking/properties.md": "Properties"},
     "Tools": {"docs/cli.md": "Commands", "docs/messages.md": "Messages", "docs/troubleshooting.md": "Troubleshooting", "docs/gas.md": "Gas"},
     "Examples": {"docs/transfers.md": "Token transfers", "docs/incidents.md": "DeFi incidents",

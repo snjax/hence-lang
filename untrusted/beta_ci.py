@@ -172,6 +172,7 @@ SUITES = {
         (*PY, "tests/core/spec/test_grammar.py"),
         (*PY, "tests/core/spec/test_guide.py"),
         (*PY, "tests/core/spec/test_reference.py"),
+        (*PY, "tests/core/spec/test_language.py"),
         (*PY, "tests/core/spec/test_pools.py"),
         (*PY, "tests/core/spec/test_replay.py"),
         (*PY, "untrusted/core_cases.py", "--doubt", "5"),
