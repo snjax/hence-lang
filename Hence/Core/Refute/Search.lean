@@ -300,22 +300,38 @@ def shorten (a : Arena) (l : Line) : Line := Id.run do
       i := min i l.moves.size
   return l
 
-/-- Smaller numbers, as long as the score stays positive. -/
+/-- The moves with the numbers that they had, instead of references. -/
+def literal (x : Course) : Array Move := x.played.map fun p =>
+  let (m,args) := match p.deed.input with | .method s args => (some s,args) | _ => (none,[])
+  ⟨p.deed.caller,p.deed.target,m,.lit p.deed.value,(args.map .lit).toArray,p.wait⟩
+
+/-- Simpler numbers than `n`, the simplest first. -/
+def simpler (n : Nat) : List Nat :=
+  let ten := 10 ^ ((toString n).length - 1)
+  ([0,1,2,3,10,100,1000,10^6,ten/10^9,ten/1000,ten/10,ten,n/ten*ten,n/2,n/10*10,n-1].filter (· < n)).eraseDups
+
+/-- Makes the numbers small, as long as every move still succeeds and the statement stays broken. -/
 def round (a : Arena) (l : Line) : Line := Id.run do
-  let mut l := l
-  for i in [0:l.moves.size] do
-    for k in [0:(l.moves[i]?.map (·.args.size)).getD 0 + 1] do
-      let some m := l.moves[i]? | continue
-      let old := if k < m.args.size then m.args[k]! else m.value
-      let n := match old with | .lit n => n | _ => 0
-      if n < 10 then continue
-      -- One digit and zeros are easiest to read.
-      let ten := 10 ^ ((toString n).length - 1)
-      for c in [1,ten,n/ten*ten] do
-        if c ≥ n then continue
-        let m' := if k < m.args.size then {m with args := m.args.set! k (.lit c)} else {m with value := .lit c}
-        let (l',_) := replay a {l with moves := l.moves.set! i m'}
-        if l'.score > 0 && l'.moves.size = l.moves.size then l := l'; break
+  let mut l := {l with moves := literal (replay a l).2}
+  for _ in [0:12] do
+    let before := l.moves
+    -- All large numbers together, since they often belong together.
+    for d in [10^12,1000,10,2] do
+      let less : Amount → Amount | .lit n => .lit (if n < 10 then n else n/d) | a => a
+      let (l',_) := replay a {l with moves := l.moves.map fun m => {m with value := less m.value, args := m.args.map less}}
+      if l'.score > 0 && l'.moves.size = l.moves.size then l := l'
+    for i in [0:l.moves.size] do
+      let some first := l.moves[i]? | continue
+      if first.wait != 0 then
+        let (l',_) := replay a {l with moves := l.moves.set! i {first with wait := 0}}
+        if l'.score > 0 && l'.moves.size = l.moves.size then l := l'
+      for k in [0:first.args.size+1] do
+        let some m := l.moves[i]? | continue
+        let .lit n := (if k < m.args.size then m.args[k]! else m.value) | continue
+        for c in simpler n do
+          let (l',_) := replay a {l with moves := l.moves.set! i (if k < m.args.size then {m with args := m.args.set! k (.lit c)} else {m with value := .lit c})}
+          if l'.score > 0 && l'.moves.size = l.moves.size then l := l'; break
+    if l.moves == before then break
   return l
 
 /-- One attempt: a random beginning, completed and improved. Good lines are kept in `pool` and changed again. -/
@@ -349,7 +365,7 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : IO Bool := return fal
     let (l,g') := if l.moves.isEmpty then (l,g') else (improve s l 12).run g'
     g := g'
     if l.score > 0 then
-      let l := round a (shorten a l)
+      let l := shorten a (round a (shorten a l))
       return {line := some l, attempts := n}
     unless l.moves.isEmpty do
       pool := ((pool.push l).qsort (fun x y => x.score > y.score)).extract 0 24
