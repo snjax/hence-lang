@@ -89,7 +89,7 @@ def Leaf.loose (P : Package) (R : String → Place → Nat) (l : Leaf) : List (W
   let cells := l.known P R es (l.terms.flatMap W.parts).eraseDups
   let led := l.placing cells
   let path := l.state.path
-  (l.state.writes.drop 1).flatMap (fun (k,v) => match l.spot P es k with
+  (l.state.writes.drop 1).flatMap (fun (k,v) => match l.spot P R es k with
     | some (_,xs) => (v.pieces led path 64).flatMap fun (s,a) =>
       if a.masks cells led || a.isLit then [] else
         (xs.filter fun x => x.2.shift = s ∧ R x.1 x.2 < 256 ∧ ¬ a.bits cells led path 64 < 2^R x.1 x.2).map fun x => (a,R x.1 x.2)

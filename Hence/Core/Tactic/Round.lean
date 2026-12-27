@@ -162,10 +162,19 @@ private def focus (hyps : Array (Expr × Expr)) (opaque_ : Array Expr) (more : A
           used := ds.fold (·.insert ·) (used.insert i)
           seen := vs.fold (·.insert ·) seen
     for (i,v) in sizes do if seen.contains v then used := used.insert i
+    let fields (p : Expr) : MetaM (List Expr) := (pieces p {}).toList.filterM fun e => do
+      if e.isApp && e.getAppFn.isFVar then return (← inferType e).isConstOf ``Nat else return false
+    -- A field that shares its slot stands in the code itself, and no word has its value. Its size counts like that of a word.
+    let mut large : ExprMap (Nat × Nat) := {}
+    for i in facts do
+      if let some (x,m) := rel? all[i]!.1 ``LT.lt then
+        if let some m := lit? m then
+          if x.isApp && x.getAppFn.isFVar && (large[x]?).all (m < ·.1) then large := large.insert x (m,i)
+    unless large.isEmpty do
+      let present := used.toArray.foldl (fun s i => pieces all[i]!.1 s) (pieces goal {})
+      for (x,_,i) in large.toList do if present.contains x then used := used.insert i
     -- What is known about a field alone, such as the bound of an invariant, counts if a word was read from this field.
     if wide then
-      let fields (p : Expr) : MetaM (List Expr) := (pieces p {}).toList.filterM fun e => do
-        if e.isApp && e.getAppFn.isFVar then return (← inferType e).isConstOf ``Nat else return false
       let mut read : ExprSet := {}
       for i in used.toArray do for e in ← fields all[i]!.1 do read := read.insert e
       for i in facts do

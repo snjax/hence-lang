@@ -16,6 +16,8 @@ It may list only the reasons to revert that tests/core/listed.json has for the s
 excluded it got lost, and the run fails. One less is reported: either a new proof excludes it, or the report hides it.
 For a source with calls in tests/core/reasons.json those decide, see core_reasons.py.
 Any of the three may add options of the driver: "// VERIFIED with --clock 64". The imports get them too.
+With "// VERIFIED, with fields in a shared slot" the package has to have such a slot. The driver proves a source whose proof stays
+open there with a slot for each field, and without these words nobody would hear of it.
 A contract that creates another one or replaces it imports its source, and the package of that one comes first.
 """
 import argparse
@@ -31,7 +33,7 @@ import time
 import core_reasons
 from core_suite import BOUND, DRIVER, ROOT, Failure, core_solvers, outcome, uncalled
 
-MARKS = r"// (VERIFIED|OPEN|REFUSED ([a-z-]+))(?: with (--[a-z-]+ \w+))?(?: without a successful (.+))?"
+MARKS = r"// (VERIFIED|OPEN|REFUSED ([a-z-]+))(?: with (--[a-z-]+ \w+))?(?: without a successful (.+?))?(, with fields in a shared slot)?(?=\n|$)"
 
 # The reasons to revert in the reports of this run, for the sources without stored calls.
 listed = {}
@@ -91,6 +93,8 @@ def attempt(source, seconds):
         except Failure as exc:
             return False, None, str(exc)
     if data["status"] == "verified":
+        if mark and mark[5] and not data["storage"].get("shared"):
+            return False, None, "verified, but every field has a slot of its own"
         if core_reasons.named(source) not in core_reasons.stored():
             listed[core_reasons.named(source)] = sorted(core_reasons.undecided(data))
         elif fault := core_reasons.compare(source, data):

@@ -1309,6 +1309,9 @@
   "6 proved",
   "7 proved"
  ],
+ "tests/core/small/ManagerIsPaid.hence": [
+  "7 proved"
+ ],
  "tests/core/small/ManyGrants.hence": [
   "6 proved",
   "7 proved",
@@ -1954,6 +1957,9 @@
   "8 proved",
   "9 proved",
   "10 refuted"
+ ],
+ "tests/core/small/TwoFeesInOneSlot.hence": [
+  "11 proved"
  ],
  "tests/core/small/TwoSums.hence": [
   "6 proved",

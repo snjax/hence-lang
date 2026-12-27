@@ -1,0 +1,29 @@
+// VERIFIED, with fields in a shared slot
+// The manager shares a slot with two fees, and the code uses him as the key of a table.
+contract ManagerIsPaid {
+  entity Holder(account: address) { shares: uint256 }
+  state manager: address
+  state entry, exit: uint256
+  invariant entry <= 300 && exit <= 2500
+
+  constructor(a: UInt, b: UInt) {
+    require a <= 300 && b <= 2500
+    manager = caller
+    entry = a
+    exit = b
+  }
+  external hand(to: address) {
+    require caller == manager
+    manager = to
+  }
+  external setFees(a: UInt, b: UInt) {
+    require caller == manager && a <= 300 && b <= 2500
+    entry = a
+    exit = b
+  }
+  external pay(amount: UInt) {
+    require amount < 2^100 && Holder(manager).shares < 2^200
+    Holder(manager).shares += amount * entry / 10000
+  }
+  external view fee(amount: UInt) = amount * exit / 10000
+}

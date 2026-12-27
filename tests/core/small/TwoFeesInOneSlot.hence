@@ -1,0 +1,28 @@
+// VERIFIED, with fields in a shared slot
+// Two fees share a slot. One is a part of the value for the time that has passed, the other a part of the rest, and new shares
+// pay for both. The price after that goes through a loop, and each round has to know how large the fees are: only then does it
+// see the upper words of their products.
+contract FeeShares {
+  const BPS = 10000
+  const YEAR = 365 * 86400
+
+  state owner: address
+  state yearly, share: uint256
+  invariant yearly <= 300 && share <= 2500
+
+  constructor() { owner = caller }
+
+  external setFees(a: UInt, b: UInt) {
+    require caller == owner && a <= 300 && b <= 2500
+    yearly = a
+    share = b
+  }
+  external view price(assets: UInt, supply: UInt, time: UInt) {
+    require time <= YEAR && 0 < assets && 0 < supply
+    let forTime = assets * yearly * time / (BPS * YEAR)
+    let forGain = (assets - forTime) * share / BPS
+    let fee = forTime + forGain
+    let shares = supply + fee * supply / (assets - fee)
+    return (assets * 10^18 + shares - 1) / shares
+  }
+}

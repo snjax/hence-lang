@@ -171,6 +171,10 @@ its type. -/
 def _root_.Hence.Core.Package.limitAt (P : Package) (t : String) (keyless : Bool) : Option Nat :=
   (if keyless then P.below t else none).or (P.limit t)
 
+/-- The values at these places take so many bits of their word, counted from the lowest. -/
+def reachOf (R : String → Place → Nat) (xs : List (String × Place)) : Nat :=
+  xs.foldr (fun x n => max (x.2.shift + R x.1 x.2) n) 0
+
 section
 variable (P : Package) (R : String → Place → Nat) (l : Leaf)
 
@@ -190,7 +194,9 @@ def Leaf.sized (es : List Nat) : Nat → W → List Fact
         | some ([(t,⟨_,_,.whole,0⟩)],keyless) => match P.limitAt t keyless with
           | some b => [.test (.bin .lt (.sel e k) (.lit b)) true]
           | none => []
-        | _ => []
+        -- The code does not cut off what stands above the highest value.
+        | some (xs,_) => if reachOf R xs < 256 then [.test (.bin .lt (.sel e k) (.lit (2^reachOf R xs))) true] else []
+        | none => []
       else []
     | _ => []
 
@@ -199,11 +205,11 @@ enough about the keys. -/
 def Leaf.cell (es : List Nat) (k : W) : Option Spot :=
   match spotOf P.layout l.state.path l.state.asks k with
   | some c => some c
-  | none => spotOf P.layout (l.sized P es 4 k ++ (disjoined l.state.path ++ l.state.path)) l.state.asks k
+  | none => spotOf P.layout (l.sized P R es 4 k ++ (disjoined l.state.path ++ l.state.path)) l.state.asks k
 
 /-- A slot that some table has. -/
 def Leaf.spot (es : List Nat) (k : W) : Option (Spot × List (String × Place)) := do
-  let c ← l.cell P es k
+  let c ← l.cell P R es k
   let xs := P.among c.entry c.field
   if xs.isEmpty then none else return (c,xs)
 
@@ -212,7 +218,7 @@ def Leaf.read (es : List Nat) (t : W) : Except String (List Read) :=
   match t with
   | .sel e k =>
     if e ≠ 0 ∧ e ∉ l.epochs then .error s!"pc {l.state.pc}: a loop or a library needs storage after a call that left methods open" else
-    match l.spot P es k with
+    match l.spot P R es k with
     | some (c,xs) => .ok ((valuesOf R xs t).map fun (x,v) => ⟨v,x.1,c.keys,e,x.2.part,R x.1 x.2⟩)
     | none => .error s!"pc {l.state.pc}: read outside the layout"
   | _ => .ok []
@@ -220,14 +226,14 @@ def Leaf.read (es : List Nat) (t : W) : Except String (List Read) :=
 def Leaf.compare (es : List Nat) (t : W) : Option (W × W) :=
   match t with
   | .bin .eq a b => do
-    let (c,_) ← l.spot P es a
-    let (d,_) ← l.spot P es b
+    let (c,_) ← l.spot P R es a
+    let (d,_) ← l.spot P R es b
     return (t,if c.entry = d.entry ∧ c.field = d.field then keysEqual c.keys d.keys else .lit 0)
   | _ => none
 
 /-- What a loaded word consists of, if the layout says it. -/
 def Leaf.slices (es : List Nat) : W → Option Slices
-  | .sel e k => if e ∈ es then (l.spot P es k).bind fun (_,xs) => slicesOf R xs (.sel e k) else none
+  | .sel e k => if e ∈ es then (l.spot P R es k).bind fun (_,xs) => slicesOf R xs (.sel e k) else none
   | _ => none
 
 /-- Masks and shifts lead from here to a loaded word whose values are known, or to one of the names `led` that do. These
@@ -317,7 +323,7 @@ def Leaf.divide (cells : W → Option Slices) (v : W) (c : Spot) (xs : List (Str
   else .error s!"pc {l.state.pc}: write to bits that no table has"
 
 def Leaf.row (es : List Nat) (cells : W → Option Slices) : W × W → Except String (List Row)
-  | (k,v) => match l.spot P es k with
+  | (k,v) => match l.spot P R es k with
     | some (c,[x]) => if x.2.shift = 0 then .ok [⟨x.1,c.keys,v,x.2.part⟩] else l.divide R cells v c [x]
     | some (c,xs) => l.divide R cells v c xs
     | none => .error s!"pc {l.state.pc}: write outside the layout"
@@ -373,7 +379,7 @@ def _root_.Hence.Core.Package.series (path : List Fact) (w : W) : Option (Hole �
 def Leaf.series (es : List Nat) (w : W) : Option (Hole × W) :=
   match P.series l.state.path w with
   | some x => some x
-  | none => P.series (l.sized P es 4 w ++ (disjoined l.state.path ++ l.state.path)) w
+  | none => P.series (l.sized P R es 4 w ++ (disjoined l.state.path ++ l.state.path)) w
 
 /-- The bytes of the code that hold an entry of a table. The entry has the same value after every call. The words of a long
 string are no field of the code. -/
@@ -381,7 +387,7 @@ def Leaf.etched (es : List Nat) (parts : List W) : List Read :=
   parts.flatMap fun
     | .word .code o => (P.holes.filter fun h => h.start = o ∧ h.bytes ≤ 32 ∧ (∀ k ∈ h.keys, k < modulus) ∧ h.part ≠ .long).flatMap fun h =>
       es.map fun e => ⟨W.cut (.word .code o) 0 h.bytes,h.field,h.keys.map .lit,e,h.part,256⟩
-    | .fetch .code w => match l.series P es w with
+    | .fetch .code w => match l.series P R es w with
       | some (h,x) => es.map fun e => ⟨.fetch .code w,h.field,[x],e,h.part,256⟩
       | none => []
     | _ => []
@@ -399,7 +405,7 @@ def Leaf.lower (first : Bool := false) : Except String Lowered := do
   let writes ← l.state.writes.mapM (l.row P R es cells)
   if l.state.epoch ≠ 0 ∧ l.state.epoch ∉ l.epochs ∧ l.loops = false then
     throw s!"pc {l.state.pc}: the tables at the end are unknown"
-  return ⟨(if first then [] else l.etched P es (parts ++ l.told).eraseDups) ++ reads.flatten,parts.filterMap (l.compare P es),l.fields cells,writes.flatten,if first then P.words else P.lone,l.epochs⟩
+  return ⟨(if first then [] else l.etched P R es (parts ++ l.told).eraseDups) ++ reads.flatten,parts.filterMap (l.compare P R es),l.fields cells,writes.flatten,if first then P.words else P.lone,l.epochs⟩
 end
 
 variable [H : Hash] {σ : Val} {P : Package} {l : Leaf} {s : Spec.State}
@@ -632,8 +638,35 @@ theorem topOf_le (wf : σ.WF) {path : List Fact} (h : ∀ f ∈ path, f.holds σ
     · exact Nat.le_trans (w.top_le wf h) (Nat.le_max_left _ _)
     · exact Nat.le_trans (ih m) (Nat.le_max_right _ _)
 
+omit H in
+theorem _root_.Hence.Core.Package.reach_le {xs : List (String × Place)} : ∀ x ∈ xs, x.2.shift + P.room x.1 x.2 ≤ reachOf P.room xs := by
+  induction xs with
+  | nil => exact nofun
+  | cons y ys ih =>
+    intro x m
+    change _ ≤ max _ (reachOf P.room ys)
+    rcases List.mem_cons.mp m with rfl | m
+    · exact Nat.le_max_left _ _
+    · exact Nat.le_trans (ih x m) (Nat.le_max_right _ _)
+
+omit H in
+/-- A word ends where its highest value does. -/
+theorem _root_.Hence.Core.Package.hold_reach {w : Words} {c : Storage.Cell} (fit : P.Fitting w c) :
+    P.hold w c < 2^reachOf P.room (P.among c.entry c.field) := by
+  unfold Package.hold
+  unfold Package.Fitting at fit
+  generalize P.among c.entry c.field = xs at fit
+  induction xs with
+  | nil => exact Nat.two_pow_pos _
+  | cons y ys ih =>
+    have more (a b : Nat) (n : Nat) (h : n < 2^a) (le : a ≤ b) : n < 2^b := Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) le)
+    refine Nat.or_lt_two_pow (more (y.2.shift + P.room y.1 y.2) _ _ ?_ (Nat.le_max_left _ _))
+      (more _ _ _ (ih fun x m => fit x (List.mem_cons_of_mem _ m)) (Nat.le_max_right _ _))
+    rw [Nat.shiftLeft_eq,Nat.pow_add,Nat.mul_comm]
+    exact Nat.mul_lt_mul_of_pos_left (fit y List.mem_cons_self) (Nat.two_pow_pos _)
+
 theorem Leaf.sized_holds (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) (n : Nat) :
-    ∀ w, ∀ f ∈ l.sized P es n w, f.holds σ := by
+    ∀ w, ∀ f ∈ l.sized P P.room es n w, f.holds σ := by
   induction n with
   | zero => intro w f m; cases m
   | succ n ih =>
@@ -649,7 +682,7 @@ theorem Leaf.sized_holds (h : l.Placed P σ s) {es : List Nat} (known : Grounded
         · next small =>
           cases List.mem_singleton.mp m
           obtain ⟨w,mw,is⟩ := origins_den h.path from_
-          have below : ∀ f ∈ ws.flatMap (l.sized P es n), f.holds σ := fun f m =>
+          have below : ∀ f ∈ ws.flatMap (l.sized P P.room es n), f.holds σ := fun f m =>
             (List.mem_flatMap.mp m).elim fun v m => ih v f m.2
           have le := topOf_le h.wf (holds_append below h.path) mw
           change flag ((W.var _).den σ < _ % modulus) ≠ 0
@@ -695,12 +728,30 @@ theorem Leaf.sized_holds (h : l.Placed P σ s) {es : List Nat} (known : Grounded
             rw [value,Nat.mod_eq_of_lt small]
             unfold flag; rw [ite_eq_left low]; decide
           · cases m
+        · next xs _ _ place =>
+          split at m
+          · next low =>
+            cases List.mem_singleton.mp m
+            obtain ⟨c,spot,both⟩ := Option.map_eq_some_iff.mp place
+            have table := (Prod.mk.inj both).1
+            have is := spotOf_is h.wf (holds_append (ih k) h.path) h.asks (fun _ m => Storage.Collides.keccak h.safe m) spot
+            have value : (W.sel e k).den σ = P.hold (spread (σ.tables s e)) (c.cell σ) := by
+              rw [W.den,← is.slot]
+              exact (known e at_).1.read is.valid is.asked
+            have least := P.reach_le (xs := P.among c.entry c.field)
+            rw [table] at least
+            have under := P.hold_reach (w := spread (σ.tables s e)) (c := c.cell σ) fun x m =>
+              (known e at_).2.fits x.1 x.2 (by have := least x (table ▸ m); omega) _ (c.small h.wf)
+            change flag ((W.sel e k).den σ < 2^reachOf P.room xs % modulus) ≠ 0
+            rw [value,Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) low)]
+            unfold flag; rw [ite_eq_left (table ▸ under)]; decide
+          · cases m
         · cases m
       · cases m
     · cases m
 
 theorem Leaf.spot_is (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {k : W} {c : Spot}
-    {xs : List (String × Place)} (e : l.spot P es k = some (c,xs)) : c.Is P.layout σ k ∧ P.among c.entry c.field = xs := by
+    {xs : List (String × Place)} (e : l.spot P P.room es k = some (c,xs)) : c.Is P.layout σ k ∧ P.among c.entry c.field = xs := by
   simp only [Leaf.spot,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def] at e
   obtain ⟨d,hd,e⟩ := e
   split at e <;> cases e
@@ -713,7 +764,7 @@ theorem Leaf.spot_is (h : l.Placed P σ s) {es : List Nat} (known : Grounded P �
 
 /-- A loaded word is what the tables prescribe for its cell. -/
 theorem word_den (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {k : W} {c : Spot}
-    {xs : List (String × Place)} {n : Nat} (here : Stored P σ s n) (e : l.spot P es k = some (c,xs)) :
+    {xs : List (String × Place)} {n : Nat} (here : Stored P σ s n) (e : l.spot P P.room es k = some (c,xs)) :
     (W.sel n k).den σ = P.hold (spread (σ.tables s n)) (c.cell σ) := by
   have ⟨i,_⟩ := l.spot_is h known e
   rw [W.den,← i.slot]
@@ -812,7 +863,7 @@ theorem Leaf.known_are (parted : P.Parted) (h : l.Placed P σ s) {es : List Nat}
     simp only [Option.map_eq_some_iff,Prod.mk.injEq] at here
     obtain ⟨y,is,v_is,y_is⟩ := here
     rw [v_is,y_is] at is
-    change (if n ∈ es then (l.spot P es k).bind fun (_,xs) => slicesOf P.room xs (.sel n k) else none) = _ at is
+    change (if n ∈ es then (l.spot P P.room es k).bind fun (_,xs) => slicesOf P.room xs (.sel n k) else none) = _ at is
     split at is
     · next at_ =>
       obtain ⟨⟨c,xs⟩,spot,is⟩ := Option.bind_eq_some_iff.mp is
@@ -835,7 +886,7 @@ theorem fields_den (h : l.Placed P σ s) {cells : W → Option Slices} (are : �
 /-- What the values of one loaded word are. -/
 theorem read_den (parted : P.Parted) (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {k : W} {c : Spot}
     {xs : List (String × Place)} {n : Nat} (here : Stored P σ s n) (sized : Sized P (σ.tables s n))
-    (e : l.spot P es k = some (c,xs)) : ∀ y ∈ valuesOf P.room xs (.sel n k),
+    (e : l.spot P P.room es k = some (c,xs)) : ∀ y ∈ valuesOf P.room xs (.sel n k),
       y.2.den σ = spread (σ.tables s n) y.1.1 y.1.2.part (c.keys.map (W.den σ)) ∧ y.2.den σ < 2^P.room y.1.1 y.1.2 := by
   have ⟨_,among⟩ := l.spot_is h known e
   subst among
@@ -864,7 +915,7 @@ theorem keysEqual_den (as bs : List W) :
     · exact h3 _ _ _ _ rfl rfl
 
 theorem compare_den (sane : P.sane = true) (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {t : W} {e : W × W}
-    (ok : l.compare P es t = some e) : e.1.den σ = e.2.den σ := by
+    (ok : l.compare P P.room es t = some e) : e.1.den σ = e.2.den σ := by
   simp only [Package.sane,Bool.and_eq_true] at sane
   unfold Leaf.compare at ok
   split at ok
@@ -993,7 +1044,7 @@ theorem row_den (h : l.Placed P σ s) (parted : P.Parted) {es : List Nat} (known
       rows = ((P.among c.entry c.field).map fun x => ⟨x.1,c.keys,val x,x.2.part⟩) ∧
       ((∀ x ∈ P.among c.entry c.field, P.room x.1 x.2 < 256 → (val x).den σ < 2^P.room x.1 x.2) →
         v.den σ = (P.among c.entry c.field).foldr (fun x n => (val x).den σ <<< x.2.shift ||| n) 0) := by
-  have split_ {c : Spot} {xs : List (String × Place)} (e : l.spot P es k = some (c,xs))
+  have split_ {c : Spot} {xs : List (String × Place)} (e : l.spot P P.room es k = some (c,xs))
       (ok : l.divide P.room cells v c xs = .ok rows) : ∃ (c : Spot) (val : String × Place → W), c.Is P.layout σ k ∧
       rows = ((P.among c.entry c.field).map fun x => ⟨x.1,c.keys,val x,x.2.part⟩) ∧
       ((∀ x ∈ P.among c.entry c.field, P.room x.1 x.2 < 256 → (val x).den σ < 2^P.room x.1 x.2) →
@@ -1205,7 +1256,7 @@ theorem Leaf.lower_places {L : Lowered} {first : Bool} (ok : l.lower P P.room fi
   intro r m
   obtain ⟨rs,ms,m⟩ := List.mem_flatten.mp m
   obtain ⟨⟨k,v⟩,_,e⟩ := mapM_mem hw ms
-  have among {c : Spot} {xs : List (String × Place)} (spot : l.spot P (0 :: l.epochs) k = some (c,xs)) : ∀ x ∈ xs, x ∈ P.places := by
+  have among {c : Spot} {xs : List (String × Place)} (spot : l.spot P P.room (0 :: l.epochs) k = some (c,xs)) : ∀ x ∈ xs, x ∈ P.places := by
     unfold Leaf.spot at spot
     simp only [bind,Option.bind_eq_some_iff] at spot
     obtain ⟨_,_,spot⟩ := spot
@@ -1305,14 +1356,14 @@ theorem series_plain {path : List Fact} {w x : W} {h : Hole} (e : P.series path 
   · cases e
 
 omit H in
-theorem Leaf.series_plain {es : List Nat} {w x : W} {g : Hole} (e : l.series P es w = some (g,x)) : g.part ≠ .long := by
+theorem Leaf.series_plain {es : List Nat} {w x : W} {g : Hole} (e : l.series P P.room es w = some (g,x)) : g.part ≠ .long := by
   unfold Leaf.series at e
   split at e
   · next found => cases e; exact Exec.series_plain found
   · exact Exec.series_plain e
 
 theorem Leaf.series_den (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {w x : W} {g : Hole}
-    (e : l.series P es w = some (g,x)) {t : Spec.State} (fixed : P.Fixed (σ.buf .code) t) :
+    (e : l.series P P.room es w = some (g,x)) {t : Spec.State} (fixed : P.Fixed (σ.buf .code) t) :
     (W.fetch .code w).den σ = g.part.of (t g.field [x.den σ]) := by
   unfold Leaf.series at e
   split at e
@@ -1321,7 +1372,7 @@ theorem Leaf.series_den (h : l.Placed P σ s) {es : List Nat} (known : Grounded 
 
 theorem etched_reads (here : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {parts : List W}
     (fixed : ∀ e ∈ es, P.Fixed (σ.buf .code) (σ.tables s e)) {r : Read}
-    (m : r ∈ l.etched P es parts) :
+    (m : r ∈ l.etched P P.room es parts) :
     r.term.den σ = r.part.at (r.keys.map (W.den σ)) (σ.tables s r.epoch r.table (r.part.keys (r.keys.map (W.den σ)))) := by
   obtain ⟨t,_,m⟩ := List.mem_flatMap.mp m
   split at m
@@ -1345,7 +1396,7 @@ theorem etched_reads (here : l.Placed P σ s) {es : List Nat} (known : Grounded 
   · cases m
 
 /-- A value from the code is a word. -/
-theorem etched_fits (here : l.Placed P σ s) {es : List Nat} {parts : List W} {r : Read} (m : r ∈ l.etched P es parts) :
+theorem etched_fits (here : l.Placed P σ s) {es : List Nat} {parts : List W} {r : Read} (m : r ∈ l.etched P P.room es parts) :
     r.term.den σ < 2^r.bits := by
   have whole : r.bits = 256 := by
     obtain ⟨t,_,m⟩ := List.mem_flatMap.mp m
@@ -1388,7 +1439,7 @@ theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered} {
   next rows hw =>
   split at ok <;> cases ok
   next fine =>
-  have both : ∀ r ∈ (if first_ = true then [] else l.etched P (0 :: l.epochs) ((l.terms.flatMap W.parts).eraseDups ++ l.told).eraseDups) ++ reads.flatten,
+  have both : ∀ r ∈ (if first_ = true then [] else l.etched P P.room (0 :: l.epochs) ((l.terms.flatMap W.parts).eraseDups ++ l.told).eraseDups) ++ reads.flatten,
       r.term.den σ = r.part.at (r.keys.map (W.den σ)) (σ.tables s r.epoch r.table (r.part.keys (r.keys.map (W.den σ)))) ∧
         r.term.den σ < 2^r.bits := fun r m => by
     rcases List.mem_append.mp m with m | m
@@ -1433,7 +1484,7 @@ def Leaf.glimpse (P : Package) (R : String → Place → Nat) (l : Leaf) : Lower
   let known (t : W) : List Read := match l.read P R [0] t with
     | .ok rs => rs.filter (·.epoch = 0)
     | _ => []
-  ⟨l.etched P [0] (parts ++ l.told).eraseDups ++ parts.flatMap known,parts.filterMap (l.compare P [0]),l.fields (l.known P R [0] parts),[],P.lone,[]⟩
+  ⟨l.etched P R [0] (parts ++ l.told).eraseDups ++ parts.flatMap known,parts.filterMap (l.compare P R [0]),l.fields (l.known P R [0] parts),[],P.lone,[]⟩
 
 theorem glimpse_holds (sane : P.sane = true) (h : l.Placed P σ s) (fixed : P.Fixed (σ.buf .code) s) (typed : Sized P s) : (l.glimpse P P.room).Holds σ s := by
   have first : Stored P σ s 0 := h.stands
