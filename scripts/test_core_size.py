@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.core import codegen, evm, ir, opt
+from backend.core import codegen, evm, ir, layout, opt
 from backend.core.identity import identity
 from backend.core.outline import share as outline
 
@@ -105,6 +105,51 @@ class Conditional(unittest.TestCase):
         # A user function can already have the obvious generated name.
         p.functions["piece1"] = ir.Function("piece1", (), 0, [ir.Node("return")])
         self.assertIn("piece2", outline(p, 1.08).functions)
+
+
+class PackedWrites(unittest.TestCase):
+    places = {"book": layout.Place("book", "direct", 0, ("uint8",),
+                                   (layout.Field("x", 0, 0, 128), layout.Field("y", 0, 128, 128)))}
+
+    def update(self, key, field, amount):
+        old, new = f"old{amount}", f"new{amount}"
+        at = {"family": "book", "field": field}
+        return [ir.Node("sload", (old,), (key,), at), ir.Node("add", (new,), (old, amount)),
+                ir.Node("sstore", (), (key, new), at)]
+
+    def test_aliases(self):
+        # Write x[i], then x[j], then y[i]. Keys may coincide at run time.
+        nodes = self.update("i", "x", 1) + self.update("j", "x", 2) + self.update("i", "y", 3)
+        names = opt.Names()
+        body = opt.simplify(opt.lower(nodes, self.places, names), names)
+        self.assertEqual([n.op for n in body if n.op in ("load", "store")], ["load", "store"] * 2)
+        for j in (0, 1):
+            storage = [(7 << 128) + 11, (13 << 128) + 17]
+            expected = list(storage)
+            expected[0] += (3 << 128) + 1
+            expected[j] += 2
+            env = {"i": 0, "j": j}
+            for n in body:
+                args = [env[v] if isinstance(v, str) else v for v in n.args]
+                if n.op == "store":
+                    storage[args[0]] = args[1]
+                else:
+                    env[n.out[0]] = storage[args[0]] if n.op == "load" else opt.arithmetic(n.op, args)
+            self.assertEqual(storage, expected)
+
+    def test_keep_observations(self):
+        first = self.update("i", "x", 1)
+        last = self.update("i", "y", 3)
+        for barrier in ("invoke", "call", "staticcall", "create", "log", "if", "loop", "return"):
+            nodes = first + [ir.Node(barrier)] + last
+            self.assertEqual(opt.pair_writes(nodes, self.places), nodes)
+        # A later input reads an earlier write through a possible alias.
+        nodes = first + self.update("j", "x", 2) + self.update("i", "x", 3)
+        self.assertEqual(opt.pair_writes(nodes, self.places), nodes)
+        # A read of y[j] must still see the old y[i] if i == j.
+        read = ir.Node("sload", ("seen",), ("j",), {"family": "book", "field": "y"})
+        nodes = first + [read] + last
+        self.assertEqual(opt.pair_writes(nodes, self.places), nodes)
 
 
 class Identity(unittest.TestCase):

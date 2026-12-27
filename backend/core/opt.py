@@ -529,6 +529,63 @@ def watches(n, family):
     return n.op in ENDS and n.op != "revert" and not n.op == "yield" or any(watches(x, family) for b in n.blocks for x in b)
 
 
+def same_field(write, access):
+    """Can these accesses name the same logical field? Variable keys may coincide."""
+    return (write.attrs["family"] == access.attrs["family"] and
+            write.attrs.get("field", "") == access.attrs.get("field", "") and
+            not any(isinstance(x, int) and isinstance(y, int) and x != y
+                    for x, y in zip(write.args[:-1], access.args)))
+
+
+def pair_writes(nodes, places):
+    """Bring two updates of a packed word together before lowering to masks and shifts.
+
+    In a[b].x = ...; a[c].x = ...; a[b].y += ..., b and c may be the same key.
+    Keep both writes of x in order. Only move the update of y and its inputs.
+    """
+    def word(n):
+        family = n.attrs["family"]
+        field = places[family].field(n.attrs.get("field", ""))
+        if field.bits < 256:
+            return family, field.offset, n.args[:-1]
+
+    nodes = list(nodes)
+    i = 0
+    while i < len(nodes):
+        first = nodes[i]
+        i += 1
+        if first.op != "sstore" or (at := word(first)) is None:
+            continue
+        # A short, straight-line window bounds scheduling cost and stack pressure.
+        for j in range(i, min(i + 24, len(nodes))):
+            last = nodes[j]
+            if last.op not in PURE and last.op not in ("sstore", "sload"):
+                break
+            if last.op != "sstore" or word(last) != at:
+                continue
+            if not any(n.op in ("sstore", "sload") and n.attrs["family"] == at[0] for n in nodes[i:j]):
+                break   # gather can already combine these writes
+            # Move the inputs of the second write before the first. Its loads
+            # must still see the same values. Other stores never move with it.
+            earlier, later, need = [], [], set(last.args)
+            for k in range(j - 1, i - 1, -1):
+                n = nodes[k]
+                if not need.intersection(n.out):
+                    later.append(n)
+                elif n.op == "sload" and any(s.op == "sstore" and same_field(s, n) for s in nodes[i-1:k]):
+                    break
+                else:
+                    earlier.append(n)
+                    need.update(n.args)
+            else:
+                if any(n.op in ("sstore", "sload") and same_field(last, n) for n in later):
+                    break
+                nodes[i-1:j+1] = [*reversed(earlier), first, last, *reversed(later)]
+                i += len(earlier)
+            break
+    return nodes
+
+
 def gather(nodes, places):
     """Writes to one word become one write, at the place of the last of them. Only what a word shares is moved."""
     out, waiting = [], {}
@@ -564,7 +621,7 @@ def lower(nodes, places, names, shared=False):
         out.append(Node(name, (v,), args, line=line))
         return v
 
-    for n in gather(nodes, places):
+    for n in gather(pair_writes(nodes, places), places):
         line = n.line
         if n.op in ("sload", "sstore", "tload", "tstore"):
             p = places[n.attrs["family"]]
