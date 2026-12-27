@@ -14,9 +14,8 @@ run the histories of bench/core_local.py, and the others those of bench/core_poo
 are compiled and replayed next to them. The factory has no reference, so the report has only its
 price, its bounds and the check of its results.
 
-The strict history of the token contains transfers of zero. The best references skip the storage
-for them and Core does not, by decision, so most of its loss in that total comes from these
-calls. The positive history has the usual calls.
+The strict history includes zero transfers. The positive history replaces them with nonzero
+amounts to measure the price of the fast path on ordinary calls.
 
 The histories of the token and of Allocation are then repeated with exactly the certified gas
 for each call. The market, the factory and the pool call other contracts, whose gas a bound leaves out. There

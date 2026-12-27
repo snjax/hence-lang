@@ -166,6 +166,7 @@ def fold(op, a, defs):
         case "and" if y == 0: return 0
         case "and" if y == MAX or x == y: return x
         case "or" if y == 0 or x == y: return x
+        case "or" if y == 1 and d(x)[0] in FLAGS: return 1
         case "xor" if y == 0: return x
         case "xor" if x == y: return 0
         case "shl" | "shr" if x == 0: return y
@@ -201,6 +202,12 @@ def fold(op, a, defs):
         case "or" if (d(x)[0] == d(y)[0] == "shr" and d(x)[1][0] == d(y)[1][0]
                       and isinstance(d(x)[1][0], int)):
             return "shr-or", (d(x)[1][0], d(x)[1][1], d(y)[1][1])
+        case "or":
+            # The maximum word passes every unsigned lower-bound test.
+            for flag, other in ((x, y), (y, x)):
+                cmp, args = d(flag)
+                if cmp == "ge" and d(other) == ("eq", (args[0], MAX)):
+                    return flag
     return None
 
 
@@ -212,12 +219,16 @@ def falls(n):
     return n.op != "if" or any(b[-1].op == "yield" for b in n.blocks)
 
 
+def location(n):
+    return n.op[0] == "t" or n.attrs.get("transient", False), n.attrs["family"]
+
+
 def conflicts(node):
     """Storage families written somewhere in a subtree, or None for all of them."""
     out = set()
     for n in node if isinstance(node, list) else [node]:
         if n.op in STORES:
-            out.add((n.op[0] == "t" or n.attrs.get("transient"), n.attrs["family"]))
+            out.add(location(n))
         elif n.op in ("call", "create") or n.op == "invoke" and n.attrs.get("writes") is None:
             return None
         elif n.op == "invoke":
@@ -302,7 +313,7 @@ class Simplify:
 
     @staticmethod
     def key(n, args):
-        return n.op[0] == "t" or n.attrs.get("transient", False), n.attrs["family"], args, n.attrs.get("field", "")
+        return *location(n), args, n.attrs.get("field", "")
 
     @staticmethod
     def kill(avail, written, key=None):

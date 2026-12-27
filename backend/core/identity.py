@@ -1,4 +1,4 @@
-"""Experimental specialization of effect-free updates at zero."""
+"""Bypass storage when a zero argument leaves only the event and the reply."""
 from dataclasses import replace
 
 from . import ir, opt
@@ -22,16 +22,6 @@ def uses(nodes):
                 yield from load["keys"]
 
 
-class Specialize(opt.Simplify):
-    def pure(self, op, args, out, line, seen, emit):
-        # OR with true is true on flags. This catches a disjunctive spend guard.
-        if op == "or" and 1 in args:
-            a = args[1 - args.index(1)]
-            if self.defs.get(a, (None,))[0] in opt.FLAGS:
-                return 1
-        return super().pure(op, args, out, line, seen, emit)
-
-
 def identity(method):
     """Keep the log, including its effect in a static frame, and all checks outside the region."""
     body = method.body
@@ -39,25 +29,38 @@ def identity(method):
     end = next((i for i, n in enumerate(body) if n.op == "log"), None)
     if start is None or end is None or end <= start:
         return method
+    # Argument preparation belongs to the event as well (e.g. CALLER).
+    while end > start and (body[end-1].op in ir.ENV or body[end-1].op in ir.PURE):
+        end -= 1
     region = body[start:end]
     allowed = set(ir.PURE) | {"sload", "sstore", "if", "yield", "revert"}
     if any(n.op not in allowed for n in walk(region)):
         return method
-    if sum(n.op == "sstore" for n in walk(region)) < 2:
+    if not any(n.op == "sstore" for n in walk(region)):
         return method
     if set(uses(body[end:])).intersection(v for n in walk(region) for v in n.out):
         return method
     for typ, name in method.words():
-        if typ != "uint256":
+        if not typ.startswith("uint"):
             continue
-        s = Specialize(opt.Names())
+        s = opt.Simplify(opt.Names())
         s.sub[name] = 0
         if not opt.clean(s.block(region, {}, {})):
-            done = ir.Node("yield", line=body[start].line)
-            guard = ir.Node("if", args=(name,), blocks=([*region, done], [done]), line=done.line)
-            return replace(method, body=[*body[:start], guard, *body[end:]])
+            # A terminal log and return need no join or stack shuffle. The linker
+            # can share their common instructions after scheduling both paths.
+            tail = body[end:]
+            line = body[start].line
+            if len(tail) == 2 and tail[1].op == "return":
+                finish, tail = tail, []
+            else:
+                finish = [ir.Node("yield", line=line)]
+            guard = ir.Node("if", args=(name,), blocks=([*region, *finish], finish), line=line)
+            return replace(method, body=[*body[:start], guard, *tail])
     return method
 
 
 def specialize(program):
-    return replace(program, methods=list(map(identity, program.methods)))
+    methods = list(map(identity, program.methods))
+    if all(a is b for a, b in zip(methods, program.methods)):
+        return program
+    return replace(program, methods=methods)

@@ -68,11 +68,26 @@ python3 -B bench/core_gas.py pool base=tree:../baseline,clock=64 best=references
 python3 -B bench/core_gas.py pool-busy base=tree:../baseline,clock=64 best=references
 ```
 
+## Transfers of zero
+
+In the current compiler a zero argument can bypass a storage update when simplification removes every effect and every check in that block. The event still runs, so a static call still fails. For [Token](../examples/fixed/Token.hence) the seven successful zero transfers in the first history each execute one `LOG3` and no `SLOAD` or `SSTORE`. The second history sends one unit in their place.
+
+| Token | beta.2 | With the shortcut | Difference |
+| --- | ---: | ---: | ---: |
+| Runtime bytes | 487 | 513 | +26 |
+| Deployment gas | 181,132 | 186,756 | +5,624 |
+| Gas for 47 calls | 1,446,938 | 1,406,725 | −40,213 |
+| Gas for 47 calls, none of zero | 1,470,298 | 1,470,597 | +299 |
+| `transfer`, zero | 27,911 | 23,479 | −4,432 |
+| `transferFrom`, zero with a finite allowance | 30,702 | 23,895 | −6,807 |
+| `transfer`, existing recipient | 33,535 | 33,567 | +32 |
+
+Run `python3 -B bench/core_packages.py --build token --table` for the current histories. A positive transfer to the sender still has to check the balance. A delegated transfer can also consume allowance even when both accounts are the same.
+
 ## Where Hence loses
 
 What you can do in a specification stands in [Specifications that cost little gas](little-gas.md). These are the losses of the compiler:
 
-* **Transfers of zero.** The first history of the token contains them on purpose. The cheapest references do not touch the storage when nothing moves, and Hence does. This makes up most of the difference of 33,978 gas. In the row "none of zero" these calls move one unit instead.
 * **Values that never change.** At the revision of the tables, what the constructor sets, such as the token of a Uniswap market, lay in the storage. The references have it in the code. The first read in a call costs 2,100 gas. Now the compiler puts such fields [into the code](reference/state.md#constructor) too.
 * **Small values.** In beta.1 every field had a storage slot of its own. The references of 3pool keep several small values in one slot, so a call reads and writes fewer slots. The compiler now lets [small fields share a slot](reference/state.md#where-the-values-are-stored). The baseline above uses [`--apart`](cli.md#build-a-package), which disables sharing.
 * **Long formulas.** Each round of a search for a root needs more instructions than in the references. The code also contains some large formulas several times, which makes the deployment of 3pool expensive.

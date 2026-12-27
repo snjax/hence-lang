@@ -21,6 +21,33 @@ def words(rng, m, people):
     return out
 
 
+def zero_updates(node):
+    program = ir.parse("""
+contract Vault
+storage credit(address)
+event Credited(indexed address, indexed address, uint256)
+method creditTo(address to, uint256 value) returns (bool) {
+  n = sload credit[to]
+  sstore credit[to] (add n value)
+  log Credited(caller, to, value)
+  return 1
+}
+""")
+    sender = 0xA11CE
+    pair = chain.Pair(node, [sender])
+    out = codegen.compile(program)
+    out.program = program  # Compare against the unspecialized interpreter.
+    a, _ = pair.deploy(sender, out)
+    for amount in (0, 7, 0):
+        data = chain.calldata(program.methods[0].signature, sender, amount)
+        ok, _, _ = pair.call(sender, a, data)
+        assert ok
+        tx = {"from": chain.address(sender), "to": chain.address(a), "data": "0x"+data.hex()}
+        trace = node.rpc("debug_traceCall", tx, "latest", {"disableMemory": True, "disableStorage": True})
+        effects = [s["op"] for s in trace["structLogs"] if s["op"] in ("SLOAD", "SSTORE", "LOG3")]
+        assert effects == (["SLOAD", "SSTORE", "LOG3"] if amount else ["LOG3"]), effects
+
+
 def run(node, name, args, calls, seed):
     rng = random.Random(seed)
     out = codegen.compile(ir.load(ROOT / f"tests/core/{name}.ir"))
@@ -44,6 +71,7 @@ def run(node, name, args, calls, seed):
 
 if __name__ == "__main__":
     with chain.anvil() as node:
+        zero_updates(node)
         run(node, "Limits", [], 300, 1)
         run(node, "Token", [1000], 500, 2)
         run(node, "Token", [MAX], 200, 3)

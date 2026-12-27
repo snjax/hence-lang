@@ -3614,7 +3614,9 @@ private def reached (k : Known) (g : MVarId) (us ps : Expr) (xs : Array (Expr ×
     if t.isAppOfArity ``Eq 3 && (t.getArg! 1).isAppOf ``Piece.of && !turnsRound rules (t.getArg! 1) (t.getArg! 2) then
       rules := rules.push (t.getArg! 1,t.getArg! 2)
       known := known.push (.fvar h)
-  for g in ← compute each [``Exec.putWords,``Exec.spread] known do for g in ← pieces g do same g
+  -- A no-op path can leave an entire cell in the initial state, even in a package with strings.
+  for g in ← compute each [``Exec.putWords,``Exec.spread,``Piece.at_whole,``Piece.keys_whole] known do
+    for g in ← pieces g do same g
   for g in ← compute each_long [``Exec.putWords,``Exec.spread,``Piece.at_long,``Piece.keys_long,``List.dropLast_singleton,
       ``List.dropLast_cons_cons,``List.getLast?_singleton,``List.getLast?_cons_cons,``Option.getD_some] known do
     -- the specification has the choice between a short and a long string on the left

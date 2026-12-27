@@ -31,7 +31,7 @@ class Options:
     failures: bool = True       # share refusal tails and common guards
     sparse: bool = True         # construct literals with a long internal gap
     outline: bool = True        # share repeated expressions and blocks
-    identity: bool = False      # skip updates that simplify to an empty block for a zero argument
+    identity: bool = True       # skip updates that simplify to an empty block for a zero argument
     aliases: bool = True        # equal ends of a call stand once, without a jump
     void_returns: bool = False  # functions without a result hand nothing back
     order_calls: bool = False   # functions take their arguments in the order in which most callers have them
@@ -887,7 +887,16 @@ def composed(program, options, places, library):
         program = share(program, options)
     if options.identity:
         from .identity import specialize
-        program = specialize(program)
+        specialized = specialize(program)
+        if specialized is not program:
+            # Keep the layout if the extra branch would cross either size limit.
+            try:
+                out = compiled(specialized, replace(options, adjoin=True), places, library)
+            except ir.TooLong:
+                pass
+            else:
+                if len(out.creation) <= START - 32*len(founder(program).words()):
+                    return out
     return compiled(program, options, places, library)
 
 

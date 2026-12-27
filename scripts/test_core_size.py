@@ -2,9 +2,10 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.core import codegen, evm, ir
+from backend.core import codegen, evm, ir, opt
 from backend.core.identity import identity
 from backend.core.outline import share as outline
 
@@ -123,11 +124,47 @@ class Identity(unittest.TestCase):
     def test_event_remains_unconditional(self):
         m = self.move()
         q = identity(m)
-        self.assertEqual(q.body[1:], m.body[-2:])
+        self.assertEqual([n.op for n in q.body], ["if"])
         self.assertEqual(q.body[0].args, ("amount",))
         updates, skip = q.body[0].blocks
-        self.assertEqual(updates[:-1], m.body[:-2])
+        self.assertEqual(updates, m.body)
+        self.assertEqual(skip, m.body[-2:])
+
+    def test_single_update_and_shared_tail(self):
+        m = self.move()
+        m = ir.Method("debit", (("uint112", "amount"),),
+                      body=[m.body[i] for i in (0, 2, 4, 6, 6, 7)])
+        q = identity(m)
+        self.assertEqual(q.body[1:], m.body[3:])
+        updates, skip = q.body[0].blocks
+        self.assertEqual(updates[:-1], m.body[:3])
         self.assertEqual([n.op for n in skip], ["yield"])
+
+    def test_identity_respects_both_size_limits(self):
+        p = ir.Program("Moves", methods=[self.move()])
+        options = codegen.Options(fixed=False, packing=False)
+        for too_big in (ir.TooLong("runtime", codegen.LIMIT+1), unittest.mock.Mock(creation=bytes(codegen.START+1))):
+            fallback = object()
+            with patch.object(codegen, "compiled", side_effect=[too_big, fallback]) as emit:
+                self.assertIs(codegen.composed(p, options, None, None), fallback)
+                self.assertIsNot(emit.call_args_list[0].args[0], p)
+                self.assertIs(emit.call_args_list[1].args[0], p)
+
+    def test_unsigned_disjunction(self):
+        defs = {"enough": ("ge", ("a", "n")), "unlimited": ("eq", ("a", evm.MAX))}
+        for args in (("enough", "unlimited"), ("unlimited", "enough")):
+            self.assertEqual(opt.fold("or", args, defs), "enough")
+        self.assertEqual(opt.fold("or", ("enough", 1), defs), 1)
+        self.assertIsNone(opt.fold("or", ("a", 1), defs))
+        for cmp in (("gt", ("a", "n")), ("ge", ("n", "a"))):
+            defs["enough"] = cmp
+            self.assertIsNone(opt.fold("or", ("enough", "unlimited"), defs))
+
+    def test_nested_write_invalidates_load(self):
+        for op in ("sstore", "tstore"):
+            store = ir.Node(op, args=(1,), attrs={"family": "x"})
+            nested = ir.Node("if", args=("a",), blocks=([store], []))
+            self.assertIn(opt.Simplify.key(store, ())[:2], opt.conflicts(nested))
 
     def test_rejects_observable_effects(self):
         m = self.move()
