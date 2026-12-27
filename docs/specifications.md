@@ -77,7 +77,7 @@ Do this for everything that the contract holds: one rule for the ether, one fiel
 
 **The limit of this method.** If both lines are missing, the debit of the record and the debit of the books, the contract verifies again. For ether, add `invariant held <= self.balance`, and this is refused too. For a token no rule of the contract ties the books to the payment, so keep the three lines together, and read them as one.
 
-**A theorem can tie them,** as long as the token is honest. Take a vault for one token that keeps its savings in `pot` and its income in `fees`. If a withdrawal lowers `pot` by the payment alone and adds the fee to `fees`, the fee is in the books twice, and the contract verifies. [This statement](checking/theorems.md#ordinary-statements) about a group `G` that is alone in the contract finds it, and `hence theorem` shows the calls:
+**A theorem can tie them,** as long as the token is honest. Take [FeeVault](../examples/books/FeeVault.hence), a vault for one token that keeps its savings in `pot` and its income in `fees`. If a withdrawal lowers `pot` by the payment alone and adds the fee to `fees`, the fee is in the books twice, and the contract verifies. This [statement](checking/theorems.md#ordinary-statements) about a group `G` that is alone in the contract finds it, and `hence theorem` shows the calls:
 
 ```lean
 h.others G = [] → h.gain G h.now.coin + h.now.pot + h.now.fees ≤ 0

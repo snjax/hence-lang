@@ -14,18 +14,21 @@ Rejected  condition
     The call can break the invariant in line 15: nondecreasing((assets + 1) / (supply + virtual))
     For example with
       amount = 1, caller = 0
-      supply 0 → 333334, assets 2 → 3, Holder.shares[caller] 0 → 333334
+      supply 1 → 500002, assets 1 → 2, Holder.shares[caller] 0 → 500001
     The search tried some facts on samples only, so check these numbers before you rely on them
     This is open in the proof:
     (s "assets" [] + 1) *
-          ((word_5 + word_2) % 1157…9936 + 1000000) ≤
-        ((amount + word_7) % 1157…9936 + 1) *
+          ((word_5 + s "supply" []) % 2^256 +
+            1000000) ≤
+        ((amount + s "assets" []) % 2^256 + 1) *
           (s "supply" [] + 1000000)
 ```
 
-`success 2.7` is the way through the bytecode at which the proof stopped. You do not need it: the method and the line say where to look. It can also be called `start of the loop` or `round of the loop`, although a source has no loops: the bytecode searches for the value of `max ?` or `min ?` in one, and it goes through the members of a list in one. If the report has several conditions, begin with those that show numbers. The others are often a consequence of the same mistake. Before the call the price of a share is 3/1000000, and after it 4/1333334, which is a little less. A field that keeps its value is only shown if the invariant reads it. Each number of an argument that is a list has the name `to[?]`, because the report does not know its place in the list.
+`success 2.7` is the way through the bytecode at which the proof stopped. You do not need it. **The method, the invariant and the numbers say where to look.** The line is only where the path ended, often the last `emit` or payment, and the mistake is usually above it: here it is in line 18, and the report names line 25. Before the call the price of a share is 2/1000001, and after it 3/1500002, which is a little less. A field that keeps its value is only shown if the invariant reads it. Each number of an argument that is a list has the name `to[?]`, because the report does not know its place in the list.
 
-The last lines are the condition as the proof has it. `s "assets" []` is the field `assets` before the call, and `s "Holder.shares" [sender]` the entry of the caller. A `word_5` is a word that the bytecode has read or computed, and the facts below the condition say which one. The long number, here shortened, is 2^256.
+The last lines are the condition as the proof has it. `s "assets" []` is the field `assets` before the call, and `s "Holder.shares" [sender]` the entry of the caller. A `word_5` is a word that the bytecode has read or computed, and the facts below the condition say which one.
+
+The way through the bytecode can also be called `start of the loop` or `round of the loop`, although a source has no loops: the bytecode searches for the value of `max ?` or `min ?` in one, and it goes through the members of a list in one. If the report has several conditions, begin with those that show numbers. The others are often a consequence of the same mistake.
 
 If the report shows no numbers, it says `It is not proved that the call keeps the invariant`. Then the invariant can be false or too hard for the proof. To find out, copy the source, take this invariant out of the copy, and state it as a [property](checking/properties.md) of the copy:
 

@@ -6,7 +6,7 @@ Solidity or Vyper has compiled the contract, perhaps it is already on a chain. I
 
 Most of the draft comes from the code itself. The rest is a loop that an agent can run alone:
 
-```sh
+```sh unrun
 hence import INPUT WORK            # reads the bytes, writes a draft, compares both
 hence import WORK --prove --json   # after each change of the draft
 ```
@@ -19,7 +19,7 @@ The comparison runs on Anvil, a part of [Foundry](https://getfoundry.sh). For a 
 
 **A contract on a chain:** its ABI, a node, and the transaction that created it. An explorer shows the ABI and the transaction.
 
-```sh
+```sh unrun
 hence import 0xTRANSACTION WORK --name Token --abi abi.json --rpc http://localhost:8545
 ```
 
