@@ -81,7 +81,7 @@ def priced():
     way out of the loop is cheap. Here are five rounds, and one side of the choice reads a cold slot."""
     code = bytes.fromhex("6005" "5b8015602457" "34601157" "601a56" "0000" "5b345450601a56" "0000" "5b60019003600256" "0000" "5b00")
     need(all(code[i] == 0x5b for i in (2, 17, 26, 36)), "the test jumps to other places than it means")
-    program = SimpleNamespace(methods=[SimpleNamespace(signature="f()", selector=1)], receive=False)
+    program = SimpleNamespace(methods=[SimpleNamespace(signature="f()", selector=1)], receive=False, any=False)
     found = gas.claims(code, program, {2: (5, {0})}, {}, splits={11: 26})[0]["f()"]["max"]
     test, choice, side, rest = 1+3+3+3+10, 2+3+10, 1+2+2100+2+3+8, 1+3+3+3+3+8
     needed = 3 + 5*(test+choice+side+rest) + test+choice+side
