@@ -952,16 +952,29 @@ CASES = ", the cases of the specification"
 TASK = re.compile(rf"(?:\d+\.\d+/\d+ )?(\S.*? at pc \d+(?:, for \d+ paths?)?|\S.*?, whether the .+ can fail|\S.*?{CASES})$")
 
 
-def pending(progress):
-    """What has begun and not ended, with how often, and how much has ended. A task has one line at its start and the same line
-    at its end, followed by the result. Several tasks can have the same line."""
-    lines, open_, ended = progress.splitlines(), Counter(), 0
+def progress_counts(progress):
+    """A task repeats its label immediately before its result. An unsuccessful
+    shared proof falls back to checking the individual callers in Session.paths."""
+    lines, running = progress.splitlines(), Counter()
+    ended = unresolved = deferred = 0
     for line, after in zip(lines, [*lines[1:], ""]):
-        if TASK.match(line):
-            done = re.match(r"  [a-z][a-z ]*,? after \d+ ms", after) is not None
-            open_[line] += -1 if done else 1
-            ended += done and not line.endswith(CASES)
-    return +open_, ended
+        if not TASK.match(line):
+            continue
+        done = after == "  open like another path of the same function" or re.match(r"  [a-z][a-z ]*,? after \d+ ms", after) is not None
+        running[line] += -1 if done else 1
+        if done and not line.endswith(CASES):
+            ended += 1
+            if after.startswith("  open "):
+                if re.search(r", for \d+ paths?$", line):
+                    deferred += 1
+                else:
+                    unresolved += 1
+    return +running, ended, unresolved, deferred
+
+
+def pending(progress):
+    """Unfinished tasks with multiplicity, and the number of completed parts."""
+    return progress_counts(progress)[:2]
 
 
 @contextmanager
@@ -975,12 +988,13 @@ def alive(name, progress, every=60, look=5):
         while not stop.wait(look):
             now = time.monotonic()
             written = progress.read_text(errors="replace") if progress.exists() else ""
-            tasks, ended = pending(written)
-            open_ = len(re.findall(r"^  open after ", written, re.M))
+            tasks, ended, open_, deferred = progress_counts(written)
             since = {x: since.get(x, now) for x in tasks}
             if now - told < every:
                 continue
             told, said = now, f"{name}: {int(now - start) // 60} min: {ended} parts ended, " + (f"{open_} open, " if open_ else "")
+            if deferred:
+                said += f"{deferred} shared {'proof' if deferred == 1 else 'proofs'} deferred to callers, "
             if since:
                 oldest = min(since, key=since.get)
                 more = sum(tasks.values()) - 1

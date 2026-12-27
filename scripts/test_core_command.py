@@ -465,7 +465,11 @@ class Command(unittest.TestCase):
             return different.pop()
         begun = ["cases of method_2", path, other, loop, loop, other, "  proved after 5 ms, 1 beats", loop, "  open after 7 ms, 1 beats"]
         self.assertEqual(core.pending("\n".join(begun)), ({path: 1, loop: 1}, 2))
-        self.assertEqual(said(*begun), "Count: 0 min: 2 parts ended, 1 open, busy for 0 s with pay(uint256), success at pc 5, and with 1 more\n")
+        self.assertEqual(said(*begun), "Count: 0 min: 2 parts ended, 1 shared proof deferred to callers, busy for 0 s with pay(uint256), success at pc 5, and with 1 more\n")
+        done = [*begun, loop, "  open after 8 ms, 3 beats", path, "  open after 17 ms, 4 beats"]
+        self.assertEqual(said(*done), "Count: 0 min: 4 parts ended, 1 open, 2 shared proofs deferred to callers, Lean puts the proofs together\n")
+        self.assertEqual(core.progress_counts("\n".join([*done, other, other, "  open like another path of the same function"])),
+                         ({}, 5, 2, 2))
         self.assertEqual(said(reason), "Count: 0 min: 0 parts ended, busy for 0 s with pay(uint256), whether the debit in line 7 can fail\n")
         self.assertEqual(said(reason, reason, "  not decided, after 9 ms"), "Count: 0 min: 1 parts ended, Lean puts the proofs together\n")
         self.assertEqual(said("cases of method_2", cases), f"Count: 0 min: 0 parts ended, busy for 0 s with {cases}\n")
