@@ -3,8 +3,9 @@
 
     python3 -B scripts/test_core_shared.py
 
-Three calls of examples/core/Pot.hence share a solver. What its loops owe is proved once for any arguments, and
-each caller shows that its condition is an instance. A fault in the solver has to reach the callers.
+Three calls of tests/core/small/SharedSide.hence share a solver. What its loops owe is proved once for any arguments, and
+each caller shows that its condition is an instance. A fault in the solver has to reach the callers. The solver takes the
+size of its argument for granted, and what no caller can show must not count.
 
 Equal external calls of tests/core/small/Shapes.hence leave from one place in the code. A fault there has to be
 found in every method that comes there. A method that comes there in a wrong way, or does not get its answer back,
@@ -20,14 +21,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "untrusted"))
 from core_suite import BEHAVIOR, DRIVER, FAST, accept, invoke, need, parallel, read_hex, reject, write_image
 
-SHARED = ROOT / "examples/core/Pot.hence"
-CALLERS = ["add(uint256,uint256)", "sizeOf()"]
+SHARED = ROOT / "tests/core/small/SharedSide.hence"
+CALLERS = ["fill(uint256)", "side()"]
 # Changes of the solver of the same length: what it does, the old bytes and the new ones.
 FAULTS = {
-    # PUSH1 1 SHL SWAP1 DIV: a step divides by the word itself and not by its double, so it goes too far.
-    "a shared solver that returns too little": ("60011b9004", "60001b9004", BEHAVIOR),
-    # POP SWAP2 POP JUMP: SWAP3 takes the place of a word that belongs to the caller.
-    "a shared solver that overwrites a word of its caller": ("50915056", "50925056", BEHAVIOR | {"unsupported"}),
+    # PUSH1 3 MUL SWAP1 DIV: a step divides by the square of the word and not by three times that, so it goes too far.
+    "a shared solver that returns too little": ("6003029004", "6001029004", BEHAVIOR),
+    # POP POP SWAP2 POP JUMP: SWAP3 takes the place of a word that belongs to the caller.
+    "a shared solver that overwrites a word of its caller": ("5050915056", "5050925056", BEHAVIOR | {"unsupported"}),
 }
 
 
@@ -91,6 +92,14 @@ def shared(tmp, tasks):
     (bad / "hints.json").write_text(json.dumps(data))
     tasks.append(lambda: reject(DRIVER, "a round of a shared loop that costs more than its hint says", "verify", SHARED, bad,
                                 "--first", *FAST, reasons={"unsupported"}))
+    data = json.loads(json.dumps(hints))
+    owner = next(f for f in data["functions"] if f["name"] == solver["name"])
+    need(owner["granted"], "the solver takes nothing for granted any more")
+    owner["granted"] = [["<", ["stack", 1], 10**20]]
+    greedy = copy()
+    (greedy / "hints.json").write_text(json.dumps(data))
+    tasks.append(lambda: reject(DRIVER, "a shared solver that takes a smaller amount for granted than it gets", "verify", SHARED, greedy,
+                                "--first", *FAST, reasons=BEHAVIOR, methods=CALLERS))
     # The checker does not find the function with this hint. It proves the conditions once for each caller.
     data = json.loads(json.dumps(hints))
     next(f for f in data["functions"] if f["name"] == solver["name"])["stack"].pop()

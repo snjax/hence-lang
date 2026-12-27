@@ -6,14 +6,15 @@ contract Fares {
   function fee(have, want) = if have < want then (want - have) * rate / 1000 else (have - want) * rate / 2000
 
   external floor(amount: uint256) {
-    let s = max ? { s^2 <= amount }
+    require amount <= 10^60
+    let s = max ? { s^3 <= amount }
     first = s
   }
 
   external again(amount: uint256, more: uint256) {
-    require amount <= 10^40
-    let s = max ? { s^2 <= amount }
-    let t = max ? { t^2 <= more }
+    require amount <= 10^40 && more <= 10^60
+    let s = max ? { s^3 <= amount }
+    let t = max ? { t^3 <= more }
     second = s + t
   }
 

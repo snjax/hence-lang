@@ -1,4 +1,4 @@
-import Hence.Core.Tactic.Division
+import Hence.Core.Tactic.Root
 import Hence.Core.Tactic.Round
 import Hence.Core.Tactic.Whole
 
@@ -274,15 +274,26 @@ def powerRound (g : MVarId) (p h : Expr) (rule : Name) (splits : Nat) : M (Optio
 partial def loop? (g : MVarId) (splits : Nat) (round : Option Round := none) : M (Option (Option Open)) := g.withContext do
   let t ← instantiateMVars (← g.getType)
   if isLoopLaw t then
+    if t.isAppOf ``Halving.Inv then
+      if let some r ← quadratic? g splits then return some r
+      for (p,h) in (← get).raw do
+        let_expr Top Q y := p | continue
+        unless y == t.getArg! 2 do continue
+        if let some goals ← Slope.top? g Q h then return some (← solveAll goals splits)
     let starts := [(``Octave.Inv,``Octave.start),(``Halving.Inv,``Halving.start),(``Power.Inv,``Power.start'),
       (``Power.Capped,``Power.capped_start'),(``Division.Inv,``Division.start')]
     let some name := starts.lookup t.getAppFn.constName! | return none
+    -- a search that starts between the ends of a tested interval, not at zero
+    let name := if name == ``Halving.start && lit? (t.getArg! 2) != some 0 then ``Halving.start_at else name
     return some (← solveAll (← g.apply (mkConst name)) splits)
   -- the halvings that are left, in a loop without a solver
   if let some (x,y) := rel? t ``LT.lt then if x.isAppOfArity ``clog 1 && y.isAppOfArity ``clog 1 then
     return some (← solveAll (← g.apply (mkApp2 (mkConst ``clog_half) x.appArg! y.appArg!)) splits)
   if let some (x,n) := rel? t ``LE.le then if x.isAppOfArity ``clog 1 then
     return some (← solveAll (← g.apply (mkApp2 (mkConst ``clog_of) x.appArg! n)) splits)
+  for (kind,max) in [(``Math.IsMax,true),(``Math.IsMin,false)] do
+    if t.isAppOfArity kind 2 then
+      return if ← greatest? g max (t.getArg! 0) (t.getArg! 1) splits then some none else none
   let_expr And a b := t | return none
   -- The step of a Newton round also bounds the other parts of the invariant.
   if round.isNone then
@@ -464,6 +475,122 @@ private def choices (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarI
             if !(factors (← instantiateMVars d.type)).isEmpty then old := old.push d.fvarId
       return some (← clearAll g old)
 
+/-- A proof that `e` is at most one, if `e` is the value of a test or of several joined ones. -/
+private partial def bit? (e : Expr) : MetaM (Option Expr) := do
+  if e.isAppOfArity ``ite 5 then
+    unless (e.getArg! 0).isConstOf ``Nat && lit? (e.getArg! 3) == some 1 && lit? (e.getArg! 4) == some 0 do return none
+    return some (mkApp2 (mkConst ``Math.bit_ite) (e.getArg! 1) (e.getArg! 2))
+  for (op,rule) in [(``HAnd.hAnd,``Math.bit_and),(``HOr.hOr,``Math.bit_or)] do
+    if let some (a,b) := bin? e op then
+      let some h ← bit? a | return none
+      let some k ← bit? b | return none
+      return some (mkAppN (mkConst rule) #[a,b,h,k])
+  return none
+
+/-- The tests that facts calculate with: a number moves by the value of the test, or two values are compared. If the goal
+depends on such values, the others are left out, such as those of the comparisons that find the size of a number. -/
+private def values (facts : Array Expr) (goal : Expr) : MetaM (Array (Expr × Expr)) := do
+  let found ← IO.mkRef (#[] : Array Expr)
+  for p in facts do
+    p.forEach fun e => do
+      for op in [``HAdd.hAdd,``HShiftLeft.hShiftLeft,``HXor.hXor] do
+        if let some (a,b) := bin? e op then
+          for x in [a,b] do
+            if !x.hasLooseBVars && !(← found.get).contains x then found.modify (·.push x)
+  let all ← (← found.get).filterMapM fun e => return (← bit? e).map (e,·)
+  let mut near := all.filter (·.1.occurs goal)
+  if near.isEmpty then return all
+  let pairs ← IO.mkRef (#[] : Array (Expr × Expr))
+  for p in facts do p.forEach fun e => do if let some q := bin? e ``HXor.hXor then pairs.modify (·.push q)
+  for (a,b) in ← pairs.get do
+    for (a,b) in [(a,b),(b,a)] do
+      if near.any (·.1 == a) && !near.any (·.1 == b) then near := near ++ all.filter (·.1 == b)
+  return near
+
+/-- Goes on with the value 0 and with the value 1 of these tests in place of them, in the facts and in the goal. -/
+private partial def valued (g : MVarId) (hyps : Array (Expr × Expr)) (tests : List (Expr × Expr))
+    (k : MVarId → Array (Expr × Expr) → MetaM (Option Open)) : MetaM (Option Open) := g.withContext do
+  let (e,small) :: rest := tests | return ← k g hyps
+  let t ← g.getType
+  let sides ← [0,1].mapM fun (n : Nat) => return (mkNatEq e (mkNatLit n),← mkFreshExprSyntheticOpaqueMVar (.forallE `h (mkNatEq e (mkNatLit n)) t .default))
+  let [(p,no),(q,yes)] := sides | return some ⟨g,"the value of a test"⟩
+  g.assign (mkAppN (mkConst ``Or.elim) #[p,q,t,mkApp2 (mkConst ``Math.bit_cases) e small,no,yes])
+  -- the same term and no other: whether two tests are equal by definition can take too long with large numbers
+  let mark ← mkFreshFVarId
+  let without (p : Expr) := (p.replace fun x => if x == e then some (.fvar mark) else none).abstract #[.fvar mark]
+  for (_,side) in sides do
+    let (h,g) ← side.mvarId!.intro1P
+    let g ← g.withContext do
+      let body := without (← instantiateMVars (← g.getType))
+      if !body.hasLooseBVars then return g
+      g.replaceTargetEq (body.instantiate1 (← inferType (.fvar h)).appArg!)
+        (← mkCongrArg (.lam `y Nat.mkType body .default) (.fvar h))
+    let o ← g.withContext do
+      let mut new := #[(← h.getType,Expr.fvar h)]
+      for (p,proof) in hyps do
+        let body := without p
+        if body.hasLooseBVars then
+          let cast ← mkCongrArg (.lam `y Nat.mkType body .default) (.fvar h)
+          let now := body.instantiate1 (← inferType (.fvar h)).appArg!
+          new := new.push (now,mkAppN (mkConst ``Eq.mp [levelZero]) #[p,now,cast,proof])
+        else new := new.push (p,proof)
+      valued g new rest k
+    if o.isSome then return o
+  return none
+
+theorem part_le {a b d : Nat} (h : b ≤ d) : a*b/d ≤ a := by
+  rcases Nat.eq_zero_or_pos d with rfl | pos
+  · simp
+  · exact Nat.div_le_of_le_mul (Nat.mul_comm d a ▸ Nat.mul_le_mul_left a h)
+theorem part_le' {a b d : Nat} (h : b ≤ d) : b*a/d ≤ a := Nat.mul_comm a b ▸ part_le h
+
+/-- Whether the facts divide a product by a number, or a word that one of them says to be a product. Without that,
+`withParts` finds nothing, and all facts would be learned again in vain. -/
+private def hasParts (facts : Array Expr) : Bool :=
+  let product := fun (e : Expr) =>
+    let e := match bin? e ``HMod.hMod with
+      | some (n,m) => if (lit? m).isSome then n else e
+      | none => e
+    (bin? e ``HMul.hMul).isSome
+  let words := facts.filterMap fun p => do
+    let (x,t) ← eq? p
+    if x.isFVar && product t then some x else if t.isFVar && product x then some t else none
+  facts.any fun p => (p.find? fun e => (bin? e ``HDiv.hDiv).any fun (n,d) =>
+    (lit? d).isSome && (product n || words.contains n)).isSome
+
+/-- What a fee leaves of an amount is at most the amount. The rules for products compare unknowns, so each such part gets
+a name of which only this is known. `next` proves the goal in that form. -/
+private def withParts (g : MVarId) (next : MVarId → MetaM (Option Open)) : M (Option Open) := g.withContext do
+  let r ← normalize (← instantiateMVars (← g.getType))
+  let g ← g.replaceTargetEq r.expr (← r.getProof)
+  let facts ← (← get).facts.mapM fun h => do return ((← instantiateMVars (← (inferType h : MetaM Expr))),h)
+  let hits ← IO.mkRef (#[] : Array Expr)
+  for t in (facts.map (·.1)).push r.expr do
+    t.forEach fun e => do
+      if !e.hasLooseBVars && (bin? e ``HDiv.hDiv).any fun (n,d) => (lit? d).isSome && (bin? n ``HMul.hMul).isSome then
+        unless (← hits.get).contains e do hits.modify (·.push e)
+  let mut parts := #[]
+  for e in (← hits.get).toList.take 6 do
+    let some (n,d) := bin? e ``HDiv.hDiv | continue
+    let some (a,b) := bin? n ``HMul.hMul | continue
+    for (a,b,rule) in [(a,b,``part_le),(b,a,``part_le')] do
+      if (lit? a).isSome then continue
+      let some h ← proveLe b d | continue
+      parts := parts.push (e,mkNatLE e a,mkAppN (mkConst rule) #[a,b,d,h])
+      break
+  if parts.isEmpty then return some ⟨g,"no part of a number"⟩
+  let names ← parts.mapM fun _ => return Expr.fvar (← mkFreshFVarId)
+  let put (t : Expr) := t.replace fun x => (parts.findIdx? (·.1 == x)).map (names[·]!)
+  let known := parts.map (fun (_,t,h) => (t,h)) ++ facts
+  let body := known.foldr (fun (t,_) goal => .forallE `h (put t) goal .default) (put r.expr)
+  let type := parts.foldr (fun _ t => .forallE `part Nat.mkType t .default) (body.abstract names)
+  let m ← mkFreshExprSyntheticOpaqueMVar type
+  g.assign (mkAppN m (parts.map (·.1) ++ known.map (·.2)))
+  let old ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    return if d.isImplementationDetail || !(← isProp d.type) then out else out.push d.fvarId
+  let (_,g) ← (← m.mvarId!.tryClearMany old).intros
+  next g
+
 /-- Proves the goal from the local context, or returns what stays open. Unless `again`, it does not ask
 what the path could not decide. -/
 partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true) : MetaM (Option Open) :=
@@ -507,6 +634,13 @@ partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true
     let named := hyps.any fun (p,_) => match eq? p with
       | some (x,t) => x.isFVar && t.isAppOf ``ite && goal.containsFVar x.fvarId!
       | none => false
+    -- A search between tested numbers starts in another interval for each outcome of the tests.
+    if let some i := goal.find? (·.isAppOfArity ``Halving.Inv 4) then
+      if (lit? (i.getArg! 2)).isNone && !hyps.any (·.1.isAppOfArity ``Halving.Inv 4) then
+        let tests ← values (hyps.map (·.1)) goal
+        if !tests.isEmpty && tests.size ≤ 3 then
+          if ← part 2 (valued g hyps tests.toList fun g hyps =>
+            (run g hyps splits).run' {undecided,atoms,names,shares}) then return none
     if named || !(factors goal).isEmpty then
       if ← part 2 ((do
         let some g ← learnAll g hyps | return none
@@ -526,6 +660,17 @@ partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true
         (run g' own splits).run' {undecided,atoms,names,shares}) then return none
     if let some own := slice hyps goal then
       if ← part 2 ((run g own splits).run' {undecided,atoms,names,shares}) then return none
-    (run g hyps splits).run' {undecided,atoms,names,shares}
+    let before ← Meta.saveState
+    let some o ← (run g hyps splits).run' {undecided,atoms,names,shares} | return none
+    -- Only where all else has failed: more facts make every proof longer.
+    unless hasParts (hyps.map (·.1)) do return some o
+    let after ← Meta.saveState
+    before.restore
+    if ← part 2 ((do
+      let some g ← learnAll g hyps | return none
+      let some g ← settle g | return none
+      withParts g (prove · splits again false)).run' {undecided,atoms,names,shares}) then return none
+    after.restore
+    return some o
 
 end Hence.Core.Tactic

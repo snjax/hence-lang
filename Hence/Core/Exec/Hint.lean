@@ -94,6 +94,10 @@ partial def law (j : Json) : M Law := do
   | "or", first :: more => more.foldlM (init := ← law first) fun a b => return .or a (← law b)
   | "not", [a] => return .not (← law a)
   | "=>", [a,b] => return .or (.not (← law a)) (← law b)
+  -- `x` is the last number that passes the test
+  | "last", [t,h,x] => do
+    let x ← num x
+    return .halving (← law t) (← num h) x (.op .add x (.lit 1))
   | "!=", [a,b] => return .not (.rel .eq (← num a) (← num b))
   | _, [a,b] => match rels.lookup h with
     | some r => return .rel r (← num a) (← num b)
@@ -239,11 +243,21 @@ def cuts (text : String) : Except String (List Cut) := do
     match head c l with
     | .ok c => return c
     | .error e => throw s!"{id}: {e}"
+  -- behind the first instruction of a function stands what it takes for granted about its arguments
+  let granted ← (list j "functions").filterMapM fun f => do
+    let laws := list f "granted"
+    let entry ← f.getObjValAs? Nat "entry"
+    if laws.isEmpty || (loops ++ values).any (·.pc == entry+1) then return none
+    let main : M Law := laws.foldlM (init := .yes) fun own i => do
+      let l ← law i
+      return if own = .yes then l else .and own l
+    let (law,env) ← main.run {known := []}
+    return some ({pc := entry+1, vars := [], args := env.sites.toList, law, rank := .num (.lit 0), bound := 0, price := 0} : Cut)
   -- terms inside of a function look the same for all callers if its arguments have names
   let entries := ((← routines text).filter fun r => !r.cuts.isEmpty && r.arity > 0).map fun r =>
     ({pc := r.entry, vars := [], args := [], law := .yes, rank := .num (.lit 0), bound := 0, price := 0
       names := (List.range r.arity).map (· + 1)} : Cut)
-  return loops ++ values ++ entries
+  return loops ++ values ++ granted ++ entries
 
 /-- What the methods of a library may expect of their arguments. Here `arg i` is the argument `i`. -/
 def needs (text : String) : Except String (List (String × Law)) := do

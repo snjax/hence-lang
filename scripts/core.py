@@ -497,7 +497,7 @@ def annotations(hints):
     if not heads:
         return "", ""
     own = {c["method"] for c in heads}
-    functions = [{k: f[k] for k in ("name", "entry", "stack")} for f in hints.get("functions", []) if f["name"] in own]
+    functions = [{k: f[k] for k in ("name", "entry", "stack", "granted") if f.get(k) not in (None, [])} for f in hints.get("functions", []) if f["name"] in own]
     return f"def hints : String := {quote(json.dumps(dict(cuts=heads, loops=loops, functions=functions)))}\n", " loops hints"
 
 

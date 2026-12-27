@@ -5,6 +5,7 @@ bounds and facts that hold at one program point and evaluates terms to as many
 256-bit words as their bound requires. Low words never depend on high ones, so
 a bound learned later simply leaves the high words unused.
 """
+import re
 from itertools import product
 from math import gcd, prod
 
@@ -173,6 +174,12 @@ def compare(op, a, b):
         return ZERO
     if op == "eq" and x is not None:
         a, b = b, a
+    if b.op == "mul" and op != "eq" and x is not None and x+(op == "lt") == 1:
+        # A product is positive where all its factors are.
+        out = ONE
+        for t in dict.fromkeys(factors(b)[1]):
+            out = ite(out, compare("le", ONE, t), ZERO)
+        return out
     # Constant factors and summands move to the constant side: t*c <= n is t <= n/c.
     # A limit at the edge of a word stays, since only the high words of the product count there.
     if op != "eq" and y is not None and (y+(op == "le"))%WORD and a.op in ("mul", "add") and (c := value(a.args[1])):
@@ -209,6 +216,13 @@ def negate(c):
     if c.op == "le":
         return compare("lt", c.args[1], c.args[0])
     return ite(c, ZERO, ONE)
+
+
+def opposite(t):
+    """The negation of a composed condition as a choice between numbers has it, with the arms negated one by one."""
+    if t.op == "ite":
+        return ite(t.args[0], *map(opposite, t.args[1:]))
+    return lit(1-value(t)) if value(t) is not None else ite(t, ZERO, ONE)
 
 
 def subterms(t, seen=None):
@@ -251,6 +265,27 @@ def rebuild(t, f):
 # the prover follows. Values of the arms are often needed again, so the measured claims fall.
 PRICES = {"add": 6, "sub": 6, "mul": 8, "eq": 6, "lt": 6, "le": 9, "ite": 20}
 LIMIT = 90
+
+
+def plainly(t, level=0):
+    """A comparison of polynomials over words, as an annotation or in the language of specifications."""
+    if value(t) is not None:
+        return str(value(t))
+    if t.op == "word":
+        xs = [f"{x} * 2^{256*i}" if i else x for i, x in enumerate(t.args[0])]
+        return f"({' + '.join(xs)})" if len(xs) > 1 and level > 1 else " + ".join(xs)
+    signs = {"add": ("+", 1, 1), "sub": ("-", 1, 2), "mul": ("*", 2, 2), "le": ("<=", 0, 1), "lt": ("<", 0, 1)}
+    if t.op not in signs:
+        raise IRError(f"no annotation for {t.op}")
+    sign, own, right = signs[t.op]
+    a, b = t.args
+    first = b
+    while first.op == "add":
+        first = first.args[0]
+    if t.op == "add" and first.op == "sub":
+        right = 2       # subtraction ends at zero, so a + (b - c + d) is not a + b - c + d
+    out = f"{plainly(a, max(own, 1) if own else 1)} {sign} {plainly(b, right)}"
+    return f"({out})" if own < level else out
 
 
 class Path:
@@ -404,6 +439,27 @@ class Path:
         for x in self.below.get(t, ()):
             self.cap(x, v)
 
+    def granted(self, terms, facts, start=None):
+        """Say at the beginning of a function what it takes for granted about its arguments: the least and the largest value.
+        `start` is a condition on them that a search needs at zero. The sizes often imply it, and then it is left out."""
+        args, law = [], []
+        for t, f in zip(terms, facts):
+            if isinstance(f, tuple):
+                least, most = f
+                xs = self.words(t, max(1, (most.bit_length()+255)//256))
+                number = " + ".join(f"$a{len(args)+i}"+(f" * {1 << 256*i}" if i else "") for i in range(len(xs)))
+                args += xs
+                law += [f"{least} <= {number}"] if least else []
+                if most & most+1:
+                    law.append(f"{number} <= {most}")
+                elif most.bit_length() % 256 or not most:
+                    law.append(f"{number} < {most+1}")
+        start = start and self.simplify(start)
+        if start is not None and value(start) is None:
+            law.append(re.sub(r"[A-Za-z_][\w~]*", lambda m: f"$a{args.index(m[0])}", plainly(start)))
+        if law:
+            self.out.append(Node("note", (), tuple(args), {"law": "; ".join(law), "loads": [], "granted": True}, line=self.line))
+
     def floor(self, t, v):
         """Learn v <= t."""
         if v <= self.lo(t):
@@ -442,10 +498,14 @@ class Path:
             if a[1] is ONE and not truth or a[1] is ZERO and truth:
                 self.assume(a[0], False)
                 return self.assume(a[2], truth)
+        if op in ("eq", "lt", "le") and (x := self.chosen(c)):
+            self.assume(x[0], x[1] == truth)
         if op not in ("eq", "lt", "le") or c in self.truths:
             if op == "word":
                 self.floor(c, 1) if truth else self.cap(c, 0)
             self.truths[c] = truth
+            if op == "ite" and boolean(c):
+                self.truths[opposite(c)] = not truth
             return
         self.truths[c] = truth
         x, y = a
@@ -505,10 +565,28 @@ class Path:
             self.low[t] = max(self.lo(t), min(lo for lo, _ in found))
             self.high[t] = min(self.hi(t), max(hi for _, hi in found))
 
+    def chosen(self, c):
+        """The condition of a choice between two known numbers in a comparison that holds for one of them and fails for the
+        other, and whether it holds where the condition does. A composed condition that serves as a number, such as the
+        coefficient `if a || b then 1 else 0`, is a choice between 1 and 0."""
+        for t in c.args:
+            if t.op == "ite":
+                X, arms = (t, (ONE, ZERO)) if boolean(t) else (t.args[0], t.args[1:])
+                if None in map(value, arms):
+                    continue
+                yes, no = (value(self.simplify(rebuild(c, lambda x: n if x is t else x))) for n in arms)
+                if None not in (yes, no) and bool(yes) != bool(no):
+                    return X, bool(yes)
+        return None
+
     def simplify(self, t, keep=False, memo=None):
         """Resolve decided conditions inside a term."""
         memo = {} if memo is None else memo
         if t.id in memo:
+            return memo[t.id]
+        if t.op == "ite" and t in self.truths and not (keep and not memo) and self.hi(t) <= 1:
+            # a composed condition, such as a disjunction
+            memo[t.id] = lit(int(self.truths[t]))
             return memo[t.id]
         if t.op in ("eq", "lt", "le") and not (keep and not memo):
             lo, hi = self.bounds(t)
@@ -847,9 +925,20 @@ class Path:
             bad = self.op("or", bad, x)
         return self.op("ne", bad, 0)
 
+    def both(self, c):
+        """The two parts of a conjunction that are better demanded one after the other. If the second is not cheap, one
+        guard would compute it in a branch, and the code behind the guard would have to compute it again."""
+        if c.op == "ite" and c.args[2] is ZERO and not self.cheap(c.args[1]):
+            return c.args[:2]
+        return None
+
     def demand(self, c, why=None):
         """Guard a condition and remember it."""
         c = self.simplify(c)
+        if parts := self.both(c):
+            for x in parts:
+                self.demand(x, why)
+            return
         if value(c) == 1 or c.op == "le" and self.leq(*c.args):
             return
         self.guard(self.truth(c), why)

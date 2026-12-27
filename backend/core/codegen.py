@@ -463,7 +463,11 @@ def choose_meets(graph, unsaid=frozenset()):
     """Joins whose paths should go on as one: those that save most, until the routine has few paths. Nobody can say what
     the paths to those in `unsaid` have in common."""
     told = [b for b in graph.told() if b not in unsaid]
-    left = ends(graph, frozenset())
+    # A proof needs some statements whatever the number of paths.
+    graph.meets |= {b for b in told if needed(graph, b)}
+    graph.meets &= graph.shared().keys()
+    told = [b for b in told if b not in graph.meets]
+    left = ends(graph, graph.meets)
     while left > PATHS and told:
         best, b = min((ends(graph, graph.meets | {b}), b) for b in told)
         if best >= left:
@@ -476,12 +480,16 @@ def choose_meets(graph, unsaid=frozenset()):
             left = ends(graph, graph.meets)
 
 
+def needed(graph, b):
+    return any(n.attrs.get("needed") for n in graph.blocks[b].notes)
+
+
 def held(graph, lost):
     """The words that the code has to keep for the statements of joins, for those joins that are worth it."""
     out, left = {}, ends(graph, graph.meets)
     for b, words in lost.items():
         keeps = tuple(sorted({*graph.blocks[b].keeps, *(x for x in words if x not in graph.leaves)}))
-        if keeps != graph.blocks[b].keeps and ends(graph, graph.meets - {b})-left >= WORTH:
+        if keeps != graph.blocks[b].keeps and (needed(graph, b) or ends(graph, graph.meets - {b})-left >= WORTH):
             out[b] = keeps
     return out
 

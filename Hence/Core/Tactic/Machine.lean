@@ -1,4 +1,5 @@
 import Hence.Core.Math.Exact
+import Hence.Core.Math.Root
 import Hence.Core.Tactic.Close
 
 /-!
@@ -14,7 +15,7 @@ open Lean Meta
 
 /-- The known sequences. -/
 def sequences : List Name := [``Math.Exact.high,``Math.Exact.high',``Math.Exact.quotient,``Math.Exact.remainder,``Math.Exact.remainder',
-  ``Math.Exact.left,``Math.Exact.left_word]
+  ``Math.Exact.left,``Math.Exact.left_word,``Math.Babylon.code]
 
 theorem swap_add {x a b m : Nat} (h : x = (a+b)%m) : x = (b+a)%m := by rw [Nat.add_comm]; exact h
 theorem times_one {v x m : Nat} (h : v = x % m) : v = x*1 % m := by rw [Nat.mul_one]; exact h
@@ -111,14 +112,49 @@ structure Found where
   /-- Variables whose equations belong to the sequence. -/
   used : List FVarId
 
-/-- Matches the equations of one sequence from the last to the first. -/
-partial def follow (code : Code) (fuel : IO.Ref Nat) : List (MVarId × Expr × Expr) → List FVarId → MetaM (Option (List FVarId))
-  | [],used => return some used
-  | (h,x,p)::rest,used => do
+theorem flag_no {p : Prop} [Decidable p] (h : ¬p) : 0 = EVM.flag p := by rw [EVM.flag,if_neg h]
+theorem flag_yes {p : Prop} [Decidable p] (h : p) : 1 = EVM.flag p := by rw [EVM.flag,if_pos h]
+
+/-- An operation of which only its value `n` is left, because the facts decide a test: a proof of `n = p`, and the condition
+that remains if `p` is the test itself. The facts can say that a number is below `2^128`, and then the first operations of
+a root are gone. -/
+private def folded (n : Nat) (p : Expr) : MetaM (Option (Expr × List MVarId)) := do
+  let p ← instantiateMVars p
+  let value (p : Expr) := do
+    let p ← instantiateMVars p
+    return some (← mkExpectedTypeHint (← mkEqRefl (mkNatLit n)) (mkNatEq (mkNatLit n) p),[])
+  if let .app (.app (.const ``EVM.flag _) c) d := p then
+    unless n ≤ 1 do return none
+    let side ← mkFreshExprSyntheticOpaqueMVar (if n = 0 then mkNot c else c)
+    return some (mkApp3 (mkConst (if n = 0 then ``flag_no else ``flag_yes)) c d side,[side.mvarId!])
+  if let some (t,_) := bin? p ``HMod.hMod then
+    let some (t,k) := bin? t ``HShiftLeft.hShiftLeft | return none
+    let some k := lit? k | return none
+    unless n = 0 || k < 256 && n = 2^k do return none
+    unless ← unify t (mkNatLit (if n = 0 then 0 else 1)) do return none
+    return ← value p
+  if let some (a,b) := bin? p ``HOr.hOr then
+    unless n = 0 do return none
+    unless (← unify a (mkNatLit 0)) && (← unify b (mkNatLit 0)) do return none
+    return ← value p
+  return none
+
+/-- Matches the equations of one sequence from the last to the first. The result has the variables whose equations belong to
+the sequence, and the conditions of operations that are `folded`, if `folds` allows them. -/
+partial def follow (code : Code) (fuel : IO.Ref Nat) (folds : Bool) :
+    List (MVarId × Expr × Expr) → List FVarId → List MVarId → MetaM (Option (List FVarId × List MVarId))
+  | [],used,sides => return some (used,sides)
+  | (h,x,p)::rest,used,sides => do
     if (← fuel.get) = 0 then return none
     fuel.modify (· - 1)
     let x ← instantiateMVars x
-    if x.isMVar then return none
+    if x.isMVar then
+      -- only a test that is folded has read this word
+      let p ← instantiateMVars p
+      if sides.isEmpty || p.hasExprMVar then return none
+      x.mvarId!.assign p
+      h.assign (← mkEqRefl p)
+      return ← follow code fuel folds rest used sides
     let (e,pf,used) ← match x with
       | .fvar v => match code.get? v with
         | some (e,pf) => pure (e,pf,v::used)
@@ -127,12 +163,17 @@ partial def follow (code : Code) (fuel : IO.Ref Nat) : List (MVarId × Expr × E
     let s ← saveState
     if ← unify p e then
       h.assign pf
-      if let some r ← follow code fuel rest used then return some r
+      if let some r ← follow code fuel folds rest used sides then return some r
     s.restore
+    if let (true,some n) := (folds,lit? e) then
+      if let some (same,more) ← folded n p then
+        h.assign (← mkAppM ``Eq.trans #[pf,same])
+        if let some r ← follow code fuel folds rest used (sides ++ more) then return some r
+      s.restore
     for (e',rule) in (swapped e).toList ++ (single e).toList do
       if ← unify p e' then
         h.assign (← mkAppM rule #[pf])
-        if let some r ← follow code fuel rest used then return some r
+        if let some r ← follow code fuel folds rest used sides then return some r
       s.restore
     return none
 
@@ -150,8 +191,8 @@ private def matchOne (code : Code) (rule : Name) (e : Expr) : MetaM (Option Foun
       | some (_,l,r) => if l.isMVar then eqs := (m.mvarId!,l,r) :: eqs else sides := sides ++ [m.mvarId!]
       | none => sides := sides ++ [m.mvarId!]
   unless ← unify x e do return none
-  let some used ← follow code (← IO.mkRef 400) eqs [] | return none
-  return some ⟨e,← instantiateMVars value,mkAppN c ms,sides,used⟩
+  let some (used,more) ← follow code (← IO.mkRef 400) true eqs [] [] | return none
+  return some ⟨e,← instantiateMVars value,mkAppN c ms,sides ++ more,used⟩
 
 /-- All sequences inside a term, inner ones first. -/
 def findSequences (code : Code) (e : Expr) : MetaM (Array Found) := do
@@ -224,6 +265,16 @@ def accept (f : Found) : M Bool := do
     reread
   else if let some d ← divisor.get then modify fun s => {s with divisors := s.divisors.insert d}
   return ok
+
+/-- What else is known about the value of a sequence: a root is the last number whose square is not too large. -/
+def follows (g : MVarId) (f : Found) : M (Option MVarId) := do
+  let_expr Math.Babylon.floor n := f.value | return some g
+  let mut g := g
+  let spec := mkApp (mkConst ``Math.Babylon.floor_spec) n
+  for h in [mkApp (mkConst ``Math.Babylon.floor_top) n,← mkAppM ``And.left #[spec],← mkAppM ``And.right #[spec]] do
+    let some g' ← g.withContext do learn g (← inferType h) h | return none
+    g := g'
+  return some g
 
 /-- Whether two unknown numbers are multiplied. A choice between two values, which the code writes as a
 product with a condition, does not count. -/
@@ -364,7 +415,11 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #
     unless single do arrives p
     let mut ready := true
     for f in fs do
-      if ready then ready := (← get).known.contains f.term || (← g.withContext (accept f))
+      if ready && !(← get).known.contains f.term then
+        ready ← g.withContext (accept f)
+        if ready then
+          let some g' ← follows g f | return none
+          g := g'
     if ready then
       let some g' ← Verify.stageOf (g.withContext do return m!"learn {← Verify.brief p}") <| learn g p h | return none
       if single then g'.withContext (arrives p)
@@ -381,7 +436,11 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #
     for (p,h,fs) in waiting do
       let mut ready := true
       for f in fs do
-        if ready then ready := (← get).known.contains f.term || (← g.withContext (accept f))
+        if ready && !(← get).known.contains f.term then
+          ready ← g.withContext (accept f)
+          if ready then
+            let some g' ← follows g f | return none
+            g := g'
       if ready then
         arrives p
         let some g' ← learn g p h | return none
@@ -400,10 +459,16 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #
   for (p,h,fs) in waiting do
     arrives p
     for f in fs do
-      unless (← get).known.contains f.term do discard <| g.withContext (accept f)
+      unless (← get).known.contains f.term do
+        if ← g.withContext (accept f) then
+          let some g' ← follows g f | return none
+          g := g'
     let some g' ← learn g p h | return none
     g := g'
-  for f in last do discard <| g.withContext (accept f)
+  for f in last do
+    if ← g.withContext (accept f) then
+      let some g' ← follows g f | return none
+      g := g'
   let known := (← get).known
   let open_ := (found.flatten ++ last).filter fun f => !known.contains f.term
   modify fun s => {s with pending := open_.foldl (fun m f => f.used.foldl (·.insert ·) m) {}}

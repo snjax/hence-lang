@@ -490,6 +490,8 @@ def statement(routine, b, branch, terms, params, kept, found):
         handed = {}
     for n in routine.g.blocks[b].notes:
         def name(t):
+            if t == "unknown":
+                return "?n"
             kind, k = t[1], t[2:]
             if kind == "e":
                 return [k]
@@ -522,6 +524,18 @@ def statement(routine, b, branch, terms, params, kept, found):
     # What a note or a check of all arms says already would only make the proofs longer.
     said = [clause(e) for e in law]
     law += [e for e in alone if not any(c <= clause(e) for c in said)]
+    return law
+
+
+def granted(routine):
+    """What a function takes for granted about its arguments. Every caller owes it, and all that the function owes may use it."""
+    law = []
+    for n in routine.g.blocks[routine.g.entry].notes:
+        def name(t):
+            x = n.args[int(t[2:])]
+            return x if isinstance(x, int) else ["stack", routine.params.index(x)]
+        if all(isinstance(x, int) or x in routine.params for x in n.args):
+            law += [formula(text, name) for text in n.attrs["law"].split(";")]
     return law
 
 
@@ -635,7 +649,7 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
     for name, r in shares.items():
         # The caller pushes the return address on top of the arguments.
         out["functions"].append({"name": name, "entry": marks[f"{name}/entry"], "stack": ["$ret", *r.params[1:]],
-                                 "results": r.g.method.results, "memory": r.g.top})
+                                 "results": r.g.method.results, "memory": r.g.top, "granted": granted(r)})
     if program.receive:
         r = routines["receive"]
         out["receive"] = {"entry": marks[r.label(r.g.entry)], "line": program.receive.line, "gas": bounds["receive"]}

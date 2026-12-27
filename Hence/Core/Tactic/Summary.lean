@@ -74,12 +74,19 @@ partial def chosen (defs : Defs) (state : ExprSet) (e : Expr) : StateM (VarMap B
   if let some (a,b) := bin? e ``HMul.hMul then return isFlag defs a || isFlag defs b
   return false
 
-/-- The chosen values that a term reads, also through the words it uses. -/
-partial def choices (defs : Defs) (state : ExprSet) (e : Expr) : StateM (VarMap Bool × VarSet × Array Expr) Unit := do
+/-- Whether a term is a quotient, or a word that the code computes as one. -/
+def isQuotient (defs : Defs) (e : Expr) : Bool := Id.run do
+  let mut e := match e with | .fvar v => defs.getD v e | _ => e
+  if let some (a,n) := bin? e ``HMod.hMod then if (lit? n).isSome then e := a
+  return (bin? e ``HDiv.hDiv).isSome
+
+/-- The chosen values that a term reads, also through the words it uses. With `quotients` these count as well. -/
+partial def choices (defs : Defs) (state : ExprSet) (e : Expr) (quotients := false) :
+    StateM (VarMap Bool × VarSet × Array Expr) Unit := do
   let (seen,_,_) ← get
   let (b,seen) := (chosen defs state e).run seen
   modify fun (_,s) => (seen,s)
-  if b && !e.hasLooseBVars then
+  if (b || quotients && isQuotient defs e) && !e.hasLooseBVars then
     unless isFlag defs e do modify fun (m,s,out) => (m,s,if out.contains e then out else out.push e)
     return
   match e with
@@ -87,9 +94,9 @@ partial def choices (defs : Defs) (state : ExprSet) (e : Expr) : StateM (VarMap 
     let (_,done,_) ← get
     unless done.contains v do
       modify fun (m,s,out) => (m,s.insert v,out)
-      if let some t := defs[v]? then choices defs state t
-  | .app .. => for a in e.getAppArgs do choices defs state a
-  | .lam _ _ b _ | .forallE _ _ b _ | .mdata _ b => choices defs state b
+      if let some t := defs[v]? then choices defs state t quotients
+  | .app .. => for a in e.getAppArgs do choices defs state a quotients
+  | .lam _ _ b _ | .forallE _ _ b _ | .mdata _ b => choices defs state b quotients
   | _ => return
 
 /-- `v = t` or `v < 2^256` for a computed word: it matters where the word is used. A second equation
@@ -166,9 +173,17 @@ def summary (g : MVarId) (hyps : Array (Expr × Expr)) (prove : MVarId → Array
   let defs := Summary.defsOf hyps
   let state := hyps.foldl (fun acc (p,_) => (Summary.loops p).foldl (fun acc x => Summary.unknowns x acc) acc) {}
   let state := (Summary.loops goal).foldl (fun acc x => Summary.unknowns x acc) state
-  let ts := ((Summary.choices defs state goal).run ({},{},#[])).2.2.2
+  -- The condition of a search reads its values through sums, differences and products. How a quotient or a choice among them
+  -- was computed says nothing about its solution, only the bounds do.
+  let search := [``Math.Halving.Inv,``Math.Octave.Inv].any (goal.isAppOfArity · 4)
+  let read := if search then ((Summary.choices defs state (goal.getArg! 0) true).run ({},{},#[])).2.2.2 else #[]
+  let free := read.foldl (fun defs t => match t with | .fvar v => defs.erase v | _ => defs) defs
+  let ts := ((Summary.choices free state goal).run ({},{},read)).2.2.2
   let report (line : MetaM MessageData) : MetaM Unit := do
     if Hence.Core.Verify.hence.core.steps.get (← getOptions) then Hence.Core.Verify.say m!"    {← line}"
+  -- the bound of a number that an earlier search has found
+  let hyps := hyps ++ hyps.filterMap fun (p,h) => if p.isAppOfArity ``Math.Halving.Inv 4 && (lit? (p.getArg! 1)).isSome then
+      some (mkNatLE (p.getArg! 3) (p.getArg! 1),mkAppN (mkConst ``Math.Halving.Inv.within) #[p.getArg! 0,p.getArg! 2,p.getArg! 3,p.getArg! 1,h]) else none
   let mut kept := #[]
   let mut bounds : Array (Expr × Expr) := #[]
   let mut limits : Array (Nat × Nat) := #[]

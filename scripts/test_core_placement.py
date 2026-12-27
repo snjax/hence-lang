@@ -126,7 +126,8 @@ def main():
     args = parser.parse_args()
     start = time.time()
     core.tactics("compiled")
-    pot = split(ROOT / "examples/core/Pot.hence")
+    # The root of a word is right for every argument, that of a cube has a limit in this code.
+    pot, side = split(ROOT / "examples/core/Pot.hence"), split(ROOT / "tests/core/small/SharedSide.hence")
 
     def other(**changes):
         return core.Part(**{**vars(pot), **changes})
@@ -142,13 +143,15 @@ def main():
         assert pot.source.count(old) == 1, pot.source
         return pot.source.replace(old, new)
     one = f"contract Lib {{\n  external view one(a0: UInt) {{ return %s }}\n}}\n"
-    good = {"the library of Pot": pot, "a library written by hand": compiled("Lib", "method one(uint256 a) view returns (uint256) { return a }", one % "a0")}
+    good = {"the library of Pot": pot, "the library of SharedSide": side, "a library written by hand": compiled("Lib", "method one(uint256 a) view returns (uint256) { return a }", one % "a0")}
     bad = {
-        "the bounds are not named": (other(hints=pot.hints | {"requires": []}), "condition"),
+        "the bounds are not named": (core.Part(**{**vars(side), "hints": side.hints | {"requires": []}}), "condition"),
         "the source claims another number": (other(source=said("z^2 <= a0", "z^2 <= a0 + 1")), "condition"),
         "the source claims a least number": (other(source=said("max ? { z^2 <= a0 }", "min ? { z^2 >= a0 }")), "condition"),
-        "the result is another number": (spoiled("505f5260205ff3", "5b5f5260205ff3"), "condition"),
-        "the steps are half as long": (spoiled("60011b600435", "60021b600435"), "condition"),
+        # The last step subtracts one if the root is too large. This one adds it.
+        "the result is another number": (spoiled("035f5260205ff3", "015f5260205ff3"), "condition"),
+        # The steps begin at twice the number, and then seven of them are not enough for the largest arguments.
+        "the first step begins too far away": (spoiled("60011c6001016001901b", "60011c6001016002901b"), "condition"),
         "a library that calls": (compiled("Lib", "method one(uint256 a) view returns (uint256) { (ok, size, x) = staticcall \"one(uint256)\"(a) at 4660\n return a }",
                                           one % "a0"), "unsupported"),
         "a library with a state": (compiled("Lib", "method one(uint256 a) view returns (uint256) { return a }",

@@ -1,0 +1,22 @@
+// VERIFIED
+// Roots without a loop: of a number, of a product in one word, of any product, and the least number whose square is enough.
+contract RootOfProduct {
+  external view root(n: UInt) {
+    let r = max ? { r * r <= n }
+    return r
+  }
+  external view mean(a: UInt, b: UInt) {
+    require a <= 2^112 && b <= 2^112
+    let r = max ? { r * r <= a * b }
+    return r
+  }
+  external view wide(a: UInt, b: UInt) {
+    let r = max ? { r * r <= a * b }
+    return r
+  }
+  external view above(n: UInt) {
+    require n <= 2^250
+    let r = min ? { r * r >= n }
+    return r
+  }
+}

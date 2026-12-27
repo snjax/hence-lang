@@ -1,0 +1,27 @@
+// VERIFIED
+// Equations of degree two whose discriminant fits a word. One square root solves them, and no statement stands behind it.
+contract SmallQuadratic {
+  state taken: UInt
+  external view side(area: uint128) {
+    let n = max ? { n * n + 3 * n <= area }
+    return n
+  }
+  external view cover(area: uint128, rate: uint64) {
+    let n = min ? { n * n + rate * n >= area }
+    return n
+  }
+  external view below(area: uint128, rate: uint64) {
+    let n = max ? { 5 * n * n <= rate * n + area }
+    return n
+  }
+  // Nobody knows which of the two rates is greater.
+  external view between(area: uint96, rate: uint64, fee: uint64) {
+    let n = max ? { n * n + rate * n <= fee * n + area }
+    return n
+  }
+  external keep(area: uint128) {
+    require area <= 10^30 && taken <= 10^30
+    let n = max ? { 2 * n^2 + n <= area }
+    taken += n
+  }
+}

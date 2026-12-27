@@ -47,7 +47,7 @@ The IR has no `addmod`, `exp`, `sar` and `signextend`, because the compiler does
 | Specification | Implementation |
 |---|---|
 | Exact arithmetic | Words of 256 bits, several of them where the proven bounds require it. A power of unknown size is only computed up to the number it is compared with |
-| `min ?`, `max ?` | Division for a linear unknown, guarded Newton steps for a convex polynomial, bisection for any other monotone test |
+| `min ?`, `max ?` | Division for a linear unknown, one square root for a quadratic, a cheap guess with two exact tests for other convex polynomials, bisection for any other monotone test |
 | `= ?` | The difference that an invariant leaves, or a choice as above |
 | Transitions used several times | One shared function |
 | Calls that let nobody in | A transient word `lock`. Every method checks it. Methods that change state set it to 1, or to the number of the declared window |
@@ -70,7 +70,7 @@ All checks of a method come before its writes, and its events after them. The co
 
 A number of the state has one word. For every place `to prove`, `backend/core/excess.py` looks for calls after a deployment that end in a larger number. If it finds some, the compiler refuses the source and shows the calls. If it finds none, nothing follows, and the certificate still has to prove the place.
 
-A Newton start is either a certain upper bound, a guess that the bytecode tests, or the least violating power of two. A wrong guess costs gas and never changes the result.
+A square root of one word takes seven steps and has no loop. For a polynomial of a higher degree, rounds with ordinary 256-bit numbers guess the solution, and two exact tests decide whether the guess or a neighbour is right. If not, or if a number is too large for these tests, the code goes the slow way: a bisection, or exact Newton rounds in long numbers. Their start is either a certain upper bound, a guess that the bytecode tests, or the least violating power of two. A wrong guess costs gas and never changes the result, and the gas bound counts the slow way.
 
 ### Choices of the build
 
@@ -175,7 +175,7 @@ A routine shares the joins that save the most, until few paths are left. A join 
 ### Functions
 
 ```json
-{"name": "price3", "entry": 9012, "stack": ["$ret", "a0_0", "a1_0"], "results": 2, "memory": 192}
+{"name": "price3", "entry": 9012, "stack": ["$ret", "a0_0", "a1_0"], "granted": [["<", ["stack", 1], 1024]], "results": 2, "memory": 192}
 ```
 
 The caller pushes the arguments, then a literal return PC, and jumps to `entry`. The function removes its frame, leaves its first result on top and jumps back. Other results are in memory at 0, 32 and so on. It writes only below `memory`, and it may read the state, call other contracts and revert. `$exact` is the long part of a division: `(hi·2^256 + lo - r) / d` for the remainder `r`.
@@ -220,7 +220,9 @@ The search loops also say what they solve. The prover builds the invariant of th
 
 A coefficient is an expression over places at the head: `["stack", i]`, `["memory", offset]`, `["arg", i]`. A number of two words is `["+", low, ["*", high, 2^256]]`. If the code does not keep a coefficient itself, the hint computes it from its parts that the code does keep. A name of the program in such an expression means that no place holds the word any more, and the prover rejects the annotation.
 
-The code of a solver computes with as many words as its coefficients need, so a round is right only for coefficients of that size. A function that several callers share cannot see where its arguments come from. Its loops therefore state these sizes in `invariant`, such as `["<", coefficient, 2^424]`. The prover proves them where a caller enters the loop, and may use them in every round. A loop in the method itself states no sizes, because its rounds know the path before them.
+The code of a solver computes with as many words as its coefficients need, so a round is right only for coefficients of that size. A function that several callers share cannot see where its arguments come from. The loops of the exact search therefore state these sizes in `invariant`, such as `["<", coefficient, 2^424]`. The prover proves them where a caller enters the loop, and may use them in every round. A loop in the method itself states no sizes, because its rounds know the path before them.
+
+A function also says once at its entry what it takes for granted about its arguments: `granted` in its entry of `functions` is a list of conditions over `["stack", i]`, the least and the largest values of the arguments and, for a search, that zero passes the test if this does not follow. Shared searches state this, and shared transitions if something in them has to be proved on the way: a loop, or a statement that a join needs. The checker puts a cut without variables behind the first instruction of the function. So every caller has to prove these conditions, and every path in the function may use them. They are no assumptions of the theorem: a condition that some caller cannot prove leaves the package open.
 
 Every memory word in `clobbers` exists before the first arrival at the head. Where the first round would have grown the memory, the compiler writes a zero to the last such word before the loop. So all rounds start from the same kind of state and cost the same. `price` is the most gas of one round. The checker proves it, and searches for a price only if the hint is missing.
 

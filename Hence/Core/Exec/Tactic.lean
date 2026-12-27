@@ -4916,7 +4916,9 @@ Without this limit one that is not found takes all of it, and often far longer t
 private def condensed (g : MVarId) : TacticM (Option MVarId) := do
   Core.Tactic.Undecided.restart
   let facts ← g.withContext factsOf
-  unless long? (facts.map (·.2)) do return some g
+  unless long? (facts.map (·.2)) do
+    if hence.core.steps.get (← getOptions) then say m!"    a short path: {operations (facts.map (·.2))} words"
+    return some g
   let saved ← saveState
   let skip := fun t => foreign t || t.isAppOf ``Package.Opens
   let part (c : Core.Context) : Core.Context := {c with maxHeartbeats := c.maxHeartbeats*2/5}

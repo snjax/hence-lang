@@ -1,0 +1,22 @@
+// VERIFIED
+// Three searches for the side of a cube go through one function. It says at its entry how large an amount it takes for granted,
+// and each caller shows that its own amount is not larger.
+contract SharedSide {
+  state volume: UInt
+  invariant volume <= 10^30
+
+  external fill(amount: UInt) {
+    require amount <= 10^30 && volume + amount <= 10^30
+    let before = max ? { before^3 <= volume }
+    let after = max ? { after^3 <= volume + amount }
+    volume += amount
+    return after - before
+  }
+
+  external view side() {
+    let s = max ? { s^3 <= volume }
+    return s
+  }
+
+  abi { view inside = volume }
+}

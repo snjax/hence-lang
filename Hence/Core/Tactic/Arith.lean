@@ -657,7 +657,11 @@ def limited {α : Type} (limit : Nat) (k : MetaM α) : MetaM (Option α) := do
   let saved ← saveState
   tryCatchRuntimeEx
     (withCurrHeartbeats <| withTheReader Core.Context ({· with maxHeartbeats := most}) (some <$> k))
-    (fun e => do if e.isInterrupt then throw e else saved.restore; return none)
+    (fun e => do
+      if e.isInterrupt then throw e
+      if Verify.hence.core.steps.get (← getOptions) && !e.isRuntime then Verify.say m!"    a part ended: {e.toMessageData}"
+      saved.restore
+      return none)
 
 /-- Terms that a linear solver treats as unknowns. With `whole` these include quotients and
 remainders by a number. -/

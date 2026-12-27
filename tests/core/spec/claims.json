@@ -1752,6 +1752,9 @@
   "12 proved",
   "13 proved"
  ],
+ "tests/core/small/SharedSide.hence": [
+  "6 proved"
+ ],
  "tests/core/small/SharedTrade.hence": [
   "20 proved",
   "20 proved",

@@ -2,15 +2,17 @@
 
 A test splits into constraints L(n) <= R(n) with polynomial sides. Degree one
 gives a rounded quotient. A side of degree two or more against a linear one is
-convex: a search over powers of two finds a start within a factor of two and
-integer Newton iteration from above ends with the exact constraint as its exit
-test (Hence/Core/Math/Solve.lean). Any other monotone test is bisected.
+convex. If quick.py has a cheap way for it, that one is taken: a formula with one
+square root, or a guess with two exact tests. Else a search over powers of two
+finds a start within a factor of two and integer Newton iteration from above ends
+with the exact constraint as its exit test (Hence/Core/Math/Solve.lean). The cheap
+way also falls back on that if its guess fails. Any other monotone test is bisected.
 The exit tests are exact, so no result is checked afterwards.
 """
 import math
 import random
 
-from . import kept
+from . import kept, quick
 from .evm import MAX
 from .ir import IRError, Node
 from .meet import value_note
@@ -97,15 +99,57 @@ def sides(c, n):
     return [(trim(plus(pa, nb)), trim(plus(pb, na)))]
 
 
+def summands(t, scale=1):
+    """The parts of a sum. A literal factor goes to each of them, as in (a + b)*2."""
+    if t.op == "add":
+        return [*summands(t.args[0], scale), *summands(t.args[1], scale)]
+    if t.op == "mul" and value(t.args[1]) and t.args[0].op == "add":
+        return summands(t.args[0], scale*value(t.args[1]))
+    return [mul(t, lit(scale))]
+
+
+def apart(xs, ys):
+    """What two lists have in common, and the rest of each. The order does not depend on constant factors, so that a sum and a
+    product of the same numbers are taken apart in the same way."""
+    order = lambda t: t.args[0].id if t.op == "mul" and value(t.args[1]) is not None else t.id
+    xs, ys = sorted(xs, key=order), sorted(ys, key=order)
+    both, rest, other = [], [], list(ys)
+    for x in xs:
+        if x in other:
+            other.remove(x)
+            both.append(x)
+        else:
+            rest.append(x)
+    return both, rest, other
+
+
 def merge(c, x, y):
     """ite(c, x, y) pushed below what both have in common."""
     if x is y:
         return x
-    if x.op == y.op in ("add", "mul"):
-        (a, b), (u, v) = x.args, y.args
-        if a is v or b is u:
-            u, v = v, u
-        return (add if x.op == "add" else mul)(merge(c, a, u), merge(c, b, v))
+    if x.op == "add" or y.op == "add":
+        both, xs, ys = apart(summands(x), summands(y))
+        if len(xs) == len(ys):
+            out = [*both, *(merge(c, a, b) for a, b in zip(xs, ys))]
+            total = out[0]
+            for t in out[1:]:
+                total = add(total, t)
+            return total
+    elif x.op == y.op == "mul":
+        (m, xs), (n, ys) = factors(x), factors(y)
+        both, xs, ys = apart(xs, ys)
+        if len(xs) == len(ys):
+            g = math.gcd(m, n)
+            m, n = m//g, n//g
+            out = lit(g)
+            for i, (a, b) in enumerate(zip(xs, ys)):
+                # A unit that only one case has belongs to a factor that only this case has.
+                out = mul(out, merge(c, a, b) if i else merge(c, mul(a, lit(m)), mul(b, lit(n))))
+            if not xs:
+                out = mul(out, ite(c, lit(m), lit(n)))
+            for t in both:
+                out = mul(out, t)
+            return out
     return ite(c, x, y)
 
 
@@ -435,9 +479,16 @@ def newton(gen, p, P, M, ceiling=None):
     """
     k = len(P)-1
     if not p.lo(P[-1]):
+        # If a condition chooses the degree, it decides the other coefficients as well.
+        def known(q, P):
+            return [q.simplify(t) for t in P]
+
         def smaller(q):
-            return root(gen, q, trim(P[:-1]), M, ceiling)
-        return either(gen, p, compare("eq", P[-1], ZERO), smaller, lambda q: newton(gen, q, P, M, ceiling))
+            return root(gen, q, trim(known(q, P[:-1])), trim(known(q, M)), ceiling)
+
+        def full(q):
+            return newton(gen, q, known(q, P), trim(known(q, M)), ceiling)
+        return either(gen, p, compare("eq", P[-1], ZERO), smaller, full)
     if ceiling is not None:
         E = p.hi(ceiling).bit_length()
     else:
@@ -449,6 +500,14 @@ def newton(gen, p, P, M, ceiling=None):
         guess = p.simplify(guess)
         if p.width(guess) > (E+256)//256:
             guess = None
+    if not gen.first:
+        x = quick.plain(gen, p, P, M)
+        if x is not None:
+            return x
+        near = guess if guess is not None else gen.guess() or ceiling
+        x = quick.solution(gen, p, P, M, E, near and p.simplify(near))
+        if x is not None:
+            return x
     return shared(gen, p, P, M, E, ceiling, guess, p.leq(at(M, 1), at(P, 1)))
 
 
@@ -457,6 +516,8 @@ def merge_shapes(uses):
 
     They need equally many words. A shape without a guess joins one with a guess and passes zero.
     """
+    roots = {**quick.merged(uses), **{key: key for key in uses if key[0] == "floor"}}
+    uses = [key for key in uses if key[0] not in ("root", "floor")]
     words = lambda f: ("words", (f[1]+255)//256) if isinstance(f, tuple) else f
     pattern = lambda facts: tuple(map(words, facts))
     guesses = {}
@@ -476,7 +537,7 @@ def merge_shapes(uses):
                       for fs in zip(*(facts for _, facts in keys)))
         for k, _ in keys:
             out[k] = a, b, facts, *rest
-    return out
+    return {**out, **roots}
 
 
 def extent(p, t):
@@ -521,6 +582,7 @@ def shared(gen, p, P, M, E, ceiling, guess, monotone):
             known.append(word(xs, (1 << f[1])-1))
             q.floor(known[-1], f[0])
         inner = known[:len(P)], known[len(P):len(P)+len(M)]
+        q.granted(known, [(f[0], (1 << f[1])-1) if isinstance(f, tuple) else f for f in facts], compare("le", inner[0][0], inner[1][0]))
         root = search(gen, q, *inner, E, *(known[len(P)+len(M):] or [None]), key[4], monotone)
         q.emit("return", *q.words(root, size))
         # Parameters need names of their own, since functions may be expanded in place.
@@ -608,7 +670,7 @@ def power(x, i):
 NEAR = 4        # a guess may exceed the solution by this many bits
 
 
-def search(gen, p, P, M, E, given, violates, monotone):
+def search(gen, p, P, M, E, given, violates, monotone, small=False):
     slopes = [mul(a, lit(i)) for i, a in enumerate(P)][1:]
     for t in (*P, *M, *slopes):
         p.words(t)
@@ -639,7 +701,7 @@ def search(gen, p, P, M, E, given, violates, monotone):
                                    lambda q: x), size)
         else:
             start = p.words(octave(gen, p, P, M, E), size)
-    return descend(gen, p, P, M, slopes, start, E, factor, monotone)
+    return descend(gen, p, P, M, slopes, start, E, factor, monotone, small)
 
 
 UNKNOWN = "unknown"     # the number that a constraint speaks about, in annotations
@@ -671,8 +733,12 @@ def spelled(p, t, n=None, depth=8):
         a, b = (spelled(p, a, n, depth-1) for a in t.args)
         return f"first({whole}, ({a} {SIGNS[t.op]} {b}))"
     xs = [spelled(p, a, n, depth) for a in t.args]
+    if t.op == "ite" and t.args[2] is ZERO and t.args[1].op == "sub" and t.args[0] is compare("le", *t.args[1].args[::-1]):
+        return f"({xs[1][1:-1]})"       # subtraction of naturals ends at zero anyway
     if t.op == "ite":
         # As a condition a choice between tests, elsewhere a number.
+        if t.args[2] is ZERO and boolean(t.args[1]):
+            return f"({xs[0]} and {xs[1]})"
         if all(boolean(a) for a in t.args[1:]):
             c, x, y = xs
             truth = lambda a, s: "0 = 0" if a is ONE else "0 = 1" if a is ZERO else s
@@ -684,11 +750,11 @@ def spelled(p, t, n=None, depth=8):
     return f"({xs[0]} {SIGNS[t.op]} {xs[1]})"
 
 
-def constraint(p, P, M):
+def constraint(gen, p, P, M):
     """What a solver solves: the sum of below[i]*z^i is at most the sum of above[i]*z^i.
 
     `limits` are the sizes of the coefficients. The code computes with as many words as they need, so no round
-    is right without them. A function that many places share has no other way to know them."""
+    is right without them. In a function they follow from what it takes for granted, but not at once."""
     limits = []
     for t in (*P, *M):
         if value(t) is None:
@@ -718,12 +784,13 @@ def octave(gen, p, P, M, E):
     q.emit("continue", q.op("xor", lo, q.op("mul", flag, q.op("xor", lo, mid))), q.op("xor", mid, move))
     end = gen.fresh()
     p.out.append(Node("loop", (end,), (0, E+1), {"vars": (lo, hi), "bound": E.bit_length(), "solver": "octave",
-                      "measure": f"{hi} - {lo}", "top": E+1, **constraint(p, P, M)}, (q.out,), p.line))
+                      "measure": f"{hi} - {lo}", "top": E+1, **constraint(gen, p, P, M)}, (q.out,), p.line))
     return number(p, end)
 
 
-def descend(gen, p, P, M, slopes, start, E, factor, monotone):
-    """Newton steps from a start at most `factor` times the first violating number."""
+def descend(gen, p, P, M, slopes, start, E, factor, monotone, small=False):
+    """Newton steps from a start at most `factor` times the first violating number. With `small` the loop says that its
+    number is at most 2^E."""
     k, top = len(P)-1, 1 << E
     xs = tuple(gen.fresh("x") for _ in start)
     x = word(xs, top)
@@ -757,9 +824,10 @@ def descend(gen, p, P, M, slopes, start, E, factor, monotone):
     precision = 1 << 64
     n = rounds(k, order, precision, factor, E+1)
     outs = tuple(gen.fresh() for _ in xs)
-    p.out.append(Node("loop", outs, tuple(start), {"vars": xs, "bound": n+1, "measure": xs[0], "solver":
+    size = {"invariant": f"{xs[0]} <= {top}"} if small and len(xs) == 1 else {}
+    p.out.append(Node("loop", outs, tuple(start), {"vars": xs, "bound": n+1, "measure": xs[0], **size, "solver":
                       f"newton degree={k} order={order} precision={precision} ratio={factor} bits={E+1} rounds={n}",
-                      **constraint(p, P, M)},
+                      **constraint(gen, p, P, M)},
                       (q.out,), p.line))
     return word(outs, top)
 

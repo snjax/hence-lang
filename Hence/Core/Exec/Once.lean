@@ -56,14 +56,23 @@ def W.put (ws : List W) : W → W
   | .cons a b => .cons (a.put ws) (b.put ws)
   | w => w
 
+/-- What the execution makes of a term on this path. The function was followed for any arguments, but its caller may know
+that a test comes out as 1 or 0, and then it goes on with that number. -/
+def W.fold (path : List Fact) : W → W
+  | .un o a => (mkUn o (a.fold path)).resolve path
+  | .bin o a b => (mkBin o (a.fold path) (b.fold path)).resolve path
+  | w => w
+
+/-- `x` is the term `w` or a name for it. -/
+def W.stands (path : List Fact) (x w : W) : Bool :=
+  x = w || match x with
+    | .var j => .name j w ∈ path
+    | _ => false
+
 /-- The path fulfils a fact about the variables, once the words are in their place. -/
 def Fact.follows (path : List Fact) (ws : List W) : Fact → Bool
-  | .test w b => .test (w.put ws) b ∈ path || (w.put ws).decided path = some b
-  | .name i w =>
-    let x := pick ws i
-    x = w.put ws || match x with
-      | .var j => .name j (w.put ws) ∈ path
-      | _ => false
+  | .test w b => .test (w.put ws) b ∈ path || (w.put ws).decided path = some b || .test ((w.put ws).fold path) b ∈ path
+  | .name i w => (pick ws i).stands path (w.put ws) || (pick ws i).stands path ((w.put ws).fold path)
   | .readOnly b => .readOnly b ∈ path
   | .law l args => .law l (args.map (W.put ws)) ∈ path
   | .blank => turn ws 0 = 0 && .blank ∈ path
@@ -144,24 +153,38 @@ theorem Val.WF.put (wf : σ.WF) : (σ.put ws).WF :=
   ⟨wf.gas,wf.value,wf.paid,fun b => b.put_buf (σ := σ) ▸ wf.size _,wf.short,fun _ => wf.heard _,fun _ => W.den_lt wf _,fun _ => wf.store _,fun _ => wf.tstore _,
     fun _ => wf.rich _⟩
 
+theorem W.fold_den (wf : σ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds σ) (w : W) : (w.fold path).den σ = w.den σ := by
+  induction w with
+  | un o a ih => rw [fold,resolve_den (s := {path}) wf holds,mkUn_den,ih,den]
+  | bin o a b ha hb => rw [fold,resolve_den (s := {path}) wf holds,mkBin_den,ha,hb,den]
+  | _ => rfl
+
+theorem W.stands_den {path : List Fact} (holds : ∀ f ∈ path, f.holds σ) {x w : W} (h : x.stands path w = true) :
+    x.den σ = w.den σ := by
+  rcases Bool.or_eq_true _ _ ▸ h with h | h
+  · rw [of_decide_eq_true h]
+  · split at h
+    · exact holds _ (of_decide_eq_true h)
+    · contradiction
+
 theorem Fact.follows_holds (wf : σ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds σ) {f : Fact}
     (h : f.follows path ws = true) : f.holds (σ.put ws) := by
   cases f with
   | test w b =>
     have here : (Fact.test (w.put ws) b).holds σ := by
-      rcases Bool.or_eq_true _ _ ▸ h with h | h
-      · exact holds _ (of_decide_eq_true h)
-      · exact W.decided_den wf holds (of_decide_eq_true h)
+      simp only [follows,Bool.or_eq_true,decide_eq_true_eq] at h
+      rcases h with (h | h) | h
+      · exact holds _ h
+      · exact W.decided_den wf holds h
+      · have := holds _ h
+        cases b <;> (simp only [Fact.holds,W.fold_den wf holds] at this ⊢; exact this)
     cases b <;> (simp only [Fact.holds,W.put_den] at here ⊢; exact here)
   | name i w =>
     change (pick ws i).den σ = w.den (σ.put ws)
     rw [← W.put_den]
-    simp only [follows,Bool.or_eq_true,decide_eq_true_eq] at h
-    rcases h with h | h
-    · rw [h]
-    · split at h
-      · next j e => rw [e]; exact holds _ (of_decide_eq_true h)
-      · contradiction
+    rcases Bool.or_eq_true _ _ ▸ h with h | h
+    · exact W.stands_den holds h
+    · rw [W.stands_den holds h,W.fold_den wf holds]
   | readOnly b => exact holds (.readOnly b) (of_decide_eq_true h)
   | law l args =>
     have here := holds _ (of_decide_eq_true h)
@@ -238,9 +261,15 @@ def Fact.guess : Fact → Fact → Guess
   | .law l xs, .law m ys => do guard (l = m); guessAll xs ys
   | _, _ => failure
 
-/-- The words that make `l` an instance of `g`. Both paths come from the same code, so their facts
-stand in the same order, and the first one that fits is taken. -/
-def Leaf.guess (l g : Leaf) : Option (List W) := do
+/-- A test of a word that is only a name. It fits every test of the caller, so it says nothing about the word. -/
+def Fact.vague : Fact → Bool
+  | .test (.var _) _ => true
+  | _ => false
+
+/-- What the variables of `g` may stand for in `l`. Both paths come from the same code, so their facts
+stand in the same order, and the first one that fits is taken. What a word is comes before the tests of it. A caller
+that knows more may have no name for a word, since its value is known there. The word is then what the caller makes of it. -/
+def Leaf.words (l g : Leaf) : Option (List W) := do
   let start := Array.replicate g.state.vars none
   let (_,found) ← (match g.owed, l.owed with
     | some (.start _ a), some (.start _ b) => guessAll a b
@@ -248,8 +277,22 @@ def Leaf.guess (l g : Leaf) : Option (List W) := do
     | _, _ => failure).run start
   let step := fun (known : Array (Option W)) (f : Fact) =>
     (l.state.path.findSome? fun x => ((f.guess x).run known).map (·.2)).getD known
-  let found := g.state.path.foldl step found
-  let ws := found.toList.map (·.getD (.lit 0))
+  let words := fun (known : Array (Option W)) => known.toList.map (·.getD (.lit 0))
+  let fill := fun (f : Fact) (known : Array (Option W)) => match f with
+    | .name i w =>
+      if (known[i]?.join).isSome then known else
+      let t := (w.put (words known)).fold l.state.path
+      -- Another term is not put in: the next words would contain it, and each of them would be longer.
+      known.setIfInBounds i <| match t with
+        | .lit _ => some t
+        | _ => l.state.path.findSome? fun | .name j u => if u = t then some (.var j) else none | _ => none
+    | _ => known
+  let (last,first) := g.state.path.partition Fact.vague
+  return words (last.foldl step (g.state.path.foldr fill (first.foldl step found)))
+
+/-- The words that make `l` an instance of `g`. -/
+def Leaf.guess (l g : Leaf) : Option (List W) := do
+  let ws ← l.words g
   if l.follows g ws then some ws else none
 
 /-- A function of the code: where it begins, the number of its arguments and the heads and joins
@@ -266,6 +309,9 @@ def Routine.owes (r : Routine) (c : Code) (back fuel : Nat) : List Leaf :=
   match listed c fuel {pc := r.entry, stack := .lit back :: (List.range r.arity).map (.var <| · + 1), vars := r.arity+1} with
   | .ok ls => ls.filter fun l => l.loops && r.cuts.contains l.state.pc
   | .error _ => []
+
+/-- Whether the function says right behind its entry what it takes for granted about its arguments. -/
+def Routine.told (r : Routine) (c : Code) : Bool := c.cuts.any (·.pc == r.entry+1)
 
 /-- A place that ends the path, so that a function can return to it. -/
 def Code.dead (c : Code) : Option Nat :=

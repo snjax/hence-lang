@@ -286,7 +286,9 @@ class Builder:
         elif op == "revert":
             self.revert(n)
         elif op == "note":
-            if self.block.id.startswith("join") and not self.block.insts:
+            # What a function takes for granted is about its arguments, which are all there at its beginning.
+            first = self.block is next(iter(self.blocks.values()))
+            if first if "granted" in n.attrs else self.block.id.startswith("join") and not self.block.insts:
                 self.block.notes.append(Inst("note", None, n.args, attrs=n.attrs, line=line))
         elif op == "if":
             self.conditional(n)

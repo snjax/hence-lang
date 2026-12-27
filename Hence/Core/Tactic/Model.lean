@@ -2,6 +2,8 @@ import Hence.Core.Tactic.Ordered
 import Hence.Core.Math.Cut
 import Hence.Core.Math.Power
 import Hence.Core.Math.Division
+import Hence.Core.Math.Quadratic
+import Hence.Core.Math.Root
 import Hence.Core.Tactic.Word
 import Hence.Core.Tactic.Clear
 
@@ -156,6 +158,15 @@ private def rounds (g : Nat → Nat) (e : Nat) : Nat → Option Nat
   | 0 => none
   | n+1 => if e = 0 then some 0 else (rounds g (min (g e) (e-1)) n).map (·+1)
 
+/-- The value of `Math.Babylon.floor`, whose own definition counts down from the number. -/
+private def rootOf (n : Nat) : Nat := Id.run do
+  let mut x := 2^(n.log2/2+1)
+  let mut y := (x+n/x)/2
+  while y < x do
+    x := y
+    y := (x+n/x)/2
+  return x
+
 /-- The value counts only where `c` holds. Below a quantifier `c` cannot be tested once and for all, so there
 the result is a guess. -/
 private def need (c : Code Bool) (bound : List (FVarId × Nat)) : B Unit :=
@@ -180,6 +191,7 @@ partial def term (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Cod
     if let some (a,b) := bin? e n then return map₂ f (← term a bound fuel) (← term b bound fuel)
   match e with
   | .app (.const ``Nat.log2 _) a => let a ← term a bound fuel; return ⟨a.uses,fun ρ => (a.run ρ).log2⟩
+  | .app (.const ``Math.Babylon.floor _) a => let a ← term a bound fuel; return ⟨a.uses,fun ρ => rootOf (a.run ρ)⟩
   -- The rank of a solver by Newton's method. The solutions of a convex constraint that holds at 0 are the
   -- numbers up to the greatest one, so that one is found by halving.
   | .app (.app (.const ``Math.Convex.root _) f) hi =>

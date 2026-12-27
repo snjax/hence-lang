@@ -46,7 +46,7 @@ private def readOff (code : Code) (rule : Expr) (args : List (Name × Expr)) : M
       match t.eq? with
       | some (_,l,r) => if l.isMVar then eqs := (m.mvarId!,l,r) :: eqs else sides := m.mvarId! :: sides
       | none => sides := m.mvarId! :: sides
-  let some _ ← follow code (← IO.mkRef 400) eqs [] | s.restore; return none
+  let some _ ← follow code (← IO.mkRef 400) false eqs [] [] | s.restore; return none
   return some (← instantiateMVars (mkAppN rule ms),sides)
 
 /-- `x` without the shifts by zero around it. -/

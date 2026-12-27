@@ -43,6 +43,36 @@ owes mixed : compared (.sel 0 (.lit 0)) (.var 2)
 /-- error: open -/
 #guard_msgs in owes transient : compared (.sel 0 (.lit 0)) (.tsel 0 (.lit 1))
 
+/-! A caller can know more than the function: which of three amounts it asks for, say. A term of the function is then
+simpler in the caller, and it may have no name there. The condition is still the same one. -/
+
+/-- A path that arrives at a loop with these words. -/
+def arrival (path : List Fact) (vars : Nat) (now : List W) : Leaf :=
+  ⟨{path, vars},.fault,[],
+    some (.start {pc := 0, vars := [], args := [], law := .rel .lt (.arg 0) (.arg 1), rank := .num (.lit 0), bound := 0, price := 0} now)⟩
+
+/-- The function takes `x` for the index 0 and `y` for the others, without a jump. -/
+def chosen : Leaf := arrival [.name 4 (.bin .mul (.bin .xor (.var 1) (.var 2)) (.un .iszero (.var 3)))] 5
+  [.var 1,.var 2,.var 3,.bin .xor (.var 2) (.var 4)]
+/-- The caller has the words 7 and 8 and the index 9. -/
+def caller (path : List Fact) (word : W) : Leaf := arrival path 11 [.var 7,.var 8,.var 9,.bin .xor (.var 8) word]
+
+-- the index is not 0, so the product is 0 and has no name
+example : ((caller [.test (.var 9) true] (.lit 0)).guess chosen).isSome := by native_decide
+-- the index is 0, so the second factor is 1
+example : ((caller [.name 10 (.bin .mul (.bin .xor (.var 7) (.var 8)) (.lit 1)),.test (.var 9) false] (.var 10)).guess chosen).isSome := by
+  native_decide
+-- the caller does not know the index
+example : ((caller [] (.lit 0)).guess chosen).isNone := by native_decide
+example : ((caller [.name 10 (.bin .mul (.bin .xor (.var 7) (.var 8)) (.lit 1))] (.var 10)).guess chosen).isNone := by native_decide
+-- it knows the opposite
+example : ((caller [.test (.var 9) false] (.lit 0)).guess chosen).isNone := by native_decide
+
+-- Each word has the one before it twice. A caller that has none of them must not write them out, since the last has `2^100` parts.
+example : ((arrival [] 3 [.var 1,.var 2]).guess
+    (arrival ((List.range 100).map fun i => .name (102-i) (.bin .xor (.var (101-i)) (.var (101-i)))) 103 [.var 1,.var 2])).isNone := by
+  native_decide
+
 /-! A method can have thousands of paths, and the memory after a few calls shares almost all of its parts. -/
 
 /-- The proofs about as many paths as the engine takes become one statement about their list, and the list can be computed.

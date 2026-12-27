@@ -1130,6 +1130,98 @@ theorem named_most' {n c d v l : Nat} (h : n/d = v) (low : l ≤ d) (pos : Nat.b
 theorem named_high {x c d v : Nat} (h : x/d = v) : x/(c*d) = v/c := by rw [Nat.mul_comm,← Nat.div_div_eq_div_mul,h]
 theorem named_high' {x c d v : Nat} (h : x/d = v) : x/(d*c) = v/c := by rw [← Nat.div_div_eq_div_mul,h]
 
+theorem or_below {a b m k : Nat} (h : Nat.beq (2^k) m = true) : (a ||| b < m) = (a < m ∧ b < m) := by
+  obtain rfl := Nat.eq_of_beq_eq_true h
+  exact propext ⟨fun h => ⟨Nat.lt_of_le_of_lt Nat.left_le_or h,Nat.lt_of_le_of_lt Nat.right_le_or h⟩,fun ⟨x,y⟩ => Nat.or_lt_two_pow x y⟩
+theorem or_most {a b l k : Nat} (h : Nat.beq (2^k) (l+1) = true) : (a ||| b ≤ l) = (a ≤ l ∧ b ≤ l) := by
+  have := @or_below a b (l+1) k h
+  simpa only [Nat.lt_succ_iff] using this
+theorem or_least {a b m k : Nat} (h : Nat.beq (2^k) m = true) : (m ≤ a ||| b) = (m ≤ a ∨ m ≤ b) := by
+  have := @or_below a b m k h
+  apply propext
+  rw [← Nat.not_lt,this,Decidable.not_and_iff_or_not,Nat.not_lt,Nat.not_lt]
+theorem square_wrap {a b n : Nat} (h : b ≤ n) : (a+n-b)*(a+n-b)%n = ((a-b)*(a-b)+(b-a)*(b-a))%n := by
+  rcases Nat.le_total b a with le | le
+  · obtain ⟨d,rfl⟩ := Nat.exists_eq_add_of_le le
+    have e : b+d+n-b = d+n := by omega
+    rw [e,Nat.add_sub_cancel_left,Nat.sub_eq_zero_of_le le,Nat.zero_mul,Nat.add_zero,Nat.add_mul,Nat.mul_add,Nat.add_assoc,
+      ← Nat.mul_comm n d,← Nat.mul_add n d,Nat.add_mul_mod_self_left]
+  · obtain ⟨d,rfl⟩ := Nat.exists_eq_add_of_le le
+    obtain ⟨c,rfl⟩ := Nat.exists_eq_add_of_le (Nat.le_trans (Nat.le_add_left d a) h)
+    have e : a+(d+c)-(a+d) = c := by omega
+    rw [e,Nat.add_sub_cancel_left,Nat.sub_eq_zero_of_le le,Nat.zero_mul,Nat.zero_add]
+    have : c*c + (d+c)*d = d*d + (d+c)*c := by rw [Nat.add_mul,Nat.add_mul,Nat.mul_comm d c]; omega
+    have l := Nat.add_mul_mod_self_left (c*c) (d+c) d
+    have r := Nat.add_mul_mod_self_left (d*d) (d+c) c
+    rw [← l,this,r]
+theorem square_wrap_left {u a b n : Nat} (h : b ≤ n) : (u+(a+n-b)*(a+n-b))%n = (u+((a-b)*(a-b)+(b-a)*(b-a)))%n := by
+  rw [Nat.add_mod,square_wrap h,← Nat.add_mod]
+theorem square_wrap_right {u a b n : Nat} (h : b ≤ n) : ((a+n-b)*(a+n-b)+u)%n = (((a-b)*(a-b)+(b-a)*(b-a))+u)%n := by
+  rw [Nat.add_mod,square_wrap h,← Nat.add_mod]
+
+/-- A joined word is below a power of two if its parts are, and at least one if one of them is. -/
+def joinedSize? (e : Expr) : M (Option Simp.Result) := do
+  let power (n : Nat) := if n = 2^n.log2 then some (n.log2) else none
+  if let some (x,y) := rel? e ``LT.lt then
+    let (some (a,b),some m) := (bin? x ``HOr.hOr,lit? y) | return none
+    let some k := power m | return none
+    return ← done (mkAnd (mkNatLT a y) (mkNatLT b y)) (C ``or_below #[a,b,y,L k,yes])
+  let some (x,y) := rel? e ``LE.le | return none
+  if let (some (a,b),some l) := (bin? x ``HOr.hOr,lit? y) then
+    let some k := power (l+1) | return none
+    return ← done (mkAnd (mkNatLE a y) (mkNatLE b y)) (C ``or_most #[a,b,y,L k,yes])
+  if let (some m,some (a,b)) := (lit? x,bin? y ``HOr.hOr) then
+    let some k := power m | return none
+    return ← done (mkOr (mkNatLE x a) (mkNatLE x b)) (C ``or_least #[a,b,x,L k,yes])
+  return none
+
+/-- The square of a difference that may have wrapped around, in a sum of which only the low word counts. -/
+def wrappedSquare? (x m : Expr) : M (Option Simp.Result) := do
+  let square? (e : Expr) : Option (Expr × Expr) := do
+    let (u,v) ← bin? e ``HMul.hMul
+    guard (u == v)
+    let (s,b) ← bin? u ``HSub.hSub
+    let (a,n) ← bin? s ``HAdd.hAdd
+    guard (n == m)
+    return (a,b)
+  let both (a b : Expr) := mkNatAdd (mkNatMul (mkNatSub a b) (mkNatSub a b)) (mkNatMul (mkNatSub b a) (mkNatSub b a))
+  if let some (a,b) := square? x then
+    let some le ← proveLe b m | return none
+    return ← done (mkNatMod (both a b) m) (C ``square_wrap #[a,b,m,le])
+  let some (u,v) := bin? x ``HAdd.hAdd | return none
+  if let some (a,b) := square? v then
+    let some le ← proveLe b m | return none
+    return ← done (mkNatMod (mkNatAdd u (both a b)) m) (C ``square_wrap_left #[u,a,b,m,le])
+  if let some (a,b) := square? u then
+    let some le ← proveLe b m | return none
+    return ← done (mkNatMod (mkNatAdd (both a b) v) m) (C ``square_wrap_right #[v,a,b,m,le])
+  return none
+
+theorem restore {x k l m : Nat} (le : k ≤ x) (h : Nat.beq (k+m) l = true) : x-k+l = x+m := by
+  have := Nat.eq_of_beq_eq_true h; omega
+theorem restore_all {x k : Nat} (le : k ≤ x) : x-k+k = x := Nat.sub_add_cancel le
+theorem restore_part {x k l m : Nat} (le : k ≤ x) (h : Nat.beq (l+m) k = true) : x-k+l = x-m := by
+  have := Nat.eq_of_beq_eq_true h; omega
+
+/-- A constant that was taken from a number and is added to it again. -/
+def restored? (e : Expr) : M (Option Simp.Result) := do
+  let some (a,l) := bin? e ``HAdd.hAdd | return none
+  let some (x,k) := bin? a ``HSub.hSub | return none
+  let (some K,some N) := (lit? k,lit? l) | return none
+  let some le ← proveLe k x | return none
+  if K = N then return ← done x (C ``restore_all #[x,k,le])
+  let m := L (max K N - min K N)
+  if K < N then done (mkNatAdd x m) (C ``restore #[x,k,l,m,le,yes]) else done (mkNatSub x m) (C ``restore_part #[x,k,l,m,le,yes])
+
+/-- What stays when `u-v` leaves `u`: a pool pays the difference and keeps `v`. -/
+theorem sub_sub {u v : Nat} (h : v ≤ u) : u-(u-v) = v := Nat.sub_sub_self h
+def stays? (e : Expr) : M (Option Simp.Result) := do
+  let some (u,d) := bin? e ``HSub.hSub | return none
+  let some (u',v) := bin? d ``HSub.hSub | return none
+  unless u == u' do return none
+  let some le ← proveLe v u | return none
+  return ← done v (C ``sub_sub #[u,v,le])
+
 /-- One rewriting step at the root of a term whose parts are already normal. -/
 def step (e : Expr) : M (Option Simp.Result) := do
   if e.hasLooseBVars then return none
@@ -1149,9 +1241,11 @@ def step (e : Expr) : M (Option Simp.Result) := do
           | true,false => ``named_least | true,true => ``named_least' | false,false => ``named_most | false,true => ``named_most'
         let args := #[n,c,d,v,L l,h,q,yes]
         return ← done (if left then mkNatLE c v else mkNatLT v c) (C name args)
+  if let some r ← joinedSize? e then return some r
   if e.isAppOfArity ``Or 2 || e.isAppOfArity ``And 2 then return ← byParts e
   -- A number less a part of it. The two may be the same products in another order.
   if let some (a,b) := bin? e ``HSub.hSub then
+    if let some r ← stays? e then return some r
     if (lit? a).isSome || (lit? b).isSome then return none
     if let some r ← lessHigh? proveLe e a b then return some r
     if (← get).shares then if let some r ← highDifference? a b then return some r
@@ -1160,6 +1254,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
     let some h ← Mono.equal? a (mkNatAdd r b) | return none
     return ← done r (C ``part_sub #[a,b,r,h])
   if (bin? e ``HAdd.hAdd).isSome then
+    if let some r ← restored? e then return some r
     if let some r ← recompose e then return r
     if let some r ← rejoin e then return r
     if let some (r,pf) ← Gather.gather? highPart sameResidue? e none then return ← done r pf
@@ -1197,6 +1292,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if N = 0 then return none
     if N = 1 then return ← done (L 0) (← mkExpectedTypeHint (C ``Nat.mod_one #[x]) (mkNatEq e (L 0)))
     if let some lt ← under x m then return ← done x (C ``word_small #[m,x,lt])
+    if let some r ← wrappedSquare? x m then return some r
     if let some r ← lastDigit? x m then return some r
     if let some (a,k) := bin? x ``HAdd.hAdd then
       if let some K := lit? k then

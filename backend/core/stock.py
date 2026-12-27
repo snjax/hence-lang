@@ -231,7 +231,7 @@ def suggestion(steps, v):
             u = find(e)
             if u is not None:
                 return u
-        if s["op"] in ("restore", "choose"):
+        if s["op"] == "restore":
             return None
     return None
 
@@ -246,6 +246,12 @@ class Site:
 
 def nodes(body):
     return sum(1+sum(nodes(b) for b in n.blocks) for n in body)
+
+
+def owes(body, functions):
+    """Whether something in this code has to be proved on the way: a loop or a statement that a join needs."""
+    return any(n.op == "loop" or n.op == "note" and n.attrs.get("needed") or any(owes(b, functions) for b in n.blocks)
+               or n.op == "invoke" and owes(functions[n.attrs["function"]].body, functions) for n in body)
 
 
 SHARE = 40      # IR nodes that make a function worth its calls
@@ -521,9 +527,15 @@ class Stock:
         if isinstance(e, list) and e[0] == "ite" and e[3] == 0:
             self.need(p, st, e[1], why)
             return self.need(p, st, e[2], why)
-        t = self.eval(p, st, e)
+        self.insist(p, st, self.eval(p, st, e), why)
+
+    def insist(self, p, st, t, why):
         c = p.simplify(t)
         if value(c) or c.op == "le" and p.leq(*c.args):
+            return
+        if parts := p.both(c):
+            for x in parts:
+                self.insist(p, st, x, why)
             return
         reason = None
         if why and why[0] == "invalid":
@@ -751,6 +763,11 @@ class Stock:
             shape = [(q.width(v), *q.bounds(v)) for v in r.values or []]
             flat = [w for v, (k, _, _) in zip(r.values or [], shape) for w in q.words(v, k)]
             q.emit("return", *flat)
+            if owes(q.out, self.functions):
+                first = Path(self)
+                first.line = p.line
+                first.granted(env, self.plan[key].bounds)
+                q.out[:0] = first.out
             self.transitions[key] = self.function(s["name"], names, len(flat), q.out), shape
         name, shape = self.transitions[key]
         words = [w for a, (_, hi) in zip(args, self.plan[key].bounds) for w in p.words(a, max(1, (hi.bit_length()+255)//256))]

@@ -21,11 +21,13 @@ terms small and gives the arithmetic goals one atom per nonlinear operation.
 A long term gets one as well: code that uses its words twice, step after step,
 would double it each time. A field that the constructor has written into the code
 is read like one in the storage, so that a proof does not depend on where it is. The constructor
-itself reads its arguments from its code, and these are no such fields. -/
+itself reads its arguments from its code, and these are no such fields. A number less a comparison with it gets
+a name too, the end of a root without a loop: in a sum its operations could no longer be told from those of the sum. -/
 def W.heavy (c : Code) : W → Bool
   | .bin .mul .. | .bin .div .. | .bin .mod .. | .mulmod .. | .ite .. | .sel .. | .tsel .. => true
   | .word .code k => !c.clear k 32
   | .fetch .code _ => !c.holes.isEmpty
+  | t@(.bin .sub a (.bin .lt _ b)) | t@(.bin .sub a (.bin .gt b _)) => a = b || 24 ≤ t.weight
   | t => 24 ≤ t.weight
 
 /-- The mask `m` of the lowest bits changes nothing on a word that has no others, such as an address that is masked again. -/

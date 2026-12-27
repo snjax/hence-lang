@@ -786,8 +786,9 @@ private def wayName : Exec.Way → String
 
 /-- The share of its budget for a condition that is tried once for all callers. Whether an invariant holds at the start of a
 loop often depends on facts that only the callers know, and they prove it with these facts if the search fails here. A round
-follows from the invariant, so it gets the whole budget. -/
-private def Exec.Leaf.share (l : Exec.Leaf) : Nat := if l.owed matches some (.start ..) then 4 else 1
+follows from the invariant, so it gets the whole budget. So does a start if the function has `told` what it takes for granted:
+the callers know no more then, and each of them would try in vain. -/
+private def Exec.Leaf.share (l : Exec.Leaf) (told : Bool) : Nat := if !told && l.owed matches some (.start ..) then 4 else 1
 
 /-- Proves for any arguments what a function owes, if more than one path comes there. With the option
 `hence.core.only` it is proved for the chosen paths, and with `hence.core.since` for those that `before` has not. -/
@@ -796,7 +797,8 @@ private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.W
   unless hence.core.shared.get (← getOptions) do return #[]
   let some back := code.dead | return #[]
   let all := walked.toList.flatMap fun | .ok ls => ls.filter (·.loops) | .error _ => []
-  let own := (s.routines.flatMap (·.owes code back fuel)).eraseDups
+  let owed := s.routines.map fun r => (r.told code,r.owes code back fuel)
+  let own := (owed.flatMap (·.2)).eraseDups
   let counted := own.map fun g => (g,(all.filter fun l => (l.guess g).isSome).length)
   let filter := hence.core.only.get (← getOptions)
   let whole := filter.isEmpty && before.isEmpty
@@ -815,7 +817,7 @@ private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.W
       let spent ← work
       let base ← getEnv
       let out : Outcome ← try
-          budget (part := Exec.Leaf.share g) <| solve name (.app (.const ``Exec.Leaf.Always []) leaf) <| always {
+          budget (part := Exec.Leaf.share g (owed.any fun (told,ls) => told && ls.contains g)) <| solve name (.app (.const ``Exec.Leaf.Always []) leaf) <| always {
             package := s.package, spec := s.P.spec, facts := s.root, leaf := name ++ `leaf, low := .anonymous, method := .anonymous
             flow := .anonymous, kind := g.kind, inputs := []}
           match beyond base (← getEnv) name with
@@ -1180,13 +1182,16 @@ private def textOf (text : Ident) : MetaM String := do
   evalAs String (.const ``String []) (.const (← realizeGlobalConstNoOverloadWithInfo text) [])
 
 /-- The loops of the code, read from the text of a hint file. A cut that no jump can reach would leave
-its loop to be followed round by round, which does not end. -/
+its loop to be followed round by round, which does not end. What a function takes for granted stands right behind its
+entry: no word changes there and no round begins. -/
 def loopsOf (code : EVM.Bytes) (x : Option (TSyntax ``loopsFrom)) : MetaM (List Exec.Cut) := do
   let some x := x | return []
   let `(loopsFrom| loops $text:ident) := x | throwUnsupportedSyntax
   match Exec.Hint.cuts (← textOf text) with
   | .ok cs =>
-    if let some c := cs.find? fun c => (code[c.pc]?).all (·.toNat != 0x5b) then
+    let target (pc : Nat) := (code[pc]?).any (·.toNat = 0x5b)
+    let granted (c : Exec.Cut) := c.bound = 0 && c.vars.isEmpty && c.split.isNone && c.pc != 0 && target (c.pc-1)
+    if let some c := cs.find? fun c => !target c.pc && !granted c then
       throwErrorAt x "the loop annotations cannot be read: there is no jump destination at pc {c.pc}"
     return cs
   | .error e => throwErrorAt x "the loop annotations cannot be read: {e}"

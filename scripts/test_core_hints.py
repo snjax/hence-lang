@@ -83,6 +83,23 @@ ASKED = """contract Asked {
 """
 
 
+SIDES = """contract Sides {
+  state first, second: UInt
+  transition side(a: UInt, b: UInt, c: UInt) {
+    %s
+    return s
+  }
+  external keep(a: UInt, b: UInt, c: UInt) {
+    require a <= 10^9 && b <= 10^9 && c <= 7
+    let one = side(a, b, c)
+    let two = side(b, a + b, c)
+    first = one
+    second = two
+  }
+}
+"""
+
+
 class Hints(unittest.TestCase):
     def test_damaged_hints(self):
         out = compiled(SOURCE)
@@ -106,7 +123,10 @@ class Hints(unittest.TestCase):
     def test_a_shared_solver_states_the_sizes_of_what_it_gets(self):
         """A shared solver knows nothing about its arguments but what its invariant says. A loop in the method itself
         still knows the way to it, and repeated facts only delay its proof."""
-        hints = json.loads(json.dumps(compiled(core.ROOT / "tests/core/small/LateRoot.hence").hints))
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder, "LateRoot.hence")      # a square root has no loop
+            path.write_text((core.ROOT / "tests/core/small/LateRoot.hence").read_text().replace("^2 <=", "^3 <=").replace("^2 >=", "^3 >="))
+            hints = json.loads(json.dumps(compiled(path).hints))
         shared, owner = {f["name"] for f in hints["functions"]}, {c["id"]: c["method"] for c in hints["cuts"]}
         loops = [(owner[x["cut"]] in shared, x) for x in hints["loops"] if "constraint" in x]
         self.assertEqual({inside for inside, _ in loops}, {True, False})
@@ -114,6 +134,21 @@ class Hints(unittest.TestCase):
             sizes = [c for k in ("below", "above") for c in loop["constraint"][k] if isinstance(c, list)
                      if any(e[0] == "<" and e[1] == c for e in loop.get("invariant", []))]
             self.assertEqual(bool(sizes), inside, loop)
+
+    def test_a_shared_transition_says_what_it_takes_for_granted(self):
+        """The conditions of a search in it are proved once, and for that the bounds of the arguments have to be known. A
+        transition without a search owes nothing on the way, so its callers have nothing to prove."""
+        def granted(result):
+            with tempfile.TemporaryDirectory() as folder:
+                path = pathlib.Path(folder, "Sides.hence")
+                path.write_text(SIDES % result)
+                hints = json.loads(json.dumps(compiled(path).hints))
+            return next(f for f in hints["functions"] if f["name"].startswith("side"))["granted"]
+        # long enough to be a function of its own
+        plain = " + ".join(f"(if a < b + {i} then (a * b + c) / (b + {i}) else (a + {i}) * (b + c) / (a + {i+7}))" for i in range(1, 6))
+        self.assertEqual(granted(f"let s = {plain}"), [])
+        found = granted("let r = max ? { r^3 <= a * b + c }\n    let s = r + (%s)" % plain)
+        self.assertEqual(found, [["<=", ["stack", 1], 10**9], ["<=", ["stack", 2], 2 * 10**9], ["<", ["stack", 3], 8]])
 
     def test_a_child_with_a_loop_is_data(self):
         """Read as code, the bytes of the exchange inside of its factory look like a loop."""
@@ -301,7 +336,7 @@ class Hints(unittest.TestCase):
             with tempfile.TemporaryDirectory() as folder:
                 path = pathlib.Path(folder, "Limit.hence")
                 path.write_text("contract Limit { external view f(a: UInt, b: UInt, c: UInt, k: UInt) { %s "
-                                "let s = max ? { s * s <= a } return s } }" % body)
+                                "let s = max ? { s * s * s <= a } return s } }" % body)
                 return ["split" in c for c in heads(compiled(path).hints)]
         for body in ("if k == 1 { require a <= b } else { require a <= c }", "if k == 1 { require a <= b }"):
             with self.subTest(body=body):

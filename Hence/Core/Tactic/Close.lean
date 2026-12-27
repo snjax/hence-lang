@@ -8,6 +8,7 @@ import Hence.Core.Tactic.Middle
 import Hence.Core.Tactic.Payout
 import Hence.Core.Tactic.Stocks
 import Hence.Core.Tactic.Places
+import Hence.Core.Tactic.Slope
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
 namespace Hence.Core.Tactic
@@ -22,6 +23,22 @@ private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkCon
 /-- The greatest number whose power `k` is at most `n`. -/
 def rootBound (k n : Nat) : Nat :=
   if k = 0 then 0 else (List.range (n.log2/k+1)).reverse.foldl (fun r i => if (r+2^i)^k ≤ n then r+2^i else r) 0
+
+/-- A goal with a difference and its opposite, such as the square of a distance. One of the two is zero, and a fact
+often says which one. -/
+def opposite? (t : Expr) : M (Option (Expr × Expr)) := do
+  let found ← IO.mkRef (#[] : Array Expr)
+  t.forEach fun e => do if !e.hasLooseBVars && (bin? e ``HSub.hSub).isSome then found.modify (·.push e)
+  let all ← found.get
+  for e in all do
+    let some (a,b) := bin? e ``HSub.hSub | continue
+    unless all.any fun e' => (bin? e' ``HSub.hSub).any fun (a',b') => a' == b && b' == a do continue
+    if a == b then continue
+    let some le ← proveLe a b | continue
+    let put (v : Expr) := t.replace fun x => if x == e then some v else none
+    let motive ← withLocalDeclD `v (mkConst ``Nat) fun v => mkLambdaFVars #[v] (put v)
+    return some (put (mkNatLit 0),← mkCongrArg motive (mkApp3 (mkConst ``Nat.sub_eq_zero_of_le) a b le))
+  return none
 
 mutual
 /-- Records `a ≤ b` and what follows for the parts of both sides. -/
@@ -532,6 +549,60 @@ def placesOf? (p pf : Expr) : M (Option (Expr × Array (Expr × Expr))) := do
   let defs := (← get).defs
   places pf (terms.filter (·.2 != 0)) c fun v => v.isFVar && !defs.contains v
 
+theorem small_quotient {a b m s : Nat} (h : a/m < b/s) (some : Nat.blt 0 m = true) (e : Nat.beq (s*(m/s)) m = true) : a/b < m/s := by
+  have e := Nat.eq_of_beq_eq_true e
+  have pos : 0 < m := by simpa [Nat.blt_eq] using some
+  apply Nat.div_lt_of_lt_mul
+  have x := (Nat.div_lt_iff_lt_mul pos).mp h
+  have y := Nat.mul_le_mul_right (m/s) (Nat.div_mul_le_self b s)
+  calc a < b/s*m := x
+    _ = b/s*(s*(m/s)) := by rw [e]
+    _ = b/s*s*(m/s) := by rw [Nat.mul_assoc]
+    _ ≤ b*(m/s) := y
+
+/-- The high word of a number is below a part of another one. Then the quotient of the two is small. -/
+private def smallQuotient? (p pf : Expr) : Option (Expr × Expr) := do
+  let (u,v) ← rel? p ``LT.lt
+  let ((a,m),(b,s)) := (← bin? u ``HDiv.hDiv,← bin? v ``HDiv.hDiv)
+  let (M,S) := (← lit? m,← lit? s)
+  guard (0 < S && 0 < M && M % S == 0 && (lit? b).isNone)
+  let yes := mkApp2 (.const ``Eq.refl [1]) (.const ``Bool []) (.const ``Bool.true [])
+  let h := mkAppN (.const ``small_quotient []) #[a,b,m,s,pf,yes,yes]
+  return (mkNatLT (mkNatDiv a b) (mkNatDiv m s),h)
+
+theorem moved_lt {x k m c : Nat} (h : (x+k)%m < c) (lt : x < m) (le : Nat.ble k m = true) : x < c+(m-k) := by
+  have le := Nat.le_of_ble_eq_true le
+  have e := Nat.div_add_mod (x+k) m
+  have : (x+k)/m ≤ 1 := Nat.le_of_lt_succ (Nat.div_lt_of_lt_mul (by omega))
+  have := Nat.mul_le_mul_left m this
+  omega
+theorem moved_le {x k m c : Nat} (h : (x+k)%m ≤ c) (lt : x < m) (le : Nat.ble k m = true) : x < c+1+(m-k) :=
+  moved_lt (Nat.lt_succ_of_le h) lt le
+
+/-- A number that was made smaller by `m-k` in words of size `m` is below a small bound. The subtraction can have wrapped,
+but the number itself is small in both cases. -/
+private def beforeMove? (p pf : Expr) : M (Option (Expr × Expr)) := do
+  let found := (rel? p ``LT.lt).map (·,``moved_lt,0) <|> (rel? p ``LE.le).map (·,``moved_le,1)
+  let some ((y,c),rule,more) := found | return none
+  let some (s,m) := bin? y ``HMod.hMod | return none
+  let some (x,k) := bin? s ``HAdd.hAdd | return none
+  let some (C,M) := return (← lit? c,← lit? m) | return none
+  let (x,k,h) ← match lit? k,lit? x with
+    | some _,none => pure (x,k,pf)
+    | none,some _ =>
+      let turned ← mkCongrArg (.lam `n (mkConst ``Nat) (mkNatMod (.bvar 0) m) .default) (mkApp2 (mkConst ``Nat.add_comm) x k)
+      pure (k,x,← mkExpectedTypeHint (← mkEqMP (← mkCongrArg
+        (.lam `n (mkConst ``Nat) ((if more = 0 then mkNatLT else mkNatLE) (.bvar 0) c) .default) turned) pf)
+        ((if more = 0 then mkNatLT else mkNatLE) (mkNatMod (mkNatAdd k x) m) c))
+    | _,_ => return none
+  let some K := lit? k | return none
+  -- only news if the bound is well below the size of the word
+  unless M/2 < K && K ≤ M && C+(M-K) < M/2 do return none
+  let some small ← under x m | return none
+  let yes := mkApp2 (.const ``Eq.refl [1]) (.const ``Bool []) (.const ``Bool.true [])
+  return some (mkNatLT x (mkNatLit (C+more+(M-K))),
+    ← mkExpectedTypeHint (mkAppN (.const rule []) #[x,k,m,c,h,small,yes]) (mkNatLT x (mkNatLit (C+more+(M-K)))))
+
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
 partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) := g.withContext do
   let mut p ← instantiateMVars p
@@ -607,6 +678,10 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
       let some g ← learn g whole h | return none
       noteGone f old none
       return some g
+    let next ← match smallQuotient? p pf <|> (← beforeMove? p pf) with
+      | some (q,small) => learn g q small
+      | none => pure (some g)
+    let some g := next | return none
     let (h,g) ← haveFact g `h p pf
     g.withContext do
       let mut seen := true
@@ -1189,6 +1264,21 @@ partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (O
         let some [e] ← applyTo g (if max then ``optimum_max else ``optimum_min) h | return false
         return (← solve e 0).isNone
       if ok then return none
+  -- the end of a search for the last number that satisfies a test
+  let searches := (← get).raw.filter (·.1.isAppOfArity ``Math.Halving.Inv 4)
+  -- The search that found `x` comes first. With another one everything would be multiplied out before its number turns out
+  -- to be the wrong one.
+  let own ← searches.mapM fun (p,_) => return (← Mono.equal? x (if max then p.getArg! 2 else mkNatAdd (p.getArg! 2) (L 1))).isSome
+  let order := (searches.zip own).filter (·.2) ++ (searches.zip own).filter (!·.2)
+  for ((p,h),_) in order do
+    let s ← get
+    let ok ← Verify.stage "optimum: the end of a search" <| quickly do
+      let done ← mkFreshExprSyntheticOpaqueMVar (mkNatEq (mkNatSub (p.getArg! 3) (p.getArg! 2)) (L 1))
+      unless (← solve done.mvarId! 0).isNone do return false
+      let some gs ← Slope.exit? g max p h (← instantiateMVars done) | return false
+      gs.allM fun g => do set s; return (← solve g 0).isNone
+    if ok then return none
+    set s
   let [a,b] ← g.apply (mkConst ``And.intro) | return some ⟨g,"optimum"⟩
   let s ← get
   let a ← a.replaceTargetDefEq (P.beta #[x])
@@ -1251,6 +1341,10 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
       let small ← mkFreshExprSyntheticOpaqueMVar (mkNatLT x m)
       g.assign (mkAppN (mkConst rule) #[x,m,b,same,small])
       return ← solve small.mvarId! splits
+  if let some (t',h) ← opposite? t then
+    let g' ← mkFreshExprSyntheticOpaqueMVar t'
+    g.assign (← mkEqMPR h g')
+    return ← close g'.mvarId! t' splits
   if let some r ← byFactor t then g.assign r; return none
   if ← Verify.stage "falsify" <| falsified t then return some ⟨g,falsifiedReason⟩
   let known ← returnsIn t
@@ -1264,6 +1358,8 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     if let some p ← shares? a b then g.assign p; return none
     if let some p ← termwise? a b then g.assign p; return none
     if let some p ← termwiseBy? a b then g.assign p; return none
+  if let some (a,b) := rel? t ``LT.lt then
+    if let some p ← termwise? (mkNatAdd a (L 1)) b then g.assign (← mkExpectedTypeHint p t); return none
   if ← Verify.stage "linear" <| quickly (contradictionOf g 0) then return none
   -- The solver has products as unknowns and does not see that one with a factor zero vanishes. What was learned
   -- after such a fact can leave a single case of it.

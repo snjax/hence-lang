@@ -1,0 +1,11 @@
+// VERIFIED
+// The balance of a third coin that keeps a level: a quadratic with one square root, whose amounts often fit into one word
+// and sometimes need two.
+contract BalanceOfThree {
+  external view amountOut(A: UInt, p: UInt, q: UInt, x: UInt, y: UInt, D: UInt, had: UInt) {
+    require 0 < A && A < 2^20 && p < 2^130 && q < 2^130
+    require 0 < x && x < 2^108 && 0 < y && y < 2^108 && 0 < D && D < 2^108
+    let z = min ? { (A * z + p) * z * 27 * x * y >= D^4 + q * z * 27 * x * y }
+    return if had > z then had - z else 0
+  }
+}

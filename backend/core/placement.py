@@ -17,7 +17,7 @@ from . import codegen, ir
 from .hints import digest
 from .ir import Node
 
-CONTROL = {"if", "loop", "yield", "break", "continue", "return", "array", "aload", "astore"}
+CONTROL = {"if", "loop", "yield", "break", "continue", "return", "array", "aload", "astore", "note"}
 
 
 def walk(nodes):
@@ -113,8 +113,10 @@ def split(program, address, prices={}):
     moved = {n.attrs["signature"] for m in [*methods, *([receive] if receive else []), *main.functions.values()]
              for n in walk(m.body) if "library" in n.attrs}
     asked = [f for f in program.functions.values() if f.name in pure and signature(f) in moved]
+    # What a method takes for granted about its arguments stands in the conditions on them, see `compile`.
+    own_body = lambda f: [n for n in f.body if not n.attrs.get("granted")]
     library = ir.Program(program.name+"Library", methods=[
-        ir.Method(f.name, tuple(("uint256", p) for p in f.params), ("uint256",)*f.results, "view", f.body, f.line) for f in asked])
+        ir.Method(f.name, tuple(("uint256", p) for p in f.params), ("uint256",)*f.results, "view", own_body(f), f.line) for f in asked])
     library.functions = {k: program.functions[k] for k in used(program, [f.body for f in asked])}
     for p in (main, library):
         ir.validate(p)
