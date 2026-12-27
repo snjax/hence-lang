@@ -1330,6 +1330,18 @@ def step (e : Expr) : M (Option Simp.Result) := do
           let a := L (K-N)
           if let some le ← proveLe b a then
             return ← done (mkNatSub a b) (C ``word_sub_from #[m,y,a,b,yes,le,C ``lit_lt #[a,m,yes]])
+      -- A cap can pay several debits. If the sum fits, discharge the wrap
+      -- once for the whole sum, even when the compiler folded cap + m.
+      if let some (k,u) := bin? y ``HSub.hSub then
+        if let some K := lit? k then
+          if N ≤ K && K-N < N then
+            let a := L (K-N)
+            let total := mkNatAdd u b
+            if let some le ← proveLe total a then
+              let F := .lam `n (mkConst ``Nat) (mkNatMod (.bvar 0) m) .default
+              let eq ← mkCongrArg F (C ``Nat.sub_sub #[k,u,b])
+              let pf := C ``word_sub_from #[m,k,a,total,yes,le,C ``lit_lt #[a,m,yes]]
+              return ← done (mkNatSub a total) (← mkEqTrans eq pf)
       if let some (a,w) := bin? y ``HAdd.hAdd then
         if lit? w == some N then return ← wordDifference e a b m
         if lit? a == some N then

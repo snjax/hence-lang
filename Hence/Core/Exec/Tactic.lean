@@ -997,6 +997,15 @@ private def foreign (t : Expr) : Bool :=
   t.isAppOf ``Exec.W.den || (t.find? (·.isConstOf ``Exec.W.den)).isSome ||
     heads.any t.isAppOf || (t.find? (·.isConstOf ``Spec.Expr.True)).isSome
 
+/-- Once reads have been substituted, their rewrite rules must not be unfolded into new
+arithmetic facts about the raw machine variables when naming or splitting words. -/
+private def clearRewrites (g : MVarId) : MetaM MVarId := do
+  let mut used := #[]
+  for d in (← g.getDecl).lctx do
+    if !d.isImplementationDetail && d.userName.eraseMacroScopes == `rewrites then
+      used := used.push d.fvarId
+  Core.Tactic.clearAll g used
+
 /-- Drops what arithmetic cannot use. A fact called `rewrites` has rewritten the other ones and says no more than they do now.
 A case distinction can have unfolded its left side, and there a word still has the name of the code: next to the other facts
 the arithmetic would take it for another number. -/
@@ -5110,6 +5119,7 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
   -- what the statement says about locks and later tables is used up, the arithmetic does not need it
   let g ← match later with | some h => g.tryClear h | none => pure g
   let g ← strings k g
+  let g ← clearRewrites g
   let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome (passes := ← k.passes)
   let g ← stage "pinned" <| pinned g
   after k g fun g => do
@@ -5647,6 +5657,7 @@ def arrival (k : Known) (bounds := false) (g : MVarId) : TacticM Unit := do
   let g ← clocked k g (mkAppM ``Package.Free.tick #[.fvar free])
   let some (g,reads) ← stage "prepare" <| prepare k g path eqs | return
   let some g ← simpGoal g false ([k.leaf] ++ facts_ ++ laws_) reads | return
+  let g ← clearRewrites g
   let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome (passes := ← k.passes)
   let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let some g ← limited k g (rests free) s | return

@@ -1909,6 +1909,17 @@ elab "reads " t:term " as " r:term : tactic => withMainContext do
 open Lean Elab Tactic in
 elab "keeps " t:term : tactic => do unless (← readings t).2 do throwError "forgotten"
 
+-- Packed balances can leave two debits under the same wrap. Both must fit the cap.
+example (x y : Nat) (_ : x + y ≤ 80) : True := by
+  reads (336 - x - y) % 256 as 80 - (x + y)
+  trivial
+example (x y : Nat) (_ : x ≤ 80) (_ : y ≤ 80) : True := by
+  reads (336 - x - y) % 256 as (336 - x - y) % 256
+  trivial
+example (x y : Nat) (_ : (x + y)*10^12 ≤ 10^30) : True := by
+  reads (10^18 + modulus - y - x) % modulus as 10^18 - (y + x)
+  trivial
+
 -- A bound, the value of an unknown, and the value of an unknown inside a value change a term.
 example (x : Nat) (_ : x < 10) : True := by reads (x+3)%modulus as x+3; trivial
 example (x y v : Nat) (_ : v = x*y) : True := by reads v+1 as x*y+1; trivial
