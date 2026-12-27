@@ -125,7 +125,8 @@ def report(found, package):
             # behind a proxy, see `passing` in Certify.lean
             yield f"{m['signature']}  {m['enough']:,} gas is enough. The theorem has no upper bound for a call through the proxy"
         elif m["gas"] is None:
-            yield f"{m['signature']}  NO GAS BOUND: no amount of gas is proved to be enough. A call can run out of gas whatever its limit, and then nothing has changed"
+            yield (f"{m['signature']}  NO GAS BOUND: no amount of gas is proved to be enough. Check for a variable-length reply, "
+                   "a text or array of arbitrary length, or a loop without a known limit. A call can run out of gas and revert.")
         else:
             yield f"{m['signature']}  at most {m['gas']:,} gas{more}"
         # The list of the constructor is for arguments that it accepts. The example shows whether it has any.

@@ -98,6 +98,8 @@ hence build Savings.hence out/v1
 hence build SavingsV2.hence out/v2 --callee Savings.hence out/v1
 ```
 
+First check the deployment conditions in the report. The proof uses the **exact original package**. Another build of the same source can put fields in different slots. Check the original creation transaction against the creation code digest, excluding constructor arguments. Compare the deployed runtime with the reported digest, or follow the instructions under `engraved` when the constructor fills parts of the code.
+
 To upgrade, deploy the second package like any other contract. The manager then calls `upgradeTo` on the first contract with the address of the new one. The contract keeps its address, its ether and its storage. The call converts the storage in the same transaction, and it fails as a whole if anything goes wrong. The constructor of the second version runs only for its own deployment and has no part in the upgrade.
 
 **Deploy the second version yourself with the creation code of its package, or check before the upgrade that its account has had this code since an earlier transaction.** Other creation code can install the same bytes and use `SELFDESTRUCT`. If the upgrade is in the same transaction, the account disappears at its end. The upgraded contract then does nothing, and whoever created the account can put other code at its address and take the contract over. A [test](../../scripts/test_core_upgrade.py) shows this on Anvil. The method that upgrades cannot see how the account was created.

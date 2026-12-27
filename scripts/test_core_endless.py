@@ -119,7 +119,7 @@ def main():
             try:
                 report = core.verify(source, place, core.BLOCK, [], search=search)
                 said, right = f"verified {shown(report)}", reason is None and shown(report)[PUT] == (None, True)
-                right = right and any(x.startswith(f"{PUT}  NO GAS BOUND") for x in core.text().report(report, place))
+                right = right and any(x.startswith(f"{PUT}  NO GAS BOUND") and "variable-length reply" in x for x in core.text().report(report, place))
             except core.Rejected as exc:
                 said, right = f"{exc.reason}: {' | '.join(str(r.get('method')) + ' ' + ' '.join(str(r.get('goal')).split())[:200] for r in exc.open)}", exc.reason == reason
             tell(right, name, said)

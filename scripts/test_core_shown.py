@@ -107,6 +107,12 @@ def alone(name):
 def through(source, package, *callees):
     """Build, verify, and return the two arguments of `verify` and a function that verifies other calls."""
     built = accept(DRIVER, "build", source, package, *callees)
+    if source.stem == "SavingsV2":
+        condition = " ".join(row["condition"] for row in built["deployment"])
+        previous = Path(callees[2])
+        for image in ("creation", "runtime"):
+            code = bytes.fromhex((previous / f"{image}.hex").read_text().removeprefix("0x"))
+            need(core.digest(code) in condition, f"upgrade report omits the first {image} digest")
     kept = json.loads((package / "hints.json").read_text())
     first = accept(DRIVER, "verify", source, package, *callees, *FAST)
     need(first == built, f"{source.stem}: verify says something else than build in {[k for k in built if built[k] != first[k]]}")

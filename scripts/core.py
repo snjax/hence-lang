@@ -1577,7 +1577,14 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
                       creationSha256=digest(bytes.fromhex(row["creation"])), runtimeSha256=digest(bytes.fromhex(row["runtime"])), calls=row["calls"],
                       methods=row["methods"], bounds=SINGLE.format(caller=row["contract"]), depth=DEEPEST) for row in found["libraries"]]
     if main.replaces:
-        deployment.append(dict(contract=main.replaces, callee=main.name, condition=LASTING))
+        previous = family[main.replaces]
+        requirement = (f"Check that {previous.name} was created with the original package, creation code SHA-256 {digest(previous.creation)}. "
+                 "Another build of the same specification can assign different storage slots. ")
+        if previous.written():
+            requirement += "Compare the deployed code using the constructor fields listed under engraved. "
+        else:
+            requirement += f"The original runtime code must have SHA-256 {digest(previous.runtime)}. "
+        deployment.append(dict(contract=main.replaces, callee=main.name, condition=requirement + LASTING))
     if front:
         there = f"0x{front['address']:040x}" if front["address"] is not None else f"the address in `{front['field']}`, slot 0x{front['slot']:064x}"
         deployment.append(dict(contract=main.name, callee=None, condition=PROXIED.format(name=main.name, there=there, code=digest(main.runtime)) + (
