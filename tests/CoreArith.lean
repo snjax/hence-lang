@@ -15,6 +15,20 @@ example (l r : Nat) (h : l+r ≤ 101) : r*l ≤ 2550 := by core_arith
 example (l r w : Nat) (hl : l < modulus) (hr : r < modulus) (h : ¬100 < l+r) (hw : w = r*l % modulus) :
   w ≤ 2500 := by core_arith
 
+/-! MUL and MULMOD can swap operands. The high word may only be known to vanish
+after both remainders have been seen. A deferred comparison must be retried then. -/
+
+example (x y lo residue : Nat) (_ : x < modulus) (_ : y < modulus)
+    (_ : lo = y*x % modulus) (_ : residue = x*y % (modulus-1)) (_ : x*y/modulus = 0) :
+    lo = x*y ∧ residue = lo % (modulus-1) := by core_arith
+
+-- Without the high-word check, the low word can wrap.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y lo residue : Nat) (_ : x < modulus) (_ : y < modulus)
+    (_ : lo = y*x % modulus) (_ : residue = x*y % (modulus-1)) :
+    lo = x*y ∧ residue = lo % (modulus-1) := by core_arith
+
 /-! Loops of other compilers, which have no solver of their own: a bisection that ends with two neighbours, and a search
 for the highest bit that halves one word and counts in another. -/
 

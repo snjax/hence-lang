@@ -603,11 +603,23 @@ private def beforeMove? (p pf : Expr) : M (Option (Expr × Expr)) := do
   return some (mkNatLT x (mkNatLit (C+more+(M-K))),
     ← mkExpectedTypeHint (mkAppN (.const rule []) #[x,k,m,c,h,small,yes]) (mkNatLT x (mkNatLit (C+more+(M-K)))))
 
+/-- Notes that the code computes both halves of `x`, in the form in which the rule for `x%2^256` meets it: there the factors
+have no reductions of their own. -/
+private def markLong (x : Expr) : M Unit := do
+  let mut x := x
+  for _ in [0:4] do
+    let y := (← normalize x).expr
+    modify fun s => {s with long := s.long.insert y}
+    let some (y,_) ← strip (L EVM.modulus) y | break
+    x := y
+
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
 partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) := g.withContext do
   let mut p ← instantiateMVars p
   let mut pf := pf
   if norm then
+    if let some (x,_) := (eq? p).bind fun (_,e) => bin? e ``HMod.hMod then
+      if (← get).halves.contains x then markLong x
     -- a number compared by its words stays whole
     if let (.app (.app (.const ``And _) a) b,none) := (p,← arranged p) then
       let some g ← learn g a (mkApp3 (mkConst ``And.left) a b pf) | return none

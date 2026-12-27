@@ -127,6 +127,15 @@ def belowMultiple? (A b : Expr) (prove : Expr → Expr → M (Option Expr)) : M 
   let some h ← prove (mkNatAdd q (L 1)) k | return none
   return some (C ``below_multiple #[A,D,k,pos,h])
 
+/-- Whether the comparison, with the canonical form `form`, asks if a number is a word although the code computes its high
+word as well. The code does so because the number may have two words, and what it then tests about the high one is a fact:
+if that is zero, the table of bounds knows that the number is a word. A search among products finds nothing else, and
+it uses up all its effort. -/
+private def twoWords (b form : Expr) : M Bool := do
+  unless lit? b == some EVM.modulus || lit? b == some (EVM.modulus-1) do return false
+  let {atoms,long,..} ← get
+  long.toArray.anyM fun x => return (← (canonicalForm (mkNatLE (mkNatAdd x (L 1)) b)).run atoms).1 == form
+
 /-- `a ≤ b`, by the cheap rules first. -/
 partial def proveLe (a b : Expr) : M (Option Expr) := do
   if let some p ← quickLe a b then return some p
@@ -186,6 +195,13 @@ partial def proveLe (a b : Expr) : M (Option Expr) := do
         let (form,atoms) ← (canonicalForm goal).run atoms
         modify ({· with atoms})
         if (spent[form]?.bind (asked[·]?)) == some none then route.set s!"{← route.get}, asked before"; return ← note goal none
+        -- Facts that come later can still bound the factors, and `settle` reads all of them again. So before that the search
+        -- would mostly be in vain, and what it finds is found then as well.
+        if (← get).gathering then
+          route.set s!"{← route.get}, later"
+          modify fun s => {s with later := s.later.push goal}
+          return ← note goal none
+        if ← twoWords b form then route.set s!"{← route.get}, both halves"; return ← note goal none
         modify fun s => {s with spent := s.spent.insert form goal}
         Verify.stage "multiplied" <| someProducts a b
     else pure r

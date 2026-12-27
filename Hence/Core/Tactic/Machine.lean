@@ -331,6 +331,27 @@ partial def isWord (words : VarSet) (e : Expr) : Bool := Id.run do
     if let some (a,b) := bin? e op then return isWord words a && isWord words b
   return false
 
+/-- The products of which the code computes the low word and, with MULMOD, the high one, and the numbers whose high word
+stands in a fact already. -/
+private def longProducts (code : Code) (facts : Array Expr) : ExprSet × ExprSet := Id.run do
+  let below (m : Expr) := lit? m == some (EVM.modulus-1) || modulusPred m
+  let mut low : ExprSet := {}
+  let mut high : ExprSet := {}
+  for (_,e,_) in code do
+    let some (x,m) := bin? e ``HMod.hMod | continue
+    let some (a,b) := bin? x ``HMul.hMul | continue
+    if lit? m == some EVM.modulus then low := (low.insert x).insert (mkNatMul b a)
+    if below m then high := (high.insert x).insert (mkNatMul b a)
+  let upper (e : Expr) : Option Expr := match bin? e ``HDiv.hDiv, bin? e ``HMod.hMod with
+    | some (x,m), _ => if lit? m == some EVM.modulus then some x else none
+    | _, some (x,m) => if below m then some x else none
+    | _, _ => none
+  let mut long : ExprSet := {}
+  for p in facts do
+    for e in heads (fun e => (upper e).isSome) p do
+      if let some x := upper e then long := long.insert x
+  return (low.filter high.contains,long)
+
 /-- Learns the hypotheses: every operation after those it uses, and every other fact as soon as its
 variables are defined, with those that have several cases last. The steps of a sequence are left out, unless something else uses them. A hypothesis waits for the others if the conditions of its sequences do not hold yet. `later` are
 statements that the caller reads afterwards, next to the goal. -/
@@ -359,7 +380,8 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #
     if let some (.fvar v,e) := eq? p then
       if (lit? e).isNone && !e.isFVar && !code.contains v then code := code.insert v (e,h)
   let equations := code
-  modify ({· with code := equations})
+  let (halves,long) := longProducts equations (hyps.map (·.1))
+  modify fun s => {s with code := equations, halves, long := long.fold (·.insert ·) s.long}
   let mut found : Array (Array Found) := #[]
   for (p,_) in hyps do found := found.push (← findSequences code p)
   let ends := #[← instantiateMVars (← g.getType)] ++ later
@@ -426,7 +448,7 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #
       g := g'
     else waiting := waiting.push (p,h,fs)
   -- now with everything that the other facts say
-  modify ({· with gathering := false})
+  modify fun s => {s with gathering := false, later := #[], asked := s.later.foldl (·.erase ·) s.asked}
   renewed
   -- A name for a quotient comes after the division that computes it: with the name in its steps nobody would know them
   -- again. It comes before a division whose condition follows only with the name, such as that a part of a profit is a

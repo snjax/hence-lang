@@ -93,6 +93,13 @@ structure State where
   /-- The canonical forms of the comparisons on which the last and longest step was spent, with these comparisons.
   The answer stands in `asked`, and nobody knows it any more once a new fact has taken it out there. -/
   spent : ExprMap Expr := {}
+  /-- Products of which the code computes the high half too, as the code writes them. -/
+  halves : ExprSet := {}
+  /-- Such products in their normal form, and all numbers whose high word stands in the facts. No long search asks whether
+  one of them is a word: see `twoWords`. -/
+  long : ExprSet := {}
+  /-- Comparisons without an answer so far whose long search waits until all facts are gathered. -/
+  later : Array Expr := #[]
   /-- Comparisons that this attempt passes over, since the path could not decide them. -/
   undecided : ExprSet := {}
   /-- Comparisons without an answer so far, also those asked without one of the facts. -/
