@@ -57,6 +57,8 @@ class Evidence(unittest.TestCase):
                 k, n = map(int, cmd[cmd.index("--part") + 1].split("/")) if name and "--part" in cmd else (0, 1)
                 log.write_text(f"Part {k}/{n} of {name}: {len(range(k, 101, n))} of 100 checks succeeded, list {'0a' * 8}. Packages {'0c' * 8}. Only all" if k else
                                f"Packages of {name}: 2 built and verified, digest {'0c' * 8}. They decide" if "--build" in cmd and name else "ok")
+                if "bench/core_packages.py" in cmd:
+                    log.write_text("".join(f"Measured {item} from packages {'0c' * 8}.\n" for item in ("exchange", "factory", "pool")))
                 data["stages"].append(dict(command=cmd, status="passed", exit=0, log=log.name,
                                            sha256=beta_ci.digest(log)))
             path = out / f"{suite}.json"
@@ -163,6 +165,21 @@ class Evidence(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, message):
                             beta_ci.reconcile(paths, current)
                     path.write_text(saved)
+
+    def test_gas_uses_the_packages_of_each_milestone(self):
+        with TemporaryDirectory() as tmp:
+            paths = {path.stem: path for path in self.reports(Path(tmp), dict(commit="f00", dirty=False))}
+            log = paths["core-gas"].with_name(f"core-gas-{len(beta_ci.SUITES['core-gas']) - 1}.log")
+            good = log.read_text()
+            beta_ci.together(paths)
+            for item in ("pool", "factory", "exchange"):
+                used = f"Measured {item} from packages {'0c' * 8}."
+                log.write_text(good.replace(used, used.replace("0c", "0d")))
+                with self.assertRaisesRegex(ValueError, f"measured {item} from other packages"):
+                    beta_ci.together(paths)
+                log.write_text(good.replace(used, ""))
+                with self.assertRaisesRegex(ValueError, "core-gas does not say"):
+                    beta_ci.together(paths)
 
     def test_the_parts_of_a_milestone_belong_together(self):
         for name, n in beta_ci.PARTS.items():

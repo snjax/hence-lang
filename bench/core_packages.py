@@ -308,8 +308,8 @@ def compiled(source, folder, others, clock, apart=False, estimates=True):
 
 
 def make(names, folder, stores=(), verified=True):
-    """The packages of these workloads and of the contracts they call: (folder, callees, report) for each. STORES has those
-    that core_suite.py has verified, and the others are built in FOLDER."""
+    """For each workload return its folder, callees, report and the digest of the store that provided it.
+    Rebuilding a missing workload in FOLDER gives no digest, even when its callees came from a store."""
     made = {}
 
     def get(source, clock):
@@ -319,7 +319,7 @@ def make(names, folder, stores=(), verified=True):
             key = source if clock is None else f"{source} --clock {clock}"
             for store in stores:
                 if key in store.rows:
-                    made[source, clock] = store.folder / store.rows[key]["folder"], others, store.rows[key]["report"]
+                    made[source, clock] = store.folder / store.rows[key]["folder"], others, store.rows[key]["report"], store.digest()
                     break
             else:
                 target, report = folder / f"{Path(source).stem}-{clock}", False
@@ -330,7 +330,7 @@ def make(names, folder, stores=(), verified=True):
                 else:
                     case = CASES[source]
                     compiled(ROOT / source, target, others, clock, apart=case.get("apart", False), estimates=case.get("estimates", True))
-                made[source, clock] = target, others, report
+                made[source, clock] = target, others, report, None
         return made[source, clock]
 
     return {name: get(SOURCES[name], CASES[SOURCES[name]].get("clock")) for name in names}
@@ -386,7 +386,7 @@ def main():
         parser.error("--write needs --build with all packages, each of them verified")
     if args.write and " with changes " in core_suite.revision():
         parser.error("--write needs a checkout without changes, so that the commit in the table tells what was measured")
-    callees, reports = {}, {}
+    callees, reports, used = {}, {}, {}
     for name in chosen:
         names = core_suite.callees(MILESTONES, CASES[SOURCES[name]])
         callees[name] = [(x, Path(source).resolve(), Path(folder).resolve()) for x, source, folder in args.callee if x in names]
@@ -396,13 +396,19 @@ def main():
         with TemporaryDirectory() as tmp:
             if args.build is not None:
                 stores = [core_suite.Packages(MILESTONES, core_suite.DRIVER, x.resolve(), stored=True) for x in args.packages]
-                for name, (folder, others, report) in make(args.build or SOURCES, Path(tmp), stores, not args.unverified).items():
+                for name, (folder, others, report, digest) in make(args.build or SOURCES, Path(tmp), stores, not args.unverified).items():
                     chosen[name], callees[name] = folder, others
                     if report:
                         reports[name] = report
+                    if digest:
+                        used[name] = digest
             report = measure(chosen, not args.unverified, callees=callees, reports=reports)
         if args.check_gas or args.write:
             check_gas(report)
+        if used:
+            report["packages"] = used
+            for name, digest in used.items():
+                print(f"Measured {name} from packages {digest}.", file=sys.stderr, flush=True)
         if args.write:
             for page in PAGES:
                 write(table(report), ROOT / page)

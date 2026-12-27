@@ -104,6 +104,26 @@ class Measurement(unittest.TestCase):
         with self.assertRaisesRegex(core_suite.Failure, "no place"):
             core_packages.write("", page)
 
+    def test_measured_package_digest(self):
+        # The same contract can be proved with two layouts at the same commit.
+        # CI needs the digest of the one that actually provided the image.
+        source = core_packages.SOURCES["allocation"]
+        stores = [mock.Mock(folder=self.root / name, rows={source: dict(folder="one", report=dict(name=name))})
+                  for name in ("packed", "apart")]
+        for store, digest in zip(stores, ("0a" * 8, "0b" * 8)):
+            store.digest.return_value = digest
+        for first, second in (stores, stores[::-1]):
+            args = ["core_packages.py", "--build", "allocation", "--packages", str(first.folder), "--packages", str(second.folder)]
+            out = self.root / f"{first.folder.name}.json"
+            with (mock.patch.object(sys, "argv", [*args, "--out", str(out)]),
+                  mock.patch.object(core_suite, "Packages", side_effect=[first, second]),
+                  mock.patch.object(core_packages, "measure", return_value={}) as measure,
+                  mock.patch("builtins.print") as printed):
+                core_packages.main()
+            self.assertEqual(measure.call_args.args[0], dict(allocation=first.folder / "one"))
+            self.assertEqual(json.loads(out.read_text())["packages"], dict(allocation=first.digest()))
+            printed.assert_any_call(f"Measured allocation from packages {first.digest()}.", file=sys.stderr, flush=True)
+
     def test_stored_packages(self):
         """What the suite has verified is not built again, and the rest is, after its callees."""
         built = []
@@ -117,7 +137,8 @@ class Measurement(unittest.TestCase):
         with mock.patch.object(core_suite, "accept", accept):
             made = core_packages.make(["token", "pool"], self.root, [store])
         self.assertEqual([name for name, _ in built], ["Token.hence", "CurveLP.hence", "ThreePool.hence"])
-        folder, others, report = made["pool"]
+        folder, others, report, digest = made["pool"]
+        self.assertIsNone(digest)
         self.assertEqual(report, dict(name="ThreePool.hence"))
         self.assertEqual({name: str(path) for name, _, path in others}["Token"], "/store/token")
         # The token of the first row has no limit for the block time, so it is another entry of the list.

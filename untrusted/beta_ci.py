@@ -21,6 +21,8 @@ CAST = (*PY, "bench/toolchain.py", "--only", "anvil", "--only", "cast")
 # the others wait for it and divide the checks. `summary` accepts them only together. The numbers are a guess until each has
 # run on GitHub.
 PARTS = {"slice": 4, "three-pool": 8, "uniswap-v1": 6}
+# The gas job takes these workloads from the same build as the parts.
+MEASURED = {"three-pool": ("pool",), "uniswap-v1": ("exchange", "factory")}
 # The complete proof of ThreePool is one process that nothing can divide. Its paths add up to more than seven hours of one
 # thread, so it belongs to a release candidate only, on a machine with many threads. The gas comparison needs its package.
 RELEASE = {"three-pool", "gas"}
@@ -380,6 +382,10 @@ def together(paths):
             ran += int(did)
         if len(lists) != 1 or ran != int(min(lists)[0]):
             raise ValueError(f"the parts of {name} do not make up one list of checks")
+        for workload in MEASURED.get(name, ()):
+            used = said("core-gas", rf"^Measured {workload} from packages ([0-9a-f]{{16}})\.$")
+            if used != packages:
+                raise ValueError(f"core-gas measured {workload} from other packages")
 
 
 def reconcile(paths, current):
