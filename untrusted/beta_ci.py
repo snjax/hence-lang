@@ -45,7 +45,7 @@ SMALL = "core-small-1", "core-small-2"
 PUSH = (*(job for job, (name, *_) in {**MADE, **CORE}.items()
           if READY[name] and name not in RELEASE and (name not in PARTS or job.endswith(("-packages", "-2")))),
         "core-first", *FIRST, "core-library", *SMALL, "core-formulas", "core-faults",
-        "core-shared", "core-docs", "core-backend", "core-chain", "core-corpus", "spec-properties", "spec-upgrades")
+        "core-shared", "core-ether", "core-docs", "core-backend", "core-chain", "core-corpus", "spec-properties", "spec-upgrades")
 
 
 # scripts/core.py and scripts/core_property.py start only with a compiled engine. Without the library of its tactics they
@@ -181,6 +181,8 @@ SUITES = {
         (*PY, "scripts/test_core_steady.py"),
     ],
     "core-shared": [ENGINE, (*PY, "scripts/test_core_shared.py")],
+    # What a source promises about its own ether, with wrong bytecode and wrong sources that must not verify.
+    "core-ether": [ENGINE, (*PY, "tests/core/ether/test_ether.py")],
     # Two builds of a source give the same bytes. All sources take more than four processor hours, so a push does not wait for it.
     "core-repeat": [ENGINE, (*PY, "scripts/test_core_repeat.py")],
     # Every example in the documentation, read and compiled, and every message and command that it explains. The proofs and the
