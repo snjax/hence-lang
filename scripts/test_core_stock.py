@@ -9,6 +9,7 @@ the invariants, which are linear in the unknown once all else is a number.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from fractions import Fraction
 from itertools import combinations
 import json
@@ -627,7 +628,7 @@ if __name__ == "__main__":
     start, total, failed, refused = time.time(), {}, [], []
     with ThreadPoolExecutor(4) as pool:
         specs = list(pool.map(export, files))
-    done = 0
+    done = shared = 0
     if not a.files:
         same_before(options)
         one_formula(options)
@@ -659,6 +660,12 @@ if __name__ == "__main__":
             try:
                 assert not unplaced(out.hints), f"no place for {unplaced(out.hints)}"
                 s = check(node, name, spec, out, a.calls, a.seed)
+                # The driver keeps this layout wherever its proof succeeds.
+                both = codegen.compile(stock.lower(spec)[0], replace(options, packing=True))
+                if s is not None and any(p.get("shift") for p in both.hints["places"].values()):
+                    assert not unplaced(both.hints), f"no place for {unplaced(both.hints)}"
+                    assert (t := check(node, name, spec, both, a.calls, a.seed)) is not None, "no constructor arguments found"
+                    s, shared = {k: s.get(k, 0)+t.get(k, 0) for k in {**s, **t}}, shared+1
             except (AssertionError, interp.Broken) as e:
                 failed.append(f"{name}: {e}")
                 print("FAIL", failed[-1][:600])
@@ -685,5 +692,5 @@ if __name__ == "__main__":
     if not a.files and 4*total.get("gas", 0) < 3*judged:
         failed.append("gas")
         print(f"FAIL the compiler promises gas for only {total.get('gas', 0)} of {judged} calls")
-    print(f"{done} specifications agree, {len(failed)} fail, {len(refused)} not covered; {total}; {time.time()-start:.0f} s")
+    print(f"{done} specifications agree, {shared} of them also with fields that share a slot, {len(failed)} fail, {len(refused)} not covered; {total}; {time.time()-start:.0f} s")
     sys.exit(bool(failed))

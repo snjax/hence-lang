@@ -333,6 +333,8 @@ def replay(node, report, first, second=None, parts=()):
                     more = back and back["pays"]
                     asked = back and version.inputs(back, back["method"], me)
                     install(others, partner(mine(answer), back and (asked[0], more), replies, later, width))
+                    if more:        # what it adds to the ether that it got
+                        node.many([("anvil_setBalance", chain.address(n), hex(RICH)) for n in others])
                     partners = {a: Partner(mine(answer), back and (name_of(back["method"]), asked[1], more),
                                            [(int.from_bytes(k, "big"), n) for k, n in replies],
                                            later and (*(int.from_bytes(k, "big") for k in later[:2]), later[2]), width) for a in others}
@@ -352,10 +354,13 @@ def replay(node, report, first, second=None, parts=()):
     return ran, wrong, taken
 
 
-def searched(source, others):
+def searched(source, others, packing=False):
     """The report of a contract that is only compiled, as far as the replay needs it, and its versions. The search is the
-    one of the certificate, and so is the bound of the creation. The other bounds are the ones that the certificate proves."""
-    parts = core_tries.family(source, others)
+    one of the certificate, and so is the bound of the creation. The other bounds are the ones that the certificate proves.
+    None if fields should share a slot and none does."""
+    parts = core_tries.family(source, others, packing)
+    if packing and not any(p.get("shift") for part in parts for p in part.hints["places"].values()):
+        return None
     found = core_tries.search(parts)
     if found is None:
         raise SystemExit(f"{source.stem}: no successful creation")
@@ -460,6 +465,7 @@ class Result:
     refused: int = 0
     inside: int = 0
     floored: int = 0
+    shared: int = 0         # 1 if the layout with shared slots was played too
     seconds: float = 0
 
 
@@ -524,7 +530,20 @@ def play(source, prove, count):
     options = mark[3].split() if mark and mark[3] else ()
     others = callees(source)
     replaces = re.search(r"\bupgrade from \w+", source.read_text())
-    report, parts = certified(source, options) if prove or replaces else searched(source, others)
+    if prove or replaces:
+        return judged(source, mark, *certified(source, options), count)
+    result = judged(source, mark, *searched(source, others), count)
+    # The driver keeps this layout wherever its proof succeeds, so its code runs as well.
+    if not result.wrong and (shared := searched(source, others, True)):
+        more = judged(source, mark, *shared, count)
+        for name in "calls", "taken", "altered", "unseen", "endless", "refused", "inside", "floored":
+            setattr(result, name, getattr(result, name) + getattr(more, name))
+        result.wrong, result.shared = [f"where fields share a slot: {x}" for x in more.wrong], 1
+    return result
+
+
+def judged(source, mark, report, parts, count):
+    """What the examples of this report show about the images in PARTS."""
     first, second = (next(p for p in parts if p.spec["name"] == report["upgrade"]["from"]), parts[0]) if report["upgrade"] else (parts[0], None)
     named, spare = NAMED.get(os.path.relpath(source, ROOT), {}), []
     for m in report["methods"]:
@@ -600,6 +619,7 @@ def main():
     bad = sum(len(r.wrong) for r in done)
     print(f"{len(done)} contracts and worlds, {count('calls')} calls with the promised gas, {count('refused')} refused, {bad} wrong; "
           f"{count('altered')} altered images noticed, and {count('unseen')} changes that alter no example"
+          + f"; {count('shared')} contracts also with fields that share a slot"
           + (f"; {n} changes are not judged, because the interpreter does not finish with them" if (n := count("endless")) else "")
           + (f"; {n} values of the state are those of the chain, judged by the rules" if (n := count("taken")) else "")
           + (f"; this Anvil charges the calldata price of Prague, for {n} calls more than was promised, so there the single steps were counted"

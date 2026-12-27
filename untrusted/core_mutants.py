@@ -158,7 +158,8 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
 
     def reach(start, size):
         if size:
-            if start + size > 2**20:
+            # No transaction can pay for so much, but one can pay for a quarter of it, and then a change only costs gas.
+            if start + size > 2**22:
                 raise Fault("memory")
             memory.extend(bytes(max(0, (start + size + 31) // 32 * 32 - len(memory))))
 
