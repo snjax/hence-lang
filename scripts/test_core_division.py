@@ -54,14 +54,15 @@ FAULTS = [
     ("a start above one word at the wrong bit", "WideRoot", "root(uint256,uint256)", "1b610101909103", "1b610100909103"),
     # ADD SWAP5 SUB SWAP1 DUP5 LT ADD: the carry of the sum in the divisor.
     ("a carry of the divisor the wrong way round", "NextY", "nextY(uint256,uint256,uint256,uint256)", "01940390841001", "01940390841101"),
-    # MUL SWAP1 SWAP4 MUL LT PUSH1 JUMPI compares the two fractions by their products.
     ("rounded up although the division is exact", "Band", "grow(uint256)", "611387046001019111", "611388046001019111"),
-    ("two fractions compared the wrong way round", "PoolExit", "seed(uint256,uint256)", "029093021060cc57", "029093021160cc57"),
+    # MUL SWAP1 SWAP5 GT compares the two fractions by their products.
+    ("two fractions compared the wrong way round", "PoolExit", "seed(uint256,uint256)", "02909411836710", "02909410836710"),
     # DUP4 LT DUP10 MUL: the carry of the sum times the weight.
     ("a carry where there is none", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "83108902", "83118902"),
-    # PUSH1 1 ADD PUSH1 1 SSTORE and PUSH1 3 MUL: the stored values still satisfy every invariant.
-    ("a value above the least one", "LeastField", "put(uint256)", "600101600155", "600201600155"),
-    ("a value below the greatest one", "GreatestField", "put(uint256)", "600302600155", "600202600155"),
+    # PUSH1 1 ADD and PUSH1 3 DUP2 MUL, before the value moves to its bits: the stored values still satisfy every invariant.
+    ("a value above the least one", "LeastField", "put(uint256)", "60010190600d1b", "60020190600d1b"),
+    # Zero instead of three: below the other value in the slot the reader has to see that the wrong one fits.
+    ("a value below the greatest one", "GreatestField", "put(uint256)", "60038102", "60008102"),
     # DUP3 LT ADD: the second carry of the sum, which makes the third word of the dividend.
     ("a wrong third word of the dividend", "WorthOfStakes", "worthOf(uint256,uint256,uint256,uint256)", "8210016004355f19", "8211016004355f19"),
     # SWAP2 DUP2 LT: the carry of the sum in the divisor, which is its whole second word.
