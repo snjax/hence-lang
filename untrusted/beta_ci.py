@@ -15,8 +15,10 @@ import core_solvers
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = (sys.executable, "-Bu")
-ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
-CAST = (*PY, "bench/toolchain.py", "--only", "anvil", "--only", "cast")
+TOOLS = (*PY, "bench/toolchain.py")
+ANVIL = (*TOOLS, "--only", "anvil")
+CAST = (*ANVIL, "--only", "cast")
+ANVIL_INSTALLERS = (ANVIL, CAST, TOOLS)
 # GitHub ends a job after six hours. These milestones have several jobs. One builds and proves the packages of the milestone,
 # the others wait for it and divide the checks. `summary` accepts them only together. The numbers are a guess until each has
 # run on GitHub.
@@ -65,7 +67,7 @@ SUITES = {
     "core-gas": [
         ENGINE,
         (*PY, "untrusted/core_suite.py", "--milestone", "gas"),
-        (*PY, "bench/toolchain.py"),
+        TOOLS,
         (*PY, "bench/core_packages.py", "--build", "--check-gas", "--packages", "dist/packages/uniswap-v1", "--packages", "dist/packages/three-pool"),
     ],
     # The Lean modules, the solvers, the EVM model and the programs that compare results.
@@ -133,7 +135,7 @@ SUITES = {
         (*PY, "untrusted/core_mutants.py", "tests/core/small/Season.hence", "--joins"),
         (*PY, "untrusted/core_mutants.py", "tests/core/callees/Desk.hence", "--callee", "tests/core/callees/Rates.hence"),
         (*PY, "untrusted/core_mutants.py", "tests/core/small/Titles.hence", "--creation"),
-        (*PY, "bench/toolchain.py"),
+        TOOLS,
         (*PY, "untrusted/test_core_round.py", "--anvil"),
         (*PY, "bench/test_core_packages.py"),
     ],
@@ -144,6 +146,7 @@ SUITES = {
     # Fees, shares, interest and other formulas of most contracts, as an author writes them, and what a report says.
     "core-formulas": [
         ENGINE,
+        ANVIL,
         (*PY, "untrusted/core_small.py", "--folder", "tests/core/formulas", "--seconds", "3600", "--jobs", "3"),
         (*PY, "scripts/test_core_trust.py"),
         (*PY, "scripts/test_core_planted.py"),
@@ -285,7 +288,7 @@ def run(suite, commands, out, archive=None, expected=None):
         tmp.replace(target)
 
     env = os.environ.copy()
-    if ANVIL in commands or CAST in commands:
+    if any(step in ANVIL_INSTALLERS for step in commands):
         env["PATH"] = str(ROOT / ".work/bench") + os.pathsep + env["PATH"]
     for i, row in enumerate(report["stages"]):
         log = out / f"{suite}-{i}.log"

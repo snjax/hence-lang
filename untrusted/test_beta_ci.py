@@ -271,6 +271,20 @@ class Evidence(unittest.TestCase):
                     found += 1
         self.assertGreater(found, len(beta_ci.CORE))
 
+    def test_anvil_is_installed_before_its_callers(self):
+        # Some tests start the node directly, with no --anvil flag.
+        for suite, commands in beta_ci.SUITES.items():
+            for i, command in enumerate(commands):
+                if command[:2] != beta_ci.PY:
+                    continue
+                path = beta_ci.ROOT / command[2]
+                calls_node = any(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                                 and node.func.attr == "anvil" for node in ast.walk(ast.parse(path.read_bytes())))
+                if calls_node or "--anvil" in command:
+                    with self.subTest(suite=suite, script=command[2]):
+                        self.assertTrue(any(step in beta_ci.ANVIL_INSTALLERS for step in commands[:i]),
+                                        "install the pinned Anvil before this stage")
+
     def test_workflow_runs_every_suite(self):
         every = beta_ci.jobs(True)
         self.assertCountEqual([*(suite for suites in every.values() for suite in suites), "archive"], beta_ci.SUITES)
@@ -284,11 +298,6 @@ class Evidence(unittest.TestCase):
             taken = {kind: {word for x in some[kind] for command in beta_ci.SUITES[x] for flag, word in zip(command, command[1:]) if flag == "--packages"}
                      for kind in some}
             self.assertEqual(taken, dict(packages=made, parts=made, checks=set(), installed=set()))
-        for commands in beta_ci.SUITES.values():
-            # A job that needs Anvil installs the pinned version first.
-            for i, command in enumerate(commands):
-                if "--anvil" in command:
-                    self.assertIn(beta_ci.ANVIL, commands[:i])
         workflow = (beta_ci.ROOT / ".github/workflows/beta.yml").read_text()
         for name in every:
             self.assertEqual(workflow.count(f"suite: ${{{{ fromJSON(needs.plan.outputs.{name}) }}}}"), 1)
