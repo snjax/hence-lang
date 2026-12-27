@@ -64,7 +64,7 @@ SUITES = {
         ENGINE,
         (*PY, "untrusted/core_suite.py", "--milestone", "gas"),
         (*PY, "bench/toolchain.py"),
-        (*PY, "bench/core_packages.py", "--build", "--packages", "dist/packages/uniswap-v1", "--packages", "dist/packages/three-pool"),
+        (*PY, "bench/core_packages.py", "--build", "--check-gas", "--packages", "dist/packages/uniswap-v1", "--packages", "dist/packages/three-pool"),
     ],
     # The Lean modules, the solvers, the EVM model and the programs that compare results.
     "core-library": [

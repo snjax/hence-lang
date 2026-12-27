@@ -1,10 +1,8 @@
 # Gas
 
-Hence does not always win, and with large contracts it loses clearly. The calls of 3pool cost 39 % more gas than the best reference and its deployment 153 % more. For the market of Uniswap V1 it is 7 % and 78 %. The largest loss in a single call is 52,629 gas, for adding one coin to 3pool, which is 58.5 % more. In percent the largest is 149.7 %, for `ramp_A` of 3pool, and five of its six exchanges cost about 60 % more. Hence is cheaper in 5 of 30 calls of 3pool and in 2 of 27 of the market.
+One transaction can get cheaper while another gets more expensive. The first table sums actual receipts for each contract. The second compares each successful call with its cheapest reference. The [3pool regression check](#3pool-regression-check) also measures the cost of reverts and a separate history dominated by trades and quotes.
 
-This page shows what verified packages cost next to the best builds of three other compilers.
-
-The numbers are from commit `533e1899a`, and the compiler of 0.1.0-beta.1 makes the same bytecode for these contracts. The compiler has [changed since then](#where-hence-loses), and the tables are not measured again yet. On the earlier commits `115e90086`, `e6b08aa1d`, `3a1acdc49`, `6e295e9ee` and `108c356be` they were the same.
+## Verified packages
 
 <!-- gas-table -->
 
@@ -35,13 +33,45 @@ Measured at `533e1899a`. Every package was verified first, and no frame used mor
 
 The lowest number of each row is in bold. For every number of a compiler we take its cheapest build, so the numbers of one column can come from different settings.
 
+## 3pool regression check
+
+The following measurements are for compiler development. The replay did **not** run the prover. The baseline is the compiler at `455ec36fe` with the milestone's `--clock 64 --apart` settings. Its runtime is 11,968 bytes, down from 16,332 in beta.1.
+
+| Image | Deployment | 30 successful calls | All 39 calls | 100 calls, busy |
+| --- | ---: | ---: | ---: | ---: |
+| Hence 0.1.0-beta.1 | 3,807,030 | 2,509,862 | 2,822,111 | 10,127,121 |
+| Hence `455ec36fe` | 2,750,838 | 2,407,015 | 2,712,609 | 9,576,883 |
+| Solar `gas/10000/tight` | 1,697,372 | 1,759,730 | 2,015,172 | 6,987,372 |
+
+The first two call columns overlap. The nine expected reverts cost 305,594 gas at `455ec36fe`. The busy history starts with a fresh pool and includes [90 quotes and trades](../bench/core/pool-busy.json) with amounts in raw coin units. Each row uses one image throughout. Solar's smallest deployment costs 1,501,966 gas with `size/1`. The `tight` variant was added after beta.1.
+
+Why leave alpha.3 out? Its rounding gives different results on 20 of the 48 extra quote checks. Even a difference of one unit can change later balances. These checks use an exact integer model and do not add transactions to the gas totals.
+
+The [budget file](../bench/core/pool-gas.json) pins the baseline creation digest and four independent ceilings. A cheaper deployment cannot compensate for a more expensive history. Each history also has a digest of the requests and observations, including block times, call data, status, return data, events, ether movements and 31 watched reads after each transaction. This lets the compiler change its bytecode while the benchmark holds the workload fixed. Agreement on these examples alone gives no proof about other inputs.
+
+After installing the [benchmark tools](#what-is-compared), run either command from the checkout.
+
+```sh unrun
+python3 -B bench/core_packages.py --build pool --unverified --table
+python3 -B bench/core_packages.py --build pool --check-gas --table
+```
+
+The first command only compiles and measures. The second verifies the packages, checks the recorded histories and fails on any budget overrun. Both commands reject a difference in observed behavior against any reference. The release gas job reuses packages from the proof jobs. Only a full verified run can update the published table with `--write`.
+
+For a breakdown by instruction, run the diagnostic tool on the same histories. It reports differences in answers and keeps going, so only compare costs after checking the answers. These commands reproduce the baseline compiler options when run with a checkout of `455ec36fe` at `../baseline`.
+
+```sh unrun
+python3 -B bench/core_gas.py pool base=tree:../baseline,clock=64 best=references
+python3 -B bench/core_gas.py pool-busy base=tree:../baseline,clock=64 best=references
+```
+
 ## Where Hence loses
 
 What you can do in a specification stands in [Specifications that cost little gas](little-gas.md). These are the losses of the compiler:
 
 * **Transfers of zero.** The first history of the token contains them on purpose. The cheapest references do not touch the storage when nothing moves, and Hence does. This makes up most of the difference of 33,978 gas. In the row "none of zero" these calls move one unit instead.
 * **Values that never change.** At the revision of the tables, what the constructor sets, such as the token of a Uniswap market, lay in the storage. The references have it in the code. The first read in a call costs 2,100 gas. Now the compiler puts such fields [into the code](reference/state.md#constructor) too.
-* **Small values.** At the revision of the tables every field had a storage slot of its own. The references of 3pool keep several small values in one slot, so a call reads and writes fewer slots. This makes up most of what Hence loses there in an exchange. Now the compiler lets [small fields share a slot](reference/state.md#where-the-values-are-stored). 3pool is built with [`--apart`](cli.md#build-a-package), so without shared slots, until its proof is complete with them.
+* **Small values.** In beta.1 every field had a storage slot of its own. The references of 3pool keep several small values in one slot, so a call reads and writes fewer slots. The compiler now lets [small fields share a slot](reference/state.md#where-the-values-are-stored). The baseline above uses [`--apart`](cli.md#build-a-package), which disables sharing.
 * **Long formulas.** Each round of a search for a root needs more instructions than in the references. The code also contains some large formulas several times, which makes the deployment of 3pool expensive.
 
 ## What is compared

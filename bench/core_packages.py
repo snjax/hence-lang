@@ -26,9 +26,11 @@ The report lists losses next to gains. "references" says where a reference is no
 equivalent of the specification. --unverified skips the verifier and takes the gas claims
 from hints.json. With --build it only compiles. Such numbers are for development only, and --write refuses them.
 --table prints the totals for reading, with the best image of each compiler for each number.
+--check-gas compares the verified 3pool with the two histories in bench/core/pool-gas.json. --write includes this check.
 """
 import argparse
 from functools import partial
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -44,7 +46,7 @@ import core_suite
 from core_suite import need
 import run
 
-PAGES = "docs/gas.md", "BETA.1.md"
+PAGES = ("docs/gas.md",)
 MILESTONES = core_suite.load()
 LIMIT = MILESTONES["blockGasLimit"]
 SOURCES = dict(token="examples/fixed/Token.hence", allocation="examples/auto/Allocation.hence",
@@ -71,11 +73,14 @@ def package(folder, source, verified, driver=core_suite.DRIVER, callees=None):
     """Return both images and the gas bounds. Only a verified package has certified ones.
     `verified` is the report about these files, or True to verify them now.
     Without `callees` the contract must not call others at all."""
+    clock = CASES[source].get("clock")
     more, source = options(source, callees or ()), ROOT / source
     init, runtime = (core_suite.read_hex(folder / f"{k}.hex") for k in ("creation", "runtime"))
     runtime = core_local.image(runtime, json.loads((folder / "hints.json").read_text()))
     if verified:
         report = verified if verified is not True else core_suite.accept(driver, "verify", source, folder, "--block-gas-limit", LIMIT, *more)
+        need(report.get("status") == "verified", "a partial or rejected report cannot certify gas measurements")
+        need(report.get("clock") == clock, "the clock in the theorem differs from the milestone")
         found = core_suite.check_package(report, folder, source, LIMIT, others=callees or ())
         need(callees is not None or not any(row["calls"] for row in found.values()), "these histories expect no external calls")
         gas = {name: row["gas"] for name, row in found.items()}
@@ -164,25 +169,40 @@ def allocation(folder, verified, driver=core_suite.DRIVER, callees=()):
     return local("Allocation", folder, verified, driver, {"calls": core_local.allocation})
 
 
+def series(ours, prices, gas, runtime, successful=True):
+    """Use identical receipt sets for the measured code and every reference."""
+    tags = ["deployment", *(tag for tag, ok, *_ in ours.rows if ok or not successful)]
+
+    def price(row):
+        calls = sum(row[tag] for tag in tags[1:])
+        return dict(deployment=row["deployment"], calls=calls, total=row["deployment"] + calls)
+
+    each = cheapest(ours.gas, prices)
+    costs = price(ours.gas)
+    return dict(costs, count=len(tags) - 1, size=runtime and len(runtime),
+                competitors=cheapest(costs, [(label, price(row)) for label, row in prices]),
+                bounds={k: dict(bound=v, largest_measured=ours.used.get(k)) for k, v in gas.items()},
+                each={tag: dict(core=ours.gas[tag], **{c: rows[tag]["core_minus_best"] for c, rows in each.items()}) for tag in tags})
+
+
 def protocol(name, folder, verified, driver, callees):
     """The market, the factory or the pool, among other contracts."""
     init, runtime, gas = package(folder, SOURCES[name], verified, driver, callees)
     run.toolchain.activate()
     with run.chain.anvil("--steps-tracing") as rpc:
         run.check_gas_schedule(rpc)
-        ours, prices = core_pools.compare(rpc, name, init, runtime, gas)
-
-    def price(row):
-        calls = sum(v for tag, v in row.items() if tag != "deployment")
-        return dict(deployment=row["deployment"], calls=calls, total=row["deployment"] + calls)
-
-    each = cheapest(ours.gas, prices)
-    costs = price(ours.gas)
-    return {"calls": dict(costs, count=len(ours.gas) - 1, size=runtime and len(runtime),
-                          competitors=cheapest(costs, [(label, price(row)) for label, row in prices]),
-                          bounds={k: dict(bound=v, largest_measured=ours.used.get(k)) for k, v in gas.items()},
-                          each={tag: dict(core=paid, **{c: rows[tag]["core_minus_best"] for c, rows in each.items()})
-                                for tag, paid in ours.gas.items()})}
+        images = core_pools.references("ThreePool")[0] if name == "pool" else None
+        ours, prices = core_pools.compare(rpc, name, init, runtime, gas, images=images)
+        result = {"calls": series(ours, prices, gas, runtime)}
+        if name == "pool":
+            # Keep the historical successful-only row. Refusals are real receipts too.
+            result["all"] = series(ours, prices, gas, runtime, successful=False)
+            busy, prices = core_pools.compare(rpc, name, init, runtime, gas, history=core_pools.busy, images=images)
+            result["busy"] = series(busy, prices, gas, runtime, successful=False)
+            for kind, trial in (("all", ours), ("busy", busy)):
+                result[kind].update(historySha256=trial.history_digest(), creationSha256=hashlib.sha256(init).hexdigest(),
+                                    refused=sum(not row[1] for row in trial.rows))
+        return result
 
 
 def exchange(folder, verified, driver=core_suite.DRIVER, callees=()):
@@ -210,7 +230,8 @@ def comparison(workloads):
 
 def measure(folders, verified, driver=core_suite.DRIVER, callees=None, reports=None):
     """REPORTS has what the verifier has already said about some of these packages."""
-    workloads = {name: globals()[name](folder.resolve(), (reports or {}).get(name, verified), driver, (callees or {}).get(name, ()))
+    proofs = reports if verified and reports else {}
+    workloads = {name: globals()[name](folder.resolve(), proofs.get(name) or verified, driver, (callees or {}).get(name, ()))
                  for name, folder in folders.items()}
     return dict(schema="hence.core.gas.v1", verified=verified, commit=core_suite.revision(), hardfork="Cancun",
                 references={name: CHEAPER[name] for name in workloads if name in CHEAPER},
@@ -220,7 +241,8 @@ def measure(folders, verified, driver=core_suite.DRIVER, callees=None, reports=N
 COMPILERS = dict(solc="solc", solar="Solar", lithe="Lithe")
 # The first word of a row is the contract. The front page of the website takes the rows of the token.
 NAMES = {("token", "strict"): ("Token", ""), ("token", "positive"): ("Token", ", none of zero"), ("allocation", "calls"): ("Allocation", ""),
-         ("exchange", "calls"): ("Uniswap V1 market", ""), ("factory", "calls"): ("Uniswap V1 factory", ""), ("pool", "calls"): ("3pool", "")}
+         ("exchange", "calls"): ("Uniswap V1 market", ""), ("factory", "calls"): ("Uniswap V1 factory", ""), ("pool", "calls"): ("3pool", ""),
+         ("pool", "all"): ("3pool", ", including refusals"), ("pool", "busy"): ("3pool", ", busy")}
 
 
 def signed(x, base):
@@ -233,8 +255,8 @@ def table(report):
     lines = [f"| History | Hence | {' | '.join(COMPILERS.values())} | Hence minus best |", "| --- | ---: | ---: | ---: | ---: | ---: |"]
     for (contract, series), (name, kind) in NAMES.items():
         item = report["workloads"].get(contract, {}).get(series)
-        # Both histories of the token deploy the same image.
-        for metric in ("deployment", "calls")[series == "positive":] if item else ():
+        # Show a deployment once, even for an image with several histories.
+        for metric in ("deployment", "calls")[series in ("positive", "all", "busy"):] if item else ():
             what = f"{name}, " + ("deployment" if metric == "deployment" else f"{item['count']} calls{kind}")
             best = [item["competitors"][c][metric]["gas"] for c in COMPILERS if c in item["competitors"]]
             cells = [f"**{x:,}**" if x == min(item[metric], *best) else f"{x:,}" for x in (item[metric], *best)] if best else \
@@ -313,6 +335,26 @@ def make(names, folder, stores=(), verified=True):
     return {name: get(SOURCES[name], CASES[SOURCES[name]].get("clock")) for name in names}
 
 
+POOL_BUDGET = ROOT / "bench/core/pool-gas.json"
+
+
+def check_gas(report):
+    """Keep deployment, successes, the whole history and the busy replay as separate budgets."""
+    need(report["verified"] is True, "the gas check needs a verified package")
+    budget = json.loads(POOL_BUDGET.read_text())
+    pool = report["workloads"].get("pool", {})
+    need({"calls", "all", "busy"} <= pool.keys(), "the gas check needs both 3pool histories")
+    for key in ("all", "busy"):
+        series = pool[key]
+        need(series["historySha256"] == budget[key]["historySha256"],
+             f"3pool {key}: the requests or results differ from {budget['commit']}")
+        need(series["creationSha256"] == pool["all"]["creationSha256"], "3pool histories use different bytecode")
+        need(series["deployment"] == pool["calls"]["deployment"], "3pool histories have different deployment costs")
+    for key, cost in (("calls", "deployment"), ("calls", "calls"), ("all", "calls"), ("busy", "calls")):
+        measured, limit = pool[key][cost], budget[key][cost]
+        need(measured <= limit, f"3pool {key} {cost}: {measured:,} gas exceeds {limit:,} at {budget['commit']}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in SOURCES:
@@ -324,6 +366,7 @@ def main():
     parser.add_argument("--packages", type=Path, action="append", default=[], metavar="DIR",
                         help="with --build: take the packages that untrusted/core_suite.py has verified and stored there")
     parser.add_argument("--unverified", action="store_true", help="development only, skip the verifier")
+    parser.add_argument("--check-gas", action="store_true", help="check both 3pool histories against the stored budgets")
     parser.add_argument("--out", type=Path, help="also write the report to a new file")
     parser.add_argument("--table", action="store_true", help="print the totals as a Markdown table instead of the report")
     parser.add_argument("--write", action="store_true", help=f"put the table into {' and '.join(PAGES)}")
@@ -335,6 +378,9 @@ def main():
         parser.error("use either --build or package directories, and --callee only with directories")
     if args.packages and (args.build is None or args.unverified):
         parser.error("--packages belongs to --build with verified packages")
+    workloads = (args.build or SOURCES) if args.build is not None else chosen
+    if args.check_gas and (args.unverified or "pool" not in workloads):
+        parser.error("--check-gas needs a verified 3pool")
     if args.write and (args.unverified or args.build != []):
         parser.error("--write needs --build with all packages, each of them verified")
     if args.write and " with changes " in core_suite.revision():
@@ -354,6 +400,8 @@ def main():
                     if report:
                         reports[name] = report
             report = measure(chosen, not args.unverified, callees=callees, reports=reports)
+        if args.check_gas or args.write:
+            check_gas(report)
         if args.write:
             for page in PAGES:
                 write(table(report), ROOT / page)

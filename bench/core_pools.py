@@ -6,8 +6,8 @@ core/World.sol. For an image with proved bounds, the gas that each of its frames
 measured from the trace of the instructions, without the gas of the contracts it calls and before
 refunds, and must not exceed the bound.
 """
+import hashlib
 import json
-import random
 
 from core_local import matches
 from core_suite import Failure, need
@@ -157,11 +157,16 @@ class Trial:
         logs = [(x["address"], x["topics"], x["data"]) for x in receipt["logs"]]
         state = [self.rpc.query(tx) for tx in self.watched]
         ether = [self.rpc.call("eth_getBalance", x, "latest") for x in self.images]
-        self.rows.append((tag, ok, trace.get("output", "0x"), logs, moved(trace) if ok else [], state, ether))
-        if ok:
-            need(tag not in self.gas, f"{tag} appears twice")
-            self.gas[tag] = used
+        request = (self.time, self.users[how.get("sender", 0)], to, data, how.get("value", 0))
+        self.rows.append((tag, ok, trace.get("output", "0x"), logs, moved(trace) if ok else [], state, ether, request))
+        need(tag not in self.gas, f"{tag} appears twice")
+        self.gas[tag] = used
         return trace.get("output", "0x")
+
+    def history_digest(self):
+        """Fingerprint the requests and observations, leaving the measured gas out."""
+        text = json.dumps([self.watched, self.rows], sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(text.encode()).hexdigest()
 
     def ready(self, market, factory, token):
         """Hook for images that do not take their token in the constructor, see bench/core_gas.py."""
@@ -368,7 +373,7 @@ def pool(trial, code):
 
 def busy(trial, code):
     """What a pool sees in its daily life: 90 quotes and trades in all directions, some liquidity, and two calls of the owner."""
-    t, chance = trial, random.Random(3)
+    t = trial
     a, one, quotes = opened(t, code)
     t.act("first deposit", a, ADD, [10**6 * u for u in one], 0)
     rare = {9: ("add one coin", ADD, [0, 5000 * one[1], 0], 1), 21: ("add three coins", ADD, [900 * one[0], 1100 * one[1], 800 * one[2]], 1),
@@ -376,15 +381,17 @@ def busy(trial, code):
             47: ("withdraw_admin_fees", "withdraw_admin_fees()"), 55: ("remove_liquidity_one_coin", ONE_COIN, 3000 * one[0], 1, 1),
             63: ("get_virtual_price", "get_virtual_price()"), 71: ("ramp_A", "ramp_A(uint256,uint256)", 2200, t.time + 5 * 86_400),
             80: ("add one coin again", ADD, [2500 * one[0], 0, 0], 1), 86: ("remove_liquidity_one_coin again", ONE_COIN, 1500 * one[0], 0, 1)}
-    for n in range(90):
+    # Freeze the old seed-3 workload in raw coin units. Recomputing fractional powers
+    # with the host's math library could round a request to a different integer.
+    trades = json.loads((FOLDER / "pool-busy.json").read_text())
+    for n, (method, i, j, raw) in enumerate(trades):
         if n in rare:
             t.act(*rare[n][:1], a, *rare[n][1:], seconds=600)
-        i, j = chance.sample(range(3), 2)
-        amount = int(10**chance.uniform(1, 5) * one[i])
-        if chance.random() < .3:
-            t.act(f"{n}: get_dy {i} to {j}", a, GET, i, j, amount, seconds=60)
+        if method == "get_dy":
+            t.act(f"{n}: get_dy {i} to {j}", a, GET, i, j, int(raw), seconds=60)
         else:
-            t.act(f"{n}: exchange {i} to {j}", a, SWAP, i, j, amount, 1, seconds=600)
+            need(method == "exchange", f"unknown trade {method}")
+            t.act(f"{n}: exchange {i} to {j}", a, SWAP, i, j, int(raw), 1, seconds=600)
 
 
 def factory(trial, code):
@@ -429,11 +436,13 @@ def replay(rpc, code, history, creation, runtime=None, bounds=None):
     return trial
 
 
-def compare(rpc, workload, creation, runtime, bounds):
+def compare(rpc, workload, creation, runtime, bounds, *, history=None, images=None):
     """Prices of the image and of every reference, after a check that all results agree."""
-    history, name = HISTORIES[workload]
+    default, name = HISTORIES[workload]
+    history = history or default
     code = world()
-    images = references(name)[0] if name else []
+    if images is None:
+        images = references(name)[0] if name else []
     ours = replay(rpc, code, history, creation, runtime, bounds)
     prices = []
     for init, labels in images:
@@ -443,7 +452,7 @@ def compare(rpc, workload, creation, runtime, bounds):
             raise Failure(f"{labels[0]}: {exc}") from exc
         need(len(ours.rows) == len(other.rows), "a history has another length")
         for mine, theirs in zip(ours.rows, other.rows):
-            for part, x, y in zip(("tag", "status", "output", "events", "ether transfers", "state", "ether"), mine, theirs):
+            for part, x, y in zip(("tag", "status", "output", "events", "ether transfers", "state", "ether", "request"), mine, theirs, strict=True):
                 need(x == y, f"{labels[0]} gives another {part} for {mine[0]}: {json.dumps(x)[:600]} and {json.dumps(y)[:600]}")
         prices += [(label, other.gas) for label in labels]
     return ours, prices

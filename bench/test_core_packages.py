@@ -91,7 +91,8 @@ class Measurement(unittest.TestCase):
         self.assertIn("`bbbbbbbbb with changes 12`", text)
 
     def test_pages(self):
-        """Both pages have a place for the table, and only that part changes."""
+        """Only the current gas table changes. Old release notes are archived."""
+        self.assertNotIn("BETA.1.md", core_packages.PAGES)
         page = self.root / "page.md"
         for name in core_packages.PAGES:
             old = (core_packages.ROOT / name).read_text()
@@ -126,7 +127,6 @@ class Measurement(unittest.TestCase):
         for name, options in built:
             source = next(x for x in core_packages.CASES if x.endswith(f"/{name}"))
             self.assertEqual("--apart" in options, core_packages.CASES[source].get("apart", False), name)
-        self.assertIn("--apart", built[-1][1])
 
     def test_a_stored_report_replaces_the_verifier(self):
         report = json.loads(subprocess.run([sys.executable, "-B", "-c", self.driver(), "verify", self.package / "source.hence", self.package],
@@ -135,6 +135,11 @@ class Measurement(unittest.TestCase):
         (folder / "ir.json").write_text("{}")
         with mock.patch.object(core_suite, "accept", side_effect=AssertionError):
             self.assertEqual(core_packages.package(folder, source, report)[2]["constructor"], 1_000_000)
+            for status in ("rejected", "partial"):
+                with self.assertRaisesRegex(core_suite.Failure, "cannot certify"):
+                    core_packages.package(folder, source, dict(report, status=status))
+            with self.assertRaisesRegex(core_suite.Failure, "clock"):
+                core_packages.package(folder, source, dict(report, clock=32))
             with self.assertRaisesRegex(core_suite.Failure, "report names a different runtime"):
                 core_packages.package(folder, source, dict(report, runtimeSha256="0"))
 
@@ -158,6 +163,46 @@ class Measurement(unittest.TestCase):
             self.measure(calls=1)
 
 
+class Budget(unittest.TestCase):
+    def setUp(self):
+        self.pool = json.loads(core_packages.POOL_BUDGET.read_text())
+        for key in ("all", "busy"):
+            self.pool[key].update(deployment=self.pool["calls"]["deployment"], creationSha256="another build")
+        self.report = dict(verified=True, workloads=dict(pool=self.pool))
+
+    def test_no_substitution(self):
+        core_packages.check_gas(self.report)
+        with self.assertRaisesRegex(core_suite.Failure, "verified package"):
+            core_packages.check_gas(dict(self.report, verified=False))
+        with self.assertRaisesRegex(core_suite.Failure, "both 3pool histories"):
+            core_packages.check_gas(dict(self.report, workloads={}))
+        for key in ("all", "busy"):
+            for field, reason in (("historySha256", "requests or results"), ("creationSha256", "different bytecode")):
+                with mock.patch.dict(self.pool[key], {field: "different"}), self.assertRaisesRegex(core_suite.Failure, reason):
+                    core_packages.check_gas(self.report)
+
+    def test_independent_limits(self):
+        for key in ("calls", "all", "busy"):
+            with mock.patch.dict(self.pool[key], {"calls": self.pool[key]["calls"] + 1}), self.assertRaisesRegex(core_suite.Failure, "exceeds"):
+                core_packages.check_gas(self.report)
+        for key in ("calls", "all", "busy"):
+            self.pool[key]["deployment"] += 1
+        with self.assertRaisesRegex(core_suite.Failure, "deployment.*exceeds"):
+            core_packages.check_gas(self.report)
+
+    def test_requests_and_answers_but_no_prices_in_digest(self):
+        trial = object.__new__(core_pools.Trial)
+        trial.watched, trial.rows = [], [("trade", True, "0x", [], [], [], [], (1, "alice", "pool", "0x01", 0))]
+        digest = trial.history_digest()
+        trial.gas = {"trade": 23000}
+        self.assertEqual(trial.history_digest(), digest)
+        for i, changed in ((7, (1, "alice", "pool", "0x02", 0)), (2, "0x01"), (3, ["event"]), (5, ["balance"])):
+            row = list(trial.rows[0])
+            row[i] = changed
+            with mock.patch.object(trial, "rows", [row]):
+                self.assertNotEqual(trial.history_digest(), digest)
+
+
 class Pools(unittest.TestCase):
     """The market and the pool, with a reference in place of the engine's output."""
     LABELS = "solc/viaIR/200", "solar/gas/200", "lithe/prague"
@@ -179,7 +224,18 @@ class Pools(unittest.TestCase):
         given = image or images[0][0], runtime, {method: gas}
         with (mock.patch.object(core_pools, "references", lambda _: (images, None)),
               mock.patch.object(core_packages, "package", lambda *_: given)):
-            return core_packages.measure({workload: self.root}, False)["workloads"][workload]["calls"], method
+            report = core_packages.measure({workload: self.root}, False)
+            data = report["workloads"][workload]
+            if workload == "pool":
+                self.assertEqual([data[k]["count"] for k in ("calls", "all", "busy")], [30, 39, 100])
+                self.assertEqual(data["all"]["refused"], 9)
+                self.assertEqual(data["busy"]["refused"], 0)
+                self.assertGreater(data["all"]["calls"], data["calls"]["calls"])
+                self.assertEqual(core_packages.table(report).count("3pool, deployment"), 1)
+                budget = json.loads(core_packages.POOL_BUDGET.read_text())
+                for key in ("all", "busy"):
+                    self.assertEqual(data[key]["historySha256"], budget[key]["historySha256"])
+            return data["calls"], method
 
     def test_other_code(self):
         with self.assertRaisesRegex(core_suite.Failure, "other code than the package states"):
