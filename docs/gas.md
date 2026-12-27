@@ -82,7 +82,19 @@ In the current compiler a zero argument can bypass a storage update when simplif
 | `transferFrom`, zero with a finite allowance | 30,702 | 23,895 | −6,807 |
 | `transfer`, existing recipient | 33,535 | 33,567 | +32 |
 
-Run `python3 -B bench/core_packages.py --build token --table` for the current histories. A positive transfer to the sender still has to check the balance. A delegated transfer can also consume allowance even when both accounts are the same.
+Of the 40,213 gas saved on the first history, 37,800 comes from fewer reads and 1,700 from fewer writes. A positive transfer to the sender still has to check the balance. A delegated transfer can also consume allowance even when both accounts are the same. An unconditional assignment such as `approve` may cost more if the compiler first loads the slot to compare values.
+
+Both histories agree with the alpha.3 token and with Solar `gas/10000/tag-skip` on the observed results. Alpha.3 spent 1,467,465 and 1,484,937 gas on the two histories respectively, and Solar spent 1,415,066 and 1,472,584. Deployment is separate.
+
+Run `python3 -B bench/core_packages.py --build token --table` to verify and measure the current token. To compare a built package with alpha.3 and see the storage costs, set `TOKEN` to the package directory and run the following in a checkout with the alpha.3 tag.
+
+```sh unrun
+for history in token token-positive
+do
+  python3 -B bench/core_gas.py "$history" "current=$TOKEN" \
+    alpha=git:v0.1.0-alpha.3:bench/results/token_compilers/alpha/creation.hex best=references --detail
+done
+```
 
 ## Where Hence loses
 
