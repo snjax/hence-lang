@@ -29,10 +29,10 @@ contract Later {
   external pay(to: address, n: uint256) {
     let answer1 = call coin.balanceOf(self) else its reason
     require answer1 >= n else "too much"
-    let answer2 = call coin.transfer(to, n) during (cap, coin, left, pay) else its reason
+    let answer2 = call coin.transfer(to, n) during any else its reason
     require answer2 else "transfer"
     let cap_before = cap
-    let answer3 = call coin.balanceOf(self) during (cap, coin, left, pay) else its reason
+    let answer3 = call coin.balanceOf(self) during any else its reason
     require cap_before >= answer3 else "cap"
     left = answer3
     cap = (cap_before - answer3)

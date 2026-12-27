@@ -29,8 +29,8 @@ contract Sweep {
   external change() {
     require owner == caller else "only the owner"
     let answer1 = call token.balanceOf(self) else its reason
-    let answer2 = call mover.move(token) during (change, due, last, mover, owner, sweep, token) else its reason
-    let answer3 = call answer2.balanceOf(self) during (change, due, last, mover, owner, sweep, token) else its reason
+    let answer2 = call mover.move(token) during any else its reason
+    let answer3 = call answer2.balanceOf(self) during any else its reason
     require answer3 == answer1 else "another balance"
     token = answer2
     last = now
@@ -59,7 +59,7 @@ contract Sweep {
   external sweep(amount: uint256) {
     require owner == caller else "only the owner"
     // TODO if there is no contract, the reason is "no contract is there"
-    let answer1 = call token.transfer(owner, amount) during (change, due, last, mover, owner, sweep, token) else "the transfer has failed"
+    let answer1 = call token.transfer(owner, amount) during any else "the transfer has failed"
     require answer1 else "the token has answered false to this transfer"
   }
 

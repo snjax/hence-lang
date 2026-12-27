@@ -17,7 +17,7 @@ contract Wrap {
   }
 
   external join(value: uint256) {
-    call coin.pull(caller, value) during (coin, join, shares, total) else its reason
+    call coin.pull(caller, value) during any else its reason
     shares(caller) += value
     total += value
   }

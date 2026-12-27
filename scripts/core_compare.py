@@ -517,6 +517,7 @@ def described(name, text):
     whether the constructor is described, and the text that is left."""
     lines, wrong = text.split("\n"), {}
     title = lambda a: re.sub(r"\s*\{.*", "", lines[a].strip())
+    called = dict(re.findall(r"^\s+(\w+) as (\w+)\(", text, re.M))        # the name in the draft -> the name in the ABI
     for a, b in blocks(lines):
         if any(re.search(r"//\s*TODO", x) for x in lines[a:b]):
             wrong[a] = title(a), next(y for x in lines[a:b] if (y := re.sub(r"^//\s*", "", x.strip())) and re.search(r"(^|//\s*)TODO", y))
@@ -530,11 +531,19 @@ def described(name, text):
             if left != lines:
                 lines = left
                 continue
+        gone = re.search(r"there is no (\w+) with", said or "")
+        if gone and any(re.search(rf"\b{gone[1]}\(", m) for m, _ in wrong.values()):
+            # The section `abi` gives a method that is still open the name that the language keeps for itself.
+            left = ["" if re.match(rf"\s+{gone[1]} as \w+\(", x) else x for x in lines]
+            if left != lines:
+                lines = left
+                continue
         at = re.match(r"line (\d+)", said or "")
         # A declaration that the reader refuses costs the methods that use it.
         block = at and next(((a, b) for head in (METHOD, FIELD) for a, b in blocks(lines, head) if a < int(at[1]) <= b), None)
         if not block:
-            return spec, said, [{"line": a+1, "method": m, "why": w} for a, (m, w) in sorted(wrong.items())], \
+            return spec, said, [{"line": a+1, "method": re.sub(r"\w+(?=\()", lambda x: called.get(x[0], x[0]), m, count=1), "why": w}
+                                for a, (m, w) in sorted(wrong.items())], \
                 not any(m.startswith("constructor") for m, _ in wrong.values()), lines
         wrong[block[0]] = title(block[0]), said
         lines[block[0]:block[1]] = [""]*(block[1]-block[0])

@@ -75,7 +75,8 @@ def statements(lines, pad):
 
 def bound(parts):
     """The names that these statements introduce."""
-    return {n for part in parts for x in part if isinstance(x, str) for m in re.finditer(r"\blet \(?([\w, ]+)\)? =", x) for n in m[1].split(", ")}
+    return {n for part in parts for x in part for n in (x[0].values() if not isinstance(x, str) else
+            (n for m in re.finditer(r"\blet \(?([\w, ]+)\)? =", x) for n in m[1].split(", ")))}
 
 
 def choice(p, c, left, right, pad):
@@ -282,8 +283,9 @@ MOST = 2**24        # nobody can pay for a longer calldata or reply
 
 
 class Gate(dict):
-    """A place in front of a call that lets others in: text -> name. What was read before the call and is used behind it gets
-    a name here, since an expression behind the call reads the state that the call has left."""
+    """A place in front of a call that lets others in, or in front of the changes at the end: text -> name. What was read before and is
+    used behind it gets a name here. An expression behind the call reads the state that the call has left, and behind a change of a field
+    the language does not let anybody read it, since that would be the old value."""
 
 
 def factor(x):
@@ -310,6 +312,7 @@ class Path:
         self.loads, self.stores, self.exact, self.lines = {}, [], set(), []
         self.sides = None   # where two ways have met: the condition, and what is known behind each of them
         self.old = {}       # what was read before a call that let others in -> the Gate of this call
+        self.gate, self.touched = None, set()   # the Gate in front of the changes that are being written, and the fields of the lines so far
         self.said, self.kinds = {}, {}      # a word that a loop or a choice leaves -> its name, its type
         self.positive, self.zero, self.small = set(), set(), {}     # what is not zero, what is, and how many bits a word has at most
         self.sizes = {("calldatasize",): (draft.case.end if draft.case else 4 + 32*len(inputs), MOST)}      # lengths
@@ -481,13 +484,14 @@ class Path:
                 out = new
             elif (same := self.same(t, keys, theirs)):
                 out = f"(if {same} then {new} else {out})"
-        return self.named(self.old[x], out, t) if x in self.old else out
+        gate = self.old.get(x, self.gate if id(t) in self.touched else None)
+        return out if gate is None else self.named(gate, out, t)
 
     def named(self, gate, text, t):
         """The name in front of the call for what this text says there."""
         if text not in gate:
             name = t["name"].replace(".", "_") + "_before"
-            while any(name in g.values() for g in self.old.values()):
+            while any(name in g.values() for g in (*self.old.values(), gate)):
                 name += "_"
             gate[text] = name
         return gate[text]
@@ -1398,7 +1402,8 @@ class Draft:
         checker takes the state behind `during` as a new one."""
         if self.open and not self.building:
             gate, changed, p.moved, p.aware = Gate(), {slot for slot, _ in p.stores}, True, False
-            out += [(gate, pad), *self.changes(p, pad)]
+            out += [(gate, pad), *self.changes(p, pad, gate)]
+            p.gate, p.touched = None, set()
             touched = {id(t) for slot in changed for t in p.tables(slot)[0]}
             p.stores = []
             old = {x: gate for x in p.loads}
@@ -1484,7 +1489,8 @@ class Draft:
             return [f"{pad}require false else invalid"]
         if e[0] not in ("return", "stop"):
             return [f"{pad}// TODO this way ends with {e[0]}"]
-        out = self.changes(p, pad)
+        gate = Gate()
+        out = [(gate, pad), *self.changes(p, pad, gate)]
         if e[0] == "return" and self.building:      # the code that the constructor hands over, with its values
             code = Memory()
             code.write(0, e[1])
@@ -1533,8 +1539,9 @@ class Draft:
             self.flows.add((self.current, x))
         return x if sort == "args" else p.name(next(t for t in self.tables if t["name"] == x), ())
 
-    def changes(self, p, pad):
+    def changes(self, p, pad, gate):
         out, last = [], {}
+        p.gate, p.touched = gate, set()
         for slot, value in p.stores:
             last[slot] = value
         heads, parts, rest = {}, {}, {}
@@ -1555,7 +1562,9 @@ class Draft:
                 out += [f"{pad}{p.name(found[0], keys)} = {said[name]}"]*("of" not in found[0])
                 continue
             for t in found:
-                out += self.update(p, t, keys, slot, value, pad)
+                if lines := self.update(p, t, keys, slot, value, pad):
+                    out += lines
+                    p.touched.add(id(t))
                 self.meet(p, t, value)
         return out
 
