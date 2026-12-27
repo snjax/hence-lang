@@ -17,7 +17,7 @@ contract Purse {
   external take(amount: uint256) {
     require Payer(caller).paidIn >= amount else "too much"
     Payer(caller).paidIn -= amount
-    send(caller, amount) else "refused"
+    send(caller, amount) during any else "refused"
     emit Taken(caller, amount)
   }
 

@@ -1600,7 +1600,7 @@ class Draft:
 
 RESERVED = set("let require if then else return emit send call create each in where external view payable constructor transition function curve state "
                "entity relation endpoint interface enum const event error invariant receive contract abi during true false zero self msg block caller now paid "
-               "sum product nondecreasing".split())
+               "sum product nondecreasing except indexed".split())
 
 
 def signatures(text):
