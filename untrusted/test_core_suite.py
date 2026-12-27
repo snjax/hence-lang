@@ -805,6 +805,13 @@ class Gate(unittest.TestCase):
         again = dict(said, tactics="interpreted", solvers=["q2", "q3"], storage=dict(shared=[]),
                      native=[f"{ax}_164_69", f"{ax}_4", "Certificate.spec.parsed._native.native_decide.ax_1_1"])
         self.assertTrue(core_suite.same(said, again))
+        # A build may suggest tighter limits that would allow packing. The package still
+        # proves the original bounds and layout, which verify must reproduce.
+        closer = [dict(limits=[dict(line=3, power=128), dict(line=4, power=128)], slots=[["high", "low"]])]
+        suggested = dict(said, storage=dict(shared=[], closer=closer))
+        self.assertTrue(core_suite.same(suggested, again))
+        self.assertFalse(core_suite.same(suggested, dict(again, storage=dict(shared=closer[0]["slots"]))))
+        self.assertFalse(core_suite.same(suggested, dict(again, storage=dict(shared=[], bound="changed"))))
         for change in (dict(native=again["native"][:2]), dict(native=again["native"] + [f"{ax}_5"]),
                        dict(native=again["native"][:2] + ["Certificate.other._native.native_decide.ax_1_1"]),
                        dict(axioms=["propext", "sorryAx"]), dict(theorem="Certificate.member"),
