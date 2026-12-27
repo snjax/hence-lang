@@ -5,18 +5,48 @@ with one or two words left out, added, exchanged or replaced, have to get the sa
 the grammar has to occur in the random texts and in a source of the repository. In the repository only sources count that mean
 something, so each branch has a valid example. The rules for words are compared on random characters.
 A page that quotes a rule in a block with the name `ebnf` has to quote it word for word.
+What the grammar allows can still have an unknown name or read a field after its change. So the reader also gets each source as it is, and
+may refuse only those in REFUSED.
 
     test_language.py [--count N] [--seed N]"""
 import argparse, random, re, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE.parents[2] / "untrusted")]
 import language
 from language import MARKS, NAMES, RESERVED, ROOT, SYNTAX, accepts, branches, parts, show, text, words
 from test_grammar import ask
+import core_quick
 
 CHARACTERS = ["a", "x", "0", "9", "_", '"', "/", "//", "\n", " ", "\t", "\r\n", "let", "0x", "sum", "é", "~", "$", "&", "|", *MARKS]
+
+
+# The sources that the reader has to refuse, with a part of its reason. Those of tests/core/unseen are kept as their authors wrote them.
+REFUSED = {
+    "bench/results/inventory/Four.hence": "expected ,",
+    "examples/core/properties/Allocation.hence": "a property needs a file of its own",
+    "examples/core/properties/ShareLedger.hence": "a property needs a file of its own",
+    "examples/core/tokens/ERC20.hence": "expected a contract",
+    "examples/core/tokens/FixedToken.hence": "unknown name supply",
+    "examples/theorems/ERC20.hence": "expected a contract",
+    "tests/core/small/OpenNobody.hence": "there is no external method tick",
+    "tests/core/spec/forms/Claims.hence": "a property needs a file of its own",
+    "tests/core/unseen/DeadlineEscrow.hence": "has already changed count",
+    "tests/core/unseen/MultiSig.hence": "Payment is a whole record",
+    "tests/core/unseen/Raffle.hence": "unknown function hash",
+}
+
+
+def misread():
+    """The sources that the reader refuses by mistake, and those that it should refuse."""
+    names = subprocess.run(["git", "ls-files", "*.hence"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    for path, got in core_quick.read([ROOT / x for x in names]).items():
+        name, why = str(path.relative_to(ROOT)), "" if isinstance(got, dict) else str(got)
+        if why and name not in REFUSED:
+            yield f"{name}: the reader refuses it: {why[:200]}"
+        elif REFUSED.get(name, "") not in why:
+            yield f"{name}: the reader has to refuse it, since {REFUSED[name]}, but it says {why[:200] or 'yes'}"
 
 
 def sources():
@@ -83,7 +113,7 @@ def smallest(source):
 
 def check(count=3000, seed=1):
     rng = random.Random(seed)
-    failures = list(misquoted())
+    failures = [*misquoted(), *misread()]
     named = {x[1] for r in SYNTAX.values() for x in parts(r) if x[0] == "ref"}
     failures += [f"nothing uses the rule {x}" for x in SYNTAX if x not in named and x != "File"]
     failures += [f"there is no rule {x}" for x in named - set(language.RULES)]
