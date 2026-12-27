@@ -1,0 +1,23 @@
+// Sends ether on to a sink. The code has no lock and writes nothing before the payment.
+// It does not say that plain ether can come in at that time too.
+interface Sink {
+  payable deposit(): bool
+}
+
+contract Till {
+  endpoint Target using Sink
+  state sink: Target
+  state sent: uint256
+
+  constructor(sink_: Target) { sink = sink_ }
+
+  external view sink(): address { return sink }
+  external view sent(): uint256 { return sent }
+
+  external pass(amount: uint256) {
+    let done = call sink.deposit() value amount during (sink, sent, pass)
+    require done else "refused"
+  }
+
+  receive() {}
+}

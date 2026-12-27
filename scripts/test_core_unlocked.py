@@ -42,6 +42,8 @@ CASES = {
     "shows the right state if gas is low": ("lower-right", "till", "it is not proved that this path is impossible", str(MOST)),
     # No write shows here that the frame is not static. A static call can only send on nothing.
     "sends ether before any write": ("pass", "pass", None, None),
+    # Without a lock nothing can keep plain ether out during the call.
+    "does not say that plain ether can come in": ("pass", "pass-partly", r"Exec\.Offered", None),
     "sends another amount before any write": ("pass-free", "pass", "= amount", None),
     # A reason behind a call covers every way in which the call can fail.
     "gives a reason if the token fails": ("says", "says", None, None),

@@ -268,7 +268,7 @@ An address is a number, and so is an amount. A `bool` is compared with `true` or
 * confirms a transfer that it has not made, or
 * answers `false` where your `interface` declares no result. Then the contract does not see this answer, and the theorem does not either. Declare the `bool` and `require` it.
 
-What people pay each other outside of the contract does not count.
+What people pay each other outside of the contract does not count. Nor does ether that reaches the contract without a call, as a reward of a block or from `SELFDESTRUCT`. A contract that pays out all it has can hand such a gift to a group that is alone, and then the group's gain is above 0.
 
 **If you have the token's source, import it too and use `h.balanceChange`.** It compares real balances, so nothing can be missing. `h.gain` is for a token that you do not know.
 

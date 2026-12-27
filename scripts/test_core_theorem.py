@@ -3,7 +3,7 @@
     python3 -B scripts/test_core_theorem.py [PART]...
 
 The parts are honest, complete, library, empty, unclear, joined, apart, ready, small, late, functions, forged, silent, disguised, unreadable, missing, together,
-answers, narrow, itself, brought, conditions, stops, unseen, words, forms, families, window and packages. They do not depend on each other.
+answers, narrow, itself, arrivals, brought, conditions, stops, unseen, words, forms, families, window and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
 false statement as proved: with an axiom, without the kernel, with replaced machine code, with a forged report, and with a
@@ -1352,6 +1352,29 @@ def unlocked(root):
         need(row["holds"], f"{code}: {done}, {said}, {row}")
 
 
+PASSES = """contract Passes {
+  state seen: uint256
+  external pass(to: address, amount: uint256) { send(to, amount) during (receive) }
+  external look() { seen = self.balance }
+  receive() {}
+}
+"""
+
+
+def arrivals(root):
+    """Ether can come in while the contract pays, and also without any call, from a SELFDESTRUCT or as a reward of a block. No theorem can say that
+    this doesn't happen."""
+    write(root, {"Passes.hence": PASSES, "theorems/Ether.lean": "import Hence.Theory\nopen Hence.Core Spec\nhence_import Passes from \"../Passes.hence\"\n"
+        + "theorem nobody_pays_back (h : Life Passes.spec) : ∀ c ∈ h.calls, ∀ e ∈ c.inside, e.ctx.value = 0 := by sorry\n"
+        + "theorem no_gift (h : Life Passes.spec) (G : Group) : h.others G = [] → h.gain G ether ≤ 0 := by sorry\n"
+        + "theorem only_by_calls (h : Life Passes.spec) : (h.now.seen : Int) ≤ h.gain [] ether + (h.entries.map (fun e => (e.ctx.value : Int))).sum + h.creator.value := by sorry\n"})
+    code, found, said = run(root, search=30)
+    need(found and "theorems" in found, said)
+    rows = {r["name"]: r for r in found["theorems"]}
+    need(code == 3 and {n: r["status"] for n, r in rows.items()} == dict.fromkeys(("nobody_pays_back", "no_gift", "only_by_calls"), "false"), f"ether that comes in: {said}")
+    need("receive" in [c["method"] for c in rows["nobody_pays_back"]["counterexample"]["calls"]], f"a payment back: {rows['nobody_pays_back']}")
+
+
 def packages(root):
     """Down to the bytecode, only for the contract that the theorem is about."""
     package = built(root / "Count.hence", root / "Count")
@@ -1758,7 +1781,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, unlocked=unlocked, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, disguised=disguised, unreadable=unreadable, missing=missing, together=together, answers=answers, narrow=narrow, itself=itself, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed, seeming=seeming, parts=parts_of_a_table)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, unlocked=unlocked, arrivals=arrivals, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, disguised=disguised, unreadable=unreadable, missing=missing, together=together, answers=answers, narrow=narrow, itself=itself, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed, seeming=seeming, parts=parts_of_a_table)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.

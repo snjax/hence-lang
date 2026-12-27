@@ -423,7 +423,8 @@ theorem Entered.gain_split {token : Address} {A G H : Group} (parts : ∀ a, a �
 def Life.everybody (h : Life p) : Group :=
   (h.creator.sender :: h.entries.flatMap fun e => e.ctx.sender :: e.acts.flatMap fun x => x.request.parties x.reply).filter (· ≠ h.me)
 
-/-- What the contract has more at the end than before its creation: what came with the creation, and what all entries have moved. -/
+/-- What the contract has more because of its creation and of all entries. Ether that arrives without a call is not in it, for example from a
+    SELFDESTRUCT or as a reward of a block, so the contract can have more than this. -/
 def Life.own (h : Life p) (token : Address) : Int :=
   (if token = Spec.ether ∧ h.creator.sender ≠ h.me then (h.creator.value : Int) else 0) + (h.entries.map (Entered.own h.me token)).sum
 
