@@ -1293,8 +1293,8 @@ TICKETS = """contract Tickets {
   state count: UInt
   external sell(visitor: Visitor) {
     require count < 2^255
-    count += 1
     Ticket(count + 1).owner = caller
+    count += 1
     call visitor.ring() during (mark)
   }
   external mark() { Ticket(0).owner = caller }
@@ -1306,7 +1306,7 @@ TICKETS = """contract Tickets {
 def window(root):
     """Down to the bytecode of a contract that others can call while it waits. A second one numbers its records so that a number could be
     too large for a key, and then its storage does not say what they have done."""
-    stored = TICKETS.replace("count += 1", "let id = count + 1\n    count = id").replace("Ticket(count + 1)", "Ticket(id)").replace("count: UInt", "count: uint256").replace("Tickets", "Stored")
+    stored = TICKETS.replace("    count += 1\n", "").replace("Ticket(count + 1)", "let id = count + 1\n    count = id\n    Ticket(id)").replace("count: UInt", "count: uint256").replace("Tickets", "Stored")
     names = "OpenCounter", "Tickets", "Stored"
     write(root, {"OpenCounter.hence": (ROOT / "tests/core/small/OpenCounter.hence").read_text(), "Tickets.hence": TICKETS, "Stored.hence": stored,
                  "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in names)
