@@ -23,6 +23,7 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT)]
 import core
 import core_explain
 import core_solvers
+import core_unproved
 from backend.core import codegen, ir, upgrade
 
 CUBE = """contract Cube {
@@ -144,6 +145,11 @@ OPEN = dict(line=None, path="", assumptions=[], goal="open", reason="condition")
 
 
 class Apart(unittest.TestCase):
+    def test_replay_keeps_root_search_options(self):
+        pool = ROOT / "examples/core/ThreePool.hence"
+        self.assertEqual(core_unproved.options(pool), dict(clock=64, apart=True, estimates=False))
+        self.assertTrue(core_unproved.options(ROOT / "examples/fixed/Token.hence")["estimates"])
+
     def build(self, source, *answers, **options):
         """What comes out, the storage of each code that was to be proved, and what the user was told."""
         tried, answers, self.images = [], list(answers), []

@@ -21,7 +21,7 @@ CASES = {ROOT / c["source"]: c for m in MANIFEST["milestones"] for c in m["cases
 def options(source):
     """How the proof of SOURCE builds it. A source without a milestone has the defaults of the driver."""
     case = CASES.get(Path(source).resolve(), {})
-    return {"clock": case.get("clock"), "apart": case.get("apart", False)}
+    return {"clock": case.get("clock"), "apart": case.get("apart", False), "estimates": case.get("estimates", True)}
 
 
 def digest(code):

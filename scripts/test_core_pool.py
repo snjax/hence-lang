@@ -142,7 +142,7 @@ def build(path, callees=(), **other):
     """The contract with the options of its proof. OTHER replaces some of them."""
     out, _, chosen = PACKAGES.build(ROOT/path, [ROOT/p for p in callees], **other)
     spec = single.export(ROOT/path)
-    shown = [f"--clock {chosen['clock']}"]*bool(chosen["clock"])+["--apart"]*chosen["apart"]+["fields share a slot"]*core_unproved.shares(out)
+    shown = [f"--clock {chosen['clock']}"]*bool(chosen["clock"])+["--apart"]*chosen["apart"]+["--no-estimates"]*(not chosen["estimates"])+["fields share a slot"]*core_unproved.shares(out)
     print(f"{spec['name']}: {len(out.runtime):,} B, sha256 {core_unproved.digest(out.runtime)[:16]}{''.join(', '+x for x in shown)}")
     return spec, out
 
