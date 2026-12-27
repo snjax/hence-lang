@@ -1,35 +1,37 @@
 # Gas
 
-One transaction can get cheaper while another gets more expensive. The first table sums actual receipts for each contract. The second compares each successful call with its cheapest reference. The [3pool regression check](#3pool-regression-check) also measures the cost of reverts and a separate history dominated by trades and quotes.
+One transaction can get cheaper while another gets more expensive. The first table sums actual receipts for each contract. The second compares successful calls of the market and the pool with the cheapest reference for each call. The [3pool regression check](#3pool-regression-check) also measures the cost of reverts and a separate history dominated by trades and quotes.
 
 ## Verified packages
 
-The first two tables record beta.1. For the verified beta.2 pool and the same histories across compilers, see the [regression check](#3pool-regression-check).
+These are development builds after beta.2. The [regression check](#3pool-regression-check) compares the same 3pool workloads across versions.
 
 <!-- gas-table -->
 
 | History | Hence | solc | Solar | Lithe | Hence minus best |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Token, deployment | 197,685 | 250,536 | **192,005** | 197,144 | +5,680 (+3.0 %) |
-| Token, 47 calls | 1,449,044 | 1,424,089 | **1,415,066** | 1,417,661 | +33,978 (+2.4 %) |
-| Token, 47 calls, none of zero | **1,472,404** | 1,481,746 | 1,472,584 | 1,475,840 | −180 (−0.01 %) |
-| Allocation, deployment | 93,862 | 102,228 | **93,442** | 96,581 | +420 (+0.4 %) |
-| Allocation, 18 calls | **451,434** | 452,331 | 451,526 | 451,562 | −92 (−0.02 %) |
-| Uniswap V1 market, deployment | 1,335,469 | 1,180,329 | **752,034** | 1,055,681 | +583,435 (+77.6 %) |
-| Uniswap V1 market, 27 calls | 1,703,035 | 1,607,766 | **1,587,382** | 1,606,149 | +115,653 (+7.3 %) |
-| Uniswap V1 factory, deployment | 1,380,959 | – | – | – | – |
-| Uniswap V1 factory, 6 calls | 2,752,610 | – | – | – | – |
-| 3pool, deployment | 3,807,030 | 2,147,655 | **1,501,966** | 1,965,610 | +2,305,064 (+153.5 %) |
-| 3pool, 30 calls | 2,509,862 | 1,841,142 | **1,801,777** | 1,812,925 | +708,085 (+39.3 %) |
+| Token, deployment | **186,756** | 250,536 | 192,005 | 197,144 | −5,249 (−2.7 %) |
+| Token, 47 calls | **1,406,725** | 1,424,089 | 1,415,066 | 1,417,661 | −8,341 (−0.6 %) |
+| Token, 47 calls, none of zero | **1,470,597** | 1,481,746 | 1,472,584 | 1,475,840 | −1,987 (−0.1 %) |
+| Allocation, deployment | 96,153 | 100,056 | **91,714** | 94,415 | +4,439 (+4.8 %) |
+| Allocation, 18 calls | 420,019 | 409,781 | **408,786** | 414,987 | +11,233 (+2.7 %) |
+| Uniswap V1 market, deployment | 1,224,504 | 1,180,329 | **752,034** | 1,055,681 | +472,470 (+62.8 %) |
+| Uniswap V1 market, 27 calls | 1,624,853 | 1,607,766 | **1,587,382** | 1,606,149 | +37,471 (+2.4 %) |
+| Uniswap V1 factory, deployment | 1,350,672 | – | – | – | – |
+| Uniswap V1 factory, 6 calls | 2,540,020 | – | – | – | – |
+| 3pool, deployment | 2,124,408 | 2,147,655 | **1,501,966** | 1,965,610 | +622,442 (+41.4 %) |
+| 3pool, 30 calls | 1,922,701 | 1,796,778 | **1,759,730** | 1,812,925 | +162,971 (+9.3 %) |
+| 3pool, 39 calls, including refusals | 2,185,174 | 2,061,604 | **2,015,172** | 2,068,962 | +170,002 (+8.4 %) |
+| 3pool, 100 calls, busy | 7,401,629 | 7,094,343 | **6,987,372** | 7,247,956 | +414,257 (+5.9 %) |
 
-| Single calls | Hence is cheaper | Hence costs more | Largest gain in gas | Largest loss in gas |
+| Single calls | Hence is cheaper | Hence costs more | Largest gain | Largest loss |
 | --- | ---: | ---: | ---: | ---: |
-| Uniswap V1 market | 2 of 27 | 25 of 27 | −273 (−0.5 %) in `transfer approved shares` | +10,787 (+13.2 %) in `tokenToTokenSwapOutput` |
-| 3pool | 5 of 30 | 25 of 30 | −8,497 (−9.9 %) in `withdraw_admin_fees` | +52,629 (+58.5 %) in `add one coin` |
+| Uniswap V1 market | 3 of 27 | 24 of 27 | −238 (−0.4 %) in `transfer approved shares` | +4,394 (+5.7 %) in `tokenToExchangeSwapOutput` |
+| 3pool | 5 of 30 | 25 of 30 | −4,814 (−16.9 %) in `revert_transfer_ownership` | +44,266 (+143.0 %) in `ramp_A` |
 
-The factory has no reference. Its `createExchange` cost 1,337,545 gas, with the creation of the market. The frame of the factory used 124,070 of it, and its bound is 124,070.
+The factory has no reference. Its `createExchange` cost 1,231,250 gas, with the creation of the market. The frame of the factory used 124,034 of it, and its bound is 124,034.
 
-Measured at `533e1899a`. Every package was verified first, and no frame used more gas than its proved bound.
+Measured at `e2ef91fae`. Every package was verified first, and no frame used more gas than its proved bound.
 
 <!-- /gas-table -->
 
@@ -37,16 +39,19 @@ The lowest number of each row is in bold. For every number of a compiler we take
 
 ## 3pool regression check
 
-The beta.2 row uses the verified [ThreePool](../examples/core/ThreePool.hence) package with `--clock 64 --apart --no-estimates`. Its runtime is 9,874 bytes, down from 16,332 in beta.1. The intermediate build at `455ec36fe` supplied the initial budgets. That row measures an unverified image.
+The [ThreePool](../examples/core/ThreePool.hence) specification is unchanged from beta.2. Its release build used `--clock 64 --apart --no-estimates`. At `e2ef91fae` only `--clock 64` is needed. Fields share storage and the generated bytecode can start a search near an estimated root. The verifier still requires the exact integer optimum. The runtime shrank from 16,332 bytes in beta.1 to 9,874 in beta.2 and 9,361 here.
+
+The intermediate build at `455ec36fe` supplied the initial budgets. That row measures an unverified image.
 
 | Image | Deployment | 30 successful calls | All 39 calls | 100 calls, busy |
 | --- | ---: | ---: | ---: | ---: |
 | Hence 0.1.0-beta.1 | 3,807,030 | 2,509,862 | 2,822,111 | 10,127,121 |
 | Hence `455ec36fe` | 2,750,838 | 2,407,015 | 2,712,609 | 9,576,883 |
 | Hence 0.1.0-beta.2 | 2,299,171 | 2,315,957 | 2,614,363 | 8,921,065 |
+| Hence `e2ef91fae` | 2,124,408 | 1,922,701 | 2,185,174 | 7,401,629 |
 | Solar `gas/10000/tight` | 1,697,372 | 1,759,730 | 2,015,172 | 6,987,372 |
 
-The first two call columns overlap. The nine expected reverts cost 298,406 gas in beta.2. The busy history starts with a fresh pool and includes [90 quotes and trades](../bench/core/pool-busy.json) with amounts in raw coin units. Each row uses one image throughout. Solar's smallest deployment costs 1,501,966 gas with `size/1`. The `tight` variant was added after beta.1.
+The first two call columns overlap. The nine expected reverts cost 298,406 gas in beta.2 and 262,473 here. The busy history starts with a fresh pool and includes [90 quotes and trades](../bench/core/pool-busy.json) with amounts in raw coin units. Each row uses one image throughout. Solar's smallest deployment costs 1,501,966 gas with `size/1`. The `tight` variant was added after beta.1.
 
 Why leave alpha.3 out? Its rounding gives different results on 20 of the 48 extra quote checks. Even a difference of one unit can change later balances. These checks use an exact integer model and do not add transactions to the gas totals.
 
@@ -61,11 +66,11 @@ python3 -B bench/core_packages.py --build pool --check-gas --table
 
 The first command only compiles and measures. The second verifies the packages, checks the recorded histories and fails on any budget overrun. Both commands reject a difference in observed behavior against any reference. The release gas job reuses packages from the proof jobs. Only a full verified run can update the published table with `--write`.
 
-For a breakdown by instruction, run the diagnostic tool on the same histories. It reports differences in answers and keeps going, so only compare costs after checking the answers. These commands reproduce the baseline compiler options when run with a checkout of `455ec36fe` at `../baseline`.
+For a breakdown by instruction, run the diagnostic tool on the same histories. It reports differences in answers and keeps going, so only compare costs after checking the answers. Use the directory of a verified package in place of `$POOL`.
 
 ```sh unrun
-python3 -B bench/core_gas.py pool base=tree:../baseline,clock=64 best=references
-python3 -B bench/core_gas.py pool-busy base=tree:../baseline,clock=64 best=references
+python3 -B bench/core_gas.py pool "current=$POOL" best=references --detail
+python3 -B bench/core_gas.py pool-busy "current=$POOL" best=references --detail
 ```
 
 ## Finding redundant storage writes
@@ -76,6 +81,16 @@ python3 -B bench/core_gas.py pool-busy base=tree:../baseline,clock=64 best=refer
 * **Changes undone by return** counts value-changing writes to slots that finish at their initial value. A transfer to the sender can make two such writes and still reduce an allowance in a different slot.
 
 These counts identify candidates for optimization. A callback might observe an intermediate value, a static call might have to fail, or the extra branch might cost more than it saves.
+
+The following traces compare beta.2 with `e2ef91fae`. Counts include only instructions in the contract itself. Reads and writes include reverting calls. The last two columns classify writes in successful calls.
+
+| History | SLOAD | SSTORE | Same value | Changes undone by return |
+| --- | ---: | ---: | ---: | ---: |
+| Token, 47 calls | 73 → 55 | 55 → 38 | 17 → 0 | 8 → 8 |
+| 3pool, 39 calls | 238 → 204 | 77 → 53 | 11 → 4 | 0 → 0 |
+| 3pool, 100 calls | 1,203 → 924 | 242 → 159 | 4 → 0 | 0 → 0 |
+
+In 3pool an exchange updates both a reserve and the fees accrued in that coin. Both fields fit in one word. The compiler combines their writes when moving the second update preserves what every read sees, including when two keys coincide. In the busy history the cost of reads and writes fell by 1,278,100 gas before refunds. The total saving after refunds was 1,519,436 gas. In the shorter history, `donate_admin_fees` still rewrites two unchanged words and repeated calls to `commit_new_fee` and `commit_transfer_ownership` rewrite one each.
 
 ## Transfers of zero
 
@@ -93,24 +108,26 @@ In the current compiler a zero argument can bypass a storage update when simplif
 
 Of the 40,213 gas saved on the first history, 37,800 comes from fewer reads and 1,700 from fewer writes. A positive transfer to the sender still has to check the balance. A delegated transfer can also consume allowance even when both accounts are the same. An unconditional assignment such as `approve` may cost more if the compiler first loads the slot to compare values.
 
+Four transfers back to the sender still write the balance twice. A separate experiment checked address equality after the balance check. It saved 274 gas on a direct self-transfer and 266 on a delegated one, but added 36 gas to the usual transfer to an existing account, 44 to a partial spend and 9,728 to deployment. The default compiler omits this branch.
+
 Both histories agree with the alpha.3 token and with Solar `gas/10000/tag-skip` on the observed results. Alpha.3 spent 1,467,465 and 1,484,937 gas on the two histories respectively, and Solar spent 1,415,066 and 1,472,584. Deployment is separate.
 
 Run `python3 -B bench/core_packages.py --build token --table` to verify and measure the current token. To compare a built package with alpha.3 and see the storage costs, set `TOKEN` to the package directory and run the following in a checkout with the alpha.3 tag.
 
 ```sh unrun
-for history in token token-positive
+for workload in token token-positive
 do
-  python3 -B bench/core_gas.py "$history" "current=$TOKEN" \
+  python3 -B bench/core_gas.py "$workload" "current=$TOKEN" \
     alpha=git:v0.1.0-alpha.3:bench/results/token_compilers/alpha/creation.hex best=references --detail
 done
 ```
 
 ## Where Hence loses
 
-What you can do in a specification stands in [Specifications that cost little gas](little-gas.md). These are the losses of the compiler:
+[Specifications that cost little gas](little-gas.md) covers choices in the source. Three costs remain visible in the measurements.
 
-* **Values that never change.** At the revision of the tables, what the constructor sets, such as the token of a Uniswap market, lay in the storage. The references have it in the code. The first read in a call costs 2,100 gas. Now the compiler puts such fields [into the code](reference/state.md#constructor) too.
-* **Small values.** In beta.1 every field had a storage slot of its own. The references of 3pool keep several small values in one slot, so a call reads and writes fewer slots. The compiler now lets [small fields share a slot](reference/state.md#where-the-values-are-stored). The baseline above uses [`--apart`](cli.md#build-a-package), which disables sharing.
+* **Extra branches.** The shortcut for zero transfers adds a test even when an amount is positive.
+* **Small values.** The compiler can [pack several fields into a slot](reference/state.md#where-the-values-are-stored). Some references use narrower limits on time and can pack more into a single word. Use [`--apart`](cli.md#build-a-package) to measure the cost of separate slots.
 * **Long formulas.** Each round of a search for a root needs more instructions than in the references. The code also contains some large formulas several times, which makes the deployment of 3pool expensive.
 
 ## What is compared
