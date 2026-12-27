@@ -24,7 +24,7 @@ SINGLE = {"LICENSE", "lake-manifest.json", "lakefile.toml", "lean-toolchain", "r
           "Hence/Theory.lean"}
 # The command, and a tool that BETA.md describes. What they use of scripts/ belongs into the archive, the tools of our tests do not.
 TOOLS = "scripts/hence.py", "scripts/core_conditions.py"
-FOLDERS = "backend/core/", "examples/core/", "examples/auto/", "npm/licenses/", "Hence/Core/"
+FOLDERS = "backend/core/", "backend/lift/", "examples/core/", "examples/auto/", "npm/licenses/", "Hence/Core/"
 SITE = "python/lib/python3.12/site-packages/"
 # Z3 would look for its library in the folder of the caller first.
 MARK, OWN = b"_failures = []", b"_all_dirs = [_z3_lib_resource_path]\n"

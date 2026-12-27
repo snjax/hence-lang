@@ -28,10 +28,12 @@ export ELAN_TOOLCHAIN=invalid LEAN_PATH=/missing LEAN_SRC_PATH=/missing
 [[ $(hence --version) == "hence $version" ]]
 hence --help > help.txt
 grep -q 'hence build' help.txt
+hence import --help > import.txt
+grep -q -- '--prove' import.txt
 hence examples
 cp examples/auto/Allocation.hence original.hence
 if hence examples 2>error; then exit 1; fi
-grep -q 'File exists' error
+grep -q 'examples exists here' error
 cmp examples/auto/Allocation.hence original.hence
 
 # The last line is the report or the rejection.
