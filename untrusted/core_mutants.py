@@ -855,7 +855,7 @@ def run():
     with TemporaryDirectory(prefix="hence-mutants-") as tmp:
         package = Path(tmp) / "package"
         linked = [(path.resolve(), Path(tmp) / path.stem) for path in args.callee]
-        nothing = dict(example=None, methods=[], storage={})
+        nothing = dict(example=None, methods=[], storage={}, engraved={})
         # With --only there is no proof of the whole, and so no example in a report.
         with patch.object(core, "verify", lambda *_, **__: nothing) if args.only else nullcontext():
             for path, folder in linked:
