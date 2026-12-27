@@ -419,11 +419,45 @@ theorem W.floor_den (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) {w : W} {x
     rw [mask,Nat.and_comm]; exact and_floor (W.den_lt wf _)
   · contradiction
 
+/-- Follow aligned allocations back to a common root. Every mask discards at most 31 bytes.
+`floor` checks each addition for overflow before exposing the next root. -/
+def alignment (path : List Fact) (a : Option W) : Nat → W → Option (Nat × Nat)
+  | 0, _ => none
+  | k+1, w => match w.floor path with
+    | some (r,c) =>
+      if r = a then some (c,31) else
+      match r with
+      | some x => (alignment path a k x).map fun (p,q) => (p+c,q+31)
+      | none => none
+    | none => none
+
+theorem alignment_le (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) {a : Option W} {w : W} {k p q : Nat}
+    (h : alignment path a k w = some (p,q)) : rootDen ρ a + p ≤ w.den ρ + q := by
+  induction k generalizing w p q with
+  | zero => contradiction
+  | succ k ih =>
+    rw [alignment] at h
+    split at h
+    · next r c e =>
+      have step := W.floor_den wf holds e
+      change rootDen ρ r + c ≤ w.den ρ + 31 at step
+      split at h
+      · next same => subst r; cases h; exact step
+      split at h
+      · next x _ =>
+        simp only [Option.map_eq_some_iff] at h
+        obtain ⟨⟨u,v⟩, sub, eq⟩ := h
+        cases eq
+        have := ih sub
+        change x.den ρ + c ≤ w.den ρ + 31 at step
+        omega
+      · contradiction
+    · contradiction
 /-- `a + p ≤ b + q` for the pair `(p,q)`, where the intervals or the rounding of a length show it. -/
 def nearStart (path : List Fact) (a : Option W) (b : W) : Nat × Nat :=
   let far := (foot path (some b),peak path a)
-  match b.floor path with
-  | some (r,c) => if r = a ∧ foot path (some b) + 31 ≤ peak path a + c then (c,31) else far
+  match alignment path a 8 b with
+  | some (p,q) => if foot path (some b) + q ≤ peak path a + p then (p,q) else far
   | none => far
 
 /-- The pair that says more. -/
@@ -457,12 +491,9 @@ theorem nearStart_le (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) (a : Opti
   unfold nearStart
   dsimp only
   split
-  · next r c e =>
+  · next p q e =>
     split
-    · next same =>
-      have := W.floor_den wf holds e
-      unfold placeDen at this
-      rw [← same.1]; dsimp only at this ⊢; exact this
+    · exact alignment_le wf holds e
     · exact far
   · exact far
 

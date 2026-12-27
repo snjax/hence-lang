@@ -238,3 +238,25 @@ Calls through the identity precompile sometimes implement memory copies in old V
 For these copies the importer budgets the same 2,600 gas account access bound as `symEcho`,
 plus 15 gas and 3 per word. This conservative estimate covers a warm access too. It is a
 proof budget, not a measurement of transaction gas.
+
+### Aligned return buffers
+
+An imported method can place its next store after a reply of unknown length `n`. The
+memory checker follows up to eight word-alignment masks back to the same symbolic root.
+It proves each addition cannot wrap and charges up to 31 bytes lost per mask. For
+`A(x) = x & (2^256 - 32)` this proves
+`128 + A(63 + A(31 + n)) >= 160 + n`. The proof allows the next store immediately
+after the reply. It gives no permission to overwrite even the last byte of the reply.
+
+A separate condition concerns the upper limit on the free-memory pointer. The solc
+0.8.26 IR build of `Purse` with 200 optimizer runs checks this pointer at PC 266,
+before `RETURNDATACOPY` at PC 278. A callee paying for its own memory with less than
+2^64 gas has `n < 2^42` by `Sound.length_short`. But `Open.Called.others` permits
+a foreign reply of length 2^64 − 1 even when it could never pay for this much memory.
+Then the pointer exceeds the limit and the bytecode reverts with `Panic(65)`.
+The importer leaves the proof open. Shortening every reply in a range hint would
+exclude a case covered by `Open.Guarantee`.
+
+Run `lake env lean tests/CoreLength.lean` for the non-overlap tests, the paid-memory
+bound and a witness in the open model. To compare compiler builds, run
+`python3 scripts/test_core_import.py --all --prove 'Purse/'` and inspect each verdict.

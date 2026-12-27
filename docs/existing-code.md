@@ -160,6 +160,24 @@ A proxy is a contract of its own, and the certificate of the code behind it alon
 | `string` and `String[n]` | `String[n]`, where `n` is the greatest length that the code takes. The draft finds it, and reads the copying loops of any compiler by comparing the bytes for several lengths. An argument of the constructor without a limit gets `String[49152]`, because no creation is longer |
 | Changes before a call | The same order. The proof compares what a reentrant call sees |
 
+## When the compiler changes the proof
+
+The `Purse` test contract lets a user withdraw ether with `take(amount)`. We imported
+47 builds and checked each against its own generated draft.
+
+| Compiler | Verified | Where the other builds stop |
+| --- | ---: | --- |
+| solc, legacy pipeline | 27 of 27 | |
+| Vyper | 8 of 10 | Both Vyper 0.3.7 builds leave `take` unfinished |
+| solc, IR pipeline | 0 of 10 | One open condition on the reason for a revert |
+
+The IR drafts say `send(caller, amount) during any else "refused"`. The bytecode
+checks how much room the reply needs **before** copying it. For a reply
+near 2^64 bytes the code can revert with `Panic(65)` instead of `"refused"`.
+The model of a foreign contract allows that reply even though an EVM contract
+could not afford the memory. Passing the comparison on ordinary calls cannot
+settle this case. Check `proof.open` before relying on a draft.
+
 ## What has no words yet
 
 - answers of other contracts that are too short or too large for their type, which solc 0.4 and Vyper 0.2 accept
