@@ -225,7 +225,7 @@ Keep the [alpha replay](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/
 
 ## Continuous checks
 
-The [GitHub Actions workflow](../.github/workflows/beta.yml) runs the five jobs below on pull requests and pushes to main. Select **Run workflow** for a candidate. This adds `stable`, `gas`, `protocols`, `holdouts` and `properties`. The last three download the same npm archive and validate its build report before installation. A final job checks all ten reports and uploads `summary.json` only on success. A timeout leaves the candidate unqualified.
+The legacy workflow ran five jobs on pull requests and pushes to main. A manual candidate run added `stable`, `gas`, `protocols`, `holdouts` and `properties`. The last three shared an npm archive. A final job checked all ten reports. See the [current release procedure](../BETA.md) for local checks.
 
 Reproduce a job in a clean Linux x86-64 checkout with Elan, Python 3.12 and the solver wheels from `requirements-solvers.txt`. The npm jobs need Node.js 22 and use the bundled solvers. The Cancun job installs the pinned Anvil and solc binaries and verifies their digests.
 

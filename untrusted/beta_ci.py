@@ -19,9 +19,8 @@ TOOLS = (*PY, "bench/toolchain.py")
 ANVIL = (*TOOLS, "--only", "anvil")
 CAST = (*ANVIL, "--only", "cast")
 ANVIL_INSTALLERS = (ANVIL, CAST, TOOLS)
-# GitHub ends a job after six hours. These milestones have several jobs. One builds and proves the packages of the milestone,
-# the others wait for it and divide the checks. `summary` accepts them only together. The numbers are a guess until each has
-# run on GitHub.
+# One worker proves each set of packages. Others share the checks against those packages.
+# The summary requires all parts and verifies the package digests.
 PARTS = {"slice": 4, "three-pool": 8, "uniswap-v1": 6}
 # The gas job takes these workloads from the same build as the parts.
 MEASURED = {"three-pool": ("pool",), "uniswap-v1": ("exchange", "factory")}
@@ -44,9 +43,8 @@ WAIT = {*(job for job, (name, *_) in CORE.items() if name in PARTS), "core-gas"}
 INSTALLED = {"round"}
 FIRST = "core-first-1", "core-first-2", "core-first-3"
 SMALL = "core-small-1", "core-small-2"
-# Every push runs these and the ready Core milestones. Of a divided one it runs the second part, since the first has only the
-# complete proofs of the long contracts. A release candidate runs all suites, and a nightly run those that can pass today.
-PUSH = (*(job for job, (name, *_) in {**MADE, **CORE}.items()
+# The default list skips the slow first part of divided milestones. Only --candidate lists every suite.
+DEFAULT = (*(job for job, (name, *_) in {**MADE, **CORE}.items()
           if READY[name] and name not in RELEASE and (name not in PARTS or job.endswith(("-packages", "-2")))),
         "core-first", *FIRST, "core-library", *SMALL, "core-formulas", "core-faults",
         "core-shared", "core-ether", "core-docs", "core-backend", "core-chain", "core-corpus", "spec-properties", "spec-upgrades")
@@ -198,10 +196,10 @@ SUITES = {
     "core-shared": [ENGINE, (*PY, "scripts/test_core_shared.py")],
     # What a source promises about its own ether, with wrong bytecode and wrong sources that must not verify.
     "core-ether": [ENGINE, (*PY, "tests/core/ether/test_ether.py")],
-    # Two builds of a source give the same bytes. All sources take more than four processor hours, so a push does not wait for it.
+    # Two builds of a source give the same bytes. All sources take more than four processor hours.
     "core-repeat": [ENGINE, (*PY, "scripts/test_core_repeat.py")],
     # Every example in the documentation, read and compiled, and every message and command that it explains. The proofs and the
-    # commands on the pages take eleven minutes, so a push does not wait for them.
+    # commands on the pages take eleven minutes.
     "core-docs": [ENGINE, (*PY, "scripts/test_core_docs.py"), (*PY, "scripts/test_core_gas_page.py"), (*PY, "scripts/test_core_messages.py"),
                   (*PY, "scripts/test_core_cli.py")],
     "core-docs-proofs": [ENGINE, CAST, (*PY, "scripts/test_core_docs.py", "--prove", "--proofs", "2")],
@@ -216,7 +214,7 @@ SUITES = {
         (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "1200"),
     ],
     # Contracts written from the guide alone. Each has to do what is stored, also those that do not verify yet. These can use
-    # their whole time limit, so a push does not run them. The longest that verifies, BasketSwap, took 15 minutes with four
+    # their whole time limit. The longest that verifies, BasketSwap, took 15 minutes with four
     # threads of our machine, and here each source has two. A verified one that runs out of time fails the job.
     **{f"core-unseen-{k}": [ENGINE, (*PY, "untrusted/core_unseen.py", "--jobs", "2", "--seconds", "5400", "--part", f"{k}/2")] for k in (1, 2)},
     "spec-properties": [
@@ -224,10 +222,10 @@ SUITES = {
         (*PY, "tests/core/spec/test_properties.py"),
         (*PY, "tests/core/spec/test_claims.py", "--stored"),
     ],
-    # Every invariant of the examples as a property. This takes long, so a push does not run it.
+    # Every invariant of the examples as a property.
     "spec-claims": [ENGINE, (*PY, "tests/core/spec/test_claims.py")],
     # Which reasons to revert a report of the whole 3pool lists. This needs only the source, so it says that a proof got lost
-    # also while the contract does not verify. It takes long, so a push does not run it.
+    # also while the contract does not verify.
     "core-reasons": [ENGINE, (*PY, "untrusted/core_reasons.py", "examples/core/ThreePool.hence", "--clock", "64")],
     "spec-upgrades": [ENGINE, (*PY, "tests/core/spec/test_upgrades.py")],
     # The compiler of the Core engine is not trusted. These runs find its mistakes before the checker does.
@@ -411,9 +409,9 @@ def reconcile(paths, current):
 
 
 def jobs(candidate=False, nightly=False):
-    """Matrices for the workflow. The archive has its own job, which the installed checks wait for. A nightly run has all
+    """Suite groups by dependency. The archive has its own job, which the installed checks wait for. The --nightly list has all
     suites of a release candidate but those of the milestones that are not ready, which would only fail, and of RELEASE."""
-    checks = [s for s in SUITES if s not in INSTALLED and s != "archive"] if candidate or nightly else PUSH
+    checks = [s for s in SUITES if s not in INSTALLED and s != "archive"] if candidate or nightly else DEFAULT
     if nightly:
         names = {s: name for s, (name, *_) in (MADE | CORE).items()}
         checks = [s for s in checks if s not in names or READY[names[s]] and names[s] not in RELEASE]

@@ -4,7 +4,6 @@ import gzip
 import hashlib
 import json
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -212,7 +211,7 @@ class Evidence(unittest.TestCase):
             n, stock = beta_ci.PARTS.get(name), ("--packages", f"dist/packages/{name}")
             self.assertEqual(parts, [("--build", *stock), *(("--part", f"{k}/{n}", *stock) for k in range(1, n + 1))] if n else [()])
 
-    def test_core_library_runs_on_every_push(self):
+    def test_default_checks_include_the_core_library(self):
         self.assertLessEqual({"core-library", *beta_ci.SMALL, "core-formulas", "core-faults", "core-backend"}, set(beta_ci.jobs(False)["checks"]))
         # The first stage builds the modules that the others import.
         stages = [row[-1] for row in beta_ci.SUITES["core-library"]]
@@ -253,7 +252,7 @@ class Evidence(unittest.TestCase):
                     found.append(f"{path}:{call.lineno}")
         self.assertEqual(found, [])
 
-    def test_the_corpus_belongs_to_every_push(self):
+    def test_default_checks_include_the_corpus(self):
         self.assertLessEqual({"core-corpus", "spec-properties", "spec-upgrades"}, set(beta_ci.jobs(False)["checks"]))
         self.assertGreater(len(core_corpus.CORPUS), 80)
 
@@ -291,7 +290,7 @@ class Evidence(unittest.TestCase):
         for some in beta_ci.jobs(), beta_ci.jobs(nightly=True):
             for kind in every:
                 self.assertLessEqual(set(some[kind]), set(every[kind]))
-                # GitHub refuses a matrix without an entry. Pushes have no job for installed checks.
+                # GitHub refuses a matrix without an entry. The default list skips installed checks.
                 self.assertTrue(some[kind] or kind == "installed")
             # Every check that takes packages waits for the jobs that make them.
             made = {f"dist/packages/{beta_ci.MADE[x][0]}" for x in some["packages"]}
@@ -323,63 +322,32 @@ class Evidence(unittest.TestCase):
         self.assertEqual(workflow.count("fail-fast: false"), workflow.count("matrix:"))
 
     def test_three_pool_runs_for_a_release_only(self):
-        """Also when it is ready. Its complete proof would take hours of every push."""
+        """Also when it is ready. The complete proof takes hours."""
         ready = subprocess.run([sys.executable, "-B", "-c", "import json, pathlib, sys; read = pathlib.Path.read_text\n"
                                 "def all_ready(path):\n    text = read(path)\n    return text.replace('\"ready\": false', '\"ready\": true') if path.name == 'milestones.json' else text\n"
                                 "pathlib.Path.read_text = all_ready\nimport beta_ci\n"
                                 "print(json.dumps([beta_ci.READY, beta_ci.jobs(), beta_ci.jobs(nightly=True), beta_ci.jobs(True)]))"],
                                cwd=beta_ci.ROOT / "untrusted", capture_output=True, text=True, check=True).stdout
-        ready, push, night, every = json.loads(ready)
+        ready, default, night, every = json.loads(ready)
         self.assertTrue(all(ready.values()))
         found = lambda jobs: [job for kind in jobs.values() for job in kind if "three-pool" in job or job == "core-gas"]
-        self.assertEqual((found(push), found(night), len(found(every))), ([], [], 2 + beta_ci.PARTS["three-pool"]))
-        # The jobs of a push that divide the paths of all long contracts leave out this one.
+        self.assertEqual((found(default), found(night), len(found(every))), ([], [], 2 + beta_ci.PARTS["three-pool"]))
+        # The default list leaves out this long proof.
         for job in beta_ci.FIRST:
             self.assertEqual(beta_ci.SUITES[job][-1][-2:], ("--without", "three-pool"))
-        # The first part of a milestone has nothing but the long proofs, and a push leaves them to the nightly run.
-        self.assertEqual({job for job in push["parts"] if not job.endswith("-2")}, set())
+        # The first part of a milestone has nothing but the long proofs, so the default list skips it.
+        self.assertEqual({job for job in default["parts"] if not job.endswith("-2")}, set())
         self.assertIn("core-slice-1", night["parts"])
 
-    def cache(self, workflow, setup):
-        """Checks that only a push and a pull request can start with a stored engine, and returns the key."""
-        self.assertNotRegex(setup, r"(?i)\bcache\b")
-        steps = re.split(r"^ +- ", workflow, flags=re.M)
-        step, = (x for x in steps if re.search(r"(?i)uses:.*cache|\bcache:|restore-keys", x))
-        found = re.fullmatch(r"if: github\.event_name == 'push' \|\| github\.event_name == 'pull_request'\n +uses: actions/cache@v\d+\n +with:\n +path: \.lake/build\n +key: (.*)\n(?: +#.*\n)*", step)
-        self.assertIsNotNone(found, step)
-        return found[1]
-
-    def test_no_candidate_takes_the_engine_from_a_cache(self):
+    def test_candidate_only_runs_on_request_and_builds_from_source(self):
         workflow = (beta_ci.ROOT / ".github/workflows/beta.yml").read_text()
         setup = (beta_ci.ROOT / ".github/actions/beta-setup/action.yml").read_text()
-        key = self.cache(workflow, setup)
-        # The key covers everything that Lake and core_native.py read.
-        named = re.fullmatch(r"engine-ubuntu-24\.04-\$\{\{ hashFiles\((.*)\) \}\}", key)[1]
-        named = [x.strip("' ") for x in named.split(",")]
-        for path in "Hence.lean", "lakefile.toml", "lake-manifest.json", "lean-toolchain", "scripts/core_native.py":
-            self.assertIn(path, named)
-            self.assertTrue((beta_ci.ROOT / path).is_file())
-        self.assertIn("Hence/**", named)
+        self.assertEqual(workflow.split("\non:\n", 1)[1].split("\npermissions:", 1)[0].strip(), "workflow_dispatch:")
+        self.assertIn('python3 -B untrusted/beta_ci.py jobs --candidate >> "$GITHUB_OUTPUT"', workflow)
+        self.assertNotRegex(workflow + setup, r"(?i)uses:.*cache|\bcache:|restore-keys")
+        self.assertEqual(workflow.count("      - run: python3 -B scripts/core_native.py\n"), 1)
         for file in (beta_ci.ROOT / "Hence/Core").rglob("*.lean"):
             self.assertNotIn("include_str", file.read_text(), file)
-        # The check above notices each way in which a release candidate could get a stored engine.
-        only = "if: github.event_name == 'push' || github.event_name == 'pull_request'\n"
-        self.assertEqual(workflow.count(only), 1)
-        native = "      - run: python3 -B scripts/core_native.py\n"
-        self.assertEqual(workflow.count(native), 1)
-        restore = "      - uses: actions/cache/restore@v6\n        with:\n          path: .lake/build\n          key: any\n"
-        for name, text, action in (
-                ("a candidate too", workflow.replace(only, only[:-1] + " || github.event_name == 'workflow_dispatch'\n"), setup),
-                ("the nightly run beside them", workflow.replace(only, only[:-1] + " || github.event_name == 'schedule'\n"), setup),
-                ("the nightly run too", workflow.replace(only, "if: github.event_name != 'workflow_dispatch'\n"), setup),
-                ("always", workflow.replace("- " + only + " " * 8, "- "), setup),
-                ("a second step", workflow.replace(native, restore + native), setup),
-                ("a similar key", re.sub(r"( +)(key: engine.*\n)", r"\1\2\1restore-keys: engine-\n", workflow), setup),
-                ("in the setup of all jobs", workflow, setup + "    - uses: actions/cache@v6\n")):
-            with self.subTest(name):
-                self.assertNotEqual((text, action), (workflow, setup))
-                with self.assertRaises((AssertionError, ValueError)):
-                    self.cache(text, action)
 
     def test_archive_replacement(self):
         with TemporaryDirectory() as tmp:

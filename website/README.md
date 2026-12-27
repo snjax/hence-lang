@@ -35,7 +35,7 @@ The header reads the version from [package.json](../package.json) and links to t
 
 The workflow builds the [npm CLI](../npm/README.md) and tests an offline installation before adding it to the site. To preview the same download locally, run `npm run bundle` in a Git checkout and then `python3 website/build.py --with-cli`. This adds the package and its SHA-256 checksum under `downloads/` and includes the complete installation command in the first guide. A plain site build skips packaging and shows instructions for installing from Git or a local archive.
 
-Under **Settings → Pages → Build and deployment → Source**, select **GitHub Actions**. The [workflow](../.github/workflows/pages.yml) tests pull requests and publishes from `main` on push or manual dispatch. It reads the Pages URL, including the repository prefix or custom domain, and uploads only `dist/site/`.
+Under **Settings → Pages → Build and deployment → Source**, select **GitHub Actions**. The [workflow](../.github/workflows/pages.yml) publishes from `main` on push or manual dispatch. It reads the Pages URL, including the repository prefix or custom domain, and uploads only `dist/site/`.
 
 To reproduce the workflow's commit-specific source links locally, set `--repository` to the HTTPS repository URL and `--revision` to the output of `git rev-parse HEAD`. With a repository URL, source archive links point to that revision. Local builds copy linked source files as text and include a source archive from Git HEAD. Commit changes before distributing a local preview.
 

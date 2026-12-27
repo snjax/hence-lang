@@ -3,7 +3,6 @@ name: Hence website
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -32,7 +31,6 @@ jobs:
           npm install --global --prefix "$RUNNER_TEMP/hence" --offline --ignore-scripts ./dist/hence-lang-cli-*.tgz
           "$RUNNER_TEMP/hence/bin/hence" --help
       - id: pages
-        if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
       - name: Build and check the site
         env:
@@ -49,13 +47,12 @@ jobs:
           cd dist/site/downloads/*/
           sha256sum --check *.tgz.sha256
       - uses: actions/upload-pages-artifact@v4
-        if: github.event_name != 'pull_request'
         with:
           path: dist/site
 
   deploy:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     permissions:
       pages: write
       id-token: write
