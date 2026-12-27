@@ -171,7 +171,9 @@ def main():
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1), metavar="N", help="default: %(default)s")
     args = parser.parse_args()
     if not args.only:
-        names = sorted(".".join(p.relative_to(ROOT).with_suffix("").parts) for p in (ROOT / "Hence/Core").rglob("*.lean"))
+        # Entry modules such as Hence.Theory can live outside the Core tree.
+        names = sorted(set(ROOTS) | {".".join(p.relative_to(ROOT).with_suffix("").parts)
+                                     for p in (ROOT / "Hence/Core").rglob("*.lean")})
         if code := subprocess.run(["lake", "build", *names], cwd=ROOT).returncode:
             return code
     if path := current():

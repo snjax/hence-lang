@@ -29,6 +29,18 @@ class Library(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ, {"TRACE": str(self.root / "loaded")}))
         os.environ.pop(native.SWITCH, None)
 
+    def test_clean_build_includes_every_entry_module(self):
+        # Looking at .lake would let a previous theorem check hide a missing build target.
+        with mock.patch.object(native, "ROOT", self.root), mock.patch.object(native, "ROOTS", ("Hence.Theory",)):
+            folder = self.root / "Hence/Core"
+            folder.mkdir(parents=True)
+            (folder / "One.lean").touch()
+            (folder.parent / "Theory.lean").touch()
+            with mock.patch.object(sys, "argv", ["core_native.py"]), mock.patch.object(subprocess, "run") as run:
+                run.return_value.returncode = 1
+                self.assertEqual(native.main(), 1)
+                run.assert_called_once_with(["lake", "build", "Hence.Core.One", "Hence.Theory"], cwd=self.root)
+
     def engine(self):
         """A copy of two small modules in place of the engine."""
         self.enterContext(mock.patch.object(native, "CODE", self.root / "ir"))

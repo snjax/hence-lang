@@ -1666,6 +1666,18 @@ def limits(rows, supplied=False):
 
 def main(argv=None, command=None):
     """`command` is the name of the installed command that runs this program for a user."""
+    # A later invocation in the same process must get its own time budget,
+    # including when this command exits early or an inner check times out.
+    global minutes
+    previous = core.deadline, core.core_stop.late, minutes
+    try:
+        core.deadline, core.core_stop.late = None, False
+        return _main(argv, command)
+    finally:
+        core.deadline, core.core_stop.late, minutes = previous
+
+
+def _main(argv, command):
     name = command or "core_theorem"
     parser = argparse.ArgumentParser(prog=command and f"{command} theorem", description=__doc__ if command is None else ABOUT,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)

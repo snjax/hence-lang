@@ -256,8 +256,10 @@ def silent(root):
 
     def said(folder, *more):
         out = io.StringIO()
+        before = core.deadline, core.core_stop.late, core_theorem.minutes
         with redirect_stdout(out), redirect_stderr(io.StringIO()):
             code = core_theorem.main(["--json", "--jobs", "1", "--search", "2", *more, str(folder)])
+        need(before == (core.deadline, core.core_stop.late, core_theorem.minutes), "the deadline escaped the command")
         return code, {r["name"]: r for r in json.loads(out.getvalue())["theorems"]}
 
     def not_proved(what, change, missing=None, names=("kept", "gained"), *more):

@@ -553,7 +553,8 @@ def pots(node, pot, calls):
     size = interp.encode(math.isqrt((10**25+7)*(10**29+3)))
     row = {"to": chain.address(a), "data": "0x"+chain.calldata("sizeOf()").hex()}
     top = w.pair.limit(a, chain.calldata("sizeOf()"))
-    for gas in range(21100, top+1, 41):
+    # The first successful call can be exactly at the bound, between samples.
+    for gas in (*range(21100, top, 41), top):
         try:
             out = node.rpc("eth_call", {**row, "gas": hex(gas)}, "latest")
         except RuntimeError as e:
@@ -564,9 +565,10 @@ def pots(node, pot, calls):
         fails = isinstance(out, chain.Reverted)
         assert fails and not out.data or not fails and bytes.fromhex(out[2:]) == size, f"with {gas} gas: {out}"
         assert not any(inner) or fails, f"with {gas} gas the library fails and the method does not"
+        if gas == top:
+            assert not fails and inner == [None], (gas, out, inner)
         seen.add(("fails" if fails else "answers", len(inner), any(inner)))
     assert {("fails", 1, True), ("answers", 1, False)} <= seen, seen
-    assert not isinstance(node.rpc("eth_call", {**row, "gas": hex(top)}, "latest"), chain.Reverted)
     print("  a library that runs out of gas takes the whole call with it")
     # A constructor keeps the mathematics that it needs. No library has to be there yet.
     root = build("tests/core/small/SharedRoot.hence")
