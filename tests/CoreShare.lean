@@ -303,16 +303,16 @@ theorem one_coin_worth {lp A₀ : Nat} (a : Pool.State) (c xs) (b : Pool.State) 
   have low := ‹Pool.level.le _ _ _ _ before›
   -- The source computes two balances with the name `y`. This is the first one, without the fees.
   obtain ⟨y,high,p,k⟩ : ∃ y, Pool.level.ge (if 0 = i then y else «x[0]») (if 1 = i then y else «x[1]») (if 2 = i then y else «x[2]») _ after ∧
-      paid ≤ ((if y < if i = 0 then «x[0]» else if i = 1 then «x[1]» else «x[2]» then (if i = 0 then «x[0]» else if i = 1 then «x[1]» else «x[2]») - y else 0) / if i = 0 then 1 else 1000000000000) ∧
-      kept = (((if y < if i = 0 then «x[0]» else if i = 1 then «x[1]» else «x[2]» then (if i = 0 then «x[0]» else if i = 1 then «x[1]» else «x[2]») - y else 0) / if i = 0 then 1 else 1000000000000) - paid) * a.adminShare / 10000000000 :=
-    ⟨_,‹Pool.level.ge (if 0 = i then _ else «x[0]») _ _ _ after›,‹paid ≤ _ / _›,‹kept = _›⟩
+      paidOut ≤ ((if y < if i = 0 then «x[0]» else if i = 1 then «x[1]» else «x[2]» then (if i = 0 then «x[0]» else if i = 1 then «x[1]» else «x[2]») - y else 0) / if i = 0 then 1 else 1000000000000) ∧
+      kept = (((if y < if i = 0 then «x[0]» else if i = 1 then «x[1]» else «x[2]» then (if i = 0 then «x[0]» else if i = 1 then «x[1]» else «x[2]») - y else 0) / if i = 0 then 1 else 1000000000000) - paidOut) * a.adminShare / 10000000000 :=
+    ⟨_,‹Pool.level.ge (if 0 = i then _ else «x[0]») _ _ _ after›,‹paidOut ≤ _ / _›,‹kept = _›⟩
   have q := ‹_ = n ∧ _›
   have sup := q.1
   have enough := ‹before * _ ≤ after * _›
   rw [sup] at enough
   have x0 := ‹«x[0]» = _›; have x1 := ‹«x[1]» = _›; have x2 := ‹«x[2]» = _›
   have less : n' = n - burned := by omega
-  have key : paid + kept = 0 ∨ ge A (bal b) after := by
+  have key : paidOut + kept = 0 ∨ ge A (bal b) after := by
     have i3 : i = 0 ∨ i = 1 ∨ i = 2 := by omega
     have n0 := new 0; have n1 := new 1; have n2 := new 2
     clear new
