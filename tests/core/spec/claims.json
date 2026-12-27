@@ -162,6 +162,18 @@
   "5 refuted",
   "6 refuted"
  ],
+ "examples/books/FeeVault.hence": [
+  "20 proved",
+  "21 proved",
+  "23 proved"
+ ],
+ "examples/books/Split.hence": [
+  "10 proved",
+  "11 proved",
+  "13 proved",
+  "13 proved",
+  "13 proved"
+ ],
  "examples/cells/Pair.hence": [
   "4 proved"
  ],
@@ -294,7 +306,7 @@
  ],
  "examples/patterns/Escrow.hence": [
   "12 proved",
-  "14 proved"
+  "16 proved"
  ],
  "examples/patterns/FallingPrice.hence": [
   "22 proved",

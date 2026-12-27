@@ -328,7 +328,25 @@ contract Splitter {
 
 Nothing is lost by rounding. What is too little for a whole wei stays in the contract and counts at the next time.
 
-`taken[k] += amount` is the only protection against taking twice, and no rule of this contract guards it. So read this line yourself.
+`taken[k] += amount` is the only protection against taking twice. No rule of this contract guards it, because nothing says how much has come in. [Split](../examples/books/Split.hence) writes that down, and there a rule does:
+
+```hence from=examples/books/Split.hence
+  // What has not been taken yet is here.
+  invariant income - sum k in Partner { taken[k] } <= self.balance
+  …
+  receive() {
+    income += paid
+    emit Income(caller, paid)
+  }
+```
+
+Take `taken[k] += amount` out of `Split`, and the build says that [the call can leave less ether than it owes](reference/invariants.md#the-ether-that-the-contract-owes). A [theorem](checking/theorems.md) in the same folder says it for whole histories: a group that is alone gets no more than the books say.
+
+The counter has a price:
+
+- **A payment costs more.** Each one writes the field `income`. In a test this made a transaction of 21,134 gas one of 27,568.
+- **Some contracts cannot pay in.** `transfer` and `send` of Solidity pass on only 2,300 gas, which is not enough for that write, so such a payment fails. The splitter above accepts it.
+- **Ether that arrives without a call is not counted,** so nobody gets it.
 
 ## An escrow
 
@@ -345,6 +363,8 @@ contract Escrow {
   state count: uint256
   state held: UInt
   invariant sum(Deal.amount) == held
+  // The ether of all open deals is here.
+  invariant held <= self.balance
   // Nobody has written into the deals that do not exist yet.
   invariant each d: Deal, count > d || d.amount == 0
 
@@ -396,5 +416,6 @@ contract Escrow {
 ```
 
 - **The rule `sum(Deal.amount) == held`** says that all open deals together are what the contract has to keep.
+- **The rule `held <= self.balance`** says that the contract has this ether. It costs no gas, because no code computes it.
 - **`amount` is also the state of the deal.** Zero means that nothing is left to pay, so a second field for "open" could only contradict it.
 - **After the deadline the buyer decides alone.** The seller who has delivered should ask for the release before. If you want it the other way round, exchange the two in `takeBack`.

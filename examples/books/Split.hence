@@ -1,0 +1,48 @@
+// Ether that arrives here belongs to three partners in fixed parts. Anybody can have a partner paid at any time.
+contract Split {
+  enum Partner { first, second, third }
+
+  state account: address[Partner]
+  state weight, taken: uint256[Partner]
+  // All weights together, and all ether that ever came through `receive`.
+  state weights, income: uint256
+
+  invariant weights == sum k in Partner { weight[k] }
+  invariant weights > 0
+  // Nobody has had more than the own part.
+  invariant each k in Partner { taken[k] * weights <= income * weight[k] }
+  // What has not been taken yet is here.
+  invariant income - sum k in Partner { taken[k] } <= self.balance
+
+  event Income(address, UInt)
+  event Paid(Partner, UInt)
+
+  constructor(accounts: address[Partner], parts: uint256[Partner]) {
+    let all = parts[first] + parts[second] + parts[third]
+    require all > 0 else "no parts"
+    account = accounts
+    weight = parts
+    weights = all
+  }
+
+  receive() {
+    income += paid
+    emit Income(caller, paid)
+  }
+
+  external pay(k: Partner) {
+    let part = max ? { part * weights <= income * weight[k] }
+    let amount = part - taken[k]
+    require amount > 0 else "nothing yet"
+    taken[k] += amount
+    send(account[k], amount)
+    emit Paid(k, amount)
+    return amount
+  }
+
+  abi {
+    view account, weight, taken, income
+    event Income(indexed address, uint256)
+    event Paid(indexed uint256, uint256)
+  }
+}

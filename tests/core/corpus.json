@@ -66,6 +66,8 @@
  "examples/auto/incidents/Exercise.hence": "proved",
  "examples/auto/incidents/ShareBurn.hence": "proved",
  "examples/auto/incidents/Solvency.hence": "proved",
+ "examples/books/FeeVault.hence": "proved",
+ "examples/books/Split.hence": "proved",
  "examples/cells/CheckedSum.hence": "proved",
  "examples/cells/Pair.hence": "proved",
  "examples/cells/Sample.hence": "proved",
