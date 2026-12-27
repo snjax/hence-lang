@@ -4,7 +4,7 @@
     python3 -B bench/core_gas.py pool new=FILE.hex alpha=git:v0.1.0-alpha.3:bench/results/three_pool/pool.creation.hex
     python3 -B bench/core_gas.py examples/auto/Treasury.hence now=tree:. old=DIR
     python3 -B bench/core_gas.py examples/auto now=tree:. before=tree:../other
-    python3 -B bench/core_gas.py pool now=tree:.,packing=true plain=tree:.
+    python3 -B bench/core_gas.py token now=tree:. --detail --out token.json
 
 The first argument is a workload: pool, pool-busy (nearly only quotes and trades), exchange, token, token-positive, allocation, or the path of a specification that
 calls no other contract. The last kind gets a history that is searched with the first image and then played by all.
@@ -134,10 +134,57 @@ def after_address(op, stack):
     return "created" if op.startswith("CREATE") else None
 
 
-def look(rpc, receipt, target, own, data):
+def unchanged(rpc, receipt, target, steps):
+    """Classify successful top-level stores in the single-transaction blocks of the local benchmark.
+
+    Stop if a nested frame could also have written the target. Its writes
+    may have reverted, even when the outer call succeeded.
+    """
+    if receipt["status"] != "0x1" or int(receipt.get("transactionIndex", "0x0"), 16):
+        return None
+    addresses = [target.lower()]
+    updates = defaultdict(list)
+    for i, step in enumerate(steps):
+        depth = step["depth"] - steps[0]["depth"]
+        del addresses[depth+1:]
+        if depth == len(addresses):
+            call = steps[i-1]
+            if call["op"] in ("CALL", "STATICCALL"):
+                addresses.append(after_address(call["op"], call["stack"]))
+            elif call["op"].startswith("CREATE"):
+                addresses.append("created")
+            else:  # DELEGATECALL and CALLCODE keep the storage address
+                addresses.append(addresses[-1])
+        if step["op"] != "SSTORE" or addresses[-1] != addresses[0]:
+            continue
+        if depth:
+            return None
+        value, slot = step["stack"][-2:]
+        updates[int(slot, 16)].append(int(value, 16))
+    block = int(receipt["blockNumber"], 16)
+    same, restored = {}, {}
+    for slot, values in updates.items():
+        def read(height):
+            return int(rpc.call("eth_getStorageAt", target, hex(slot), hex(height)), 16)
+        initial = read(block - 1)
+        if read(block) != values[-1]:
+            return None
+        equal = sum(a == b for a, b in zip([initial, *values], values))
+        if equal:
+            same[hex(slot)] = equal
+        if values[-1] == initial and equal < len(values):
+            restored[hex(slot)] = len(values) - equal
+    return dict(stores=sum(map(len, updates.values())), same=same, restored=restored)
+
+
+def look(rpc, receipt, target, own, data, trace):
     from run import intrinsic
-    trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"disableMemory": True, "disableStorage": True})
-    return split(trace["structLogs"], target, own, intrinsic(data), int(receipt["gasUsed"], 16))
+    if not trace:
+        return None, {}, {}
+    steps = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"disableMemory": True, "disableStorage": True})["structLogs"]
+    parts, slots = split(steps, target, own, intrinsic(data), int(receipt["gasUsed"], 16))
+    extra = {"writes": unchanged(rpc, receipt, target, steps)} if trace == "writes" else {}
+    return parts, slots, extra
 
 
 def creation(data, paid, runtime):
@@ -185,11 +232,11 @@ def tolerant(rpc, workload, init, trace):
             done = receipt["status"] == "0x1"
             if done != ok:
                 self.notes.append(f"{tag} {'succeeds' if done else 'reverts'}")
-            parts, slots = look(self.rpc, receipt, to, self.images, bytes.fromhex(data[2:])) if trace else (None, {})
+            parts, slots, extra = look(self.rpc, receipt, to, self.images, bytes.fromhex(data[2:]), trace)
             output = self.rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"}).get("output", "0x")
             logs = [(x["address"], x["topics"], x["data"]) for x in receipt["logs"]]
             state = [self.rpc.query(tx) for tx in self.watched] if trace else None
-            self.calls.append(dict(tag=tag, ok=done, gas=int(receipt["gasUsed"], 16), parts=parts, slots=slots, output=output, logs=logs, state=state))
+            self.calls.append(dict(tag=tag, ok=done, gas=int(receipt["gasUsed"], 16), parts=parts, slots=slots, **extra, output=output, logs=logs, state=state))
             return output
 
         def deploy(self, *args):
@@ -231,8 +278,8 @@ def replayed(rpc, init, args, steps, trace):
             _, output = rpc.query(tx)
             rpc.call("evm_setNextBlockTimestamp", hex(START + 1000 + i))
             receipt = rpc.send(tx)
-            parts, slots = look(rpc, receipt, target, [target], bytes.fromhex(tx["data"][2:])) if trace else (None, {})
-            calls.append(dict(tag=tag, ok=receipt["status"] == "0x1", gas=int(receipt["gasUsed"], 16), parts=parts, slots=slots, output=output,
+            parts, slots, extra = look(rpc, receipt, target, [target], bytes.fromhex(tx["data"][2:]), trace)
+            calls.append(dict(tag=tag, ok=receipt["status"] == "0x1", gas=int(receipt["gasUsed"], 16), parts=parts, slots=slots, **extra, output=output,
                               logs=[("self", x["topics"], x["data"]) for x in receipt["logs"]], state=None))
         return dict(deployment=paid, birth=creation(init + args, paid, code), setup=0, calls=calls, notes=[])
 
@@ -477,7 +524,7 @@ def kept(workload, builds, plan, pool):
     return json.loads(file.read_text())
 
 
-def measure(workload, places, jobs=3):
+def measure(workload, places, jobs=3, writes=False):
     """The runs of all images, in their order, and what the references pay at least."""
     import run
     run.toolchain.activate()
@@ -515,7 +562,7 @@ def measure(workload, places, jobs=3):
                 order.append((f"{name} ({best})", bytes.fromhex(rows[best]["creation"])))
             else:
                 order.append((name, given[name][0]))
-        runs = list(pool.map(play, [(workload, init, plan, True) for _, init in order]))
+        runs = list(pool.map(play, [(workload, init, plan, "writes" if writes else True) for _, init in order]))
     return {name: r for (name, _), r in zip(order, runs)}, least
 
 
@@ -668,7 +715,7 @@ def main():
     parser.add_argument("workload")
     parser.add_argument("images", nargs="+", metavar="NAME=PLACE")
     parser.add_argument("--out", type=Path, help="write everything that was measured to this file")
-    parser.add_argument("--detail", action="store_true", help="also the parts of each call against each other image, and what each slot costs")
+    parser.add_argument("--detail", action="store_true", help="also per-call costs, slot totals and writes leaving storage unchanged")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--part", default="1/1", metavar="K/N", help="of a folder only every N-th source, beginning with the K-th")
     args = parser.parse_args()
@@ -689,7 +736,7 @@ def main():
             raise SystemExit("the tool fails on a source that it should measure or refuse, see above")
         return
     try:
-        runs, least = measure(args.workload, places, args.jobs)
+        runs, least = measure(args.workload, places, args.jobs, writes=args.detail)
     except Failed as exc:
         raise SystemExit(str(exc)) from exc
     names = list(runs)
@@ -700,6 +747,22 @@ def main():
         for name, r in runs.items():
             print(f"Storage of {name}: slot: reads, writes, gas of reads, gas of writes\n")
             print("\n".join(f"  {k}: {', '.join(map(str, v))}" for k, v in fields(r, None).items()) + "\n")
+            rows, skipped = [], []
+            for c in r["calls"]:
+                if not c["ok"]:
+                    continue
+                w = c["writes"]
+                if w is None:
+                    skipped.append(c["tag"])
+                    continue
+                same, restored = sum(w["same"].values()), sum(w["restored"].values())
+                if same or restored:
+                    rows.append([c["tag"], str(w["stores"]), str(same), str(restored)])
+            if rows:
+                print(f"Unchanged storage in successful calls to {name} (outer frame)\n")
+                print(grid(["Call", "All SSTORE", "Same value", "Changes undone by return"], rows))
+            if skipped:
+                print(f"Storage changes unclassified for {name} in {', '.join(skipped)}")
     for name in names[1:]:
         if found := differences(runs[names[0]], runs[name]):
             print(f"{name} behaves differently from {names[0]} in {len(found)} calls:\n" + "\n".join("- " + x for x in found) + "\n")

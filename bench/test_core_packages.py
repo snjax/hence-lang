@@ -185,6 +185,38 @@ class Measurement(unittest.TestCase):
             self.measure(calls=1)
 
 
+class Writes(unittest.TestCase):
+    target = "0x" + "11"*20
+
+    def store(self, slot, value, depth=1):
+        return dict(op="SSTORE", depth=depth, stack=[hex(value), hex(slot)])
+
+    def classify(self, steps, status="0x1"):
+        import core_gas
+        rpc = mock.Mock()
+        initial, final = {1: 10, 2: 20}, {1: 10, 2: 15}
+        def read(method, target, slot, height):
+            self.assertEqual((method, target), ("eth_getStorageAt", self.target))
+            data = {"0x8": initial, "0x9": final}[height]
+            return hex(data[int(slot, 16)])
+        rpc.call.side_effect = read
+        return core_gas.unchanged(rpc, dict(blockNumber="0x9", status=status), self.target, steps)
+
+    def test_same_restored_and_updated(self):
+        ops = [self.store(1, 10), self.store(1, 6), self.store(1, 6), self.store(2, 15), self.store(1, 10)]
+        self.assertEqual(self.classify(ops), dict(stores=5, same={"0x1": 2}, restored={"0x1": 2}))
+        self.assertIsNone(self.classify(ops, "0x0"))
+        self.assertIsNone(self.classify(ops[:-1]))
+
+    def test_nested_writes(self):
+        other = "0x" + "22"*20
+        def nested(op, target):
+            return [dict(op=op, depth=1, stack=[target, "0x0"]), self.store(1, 9, 2), self.store(1, 10)]
+        self.assertEqual(self.classify(nested("CALL", other)), dict(stores=1, same={"0x1": 1}, restored={}))
+        for op, target in (("CALL", self.target), ("CALLCODE", other), ("DELEGATECALL", other)):
+            self.assertIsNone(self.classify(nested(op, target)))
+
+
 class Budget(unittest.TestCase):
     def setUp(self):
         self.pool = json.loads(core_packages.POOL_BUDGET.read_text())

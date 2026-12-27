@@ -68,6 +68,15 @@ python3 -B bench/core_gas.py pool base=tree:../baseline,clock=64 best=references
 python3 -B bench/core_gas.py pool-busy base=tree:../baseline,clock=64 best=references
 ```
 
+## Finding redundant storage writes
+
+`python3 -B bench/core_gas.py token now=tree:. --detail --out token.json` replays a local history and checks each written slot against its value in the blocks immediately before and after the call. Replace `token` with `pool` or `pool-busy` for the pool. The report counts the outer frame of successful calls. If a nested frame also writes the target's storage, the report marks the call as unclassified. The JSON records slot numbers in `writes.same` and `writes.restored`.
+
+* **Same value** counts writes that leave the slot as it was immediately before that instruction.
+* **Changes undone by return** counts value-changing writes to slots that finish at their initial value. A transfer to the sender can make two such writes and still reduce an allowance in a different slot.
+
+These counts identify candidates for optimization. A callback might observe an intermediate value, a static call might have to fail, or the extra branch might cost more than it saves.
+
 ## Transfers of zero
 
 In the current compiler a zero argument can bypass a storage update when simplification removes every effect and every check in that block. The event still runs, so a static call still fails. For [Token](../examples/fixed/Token.hence) the seven successful zero transfers in the first history each execute one `LOG3` and no `SLOAD` or `SSTORE`. The second history sends one unit in their place.
