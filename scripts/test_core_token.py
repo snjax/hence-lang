@@ -47,12 +47,29 @@ def zero_transfers(node):
         assert ok
 
     zero(owner, "transfer(address,uint256)", spender)
+    zero(owner, "transfer(address,uint256)", owner)
+    # An unchanged balance does not by itself justify skipping the checks.
+    transfer = "transfer(address,uint256)"
+    delegated = "transferFrom(address,address,uint256)"
+
+    def check(sender, expected, signature, *args):
+        ok, _, _ = pair.call(sender, token, chain.calldata(signature, *args))
+        assert ok == expected
+
+    check(owner, False, transfer, owner, 101)
+    check(owner, True, transfer, owner, 100)
+    check(spender, False, delegated, owner, owner, 1)
     for amount in (None, 7, MAX):
         if amount is not None:
             ok, _, _ = pair.call(owner, token, chain.calldata("approve(address,uint256)", spender, amount))
             assert ok
         for target in (owner, spender):
-            zero(spender, "transferFrom(address,address,uint256)", owner, target)
+            zero(spender, delegated, owner, target)
+        if amount is not None:
+            # Only a finite allowance is spent by a transfer back to the owner.
+            check(spender, True, delegated, owner, owner, 7)
+            check(spender, amount == MAX, delegated, owner, owner, 1)
+            check(spender, False, delegated, owner, owner, 101)
 
 
 def zero_updates(node):
