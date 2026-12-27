@@ -21,6 +21,7 @@ contract Forms extends Base {
   entity Branch(at: address) { visits: uint256 }
   relation allowed(address, address,): bool
   endpoint Counted using Child
+  error Lost(UInt)
   state list: UInt[Side]
   invariant list[left] <= 10^18 && list[right] <= 10^18
 
@@ -42,6 +43,7 @@ contract Forms extends Base {
     send(caller, n) during (visit,) else "refused"
   }
   external look(b: Counted): UInt { return call b.size() }
+  external last(b: Counted): UInt { return call b.size() else invalid }
 
   abi {
     constructor()
@@ -52,3 +54,9 @@ contract Forms extends Base {
     Child.size as size(): uint64
   }
 }
+
+// Code that exists already reads calldata in its own way.
+contract Loose { decodes short wide state n: UInt external set(k: UInt) { n = k } }
+contract Shorter { decodes wide answers short constructor state n: UInt constructor(k: UInt) { n = k } }
+contract Wider { decodes short constructor wide answers constructor() { } }
+contract Longer { decodes wide short constructor() { } }

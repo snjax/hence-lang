@@ -389,7 +389,7 @@ Meaning: [`Trust`](../../Hence/Core/Spec/Syntax.lean) has the three cases, and [
 ## Create a contract
 
 ```ebnf
-Create      = "create" name Arguments [ "value" Expression ] .
+Create      = "create" name Arguments [ "value" Expression ] [ Reason ] .
 ```
 
 `create Box(first)` creates a contract from a source in the same file or in an imported one, and gives its address:

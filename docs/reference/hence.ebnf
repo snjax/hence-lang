@@ -46,7 +46,7 @@ Names       = "(" [ name { "," name } [ "," ] ] ")" .
 
 Declaration = Constant | Enum | Interface | Assumption | Endpoint | Entity | Relation | State | Invariant
             | Function | Curve | Transition | Event | Error | Constructor | Method | Receive | ABI
-            | Upgradeable | Upgrade .
+            | Upgradeable | Upgrade | Decodes .
 
 Constant    = "const" name [ "[" name "]" ] "=" Expression .
 Enum        = "enum" name "{" [ name { "," name } [ "," ] ] "}" .
@@ -99,6 +99,11 @@ ABIType     = Word | "(" name "," name ")" .
 
 Upgradeable = "upgradeable" "by" Expression .
 Upgrade     = "upgrade" "from" name [ "except" Names ] "{" { Place "=" Expression } "}" .
+
+// How code that exists already reads calldata and answers, see docs/existing-code.md.
+Decodes     = "decodes" ( Short [ Wide ] | Wide [ Short ] ) .
+Short       = "short" [ "constructor" ] .
+Wide        = "wide" [ "answers" ] .
 
 // ## Statements
 

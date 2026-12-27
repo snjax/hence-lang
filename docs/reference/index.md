@@ -87,6 +87,7 @@ These words have a meaning in one place, and are free as names everywhere else:
 | `invalid` | Behind [`else`](methods.md#conditions), for code that exists already |
 | `its`, `reason` | Behind `else` at a [call](calls.md#call-a-method), for code that exists already |
 | `any` | Behind [`during`](calls.md#while-a-call-is-running) and [`receive`](methods.md#plain-ether) |
+| `decodes`, `short`, `wide`, `answers` | In a contract for [code that exists already](../existing-code.md) |
 | `using`, `assumed`, `certified`, `assumption` | In front of or behind the name of an [`endpoint`](calls.md) |
 | `as` | In the [`abi` section](abi.md#another-name-outside) |
 | `property` | In a file of [properties](../checking/properties.md) |

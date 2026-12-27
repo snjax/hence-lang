@@ -173,7 +173,7 @@ Meaning: [`Change`](../../Hence/Core/Spec/Syntax.lean) is one change, [`result`]
 ## Conditions
 
 ```ebnf
-Require     = "require" ( Expression | Asked ) [ "else" ( string | name Arguments | "invalid" ) ] .    // `invalid()` is an error of that name
+Require     = "require" ( Expression | Asked ) [ "else" ( string | "invalid" | name Arguments ) ] .    // `invalid()` is an error of that name
 ```
 
 `require c` makes the call revert unless `c` is true. `else` says what the caller learns:

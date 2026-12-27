@@ -20,7 +20,7 @@ contract Purse {
     emit Taken(caller, amount)
   }
 
-  external view paid(who: Payer) = who.paidIn
+  abi { view paid = Payer.paidIn }
 
   receive() {
     require Payer(caller).paidIn + paid < 2^256

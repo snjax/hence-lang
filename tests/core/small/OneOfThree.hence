@@ -11,21 +11,21 @@ contract OneOfThree {
   enum Coin { a, b, c }
   endpoint Token using ERC20
   state token: Token[Coin]
-  state paid: UInt[Coin]
-  invariant each k in Coin { paid[k] <= 10^30 }
+  state gained: UInt[Coin]
+  invariant each k in Coin { gained[k] <= 10^30 }
   constructor(tokens: Token[Coin]) { token = tokens }
   external swap(i: Coin, j: Coin, dx: UInt, dy: UInt) {
-    require i != j && paid[i] + dx <= 10^30
+    require i != j && gained[i] + dx <= 10^30
     receive dx of token[i]
     pay dy of token[j]
-    paid[i] += dx
+    gained[i] += dx
   }
   external give(dx: UInt) {
-    require paid[b] + dx <= 10^30
+    require gained[b] + dx <= 10^30
     receive dx of token[b]
-    paid[b] += dx
+    gained[b] += dx
   }
   abi {
-    view coins = token, sums = paid
+    view coins = token, sums = gained
   }
 }

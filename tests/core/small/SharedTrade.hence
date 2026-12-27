@@ -12,12 +12,12 @@ contract SharedTrade {
     require tokens[a] != tokens[b] && tokens[b] != tokens[c] && tokens[a] != tokens[c]
     token = tokens
   }
-  external trade(i: Coin, j: Coin, dx: UInt, paid: UInt, kept: UInt) {
-    require i != j && kept <= paid && paid + kept <= reserve[j]
+  external trade(i: Coin, j: Coin, dx: UInt, bought: UInt, kept: UInt) {
+    require i != j && kept <= bought && bought + kept <= reserve[j]
     require reserve[i] + accrued[i] + dx <= 10^30
     receive dx of token[i]
-    pay paid of token[j]
-    reserve[j] -= paid + kept
+    pay bought of token[j]
+    reserve[j] -= bought + kept
     reserve[i] += dx
     accrued[j] += kept
   }
