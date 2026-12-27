@@ -214,19 +214,22 @@ def tolerant(rpc, workload, init, trace):
 
 
 def replayed(rpc, init, args, steps, trace):
-    """A list of (tag, transaction without a target) for a contract that calls no other."""
+    """A list of (tag, transaction without a target) for a contract that calls no other. The blocks have the same times for every
+    image, one second apart, so an answer that depends on the time is no difference."""
     from run import isolated
     with isolated(rpc):
         sender = rpc.call("eth_accounts")[0]
+        rpc.call("evm_setNextBlockTimestamp", hex(START + 1000))
         receipt = rpc.send({"from": sender, "data": "0x" + (init + args).hex(), "gas": hex(MOST)})
         if receipt["status"] != "0x1":
             return dict(deployment=None, notes=["the deployment reverts"], calls=[])
         target, paid = receipt["contractAddress"].lower(), int(receipt["gasUsed"], 16)
         code = bytes.fromhex(rpc.call("eth_getCode", target, "latest")[2:])
         calls = []
-        for tag, tx in steps:
+        for i, (tag, tx) in enumerate(steps, 1):
             tx = dict(tx, to=target, gas=hex(MOST))
             _, output = rpc.query(tx)
+            rpc.call("evm_setNextBlockTimestamp", hex(START + 1000 + i))
             receipt = rpc.send(tx)
             parts, slots = look(rpc, receipt, target, [target], bytes.fromhex(tx["data"][2:])) if trace else (None, {})
             calls.append(dict(tag=tag, ok=receipt["status"] == "0x1", gas=int(receipt["gasUsed"], 16), parts=parts, slots=slots, output=output,
@@ -273,6 +276,9 @@ def arguments(inputs, people, chance):
         count = int(rest[:-1]) if rest else 1
         flat += [word(base, people, chance) for _ in range(count)]
     return None if None in flat else b"".join(x.to_bytes(32, "big") for x in flat)
+
+
+START = 1_800_000_000        # the time of the first block, for the search of a history and for each of its replays
 
 
 def searched(rpc, init, abi, seed=1, size=40):
@@ -442,7 +448,7 @@ def played(job):
     workload, init, plan, trace = job
     import run
     run.toolchain.activate()
-    with run.chain.anvil("--steps-tracing") as rpc:
+    with run.chain.anvil("--steps-tracing", *([] if workload in PROTOCOLS else ["--timestamp", str(START)])) as rpc:
         run.check_gas_schedule(rpc)
         if workload in PROTOCOLS:
             return tolerant(rpc, workload, init, trace)
@@ -480,7 +486,7 @@ def measure(workload, places, jobs=3):
         given = {name: image(place, source) for name, place in places.items() if place != "references"}
         plan = None
         if workload not in PROTOCOLS:
-            with run.chain.anvil() as rpc:
+            with run.chain.anvil("--timestamp", str(START)) as rpc:
                 if workload in SOURCES:
                     plan = local(rpc, workload)
                 else:
