@@ -1382,6 +1382,11 @@ def arrivals(root):
     rows = {r["name"]: r for r in found["theorems"]}
     need(code == 3 and {n: r["status"] for n, r in rows.items()} == dict.fromkeys(("nobody_pays_back", "no_gift", "only_by_calls"), "false"), f"ether that comes in: {said}")
     need("receive" in [c["method"] for c in rows["nobody_pays_back"]["counterexample"]["calls"]], f"a payment back: {rows['nobody_pays_back']}")
+    for name in ("no_gift", "only_by_calls"):
+        example = rows[name]["counterexample"]
+        need(example["replayed"] and any(t["token"] == "ether" and int(t["amount"]) > 0
+                                         for t in example["transfers"]), f"missing ether in {name}: {example}")
+        need("wei to" in example["text"] and "without a call" in example["text"], f"hidden ether in {name}: {example}")
 
 
 def packages(root):

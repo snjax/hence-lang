@@ -270,6 +270,8 @@ An address is a number, and so is an amount. A `bool` is compared with `true` or
 
 What people pay each other outside of the contract does not count. Nor does ether that reaches the contract without a call, as a reward of a block or from `SELFDESTRUCT`. A contract that pays out all it has can hand such a gift to a group that is alone, and then the group's gain is above 0.
 
+A counterexample can include a transfer between calls. For example, if 3 wei reach a vault without a call, the next method can read those 3 wei in `self.balance`. No `receive` runs and `h.gain` excludes that transfer. The report shows the payment separately. In JSON, `transfers` gives the sender, recipient, asset, amount and number of completed outer calls. Asset `ether` uses wei. Position 0 means after deployment, before the first call.
+
 ### `h.gain` or `h.balanceChange`
 
 Both say what a group has won. They differ as soon as somebody moves coins without your contract, for example by sending some to it with a plain `transfer`.

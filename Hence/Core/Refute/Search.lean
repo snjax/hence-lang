@@ -38,7 +38,7 @@ def below (n : Nat) : Rand Nat := return (← bits) % max n 1
 def among {α} (xs : Array α) (d : α) : Rand α := return xs[← below xs.size]?.getD d
 def chance (n : Nat) : Rand Bool := return (← below 100) < n
 
-/-- A change to the token ledger between calls of the specification. -/
+/-- A transfer outside the specified calls. Asset zero represents ether. -/
 structure Funding where
   token : Nat
   sender : Nat
@@ -64,19 +64,22 @@ def World.same (v w : World) : Bool :=
   let real {α : Type} (xs : List (α × Nat)) := xs.filter (·.2 != 0)
   real v.purse == real w.purse && (v.hosts.map fun (a,h) => (a,real h.store)) == (w.hosts.map fun (a,h) => (a,real h.store))
 
+private def fundingKind (asset : Nat) : String :=
+  if asset == 0 then "#ether" else "transfer(address,uint256)"
+
 private def directPayment (w : World) (m : Move) : Except Stop (World × Played) := do
   let tx := m.deed w
-  let .method "transfer(address,uint256)" [to,qty] := tx.input
-    | throw (.stuck "expected a direct token transfer")
-  unless tx.target != 0 && tx.value == 0 && m.times == 1 && m.told.isEmpty && m.inside.isEmpty &&
+  -- The reserved move has no ABI selector. Only the ledger changes, even for a payable recipient.
+  let .method kind [to,qty] := tx.input | throw (.stuck "expected a direct transfer")
+  unless kind == fundingKind tx.target && tx.value == 0 && m.times == 1 && m.told.isEmpty && m.inside.isEmpty &&
       tx.caller != 0 && tx.caller != tx.target && (w.host tx.caller).isNone && (w.host to).isSome do
     throw (.stuck "invalid direct transfer")
   unless 0 < qty && qty < 2^256 && w.purse.held tx.target to + qty < 2^256 do
-    throw (.fail "amount outside the token range")
-  let some updated := w.purse.move tx.target tx.caller to qty | throw (.fail "insufficient tokens")
+    throw (.fail "amount outside the ledger range")
+  let some updated := w.purse.move tx.target tx.caller to qty | throw (.fail "insufficient funds")
   let payment : Funding := ⟨tx.target,tx.caller,to,qty⟩
   let after := {w with purse := updated, time := w.time + m.wait, got := w.got.put tx.target to qty}
-  return (after, {deed := tx, wait := m.wait, records := #[], values := [1], funding := some payment})
+  return (after, {deed := tx, wait := m.wait, records := #[], values := if tx.target == 0 then [] else [1], funding := some payment})
 
 def Move.play (w : World) (m : Move) : Except Stop (World × Played) := do
   if (w.host m.target).isNone then return ← directPayment w m
@@ -261,6 +264,8 @@ structure Setup where
   sized : Bool := true
   /-- Addresses whose methods observe the external token ledger. -/
   readers : Array Nat := #[]
+  /-- A forced payment can affect a balance query or enable an outgoing payment. -/
+  etherUsers : Array Nat := #[]
   /-- The views, if they matter for the statement. -/
   views : Array Way := #[]
 
@@ -277,10 +282,37 @@ def asks : Body → Nat
   | .branch _ _ x y rest => asks x + asks y + asks rest
   | .inline _ _ _ _ x rest => asks x + asks rest
 
-private def balanceReaders (w : World) : Array Nat :=
+mutual
+private def observesEther : Expr → Bool
+  | .ctx .balance => true
+  | .read _ keys => anyBalance keys
+  | .op _ a b => observesEther a || observesEther b
+  | .ite c a b => observesEther c || observesEther a || observesEther b
+  | _ => false
+private def anyBalance : List Expr → Bool
+  | [] => false
+  | e :: es => observesEther e || anyBalance es
+end
+
+private def etherStep : Spec.Step → Bool
+  | .bind e | .choose _ e | .require e _ => observesEther e
+  | .write _ ks change => anyBalance ks || anyBalance change.exprs
+  | .emit _ es => anyBalance es
+  | .send .. => true
+  | .call to _ args value .. => !value.same (.lit 0) || observesEther to || anyBalance args
+  | .create _ _ args value .. => !value.same (.lit 0) || anyBalance args
+
+private def usesEther : Body → Bool
+  | .stop => false
+  | .ret es => anyBalance es
+  | .step _ _ act tail => etherStep act || usesEther tail
+  | .branch _ e a b tail => observesEther e || usesEther a || usesEther b || usesEther tail
+  | .inline _ _ _ es body tail => anyBalance es || usesEther body || usesEther tail
+
+private def balanceReaders (w : World) (test : Body → Bool) : Array Nat :=
   w.hosts.toArray.filterMap fun (addr, host) =>
     let entries := host.spec.methods ++ host.spec.receive.toList
-    if entries.any (fun m => (signatures m.body).contains "balanceOf(address)") then some addr else none
+    if entries.any (fun m => test m.body) then some addr else none
 
 def Arena.setup (a : Arena) : Setup :=
   let start := (a.starts[0]?.map (·.world)).getD default
@@ -291,7 +323,9 @@ def Arena.setup (a : Arena) : Setup :=
   let ways := if several then start.ways.map ({· with during := []}) else start.ways
   ⟨a,ways,known,a.callers ++ a.others ++ tokens ++ (start.hosts.map (·.1)).toArray,
     (start.hosts.map fun (_,h) => ((h.spec.methods.map fun m => asks m.body).foldl max 0)).foldl max 0,
-    (start.hosts.map (·.1)).toArray,true,balanceReaders start,if a.looks then start.views else #[]⟩
+    (start.hosts.map (·.1)).toArray,true,
+    balanceReaders start (fun b => (signatures b).contains "balanceOf(address)"),
+    balanceReaders start usesEther,if a.looks then start.views else #[]⟩
 
 /-- Everything that stands in the world. What belongs to the caller comes first. -/
 def places (w : World) (who : Nat) : Array Place × Array Place := Id.run do
@@ -442,14 +476,15 @@ def back (s : Setup) (x : Course) : Rand (Option (Way × Move)) := do
 
 /-- Only sample funded senders. A token represented by a contract has its own transfer method. -/
 def Setup.fund (s : Setup) (x : Course) : Rand (Option Move) := do
-  if s.readers.isEmpty then return none
+  let receivers (token : Nat) := if token == 0 then s.etherUsers else s.readers
   let balances := x.world.purse.toArray.filter fun ((token, who), amount) =>
-    amount > 0 && token != 0 && (x.world.host token).isNone && s.arena.callers.contains who
+    amount > 0 && !(receivers token).isEmpty && (x.world.host token).isNone && s.arena.callers.contains who
   let some ((token, who), limit) := balances[← below balances.size]? | return none
-  let some destination := s.readers[← below s.readers.size]? | return none
+  let targets := receivers token
+  let some destination := targets[← below targets.size]? | return none
   let sample := (← number s (places x.world who)).read x.world
   let amount := max 1 (min limit sample)
-  return some {caller := who, target := token, method := some "transfer(address,uint256)",
+  return some {caller := who, target := token, method := some (fundingKind token),
                args := #[.lit destination, .lit amount]}
 
 /-- Plays all of these moves, if each of them succeeds. -/
@@ -487,7 +522,7 @@ def prepared (s : Setup) (x : Course) (m : Move) (most : Nat := s.arena.longest)
 
 /-- Moves that succeed, after a few tries: mostly one, and more if a contract needs tokens for it. -/
 def next (s : Setup) (x : Course) : Rand (Option (Array Move × Course)) := do
-  if !s.readers.isEmpty && (← chance 30) then
+  if (!s.readers.isEmpty || !s.etherUsers.isEmpty) && (← chance 30) then
     if let some tx ← s.fund x then
       modify fun state => {state with calls := state.calls + 1}
       if let some paid := x.goes #[tx] then return some (#[tx],paid)

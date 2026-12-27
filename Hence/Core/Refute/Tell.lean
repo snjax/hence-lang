@@ -180,16 +180,19 @@ structure TransferLine where
   asset : String
   recipient : String
   quantity : Nat
+  forced : Bool := false
 
 def Funding.line (names : Names) (pos : Nat) (tx : Funding) : TransferLine :=
-  ⟨pos, names.of tx.sender, names.of tx.token, names.of tx.recipient, tx.amount⟩
+  ⟨pos, names.of tx.sender, (ethers ++ names).of tx.token, names.of tx.recipient, tx.amount, tx.token == 0⟩
 
 def TransferLine.describe (row : TransferLine) : String :=
   let number := toString row.quantity
   let amount := if number.length > 6 && number.startsWith "1" && (number.drop 1).all (· == '0') then
     s!"10^{number.length - 1}" else number
   let when_ := if row.position == 0 then "before the first call" else s!"after call {row.position}"
-  s!"  {when_}, {row.sender} calls {row.asset}.transfer({row.recipient}, {amount})"
+  if row.forced then
+    s!"  {when_}, {row.sender} sends {amount} wei to {row.recipient} without a call"
+  else s!"  {when_}, {row.sender} calls {row.asset}.transfer({row.recipient}, {amount})"
 
 /-- A statement that is false, with the history that shows it. -/
 structure Counterexample where

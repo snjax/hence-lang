@@ -39,4 +39,24 @@ private def correct : Bool := Id.run do
     w.got.held 9 5 == 3 && rows == #[expected 0, expected 3]
 
 #guard correct
+
+private def cash : World := {start with purse := [((0,1),7)]}
+private def forced : Move := {send with target := 0, method := some "#ether"}
+
+#guard refused {send with target := 0} cash
+#guard refused {send with method := forced.method} start
+#guard refused {forced with value := .lit 1} cash
+#guard refused forced start
+
+private def outsideCall : Bool := Id.run do
+  let .ok (w,t) := forced.play cash | return false
+  let some line := t.funding | return false
+  let c := {(default : Course) with played := #[t]}
+  let m := (literal c)[0]?
+  let shown := line.line [(1,"alice"), (5,"vault")] 0
+  return w.purse.held 0 1 == 4 && w.purse.held 0 5 == 3 && t.records.isEmpty &&
+    t.values.isEmpty && c.story.entries.isEmpty && m == some forced &&
+    shown.asset == "ether" && shown.describe.endsWith "3 wei to vault without a call"
+
+#guard outsideCall
 end Hence.Core.Refute.Test
