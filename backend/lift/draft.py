@@ -888,6 +888,7 @@ class Draft:
         self.endpoints, self.alias, self.current, self.viewing = {}, {}, "", False
         self.judged = {}    # the line of a call -> what stands behind its `else`
         self.asked, self.lenient = {}, set()    # call -> (endpoint, signature), and those of them whose answer can be empty
+        self.renamed = set()                    # lines of the ABI for methods whose name the language keeps for itself
         self.known = foreign(build)
         self.case, self.limits, self.over, self.flows, self.vyper = None, {}, {}, set(), build.get("compiler", {}).get("name") == "vyper"     # for methods with texts, see texts.py
 
@@ -1020,7 +1021,9 @@ class Draft:
         self.outputs = [x for o in m["outputs"] for x in self.flat(o)]
         view = "view " if m.get("stateMutability") in ("view", "pure") else "payable " if m.get("stateMutability") == "payable" else ""
         outs = [self.typed(o["type"]) for o in self.outputs]
-        head = f"  external {view}{m['name']}({', '.join(self.arguments(m)[1])})" + (f": {outs[0]}" if len(outs) == 1 else f": ({', '.join(outs)})" if outs else "")
+        if (name := safe(m["name"])) != m["name"]:
+            self.renamed.add(f"    {name} as {m['name']}({', '.join(i['type'] for i in m['inputs'])})")
+        head = f"  external {view}{name}({', '.join(self.arguments(m)[1])})" + (f": {outs[0]}" if len(outs) == 1 else f": ({', '.join(outs)})" if outs else "")
         body = [f"    // TODO the ABI has {x['name']} as one struct, and the language has no words for that" for x in m["inputs"] if x["type"].startswith("tuple")] + body
         return [f"{head} {{", *body, "  }"]
 
@@ -1698,7 +1701,7 @@ def draft(build, trees, tables, way, constructor=None, lifted=None, short=lambda
     out += ["  error Panic(uint256)"]*d.panics
     for e in d.errors.values():
         out.append(f"  error {e['name']}({', '.join(d.typed(i['type']) for i in e['inputs'])})")
-    lines = {f"    {d.typed_at(place, '')}Methods.{signature.replace(',', ', ')}: bool?" for place, signature in d.lenient}
+    lines = {f"    {d.typed_at(place, '')}Methods.{signature.replace(',', ', ')}: bool?" for place, signature in d.lenient} | d.renamed
     for e in d.events.values():     # The language indexes the first three addresses, unless this section says something else.
         usual = [k for k, i in enumerate(e["inputs"]) if i["type"] == "address"][:3]
         if [k for k, i in enumerate(e["inputs"]) if i["indexed"]] != usual:
