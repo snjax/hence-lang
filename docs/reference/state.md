@@ -139,7 +139,7 @@ Constructor = "constructor" Parameters [ "payable" ] Block .
 
 `payable` stands behind the parameters, as in `constructor(owner: address) payable { … }`. Without it a creation with ether fails.
 
-**A field that only the constructor sets needs no slot of the storage.** The compiler writes its value into the code, so a call reads it without an access to the storage. You do not mark such a field, and there is no keyword for it. It keeps its slot in a contract with [upgrades](upgrades.md), because the next version may change it, and in one that is built with [`--library`](../cli.md#build-a-package). A table can stand in the code too if it has at most eight entries, such as one for each member of a small `enum`.
+**A field that only the constructor sets needs no slot of the storage.** The compiler writes its value into the code, so a call reads it without an access to the storage. You do not mark such a field, and there is no keyword for it. It keeps its slot in a contract with [upgrades](upgrades.md), because the next version may change it, in one that is built with [`--library`](../cli.md#build-a-package), and in one that would be too long for the chain with such fields in the code. A table can stand in the code too if it has at most eight entries, such as one for each member of a small `enum`.
 
 ```hence verified
 contract Toll {

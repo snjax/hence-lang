@@ -29,6 +29,10 @@ class IRError(ValueError):
     pass
 
 
+class TooLong(IRError):
+    """No form of the contract is short enough for the chain."""
+
+
 @contextmanager
 def located(where):
     """Notes in an exception the method and line that were compiled, so that a mistake of this program can name them too."""

@@ -14,6 +14,7 @@ from .stack import Scheduler, Spill
 SELECTOR = "$sel"       # the word a dispatcher leaves under every method
 DISPATCH = b"\x5f\x35\x60\xe0\x1c"
 LIMIT = 24576           # the longest runtime that can be deployed
+START = 2*LIMIT         # the longest creation code with its arguments, by EIP-3860
 
 
 @dataclass
@@ -732,8 +733,33 @@ def engraved(program, names, stored=()):
 
 
 def compile(program, options=None, places=None, library=None):
-    """`library` gives the outputs of the contracts that this one creates."""
+    """`library` gives the outputs of the contracts that this one creates.
+
+    A field can take more bytes in the code than its reads from a slot do. If the chain would not accept the contract for
+    that, all fields keep their slots."""
     options = options or Options()
+    slots = lambda: composed(program, replace(options, fixed=False), places, library)
+    if options.fixed and not program.others:
+        # Every value takes its bytes in the code, whatever form that has.
+        if sum(prod(sizes)*fixed.bytes_of(program, *f) for f, sizes in engraved(program, opt.Names(), options.stored).items()) > LIMIT:
+            return slots()
+    try:
+        out = composed(program, options, places, library)
+    except ir.TooLong:
+        if options.fixed and (program.others or fixed.candidates(program)):
+            return slots()
+        raise
+    room = START - 32*len(founder(program).words())
+    if out.holes and len(out.creation) > room:
+        try:
+            other = slots()
+        except ir.TooLong:
+            return out
+        return other if len(other.creation) <= room else out
+    return out
+
+
+def composed(program, options, places, library):
     if program.others and places is None:
         from .choose import reduce
         program = reduce(program, options, library)

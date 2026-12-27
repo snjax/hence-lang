@@ -289,8 +289,8 @@ A contract has at most 1,023 declarations.
 
 <!-- case:
   contract A {
--   «1024|event E%()|\n»
-+   «1023|event E%()|\n»
+-   «1024|state x%: UInt|\n»
++   «1023|state x%: UInt|\n»
   }
 -->
 

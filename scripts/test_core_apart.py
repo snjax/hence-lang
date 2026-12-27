@@ -4,7 +4,7 @@
 
 If a proof stays open and there is no example against the source, the driver gives each field a slot of its own and proves that
 code. With --apart it does so at once. Fields that only the constructor writes stand in the code, and they get slots for the same
-reason. Here the proofs are replaced by answers, so the tests do not depend on what the prover can
+reason, or if the chain would not accept the longer code. Here the proofs are replaced by answers, so the tests do not depend on what the prover can
 do today, except the one that proves both codes of a contract.
 """
 from contextlib import redirect_stderr, redirect_stdout
@@ -23,7 +23,7 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT)]
 import core
 import core_explain
 import core_solvers
-from backend.core import codegen
+from backend.core import codegen, ir, upgrade
 
 SHARED = """contract Shared {
   state total: uint128
@@ -67,6 +67,18 @@ ALONE_OWNED = """contract AloneOwned {
 # The code of the second method reads the owner once more.
 TWO_OWNED = ALONE_OWNED.replace("AloneOwned", "TwoOwned").replace("  constructor() {", "  state first: UInt\n  constructor() { first = now").replace(
     "== owner", "== owner && n != first")[:-2] + "  external clear() { require caller == owner total = 0 }\n}\n"
+# Two tables in the code are longer than all the rest.
+TABLES = """contract Tables {
+  enum Place { a, b, c, d, e, f, g, h }
+  state one, two: UInt[Place]
+  constructor(n: UInt, m: UInt) {
+    one[a] = n
+    two[b] = m
+  }
+  external view first(at: Place) = one[at]
+  external view second(at: Place) = two[at]
+}
+"""
 # A solver that finds every question hard, except the one whether it is there.
 SILENT = """#!/bin/sh
 while read -r number question; do
@@ -306,6 +318,38 @@ class Apart(unittest.TestCase):
             with redirect_stderr(StringIO()) as said, self.assertRaises(SystemExit):
                 core.main(["verify", str(source), str(two), "--apart"])
             self.assertIn("--apart is for build, the package keeps it", said.getvalue())
+
+    def test_a_code_that_is_too_long_with_its_fields_leaves_them_in_the_storage(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "Tables.hence"
+            path.write_text(TABLES)
+            program = upgrade.lower(json.loads(core.specification(path, "--version")), None)[0]
+        tried, real = [], codegen.composed
+
+        def composed(program, options, *rest):
+            tried.append(options.fixed)
+            return real(program, options, *rest)
+
+        def compiled(**limits):
+            tried.clear()
+            with patch.multiple(codegen, composed=composed, **limits):
+                out = codegen.compile(program)
+            return out.creation, tried[:]
+        code, slots = real(program, codegen.Options(), None, None), real(program, codegen.Options(fixed=False), None, None)
+        words = 2 * 8 * 32      # the bytes of all values
+        self.assertTrue(code.holes and not slots.holes)
+        self.assertLess(len(slots.runtime), words)
+        self.assertLess(words + 8, len(code.runtime))
+        self.assertEqual(compiled(), (code.creation, [True]))
+        self.assertEqual(compiled(LIMIT=words - 1), (slots.creation, [False]))
+        self.assertEqual(compiled(LIMIT=words + 8), (slots.creation, [True, False]))
+        with self.assertRaisesRegex(ir.TooLong, "at most 9 can be deployed"):
+            compiled(LIMIT=9)
+        # The two arguments count, too. If neither form is short enough, nothing changes.
+        whole = len(code.creation) + 64
+        self.assertEqual(compiled(START=whole), (code.creation, [True]))
+        self.assertEqual(compiled(START=whole - 1), (slots.creation, [True, False]))
+        self.assertEqual(compiled(START=len(slots.creation) + 63), (code.creation, [True, False]))
 
     def test_an_example_against_the_source_ends_the_build(self):
         out, tried, said = self.build(SHARED, [{}, {"goal": "wrong", "example": {"call": []}}])

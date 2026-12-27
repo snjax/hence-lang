@@ -110,7 +110,7 @@ def raised(text, everything=False):
         name = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
         if name in ("Rejected", "needed"):
             args = call.args[1:2]
-        elif name in ("IRError", "Unbounded", "Shape", "error", "RuntimeError", "ValueError", "FileExistsError", "SystemExit", "Spill"):
+        elif name in ("IRError", "TooLong", "Unbounded", "Shape", "error", "RuntimeError", "ValueError", "FileExistsError", "SystemExit", "Spill"):
             args = call.args[:1]
         else:
             continue
