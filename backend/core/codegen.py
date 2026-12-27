@@ -4,8 +4,9 @@ from contextlib import contextmanager
 from copy import copy, deepcopy
 from dataclasses import dataclass, field, replace
 from math import prod
-from multiprocessing import current_process, get_context
+from multiprocessing import current_process, get_all_start_methods, get_context
 import os
+import threading
 
 from . import cfg, compact, evm, fixed, ir, layout, opt, upgrade
 from .cfg import FAIL, RET
@@ -71,13 +72,19 @@ def fitted(routine, kept):
         return None
 
 
+def can_fork():
+    """Keep compilation in this process when another thread could hold a lock across fork."""
+    return (threading.current_thread() is threading.main_thread() and threading.active_count() == 1
+            and not current_process().daemon and "fork" in get_all_start_methods())
+
+
 def forms(routine):
     """The routine for each number in KEPT, made side by side if this system can start processes."""
     each = []
     for _ in KEPT:
         each.append(copy(routine))
         each[-1].spilled = {}
-    if not current_process().daemon:                        # such a process may not start others
+    if can_fork():
         try:
             with ProcessPoolExecutor(min(len(KEPT), os.cpu_count() or 1), mp_context=get_context("fork")) as pool:
                 return list(pool.map(fitted, each, KEPT))

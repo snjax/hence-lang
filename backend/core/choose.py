@@ -13,7 +13,10 @@ one may have a worse claim for any method. So more calls never raise a claim.
 The same target decides before that which fields get no slot, see computed.py.
 """
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import nullcontext
+from copy import deepcopy
 from dataclasses import replace
+from itertools import repeat
 from multiprocessing import get_context
 import os
 
@@ -121,14 +124,25 @@ def routines(build):
     """Every routine at every price. A caller leaves room for the largest frame of each function."""
     options = [replace(build.options, runs=n, search=False) for n in PRICES]
     methods, shares, frames = {}, {}, {}
-    with ProcessPoolExecutor(min(len(PRICES), os.cpu_count() or 1), mp_context=get_context("fork")) as pool:
+    workers = min(len(PRICES), os.cpu_count() or 1)
+    with (ProcessPoolExecutor(workers, mp_context=get_context("fork")) if codegen.can_fork() else nullcontext()) as pool:
+        def variants(compile_one, names):
+            if pool is None:
+                # Each task in the process pool gets a private copy of the build, including its temporary names.
+                for name in names:
+                    for option in options:
+                        yield deepcopy(compile_one)(name, frames, option)
+            else:
+                yield from pool.map(compile_one, (name for name in names for _ in options),
+                                    repeat(frames), options * len(names))
+
         for name in build.functions:
-            shares[name] = list(pool.map(build.function, [name]*len(options), [frames]*len(options), options))
+            shares[name] = list(variants(build.function, [name]))
             frames[name] = max(r.g.top for r in shares[name])
             build.ways[name] = max((r.source.through() for r in shares[name]), key=sum)
-        work = {(m, k): pool.submit(build.method, m, frames, o) for m in build.methods for k, o in enumerate(options)}
+        work = variants(build.method, build.methods)
         for m in build.methods:
-            methods[m] = [work[m, k].result() for k in range(len(options))]
+            methods[m] = [next(work) for _ in options]
     return methods, shares
 
 

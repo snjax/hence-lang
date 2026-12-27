@@ -5,7 +5,9 @@
 Without arguments: the coin Exchange, where a higher price for each byte once gave cheaper calls, and
 smaller contracts. A lower limit then forces the shorter forms and at last a refusal.
 """
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import Mock, patch
 import sys
 import time
 
@@ -23,11 +25,29 @@ def build(spec, runs):
     return codegen.Build(stock.lower(spec)[0], codegen.Options(packing=False, runs=runs, search=True), None, None)
 
 
+def threaded(spec, reference):
+    """A compiler running inside a worker must keep the same search space without forking."""
+    def search():
+        with patch.object(choose, "ProcessPoolExecutor", side_effect=AssertionError("fork in price search")), \
+             patch.object(codegen, "ProcessPoolExecutor", side_effect=AssertionError("fork in stack search")):
+            routine = Mock()
+            codegen.forms(routine)
+            assert [args[0][0] for args in routine.fit.call_args_list] == list(codegen.KEPT)
+            return list(choose.ladder(build(spec, 10**6)))
+    with ThreadPoolExecutor(1) as pool:
+        actual = pool.submit(search).result()
+    def images(rows):
+        return [(n, out.creation, out.runtime, claims) for n, (out, claims) in rows]
+    assert images(actual) == images(reference), "threaded search changed bytecode or gas claims"
+
+
 def main():
     start = time.time()
     for f in sys.argv[1:] or SOURCES:
         spec = export(ROOT / f)
         rungs = list(choose.ladder(build(spec, 10**6)))
+        if f != SLOW:
+            threaded(spec, rungs)
         last = {}
         for runs, (out, claims) in rungs:
             for m, c in claims.items():
