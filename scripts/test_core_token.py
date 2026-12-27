@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Limits and Token through the Core backend: Anvil against the IR interpreter."""
+import json
 from pathlib import Path
 import random
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from backend.core import chain, codegen, ir
+import core
+from backend.core import chain, codegen, ir, upgrade
 from backend.core.evm import MAX
 
 
@@ -19,6 +21,38 @@ def words(rng, m, people):
         else:
             out.append(rng.choice([0, 1, 5, 100, 1000, MAX, MAX-1, rng.randrange(2000)]))
     return out
+
+
+def storage_and_events(node, sender, to, data):
+    tx = {"from": chain.address(sender), "to": chain.address(to), "data": "0x"+data.hex()}
+    trace = node.rpc("debug_traceCall", tx, "latest", {"disableMemory": True, "disableStorage": True})
+    assert not trace["failed"]
+    return [s["op"] for s in trace["structLogs"] if s["op"].startswith("LOG") or s["op"] in ("SLOAD", "SSTORE")]
+
+
+def zero_transfers(node):
+    """Exercise the actual invariant-based move, with missing, finite and unlimited approval."""
+    path = ROOT / "examples/fixed/Token.hence"
+    program, places = upgrade.lower(json.loads(core.specification(path, "--version")), None)
+    out = codegen.compile(program, places=places, library={})
+    out.program = program
+    owner, spender = 0xA11CE, 0xB0B
+    pair = chain.Pair(node, [owner, spender])
+    token, _ = pair.deploy(owner, out, [100])
+
+    def zero(sender, signature, *args):
+        data = chain.calldata(signature, *args, 0)
+        assert storage_and_events(node, sender, token, data) == ["LOG3"]
+        ok, _, _ = pair.call(sender, token, data)
+        assert ok
+
+    zero(owner, "transfer(address,uint256)", spender)
+    for amount in (None, 7, MAX):
+        if amount is not None:
+            ok, _, _ = pair.call(owner, token, chain.calldata("approve(address,uint256)", spender, amount))
+            assert ok
+        for target in (owner, spender):
+            zero(spender, "transferFrom(address,address,uint256)", owner, target)
 
 
 def zero_updates(node):
@@ -42,9 +76,7 @@ method creditTo(address to, uint256 value) returns (bool) {
         data = chain.calldata(program.methods[0].signature, sender, amount)
         ok, _, _ = pair.call(sender, a, data)
         assert ok
-        tx = {"from": chain.address(sender), "to": chain.address(a), "data": "0x"+data.hex()}
-        trace = node.rpc("debug_traceCall", tx, "latest", {"disableMemory": True, "disableStorage": True})
-        effects = [s["op"] for s in trace["structLogs"] if s["op"] in ("SLOAD", "SSTORE", "LOG3")]
+        effects = storage_and_events(node, sender, a, data)
         assert effects == (["SLOAD", "SSTORE", "LOG3"] if amount else ["LOG3"]), effects
 
 
@@ -72,6 +104,7 @@ def run(node, name, args, calls, seed):
 if __name__ == "__main__":
     with chain.anvil() as node:
         zero_updates(node)
+        zero_transfers(node)
         run(node, "Limits", [], 300, 1)
         run(node, "Token", [1000], 500, 2)
         run(node, "Token", [MAX], 200, 3)
