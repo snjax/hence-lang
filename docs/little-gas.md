@@ -222,7 +222,7 @@ contract Door {
 constructor  at most 58,576 gas
 ```
 
-In a small contract with four reasons, each text of 16 characters added about 9,300 gas to the constructor, each one of 32 about 12,000, each one of 64 about 19,000, and each named error about 2,900. So keep a text short, if you want one.
+In a small contract with four reasons, each text of 16 characters added about 6,400 gas to the constructor, each one of 32 about 9,200, each one of 64 about 16,400, and each named error about 2,900. So keep a text short, if you want one.
 
 A call that succeeds costs almost the same with both. An error can also carry a value, as `Full` does here. A text is easier to read in a wallet that doesn't know your contract.
 
@@ -257,7 +257,7 @@ This holds for an `if`. The order of the `require` lines [decides which error a 
 These choices cost nothing or next to nothing, so make them for the reader:
 
 * **A `transition` or its lines written out.** In Escrow, CurveLP and the Uniswap market both forms gave the same bytes.
-* **The order of the changes, and of conditions without a reason.** We turned it round in five contracts. Two kept the same bytes and one the same size. The largest difference was in [CurveLP](../examples/core/CurveLP.hence): with the two changes of `burnFrom` in the other order, its code is 34 bytes shorter, and the bound for a call is 47 gas higher.
+* **The order of the changes, and of conditions without a reason.** We turned it round in five contracts. Two kept the same bytes and one the same size. The largest difference was in [CurveLP](../examples/core/CurveLP.hence): with the two changes of `burnFrom` in the other order, its code is 35 bytes shorter, and the bound for a call is 47 gas higher.
 * **A rounding in the middle of a formula.** One division less saved 11 gas in a call, as long as all products fit into one word. So round where the protocol means it.
 
 ## What the compiler does for you
