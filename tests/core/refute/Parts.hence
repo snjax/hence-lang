@@ -1,0 +1,17 @@
+// Three weights and their sum. No rule sums a table here, so an equation has to say what `?` stands for.
+contract Parts {
+  enum Side { left, middle, right }
+  state weight: uint256[Side]
+  state total: uint256
+  invariant total == sum k in Side { weight[k] }
+
+  constructor(parts: uint256[Side]) {
+    weight = parts
+    total = ?
+  }
+
+  external add(side: Side, n: UInt) {
+    weight[side] += n
+    total = ?
+  }
+}

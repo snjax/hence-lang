@@ -718,7 +718,25 @@ theorem solved_iff {us : List Update} {t : String} {ks : List Nat} :
   · rintro ⟨_,⟨u,⟨hu,a,b⟩,rfl⟩,h⟩; exact ⟨u,⟨hu,h⟩,a,b⟩
   · rintro ⟨u,⟨hu,h⟩,a,b⟩; exact ⟨_,⟨u,⟨hu,a,b⟩,rfl⟩,h⟩
 
-/-- The only value of this place that a `sum` invariant allows, `some none` if it
+/-- The value of `y`, if `x` is this place and nothing else in the equation `x == y` reads its table. -/
+def Store.other (base : Store) (t : String) (ks : List Nat) (x y : Expr) : Option Nat :=
+  match x with
+  | .read t' es => if t' = t ∧ avoidsAll t es ∧ y.avoids t ∧ evalAll base.state nobody [] es = some ks then y.eval base.state nobody [] else none
+  | _ => none
+
+theorem Store.other_sound {base : Store} {t : String} {ks : List Nat} {x y : Expr} {n : Nat} (h : base.other t ks x y = some n) {s : State}
+    (others : ∀ t', t' ≠ t → s t' = base.state t') : x.eval s nobody [] = some (s t ks) ∧ y.eval s nobody [] = some n := by
+  unfold Store.other at h
+  split at h
+  · split at h
+    · next all =>
+      obtain ⟨rfl,keys,free,same⟩ := all
+      refine ⟨?_,by rw [avoids_eval others _ _ _ free]; exact h⟩
+      simp [Expr.eval,avoidsAll_eval others _ _ _ keys,same]
+    · cases h
+  · cases h
+
+/-- The only value of this place that an equation or a `sum` invariant allows, `some none` if it
     allows none. The place holds zero in `base`. -/
 def Store.forced (p : Spec) (base : Store) (t : String) (ks : List Nat) : Option (Option Nat) :=
   p.invariants.findSome? fun i => match i.rule.whole? with
@@ -729,7 +747,9 @@ def Store.forced (p : Spec) (base : Store) (t : String) (ks : List Nat) : Option
         else none
       else if ks = [] ∧ total = .read t [] then some (some (base.total table tys))
       else none
-    | none => none
+    | none => match i.rule with
+      | .holds (.op .eq x y) => (base.other t ks x y <|> base.other t ks y x).map some
+      | _ => none
 
 theorem Store.forced_sound {p : Spec} {l : Store} {t : String} {ks : List Nat} {o : Option Nat}
     (h : Store.forced p (((t,ks),0) :: l) t ks = some o) {s : State}
@@ -772,7 +792,21 @@ theorem Store.forced_sound {p : Spec} {l : Store} {t : String} {ks : List Nat} {
         congr 1
         exact (base.total_sound table tys).adds.unique (sums.adds.congr fun k _ => (congrFun (others table ne) k).symm)
       · cases e
-  · cases e
+  · split at e
+    · next x y rule =>
+      rw [rule] at holds
+      obtain ⟨n,found,rfl⟩ := Option.map_eq_some_iff.mp e
+      have equal : ∀ a b : Nat, x.eval s nobody [] = some a → y.eval s nobody [] = some b → a = b := by
+        intro a b ha hb
+        have holds : (Expr.op .eq x y).eval s nobody [] = some 1 := holds
+        simpa [Expr.eval,ha,hb,Op.apply] using holds
+      simp only [Option.orElse_eq_orElse,Option.orElse_eq_or,Option.or_eq_some_iff] at found
+      rcases found with e | ⟨_,e⟩
+      · obtain ⟨a,b⟩ := Store.other_sound e others
+        rw [equal _ _ a b]
+      · obtain ⟨a,b⟩ := Store.other_sound e others
+        rw [equal _ _ b a]
+    · cases e
 
 /-- The state after a commit, `some none` if it fails and `none` if `play` cannot tell. -/
 def Store.commit (p : Spec) (first : Bool) (l : Store) (us : List Update) : Option (Option Store) :=

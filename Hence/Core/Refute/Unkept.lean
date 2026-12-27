@@ -19,10 +19,23 @@ def solves : Body → Bool
   | .branch _ _ x y rest => solves x || solves y || solves rest
   | .inline _ _ _ _ x rest => solves x || solves rest
 
-/-- Without the invariants. Sums stay if some value is written as `?`, which has no value without them. -/
+/-- The tables in which some value is written as `?`. -/
+def unknownIn : Body → List String
+  | .stop | .ret _ => []
+  | .step _ _ s rest => (match s with | .write t _ (.solve _) => [t] | _ => []) ++ unknownIn rest
+  | .branch _ _ x y rest => unknownIn x ++ unknownIn y ++ unknownIn rest
+  | .inline _ _ _ _ x rest => unknownIn x ++ unknownIn rest
+
+/-- An equation with a place of one of these tables on one side. -/
+def equates (ts : List String) : Rule → Bool
+  | .holds (.op .eq x y) => [x,y].any fun | .read t _ => ts.contains t | _ => false
+  | _ => false
+
+/-- Without the invariants. Sums stay if some value is written as `?`, which has no value without them. An equation stays only if the
+constructor needs it: without a creation nothing is found at all, and a rule that stays cannot be found broken. -/
 def loose (p : Core.Spec) : Core.Spec :=
   let open_ := (p.creation :: p.receive.toList ++ p.methods).any fun m => solves m.body
-  {p with invariants := if open_ then p.invariants.filter fun i => i.rule matches .sum .. else []}
+  {p with invariants := if open_ then p.invariants.filter fun i => i.rule matches .sum .. || equates (unknownIn p.creation.body) i.rule else []}
 
 /-- The method writes some value as `?`. If no value fits the invariants, such a call fails, and that is no mistake of the source. -/
 def solving (p : Core.Spec) : Input → Bool

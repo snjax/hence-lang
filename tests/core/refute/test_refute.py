@@ -12,7 +12,7 @@ ROOT = HERE.parents[2]
 sys.path.insert(0,str(ROOT/"scripts"))
 import core_solvers
 core_solvers.find()  # Lean gets the Python with Z3 by HENCE_SOLVER_PYTHON.
-SOURCES = {name: f"tests/core/refute/{name}.hence" for name in ("FairPool","BadPool","GrossPool","OpenVault","HarborLimits","QuayMarket","Chest","Auction")}
+SOURCES = {name: f"tests/core/refute/{name}.hence" for name in ("FairPool","BadPool","GrossPool","OpenVault","HarborLimits","QuayMarket","Chest","Auction","Parts")}
 for name in ("OneVirtualShare","OneVirtualUnit","CurvePoolRoundedUp","ordinary/Gift"): SOURCES[name.split("/")[-1]] = f"tests/core/theorems/{name}.hence"
 SOURCES["Careless"] = "tests/core/theorems/ordinary/Careless.hence"
 SOURCES["ThreePoolEqualTokens"] = "tests/core/refute/ThreePoolEqualTokens.hence"; SOURCES["Farm"] = "tests/core/unseen/Farm.hence"
@@ -24,6 +24,8 @@ STATEMENTS = {
  "OneVictim": """∀ h : Life C.spec, ∀ G : Group, (∀ c ∈ h.others G, c.method = "deposit") → (h.others G).length ≤ 1 →
    h.gain G h.now.asset ≤ 0""",
  # As many deposits by others as they like. This takes more than a thousand of them, told as one row.
+ # The search needs a creation, whose total only the invariant names.
+ "Settled": "∀ h : Life C.spec, h.now.total = h.start.total",
  "ManyVictims": """∀ h : Life C.spec, ∀ G : Group, (∀ c ∈ h.others G, c.method = "putIn") → h.gain G h.now.coin ≤ 0""",
  # Nobody owes something without collateral.
  "Covered": "∀ h : Life C.spec, ∀ b : Address, h.now.Borrower_collateral b = 0 → h.now.Borrower_debtShares b = 0",
@@ -66,7 +68,7 @@ STATEMENTS = {
 HITS = {"Lasts":(1,6),"SameTokenPool":(1,5),"Covered":(1,6),"Curve":(1,6)}
 CASES = [("NoArbitrage","BadPool",True),("NoArbitrage","GrossPool",True),("NoArbitrage","FairPool",False),
          ("OneVictim","OpenVault",True),("OneVictim","OneVirtualShare",False),("NoInflation","OneVirtualShare",True),
-         ("ManyVictims","Chest",True),("InTime","Auction",True),("Toll","OneVirtualUnit",True),("Ether","Gift",True),("Trades","CurvePoolRoundedUp",True),("SameToken","Exchange",True),("SameTokenPool","ThreePoolEqualTokens",True),("Stakes","Farm",True),("Backed","Careless",True),
+         ("Settled","Parts",True),("ManyVictims","Chest",True),("InTime","Auction",True),("Toll","OneVirtualUnit",True),("Ether","Gift",True),("Trades","CurvePoolRoundedUp",True),("SameToken","Exchange",True),("SameTokenPool","ThreePoolEqualTokens",True),("Stakes","Farm",True),("Backed","Careless",True),
          ("Covered","HarborLimits",True),("Helps","HarborLimits",True),("Lasts","QuayMarket",True),("Principal","QuayMarket",False)]
 # An invariant that does not hold would hide the calls that break it from every theorem. A source, a change of it, and a part of the
 # report. Without a change nothing may be found.
@@ -74,6 +76,7 @@ GROWS = "  invariant sum(Provider.units) == shares\n", "  invariant sum(Provider
 VAULT = "minted = max ? { minted * (assets + 1) <=", "minted = min ? { minted * (assets + 1) >="
 RULES = [("refute/FairPool",GROWS,None),("refute/BadPool",GROWS,"in line 8 says that a value never decreases"),
          ("refute/FairPool",("    shares = a\n","    shares = a + b\n"),"in line 7 does not hold after call 1"),
+         ("refute/Parts",None,None),("refute/Parts",("  invariant total ==","  invariant weight[left] <= 10^6\n  invariant total =="),None),
          ("theorems/OneVirtualShare",None,None),("theorems/OneVirtualShare",VAULT,"says that a value never decreases"),
          ("theorems/EtherVault",None,None),("theorems/EtherVault",("paid <= 10^27","paid <= 10^28"),"in line 7 does not hold"),
          ("refute/HarborLimits",None,None),
