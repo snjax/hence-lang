@@ -26,7 +26,7 @@ def ofStatement (m : Name) : Bool :=
 
 /-- How a caller reads an answer, from `Exec/Answer`. The other definitions there are for theorems about specifications. So each one that a certificate
 names stands here by its name, and somebody has read it. -/
-def answers : List Name := [`Hence.Core.Abi.results]
+def answers : List Name := [`Hence.Core.Abi.results,`Hence.Core.Abi.heard]
 
 /-- Definitions that `VerifiedOpen` and `VerifiedReplaceable` still take from files of the prover: which reasons to
 revert can occur, and that a contract stands alone. They are read like a statement. The list may only become shorter. -/
