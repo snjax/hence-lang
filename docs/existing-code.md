@@ -171,6 +171,10 @@ The `Purse` test contract lets a user withdraw ether with `take(amount)`. We imp
 | Vyper | 8 of 10 | Both Vyper 0.3.7 builds leave `take` unfinished |
 | solc, IR pipeline | 0 of 10 | One open condition on the reason for a revert |
 
+Keep the two Vyper 0.3.7 builds as negative controls. On these builds `take`
+can revert even when the transfer could succeed. The source alone would hide
+that difference. The [replay fixture](../scripts/compiled_corpus.py) records it.
+
 The IR drafts say `send(caller, amount) during any else "refused"`. The bytecode
 checks how much room the reply needs **before** copying it. For a reply
 near 2^64 bytes the code can revert with `Panic(65)` instead of `"refused"`.

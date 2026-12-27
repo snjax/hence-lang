@@ -269,6 +269,12 @@ These choices cost nothing or next to nothing, so make them for the reader:
 | `immutable` | A field that [only the constructor sets](reference/state.md#constructor) stands in the code, without a keyword |
 | `unchecked` | A check is left out where a proof shows that it can never fail |
 
+### When the price is a root
+
+Suppose a pool asks for `let y = max ? { y^3 + a * y <= n }`. For nonnegative `a` the left side increases with `y`. Two checks settle the price. The chosen `y` must pass, and `y + 1` must fail. A cheap estimate can be wrong by any amount. If the checks fail or the values are too wide for them, the generated code runs an exact search.
+
+There is also a choice at build time. If Lean leaves a loop entry open, a whole-contract build can try a version that goes straight to the exact search. Hence checks the new creation and runtime bytes again. A timeout or a counterexample never triggers this retry. Both versions must return the same maximum. No tolerance is added to your specification.
+
 ## Measure it
 
 ```sh unrun
