@@ -617,11 +617,22 @@ def lists : List Name := [``Spec.touched,``Spec.deltas,``Spec.clash,``Spec.assig
   ``Spec.Ty.has,``Spec.Ty.bound,``Spec.Rule.Keeps,``Spec.Expr.True,``Spec.Expr.eval,``Spec.evalAll,
   ``Spec.Op.apply,``Spec.nobody,``Spec.Ctx.get]
 
+/- Between a value and its word the simplifier needs these equations as theorems. If it unfolds the two functions, no proof
+says so, and the kernel finds out itself whether `Wire.word (.uint 256) (w % 256)` is `w % 256`. It unfolds the remainder of a
+word of the calldata for that and does not come to an end. -/
+theorem word_bytes {n v : Nat} : Abi.Wire.word (.bytes n) v = v * 2^(8*(32-n)) := rfl
+theorem word_plain {w : Spec.Wire} {v : Nat} (h : ∀ n, w = .bytes n → False) : Abi.Wire.word w v = v := by
+  cases w <;> first | rfl | exact (h _ rfl).elim
+theorem value_bytes {n w : Nat} :
+    Abi.Wire.value (.bytes n) w = if w % 2^(8*(32-n)) = 0 then w / 2^(8*(32-n)) else EVM.modulus := rfl
+theorem value_plain {x : Spec.Wire} {w : Nat} (h : ∀ n, x = .bytes n → False) : Abi.Wire.value x w = w := by
+  cases x <;> first | rfl | exact (h _ rfl).elim
+
 /-- Which arguments a call has. -/
-def inputs_ : List Name := [``Exec.lacks,``Abi.lies,``Abi.received,``Abi.head,``Abi.split,``Abi.values,``Abi.Wire.value,
+def inputs_ : List Name := [``Exec.lacks,``Abi.lies,``Abi.received,``Abi.head,``Abi.split,``Abi.values,``value_bytes,``value_plain,
   ``List.range,``List.range.loop]
 
-def wire : List Name := [``Spec.flat,``Abi.Wire.words,``Abi.Wire.word,``Abi.encode,``Abi.layout,``Abi.heads,``Abi.tail]
+def wire : List Name := [``Spec.flat,``Abi.Wire.words,``word_bytes,``word_plain,``Abi.encode,``Abi.layout,``Abi.heads,``Abi.tail]
 
 /-- Conjunctions, membership and bit tests of a path. -/
 def facts_ : List Name := [``List.forall_mem_cons,``List.not_mem_nil,``false_implies,
@@ -4570,7 +4581,7 @@ private def answers (g : MVarId) : MetaM MVarId := g.withContext do
     ``Exec.heeding_true,``Exec.nth_returned,``Exec.fails_failed,``Exec.fails_returned,``Exec.said_failed,
     ``Exec.said_returned,``Exec.born_failed,
     ``Exec.born_returned,``Exec.ack_zero,
-    ``Abi.values,``Abi.Wire.value,``Abi.words,``Spec.accepts,``Spec.Slot.accepts,``Spec.Wire.carries,``Spec.Ty.has,
+    ``Abi.values,``value_bytes,``value_plain,``Abi.words,``Spec.accepts,``Spec.Slot.accepts,``Spec.Wire.carries,``Spec.Ty.has,
     ``Spec.Ty.bound,``List.range,``List.range.loop] ++ wire
   if goal.isAppOfArity ``Exec.passed 4 then
     if (goal.getArg! 2).isAppOf ``List.nil then
@@ -6094,7 +6105,7 @@ namespace Hence.Core.Exec
 
 /-- The flow of a literal method as nested cases over arguments and tables. -/
 macro "core_normal " m:ident : tactic => `(tactic|
-  (simp -implicitDefEqProofs (maxSteps := 5000000) [-ite_not,-Classical.ite_not,-Fin.val_eq_zero_iff,-Fin.val_inj,-reduceCtorEq,Core.Tactic.distinct,$m:ident,Exec.called,Exec.supplied,Exec.behind,Exec.ctx_entry,Abi.received,Abi.values,Abi.Wire.value,Abi.head,Abi.split,Abi.words,Abi.Wire.words,
+  (simp -implicitDefEqProofs (maxSteps := 5000000) [-ite_not,-Classical.ite_not,-Fin.val_eq_zero_iff,-Fin.val_inj,-reduceCtorEq,Core.Tactic.distinct,$m:ident,Exec.called,Exec.supplied,Exec.behind,Exec.ctx_entry,Abi.received,Abi.values,Verify.value_bytes,Verify.value_plain,Abi.head,Abi.split,Abi.words,Abi.Wire.words,
      List.range,List.range.loop,Spec.Method.flow,core_flow,↓Spec.named_brief,↓Spec.given_first,↓Spec.pick_first,
      ↓Spec.namedAll_first,↓Spec.step_first,↓Spec.body_first,Spec.piece_known,Spec.line_choice,Spec.Frame.eval,Spec.Frame.evalAll,
      Spec.Frame.bind,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,Spec.Change.eval,Spec.Reason.eval,
