@@ -111,7 +111,7 @@ The hash of the transaction is in `broadcast/Split.s.sol/31337/run-latest.json`.
 
 ## Test it in Foundry
 
-The proof already covers every call of the contract. What it doesn't know is everything around it: whether you pass the right arguments, and how your other contracts, your token and your website use it. Test that.
+The proof already covers every call of the contract. What it doesn't know is whether the source says what you mean, whether you pass the right arguments, and how your other contracts, your token and your website use it. Test that, with numbers that you have worked out yourself.
 
 `cast` writes an interface for Solidity from `abi.json`:
 
@@ -160,9 +160,15 @@ contract SplitTest is Test {
 forge test
 ```
 
+The rest of this page works in the first folder again:
+
+```sh unrun
+cd ..
+```
+
 ## Is it the verified contract?
 
-A friend wants to pay into your contract. You send three things: the source, the package and the hash of the transaction that created the contract. The friend doesn't have to trust any of them.
+A friend wants to pay into your contract. You send three things: the source, the package and the hash of the transaction that created the contract. The friend doesn't have to trust any of them, but should ask a node of their own choice: the second and the third check believe what `ETH_RPC_URL` answers.
 
 **1. Is the package right?** The friend reads the source, keeps an own copy of it, and verifies the package against this copy:
 
@@ -170,7 +176,7 @@ A friend wants to pay into your contract. You send three things: the source, the
 hence verify examples/books/Split.hence Split --json > report.json
 ```
 
-**2. Was the contract created from this package?** The transaction has to begin with the bytes of `creation.hex`. The arguments are what stands behind them:
+**2. Was the contract created from this package?** The transaction has to begin with the bytes of `creation.hex`, and it has to have succeeded. The arguments are what stands behind the code:
 
 ```sh
 code=$(cat Split/creation.hex)
@@ -179,22 +185,27 @@ case $input in
   "$code"*) echo "created from this package" ;;
   *) echo "NOT FROM THIS PACKAGE" ;;
 esac
+case $(cast receipt $tx status) in
+  true|1*) echo "and the creation succeeded" ;;
+  *) echo "THE CREATION FAILED" ;;
+esac
 cast receipt $tx contractAddress
 cast decode-abi "f()(address[3],uint256[3])" 0x${input#"$code"}
 ```
 
 ```text output
 created from this package
+and the creation succeeded
 …
 [0x70997970C51812dc3A010C7d01b50e0d17dc79C8, 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC, 0x90F79bf6EB2c4f870365E785982E1f101E93b906]
 [1, 1, 2]
 ```
 
-The address in between has to be the one that you were given, and the arguments have to be what you were told. **This is the check that counts.** The theorem speaks about contracts that were created with exactly this code. Other creation code can install the same runtime code together with books that are wrong from the start.
+The address in between has to be the one that you were given, and the arguments have to be what you were told. If the creation failed, `cast` shows an address all the same, but nothing stands there, and ether that you send to it is lost. **This is the check that counts.** The theorem speaks about contracts that were created with exactly this code. Other creation code can install the same runtime code together with books that are wrong from the start.
 
 If you only have the address, a block explorer shows the transaction that created it. If another contract created it, that transaction doesn't begin with this code, and this check says nothing.
 
-**3. Which code stands there now?** The code at the address is `runtime.hex` with one difference: a field that only the constructor sets can stand in the code itself. The file has zeros there. The report lists these places under `engraved`, so compare all other bytes, and read the fields:
+**3. Is this code at the address?** What stands there is `runtime.hex` with one difference: a field that only the constructor sets can stand in the code itself. The file has zeros there. The report lists these places under `engraved`, so compare all other bytes, and read the fields:
 
 ```sh
 python3 - $(cast code $at) <<'END'
@@ -211,6 +222,14 @@ END
 ```
 
 This cannot replace the second check, for the reason given there. It shows that you have the right address and that an ordinary account doesn't only [delegate](https://eips.ethereum.org/EIPS/eip-7702) to such code.
+
+**If the source says `upgradeable by`, ask also which version answers.** The code at the address stays the same after an upgrade, but one storage slot tells it:
+
+```sh
+cast storage $at 0x000000000000000000000001ffffffffffffffffffffffffffffffffffffffff
+```
+
+Zero means that the first version answers. Otherwise the last 40 digits are the address of the code that answers now, and this code needs the second check too, with its own package. Zero doesn't show that there never was an upgrade: whoever may upgrade can install code that clears the slot again. To find an upgrade in the past, look for calls of the method that upgrades. Its name is `upgradeTo`, unless the `abi` section gives it another one, and the report shows it under `upgradeable`. Look among the transactions of the contract, and also among the calls that other contracts have made to it. Only a trace shows those.
 
 ## Contracts that belong together
 
@@ -250,9 +269,11 @@ Then deploy `Pot/creation.hex` as above. If the contract is there first, nothing
 1. **Read the source again, above all the lines that no rule guards.** [Good specifications](specifications.md#look-for-lines-that-no-rule-guards) shows how to find them. Who may do something, and until when, is almost always such a line.
 2. **Read the report to its end.** `To check before you rely on it` names what the theorem assumes about your deployment, and the gas bounds say what a call can cost. [What you have to trust](trust.md) explains the rest.
 3. **Let somebody else verify it,** on another machine and from their own copy of the source.
-4. **Look at your chain.** The proof knows the rules and gas prices of Ethereum since the upgrade Cancun, and [other chains can differ](trust.md).
-5. **Deploy to a test network first,** with the same script and the same arguments. Then do the second check on the result.
-6. **Never write a key into a command or a script.** `cast wallet import NAME --interactive` stores it encrypted. Then `--account NAME` takes the place of `--from $me --unlocked`, and `cast` asks for the password. For much money use a hardware wallet, with `--ledger` or `--trezor`.
-7. **Check the real deployment before anybody pays,** the arguments too. A wrong address in the constructor cannot be changed afterwards.
-8. **Publish the source, the package and the hash of the transaction.** Block explorers compile Solidity and Vyper. They will show your contract as unverified, although everybody can verify it with these three.
-9. **Begin with an amount that you can lose.**
+4. **Have the contract audited.** A contract that holds real assets needs that, also with a certificate. An audit asks what no proof here asks: whether the source is what you want, and whether the contract fits everything around it.
+5. **Ask who has power afterwards.** Whoever stands behind `upgradeable by` can replace everything that was proved. And a constructor that stores `caller` gives the role to the account that deploys. So deploy from the account that shall have the role, or hand it over before money comes.
+6. **Look at your chain.** The proof knows the rules and the gas prices of the upgrade Cancun. Ethereum has been upgraded since then, and other chains differ, see [What you have to trust](trust.md).
+7. **Deploy to a test network first,** with the same script and the same arguments. Then do the second check on the result.
+8. **Never write a key into a command or a script.** `cast wallet import NAME --interactive` stores it encrypted. Then `--account NAME` takes the place of `--from $me --unlocked`, and `cast` asks for the password. For much money use a hardware wallet, with `--ledger` or `--trezor`.
+9. **Check the real deployment before anybody pays,** the arguments too. A wrong address in the constructor cannot be changed afterwards, unless the source has a method for it.
+10. **Publish what others need to verify it:** the source, the package, the hash of the transaction and the version of Hence. `hence --version` prints it; from a checkout, give the commit. Another version can refuse the package. If you built with `--clock` or `--block-gas-limit`, publish these too. Block explorers compile Solidity and Vyper, so they will show your contract as unverified.
+11. **Begin with an amount that you can lose.**
