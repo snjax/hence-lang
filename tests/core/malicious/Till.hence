@@ -1,5 +1,6 @@
 // An invariant alone limits the coins, which share their slot with the visits. The rule about the debt limits it only while
 // the till is open, so the debt needs a slot of its own.
+// The guest may ask for the coins during the call, so the word has to be right then.
 contract Till {
   interface Guest {
     ring(amount: UInt): bool
@@ -22,7 +23,7 @@ contract Till {
     require visits + 1 < 2^64
     coins += n
     visits += 1
-    require call guest.ring(n)
+    require call guest.ring(n) during (coins)
   }
 
   external borrow(n: UInt) {

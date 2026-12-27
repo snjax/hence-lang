@@ -193,6 +193,12 @@ def change(slot, bits):
     return store(slot, f"{slot} SLOAD {bits} XOR")
 
 
+def set_bits(slot, bits):
+    """Sets these bits of a word. The open condition then names their field: `1 ||| x = x`. The prover knows little about XOR, so
+    with `change` it can also stop at a true condition."""
+    return store(slot, f"{slot} SLOAD {bits} OR")
+
+
 def pair(tag, first, second):
     """The slot of allowance[first][second], as the compiler of an attacker can compute it beforehand."""
     return 2**161 | int.from_bytes(keccak(tag.to_bytes(12, "big") + first.to_bytes(20, "big") + second.to_bytes(32, "big")), "big")
@@ -272,9 +278,9 @@ COIN = [
     Attack("the first spare bit of a slot with two fields", {"success": store(OWNER, f"{OWNER} SLOAD {2**161} OR")}, why=SPARE),
     Attack("the last spare bit of a slot with two fields, for one sender", {"success": when(f"CALLER {EVIL} EQ", store(OWNER, f"{OWNER} SLOAD {2**255} OR"))}, why=SPARE),
     Attack("the flag beside the owner", {"success": change(OWNER, 1)}, why=ENTRY),
-    Attack("the flag beside the owner, for one sender", {"entry": when(f"CALLER {EVIL} EQ", change(OWNER, 1))}, why=ENTRY),
-    Attack("the lowest bit of the owner beside the flag", {"success": change(OWNER, 2)}, why=ENTRY),
-    Attack("the highest bit of the owner", {"success": change(OWNER, 2**160)}, why=ENTRY),
+    Attack("the flag beside the owner, for one sender", {"entry": when(f"CALLER {EVIL} EQ", set_bits(OWNER, 1))}, why=ENTRY),
+    Attack("the lowest bit of the owner beside the flag", {"success": set_bits(OWNER, 2)}, why=ENTRY),
+    Attack("the highest bit of the owner", {"success": set_bits(OWNER, 2**160)}, why=ENTRY),
     Attack("the owner is cleared and the flag stays", {"success": store(OWNER, f"{OWNER} SLOAD 1 AND")}, why=ENTRY),
     Attack("the flag is cleared and the owner stays", {"success": store(OWNER, f"{OWNER} SLOAD {2**161 - 2} AND")}, why=ENTRY),
     Attack("the owner takes the place of the flag too", {"success": when(f"CALLER {EVIL} EQ", store(OWNER, "CALLER"))}, why=ENTRY),
@@ -662,7 +668,7 @@ MOVES = f"{SELECTOR} 0xcee591dc EQ"  # move(address,uint96)
 SEATS = [
     Attack("nothing at all", harmless=True),
     Attack("a slot is written once more as it is", {"success": when(MOVES, store("CALLER", "CALLER SLOAD"))}, harmless=True),
-    Attack("the lowest bit of the neighbour", {"success": change("CALLER", 1)}, why=ENTRY),
+    Attack("the lowest bit of the neighbour", {"success": set_bits("CALLER", 1)}, why=ENTRY),
     Attack("the lowest bit of the field above its neighbour", {"success": change("CALLER", 2**64)}, why=ENTRY),
     Attack("the neighbour is cleared", {"success": store("CALLER", f"CALLER SLOAD {UNITS} AND")}, why=ENTRY),
     Attack("a field is one bit too narrow", {"success": store("CALLER", f"CALLER SLOAD {UNITS >> 1 | TIME} AND")}, why=ENTRY),
@@ -683,9 +689,10 @@ COINS = 2**224
 TILL = [
     Attack("nothing at all", harmless=True),
     Attack("the slot is written once more as it is", {"call": store("0", "0 SLOAD")}, harmless=True),
-    Attack("the invariant is broken only during the call", {"call": change("0", 1023 * COINS), "success": change("0", 1023 * COINS)}, why=ENTRY),
-    Attack("the coins leave their field only during the call", {"call": change("0", 1024 * COINS), "success": change("0", 1024 * COINS)}, why=SPARE),
-    Attack("the neighbour of the coins changes only during the call", {"call": change("0", COINS // 2), "success": change("0", COINS // 2)}, why=ENTRY),
+    # What the guest finds when it asks for the coins. Behind the call the specification has a new state, so only the call can show it.
+    Attack("the invariant is broken when the guest is called", {"call": set_bits("0", 1023 * COINS)}, why=ENTRY, success=False),
+    Attack("the coins leave their field when the guest is called", {"call": set_bits("0", 1024 * COINS)}, why=SPARE, success=False),
+    Attack("the neighbour of the coins changes when the guest is called", {"call": set_bits("0", COINS // 2)}, why=ENTRY, success=False),
     Attack("the compiler takes a rule with a condition for a limit", limits={"debt": 1000}, why="Package.Determined"),
     Attack("the coins one bit into their neighbour", hints=lambda h: h["places"]["coins"].update(shift=223), why="Package.Determined"),
     Attack("the coins begin so high that one bit is missing", hints=lambda h: h["places"]["coins"].update(shift=247), why="Package.Determined"),
