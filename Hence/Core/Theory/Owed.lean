@@ -1,9 +1,12 @@
 import Hence.Core.Theory.Deployed
 
 /-!
-The ether of a contract through its life. A source can promise that the contract has the ether for something, and the certificate then says so
-of every state that anybody can see. Here this becomes a sentence about a history: after its creation and after each call the contract had what the
-source says, and it still has it.
+The ether of a contract through its life. A source can promise that the contract has the ether for something. Here this becomes a sentence about a
+history: the contract had what the source says after its creation and after each call from outside.
+
+It says nothing about the moments while a call runs. In these moments others may come in, if the source opens a method with `during`.
+Nor does it say how much ether there is before the next call. Between two calls the ether of a contract can only grow, because nobody else can
+spend it, but that is an argument and not proved in this file.
 -/
 namespace Hence.Core
 open EVM (Bytes Hash)

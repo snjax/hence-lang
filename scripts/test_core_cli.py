@@ -63,7 +63,7 @@ def main():
         (folder / "Grows.hence").write_text(GROWS)
         fields = lambda heading: table(page, heading, "Field")
         built = json.loads(hence("build", "Counter.hence", "package", "--json") or "{}")
-        same("a verified package", fields("A verified package"), [*built, "libraries"])
+        same("a verified package", fields("A verified package"), [*built, "libraries", "ether"])  # only some contracts have these
         optional = {"created/", "library/"}
         same("files of a package", set(table(page, "The files of a package", "File")) - optional, os.listdir(folder / "package"))
         same("a method", re.findall(r"`(\w+)`", re.search(r"For each method (.*?)\. `gas` covers", page)[1]), built["methods"][0])
