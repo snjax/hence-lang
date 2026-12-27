@@ -1,0 +1,24 @@
+// VERIFIED
+// The two amounts of a coin share a word of the storage. The word of coin j is written, then that of coin i, then that of j
+// again, and what coin i receives is limited by the invariant alone. The method has checked that the coins differ.
+import "../../../examples/core/tokens/ERC20.hence"
+contract SharedTrade {
+  endpoint Token using ERC20
+  enum Coin { a, b, c }
+  state token: Token[Coin]
+  state reserve, accrued: UInt[Coin]
+  invariant each k in Coin { reserve[k] + accrued[k] <= 10^30 }
+  constructor(tokens: Token[Coin]) {
+    require tokens[a] != tokens[b] && tokens[b] != tokens[c] && tokens[a] != tokens[c]
+    token = tokens
+  }
+  external trade(i: Coin, j: Coin, dx: UInt, paid: UInt, kept: UInt) {
+    require i != j && kept <= paid && paid + kept <= reserve[j]
+    require reserve[i] + accrued[i] + dx <= 10^30
+    receive dx of token[i]
+    pay paid of token[j]
+    reserve[j] -= paid + kept
+    reserve[i] += dx
+    accrued[j] += kept
+  }
+}

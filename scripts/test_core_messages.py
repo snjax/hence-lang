@@ -110,7 +110,7 @@ def raised(text, everything=False):
         name = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
         if name in ("Rejected", "needed"):
             args = call.args[1:2]
-        elif name in ("IRError", "Unbounded", "Shape", "error", "RuntimeError", "ValueError", "FileExistsError", "SystemExit", "Spill"):
+        elif name in ("IRError", "TooLong", "Unbounded", "Shape", "error", "RuntimeError", "ValueError", "FileExistsError", "SystemExit", "Spill"):
             args = call.args[:1]
         else:
             continue
@@ -145,6 +145,7 @@ UNSEEN = {text: reason for reason, texts in {
         "…: a nested conditional returns on only some paths", "no annotation for …",
         "the options left nothing out, although such a run may not end with a theorem"],
     "the reader has checked what it says here": ["internal error, the property is not well formed"],
+    "`hence theorem` looks for the name first, and lists the names that the file has": ["line 1: no contract …"],
     "the driver has compared the package of the old version with its source before": [
         "the package of the old version has a table … that its source does not have", "an upgrade of packed storage is not supported yet",
         "… replaces …, whose package is missing", "the package of the old version has no place for …"],

@@ -148,21 +148,23 @@ theorem Spec.keysFit_words : ∀ {ts : List Spec.Ty} {ks : List Nat}, Spec.keysF
 
 /-- What `Open.Guarantee` says about the fields of a contract. -/
 theorem Package.determined {P : Package} (ok : P.housed = true) : P.Determined :=
-  fun a hs b ht _ mem _ fit =>
+  fun a fs hs b ft ht _ mem _ fit =>
     have ⟨len,small⟩ := Spec.keysFit_words fit
-    P.housed_same ok mem (fun _ valid => a.same b valid) hs ht len small
+    P.housed_same ok mem (fun _ valid => a.same b valid) fs ft hs ht len small
 
 /-- Every value that the limit speaks about has a place in the storage, or it is a single value that the invariants
 determine. -/
 def Package.houses (P : Package) (l : Spec.Limit) : Bool :=
   P.housed && ((P.places.any fun (t,p) => p.part == .whole && t == l.table &&
-    (P.layout.entries[p.entry]?).any (·.houses p.field l.keys)) ||
+    (P.layout.entries[p.entry]?).any (·.houses p.field l.keys) &&
+      P.spec.tables.any fun u => u.name == t && u.keys.map Spec.Ty.key == l.keys) ||
   l.keys.isEmpty && P.spec.tables.any fun t => t.name == l.table && t.keys.isEmpty)
 
 /-- Two valid states of one storage have the same values there. -/
 theorem Package.houses_same {P : Package} [Hash] {asked : List EVM.Bytes} {store : Nat → Nat} {s t : Spec.State}
     {l : Spec.Limit} {left : Nat → Nat} (home : P.houses l = true) (a : Storage.Represents P.layout asked store (P.cells s) left)
-    (b : Storage.Represents P.layout asked store (P.cells t) left) (hs : Spec.Valid P.spec s) (ht : Spec.Valid P.spec t)
+    (b : Storage.Represents P.layout asked store (P.cells t) left) {code : EVM.Bytes} (fs : P.Fixed code s)
+    (ft : P.Fixed code t) (hs : Spec.Valid P.spec s) (ht : Spec.Valid P.spec t)
     {ks : List Nat} (fit : Spec.keysFit l.keys ks) : s l.table ks = t l.table ks := by
   have same (c : Storage.Cell) (valid : P.layout.Valid c) : P.cells s c = P.cells t c := a.same b valid
   unfold houses at home
@@ -178,12 +180,15 @@ theorem Package.houses_same {P : Package} [Hash] {asked : List EVM.Bytes} {store
     rw [none_] at fit
     cases ks with
     | cons => exact absurd fit id
-    | nil => rw [← name]; exact P.housed_same housed mem same hs ht (by rw [flat]; rfl) (by simp)
+    | nil => rw [← name]; exact P.housed_same housed mem same fs ft hs ht (by rw [flat]; rfl) (by simp)
   obtain ⟨⟨T,p⟩,mem,h⟩ := List.any_eq_true.mp home
   simp only [Bool.and_eq_true,beq_iff_eq,Option.any_eq_true] at h
-  obtain ⟨⟨whole,rfl⟩,E,entry,keys⟩ := h
+  obtain ⟨⟨⟨whole,rfl⟩,E,entry,keys⟩,own⟩ := h
+  obtain ⟨u,mu,own⟩ := List.any_eq_true.mp own
+  simp only [Bool.and_eq_true,beq_iff_eq] at own
   have valid : P.layout.Valid ⟨p.entry,ks,p.field⟩ := ⟨E,entry,Storage.Entry.houses_admits keys fit⟩
-  have := (P.housed_parted housed).same hs.1 ht.1 mem (same _ valid)
+  have keyed := Spec.keysFit_words (own.2 ▸ fit)
+  have := (P.housed_parted housed).same hs ht mem mu own.1 (bounded_words keyed.1 keyed.2) (same _ valid)
   dsimp only at this
   rwa [whole] at this
 
@@ -195,7 +200,7 @@ theorem Open.Past.limits {P : Package} [Hash] {asked : List EVM.Bytes} {me : Wor
   intro l mem ks fit
   obtain ⟨_,fair,past⟩ := past
   obtain ⟨t,reached,there⟩ := past s here
-  rw [Package.houses_same (housed l mem) here.phase.2.1 there.phase.2.1 here.phase.2.2 there.phase.2.2 fit]
+  rw [Package.houses_same (housed l mem) here.phase.2.1 there.phase.2.1 (here.fixed _ rfl) (there.fixed _ rfl) here.phase.2.2 there.phase.2.2 fit]
   exact reached.limits limited fair l mem ks fit
 
 end Hence.Core

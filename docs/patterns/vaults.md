@@ -280,7 +280,8 @@ contract Loan {
   }
   state lender: address
   // `cash` can be lent, `drawn` is what the lender has taken out.
-  state cash, drawn, pledged: uint256
+  state cash, drawn: uint256
+  state pledged: UInt
   state total, index: UInt
   state last: uint256
   invariant sum(Debtor.units) == total

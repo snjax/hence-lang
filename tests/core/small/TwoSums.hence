@@ -1,0 +1,21 @@
+// VERIFIED
+// Two totals of one table are equal, otherwise the second rule could break in `add`.
+contract TwoSums {
+  relation part(address): uint256
+  state a, b: uint256
+  invariant sum(part) == a
+  invariant sum(part) == b
+
+  constructor() {
+    part(caller) = 1
+    a = 1
+    b = 1
+  }
+
+  external add() {
+    require a == 1
+    part(caller) += b
+    a += 1
+    b += 1
+  }
+}

@@ -104,7 +104,12 @@ def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
   Tactic.Solver.restore value
   -- closing the variables copies every shared term once for each depth it occurs at, and
   -- the kernel would check each copy
-  admit (.thmDecl {name, levelParams := [], type, value := ShareCommon.shareCommon' value})
+  try admit (.thmDecl {name, levelParams := [], type, value := ShareCommon.shareCommon' value})
+  catch e =>
+    if hence.core.steps.get (← getOptions) then
+      let found ← try culprit value catch e => pure (some m!"the search for the step fails: {e.toMessageData}")
+      say m!"{name} is refused by the kernel:\n{found.getD "every step alone is accepted"}"
+    throw e
 
 def define (name : Name) (type value : Expr) : MetaM Expr := do
   admit (compile := true) (.defnDecl {
@@ -164,7 +169,13 @@ def audit (root : Name) (again : Bool := false) : MetaM Unit := do
 def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM Unit) : TermElabM Unit := do
   let goal ← mkFreshExprSyntheticOpaqueMVar type
   Core.Tactic.Undecided.enter
-  let rest ← Tactic.run goal.mvarId! do run (← Tactic.getMainGoal); Tactic.setGoals []
+  let run : TermElabM (List MVarId) := Tactic.run goal.mvarId! do run (← Tactic.getMainGoal); Tactic.setGoals []
+  -- what ends a path at its limit of questions has passed all attempts, and here it is an open condition like any other
+  let rest ← controlAt CoreM fun back => show CoreM _ from fun c s => do
+    try back run c s catch e =>
+      if e.isInterrupt && (← (Core.Tactic.Undecided.tired : CoreM Bool) c s) then
+        throw (.error .missing m!"the path has asked {← (Core.Tactic.Undecided.hard : CoreM Nat) c s} hard questions, which is its limit")
+      throw e
   unless rest.isEmpty do throwError "open"
   theorem_ name type goal
 
@@ -211,6 +222,8 @@ structure Debt where
   line : Option Nat := none
   /-- What the condition means for the final state, see `Blame`. -/
   about : List (String × Json) := []
+  /-- The path ended at the limit `hence.core.questions`, and that ends the run as well: who sets it does something else then. -/
+  tired : Bool := false
 
 def Debt.json (d : Debt) : Json := Json.mkObj <| d.about ++ (d.line.toList.map fun n => ("line",toJson n)) ++ [("contract",(d.contract.map Json.str).getD .null),("reason",d.reason),
   ("method",match d.method with | some m => m | none => Json.null),("path",d.path),("pc",d.pc),
@@ -269,6 +282,9 @@ private def Common.ask (c : Common) : BaseIO (Option (IO.Promise Bool) × Bool) 
   | none => return (some mine,true)
   | some p => return (none,p.result?.get.getD false)
 
+/-- The tables whose entries stand in the code. -/
+def Session.graves (s : Session) : List Spec.Table := s.P.spec.tables.filter s.P.graven
+
 /-- The code as the prover follows it, with its lock and its libraries. -/
 def Session.code (s : Session) : Exec.Code := s.P.code s.helps
 
@@ -277,6 +293,8 @@ private structure Outcome where
   decls : Array Declaration := #[]
   /-- Nobody takes this path, so its results were not compared. -/
   void : Bool := false
+  /-- The basis of the proof, if it is not the one that was expected. -/
+  basis : Option Expr := none
   debts : List (Debt × MessageData) := []
   /-- What is still owed if no other path has reported it. -/
   same : List (Debt × MessageData) := []
@@ -323,14 +341,21 @@ private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (e
         let some p := done[i]? | break
         p.resolve (← (act ()).toBaseIO) : BaseIO _)
   try
-    if hence.core.first.get (← getOptions) then
-      let mut left := done.toList.zipIdx
-      while !left.isEmpty do
-        let tasks := left.map fun (p,i) => p.result?.map ((i,·))
-        let some (i,r) ← (if h : 0 < tasks.length then some <$> IO.waitAny tasks h else pure none) | break
-        if let some (.ok a) := r then if enough a then take i a
-        left := left.filter (·.2 != i)
+    -- the results that nobody has seen yet, if one of them can end the run
+    let mut left := if hence.core.first.get (← getOptions) || 0 < hence.core.questions.get (← getOptions) then done.toList.zipIdx else []
     for i in [0:jobs.size] do
+      -- The kernel checks a result when it is taken, which can take long. So each one is taken in its turn while other jobs still run,
+      -- and before that comes a look at all that have ended.
+      repeat
+        let mut rest := []
+        for (p,j) in left do
+          if ← IO.hasFinished p.result? then
+            if let some (.ok a) := p.result?.get then if enough a then take j a
+          else rest := (p,j) :: rest
+        left := rest.reverse
+        if left.all (·.2 != i) then break
+        let tasks := left.map (·.1.result?)
+        if h : 0 < tasks.length then discard <| IO.waitAny tasks h
       let some r := done[i]?.bind fun p => p.result?.get | throwError "a path was dropped"
       match r with
       | .ok a => take i a
@@ -344,7 +369,7 @@ private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (e
 def Debt.say (d : Debt) (ref : Syntax) (report : MessageData) : MetaM Unit := do
   logErrorAt ref report
   logInfoAt ref m!"hence-open {d.json.compress}"
-  if hence.core.first.get (← getOptions) then throwErrorAt ref "stopped at the first open condition"
+  if hence.core.first.get (← getOptions) || d.tired then throwErrorAt ref "stopped at the first open condition"
 
 def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := do
   s.debts.modify (·.push d)
@@ -409,13 +434,13 @@ def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Ex
   let cuts := priced P.spec (P.code helps) loops needs
   let k : Known := {
     package := E, spec := P.spec, leaf := .anonymous, low := .anonymous, method := .anonymous, flow := .anonymous
-    kind := .reverted, inputs := [], homes := P.homes}
+    kind := .reverted, inputs := [], homes := P.homes, graves := P.spec.tables.filter P.graven}
   for (n,type,value) in ← onceForAll k name do theorem_ n type value
   return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[], needs, helps, aided}
 
-/-- The places of the tables, if the contract stores strings or this method receives some. -/
-private def Session.texts (s : Session) (inputs : List Spec.Slot) : Option (List (String × Place)) :=
-  if s.P.places.any (·.2.part != .whole) || inputs.any (·.wire == .string) then some s.P.places else none
+/-- The parts of the tables, if the contract stores strings or this method receives some. -/
+private def Session.texts (s : Session) (inputs : List Spec.Slot) : Option (List (String × Piece)) :=
+  if s.P.parts.any (·.2 != .whole) || inputs.any (·.wire == .string) then some s.P.parts else none
 
 def Session.settle (s : Session) : MetaM Unit := do
   let n := (← s.debts.get).size
@@ -521,6 +546,27 @@ the `claim`. -/
 private def repeated (before : List Exec.Leaf) (bad : Exec.Leaf → Option String) (claim : Nat) (l : Exec.Leaf) : Bool :=
   before.contains l && (bad l).isNone && max l.state.need l.state.cost ≤ claim
 
+/-- A path that is proved in two steps, see `Exec.Basis.fitted`: the names of its two leaves and of their tables. -/
+private structure Fitted where
+  (owing asked knowing tables : Name)
+  (owes knows : Exec.Leaf)
+  basis : Expr
+
+/-- The code may read a value back that it has just stored, before the last change of the entry. If the accesses to the storage
+make sense once such values fit their bits, this is what the path owes first. -/
+private def fits (P : Package) (tag : String → Name) (l : Exec.Leaf) : MetaM (Option Fitted) := do
+  let fs := l.loose P
+  if fs.isEmpty then return none
+  let (.ok asked,.ok tables) := ((l.owing fs).lower P,(l.knowing fs).lower P) | return none
+  let name := fun {α : Type} [ToExpr α] (t : String) (type : Name) (x : α) => do discard <| define (tag t) (.const type []) (toExpr x)
+  name "owing" ``Exec.Leaf (l.owing fs)
+  name "asked" ``Exec.Lowered asked
+  name "knowing" ``Exec.Leaf (l.knowing fs)
+  name "tables" ``Exec.Lowered tables
+  return some {
+    owing := tag "owing", asked := tag "asked", knowing := tag "knowing", tables := tag "tables", owes := l.owing fs, knows := l.knowing fs
+    basis := mkApp3 (.const ``Exec.Basis.fitted []) (toExpr fs) (.const (tag "asked") []) (.const (tag "tables") [])}
+
 /-- Proves the conditions of the paths of one entry. Returns the paths and the
 proof of `∀ y ∈ paths, condition y.1 y.2`. `doors` are the values of the lock at which it is open. `bad` says
 what a path does that it must not. -/
@@ -528,8 +574,8 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     (leaves : List Exec.Leaf) (doors : List Nat) (claim : Nat) (extra : Nat)
     (bad : Exec.Leaf → Option String) (condition : Expr → Expr → MetaM Expr)
     (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit))
-    (known : Option (Name → Name → Exec.Leaf → Known) := none) (common : Array Common := #[]) (before : List Exec.Leaf := []) :
-    TermElabM (Expr × Expr) := do
+    (known : Option (Name → Name → Exec.Leaf → Known) := none) (common : Array Common := #[]) (before : List Exec.Leaf := [])
+    (fitting := false) (tables : Exec.Leaf → Except String Exec.Lowered := fun l => l.lower s.P) : TermElabM (Expr × Expr) := do
   let filter := hence.core.only.get (← getOptions)
   let basis := fun t => mkApp (.const ``Exec.Basis.table []) t
   let excluded := fun t => mkApp (.const ``Exec.Basis.barred []) t
@@ -557,9 +603,11 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     let locked := l.held s.P doors
     let mut table : Option Expr := none
     let mut seen : Option Expr := none
+    let mut fitted : Option Fitted := none
     unless locked && debts.isEmpty do
-      match l.lower s.P with
+      match tables l with
       | .error e =>
+        if debts.isEmpty && fitting then fitted ← fits s.P tag l
         if debts.isEmpty && known.isSome then
           seen := some (← define (tag "glimpse") (.const ``Exec.Lowered []) (toExpr (l.glimpse s.P)))
         debts := ({debt with reason := "layout", goal := e},m!"{at_}: {e}") :: debts
@@ -568,6 +616,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
       | some t, _ => basis t
       | none, some t => excluded t
       | none, none => .const ``Exec.Basis.closed [],tag "path")
+    let fit := fitted
     let owed := debts
     let tables := table
     let glimpse := seen
@@ -582,6 +631,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
         | .ok ds => return ds
         | .error e => throwError "the proof cannot be kept: {e}"
       let mut out : Outcome := {debts := owed}
+      let mut posed := 0
       if locked && owed.isEmpty then
         budget <| solve (tag "path") (← condition leaf (.const ``Exec.Basis.closed [])) held
         out := {decls := ← proof_}
@@ -615,32 +665,57 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
             let some run := goal (tag "leaf") (tag "tables") l
               | throwError "on this path the code does not refuse a call that selects no method. Whether a call can take it was not examined"
             stage "path" <| budget <| solve (tag "path") (← condition leaf (basis tables)) run
+            posed := ← Core.Tactic.Undecided.hard
             out := {decls := ← proof_}
           catch e =>
+            let (tired,most) := (← Core.Tactic.Undecided.tired,← Core.Tactic.Undecided.hard)
             setEnv base
-            out := {debts := [({debt with goal := ← e.toMessageData.toString, about := Blame.about e.toMessageData},
+            let about := if tired then [("questions",toJson most)] else Blame.about e.toMessageData
+            out := {debts := [({debt with goal := ← e.toMessageData.toString, about, tired},
               m!"{at_}: open condition{also}{indentD (← addMessageContextFull e.toMessageData)}")]}
           if let some p := promise then p.resolve out.debts.isEmpty
+        if let some fit := fit then
+          -- what a `try` assigns is lost in its `catch`
+          let first ← IO.mkRef true
+          try
+            for (name,leaf,low,l) in [("fits",fit.owing,fit.asked,fit.owes),("rest",fit.knowing,fit.tables,fit.knows)] do
+              let some run := goal leaf low l | throwError "nothing is known about the values"
+              stage name <| budget <| solve (tag name) (← condition (.const leaf []) (basis (.const low []))) run
+              first.set false
+            let type := fun (leaf low : Name) => condition (.const leaf []) (basis (.const low []))
+            theorem_ (tag "path") (← condition leaf fit.basis) (mkApp4 (.const ``And.intro [])
+              (← type fit.owing fit.asked) (← type fit.knowing fit.tables) (.const (tag "fits") []) (.const (tag "rest") []))
+            out := {decls := ← proof_, basis := some fit.basis}
+          catch e =>
+            setEnv base
+            let part := "what the code stores before its last change fits its bits"
+            let first ← first.get
+            let goal := (if first then part ++ ": " else "") ++ (← e.toMessageData.toString)
+            out := {debts := [({debt with reason := if first then "layout" else "condition", goal, about := Blame.about e.toMessageData},
+              m!"{at_}: {if first then part else "open condition"}{indentD (← addMessageContextFull e.toMessageData)}")]}
         -- nothing is owed for a path that no call takes, whatever it does with the lock
-        if !out.debts.isEmpty then
+        let tired := out.debts.any (·.1.tired)
+        if !out.debts.isEmpty && !tired then
           try
             budget (part := 6) <| solve (tag "path") (← condition leaf (.const ``Exec.Basis.void [])) (idle (tag "leaf"))
             out := {decls := ← proof_, void := true}
           catch _ => setEnv base
         -- a path that the invariants exclude can read places that the layout does not know
-        if let (false,some tables,some known) := (out.debts.isEmpty,glimpse,known) then
+        if let (false,some tables,some known) := (out.debts.isEmpty || tired,glimpse,known) then
           try
             budget (part := 6) <| solve (tag "path") (← condition leaf (excluded tables)) (barred (known (tag "leaf") (tag "glimpse") l))
             out := {decls := ← proof_}
           catch _ => setEnv base
       let ms := (← IO.monoMsNow) - start
       trace[Hence.core] "{at_}: {ms} ms"
-      say s!"{name}\n  {if out.debts.isEmpty then "proved" else "open"} after {ms} ms, {((← work)-spent)/1000} beats"
+      let asked := if posed = 0 then "" else s!"\n  asked {posed} hard questions"
+      say s!"{name}\n  {if out.debts.isEmpty then "proved" else "open"} after {ms} ms, {((← work)-spent)/1000} beats{asked}"
       return {out with messages := ← Core.getMessageLog, traces := ← getTraces}
   let old := (← getTraces).size
   let said := (← Core.getMessageLog).toList.length
   let lists ← IO.mkRef #[]
-  together jobs (!·.debts.isEmpty) fun i out => do
+  let first := hence.core.first.get (← getOptions)
+  together jobs (fun out => if first then !out.debts.isEmpty else out.debts.any (·.1.tired)) fun i out => do
     -- a job starts with the messages and traces that were there before
     for m in out.messages.toList.drop said do modifyThe Core.State fun s => {s with messages := s.messages.add m}
     modifyTraces fun ts => (out.traces.toArray.extract old out.traces.size).foldl (·.push ·) ts
@@ -650,7 +725,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
       -- the kernel checks each proof again, now in the environment of the certificate
       adoptAll out.decls
       let some (leaf,basis,path) := found[i]? | throwError "a path was dropped"
-      let e ← mkAppM ``Prod.mk #[leaf,if out.void then .const ``Exec.Basis.void [] else basis]
+      let e ← mkAppM ``Prod.mk #[leaf,if out.void then .const ``Exec.Basis.void [] else out.basis.getD basis]
       lists.modify (·.push (e,.const path []))
   let pair ← mkAppM ``Prod #[.const ``Exec.Leaf [],.const ``Exec.Basis []]
   let holds ← withLocalDeclD `y pair fun y => do mkLambdaFVars #[y] (← condition (← mkAppM ``Prod.fst #[y]) (← mkAppM ``Prod.snd #[y]))
@@ -768,7 +843,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
     unless s.P.houses l do
       s.owe {reason := "layout", method := none, path := "", pc := 0, goal := s!"every value of {l.table} has a place in the storage"}
         m!"the layout has no place for some keys of {l.table}"
-  let code := if calls then s.code.cutting s.cuts else Exec.Code.ofBytes s.P.runtime
+  let code := if calls then s.code.cutting s.cuts else s.P.text
   let bad := fun (doors : List Nat) (l : Exec.Leaf) =>
     if calls then
       if l.minds s.P doors then none
@@ -797,7 +872,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
   let before ← if since.isEmpty then pure #[] else do
     unless hexOk since do throwError "hence.core.since is no hexadecimal number"
     let old := Core.hex since
-    let old := if calls then {s.P with runtime := old}.code.cutting s.cuts else Exec.Code.ofBytes old
+    let old := if calls then {s.P with runtime := old}.code.cutting s.cuts else {s.P with runtime := old}.text
     pure (ways.map fun (w,_) => match Exec.listed old fuel (s.start w) with | .ok ls => ls | .error _ => []).toArray
   let common ← s.common code ways walked before
   -- Methods first. Other calldata can run into a faulty method, which should be named.
@@ -836,17 +911,17 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         fun leaf low l => match l.owed, w with
           | some .window, .method m | some .window, .receive m => some <| path {
               package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.lone, graves := s.graves, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch
               texts := s.texts m.inputs}
           | some g, _ => some <| arrival (bounds := g matches .bounds ..) {
               package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, words := s.P.words, computed := s.P.recipes, limits := if w.doors s.P = [0] then s.P.limits else []
+              flow := flow, kind := l.kind, words := s.P.lone, graves := s.graves, computed := s.P.recipes, limits := if w.doors s.P = [0] then s.P.limits else []
               inputs := match w with | .method m | .receive m => m.inputs | _ => []}
           | none, .method m | none, .receive m =>
             let k : Known := {
               package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.lone, graves := s.graves, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch, quits := l.quits s.P
               limits := if w.doors s.P = [0] then s.P.limits else []
               texts := s.texts m.inputs}
@@ -855,8 +930,8 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         (match w with
           | .method m | .receive m => some fun leaf low l => {
               package := s.package, spec := s.P.spec, facts := s.root, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes}
-          | _ => none) common (before.getD i [])
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.lone, graves := s.graves, computed := s.P.recipes}
+          | _ => none) common (before.getD i []) (fitting := true)
       parts := parts.set! i part
       proofs := proofs.set! i (← mkAppM ``Prod.mk #[way,part],proof)
   s.settle
@@ -924,11 +999,13 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
       (fun leaf low l => some fun g => do
         if l.kind == .returned && !l.carries s.P code then
           throwError "on this path the constructor does not return the runtime. Whether a deployment can take it was not examined"
+        if l.kind == .returned && !l.agrees s.P then
+          throwError "on this path the constructor returns code in which one field has different values, or part of a word"
         founding {
           package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
           flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true, computed := s.P.recipes
           start := code.length, texts := s.texts s.P.spec.creation.inputs} g)
-      (before := if (hence.core.since.get (← getOptions)).isEmpty then [] else leaves)
+      (before := if (hence.core.since.get (← getOptions)).isEmpty then [] else leaves) (tables := fun l => l.laid s.P)
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part
     theorem_ (name ++ `paths) (← inferType proof) proof
@@ -955,7 +1032,7 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   let known := fun (first : Bool) (m : Spec.Method) (i : Nat) => ({
     package := s.package, spec := s.P.spec, clock := s.P.clock, facts := s.root, leaf := .anonymous, low := .anonymous
     method := method first i, flow := .anonymous, kind := .reverted, inputs := m.inputs
-    first := first, homes := homes
+    first := first, homes := homes, graves := s.graves
     limits := if (Exec.Way.method m).doors s.P = [0] then s.P.limits else []} : Known)
   let cases := fun (i : Nat) => name ++ Name.mkSimple s!"cases_{i}"
   let written := fun (i : Nat) => name ++ Name.mkSimple s!"written_{i}"
@@ -1150,7 +1227,9 @@ private def Session.demands (s : Session) : TermElabM Unit := do
 
 /-- What the bytes of one contract prove by themselves. `alone` says that its constructor makes no
 calls. -/
-private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need : Nat) (closed := false) : TermElabM Unit := do
+private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need : Nat) (closed := false) : TermElabM Unit :=
+    -- the limit of questions is for the contract that can still get another layout, and not for the others of its family
+    withOptions (fun o => if s.contract.isSome then hence.core.questions.set o 0 else o) do
   let root := s.root
   s.demands
   unless decide (s.P.Affordable code need) do
@@ -1160,7 +1239,7 @@ private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need :
   try s.creation (root ++ `built) init code need catch e =>
     -- a constructor that is left out is no reason to stop
     let all := (hence.core.only.get (← getOptions)).isEmpty && (hence.core.since.get (← getOptions)).isEmpty
-    if hence.core.first.get (← getOptions) && all then throw e else logException e
+    if (hence.core.first.get (← getOptions) || (← s.debts.get).any (·.tired)) && all then throw e else logException e
   s.runtime (root ++ `runtime) true closed
   s.settle
   prove (root ++ `affordable) (← mkAppM ``Package.Affordable #[s.package,.const init [],mkNatLit need])

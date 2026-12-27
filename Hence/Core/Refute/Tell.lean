@@ -71,18 +71,20 @@ def Entry.moves (e : Entry) : List (Nat × Nat × Nat × Nat) :=
 
 /-- What somebody has of an asset before the call `since + 1`, or before the creation if this is 0, and at the end. At the start
 everybody has exactly what all payments take. -/
-def Story.wealth (t : Story) (asset who : Nat) (since : Nat := 0) : Nat × Nat := Id.run do
+def Story.wealth (t : Story) (asset who : Nat) (since : Nat := 0) (extra : List (Nat × Funding) := []) : Nat × Nat := Id.run do
   let start : Entry := {ctx := t.creator, input := .plain, store := [], after := []}
   let mut now : Int := 0
   let mut low : Int := 0
   let mut before : Int := 0
   for (e,i) in (start :: t.entries).zipIdx do
-    if since ≠ 0 && i = since + 1 then before := now
-    for (a,b,c,n) in e.moves do
+    let externalMoves := extra.filterMap fun (k,tx) =>
+      if k == i then some (tx.token,tx.sender,tx.recipient,tx.amount) else none
+    for (a,b,c,n) in e.moves ++ externalMoves do
       if a ≠ asset then continue
       if b = who then now := now-n
       low := min low now
       if c = who then now := now+n
+    if since != 0 && i == since then before := now
   return ((before-low).toNat,(now-low).toNat)
 
 /-- One line of the table of balances: whose, of what, before and after. -/
@@ -94,15 +96,16 @@ structure Balance where
 
 def ethers : Names := [(0,"ether")]
 
-def Story.balances (p : Core.Spec) (t : Story) (ns : Names) (since : Nat := 0) : List Balance := Id.run do
+def Story.balances (p : Core.Spec) (t : Story) (ns : Names) (since : Nat := 0) (extra : List (Nat × Funding) := []) : List Balance := Id.run do
   let moved := (t.entries.drop since).flatMap (·.moves) |>.map (·.1) |>.eraseDups
+  let moved := (moved ++ extra.map (·.2.token)).eraseDups
   let assets := (if since = 0 && t.creator.value ≠ 0 && !moved.contains 0 then [0] else []) ++ moved
   let first := last t.first (t.entries.take since)
-  let people := (t.entries.flatMap (·.senders) ++ [t.creator.sender]).eraseDups
+  let people := (t.entries.flatMap (·.senders) ++ [t.creator.sender] ++ extra.map (·.2.sender)).eraseDups
   let mut out := []
   for who in (people ++ [t.creator.self] ++ t.entries.flatMap (·.children.map (·.1))).eraseDups do
     for a in assets do
-      let (x,y) := t.wealth a who since
+      let (x,y) := t.wealth a who since extra
       if x ≠ 0 || y ≠ 0 then out := out ++ [⟨ns.of who,(ethers ++ ns).of a,x,y⟩]
     -- What the contract itself keeps for somebody.
     for f in p.tables do
@@ -171,6 +174,23 @@ def Story.told (p : Core.Spec) (t : Story) (ns : Names) : List Told := Told.join
   t.toldBirth p ns ::
   t.entries.flatMap fun e => e.toStep.told p ns false :: e.inside.flatten.map (·.told p ns true)
 
+structure TransferLine where
+  position : Nat
+  sender : String
+  asset : String
+  recipient : String
+  quantity : Nat
+
+def Funding.line (names : Names) (pos : Nat) (tx : Funding) : TransferLine :=
+  ⟨pos, names.of tx.sender, names.of tx.token, names.of tx.recipient, tx.amount⟩
+
+def TransferLine.describe (row : TransferLine) : String :=
+  let number := toString row.quantity
+  let amount := if number.length > 6 && number.startsWith "1" && (number.drop 1).all (· == '0') then
+    s!"10^{number.length - 1}" else number
+  let when_ := if row.position == 0 then "before the first call" else s!"after call {row.position}"
+  s!"  {when_}, {row.sender} calls {row.asset}.transfer({row.recipient}, {amount})"
+
 /-- A statement that is false, with the history that shows it. -/
 structure Counterexample where
   contract : String
@@ -180,6 +200,7 @@ structure Counterexample where
   stands : List (String × String)
   calls : List Told
   balances : List Balance
+  transfers : List TransferLine := []
   /-- The balances count from the end of this call, like the claim. -/
   since : Nat := 0
   /-- The contract or the history depends on the block time. -/
@@ -261,7 +282,7 @@ def Saga.told (ps : List (String × Core.Spec)) (t : Saga) (ns : Names) : List T
 
 /-- What everybody has before the call `since + 1` from outside and at the end. Ether that one of the contracts sends with a call
 is counted with this call, and not again as something that the other one gets. -/
-def Saga.balances (ps : List (String × Core.Spec)) (t : Saga) (ns : Names) (since : Nat) : List Balance := Id.run do
+def Saga.balances (ps : List (String × Core.Spec)) (t : Saga) (ns : Names) (since : Nat) (extra : List (Nat × Funding) := []) : List Balance := Id.run do
   let members := t.births.map (·.creator.self)
   let flat (c : Scene) : List Entry := c.all.map fun (depth,_,e) => {toStep := if depth = 0 then e else {e with ctx := {e.ctx with value := 0}}}
   let some first := t.births.head? | return []
@@ -269,12 +290,15 @@ def Saga.balances (ps : List (String × Core.Spec)) (t : Saga) (ns : Names) (sin
   let early := births ++ flat (t.scene.take since)
   let money : Story := {first with entries := early ++ flat (t.scene.drop since)}
   let moved := (money.entries.drop early.length).flatMap (·.moves) |>.map (·.1) |>.eraseDups |>.filter (!members.contains ·)
-  let people := (t.scene.outer.map (·.ctx.sender) ++ t.births.map (·.creator.sender)).eraseDups
+  -- Trades in the public trace count outer calls. The balance trace includes children and births.
+  let ledger := extra.map fun (pos,pay) => (births.length + (t.scene.take pos).all.length,pay)
+  let moved := (moved ++ extra.map (·.2.token)).eraseDups
+  let people := (t.scene.outer.map (·.ctx.sender) ++ t.births.map (·.creator.sender) ++ extra.map (·.2.sender)).eraseDups
   let keep (c : Scene) (k : Nat) (l : Store) : Store := (c.all.filter (·.2.1 = k)).foldl (fun _ x => x.2.2.after) l
   let mut out := []
   for who in people ++ members do
     for a in moved do
-      let (x,y) := money.wealth a who (if since = 0 then 0 else early.length)
+      let (x,y) := money.wealth a who (if since = 0 then 0 else early.length) ledger
       if x ≠ 0 || y ≠ 0 then out := out ++ [⟨ns.of who,(ethers ++ ns).of a,x,y⟩]
     for ((n,p,b),k) in (t.parts ps).zipIdx do
       let early := keep (t.scene.take since) k b.first
@@ -286,17 +310,19 @@ def Saga.balances (ps : List (String × Core.Spec)) (t : Saga) (ns : Names) (sin
   return out
 
 /-- The history as a report, still without the claim. -/
-def Data.report (d : Data) (ps : List (String × Core.Spec)) (ns : Names) (vars : List Lean.Name) (since : Nat := 0) : Counterexample :=
+def Data.report (d : Data) (ps : List (String × Core.Spec)) (ns : Names) (vars : List Lean.Name) (since : Nat := 0)
+    (extra : List (Nat × Funding) := []) : Counterexample :=
+  let transfers := extra.map fun (pos,tx) => tx.line ns pos
   match d with
   | .story t =>
     let p := (ps.head?.map (·.2)).getD default
-    {contract := p.name, time := t.creator.time, stands := [], calls := t.told p ns, balances := t.balances p ns since, since, dated := t.dated p}
+    {contract := p.name, time := t.creator.time, stands := [], calls := t.told p ns, transfers, balances := t.balances p ns since extra, since, dated := t.dated p}
   | .saga t cut =>
     let time := ((t.births.head?.map (·.creator.time)).getD 0)
     let stands := match vars with
       | [a,b] => [(a.eraseMacroScopes.toString,if cut = 0 then "right after the creation" else s!"after call {cut}"),(b.eraseMacroScopes.toString,"at the end")]
       | _ => []
-    {contract := " and ".intercalate (ps.map (·.2.name)), time, stands, calls := t.told ps ns, balances := t.balances ps ns (max cut since), since := max cut since,
+    {contract := " and ".intercalate (ps.map (·.2.name)), time, stands, calls := t.told ps ns, transfers, balances := t.balances ps ns (max cut since) extra, since := max cut since,
       dated := t.scene.all.any (·.2.2.ctx.time != time) || ps.any (usesTime ·.2)}
 
 def Counterexample.broken (x : Counterexample) : String :=
@@ -327,6 +353,9 @@ def Counterexample.text (x : Counterexample) : String := Id.run do
     for (a,m,vs) in c.answers.eraseDups do out := out.push s!"       {a}.{m} answers {", ".intercalate (vs.map toString)}"
     time := c.time
     unless c.inner || c.made || c.depth > 0 do k := k+c.times
+  if !x.transfers.isEmpty then
+    for row in x.transfers do out := out.push row.describe
+    out := out.push "  Direct transfers affect balances. The specification excludes them from gain."
   unless x.balances.isEmpty do
     out := out.push (if x.since = 0 then "  before and after:" else s!"  before call {x.since + 1} and at the end:")
     for b in x.balances do out := out.push s!"    {b.who}: {b.what} {b.before} → {b.after}"
@@ -342,6 +371,9 @@ def Counterexample.json (x : Counterexample) (theorem_ : String) : Json :=
       ("args",.arr (c.args.map fun (n,v) => .arr #[.str n,.str v]).toArray),("value",num c.value),("times",num c.times),("inside",.bool (c.inner || c.depth > 0)),("time",num c.time),("line",.num c.line),
       ("results",.arr (c.results.map num).toArray),
       ("answers",.arr (c.answers.map fun (a,m,vs) => .arr #[.str a,.str m,.arr (vs.map num).toArray]).toArray)]).toArray),
+    ("transfers", .arr (x.transfers.map fun r => .mkObj [
+      ("after",.num r.position), ("from",r.sender), ("token",r.asset),
+      ("to",r.recipient), ("amount",num r.quantity)]).toArray),
     ("balances",.arr (x.balances.map fun b => .arr #[.str b.who,.str b.what,num b.before,num b.after]).toArray),("balancesSince",.num x.since),
     ("claim",x.claim),("sides",match x.sides with | some (a,b) => .arr #[.str (toString a),.str (toString b)] | none => .null),
     ("rule",match x.rule with | some n => .num n | none => .null),("broken",x.broken),("replayed",.bool true)]

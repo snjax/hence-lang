@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Abi
+import Hence.Core.Exec.Answer
 import Hence.Core.Spec.Source
 
 /-! The encoding of the model against `abi.encode` of solc 0.8.36. Each list has the words that the
@@ -86,5 +87,14 @@ example : reasonOf "Bad(n)" = some "Bad with 1" := by native_decide
 example : reasonOf "invalid" = some "INVALID" := by native_decide
 example : reasonOf "invalid()" = some "invalid with 0" := by native_decide
 example : reasonOf "\"too small\"" = some "too small" := by native_decide
+
+/-! Two slots are alike if both take exactly what the same wire carries. A narrower type on the same wire is not alike,
+and neither are two texts of different lengths. -/
+example : Slot.like ⟨"",.uint,.uint 256,none⟩ ⟨"",.word 256,.uint 256,none⟩ = true := by decide
+example : Slot.like ⟨"",.word 128,.uint 256,none⟩ ⟨"",.uint,.uint 256,none⟩ = false := by decide
+example : Slot.like ⟨"",.uint,.uint 256,none⟩ ⟨"",.word 128,.uint 256,none⟩ = false := by decide
+example : Slot.like ⟨"",.uint,.uint 256,none⟩ ⟨"",.uint,.uint 128,none⟩ = false := by decide
+example : Slot.like ⟨"",.index 3,.uint 256,none⟩ ⟨"",.uint,.uint 256,none⟩ = false := by decide
+example : Slot.like (named 31) (named 64) = false := by decide
 
 end Hence.Core.Abi.Tests

@@ -265,7 +265,7 @@ def Code.dead (c : Code) : Option Nat :=
 theorem Condition.once {P : Package} {w : Way} {l : Leaf} {L : Lowered} (always : l.Always)
     (loops : l.loops = true) : Condition P w l (.table L) := by
   unfold Leaf.loops at loops
-  unfold Condition
+  unfold Condition Tabled
   dsimp only
   split
   · next e => rw [e] at loops; contradiction

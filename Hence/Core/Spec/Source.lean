@@ -688,10 +688,27 @@ def parse (source : String) : Except String Spec := do
   -- The rules above guarantee this. Theorems about parsed sources use the test and not the rules.
   if p.formed then return p else throw "line 1: internal error, the specification is not well formed"
 
+/-- Read one contract of a source by its name, wherever it stands there. For the last one this is what `parse` gives. -/
+def parseNamed (name source : String) : Except String Spec := do
+  let all ← Surface.parse source
+  let some c := all.find? (·.name == name) | throw s!"line 1: no contract {name}"
+  Resolve.unique "contract" (all.map fun c => (c.line,c.name))
+  let p := (← Resolve.locate c.line (Resolve.version all c)).host
+  if p.formed then return p else throw "line 1: internal error, the specification is not well formed"
+
 /-- Read a contract with its upgrade, as the source says it. `parse` returns `host` of it. -/
 def version (source : String) : Except String Version := do
   let all ← Surface.parse source
   let some c := all.getLast? | throw "line 1: expected a contract"
+  Resolve.unique "contract" (all.map fun c => (c.line,c.name))
+  let v ← Resolve.locate c.line (Resolve.version all c)
+  if v.spec.formed && v.upgrade.all (·.old.formed) then return v
+  throw "line 1: internal error, the specification is not well formed"
+
+/-- The same for one contract by its name. `parseNamed` returns `host` of it. -/
+def versionNamed (name source : String) : Except String Version := do
+  let all ← Surface.parse source
+  let some c := all.find? (·.name == name) | throw s!"line 1: no contract {name}"
   Resolve.unique "contract" (all.map fun c => (c.line,c.name))
   let v ← Resolve.locate c.line (Resolve.version all c)
   if v.spec.formed && v.upgrade.all (·.old.formed) then return v

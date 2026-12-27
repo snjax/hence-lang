@@ -1,0 +1,25 @@
+// VERIFIED
+// The two numbers of a side share a word of the storage, and the caller says which side is meant. The quotient has more
+// than 256 bits on the way, so its search needs to know how large such a number can be. The new word is joined from
+// ranges, as the divisor of the search is, and only the first may be taken apart again.
+contract EitherSide {
+  enum Side { left, right }
+  state reserve: UInt[Side]
+  state taken: UInt[Side]
+  invariant each k in Side { reserve[k] <= 2^112 && taken[k] <= 2^112 }
+
+  constructor() {
+    reserve[Side.left] = 10^18
+    reserve[Side.right] = 10^18
+  }
+
+  external swap(give: Side, get: Side, amount: UInt) {
+    require give != get
+    let part = max ? { part * (reserve[give] + amount) <= reserve[get] * amount }
+    require reserve[give] + amount <= 2^112 && taken[get] + part <= 2^112
+    reserve[give] += amount
+    reserve[get] -= part
+    taken[get] += part
+    return part
+  }
+}

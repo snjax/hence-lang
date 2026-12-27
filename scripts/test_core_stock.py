@@ -9,6 +9,7 @@ the invariants, which are linear in the unknown once all else is a number.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from fractions import Fraction
 from itertools import combinations
 import json
@@ -35,6 +36,9 @@ PEOPLE = [0xa11ce000+i for i in range(4)]
 PLANS = {"tests/core/small/Ramp.hence": [
     lambda now: ([1000, 5000, 2*now], [("move()", [])]*2),
     lambda now: ([5000, 1000, 2*now], [("move()", [])]*2)]}
+# Updates that meet in one entry: all three sides are the same, or two of them.
+MEETING = [(a, b, c, n, m) for a in range(3) for b in range(3) for c in range(3) for n, m in ((100, 0), (400, 500), (1, 899))
+           if len({a, b, c}) == 1 or a == c != b and m <= 100 or b == c != a and n <= 100]
 DOMAIN = 60001      # two unknown values are enumerated, so these examples keep them small
 
 
@@ -361,8 +365,10 @@ def logs(spec, address, items):
 
 
 def computed_fields(spec, out):
-    """The fields without a slot. They show only in what the methods return."""
-    gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"}-{f.name for p in out.places.values() for f in p.fields}
+    """The fields without a place. They show only in what the methods return. `chain.Pair` looks for the others, in the storage
+    or in the code."""
+    there = {f.name for p in out.places.values() for f in p.fields} | {field for _, _, (_, field, _) in out.holes}
+    gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"}-there
     assert gone <= {t for t, *_ in computed.candidates(spec, {})}, f"no slot for {gone}"
     return gone
 
@@ -449,6 +455,25 @@ def check(node, name, spec, out, calls, seed, plan=None, pair=chain.Pair):
         stats["gas"] += pair.claimed
         pair.claimed = 0
     return stats
+
+
+def shared_words(node):
+    """Fields that share a word do what the specification says if several updates meet in one entry."""
+    moves = [(a, a, n) for a in range(3) for n in (1, 500, 900)] + [(a, b, n) for a in range(3) for b in range(3) if a != b for n in (1, 100)]
+    for stem, full, plans in (("MeetingUpdates", (900, 900), dict(join=MEETING)),
+                              ("MeetingMoves", (900, 900, 900), dict(move=moves, join=MEETING, all=moves)),
+                              ("MeetingLast", (900, 900), dict(join=MEETING))):
+        f = ROOT/f"tests/core/small/{stem}.hence"
+        for packing in (False, True):
+            spec, options = export(f), codegen.Options(packing=packing)
+            names = {m["name"]: m["signature"] for m in spec["methods"]}
+            out = codegen.compile(stock.lower(spec)[0], options)
+            assert any(len(x.fields) > 1 for x in out.program.families.values()) == packing, f"{stem}: no field shares a word, so this shows nothing" if packing else stem
+            for name, rows in plans.items():
+                for i in range(0, len(rows), 9):
+                    plan = [x for m in rows[i:i+9] for x in (*((names["put"], [k, *full]) for k in range(3)), (names[name], [*m]))]
+                    s = check(node, stem, spec, out, 0, 1, lambda now: ([], plan))
+                    assert s and s["ok"] == len(plan), f"{stem}: {s}, but every planned call has to be judged"
 
 
 def same_before(options):
@@ -603,7 +628,7 @@ if __name__ == "__main__":
     start, total, failed, refused = time.time(), {}, [], []
     with ThreadPoolExecutor(4) as pool:
         specs = list(pool.map(export, files))
-    done = 0
+    done = shared = 0
     if not a.files:
         same_before(options)
         one_formula(options)
@@ -613,6 +638,8 @@ if __name__ == "__main__":
         closed_arm(options)
         merged_arm(options)
     with chain.anvil() as node:
+        if not a.files:
+            shared_words(node)
         for f, plans in PLANS.items() if not a.files else ():
             spec = export(ROOT/f)
             out = codegen.compile(stock.lower(spec)[0], options)
@@ -633,6 +660,12 @@ if __name__ == "__main__":
             try:
                 assert not unplaced(out.hints), f"no place for {unplaced(out.hints)}"
                 s = check(node, name, spec, out, a.calls, a.seed)
+                # The driver keeps this layout wherever its proof succeeds.
+                both = codegen.compile(stock.lower(spec)[0], replace(options, packing=True))
+                if s is not None and any(p.get("shift") for p in both.hints["places"].values()):
+                    assert not unplaced(both.hints), f"no place for {unplaced(both.hints)}"
+                    assert (t := check(node, name, spec, both, a.calls, a.seed)) is not None, "no constructor arguments found"
+                    s, shared = {k: s.get(k, 0)+t.get(k, 0) for k in {**s, **t}}, shared+1
             except (AssertionError, interp.Broken) as e:
                 failed.append(f"{name}: {e}")
                 print("FAIL", failed[-1][:600])
@@ -659,5 +692,5 @@ if __name__ == "__main__":
     if not a.files and 4*total.get("gas", 0) < 3*judged:
         failed.append("gas")
         print(f"FAIL the compiler promises gas for only {total.get('gas', 0)} of {judged} calls")
-    print(f"{done} specifications agree, {len(failed)} fail, {len(refused)} not covered; {total}; {time.time()-start:.0f} s")
+    print(f"{done} specifications agree, {shared} of them also with fields that share a slot, {len(failed)} fail, {len(refused)} not covered; {total}; {time.time()-start:.0f} s")
     sys.exit(bool(failed))

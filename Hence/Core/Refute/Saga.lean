@@ -26,19 +26,21 @@ def isCall (q : Core.Spec) (x : Act) (d : Call) : Bool :=
 section
 variable {ι : Type} [DecidableEq ι]
 
-def matched (p : ι → Core.Spec) (them : List Nat) (me : Nat) (c : Call) (inner : List (ι × Call)) : Bool :=
-  let asked := c.acts.filter fun x => x.request.to.any (them.contains ·)
-  let made := inner.filter fun d => d.2.ctx.sender = me
-  asked.length = made.length && (asked.zip made).all fun q => isCall (p q.2.1) q.1 q.2.2
+def paired (p : ι → Core.Spec) : List Act → List (ι × Call) → Bool
+  | [], [] => true
+  | x :: xs, d :: ds => isCall (p d.1) x d.2 && paired p xs ds
+  | _, _ => false
 
 omit [DecidableEq ι] in
-theorem matched_sound {p : ι → Core.Spec} {them : List Nat} {me : Nat} {c : Call} {inner : List (ι × Call)} (h : matched p them me c inner = true) :
-    Matched p them me c inner := by
-  simp only [matched,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at h
-  refine ⟨h.1,fun q m => ?_⟩
-  have := h.2 q m
-  simp only [isCall,decide_eq_true_eq] at this
-  exact ⟨this.1,this.2.1,this.2.2.1,this.2.2.2⟩
+theorem paired_sound {p : ι → Core.Spec} : ∀ {xs : List Act} {ds : List (ι × Call)}, paired p xs ds = true → Paired p xs ds
+  | [], [], _ => .nil
+  | x :: xs, d :: ds, h => by
+    simp only [paired,Bool.and_eq_true,isCall,decide_eq_true_eq] at h
+    exact .call ⟨h.1.1,h.1.2.1,h.1.2.2.1,h.1.2.2.2⟩ (paired_sound h.2)
+  | [], _ :: _, h | _ :: _, [], h => by cases h
+
+def matched (p : ι → Core.Spec) (them : List Nat) (me : Nat) (c : Call) (made : List (ι × Call)) : Bool :=
+  paired p (c.acts.filter fun x => x.request.to.any (them.contains ·)) (made.filter fun d => d.2.ctx.sender = me)
 
 namespace Scene
 variable (members : List ι)
@@ -47,6 +49,11 @@ variable (members : List ι)
 def calls : Scene → List (ι × Call)
   | .nil => []
   | .step k e inner rest => inner.calls ++ (match members[k]? with | some i => (i,e.call) :: rest.calls | none => rest.calls)
+
+/-- Those that were not made inside of another one. -/
+def level : Scene → List (ι × Call)
+  | .nil => []
+  | .step k e _ rest => match members[k]? with | some i => (i,e.call) :: rest.level | none => rest.level
 
 /-- The states after them. -/
 def last : (ι → Store) → Scene → ι → Store
@@ -59,24 +66,24 @@ def good (p : ι → Core.Spec) (me : ι → Nat) (them : List Nat) : List ι �
   | _, _, .nil => true
   | busy, s, .step k e inner rest => match members[k]? with
     | none => false
-    | some i => decide (i ∉ busy) && ({toStep := e} : Entry).good (p i) (me i) (s i) &&
+    | some i => (decide (i :: busy).Nodup || shut (p i) && e.after.same (s i)) && ({toStep := e} : Entry).good (p i) (me i) (s i) &&
       (!decide (e.ctx.sender ∈ them) || busy.head?.any fun j => e.ctx.sender = me j) &&
       inner.good p me them (i :: busy) s && (inner.calls members).all (fun d => d.2.ctx.time = e.ctx.time) &&
-      matched p them (me i) e.call (inner.calls members) &&
+      matched p them (me i) e.call (inner.level members) &&
       rest.good p me them busy fun j => if j = i then e.after else inner.last members s j
 
 theorem turns {p : ι → Core.Spec} {me : ι → Nat} {them : List Nat} : ∀ {c : Scene} {busy : List ι} {s : ι → Store},
     c.good members p me them busy s = true →
-      Turns p me them busy (fun i => (s i).state) (c.calls members) fun i => (c.last members s i).state
+      Turns p me them busy (fun i => (s i).state) (c.calls members) (c.level members) fun i => (c.last members s i).state
   | .nil, _, _, _ => .nil _
   | .step k e inner rest, busy, s, h => by
     unfold good at h
-    unfold calls last
+    unfold calls level last
     cases w : members[k]? with
     | none => simp [w] at h
     | some i =>
       simp only [w,Bool.and_eq_true,Bool.or_eq_true,Bool.not_eq_true',decide_eq_true_eq,decide_eq_false_iff_not,List.all_eq_true] at h
-      obtain ⟨⟨⟨⟨⟨⟨free,fits⟩,caller⟩,meanwhile⟩,same⟩,heard⟩,after⟩ := h
+      obtain ⟨⟨⟨⟨⟨⟨still,fits⟩,caller⟩,meanwhile⟩,same⟩,heard⟩,after⟩ := h
       have more := turns after
       have e₁ : (fun j => (if j = i then e.after else inner.last members s j).state) =
           fun j => if j = i then e.call.result.state else (inner.last members s j).state := by
@@ -85,7 +92,7 @@ theorem turns {p : ι → Core.Spec} {me : ι → Nat} {them : List Nat} : ∀ {
           fun j => if j = i then e.after else inner.last members s j := by
         funext j; simp only [Option.some.injEq,eq_comm]
       simp only [e₂]
-      refine .cons i e.call free (Entry.fits fits) (fun m => ?_) (turns meanwhile) same (matched_sound heard) (e₁ ▸ more)
+      refine .cons i e.call (fun twice => ⟨⟨(still.resolve_left twice).1⟩,Store.same_sound (still.resolve_left twice).2⟩) (Entry.fits fits) rfl (fun m => ?_) (turns meanwhile) same (paired_sound heard) (e₁ ▸ more)
       have hd := caller.resolve_left fun no => no m
       cases b : busy.head? with
       | none => simp [b] at hd
@@ -181,7 +188,7 @@ def together (t : Saga) (h : t.good p = true) : Together p where
   state i := (t.scene.last (Family.members p) (fun i => (t.birth p i).first) i).state
   turns := by
     simp only [good,Bool.and_eq_true] at h
-    exact Scene.turns _ h.1.2
+    exact ⟨_,Scene.turns _ h.1.2⟩
   ordered := by
     simp only [good,forward,Bool.and_eq_true,decide_eq_true_eq] at h
     exact h.2.1
@@ -203,9 +210,8 @@ def Saga.moments {ι : Type} [DecidableEq ι] {p : ι → Core.Spec} [Family p] 
     have g := h
     simp only [good,Bool.and_eq_true] at g
     obtain ⟨_,b,c,d⟩ := Scene.cut (n := n) _ g.1.2
-    refine ⟨rfl,_,c,?_⟩
-    have := Scene.turns _ b
-    rw [← d] at this
-    exact this
+    have turns := Scene.turns _ b
+    rw [← d] at turns
+    exact ⟨rfl,_,_,c,turns⟩
 
 end Hence.Core.Refute

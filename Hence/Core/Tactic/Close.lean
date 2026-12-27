@@ -378,9 +378,10 @@ private partial def conditional (ref : ST.Ref IO.RealWorld State) (e : Expr) : M
       let (n,to) := negation p
       if let some (q',pf) ← under' ref (mkNot p) n to q then
         return some (result (mkOr p q') (← mkAppM ``or_under #[pf]))
-      if let some (q',pf) ← under' ref p p (.lam `h p (.bvar 0) .default) q then
+      -- A part that implies the other one goes, and so does a part that never holds.
+      if let some (q',pf) ← under' ref p p (.lam `h p (.bvar 0) .default) q true then
         if q'.isConstOf ``True then return some (result q (← mkAppM ``or_drop #[pf]))
-      if let some (p',pf) ← under' ref q q (.lam `h q (.bvar 0) .default) p then
+      if let some (p',pf) ← under' ref q q (.lam `h q (.bvar 0) .default) p true then
         if p'.isConstOf ``True then return some (result p (← mkAppM ``or_drop' #[pf]))
     return none
   | .app (.app (.app (.app (.app (.const ``ite _) t) c) d) a) b =>
@@ -395,8 +396,9 @@ private partial def conditional (ref : ST.Ref IO.RealWorld State) (e : Expr) : M
     return none
   | _ => return none
 
-/-- `q = q'` under `p`, as a function of `p`. The table learns `n`, which `to` derives from `p`. -/
-private partial def under' (ref : ST.Ref IO.RealWorld State) (p n to q : Expr) : MetaM (Option (Expr × Expr)) :=
+/-- `q = q'` under `p`, as a function of `p`. The table learns `n`, which `to` derives from `p`. `rare` asks also if no
+choice of values at hand satisfies `p`: there are only a few, so that says little about `p`. -/
+private partial def under' (ref : ST.Ref IO.RealWorld State) (p n to q : Expr) (rare := false) : MetaM (Option (Expr × Expr)) :=
   withLocalDeclD `h p fun h => do
     ref.modify fun s => {s with arrived := s.arrived.insertIfNew n s.arrived.size}
     let s ← ref.get
@@ -405,8 +407,8 @@ private partial def under' (ref : ST.Ref IO.RealWorld State) (p n to q : Expr) :
     let r ← try
         (assume n (to.beta #[h])) ref
         ref.modify ({· with inside := true, assumed := n :: s.assumed})
-        -- An assumption without a model does not occur, and nothing is gained under it.
-        if !s.models.isEmpty && (← ref.get).models.isEmpty then pure {expr := q} else
+        -- An assumption without a model hardly ever occurs, and little is gained under it.
+        if !rare && !s.models.isEmpty && (← ref.get).models.isEmpty then pure {expr := q} else
         normalizeWith ref q
       finally
         -- What is open under the assumption is open without it.

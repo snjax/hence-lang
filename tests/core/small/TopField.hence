@@ -1,0 +1,14 @@
+// VERIFIED
+// The last field of a slot owns the bits above it. One method writes it alone, and one together with its neighbours.
+contract TopField {
+  state open: bool
+  state rate: UInt
+  state keeper: address
+  invariant rate <= 10000
+  constructor() { keeper = caller }
+  external hand(to: address) { require caller == keeper  keeper = to }
+  external tune(next: UInt) { require caller == keeper  require next <= 10000  rate = next }
+  external flip() { require caller == keeper  open = !open }
+  external all(next: UInt, to: address) { require next <= 10000  require open  rate = next  keeper = to  open = false }
+  abi { view rate  view keeper  view open }
+}

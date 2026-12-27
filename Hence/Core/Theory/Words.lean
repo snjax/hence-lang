@@ -75,8 +75,16 @@ There nothing stands inside a call. The proofs about such contracts use the word
 /-- `gain` without the calls inside. -/
 def gainAlone (G : Group) (token : Address) (cs : List Call) : Int := (cs.map fun c => c.toEntered.gain G token).sum
 
-theorem Life.nobody_inside [OneCallAtATime p] (h : Life p) : ∀ c ∈ h.calls, c.all = [c.toEntered] := fun c m => by
-  simp [Call.all,h.run.inside_nil c m]
+/-- A restriction on a particular execution. Contracts with a lock discharge it for every execution. -/
+@[takes_for_granted "nobody calls the contract while it waits for another contract to answer, not even the contract itself. This assumption restricts the histories covered by the proof"]
+def Life.uninterrupted (trace : Life p) : Prop :=
+  ∀ entry ∈ trace.calls, entry.inside = []
+
+theorem Life.serial [OneCallAtATime p] (trace : Life p) : trace.uninterrupted :=
+  trace.run.inside_nil
+
+theorem Life.nobody_inside_of (h : Life p) (serialRun : h.uninterrupted) : ∀ c ∈ h.calls, c.all = [c.toEntered] := fun c m => by
+  simp [Call.all,serialRun c m]
 
 theorem gain_of_alone {G : Group} {token : Address} : ∀ {cs : List Call}, (∀ c ∈ cs, c.all = [c.toEntered]) → gain G token cs = gainAlone G token cs
   | [], _ => rfl
@@ -85,9 +93,9 @@ theorem gain_of_alone {G : Group} {token : Address} : ∀ {cs : List Call}, (∀
     simp only [gain,gainAlone] at ih ⊢
     simp [Call.gain,h c List.mem_cons_self,ih]
 
-theorem Life.gain_alone [OneCallAtATime p] (h : Life p) (G : Group) (token : Address) :
+theorem Life.gain_alone_of (h : Life p) (serialRun : h.uninterrupted) (G : Group) (token : Address) :
     h.gain G token = gainAlone (h.outside G) token h.calls - paidIn (h.outside G) token h.creator := by
-  unfold Life.gain; rw [gain_of_alone h.nobody_inside]
+  unfold Life.gain; rw [gain_of_alone (h.nobody_inside_of serialRun)]
 theorem paidIn_nonneg {G : Group} {token : Address} {c : Ctx} : 0 ≤ paidIn G token c := Int.natCast_nonneg _
 /-- Tokens don't go along with a call. -/
 theorem paidIn_token {G : Group} {token : Address} (some_ : token ≠ ether) {c : Ctx} : paidIn G token c = 0 := by simp [paidIn,some_]
@@ -98,30 +106,79 @@ theorem Life.paid_nothing (h : Life p) (free : p.creation.payable = false) (G : 
     simp only [Core.Spec.create,Method.flow,free,ne_eq,paid,not_false_eq_true,and_self,ite_true] at goes
     split at goes <;> exact goes.elim
   simp [paidIn,none_]
-theorem Life.gainAfter_alone [OneCallAtATime p] (h : Life p) (n : Nat) (G : Group) (token : Address) :
+theorem Life.gainAfter_alone_of (h : Life p) (serialRun : h.uninterrupted) (n : Nat) (G : Group) (token : Address) :
     h.gainAfter n G token = gainAlone (h.outside G) token (h.calls.drop n) :=
-  gain_of_alone fun c m => h.nobody_inside c (List.mem_of_mem_drop m)
+  gain_of_alone fun c m => h.nobody_inside_of serialRun c (List.mem_of_mem_drop m)
 
-theorem Life.entries_alone [OneCallAtATime p] (h : Life p) (n : Nat) : h.entries n = (h.calls.drop n).map (·.toEntered) := by
+theorem Life.entries_alone_of (h : Life p) (serialRun : h.uninterrupted) (n : Nat) : h.entries n = (h.calls.drop n).map (·.toEntered) := by
   have : ∀ cs : List Call, (∀ c ∈ cs, c.all = [c.toEntered]) → cs.flatMap Call.all = cs.map (·.toEntered) := by
     intro cs
     induction cs with
     | nil => intro _; rfl
     | cons c cs ih => intro a; simp [a c List.mem_cons_self,ih fun d m => a d (List.mem_cons_of_mem c m)]
-  exact this _ fun c m => h.nobody_inside c (List.mem_of_mem_drop m)
+  exact this _ fun c m => h.nobody_inside_of serialRun c (List.mem_of_mem_drop m)
 
-theorem Life.others_alone [OneCallAtATime p] (h : Life p) (G : Group) (n : Nat) :
+theorem Life.others_alone_of (h : Life p) (serialRun : h.uninterrupted) (G : Group) (n : Nat) :
     h.others G n = ((h.calls.drop n).filter fun c => c.ctx.sender ∉ h.outside G).map (·.toEntered) := by
-  simp only [Life.others,h.entries_alone,List.filter_map]
+  simp only [Life.others,h.entries_alone_of serialRun,List.filter_map]
   refine congrArg _ (List.filter_congr fun c m => ?_)
   obtain ⟨_,fits⟩ := h.run.fits c (List.mem_of_mem_drop m)
   exact decide_eq_decide.mpr ⟨And.left,fun out => ⟨out,fits.stranger⟩⟩
+
+theorem Life.nobody_inside [OneCallAtATime p] (h : Life p) : ∀ c ∈ h.calls, c.all = [c.toEntered] :=
+  h.nobody_inside_of h.serial
+
+theorem Life.gain_alone [OneCallAtATime p] (h : Life p) (G : Group) (token : Address) :
+    h.gain G token = gainAlone (h.outside G) token h.calls - paidIn (h.outside G) token h.creator :=
+  h.gain_alone_of h.serial G token
+
+theorem Life.entries_alone [OneCallAtATime p] (h : Life p) (n : Nat) : h.entries n = (h.calls.drop n).map (·.toEntered) :=
+  h.entries_alone_of h.serial n
+
+theorem Life.gainAfter_alone [OneCallAtATime p] (h : Life p) (n : Nat) (G : Group) (token : Address) :
+    h.gainAfter n G token = gainAlone (h.outside G) token (h.calls.drop n) :=
+  h.gainAfter_alone_of h.serial n G token
+
+theorem Life.others_alone [OneCallAtATime p] (h : Life p) (G : Group) (n : Nat) :
+    h.others G n = ((h.calls.drop n).filter fun c => c.ctx.sender ∉ h.outside G).map (·.toEntered) :=
+  h.others_alone_of h.serial G n
 
 /-- One call as a step of the import. -/
 theorem Call.Fits.step [M : Model p] {me : Nat} {s : State} {c : Call} (h : c.Fits p me s) (valid : Valid p s) :
     Valid p c.result.state ∧ M.Step (M.view s) c.ctx c.method (c.acts.map (Act.seen M.view)) (M.view c.result.state) := by
   have fair : Fair p c.acts := fun x m t l v => (h.goes.others (M := M) x m t l v).1
   exact ⟨(enter_far M.closed valid fair h.goes.goes).1.2,M.stepped valid fair h.goes.goes⟩
+/-- Each callback window preserves the observable state. This alone does not rule out nested calls. -/
+def Quiet {α : Type} (requests : List (Asked α)) : Prop :=
+  ∀ request ∈ requests, ∀ endpoints, request.between = some endpoints → endpoints.1 = endpoints.2
+
+/-- Evidence used by the induction over calls shared by several contracts. -/
+structure Called {α : Type} (address : Nat) (ctx : Ctx) (requests : List (Asked α)) : Prop where
+  real : ctx.Real
+  self : ctx.self = address
+  stranger : ctx.sender ≠ address
+  quiet : Quiet requests
+
+private theorem Succeeds.project {address time : Nat} {f : Flow} {steps : List Act} {children : List Entered}
+    {out : Outcome} (run : Succeeds p address time f steps children out) {α : Type} (observe : State → α) :
+    children = [] → Quiet (steps.map (Act.seen observe)) := by
+  induction run using Succeeds.rec (motive_1 := fun _ _ _ _ _ _ => True) with
+  | none | call => trivial
+  | done => simp [Quiet]
+  | shut _ _ _ next =>
+    intro empty
+    simpa [Quiet, Act.seen] using next empty
+  | window _ nested _ _ next =>
+    intro empty
+    obtain ⟨here, later⟩ := List.append_eq_nil_iff.mp empty
+    cases nested with
+    | none => simpa [Quiet, Act.seen] using next later
+    | call => simp at here
+
+theorem Call.Fits.windows [M : Model p] {addr initial entry} (exec : Call.Fits p addr initial entry) :
+    entry.inside = [] → Quiet (entry.acts.map (Act.seen M.view)) :=
+  exec.goes.project M.view
+
 /-- The same call with its arguments and results. -/
 theorem Call.Fits.answers [M : Model p] {me : Nat} {s : State} {c : Call} (h : c.Fits p me s) (valid : Valid p s) :
     M.Answers (M.view s) c.ctx c.method c.input.args (c.acts.map (Act.seen M.view)) (M.view c.result.state) c.result.values :=

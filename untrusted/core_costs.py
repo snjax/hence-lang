@@ -8,7 +8,8 @@ A change of the engine can make a path many times dearer, and it is still proved
 the machine. The run names each path whose work differs by more than a fifth, and fails if one takes more than
 twice as much, is open or does not exist any more. Then look for the reason, or store the new numbers with --write.
 A source has a hash of its code: if the compiler makes other code now, the numbers may differ for this reason.
-"callees" are the sources whose packages it needs, in their order, and "clock" is the limit for block times.
+"callees" are the sources whose packages it needs, in their order, "clock" is the limit for block times, and "apart": true
+gives each field a storage slot of its own.
 To add a path, write its number, such as "3.4": 0, and run with --write.
 The paths under "long" take minutes and are only run with --long.
 
@@ -40,7 +41,7 @@ class Made(Exception):
     """Ends the driver before it asks Lean, with the text of the certificate and the code."""
 
 
-def certificate(source, package, callees=(), clock=None):
+def certificate(source, package, callees=(), clock=None, apart=False):
     """The certificate file of a source and its code. The package, which nobody has checked, is left in its folder."""
     def stop(main, others, limit, first, clock=None, *rest, **options):
         made, = package.parent.glob(f".{package.name}-*/package")
@@ -49,7 +50,7 @@ def certificate(source, package, callees=(), clock=None):
         raise Made(core.certificate(main, others, limit, False, clock, True, None, False), main.runtime)
     check, core.check = core.check, stop
     try:
-        core.build(source, package, core.BLOCK, callees, clock=clock)
+        core.build(source, package, core.BLOCK, callees, clock=clock, apart=apart)
     except Made as made:
         return made.args
     finally:
@@ -67,7 +68,7 @@ def costs(name, entry, everything=False, made=None):
         for other in () if made else entry.get("callees", ()):
             certificate(ROOT / other, folder / Path(other).stem)
             callees.append((ROOT / other, folder / Path(other).stem))
-        text, code = (Path(made).read_text(), None) if made else certificate(ROOT / name, folder / "main", callees, entry.get("clock"))
+        text, code = (Path(made).read_text(), None) if made else certificate(ROOT / name, folder / "main", callees, entry.get("clock"), entry.get("apart", False))
         file, log = folder / "Certificate.lean", folder / "progress"
         file.write_text(text)
         only = [] if everything else ["-Dweak.hence.core.only=" + "|".join(path.split("/")[0] + " " for path in (*entry["paths"], *entry.get("long", ())))]

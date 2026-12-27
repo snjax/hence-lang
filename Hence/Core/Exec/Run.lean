@@ -19,9 +19,13 @@ def W.weight : W → Nat
 /-- Results that later code tends to use several times get a name. This keeps
 terms small and gives the arithmetic goals one atom per nonlinear operation.
 A long term gets one as well: code that uses its words twice, step after step,
-would double it each time. -/
-def W.heavy : W → Bool
+would double it each time. A field that the constructor has written into the code
+is read like one in the storage, so that a proof does not depend on where it is. The constructor
+itself reads its arguments from its code, and these are no such fields. -/
+def W.heavy (c : Code) : W → Bool
   | .bin .mul .. | .bin .div .. | .bin .mod .. | .mulmod .. | .ite .. | .sel .. | .tsel .. => true
+  | .word .code k => !c.clear k 32
+  | .fetch .code _ => !c.holes.isEmpty
   | t => 24 ≤ t.weight
 
 /-- The mask `m` of the lowest bits changes nothing on a word that has no others, such as an address that is masked again. -/
@@ -60,15 +64,15 @@ def Sym.settle (s : Sym) : Sym :=
   | t :: r => {s with stack := t.resolve s.path :: r}
   | [] => s
 
-def Sym.label (s : Sym) : Sym :=
+def Sym.label (c : Code) (s : Sym) : Sym :=
   match s.stack with
   | t :: r =>
-    if t.heavy && s.within s.vars then
+    if t.heavy c && s.within s.vars then
       {s with stack := .var s.vars :: r, path := .name s.vars t :: s.path, vars := s.vars+1}
     else s
   | [] => s
 
-def Sym.tidy (s : Sym) : Sym := s.settle.label
+def Sym.tidy (c : Code) (s : Sym) : Sym := s.settle.label c
 
 /-- A computed word of the stack gets a name. -/
 def Sym.nameAt (s : Sym) (i : Nat) : Sym :=
@@ -128,7 +132,7 @@ def seek (c : Code) (pc : Nat) : Nat → Bool → List Loop → Sym → Option S
     match symStep c s with
     | .ask q => (seek c pc n true hs (s.assume (q.fact true))).or (seek c pc n true hs (s.assume (q.fact false)))
     | .gas => seek c pc n false hs s.reading
-    | .go cost guard t => seek c pc n false hs (s.charge cost guard t).tidy
+    | .go cost guard t => seek c pc n false hs ((s.charge cost guard t).tidy c)
     | _ => none
 
 /-- Whether both sides of the branch at `s` come to `h` with the same words, as far as these are numbers. After a jump
@@ -206,7 +210,7 @@ def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List
         | .ok ls => .ok (s.begs law args :: ls)
       else .error s!"pc {s.pc}: scope of a call"
     | .go cost guard t =>
-      if t.stack.length ≤ 1024 ∧ cost ≤ dearest then walk c n false hs (s.charge cost guard t).tidy
+      if t.stack.length ≤ 1024 ∧ cost ≤ dearest then walk c n false hs ((s.charge cost guard t).tidy c)
       else .error s!"pc {s.pc}: {if dearest < cost then tooDear else "stack limit"}"
 
 def exec (c : Code) (n : Nat) (s : Sym) : Except String (List Leaf) := walk c n false [] s
@@ -361,10 +365,10 @@ theorem assume_holds (wf : ρ.WF) (path : s.holds ρ) {f : Fact} (h : f.holds ρ
   · exact path g mem
 
 /-- A named value is chosen by extending the valuation. -/
-theorem label_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
-    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ s.label.holds σ ∧ 0 < s.label.vars ∧
-      s.vars ≤ s.label.vars ∧ s.label.cost = s.cost ∧ s.label.need = s.need ∧
-      (∀ p, At ρ s p → At σ s.label p) ∧ (Kept ρ s → Kept σ s.label) := by
+theorem label_step {c : Code} (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
+    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ (s.label c).holds σ ∧ 0 < (s.label c).vars ∧
+      s.vars ≤ (s.label c).vars ∧ (s.label c).cost = s.cost ∧ (s.label c).need = s.need ∧
+      (∀ p, At ρ s p → At σ (s.label c) p) ∧ (Kept ρ s → Kept σ (s.label c)) := by
   unfold Sym.label
   split
   next t r st =>
@@ -393,13 +397,13 @@ theorem label_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
     · exact ⟨ρ,.refl pos ρ,wf,path,pos,Nat.le_refl _,rfl,rfl,fun _ h => h,id⟩
   · exact ⟨ρ,.refl pos ρ,wf,path,pos,Nat.le_refl _,rfl,rfl,fun _ h => h,id⟩
 
-theorem tidy_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
-    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ s.tidy.holds σ ∧ 0 < s.tidy.vars ∧
-      s.vars ≤ s.tidy.vars ∧ s.tidy.cost = s.cost ∧ s.tidy.need = s.need ∧
-      (∀ p, At ρ s p → At σ s.tidy p) ∧ (Kept ρ s → Kept σ s.tidy) := by
-  obtain ⟨a,b,c,d⟩ := s.settle_same
-  have := label_step (s := s.settle) wf (by unfold Sym.holds; rw [a]; exact path) (by rw [b]; exact pos)
-  rw [b,c,d] at this
+theorem tidy_step {c : Code} (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
+    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ (s.tidy c).holds σ ∧ 0 < (s.tidy c).vars ∧
+      s.vars ≤ (s.tidy c).vars ∧ (s.tidy c).cost = s.cost ∧ (s.tidy c).need = s.need ∧
+      (∀ p, At ρ s p → At σ (s.tidy c) p) ∧ (Kept ρ s → Kept σ (s.tidy c)) := by
+  obtain ⟨a,b,e,d⟩ := s.settle_same
+  have := label_step (c := c) (s := s.settle) wf (by unfold Sym.holds; rw [a]; exact path) (by rw [b]; exact pos)
+  rw [b,e,d] at this
   obtain ⟨σ,ag,wf',hold,pos',le,cost,need,at_,kept⟩ := this
   exact ⟨σ,ag,wf',hold,pos',le,cost,need,fun p h => at_ p (h.settle wf path),
     fun k => kept (k.grow (by unfold Sym.settle; split <;> rfl) ⟨[],by unfold Sym.settle; split <;> rfl⟩)⟩
@@ -794,7 +798,7 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
         tidy_step (s := s.charge cost guard t) wf path pos
       have gas := h.gas
       have most := h.most
-      generalize (s.charge cost guard t).tidy = u at run path' pos'' mono cost_ need_ same
+      generalize ((s.charge cost guard t).tidy c) = u at run path' pos'' mono cost_ need_ same
       have cost_ : u.cost = s.cost+cost := cost_
       have need_ : u.need = max s.need (s.cost+max cost guard) := need_
       by_cases low : p.env.gas < paid ∨ p.env.gas < floor

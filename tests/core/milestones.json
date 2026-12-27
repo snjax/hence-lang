@@ -173,6 +173,7 @@
           "long": true,
           "callees": {"Token": "examples/fixed/Token.hence", "CurveLP": "examples/core/CurveLP.hence"},
           "clock": 64,
+          "apart": true,
           "methods": {
             "constructor": ["require"],
             "get_dy(int128,int128,uint256)": ["reentry", "require", "undefined"],

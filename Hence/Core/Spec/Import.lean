@@ -127,6 +127,15 @@ private def reading {α} (files : List File) (read : String → Except String α
 def parseFiles (files : List File) : Except Fault (Spec × Joined) :=
   reading files fun text => do let p ← parse text; others text; return p
 
+/-- The contracts of a source, each with the file in which it stands. -/
+def contracts (files : List File) : Except Fault (List (String × String)) := do
+  let (xs,j) ← reading files Surface.parse
+  return xs.map fun c => (c.name,(j.locate c.line).1)
+
+/-- Read the contract of this name in the first file. -/
+def parseNamed (name : String) (files : List File) : Except Fault (Spec × Joined) :=
+  reading files fun text => do let p ← Spec.parseNamed name text; others text; return p
+
 /-- Read a file of properties with the contracts that it imports. -/
 def readProperties (files : List File) : Except Fault (List Property × Joined) := do
   let (xs,j) ← reading files properties

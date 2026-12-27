@@ -1,4 +1,4 @@
-import Hence.Core.Spec.Meaning
+import Hence.Core.Spec.Sum
 
 /-! A table without keys whose value an invariant states in terms of others, as `free + reserved + fees == 10000`
 does for each of the three. Its value needs no place of its own in the storage. -/
@@ -134,6 +134,36 @@ theorem fixes_same {t : String} {ok : String → Bool} {s u : State} (same : ∀
   · next e => exact nonzero_fixes_same same e fixes ⟨1,hs,by decide⟩ ⟨1,hu,by decide⟩
   · cases fixes
 
+/-- The rule says that the sum of a whole table is an expression in which the value of `t` does not cancel. The rest of it depends
+on the tables in `ok` alone, and `whole` says that the entries of the summed table are known for all keys of these types. -/
+def Rule.summed (t : String) (ok : String → Bool) (whole : String → List Ty → Bool) (r : Rule) : Bool :=
+  match r.whole? with
+  | some (T,types,total) => T != t && whole T types && (total.slope t ok).any (· ≠ 0)
+  | none => false
+
+/-- Two states that keep the rule and agree in the summed table and in the other tables agree in this one. -/
+theorem sums_same {t : String} {ok : String → Bool} {whole : String → List Ty → Bool} {s u : State}
+    (same : ∀ T, ok T = true → s T [] = u T [])
+    (entries : ∀ T types, whole T types = true → ∀ ks, keysFit types ks → s T ks = u T ks) {r : Rule}
+    (sums : r.summed t ok whole = true) (hs : r.Holds s) (hu : r.Holds u) : s t [] = u t [] := by
+  unfold Rule.summed at sums
+  split at sums
+  · next T types total eq =>
+    rw [Rule.whole?_eq eq] at hs hu
+    simp only [Bool.and_eq_true] at sums
+    obtain ⟨⟨_,known⟩,grows⟩ := sums
+    obtain ⟨k,slope,some_⟩ := (Option.any_eq_true _ _).mp grows
+    obtain ⟨n,en,an⟩ := Rule.whole_holds.mp hs
+    obtain ⟨m,em,am⟩ := Rule.whole_holds.mp hu
+    have e : n = m := (Total.adds an).unique ((Total.adds am).congr (entries T types known))
+    subst e
+    have one := slope_eval nobody [] same total slope en em
+    have : k * ((s t [] : Int) - u t []) = 0 := by rw [Int.mul_sub]; omega
+    rcases Int.mul_eq_zero.mp this with h | h
+    · simp [h] at some_
+    · omega
+  · cases sums
+
 /-! The value itself, from the same equation. Nothing relies on it: a proof that uses a wrong one fails. -/
 
 /-- The parts of a sum with their signs. -/
@@ -158,8 +188,9 @@ def Expr.solve (t : String) : Expr → Option Expr
   | .ite x y (.lit 0) => x.solve t <|> y.solve t
   | _ => none
 
+/-- In the answer for the sum of a table, a read of this table without keys stands for that sum. -/
 def Rule.solve (t : String) : Rule → Option Expr
   | .holds e => e.solve t
-  | _ => none
+  | r => r.whole?.bind fun (T,_,total) => (Expr.op .eq total (.read T [])).solve t
 
 end Hence.Core.Spec

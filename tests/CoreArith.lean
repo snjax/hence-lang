@@ -64,6 +64,23 @@ example (P x n h l d t w28 w29 a z m s r c p q k : Nat) (hx : x ≤ 2^104) (hP :
   (hq : q = ((m+k) % modulus + modulus - p) % modulus) :
   q = n % (2*P + 4*(x*(x*x))) := by core_arith
 
+/-! The same for any two words and any divisor. The compiler picks the order of the factors of MULMOD, so both have to
+be recognised. -/
+
+example (h l d x a m k p q : Nat) (hh : h < modulus) (hl : l < modulus) (hd : d < modulus) (pos : 0 < d)
+  (hx : x = if d = 0 then 0 else (modulus-1) % d) (ha : a = if d = 0 then 0 else (x+1) % modulus % d)
+  (hm : m = if d = 0 then 0 else h*a % d) (hk : k = if d = 0 then 0 else l % d)
+  (hp : p = d*(if (d + modulus - m) % modulus ≤ k then 1 else 0) % modulus)
+  (hq : q = ((m+k) % modulus + modulus - p) % modulus) :
+  q = (modulus*h+l) % d := by core_arith
+
+example (h l d x a m k p q : Nat) (hh : h < modulus) (hl : l < modulus) (hd : d < modulus) (pos : 0 < d)
+  (hx : x = if d = 0 then 0 else (modulus-1) % d) (ha : a = if d = 0 then 0 else (x+1) % modulus % d)
+  (hm : m = if d = 0 then 0 else a*h % d) (hk : k = if d = 0 then 0 else l % d)
+  (hp : p = d*(if (d + modulus - m) % modulus ≤ k then 1 else 0) % modulus)
+  (hq : q = ((m+k) % modulus + modulus - p) % modulus) :
+  q = (modulus*h+l) % d := by core_arith
+
 /-! A round of Newton for `D^4 + 2*P*D ≥ (a+b+c)*P` with numbers of two words. The step is a division of
 such a number by the slope, which the code first finds to be a word. That it is not zero and that the
 quotient is a word follow only from the shape of the equation. -/
@@ -131,6 +148,21 @@ example (x y b : Nat) (hx : 0 < x) (hy : 0 < y) (hs : 0 < b) (h : b < y) :
 -- overflow test of a product through a division
 example (a b : Nat) (ha : a < modulus) (hb : b < modulus)
   (h : flag (b = 0) ||| flag (a*b%modulus/b = a) ≠ 0) : a*b%modulus = a*b := by core_arith
+-- the same with the factor on the left, as the legacy code generator of solc compares, and with names for the words
+example (a b p q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : p = a*b%modulus) (_ : q = p/b) (_ : ¬(¬a = q ∧ ¬b = 0)) :
+  b*a < modulus := by core_arith
+-- the quotient is never one too small, with or without an overflow
+example (a b p q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : p = a*b%modulus) (_ : q = p/b) (_ : ¬(¬a = q+1 ∧ ¬b = 0)) :
+  b*a < modulus := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b p q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : p = a*b%modulus) (_ : q = p/b) (_ : ¬(¬a = q ∧ ¬b = 2)) :
+  b*a < modulus := by core_arith
+-- the same through the largest factor that fits, as solc compares before 0.8.19
+example (a b q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : q = (modulus-1)/a) (_ : ¬(¬a = 0 ∧ q < b)) : a*b < modulus := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b q : Nat) (_ : a < modulus) (_ : b < modulus) (_ : q = (modulus-1)/a) (_ : ¬(¬a = 0 ∧ q+1 < b)) : a*b < modulus := by core_arith
 -- liquidity: proportional withdrawal
 example (r1 r2 b S : Nat) (h1 : r1 ≤ 10^30) (h2 : r2 ≤ 10^18) (hb : b < modulus) (hS : S < modulus) (hS0 : 0 < S)
   (cap : S ≤ 10^31) (h : flag (S < b) = 0) :

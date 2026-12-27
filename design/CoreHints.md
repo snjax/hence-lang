@@ -128,6 +128,14 @@ A key of at most 16 bits, such as the index of an enumeration, gets a direct ban
 
 The slot of a hashed field is `(2^161 ||| H(tag, keys…)) ^^^ field`. With a 12-byte tag the first key is an address sharing the tag's word. Every table has its own word unless packing is requested, so `shift` is zero and `bits` is 256 in certified builds.
 
+A field that only the constructor writes has no slot. `backend/core/fixed.py` puts it into the code, and its place lists every group of bytes that holds it, as `[first byte in the runtime, number of bytes, keys…]`:
+
+```json
+{"owner": {"code": [[54, 20]]}, "coins": {"code": [[812, 32, 0], [845, 32, 1], [240, 20, 1]]}}
+```
+
+A read is a PUSH, as wide as the type of the field. If only the call says which entry is meant, the code copies it out of a table behind the methods, where the entries stand 33 bytes apart as the data of PUSH32. `runtime.hex` has zeros in all these places, and the constructor fills them. Lean checks that no method writes the field, that every entry has a place, and that each creation fills every place with the entry (`Package.Image`, `Package.Fixed`). Contracts with upgrades, contracts that ask a library and tables with other keys than small enumerations keep such fields in the storage.
+
 ### Cut points
 
 ```json
@@ -154,6 +162,9 @@ A term in `law` speaks about the words at the cut and about those at `split`:
 | `["split", ["stack", i]]` | The stack word `i` just before the JUMPI at `split` |
 | `["split", ["memory", offset]]` | The memory word there |
 | `["split", ["store", slot]]` | The storage word of that slot there. The slot is a number, `["caller"]`, `["arg", i]`, or `["or", slot, slot]` |
+| `["code", at, n]` | The number in the `n` bytes of the runtime from `at` on, which hold a field |
+
+Each PUSH of a field in the code has a place of its own, so the same field is another word on each way. If it lies on the stack at a cut, its position is in `vars`, and `law` or the invariant of the loop says that it equals the field at one of its places.
 
 A routine shares the joins that save the most, until few paths are left. A join whose statement would need a word that the code no longer keeps is not shared.
 

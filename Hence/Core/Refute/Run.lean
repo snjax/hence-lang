@@ -94,6 +94,8 @@ structure Hosted where
   store : Store := []
   busy : Bool := false
   window : Option (Store × List String) := none
+  /-- It is answering a view. A view calls others statically, so its own views stay open. -/
+  looks : Bool := false
   /-- All histories from one beginning share this. -/
   selectors : Thunk (List (String × Nat)) := Thunk.mk fun _ => Refute.selectors spec
 
@@ -381,6 +383,7 @@ partial def method (p : Core.Spec) (first : Bool) (m : Method) (d : Deed) (door 
   let some h := w.host d.target | throw (.stuck "no such contract")
   let c : Ctx := ⟨d.caller,d.target,d.value,w.purse.held 0 d.target,w.time⟩
   if !accepts m.inputs args || (d.value != 0 && !m.payable) then throw (.fail "a bad call")
+  modify fun g => {g with world := g.world.withHost d.target {h with looks := m.view}}
   let store := if first then [] else h.store
   let ((l,vs,logs),seen) ← (do
     let (g,out) ← body p first c {store := store, env := args} m.body
@@ -389,9 +392,9 @@ partial def method (p : Core.Spec) (first : Bool) (m : Method) (d : Deed) (door 
     return (← commit p first g.store g.updates,vs,g.logs) : StateT Seen Run (Store × List Nat × List Spec.Log)).run {}
   let l := compact l
   let w := (← get).world
-  let some h := w.host d.target | throw (.stuck "no such contract")
+  let some h' := w.host d.target | throw (.stuck "no such contract")
   let record : Record := ⟨door,c,store,seen.choices.toList,seen.calls.toList,.done l vs logs⟩
-  set ({(← get) with world := w.withHost d.target {h with store := l}, records := (← get).records.push (d.target,record)} : Log')
+  set ({(← get) with world := w.withHost d.target {h' with store := l, looks := h.looks}, records := (← get).records.push (d.target,record)} : Log')
   return vs
 
 /-- A call to a contract with a specification. -/
@@ -404,10 +407,11 @@ partial def enter (d : Deed) : Run (List Nat) := do
     | .method sig _ => h.spec.methods.find? (·.canonical == sig)
     | .invalid => none
   let some m := m | throw (.fail "no such method")
-  if h.busy && !(d.input matches .method ..  && (h.window.any (·.2.contains m.name))) then throw (.fail "the contract is busy")
+  let looks := h.looks && m.view
+  if h.busy && !looks && !(d.input matches .method ..  && (h.window.any (·.2.contains m.name))) then throw (.fail "the contract is busy")
   modify ({· with world := {w with purse := q}})
   let args := match d.input with | .method _ args => args | _ => []
-  method h.spec false m d (if h.busy then .reenter h.window d.input else .enter d.input) args
+  method h.spec false m d (if h.busy && !looks then .reenter h.window d.input else .enter d.input) args
 end
 
 /-- What a transaction does to the world, with a record of every call. -/

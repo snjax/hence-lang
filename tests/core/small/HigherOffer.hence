@@ -1,0 +1,23 @@
+// VERIFIED
+// The offer and its price share a word of the storage. The rule about the price is still owed when the token is called,
+// and it names both numbers as they are, not as ranges of the word.
+interface ERC20 {
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract HigherOffer {
+  endpoint Token using ERC20
+  state token: Token
+  state price, amount: UInt
+  invariant price <= 10^30 && amount <= 10^30
+
+  constructor(coin: Token) { token = coin }
+
+  external offer(newPrice: UInt, newAmount: UInt) {
+    require newPrice <= 10^30 && newAmount <= 10^30
+    require amount == 0 || newPrice > price else "not higher"
+    receive newAmount of token
+    price = newPrice
+    amount = newAmount
+  }
+}

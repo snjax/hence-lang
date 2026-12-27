@@ -155,8 +155,14 @@ class Pair:
         if a:
             assert int(r["contractAddress"], 16) == a
             code = bytes.fromhex(self.node.rpc("eth_getCode", address(a), "latest")[2:])
-            assert code == output.runtime, "installed code differs"
             self.places[a] = output.places
+            # What stands in the holes has to be the field there. The rest is the runtime.
+            stored = self.world.at(a).storage
+            for at, width, (family, field, keys) in output.holes:
+                got, want = int.from_bytes(code[at:at+width], "big"), stored.get((family, keys, field), 0)
+                assert got == want, f"{field}{list(keys) or ''} is {got:#x} in the code, expected {want:#x}"
+                code = code[:at]+bytes(width)+code[at+width:]
+            assert code == output.runtime, "installed code differs"
             self.claims[a] = {int(m["selector"], 16): m["gas"] for m in output.hints["methods"]}, output.hints["idle"]
             if output.hints.get("receive"):
                 self.claims[a][0][None] = output.hints["receive"]["gas"]
@@ -212,6 +218,8 @@ class Pair:
         expected = {}
         for (family, keys, name), v in self.world.at(a).storage.items():
             p = self.places[a][family]
+            if p.hole(name):
+                continue        # `deploy` has looked, and code never changes
             f = p.field(name)
             slot = p.slot(keys, name)
             expected[slot] = expected.get(slot, 0) | v << f.shift

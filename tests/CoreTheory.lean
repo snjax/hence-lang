@@ -12,20 +12,21 @@ contract hears of another one travels as bytes, so these modules about the encod
 open Lean in
 #eval show CoreM Unit from do
   -- `Exec.Abi` takes the type of a log from `EVM.Storage`, and the machine comes along with it.
-  let encoding := [`Hence.Core.Exec.Abi,`Hence.Core.Exec.Answer,`Hence.EVM.Bytes,`Hence.EVM.Keccak,`Hence.EVM.Machine,`Hence.EVM.Replay,`Hence.EVM.Path,`Hence.EVM.Storage]
+  -- `by_numbers` brings the arithmetic: Core.Tactic, Core.Math and two modules with lemmas about long products.
+  let encoding := [`Hence.EVM.Wide,`Hence.IR.Auto.FullMath,`Hence.Core.Exec.Abi,`Hence.Core.Exec.Answer,`Hence.EVM.Bytes,`Hence.EVM.Keccak,`Hence.EVM.Machine,`Hence.EVM.Replay,`Hence.EVM.Path,`Hence.EVM.Storage]
   for m in (← getEnv).header.moduleNames do
-    if (`Hence).isPrefixOf m && !encoding.contains m && !([`Hence.Theory,`Hence.Core.Spec,`Hence.Core.Theory,`Hence.Core.Refute].any (·.isPrefixOf m)) then
+    if (`Hence).isPrefixOf m && !encoding.contains m && !([`Hence.Theory,`Hence.Core.Spec,`Hence.Core.Theory,`Hence.Core.Refute,`Hence.Core.Tactic,`Hence.Core.Math].any (·.isPrefixOf m)) then
       throwError "the theory of specifications imports {m}"
 
 -- `names` is a method here and also something that the import defines
-hence_import Ring from "core/small/RingEqual.hence"
-hence_import Ledger from "../examples/auto/ShareLedger.hence"
+hence_import RingEqual as Ring from "core/small/RingEqual.hence"
+hence_import ShareLedger as Ledger from "../examples/auto/ShareLedger.hence"
 hence_import Claim from "../examples/auto/Claim.hence"
 hence_import Flash from "../examples/pools/Flash.hence"
 hence_import Uneven from "core/small/Uneven.hence"
 -- numbers such as 10^18 in a division, which nothing may count up to
-hence_import Large from "core/small/LargeDivisor.hence"
-hence_import Up from "core/formulas/UpProduct.hence"
+hence_import LargeDivisor as Large from "core/small/LargeDivisor.hence"
+hence_import UpProduct as Up from "core/formulas/UpProduct.hence"
 
 /-- Without units there are no assets, at any time and whoever calls. No line of the source says so. -/
 theorem no_units_no_assets (h : Spec.Life Ledger.spec) :
@@ -96,4 +97,4 @@ open Lean in
 
 /-- error: ../examples/core/tokens/FixedToken.hence, line 10: unknown name supply -/
 #guard_msgs (error, drop info) in
-hence_import Fixed from "../examples/core/tokens/FixedToken.hence"
+hence_import FixedToken as Fixed from "../examples/core/tokens/FixedToken.hence"

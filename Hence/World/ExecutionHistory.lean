@@ -50,8 +50,8 @@ private theorem preserved_advance (p : Process) (cost guard : Nat) (cpu : EVM.Fr
   exact ⟨same,rfl,rfl⟩
 
 omit H in
-private theorem preserved_copy (p : Process) (data : Bytes) (to offset size : Nat) (stack : List Nat) {mem : Bool} :
-    Preserves p (copy p data to offset size stack mem) := by
+private theorem preserved_copy (p : Process) (data : Bytes) (to offset size : Nat) (stack : List Nat) :
+    Preserves p (copy p data to offset size stack) := by
   unfold copy
   dsimp only
   split

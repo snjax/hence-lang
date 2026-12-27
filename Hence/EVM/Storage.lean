@@ -106,11 +106,6 @@ inductive Action where
   | exception
   | unsupported
 
-/-- As in EVM.Frame, the final word can omit trailing zeros. MSIZE and
-    expansion costs both round the represented length up to whole words. -/
-def extend (m : Bytes) (off n : Nat) : Bytes :=
-  if n = 0 ∨ off+n ≤ m.length then m else m ++ List.replicate (off+n-m.length) 0
-
 def extra [H : Hash] (op : Nat) (e : Env) (f : Frame) (s : State) : Action :=
   let go := fun g guard stack memory state =>
     Action.next g guard ⟨f.pc+1, stack, memory⟩ state

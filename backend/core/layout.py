@@ -31,10 +31,16 @@ class Place:
     fields: tuple
     transient: bool = False
     stride: int = 1 << 162  # distance between the banks of a direct record
+    code: tuple = ()        # fields that stand in the code: (name, number of the first hole, sizes of the keys, bytes, copied), see fixed.py
     joined: bool = False    # the tag occupies the 12 bytes above a first key of 160 bits
 
     def field(self, name):
         return next(f for f in self.fields if f.name == name)
+
+    def hole(self, name):
+        """The number of its first hole, the sizes of its keys, its bytes and whether every read copies it from one place behind the
+        code, if the field stands in the code."""
+        return next((f[1:] for f in self.code if f[0] == name), None)
 
     def slot(self, keys, field):
         """Concrete slot of a field, for tests and explanations."""
@@ -70,11 +76,15 @@ def narrow(type):
     return scalar_bits(type) <= 160 and not type.startswith(("int", "bytes"))
 
 
-def pack(fields, enabled):
-    """Assign (offset, shift). First fit in declaration order."""
+def pack(fields, enabled, words=()):
+    """Assign (offset, shift). Without a choice of `words` it is the first fit in declaration order."""
     out, used = [], []
+    home = {x: i for i, w in enumerate(words) for x in w}
+    if words:
+        used = [0]*len(words)
+        fields = sorted(fields, key=lambda f: (home[f[0]], words[home[f[0]]].index(f[0])))
     for name, bits in fields:
-        at = next((i for i, u in enumerate(used) if enabled and u+bits <= 256), None)
+        at = home[name] if words else next((i for i, u in enumerate(used) if enabled and u+bits <= 256), None)
         if at is None:
             at = len(used)
             used.append(0)
@@ -83,15 +93,26 @@ def pack(fields, enabled):
     # A field that has a word for itself owns all of it.
     alone = [sum(f.offset == i for f in out) == 1 for i in range(len(used))]
     out = [Field(f.name, f.offset, 0, 256) if alone[f.offset] else f for f in out]
+    if words:       # nothing lives above the last field of a word, so it needs no mask
+        out = [replace(f, bits=256-f.shift) if f.name == words[f.offset][-1] else f for f in out]
     if len(used) > WINDOW:
         raise IRError(f"a record of {fields[0][0].split('.')[0]} needs {len(used)} words, and it can have at most {WINDOW}")
     return tuple(out), len(used)
 
 
-def allocate(families, weights=None, packing=True):
-    """Choose a class for every family. Heavier families get cheaper places."""
-    weights = weights or {}
-    places = {}
+def allocate(families, weights=None, packing=True, fixed=None, rows=()):
+    """Choose a class for every family. Heavier families get cheaper places. The fields in `fixed` need none, those in `rows`
+    have one place in the code for all reads, see fixed.py."""
+    weights, families = weights or {}, list(families)
+    from .fixed import entries
+    first, code = entries(fixed or {})[1], {}
+    for i, f in enumerate(families):
+        code[f.name] = tuple((x, first[f.name, x], fixed[f.name, x], (bits+7)//8, (f.name, x) in rows)
+                             for x, bits in f.fields if (f.name, x) in first)
+        words = (tuple(x for x in w if (f.name, x) not in first) for w in f.words)
+        families[i] = replace(f, fields=tuple(x for x in f.fields if (f.name, x[0]) not in first), words=tuple(w for w in words if w))
+    places = {f.name: Place(f.name, "code", 0, f.keys, ()) for f in families if not f.fields}
+    families = [f for f in families if f.fields]
     for transient in (False, True):
         group = [f for f in families if f.transient == transient and f.name != NAME]
         group.sort(key=lambda f: -weights.get(f.name, 0))
@@ -100,19 +121,19 @@ def allocate(families, weights=None, packing=True):
         direct = [f for f in single if f not in small]
         bank = 0
         for f in direct:
-            fields, words = pack(f.fields, packing)
+            fields, words = pack(f.fields, packing, f.words)
             places[f.name] = Place(f.name, "direct", bank*STRIDE, f.keys, fields, transient)
             bank += words
         # Scalars sit just above the first bank when it starts at zero.
         slot = 1 << 160 if direct else 0
         for f in group:
             if not f.keys:
-                fields, words = pack(f.fields, packing)
+                fields, words = pack(f.fields, packing, f.words)
                 places[f.name] = Place(f.name, "scalar", slot, (), fields, transient)
                 slot += words
         # An enumeration key adds to a short bank among the scalars.
         for f in small:
-            fields, words = pack(f.fields, packing)
+            fields, words = pack(f.fields, packing, f.words)
             size = 1 << scalar_bits(f.keys[0])
             slot = (slot+size-1)//size*size     # a key is combined with its bank by OR
             places[f.name] = Place(f.name, "direct", slot, f.keys, fields, transient, size)
@@ -122,7 +143,7 @@ def allocate(families, weights=None, packing=True):
         # The tag width is one choice for all hashed families.
         joined = all(narrow(f.keys[0]) for f in hashed)
         for f in hashed:
-            fields, _ = pack(f.fields, packing)
+            fields, _ = pack(f.fields, packing, f.words)
             places[f.name] = Place(f.name, "hashed", tag, f.keys, fields, transient, joined=joined)
             tag += 1
     # Every version of a contract has to find this word, so it never depends on the rest.
@@ -130,13 +151,13 @@ def allocate(families, weights=None, packing=True):
         if f.name == NAME:
             places[f.name] = Place(f.name, "scalar", SEAT, (), pack(f.fields, False)[0])
     check(places.values())
-    return places
+    return {n: replace(p, code=code.get(n, ())) for n, p in places.items()}
 
 
 def check(places):
     """The decidable well-formedness condition of the layout."""
     for transient in (False, True):
-        group = [p for p in places if p.transient == transient]
+        group = [p for p in places if p.transient == transient and p.kind != "code"]
         spans, tags = [], set()
         for p in group:
             for f in p.fields:

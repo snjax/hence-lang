@@ -630,19 +630,74 @@ theorem W.decided_den (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f
 
 /-! ### Reading through pending writes -/
 
+/-- An index and what a disjunction joins with it: the key of a table with small indices. -/
+def W.indexed : W → W × Nat
+  | .bin .or (.lit m) x | .bin .or x (.lit m) => (x,m % modulus)
+  | w => (w,0)
+
+theorem W.indexed_den (a : W) : a.den ρ = a.indexed.1.den ρ ||| a.indexed.2 := by
+  unfold indexed; split
+  · simp only [den,Bin.eval]; exact Nat.or_comm ..
+  · simp only [den,Bin.eval]
+  · exact (Nat.or_zero _).symm
+
+/-- Whether the path has passed the test that two keys, or their indices, differ. -/
+def W.unlike (path : List Fact) (a b : W) : Bool :=
+  let (x,m) := a.indexed; let (y,n) := b.indexed
+  m = n ∧ (.test (W.equal x y) false ∈ path ∨ .test (W.equal y x) false ∈ path) ∧
+    (let c := (max (x.range path 8).2 (y.range path 8).2).log2+1
+     m % 2^c = 0 ∧ (x.range path 8).2 < 2^c ∧ (y.range path 8).2 < 2^c)
+
+theorem W.unlike_ne (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) {a b : W}
+    (h : a.unlike path b = true) : a.den ρ ≠ b.den ρ := by
+  have x := a.indexed.1.range_has wf holds 8
+  have y := b.indexed.1.range_has wf holds 8
+  simp only [unlike,decide_eq_true_eq] at h
+  obtain ⟨same,test,free,hx,hy⟩ := h
+  have ne : a.indexed.1.den ρ ≠ b.indexed.1.den ρ := by
+    rcases test with t | t
+    · exact (equal_den ρ ..).mp (by simpa only [Fact.holds] using holds _ t)
+    · exact ((equal_den ρ ..).mp (by simpa only [Fact.holds] using holds _ t)).symm
+  simp only [Range.Has] at x y
+  intro e
+  rw [a.indexed_den,b.indexed_den,← same] at e
+  have low {n : Nat} (lt : n < 2^((max (a.indexed.1.range path 8).2 (b.indexed.1.range path 8).2).log2+1)) :
+      (n ||| a.indexed.2) % 2^((max (a.indexed.1.range path 8).2 (b.indexed.1.range path 8).2).log2+1) = n := by
+    rw [Nat.or_mod_two_pow,free,Nat.or_zero,Nat.mod_eq_of_lt lt]
+  exact ne ((low (Nat.lt_of_le_of_lt x.2 hx)).symm.trans ((congrArg (· % _) e).trans (low (Nat.lt_of_le_of_lt y.2 hy))))
+
+/-- The slot of a record and the number of the word in it. -/
+def W.inRecord : W → W × Nat
+  | .bin .xor a (.lit k) | .bin .xor (.lit k) a => (a,k % modulus)
+  | w => (w,0)
+
+theorem W.inRecord_den (w : W) : w.den ρ = w.inRecord.1.den ρ ^^^ w.inRecord.2 := by
+  unfold inRecord; split
+  · rfl
+  · exact Nat.xor_comm ..
+  · exact (Nat.xor_zero _).symm
+
 /-- Different storage keys. Nothing is assumed about a hash: its forced bit
-alone separates it from a direct slot. -/
+alone separates it from a direct slot. Two words of one record differ whatever its slot is. -/
 def W.apart (path : List Fact) (a b : W) : Bool :=
   let x := a.range path 8; let y := b.range path 8
-  x.2 < y.1 || y.2 < x.1
+  x.2 < y.1 || y.2 < x.1 || (a.inRecord.1 = b.inRecord.1 && a.inRecord.2 != b.inRecord.2) || a.unlike path b
 
 theorem W.apart_ne (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) {a b : W}
     (h : a.apart path b = true) : a.den ρ ≠ b.den ρ := by
   have x := a.range_has wf holds 8
   have y := b.range_has wf holds 8
   simp only [apart,Bool.or_eq_true,decide_eq_true_eq] at h
-  simp only [Range.Has] at x y
-  omega
+  rcases h with (h | h) | h
+  · simp only [Range.Has] at x y
+    omega
+  · simp only [Bool.and_eq_true,decide_eq_true_eq,bne_iff_ne,ne_eq] at h
+    intro same
+    rw [a.inRecord_den,b.inRecord_den,h.1] at same
+    refine h.2 ?_
+    have := congrArg (b.inRecord.1.den ρ ^^^ ·) same
+    simpa only [← Nat.xor_assoc,Nat.xor_self,Nat.zero_xor] using this
+  · exact W.unlike_ne wf holds h
 
 /-- `base` reads the store below the listed writes. An undecided key
 comparison becomes an explicit choice in the resulting term. -/

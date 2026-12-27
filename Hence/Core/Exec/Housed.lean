@@ -65,9 +65,19 @@ theorem Package.housed_cell {P : Package} {t : Spec.Table} (placed : P.placed t 
       simp only [Entry.hosts,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq,List.all_eq_true] at house
       exact ⟨below_hosts len house.1.1 small house.2,house.1.2⟩
 
+theorem bounded_words : ∀ {ts : List Spec.Ty} {ks : List Nat}, ks.length = ts.length →
+    (∀ x ∈ ks.zip ts, x.1 < x.2.bound.getD modulus) → Spec.Bounded (ts.map (·.bound)) ks
+  | [], [], _, _ => .nil
+  | t :: ts, k :: ks, len, small => by
+    refine .cons (fun n e => ?_) (bounded_words (Nat.succ.inj len) fun x m => small x (List.mem_cons_of_mem _ m))
+    have := small (k,t) List.mem_cons_self
+    dsimp only at this e
+    rwa [e] at this
+
 /-- Two states with the same storage agree about every value that has a place. -/
-theorem Package.Parted.same {P : Package} (parted : P.Parted) {s u : Spec.State} (ts : Spec.Typed P.spec.tables s)
-    (tu : Spec.Typed P.spec.tables u) {x : String × Place} (m : x ∈ P.places) {ks : List Nat}
+theorem Package.Parted.same {P : Package} (parted : P.Parted) {s u : Spec.State} (hs : Spec.Valid P.spec s)
+    (hu : Spec.Valid P.spec u) {x : String × Place} (m : x ∈ P.places) {ks : List Nat}
+    {t : Spec.Table} (mem : t ∈ P.spec.tables) (name : t.name = x.1) (keys : Spec.Bounded (t.keys.map (·.bound)) ks)
     (equal : P.cells s ⟨x.2.entry,ks,x.2.field⟩ = P.cells u ⟨x.2.entry,ks,x.2.field⟩) :
     x.2.part.of (s x.1 ks) = x.2.part.of (u x.1 ks) := by
   rw [← hold_spread,← hold_spread] at equal
@@ -77,8 +87,8 @@ theorem Package.Parted.same {P : Package} (parted : P.Parted) {s u : Spec.State}
     rw [P.hold_alone (c := ⟨x.2.entry,ks,x.2.field⟩) only low,P.hold_alone (c := ⟨x.2.entry,ks,x.2.field⟩) only low] at equal
     rw [only,List.mem_singleton] at m
     rw [m]; exact equal
-  rcases parted.fitting ts (c := ⟨x.2.entry,ks,x.2.field⟩) with fs | ⟨y,only,low⟩
-  · rcases parted.fitting tu (c := ⟨x.2.entry,ks,x.2.field⟩) with fu | ⟨y,only,low⟩
+  rcases parted.fitting hs (c := ⟨x.2.entry,ks,x.2.field⟩) m mem name keys with fs | ⟨y,only,low⟩
+  · rcases parted.fitting hu (c := ⟨x.2.entry,ks,x.2.field⟩) m mem name keys with fu | ⟨y,only,low⟩
     · have a := parted.value fs m
       rw [equal] at a
       exact a.trans (parted.value fu m).symm
@@ -89,12 +99,12 @@ theorem Package.Parted.same {P : Package} (parted : P.Parted) {s u : Spec.State}
 theorem Package.placed_same {P : Package} (ok : P.housed = true) {t : Spec.Table} (placed : P.placed t = true)
     {s u : Spec.State} (same : ∀ c, P.layout.Valid c → P.cells s c = P.cells u c) {ks : List Nat}
     (len : ks.length = t.keys.length) (small : ∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus)
-    (ts : Spec.Typed P.spec.tables s) (tu : Spec.Typed P.spec.tables u) (mem : t ∈ P.spec.tables) : s t.name ks = u t.name ks := by
-  have hs := ts t mem ks
-  have hu := tu t mem ks
+    (vs : Spec.Valid P.spec s) (vu : Spec.Valid P.spec u) (mem : t ∈ P.spec.tables) : s t.name ks = u t.name ks := by
+  have hs := vs.1 t mem ks
+  have hu := vu.1 t mem ks
   have each : ∀ part ∈ t.value.pieces, part.of (s t.name ks) = part.of (u t.name ks) := fun part one => by
     obtain ⟨p,there,rfl,cell⟩ := P.housed_cell placed one
-    exact (P.housed_parted ok).same ts tu there (same _ (cell ks len small))
+    exact (P.housed_parted ok).same vs vu there mem rfl (bounded_words len small) (same _ (cell ks len small))
   generalize t.value = ty at each hs hu
   cases ty with
   | text most =>
@@ -104,26 +114,63 @@ theorem Package.placed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
     exact each (.word i) (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨i,List.mem_range.mpr lt,rfl⟩))
   | _ => exact each .whole List.mem_cons_self
 
-/-- Two valid states with the same storage have the same tables. So no table and no part of a string is missing in
+/-- Keys of types that all have a bound are below these bounds. -/
+theorem Spec.keysFit_small : ∀ {ts : List Spec.Ty} {ks : List Nat}, ts.all (·.bound.isSome) = true → Spec.keysFit ts ks →
+    ks.length = ts.length ∧ ∀ x ∈ ks.zip ts, x.1 < x.2.bound.getD modulus
+  | [], [], _, _ => ⟨rfl,by simp⟩
+  | t :: ts, k :: ks, all, h => by
+    simp only [List.all_cons,Bool.and_eq_true] at all
+    obtain ⟨len,small⟩ := keysFit_small all.2 h.2
+    refine ⟨congrArg (· + 1) len,fun x m => ?_⟩
+    rcases List.mem_cons.mp m with rfl | m
+    · obtain ⟨b,eq⟩ := Option.isSome_iff_exists.mp all.1
+      have one := h.1
+      simp only [Spec.Ty.has,eq,Option.all_some,decide_eq_true_eq] at one
+      simpa only [eq,Option.getD_some] using one
+    · exact small x m
+
+/-- Two states with the same code have the same value in every field that stands there. -/
+theorem Package.graven_same {P : Package} {t : Spec.Table} (graven : P.graven t = true) {s u : Spec.State}
+    {code : EVM.Bytes} (fs : P.Fixed code s) (fu : P.Fixed code u) {ks : List Nat} (len : ks.length = t.keys.length)
+    (small : ∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) : s t.name ks = u t.name ks := by
+  simp only [Package.graven,Bool.and_eq_true] at graven
+  obtain ⟨h,mem,is⟩ := List.any_eq_true.mp (List.all_eq_true.mp graven.2 ks (Spec.keyLists_mem len small))
+  simp only [Bool.and_eq_true,beq_iff_eq] at is
+  have := (fs h mem).symm.trans (fu h mem)
+  rwa [is.1.1,is.1.2,is.2] at this
+
+/-- Two valid states with the same storage and the same code have the same tables. So no table and no part of a string is missing in
 what `Stands` and `Valid` say. -/
 theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table} (mem : t ∈ P.spec.tables)
-    {s u : Spec.State} (same : ∀ c, P.layout.Valid c → P.cells s c = P.cells u c) (hs : Spec.Valid P.spec s)
-    (hu : Spec.Valid P.spec u) {ks : List Nat} (len : ks.length = t.keys.length)
+    {s u : Spec.State} (same : ∀ c, P.layout.Valid c → P.cells s c = P.cells u c)
+    {code : EVM.Bytes} (fs : P.Fixed code s) (fu : P.Fixed code u) (hs : Spec.Valid P.spec s) (hu : Spec.Valid P.spec u) {ks : List Nat} (len : ks.length = t.keys.length)
     (small : ∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) : s t.name ks = u t.name ks := by
   have all := ok
   simp only [Package.housed,Bool.and_eq_true,List.all_eq_true,Bool.or_eq_true] at all
-  rcases all.2.2 t mem with placed | computed
-  · exact P.placed_same ok placed same len small hs.1 hu.1 mem
+  rcases all.2.2 t mem with (placed | graven) | computed
+  · exact P.placed_same ok placed same len small hs hu mem
+  · exact Package.graven_same graven fs fu len small
   simp only [Package.computed,Bool.and_eq_true,List.isEmpty_iff] at computed
   obtain ⟨none_,computed⟩ := computed
   obtain ⟨i,rule,fixes⟩ := List.any_eq_true.mp computed
   rw [none_] at len
   rw [List.eq_nil_of_length_eq_zero len]
-  refine Spec.fixes_same (fun T h => ?_) fixes (hs.2 i rule) (hu.2 i rule)
-  simp only [Bool.and_eq_true] at h
-  obtain ⟨v,there,h⟩ := List.any_eq_true.mp h.2
-  simp only [Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at h
-  obtain ⟨⟨rfl,flat⟩,placed⟩ := h
-  exact P.placed_same ok placed same (by rw [flat]; rfl) (by simp) hs.1 hu.1 there
+  have beside : ∀ T, P.beside t T = true → s T [] = u T [] := fun T h => by
+    simp only [Package.beside,Bool.and_eq_true] at h
+    obtain ⟨v,there,h⟩ := List.any_eq_true.mp h.2
+    simp only [Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at h
+    obtain ⟨⟨rfl,flat⟩,placed⟩ := h
+    rcases (Bool.or_eq_true _ _).mp placed with placed | graven
+    · exact P.placed_same ok placed same (by rw [flat]; rfl) (by simp) hs hu there
+    · exact Package.graven_same graven fs fu (by rw [flat]; rfl) (by simp)
+  rcases (Bool.or_eq_true _ _).mp fixes with fixes | sums
+  · exact Spec.fixes_same beside fixes (hs.2 i rule) (hu.2 i rule)
+  refine Spec.sums_same beside (fun T types h ks real => ?_) sums (hs.2 i rule) (hu.2 i rule)
+  simp only [Package.stored,Bool.and_eq_true] at h
+  obtain ⟨v,there,here⟩ := List.any_eq_true.mp h.2
+  simp only [Bool.and_eq_true,beq_iff_eq] at here
+  obtain ⟨⟨rfl,rfl⟩,placed⟩ := here
+  have fits := Spec.keysFit_small h.1 real
+  exact P.placed_same ok placed same fits.1 fits.2 hs hu there
 
 end Hence.Core

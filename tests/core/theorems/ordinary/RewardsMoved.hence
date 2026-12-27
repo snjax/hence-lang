@@ -1,0 +1,59 @@
+import "../../../../examples/core/tokens/ERC20.hence"
+// As Rewards, and a stake can be given to somebody else. No field adds up what the pool owes them.
+contract RewardsMoved {
+  endpoint Money using ERC20
+  entity User(who: address) { staked: UInt  debt: UInt }
+  state stake_coin: Money
+  state coin: Money
+  state total: UInt
+  state acc: UInt
+  invariant sum(User.staked) == total
+  invariant coin != stake_coin
+
+  constructor(stakes: Money, rewards: Money) {
+    require stakes != rewards
+    stake_coin = stakes
+    coin = rewards
+  }
+
+  external fund(amount: UInt) {
+    require total != 0
+    acc += amount * 10^18 / total
+    receive amount of coin
+  }
+
+  external claim() {
+    let reward = (User(caller).staked * acc - User(caller).debt) / 10^18
+    User(caller).debt = User(caller).staked * acc
+    pay reward of coin
+  }
+
+  external stake(amount: UInt) {
+    let reward = (User(caller).staked * acc - User(caller).debt) / 10^18
+    User(caller).debt = (User(caller).staked + amount) * acc
+    User(caller).staked += amount
+    total += amount
+    pay reward of coin
+    receive amount of stake_coin
+  }
+
+  external unstake(amount: UInt) {
+    let reward = (User(caller).staked * acc - User(caller).debt) / 10^18
+    User(caller).debt = (User(caller).staked - amount) * acc
+    User(caller).staked -= amount
+    total -= amount
+    pay reward of coin
+    pay amount of stake_coin
+  }
+
+  external give(to: address, amount: UInt) {
+    require to != caller
+    let mine = (User(caller).staked * acc - User(caller).debt) / 10^18
+    let theirs = (User(to).staked * acc - User(to).debt) / 10^18
+    User(caller).debt = (User(caller).staked - amount) * acc
+    User(caller).staked -= amount
+    User(to).debt = (User(to).staked + amount) * acc - theirs * 10^18
+    User(to).staked += amount
+    pay mine of coin
+  }
+}

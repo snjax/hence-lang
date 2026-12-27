@@ -9,6 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "tests/core/spec")]
+import core
 import simulate
 from simulate import Contract, Revert, Stuck, World
 Plain = simulate.Run
@@ -84,6 +85,7 @@ class Expected(World):
     def transact(self, sender, name, args, value, partners):
         self.begin(sender)
         self.at = {a: c for a, c in self.at.items() if isinstance(c, Contract)} | partners
+        self.ether |= {a: RICH for a, p in partners.items() if p.back and p.back[2]}
         self.call(sender, self.me, name, *args, value=value)
 
     def replace(self, sender, spec, place, data):
@@ -172,8 +174,16 @@ def seat(families, name, keys):
 def cells(contract):
     """Slot, place in the word, home and value of all that is not zero and has a slot."""
     for (name, keys), v in stock_test.stored(contract.spec, contract.state).items():
-        if name not in contract.spec["gone"]:
+        if name not in contract.spec["gone"] and "code" not in contract.spec["hints"]["places"].get(name, ()):
             yield *seat(contract.spec["families"], name, keys), v
+
+
+def standing(contract, runtime):
+    """The code of this contract on the chain: the runtime of its package, with the fields that stand in it."""
+    state, out = stock_test.stored(contract.spec, contract.state), bytearray(core.grown(runtime, contract.spec["hints"]))
+    for name, at, n, keys in core.engraved(contract.spec["hints"], len(runtime)):
+        out[at:at+n] = state.get((name, tuple(keys)), 0).to_bytes(n)
+    return bytes(out)
 
 
 class Solution:

@@ -73,6 +73,7 @@ def package(folder, source, verified, driver=core_suite.DRIVER, callees=None):
     Without `callees` the contract must not call others at all."""
     more, source = options(source, callees or ()), ROOT / source
     init, runtime = (core_suite.read_hex(folder / f"{k}.hex") for k in ("creation", "runtime"))
+    runtime = core_local.image(runtime, json.loads((folder / "hints.json").read_text()))
     if verified:
         report = verified if verified is not True else core_suite.accept(driver, "verify", source, folder, "--block-gas-limit", LIMIT, *more)
         found = core_suite.check_package(report, folder, source, LIMIT, others=callees or ())
@@ -95,7 +96,7 @@ def exact_limits(rpc, sender, creation, runtime, history, gas):
               "gas": hex(intrinsic(creation, True) + gas["constructor"] if "constructor" in gas else 2_000_000)}
     receipt = rpc.send(launch)
     address = receipt["contractAddress"]
-    need(receipt["status"] == "0x1" and rpc.call("eth_getCode", address, "latest") == "0x" + runtime.hex(),
+    need(receipt["status"] == "0x1" and core_local.matches(rpc.call("eth_getCode", address, "latest"), runtime),
          "the deployment needs more gas than its bound")
     used = {}
     for i, (tx, ok, output, logs) in enumerate(history):
@@ -273,13 +274,13 @@ def write(text, page):
     page.write_text(old[:old.index(begin)] + begin + "\n" + text + "\n" + old[old.index(end):])
 
 
-def compiled(source, folder, others, clock):
+def compiled(source, folder, others, clock, apart=False):
     """Make a package that nobody has verified, with the bytes of the driver."""
     sys.path.append(str(ROOT / "scripts"))
     import core
-    with mock.patch.object(core, "verify", lambda *_, **__: dict(methods=[], example=None)):
+    with mock.patch.object(core, "verify", lambda *_, **__: dict(methods=[], example=None, storage={}, engraved={})):
         try:
-            core.build(source, folder, LIMIT, [pair for _, *pair in others], clock=clock)
+            core.build(source, folder, LIMIT, [pair for _, *pair in others], clock=clock, apart=apart)
         except core.Rejected as exc:
             raise core_suite.Failure(f"{source.name} does not compile: {json.dumps(exc.open)}") from exc
 
@@ -302,9 +303,10 @@ def make(names, folder, stores=(), verified=True):
                 target, report = folder / f"{Path(source).stem}-{clock}", False
                 if verified:
                     report = core_suite.accept(core_suite.DRIVER, "build", ROOT / source, target, "--block-gas-limit", LIMIT,
-                                               *(("--clock", clock) if clock else ()), *(x for _, *pair in others for x in ("--callee", *pair)))
+                                               *(("--clock", clock) if clock else ()), *(x for _, *pair in others for x in ("--callee", *pair)),
+                                               *core_suite.layout(CASES[source]))
                 else:
-                    compiled(ROOT / source, target, others, clock)
+                    compiled(ROOT / source, target, others, clock, bool(core_suite.layout(CASES[source])))
                 made[source, clock] = target, others, report
         return made[source, clock]
 

@@ -1,0 +1,15 @@
+// One more than the counter shows.
+interface Value { view value(): UInt }
+
+contract Reader {
+  endpoint Counter using Value
+
+  state counter: Counter
+
+  constructor(source: Counter) { counter = source }
+
+  external view next() {
+    let n = call counter.value()
+    return n + 1
+  }
+}

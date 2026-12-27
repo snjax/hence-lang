@@ -16,6 +16,14 @@ Rejected  condition
       amount = 1, caller = 0
       supply 0 → 333334, assets 2 → 3, Holder.shares[caller] 0 → 333334
     The search tried some facts on samples only, so check these numbers before you rely on them
+What was open in the proof is left out where an example shows the fault. --show-proof prints it in the words of Lean, and --json has all of it
+```
+
+`success 2.7` is the way through the bytecode at which the proof stopped. You do not need it: the method and the line say where to look. Before the call the price of a share is 3/1000000, and after it 4/1333334, which is a little less. A field that keeps its value is only shown if the invariant reads it. Each number of an argument that is a list has the name `to[?]`, because the report does not know its place in the list.
+
+With `--show-proof` the report goes on with the condition as the proof has it, and with the facts that the proof knows. Without an example these lines are always there:
+
+```text
     This is open in the proof:
     (s "assets" [] + 1) *
           ((word_5 + word_2) % 1157…9936 + 1000000) ≤
@@ -23,9 +31,7 @@ Rejected  condition
           (s "supply" [] + 1000000)
 ```
 
-`success 2.7` is the way through the bytecode at which the proof stopped. You do not need it: the method and the line say where to look. Before the call the price of a share is 3/1000000, and after it 4/1333334, which is a little less. A field that keeps its value is only shown if the invariant reads it. Each number of an argument that is a list has the name `to[?]`, because the report does not know its place in the list.
-
-The last lines are the condition as the proof has it. `s "assets" []` is the field `assets` before the call, and `s "Holder.shares" [sender]` the entry of the caller. A `word_5` is a word that the bytecode has read or computed, and the facts below the condition say which one. The long number, here shortened, is 2^256.
+`s "assets" []` is the field `assets` before the call, and `s "Holder.shares" [sender]` the entry of the caller. A `word_5` is a word that the bytecode has read or computed, and the facts below the condition say which one. The long number, here shortened, is 2^256.
 
 If the report shows no numbers, it says `It is not proved that the call keeps the invariant`. Then the invariant can be false or too hard for the proof. To find out, copy the source, take this invariant out of the copy, and state it as a [property](checking/properties.md) of the copy:
 

@@ -162,7 +162,7 @@ namespace Open
     family had their code when it began. -/
 def Spoken (G : Group) (asked : List Bytes) (r : Ours) (v : Talk) : Prop :=
   ∀ t b, v.result = .called t b → LocalCreate.step v.parent = .enter t ∧
-    (∀ a D, (a,D) ∈ r → t.entry.ledger.code a = D.package.runtime) ∧
+    (∀ a D, (a,D) ∈ r → D.package.Image (t.entry.ledger.code a)) ∧
     ∀ D, (t.child.owner,D) ∈ r → G t.child.owner D → ∃ φ ψ vs, D.package.At asked (account t.child.owner t.entry) φ ∧
       D.package.Acts asked t.entry t.child φ vs b ψ
 

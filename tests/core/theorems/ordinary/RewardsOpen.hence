@@ -1,0 +1,68 @@
+// Stakers of one token share what is funded in another. No lock: others can call the pool while it waits for a token. The numbers are
+// `uint256`, as in a source that was read from the bytecode of solc.
+interface Coin {
+  transfer(address, uint256): bool
+  transferFrom(address, address, uint256): bool
+}
+
+contract RewardsOpen {
+  endpoint Money using Coin
+  entity User(who: address) { staked: uint256  debt: uint256 }
+  state stake_coin: Money
+  state coin: Money
+  state total: uint256
+  state acc: uint256
+  invariant sum(User.staked) == total
+  invariant coin != stake_coin
+
+  constructor(stakes: Money, rewards: Money) {
+    require stakes != rewards
+    stake_coin = stakes
+    coin = rewards
+  }
+
+  external fund(amount: uint256) {
+    require total != 0
+    acc += amount * 10^18 / total
+    let moved = call coin.transferFrom(caller, self, amount) during (fund, claim, stake, unstake)
+    require moved
+  }
+
+  external claim() {
+    require User(caller).staked * acc < 2^256
+    let reward = (User(caller).staked * acc - User(caller).debt) / 10^18
+    User(caller).debt = User(caller).staked * acc
+    if reward != 0 {
+      let paid_out = call coin.transfer(caller, reward) during (fund, claim, stake, unstake)
+      require paid_out
+    }
+  }
+
+  external stake(amount: uint256) {
+    require (User(caller).staked + amount) * acc < 2^256
+    let reward = (User(caller).staked * acc - User(caller).debt) / 10^18
+    User(caller).debt = (User(caller).staked + amount) * acc
+    User(caller).staked += amount
+    total += amount
+    if reward != 0 {
+      let paid_out = call coin.transfer(caller, reward) during (fund, claim, stake, unstake)
+      require paid_out
+    }
+    let moved = call stake_coin.transferFrom(caller, self, amount) during (fund, claim, stake, unstake)
+    require moved
+  }
+
+  external unstake(amount: uint256) {
+    require amount <= User(caller).staked
+    let reward = (User(caller).staked * acc - User(caller).debt) / 10^18
+    User(caller).debt = (User(caller).staked - amount) * acc
+    User(caller).staked -= amount
+    total -= amount
+    if reward != 0 {
+      let paid_out = call coin.transfer(caller, reward) during (fund, claim, stake, unstake)
+      require paid_out
+    }
+    let back = call stake_coin.transfer(caller, amount) during (fund, claim, stake, unstake)
+    require back
+  }
+}

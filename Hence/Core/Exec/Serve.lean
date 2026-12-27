@@ -175,7 +175,7 @@ end Exec
 open Exec in
 /-- Computed: the places in the code that ask a library are the ones that the package names. -/
 def Package.helped (P : Package) (helps : List Help) : Bool :=
-  helps.all (fun h => P.runtime[h.pc]? == some 0xfa) &&
+  helps.all (fun h => P.text.byte h.pc == some 0xfa) &&
   P.libraries.all fun L => L.calls.all fun pc => helps.any (·.pc == pc)
 
 open Exec in
@@ -270,7 +270,7 @@ theorem Library.right {source : String} {Q : Package} {N : Needs} (lib : Library
     have ok := lib.computes
     unfold Package.computes at ok
     simp only [Bool.and_eq_true,List.isEmpty_iff] at ok
-    exact absurd ok.1.1.1.1.1.2 asks
+    exact absurd ok.1.1.1.1.1.1.2 asks
   | failed why n g walk fails =>
     rw [flow,show Q.foreign [] = [] from rfl,List.take_nil] at walk
     cases walk

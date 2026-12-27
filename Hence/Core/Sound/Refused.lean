@@ -17,7 +17,7 @@ variable {P : Package} [Hash] {asked : List Bytes}
 theorem Package.At.between {x : Sound.Account} {w : Spec.Window} (wf : P.layout.WellFormed)
     (h : P.At asked x (.busy (some w))) : P.Between false w.state := by
   obtain ⟨_,_,stands,valid⟩ := h.phase
-  refine ⟨valid.1,fun _ => ⟨fun c ok => ?_,valid⟩⟩
+  refine ⟨valid.1,fun _ => ⟨⟨fun c ok => ?_,(h.fixed _ rfl).small⟩,valid⟩⟩
   by_cases known : P.layout.Asked asked c
   · rw [← stands.read ok known]
     exact h.words _ (Storage.Layout.slot_lt wf ok)

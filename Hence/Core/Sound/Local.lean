@@ -17,7 +17,7 @@ namespace Exec
 
 /-- Instructions of the full machine that a constructor under CREATE lacks. -/
 def outward (op : Nat) : Bool :=
-  [0x30,0x31,0x37,0x3b,0x3d,0x3e,0x42,0x47,0x5a,0x5c,0x5d,0x5e,0xf0,0xf1,0xf4,0xfa].contains op
+  [0x30,0x31,0x37,0x3b,0x3d,0x3e,0x42,0x47,0x5a,0x5c,0x5d,0xf0,0xf1,0xf4,0xfa].contains op
 
 /-- So many steps a path of creation code may take. Its loops are followed round by round, and the time grows with the
 square of the rounds, so a loop without an end would otherwise get no answer. The longest constructor of our examples
@@ -30,7 +30,7 @@ def alone (c : Code) : Nat → Sym → Bool
   | n+1, s => match symStep c s with
     | .stop .. => true
     | .ask q => alone c n (s.assume (q.fact true)) && alone c n (s.assume (q.fact false))
-    | .go cost guard t => alone c n (s.charge cost guard t).tidy
+    | .go cost guard t => alone c n ((s.charge cost guard t).tidy c)
     | _ => false
 
 /-- Every path of the code stays on the small interpreter. -/
@@ -39,7 +39,7 @@ def isolated (c : Code) : Nat → Sym → Bool
   | n+1, s => !outward (((c.byte s.pc).getD 0).toNat) && match symStep c s with
     | .stop .. => true
     | .ask q => isolated c n (s.assume (q.fact true)) && isolated c n (s.assume (q.fact false))
-    | .go cost guard t => isolated c n (s.charge cost guard t).tidy
+    | .go cost guard t => isolated c n ((s.charge cost guard t).tidy c)
     | _ => false
 
 variable [H : Hash]

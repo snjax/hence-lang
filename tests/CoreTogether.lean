@@ -3,8 +3,8 @@ import Hence.Theory
 /-! Theorems about several contracts in one history, from their sources. -/
 open Hence.Core
 
-hence_import Pool from "../examples/core/ThreePool.hence"
-hence_import LP from "../examples/core/CurveLP.hence"
+hence_import ThreePool as Pool from "../examples/core/ThreePool.hence"
+hence_import CurveLP as LP from "../examples/core/CurveLP.hence"
 hence_together Curve with pool : Pool, lp : LP
 
 /-- Without a call of the pool the supply of its shares stays the same, if only the pool may mint and burn. -/
@@ -39,8 +39,8 @@ theorem issuer_stays {h g : Curve} (later : h ≤ g) (mine : h.lp.now.issuer = h
     exact absurd e (n (h.me_inj (s.symm.trans (‹c.sender = a.issuer›.trans old))))
 
 /-! An unrelated pair: a vault, and a pool that trades its shares. -/
-hence_import Vault from "core/theorems/TradedVault.hence"
-hence_import Swap from "core/theorems/ProductPool.hence"
+hence_import TradedVault as Vault from "core/theorems/TradedVault.hence"
+hence_import ProductPool as Swap from "core/theorems/ProductPool.hence"
 hence_together Market with vault : Vault, pool : Swap
 
 /-- Prices written as fractions a / x ≤ b / y ≤ c / z, without division. -/
@@ -87,11 +87,11 @@ theorem trades_leave_the_vault {h g : Market} (later : h ≤ g)
     each_step step <;> simp [Spec.Request.method]
     all_goals native_decide
 
-/-! A contract that lets others in while it waits cannot be part of a common history yet. -/
+/-! A contract that lets others in while it waits can be part of a common history. In it nobody comes in, which the report names as an
+assumption for this contract. -/
 hence_import Lender from "../examples/core/Lender.hence"
-/-- error: Lender lets others in while it waits (`during`). Such a contract cannot be part of a common history yet -/
-#guard_msgs (error, drop info) in
 hence_together Loans with lender : Lender, pool : Swap
+example (h : Loans) : h.lender.uninterrupted := h.uninterrupted .lender
 
 open Lean in
 #eval show CoreM Unit from do

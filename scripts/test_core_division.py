@@ -39,29 +39,30 @@ ROUNDED, SHORT = bytes.fromhex("1760011c600101"), bytes.fromhex("1760011c600001"
 FAULTS = [
     # PUSH1 231 SHL puts the last 25 bits of the high word above the lower word.
     ("a high word in the wrong place", "GrownPart", "part(uint256,uint256,uint256,uint256)", "60e71b", "60e61b"),
-    # TIMESTAMP DUP2 TIMESTAMP SUB SWAP2 GT asks whether the start is later than now.
-    ("a time before the start", "SinceThen", "bought(uint256)", "4281420391 11", "4281420391 10"),
+    # DUP1 TIMESTAMP SUB SWAP2 LT, after TIMESTAMP and the start, asks whether now is earlier than the start.
+    ("a time before the start", "SinceThen", "bought(uint256)", "8042039110", "8042039111"),
     # PUSH1 254 SHL: the last two bits of the high word, for a division by 100.
     ("two bits in the wrong place", "SeizedPart", "seized(uint256,uint256)", "60fe1b", "60fd1b"),
     # DUP2 LT PUSH1 196: the carry of the sum, which is a word of its own in the product.
     ("a lost carry in a product of three words", "OwedSum", "covered(uint256,uint256,uint256,uint256,uint256,uint256)",
      "5f52811060c4", "5f52811160c4"),
-    # DUP7 LT: the second word of the divisor, a number from storage plus one.
-    ("a lost carry in a divisor from storage", "StockPlusOne", "share(uint256)", "60018601958610", "60018601958611"),
+    # PUSH1 1 DUP2 ADD SWAP1 DUP2 LT: the second word of the divisor, a field plus one.
+    ("a lost carry in a divisor from a field", "StockPlusOne", "share(uint256)", "600181019081105f19", "600181019081115f19"),
     # PUSH1 100 DUP5 MUL SWAP10: what a round subtracts is the estimate times both factors of the divisor.
     ("a wrong factor of the divisor in a round", "ShareLessFee", "paid(uint256,uint256,uint256)", "11606484029903", "11606384029903"),
     # SHL PUSH2 257 SWAP1 SWAP2 SUB: the upper word of the start value, which only products from 2^510 on have.
     ("a start above one word at the wrong bit", "WideRoot", "root(uint256,uint256)", "1b610101909103", "1b610100909103"),
     # ADD SWAP5 SUB SWAP1 DUP5 LT ADD: the carry of the sum in the divisor.
     ("a carry of the divisor the wrong way round", "NextY", "nextY(uint256,uint256,uint256,uint256)", "01940390841001", "01940390841101"),
-    # MUL SWAP1 SWAP4 MUL LT PUSH1 JUMPI compares the two fractions by their products.
     ("rounded up although the division is exact", "Band", "grow(uint256)", "611387046001019111", "611388046001019111"),
-    ("two fractions compared the wrong way round", "PoolExit", "seed(uint256,uint256)", "029093021060cc57", "029093021160cc57"),
+    # MUL SWAP1 SWAP5 GT compares the two fractions by their products.
+    ("two fractions compared the wrong way round", "PoolExit", "seed(uint256,uint256)", "02909411836710", "02909410836710"),
     # DUP4 LT DUP10 MUL: the carry of the sum times the weight.
     ("a carry where there is none", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "83108902", "83118902"),
-    # PUSH1 1 ADD PUSH1 1 SSTORE and PUSH1 3 MUL: the stored values still satisfy every invariant.
-    ("a value above the least one", "LeastField", "put(uint256)", "600101600155", "600201600155"),
-    ("a value below the greatest one", "GreatestField", "put(uint256)", "600302600155", "600202600155"),
+    # PUSH1 1 ADD and PUSH1 3 DUP2 MUL, before the value moves to its bits: the stored values still satisfy every invariant.
+    ("a value above the least one", "LeastField", "put(uint256)", "60010190600d1b", "60020190600d1b"),
+    # Zero instead of three: below the other value in the slot the reader has to see that the wrong one fits.
+    ("a value below the greatest one", "GreatestField", "put(uint256)", "60038102", "60008102"),
     # DUP3 LT ADD: the second carry of the sum, which makes the third word of the dividend.
     ("a wrong third word of the dividend", "WorthOfStakes", "worthOf(uint256,uint256,uint256,uint256)", "8210016004355f19", "8211016004355f19"),
     # SWAP2 DUP2 LT: the carry of the sum in the divisor, which is its whole second word.

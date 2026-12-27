@@ -9,8 +9,8 @@ abbrev LExpr := Lean.Expr
 
 hence_import Filled from "core/theorems/Filled.hence"
 hence_import Swapped from "core/theorems/Swapped.hence"
-hence_import Vault from "core/theorems/TradedVault.hence"
-hence_import Up from "core/theorems/ProductPoolRoundedUp.hence"
+hence_import TradedVault as Vault from "core/theorems/TradedVault.hence"
+hence_import ProductPoolRoundedUp as Up from "core/theorems/ProductPoolRoundedUp.hence"
 
 /-! ### The obligations in the words of the source -/
 hence_duties Filled
@@ -77,7 +77,7 @@ run_elab withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
 #guard_msgs in #check @Apart.kept
 
 /-! ### A call with a window stores the first write before the second one -/
-hence_import Root from "core/small/RootAfter.hence"
+hence_import RootAfter as Root from "core/small/RootAfter.hence"
 #guard clear Root.spec
 
 /-! A method that writes nothing keeps the invariants without a proof about them. A write in a branch or in a transition counts. -/

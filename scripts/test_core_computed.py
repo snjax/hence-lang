@@ -18,6 +18,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT)]
 import core
+import core_explain
 from backend.core import choose, codegen, computed, ir, stock, upgrade
 from backend.core.evm import OPS, disassemble
 
@@ -224,6 +225,153 @@ class Computed(unittest.TestCase):
             for field in "top", "used", "rest":
                 self.assertEqual(judge(source, without(source, field))[0], "verified", field)
 
+    def test_a_total_that_nobody_reads(self):
+        """`sum(Owner.coins) == total` gives `total`, but no code can add up all entries. So it has a slot unless nothing needs the value."""
+        source = SMALL / "Coffer.hence"
+        out = codegen.compile(lowered(source), OPTIONS)
+        self.assertEqual(set(out.hints["places"]), {"Owner.coins", "Owner.tips", "given"})
+        self.assertEqual(judge(source, out), ("verified", [
+            {"contract": "Coffer", "table": "total", "line": 10, "condition": "sum(Owner.coins) == total"},
+            {"contract": "Coffer", "table": "bought", "line": 11, "condition": "sum(Owner.tips) == bought + given"}]))
+        text = source.read_text()
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            near = Path(tmp) / "Coffer.hence"
+            # A field that the rule needs beside the sum has to stay.
+            places = {k: v for k, v in out.hints["places"].items() if k != "given"}
+            self.assertEqual(judge(source, out, places=places), ("layout", UNPLACED))
+            # Without the rule nothing gives the value.
+            loose = text.replace("  invariant sum(Owner.coins) == total\n", "")
+            near.write_text(loose)
+            self.assertEqual(judge(near, out), ("layout", UNPLACED))
+            # A rule that holds for every value of the total gives none, and neither do entries without places.
+            near.write_text(text.replace("== total\n", "== total - total + given\n"))
+            self.assertEqual(judge(near, out), ("layout", UNPLACED))
+            places = {k: v for k, v in out.hints["places"].items() if k != "Owner.coins"}
+            self.assertEqual(judge(source, out, places=places), ("layout", UNPLACED))
+            # A type with a limit needs the old value for its check, and so do a view and a condition.
+            limited = text.replace("state total, bought: UInt", "state bought: UInt\n  state total: uint256")
+            for changed in limited, limited.replace("external view allGiven", "external view all() = total\n  external view allGiven"):
+                near.write_text(changed)
+                form = codegen.compile(lowered(near), OPTIONS)
+                self.assertIn("total", form.hints["places"])
+                self.assertEqual(form.program.kept, {"total": 19})
+            # Two debits of one entry can exceed the sum, and then the call has to fail. So `both` needs the value.
+            near.write_text(text.replace("    require me != other\n", ""))
+            with self.assertRaisesRegex(ir.IRError, "total can need more than one word.*Without a slot it could have any size, but in line 34 both\\(\\) needs its value"):
+                lowered(near)
+
+    def test_a_forged_package_that_hides_the_slot_of_a_total(self):
+        """The source needs the value of `total`, for a view or for the limit of its type. The attacker wants a certificate without
+        its slot. The rule gives the value, so the layout alone is no reason to refuse, and the code has to be one."""
+        text = (SMALL / "Coffer.hence").read_text()
+        view = "  external view all() = {}\n  external view allGiven"
+        limited = text.replace("state total, bought: UInt", "state bought: UInt\n  state total: uint256")
+        seen = text.replace("  external view allGiven", view.format("total"))
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            near = Path(tmp) / "Coffer.hence"
+
+            def made(source):
+                near.write_text(source)
+                return codegen.compile(lowered(near), OPTIONS)
+            small, wrong = made(text), made(text.replace("  external view allGiven", view.format("given")))
+            out = made(limited.replace("  external view allGiven", view.format("total")))
+            places, layout = out.hints["places"], out.hints["layout"]
+            self.assertEqual(set(places), {"Owner.coins", "Owner.tips", "total", "given"})
+            self.assertEqual(judge(near, out)[0], "verified")
+            # The code uses the slot, and the hints say that the total is computed.
+            rest, at = {k: v for k, v in places.items() if k != "total"}, places["total"]["entry"]
+            self.assertTrue(all(p["entry"] != at for p in rest.values()))
+            fewer = {k: v | {"entry": v["entry"] - (v["entry"] > at)} for k, v in rest.items()}
+            entries = [e for i, e in enumerate(layout["entries"]) if i != at]
+            for name, hints in ("an entry of no field", {"places": rest}), ("no entry", {"places": fewer, "layout": layout | {"entries": entries}}):
+                with self.subTest(name):
+                    reason, goal = judge(near, out, **hints)
+                    self.assertEqual(reason, "layout")
+                    self.assertRegex(goal, "^pc [0-9]+: (read|write) outside the layout$")
+            # The slot goes to another field, whose value is the sum of others as well.
+            self.assertEqual(judge(near, out, places=rest | {"bought": places["total"]})[0], "condition")
+            # The code has no slot for the total either. It does not refuse what exceeds the type, or its view answers something else.
+            for source, forged, goal in (limited, small, rf's "total" \[\] .* < {2**256}$'), (seen, wrong, r'= s "total" \[\]$'):
+                near.write_text(source)
+                self.assertNotIn("total", forged.hints["places"])
+                with self.subTest(goal=goal):
+                    reason, said = judge(near, forged)
+                    self.assertEqual(reason, "condition")
+                    self.assertRegex(" ".join(said.split()), goal)
+            # Slots for half of all owners. The entries of the others would be missing in the sum.
+            near.write_text(text)
+            entries = [e | {"bits": e["bits"] - 1} if "direct" in e else e for e in small.hints["layout"]["entries"]]
+            self.assertNotEqual(entries, small.hints["layout"]["entries"])
+            self.assertEqual(judge(near, small, layout=small.hints["layout"] | {"entries": entries}), ("layout", UNPLACED))
+
+    def test_a_total_that_limits_its_entries(self):
+        """That a `UInt` entry fits one word can follow from the stored total alone. Then the total has a slot, unless an invariant limits it."""
+        source = ROOT / "examples/ledgers/Rewards.hence"
+        text, rule = source.read_text(), "  invariant sum(Provider.units) == shares\n"
+        self.assertEqual(text.count(rule), 1)
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            near = Path(tmp) / "Rewards.hence"
+            for more, slot in ("", True), ("  invariant shares <= 10^30\n", False):
+                with self.subTest(limit=more):
+                    near.write_text(text.replace(rule, rule + more))
+                    out = codegen.compile(lowered(near), OPTIONS)
+                    self.assertEqual("shares" in out.hints["places"], slot)
+                    self.assertEqual(judge(near, out)[0], "verified")
+
+    def test_entries_and_a_total_without_a_limit(self):
+        """Nothing limits either of them. The refusal says why the total has a slot: for its entries, or for a reader."""
+        text = ("contract Entries {\n  entity Owner(who: address) { coins: UInt }\n  state total: UInt\n  invariant sum(Owner.coins) == total\n\n"
+                "  external put(n: UInt) {\n    total += n\n    Owner(caller).coins += n\n  }\n}\n")
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            near = Path(tmp) / "Entries.hence"
+            for more, why in (("", r"in line 8 only its value shows that the new Owner\.coins fits one word$"),
+                              ("  external view all() = total\n", r"in line 10 all\(\) needs its value$")):
+                with self.subTest(why=why):
+                    near.write_text(text.replace("  }\n}\n", f"  }}\n{more}}}\n"))
+                    with self.assertRaisesRegex(ir.IRError, "total can need more than one word.*Without a slot it could have any size, but " + why):
+                        lowered(near)
+
+    def test_a_total_that_somebody_reads(self):
+        """As soon as a view, an event or a call uses the total, it has a slot again, and then it has to fit one word."""
+        text = (SMALL / "Coffer.hence").read_text()
+        uses = {
+            "view": [("  external view allGiven", "  external view all() = total\n  external view allGiven")],
+            "event": [("  constructor(", "  event Put(UInt)\n  constructor("),
+                      ("    owner.coins += amount\n    total += amount\n", "    owner.coins += amount\n    total += amount\n    emit Put(total)\n")],
+            "call": [("  entity Owner", "  interface Watcher { seen(amount: UInt) }\n  endpoint Guest using Watcher\n  entity Owner"),
+                     ("  external put(owner: Owner, amount: UInt) {", "  external show(guest: Guest) { call guest.seen(total) }\n"
+                      "  external put(owner: Owner, amount: UInt) {")],
+            "condition": [("    owner.coins += amount\n", "    require total != 7\n    owner.coins += amount\n")]}
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            near = Path(tmp) / "Coffer.hence"
+            for use, changes in uses.items():
+                changed = text
+                for old, new in changes:
+                    self.assertEqual(changed.count(old), 1)
+                    changed = changed.replace(old, new)
+                with self.subTest(use=use):
+                    near.write_text(changed)
+                    with self.assertRaisesRegex(ir.IRError, "total can need more than one word.*Without a slot it could have any size, but in line [0-9]+ [a-zA-Z]+\\(\\) needs its value"):
+                        lowered(near)
+                    # With a limit that every method keeps, the same use is fine, and the total has its slot.
+                    near.write_text(changed.replace("state total, bought: UInt", "state bought: UInt\n  state total: uint256"))
+                    self.assertIn("total", codegen.compile(lowered(near), OPTIONS).hints["places"])
+
+    def test_a_total_with_wrong_updates(self):
+        """The rule is proved as with a slot, so a method that breaks it is refused."""
+        text = (SMALL / "Coffer.hence").read_text()
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            near = Path(tmp) / "Coffer.hence"
+            for old, new in (("    me.coins -= amount\n    total -= amount\n  }\n  external close", "    me.coins -= amount\n  }\n  external close"),
+                             ("    me.coins = 0\n    total -= me.coins\n", "    me.coins = 0\n    total -= me.coins - 1\n"),
+                             ("    owner.coins += amount\n    total += amount\n", "    owner.coins += amount\n    total += amount + 1\n")):
+                with self.subTest(new=new):
+                    self.assertEqual(text.count(old), 1)
+                    near.write_text(text.replace(old, new))
+                    out = codegen.compile(lowered(near), OPTIONS)
+                    self.assertNotIn("total", out.hints["places"])
+                    self.assertEqual(judge(near, out)[0], "condition")
+
     def test_the_choice(self):
         # One method writes both numbers, and the view would need two slots for the value of one.
         both = lowered(ROOT / "examples/auto/affine/Batches.hence")
@@ -322,6 +470,36 @@ class Computed(unittest.TestCase):
                 text = lambda *args: write(*args).removesuffix(end) + f"\nexample : {said} := verified.guarantee.determined{end}"
                 with self.subTest(said=said), patch.object(core, "certificate", text):
                     self.assertEqual(outcome(new, *others), ("verified", []))
+
+
+class Copied(unittest.TestCase):
+    """Fields in the code that all their reads take from one place."""
+    SOURCE = ROOT / "tests/core/small/Shares.hence"
+
+    def test_a_long_contract_tries_it_only_if_told_so(self):
+        program = lowered(self.SOURCE)
+        short = codegen.compile(program, OPTIONS)
+        self.assertTrue(short.program.rows)
+        self.assertEqual(choose.untried(short, OPTIONS), [])
+        with patch.object(choose, "SMALL", choose.length(program)):
+            self.assertEqual(codegen.compile(program, OPTIONS).creation, short.creation)
+        with patch.object(choose, "SMALL", choose.length(program)-1):
+            long = codegen.compile(program, OPTIONS)
+            self.assertFalse(long.program.rows)
+            self.assertLess(len(short.creation), len(long.creation))
+            fields = sorted({name for _, name in short.program.rows})
+            self.assertEqual(choose.untried(long, OPTIONS), fields)
+            told = replace(OPTIONS, runs=200, search=True)
+            self.assertTrue(codegen.compile(program, told).program.rows)
+            self.assertEqual(choose.untried(long, told), [])
+
+    def test_the_explanation_names_the_places(self):
+        place = lambda field, start: dict(contract="Shares", field=field, start=start, length=32)
+        found = dict(places=[place("part", 40), place("part", 90), place("rate", 140)])
+        first, *fields = core_explain.engraved(found)
+        self.assertIn("another hash", first)
+        self.assertEqual(fields, ["part of Shares: 32 bytes at 40, 90", "rate of Shares: 32 bytes at 140"])
+        self.assertIn("reads part, rate from one place", list(core_explain.engraved(found | {"untried": ["part", "rate"]}))[-1])
 
 
 if __name__ == "__main__":

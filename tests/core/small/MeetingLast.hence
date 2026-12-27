@@ -1,0 +1,22 @@
+// VERIFIED
+// The updates that meet here change the last field of the word. It is read without a mask, so nothing but the invariant
+// says that its value fits. The two sides and the third one may be the same.
+contract MeetingLast {
+  enum Coin { dai, usdc, usdt }
+  state first, last: UInt[Coin]
+  invariant each k in Coin { first[k] <= 1000 && last[k] <= 1000 }
+
+  external put(k: Coin, x: UInt, y: UInt) {
+    require x <= 1000 && y <= 1000
+    first[k] = x
+    last[k] = y
+  }
+  external join(a: Coin, b: Coin, c: Coin, n: UInt, m: UInt) {
+    require n + m <= last[c]
+    require last[a] + n + (if b == a then m else 0) <= 1000 + (if c == a then n + m else 0)
+    require last[b] + m + (if b == a then n else 0) <= 1000 + (if c == b then n + m else 0)
+    last[a] += n
+    last[b] += m
+    last[c] -= n + m
+  }
+}

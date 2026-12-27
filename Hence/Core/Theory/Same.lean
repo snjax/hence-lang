@@ -49,7 +49,7 @@ theorem Package.At.same (d : P.Determined) {x : Account} {w : Spec.Window} {s : 
   have meet {T : String} {ks : List Nat} (there : ∃ t ∈ P.spec.tables, t.name = T ∧ Spec.suits t.keys ks) (small : ∀ k ∈ ks, k < 2^256) :
       w.state T ks = s T ks := by
     obtain ⟨t,mem,rfl,fit⟩ := there
-    exact d a.phase.2.2.1 a.phase.2.2.2 b.phase.2.2.1 b.phase.2.2.2 t mem ks (suits_key fit small)
+    exact d a.phase.2.2.1 (a.fixed _ rfl) a.phase.2.2.2 b.phase.2.2.1 (b.fixed _ rfl) b.phase.2.2.2 t mem ks (suits_key fit small)
   by_cases x : w.state T ks = 0
   · by_cases y : s T ks = 0
     · rw [x,y]

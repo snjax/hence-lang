@@ -163,7 +163,7 @@
   "6 refuted"
  ],
  "examples/cells/Pair.hence": [
-  "3 proved"
+  "4 proved"
  ],
  "examples/core/CurveLP.hence": [
   "12 proved",
@@ -276,8 +276,8 @@
   "32 proved"
  ],
  "examples/patterns/AveragePrice.hence": [
-  "10 proved",
-  "11 proved"
+  "11 proved",
+  "12 proved"
  ],
  "examples/patterns/Capped.hence": [
   "24 proved",
@@ -293,8 +293,8 @@
   "15 proved"
  ],
  "examples/patterns/Escrow.hence": [
-  "11 proved",
-  "13 proved"
+  "12 proved",
+  "14 proved"
  ],
  "examples/patterns/FallingPrice.hence": [
   "22 proved",
@@ -302,11 +302,11 @@
   "24 proved"
  ],
  "examples/patterns/Loan.hence": [
-  "17 proved",
   "18 proved",
-  "20 proved",
+  "19 proved",
   "21 proved",
-  "22 proved"
+  "22 proved",
+  "23 proved"
  ],
  "examples/patterns/ManyTokens.hence": [
   "20 proved"
@@ -550,13 +550,27 @@
   "13 proved",
   "14 refuted"
  ],
+ "tests/core/malicious/Seats.hence": [
+  "6 proved"
+ ],
+ "tests/core/malicious/Till.hence": [
+  "16 proved",
+  "17 proved"
+ ],
  "tests/core/refute/BadPool.hence": [
   "7 proved"
+ ],
+ "tests/core/refute/BalanceVault.hence": [
+  "14 proved"
  ],
  "tests/core/refute/Chest.hence": [
   "12 proved",
   "13 proved",
   "14 proved"
+ ],
+ "tests/core/refute/ExactDebt.hence": [
+  "24 proved",
+  "25 proved"
  ],
  "tests/core/refute/ExchangeEqualTokens.hence": [
   "31 proved",
@@ -567,6 +581,9 @@
  ],
  "tests/core/refute/FairPool.hence": [
   "7 proved"
+ ],
+ "tests/core/refute/GiftVault.hence": [
+  "14 proved"
  ],
  "tests/core/refute/GrossPool.hence": [
   "7 proved"
@@ -584,6 +601,9 @@
   "40 proved",
   "41 proved"
  ],
+ "tests/core/refute/LockedVault.hence": [
+  "15 proved"
+ ],
  "tests/core/refute/OpenVault.hence": [
   "8 proved"
  ],
@@ -598,6 +618,12 @@
   "49 open",
   "50 open",
   "51 open"
+ ],
+ "tests/core/refute/RoundedDebt.hence": [
+  "24 proved"
+ ],
+ "tests/core/refute/SafeVault.hence": [
+  "15 proved"
  ],
  "tests/core/refute/ThreePoolEqualTokens.hence": [
   "48 proved",
@@ -708,6 +734,10 @@
  "tests/core/small/Club.hence": [
   "10 proved"
  ],
+ "tests/core/small/Coffer.hence": [
+  "10 proved",
+  "11 proved"
+ ],
  "tests/core/small/CoinsCleared.hence": [
   "9 proved",
   "10 proved",
@@ -816,6 +846,10 @@
  "tests/core/small/EachBelowUnknown.hence": [
   "6 refuted",
   "7 proved"
+ ],
+ "tests/core/small/EitherSide.hence": [
+  "9 proved",
+  "9 proved"
  ],
  "tests/core/small/EmptiedBox.hence": [
   "7 refuted"
@@ -977,6 +1011,9 @@
   "7 open",
   "8 refuted"
  ],
+ "tests/core/small/HigherOffer.hence": [
+  "12 proved"
+ ],
  "tests/core/small/InterestDue.hence": [
   "11 proved"
  ],
@@ -1132,6 +1169,21 @@
   "7 proved",
   "8 proved"
  ],
+ "tests/core/small/MeetingLast.hence": [
+  "7 proved",
+  "7 proved",
+  "7 proved"
+ ],
+ "tests/core/small/MeetingMoves.hence": [
+  "7 proved",
+  "7 proved",
+  "7 proved"
+ ],
+ "tests/core/small/MeetingUpdates.hence": [
+  "7 proved",
+  "7 proved",
+  "7 proved"
+ ],
  "tests/core/small/Middle.hence": [
   "6 proved"
  ],
@@ -1191,6 +1243,11 @@
   "6 proved",
   "7 proved"
  ],
+ "tests/core/small/OneOfThree.hence": [
+  "15 proved",
+  "15 proved",
+  "15 proved"
+ ],
  "tests/core/small/OpenCounter.hence": [
   "9 proved"
  ],
@@ -1199,6 +1256,9 @@
  ],
  "tests/core/small/OpenDealsTwice.hence": [
   "6 refuted unchecked"
+ ],
+ "tests/core/small/OpenShares.hence": [
+  "9 proved"
  ],
  "tests/core/small/Opening.hence": [
   "12 proved"
@@ -1510,8 +1570,31 @@
   "13 proved",
   "14 proved"
  ],
+ "tests/core/small/SharedDivisor.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/small/SharedFive.hence": [
+  "9 proved"
+ ],
+ "tests/core/small/SharedMove.hence": [
+  "7 proved",
+  "7 proved"
+ ],
+ "tests/core/small/SharedRamp.hence": [
+  "9 proved"
+ ],
  "tests/core/small/SharedRoot.hence": [
   "12 proved"
+ ],
+ "tests/core/small/SharedSeven.hence": [
+  "12 proved",
+  "13 proved"
+ ],
+ "tests/core/small/SharedTrade.hence": [
+  "20 proved",
+  "20 proved",
+  "20 proved"
  ],
  "tests/core/small/Shares.hence": [
   "6 proved",
@@ -1677,6 +1760,9 @@
   "8 open",
   "9 open"
  ],
+ "tests/core/small/TopField.hence": [
+  "7 proved"
+ ],
  "tests/core/small/TotalAbove.hence": [
   "7 refuted",
   "8 refuted"
@@ -1704,6 +1790,14 @@
   "8 proved",
   "9 proved",
   "10 refuted"
+ ],
+ "tests/core/small/TwoSums.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/small/TwoTables.hence": [
+  "7 refuted",
+  "8 proved"
  ],
  "tests/core/small/Uneven.hence": [
   "10 proved",
@@ -1783,6 +1877,12 @@
   "8 proved",
   "9 proved"
  ],
+ "tests/core/theorems/DebtMarket.hence": [
+  "5 proved"
+ ],
+ "tests/core/theorems/EtherJar.hence": [
+  "9 proved"
+ ],
  "tests/core/theorems/EtherVault.hence": [
   "6 proved",
   "7 proved",
@@ -1835,6 +1935,14 @@
  ],
  "tests/core/theorems/Quiet.hence": [
   "5 proved"
+ ],
+ "tests/core/theorems/Stakers.hence": [
+  "8 proved",
+  "9 proved"
+ ],
+ "tests/core/theorems/StakersRounded.hence": [
+  "8 proved",
+  "9 proved"
  ],
  "tests/core/theorems/Swapped.hence": [
   "7 proved"
@@ -1925,6 +2033,34 @@
  "tests/core/theorems/ordinary/LeakyBox.hence": [
   "14 proved"
  ],
+ "tests/core/theorems/ordinary/OneCoin.hence": [
+  "19 proved"
+ ],
+ "tests/core/theorems/ordinary/OneCoinRounded.hence": [
+  "19 proved"
+ ],
+ "tests/core/theorems/ordinary/Rewards.hence": [
+  "20 proved",
+  "21 proved"
+ ],
+ "tests/core/theorems/ordinary/RewardsMoved.hence": [
+  "20 proved",
+  "21 proved"
+ ],
+ "tests/core/theorems/ordinary/RewardsOpen.hence": [
+  "15 proved",
+  "16 proved"
+ ],
+ "tests/core/theorems/ordinary/RewardsRounded.hence": [
+  "20 proved",
+  "21 proved"
+ ],
+ "tests/core/theorems/ordinary/ShareBank.hence": [
+  "19 proved"
+ ],
+ "tests/core/theorems/ordinary/ShareBankPromise.hence": [
+  "19 proved"
+ ],
  "tests/core/theorems/ordinary/ShareMinter.hence": [
   "11 proved"
  ],
@@ -1954,6 +2090,10 @@
  ],
  "tests/core/theorems/words/OtherShare.hence": [
   "10 proved"
+ ],
+ "tests/core/theorems/words/OwnBooks.hence": [
+  "19 proved",
+  "20 open"
  ],
  "tests/core/theorems/words/Renamed.hence": [
   "12 proved"

@@ -1,0 +1,41 @@
+// VERIFIED
+// Three amounts of a coin can share a word. In each call the two or three coins may be the same one, so a move takes away and adds
+// in one entry. No value on the way may reach a neighbour, also not from the field in the middle.
+contract MeetingMoves {
+  enum Coin { dai, usdc, usdt }
+  state first, second, third: UInt[Coin]
+  invariant each k in Coin { first[k] <= 1000 && second[k] <= 1000 && third[k] <= 1000 }
+
+  external put(k: Coin, x: UInt, y: UInt, z: UInt) {
+    require x <= 1000 && y <= 1000 && z <= 1000
+    first[k] = x
+    second[k] = y
+    third[k] = z
+  }
+
+  external move(a: Coin, b: Coin, n: UInt) {
+    require n <= second[b] && second[a] + (if a == b then 0 else n) <= 1000
+    second[a] += n
+    second[b] -= n
+  }
+
+  external join(a: Coin, b: Coin, c: Coin, n: UInt, m: UInt) {
+    require n + m <= second[c]
+    require second[a] + n + (if b == a then m else 0) <= 1000 + (if c == a then n + m else 0)
+    require second[b] + m + (if b == a then n else 0) <= 1000 + (if c == b then n + m else 0)
+    second[a] += n
+    second[b] += m
+    second[c] -= n + m
+  }
+
+  external all(a: Coin, b: Coin, n: UInt) {
+    require n <= first[b] && n <= second[b] && n <= third[b]
+    require a == b || (first[a] + n <= 1000 && second[a] + n <= 1000 && third[a] + n <= 1000)
+    first[a] += n
+    second[a] += n
+    third[a] += n
+    third[b] -= n
+    second[b] -= n
+    first[b] -= n
+  }
+}

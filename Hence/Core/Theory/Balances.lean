@@ -128,94 +128,132 @@ theorem Transfers.holding {p : Core.Spec} [M : Model p] {balance : M.State → A
     have := each k List.mem_cons_self
     simp only [List.map_cons,List.sum_cons]; omega
 
-variable {ι : Type} [DecidableEq ι] {p : ι → Core.Spec} {me : ι → Nat} {them : List Nat} {busy : List ι} {s t : ι → State} {cs : List (ι × Call)}
+variable {ι : Type} [DecidableEq ι] {p : ι → Core.Spec} {me : ι → Nat} {them : List Nat} {busy : List ι} {s t : ι → State} {cs ls : List (ι × Call)}
   [M : ∀ i, Model (p i)]
 
 omit [DecidableEq ι] in
 /-- The requests of one call and the calls that they led to. -/
 private theorem one_by_one {j : ι} {i₀ : Nat} {balance : (M j).State → Address → Nat} {used : List String} (law : Transfers (p j) balance used) {G : Group}
-    (once : G.Nodup) (out : i₀ ∉ G) (some_ : me j ≠ Spec.ether) {s t : State} {cs : List Call} (run : Run (p j) (me j) s cs t) (valid : Valid (p j) s) :
-    ∀ xs : List Act, (∀ x ∈ xs, x.request.method ∈ used ∧ x.request.Named) → xs.length = (cs.filter (·.ctx.sender = i₀)).length →
-      (∀ q ∈ xs.zip (cs.filter (·.ctx.sender = i₀)), q.1.Same q.2) → (∀ x ∈ xs, x.request.to = some (me j)) →
-      (xs.map fun x => Request.gain G (me j) x.said).sum = caused (fun s => (holding G (balance ((M j).view s)) : Int)) (·.ctx.sender = i₀) s cs := by
+    (once : G.Nodup) (out : i₀ ∉ G) (some_ : me j ≠ Spec.ether) {xs : List Act} {s t : State} {cs : List Call} (run : Worked (p j) (me j) i₀ xs s cs t)
+    (valid : Valid (p j) s) (asks : ∀ x ∈ xs, x.request.method ∈ used ∧ x.request.Named) :
+    (xs.map fun x => Request.gain G (me j) x.said).sum = caused (fun s => (holding G (balance ((M j).view s)) : Int)) (·.ctx.sender = i₀) s cs := by
   induction run with
-  | nil => intro xs _ len _ _; cases xs with | nil => rfl | cons => cases len
-  | @cons s t c cs fits rest ih =>
+  | nil => rfl
+  | @other xs s t c cs fits free _ ih =>
+    have more := ih (fits.step valid).1 asks
+    simp only [caused]
+    rw [more]
+    rcases free with e | e <;> simp [e]
+  | @asked x xs s t c cs to fits e call _ ih =>
     have ⟨after,_⟩ := fits.step valid
-    intro xs asks len calls to
-    by_cases e : c.ctx.sender = i₀
-    · simp only [List.filter_cons,e,decide_true,ite_true] at len calls
-      cases xs with
-      | nil => cases len
-      | cons x xs =>
-        have call := calls (x,c) (by simp)
-        have ans := fits.answers valid
-        have name : c.method = x.request.method := by rw [← Request.input_name,call.input]
-        have args : c.input.args = x.request.args := by rw [← call.input]; cases x.request <;> rfl
-        rw [name,args] at ans
-        have ⟨known,named⟩ := asks x List.mem_cons_self
-        have one := law.holding (G := G) ((M j).valid valid) ((M j).valid after) ans known (e ▸ out)
-        have more := ih after xs (fun y m => asks y (List.mem_cons_of_mem _ m)) (by simpa using len)
-          (fun q m => calls q (by simp [m])) (fun y m => to y (List.mem_cons_of_mem _ m))
-        simp only [List.map_cons,List.sum_cons,caused,e,decide_true,ite_true]
-        rw [more,Act.said,call.answer,Request.gain_credit once some_ (to x List.mem_cons_self) named,one]
-    · simp only [List.filter_cons,e,decide_false,Bool.false_eq_true,ite_false] at len calls
-      simp only [caused,e,decide_false,Bool.false_eq_true,ite_false,Int.zero_add]
-      exact ih after xs asks len calls to
+    have ans := fits.answers valid
+    have name : c.method = x.request.method := by rw [← Request.input_name,call.input]
+    have args : c.input.args = x.request.args := by rw [← call.input]; cases x.request <;> rfl
+    rw [name,args] at ans
+    have ⟨known,named⟩ := asks x List.mem_cons_self
+    have one := law.holding (G := G) ((M j).valid valid) ((M j).valid after) ans known (e ▸ out)
+    have more := ih after fun y m => asks y (List.mem_cons_of_mem _ m)
+    simp only [List.map_cons,List.sum_cons,caused,e,decide_true,ite_true]
+    rw [more,Act.said,call.answer,Request.gain_credit once some_ to named,one]
 
-theorem Turns.gain_from {i j : ι} (ne : i ≠ j) (agree : hearsAll (p i) (p j) = true) (inj : ∀ i j, me i = me j → i = j) (mine : ∀ i, me i ∈ them) {balance : (M j).State → Address → Nat}
-    {used : List String} (law : Transfers (p j) balance used) {G : Group} (once : G.Nodup) (out : me i ∉ G) (some_ : me j ≠ Spec.ether)
-    {J : State → Prop} (keeps : ∀ (s : State) (c : Call), c.Fits (p i) (me i) s → J s → J c.result.state)
-    (asks : ∀ (s : State) (c : Call), J s → c.Fits (p i) (me i) s → ∀ x ∈ c.acts, x.request.to = some (me j) → x.request.method ∈ used ∧ x.request.Named)
-    (h : Turns p me them busy s cs t) (free : i ∉ busy) (vi : J (s i)) (vj : Valid (p j) (s j)) :
+omit M in
+/-- Calls that change nothing cause nothing. -/
+private theorem Turns.caused_none {j : ι} {f : State → Int} {who : Call → Bool} (h : Turns p me them busy s cs ls t) (twice : ¬ busy.Nodup) :
+    caused f who (s j) (only j cs) = 0 := by
+  induction h with
+  | nil => rfl
+  | cons k c still _ _ _ meanwhile _ _ _ ih ih' =>
+    have more : ¬ (k :: _).Nodup := fun h => twice (List.nodup_cons.mp h).2
+    have last := ih' twice
+    rw [only_append,caused_append (meanwhile.run j),ih more,meanwhile.frozen more]
+    rw [meanwhile.frozen more] at last
+    by_cases e : j = k
+    · subst e
+      simp only [ite_true] at last
+      rw [only_same]
+      rw [(still more).2] at last
+      simp only [caused,(still more).2,last]; simp
+    · simp only [e,ite_false] at last
+      rw [only_other e,last]; rfl
+
+omit [DecidableEq ι] M in
+private theorem gain_filter {j : ι} (some_ : me j ≠ Spec.ether) {G : Group} : ∀ xs : List Act,
+    ((xs.filter (·.request.to = some (me j))).map fun x => Request.gain G (me j) x.said).sum = (xs.map fun x => Request.gain G (me j) x.said).sum
+  | [] => rfl
+  | x :: xs => by
+    have ih := gain_filter (G := G) some_ xs
+    by_cases e : x.request.to = some (me j)
+    · simp only [List.filter_cons,e,decide_true,ite_true,List.map_cons,List.sum_cons,ih]
+    · simp only [List.filter_cons,e,decide_false,Bool.false_eq_true,ite_false,List.map_cons,List.sum_cons,ih,Act.said,Request.gain_other some_ e,Int.zero_add]
+
+omit [DecidableEq ι] M in
+private theorem gainAlone_append {G : Group} {token : Address} (xs ys : List Call) : gainAlone G token (xs ++ ys) = gainAlone G token xs + gainAlone G token ys := by
+  simp [gainAlone]
+
+omit [DecidableEq ι] M in
+private theorem gainAlone_cons {G : Group} {token : Address} (some_ : token ≠ Spec.ether) (c : Call) (cs : List Call) :
+    gainAlone G token (c :: cs) = (c.acts.map fun x => Request.gain G token x.said).sum + gainAlone G token cs := by
+  simp [gainAlone,Entered.gain,moved,some_,List.map_map,Function.comp_def]
+
+section
+variable {i j : ι} (agree : hearsAll (p i) (p j) = true) (inj : ∀ i j, me i = me j → i = j) (mine : ∀ i, me i ∈ them) {balance : (M j).State → Address → Nat}
+  {used : List String} (law : Transfers (p j) balance used) {G : Group} (once : G.Nodup) (out : me i ∉ G) (some_ : me j ≠ Spec.ether)
+  {J : State → Prop} (asks : ∀ (s : State) (c : Call), J s → c.Fits (p i) (me i) s → ∀ x ∈ c.acts, x.request.to = some (me j) → x.request.method ∈ used ∧ x.request.Named)
+include agree inj mine law once out some_ asks
+
+/-- What one call moves is what its requests have done to the balances meanwhile. -/
+private theorem Turns.gain_one {a : State} {c : Call} (known : J a) (fits : c.Fits (p i) (me i) a) (h : Turns p me them (i :: busy) s cs ls t)
+    (heard : Matched p them (me i) c ls) (vj : Valid (p j) (s j)) : (c.acts.map fun x => Request.gain G (me j) x.said).sum =
+      caused (fun s => (holding G (balance ((M j).view s)) : Int)) (·.ctx.sender = me i) (s j) (only j cs) := by
+  rw [← gain_filter some_]
+  exact one_by_one law once out some_ (h.heard agree inj mine fits heard) vj fun x m =>
+    asks _ _ known fits x (List.mem_filter.mp m).1 (of_decide_eq_true (List.mem_filter.mp m).2)
+
+/-- Views that a contract answers while it waits move nothing. -/
+private theorem Turns.gain_waits (h : Turns p me them busy s cs ls t) (waits : i ∈ busy) (vi : J (s i)) (vj : Valid (p j) (s j)) :
+    gainAlone G (me j) (only i cs) = 0 := by
+  induction h with
+  | nil => rfl
+  | @cons busy s t _ inner _ _ _ k c still fits _ _ meanwhile _ matched _ ih ih' =>
+    have first := ih (List.mem_cons_of_mem _ waits) vi vj
+    have vj1 := ((meanwhile.run j).history (M := M j) vj).1
+    have vi1 : J (t i) := (meanwhile.waits i (List.mem_cons_of_mem _ waits)).symm ▸ vi
+    have go := ih' waits
+    rw [only_append,gainAlone_append,first,Int.zero_add]
+    by_cases e : i = k
+    · subst e
+      have twice : ¬ (i :: busy).Nodup := fun h => (List.nodup_cons.mp h).1 waits
+      have one := meanwhile.gain_one agree inj mine law once out some_ asks vi fits matched vj
+      rw [meanwhile.caused_none twice] at one
+      simp only [ite_true] at go
+      rw [only_same,gainAlone_cons some_,one,Int.zero_add]
+      refine go ((still twice).2 ▸ vi) ?_
+      split
+      · next e => subst e; rw [(still twice).2]; exact vj
+      · exact vj1
+    · simp only [e,ite_false] at go
+      rw [only_other e]
+      refine go vi1 ?_
+      split
+      · next e => subst e; exact (fits.step vj).1
+      · exact vj1
+
+theorem Turns.gain_from (ne : i ≠ j) (keeps : ∀ (s : State) (c : Call), c.Fits (p i) (me i) s → J s → J c.result.state)
+    (h : Turns p me them busy s cs ls t) (free : i ∉ busy) (vi : J (s i)) (vj : Valid (p j) (s j)) :
     gainAlone G (me j) (only i cs) = caused (fun s => (holding G (balance ((M j).view s)) : Int)) (·.ctx.sender = me i) (s j) (only j cs) := by
   induction h with
   | nil => rfl
-  | @cons busy s t u inner rest k c notBusy fits caller meanwhile _ matched _ ih ih' =>
-    rw [only_append,only_append,caused_append (meanwhile.run j)]
-    have add (xs ys : List Call) : gainAlone G (me j) (xs ++ ys) = gainAlone G (me j) xs + gainAlone G (me j) ys := by simp [gainAlone]
-    rw [add]
+  | @cons busy s t u inner _ rest _ k c _ fits _ caller meanwhile _ matched _ ih ih' =>
+    rw [only_append,only_append,caused_append (meanwhile.run j),gainAlone_append]
     by_cases e : k = i
     · subst e
       have after := keeps _ _ fits vi
-      have own := meanwhile.own
-      have ⟨len,calls⟩ := pairs_of (j := j) inj matched.1 matched.2 (fun d m => own d (List.mem_filter.mp m).1)
-        (meanwhile.hear agree fits (fun x m => (List.mem_filter.mp m).1) fun d m => (List.mem_filter.mp m).1)
-      have pre : (c.acts.filter fun x => x.request.to.any (them.contains ·)).filter (·.request.to = some (me j)) = c.acts.filter (·.request.to = some (me j)) := by
-        rw [List.filter_filter]
-        refine List.filter_congr fun x _ => ?_
-        by_cases e : x.request.to = some (me j)
-        · simp only [e,decide_true,Bool.true_and]; simpa using mine j
-        · simp [e]
-      have post : ∀ ds : List (ι × Call), only j (ds.filter fun d => d.2.ctx.sender = me k) = (only j ds).filter (·.ctx.sender = me k) := by
-        intro ds
-        induction ds with
-        | nil => rfl
-        | cons d ds ih => by_cases a : d.1 = j <;> by_cases b : d.2.ctx.sender = me k <;> simp_all [only]
-      rw [pre,post] at len calls
-      have asked := asks _ _ vi fits
-      have to : ∀ x ∈ c.acts.filter (·.request.to = some (me j)), x.request.to = some (me j) := fun x m => of_decide_eq_true (List.mem_filter.mp m).2
-      have one := one_by_one law once out some_ (meanwhile.run j) vj _
-        (fun x m => asked x (List.mem_filter.mp m).1 (to x m)) len calls to
-      have skip : ∀ xs : List Act, ((xs.filter (·.request.to = some (me j))).map fun x => Request.gain G (me j) x.said).sum =
-          (xs.map fun x => Request.gain G (me j) x.said).sum := by
-        intro xs
-        induction xs with
-        | nil => rfl
-        | cons x xs ih =>
-          by_cases e : x.request.to = some (me j)
-          · simp only [List.filter_cons,e,decide_true,ite_true,List.map_cons,List.sum_cons,ih]
-          · simp only [List.filter_cons,e,decide_false,Bool.false_eq_true,ite_false,List.map_cons,List.sum_cons,ih,Act.said,Request.gain_other some_ e,Int.zero_add]
-      rw [skip] at one
+      have one := meanwhile.gain_one agree inj mine law once out some_ asks vi fits matched vj
       have nj : ¬ j = k := Ne.symm ne
       have go := ih' free
       simp only [ite_true,nj,ite_false] at go
       have go := go after ((meanwhile.run j).history (M := M j) vj).1
-      rw [(meanwhile.waits k List.mem_cons_self).2,only_same,only_other nj]
-      have : gainAlone G (me j) (c :: only k rest) = (c.acts.map fun x => Request.gain G (me j) x.said).sum + gainAlone G (me j) (only k rest) := by
-        simp [gainAlone,Entered.gain,moved,some_,List.map_map,Function.comp_def]
-      rw [this,one,go]
-      simp [gainAlone]
+      rw [meanwhile.gain_waits agree inj mine law once out some_ asks List.mem_cons_self vi vj,only_same,only_other nj,gainAlone_cons some_,one,go,Int.zero_add]
     · have ni : ¬ i = k := Ne.symm e
       have first := ih (by simp [ni,free]) vi vj
       have vi1 := Run.keeps keeps (meanwhile.run i) vi
@@ -224,7 +262,7 @@ theorem Turns.gain_from {i j : ι} (ne : i ≠ j) (agree : hearsAll (p i) (p j) 
       rw [first,only_other ni]
       by_cases f : k = j
       · subst f
-        have quiet := (meanwhile.waits k List.mem_cons_self).1
+        have quiet := meanwhile.waits k List.mem_cons_self
         have other : c.ctx.sender ≠ me i := fun x => by
           obtain ⟨l,m,y⟩ := caller (x ▸ mine i)
           have := inj _ _ (x.symm.trans y)
@@ -238,6 +276,7 @@ theorem Turns.gain_from {i j : ι} (ne : i ≠ j) (agree : hearsAll (p i) (p j) 
       · have nj : ¬ j = k := Ne.symm f
         simp only [ni,nj,ite_false] at go
         rw [only_other nj,go vi1 vj1]
+end
 
 namespace Together
 variable [Family p]
@@ -249,11 +288,10 @@ theorem gain_is_change (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M 
       x.request.method ∈ used ∧ x.request.Named) (G : Group) (agree : hearsAll (p i) (p j) = true := by hears) :
     (h.life i).gain G (h.me j) =
       caused (fun s => (holding ((h.life i).outside G).eraseDups (balance ((M j).view s)) : Int)) (·.ctx.sender = h.me i) (h.life j).first.state (h.life j).calls := by
-  have : OneCallAtATime (p i) := Family.shut i
-  rw [Life.gain_alone,paidIn_token some_,Int.sub_zero,← gainAlone_once]
-  exact h.turns.gain_from ne agree (fun _ _ => h.me_inj) h.mem_family law (nodup_eraseDups _) (fun m => (h.life i).not_member G (List.mem_eraseDups.mp m)) some_ (J := Valid (p i)) (fun _ _ fits valid => (fits.step valid).1)
-    (fun s c valid fits x m to => asks _ _ _ _ _ ((M i).valid valid) ((M i).valid (fits.step valid).1) (fits.step valid).2 (x.seen (M i).view) (List.mem_map.mpr ⟨x,m,rfl⟩) to) nofun
-    ((h.life i).birth (M := M i)).1 ((h.life j).birth (M := M j)).1
+  rw [Life.gain_alone_of _ (h.uninterrupted i),paidIn_token some_,Int.sub_zero,← gainAlone_once]
+  exact h.turns.elim fun _ turns => turns.gain_from agree (fun _ _ => h.me_inj) h.mem_family law (nodup_eraseDups _) (fun m => (h.life i).not_member G (List.mem_eraseDups.mp m)) some_ (J := Valid (p i))
+    (fun s c valid fits x m to => asks _ _ _ _ _ ((M i).valid valid) ((M i).valid (fits.step valid).1) (fits.step valid).2 (x.seen (M i).view) (List.mem_map.mpr ⟨x,m,rfl⟩) to)
+    ne (fun _ _ fits valid => (fits.step valid).1) nofun ((h.life i).birth (M := M i)).1 ((h.life j).birth (M := M j)).1
 
 /-- If nobody else calls the token, it is the whole change of the balances. -/
 theorem gain_is_all (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).State → Address → Nat} {used : List String} (law : Transfers (p j) balance used)

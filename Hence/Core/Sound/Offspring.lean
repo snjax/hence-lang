@@ -182,7 +182,7 @@ private theorem at_same [H : Hash] {asked : List Bytes} {x y : Account} {φ : Ph
   cases code
   cases storage
   cases transient
-  exact ⟨h.code,h.words,h.brief,h.quiet,h.keyed,h.phase⟩
+  exact ⟨h.code,h.fixed,h.words,h.brief,h.quiet,h.keyed,h.phase⟩
 
 private theorem transfer_state {S : Type} (l : Ledger S) (a b : Address) (v : Nat) :
     (l.transfer a b v).state = l.state := by
@@ -541,7 +541,7 @@ theorem Package.Certificate.grows (cert : C.Certificate init need)
         rw [(top_stays point.step).1]; exact apart
       have tail' : ∀ b ∈ (followCreate q.journal m q).asked H, b ∈ asked := by
         rw [follow_entry (k := i.world)]; exact tail
-      have ⟨head,close_⟩ := top_walk D (fun _ ⟨_,_,h⟩ => by rw [h.code]; exact cert.code) fit foreign
+      have ⟨head,close_⟩ := top_walk D (fun _ ⟨_,_,h⟩ => h.code.solid cert.code) fit foreign
         (entry := q.journal) ⟨tick',_,ready⟩ ⟨tick',_,ready⟩ (D.refl _) tail'
       refine ⟨fun u mem t b e => ?_,fun o ran good => ?_⟩
       · have ⟨sane,ran,mine⟩ := talks_known fit tail' u mem t b e
@@ -551,7 +551,7 @@ theorem Package.Certificate.grows (cert : C.Certificate init need)
       · have drive : LocalCreate.drive i.world (i.frame.gas+1) (start i.world i.frame) = some o := by
           rw [LocalCreate.run,ite_eq_right native] at ran; exact ran
         have ⟨_,rel⟩ := close_ o (drive_entry (ends o drive) good)
-        obtain ⟨ψ,after,later,_⟩ := rel.2.2 _ ready
+        obtain ⟨ψ,after,later,_⟩ := rel.2.2.2 _ ready
         rw [show (account _ q.journal).time = i.time from same] at later
         cases later with
         | idle moves =>

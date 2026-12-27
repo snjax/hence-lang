@@ -2,7 +2,7 @@
 """Do the methods of a contract keep its invariants (Hence/Core/Theory/Kept.lean)? A theorem about histories is silent about a
 call that breaks one, so the report on a theorem rests on this answer. Run after `lake build Hence.Core.Theory.Kept` and
 `scripts/core_native.py --only`. Usage: test_kept.py [NAME]... [--jobs N]"""
-import argparse, json, subprocess, sys, tempfile, time
+import argparse, json, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -61,7 +61,7 @@ def case(name, folder):
             *(f"--load-dynlib={x}" for x in engine[-1:]),"-R",folder,"-o",folder/f"{module}.olean",folder/f"{module}.lean"],
             cwd=ROOT,capture_output=True,text=True,timeout=200)
         return run.stdout+run.stderr
-    out = lean("Source",f'import Hence.Core.Theory.Import\nhence_import C from "{source}"\n')
+    out = lean("Source",f'import Hence.Core.Theory.Import\nhence_import {re.findall(r"^contract (\w+)",source.read_text(),re.M)[-1]} as C from "{source}"\n')
     share = lambda k: lean(f"Share{k}",f"import Source\nimport Hence.Core.Theory.Kept\nhence_keeps {k} of 2 C.spec\n")
     with ThreadPoolExecutor(2) as pool: out += "".join(pool.map(share,(1,2)))
     out += lean("All","import Share1\nimport Share2\nimport Hence.Core.Theory.Kept\nhence_sure C.spec\n")

@@ -35,7 +35,7 @@ elab "hence_refute " names:str,+ : command => each names.getElems fun n statemen
     -- If no field had to be changed, these calls are a history, and Lean checks it like every other find.
     if let some x := step then if x.reached then
       let before ← getEnv
-      if let some (.refuted _ x e) ← try some <$> Refute.seek (refutedName n) statement (some (.story x.story,e)) catch _ => pure none then return told x e
+      if let some (.refuted _ x e) ← try some <$> Refute.seek (refutedName n) statement (some (.story x.story,e)) x.payments catch _ => pure none then return told x e
       setEnv before
     return done e ++ (step.map fun x => [("step",Json.mkObj [("method",x.method),("reached",x.reached),("text",x.text)])]).getD []
   | .cannot why => return [("why",← why.toString)]
@@ -70,7 +70,10 @@ elab "hence_invariants " specs:term,+ : command =>
       let done (e : Refute.Effort) : List (String × Json) := [("milliseconds",e.ms),("attempts",e.attempts),("effort",e.text)]
       let row ← try match ← Refute.unkept name e with
           | .refuted _ x e => pure <| done e ++ [("invariant",x.json (toString name)),("text",Json.str x.text)]
-          | .nothing e => pure (done e)
+          | .nothing e =>
+            let limits := if e.requiredRules.isEmpty then [] else
+              [("requiredRules",toJson e.requiredRules), ("restriction",Json.str e.scope.trimAscii.toString)]
+            pure (done e ++ limits)
           | .cannot why => pure [("why",Json.str (← why.toString))]
         catch e => pure [("why",Json.str (← e.toMessageData.toString))]
       logInfoAt s m!"hence-searched {(Json.mkObj (("contract",Json.str (toString (← Meta.ppExpr e))) :: row)).compress}"

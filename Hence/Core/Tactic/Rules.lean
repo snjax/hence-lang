@@ -108,6 +108,15 @@ theorem test_mul' {m a b : Nat} (hb : b < m) : (a*b%m/a = b) = ((a = 0 → b = 0
     · exact .inl z
     · exact .inr ⟨fun e => absurd e z,h.resolve_left z⟩⟩
 
+/-- The other overflow test of a product compares a factor with a quotient. A divisor that is zero needs no case of its own. -/
+@[word_simp] theorem test_quotient {n a b : Nat} : (a = 0 ∨ b ≤ n/a) = (b*a ≤ n) := by
+  rcases Nat.eq_zero_or_pos a with z | pos
+  · simp [z]
+  · rw [Nat.le_div_iff_mul_le pos]; exact propext ⟨fun h => h.resolve_left (by omega),.inr⟩
+@[word_simp] theorem test_quotient' {n a b : Nat} : (¬a = 0 ∧ n/a < b) = (n < b*a) := by
+  have e := congrArg Not (test_quotient (n := n) (a := a) (b := b))
+  rwa [not_or,Nat.not_le,Nat.not_le] at e
+
 /-! ### Limbs. A number `N` is held as `N%m`, `N/m%m`, `N/m/m%m` and so on. -/
 
 @[word_simp] theorem lex_lt {m a b : Nat} (pos : 0 < m) :
@@ -218,6 +227,9 @@ theorem sum_high {m N R A : Nat} (pos : 0 < m) (h : N = A+R) : N/m = (A + R%m)/m
   subst h
   have e : A+R = A + R%m + m*(R/m) := by rw [Nat.add_assoc,Nat.mod_add_div]
   rw [e,Nat.add_mul_div_left _ _ pos]
+/-- The multiples of `m` in a sum are its quotient if the rest is less than `m`. -/
+theorem multiples_div {m N R o : Nat} (small : R < m) (h : N = R + m*o) : N/m = o := by
+  subst h; rw [Nat.add_mul_div_left _ _ (Nat.zero_lt_of_lt small),Nat.div_eq_of_lt small,Nat.zero_add]
 /-- A borrow. -/
 theorem borrow_bit {m p q : Nat} (hp : p < m) (hq : q < m) : flag (p < q) = (q+(m-1)-p)/m := by
   rw [← carry_bit (by omega) (by omega)]
@@ -397,6 +409,19 @@ theorem or_shifted' {x y s k : Nat} (h : s ≤ k) (lt : x < 2^s) : x ||| y*2^s%2
   rw [Nat.mul_comm y]; exact or_shifted h lt
 theorem or_apart' {x y : Nat} (n : Nat) (h : x < 2^n) : y*2^n ||| x = x + y*2^n := by
   rw [Nat.or_comm]; exact or_apart n h
+
+/-- Fields below others that are joined already, in a word with three or more. -/
+theorem or_above {x y : Nat} (s : Nat) (h : x < 2^s) (m : y % 2^s = 0) : x ||| y = x + y := by
+  have e : y = y/2^s*2^s := by have := Nat.div_add_mod y (2^s); rw [m,Nat.mul_comm] at this; omega
+  rw [e]; exact or_apart s h
+theorem or_above' {x y : Nat} (s : Nat) (h : x < 2^s) (m : y % 2^s = 0) : y ||| x = x + y := by
+  rw [Nat.or_comm]; exact or_above s h m
+theorem mul_above {k : Nat} (z s : Nat) (h : Nat.beq (k % 2^s) 0 = true) : z*k % 2^s = 0 := by
+  obtain ⟨c,e⟩ := Nat.dvd_of_mod_eq_zero (Nat.eq_of_beq_eq_true h)
+  rw [e,Nat.mul_left_comm]; exact Nat.mul_mod_right ..
+theorem lit_above {k : Nat} (s : Nat) (h : Nat.beq (k % 2^s) 0 = true) : k % 2^s = 0 := Nat.eq_of_beq_eq_true h
+theorem add_above {x y s : Nat} (hx : x % 2^s = 0) (hy : y % 2^s = 0) : (x+y) % 2^s = 0 := by
+  rw [Nat.add_mod,hx,hy]; exact Nat.zero_mod _
 
 /-- A disjunction with a field whose place `s..t` is empty. -/
 theorem or_free {x y : Nat} (s t : Nat) (st : s ≤ t) (hx : x/2^s % 2^(t-s) = 0) (hy : y < 2^t)
@@ -698,7 +723,7 @@ theorem middle_eq {m n k U V : Nat} (h : Nat.beq (m*n) k = true) :
 
 /-! ### Differences by parts -/
 
-private theorem borrow_le {k a b : Nat} (pos : 0 < k) (le : b ≤ a) : flag (a%k < b%k) ≤ a/k - b/k := by
+private theorem borrow_le {k a b : Nat} (_ : 0 < k) (le : b ≤ a) : flag (a%k < b%k) ≤ a/k - b/k := by
   unfold flag
   split
   · next lt =>

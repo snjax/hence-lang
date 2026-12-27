@@ -49,6 +49,7 @@ parser.add_argument("--callee", type=Path, nargs=2, action="append", default=[])
 parser.add_argument("--first", action="store_true")
 parser.add_argument("--tactics")
 parser.add_argument("--runs", type=int)
+parser.add_argument("--apart", action="store_true")
 parser.add_argument("--library", type=lambda x: int(x, 16))
 parser.add_argument("--since", type=Path)
 parser.add_argument("--only")
@@ -139,6 +140,8 @@ choice = b"" if runs is None else bytes([0x5b] * runs)
 if place is not None:
     choice += bytes.fromhex("73") + place.to_bytes(20) + bytes.fromhex("fa600057")
 creation, runtime = compile(source, [known[c][0] for c in values(source, "creates") if c in known], choice)
+if FAULT == "crowded" and args.action == "build" and not args.apart:
+    raise SystemExit("this contract is only proved with a slot for each field")
 if args.action == "build":
     package.mkdir()
     if place is not None:
@@ -237,9 +240,12 @@ if FAULT == "unbound":
 asks = dict(asks=dict(signature="spend(uint256)", arguments=[1]) if FAULT != "silent-library" else None) if libraries else {{}}
 changed = dict({{"narrow": dict(histories="transactions"), "empty": dict(example=None), "any-creation": dict(creations=""),
                  "no-clock": dict(clock=None), "axiom": dict(axioms=["sorryAx"]), "unexplained": dict(uncalled=None)}}.get(FAULT, dict(example=dict(arguments=[], value=0, time=0, sender=1) | asks)))
-finish(0, **(report(source.encode(), creation, runtime, limit, rows[0], rows[1:], clock=args.clock, callees=bound, premises=premises,
-                    libraries=libraries, deployment=deployment, solvers=["an answer for " + args.action],
-                    tactics=None if FAULT == "unnamed-tactics" and args.action == "verify" else args.tactics or "compiled") | changed))
+said = report(source.encode(), creation, runtime, limit, rows[0], rows[1:], clock=args.clock, callees=bound, premises=premises,
+              libraries=libraries, deployment=deployment, solvers=["an answer for " + args.action],
+              tactics=None if FAULT == "unnamed-tactics" and args.action == "verify" else args.tactics or "compiled") | changed
+if args.apart:
+    said["storage"]["asked"] = True
+finish(0, **said)
 '''
 # Proves a claim if the source credits `give` and the claim says so.
 PROVER = '''
@@ -789,16 +795,19 @@ class Gate(unittest.TestCase):
                 self.run_suite(fault)
 
     def test_same_theorem(self):
-        """Counters in the names of native evaluations do not matter, their number and all else does."""
+        """Counters in the names of native evaluations do not matter, their number and all else does.
+        Why no fields share a slot, only build knows."""
         ax = "_private._stdin.0._native.native_decide.ax"
         said = dict(theorem="Certificate.verified", tactics="compiled", solvers=["q1"], axioms=["propext"],
+                    storage=dict(shared=[], asked=True, apart=["pay()"]),
                     native=[f"{ax}_164_64", f"{ax}_3", "Certificate.spec.parsed._native.native_decide.ax_1_1"])
-        again = dict(said, tactics="interpreted", solvers=["q2", "q3"],
+        again = dict(said, tactics="interpreted", solvers=["q2", "q3"], storage=dict(shared=[]),
                      native=[f"{ax}_164_69", f"{ax}_4", "Certificate.spec.parsed._native.native_decide.ax_1_1"])
         self.assertTrue(core_suite.same(said, again))
         for change in (dict(native=again["native"][:2]), dict(native=again["native"] + [f"{ax}_5"]),
                        dict(native=again["native"][:2] + ["Certificate.other._native.native_decide.ax_1_1"]),
-                       dict(axioms=["propext", "sorryAx"]), dict(theorem="Certificate.member")):
+                       dict(axioms=["propext", "sorryAx"]), dict(theorem="Certificate.member"),
+                       dict(storage=dict(shared=[["last", "total"]]))):
             with self.subTest(change=change):
                 self.assertFalse(core_suite.same(said, dict(again, **change)))
 
@@ -808,6 +817,14 @@ class Gate(unittest.TestCase):
         self.case["gasBelow"]["spend(uint256)"] = 50_000
         with self.assertRaisesRegex(core_suite.Failure, "the target is below 50000"):
             self.run_suite()
+
+    def test_a_slot_for_each_field(self):
+        """The option goes to every build of the case. Only build says that it was used, and that is no difference."""
+        self.case["apart"] = True
+        self.run_suite("crowded")
+        del self.case["apart"]
+        with self.assertRaisesRegex(core_suite.Failure, "build ended with an error"):
+            self.run_suite("crowded")
 
     def test_clock(self):
         self.case["clock"] = 64
@@ -829,7 +846,7 @@ class Gate(unittest.TestCase):
                 core_suite.joined(self.root / name)
 
     def test_what_two_runs_may_differ_in(self):
-        said = {"theorem": "t", "axioms": ["propext"], "native": ["ax_1"], "solvers": ["q_1"], "tactics": "compiled"}
+        said = {"theorem": "t", "axioms": ["propext"], "native": ["ax_1"], "solvers": ["q_1"], "tactics": "compiled", "storage": {"shared": []}}
         self.assertTrue(core_suite.same(said, said | {"native": ["ax_2"], "solvers": ["q_2", "q_3"], "tactics": "interpreted"}))
         for key, value in (("theorem", "u"), ("axioms", ["propext", "other"])):
             self.assertFalse(core_suite.same(said, said | {key: value}))
@@ -1079,7 +1096,7 @@ class Gate(unittest.TestCase):
                        lambda m, c: c.update(callees={"Sample": "Sample.hence"}),
                        lambda m, c: c.update(creates={"Coin": "give(uint256)"}),
                        lambda m, c: c.update(premises=[{"endpoint": "Oracle"}]),
-                       lambda m, c: c.update(long="yes"),
+                       lambda m, c: c.update(long="yes"), lambda m, c: c.update(apart="yes"),
                        # The edit under "stale" does not say in which method the bytes are wrong now.
                        lambda m, c: c.update(long=True),
                        lambda m, c: (c.update(long=True, upgradeable={}), c["edits"][0].update(method="spend(uint256)")),
@@ -1097,6 +1114,37 @@ class Gate(unittest.TestCase):
         for entry, message in ((2, "not an instruction"), (4, "too short"), (6, "too short")):
             with self.assertRaisesRegex(core_suite.Failure, message):
                 core_suite.patch(code, entry, core_suite.REVERT)
+
+    def test_an_altered_image_keeps_the_places_of_the_constructor(self):
+        """The checker wants the data of a PUSH at each of them. Otherwise it refuses the code without following it."""
+        # JUMPDEST, CALLER, PUSH2 0000, EQ, STOP, JUMPDEST, PUSH1 00, STOP
+        code = bytes.fromhex("5b33610000" "1400" "5b600000")
+        hints = {"places": {"owner": {"code": [[3, 2]]}, "rate": {"code": [[9, 1, 7]]}, "total": {"entry": 0, "field": 0}}}
+        pushes = core_suite.filled(hints)
+        self.assertEqual(pushes, {2, 8})
+        self.assertEqual(core_suite.filled({}), set())
+        for body, expected in (core_suite.STOP, "00fe610000fefe5b6000fe"), (b"\x5f\xfd", "5ffd610000fefe5b6000fe"):
+            self.assertEqual(core_suite.whole(code, body, pushes), bytes.fromhex(expected))
+        with self.assertRaisesRegex(core_suite.Failure, "into the first 3 bytes"):
+            core_suite.whole(code, core_suite.REVERT, pushes)
+        for entry, body, expected in ((0, core_suite.STOP, "5b00610000" "1400" "5b600000"),      # there is room before the place
+                                      (0, core_suite.REVERT[1:], "5b336100005ffd" "5b600000"),   # the body comes behind it
+                                      (7, core_suite.STOP, "5b33610000" "1400" "5b600000")):
+            self.assertEqual(core_suite.patch(code, entry, body, pushes).hex(), expected)
+        with self.assertRaisesRegex(core_suite.Failure, "too short"):
+            core_suite.patch(code, 0, core_suite.REVERT, pushes)
+        # JUMPDEST, STOP, PUSH1 00, STOP, STOP, STOP
+        with self.assertRaisesRegex(core_suite.Failure, "ends before the field"):
+            core_suite.patch(bytes.fromhex("5b006000000000"), 0, core_suite.REVERT, {2})
+
+    def test_a_store_can_hit_the_lock(self):
+        """Only then an altered store explains a call that comes while other methods are open."""
+        lock = {"slot": 0}
+        # PUSH0 SSTORE, then PUSH1 01 SSTORE, then PUSH1 5f SSTORE
+        for code, hit in ("5f55", True), ("600155", False), ("605f55", False), ("5f5d", False):
+            self.assertEqual(core_suite.overwritten(bytes.fromhex(code), lock), hit)
+        self.assertFalse(core_suite.overwritten(bytes.fromhex("5f55"), None))
+        self.assertFalse(core_suite.overwritten(bytes.fromhex("5f55"), {"slot": 1}))
 
     def test_an_image_with_the_same_code_is_the_same_package(self):
         """All altered packages come from write_image. If it spoiled them itself, they would be rejected without their fault."""

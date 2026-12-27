@@ -1,0 +1,9 @@
+// VERIFIED
+// The divisor of a product with more than 256 bits comes from a word of the storage that holds two numbers.
+contract SharedDivisor {
+  state rate, total: UInt
+  invariant total <= 2^112
+  invariant rate <= 2^64
+  constructor(r: UInt, t: UInt) { require r <= 2^64 && t <= 2^112 rate = r total = t }
+  external view share(time: UInt) = rate * time * 10^18 / total
+}

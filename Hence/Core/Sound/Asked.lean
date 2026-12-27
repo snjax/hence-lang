@@ -288,8 +288,9 @@ theorem Package.Asked.history {C : Child} {cs : List Child} {x : Sample} {data :
     change Package.Honest _ _ _ _ _ (C.package.foreign v.talks)
     rw [silent]; exact .nil _
   · obtain ⟨u,m⟩ := List.exists_mem_of_ne_nil _ some_
-    refine ⟨u,m,?_⟩
     have := good u m
+    refine ⟨u,?_,?_⟩
+    · with_reducible exact m
     unfold Package.helpful at this
     split at this
     next found _ => rw [found]; rfl

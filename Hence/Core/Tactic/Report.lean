@@ -39,6 +39,11 @@ register_option hence.core.quotients : Bool := {
   descr := "a word whose value is a quotient by an unknown number keeps its name in all facts"
 }
 
+register_option hence.core.questions : Nat := {
+  defValue := 0
+  descr := "a path stays open after so many hard questions, answered or not, 0 for no limit"
+}
+
 /-- What was set back, by thread. -/
 initialize forgotten : IO.Ref (List (UInt64 × Nat)) ← IO.mkRef []
 

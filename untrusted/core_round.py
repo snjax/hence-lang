@@ -391,6 +391,8 @@ class Replay:
         self.abi = Interface(json.loads((package / "abi.json").read_text()), self.keccak)
         self.creation = core_suite.read_hex(package / "creation.hex")
         self.runtime = core_suite.read_hex(package / "runtime.hex")
+        places = json.loads((package / "hints.json").read_text()).get("places", {})
+        self.holes = [(at, n) for p in places.values() for at, n, *_ in p.get("code", ())]
         self.names = {n: address(n) for n in (*plan["accounts"], *plan["tokens"], *plan["contracts"])}
         self.names["zero"] = "0x" + "0" * 40
         self.time, self.seen, self.checks = START, set(), 0
@@ -437,8 +439,10 @@ class Replay:
             return
         need(ok, f"the deployment failed with 0x{reply.hex()}")
         self.names["this"] = receipt["contractAddress"]
-        code = self.rpc.call("eth_getCode", self.names["this"], "latest")
-        need(code == "0x" + self.runtime.hex(), "the deployed code differs from the package")
+        code = bytearray.fromhex(self.rpc.call("eth_getCode", self.names["this"], "latest")[2:])
+        for at, n in self.holes:    # the constructor fills them, and the histories show with what
+            code[at:at + n] = bytes(n)
+        need(code == self.runtime, "the deployed code differs from the package")
 
     def prepare(self):
         runtime = (ROOT / "experiment/erc20/reference.runtime.hex").read_text().strip()

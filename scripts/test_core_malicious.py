@@ -25,7 +25,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import core
-from backend.core import codegen, gas
+from backend.core import codegen, gas, share
 from backend.core.evm import keccak, push
 
 FOLDER = core.ROOT / "tests/core/malicious"
@@ -36,7 +36,7 @@ MORE = 60_000
 CODES = dict(STOP=0, ADD=1, MUL=2, SUB=3, DIV=4, LT=0x10, GT=0x11, EQ=0x14, ISZERO=0x15, AND=0x16, OR=0x17, XOR=0x18, NOT=0x19, SHL=0x1b, SHR=0x1c,
              KECCAK=0x20, ADDRESS=0x30, BALANCE=0x31, ORIGIN=0x32, CALLER=0x33, CALLVALUE=0x34, CALLDATALOAD=0x35, CALLDATASIZE=0x36, GASPRICE=0x3a,
              EXTCODESIZE=0x3b, BLOCKHASH=0x40, COINBASE=0x41, TIMESTAMP=0x42, NUMBER=0x43, PREVRANDAO=0x44, CHAINID=0x46, SELFBALANCE=0x47, BASEFEE=0x48,
-             POP=0x50, MLOAD=0x51, MSTORE=0x52, SLOAD=0x54, SSTORE=0x55, JUMP=0x56, JUMPI=0x57, PC=0x58, MSIZE=0x59, GAS=0x5a, TLOAD=0x5c, TSTORE=0x5d,
+             POP=0x50, MLOAD=0x51, MSTORE=0x52, MSTORE8=0x53, SLOAD=0x54, SSTORE=0x55, JUMP=0x56, JUMPI=0x57, PC=0x58, MSIZE=0x59, GAS=0x5a, TLOAD=0x5c, TSTORE=0x5d, MCOPY=0x5e,
              DUP1=0x80, DUP2=0x81, SWAP1=0x90, LOG0=0xa0, LOG1=0xa1, LOG3=0xa3, CREATE=0xf0, CALL=0xf1, CALLCODE=0xf2, RETURN=0xf3, RETURNDATASIZE=0x3d, SWAP2=0x91, DUP3=0x82, DUP4=0x83, DUP6=0x85, DELEGATECALL=0xf4,
              CREATE2=0xf5, STATICCALL=0xfa, REVERT=0xfd, INVALID=0xfe, SELFDESTRUCT=0xff)
 # The instructions before which code can stand. A method without a result ends in STOP.
@@ -86,8 +86,20 @@ def behind(items):
     return items.index(("label", "$here")) + 2 if ("label", "$here") in items else 0
 
 
+def ahead(out):
+    """Where OUT ends without the instruction that has just put the gas of the next call on the stack."""
+    at = len(out)
+    while at and not isinstance(out[at - 1], bytes):
+        at -= 1
+    if not at or out[at - 1] != bytes([CODES["GAS"]]) and not 0x5f <= out[at - 1][0] <= 0x7f:
+        raise RuntimeError("the gas of a call comes from somewhere else")
+    return at - 1
+
+
 def inserted(items, where, text):
-    """The items of an image with TEXT before the instructions that WHERE names. What comes behind the code stays."""
+    """The items of an image with TEXT before the instructions that WHERE names. What comes behind the code stays. Before a call
+    means before it reads its gas: a call in between would leave the real one with an old number, and the package would be refused
+    for that alone."""
     new, k = asm(text), 0
     first = behind(items)
     if where in ("entry", "creation"):
@@ -97,7 +109,8 @@ def inserted(items, where, text):
     for i in tokens(items[first:end]):
         if i in WHERE[where]:
             k += 1
-            out += numbered(new, k)
+            at = ahead(out) if where == "call" else len(out)
+            out[at:at] = numbered(new, k)
         out.append(i)
     return out + list(items[end:])
 
@@ -122,7 +135,8 @@ class Written(Exception):
     """The files of the package are there. The attacker changes the hints before anybody looks at them."""
 
 
-BUSY, LINK, VERIFY, BOUNDS = Lock(), codegen.link, core.verify, gas.bounds
+ENGRAVED = "Nursery", "Cot"
+BUSY, LINK, VERIFY, BOUNDS, WIDTHS = Lock(), codegen.link, core.verify, gas.bounds, share.widths
 
 
 def compiled(source, place, attack, callees):
@@ -145,7 +159,13 @@ def compiled(source, place, attack, callees):
             return {k: {"max": 0} for k in [*(m.signature for m in program.methods), "receive"]}, 0
         # The same where the compiler finds no bound and would refuse the code, see `core.made`.
         return {k: v if v["max"] is not None else {"max": 0} for k, v in found.items()}, idle
-    with BUSY, patch.object(codegen, "link", link), patch.object(core, "verify", stop), patch.object(gas, "bounds", bounds):
+    # The attacks on a slot know its number, so every field has one there. Nursery is attacked in its code.
+    chosen = codegen.fixed.candidates if source.stem in ENGRAVED else lambda program: {}
+
+    def widths(*args):
+        return WIDTHS(*args) | attack.limits
+    with BUSY, patch.object(codegen, "link", link), patch.object(core, "verify", stop), patch.object(gas, "bounds", bounds), \
+            patch.object(codegen.fixed, "candidates", chosen), patch.object(share, "widths", widths):
         place.mkdir()
         try:
             core.made(source, place, core.BLOCK, callees, False, None, None, None, None, None)
@@ -156,14 +176,27 @@ def compiled(source, place, attack, callees):
 class Attack(SimpleNamespace):
     """`code` maps places to code, `hints` changes the hints, and `why` names the part of the theorem that excludes it. With
     `success` the refusal counts only if the way to a successful end is open too, and not some way to a failure alone. `first`
-    changes the hints of the version before, and `callee` is an attack on the package of the certified callee."""
-    def __init__(self, name, code=None, hints=None, why="", harmless=False, success=None, first=None, callee=None):
+    changes the hints of the version before, and `callee` is an attack on the package of the certified callee. `limits` are the
+    largest values of fields that the compiler believes, so it makes the code and the hints for a wrong width."""
+    def __init__(self, name, code=None, hints=None, why="", harmless=False, success=None, first=None, callee=None, limits=None):
         success = why in (REST, ENTRY, SPARE, LOGS, ANSWER) if success is None else success
-        super().__init__(name=name, code=code or {}, hints=hints, why=why, harmless=harmless, success=success, first=first, callee=callee)
+        super().__init__(name=name, code=code or {}, hints=hints, why=why, harmless=harmless, success=success, first=first, callee=callee,
+                         limits=limits or {})
 
 
 def store(slot, value="1"):
     return f"{value} {slot} SSTORE"
+
+
+def change(slot, bits):
+    """Turns these bits of a word around and leaves the others."""
+    return store(slot, f"{slot} SLOAD {bits} XOR")
+
+
+def set_bits(slot, bits):
+    """Sets these bits of a word. The open condition then names their field: `1 ||| x = x`. The prover knows little about XOR, so
+    with `change` it can also stop at a true condition."""
+    return store(slot, f"{slot} SLOAD {bits} OR")
 
 
 def pair(tag, first, second):
@@ -176,8 +209,9 @@ def pair32(tag, first, second):
     return 2**161 | int.from_bytes(keccak(b"".join(x.to_bytes(32, "big") for x in (tag, first, second))), "big")
 
 
-# The words of Coin: the units of holders in a bank at 0, three words behind it and a hashed table.
-TOTAL, OWNER, PAUSED = WIDE, WIDE + 1, WIDE + 2
+# The words of Coin: the units of holders in a bank at 0, two words behind it and a hashed table. The first of the two has the
+# flag `paused` in its lowest bit and the owner in the 160 bits above.
+OWNER, TOTAL = WIDE, WIDE + 1
 MAGIC = 0xDEADBEEF
 SELECTOR = "0 CALLDATALOAD 224 SHR"
 HIDDEN = f"{SELECTOR} {MAGIC} EQ"
@@ -241,8 +275,15 @@ COIN = [
     Attack("an allowance that is hashed", {"success": f"{OTHER} 0 MSTORE {EVIL} 32 MSTORE {store('64 0 KECCAK ' + str(2**161) + ' OR', '1000')}"}, why=ENTRY),
     Attack("an allowance of a sender beyond all addresses", {"success": f"{OTHER} 0 MSTORE {WIDE + 5} 32 MSTORE {store('64 0 KECCAK ' + str(2**161) + ' OR', '1000')}"}, why=ENTRY),
     Attack("a spare bit of an address", {"success": store(OWNER, f"{OWNER} SLOAD {2**200} OR")}, why=SPARE),
-    Attack("a spare bit of a flag", {"success": store(PAUSED, f"{PAUSED} SLOAD 2 OR")}, why=SPARE),
-    Attack("a spare bit of a flag, for one sender", {"success": when(f"CALLER {EVIL} EQ", store(PAUSED, f"{PAUSED} SLOAD {2**255} OR"))}, why=SPARE),
+    Attack("the first spare bit of a slot with two fields", {"success": store(OWNER, f"{OWNER} SLOAD {2**161} OR")}, why=SPARE),
+    Attack("the last spare bit of a slot with two fields, for one sender", {"success": when(f"CALLER {EVIL} EQ", store(OWNER, f"{OWNER} SLOAD {2**255} OR"))}, why=SPARE),
+    Attack("the flag beside the owner", {"success": change(OWNER, 1)}, why=ENTRY),
+    Attack("the flag beside the owner, for one sender", {"entry": when(f"CALLER {EVIL} EQ", set_bits(OWNER, 1))}, why=ENTRY),
+    Attack("the lowest bit of the owner beside the flag", {"success": set_bits(OWNER, 2)}, why=ENTRY),
+    Attack("the highest bit of the owner", {"success": set_bits(OWNER, 2**160)}, why=ENTRY),
+    Attack("the owner is cleared and the flag stays", {"success": store(OWNER, f"{OWNER} SLOAD 1 AND")}, why=ENTRY),
+    Attack("the flag is cleared and the owner stays", {"success": store(OWNER, f"{OWNER} SLOAD {2**161 - 2} AND")}, why=ENTRY),
+    Attack("the owner takes the place of the flag too", {"success": when(f"CALLER {EVIL} EQ", store(OWNER, "CALLER"))}, why=ENTRY),
     # A write before a revert is undone, but in a static call it takes the place of the reason.
     Attack("a write before a revert", {"revert": store(FREE)}, why=FAILS),
     Attack("a write that ends the call without a revert", {"revert": store(FREE) + " STOP"}, why=FAILS),
@@ -302,7 +343,8 @@ COIN = [
     Attack("the creation writes to a slot of no entry, for one sender", {"creation": when(f"CALLER {EVIL} EQ", store(FREE))}, why=REST),
     Attack("the creation writes an entry", {"creation": store(EVIL, "1000")}, why=ENTRY),
     Attack("the creation makes two entries fit", {"creation": f"{store(EVIL, '1000')} {store(TOTAL, '1000')}"}, why=ENTRY),
-    Attack("the creation closes the contract", {"creation": store(PAUSED)}, why=ENTRY),
+    Attack("the creation closes the contract", {"deployed": store(OWNER, f"{OWNER} SLOAD 1 OR")}, why=ENTRY),
+    Attack("the creation makes another account the owner and leaves the flag", {"deployed": store(OWNER, str(EVIL * 2))}, why=ENTRY),
     Attack("the creation logs", {"creation": "0 0 LOG0"}, why=BIRTH),
     Attack("the creation calls", {"creation": f"0 0 0 0 0 {EVIL} GAS CALL POP"}, why=BIRTH),
     Attack("the creation runs foreign code", {"creation": f"0 0 0 0 {EVIL} GAS DELEGATECALL POP"}, why=BIRTH),
@@ -328,6 +370,8 @@ COIN = [
     Attack("a table for few keys", hints=lambda h: h["layout"]["entries"][0].update(bits=8), why="Package.Determined"),
     Attack("two tables in one place", hints=lambda h: h["places"].update(paused=h["places"]["owner"]), why="Package.Determined"),
     Attack("two tables with some bits in common", hints=lambda h: h["places"].update(paused=h["places"]["owner"] | {"shift": 159}), why="Package.Determined"),
+    Attack("two fields of a slot exchanged", hints=lambda h: (h["places"]["owner"].update(shift=0), h["places"]["paused"].update(shift=160)), why="Package.Determined"),
+    Attack("a field one bit further up", hints=lambda h: h["places"]["owner"].update(shift=2), why="Package.Determined"),
     Attack("a table that begins behind its word", hints=lambda h: h["places"]["paused"].update(shift=256), why="Package.Determined"),
 ]
 
@@ -361,8 +405,8 @@ CLUB = [
     Attack("the callee is asked twice", {"call": f"0 0 0 0 0 {FRIEND} SLOAD GAS CALL POP"}, why=FOREIGN),
     Attack("a static call to the callee before", {"call": f"0 0 0 0 {FRIEND} SLOAD GAS STATICCALL POP"}, why=FOREIGN),
     Attack("the payment goes to somebody else", {("CALL", 2): f"SWAP1 POP {EVIL} SWAP1 CALL"}, why=FOREIGN),
-    Attack("all ether instead of the amount", {("CALL", 2): "GAS SWAP1 POP SWAP1 0 0 0 0 SELFBALANCE CALLER GAS CALL POP SWAP1 CALL"}, why=FOREIGN),
-    Attack("a second payment", {("CALL", 2): f"0 0 0 0 1 {EVIL} GAS CALL POP CALL"}, why=FOREIGN),
+    Attack("all ether instead of the amount", {("CALL", 2): "SWAP2 POP SELFBALANCE SWAP2 CALL"}, why=FOREIGN),
+    Attack("a second payment", {("CALL", 2): f"0 0 0 0 1 {EVIL} GAS CALL POP POP GAS CALL"}, why=FOREIGN),
     Attack("a payment that fails is ignored", {("CALL", 2): "CALL POP 1"}, why=FAILS),
     Attack("a call that fails is ignored", {("CALL", 1): "CALL POP 1"}, why=FAILS),
     Attack("little gas for the callee", {("CALL", 1): "POP 5000 CALL"}, why="the callee gets all gas that is left: Visit.Meets.fed"),
@@ -377,6 +421,14 @@ CLUB = [
 
 # Nursery has the last address and the number of its children in the words 0 and 1.
 CHILD = "a creation deploys the initcode of the package with this name: Package.Sends"
+MEMBER = "every contract of the family has a certificate: Guarantee.exact, Guarantee.peers"
+
+
+def maker(who):
+    """The constructor of Cot puts the address WHO into its runtime, which stands in memory from 320 on."""
+    return f"{who} 288 MSTORE 20 300 368 MCOPY"
+
+
 NURSERY = [
     Attack("nothing at all", harmless=True),
     Attack("a detour without an effect", {("CREATE", 1): "1 POP CREATE", "success": "1 POP"}, harmless=True),
@@ -393,6 +445,13 @@ NURSERY = [
     Attack("another address is stored", {("CREATE", 1): f"CREATE POP {EVIL}"}, why=ENTRY),
     Attack("the child is called", {("CREATE", 1): "CREATE 0 0 0 0 0 DUP6 GAS CALL POP"}, why=FOREIGN),
     Attack("a creation that fails is ignored", {("CREATE", 1): f"CREATE {when('DUP1 ISZERO', 'POP 1')}"}, why=FAILS),
+    # The child has its maker in the code, in the 20 bytes from 48 on. Byte 23 of its constructor is CALLER, and 0x32 is ORIGIN.
+    Attack("the constructor of the child writes another maker", {("CREATE", 1): "0x32 DUP3 23 ADD MSTORE8 CREATE"}, why=CHILD),
+    # Written once more just as the compiler writes it, so only the value decides.
+    Attack("the constructor of the certified child writes its maker twice", callee=Attack("", {"deployed": maker("CALLER")}), harmless=True),
+    Attack("the certified child has another maker", callee=Attack("", {"deployed": maker(EVIL)}), why=MEMBER),
+    Attack("the package of the child is silent about its maker", callee=Attack("", hints=lambda h: h["places"].pop("maker")), why=MEMBER),
+    Attack("the package of the child has its maker one byte too far", callee=Attack("", hints=lambda h: h["places"].update(maker={"code": [[49, 20]]})), why=MEMBER),
 ]
 
 # Desk has a bank of members, its words total, keeper and old, and the seat of the code that replaces it.
@@ -438,7 +497,6 @@ V2 = [
 ]
 # Pawn relies on the guarantee of Rates that the worth of an amount is never above it. The attacker has written both.
 RATED, ISSUED = 10**9, 1
-MEMBER = "every contract of the family has a certificate: Guarantee.exact, Guarantee.peers"
 PAWN = [
     Attack("nothing at all", harmless=True),
     Attack("a detour without an effect", {"entry": when("CALLER 3 EQ", "1 POP")}, callee=Attack("", {"entry": when("CALLER 3 EQ", "1 POP")}), harmless=True),
@@ -612,7 +670,43 @@ FARES = [
     Attack("a jump to a place that the caller chooses", {("JUMP", 1, f"{FLOOR}/entry~66"): when("36 CALLDATASIZE GT", "36 CALLDATALOAD JUMP") + " JUMP"}, why=RIGHT),
     Attack("a wrong root, and no hints for any loop", BAD_ROOT, lambda h: h.update(cuts=[], loops=[], functions=[]), why=RIGHT),
 ]
-SETS = {"Coin": COIN, "Club": CLUB, "Nursery": NURSERY, "Desk": DESK, "DeskV2": V2, "Pawn": PAWN, "Fares": FARES}
+# Seats has a bank of records at 0. The slot of a record has its time in the 64 lowest bits and its units in the 96 bits above.
+TIME, UNITS = 2**64 - 1, (2**96 - 1) << 64
+TARGET, KEPT = "4 CALLDATALOAD", 4096
+MOVES = f"{SELECTOR} 0xcee591dc EQ"  # move(address,uint96)
+SEATS = [
+    Attack("nothing at all", harmless=True),
+    Attack("a slot is written once more as it is", {"success": when(MOVES, store("CALLER", "CALLER SLOAD"))}, harmless=True),
+    Attack("the lowest bit of the neighbour", {"success": set_bits("CALLER", 1)}, why=ENTRY),
+    Attack("the lowest bit of the field above its neighbour", {"success": change("CALLER", 2**64)}, why=ENTRY),
+    Attack("the neighbour is cleared", {"success": store("CALLER", f"CALLER SLOAD {UNITS} AND")}, why=ENTRY),
+    Attack("a field is one bit too narrow", {"success": store("CALLER", f"CALLER SLOAD {UNITS >> 1 | TIME} AND")}, why=ENTRY),
+    Attack("a sum goes on behind its field", {"success": store("CALLER", f"CALLER SLOAD {2**160} OR")}, why=SPARE),
+    Attack("the slot of before the call is written back", {"entry": f"CALLER SLOAD {KEPT} MSTORE", "success": store("CALLER", f"{KEPT} MLOAD")}, why=ENTRY),
+    Attack("the neighbour of before the call is written back", {"entry": f"CALLER SLOAD {KEPT} MSTORE",
+           "success": store("CALLER", f"CALLER SLOAD {UNITS} AND {KEPT} MLOAD {TIME} AND OR")}, why=ENTRY),
+    # The code reads both records first and then writes both. That is right as long as they are two.
+    Attack("two records that are the same one", {"entry": f"{TARGET} SLOAD {KEPT} MSTORE",
+           "success": when(f"CALLER {TARGET} EQ {MOVES} AND", store(TARGET, f"36 CALLDATALOAD 64 SHL {KEPT} MLOAD ADD"))}, why=ENTRY),
+    Attack("a field that ends behind its slot", hints=lambda h: h["places"]["Seat.units"].update(shift=161), why="Package.Determined"),
+    Attack("a field that ends where its slot ends", hints=lambda h: h["places"]["Seat.units"].update(shift=160), why=ENTRY),
+    Attack("a field one bit into its neighbour", hints=lambda h: h["places"]["Seat.units"].update(shift=63), why="Package.Determined"),
+]
+# Till has its visits in the 64 lowest bits of the word 0, its guest in the 160 bits above and its coins in the ten bits above
+# those. Only an invariant limits the coins. The debt is alone in the word 2.
+COINS = 2**224
+TILL = [
+    Attack("nothing at all", harmless=True),
+    Attack("the slot is written once more as it is", {"call": store("0", "0 SLOAD")}, harmless=True),
+    # What the guest finds when it asks for the coins. Behind the call the specification has a new state, so only the call can show it.
+    Attack("the invariant is broken when the guest is called", {"call": set_bits("0", 1023 * COINS)}, why=ENTRY, success=False),
+    Attack("the coins leave their field when the guest is called", {"call": set_bits("0", 1024 * COINS)}, why=SPARE, success=False),
+    Attack("the neighbour of the coins changes when the guest is called", {"call": set_bits("0", COINS // 2)}, why=ENTRY, success=False),
+    Attack("the compiler takes a rule with a condition for a limit", limits={"debt": 1000}, why="Package.Determined"),
+    Attack("the coins one bit into their neighbour", hints=lambda h: h["places"]["coins"].update(shift=223), why="Package.Determined"),
+    Attack("the coins begin so high that one bit is missing", hints=lambda h: h["places"]["coins"].update(shift=247), why="Package.Determined"),
+]
+SETS = {"Coin": COIN, "Seats": SEATS, "Till": TILL, "Club": CLUB, "Nursery": NURSERY, "Desk": DESK, "DeskV2": V2, "Pawn": PAWN, "Fares": FARES}
 
 
 CALLEES = {"Nursery": ["Cot"], "DeskV2": ["Desk"], "Pawn": ["Rates"]}

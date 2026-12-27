@@ -12,6 +12,7 @@ A code block says behind its language what the test demands of it. GitHub and th
     ```hence unproved            refused by the proof, with the next block of text
     ```hence from=PATH           an excerpt of this file of the repository, which other tests prove. A line with … leaves some out,
                                  and comments of the file may be missing
+    ```lean from=PATH            the same for sentences in Lean
     ```hence part                lines that need a contract around them, also with refused or verified
     ```hence file=Copy.hence     stored under this name, so that later blocks of the page can import it
 
@@ -43,6 +44,13 @@ comment: commands such as <!-- sh: hence examples -->, and an example that other
     says: unknown type uint
     -->
 
+A page that tells its readers to build each example has this line, with the command in the words of the page:
+
+    <!-- in one folder: hence build Name.hence out -->
+
+Then the examples are proved as a reader does it: one after another in the same folder, each under the name of its contract, always with this
+command. If it is refused because the package exists, the message has to name another folder that works.
+
 In a text, … stands for anything within a line, and for any lines if it is alone in a line. Spaces at the ends of a line do not
 count. Below "For example with" a number stands for any number: which call the search finds first may change with every version.
 What the call breaks, in which method and line, and what it passes and changes still has to agree.
@@ -70,10 +78,11 @@ import core_theorem
 
 MARKS = {
     "hence": {"verified", "refused", "unproved", "part"},
+    "lean": set(),
     "text": {"explain", "build", "output"},
     "sh": {"unrun"},
 }
-OPTIONS = {"hence": {"file", "from"}, "text": set(), "sh": {"exit"}}
+OPTIONS = {"hence": {"file", "from"}, "lean": {"from"}, "text": set(), "sh": {"exit"}}
 
 # Rules for the development, and pages of older versions.
 NOTES = {"AGENTS.md", "TASK.md", "ARCHITECTURE.md", "ARCHITECTURE.v0.md", "ALPHA.3.md"}
@@ -295,12 +304,38 @@ def command(*args, folder, seconds):
     return run.returncode, run.stdout, run.stderr
 
 
+ONE_FOLDER = re.compile(r"^<!-- in one folder: (hence build Name\.hence (\S+)) -->$", re.M)
+
+
+def typed(found, seconds):
+    """Build the examples of a page as a reader does, with the one command that the page gives."""
+    faults, (package, *blocks) = [], found
+    with TemporaryDirectory(prefix="hence-docs-") as tmp:
+        for b in blocks:
+            name = re.findall(r"^contract (\w+)", b.source(), re.M)[-1]
+            (Path(tmp) / f"{name}.hence").write_text(b.path.read_text())
+            code, out, err = command("build", f"{name}.hence", package, folder=tmp, seconds=seconds)
+            if code == 1 and " exists" in err:
+                other = re.search(r"for example (\S+)$", err.strip())
+                if not other:
+                    faults.append(f"{b.name}: whoever types the command of the page again gets no way to go on:\n{err}")
+                    continue
+                code, out, err = command("build", f"{name}.hence", other[1], folder=tmp, seconds=seconds)
+            faults += judged(b, code, out, err)
+    return faults
+
+
 def proved(b, seconds):
     """Build or prove one example, and compare what the command says."""
     folder, name = b.path.parent, b.path.name
     prove = core_quick.states(b.path)
     with TemporaryDirectory(prefix="hence-docs-") as tmp:
         code, out, err = command(*(("prove", name) if prove else ("build", name, Path(tmp) / "package")), folder=folder, seconds=seconds)
+    return judged(b, code, out, err)
+
+
+def judged(b, code, out, err):
+    """What is wrong with the answer to one example."""
     if code not in (0, 3):
         return [f"{b.name}: exit code {code}\n{err}"]
     if code == 0 and "unproved" in b.marks:
@@ -361,7 +396,7 @@ def main():
     k, n = map(int, args.part.split("/"))
     if not 1 <= k <= n:
         parser.error("--part needs K/N with K from 1 to N")
-    start, faults, pages = time.monotonic(), [], {}
+    start, faults, pages, together = time.monotonic(), [], {}, {}
     core.core_solvers.find()
     with TemporaryDirectory(prefix="hence-docs-") as tmp:
         for i, page in enumerate(args.pages or documentation()):
@@ -372,6 +407,10 @@ def main():
                 faults.append(str(exc))
                 continue
             faults += more + unlisted(page, text) + written(pages[page], Path(tmp).resolve() / f"{i}")
+            if m := ONE_FOLDER.search(text):
+                together[page] = m[2]
+                if f"`{m[1]}`" not in text:
+                    faults.append(f"{page}: its text does not give the command {m[1]}")
         found = [b for bs in pages.values() for b in bs]
         for b in found:
             if "from" in b.options and (fault := excerpt(b)):
@@ -386,7 +425,8 @@ def main():
               f"{sum('from' in b.options for b in examples)} from tested files, {len(proofs)} to prove. {len(untested)} texts are not tested. "
               f"{time.monotonic() - start:.0f} s", flush=True)
         if args.prove and not faults:
-            todo = [*((proved, b, b.name) for b in proofs), *((played, bs, f"{bs[0].page}, commands") for bs in shells)][k - 1::n]
+            rows = [(typed, [package, *(b for b in proofs if b.page == page)], f"{page}, in one folder") for page, package in together.items()]
+            todo = [*rows, *((proved, b, b.name) for b in proofs if b.page not in together), *((played, bs, f"{bs[0].page}, commands") for bs in shells)][k - 1::n]
             if args.proofs > 1:
                 threads = int(os.environ.get("LEAN_NUM_THREADS") or os.cpu_count())
                 os.environ["LEAN_NUM_THREADS"] = str(max(2, threads // args.proofs))

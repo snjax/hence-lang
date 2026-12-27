@@ -71,8 +71,8 @@ theorem host_ite {c : Prop} [Decidable c] {a b : Action} :
     hostAction me bs (if c then a else b) = if c then hostAction me bs a else hostAction me bs b := by
   split <;> rfl
 
-theorem host_copy {source : Bytes} {dst src size : Nat} {rest : List Nat} {mem : Bool} :
-    copy (host me bs p) source dst src size rest mem = hostAction me bs (copy p source dst src size rest mem) := by
+theorem host_copy {source : Bytes} {dst src size : Nat} {rest : List Nat} :
+    copy (host me bs p) source dst src size rest = hostAction me bs (copy p source dst src size rest) := by
   unfold copy
   dsimp only
   rw [host_ite,← host_advance]
@@ -105,13 +105,13 @@ theorem host_extra (h : Like (image p) bs p.cpu.pc) (plain : special (bs[p.cpu.p
   change (match op, p.cpu.stack with
     | 0x30, stack => _ | 0x31, x::rest => _ | 0x37, dst::off::size::rest => _ | 0x3b, x::rest => _
     | 0x3d, stack => _ | 0x3e, dst::off::size::rest => _ | 0x42, stack => _ | 0x47, stack => _
-    | 0x5a, stack => _ | 0x5c, k::rest => _ | 0x5d, k::v::rest => _ | 0x5e, dst::src::size::rest => _
-    | 0x31, _ | 0x37, _ | 0x3b, _ | 0x3e, _ | 0x5c, _ | 0x5d, _ | 0x5e, _ => _
+    | 0x5a, stack => _ | 0x5c, k::rest => _ | 0x5d, k::v::rest => _
+    | 0x31, _ | 0x37, _ | 0x3b, _ | 0x3e, _ | 0x5c, _ | 0x5d, _ => _
     | _, _ => _) = _
   generalize p.cpu.stack = stack
-  by_cases known : op ∈ [0x30,0x31,0x37,0x3b,0x3d,0x3e,0x42,0x47,0x5a,0x5c,0x5d,0x5e]
+  by_cases known : op ∈ [0x30,0x31,0x37,0x3b,0x3d,0x3e,0x42,0x47,0x5a,0x5c,0x5d]
   · simp only [List.mem_cons,List.not_mem_nil,or_false] at known
-    rcases known with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    rcases known with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       rcases stack with _ | ⟨a,_ | ⟨b,_ | ⟨c,stack⟩⟩⟩ <;> first
         | rfl
         | exact absurd plain (by decide)
@@ -218,8 +218,8 @@ theorem step_lands (plain : special ((image p)[p.cpu.pc]?.getD 0).toNat = false)
     split at h
     · contradiction
     · cases h; rfl
-  have copied {src : Bytes} {dst off size : Nat} {rest : List Nat} {mem : Bool} {q : Process}
-      (h : copy p src dst off size rest mem = .next q) : q.cpu.pc = p.cpu.pc + 1 := by
+  have copied {src : Bytes} {dst off size : Nat} {rest : List Nat} {q : Process}
+      (h : copy p src dst off size rest = .next q) : q.cpu.pc = p.cpu.pc + 1 := by
     unfold copy at h
     dsimp only at h
     split at h

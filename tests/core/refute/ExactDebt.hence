@@ -1,0 +1,152 @@
+// The pool of RoundedDebt.hence with an exact debt and two different tokens.
+interface RewardTokenMethods {
+  transfer(address, uint256): bool
+  transferFrom(address, address, uint256): bool
+}
+
+interface StakeTokenMethods {
+  transferFrom(address, address, uint256): bool
+  transfer(address, uint256): bool
+}
+
+contract ExactDebt {
+  endpoint RewardToken using RewardTokenMethods
+  endpoint StakeToken using StakeTokenMethods
+  state owner: address
+  state totalStaked: uint256
+  state accRewardPerShare: uint256
+  relation users(address) {
+    staked: uint256
+    rewardDebt: uint256
+  }
+  state stakeToken: StakeToken  // in the code, not in storage
+  state rewardToken: RewardToken  // in the code, not in storage
+  invariant sum(users.staked) == totalStaked
+  invariant rewardToken != stakeToken
+  event Claimed(address, uint256)
+  event Funded(uint256)
+  event Staked(address, uint256)
+  event Unstaked(address, uint256)
+  error Panic(uint256)
+  error InsufficientStake()
+  error NotOwner()
+  error NothingStaked()
+  error SameToken()
+  error TransferFailed()
+
+  constructor(stakeToken_: StakeToken, rewardToken_: RewardToken) {
+    require rewardToken_ != stakeToken_ else SameToken()
+    owner = caller
+    stakeToken = stakeToken_
+    rewardToken = rewardToken_
+  }
+
+  external view accRewardPerShare(): uint256 {
+    return accRewardPerShare
+  }
+
+  external claim() {
+    require users(caller).staked * accRewardPerShare < 2^256 else Panic(17)
+    require (accRewardPerShare * users(caller).staked) >= users(caller).rewardDebt else Panic(17)
+    if (((accRewardPerShare * users(caller).staked) - users(caller).rewardDebt) / 10^18) != 0 {
+      emit Claimed(caller, (((accRewardPerShare * users(caller).staked) - users(caller).rewardDebt) / 10^18))
+      let users_rewardDebt_before = users(caller).rewardDebt
+      users(caller).rewardDebt = (accRewardPerShare * users(caller).staked)
+      let answer1 = call rewardToken.transfer(caller, (((accRewardPerShare * users(caller).staked) - users_rewardDebt_before) / 10^18)) during (accRewardPerShare, claim, fund, owner, pending, rewardToken, stake, stakeToken, totalStaked, unstake, users)
+      require answer1 else TransferFailed()
+    } else {
+      users(caller).rewardDebt = (accRewardPerShare * users(caller).staked)
+    }
+  }
+
+  external fund(amount: uint256) {
+    require owner == caller else NotOwner()
+    require totalStaked != 0 else NothingStaked()
+    require amount * 10^18 < 2^256 else Panic(17)
+    require accRewardPerShare + ((10^18 * amount) / totalStaked) < 2^256 else Panic(17)
+    emit Funded(amount)
+    accRewardPerShare += ((10^18 * amount) / totalStaked)
+    let answer1 = call rewardToken.transferFrom(caller, self, amount) during (accRewardPerShare, claim, fund, owner, pending, rewardToken, stake, stakeToken, totalStaked, unstake, users)
+    require answer1 else TransferFailed()
+  }
+
+  external view owner(): address {
+    return owner
+  }
+
+  external view pending(account: address): uint256 {
+    require users(account).staked * accRewardPerShare < 2^256 else Panic(17)
+    require (accRewardPerShare * users(account).staked) >= users(account).rewardDebt else Panic(17)
+    return (((accRewardPerShare * users(account).staked) - users(account).rewardDebt) / 10^18)
+  }
+
+  external view rewardToken(): address {
+    return rewardToken
+  }
+
+  external stake(amount: uint256) {
+    require users(caller).staked * accRewardPerShare < 2^256 else Panic(17)
+    require (accRewardPerShare * users(caller).staked) >= users(caller).rewardDebt else Panic(17)
+    require users(caller).staked + amount < 2^256 else Panic(17)
+    require totalStaked + amount < 2^256 else Panic(17)
+    require (amount + users(caller).staked) * accRewardPerShare < 2^256 else Panic(17)
+    emit Staked(caller, amount)
+    if (((accRewardPerShare * users(caller).staked) - users(caller).rewardDebt) / 10^18) != 0 {
+      emit Claimed(caller, (((accRewardPerShare * users(caller).staked) - users(caller).rewardDebt) / 10^18))
+      let users_staked_before = users(caller).staked
+      let users_rewardDebt_before = users(caller).rewardDebt
+      users(caller).staked += amount
+      totalStaked += amount
+      users(caller).rewardDebt = (accRewardPerShare * (amount + users(caller).staked))
+      let answer1 = call rewardToken.transfer(caller, (((accRewardPerShare * users_staked_before) - users_rewardDebt_before) / 10^18)) during (accRewardPerShare, claim, fund, owner, pending, rewardToken, stake, stakeToken, totalStaked, unstake, users)
+      require answer1 else TransferFailed()
+      let answer2 = call stakeToken.transferFrom(caller, self, amount) during (accRewardPerShare, claim, fund, owner, pending, rewardToken, stake, stakeToken, totalStaked, unstake, users)
+      require answer2 else TransferFailed()
+    } else {
+      users(caller).staked += amount
+      totalStaked += amount
+      users(caller).rewardDebt = (accRewardPerShare * (amount + users(caller).staked))
+      let answer1 = call stakeToken.transferFrom(caller, self, amount) during (accRewardPerShare, claim, fund, owner, pending, rewardToken, stake, stakeToken, totalStaked, unstake, users)
+      require answer1 else TransferFailed()
+    }
+  }
+
+  external view stakeToken(): address {
+    return stakeToken
+  }
+
+  external view totalStaked(): uint256 {
+    return totalStaked
+  }
+
+  external unstake(amount: uint256) {
+    require users(caller).staked >= amount else InsufficientStake()
+    require users(caller).staked * accRewardPerShare < 2^256 else Panic(17)
+    require (users(caller).staked * accRewardPerShare) >= users(caller).rewardDebt else Panic(17)
+    require totalStaked >= amount else Panic(17)
+    require (users(caller).staked - amount) * accRewardPerShare < 2^256 else Panic(17)
+    emit Unstaked(caller, amount)
+    if (((users(caller).staked * accRewardPerShare) - users(caller).rewardDebt) / 10^18) != 0 {
+      emit Claimed(caller, (((users(caller).staked * accRewardPerShare) - users(caller).rewardDebt) / 10^18))
+      let users_staked_before = users(caller).staked
+      let users_rewardDebt_before = users(caller).rewardDebt
+      users(caller).staked -= amount
+      totalStaked -= amount
+      users(caller).rewardDebt = (accRewardPerShare * (users(caller).staked - amount))
+      let answer1 = call rewardToken.transfer(caller, (((users_staked_before * accRewardPerShare) - users_rewardDebt_before) / 10^18)) during (accRewardPerShare, claim, fund, owner, pending, rewardToken, stake, stakeToken, totalStaked, unstake, users)
+      require answer1 else TransferFailed()
+      let answer2 = call stakeToken.transfer(caller, amount) during (accRewardPerShare, claim, fund, owner, pending, rewardToken, stake, stakeToken, totalStaked, unstake, users)
+      require answer2 else TransferFailed()
+    } else {
+      users(caller).staked -= amount
+      totalStaked -= amount
+      users(caller).rewardDebt = (accRewardPerShare * (users(caller).staked - amount))
+      let answer1 = call stakeToken.transfer(caller, amount) during (accRewardPerShare, claim, fund, owner, pending, rewardToken, stake, stakeToken, totalStaked, unstake, users)
+      require answer1 else TransferFailed()
+    }
+  }
+
+  external view users(a0: address): (uint256, uint256) {
+    return (users(a0).staked, users(a0).rewardDebt)
+  }
+}

@@ -43,6 +43,7 @@ from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
+import itertools
 import json
 import os
 from pathlib import Path
@@ -94,6 +95,7 @@ class Rejected(Exception):
     def __init__(self, reason, goal, method=None, **more):
         super().__init__(goal)
         self.reason, self.open = reason, [dict(method=method, goal=goal, **more)]
+        self.short = False      # whether time or memory ended the run, so that more may be open
 
 
 class Partial(Exception):
@@ -179,6 +181,12 @@ compiled = None
 # Lean limits the search by the memory that it allocates, and interpreted tactics allocate up to 1.8 times as much as compiled
 # ones. With the same limit verify would refuse what build has proved. In thousands of heartbeats for each path.
 PATIENCE = 2_000_000
+# After so many hard questions of one path the proof ends where another layout can still help. Each of them can take both solvers
+# 20 seconds, which the budget of the path does not count. Whether there was an answer does not matter: that can depend on the
+# machine, and the layout must not.
+QUESTIONS = 96
+# Up to so many fields in the code are taken out of it one at a time if a proof stays open.
+FEW = 4
 
 
 def tactics(wanted, program="core", make=False):
@@ -342,7 +350,7 @@ def rows(items):
 def number(value):
     """A natural number from the hints, given as an integer or as text."""
     if isinstance(value, str) and re.fullmatch(r"0x[0-9a-fA-F]+|[0-9]+", value):
-        value = int(value, 0)
+        value = int(value, 16 if value.startswith('0x') else 10)
     if type(value) is not int or value < 0:
         raise ValueError(f"{value!r} is not a natural number")
     return str(value)
@@ -367,13 +375,15 @@ def named(x, names):
     kind = next(iter(set(x) & set(NAMINGS)), None)
     if kind is None or not isinstance(x[kind], str) or not set(x) <= {kind, "plus"}:
         raise ValueError(f"{x!r} is not a slot. Large slots need the text that they come from, under keccak, erc1967 or erc7201")
-    names[f"{{text := {quote(x[kind])}, how := {NAMINGS[kind]}}}"] = None
-    slot = int.from_bytes(keccak(x[kind].encode()))
-    if kind != "keccak":
-        slot = (slot - 1) % 2**256
-    if kind == "erc7201":
-        slot = int.from_bytes(keccak(slot.to_bytes(32))) >> 8 << 8
-    return slot + int(number(x.get("plus", 0)))
+    name = f"{{text := {quote(x[kind])}, how := {NAMINGS[kind]}}}"
+    if name not in names:
+        slot = int.from_bytes(keccak(x[kind].encode()))
+        if kind != "keccak":
+            slot = (slot - 1) % 2**256
+        if kind == "erc7201":
+            slot = int.from_bytes(keccak(slot.to_bytes(32))) >> 8 << 8
+        names[name] = slot
+    return names[name] + int(number(x.get("plus", 0)))
 
 
 def way(e, far, names):
@@ -406,20 +416,44 @@ def way(e, far, names):
 def ways(layout, places):
     """The entries for Lean and the places in them. A path stands there once for each word behind it that a table uses."""
     out, at, moved, names = [], {}, {}, {}
-    for i, e in enumerate(layout["entries"]):
+    entries = layout["entries"]
+    labels, orders = {}, {}
+    # Validate original indices before expansion. An invalid source index
+    # can be a valid index in the longer list of paths.
+    for name, place in places.items():
+        i = int(number(place["entry"]))
+        if i >= len(entries):
+            raise ValueError(f"{name} refers to missing layout entry {i}")
+        labels.setdefault(i, name)
+    for i, e in enumerate(entries):
+        if not isinstance(e, dict) or len(e.keys() & {"scalar", "direct", "hashed", "steps"}) != 1:
+            raise ValueError(f"expected one kind of layout entry at {i}")
         if "steps" not in e:
             at[i] = len(out)
             out.append(entry({"scalar": [named(s, names) for s in e["scalar"]]} if "scalar" in e else e))
+            continue
+        if not isinstance(e["steps"], (list, tuple)):
+            raise ValueError(f"expected a list of steps in entry {i}")
+        for step in e["steps"]:
+            if not isinstance(step, dict) or len(step.keys() & {"map", "row", "field", "list"}) != 1:
+                raise ValueError(f"expected one operation per step in entry {i}")
+            if "map" in step:
+                if not isinstance(step["map"], str):
+                    raise ValueError(f"expected a mapping order in entry {i}")
+                orders.setdefault(step["map"], labels.get(i, f"entry {i}"))
     for name, p in places.items():
         i, far = int(number(p["entry"])), int(number(p["field"]))
-        if i in range(len(layout["entries"])) and "steps" in layout["entries"][i]:
-            if (i, far) not in at:
-                at[i, far] = len(out)
-                out.append(way(layout["entries"][i], far, names))
-            moved[name] = p | {"entry": at[i, far], "field": 0}
-        else:
-            moved[name] = p | {"entry": at.get(i, i)}
-    orders = {s["map"] for e in layout["entries"] for s in e.get("steps", ()) if "map" in s}
+        if i in at:
+            moved[name] = p | {"entry": at[i]}
+            continue
+        path = entries[i]
+        if "fields" in path and far >= int(number(path["fields"])):
+            raise ValueError(f"{name} refers to missing field {far} of layout entry {i}")
+        if (i, far) not in at:
+            at[i, far] = len(out)
+            out.append(way(path, far, names))
+        moved[name] = p | {"entry": at[i, far], "field": 0}
+    orders = set(orders)
     if not orders <= {"key-slot", "slot-key"} or len(orders) > 1:
         raise ValueError("all mappings of a contract hash the key and the slot in the same order, key-slot or slot-key")
     return out, moved, orders == {"slot-key"}, list(names)
@@ -467,7 +501,12 @@ class Part:
     spec: dict = None           # what core_spec.lean says about the source
 
     def said(self):
-        return self.source, self.creation.hex(), self.runtime.hex()
+        return self.source, self.creation.hex(), grown(self.runtime, self.hints).hex()
+
+    def written(self):
+        """The fields in the code, as the report names them."""
+        return [{"contract": self.name, "field": name, "start": at, "length": n, **({"keys": keys} if keys else {})}
+                for name, at, n, keys in engraved(self.hints, len(self.runtime))]
 
 
 def possible(x):
@@ -496,13 +535,45 @@ def approved(source):
     return f"def source : String := {quote(source)}\ncore_spec spec := source\n"
 
 
+def engraved(hints, size):
+    """The entries that the constructor writes into the code: the field, where its bytes begin, how many they are, and the keys. Hence
+    and Solidity leave room for them in the code, `code`, and Vyper puts them behind it, `behind`. SIZE is the length of the code
+    without them."""
+    out = []
+    for name, p in hints["places"].items():
+        if "code" in p:
+            rows = [[int(number(x)) for x in row] for row in p["code"]]
+            if any(not 1 <= n <= 32 for _, n, *_ in rows):
+                raise ValueError(f"{name} does not take 1 to 32 bytes of the code")
+            out += [(name, at, n, keys) for at, n, *keys in rows]
+        elif "behind" in p:
+            out.append((name, size + int(number(p["behind"])), 32, []))
+    return sorted(out, key=lambda x: x[1])
+
+
+def grown(runtime, hints):
+    """The code with zeros for the fields that stand behind it."""
+    return runtime.ljust(max([0, *(at+n for _, at, n, _ in engraved(hints, len(runtime)))]), b"\0")
+
+
 def storage(hints):
     """Where the tables of a specification stand."""
     layout = hints["layout"]
-    entries, places, first, names = ways(layout, hints["places"])
+    stored = {name: p for name, p in hints["places"].items() if "code" not in p and "behind" not in p}
+    entries, places, first, names = ways(layout, stored)
     return {"layout": f"{{entries := {rows(entries)}, tagBytes := {number(layout['tagBytes'])}, "
                       f"fieldBits := {number(layout['fieldBits'])}{', slotFirst := true' if first else ''}{f', names := {rows(names)}' if names else ''}}}",
             "places": rows(place(name, p, places) for name, p in places.items())}
+
+
+def together(places):
+    """The fields that share a slot, those of each slot from its lowest bit on. A field that stands in the code has no slot."""
+    slots = {}
+    for name, p in places.items():
+        if "code" in p or "behind" in p:
+            continue
+        slots.setdefault((p["entry"], p["field"]), []).append((p.get("shift", 0), name))
+    return [[name for _, name in sorted(fields)] for fields in slots.values() if len(fields) > 1]
 
 
 def place(name, p, places):
@@ -523,14 +594,17 @@ def record(fields):
 def data(part, limit, clock, initcode, specs, other={}):
     """The definitions of one contract and the names of its loops. Everything specific to the package
     is data. `initcode` and `specs` say by name what the others of the family are. `other` replaces fields."""
-    creation, runtime, hints = part.creation, part.runtime, part.hints
+    creation, hints = part.creation, part.hints
+    runtime, holes = grown(part.runtime, hints), engraved(hints, len(part.runtime))
     loose = [m["signature"] for m in hints["methods"] if m["gas"]["max"] is None]
     fields = {
         "spec": "spec", "runtime": "runtime", **storage(hints),
         "gas": rows(f"({quote(name)}, {number(ENDLESS if m['gas']['max'] is None and name in loose else m['gas']['max'])})" for name, m in
                     [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
         "idle": "idle", "block": str(limit), "clock": f"some {clock}" if clock else "none",
-              "laws": "core_laws spec", "limits": "limits", **({"unbounded": rows(map(quote, loose))} if loose else {})} | other
+              "laws": "core_laws spec", "limits": "limits", **({"unbounded": rows(map(quote, loose))} if loose else {})} | (
+              {"holes": rows(f"{{start := {at}, field := {quote(name)}" + (f", keys := {keys}" if keys else "") + (f", bytes := {n}" if n != 32 else "") + "}"
+                             for name, at, n, keys in holes)} if holes else {}) | other
     limits = "core_limits limits for spec\n"
     if part.version or part.replaces:
         # Only the certificates of other contracts speak about whole histories inside of a call.
@@ -619,7 +693,7 @@ def library(part, limit):
 {text}
 def bounds : String := {quote(json.dumps(dict(requires=part.hints["requires"])))}
 core_library proof for package from creation requires bounds{loops}
-theorem verified : Library source package proof.needs := ⟨spec.parsed,proof,proof.computes⟩
+theorem verified : Library source package proof.needs := .of spec.parsed proof proof.computes
 theorem created : package.Built creation proof.need := proof.built
 """
 
@@ -729,9 +803,10 @@ def endless(part):
     return None
 
 
-def check(main, others, limit, first, clock=None, alone=False, scope=None, search=False):
+def check(main, others, limit, first, clock=None, alone=False, scope=None, search=False, questions=0):
     """Run the certificate. Returns what its theorem says or raises Rejected. With `alone` it only looks
-    for a fault of `main` and returns nothing. With a `scope` it does this too, but only there, and never returns."""
+    for a fault of `main` and returns nothing. With a `scope` it does this too, but only there, and never returns. A path of `main`
+    ends the run after so many hard QUESTIONS, or never with 0."""
     alone = alone or scope is not None
     own = len(main.runtime) - sum(len(p.creation) for p in others if p.name in main.children)
     if (first and others and not main.replaces and not alone and own < sum(len(p.runtime) for p in others)
@@ -759,7 +834,8 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
         try:
             with alive(main.name, progress):
                 # Lean names a file after its path below the root, and names in the report begin with that.
-                out, err, code, short = bounded("--json", f"--root={tmp}", f"-Dweak.hence.core.progress={progress}", path)
+                out, err, code, short = bounded("--json", f"--root={tmp}", f"-Dweak.hence.core.progress={progress}",
+                                                f"-Dweak.hence.core.questions={questions}", path)
         except KeyboardInterrupt:
             raise KeyboardInterrupt(unfinished(progress.read_text() if progress.exists() else "")) from None
         done = progress.read_text(errors="replace") if progress.exists() else ""
@@ -788,7 +864,9 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
             if row["goal"] == "the normal form of the specification":
                 row["goal"] = f"{CASES[2:]}: undecided, because checking them takes more memory than Lean may use here"
     if found:
-        raise opened([r | {"contract": None} for r in found] if alone else found, main.hints, main.source)
+        rejected = opened([r | {"contract": None} for r in found] if alone else found, main.hints, main.source)
+        rejected.short = bool(short)
+        raise rejected
     for start, reason in (("the specification does not parse: ", "source"), ("the loop annotations cannot be read: ", "hints")):
         refusal = next((x for x in failures if x.startswith(start)), None)
         if refusal:
@@ -875,8 +953,9 @@ def unfinished(progress):
 
 
 def meant(row):
-    """What a row of Lean says about the state after the call in the words of the source, see Hence/Core/Exec/Blame.lean."""
-    return {k: row[k] for k in ("invariants", "unknown", "example") if row.get(k) is not None}
+    """What a row of Lean says about the state after the call in the words of the source, see Hence/Core/Exec/Blame.lean.
+    `questions` is there if the path ended at the limit of hard questions."""
+    return {k: row[k] for k in ("invariants", "unknown", "example", "questions") if row.get(k) is not None}
 
 
 DECLARED = r"\b(invariant|state|entity|external|transition|constructor|event|error|const|abi)\b"
@@ -1225,6 +1304,10 @@ def asked(package, name, hints):
 CREATIONS = ("The theorem covers every creation with exactly this creation code{} and any bytes behind it. If they encode arguments "
              "that the constructor accepts, the contract gets these arguments. Otherwise the creation fails. Surplus bytes are ignored. "
              "The theorem says nothing about a contract with the same runtime code that was created in another way.")
+ENGRAVED = ("The constructor writes these fields into the code. The theorem says that each of them stands in every place listed, with "
+            "as many bytes as the list says, that no call changes it, and that all other bytes are those of runtime.hex. A place behind "
+            "the end of runtime.hex makes the code of the contract longer than that file. So the code on the chain differs from "
+            "runtime.hex in these places, and runtimeSha256 is the hash of the file, not of that code.")
 DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it calls as {callee} was created with the creation code "
               "of this package and any arguments. The certificate cannot see this, so check the transaction that created that contract. "
               "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has. "
@@ -1313,6 +1396,14 @@ def agreed(found, family, limit, clock):
     if said != (*main.said(), limit, clock) or also != [part.said() for part in others] or served != [
             (part.name, *part.library.said()) for part in family.values() if part.library]:
         raise RuntimeError("the theorem is about a different package")
+    if found["engraved"] != [row for part in family.values() for row in part.written()]:
+        raise RuntimeError("the theorem has other fields in the code than the package")
+
+
+def engraving(family):
+    """Where the code on the chain differs from runtime.hex, if a contract has such a place."""
+    places = [row for part in family.values() for row in part.written()]
+    return {"engraved": dict(places=places, meaning=ENGRAVED)} if places else {}
 
 
 def surrounded(found, family):
@@ -1326,7 +1417,7 @@ def surrounded(found, family):
     return callees, deployment
 
 
-def verify(source, package, limit, callees=(), first=False, clock=None, scope=None, search=False):
+def verify(source, package, limit, callees=(), first=False, clock=None, scope=None, search=False, questions=0):
     main = member(source, package)
     if scope and (main.version or main.replaces):
         raise ValueError("a contract with upgrades is always checked as a whole")
@@ -1341,7 +1432,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
     if main.replaces and (main.hints.get("calls") or main.hints.get("loops")):
         raise Rejected("unsupported", "a version that replaces another one cannot call other contracts or have loops yet")
     try:
-        found = check(main, others, limit, first, clock, scope=scope, search=search)
+        found = check(main, others, limit, first, clock, scope=scope, search=search, questions=questions)
     except Rejected as exc:
         placed(exc.open, main.files)
         raise
@@ -1360,7 +1451,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
             "blockGasLimit": limit, "clock": clock, "moments": found["moments"], "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
-            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "computed": found["computed"], "unobserved": hidden, "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
+            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"] | {"shared": together(main.hints["places"])}, "computed": found["computed"], **engraving(family), "unobserved": hidden, "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
             "readings": main.readings,
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
@@ -1418,15 +1509,16 @@ def limits(parser, args):
         parser.error("--block-gas-limit is a number from 21000, which is the least that a transaction costs, to 2^32")
 
 
-def build(source, package, limit, callees=(), first=False, clock=None, runs=None, address=None, example=None, scope=None):
+def build(source, package, limit, callees=(), first=False, clock=None, runs=None, address=None, example=None, scope=None, apart=False):
     if os.path.lexists(package):    # also a link that leads nowhere
-        raise FileExistsError(f"{package} exists")
+        free = next(x for n in itertools.count(2) if not os.path.lexists(x := package.with_name(f"{package.name}-{n}")))
+        raise FileExistsError(f"{package} exists, and a build never overwrites anything. Choose a new folder, for example {free}")
     package.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=package.parent, prefix=f".{package.name}-") as tmp:
         folder = Path(tmp) / "package"
         folder.mkdir()
         try:
-            report = made(source, folder, limit, callees, first, clock, runs, address, example, scope)
+            report = made(source, folder, limit, callees, first, clock, runs, address, example, scope, apart)
         except Partial:
             stored(folder, package)
             raise
@@ -1483,9 +1575,82 @@ def offspring(source, version, folder, callees, *options):
     return [*pairs.values()]
 
 
-def made(source, folder, limit, callees, first, clock, runs, address, example, scope):
-    """Fills the empty FOLDER with the package of SOURCE and verifies it."""
-    from backend.core import codegen, ir, placement
+def written(folder, out, second, text, example, reasons=None):
+    """Writes what the compiler has made into FOLDER and returns the hints. REASONS says what an open proof has changed: `parted`
+    why no fields share a slot, and `stored` why the fields that only the constructor writes do not stand in the code. `long` says
+    which of both the length of the code has changed."""
+    from backend.core import ir
+    (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
+    (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
+    hints = out.hints | ({"example": example} if example else {}) | ({"kept": out.program.kept} if out.program.kept else {}) | (reasons or {})
+    (folder / "hints.json").write_text(json.dumps(hints, indent=1) + "\n")
+    (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
+    if second:
+        (folder / "library").mkdir(exist_ok=True)
+        (folder / "library/source.hence").write_text(text)
+        (folder / "library/creation.hex").write_text(f"0x{second.creation.hex()}\n")
+        (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
+        (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")
+    return hints
+
+
+def shares(out):
+    """Whether fields share a storage slot."""
+    return any(len(word) > 1 for family in out.program.families.values() for word in family.words)
+
+
+def stuck(exc):
+    """Whether another code can help a proof that stayed open. Only Lean leaves a proof open. A package that is missing
+    or too much gas needs something else. With an example that breaks a rule the source is wrong, whatever the code. After a
+    run that lacked time or memory this stays open: the code must not depend on the machine."""
+    proofs = any(row.get("reason") in ("condition", "layout") and not row.get("contract") for row in exc.open)
+    return proofs and not exc.short and not any(row.get("example") for row in exc.open)
+
+
+def simpler(out, hints, exc):
+    """What the compiler can do without where a proof stays open, in the order in which it is tried: fields that share a slot,
+    each field in the code if there are few, all of these, and both. Each comes with the fields that go back into the storage,
+    and with the reasons for the package. Of the fields in the code the one with the fewest places goes first, since the calls
+    lose the least by it. Which method stayed open does not matter: that can depend on what else the machine does."""
+    from backend.core.hints import named
+    methods = sorted({row["method"] for row in exc.open if row.get("method")})
+    most = max((row["questions"] for row in exc.open if row.get("questions")), default=0)
+    reason = lambda fields: {"fields": fields, "methods": methods} | ({"questions": most} if most else {})
+    parted = {"parted": reason(together(hints["places"]))} if shares(out) else {}
+    count = Counter((family, field) for _, _, (family, field, _) in out.holes)
+    stored = lambda fields: {"stored": reason([named(out.program, *f) for f in fields])}
+    fields = sorted(count, key=lambda f: (count[f], f))
+    ways = [((), parted)] if parted else []
+    if 1 < len(fields) <= FEW:
+        ways += [((f,), stored([f])) for f in fields]
+    if fields:
+        ways.append((tuple(fields), stored(fields)))
+    return ways + ([(tuple(fields), parted | stored(fields))] if parted and fields else [])
+
+
+def lengthy(out):
+    """What the compiler does without because the code would be too long for the chain: the fields that only the constructor
+    writes and that have slots for this reason, and whether each field has a slot of its own."""
+    from backend.core import codegen, opt
+    from backend.core.hints import named
+    if not out.left:
+        return {}
+    fields = codegen.engraved(out.program, opt.Names()) if "fixed" in out.left else ()
+    return {"long": {"fields": sorted(named(out.program, *f) for f in fields), "apart": "packing" in out.left}}
+
+
+def changed(reasons):
+    """What the user hears when another attempt begins."""
+    where = [f"where fields share a slot ({'; '.join(map(', '.join, reasons['parted']['fields']))})"] if "parted" in reasons else []
+    where += [f"where the code has what only the constructor writes ({', '.join(reasons['stored']['fields'])})"] if "stored" in reasons else []
+    most = next(iter(reasons.values())).get("questions")
+    return (f"a proof stays open {' and '.join(where)}" + f", since one path asks {most} hard questions" * bool(most) + ". "
+            + ("Each field gets a slot of its own now, which --apart does at once" if "stored" not in reasons else "Each of them gets a slot now"))
+
+
+def made(source, folder, limit, callees, first, clock, runs, address, example, scope, apart=False):
+    """Fills the empty FOLDER with the package of SOURCE and verifies it. With APART no fields share a storage slot."""
+    from backend.core import choose, codegen, ir, placement, share
     version = json.loads(specification(source.resolve(), "--version"))
     spec = version["host"]
     try:
@@ -1497,19 +1662,28 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
                 raise needed(spec["name"], "replaces", old)
             was = json.loads((before / "hints.json").read_text())
         program, places = upgrade.lower(version, was, clock)
-        options = codegen.Options(packing=False) if runs is None else codegen.Options(packing=False, runs=runs, search=True)
         # A contract creates others with the bytes of their packages.
         library = {json.loads(specification(path.resolve()))["name"]: SimpleNamespace(creation=read_image(folder / "creation.hex"))
                    for path, folder in offspring(source, version, folder / "created", callees, limit, first, clock)}
         for name in codegen.children(program):
             if name not in library:
                 raise needed(spec["name"], "creates", name)
-        if address is None:
-            out, second, text = codegen.compile(program, options, places=places, library=library), None, None
-        elif places:
+        if address is not None and places:
             raise Rejected("unsupported", "a version that replaces another one cannot use a library yet")
-        else:
-            out, second, text = placement.compile(program, address, options, library)
+
+        def compiled(packing, stored=()):
+            options = codegen.Options(packing=packing, stored=stored, **({} if runs is None else {"runs": runs, "search": True}))
+            if address is None:
+                made = codegen.compile(program, options, places=places, library=library), None, None
+            else:
+                made = placement.compile(program, address, options, library)
+            if endless := [m for m in made[0].hints["methods"] if m["gas"]["max"] is None]:
+                # `verify` accepts this for code that exists already. New code has no reason to need it.
+                rejected = Rejected("gas", "")
+                rejected.open = [dict(method=m["signature"], goal=f"the compiler finds no gas bound: {m['gas'].get('why')}") for m in endless]
+                raise rejected
+            return made
+        out, second, text = compiled(not apart)
     except ir.IRError as exc:
         rejected = Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc))
         placed(rejected.open, version["files"])
@@ -1522,26 +1696,50 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
                             f"({type(exc).__name__}: {exc}). This is a mistake in Hence and not in the source. Please report it with the source")
         placed(rejected.open, version["files"])
         raise rejected from exc
-    if endless := [m for m in out.hints["methods"] if m["gas"]["max"] is None]:
-        # `verify` accepts this for code that exists already. New code has no reason to need it.
-        rejected = Rejected("gas", "")
-        rejected.open = [dict(method=m["signature"], goal=f"the compiler finds no gas bound: {m['gas'].get('why')}") for m in endless]
-        raise rejected
     (folder / "source.hence").write_bytes(joined(source).encode())
-    (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
-    (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
     (folder / "abi.json").write_text(interface(source))
-    hints = out.hints | ({"example": example} if example else {})
-    (folder / "hints.json").write_text(json.dumps(hints, indent=1) + "\n")
-    (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
-    if second:
-        (folder / "library").mkdir()
-        (folder / "library/source.hence").write_text(text)
-        (folder / "library/creation.hex").write_text(f"0x{second.creation.hex()}\n")
-        (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
-        (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")
+    kept, reasons = (), lengthy(out)
+    hints = written(folder, out, second, text, example, reasons)
+    if reasons:
+        import core_explain     # it imports this file
+        for row in core_explain.lengthy(reasons):
+            print(f"{spec['name']}: {row}", file=sys.stderr, flush=True)
     try:
-        report = verify(source, folder, limit, callees, first, clock, scope, search=True)
+        try:
+            limited = QUESTIONS if shares(out) or out.holes else 0
+            report = verify(source, folder, limit, callees, first, clock, scope, search=True, questions=limited)
+        except Rejected as exc:
+            ways = simpler(out, hints, exc) if stuck(exc) else []
+            for n, (kept, reasons) in enumerate(ways, 1):
+                last = n == len(ways)
+                try:
+                    out, *rest = compiled(not apart and "parted" not in reasons, kept)
+                except (ir.IRError, Rejected):
+                    if last:
+                        raise exc from None
+                    continue
+                print(f"{spec['name']}: {changed(reasons)}", file=sys.stderr, flush=True)
+                reasons = reasons | lengthy(out)
+                hints = written(folder, out, *rest, example, reasons)
+                try:
+                    # only the last attempt tells the user what is open, so each other one ends at the first open condition
+                    report = verify(source, folder, limit, callees, first or not last, clock, scope, search=True, questions=0 if last else QUESTIONS)
+                    break
+                except Rejected as other:
+                    if last or not stuck(other):
+                        raise
+            else:
+                raise
+        if "parted" in reasons:
+            report["storage"]["apart"] = reasons["parted"]["methods"]
+        report["storage"] |= reasons
+        if not apart and "parted" not in reasons and "packing" not in out.left and (closer := share.closer(out.program, codegen.Options(packing=True, stored=kept, fixed=bool(out.holes)), spec)):
+            placed([at for row in closer for at in row["limits"]], version["files"])
+            report["storage"]["closer"] = closer
+        if apart:
+            report["storage"]["asked"] = True
+        if names := choose.untried(out, codegen.Options(search=runs is not None)):
+            report["engraved"]["untried"] = names
     except Rejected as exc:
         file, line = home(version["files"], spec["constructor"]["line"])
         for row in exc.open:
@@ -1565,9 +1763,10 @@ def unobserved(main, found):
     if main.version or main.replaces or not main.spec:
         return []
     open_ = {(m["signature"], r["line"]) for m in found["methods"] for r in m["reverts"] if r["kind"] in ("debit", "undefined", "no-solution")}
-    rows = core_unobserved.unobserved(main.spec, open_, {x["table"] for x in found["computed"] if x["contract"] == main.name})
+    rows = core_unobserved.unobserved(main.spec, open_, {x["table"] for x in found["computed"] if x["contract"] == main.name},
+                                      main.hints.get("kept", {}))
     for row in rows:
-        placed(row["rules"], main.files)
+        placed(row["rules"] + [row["limit"]] * bool(row["limit"]), main.files)
     return rows
 
 
@@ -1611,6 +1810,8 @@ def main(argv=None, command=None):
                         help="how much memory Lean may use for a proof (default: what is free, but at least three quarters of the whole)")
     parser.add_argument("--runs", type=int, metavar="N",
                         help="build: calls expected per deployment, few for short code and many for cheap calls")
+    parser.add_argument("--apart", action="store_true",
+                        help="build: a storage slot for each field, for a long contract whose proof stays open where fields share a slot")
     parser.add_argument("--library", type=address, metavar="ADDRESS",
                         help="build: place shared mathematics in a library at this address")
     parser.add_argument("--example", type=sample, metavar="JSON",
@@ -1618,6 +1819,8 @@ def main(argv=None, command=None):
                              "'{\"arguments\": [1, 2], \"value\": 0, \"sender\": 3735928559, \"time\": 1800000000}'")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"),
                         help="default: compiled. The other way is several times slower")
+    parser.add_argument("--show-proof", action="store_true",
+                        help="also print what was open in the proof, in the words of Lean, where an example shows what is wrong")
     if command is None:
         parser.add_argument("--since", type=Path, metavar="PACKAGE", help="verify, for tests: leave out the paths that this package of the same source has as well")
         parser.add_argument("--only", metavar="METHOD", help="for tests: leave out all other methods, for example 'pay(address,uint256)'")
@@ -1631,6 +1834,8 @@ def main(argv=None, command=None):
         parser.error("--example is for build, the package keeps it")
     if args.runs is not None and (args.action != "build" or args.runs < 1):
         parser.error("--runs is a positive number for build")
+    if args.apart and args.action != "build":
+        parser.error("--apart is for build, the package keeps it")
     if args.jobs is not None and not 1 <= args.jobs <= 64:
         parser.error("--jobs is a number from 1 to 64")
     if args.memory is not None and not 3 <= args.memory <= 4096:
@@ -1653,7 +1858,7 @@ def main(argv=None, command=None):
         tactics(args.tactics or "compiled", name, make)
         scope = Scope(earlier(since, args.package) if since else b"", only or "", part or ()) if since or only or part else None
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first, args.clock
-        report = build(*shared, args.runs, args.library, args.example, scope) if args.action == "build" else verify(*shared, scope)
+        report = build(*shared, args.runs, args.library, args.example, scope, args.apart) if args.action == "build" else verify(*shared, scope)
     except KeyboardInterrupt as exc:
         print(f"{name}: {str(exc) or 'stopped'}", file=sys.stderr)
         return 130
@@ -1663,7 +1868,7 @@ def main(argv=None, command=None):
     except Rejected as exc:
         if args.action == "verify" and exc.reason == "condition":
             undated(exc.open, json.loads(specification(args.source.resolve())), args.clock)
-        print(json.dumps(refusal(exc), ensure_ascii=False) if args.json else "\n".join(text().rejection(exc)))
+        print(json.dumps(refusal(exc), ensure_ascii=False) if args.json else "\n".join(text().rejection(exc, args.show_proof)))
         return 3
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"{name}: {exc}", file=sys.stderr)

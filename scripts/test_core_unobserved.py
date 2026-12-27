@@ -102,6 +102,9 @@ class Unobserved(unittest.TestCase):
         self.assertEqual(told(dict(line=12)), [first, "It is stored only for the invariant in line 12.", last])
         self.assertEqual(told(dict(line=12), dict(line=3, file="Base.hence")),
                          [first, "It is stored only for the invariants in line 12 and Base.hence, line 3.", last])
+        why = "It has a slot because line 9 has to fail when the new value exceeds the type, and only the stored value shows that. A `UInt` has no such limit."
+        self.assertEqual(list(sentences(dict(table="k", rules=[dict(line=12)], limit=dict(line=9)))),
+                         [first, "It is stored only for the invariant in line 12.", why, last])
 
     def test_the_report(self):
         """A build goes on and names the field. A contract with upgrades is silent, since the next version may read it."""
@@ -109,7 +112,7 @@ class Unobserved(unittest.TestCase):
             source = Path(tmp) / "Shelf.hence"
             source.write_text("contract Shelf {\n  state n, seen: UInt\n  external put() { n = 1 seen = 2 }\n  external view room() = n\n}\n")
             report = core.build(source, Path(tmp) / "package", core.BLOCK)
-            self.assertEqual((report["status"], report["unobserved"]), ("verified", [dict(contract="Shelf", table="seen", rules=[])]))
+            self.assertEqual((report["status"], report["unobserved"]), ("verified", [dict(contract="Shelf", table="seen", rules=[], limit=None)]))
             said = list(core.text().report(report, Path(tmp) / "package"))
             self.assertIn("  No result, event, condition or call of this contract depends on `seen`.", said)
             self.assertTrue(any("Stored without a use: seen" in line for line in said), said)
@@ -118,6 +121,19 @@ class Unobserved(unittest.TestCase):
             self.assertEqual([r["table"] for r in core.unobserved(part, found)], ["seen"])
             for changed in replace(part, version=1), replace(part, replaces="Old"):
                 self.assertEqual(core.unobserved(changed, found), [])
+
+    def test_why_a_total_has_a_slot(self):
+        """As `uint256` a total refuses at the limit of its type, and the report names the line. As `UInt` it has no slot."""
+        text = ("contract Jar {\n  entity Owner(who: address) { coins: uint256 }\n  state total: uint256\n  invariant sum(Owner.coins) == total\n"
+                "  external put(n: UInt) {\n    Owner(caller).coins += n\n    total += n\n  }\n  external view mine() = Owner(caller).coins\n}\n")
+        with TemporaryDirectory(prefix="hence-unobserved-") as tmp:
+            source = Path(tmp) / "Jar.hence"
+            row = dict(contract="Jar", table="total", rules=[dict(line=4)], limit=dict(line=7))
+            for kind, computed, hint in ("uint256", [], [row]), ("UInt", ["total"], []):
+                with self.subTest(type=kind):
+                    source.write_text(self.edited(text, ("total: uint256", f"total: {kind}")))
+                    report = core.build(source, Path(tmp) / kind, core.BLOCK)
+                    self.assertEqual((report["status"], [c["table"] for c in report["computed"]], report["unobserved"]), ("verified", computed, hint))
 
 
 if __name__ == "__main__":

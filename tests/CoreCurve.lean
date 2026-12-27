@@ -6,9 +6,9 @@ open Hence.Core
 
 hence_import ThreePool from "../examples/core/ThreePool.hence"
 hence_import Exchange from "../examples/core/Exchange.hence"
-hence_import Stable from "core/theorems/CurvePool.hence"
-hence_import StableUp from "core/theorems/CurvePoolRoundedUp.hence"
-hence_import Product from "core/theorems/CurveProduct.hence"
+hence_import CurvePool as Stable from "core/theorems/CurvePool.hence"
+hence_import CurvePoolRoundedUp as StableUp from "core/theorems/CurvePoolRoundedUp.hence"
+hence_import CurveProduct as Product from "core/theorems/CurveProduct.hence"
 
 /-- Whoever trades alone, while the amplification rests, wins none of the three tokens without losing another. -/
 theorem three_pool : NoArbitrage ThreePool (token 0) (token 1) (token 2) using exchange

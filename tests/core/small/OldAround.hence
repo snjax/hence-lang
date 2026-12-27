@@ -1,0 +1,21 @@
+// VERIFIED
+// `old` is the value from before `bump`, although the line after the transition is the first one that needs it.
+contract OldAround {
+  state count, total: uint256
+  state last: uint64
+
+  transition bump(who: address) {
+    if caller == who { count = count + 3 }
+  }
+
+  external go(who: address, n: uint64) {
+    let old = count
+    let before = last
+    bump(who)
+    total += old
+    last = n
+    if before == n { emit Same(old) }
+  }
+
+  event Same(UInt)
+}

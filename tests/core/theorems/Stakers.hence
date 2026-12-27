@@ -1,0 +1,30 @@
+// Stakers share what is funded. `held` is what the contract has, `debts` what the users have been credited. Every credit is exact, times 10^18.
+contract Stakers {
+  entity User(who: address) { staked: UInt  debt: UInt }
+  state total: UInt
+  state acc: UInt
+  state debts: UInt
+  state held: UInt
+  invariant sum(User.staked) == total
+  invariant sum(User.debt) == debts
+
+  external fund(amount: UInt) {
+    require total != 0
+    acc += amount * 10^18 / total
+    held += amount
+  }
+  external claim() {
+    let reward = (User(caller).staked * acc - User(caller).debt) / 10^18
+    debts = debts - User(caller).debt + User(caller).staked * acc
+    User(caller).debt = User(caller).staked * acc
+    held -= reward
+  }
+  external stake(amount: UInt) {
+    let reward = (User(caller).staked * acc - User(caller).debt) / 10^18
+    debts = debts - User(caller).debt + (User(caller).staked + amount) * acc
+    User(caller).debt = (User(caller).staked + amount) * acc
+    User(caller).staked += amount
+    total += amount
+    held -= reward
+  }
+}

@@ -100,7 +100,7 @@ theorem fair : NoArbitrage Pool first second := by auto_hence
 theorem rounded_up : NoArbitrage PoolRoundedUp first second := by auto_hence
 ```
 
-The first lines are the same in every such file, with a `hence_import` for each contract. A theorem has three parts:
+The first lines are the same in every such file, with a `hence_import` for each contract. The name in it is that of a contract in the file, also if the file has several. With `hence_import PoolRoundedUp as Up from "../PoolRoundedUp.hence"` the theorems call this contract `Up`, and the report goes on calling it `PoolRoundedUp`. A theorem has three parts:
 
 | Part | Meaning |
 | --- | --- |
@@ -267,11 +267,60 @@ An address is a number, and so is an amount. A `bool` is compared with `true` or
 
 What people pay each other outside of the contract does not count.
 
-**If you have the token's source, import it too and use `h.balanceChange`.** It compares real balances, so nothing can be missing. `h.gain` is for a token that you do not know.
+### `h.gain` or `h.balanceChange`
 
-Put both contracts into one history, for example with `hence_together Both with vault : Vault, coin : Token`. For `h : Both`, `h.balanceChange G .coin` is what the group has at the token now, less what it had at the token's creation. It also counts what a person sends with a direct `transfer`, and what is minted or burnt. For the time since an earlier moment `h ≤ g` write `g.balanceChangeSince h G .coin`. The token needs a view `balanceOf(address)` that answers with a field of its state. Hence finds this field and proves that `balanceOf` answers with it. A token that computes its balances has no `h.balanceChange` yet.
+Both say what a group has won. They differ as soon as somebody moves coins without your contract, for example by sending some to it with a plain `transfer`.
 
-The two words agree where nobody but the contract calls the token (`Together.gain_is_balanceChange`). In general `Together.gain_is_change` says that `h.gain` is exactly what the calls of the contract have done to the balances of the group. `token_law` proves for the token, and `asks_law` for the contract, what the theorem needs. `tests/CoreBalances.lean` shows it for a vault. What the group moves directly at the token is not in `h.gain`. Instead of `asks_law`, the source alone can be enough: `gaps` lists all calls that `h.gain` does not count, and if there are none, `Together.gain_without_gaps` gets all it needs about the contract by computing (`by native_decide`).
+| You want to say | Write | It counts |
+| --- | --- | --- |
+| **What the contract does to people:** "a saver loses at most one coin for each call" | `h.gain` | the transfers that the contract asks for. A gift to the contract is no loss that it has caused, so it doesn't count |
+| **Who is richer afterwards:** "nobody wins, gifts counted" | `h.balanceChange G .coin` | everything: what the group holds at the token now, less what it held at the token's creation. Gifts, minted and burnt coins are in it |
+
+The first sentence needs only your contract:
+
+```lean from=tests/core/theorems/words/Gifts.lean
+/-- Whoever has taken out all their shares has lost at most one coin for each call. -/
+theorem saver (h : Life OwnBooks.spec) (who : Address) (out : h.now.sharesOf who = 0) :
+    - h.gain [who] h.now.asset ≤ h.calls.length := by sorry
+```
+
+The second one needs the source of the token too, and a premise about strangers. If they can send coins to the group, the group wins without your contract doing anything. The simplest premise is that nobody else acts. This till pays out whatever somebody has sent to it:
+
+```hence from=tests/core/theorems/words/Till.hence
+contract Till {
+  endpoint Money using ERC20
+  state coin: Money
+  constructor(token: Money) { coin = token }
+  external take(amount: UInt) { pay amount of coin }
+}
+```
+
+```lean from=tests/core/theorems/words/Gifts.lean
+hence_together Shop with coins : Coins, till : Till
+
+/-- What Alice and her friends get from the till, if nobody else does anything. -/
+theorem by_gain (h : Shop) (G : Group) (alone : h.others G = []) (paid_in : h.till.now.coin = h.coins.me) :
+    h.gain G h.coins.me ≤ 0 := by sorry
+
+/-- What they have afterwards, less what they had at the start. -/
+theorem by_change (h : Shop) (G : Group) (alone : h.others G = []) (paid_in : h.till.now.coin = h.coins.me) :
+    h.balanceChange G .coins ≤ 0 := by sorry
+```
+
+`by_gain` is false. Alice sends one coin to the till and takes it out again:
+
+```text
+    1. Alice calls coins.transfer(to = till, amount = 1) and gets 1
+    2. Alice calls till.take(amount = 1)
+       till calls coins.transfer(to = Alice, amount = 1) and gets 1
+    broken: Alice has gained 1 of coins. The statement allows no gain
+```
+
+She has only got back her own coin, and `h.gain` doesn't know that it was hers. `by_change` counts both transfers, 0 in all, and the search finds nothing against it. So if a counterexample to your `h.gain` begins with a plain `transfer` to the contract, ask yourself which of the two questions you meant.
+
+`hence_together` puts both contracts into one history. For the time since an earlier moment `h ≤ g` write `g.balanceChangeSince h G .coin`. The token needs a view `balanceOf(address)` that answers with a field of its state. Hence finds this field and proves that `balanceOf` answers with it. A token that computes its balances has no `h.balanceChange` yet.
+
+The two words are equal if nobody but the contract calls the token (`Together.gain_is_balanceChange`). In general `Together.gain_is_change` says that `h.gain` is exactly what the calls of the contract have done to the balances of the group. `token_law` proves for the token, and `asks_law` for the contract, what the theorem needs. `tests/CoreBalances.lean` shows it for a vault. Instead of `asks_law`, the source alone can be enough: `gaps` lists all calls that `h.gain` does not count, and if there are none, `Together.gain_without_gaps` gets all it needs about the contract by computing (`by native_decide`).
 
 `Together.covered` is about the contract's own balance: what it owes is at most what it holds, in every history. `guards_law` proves for the token that only the owner lowers a balance, and `covers_law` for the contract that no call adds more to the debt than it brings in. The proof knows what `balanceOf` answers the contract. So it also covers a contract that pays out whatever it holds above its debts. `tests/CoreCovered.lean` shows it for such a box, and `tests/CorePoolCovered.lean` for a pool with three coins.
 
@@ -279,15 +328,17 @@ The two words agree where nobody but the contract calls the token (`Together.gai
 
 The contract itself never counts as a member of the group, also if its address is in `G`.
 
-If a method has [`during`](../reference/calls.md), others can call the contract while it waits. `h.gain`, `h.others` and `h.entries` count these calls too, `h.calls` does not. `c.inside` lists them for one call. `auto_hence` proves statements about such a contract too, for example that a lone group gets no more ether from a lender than it has paid. The statement can name one `h.gain`, the state now and the state at the start, and it can have the premise `h.others G = []`. `NoArbitrage` and `NoInflation` have no automatic proof for such a contract yet.
+If a method has [`during`](../reference/calls.md), others can call the contract while it waits. `h.gain`, `h.others` and `h.entries` count these calls too, `h.calls` does not. `c.inside` lists them for one call. `auto_hence` proves statements about such a contract too, for example that a lone group gets no more ether from a lender than it has paid. The statement can name one `h.gain`, the state now and the state at the start. A comparison such as `h.now.totalShares ≤ - h.gain G h.now.asset` is proved if no call, with all that others do during it, lets the two sides drift apart. So the contract may write its books first and move the coins later. The proof can use the premise `h.others G = []` and what a premise says about fields that no method writes, such as two different tokens. It goes on without other premises, and the message names them if it fails. `NoArbitrage` and `NoInflation` have no automatic proof for such a contract yet.
+
+With the premise `h.uninterrupted` nobody calls the contract while it waits for another contract: no user, no other contract, and not even the contract itself. An ordinary token gives this, because it calls nobody. A token that lets others in during a transfer, as ERC-777 does, breaks it. `auto_hence` can then prove more, for example that a counter which the contract writes only after the call has counted everybody. The report repeats the premise under `takes for granted`. If the source has a call of the contract to itself, the report names it, and the theorem holds only under a [condition](#conditions).
 
 ## Several contracts
 
 A pool that trades the shares of a vault, or one that mints its own shares, works with a second contract. `hence_together` puts several imported contracts into one history. The two in this example are in `tests/core/theorems` of the repository:
 
 ```lean
-hence_import Vault from "../TradedVault.hence"
-hence_import Swap from "../ProductPool.hence"
+hence_import TradedVault as Vault from "../TradedVault.hence"
+hence_import ProductPool as Swap from "../ProductPool.hence"
 hence_together Market with vault : Vault, pool : Swap
 
 theorem shares_rest : ∀ h g : Market, h ≤ g → 0 < h.vault.now.supply →
@@ -306,9 +357,71 @@ for h = after call 3, g = at the end
 
 **Calls between them work as on the chain.** The other contract finds its method by the [selector](https://docs.soliditylang.org/en/latest/abi-spec.html#function-selector), and the caller reads the answer by its own `interface`. Take a token whose `transfer` returns `true`, and an interface that declares no result for it. The call succeeds, and the caller doesn't see the `true`. If the interface expects a result and the token returns none, as USDT does, the call fails. So declare what the other contract really has. The rules for proofs about such calls also need the same name, arguments and results on both sides, and say so if they differ.
 
-**Nobody calls a contract back while it waits.** If `a` asks `b`, and `b` asks a view of `a` before it answers, no history has this, although the views of `a` can answer on the chain. The report says so under `takes for granted` for each theorem about several contracts. A statement such as "this view never answers" can be proved for that reason alone, so look whether your contracts ask each other in a circle.
+**Views can be asked while their contract waits.** Take `counter.shown()`, which asks `reader.next()`, which asks `counter.value()`. All three calls stand in the history, and `value()` answers from the state in which `counter` waits. Only a contract that asks a view of its own is missing. The report then has a [condition](#conditions).
+
+**Nobody calls one of them while it waits.** With a [lock](../reference/calls.md) such a call changes nothing: it fails, or it is a view and answers. A contract with `during` lets others in, and these histories leave such calls out. So the theorem is proved only under a [condition](#conditions), for each such contract:
+
+```text
+ONLY IF nobody calls Vault while it waits for another contract to answer: no user, no other contract of this history and not Vault itself, not even for a view
+```
+
+The condition falls away if nobody can call back: the premises name every contract that `Vault` asks, as in `h.vault.start.coin = h.coin.me`, only the constructor sets these fields, and none of these contracts asks anybody or pays ether.
 
 Such theorems are about the specifications only. `--package` does not carry them over to bytecode.
+
+### Can everybody be paid?
+
+A pool that owes its users more than it holds pays the first ones, and the last one gets nothing. `h.solvent` says that this never happens: at every moment between two calls from outside, the balance of the pool at the token is at least the sum of what it owes its users. The pool here is `ordinary/Rewards.hence` in `tests/core/theorems`:
+
+```lean
+hence_import Rewards from "../Rewards.hence"
+hence_import Token from "../Token.hence"
+hence_together Market with pool : Rewards, coin : Token
+
+def Rewards.State.owed (s : Rewards.State) (who : Address) : Nat :=
+  (s.User_staked who * s.acc - s.User_debt who) / 10^18
+
+theorem all_paid (h : Market) (own : h.pool.start.coin = h.coin.me) : h.solvent .pool .coin (·.owed) := by auto_hence
+```
+
+You write down what one user can take out, here `owed`. The premise says which field of the pool holds this token. The proof finds the rest: it keeps the debts of every finite group of users without the last rounding, and the report shows it after `the proof keeps this in every history`. If users have a part of a whole, such as `shares * assets / supply`, it looks for the field that is always as much as all parts together.
+
+**One wrong rounding, and the last one goes empty.** `ordinary/OneCoinRounded.hence` pays stakes and rewards in the same token. So what it owes a user is the sum of both. Two separate theorems would each count the whole balance for themselves.
+
+```lean
+hence_import OneCoinRounded from "../OneCoinRounded.hence"
+hence_import Token from "../Token.hence"
+hence_together Market with pool : OneCoinRounded, coin : Token
+
+def OneCoinRounded.State.owed (s : OneCoinRounded.State) (who : Address) : Nat :=
+  s.User_staked who + (s.User_staked who * s.acc / 10^18 - s.User_debt who)
+
+theorem all_paid (h : Market) (own : h.pool.start.coin = h.coin.me) : h.solvent .pool .coin (·.owed) := by auto_hence
+```
+
+This pool rounds `debt` down when somebody stakes. Whoever comes after a reward is then owed a little too much, less than one unit each. The report names the method at which the proof stops, and below it a history with three stakers. Here it is without the calls that the contracts make:
+
+```text
+all_paid: false
+  line 11: not proved. Tried: for every finite group of users, what the contract owes them is at most its balance
+    not shown
+    fund: could not show that it brings in what it adds to the debts
+  This history breaks it:
+    for users = Alice, Bob, Carol
+    1. Alice calls coin.transfer(to = Bob, amount = 4) and gets 1
+    2. Bob calls coin.approve(spender = pool, amount = 4) and gets 1
+    3. Bob calls pool.stake(amount = 3)
+    4. Bob calls pool.fund(amount = 1)
+    5. Alice calls coin.approve(spender = pool, amount = 4) and gets 1
+    6. Alice calls pool.stake(amount = 3)
+    7. Alice calls coin.transfer(to = Carol, amount = 3) and gets 1
+    8. Carol calls coin.approve(spender = pool, amount = 3) and gets 1
+    9. Carol calls pool.stake(amount = 3)
+    10. Alice calls pool.fund(amount = 1)
+    broken: pool owes Alice 4, Bob 4 and Carol 4, which is 12, and has 11 of coin: 1 too little.
+```
+
+Nine units were staked and two paid in as rewards, so the pool has 11. If all three leave, one of them doesn't get everything. The repair is to keep `debt` as the exact product `staked * acc` and to divide only when a reward is paid, as in `ordinary/OneCoin.hence`. For that pool the same statement is proved from the source. The search is random and can show another history the next time.
 
 ## From the specification to the bytecode
 
@@ -354,6 +467,7 @@ The first line about a theorem says what is known. Only `proved`, without anythi
 | rests on an axiom, so it is not proved | Something was assumed without a proof. The report names the axiom and what it says |
 | nobody can create the contract, or no history meets its premises, so it says nothing | The proof is right, and the theorem [is about nothing](#theorems-that-say-nothing). Repair the premises or the constructor |
 | its statement has an error, so nothing was checked | Lean cannot read the statement, or it does not mean what it seems to. If you used a word that does not exist, the report lists those that do |
+| there is an error outside of the theorems, so nothing is proved | An import or a definition has failed, in this file or in one that it imports. After that a name can stand for something else. Repair the line that the report names |
 | a call breaks an invariant, so nothing is proved | The source has a mistake. The calls stand at the end of the report |
 
 **"This was not shown"** stands in some conditions. The engine could not confirm the point and has not refuted it either, often because the time was over. So it may be true, but do not rely on it.
@@ -376,6 +490,8 @@ The exit code is 0 if every theorem is proved, 4 if some are proved only under c
 | the report names what it takes for granted | It always answers |
 | h.gain misses nothing here | Condition. This check is only for statements with `h.gain` |
 | no premise about all callers leaves out a call of the contract to itself | Condition |
+| a common history has every call of its contracts to their own views | Condition. This check is only for theorems about several contracts |
+| nobody calls a contract of this history while it waits | Condition for each contract that lets others in while it waits. This check is only for theorems about several contracts |
 
 And for each contract that the theorem speaks about, here `Vault`:
 
@@ -448,7 +564,7 @@ In a history the creation has no such call, so a theorem would say nothing about
 
 ### Conditions
 
-There are nine kinds of conditions.
+There are eleven kinds of conditions.
 
 **No history is known that meets all premises.** The search has found none, and nobody has shown that there is none. Then the theorem may [say nothing](#theorems-that-say-nothing). The report says whether a creation was found. With `--search 0` every theorem has this condition, because nobody has looked.
 
@@ -483,9 +599,13 @@ So with a condition about `mint`, `h.gain G h.now.shares ≤ 0` does not say tha
 
 The report looks at each gain by itself. It knows which token you mean if you write `ether`, a field of the contract such as `h.now.coin` or `h.start.token 0`, or another contract of the same history such as `h.vault.me`. A definition of yours that says one of these is fine too. **Every other token can be any address**, and then the report names all places that matter for some token. This is also so for `h.now.token k` with a variable `k`. If the theorem names no source, the condition is `h.gain counts everything that the contract does`, since there is nothing to look at. For ether nothing is missing, as nobody has code at the address 0.
 
+**Somebody can call a contract while it waits.** This is about a history of [several contracts](#several-contracts) in which one has no lock. An ordinary token calls nobody. A token that lets others in during a transfer, as ERC-777 does, breaks the condition. If another contract of the same history can call back, the report names the request during which it can.
+
 **The text shown is not the statement.** See [above](#what-stands-behind-proved) what the report compares.
 
 **The words of a source have to be those that `hence_import` makes.** The report imports each source once more and compares. If a file brings its own `State`, `view` or `Spec.Model`, `h.now.a` could show another field, so a theorem about it is an error.
+
+**A contract can ask a view of its own,** and the theorem is about [several contracts](#several-contracts). Their common history never has such a call, and on the chain the view answers. It is enough that the contract declares the call as one of a view: its own method can answer it without the word `view` too, if it writes nothing. The report names each place in the source where this can happen.
 
 **Calls may be missing in the histories.** A history contains only calls that keep all invariants. If a method can break one, no theorem says anything about that call. The same holds for a call that writes one entry of a table twice, and for a `?` that gets its value from the invariants. So Hence proves for each contract that no call is missing, and stores the result until you change the source. If this does not succeed, the report names the method, the line and the reason. The package of the contract shows it too, so the condition falls away with `--package`.
 
@@ -527,5 +647,6 @@ The search tries calls at random and can miss a mistake. In a test with 20 diffe
 - At most ten different calls by three people. One of the calls can come up to 4,096 times in a row. So an attack that needs a million deposits is never found.
 - All tokens are honest. It does not look for a token that lies.
 - Nobody uses a contract of their own for the attack.
-- There is no search if an invariant of the contract has a [sum over a part of the records](../reference/invariants.md#the-sum-over-a-part-of-the-records). The report then says `the search cannot evaluate a sum over a part of the records`. A theorem can use such an invariant all the same.
+- When an assignment uses `?`, the search may need some invariants to compute a value. It cannot disprove those same invariants in that search. An unsuccessful search lists their source lines in `requiredRules` and explains the restriction. The proof obligations still include those rules.
+- A [sum over a part of the records](../reference/invariants.md#the-sum-over-a-part-of-the-records) is checked separately for each group. For example, each reserve must account for its own loans. A surplus in another reserve cannot make up the difference. Replay checks that unnamed keys contribute zero. If it cannot establish this, the candidate history is inconclusive.
 

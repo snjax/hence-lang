@@ -38,8 +38,8 @@ theorem blank_ite {c : Prop} [Decidable c] {a b : Action} :
     blankAction me (if c then a else b) = if c then blankAction me a else blankAction me b := by
   split <;> rfl
 
-theorem blank_copy {source : Bytes} {dst src size : Nat} {rest : List Nat} {mem : Bool} :
-    copy (blanked me p) source dst src size rest mem = blankAction me (copy p source dst src size rest mem) := by
+theorem blank_copy {source : Bytes} {dst src size : Nat} {rest : List Nat} :
+    copy (blanked me p) source dst src size rest = blankAction me (copy p source dst src size rest) := by
   unfold copy
   dsimp only
   rw [blank_ite,← blank_advance]
@@ -52,9 +52,9 @@ theorem blank_extra (plain : stores ((image p)[p.cpu.pc]?.getD 0).toNat = false)
   rw [alone,alone',show image (blanked me p) = image p from rfl,show (blanked me p).cpu = p.cpu from rfl]
   generalize ((image p)[p.cpu.pc]?.getD 0).toNat = op at *
   generalize p.cpu.stack = stack
-  by_cases known : op ∈ [0x30,0x31,0x37,0x3b,0x3d,0x3e,0x42,0x47,0x5a,0x5c,0x5d,0x5e]
+  by_cases known : op ∈ [0x30,0x31,0x37,0x3b,0x3d,0x3e,0x42,0x47,0x5a,0x5c,0x5d]
   · simp only [List.mem_cons,List.not_mem_nil,or_false] at known
-    rcases known with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    rcases known with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       rcases stack with _ | ⟨a,_ | ⟨b,_ | ⟨c,stack⟩⟩⟩ <;> first
         | rfl
         | exact absurd plain (by decide)
@@ -142,8 +142,8 @@ private theorem advance_state {cost guard : Nat} {cpu : EVM.Frame} (h : advance 
   · cases h; exact ⟨rfl,rfl⟩
 
 omit [Hash] in
-private theorem copy_state {source : Bytes} {dst src size : Nat} {rest : List Nat} {mem : Bool}
-    (h : copy p source dst src size rest mem = .next q) : q.journal = p.journal ∧ q.env.owner = p.env.owner := by
+private theorem copy_state {source : Bytes} {dst src size : Nat} {rest : List Nat}
+    (h : copy p source dst src size rest = .next q) : q.journal = p.journal ∧ q.env.owner = p.env.owner := by
   unfold copy at h
   dsimp only at h
   split at h

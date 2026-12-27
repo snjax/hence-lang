@@ -110,6 +110,73 @@ theorem W.place_den (wf : ρ.WF) (w : W) : w.den ρ = placeDen ρ w.place % modu
     | _ => exact atom _
   | _ => exact atom _
 
+/-- A word, or what it is the name of. The executor names every product. -/
+def W.unnamed (path : List Fact) : W → W
+  | .var i => (named path i).getD (.var i)
+  | w => w
+
+theorem W.unnamed_den {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) (w : W) : (w.unnamed path).den ρ = w.den ρ := by
+  unfold W.unnamed
+  split
+  · next i =>
+    cases e : named path i with
+    | none => rfl
+    | some x => exact (named_den holds e).symm
+  · rfl
+
+/-- `m` and `x` of a product `m*x`. -/
+def W.scaled : W → Option (Nat × W)
+  | .bin .mul x (.lit m) => some (m % modulus,x)
+  | .bin .mul (.lit m) x => some (m % modulus,x)
+  | _ => none
+
+theorem W.scaled_den {w x : W} {m : Nat} (h : w.scaled = some (m,x)) : w.den ρ = m*x.den ρ % modulus := by
+  unfold W.scaled at h
+  split at h <;> cases h
+  · simp only [W.den,Bin.eval]; rw [Nat.mul_comm]
+  · simp only [W.den,Bin.eval]
+
+/-- `a`, `m` and `x` of a word `a + m*x`. So a code reads the entry `x` of a row. A sum as `x` belongs to several keys. -/
+def W.rowed (path : List Fact) (w : W) : Option (Nat × Nat × W) :=
+  match w.place with
+  | (some r,a) => match (r.unnamed path).scaled with
+    | some (m,x) => match x.unnamed path with
+      | .bin .add _ _ => none
+      | _ => some (a,m,x)
+    | none => none
+  | _ => none
+
+theorem W.rowed_den (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) {w : W} {a m : Nat} {x : W}
+    (h : w.rowed path = some (a,m,x)) (top : a+m*x.den ρ < modulus) : w.den ρ = a+m*x.den ρ := by
+  have at_ := (w.place_den wf).1
+  unfold W.rowed at h
+  split at h
+  · next r b e =>
+    split at h
+    · next n y is =>
+      split at h
+      · cases h
+      · cases h
+        rw [at_,e]
+        simp only [placeDen,rootDen]
+        rw [← W.unnamed_den holds r,W.scaled_den is,Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ a) top),
+          Nat.add_comm,Nat.mod_eq_of_lt top]
+    · cases h
+  · cases h
+
+/-- The places of a row that the path allows: the number of the first entry and how many follow, if there are few. -/
+def W.span (path : List Fact) (x : W) : Option (Nat × List Nat) :=
+  let r := x.range path 8
+  if r.2-r.1 < variety then some (r.1,List.range (r.2-r.1+1)) else none
+
+theorem W.span_has (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) {x : W} {o : Nat} {ks : List Nat} (h : x.span path = some (o,ks)) :
+    ∃ k ∈ ks, x.den ρ = o+k := by
+  have ⟨low,high⟩ := x.range_has wf holds 8
+  unfold W.span at h
+  dsimp only at h
+  split at h <;> cases h
+  exact ⟨x.den ρ-(x.range path 8).1,List.mem_range.mpr (by omega),by omega⟩
+
 /-- A difference in which everything cancels but one word or number. Compilers get a length back this way. -/
 def W.cancel (w : W) : W :=
   match w with
@@ -173,19 +240,6 @@ theorem W.count_den (wf : ρ.WF) (holds : ∀ f ∈ path, f.holds ρ) {w : W} {n
   rw [e] at this
   rw [this.1]
   exact (congrArg (· % modulus) (Nat.zero_add _)).trans (Nat.mod_eq_of_lt this.2)
-
-def W.unnamed (path : List Fact) : W → W
-  | .var i => (named path i).getD (.var i)
-  | w => w
-
-theorem W.unnamed_den (holds : ∀ f ∈ path, f.holds ρ) (w : W) : (w.unnamed path).den ρ = w.den ρ := by
-  unfold W.unnamed
-  split
-  · next i =>
-    cases e : named path i with
-    | none => rfl
-    | some w => exact (named_den holds e).symm
-  · rfl
 
 /-- What a length was rounded up from. The value is more than this less 32. -/
 def W.floor (path : List Fact) (w : W) : Option MemPos :=

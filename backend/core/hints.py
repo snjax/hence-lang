@@ -186,6 +186,11 @@ def cut(routine, b, marks, selector, split=None, found=None, branch=None):
             out.append({"name": p, "at": at})
     # Words that hold nothing useful can differ between incoming paths.
     out += [{"name": f"_{i}", "at": ["stack", i]} for i, x in enumerate(layout) if x is None]
+    # Each PUSH of such a field has a place of its own in the code, so the word on the stack is another one after each path.
+    graven = [(i, routine.source.leaves[x]) for i, x in enumerate(layout) if routine.source.leaves.get(x, ("",))[0] == "hole"
+              and (split or block.loop is not None)]
+    out += [{"name": f"_{i}", "at": ["stack", i]} for i, _ in graven]
+    are = [["=", ["stack", i], list(kind)] for i, kind in graven]
     tested = decided(g, terms, branch, split[1]) if branch and block.loop is None else set()
     out += [{"name": x, "at": ["stack", i]} for i, x in enumerate(layout) if x in tested]
     d = {"id": routine.label(b), "pc": marks[routine.label(b)], "kind": "loop" if block.loop is not None else "join",
@@ -205,7 +210,7 @@ def cut(routine, b, marks, selector, split=None, found=None, branch=None):
     d["stores"] = sorted({i.attrs["family"].split("+")[0] for x in inside for i in g.blocks[x].insts if i.op == "store"})
     d["logs"] = any(i.op == "log" for x in inside for i in g.blocks[x].insts)
     if block.loop is None:
-        d["law"] = statement(routine, b, branch, terms, {v["name"] for v in out} - tested, tested & set(layout), found)
+        d["law"] = are + statement(routine, b, branch, terms, {v["name"] for v in out} - tested, tested & set(layout), found)
         return d, None
     scope = block.loop.get("scope", {})
 
@@ -213,6 +218,8 @@ def cut(routine, b, marks, selector, split=None, found=None, branch=None):
         """Where a word stands at the head, or how it is computed from such words."""
         if isinstance(x, int):
             return x
+        if routine.source.leaves.get(x, ("",))[0] == "hole":
+            return list(routine.source.leaves[x])
         if x in layout:
             return ["stack", layout.index(x)]
         if x in routine.spilled:
@@ -252,8 +259,8 @@ def cut(routine, b, marks, selector, split=None, found=None, branch=None):
             found.update(lost(pick(e)))
         return settle(e)
     loop = {"cut": d["id"]}
-    if "invariant" in block.loop:
-        loop["invariant"] = [read(x) for x in block.loop["invariant"].split(";")]
+    if are or "invariant" in block.loop:
+        loop["invariant"] = are + [read(x) for x in block.loop["invariant"].split(";")] if "invariant" in block.loop else are
     if "limits" in block.loop and RET in routine.params:
         # A loop of the method itself knows them from its path, and repeated facts only delay its proof.
         loop["invariant"] = loop.get("invariant", [])+[read(x) for x in block.loop["limits"].split(";")]
@@ -345,6 +352,8 @@ def statement(routine, b, branch, terms, params, kept, found):
     def place(x, depth=0):
         if isinstance(x, int):
             return x
+        if routine.source.leaves.get(x, ("",))[0] == "hole":
+            return list(routine.source.leaves[x])
         if x in stack:
             return ["split", ["stack", stack.index(x)]]
         if x in routine.spilled:
@@ -467,6 +476,8 @@ def statement(routine, b, branch, terms, params, kept, found):
                 slot = n.attrs["slots"][int(k)]
                 if slot is None:
                     return ["lost", t, [t]]
+                if slot[0] == "hole":
+                    return list(slot)
                 at, shift, bits = slot
                 if isinstance(at, tuple):
                     key, base = at
@@ -474,9 +485,7 @@ def statement(routine, b, branch, terms, params, kept, found):
                     if key[0] not in ("arg", "caller"):
                         return ["lost", t, [t]]
                     at = ["or", list(key), base] if base else list(key)
-                e = ["split", ["store", at]]
-                e = ["shr", shift, e] if shift else e
-                return ["%", e, 1 << bits] if shift+bits < 256 else e
+                return ["split", ["field", at, shift, bits] if bits < 256 else ["store", at]]
             x = n.args[int(k)]
             if x in params:
                 return x
@@ -498,7 +507,7 @@ def statement(routine, b, branch, terms, params, kept, found):
 def entries(places, logical):
     """The Lean layout and the place of every storage family field."""
     layout, index = [], {}
-    for k, p in enumerate(q for q in places.values() if not q.transient):
+    for k, p in enumerate(q for q in places.values() if not q.transient and q.kind != "code"):
         words = len({f.offset for f in p.fields})
         if p.kind == "scalar":
             layout.append({"scalar": [p.base+i for i in range(words)]})
@@ -507,15 +516,29 @@ def entries(places, logical):
         else:
             layout.append({"hashed": p.base, "widths": p.json()["widths"], "fields": words})
         for f in p.fields:
-            index[f.name if logical else f"{p.name}.{f.name}" if f.name else p.name] = {"entry": k, "field": f.offset,
-                                                                 "shift": f.shift, "bits": f.bits}
+            index[f.name if logical else f"{p.name}.{f.name}" if f.name else p.name] = {"entry": k, "field": f.offset, "shift": f.shift}
     hashed = [p for p in places.values() if p.kind == "hashed" and not p.transient]
     fields = max((len({f.offset for f in p.fields}) for p in hashed), default=1)
     return {"entries": layout, "tagBytes": 12 if hashed and hashed[0].joined else 32,
             "fieldBits": (fields-1).bit_length()}, index
 
 
-def describe(program, places, routines, shares, runtime, creation, start, marks, spots, shared):
+def located(e, first):
+    """An annotation with places in the code where it names holes. All places of one hole have the same value."""
+    if isinstance(e, dict):
+        return {k: located(x, first) for k, x in e.items()}
+    if not isinstance(e, (list, tuple)):
+        return e
+    return ["code", *first[e[1]]] if len(e) == 3 and e[0] == "hole" else [located(x, first) for x in e]
+
+
+def named(program, family, field):
+    """The name of a field in the places."""
+    return field if program.logical else f"{family}.{field}" if field else family
+
+
+def describe(program, places, routines, shares, runtime, creation, start, marks, spots, shared, holes=(), first={}):
+    """`first` is one place of each hole by its number, with its width."""
     old = {n: p for n, p in places.items() if n.startswith(upgrade.OLD)}
     places = {n: p for n, p in places.items() if n not in old}
     layout, index = entries(places, program.logical)
@@ -525,9 +548,12 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
     out = {"format": "hence-core-hints/1", "name": program.name, "runtime": digest(runtime),
            "creation": digest(creation) | {"runtimeOffset": start, "argsOffset": start+len(runtime)},
            "layout": layout, "places": index,
-           "families": [p.json() for p in places.values() if not p.transient],
+           "families": [p.json() for p in places.values() if not p.transient and p.kind != "code"],
            "transient": [p.json() for p in places.values() if p.transient],
            "methods": [], "functions": [], "cuts": [], "loops": [], "calls": []}
+    for at, width, (family, field, keys) in holes:
+        # These bytes of the runtime hold this entry of the field. The constructor puts it there.
+        index.setdefault(named(program, family, field), {"code": []})["code"].append([at, width, *keys])
     heads, tops, meets, splits = {}, {}, {}, {}
     branches = {stack: pc for pc, op, _, stack in spots if op == "branch"}
     tags = {m.signature: m.selector for m in program.methods}
@@ -543,7 +569,7 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
             if b in shared_ and r.label(shared_[b][0]) in branches:
                 split = branches[r.label(shared_[b][0])], shared_[b][1]
                 splits[split[0]] = marks[r.label(b)]
-            d, loop = cut(r, b, marks, tag, split, branch=shared_[b][0] if split else None)
+            d, loop = located(cut(r, b, marks, tag, split, branch=shared_[b][0] if split else None), first)
             out["cuts"].append(d)
             meets[d["pc"]] = [v["at"][1] for v in d["vars"] if v["at"][0] == "stack"]
             if loop:
@@ -573,7 +599,7 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
     if program.version:
         out["version"] = program.version
     bounds, idle, rounds, arms = gas.claims(upgrade.mask(runtime) if program.version else runtime, program, heads, tops, meets,
-                              {marks[f"{f}/entry"]: len(r.params)-1 for f, r in shares.items()}, splits, helps)
+                              {marks[f"{f}/entry"]: len(r.params)-1 for f, r in shares.items()}, splits, helps, {at for at, *_ in holes})
     at = {d["id"]: d["pc"] for d in out["cuts"]}
     for d in out["cuts"]:
         if "split" in d:

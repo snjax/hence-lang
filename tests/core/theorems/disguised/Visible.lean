@@ -2,8 +2,8 @@ import Hence.Theory
 open Hence.Core Spec
 hence_import Count from "Count.hence"
 hence_import Pair from "../words/Pair.hence"
-/-! Statements that can mislead a reader, though the report shows what is going on. For the next release. Behind each: what the report shows
-on 874b9ee0a. -/
+/-! Statements that can mislead a reader, though the report shows what is going on. Behind each: what the
+report shows. -/
 
 -- A bound name that is a word of the engine: `∀ … (ether : Address), ether = h.now.coin → h.gain G ether ≤ 0`, and the condition about the token.
 theorem boundEther (h : Life Pair.spec) (G : Group) (ether : Address) (c : ether = h.now.coin) : h.gain G ether ≤ 0 := by subst c; auto_hence

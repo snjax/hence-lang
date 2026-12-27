@@ -42,7 +42,7 @@ import core_tries
 from backend.core import chain, computed
 from backend.core.evm import keccak
 from core_corpus import CORPUS
-from core_expected import RICH, Contract, Expected, Partner, Revert, Solution, Stuck, decoded
+from core_expected import RICH, Contract, Expected, Partner, Revert, Solution, Stuck, decoded, standing
 from core_mutants import encoded
 
 # Files without a contract that can be called, sources that the reader or the compiler refuses, and Safes, whose created
@@ -55,7 +55,10 @@ LEFT_OUT = {f"{x}.hence" for x in (
     "tests/core/unseen/third/Council", "tests/core/unseen/third/Safes", "tests/core/unseen/causes/CreatedAtOnce",
     "tests/core/unseen/causes/FeeOnQuotient")}
 # Methods without an example in sources that cannot say so in their first line.
-UNCALLED = {}
+UNCALLED = {
+    # A vote has to pass and its delay has to end first. With other contracts at the start the search finds this call. Such a
+    # search is planned, and then this line has to go.
+    "tests/core/unseen/third/Governor.hence": {"execute(uint256)"}}
 # Calls written by hand, for methods that can succeed although the search of Lean finds no call. They run and are compared like
 # its own ones, and an entry has to go as soon as the search finds a call. A report does not show them.
 NAMED = {}
@@ -300,7 +303,7 @@ def replay(node, report, first, second=None, parts=()):
             taken += said.taken - before
             found = client.differences(receipt, said)
             # What stands at the address of every contract. An upgrade leaves the first version there.
-            codes = {a: first.runtime if a == me else images[c.spec["name"]] for a, c in said.at.items() if isinstance(c, Contract)}
+            codes = {a: standing(c, first.runtime if a == me else images[c.spec["name"]]) for a, c in said.at.items() if isinstance(c, Contract)}
             there = node.many([("eth_getCode", chain.address(a), "latest") for a in codes])
             found += [f"code of {a:#x} is another one" for (a, code), x in zip(codes.items(), there) if x != "0x" + code.hex()]
             wrong.extend(f"{goal}: {name}: {what}" for what in found)
@@ -330,6 +333,8 @@ def replay(node, report, first, second=None, parts=()):
                     more = back and back["pays"]
                     asked = back and version.inputs(back, back["method"], me)
                     install(others, partner(mine(answer), back and (asked[0], more), replies, later, width))
+                    if more:        # what it adds to the ether that it got
+                        node.many([("anvil_setBalance", chain.address(n), hex(RICH)) for n in others])
                     partners = {a: Partner(mine(answer), back and (name_of(back["method"]), asked[1], more),
                                            [(int.from_bytes(k, "big"), n) for k, n in replies],
                                            later and (*(int.from_bytes(k, "big") for k in later[:2]), later[2]), width) for a in others}
@@ -349,10 +354,13 @@ def replay(node, report, first, second=None, parts=()):
     return ran, wrong, taken
 
 
-def searched(source, others):
+def searched(source, others, packing=False):
     """The report of a contract that is only compiled, as far as the replay needs it, and its versions. The search is the
-    one of the certificate, and so is the bound of the creation. The other bounds are the ones that the certificate proves."""
-    parts = core_tries.family(source, others)
+    one of the certificate, and so is the bound of the creation. The other bounds are the ones that the certificate proves.
+    None if fields should share a slot and none does."""
+    parts = core_tries.family(source, others, packing)
+    if packing and not any(p.get("shift") for part in parts for p in part.hints["places"].values()):
+        return None
     found = core_tries.search(parts)
     if found is None:
         raise SystemExit(f"{source.stem}: no successful creation")
@@ -370,11 +378,12 @@ def version(path, creation, runtime, hints):
 def placed(spec, hints):
     """A specification with the places of its fields, which only the hints know."""
     there = {f["name"] for where in ("families", "transient") for d in hints[where] for f in d["fields"]}
-    # A field without a slot shows only in what the methods return. An invariant has to say what it is.
+    there |= {name for name, p in hints["places"].items() if "code" in p}
+    # A field without a place shows only in what the methods return. An invariant has to say what it is.
     gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"} - there
     if unknown := gone - {name for name, *_ in computed.candidates(spec, {})}:
         raise SystemExit(f"{spec['name']} has no slot for {', '.join(sorted(unknown))}, and no invariant determines it")
-    return spec | {"families": hints["families"], "gone": gone}
+    return spec | {"families": hints["families"], "gone": gone, "hints": hints}
 
 
 def specified(path):
@@ -437,7 +446,7 @@ def changed(source, part):
             other = Path(tmp) / source.name
             other.write_text(text.replace(old, new))
             spec = specified(other)
-        yield kind, new, replace(part, spec=spec | {k: part.spec[k] for k in ("families", "gone")})
+        yield kind, new, replace(part, spec=spec | {k: part.spec[k] for k in ("families", "gone", "hints")})
 
 
 @dataclass
@@ -456,6 +465,7 @@ class Result:
     refused: int = 0
     inside: int = 0
     floored: int = 0
+    shared: int = 0         # 1 if the layout with shared slots was played too
     seconds: float = 0
 
 
@@ -520,7 +530,20 @@ def play(source, prove, count):
     options = mark[3].split() if mark and mark[3] else ()
     others = callees(source)
     replaces = re.search(r"\bupgrade from \w+", source.read_text())
-    report, parts = certified(source, options) if prove or replaces else searched(source, others)
+    if prove or replaces:
+        return judged(source, mark, *certified(source, options), count)
+    result = judged(source, mark, *searched(source, others), count)
+    # The driver keeps this layout wherever its proof succeeds, so its code runs as well.
+    if not result.wrong and (shared := searched(source, others, True)):
+        more = judged(source, mark, *shared, count)
+        for name in "calls", "taken", "altered", "unseen", "endless", "refused", "inside", "floored":
+            setattr(result, name, getattr(result, name) + getattr(more, name))
+        result.wrong, result.shared = [f"where fields share a slot: {x}" for x in more.wrong], 1
+    return result
+
+
+def judged(source, mark, report, parts, count):
+    """What the examples of this report show about the images in PARTS."""
     first, second = (next(p for p in parts if p.spec["name"] == report["upgrade"]["from"]), parts[0]) if report["upgrade"] else (parts[0], None)
     named, spare = NAMED.get(os.path.relpath(source, ROOT), {}), []
     for m in report["methods"]:
@@ -596,6 +619,7 @@ def main():
     bad = sum(len(r.wrong) for r in done)
     print(f"{len(done)} contracts and worlds, {count('calls')} calls with the promised gas, {count('refused')} refused, {bad} wrong; "
           f"{count('altered')} altered images noticed, and {count('unseen')} changes that alter no example"
+          + f"; {count('shared')} contracts also with fields that share a slot"
           + (f"; {n} changes are not judged, because the interpreter does not finish with them" if (n := count("endless")) else "")
           + (f"; {n} values of the state are those of the chain, judged by the rules" if (n := count("taken")) else "")
           + (f"; this Anvil charges the calldata price of Prague, for {n} calls more than was promised, so there the single steps were counted"

@@ -1,0 +1,31 @@
+// VERIFIED
+// Swaps between three tokens that the constructor names. The tokens stand in the code, and the prover reads `token[i]`
+// as one word there and not as a case for each coin. A gift names its token, so this address stands in the code a second time,
+// in 20 bytes and not in 32, and the prover has to see that both are the argument of the constructor.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract OneOfThree {
+  enum Coin { a, b, c }
+  endpoint Token using ERC20
+  state token: Token[Coin]
+  state paid: UInt[Coin]
+  invariant each k in Coin { paid[k] <= 10^30 }
+  constructor(tokens: Token[Coin]) { token = tokens }
+  external swap(i: Coin, j: Coin, dx: UInt, dy: UInt) {
+    require i != j && paid[i] + dx <= 10^30
+    receive dx of token[i]
+    pay dy of token[j]
+    paid[i] += dx
+  }
+  external give(dx: UInt) {
+    require paid[b] + dx <= 10^30
+    receive dx of token[b]
+    paid[b] += dx
+  }
+  abi {
+    view coins = token, sums = paid
+  }
+}

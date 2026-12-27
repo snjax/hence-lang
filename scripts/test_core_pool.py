@@ -4,6 +4,10 @@
 The pools trade real Token contracts. Every transaction runs in
 the specification interpreter, the IR interpreter and on Anvil. Trades that
 fail after the first transfer must leave no trace.
+
+The code is the one that `hence build` writes with the options of the proof, see
+core_unproved.py. The three-coin pool runs a second time with the other layout of its
+storage. With --packages the run stops if this is not the code of the verified packages there.
 """
 import argparse
 import json
@@ -15,6 +19,8 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"scripts"), str(ROOT/"tests/core/spec")]
+import core
+import core_unproved
 import simulate
 from simulate import Revert
 import test_core_stock as single
@@ -129,20 +135,23 @@ class Worlds:
             f"{m.split('.')[1]} {sum(xs)//len(xs):,}" for m in methods if (xs := self.gas.get(m))) + f"; {self.pair.claimed} calls with exactly the promised gas")
 
 
-def build(path, library=None):
+PACKAGES = core_unproved.Packages()
+
+
+def build(path, callees=(), **other):
+    """The contract with the options of its proof. OTHER replaces some of them."""
+    out, _, chosen = PACKAGES.build(ROOT/path, [ROOT/p for p in callees], **other)
     spec = single.export(ROOT/path)
-    program, notes = stock.lower(spec)
-    out = codegen.compile(program, codegen.Options(packing=False), library=library)
-    print(f"{spec['name']}: {len(out.runtime):,} B")
+    shown = [f"--clock {chosen['clock']}"]*bool(chosen["clock"])+["--apart"]*chosen["apart"]+["fields share a slot"]*core_unproved.shares(out)
+    print(f"{spec['name']}: {len(out.runtime):,} B, sha256 {core_unproved.digest(out.runtime)[:16]}{''.join(', '+x for x in shown)}")
     return spec, out
 
 
 def apart(w, sender, spec):
     """The same contract with its shared mathematics in a library, which is deployed first."""
-    options = codegen.Options(packing=False)
+    source, = (p for p in core_unproved.CASES if p.stem == spec["name"])
     nonce = int(w.node.rpc("eth_getTransactionCount", chain.address(sender), "latest"), 16)
-    program, _ = stock.lower(spec)
-    out, other, _ = placement.compile(program, interp.create_address(sender, nonce), options)
+    out, other, _ = PACKAGES.build(source, address=interp.create_address(sender, nonce))
     w.place(sender, other)
     print(f"{spec['name']}: {len(out.runtime):,} B with a library of {len(other.runtime):,} B")
     return spec, out
@@ -284,6 +293,44 @@ def pool3(node, token, pool, shares, calls, scales=(10**18, 10**24, 10**28, 10**
             print("  no trade pays, the failing transfer is not exercised here")
 
 
+def withdrawals(node, token, pool, shares, calls, scales=(10**18, 10**24, 10**28, 10**14)):
+    """Shares of uneven reserves. Whoever burns them gets each coin rounded down, and asking one unit more of any coin fails."""
+    seen, unit = {"all coins": 0, "every share rounded": 0, "one unit too much": [0, 0, 0]}, [1, 10**12, 10**12]
+    for seed, scale in enumerate(scales):
+        rng, w, first = random.Random(1000+seed), Worlds(node, PEOPLE), PEOPLE[0]
+        coins = [w.deploy(first, *token, 10**40) for _ in range(3)]
+        s = w.deploy(first, *shares, single.counted(b"Three"), single.counted(b"3"), 18, 0)
+        a = w.deploy(first, *pool, first, *coins, s, rng.choice([85, 2000]), 4*10**6, 5*10**9)
+        assert w.call(first, s, "set_minter", a)
+        for c in coins:
+            for p in PEOPLE[1:]:
+                w.call(first, c, "transfer", p, 10**33)
+            for p in PEOPLE:
+                w.call(p, c, "approve", a, MAX)
+        size = lambda k: max(1, rng.randrange(scale//7, scale)//unit[k])
+        held = lambda: [w.ref.at[a].state.get(("reserve", (k,)), 0) for k in range(3)]
+        assert w.call(first, a, "add_liquidity", *map(size, range(3)), 0)
+        for _ in range(calls):
+            who, (i, j) = rng.choice(PEOPLE), rng.sample(range(3), 2)
+            w.call(who, a, "exchange", i, j, size(i)//9+1, 0)
+            w.call(who, a, "add_liquidity", *(size(k)//5+1 for k in range(3)), 0)
+            units = {k: v for (name, k), v in w.ref.at[s].state.items() if name == "Provider.units"}
+            own, supply, before = units.get((who,), 0), sum(units.values()), held()
+            burn = min(own, max(1, rng.randrange(own+1)//rng.choice([1, 3, 1000])))
+            if not burn:
+                continue
+            due = [x*burn//supply for x in before]
+            for k in rng.sample(range(3), 3):
+                assert not w.call(who, a, "remove_liquidity", burn, *(x+(n == k) for n, x in enumerate(due))), f"one unit more of coin {k} is paid"
+                seen["one unit too much"][k] += 1
+            assert w.call(who, a, "remove_liquidity", burn, *due), "a share of the reserves is refused"
+            assert [x-y for x, y in zip(before, held())] == due, "another share leaves the pool"
+            seen["all coins"] += all(due)
+            seen["every share rounded"] += all(x*burn % supply for x in before)
+    assert seen["all coins"] and seen["every share rounded"], f"these withdrawals show too little: {seen}"
+    print(f"  withdrawals at the exact limit: {seen}")
+
+
 def market(node, token, pool, factory, calls):
     """Markets created by their factory. Routes pass through two of them."""
     people, done = PEOPLE, set()
@@ -298,7 +345,11 @@ def market(node, token, pool, factory, calls):
             a = w.child(f, *pool)
             assert w.call(people[1], f, "createExchange", c), "the factory fails"
             assert int.from_bytes(w.reply, "big") == a
-            assert w.node.rpc("eth_getCode", chain.address(a), "latest") == "0x"+pool[1].runtime.hex()
+            code = bytearray.fromhex(w.node.rpc("eth_getCode", chain.address(a), "latest")[2:])
+            for field, at, n, _ in core.engraved(pool[1].hints, len(pool[1].runtime)):
+                assert int.from_bytes(code[at:at+n]) == {"token": c, "factory": f}[field], f"the child has another {field} in its code"
+                code[at:at+n] = bytes(n)
+            assert code == pool[1].runtime
             pools.append(a)
         assert not w.call(people[1], f, "createExchange", coins[0]), "a second market for one token"
         assert not w.call(people[1], f, "createExchange", 0)
@@ -606,21 +657,31 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("tests", nargs="*", default=["exchange", "pool", "library", "market", "lend", "rounds", "answers"])
     ap.add_argument("--calls", type=int, default=150)
+    ap.add_argument("--packages", type=Path, metavar="FOLDER", help="verified packages. Whichever contract is among them has to have the code there")
     a = ap.parse_args()
+    global PACKAGES
+    PACKAGES = core_unproved.Packages(a.packages)
     start = time.time()
     token = build("examples/fixed/Token.hence")
     with chain.anvil() as node:
         if "exchange" in a.tests:
             exchange(node, token, build("examples/core/Exchange.hence"))
         if "pool" in a.tests:
-            pool3(node, token, build("examples/core/ThreePool.hence"), build("examples/core/CurveLP.hence"), a.calls)
+            shares, pool = build("examples/core/CurveLP.hence"), build("examples/core/ThreePool.hence")
+            pool3(node, token, pool, shares, a.calls)
+            withdrawals(node, token, pool, shares, 6)
+            # The proof is about one of the two layouts. The other one is code of this compiler too.
+            other = build("examples/core/ThreePool.hence", apart=core_unproved.shares(pool[1]))
+            assert core_unproved.shares(other[1]) != core_unproved.shares(pool[1]), "both builds have the same layout, so the second shows nothing"
+            pool3(node, token, other, shares, a.calls, (10**24, 10**14))
+            withdrawals(node, token, other, shares, 6, (10**18, 10**28))
         if "library" in a.tests:
             pots(node, build("examples/core/Pot.hence"), a.calls)
             pool3(node, token, build("examples/core/ThreePool.hence"), build("examples/core/CurveLP.hence"), a.calls,
                   (10**18,), separate=True)
         if "market" in a.tests:
             pool = build("examples/core/uniswap/Exchange.hence")
-            factory = build("examples/core/uniswap/Factory.hence", library={"Exchange": pool[1]})
+            factory = build("examples/core/uniswap/Factory.hence", ["examples/core/uniswap/Exchange.hence"])
             market(node, token, pool, factory, a.calls)
         if "answers" in a.tests:
             answers(node, build("tests/core/Peers.hence"))
@@ -630,7 +691,9 @@ def main():
         if "lend" in a.tests:
             lend(node, *map(build, ("tests/core/spec/Vault.hence", "tests/core/spec/Client.hence", "tests/core/Thief.hence",
                                     "examples/core/Exchange.hence")), a.calls)
-    print(f"all three worlds agree; {time.time()-start:.0f} s")
+    if a.packages and not PACKAGES.same:
+        raise SystemExit(f"none of these contracts is in {a.packages}")
+    print(f"all three worlds agree; {time.time()-start:.0f} s"+(f"; the proved code of {', '.join(sorted(PACKAGES.same))}" if a.packages else ""))
 
 
 if __name__ == "__main__":

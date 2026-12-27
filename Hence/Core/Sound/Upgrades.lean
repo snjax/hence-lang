@@ -129,9 +129,10 @@ theorem at_next {P : Package} {V : Bytes} {Link : State → State → Prop} {Tim
   at_.later ((ite_eq_left rfl : (install me V k).ledger.code me = V).trans
     (ite_eq_left rfl : (install me V j).ledger.code me = V).symm) link.storage link.transient
 
-theorem at_whole {P : Package} {R : Bytes} (at_ : ({P with runtime := R} : Package).At asked (account me j) (.idle s)) :
+theorem at_whole {P : Package} {R : Bytes} (none_ : P.holes = []) (at_ : ({P with runtime := R} : Package).At asked (account me j) (.idle s)) :
     j.ledger.code me = R ∧ P.At asked (account me (install me P.runtime j)) (.idle s) :=
-  ⟨at_.code,ite_eq_left rfl,at_.words,at_.brief,at_.quiet,at_.keyed,at_.phase⟩
+  ⟨(Package.image_iff (P := {P with runtime := R}) none_).mp at_.code,(Package.image_iff none_).mpr (ite_eq_left rfl),
+    fun _ _ => Package.fixed_none none_ _ _,at_.words,at_.brief,at_.quiet,at_.keyed,at_.phase⟩
 
 end Sound
 
@@ -145,7 +146,7 @@ theorem Replaceable.Certificate.guarantee {B : Replaceable} {init : Bytes} {need
     | first s => exact (cert.checked.waits own native sane funds known safe at_ none_).2
     | left x c => trivial
   · intro H asked me j s time at_
-    have ⟨code,at_⟩ := at_whole at_
+    have ⟨code,at_⟩ := at_whole cert.checked.fronts.filled at_
     exact ⟨code,time,at_⟩
   · intro H asked me j k s at_ link
     cases s with
@@ -166,7 +167,7 @@ theorem Succession.Certificate.guarantee {C : Succession} {init : Bytes} {need :
       rw [none_] at ran; cases ran
     | astray x c => trivial
   · intro H asked me j s time at_
-    have ⟨code,at_⟩ := at_whole at_
+    have ⟨code,at_⟩ := at_whole h.base.fronts.filled at_
     exact ⟨code,time,at_⟩
   · intro H asked me j k s at_ link
     cases s with

@@ -1,0 +1,61 @@
+// VERIFIED
+// Nobody asks for `total` or `bought`, and the sums give their values, so neither has a slot. The entries cover every debit.
+contract Coffer {
+  entity Owner(who: address) {
+    coins: uint256
+    tips: uint256
+  }
+  state total, bought: UInt
+  state given: uint256
+  invariant sum(Owner.coins) == total
+  invariant sum(Owner.tips) == bought + given
+  constructor(amount: UInt) {
+    Owner(caller).coins = amount
+    total = amount
+  }
+  external put(owner: Owner, amount: UInt) {
+    owner.coins += amount
+    total += amount
+  }
+  external take(amount: UInt) {
+    let me = Owner(caller)
+    me.coins -= amount
+    total -= amount
+  }
+  external close() {
+    let me = Owner(caller)
+    me.coins = 0
+    total -= me.coins
+  }
+  external both(other: Owner) {
+    let me = Owner(caller)
+    require me != other
+    me.coins = 0
+    other.coins = 0
+    total -= me.coins + other.coins
+  }
+  external move(to: Owner, amount: UInt) {
+    let me = Owner(caller)
+    if amount > 0 {
+      me.coins -= amount
+      to.coins += amount
+    }
+  }
+  external some(amount: UInt) {
+    let me = Owner(caller)
+    if amount <= me.coins {
+      me.coins -= amount
+      total -= amount
+    }
+  }
+  external buy(to: Owner, amount: UInt) {
+    to.tips += amount
+    bought += amount
+  }
+  external give(to: Owner, amount: UInt) {
+    to.tips += amount
+    given += amount
+  }
+  external view coinsOf(owner: Owner) = owner.coins
+  external view allGiven() = given
+}

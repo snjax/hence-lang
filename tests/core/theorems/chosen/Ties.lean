@@ -58,3 +58,12 @@ theorem fix_const (h : Life Switch.spec) (G : Group) : h.now.later = 0 → Le h 
 theorem fix_other_var (h : Life Switch.spec) (G : Group) (t u : Address) (_ : u = h.now.later) (_ : t ≠ ether) : Le h G t := Int.le_refl _
 theorem fix_same_life (h : Twins) (G : Group) (x : Life Switch.spec) (_ : x = h.one) : Le h.one G x.me := Int.le_refl _
 theorem fix_after (h : Life Switch.spec) (G : Group) (n : Nat) (_ : n = h.calls.length) : h.gainAfter n G ether ≤ h.gainAfter n G ether := Int.le_refl _
+/-! The whole state goes to a word that picks the token. The state at the start never changes, the one now does. -/
+def picked : Switch.State → Address | ⟨a,b,later⟩ => if later = 0 then a else b
+theorem by_now_picked (h : Life Switch.spec) (G : Group) : Le h G (picked h.now) := Int.le_refl _
+theorem fix_start_picked (h : Life Switch.spec) (G : Group) : Le h G (picked h.start) := Int.le_refl _
+opaque read : Switch.State → Address
+theorem by_now_read (h : Life Switch.spec) (G : Group) : Le h G (read h.now) := Int.le_refl _
+theorem fix_start_read (h : Life Switch.spec) (G : Group) : Le h G (read h.start) := Int.le_refl _
+theorem by_start_whose (h : Twins) (G : Group) : ∃ x : Life Switch.spec, x = (if h.one.now.later = 0 then h.one else h.two) ∧ Le h.one G (read x.start) :=
+  ⟨_,rfl,Int.le_refl _⟩

@@ -1,0 +1,21 @@
+// VERIFIED
+// Each record has a buyer, a price and a flag in one word of the storage.
+contract Ticket {
+  entity Seat(id: UInt) { buyer: address  price: uint64  used: bool }
+
+  external buy(id: UInt, price: uint64) {
+    require Seat(id).buyer == zero
+    Seat(id).buyer = caller
+    Seat(id).price = price
+  }
+
+  external give(id: UInt, to: address) {
+    require Seat(id).buyer == caller && !Seat(id).used && to != zero
+    Seat(id).buyer = to
+  }
+
+  external use(id: UInt) {
+    require Seat(id).buyer == caller && !Seat(id).used
+    Seat(id).used = true
+  }
+}

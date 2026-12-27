@@ -5,7 +5,7 @@ import Hence.Core.Sound.Local
 A creation transaction, and a creation by foreign code, runs the initcode on the full machine. If the
 initcode makes no calls and creates nothing, it changes only the new account, whatever else it reads.
 `Exec.alone` checks this by computation. Unlike `Exec.isolated` it allows the block time, the own
-address, balances and MCOPY. A contract that one of ours creates needs `Exec.isolated` as well,
+address and balances. A contract that one of ours creates needs `Exec.isolated` as well,
 because the machine runs such a constructor on the small interpreter. -/
 namespace Hence.Core
 open EVM (Bytes Hash modulus)

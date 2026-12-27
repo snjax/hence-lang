@@ -3148,6 +3148,8 @@ A view cannot lower anything, so it is no exception.
 
 A `UInt` has no upper limit, but a word of the storage has one. The report shows calls that go beyond it. With the type `uint256` a change above the limit reverts. If the protocol has a limit of its own, declare it as an invariant and require it where the field grows, as in the next message. See [`uint256` or `UInt`](reference/state.md#fields).
 
+The total of a `sum` needs no slot and no limit if only the rule reads it. If something else does, the message names the line: `Without a slot it could have any size, but in line 8 all() needs its value`. If the compiler finds no such calls, the open proof names it in the same way: `line 8: all() needs the value of total, so total has a slot`.
+
 ```diff
   contract A {
 -   state total: UInt
@@ -3690,6 +3692,7 @@ These messages come from large or unusual sources, so they have no small one her
 | `upgrades do not support … yet: in this storage the first key of every table is an address or shorter, and … is longer` | The tables of the old version all begin with an address or a small key. Give the new one such a key too |
 | `the compiler itself fails` | This is a mistake in Hence and not in your source. [Report it](troubleshooting.md#report-a-problem) with the source |
 | `internal error, the specification is not well formed` | The same |
+| `the length of the creation code does not settle` | The same |
 
 ## The report of a proof
 
@@ -3723,7 +3726,8 @@ The source is accepted, and the proof about the bytecode has an open condition. 
 | `… is a folder, and the source is one file` | The first argument is a source, and the second one a package |
 | `no such package: …` | `build` makes a package, and `verify` checks one that exists |
 | `… is a file, and a package is a folder` | The first argument is a source, and the second one a package |
-| `… exists` | `build` never overwrites. Choose a new path |
+| `… exists, and a build never overwrites anything. Choose a new folder, for example …` | A package is evidence, so the old one stays. Take the folder that the message names, or remove the old one yourself |
+| `examples exists here, and it stays as it is. Run the command in another folder for fresh ones` | `hence examples` never overwrites your copy, since you could have changed it |
 | `… exists now, although it did not when this build began. It stays as it is` | Another build was faster. Choose a new path |
 | `the package was built from a different source` | Even a space counts. Verify with the `source.hence` of the package, or build again |
 | `the package lacks …` | A file is missing. Copy the whole folder |
@@ -3736,6 +3740,7 @@ The source is accepted, and the proof about the bytecode has an open condition. 
 | `the code is shorter than its prologue` | `runtime.hex` was changed after the build |
 | `this package was made by Hence 0.1.0-alpha.3 or an older version. Build it again from its source` | The form of the packages has changed since |
 | `the theorem is about a different package` | The certificate has other hashes than the files. This is a fault of Hence, so [report it](troubleshooting.md#report-a-problem) |
+| `the theorem has other fields in the code than the package` | The same for the [fields that stand in the code](cli.md#fields-in-the-code) |
 
 ### Several contracts
 
@@ -3762,6 +3767,7 @@ The source is accepted, and the proof about the bytecode has an open condition. 
 | `the example has a number that is too large for its place` | An argument of `--example` does not fit its type |
 | `--library is for build, the package keeps it` | `verify` reads the address from the package |
 | `--example is for build, the package keeps it` | `verify` reads the example from the package |
+| `--apart is for build, the package keeps it` | The places of the fields are in `hints.json`, and `verify` reads them there |
 | `--runs is a positive number for build` | How many calls you expect. A small number gives short code, and a large one cheap calls |
 | `--jobs is a number from 1 to 64` | How many paths of a method are proved at the same time |
 | `--memory is a number of gigabytes from 3 on` | The engine alone takes 2 |

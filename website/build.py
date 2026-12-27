@@ -170,7 +170,9 @@ class Document:
         # The marks between which bench/core_packages.py writes. HTML in the text would be shown as it is.
         source = re.sub(r"<!-- /?gas-table -->\n", "", source)
         # What an example needs for its check, see scripts/test_core_docs.py.
-        source = re.sub(r"^[ \t]*<!-- (?:around:|sh:|case:|hence ).*?-->\n", "", source, flags=re.M | re.S)
+        source = re.sub(r"^[ \t]*<!-- (?:around:|sh:|case:|in one folder:|hence ).*?-->\n", "", source, flags=re.M | re.S)
+        if note := re.search(r"<!--[^\n]*", source):
+            raise ValueError(f"The site would show this comment of {file} to every reader: {note[0]}")
         self.tokens = MD.parse(source)
         self.ids, self.toc, self.links, self.parts = set(), [], [], []
         self.title = self.description = ""

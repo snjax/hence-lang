@@ -32,6 +32,66 @@ def reasons(rows):
             yield f"  {place(r)}: {r['condition']}" if r["line"] else f"  {r['condition']}"
 
 
+def left(methods, reason):
+    """Where the proof stayed open, and whether one path asked too many hard questions."""
+    most = reason.get("questions")
+    return (", ".join(methods) or "not in a method") + f". One path asks {most} hard questions" * bool(most)
+
+
+def lengthy(storage):
+    """Why the fields have slots where the code would be too long for the chain without them."""
+    long = storage.get("long", {})
+    if fields := long.get("fields"):
+        more = f" and {len(fields) - 8:,} more" if len(fields) > 8 else ""
+        yield (f"Only the constructor could write {', '.join(fields[:8])}{more}, and still they have slots. With them in the code the contract "
+               "would be too long for the chain.")
+    if long.get("apart"):
+        yield "Each field has a slot of its own. Where fields share a slot, the contract would be too long for the chain."
+
+
+def slots(found):
+    """Which fields share a storage slot, or why none does although the compiler can do that. The same for the fields in the code."""
+    storage = found["storage"]
+    if storage.get("shared"):
+        yield f"Fields that share a slot: {'; '.join(map(', '.join, storage['shared']))}."
+    if found["upgradeable"] or found["upgrade"]:
+        yield "Each field has a slot of its own, since an upgrade cannot take over shared slots yet."
+    elif storage.get("asked"):
+        yield "Each field has a slot of its own, because the build was told so with --apart."
+    elif "apart" in storage:
+        parted = storage.get("parted", {})
+        fields = "; ".join(map(", ".join, parted.get("fields", ())))
+        yield f"Each field has a slot of its own. Where fields share a slot{fields and f' ({fields})'}, a proof stays open: {left(storage['apart'], parted)}."
+    yield from lengthy(storage)
+    if stored := storage.get("stored"):
+        yield (f"Only the constructor writes {', '.join(stored['fields'])}, and still they have slots. Where they stand in the code, "
+               f"a proof stays open: {left(stored['methods'], stored)}.")
+
+
+def closer(row):
+    """Fields that a limit such as `x <= 2^128` keeps apart, because 2^128 itself needs one more bit."""
+    both = lambda xs: " and ".join([", ".join(xs[:-1])] * (len(xs) > 1) + xs[-1:])
+    powers = {}
+    for x in row["limits"]:
+        powers.setdefault(x["power"], []).append(place(x))
+    limits = [f"2^{n} in {both(list(dict.fromkeys(at)))} takes {n+1} bits" for n, at in powers.items()]
+    yield f"The limit {both(limits)}. With < in place of <=, {', and '.join(map(both, row['slots']))} would fit one slot{' each' * (len(row['slots']) > 1)}."
+    yield "That is only a hint, because the contract would refuse this one value more. A `require` that keeps the limit has to change too."
+
+
+def engraved(found):
+    """The fields that the constructor writes into the code, and where the code on the chain differs from the file."""
+    at = {}
+    for x in found["places"]:
+        at.setdefault((x["field"], x["contract"], x["length"]), []).append(str(x["start"]))
+    yield "The code on the chain has their values where runtime.hex has zeros or ends, so it is not that file and has another hash."
+    for (field, contract, n), starts in at.items():
+        yield f"{field} of {contract}: {n} byte{'s' * (n > 1)} at {', '.join(starts[:8])}{f' and {len(starts)-8} more places' * (len(starts) > 8)}"
+    if names := found.get("untried"):
+        yield (f"The code may get shorter if it reads {', '.join(names)} from one place. Trying this takes long for a contract of this size, "
+               "so only hence build --runs N does it.")
+
+
 def report(found, package):
     """The lines about a verified package."""
     yield f"Verified  {package}"
@@ -93,8 +153,10 @@ def report(found, package):
         yield from item("Assumptions about other contracts",
                         *(f"{p['assumption']}, {place(p)}: {p['condition']}" for p in found["premises"]))
     if found["computed"]:
-        yield from item("Fields without a storage slot, each computed from an invariant",
+        yield from item("Fields without a storage slot, because an invariant gives their value",
                         *(f"{c['table']} of {c['contract']}, {place(c)}: {c['condition']}" for c in found["computed"]))
+    if found.get("engraved"):
+        yield from item("Fields that the constructor writes into the code", *engraved(found["engraved"]))
     for row in found.get("unobserved", []):
         yield from item(f"Stored {'only for an invariant' if row['rules'] else 'without a use'}: {row['table']}", *core_unobserved.sentences(row))
     if found["deployment"]:
@@ -108,7 +170,9 @@ def report(found, package):
     yield from item("Storage", "The theorem says nothing once two table entries share a slot. If Keccak-256 behaves like a random function, the probability of",
                     f"that is at most {found['storage']['bound']}.",
                     "hashes counts what others ever compute. gas adds up what all calls of the contracts of this certificate use, and the gas",
-                    "limits of their creations.")
+                    "limits of their creations.",
+                    *slots(found),
+                    *(line for row in found["storage"].get("closer", ()) for line in closer(row)))
     yield from item("Accepted without a proof in the kernel of Lean",
                     f"{len(found['solvers'])} answers of Z3 or cvc5 and {len(found['native'])} results of compiled Lean code. --json names them.",
                     *["The engine ran as machine code, made by the C compiler that ships with Lean. --tactics interpreted does without it."] * (found["tactics"] == "compiled"))
@@ -138,9 +202,11 @@ def meaning(o):
             yield "The search tried some facts on samples only, so check these numbers before you rely on them"
 
 
-def rejection(exc):
-    """The lines about a source or a package that was not accepted."""
+def rejection(exc, proof=True):
+    """The lines about a source or a package that was not accepted. Numbers that break a rule say more than what was open in the proof, so
+    without `proof` they stand alone. Without such numbers the open condition is all that there is, and it stays."""
     yield f"Rejected  {exc.reason}"
+    less = False
     for o in exc.open:
         line = ", ".join(filter(None, [o.get("file"), f"line {o['line']}" if o.get("line") else ""]))
         where = [o.get("contract"), o.get("method"), None if o["goal"].startswith(f"{line}: ") else line, o.get("path")]
@@ -149,13 +215,20 @@ def rejection(exc):
         said = [*meaning(o)]
         yield from (f"    {x}" for x in said)
         yield from (f"    {x}" for x in o.get("hint", "").splitlines())
-        if said:
-            yield "    This is open in the proof:"
-        yield from (f"    {x}" for x in o["goal"].splitlines())
         known = o.get("assumptions") or []
-        if known:
+        fields = o.get("unknown", ())
+        shown = not proof and bool(o.get("example") or fields and all(u["values"] for u in fields))
+        less |= shown
+        # If no rule and no field is named, only the condition itself says what the source demands.
+        if not shown or not (o.get("invariants") or fields):
+            if said:
+                yield "    This is open in the proof:"
+            yield from (f"    {x}" for x in o["goal"].splitlines())
+        if known and not shown:
             yield "    although this is known" + (f", and {len(known)-KNOWN} facts more that --json shows" if len(known) > KNOWN else "")
             yield from (f"      {x}" for x in known[-KNOWN:])
+    if less:
+        yield "What was open in the proof is left out where an example shows the fault. --show-proof prints it in the words of Lean, and --json has all of it"
 
 
 def explained(source):

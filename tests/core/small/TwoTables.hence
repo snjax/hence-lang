@@ -1,0 +1,20 @@
+// REFUSED condition
+// Two totals of two tables need not be equal. `add` breaks the first rule, and only somebody who takes them for equal overlooks it.
+contract TwoTables {
+  relation part(address): uint256
+  relation rest(address): uint256
+  state a, b: uint256
+  invariant sum(part) == a
+  invariant sum(rest) == b
+
+  constructor() {
+    part(caller) = 1
+    a = 1
+  }
+
+  external add() {
+    require a == 1
+    part(caller) += b
+    a += 1
+  }
+}

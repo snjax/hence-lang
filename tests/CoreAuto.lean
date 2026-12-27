@@ -4,10 +4,10 @@ import Hence.Theory
 invariant. -/
 open Hence.Core
 
-hence_import Pool from "core/theorems/ProductPool.hence"
-hence_import WithFee from "core/theorems/ProductPoolWithFee.hence"
-hence_import RoundedUp from "core/theorems/ProductPoolRoundedUp.hence"
-hence_import Bare from "core/theorems/ProductPoolBare.hence"
+hence_import ProductPool as Pool from "core/theorems/ProductPool.hence"
+hence_import ProductPoolWithFee as WithFee from "core/theorems/ProductPoolWithFee.hence"
+hence_import ProductPoolRoundedUp as RoundedUp from "core/theorems/ProductPoolRoundedUp.hence"
+hence_import ProductPoolBare as Bare from "core/theorems/ProductPoolBare.hence"
 
 /-- Whoever trades alone cannot win one token without losing the other. -/
 theorem no_arbitrage : NoArbitrage Pool first second := by auto_hence
@@ -35,9 +35,9 @@ example : NoArbitrage Bare first second := by auto_hence
 example (h : Spec.Life Pool.spec) (token : Nat) : h.gain [h.me] token = h.gain [] token := by simp [Spec.Life.gain, Spec.Life.outside]
 
 /-! ### Vaults with virtual shares -/
-hence_import Vault from "core/theorems/TokenVault.hence"
-hence_import VaultUp from "core/theorems/TokenVaultRoundedUp.hence"
-hence_import Units from "core/theorems/EtherVault.hence"
+hence_import TokenVault as Vault from "core/theorems/TokenVault.hence"
+hence_import TokenVaultRoundedUp as VaultUp from "core/theorems/TokenVaultRoundedUp.hence"
+hence_import EtherVault as Units from "core/theorems/EtherVault.hence"
 
 /-- If all others only deposit, fewer than a million times, nobody takes out more than they have paid. -/
 theorem no_inflation : NoInflation Vault asset deposit (10^6) := by auto_hence

@@ -26,11 +26,13 @@ def site : Json → Except String Site
   | .arr #[.str "split",.arr #[.str "stack",i]] => return .oldStack (← i.getNat?)
   | .arr #[.str "split",.arr #[.str "memory",i]] => return .oldMemory (← i.getNat?)
   | .arr #[.str "split",.arr #[.str "store",i]] => return .oldStore (← slot i)
+  | .arr #[.str "split",.arr #[.str "field",i,shift,bits]] => return .oldField (← slot i) (← shift.getNat?) (← bits.getNat?)
   | .arr #[.str "arg",i] => return .word (.word .data (4+32*(← i.getNat?)))
   | .arr #[.str "callvalue"] => return .word .value
   | .arr #[.str "caller"] => return .word .caller
   | .arr #[.str "self"] => return .word .self
   | .arr #[.str "timestamp"] => return .word .time
+  | .arr #[.str "code",i,n] => return .word (W.cut (.word .code (← i.getNat?)) 0 (← n.getNat?))
   | j => throw s!"no place: {j.compress}"
 
 def arg (s : Site) : M Num := do
@@ -64,7 +66,7 @@ partial def num (j : Json) : M Num := do
   | .arr xs =>
     let some h := xs[0]?.bind (·.getStr?.toOption) | throw s!"no number: {j.compress}"
     let rest := xs.toList.drop 1
-    if ["stack","memory","split","arg","callvalue","caller","self","timestamp"].contains h then return ← arg (← site j)
+    if ["stack","memory","split","arg","callvalue","caller","self","timestamp","code"].contains h then return ← arg (← site j)
     if h == "ite" then
       let [c,a,b] := rest | throw "ite"
       match ← law c with

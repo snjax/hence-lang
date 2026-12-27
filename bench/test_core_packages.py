@@ -46,7 +46,7 @@ class Measurement(unittest.TestCase):
         return DRIVER.format(**{"tools": str(core_packages.ROOT / "untrusted"), "calls": 0, "reject": False, "gas": 60_000, **faults})
 
     def measure(self, gas=60_000, verified=True, **faults):
-        (self.package / "hints.json").write_text(json.dumps(dict(methods=[
+        (self.package / "hints.json").write_text(json.dumps(dict(places={}, methods=[
             dict(signature="available()", gas=dict(max=5_000)),
             dict(signature="allocate(uint256,uint256)", gas=dict(max=gas))])))
         driver = self.root / "driver.py"
@@ -122,6 +122,11 @@ class Measurement(unittest.TestCase):
         # The token of the first row has no limit for the block time, so it is another entry of the list.
         self.assertNotIn("--clock", built[0][1])
         self.assertEqual(built[-1][1][2:4], ("--clock", 64))
+        # The gas is that of the layout which the milestone proves.
+        for name, options in built:
+            source = next(x for x in core_packages.CASES if x.endswith(f"/{name}"))
+            self.assertEqual("--apart" in options, core_packages.CASES[source].get("apart", False), name)
+        self.assertIn("--apart", built[-1][1])
 
     def test_a_stored_report_replaces_the_verifier(self):
         report = json.loads(subprocess.run([sys.executable, "-B", "-c", self.driver(), "verify", self.package / "source.hence", self.package],

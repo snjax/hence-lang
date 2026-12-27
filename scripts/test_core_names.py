@@ -36,16 +36,16 @@ CONTROLS = {
     "an account that is no address": (TRIO, "creation", "61014051" "60a01c", "61014051" "60ff1c", "constructor", {"layout", "unsupported", "condition"}),
     # PUSH1 238, SHL joins the upper part of the quotient by 10^18. One bit less is a wrong quotient if it is not empty.
     "the upper part of the quotient a bit too low": (ACCRUAL, "runtime", "60121c", "60131c", "earnedBy(address)", {"condition"}),
-    # DUP2, LT, DUP8, MUL multiplies the carry of the sum by the weight. EQ loses the carry.
-    "the carry of a sum that is lost": (DRAWINGS, "runtime", "81108702", "81148702", "releasable(address)", {"condition"}),
+    # DUP8, LT, DUP9, MUL multiplies the carry of the sum by the weight. EQ loses the carry.
+    "the carry of a sum that is lost": (DRAWINGS, "runtime", "87108802", "87148802", "releasable(address)", {"condition"}),
     # PUSH1 1, DUP2, ADD rounds up. With PUSH1 2 the number is large enough, but not the least one.
     "a number that is not the least one": (ACCRUED, "runtime", "60018101", "60028101", "debtOf(uint256)", {"condition"}),
     # DUP5, DUP2, LT, SWAP1, DUP4, ADD takes the carry of the middle words into the third one. EQ loses it.
     "the carry into the third word that is lost": (COVERED, "runtime", "848110908301", "848114908301", "check(uint256,uint256,uint256,uint256)", {"condition"}),
     # PUSH1 1, PUSH1 192, SHL, LT: the limit in the arm that has to test it. With PUSH1 193 it is twice as high.
     "a limit that is too high in one arm": (ONE_ARM, "runtime", "600160c01b10909117", "600160c11b10909117", "join(uint256,uint256,uint256)", {"condition"}),
-    # DUP1, TIMESTAMP, LT: the earlier one of the time and the end. GT takes the later one.
-    "the later one of two times": (CLOCKED, "runtime", "8042106043", "8042116043", "update()", {"condition"}),
+    # TIMESTAMP, LT, PUSH1, JUMPI chooses the earlier one of the time and the end, which stands in the code. GT takes the later one.
+    "the later one of two times": (CLOCKED, "runtime", "4210606f57", "4211606f57", "update()", {"condition"}),
     # DIV, PUSH1 1, ADD rounds up what has to be sold. With PUSH1 2 it is enough, but not the least.
     "one more than has to be sold": (TAKE_OUT, "runtime", "0460010160", "0460020160", "least(uint256,uint256,uint256)", {"condition"}),
     # DIV, DUP2, DUP2, LT takes the smaller one of two quotients. GT takes the larger one.

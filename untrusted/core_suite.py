@@ -29,10 +29,11 @@ contract that SOURCE calls as `certified` or creates, directly or through anothe
 callee. The driver verifies each PACKAGE against its SOURCE with the same limits.
 verify also accepts --first to stop at the first open condition. Both accept
 --tactics interpreted, which is several times slower. By default Lean loads a
-library of the engine's tactics. build takes two
+library of the engine's tactics. build takes three
 options that change the code but not the claim. --runs N sets how many calls are
 expected per deployment. --library ADDRESS moves shared mathematics to a second
-contract, whose files are in PACKAGE/library.
+contract, whose files are in PACKAGE/library. --apart gives each field a storage slot
+of its own.
 
 If SOURCE imports other files, the package holds one text: every file behind the
 files it imports, as `core_spec.lean --source` prints it. All hashes of a source
@@ -170,6 +171,9 @@ alone cannot exclude. untrusted/core_cases.py compares both with the source.
 "variants" lists further options of build, each for another package of the same
 source. It must meet the same expectations with other bytes.
 
+"apart": true builds every package of the case with --apart, for a contract whose proof
+stays open where fields share a slot.
+
 "upgradeable" and "upgrade" repeat what the report has to say there, without the
 gas and the text. An edit with the expectation "upgrade" leaves both versions correct and only
 spoils what one becomes in the other.
@@ -243,6 +247,7 @@ OPCODES = {"ADD": 0x01, "SUB": 0x03, "LT": 0x10, "GT": 0x11, "OR": 0x17, "XOR": 
 JUMPI = 0x57
 JUMPDEST = 0x5b
 CALLS = {0xf1, 0xf2, 0xf4, 0xf5, 0xfa}  # every instruction that runs other code, except CREATE
+ENDS = {0x00, 0x56, 0x57, 0xf3, 0xfd, 0xfe, 0xff}  # what is behind these may not run
 INVALID = b"\xfe"
 REVERT = bytes.fromhex("5f5ffd")  # PUSH0 PUSH0 REVERT
 STOP = b"\x00"
@@ -310,7 +315,8 @@ def load(path=MANIFEST):
                  f"{case['source']}: state the least gas of some methods")
             for expect in ("stale", "undeclared"):
                 need(any(e["expect"] == expect for e in case["edits"]), f"{case['source']}: no {expect} control")
-            need(type(case.get("long", False)) is bool, f"{case['source']}: long must be true or false")
+            for name in "long", "apart":
+                need(type(case.get(name, False)) is bool, f"{case['source']}: {name} must be true or false")
             need(not case.get("long") or not case.keys() & {"upgradeable", "upgrade"}, f"{case['source']}: a contract with upgrades is always checked as a whole")
             for item in case["edits"]:
                 need(item["expect"] in ("stale", "undeclared", "refused", "upgrade"), f"{item['name']}: unknown expectation")
@@ -408,10 +414,13 @@ def consent(driver, *args):
 def same(said, report):
     """Two runs must prove the same theorem. The paths of a method are proved in parallel, so the proofs
     can use other answers of the solver. Lean numbers native evaluations as it declares them, also in
-    parallel. So their names count without the numbers at the end, each as often as it occurs."""
+    parallel. So their names count without the numbers at the end, each as often as it occurs.
+    Only build knows why no fields share a slot or stand in the code, and for which fields it left out a search."""
     def fixed(data):
         native = sorted(re.sub(r"(_\d+)+$", "", name) for name in data["native"])
-        return data | {"tactics": None, "solvers": None, "native": native}
+        storage = {k: v for k, v in data["storage"].items() if k not in ("apart", "asked", "parted", "stored", "long")}
+        engraved = {k: v for k, v in data.get("engraved", {}).items() if k != "untried"}
+        return data | {"tactics": None, "solvers": None, "native": native, "storage": storage, "engraved": engraved}
     return fixed(said) == fixed(report)
 
 
@@ -478,26 +487,48 @@ def swap(code, before, after):
     return bytes(out)
 
 
-def whole(code, body):
-    """An image of the same length that only runs BODY. The jump destinations stay where they are, although nothing
-    jumps there. The hints name some of them, and without them the parser refuses the hints and no code is checked."""
+def filled(hints):
+    """Where each PUSH stands whose data the constructor writes into the code. If one is missing, the checker refuses
+    the code as a whole and never follows it."""
+    return {at - 1 for place in hints.get("places", {}).values() for at, *_ in place.get("code", ())}
+
+
+def whole(code, body, pushes=()):
+    """An image of the same length that only runs BODY. The jump destinations and the instructions at PUSHES stay where they
+    are, although nothing comes there. The hints name them, and without them the parser refuses the hints and no code is checked."""
     out = bytearray(body + INVALID * (len(code) - len(body)))
-    for pc in instructions(code):
-        if code[pc] == JUMPDEST and pc >= len(body):
-            out[pc] = JUMPDEST
+    starts = [*instructions(code), len(code)]
+    for pc, end in zip(starts, starts[1:]):
+        if pc in pushes or code[pc] == JUMPDEST and pc >= len(body):
+            need(pc >= len(body), f"the constructor writes a field into the first {len(body)} bytes")
+            out[pc:end] = code[pc:end]
     return bytes(out)
 
 
-def patch(code, entry, body):
-    """Run BODY at ENTRY. Every other block keeps its place and its jump targets."""
+def patch(code, entry, body, pushes=()):
+    """Run BODY at ENTRY. Every other block keeps its place and its jump targets. If BODY would cover an instruction at PUSHES,
+    it comes behind it."""
+    starts = [*instructions(code), len(code)]
+    need(entry in starts[:-1], f"entry {entry} is not an instruction")
+    begin = entry + (code[entry] == JUMPDEST)
+    while True:
+        stop = next((pc for pc in starts if pc >= begin + len(body)), None)
+        need(stop is not None and all(code[pc] != JUMPDEST for pc in starts if entry < pc < stop),
+             f"the block at {entry} is too short to replace")
+        covered = [end for pc, end in zip(starts, starts[1:]) if begin <= pc < stop and pc in pushes]
+        if not covered:
+            break
+        begin = covered[-1]
+    need(all(code[pc] not in ENDS for pc in starts if entry <= pc < begin), f"the block at {entry} ends before the field in the code")
+    return code[:begin] + body + INVALID * (stop - begin - len(body)) + code[stop:]
+
+
+def overwritten(code, lock):
+    """Whether an SSTORE writes slot 0 and the lock stands in the transient slot with this number. As TSTORE it opens the lock,
+    or it leaves a value there that the checker does not know."""
     starts = list(instructions(code))
-    need(entry in starts, f"entry {entry} is not an instruction")
-    if code[entry] == JUMPDEST:
-        body = bytes([JUMPDEST]) + body
-    stop = next((pc for pc in [*starts, len(code)] if pc >= entry + len(body)), None)
-    need(stop is not None and all(code[pc] != JUMPDEST for pc in starts if entry < pc < stop),
-         f"the block at {entry} is too short to replace")
-    return code[:entry] + body + INVALID * (stop - entry - len(body)) + code[stop:]
+    return bool(lock) and lock["slot"] == 0 and any(
+        code[pc] == 0x5f and code[after] == OPCODES["SSTORE"] for pc, after in zip(starts, starts[1:]))
 
 
 def unchecked(code, call, fail):
@@ -914,7 +945,7 @@ class Packages:
                 # Verification must not depend on the directory that produced the package.
                 with TemporaryDirectory(dir=self.folder, prefix="built-") as tmp:
                     built = Path(tmp) / "package"
-                    said = self.accept(source, built, *limits, *linked)
+                    said = self.accept(source, built, *limits, *linked, *layout(self.cases[source]))
                     built.rename(self.folder / folder)
                 self.rows[key] = dict(source=source, clock=clock, folder=folder, files=content(self.folder / folder), report=said)
             return self.rows[key]
@@ -939,6 +970,11 @@ class Packages:
         told = self.list.read_bytes() if self.stored else json.dumps(
             {key: digests(self.folder / row["folder"]) for key, row in self.rows.items()}, sort_keys=True).encode()
         return sha256(told).hexdigest()[:16]
+
+
+def layout(case):
+    """The option of build that a case names for its storage."""
+    return ("--apart",) if case.get("apart") else ()
 
 
 class Drafts(Packages):
@@ -998,7 +1034,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
         linked = (*option, *flags(others))
 
         if first and part:
-            consent(driver, "build", source, root / "built", *linked, "--part", "{}/{}".format(*part))
+            consent(driver, "build", source, root / "built", *linked, *layout(case), "--part", "{}/{}".format(*part))
             return ["the paths"], 1
         package = root / "package"
         said = packages.copy(case["source"], case.get("clock"), package)
@@ -1029,6 +1065,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
         creation, runtime = (read_hex(package / f"{k}.hex") for k in ("creation", "runtime"))
         need(creation.count(runtime) == 1, "creation code does not contain the runtime exactly once")
         hints = json.loads((package / "hints.json").read_text())
+        pushes = filled(hints)
         methods = {row["signature"]: row for row in hints["methods"]}
         if "receive" in hints:
             methods["receive()"] = hints["receive"]
@@ -1043,14 +1080,14 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
         def undeclared(item, changed, folder):
             # A correct package with correct hints for a contract that reverts more often.
             only = ("--only", item["method"]) if long else ()
-            (consent if long else accept)(driver, "build", changed, folder, *linked, *only)
+            (consent if long else accept)(driver, "build", changed, folder, *linked, *layout(case), *only)
             need(read_hex(folder / "runtime.hex") != runtime, f"'{item['name']}' did not change the code")
             (folder / "source.hence").write_text(joined(source))
             reject(driver, item["name"], "verify", source, folder, *linked, "--first", *FAST, *only,
                    reasons={"condition"}, methods=[item["method"]], short=item["method"] if long else "")
 
         def refused(item, changed, folder):
-            reject(driver, item["name"], "build", changed, folder, *linked,
+            reject(driver, item["name"], "build", changed, folder, *linked, *layout(case),
                    reasons=REASONS - {"unsupported", "callee"})
             need(not folder.exists(), f"'{item['name']}' left a package behind")
 
@@ -1084,9 +1121,11 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
         own = min((at for code in others_code if (at := runtime.find(code)) >= 0), default=len(runtime))
         for before, after in case["opcodes"]:
             # The checker follows no call after a write to transient storage, except for the lock, and then it names the write.
+            # If the write goes to the lock itself, the call comes while the lock is open or has an unknown value.
             also = {"unsupported"} if after == "TSTORE" else set()
             image(f"{before} replaced by {after}", swap(runtime[:own], before, after) + runtime[own:], reasons=BEHAVIOR | {"layout"} | also,
-                  step="a call after a write to transient storage")
+                  step=("a call after a write to transient storage", *(["a call while other methods are open"]
+                        if after == "TSTORE" and overwritten(runtime[:own], hints.get("lock")) else [])))
         # The verified theorem says of every contract that this one creates that its constructor calls
         # nobody (`Package.Checked.kids`). So only code without any call may run it with an open lock.
         proved = case.get("creates", {}).keys() <= {row["contract"] for row in said["callees"]}
@@ -1101,17 +1140,18 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
             outside = name in ("the migration can run twice", "the migration writes a slot that no field has")
             image(name, code, spare=10_000, **dict(reasons={"layout"}, methods=[hints["move"]["method"]], goal="outside the layout")
                   if outside else dict(reasons={"condition"}))
-        image("runtime only stops", whole(runtime, STOP), reasons={"condition"})
+        image("runtime only stops", whole(runtime, STOP, pushes), reasons={"condition"})
         for word, body in ("reverts", REVERT), ("is invalid", INVALID):
-            image(f"runtime only {word}", whole(runtime, body))
+            image(f"runtime only {word}", whole(runtime, body, pushes))
             image(f"constructor {word}", patch(creation, 0, body), methods=["constructor"], old=creation)
             for name, row in methods.items():
-                image(f"{name} {word}", patch(runtime, row["entry"], body), methods=[name])
+                image(f"{name} {word}", patch(runtime, row["entry"], body, pushes), methods=[name])
             for name, method in case.get("creates", {}).items():
                 folder, = (path for contract, _, path in others if contract == name)
                 child, code = (read_hex(folder / f"{k}.hex") for k in ("creation", "runtime"))
                 need(runtime.count(child) == 1, f"the runtime does not contain the creation code of {name} exactly once")
-                image(f"created {name} {word}", runtime.replace(child, child.replace(code, whole(code, body))),
+                there = filled(json.loads((folder / "hints.json").read_text()))
+                image(f"created {name} {word}", runtime.replace(child, child.replace(code, whole(code, body, there))),
                       methods=[method])
         inputs = [row["inputs"] for row in json.loads((package / "abi.json").read_text()) if row["type"] == "constructor"]
         # A single string that lies inside of the bytes shows that there are enough of them.
@@ -1157,8 +1197,8 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
 
             rejects(f"callee {name} is missing", "verify", source, package, options=replaced(), reasons={"callee"})
             folder, code = altered(f"callee-{name}-reverts", path), read_hex(path / "runtime.hex")
-            write_image(folder, runtime=whole(code, REVERT),
-                        creation=read_hex(path / "creation.hex").replace(code, whole(code, REVERT)))
+            new = whole(code, REVERT, filled(json.loads((path / "hints.json").read_text())))
+            write_image(folder, runtime=new, creation=read_hex(path / "creation.hex").replace(code, new))
             rejects(f"callee {name} reverts", "verify", source, package,
                     options=replaced((name, src, folder)), reasons={"callee"})
             item = next(e for e in known[str(src.relative_to(ROOT))]["edits"] if e["expect"] == "stale")
@@ -1175,7 +1215,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
             @once
             def made():
                 # Only build knows the option. The package has to say the rest.
-                said = accept(driver, "build", source, folder, *linked, *(x for k, v in row.items() for x in (f"--{k}", v)))
+                said = accept(driver, "build", source, folder, *linked, *layout(case), *(x for k, v in row.items() for x in (f"--{k}", v)))
                 need((folder / "library").exists() == ("library" in row), f"{name} has the wrong files")
                 return said, read_hex(folder / "runtime.hex")
 

@@ -4,8 +4,8 @@
     core_tries.py SOURCE [--callee SOURCE]... [--calls] [--seed N]
 
 Prints the methods for which the search of the report finds no successful call. It takes seconds to minutes where the
-certificate can take much longer, so use it while you write a contract. The code is the one that `core.py build` makes
-without options. Name every contract that SOURCE creates or calls as certified with --callee. With --calls it also
+certificate can take much longer, so use it while you write a contract. The code is the one that `core.py build --apart`
+makes. Name every contract that SOURCE creates or calls as certified with --callee. With --calls it also
 prints the calls in the form of the report. --seed tries other calls: a method that few seeds find is a gap of the search.
 The exit code is 1 if a method has no example. A version that replaces another one is refused, since its examples begin
 with the upgrade.
@@ -24,6 +24,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import core
+import core_unproved
 from backend.core import codegen, upgrade
 
 SEARCH = """#eval show IO Unit from do
@@ -50,11 +51,11 @@ def exported(path):
     return core.specification(path, "--version")
 
 
-def compiled(source, children, make):
+def compiled(source, children, make, *options):
     """What MAKE returns for this source, which creates CHILDREN, or what another process has stored about it."""
     if STORE is None:
         return make()
-    path = Path(STORE) / sha256(repr((source, sorted((name, c.creation) for name, c in children.items()))).encode()).hexdigest()
+    path = Path(STORE) / sha256(repr((source, sorted((name, c.creation) for name, c in children.items()), options)).encode()).hexdigest()
     if not path.exists():
         with NamedTemporaryFile(dir=STORE, delete=False) as out:
             pickle.dump(make(), out)
@@ -62,16 +63,18 @@ def compiled(source, children, make):
     return pickle.loads(path.read_bytes())
 
 
-def family(source, callees):
-    """The contract and its callees, compiled. A contract holds the creation code of those that it creates."""
+def family(source, callees, packing=False):
+    """The contract and its callees, compiled. A contract holds the creation code of those that it creates. The limit of the block
+    times is the one of the proof, and with PACKING fields share a slot, which the driver does unless a proof stays open then."""
     todo, library, parts = [source, *callees], {}, {}
+    clock = core_unproved.options(source)["clock"]
     while todo:
         path = todo.pop()
         version = json.loads(exported(path))
         if version["upgrade"]:
             raise SystemExit(f"{path.name}: the examples of a version that replaces another one begin with the upgrade")
         spec = version["host"]
-        program, places = upgrade.lower(version, None)
+        program, places = upgrade.lower(version, None, clock)
         children = codegen.children(program)
         missing = [name for name in children if name not in library]
         if missing:
@@ -80,10 +83,10 @@ def family(source, callees):
             todo.insert(0, path)
             continue
         def make():
-            out = codegen.compile(program, codegen.Options(packing=False), places=places, library=library)
+            out = codegen.compile(program, codegen.Options(packing=packing), places=places, library=library)
             return core.Part(spec["name"], text, out.creation, out.runtime, out.hints, core.created(spec), core.relied(spec), program.version)
         text = core.joined(path)
-        parts[path] = library[spec["name"]] = compiled(text, {name: library[name] for name in children}, make)
+        parts[path] = library[spec["name"]] = compiled(text, {name: library[name] for name in children}, make, packing, clock)
     for part in parts.values():
         for name in part.peers:
             if name not in library:

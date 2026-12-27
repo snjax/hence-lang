@@ -2,10 +2,11 @@
 from concurrent.futures import ProcessPoolExecutor
 from copy import copy, deepcopy
 from dataclasses import dataclass, field, replace
+from math import prod
 from multiprocessing import current_process, get_context
 import os
 
-from . import cfg, evm, ir, layout, opt, upgrade
+from . import cfg, evm, fixed, ir, layout, opt, upgrade
 from .cfg import FAIL, RET
 from .evm import OPS, constant
 from .stack import Scheduler, Spill
@@ -13,6 +14,7 @@ from .stack import Scheduler, Spill
 SELECTOR = "$sel"       # the word a dispatcher leaves under every method
 DISPATCH = b"\x5f\x35\x60\xe0\x1c"
 LIMIT = 24576           # the longest runtime that can be deployed
+START = 2*LIMIT         # the longest creation code with its arguments, by EIP-3860
 
 
 @dataclass
@@ -22,6 +24,8 @@ class Options:
     packing: bool = True
     weights: dict = field(default_factory=dict)     # expected calls per method
     search: bool = False        # compile at several prices of a byte and keep the best for each method
+    fixed: bool = True          # fields that only the constructor writes stand in the code
+    stored: tuple = ()          # except these, each as its family and its field
 
     @property
     def weight(self):
@@ -37,6 +41,8 @@ class Output:
     hints: dict
     program: ir.Program
     spills: int = 0
+    holes: tuple = ()       # (first byte, bytes, (family, field, keys)) of every hole in the runtime, see fixed.py
+    left: tuple = ()        # "fixed" and "packing", the options that this code does without because the chain would refuse it
 
 
 NARROW = 4              # states that the search for values in memory keeps
@@ -326,6 +332,8 @@ class Routine:
             if isinstance(i, tuple) and i[0] == "block":
                 kind = "label" if i[1] in used or i[1] == g.entry and self.base is not None else "data"
                 out.append((kind, self.label(i[1])))
+            elif isinstance(i, bytes):
+                out += fixed.parts(i)
             else:
                 out.append(i)
         return out
@@ -634,7 +642,10 @@ class Build:
                 raise ir.IRError(f"{program.name} creates {name}, which is not in the library")
             self.tail = library[name].creation + self.tail
             program.library[name] = library[name].creation, len(self.tail)
-        self.places = places or layout.allocate(program.families.values(), usage(program), options.packing)
+        self.fixed = {}         # fields that stand in the code, see fixed.py
+        if places is None and options.fixed:
+            self.fixed = engraved(program, self.names, options.stored)
+        self.places = places or layout.allocate(program.families.values(), usage(program), options.packing, self.fixed, program.rows)
         # One shared value check is cheaper to deploy, one per method is cheaper to run.
         free = [m for m in program.methods if m.mutability != "payable"]
         self.shared = (len(free) == len(program.methods) and not program.receive
@@ -701,23 +712,68 @@ class Build:
             body = r.items()
             items += [("label", f"{name}/entry"), ("data", body[0][1])] + body[1:]
         items = (upgrade.prologue(program.version) if program.version else []) + share_tails(items, weight)
-        if self.tail:
-            items += [("data", "library"), self.tail]
+        graves = fixed.entries(self.fixed)[0]
+        items += fixed.missing(items, [fixed.bytes_of(program, *g[:2]) for g in graves],
+                               [(k, n) for p in self.places.values() for _, k, sizes, *_ in p.code if (n := prod(sizes))])
+        items += [("data", "library"), self.tail] if self.tail else []
         runtime, marks, spots = link(items)
-        creation, start = construct(program, self.places, self.names, self.options, runtime)
+        holes, spots = [(x[0], *x[1][1:]) for x in spots if len(x) == 2], [x for x in spots if len(x) > 2]
+        creation, start = construct(program, self.places, self.names, self.options, runtime, self.fixed, holes)
         out = Output(creation, runtime, self.places, None, program,
-                     sum(len(r.spilled) for r in [*routines.values(), *shares.values()]))
+                     sum(len(r.spilled) for r in [*routines.values(), *shares.values()]),
+                     tuple((at, w, graves[k]) for at, k, w in holes))
         from .hints import describe
-        out.hints = describe(program, self.places, routines, shares, runtime, creation, start, marks, spots, self.shared)
+        out.hints = describe(program, self.places, routines, shares, runtime, creation, start, marks, spots, self.shared,
+                             out.holes, {k: (at, w) for at, k, w in reversed(holes)})
         return out
 
 
+def engraved(program, names, stored=()):
+    """The fields that stand in the code, see fixed.py."""
+    return fixed.choose(program, opt.simplify(opt.inline(program, founder(program).body, names), names), names, stored)
+
+
 def compile(program, options=None, places=None, library=None):
-    """`library` gives the outputs of the contracts that this one creates."""
+    """`library` gives the outputs of the contracts that this one creates.
+
+    A field can take more bytes in the code than its reads from a slot do, and so can fields that share a slot. If the chain
+    would not accept the contract, the first ones go back into the storage, and then each field gets a slot of its own."""
     options = options or Options()
+    room = START - 32*len(founder(program).words())
+    engraves = options.fixed and bool(program.others or fixed.candidates(program))
+    ways = [(), *[("fixed",)]*engraves]
+    if options.packing and places is None and not program.version:
+        ways.append((*ways[-1], "packing"))
+    if engraves and not program.others:
+        # Every value takes its bytes in the code, whatever form that has.
+        if sum(prod(sizes)*fixed.bytes_of(program, *f) for f, sizes in engraved(program, opt.Names(), options.stored).items()) > LIMIT:
+            ways = ways[1:]
+    long, short = None, []
+    for left in ways:
+        try:
+            out = composed(program, replace(options, **dict.fromkeys(left, False)), places, library)
+        except ir.TooLong as exc:
+            short.append(exc)
+            continue
+        out.left = left
+        if len(out.creation) <= room:
+            return out
+        long = long or out
+    if long:
+        return long
+    raise min(short, key=lambda exc: exc.bytes)
+
+
+def composed(program, options, places, library):
     if program.others and places is None:
         from .choose import reduce
         program = reduce(program, options, library)
+    if options.fixed and places is None:
+        from .choose import gather
+        program = gather(program, options, library)
+    if options.packing and places is None:
+        from .share import share
+        program = share(program, options)
     return compiled(program, options, places, library)
 
 
@@ -762,7 +818,7 @@ def share_tails(items, weight):
             run.append(i)
     runs.append(run)
     seen = lambda x: not (isinstance(x, tuple) and x[0] == "at")
-    size = lambda x: len(x) if isinstance(x, bytes) else 3 if x[0] == "ref" else 0
+    size = lambda x: len(x) if isinstance(x, bytes) else 3 if x[0] == "ref" else x[2]+1 if x[0] == "hole" else 0
     tails = {}
     for r in range(len(runs)):
         if runs[r] and runs[r][-1] in ENDS:
@@ -807,24 +863,35 @@ def share_tails(items, weight):
 
 
 def link(items, extra=()):
-    """Assemble, and locate the ("at", …) markers. They occupy no bytes."""
+    """Assemble, and locate the ("at", …) markers, which occupy no bytes, and the first byte of every ("hole", …)."""
     plain, spots = [], []
     for k, i in enumerate(items):
         if isinstance(i, tuple) and i[0] == "at":
             plain.append(("data", f"@{k}"))
             spots.append((f"@{k}", i))
+        elif isinstance(i, tuple) and i[0] == "hole":
+            plain += [bytes([0x5f+i[2]]), ("data", f"@{k}"), bytes(i[2])]
+            spots.append((f"@{k}", (None, i)))
         elif i != b"":
             plain.append(i)
     code, labels = evm.assemble(plain)
     return code, labels, [(labels[name], *i[1:]) for name, i in spots]
 
 
-def construct(program, places, names, options, runtime):
-    m = program.constructor or ir.Method("constructor", body=[ir.Node("return")])
+def founder(program):
+    return program.constructor or ir.Method("constructor", body=[ir.Node("return")])
+
+
+def construct(program, places, names, options, runtime, fields={}, holes=()):
+    """The creation code. It fills the `holes` of the runtime with the last values of `fields`, see fixed.py."""
+    m = founder(program)
     words = m.words()
     nodes = opt.simplify(opt.inline(program, m.body, names), names)
+    if fields:
+        nodes = fixed.settle(nodes, fields, names)
     nodes = opt.simplify(opt.lower(nodes, places, names), names)
     b = cfg.Builder(program, names, m, True)
+    b.graves = (len(runtime), holes) if holes else None
     prologue = []
     if m.mutability != "payable":
         b.leaves["callvalue"] = "callvalue",
@@ -846,9 +913,14 @@ def construct(program, places, names, options, runtime):
     size = len(runtime)
     # ("end",) is only known after layout, so iterate on the total length.
     end = size+32*len(words)+64
+    top = None      # where the copy of the runtime begins whose holes are filled
+    tried = set()
     while True:
-        g = fresh_graph(b, end)
+        g = fresh_graph(b, end, size, top)
         r = Routine(g, "init", options, ())
+        if holes and r.g.top > (top or g.top):      # above the words that the stack has no room for
+            top = r.g.top
+            continue
         items = [i for i in prologue]
         body = r.items()
         items += [("data", body[0][1])] + body[1:]
@@ -860,21 +932,37 @@ def construct(program, places, names, options, runtime):
             else:
                 final.append(i)
         final += [("label", FAIL), b"\x5f\x5f\xfd"] if any(i == ("ref", FAIL) for i in final) else []
-        final += [("data", "runtime"), runtime, ("data", "args")] if runtime else [("data", "runtime"), ("data", "args")]
-        code, marks, _ = link(final)
-        if marks["args"]+32*len(words) == end or not words:
+        tail = [("data", "runtime"), runtime, ("data", "args")] if runtime else [("data", "runtime"), ("data", "args")]
+        code, marks, _ = link(final+tail)
+        got = marks["args"]+32*len(words)
+        if got < end and got in tried:
+            # An address can equal another number of the code, which makes the code shorter, and then it is another
+            # address. Bytes that nobody reaches keep it where it is.
+            code, marks, _ = link(final+[bytes(end-got)]+tail)
+            if marks["args"]+32*len(words) != end:
+                raise ir.IRError("the length of the creation code does not settle")
+            got = end
+        if got == end or not (words or holes):
             return code, marks["runtime"]
-        end = marks["args"]+32*len(words)
+        tried.add(end)
+        end = got
 
 
-def fresh_graph(b, end):
+def fresh_graph(b, end, size=0, top=None):
     b = deepcopy(b)
-    for block in b.blocks.values():
-        for i in block.insts:
-            i.args = tuple(end if a == ("end",) else end-32*len(b.m.words()) if a == ("args",) else a for a in i.args)
     if b.scratch > 256:
         raise ir.IRError("constructor needs more scratch memory than reserved")
     b.scratch = max(b.scratch, 256+32*len(b.m.words())) if b.m.words() else b.scratch
+    top = top or b.scratch + 32*sum(b.arrays.values())
+    args = end-32*len(b.m.words())
+    known = {("end",): end, ("args",): args, ("runtime",): args-size}
+
+    def settled(a):
+        return top+a[1] if isinstance(a, tuple) and a[0] == "image" else known.get(a, a)
+    for block in b.blocks.values():
+        for i in block.insts:
+            i.args = tuple(map(settled, i.args))
+            i.read, i.write = i.read and tuple(map(settled, i.read)), i.write and tuple(map(settled, i.write))
     g = cfg.Graph(b)
     g.resolve()
     g.tidy()

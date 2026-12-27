@@ -1,4 +1,4 @@
-import Hence.World.CodeCoverage
+import Hence.World.CodeLive
 import Hence.Core.Sound.Calls
 import Hence.Core.Spec.Assume
 
@@ -76,7 +76,15 @@ end
 /-- Every instruction of the ordinary machine except DELEGATECALL, which runs other code for our account. -/
 def ownOpcode (n : Nat) : Bool := World.Execution.Coverage.opcode n && n != 0xf4
 
-/-- Computed from the bytes alone. -/
-def Package.contained (P : Package) : Bool := World.Execution.Coverage.scan ownOpcode 0 P.runtime
+/-- Computed from the bytes alone: no execution reaches another instruction. The holes are data of PUSH instructions. -/
+def Package.contained (P : Package) : Bool :=
+  World.Execution.Coverage.sweep ownOpcode (fun i => P.holes.all fun h => i < h.start || h.start+h.bytes ≤ i) 0 0 true P.runtime
+
+theorem Package.contained_image {P : Package} (h : P.contained = true) {code : EVM.Bytes} (img : P.Image code) :
+    World.Execution.Coverage.alive ownOpcode 0 true code = true :=
+  World.Execution.Coverage.sweep_alive h img.1 fun j free => img.2 j fun x m => by
+    have := List.all_eq_true.mp free x m
+    simp only [Nat.zero_add,Bool.or_eq_true,decide_eq_true_eq] at this
+    exact this
 
 end Hence.Core

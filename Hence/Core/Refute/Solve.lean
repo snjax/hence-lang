@@ -151,16 +151,44 @@ def settle (p : Core.Spec) (first : Bool) (after : Store) (l : Shadow) (us : Lis
     if let some t := p.tables.find? (·.name == k.1) then bounded t.value.bound x
     out := (k,x) :: out.filter (·.1 != k)
   let marks := (out.flatMap (·.1.2) ++ out.filterMap fun (_,x) => if x.t.isNone then some x.v else none).eraseDups
+  let tuples := fun (types : List Ty) => types.foldr (fun ty rest =>
+    (marks.filter ty.has).flatMap fun m => rest.map (m :: ·)) [[]]
+  let evaluate := fun ks e => follow out none_ ⟨0,none⟩ (List.map (fun v => ⟨v,none⟩) ks) e
   for i in p.invariants do
     match i.rule with
-    | .holds e => discard <| pin (← follow out none_ ⟨0,none⟩ [] e)
+    | .holds e => discard <| pin (← evaluate [] e)
     | .every tys e =>
-      for ks in tys.foldr (fun ty rest => (marks.filter ty.has).flatMap fun m => rest.map (m :: ·)) [[]] do
-        discard <| pin (← follow out none_ ⟨0,none⟩ (ks.map (⟨·,none⟩)) e)
-    | r@(.sum ..) =>
-      let some (t,_,total) := r.whole? | throw "a sum over a part"
-      let x ← follow out none_ ⟨0,none⟩ [] total
-      need s!"(= {x.text} (+ 0 0 {" ".intercalate ((out.filter (·.1.1 == t)).map (·.2.text))}))"
+      for ks in tuples tys do discard <| pin (← evaluate ks e)
+    | .sum outer inner part total =>
+      -- For a direct table projection, group only the stored keys. The cost
+      -- then depends on the number of entries, even with several dimensions.
+      let direct := match part with
+        | .read table args => if args == vars (outer.length + inner.length) then some table else none
+        | _ => none
+      let mut groups : Std.HashMap (List Nat) (List String) := {}
+      let mut rows := if outer.isEmpty then [[]] else []
+      if let some table := direct then
+        for ((name,ks),value) in out do
+          let os := ks.take outer.length
+          if keysFit outer os then
+            rows := os :: rows
+            if name == table && keysFit inner (ks.drop outer.length) then
+              groups := groups.insert os (value.text :: groups.getD os [])
+      let sparse := direct.isSome && (match total with
+        | .read _ args => args == vars outer.length
+        | .lit 0 => true
+        | _ => false)
+      let columns := if direct.isSome then [] else tuples inner
+      for os in (if sparse then rows.eraseDups else tuples outer) do
+        let expected ← evaluate os total
+        let mut terms := groups.getD os []
+        for ks in columns do
+          terms := (← evaluate (os ++ ks) part).text :: terms
+        let actual := match terms with
+          | [] => "0"
+          | [one] => one
+          | _ => s!"(+ {" ".intercalate terms})"
+        need s!"(= {expected.text} {actual})"
     | .grows num den =>
       if !first then
         let a ← follow l none_ ⟨0,none⟩ [] num

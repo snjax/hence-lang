@@ -18,11 +18,14 @@ from multiprocessing import get_context
 import os
 
 from . import codegen
-from .ir import IRError
+from .computed import Needed
+from .ir import IRError, TooLong
 
 BYTE = 216              # gas for the creation of one byte of code, with its calldata
 PRICES = 54, 200, 1000, 4320            # expected calls that set the price of a byte for the scheduler
 RUNGS = 50, 200, 1000, 5000, 20000, 100000, 1000000
+COPY, PULL = 9, 16      # bytes of a read of the code from one place, and the gas that it costs more than a PUSH
+SMALL = 1000            # up to so many instructions a contract always tries such a place. Of 874 sources the longest that wins has 780
 COLD = 2000             # a claim that grows by this much may stand for one more cold slot
 
 
@@ -39,31 +42,79 @@ def target(out, claims, options, runs):
 def reduce(program, options, library):
     """The program with as many computed fields as pay for themselves, one after another.
 
-    No method may read one more cold slot than with the field in a slot. A form that the compiler refuses is no
-    candidate. The fields do not depend on the expected calls, which only choose between forms of the same program.
+    No method may read one more cold slot than with the field in a slot. If the target is the same, the shorter creation
+    wins, as for a field that only the constructor writes. A form that the compiler refuses is no candidate. The fields do
+    not depend on the expected calls, which only choose between forms of the same program.
     """
     options = replace(options, runs=codegen.Options.runs, search=False)
-    best = codegen.compiled(program, options, None, library)
+    best, kept = codegen.compiled(program, options, None, library), {}
     while best.program.others:
         before, found = claims(best), []
         for other in best.program.others if None not in before.values() else ():
             try:
                 out = codegen.compiled(other()[0], options, None, library)
-            except IRError:
+            except IRError as exc:
+                if isinstance(exc, Needed) and exc.limit:
+                    kept[exc.table] = exc.line
                 continue
             after = claims(out)
             if None not in after.values() and all(after[m] < before[m]+COLD for m in before):
                 found.append(out)
-        out = min(found, key=lambda x: target(x, claims(x), options, options.runs), default=best)
-        if target(out, claims(out), options, options.runs) >= target(best, before, options, options.runs):
+        price = lambda x: (target(x, claims(x), options, options.runs), len(x.creation))
+        out = min(found, key=price, default=best)
+        if price(out) >= price(best):
             break
         best = out
-    return replace(best.program, others=())
+    return replace(best.program, others=(), kept=kept)
+
+
+def length(program):
+    """How many instructions the contract has before it is compiled. The time to compile it grows with them."""
+    count = lambda nodes: sum(1+sum(map(count, n.blocks)) for n in nodes)
+    return sum(count(x.body) for x in [*program.methods, *program.functions.values(), *([program.receive] if program.receive else [])])
+
+
+def copied(out, runs):
+    """The bytes that one place for all reads would save, for each fixed field for which it can pay."""
+    saved = {}
+    for _, width, (family, name, _) in out.holes:
+        saved[family, name] = saved.get((family, name), -codegen.fixed.STEP)+width+1-COPY
+    return {f: n for f, n in saved.items() if n*BYTE > PULL*runs}
+
+
+def untried(out, options):
+    """The fixed fields for which `gather` might have found something, but the contract is too long to try it by default."""
+    return [] if options.search or length(out.program) <= SMALL else sorted({name for _, name in copied(out, codegen.Options.runs)})
+
+
+def gather(program, options, library):
+    """The program whose code has one place for all reads of a fixed field, where this pays for itself.
+
+    A copy from there takes 9 bytes and 19 gas, a PUSH 3 gas and the width of the field. Which one is cheaper depends on how
+    often the compiler really writes the value, so both forms are measured. Like the computed fields, the choice does not
+    depend on the expected calls. Each trial compiles the contract again, so a long one is left as it is unless the author
+    asks for the search. The limit counts instructions and no seconds, since the code must not depend on the machine."""
+    if not options.search and length(program) > SMALL:
+        return program
+    options = replace(options, runs=codegen.Options.runs, search=False)
+    best, tried = None, set()
+    while True:
+        best = best or codegen.compiled(program, options, None, library)
+        saved = {f: n for f, n in copied(best, options.runs).items() if f not in tried}
+        if not saved:
+            return best.program
+        tried.add(field := max(saved, key=lambda f: (saved[f], f)))
+        out = codegen.compiled(replace(best.program, rows=best.program.rows | {field}), options, None, library)
+        before, after = claims(best), claims(out)
+        if [m for m, c in after.items() if c is None] == [m for m, c in before.items() if c is None] and \
+                target(out, after, options, options.runs) < target(best, before, options, options.runs):
+            best = out
 
 
 def size(routine):
     """About as many bytes as the routine takes."""
-    return sum(len(i) if isinstance(i, bytes) else {"ref": 3, "label": 1}.get(i[0], 0) for i in routine.items())
+    return sum(len(i) if isinstance(i, bytes) else i[2]+1 if i[0] == "hole" else {"ref": 3, "label": 1}.get(i[0], 0)
+               for i in routine.items())
 
 
 def routines(build):
@@ -134,6 +185,6 @@ def ladder(build):
 def choose(build):
     *_, (_, best) = ladder(build)
     if best is None:
-        raise IRError(f"{build.program.name}: the shortest runtime has {build.shortest:,} bytes, but at most "
-                      f"{codegen.LIMIT:,} can be deployed")
+        raise TooLong(f"{build.program.name}: the shortest runtime has {build.shortest:,} bytes, but at most "
+                      f"{codegen.LIMIT:,} can be deployed", build.shortest)
     return best[0]

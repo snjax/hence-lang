@@ -176,7 +176,7 @@ contract OrderBook {
   state asset: Asset
   state count: uint256
   // The tokens of all offers.
-  state held: uint256
+  state held: UInt
   invariant sum(Offer.left) == held
   // Nobody has written into the offers that do not exist yet.
   invariant each o: Offer, count > o || o.left == 0

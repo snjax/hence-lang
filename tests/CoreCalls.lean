@@ -9,7 +9,7 @@ hence_import LeakyBox from "core/theorems/ordinary/LeakyBox.hence"
 hence_import Auction from "core/theorems/ordinary/Auction.hence"
 hence_import Gift from "core/theorems/ordinary/Gift.hence"
 hence_import Careless from "core/theorems/ordinary/Careless.hence"
-hence_import Vault from "core/theorems/TokenVault.hence"
+hence_import TokenVault as Vault from "core/theorems/TokenVault.hence"
 hence_import Exchange from "../examples/core/Exchange.hence"
 
 theorem owner_stays : ∀ h : Life Coin.spec, h.now.boss = h.creator.sender := by auto_hence

@@ -1,0 +1,23 @@
+// A loan is denominated in one asset. Repaying it only changes that asset's book.
+contract DebtMarket {
+  entity Reserve(id: uint256) { outstanding: uint256 }
+  relation owed(Reserve, address): UInt
+  invariant each r: Reserve, sum user in address { owed(r, user) } == r.outstanding
+
+  external draw(r: Reserve, amount: UInt) {
+    r.outstanding += amount
+    owed(r, caller) += amount
+  }
+
+  external repay(r: Reserve, amount: UInt) {
+    require owed(r, caller) >= amount
+    r.outstanding -= amount
+    owed(r, caller) -= amount
+  }
+
+  external close(r: Reserve) {
+    let remaining = owed(r, caller)
+    owed(r, caller) = 0
+    r.outstanding -= remaining
+  }
+}

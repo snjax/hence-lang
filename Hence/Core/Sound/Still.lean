@@ -22,7 +22,7 @@ private theorem advance_still {cost guard : Nat} {cpu : EVM.Frame} {k : State}
   · trivial
   · exact ⟨rfl,same⟩
 
-private theorem copy_still (bs dst off size rest) {mem : Bool} : Still p (copy p bs dst off size rest mem) := by
+private theorem copy_still (bs dst off size rest) : Still p (copy p bs dst off size rest) := by
   unfold copy
   dsimp only
   split

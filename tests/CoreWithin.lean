@@ -16,8 +16,8 @@ theorem no_free_loan : ∀ h : Life Lender.spec, ∀ G : Group, h.others G = [] 
 /-! Other contracts with `during`, and other statements. -/
 hence_import Flash from "../examples/pools/Flash.hence"
 hence_import Float from "core/small/Float.hence"
-hence_import Offer from "core/small/NestedOffer.hence"
-hence_import Booked from "core/small/BookedFee.hence"
+hence_import NestedOffer as Offer from "core/small/NestedOffer.hence"
+hence_import BookedFee as Booked from "core/small/BookedFee.hence"
 
 theorem same_asset (h : Life Flash.spec) : h.now.asset = h.start.asset ∧ h.now.lender = h.start.lender := by auto_hence
 -- While others are in, neither of the two is 0.
@@ -61,7 +61,71 @@ theorem door_shut : ∀ h : Life OwnDoor.spec, ∀ G : Group, h.others G = [] �
       simp [Through,paidIn,Request.gain,ether] at *
       first | omega | (simp_all; done) | (simp_all; omega) | ((repeat' split) <;> omega)
 
+/-- The same by itself. The token of the gain is a field that nobody writes, so it is as it was at the start. -/
+theorem door_shut_alone (h : Life OwnDoor.spec) (G : Group) (all : h.others G = []) : h.gain G h.now.coin ≤ 0 := by auto_hence
+/-- What a premise says about such fields holds all the time. -/
+theorem two_fields (h : Life Flash.spec) (differ : h.now.asset ≠ h.now.lender) : h.start.asset ≠ h.now.lender := by auto_hence
+
+/-! A contract that writes its books first is ahead by an amount which only the waiting call knows. Then the proof is that no call lets
+the books and the gain together grow, by `Life.by_drift`. -/
+hence_import OwnBooks from "core/theorems/words/OwnBooks.hence"
+theorem share_value (h : Life OwnBooks.spec) (G : Group) (all : h.others G = []) :
+    (h.now.totalShares : Int) ≤ - h.gain G h.now.asset := by auto_hence
+/-- A definition of the project is opened, also one that uses another one. -/
+def owned (s : OwnBooks.State) : Int := s.totalShares
+def twice (s : OwnBooks.State) : Int := owned s + owned s
+theorem by_name (h : Life OwnBooks.spec) (G : Group) (all : h.others G = []) : twice h.now ≤ - 2 * h.gain G h.now.asset := by auto_hence
+/-- A recursive definition stays closed, since the proof need not know what is inside. So does a choice of cases, also inside of another
+definition, which is opened. -/
+def low : Nat → Nat | 0 => 0 | n+1 => low n
+def half (n : Nat) : Nat := if n < 2 then 0 else half (n-2) + 1
+def cases (n : Nat) : Nat := match n with | 0 => 1 | n+1 => n
+def mixed (s : OwnBooks.State) : Nat := low s.asset + half s.asset + cases s.asset
+theorem stays_low (h : Life OwnBooks.spec) : low h.now.totalShares = low h.now.totalAssets → low h.now.totalShares = low h.now.totalAssets := by auto_hence
+theorem stays_half (h : Life OwnBooks.spec) (_same : half h.now.totalShares = half h.now.totalAssets) : half h.now.totalAssets = half h.now.totalShares := by auto_hence
+theorem stays_cases (h : Life OwnBooks.spec) : cases h.start.asset = cases h.now.asset := by auto_hence
+theorem stays_mixed (h : Life OwnBooks.spec) : mixed h.start = mixed h.now := by auto_hence
+/-! The same where the contract has no open calls. -/
+hence_import Count from "../examples/auto/Count.hence"
+def even (s : Count.State) : Nat := low s.total + half s.total
+theorem alone_same (h : Life Count.spec) (none : h.calls = []) : even h.now = even h.start := by auto_hence
+theorem alone_low (h : Life Count.spec) : low h.now.total = 5 → low h.now.total + half h.now.total = 5 + half h.now.total := by auto_hence
+/-- A premise that the proof has no use for does not stop it. -/
+theorem only_deposits (h : Life OwnBooks.spec) (G : Group) (all : h.others G = []) (_deposits : ∀ c ∈ h.entries, c.method = "deposit(uint256)") :
+    (h.now.totalAssets : Int) + h.gain G h.now.asset ≤ 0 := by auto_hence
+
 open Lean in
 #eval show CoreM Unit from do
-  for a in (← collectAxioms ``no_free_loan) ++ (← collectAxioms ``door_shut) do
+  for a in (← collectAxioms ``no_free_loan) ++ (← collectAxioms ``door_shut) ++ (← collectAxioms ``door_shut_alone) ++
+      (← collectAxioms ``share_value) do
     unless [``propext,``Classical.choice,``Quot.sound].contains a || (a.toString.splitOn "native_decide").length > 1 do throwError "{a}"
+
+/-! An address in a statement is any number, and a sum counts real addresses only. That no other number has an entry is a part of the induction
+also if others can come in. -/
+hence_import OpenShares from "core/small/OpenShares.hence"
+theorem covered (h : Life OpenShares.spec) (who : Address) : h.now.sharesOf who ≤ h.now.total := by auto_hence
+
+/- Test accounting with and without a restriction on the history. -/
+hence_import EtherJar from "core/theorems/EtherJar.hence"
+
+example (trace : Life EtherJar.spec) (owners : Group) (single : trace.uninterrupted)
+    (onlyOwners : trace.others owners = []) : trace.gain owners ether + trace.now.deposits ≤ 0 := by
+  auto_hence
+
+example (trace : Life EtherJar.spec) (owners : Group) (onlyOwners : trace.others owners = []) :
+    trace.gain owners ether + trace.now.deposits ≤ 0 := by
+  auto_hence
+
+/- Only a serial execution issues a distinct ticket to every visitor. -/
+hence_import Turnstile from "core/theorems/Turnstile.hence"
+
+example (trace : Life Turnstile.spec) (_ : trace.uninterrupted) :
+    trace.now.tickets = trace.entries.length := by auto_hence
+
+example (trace : Life Turnstile.spec) (flat : ∀ entry ∈ trace.calls, entry.inside = []) :
+    trace.now.tickets = trace.entries.length := by auto_hence
+
+/-- error: by_calls: with `during` a statement can speak about the state now, at the start, and one gain. This one says more:
+life.now.tickets = life.entries.length -/
+#guard_msgs in
+example (trace : Life Turnstile.spec) : trace.now.tickets = trace.entries.length := by auto_hence

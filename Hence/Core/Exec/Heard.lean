@@ -136,7 +136,7 @@ def Past (P : Package) [Hash] (σ : Val) (f : Spec.Flow) : List Sent → Prop
   | [] => True
   | x :: xs => Past P σ f xs ∧ (x.during ≠ [] →
       Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) σ.left ∧
-      Spec.Proper P.spec (σ.state x.id) ∧ (∃ g, Follows f ((x :: xs).reverse.map (·.heard σ)) g) ∧
+      P.Right (σ.buf .code) (σ.state x.id) ∧ (∃ g, Follows f ((x :: xs).reverse.map (·.heard σ)) g) ∧
       Stays P.spec f ((x :: xs).reverse.map (·.heard σ)))
 
 /-- The calls that are over, the newest first. A path that ends at a call that
@@ -189,17 +189,18 @@ theorem Past.stays [Hash] {P : Package} {σ : Val} {f g : Spec.Flow} {xs : List 
 
 theorem Past.known [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sent} (h : Past P σ f xs) :
     ∀ x ∈ xs, x.during ≠ [] →
-      Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) σ.left ∧ Spec.Valid P.spec (σ.state x.id) := by
+      Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) σ.left ∧ Spec.Valid P.spec (σ.state x.id) ∧
+        P.Fixed (σ.buf .code) (σ.state x.id) := by
   induction xs with
   | nil => nofun
   | cons x xs ih =>
     intro y m some_
     rcases List.mem_cons.mp m with rfl | m
-    · exact ⟨(h.2 some_).1,(h.2 some_).2.1.1⟩
+    · exact ⟨(h.2 some_).1,(h.2 some_).2.1.1.1,(h.2 some_).2.1.2⟩
     · exact ih h.1 y m some_
 
 theorem Past.good [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sent} (h : Past P σ f xs) :
-    ∀ x ∈ xs, x.during ≠ [] → Spec.Proper P.spec (σ.state x.id) := by
+    ∀ x ∈ xs, x.during ≠ [] → P.Right (σ.buf .code) (σ.state x.id) := by
   induction xs with
   | nil => nofun
   | cons x xs ih =>

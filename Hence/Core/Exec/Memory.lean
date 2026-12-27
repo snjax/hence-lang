@@ -360,6 +360,12 @@ def Mem.fuse : Mem → Mem
     | d :: r => if c.src = d.src ∧ d.off = c.off+c.len then ⟨c.src,c.off,c.len+d.len⟩ :: r else c :: d :: r
     | [] => [c]
 
+/-- The number in at most 32 bytes. An argument stands at the end of its word, so a piece of a buffer is the end of a word. -/
+def Mem.number (m : Mem) : Option W :=
+  match fuse m with
+  | [⟨.buf b,off,len⟩] => if 32 ≤ off+len ∧ len ≤ 32 then some (W.cut (.word b (off+len-32)) (32-len) len) else (fuse m).glue
+  | _ => (fuse m).glue
+
 /-- Exactly one word, whole or in pieces. Everything else is rejected, never guessed. -/
 def Mem.toWord (m : Mem) : Option W :=
   match fuse m with
@@ -425,6 +431,18 @@ theorem W.cut_den {ρ : Val} (w : W) {off len : Nat} (h : off+len ≤ 32) (small
     rw [mkBin_den,shift,den,mask,Bin.eval,show (256:Nat)^len = 2^(8*len) by rw [show (256:Nat) = 2^8 from rfl,← Nat.pow_mul],
       Nat.and_two_pow_sub_one_eq_mod]
 
+/-- The first bytes of a word of a buffer are a number of the buffer. -/
+theorem W.word_cut {ρ : Val} (wf : ρ.WF) {b : Buf} {off len : Nat} (le : len ≤ 32) :
+    (W.cut (.word b off) 0 len).den ρ = read len ((ρ.buf b).drop off) := by
+  have small : (W.word b off).den ρ < 256^32 := W.den_lt wf _
+  rw [W.cut_den _ (by omega) small,Nat.mod_eq_of_lt (Nat.div_lt_of_lt_mul (by
+    rw [← Nat.pow_add,show 32-0-len+len = 32 by omega]; exact small))]
+  rw [W.den,← read_slice,← read_slice,show (32:Nat) = len+(32-len) by omega,slice_add]
+  have two := read_two (slice (ρ.buf b) off len) (slice (ρ.buf b) (off+len) (32-len))
+  simp only [slice_length] at two
+  rw [two,show len+(32-len)-0-len = 32-len by omega,Nat.mul_comm,
+    Nat.mul_add_div (Nat.pow_pos (by decide)),Nat.div_eq_of_lt (read_lt _ _),Nat.add_zero]
+
 theorem Chunk.part_den {ρ : Val} (wf : ρ.WF) {c : Chunk} {w : W} (h : c.part = some w) :
     w.den ρ = read c.len (c.den ρ) := by
   obtain ⟨src,off,len⟩ := c
@@ -438,15 +456,9 @@ theorem Chunk.part_den {ρ : Val} (wf : ρ.WF) {c : Chunk} {w : W} (h : c.part =
   | buf b =>
     simp only [part,Option.ite_none_right_eq_some,Option.some.injEq] at h
     obtain ⟨le,rfl⟩ := h
-    have small : (W.word b off).den ρ < 256^32 := W.den_lt wf _
-    rw [W.cut_den _ (by omega) small,Nat.mod_eq_of_lt (Nat.div_lt_of_lt_mul (by
-      rw [← Nat.pow_add,show 32-0-len+len = 32 by omega]; exact small))]
-    simp only [den,Src.den,W.den]
-    rw [← read_slice,show (32:Nat) = len+(32-len) by omega,slice_add]
-    have two := read_two (slice (ρ.buf b) off len) (slice (ρ.buf b) (off+len) (32-len))
-    simp only [slice_length] at two
-    rw [two,show len+(32-len)-0-len = 32-len by omega,Nat.mul_comm,
-      Nat.mul_add_div (Nat.pow_pos (by decide)),Nat.div_eq_of_lt (read_lt _ _),Nat.add_zero]
+    rw [W.word_cut wf le]
+    simp only [den,Src.den]
+    rw [read_slice]
   | zero =>
     cases h
     simp only [den,Src.den,slice_nil,read_zeros,W.den]
@@ -513,6 +525,34 @@ theorem Mem.fuse_den (ρ : Val) (m : Mem) : (fuse m).den ρ = m.den ρ := by
       rw [e] at ih
       simp only [den,List.flatMap_cons] at ih ⊢
       rw [← ih]
+
+/-- The last bytes of a word of a buffer are a number of the buffer. -/
+theorem W.word_tail {ρ : Val} (wf : ρ.WF) {b : Buf} {off len : Nat} (le : len ≤ 32) :
+    (W.cut (.word b off) (32-len) len).den ρ = read len ((ρ.buf b).drop (off+(32-len))) := by
+  rw [W.cut_den _ (by omega) (W.den_lt wf _),show 32-(32-len)-len = 0 by omega,Nat.pow_zero,Nat.div_one]
+  rw [W.den,← read_slice,← read_slice]
+  have two := read_two (slice (ρ.buf b) off (32-len)) (slice (ρ.buf b) (off+(32-len)) len)
+  simp only [slice_length] at two
+  rw [show (32:Nat) = (32-len)+len by omega,slice_add,Nat.add_sub_cancel,two,Nat.mul_add_mod_self_right,
+    Nat.mod_eq_of_lt (read_lt _ _)]
+
+theorem Mem.number_den {ρ : Val} (wf : ρ.WF) {m : Mem} {w : W} (le : m.size ≤ 32) (h : m.number = some w) :
+    w.den ρ = read m.size (m.den ρ) := by
+  have size : (fuse m).size = m.size := by rw [← Mem.den_length ρ,Mem.fuse_den,Mem.den_length]
+  have plain (h : (fuse m).glue = some w) : w.den ρ = read m.size (m.den ρ) := by
+    rw [glue_den wf (by rw [size]; exact le) h,size,fuse_den]
+  unfold number at h
+  split at h
+  · next b off len e =>
+    split at h
+    · next fit =>
+      cases h
+      rw [← size,← fuse_den,e,W.word_tail wf fit.2,show off+len-32+(32-len) = off by omega]
+      simp only [Mem.size,den,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil,Nat.add_zero,List.flatMap_cons,
+        List.flatMap_nil,List.append_nil,Chunk.den,Src.den]
+      rw [read_slice]
+    · exact plain h
+  · exact plain h
 
 theorem Mem.toWord_den {ρ : Val} (wf : ρ.WF) {m : Mem} {w : W} (h : m.toWord = some w) :
     m.den ρ = write 32 (W.den ρ w) := by

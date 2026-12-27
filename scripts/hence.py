@@ -12,7 +12,6 @@ The guide is at https://hence-lang.org/docs/."""
 import signal
 if __name__ == "__main__" and signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
     signal.signal(signal.SIGINT, signal.SIG_DFL)    # until core_stop.ready there is nothing to tidy up
-import errno
 import os
 from pathlib import Path
 import shutil
@@ -31,7 +30,7 @@ def examples(rest):
         return 2
     try:
         if os.path.lexists("examples"):
-            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), "examples")
+            raise FileExistsError("examples exists here, and it stays as it is. Run the command in another folder for fresh ones")
         # Beside it first, so that a full disk or a stop leaves no part of it.
         with TemporaryDirectory(dir=".", prefix=".examples-") as tmp:
             shutil.copytree(ROOT / "examples", Path(tmp) / "examples", ignore=shutil.ignore_patterns("__pycache__"))

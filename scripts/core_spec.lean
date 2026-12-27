@@ -1,7 +1,7 @@
 import Hence.Core.Spec.Export
 import Hence.Core.Spec.Import
 
-/- Usage: lake env lean --run scripts/core_spec.lean [--check | --reverts | --readings | --source | --properties | --version] [--json] [--causes] FILE.hence ...
+/- Usage: lake env lean --run scripts/core_spec.lean [--check | --reverts | --readings | --source | --properties | --version] [--json] [--causes] [--contract=NAME] FILE.hence ...
    Prints the parsed specification as JSON. With --check only reports whether the
    files are valid, with --reverts lists every revert condition of every method,
    with --readings the conditions that are read with more parentheses than written, and values such as a / b * c.
@@ -14,6 +14,7 @@ import Hence.Core.Spec.Import
    specification and the rules of its claims.
    --version prints the specification with who may upgrade it, what an upgrade does, its readings and its files
    with the number of lines that each has in the joined text.
+   --contract=NAME takes this contract of the file. Without it the last one is the subject.
    The exit code is 1 if a source is invalid. -/
 
 open Hence.Core.Spec Hence.Core.Spec.Import
@@ -85,6 +86,7 @@ def read {α} (reader : List File → Except Fault α) (path : String) : IO (Exc
 
 def main (args : List String) : IO UInt32 := do
   let has := args.contains
+  let wanted := args.findSome? fun a => (a.dropPrefix? "--contract=").map (·.toString)
   let mut failed := false
   let fault := fun file (name,line,message) =>
     if has "--json" then
@@ -107,7 +109,7 @@ def main (args : List String) : IO UInt32 := do
       | .error e => failed := true; fault file e
       | .ok (v,j) => IO.println ((v.json.setObjVal! "readings" (readings j)).setObjVal! "files" (files file j)).compress
       continue
-    match ← read parseFiles file with
+    match ← read (match wanted with | some n => parseNamed n | none => parseFiles) file with
     | .error e => failed := true; fault file e
     | .ok (p,j) =>
       let place := fun n => let (name,n) := j.locate n; (if shown file name == file then none else some (shown file name),n)

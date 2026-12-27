@@ -9,6 +9,7 @@ refunds, and must not exceed the bound.
 import json
 import random
 
+from core_local import matches
 from core_suite import Failure, need
 from run import MAX, intrinsic, isolated, toolchain
 
@@ -118,7 +119,7 @@ class Trial:
         """Price of the image as a contract of its own."""
         data = self.image(*args).hex()
         address, receipt = self.create(data)
-        need(self.runtime is None or self.rpc.call("eth_getCode", address, "latest") == "0x" + self.runtime.hex(),
+        need(self.runtime is None or matches(self.rpc.call("eth_getCode", address, "latest"), self.runtime),
              "the deployment leaves other code than the package states")
         gas = int(receipt["gasUsed"], 16)
         self.gas["deployment"] = gas

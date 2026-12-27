@@ -46,13 +46,15 @@ The report lists the most gas that each method needs, the reasons to revert that
 
 | Option | Effect |
 | --- | --- |
-| `--runs N` | The number of calls that you expect for each deployment. A small number gives short code, and a large one cheap calls |
+| `--runs N` | The number of calls that you expect for each deployment. A small number gives short code, and a large one cheap calls. A contract of more than 1,000 instructions can get shorter code by it if fields stand in the code, and the report says when this is worth a try. |
+| `--apart` | Gives each field a storage slot of its own. By default small fields can share a slot, and if a proof stays open that way, `build` starts again with a slot for each field. If that does not help, it does the same with the fields that only the constructor writes, which otherwise stand in the code. For a long contract of which you know this already, the option saves the first attempt. It holds for this contract and not for those that it creates |
 | `--library ADDRESS` | Moves shared mathematics to a second contract at this address. The folder `library` in the package holds its code |
 | `--example JSON` | A creation that succeeds, if the search finds none, such as `{"arguments": [1, 2], "value": 0, "sender": 5, "time": 1800000000}`. See [State](reference/state.md#a-contract-that-can-exist) |
 | `--callee SOURCE PACKAGE` | The package of another contract. You need it once for each contract that the source calls as `certified` or replaces, and for those that these need in turn. For a contract that the source creates it is optional, because `build` makes that package itself |
 | `--clock N` | Assumes block times below 2^N seconds, with N from 32 to 256. The report says so. It helps where a method computes with the time, and makes such code shorter |
 | `--block-gas-limit N` | The gas limit of one transaction, from 21,000 to 2^32. The default is 16,777,216. Every method has to fit, together with 40 gas for each byte of its longest arguments. Only a method without a gas bound does not, see [what the certificate says](trust.md) |
 | `--first` | Ends at the first open condition |
+| `--show-proof` | Also prints what was open in the proof, in the words of Lean, where an example shows what is wrong. Without an example these lines are always there. [Troubleshooting](troubleshooting.md#a-condition-of-the-proof-is-open) says how to read them |
 | `--jobs N` | Proves up to N paths of a method at the same time, from 1 to 64. The default is 6, and up to 14 on a machine with 16 or more threads and 12 GB of free memory. It changes the time and not the result |
 | `--memory GB` | How much memory Lean may use for a proof, from 3 on. The default is what is free on the machine or in its container, but at least three quarters of the whole. At this limit the command says so and names what is open. Nothing is decided then about the parts that it had not finished |
 | `--tactics interpreted` | Runs the proofs without the machine code that the first build makes. This is several times slower. The default is `compiled` |
@@ -62,7 +64,7 @@ The report lists the most gas that each method needs, the reasons to revert that
 
 `hence verify SOURCE PACKAGE` proves everything again and trusts nothing in the package. Supply the source that you reviewed yourself, since the command reads the expected behavior from that file alone. The copy in the package could describe another contract. Even a changed space makes `verify` refuse the package.
 
-It takes the options of `build`, except `--runs`, `--library` and `--example`, which the package keeps. `--callee`, `--clock` and `--block-gas-limit` are a part of what is proved. Give the same callees as for `build`. The code can rely on `--clock`, so give a package that was built with it the same number or a lower one. Choose the limits that you rely on.
+It takes the options of `build`, except `--runs`, `--apart`, `--library` and `--example`, which the package keeps. `--callee`, `--clock` and `--block-gas-limit` are a part of what is proved. Give the same callees as for `build`. The code can rely on `--clock`, so give a package that was built with it the same number or a lower one. Choose the limits that you rely on.
 
 A script that has to be sure asks for both, exit code 0 and `"status": "verified"` in the output of `--json`:
 
@@ -140,13 +142,19 @@ A signal other than Ctrl-C gives 128 and the number of the signal.
 | File | Holds |
 | --- | --- |
 | `creation.hex` | The creation code. Send it with the arguments of the constructor behind it |
-| `runtime.hex` | The code that then stands at the address |
+| `runtime.hex` | The code that then stands at the address, except for [fields in the code](#fields-in-the-code) |
 | `abi.json` | The interface for wallets and libraries |
 | `source.hence` | A copy of the source, with all imported files in one text |
 | `hints.json` | What `verify` needs to find the proof again. Nothing in it is trusted |
 | `ir.json` | For work on the compiler. `verify` does not read it |
 | `created/` | The packages of the contracts that this one creates, if there are any |
 | `library/` | The package of the library, if you built with `--library` |
+
+### Fields in the code
+
+A field that only the constructor sets can stand in the code, see [State](reference/state.md#constructor). In these places `runtime.hex` has zeros, or it ends before them, because the values are known only when the contract is created.
+
+**So the code at the address is not `runtime.hex`, and its hash is not `runtimeSha256`.** The report of `build` and `verify` lists each place under "Fields that the constructor writes into the code", and with `--json` under `engraved`. To compare a deployed contract with its package, read the values from these places and compare all other bytes with the file. This does not replace the check of the creation: [equal runtime code is not enough](trust.md).
 
 ## Reports for scripts
 
@@ -167,9 +175,10 @@ With `--json` a report goes to the standard output, and the progress to the stan
 | `uncalled` | A sentence about the methods for which no successful call was found, or null |
 | `example`, `creations` | A creation that succeeds, and which creations the theorem covers |
 | `idle`, `idleAfterUpgrade` | The most gas of a call that no method answers |
-| `storage` | The bound for the probability that two entries of the storage share a slot |
-| `computed` | Fields without a slot, whose value an invariant gives |
-| `unobserved` | Fields that the contract stores although no result, event, condition or call depends on them, each with the lines of the invariants that mention it. Only a hint: such a field costs gas, but it can be there for its invariant, as a total that guards a sum. The build doesn't see the statements of a project, so a field that only a statement mentions is listed too. That a method refuses at the limit of the type does not count, and neither does reading the storage from outside. A contract with upgrades has none, because its next version may read the field |
+| `storage` | The bound for the probability that two entries of the storage share a slot. `shared` lists the fields that the compiler has put into one slot. `apart` is there only if a proof stays open where fields share a slot: it lists these methods, and each field has a slot of its own. `parted` then has the same `methods`, and in `fields` the fields that would have shared a slot. Its `questions` is there only if the attempt ended because one path asked so many hard questions, those that go to Z3 and cvc5 side by side. `stored` says the same about the fields that only the constructor writes: with these `fields` in the code a proof stays open, so they have slots. `long` is there only if the code would be too long for the chain otherwise: its `fields` could stand in the code and have slots, and with `apart` no fields share a slot. `hints.json` keeps `parted`, `stored` and `long` too. `asked` is there only after a build with `--apart`. The report of `verify` has none of the five. `closer` is only a hint of `build`: `limits` has the lines of limits such as `<= 2^128`, whose last value needs one bit more, and `slots` the fields that would then fit one slot, with `<` in place of `<=`. It is there only if calls get cheaper by it |
+| `computed` | Fields without a slot, whose value an invariant gives: an equation, or a `sum` whose total nothing else reads |
+| `engraved` | Fields that the constructor writes into the code, there only if a contract has one: each `field` with the byte where it begins, `start`, and its `length`. The code on the chain has the values in these places, so its hash is not `runtimeSha256`. `untried` names the fields for which `--runs` may find shorter code |
+| `unobserved` | Fields that the contract stores although no result, event, condition or call depends on them, each with the lines of the invariants that mention it. Only a hint: such a field costs gas, but it can be there for its invariant, as a total that guards a sum. The build doesn't see the statements of a project, so a field that only a statement mentions is listed too. If it is the total of a `sum` and has its slot only because of the limit of its type, `limit` is the line of a write that has to revert there, and otherwise `null`: as a `UInt` it would need no slot. That a method refuses at the limit of the type does not count, and neither does reading the storage from outside. A contract with upgrades has none, because its next version may read the field |
 | `callees`, `libraries` | The other contracts of the proof with their hashes |
 | `deployment` | What you have to check about the deployed contracts |
 | `premises` | What is assumed about answers of other contracts |

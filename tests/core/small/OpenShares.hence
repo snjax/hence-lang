@@ -1,0 +1,27 @@
+// VERIFIED
+// Shares in a token. There is no lock, and while the token is asked, everybody can call every method.
+contract OpenShares {
+  interface Token { transfer(address, uint256): bool  transferFrom(address, address, uint256): bool }
+  endpoint Asset using Token
+  state coin: Asset
+  relation sharesOf(address): uint256
+  state total: uint256
+  invariant sum(sharesOf) == total
+
+  constructor(token: Asset) { coin = token }
+
+  external enter(n: uint256) {
+    require total + n < 2^256
+    sharesOf(caller) += n
+    total += n
+    let ok = call coin.transferFrom(caller, self, n) during (enter, leave)
+    require ok
+  }
+  external leave(n: uint256) {
+    require sharesOf(caller) >= n
+    sharesOf(caller) -= n
+    total -= n
+    let ok = call coin.transfer(caller, n) during (enter, leave)
+    require ok
+  }
+}

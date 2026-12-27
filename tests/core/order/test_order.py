@@ -22,7 +22,7 @@ SPREAD, SMALL = 0.005, 3
 # A contract, with the paths to prove or none for all of them.
 CONTRACTS = ("examples/auto/Grant.hence", ""), ("tests/core/theorems/OneVirtualUnit.hence", "3.4 ")
 # The most work for a path, in the same unit. One rule more once made nine times of it, and every proof was still found.
-MOST = {"3.4/7 withdraw(uint256), revert at pc 192": 60000}
+MOST = {"3.4/7 withdraw(uint256), revert at pc 161": 60000}
 # These tables have no order of their own. NameSet and NameMap are only asked for members.
 TABLES = re.compile(r"Std\.(Ext)?(D?Hash|D?Tree)(Map|Set)|\bFVarId(Map|Set)\b|\bMVarId(Map|Set)\b|\bPersistentExpr|\bPHash|\bPersistentHash|\bRBMap|\bLean\.Expr(Map|Set)\b")
 
@@ -32,7 +32,8 @@ class Certificate(Exception):
 
 
 def certificate(source, folder):
-    def stop(*args, **options):
+    def stop(*args, questions=0, **options):
+        # the limit of hard questions is no part of the certificate
         raise Certificate(core.certificate(*args, **options))
     old, core.check = core.check, stop
     try:

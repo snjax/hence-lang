@@ -82,7 +82,7 @@ def findBalance (x : Name) : CommandElabM Bool := do
     unless found do continue
     let before ← get
     let spec := mkIdent (x ++ `spec)
-    elabCommand (← `(instance : Hence.Core.Spec.HasBalances $spec := ⟨$(mkIdent (state ++ f)),by native_decide,by answers_law⟩))
+    elabCommand (← `(instance $(mkIdent (x ++ `balances)):ident : Hence.Core.Spec.HasBalances $spec := ⟨$(mkIdent (state ++ f)),by native_decide,by answers_law⟩))
     if (← get).messages.hasErrors then set before else return true
   return false
 
@@ -91,43 +91,44 @@ syntax togetherRow := ident " : " ident
     `LP`, and `.pool` and `.lp` are their names in `h.calls`. -/
 syntax (name := togetherCommand) "hence_together " ident " with " togetherRow,+ : command
 
-@[command_elab togetherCommand] def elabTogether : CommandElab := fun stx => do
-  let `(hence_together $name:ident with $rows,*) := stx | throwUnsupportedSyntax
-  let rows ← rows.getElems.mapM fun
-    | `(togetherRow| $n:ident : $x:ident) => pure (n,x)
-    | _ => throwUnsupportedSyntax
+/-- All that the command makes. Each name of it begins with that of the history, and `Audit.lean` knows the form of each. -/
+def makeTogether (name : Ident) (rows : Array (Ident × Ident)) : CommandElabM Unit := do
   let part (x : Ident) (n : Name) := mkIdentFrom x (x.getId ++ n)
   for (n,x) in rows do
+    if ["Who","specs","family","models"].contains n.getId.toString then throwErrorAt n "{n.getId} is a word for the whole history. Choose another name"
     if (← getEnv).contains (``Spec.Together ++ n.getId) then
       throwErrorAt n "{n.getId} is a word for the whole history. Choose another name"
     discard <| liftCoreM <| realizeGlobalConstNoOverloadWithInfo (part x `spec)
-    let shut ← liftCoreM <| try discard <| realizeGlobalConstNoOverload (part x `shut); pure true catch _ => pure false
-    unless shut do
-      throwErrorAt x "{x.getId} lets others in while it waits (`during`). Such a contract cannot be part of a common history yet"
   let who := part name `Who
   let specs := part name `specs
   let names := rows.map (·.1)
   let keys := names.map fun n => mkIdentFrom n (who.getId ++ n.getId)
   let field (n : Name) := rows.map fun (_,x) => part x n
-  let (spec,shut,model) := (field `spec,field `shut,field `model)
+  let (spec,model) := (field `spec,field `model)
   elabCommand (← `(inductive $who where $[| $names:ident]* deriving DecidableEq))
   elabCommand (← `(abbrev $specs : $who → Hence.Core.Spec := fun i => match i with $[| $keys => $spec]*))
-  elabCommand (← `(instance : Spec.Family $specs where
+  elabCommand (← `(instance $(part name `isFamily):ident : Spec.Family $specs where
     members := [$keys,*]
     complete := by intro i; cases i <;> simp
-    once := by decide
-    shut := fun i => match i with $[| $keys => $shut]*))
-  elabCommand (← `(instance : ∀ i, Spec.Model ($specs i) := fun i => match i with $[| $keys => $model]*))
+    once := by decide))
+  elabCommand (← `(instance $(part name `models):ident : ∀ i, Spec.Model ($specs i) := fun i => match i with $[| $keys => $model]*))
   elabCommand (← `(abbrev $name := Spec.Together $specs))
+  let h := mkIdent `h
+  for ((n,x),k) in rows.zip keys do
+    elabCommand (← `(abbrev $(part name n.getId) ($h : $name) : Spec.Life $(part x `spec) := Spec.Together.life $h $k))
+
+@[command_elab togetherCommand] def elabTogether : CommandElab := fun stx => do
+  let `(hence_together $name:ident with $rows,*) := stx | throwUnsupportedSyntax
+  let rows ← rows.getElems.mapM fun
+    | `(togetherRow| $n:ident : $x:ident) => pure (n,x)
+    | _ => throwUnsupportedSyntax
+  makeTogether name rows
   -- What `h.balanceChange` compares. Two histories can have the same token.
   for (_,x) in rows do
-    let s ← liftCoreM <| realizeGlobalConstNoOverload (part x `spec)
+    let s ← liftCoreM <| realizeGlobalConstNoOverload (mkIdentFrom x (x.getId ++ `spec))
     let known ← liftTermElabM do
       let p ← Term.elabTerm (mkIdent s) none
       return (← synthInstance? (← mkAppOptM ``Spec.HasBalances #[p,none])).isSome
     unless known do discard <| findBalance s.getPrefix
-  let h := mkIdent `h
-  for ((n,x),k) in rows.zip keys do
-    elabCommand (← `(abbrev $(part name n.getId) ($h : $name) : Spec.Life $(part x `spec) := Spec.Together.life $h $k))
 
 end Hence.Core.Theory

@@ -3,6 +3,7 @@
   "condition": [
    "a call fails below a high bound",
    "a creation",
+   "a field one bit further up",
    "a hidden selector that answers",
    "a hidden selector that writes",
    "a hidden selector that writes and fails",
@@ -20,8 +21,6 @@
    "a slot of no entry, for one time",
    "a slot of no entry, for surplus calldata",
    "a slot of no entry, in every call",
-   "a spare bit of a flag",
-   "a spare bit of a flag, for one sender",
    "a spare bit of an address",
    "a static call",
    "a transient word",
@@ -54,13 +53,24 @@
    "the creation installs longer code",
    "the creation installs other code, for one sender",
    "the creation logs",
+   "the creation makes another account the owner and leaves the flag",
    "the creation makes two entries fit",
    "the creation takes ether",
    "the creation writes an entry",
+   "the first spare bit of a slot with two fields",
+   "the flag beside the owner",
+   "the flag beside the owner, for one sender",
+   "the flag is cleared and the owner stays",
+   "the highest bit of the owner",
    "the last slot of all",
+   "the last spare bit of a slot with two fields, for one sender",
+   "the lowest bit of the owner beside the flag",
    "the owner cannot call later",
+   "the owner is cleared and the flag stays",
+   "the owner takes the place of the flag too",
    "three bytes of calldata",
-   "two calls of one transaction"
+   "two calls of one transaction",
+   "two fields of a slot exchanged"
   ],
   "gas": [
    "a gas bound of zero",
@@ -113,6 +123,35 @@
    "the end of the contract"
   ]
  },
+ "Seats": {
+  "condition": [
+   "a field is one bit too narrow",
+   "a field that ends where its slot ends",
+   "a sum goes on behind its field",
+   "the lowest bit of the field above its neighbour",
+   "the lowest bit of the neighbour",
+   "the neighbour is cleared",
+   "the neighbour of before the call is written back",
+   "the slot of before the call is written back",
+   "two records that are the same one"
+  ],
+  "layout": [
+   "a field one bit into its neighbour",
+   "a field that ends behind its slot"
+  ]
+ },
+ "Till": {
+  "condition": [
+   "the invariant is broken when the guest is called",
+   "the neighbour of the coins changes when the guest is called"
+  ],
+  "layout": [
+   "the coins begin so high that one bit is missing",
+   "the coins leave their field when the guest is called",
+   "the coins one bit into their neighbour",
+   "the compiler takes a rule with a condition for a limit"
+  ]
+ },
  "Club": {
   "condition": [
    "a call that fails is ignored",
@@ -124,9 +163,12 @@
    "a lock that the hints call open",
    "a lock with a door for join",
    "a payment that fails is ignored",
+   "a second payment",
    "a slot of no entry only during a call",
+   "a static call to the callee before",
    "a transient word during a call",
    "a transient word that shows a call back",
+   "all ether instead of the amount",
    "another callee",
    "another callee for one sender",
    "another lock in the hints",
@@ -135,6 +177,7 @@
    "ether that came in before",
    "no call at all",
    "plain ether is taken",
+   "the callee is asked twice",
    "the creation chooses the friend",
    "the friend changes",
    "the payment goes to somebody else",
@@ -148,15 +191,16 @@
    "a delegate call to the callee before",
    "a lock that is open",
    "a payment to the caller before a revert",
-   "a second payment",
-   "a static call to the callee before",
-   "all ether instead of the amount",
    "little gas for the callee",
-   "the callee is asked twice",
    "the creation pays an account without code"
   ]
  },
  "Nursery": {
+  "callee": [
+   "the certified child has another maker",
+   "the package of the child has its maker one byte too far",
+   "the package of the child is silent about its maker"
+  ],
   "condition": [
    "a child with a shorter code",
    "a child with ether",
@@ -168,7 +212,8 @@
    "another address is stored",
    "another argument",
    "the child is called",
-   "the child twice"
+   "the child twice",
+   "the constructor of the child writes another maker"
   ],
   "layout": [
    "a slot of no entry before the creation"

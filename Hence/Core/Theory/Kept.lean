@@ -54,7 +54,7 @@ elab "hence_keeps " part:(share)? s:term : command =>
 
 /-- What the histories of a source do not show: other code after an upgrade, with the method that allows it, and a beginning with what the
     version before has stored. -/
-def versionOf (source : String) : Json := match Spec.version source with
+def versionOf (name source : String) : Json := match Spec.versionNamed name source with
   | .error _ => .null
   | .ok v => .mkObj [("replaced",(v.upgradeable.map fun x => Json.mkObj [("method",x.method),("line",x.line)]).getD .null),
       ("from",toJson (v.upgrade.map (·.old.name)))]

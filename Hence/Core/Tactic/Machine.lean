@@ -19,6 +19,9 @@ def sequences : List Name := [``Math.Exact.high,``Math.Exact.high',``Math.Exact.
 theorem swap_add {x a b m : Nat} (h : x = (a+b)%m) : x = (b+a)%m := by rw [Nat.add_comm]; exact h
 theorem times_one {v x m : Nat} (h : v = x % m) : v = x*1 % m := by rw [Nat.mul_one]; exact h
 theorem swap_mul {x a b m : Nat} (h : x = a*b%m) : x = b*a%m := by rw [Nat.mul_comm]; exact h
+/-- MULMOD, whose value for the modulus zero is zero. -/
+theorem swap_mulmod {x a b d : Nat} {i : Decidable (d = 0)} (h : x = if d = 0 then 0 else a*b%d) :
+    x = if d = 0 then 0 else b*a%d := by rw [Nat.mul_comm b]; exact h
 theorem swap_and {x a b : Nat} (h : x = a &&& b) : x = b &&& a := by rw [Nat.and_comm]; exact h
 theorem swap_or {x a b : Nat} (h : x = a ||| b) : x = b ||| a := by rw [Nat.or_comm]; exact h
 theorem swap_xor {x a b : Nat} (h : x = a ^^^ b) : x = b ^^^ a := by rw [Nat.xor_comm]; exact h
@@ -32,6 +35,12 @@ private def swapped (e : Expr) : Option (Expr × Name) := do
     let rule ← if (bin? x ``HAdd.hAdd).isSome then some ``swap_add
       else if (bin? x ``HMul.hMul).isSome then some ``swap_mul else none
     return (mkNatMod (turn x) m,rule)
+  if let .app c y := e then
+    if e.isAppOfArity ``ite 5 && lit? (e.getArg! 3) == some 0 then
+      let (x,m) ← bin? y ``HMod.hMod
+      let (d,z) ← eq? (e.getArg! 1)
+      guard (d == m && lit? z == some 0 && (bin? x ``HMul.hMul).isSome)
+      return (.app c (mkNatMod (turn x) m),``swap_mulmod)
   if (bin? e ``HAnd.hAnd).isSome then return (turn e,``swap_and)
   if (bin? e ``HOr.hOr).isSome then return (turn e,``swap_or)
   if (bin? e ``HXor.hXor).isSome then return (turn e,``swap_xor)

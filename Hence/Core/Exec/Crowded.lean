@@ -160,7 +160,7 @@ def Exec.spare (c : Code) : Nat → Nat → Bool → List Loop → Sym → Nat
     | .call cost t => spare c n (if t.opens then left else left+1) false hs (s.pay cost t)
     | .make cost t => spare c n (left+1) false hs (s.pay cost t)
     | .aid cost guard _ _ t => spare c n left false hs (s.lend cost guard t)
-    | .go cost guard t => spare c n (left+1) false hs (s.charge cost guard t).tidy
+    | .go cost guard t => spare c n (left+1) false hs ((s.charge cost guard t).tidy c)
 
 /-- `Exec.exec`, but not for code with too many paths. A path that cannot be followed is not counted, and `exec` says why. -/
 def Exec.listed (c : Code) (fuel : Nat) (s : Sym) : Except String (List Leaf) :=

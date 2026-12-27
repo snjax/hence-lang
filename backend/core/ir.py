@@ -14,6 +14,8 @@ PURE = {"add": 2, "sub": 2, "mul": 2, "div": 2, "mod": 2, "mulmod": 3, "mulhi": 
         "lt": 2, "gt": 2, "le": 2, "ge": 2, "eq": 2, "ne": 2, "iszero": 1, "slt": 2, "sgt": 2,
         "and": 2, "or": 2, "xor": 2, "not": 1, "shl": 2, "shr": 2, "byte": 2, "copy": 1}
 ENV = {"caller": 0, "callvalue": 0, "self": 0, "timestamp": 0}
+# After lowering: what a hole in the code holds, by its number and width, and what one of several holds, by the first number and an index
+GRAVEN = "hole", "pick"
 READ = {"selfbalance": 0, "balance": 1, "extcodesize": 1,
         # The encoded arguments of a method or constructor: a word at any offset, and the number of bytes
         "argword": 1, "argsize": 0}
@@ -25,6 +27,13 @@ ENDS = EXITS + ("yield", "break", "continue")
 
 class IRError(ValueError):
     pass
+
+
+class TooLong(IRError):
+    """No form of the contract is short enough for the chain. The shortest one has so many `bytes`."""
+    def __init__(self, text, bytes):
+        super().__init__(text)
+        self.bytes = bytes
 
 
 @contextmanager
@@ -58,6 +67,7 @@ class Family:
     keys: tuple = ()
     fields: tuple = (("", 256),)
     transient: bool = False
+    words: tuple = ()       # the names of the fields in each word of a record, the lowest bits first, see share.py
 
 
 @dataclass
@@ -135,7 +145,12 @@ class Program:
     logical: bool = False       # fields carry the full names of specification tables
     library: dict = field(default_factory=dict)     # contract -> (creation code, its distance from the end of this one)
     windows: dict = field(default_factory=dict)     # value of the lock -> methods that are open then
+    tops: dict = field(default_factory=dict)        # the largest value of a field, as far as the invariants say, see share.py
+    sizes: dict = field(default_factory=dict)       # field -> how many values each of its keys has, if all are few
+    rows: frozenset = frozenset()           # fixed fields that the code copies from one place behind it, see choose.gather
     others: tuple = field(default=(), compare=False, repr=False)    # each call lowers this contract with one more field computed
+    # Sums that need a slot at least to refuse a write at the limit of their type, each with the line of such a write.
+    kept: dict = field(default_factory=dict, compare=False)
     notes: list = field(default_factory=list)       # what the certificate still has to prove, for the reader of a failure
 
 
@@ -707,7 +722,8 @@ def to_json(p):
                           {"handover": True} if m.handover else {})
     return {"format": "hence-core-ir/1", "name": p.name, "logical": p.logical, **({"version": p.version} if p.version else {}),
             "families": [{"name": f.name, "keys": list(f.keys), "fields": [list(x) for x in f.fields],
-                          "transient": f.transient} for f in p.families.values()],
+                          "transient": f.transient, **({"words": [list(w) for w in f.words]} if f.words else {})} for f in p.families.values()],
+            **({"sizes": {k: list(v) for k, v in p.sizes.items()}} if p.sizes else {}),
             "events": [{"name": e.name, "types": list(e.types), "indexed": list(e.indexed)}
                        for e in p.events.values()],
             "errors": {k: list(v) for k, v in p.errors.items()},
@@ -736,7 +752,8 @@ def from_json(d):
                             m["mutability"], [node(x) for x in m["body"]], m.get("line", 0))
     p = Program(d["name"], logical=d.get("logical", False))
     p.families = {f["name"]: Family(f["name"], tuple(f["keys"]), tuple(tuple(x) for x in f["fields"]),
-                                    f.get("transient", False)) for f in d["families"]}
+                                    f.get("transient", False), tuple(map(tuple, f.get("words", ())))) for f in d["families"]}
+    p.sizes = {k: tuple(v) for k, v in d.get("sizes", {}).items()}
     p.events = {e["name"]: Event(e["name"], tuple(e["types"]), tuple(e["indexed"])) for e in d["events"]}
     p.errors = {k: tuple(v) for k, v in d["errors"].items()}
     p.functions = {f["name"]: Function(f["name"], tuple(f["params"]), f["results"],

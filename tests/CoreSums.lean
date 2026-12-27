@@ -1,3 +1,4 @@
+import Hence.Core.Refute.Unkept
 import Hence.Core.Spec.Sum
 import Hence.Core.Spec.Check
 
@@ -50,7 +51,7 @@ example : (summing []).formed = false := by decide +kernel
 
 /-- A key is a word. -/
 example : (summing [.uint]).formed = false := by decide +kernel
-/-- core-audit: a sum over a whole table names a table of the source, with exactly its keys. -/
+/-- A sum over a whole table names a table of the source, with exactly its keys. -/
 example : (ruled (.whole "debts" [.address] (.lit 0))).formed = false := by decide +kernel
 example : (summing [.address, .address]).formed = false := by decide +kernel
 example : ({summing [.address] with tables := [{name := "units", keys := [.uint], value := .word 256}], invariants := []} : Core.Spec).formed = false := by
@@ -63,5 +64,34 @@ example : (adding [] [.address]).formed = true := by decide +kernel
 example : (adding [.address] [.word 256]).formed = true := by decide +kernel
 example : (adding [] [.uint]).formed = false := by decide +kernel
 example : (adding [.uint] [.address]).formed = false := by decide +kernel
+
+end Hence.Core.Spec
+
+namespace Hence.Core.Spec
+
+private def byAsset := Rule.sum [.word 256] [.address]
+  (.read "owed" [.var 0, .var 1]) (.read "Reserve.outstanding" [.var 0])
+
+private def book (first second : Nat) : Store :=
+  [(("owed", [2, 7]), 5), (("owed", [2, 8]), 3), (("owed", [3, 7]), 4),
+   (("owed", [3, 2^160]), 10), (("owed", [2, 7]), 99),
+   (("Reserve.outstanding", [2]), first), (("Reserve.outstanding", [3]), second)]
+
+-- Swapping the totals keeps the global sum. A shadowed entry and an invalid address do not count.
+#guard byAsset.check []
+#guard byAsset.check (book 8 4)
+#guard !Refute.fails (book 8 4) byAsset
+#guard !byAsset.check (book 4 8)
+#guard Refute.fails (book 4 8) byAsset
+#guard !byAsset.check [(("Reserve.outstanding", [3]), 1)]
+
+-- A nonzero contribution at absent addresses cannot be discarded.
+private def unknownTail := Rule.sum [] [.address] (.lit 1) (.lit 0)
+#guard !unknownTail.check []
+#guard !Refute.fails [] unknownTail
+#guard (Rule.sum [] [] (.lit 9) (.lit 9)).check []
+#guard (Rule.sum [.address] [.address, .address]
+  (.read "parts" [.var 0, .var 1, .var 2]) (.read "book" [.var 0])).check
+    [(("parts", [1,1,1]), 4), (("book", [1]), 4)]
 
 end Hence.Core.Spec
