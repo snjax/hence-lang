@@ -135,5 +135,5 @@ A proxy is a contract of its own, and the certificate of the code behind it alon
 - two reasons for one call: its own text if the other contract is silent, and the reason of the other one if it gave any, as in SafeERC20 of OpenZeppelin. The same holds for a text of its own if there is no contract at the address
 - a `string` argument of a method that takes any length, and the length of a stored text
 - the number of the block and the id of the chain
-- a fallback that answers unknown selectors, such as the one of WETH9
+- a fallback that reads the calldata. One that does not, such as that of WETH9, is [`receive any()`](reference/methods.md#plain-ether)
 - `delegatecall`, signed integers and arguments of type `bytes4`

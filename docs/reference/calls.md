@@ -129,7 +129,8 @@ Rejected  source
 
 * **Calls run in the order in which they are written.** Each one gets what the lines above it have computed. All fields still have the values from before the call of your own method, see [All changes happen at once](methods.md#all-changes-happen-at-once).
 * **A call that fails makes yours fail.** The other contract reverts, has no code, or answers with less than the interface says. There is no way to go on.
-* **Your method fails without a reason then.** Code that exists already may say something, so for such code a reason can stand behind the call: a text or an error as behind [`require`](methods.md#conditions), or `else its reason`, which passes on the data with which the other contract has refused. `verify` proves it, and `build` refuses such a source.
+* **Your method fails without a reason then.** In `require call feed.vote(1) else "no vote"` the reason belongs to the answer `false`, and the caller gets no data if the call itself fails.
+* **A reason for the failure itself is only for [code that exists already](../existing-code.md).** It stands directly behind the call, as in `let ok = call feed.vote(1) else "failed"`, and behind `send`, `pay`, `receive` and `create`. It is a text or an error as behind [`require`](methods.md#conditions), or `else its reason`, which passes on the data with which the other contract has refused. `verify` proves it. `build` refuses such a source, although `explain` reads it.
 * **An answer that does not fit its type counts as a failure.** An example is a `uint8` above 255.
 * **An answer `false` is no failure.** So the line `call token.transfer(to, n)` is refused, because nobody looks at the answer. `require call token.transfer(to, n)` stops at `false`, and `let _ = call token.transfer(to, n)` goes on after it.
 * **An answer that the interface does not declare is not seen.** If you write `transfer(to: address, amount: UInt)` without `: bool`, your method goes on after a `false`. The build warns about every such call. For tokens that answer `true` or nothing there is [`bool?`](abi.md).
@@ -154,7 +155,7 @@ Payment     = ( "send" "(" Expression "," Expression ")" [ "with" number "gas" ]
 | `pay n of token` | `require call token.transfer(caller, n)` |
 | `pay n of token to a` | `require call token.transfer(a, n)` |
 
-`receive` takes tokens that the owner has approved for your contract before. For code that exists already, a [reason](#call-a-method) can stand behind the short forms and `send` too, as in `receive n of asset else NotPaid()`.
+`receive` takes tokens that the owner has approved for your contract before. A [reason](#call-a-method) behind the short form would be one for the failure, which `build` refuses. If the caller shall get a reason for the answer `false`, write the long form, `require call token.transfer(a, n) else "not paid"`.
 
 * **Some tokens answer nothing,** such as USDT. With the interface above every payment with them reverts. [`bool?`](abi.md) in the `abi` section accepts an empty answer.
 * **Your contract does not see how much arrived.** If a token keeps a fee for itself, less arrives than your fields say. If you want to use such tokens, ask for `balanceOf(self)` before and after the payment.

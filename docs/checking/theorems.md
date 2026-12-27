@@ -239,10 +239,13 @@ theorem same_tokens (h : Life Pool.spec) : h.now.first = h.start.first ∧ h.now
 | --- | --- |
 | `h : Life Pool.spec` | A creation and any list of successful calls, by anybody and with any answers of other contracts |
 | `h.now.asset`, `h.now.Holder_shares a` | A field at the end, and the field `shares` of the entity `Holder` for the address `a` |
+| `h.now.member 0` | The field `member: address[Seat]` for the first member of the `enum`. The members count from 0 |
 | `h.start.asset` | The same field right after the creation |
 | `h.calls` | The calls from outside in their order. What came in while one of them was waiting is in `c.inside` |
 | `h.entries` | All calls, also those that came in while another one was waiting |
 | `c.method`, `c.caller`, `c.paid`, `c.time` | The name of the method, who called, with how much ether and at what time |
+| `c.input.args` | The arguments of a call as a list of numbers, in the order of the signature, such as `[1]` for `take(k = 1)` |
+| `a : Address` | Any address. In the statement it is a number |
 | `h.creator.sender`, `h.me` | Who created the contract, and its own address |
 | `G : Group` | Some accounts that act together, a list of addresses such as `[a, b]` |
 | `h.others G` | The calls of everybody else, also those that came in while another call was waiting. `∀ c ∈ h.others G, …` says something about each of them |

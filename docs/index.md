@@ -1,6 +1,6 @@
 # Your first contract
 
-**This is a beta, without an independent audit.** Hence still refuses [many correct contracts](../BETA.1.md#limits). Read [what you have to trust and what is not proved](trust.md).
+**This is a beta, without an independent audit.** Hence still refuses [many correct contracts](limits.md#correct-contracts-that-are-refused). Read [what you have to trust and what is not proved](trust.md).
 
 Reserve 250 units from a budget of 10,000 and charge a fee of 3. What does the fee balance have to be afterwards? You do not have to write it down. The invariant leaves **one** answer, and Hence finds it.
 
@@ -63,7 +63,7 @@ hence build "$src" "$out"
 hence verify "$src" "$out"
 ```
 
-`build` and `verify` print `Verified` with the hashes of the bytecode, and then what the certificate says about each method:
+`build` and `verify` print `Verified` with the hashes of the bytecode, and then what the [certificate](words.md), the theorem that Hence has proved, says about each method:
 
 ```text output
 allocate(uint256,uint256)  at most 44,340 gas
@@ -75,7 +75,7 @@ allocate(uint256,uint256)  at most 44,340 gas
     line 8: free - amount < fee
 ```
 
-Lines 7 and 8 are the two `require` statements. `explain` also listed two reasons that the proof excluded, so this list no longer has them: that `free` does not cover what line 9 takes, and that no value of `fees` satisfies the invariant.
+The static call means that another contract called `allocate` from a `view` of its own, where nothing may change. Lines 7 and 8 are the two `require` statements. `explain` also listed two reasons that the proof excluded, so this list no longer has them: that `free` does not cover what line 9 takes, and that no value of `fees` satisfies the invariant.
 
 The bytecode is in `creation.hex` and `runtime.hex`, and the interface in `abi.json`. Whoever receives the package runs `verify` with their own copy of the source. Nothing else in the package has to be trusted.
 
@@ -88,7 +88,7 @@ The bytecode is in `creation.hex` and `runtime.hex`, and the interface in `abi.j
 | `allocate(9747, 1)` | 9,747 | 250 | 3 | Revert |
 | `available()` | 9,747 | 250 | 3 | Returns 9,747 |
 
-The second request fits the amount check. Its fee would put the budget one unit over the limit. The second `require` fails and all three balances stay unchanged.
+The second `allocate` fits the amount check. Its fee would put the budget one unit over the limit. The second `require` fails and all three balances stay unchanged.
 
 ## Prove an extra rule
 
@@ -123,3 +123,4 @@ The rule compares the fees before and after each change of the state. It says no
 * [Coming from Solidity](from-solidity.md): what becomes of the things that you use every day.
 * [Language reference](reference/index.md): every rule in one place.
 * [Theorems about a contract](checking/theorems.md): whether somebody can gain at the cost of others, over many calls by several people.
+* [Prove a contract that already exists](existing-code.md): a specification for the bytecode of Solidity or Vyper.

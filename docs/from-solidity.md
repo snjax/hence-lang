@@ -100,7 +100,7 @@ What is different:
 | `mapping(uint256 => Order) orders`, with a `struct Order` | `entity Order(id: UInt) { … }`, used as `Order(7).price` |
 | `bytes4 id` | `id: UInt`, and `bytes4` in the [`abi` section](reference/abi.md) |
 | `enum`, `event`, `error`, `constant` | `enum`, `event`, `error`, `const` |
-| `immutable` | A `state` field that only the constructor sets. The compiler puts it into the code by itself. If you know the value before the build, take a `const` |
+| `immutable` | A `state` field that [only the constructor sets](reference/state.md#constructor), without a keyword. If you know the value before the build, take a `const` |
 | `msg.sender`, `msg.value`, `block.timestamp`, `address(this)` | `caller`, `paid`, `now`, `self` |
 | `address(0)` | `zero` |
 | `1 ether`, `1 gwei`, `7 days` | `10^18`, `10^9`, `7 * 86400`. A `const` can give them names |
@@ -109,8 +109,9 @@ What is different:
 | `revert E(x);` in a branch | `require false else E(x)`, or better the condition itself |
 | `event E(address indexed a, uint256 n)` | `event E(address, UInt)`. The first three addresses are indexed, records and endpoints included, and the [`abi` section](reference/abi.md#events) can choose others |
 | `function f() external`, `external view`, `external payable` | `external f()`, `external view f()`, `external payable f()` |
-| `receive() external payable` | `receive()` |
-| `fallback() external payable`, if it does not read the calldata | `receive any()` |
+| `constructor(address a) payable` | `constructor(a: address) payable`. Here the word stands behind the parameters, as in Solidity |
+| `receive() external payable` | [`receive()`](reference/methods.md#plain-ether) |
+| `fallback() external payable`, if it does not read the calldata | [`receive any()`](reference/methods.md#plain-ether) |
 | `internal` function with statements | `transition` |
 | `internal pure` or `view` function for a formula | `function` |
 | `modifier` | A `transition` with a `require` in it, called in the first line. If it returns a `bool`, write `require onlyOwner()` |

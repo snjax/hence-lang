@@ -68,7 +68,7 @@ Before the first statement a call can fail for these reasons:
 | `it runs inside a static call and has an effect` | Another contract calls the method from a `view` of its own |
 | `another contract calls it while a call of this contract is running` | The contract is closed while it waits for another one. See [Calls to other contracts](calls.md). Existing code without a lock does not have this reason |
 
-A call whose first four bytes belong to no method reverts too, and so does a plain payment to a contract without `receive()`.
+A call whose first four bytes belong to no method reverts too, and so does a plain payment to a contract without `receive()`. With [`receive any()`](methods.md#plain-ether) neither of them reverts.
 
 Each statement adds its own reasons:
 
@@ -125,7 +125,7 @@ Meaning: [`Method.flow`](../../Hence/Core/Spec/Meaning.lean) goes through the st
 
 ## The data of a revert
 
-A [`require`](methods.md#conditions) can name a reason for the caller behind `else`. Nothing else gives data.
+A [`require`](methods.md#conditions) can name a reason for the caller behind `else`. In a contract that Hence compiles nothing else gives data. Code that exists already can also have [a reason for a failed call](calls.md#call-a-method).
 
 | Statement | Data |
 | --- | --- |

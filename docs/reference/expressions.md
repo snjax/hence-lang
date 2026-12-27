@@ -174,7 +174,7 @@ Meaning: [`Expr.ite`](../../Hence/Core/Spec/Syntax.lean).
 | `self` | The address of this contract |
 | `self.balance` | The ether of this contract at the beginning of the call, with `paid` in it |
 
-They have the same value everywhere in a method, also behind a call to another contract. An [invariant](invariants.md) and a constant cannot use them.
+They have the same value everywhere in a method, also behind a call to another contract. A constant cannot use them. An invariant can use only `self.balance`, to say [what the contract owes](invariants.md#the-ether-that-the-contract-owes).
 
 `caller` can be a contract. The language has no word for the account that signed the transaction, for the number of the block, or for the ether and the code of another account.
 

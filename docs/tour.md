@@ -29,7 +29,7 @@ add(uint256)  at most 22,201 gas
     line 4: the new count is not below 2^256
 ```
 
-You did not write this limit. It follows from the type of the field, and the list is proved to be complete.
+You did not write this limit. It follows from the type of the field, and the list is proved to be complete. The reason with the static call means that another contract called `add` from a `view` of its own, where nothing may change.
 
 ## 2. Refuse a call
 
@@ -191,18 +191,13 @@ spend(uint256), line 16, success 4.3
 ```hence verified
 contract Jar {
   entity Saver(owner: address) { balance: uint256 }
-  state held: uint256
-  invariant sum(Saver.balance) == held
+  invariant sum(Saver.balance) <= self.balance
 
-  external payable put() {
-    Saver(caller).balance += paid
-    held += paid
-  }
+  external payable put() { Saver(caller).balance += paid }
 
   external take(amount: UInt) {
     require amount <= Saver(caller).balance else "not covered"
     Saver(caller).balance -= amount
-    held -= amount
     send(caller, amount)
   }
 
@@ -211,6 +206,8 @@ contract Jar {
 ```
 
 A method accepts ether only if it is `payable`. `paid` is what came with the call. `send(to, amount)` pays, and if the receiver refuses, the whole call fails.
+
+`self.balance` is the ether that the contract has. The invariant promises that the ether of all savers is [always there](reference/invariants.md#the-ether-that-the-contract-owes). Forget the line `Saver(caller).balance -= amount`, and somebody could take the same ether twice. Hence refuses the contract then. It is `<=` and not `==`, because anybody can send ether to a contract without a call.
 
 Is this contract safe against a receiver that calls back during `send`? Yes, and you do not have to do anything for it. While a method waits for somebody else, every method of the contract is closed, views included. A contract can open some of them, but it has to [say so](reference/calls.md).
 
@@ -380,7 +377,7 @@ join(), line 12, success 2.4
     The call can break the invariant in line 8: nondecreasing((assets + 1) / (supply + 1))
     For example with
       paid = 1, caller = 0
-      assets 1 → 2, supply 0 → 1, Member.shares[caller] 0 → 1
+      supply 0 → 1, assets 1 → 2, Member.shares[caller] 0 → 1
 ```
 
 Before the call the fraction was 2/1, after it 3/2.

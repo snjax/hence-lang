@@ -1,6 +1,6 @@
 # State of the beta
 
-This page says what the engine of the beta does. The [plan](../BETA.md) says what a release needs, and has the [state of each milestone](../BETA.md#milestones). What the beta cannot do is listed under [limits](../BETA.1.md#limits).
+This page says what the engine of the beta does. The [plan](../BETA.md) says what a release needs, and has the [state of each milestone](../BETA.md#milestones). What the beta cannot do is listed under [limits](limits.md).
 
 **Since alpha.3** one engine has taken the place of several, and the language has changed. Packages, options and sources of 0.1.0-alpha.3 are not supported. Its download stays on its [release page](https://github.com/snjax/hence-lang/releases/tag/v0.1.0-alpha.3).
 

@@ -64,11 +64,11 @@ Meaning: [`Wire`](../../Hence/Core/Spec/Syntax.lean) is the form in the ABI, and
 
 ## Calldata
 
-The first four bytes of a call choose the method, as in Solidity. Then its arguments follow. The call reverts if no method has these four bytes, if arguments are missing, or if a value does not fit its type.
+The first four bytes of a call choose the method, as in Solidity. Then its arguments follow. The call reverts if arguments are missing, if a value does not fit its type, or if no method has these four bytes, unless the contract has [`receive any()`](methods.md#plain-ether).
 
 * **Bytes behind the arguments are ignored.**
 * **Every encoding of a string that `abi.decode` of Solidity accepts is fine:** gaps, another order and shared bytes. The bytes that fill the last word have no meaning. The call reverts if a string reaches behind the end of the calldata, or is longer than its type allows.
-* **A call without any data** goes to [`receive()`](methods.md#plain-ether).
+* **A call without any data** goes to [`receive()`](methods.md#plain-ether) or `receive any()`.
 
 The arguments of a constructor stand behind the creation code and follow the same rules.
 

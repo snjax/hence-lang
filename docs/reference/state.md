@@ -59,7 +59,7 @@ A field of type `T[Side]` or `T[3]` has one value for each member of the `enum`,
 
 **`uint256` or `UInt`?** If a value does not fit a `uint256`, the call reverts. A `UInt` is a number without a limit, so nothing reverts, and the build has to prove that the field always fits a word of the storage. Take `UInt` if an invariant gives the limit, as in `invariant total <= 10^30`, or follows from it. Take `uint256` if there is no limit in the protocol. A smaller type such as `uint8` is right if this limit is a part of the protocol.
 
-**A total that only a rule reads costs nothing as `UInt`.** With `invariant sum(Owner.units) == total` the entries give the value of `total`. If no result, event, condition or call uses it, it gets no slot of the storage. Then it needs no limit either, and no call pays for it. As `uint256` it has a slot, because a call has to revert when the total passes the limit, and only the stored value shows that. It also has one if the entries are `UInt` and nothing but the stored total shows that they fit a word. The report lists the fields without a slot under [`computed`](../cli.md#the-report).
+**A total that only a rule reads costs nothing as `UInt`.** With `invariant sum(Owner.units) == total` the entries give the value of `total`. If no result, event, condition or call uses it, it gets no slot of the storage. Then it needs no limit either, and no call pays for it. As `uint256` it has a slot, because a call has to revert when the total passes the limit, and only the stored value shows that. It also has one if the entries are `UInt` and nothing but the stored total shows that they fit a word. The report lists the fields without a slot under [`computed`](../cli.md#a-verified-package).
 
 Meaning: [`Table`](../../Hence/Core/Spec/Syntax.lean) is a field, [`State.empty`](../../Hence/Core/Spec/Flow.lean) the state before the constructor, and [`Typed`](../../Hence/Core/Spec/Meaning.lean) says that every field has a value of its type.
 
@@ -139,7 +139,9 @@ Constructor = "constructor" Parameters [ "payable" ] Block .
 
 `payable` stands behind the parameters, as in `constructor(owner: address) payable { … }`. Without it a creation with ether fails.
 
-**A field that only the constructor sets needs no slot of the storage.** The compiler writes its value into the code, so a call reads it without an access to the storage. You do not mark such a field, and there is no keyword for it. It keeps its slot in a contract with [upgrades](upgrades.md), because the next version may change it, and in one that is built with [`--library`](../cli.md#build-a-package). A table can stand in the code too if it has at most eight entries, such as one for each member of a small `enum`.
+**A field that only the constructor sets needs no slot of the storage.** The compiler writes its value into the code, so a call reads it without an access to the storage. You do not mark such a field, and there is no keyword for it. A table can stand in the code too if it has at most eight entries, such as one for each member of a small `enum`.
+
+Such a field keeps its slot in three cases: in a contract with [upgrades](upgrades.md), because the next version may change it, in one that is built with [`--library`](../cli.md#build-a-package), and where a proof stays open otherwise. In the last case the report of `build` says so.
 
 ```hence verified
 contract Toll {
@@ -250,7 +252,7 @@ Meaning: none, the reader joins the declarations. See [`inherited`](../../Hence/
 
 ## Where the values are stored
 
-The source never names a slot. The compiler can put several small fields into one slot. If a proof stays open that way, it gives each field a slot of its own, and the report says so. The option [`--apart`](../cli.md#build-a-package) does that at once. The same holds for a contract that can be [upgraded](upgrades.md) and for its next version: an upgrade cannot take over shared slots yet. If an invariant determines a field from others, as in `free + used == 10000`, the compiler may store no value for it and compute it wherever it is read. Neither changes what the contract does.
+The source never names a slot. **The compiler can put several small fields into one slot,** if they have the same keys and take at most 256 bits together. It does so where it expects cheaper calls. If a proof stays open that way, it gives each field a slot of its own, and the report says so. The option [`--apart`](../cli.md#build-a-package) does that at once. The same holds for a contract that can be [upgraded](upgrades.md) and for its next version: an upgrade cannot take over shared slots yet. If an invariant determines a field from others, as in `free + used == 10000`, the compiler may store no value for it and compute it wherever it is read. Neither changes what the contract does.
 
 The limits of the fields decide how many bits they take. Two fields up to and including 2^128 miss a common slot by one value each, see [Specifications that cost little gas](../little-gas.md#limit-the-numbers).
 

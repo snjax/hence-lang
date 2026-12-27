@@ -69,7 +69,7 @@ contract Twice {
 line 3: name total is declared twice
 ```
 
-So two enumerations cannot have a member of the same name. These have a space of their own each:
+So two enumerations cannot have a member of the same name. The following names do not collide with those of the contract:
 
 * the methods, the events, the errors and the interfaces. A method can have the name of a field, as in `external total() = total`,
 * the fields of each `entity`. `Lender(a).amount` and `Borrower(a).amount` are two fields, and `amount` can be a field of the contract too.
@@ -120,9 +120,8 @@ Meaning: none, a name that you choose is not part of the meaning. In the [ABI](a
 | `1000000`, `010` | A number in decimal digits. A zero in front changes nothing |
 | `10^18`, `90 * 86400` | A number, computed exactly |
 | `0xff`, `0x2A` | A number in hexadecimal digits |
-| `0x` with 64 hexadecimal digits | A [`bytes32`](types.md#bytes-and-texts), and not a number |
 | `0x` with 40 hexadecimal digits | An `address`, and not a number. The checksum in the letters is not checked |
-| `0x` with 64 hexadecimal digits | A `bytes32`, such as the hash of a role, and not a number |
+| `0x` with 64 hexadecimal digits | A [`bytes32`](types.md#bytes-and-texts), such as the hash of a role, and not a number |
 | `"too late"` | A text. It holds printable ASCII and no `"` |
 | `true`, `false`, `zero` | The two values of `bool`, and the empty address |
 

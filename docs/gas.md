@@ -4,7 +4,7 @@ Hence does not always win, and with large contracts it loses clearly. The calls 
 
 This page shows what verified packages cost next to the best builds of three other compilers.
 
-The numbers are from commit `533e1899a`. The compiler of this release makes the same bytecode for these contracts. On the earlier commits `115e90086`, `e6b08aa1d`, `3a1acdc49`, `6e295e9ee` and `108c356be` they were the same.
+The numbers are from commit `533e1899a`, and the compiler of 0.1.0-beta.1 makes the same bytecode for these contracts. The compiler has [changed since then](#where-hence-loses), and the tables are not measured again yet. On the earlier commits `115e90086`, `e6b08aa1d`, `3a1acdc49`, `6e295e9ee` and `108c356be` they were the same.
 
 <!-- gas-table -->
 
@@ -40,8 +40,8 @@ The lowest number of each row is in bold. For every number of a compiler we take
 What you can do in a specification stands in [Specifications that cost little gas](little-gas.md). These are the losses of the compiler:
 
 * **Transfers of zero.** The first history of the token contains them on purpose. The cheapest references do not touch the storage when nothing moves, and Hence does. This makes up most of the difference of 33,978 gas. In the row "none of zero" these calls move one unit instead.
-* **Values that never change.** At the revision of the tables, what the constructor sets, such as the token of a Uniswap market, lay in the storage. The references have it in the code. The first read in a call costs 2,100 gas. Now the compiler puts such fields into the code too, except in a contract with [upgrades](reference/upgrades.md).
-* **Small values.** At the revision of the tables every field had a storage slot of its own. The references of 3pool keep several small values in one slot, so a call reads and writes fewer slots. This makes up most of what Hence loses there in an exchange. Now the compiler lets fields share a slot if their types and invariants limit them enough. A contract with [upgrades](reference/upgrades.md) still has a slot for each field, and so has every build with [`--apart`](cli.md#build-a-package). 3pool is built that way until its proof is complete with shared slots.
+* **Values that never change.** At the revision of the tables, what the constructor sets, such as the token of a Uniswap market, lay in the storage. The references have it in the code. The first read in a call costs 2,100 gas. Now the compiler puts such fields [into the code](reference/state.md#constructor) too.
+* **Small values.** At the revision of the tables every field had a storage slot of its own. The references of 3pool keep several small values in one slot, so a call reads and writes fewer slots. This makes up most of what Hence loses there in an exchange. Now the compiler lets [small fields share a slot](reference/state.md#where-the-values-are-stored). 3pool is built with [`--apart`](cli.md#build-a-package), so without shared slots, until its proof is complete with them.
 * **Long formulas.** Each round of a search for a root needs more instructions than in the references. The code also contains some large formulas several times, which makes the deployment of 3pool expensive.
 
 ## What is compared

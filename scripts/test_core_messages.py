@@ -29,7 +29,8 @@ PAGE = ROOT / "docs/messages.md"
 HOLE = "\0"
 LEAN = [f"Hence/Core/Spec/{x}.lean" for x in ("Parse", "Resolve", "Source", "Import", "Assume")]
 PYTHON = [*(f"backend/core/{x}.py" for x in ("cfg", "choose", "codegen", "ir", "kept", "layout", "nat", "opt", "placement", "solve", "stock", "texts", "upgrade")),
-          "scripts/core.py", "scripts/core_property.py", "scripts/hence.py", "scripts/core_solvers.py", "scripts/core_explain.py"]
+          "scripts/core.py", "scripts/core_property.py", "scripts/hence.py", "scripts/core_solvers.py", "scripts/core_explain.py",
+          "scripts/core_theorem.py"]
 
 
 def literals(text):

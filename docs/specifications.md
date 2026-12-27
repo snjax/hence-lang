@@ -75,7 +75,15 @@ Beside each payment stands a line that takes the amount out of the books, and th
 
 Do this for everything that the contract holds: one rule for the ether, one field for each token. If the amount is in one place only, such as the rest of a lot, count both what is left and what is gone: `sold + left == lot`.
 
-**The limit of this method.** If both lines are missing, the debit of the record and the debit of the books, the contract verifies again. For ether, add `invariant held <= self.balance`, and this is refused too. For a token nothing ties the books to the payment. So keep the three lines together, and read them as one.
+**The limit of this method.** If both lines are missing, the debit of the record and the debit of the books, the contract verifies again. For ether, add `invariant held <= self.balance`, and this is refused too. For a token no rule of the contract ties the books to the payment, so keep the three lines together, and read them as one.
+
+**A theorem can tie them,** as long as the token is honest. Take a vault for one token that keeps its savings in `pot` and its income in `fees`. If a withdrawal lowers `pot` by the payment alone and adds the fee to `fees`, the fee is in the books twice, and the contract verifies. [This statement](checking/theorems.md#ordinary-statements) about a group `G` that is alone in the contract finds it, and `hence theorem` shows the calls:
+
+```lean
+h.others G = [] → h.gain G h.now.coin + h.now.pot + h.now.fees ≤ 0
+```
+
+It says that what the group has taken out and what the books still owe are together no more than what the group has paid in.
 
 **Do not ask for the books with `?`.** With `held = ?` Hence computes the value that fits the rule. A forgotten debit then fits as well, and the mistake is hidden again. Use `?` for what follows from your decisions, and never for the number that shall check them.
 

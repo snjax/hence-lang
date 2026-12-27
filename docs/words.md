@@ -78,7 +78,7 @@ Words of Hence, and words that you may know from Solidity or Go, in the order of
 | grammar | [hence.ebnf](reference/source.md#the-grammar) |
 | hash, `keccak256` | [Not yet](limits.md#what-you-cannot-write) |
 | `if` | A [branch](reference/methods.md#branches), or a [value](reference/expressions.md#a-value-that-depends-on-a-condition) |
-| `immutable` | A field that [only the constructor sets](from-solidity.md#word-for-word) |
+| `immutable` | A field that [only the constructor sets](reference/state.md#constructor) |
 | `import` | [Import](reference/source.md#import) |
 | `in` | In `each k in Side` and [`sum k in Side`](reference/expressions.md#finite-sets) |
 | `indexed` | [Events](reference/abi.md#events) |

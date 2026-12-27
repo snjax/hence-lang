@@ -4183,6 +4183,8 @@ The source is accepted, and the proof about the bytecode has an open condition. 
 | --- | --- |
 | `The call can break` | The report shows a call and the numbers before and after it. Try them by hand. If they are possible, the method or the invariant is wrong |
 | `It is not proved that the call keeps` | No call that breaks the invariant was found, and no proof. The invariant can be false or too hard for the proof. State it as a [property](checking/properties.md) to find out |
+| `The call can leave less ether than it owes` | The report shows a call after which the contract has less ether than the [invariant about `self.balance`](reference/invariants.md#the-ether-that-the-contract-owes) says. Most often a line is missing that lowers what is owed where `send` pays |
+| `It is not proved that the ether of the contract covers what it owes` | The same without numbers that show it. The invariant can be false or too hard for the proof |
 | `The invariants allow more than one value for …, such as … and …` | `= ?` stands for the only value. Write `= min ?` or `= max ?`, or add an equation |
 | `It is not proved that the invariants allow only one value for …` | If an equation determines the value, the source can be right. Otherwise add one |
 | `the new value of … has to fit one word of the storage` | Nothing limits the field. Declare it as `uint256`, or state a limit as an invariant and require it where the field grows |
@@ -4198,6 +4200,32 @@ The source is accepted, and the proof about the bytecode has an open condition. 
 | `a path takes more than … steps or too much work. A loop is followed round by round here, and it may have no end` | The constructor computes a root. Take it as an argument and require that it is the right one |
 | `… takes no ether any more` | This is no refusal. The report of an upgrade lists what callers of the old version lose. Declare the method `payable` if they rely on it |
 | `… is not a view any more` | This is no refusal either. A contract that calls the method inside of a view fails after the upgrade |
+
+## The report of a theorem
+
+`hence theorem` prints these lines below the name of a [theorem](checking/theorems.md#read-the-result).
+
+| Message | Cause and repair |
+| --- | --- |
+| `ONLY IF` | The proof is right, but the theorem can say less than it seems to. Behind it stands a [condition](checking/theorems.md#conditions) that you have to check yourself |
+| `could not show that this call keeps the statement` | The induction over the calls stops at the method in front of these words. If the report shows a history, the statement is false. Without one it is open, and often an invariant is missing |
+| `no search for a counterexample: …` | Nothing has looked for calls that break the statement. The rest of the line says why |
+
+These messages end the command:
+
+| Message | Cause and repair |
+| --- | --- |
+| `no such file or folder: …` | The path is relative to the folder in which you run the command |
+| `another run still checks …` | Only one run at a time can check a project. Wait until the other one has ended |
+| `--jobs is a positive number` | How many files are compiled, and how many searches run, at the same time |
+| `--search is a number of seconds, or 0` | How long the search for a counterexample may take. With 0 there is none |
+| `--minutes is a positive number` | How long the whole command may take. The report says what was not done by then |
+| `--accept …: there is no theorem of this name` | Give the name as the report shows it |
+| `it is a package of …, and no theorem speaks about …` | Leave out the package, or import its contract with `hence_import` |
+| `the package was built from … of … than the one that the theorems import` | The source has changed since. Import the source of the package, or build again |
+| `the code of … can be replaced. A theorem cannot be stated yet for the package of such a contract` | Leave out `--package`. The theorem is then checked for the source |
+| `Lean ended with exit code …` | Lean stopped without a result, and nothing is decided about the theorems. If there was enough memory, [report it](troubleshooting.md#report-a-problem) |
+| `the compiled theorems could not be checked: …` | The theorems do not count as proved. The rest of the line says why |
 
 ## Files and packages
 

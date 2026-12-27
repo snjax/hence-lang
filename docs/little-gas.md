@@ -56,7 +56,7 @@ deposit(uint256)  at most 72,995 gas
 
 **A limit is a part of the contract.** A call beyond it reverts, also one that pays back a debt. So choose a number far above every real amount, such as 2^112 for a token with 18 decimals. Write it as an invariant, so that every method can use it, and as a `require` above the formula.
 
-**Limits also let fields share a slot.** The compiler can put fields with the same keys into one slot if they take at most 256 bits together, and it does so where it expects cheaper calls. What limits a field is its type, such as `uint128`, or an invariant. Without a limit a `UInt` and a `uint256` take a slot each.
+**Limits also let fields share a slot.** The compiler can put [several small fields into one slot](reference/state.md#where-the-values-are-stored). What limits a field is its type, such as `uint128`, or an invariant. Without a limit a `UInt` and a `uint256` take a slot each.
 
 **So write `< 2^128`, not `<= 2^128`.** The number 2^128 itself takes 129 bits. Two fields with this limit need two slots, and a call that uses both pays for both. The type `uint128` has the smaller limit by itself. The report of a build names a limit that keeps fields apart only by its last value. It is a hint, and the build changes nothing: a contract that refuses one more value is another contract, and the choice is yours. If you change the limit, change the `require` that keeps it, too.
 
@@ -268,9 +268,9 @@ These choices cost nothing or next to nothing, so make them for the reader:
 
 | You may know this from Solidity | In Hence |
 | --- | --- |
-| Order the fields so that small ones share a slot | The order has no meaning. **The compiler decides which fields share a slot,** as far as their types and [limits](#limit-the-numbers) leave room for it. In a contract with [upgrades](reference/upgrades.md) each field has a slot of its own |
+| Order the fields so that small ones share a slot | The order has no meaning. The compiler decides [which fields share a slot](reference/state.md#where-the-values-are-stored), as far as their types and [limits](#limit-the-numbers) leave room for it |
 | `constant` | A [`const`](reference/expressions.md#constants) stands in the code |
-| `immutable` | **A field that only the constructor sets stands in the code,** and there is no keyword for it. In a contract with [upgrades](reference/upgrades.md) it stays in the storage |
+| `immutable` | A field that [only the constructor sets](reference/state.md#constructor) stands in the code, without a keyword |
 | `unchecked` | A check is left out where a proof shows that it can never fail |
 
 ## Measure it

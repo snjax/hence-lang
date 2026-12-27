@@ -8,6 +8,7 @@
 | [`hence verify SOURCE PACKAGE`](#verify-a-package) | Checks a package that you received against your own source |
 | [`hence prove PROPERTIES`](#prove) | Proves the [properties](checking/properties.md) in a file |
 | [`hence theorem PROJECT`](#theorems) | Checks [theorems about whole histories](checking/theorems.md) of a contract, such as "nobody can gain by trading" |
+| `hence import INPUT WORK` | Writes a draft of a specification for a contract that Solidity or Vyper has compiled, and compares both, see [existing code](existing-code.md) |
 | `hence --version` | Prints the version |
 | `hence COMMAND --help` | Prints the options of a command |
 
