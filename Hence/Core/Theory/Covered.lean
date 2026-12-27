@@ -75,7 +75,7 @@ omit [DecidableEq ι] in
 private theorem guarded {j : ι} {k : Nat} {balance : (M j).State → Address → Nat} {safe : (M j).State → Address → Prop} {used : List String}
     (law : Guards (p j) balance safe used) {s t : State} {cs : List Call} (run : Run (p j) (me j) s cs t) (valid : Valid (p j) s) (start : safe ((M j).view s) k) :
     ∀ xs : List Act, (∀ x ∈ xs, x.request.method ∈ used ∧ x.request.Named) → xs.length = (cs.filter (·.ctx.sender = k)).length →
-      (∀ q ∈ xs.zip (cs.filter (·.ctx.sender = k)), q.1.IsCall q.2) → (∀ x ∈ xs, x.request.to = some (me j)) →
+      (∀ q ∈ xs.zip (cs.filter (·.ctx.sender = k)), q.1.Same q.2) → (∀ x ∈ xs, x.request.to = some (me j)) →
       safe ((M j).view t) k ∧ Ledger k (me j) (xs.map Act.said) (balance ((M j).view s) k) (balance ((M j).view t) k) := by
   induction run with
   | nil => intro xs _ len _ _; cases xs with | nil => exact ⟨start,Nat.le_refl _⟩ | cons => cases len
@@ -109,7 +109,7 @@ private theorem guarded {j : ι} {k : Nat} {balance : (M j).State → Address �
       exact ⟨last,more.lower up⟩
 
 /-- `owes` of the contract `i` stays covered by its balance at `j`, if every call of `i` keeps it covered while its requests are answered. -/
-theorem Turns.covered {i j : ι} (ne : i ≠ j) (inj : ∀ i j, me i = me j → i = j) (mine : ∀ i, me i ∈ them) {balance : (M j).State → Address → Nat}
+theorem Turns.covered {i j : ι} (ne : i ≠ j) (agree : hearsAll (p i) (p j) = true) (inj : ∀ i j, me i = me j → i = j) (mine : ∀ i, me i ∈ them) {balance : (M j).State → Address → Nat}
     {safe : (M j).State → Address → Prop} {used : List String} (law : Guards (p j) balance safe used) {J : (M i).State → Prop} {owes : (M i).State → Int}
     (asks : ∀ a c m xs b, (M i).Valid a → (M i).Valid b → (M i).Step a c m xs b → c.self = me i → c.sender ≠ me i → J a →
       J b ∧ (∀ x ∈ xs, x.request.to = some (me j) → x.request.method ∈ used ∧ x.request.Named) ∧
@@ -125,6 +125,7 @@ theorem Turns.covered {i j : ι} (ne : i ≠ j) (inj : ∀ i j, me i = me j → 
       have ⟨after,step⟩ := fits.step vi
       have own := meanwhile.own
       have ⟨len,calls⟩ := pairs_of (j := j) inj matched.1 matched.2 (fun d m => own d (List.mem_filter.mp m).1)
+        (meanwhile.hear agree fits (fun x m => (List.mem_filter.mp m).1) fun d m => (List.mem_filter.mp m).1)
       have pre : (c.acts.filter fun x => x.request.to.any (them.contains ·)).filter (·.request.to = some (me j)) = c.acts.filter (·.request.to = some (me j)) := by
         rw [List.filter_filter]
         refine List.filter_congr fun x _ => ?_
@@ -203,9 +204,9 @@ theorem covered (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).Stat
     (asks : ∀ a c m xs b, (M i).Valid a → (M i).Valid b → (M i).Step a c m xs b → c.self = h.me i → c.sender ≠ h.me i → J a →
       J b ∧ (∀ x ∈ xs, x.request.to = some (h.me j) → x.request.method ∈ used ∧ x.request.Named) ∧
       ∀ n m, Ledger (h.me i) (h.me j) (xs.map fun x => (x.request,x.reply)) n m → owes a ≤ n → owes b ≤ m)
-    (start : safe (h.life j).start (h.me i)) (known : J (h.life i).start) (first : owes (h.life i).start ≤ balance (h.life j).start (h.me i)) :
+    (start : safe (h.life j).start (h.me i)) (known : J (h.life i).start) (first : owes (h.life i).start ≤ balance (h.life j).start (h.me i)) (agree : hearsAll (p i) (p j) = true := by hears) :
     owes (h.life i).now ≤ balance (h.life j).now (h.me i) :=
-  (h.turns.covered ne (fun _ _ => h.me_inj) h.mem_family law asks nofun ((h.life i).birth (M := M i)).1 ((h.life j).birth (M := M j)).1 start known first).2.2
+  (h.turns.covered ne agree (fun _ _ => h.me_inj) h.mem_family law asks nofun ((h.life i).birth (M := M i)).1 ((h.life j).birth (M := M j)).1 start known first).2.2
 
 end Together
 

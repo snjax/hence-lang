@@ -67,7 +67,13 @@ theorem Forward.chronicle (lasts : I.Lasts cs) (past : Forward cs asked w l v) (
   | done w => exact .done w
   | next opens later steps _ ih => exact .next opens later steps ih
 
-/-- `History.Keeps` for such a history: its transactions are the ones whose block times never decrease. -/
+/-- **No transaction is sent from the address of one of our contracts**, and no code of others runs for such an address. -/
+inductive Forward.Apart : ∀ {w : Chain} {l : List Deed} {v : Chain}, Forward cs asked w l v → Prop
+  | done (w : Chain) : Forward.Apart (.done w)
+  | next {l l' k} {w v u : Chain} (opens : Opens cs w k) (later : blockTime w.state ≤ blockTime k) (steps : Steps cs asked false ⟨k,w.ours⟩ l v)
+      (rest : Forward cs asked v l' u) (during : Steps.Apart steps) (then_ : Forward.Apart rest) : Forward.Apart (.next opens later steps rest)
+
+/-- The creation of the contract at the address `a` and its calls, in their order, without what was undone. -/
 inductive Forward.Keeps (a : Address) : ∀ {w : Chain} {l : List Deed} {v : Chain}, Forward cs asked w l v → List Lasted → Prop
   | done (w : Chain) : Forward.Keeps a (.done w) []
   | next {l l' k g g'} {w v u : Chain} (opens : Opens cs w k) (later : blockTime w.state ≤ blockTime k)
@@ -75,11 +81,11 @@ inductive Forward.Keeps (a : Address) : ∀ {w : Chain} {l : List Deed} {v : Cha
       (during : Steps.Keeps a steps g) (after : Forward.Keeps a rest g') : Forward.Keeps a (.next opens later steps rest) (g ++ g')
 
 /-- Every such history has a list of what has lasted. -/
-theorem Forward.keeps {a : Address} (past : Forward cs asked w l v) : ∃ g, past.Keeps a g := by
-  induction past with
+theorem Forward.keeps {a : Address} {past : Forward cs asked w l v} (h : past.Apart) : ∃ g, past.Keeps a g := by
+  induction h with
   | done w => exact ⟨_,.done w⟩
-  | next opens later steps rest ih =>
-    obtain ⟨g,h⟩ := steps.keeps (a := a)
+  | next opens later steps rest during _ ih =>
+    obtain ⟨g,h⟩ := during.keeps (a := a)
     obtain ⟨g',h'⟩ := ih
     exact ⟨_,.next opens later steps rest h h'⟩
 

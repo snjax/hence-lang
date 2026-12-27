@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Check
+import Hence.Core.Exec.Answer
 import Hence.Core.Sound.Creation
 
 /-! The creation of a package reduced to one condition per path.
@@ -14,111 +15,6 @@ open World.Execution Storage Sound
 namespace Abi
 open EVM
 open Spec (Wire Slot flat accepts)
-
-theorem split_succ (w n : Nat) (data : Bytes) :
-    split w (n+1) data = read w data :: split w n (data.drop w) := by
-  unfold split
-  rw [List.range_succ_eq_map,List.map_cons,List.map_map,Nat.mul_zero,List.drop_zero]
-  refine congrArg _ (List.map_congr_left fun i _ => ?_)
-  change read w (data.drop (w*(i+1))) = read w ((data.drop w).drop (w*i))
-  rw [List.drop_drop,Nat.mul_succ,Nat.add_comm]
-
-theorem read_front (n v : Nat) (rest : Bytes) : read n (write n v ++ rest) = v % 256^n := by
-  rw [Exec.read_append n _ _ (Nat.le_of_eq (write_length n v).symm),read_write]
-
-theorem write_split (m n v : Nat) : write (m+n) v = write m (v / 256^n) ++ write n v := by
-  induction m with
-  | zero => rw [Nat.zero_add]; rfl
-  | succ m ih =>
-    rw [Nat.succ_add,write,write,List.cons_append,ih,Nat.div_div_eq_div_mul,← Nat.pow_add,
-      Nat.add_comm n m]
-
-theorem carried {w : Wire} {v : Nat} (ok : Abi.fits w = true) (h : w.carries v = true) :
-    if w = .pair then v < 2^512 else v < 2^256 := by
-  have pow {a : Nat} (x : v < 2^a) (h : a ≤ 256) : v < 2^256 :=
-    Nat.lt_of_lt_of_le x (Nat.pow_le_pow_right (by decide) h)
-  cases w with
-  | uint bits => exact pow (of_decide_eq_true h) (of_decide_eq_true ok)
-  | int bits =>
-    have : bits ≤ 256 := of_decide_eq_true ok
-    exact pow (of_decide_eq_true h) (by omega)
-  | address => exact pow (of_decide_eq_true h) (by decide)
-  | bool => exact pow (a := 1) (of_decide_eq_true h) (by decide)
-  | ack => exact pow (a := 1) (of_decide_eq_true h) (by decide)
-  | bytes32 => exact of_decide_eq_true h
-  | pair => exact of_decide_eq_true h
-  | string => cases ok
-
-/-- What `received` can read: a string, or a value that fits its words. -/
-def Slot.fits (s : Slot) : Bool := s.wire matches .string || Abi.fits s.wire
-
-private theorem word_mod {v n : Nat} (h : v < 2^256) (e : 256^n = 2^256) : v % 256^n = v := by
-  rw [e]; exact Nat.mod_eq_of_lt h
-
-private theorem front (w v n : Nat) (rest : Bytes) :
-    split w (n+1) (write w v ++ rest) = v % 256^w :: split w n rest := by
-  rw [split_succ,read_front]
-  congr 2
-  have := List.drop_left (l₁ := write w v) (l₂ := rest)
-  rwa [write_length] at this
-
-set_option exponentiation.threshold 600 in
-private theorem halves {v : Nat} (h : v < 2^512) :
-    v / 256^32 % 256^32 * modulus + v % 256^32 = v := by
-  have e : (256:Nat)^32 = modulus := by decide
-  have low : v / modulus < modulus := by
-    refine Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_eq h ?_)
-    decide
-  rw [e,Nat.mod_eq_of_lt low]
-  exact Nat.div_add_mod' v modulus
-
-/-- Words come back if every value fits its own. -/
-theorem values_written (ss : List Slot) (vs : List Nat) (rest : Bytes) (len : ss.length = vs.length)
-    (h : ∀ x ∈ ss.zip vs, if x.1.wire = .pair then x.2 < 2^512 else x.2 < 2^256) :
-    values ss (split 32 ((ss.map fun s => Wire.words s.wire).sum)
-      (((ss.zip vs).flatMap fun (s,v) => write (32 * Wire.words s.wire) v) ++ rest)) = vs := by
-  have e : (256:Nat)^32 = 2^256 := by rw [show 256 = 2^8 from rfl,← Nat.pow_mul]
-  induction ss generalizing vs with
-  | nil => cases vs with | nil => rfl | cons _ _ => cases len
-  | cons s ss ih =>
-    cases vs with
-    | nil => cases len
-    | cons v vs =>
-      have tail := ih vs (Nat.succ.inj len) fun x m => h x (by rw [List.zip_cons_cons]; exact List.mem_cons_of_mem _ m)
-      have bound := h (s,v) (by rw [List.zip_cons_cons]; exact List.mem_cons_self)
-      dsimp only at bound
-      rw [List.zip_cons_cons,List.flatMap_cons,List.append_assoc,List.map_cons,List.sum_cons]
-      dsimp only
-      by_cases pair : s.wire = .pair
-      · rw [ite_eq_left pair] at bound
-        have words : Wire.words s.wire = 1+1 := by rw [pair]; rfl
-        rw [words,Nat.mul_succ,Nat.mul_one,write_split,List.append_assoc,
-          Nat.add_comm (1+1),← Nat.add_assoc,front,front]
-        unfold values
-        rw [pair]
-        dsimp only
-        rw [tail,halves bound]
-      · rw [ite_eq_right pair] at bound
-        have words : Wire.words s.wire = 1 := by
-          unfold Wire.words; split
-          · next x => exact absurd x pair
-          · rfl
-        rw [words,Nat.mul_one,Nat.add_comm 1,front,word_mod bound e]
-        unfold values
-        split
-        · next x _ => exact absurd x pair
-        · rw [tail]
-
-/-- Encoded values come back. -/
-theorem values_encoded (ss : List Slot) (vs : List Nat) (rest : Bytes)
-    (ok : ∀ s ∈ ss, fits s.wire = true) (len : ss.length = vs.length)
-    (h : ((ss.zip vs).all fun (s,n) => s.accepts n) = true) :
-    values ss (split 32 ((ss.map fun s => Wire.words s.wire).sum)
-      (((ss.zip vs).flatMap fun (s,v) => write (32 * Wire.words s.wire) v) ++ rest)) = vs := by
-  refine values_written ss vs rest len fun (s,v) m => ?_
-  have here := List.all_eq_true.mp h _ m
-  simp only [Slot.accepts,Bool.and_eq_true] at here
-  exact carried (ok s (List.of_mem_zip m).1) here.2
 
 /-- The words of the head fit, those that point to a string included. -/
 theorem fronts_fit (xs : List (Slot × Nat)) (next : Nat) (ok : ∀ x ∈ xs, Slot.fits x.1 = true ∧ x.1.accepts x.2 = true)

@@ -5,6 +5,7 @@ import Hence.Core.Theory.Stuck
 import Hence.Core.Theory.Takes
 import Hence.Core.Theory.Together
 import Hence.Core.Theory.Chosen
+import Hence.Core.Theory.Itself
 import Hence.Core.Theory.Import
 import Hence.Core.Theory.Kept
 import Hence.Core.Theory.Project
@@ -577,7 +578,7 @@ structure Missed where
 
 /-- One row, or one for each declaration of a transfer that is called there. -/
 def Missed.of (p : Core.Spec) (spec : Name) (token : Option String) (x : Spec.Gap.Place) : List Missed :=
-  let row : Missed := {spec, token, place := x, kind := match x.gap with | .call .. => "call" | .changes => "changes" | .itself _ => "itself" | .offers _ => "offers"}
+  let row : Missed := {spec, token, place := x, kind := match x.gap with | .call .. => "call" | .changes => "changes" | .offers _ => "offers"}
   match x.gap with
   | .call m _ =>
     let sigs := (Spec.asks p).filterMap fun a => if a.line == x.line && a.sig.name == m && !a.sig.counted && ["transfer","transferFrom"].contains m then some a.sig else none
@@ -589,34 +590,15 @@ def declaration (sig : Spec.Signature) : String :=
   let outs := ",".intercalate (sig.outputs.map Spec.Slot.abi)
   sig.canonical ++ (if sig.view then " view" else "") ++ if sig.outputs.isEmpty then "" else s!" returns ({outs})"
 
-/-- How values travel in an answer: one word, two words, or a string. -/
-def shape (outputs : List Spec.Slot) : List String := (Spec.flat outputs).map fun s => match s.wire with
-  | .pair => "two words"
-  | .string => "a string"
-  -- Each kind by its name, so that a new one has to be looked at here.
-  | .uint _ | .int _ | .address | .bool | .bytes32 | .ack => "a word"
-
-/-- The chain enters `m` when somebody asks for `sig`, whatever the two are called. -/
-def sameSelector (m : Spec.Method) (sig : Spec.Signature) : Bool := EVM.methodID m.canonical == EVM.methodID sig.canonical
-
-/-- The requests of `p` that `q` answers with other results than `p` expects. In a common history the caller gets the values as the other
-contract gives them, see `Act.IsCall`. The bytecode gives them as words, and the caller reads what it has declared. That is the same only if both
-declare the same number of values of the same shape. Otherwise no history has a call that succeeds, though the chain can have one.
-The chain finds a method by its selector, and a common history by its name. So a method with this selector and another name is missing there too. -/
-def unheard (p q : Core.Spec) : List (Nat × String × String) := ((Spec.asks p).flatMap fun a => q.methods.filterMap fun m =>
-  if sameSelector m a.sig && (m.canonical != a.sig.canonical || shape m.outputs != shape a.sig.outputs) then
-    some (a.line,declaration a.sig,declaration {name := m.abi.getD m.name, inputs := m.inputs, outputs := m.outputs, view := m.view})
-  else none).eraseDups
-
-/-- The calls of `p` that can go to `p` itself, as `Spec.reenter` lets them in: the method is open meanwhile, and it has this selector
-outside. Its name in the source can be another one. `Life.others` counts such a call as one of the others. -/
+/-- The calls of `p` that can go to `p` itself. Where there is none, `Life.never_itself` holds. -/
 def ownCalls (p : Core.Spec) : List (String × Nat × String) := ((p.methods ++ p.receive.toList).flatMap fun m =>
-  m.body.requests.filterMap fun a =>
-    if p.methods.any fun n => a.during.contains n.name && sameSelector n a.sig then some (m.name,a.line,a.sig.name) else none).eraseDups
+  m.body.requests.filterMap fun a => if (a.enters p).isEmpty then none else some (m.name,a.line,a.sig.name)).eraseDups
 
-/-- The words of a history that say nothing about its calls. -/
+/-- The words of a history that say nothing about its calls, or that leave out the calls of the contract to itself by their definition.
+`NoArbitrageBy` is none of them: it says of every caller which methods they use. -/
 def onlyStates : List Name := [``Spec.Life,``Spec.Life.now,``Spec.Life.start,``Spec.Life.me,``Spec.Life.state,``Spec.Life.first,``Spec.Together,
-  ``Spec.Together.life,``Spec.Together.me,``Spec.Family,``Spec.Address,``Spec.Group,``Spec.ether]
+  ``Spec.Together.life,``Spec.Together.me,``Spec.Family,``Spec.Address,``Spec.Group,``Spec.ether,
+  ``Spec.Entered,``Spec.Life.others,``Spec.Life.gain,``Spec.Life.gainAfter,``Spec.Life.after,``Spec.NoArbitrage,``Spec.NoInflation]
 
 /-- `gain` reads a call by its name and the number of its arguments. With any other number it counts 0. -/
 def readAsTransfer (sig : Spec.Signature) : Bool := (Spec.flat sig.inputs).length == if sig.name == "transfer" then 2 else 3
@@ -624,7 +606,7 @@ def readAsTransfer (sig : Spec.Signature) : Bool := (Spec.flat sig.inputs).lengt
 def Missed.json (x : Missed) : Json :=
   let (method,field) := match x.place.map (·.gap) with
     | some (.call m f) => (some m,f)
-    | some (.itself m) | some (.offers m) => (some m,none)
+    | some (.offers m) => (some m,none)
     | some .changes | none => (none,none)
   Json.mkObj [("spec",toJson (x.spec.map toString)),("token",toJson x.token),("kind",x.kind),("within",toJson (x.place.map (·.within))),
     ("line",toJson (x.place.map (·.line))),("method",toJson method),("field",toJson field),
@@ -745,26 +727,22 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
     let named := (sources.filter fun (spec,_) => says.contains spec).map (·.1)
     let handmade := given.any fun e => e.getUsedConstants.any fun m => !isMine m && givesSpec env m
     let anyone := anySpec info.type
-    -- Whether it speaks about a common history. Then the contracts have to agree on the results of their calls.
+    -- Whether it speaks about a common history. Such a history lets nobody call a contract back while it waits, and the report says so.
     let common := says.toList.any fun m => ((env.getModuleIdxFor? m).bind (env.header.moduleNames[·.toNat]?)) == some `Hence.Core.Theory.Together
     let parsed := ((about ++ named).eraseDups).map fun spec => (spec,do
       let source ← sources.lookup spec
       let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | none
       (Spec.parse text).toOption)
-    -- Whether it speaks about more than the states of a history: about calls, callers, gains or ether. There are many ways to say that the others do
+    -- Whether it speaks about more than the states of a history: about calls or callers. There are many ways to say that the others do
     -- nothing, so this goes by the words that say nothing about calls, and every other word of the engine counts.
     let inEngine := fun m => ((env.getModuleIdxFor? m).bind (env.header.moduleNames[·.toNat]?)).any (`Hence.Core.Theory).isPrefixOf
     let others := (closure env info.type.getUsedConstants.toList (fun m => isMine m && !made m) (proofs := false)).toList.any fun m =>
       inEngine m && !onlyStates.contains m && !(``Spec.Model).isPrefixOf m
-    let toItself : Option Json := if !others && gains.isEmpty then some (.arr #[]) else do
+    -- A source that cannot be read gives no answer here.
+    let toItself : Option Json := if !others then some (.arr #[]) else do
       let known ← parsed.mapM fun (spec,p) => return (spec,← p)
       return .arr (known.flatMap fun (spec,p) => (ownCalls p).map fun (inside,line,method) =>
         Json.mkObj [("spec",toString spec),("within",inside),("line",line),("method",method)]).toArray
-    -- A source that cannot be read gives no answer here.
-    let answers : Option Json := if !common then some (.arr #[]) else do
-      let known ← parsed.mapM fun (spec,p) => return (spec,← p)
-      return .arr (known.flatMap fun (a,p) => known.flatMap fun (b,q) => (unheard p q).map fun (line,asked,given) =>
-        Json.mkObj [("spec",toString a),("line",line),("asked",asked),("other",toString b),("given",given)]).toArray
     let specs : Option Bool ← try some <$> given.allM (knownSpecs fun m => isMine m || givesSpec env m) catch _ => pure none
     -- What an import has made has no row, and nobody reads it.
     let statement : Shown ← if made n then pure {text := "", same := false} else shownAs files info.levelParams info.type
@@ -799,7 +777,7 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
       ("rests",Json.mkObj [("all",axioms.size),("logic",logics),("native",native.size),("solvers",solved.size)]),("about",toJson (about.map toString)),
       ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
       ("axioms",.arr (other.map fun (a,why,type) => .mkObj [("name",toString a),("why",why),("statement",type)]))]
-    let heard : List (String × Json) := [("common",common),("unheard",answers.getD .null),("others",others),("own",toItself.getD .null)]
+    let heard : List (String × Json) := [("common",common),("others",others),("own",toItself.getD .null)]
     rows := rows.push (.mkObj (row ++ heard ++ deployed))
   let texts ← sources.mapM fun (spec,source) => do
     let words := (read.find? (·.spec == spec)).getD {spec}

@@ -56,7 +56,7 @@ def Heard.reply (x : Heard) : Spec.Request → Spec.Reply
   | .call _ _ sig _ _ =>
     if x.ok = 0 then .failed x.data else
     if x.code = 0 ∧ (x.data = [] ∨ sig.outputs = []) then .failed []
-    else ((Abi.results sig.outputs x.data).map fun vs => .returned (Abi.cuts sig.wide sig.outputs vs)).getD (.failed [])
+    else Abi.heard sig x.data
   | .send .. => if x.ok = 0 then .failed x.data else .returned []
   | .create .. => if x.ok = 0 then .failed x.data else .returned [x.ok]
 

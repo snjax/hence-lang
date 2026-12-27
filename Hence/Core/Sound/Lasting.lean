@@ -1,4 +1,4 @@
-import Hence.Core.Sound.Open
+import Hence.Core.Sound.Strangers
 
 /-! What has lasted.
 
@@ -6,8 +6,8 @@ The log of a history also contains what was undone again. Here one address `a` i
 only this is taken: its creation, and the calls of the contract that succeeded, if no caller reverted later.
 A call that came while the contract was running itself stands with the outer call.
 
-`History.Keeps` follows the rules of `History`, one line for each. It adds nothing to them, and
-`History.keeps` shows that every history has such a list. -/
+`Forward.Keeps` in `Times.lean` follows the rules of a history, one line for each. It adds only this: nobody else calls with the address
+of one of our contracts, see `Strangers.lean`. Every history that is like this has such a list, by `Forward.keeps`. -/
 namespace Hence.Core.Open
 open EVM (Bytes Hash modulus)
 open World hiding Bytes
@@ -31,6 +31,12 @@ def visits : List Lasted → List Visit
   | [] => []
   | .made _ :: g => visits g
   | .call v inside :: g => inside ++ v :: visits g
+
+/-- Only the calls that did not come in during another one of the contract. -/
+def tops : List Lasted → List Visit
+  | [] => []
+  | .made _ :: g => tops g
+  | .call v _ :: g => v :: tops g
 
 open Classical in
 noncomputable def Deed.created (a : Address) (d : Deed) : List Lasted := if d.Creates a then [.made d] else []
@@ -73,7 +79,7 @@ inductive Steps.Keeps : ∀ {static : Bool} {w : Chain} {l : List Deed} {v : Cha
   | drift {static l k g} {w v : Chain} (step : Drift static w k) (rest : Steps cs asked static ⟨k,w.ours⟩ l v)
       (after : Steps.Keeps rest g) : Steps.Keeps (.drift step rest) g
   | enter {static k C f l l' b s g g'} {w v : Chain} (step : Enters static w C f k) (call : Called cs asked w.ours k f l b s)
-      (rest : Steps cs asked static (settle w s b) l' v) (during : Called.Keeps call g) (after : Steps.Keeps rest g') :
+      (rest : Steps cs asked static (settle w s b) l' v) (stranger : Stranger w f.sender) (during : Called.Keeps call g) (after : Steps.Keeps rest g') :
       Steps.Keeps (.enter step call rest) (g ++ g')
   | create {static l g} {w v : Chain} {C : Child} {o : Order} (step : Starts cs static w C o)
       (asks : ∀ b ∈ (birthGame o (C.package.initcode C.init o)).asked H, b ∈ asked)
@@ -85,37 +91,23 @@ inductive Steps.Keeps : ∀ {static : Bool} {w : Chain} {l : List Deed} {v : Cha
 
 end
 
-/-- The creation of the contract at the address `a` and its calls, in their order, without what was undone. -/
-inductive History.Keeps : ∀ {w : Chain} {l : List Deed} {v : Chain}, History cs asked w l v → List Lasted → Prop
-  | done (w : Chain) : History.Keeps (.done w) []
-  | next {l l' k g g'} {w v u : Chain} (opens : Opens cs w k) (steps : Steps cs asked false ⟨k,w.ours⟩ l v) (rest : History cs asked v l' u)
-      (during : Steps.Keeps a steps g) (after : History.Keeps rest g') : History.Keeps (.next opens steps rest) (g ++ g')
-
 variable {w v : Chain} {l : List Deed}
 
-theorem Steps.keeps {static : Bool} (h : Steps cs asked static w l v) : ∃ g, h.Keeps a g := by
-  refine Steps.rec (motive_1 := fun _ _ _ _ _ _ _ _ h => ∃ g, h.Keeps a g) (motive_2 := fun _ _ _ _ _ _ h => ∃ g, h.Keeps a g)
-    (motive_3 := fun _ _ _ _ h => ∃ g, h.Keeps a g) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
+theorem Steps.Apart.keeps {static : Bool} {steps : Steps cs asked static w l v} (h : steps.Apart) : ∃ g, steps.Keeps a g := by
+  refine Steps.Apart.rec (motive_1 := fun h _ => ∃ g, h.Keeps a g) (motive_2 := fun h _ => ∃ g, h.Keeps a g)
+    (motive_3 := fun h _ => ∃ g, h.Keeps a g) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   · exact fun act => ⟨_,.halt act⟩
   · exact fun act b => ⟨_,.lost act b⟩
-  · exact fun act asks rest ⟨_,h⟩ => ⟨_,.next act asks rest h⟩
-  · exact fun ours act asks rest ⟨_,h⟩ => ⟨_,.adopt ours act asks rest h⟩
-  · exact fun act child rest ⟨_,h⟩ ⟨_,h'⟩ => ⟨_,.call act child rest h h'⟩
-  · exact fun mem code run ⟨_,h⟩ => ⟨_,.ours mem code run h⟩
-  · exact fun out steps post gas size ⟨_,h⟩ => ⟨_,.others out steps post gas size h⟩
+  · exact fun act asks rest _ ⟨_,h⟩ => ⟨_,.next act asks rest h⟩
+  · exact fun ours act asks rest _ ⟨_,h⟩ => ⟨_,.adopt ours act asks rest h⟩
+  · exact fun act child rest _ _ ⟨_,h⟩ ⟨_,h'⟩ => ⟨_,.call act child rest h h'⟩
+  · exact fun mem code run _ ⟨_,h⟩ => ⟨_,.ours mem code run h⟩
+  · exact fun out steps post gas size _ ⟨_,h⟩ => ⟨_,.others out steps post gas size h⟩
   · exact fun w => ⟨_,.done w⟩
-  · exact fun step rest ⟨_,h⟩ => ⟨_,.drift step rest h⟩
-  · exact fun step call rest ⟨_,h⟩ ⟨_,h'⟩ => ⟨_,.enter step call rest h h'⟩
-  · exact fun step asks rest ⟨_,h⟩ => ⟨_,.create step asks rest h⟩
+  · exact fun step rest _ ⟨_,h⟩ => ⟨_,.drift step rest h⟩
+  · exact fun step call rest stranger _ _ ⟨_,h⟩ ⟨_,h'⟩ => ⟨_,.enter step call rest stranger h h'⟩
+  · exact fun step asks _ rest _ ⟨_,h⟩ => ⟨_,.create step asks rest h⟩
   · exact fun lost rest _ ⟨_,h⟩ => ⟨_,.undone lost rest h⟩
-
-theorem History.keeps (h : History cs asked w l v) : ∃ g, h.Keeps a g := by
-  induction h with
-  | done w => exact ⟨_,.done w⟩
-  | next opens steps rest ih =>
-    obtain ⟨_,x⟩ := steps.keeps a
-    obtain ⟨_,y⟩ := ih
-    exact ⟨_,.next opens steps rest x y⟩
 
 end
 end Hence.Core.Open

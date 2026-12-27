@@ -63,8 +63,10 @@ def Life.gain (h : Life p) (G : Group) (token : Address) : Int :=
 def Life.gainAfter (h : Life p) (n : Nat) (G : Group) (token : Address) : Int := Spec.gain (h.outside G) token (h.calls.drop n)
 /-- All entries, those after the first `n` calls. A call that came in while another one was waiting is an entry too. -/
 def Life.entries (h : Life p) (n : Nat := 0) : List Entered := (h.calls.drop n).flatMap Call.all
-/-- The entries of everybody else, and those after the first `n` calls. -/
-def Life.others (h : Life p) (G : Group) (n : Nat := 0) : List Entered := (h.entries n).filter fun c => c.ctx.sender ∉ h.outside G
+/-- The entries of everybody else, and those after the first `n` calls. A call of the contract to itself is none of them: it belongs to the
+    call that has asked for it. -/
+def Life.others (h : Life p) (G : Group) (n : Nat := 0) : List Entered :=
+  (h.entries n).filter fun c => c.ctx.sender ∉ h.outside G ∧ c.ctx.sender ≠ h.me
 
 /-! ### Contracts that let nobody in while they wait
 
@@ -110,7 +112,10 @@ theorem Life.entries_alone [OneCallAtATime p] (h : Life p) (n : Nat) : h.entries
 
 theorem Life.others_alone [OneCallAtATime p] (h : Life p) (G : Group) (n : Nat) :
     h.others G n = ((h.calls.drop n).filter fun c => c.ctx.sender ∉ h.outside G).map (·.toEntered) := by
-  simp only [Life.others,h.entries_alone,List.filter_map]; rfl
+  simp only [Life.others,h.entries_alone,List.filter_map]
+  refine congrArg _ (List.filter_congr fun c m => ?_)
+  obtain ⟨_,fits⟩ := h.run.fits c (List.mem_of_mem_drop m)
+  exact decide_eq_decide.mpr ⟨And.left,fun out => ⟨out,fits.stranger⟩⟩
 
 /-- One call as a step of the import. -/
 theorem Call.Fits.step [M : Model p] {me : Nat} {s : State} {c : Call} (h : c.Fits p me s) (valid : Valid p s) :

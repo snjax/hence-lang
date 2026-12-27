@@ -2,218 +2,8 @@ import Hence.Core.Spec.Leaves
 import Hence.Core.Theory.Balances
 
 /-!
-What a contract can ask others for, read from its source. `Body.requests` goes through every step of every branch, and each kind of step
-has its own case: a new one does not compile until somebody has decided what it asks for.
+Which of the calls of a contract `gain` counts, read from its source.
 -/
-namespace Hence.Core.Spec
-
-/-- The calls in a body: the line, the target, what is called, and who can come in meanwhile. -/
-structure Ask where
-  line : Nat
-  target : Expr
-  sig : Signature
-  during : List String
-
-def Step.requests (line : Nat) : Step → List Ask
-  | .bind _ => [] | .choose .. => [] | .require .. => [] | .write .. => [] | .emit .. => []
-  | .call target sig _ _ _ during _ => [⟨line,target,sig,during⟩]
-  | .send .. => [] | .create .. => []
-
-def Body.requests : Body → List Ask
-  | .stop => [] | .ret _ => []
-  | .step line _ s rest => s.requests line ++ rest.requests
-  | .branch _ _ yes no rest => yes.requests ++ no.requests ++ rest.requests
-  | .inline _ _ _ _ body rest => body.requests ++ rest.requests
-
-/-- Pays ether without calling a method. -/
-def Step.pays : Step → Bool
-  | .bind _ => false | .choose .. => false | .require .. => false | .write .. => false | .emit .. => false
-  | .call .. => false | .send .. => true | .create .. => false
-
-def Body.pays : Body → Bool
-  | .stop => false | .ret _ => false
-  | .step _ _ s rest => s.pays || rest.pays
-  | .branch _ _ yes no rest => yes.pays || no.pays || rest.pays
-  | .inline _ _ _ _ body rest => body.pays || rest.pays
-
-/-- Every request on the way has the property `Q`, if every state that others leave behind while they can come in has the property `K`. -/
-def Flow.Every (K : State → Prop) (Q : Request → Prop) : Flow → Prop
-  | .done _ | .fail _ | .stuck => True
-  | .call q w k => Q q ∧ ∀ s r, (w.isSome = true → K s) → (k s r).Every K Q
-
-theorem Flow.Every.goes {K : State → Prop} {Q : Request → Prop} : ∀ {f : Flow} {xs : List Act} {o : Outcome}, f.Every K Q → f.Goes xs o →
-    (∀ x ∈ xs, x.left.isSome = true → K x.state) → ∀ x ∈ xs, Q x.request
-  | .done _, [], _, _, _, _ => nofun
-  | .call q w k, x :: xs, o, e, g, back => by
-    intro y m
-    rcases List.mem_cons.mp m with rfl | m
-    · exact g.1.1 ▸ e.1
-    · exact (e.2 _ _ fun some_ => back x List.mem_cons_self (by rw [g.1.2]; simpa using some_)).goes g.2 (fun z k => back z (List.mem_cons_of_mem _ k)) y m
-  | .done _, _ :: _, _, _, g, _ | .fail _, _, _, _, g, _ | .stuck, _, _, _, g, _ => by simp [Flow.Goes] at g
-  | .call .., [], _, _, g, _ => by simp [Flow.Goes] at g
-
-theorem Flow.Shut.left : ∀ {f : Flow} {xs : List Act} {o : Outcome}, f.Shut → f.Goes xs o → ∀ x ∈ xs, x.left = none
-  | .done _, [], _, _, _ => nofun
-  | .call q w k, x :: xs, o, e, g => by
-    intro y m
-    rcases List.mem_cons.mp m with rfl | m
-    · rw [g.1.2,e.1]; rfl
-    · exact (e.2 _ _).left g.2 y m
-  | .done _, _ :: _, _, _, g | .fail _, _, _, _, g | .stuck, _, _, _, g => by simp [Flow.Goes] at g
-  | .call .., [], _, _, g => by simp [Flow.Goes] at g
-
-/-- A request comes from one of these calls. Where the source names a field as its target, or an entry of a table by constant keys, it is
-    the value there in a state of which `K` is known. -/
-def Request.From (K : State → Prop) (as : List Ask) (pays : Bool) : Request → Prop
-  | .call to _ sig _ _ => ∃ a ∈ as, a.sig = sig ∧ ∃ s, K s ∧ ∀ g ks, a.target = .read g (ks.map .lit) → to = s g ks
-  | .send .. => pays = true
-  | .create .. => True
-
-variable {p : Core.Spec} {first : Bool} {c : Ctx} {Q : Request → Prop} {K : State → Prop}
-
-theorem evalAll_lits {s : State} {c : Ctx} {env : List Nat} : ∀ ks : List Nat, evalAll s c env (ks.map .lit) = some ks
-  | [] => rfl
-  | k :: ks => by simp [evalAll,Expr.eval,evalAll_lits ks]
-
-private theorem step_every {st : Step} {line : Nat} (all : ∀ q : Request, q.From K (st.requests line) st.pays → Q q) {next : Frame → Flow}
-    (go : ∀ g : Frame, K g.state → (next g).Every K Q) :
-    ∀ f : Frame, K f.state → (st.run p first c f next).Every K Q := by
-  intro f here
-  cases st with
-  | bind e => dsimp only [Step.run]; split; · exact go _ here
-              · trivial
-  | choose k test =>
-    dsimp only [Step.run]; split
-    · exact go _ here
-    · split <;> trivial
-  | require test why => dsimp only [Step.run]; split; · trivial
-                        · trivial
-                        · exact go _ here
-  | write table keys change => dsimp only [Step.run]; split; · exact go _ here
-                               · trivial
-  | emit event es =>
-    dsimp only [Step.run]; split
-    · split
-      · exact go _ here
-      · trivial
-    · trivial
-  | call target sig es value trust during =>
-    dsimp only [Step.run]; split
-    next to _ _ tos _ _ =>
-      have there : ∀ g ks, target = .read g (ks.map .lit) → to = f.state g ks := fun g ks e => by
-        subst e; simpa [Frame.eval,Expr.eval,evalAll_lits] using tos.symm
-      split
-      · trivial
-      · split
-        · refine ⟨all _ ⟨_,List.mem_singleton.mpr rfl,rfl,f.state,here,there⟩,fun t r _ => ?_⟩
-          cases r with
-          | failed => trivial
-          | returned rs => dsimp only; split; · exact go _ here
-                           · trivial
-        next shut =>
-          split
-          · refine ⟨all _ ⟨_,List.mem_singleton.mpr rfl,rfl,f.state,here,there⟩,fun t r back => ?_⟩
-            cases r with
-            | failed => trivial
-            | returned rs => dsimp only; split; · exact go _ (back rfl)
-                             · trivial
-          · trivial
-          · trivial
-    · trivial
-  | send target value =>
-    dsimp only [Step.run]; split
-    · split
-      · trivial
-      · refine ⟨all _ (show Step.pays _ = true from rfl),fun t r _ => ?_⟩
-        cases r with
-        | failed => trivial
-        | returned _ => exact go _ here
-    · trivial
-  | create name inputs es value =>
-    dsimp only [Step.run]; split
-    · split
-      · trivial
-      · refine ⟨all _ trivial,fun t r _ => ?_⟩
-        dsimp only
-        split
-        · split
-          · exact go _ here
-          · trivial
-        · trivial
-    · trivial
-
-theorem Request.From.mono {as bs : List Ask} {m n : Bool} (sub : ∀ a ∈ as, a ∈ bs) (pays : m = true → n = true) : ∀ {q : Request}, q.From K as m → q.From K bs n
-  | .call .., ⟨a,m,e⟩ => ⟨a,sub a m,e⟩
-  | .send .., h => pays h
-  | .create .., h => h
-
-private theorem body_every (b : Body) (all : ∀ q : Request, q.From K b.requests b.pays → Q q) :
-    ∀ {back : List Nat → Frame → Flow} {next : Frame → Flow}, (∀ vs (g : Frame), K g.state → (back vs g).Every K Q) → (∀ g : Frame, K g.state → (next g).Every K Q) →
-      ∀ f : Frame, K f.state → (b.run p first c f back next).Every K Q := by
-  induction b with
-  | stop => exact fun _ go => go
-  | ret es =>
-    intro back next ret _ f here
-    dsimp only [Body.run]; split
-    · exact ret _ f here
-    · trivial
-  | step line names st rest ih =>
-    intro back next ret go
-    exact step_every (line := line) (fun q h => all q (h.mono (fun _ m => List.mem_append_left _ m) (by simp +contextual [Body.pays])))
-      (ih (fun q h => all q (h.mono (fun _ m => List.mem_append_right _ m) (by simp +contextual [Body.pays]))) ret go)
-  | branch line test yes no rest iy in_ ir =>
-    intro back next ret go f here
-    have join : ∀ g : Frame, K g.state → (rest.run p first c {g with env := f.env} back next).Every K Q :=
-      fun g k => ir (fun q h => all q (h.mono (fun _ m => List.mem_append_right _ m) (by simp +contextual [Body.pays]))) ret go _ k
-    dsimp only [Body.run]; split
-    · trivial
-    · exact in_ (fun q h => all q (h.mono (fun _ m => List.mem_append_left _ (List.mem_append_right _ m)) (by simp +contextual [Body.pays]))) ret join f here
-    · exact iy (fun q h => all q (h.mono (fun _ m => List.mem_append_left _ (List.mem_append_left _ m)) (by simp +contextual [Body.pays]))) ret join f here
-  | inline line name names args body rest ib ir =>
-    intro back next ret go f here
-    have after (vs : List Nat) : ∀ g : Frame, K g.state → (rest.run p first c {g with env := f.env ++ vs} back next).Every K Q :=
-      fun g k => ir (fun q h => all q (h.mono (fun _ m => List.mem_append_right _ m) (by simp +contextual [Body.pays]))) ret go _ k
-    dsimp only [Body.run]; split
-    · trivial
-    · exact ib (fun q h => all q (h.mono (fun _ m => List.mem_append_left _ m) (by simp +contextual [Body.pays]))) after (after []) _ here
-
-private theorem finish_every (outs : List Slot) (vs : List Nat) (f : Frame) : (finish p first outs vs f).Every K Q := by
-  unfold finish; split
-  · trivial
-  · split <;> trivial
-
-theorem Method.every {m : Method} (all : ∀ q : Request, q.From K m.body.requests m.body.pays → Q q)
-    (s : State) (here : K s) (args : List Nat) : (m.flow p first s c args).Every K Q := by
-  unfold Method.flow; split
-  · trivial
-  · split
-    · trivial
-    · exact body_every m.body all (fun vs f _ => finish_every m.outputs vs f) (fun f _ => finish_every m.outputs [] f) _ here
-
-/-- All calls of a contract to others. The constructor makes none. -/
-def asks (p : Core.Spec) : List Ask := (p.methods ++ p.receive.toList).flatMap (·.body.requests)
-def pays (p : Core.Spec) : Bool := (p.methods ++ p.receive.toList).any (·.body.pays)
-
-theorem enter_every {s : State} {i : Input} (here : K s) : (p.enter s c i).Every K (Request.From K (asks p) (pays p)) := by
-  have each {m : Method} (mem : m ∈ p.methods ++ p.receive.toList) (args : List Nat) : (m.flow p false s c args).Every K (Request.From K (asks p) (pays p)) :=
-    Method.every (fun q h => h.mono (fun a k => List.mem_flatMap.mpr ⟨m,mem,k⟩) fun k => List.any_eq_true.mpr ⟨m,mem,k⟩) s here args
-  unfold Spec.enter; split
-  · trivial
-  · split
-    · next e => exact each (by simp [e]) _
-    · trivial
-  · split
-    · next e => exact each (List.mem_append_left _ (List.mem_of_find?_eq_some e)) _
-    · trivial
-
-/-- **Every request of a contract comes from a call in its source.** -/
-theorem enter_from {s : State} {i : Input} {xs : List Act} {o : Outcome} (here : K s) (h : (p.enter s c i).Goes xs o)
-    (back : ∀ x ∈ xs, x.left.isSome = true → K x.state) : ∀ x ∈ xs, x.request.From K (asks p) (pays p) :=
-  (enter_every here).goes h back
-
-end Hence.Core.Spec
-
-/-! ### What `gain` counts -/
 namespace Hence.Core.Spec
 
 /-- `gain` sees everything that a call of this method can move: it is a view, or a transfer of an amount as the standard declares it. This is
@@ -244,8 +34,6 @@ inductive Gap where
   | call (method : String) (at_ : Option String)
   /-- The field gets another token here, and `gain` looks at one of them only. -/
   | changes
-  /-- The contract can call itself here, and this call counts as one of the others. -/
-  | itself (method : String)
   /-- The contract offers this method of a token itself, so it can be the token in its own field. -/
   | offers (method : String)
   deriving Repr, DecidableEq
@@ -293,10 +81,9 @@ def farFrom (p : Core.Spec) (token : String) (ats : List (List Nat)) (target : E
 def Step.gaps (token : String) (far : Expr → Bool) : Step → List Gap
   | .bind _ => [] | .choose .. => [] | .require .. => [] | .emit .. => []
   | .write table _ _ => if table == token then [.changes] else []
-  | .call target sig _ _ _ during _ =>
+  | .call target sig _ _ _ _ _ =>
     let field := match target with | .read f _ => some f | _ => none
-    (if sig.counted || far target then [] else [.call sig.name field]) ++
-      if during.contains sig.name then [.itself sig.name] else []
+    if sig.counted || far target then [] else [.call sig.name field]
   -- Ether is another token.
   | .send .. => [] | .create .. => []
 
@@ -331,7 +118,8 @@ theorem Body.gaps_asks {token : String} {far : Expr → Bool} : ∀ {b : Body}, 
     · cases s with
       | call target sig es value trust during =>
         cases List.mem_singleton.mp m
-        have := (List.append_eq_nil_iff.mp h.1).1
+        have := h.1
+        dsimp only [Step.gaps] at this
         by_cases k : (sig.counted || (Ask.elsewhere far ⟨line,target,sig,during⟩)) = true
         · exact k
         · exact absurd this (by simp only [Ask.elsewhere] at k; rw [ite_eq_right k]; exact List.cons_ne_nil _ _)
@@ -420,7 +208,7 @@ theorem counted_of_gaps [OneCallAtATime p] {token : String} {ats : List (List Na
   cases x.request with
   | create | send => exact fun _ _ => trivial
   | call to v sig args trust =>
-    intro ⟨a,m,e,t,same,there⟩ at_
+    intro ⟨a,m,e,⟨t,same,there⟩,_⟩ at_
     subst e same
     cases at_
     show a.sig.counted = true
@@ -500,12 +288,12 @@ theorem gain_counts_where (h : Together p) {i j : ι} (ne : i ≠ j) {balance : 
     (law : Transfers (p j) balance used) (some_ : h.me j ≠ Spec.ether) (list : countsAll (p i) used = true)
     {J : State → Prop} (keeps : ∀ (s : State) (c : Call), c.Fits (p i) (h.me i) s → J s → J c.result.state) (start : J (h.life i).first.state)
     (rest : ∀ (s : State) (c : Call), J s → c.Fits (p i) (h.me i) s → ∀ x ∈ c.acts, x.request.to = some (h.me j) → x.request.Counted)
-    (G : Group) :
+    (G : Group) (agree : hearsAll (p i) (p j) = true := by hears) :
     (h.life i).gain G (h.me j) =
       caused (fun s => (holding ((h.life i).outside G).eraseDups (balance ((M j).view s)) : Int)) (·.ctx.sender = h.me i) (h.life j).first.state (h.life j).calls := by
   have : OneCallAtATime (p i) := Family.shut i
   rw [Life.gain_alone,paidIn_token some_,Int.sub_zero,← gainAlone_once]
-  refine h.turns.gain_from ne (fun _ _ => h.me_inj) h.mem_family law (nodup_eraseDups _) (fun m => (h.life i).not_member G (List.mem_eraseDups.mp m)) some_ keeps
+  refine h.turns.gain_from ne agree (fun _ _ => h.me_inj) h.mem_family law (nodup_eraseDups _) (fun m => (h.life i).not_member G (List.mem_eraseDups.mp m)) some_ keeps
     (fun s c valid fits x m to => ?_) nofun start ((h.life j).birth (M := M j)).1
   have from_ := enter_from (K := fun _ => True) trivial fits.goes.goes (fun _ _ _ => trivial) x m
   have good := rest s c valid fits x m to
@@ -524,10 +312,10 @@ theorem gain_counts_where (h : Together p) {i j : ι} (ne : i ≠ j) {balance : 
 /-- **The list is right.** If `gain` counts all calls in the source of the contract, it is what the contract has done to the balances of the
     group. Nothing else about the contract has to be shown. -/
 theorem gain_counts (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).State → Address → Nat} {used : List String} (law : Transfers (p j) balance used)
-    (some_ : h.me j ≠ Spec.ether) (list : countsAll (p i) used = true) (none_ : uncounted (p i) = []) (G : Group) :
+    (some_ : h.me j ≠ Spec.ether) (list : countsAll (p i) used = true) (none_ : uncounted (p i) = []) (G : Group) (agree : hearsAll (p i) (p j) = true := by hears) :
     (h.life i).gain G (h.me j) =
       caused (fun s => (holding ((h.life i).outside G).eraseDups (balance ((M j).view s)) : Int)) (·.ctx.sender = h.me i) (h.life j).first.state (h.life j).calls := by
-  refine h.gain_counts_where ne law some_ list (J := fun _ => True) (fun _ _ _ _ => trivial) trivial (fun s c _ fits x m _ => ?_) G
+  refine h.gain_counts_where ne law some_ list (J := fun _ => True) (fun _ _ _ _ => trivial) trivial (fun s c _ fits x m _ => ?_) G agree
   have from_ := enter_from (K := fun _ => True) trivial fits.goes.goes (fun _ _ _ => trivial) x m
   revert from_
   cases x.request with
@@ -549,13 +337,13 @@ theorem gain_counts (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).
     offers transfers. If it offers none, it cannot be such a token. -/
 theorem gain_without_gaps (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).State → Address → Nat} {used : List String} (law : Transfers (p j) balance used)
     (some_ : h.me j ≠ Spec.ether) (list : countsAll (p i) used = true) {token : String} {ats : List (List Nat)}
-    (none_ : gaps (p i) token ats = []) {ks : List Nat} (which : ks ∈ ats) (now : (h.life i).first.state token ks = h.me j) (G : Group) :
+    (none_ : gaps (p i) token ats = []) {ks : List Nat} (which : ks ∈ ats) (now : (h.life i).first.state token ks = h.me j) (G : Group) (agree : hearsAll (p i) (p j) = true := by hears) :
     (h.life i).gain G (h.me j) =
       caused (fun s => (holding ((h.life i).outside G).eraseDups (balance ((M j).view s)) : Int)) (·.ctx.sender = h.me i) (h.life j).first.state (h.life j).calls := by
   have : OneCallAtATime (p i) := Family.shut i
   exact h.gain_counts_where ne law some_ list (J := fun s => Valid (p i) s ∧ s token ks = h.me j)
     (fun s c fits here => ⟨(fits.step (M := M i) here.1).1,(token_stays none_ fits.goes.goes ks).trans here.2⟩) ⟨((h.life i).birth (M := M i)).1,now⟩
-    (fun s c here fits x m to => counted_of_gaps none_ here.1 fits.goes.goes ks which x m (to.trans (congrArg some here.2.symm))) G
+    (fun s c here fits x m to => counted_of_gaps none_ here.1 fits.goes.goes ks which x m (to.trans (congrArg some here.2.symm))) G agree
 
 end Together
 end Hence.Core.Spec

@@ -48,10 +48,10 @@ theorem entry_goes {d : Doors} {s : State} {c : Ctx} {i : Input} {xs : List Act}
 theorem Succeeds.others {me now : Nat} {f : Flow} {acts : List Act} {ys : List Entered} {r : Outcome} (h : Succeeds p me now f acts ys r) :
     ∀ x ∈ acts, ∀ t, x.left = some t → Valid p t →
       (Beyond p.tables t x.state ∧ Valid p x.state) ∧ ∃ us, M.History (M.view t) us (M.view x.state) := by
-  induction h using Succeeds.rec (motive_1 := fun _ s _ t _ => Valid p s →
+  induction h using Succeeds.rec (motive_1 := fun _ _ s _ t _ => Valid p s →
       (Beyond p.tables s t ∧ Valid p t) ∧ ∃ us, M.History (M.view s) us (M.view t)) with
-  | none d s v => exact ⟨⟨.refl _ _,v⟩,[],.nil (M.valid v)⟩
-  | call c i real self time goes rest ih more v =>
+  | none _ d s v => exact ⟨⟨.refl _ _,v⟩,[],.nil (M.valid v)⟩
+  | call c i real self time _ goes rest ih more v =>
     have fair : Fair p _ := fun x m t l v => (ih x m t l v).1
     have go := entry_goes goes.goes
     have one := M.call v real fair (fun x m t l v => (ih x m t l v).2) go

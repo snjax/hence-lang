@@ -1,5 +1,6 @@
 import Hence.Core.Sound.Create
 import Hence.Core.Exec.Statement
+import Hence.Core.Exec.Answer
 import Hence.Core.Spec.Keys
 
 /-! What a certificate says about a frame that calls or creates other contracts.
@@ -31,13 +32,6 @@ def sent : Spec.Request → Option (Kind × Nat × Bytes)
   | .send _ _ (some _) => none
   | .create .. => none
 
-/-- Return data by its output types. An acknowledgement may be empty. -/
-def results (outs : List Spec.Slot) (data : Bytes) : Option (List Nat) :=
-  if data = [] ∧ outs.map (·.wire) = [.ack] ∧ (Spec.flat outs).length = 1 then some [1]
-  else if data.length < 32 * words outs then none
-  else some (values (Spec.flat outs)
-    ((List.range (words outs)).map fun i => EVM.read 32 (data.drop (32*i))))
-
 /-- What the caller makes of the end of a call. Old code cuts the values of an answer to their types, see `Spec.Decoding`. `code` is the code of the target
     after the call. A contract that reverts can say why, with any bytes. All other
     failures say nothing: without gas or with INVALID it returns no data, and an
@@ -48,7 +42,7 @@ def results (outs : List Spec.Slot) (data : Bytes) : Option (List Nat) :=
 def reply (code : Bytes) : Spec.Request → Exit → Spec.Reply
   | .call _ _ sig _ _, .returned data =>
     if code = [] ∧ (data = [] ∨ sig.outputs = []) then .failed []
-    else ((results sig.outputs data).map fun vs => .returned (cuts sig.wide sig.outputs vs)).getD (.failed [])
+    else heard sig data
   | .send .., .returned _ => .returned []
   | _, .reverted data => .failed data
   | _, _ => .failed []
